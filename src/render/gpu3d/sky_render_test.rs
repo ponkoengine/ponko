@@ -25,8 +25,10 @@ fn fs_sky_original(in: FullScreen) -> @location(0) vec4<f32> {
     let sun = dot(dir, frame.sun_dir.xyz);
     let edge = 1.0 - frame.atmosphere.z;
     let disk = smoothstep(frame.atmosphere.z - edge * 0.2, frame.atmosphere.z + edge * 0.2, sun);
-    light += frame.sun_color.rgb * disk * 40.0 * step(-0.02, dir.y);
-    return vec4<f32>(fog_along(light, frame.camera.xyz + dir * 20000.0, false), 1.0);
+    light += frame.sun_color.rgb * disk * 40.0 * smoothstep(-0.012, 0.0, dir.y);
+    let land = dir.y < 0.0;
+    let reach = select(20000.0, min(max(frame.camera.y - frame.fog.y, 1.5) / -dir.y, 20000.0), land);
+    return vec4<f32>(fog_along(light, frame.camera.xyz + dir * reach, land), 1.0);
 }
 ";
 
@@ -122,7 +124,7 @@ fn sky_filter_wraps_longitude_and_keeps_both_poles_inside_its_region() {
             let uv = array<vec2<f32>, {}>({uv_list});
             return vec4<f32>(sample_sky(image, linear_sampler, uv[min(u32(p.x), {}u)]), 1.0);
         }}",
-        include_str!("../sky_sampling.wgsl"),
+        include_str!("../../../crates/ponko_render/src/render/sky_sampling.wgsl"),
         cases.len(),
         cases.len() - 1,
     );

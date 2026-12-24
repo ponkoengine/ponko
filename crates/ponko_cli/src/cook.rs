@@ -20,6 +20,8 @@
 //! - Aseprite files: the JSON Array sheet and PNG Aseprite's export makes,
 //!   beside them (`hero.aseprite` -> `hero.json`, `hero.png`; [`aseprite`]),
 //!   the PNG then cooked as any image;
+//! - tables (CSV, TSV): checked for rows without a name and names that are
+//!   there twice, written as they are;
 //! - anything else: copied.
 //!
 //! The engine finds a texture's, model's and sound's format from its first
@@ -39,6 +41,7 @@ pub mod gltf;
 pub mod model_images;
 #[cfg(feature = "shaders")]
 pub mod shaders;
+pub mod ui_files;
 
 use crate::pack::glob;
 use sha2::{Digest, Sha256};
@@ -71,6 +74,8 @@ cooked files with the same calls (`load_texture(\"bricks.png\")`):
                       validated as the engine compiles it; kept as it is
   Aseprite            hero.aseprite -> hero.json and hero.png, the JSON
                       Array sheet load_aseprite reads (no export step)
+  CSV, TSV            checked: every row has a name of its own; kept as it is
+  lang/notes.json     left out: it is for translators, the game never reads it
   anything else       copied
 Results are cached by content (--cache, default target/cook-cache): a second
 cook of unchanged files reads them back. The same input always gives the
@@ -128,7 +133,7 @@ too.";
 
 /// The cooker's version, part of every cache key: bump it whenever a cooked
 /// file's bytes would change for the same input and settings.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 /// The most levels of detail a model's `"lods"` setting asks for.
 pub const MAX_LODS: u32 = 8;
@@ -290,8 +295,10 @@ pub enum ShaderKind {
     Sprite,
     /// A sky shader (`sky` hook).
     Sky,
-    /// A screen effect (`effect` hook).
+    /// A screen effect (`effect` hook that gives a `vec3f`).
     Effect,
+    /// A screen effect of a 2D game (`effect` hook that gives a `vec4f`).
+    Effect2d,
     /// A compute pass (`compute` or `update` hook).
     Compute,
     /// A whole module with its own entry points.
@@ -307,12 +314,13 @@ impl ShaderKind {
             "sprite" => ShaderKind::Sprite,
             "sky" => ShaderKind::Sky,
             "effect" => ShaderKind::Effect,
+            "effect2d" => ShaderKind::Effect2d,
             "compute" => ShaderKind::Compute,
             "module" => ShaderKind::Module,
             "keep" => ShaderKind::Keep,
             other => {
                 return Err(format!(
-                    "unknown shader kind \"{other}\" (use material, sprite, sky, effect, compute, module or keep)"
+                    "unknown shader kind \"{other}\" (use material, sprite, sky, effect, effect2d, compute, module or keep)"
                 ));
             }
         })
@@ -326,6 +334,7 @@ impl ShaderKind {
             ShaderKind::Sprite => "sprite",
             ShaderKind::Sky => "sky",
             ShaderKind::Effect => "effect",
+            ShaderKind::Effect2d => "effect2d",
             ShaderKind::Compute => "compute",
             ShaderKind::Module => "module",
             ShaderKind::Keep => "keep",
@@ -820,7 +829,7 @@ pub(crate) fn gltf_json(bytes: &[u8]) -> Option<serde_json::Value> {
     serde_json::from_slice(json).ok()
 }
 
-/// `a/./b/../c` to `a/c`.
+/// `a/./b/../c` to `a/c`, with accents as the assets' names have them.
 pub(crate) fn normalize(path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
     for part in path.split('/') {
@@ -832,7 +841,7 @@ pub(crate) fn normalize(path: &str) -> String {
             p => parts.push(p),
         }
     }
-    parts.join("/")
+    crate::pack::composed(&parts.join("/"))
 }
 
 /// `%20` and friends in URIs.
@@ -960,6 +969,54 @@ fn cook_one(
         }
         Kind::Other => Ok(Err(None)),
     }
+}
+
+/// Whether a table can be loaded: the engine finds its rows by the names in
+/// their first column. One without names, a grid of numbers, is let through.
+fn table(bytes: &[u8]) -> Result<(), String> {
+    use ponko_base::csv;
+    let text = csv::decode(bytes)?;
+    let rows = csv::rows(&text, csv::separator(&text))?;
+    let Some((head, body)) = rows.split_first() else {
+        return Ok(());
+    };
+    let is_name = |cell: &csv::Cell| {
+        cell.text
+            .trim()
+            .starts_with(|c: char| c.is_alphabetic() || c == '#' || c == '_')
+    };
+    if !head
+        .cells
+        .iter()
+        .all(|cell| cell.text.trim().is_empty() || is_name(cell))
+    {
+        return Ok(());
+    }
+    let names = csv::names(head)?;
+    let Some(key) = names.iter().position(Option::is_some) else {
+        return Ok(());
+    };
+    let mut seen = BTreeMap::new();
+    for row in body {
+        let id = row.cells.get(key).map_or("", |cell| cell.text.trim());
+        if id.starts_with('#') || row.cells[0].text.trim_start().starts_with('#') {
+            continue;
+        }
+        let column = names[key].unwrap_or("");
+        if id.is_empty() {
+            return Err(format!(
+                "row {}, {column}: it is empty, and it names the row",
+                row.number
+            ));
+        }
+        if let Some(before) = seen.insert(id, row.number) {
+            return Err(format!(
+                "row {}, {column}: \"{id}\" is the name of row {before} too",
+                row.number
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// How a model's own images are compressed: as images are (`"texture":
@@ -1212,9 +1269,20 @@ fn texture_json_kinds(_: &BTreeMap<String, Vec<u8>>) -> Result<BTreeMap<String, 
     Ok(BTreeMap::new())
 }
 
+/// Whether a file is the editor's notes about the texts beside it.
+fn is_for_translators(name: &str, bytes: &[u8]) -> bool {
+    let format = || {
+        serde_json::from_slice::<serde_json::Value>(bytes).ok()?["format"]
+            .as_str()
+            .map(str::to_string)
+    };
+    name.rsplit('/').next() == Some("notes.json") && format().as_deref() == Some("ponko-text-notes")
+}
+
 /// Cooks `files` ((name, bytes): every asset, named by its path inside the
 /// asset folder) with `config`'s rules. The config file itself
-/// ([`CONFIG`]) is left out of the output. Files are cooked on every core;
+/// ([`CONFIG`]) is left out of the output, and so is what the editor writes
+/// down for translators (`lang/notes.json`). Files are cooked on every core;
 /// the output is sorted by name and the same for the same input. A shader
 /// that doesn't validate, a broken model or sound, or an unreadable image
 /// fails the cook, naming every such file.
@@ -1230,7 +1298,7 @@ pub fn cook_files(files: Vec<(String, Vec<u8>)>, config: &Config, settings: &Set
     let texture_json = texture_json_kinds(&all)?;
     let jobs: Vec<Job> = all
         .iter()
-        .filter(|(name, _)| name.as_str() != CONFIG)
+        .filter(|(name, bytes)| name.as_str() != CONFIG && !is_for_translators(name, bytes))
         .map(|(name, bytes)| Job {
             name,
             bytes,
@@ -1274,6 +1342,7 @@ pub fn cook_files(files: Vec<(String, Vec<u8>)>, config: &Config, settings: &Set
             }
         }
     }
+    let mut ui_problems = ui_files::check(&all);
     let mut cooked = Cooked::default();
     let mut errors = Vec::new();
     for (job, slot) in jobs.iter().zip(slots) {
@@ -1296,6 +1365,11 @@ pub fn cook_files(files: Vec<(String, Vec<u8>)>, config: &Config, settings: &Set
             && let Some(model) = embedded.remove(job.name)
         {
             outcome = Outcome::Embedded(model);
+        }
+        if outcome == Outcome::Kept(None)
+            && let Some(problems) = ui_problems.remove(job.name)
+        {
+            outcome = Outcome::Kept(Some(format!("but {problems}")));
         }
         // A file an Aseprite file was made into wasn't among the sources.
         let from = made_from.get(job.name);
@@ -1506,6 +1580,11 @@ fn run_job(
     }
     let kind = Kind::of(job.name);
     if kind == Kind::Other {
+        let name = job.name;
+        if name.ends_with(".csv") || name.ends_with(".tsv") {
+            table(job.bytes)
+                .map_err(|e| format!("{name}: {e} (\"{name}\": \"keep\" in {CONFIG} copies it unchecked)"))?;
+        }
         return Ok((Outcome::Kept(None), None));
     }
     // A model's key covers the buffers and images it reads; an image's,

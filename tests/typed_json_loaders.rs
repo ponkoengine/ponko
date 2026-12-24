@@ -21,7 +21,7 @@ struct Tuning {
 fn typed_component_and_resource_loaders_match_the_string_forms() {
     let stats = TempAsset::with_contents("test-typed-stats.json", r#"{"hp": 7.0}"#);
     let tuning = TempAsset::with_contents("test-typed-tuning.json", r#"{"speed": 3.0}"#);
-    Game::new("typed", 1, 1).run_headless(0, |ctx| {
+    Game::new("typed", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Stats>();
         ctx.world.reflect_resource::<Tuning>();
         ctx.world.insert_resource(Tuning {
@@ -57,7 +57,7 @@ fn typed_component_and_resource_loaders_match_the_string_forms() {
 #[test]
 fn a_type_that_was_not_reflected_is_an_error_not_a_panic() {
     let stats = TempAsset::with_contents("test-typed-unreflected.json", r#"{"hp": 7.0}"#);
-    Game::new("typed", 1, 1).run_headless(0, |ctx| {
+    Game::new("typed", 1, 1).run_headless_with(0, |ctx| {
         let e = ctx.world.spawn((Stats::default(),));
         let error = ctx
             .assets

@@ -3,7 +3,7 @@
 //! direct draws) over instance counts, batch counts, occlusion rates and
 //! shadow views, with the culling pass's own GPU time next to the frame's.
 //! No window is opened. Run explicitly, in release:
-//! `cargo test --release --lib --features 3d static_batch_benchmark -- --ignored --nocapture`
+//! `cargo test --release --lib --features gpu-tests static_batch_benchmark -- --ignored --nocapture`
 //! (`PONKO_GPU_TIER=baseline` or `webgl2` for the other tiers' limits). The
 //! results and how to read them are in `crates/ponko_bench/STATIC_BATCHES.md`.
 use super::gpu3d::BatchPath;
@@ -94,10 +94,10 @@ fn run(scenario: &Scenario, path: BatchPath, compute: bool) -> Option<Row> {
     let triangles = data.indices.len() as u32 / 3;
     let mesh = rig.mesh(
         &data,
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     let side = (scenario.batches as f32).sqrt().ceil() as usize;
     let row = (scenario.per_batch as f32).sqrt().ceil() as usize;
@@ -126,11 +126,11 @@ fn run(scenario: &Scenario, path: BatchPath, compute: bool) -> Option<Row> {
                 Mat4::from_translation(origin + vec3((i % row) as f32 * spacing, 0.0, -((i / row) as f32) * spacing))
             })
             .collect();
-        let options = InstanceBatchOptions {
+        let options = literal!(InstanceBatchOptions {
             cell_size: scenario.cell,
             max_distance: reach,
             ..Default::default()
-        };
+        });
         if scenario.levels {
             let bands = [
                 (0.0, extent * 0.2),

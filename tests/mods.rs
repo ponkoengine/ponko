@@ -80,7 +80,7 @@ fn pack(files: &[(&str, &[u8])]) -> Vec<u8> {
 
 /// Runs `body` in a headless game that reflects `Slime` and `Rules`.
 fn game(body: impl FnOnce(&mut Ctx)) {
-    Game::new("mods", 1, 1).run_headless(0, |ctx| {
+    Game::new("mods", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Slime>();
         ctx.world.reflect_resource::<Rules>();
         body(ctx);
@@ -250,7 +250,7 @@ fn a_field_of_the_wrong_type_is_refused_naming_the_component_and_the_field() {
     };
     assert_eq!(component, "Slime");
     assert!(
-        message.contains("invalid type: string \"fast\", expected f32"),
+        message.contains("`speed`: invalid type: string \"fast\", expected f32"),
         "{message}"
     );
 }
@@ -260,7 +260,7 @@ fn a_prefab_tree_that_changes_an_included_prefab_is_checked_by_component_name() 
     // Changes to an included prefab are partial: the names are checked.
     let tree = r#"{"format":"ponko-prefab","version":2,"entities":[
         {"entity":1,"prefab":"prefabs/slime.json","components":{"Slime":{"speed":2.0}},
-         "parts":[{"part":0,"components":{"Ghost":{}}}]}]}"#;
+         "parts":{"1":{"components":{"Ghost":{}}}}}]}"#;
     let err = mount_err(ModSet::new().with(simple("tree", &[("prefabs/king.json", tree)])));
     assert_eq!(err.problem(), &ModProblem::UnknownComponent("Ghost".into()));
     let fine = tree.replace("Ghost", "Slime");
@@ -610,7 +610,7 @@ fn a_game_registered_asset_field_is_checked_too() {
     }
     let item = prefab(r#"{"ShopItem":{"icon":"icons/gone.png"}}"#);
     let mut err = None;
-    Game::new("mods", 1, 1).run_headless(0, |ctx| {
+    Game::new("mods", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<ShopItem>();
         ctx.assets
             .scene_asset_field::<ShopItem>("icon", |ctx, name| ctx.gfx.try_load_texture(name).map(|_| ()));
@@ -631,7 +631,7 @@ fn a_game_registered_asset_field_is_checked_too() {
 #[test]
 fn a_mod_with_code_is_refused_by_a_game_built_without_code_mods() {
     let manifest = r#"{"format":"ponko-mod","version":1,"id":"coded","code":"code.wasm"}"#;
-    let wasm = wat::parse_str("(module)").unwrap();
+    let wasm = include_bytes!("code_mods/empty.wasm").to_vec();
     let pack = ModPack::from_files(
         "coded",
         [("mod.json", manifest.as_bytes().to_vec()), ("code.wasm", wasm)],

@@ -312,11 +312,11 @@ fn buffer_draw() {
     rig.renderer.create_shader(&rig.device, "buffer draw", source).unwrap();
     let mesh = rig.mesh(
         &MeshData::cube(0.4),
-        MaterialDesc {
+        literal!(MaterialDesc {
             shader: Some(shader),
             emissive: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     let mut data = vec![vec4(99.0, -1.0, 0.0, 1.0); 65];
     data[0].x = -2.0;
@@ -365,19 +365,19 @@ fn persistent_batch_draw(compute: bool) {
     }
     let mesh = rig.mesh(
         &MeshData::cube(0.5),
-        MaterialDesc {
+        literal!(MaterialDesc {
             emissive: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.scene3d.camera.position = Vec3::ZERO;
     rig.ctx.scene3d.camera.look_at(-Vec3::Z);
     rig.ctx.scene3d.lighting.shadows = false;
-    let options = InstanceBatchOptions {
+    let options = literal!(InstanceBatchOptions {
         cell_size: if compute { 32.0 } else { 1.0 },
         max_distance: 10.0,
         ..Default::default()
-    };
+    });
     let at = [vec3(-1.0, 0.0, -5.0), vec3(1.0, 0.0, 5.0), vec3(-8.0, 0.0, -20.0)];
     let transforms = at.map(Mat4::from_translation);
     let b = rig.ctx.gfx.create_instance_batch(mesh, &transforms, options);
@@ -439,11 +439,11 @@ fn persistent_batch_draw(compute: bool) {
     // Cutout-only batches must trigger the coverage prepass even without model entities.
     let cutout = rig.mesh(
         &MeshData::cube(0.5),
-        MaterialDesc {
+        literal!(MaterialDesc {
             blend: Blend::Cutout,
             emissive: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     let cb = rig
         .ctx
@@ -480,10 +480,10 @@ impl Rig {
         self.renderer.create_shader(&self.device, "offsets", OFFSETS).unwrap();
         self.mesh(
             &MeshData::cube(0.4),
-            MaterialDesc {
+            literal!(MaterialDesc {
                 shader: Some(shader),
                 ..Default::default()
-            },
+            }),
         )
     }
     /// A buffer of `data` on the CPU and the GPU.
@@ -657,11 +657,11 @@ fn batch_target_levels(compute: bool, reflection: bool, levels: bool) {
     };
     let mesh = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             emissive: Color::WHITE,
             color: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     let b = if levels {
         rig.ctx.gfx.create_instance_batch_levels(
@@ -689,11 +689,11 @@ fn batch_target_levels(compute: bool, reflection: bool, levels: bool) {
         rig.ctx.gfx.create_instance_batch(
             mesh,
             &[Mat4::from_translation(vec3(0.0, 1.0, 0.0))],
-            InstanceBatchOptions {
+            literal!(InstanceBatchOptions {
                 cast_shadows: false,
                 max_distance: 10.0,
                 ..Default::default()
-            },
+            }),
         )
     };
     rig.renderer.set_instance_batch(
@@ -779,11 +779,11 @@ fn instance_levels_select_boundary_meshes_and_colors_on_gpu_and_fallback() {
         let mesh = |rig: &mut Rig, color| {
             rig.mesh(
                 &MeshData::cube(1.0),
-                MaterialDesc {
+                literal!(MaterialDesc {
                     color,
                     shader: Some(shader),
                     ..Default::default()
-                },
+                }),
             )
         };
         let near = mesh(&mut rig, Color::RED);
@@ -893,10 +893,10 @@ fn instance_levels_overlap_exactly_without_copying_source_records() {
     }
     let mesh = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             emissive: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.scene3d.camera.position = Vec3::ZERO;
     rig.ctx.scene3d.camera.look_at(-Vec3::Z);
@@ -969,10 +969,10 @@ fn instance_levels_keep_off_center_meshes_and_hide_shadow_only_geometry() {
     }
     let mesh = rig.mesh(
         &data,
-        MaterialDesc {
+        literal!(MaterialDesc {
             emissive: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.scene3d.camera.position = Vec3::ZERO;
     rig.ctx.scene3d.camera.look_at(-Vec3::Z);

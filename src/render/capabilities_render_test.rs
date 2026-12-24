@@ -229,11 +229,11 @@ fn draw_with(profile: &Profile, size: (u32, u32), setup: impl Fn(&mut Ctx)) -> O
     // As `Ctx` does from the renderer's answers.
     ctx.gfx.assets3d.decals_supported = report.available(GpuFeature::Decals);
     ctx.gfx.assets3d.gi_supported = report.available(GpuFeature::GlobalIllumination);
-    let matte = MaterialDesc {
+    let matte = literal!(MaterialDesc {
         color: Color::rgb(0.8, 0.5, 0.2),
         roughness: 0.3,
         ..Default::default()
-    };
+    });
     let material = ctx.gfx.create_material(matte);
     let mut renderer = Renderer3D::new(&device, &layout, output.format(), 0, &white, 4, true);
     renderer.create_material(&device, &GpuMaterialDesc::new(&matte), &textures);
@@ -316,14 +316,20 @@ fn draw_with(profile: &Profile, size: (u32, u32), setup: impl Fn(&mut Ctx)) -> O
 
     // The renderer's own choices, against the report.
     let on = |f| report.available(f);
+    // A smaller frame is rebuilt with TAA's jitter and history.
+    let rebuilt = on(GpuFeature::TemporalAntialiasing)
+        && ctx.scene3d.post.render_scale < 1.0
+        && ctx.scene3d.post.upscaler == crate::render::Upscaler::Temporal;
     assert_eq!(
         renderer.screen.taa_on,
-        on(GpuFeature::TemporalAntialiasing) && ctx.scene3d.post.anti_aliasing == AntiAliasing::Taa,
+        rebuilt || on(GpuFeature::TemporalAntialiasing) && ctx.scene3d.post.anti_aliasing == AntiAliasing::Taa,
         "{}: TAA",
         profile.name
     );
-    // TAA where the device has it, FXAA instead; other modes as asked.
+    // TAA where the device has it, FXAA instead; other modes as asked. The
+    // upscaler does it as TAA.
     let aa = match ctx.scene3d.post.anti_aliasing {
+        _ if rebuilt => AntiAliasing::Taa,
         AntiAliasing::Taa if !on(GpuFeature::TemporalAntialiasing) => AntiAliasing::Fxaa,
         asked => asked,
     };

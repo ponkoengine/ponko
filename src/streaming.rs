@@ -86,7 +86,7 @@ pub const DEFAULT_UPLOAD_BUDGET: u64 = 16 << 20;
 /// ```
 /// # use ponko::prelude::*;
 /// use ponko::streaming::AssetState;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let state = ctx.gfx.asset_state(ponko::streaming::ResidencyKind::Texture, "never/asked.png");
 ///     assert_eq!(state, AssetState::Unknown);
 /// });
@@ -148,7 +148,7 @@ impl std::fmt::Display for AssetState {
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let uploads = ctx.gfx.upload_stats();
 ///     assert_eq!(uploads.budget, Some(ponko::streaming::DEFAULT_UPLOAD_BUDGET));
 ///     assert_eq!(uploads.pending, 0);
@@ -516,6 +516,8 @@ pub(crate) struct StreamedTexture {
     /// Its handle: the full size, whatever resolution is on the GPU. `None`
     /// until the stand-in is uploaded.
     pub texture: Option<Texture>,
+    /// The size of its image, which can be kept smaller (`import.json`).
+    full: (u32, u32),
     origin: Option<Origin>,
     /// The resolutions still to upload (all of them while streaming up).
     levels: Pyramid,
@@ -632,8 +634,19 @@ impl Streaming {
         (t.size != full).then_some(t.size)
     }
 
+    /// Texture `texture.id` has `texture`'s size at full resolution now.
+    pub(crate) fn texture_resized(&mut self, texture: Texture) {
+        if let Some(t) = self
+            .texture_names
+            .get(&texture.id)
+            .and_then(|name| self.textures.get_mut(name))
+        {
+            t.texture = Some(texture);
+        }
+    }
+
     pub(crate) fn fail(&mut self, kind: ResidencyKind, name: &str, error: crate::error::Error) {
-        eprintln!("ponko: could not stream {name}: {error}");
+        ponko_base::say!(Error in name, "could not stream {name}: {error}");
         self.stats.failures += 1;
         self.errors.insert((kind_key(kind), name.to_string()), error);
     }
@@ -661,6 +674,7 @@ pub(crate) enum Step {
     Dropped,
 }
 
+/// # Waiting for uploads
 impl Ctx {
     /// The engine's per-frame streaming work, before the game's systems:
     /// streamed LOD groups ask for their levels, then the upload step.
@@ -732,7 +746,7 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.gfx.stream_texture("missing.png"), None);
     ///     ctx.finish_uploads(); // a loading screen; games just keep asking
     ///     let state = ctx.gfx.asset_state(ponko::streaming::ResidencyKind::Texture, "missing.png");
@@ -745,6 +759,7 @@ impl Ctx {
     }
 }
 
+/// # Loading textures in the background
 impl crate::gfx::Graphics {
     /// Texture `path`, streamed in without waiting: `None` the first time
     /// (it starts loading on a worker thread) and until a small stand-in
@@ -768,7 +783,7 @@ impl crate::gfx::Graphics {
     /// ```
     /// use ponko::assets::MemorySource;
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mut png = Vec::new();
     ///     image::RgbaImage::from_pixel(256, 128, image::Rgba([90, 160, 60, 255]))
     ///         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
@@ -835,7 +850,7 @@ impl crate::gfx::Graphics {
     /// ```
     /// use ponko::assets::MemorySource;
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mut png = Vec::new();
     ///     image::RgbaImage::from_pixel(64, 64, image::Rgba([200, 30, 30, 255]))
     ///         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
@@ -866,7 +881,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_resident_texture("no/such.png").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);
     /// });
@@ -1123,6 +1138,11 @@ impl crate::gfx::Graphics {
             let decoded = self.take_stream_decode(&mut job);
             let t = self.streaming.textures.get_mut(name).expect("still there");
             t.job = job;
+            let decoded = decoded.map(|decoded| {
+                let settings = self.image_settings(name)?;
+                decoded.map(|(origin, levels)| (origin, levels, settings.limit()))
+            });
+            let t = self.streaming.textures.get_mut(name).expect("still there");
             match decoded {
                 None => return Step::NotReady,
                 Some(Err(e)) => {
@@ -1131,8 +1151,13 @@ impl crate::gfx::Graphics {
                     self.streaming.fail(ResidencyKind::Texture, name, e);
                     return Step::Dropped;
                 }
-                Some(Ok((origin, levels))) => {
+                Some(Ok((origin, mut levels, limit))) => {
                     t.origin = Some(origin);
+                    t.full = levels.first().map_or((0, 0), |l| (l.width, l.height));
+                    // The largest ones are left out that are over its limit.
+                    let within = |l: &Level| limit.is_none_or(|limit| l.width.max(l.height) <= limit);
+                    let first = levels.iter().position(within).unwrap_or(levels.len().saturating_sub(1));
+                    levels.drain(..first);
                     t.levels = levels;
                     // Coming back (evicted, or held by the budget): carry on
                     // from the resolution on the GPU.
@@ -1223,7 +1248,7 @@ impl crate::gfx::Graphics {
             t.stand_in = Some(small.duplicate());
         }
         // The size the game sees: the file's (or the largest the GPU holds).
-        let full = (levels[0].width, levels[0].height);
+        let full = t.full;
         let level = &levels[index];
         let (w, h) = (level.width, level.height);
         let bytes = level.bytes();
@@ -1264,11 +1289,11 @@ impl crate::gfx::Graphics {
         #[cfg(feature = "compressed-textures")]
         if let Some(blocks) = &level.blocks {
             let small = self.make_compressed_texture(blocks);
-            self.textures_live.insert(small.id);
+            self.add_game_texture(small);
             return Texture::new(small.id, logical.0, logical.1);
         }
         let small = self.make_texture(level.width, level.height, &level.rgba);
-        self.textures_live.insert(small.id);
+        self.add_game_texture(small);
         Texture::new(small.id, logical.0, logical.1)
     }
 
@@ -1281,6 +1306,10 @@ impl crate::gfx::Graphics {
         };
         self.streaming.texture_names.insert(texture.id, name.to_string());
         self.texture_names.add(texture.id, name, texture);
+        // One that can't be read failed the image before it got here.
+        if let Ok(settings) = self.image_settings(name) {
+            self.dress_texture(texture, &settings);
+        }
         self.asset_ledger
             .own(crate::inventory::AssetClass::Texture, texture.id, name);
         if let Some(file) = file {
@@ -1294,7 +1323,7 @@ impl crate::gfx::Graphics {
         self.asset_ledger.textures.insert(id, level.bytes());
         #[cfg(feature = "compressed-textures")]
         if let Some(blocks) = &level.blocks {
-            self.compressed.insert(id, blocks.normal);
+            self.compressed.insert(id);
             if !self.headless
                 && let Some(renderer) = self.renderer.as_mut()
             {
@@ -1348,7 +1377,7 @@ impl crate::gfx::Graphics {
     fn shown_textures(&mut self, world: &mut World) -> std::collections::HashSet<u32> {
         let mut ids = std::mem::take(&mut self.residency.shown);
         ids.clear();
-        world.query::<&crate::d2::Sprite>().for_each(|s| {
+        world.query::<&crate::d2::Sprite>().include_disabled().for_each(|s| {
             ids.insert(s.texture.id);
         });
         ids
@@ -1383,6 +1412,7 @@ impl crate::gfx::Graphics {
             .entry(name.to_string())
             .or_insert_with(|| StreamedTexture {
                 texture: None,
+                full: (0, 0),
                 origin: None,
                 levels: Vec::new(),
                 at: 0,
@@ -1538,6 +1568,24 @@ impl crate::gfx::Graphics {
         }
     }
 
+    /// Whether streamed texture `name` is there or on its way.
+    pub(crate) fn knows_streamed_texture(&self, name: &str) -> bool {
+        self.streaming.textures.get(name).is_some_and(|t| {
+            t.state != AssetState::Failed && t.texture.is_none_or(|t| self.textures_live.contains(t.id))
+        })
+    }
+
+    /// Frees streamed texture `name`, wherever its stream is.
+    pub(crate) fn free_streamed_texture(&mut self, name: &str) {
+        match self.streaming.textures.get(name).map(|t| t.texture) {
+            Some(Some(texture)) => self.free(texture),
+            Some(None) => {
+                self.streaming.textures.remove(name);
+            }
+            None => {}
+        }
+    }
+
     fn max_texture_side(&self) -> u32 {
         if self.headless {
             return u32::MAX;
@@ -1548,6 +1596,7 @@ impl crate::gfx::Graphics {
     }
 }
 
+/// # Budgets and diagnostics: streamed assets
 impl crate::gfx::Graphics {
     /// Texture `id` was freed (`Ctx::free`): forget its stream and its
     /// bytes in the texture budget now, not when its name is next asked for.
@@ -1562,7 +1611,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.gfx.asset_state(ponko::streaming::ResidencyKind::Texture, "sky.png"), ponko::streaming::AssetState::Unknown);
     ///     ctx.gfx.stream_texture("sky.png"); // not there: fails on a worker
     ///     ctx.finish_uploads();
@@ -1590,7 +1639,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // Only a failed asset has an error.
     ///     assert!(ctx.gfx.asset_error(ponko::streaming::ResidencyKind::Texture, "fine.png").is_none());
     /// });
@@ -1609,7 +1658,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(ctx.gfx.streamed_assets().is_empty(), "nothing streamed yet");
     /// });
     /// ```
@@ -1627,7 +1676,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mut assets = Vec::new();
     ///     ctx.gfx.streamed_assets_into(&mut assets);
     ///     assert!(assets.is_empty(), "nothing streamed yet");
@@ -1665,7 +1714,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.gfx.set_upload_budget(Some(4 << 20)); // 4 MiB a frame
     ///     assert_eq!(ctx.gfx.upload_stats().budget, Some(4 << 20));
     ///     ctx.gfx.set_upload_budget(None); // no limit
@@ -1691,7 +1740,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // A replay or a lockstep game wants the same frames every run.
     ///     ctx.gfx.set_deterministic_uploads(true);
     /// });
@@ -1704,7 +1753,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let stats = ctx.gfx.upload_stats();
     ///     assert_eq!((stats.pending, stats.total_uploads, stats.failures), (0, 0, 0));
     /// });
@@ -2060,7 +2109,7 @@ mod tests {
     #[test]
     fn without_workers_a_streamed_texture_decodes_as_many_slices_a_frame_as_the_budget_holds() {
         use crate::prelude::*;
-        Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
             ctx.gfx.streaming.sliced = Some(true);
             // Each piece counts as 0.125 ms whatever it takes: four a frame
             // at a 0.5 ms budget, however busy the machine is.
@@ -2089,7 +2138,7 @@ mod tests {
     #[test]
     fn without_workers_a_group_leaves_streamed_decodes_what_its_step_did_not_spend() {
         use crate::prelude::*;
-        Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
             ctx.gfx.streaming.sliced = Some(true);
             ctx.assets.groups.sliced = Some(true);
             ctx.assets.groups.piece_cost = Some(0.125 / 1000.0);

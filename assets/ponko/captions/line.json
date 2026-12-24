@@ -1,0 +1,32 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": {
+    "left": true,
+    "up": false,
+    "down": false,
+    "has_speaker": true,
+    "speaker": "Captain:",
+    "text": "The bridge is out!",
+    "right": false
+  },
+  "root": {
+    "kind": "row",
+    "background": "#000000cc",
+    "layout": { "gap": 8, "padding": [12, 6], "align": "center", "max_width": 760 },
+    "children": [
+      { "kind": "image", "texture": "{arrow}", "shown": "{left}", "turn": 180, "accessible_name": "←", "layout": { "width": 14, "height": 14 } },
+      { "kind": "image", "texture": "{arrow}", "shown": "{up}", "turn": 270, "accessible_name": "↑", "layout": { "width": 14, "height": 14 } },
+      { "kind": "image", "texture": "{arrow}", "shown": "{down}", "turn": 90, "accessible_name": "↓", "layout": { "width": 14, "height": 14 } },
+      {
+        "kind": "label",
+        "text": "{speaker}",
+        "shown": "{has_speaker}",
+        "color": "{color}",
+        "layout": { "align_self": "start" }
+      },
+      { "kind": "label", "text": "{text}", "color": "#ffffff", "wrap": true },
+      { "kind": "image", "texture": "{arrow}", "shown": "{right}", "turn": 0, "accessible_name": "→", "layout": { "width": 14, "height": 14 } }
+    ]
+  }
+}

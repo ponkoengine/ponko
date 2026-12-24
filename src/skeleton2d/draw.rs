@@ -10,12 +10,15 @@ use glam::{Affine2, Vec2};
 use ponko_ecs::Entity;
 use rayon::prelude::*;
 
+use super::Attachment;
 use super::Skeleton;
-use super::data::{Attachment, Named};
+use crate::camera2d::Seen2D;
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::ecs::Transform2D;
 use crate::render::batch::{DrawList, MESH, SpriteInstance};
+use crate::texture::Resized;
+use ponko_anim::internal::Named;
 
 /// The quad corners in the order sprites draw them (two triangles).
 const CORNERS: [Vec2; 6] = [
@@ -170,8 +173,8 @@ fn run_length(n: usize, threads: usize) -> usize {
     n.div_ceil(threads * 4).max(RUN_MIN)
 }
 
-/// Queues every skeleton's visible parts. Out of line and cheap when the
-/// world has no skeleton (one archetype count).
+/// Queues the visible parts of every skeleton that a camera sees. Out of
+/// line and cheap when the world has no skeleton (one archetype count).
 #[inline(never)]
 pub(crate) fn draw_skeletons(ctx: &mut Ctx) {
     draw_skeletons_with(ctx, Spread::Auto);
@@ -179,6 +182,7 @@ pub(crate) fn draw_skeletons(ctx: &mut Ctx) {
 
 /// [`draw_skeletons`], spread as `spread` says.
 pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
+    use crate::sprite_mask::Masked;
     use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
     let style = |s: &Skeleton, b: Option<&BlendMode>, m: Option<&SpriteMaterial>| {
         let blend = b.copied().unwrap_or(if s.data().premultiplied {
@@ -191,15 +195,19 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
     let n = {
         let mut query = ctx
             .world
-            .query::<(&Transform2D, &Skeleton, Option<&BlendMode>, Option<&SpriteMaterial>)>();
+            .query::<(&Transform2D, &Skeleton, Option<&BlendMode>, Option<&SpriteMaterial>)>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>();
         let n = query.count();
         if n == 0 {
             return;
         }
         n
     };
+    ctx.note_seen2d();
     let threads = crate::frame_pool::threads();
     let per = match spread {
+        // Where each stands is only known one after the other.
+        Spread::Auto if ctx.gfx.draw_list.sorts_any_y() => None,
         Spread::Auto => crate::frame_pool::share(|| n >= PARALLEL_MIN && threads > 1).then(|| run_length(n, threads)),
         #[cfg(test)]
         Spread::Serial => None,
@@ -211,7 +219,8 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
     }
     // Taken out for the frame (moving the vectors allocates nothing).
     let mut d = std::mem::take(ctx.world.resource_mut::<DrawChunks>());
-    let list = &mut ctx.gfx.draw_list;
+    let (list, resized, seen) = (&mut ctx.gfx.draw_list, &ctx.gfx.resized, &ctx.gfx.seen2d);
+    let layers = list.layers();
     if let Some(per) = per {
         d.items.clear();
         let items = &mut d.items;
@@ -223,7 +232,9 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
                 Option<&BlendMode>,
                 Option<&SpriteMaterial>,
             )>()
+            .filter::<(ponko_ecs::Without<crate::hierarchy::Hidden>, ponko_ecs::Without<Masked>)>()
             .for_each(|(e, t, s, b, m)| items.push((e, *t, style(s, b, m))));
+        items.sort_unstable_by_key(|(e, ..)| e.index());
         let used = n.div_ceil(per);
         if d.chunks.len() < used {
             d.chunks.resize_with(used, Chunk::default);
@@ -245,21 +256,101 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
                     chunk.clear();
                     let mut scratch = std::mem::take(&mut chunk.scratch);
                     for (e, t, style) in items {
-                        if let Some(s) = world.get::<Skeleton>(*e) {
-                            draw(chunk, &mut scratch, t, s, *style);
+                        if let Some(s) = world.get::<Skeleton>(*e)
+                            && is_seen(seen, layers, t, s)
+                        {
+                            draw(chunk, &mut scratch, resized, t, s, *style);
                         }
                     }
                     chunk.scratch = scratch;
                 });
             merge(list, &chunks[..used], starts);
         });
-    } else {
+        // The masked ones, few, one after the other.
+        list.start_tags();
         let scratch = &mut d.serial.scratch;
         ctx.world
-            .query::<(&Transform2D, &Skeleton, Option<&BlendMode>, Option<&SpriteMaterial>)>()
-            .for_each(|(t, s, b, m)| draw(list, scratch, t, s, style(s, b, m)));
+            .query::<(
+                Entity,
+                &Transform2D,
+                &Skeleton,
+                Option<&BlendMode>,
+                Option<&SpriteMaterial>,
+                &Masked,
+            )>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
+            .for_each(|(e, t, s, b, m, masked)| {
+                if !is_seen(seen, layers, t, s) {
+                    return;
+                }
+                list.tag(e);
+                list.set_mask(masked.chain);
+                draw(list, scratch, resized, t, s, style(s, b, m));
+            });
+    } else {
+        list.start_tags();
+        let scratch = &mut d.serial.scratch;
+        ctx.world
+            .query::<(
+                Entity,
+                &Transform2D,
+                &Skeleton,
+                Option<&BlendMode>,
+                Option<&SpriteMaterial>,
+                Option<&Masked>,
+            )>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
+            .for_each(|(e, t, s, b, m, masked)| {
+                if !is_seen(seen, layers, t, s) {
+                    return;
+                }
+                list.tag(e);
+                list.set_mask(masked.map_or(0, |masked| masked.chain));
+                draw(list, scratch, resized, t, s, style(s, b, m));
+            });
     }
+    list.set_mask(0);
+    let world = &ctx.world;
+    list.end_tags(|e| Some(crate::ctx::stands_at(world, resized, e)));
     *ctx.world.resource_mut::<DrawChunks>() = d;
+}
+
+/// Whether a camera that draws one of `layers` may see something of skeleton
+/// `s` at `t`: told from its bones, without placing a vertex. Each part lies
+/// in the circles its bones' parts reach.
+fn is_seen(seen: &Seen2D, layers: u32, t: &Transform2D, s: &Skeleton) -> bool {
+    if seen.sees(layers, t.position, t.position) {
+        return true;
+    }
+    let data = s.data();
+    // What clips add to the places of meshes' vertices now.
+    let mut deformed = 0.0f32;
+    for &slot in s.draw_order() {
+        let slot = usize::from(slot);
+        if let Some(offsets) = s.shown(slot).and_then(|a| s.deform(slot, a)) {
+            deformed = offsets.iter().fold(deformed, |most, d| most.max(d.length()));
+        }
+    }
+    let entity = Affine2::from_scale_angle_translation(t.scale, t.rotation, t.position);
+    let (mut min, mut max) = (Vec2::INFINITY, Vec2::NEG_INFINITY);
+    for (bone, &reach) in data.reaches.iter().enumerate() {
+        if reach < 0.0 {
+            continue;
+        }
+        let m = entity * s.bone_matrix(bone);
+        // How far a circle of radius 1 reaches along x and y.
+        let row = |a: f32, b: f32| Vec2::new(a, b).length();
+        let spread = Vec2::new(
+            row(m.matrix2.x_axis.x, m.matrix2.y_axis.x),
+            row(m.matrix2.x_axis.y, m.matrix2.y_axis.y),
+        ) * (reach + deformed);
+        if !(m.translation.is_finite() && spread.is_finite()) {
+            return true;
+        }
+        min = min.min(m.translation - spread);
+        max = max.max(m.translation + spread);
+    }
+    seen.sees(layers, min, max)
 }
 
 /// Copies `chunks`' vertices onto `list` in order, on all cores; `starts`
@@ -314,7 +405,14 @@ fn skin(s: &Skeleton, named: &Named, deform: Option<&[Vec2]>, v: usize) -> Vec2 
 }
 
 /// Queues skeleton `s` at transform `t` with look `style` into `out`.
-pub(crate) fn draw(out: &mut impl Sink, scratch: &mut Scratch, t: &Transform2D, s: &Skeleton, style: u32) {
+pub(crate) fn draw(
+    out: &mut impl Sink,
+    scratch: &mut Scratch,
+    resized: &Resized,
+    t: &Transform2D,
+    s: &Skeleton,
+    style: u32,
+) {
     let entity = Affine2::from_scale_angle_translation(t.scale, t.rotation, t.position);
     let data = s.data();
     let z = s.z;
@@ -336,7 +434,7 @@ pub(crate) fn draw(out: &mut impl Sink, scratch: &mut Scratch, t: &Transform2D, 
                 Attachment::Sprite(p) => {
                     let m = entity * s.bone_matrix(bone) * p.offset.matrix();
                     let color = tint(base, p.color).to_rgba8();
-                    let size = p.texture.size().max(Vec2::ONE);
+                    let size = resized.now(p.texture).size().max(Vec2::ONE);
                     let (uv0, uvs) = p
                         .region
                         .map_or((Vec2::ZERO, Vec2::ONE), |r| (r.min / size, r.size() / size));
@@ -396,15 +494,15 @@ pub(crate) fn draw(out: &mut impl Sink, scratch: &mut Scratch, t: &Transform2D, 
                     }
                 }
                 Attachment::Path(_) => {}
-                Attachment::Clipping(mask) => {
-                    if !clipper.active {
-                        let deform = s.deform(slot, a);
-                        clipper.start(
-                            (0..mask.vertices.len()).map(|v| entity.transform_point2(skin(s, named, deform, v))),
-                            mask.end,
-                        );
-                    }
+                Attachment::Clipping(mask) if !clipper.active => {
+                    let deform = s.deform(slot, a);
+                    clipper.start(
+                        (0..mask.vertices.len()).map(|v| entity.transform_point2(skin(s, named, deform, v))),
+                        mask.end,
+                    );
                 }
+                // Another mask while one is active, or a kind that isn't drawn.
+                _ => {}
             }
         }
         if clipper.active && clipper.end == Some(slot) {
@@ -590,6 +688,7 @@ mod tests {
         draw(
             &mut list,
             &mut Scratch::default(),
+            &Resized::default(),
             &Transform2D::at(vec2(100.0, 0.0)),
             &s,
             0,
@@ -609,6 +708,7 @@ mod tests {
         draw(
             &mut list,
             &mut Scratch::default(),
+            &Resized::default(),
             &Transform2D::at(vec2(100.0, 0.0)),
             &s,
             0,
@@ -624,7 +724,14 @@ mod tests {
     fn mesh_vertices_carry_their_uv_and_local_position_and_no_size() {
         let s = rig();
         let mut list = DrawList::default();
-        draw(&mut list, &mut Scratch::default(), &Transform2D::default(), &s, 0);
+        draw(
+            &mut list,
+            &mut Scratch::default(),
+            &Resized::default(),
+            &Transform2D::default(),
+            &s,
+            0,
+        );
         let (v, batches) = list.finish();
         assert_eq!(v[2].size, [0.0, 0.0], "size 0 marks a mesh vertex");
         assert_eq!(
@@ -657,7 +764,14 @@ mod tests {
         let mut list = DrawList::default();
         let sprite = SpriteInstance::new([0.0; 2], [1.0; 2], [0.5; 2], 0.0, [255; 4]);
         list.push(7, 2.0, sprite);
-        draw(&mut list, &mut Scratch::default(), &Transform2D::default(), &s, 0);
+        draw(
+            &mut list,
+            &mut Scratch::default(),
+            &Resized::default(),
+            &Transform2D::default(),
+            &s,
+            0,
+        );
         list.push(7, 0.0, sprite);
         let (v, batches) = list.finish();
         let kinds: Vec<(bool, u32)> = batches.iter().map(|b| (b.mesh, b.end - b.start)).collect();
@@ -666,7 +780,14 @@ mod tests {
         // Hiding a slot draws nothing for it; reordering swaps the parts.
         s.set_attachment(0, Some(None));
         list.clear();
-        draw(&mut list, &mut Scratch::default(), &Transform2D::default(), &s, 0);
+        draw(
+            &mut list,
+            &mut Scratch::default(),
+            &Resized::default(),
+            &Transform2D::default(),
+            &s,
+            0,
+        );
         assert_eq!(list.finish().0.len(), 6);
     }
 
@@ -722,7 +843,14 @@ mod tests {
         let mut s = masked(&[vec2(5.0, 0.0), vec2(15.0, 0.0), vec2(15.0, 10.0), vec2(5.0, 10.0)]);
         s.set_attachment(1, Some(None));
         let mut list = DrawList::default();
-        draw(&mut list, &mut Scratch::default(), &Transform2D::default(), &s, 0);
+        draw(
+            &mut list,
+            &mut Scratch::default(),
+            &Resized::default(),
+            &Transform2D::default(),
+            &s,
+            0,
+        );
         let (v, _) = list.finish();
         // The last slot's whole quad comes after the clipped part.
         let clipped = v.len() - 6;
@@ -760,7 +888,14 @@ mod tests {
             let mut s = masked(&mask);
             s.set_attachment(1, Some(None));
             let mut list = DrawList::default();
-            draw(&mut list, &mut Scratch::default(), &Transform2D::default(), &s, 0);
+            draw(
+                &mut list,
+                &mut Scratch::default(),
+                &Resized::default(),
+                &Transform2D::default(),
+                &s,
+                0,
+            );
             let (v, _) = list.finish();
             let clipped = v.len() - 6;
             let (area, _, _) = area_and_bounds(&v[..clipped]);
@@ -781,7 +916,14 @@ mod tests {
         s.set_attachment(2, Some(None));
         s.set_attachment(3, Some(None));
         let mut list = DrawList::default();
-        draw(&mut list, &mut Scratch::default(), &Transform2D::default(), &s, 0);
+        draw(
+            &mut list,
+            &mut Scratch::default(),
+            &Resized::default(),
+            &Transform2D::default(),
+            &s,
+            0,
+        );
         let (v, _) = list.finish();
         let (area, _, max) = area_and_bounds(v);
         assert!((area - 20.0).abs() < 1e-3, "{area}");
@@ -790,7 +932,14 @@ mod tests {
         s.set_attachment(0, Some(None));
         s.update(0.0);
         list.clear();
-        draw(&mut list, &mut Scratch::default(), &Transform2D::default(), &s, 0);
+        draw(
+            &mut list,
+            &mut Scratch::default(),
+            &Resized::default(),
+            &Transform2D::default(),
+            &s,
+            0,
+        );
         let (v, _) = list.finish();
         assert_eq!(v.len(), 3);
     }
@@ -800,7 +949,8 @@ mod tests {
         use crate::sprite_material::BlendMode;
         // Fewer under Miri, which runs it a thousand times slower.
         let count = if cfg!(miri) { 24 } else { 300 };
-        crate::game::Game::new("chunks", 64, 64).run_headless(0, |ctx| {
+        crate::game::Game::new("chunks", 64, 64).run_headless_with(0, |ctx| {
+            ctx.camera.zoom = 0.1; // all of them in view
             let plain = rig();
             let clipped = masked(&[
                 vec2(0.0, 0.0),
@@ -850,7 +1000,14 @@ mod tests {
     fn styles_apply_to_every_part_and_keep_the_mesh_flag_apart() {
         let s = rig();
         let mut list = DrawList::default();
-        draw(&mut list, &mut Scratch::default(), &Transform2D::default(), &s, 5);
+        draw(
+            &mut list,
+            &mut Scratch::default(),
+            &Resized::default(),
+            &Transform2D::default(),
+            &s,
+            5,
+        );
         let (_, batches) = list.finish();
         assert!(batches.iter().all(|b| b.material == 5 && b.mesh));
     }

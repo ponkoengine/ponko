@@ -14,7 +14,7 @@ use super::gpu::{GpuTexture, Renderer, SpritePass, sprite_pipeline};
 use super::render_test_support::{
     Image, TestGpu, Tolerance, check_reference, gpu, keep_image, reference_rejects, target, white_textures,
 };
-use crate::actions::{Action, ActionMap, Axis2Binding, ButtonBinding, InputEvent};
+use crate::actions::{Action, ActionMap, Axis2Binding, ButtonBinding, GamepadSelector, InputEvent};
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::input::{
@@ -72,7 +72,8 @@ impl Rig {
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("sprite.wgsl"));
+        let shader =
+            device.create_shader_module(wgpu::include_wgsl!("../../crates/ponko_render/src/render/sprite.wgsl"));
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
@@ -150,7 +151,7 @@ impl Rig {
     fn ctx(&self) -> Ctx {
         let mut ctx = Ctx::new(1.0 / 60.0, vec2(SIZE.0 as f32, SIZE.1 as f32));
         ctx.gfx.stand_in_textures();
-        let pad = Gamepad::from_slot(0).unwrap();
+        let pad = GamepadSelector::Any;
         let mut map = ActionMap::default();
         map.set(
             "jump",
@@ -222,7 +223,7 @@ impl Rig {
     fn shot(&self, ctx: &mut Ctx) -> Image {
         use wgpu::util::DeviceExt;
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
-        for (at, size, rgba) in ctx.gfx.text.uploads.drain(..) {
+        for (_, at, size, rgba) in ctx.gfx.text.uploads.drain(..) {
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &self.textures[1].texture,
@@ -257,7 +258,7 @@ impl Rig {
         let size = vec2(SIZE.0 as f32, SIZE.1 as f32);
         let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
-            contents: bytemuck::cast_slice(&crate::ctx::screen_projection(size).to_cols_array()),
+            contents: bytemuck::cast_slice(&crate::render::screen_projection(size).to_cols_array()),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let camera = device.create_bind_group(&wgpu::BindGroupDescriptor {

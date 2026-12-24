@@ -31,16 +31,12 @@ cd lantern_yard
 cargo run
 ```
 
-A window opens with a spinning cube. This tutorial needs Ponko 0.2. For
-the engine's `main` branch instead, add
+A window opens with a spinning cube, a pillar and a ball. This tutorial
+needs Ponko 0.2. For the engine's `main` branch instead, add
 `--git https://github.com/ponkoengine/ponko` to `ponko new`.
 
-The game uses 3D physics, which includes 3D. In `Cargo.toml`:
-
-```toml
-[dependencies]
-ponko = { version = "0.2", features = ["physics3d"] }
-```
+The game uses 3D physics, which the template has already turned on in
+`Cargo.toml`: `features = ["3d", "physics3d"]`.
 
 **The yard.** Copy
 [`assets/tutorial_3d/yard.glb`](../../assets/tutorial_3d)
@@ -56,8 +52,26 @@ mkdir -p assets/tutorial_3d
 curl -L -o assets/tutorial_3d/yard.glb https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/tutorial_3d/yard.glb
 ```
 
-**Start from a clean `src/lib.rs`.** Delete the template's cube code and
-`assets/settings.json`, and start `src/lib.rs` with:
+**The walker.** Step 2 needs a character too: the hero of
+[Shard Grove](shard-grove.md), a model by
+[Quaternius](https://quaternius.com) that is free to use for anything (CC0),
+with the clips `idle` and `walk`:
+
+```sh
+mkdir -p assets/shard_grove
+curl -L -o assets/shard_grove/warden.glb https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/shard_grove/warden.glb
+```
+
+**Start from a clean project.** The template's own game isn't used here.
+Delete its level, its numbers and the tests about its cube (step 6 writes
+new ones):
+
+```sh
+rm -r assets/levels assets/settings.json tests/game.rs
+```
+
+Coding agents read `AGENTS.md`: take the lines about the level and
+`settings.json` out of it too. Then empty `src/lib.rs` and start it with:
 
 ```rust
 {{#include ../../examples/tutorial_3d/game.rs:use_yard}}
@@ -80,8 +94,10 @@ now, and each other line at its step:
 {{#include ../../examples/tutorial_3d/game.rs:game}}
 ```
 
-As in the template, `game() -> ConfiguredGame`: a game ready to `run()` (the
-plugins hold all of its setup, which `.configured()` says), so `src/main.rs` stays
+As in the template, `game() -> Game`: a game ready to `run()`. The title and the
+window are in the [project file](project.md), your `assets/project.json`
+(`ponko::project!()`); take the template's `"start"` and `"physics"` out of it,
+as the plugins hold the rest. `src/main.rs` stays
 as the template wrote it, and the tests in [step 6](#step-6-test-it) add
 their settings to the same `game()`.
 
@@ -107,7 +123,9 @@ The yard:
 - **`.physics3d(vec3(0.0, -9.81, 0.0))`** turns 3D physics on, in meters,
   with +Y up. The game then ticks 50 times a second, the physics' rate.
 - **The sun**: `sun_direction` is which way the light travels; a low sun
-  gives long shadows ([Light and shadows](3d.md#light-and-shadows)). The
+  gives long shadows ([Light and shadows](3d.md#light-and-shadows)).
+- **`land_color`** is what lies past the walls, up to the horizon. In the
+  color of the grass, the yard stands in a wide meadow. The
   camera looks at the yard from above until step 2 moves it.
 
 `cargo run` shows the yard in the evening sun.
@@ -115,8 +133,8 @@ The yard:
 ## Step 2: a character controller and a camera
 
 Named actions first, as in 2D ([Named input actions](actions.md)): a 2D
-`move` axis for WASD, the arrow keys and the left stick, a `turn` axis for Q,
-E and the right stick, and `jump`.
+`move` axis for WASD, the arrow keys, the left stick and the d-pad (`move2d`
+binds them all), a `turn` axis for Q, E and the right stick, and `jump`.
 
 ```rust
 {{#include ../../examples/tutorial_3d/game.rs:bindings}}
@@ -134,17 +152,21 @@ Then the walker:
   transform is at its **feet**. After each physics step, `grounded` says
   whether it stands on something
   ([A walking character](physics3d.md#a-walking-character)).
-- Its look is a sphere from `MeshData::sphere`, stretched into a capsule
-  shape with its bottom at the origin, so it stands where the feet are.
+- Its look is a glTF character. `load_character` reads the model, its
+  skeleton and its clips; spawned, it plays `idle`. `control` says every
+  frame which clip to see, and a change fades in
+  ([A character and its clips](3d.md#a-character-and-its-clips)).
 - **The camera** is a `ThirdPersonCamera` rig kept as a resource, and the
   walker has a `CameraTarget`: every frame the engine puts the camera
   behind and above the walker, looking at its head, and brings it in front
   of any wall between them ([Camera rigs](3d.md#camera-rigs)). There is no
   camera system.
 - `control` is a frame system: it turns the rig by the `turn` axis, walks
-  the way the camera faces on the ground (the rig's `flat_forward` and
-  `flat_right`), and jumps only from the ground. The physics owns the
-  position; the rotation is ours to set.
+  relative to the camera (the rig's `walk_direction` makes the way on the
+  ground from the stick), and jumps only from the ground. The physics owns
+  the position; the rotation is ours to set, and `turn_towards` turns the
+  walker's front to where it walks, a little each frame
+  ([Which way is forward](3d.md#which-way-is-forward)).
 
 Add `.plugin(Walker)`. Walk up the ramp onto the platform and up the stairs;
 the walls and the pillar stop you.
@@ -164,8 +186,8 @@ dark until lit.
 - The glass has two meshes from the same `MeshData`, one with a dull
   material and one with an `emissive` color, which shines without any light
   on it. `set_lit` swaps the `Model` and turns the light up or down.
-- The post is a 1 m cube scaled into a pole: a `Transform`'s `scale`
-  changes how a model is drawn.
+- The post is one line: `ctx.gfx.shape` gives a `Model` of a simple shape in
+  one color.
 
 Add `.plugin(Lanterns)`. The lanterns stand dark around the yard; the next
 step lights them.
@@ -185,11 +207,10 @@ that lights it when the walker steps in:
   crates as it walks into them (light ones: `density` is in kg/m³).
 - `.sensor()` makes a collider that reports overlaps and blocks nothing.
   Inserted alone, it makes the post a fixed body.
-  The walker sets off sensors, and the physics step sends a
-  `CollisionStarted` event with `sensor` set
-  ([Collisions](physics.md#collisions); 3D sends the same events).
-- `light_touched_lanterns` runs after the step (`sim_system`) and lights
-  each lantern the walker touched.
+  The walker sets off sensors.
+- `light_touched_lanterns` runs after the physics step (`sim_system`) and
+  lights each lantern the walker began to touch: `ctx.touched_by::<Lantern>`
+  asks for exactly those ([Collisions](physics.md#collisions)).
 - This plugin's setup finds the lanterns with a query, so it is added after
   `Lanterns`, whose setup spawns them: plugins set up in the order they
   were added.
@@ -228,9 +249,8 @@ Add `.plugin(Hud)`. Light every lantern to see the panel.
 Like the 2D game, this one runs without a window or GPU in `cargo test`
 ([Headless runs and testing](headless.md)): `headless_frames(true)` runs the
 frame systems and the UI, and an [input scenario](actions.md#input-scenarios)
-holds keys and clicks buttons on given ticks. Replace `tests/game.rs` (the
-template's tests are about the cube, which is gone) with tests like these;
-it starts with `use lantern_yard::*;` and:
+holds keys and clicks buttons on given ticks. Make a new `tests/game.rs`
+with tests like these; it starts with `use lantern_yard::*;` and:
 
 ```rust
 {{#include ../../tests/tutorial_3d.rs:uses}}
@@ -254,14 +274,8 @@ also turns, walks up the ramp and lets the crates fall.
 
 ## Step 7: package it
 
-Name the game in `Cargo.toml`:
-
-```toml
-[package.metadata.ponko]
-name = "Lantern Yard"
-id = "com.example.lantern-yard"   # a reverse-DNS id you own
-assets = ["assets"]
-```
+The title and `"id"` in `assets/project.json` name the app: give it a
+reverse-DNS id you own, such as `com.example.lantern-yard`.
 
 ```sh
 ponko package          # for this computer, in target/package/

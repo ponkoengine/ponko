@@ -1,0 +1,8 @@
+{
+  "format": "ponko-material",
+  "version": 1,
+  "based_on": "stone.json",
+  "base_color": "#8a8f98",
+  "roughness": 0.25,
+  "clearcoat": 0.8
+}

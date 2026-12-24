@@ -25,6 +25,7 @@ use proc_macro2::{Span, TokenStream as TokenStream2};
 use quote::quote;
 use syn::{DeriveInput, Ident, parse_macro_input, parse_quote};
 
+mod notes;
 mod replicate;
 
 /// Makes a type a component: `#[derive(Component)]` writes
@@ -33,7 +34,16 @@ mod replicate;
 /// The type must be `Send + Sync + 'static`. A generic type is a component
 /// for the arguments that make it one.
 ///
-/// One option, `#[component(requires(..))]`, names the components an
+/// In a crate that depends on `ponko`, a type without generics that also
+/// derives serde's `Serialize` and `Deserialize` is reflected by itself: it
+/// is in saves, prefabs, the inspector and the agent tools, with no call in
+/// setup. Two options change that:
+///
+/// - `#[component(name = "Door")]`: its name there, instead of the type's.
+///   Two types with the same name need it;
+/// - `#[component(no_reflect)]`: kept out.
+///
+/// `#[component(requires(..))]` names the components an
 /// entity with this one needs (see `Component::requires`): a type alone
 /// starts at its `Default`, `Type = expression` at that value.
 ///
@@ -58,7 +68,14 @@ mod replicate;
 /// An expression runs once per entity that needs the value, as the body
 /// of a closure without captures (`|| expression`). A comma in it that
 /// isn't inside brackets ends it: wrap such an expression in parentheses.
-#[proc_macro_derive(Component, attributes(component))]
+///
+/// `#[field(..)]` on a field tells the editor and agents what its type
+/// can't: `range = 0.0..=10.0` for a slider, `limit = 0.0..=1.0` for one
+/// that nobody leaves, `unit = "m/s"`, `angle` (radians, shown in degrees),
+/// `asset = "image"`, `handle = "radius"`, `read_only`. The doc comments are
+/// their help. Code can still write any value. See the guide's
+/// [What tools know of a field](https://ponko.dev/guide/reflection.html#what-tools-know-of-a-field).
+#[proc_macro_derive(Component, attributes(component, field))]
 pub fn derive_component(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     match component(input) {
@@ -67,12 +84,31 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
     }
 }
 
-/// Makes a struct replicated over the network: `#[derive(Replicate)]`
-/// writes `ponko::net::Replicate`, visiting every field in order. Use it
-/// through `ponko::net::Replicate`.
+/// Tells the editor and agents about a type that isn't a component: a
+/// resource, an event, or a type inside a component. `#[derive(Describe)]`
+/// writes down its doc comments and the `#[field(..)]` options of its fields,
+/// as `#[derive(Component)]` does. Without it they know its shape alone. Use
+/// it through `ponko::prelude::*`.
+#[proc_macro_derive(Describe, attributes(field))]
+pub fn derive_describe(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    let Some(reflect) = paths().notes else {
+        let error = "`Describe` is for tools of the engine: this crate needs `ponko`, not `ponko_ecs` alone";
+        return syn::Error::new_spanned(&input.ident, error).to_compile_error().into();
+    };
+    match notes::notes(&input, &reflect) {
+        Ok(tokens) => tokens.into(),
+        Err(e) => e.to_compile_error().into(),
+    }
+}
+
+/// Makes a struct, or an enum without data, replicated over the network:
+/// `#[derive(Replicate)]` writes `ponko::net::Replicate`, visiting every
+/// field in order. Use it through `ponko::net::Replicate`.
 ///
 /// Each field's type implements `ponko::net::ReplicateField` (numbers,
-/// `bool`, `Vec2`, `Vec3`, `Quat`, `NetId`, or your own), and
+/// `bool`, `Vec2`, `Vec3`, `Quat`, `NetId`, what derives `Replicate` too,
+/// and arrays of these), and
 /// `#[replicate(..)]` says how it travels:
 ///
 /// - nothing: exact (32 bits for a float);
@@ -92,8 +128,23 @@ pub fn derive_replicate(input: TokenStream) -> TokenStream {
 }
 
 fn component(mut input: DeriveInput) -> syn::Result<TokenStream2> {
-    let required = options(&input)?;
-    let (trait_path, requires_path, ecs_root) = paths();
+    let Options {
+        required,
+        name: reflected_name,
+        no_reflect,
+        disables,
+    } = options(&input)?;
+    let Paths {
+        component: trait_path,
+        requires: requires_path,
+        ecs: ecs_root,
+        reflect,
+        notes,
+    } = paths();
+    // Checked in any case, so that a typo is found with `ponko_ecs` alone too.
+    let checked = notes::notes(&input, notes.as_ref().unwrap_or(&TokenStream2::new()))?;
+    let notes = notes.filter(|_| !no_reflect).map(|_| checked);
+    let concrete = input.generics.params.is_empty();
     let name = &input.ident;
     // A generic type is a component where its arguments make it one, without
     // asking for bounds on each parameter.
@@ -108,7 +159,7 @@ fn component(mut input: DeriveInput) -> syn::Result<TokenStream2> {
     // A `Clone` type tells snapshots how to copy it. Only for a concrete
     // type: the probe decides where it is written, and a generic one's
     // arguments aren't known there (`World::register_clone` covers those).
-    let snapshot = if input.generics.params.is_empty() {
+    let snapshot = if concrete {
         quote! {
             fn __snapshot_clone() -> ::core::option::Option<#ecs_root::__snapshot::CloneFn> {
                 #[allow(unused_imports)]
@@ -132,12 +183,64 @@ fn component(mut input: DeriveInput) -> syn::Result<TokenStream2> {
             }
         }
     };
+    // Serde's traits are noticed like `Clone` above, so only for a concrete
+    // type too. The entry in the engine's list is made at link time.
+    let listed = reflect.filter(|_| concrete && !no_reflect);
+    let state = match &listed {
+        _ if no_reflect => quote!(#ecs_root::__derive::Reflect::Never),
+        Some(reflect) => quote!({
+            #[allow(unused_imports)]
+            use #reflect::{NotSerde as _, ViaSerde as _};
+            (&&#reflect::Probe::<Self>::NEW).reflect()
+        }),
+        None => quote!(#ecs_root::__derive::Reflect::Unknown),
+    };
+    let described = if listed.is_some() || no_reflect || reflected_name.is_some() {
+        let reflected_name = match reflected_name {
+            Some(name) => quote!(::core::option::Option::Some(#name)),
+            None => quote!(::core::option::Option::None),
+        };
+        // Not inlined: `World::register` calls it, which makes a C linker
+        // take the object that also holds the list entry below.
+        quote! {
+            #[inline(never)]
+            fn __described() -> #ecs_root::__derive::Described {
+                #ecs_root::__derive::Described { name: #reflected_name, reflect: #state }
+            }
+        }
+    } else {
+        quote!()
+    };
+    let disables = disables.then(|| {
+        quote!(
+            const __DISABLES: bool = true;
+        )
+    });
+    let entry = listed.map(|reflect| {
+        quote! {
+            #reflect::submit! { #reflect::DerivedComponent::of::<#name>() }
+        }
+    });
     Ok(quote! {
         impl #impl_generics #trait_path for #name #ty_generics #where_clause {
+            #disables
             #body
             #snapshot
+            #described
         }
+        #entry
+        #notes
     })
+}
+
+/// What `#[component(..)]` says.
+#[derive(Default)]
+struct Options {
+    required: Vec<Required>,
+    name: Option<syn::LitStr>,
+    no_reflect: bool,
+    /// For the engine's `Disabled` only: see `Component::__DISABLES`.
+    disables: bool,
 }
 
 /// One entry of `requires(..)`: a component type, and its value if given.
@@ -146,11 +249,10 @@ struct Required {
     value: Option<TokenStream2>,
 }
 
-/// Reads every `#[component(..)]`: `requires(..)` is the one option.
-/// Rejecting every other keeps adding options later from breaking code
+/// Reads every `#[component(..)]`. Rejecting an unknown option keeps adding options later from breaking code
 /// that spelled one out.
-fn options(input: &DeriveInput) -> syn::Result<Vec<Required>> {
-    let mut required = Vec::new();
+fn options(input: &DeriveInput) -> syn::Result<Options> {
+    let mut options = Options::default();
     for attr in input.attrs.iter().filter(|a| a.path().is_ident("component")) {
         let syn::Meta::List(_) = &attr.meta else {
             return Err(syn::Error::new_spanned(
@@ -174,7 +276,7 @@ fn options(input: &DeriveInput) -> syn::Result<Vec<Required>> {
                     } else {
                         None
                     };
-                    required.push(Required { ty, value });
+                    options.required.push(Required { ty, value });
                     if content.is_empty() {
                         break;
                     }
@@ -182,15 +284,38 @@ fn options(input: &DeriveInput) -> syn::Result<Vec<Required>> {
                 }
                 return Ok(());
             }
+            if meta.path.is_ident("no_reflect") {
+                options.no_reflect = true;
+                return Ok(());
+            }
+            if meta.path.is_ident("disables") {
+                options.disables = true;
+                return Ok(());
+            }
+            if meta.path.is_ident("name") {
+                let name: syn::LitStr = meta.value()?.parse()?;
+                if name.value().trim().is_empty() {
+                    return Err(syn::Error::new_spanned(name, "a component's name can't be empty"));
+                }
+                if !input.generics.params.is_empty() {
+                    return Err(syn::Error::new_spanned(
+                        name,
+                        "a generic type is a different component for each argument, so they can't share one \
+                         name: name each with `ctx.world.reflect_as::<Type<Argument>>(\"..\")` in setup",
+                    ));
+                }
+                options.name = Some(name);
+                return Ok(());
+            }
             let path = &meta.path;
             let option = quote!(#path).to_string().replace(' ', "");
             Err(syn::Error::new_spanned(
                 &meta.path,
-                format!("unknown component option `{option}`: `#[derive(Component)]` takes `requires(..)`"),
+                format!("unknown component option `{option}`: `#[derive(Component)]` takes `requires(..)`, `name = \"..\"` and `no_reflect`"),
             ))
         })?;
     }
-    Ok(required)
+    Ok(options)
 }
 
 /// The tokens up to the next comma outside brackets (or the end).
@@ -210,29 +335,68 @@ fn until_comma(input: syn::parse::ParseStream) -> syn::Result<TokenStream2> {
 /// themselves the path starts with the crate's own name, which each crate
 /// declares with `extern crate self as ..;`, so it also works in their
 /// doctests and examples (where `crate` would name the doctest).
-fn paths() -> (TokenStream2, TokenStream2, TokenStream2) {
+fn paths() -> Paths {
     for krate in ["ponko", "ponko_ecs"] {
-        let name = match crate_name(krate) {
-            Ok(FoundCrate::Itself) => krate.to_string(),
-            Ok(FoundCrate::Name(name)) => name,
+        let (name, inside) = match crate_name(krate) {
+            Ok(FoundCrate::Itself) => (krate.to_string(), true),
+            Ok(FoundCrate::Name(name)) => (name, false),
             Err(_) => continue,
         };
         let name = Ident::new(&name, Span::call_site());
-        return if krate == "ponko" {
-            (
-                quote!(::#name::prelude::Component),
-                quote!(::#name::ecs_core::Requires),
-                quote!(::#name::ecs_core),
-            )
-        } else {
-            (quote!(::#name::Component), quote!(::#name::Requires), quote!(::#name))
+        // The crates below the engine put their types on the list of
+        // `ponko_base`, which is the engine's.
+        let notes = match crate_name("ponko_base") {
+            Ok(FoundCrate::Itself) => Some(quote!(::ponko_base::notes)),
+            Ok(FoundCrate::Name(name)) => {
+                let name = Ident::new(&name, Span::call_site());
+                Some(quote!(::#name::notes))
+            }
+            Err(_) => None,
+        };
+        if krate == "ponko" {
+            // The engine reflects its own components itself, with the
+            // features that use them (`Ctx::engine_world`, `.physics()`):
+            // otherwise a game couldn't have a `Velocity` of its own. Its
+            // tests and examples are crates like a game's.
+            let engine = inside && std::env::var("CARGO_CRATE_NAME").is_ok_and(|name| name == "ponko");
+            return Paths::through_ponko(&name, !engine);
+        }
+        return Paths {
+            component: quote!(::#name::Component),
+            requires: quote!(::#name::Requires),
+            ecs: quote!(::#name),
+            reflect: None,
+            notes,
         };
     }
     // Neither is a direct dependency (a crate that re-exports the engine):
     // the engine's name is the best guess, and the error names the path.
-    (
-        quote!(::ponko::prelude::Component),
-        quote!(::ponko::ecs_core::Requires),
-        quote!(::ponko::ecs_core),
-    )
+    Paths::through_ponko(&Ident::new("ponko", Span::call_site()), true)
+}
+
+/// See [`paths`].
+struct Paths {
+    component: TokenStream2,
+    requires: TokenStream2,
+    /// What `ponko_ecs` is called.
+    ecs: TokenStream2,
+    /// The engine's support for components that reflect themselves; `None`
+    /// where there is none.
+    reflect: Option<TokenStream2>,
+    /// The same for the notes on a type, which the engine's own have too, and
+    /// those of the crates below it that use `ponko_base`.
+    notes: Option<TokenStream2>,
+}
+
+impl Paths {
+    fn through_ponko(name: &Ident, reflect: bool) -> Self {
+        let support = quote!(::#name::reflect::__derive_reflect);
+        Self {
+            component: quote!(::#name::prelude::Component),
+            requires: quote!(::#name::ecs_core::Requires),
+            ecs: quote!(::#name::ecs_core),
+            reflect: reflect.then(|| support.clone()),
+            notes: Some(support),
+        }
+    }
 }

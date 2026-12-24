@@ -59,7 +59,7 @@ fn view_systems_on_threads_spawn_distinct_entities_they_can_link() {
                 ctx.world.despawn(e);
             }
         })
-        .run_headless(TICKS, |_| {});
+        .run_headless(TICKS);
     assert!(
         world.query::<(&Owner, &A)>().count() < world.query::<(&Owner, &B)>().count(),
         "the despawns ran"
@@ -79,7 +79,7 @@ fn a_plain_system_links_what_it_spawned() {
             let shot = ctx.commands.spawn((Shot(1),));
             ctx.commands.spawn((Owner(shot),));
         })
-        .run_headless(3, |_| {});
+        .run_headless(3);
     let owners: Vec<Entity> = world.query::<&Owner>().iter().map(|o| o.0).collect();
     assert_eq!(owners.len(), 3);
     for shot in owners {
@@ -99,7 +99,7 @@ fn spawns_go_to_a_world_that_replaced_the_old_one() {
             let shot = ctx.commands.spawn((Shot(ctx.time.sim_tick() as usize),));
             ctx.commands.spawn((Owner(shot),));
         })
-        .run_headless(4, |_| {});
+        .run_headless(4);
     let ticks: HashSet<usize> = world.query::<&Shot>().iter().map(|s| s.0).collect();
     assert_eq!(ticks, HashSet::from([1, 2, 3]));
     let owners: Vec<Entity> = world.query::<&Owner>().iter().map(|o| o.0).collect();
@@ -122,7 +122,7 @@ fn a_game_that_stops_spawning_through_commands_gives_the_slots_back() {
                 live.extend((0..50).map(|i| ctx.commands.spawn((Shot(i),))));
             }
         })
-        .run_headless(40, |_| {});
+        .run_headless(40);
     assert_eq!(world.query::<&Shot>().count(), 0);
     let slots = world.entity_slots();
     world.spawn_batch((0..slots).map(|i| (Shot(i),)));
@@ -216,7 +216,7 @@ fn spawned_ids(mode: Mode) -> HashMap<Made, Entity> {
             logging_shooter(3, 120, log.clone()).access(SystemAccess::new().commands()),
         )
         .sim_system(plain(11, log.clone()))
-        .run_headless(8, |_| {});
+        .run_headless(8);
     let log = std::mem::take(&mut *log.lock().unwrap());
     let ids: HashMap<Made, Entity> = log.iter().copied().collect();
     assert_eq!(ids.len(), log.len(), "each spawn logged once");

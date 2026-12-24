@@ -1,10 +1,12 @@
 //! glTF light units and HDR environments through the C API: a file's lights
 //! placed with an EV100 exposure, one light placed the same way, and the
 //! scene's environment set from a panorama, six faces or the studio.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
+#[path = "common/short.rs"]
+mod short;
 use common::{last_error, run_ctx};
 use ponko_ffi::*;
+use short::{get_lighting, get_post};
 use std::ffi::{CString, c_char};
 use std::mem::size_of;
 use std::ptr::{null, null_mut};
@@ -125,10 +127,10 @@ fn a_gltf_preview_places_the_files_lights_with_exposure_and_sets_the_look() {
         assert_eq!(ponko_ctx_has_environment(ctx, &mut has), PONKO_OK);
         assert!(has, "a preview without a map gets the studio");
         let mut post = std::mem::zeroed::<PonkoPost>();
-        assert_eq!(ponko_ctx_post(ctx, &mut post), PONKO_OK);
+        assert_eq!(get_post(ctx, &mut post), PONKO_OK);
         assert_eq!(post.tonemap, 4);
         let mut sun = std::mem::zeroed::<PonkoLighting>();
-        assert_eq!(ponko_ctx_lighting(ctx, &mut sun), PONKO_OK);
+        assert_eq!(get_lighting(ctx, &mut sun), PONKO_OK);
         assert_eq!(sun.sun_intensity, 0.0, "the file has no sun");
 
         // Counting only: no list asked for, the light is still placed (one stop lower: twice as bright).
@@ -250,7 +252,7 @@ fn one_light_is_placed_with_exposure_and_the_sun_sets_the_scene_sun() {
         assert_eq!(entity, 0);
         assert_eq!(world_len(ctx), before);
         let mut lighting = std::mem::zeroed::<PonkoLighting>();
-        assert_eq!(ponko_ctx_lighting(ctx, &mut lighting), PONKO_OK);
+        assert_eq!(get_lighting(ctx, &mut lighting), PONKO_OK);
         let expected = 100_000.0 / 1.2;
         assert!((lighting.sun_intensity - expected).abs() < expected * 1e-3);
 

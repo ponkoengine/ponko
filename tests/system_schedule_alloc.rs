@@ -133,7 +133,7 @@ fn run(threshold: Duration, allocate: bool) -> (u32, f64) {
                 ctx.world.resource_mut::<Allocating>().0 += 1;
             }
         })
-        .profile_headless(WARMUP, TICKS, |ctx| {
+        .profile_headless_with(WARMUP, TICKS, |ctx| {
             ctx.world.insert_resource(Before(0));
             ctx.world.insert_resource(Total(0.0));
             ctx.world.insert_resource(Allocating(0));

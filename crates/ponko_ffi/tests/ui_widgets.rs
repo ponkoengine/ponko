@@ -2,8 +2,10 @@
 //! widgets' state, the extended events, theme and input, the immediate
 //! toggle, slider and progress bar, and the accessibility state, in headless
 //! runs (no window).
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::push_screen;
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::{null, null_mut};
@@ -82,7 +84,7 @@ unsafe fn root(ctx: Ctx) -> u64 {
     unsafe {
         let layout = ponko_ui_layout_column(800.0);
         let root = id_of(|o| ponko_ctx_ui_add_panel(ctx, S, PONKO_UI_NONE, &layout, o));
-        ok(ponko_ctx_ui_push_screen(ctx, S, root, false));
+        ok(push_screen(ctx, S, root, false));
         root
     }
 }
@@ -155,6 +157,7 @@ fn key(code: PonkoKey) -> PonkoActionBinding {
         third: 0,
         fourth: 0,
         deadzone: 0.0,
+        ..Default::default()
     }
 }
 
@@ -498,6 +501,94 @@ unsafe fn bindings_tooltips_menus_and_drags(ctx: Ctx) {
 #[test]
 fn key_bindings_tooltips_context_menus_and_drags_work_from_c() {
     run(bindings_tooltips_menus_and_drags);
+}
+
+unsafe fn held_keys_and_navigation(ctx: Ctx) {
+    unsafe {
+        let mut nav: PonkoUiNavigation = std::mem::zeroed();
+        (nav.struct_size, nav.version) = (size_of::<PonkoUiNavigation>() as u32, PONKO_UI_NAVIGATION_VERSION);
+        ok(ponko_ui_navigation_default(&mut nav));
+        assert_eq!(nav.confirm, PonkoGamepadButton::PONKO_GAMEPAD_SOUTH as u32);
+        assert_eq!(nav.menu, PonkoGamepadButton::PONKO_GAMEPAD_NORTH as u32);
+        // Held for a second, a direction steps a number field again and again.
+        let root = root(ctx);
+        let field = id_of(|o| ponko_ctx_ui_add_number_field(ctx, S, root, 0.0, &fixed(100.0, 30.0), o));
+        let hold = |x: f32, frames: usize| {
+            ok(ponko_ctx_ui_set_focus(ctx, S, field));
+            let mut i = input_ex();
+            i.held_direction = PonkoVec2 { x, y: 0.0 };
+            i.dt = 0.1;
+            for _ in 0..frames {
+                frame(ctx, &i);
+            }
+            let mut number = 0.0;
+            ok(ponko_ctx_ui_number(ctx, S, field, &mut number));
+            number
+        };
+        let after = hold(1.0, 10);
+        assert!(after >= 4.0, "{after}");
+        hold(0.0, 1);
+        // With a rate of zero it steps once.
+        nav.repeat_rate = 0.0;
+        nav.confirm = PonkoGamepadButton::PONKO_GAMEPAD_EAST as u32;
+        ok(ponko_ctx_ui_set_navigation(ctx, S, &nav));
+        assert_eq!(hold(1.0, 10), after + 1.0);
+        let mut back = nav;
+        (back.confirm, back.repeat_rate) = (0, 9.0);
+        ok(ponko_ctx_ui_navigation(ctx, S, &mut back));
+        assert_eq!(back, nav);
+        for bad in [
+            PonkoUiNavigation { confirm: 999, ..nav },
+            PonkoUiNavigation {
+                repeat_delay: f32::NAN,
+                ..nav
+            },
+            PonkoUiNavigation {
+                repeat_rate: -1.0,
+                ..nav
+            },
+        ] {
+            assert_eq!(ponko_ctx_ui_set_navigation(ctx, S, &bad), PONKO_INVALID_ARGUMENT);
+        }
+        assert_eq!(ponko_ctx_ui_navigation(ctx, S, null_mut()), PONKO_INVALID_ARGUMENT);
+        assert_eq!(ponko_ctx_ui_set_navigation(ctx, S, null()), PONKO_INVALID_ARGUMENT);
+        assert_eq!(ponko_ui_navigation_default(null_mut()), PONKO_INVALID_ARGUMENT);
+
+        // Backspace held in a text field; a version 1 caller holds nothing.
+        let name = id_of(|o| ponko_ctx_ui_add_text_input(ctx, S, root, c"0123456789".as_ptr(), &fixed(200.0, 30.0), o));
+        let length = || {
+            let mut length = 0;
+            ponko_ctx_ui_text(ctx, S, name, null_mut(), 0, &mut length);
+            length
+        };
+        ok(ponko_ctx_ui_set_focus(ctx, S, name));
+        let full = length();
+        let mut i = input_ex();
+        (i.input.end, i.held_backspace) = (true, true);
+        i.version = 1;
+        frame(ctx, &i);
+        assert_eq!(length(), full);
+        i.version = PONKO_UI_INPUT_EX_VERSION;
+        frame(ctx, &i);
+        assert_eq!(length(), full - 1);
+        (i.input.home, i.input.end) = (true, false);
+        (i.held_backspace, i.held_delete) = (false, true);
+        frame(ctx, &i);
+        assert_eq!(length(), full - 2);
+        // The stick moves the focus as a direction does.
+        ok(ponko_ctx_ui_set_focus(ctx, S, field));
+        let mut i = input_ex();
+        i.held_stick = PonkoVec2 { x: 0.0, y: 1.0 };
+        frame(ctx, &i);
+        let mut focus = 0;
+        ok(ponko_ctx_ui_focus(ctx, S, &mut focus));
+        assert_eq!(focus, name);
+    }
+}
+
+#[test]
+fn held_keys_repeat_and_navigation_is_set_from_c() {
+    run(held_keys_and_navigation);
 }
 
 fn theme_ex() -> PonkoUiThemeEx {

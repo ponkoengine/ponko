@@ -1,19 +1,13 @@
 //! `ctx.net`: one networking entry for lockstep, messages, snapshots and
 //! interest, with the engine polling the message endpoint.
 
-use ponko::net::Interest;
-use ponko::net::InterestConfig;
-use ponko::net::InterestEntity;
-use ponko::net::InterestViewer;
 use ponko::net::Lane;
+use ponko::net::Lockstep;
+use ponko::net::LockstepState;
 use ponko::net::MessageEvent;
-use ponko::net::Net;
 use ponko::net::NetMessages;
-use ponko::net::NetState;
+use ponko::net::NetStatus;
 use ponko::net::PeerId;
-use ponko::net::Pose;
-use ponko::net::SnapshotState;
-use ponko::net::UpdateStamp;
 use ponko::prelude::*;
 use std::sync::mpsc;
 use std::thread;
@@ -74,13 +68,13 @@ fn session(mut ends: Vec<NetMessages>) {
             .messages(host)
             .sim_system(echo_host)
             .sim_system(pace)
-            .run_headless(10_000, |_| {});
+            .run_headless(10_000);
     });
     let world = Game::new("guest", 1, 1)
         .messages(guest)
         .sim_system(counting_guest)
         .sim_system(pace)
-        .run_headless(10_000, |ctx| ctx.world.insert_resource(Got::default()));
+        .run_headless_with(10_000, |ctx| ctx.world.insert_resource(Got::default()));
     assert_eq!(world.resource::<Got>().0, (0..20).collect::<Vec<_>>());
     hosting.join().expect("the host stopped when the guest left");
 }
@@ -113,12 +107,14 @@ fn the_endpoint_is_polled_while_lockstep_waits_for_inputs() {
             thread::sleep(Duration::from_millis(1));
         }
     });
-    let lockstep = Net::join("127.0.0.1:9").unwrap().timeout(Duration::from_millis(600));
+    let lockstep = Lockstep::join("127.0.0.1:9")
+        .unwrap()
+        .timeout(Duration::from_millis(600));
     let world = Game::new("guest", 1, 1)
         .lockstep(lockstep)
         .messages(guest_end)
         .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
-        .run_headless(100, |ctx| ctx.world.insert_resource(0u32));
+        .run_headless_with(100, |ctx| ctx.world.insert_resource(0u32));
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     hosting.join().unwrap();
     assert_eq!(*world.resource::<u32>(), 0, "no tick ran: lockstep never connected");
@@ -128,23 +124,21 @@ fn the_endpoint_is_polled_while_lockstep_waits_for_inputs() {
 }
 
 #[test]
-fn ctx_net_is_offline_and_empty_by_default_and_still_reads_as_lockstep() {
+fn ctx_net_is_offline_and_empty_by_default() {
     let world = Game::new("t", 1, 1)
         .sim_system(|ctx: &mut Ctx| {
-            // The old spelling and the new one are the same session.
-            ctx.net.set_input(&7u32);
-            assert_eq!(ctx.net.state(), NetState::Offline);
+            ctx.net.lockstep.set_input(&7u32);
+            assert_eq!(ctx.net.lockstep.state(), LockstepState::Offline);
             assert_eq!(ctx.net.lockstep.players(), 1);
             assert!(ctx.net.messages.is_none());
-            assert!(ctx.net.interest.is_none());
-            assert!(ctx.net.snapshots.is_empty());
+            assert_eq!(ctx.net.status(), NetStatus::Offline);
             assert!(ctx.net.message_error().is_none());
             if ctx.time.sim_tick() > 0 {
                 assert_eq!(ctx.net.lockstep.input::<u32>(0), Some(7));
                 *ctx.world.resource_mut::<u32>() += 1;
             }
         })
-        .run_headless(3, |ctx| ctx.world.insert_resource(0u32));
+        .run_headless_with(3, |ctx| ctx.world.insert_resource(0u32));
     assert_eq!(*world.resource::<u32>(), 2);
 }
 
@@ -155,8 +149,8 @@ fn an_endpoint_can_be_set_and_dropped_while_the_game_runs() {
             0 => ctx.net.messages = Some(NetMessages::loopback(2).remove(0)),
             1 => {
                 let messages = ctx.net.messages.as_ref().expect("set last tick");
-                // Polled by the engine: nothing to hear, nothing went wrong.
-                assert_eq!(messages.stats().packets_received, 0);
+                // Polled by the engine: it heard the other end being dropped.
+                assert!(messages.stats().packets_received > 0);
                 assert!(ctx.net.message_error().is_none());
                 ctx.net.messages = None;
             }
@@ -165,7 +159,7 @@ fn an_endpoint_can_be_set_and_dropped_while_the_game_runs() {
                 *ctx.world.resource_mut::<u32>() += 1;
             }
         })
-        .run_headless(4, |ctx| ctx.world.insert_resource(0u32));
+        .run_headless_with(4, |ctx| ctx.world.insert_resource(0u32));
     assert_eq!(*world.resource::<u32>(), 2);
 }
 
@@ -199,6 +193,7 @@ fn unread_events_are_reported_as_a_message_error_and_cleared_once_drained() {
         blocked: bool,
         cleared: bool,
         messages: u32,
+        sender: Option<PeerId>,
     }
     let world = Game::new("host", 1, 1)
         .messages(host)
@@ -206,7 +201,7 @@ fn unread_events_are_reported_as_a_message_error_and_cleared_once_drained() {
             let blocked = ctx
                 .net
                 .message_error()
-                .is_some_and(|e| e.kind() == std::io::ErrorKind::WouldBlock);
+                .is_some_and(|e| e.kind() == ponko::error::ErrorKind::Limit);
             let seen_before = ctx.world.resource::<Seen>().blocked;
             let messages = ctx.net.messages.as_mut().unwrap();
             let mut read = 0;
@@ -224,14 +219,15 @@ fn unread_events_are_reported_as_a_message_error_and_cleared_once_drained() {
             seen.cleared |= seen.blocked && !blocked;
             seen.blocked |= blocked;
             seen.messages += read;
-            if seen.messages == 6000 {
-                let peer = peer.expect("the sender");
+            seen.sender = seen.sender.or(peer);
+            if seen.messages == 6000 && seen.cleared {
+                let peer = seen.sender.expect("the sender");
                 ctx.net.messages.as_mut().unwrap().disconnect(peer).unwrap();
                 ctx.quit();
             }
         })
         .sim_system(pace)
-        .run_headless(20_000, |ctx| ctx.world.insert_resource(Seen::default()));
+        .run_headless_with(20_000, |ctx| ctx.world.insert_resource(Seen::default()));
     flood.join().unwrap();
     let seen = world.resource::<Seen>();
     assert!(seen.blocked, "the backlog was reported");
@@ -239,47 +235,62 @@ fn unread_events_are_reported_as_a_message_error_and_cleared_once_drained() {
     assert_eq!(seen.messages, 6000, "and nothing was lost");
 }
 
-#[test]
-fn snapshots_and_interest_live_on_ctx_net() {
-    let world = Game::new("t", 1, 1)
-        .sim_system(|ctx: &mut Ctx| {
-            let tick = ctx.time.sim_tick();
-            let now = tick as f64 * 0.05;
-            // A packet per tick for entity 7, as a message handler would push it.
-            let stamp = UpdateStamp {
-                epoch: 0,
-                seq: tick as u16,
-            };
-            if ctx.net.snapshots.accept(7, stamp) {
-                let pose = Pose::at(vec3(tick as f32, 0.0, 0.0));
-                ctx.net.snapshots.stream(7).push(100.0 + now, now, pose);
-            }
-            assert!(!ctx.net.snapshots.accept(7, stamp), "a duplicate");
-
-            let interest = ctx
-                .net
-                .interest
-                .get_or_insert_with(|| Interest::new(InterestConfig::default()));
-            let viewers = [InterestViewer {
-                peer: PeerId::HOST,
-                position: Vec3::ZERO,
-            }];
-            let entities = [InterestEntity {
-                id: 7,
-                position: vec3(10.0, 0.0, 0.0),
-            }];
-            interest.update(tick, &viewers, &entities);
-            assert_eq!(interest.entries(PeerId::HOST).len(), 1);
-
-            if tick == 19 {
-                let shown = ctx.net.snapshots.sample(7, now).expect("snapshots arrived");
-                assert_eq!(shown.state, SnapshotState::Interpolated);
-                ctx.world.insert_resource(shown.value.position.x);
+/// Runs a guest on `messages` until its status is one that lasts, and
+/// returns every status it went through.
+fn statuses(messages: NetMessages, mut other_end: impl FnMut(&mut Ctx) + 'static) -> Vec<NetStatus> {
+    let world = Game::new("guest", 1, 1)
+        .messages(messages.game_clock())
+        .sim_system(move |ctx: &mut Ctx| {
+            other_end(ctx);
+            let status = ctx.net.status();
+            let seen = ctx.world.resource_mut::<Vec<NetStatus>>();
+            if seen.last() != Some(&status) {
+                seen.push(status);
             }
         })
-        .run_headless(20, |_| {});
-    // Shown 100 ms (two snapshots) in the past.
-    assert!((world.resource::<f32>() - 17.0).abs() < 0.01);
+        .run_headless_with(700, |ctx| ctx.world.insert_resource(Vec::<NetStatus>::new()));
+    world.resource::<Vec<NetStatus>>().clone()
+}
+
+#[test]
+fn status_says_when_a_guest_connects_leaves_and_why_its_session_ended() {
+    let tick = Duration::from_nanos(16_666_667);
+    let online = NetStatus::Online { players: 2 };
+
+    // The host ends the session.
+    let mut ends = NetMessages::loopback(2);
+    let (guest, mut host) = (ends.pop().unwrap(), ends.pop().unwrap());
+    let seen = statuses(guest, move |ctx| {
+        host.poll_elapsed(tick).unwrap();
+        if ctx.time.sim_tick() == 60 {
+            let peer = host.events().find_map(|e| match e {
+                MessageEvent::Connected(peer) => Some(peer),
+                _ => None,
+            });
+            host.disconnect(peer.expect("the guest joined")).unwrap();
+        }
+    });
+    let ended = NetStatus::Failed("The host ended the game.".into());
+    assert_eq!(seen, [NetStatus::Connecting, online.clone(), ended]);
+
+    // The guest leaves by itself: no failure.
+    let mut ends = NetMessages::loopback(2);
+    let (guest, mut host) = (ends.pop().unwrap(), ends.pop().unwrap());
+    let seen = statuses(guest, move |ctx| {
+        host.poll_elapsed(tick).unwrap();
+        if ctx.time.sim_tick() == 60 {
+            let messages = ctx.net.messages.as_mut().unwrap();
+            messages.disconnect(PeerId::HOST).unwrap();
+        }
+    });
+    assert_eq!(seen, [NetStatus::Connecting, online, NetStatus::Offline]);
+
+    // Nobody answers.
+    let mut ends = NetMessages::loopback(2);
+    let guest = ends.pop().unwrap();
+    let seen = statuses(guest, |_| {});
+    let why = "No game answers. Check the address and your internet connection.";
+    assert_eq!(seen, [NetStatus::Connecting, NetStatus::Failed(why.into())]);
 }
 
 #[test]
@@ -303,7 +314,7 @@ fn an_endpoint_on_the_game_clock_counts_game_time_not_wall_time() {
                 ctx.world.insert_resource(tick);
             }
         })
-        .run_headless(700, |_| {});
+        .run_headless(700);
     let at = *world.resource::<u64>();
     assert!((595..=605).contains(&at), "timed out at tick {at}");
 }

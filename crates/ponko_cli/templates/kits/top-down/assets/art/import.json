@@ -1,0 +1,12 @@
+{
+  "format": "ponko-import",
+  "version": 1,
+  "files": {
+    "wizard.png": {"sheet": {"frame": [16, 16], "clips": {"idle": {"frames": [0, 0, 0, 1], "fps": 2.5}, "walk": {"frames": [2, 3, 4, 5], "fps": 10}, "hurt": {"frames": [6]}, "dash": {"frames": [7]}}}},
+    "slime.png": {"sheet": {"frame": [16, 16], "clips": {"sit": {"frames": [0, 1], "fps": 3}}}},
+    "wasp.png": {"sheet": {"frame": [16, 16], "clips": {"fly": {"frames": [0, 1], "fps": 16}}}},
+    "mushroom.png": {"sheet": {"frame": [16, 16], "clips": {"stand": {"frames": [0]}}}},
+    "gem.png": {"sheet": {"frame": [12, 12], "clips": {"spin": {"frames": [0, 1, 2, 3], "fps": 7}}}},
+    "big_slime.png": {"sheet": {"frame": [48, 40], "clips": {"sit": {"frames": [0, 1], "fps": 3}}}}
+  }
+}

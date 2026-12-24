@@ -468,6 +468,14 @@ fn entities_without_a_skeleton_are_not_found() {
     run_ctx(|ctx| unsafe {
         files(ctx);
         let e = rigged(ctx);
+        let at = PonkoTransform2D::default();
+        assert_eq!(ponko_ctx_skeleton2d_set_physics_movement(ctx, e, 0.5), PONKO_OK);
+        assert_eq!(
+            ponko_ctx_skeleton2d_set_physics_movement(ctx, e, f32::NAN),
+            PONKO_INVALID_ARGUMENT
+        );
+        assert_eq!(ponko_ctx_skeleton2d_moved(ctx, e, at, at), PONKO_OK);
+        assert_eq!(ponko_ctx_skeleton2d_reset_physics(ctx, e), PONKO_OK);
         assert_eq!(ponko_ctx_remove_skeleton2d(ctx, e), PONKO_OK);
         assert_eq!(ponko_ctx_skeleton2d_update(ctx, e, 0.0), PONKO_NOT_FOUND);
         assert_eq!(ponko_ctx_skeleton2d_set_manual(ctx, e, false), PONKO_NOT_FOUND);

@@ -52,7 +52,7 @@ pub fn sprite_movement(ctx: &mut Ctx) {
 }
 
 /// The game, ready to `run()` in a window or `run_headless(ticks)` in a test.
-pub fn game() -> ConfiguredGame {
+pub fn game() -> Game {
     Game::new("Ponko: move_sprite", 800, 600)
         .sim_system(sprite_movement)
         .setup(setup)

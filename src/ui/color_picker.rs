@@ -81,7 +81,6 @@ const W_RECENT: usize = 16;
 /// assert_eq!(options.palette.len(), 3);
 /// ```
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub struct UiColorPickerOptions {
     /// An opacity strip and field; without it every colour is opaque.
     /// Default off.
@@ -256,7 +255,7 @@ pub(crate) struct Pickers {
 }
 
 /// `color` as `#rrggbb`, or `#rrggbbaa` with `alpha`.
-fn hex_of(color: Color, alpha: bool) -> String {
+pub(super) fn hex_of(color: Color, alpha: bool) -> String {
     let mut out = String::with_capacity(9);
     write_hex(&mut out, color, alpha);
     out
@@ -444,10 +443,7 @@ impl Ui {
             strip
         });
         let field_row = |ui: &mut Self, rows: &mut Vec<UiId>| {
-            let row = ui.add_child(picker, UiWidget::Panel, UiLayout::row(line).horizontal().gap(4.0));
-            if let Some(p) = ui.paint_mut(row) {
-                p.background = Color::TRANSPARENT;
-            }
+            let row = ui.add_bare(picker, UiLayout::row(line).horizontal().gap(4.0));
             rows.push(row);
             row
         };
@@ -492,11 +488,7 @@ impl Ui {
         let swatch_row = |ui: &mut Self| {
             let mut style = UiLayout::auto().horizontal().gap(4.0).into_unstable_style();
             style.flex_wrap = FlexWrap::Wrap;
-            let row = ui.add_child(picker, UiWidget::Panel, UiLayout::unstable_custom(style));
-            if let Some(p) = ui.paint_mut(row) {
-                p.background = Color::TRANSPARENT;
-            }
-            row
+            ui.add_bare(picker, UiLayout::unstable_custom(style))
         };
         let palette = swatch_row(self);
         let recent = options.recent.then(|| {
@@ -562,12 +554,12 @@ impl Ui {
             p.pressed = color;
             p.border_width = border;
         }
-        let mut hex = std::mem::take(&mut self.pickers.hex);
+        let mut hex = std::mem::take(&mut self.pickers.quiet().hex);
         write_hex(&mut hex, color, color.a < 1.0);
         if let Some(n) = self.node_mut(button) {
             n.access_description.clone_from(&hex);
         }
-        self.pickers.hex = hex;
+        self.pickers.quiet().hex = hex;
     }
 
     // ---- reading and changing ------------------------------------------------
@@ -700,10 +692,10 @@ impl Ui {
             self.paint_button(owner, color);
         }
         if changed {
-            self.events.push_back(UiEvent::ColorChanged(target));
+            self.events.push(UiEvent::ColorChanged(target));
         }
         if commit {
-            self.events.push_back(UiEvent::ColorCommitted(target));
+            self.events.push(UiEvent::ColorCommitted(target));
             self.add_recent(picker, color);
         }
     }
@@ -854,7 +846,7 @@ impl Ui {
             }
             self.color_sent(i, true, false);
             if let Some(owner) = self.pickers.list[i].owner {
-                self.events.push_back(UiEvent::ColorCommitted(owner));
+                self.events.push(UiEvent::ColorCommitted(owner));
             }
         }
     }
@@ -931,16 +923,16 @@ impl Ui {
         if self.pickers.list.is_empty() && self.pickers.buttons.is_empty() {
             return;
         }
-        let mut sent = std::mem::take(&mut self.pickers.sent);
+        let mut sent = std::mem::take(&mut self.pickers.quiet().sent);
         sent.clear();
         let (pickers, nodes) = (&self.pickers, &self.nodes);
-        self.events.retain(|e| match pickers.sent(nodes, e) {
-            Some(Sent::Hex(id)) if id == UiId(usize::MAX) => false,
+        self.events.rewrite(|e| match pickers.sent(nodes, &e) {
+            Some(Sent::Hex(id)) if id == UiId(usize::MAX) => None,
             Some(s) => {
                 sent.push(s);
-                false
+                None
             }
-            None => true,
+            None => Some(e),
         });
         for &s in &sent {
             match s {
@@ -963,12 +955,12 @@ impl Ui {
                 Sent::Hex(hex) => self.read_hex(hex),
             }
         }
-        self.pickers.sent = sent;
+        self.pickers.quiet().sent = sent;
         // A hex field the focus left keeps what was typed.
         for i in 0..self.pickers.list.len() {
             let hex = self.pickers.list[i].parts.hex;
             let focused = self.focus == Some(hex);
-            if std::mem::replace(&mut self.pickers.list[i].hex_focused, focused) && !focused {
+            if std::mem::replace(&mut self.pickers.quiet().list[i].hex_focused, focused) && !focused {
                 self.read_hex(hex);
             }
         }
@@ -1118,7 +1110,7 @@ impl Ui {
             pt.background = color;
             pt.hover = color;
         }
-        let mut hex = std::mem::take(&mut self.pickers.hex);
+        let mut hex = std::mem::take(&mut self.pickers.quiet().hex);
         write_hex(&mut hex, color, alpha);
         if let Some(n) = self.node_mut(parts.area) {
             n.access_description.clone_from(&hex);
@@ -1126,7 +1118,7 @@ impl Ui {
         if self.focus != Some(parts.hex) && self.text(parts.hex) != Some(hex.as_str()) {
             self.set_text(parts.hex, &hex);
         }
-        self.pickers.hex = hex;
+        self.pickers.quiet().hex = hex;
         let [r, g, b, _] = color.to_rgba8();
         let mut numbers = [None; 7];
         if let Some(rgb) = parts.rgb {
@@ -1174,7 +1166,10 @@ impl Ui {
         };
         for k in 0..self.pickers.list[i].rows.len() {
             let row = self.pickers.list[i].rows[k];
-            self.restyle_picker(row, |s| s.flex_direction = direction);
+            self.restyle_picker(row, |s| {
+                s.flex_direction = direction;
+                s.direction = taffy::Direction::Ltr;
+            });
         }
     }
 

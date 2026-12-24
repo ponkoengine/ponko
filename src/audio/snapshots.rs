@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::audio::SnapshotId;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     ctx.audio.add_snapshot("underwater", Default::default());
 ///     let underwater: SnapshotId = ctx.audio.snapshot_id("underwater").unwrap();
 ///     ctx.audio.start_snapshot(underwater, 0.0);
@@ -90,7 +90,7 @@ impl<T: AsRef<str> + ?Sized> SnapshotRef for &T {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::audio::{BusEffect, BusSnapshot, EffectOverride, FilterEffect, MixerSnapshot};
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let world = ctx.audio.bus("world");
 ///     ctx.audio.set_bus_effects(world, &[BusEffect::Filter(FilterEffect::default())]);
 ///     let muffled = BusEffect::Filter(FilterEffect { cutoff_hz: 600.0, ..Default::default() });
@@ -155,7 +155,7 @@ pub struct EffectOverride {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::audio::MixerState;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let music = ctx.audio.bus("music");
 ///     ctx.audio.set_bus_volume(music, 0.4);
 ///     let json = serde_json::to_string(&ctx.audio.mixer_state()).unwrap();
@@ -226,7 +226,7 @@ impl Audio {
     /// no snapshot has; its message lists the snapshots there are.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.audio.add_snapshot("paused", Default::default());
     ///     let paused = ctx.audio.snapshot_id("paused").unwrap();
     ///     assert!(ctx.audio.start_snapshot(paused, 0.0));
@@ -257,7 +257,7 @@ impl Audio {
     /// (no lookup: the form for code that runs every frame) or the name.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.audio.add_snapshot("paused", Default::default());
     ///     assert!(ctx.audio.start_snapshot("paused", 0.5));
     ///     assert!(!ctx.audio.start_snapshot("missing", 0.5));
@@ -274,7 +274,7 @@ impl Audio {
     /// seconds (0: at once). Does nothing if it isn't on.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.audio.add_snapshot("paused", Default::default());
     ///     ctx.audio.start_snapshot("paused", 0.0);
     ///     ctx.audio.stop_snapshot("paused", 0.0);
@@ -294,7 +294,7 @@ impl Audio {
     /// 1 fully on, between while it fades.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.audio.add_snapshot("paused", Default::default());
     ///     ctx.audio.start_snapshot("paused", 0.0);
     ///     assert_eq!(ctx.audio.snapshot_weight("paused"), 1.0);
@@ -448,7 +448,7 @@ mod tests {
 
     #[test]
     fn snapshot_fades_in_over_its_time_and_back_out() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let world = muffle(ctx);
             assert!(ctx.audio.start_snapshot("underwater", 1.0));
             ctx.audio.advance_mixer(0.5);
@@ -477,7 +477,7 @@ mod tests {
             .sim_system(|ctx: &mut crate::ctx::Ctx| {
                 SEEN.store(ctx.audio.snapshot_weight("underwater").to_bits(), Ordering::Relaxed);
             })
-            .run_headless(6, |ctx| {
+            .run_headless_with(6, |ctx| {
                 muffle(ctx);
                 ctx.audio.start_snapshot("underwater", 0.25);
             });
@@ -488,7 +488,7 @@ mod tests {
 
     #[test]
     fn later_snapshots_win_and_unlisted_values_stay() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let world = muffle(ctx);
             let music = ctx.audio.bus("music");
             ctx.audio.set_bus_volume(music, 0.8);
@@ -518,7 +518,7 @@ mod tests {
 
     #[test]
     fn snapshot_override_of_another_effect_kind_is_ignored() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let world = ctx.audio.bus("world");
             ctx.audio
                 .set_bus_effects(world, &[BusEffect::Reverb(Default::default())]);
@@ -546,7 +546,7 @@ mod tests {
     #[test]
     fn mixer_state_round_trips_volumes_mutes_and_snapshots() {
         let mut saved = None;
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             muffle(ctx);
             let music = ctx.audio.bus("music");
             ctx.audio.set_bus_volume(music, 0.3);
@@ -563,7 +563,7 @@ mod tests {
             }],
             "a fading-in snapshot saves where it is going"
         );
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let world = muffle(ctx);
             ctx.audio.restore_mixer_state(&saved);
             let music = ctx.audio.bus("music");
@@ -577,7 +577,7 @@ mod tests {
 
     #[test]
     fn restoring_skips_unknown_snapshots_and_clears_others() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             muffle(ctx);
             ctx.audio.start_snapshot("underwater", 0.0);
             ctx.audio.restore_mixer_state(&MixerState {

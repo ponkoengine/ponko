@@ -14,9 +14,12 @@
 //! Missing: WebGPU on Windows and Linux GPUs in a recorded run, and Firefox beyond the 2D and 3D
 //! smoke builds on a Mac's GPU (headless Firefox on a machine without a GPU has no WebGL2).
 
+mod ended;
 mod failure;
 pub(crate) mod ime;
+mod progress;
 
+pub(crate) use ended::game_ended;
 #[cfg(target_feature = "atomics")]
 pub(crate) use failure::thread_stopped;
 pub use failure::{DeviceLostReason, Failure, FailureKind, on_failure};
@@ -30,6 +33,8 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{JsFuture, future_to_promise};
 use winit::platform::web::WindowAttributesExtWebSys;
 use winit::window::{Window, WindowAttributes};
+
+use ponko_base::log;
 
 use crate::error::{Error, ErrorKind};
 
@@ -118,7 +123,7 @@ pub(crate) fn finish_startup(result: Result<(), Error>) {
         std::mem::take(&mut startup.callbacks)
     });
     if let Err(error) = &result {
-        log_error(&error.to_string());
+        log::error(&error.to_string());
         crate::crash::report_error(error);
     }
     for callback in callbacks {
@@ -152,6 +157,27 @@ impl Drop for ContextLostListener {
             .canvas
             .remove_event_listener_with_callback("webglcontextlost", self.lost.as_ref().unchecked_ref());
     }
+}
+
+/// Watches whether the player can see the page: `on_change(false)` when it
+/// is hidden (another tab, a minimized window, a locked phone) or left,
+/// `on_change(true)` when it is shown again, also from the browser's
+/// back-forward cache. Repeats are possible. Listens as long as the page
+/// lives; call it before the event loop runs, whose own `pagehide` listener
+/// ends the game when the page is left for good.
+pub(crate) fn watch_page_visibility(on_change: impl Fn(bool) + 'static) {
+    let Some(window) = web_sys::window() else { return };
+    let Some(document) = window.document() else { return };
+    let page = document.clone();
+    let changed = Closure::wrap(Box::new(move |event: web_sys::Event| {
+        let visible = page.visibility_state() == web_sys::VisibilityState::Visible;
+        on_change(visible && event.type_() != "pagehide");
+    }) as Box<dyn FnMut(_)>);
+    let listener = changed.as_ref().unchecked_ref();
+    let _ = document.add_event_listener_with_callback("visibilitychange", listener);
+    let _ = window.add_event_listener_with_callback("pagehide", listener);
+    let _ = window.add_event_listener_with_callback("pageshow", listener);
+    changed.forget();
 }
 
 pub(crate) fn context_lost() -> Error {
@@ -230,8 +256,6 @@ fn page_pack() -> Option<String> {
 /// then replace the fetched ones (`editor::web`).
 pub(crate) async fn fetch_assets() {
     fetch_files().await;
-    #[cfg(feature = "editor")]
-    crate::editor::web::restore();
 }
 
 /// [`fetch_assets`]' downloads: the pack, else the files in the index.
@@ -245,14 +269,14 @@ async fn fetch_files() {
                 crate::assets::set_web_pack(pack);
                 return;
             }
-            Err(e) => log_error(&format!(
+            Err(e) => log::error(&format!(
                 "ponko: could not load the asset pack {url}: {e}; trying assets/index.json"
             )),
         }
     }
     let names: Vec<String> = match bytes(window.fetch_with_str(INDEX)).await {
         Ok(json) => serde_json::from_slice(&json).unwrap_or_else(|e| {
-            log_error(&format!("ponko: {INDEX} isn't a JSON list of file names: {e}"));
+            log::error(&format!("ponko: {INDEX} isn't a JSON list of file names: {e}"));
             Vec::new()
         }),
         Err(_) => return,
@@ -265,7 +289,7 @@ async fn fetch_files() {
         let request = future_to_promise(async move {
             match bytes(window.fetch_with_str(&format!("assets/{name}"))).await {
                 Ok(data) => crate::assets::insert_web_file(name, data),
-                Err(e) => log_error(&format!("ponko: could not fetch assets/{name}: {e}")),
+                Err(e) => log::error(&format!("ponko: could not fetch assets/{name}: {e}")),
             }
             Ok(JsValue::UNDEFINED)
         });
@@ -280,32 +304,56 @@ async fn fetch_files() {
 /// rest is asked for. A server that ignores ranges sends the whole pack in
 /// answer to the first.
 async fn fetch_pack(window: &web_sys::Window, url: &str) -> Result<crate::assets::PackSource, String> {
-    let (status, mut bytes) = ranged(window, url, 0, FIRST_RANGE - 1).await?;
+    let (status, first) = ranged(window, url, 0, FIRST_RANGE - 1).await?;
+    let mut bytes = Vec::new();
     if status == 206 {
+        read_into(&first, &mut bytes, |_| {}).await?;
         let header = crate::assets::parse_pack_header(&bytes)?.ok_or("it is not an asset pack")?;
         let total = header.total_len();
+        progress::arrived(total.min(bytes.len() as u64), total);
         if (bytes.len() as u64) < total {
             let (status, rest) = ranged(window, url, bytes.len() as u64, total - 1).await?;
-            if status == 206 {
-                bytes.extend_from_slice(&rest);
-            } else {
-                bytes = rest;
+            if status != 206 {
+                bytes.clear();
             }
+            // As much as the header says, unless it is damaged.
+            let _ = bytes.try_reserve_exact((total as usize).saturating_sub(bytes.len()));
+            read_into(&rest, &mut bytes, |so_far| progress::arrived(total.min(so_far), total)).await?;
         }
+    } else {
+        read_into(&first, &mut bytes, |_| {}).await?;
     }
     crate::assets::PackSource::from_bytes(url, bytes).map_err(|e| e.message().to_string())
 }
 
 /// A `fetch` of bytes `from..=to` of `url`: the status (206 for the range,
-/// 200 for the whole file) and the body.
-async fn ranged(window: &web_sys::Window, url: &str, from: u64, to: u64) -> Result<(u16, Vec<u8>), String> {
+/// 200 for the whole file) and the response.
+async fn ranged(window: &web_sys::Window, url: &str, from: u64, to: u64) -> Result<(u16, web_sys::Response), String> {
     let headers = web_sys::Headers::new().map_err(describe)?;
     headers.set("Range", &format!("bytes={from}-{to}")).map_err(describe)?;
     let init = web_sys::RequestInit::new();
     init.set_headers(&headers);
     let response = response(window.fetch_with_str_and_init(url, &init)).await?;
-    let status = response.status();
-    Ok((status, body(response).await?))
+    Ok((response.status(), response))
+}
+
+/// Reads a response's body to the end of `bytes`, telling `arrived` how many
+/// there are each time more come in.
+async fn read_into(response: &web_sys::Response, bytes: &mut Vec<u8>, arrived: impl Fn(u64)) -> Result<(), String> {
+    let Some(body) = response.body() else { return Ok(()) };
+    let reader: web_sys::ReadableStreamDefaultReader = body.get_reader().unchecked_into();
+    loop {
+        let part = JsFuture::from(reader.read()).await.map_err(describe)?;
+        let field = |name: &str| js_sys::Reflect::get(&part, &JsValue::from_str(name)).map_err(describe);
+        if field("done")?.is_truthy() {
+            return Ok(());
+        }
+        let part: js_sys::Uint8Array = field("value")?.dyn_into().map_err(describe)?;
+        let at = bytes.len();
+        bytes.resize(at + part.length() as usize, 0);
+        part.copy_to(&mut bytes[at..]);
+        arrived(bytes.len() as u64);
+    }
 }
 
 /// Waits for a `fetch` and returns the body.
@@ -338,6 +386,20 @@ fn describe(value: JsValue) -> String {
     value.as_string().unwrap_or_else(|| format!("{value:?}"))
 }
 
-pub(crate) fn log_error(message: &str) {
-    web_sys::console::error_1(&JsValue::from_str(message));
+/// Whether the browser holds the mouse for the page.
+pub(crate) fn has_pointer_lock() -> bool {
+    let document = web_sys::window().and_then(|w| w.document());
+    document.is_some_and(|d| {
+        js_sys::Reflect::get(&d, &"pointerLockElement".into()).is_ok_and(|e| !e.is_null() && !e.is_undefined())
+    })
+}
+
+/// Says once that a browser gives the mouse only for a click.
+pub(crate) fn say_click_captures() {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        web_sys::console::log_1(
+            &"ponko: click the game to catch the mouse (a browser gives it only for a click)".into(),
+        )
+    });
 }

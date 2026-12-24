@@ -3,7 +3,7 @@
 //! tick (interest, priority, budget), and what the clients send back
 //! (acknowledgements, inputs).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use glam::Vec3;
 use ponko_ecs::{ChunkQuery, ComponentId, Entity, Tick, World};
@@ -11,9 +11,13 @@ use ponko_ecs::{ChunkQuery, ComponentId, Entity, Tick, World};
 use super::bits::{BitReader, BitWriter};
 use super::inputs::InputStream;
 use super::kinds::Kind;
-use super::wire::{self, ACK_WINDOW, HISTORY, MAX_PACKET, Meta, View};
+use super::pace::Pace;
+use super::wire::{self, HISTORY, MAX_PACKET, Marks, Meta, View};
 use super::{PeerStats, Replicated, ResendStats};
-use crate::net::{Interest, InterestEntity, InterestViewer, NetMessages, PeerId};
+use crate::net::{
+    NetMessages, PeerId,
+    parts::{Interest, InterestEntity, InterestViewer},
+};
 
 const NONE: u8 = 0;
 const CREATING: u8 = 1;
@@ -42,6 +46,19 @@ const MAX_BACKOFF_STEPS: u32 = 16;
 /// The reordering tolerance shrinks by a tick after this many acknowledged
 /// packets without a needless early resend.
 const REORDER_DECAY: u32 = 128;
+
+/// A packet is remembered until it is acknowledged, at least this long: 2 s.
+const REMEMBER_SECONDS: f64 = 2.0;
+/// The longest, on a link with longer round trips: 10 s.
+const MAX_REMEMBER_SECONDS: f64 = 10.0;
+/// Packets remembered at most (9 MB of state on their way to one client).
+/// With that many, nothing is sent until some are acknowledged.
+const MAX_REMEMBERED: usize = 8192;
+/// Acknowledgements of forgotten packets at most this many ticks apart come
+/// from a link that is slow, not from one that was cut.
+const LATE_ACKS_APART: u64 = 30;
+/// Forgotten packets of which a late acknowledgement is still noticed.
+const MAX_FORGOTTEN: usize = 1024;
 
 /// When the server sends unacknowledged records again. All on in a game;
 /// tests turn one off to show what it does.
@@ -94,7 +111,7 @@ struct ViewState {
     state: u8,
     generation: u32,
     /// The newest record of it the client acknowledged: the baseline.
-    base_seq: u16,
+    base_seq: u64,
     base_present: u64,
     base_meta: Meta,
     /// The baseline's place among the records sent (see `sent`).
@@ -134,7 +151,7 @@ struct Entry {
 
 #[derive(Default)]
 struct PacketRecord {
-    seq: u16,
+    seq: u64,
     /// The tick it was sent, for measuring round trips.
     tick: u64,
     live: bool,
@@ -142,6 +159,8 @@ struct PacketRecord {
     /// Acknowledgements of later packets skipped it: what it carried went
     /// again (an acknowledgement may still come, if it was only late).
     lost: bool,
+    /// Its size.
+    bytes: usize,
     entries: Vec<Entry>,
     words: Vec<u32>,
     destroys: Vec<(u32, u32)>,
@@ -149,21 +168,48 @@ struct PacketRecord {
 
 /// One client of the server.
 pub(crate) struct Conn {
+    /// Its connection: a player who comes back is on another.
+    pub(crate) link: u64,
     pub(crate) ready: bool,
     pub(crate) rejected: bool,
-    next_seq: u16,
+    /// It is in the level being played, and gets state.
+    pub(crate) entered: bool,
+    /// The level it was told about, and whether it was told that it began.
+    pub(crate) told: Option<u32>,
+    pub(crate) started: bool,
+    /// Its tick rate.
+    pub(crate) hz: f64,
+    /// Counts the packets of this level; the low 16 bits travel.
+    next_seq: u64,
     views: Vec<ViewState>,
     base_words: Vec<u32>,
-    records: Vec<PacketRecord>,
+    /// What its player may not know of, by id.
+    unseen: Vec<bool>,
+    /// The packets sent, without gaps, from the oldest not acknowledged yet;
+    /// and records to use again.
+    records: VecDeque<PacketRecord>,
+    spare: Vec<PacketRecord>,
+    /// The number and tick of packets forgotten without an acknowledgement.
+    forgotten: VecDeque<(u64, u64)>,
     tokens: f64,
+    /// How much of the budget its connection takes.
+    pace: Pace,
     pub(crate) stats: PeerStats,
+    /// The pieces of a large event that came so far.
+    pub(crate) pieces: Vec<u8>,
     /// The resend counters (the rest of `ResendStats` is read from the
     /// state below).
     resends: ResendStats,
     pub(crate) viewer: Option<Vec3>,
+    /// Where it last looked from, and the tick: a player who died, and owns
+    /// nothing for now, still sees what is around that place.
+    seen_from: Vec<Vec3>,
+    seen_at: u64,
     /// Smoothed round trip in ticks, and its mean deviation (as TCP's
     /// RFC 6298), from the acknowledgements; `None` before the first.
     rtt: Option<(f32, f32)>,
+    /// The tick the last acknowledgement of a forgotten packet came.
+    late_ack: Option<u64>,
     /// The tick the newest acknowledged packet was sent: unacknowledged
     /// packets sent before it (by more than `reorder`) are lost.
     newest_acked: u64,
@@ -180,25 +226,48 @@ pub(crate) struct Conn {
 }
 
 impl Conn {
-    fn new() -> Self {
+    fn new(link: u64) -> Self {
         Self {
+            link,
             ready: false,
             rejected: false,
+            entered: false,
+            told: None,
+            started: false,
+            hz: 60.0,
             next_seq: 0,
             views: Vec::new(),
             base_words: Vec::new(),
-            records: (0..ACK_WINDOW).map(|_| PacketRecord::default()).collect(),
+            unseen: Vec::new(),
+            records: VecDeque::new(),
+            spare: Vec::new(),
+            forgotten: VecDeque::new(),
             tokens: 0.0,
+            pace: Pace::default(),
             stats: PeerStats::default(),
+            pieces: Vec::new(),
             resends: ResendStats::default(),
             viewer: None,
+            seen_from: Vec::new(),
+            seen_at: 0,
             rtt: None,
+            late_ack: None,
             newest_acked: 0,
             reorder: 0,
             reorder_quiet: 0,
             backoff: 0,
             backed_off_at: 0,
         }
+    }
+
+    /// It looks from `position` in tick `now`, and no longer from where it
+    /// did before.
+    fn look_from(&mut self, position: Vec3, now: u64) {
+        if self.seen_at != now {
+            self.seen_at = now;
+            self.seen_from.clear();
+        }
+        self.seen_from.push(position);
     }
 
     /// The resend timeout now: [`resend_ticks`](Self::resend_ticks),
@@ -228,6 +297,7 @@ impl Conn {
             records,
             views,
             newest_acked,
+            pace,
             ..
         } = self;
         for record in records.iter_mut() {
@@ -235,6 +305,7 @@ impl Conn {
                 continue;
             }
             record.lost = true;
+            pace.lost(record.bytes);
             for entry in &record.entries {
                 let Some(view) = views.get_mut(entry.slot as usize) else {
                     continue;
@@ -274,6 +345,35 @@ impl Conn {
         ticks.clamp(MIN_RESEND_TICKS, most)
     }
 
+    /// Forgets the oldest packets: the acknowledged ones, and those so old
+    /// that no acknowledgement will come.
+    fn forget_packets(&mut self, tick: u64, hz: f64) {
+        let rtt = self.rtt.map_or(0.0, |(srtt, _)| f64::from(srtt));
+        let keep = (REMEMBER_SECONDS * hz)
+            .max(rtt * 3.0)
+            .min(MAX_REMEMBER_SECONDS * hz.max(1.0));
+        while let Some(record) = self.records.front() {
+            if record.live && !record.acked {
+                if tick.saturating_sub(record.tick) as f64 <= keep {
+                    break;
+                }
+                self.stats.packets_lost += 1;
+                if self.forgotten.len() >= MAX_FORGOTTEN {
+                    self.forgotten.pop_front();
+                }
+                self.forgotten.push_back((record.seq, record.tick));
+            }
+            self.spare.extend(self.records.pop_front());
+        }
+    }
+
+    /// The whole number of the packet a client calls `seq`: the newest one
+    /// that ends with these bits.
+    fn number_of(&self, seq: u16) -> Option<u64> {
+        let newest = self.next_seq.checked_sub(1)?;
+        newest.checked_sub(u64::from((newest as u16).wrapping_sub(seq)))
+    }
+
     /// A round trip of `ticks`, measured by an acknowledgement.
     fn sample_rtt(&mut self, ticks: f32) {
         self.rtt = Some(match self.rtt {
@@ -309,6 +409,8 @@ pub(crate) struct SendSettings {
     pub(crate) budget: u32,
     pub(crate) hz: f64,
     pub(crate) tick: u64,
+    /// The level's number.
+    pub(crate) level: u32,
 }
 
 /// The server reads only what changed: the replicated components' changes
@@ -338,6 +440,11 @@ pub(crate) struct Server {
     pub(crate) interest: Option<Interest>,
     pub(crate) rules: ResendRules,
     sync_count: u64,
+    /// The first ids are the level's shared things, on every machine: how
+    /// many, and what they were when it was loaded.
+    shared: usize,
+    level_words: Vec<u32>,
+    level_present: Vec<u64>,
     // Scratch, reused every tick.
     found: Vec<Entity>,
     candidates: Vec<Candidate>,
@@ -350,9 +457,26 @@ pub(crate) struct Server {
 }
 
 impl Server {
+    /// What the last [`refresh`](Self::refresh) saw for the first time.
+    pub(crate) fn found(&self) -> &[Entity] {
+        &self.found
+    }
+
     /// Brings the ids up to date with the world: new replicated entities
     /// get ids, gone ones are marked dead, owners and priorities are read.
-    pub(crate) fn refresh(&mut self, world: &mut World) {
+    /// `characters`: every player's.
+    pub(crate) fn refresh(
+        &mut self,
+        world: &mut World,
+        arrived: &mut Vec<Entity>,
+        characters: &BTreeMap<PeerId, Entity>,
+    ) {
+        let marks = |e: Entity, rep: &Replicated| Marks {
+            made_for: rep.made_for,
+            stays: rep.stays,
+            global: rep.global,
+            character: rep.made_for.is_some_and(|p| characters.get(&p) == Some(&e)),
+        };
         self.sync_count += 1;
         let stamp = self.sync_count;
         self.found.clear();
@@ -360,22 +484,30 @@ impl Server {
             let slots = &mut self.slots;
             let found = &mut self.found;
             let fresh = &mut self.fresh;
-            world.query::<(Entity, &Replicated)>().for_each(|(e, rep)| {
-                match rep.id.and_then(|id| slots.get_mut(id as usize).map(|slot| (id, slot))) {
-                    Some((id, slot)) if slot.alive && slot.entity == e => {
-                        slot.seen = stamp;
-                        if slot.meta.owner != rep.owner {
-                            // A handoff: a new authority epoch (as `Authority::handoff`).
-                            slot.meta.owner = rep.owner;
-                            slot.meta.epoch = slot.meta.epoch.wrapping_add(1);
-                            fresh.push(id);
+            world
+                .query::<(Entity, &Replicated)>()
+                .include_disabled()
+                .for_each(|(e, rep)| {
+                    match rep.id.and_then(|id| slots.get_mut(id as usize).map(|slot| (id, slot))) {
+                        Some((id, slot)) if slot.alive && slot.entity == e => {
+                            slot.seen = stamp;
+                            if slot.meta.owner != rep.owner {
+                                // A handoff: a new authority epoch (as `Authority::handoff`).
+                                slot.meta.owner = rep.owner;
+                                slot.meta.epoch = slot.meta.epoch.wrapping_add(1);
+                                fresh.push(id);
+                            }
+                            let marks = marks(e, rep);
+                            if slot.meta.marks != marks {
+                                slot.meta.marks = marks;
+                                fresh.push(id);
+                            }
+                            slot.priority = rep.priority;
+                            slot.global = rep.global;
                         }
-                        slot.priority = rep.priority;
-                        slot.global = rep.global;
+                        _ => found.push(e),
                     }
-                    _ => found.push(e),
-                }
-            });
+                });
         }
         for i in 0..self.found.len() {
             let e = self.found[i];
@@ -402,13 +534,20 @@ impl Server {
                 continue;
             };
             rep.id = Some(id);
-            let (owner, priority, global) = (rep.owner, rep.priority, rep.global);
+            let (owner, priority, global, prefab) = (rep.owner, rep.priority, rep.global, rep.prefab);
+            let marks = marks(e, rep);
+            arrived.push(e);
             let slot = &mut self.slots[id as usize];
             slot.entity = e;
             slot.generation = slot.generation.wrapping_add(1);
             slot.alive = true;
             slot.seen = stamp;
-            slot.meta = Meta { owner, epoch: 0 };
+            slot.meta = Meta {
+                owner,
+                epoch: 0,
+                prefab,
+                marks,
+            };
             slot.priority = priority;
             slot.global = global;
             self.fresh.push(id);
@@ -417,11 +556,88 @@ impl Server {
             if slot.alive && slot.seen != stamp {
                 slot.alive = false;
                 slot.position = None;
-                if slot.known_by == 0 {
+                if slot.known_by == 0 && id >= self.shared {
                     self.free.push(id as u32);
                 }
             }
         }
+    }
+
+    /// Forgets every entity, for another level. The clients stay, and get
+    /// nothing until they [enter](Self::enter) it.
+    pub(crate) fn restart(&mut self, interest: Option<Interest>) {
+        let mut clients = std::mem::take(&mut self.clients);
+        for conn in clients.values_mut() {
+            *conn = Conn {
+                ready: conn.ready,
+                rejected: conn.rejected,
+                told: conn.told,
+                hz: conn.hz,
+                stats: conn.stats,
+                resends: conn.resends,
+                rtt: conn.rtt,
+                ..Conn::new(conn.link)
+            };
+        }
+        *self = Self {
+            clients,
+            interest,
+            rules: self.rules,
+            ..Self::default()
+        };
+    }
+
+    /// `things`, in this order, are the level's shared entities: they get
+    /// the first ids, and what they are now is what every client has too.
+    pub(crate) fn begin_level(&mut self, things: &[Entity], kinds: &[Kind], stride: usize, world: &World) {
+        self.shared = things.len();
+        self.words.resize(things.len() * stride, 0);
+        for (id, &entity) in things.iter().enumerate() {
+            let words = &mut self.words[id * stride..(id + 1) * stride];
+            self.slots.push(Slot {
+                entity,
+                generation: 1,
+                alive: true,
+                seen: 0,
+                present: super::kinds::read_all(kinds, world, entity, words),
+                meta: Meta::default(),
+                priority: 1.0,
+                global: false,
+                position: None,
+                known_by: 0,
+                listed: 0,
+            });
+        }
+        self.level_words.clone_from(&self.words);
+        self.level_present = self.slots.iter().map(|s| s.present).collect();
+    }
+
+    /// `peer` has loaded the level: it has the shared things as the file
+    /// has them, and hears from now on what is different. Its tick rate, if
+    /// it wasn't there already.
+    pub(crate) fn enter(&mut self, peer: PeerId, stride: usize) -> Option<f64> {
+        let conn = self.clients.get_mut(&peer).filter(|c| c.ready && !c.entered)?;
+        conn.entered = true;
+        // Number 0 is the file itself.
+        conn.next_seq = 1;
+        conn.views = self
+            .level_present
+            .iter()
+            .map(|&present| ViewState {
+                state: LIVE,
+                generation: 1,
+                base_present: present,
+                dirty: true,
+                unsent: true,
+                ..ViewState::default()
+            })
+            .collect();
+        for slot in &mut self.slots[..self.shared] {
+            slot.known_by += 1;
+        }
+        debug_assert_eq!(self.level_words.len(), self.shared * stride);
+        conn.base_words.clone_from(&self.level_words);
+        Some(conn.hz)
     }
 
     /// Brings the live entities' words and kinds up to date with the world
@@ -448,7 +664,11 @@ impl Server {
                 for &id in &t.ids {
                     // Only replicated entities: the archetypes with both.
                     let ids = [id, t.replicated];
-                    let query = ChunkQuery::new(&ids).writes(0).changed(1).since(t.since);
+                    let query = ChunkQuery::new(&ids)
+                        .writes(0)
+                        .changed(1)
+                        .since(t.since)
+                        .include_disabled();
                     let touched = &mut self.touched;
                     world
                         .raw()
@@ -499,6 +719,20 @@ impl Server {
         }
     }
 
+    /// Notes what each client's player may not know of ([`Replication::seen_by`]).
+    ///
+    /// [`Replication::seen_by`]: super::Replication::seen_by
+    pub(crate) fn look(&mut self, world: &World, seen: Option<&super::SeenFn>) {
+        let Some(seen) = seen else { return };
+        for (&peer, conn) in self.clients.iter_mut().filter(|(_, c)| c.entered) {
+            conn.unseen.clear();
+            conn.unseen.extend(self.slots.iter().enumerate().map(|(id, slot)| {
+                // What came with the level's file is there already.
+                id >= self.shared && slot.alive && slot.meta.owner != Some(peer) && !seen(world, peer, slot.entity)
+            }));
+        }
+    }
+
     /// Reads one live entity's words and kinds; lists it in `changed` if
     /// they differ from what it had (or `force`).
     fn read_slot(&mut self, world: &World, kinds: &[Kind], stride: usize, id: u32, force: bool, stamp: u64) {
@@ -506,15 +740,7 @@ impl Server {
             return;
         };
         self.read.resize(stride, 0);
-        let mut present = 0u64;
-        for (k, kind) in kinds.iter().enumerate() {
-            let out = &mut self.read[kind.offset..kind.offset + kind.words()];
-            if kind.access.read(world, slot.entity, out) {
-                present |= 1 << k;
-            } else {
-                out.fill(0);
-            }
-        }
+        let present = super::kinds::read_all(kinds, world, slot.entity, &mut self.read);
         let words = &mut self.words[id as usize * stride..(id as usize + 1) * stride];
         if force || present != slot.present || *words != self.read[..] {
             words.copy_from_slice(&self.read);
@@ -589,8 +815,8 @@ impl Server {
     }
 
     /// A client that connected.
-    pub(crate) fn add_client(&mut self, peer: PeerId) {
-        self.clients.entry(peer).or_insert_with(Conn::new);
+    pub(crate) fn add_client(&mut self, peer: PeerId, link: u64) {
+        self.clients.entry(peer).or_insert_with(|| Conn::new(link));
     }
 
     /// A client that left: what it knew is forgotten, and ids only it still
@@ -604,7 +830,7 @@ impl Server {
             let slot = &mut self.slots[id];
             if view.generation == slot.generation {
                 slot.known_by = slot.known_by.saturating_sub(1);
-                if !slot.alive && slot.known_by == 0 {
+                if !slot.alive && slot.known_by == 0 && id >= self.shared {
                     self.free.push(id as u32);
                 }
             }
@@ -621,22 +847,32 @@ impl Server {
         bytes: &[u8],
         stride: usize,
         tick: u64,
+        level: u32,
         inputs: Option<&mut (dyn InputStream + 'static)>,
     ) -> Option<()> {
         let mut r = BitReader::new(bytes);
         if r.read(wire::KIND_BITS)? != wire::CLIENT {
             return None;
         }
-        let conn = self.clients.get_mut(&peer).filter(|c| c.ready)?;
+        if r.read(wire::LEVEL_BITS)? != level & 15 {
+            return None; // sent before the level changed
+        }
+        let shared = self.shared;
+        let conn = self.clients.get_mut(&peer).filter(|c| c.entered)?;
         if r.read_bool()? {
             let latest = r.read(16)? as u16;
-            let mask = u64::from(r.read(32)?) | u64::from(r.read(32)?) << 32;
-            for back in 0..=ACK_WINDOW as u16 {
-                if back > 0 && mask & (1 << (back - 1)) == 0 {
-                    continue;
-                }
+            let words = r.read(wire::ACK_WORDS_BITS)? as u16 + 1;
+            let mut acknowledged = |back: u16| {
                 let seq = latest.wrapping_sub(back);
-                acknowledge(conn, &mut self.slots, &mut self.free, seq, stride, tick);
+                acknowledge(conn, (&mut self.slots, &mut self.free, shared), seq, stride, tick);
+            };
+            acknowledged(0);
+            for word in 0..words {
+                let mut mask = u64::from(r.read(32)?) | u64::from(r.read(32)?) << 32;
+                while mask != 0 {
+                    acknowledged(word * 64 + mask.trailing_zeros() as u16 + 1);
+                    mask &= mask - 1;
+                }
             }
         }
         let count = r.read_varint()? as usize;
@@ -660,7 +896,8 @@ impl Server {
         let peers: Vec<PeerId> = self.clients.keys().copied().collect();
         for peer in peers {
             let input_ack = inputs.and_then(|i| i.ack(peer));
-            self.send_to(peer, endpoint, kinds, stride, settings, input_ack);
+            let applied = inputs.filter(|i| i.asks_level()).map(|i| i.applied_at(peer));
+            self.send_to(peer, endpoint, kinds, stride, settings, (input_ack, applied));
         }
     }
 
@@ -668,12 +905,10 @@ impl Server {
         let Some(interest) = &mut self.interest else { return };
         self.viewers.clear();
         self.entities.clear();
-        for (peer, conn) in &self.clients {
-            if !conn.ready {
-                continue;
-            }
+        let now = self.sync_count;
+        for conn in self.clients.values_mut() {
             if let Some(position) = conn.viewer {
-                self.viewers.push(InterestViewer { peer: *peer, position });
+                conn.look_from(position, now);
             }
         }
         for (id, slot) in self.slots.iter().enumerate() {
@@ -682,9 +917,9 @@ impl Server {
             }
             let Some(position) = slot.position else { continue };
             if let Some(owner) = slot.meta.owner
-                && self.clients.get(&owner).is_some_and(|c| c.ready && c.viewer.is_none())
+                && let Some(conn) = self.clients.get_mut(&owner).filter(|c| c.viewer.is_none())
             {
-                self.viewers.push(InterestViewer { peer: owner, position });
+                conn.look_from(position, now);
             }
             if !slot.global {
                 self.entities.push(InterestEntity {
@@ -692,6 +927,11 @@ impl Server {
                     position,
                 });
             }
+        }
+        for (&peer, conn) in self.clients.iter().filter(|(_, c)| c.entered) {
+            let from = conn.seen_from.iter();
+            self.viewers
+                .extend(from.map(|&position| InterestViewer { peer, position }));
         }
         interest.update(tick, &self.viewers, &self.entities);
     }
@@ -703,7 +943,7 @@ impl Server {
         kinds: &[Kind],
         stride: usize,
         settings: SendSettings,
-        input_ack: Option<u16>,
+        (input_ack, applied): (Option<u16>, Option<u32>),
     ) {
         let Self {
             slots,
@@ -714,10 +954,11 @@ impl Server {
             candidates,
             writer,
             rules,
+            shared,
             ..
         } = self;
         let Some(conn) = clients.get_mut(&peer) else { return };
-        if !conn.ready {
+        if !conn.entered {
             return;
         }
         if conn.views.len() < slots.len() {
@@ -771,6 +1012,16 @@ impl Server {
                         conn.views[id].due = true;
                     }
                 }
+                // The level's own things don't leave a client: far ones are
+                // heard of once a second.
+                let far = tiers.as_ref().map_or(1, |t| t.len().max(1) as u8);
+                let second = settings.hz.max(1.0) as u64;
+                for (id, view) in conn.views[..*shared].iter_mut().enumerate() {
+                    if view.scope == 0 {
+                        view.scope = far;
+                        view.due = (settings.tick + id as u64).is_multiple_of(second);
+                    }
+                }
             }
             None => {
                 for (id, slot) in slots.iter().enumerate() {
@@ -780,6 +1031,11 @@ impl Server {
                     }
                 }
             }
+        }
+
+        for (view, _) in conn.views.iter_mut().zip(&conn.unseen).filter(|(_, unseen)| **unseen) {
+            view.scope = 0;
+            view.due = false;
         }
 
         // Start, keep and stop telling the client about entities.
@@ -863,20 +1119,40 @@ impl Server {
         }
         candidates.sort_by(|a, b| b.forced.cmp(&a.forced).then(b.acc.total_cmp(&a.acc)));
 
-        // The budget: a token bucket refilled every tick, allowed to save
-        // up a few ticks' worth for bursts (spawning many at once).
-        let per_tick = f64::from(settings.budget) / settings.hz.max(1.0);
+        conn.forget_packets(settings.tick, settings.hz);
+        // The budget, or what the connection carries: a token bucket
+        // refilled every tick, allowed to save up a few ticks' worth for
+        // bursts (spawning many at once).
+        let hz = settings.hz.max(1.0);
+        let budget = f64::from(settings.budget);
+        let round_trip = conn.rtt.map_or(0.0, |(srtt, _)| srtt);
+        let overdue = conn
+            .records
+            .front()
+            .is_some_and(|r| r.live && !r.acked && settings.tick - r.tick > u64::from(conn.timeout_ticks(hz)));
+        let rate = conn.pace.update(settings.tick, hz, budget, round_trip, overdue);
+        conn.stats.rate = rate as u32;
+        let per_tick = rate / hz;
         conn.tokens = (conn.tokens + per_tick).min(per_tick * 4.0 + MAX_PACKET as f64);
-
+        // Its own things always go, but not into a queue: on a connection
+        // that carries less than the budget they wait for their turn, a
+        // fifth of a second at most.
+        conn.tokens = conn.tokens.max(-rate / 5.0);
+        let too_soon = rate < budget && conn.tokens < 0.0;
+        // What waits in front of the connection already is older than what
+        // would go now.
+        if too_soon || !endpoint.has_room(peer) {
+            conn.pace.held_back();
+            conn.stats.deferred += candidates.len() as u64;
+            return;
+        }
         let mut next = 0usize;
-        loop {
-            let seq = conn.next_seq;
-            conn.next_seq = seq.wrapping_add(1);
-            let record = &mut conn.records[usize::from(seq) % ACK_WINDOW];
-            if record.live && !record.acked {
-                conn.stats.packets_lost += 1;
-            }
-            record.seq = seq;
+        while conn.records.len() < MAX_REMEMBERED {
+            let number = conn.next_seq;
+            let seq = number as u16;
+            conn.next_seq += 1;
+            let mut record = conn.spare.pop().unwrap_or_default();
+            record.seq = number;
             record.tick = settings.tick;
             record.live = true;
             record.acked = false;
@@ -887,11 +1163,15 @@ impl Server {
 
             writer.clear();
             writer.write(wire::STATE, wire::KIND_BITS);
+            writer.write(settings.level & 15, wire::LEVEL_BITS);
             writer.write(u32::from(seq), 16);
             writer.write_varint(settings.tick);
             writer.write_bool(input_ack.is_some());
             if let Some(ack) = input_ack {
                 writer.write(u32::from(ack), 16);
+            }
+            if let Some(tick) = applied {
+                writer.write(tick, 32);
             }
             // Destroys go once, then again after the resend timeout until
             // a packet carrying them is acknowledged.
@@ -927,18 +1207,22 @@ impl Server {
                 };
                 let create = view.state == CREATING;
                 // Name the baseline only while the client surely still has
-                // it: among the newest HISTORY records it was sent.
-                let base =
-                    (view.state == LIVE && view.sent.wrapping_sub(view.base_index) < HISTORY as u32).then(|| {
-                        (
-                            seq.wrapping_sub(view.base_seq),
-                            View {
-                                present: view.base_present,
-                                meta: view.base_meta,
-                                words: &conn.base_words[id * stride..(id + 1) * stride],
-                            },
-                        )
-                    });
+                // it: among the newest HISTORY records it was sent, and
+                // near enough for the 16 bits a distance has (a door nobody
+                // touched for twenty minutes goes in full).
+                let base = (view.state == LIVE
+                    && view.sent.wrapping_sub(view.base_index) < HISTORY as u32
+                    && number - view.base_seq <= u64::from(u16::MAX))
+                .then(|| {
+                    (
+                        (number - view.base_seq) as u16,
+                        View {
+                            present: view.base_present,
+                            meta: view.base_meta,
+                            words: &conn.base_words[id * stride..(id + 1) * stride],
+                        },
+                    )
+                });
                 let mark = writer.bit_len();
                 writer.write_bool(true);
                 wire::write_record(writer, kinds, c.slot, create, current, base);
@@ -978,10 +1262,13 @@ impl Server {
             writer.write_bool(false);
             let bytes = writer.finish();
             let sent = bytes.len();
-            if endpoint.send_internal(peer, false, bytes).is_err() {
-                record_unsent(&mut conn.records[usize::from(seq) % ACK_WINDOW], &mut conn.views);
+            record.bytes = sent;
+            if endpoint.send_internal(peer, false, bytes.to_vec()).is_err() {
+                record_unsent(&mut record, &mut conn.views);
+                conn.records.push_back(record);
                 break;
             }
+            conn.records.push_back(record);
             conn.stats.packets_sent += 1;
             conn.stats.bytes_sent += sent as u64;
             conn.stats.records_sent += records;
@@ -990,6 +1277,9 @@ impl Server {
             if !more || records == 0 || (conn.tokens <= 0.0 && !candidates[next].forced) {
                 break;
             }
+        }
+        if next < candidates.len() {
+            conn.pace.held_back();
         }
         conn.stats.deferred += (candidates.len() - next) as u64;
         if timed_out && rules.backoff {
@@ -1033,13 +1323,35 @@ fn changed_words(kinds: &[Kind], present: u64, base: &[u32], now: &[u32]) -> boo
 }
 
 /// The client has packet `seq`: what it carried becomes the baselines.
-fn acknowledge(conn: &mut Conn, slots: &mut [Slot], free: &mut Vec<u32>, seq: u16, stride: usize, tick: u64) {
-    let ring = usize::from(seq) % ACK_WINDOW;
-    let record = &conn.records[ring];
-    if !record.live || record.acked || record.seq != seq {
+fn acknowledge(
+    conn: &mut Conn,
+    (slots, free, shared): (&mut [Slot], &mut Vec<u32>, usize),
+    seq: u16,
+    stride: usize,
+    tick: u64,
+) {
+    let Some(number) = conn.number_of(seq) else { return };
+    let first = conn.records.front().map_or(conn.next_seq, |r| r.seq);
+    let Some(at) = number.checked_sub(first).map(|at| at as usize) else {
+        if let Some(i) = conn.forgotten.iter().position(|f| f.0 == number) {
+            // Too late to be of use, but one after the other they say how
+            // long the way is, and so how long to remember packets. A single
+            // one only says that nothing came through for a while.
+            if let Some((_, sent)) = conn.forgotten.remove(i) {
+                conn.stats.acks_too_late += 1;
+                let last = conn.late_ack.replace(tick);
+                if last.is_some_and(|last| last < tick && tick - last <= LATE_ACKS_APART) {
+                    conn.sample_rtt(tick.saturating_sub(sent) as f32);
+                }
+            }
+        }
         return;
-    }
-    let (sent, lost) = (record.tick, record.lost);
+    };
+    let Some(record) = conn.records.get(at).filter(|r| r.live && !r.acked) else {
+        return;
+    };
+    let (number, sent, lost) = (record.seq, record.tick, record.lost);
+    conn.pace.acked(record.bytes, tick.saturating_sub(sent));
     conn.sample_rtt(tick.saturating_sub(sent) as f32);
     // The client is reachable: resends wait the plain timeout again.
     conn.backoff = 0;
@@ -1065,7 +1377,7 @@ fn acknowledge(conn: &mut Conn, slots: &mut [Slot], free: &mut Vec<u32>, seq: u1
         stats,
         ..
     } = conn;
-    let record = &mut records[ring];
+    let Some(record) = records.get_mut(at) else { return };
     record.acked = true;
     stats.packets_acked += 1;
 
@@ -1081,7 +1393,7 @@ fn acknowledge(conn: &mut Conn, slots: &mut [Slot], free: &mut Vec<u32>, seq: u1
         }
         view.state = LIVE;
         view.dirty = true; // a new baseline: compare it with the entity
-        view.base_seq = seq;
+        view.base_seq = number;
         view.base_present = entry.present;
         view.base_meta = entry.meta;
         view.base_index = entry.index;
@@ -1100,7 +1412,7 @@ fn acknowledge(conn: &mut Conn, slots: &mut [Slot], free: &mut Vec<u32>, seq: u1
         let slot = &mut slots[id as usize];
         if slot.generation == generation {
             slot.known_by = slot.known_by.saturating_sub(1);
-            if !slot.alive && slot.known_by == 0 {
+            if !slot.alive && slot.known_by == 0 && id as usize >= shared {
                 free.push(id);
             }
         }

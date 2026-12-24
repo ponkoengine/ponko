@@ -1,5 +1,5 @@
 //! What the game played, for tests and tools (Rust `Audio::started`): the
-//! sounds started this tick, headless runs included, which play nothing.
+//! sounds started this tick, headless runs included, which play in silence.
 
 use std::mem::{offset_of, size_of};
 

@@ -1,8 +1,8 @@
 # 2D skeletons: bones, skinned sprites and blending
 
 > **Maturity: [tested](maturity.md).** Game: none. Tests:
-> `tests/skeleton2d*.rs`, `skeleton2d_render_test.rs`. Platforms: Linux, macOS
-> and Windows, headless (the workspace tests in the list of checks). Graphics:
+> `crates/ponko_anim/tests`, `tests/skeleton2d*.rs`,
+> `skeleton2d_render_test.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics:
 > offscreen render tests, required on Windows (DirectX 12 on the WARP software
 > adapter) and run on Linux and macOS only where a GPU is found. Missing: a
 > reference game that uses it.
@@ -75,7 +75,9 @@ Its parts are drawn in the same batches and `z` order as sprites: set
 entity applies to every part, and `puppet.color` tints them all.
 
 `play` loops, `play_once` holds the last pose (`finished()` turns true),
-`crossfade(clip, seconds)` blends from the current pose to the new clip.
+`crossfade(clip, seconds)` blends from the current pose to the new clip. One
+that starts during another crossfade starts from the mix on screen, and that
+mix holds still while it fades out (the 3D animator does the same).
 `speed` scales the clock. Set `manual = true` to advance a skeleton
 yourself with `update(dt)`.
 
@@ -137,10 +139,15 @@ ctx.world.query::<&mut Skeleton>().for_each(|s| {
 </div>
 </div>
 
+An event at the very start of a clip fires as the clip or state is entered
+there, once, and again at every loop. The events a state crosses up to a
+transition's exit time arrive before those of the state it moves to, at any
+frame rate. The 3D animator does the same.
+
 ## Blending and the state machine
 
 A file (or `SkeletonData::set_graph`) can give the skeleton a state
-machine. Its states play a clip or a 1D blend: clips at thresholds of a
+machine. The editor draws it: see [Animation graphs](new-editor.md#animation-graphs). Its states play a clip or a 1D blend: clips at thresholds of a
 float parameter, the two around its value mixed by distance (a walk at 0
 and a run at 1 make a jog at 0.5). Blended clips keep their phase, and the
 state lasts their weighted length, so feet stay in step.
@@ -191,8 +198,10 @@ poses, mesh deforms (a clip that doesn't deform a mesh counts as no
 offset, so a deform fades in and out rather than snapping), and the
 constraint mixes and settings clips key (a side that doesn't key one uses
 the constraint's own value). What can't be mixed comes from the stronger
-side: attachments, visibility, colors, draw order, an IK chain's bend
-direction, events and physics resets.
+side: attachments, visibility, colors, draw order and an IK chain's bend
+direction change over half way through a crossfade. Events and physics resets
+come from a blend's stronger clip, and during a crossfade from the new clip
+alone.
 
 ## Slots, skins and sprite swaps
 
@@ -288,8 +297,26 @@ moves: its position (`x`, `y`), its turn (`rotate`, `shear_x`) and its
 stretch (`scale_x`) each follow a damped spring stepped `1 / step` times a
 second whatever the frame rate, pushed by `wind` (+x) and `gravity` (down
 the screen), with Spine's `inertia`, `strength`, `damping` and `mass`.
-Each `Skeleton` keeps its own springs; `reset_physics()` starts them over
-where the bones are (after a teleport, say).
+Each `Skeleton` keeps its own springs.
+
+The springs feel the bone's movement in the clips and the entity's movement
+through the level: when a hero runs, jumps or turns, the cape trails behind.
+`skeleton.physics_movement` says how much of the entity's movement counts (1 by
+default, 0 for none). Changing the scale isn't movement, so a character that
+flips to face the other way takes its cape along. A skeleton that has just been
+spawned starts at rest. After a teleport call `reset_physics()`, which starts
+the springs over where the bones are. A `manual` skeleton is told how far it
+moved before its update:
+
+```rust
+# use ponko::{d2::Transform, skeleton2d::Skeleton};
+# fn step(puppet: &mut Skeleton, before: Transform, now: Transform, dt: f32) {
+puppet.moved(before, now);
+puppet.update(dt);
+# }
+```
+
+An example with a path and a spring:
 
 ```rust
 use ponko::skeleton2d::{BonePose, MeshVertex, PathConstraint, PathRotate, PathShape, PhysicsConstraint, SkeletonData};
@@ -343,7 +370,8 @@ system (any [asset source](asset-sources.md)), loads its images (relative
 to the file's folder) and caches it; `try_load_skeleton2d` returns the
 error instead of panicking. With hot reload on, saving the file reloads
 it, and every skeleton playing it keeps its clip or state, clock,
-parameters and skin by name.
+parameters, skin, and the attachments, IK mixes and IK targets the game set, by
+name.
 
 ```json
 {
@@ -513,7 +541,9 @@ Beziers are evaluated exactly, not approximated by line segments. A
 rotation goes straight from one key's value to the next: from 350° to 10°
 turns back 340°; key 370° to turn 20° forward.
 
-**`graph`**: `parameters` (each a `name` and one of `"float": 0`,
+**`graph`**: the name of an animation graph file (`"format": "ponko-graph"`), such
+as `"hero/moves.json"`, which several skeletons can share, or the graph itself:
+`parameters` (each a `name` and one of `"float": 0`,
 `"bool": false` or `"trigger": false`), `states`, `transitions` and
 `initial` (default: the first state). A state has a `name`, exactly one of
 `clip` or `blend1d` (`parameter` and `clips`, a list of `[threshold,
@@ -523,9 +553,14 @@ of `{ "greater": [parameter, value] }`, `{ "less": [...] }`,
 `{ "bool": [parameter, value] }` or `{ "trigger": parameter }`, all of
 which must hold), `exit_time` (the source's normalized time it waits for),
 `duration` (crossfade seconds) and `offset` (the next state's starting
-normalized time). `layout` is the editor's: where its graph window draws
-each state (`{ "idle": [140, 20], "Any state": [8, 8] }`); the runtime
-ignores it, and `to_json` leaves it out.
+normalized time). `layout` is for the editor: where it draws
+each state (`{ "idle": [140, 20], "Any state": [8, 8] }`), and a value's
+`range` is how far its slider goes. The game ignores both, and `to_json`
+leaves `layout` out.
+
+The graphs of [3D characters](3d.md#its-graph) are the same files and can do more:
+layers, mixing by two values (`blend2d`), values that follow how the character
+moves (`from`), and events of a state. A 2D skeleton refuses those by name.
 
 `SkeletonData::to_json(path)` writes a skeleton in this format, to be
 saved as asset `path` (images are written relative to its folder). It
@@ -604,8 +639,8 @@ entity, and every call names the entity: `ponko_ctx_skeleton2d_play`,
 `_set_trigger`, `_next_event`, `_set_ik_target`, `_clear_ik_target`,
 `_set_ik_mix`, `_look_at`, `_two_bone_ik` (one-off posing, after the
 update), `_bone`, `_set_attachment`, `_reset_attachment`,
-`_attachment`, `_set_skin`, `_set_look` (z, tint and speed), `_set_manual`
-and `_update`. Names become indices once with `_state_index`,
+`_attachment`, `_set_skin`, `_set_look` (z, tint and speed),
+`_set_physics_movement`, `_moved`, `_reset_physics`, `_set_manual` and `_update`. Names become indices once with `_state_index`,
 `_parameter_index`, `_ik_index`, `_bone_index` and `_slot_index`.
 Calls with a wrong index, kind or value fail with
 `PONKO_INVALID_ARGUMENT` and the reason in `ponko_last_error` (C++ throws
@@ -621,14 +656,17 @@ the assets (a memory source for files held in memory).
 
 A `Skeleton` is reflected as `"Skeleton2D"`: the file it plays, the clip or
 state, the normalized time, looping, speed, `z`, color, skin, parameter
-values and `manual`. Saves, scenes and prefabs keep an animated skeleton
+values, what `set_attachment` put in each slot (`null` for nothing), the mixes
+set with `set_ik_mix`, `physics_movement` and `manual`. IK targets aren't
+saved: set them again after loading. Saves, scenes and prefabs keep an animated skeleton
 where it was, and loading a scene loads the skeleton files it names first.
 The inspector shows and edits the same fields. A skeleton built in code has
 no file to name, so it isn't saved (its entity's other components are).
 
 ```json
 { "Skeleton2D": { "skeleton": "hero/hero.json", "state": "move", "time": 0.25,
-                  "parameters": { "speed": 0.5 }, "skin": "gold" } }
+                  "parameters": { "speed": 0.5 }, "skin": "gold",
+                  "attachments": { "hand": "sword", "hat": null }, "ik_mix": { "leg": 0.5 } } }
 ```
 
 Only `skeleton` is required; the rest default to the skeleton's start.
@@ -669,5 +707,7 @@ machine busy with other builds, where only the minimums could be read:
 drawing 10,000 went from 25.6–26.6 ms to 5.6–8.4 ms at the minimum, and
 the idle machine's 2.7 ms confirms it. The busy-machine medians (up to
 50 ms) were the wait for cores other processes held.
+Skeletons outside every camera's view are still posed, so their events and
+what hangs on their bones go on, but build no vertices.
 Posing, drawing and clipping allocate nothing per frame once warm, apart
 from rayon's job queue taking a new block now and then on all cores.

@@ -6,9 +6,15 @@
 //! tree except the theme, which gives new nodes their [`UiPaint`].
 
 use super::retained::{Ui, UiId, UiPaint, UiWidget};
-use crate::text::TextAlign;
+use super::theme_file::{Base, Which};
+use crate::text::{TextAlign, TextOutline, TextShadow};
 use crate::ui::UiStyle;
-use crate::{color::Color, text::Font, texture::Texture};
+use crate::{
+    color::{Color, contrast_of},
+    text::Font,
+    texture::Texture,
+    ui::UiImage,
+};
 use taffy::prelude::*;
 
 /// A node's layout: the one layout type of the retained [`Ui`], with presets
@@ -38,7 +44,11 @@ use taffy::prelude::*;
 /// assert_eq!(ui.rect(b).unwrap().size(), vec2(180.0, 20.0));
 /// ```
 #[derive(Debug, Clone, PartialEq)]
-pub struct UiLayout(Style);
+pub struct UiLayout {
+    pub(super) style: Style,
+    /// What depends on the parent.
+    pub(super) fit: super::layout::Fit,
+}
 
 impl Default for UiLayout {
     fn default() -> Self {
@@ -62,6 +72,12 @@ fn column_style() -> Style {
 }
 
 impl UiLayout {
+    fn of(style: Style) -> Self {
+        Self {
+            style,
+            fit: Default::default(),
+        }
+    }
     /// Sized by its content (text, children). Anchored children use this node's box.
     /// ```
     /// use ponko::prelude::*;
@@ -69,7 +85,7 @@ impl UiLayout {
     /// assert_eq!(style.position, ponko::ui::unstable_taffy::Position::Relative);
     /// ```
     pub fn auto() -> Self {
-        Self(flow_style())
+        Self::of(flow_style())
     }
     /// Any Taffy style, for flex and grid settings the presets don't cover.
     ///
@@ -83,7 +99,7 @@ impl UiLayout {
     /// assert_eq!(layout.unstable_style().flex_grow, 2.0);
     /// ```
     pub fn unstable_custom(style: Style) -> Self {
-        Self(style)
+        Self::of(style)
     }
     /// A horizontal strip: the parent's full width, `height` tall, never
     /// squeezed. Its children go left to right.
@@ -93,7 +109,7 @@ impl UiLayout {
     /// assert_eq!(style.flex_direction, ponko::ui::unstable_taffy::FlexDirection::Row);
     /// ```
     pub fn row(height: f32) -> Self {
-        Self(Style {
+        Self::of(Style {
             flex_direction: FlexDirection::Row,
             size: Size {
                 width: percent(1.0),
@@ -115,7 +131,7 @@ impl UiLayout {
     /// assert_eq!(ui.rect(side).unwrap().size(), vec2(120.0, 300.0));
     /// ```
     pub fn column(width: f32) -> Self {
-        Self(Style {
+        Self::of(Style {
             size: Size {
                 width: length(width),
                 height: percent(1.0),
@@ -137,7 +153,7 @@ impl UiLayout {
     /// assert_eq!(ui.rect(list).unwrap().size(), vec2(400.0, 260.0));
     /// ```
     pub fn fill() -> Self {
-        Self(Style {
+        Self::of(Style {
             size: Size {
                 width: percent(1.0),
                 height: percent(1.0),
@@ -154,7 +170,7 @@ impl UiLayout {
     /// assert_eq!(style.flex_shrink, 0.0);
     /// ```
     pub fn fixed(width: f32, height: f32) -> Self {
-        Self(Style {
+        Self::of(Style {
             size: Size {
                 width: length(width),
                 height: length(height),
@@ -177,7 +193,7 @@ impl UiLayout {
     /// assert_eq!(ui.rect(hud).unwrap().size(), vec2(200.0, 60.0));
     /// ```
     pub fn anchored(x: f32, y: f32, width: f32, height: f32) -> Self {
-        Self(Style {
+        Self::of(Style {
             position: Position::Absolute,
             inset: taffy::Rect {
                 left: percent(x),
@@ -203,7 +219,7 @@ impl UiLayout {
     /// assert_eq!(ui.rect(dialog).unwrap().min, vec2(300.0, 250.0));
     /// ```
     pub fn centered(width: f32, height: f32) -> Self {
-        Self(Style {
+        Self::of(Style {
             position: Position::Absolute,
             inset: taffy::Rect {
                 left: percent(0.5),
@@ -238,7 +254,7 @@ impl UiLayout {
     /// assert_eq!(ui.rect(cells[3]).unwrap().min, vec2(0.0, 50.0));
     /// ```
     pub fn grid(columns: usize, row_height: f32) -> Self {
-        Self(Style {
+        Self::of(Style {
             display: Display::Grid,
             size: Size {
                 width: percent(1.0),
@@ -258,7 +274,7 @@ impl UiLayout {
     /// assert_eq!(style.gap, ponko::ui::unstable_taffy::Size::length(8.0));
     /// ```
     pub fn gap(mut self, gap: f32) -> Self {
-        self.0.gap = Size::length(gap);
+        self.style.gap = Size::length(gap);
         self
     }
     /// Space inside the edges, on all four sides.
@@ -268,7 +284,8 @@ impl UiLayout {
     /// assert_eq!(style.padding, ponko::ui::unstable_taffy::Rect::length(12.0));
     /// ```
     pub fn padding(mut self, padding: f32) -> Self {
-        self.0.padding = taffy::Rect::length(padding);
+        self.style.padding = taffy::Rect::length(padding);
+        self.fit.bare = padding == 0.0;
         self
     }
     /// Take a `factor` share of the space the siblings leave free, along the
@@ -284,7 +301,7 @@ impl UiLayout {
     /// assert_eq!(ui.rect(top).unwrap().size().y, 60.0);
     /// ```
     pub fn grow(mut self, factor: f32) -> Self {
-        self.0.flex_grow = factor;
+        self.style.flex_grow = factor;
         self
     }
     /// Children go left to right.
@@ -294,7 +311,7 @@ impl UiLayout {
     /// assert_eq!(style.flex_direction, ponko::ui::unstable_taffy::FlexDirection::Row);
     /// ```
     pub fn horizontal(mut self) -> Self {
-        self.0.flex_direction = FlexDirection::Row;
+        self.style.flex_direction = FlexDirection::Row;
         self
     }
     /// Children go top to bottom.
@@ -304,7 +321,7 @@ impl UiLayout {
     /// assert_eq!(style.flex_direction, ponko::ui::unstable_taffy::FlexDirection::Column);
     /// ```
     pub fn vertical(mut self) -> Self {
-        self.0.flex_direction = FlexDirection::Column;
+        self.style.flex_direction = FlexDirection::Column;
         self
     }
     /// Width in logical units.
@@ -314,7 +331,8 @@ impl UiLayout {
     /// assert_eq!(style.size.width, ponko::ui::unstable_taffy::Dimension::length(200.0));
     /// ```
     pub fn width(mut self, width: f32) -> Self {
-        self.0.size.width = length(width);
+        self.fit.fill[0] = false;
+        self.style.size.width = length(width);
         self
     }
     /// Height in logical units.
@@ -324,7 +342,8 @@ impl UiLayout {
     /// assert_eq!(style.size.height, ponko::ui::unstable_taffy::Dimension::length(200.0));
     /// ```
     pub fn height(mut self, height: f32) -> Self {
-        self.0.size.height = length(height);
+        self.fit.fill[1] = false;
+        self.style.size.height = length(height);
         self
     }
     /// Width as a fraction of the parent's.
@@ -334,7 +353,8 @@ impl UiLayout {
     /// assert_eq!(style.size.width, ponko::ui::unstable_taffy::Dimension::percent(0.95));
     /// ```
     pub fn width_fraction(mut self, fraction: f32) -> Self {
-        self.0.size.width = percent(fraction);
+        self.fit.fill[0] = false;
+        self.style.size.width = percent(fraction);
         self
     }
     /// Height as a fraction of the parent's.
@@ -344,7 +364,8 @@ impl UiLayout {
     /// assert_eq!(style.size.height, ponko::ui::unstable_taffy::Dimension::percent(0.5));
     /// ```
     pub fn height_fraction(mut self, fraction: f32) -> Self {
-        self.0.size.height = percent(fraction);
+        self.fit.fill[1] = false;
+        self.style.size.height = percent(fraction);
         self
     }
     /// Puts its top edge `y` pixels below its parent's top, instead of where
@@ -360,11 +381,11 @@ impl UiLayout {
     /// assert_eq!(ui.rect(dialog).unwrap().min, vec2(300.0, 40.0));
     /// ```
     pub fn top(mut self, y: f32) -> Self {
-        if self.0.position == Position::Absolute {
-            self.0.inset.top = length(y);
-            self.0.margin.top = zero();
+        if self.style.position == Position::Absolute {
+            self.style.inset.top = length(y);
+            self.style.margin.top = zero();
         } else {
-            self.0.margin.top = length(y);
+            self.style.margin.top = length(y);
         }
         self
     }
@@ -381,11 +402,11 @@ impl UiLayout {
     /// assert_eq!(ui.rect(map).unwrap().size(), vec2(200.0, 150.0));
     /// ```
     pub fn left(mut self, x: f32) -> Self {
-        if self.0.position == Position::Absolute {
-            self.0.inset.left = length(x);
-            self.0.margin.left = zero();
+        if self.style.position == Position::Absolute {
+            self.style.inset.left = length(x);
+            self.style.margin.left = zero();
         } else {
-            self.0.margin.left = length(x);
+            self.style.margin.left = length(x);
         }
         self
     }
@@ -400,7 +421,7 @@ impl UiLayout {
     /// assert_eq!(layout.unstable_style().flex_wrap, ponko::ui::unstable_taffy::FlexWrap::Wrap);
     /// ```
     pub fn unstable_style(&self) -> &Style {
-        &self.0
+        &self.style
     }
     /// Mutable access to the Taffy style, to adjust a field the presets don't
     /// cover. **Unstable**, like [`UiLayout::unstable_style`].
@@ -410,7 +431,7 @@ impl UiLayout {
     /// layout.unstable_style_mut().flex_grow = 1.0;
     /// ```
     pub fn unstable_style_mut(&mut self) -> &mut Style {
-        &mut self.0
+        &mut self.style
     }
     /// Hidden: the node and its whole subtree take no space, aren't drawn,
     /// don't take the pointer or focus, and are left out of the
@@ -433,13 +454,13 @@ impl UiLayout {
     /// assert_eq!(ui.rect(b).unwrap().min, vec2(0.0, 20.0));
     /// ```
     pub fn hidden(mut self) -> Self {
-        self.0.display = Display::None;
+        self.style.display = Display::None;
         self
     }
     /// Whether the layout is [`hidden`](Self::hidden).
     #[must_use]
     pub fn is_hidden(&self) -> bool {
-        self.0.display == Display::None
+        self.style.display == Display::None
     }
     /// The finished Taffy style. **Unstable**, like
     /// [`UiLayout::unstable_custom`]: it hands out a Taffy type.
@@ -449,7 +470,7 @@ impl UiLayout {
     /// assert_eq!(style.flex_shrink, 1.0);
     /// ```
     pub fn into_unstable_style(self) -> Style {
-        self.0
+        self.style
     }
 }
 
@@ -496,13 +517,20 @@ pub struct UiTheme {
     /// let _ = ponko::ui::UiTheme::default().disabled;
     /// ```
     pub disabled: Color,
-    /// Borders, the focus ring and slider fill.
+    /// The ring of the focus, a slider's and a bar's filled part, a ticked
+    /// box, and the fill of a primary button ([`UiBuilder::primary`]).
     /// ```
     /// use ponko::prelude::*;
     /// let _ = ponko::ui::UiTheme::default().accent;
     /// ```
     pub accent: Color,
-    /// Text and image tint.
+    /// The line around controls that have one ([`border_width`](Self::border_width)).
+    /// ```
+    /// let theme = ponko::ui::UiTheme::default();
+    /// assert_ne!(theme.border, theme.accent);
+    /// ```
+    pub border: Color,
+    /// The color of text.
     /// ```
     /// use ponko::prelude::*;
     /// let _ = ponko::ui::UiTheme::default().text;
@@ -543,17 +571,30 @@ pub struct UiTheme {
     /// for gaps and padding of your own (`UiLayout::gap(theme.spacing)`) so
     /// one number spaces the whole screen.
     /// ```
-    /// assert_eq!(ponko::ui::UiTheme::default().spacing, 8.0);
+    /// assert_eq!(ponko::ui::UiTheme::default().spacing, 10.0);
     /// ```
     pub spacing: f32,
     /// The corner radius token, in UI units: controls, panels, pop-ups and
-    /// tooltips are drawn with corners this round. Zero: square corners
-    /// (the default theme's).
+    /// tooltips are drawn with corners this round. Zero: square corners.
     /// ```
-    /// assert_eq!(ponko::ui::UiTheme::default().radius, 0.0);
-    /// assert!(ponko::ui::UiTheme::light().radius > 0.0);
+    /// assert_eq!(ponko::ui::UiTheme::default().radius, 6.0);
     /// ```
     pub radius: f32,
+    /// The least height of a button, a field, a toggle and the other controls
+    /// whose layout sets none, in UI units. `None` (the default): 32, and 44
+    /// where the player has a touch screen
+    /// ([`Ui::set_touch_screen`](super::Ui::set_touch_screen)), so a finger
+    /// hits it.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().layout(ponko::ui::UiLayout::fill()).id();
+    /// let play = ui.button(root, "Play").id();
+    /// ui.push_modeless(root);
+    /// ui.layout(vec2(320.0, 240.0));
+    /// assert_eq!(ui.rect(play).unwrap().size().y, 32.0);
+    /// ```
+    pub control_height: Option<f32>,
     /// Seconds the pointer rests on a node before its tooltip shows
     /// ([`Ui::set_tooltip`]). Keyboard and gamepad focus shows it at once.
     /// ```
@@ -563,20 +604,20 @@ pub struct UiTheme {
     /// How a control's look follows its state (idle, hovered, focused,
     /// pressed, disabled): its fill and its [`press_scale`](Self::press_scale)
     /// ease over this, starting from what is shown when the state changes,
-    /// on the UI clock. [`UiTransition::NONE`](super::UiTransition::NONE) (every built-in theme's):
+    /// on the UI clock. [`UiTransition::NONE`](super::UiTransition::NONE):
     /// at once. [`Ui::set_reduced_motion`] turns it off too.
     /// ```
     /// use ponko::ui::{UiTheme, UiTransition};
-    /// assert_eq!(UiTheme::default().transition, UiTransition::NONE);
-    /// let smooth = UiTheme { transition: UiTransition::new(0.12), ..UiTheme::dark() };
-    /// assert!(!smooth.transition.is_instant());
+    /// assert_eq!(UiTheme::default().transition, UiTransition::new(0.1));
+    /// let hard = UiTheme { transition: UiTransition::NONE, ..Default::default() };
+    /// assert!(hard.transition.is_instant());
     /// ```
     pub transition: super::UiTransition,
-    /// The size a control is drawn at while pressed, around its centre (1:
-    /// unchanged, the default; 0.96 gives a slight push). Drawn only:
-    /// layout and input keep its place.
+    /// The size a control is drawn at while pressed, around its centre: a
+    /// slight push by default; 1 leaves it as it is. Drawn only: layout and
+    /// input keep its place.
     /// ```
-    /// assert_eq!(ponko::ui::UiTheme::default().press_scale, 1.0);
+    /// assert_eq!(ponko::ui::UiTheme::default().press_scale, 0.97);
     /// ```
     pub press_scale: f32,
     /// The colors a chart gives its series, in order ([`Ui::line_chart`],
@@ -590,6 +631,27 @@ pub struct UiTheme {
     /// assert_ne!(theme.palette, ponko::ui::UiTheme::light().palette);
     /// ```
     pub palette: [Color; 8],
+    /// A line around the letters of every text. Default none.
+    /// ```
+    /// use ponko::{text::TextOutline, ui::UiTheme};
+    /// assert_eq!(UiTheme::default().text_outline, TextOutline::NONE);
+    /// ```
+    pub text_outline: TextOutline,
+    /// A shadow behind the letters of every text. Default none.
+    /// ```
+    /// use ponko::{prelude::*, text::TextShadow, ui::UiTheme};
+    /// let comic = UiTheme { text_shadow: TextShadow::new(vec2(2.0, 2.0), Color::BLACK), ..Default::default() };
+    /// # let _ = comic;
+    /// ```
+    pub text_shadow: TextShadow,
+    /// Text that stands straight on the game's picture gets a thin soft
+    /// edge, dark around light text and light around dark text, so a HUD can
+    /// be read over a bright sky as well as over a cave. Text on a panel or a
+    /// control, and text with an outline or a shadow, has none. Default true.
+    /// ```
+    /// assert!(ponko::ui::UiTheme::default().text_halo);
+    /// ```
+    pub text_halo: bool,
 }
 
 /// The Okabe-Ito colors, lightest first: for dark panels.
@@ -602,72 +664,96 @@ const PALETTE_LIGHT: [u32; 8] = [
 ];
 
 impl Default for UiTheme {
-    /// The engine's look: dark blue-grey controls, white text, orange
-    /// accent, titles in the text color and half again as tall.
+    /// The engine's look: dark blue-grey panels, lighter controls with round
+    /// corners, white text and an orange accent.
     fn default() -> Self {
         let paint = UiPaint::default();
         Self {
-            panel: paint.background,
+            panel: Color::rgba(0.12, 0.14, 0.18, 0.94),
             control: paint.background,
             hover: paint.hover,
             pressed: paint.pressed,
             disabled: paint.disabled,
-            accent: paint.border,
+            accent: paint.accent,
+            border: paint.border,
             text: paint.color,
             title: paint.color,
             font: paint.font,
             text_size: paint.font_size,
-            title_size: paint.font_size * 1.5,
+            title_size: paint.font_size * 1.6,
             border_width: paint.border_width,
-            spacing: 8.0,
-            radius: 0.0,
+            spacing: 10.0,
+            radius: 6.0,
+            control_height: None,
             tooltip_delay: 0.5,
-            transition: super::UiTransition::NONE,
-            press_scale: 1.0,
+            transition: super::UiTransition::new(0.1),
+            press_scale: 0.97,
             palette: PALETTE_DARK.map(Color::hex),
+            text_outline: TextOutline::NONE,
+            text_shadow: TextShadow::NONE,
+            text_halo: true,
         }
     }
 }
 
+/// Whether text of this colour is hard to read on `fill`; a see-through one
+/// says nothing about that.
+pub(super) fn reads_badly(ink: Color, fill: Color) -> bool {
+    fill.a > 0.5 && contrast(ink, fill) < 3.0
+}
+
+/// How far two colours are apart in lightness, 1 to 21, as WCAG measures it.
+fn contrast(a: Color, b: Color) -> f32 {
+    let (a, b) = (a.lightness(), b.lightness());
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// The colours of a control under the pointer and while it is pressed, for one
+/// with this fill.
+pub(super) fn shades(fill: Color) -> (Color, Color) {
+    if contrast_of(fill) == Color::WHITE {
+        // White text would fade on a lighter fill.
+        (towards(fill, 0.0, 0.12), towards(fill, 0.0, 0.25))
+    } else {
+        (towards(fill, 1.0, 0.18), towards(fill, 0.0, 0.18))
+    }
+}
+
+/// `color` moved towards `to` by `t` (0 to 1), its alpha kept.
+fn towards(color: Color, to: f32, t: f32) -> Color {
+    let mix = |c: f32| c + (to - c) * t;
+    Color::rgba(mix(color.r), mix(color.g), mix(color.b), color.a)
+}
+
 impl UiTheme {
-    /// The dark theme: the engine's default colors ([`UiTheme::default`])
-    /// with controls a shade lighter than the panels they sit on and
-    /// rounded corners. Every token can be
+    /// The dark theme, which is the default one. Every token can be
     /// changed after: `UiTheme { accent: .., ..UiTheme::dark() }`.
     /// ```
-    /// let (dark, plain) = (ponko::ui::UiTheme::dark(), ponko::ui::UiTheme::default());
-    /// assert_eq!((dark.panel, dark.accent, dark.text), (plain.panel, plain.accent, plain.text));
-    /// assert!(dark.control.r > dark.panel.r);
-    /// assert_eq!(dark.radius, 4.0);
+    /// use ponko::ui::UiTheme;
+    /// assert_eq!(UiTheme::dark(), UiTheme::default());
     /// ```
     pub fn dark() -> Self {
-        Self {
-            control: Color::rgb(0.19, 0.22, 0.28),
-            hover: Color::rgb(0.27, 0.32, 0.42),
-            pressed: Color::rgb(0.10, 0.12, 0.17),
-            radius: 4.0,
-            ..Self::default()
-        }
+        Self::default()
     }
-    /// The light theme: light grey panels, white controls, dark text, a
-    /// blue accent and rounded corners. Every token can be changed after:
-    /// `UiTheme { accent: .., ..UiTheme::light() }`.
+    /// The light theme: light grey panels, white controls with a thin grey
+    /// line around them, dark text and a blue accent. Every token can be
+    /// changed after: `UiTheme { accent: .., ..UiTheme::light() }`.
     /// ```
     /// let light = ponko::ui::UiTheme::light();
     /// assert!(light.text.r < 0.2 && light.panel.r > 0.8);
     /// ```
     pub fn light() -> Self {
         Self {
-            panel: Color::rgb(0.92, 0.93, 0.95),
+            panel: Color::rgba(0.92, 0.93, 0.95, 0.97),
             control: Color::rgb(1.0, 1.0, 1.0),
             hover: Color::rgb(0.85, 0.90, 0.98),
             pressed: Color::rgb(0.74, 0.81, 0.93),
             disabled: Color::rgba(0.85, 0.85, 0.87, 0.6),
             accent: Color::hex(0x2f6fdb),
+            border: Color::rgb(0.72, 0.75, 0.80),
             text: Color::rgb(0.10, 0.11, 0.14),
             title: Color::rgb(0.05, 0.06, 0.09),
             border_width: 1.0,
-            radius: 4.0,
             palette: PALETTE_LIGHT.map(Color::hex),
             ..Self::default()
         }
@@ -758,13 +844,39 @@ impl UiTheme {
             hover: self.hover,
             pressed: self.pressed,
             disabled: self.disabled,
-            border: self.accent,
+            accent: self.accent,
+            border: self.border,
             border_width,
             color: self.text,
             font: self.font,
             font_size: self.text_size,
+            text_outline: self.text_outline,
+            text_shadow: self.text_shadow,
+            text_halo: self.text_halo,
             align,
             ..UiPaint::default()
+        }
+    }
+
+    /// The paint a primary button gets ([`UiBuilder::primary`]): a button's,
+    /// filled with the accent color, with dark or white text on it, whichever
+    /// reads better.
+    /// ```
+    /// let theme = ponko::ui::UiTheme::default();
+    /// assert_eq!(theme.primary_paint().background, theme.accent);
+    /// ```
+    pub fn primary_paint(&self) -> UiPaint {
+        let color = contrast_of(self.accent);
+        let (hover, pressed) = shades(self.accent);
+        UiPaint {
+            background: self.accent,
+            hover,
+            pressed,
+            color,
+            // The ring has to show on the accent color too.
+            accent: self.text,
+            border_width: 0.0,
+            ..self.paint(UiWidget::Button)
         }
     }
 
@@ -784,6 +896,38 @@ impl UiTheme {
             ..self.paint(UiWidget::Label)
         }
     }
+}
+
+/// Gives `paint` the look `to` where it still has the look `from`: what was
+/// set on the node stays.
+pub(super) fn follow_look(paint: &mut UiPaint, from: &UiPaint, to: &UiPaint) {
+    macro_rules! follow {
+        ($($field:ident),*) => {$(
+            if paint.$field == from.$field {
+                paint.$field = to.$field;
+            }
+        )*};
+    }
+    follow!(
+        background,
+        hover,
+        pressed,
+        disabled,
+        accent,
+        border,
+        border_width,
+        color,
+        font,
+        font_size,
+        wrap,
+        align,
+        texture,
+        slice,
+        radius,
+        text_outline,
+        text_shadow,
+        text_halo
+    );
 }
 
 /// A node being built: each method changes it right away, and [`UiBuilder::id`]
@@ -922,7 +1066,8 @@ impl UiBuilder<'_> {
     pub fn size(self, font_size: f32) -> Self {
         self.paint_with(|p| p.font_size = font_size)
     }
-    /// Text and image tint.
+    /// The color of its text, and the tint of its picture, which is drawn as
+    /// it is without this: the theme's text color is for text.
     /// ```
     /// use ponko::prelude::*;
     /// let mut ui = ponko::ui::Ui::default();
@@ -931,9 +1076,56 @@ impl UiBuilder<'_> {
     /// assert_eq!(ui.paint(id).unwrap().color, Color::RED);
     /// ```
     pub fn color(self, color: Color) -> Self {
+        if let Some(n) = self.ui.node_mut(self.id) {
+            n.own_color = true;
+        }
         self.paint_with(|p| p.color = color)
     }
-    /// Normal background.
+    /// Sets a line in `color` around the letters, reaching `width` logical
+    /// units out from them.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// let score = ui.label(root, "120").text_outline(Color::BLACK, 2.0).id();
+    /// assert_eq!(ui.paint(score).unwrap().text_outline.width, 2.0);
+    /// ```
+    pub fn text_outline(self, color: Color, width: f32) -> Self {
+        self.paint_with(|p| p.text_outline = TextOutline::new(color, width))
+    }
+    /// Sets the shadow behind the letters: `offset` logical units right and
+    /// down of them, in `color`. A soft one: [`UiPaint::text_shadow`] with a
+    /// [`blur`](TextShadow::blur).
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// let title = ui.label(root, "PAUSED").text_shadow(vec2(0.0, 3.0), Color::BLACK).id();
+    /// assert_eq!(ui.paint(title).unwrap().text_shadow.offset, vec2(0.0, 3.0));
+    /// ```
+    pub fn text_shadow(self, offset: glam::Vec2, color: Color) -> Self {
+        self.paint_with(|p| {
+            p.text_shadow = TextShadow {
+                offset,
+                color,
+                ..p.text_shadow
+            }
+        })
+    }
+    /// Whether its text gets the thin soft edge that keeps it readable
+    /// straight on the game's picture ([`UiTheme::text_halo`]).
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// let plain = ui.label(root, "plain").text_halo(false).id();
+    /// assert!(!ui.paint(plain).unwrap().text_halo);
+    /// ```
+    pub fn text_halo(self, halo: bool) -> Self {
+        self.paint_with(|p| p.text_halo = halo)
+    }
+    /// Normal background, in place of the one the theme gives it, be that a
+    /// color or a picture.
     /// ```
     /// use ponko::prelude::*;
     /// let mut ui = ponko::ui::Ui::default();
@@ -941,10 +1133,73 @@ impl UiBuilder<'_> {
     /// assert_eq!(ui.paint(root).unwrap().background, Color::BLACK);
     /// ```
     pub fn background(self, color: Color) -> Self {
-        if let Some(n) = self.ui.node_mut(self.id) {
+        let ui = &mut *self.ui;
+        let themed = ui.node(self.id).and_then(|n| ui.styles.look(n.look).paint.texture);
+        if let Some(n) = ui.node_mut(self.id) {
             n.own_background = true;
+            if n.paint.texture == themed {
+                n.paint.texture = None;
+            }
         }
         self.paint_with(|p| p.background = color)
+    }
+    /// The button to press: filled with the theme's accent color. A menu has
+    /// one ("Play", "Buy", "Save"), which this makes stand out, and which
+    /// follows the theme when it changes.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// let play = ui.button(root, "Play").primary().id();
+    /// assert_eq!(ui.paint(play).unwrap().background, ui.theme().accent);
+    /// ```
+    pub fn primary(self) -> Self {
+        self.style("primary")
+    }
+    /// What it sounds like when it is used, instead of the sound that every
+    /// widget has ([`Ui::set_sounds`]). See [`Ui::set_sound`].
+    /// ```
+    /// # fn f(ui: &mut ponko::ui::Ui, root: ponko::ui::UiId, coins: ponko::audio::Sound) {
+    /// ui.button(root, "Buy").sound(coins);
+    /// # }
+    /// ```
+    pub fn sound(self, sound: crate::audio::Sound) -> Self {
+        self.ui.set_sound(self.id, Some(sound));
+        self
+    }
+    /// It, and what is in it, makes no sound ([`Ui::set_silent`]).
+    /// ```
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// ui.button(root, "Skip").silent();
+    /// ```
+    pub fn silent(self) -> Self {
+        self.ui.set_silent(self.id, true);
+        self
+    }
+    /// The look of a named style, one of the theme file's
+    /// ([`Ui::load_theme`]): "danger", "card". See [`Ui::set_style`].
+    /// ```no_run
+    /// # fn f(ui: &mut ponko::ui::Ui, root: ponko::ui::UiId) {
+    /// ui.load_theme("ui/main.theme.json");
+    /// ui.button(root, "Delete").style("danger");
+    /// # }
+    /// ```
+    pub fn style(self, name: &str) -> Self {
+        self.ui.set_style(self.id, name);
+        self
+    }
+    /// The color a progress bar and a slider are filled with, and a toggle's
+    /// mark: red for health, blue for mana.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// let health = ui.progress_bar(root).accent(Color::RED).value(0.7).id();
+    /// assert_eq!(ui.paint(health).unwrap().accent, Color::RED);
+    /// ```
+    pub fn accent(self, color: Color) -> Self {
+        self.paint_with(|p| p.accent = color)
     }
     /// Border color and thickness in logical units.
     /// ```
@@ -959,13 +1214,13 @@ impl UiBuilder<'_> {
             p.border_width = width;
         })
     }
-    /// Border thickness in logical units, in the theme's accent color.
+    /// Border thickness in logical units, in the theme's border color.
     /// ```
     /// use ponko::prelude::*;
     /// let mut ui = ponko::ui::Ui::default();
     /// let root = ui.root().id();
     /// let slot = ui.button(root, "").border_width(1.0).id();
-    /// assert_eq!(ui.paint(slot).unwrap().border, ponko::ui::UiTheme::default().accent);
+    /// assert_eq!(ui.paint(slot).unwrap().border, ponko::ui::UiTheme::default().border);
     /// ```
     pub fn border_width(self, width: f32) -> Self {
         self.paint_with(|p| p.border_width = width)
@@ -1011,11 +1266,33 @@ impl UiBuilder<'_> {
     /// assert_eq!(ui.paint(id).unwrap().slice, 4.0);
     /// # }
     /// ```
-    pub fn texture(self, texture: Texture, slice: f32) -> Self {
+    pub fn texture(self, image: impl Into<UiImage>, slice: f32) -> Self {
         self.paint_with(|p| {
-            p.texture = Some(texture);
+            p.texture = Some(image.into());
             p.slice = slice;
         })
+    }
+    /// Shows the node, and everything in it, only inside `picture`, laid over
+    /// the whole node: a round portrait, a minimap in a frame.
+    /// ```
+    /// use ponko::prelude::*;
+    /// # fn f(ui: &mut ponko::ui::Ui, root: ponko::ui::UiId, face: Texture, circle: Texture) {
+    /// ui.image(root, face).mask(circle);
+    /// # }
+    /// ```
+    pub fn mask(self, picture: Texture) -> Self {
+        self.paint_with(|p| p.mask = Some(picture))
+    }
+    /// Its image repeats instead of being stretched: all of it, or with a
+    /// nine-slice border what is between the corners.
+    /// ```
+    /// use ponko::prelude::*;
+    /// # fn f(ui: &mut ponko::ui::Ui, root: ponko::ui::UiId, wood: Texture) {
+    /// ui.panel(root).texture(wood, 6.0).tiled();
+    /// # }
+    /// ```
+    pub fn tiled(self) -> Self {
+        self.paint_with(|p| p.tiled = true)
     }
     /// Replace the whole paint; see [`Ui::set_paint`].
     /// ```
@@ -1077,6 +1354,89 @@ impl UiBuilder<'_> {
     /// ```
     pub fn focused(self) -> Self {
         self.ui.set_initial_focus(self.id, true);
+        self
+    }
+    /// How round its corners are, instead of the theme's: a number for all
+    /// four, or a [`UiCorners`](crate::ui::UiCorners).
+    /// ```
+    /// use ponko::ui::{UiCorners, UiLayout};
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// let pill = ui.button(root, "Buy").radius(18.0).id();
+    /// let header = ui.panel(root).radius(UiCorners::top(8.0)).id();
+    /// assert_eq!(ui.paint(pill).unwrap().radius, Some(UiCorners::all(18.0)));
+    /// # let _ = header;
+    /// ```
+    pub fn radius(self, radius: impl Into<crate::ui::UiCorners>) -> Self {
+        let radius = radius.into();
+        self.paint_with(|p| p.radius = Some(radius))
+    }
+    /// Turns it, and what is in it, around its [`pivot`](Self::pivot), in
+    /// radians, clockwise; see [`Ui::set_rotation`].
+    /// ```
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let map = ui.root().id();
+    /// ui.label(map, "Old road").rotated(-0.3);
+    /// ```
+    pub fn rotated(self, angle: f32) -> Self {
+        self.ui.set_rotation(self.id, angle);
+        self
+    }
+    /// What it is turned and scaled around, from `(0, 0)` at its top left to
+    /// `(1, 1)` at its bottom right; see [`Ui::set_pivot`].
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let hand = ui.root().id();
+    /// ui.button(hand, "Ace").rotated(-0.1).pivot(vec2(0.5, 1.2));
+    /// ```
+    pub fn pivot(self, pivot: glam::Vec2) -> Self {
+        self.ui.set_pivot(self.id, pivot);
+        self
+    }
+    /// Its children glide to their new places in `seconds`; see
+    /// [`Ui::set_glides`].
+    /// ```
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// ui.panel(root).glides(0.2);
+    /// ```
+    pub fn glides(self, seconds: f32) -> Self {
+        self.ui.set_glides(self.id, seconds);
+        self
+    }
+    /// The words an empty text field shows; see [`Ui::set_placeholder`].
+    /// ```
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// ui.text_input(root).placeholder("Your name").max_length(16);
+    /// ```
+    pub fn placeholder(self, text: impl AsRef<str>) -> Self {
+        self.ui.set_placeholder(self.id, text);
+        self
+    }
+    /// The most characters the player can put into a text field; see
+    /// [`Ui::set_max_length`].
+    /// ```
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// ui.text_input(root).max_length(16);
+    /// ```
+    pub fn max_length(self, characters: usize) -> Self {
+        self.ui.set_max_length(self.id, Some(characters));
+        self
+    }
+    /// Gives it an action: the word a system asks for with [`Ui::action`],
+    /// so it needs no id.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// let quit = ui.button(root, "Quit").action("quit").id();
+    /// assert_eq!(ui.action_of(quit), Some("quit"));
+    /// ```
+    pub fn action(self, name: &str) -> Self {
+        self.ui.set_action(self.id, name);
         self
     }
     /// Pressing this button also closes its screen, as Escape would: a
@@ -1223,10 +1583,16 @@ impl Ui {
     /// assert_eq!((paint.color, paint.font_size), (Color::YELLOW, 30.0));
     /// ```
     pub fn title(&mut self, parent: UiId, text: impl AsRef<str>) -> UiBuilder<'_> {
-        let paint = self.theme.title_paint();
-        let builder = self.build(parent, UiWidget::Label).text(text).paint(paint);
-        if let Some(n) = builder.ui.node_mut(builder.id) {
-            n.title = true;
+        let builder = self.build(parent, UiWidget::Label).text(text);
+        if let Some(n) = builder.ui.node(builder.id) {
+            let which = builder.ui.styles.which(n.look);
+            builder.ui.set_which(
+                builder.id,
+                Which {
+                    base: Base::Title,
+                    ..which
+                },
+            );
         }
         builder
     }
@@ -1240,15 +1606,17 @@ impl Ui {
     pub fn button(&mut self, parent: UiId, text: impl AsRef<str>) -> UiBuilder<'_> {
         self.build(parent, UiWidget::Button).text(text)
     }
-    /// An image, stretched over the node.
+    /// An image, stretched over the node: a [`Texture`], a
+    /// [frame of a sheet](crate::sheet::SpriteSheet::image) or a part of a
+    /// picture ([`UiImage`]).
     /// ```
     /// use ponko::prelude::*;
     /// # fn build(ui: &mut ponko::ui::Ui, root: ponko::ui::UiId, coin: Texture) {
     /// let icon = ui.image(root, coin).layout(ponko::ui::UiLayout::fixed(32.0, 32.0)).id();
     /// # }
     /// ```
-    pub fn image(&mut self, parent: UiId, texture: Texture) -> UiBuilder<'_> {
-        self.build(parent, UiWidget::Image).texture(texture, 0.0)
+    pub fn image(&mut self, parent: UiId, image: impl Into<UiImage>) -> UiBuilder<'_> {
+        self.build(parent, UiWidget::Image).texture(image, 0.0)
     }
     /// A clipped, scrolling container. Not called `scroll`, because
     /// [`Ui::scroll`] already reads a node's scroll offset.
@@ -1331,9 +1699,16 @@ impl Ui {
     /// assert_eq!(ui.paint(plain).unwrap().color, Color::YELLOW);
     /// assert_eq!(ui.paint(red).unwrap().color, Color::RED);
     /// ```
+    ///
+    /// The styles and named colours of a theme file
+    /// ([`load_theme`](Self::load_theme)) stay.
     pub fn set_theme(&mut self, theme: UiTheme) {
-        let old = std::mem::replace(&mut self.theme, theme);
-        // The immediate widgets follow the same way.
+        self.restyle(Some(theme));
+    }
+
+    /// The immediate widgets go from theme `old` to the one there is now.
+    pub(super) fn immediate_follows(&mut self, old: &UiTheme) {
+        let theme = self.theme;
         let (from, to) = (old.style(), theme.style());
         let style = &mut self.immediate.style;
         macro_rules! follow_style {
@@ -1352,36 +1727,6 @@ impl Ui {
         }
         if immediate.border_width == old.border_width {
             immediate.border_width = theme.border_width;
-        }
-        for n in self.nodes.iter_mut().flatten() {
-            let (from, to) = if n.title {
-                (old.title_paint(), theme.title_paint())
-            } else {
-                (old.paint(n.widget), theme.paint(n.widget))
-            };
-            let p = &mut n.paint;
-            macro_rules! follow {
-                ($($field:ident),*) => {$(
-                    if p.$field == from.$field {
-                        p.$field = to.$field;
-                    }
-                )*};
-            }
-            follow!(
-                background,
-                hover,
-                pressed,
-                disabled,
-                border,
-                border_width,
-                color,
-                font,
-                font_size,
-                wrap,
-                align,
-                texture,
-                slice
-            );
         }
     }
     /// Names a node, so code that didn't build it finds it with
@@ -1424,7 +1769,8 @@ impl Ui {
         }
     }
     /// The node named `name` ([`set_name`](Self::set_name), or `.name(..)`
-    /// on a builder), if there is one. A removed node's name is free again.
+    /// on a builder), or in the topmost open screen from a file, if there is
+    /// one. A removed node's name is free again.
     /// ```
     /// use ponko::prelude::*;
     /// let mut ui = ponko::ui::Ui::default();
@@ -1436,7 +1782,7 @@ impl Ui {
     /// assert_eq!((ui.find("shop"), ui.find("shop.buy")), (None, None));
     /// ```
     pub fn find(&self, name: &str) -> Option<UiId> {
-        self.names.get(name).copied()
+        self.names.get(name).copied().or_else(|| self.find_in_files(name))
     }
     /// [`find`](Self::find) for a node that must be there: resolve its
     /// name once (after building the screen) and keep the [`UiId`], so the

@@ -73,7 +73,7 @@ render() {
   # fails instead of skipping.
   run bash -c "set -o pipefail; status=0; \
     for backend in vulkan gl; do \
-      WGPU_BACKEND=\$backend PONKO_REQUIRE_GPU=1 cargo nextest run -p ponko --lib --features 3d -E 'test(render_test)' \
+      WGPU_BACKEND=\$backend PONKO_REQUIRE_GPU=1 cargo nextest run -p ponko --lib --features gpu-tests -E 'test(render_test)' \
         -j $threads --no-fail-fast --success-output final --failure-output final 2>&1 \
         | tee target/linux-container/render-\$backend.log || status=1; \
     done; \

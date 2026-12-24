@@ -69,11 +69,11 @@ fn town(draw: Draw) -> Option<Image> {
             ctx.gfx.create_instance_batch(
                 full,
                 &transforms,
-                InstanceBatchOptions {
+                literal!(InstanceBatchOptions {
                     culling,
                     cast_shadows: false,
                     ..Default::default()
-                },
+                }),
             );
         }
         Draw::Merged(_) => {
@@ -93,10 +93,10 @@ fn town(draw: Draw) -> Option<Image> {
                 }],
                 &[Mat4::from_translation(cell.center())],
                 &[],
-                InstanceBatchOptions {
+                literal!(InstanceBatchOptions {
                     cast_shadows: false,
                     ..Default::default()
-                },
+                }),
             );
         }
     }

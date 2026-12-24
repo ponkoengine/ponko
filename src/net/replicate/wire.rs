@@ -2,22 +2,22 @@
 //!
 //! On the internal reliable lane, byte messages: `HELLO` (server to client:
 //! schema hash, the client's peer id, tick rate), `READY` (client to
-//! server: its schema hash), `REJECT` (server to client: why), and `EVENT`
+//! server: its schema hash and tick rate), `REJECT` (server to client: why), and `EVENT`
 //! (either way: event type and server tick as LEB128 varints, then the
 //! event in MessagePack, fields by position).
 //!
 //! On the internal unreliable lane, bit-packed packets:
 //!
-//! - `STATE`, server to client: kind, packet sequence (16 bits), server tick,
+//! - `STATE`, server to client: kind, level (4 bits), packet sequence (16 bits), server tick,
 //!   the last input applied for this client, the entities to destroy, then
 //!   one record per entity. A record is `CREATE` (spawn, every field),
 //!   `FULL` (every field) or `DELTA` (only what changed since a baseline
 //!   the client acknowledged, which the record names by its distance in
 //!   packets). A changed field is sent as a short difference when it moved
 //!   a little, in full otherwise.
-//! - `CLIENT`, client to server: the newest state packet received and a
-//!   64-bit mask of the ones before it, then the inputs the server hasn't
-//!   applied yet.
+//! - `CLIENT`, client to server: level (4 bits), the newest state packet received and
+//!   which of the ones before it arrived (a mask of 64 to 1024 bits, as many
+//!   as came lately), then the inputs the server hasn't applied yet.
 
 use super::bits::{BitReader, BitWriter, mask32};
 use super::kinds::Kind;
@@ -28,19 +28,38 @@ pub(crate) const HELLO: u8 = 1;
 pub(crate) const READY: u8 = 2;
 pub(crate) const REJECT: u8 = 3;
 pub(crate) const EVENT: u8 = 4;
+/// Either way: a piece of an `EVENT` message too large for one, the last one
+/// of its own kind.
+pub(crate) const EVENT_PART: u8 = 11;
+pub(crate) const EVENT_END: u8 = 12;
+/// How large the pieces are.
+pub(crate) const PIECE: usize = 256 * 1024;
 /// Unreliable packets.
 pub(crate) const STATE: u32 = 5;
 pub(crate) const CLIENT: u32 = 6;
+/// Reliable messages about levels: the server says which one is played,
+/// a client that it has loaded it, the server that it begins.
+pub(crate) const LEVEL: u8 = 7;
+pub(crate) const IN_LEVEL: u8 = 8;
+pub(crate) const LEVEL_STARTS: u8 = 9;
+/// Server to client: the state of a shared state machine, its index first.
+pub(crate) const GAME_STATE: u8 = 10;
+/// Every packet carries the low bits of the level's number: one about
+/// another level is dropped.
+pub(crate) const LEVEL_BITS: u32 = 4;
 /// Width of the packet kind.
 pub(crate) const KIND_BITS: u32 = 8;
 
 /// Records of one entity a client keeps to decode deltas against; the
 /// server only names a baseline among the newest this many it sent.
-pub(crate) const HISTORY: usize = 16;
+pub(crate) const HISTORY: usize = 32;
 /// Largest state packet: one datagram with the transport's headers.
 pub(crate) const MAX_PACKET: usize = 1100;
-/// State packets a client acknowledges at once (and the server remembers).
-pub(crate) const ACK_WINDOW: usize = 64;
+/// State packets a client acknowledges at once, besides the newest, in words
+/// of 64: it sends as many words as the last packets need.
+pub(crate) const ACK_WORDS: usize = 16;
+/// Width of the number of words, less one.
+pub(crate) const ACK_WORDS_BITS: u32 = 4;
 /// Inputs a client repeats in every packet until the server applied them.
 pub(crate) const INPUT_REDUNDANCY: usize = 16;
 /// Kinds one replication can declare (an entity's kinds are a bit mask).
@@ -58,6 +77,19 @@ pub(crate) const DELTA: u32 = 2;
 pub(crate) struct Meta {
     pub(crate) owner: Option<PeerId>,
     pub(crate) epoch: u16,
+    /// Which declared prefab it is, from 1 on; 0: none.
+    pub(crate) prefab: u16,
+    pub(crate) marks: Marks,
+}
+
+/// What a client needs of an entity only once it is the host.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Marks {
+    pub(crate) made_for: Option<PeerId>,
+    pub(crate) stays: bool,
+    pub(crate) global: bool,
+    /// Its player's character.
+    pub(crate) character: bool,
 }
 
 /// One entity's replicated state: which kinds it has, its meta, its words.
@@ -68,19 +100,45 @@ pub(crate) struct View<'a> {
     pub(crate) words: &'a [u32],
 }
 
-/// Owner and epoch, as variable-length numbers: 16 bits for a
+/// Owner, epoch, prefab and marks, as variable-length numbers: 24 bits for a
 /// server-owned entity that never changed hands.
 pub(crate) fn write_meta(w: &mut BitWriter, meta: Meta) {
     w.write_varint(meta.owner.map_or(0, |p| p.to_bits().saturating_add(1)));
     w.write_varint(u64::from(meta.epoch));
+    let marks = meta.marks;
+    let made_for = match marks.made_for {
+        None => 0,
+        other if other == meta.owner => 1,
+        Some(_) => 2,
+    };
+    let flags = u64::from(marks.stays) | u64::from(marks.global) << 1 | u64::from(marks.character) << 2 | made_for << 3;
+    w.write_varint(u64::from(meta.prefab) << 5 | flags);
+    if let (2, Some(peer)) = (made_for, marks.made_for) {
+        w.write_varint(peer.to_bits());
+    }
 }
 
 pub(crate) fn read_meta(r: &mut BitReader<'_>) -> Option<Meta> {
     let owner = r.read_varint()?;
     let epoch = u16::try_from(r.read_varint()?).ok()?;
+    let owner = owner.checked_sub(1).map(PeerId::from_bits);
+    let rest = r.read_varint()?;
+    let made_for = match rest >> 3 & 3 {
+        0 => None,
+        1 => Some(owner?),
+        2 => Some(PeerId::from_bits(r.read_varint()?)),
+        _ => return None,
+    };
     Some(Meta {
-        owner: owner.checked_sub(1).map(PeerId::from_bits),
+        owner,
         epoch,
+        prefab: u16::try_from(rest >> 5).ok()?,
+        marks: Marks {
+            made_for,
+            stays: rest & 1 != 0,
+            global: rest & 2 != 0,
+            character: rest & 4 != 0,
+        },
     })
 }
 
@@ -324,10 +382,23 @@ mod tests {
             Meta {
                 owner: Some(PeerId::HOST),
                 epoch: 7,
+                prefab: 0,
+                marks: Marks {
+                    made_for: Some(PeerId::HOST),
+                    character: true,
+                    ..Marks::default()
+                },
             },
             Meta {
                 owner: Some(PeerId::from_bits(900)),
                 epoch: u16::MAX,
+                prefab: u16::MAX,
+                marks: Marks {
+                    made_for: Some(PeerId::from_bits(3)),
+                    stays: true,
+                    global: true,
+                    character: false,
+                },
             },
         ] {
             let mut w = BitWriter::default();

@@ -529,7 +529,7 @@ fn baked_light_does_not_leak_through_a_thin_partition() {
 /// 1920x1080 on this GPU with its desktop limits, at the Low preset and at
 /// WebGL2's limits.
 ///
-/// `cargo test --release --features 3d --lib baked_lighting_cost -- --ignored --nocapture`
+/// `cargo test --release --features gpu-tests --lib baked_lighting_cost -- --ignored --nocapture`
 #[test]
 #[ignore = "a benchmark: run it in release"]
 fn baked_lighting_cost() {
@@ -736,7 +736,7 @@ fn town_cost(slots: bool, low: bool) {
 
 /// The room at 512 x 512 with a crate on the floor and a ball beside it
 /// (no lightmap: lit by the probes), flat and baked, for looking at:
-/// `PONKO_RENDER_TEST_IMAGES=1 cargo test --features 3d --lib
+/// `PONKO_RENDER_TEST_IMAGES=1 cargo test --features gpu-tests --lib
 /// baked_room_close_up -- --ignored` saves them in
 /// `target/render-test-output`. Returns the baked image's darkest
 /// lightmapped floor pixel (sum of red, green and blue) next to the crate.
@@ -791,18 +791,18 @@ fn baked_room_close_up() {
 /// The room's bake scene with the sun shining along `sun`, lit as
 /// [`set_up`] lights it (no GPU needed).
 fn room_scene_lit_from(sun: Vec3, texels_per_unit: f32) -> LightBakeScene {
-    let lighting = crate::render::Lighting {
+    let lighting = literal!(crate::render::Lighting {
         sun_direction: sun,
         sun_color: Color::WHITE,
         sun_intensity: 4.0,
         ambient_intensity: 0.3,
         ..Default::default()
-    };
-    let sky = crate::render::Sky {
+    });
+    let sky = literal!(crate::render::Sky {
         sky_color: Color::rgb(0.5, 0.5, 0.5),
         ground_color: Color::rgb(0.5, 0.5, 0.5),
         ..Default::default()
-    };
+    });
     let mut scene = LightBakeScene::new(&lighting, &sky);
     for (red, lo, hi) in room() {
         let data = box_mesh(lo, hi, texels_per_unit);
@@ -1257,7 +1257,7 @@ fn compressed_lightmaps_draw_as_their_blocks_decode_in_every_format() {
 /// drawn with each next to a path-traced reference. Writes the images
 /// (and the difference, eight times brighter) to `PONKO_MEASURE_OUT`.
 ///
-/// `cargo test --release --features 3d --lib lightmap_compression_cost -- --ignored --nocapture`
+/// `cargo test --release --features gpu-tests --lib lightmap_compression_cost -- --ignored --nocapture`
 #[test]
 #[ignore = "a benchmark: run it in release"]
 fn lightmap_compression_cost() {
@@ -1265,10 +1265,10 @@ fn lightmap_compression_cost() {
     // The town of `town_cost`: 900 buildings on a ground.
     let mut cube = MeshData::cube(1.0);
     cube.generate_lightmap_uvs(16.0);
-    let lighting = crate::render::Lighting {
+    let lighting = literal!(crate::render::Lighting {
         sun_direction: vec3(-0.4, -1.0, -0.3),
         ..Default::default()
-    };
+    });
     let mut scene = LightBakeScene::new(&lighting, &crate::render::Sky::default());
     let transform =
         |lo: Vec3, hi: Vec3| Mat4::from_scale_rotation_translation(hi - lo, Quat::IDENTITY, (lo + hi) * 0.5);
@@ -1421,4 +1421,44 @@ fn texel_error(a: &BakedLighting, b: &BakedLighting) -> ((f32, f32), f32) {
     each.sort_by(f32::total_cmp);
     let p99 = each.get(each.len() * 99 / 100).copied().unwrap_or(0.0);
     ((diff / total.max(1e-6), p99), a.direction_error(b))
+}
+
+#[test]
+fn baked_light_stays_where_it_was_baked_when_the_world_origin_moves() {
+    use super::water_kit_render_test::{image, offscreen};
+    let tpu = 4.0;
+    // The room lit by the probes alone (lightmaps move with their models);
+    // `shift` moves the origin after the bake was set.
+    let draw = |shift: Vec3, relative: bool, bake: bool, name: &str| {
+        let mut ctx = offscreen((SIZE, SIZE), None, false)?;
+        set_up(&mut ctx);
+        ctx.scene3d.lighting.shadows = true;
+        let baked =
+            bake.then(|| bake_lighting(&bake_scene(&ctx, tpu), &settings(tpu).with_samples(64)).expect("bakes"));
+        for (red, lo, hi) in room() {
+            let material = ctx.gfx.create_material(material(red));
+            let mesh = ctx.gfx.create_mesh(&box_mesh(lo, hi, tpu), material);
+            ctx.world.spawn((Transform3D::at((lo + hi) * 0.5), Model::new(mesh)));
+        }
+        ctx.gfx.set_baked_lighting(baked.as_ref()).expect("fits");
+        ctx.gfx.set_camera_relative(relative);
+        crate::origin::shift(&mut ctx, shift);
+        Some(image(&mut ctx, name).rgba)
+    };
+    let Some(here) = draw(Vec3::ZERO, false, true, "baked room") else {
+        skip("no GPU");
+        return;
+    };
+    let shift = vec3(-2048.0, 0.0, 1024.0);
+    let moved = draw(shift, false, true, "baked room, origin moved").unwrap();
+    let relative = draw(shift, true, true, "baked room, origin moved, camera-relative").unwrap();
+    let unbaked = draw(Vec3::ZERO, false, false, "room without its bake").unwrap();
+    let (moved, relative, unbaked) = (apart(&here, &moved), apart(&here, &relative), apart(&here, &unbaked));
+    eprintln!("moved {moved}, camera-relative {relative}; without the bake {unbaked}");
+    assert!(moved < 0.5, "the same picture after a shift: {moved} apart");
+    assert!(relative < 0.5, "and with camera-relative rendering: {relative} apart");
+    assert!(
+        unbaked > 2.0,
+        "negative control: without the bake it looks different: {unbaked} apart"
+    );
 }

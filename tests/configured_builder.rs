@@ -1,37 +1,6 @@
 use ponko::prelude::*;
 
 #[test]
-fn every_consuming_configuration_builder_is_forwarded() {
-    // Scan signatures, including feature-gated methods, so a future Game builder
-    // addition fails this test until ConfiguredGame forwards it as well.
-    let source = include_str!("../src/game.rs");
-    let game = source
-        .split("impl Game {")
-        .nth(1)
-        .unwrap()
-        .split("\n}\n")
-        .next()
-        .unwrap();
-    let configured = source
-        .split("impl ConfiguredGame {")
-        .nth(1)
-        .unwrap()
-        .split("\n}\n")
-        .next()
-        .unwrap();
-    for declaration in game.split("pub fn ").skip(1) {
-        let signature = declaration.split('{').next().unwrap();
-        let name = signature.split(['(', '<']).next().unwrap();
-        if signature.contains("-> Self") && name != "new" {
-            assert!(
-                configured.contains(&format!("pub fn {name}(")) || configured.contains(&format!("pub fn {name}<")),
-                "ConfiguredGame must forward Game::{name}"
-            );
-        }
-    }
-}
-
-#[test]
 fn configuration_after_setup_changes_the_simulation() {
     let world = Game::new("configured", 1, 1)
         .setup(|ctx| ctx.world.insert_resource(0_u32))
@@ -79,7 +48,7 @@ enum Screen {
     Playing,
 }
 
-/// What the systems of a configured game saw, in order.
+/// What the systems of a game saw, in order.
 #[derive(Default)]
 struct Log(Vec<String>);
 

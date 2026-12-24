@@ -23,7 +23,7 @@ impl Ui {
         n.text.replace_range(start..n.caret.max(n.anchor), "");
         n.caret = start;
         n.anchor = start;
-        self.events.push_back(UiEvent::Changed(id));
+        self.events.push(UiEvent::Changed(id));
     }
 }
 

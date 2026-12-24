@@ -19,7 +19,7 @@ fn start_game(name: &'static str) -> (u16, thread::JoinHandle<World>) {
     let h = thread::spawn(move || {
         Game::new(name, 1, 1)
             .control_endpoint(true)
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.time.pause();
                 tx.send(ctx.control_addr().unwrap().port()).unwrap();
             })

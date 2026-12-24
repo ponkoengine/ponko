@@ -1,7 +1,6 @@
 //! A custom material kept in a glTF material's `extras`: which material
 //! shader draws it and the values that shader reads, so a model exported
-//! with them (or saved by the editor's materials window) loads drawn with
-//! its shader and values, with no code. A material's extras:
+//! with them loads drawn with its shader and values, with no code. A material's extras:
 //!
 //! ```json
 //! "extras": {
@@ -14,23 +13,24 @@
 //! }
 //! ```
 //!
-//! The shader's name is relative to the glTF file. The parameters, at most
-//! four, are `material.custom[0]` to `[3]` in the shader, in their order:
+//! The shader's name is relative to the glTF file. The parameters set the
+//! values that the shader declares under their names. For a shader that
+//! declares none they are, at most four, `material.custom[0]` to `[3]` in
+//! their order:
 //! a `float` is `x`, a `vec2` `xy`, a `vec3` `xyz`, and a `vec4` or a
 //! `color` (red, green, blue, alpha; alpha 1 if left out) all four. The
-//! rest of a value is 0. The name is the editor's label for the value.
+//! rest of a value is 0. A colour is linear, as all of glTF's are.
 //! Other keys of the extras are the game's own.
 
 use glam::Vec4;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 /// The key of the shader's name.
 pub(crate) const SHADER_KEY: &str = "ponko:shader";
 /// The key of the parameter list.
 pub(crate) const PARAMS_KEY: &str = "ponko:params";
 
-/// What a parameter holds: how many of its four numbers count, and how
-/// the editor shows it.
+/// What a parameter holds: how many of its four numbers count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ParamKind {
     Float,
@@ -107,9 +107,9 @@ impl CustomExtras {
             Some(Value::Array(list)) => list.as_slice(),
             Some(other) => return Err(format!("\"{PARAMS_KEY}\" must be a list (got {other})")),
         };
-        if list.len() > 4 {
+        if list.len() > 16 {
             return Err(format!(
-                "\"{PARAMS_KEY}\" has {} values; a material shader reads four (material.custom[0] to [3])",
+                "\"{PARAMS_KEY}\" has {} values; a material has room for 16",
                 list.len()
             ));
         }
@@ -120,40 +120,48 @@ impl CustomExtras {
             .collect::<Result<_, _>>()?;
         Ok(Some(Self { shader, params }))
     }
+}
 
-    /// Writes them into `extras` (an object, made one if it isn't),
-    /// keeping its other keys; with no shader and no values both keys go.
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
-    pub(crate) fn write(&self, extras: &mut Value) {
-        if !extras.is_object() {
-            *extras = json!({});
-        }
-        let Some(map) = extras.as_object_mut() else { return };
-        match &self.shader {
-            Some(s) => drop(map.insert(SHADER_KEY.into(), json!(s))),
-            None => drop(map.remove(SHADER_KEY)),
-        }
-        if self.params.is_empty() {
-            map.remove(PARAMS_KEY);
-        } else {
-            map.insert(
-                PARAMS_KEY.into(),
-                Value::Array(self.params.iter().map(Param::to_json).collect()),
-            );
-        }
-    }
-
-    /// The values as `MaterialDesc::custom` has them.
-    pub(crate) fn custom(&self) -> [Vec4; 4] {
-        let mut out = [Vec4::ZERO; 4];
-        for (to, p) in out.iter_mut().zip(&self.params) {
+/// The values as `MaterialDesc::custom` has them, for a shader that declares
+/// `values`; and what is wrong with them.
+pub(crate) fn custom(params: &[Param], values: &crate::render::ShaderValues) -> ([Vec4; 4], Vec<String>) {
+    let mut out = [Vec4::ZERO; 4];
+    let mut problems = Vec::new();
+    if values.is_empty() {
+        for (to, p) in out.iter_mut().zip(params) {
             *to = p.value;
         }
-        out
+        if params.len() > 4 {
+            problems.push(format!(
+                "a shader that declares no values reads four, this has {}",
+                params.len()
+            ));
+        }
+        return (out, problems);
     }
+    for p in params {
+        problems.extend(values.put(&mut out, &p.name, &p.named()).err());
+    }
+    (out, problems)
 }
 
 impl Param {
+    fn named(&self) -> crate::assets::ParamValue {
+        use crate::assets::ParamValue as Value;
+        use crate::render::shader_values::on_screen;
+        let v = self.value;
+        match self.kind {
+            ParamKind::Float => Value::Number(v.x),
+            ParamKind::Vec2 => Value::Two(v.truncate().truncate()),
+            ParamKind::Vec3 => Value::Three(v.truncate()),
+            ParamKind::Vec4 => Value::Four(v),
+            ParamKind::Color => {
+                let [r, g, b] = v.truncate().to_array().map(on_screen);
+                Value::Color(crate::color::Color::rgba(r, g, b, v.w))
+            }
+        }
+    }
+
     fn read(p: &Value) -> Result<Self, String> {
         let name = p["name"].as_str().unwrap_or("").to_string();
         let kind_name = p["type"]
@@ -188,66 +196,64 @@ impl Param {
         }
         Ok(Self { name, kind, value })
     }
-
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
-    fn to_json(&self) -> Value {
-        let numbers = &self.value.to_array()[..self.kind.len()];
-        let value = match self.kind {
-            ParamKind::Float => json!(numbers[0]),
-            _ => json!(numbers),
-        };
-        json!({ "name": self.name, "type": self.kind.name(), "value": value })
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
-    fn custom_values_survive_a_write_and_read_through_extras_with_name_type_and_value() {
-        let extras = CustomExtras {
-            shader: Some("water.wgsl".into()),
-            params: vec![
-                Param {
-                    name: "tint".into(),
-                    kind: ParamKind::Color,
-                    value: Vec4::new(0.1, 0.4, 0.8, 0.5),
-                },
-                Param {
-                    name: "speed".into(),
-                    kind: ParamKind::Float,
-                    value: Vec4::new(2.5, 0.0, 0.0, 0.0),
-                },
-                Param {
-                    name: "scroll".into(),
-                    kind: ParamKind::Vec2,
-                    value: Vec4::new(1.0, -0.25, 0.0, 0.0),
-                },
-                Param {
-                    name: "wave".into(),
-                    kind: ParamKind::Vec3,
-                    value: Vec4::new(3.0, 4.0, 5.0, 0.0),
-                },
+    fn custom_values_are_read_from_the_extras_with_name_type_and_value() {
+        let read = CustomExtras::read(&json!({
+            "game": "its own",
+            SHADER_KEY: "water.wgsl",
+            PARAMS_KEY: [
+                { "name": "tint", "type": "color", "value": [0.1, 0.4, 0.8] },
+                { "name": "speed", "type": "float", "value": 2.5 },
+                { "name": "scroll", "type": "vec2", "value": [1.0, -0.25] },
+                { "name": "wave", "type": "vec3", "value": [3.0, 4.0, 5.0] },
             ],
-        };
-        let mut json = json!({ "game": "kept" });
-        extras.write(&mut json);
-        assert_eq!(json["game"], "kept", "the game's own keys stay");
+        }))
+        .unwrap()
+        .unwrap();
+        assert_eq!(read.shader.as_deref(), Some("water.wgsl"));
         assert_eq!(
-            json[PARAMS_KEY][1],
-            json!({ "name": "speed", "type": "float", "value": 2.5 })
+            (read.params[1].name.as_str(), read.params[1].kind),
+            ("speed", ParamKind::Float)
         );
-        // Through text, as a file keeps it.
-        let back: Value = serde_json::from_str(&json.to_string()).unwrap();
-        let read = CustomExtras::read(&back).unwrap().unwrap();
-        assert_eq!(read, extras);
-        assert_eq!(read.custom()[0], Vec4::new(0.1, 0.4, 0.8, 0.5));
-        assert_eq!(read.custom()[3], Vec4::new(3.0, 4.0, 5.0, 0.0));
-        // Emptied, both keys go.
-        CustomExtras::default().write(&mut json);
-        assert_eq!(json, json!({ "game": "kept" }));
-        assert_eq!(CustomExtras::read(&json).unwrap(), None);
+        let (custom, _) = custom(&read.params, &Default::default());
+        assert_eq!(
+            custom[0],
+            Vec4::new(0.1, 0.4, 0.8, 1.0),
+            "a colour without alpha is opaque"
+        );
+        assert_eq!(custom[1], Vec4::new(2.5, 0.0, 0.0, 0.0));
+        assert_eq!(custom[2], Vec4::new(1.0, -0.25, 0.0, 0.0));
+        assert_eq!(custom[3], Vec4::new(3.0, 4.0, 5.0, 0.0));
+        assert_eq!(CustomExtras::read(&json!({ "game": "its own" })).unwrap(), None);
+    }
+
+    #[test]
+    fn a_shader_that_declares_its_values_gets_them_by_name() {
+        let values = crate::render::ShaderValues::read(
+            "var<private> speed: f32 = 1.0; // value\nvar<private> tint: vec3f = vec3f(1.0); // value color",
+        )
+        .unwrap();
+        let param = |name: &str, kind, value| Param {
+            name: name.into(),
+            kind,
+            value,
+        };
+        let params = [
+            param("tint", ParamKind::Color, Vec4::new(0.25, 0.5, 1.0, 1.0)),
+            param("speed", ParamKind::Float, Vec4::new(3.0, 0.0, 0.0, 0.0)),
+            param("spede", ParamKind::Float, Vec4::ZERO),
+        ];
+        let (numbers, problems) = custom(&params, &values);
+        let tint = numbers[0] + Vec4::new(1.0, 1.0, 1.0, 1.0);
+        assert!((tint - Vec4::new(0.25, 0.5, 1.0, 3.0)).length() < 1e-4, "{tint}");
+        assert!(problems[0].contains("did you mean `speed`"), "{problems:?}");
     }
 
     #[test]
@@ -255,7 +261,7 @@ mod tests {
         let read = |params: Value| CustomExtras::read(&json!({ PARAMS_KEY: params })).unwrap_err();
         assert!(read(json!([{ "type": "vec2", "value": [1] }])).contains("2 numbers"));
         assert!(read(json!([{ "type": "mat4", "value": 1 }])).contains("mat4"));
-        assert!(read(Value::Array(vec![json!({ "type": "float", "value": 1 }); 5])).contains("four"));
+        assert!(read(Value::Array(vec![json!({ "type": "float", "value": 1 }); 17])).contains("16"));
         assert!(
             CustomExtras::read(&json!({ SHADER_KEY: 3 }))
                 .unwrap_err()

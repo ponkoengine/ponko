@@ -9,6 +9,47 @@ fails](errors.md). If your problem is not here, [open an
 issue](https://github.com/ponkoengine/ponko/issues) with the full message and
 your operating system and GPU.
 
+## I spawned it and I can't see it
+
+Ask the game. With the [inspector](inspector.md) open, select the entity in the
+list: if it isn't on the screen, the lines under its name say why, with a button
+where one helps (**Go there**, **Bring it here**, **Show it**). In code and in
+tests, also without a window:
+
+```rust
+# use ponko::prelude::*;
+# fn f(ctx: &mut Ctx, crab: Entity) {
+println!("{}", ctx.why_not_visible(crab));
+# }
+```
+
+```text
+it is 3,200 units left of what the camera shows: it is at -3,216, 300, and the camera shows 0, 0 to 800, 600
+```
+
+In the [developer console](cookbook/menus.md#add-a-developer-console) it is `why
+Crab` or `why 1234`, and for tools `entity.why_not_visible` on the [control
+endpoint](control.md). It lists every reason there is:
+
+| It says | What to do |
+|---|---|
+| it doesn't exist | Entities spawned with `commands` are there after the system that spawns them. |
+| it, or its parent, is hidden or disabled | `ctx.world.set_hidden(e, false)`, `set_disabled(e, false)`. |
+| nothing on it can be drawn | Give it a `Sprite` (2D) or a `Model` (3D). A texture in a component of your own isn't drawn by itself. |
+| it has a `d3::Transform`, but a Sprite is placed by a `d2::Transform` | Both are called `Transform`: write `d2::Transform` or `d3::Transform`. |
+| its transform isn't a number, or has a scale of 0 | Look for a division by 0. It may be the parent's. |
+| its color is see-through | Its alpha is 0. |
+| none of its particles lives now | The emitter has stopped, or its `rate` and `burst` are 0. |
+| its mesh was freed, or its picture is 0 x 0 pixels | Keep it while something shows it; look at the `region` of the Sprite. |
+| it is on a layer no camera shows | Its `RenderLayers` and a camera's `layers` have none in common. |
+| nothing lights it | Give `ctx.scene3d.lighting` a sun or ambient light. |
+| it is so far left, right, above, below or behind | Move it or the camera. |
+| it is smaller than a pixel | Scale, zoom, or a level of detail that ends too early. |
+
+If it says `visible`, something may lie over it: the answer names a sprite with a
+higher `z` or a part of the interface over its middle. It can't know what a
+shader of your own leaves out, or whether a wall stands before a 3D model.
+
 ## Linux: the build stops in `alsa-sys` or `libudev-sys`
 
 On Linux, the engine's sound (the `audio` feature) needs the ALSA
@@ -67,6 +108,10 @@ The part in brackets is the graphics library's own reason. What to try:
   window and no GPU. A `ponko new` project does this with
   `HEADLESS=1 cargo run`. See [Headless runs and testing](headless.md).
 
+If the game started and stopped later with "the GPU device was lost" or "the
+GPU ran out of memory", see
+[The GPU stops while the game runs](errors.md#the-gpu-stops-while-the-game-runs).
+
 Two related messages come from the same start-up step:
 
 - **"could not create a GPU surface (...): the window was refused a drawing
@@ -122,6 +167,17 @@ optimization, and keeps debug checks in your code. A project you made by
 hand doesn't have this: copy the profile from [The fast debug
 profile](getting-started.md#the-fast-debug-profile). For anything with many
 entities, and for every measurement, use `cargo run --release`.
+
+**`Blocking waiting for file lock on build directory`.** Projects made with
+`ponko new` share one folder for what cargo compiles, so one waits while
+another is being built, or while an editor's code checker works on it. How to
+turn that off, and how to empty the folder when it has grown: [One built
+engine for all projects](performance.md#one-built-engine-for-all-projects).
+
+**The game hangs for a moment now and then.** In a debug build it says why in
+the terminal: `slow frame 4812: 43 ms`, and the file, the system or the shader
+that took the time. See [When the game hangs for a
+moment](profiling.md#when-the-game-hangs-for-a-moment).
 
 **Rebuilds after a change are slow.** Most of a rebuild after a small change
 is compiling your crate and linking. The templates' `.cargo/config.toml` has

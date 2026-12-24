@@ -13,7 +13,7 @@ use ponko::state::{Condition, State};
 
 use crate::ctx::{ctx_access, out, with_ctx};
 use crate::game::{build, ok, phase, system, system_name};
-use crate::{PonkoCtx, PonkoGame, PonkoStatus, PonkoSystemFn, PonkoWorld, boundary, invalid};
+use crate::{PonkoCtx, PonkoGame, PonkoStatus, PonkoSystemFn, PonkoWorld, access, boundary, error, invalid};
 
 /// A run condition: whether the system runs this time. `ctx` is valid
 /// until it returns; read what you need, change nothing.
@@ -23,7 +23,7 @@ use crate::{PonkoCtx, PonkoGame, PonkoStatus, PonkoSystemFn, PonkoWorld, boundar
 /// ```
 pub type PonkoConditionFn = Option<unsafe extern "C" fn(ctx: *mut PonkoCtx, user: *mut c_void) -> bool>;
 
-fn no_state() -> crate::Failure {
+pub(crate) fn no_state() -> crate::Failure {
     invalid("the game has no state machine: call ponko_game_state first")
 }
 
@@ -128,6 +128,56 @@ pub unsafe extern "C" fn ponko_game_on_exit(
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     unsafe { transition(game, When::Exit, state, system_fn, user) }
+}
+
+/// Stops the game's clock as long as `state` is on the state stack, as
+/// `ponko_ctx_pause` does: all a pause menu needs (Rust `Game::pause_in`).
+/// Without `ponko_game_state` first: `PONKO_INVALID_ARGUMENT`.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_game_pause_in(std::ptr::null_mut(), 1) } as u32, 1);
+/// ```
+/// # Safety
+/// Live game.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_game_pause_in(game: *mut PonkoGame, state: u32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        build(game, |g| {
+            if !g.has_state::<u32>() {
+                return (
+                    g,
+                    Err(invalid("the game has no state machine: call ponko_game_state first")),
+                );
+            }
+            ok(g.pause_in(state))
+        })
+    }
+}
+
+/// Begins in `state` when the editor's Play starts the game with the level
+/// that is open there, so that a game with a title menu goes straight to it;
+/// for players nothing changes (Rust `Game::play_from`). The levels asked for
+/// until the first tick is over are replaced by the open one.
+/// Without `ponko_game_state` first: `PONKO_INVALID_ARGUMENT`.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_game_play_from(std::ptr::null_mut(), 1) } as u32, 1);
+/// ```
+/// # Safety
+/// Live game.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_game_play_from(game: *mut PonkoGame, state: u32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        build(game, |g| {
+            if !g.has_state::<u32>() {
+                return (
+                    g,
+                    Err(invalid("the game has no state machine: call ponko_game_state first")),
+                );
+            }
+            ok(g.play_from(state))
+        })
+    }
 }
 
 /// Builds a UI screen for `ponko_game_state_screen`: adds a detached root
@@ -483,4 +533,85 @@ pub unsafe extern "C" fn ponko_ctx_push_state(ctx: *mut PonkoCtx, state: u32) ->
 pub unsafe extern "C" fn ponko_ctx_pop_state(ctx: *mut PonkoCtx) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe { with_state(ctx, State::pop) })
+}
+
+/// Marks `entity` to be despawned when the game leaves `state` (Rust's
+/// `DespawnOnExit`), with everything that came with it: its children, and
+/// all of a level, a prefab or a glTF scene when it is their root. A state
+/// pushed over `state` doesn't leave it. Marking again replaces the state.
+/// The mark is saved with the entity. `PONKO_NOT_FOUND` for a dead entity.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_despawn_on_exit(std::ptr::null_mut(), 1, 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `world` must be null or a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_despawn_on_exit(world: *mut PonkoWorld, entity: u64, state: u32) -> PonkoStatus {
+    // SAFETY: caller guarantees a live handle; access enforces exclusive use.
+    boundary(|| unsafe {
+        access(world, |w, _| {
+            if w.insert(Entity::from_bits(entity), DespawnOnExit(state)) {
+                Ok(())
+            } else {
+                Err(error(PonkoStatus::PONKO_NOT_FOUND, "the entity is dead"))
+            }
+        })
+    })
+}
+
+/// What `ponko_ctx_on_exit` was given; frees `user` when dropped.
+pub(crate) struct ExitCall {
+    pub(crate) run: unsafe extern "C" fn(*mut PonkoCtx, *mut c_void),
+    pub(crate) user: *mut c_void,
+    pub(crate) free_user: crate::PonkoFreeUserFn,
+}
+
+impl Drop for ExitCall {
+    fn drop(&mut self) {
+        if let Some(free) = self.free_user {
+            // SAFETY: the caller's contract: called once, when the engine is done with `user`.
+            unsafe { free(self.user) };
+        }
+    }
+}
+
+/// Runs `system_fn` once, the next time the game leaves `state` (Rust's
+/// `Ctx::on_exit`): for what belongs to the state and isn't an entity. Stop
+/// the music a level started, free its asset group. It runs after the work of
+/// `ponko_game_on_exit`. Without `ponko_game_state` first:
+/// `PONKO_INVALID_ARGUMENT`.
+///
+/// Ownership: on success the engine owns `user`: it calls `free_user(user)`
+/// (if not null) once, after the call or when the game is freed. On an error
+/// it stays the caller's.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_on_exit(std::ptr::null_mut(), 0, None, std::ptr::null_mut(), None) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live, outside query callbacks; `system_fn` and `user` valid
+/// until `free_user` is called or the game is freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_on_exit(
+    ctx: *mut PonkoCtx,
+    state: u32,
+    system_fn: PonkoSystemFn,
+    user: *mut c_void,
+    free_user: crate::PonkoFreeUserFn,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let run = system_fn.ok_or_else(|| invalid("system is null"))?;
+            if c.world.get_resource::<State<u32>>().is_none() {
+                return Err(no_state());
+            }
+            let call = ExitCall { run, user, free_user };
+            c.on_exit(state, move |ctx: &mut Ctx| {
+                let call = call;
+                // SAFETY: the caller promised `run` and `user` stay valid until `free_user`.
+                with_ctx(ctx, |c| (call.run)(c, call.user));
+            });
+            Ok(())
+        })
+    })
 }

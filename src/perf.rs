@@ -68,7 +68,7 @@ pub struct SystemTiming {
 ///         }
 ///     }
 /// }
-/// Game::new("t", 1, 1).sim_system(report_slow_systems).run_headless(2, |_| {});
+/// Game::new("t", 1, 1).sim_system(report_slow_systems).run_headless(2);
 /// ```
 pub struct Perf {
     pub(crate) timings: Vec<SystemTiming>,
@@ -111,6 +111,8 @@ pub struct Perf {
     pub(crate) headless: bool,
     /// Entities alive when the last system finished, for the report.
     pub(crate) entities: usize,
+    /// Which frames took far longer than usual, and why.
+    pub(crate) slow: crate::slow_frames::SlowFrames,
 }
 
 /// Outside profiling, GPU passes are timed on one frame in this many: the
@@ -218,7 +220,30 @@ impl Perf {
             gpu_timing: GpuTiming::Auto,
             headless: false,
             entities: 0,
+            slow: crate::slow_frames::SlowFrames::default(),
         }
+    }
+
+    /// The last 32 frames that took more than twice as long as the frames
+    /// before them, the newest last, each with what it was: a file loaded
+    /// in the middle of play, a system that did more than usual, a shader's
+    /// first use. Debug builds watch for them in every game with a window
+    /// and say them as they happen; a release build does with
+    /// [`Game::report_slow_frames`](crate::game::Game::report_slow_frames).
+    /// So does one that draws without a window for a tool (`PONKO_CONTROL`).
+    /// Other headless runs and benchmarks have none.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// fn note_stutter(ctx: &mut Ctx) {
+    ///     if let Some(slow) = ctx.perf.slow_frames().last() {
+    ///         println!("{slow}");
+    ///     }
+    /// }
+    /// # Game::new("t", 1, 1).system(note_stutter).run_headless(1);
+    /// ```
+    pub fn slow_frames(&self) -> impl ExactSizeIterator<Item = &SlowFrame> + DoubleEndedIterator {
+        self.slow.kept().iter()
     }
 
     /// How long each system took, in the order they run (simulation systems
@@ -249,7 +274,7 @@ impl Perf {
     ///         println!("{} sprites: {:.2} ms CPU, {gpu:.2} ms GPU", stats.sprites, stats.cpu_ms);
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(overlay).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(overlay).run_headless(1);
     /// ```
     pub fn render_stats(&self) -> RenderStats {
         self.last_render_stats
@@ -268,7 +293,7 @@ impl Perf {
     ///         println!("stutter: p99 {:.1} ms vs median {:.1} ms", s.p99_ms, s.p50_ms);
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(report).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(report).run_headless(1);
     /// ```
     pub fn frame_stats(&self) -> crate::perf::FrameStats {
         self.profiler.stats()
@@ -296,7 +321,7 @@ impl Perf {
     ///         println!("slowest GPU pass: {} ({:.2} ms)", p.name, p.ms);
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(slowest_pass).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(slowest_pass).run_headless(1);
     /// ```
     pub fn gpu_passes(&self) -> &[crate::perf::GpuPass] {
         &self.gpu_passes
@@ -317,7 +342,7 @@ impl Perf {
     /// fn fresh_gpu_times(ctx: &mut Ctx) {
     ///     ctx.perf.set_gpu_timing(GpuTiming::Every(1));
     /// }
-    /// # Game::new("t", 1, 1).system(fresh_gpu_times).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(fresh_gpu_times).run_headless(1);
     /// ```
     pub fn set_gpu_timing(&mut self, timing: GpuTiming) {
         self.gpu_timing = timing;
@@ -352,7 +377,7 @@ impl Perf {
     ///         println!("{name}: not timed");
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(untimed).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(untimed).run_headless(1);
     /// ```
     pub fn gpu_passes_not_timed(&self) -> &[&'static str] {
         &self.gpu_passes_not_timed
@@ -374,7 +399,7 @@ impl Perf {
     ///         println!("{} passes weren't timed", ctx.perf.gpu_passes_over_limit());
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(untimed).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(untimed).run_headless(1);
     /// ```
     pub fn gpu_passes_over_limit(&self) -> u32 {
         self.gpu_passes_over_limit
@@ -395,7 +420,7 @@ impl Perf {
     ///     // Headless: there is no GPU to time.
     ///     assert_eq!(ctx.perf.gpu_untimed(), Some(GpuUntimed::NoGpu));
     /// }
-    /// # Game::new("t", 1, 1).system(why).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(why).run_headless(1);
     /// ```
     pub fn gpu_untimed(&self) -> Option<GpuUntimed> {
         self.gpu_untimed
@@ -421,7 +446,7 @@ impl Perf {
     ///         ctx.perf.set_hud(!on);
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(toggle_hud).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(toggle_hud).run_headless(1);
     /// ```
     pub fn set_hud(&mut self, on: bool) {
         self.profiler.hud = on;
@@ -452,7 +477,7 @@ impl Perf {
     ///         ctx.perf.record_trace("frames.json", 120);
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(capture).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(capture).run_headless(1);
     /// ```
     pub fn record_trace(&mut self, path: impl Into<PathBuf>, frames: usize) {
         if !self.headless {
@@ -493,7 +518,7 @@ impl Perf {
     ///         ctx.perf.set_profiling(on);
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(debug_keys).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(debug_keys).run_headless(1);
     /// ```
     pub fn set_profiling(&mut self, on: bool) {
         self.state.explicit = on;
@@ -524,7 +549,7 @@ impl Perf {
     ///     let _timing = ctx.perf.scope("ai/pathing");
     ///     for _t in ctx.world.query::<&mut ponko::d2::Transform>().iter() { /* ... */ }
     /// }
-    /// # Game::new("t", 1, 1).sim_system(ai).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).sim_system(ai).run_headless(1);
     /// ```
     pub fn scope(&self, name: &str) -> crate::scope::ScopeGuard {
         if !crate::scope::active() {
@@ -543,7 +568,7 @@ impl Perf {
     ///         println!("{}: {:.2} ms in {} calls", s.name, s.last_ms, s.calls);
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(report).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(report).run_headless(1);
     /// ```
     pub fn scope_timings(&self) -> &[crate::scope::ScopeTiming] {
         &self.state.scopes.timings
@@ -567,7 +592,7 @@ impl Perf {
     ///         println!("{}", ctx.perf.report());
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(dump).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(dump).run_headless(1);
     /// ```
     pub fn report(&self) -> crate::perf::PerfReport {
         let mut report = self.state.collector.report();
@@ -641,6 +666,28 @@ impl Perf {
         self.state.end_frame(ms, &self.timings);
     }
 
+    /// Says why the frame before this one was slow, if it was.
+    fn watch_frame(&mut self, sample: &crate::profiler::FrameSample, ticks: u32) {
+        let stats = &self.last_render_stats;
+        let frame = crate::slow_frames::Frame {
+            timings: &self.timings,
+            pipelines: self
+                .last_render_detail
+                .map_or((0, 0.0), |d| (d.pipelines_created, d.pipeline_ms)),
+            drawn: crate::slow_frames::Drawn {
+                built: stats.pipelines_built,
+                things: stats.draw_calls + stats.sprites + stats.instances,
+                new_bytes: stats.uploads.meshes + stats.uploads.textures + stats.uploads.static_batches,
+            },
+            gpu_passes: &self.gpu_passes,
+            gpu_ms: self.last_render_detail.and_then(|d| Some(d.gpu_latest?.0)),
+            ticks,
+        };
+        if let Some(text) = self.slow.end_frame(sample, &frame) {
+            ponko_base::say!(Warn, "{text}");
+        }
+    }
+
     /// Hands one frame's timings to the profiler (`gpu_frame` is the
     /// renderer's GPU spans of a finished frame, if it has one). `true` when
     /// a benchmark run is done and the game should quit.
@@ -648,7 +695,9 @@ impl Perf {
         &mut self,
         sample: crate::profiler::FrameSample,
         gpu_frame: Option<(&[crate::profiler::PassSpan], u64)>,
+        ticks: u32,
     ) -> bool {
+        self.watch_frame(&sample, ticks);
         self.profiler.frame_state_changes = self.last_render_detail.and_then(|d| d.state_changes);
         self.profiler.frame_see_through_changes = self.last_render_detail.and_then(|d| d.see_through_changes);
         self.profiler.frame_shadow_views = self.last_render_detail.map_or(0, |d| d.shadow_views_drawn);
@@ -674,6 +723,7 @@ impl Perf {
         if self.profiler.warmup_ends_now() {
             // A benchmark's report covers the measured frames only.
             self.state.collector.clear();
+            self.profiler.forget_frames();
         }
         if quit {
             let report = self.report();
@@ -681,7 +731,7 @@ impl Perf {
             if let Some(path) = std::env::var_os("PONKO_BENCH_REPORT")
                 && let Err(e) = report.save(&path)
             {
-                eprintln!("ponko: could not write {}: {e}", std::path::Path::new(&path).display());
+                ponko_base::say!(Warn, "could not write {}: {e}", std::path::Path::new(&path).display());
             }
         }
         quit
@@ -689,15 +739,11 @@ impl Perf {
 }
 
 // Detailed reports live beside the frame service.
-#[doc(inline)]
-pub use crate::alloc_count::{
-    AllocCounts, CountingAllocator, alloc_counts, net_alloc_bytes, note_allocation, note_deallocation,
-    thread_alloc_counts, thread_net_alloc_bytes,
-};
 pub use crate::perf_report::*;
 pub use crate::profiler::{FrameStats, GpuPass};
+pub use crate::slow_frames::{SlowCause, SlowCauseKind, SlowFrame};
 #[doc(inline)]
-pub use crate::scope::{ProfileScope, ScopeGuard, ScopeTiming, scope_named};
+pub use ponko_base::perf::*;
 
 /// Named profiling scopes.
 pub use crate::profile_scope;
@@ -715,7 +761,7 @@ pub use crate::profile_scope;
 /// field.compute(&nav, &[vec2(40.0, 40.0)]);
 /// println!("flow field in {:.2} ms", start.elapsed().as_secs_f64() * 1000.0);
 /// ```
-pub use web_time::Instant;
+pub use ponko_base::clock::Instant;
 
 #[cfg(test)]
 mod render_history_tests {

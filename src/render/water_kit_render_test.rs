@@ -29,11 +29,13 @@ pub(super) fn offscreen(size: (u32, u32), tier: Option<GpuTier>, timestamps: boo
         };
         Ok(wgpu::DeviceDescriptor {
             required_limits: tier.map_or(engine.clone(), |t| t.device_limits(engine)),
-            required_features: if timestamps {
-                adapter.features() & wgpu::Features::TIMESTAMP_QUERY
-            } else {
-                wgpu::Features::empty()
-            },
+            // Block-compressed textures as a desktop game has them.
+            required_features: adapter.features()
+                & match (timestamps, tier) {
+                    (true, _) => wgpu::Features::TIMESTAMP_QUERY,
+                    (false, None) => wgpu::Features::TEXTURE_COMPRESSION_BC,
+                    (false, Some(_)) => wgpu::Features::empty(),
+                },
             ..Default::default()
         })
     })?;
@@ -65,6 +67,7 @@ pub(super) fn frame(ctx: &mut Ctx) {
         seconds: 1.0 / 60.0,
         fixed_steps: 1,
         alpha: 0.0,
+        game: 1.0 / 60.0,
     });
     ctx.time.advance_tick();
     crate::water::update_water(ctx);
@@ -147,7 +150,7 @@ fn field_error(gpu: &[[f32; 4]], water: &Water, t: f32) -> [f32; 3] {
 /// passes make it.
 fn field_of(ctx: &Ctx, entity: Entity) -> (crate::render::RenderTarget, bool) {
     let water = ctx.world.get::<Water>(entity).unwrap();
-    let SpectrumParts { field, gpu } = water.parts.spectrum.expect("waves from a spectrum have a field");
+    let SpectrumParts { field, gpu } = water.parts().spectrum.expect("waves from a spectrum have a field");
     (field, gpu.is_some())
 }
 
@@ -301,7 +304,8 @@ fn the_drawn_spectrum_waves_are_where_the_cpu_height_query_says() {
         // the kit's vertex hook over the same field, is seen from straight
         // above by a target camera that keeps HDR values.
         let e = Water::spawn(&mut ctx, spectrum_sea());
-        ctx.world.remove::<Model>(e);
+        let surface = crate::water::shown_by(&ctx.world, e).unwrap();
+        ctx.world.despawn(surface);
         let (field, _) = field_of(&ctx, e);
         let water = ctx.world.get::<Water>(e).unwrap();
         let desc = WaterDesc {
@@ -311,17 +315,18 @@ fn the_drawn_spectrum_waves_are_where_the_cpu_height_query_says() {
             ..water.desc().clone()
         };
         let source = format!(
-            "{}{}{PROBE_SURFACE}",
+            "// ponko: material inputs\n{}{}{}{PROBE_SURFACE}",
             shaders::wave_library(&desc.waves),
+            shaders::WAVES_TIME,
             shaders::VERTEX
         );
         let shader = ctx.gfx.create_shader("water probe", &source);
-        let probe = ctx.gfx.create_material(MaterialDesc {
+        let probe = ctx.gfx.create_material(literal!(MaterialDesc {
             shader: Some(shader),
             double_sided: true,
             texture: Some(field.texture()),
             ..Default::default()
-        });
+        }));
         let mesh = ctx.gfx.create_mesh(&water_mesh(&desc), probe);
         ctx.world.spawn((Transform3D::default(), Model::new(mesh)));
         let target = ctx.gfx.create_render_target(96, 96);
@@ -369,6 +374,92 @@ fn the_drawn_spectrum_waves_are_where_the_cpu_height_query_says() {
         assert!(hi - lo > 0.5, "{tier:?}: and it has waves: {lo} to {hi}");
         assert!(later > 0.2, "{tier:?}: a different time's waves are off: {later} m");
     }
+}
+
+#[test]
+fn waves_of_the_table_are_drawn_on_the_simulations_clock() {
+    let Some(mut ctx) = offscreen((64, 64), None, false) else {
+        return;
+    };
+    ctx.scene3d.sky.sky_color = Color::BLACK;
+    ctx.scene3d.sky.ground_color = Color::BLACK;
+    ctx.gfx.clear(Color::BLACK);
+    // As above: the sea itself is hidden, a patch of it is drawn by the
+    // kit's vertex hook with the values the sea's own material has.
+    let e = Water::spawn(&mut ctx, WaterDesc::sea(0.0, vec2(0.8, -0.6), 1.5));
+    let surface = crate::water::shown_by(&ctx.world, e).unwrap();
+    ctx.world.despawn(surface);
+    let desc = WaterDesc {
+        follow_camera: false,
+        center: Vec2::ZERO,
+        size: vec2(28.0, 28.0),
+        ..ctx.world.get::<Water>(e).unwrap().desc().clone()
+    };
+    let source = format!(
+        "// ponko: material inputs\n{}{}{}{PROBE_SURFACE}",
+        shaders::wave_library(&desc.waves),
+        shaders::WAVES_TIME,
+        shaders::VERTEX
+    );
+    let shader = ctx.gfx.create_shader("water probe", &source);
+    let mut material = literal!(MaterialDesc {
+        shader: Some(shader),
+        double_sided: true,
+        custom_inputs: ctx.world.get::<Water>(e).unwrap().surface_inputs(),
+        ..Default::default()
+    });
+    let probe = ctx.gfx.create_material(material);
+    let mesh = ctx.gfx.create_mesh(&water_mesh(&desc), probe);
+    ctx.world.spawn((Transform3D::default(), Model::new(mesh)));
+    let target = ctx.gfx.create_render_target(96, 96);
+    let mut camera = ctx.scene3d.camera;
+    camera.position = vec3(0.0, 60.0, 0.0);
+    camera.look_at(vec3(0.0, 0.0, -0.001));
+    camera.fov_y = 0.3;
+    ctx.scene3d
+        .passes
+        .target_cameras
+        .push(TargetCamera::new(camera, target));
+    let mut clock = crate::time::Clock::new(60);
+    let mut check = |ctx: &mut Ctx, when: &str| {
+        // The frame that shows the values of the last update.
+        material.custom_inputs = ctx.world.get::<Water>(e).unwrap().surface_inputs();
+        ctx.gfx.update_material(probe, material);
+        assert_eq!(ctx.render_frame(), FrameStatus::Offscreen);
+        let water = ctx.world.get::<Water>(e).unwrap();
+        let drawn = read_target(ctx, target);
+        let off = |t: f32| {
+            drawn
+                .iter()
+                .filter(|p| p[1] > 0.5)
+                .map(|p| {
+                    let at = vec2((p[0] - 0.5) * 32.0, (p[2] - 0.5) * 32.0);
+                    ((p[1] - 1.0) * 8.0 - water.height_at(at, t)).abs()
+                })
+                .fold(0.0f32, f32::max)
+        };
+        let t = water.drawn_time(&ctx.time);
+        let (now, frame_clock) = (off(t), off(ctx.time.elapsed() as f32));
+        eprintln!("{when}: drawn at {t} s, off {now} m (at the frame's time: {frame_clock} m)");
+        assert!(now < 0.04, "{when}: off by {now} m");
+        frame_clock
+    };
+    for _ in 0..40 {
+        clocked_frame(&mut ctx, &mut clock, 1.0 / 90.0);
+    }
+    check(&mut ctx, "running");
+    ctx.time.pause();
+    for _ in 0..100 {
+        clocked_frame(&mut ctx, &mut clock, 1.0 / 90.0);
+    }
+    let frame_clock = check(&mut ctx, "paused 1.1 s");
+    assert!(frame_clock > 0.2, "the frame's clock went on: {frame_clock} m");
+    ctx.time.resume();
+    ctx.time.set_speed(2.0);
+    for _ in 0..50 {
+        clocked_frame(&mut ctx, &mut clock, 1.0 / 90.0);
+    }
+    check(&mut ctx, "at double speed");
 }
 
 /// How much the water's brightness changes at the scale of waves (as the
@@ -576,6 +667,70 @@ fn the_suns_glint_follows_its_strength_and_its_width() {
     );
 }
 
+/// A wide lake seen from `up` metres, straight at where it mirrors the sun,
+/// with the glint at `strength`.
+fn lake_from_above(up: f32, strength: f32) -> Option<Image> {
+    let mut ctx = offscreen((160, 160), None, false)?;
+    ctx.scene3d.lighting.sun_direction = vec3(0.0, -1.0, -0.5);
+    ctx.scene3d.camera.far = 5000.0;
+    ctx.scene3d.camera.position = vec3(0.0, up, 0.0);
+    ctx.scene3d.camera.look_at(vec3(0.0, 0.0, up * 0.5));
+    let lake = WaterDesc {
+        ripples: false,
+        underwater: false,
+        ..WaterDesc::lake(Vec2::ZERO, Vec2::splat(6000.0), 0.0).with_reflection(WaterReflection::Sky)
+    };
+    Water::spawn_with_glint(&mut ctx, lake, WaterGlint::new(strength, 600.0));
+    for _ in 0..2 {
+        frame(&mut ctx);
+    }
+    Some(image(&mut ctx, &format!("lake from {up} m, glint {strength}")))
+}
+
+/// From high up the waves are too small for the pixels: flattened out, the
+/// water was a mirror with one burning patch.
+#[test]
+fn from_high_up_the_suns_glint_is_a_sheen_and_not_a_patch() {
+    let light = |up: f32| Some(glint_light(&lake_from_above(up, 1.0)?, &lake_from_above(up, 0.0)?));
+    let (Some(near), Some(far)) = (light(4.0), light(800.0)) else {
+        return;
+    };
+    eprintln!("glint light (total, peak, pixels over 12): from 4 m {near:?}, from 800 m {far:?}");
+    assert!(near.1 > 120.0, "near by, points of the sun sparkle: {near:?}");
+    assert!(far.1 < 90.0, "from high up nothing burns: {far:?}");
+    assert!(far.0 > 1000.0, "but the sun still lies on the water: {far:?}");
+}
+
+#[test]
+fn a_sea_goes_on_to_the_horizon() {
+    let sea = |level: f32| {
+        let mut ctx = offscreen((160, 160), None, false)?;
+        ctx.scene3d.camera.far = 20_000.0;
+        ctx.scene3d.camera.position = vec3(0.0, 100.0, 0.0);
+        ctx.scene3d.camera.look_at(vec3(0.0, 100.0, -100.0));
+        let sea = WaterDesc {
+            ripples: false,
+            underwater: false,
+            ..WaterDesc::sea(level, Vec2::X, 1.0).with_reflection(WaterReflection::Sky)
+        };
+        Water::spawn(&mut ctx, sea);
+        for _ in 0..2 {
+            frame(&mut ctx);
+        }
+        Some(image(&mut ctx, &format!("sea at {level} m")))
+    };
+    // The control: a sea far over the camera leaves the lower half empty.
+    let (Some(sea), Some(empty)) = (sea(0.0), sea(1.0e6)) else {
+        return;
+    };
+    // Five pixels under the horizon is 1.5 km and more away.
+    let covered = (0..160)
+        .filter(|&x| (luma(mean_color(&sea, x, 84, 0)) - luma(mean_color(&empty, x, 84, 0))).abs() > 4.0)
+        .count();
+    eprintln!("covered {covered} of 160");
+    assert!(covered > 150, "the sea ends before the horizon: {covered} of 160");
+}
+
 /// A lake with ripples, on a device with `tier`'s limits; touched in the
 /// middle on the second frame, then drawn for `frames` more. Its ripple
 /// field and whether a compute pass ran it.
@@ -599,7 +754,7 @@ fn touched_lake(tier: Option<GpuTier>, touch: Vec2, frames: usize) -> Option<(Ve
         frame(&mut ctx);
     }
     let water = ctx.world.get::<Water>(e).unwrap();
-    let ripples = water.parts.ripples.expect("the lake has ripples");
+    let ripples = water.parts().ripples.expect("the lake has ripples");
     let side = ripples.target.width() as usize;
     Some((read_target(&ctx, ripples.target), ripples.compute.is_some(), side))
 }
@@ -617,7 +772,7 @@ fn ring(texels: &[[f32; 4]], side: usize, r: f32) -> f32 {
 
 #[test]
 fn contact_ripples_spread_on_a_webgl2_class_gpu() {
-    let Some((texels, compute, side)) = touched_lake(Some(GpuTier::WebGl2), Vec2::ZERO, 20) else {
+    let Some((texels, compute, side)) = touched_lake(Some(GpuTier::WebGl2), Vec2::ZERO, 60) else {
         return;
     };
     assert!(!compute, "no compute pass on WebGL2: the CPU runs the ripples");
@@ -629,7 +784,7 @@ fn contact_ripples_spread_on_a_webgl2_class_gpu() {
         .map(|(i, v)| (i + 2, *v))
         .unwrap();
     let far = rings[rings.len() - 8..].iter().copied().fold(0.0, f32::max);
-    eprintln!("WebGL2 ripples after 20 frames: strongest ring {peak} texels out ({strongest}), {far} at the edge");
+    eprintln!("WebGL2 ripples after 60 frames: strongest ring {peak} texels out ({strongest}), {far} at the edge");
     assert!(strongest > 0.005, "the ring carries the touch: {strongest}");
     assert!((8..=24).contains(&peak), "the ring is on its way out: {peak} texels");
     assert!(far < strongest * 0.05, "it hasn't reached the edge: {far}");
@@ -669,11 +824,135 @@ fn the_cpu_ripples_leave_what_the_compute_pass_does() {
     );
 }
 
+/// The ripple field of `e`: each texel's height, and where it is.
+fn ripples_of(ctx: &Ctx, e: Entity) -> Vec<(Vec2, f32)> {
+    let water = ctx.world.get::<Water>(e).unwrap();
+    let desktop = !ctx.gfx.computes_as_fragments();
+    assert_eq!(
+        water.parts().ripples.unwrap().compute.is_some(),
+        desktop,
+        "the pass, or the CPU"
+    );
+    let (target, square) = (water.ripple_target().unwrap(), water.ripple_square());
+    let side = target.width();
+    let texel = square.z / side as f32;
+    (read_target(ctx, target).iter().enumerate())
+        .map(|(i, t)| {
+            let at = vec2((i as u32 % side) as f32 + 0.5, (i as u32 / side) as f32 + 0.5);
+            (square.truncate() + at * texel, t[0])
+        })
+        .collect()
+}
+
+/// How far out from `centre` the ring is: its texels' distance, weighed by
+/// how high they stand, squared.
+fn ring_radius(field: &[(Vec2, f32)], centre: Vec2) -> f32 {
+    let (mut far, mut all) = (0.0, 0.0);
+    for (at, h) in field {
+        far += at.distance(centre) * h * h;
+        all += h * h;
+    }
+    far / all
+}
+
+#[test]
+fn rings_spread_as_fast_at_any_frame_rate_and_stop_with_the_game() {
+    for tier in [None, Some(GpuTier::WebGl2)] {
+        let mut radii = Vec::new();
+        for fps in [30.0, 60.0, 144.0] {
+            let Some(mut ctx) = offscreen((160, 160), tier, false) else {
+                return;
+            };
+            ctx.scene3d.camera.position = vec3(0.0, 3.5, 9.0);
+            ctx.scene3d.camera.look_at(Vec3::ZERO);
+            let desc = WaterDesc::lake(Vec2::ZERO, vec2(20.0, 20.0), 0.0)
+                .with_reflection(WaterReflection::Sky)
+                .with_waves(Waves::none());
+            let e = Water::spawn(&mut ctx, desc);
+            let mut clock = crate::time::Clock::new(60);
+            clocked_frame(&mut ctx, &mut clock, 1.0 / fps);
+            ctx.world.get_mut::<Water>(e).unwrap().touch(Vec2::ZERO, 0.8, 0.3);
+            for _ in 0..(1.5 * fps) as usize {
+                clocked_frame(&mut ctx, &mut clock, 1.0 / fps);
+            }
+            image(&mut ctx, &format!("ring at {fps} fps"));
+            let field = ripples_of(&ctx, e);
+            radii.push(ring_radius(&field, Vec2::ZERO));
+            if fps == 60.0 {
+                ctx.time.pause();
+                for _ in 0..30 {
+                    clocked_frame(&mut ctx, &mut clock, 1.0 / fps);
+                }
+                assert_eq!(ripples_of(&ctx, e), field, "paused, the rings stand still");
+                ctx.time.resume();
+                ctx.time.set_speed(0.5);
+                for _ in 0..60 {
+                    clocked_frame(&mut ctx, &mut clock, 1.0 / fps);
+                }
+                let (slow, before) = (ring_radius(&ripples_of(&ctx, e), Vec2::ZERO), radii[1]);
+                eprintln!("a second at half speed: {before} m to {slow} m");
+                assert!(
+                    (0.8..2.2).contains(&(slow - before)),
+                    "half as far in a second of slow motion"
+                );
+            }
+        }
+        eprintln!("ring after 1.5 s at 30, 60 and 144 fps: {radii:?} m");
+        assert!(
+            radii
+                .iter()
+                .all(|r| (r - radii[1]).abs() < 0.25 && (3.0..5.5).contains(r)),
+            "the same ring: {radii:?}"
+        );
+    }
+}
+
+#[test]
+fn rings_on_a_sea_are_near_the_camera_and_stay_where_they_are() {
+    for tier in [None, Some(GpuTier::WebGl2)] {
+        let Some(mut ctx) = offscreen((240, 160), tier, false) else {
+            return;
+        };
+        let at = vec2(300.0, -120.0);
+        ctx.scene3d.camera.position = vec3(at.x - 1.5, 3.5, at.y + 8.0);
+        ctx.scene3d.camera.look_at(vec3(at.x, 0.0, at.y));
+        let desc = WaterDesc::sea(0.0, Vec2::X, 0.5)
+            .with_reflection(WaterReflection::Sky)
+            .with_waves(Waves::none());
+        let e = Water::spawn(&mut ctx, desc);
+        frame(&mut ctx);
+        ctx.world.get_mut::<Water>(e).unwrap().touch(at, 1.0, 0.3);
+        // The camera flies on to the side while the ring spreads.
+        for i in 0..60 {
+            ctx.scene3d.camera.position.x += 0.05;
+            if i == 20 {
+                image(&mut ctx, "ring on the sea");
+            } else {
+                frame(&mut ctx);
+            }
+        }
+        let field = ripples_of(&ctx, e);
+        let (mut middle, mut all) = (Vec2::ZERO, 0.0);
+        for (p, h) in &field {
+            middle += (*p - at) * (h * h);
+            all += h * h;
+        }
+        let (middle, radius) = (middle / all, ring_radius(&field, at));
+        eprintln!("the ring's middle moved {middle} m, {radius} m wide");
+        assert!(all > 0.01, "a ring by the camera: {all}");
+        assert!(
+            middle.length() < 0.2,
+            "it stays round where the touch was: {middle} m off"
+        );
+        assert!((1.5..4.5).contains(&radius), "and spreads: {radius} m");
+    }
+}
+
 /// What waves from a spectrum add to a frame at each size: the GPU's FFT
 /// passes (the whole frame's GPU time against the same sea with Gerstner
 /// waves, 1280 x 720) and the CPU's FFT (the height query's, and on
 /// WebGL2 each frame's), interleaved run after run. Run by hand in release:
-/// `cargo test -p ponko --lib --features 3d --release spectrum_waves_cost -- --ignored --nocapture`.
+/// `cargo test -p ponko --lib --features gpu-tests --release spectrum_waves_cost -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn spectrum_waves_cost() {
@@ -738,5 +1017,74 @@ fn spectrum_waves_cost() {
             );
         }
         eprintln!();
+    }
+}
+
+/// Where the red of a glowing post on the far shore is, above the waterline
+/// and in the lake, seen by a camera turned by `turn` after it looks there:
+/// how red the picture is at each of two points of the post and at their
+/// mirror images, and beside those.
+fn mirrored_post(turn: Quat, name: &str) -> Option<[[u8; 3]; 2]> {
+    let mut ctx = offscreen((256, 192), None, false)?;
+    let mut red = MaterialDesc::color(Color::BLACK);
+    red.emissive = Color::rgb(20.0, 0.0, 0.0);
+    let red = ctx.gfx.create_material(red);
+    let post = ctx.gfx.create_mesh(&crate::render::MeshData::cube(1.0), red);
+    let foot = vec3(1.0, 0.0, -12.0);
+    let mut place = Transform3D::at(foot + Vec3::Y * 3.0);
+    place.scale = vec3(0.8, 6.0, 0.8);
+    ctx.world.spawn((place, Model::new(post)));
+    let calm = WaterDesc {
+        ripples: false,
+        underwater: false,
+        waves: Waves::lake(vec2(1.0, 0.0), 0.0),
+        ..WaterDesc::lake(vec2(0.0, 0.0), vec2(60.0, 60.0), 0.0).with_reflection(WaterReflection::Planar)
+    };
+    Water::spawn(&mut ctx, calm);
+    ctx.scene3d.camera.position = vec3(0.0, 3.0, 4.0);
+    ctx.scene3d.camera.look_at(vec3(0.0, 0.0, -12.0));
+    ctx.scene3d.camera.rotation *= turn;
+    let camera = ctx.scene3d.camera;
+    frame(&mut ctx);
+    let picture = image(&mut ctx, name);
+    // Red less blue: the sky and the water are blue.
+    let red = |p: Vec3| {
+        let ndc = camera.view_proj().project_point3(p);
+        let x = ((ndc.x * 0.5 + 0.5) * 256.0) as u32;
+        let y = ((0.5 - ndc.y * 0.5) * 192.0) as u32;
+        let p = picture.pixel(x, y);
+        p[0].saturating_sub(p[2])
+    };
+    Some([0.7, 2.0].map(|h| {
+        let up = Vec3::Y * h;
+        [red(foot + up), red(foot - up), red(foot - up + Vec3::X * 2.0)]
+    }))
+}
+
+/// Planar water shows a post on its shore right under it, however the
+/// camera is rolled or shaken.
+#[test]
+fn planar_reflections_stay_joined_to_the_shore_as_the_camera_rolls() {
+    let mut shake = crate::camera::CameraShake::default();
+    shake.max_angles = vec3(0.1, 0.1, 0.4);
+    shake.add_trauma(1.0);
+    shake.update(0.21);
+    let a = shake.angles();
+    let shaken = Quat::from_euler(glam::EulerRot::YXZ, a.x, a.y, a.z);
+    for (name, turn) in [
+        ("mirror-level", Quat::IDENTITY),
+        ("mirror-rolled", Quat::from_rotation_z(0.4)),
+        ("mirror-on-its-side", Quat::from_rotation_z(-1.5)),
+        ("mirror-upside-down", Quat::from_rotation_z(3.0)),
+        ("mirror-shaken", shaken),
+    ] {
+        let Some(points) = mirrored_post(turn, name) else {
+            return;
+        };
+        for [post, mirrored, beside] in points {
+            assert!(post > 150, "{name}: the post: {points:?}");
+            assert!(mirrored > 60, "{name}: its mirror image: {points:?}");
+            assert!(beside < 20, "{name}: the water beside it: {points:?}");
+        }
     }
 }

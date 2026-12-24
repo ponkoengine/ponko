@@ -14,7 +14,7 @@
 //! prefab and sprite sheet) and replace the game's own by using the same
 //! path (`prefabs/slime.json`): the game loads assets by name as always and
 //! gets the mod's. A data-only mod runs no code; what it can change is what
-//! the game reads from files: [prefabs and scenes](crate::assets::Assets::save_prefab)
+//! the game reads from files: [prefabs and scenes](crate::ctx::Ctx::save_prefab)
 //! made of [reflected](crate::reflect::WorldReflect) components, data files,
 //! art and sound.
 //!
@@ -36,7 +36,7 @@
 //! )
 //! .unwrap();
 //!
-//! Game::new("modded", 1, 1).run_headless(0, |ctx| {
+//! Game::new("modded", 1, 1).run_headless_with(0, |ctx| {
 //!     ctx.world.reflect::<Slime>(); // reflect first: mods are checked against it
 //!     ModSet::new().with(fast).mount(ctx).expect("the mods are fine");
 //!     let slime = ctx.spawn_prefab("prefabs/slime.json", vec2(0.0, 0.0)).unwrap();
@@ -140,7 +140,9 @@ use crate::reflect::ReflectError;
 #[cfg(feature = "mods-wasm")]
 mod code;
 #[cfg(feature = "mods-wasm")]
-pub use code::{CodeLimits, ModCode, ModFn, ModValue, REFUSED_ENTITY, REFUSED_FIELD, REFUSED_VALUE, with_code};
+pub use code::{
+    CodeLimits, ModCode, ModFn, ModValue, REFUSED_ENTITY, REFUSED_FIELD, REFUSED_LIMIT, REFUSED_VALUE, with_code,
+};
 
 /// What checking a mod's code needs: the engine it compiles with.
 #[cfg(feature = "mods-wasm")]
@@ -237,11 +239,14 @@ impl Files {
         }
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, crate::error::Error> {
         match self {
             Files::Pack(p) => p.read(name),
             Files::Memory(m) => m.get(name).map(|b| b.to_vec()).ok_or_else(|| {
-                std::io::Error::new(std::io::ErrorKind::NotFound, format!("\"{name}\" is not in the mod"))
+                crate::error::Error::new(
+                    crate::error::ErrorKind::NotFound,
+                    format!("\"{name}\" is not in the mod"),
+                )
             }),
         }
     }
@@ -520,20 +525,14 @@ fn check_json(world: &World, bytes: &[u8]) -> Result<(), ModProblem> {
             for (name, value) in &entry.components {
                 check_component(world, name, value, whole)?;
             }
-            for name in &entry.remove {
+            for name in entry.component_names() {
                 check_component(world, name, &Value::Null, false)?;
-            }
-            for part in &entry.parts {
-                for (name, value) in &part.components {
-                    check_component(world, name, value, false)?;
-                }
-                for name in &part.remove {
-                    check_component(world, name, &Value::Null, false)?;
-                }
             }
         }
     } else if crate::reflect::is_world_save(&value) {
-        crate::reflect::check_world_save(world, &value).map_err(ModProblem::from)?;
+        let named_by_link =
+            |item: &Value| crate::scene::PrefabEntry::parse(item).map(|e| e.component_names().cloned().collect());
+        crate::reflect::check_world_save(world, &value, named_by_link).map_err(ModProblem::from)?;
     }
     Ok(())
 }
@@ -574,15 +573,26 @@ fn asset_references(ctx: &Ctx, json: &Value, out: &mut Vec<String>) {
         ("Sprite", "texture"),
         ("ParticleEmitter2D", "texture"),
         ("Animation", "texture"),
+        ("SpriteAnimator", "file"),
         ("Skeleton2D", "skeleton"),
         ("Model", "mesh"),
         ("ShadowMesh", "mesh"),
-        ("ModelMaterial", "texture"),
+        ("ParticleEmitter3D", "mesh"),
+        ("AudioSource3D", "sound"),
+        ("AudioSource2D", "sound"),
+        ("Text2D", "font"),
+        ("Text3D", "font"),
+        ("SpriteMaterial", "file"),
     ] {
         asset_names(json, component, field, out);
     }
     #[cfg(feature = "3d")]
-    crate::reflect::lod_mesh_names(json, out);
+    {
+        use crate::reflect::{MATERIALS, mesh_names_within, names_within};
+        mesh_names_within(json, out);
+        names_within(json, &MATERIALS, "texture", out);
+        names_within(json, &MATERIALS, "file", out);
+    }
     #[cfg(feature = "physics3d")]
     {
         let mut files = Vec::new();
@@ -597,14 +607,10 @@ fn asset_references(ctx: &Ctx, json: &Value, out: &mut Vec<String>) {
     included_prefabs(json, out);
 }
 
-/// The `"prefab"` names of a prefab file's entities.
+/// The `"prefab"` names of the entities of a prefab or a level.
 fn included_prefabs(json: &Value, out: &mut Vec<String>) {
-    if json["format"] != crate::scene::PREFAB_FORMAT {
-        return;
-    }
-    if let Ok(file) = crate::scene::PrefabFile::parse(json) {
-        out.extend(file.entries.into_iter().filter_map(|e| e.prefab));
-    }
+    let files = json["entities"].as_array().into_iter().flatten();
+    out.extend(files.filter_map(|e| e["prefab"].as_str().map(str::to_string)));
 }
 
 fn check_component(world: &World, name: &str, value: &Value, whole: bool) -> Result<(), ModProblem> {
@@ -1037,7 +1043,7 @@ impl ModSet {
             if modules.is_empty() {
                 None
             } else {
-                Some(ModCode::start(&engine, modules, self.code_limits)?)
+                Some(ModCode::start(&engine, modules, self.code_limits, &ctx.world)?)
             }
         };
         let checked: Vec<Vec<CheckedFile>> = checked.into_iter().map(|c| c.files).collect();
@@ -1114,11 +1120,15 @@ impl AssetSource for ModSource {
         self.mods[slot].files.size(name)
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn names(&self) -> Vec<String> {
+        self.files.keys().cloned().collect()
+    }
+
+    fn read(&self, name: &str) -> Result<Vec<u8>, crate::error::Error> {
         match self.files.get(name) {
             Some(&slot) => self.mods[slot].files.read(name),
-            None => Err(std::io::Error::new(
-                std::io::ErrorKind::NotFound,
+            None => Err(crate::error::Error::new(
+                crate::error::ErrorKind::NotFound,
                 format!("\"{name}\" is in no mod"),
             )),
         }
@@ -1148,7 +1158,7 @@ pub struct ModInfo {
 /// use ponko::prelude::*;
 /// let manifest = r#"{"format":"ponko-mod","version":1,"id":"more-enemies"}"#;
 /// let pack = ModPack::from_files("more", [("mod.json", manifest), ("enemies/bat.json", "{}"), ("enemies/rat.json", "{}")]).unwrap();
-/// Game::new("modded", 1, 1).run_headless(0, |ctx| {
+/// Game::new("modded", 1, 1).run_headless_with(0, |ctx| {
 ///     ModSet::new().with(pack).mount(ctx).unwrap();
 ///     let mods = ctx.world.resource::<Mods>();
 ///     assert_eq!(mods.list()[0].id, "more-enemies");

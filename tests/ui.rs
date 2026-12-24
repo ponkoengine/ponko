@@ -4,7 +4,7 @@ use ponko::prelude::*;
 
 /// Runs `f` inside one headless tick.
 fn in_tick(f: impl FnMut(&mut Ctx) + 'static) {
-    Game::new("ui", 800, 600).sim_system(f).run_headless(1, |_| {});
+    Game::new("ui", 800, 600).sim_system(f).run_headless(1);
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn loading_a_font_file_twice_gives_the_same_font() {
     let path = std::env::temp_dir().join(format!("ponko-font-{}.ttf", std::process::id()));
     std::fs::write(&path, epaint_default_fonts::UBUNTU_LIGHT).unwrap();
     let name = path.to_str().unwrap().to_string();
-    Game::new("fonts", 1, 1).run_headless(0, |ctx| {
+    Game::new("fonts", 1, 1).run_headless_with(0, |ctx| {
         let a = ctx.gfx.load_font(&name);
         assert_eq!(a, ctx.gfx.load_font(&name));
         assert_ne!(a, Font::DEFAULT);

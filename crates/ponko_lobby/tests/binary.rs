@@ -46,6 +46,18 @@ fn the_program_refuses_settings_it_cannot_use() {
         log.contains("lobby_start_failed") && log.contains("LOBBY_HZ=fast"),
         "{log}"
     );
+    for (name, bad) in [
+        ("LOBBY_RELAY_KIB", "0"),
+        ("LOBBY_ADDRESS_CONNECTIONS", "none"),
+        ("LOBBY_ROOM_SIZE", "1"),
+        ("LOBBY_ROOM_SIZE", "5000"),
+        ("LOBBY_IDLE_SECS", "0"),
+    ] {
+        let out = Command::new(BIN).env(name, bad).output().unwrap();
+        let log = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(2), "{name}={bad}: {log}");
+        assert!(log.contains(&format!("{name}={bad}")), "{log}");
+    }
     let help = Command::new(BIN).arg("--help").output().unwrap();
     assert!(String::from_utf8_lossy(&help.stdout).contains("LOBBY_UDP"));
 }

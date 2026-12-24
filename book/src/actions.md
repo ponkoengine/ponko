@@ -31,9 +31,125 @@ frame resets and action queries allocate nothing.
 </div>
 </div>
 
+Each line binds one action: `button`, `axis` (-1 to 1) or `axis2` (a vector).
+Several sources go in a tuple (C++: in braces):
+
+| Method | What a source is |
+| --- | --- |
+| `button` | a `Key`, `MouseButton`, `WheelStep`, `GamepadButton` or `Gesture` |
+| `axis` | `[negative, positive]` keys or gamepad buttons, a `GamepadAxis` or a `WheelAxis` |
+| `axis2` | `[left, right, up, down]` keys or gamepad buttons, a `GamepadStick` or `MouseMotion` |
+| `move2d` | nothing to give: WASD, the arrow keys, the left stick and the d-pad |
+
+A gamepad source reads whichever controller the player uses, with a dead zone
+of 0.15 (`DEFAULT_DEADZONE`). For a certain pad or another dead zone, write the
+binding out, next to the short forms if you like:
+
+```rust
+# use ponko::prelude::*;
+let mut map = ActionMap::default();
+let aim = Axis2Binding::Gamepad { pad: GamepadSelector::Any, stick: GamepadStick::Right, deadzone: 0.3 };
+map.axis2("aim", (aim, [Key::J, Key::L, Key::I, Key::K]));
+```
+
+### The wheel and the mouse's movement
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+# fn wheel_and_mouse() -> ActionMap {
+let mut map = ActionMap::default();
+map.button("next_weapon", (WheelStep::Up, Key::E));
+map.axis("zoom", (WheelAxis::Vertical, [Key::Minus, Key::Equal]));
+// The player's sensitivity, and the mouse turned round up and down.
+let mouse = Axis2Binding::Mouse { scale: 1.5, invert_x: false, invert_y: true };
+map.axis2("aim", (mouse, GamepadStick::Right));
+# map
+# }
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:wheel_and_mouse}}
+```
+
+</div>
+</div>
+
+| Source | What it reads | Use it |
+| --- | --- | --- |
+| `WheelStep` in a `button` | pressed in the frame the wheel turns a step; two steps in one frame are one press | `action_pressed` |
+| `WheelAxis` in an `axis` | the steps turned this frame, up or right positive: 0, 1, 2, or parts of a step from a trackpad | as an amount, without the frame's time |
+| `MouseMotion` in an `axis2` | a speed: 1 at 1000 mouse units a second, more when the hand is faster | like a stick, times `ctx.time.dt()` |
+
+The mouse's movement is a speed so that `value * speed * ctx.time.dt()` turns a
+camera with the mouse and with a stick, and by the same angle at every frame
+rate. `scale` is the player's sensitivity. Keep each player's in the binding
+(`invert_x` and `invert_y` too), or for a camera use the
+[look settings](input.md), which have them for every device. An action named
+`look` works with those: the mouse in it adds its scale and inversion.
+
+While a menu is open over a game that captures the mouse, the movement reads
+zero. A wheel step that scrolled a list, or that a key-binding field took, is no
+press for simulation systems.
+
+To bind one action without a map, `ctx.input.set_action("jump",
+Action::button(Key::Space))`; `Action::axis`, `axis2` and `move2d` go with it.
+
 `feed_input` supplies events manually for headless tests and replay. Live
 keyboard, mouse and gamepad input updates the same action state automatically.
-Frame edges clear after each frame (after each tick in headless runs).
+A press or a release is seen in one frame by frame systems and in one tick by
+simulation systems ([Presses in simulation systems](input.md#presses-in-simulation-systems)).
+
+### Actions in a file
+
+The editor has [a page for the controls](new-editor.md#controls) that writes
+them to a file, `assets/input.json`. A game that starts with
+[`Game::from_project`](project.md) loads the one that `"input"` in
+`project.json` names before its setup; any other game calls
+`ctx.load_actions("input.json")`. While the game runs in a debug build, a
+change of the file counts at once. What the code binds after the file was
+loaded, and [what the player changed](player-settings.md), stays on top.
+
+### Held, twice, together
+
+A button binding can ask for more than a press. Each wraps another binding,
+and the wrapped one can be a key, a mouse button or a button of a controller:
+
+```rust
+# use ponko::prelude::*;
+# let mut map = ActionMap::default();
+// Down once E was held for half a second.
+map.button("open", ButtonBinding::Hold { button: Box::new(Key::E.into()), seconds: 0.5 });
+// The second of two quick presses.
+map.button("dash", ButtonBinding::DoubleTap(Box::new(Key::D.into())));
+// S while Ctrl is held.
+map.button("save", ButtonBinding::Together {
+    hold: Box::new(Key::LeftCtrl.into()),
+    press: Box::new(Key::S.into()),
+});
+```
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:presses}}
+```
+
+In C they are fields of `PonkoActionBinding`: `press` (with `press_seconds`)
+and `together` (with `with_kind`, `with_pad` and `with_first`).
+
+They don't take the plain key away from others: an action on `S` alone is
+pressed too.
+
+### Groups
+
+`map.group("Menu", ["confirm", "back"])` says which actions belong together.
+A key may do one thing in each group, so `shared_bindings` only names keys that
+two actions of the same group have. Groups are for lists and for this check:
+they don't switch actions off while a menu is open.
 
 ## Input scenarios
 
@@ -59,7 +175,7 @@ let scenario = ponko::scenario::InputScenario::new()
     .expect(12, ponko::scenario::ScenarioCheck::resource("Jumps", "/count", 1)); // a reflected resource, by JSON pointer
 let (world, report) = Game::new("test", 1, 1)
     .sim_system(|ctx: &mut Ctx| {})
-    .run_headless_scenario(scenario, |ctx| {});
+    .run_headless_scenario(scenario);
 report.assert_passed(); // or look at report.failure
 ```
 
@@ -78,17 +194,13 @@ report.assert_passed(); // or look at report.failure
   added in, so a press and a release on the same tick keep both edges. A scenario
   started mid-run (`ctx.input.start_scenario`, or a tool) counts from the next
   tick. Pausing doesn't move a step, because a paused game doesn't advance the tick.
-- **One tick per frame while a scenario runs.** Pressed and released edges last
-  until the end of a frame, so in a frame with several ticks a press would be
-  `pressed` in every one of them. Headless runs have one tick per frame. In a
-  window the engine does the same while a scenario is running: a frame runs
-  one tick at most, so the simulation sees the same input in a window as it
-  does headless. Ticks a tool asked for wait for the next frames; the clock's
-  own extra ticks are dropped, so a window that draws slower than the
-  simulation ticks runs the scenario slower than real time (and catches up on
-  nothing when it ends). (A game that drives
-  `run_systems`-style frames of several ticks itself still gets frame-long
-  edges, as with live input.)
+- **One tick per frame while a scenario runs.** Headless runs have one tick
+  per frame. In a window the engine does the same while a scenario is running:
+  a frame runs one tick at most, so frame systems and the UI see the same
+  input in a window as they do headless. Ticks a tool asked for wait for the
+  next frames; the clock's own extra ticks are dropped, so a window that draws
+  slower than the simulation ticks runs the scenario slower than real time
+  (and catches up on nothing when it ends).
 - **Checks** run after the tick's systems: `ScenarioCheck::action` compares an
   action's `pressed`, `down` and `released` (an unbound name fails rather than
   passing), `resource` compares a reflected resource's JSON field, and `count`
@@ -146,7 +258,9 @@ Controller", "family": "PlayStation", "vendor_id": 1356, "motion": true}`,
 with `product_id`, `rumble` and `trigger_rumble`; without it a generic pad),
 `gamepad_disconnected`, `gamepad_motion` (`gyro` and
 `accel`, `[x, y, z]` each), `mouse_move` (`position`, window pixels as `[x, y]`)
-and `mouse_wheel` (`delta`, in notches); check steps are `expect_action`, `expect_resource`
+`mouse_wheel` (`delta`, in notches)
+and `mouse_motion` (`delta`, in raw mouse units, for looking around); check steps are `expect_action`
+(with `"player": 1` for one player's share), `expect_resource`
 and `expect_count`. Steps may come in any order, and a step's number in a
 failure report is its position in the file. Unknown fields, a `version` this
 engine doesn't read, more than 100,000 steps and steps past `duration` are
@@ -205,13 +319,11 @@ fn recorder(ctx: &mut Ctx) {
   the replay needs no gamepad backend: the game sees the same controller,
   family and capabilities. `InputScenario::connect_gamepad` adds one by hand.
 - **Not recorded:** text typed without an IME (the window turns key events
-  into it, and the keys are recorded), raw mouse motion for mouse-look, and
-  rumble (it is the game's output).
-- **Edges last a frame.** A key pressed in a frame that runs no simulation
-  tick reaches the next tick as held, and `key_pressed` is false there; the
-  replay feeds it before that tick, where it reads as a fresh press. Games
-  that read edges in simulation systems at high frame rates can see that
-  difference; held keys and positions replay exactly.
+  into it, and the keys are recorded) and rumble (it is the game's output).
+- **Presses replay on their tick.** A press between two ticks is recorded
+  with the next one, the tick whose simulation systems see it, at any frame
+  rate. What was pressed and let go again while the simulation was paused
+  isn't recorded, because no tick saw it.
 - **While recording** costs a push per event; off, a branch per event. A
   scenario played while recording is recorded too.
 
@@ -248,12 +360,11 @@ another client asked for with `sim.step`.
 
 | Action | Rust sources | C++ sources |
 | --- | --- | --- |
-| `Action::Button` / `action::button` | `ButtonBinding::Key`, `Mouse`, `Gamepad`, `Gesture` | `action_binding::key`, `mouse`, `button`, `gesture` |
-| `Action::Axis` / `action::axis` | `AxisBinding::Keys`, `Gamepad`, `Gesture` | `action_binding::keys`, `axis`, `gesture_axis` |
-| `Action::Axis2` / `action::axis2` | `Axis2Binding::Keys`, `Gamepad`, `Drag` | `action_binding::keys2`, `stick`, `drag` |
+| `Action::button` / `action::button` | `ButtonBinding::Key`, `Mouse`, `Gamepad`, `Gesture` | `action_binding::key`, `mouse`, `button`, `gesture` |
+| `Action::axis` / `action::axis` | `AxisBinding::Keys`, `Gamepad`, `Buttons`, `Gesture` | `action_binding::keys`, `axis`, `buttons`, `gesture_axis` |
+| `Action::axis2` / `action::axis2` | `Axis2Binding::Keys`, `Gamepad`, `Buttons`, `Drag` | `action_binding::keys2`, `stick`, `dpad`, `drag` |
 
-For example, add `ButtonBinding::Mouse(MouseButton::Left)` or
-`action_binding::mouse(PONKO_MOUSE_LEFT)` to a button action. A scalar key pair
+These are the full forms, which the short ones above make. A scalar key pair
 takes the negative key followed by the positive key. Four-key vectors take
 left, right, up, down, so WASD is A, D, W, S. Opposing keys cancel and keyboard
 diagonals are normalized. Vectors use screen coordinates: positive Y is down.
@@ -261,7 +372,7 @@ diagonals are normalized. Vectors use screen coordinates: positive Y is down.
 Buttons combine with OR. `action_pressed` fires when the first source becomes
 held; `action_released` fires when the last held source releases. Pressing a
 second source or releasing one of two held sources produces neither edge.
-A press and release within one frame preserves both edges.
+A press and release within one frame are both seen.
 
 Scalar and vector axes choose the source with the largest absolute value or
 vector length; the first binding wins ties. Sources do not add together.
@@ -360,13 +471,65 @@ In C, `ponko_action_map_count`, `ponko_action_map_name` and
 C++ has `action_map::size`, `names` and `get` (a `std::optional<action>`),
 and `ctx::set_action`.
 
-`ActionMap::to_json` / `action_map::to_json` save bindings only, with the same
-serde JSON format in both languages. Write that string to your settings file
-using normal file I/O. Read it back with `ActionMap::from_json` /
-`action_map::from_json`, then install the result. Invalid JSON fails before
-changing active bindings. Rust returns `Result<_, ponko::error::Error>` with `ErrorKind::Json` and
-action-map context plus the decoder location; C++ throws the usual engine
-exception. Button state is never saved.
+### Saving a player's bindings
+
+Save what the player changed, and lay it over the game's defaults at the next
+start:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+fn defaults() -> ActionMap {
+    let mut map = ActionMap::default();
+    map.move2d("move");
+    map.button("jump", (Key::Space, GamepadButton::South));
+    map.button("dash", Key::K); // new in this update: everyone has it
+    map
+}
+
+fn load_bindings(ctx: &mut Ctx) {
+    let mut map = defaults();
+    if let Ok(saved) = ctx.storage.read_json::<ActionMap>("bindings.json") {
+        map.apply_saved(&saved); // gives back the names the game no longer has
+    }
+    ctx.input.set_actions(map);
+}
+
+fn save_bindings(ctx: &mut Ctx) -> Result<(), Error> {
+    let changes = ctx.input.actions().changes_from(&defaults());
+    ctx.storage.write_json("bindings.json", &changes)
+}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:saved_bindings}}
+```
+
+</div>
+</div>
+
+An action the save doesn't have keeps its default, so an action added in an
+update works for everybody. One the player unbound (`map.button("taunt", ())`)
+stays unbound. One the game no longer has, or that is of another kind now, is
+left out. Installing a loaded map alone instead of laying it over the defaults
+would leave every new action without a key.
+
+`map.actions_using(Key::K)` names the actions a key belongs to, also as part of
+a movement action: ask it before a rebinding page gives the key away.
+`map.shared_bindings()` lists every key, button and stick that several actions
+of a [group](#groups) use, for instance a new default on the key a player chose for something else.
+C++ has `actions_using`; C `ponko_action_map_apply_saved`,
+`ponko_action_map_keep_changes` and `ponko_action_map_using`.
+
+`to_json` and `from_json` are the same data as text, in both languages. Invalid
+JSON fails before anything is changed: Rust returns an `Error` of
+`ErrorKind::Json` with the place in the file, C++ throws. Button state is never
+saved.
 
 The C API uses an owned `PonkoActionMap`: create/free, set/remove,
 load/save JSON, then `ponko_ctx_set_actions`. `ponko_action_map_set` takes
@@ -376,9 +539,18 @@ Save follows the standard two-call buffer convention: query the length,
 allocate length + 1 bytes, then save again. Context queries are named
 `ponko_ctx_action_down`, `pressed`, `released`, `axis` and `axis2`.
 
-This map has no chords, action contexts, smoothing, interactive binding UI,
+This map has no action contexts, smoothing, interactive binding UI,
 or device-specific profiles. Each gamepad binding names a stable controller
 slot, the same slot used by the raw gamepad API.
+
+## Hold, or press once
+
+Holding a button is hard or painful for some players. With
+`ctx.settings.set_press_once("run", true)` one press starts the action and the
+next one stops it. The game still asks `action_down("run")` and notices
+nothing. The [options page](options-page.md) offers it for the actions the game
+names with `OptionsPage::hold_or_press`; it is kept with the
+[player's settings](player-settings.md).
 
 ## Rebinding screens: what was just pressed
 
@@ -398,7 +570,11 @@ if *waiting_for_jump {
     // The first key, mouse button or gamepad button that went down this frame.
     let pressed = ctx.input.pressed_this_frame().find_map(|p| p.button().cloned());
     if let Some(binding) = pressed {
-        ctx.input.set_action("jump", Action::Button(vec![binding]));
+        for other in ctx.input.actions().actions_using(binding.clone()) {
+            println!("{other} has it too"); // or refuse, or swap
+        }
+        // On whichever pad the player uses, not only the one it was pressed on.
+        ctx.input.set_action("jump", Action::button(binding).for_pad(GamepadSelector::Any));
         *waiting_for_jump = false;
     }
 }
@@ -419,17 +595,19 @@ if *waiting_for_jump {
   and a tap that goes down and up inside one frame still appears (like
   `key_pressed`). A stick or trigger counts when it was under the threshold
   at the start of the frame and reached it during the frame; flicking it out
-  and back within one frame still counts. A simulation system that runs
-  several ticks in a frame sees the same answer in each.
+  and back within one frame still counts. A simulation system sees each
+  press in one tick, also when a frame runs several.
 - **What comes back.** `PressedInput::Button` holds a `ButtonBinding` (key,
-  mouse button or gamepad slot and button) for an `Action::Button`;
-  `PressedInput::Axis` holds an `AxisBinding::Gamepad` for an `Action::Axis`,
+  mouse button, wheel step or gamepad button) for `Action::button`;
+  `PressedInput::Axis` holds an `AxisBinding::Gamepad` for `Action::axis`,
   with a deadzone of `DEFAULT_DEADZONE` (0.15). `p.button()` and `p.axis()`
   pick one kind. To bind a stick to a vector action, wrap the axis's stick in
-  `Axis2Binding::Gamepad` yourself.
+  `Axis2Binding::Gamepad` yourself. A gamepad's binding names the slot it was
+  pressed on; `Action::for_pad` changes that to any pad, or the pad of a
+  player.
 - **Axis threshold.** `PRESS_THRESHOLD` is 0.5; `pressed_this_frame_with_threshold(t)`
   takes another.
-- **Order.** Keys, then mouse buttons, then each gamepad slot's buttons, then
+- **Order.** Keys, then mouse buttons and steps of the wheel, then each gamepad slot's buttons, then
   its axes, each in the order of its enum: the same every run, so "the first
   press" is a stable answer, and a scenario can assert the whole list.
 - **No allocation.** It scans fixed arrays. In Rust, collect the first
@@ -441,7 +619,7 @@ if *waiting_for_jump {
 
 Native code: C's `ponko_ctx_pressed_this_frame(ctx, axis_threshold, out,
 capacity, &count)` fills `PonkoActionBinding` descriptions (kinds
-`PONKO_ACTION_KEY`, `_MOUSE`, `_GAMEPAD_BUTTON` and `_GAMEPAD_AXIS`) that go
+`PONKO_ACTION_KEY`, `_MOUSE`, `_WHEEL`, `_GAMEPAD_BUTTON` and `_GAMEPAD_AXIS`) that go
 straight into `ponko_action_map_set`; `count` is the full number, so a call
 with a null buffer and capacity 0 sizes it. A threshold of 0 means
 `PONKO_PRESS_THRESHOLD`. C++ returns `std::vector<ponko::pressed_input>`,
@@ -451,23 +629,25 @@ The reference game's settings screen is built on it (see
 [Packaging a game](packaging.md)), and `tests/pressed_this_frame.rs` drives the
 query with an input scenario, tick by tick.
 
-## Matching bindings in a rebinding screen
+## What a binding is called
 
-`Action`, `ButtonBinding`, `AxisBinding`, `Axis2Binding` and `InputEvent` are
-non-exhaustive: include a `_` arm so future input sources can be added.
-For example, a rebinding screen can label the sources it understands:
+`ctx.binding_label` gives the name a player knows: the letter their keyboard
+has on the key (Z for `Key::W` on a French one), the button's name on the
+controller they use ("Cross" or "A"), and the rest in their language. The
+engine's [key-binding field](ui-widgets.md#key-binding-fields) shows the same names.
 
 ```rust
 # use ponko::prelude::*;
-fn label(binding: &ButtonBinding) -> String {
-    match binding {
-        ButtonBinding::Key(key) => format!("Key {key:?}"),
-        ButtonBinding::Mouse(button) => format!("Mouse {button:?}"),
-        ButtonBinding::Gamepad { pad, button } => format!("Pad {} {button:?}", pad.slot()),
-        _ => "Other input".into(),
-    }
+# fn example(ctx: &mut Ctx) {
+if let Some(jump) = ctx.input.actions().get("jump").and_then(|a| a.buttons().first()) {
+    println!("Press {} to jump", ctx.binding_label(jump.clone()));
 }
+# }
 ```
+
+`Action`, `ButtonBinding`, `AxisBinding`, `Axis2Binding` and `InputEvent` are
+non-exhaustive: a `match` on one needs a `_` arm, so that input sources can be
+added.
 
 `ActionMap` equality compares binding configuration only, ignoring cached
 edges and context-local action ids. This lets a settings screen compare a

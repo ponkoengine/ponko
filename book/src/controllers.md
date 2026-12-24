@@ -62,6 +62,10 @@ and `ctx.input.action_glyphs("jump")` turns an action's binding into
 device, labelled for the pad's family. `last_device_changed()` says when to
 redraw.
 
+In a sentence it takes no code: `[action=jump]` in [rich text](ui.md#rich-text)
+is the picture of that button, in every language, and follows the device and the
+binding by itself.
+
 `GlyphAtlas::new(cell)` draws every glyph (all keys, the mouse buttons,
 each family's buttons, sticks and triggers) into one RGBA image with the
 engine's own simple shapes: keycaps, a mouse, round face buttons with
@@ -84,7 +88,7 @@ fn prompts(ctx: &mut Ctx, atlas: &mut GlyphAtlas) {
     let width = atlas.draw_prompt(&mut ctx.gfx, vec2(x, 16.0), 32.0, &jump, "Jump", Color::WHITE);
     atlas.draw_prompt(&mut ctx.gfx, vec2(x + width + 24.0, 16.0), 32.0, &fire, "Fire", Color::WHITE);
 }
-# Game::new("t", 1, 1).run_headless(1, |ctx| {
+# Game::new("t", 1, 1).run_headless_with(1, |ctx| {
 #     let mut atlas = GlyphAtlas::new(32);
 #     prompts(ctx, &mut atlas);
 # });
@@ -113,6 +117,9 @@ Other ways to use it:
 
 An action with no binding on the device used last gives no glyphs: bind
 both, or show the label alone.
+
+For typing, confirming a text field opens an
+[on-screen keyboard](ui.md#typing-without-a-keyboard) by itself.
 
 ### Key labels follow the keyboard layout
 
@@ -181,7 +188,7 @@ let azerty = ponko::input::KeyLabels::from_layout(|key| match key {
     Key::Semicolon => Some('m'),
     _ => None, // the same as on a US keyboard
 });
-Game::new("t", 1, 1).run_headless(1, move |ctx| {
+Game::new("t", 1, 1).run_headless_with(1, move |ctx| {
     ctx.input.set_key_labels(azerty.clone());
     assert_eq!(ctx.input.key_labels().label(Key::W), "Z");
 });
@@ -224,36 +231,79 @@ again, and a new pad takes the lowest slot nobody is waiting for (a waiting
 slot is only given away when no other is free). So "pad 2 ran out of
 battery" doesn't reshuffle everyone.
 
-Players are separate from slots, so a game decides who plays with what:
+Players are separate from slots. `ctx.input.join(4)` lets up to four people in:
+Start on a controller, the space bar for the left half of the keyboard, Enter for
+the right half. Bind the actions once, as for one player, and ask for each
+player's share with `ctx.input.player(n)`:
 
 ```rust
 # use ponko::prelude::*;
-use ponko::input::{GamepadButton, InputDevice};
+# #[derive(Component)] struct PlayerIndex(usize);
+# #[derive(Component, Default)] struct Walker { wish: Vec2, jump: bool }
+fn setup(ctx: &mut Ctx) {
+    let mut map = ActionMap::default();
+    map.move2d("move");
+    map.button("jump", (Key::Space, Key::Enter, GamepadButton::South));
+    ctx.input.set_actions(map);
+}
 
-fn join_screen(ctx: &mut Ctx) {
-    // "Press Start to join": a pad no player holds.
-    if let (Some(pad), Some(player)) = (ctx.input.join_pressed(GamepadButton::Start), ctx.input.free_player()) {
-        ctx.input.assign_player(player, InputDevice::Gamepad(pad));
-    }
-    if ctx.input.key_pressed(Key::Enter) && ctx.input.player_of(InputDevice::KeyboardMouse).is_none() {
-        if let Some(player) = ctx.input.free_player() {
-            ctx.input.assign_player(player, InputDevice::KeyboardMouse);
-        }
-    }
-    for player in 0..ponko::input::MAX_PLAYERS {
-        if ctx.input.player_device(player).is_some() && !ctx.input.player_connected(player) {
-            // "Player {player + 1}: reconnect your controller"
-        }
+fn join(ctx: &mut Ctx) {
+    if let Some(player) = ctx.input.join(4) {
+        ctx.commands.spawn((d2::Transform::default(), PlayerIndex(player), Walker::default()));
     }
 }
-# Game::new("t", 1, 1).sim_system(join_screen).run_headless(1, |_| {});
+
+fn walk(ctx: &mut Ctx) {
+    for (walker, player) in ctx.world.query::<(&mut Walker, &PlayerIndex)>().iter() {
+        let input = ctx.input.player(player.0);
+        walker.wish = input.action_axis2("move");
+        walker.jump = input.action_pressed("jump");
+    }
+}
+
+fn hint(ctx: &mut Ctx) {
+    // This player's own keys or buttons: "Space", "Enter", "A".
+    let jump = ctx.input.player(1).action_glyphs("jump");
+    ctx.gfx.draw_text(&format!("{jump} jumps"), vec2(20.0, 20.0), 20.0, Color::WHITE);
+}
+# Game::new("t", 1, 1).setup(setup).system(join).sim_system(walk).system(hint).run_headless(1);
 ```
 
-A player keeps a pad while it is unplugged and when it comes back.
-`ctx.input.action_glyphs_for("jump", device)` gives a player's own prompts.
-For per-player actions, write the bindings once for slot 0 and install a
-copy per player with `Action::for_pad`:
-`ctx.input.set_action("jump.p2", jump.for_pad(pad))`.
+- `ctx.input.action_pressed("jump")` without a player is still anybody's.
+- A player without a device does nothing. One whose controller is unplugged lets
+  go of everything, `player(n).connected()` is false, and the controller is theirs
+  again when it comes back.
+- The press that joins doesn't also jump: a button already held then is down, not
+  pressed.
+- The left half of a keyboard has W, A, S, D, Q, E, F, space and the left Shift, the
+  right one the arrows, Enter, the right Shift and the right Control. Give an
+  action a key in each. A player on a half can't use the mouse.
+- `ctx.input.assign_player(n, InputDevice::KeyboardMouse)` gives someone all of the
+  keyboard and the mouse, and `unassign_player(n)` lets them go.
+- Fingers, joysticks and on-screen buttons belong to player 0.
+- `ctx.input.rumble_player(n, rumble)` shakes their controller only.
+
+One player may want other buttons. `map.for_player(1).button("jump", GamepadButton::East)`,
+or `ctx.input.set_player_action(1, "jump", action)` on a rebinding page, changes
+it for them alone, and it is saved with the rest.
+
+An inventory that belongs to one player: `ctx.ui.set_screen_player(screen, 1)`, and
+only their device moves the focus in it. The `split_screen` example has all of it.
+In C++: `ctx.player(1).action_pressed("jump")`.
+
+### Which pad a binding reads
+
+A gamepad binding reads every controller (`GamepadSelector::Any`), so in a game for
+one another controller works right away, and `player(n)` takes that player's.
+`Action::for_pad` is for the special cases: `pad.into()` reads one slot, and nothing
+once that device is gone, and `GamepadSelector::Player(n)` the controller of one
+player, also without `player(n)`. Don't bind a single-player game to slot 0: a
+second controller gets another slot, and who swaps to it has no input.
+
+In C the `pad` of a `PonkoActionBinding`
+is a slot, `PONKO_PAD_ANY` or `PONKO_PAD_PLAYER + n`; in C++ pass
+`ponko::any_gamepad` or `ponko::player_gamepad(n)` to `action_binding::button`,
+`axis` and `stick`, or to `action::for_pad`.
 
 ## Backends and tests
 
@@ -275,7 +325,7 @@ replug, and read back the rumble the game asked for.
 use ponko::input::{FakeGamepads, GamepadInfo, Rumble};
 let fake = FakeGamepads::new();
 let pad = fake.connect(GamepadInfo::new("Wireless Controller").ids(0x054c, 0x09cc));
-Game::new("t", 1, 1).gamepad_backend(fake.clone()).run_headless(2, |ctx| {
+Game::new("t", 1, 1).gamepad_backend(fake.clone()).run_headless_with(2, |ctx| {
     let slot = ctx.input.gamepads()[0];
     assert_eq!(ctx.input.action_glyphs("jump").len(), 0); // no actions installed
     ctx.input.rumble(slot, Rumble::new(1.0, 0.0).seconds(1.0));
@@ -492,7 +542,7 @@ capture its microphone or send voice-coil waveforms.
 
 ## Wheels and joysticks
 
-> **Not in 0.2.0.** On `main`, for 0.2.1. With 0.2.0 from crates.io,
+> **Not in 0.2.0.** On `main`, for 0.3.0. With 0.2.0 from crates.io,
 > [depend on `main`](getting-started.md#your-first-game) to use it now.
 
 Read the raw axes, buttons and hats of wheels, pedals, shifters, flight
@@ -570,10 +620,7 @@ ctx.input.set_force_feedback(wheel, kerb);
 </div>
 </div>
 
-These types, `JoystickInfo`, `GamepadInfo`, `Rumble` and `MotorLevels` are
-`#[non_exhaustive]`, so they can gain fields (an envelope, a phase, a
-battery level) in a minor release: build them with these calls, not struct
-literals. A gamepad's `Rumble` is a request and `MotorLevels` its read-back
+A gamepad's `Rumble` is a request and `MotorLevels` its read-back
 (what each motor runs at); a joystick's `Vibration` is a shake with a rate,
 part of its force feedback.
 Disconnect and reconnect clears the game's force feedback request.
@@ -614,7 +661,7 @@ JSON, where a `gamepad_connected` step takes the same `info` object.
 Custom backends (`GamepadBackend`) and `FakeGamepads` are Rust-only: a
 native game uses the built-in backend, and its tests feed events.
 
-For raw controllers (not in 0.2.0: on `main`, for 0.2.1), C uses `ponko_ctx_joystick_info`,
+For raw controllers (not in 0.2.0: on `main`, for 0.3.0), C uses `ponko_ctx_joystick_info`,
 `ponko_ctx_joystick_name`, `ponko_ctx_joystick_axis`, `ponko_ctx_joystick_button`
 and `ponko_ctx_joystick_hat`. Read slot metadata and hot-plug flags from
 slots 0 through `PONKO_MAX_JOYSTICKS - 1`. Build the library with

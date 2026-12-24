@@ -216,12 +216,12 @@ impl Rig {
 
 /// A material that shows as a flat `color`, whatever the light.
 fn glowing(color: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::rgb(0.0, 0.0, 0.0),
         emissive: color,
         roughness: 1.0,
         ..Default::default()
-    }
+    })
 }
 
 #[derive(Debug, Default, PartialEq, Clone, Copy)]
@@ -420,6 +420,7 @@ fn a_recorded_manifest_warms_what_the_frames_needed() {
     assert!(!recorded.is_empty(), "the crossfade's variants are recorded");
     let (_, ms) = rig.renderer.take_pipelines_created();
     assert!(ms > 0.0, "and their build time counted for the frame");
+    rig.renderer.take_pipelines_built();
 
     let Some(mut rig) = Rig::new(true) else {
         return;
@@ -481,10 +482,10 @@ fn the_dither_follows_the_blend() {
 fn shadow_scene(rig: &mut Rig) -> impl Fn(&[u8]) -> u32 + use<> {
     rig.ctx.scene3d.lighting.sun_direction = vec3(0.0, -1.0, 0.0001);
     rig.ctx.scene3d.lighting.shadows = true;
-    let matte = MaterialDesc {
+    let matte = literal!(MaterialDesc {
         roughness: 1.0,
         ..Default::default()
-    };
+    });
     let ground = rig.mesh(&MeshData::plane(30.0), matte);
     rig.ctx.world.spawn((Transform3D::default(), Model::new(ground)));
     let red = rig.mesh(&MeshData::cube(1.0), glowing(Color::rgb(1.0, 0.0, 0.0)));
@@ -693,10 +694,10 @@ fn a_group_the_camera_does_not_see_casts_its_shadow_with_the_cameras_level() {
     };
     rig.ctx.scene3d.lighting.sun_direction = vec3(0.0, -1.0, 0.0001);
     rig.ctx.scene3d.lighting.shadows = true;
-    let matte = MaterialDesc {
+    let matte = literal!(MaterialDesc {
         roughness: 1.0,
         ..Default::default()
-    };
+    });
     let ground = rig.mesh(&MeshData::plane(30.0), matte);
     rig.ctx.world.spawn((Transform3D::default(), Model::new(ground)));
     let red = rig.mesh(&MeshData::cube(1.0), glowing(Color::rgb(1.0, 0.0, 0.0)));

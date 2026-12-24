@@ -58,7 +58,7 @@ pub struct GridEntry<T = ()> {
 /// let mut world = Game::new("sim", 800, 600)
 ///     .spatial_grid(50.0)
 ///     .sim_system(crowding)
-///     .run_headless(1, |ctx| {
+///     .run_headless_with(1, |ctx| {
 ///         for i in 0..5 {
 ///             ctx.world.spawn((ponko::d2::Transform::at(vec2(i as f32, 0.0)), Unit, Crowded(false)));
 ///         }
@@ -99,7 +99,7 @@ pub struct GridEntry<T = ()> {
 ///         });
 ///     }
 /// };
-/// Game::new("flock", 800, 600).sim_system(align).run_headless(1, |_| {});
+/// Game::new("flock", 800, 600).sim_system(align).run_headless(1);
 /// ```
 #[derive(Debug, Clone)]
 pub struct SpatialGrid<T = ()> {
@@ -288,8 +288,9 @@ impl<T: Copy + Send + Sync> SpatialGrid<T> {
     /// walking every entry beats visiting every cell (huge radii).
     #[inline]
     fn cheaper_to_scan(&self, x0: i32, y0: i32, x1: i32, y1: i32) -> bool {
-        let cells = (i64::from(x1) - i64::from(x0) + 1) * (i64::from(y1) - i64::from(y0) + 1);
-        cells > self.entries.len() as i64
+        // The widest box has 2^32 cells to a side, 2^64 in all: more than fit.
+        let side = |from: i32, to: i32| i64::from(to) - i64::from(from) + 1;
+        side(x0, x1).saturating_mul(side(y0, y1)) > self.entries.len() as i64
     }
 
     /// The grid's arrays, for language bindings that walk the grid inline

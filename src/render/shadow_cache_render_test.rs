@@ -219,11 +219,11 @@ fn kept_shadow_views_draw_the_same_image_as_redrawing_them() {
         return;
     };
     let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(SIZE as f32, SIZE as f32));
-    let matte = MaterialDesc {
+    let matte = literal!(MaterialDesc {
         color: Color::WHITE,
         roughness: 1.0,
         ..Default::default()
-    };
+    });
     let material = ctx.gfx.create_material(matte);
     let ground = MeshData::plane(20.0);
     let cube = MeshData::cube(1.0);
@@ -353,10 +353,10 @@ fn kept_shadow_views_draw_the_same_image_as_redrawing_them() {
     assert_eq!(step(&mut renderers, &mut ctx, "settled again", false), ALL);
 
     // A material change draws every view again.
-    let darker = MaterialDesc {
+    let darker = literal!(MaterialDesc {
         color: Color::rgb(0.8, 0.8, 0.8),
         ..matte
-    };
+    });
     for r in &mut renderers {
         r.update_material(
             &rig.device,
@@ -393,15 +393,15 @@ fn views_with_shader_moved_vertices_are_always_drawn() {
     const WAVE: &str =
         "fn vertex(v: Vertex) -> Vertex { var out = v; out.position.x += sin(frame.time.x); return out; }";
     let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(SIZE as f32, SIZE as f32));
-    let matte = MaterialDesc {
+    let matte = literal!(MaterialDesc {
         color: Color::WHITE,
         roughness: 1.0,
         ..Default::default()
-    };
-    let waving = MaterialDesc {
+    });
+    let waving = literal!(MaterialDesc {
         shader: Some(ctx.gfx.create_shader("wave", WAVE)),
         ..matte
-    };
+    });
     let material = ctx.gfx.create_material(matte);
     let wave_material = ctx.gfx.create_material(waving);
     let ground = MeshData::plane(20.0);
@@ -465,16 +465,16 @@ fn a_changed_material_override_redraws_its_shadows() {
         return;
     };
     let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(SIZE as f32, SIZE as f32));
-    let matte = MaterialDesc {
+    let matte = literal!(MaterialDesc {
         color: Color::WHITE,
         roughness: 1.0,
         ..Default::default()
-    };
-    let glass = MaterialDesc {
+    });
+    let glass = literal!(MaterialDesc {
         blend: Blend::Transparent,
         color: Color::rgba(1.0, 1.0, 1.0, 0.3),
         ..matte
-    };
+    });
     let material = ctx.gfx.create_material(matte);
     let solid = ctx.gfx.create_material(matte);
     let see_through = ctx.gfx.create_material(glass);
@@ -543,10 +543,10 @@ fn instance_levels_refresh_cached_sun_cascades_across_shadow_bands() {
     ctx.scene3d.lighting.shadow_resolution = 512;
     ctx.scene3d.lighting.shadow_refresh = 32;
     ctx.scene3d.lighting.sun_direction = -Vec3::Y;
-    let desc = MaterialDesc {
+    let desc = literal!(MaterialDesc {
         color: Color::WHITE,
         ..Default::default()
-    };
+    });
     let material = ctx.gfx.create_material(desc);
     let ground = MeshData::plane(120.0);
     let cube = MeshData::cube(2.0);
@@ -689,11 +689,11 @@ fn a_camera_move_crossing_no_band_edge_keeps_held_cascades() {
     ctx.scene3d.lighting.shadow_resolution = 512;
     ctx.scene3d.lighting.shadow_distance = 30.0;
     ctx.scene3d.lighting.shadow_refresh = 8;
-    let desc = MaterialDesc {
+    let desc = literal!(MaterialDesc {
         color: Color::WHITE,
         roughness: 1.0,
         ..Default::default()
-    };
+    });
     let material = ctx.gfx.create_material(desc);
     let ground = MeshData::plane(60.0);
     let cube = MeshData::cube(1.0);
@@ -782,16 +782,16 @@ fn pure_custom_functions_and_texture_channels_only_refresh_affected_shadows() {
     ctx.scene3d.sky.atmosphere = false;
     let shader = ctx.gfx.create_shader("pure", PURE);
     let texture = crate::texture::Texture::new(0, 1, 1);
-    let floor_desc = MaterialDesc {
+    let floor_desc = literal!(MaterialDesc {
         color: Color::WHITE,
         ..Default::default()
-    };
-    let mut desc = MaterialDesc {
+    });
+    let mut desc = literal!(MaterialDesc {
         blend: Blend::Cutout,
         texture: Some(texture),
         shader: Some(shader),
         ..floor_desc
-    };
+    });
     let floor_material = ctx.gfx.create_material(floor_desc);
     let material = ctx.gfx.create_material(desc);
     let ground = MeshData::plane(20.0);
@@ -965,10 +965,10 @@ fn pure_custom_functions_and_texture_channels_only_refresh_affected_shadows() {
     const COLOR: &str =
         "fn surface(s: Surface) -> Surface { var out = s; out.albedo = vec3<f32>(0.2, 0.4, 0.7); return out; }";
     let color_shader = ctx.gfx.create_shader("color", "");
-    let opaque = MaterialDesc {
+    let opaque = literal!(MaterialDesc {
         shader: Some(color_shader),
         ..floor_desc
-    };
+    });
     for r in &mut renderers {
         r.create_shader(&rig.device, "color", "").unwrap();
         r.update_material(
@@ -1005,15 +1005,15 @@ fn lazily_built_alpha_masks_keep_cutout_shadows_exact() {
     ctx.scene3d.lighting.shadow_refresh = 1;
     ctx.scene3d.sky.atmosphere = false;
     let texture = crate::texture::Texture::new(0, 1, 1);
-    let floor_desc = MaterialDesc {
+    let floor_desc = literal!(MaterialDesc {
         color: Color::WHITE,
         ..Default::default()
-    };
-    let desc = MaterialDesc {
+    });
+    let desc = literal!(MaterialDesc {
         blend: Blend::Cutout,
         texture: Some(texture),
         ..floor_desc
-    };
+    });
     let floor_material = ctx.gfx.create_material(floor_desc);
     let material = ctx.gfx.create_material(desc);
     let ground = MeshData::plane(20.0);
@@ -1108,11 +1108,11 @@ fn a_slowly_turning_sun_keeps_its_shadow_maps_until_the_step() {
         return;
     };
     let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(SIZE as f32, SIZE as f32));
-    let matte = MaterialDesc {
+    let matte = literal!(MaterialDesc {
         color: Color::WHITE,
         roughness: 1.0,
         ..Default::default()
-    };
+    });
     let material = ctx.gfx.create_material(matte);
     let ground = MeshData::plane(20.0);
     let cube = MeshData::cube(1.0);
@@ -1199,11 +1199,11 @@ fn contact_hardening_shadows_from_kept_cascades_match_redrawn_ones() {
         return;
     };
     let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(SIZE as f32, SIZE as f32));
-    let matte = MaterialDesc {
+    let matte = literal!(MaterialDesc {
         color: Color::WHITE,
         roughness: 1.0,
         ..Default::default()
-    };
+    });
     let material = ctx.gfx.create_material(matte);
     let ground = MeshData::plane(40.0);
     let cube = MeshData::cube(1.0);
@@ -1235,7 +1235,7 @@ fn contact_hardening_shadows_from_kept_cascades_match_redrawn_ones() {
     // The far cascade is drawn every fourth frame and kept in between.
     lighting.shadow_refresh = 4;
     lighting.shadow_filter = crate::render::ShadowFilter::ContactHardening;
-    lighting.shadow_sun_size = 3.0;
+    lighting.shadow_sun_size_degrees = 3.0;
     lighting.shadow_sun_step = 1f32.to_radians();
     // The sun turns 0.1 degrees about the vertical a frame, 50 degrees
     // down: 0.064 degrees of turn a frame, past the step every 16 frames.
@@ -1361,11 +1361,11 @@ fn held_cascades_follow_every_caster_change() {
         return;
     };
     let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(SIZE as f32, SIZE as f32));
-    let matte = MaterialDesc {
+    let matte = literal!(MaterialDesc {
         color: Color::WHITE,
         roughness: 1.0,
         ..Default::default()
-    };
+    });
     let material = ctx.gfx.create_material(matte);
     let ground = MeshData::plane(80.0);
     let cube = MeshData::cube(1.0);
@@ -1591,11 +1591,11 @@ fn lagging_far_cascades_trail_moving_casters_by_at_most_the_refresh() {
     const REFRESH: u32 = 4;
     for lag in [false, true] {
         let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(SIZE as f32, SIZE as f32));
-        let matte = MaterialDesc {
+        let matte = literal!(MaterialDesc {
             color: Color::WHITE,
             roughness: 1.0,
             ..Default::default()
-        };
+        });
         let material = ctx.gfx.create_material(matte);
         let ground = MeshData::plane(80.0);
         let cube = MeshData::cube(1.0);
@@ -1760,11 +1760,11 @@ fn a_cell_across_a_band_edge_keeps_held_cascades_until_an_instance_crosses() {
     ctx.scene3d.lighting.shadow_distance = 30.0;
     ctx.scene3d.lighting.shadow_refresh = 8;
     ctx.scene3d.lighting.sun_direction = vec3(0.3, -1.0, 0.2);
-    let desc = MaterialDesc {
+    let desc = literal!(MaterialDesc {
         color: Color::WHITE,
         roughness: 1.0,
         ..Default::default()
-    };
+    });
     let material = ctx.gfx.create_material(desc);
     let ground = MeshData::plane(80.0);
     let cube = MeshData::cube(1.0);

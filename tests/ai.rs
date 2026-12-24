@@ -295,7 +295,7 @@ fn load(ctx: &mut Ctx, name: &str, json: &str) {
 
 #[test]
 fn think_runs_every_brain_in_the_world_on_its_blackboard() {
-    let mut world = Game::new("t", 1, 1).sim_system(ai::think).run_headless(1, |ctx| {
+    let mut world = Game::new("t", 1, 1).sim_system(ai::think).run_headless_with(1, |ctx| {
         load(ctx, "ai/guard.json", GUARD);
         ctx.world
             .spawn((Brain::new("ai/guard.json"), Blackboard::new().with(ALERT, true)));
@@ -318,7 +318,7 @@ fn think_runs_every_brain_in_the_world_on_its_blackboard() {
 
 #[test]
 fn think_does_nothing_without_trees() {
-    let mut world = Game::new("t", 1, 1).sim_system(ai::think).run_headless(3, |ctx| {
+    let mut world = Game::new("t", 1, 1).sim_system(ai::think).run_headless_with(3, |ctx| {
         ctx.world.spawn((Brain::new("ai/guard.json"),));
     });
     let brain = world.query::<&Brain>().single().unwrap();
@@ -350,7 +350,7 @@ fn think_ticks(period: u32) -> Vec<Vec<u64>> {
                 }
             }
         })
-        .run_headless(12, move |ctx| {
+        .run_headless_with(12, move |ctx| {
             ctx.world.insert_resource(Log::default());
             load(ctx, "ai/guard.json", GUARD);
             for _ in 0..3 {
@@ -381,6 +381,80 @@ fn brains_with_a_period_think_on_staggered_ticks_and_when_woken() {
     }
 }
 
+/// The ticks at which `ai::think.every(interval)` started "go", in 140 ticks
+/// of this tree. "go" is done at once.
+fn starts(json: &str, interval: u32) -> Vec<u64> {
+    #[derive(Default)]
+    struct Starts(Vec<u64>);
+    let json = json.to_string();
+    let mut world = Game::new("t", 1, 1)
+        .add(Phase::AfterPhysics, ai::think.every(interval))
+        .add(
+            Phase::AfterPhysics,
+            (|ctx: &mut Ctx| {
+                let tick = ctx.time.sim_tick();
+                let mut started = false;
+                ctx.world.query::<&mut Brain>().for_each(|brain| {
+                    if brain.action().map(BlackboardKey::name) == Some("go") && brain.started() {
+                        brain.succeed();
+                        started = true;
+                    }
+                });
+                if started {
+                    ctx.world.resource_mut::<Starts>().0.push(tick);
+                }
+            })
+            .every(interval),
+        )
+        .run_headless_with(140, move |ctx| {
+            ctx.world.insert_resource(Starts::default());
+            load(ctx, "t", &json);
+            ctx.world.spawn((Brain::new("t"), Blackboard::new()));
+        });
+    world.remove_resource::<Starts>().unwrap().0
+}
+
+#[test]
+fn thinking_every_few_ticks_keeps_the_seconds_of_a_tree() {
+    for interval in [1, 4] {
+        let waited = starts(r#"{"root": {"sequence": [{"wait": 1}, {"do": "go"}]}}"#, interval);
+        assert!((60..=64).contains(&waited[0]), "every({interval}): {waited:?}");
+        let cooled = starts(
+            r#"{"root": {"selector": [{"cooldown": 1, "child": {"do": "go"}}, {"do": "idle"}]}}"#,
+            interval,
+        );
+        assert_eq!(cooled.len(), 3, "every({interval}): {cooled:?}");
+        for pair in cooled.windows(2) {
+            assert!(
+                (60..=68).contains(&(pair[1] - pair[0])),
+                "every({interval}): {cooled:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn brains_with_a_period_think_once_per_period_when_think_runs_less_often() {
+    for (period, interval, about) in [(8, 4, 12), (6, 4, 16), (9, 2, 10), (3, 4, 24)] {
+        let mut world = Game::new("t", 1, 1)
+            .add(Phase::AfterPhysics, ai::think.every(interval))
+            .run_headless_with(96, move |ctx| {
+                load(ctx, "ai/guard.json", GUARD);
+                for _ in 0..16 {
+                    ctx.world
+                        .spawn((Brain::new("ai/guard.json").with_period(period), Blackboard::new()));
+                }
+            });
+        for brain in world.query::<&Brain>().iter() {
+            let thinks = brain.thinks();
+            assert!(
+                (about - 2..=about + 2).contains(&thinks),
+                "period {period}, every({interval}): {thinks} thinks"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_finished_action_wakes_a_slow_brain_at_the_next_tick() {
     let mut world = Game::new("t", 1, 1)
@@ -390,7 +464,7 @@ fn a_finished_action_wakes_a_slow_brain_at_the_next_tick() {
                 ctx.world.query::<&mut Brain>().for_each(Brain::succeed);
             }
         })
-        .run_headless(4, move |ctx| {
+        .run_headless_with(4, move |ctx| {
             let tree = BehaviorTree::from_json(r#"{"root": {"sequence": [{"do": "a"}, {"do": "b"}]}}"#).unwrap();
             ai::add_tree(&mut ctx.world, "t", tree);
             ctx.world.spawn((Brain::new("t").with_period(1000), Blackboard::new()));
@@ -431,7 +505,7 @@ fn crowd_run() -> Vec<(Option<&'static str>, u32)> {
                 }
             });
         })
-        .run_headless(120, |ctx| {
+        .run_headless_with(120, |ctx| {
             ai::add_tree(&mut ctx.world, "crowd", BehaviorTree::from_json(TREE).unwrap());
             for i in 0..2000u32 {
                 ctx.world
@@ -458,7 +532,7 @@ fn the_same_blackboards_give_the_same_choices_on_every_run() {
 
 #[test]
 fn blackboard_and_brain_read_and_write_as_json() {
-    let mut world = Game::new("t", 1, 1).sim_system(ai::think).run_headless(1, |ctx| {
+    let mut world = Game::new("t", 1, 1).sim_system(ai::think).run_headless_with(1, |ctx| {
         load(ctx, "ai/guard.json", GUARD);
         let target = ctx.world.spawn((Transform::at(Vec2::ZERO),));
         ctx.world.spawn((
@@ -532,7 +606,7 @@ fn editing_a_tree_file_swaps_it_in_the_running_game() {
                 _ => {}
             }
         })
-        .run_headless(6, move |ctx| {
+        .run_headless_with(6, move |ctx| {
             ctx.world.insert_resource(Seen::default());
             ctx.assets.load_behavior_tree(&mut ctx.world, &name);
             ctx.world.spawn((Brain::new(&name), Blackboard::new()));
@@ -546,7 +620,7 @@ fn editing_a_tree_file_swaps_it_in_the_running_game() {
 
 #[test]
 fn a_missing_tree_file_is_an_error_and_adds_nothing() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let error = ctx
             .assets
             .try_load_behavior_tree(&mut ctx.world, "ai/none.json")
@@ -650,7 +724,7 @@ fn inserting_a_tree_that_runs_itself_panics_with_its_name() {
 
 #[test]
 fn loading_a_tree_file_loads_the_files_of_its_subtrees() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("m")
                 .with(
@@ -674,7 +748,7 @@ fn loading_a_tree_file_loads_the_files_of_its_subtrees() {
 
 #[test]
 fn a_subtree_cycle_between_files_is_an_error_with_both_names_and_adds_nothing() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("m")
                 .with("ai/a.json", r#"{"root": {"subtree": "ai/b.json"}}"#)
@@ -725,7 +799,7 @@ fn editing_a_subtree_file_reaches_the_trees_that_run_it() {
                 common::reload::rewrite(&edit, r#"{"root": {"do": "kick"}}"#);
             }
         })
-        .run_headless(4, move |ctx| {
+        .run_headless_with(4, move |ctx| {
             ctx.world.insert_resource(Seen::default());
             ctx.assets.load_behavior_tree(&mut ctx.world, &name);
             ctx.world.spawn((Brain::new(&name), Blackboard::new()));
@@ -950,7 +1024,7 @@ fn the_same_action_in_branches_that_never_run_together_is_allowed() {
 
 #[test]
 fn think_clears_started_actions_on_ticks_it_skips() {
-    let mut world = Game::new("t", 1, 1).sim_system(ai::think).run_headless(1, |ctx| {
+    let mut world = Game::new("t", 1, 1).sim_system(ai::think).run_headless_with(1, |ctx| {
         load(
             ctx,
             "ai/p.json",
@@ -966,7 +1040,7 @@ fn think_clears_started_actions_on_ticks_it_skips() {
     let json = world.get_json(e, "Brain").unwrap();
     assert_eq!(json["action"], "move");
     assert_eq!(json["actions"], serde_json::json!(["move", "aim"]));
-    let mut world = Game::new("t", 1, 1).sim_system(ai::think).run_headless(2, |ctx| {
+    let mut world = Game::new("t", 1, 1).sim_system(ai::think).run_headless_with(2, |ctx| {
         load(
             ctx,
             "ai/p.json",
@@ -1114,7 +1188,7 @@ fn signal_run(send: fn(&mut Ctx, &[Entity])) -> Vec<(u32, bool)> {
             }
         })
         .sim_system(ai::think)
-        .run_headless(10, |ctx| {
+        .run_headless_with(10, |ctx| {
             load(
                 ctx,
                 "ai/bell.json",
@@ -1177,7 +1251,7 @@ fn forward_turns_engine_events_into_signals() {
             Some(ai::Signal::to(hit.target, BlackboardKey::new("hit")).with(hit.by))
         }))
         .sim_system(ai::think)
-        .run_headless(4, |ctx| {
+        .run_headless_with(4, |ctx| {
             load(
                 ctx,
                 "ai/hurt.json",
@@ -1265,14 +1339,14 @@ fn memory_run(load_from: Option<&serde_json::Value>, ticks: u64, save_at: u64) -
                 .iter()
                 .map(|b| (b.action().map(BlackboardKey::name), b.status()))
                 .collect();
-            let save = (ctx.time.sim_tick() == ctx.world.resource::<Run>().2).then(|| ctx.world.save());
+            let save = (ctx.time.sim_tick() == ctx.world.resource::<Run>().2).then(|| ctx.world.save().unwrap());
             let run = ctx.world.resource_mut::<Run>();
             run.0.push(row);
             if save.is_some() {
                 run.1 = save;
             }
         })
-        .run_headless(ticks, move |ctx| {
+        .run_headless_with(ticks, move |ctx| {
             ctx.world.insert_resource(Run(Vec::new(), None, save_at));
             load(ctx, "ai/memory.json", MEMORY_TREE);
             match &load_from {
@@ -1386,7 +1460,7 @@ fn decisions(seed: u64) -> Vec<u64> {
             });
             ctx.world.resource_mut::<Hashes>().0.push(h);
         })
-        .run_headless(90, |ctx| {
+        .run_headless_with(90, |ctx| {
             ctx.world.insert_resource(Hashes::default());
             ai::add_tree(&mut ctx.world, "crowd", BehaviorTree::from_json(TREE).unwrap());
             for i in 0..3000u32 {

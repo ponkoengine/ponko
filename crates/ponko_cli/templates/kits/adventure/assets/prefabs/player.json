@@ -1,0 +1,21 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform3D": {"position": [0.0, 0.0, 0.0]},
+      "Player": {},
+      "Character3D": {"height": 2.0, "radius": 0.4, "layer": "player"},
+      "CharacterAnimator": {"file": "models/hero.glb", "play": "idle"},
+      "Model": {"mesh": "models/hero.glb"},
+      "CameraTarget": null,
+      "Uses": {"action": "use"}
+    } },
+    { "entity": 1, "components": {
+      "EntityName": "Lamp",
+      "Transform3D": {},
+      "Attached3D": {"to": 0, "offset": {"position": [0.0, 2.8, -0.6]}},
+      "PointLight3D": {"color": {"r": 1.0, "g": 0.875, "b": 0.722, "a": 1.0}, "intensity": 4.0, "range": 7.0}
+    } }
+  ]
+}

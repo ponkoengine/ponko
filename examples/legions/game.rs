@@ -36,7 +36,6 @@ use std::path::{Path, PathBuf};
 pub const DEFAULT_UNITS: usize = 100_000;
 /// The map unless told otherwise.
 pub const SEED: u64 = 1;
-pub const APP_ID: &str = "dev.ponko.legions";
 pub const WINDOW: Vec2 = vec2(1280.0, 720.0);
 
 /// World units per nav cell.
@@ -186,6 +185,15 @@ pub struct Arrow {
     /// Who it hit, found on the tick it lands.
     #[serde(skip)]
     pub hit: Option<Entity>,
+}
+
+impl Arrow {
+    /// One tick of its flight.
+    fn fly(&mut self, t: &mut d2::Transform) {
+        self.tick += 1;
+        let along = f32::from(self.tick) / f32::from(self.flight);
+        t.position = self.from + (self.to - self.from) * along;
+    }
 }
 
 /// A fallen unit, gone after [`CORPSE_TICKS`].
@@ -476,9 +484,8 @@ pub fn world_hash(world: &World) -> u64 {
 
 /// The game in a window: rules, controls and view.
 pub fn build(units: usize, seed: u64) -> Game {
-    Game::new("Legions", WINDOW.x as u32, WINDOW.y as u32)
+    Game::from_project(ponko::project!("assets/legions/project.json"))
         .seed(seed)
-        .app_id(APP_ID)
         .plugin(Legions { units, art: true })
         .plugin(Controls)
         .plugin(View)
@@ -547,7 +554,7 @@ impl Plugin for Recording {
 
 /// Plays `replay` headless; returns the world and its hash.
 pub fn play_replay(replay: &Replay) -> (World, u64) {
-    let world = with_replay(headless(replay.units, replay.seed), replay).run_headless(replay.ticks, |_| {});
+    let world = with_replay(headless(replay.units, replay.seed), replay).run_headless(replay.ticks);
     let hash = world_hash(&world);
     (world, hash)
 }
@@ -588,7 +595,7 @@ pub fn make_map(units: usize, seed: u64) -> (NavGrid, [Rect; 2]) {
     let mut rng = Rng::new(seed);
     let area = scale * scale;
     let mut blob = |nav: &mut NavGrid, cost: u8, radius: f32| {
-        let c = vec2(rng.range(0.0, size.x as f32), rng.range(0.0, size.y as f32));
+        let c = rng.in_rect(Rect::new(0.0, 0.0, size.x as f32, size.y as f32));
         let r = radius * rng.range(0.6, 1.4);
         for y in (c.y - r).max(0.0) as u32..((c.y + r) as u32).min(size.y) {
             for x in (c.x - r).max(0.0) as u32..((c.x + r) as u32).min(size.x) {
@@ -628,7 +635,7 @@ pub fn make_map(units: usize, seed: u64) -> (NavGrid, [Rect; 2]) {
     // If the blobs cut the armies off from each other, dig a road between them.
     let (a, b) = (zones[0].center(), zones[1].center());
     let mut flow = FlowField::new();
-    flow.compute(&nav, &[b]);
+    flow.compute_exact(&nav, &[b]);
     if flow.distance_at(a).is_none() {
         let y = (a.y / CELL) as u32;
         for x in 1..size.x - 1 {
@@ -662,9 +669,6 @@ pub fn formations(units: usize, world: Vec2) -> [Rect; 2] {
 pub fn setup(ctx: &mut Ctx, units: usize, art: Option<Art>) {
     let seed = ctx.random().stream(0).u64();
     let (nav, zones) = make_map(units, seed);
-    ctx.world.reflect::<Unit>();
-    ctx.world.reflect::<Arrow>();
-    ctx.world.reflect::<Corpse>();
     ctx.world.reflect_resource::<Score>();
     let start = [zones[0].center(), zones[1].center()];
     ctx.world.insert_resource(Battle {
@@ -720,7 +724,7 @@ pub fn start_round(ctx: &mut Ctx) {
         while placed < army {
             let (col, row) = (slot / rows, slot % rows);
             slot += 1;
-            let jitter = vec2(rng.range(-0.8, 0.8), rng.range(-0.8, 0.8));
+            let jitter = vec2(rng.around(0.0, 0.8), rng.around(0.0, 0.8));
             let at = vec2(
                 front - forward * (col as f32 + 0.5) * SPACING,
                 zone.min.y + (row as f32 + 0.5) * SPACING,
@@ -819,18 +823,12 @@ pub fn apply(ctx: &mut Ctx, team: Team, order: Order) {
     let b = ctx.world.resource_mut::<Battle>();
     match order {
         Order::Rally { x, y } => {
-            let at = vec2(x, y);
-            if b.nav.walkable(at) {
-                b.stance[team.index()] = Stance::Rally;
-                b.set_goal(team, at);
-            }
+            b.stance[team.index()] = Stance::Rally;
+            b.set_goal(team, vec2(x, y));
         }
         Order::Attack => {
             b.stance[team.index()] = Stance::Attack;
-            let at = center[team.enemy().index()];
-            if b.nav.walkable(at) {
-                b.set_goal(team, at);
-            }
+            b.set_goal(team, center[team.enemy().index()]);
         }
         Order::Hold => b.stance[team.index()] = Stance::Hold,
         Order::Restart => {}
@@ -876,7 +874,7 @@ pub fn flight_ticks(from: Vec2, to: Vec2) -> u16 {
 /// cosine, which differ between platforms' math libraries), so every
 /// platform gets the same bits.
 fn jitter(rng: &mut Rng) -> Vec2 {
-    vec2(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0))
+    vec2(rng.around(0.0, 1.0), rng.around(0.0, 1.0))
 }
 
 /// Every tick, on all cores: each unit finds its target and moves; then
@@ -902,6 +900,11 @@ pub fn fight() -> impl FnMut(&mut Ctx) {
         let (soldier_turn, archer_turn) = (ctx.time.turns(4), ctx.time.turns(8));
         let crowding = ctx.time.sim_tick().is_multiple_of(2);
         if ctx.world.resource::<Score>().outcome.is_some() {
+            // The round is over: nobody strikes, and the last arrows land.
+            ctx.world.query::<&mut Unit>().par_for_each(|unit| unit.act = Act::None);
+            ctx.world
+                .query::<(&mut d2::Transform, &mut Arrow)>()
+                .par_for_each(|(t, arrow)| arrow.fly(t));
             return;
         }
         ctx.world
@@ -999,22 +1002,13 @@ pub fn fight() -> impl FnMut(&mut Ctx) {
                 let slow = b.nav.cell_at(me).and_then(|c| b.nav.cost(c.x, c.y)).unwrap_or(1).max(1) as f32;
                 want = want / slow + unit.push * stats.speed;
                 unit.vel = unit.vel.lerp(want, 0.2) + jitter(&mut rng) * 1.5;
-                // Slide along walls instead of walking into them.
-                let next = me + unit.vel * dt;
-                if b.nav.walkable(next) {
-                    t.position = next;
-                } else if b.nav.walkable(vec2(next.x, me.y)) {
-                    t.position.x = next.x;
-                } else if b.nav.walkable(vec2(me.x, next.y)) {
-                    t.position.y = next.y;
-                }
+                // Along walls instead of into them.
+                t.position = b.nav.slide(me, me + unit.vel * dt);
             });
         ctx.world
             .query::<(&mut d2::Transform, &mut Arrow)>()
             .par_for_each(|(t, arrow)| {
-                arrow.tick += 1;
-                let along = f32::from(arrow.tick) / f32::from(arrow.flight);
-                t.position = arrow.from + (arrow.to - arrow.from) * along;
+                arrow.fly(t);
                 if arrow.tick >= arrow.flight {
                     arrow.hit = far[arrow.team.enemy().index()]
                         .nearest(arrow.to, ARROW_SPLASH, |_| true)

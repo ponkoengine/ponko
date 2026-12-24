@@ -47,7 +47,7 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 #[test]
 fn a_settled_planet_updates_without_allocating() {
-    Game::new("allocations", 1280, 720).run_headless(0, |ctx| {
+    Game::new("allocations", 1280, 720).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let desc = PlanetDesc::new(1_000_000.0).with_resolution(17).with_levels(10);
         let mut planet = Planet::new(desc, material, |patch: &PlanetPatch, out: &mut PatchSamples| {

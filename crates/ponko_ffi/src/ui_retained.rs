@@ -3,7 +3,7 @@
 //! Build a tree once with `ponko_ctx_ui_add_*`, give roots to
 //! `ponko_ctx_ui_push_screen_with_mode`, and change text, values and styles later. The
 //! engine lays the tree out and handles input before your systems run; read
-//! what happened with `ponko_ctx_ui_next_event`, one event at a time, so no
+//! what happened with `ponko_ctx_ui_next_event_ex`, one event at a time, so no
 //! callback borrows your game state. Nodes are named by `uint64_t` ids that are
 //! never reused: ids of removed nodes fail with `PONKO_NOT_FOUND`.
 //!
@@ -25,6 +25,7 @@ use ponko::ui::UiEvent;
 use ponko::ui::UiId;
 use ponko::ui::UiLayout;
 use ponko::ui::UiPaint;
+use ponko::ui::UiPin;
 use ponko::ui::UiTheme;
 use ponko::ui::UiWidget;
 use ponko::ui::unstable_taffy::{
@@ -39,7 +40,7 @@ use ponko::{
 };
 
 use crate::ctx::{ctx_access, out, text};
-use crate::media::{font_from_c, font_to_c};
+use crate::media::{PonkoTextEdges, edges_from_c, edges_to_c, font_from_c, font_to_c};
 use crate::types::{PonkoColor, PonkoRect, PonkoTexture, PonkoVec2, texture_from_c, texture_to_c, to_c};
 use crate::{Failure, PonkoCtx, PonkoFont, PonkoStatus, boundary, error, invalid};
 
@@ -294,7 +295,7 @@ pub enum PonkoUiTextAlign {
 }
 const TEXT_ALIGNS: [TextAlign; 3] = [TextAlign::Start, TextAlign::Center, TextAlign::End];
 
-/// Which kind of event a `PonkoUiEvent` is.
+/// Which kind of event a `PonkoUiEventEx` is.
 /// ```
 /// assert_eq!(ponko_ffi::PonkoUiEventKind::PONKO_UI_EVENT_SCREEN_POPPED as u32, 3);
 /// ```
@@ -326,6 +327,10 @@ pub enum PonkoUiEventKind {
     /// `ponko_ctx_ui_animate`, `ponko_ctx_ui_play`). Only
     /// `ponko_ctx_ui_next_event_ex` reports it.
     PONKO_UI_EVENT_ANIMATION_DONE,
+    /// A link in a rich text was clicked (`id` is the node; the link's index
+    /// is in `PonkoUiEventEx::index`, its target from `ponko_ctx_ui_link`).
+    /// Only `ponko_ctx_ui_next_event_ex` reports it.
+    PONKO_UI_EVENT_LINK_CLICKED,
 }
 
 /// A layout length. `kind` is a `PonkoUiLengthKind`.
@@ -533,6 +538,51 @@ pub struct PonkoUiLayout {
     pub grid_row_name_count: usize,
     /// Optional area name for all four placement edges. Null leaves numeric placement.
     pub grid_area: *const c_char,
+    /// A `PonkoUiPin`: out of the flow, at one place of its parent, inside the
+    /// parent's padding. Default none.
+    pub pin: u32,
+    /// How far right and down of its pin it is. Alone it pins to the top left.
+    pub offset: PonkoVec2,
+    /// As wide as the parent lets it: in a row, the room its neighbours leave.
+    pub fill_width: bool,
+    /// As high as the parent lets it: in a column, the room its neighbours leave.
+    pub fill_height: bool,
+    /// A pinned node or a screen's root goes to the edges of the window, also
+    /// under a phone's notch; what is in it stays clear of that.
+    pub bleed: bool,
+    /// Whether left and right change places in a language written from right
+    /// to left. Default true.
+    pub mirrored: bool,
+}
+
+/// Where a node is pinned in its parent (Rust `UiPin`).
+/// ```
+/// assert_eq!(ponko_ffi::PonkoUiPin::PONKO_UI_PIN_BOTTOM_RIGHT as u32, 9);
+/// ```
+#[allow(non_camel_case_types)] // C names
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PonkoUiPin {
+    /// Not pinned.
+    PONKO_UI_PIN_NONE = 0,
+    /// The top left corner.
+    PONKO_UI_PIN_TOP_LEFT,
+    /// The middle of the top side.
+    PONKO_UI_PIN_TOP,
+    /// The top right corner.
+    PONKO_UI_PIN_TOP_RIGHT,
+    /// The middle of the left side.
+    PONKO_UI_PIN_LEFT,
+    /// The middle.
+    PONKO_UI_PIN_CENTER,
+    /// The middle of the right side.
+    PONKO_UI_PIN_RIGHT,
+    /// The bottom left corner.
+    PONKO_UI_PIN_BOTTOM_LEFT,
+    /// The middle of the bottom side.
+    PONKO_UI_PIN_BOTTOM,
+    /// The bottom right corner.
+    PONKO_UI_PIN_BOTTOM_RIGHT,
 }
 
 /// A node's looks, independent of layout (Rust `UiPaint`).
@@ -551,8 +601,10 @@ pub struct PonkoUiPaint {
     pub pressed: PonkoColor,
     /// Background while disabled.
     pub disabled: PonkoColor,
-    /// Border and focus-ring color.
+    /// Border color.
     pub border: PonkoColor,
+    /// Focus ring, a slider's fill and a toggle's tick.
+    pub accent: PonkoColor,
     /// Border thickness in logical units.
     pub border_width: f32,
     /// Text and image tint.
@@ -571,23 +623,22 @@ pub struct PonkoUiPaint {
     pub texture: PonkoTexture,
     /// Source border in pixels for nine-slice drawing; 0 stretches the image.
     pub slice: f32,
+    /// The image, or with a `slice` what is between its corners, repeats
+    /// instead of being stretched.
+    pub tiled: bool,
+    /// Show the node, and everything in it, only inside `mask`.
+    pub has_mask: bool,
+    /// A picture laid over the whole node: where it is see-through, so is
+    /// the node. Ignored unless `has_mask`.
+    pub mask: PonkoTexture,
+    /// How round the corners are, clockwise from the top left; below zero
+    /// takes the theme's radius.
+    pub radius: [f32; 4],
+    /// Its text's outline, shadow and halo.
+    pub edges: PonkoTextEdges,
 }
 
-/// One thing that happened, from `ponko_ctx_ui_next_event`.
-/// ```
-/// let e = ponko_ffi::PonkoUiEvent { kind: ponko_ffi::PonkoUiEventKind::PONKO_UI_EVENT_CLICKED, id: 3 };
-/// assert_eq!(e.id, 3);
-/// ```
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PonkoUiEvent {
-    /// What happened.
-    pub kind: PonkoUiEventKind,
-    /// The node it happened to (the root, for a popped screen).
-    pub id: u64,
-}
-
-/// One frame of input in logical window coordinates, for `ponko_ctx_ui_frame`.
+/// One frame of input in logical window coordinates, for `ponko_ctx_ui_frame_ex`.
 /// Start from `ponko_ui_input_default()`.
 /// ```
 /// let i = ponko_ffi::ponko_ui_input_default();
@@ -714,6 +765,12 @@ pub extern "C" fn ponko_ui_layout_default() -> PonkoUiLayout {
         grid_row_names: std::ptr::null(),
         grid_row_name_count: 0,
         grid_area: std::ptr::null(),
+        pin: 0,
+        offset: PonkoVec2 { x: 0.0, y: 0.0 },
+        fill_width: false,
+        fill_height: false,
+        bleed: false,
+        mirrored: true,
     }
 }
 
@@ -1150,36 +1207,67 @@ unsafe fn layout_style(l: &PonkoUiLayout) -> Result<Style, Failure> {
     Ok(style)
 }
 
-/// The style for an optional C layout (null is the default).
+/// Every pin in C's order, from 1.
+const PINS: [UiPin; 9] = [
+    UiPin::TopLeft,
+    UiPin::Top,
+    UiPin::TopRight,
+    UiPin::Left,
+    UiPin::Center,
+    UiPin::Right,
+    UiPin::BottomLeft,
+    UiPin::Bottom,
+    UiPin::BottomRight,
+];
+
+/// The layout for an optional C layout (null is the default).
 ///
 /// # Safety
 /// `layout` is null or a readable layout whose arrays and UTF-8 string pointers are valid.
-pub(crate) unsafe fn style_or_default(layout: *const PonkoUiLayout) -> Result<Style, Failure> {
+pub(crate) unsafe fn layout_or_default(layout: *const PonkoUiLayout) -> Result<UiLayout, Failure> {
     // SAFETY: caller contract.
-    match unsafe { layout.as_ref() } {
-        Some(layout) => unsafe { layout_style(layout) },
-        None => Ok(UiLayout::auto().into_unstable_style()),
+    let Some(l) = (unsafe { layout.as_ref() }) else {
+        return Ok(UiLayout::auto());
+    };
+    // SAFETY: caller contract.
+    let mut layout = UiLayout::unstable_custom(unsafe { layout_style(l)? });
+    if l.pin != 0 {
+        layout = layout.pin(pick(&PINS, l.pin - 1, "unknown PonkoUiPin")?);
     }
+    let (x, y) = (l.offset.x, l.offset.y);
+    if !(x.is_finite() && y.is_finite()) {
+        return Err(invalid("a layout's offset must be finite"));
+    }
+    if (x, y) != (0.0, 0.0) {
+        layout = layout.offset(x, y);
+    }
+    if l.fill_width {
+        layout = layout.fill_width();
+    }
+    if l.fill_height {
+        layout = layout.fill_height();
+    }
+    Ok(layout.bleed(l.bleed).mirrored(l.mirrored))
 }
 
 fn paint_to_c(p: &UiPaint) -> PonkoUiPaint {
-    let (has_texture, texture) = match p.texture {
-        Some(t) => (true, texture_to_c(t)),
-        None => (
-            false,
-            PonkoTexture {
-                id: 0,
-                width: 0,
-                height: 0,
-            },
-        ),
+    let texture_or_none = |t: Option<ponko::prelude::Texture>| {
+        let none = PonkoTexture {
+            id: 0,
+            width: 0,
+            height: 0,
+        };
+        (t.is_some(), t.map_or(none, texture_to_c))
     };
+    let (has_texture, texture) = texture_or_none(p.texture.map(|image| image.texture));
+    let (has_mask, mask) = texture_or_none(p.mask);
     PonkoUiPaint {
         background: to_c(p.background),
         hover: to_c(p.hover),
         pressed: to_c(p.pressed),
         disabled: to_c(p.disabled),
         border: to_c(p.border),
+        accent: to_c(p.accent),
         border_width: p.border_width,
         color: to_c(p.color),
         font: font_to_c(p.font),
@@ -1189,6 +1277,13 @@ fn paint_to_c(p: &UiPaint) -> PonkoUiPaint {
         has_texture,
         texture,
         slice: p.slice,
+        tiled: p.tiled,
+        has_mask,
+        mask,
+        radius: p
+            .radius
+            .map_or([-1.0; 4], |r| [r.top_left, r.top_right, r.bottom_right, r.bottom_left]),
+        edges: edges_to_c(p.text_outline, p.text_shadow, p.text_halo),
     }
 }
 
@@ -1197,21 +1292,37 @@ fn paint_from_c(p: &PonkoUiPaint) -> Result<UiPaint, Failure> {
     if border_width < 0.0 || font_size < 0.0 || slice < 0.0 {
         return Err(invalid("UI border width, font size and slice must not be negative"));
     }
+    let (text_outline, text_shadow, text_halo) = edges_from_c(&p.edges)?;
     Ok(UiPaint {
         background: to_c(p.background),
         hover: to_c(p.hover),
         pressed: to_c(p.pressed),
         disabled: to_c(p.disabled),
         border: to_c(p.border),
+        accent: to_c(p.accent),
         border_width,
         color: to_c(p.color),
         font: font_from_c(p.font),
         font_size,
         wrap: p.wrap,
         align: pick(&TEXT_ALIGNS, p.align, "unknown UI text alignment")?,
-        texture: p.has_texture.then(|| texture_from_c(p.texture)),
+        texture: p.has_texture.then(|| texture_from_c(p.texture).into()),
         slice,
+        tiled: p.tiled,
+        mask: p.has_mask.then(|| texture_from_c(p.mask)),
+        radius: corners_from_c(p.radius)?,
+        text_outline,
+        text_shadow,
+        text_halo,
     })
+}
+
+/// The corners of a paint: any below zero, the theme's.
+fn corners_from_c(radius: [f32; 4]) -> Result<Option<ponko::ui::UiCorners>, Failure> {
+    for r in radius {
+        num(r)?;
+    }
+    Ok(radius.iter().all(|&r| r >= 0.0).then(|| radius.into()))
 }
 
 /// A string argument where null means empty.
@@ -1238,7 +1349,7 @@ pub(crate) fn existing(ui: &Ui, id: u64) -> Result<UiId, Failure> {
 
 /// Fails for a font the engine doesn't know (or that was freed), which
 /// would otherwise be laid out in the built-in font without a word.
-fn check_font(c: &mut ponko::prelude::Ctx, font: ponko::prelude::Font) -> Result<(), Failure> {
+pub(crate) fn check_font(c: &mut ponko::prelude::Ctx, font: ponko::prelude::Font) -> Result<(), Failure> {
     if c.gfx.is_live(font) {
         Ok(())
     } else {
@@ -1306,14 +1417,14 @@ pub(crate) unsafe fn add(
         return Err(invalid("output is null"));
     }
     // SAFETY: forwarded caller contract.
-    let style = unsafe { style_or_default(layout)? };
+    let layout = unsafe { layout_or_default(layout)? };
     // SAFETY: as above.
     unsafe {
         with_ui(ctx, target, |ui| {
             let parent = (parent != PONKO_UI_NONE).then(|| existing(ui, parent)).transpose()?;
             let id = match parent {
-                Some(parent) => ui.add_child(parent, widget, UiLayout::unstable_custom(style)),
-                None => ui.add(widget, UiLayout::unstable_custom(style)),
+                Some(parent) => ui.add_child(parent, widget, layout),
+                None => ui.add(widget, layout),
             };
             ui.set_text(id, start.text);
             if let Some(paint) = start.paint {
@@ -1440,7 +1551,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_add_image(
     // Like the Rust API, an image has no background of its own.
     let paint = UiPaint {
         background: Color::rgba(0.0, 0.0, 0.0, 0.0),
-        texture: Some(texture_from_c(texture)),
+        texture: Some(texture_from_c(texture).into()),
         ..UiPaint::default()
     };
     // SAFETY: forwarded caller contract.
@@ -1609,10 +1720,10 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_layout(
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
-        let style = style_or_default(layout)?;
+        let layout = layout_or_default(layout)?;
         with_ui(ctx, target, |ui| {
             let id = existing(ui, id)?;
-            ui.set_layout(id, UiLayout::unstable_custom(style));
+            ui.set_layout(id, layout);
             Ok(())
         })
     })
@@ -1628,13 +1739,11 @@ unsafe fn update_style(
     unsafe {
         with_ui(ctx, target, |ui| {
             let id = existing(ui, id)?;
-            let mut style = ui
-                .node_layout(id)
-                .ok_or_else(|| invalid("UI node has no style"))?
-                .into_unstable_style();
-            f(&mut style)?;
-            prepare_grid_names(&mut style);
-            ui.set_layout(id, UiLayout::unstable_custom(style));
+            let mut layout = ui.node_layout(id).ok_or_else(|| invalid("UI node has no style"))?;
+            let style = layout.unstable_style_mut();
+            f(style)?;
+            prepare_grid_names(style);
+            ui.set_layout(id, layout);
             Ok(())
         })
     }
@@ -1818,7 +1927,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_paint(
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
-        let paint = match paint.as_ref() {
+        let mut paint = match paint.as_ref() {
             Some(paint) => paint_from_c(paint)?,
             None => UiPaint::default(),
         };
@@ -1826,6 +1935,14 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_paint(
             check_font(c, paint.font)?;
             let ui = ui_of(c, target)?;
             let id = existing(ui, id)?;
+            // The C paint doesn't say which part of the picture is shown: the
+            // same picture stays cut as it is.
+            let now = ui.paint(id).and_then(|now| now.texture);
+            if let (Some(now), Some(new)) = (now, &mut paint.texture)
+                && now.texture == new.texture
+            {
+                *new = now;
+            }
             ui.set_paint(id, paint);
             Ok(())
         })
@@ -2115,31 +2232,6 @@ pub unsafe extern "C" fn ponko_ctx_ui_push_screen_with_mode(
     unsafe { push_screen(ctx, target, root, screen_mode(mode)) }
 }
 
-/// Deprecated: use `ponko_ctx_ui_push_screen_with_mode`, which names the
-/// mode. `modal` true is `PONKO_UI_SCREEN_MODE_MODAL`, false
-/// `PONKO_UI_SCREEN_MODE_MODELESS`. It stays in ABI 2 and behaves the same,
-/// because ABI 2 never removes a function; ABI 3 removes it (STABILITY.md,
-/// "Planned for ABI 3"). The C++ wrapper's `bool` overload of `push_screen`
-/// that called it was removed in 0.3.0.
-/// ```
-/// # #![allow(deprecated)]
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_push_screen(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, true) } as u32, 1);
-/// ```
-/// # Safety
-/// `ctx` null or live.
-#[deprecated(note = "use ponko_ctx_ui_push_screen_with_mode; ABI 3 removes ponko_ctx_ui_push_screen")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_ui_push_screen(
-    ctx: *mut PonkoCtx,
-    target: u64,
-    root: u64,
-    modal: bool,
-) -> PonkoStatus {
-    let mode = if modal { ScreenMode::Modal } else { ScreenMode::Modeless };
-    // SAFETY: forwarded caller contract.
-    unsafe { push_screen(ctx, target, root, Some(mode)) }
-}
-
 /// Pops the top screen and writes its root to `out_root` (`PONKO_UI_NONE`
 /// when the stack was empty). The nodes stay, so it can be pushed again. The
 /// previous screen's focus comes back.
@@ -2295,46 +2387,6 @@ pub unsafe extern "C" fn ponko_ctx_ui_wants_keyboard(ctx: *mut PonkoCtx, out_wan
 
 // ---- events and frames -------------------------------------------------------
 
-/// Takes the oldest queued event into `out_event`, or fails with
-/// `PONKO_NOT_FOUND` when none are left. Unread events expire at the next UI
-/// frame, so drain them every frame. Removing a node drops its events.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_next_event(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, &mut ponko_ffi::PonkoUiEvent { kind: Default::default(), id: 0 }) } as u32, 1);
-/// ```
-/// # Safety
-/// `ctx` null or live; `out_event` writable.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_ui_next_event_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_ui_next_event(
-    ctx: *mut PonkoCtx,
-    target: u64,
-    out_event: *mut PonkoUiEvent,
-) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        if out_event.is_null() {
-            return Err(invalid("output is null"));
-        }
-        with_ui(ctx, target, |ui| {
-            // Events this ABI 2 call has no kind for are skipped (the widget
-            // set's are read with `ponko_ctx_ui_next_event_ex`).
-            let (kind, id) = loop {
-                let Some(event) = ui.next_event() else {
-                    return Err(error(PonkoStatus::PONKO_NOT_FOUND, "no UI events left"));
-                };
-                break match event {
-                    UiEvent::Clicked(id) => (PonkoUiEventKind::PONKO_UI_EVENT_CLICKED, id),
-                    UiEvent::Changed(id) => (PonkoUiEventKind::PONKO_UI_EVENT_CHANGED, id),
-                    UiEvent::Submitted(id) => (PonkoUiEventKind::PONKO_UI_EVENT_SUBMITTED, id),
-                    UiEvent::ScreenPopped(id) => (PonkoUiEventKind::PONKO_UI_EVENT_SCREEN_POPPED, id),
-                    _ => continue,
-                };
-            };
-            out(out_event, PonkoUiEvent { kind, id: id.bits() })
-        })
-    })
-}
-
 /// Lays the tree out for a window of `viewport` logical units, without
 /// processing input. The engine does this every frame; call it to read fresh
 /// rectangles right after changing the tree.
@@ -2349,37 +2401,6 @@ pub unsafe extern "C" fn ponko_ctx_ui_layout(ctx: *mut PonkoCtx, target: u64, vi
     boundary(|| unsafe {
         with_ui(ctx, target, |ui| {
             ui.layout(to_c(viewport));
-            Ok(())
-        })
-    })
-}
-
-/// Lays the tree out and handles one frame of `input` (null for none): focus,
-/// clicks, text editing, scrolling and the screen stack. The engine already does
-/// this every frame from the real mouse and keyboard, and it starts a new frame
-/// by dropping unread events. Call it yourself to drive the UI in headless
-/// tests or from a custom host.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_frame(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, Default::default(), std::ptr::null()) } as u32, 1);
-/// ```
-/// # Safety
-/// `ctx` null or live; `input` null or readable, its `text` null or NUL-terminated.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_ui_frame_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_ui_frame(
-    ctx: *mut PonkoCtx,
-    target: u64,
-    viewport: PonkoVec2,
-    input: *const PonkoUiInput,
-) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        let input = match input.as_ref() {
-            Some(i) => ui_input_from_c(i)?,
-            None => ponko::ui::UiInput::default(),
-        };
-        with_ui(ctx, target, |ui| {
-            ui.frame(to_c(viewport), &input);
             Ok(())
         })
     })
@@ -2573,7 +2594,7 @@ pub extern "C" fn ponko_ui_layout_centered(width: f32, height: f32) -> PonkoUiLa
 /// The colors and text defaults of a UI tree (Rust `UiTheme`). Every new
 /// node takes its paint from it; paint set on a node overrides it. The screen
 /// UI's immediate widgets (`ponko_ctx_ui_style`) follow it too. Start from
-/// `ponko_ui_theme_default()` or `ponko_ctx_ui_theme`.
+/// `ponko_ui_theme_default()` or `ponko_ctx_ui_theme_ex`.
 /// ```
 /// let t = ponko_ffi::ponko_ui_theme_default();
 /// assert!(t.title_size > t.text_size);
@@ -2591,8 +2612,10 @@ pub struct PonkoUiTheme {
     pub pressed: PonkoColor,
     /// Background while disabled.
     pub disabled: PonkoColor,
-    /// Borders, focus ring, slider fill, checked toggles.
+    /// Focus ring, slider fill, checked toggles, the main button.
     pub accent: PonkoColor,
+    /// The line around controls and pop-ups.
+    pub border: PonkoColor,
     /// Text.
     pub text: PonkoColor,
     /// Text of titles (`ponko_ctx_ui_add_title`).
@@ -2605,6 +2628,8 @@ pub struct PonkoUiTheme {
     pub title_size: f32,
     /// Border thickness of controls in logical units.
     pub border_width: f32,
+    /// The outline, shadow and halo of every text.
+    pub edges: PonkoTextEdges,
 }
 
 pub(crate) fn theme_to_c(t: &UiTheme) -> PonkoUiTheme {
@@ -2615,12 +2640,14 @@ pub(crate) fn theme_to_c(t: &UiTheme) -> PonkoUiTheme {
         pressed: to_c(t.pressed),
         disabled: to_c(t.disabled),
         accent: to_c(t.accent),
+        border: to_c(t.border),
         text: to_c(t.text),
         title: to_c(t.title),
         font: font_to_c(t.font),
         text_size: t.text_size,
         title_size: t.title_size,
         border_width: t.border_width,
+        edges: edges_to_c(t.text_outline, t.text_shadow, t.text_halo),
     }
 }
 
@@ -2631,6 +2658,7 @@ pub(crate) fn theme_from_c(t: &PonkoUiTheme, base: &UiTheme) -> Result<UiTheme, 
     if text_size < 0.0 || title_size < 0.0 || border_width < 0.0 {
         return Err(invalid("UI text sizes and border width must not be negative"));
     }
+    let (text_outline, text_shadow, text_halo) = edges_from_c(&t.edges)?;
     Ok(UiTheme {
         panel: to_c(t.panel),
         control: to_c(t.control),
@@ -2638,12 +2666,16 @@ pub(crate) fn theme_from_c(t: &PonkoUiTheme, base: &UiTheme) -> Result<UiTheme, 
         pressed: to_c(t.pressed),
         disabled: to_c(t.disabled),
         accent: to_c(t.accent),
+        border: to_c(t.border),
         text: to_c(t.text),
         title: to_c(t.title),
         font: font_from_c(t.font),
         text_size,
         title_size,
         border_width,
+        text_outline,
+        text_shadow,
+        text_halo,
         ..*base
     })
 }
@@ -2655,55 +2687,6 @@ pub(crate) fn theme_from_c(t: &PonkoUiTheme, base: &UiTheme) -> Result<UiTheme, 
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_ui_theme_default() -> PonkoUiTheme {
     theme_to_c(&UiTheme::default())
-}
-
-/// Writes the theme of a UI to `out_theme`.
-/// ```
-/// let mut t = ponko_ffi::ponko_ui_theme_default();
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_theme(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, &mut t) } as u32, 1);
-/// ```
-/// # Safety
-/// `ctx` null or live; `out_theme` writable.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_ui_theme_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_ui_theme(
-    ctx: *mut PonkoCtx,
-    target: u64,
-    out_theme: *mut PonkoUiTheme,
-) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { with_ui(ctx, target, |ui| out(out_theme, theme_to_c(ui.theme()))) })
-}
-
-/// Replaces the theme of a UI. New nodes take their paint from it; existing
-/// nodes follow it in every paint field still equal to the old theme's value
-/// and keep the fields set on them. On the screen's UI the immediate widgets'
-/// style follows the same way. Fonts must come from `ponko_ctx_load_font`.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_theme(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, std::ptr::null()) } as u32, 1);
-/// ```
-/// # Safety
-/// `ctx` null or live; `theme` readable.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_ui_set_theme_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_ui_set_theme(
-    ctx: *mut PonkoCtx,
-    target: u64,
-    theme: *const PonkoUiTheme,
-) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        let Some(theme) = theme.as_ref() else {
-            return Err(invalid("theme is null"));
-        };
-        ctx_access(ctx, |c| {
-            let base = *ui_of(c, target)?.theme();
-            let theme = theme_from_c(theme, &base)?;
-            check_font(c, theme.font)?;
-            ui_of(c, target)?.set_theme(theme);
-            Ok(())
-        })
-    })
 }
 
 /// Writes a node's resolved paint (its theme's paint plus what was set on
@@ -2754,19 +2737,13 @@ pub unsafe extern "C" fn ponko_ctx_ui_add_title(
         if out_id.is_null() {
             return Err(invalid("output is null"));
         }
-        let (text, style) = (optional_text(text)?, style_or_default(layout)?);
+        let (text, layout) = (optional_text(text)?, layout_or_default(layout)?);
         with_ui(ctx, target, |ui| {
             if parent == PONKO_UI_NONE {
                 return Err(invalid("a title needs a parent"));
             }
             let parent = existing(ui, parent)?;
-            out(
-                out_id,
-                ui.title(parent, text)
-                    .layout(UiLayout::unstable_custom(style))
-                    .id()
-                    .bits(),
-            )
+            out(out_id, ui.title(parent, text).layout(layout).id().bits())
         })
     })
 }
@@ -2880,7 +2857,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_name(
 /// Takes the queued events and writes the node of the last click among them
 /// to `out_id`, or `PONKO_UI_NONE` without one (Rust `Ui::take_click`). For
 /// screens that react only to clicks: the other events are dropped, so use
-/// `ponko_ctx_ui_next_event` on a screen whose inputs matter.
+/// `ponko_ctx_ui_next_event_ex` on a screen whose inputs matter.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_take_click(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, &mut 0) } as u32, 1);
 /// ```
@@ -2944,8 +2921,8 @@ mod tests {
         let style = unsafe { layout_style(&ponko_ui_layout_default()) }.ok().unwrap();
         assert_eq!(style, UiLayout::auto().into_unstable_style());
         // SAFETY: null selects the default style.
-        let implicit = unsafe { style_or_default(std::ptr::null()) }.ok().unwrap();
-        assert_eq!(implicit, style);
+        let implicit = unsafe { layout_or_default(std::ptr::null()) }.ok().unwrap();
+        assert_eq!(implicit.into_unstable_style(), style);
     }
 
     #[test]

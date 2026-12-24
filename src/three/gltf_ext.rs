@@ -14,10 +14,14 @@
 //! transmission, lights and cameras.
 
 use super::OrmMaps;
+use crate::import::ModelSettings;
 use glam::{Mat4, Vec2, Vec3};
 use serde_json::Value;
+use std::sync::Arc;
 
+use super::model_light::{compose, transform_of, unlimited_range};
 use super::{MAP_KINDS, MaterialLayers, PointLight3D, SpotLight3D, Transform3D};
+use super::{ModelLight, ModelLightKind};
 use crate::color::Color;
 
 /// Whether this build decompresses meshopt views (the C++ decoder isn't
@@ -89,12 +93,16 @@ fn ignored_because(extension: &str) -> &'static str {
 }
 
 /// Says `message` where a developer sees it: stderr, or the browser's
-/// console on the web (stderr goes nowhere there).
+/// console on the web (stderr goes nowhere there). Once: a file is read again
+/// for its meshes, its skeleton and its clips.
 pub(super) fn warn(message: &str) {
-    #[cfg(target_arch = "wasm32")]
-    web_sys::console::warn_1(&wasm_bindgen::JsValue::from_str(&format!("ponko: {message}")));
-    #[cfg(not(target_arch = "wasm32"))]
-    eprintln!("ponko: {message}");
+    static SAID: std::sync::Mutex<std::collections::BTreeSet<String>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let mut said = SAID.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !said.insert(message.to_string()) {
+        return;
+    }
+    ponko_base::say!(Warn, "{message}");
 }
 
 /// A file ready to read: its document, its buffers (meshopt views
@@ -115,6 +123,8 @@ pub(super) struct Prepared {
     /// (the `gltf` crate refuses them).
     pub pointers: Vec<PointerChannel>,
     pub warnings: Vec<String>,
+    /// What is said of the model.
+    pub settings: Arc<ModelSettings>,
 }
 
 /// The extension objects of `value` (`value.extensions.<name>`).
@@ -135,8 +145,9 @@ pub(super) fn prepare(
     name: &str,
     bytes: &[u8],
     fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
+    settings: &Arc<ModelSettings>,
 ) -> Result<Prepared, String> {
-    let mut start = Start::new(name, bytes)?;
+    let mut start = Start::new(name, bytes, settings)?;
     while !start.next_buffer(name, fetch, usize::MAX)? {}
     start.finish(name)
 }
@@ -152,11 +163,12 @@ pub(super) struct Start {
     buffers: Vec<Vec<u8>>,
     /// The inline buffer being decoded: where its text is up to.
     inline: Option<(usize, super::gltf::Base64)>,
+    settings: Arc<ModelSettings>,
 }
 
 impl Start {
     /// Splits a GLB, parses the JSON and checks its extensions.
-    pub(super) fn new(name: &str, bytes: &[u8]) -> Result<Self, String> {
+    pub(super) fn new(name: &str, bytes: &[u8], settings: &Arc<ModelSettings>) -> Result<Self, String> {
         let (json, blob) = if bytes.starts_with(b"glTF") {
             let glb = gltf::Glb::from_slice(bytes).map_err(|e| format!("{name}: not a glTF file: {e}"))?;
             (glb.json.into_owned(), glb.bin.map(std::borrow::Cow::into_owned))
@@ -219,6 +231,7 @@ impl Start {
             warnings,
             buffers: Vec::new(),
             inline: None,
+            settings: Arc::clone(settings),
         })
     }
 
@@ -276,6 +289,7 @@ impl Start {
             mut json,
             mut buffers,
             mut warnings,
+            settings,
             ..
         } = self;
         decompress_views(name, &mut json, &mut buffers)?;
@@ -295,6 +309,8 @@ impl Start {
                  transforms aren't readable (a sparse accessor, or a type the extension doesn't allow)"
             ));
         }
+        super::gltf_import::pick(name, &mut json)?;
+        warnings.append(&mut super::gltf_import::place(name, &mut json, &mut buffers, &settings));
         let pointers = pointer_channels(&json);
         drop_channels_without_nodes(&mut json);
 
@@ -313,6 +329,7 @@ impl Start {
             dequantize,
             pointers,
             warnings,
+            settings,
         })
     }
 }
@@ -1300,11 +1317,12 @@ fn mapping_of(info: &Value) -> UvMapping {
         if let Some(s) = t["texCoord"].as_u64() {
             set = s as u32;
         }
-        super::TextureTransform {
+        literal!(super::TextureTransform {
             offset: vec2_of(&t["offset"]).unwrap_or(Vec2::ZERO),
             rotation: t["rotation"].as_f64().unwrap_or(0.0) as f32,
             scale: vec2_of(&t["scale"]).unwrap_or(Vec2::ONE),
-        }
+            ..Default::default()
+        })
     });
     UvMapping { set, transform }
 }
@@ -1376,7 +1394,7 @@ fn linear_rgb(e: Option<&Value>, field: &str, otherwise: [f32; 3]) -> Color {
             .map_or(otherwise[i], |c| c as f32)
             .max(0.0)
     };
-    let srgb = super::gltf::to_srgb;
+    let srgb = super::to_srgb;
     Color::rgb(srgb(c(0)), srgb(c(1)), srgb(c(2)))
 }
 
@@ -1438,7 +1456,7 @@ fn transmission_of(material: &Value) -> super::Transmission {
     let volume_scatter = ext("KHR_materials_volume_scatter");
     let scatter_settings = scatter.or(volume_scatter);
     let nonnegative = |value: f32| value.clamp(0.0, f32::MAX);
-    super::Transmission {
+    literal!(super::Transmission {
         factor: unit(number(transmission, "transmissionFactor", 0.0)),
         thickness: nonnegative(number(volume, "thicknessFactor", 0.0)),
         attenuation_distance: number(volume, "attenuationDistance", f32::INFINITY).max(f32::MIN_POSITIVE),
@@ -1458,7 +1476,7 @@ fn transmission_of(material: &Value) -> super::Transmission {
         },
         scatter_anisotropy: number(scatter_settings, "scatterAnisotropy", 0.0).clamp(-1.0, 1.0),
         ..super::Transmission::NONE
-    }
+    })
 }
 
 /// Reads material `index`'s extensions and reports maps that must use
@@ -1576,165 +1594,6 @@ pub(super) fn visible(json: &Value, node: usize) -> bool {
     extension(&json["nodes"][node], "KHR_node_visibility").and_then(|v| v["visible"].as_bool()) != Some(false)
 }
 
-/// The light a file's punctual light gives at a distance where ponko's
-/// lights stop when the file says no range: its range is where its
-/// intensity over distance squared falls to this.
-const UNLIMITED_RANGE_CUTOFF: f32 = 0.01;
-
-/// Where a local light of `intensity` with no range in its file stops.
-fn unlimited_range(intensity: f32) -> f32 {
-    (intensity / UNLIMITED_RANGE_CUTOFF).sqrt()
-}
-
-/// The range of a local light of `intensity` (engine units) placed with
-/// [`ModelLight::place_exposed`]'s `scale`. A range the file gave stays.
-/// One the loader derived (the file gave none) grows to where the exposed
-/// light falls to the same cutoff, never below the loaded one.
-fn exposed_range(range: f32, intensity: f32, scale: f32) -> f32 {
-    if range.to_bits() == unlimited_range(intensity).to_bits() {
-        range.max(unlimited_range(intensity * scale))
-    } else {
-        range
-    }
-}
-
-/// What a glTF file's light is.
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
-pub enum ModelLightKind {
-    /// A point light (`KHR_lights_punctual`'s `point`).
-    Point(PointLight3D),
-    /// A spot light (`spot`), shining along the light's -Z.
-    Spot(SpotLight3D),
-    /// A directional light (`directional`), shining along the light's -Z:
-    /// the scene's sun, set on [`Lighting`](crate::render::Lighting).
-    Sun {
-        /// sRGB color.
-        color: Color,
-        /// Illuminance in lux, before exposure.
-        intensity: f32,
-    },
-}
-
-/// A light placed in a glTF file (`KHR_lights_punctual`), from
-/// [`Graphics::load_lights`](crate::gfx::Graphics::load_lights).
-///
-/// Point and spot intensities are the file's candela divided by
-/// [`CANDELA_PER_UNIT`](Self::CANDELA_PER_UNIT), as Blender converts its
-/// watts; a light the file gives no range reaches where it has faded to
-/// almost nothing. Lights don't cast shadows unless you turn that on.
-///
-/// ```
-/// # use ponko::prelude::*;
-/// use ponko::render::{ModelLight, ModelLightKind};
-/// let lamp = ModelLight {
-///     name: "lamp".into(),
-///     transform: ponko::d3::Transform::at(vec3(0.0, 2.0, 0.0)),
-///     kind: ModelLightKind::Point(ponko::d3::PointLight::default()),
-///     joint: None,
-/// };
-/// let mut world = World::new();
-/// let house = ponko::d3::Transform::at(vec3(10.0, 0.0, 0.0));
-/// let light = lamp.spawn(&mut world, &house).unwrap();
-/// let placed = world.get::<ponko::d3::Transform>(light).unwrap();
-/// assert_eq!(placed.position, vec3(10.0, 2.0, 0.0));
-/// ```
-#[derive(Debug, Clone, PartialEq)]
-pub struct ModelLight {
-    /// Its name in the file (its node's, or the light's), or empty.
-    pub name: String,
-    /// Where it is relative to the model; it points along its -Z.
-    pub transform: Transform3D,
-    /// What kind of light it is, with its color, intensity and reach.
-    pub kind: ModelLightKind,
-    /// The joint of the file's [`Skeleton`](crate::anim::Skeleton) its node
-    /// is, in a file with skins or animations; `None` otherwise. Attach the
-    /// light's entity there with
-    /// [`AttachToJoint`](crate::anim::AttachToJoint) (at no offset) and it
-    /// follows its node's animation, and goes out while its node is hidden
-    /// (glTF's `KHR_node_visibility`, maybe animated).
-    pub joint: Option<usize>,
-}
-
-impl ModelLight {
-    /// The luminous efficacy Blender's glTF exporter uses (683 lm/W): a
-    /// point or spot light of `I` candela in a file is `I / 683` in ponko's
-    /// units on the legacy [`spawn`](Self::spawn) path. The directional
-    /// light's intensity is stored in lux.
-    pub const CANDELA_PER_UNIT: f32 = 683.0;
-
-    /// Places this light at `model` with a camera exposure (EV100).
-    ///
-    /// Multiplies lux and candela by `1 / (1.2 * 2^ev100)` before shading.
-    /// One stop higher halves the light. The model uses metres, so one
-    /// candela at one metre gives the same incident light as one lux.
-    /// Local lights use inverse-square falloff (softened inside 1 cm)
-    /// and fade toward their loaded range. A light the file gives no
-    /// range reaches at least until its exposed light has faded to the
-    /// same small cutoff [`load_lights`](crate::gfx::Graphics::load_lights)
-    /// uses, so a low EV100 doesn't cut it short. The directional light
-    /// replaces the scene sun and returns `None`. Point and spot lights
-    /// spawn entities and return their handles.
-    ///
-    /// Exposure is baked into the light's intensity when placed. Use the
-    /// same EV100 for all imported lights in a scene. For a camera-wide
-    /// brightness adjustment after placement, use [`Post::exposure`](crate::render::Post::exposure).
-    /// A non-finite EV100 uses 0, and finite values are limited to ±32.
-    pub fn place_exposed(
-        &self,
-        world: &mut ponko_ecs::World,
-        lighting: &mut super::Lighting,
-        model: &Transform3D,
-        ev100: f32,
-    ) -> Option<ponko_ecs::Entity> {
-        let ev100 = if ev100.is_finite() {
-            ev100.clamp(-32.0, 32.0)
-        } else {
-            0.0
-        };
-        let exposure = (-ev100).exp2() / 1.2;
-        let at = self.placed(model);
-        let local_scale = Self::CANDELA_PER_UNIT * exposure;
-        use super::lights::PhotometricLight;
-        match self.kind {
-            ModelLightKind::Sun { color, intensity } => {
-                lighting.sun_direction = at.forward();
-                lighting.sun_color = color;
-                lighting.sun_intensity = intensity * exposure;
-                None
-            }
-            ModelLightKind::Point(mut light) => {
-                light.range = exposed_range(light.range, light.intensity, local_scale);
-                light.intensity *= local_scale;
-                Some(world.spawn((at, light, PhotometricLight)))
-            }
-            ModelLightKind::Spot(mut light) => {
-                light.range = exposed_range(light.range, light.intensity, local_scale);
-                light.intensity *= local_scale;
-                Some(world.spawn((at, light, PhotometricLight)))
-            }
-        }
-    }
-
-    /// Where it is in the world, for a model at `model`.
-    #[must_use]
-    pub fn placed(&self, model: &Transform3D) -> Transform3D {
-        compose(model, &self.transform)
-    }
-
-    /// Spawns a point or spot light where it is in the world for a model at
-    /// `model`, and returns it; a sun isn't an entity (set it on
-    /// [`Lighting`](crate::render::Lighting)), so that returns `None`.
-    pub fn spawn(&self, world: &mut ponko_ecs::World, model: &Transform3D) -> Option<ponko_ecs::Entity> {
-        let at = self.placed(model);
-        match self.kind {
-            ModelLightKind::Point(light) => Some(world.spawn((at, light))),
-            ModelLightKind::Spot(light) => Some(world.spawn((at, light))),
-            ModelLightKind::Sun { .. } => None,
-        }
-    }
-}
-
 /// How a glTF camera projects.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ModelProjection {
@@ -1773,7 +1632,7 @@ pub enum ModelProjection {
 ///     transform: ponko::d3::Transform::at(vec3(0.0, 1.0, 5.0)),
 ///     projection: ModelProjection::Perspective { fov_y: 0.8, aspect: None, near: 0.05, far: Some(200.0) },
 /// };
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     shot.apply(&mut ctx.scene3d.camera, &ponko::d3::Transform::default());
 ///     assert_eq!(ctx.scene3d.camera.fov_y, 0.8);
 ///     assert_eq!(ctx.scene3d.camera.position, vec3(0.0, 1.0, 5.0));
@@ -1820,31 +1679,13 @@ impl ModelCamera {
     }
 }
 
-/// `child` placed in `parent`'s space.
-fn compose(parent: &Transform3D, child: &Transform3D) -> Transform3D {
-    transform_of(parent.matrix() * child.matrix())
-}
-
-fn transform_of(matrix: Mat4) -> Transform3D {
-    let (scale, rotation, position) = matrix.to_scale_rotation_translation();
-    Transform3D {
-        position,
-        rotation: rotation.normalize(),
-        scale,
-    }
-}
-
 /// The light of node `node` (its JSON index) placed by `world`, if it has
 /// one.
 pub(super) fn light_of(json: &Value, node: usize, world: Mat4, node_name: Option<&str>) -> Option<ModelLight> {
     let index = extension(&json["nodes"][node], "KHR_lights_punctual")?["light"].as_u64()? as usize;
     let light = extension(json, "KHR_lights_punctual")?["lights"].get(index)?;
     let [r, g, b] = [0, 1, 2].map(|i| light["color"].get(i).and_then(Value::as_f64).map_or(1.0, |c| c as f32));
-    let color = Color::rgb(
-        super::gltf::to_srgb(r),
-        super::gltf::to_srgb(g),
-        super::gltf::to_srgb(b),
-    );
+    let color = Color::rgb(super::to_srgb(r), super::to_srgb(g), super::to_srgb(b));
     let intensity = light["intensity"].as_f64().map_or(1.0, |i| i as f32).max(0.0);
     let units = intensity / ModelLight::CANDELA_PER_UNIT;
     let range = light["range"]
@@ -1919,6 +1760,7 @@ pub(super) fn camera_of(node: &gltf::Node, world: Mat4) -> Option<ModelCamera> {
 #[cfg(test)]
 mod tests {
     use super::super::gltf::{Loaded, load};
+    use super::super::model_light::UNLIMITED_RANGE_CUTOFF;
     use super::*;
     use serde_json::json;
 
@@ -3060,7 +2902,7 @@ mod tests {
             (point.range - (10.0f32 / 0.01).sqrt()).abs() < 1e-3,
             "no range: where it fades out"
         );
-        assert!((point.color.r - 1.0).abs() < 1e-6 && (point.color.g - super::super::gltf::to_srgb(0.5)).abs() < 1e-6);
+        assert!((point.color.r - 1.0).abs() < 1e-6 && (point.color.g - super::super::to_srgb(0.5)).abs() < 1e-6);
         // The spot hangs off the porch, turned to point down, its cone
         // narrowed to below 90 degrees.
         let beam = by_name("beam");

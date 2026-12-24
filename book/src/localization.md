@@ -49,6 +49,51 @@ its settings screen has a language button.
   `digits` (ten characters for 0 to 9, such as `"٠١٢٣٤٥٦٧٨٩"`) and `font`
   (a font file the engine loads for this language's UI text).
 
+## One table for all languages
+
+Translators and spreadsheets work with one table: a row for each text, a column
+for each language. The game loads such a CSV file as it is:
+
+```csv
+key,en,de,hr,#where it is
+@name,English,Deutsch,Hrvatski,
+menu.play,Play,Spielen,Igraj,the first button
+hud.coins#one,{count} coin,{count} Münze,{count} novčić,
+hud.coins#few,,,{count} novčića,
+hud.coins#other,{count} coins,{count} Münzen,{count} novčića,
+```
+
+```rust
+# use ponko::prelude::*;
+# fn setup(ctx: &mut Ctx) {
+ctx.assets.load_strings(&mut ctx.world, "lang/texts.csv");
+# }
+```
+
+- The first language is the reference. An empty cell isn't translated yet and
+  shows the reference's text.
+- Each plural form is a row: `hud.coins#one`.
+- Rows with `@` say what a JSON file has beside its texts: `@name`, `@font`,
+  `@direction`, `@plural`, `@decimal`, `@group`, `@digits`.
+- Columns and rows that begin with `#` are for people.
+- A game with a [project file](project.md) loads `lang/texts.csv` by itself,
+  if it is there, instead of a file for each of its `languages`.
+
+To keep a file for each language and still hand out one table, use the command
+line:
+
+```sh
+ponko strings export                # writes texts.csv from assets/lang/*.json
+ponko strings import texts.csv      # and back, once it is translated
+ponko strings check                 # only the list
+```
+
+Each lists the texts and plural forms a language lacks, those that no file of the
+project asks for, and texts that are there twice.
+
+The editor shows all tables side by side and says what is missing or wrong in
+each: see [Translations](new-editor.md#translations).
+
 ## Loading and asking
 
 Load each table in setup. The first one is the **reference language**: its
@@ -127,11 +172,16 @@ drawn on its own, left to right. Coin Dash offers Arabic only when it is
 built with the feature, and its packages and web build are. A language's
 font comes from the table's `font` (characters it lacks come from the
 built-in font, so key names in Latin letters still draw) or from
-`Strings::set_font`; draw your own text with `strings.font()`.
+`Strings::set_font`. The built-in font takes letters it lacks from the tables'
+fonts too, so plain text such as a player's name shows in every language.
+Draw your own text with `strings.font()`.
 
 With [hot reload](data-files.md) on, an edited table is applied while the
 game runs and keyed labels change at once; a table that doesn't parse keeps
 the old one and prints why.
+
+A sign in a level can hold a key too: `d2::Text` and `d3::Text` show the text of the
+current language if its `text` is a key, in the language's font.
 
 ## Keeping translations complete
 
@@ -153,6 +203,10 @@ assert!(report.is_empty(), "the string tables have gaps:\n{report}");
 Coin Dash's `tests/coin_dash_languages.rs` does that, and also checks that
 every key its source asks for is in the English table.
 
+The engine's own words, as on the options page, are there in [thirteen
+languages](options-page.md#its-words); a game's table only needs the keys it wants
+to word differently.
+
 ## The pseudo-locale
 
 `strings.set_language(Strings::PSEUDO)` (`"en-XA"`) shows the reference
@@ -161,6 +215,10 @@ brackets: `"Play"` becomes `"[Ƥļàý··]"`. Text that isn't localized stays
 plain, and text that a longer translation would push out of its box loses
 its closing bracket. Coin Dash's tests measure every screen's lines in the
 pseudo-locale and check they still fit.
+
+`Strings::PSEUDO_RTL` (`"ar-XB"`) shows the reference language written from
+right to left, with `is_rtl` set: whether a menu turns around is seen before
+there is an Arabic translation.
 
 ## From C and C++
 

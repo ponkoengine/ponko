@@ -220,8 +220,7 @@ fn scenes_with_huge_entity_ids_are_refused_from_c() {
 #[derive(Default)]
 struct Lockstep {
     file: Option<&'static CStr>,
-    /// What the load in setup, then the plain and the lockstep load at
-    /// tick 3, returned.
+    /// What the load in setup, then the one at tick 3, returned.
     statuses: Vec<PonkoStatus>,
 }
 
@@ -238,7 +237,6 @@ unsafe extern "C" fn load_in_session(ctx: *mut PonkoCtx, user: *mut c_void) {
         if ponko_ctx_sim_tick(ctx) == 3 {
             let file = run.file.unwrap().as_ptr();
             run.statuses.push(ponko_ctx_load_scene(ctx, file));
-            run.statuses.push(ponko_ctx_load_scene_lockstep(ctx, file));
         }
     }
 }
@@ -301,8 +299,61 @@ fn loads_in_setup_and_sim_systems_work_in_a_lockstep_session_from_c() {
     for statuses in [host.join().unwrap(), guest] {
         assert_eq!(
             statuses,
-            [PONKO_OK, PONKO_OK, PONKO_OK],
+            [PONKO_OK, PONKO_OK],
             "every peer runs setup and sim systems: both loads are taken"
         );
     }
+}
+
+unsafe extern "C" fn count_setup(ctx: *mut PonkoCtx, user: *mut c_void) {
+    unsafe {
+        let run = &mut *user.cast::<Run>();
+        let w = ponko_ctx_world(ctx);
+        assert_eq!(ponko_transform_component(w, &mut run.transform), PONKO_OK);
+        assert_eq!(ponko_ctx_load_start_level(ctx), PONKO_OK);
+        let t = at(3.0, 4.0);
+        let v = PonkoValue {
+            component: run.transform,
+            data: (&raw const t).cast(),
+            size: size_of_val(&t),
+        };
+        let mut e = 0;
+        assert_eq!(ponko_spawn(w, &v, 1, &mut e), PONKO_OK);
+    }
+}
+
+#[test]
+fn a_game_from_its_project_file_starts_in_its_first_level() {
+    let level = TempAsset::new(c"test-ffi-start.json");
+    let mut run = Run {
+        file: Some(level.0),
+        ..Default::default()
+    };
+    let project = std::env::temp_dir().join(format!("ponko-ffi-project-{}.json", std::process::id()));
+    let text = r#"{ "format": "ponko-project", "version": 1, "title": "From C", "start": "test-ffi-start.json" }"#;
+    std::fs::write(&project, text).unwrap();
+    let name = std::ffi::CString::new(project.to_str().unwrap()).unwrap();
+    unsafe {
+        let user = (&raw mut run).cast();
+        let entities = |setup: PonkoSystemFn| {
+            let mut world = null_mut();
+            let game = ponko_game_from_project(name.as_ptr());
+            assert!(!game.is_null());
+            let status = ponko_game_run_headless(game, 0, setup, user, &mut world);
+            assert_eq!(status, PONKO_OK);
+            let mut n = 0;
+            assert_eq!(ponko_world_len(world, &mut n), PONKO_OK);
+            ponko_world_free(world);
+            n
+        };
+        let mut world = null_mut();
+        let game = ponko_game_new(c"scenes".as_ptr(), 1, 1);
+        let status = ponko_game_run_headless(game, 0, Some(save_setup), user, &mut world);
+        assert_eq!(status, PONKO_OK);
+        ponko_world_free(world);
+        assert_eq!(entities(None), 1, "the level's");
+        assert_eq!(entities(Some(count_setup)), 2, "and one a setup puts into it");
+        assert!(ponko_game_from_project(c"no/project.json".as_ptr()).is_null());
+    }
+    let _ = std::fs::remove_file(project);
 }

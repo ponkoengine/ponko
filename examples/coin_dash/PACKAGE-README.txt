@@ -24,20 +24,20 @@ the top right corner (a settings button on the title); a tap confirms.
 
 Languages
 ---------
-English and Arabic: the Language button in Settings switches between them,
+English and Arabic: the Language tab in Settings switches between them,
 and the choice is saved with the other settings.
 
 Your files
 ----------
 The best time and the settings are saved in your data folder:
 
-  Windows   %APPDATA%\coin-dash\
-  macOS     ~/Library/Application Support/coin-dash/
-  Linux     $XDG_DATA_HOME/coin-dash/ (or ~/.local/share/coin-dash/)
+  Windows   %APPDATA%\dev.ponko.coin-dash\
+  macOS     ~/Library/Application Support/dev.ponko.coin-dash/
+  Linux     $XDG_DATA_HOME/dev.ponko.coin-dash/ (or ~/.local/share/dev.ponko.coin-dash/)
 
-Delete that folder to start over. A damaged file is set aside as `<name>.bad`
-and the game starts from scratch. `PONKO_DATA_DIR=/some/folder` keeps the
-files in `/some/folder/coin-dash/` instead.
+Delete that folder to start over. A damaged best time is set aside as
+`progress.json.bad`, damaged settings become the defaults, and the game starts. `PONKO_DATA_DIR=/some/folder` keeps the
+files in `/some/folder/dev.ponko.coin-dash/` instead.
 
 Check the package
 -----------------

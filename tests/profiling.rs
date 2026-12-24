@@ -44,14 +44,14 @@ fn upload_watch(ctx: &mut Ctx) {
 
 #[test]
 fn headless_runs_upload_nothing_to_the_gpu() {
-    Game::new("t", 1, 1).system(upload_watch).run_headless(10, |ctx| {
+    Game::new("t", 1, 1).system(upload_watch).run_headless_with(10, |ctx| {
         assert_eq!(ctx.perf.render_stats().uploads, ponko::render::GpuUploads::default());
     });
 }
 
 #[test]
 fn headless_runs_have_no_frame_stats() {
-    Game::new("t", 1, 1).system(perf_keys).run_headless(10, |ctx| {
+    Game::new("t", 1, 1).system(perf_keys).run_headless_with(10, |ctx| {
         assert_eq!(ctx.perf.frame_stats().frames, 0);
         assert!(ctx.perf.gpu_passes().is_empty());
         ctx.perf.set_hud(true);

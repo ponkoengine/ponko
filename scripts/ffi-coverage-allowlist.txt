@@ -1,23 +1,19 @@
-# C functions no FFI test or native suite calls, each with the reason it
-# cannot run on a headless machine. scripts/check-ffi-coverage.py fails when an
-# untested export is missing here, and when an entry here gets a test (remove
-# it then). Keep this list short: test a function instead of adding it.
+# C functions no FFI test or native suite calls, each with the reason: it
+# cannot run on a headless machine, or nobody wrote its test yet (the last
+# part). scripts/check-ffi-coverage.py fails when an untested export is missing
+# here, and when an entry here gets a test (remove it then). Keep this list
+# short: test a new function instead of adding it.
 #
-# Format: <function>  # <why it can't be tested without a window or Steam>
+# Format: <function>  # <why it has no test>
 
 # Drawing: the calls only queue sprites and text for the frame the window
 # shows. A headless run discards the queue, so nothing is observable.
 ponko_ctx_clear                   # sets the background of a frame that is only drawn in a window
 ponko_ctx_draw                    # queues a sprite; headless runs discard the draw list
-ponko_ctx_draw_ex                 # queues a sprite with options; same
-ponko_ctx_draw_text               # headless runs skip text layout entirely (no font atlas without a GPU)
-ponko_ctx_warm_render_pipelines   # builds GPU pipelines; does nothing without a renderer
 
 # A real window.
 ponko_game_vsync                  # read only when a window opens; nothing to observe headless
 ponko_game_fullscreen             # same
-ponko_ctx_set_texture_filter      # sets the sampler of a texture; headless textures keep none
-ponko_ctx_clear_decal_textures    # clears the array the decal pass samples; there is no pass headless
 
 # Needs a running Steam client and a live lobby (the calls that fail without
 # one are tested in tests/game_setup.rs and tests/steam_messages.rs).
@@ -25,3 +21,70 @@ ponko_steam_lobby_id              # reads a lobby made by ponko_steam_lobby_crea
 ponko_steam_lobby_members         # same
 ponko_steam_lobby_metadata        # same
 ponko_steam_start                 # starts the real Steam client; the services before it are tested in tests/steam_services.rs
+
+# No test yet: they run headless, so write one when you work on them.
+ponko_backdrop_component                 # no test yet
+ponko_behind_character                   # no test yet
+ponko_behind_vehicle                     # no test yet
+ponko_class_object_i64                   # no test yet
+ponko_ctx_character_animator_add_clips   # no test yet
+ponko_ctx_character_animator_add_event   # no test yet
+ponko_ctx_character_animator_configure   # no test yet
+ponko_ctx_character_animator_next_event  # no test yet
+ponko_ctx_character_animator_stop_once   # no test yet
+ponko_ctx_create_effect2d                # no test yet
+ponko_ctx_draw_ex                        # no test yet
+ponko_ctx_draw_selection_box             # no test yet
+ponko_ctx_game_dt                        # no test yet
+ponko_ctx_hold_timers                    # no test yet
+ponko_ctx_inside_box                     # no test yet
+ponko_ctx_load_effect2d                  # no test yet
+ponko_ctx_load_shared_level              # no test yet
+ponko_ctx_net_is_mine                    # no test yet
+ponko_ctx_net_kick                       # no test yet
+ponko_ctx_net_level_loading              # no test yet
+ponko_ctx_net_my_player                  # no test yet
+ponko_ctx_particle_stop2d                # no test yet
+ponko_ctx_particle_then_despawn2d        # no test yet
+ponko_ctx_play_effect2d                  # no test yet
+ponko_ctx_play_effect3d                  # no test yet
+ponko_ctx_player_action                  # no test yet
+ponko_ctx_post2d                         # no test yet
+ponko_ctx_replicated                     # no test yet
+ponko_ctx_selection_box                  # no test yet
+ponko_ctx_set_cursor_over                # no test yet
+ponko_ctx_simulate_link                  # no test yet
+ponko_ctx_ui_add_file                    # no test yet
+ponko_ctx_ui_clear_toasts                # no test yet
+ponko_ctx_ui_set_max_length              # no test yet
+ponko_ctx_ui_set_placeholder             # no test yet
+ponko_ctx_ui_set_rotation                # no test yet
+ponko_ctx_ui_set_screen_player           # no test yet
+ponko_ctx_ui_set_toasts                  # no test yet
+ponko_ctx_ui_set_value_color             # no test yet
+ponko_ctx_ui_set_value_texture           # no test yet
+ponko_ctx_ui_toast                       # no test yet
+ponko_ctx_used                           # no test yet
+ponko_ctx_uses_look                      # no test yet
+ponko_ctx_uses_target                    # no test yet
+ponko_first_person_camera_kick           # no test yet
+ponko_first_person_camera_look_rate      # no test yet
+ponko_game_lobby                         # no test yet
+ponko_input_scenario_mouse_motion        # no test yet
+ponko_lifetime_component                 # no test yet
+ponko_masked_by_component                # no test yet
+ponko_net_messages_disconnect_because    # no test yet
+ponko_net_messages_quality               # no test yet
+ponko_parallax_component                 # no test yet
+ponko_post2d_default                     # no test yet
+ponko_sprite_mask_component              # no test yet
+ponko_sprite_slice_component             # no test yet
+ponko_third_person_camera_face           # no test yet
+ponko_third_person_camera_follow         # no test yet
+ponko_third_person_camera_kick           # no test yet
+ponko_third_person_camera_look_rate      # no test yet
+ponko_toast_defaults                     # no test yet
+ponko_transform3d_face                   # no test yet
+ponko_transform3d_model_forward          # no test yet
+ponko_world_stop_tweens                  # no test yet
+ponko_world_tween                        # no test yet

@@ -1,0 +1,16 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "focus": "resume",
+  "root": {
+    "kind": "panel",
+    "layout": { "width": 320 },
+    "children": [
+      { "kind": "title", "text": "Paused" },
+      { "kind": "button", "name": "resume", "text": "Resume", "style": "primary", "closes_screen": true },
+      { "kind": "button", "name": "options", "text": "Options", "action": "options" },
+      { "kind": "button", "name": "last_save", "text": "Back to the last save", "action": "last_save" },
+      { "kind": "button", "name": "title", "text": "Title screen", "action": "title" }
+    ]
+  }
+}

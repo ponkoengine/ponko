@@ -64,8 +64,6 @@ pub struct Lobby {
     pub goodbye_tick: Option<u64>,
 }
 
-/// The name in the logs and for agents.
-pub const TITLE: &str = "{{project-name}}";
 /// How many ticks a second the server runs.
 pub const TICK_HZ: u32 = 30;
 /// After the goodbyes, how long the server waits for clients to leave before
@@ -74,8 +72,8 @@ pub const GOODBYE_TICKS: u64 = TICK_HZ as u64;
 
 /// The server around a message endpoint, ready for
 /// `run_server(ServerConfig::new())` (`src/main.rs`) or a test.
-pub fn server(endpoint: NetMessages) -> ConfiguredGame {
-    Game::new(TITLE, 1, 1)
+pub fn server(endpoint: NetMessages) -> Game {
+    Game::from_project(ponko::project!())
         .fixed_hz(TICK_HZ)
         .messages(endpoint)
         .sim_system(receive)
@@ -88,8 +86,8 @@ pub fn server(endpoint: NetMessages) -> ConfiguredGame {
 fn setup(ctx: &mut Ctx) {
     ctx.assets.load_resource::<Settings>(&mut ctx.world, "settings.json");
     ctx.world.insert_resource(Lobby::default());
-    // Reflected types are what agents can read and change through ponko-mcp.
-    ctx.world.reflect::<Player>();
+    // What agents can read and change through ponko-mcp: components that
+    // derive serde by themselves, resources when they are reflected here.
     ctx.world.reflect_resource::<Settings>();
     ctx.world.reflect_resource::<Lobby>();
 }
@@ -109,6 +107,10 @@ pub fn receive(ctx: &mut Ctx) {
             }
             &MessageEvent::Message { peer, .. } => match event.decode::<ClientMsg>() {
                 Some(ClientMsg::Hello { name }) => {
+                    // A client has one player, however often it says hello.
+                    if ctx.world.query::<&Player>().iter().any(|p| p.peer == peer.to_bits()) {
+                        continue;
+                    }
                     let welcome = ServerMsg::Welcome { id: peer.to_bits(), tick_hz: TICK_HZ };
                     send(ctx, peer, Lane::Reliable, &welcome);
                     ctx.world.spawn((Player {
@@ -144,6 +146,8 @@ pub fn receive(ctx: &mut Ctx) {
                 ctx.world.resource_mut::<Lobby>().left += 1;
                 log(LogLevel::Info, "client_left", json!({ "peer": peer.to_bits(), "reason": reason }));
             }
+            // Later engine versions may add events: none this server needs.
+            _ => {}
         }
     }
 }
@@ -222,7 +226,7 @@ pub struct ClientReport {
 /// and leaves after `ticks` ticks (60 a second) with at least one state, or
 /// when the server says goodbye. Its [`ClientReport`] is in the returned
 /// world. `examples/client.rs` runs it against a server.
-pub fn client(endpoint: NetMessages, name: &str, ticks: u64) -> ConfiguredGame {
+pub fn client(endpoint: NetMessages, name: &str, ticks: u64) -> Game {
     let name = name.to_string();
     Game::new("client", 1, 1)
         .messages(endpoint)
@@ -243,6 +247,7 @@ pub fn client(endpoint: NetMessages, name: &str, ticks: u64) -> ConfiguredGame {
                         None => {}
                     },
                     MessageEvent::Disconnected(_, reason) => report.error = Some(reason.clone()),
+                    _ => {}
                 }
             }
             let tick = ctx.time.sim_tick();

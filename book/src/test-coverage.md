@@ -52,7 +52,7 @@ bodies (without the doctests' executions, see the baseline below). [Public API i
 
 ## Baseline
 
-Measured for 0.2.1 on `main` at `5df91c09` on 2026-12-09, on macOS 27.2.1
+Measured on `main` at `5df91c09` on 2026-12-09, on macOS 27.2.1
 with an Apple M4 Max running Metal (adapter "Apple M4 Max (Metal)"), Rust
 `1.102.0-nightly (522d96a57 2026-12-05)`, cargo-llvm-cov `0.9.2`, and
 `RUST_TEST_THREADS=4`, with the command above (plus `--no-fail-fast`). The

@@ -51,7 +51,7 @@
 //! [`DirectionalLight`], an ambient light
 //! ([`Graphics::set_ambient_light2d`](crate::gfx::Graphics::set_ambient_light2d)),
 //! shadows cast by [`Occluder`] shapes and tile maps
-//! ([`TileMap::occluder`](crate::tilemap::TileMap::occluder)), and normal maps
+//! ([`TileShadows`]), and normal maps
 //! for sprites and tiles
 //! ([`Graphics::set_normal_map`](crate::gfx::Graphics::set_normal_map)).
 //!
@@ -66,7 +66,7 @@
 //! use ponko::prelude::*;
 //! use ponko::d2::{Occluder, PointLight};
 //!
-//! Game::new("Cave", 320, 240).run_headless(1, |ctx| {
+//! Game::new("Cave", 320, 240).run_headless_with(1, |ctx| {
 //!     ctx.gfx.set_ambient_light2d(Some(Color::rgb(0.1, 0.1, 0.15)));
 //!     ctx.world.spawn((
 //!         ponko::d2::Transform::at(vec2(160.0, 120.0)),
@@ -82,25 +82,41 @@
 
 #![deny(missing_docs)]
 #[doc(inline)]
+pub use crate::audio::AudioSource2D as AudioSource;
+#[doc(inline)]
+pub use crate::backdrop::Backdrop;
+#[doc(inline)]
 pub use crate::camera::follow2d::{FollowCamera2D as FollowCamera, PixelPerfect2D as PixelPerfect};
+pub use crate::camera::map::MapCamera2D as MapCamera;
 /// Another 2D camera in the window: split screen, a minimap (see [`Ctx::views2d`](crate::ctx::Ctx::views2d)).
 pub use crate::camera::views::View2D as View;
 #[doc(inline)]
 pub use crate::camera2d::Camera2D as Camera;
+#[cfg(feature = "physics")]
+pub use crate::collision::{JointDrive, JointMotion};
 #[doc(inline)]
 pub use crate::ecs::{Sprite, Transform2D as Transform};
 #[doc(inline)]
 pub use crate::light2d::{
     DirectionalLight2D as DirectionalLight, Occluder2D as Occluder, PointLight2D as PointLight,
-    SpotLight2D as SpotLight,
+    SpotLight2D as SpotLight, TileShadows,
 };
 #[doc(inline)]
+pub use crate::nav2d::{NavAgent2D as NavAgent, NavAgent2DState as NavAgentState};
+#[doc(inline)]
 pub use crate::particles2d::{
-    ParticleEmitter2D as ParticleEmitter, ParticleSettings2D as ParticleSettings, ParticleShape2D as ParticleShape,
+    ParticleDirection2D as ParticleDirection, ParticleEmitter2D as ParticleEmitter,
+    ParticleSettings2D as ParticleSettings, ParticleShape2D as ParticleShape,
+    ParticleTurbulence2D as ParticleTurbulence,
 };
 #[cfg(feature = "physics")]
 #[doc(inline)]
 pub use crate::physics::{
-    Collider, CollisionGroups, Penetration, Physics, PhysicsState, PointHit, QueryFilter, RayHit as Hit, RigidBody,
-    Shape, Velocity,
+    Character2D as Character, Collider, Ground2D as Ground, Joint2D as Joint, JointAxis2D as JointAxis, Penetration,
+    Physics, PhysicsState, PointHit, QueryFilter, RayHit as Hit, RigidBody, Shape, Velocity,
 };
+pub use crate::post2d::{Crt, Effect2D as Effect, Post2D as Post, ScreenEffect2D as ScreenEffect};
+pub use crate::sprite_mask::{MaskedBy, SpriteMask};
+pub use crate::sprite_slice::SpriteSlice;
+#[doc(inline)]
+pub use crate::text2d::Text2D as Text;

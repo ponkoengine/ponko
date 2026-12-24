@@ -342,6 +342,21 @@ fn a_number_field_steps_with_the_arrows_and_stops_at_its_ends() {
 }
 
 #[test]
+fn a_number_field_that_starts_at_nothing_steps_too() {
+    let (mut ui, root) = screen();
+    let field = ui
+        .number_field(root, 0.0)
+        .layout(UiLayout::fixed(100.0, 30.0))
+        .focused()
+        .id();
+    assert_eq!(ui.number(field), Some(0.0));
+    assert_eq!(ui.number_range(field), Some((0.0, 100.0, 1.0)));
+    ui.set_focus(field);
+    assert_eq!(step(&mut ui, arrow(1.0, 0.0)), [UiEvent::Changed(field)]);
+    assert_eq!((ui.number(field), ui.text(field)), (Some(1.0), Some("1")));
+}
+
+#[test]
 fn a_number_fields_ends_step_it_with_the_pointer() {
     let (mut ui, field) = amount();
     let r = ui.rect(field).unwrap();
@@ -459,6 +474,68 @@ fn a_list_keeps_the_same_rows_whatever_its_length() {
         .collect();
     assert_eq!(counts[0], counts[1]);
     assert_eq!(counts[1], counts[2]);
+}
+
+/// How tall `list` is, and its row nodes.
+fn list_size(ui: &Ui, list: UiId) -> (f32, usize) {
+    (ui.rect(list).unwrap().size().y, ui.list_rows(list).count())
+}
+
+#[test]
+fn a_list_that_grows_takes_what_its_siblings_leave_and_stays_that_tall() {
+    let mut ui = Ui::default();
+    let root = ui.root().layout(UiLayout::fill()).id();
+    let list = ui.list(root, 24.0).layout(UiLayout::auto().grow(1.0)).id();
+    ui.set_items(list, (0..1000).map(|i| format!("Save {i}")));
+    let below = ui.panel(root).layout(UiLayout::row(120.0)).id();
+    ui.push_modeless(root);
+    for frame in 0..600 {
+        step(&mut ui, UiInput::default());
+        if frame > 0 {
+            // 16 rows' heights in the 360 left of 480, and one scrolling in.
+            assert_eq!(list_size(&ui, list), (VIEW.y - 120.0, 16), "frame {frame}");
+        }
+    }
+    assert_eq!(ui.rect(below).unwrap().max.y, VIEW.y);
+    let middle = center(&ui, list);
+    let wheel = UiInput {
+        pointer: middle,
+        wheel: vec2(0.0, 1.0e9),
+        ..Default::default()
+    };
+    step(&mut ui, wheel);
+    assert_eq!(ui.list_rows(list).last().map(|s| s.1), Some(999), "it scrolls");
+    let (last, _) = ui.list_rows(list).last().unwrap();
+    assert_eq!(ui.rect(last).unwrap().max.y, ui.rect(list).unwrap().max.y);
+}
+
+#[test]
+fn a_list_with_no_height_of_its_own_is_as_tall_as_its_first_rows() {
+    for (len, rows) in [(0, 0.0), (3, 3.0), (1000, 8.0)] {
+        for grow in [false, true] {
+            let mut ui = Ui::default();
+            let root = ui.root().layout(UiLayout::fill()).id();
+            // A box as tall as what is in it, in a row and in a column.
+            let sheet = ui.panel(root).layout(UiLayout::auto().horizontal()).id();
+            let layout = UiLayout::auto().grow(if grow { 1.0 } else { 0.0 });
+            let list = ui.list(sheet, 24.0).layout(layout).id();
+            ui.set_items(list, (0..len).map(|i| format!("Save {i}")));
+            ui.push_modeless(root);
+            for _ in 0..4 {
+                step(&mut ui, UiInput::default());
+            }
+            let early = list_size(&ui, list);
+            for _ in 0..300 {
+                step(&mut ui, UiInput::default());
+            }
+            assert_eq!(list_size(&ui, list), early, "{len} items, grow {grow}");
+            // The border is around the rows.
+            assert!(
+                (early.0 - rows * 24.0).abs() < 4.0,
+                "{len} items, grow {grow}: {early:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -860,7 +937,7 @@ fn a_key_binding_field_records_the_next_key_mouse_or_gamepad_button() {
     assert!(step(&mut ui, arrow(0.0, 1.0)).is_empty());
     assert_eq!(ui.focus(), Some(jump));
     let pad = ButtonBinding::Gamepad {
-        pad: Gamepad::from_slot(0).unwrap(),
+        pad: GamepadSelector::Any,
         button: GamepadButton::West,
     };
     let events = step(
@@ -874,7 +951,7 @@ fn a_key_binding_field_records_the_next_key_mouse_or_gamepad_button() {
     assert_eq!(events, [UiEvent::Changed(jump)]);
     assert_eq!(
         (ui.binding(jump), ui.text(jump), ui.is_capturing(jump)),
-        (Some(&pad), Some("Pad West"), false)
+        (Some(&pad), Some("West"), false)
     );
     // Escape stops listening and keeps the binding; the screen stays.
     step(&mut ui, confirm());
@@ -900,7 +977,7 @@ fn a_key_binding_field_records_the_next_key_mouse_or_gamepad_button() {
     let node = ui.accessibility_tree().get(jump).unwrap().clone();
     assert_eq!(
         (node.role, node.name.as_str(), node.value),
-        (UiRole::Button, "Jump", UiAccessValue::Text("Mouse Right".into()))
+        (UiRole::Button, "Jump", UiAccessValue::Text("Right Mouse".into()))
     );
     let _ = other;
 }
@@ -987,8 +1064,8 @@ fn the_light_and_dark_themes_set_every_token_and_reach_new_widgets() {
     let (light, dark) = (UiTheme::light(), UiTheme::dark());
     assert!(light.panel.r > 0.8 && dark.panel.r < 0.2);
     assert!(light.text.r < 0.2 && dark.text.r > 0.8);
-    assert_eq!((light.radius, dark.radius), (4.0, 4.0));
-    assert_eq!(light.spacing, 8.0);
+    assert_eq!((light.radius, dark.radius), (6.0, 6.0));
+    assert_eq!((light.spacing, dark), (10.0, UiTheme::default()));
     let (mut ui, root) = screen();
     let dropdown = ui.dropdown(root, ["A"]).id();
     ui.set_theme(light);
@@ -1001,15 +1078,14 @@ fn the_light_and_dark_themes_set_every_token_and_reach_new_widgets() {
         ..UiTheme::dark()
     };
     ui.set_theme(custom);
-    assert_eq!(ui.paint(dropdown).unwrap().border, custom.accent);
-    // The spacing token spaces the pop-ups: each option is a text line and
-    // the spacing tall.
+    assert_eq!(ui.paint(dropdown).unwrap().accent, custom.accent);
+    // Each option of a pop-up is as high as a control.
     ui.set_layout(dropdown, UiLayout::fixed(120.0, 30.0));
     idle(&mut ui);
     ui.push_access_action(UiAccessAction::Activate(dropdown));
     idle(&mut ui);
     let option = ui.focus().unwrap();
-    assert_eq!(ui.rect(option).unwrap().size().y, custom.text_size + 12.0);
+    assert_eq!(ui.rect(option).unwrap().size().y, 32.0);
 }
 
 #[test]
@@ -1088,7 +1164,7 @@ fn the_engines_input_opens_context_menus_and_binds_keys() {
                 ctx.ui.binding(jump).cloned(),
             ));
         })
-        .run_headless_scenario(scenario, |ctx| {
+        .run_headless_scenario_with(scenario, |ctx| {
             let root = ctx.ui.root().layout(UiLayout::fill()).id();
             ctx.ui
                 .button(root, "Potion")
@@ -1207,7 +1283,7 @@ fn the_custom_theme_changes_tokens_and_colors() {
     ui.set_theme(custom);
     idle(&mut ui);
     assert_eq!(ui.theme().radius, 0.0);
-    assert_eq!(ui.paint(g.reset).map(|p| p.border), Some(custom.accent));
+    assert_eq!(ui.paint(g.reset).map(|p| p.accent), Some(custom.accent));
 }
 
 #[test]
@@ -1260,7 +1336,97 @@ fn a_screen_reports_how_it_was_built() {
         ..Default::default()
     };
     assert_eq!(theme.title_paint().font_size, 30.0);
-    // A key-binding row in a settings screen of the game's own drawing.
-    assert_eq!(ponko::ui::binding_label(&ButtonBinding::Key(Key::Space)), "Space");
-    assert_eq!(ponko::ui::binding_label(&ButtonBinding::Key(Key::Num1)), "1");
+}
+
+#[test]
+fn a_key_binding_field_shows_the_players_own_keyboard_controller_and_language() {
+    use ponko::input::{ControllerFamily, KeyLabels};
+    use ponko::locale::{StringTable, Strings};
+    let mut strings = Strings::default();
+    let table = |json: &str| StringTable::from_json(json).unwrap();
+    strings.insert(table(r#"{"language": "en", "strings": {}}"#));
+    strings.insert(table(
+        r#"{"language": "de", "strings": {"input.key.space": "Leertaste", "input.pad.playstation.south": "Kreuz",
+            "ui.key_binding.listening": "Taste drücken"}}"#,
+    ));
+    let (mut names, mut frame) = (Vec::new(), 0);
+    let mut fields = Vec::new();
+    Game::new("names", 640, 480)
+        .headless_frames(true)
+        .system(move |ctx: &mut Ctx| {
+            if frame == 0 {
+                ctx.world.insert_resource(std::mem::take(&mut strings));
+                let root = ctx.ui.root().layout(UiLayout::fill()).id();
+                for binding in [
+                    Key::W.into(),
+                    Key::Space.into(),
+                    GamepadButton::South.into(),
+                    Key::Semicolon.into(),
+                ] {
+                    fields.push(ctx.ui.key_binding(root, Some(binding)).id());
+                }
+                ctx.ui.push_modeless(root);
+                ctx.ui.set_focus(fields[0]);
+            }
+            names.push(
+                fields
+                    .iter()
+                    .map(|&f| ctx.ui.text(f).unwrap().to_string())
+                    .collect::<Vec<_>>(),
+            );
+            match frame {
+                // Headless: a US keyboard, no controller.
+                1 => assert_eq!(names[1], ["W", "Space", "South", ";"]),
+                2 => ctx
+                    .input
+                    .set_key_labels(KeyLabels::from_layout(|k| (k == Key::W).then_some('z'))),
+                4 => {
+                    assert_eq!(names[4], ["Z", "Space", "South", ";"], "a French keyboard");
+                    let pad = ponko::input::Gamepad::from_slot(0).unwrap();
+                    ctx.input.feed(ponko::actions::InputEvent::GamepadConnected(pad));
+                    ctx.input.set_gamepad_family(pad, ControllerFamily::PlayStation);
+                }
+                6 => {
+                    assert_eq!(names[6], ["Z", "Space", "Cross", ";"]);
+                    ctx.world.resource_mut::<Strings>().set_language("de");
+                }
+                8 => {
+                    assert_eq!(names[8], ["Z", "Leertaste", "Kreuz", ";"]);
+                    assert_eq!(ctx.binding_label(Key::Space), "Leertaste");
+                    ctx.input.feed(ponko::actions::InputEvent::Key(Key::Enter, true));
+                }
+                10 => {
+                    assert!(ctx.ui.is_capturing(fields[0]));
+                    let tree = ctx.ui.accessibility_tree();
+                    assert!(format!("{tree:?}").contains("Taste drücken"), "{tree:?}");
+                }
+                _ => {}
+            }
+            frame += 1;
+        })
+        .run_headless(12);
+}
+
+/// The columns of a list are its own: a layout with columns leaves its rows
+/// as wide as they are, in every frame.
+#[test]
+fn a_list_with_a_grid_layout_stays_as_wide_as_it_is() {
+    let mut ui = Ui::default();
+    let root = ui.root().layout(UiLayout::fill()).id();
+    ui.push_modeless(root);
+    let page = ui.panel(root).layout(UiLayout::grid(2, 4.0)).id();
+    let list = ui
+        .list(page, 20.0)
+        .items(["a", "b", "c"])
+        .layout(UiLayout::grid(3, 4.0))
+        .id();
+    let mut width = |frames| {
+        for _ in 0..frames {
+            ui.frame(vec2(800.0, 600.0), &UiInput::default());
+        }
+        ui.rect(list).unwrap().size().x
+    };
+    let first = width(3);
+    assert!(first <= 800.0, "{first}");
+    assert_eq!(width(60), first);
 }

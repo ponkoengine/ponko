@@ -6,7 +6,7 @@
 //! field pointers, so they stay usable inside query callbacks. Events too,
 //! behind their own flag.
 use std::ffi::{CStr, c_char, c_void};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use ponko::input::Gamepad;
 use ponko::input::GamepadButton;
@@ -34,8 +34,11 @@ pub struct PonkoCtx {
     #[cfg(feature = "physics3d")]
     camera3d_busy: AtomicBool,
     dt: f32,
-    sim_tick: u64,
-    sim_time: f64,
+    /// Atomic, as `ponko_ctx_load_world` changes them while other threads
+    /// may read them.
+    sim_tick: AtomicU64,
+    /// The bits of the `f64`.
+    sim_time: AtomicU64,
     time: f64,
     frame: u64,
     fps: f32,
@@ -44,6 +47,15 @@ pub struct PonkoCtx {
     /// Arrays handed to C that live until the callback returns
     /// (`events_kept`); touched only under `events_busy`.
     kept: std::cell::UnsafeCell<Vec<Box<dyn std::any::Any>>>,
+}
+
+impl PonkoCtx {
+    /// The simulation tick and time this callback reads from now on, after
+    /// it loaded a save.
+    pub(crate) fn set_sim_clock(&self, (tick, time): (u64, f64)) {
+        self.sim_tick.store(tick, Ordering::Relaxed);
+        self.sim_time.store(time.to_bits(), Ordering::Relaxed);
+    }
 }
 
 /// Lends `ctx` to C for one callback.
@@ -73,8 +85,8 @@ pub(crate) fn with_ctx<R>(ctx: &mut Ctx, f: impl FnOnce(*mut PonkoCtx) -> R) -> 
         #[cfg(feature = "physics3d")]
         camera3d_busy: AtomicBool::new(false),
         dt: snapshot.0,
-        sim_tick: snapshot.1,
-        sim_time: snapshot.2,
+        sim_tick: AtomicU64::new(snapshot.1),
+        sim_time: AtomicU64::new(snapshot.2.to_bits()),
         time: snapshot.3,
         frame: snapshot.4,
         fps: snapshot.5,
@@ -99,6 +111,60 @@ pub(crate) unsafe fn ctx_access<R>(
     };
     // SAFETY: the busy flag grants exclusive access to the whole Ctx.
     f(unsafe { &mut *handle.ctx })
+}
+
+/// As `ctx_access`, for a call that runs C functions with a ctx of their own
+/// (a level's classes): nothing of this ctx can be used by them meanwhile.
+pub(crate) unsafe fn ctx_access_calling_back<R>(
+    handle: *const PonkoCtx,
+    f: impl FnOnce(&mut Ctx) -> Result<R, Failure>,
+) -> Result<R, Failure> {
+    if handle.is_null() {
+        return Err(invalid("ctx is null"));
+    }
+    // SAFETY: caller supplies a live ctx from a running callback.
+    let parts = unsafe { &*handle };
+    let busy = "the ctx is off during ponko_query_par";
+    let _held = (
+        hold(parts, &parts.commands_busy, busy)?,
+        hold(parts, &parts.events_busy, busy)?,
+        hold(parts, &parts.debug_busy, busy)?,
+        hold(parts, &parts.gfx_busy, busy)?,
+        hold(parts, &parts.audio_busy, busy)?,
+        #[cfg(feature = "physics3d")]
+        hold(parts, &parts.camera3d_busy, busy)?,
+    );
+    // SAFETY: forwarded caller contract.
+    unsafe { ctx_access(handle, f) }
+}
+
+/// An array `f` makes from the whole ctx, kept until the callback returns:
+/// its pointer and length. Not inside `ponko_query`, like `ctx_access`.
+pub(crate) unsafe fn ctx_kept<T: 'static>(
+    handle: *const PonkoCtx,
+    f: impl FnOnce(&mut Ctx) -> Result<Box<[T]>, Failure>,
+) -> Result<(*const T, usize), Failure> {
+    // SAFETY: forwarded caller contract.
+    let array = unsafe { ctx_access(handle, f)? };
+    // SAFETY: as above; `ctx_access` refused a null ctx.
+    let handle = unsafe { &*handle };
+    let _held = hold(handle, &handle.events_busy, "events are off during ponko_query_par")?;
+    // SAFETY: the events flag is held.
+    Ok(unsafe { keep(handle, array) })
+}
+
+/// Keeps `array` until the callback returns; an empty one isn't kept.
+///
+/// # Safety
+/// The caller holds `events_busy`.
+unsafe fn keep<T: 'static>(handle: &PonkoCtx, array: Box<[T]>) -> (*const T, usize) {
+    let (ptr, len) = (array.as_ptr(), array.len());
+    if len > 0 {
+        // SAFETY: `kept` is touched only under the events flag; moving the
+        // box doesn't move its elements, so `ptr` stays valid.
+        unsafe { (*handle.kept.get()).push(Box::new(array)) };
+    }
+    (ptr, len)
 }
 
 pub(crate) unsafe fn commands<R>(
@@ -148,13 +214,8 @@ pub(crate) unsafe fn events_kept<T: 'static>(
     let _held = hold(handle, &handle.events_busy, "events are off during ponko_query_par")?;
     // SAFETY: as in `events`: the flag gives this call the events alone.
     let array = f(unsafe { &mut (*handle.ctx).events })?;
-    let (ptr, len) = (array.as_ptr(), array.len());
-    if len > 0 {
-        // SAFETY: `kept` is touched only under the events flag, held here;
-        // moving the box doesn't move its elements, so `ptr` stays valid.
-        unsafe { (*handle.kept.get()).push(Box::new(array)) };
-    }
-    Ok((ptr, len))
+    // SAFETY: the events flag is held.
+    Ok(unsafe { keep(handle, array) })
 }
 
 /// Clears a part's busy flag when the call that took it ends.
@@ -359,8 +420,8 @@ pub unsafe extern "C" fn ponko_ctx_sim_tick(ctx: *const PonkoCtx) -> u64 {
     if ctx.is_null() {
         return Default::default();
     }
-    // SAFETY: live ctx; snapshot fields are never written after creation.
-    unsafe { (*ctx).sim_tick }
+    // SAFETY: live ctx; the field is atomic.
+    unsafe { (*ctx).sim_tick.load(Ordering::Relaxed) }
 }
 /// Simulated seconds so far (exact: ticks × fixed step).
 /// ```
@@ -374,8 +435,8 @@ pub unsafe extern "C" fn ponko_ctx_sim_time(ctx: *const PonkoCtx) -> f64 {
     if ctx.is_null() {
         return Default::default();
     }
-    // SAFETY: live ctx; snapshot fields are never written after creation.
-    unsafe { (*ctx).sim_time }
+    // SAFETY: live ctx; the field is atomic.
+    f64::from_bits(unsafe { (*ctx).sim_time.load(Ordering::Relaxed) })
 }
 /// Wall-clock seconds since the game started.
 /// ```
@@ -473,7 +534,8 @@ pub unsafe extern "C" fn ponko_ctx_world(ctx: *mut PonkoCtx) -> *mut PonkoWorld 
     unsafe { &raw mut (*ctx).world }
 }
 
-/// Ends the game after this frame (or the headless run after this tick).
+/// Ends the game after this frame (or the headless run after this tick). In
+/// a browser its sound stops too, and the page offers to start it again.
 /// ```
 /// use ponko_ffi::*;
 /// assert_eq!(unsafe { ponko_ctx_quit(std::ptr::null_mut()) }, PonkoStatus::PONKO_INVALID_ARGUMENT);
@@ -517,6 +579,34 @@ pub unsafe extern "C" fn ponko_ctx_camera_zoom_at(ctx: *mut PonkoCtx, screen: Po
     })
 }
 
+/// Shows all of `area` (world units), as large as it fits and centered in
+/// `room` (window pixels), whatever the window's size (Rust `Camera2D::fit`):
+/// for a game with a fixed field. Call it every frame; with
+/// `ponko_ctx_window_safe_area` as the room, the field keeps clear of a
+/// phone's notch. An empty `area` or `room` leaves the camera as it is; one
+/// that isn't finite is `PONKO_INVALID_ARGUMENT`.
+/// ```
+/// use ponko_ffi::*;
+/// let field = PonkoRect { min: PonkoVec2 { x: 0.0, y: 0.0 }, max: PonkoVec2 { x: 800.0, y: 600.0 } };
+/// assert_eq!(unsafe { ponko_ctx_camera_fit(std::ptr::null_mut(), field, field) }, PonkoStatus::PONKO_INVALID_ARGUMENT);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_camera_fit(ctx: *mut PonkoCtx, area: PonkoRect, room: PonkoRect) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let (area, room): (ponko::prelude::Rect, ponko::prelude::Rect) = (to_c(area), to_c(room));
+            if ![area.min, area.max, room.min, room.max].iter().all(|p| p.is_finite()) {
+                return Err(invalid("camera_fit needs finite rectangles"));
+            }
+            c.camera.fit(area, room);
+            Ok(())
+        })
+    })
+}
+
 /// Whether `ponko_ctx_quit` was called (Rust `Ctx::quit_requested`): the
 /// game ends after this frame, a headless run before its next tick. For a
 /// test that a system asked to quit, read it in a system after that one.
@@ -531,7 +621,10 @@ pub unsafe extern "C" fn ponko_ctx_quit_requested(ctx: *mut PonkoCtx, out_reques
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe { ctx_access(ctx, |c| out(out_requested, c.quit_requested())) })
 }
-/// Pauses the simulation (frame systems keep running).
+/// Pauses the game (Rust `Time::pause`): simulation systems and physics
+/// stop, and so do animations, particles, water, shaders and the sounds that
+/// play. Frame systems, menus, music and the camera go on. See
+/// `ponko_world_set_real_time` for an entity that goes on.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_pause(std::ptr::null_mut()) } as u32, 1);
 /// ```
@@ -600,6 +693,20 @@ pub unsafe extern "C" fn ponko_ctx_set_sim_speed(ctx: *mut PonkoCtx, speed: f32)
             Ok(())
         })
     })
+}
+/// Seconds the game's clock went on in this frame (Rust `Time::game_dt`):
+/// the frame's time at the simulation's speed, 0 while it is paused. For
+/// what a frame system moves in the world; menus go by `ponko_ctx_dt`. In a
+/// simulation system it is the fixed step.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_game_dt(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` must be null or live; pointer arguments must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_game_dt(ctx: *mut PonkoCtx, out_seconds: *mut f32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { ctx_access(ctx, |c| out(out_seconds, c.time.game_dt())) })
 }
 /// Current simulation speed.
 /// ```
@@ -879,7 +986,7 @@ pub unsafe extern "C" fn ponko_ctx_mouse_wheel(ctx: *mut PonkoCtx, out_wheel: *m
     boundary(|| unsafe { ctx_access(ctx, |c| out(out_wheel, to_c(c.input.mouse_wheel()))) })
 }
 /// How far the mouse moved this frame, in raw device units (+y = down),
-/// even while the cursor is locked: for mouse look.
+/// also while the mouse is captured: for looking around.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_mouse_motion(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
 /// ```
@@ -890,33 +997,106 @@ pub unsafe extern "C" fn ponko_ctx_mouse_motion(ctx: *mut PonkoCtx, out_motion: 
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe { ctx_access(ctx, |c| out(out_motion, to_c(c.input.mouse_motion()))) })
 }
-/// Locks (hides and holds) the cursor in the window, or lets it go. Takes
-/// effect after this frame.
+/// Asks for the mouse while the game is played, for looking around: the
+/// cursor is hidden and held. A wish, so once in setup is enough: while a
+/// screen of the UI is open or the window is in the background, the cursor
+/// is free. In a browser the first click on the game catches it.
 /// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_cursor_locked(std::ptr::null_mut(), true) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_capture_mouse(std::ptr::null_mut(), true) } as u32, 1);
 /// ```
 /// # Safety
 /// `ctx` must be null or live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_set_cursor_locked(ctx: *mut PonkoCtx, locked: bool) -> PonkoStatus {
+pub unsafe extern "C" fn ponko_ctx_capture_mouse(ctx: *mut PonkoCtx, capture: bool) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
-            c.input.set_cursor_locked(locked);
+            c.input.capture_mouse(capture);
             Ok(())
         })
     })
 }
-/// Whether the game asked for the cursor to be locked.
+/// Whether the mouse is caught now: the game asked for it, and no menu has it.
 /// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_cursor_locked(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_mouse_captured(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
 /// ```
 /// # Safety
 /// `ctx` must be null or live; pointer arguments must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_cursor_locked(ctx: *mut PonkoCtx, out_locked: *mut bool) -> PonkoStatus {
+pub unsafe extern "C" fn ponko_ctx_mouse_captured(ctx: *mut PonkoCtx, out_captured: *mut bool) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { ctx_access(ctx, |c| out(out_locked, c.input.cursor_locked())) })
+    boundary(|| unsafe { ctx_access(ctx, |c| out(out_captured, c.input.mouse_captured())) })
+}
+/// How the player likes to look around (Rust `input::LookSettings`), for
+/// every camera rig. The speeds are factors: 1 is the rig's own.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PonkoLookSettings {
+    /// How fast the mouse turns the view. Default 1.
+    pub mouse: f32,
+    /// How fast a stick turns it. Default 1.
+    pub stick: f32,
+    /// How fast a finger dragged over the screen turns it. Default 1.
+    pub touch: f32,
+    /// How much of the controller's own turning turns it. Default 0: off.
+    pub gyro: f32,
+    /// The mouse moved away from the player looks down. Default false.
+    pub invert_mouse_y: bool,
+    /// The stick pushed forward looks down. Default false.
+    pub invert_stick_y: bool,
+}
+/// Sets how the player likes to look around: the sliders and switches of an
+/// options page.
+/// ```
+/// use ponko_ffi::*;
+/// let set = PonkoLookSettings { mouse: 1.0, stick: 1.0, touch: 1.0, gyro: 0.0, invert_mouse_y: true, invert_stick_y: false };
+/// assert_eq!(unsafe { ponko_ctx_set_look_settings(std::ptr::null_mut(), set) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` must be null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_set_look_settings(ctx: *mut PonkoCtx, settings: PonkoLookSettings) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            c.input.look = ponko::input::LookSettings {
+                mouse: settings.mouse,
+                stick: settings.stick,
+                touch: settings.touch,
+                gyro: settings.gyro,
+                invert_mouse_y: settings.invert_mouse_y,
+                invert_stick_y: settings.invert_stick_y,
+            };
+            Ok(())
+        })
+    })
+}
+/// How the player likes to look around.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_look_settings(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` must be null or live; pointer arguments must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_look_settings(
+    ctx: *mut PonkoCtx,
+    out_settings: *mut PonkoLookSettings,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let l = c.input.look;
+            let settings = PonkoLookSettings {
+                mouse: l.mouse,
+                stick: l.stick,
+                touch: l.touch,
+                gyro: l.gyro,
+                invert_mouse_y: l.invert_mouse_y,
+                invert_stick_y: l.invert_stick_y,
+            };
+            out(out_settings, settings)
+        })
+    })
 }
 
 /// Loads a PNG/JPEG texture (cached by path). Headless runs return a
@@ -1132,7 +1312,7 @@ pub unsafe extern "C" fn ponko_ctx_draw(ctx: *mut PonkoCtx, texture: PonkoTextur
         })
     })
 }
-/// Draws a texture with options (start from `ponko_draw_params_default()`).
+/// Draws a texture with options (start from `ponko_draw_params_defaults`).
 /// ```
 /// use ponko_ffi::*;
 /// let t = PonkoTexture { id: 0, width: 1, height: 1 };
@@ -1150,10 +1330,7 @@ pub unsafe extern "C" fn ponko_ctx_draw_ex(
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         gfx_access(ctx, |g| {
-            if params.is_null() {
-                return Err(invalid("params is null"));
-            }
-            g.draw_ex(texture_from_c(texture), to_c(pos), draw_params_from_c(&*params));
+            g.draw_ex(texture_from_c(texture), to_c(pos), draw_params_from_c(params)?);
             Ok(())
         })
     })

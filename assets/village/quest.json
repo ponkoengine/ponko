@@ -1,0 +1,19 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": { "quest": "The shut gate", "step": "Chase away the slimes (1 / 2)" },
+  "root": {
+    "kind": "column",
+    "children": [
+      {
+        "kind": "panel",
+        "shown": "{step}",
+        "layout": { "pin": "top_right", "offset": [-16, 16], "gap": 2 },
+        "children": [
+          { "kind": "label", "text": "{quest}", "color": "accent" },
+          { "kind": "label", "text": "{step}" }
+        ]
+      }
+    ]
+  }
+}

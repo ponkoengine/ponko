@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ponko::net::{JoinStats, Net, NetState, PlayerChange};
+use ponko::net::{JoinStats, Lockstep, LockstepState, PlayerChange};
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +27,10 @@ struct Rock {
     kind: u32,
 }
 
+/// On an entity that is gone long before anyone joins, and in no save.
+#[derive(Clone, Copy, Component)]
+struct Spark;
+
 /// Every peer's view of one run.
 #[derive(Default)]
 struct Seen {
@@ -42,22 +46,32 @@ struct Seen {
     joining: bool,
 }
 
-/// One input byte per player per tick; one in four spawns a unit.
+/// One input byte per player per tick; one in four spawns a unit, every
+/// second of them through the commands, whose ids must agree too.
 fn play_along(ctx: &mut Ctx) {
-    let byte = (ctx.time.sim_tick() as usize * 7 + ctx.net.player() * 13) as u8;
-    ctx.net.set_input(&byte);
+    let byte = (ctx.time.sim_tick() as usize * 7 + ctx.net.lockstep.player() * 13) as u8;
+    ctx.net.lockstep.set_input(&byte);
 }
 
 fn walk(ctx: &mut Ctx) {
-    for p in 0..ctx.net.players() {
-        if let Some(b) = ctx.net.input::<u8>(p)
+    // Components the joiner's world never holds an entity of.
+    if ctx.time.sim_tick() == 0 {
+        ctx.world.spawn((Spark, Lifetime::seconds(0.05)));
+    }
+    for p in 0..ctx.net.lockstep.players() {
+        if let Some(b) = ctx.net.lockstep.input::<u8>(p)
             && b % 4 == 0
         {
-            ctx.world.spawn((Unit {
+            let unit = Unit {
                 owner: p as u32,
                 x: f32::from(b),
                 age: 0,
-            },));
+            };
+            if b % 8 == 0 {
+                ctx.commands.spawn((unit,));
+            } else {
+                ctx.world.spawn((unit,));
+            }
         }
     }
     let random = ctx.random();
@@ -79,7 +93,7 @@ fn walk(ctx: &mut Ctx) {
 #[allow(clippy::too_many_arguments)]
 fn peer(
     endpoint: usize,
-    net: Net,
+    net: Lockstep,
     end: u64,
     hz: f64,
     rocks: usize,
@@ -99,7 +113,7 @@ fn peer(
                 progress.store(tick, Ordering::Relaxed);
             }
             let mut s = seen2.lock().unwrap();
-            for &c in ctx.net.player_changes() {
+            for &c in ctx.net.lockstep.player_changes() {
                 s.changes[endpoint].push((tick, c));
             }
             // How long the players already in waited between ticks.
@@ -116,7 +130,7 @@ fn peer(
             *last = Some(now);
             if tick + 1 == end {
                 s.hashes[endpoint] = Some(ponko::reflect::world_hash(&ctx.world));
-                s.stats[endpoint] = ctx.net.join_stats();
+                s.stats[endpoint] = ctx.net.lockstep.join_stats();
                 ctx.quit();
                 return;
             }
@@ -128,7 +142,7 @@ fn peer(
                 thread::sleep(wait);
             }
         })
-        .run_headless(u64::MAX, |ctx| {
+        .run_headless_with(u64::MAX, |ctx| {
             ctx.world.reflect::<Unit>();
             ctx.world.reflect::<Rock>();
             let mut rng = ctx.random().stream(3);
@@ -145,7 +159,7 @@ fn peer(
 /// Two players run `end` ticks at `hz`; a third joins once the host is at
 /// tick `join_at`.
 fn run(end: u64, join_at: u64, hz: f64, rocks: usize) -> Seen {
-    let mut nets = Net::loopback(3);
+    let mut nets = Lockstep::loopback(3);
     let joiner = nets.pop().unwrap();
     let guest = nets.pop().unwrap();
     let host = nets.pop().unwrap().start_with(2);
@@ -216,16 +230,16 @@ fn a_player_joins_a_running_game_and_ends_with_the_same_world() {
 
 #[test]
 fn net_state_says_running_for_a_session_started_early() {
-    let mut nets = Net::loopback(3);
+    let mut nets = Lockstep::loopback(3);
     let host = nets.remove(0).start_with(1);
     let world = Game::new("alone", 1, 1)
         .lockstep(host)
         .sim_system(play_along)
         .sim_system(|ctx: &mut Ctx| {
-            assert_eq!(ctx.net.state(), NetState::Running);
-            assert!(ctx.net.is_present(0) && !ctx.net.is_present(1));
+            assert_eq!(ctx.net.lockstep.state(), LockstepState::Running);
+            assert!(ctx.net.lockstep.is_present(0) && !ctx.net.lockstep.is_present(1));
         })
-        .run_headless(30, |_| {});
+        .run_headless(30);
     let _ = world;
 }
 
@@ -257,7 +271,7 @@ fn join_cost() {
         let _ = ponko::reflect::WorldHashParts::of(&world);
         let hash = t.elapsed();
         let t = Instant::now();
-        let save = world.save();
+        let save = world.save().unwrap();
         let saved = t.elapsed();
         let t = Instant::now();
         let mut arrangement = Vec::new();

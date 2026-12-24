@@ -43,7 +43,7 @@ fn main() {
     let world = Game::new("headless", 1280, 720)
         .sim_system(wander)
         // The two-argument form may borrow locals, here the timers.
-        .run_headless(ticks, |ctx| {
+        .run_headless_with(ticks, |ctx| {
             let tex = ctx.gfx.load_texture("crab.png");
             ctx.world.spawn_batch((0..agents).map(|i| {
                 let pos = vec2((i % 4096) as f32, (i / 4096 % 4096) as f32);

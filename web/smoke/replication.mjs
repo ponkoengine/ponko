@@ -6,6 +6,10 @@
 //   node web/smoke/replication.mjs --build
 //   node web/smoke/replication.mjs --dir target/web/net_arena --native target/debug/examples/net_arena
 //
+// With --code both meet through a lobby server on this machine instead
+// (`ponko-lobby`): the server prints its code (`net_arena code`) and the page
+// joins with it (`?lobby=127.0.0.1:<its UDP port>&code=...`).
+//
 // A native dedicated server (`net_arena server 127.0.0.1:0 --web 127.0.0.1:0`,
 // no window) owns the world and moves its orbs. A headless-browser tab of the
 // web build joins it (`?server=ws://...`) and publishes what it holds in
@@ -17,6 +21,7 @@
 // --out.
 
 import { spawn, spawnSync } from "node:child_process";
+import { createServer } from "node:net";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,12 +33,14 @@ import { LAUNCHERS, serve } from "./smoke.mjs";
 export const MIN_MOVE = 5;
 
 export const USAGE =
-  "usage: replication.mjs [--build] [--dir <built net_arena site>] [--native <net_arena binary>]\n" +
-  "                       [--browser chromium|firefox|webkit] [--out <dir>] [--run-timeout <s>]";
+  "usage: replication.mjs [--build] [--code] [--dir <built net_arena site>] [--native <net_arena binary>]\n" +
+  "                       [--lobby <ponko-lobby binary>] [--browser chromium|firefox|webkit] [--out <dir>] [--run-timeout <s>]";
 
 export function parseArgs(argv) {
   const args = {
     build: false,
+    code: false,
+    lobby: null,
     dir: null,
     native: null,
     browser: "chromium",
@@ -48,6 +55,8 @@ export function parseArgs(argv) {
     };
     switch (argv[i]) {
       case "--build": args.build = true; break;
+      case "--code": args.code = true; break;
+      case "--lobby": args.lobby = value(); break;
       case "--dir": args.dir = value(); break;
       case "--native": args.native = value(); break;
       case "--browser": args.browser = value(); break;
@@ -69,6 +78,55 @@ export function parseServing(lines) {
     if (m) return { udp: m[1], web: m[2] };
   }
   return null;
+}
+
+/** The code in the server's line `join with ABCDEF`. */
+export function parseCode(lines) {
+  for (const line of lines ?? []) {
+    const m = /^join with ([A-Z0-9]+)$/.exec(line.trim());
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/** A free TCP port with a free one after it: the lobby server's two. */
+async function portPair() {
+  const listen = (port) =>
+    new Promise((ok) => {
+      const s = createServer().once("error", () => ok(null));
+      s.listen(port, "127.0.0.1", () => ok(s));
+    });
+  for (;;) {
+    const first = await listen(0);
+    const port = first.address().port;
+    const second = port < 65535 ? await listen(port + 1) : null;
+    first.close();
+    second?.close();
+    if (second) return port;
+  }
+}
+
+/** Starts a program and keeps its output in `into`. */
+function start(into, path, args, env = {}) {
+  into.child = spawn(path, args, { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env } });
+  let partial = "";
+  into.child.stdout.on("data", (d) => {
+    const parts = (partial + d).split("\n");
+    partial = parts.pop();
+    into.lines.push(...parts);
+  });
+  into.child.stderr.on("data", (d) => (into.stderr += d));
+  into.child.on("exit", (code, signal) => (into.exit = { code, signal }));
+}
+
+/** What `parse` finds in the program's output, within 30 s. */
+async function said(program, parse, what) {
+  for (let i = 0; i < 300 && program.exit === null; i++) {
+    const found = parse(program.lines);
+    if (found) return found;
+    await sleep(100);
+  }
+  throw new Error(`${what} did not start: ${program.stderr.slice(-2000)}`);
 }
 
 /**
@@ -101,8 +159,9 @@ async function main() {
   }
   if (args.build) {
     const steps = [
-      ["bash", ["web/build.sh", "net_arena"]],
-      ["cargo", ["build", "--example", "net_arena"]],
+      ["bash", ["web/build.sh", "--features", "lobby", "net_arena"]],
+      ["cargo", ["build", "--features", "lobby", "--example", "net_arena"]],
+      ...(args.code ? [["cargo", ["build", "-p", "ponko_lobby", "--bin", "ponko-lobby"]]] : []),
     ];
     for (const [cmd, cmdArgs] of steps) {
       if (spawnSync(cmd, cmdArgs, { stdio: "inherit" }).status !== 0) process.exit(EXIT.usage);
@@ -111,9 +170,12 @@ async function main() {
   const target = JSON.parse(spawnSync("cargo", ["metadata", "--format-version", "1", "--no-deps"]).stdout).target_directory;
   const root = resolve(args.dir ?? join(target, "web", "net_arena"));
   const native = resolve(args.native ?? join(target, "debug", "examples", process.platform === "win32" ? "net_arena.exe" : "net_arena"));
-  for (const [what, path] of [["the web build", join(root, "index.html")], ["the native example", native]]) {
+  const lobbyServer = resolve(args.lobby ?? join(target, "debug", process.platform === "win32" ? "ponko-lobby.exe" : "ponko-lobby"));
+  const needed = [["the web build", join(root, "index.html")], ["the native example", native]];
+  if (args.code) needed.push(["the lobby server", lobbyServer]);
+  for (const [what, path] of needed) {
     if (!(await stat(path).catch(() => null))) {
-      console.error(`${what} is missing (${path}): pass --build, or build it with web/build.sh net_arena and cargo build --example net_arena`);
+      console.error(`${what} is missing (${path}): pass --build, or build it as README.md says`);
       process.exit(EXIT.usage);
     }
   }
@@ -123,7 +185,7 @@ async function main() {
   const log = (m) => console.log(`[${((Date.now() - started) / 1000).toFixed(1)}s] ${m}`);
   // The fields summary.mjs lists (fixture, browser, backend, outcome), then this run's own.
   const report = {
-    fixture: "net_arena (replication)",
+    fixture: args.code ? "net_arena (replication, with a code)" : "net_arena (replication)",
     browser: args.browser,
     requestedBackend: "webgl2",
     state: null,
@@ -135,6 +197,7 @@ async function main() {
   let site;
   let outcome = EXIT.app;
   const server = { lines: [], stderr: "", exit: null };
+  const lobby = { lines: [], stderr: "", exit: null };
 
   const finish = async (code, problems) => {
     outcome = code;
@@ -153,31 +216,32 @@ async function main() {
   const stopWatchdog = startWatchdog(args.runTimeout * 1000, async () => {
     await finish(EXIT.app, [`the run did not finish within ${args.runTimeout}s`]);
     server.child?.kill();
+    lobby.child?.kill();
     process.exit(outcome);
   });
 
   try {
     // 1. The native dedicated server, on free ports.
-    server.child = spawn(native, ["server", "127.0.0.1:0", "--web", "127.0.0.1:0"], { stdio: ["ignore", "pipe", "pipe"] });
-    let partial = "";
-    server.child.stdout.on("data", (d) => {
-      const parts = (partial + d).split("\n");
-      partial = parts.pop();
-      server.lines.push(...parts);
-    });
-    server.child.stderr.on("data", (d) => (server.stderr += d));
-    server.child.on("exit", (code, signal) => (server.exit = { code, signal }));
-    let serving = null;
-    for (let i = 0; i < 300 && !serving && server.exit === null; i++) {
-      serving = parseServing(server.lines);
-      if (!serving) await sleep(100);
+    let query;
+    if (args.code) {
+      const port = await portPair();
+      const at = `127.0.0.1:${port}`;
+      start(lobby, lobbyServer, [], { LOBBY_UDP: at, LOBBY_WEB: `127.0.0.1:${port + 1}` });
+      await said(lobby, (lines) => lines.some((l) => l.includes("lobby_listening")), "the lobby server");
+      start(server, native, ["code"], { PONKO_LOBBY: at });
+      const code = await said(server, parseCode, "the server");
+      log(`lobby server: ${at}; the game's code: ${code}`);
+      query = `lobby=${at}&code=${code}`;
+    } else {
+      start(server, native, ["server", "127.0.0.1:0", "--web", "127.0.0.1:0"]);
+      const serving = await said(server, parseServing, "the server");
+      log(`server: UDP ${serving.udp}, browsers ${serving.web}`);
+      query = `server=${serving.web}`;
     }
-    if (!serving) throw new Error(`the server did not start: ${server.stderr.slice(-2000)}`);
-    log(`server: UDP ${serving.udp}, browsers ${serving.web}`);
 
     // 2. A tab of the web build, joining over WebSocket.
     site = await serve(root);
-    const url = `http://127.0.0.1:${site.address().port}/?server=${serving.web}`;
+    const url = `http://127.0.0.1:${site.address().port}/?${query}`;
     const { options } = launchConfig(args.browser, process.platform, {});
     try {
       browser = await LAUNCHERS[args.browser].launch(options);
@@ -231,7 +295,7 @@ async function main() {
     stopWatchdog();
     await withDeadline(browser?.close() ?? Promise.resolve(), CALL_TIMEOUT_MS, "closing the browser").catch(() => {});
     site?.close();
-    if (server.exit === null) server.child?.kill();
+    for (const program of [server, lobby]) if (program.exit === null) program.child?.kill();
   }
   process.exit(outcome);
 }

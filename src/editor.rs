@@ -1,12 +1,12 @@
-//! The editor: changes to the world with undo and redo, and Play / Stop
-//! (run the game, then put the world back as it was).
+//! Changes to a running game's world with undo and redo, for the inspector
+//! (`crate::inspector`) and the control endpoint's `editor.*` methods (the
+//! MCP tools). The history lives in [`Ctx`], shared by a person in the
+//! inspector and an agent. Edits work on reflected components only: they're
+//! what can be read, written and put back. Nothing here depends on egui or a
+//! window; it costs nothing until something edits.
 //!
-//! Kept apart from the egui panels (`crate::inspector`) so every edit can
-//! be tested without a window, and so the control endpoint's `editor.*`
-//! methods make the same edits: the history lives in [`Ctx`], shared by a
-//! person in the inspector and an agent over MCP. Edits work on reflected
-//! components only: they're what the editor can read, write and put back.
-//! Nothing here depends on egui; it costs nothing until something edits.
+//! The editor people make levels with is its own crate, `ponko_editor`; it
+//! keeps its own document and history.
 
 use std::collections::{HashMap, HashSet};
 
@@ -16,51 +16,10 @@ use serde_json::{Value, json};
 use crate::{ctx::Ctx, reflect::WorldReflect};
 use glam::Vec2;
 
-#[cfg(feature = "editor")]
-#[path = "editor_author.rs"]
-pub(crate) mod author;
-#[cfg(feature = "inspector")]
-#[path = "editor_clipboard.rs"]
-pub(crate) mod clipboard;
-#[cfg(feature = "editor")]
-#[path = "editor_cook.rs"]
-pub(crate) mod cook;
 #[path = "editor_document.rs"]
 mod document;
-#[cfg(feature = "inspector")]
-#[path = "editor_find.rs"]
-pub(crate) mod find;
-#[cfg(all(feature = "editor", feature = "3d"))]
-#[path = "editor_gltf.rs"]
-pub(crate) mod gltf;
-#[cfg(feature = "editor")]
-#[path = "editor_play.rs"]
-pub(crate) mod play;
-#[cfg(feature = "editor")]
-#[path = "editor_prefab.rs"]
-pub(crate) mod prefab;
-// The web build keeps the software thumbnails: it has no blocking GPU
-// readback to capture a frame with, and no cache folder to keep it in.
-#[cfg(all(feature = "editor", feature = "3d", not(target_arch = "wasm32")))]
-#[path = "editor_thumb_studio.rs"]
-pub(crate) mod thumb_studio;
-#[cfg(feature = "editor")]
-#[path = "editor_thumbs.rs"]
-pub(crate) mod thumbs;
-#[cfg(feature = "editor")]
-#[path = "editor_web.rs"]
-pub(crate) mod web;
-#[cfg(feature = "editor")]
-pub(crate) use document::DiskChange;
 
-/// How often the document's file is looked at for changes (for tests).
-#[cfg(all(test, feature = "editor"))]
-pub(crate) fn document_check_every() -> web_time::Duration {
-    document::CHECK_EVERY
-}
 pub(crate) use document::Kind as DocKind;
-#[cfg(feature = "inspector")]
-pub(crate) use document::Unloaded;
 
 /// Undo steps kept; older ones are dropped.
 const MAX_UNDO: usize = 200;
@@ -84,17 +43,6 @@ enum Undo {
     Despawned(Vec<(Entity, Value)>),
     /// Resource `name` was `before`.
     Resource { name: String, before: Value },
-    /// The record of `root`'s glTF scene held this link of node `node` to
-    /// a parent in another scene (`None`: none).
-    #[cfg(all(feature = "editor", feature = "3d"))]
-    GltfLink {
-        root: Entity,
-        node: String,
-        link: Option<crate::three::WaitingLink>,
-    },
-    /// Asset document `key` (an authoring panel's file) was `before`.
-    #[cfg(feature = "editor")]
-    Asset { key: String, before: Value },
     /// Several changes made as one (a drag of several entities).
     Group(Vec<Undo>),
 }
@@ -107,7 +55,7 @@ struct Step {
     state: u64,
 }
 
-/// Edits with undo and redo, and the world saved by Play for Stop.
+/// Edits with undo and redo, and the document they are made in.
 #[derive(Default)]
 pub(crate) struct Editor {
     undo: Vec<Step>,
@@ -128,17 +76,9 @@ pub(crate) struct Editor {
     /// first ids; they are looked up here, and component values that name
     /// them are read through it.
     remap: HashMap<Entity, Entity>,
-    /// The world as it was when Play was pressed, how many undo steps there
-    /// were then (steps taken while playing are dropped by Stop), the
-    /// remap and the state of then.
-    played_from: Option<Played>,
     /// `Ctx::scene_loads` the history belongs to: a load since then
     /// replaced the entities its steps name.
     loads: u64,
-    /// Files the authoring panels edit (tilemaps, graphs, materials,
-    /// terrain), with what is saved of each.
-    #[cfg(feature = "editor")]
-    pub(crate) docs: author::Docs,
     /// Steps dropped from the front of `undo` to keep it at [`MAX_UNDO`]:
     /// step `undo[i]` is the `evicted + i`th of the history, which is what
     /// a [`mark`](Self::mark) counts in.
@@ -149,28 +89,11 @@ pub(crate) struct Editor {
     grouping: Option<usize>,
 }
 
-/// What Play saved for Stop.
-struct Played {
-    save: Value,
-    steps: usize,
-    remap: HashMap<Entity, Entity>,
-    state: u64,
-    /// The entities there were at Play.
-    #[cfg(feature = "editor")]
-    alive: std::collections::HashSet<Entity>,
-    /// The glTF scenes' entities at Play: saves leave them out, so Stop
-    /// spawns the scenes again and points the history at the new ones.
-    #[cfg(all(feature = "editor", feature = "3d"))]
-    gltf: crate::three::GltfEntities,
-}
-
 /// What a merging step changes: one component of one entity, or one resource.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Merge {
     Component(Entity, String),
     Resource(String),
-    #[cfg(feature = "editor")]
-    Asset(String),
 }
 
 /// Marks an entity whose components a restore hasn't set yet.
@@ -204,19 +127,6 @@ impl Ctx {
 }
 
 impl Editor {
-    /// Whether Play was pressed and Stop wasn't yet.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-    pub fn playing(&self) -> bool {
-        self.played_from.is_some()
-    }
-
-    /// The state the world is in (see `state`): changes with every edit,
-    /// undo and redo, so a view of the world can be kept until it does.
-    #[cfg(feature = "editor")]
-    pub(crate) fn revision(&self) -> u64 {
-        self.state
-    }
-
     fn forget_history(&mut self) {
         self.undo.clear();
         self.grouping = None;
@@ -224,11 +134,6 @@ impl Editor {
         self.remap.clear();
         self.open = None;
         self.state = self.new_state();
-        if let Some(played) = &mut self.played_from {
-            played.steps = 0;
-            played.remap.clear();
-            played.state = self.state;
-        }
     }
 
     fn new_state(&mut self) -> u64 {
@@ -239,99 +144,7 @@ impl Editor {
     /// Whether the world differs from the document's file: something was
     /// changed since it was opened or saved, and not undone.
     pub fn dirty(&self) -> bool {
-        // An authoring panel's file differing from the disk counts too: it
-        // can outlive its steps (Stop drops the steps made while playing).
-        #[cfg(feature = "editor")]
-        if self.docs.any_unsaved() {
-            return true;
-        }
         self.state != self.doc.saved
-    }
-
-    /// Runs the game, first saving the world for [`stop`](Self::stop).
-    /// Pressed again while playing (after a pause), it only resumes.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-    pub fn play(&mut self, ctx: &mut Ctx) {
-        if self.played_from.is_none() {
-            // How the glTF scenes were edited goes in their records, so
-            // Stop spawns them again as they are now.
-            #[cfg(feature = "3d")]
-            ctx.record_gltf_overrides(None);
-            self.played_from = Some(Played {
-                save: ctx.world.save(),
-                steps: self.undo.len(),
-                remap: self.remap.clone(),
-                state: self.state,
-                #[cfg(feature = "editor")]
-                alive: ctx
-                    .world
-                    .raw_ref()
-                    .archetypes()
-                    .iter()
-                    .flat_map(|a| a.entities().iter().copied())
-                    .collect(),
-                #[cfg(all(feature = "editor", feature = "3d"))]
-                gltf: ctx.gltf_entities(),
-            });
-        }
-        self.open = None;
-        ctx.time.resume();
-    }
-
-    /// Pauses and puts the world back as it was when Play was pressed.
-    /// Components that aren't reflected can't be saved, so aren't put back.
-    /// glTF scenes are spawned again from their files, with how they were
-    /// edited before Play; the history's steps name their new entities.
-    /// If the world can't be put back (a lockstep session is running:
-    /// [`ErrorKind::Unsupported`](crate::error::ErrorKind::Unsupported)), the Play
-    /// snapshot and the undo history are kept and the simulation keeps
-    /// running, so Stop can be retried.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-    pub fn stop(&mut self, ctx: &mut Ctx) -> Result<(), crate::error::Error> {
-        let Some(played) = &self.played_from else {
-            ctx.time.pause();
-            return Ok(());
-        };
-        // Pause only once the world is back: a refused Stop changes nothing.
-        ctx.replace_world(&played.save)?;
-        ctx.time.pause();
-        let Some(played) = self.played_from.take() else {
-            return Ok(());
-        };
-        self.undo.truncate(played.steps);
-        self.redo.clear();
-        self.remap = played.remap;
-        #[cfg(all(feature = "editor", feature = "3d"))]
-        {
-            let (moved, failed) = ctx.respawn_gltf_entities(&played.gltf);
-            for (old, new) in moved {
-                self.moved(old, new);
-            }
-            // The scenes that don't spawn again join the ones that didn't
-            // load when the document was opened: the same panel, the same
-            // Retry. A scene that spawned now leaves it.
-            self.doc.unloaded = failed
-                .into_iter()
-                .map(|(file, e)| Unloaded {
-                    file,
-                    why: e.message().to_string(),
-                })
-                .collect();
-        }
-        self.state = played.state;
-        self.open = None;
-        // The editor's own load: the steps from before Play still hold.
-        self.loads = ctx.scene_loads;
-        Ok(())
-    }
-
-    /// Keeps the world as it is now: Stop won't go back.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-    pub fn keep(&mut self) {
-        if self.played_from.take().is_some() {
-            // The world is what playing made of it: not the file any more.
-            self.state = self.new_state();
-        }
     }
 
     pub fn can_undo(&self) -> bool {
@@ -368,9 +181,6 @@ impl Editor {
         }
         self.undo.drain(..drop);
         self.evicted += drop;
-        if let Some(played) = &mut self.played_from {
-            played.steps = played.steps.saturating_sub(drop);
-        }
     }
 
     /// Starts a change made of several steps: what
@@ -418,7 +228,6 @@ impl Editor {
     /// [`set_resource_merged`](Self::set_resource_merged) keep adding to:
     /// the next change is a step of its own. The panels call it when the
     /// mouse button goes up.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn end_merge(&mut self) {
         self.open = None;
     }
@@ -483,7 +292,6 @@ impl Editor {
     }
 
     /// Writes component `name` of `e` (adding it if missing), with undo.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn set(&mut self, ctx: &mut Ctx, e: Entity, name: &str, value: Value) -> Result<(), crate::error::Error> {
         let before = ctx.world.get_json(e, name).ok();
         write_component(ctx, e, name, value, &before)?;
@@ -499,7 +307,6 @@ impl Editor {
     /// [`set`](Self::set) for a change that goes on (a number dragged in
     /// the panels): changes to the same component, one after another, are
     /// one undo step until [`end_merge`](Self::end_merge) or another change.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn set_merged(
         &mut self,
         ctx: &mut Ctx,
@@ -523,7 +330,6 @@ impl Editor {
     }
 
     /// Writes resource `name`, which must be inserted already, with undo.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn set_resource(&mut self, ctx: &mut Ctx, name: &str, value: Value) -> Result<(), crate::error::Error> {
         let before = ctx.world.resource_json(name)?;
         write_resource(ctx, name, value, &before)?;
@@ -536,7 +342,6 @@ impl Editor {
 
     /// [`set_resource`](Self::set_resource) for a change that goes on, merged
     /// like [`set_merged`](Self::set_merged).
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn set_resource_merged(&mut self, ctx: &mut Ctx, name: &str, value: Value) -> Result<(), crate::error::Error> {
         let key = Merge::Resource(name.to_string());
         if !self.merges(&key) {
@@ -550,31 +355,12 @@ impl Editor {
         Ok(())
     }
 
-    /// Names `e` (its [`EntityName`](crate::hierarchy::EntityName), shown in the
-    /// hierarchy and saved with the scene), with undo. An empty name takes
-    /// the name away.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-    pub fn rename(&mut self, ctx: &mut Ctx, e: Entity, name: &str) -> Result<(), crate::error::Error> {
-        let name = name.trim();
-        if name.is_empty() {
-            if ctx.world.get::<crate::hierarchy::EntityName>(e).is_some() {
-                return self.remove(ctx, e, "EntityName");
-            }
-            return Ok(());
-        }
-        if ctx.world.get::<crate::hierarchy::EntityName>(e).map(|n| n.0.as_str()) == Some(name) {
-            return Ok(());
-        }
-        self.set(ctx, e, "EntityName", json!(name))
-    }
-
     /// Adds component `name` to `e` with its default fields (types whose
     /// fields all have defaults; others say which field is missing).
     ///
     /// A component that isn't a struct with fields gets the first empty
     /// value its JSON takes: `null` (a unit struct), `0`, `false`, `""` or
     /// `[]` (newtypes such as `struct Hp(f32)`).
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn add(&mut self, ctx: &mut Ctx, e: Entity, name: &str) -> Result<(), crate::error::Error> {
         let refused = match self.set(ctx, e, name, json!({})) {
             Err(err) if err.kind() == crate::error::ErrorKind::Json => err,
@@ -590,7 +376,6 @@ impl Editor {
     }
 
     /// Removes component `name` from `e`, with undo.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn remove(&mut self, ctx: &mut Ctx, e: Entity, name: &str) -> Result<(), crate::error::Error> {
         let before = ctx.world.get_json(e, name)?;
         ctx.world.remove_json(e, name)?;
@@ -617,23 +402,6 @@ impl Editor {
         }
     }
 
-    /// Spawns an entity with only a transform at `at`.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-    pub fn spawn_empty(&mut self, ctx: &mut Ctx, at: Vec2) -> Entity {
-        let e = ctx.world.spawn((crate::d2::Transform::at(at),));
-        self.record(Undo::Spawned(vec![e]));
-        e
-    }
-
-    /// Spawns an entity with only a 3D transform `at`.
-    #[cfg(feature = "3d")]
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
-    pub fn spawn_empty3d(&mut self, ctx: &mut Ctx, at: crate::d3::Transform) -> Entity {
-        let e = ctx.world.spawn((at,));
-        self.record(Undo::Spawned(vec![e]));
-        e
-    }
-
     /// Spawns prefab `path` at `at`, with undo (which despawns its parts too).
     pub fn spawn_prefab(
         &mut self,
@@ -642,26 +410,6 @@ impl Editor {
         at: impl Into<crate::scene::Placement>,
     ) -> Result<Entity, crate::error::Error> {
         let e = ctx.spawn_prefab(path, at)?;
-        // Remembers where it came from, for overrides and apply (not glTF
-        // scenes: their root names its file already).
-        let ext = std::path::Path::new(path).extension().and_then(|x| x.to_str());
-        if !ext.is_some_and(|x| x.eq_ignore_ascii_case("gltf") || x.eq_ignore_ascii_case("glb")) {
-            ctx.world.insert(e, crate::hierarchy::PrefabInstance::new(path));
-        }
-        self.record(Undo::Spawned(vec![e]));
-        settle(&mut ctx.world);
-        Ok(e)
-    }
-
-    /// Spawns a sprite of image `path` at world point `at`, with undo.
-    #[cfg(feature = "editor")]
-    pub fn spawn_sprite(&mut self, ctx: &mut Ctx, path: &str, at: Vec2) -> Result<Entity, crate::error::Error> {
-        let components = json!({
-            "Transform2D": serde_json::to_value(crate::d2::Transform::at(at)).map_err(crate::error::Error::from)?,
-            "Sprite": { "texture": path },
-        });
-        ctx.load_scene_assets(&components).map_err(|e| e.with_path(path))?;
-        let e = ctx.world.spawn_json(components)?;
         self.record(Undo::Spawned(vec![e]));
         settle(&mut ctx.world);
         Ok(e)
@@ -685,16 +433,10 @@ impl Editor {
         Ok(e)
     }
 
-    /// A copy of `e`'s reflected components, `offset` away.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-    pub fn duplicate(&mut self, ctx: &mut Ctx, e: Entity, offset: Vec2) -> Result<Entity, crate::error::Error> {
-        let copies = self.duplicate_many(ctx, &[e], offset, Offset3::ZERO)?;
-        Ok(copies[0])
-    }
-
     /// Copies of `roots` with their trees (prefab parts and what is
     /// attached to them; references inside a tree name the copies), moved
-    /// by `offset` (2D) or `offset3` (3D). Returns the copies of `roots`.
+    /// by `offset` (2D) or `offset3` (3D). Returns the copies of `roots`. A
+    /// copy stays attached to what its original is attached to, beside it.
     pub fn duplicate_many(
         &mut self,
         ctx: &mut Ctx,
@@ -706,9 +448,17 @@ impl Editor {
         let snapshot = snapshot(&ctx.world, &members)?;
         let map = respawn(ctx, &snapshot, HashMap::new())?;
         let copies: Vec<Entity> = roots.iter().map(|r| map[r]).collect();
-        for &copy in &copies {
-            if let Some(t) = ctx.world.get_mut::<crate::d2::Transform>(copy) {
-                t.position += offset;
+        for (&copy, &root) in copies.iter().zip(roots) {
+            // One that hangs off another copied one moves with it.
+            if ancestors(&ctx.world, root).iter().any(|a| roots.contains(a)) {
+                continue;
+            }
+            if let Some(&t) = ctx.world.get::<crate::d2::Transform>(copy) {
+                let moved = crate::d2::Transform {
+                    position: t.position + offset,
+                    ..t
+                };
+                place_world2d(&mut ctx.world, copy, moved);
             }
             #[cfg(feature = "3d")]
             if let Some(&t) = ctx.world.get::<crate::d3::Transform>(copy) {
@@ -736,7 +486,6 @@ impl Editor {
 
     /// Despawns `e`, with undo (which brings back its reflected components
     /// as a new entity: references to `e` from other components stay dead).
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn delete(&mut self, ctx: &mut Ctx, e: Entity) -> Result<(), crate::error::Error> {
         self.delete_many(ctx, &[e])
     }
@@ -854,66 +603,38 @@ impl Editor {
         Ok(())
     }
 
-    /// [`set_parent`](Self::set_parent) for several children, as one undo
-    /// step. Nothing changes if any of them can't be linked.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-    pub fn set_parents(
+    /// Switches `entities` themselves with component `name` (`"Hidden"` or
+    /// `"Disabled"`), as one undo step. What hangs off them follows.
+    pub fn switch(
         &mut self,
         ctx: &mut Ctx,
-        children: &[Entity],
-        parent: Option<Entity>,
+        entities: &[Entity],
+        name: &str,
+        on: bool,
     ) -> Result<(), crate::error::Error> {
         let mark = self.mark();
-        for &child in children {
-            if let Err(e) = self.set_parent(ctx, child, parent) {
+        for &e in entities {
+            let now = ctx.world.get_json(e, name).ok();
+            let is = |field: &str| now.as_ref().is_some_and(|v| v[field] == json!(true));
+            if is("itself") == on {
+                continue;
+            }
+            let done = if on || is("parent") {
+                self.set(ctx, e, name, json!({ "itself": on, "parent": is("parent") }))
+            } else {
+                self.remove(ctx, e, name)
+            };
+            if let Err(err) = done {
                 self.roll_back(ctx, mark)?;
-                return Err(e);
+                return Err(err);
             }
         }
         self.group_since(mark);
         Ok(())
     }
 
-    /// Spawns an empty entity attached to `parent`, on top of it (2D or 3D
-    /// as `parent` is), as one undo step.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-    pub fn spawn_child(&mut self, ctx: &mut Ctx, parent: Entity) -> Result<Entity, crate::error::Error> {
-        if !ctx.world.is_alive(parent) {
-            return Err(crate::error::Error::new(
-                crate::error::ErrorKind::NotFound,
-                format!("no entity {}", parent.to_bits()),
-            ));
-        }
-        let mark = self.mark();
-        #[cfg(feature = "3d")]
-        if let Some(&t) = ctx.world.get::<crate::d3::Transform>(parent) {
-            let e = ctx.world.spawn((crate::d3::Transform::at(t.position),));
-            self.record(Undo::Spawned(vec![e]));
-            if let Err(err) = self.set_parent(ctx, e, Some(parent)) {
-                self.roll_back(ctx, mark)?;
-                return Err(err);
-            }
-            self.group_since(mark);
-            return Ok(e);
-        }
-        let at = ctx
-            .world
-            .get::<crate::d2::Transform>(parent)
-            .map_or(Vec2::ZERO, |t| t.position);
-        let e = self.spawn_empty(ctx, at);
-        if ctx.world.get::<crate::d2::Transform>(parent).is_some()
-            && let Err(err) = self.set_parent(ctx, e, Some(parent))
-        {
-            self.roll_back(ctx, mark)?;
-            return Err(err);
-        }
-        self.group_since(mark);
-        Ok(e)
-    }
-
     /// Makes the steps recorded since `mark` (see [`mark`](Self::mark))
     /// one step.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     fn group_since(&mut self, mark: usize) {
         let n = self.since(mark);
         if n <= 1 {
@@ -1023,6 +744,7 @@ impl Editor {
                 for (old, _) in &snapshot {
                     let new = map[old];
                     self.moved(*old, new);
+                    crate::scene::came_back(&mut ctx.world, *old, new);
                     back.push(new);
                 }
                 self.repoint(ctx, &snapshot, &back)?;
@@ -1042,17 +764,6 @@ impl Editor {
                 let now = ctx.world.resource_json(&name)?;
                 ctx.world.set_resource_json(&name, before)?;
                 Undo::Resource { name, before: now }
-            }
-            #[cfg(all(feature = "editor", feature = "3d"))]
-            Undo::GltfLink { root, node, link } => {
-                let root = self.resolve(root);
-                let link = ctx.set_waiting_link(root, &node, link)?;
-                Undo::GltfLink { root, node, link }
-            }
-            #[cfg(feature = "editor")]
-            Undo::Asset { key, before } => {
-                let now = self.docs.swap(&key, before);
-                Undo::Asset { key, before: now }
             }
             Undo::Group(steps) => {
                 let mut back = Vec::with_capacity(steps.len());
@@ -1150,8 +861,7 @@ fn browse_folders() -> AssetList {
 /// in the browser. `read` gives a file's bytes, for the `"format"` of a
 /// JSON file. Names that are folders' own (hidden files, `index.json`
 /// itself) are left out.
-// Natively only the web editor's tests use it.
-#[cfg_attr(not(any(all(test, feature = "editor"), target_arch = "wasm32")), allow(dead_code))]
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn browse_names<'a>(
     names: impl IntoIterator<Item = &'a str>,
     read: impl Fn(&str) -> Option<Vec<u8>>,
@@ -1296,7 +1006,7 @@ fn restore_terrain(ctx: &mut Ctx) -> Result<(), crate::error::Error> {
 
 /// Writes component `name` of `e` (`before` is its value now, `None` if
 /// it has none), refusing a number its field can't hold: an `f32` given
-/// 1e39 would be infinite, which a save writes as `null` and can't load.
+/// 1e39 would become infinite, not what was typed.
 fn write_component(
     ctx: &mut Ctx,
     e: Entity,
@@ -1333,18 +1043,17 @@ fn write_resource(ctx: &mut Ctx, name: &str, value: Value, before: &Value) -> Re
 fn too_large(field: &str) -> crate::error::Error {
     crate::error::Error::new(
         crate::error::ErrorKind::Invalid,
-        format!(
-            "{field}: the number is too large for this field (it would be saved as null and the scene wouldn't load)"
-        ),
+        format!("{field}: the number is too large for this field (it would become infinite); type a smaller one"),
     )
 }
 
 /// The first number of `given` that reads back from the world as
-/// something else than a number (`null`: out of its type's range), as
+/// something else than a number (infinite: out of its type's range), as
 /// a path under `at`.
 fn lost_number(given: &Value, stored: &Value, at: &str) -> Option<String> {
     match (given, stored) {
         (Value::Number(_), Value::Null) => Some(at.to_string()),
+        (Value::Number(_), Value::Object(_)) if ponko_base::floats::json_f64(stored).is_some() => Some(at.to_string()),
         (Value::Object(given), Value::Object(stored)) => given
             .iter()
             .find_map(|(k, v)| stored.get(k).and_then(|s| lost_number(v, s, &format!("{at}.{k}")))),
@@ -1429,14 +1138,7 @@ fn attached2d(world: &ponko_ecs::World, child: Entity, parent: Entity) -> Option
     use crate::d2::Transform as T2;
     let c = world.get::<T2>(child)?;
     let p = world.get::<T2>(parent)?;
-    let divide = |a: f32, b: f32| if b == 0.0 { a } else { a / b };
-    let local = Vec2::from_angle(-p.rotation).rotate(c.position - p.position);
-    let offset = Vec2::new(divide(local.x, p.scale.x), divide(local.y, p.scale.y));
-    Some(
-        crate::attach::Attached::to(parent)
-            .offset(offset)
-            .rotated(c.rotation - p.rotation),
-    )
+    Some(crate::attach::Attached::at(parent, p, c))
 }
 
 /// Gives `e` the 2D world transform `t`. If it's attached, its offset
@@ -1487,7 +1189,11 @@ impl Link {
 
 /// The entity `e` hangs off, and how. `owners` maps prefab parts to their
 /// prefab's root (see [`part_owners`]).
-fn parent_of(world: &ponko_ecs::World, e: Entity, owners: &HashMap<Entity, Entity>) -> Option<(Entity, Link)> {
+pub(crate) fn parent_of(
+    world: &ponko_ecs::World,
+    e: Entity,
+    owners: &HashMap<Entity, Entity>,
+) -> Option<(Entity, Link)> {
     if let Some(a) = world.get::<crate::attach::Attached>(e) {
         return Some((a.to, Link::Attached));
     }
@@ -1709,10 +1415,22 @@ mod tests {
     #[serde(default)]
     struct Hp(f32);
 
+    impl Editor {
+        /// Spawns an entity with only a 2D transform at `at`, as one step.
+        pub(crate) fn spawn_empty(&mut self, ctx: &mut Ctx, at: Vec2) -> Entity {
+            let e = ctx.world.spawn((Transform2D::at(at),));
+            self.record(Undo::Spawned(vec![e]));
+            e
+        }
+    }
+
     fn ctx() -> Ctx {
         let mut ctx = Ctx::new(1.0 / 60.0, vec2(800.0, 600.0));
         ctx.world.reflect::<Hp>();
         ctx
+    }
+    fn duplicate(ed: &mut Editor, ctx: &mut Ctx, e: Entity, offset: Vec2) -> Entity {
+        ed.duplicate_many(ctx, &[e], offset, Offset3::ZERO).unwrap()[0]
     }
     fn at(ctx: &Ctx, e: Entity) -> Vec2 {
         ctx.world.get::<Transform2D>(e).unwrap().position
@@ -1724,7 +1442,7 @@ mod tests {
         let mut ed = Editor::default();
         let a = ed.spawn_empty(&mut ctx, vec2(1.0, 1.0));
         ed.set(&mut ctx, a, "Hp", json!(5.0)).unwrap();
-        let b = ed.duplicate(&mut ctx, a, vec2(10.0, 0.0)).unwrap();
+        let b = duplicate(&mut ed, &mut ctx, a, vec2(10.0, 0.0));
         assert_eq!((at(&ctx, b), ctx.world.get::<Hp>(b)), (vec2(11.0, 1.0), Some(&Hp(5.0))));
         ed.remove(&mut ctx, a, "Hp").unwrap();
         ed.delete(&mut ctx, b).unwrap();
@@ -1763,7 +1481,7 @@ mod tests {
         let part = ctx
             .world
             .spawn((Transform2D::default(), crate::attach::Attached::to(root)));
-        let saved = ctx.assets.save_prefab(&ctx.world, root, &path);
+        let saved = ctx.save_prefab(root, &path);
         ctx.world.despawn(root);
         ctx.world.despawn(part);
         let placed = saved.and_then(|()| ed.spawn_prefab(&mut ctx, &path, vec2(5.0, 5.0)));
@@ -1786,40 +1504,6 @@ mod tests {
         ed.changed(&ctx.world, before);
         ed.undo(&mut ctx).unwrap();
         assert_eq!(at(&ctx, e), vec2(1.0, 2.0));
-    }
-
-    #[test]
-    fn stop_puts_the_world_back_as_it_was_at_play() {
-        let mut ctx = ctx();
-        let mut ed = Editor::default();
-        let e = ed.spawn_empty(&mut ctx, vec2(1.0, 2.0));
-        ed.play(&mut ctx);
-        assert!(ed.playing() && !ctx.time.is_paused());
-        // The game runs: things move, spawn and die; the editor edits too.
-        ctx.world.get_mut::<Transform2D>(e).unwrap().position = vec2(50.0, 50.0);
-        ctx.world.spawn((Transform2D::default(),));
-        ed.set(&mut ctx, e, "Hp", json!(1.0)).unwrap();
-        ctx.time.pause();
-        ed.play(&mut ctx); // resume: still from the first Play
-        ed.stop(&mut ctx).unwrap();
-        assert!(ctx.time.is_paused() && !ed.playing());
-        assert_eq!(ctx.world.len(), 1);
-        assert_eq!((at(&ctx, e), ctx.world.get::<Hp>(e)), (vec2(1.0, 2.0), None));
-        // Undo steps from before Play still apply; those from playing are gone.
-        assert!(ed.undo(&mut ctx).unwrap());
-        assert_eq!(ctx.world.len(), 0);
-        assert!(!ed.can_undo());
-    }
-
-    #[test]
-    fn keep_makes_stop_do_nothing() {
-        let mut ctx = ctx();
-        let mut ed = Editor::default();
-        ed.play(&mut ctx);
-        ctx.world.spawn((Transform2D::default(),));
-        ed.keep();
-        ed.stop(&mut ctx).unwrap();
-        assert_eq!(ctx.world.len(), 1);
     }
 
     #[test]
@@ -1889,33 +1573,6 @@ mod tests {
         assert!(err.contains("missing field `speed`"), "{err}");
         assert!(ctx.world.get::<Needs>(e).is_none());
         assert!(!ed.can_undo());
-    }
-
-    #[test]
-    fn a_refused_stop_keeps_the_play_snapshot_and_undo_for_a_retry() {
-        let mut ctx = ctx();
-        let mut ed = Editor::default();
-        let a = ed.spawn_empty(&mut ctx, vec2(1.0, 1.0));
-        ed.set(&mut ctx, a, "Hp", json!(5.0)).unwrap();
-        ed.play(&mut ctx);
-        ed.set(&mut ctx, a, "Hp", json!(9.0)).unwrap(); // while playing
-        ctx.world.spawn((Hp(1.0),));
-        // A lockstep session: Stop would put the world back on this peer only.
-        let session = std::mem::replace(&mut ctx.net.lockstep, crate::net::Net::loopback(2).remove(0));
-        drop(session);
-        let err = ed.stop(&mut ctx).unwrap_err();
-        assert!(err.message().contains("lockstep"), "{err}");
-        assert!(ed.playing(), "the Play snapshot is kept");
-        assert!(!ctx.time.is_paused(), "a refused Stop doesn't pause the simulation");
-        assert_eq!(ed.undo.len(), 3, "and the undo history");
-        assert_eq!(ctx.world.len(), 2, "the world is unchanged");
-        assert_eq!(ctx.world.get::<Hp>(a), Some(&Hp(9.0)));
-        // The session ended: Stop works now.
-        ctx.net.lockstep = crate::net::Net::default();
-        ed.stop(&mut ctx).unwrap();
-        assert!(!ed.playing() && ctx.time.is_paused());
-        assert_eq!(ed.undo.len(), 2, "edits made while playing are dropped");
-        assert_eq!((ctx.world.len(), ctx.world.get::<Hp>(a)), (1, Some(&Hp(5.0))));
     }
 
     #[test]
@@ -2018,7 +1675,7 @@ mod tests {
             scale: vec2(1.7, 1.7),
         },));
         let b = ctx.world.spawn((Transform2D::at(vec2(547.549_56, 106.351_906)),));
-        let opened = ctx.world.save();
+        let opened = ctx.world.save().unwrap();
         let b_opened = ctx.world.get_json(b, "Transform2D").unwrap();
         let moved = |ctx: &Ctx, f: &dyn Fn(&mut Transform2D)| {
             let mut t = *ctx.world.get::<Transform2D>(a).unwrap();
@@ -2032,14 +1689,18 @@ mod tests {
         ed.set_transforms2d(&mut ctx, &to);
         let to = moved(&ctx, &|t| t.scale *= 2.0);
         ed.set_transforms2d(&mut ctx, &to);
-        let done = ctx.world.save();
+        let done = ctx.world.save().unwrap();
         while ed.undo(&mut ctx).unwrap() {}
         assert_eq!(ctx.world.get_json(b, "Transform2D").unwrap(), b_opened);
-        assert_eq!(ctx.world.save(), opened, "the world is the one opened, to the last bit");
+        assert_eq!(
+            ctx.world.save().unwrap(),
+            opened,
+            "the world is the one opened, to the last bit"
+        );
         // Redone, the link and where it put the child come back.
         while ed.redo(&mut ctx).unwrap() {}
         assert!(ctx.world.get::<crate::attach::Attached>(b).is_some());
-        assert_eq!(ctx.world.save(), done);
+        assert_eq!(ctx.world.save().unwrap(), done);
     }
 
     #[test]
@@ -2054,12 +1715,12 @@ mod tests {
         for &k in &kids {
             ed.set_parent(&mut ctx, k, Some(parent)).unwrap();
         }
-        let linked = ctx.world.save();
+        let linked = ctx.world.save().unwrap();
         ed.set_parent(&mut ctx, kids[0], None).unwrap();
         assert_eq!(ctx.world.children(parent).collect::<Vec<_>>(), [kids[1], kids[2]]);
         ed.undo(&mut ctx).unwrap();
         assert_eq!(ctx.world.children(parent).collect::<Vec<_>>(), kids, "first again");
-        assert_eq!(ctx.world.save(), linked);
+        assert_eq!(ctx.world.save().unwrap(), linked);
     }
 
     #[cfg(feature = "3d")]
@@ -2071,14 +1732,18 @@ mod tests {
         let mut ed = Editor::default();
         let a = ctx.world.spawn((Transform3D::at(vec3(5.3, 1.7, -2.9)),));
         let b = ctx.world.spawn((Transform3D::at(vec3(547.549_56, 106.351_906, 3.1)),));
-        let opened = ctx.world.save();
+        let opened = ctx.world.save().unwrap();
         ed.set_parent(&mut ctx, b, Some(a)).unwrap();
         let mut t = *ctx.world.get::<Transform3D>(a).unwrap();
         t.rotation = Quat::from_rotation_y(0.7) * Quat::from_rotation_x(0.3);
         t.scale = vec3(1.7, 1.7, 1.7);
         ed.set_transforms3d(&mut ctx, &[(a, t)]);
         while ed.undo(&mut ctx).unwrap() {}
-        assert_eq!(ctx.world.save(), opened, "the world is the one opened, to the last bit");
+        assert_eq!(
+            ctx.world.save().unwrap(),
+            opened,
+            "the world is the one opened, to the last bit"
+        );
     }
 
     #[test]
@@ -2120,6 +1785,28 @@ mod tests {
     }
 
     #[test]
+    fn the_copy_of_an_attached_entity_stays_attached_and_stands_beside_it() {
+        use crate::attach::Attached;
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let parent = ed.spawn_empty(&mut ctx, vec2(100.0, 0.0));
+        let child = ed.spawn_empty(&mut ctx, vec2(120.0, 0.0));
+        ed.set_parent(&mut ctx, child, Some(parent)).unwrap();
+        let copy = duplicate(&mut ed, &mut ctx, child, vec2(16.0, 16.0));
+        settle(&mut ctx.world);
+        assert_eq!(at(&ctx, copy), vec2(136.0, 16.0));
+        assert_eq!(ctx.world.get::<Attached>(copy).unwrap().to, parent);
+
+        // With its parent selected too, it moves once, with the parent's copy.
+        let both = [child, parent];
+        let copies = ed
+            .duplicate_many(&mut ctx, &both, vec2(16.0, 16.0), Offset3::ZERO)
+            .unwrap();
+        assert_eq!(at(&ctx, copies[1]), vec2(116.0, 16.0));
+        assert_eq!(at(&ctx, copies[0]), vec2(136.0, 16.0));
+    }
+
+    #[test]
     fn duplicating_a_tree_copies_its_links_to_the_copies() {
         let mut ctx = ctx();
         let mut ed = Editor::default();
@@ -2127,7 +1814,7 @@ mod tests {
         let child = ctx
             .world
             .spawn((Transform2D::default(), crate::attach::Attached::to(parent)));
-        let copy = ed.duplicate(&mut ctx, parent, vec2(5.0, 0.0)).unwrap();
+        let copy = duplicate(&mut ed, &mut ctx, parent, vec2(5.0, 0.0));
         assert_eq!(ctx.world.len(), 4);
         let copied_child = hierarchy(&ctx.world)
             .into_iter()
@@ -2140,13 +1827,11 @@ mod tests {
     }
 
     #[test]
-    fn a_scene_load_drops_the_history_but_stop_keeps_it() {
+    fn a_scene_load_drops_the_history() {
         let mut ctx = ctx();
         ctx.edit(|ed, ctx| ed.spawn_empty(ctx, Vec2::ZERO));
-        ctx.edit(|ed, ctx| ed.play(ctx));
-        ctx.edit(|ed, ctx| ed.stop(ctx)).unwrap();
-        assert!(ctx.editor.can_undo(), "Stop is the editor's own load");
-        let save = ctx.world.save();
+        assert!(ctx.editor.can_undo());
+        let save = ctx.world.save().unwrap();
         ctx.replace_world(&save).unwrap();
         assert!(
             !ctx.edit(|ed, ctx| ed.undo(ctx)).unwrap(),
@@ -2222,20 +1907,6 @@ mod tests {
     }
 
     #[test]
-    fn stop_returns_to_the_documents_state_and_keep_dirties_it() {
-        let mut ctx = ctx();
-        let mut ed = Editor::default();
-        ed.play(&mut ctx);
-        ctx.world.spawn((Transform2D::default(),)); // the game plays
-        ed.stop(&mut ctx).unwrap();
-        assert!(!ed.dirty(), "Stop put the saved world back");
-        ed.play(&mut ctx);
-        ctx.world.spawn((Transform2D::default(),));
-        ed.keep();
-        assert!(ed.dirty(), "the world is what playing made of it");
-    }
-
-    #[test]
     fn resource_edits_undo_and_redo() {
         let mut ctx = ctx();
         ctx.world.reflect_resource::<Rules>();
@@ -2251,75 +1922,6 @@ mod tests {
         ed.redo(&mut ctx).unwrap();
         assert_eq!(ctx.world.resource::<Rules>().speed, 3.0);
         assert!(ed.set_resource(&mut ctx, "Missing", json!(1)).is_err());
-    }
-
-    #[test]
-    fn renaming_names_an_entity_and_undo_takes_the_name_back() {
-        use crate::hierarchy::EntityName;
-        let mut ctx = ctx();
-        let mut ed = Editor::default();
-        let e = ctx.world.spawn((Transform2D::default(),));
-        ed.rename(&mut ctx, e, "  Gate  ").unwrap();
-        assert_eq!(ctx.world.get::<EntityName>(e), Some(&EntityName::new("Gate")));
-        ed.rename(&mut ctx, e, "Gate").unwrap();
-        assert_eq!(ed.undo.len(), 1, "the same name again changes nothing");
-        ed.rename(&mut ctx, e, "").unwrap();
-        assert!(ctx.world.get::<EntityName>(e).is_none(), "an empty name takes it away");
-        ed.undo(&mut ctx).unwrap();
-        ed.undo(&mut ctx).unwrap();
-        assert!(ctx.world.get::<EntityName>(e).is_none());
-        ed.rename(&mut ctx, e, "Gate").unwrap();
-        let save = ctx.world.save();
-        assert!(
-            save.to_string().contains("EntityName"),
-            "names are saved with the scene"
-        );
-    }
-
-    #[test]
-    fn reparenting_several_is_one_step_and_a_refused_one_changes_nothing() {
-        let mut ctx = ctx();
-        let mut ed = Editor::default();
-        let parent = ctx.world.spawn((Transform2D::default(),));
-        let a = ctx.world.spawn((Transform2D::at(vec2(5.0, 0.0)),));
-        let b = ctx.world.spawn((Transform2D::at(vec2(0.0, 5.0)),));
-        ed.set_parents(&mut ctx, &[a, b], Some(parent)).unwrap();
-        assert_eq!(ancestors(&ctx.world, a), [parent]);
-        assert_eq!(ancestors(&ctx.world, b), [parent]);
-        assert_eq!(ed.undo.len(), 1);
-        ed.undo(&mut ctx).unwrap();
-        assert!(ancestors(&ctx.world, a).is_empty() && ancestors(&ctx.world, b).is_empty());
-        // `parent` under `a` and then `a` under `parent` would loop.
-        let refused = ed.set_parents(&mut ctx, &[parent, a], Some(a));
-        assert!(refused.is_err());
-        assert!(
-            ancestors(&ctx.world, parent).is_empty(),
-            "the first link was taken back"
-        );
-        assert!(!ed.can_redo());
-        assert_eq!(ed.undo.len(), 0);
-    }
-
-    #[test]
-    fn a_new_child_hangs_off_its_parent_and_undoes_in_one_step() {
-        let mut ctx = ctx();
-        let mut ed = Editor::default();
-        let parent = ctx.world.spawn((Transform2D::at(vec2(7.0, 3.0)),));
-        let child = ed.spawn_child(&mut ctx, parent).unwrap();
-        assert_eq!(ancestors(&ctx.world, child), [parent]);
-        assert_eq!(at(&ctx, child), vec2(7.0, 3.0));
-        ed.undo(&mut ctx).unwrap();
-        assert!(!ctx.world.is_alive(child));
-        assert_eq!(ctx.world.len(), 1);
-        ed.redo(&mut ctx).unwrap();
-        assert_eq!(ctx.world.len(), 2);
-        let to = ctx
-            .world
-            .query::<&crate::attach::Attached>()
-            .iter()
-            .map(|a| a.to)
-            .next();
-        assert_eq!(to, Some(parent), "redone, still hanging off its parent");
     }
 
     #[test]
@@ -2418,82 +2020,40 @@ mod tests {
         // A large value that fits is taken.
         ed.set(&mut ctx, a, "Hp", json!(3e38)).unwrap();
         // Everything still saves and loads back.
-        let save = ctx.world.save();
+        let save = ctx.world.save().unwrap();
         ctx.replace_world(&save).unwrap();
-        // What the refusal prevents: an infinite field is saved as null,
-        // and that save doesn't load.
+        // A field the game itself made infinite saves and loads too.
         ctx.world.get_mut::<Hp>(a).unwrap().0 = f32::INFINITY;
-        let save = ctx.world.save();
-        assert!(ctx.replace_world(&save).is_err());
+        let save = ctx.world.save().unwrap();
+        ctx.replace_world(&save).unwrap();
+        assert_eq!(ctx.world.get::<Hp>(a), Some(&Hp(f32::INFINITY)));
     }
 
-    /// Fills the history to its limit with renames of a scratch entity.
+    /// Fills the history to its limit with changes of a scratch entity.
     fn fill_history(ctx: &mut Ctx, ed: &mut Editor) {
         let e = ctx.world.spawn((Transform2D::default(),));
         for i in 0..MAX_UNDO {
-            ed.rename(ctx, e, &format!("step {i}")).unwrap();
+            ed.set(ctx, e, "Hp", json!(i)).unwrap();
         }
         assert_eq!(ed.undo.len(), MAX_UNDO);
     }
 
     #[test]
-    fn a_reparent_of_several_is_one_step_with_a_full_history() {
+    fn switching_several_is_one_step_with_a_full_history() {
+        use crate::hierarchy::Hidden;
         let mut ctx = ctx();
         let mut ed = Editor::default();
         fill_history(&mut ctx, &mut ed);
-        let parent = ctx.world.spawn((Transform2D::default(),));
-        let a = ctx.world.spawn((Transform2D::at(vec2(5.0, 0.0)),));
-        let b = ctx.world.spawn((Transform2D::at(vec2(0.0, 5.0)),));
-        ed.set_parents(&mut ctx, &[a, b], Some(parent)).unwrap();
+        let many: Vec<Entity> = (0..MAX_UNDO + 50)
+            .map(|_| ctx.world.spawn((Transform2D::default(),)))
+            .collect();
+        ed.switch(&mut ctx, &many, "Hidden", true).unwrap();
+        assert!(many.iter().all(|&e| ctx.world.get::<Hidden>(e).is_some()));
         assert_eq!(ed.undo.len(), MAX_UNDO, "the oldest step made room");
         ed.undo(&mut ctx).unwrap();
         assert!(
-            ancestors(&ctx.world, a).is_empty() && ancestors(&ctx.world, b).is_empty(),
-            "one undo takes the whole reparent back"
-        );
-    }
-
-    #[test]
-    fn a_refused_reparent_changes_nothing_with_a_full_history() {
-        let mut ctx = ctx();
-        let mut ed = Editor::default();
-        fill_history(&mut ctx, &mut ed);
-        let parent = ctx.world.spawn((Transform2D::default(),));
-        let a = ctx.world.spawn((Transform2D::at(vec2(5.0, 0.0)),));
-        // `parent` under `a` and then `a` under `parent` would loop.
-        assert!(ed.set_parents(&mut ctx, &[parent, a], Some(a)).is_err());
-        assert!(
-            ancestors(&ctx.world, parent).is_empty(),
-            "the first link was taken back"
-        );
-        assert_eq!(ed.undo.len(), MAX_UNDO - 1, "only the evicted step is gone");
-    }
-
-    #[test]
-    fn a_new_child_undoes_in_one_step_with_a_full_history() {
-        let mut ctx = ctx();
-        let mut ed = Editor::default();
-        fill_history(&mut ctx, &mut ed);
-        let parent = ctx.world.spawn((Transform2D::at(vec2(7.0, 3.0)),));
-        let child = ed.spawn_child(&mut ctx, parent).unwrap();
-        ed.undo(&mut ctx).unwrap();
-        assert!(!ctx.world.is_alive(child), "one undo removes the new child");
-    }
-
-    #[test]
-    fn a_reparent_of_more_entities_than_the_history_holds_undoes_completely() {
-        let mut ctx = ctx();
-        let mut ed = Editor::default();
-        let parent = ctx.world.spawn((Transform2D::default(),));
-        let children: Vec<Entity> = (0..MAX_UNDO + 50)
-            .map(|i| ctx.world.spawn((Transform2D::at(vec2(i as f32, 0.0)),)))
-            .collect();
-        ed.set_parents(&mut ctx, &children, Some(parent)).unwrap();
-        assert_eq!(ed.undo.len(), 1);
-        ed.undo(&mut ctx).unwrap();
-        assert!(
-            children.iter().all(|&c| ancestors(&ctx.world, c).is_empty()),
-            "every link is taken back"
+            many.iter().all(|&e| ctx.world.get::<Hidden>(e).is_none()),
+            "one undo takes the whole change back"
         );
     }
 
@@ -2534,7 +2094,7 @@ mod tests {
             "the wheel is the first part again"
         );
         // Saved and loaded, the instance keeps both parts.
-        let save = ctx.world.save();
+        let save = ctx.world.save().unwrap();
         ctx.replace_world(&save).unwrap();
         let parts = ctx.world.query::<&PrefabParts>().iter().next().unwrap().0.clone();
         assert!(parts.iter().all(|&p| ctx.world.is_alive(p)), "{parts:?}");

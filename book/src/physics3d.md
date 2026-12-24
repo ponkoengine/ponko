@@ -11,8 +11,9 @@ Crates that tumble down a hill, a first-person character that walks up
 slopes and stairs, a car that drives over the terrain, rays that find what
 the player is looking at: 3D
 rigid-body physics on [rapier](https://rapier.rs), designed like the
-[2D physics](physics.md). It's behind the `physics3d` feature (which turns
-on `3d`):
+[2D physics](physics.md). A new 3D project (`ponko new --3d` or the
+editor) has it on, with gravity. In another one it's behind the `physics3d`
+feature (which turns on `3d`):
 
 ```toml
 ponko = { version = "0.2", features = ["physics3d"] }
@@ -50,10 +51,10 @@ The physics step is a simulation system in the `Physics`
 with `.add(Phase::BeforePhysics, f)` feed it, `sim_system`s see its result.
 It runs 50 times a second unless you chose a rate with `fixed_hz`, and
 between steps every body is **drawn blended** between its last two poses,
-so motion stays smooth at any frame rate. Simulation systems after the step
-see the stepped pose; to read a body's exact physics position from a frame
-system, or from a simulation system that runs before the step, use
-`ctx.physics3d.position(e)`. [Who runs when](systems.md#physics-navigation-characters-and-interpolation-who-runs-when)
+so motion stays smooth at any frame rate. The blend is only for frames, as
+[in 2D](physics.md#smooth-on-every-display): every simulation system, before
+the step or after it, and every world save has the exact pose of the last
+step. To read it from a frame system, use `ctx.physics3d.position(e)`. [Who runs when](systems.md#physics-navigation-characters-and-interpolation-who-runs-when)
 has the whole order. In Rust, `ctx.physics3d.is_body_sleeping(e)` tells you
 whether the entity has a dynamic body that is currently asleep. Bodies
 join the physics world on the next step.
@@ -89,26 +90,24 @@ is what you see:
 |---|---|---|
 | `d3::RigidBody::dynamic()` | `ponko::dynamic_body3d()` | moved by gravity and collisions |
 | `d3::RigidBody::fixed()` | `ponko::fixed_body3d()` | never moves: ground, walls, buildings |
-| `d3::RigidBody::kinematic()` | `ponko::kinematic_body3d()` | moved only by you; pushes, isn't pushed |
+| `d3::RigidBody::kinematic()` | `ponko::kinematic_body3d()` | moved only by you; carries and pushes, isn't pushed |
 | `d3::Collider::sphere(r)` | `ponko::sphere_collider(r)` | |
 | `d3::Collider::cuboid(size)` | `ponko::box_collider(size)` | full width, height, depth |
-| `d3::Collider::capsule(h, r)` | `ponko::capsule_collider3d(h, r)` | upright; `h` between the centers of its ends |
+| `d3::Collider::capsule(h, r)` | `ponko::capsule_collider3d(h, r)` | upright; `h` tall from end to end |
 | `d3::Collider::mesh(m)` | `ponko::mesh_collider(m)` | a heightfield, convex hull or triangle mesh |
 | `d3::Collider::scaled_mesh(m, scale)` | `ponko::scaled_mesh_collider(m, scale)` | that mesh scaled where it is used; a negative component mirrors it |
 | `.density(d)`, `.friction(f)`, `.restitution(r)` | fields of the same name | kg/m³ (default 1000), 0 ice..1 rubber, bounciness |
 | `.sensor()` | `.sensor = true` | reports overlaps, doesn't push |
-| `.offset(v)`, `.groups(g)` | `.offset`, `.groups` | shape moved from the entity; who it touches |
+| `.offset(v)`, `.layer("wall")` | `.offset`, `.groups = ponko::collision_layer("wall")` | shape moved from the entity; [what it is](physics.md#collision-layers) |
 | `d3::RigidBody::dynamic().mass(kg)` | `ponko::with_mass(body, kg)` | a mass of its own instead of density × volume |
 | `.center_of_mass(v)` | `ponko::with_center_of_mass(body, v)` | center of mass in the body's frame (low for cars) |
 
-In Rust, use `d3::CollisionMeshData::compound` to build one fixed collider
+A model from Blender says its shapes itself ([a table](blender.md#a-table-one-collider-of-several-shapes)). In Rust, use `d3::CollisionMeshData::compound` to build one fixed collider
 from several spheres, boxes or capsules. Give each piece a local offset,
 rotation and shape. Register the data with `ctx.physics3d.add_mesh` and
 attach it with `d3::Collider::mesh`. The pieces share the collider's
-surface settings and groups. Give the primitives their final dimensions
-when creating the compound. Its runtime handle must be recreated when
-loading a world. The collider debug overlay currently draws individual
-primitive colliders and regular meshes.
+surface settings and layer, and the entity's scale. Its runtime handle must be recreated when
+loading a world. The collider debug overlay draws every piece.
 
 Collision meshes are made once and shared by any number of colliders:
 
@@ -132,7 +131,9 @@ Collision meshes are made once and shared by any number of colliders:
   shared by the colliders at the same scale and dropped with the last of
   them. C: `ponko_collider3d_scaled_mesh(m, scale)` (the shape
   `PONKO_SHAPE3D_SCALED_MESH`, with `size` as the scale). A mesh of a file
-  is saved by its file and the collider's scale (below).
+  is saved by its file and the collider's scale (below). The entity's own
+  scale comes on top: a mesh that belongs to a scaled model needs only
+  `Collider::mesh`.
 
 Each of these has a twin in `CollisionMeshData` (C++
 `ponko::collision_mesh_data`) that builds the mesh on any thread, for
@@ -160,7 +161,7 @@ cost what they did.
 A negative Y scale takes the size only: the ground still faces up.
 
 A saved world keeps the tile's `d3::Transform`, mirror included, and its
-`TerrainCollider`'s surface (`friction`, `restitution`, `groups`), but not
+`TerrainCollider`'s surface (`friction`, `restitution`, `layer`), but not
 the heightfield: it was made in code and has no file to name. Tell physics
 once, in setup, how to make a tile's ground again, and every load
 (`ctx.load_world`, `ctx.load_scene`) makes it solid where it is drawn,
@@ -207,7 +208,7 @@ new `ponko_collision_mesh_data_heightfield`, which the engine frees, or
 NULL. Despawning the tile removes it; to
 edit the ground (a crater), make a new heightfield, put it in the
 component's `mesh` and free the old one: the collider changes at the next
-step. Its `friction`, `restitution` and `groups` work as on a `d3::Collider`.
+step. Its `friction`, `restitution` and `layer` work as on a `d3::Collider`.
 
 **A glTF file, solid in one call:** `ctx.load_collision_mesh(path)` makes
 a triangle mesh of every mesh in the file, for a fixed body, so what the
@@ -261,29 +262,38 @@ again in code after loading.
 
 **`d3::Transform` stays the source of truth**, as in 2D: after each step,
 dynamic bodies write their pose into it; set a transform yourself and the
-body teleports there. Every body's `d3::Velocity` component reads and sets
-its speed (in C++ a plain struct and a query column). Physics ignores a
-transform's scale: size the collider instead.
+body teleports there, but for a kinematic one, which
+[moves there and carries what is on it](physics.md#platforms-lifts-and-doors). Every body's `d3::Velocity` component reads and sets
+its speed (in C++ a plain struct and a query column).
 
-**Collision groups** decide who touches whom. A collider is in the groups
-of its `memberships` bits and touches colliders whose memberships share a
-bit with its `filter`; both sides must agree. `CollisionGroups::ALL` (the
-default) touches everything:
+**A body is as large as its entity.** The sizes in a collider or a
+`d3::Character` are times the scale of its transform, as the picture is: a
+1 m cube with `Collider::cuboid(Vec3::ONE)` and a scale of `(6, 0.5, 2)` is a
+plank that is solid where you see it. What can't be stretched takes the larger
+side: the radius of a sphere, and that of a capsule across it.
+`collider.at_scale(scale)` gives the result, for a query with an entity's own
+shape. Speeds, masses you set yourself, a character's `step_height`, joints and
+wheels don't scale.
 
-```rust
-const GROUND: u32 = 1;
-const DEBRIS: u32 = 2;
-// Debris lands on the ground but passes through other debris.
-let debris = ponko::d3::CollisionGroups::new(DEBRIS, GROUND);
-```
+**[Collision layers](physics.md#collision-layers)** decide who touches whom, by
+name: `d3::Collider::sphere(0.1).layer("bullet")`. The game's table is one for
+2D and 3D.
 
-Collisions send `CollisionStarted` and `CollisionStopped` events, the same
-ones as in 2D (C++: `ctx.collisions_started()`).
+`ctx.touched_by::<Coin>(player)` and `ctx.touches::<Bullet, Enemy>()` tell what
+began to touch, as [in 2D](physics.md#collisions), and so do the
+`CollisionStarted` and `CollisionStopped` events (C++:
+`ctx.touched_by<Coin>(player)`, `ctx.touches<Bullet, Enemy>()` and
+`ctx.collisions_started()`). As there, an entity in a stop
+event may be [gone already](physics.md#collisions).
+A pair with no dynamic body in it is reported only if one of the two is a
+sensor, or if both are `d3::Character`s; the table in the 2D chapter lists
+every pair.
 
 ## A walking character
 
 `d3::Character` is a kinematic capsule that walks: it slides along walls,
-climbs slopes up to `max_slope`, steps up ledges up to `step_height`, stays
+climbs slopes up to `max_slope`, steps up ledges up to `step_height` and
+stairs whose treads are nearly as deep as its radius (25 cm for 0.3), stays
 on the ground going downhill (`snap_distance`), pushes light dynamic bodies
 (as if it weighed `push_mass`) and sets off sensors. Its `d3::Transform`
 position is at its **feet**. Set `velocity` (x and z to walk, y to jump)
@@ -308,33 +318,176 @@ and read `grounded`; the step adds gravity while it's in the air:
 
 | Field | Default | |
 |---|---|---|
-| `height`, `radius` | 1.8, 0.3 | feet to head; the capsule's width |
+| `height`, `radius` | 1.8, 0.3 | feet to head; half as wide as it is |
 | `max_slope` | 45° | steeper ground is a wall |
 | `step_height` | 0.35 m | 0: no stepping |
 | `snap_distance` | 0.3 m | how far down it follows the ground |
 | `push_mass` | 80 kg | 0: doesn't push |
 | `gravity_scale` | 1 | 0: floats |
-| `groups` | all | what it walks on and bumps into |
+| `layer` | `"default"` | what it is: [its layer](physics.md#collision-layers) decides what it walks on and bumps into |
+
+It **rides what it stands on**: a platform or a lift, a turning disc, a crate, a
+[conveyor belt](#contact-modification). `ground` is what is under it (its
+`entity`, `normal` and [`surface`](#what-things-are-made-of)) and
+`ground_velocity` how fast that takes it along; `velocity` is relative to it. When
+the character leaves the ground, that speed is added to `velocity`, so a jump
+off a platform keeps it, until your code sets `velocity.x` and `z` again. The
+character doesn't turn with a disc: which way it faces is yours.
+
+To **crouch**, make `height` smaller, and larger again to stand up. Under a low
+ceiling the character stays as it is and stands up by itself where there is room;
+until then `cramped` is true, for the animation:
+
+```rust
+# use ponko::prelude::*;
+use ponko::d3::Character;
+
+fn crouch(ctx: &mut Ctx) {
+    let down = ctx.input.key_down(Key::C);
+    ctx.world.query::<&mut Character>().for_each(|hero| {
+        hero.height = if down { 1.0 } else { 1.8 };
+        let crouches = down || hero.cramped;
+        let speed = if crouches { 1.5 } else { 4.0 };
+        hero.velocity.x = speed;
+    });
+}
+```
+
+`hero.fits(&ctx.physics3d, entity, feet)` says whether there is room for a
+character somewhere, before you put it there. If it is inside something solid all
+the same, `stuck` is true, and your game can take it to a place where it fits.
+A hollow mesh has no inside: a character under a mesh floor falls.
+
+Use `fits` for a teleport and for a place to spawn at (`None` instead of the
+entity). `hero.collider()` is the collider that covers what the
+character does, for a dead body or a hit test. `fits` and `collider` are Rust-only; in C++ ask
+`ctx.overlap_capsule3d` with the character's `height` and `radius` around the
+middle of it.
 
 For client prediction in a networked game, `ctx.physics3d.move_character(entity,
 &mut character, feet, dt)` (Rust-only) runs one tick of that walk from any
 feet position without moving a body: the same result as the physics step,
 bit for bit, from the same state and world. The client predicts its own
 character with it and replays it when the server corrects it (see
-[client prediction](networking.md#your-own-player-at-once-client-prediction)).
+[client prediction](net-parts.md#your-own-player-at-once-client-prediction)).
 It reads the world as of the last step and pushes nothing.
 
-For mouse look, lock the cursor and turn the head by the raw mouse motion
-([input](input.md#mouse-look)) in a frame system:
+To look around, ask for the mouse once (`ctx.input.capture_mouse(true)`) and let
+a [camera rig](input.md#looking-around) read the mouse or a stick in a frame
+system:
 
 ```rust
 {{#include ../../examples/physics3d.rs:look}}
 ```
 
+## Cars
+
+A car that drives is one component and a size:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+use ponko::d3::{Car, CarInput, Transform};
+
+fn park(ctx: &mut Ctx, at: Vec3) -> Entity {
+    ctx.world.spawn((Transform::at(at), Car::road(vec3(1.8, 1.4, 4.2))))
+}
+
+/// Each tick, before the physics.
+fn drive(ctx: &mut Ctx) {
+    let held = |plus, minus| f32::from(ctx.input.key_down(plus)) - f32::from(ctx.input.key_down(minus));
+    let input = CarInput {
+        throttle: held(Key::W, Key::S),
+        steer: held(Key::D, Key::A),
+        handbrake: ctx.input.key_down(Key::Space),
+    };
+    for car in ctx.world.query::<&mut Car>().iter() {
+        car.input = input;
+        if car.upside_down() {
+            car.right_itself();
+        }
+    }
+}
+# let _ = (park, drive);
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:car}}
+```
+
+</div>
+</div>
+
+Register `drive` with `.add(Phase::BeforePhysics, drive)`, so the wheels act in the
+same tick. The step makes the rest: a body with its weight low down, a box around it,
+springs, an engine that gets weaker towards the top speed, brakes that take more at the
+front, and steering that turns less the faster you go. Throttle against the way it rolls
+brakes, and from standing it drives backwards. Without throttle it slows down gently, and
+once it stands it stays, also on a hill.
+
+Its `Transform` is on the ground in the middle of the car, and it faces -Z.
+
+The four kinds, and how they drive on a flat road with sizes of 1.8 × 1.45 × 4.2 m,
+1.95 × 1.15 × 4.4 m, 1.3 × 0.65 × 1.9 m and 2.5 × 3 × 8 m:
+
+| | `road` | `sports` | `kart` | `truck` |
+|---|---|---|---|---|
+| Mass | 1200 kg | 1300 kg | 180 kg | 6000 kg |
+| Driven wheels | front | back | back | back |
+| Top speed | 45 m/s | 70 m/s | 22 m/s | 25 m/s |
+| Half of that after | 6.2 s | 5.3 s | 1.9 s | 8.1 s |
+| Stops from its top speed in | 119 m | 234 m | 28 m | 55 m |
+| Leans in its tightest turn at half of it | 5° | 4° | 2° | 5° |
+| Climbs 20° at | 23 m/s | 50 m/s | 16 m/s | 12 m/s |
+
+Every number is a field to change: `car.top_speed = 60.0`. `grip` is the one for ice and
+rain. `size` is that of the car in meters whatever its transform's scale: that changes
+only the picture. In the editor and in a level file it is a component like any other:
+
+```json
+{ "Transform3D": { "position": [0, 0, 0] }, "Car": { "size": [1.8, 1.4, 4.2], "top_speed": 60 } }
+```
+
+**Wheels.** Parts of its model named `wheel_fl`, `wheel_fr`, `wheel_rl` and `wheel_rr`
+(front left to rear right; `Wheel.FL` is as good) are found and moved: they steer, roll
+and go up and down with the springs, and the car stands on them where the model has them.
+So a car out of Blender is `ctx.spawn_prefab("car.glb", at)` and a `Car` on what it gives
+back. Of a model of your own, `WheelModel::new(0)` on an entity attached to the car says
+that it is the front left one:
+
+```rust
+# use ponko::d3::*;
+# use ponko::prelude::*;
+# use ponko::render::MeshData;
+# fn dress(ctx: &mut Ctx, e: Entity, car: &Car) {
+{{#include ../../examples/vehicle.rs:wheels}}
+#     let _ = wheel;
+# }
+# }
+```
+
+Without either there is one in each corner. `Car::wheels` takes other places, up to
+eight: those in front of the middle steer.
+
+**While it drives** `car.speed()` is in m/s, negative backwards, and `car.drifting()`
+goes from 0 to 1 as the tyres slide: for smoke, marks and the sound. `car.upside_down()`
+says that it has been lying there for two seconds, and `car.right_itself()` puts it back
+on its wheels.
+
+The step puts a `RigidBody`, a `Collider`, a `Velocity` and a `Vehicle` on the car. One
+you put there yourself stays as it is: a hull from the model in place of the box, say.
+
+Try it: `cargo run --release --example vehicle --features physics3d` has one of each.
+
 ## Vehicles
 
-`d3::Vehicle` turns a dynamic body into a car (or a truck, a buggy, anything
-on up to 8 wheels) with **raycast wheels**, the classic wheel-collider
+Something else on wheels, or a car with gears of its own, is a `d3::Vehicle`: a body
+on up to 8 **raycast wheels**, the classic wheel-collider
 model: each physics step, every wheel casts a ray down from its mount,
 pushes the chassis up with a spring and a damper, spins by the torques you
 give it and the road's grip, and pushes the chassis along through its
@@ -346,7 +499,26 @@ mass, or it rolls over in turns:
 <div>
 
 ```rust
-{{#include ../../examples/vehicle.rs:car}}
+# use ponko::d3::*;
+# use ponko::prelude::*;
+/// A 1200 kg box car facing -Z, its center of mass low between the axles,
+/// front wheels first.
+fn spawn_car(ctx: &mut Ctx, at: Vec3) -> Entity {
+    let mut car = Vehicle::new();
+    for (x, z) in [(-0.8, -1.3), (0.8, -1.3), (-0.8, 1.3), (0.8, 1.3)] {
+        let mut wheel = Wheel::new(vec3(x, -0.3, z), 0.35);
+        wheel.sideways_friction.stiffness = 1.3;
+        car = car.with_wheel(wheel);
+    }
+    ctx.world.spawn((
+        Transform::at(at),
+        RigidBody::dynamic().mass(1200.0).center_of_mass(vec3(0.0, -0.35, 0.0)),
+        Collider::cuboid(vec3(1.8, 0.6, 4.2)),
+        Velocity::default(),
+        car,
+    ))
+}
+# let _ = spawn_car;
 ```
 
 </div>
@@ -359,18 +531,40 @@ mass, or it rolls over in turns:
 </div>
 </div>
 
-Everything that makes a car a particular car is **the game's**: the
+Everything that makes a car a particular car is **the game's** here: the
 engine and its gears, which wheels drive and steer, the brakes and assists.
 Set each wheel's `motor_torque` (N·m, positive forward), `brake_torque`
 and `steer_angle` (radians, positive steers right) in a simulation system
 that runs before the physics step, in the `BeforePhysics`
-[phase](systems.md#phases):
+[phase](systems.md#phases). A plain `sim_system` runs after the step, so its
+inputs would arrive one tick late:
 
 <div class="lang-pair">
 <div>
 
 ```rust
-{{#include ../../examples/vehicle.rs:drive}}
+# use ponko::d3::*;
+# use ponko::prelude::*;
+/// Before each physics step: W drives the rear wheels, S brakes all four,
+/// A and D steer the front ones.
+fn drive(ctx: &mut Ctx) {
+    let held = |key| f32::from(ctx.input.key_down(key));
+    let (throttle, brake) = (held(Key::W), held(Key::S));
+    let steer = 0.5 * (held(Key::D) - held(Key::A));
+    for vehicle in ctx.world.query::<&mut Vehicle>().iter() {
+        for (i, wheel) in vehicle.wheels_mut().iter_mut().enumerate() {
+            let front = i < 2;
+            wheel.steer_angle = if front { steer } else { 0.0 };
+            wheel.motor_torque = if front { 0.0 } else { throttle * 900.0 };
+            wheel.brake_torque = brake * 3000.0;
+        }
+    }
+}
+
+let game = Game::new("Vehicles", 1280, 720)
+    .add(Phase::BeforePhysics, drive) // sets the wheels' inputs for this tick's step
+    .physics3d(vec3(0.0, -9.81, 0.0));
+# let _ = game;
 ```
 
 </div>
@@ -378,27 +572,6 @@ that runs before the physics step, in the `BeforePhysics`
 
 ```cpp
 {{#include ../../examples/cpp/guide.cpp:vehicle3d_drive}}
-```
-
-</div>
-</div>
-
-Register it, and anything it reads (keys, an autopilot), in `BeforePhysics`
-so the wheels act in the same tick. A plain `sim_system` runs after the
-step, so its inputs would arrive one tick late:
-
-<div class="lang-pair">
-<div>
-
-```rust
-{{#include ../../examples/vehicle.rs:setup}}
-```
-
-</div>
-<div>
-
-```cpp
-{{#include ../../examples/cpp/guide.cpp:vehicle3d_setup}}
 ```
 
 </div>
@@ -434,15 +607,24 @@ After each step, every wheel says what happened: `grounded`,
 `sideways_slip` (for skid marks and tyre sounds). To draw a wheel, its
 `pose(chassis)` (C++ `ponko::wheel_pose`) is its center and turn: steer,
 spin and suspension travel. Pass the chassis's `d3::Transform` from a frame
-system and the wheels move as smoothly as the chassis:
+system and the wheels move as smoothly as the chassis.
 
-```rust
-{{#include ../../examples/vehicle.rs:wheels}}
-```
+A wheel its brake holds grips without slipping, up to the peak of its curve,
+so a braked car stays put on a slope its tyres can hold. Parked on still
+ground, a car falls asleep like any body. It wakes when a wheel's motor
+torque, brake torque or steering changes, and when the ground under a wheel
+moves or goes away.
+
+**Another player's car** is a kinematic body that you put where the network says.
+Give it the same `d3::Vehicle` and set only `steer_angle`: its wheels stand on the
+ground under it, roll as fast as it goes and steer, and push nothing. Take the
+component off a car, or set `wheel_count` to 0, and it falls and slides like any
+other body.
 
 The wheels are rays, so a car can't tunnel through the ground however
 fast it goes (a test drives one over a heightfield at 30 m/s), and they
-see only what `d3::Vehicle::groups` touches. The road is pushed back too:
+see only what the [layer](physics.md#collision-layers) in `d3::Vehicle::layer`
+touches. The road is pushed back too:
 a car on a dynamic raft pushes the raft. C++ sees the component as
 `ponko::vehicle3d`, a plain struct (and a query column): the wheels are
 `wheels[0..wheel_count]`.
@@ -481,7 +663,9 @@ Try it: `cargo run --release --example vehicle --features physics3d`.
 </div>
 
 - `cast_ray(origin, direction, max_distance, filter)`: the closest hit,
-  with the entity, point, surface normal and distance.
+  with the entity, point, surface normal and distance, and the `triangle` if it
+  is one of a mesh. [What it is made of](#what-things-are-made-of) is
+  `ctx.surface(&hit)`.
 - `cast_ray_all(.., &mut out)`: every hit, nearest first.
 - `cast_sphere`, `cast_box` and `cast_capsule`: sweep a shape (a wheel,
   a crate, a character) and get the first thing it would touch.
@@ -493,12 +677,16 @@ Try it: `cargo run --release --example vehicle --features physics3d`.
   shape sinks into each collider it overlaps, and the way out.
 - `apply_impulse(e, impulse)` and `apply_impulse_at(e, impulse, point)`:
   a push in kg × m/s (multiply by `mass(e)` for a speed change); at a point
-  it also spins the body.
+  it also spins the body. A `Velocity` written in the same tick, before or
+  after, is added to it. False for a character or a fixed or kinematic body,
+  which nothing pushes.
 
 Every query takes a `d3::QueryFilter` (C++ `ponko::filter3d`):
-`.exclude(e)` looks through one entity (the one asking), `.groups(g)` sees
-what a collider in those groups would touch, and `.with_sensors()` sees
-sensors too (they're skipped by default). Lists go into a `Vec` you keep,
+`.exclude(e)` looks through an entity (the one asking) and `.exclude_tree(e)`
+through all that is attached to it as well (the gun in their hand); each adds
+one, up to eight. `.layers(["wall"])`
+sees only what is on these [layers](physics.md#collision-layers), and
+`.with_sensors()` sees sensors too (they're skipped by default). Lists go into a `Vec` you keep,
 so queries don't allocate.
 
 The 2D and 3D queries follow the same rules:
@@ -528,6 +716,122 @@ them, and a test asks both the same questions and compares the answers.
 
 New bodies join at the next step, so a query in the tick you spawned them
 won't see them yet.
+
+### What things are made of
+
+A shot into wood knocks and one into metal clangs; steps on grass are not steps
+on stone. `ctx.surface(&hit)` says what was hit, in the words of your own files,
+and a character's `ground.surface` what it walks on:
+
+```rust
+# use ponko::prelude::*;
+/// The sound of a shot from `eye`, and of a step.
+fn shot(ctx: &Ctx, player: Entity, eye: Vec3, ahead: Vec3) -> Option<&'static str> {
+    // Not at the player, nor at the gun in their hand.
+    let filter = d3::QueryFilter::default().exclude_tree(player);
+    let hit = ctx.physics3d.cast_ray(eye, ahead, 100.0, filter)?;
+    Some(match ctx.surface(&hit).as_str() {
+        "wood" => "sounds/knock.ogg",
+        "metal" => "sounds/clang.ogg",
+        _ => "sounds/thud.ogg", // nobody said: ""
+    })
+}
+
+fn step(walker: &d3::Character) -> Option<&'static str> {
+    Some(match walker.ground?.surface.as_str() {
+        "grass" => "sounds/rustle.ogg",
+        _ => "sounds/step.ogg",
+    })
+}
+# let _ = (shot, step);
+```
+
+Or what flies off where it hits, in the `physics3d` example:
+
+```rust
+{{#include ../../examples/physics3d.rs:chips}}
+```
+
+Mostly there is nothing to set up. The first of these that knows, says it:
+
+1. **The entity's `Surface`**: `Surface::new("wood")` in code, `"Surface":
+   {"name": "wood"}` in a level, `ponko:surface` = `wood` on an object in
+   Blender.
+2. **The material of the triangle**, by its name in the model's file, if the
+   collider is the model's mesh (`trimesh`, or `load_collision_mesh`). One house
+   with walls of wood, stone and glass is three surfaces. A box or a convex hull
+   has no triangles: give its entity a `Surface`.
+3. **The layer painted strongest** on a terrain file there: its `"surface"`, or
+   the name of its texture (`grass.png` is `grass`).
+4. **The `Surface` of what it is attached to**: one on a car counts for its doors.
+
+A `Surface` can say how slippery it is too, in place of its collider's settings:
+`Surface::new("ice").friction(0.02)`. It is a component like any other, saved
+with the world. `ground.normal` is the way the ground faces. `hit.triangle` is
+the number of the triangle in the mesh the collider was made from, for as long
+as that mesh stays as it is.
+
+In C++, `ctx.surface(hit)` is the name, and `character3d::ground_surface` a
+number for `ponko::surface_name`.
+
+### Heads, arms and legs: hit zones
+
+A character walks as a capsule. That is right for walls and wrong for bullets: a
+raised hand sticks out of it, and between the legs it is solid. `d3::HitZones`
+gives a character a head, a torso, arms and legs that move with its animation, and
+a query with `QueryFilter::shots()` hits those:
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../tests/hit_zones.rs:head_shot}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/cookbook.cpp:head_shot}}
+```
+
+</div>
+</div>
+
+`hit.entity` is the entity with the `HitZones`: the one with the skeleton, or the
+one its model is attached to. A character is hit once, at the nearest zone. All
+other queries go on seeing the capsule and no zones, so walking, doors and
+triggers stay as they were. Rays, the `cast_` queries, `overlap_sphere` and its
+like all work with `shots()`.
+
+`HitZones::humanoid()` finds the bones of a human by their names, as
+[animation retargeting](3d.md#retargeting-humanoid-animations) does, and takes the thickness from their length.
+A bone it can't find is left out and named once in the log. Other creatures get
+zones of your own, also next to the human ones:
+
+```rust
+# use ponko::prelude::*;
+# use ponko::d3::HitZones;
+# fn f(ctx: &mut Ctx, boss: Entity) {
+ctx.world.insert(boss, HitZones::new()
+    .capsule("body", "Spine", 0.4) // along the bone, 0.4 m thick each way
+    .sphere("eye", "Head", 0.12)
+    .offset(vec3(0.0, 0.1, 0.2)) // the eye: above and in front of the joint
+    .cuboid("shield", "LeftHand", vec3(0.1, 1.2, 0.8)));
+# }
+```
+
+Look at them with the [debug view](debug-draw.md) of the colliders: zones are red,
+with their names.
+
+- Zones have no bodies and cost the physics step nearly nothing. A shot looks at the
+  joints of the characters it comes near, and of those only at the bones with zones.
+- The pose is that of the simulation tick, so a shot hits the same with and without
+  a window and at every frame rate. A dedicated server needs the skeleton and the
+  clips of the model, not its meshes or textures.
+- They follow a [ragdoll](#ragdolls), and the scale of the entity. A hidden or
+  disabled character has no zones: give the dead no `HitZones` if shots should go
+  through them.
 
 ### Shape casts and the nearest surface
 
@@ -562,7 +866,7 @@ is the nearest wall":
 ```rust
 # use ponko::prelude::*;
 fn unstick(ctx: &mut Ctx, me: Entity) {
-    let shape = ponko::d3::Collider::capsule(1.2, 0.3).shape;
+    let shape = ponko::d3::Collider::capsule(1.8, 0.3).shape;
     let Some(at) = ctx.world.get::<d3::Transform>(me).map(|t| t.position) else {
         return;
     };
@@ -589,7 +893,7 @@ query sees convex hulls, triangle meshes and heightfield terrain. From C:
 `ctx::cast_box3d`, `overlap_point3d`, `closest_point3d` and
 `penetrations3d`.
 
-`ctx.physics3d.set_paused(true)` holds the step while the other sim systems
+`ctx.physics3d.pause()` holds the step while the other sim systems
 run, for a pause screen
 ([Pausing only 3D physics](sim-clock.md#pausing-only-3d-physics)).
 
@@ -632,8 +936,8 @@ Cutting rapier's share needs a change upstream, so it is a known cost: it
 grows with the number of characters, not with the world.
 
 A thousand is about the limit of a 50 Hz step. Characters also sweep
-against each other; if a crowd doesn't need to, give them a group that
-leaves itself out of its filter (`groups = CollisionGroups::new(CROWD, !CROWD)`),
+against each other; if a crowd doesn't need to, give them a layer that
+ignores itself (`CollisionLayers::new(["crowd"]).ignore("crowd", "crowd")`),
 and each sweep only meets the level.
 For bigger crowds, move them yourself, with a ray down to find the ground.
 Level geometry as a triangle mesh is somewhat cheaper than a heightfield.
@@ -714,12 +1018,9 @@ the game's thread under a microsecond.
 
 ## Joints
 
-A `d3::Joint` component on a separate entity connects two body entities. Both
-endpoints need `d3::Transform`, `d3::RigidBody` and `d3::Collider`. Connections join
-at the next physics step; missing endpoints are retried. Despawning the
-connection, removing its component, or removing either endpoint's body removes
-the Rapier impulse joint on the next step. Several connections can share a body.
-Changing the component rebuilds the joint and wakes both bodies.
+A `d3::Joint` holds two bodies together: a door on its hinge, a lamp on a rope,
+a drawer in its rail. It works as [in 2D](physics.md#joints), with the same
+words, so this section only has what 3D adds.
 
 <div class="lang-pair">
 <div>
@@ -738,46 +1039,26 @@ Changing the component rebuilds the joint and wakes both bodies.
 </div>
 </div>
 
-Both snippets are compiled and stepped headless (the Rust one by the
-`physics3d_joint_guide` test). In C++ the axes are `ponko::joint_axis::*`
-indices into `axes` and `drives`, and `swing_cone` is negative for none.
+- **An axis.** `.axis(Vec3::Y)` says what a hinge turns around, where a slider
+  slides and what a ball joint twists around. It is X if you don't say.
+- **`Joint::ball(a, b)`** turns every way around one point: shoulders, chain
+  links. `.swing_cone(radians)` limits how far it swings to any side, and
+  `.limits(min, max)` how far it twists.
+- **Six ways to move.** `axes` and `drives` have movement along X, Y and Z, then
+  turning around X, Y and Z: `.motion(d3::JointAxis::AngularX,
+  d3::JointMotion::Free)`. The swing cone takes the place of the limits and
+  drives of turning around Y and Z.
+- **Dominance doesn't count.** A joint pulls at both of its bodies, whatever
+  their [dominance](#one-way-pushing) is.
 
-`fixed(a, b)` locks all axes; `spherical(a, b)` locks translation;
-`revolute(a, b)` leaves only rotation around local X free;
-`prismatic(a, b)` leaves only translation along local X free.
-`generic(a, b)` starts with all six axes free. Use `.motion(axis, Free)`,
-`.motion(axis, Locked)` or `.motion(axis, Limited(min, max))` to configure
-each axis. Names are qualified by `d3::JointMotion`; axes by `d3::JointAxis`.
-Distances are meters and angles radians. Limits must be finite and ordered;
-angular ranges must span less than a full turn.
-
-`frame_a` and `frame_b` are anchor poses in each body's local space (scale
-ignored). Rotate these frames to orient a hinge or slider. The frames coincide
-at the joint's rest pose. For spherical joints, `.swing_cone(angle)` couples
-local Y/Z angular motion into a circular cone around X. Local X remains the
-independent twist axis. The cone overrides the Y/Z limits and drives; it is
-not two independent rectangular angular limits.
-
-`.drive(axis, d3::JointDrive::velocity(speed, damping))` sets a velocity motor.
-`d3::JointDrive::spring(target, stiffness, damping)` drives toward an angle or
-position. Set its `max_force` to cap force/torque. Drives use Rapier's default
-acceleration model; locked axes ignore drives. For an arbitrary target rotation,
-express the target in the joint's local angular coordinates and drive the
-unlocked angular axes, or rotate the rest anchor frame. These coordinates are
-Rapier's joint coordinates, not a general quaternion orientation servo.
-
-Joined bodies do not collide by default; set `contacts_enabled = true` to
-restore contact response. Contact dominance does not make joints one-way.
-There is no automatic break-force option: Rapier does not expose a simple
-break threshold on impulse joints. Despawn the connection to detach explicitly.
-`ctx.physics3d.joint_count()` reports live connections after the last step.
+For a car, don't join wheels to a box: [a car](#vehicles) drives better.
 
 ## Ragdolls
 
 `ctx.start_ragdoll(entity, &bones)` hands a skinned character's skeleton
 over to physics: each `RagdollBone` names a joint and gets a dynamic capsule
 running to the joint's first child (a sphere for a joint without children).
-Each capsule is held to the nearest chosen bone above it by a spherical
+Each capsule is held to the nearest chosen bone above it by a ball
 joint, limited to a cone of `.swing(radians)` (default 0.7) and a
 `.twist(radians)` either way (default 0.3). Pick the bones that matter
 (hips, spine, head, upper and lower limbs). Joints you leave out keep their
@@ -809,8 +1090,10 @@ entity holds them; `body(joint)` finds one) and its `Animator` waits.
 the skeleton from where it lies back to what the animator plays, over
 `seconds` (0 snaps). The entity's `d3::Transform` doesn't move by itself: set
 it to where the ragdoll lies (its root bone's body) first if the animation
-should start from there. The bodies are entities of their own, so stop the
-ragdoll before despawning the character. Starting again replaces a running
+should start from there. The bodies are entities of their own that go with the
+character, however it goes: a `Lifetime` on the enemy cleans up the corpse.
+World saves leave a ragdoll out, so note in a component of your own who is dead
+and start their ragdoll again after a load. Starting again replaces a running
 ragdoll; a bad call (an unknown or repeated joint, a radius that isn't
 positive) returns an error and leaves the running one alone. Bodies of
 one ragdoll don't collide with the bones they're jointed to, but do with

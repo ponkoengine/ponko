@@ -103,8 +103,59 @@ unsafe fn voices(ctx: *mut PonkoCtx) {
         let mut e = 0u64;
         assert_eq!(ponko_spawn(w, &part, 1, &mut e), OK);
         assert_eq!(ponko_ctx_set_audio_source3d_priority(ctx, e, 200), BAD, "no source yet");
+        assert_eq!(
+            ponko_ctx_set_audio_source3d_spatial_blend(ctx, e, 0.5),
+            BAD,
+            "no source yet"
+        );
         assert_eq!(ponko_ctx_set_audio_source3d(ctx, e, a, null()), OK);
         assert_eq!(ponko_ctx_set_audio_source3d_priority(ctx, e, 200), OK);
+        assert_eq!(ponko_ctx_set_audio_source3d_spatial_blend(ctx, e, 0.25), OK);
+    }
+}
+
+unsafe fn pan_seek_and_blend(ctx: *mut PonkoCtx) {
+    unsafe {
+        let long = tone(ctx, 250.0, 4.0);
+        let mut playing = PonkoPlaying::default();
+        let sfx = PonkoAudioBus::default();
+        assert_eq!(
+            ponko_ctx_play_sound_from(ctx, long, null(), sfx, 2.5, -1.0, &mut playing),
+            OK
+        );
+        let (mut at, mut on) = (0.0, false);
+        assert_eq!(ponko_ctx_sound_position(ctx, playing, &mut at, &mut on), OK);
+        assert!(on && (at - 2.5).abs() < 0.05, "{at}");
+        let (mut mix, mut count) = (vec![0.0f32; 4800 * 2], 0);
+        assert_eq!(
+            ponko_ctx_render_audio_offline(ctx, 0.1, mix.as_mut_ptr(), mix.len(), &mut count),
+            OK
+        );
+        let peak = |side: usize| mix.iter().skip(side).step_by(2).fold(0.0f32, |a, s| a.max(s.abs()));
+        assert!(peak(0) > 0.3 && peak(1) < 0.05, "on the left: {} {}", peak(0), peak(1));
+        assert_eq!(ponko_ctx_set_sound_pan(ctx, playing, 1.0, 0.0), OK);
+        assert_eq!(ponko_ctx_seek_sound(ctx, playing, 1.0), OK);
+        for _ in 0..2 {
+            // The second tenth of a second is past the crossfade.
+            assert_eq!(
+                ponko_ctx_render_audio_offline(ctx, 0.1, mix.as_mut_ptr(), mix.len(), &mut count),
+                OK
+            );
+        }
+        let peak = |side: usize| mix.iter().skip(side).step_by(2).fold(0.0f32, |a, s| a.max(s.abs()));
+        assert!(peak(1) > 0.3 && peak(0) < 0.05, "on the right: {} {}", peak(0), peak(1));
+        assert_eq!(ponko_ctx_sound_position(ctx, playing, &mut at, &mut on), OK);
+        assert!(on && (at - 1.2).abs() < 0.05, "{at}");
+        assert_eq!(ponko_ctx_stop_sound(ctx, playing), OK);
+        assert_eq!(ponko_ctx_sound_position(ctx, playing, &mut at, &mut on), OK);
+        assert_eq!((at, on), (0.0, false), "over");
+        assert_eq!(ponko_ctx_sound_position(ctx, playing, null_mut(), &mut on), BAD);
+
+        let mut placed = PonkoPlaying::default();
+        let right = PonkoVec3 { x: 3.0, y: 0.0, z: 0.0 };
+        assert_eq!(ponko_ctx_play_sound_at(ctx, long, right, null(), &mut placed), OK);
+        assert_eq!(ponko_ctx_set_sound_spatial_blend(ctx, placed, 0.5), OK);
+        assert_eq!(ponko_ctx_stop_sound(ctx, placed), OK);
     }
 }
 
@@ -216,6 +267,7 @@ struct Run {
 unsafe extern "C" fn setup(ctx: *mut PonkoCtx, _: *mut c_void) {
     unsafe {
         assert_eq!(ponko_ctx_open_audio_offline(ctx, RATE), OK);
+        pan_seek_and_blend(ctx);
         voices(ctx);
         pause_and_pitch(ctx);
         music(ctx);

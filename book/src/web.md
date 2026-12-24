@@ -137,14 +137,14 @@ backends mid-game.
 The game finds out which it got from `ctx.gfx.gpu_capabilities()`:
 `adapter.backend` is `webgpu` or `gl`, and the report's `tier` and
 per-feature entries say what is drawn (see [GPU tiers](3d.md#gpu-tiers)).
-`ctx.scene3d.set_recommended_quality(caps)` picks settings to match.
+The engine picks a [graphics quality](3d.md#graphics-quality) to match.
 
 What each draws, at the least each gives: WebGPU at WebGPU's default limits
 and without optional features (a browser often gives more, decals and global
 illumination included where its adapter has the texture slots; the report
 is the exact answer), WebGL2 at the `webgl2` tier's floor, with the one
 sample per pixel a browser's WebGL2 draws the 3D frame with. The table is
-made by the engine from the same reports (`src/render/capabilities.rs`,
+made by the engine from the same reports (`crates/ponko_render/src/render/capabilities.rs`,
 test `the_guides_web_backend_table_is_generated_from_the_tier_code`), which
 fails when it is out of date; `PONKO_UPDATE_BOOK=1 cargo test -p ponko
 --features 3d --lib web_backend_table` rewrites it.
@@ -171,7 +171,6 @@ fails when it is out of date; `PONKO_UPDATE_BOOK=1 cargo test -p ponko
 | `decals` | no, decals are not drawn | no, decals are not drawn |
 | `multisampling` | yes | no, no multisampling: edges are smoothed only by FXAA or SMAA, if chosen |
 | `frame_generation` | no, every frame shown is a drawn one (a browser shows one image per animation frame) | no, every frame shown is a drawn one |
-| `fsr_upscaling` | yes | no, the engine's temporal upscaler (Upscaler::Temporal) scales the frame |
 <!-- web-backend-table:end -->
 
 **Size and startup.** One `.wasm` holds both backends: wgpu's WebGPU binding,
@@ -331,6 +330,30 @@ dropped, and `ctx.audio.unlocked()` says whether browser audio is ready. Music
 loaded with `load_stream` is decoded as it plays rather than all at once
 (see [Sound in a browser](audio.md#in-a-browser)).
 
+<a id="a-hidden-page"></a>
+**A hidden page suspends the game.** When the player switches to another tab,
+minimizes the window, locks the phone or leaves the page, the browser stops
+giving the game frames. The engine runs one last frame, in which systems read
+`WindowEvent::Suspended`: save there, as [on a
+phone](ios.md#lifecycle-sent-away-and-brought-back), because a closed page
+sends nothing more. (Chromium keeps a save made while the page is being
+closed; Safari may drop it, so save at other good moments too.) Then the simulation, the sound and the music stop. When
+the page is shown again the game gets `WindowEvent::Resumed` and everything
+goes on from the same place, the first frame with a clamped time step.
+`ctx.audio.set_play_while_hidden(true)` keeps the sound playing meanwhile
+([Sound in a browser](audio.md#in-a-browser)).
+
+```rust
+# use ponko::prelude::*;
+use ponko::window::WindowEvent;
+# fn save_when_hidden(ctx: &mut Ctx) {
+let hidden = ctx.events.read::<WindowEvent>().iter().any(|e| matches!(e, WindowEvent::Suspended));
+if hidden && let Err(e) = ctx.save_world("autosave") {
+    eprintln!("not saved: {e}");
+}
+# }
+```
+
 **Typing with an IME.** Browsers send composition events only to text
 boxes, so while a text input (or your own widget, through
 `ctx.input.set_ime_allowed`) wants IME, the engine focuses a hidden
@@ -368,9 +391,9 @@ Chromium 156:
 gilrs stays the desktop's backend.
 
 **Multiplayer over WebSocket.** A browser can't open UDP sockets, so a web
-build joins with `Net::join_web` or `NetMessages::join_web`, and the host
+build joins with `Lockstep::join_web` or `NetMessages::join_web`, and the host
 takes browser players with `accept_web` next to its desktop players (see
-[In the browser](networking.md#in-the-browser)).
+[In the browser](lockstep.md#in-the-browser)).
 
 **Developer control.** An opt-in build can connect to a local bridge so
 MCP tools can inspect the game, step it and capture its canvas. See
@@ -388,8 +411,9 @@ nowhere; panics appear in the browser's developer console and on the page
 
 ## Startup errors
 
-The generated page keeps “Loading…” visible until window creation, graphics
-initialization and setup finish. It displays the engine's error if neither
+The generated page keeps “Loading…” (“Starting…” once everything has arrived)
+visible until window creation, graphics initialization and setup finish, with a
+bar for how much of the game has arrived. It displays the engine's error if neither
 WebGPU nor WebGL2 can start, the WebGL2 context or the WebGPU device is lost
 during startup, or setup returns an error. (A WebGPU device lost after the
 engine chose WebGPU but before setup ran can't fall back to WebGL2 any more,
@@ -407,6 +431,16 @@ Game::new("My Game", 800, 600)
     })
     .run();
 ```
+
+**How far the download is.** A web build is often 5 MB or more, so show how
+much has arrived. The generated page counts the bytes of `game_bg.wasm` as it
+fetches it, against the size the build wrote into the page (a server only
+tells the compressed size). The asset pack comes next: the
+`onPonkoProgress(callback)` export of `game.js` calls `callback(loaded, total)`
+with its bytes as they arrive. Files listed in `assets/index.json` aren't
+counted. A page of your own can start from
+[`web/index.html`](../../web/index.html), which does both;
+[`web_page`](packaging.md#your-own-web-page) puts it in the package.
 
 Custom pages can subscribe using the `onPonkoStartup(callback)` export from
 the generated `game.js`. Register it after calling `init()` and handling
@@ -471,7 +505,7 @@ page's own:
 ponko::web::on_failure(|failure| {
     Some(format!("Sorry, the game crashed ({failure}). Reload the page to play again."))
 });
-Game::new("My Game", 800, 600).run(|_ctx| {});
+Game::new("My Game", 800, 600).run();
 ```
 
 For a panic the callback runs inside the panic hook: keep it short, and
@@ -503,6 +537,29 @@ onPonkoFailure((failure) => {
   status.textContent = failure.text ?? `The game stopped: ${failure.message}`;
 });
 ```
+
+## The game ends
+
+A page can't close itself, so `ctx.quit()` can't give the player their desktop
+back. In a browser it stops the game and its sound, and the generated page
+says "The game ended. Click or press a key to play again." and reloads on
+either. Browser players leave by closing the tab, and Escape is the key that
+leaves fullscreen or frees the mouse, so don't quit on it there; the `ponko
+new` templates don't:
+
+```rust
+# use ponko::prelude::*;
+fn quit_on_escape(ctx: &mut Ctx) {
+    if cfg!(not(target_arch = "wasm32")) && ctx.input.key_pressed(Key::Escape) {
+        ctx.quit();
+    }
+}
+```
+
+A page of your own learns of it with the `onPonkoQuit(callback)` export of
+`game.js`, subscribed after `init()` like `onPonkoFailure`: show a menu, go
+back to the game's site, or reload. The callback runs once; after the game
+ended, at once.
 
 ## Testing in a browser
 

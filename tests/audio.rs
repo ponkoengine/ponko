@@ -5,7 +5,7 @@ use ponko::prelude::*;
 use ponko::scenario::InputScenario;
 
 fn in_tick(f: impl FnMut(&mut Ctx) + 'static) {
-    Game::new("audio", 1, 1).sim_system(f).run_headless(1, |_| {});
+    Game::new("audio", 1, 1).sim_system(f).run_headless(1);
 }
 
 // Decoding sound files needs the `audio` feature: without it a sound only
@@ -56,7 +56,7 @@ fn generated_sounds_know_their_length() {
 fn wav_files_load() {
     let path = temp_file("tone.wav", &wav(22_050, &vec![1000; 22_050 / 4]));
     in_tick(move |ctx| {
-        let tone = ctx.audio.load(&path);
+        let tone = ctx.audio.load_sound(&path);
         assert!((tone.seconds() - 0.25).abs() < 0.01, "{}", tone.seconds());
         ctx.audio.play_ex(
             tone,
@@ -127,8 +127,8 @@ fn ima_adpcm(sample_rate: u32, blocks: u32, first: i16) -> Vec<u8> {
 #[test]
 fn aiff_files_load_and_play() {
     let path = temp_file("tone.aiff", &aiff(22_050, &vec![16_384; 22_050 / 4]));
-    Game::new("audio", 1, 1).run_headless(0, move |ctx| {
-        let tone = ctx.audio.load(&path);
+    Game::new("audio", 1, 1).run_headless_with(0, move |ctx| {
+        let tone = ctx.audio.load_sound(&path);
         assert!((tone.seconds() - 0.25).abs() < 0.01, "{}", tone.seconds());
         ctx.audio.open_offline(22_050);
         ctx.audio.play(tone);
@@ -141,8 +141,8 @@ fn aiff_files_load_and_play() {
 #[test]
 fn ima_adpcm_wav_files_load_and_play() {
     let path = temp_file("tone-adpcm.wav", &ima_adpcm(22_050, 11, 16_384));
-    Game::new("audio", 1, 1).run_headless(0, move |ctx| {
-        let tone = ctx.audio.load(&path);
+    Game::new("audio", 1, 1).run_headless_with(0, move |ctx| {
+        let tone = ctx.audio.load_sound(&path);
         assert!((tone.seconds() - 5555.0 / 22_050.0).abs() < 0.01, "{}", tone.seconds());
         ctx.audio.open_offline(22_050);
         ctx.audio.play(tone);
@@ -156,16 +156,16 @@ fn ima_adpcm_wav_files_load_and_play() {
 #[should_panic(expected = "is not a valid sound: it is a text file, not a sound")]
 fn files_that_are_not_sound_say_so() {
     let path = temp_file("bad.ogg", b"this is not audio");
-    Game::new("audio", 1, 1).run_headless(0, move |ctx| {
-        ctx.audio.load(&path);
+    Game::new("audio", 1, 1).run_headless_with(0, move |ctx| {
+        ctx.audio.load_sound(&path);
     });
 }
 
 #[test]
 #[should_panic(expected = "not found in assets/")]
 fn missing_sounds_say_where_they_looked() {
-    Game::new("audio", 1, 1).run_headless(0, |ctx| {
-        ctx.audio.load("no-such-sound.ogg");
+    Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
+        ctx.audio.load_sound("no-such-sound.ogg");
     });
 }
 
@@ -174,8 +174,8 @@ fn missing_sounds_say_where_they_looked() {
 fn loading_a_sound_file_twice_gives_the_same_sound() {
     let path = temp_file("twice.wav", &wav(22_050, &vec![1000; 2205]));
     in_tick(move |ctx| {
-        let a = ctx.audio.load(&path);
-        let b = ctx.audio.load(&path);
+        let a = ctx.audio.load_sound(&path);
+        let b = ctx.audio.load_sound(&path);
         assert_eq!(a, b);
         assert_ne!(a, ctx.audio.create(8000, &[0.0; 80]));
     });
@@ -305,3 +305,80 @@ fn a_test_hears_what_a_click_played_and_sees_the_game_ask_to_quit() {
     assert!(heard.1, "Q asked to quit");
 }
 // ANCHOR_END: headless_ears
+
+#[test]
+fn every_sound_that_ends_is_told_once_and_whether_it_was_cut_off() {
+    use ponko::audio::{SoundEnded, SoundState};
+    #[derive(Default)]
+    struct Told(Vec<(Playing, bool, u64)>);
+    let world = Game::new("audio", 1, 1)
+        .sim_system(|ctx: &mut Ctx| {
+            let tick = ctx.time.sim_tick();
+            for over in ctx.events.read::<SoundEnded>() {
+                assert_eq!(ctx.audio.state(over.playing), SoundState::Ended);
+                let told = (over.playing, over.stopped, tick);
+                ctx.world.resource_mut::<Told>().0.push(told);
+            }
+        })
+        .run_headless_with(60, |ctx| {
+            ctx.world.insert_resource(Told::default());
+            // A tenth of a second each, at 60 ticks a second.
+            let beep = ctx.audio.create(1000, &[0.0; 100]);
+            let whole = ctx.audio.play(beep);
+            let slow = ctx.audio.play_ex(beep, SoundParams::default().with_speed(0.25));
+            let cut = ctx.audio.play(beep);
+            ctx.audio.stop(cut);
+            let faded = ctx.audio.play_ex(beep, SoundParams::default().with_looping(true));
+            ctx.audio.fade_out(faded, 0.2);
+            let looping = ctx.audio.play_ex(beep, SoundParams::default().with_looping(true));
+            assert!(ctx.audio.is_playing(whole) && !ctx.audio.is_playing(cut));
+            ctx.world.insert_resource([whole, slow, cut, faded, looping]);
+        });
+    let [whole, slow, cut, faded, looping] = *world.resource::<[Playing; 5]>();
+    let told = &world.resource::<Told>().0;
+    let of = |p: Playing| told.iter().filter(|t| t.0 == p).copied().collect::<Vec<_>>();
+    assert!(matches!(of(whole)[..], [(_, false, 5..=8)]), "{told:?}");
+    assert!(matches!(of(slow)[..], [(_, false, 23..=27)]), "{told:?}");
+    assert!(matches!(of(cut)[..], [(_, true, 0..=2)]), "{told:?}");
+    assert!(matches!(of(faded)[..], [(_, true, 11..=15)]), "{told:?}");
+    assert!(of(looping).is_empty(), "{told:?}");
+}
+
+#[cfg(feature = "audio")]
+#[test]
+fn a_sound_file_in_memory_plays_and_shows_its_samples() {
+    use ponko::audio::SoundSamples;
+    let bytes = wav(1000, &[0, i16::MAX, 0, i16::MIN]);
+    let samples = SoundSamples::decode(bytes.clone()).unwrap();
+    assert_eq!((samples.rate, samples.frames.len()), (1000, 4));
+    assert!(samples.frames[1][0] > 0.99 && samples.frames[3][1] < -0.99);
+    assert!(SoundSamples::decode(b"<html>".to_vec()).is_err());
+    in_tick(move |ctx| {
+        let sound = ctx.audio.load_sound_bytes(bytes.clone()).unwrap();
+        assert!((sound.seconds() - 0.004).abs() < 1e-6);
+        assert!(ctx.audio.load_sound_bytes(b"<html>".to_vec()).is_err());
+    });
+}
+
+#[cfg(feature = "3d")]
+#[test]
+fn a_sound_with_a_place_is_saved_by_its_file() {
+    use ponko::d3::{AudioSettings, AudioSource};
+    use serde_json::json;
+    in_tick(|ctx| {
+        let wind = json!({ "sound": "coin_dash/sounds/win.ogg", "looping": true, "rolloff": "linear" });
+        let e = ctx.world.spawn((ponko::d3::Transform::default(),));
+        let error = ctx.world.set_json(e, "AudioSource3D", wind.clone()).unwrap_err();
+        assert!(error.to_string().contains("isn't loaded"), "{error}");
+        ctx.load_scene_assets(&json!({ "AudioSource3D": wind.clone() }))
+            .unwrap();
+        ctx.world.set_json(e, "AudioSource3D", wind).unwrap();
+        let saved = ctx.world.get_json(e, "AudioSource3D").unwrap();
+        assert_eq!(saved["sound"], "coin_dash/sounds/win.ogg");
+        assert_eq!((&saved["looping"], &saved["volume"]), (&json!(true), &json!(1.0)));
+        // One made in code has no name to save it by.
+        let beep = ctx.audio.create(1000, &[0.0; 100]);
+        ctx.world.insert(e, AudioSource::new(beep, AudioSettings::default()));
+        assert!(ctx.world.get_json(e, "AudioSource3D").is_err());
+    });
+}

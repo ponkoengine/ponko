@@ -6,7 +6,7 @@ use std::ffi::c_char;
 use ponko::reflect::NotSaved;
 use ponko_ecs::Entity;
 
-use crate::ctx::{PonkoCtx, ctx_access, out, text};
+use crate::ctx::{PonkoCtx, ctx_access_calling_back, out, text};
 use crate::levels::{PonkoLevelOptions, options, vec};
 use crate::types::PonkoVec2;
 use crate::{PonkoStatus, PonkoWorld, access, boundary, engine_error, error, invalid};
@@ -97,7 +97,7 @@ pub unsafe extern "C" fn ponko_ctx_spawn_level_without_saved_objects(
         unsafe {
             let options = self::options(options)?.without_saved_objects();
             let path = text(path)?;
-            ctx_access(ctx, |c| {
+            ctx_access_calling_back(ctx, |c| {
                 let root = c.spawn_level_with(path, vec(at), options).map_err(engine_error)?;
                 out(out_root, root.to_bits())
             })

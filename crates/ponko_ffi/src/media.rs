@@ -1,12 +1,15 @@
 //! Shapes, UI widgets, fonts, sound, screenshots and turns: the rest of `Ctx`.
 use std::ffi::c_char;
+use std::mem::{offset_of, size_of};
 
 use ponko::prelude::{Font, Playing, Sound, SoundParams, TextParams};
+use ponko::text::{TextOutline, TextShadow};
 use ponko::ui::UiStyle;
 
 use crate::ctx::{audio_access, ctx_access, gfx_access, out, text};
+use crate::descriptors::{Versioned, read_desc, write_desc};
 use crate::types::*;
-use crate::{PonkoCtx, PonkoStatus, boundary, invalid};
+use crate::{Failure, PonkoCtx, PonkoStatus, boundary, invalid};
 
 /// A font from `ponko_ctx_load_font`; `{0}` is the built-in font.
 /// ```
@@ -19,13 +22,78 @@ pub struct PonkoFont {
     pub id: u32,
 }
 
-/// Options for `ponko_ctx_draw_text_ex`. Start from `ponko_text_params_default()`.
+/// What is drawn under the letters of a text: an outline, a shadow, or the
+/// thin soft halo that keeps plain text readable over a picture (Rust
+/// `TextOutline`, `TextShadow` and `TextParams::halo`). Lengths are in the
+/// units of the text's size. `ponko_text_params_defaults`,
+/// `ponko_ui_paint_default` and the themes fill one in: nothing but the halo.
 /// ```
-/// assert_eq!(ponko_ffi::ponko_text_params_default().size, 16.0);
+/// let edges = ponko_ffi::ponko_ui_paint_default().edges;
+/// assert!(edges.halo && edges.outline_width == 0.0);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PonkoTextEdges {
+    /// Color of the line around the letters.
+    pub outline_color: PonkoColor,
+    /// How far the outline reaches out from the letters; 0: none.
+    pub outline_width: f32,
+    /// Color of the shadow; alpha 0: none.
+    pub shadow_color: PonkoColor,
+    /// How far right and down the shadow falls.
+    pub shadow_offset: PonkoVec2,
+    /// How far the shadow's edge fades out; 0: a hard edge.
+    pub shadow_blur: f32,
+    /// A soft edge around text without an outline or a shadow, dark around
+    /// light text and light around dark text. UI text on a panel or a control
+    /// has none.
+    pub halo: bool,
+}
+
+pub(crate) fn edges_to_c(outline: TextOutline, shadow: TextShadow, halo: bool) -> PonkoTextEdges {
+    PonkoTextEdges {
+        outline_color: to_c(outline.color),
+        outline_width: outline.width,
+        shadow_color: to_c(shadow.color),
+        shadow_offset: to_c(shadow.offset),
+        shadow_blur: shadow.blur,
+        halo,
+    }
+}
+
+pub(crate) fn edges_from_c(e: &PonkoTextEdges) -> Result<(TextOutline, TextShadow, bool), Failure> {
+    let lengths = [e.outline_width, e.shadow_blur];
+    if lengths.iter().any(|v| !v.is_finite() || *v < 0.0) {
+        return Err(invalid(
+            "a text's outline width and shadow blur must be finite and not negative",
+        ));
+    }
+    let shadow = TextShadow {
+        blur: e.shadow_blur,
+        ..TextShadow::new(to_c(e.shadow_offset), to_c(e.shadow_color))
+    };
+    Ok((TextOutline::new(to_c(e.outline_color), e.outline_width), shadow, e.halo))
+}
+
+/// The version of `PonkoTextParams` this header describes.
+pub const PONKO_TEXT_PARAMS_VERSION: u32 = 1;
+
+/// Options for `ponko_ctx_draw_text_ex`, in a layout that can grow. Set
+/// `struct_size` and `version`, then `ponko_text_params_defaults`.
+/// ```
+/// use ponko_ffi::*;
+/// let mut p: PonkoTextParams = unsafe { std::mem::zeroed() };
+/// (p.struct_size, p.version) = (size_of::<PonkoTextParams>() as u32, PONKO_TEXT_PARAMS_VERSION);
+/// assert_eq!(unsafe { ponko_text_params_defaults(&mut p) }, PonkoStatus::PONKO_OK);
+/// assert_eq!(p.size, 16.0);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PonkoTextParams {
+    /// `sizeof(PonkoTextParams)` as the caller compiled it.
+    pub struct_size: u32,
+    /// `PONKO_TEXT_PARAMS_VERSION` as the caller compiled it.
+    pub version: u32,
     /// Which font. Default the built-in one.
     pub font: PonkoFont,
     /// Height of a line in window pixels. Default 16.
@@ -34,21 +102,47 @@ pub struct PonkoTextParams {
     pub color: PonkoColor,
     /// Draw order among screen-space drawing; higher is on top. Default 0.
     pub z: f32,
+    /// Outline, shadow and halo. Default the halo alone.
+    pub edges: PonkoTextEdges,
 }
 
-/// The default text options: built-in font, 16 px, white.
-/// ```
-/// assert_eq!(ponko_ffi::ponko_text_params_default().font.id, 0);
-/// ```
-#[unsafe(no_mangle)]
-pub extern "C" fn ponko_text_params_default() -> PonkoTextParams {
+impl Versioned for PonkoTextParams {
+    const NAME: &'static str = "PonkoTextParams";
+    const VERSION: u32 = PONKO_TEXT_PARAMS_VERSION;
+    fn len_of(version: u32) -> Option<usize> {
+        match version {
+            1 => Some(offset_of!(Self, edges) + size_of::<PonkoTextEdges>()),
+            _ => None,
+        }
+    }
+}
+
+fn text_params_defaults() -> PonkoTextParams {
     let p = TextParams::default();
     PonkoTextParams {
+        struct_size: size_of::<PonkoTextParams>() as u32,
+        version: PONKO_TEXT_PARAMS_VERSION,
         font: font_to_c(p.font),
         size: p.size,
         color: to_c(p.color),
         z: p.z,
+        edges: edges_to_c(p.outline, p.shadow, p.halo),
     }
+}
+
+/// Fills the fields of `params`' version with the default text options:
+/// built-in font, 16 px, white. `struct_size` and `version` must be set
+/// first.
+/// # Safety
+/// `params` null or a writable descriptor with its header set.
+/// ```
+/// let s = unsafe { ponko_ffi::ponko_text_params_defaults(std::ptr::null_mut()) };
+/// assert_eq!(s, ponko_ffi::PonkoStatus::PONKO_INVALID_ARGUMENT);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_text_params_defaults(params: *mut PonkoTextParams) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { write_desc(params, &text_params_defaults()) })
 }
 
 /// Colors and sizes of the UI widgets (`ponko_ctx_ui_*`).
@@ -118,7 +212,7 @@ pub struct PonkoSound {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PonkoPlaying {
-    /// Engine-internal id; headless runs, which play nothing, number theirs from 1.
+    /// Engine-internal id.
     pub id: u64,
 }
 
@@ -426,8 +520,7 @@ pub unsafe extern "C" fn ponko_ctx_load_font(
 /// Draws text in screen space with a font, size, color and z. An unknown or
 /// freed font is an invalid argument.
 /// ```
-/// let p = ponko_ffi::ponko_text_params_default();
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_draw_text_ex(std::ptr::null_mut(), c"hi".as_ptr(), Default::default(), &p) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_draw_text_ex(std::ptr::null_mut(), c"hi".as_ptr(), Default::default(), std::ptr::null()) } as u32, 1);
 /// ```
 /// # Safety
 /// `ctx` must be null or live; `string` NUL-terminated; `params` readable.
@@ -442,22 +535,17 @@ pub unsafe extern "C" fn ponko_ctx_draw_text_ex(
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
             let string = text(string)?;
-            if params.is_null() {
-                return Err(invalid("params is null"));
-            }
-            let p = *params;
+            let p = read_desc(params, text_params_defaults())?;
             if !c.gfx.is_live(font_from_c(p.font)) {
                 return Err(invalid("unknown or freed font"));
             }
-            c.gfx.draw_text_ex(
-                string,
-                to_c(pos),
-                TextParams::default()
-                    .with_font(font_from_c(p.font))
-                    .with_size(p.size)
-                    .with_color(to_c(p.color))
-                    .with_z(p.z),
-            );
+            let mut params = TextParams::default()
+                .with_font(font_from_c(p.font))
+                .with_size(p.size)
+                .with_color(to_c(p.color))
+                .with_z(p.z);
+            (params.outline, params.shadow, params.halo) = edges_from_c(&p.edges)?;
+            c.gfx.draw_text_ex(string, to_c(pos), params);
             Ok(())
         })
     })
@@ -493,6 +581,65 @@ pub unsafe extern "C" fn ponko_ctx_measure_text_ex(
     })
 }
 
+/// How far from the left edge of the one-line `string` the place before its
+/// byte `index` is, in pixels: where a text field that the game draws itself
+/// puts its caret (Rust `Graphics::text_caret`). An index inside a character
+/// counts as its start, and one past the end as the end.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_text_caret(std::ptr::null_mut(), c"hi".as_ptr(), Default::default(), 16.0, 1, std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` must be null or live; `string` NUL-terminated; `out_x` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_text_caret(
+    ctx: *mut PonkoCtx,
+    string: *const c_char,
+    font: PonkoFont,
+    size: f32,
+    index: usize,
+    out_x: *mut f32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let string = text(string)?;
+            if !c.gfx.is_live(font_from_c(font)) {
+                return Err(invalid("unknown or freed font"));
+            }
+            out(out_x, c.gfx.text_caret(string, font_from_c(font), size, index))
+        })
+    })
+}
+
+/// The byte index of the place between two characters of the one-line
+/// `string` nearest to `x` pixels from its left edge: where a click puts the
+/// caret (Rust `Graphics::text_index_at`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_text_index_at(std::ptr::null_mut(), c"hi".as_ptr(), Default::default(), 16.0, 3.0, std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` must be null or live; `string` NUL-terminated; `out_index` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_text_index_at(
+    ctx: *mut PonkoCtx,
+    string: *const c_char,
+    font: PonkoFont,
+    size: f32,
+    x: f32,
+    out_index: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let string = text(string)?;
+            if !c.gfx.is_live(font_from_c(font)) {
+                return Err(invalid("unknown or freed font"));
+            }
+            out(out_index, c.gfx.text_index_at(string, font_from_c(font), size, x))
+        })
+    })
+}
+
 // ---- sound --------------------------------------------------------------------------
 
 /// Loads a sound (OGG Vorbis, MP3, FLAC, WAV with PCM or IMA ADPCM, AIFF) from the assets folder.
@@ -514,7 +661,7 @@ pub unsafe extern "C" fn ponko_ctx_load_sound(
             if out_sound.is_null() {
                 return Err(invalid("output is null"));
             }
-            out(out_sound, sound_to_c(c.audio.load(path)))
+            out(out_sound, sound_to_c(c.audio.load_sound(path)))
         })
     })
 }

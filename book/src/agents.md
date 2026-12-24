@@ -32,15 +32,16 @@ claude mcp add ponko-view -- ponko-mcp --read-only
 Other clients take the same command (`ponko-mcp`, stdio transport) in their
 MCP config.
 
-Then make the components you want agents to see reflected (C++ lists the
-fields, so tools also get their schema; C: `ponko_component_reflect`):
+Agents see [reflected](reflection.md) components: in Rust, those that derive
+serde's traits (C++ lists the fields, so tools also get their schema; C:
+`ponko_component_reflect`):
 
 <div class="lang-pair">
 <div>
 
 ```rust
-# #[derive(Component, serde::Serialize, serde::Deserialize)] struct Health(f32);
-ctx.world.reflect::<Health>();
+#[derive(Component, serde::Serialize, serde::Deserialize)]
+struct Health(f32);
 ```
 
 </div>
@@ -58,7 +59,7 @@ ctx.world.reflect::<Health>();
 | Tool | Changes the game | What it's for |
 |---|---|---|
 | `list_instances` | | find running games |
-| `launch` | ✓ | build and start a game or example, or start an already built executable (`program`, e.g. a C or C++ game); headless and paused by default. Release builds it makes get the engine's `control-env` feature; a release `program` built without it can't be driven (see [Turning it on](control.md#turning-it-on)) |
+| `launch` | ✓ | build and start a game or example, or start an already built executable (`program`, e.g. a C or C++ game); headless and paused by default; `offscreen: true` draws it without a window, for `screenshot`. Release builds it makes get the engine's `control-env` feature; a release `program` built without it can't be driven (see [Turning it on](control.md#turning-it-on)) |
 | `instance_info` | | tick, sim time, paused, speed, fps, entity count, render CPU/GPU ms |
 | `instance_capabilities` | | what this game can do before you try: headless or windowed, compiled features, subsystems and why one is off, which tools work on it (and why not), reflected types with their field schema ([details](control.md#capabilities)) |
 | `world_summary` | | archetypes, entity counts, reflected components |
@@ -72,13 +73,16 @@ ctx.world.reflect::<Health>();
 | `set_graphics_quality` | ✓ | switch a 3D game's quality preset (`low` ... `ultra`, `recommended`) to measure what it costs between two `perf_report` calls ([example](performance.md#measuring-what-a-quality-level-costs)); changes only the picture (and pins render scale and shadow resolution against automatic tuning until the game restarts), but a read-only server doesn't offer it |
 | `shader_status` | | did a shader edit take effect? Each custom shader's last compile or hot reload result, and its errors with line and column in your `.wgsl` file ([details](3d.md)) |
 | `record_trace` | | the next N frames as a Perfetto trace, to find hitches |
+| `slow_frames` | | why the game hung for a moment: the last [slow frames](profiling.md#when-the-game-hangs-for-a-moment), each with its cause |
 | `perf_hud` | | show the performance overlay, e.g. before a screenshot |
+| `why_not_visible` | | why an entity isn't on the screen, in words: [every reason](troubleshooting.md#i-spawned-it-and-i-cant-see-it), or where it is |
+| `why_no_contact` | | why two colliders don't touch, in words: their [layers](physics.md#collision-layers) pass through each other, neither can move, one is a sensor, how far apart they are |
 | `debug_draw` | | turn [debug drawing](debug-draw.md), the engine's debug views (colliders, navmesh, bounds, lights, hierarchy) and the game's own toggles on or off, e.g. before a screenshot |
 | `call_game_method` | ✓ | call a method the game or a plugin added to its control endpoint ([plugins](plugins.md#control-methods)); `instance_capabilities` lists them, marked `added` |
 | `list_events` | | event types the game shows tools, and how many are in flight |
 | `subscribe_events` / `take_events` | | collect [events](events.md) while ticks run, then see what happened (each with its tick) |
 | `read_logs` | | recent stdout/stderr of any running game, also one you started yourself ([logs](control.md#logs)); pass `next` back as `since` for only new lines |
-| `screenshot` | | the next frame of a windowed game, as an image the agent can look at |
+| `screenshot` | | the next frame as an image the agent can look at: of a game with a window, or a headless one launched with `offscreen: true` |
 | `set_camera` | | move or zoom the camera (`look_at`, `zoom`, `position`), e.g. before a screenshot |
 | `run_ticks` | ✓ | run exactly N ticks of a paused sim and wait |
 | `watch` | ✓ | run N ticks and sample every K: tick, resources, entity counts, time per tick |
@@ -93,16 +97,16 @@ ctx.world.reflect::<Health>();
 | `save_scene` / `load_scene` | ✓ | write or read a [scene](scenes.md) in the game's `assets/` |
 | `spawn_prefab` / `save_prefab` | ✓ | place a [prefab](scenes.md) at a point (with its children), or save an entity as one |
 | `despawn_prefab` | ✓ | remove a placed prefab with its children |
-| `pick_entity` | | what is under a window point of a 3D game, as a click in the editor picks it, and where that point's ray meets the ground |
+| `pick_entity` | | what is under a window point of a 3D game, as a click there would pick it, and where that point's ray meets the ground |
 | `scene_hierarchy` | | every entity as a tree: what it hangs off and how (attached, joint, skin, prefab part) |
-| `list_assets` | | what the editor's asset browser lists: meshes, prefabs, scenes and materials |
+| `list_assets` | | what can be placed: the meshes, prefabs and scenes in `assets/`, and materials |
 | `place_asset` | ✓ | drop a glTF mesh or a prefab into the scene at a point, or where a window point's ray meets the ground, optionally on the grid |
-| `transform_entities` | ✓ | move, turn and scale entities as the gizmo does (world or local axes, snapping), as one undo step |
+| `transform_entities` | ✓ | move, turn and scale entities as an editor's gizmo does (world or local axes, snapping), as one undo step |
 | `drag_gizmo` | ✓ | drag a gizmo handle from one window point to another, exactly as the mouse does |
 | `set_parent` | ✓ | make an entity follow another (or nothing) without moving it |
 | `paint_material` | ✓ | paint a model with a material of a loaded mesh file |
 | `duplicate_entities` / `delete_entities` | ✓ | copy or remove entities with everything that hangs off them, as one undo step |
-| `undo_edit` / `redo_edit` | ✓ | step through the editor's history, shared with the [inspector](inspector.md#editing-in-3d) |
+| `undo_edit` / `redo_edit` | ✓ | step through the history of changes, shared with the [inspector](inspector.md) |
 | `save_edited_scene` | ✓ | save the world back to the scene file it came from (or a new one), as a scene or as a prefab |
 | `editor_document` | ✓ | start an empty scene, open a scene or prefab, or reload the file; reports the document and whether it has unsaved changes |
 | `set_camera_3d` | | move, turn, fly or frame the 3D camera, e.g. before `pick_entity` or a screenshot |
@@ -257,7 +261,7 @@ fn explain(ctx: &mut Ctx) {
         println!("{} waits for {}: {:?}", system.name, earlier.name, blocked.conflicts);
     }
 }
-# Game::new("t", 1, 1).sim_system(explain).run_headless(1, |_| {});
+# Game::new("t", 1, 1).sim_system(explain).run_headless(1);
 ```
 
 From C, `ponko_ctx_ecs_diagnostics` writes the same answer as JSON, the
@@ -312,8 +316,10 @@ the tick, the `Score` resource, how many entities have a `Unit`, and the
 wall-clock time per tick, so "who's winning, and does it get slower as
 the armies meet?" is one answer.
 
-To check how things look, `launch` with `headless: false` and call
-`screenshot`. It works while the window is hidden behind others, and is
+To check how things look, `launch` with `offscreen: true` and call
+`screenshot`: the game draws, and no window opens. A paused game is drawn as
+it stands. With `headless: false` it works too, also while the window is
+hidden behind others. The picture is
 scaled down to 1024 pixels by default (`max_size`) to keep it cheap to look
 at. A screenshot of the ants example after 40 seconds showed food carriers
 looping instead of going home; giving them a sense of where home is raised
@@ -321,14 +327,15 @@ deliveries in that time from 328 to 1,747.
 
 ## Making your game agent-friendly
 
-- Reflect the components that matter for gameplay, the resources that
+- Derive serde for the components that matter for gameplay, and reflect the resources that
   hold game-wide state (`world.reflect_resource::<Score>()`), so an agent
   can ask "who's winning?" without counting entities, and the events
   (`ctx.events.reflect::<Died>()`), so it can see what happened, not only
   the state afterwards.
-- Describe the shape of reflected types an agent should write
-  (`world.describe_component("Health", ValueSchema::object([...]))`), so
-  `instance_capabilities` lists their fields; otherwise they show as opaque.
+- Write doc comments on components and their fields, and give numbers a range
+  and a unit (`#[field(range = 0.0..=10.0, unit = "m/s")]`):
+  `instance_capabilities` shows them to the agent with each field's type
+  ([What tools know of a field](reflection.md#what-tools-know-of-a-field)).
 - Read sizes and seeds from environment variables (like the examples'
   `BOIDS` and `HEADLESS`), so `launch` can set them through `env`.
 - Support headless: put game logic in sim systems; it then runs without a
@@ -354,7 +361,7 @@ correctness or a performance improvement.
 
 ### Validation bundles
 
-`cargo run --example validation_bundle -- --out DIR --variant buggy|fixed`
+`cargo run -p ponko_mcp --example validation_bundle -- --out DIR --variant buggy|fixed`
 writes one self-contained directory for a run: build identity, scenario and
 seed, the commands and MCP calls made, each check's outcome with the failing
 tick, logs, performance reports, screenshots of a windowed run, and the hash
@@ -374,22 +381,23 @@ required. See [the project vision](../../PROJECT_VISION.md).
 
 The read-only `capabilities` control request (and MCP `instance_capabilities` tool)
 reports this instance's mode, compiled features, operation availability, and
-reflected component/resource schemas. In a windowed renderer,
+the schemas of reflected components, resources and events. In a windowed renderer,
 `subsystems.renderer.adapter` identifies the adapter/backend and
 `subsystems.renderer.gpu` contains the same limits and feature fallback reasons
 as `Gfx::gpu_capabilities()`. Before a GPU opens, those values are null and
 `adapter_reason` explains why. Headless instances report an inactive renderer.
 A tool being present in MCP does not imply that the selected instance supports it.
 
-Built-in transforms, attachments, sprites, models, LOD, lights, decals and
-registered physics components carry explicit schemas. Asset references use their
-serialized file names; they are not GPU handles. Arbitrary Serde registrations
-still work without extra bounds and remain explicitly opaque until described.
-Schemas describe JSON shape, not asset existence or all value constraints.
+A schema has each field with its type, help, range and unit; the engine's own
+components have them too. They come from the types themselves
+([What tools know of a field](reflection.md#what-tools-know-of-a-field)). An
+asset is named by its file, not by a GPU handle. A schema says what fits a
+field, not whether the file exists. A type whose `Deserialize` reads any JSON
+and sees what fits is opaque until the game says its shape.
 
-C uses `ponko_world_describe_component(world, name, schema)` and
-`ponko_world_describe_resource(world, name, schema)`; C++ uses
-`world.describe_component(name, schema)` / `describe_resource(name, schema)`.
+That is `world.describe_component(name, schema)` or `describe_resource`, in C
+`ponko_world_describe_component(world, name, schema)` and
+`ponko_world_describe_resource(world, name, schema)`.
 Names must already be reflected. The schema string encodes Rust's `ValueSchema`,
 for example `{"Object":[["hp","Number"],["label",{"Optional":"String"}]]}`.
 Scalar names include `Bool`, `Integer`, `Unsigned`, `Number`, `String`, `Entity`,
@@ -643,7 +651,7 @@ guide:
   but the first build takes a minute and the folder 1.5 GB. Code tasks
   with more than one file, or that need the 3D renderer's features, would
   cost more of both.
-- Screenshots need a window and a GPU; the suite checks what is shown
+- Screenshots need a GPU; the suite checks what is shown
   through the UI tree instead, so it runs headless with the tests.
 - A checker is only as strict as its checks: the negative controls are
   what keeps them honest.

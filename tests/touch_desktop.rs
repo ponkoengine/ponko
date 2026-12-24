@@ -15,7 +15,7 @@ fn trackpad(gesture: Gesture, phase: TouchPhase, amount: f32) -> InputEvent {
 
 #[test]
 fn a_trackpad_pinch_and_rotation_drive_the_gestures_a_touch_screen_does() {
-    Game::new("trackpad", 960, 540).run_headless(0, |ctx| {
+    Game::new("trackpad", 960, 540).run_headless_with(0, |ctx| {
         ctx.input.set_action(
             "zoom",
             Action::Axis(vec![AxisBinding::Gesture {
@@ -75,7 +75,7 @@ fn a_trackpad_pinch_holds_its_gesture_until_the_fingers_lift() {
             }
             log.borrow_mut().push(ctx.input.action_down("zooming"));
         })
-        .run_headless(5, |ctx| {
+        .run_headless_with(5, |ctx| {
             ctx.input
                 .set_action("zooming", Action::Button(vec![ButtonBinding::Gesture(Gesture::Pinch)]));
         });
@@ -97,7 +97,7 @@ fn a_recording_keeps_fingers_and_trackpad_gestures_and_replays_them() {
             }
             _ => {}
         })
-        .run_headless(6, |ctx| ctx.input.start_recording());
+        .run_headless_with(6, |ctx| ctx.input.start_recording());
     let scenario = world.resource::<Recorded>().0.clone().unwrap();
     assert_eq!(scenario.step_count(), 3, "the finger down, up and the pinch");
     // Through the scenario file and back, then played.
@@ -109,7 +109,7 @@ fn a_recording_keeps_fingers_and_trackpad_gestures_and_replays_them() {
             let gestures: Vec<Gesture> = ctx.input.gesture_events().iter().map(|e| e.gesture).collect();
             log.borrow_mut().extend(gestures);
         })
-        .run_headless_scenario(scenario, |_| {});
+        .run_headless_scenario(scenario);
     report.assert_passed();
     assert_eq!(*seen.borrow(), [Gesture::Tap, Gesture::Pinch]);
 }

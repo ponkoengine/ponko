@@ -172,6 +172,58 @@ fn ldtk_options_pick_the_level_and_name_solid_values() {
 }
 
 #[test]
+fn the_ex_call_names_one_way_ledges_and_refuses_ldtk_options_for_tiled() {
+    struct Ex {
+        roots: [u64; 2],
+        status: [PonkoStatus; 2],
+        ledges: Vec<PonkoVec2>,
+    }
+    let game = unsafe { ponko_game_new(c"levels".as_ptr(), 64, 64) };
+    assert_eq!(
+        unsafe { ponko_game_physics(game, PonkoVec2 { x: 0.0, y: 0.0 }) },
+        PONKO_OK
+    );
+    let mut ex = Ex {
+        roots: [0; 2],
+        status: [PONKO_PANIC; 2],
+        ledges: Vec::new(),
+    };
+    let ledges = [c"wall".as_ptr()];
+    let w = run_game(game, 0, |ctx| unsafe {
+        // SAFETY: all zero is null pointers, zero counts and `false`.
+        let mut level: PonkoLevelOptions = std::mem::zeroed();
+        level.level = c"Level_1".as_ptr();
+        // SAFETY: as above.
+        let mut o: PonkoLevelOptionsEx = std::mem::zeroed();
+        o.struct_size = size_of::<PonkoLevelOptionsEx>() as u32;
+        o.version = PONKO_LEVEL_OPTIONS_EX_VERSION;
+        o.level = &level;
+        (o.one_way, o.one_way_count) = (ledges.as_ptr(), 1);
+        let at = PonkoVec2 { x: 0.0, y: 0.0 };
+        ex.status[0] = ponko_ctx_spawn_level_ex(ctx, fixture("world.ldtk").as_ptr(), at, &o, &mut ex.roots[0]);
+        let w = ponko_ctx_world(ctx);
+        let (mut body, mut n) = (0, 0);
+        assert_eq!(ponko_rigid_body_component(w, &mut body), PONKO_OK);
+        assert_eq!(ponko_level_entities(w, ex.roots[0], null_mut(), 0, &mut n), PONKO_OK);
+        let mut entities = vec![0; n];
+        assert_eq!(
+            ponko_level_entities(w, ex.roots[0], entities.as_mut_ptr(), n, &mut n),
+            PONKO_OK
+        );
+        for e in entities.into_iter().filter(|&e| has_body(w, e, body)) {
+            let mut up = at;
+            assert_eq!(ponko_collider_one_way(w, e, &mut up), PONKO_OK);
+            ex.ledges.push(up);
+        }
+        o.at_world_position = true;
+        ex.status[1] = ponko_ctx_spawn_level_ex(ctx, fixture("nope.tmx").as_ptr(), at, &o, &mut ex.roots[1]);
+    });
+    assert_eq!(ex.status, [PONKO_OK, PONKO_INVALID_ARGUMENT]);
+    assert_eq!(ex.ledges, [PonkoVec2 { x: 0.0, y: -1.0 }], "Level_1's wall row");
+    unsafe { ponko_world_free(w) };
+}
+
+#[test]
 fn ldtk_level_listing_keeps_world_order_and_resolves_placements() {
     type Level = (String, String, String, PonkoVec2, u32, u32, i32);
     unsafe extern "C" fn record(user: *mut std::ffi::c_void, level: *const PonkoLdtkLevelInfo) {
@@ -290,6 +342,8 @@ fn tilemaps_take_parallax_animations_and_flips() {
     unsafe {
         let half = PonkoVec2 { x: 0.5, y: 0.5 };
         assert_eq!(ponko_tilemap_set_parallax(w, e, half, PonkoVec2::default()), PONKO_OK);
+        assert_eq!(ponko_tilemap_set_repeat(w, e, true, false), PONKO_OK);
+        assert_eq!(ponko_tilemap_set_repeat(w, 12345, true, false), PONKO_NOT_FOUND);
         let (frames, secs) = ([3u16, 4], [0.1f32, 0.2]);
         assert_eq!(
             ponko_tilemap_animate(w, e, 3, frames.as_ptr(), secs.as_ptr(), 2),
@@ -321,7 +375,7 @@ fn tilemaps_autotile_and_paint_by_neighbours() {
     ];
     unsafe {
         assert_eq!(
-            ponko_tilemap_autotile(w, e, 4, frames.as_ptr(), 16, false, filled.as_ptr()),
+            ponko_tilemap_autotile(w, e, 4, frames.as_ptr(), 16, false, filled.as_ptr(), filled.len()),
             PONKO_OK
         );
         let t = tiles(w, e);
@@ -334,18 +388,29 @@ fn tilemaps_autotile_and_paint_by_neighbours() {
         );
         assert_eq!(tiles(w, e)[5], 100 + 1 + 2 + 8, "the cell above is filled now");
         assert_eq!(
-            ponko_tilemap_autotile(w, e, 5, frames.as_ptr(), 16, false, filled.as_ptr()),
+            ponko_tilemap_autotile(w, e, 5, frames.as_ptr(), 16, false, filled.as_ptr(), filled.len()),
             PONKO_INVALID_ARGUMENT
         );
         let blob = [0u16; 47];
         assert_eq!(
-            ponko_tilemap_autotile(w, e, 8, blob.as_ptr(), 47, true, filled.as_ptr()),
+            ponko_tilemap_autotile(w, e, 8, blob.as_ptr(), 47, true, filled.as_ptr(), filled.len()),
             PONKO_OK
         );
         assert_eq!(
-            ponko_tilemap_autotile(w, e, 8, blob.as_ptr(), 16, true, filled.as_ptr()),
+            ponko_tilemap_autotile(w, e, 8, blob.as_ptr(), 16, true, filled.as_ptr(), filled.len()),
             PONKO_INVALID_ARGUMENT
         );
+        let before = tiles(w, e);
+        assert_eq!(
+            ponko_tilemap_autotile(w, e, 4, frames.as_ptr(), 16, true, filled.as_ptr(), 11),
+            PONKO_INVALID_ARGUMENT
+        );
+        let message = std::ffi::CStr::from_ptr(ponko_last_error()).to_str().unwrap();
+        assert!(
+            message.contains("11 values") && message.contains("12 cells"),
+            "{message}"
+        );
+        assert_eq!(tiles(w, e), before);
         ponko_world_free(w);
     }
 }
@@ -357,7 +422,7 @@ fn tilemap_solid_tiles_merge_into_rects_and_colliders() {
     let frames = [9u16; 16];
     unsafe {
         assert_eq!(
-            ponko_tilemap_autotile(w, e, 4, frames.as_ptr(), 16, true, filled.as_ptr()),
+            ponko_tilemap_autotile(w, e, 4, frames.as_ptr(), 16, true, filled.as_ptr(), filled.len()),
             PONKO_OK
         );
         let solid = [9u16];
@@ -375,6 +440,11 @@ fn tilemap_solid_tiles_merge_into_rects_and_colliders() {
             PONKO_OK
         );
         assert_eq!(spawned, 1);
+        assert_eq!(
+            ponko_tilemap_spawn_one_way_colliders(w, e, solid.as_ptr(), 1, &mut spawned),
+            PONKO_OK
+        );
+        assert_eq!(spawned, 3, "one for each row");
         assert_eq!(
             ponko_tilemap_solid_rects(w, e, null(), 1, rects.as_mut_ptr(), 4, &mut n),
             PONKO_INVALID_ARGUMENT

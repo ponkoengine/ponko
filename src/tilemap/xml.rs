@@ -66,6 +66,11 @@ fn entity(name: &str) -> Option<char> {
     })
 }
 
+/// The most tags inside each other. What reads the elements calls itself for
+/// each level, and a file without a limit could use up the stack. (Tiled's
+/// JSON has the same limit, `serde_json`'s.)
+const MAX_DEPTH: usize = 128;
+
 /// Parses `text` into its root element.
 pub(crate) fn parse(text: &str) -> Result<Element, String> {
     let mut reader = Reader::from_str(text);
@@ -75,6 +80,9 @@ pub(crate) fn parse(text: &str) -> Result<Element, String> {
             .read_event()
             .map_err(|e| format!("XML error at byte {}: {e}", reader.buffer_position()))?;
         match event {
+            Event::Start(_) if stack.len() == MAX_DEPTH => {
+                return Err(format!("more than {MAX_DEPTH} tags inside each other"));
+            }
             Event::Start(e) => stack.push(open(&e)?),
             Event::Empty(e) => {
                 let el = open(&e)?;

@@ -30,12 +30,14 @@ cargo doc --open
 
 ## Versions
 
-This crate follows semver. Each release names the Ponko versions it works
-with:
+This crate follows semver. A game uses it with the same Ponko version that
+the crate is built on:
 
-| plugin-crate | Ponko |
-|---|---|
-| 0.1 | 0.1 |
+```toml
+[dependencies]
+ponko = "0.2"
+plugin-crate = "0.1"
+```
 
 The guide's [Plugins for other crates](https://ponko.dev/guide/plugins.html)
 says how to name, version and publish a Ponko plugin.

@@ -6,8 +6,15 @@
 
 - [Getting started](getting-started.md)
 - [Key concepts](key-concepts.md)
+- [Conventions: units, axes, names](conventions.md)
 - [Tutorial: a first 2D game](tutorial-2d.md)
 - [Tutorial: a first 3D game](tutorial-3d.md)
+- [Starter kits](kits.md)
+  - [Platformer](kit-platformer.md)
+  - [Top-down](kit-top-down.md)
+  - [Adventure](kit-adventure.md)
+  - [First person](kit-first-person.md)
+- [A game of building](builder-games.md)
 - [Cookbook: small recipes](cookbook/index.md)
   - [Moving things](cookbook/moving.md)
   - [Fighting and collecting](cookbook/gameplay.md)
@@ -18,6 +25,7 @@
   - [In 3D](cookbook/three-d.md)
   - [Levels and objects](cookbook/world.md)
   - [Sound and saves](cookbook/sound-and-saves.md)
+  - [Bigger systems](cookbook/systems.md)
 - [Troubleshooting](troubleshooting.md)
 - [Coming from Bevy](from-bevy.md)
 - [Ponko vs Bevy vs Unity](comparison.md)
@@ -31,6 +39,10 @@
 - [Game states: menus, loading, playing, paused](states.md)
 - [Events: messages between systems](events.md)
 - [The simulation clock](sim-clock.md)
+- [Tweens: things on their way](tweens.md)
+- [Sequences: one thing after another](sequences.md)
+- [Paths: things that go along a line](paths.md)
+- [Roads and rails](roads.md)
 - [The entity hierarchy](hierarchy.md)
 - [Attachments: things that follow things](attachments.md)
 - [Handles: freeing what you made](handles.md)
@@ -44,8 +56,12 @@
 - [Named input actions](actions.md)
 - [Controllers: rumble, prompts, motion, players](controllers.md)
 - [Touch: gestures and on-screen controls](touch.md)
+- [Click and drag things](pointer.md)
 - [Camera, text and UI](camera-ui.md)
 - [Retained game UI](ui.md)
+  - [Menus as files](ui-files.md)
+  - [One menu for every screen](ui-layout.md)
+  - [Themes and styles](ui-themes.md)
   - [Widget gallery](ui-widgets.md)
   - [UI animation](ui-animation.md)
   - [Localization](localization.md)
@@ -61,10 +77,16 @@
 # 3D
 
 - [3D: meshes, materials and the sun](3d.md)
+- [Materials as files](materials.md)
+- [The project file](project.md)
+- [The look of a level](looks.md)
+- [Drawn and retro styles](styles.md)
 - [3D physics: bodies, terrain, characters and vehicles](physics3d.md)
+- [Block maps: levels to walk in, built of blocks](blocks.md)
 - [3D navigation meshes](navigation3d.md)
 - [Crowds: thousands of animated characters](crowds.md)
 - [Water: lakes, rivers and seas](water.md)
+- [Grass and flowers](grass.md)
 - [VR and XR: where the engine stands](xr.md)
 
 # Sound and video
@@ -77,12 +99,17 @@
 - [Loading screens: asset groups with progress](loading.md)
 - [Streaming: memory budgets and loading without waiting](streaming.md)
 - [Data files: tune without restarting](data-files.md)
+- [Tables from a spreadsheet](tables.md)
+- [Import settings: what an asset is meant to be](import.md)
 - [Asset sources: assets that don't live in `assets/`](asset-sources.md)
   - [Mods: what players can add and change](mods.md)
 - [Scenes and prefabs](scenes.md)
 - [From Blender to the game](blender.md)
 - [Importing from Unity](unity.md)
 - [Saves and settings](storage.md)
+  - [Player settings](player-settings.md)
+  - [Options page](options-page.md)
+  - [Captions](captions.md)
 - [Reflection: components as JSON](reflection.md)
 - [Randomness, determinism and saving](determinism.md)
 
@@ -90,6 +117,7 @@
 
 - [Spatial queries](spatial.md)
 - [Pathfinding with flow fields](pathfinding.md)
+- [Fog of war](fog.md)
 - [Game AI: behaviour trees and utility scoring](ai.md)
 - [Declared system access](system-access.md)
 - [Parallel systems](parallel-systems.md)
@@ -97,9 +125,14 @@
 
 # Multiplayer
 
+- [A small game with friends](friends.md)
 - [Multiplayer: pick a model](multiplayer.md)
   - [Replication: the server owns the world](replication.md)
-  - [Lockstep, rollback and your own protocol](networking.md)
+  - [Levels in multiplayer](shared-levels.md)
+  - [Lockstep: every machine runs the game](lockstep.md)
+  - [Application messages](messages.md)
+  - [Rollback](rollback.md)
+  - [Parts for your own protocol](net-parts.md)
   - [Dedicated servers](servers.md)
   - [Lobbies, matchmaking and relays](lobby.md)
   - [Peer to peer over WebRTC](webrtc.md)
@@ -109,9 +142,10 @@
 
 - [The `ponko` command](cli.md)
 - [The inspector: look inside a running game](inspector.md)
-- [The editor: build scenes and prefabs](editor.md)
+- [The editor](new-editor.md)
 - [Debug drawing](debug-draw.md)
 - [Changing code while the game runs](hot-patching.md)
+- [What the game says is wrong](screen-messages.md)
 - [Performance and profiling](profiling.md)
 - [Tools and agents: the control endpoint](control.md)
 - [Working with AI agents (MCP)](agents.md)
@@ -120,7 +154,9 @@
 
 - [A complete game, packaged](packaging.md)
   - [Shipping on Steam](steam.md)
+- [Ready for the Steam Deck and phones](devices.md)
 - [Crash reports](crash-reports.md)
+- [Problem reports](problem-reports.md)
 - [Web builds: games in the browser](web.md)
   - [Threads on the web](web-threads.md)
 - [iOS: games on iPhone and iPad](ios.md)
@@ -135,21 +171,15 @@
 # Other languages
 
 - [C and C++](c-cpp.md)
-  - [The 1.0 C ABI](c-abi-1.0.md)
+  - [The C ABI](c-abi.md)
 
 # Reference
 
 - [API reference](api.md)
+- [Naming](naming.md)
 - [Maturity levels](maturity.md)
 - [Performance and benchmarks](performance.md)
 - [Security: what reads untrusted bytes](security.md)
-
-# Upgrading
-
-- [Naming and compatibility](naming.md)
-- [Migrating from 0.0.1 to 0.1.0](migrating-to-0.1.md)
-- [What's new in 0.2](release-0.2.md)
-- [Migrating from 0.1 to 0.2](migrating-to-0.2.md)
 
 # For engine contributors
 

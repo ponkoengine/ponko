@@ -6,8 +6,9 @@
 use rapier3d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
-use super::{CollisionGroups, LinkKind, Physics3D, from_rp, rot_from_rp, to_rp};
+use super::{LinkKind, Physics3D, from_rp, groups_to_rp, rot_from_rp, to_rp};
 use crate::collision::BodyKind;
+use crate::collision::{CollisionGroups, CollisionLayer};
 use crate::d3::Transform as Transform3D;
 use glam::{Quat, Vec3};
 use ponko_ecs::{Component, Entity, World};
@@ -32,7 +33,7 @@ use ponko_ecs::{Component, Entity, World};
 /// let icy = ponko::d3::FrictionCurve { stiffness: 0.2, ..ponko::d3::FrictionCurve::SIDEWAYS };
 /// assert!(icy.evaluate(0.1) < ponko::d3::FrictionCurve::SIDEWAYS.evaluate(0.1));
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(ponko_macros::Describe, Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 #[repr(C)] // C sees it as PonkoFrictionCurve.
 pub struct FrictionCurve {
@@ -45,6 +46,7 @@ pub struct FrictionCurve {
     /// The grip while sliding.
     pub asymptote_value: f32,
     /// Scales the whole curve: 1 normal, lower for wet or icy ground.
+    #[field(range = 0.0..=2.0)]
     pub stiffness: f32,
 }
 
@@ -130,34 +132,43 @@ impl FrictionCurve {
 /// wheel.steer_angle = 0.3; // right
 /// assert!(!wheel.grounded);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(ponko_macros::Describe, Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 #[repr(C, align(16))] // C sees it as PonkoWheel3D.
 pub struct Wheel3D {
     // Setup.
     /// Where the wheel's center is at full compression, in the chassis's
     /// frame (relative to its [`d3::Transform`](crate::d3::Transform) position).
+    #[field(unit = "m", handle = "point")]
     pub position: Vec3,
     /// The wheel's radius in meters. Default 0.5.
+    #[field(range = 0.1..=1.5, unit = "m")]
     pub radius: f32,
     /// The wheel's mass in kg, which sets how fast torque spins it up.
     /// Default 20.
+    #[field(range = 1.0..=200.0, unit = "kg")]
     pub mass: f32,
     /// How far the suspension travels, meters. Default 0.3.
+    #[field(range = 0.0..=1.0, unit = "m")]
     pub suspension_distance: f32,
     /// The suspension's spring rate, N/m. Default 35 000.
+    #[field(range = 0.0..=100_000.0, unit = "N/m")]
     pub spring: f32,
     /// The suspension's damper rate, N·s/m. Default 4 500.
+    #[field(range = 0.0..=20_000.0, unit = "N·s/m")]
     pub damper: f32,
     /// Where the suspension rests under the car's weight: 0 fully
     /// compressed, 1 fully extended. Default 0.5.
+    #[field(range = 0.0..=1.0)]
     pub target_position: f32,
     /// Where the suspension and tyre forces act: this far up the
     /// suspension from the bottom of the resting wheel. 0 (the default)
     /// at the tyre's contact; near the center of mass rolls less.
+    #[field(range = 0.0..=1.0, unit = "m")]
     pub force_app_point_distance: f32,
     /// Slows the wheel's spin by this many N·m per rad/s (rolling
     /// resistance, bearings). Default 0.25.
+    #[field(range = 0.0..=5.0)]
     pub damping_rate: f32,
     /// Grip along the wheel's rolling direction.
     pub forward_friction: FrictionCurve,
@@ -166,42 +177,61 @@ pub struct Wheel3D {
 
     // Inputs: yours to set every tick.
     /// Drive torque, N·m: positive rolls forward (the chassis's -Z).
+    #[field(unit = "N·m")]
     pub motor_torque: f32,
     /// Brake torque, N·m (positive): slows the wheel's spin to a stop.
+    #[field(range = 0.0.., unit = "N·m")]
     pub brake_torque: f32,
     /// Steering, radians around the chassis's up axis: positive steers
     /// right (clockwise seen from above).
+    #[field(angle, range = -1.0..=1.0)]
     pub steer_angle: f32,
 
     // Outputs: as of the last step.
     /// The wheel's turn relative to the chassis (steer, then spin): for
     /// drawing it, with [`local_position`](Self::local_position) or
     /// [`pose`](Self::pose).
+    #[field(read_only)]
     pub local_rotation: Quat,
     /// Touches the ground.
+    #[field(read_only)]
     pub grounded: bool,
     /// Where the tyre touches the ground (when `grounded`).
+    #[field(read_only, unit = "m")]
     pub contact_point: Vec3,
     /// The ground's outward direction there (when `grounded`).
+    #[field(read_only)]
     pub contact_normal: Vec3,
     /// How far the suspension is pushed in from full extension, meters
     /// (0 in the air, `suspension_distance` bottomed out).
+    #[field(read_only, unit = "m")]
     pub compression: f32,
     /// The suspension's push, newtons: the load on the tyre.
+    #[field(read_only, unit = "N")]
     pub suspension_force: f32,
     /// The share of the chassis's mass this wheel carries, kg.
+    #[field(read_only, unit = "kg")]
     pub sprung_mass: f32,
     /// How fast the wheel spins, rad/s: positive rolls forward. See [`rpm`](Self::rpm).
+    #[field(read_only, unit = "rad/s")]
     pub angular_velocity: f32,
     /// Forward slip (see [`FrictionCurve`]).
+    #[field(read_only)]
     pub forward_slip: f32,
     /// Sideways slip, radians: positive slides to the wheel's right.
+    #[field(read_only, angle)]
     pub sideways_slip: f32,
     /// How far the wheel has turned, radians (0..2π), for drawing.
+    #[field(read_only, angle)]
     pub spin: f32,
     /// The wheel's center in the chassis's frame, suspension travel
     /// included: for drawing it.
+    #[field(read_only, unit = "m")]
     pub local_position: Vec3,
+    /// The motor torque, brake torque and steering the last step saw: a
+    /// sleeping car wakes when the inputs differ from them.
+    #[serde(skip)]
+    pub last_inputs: [f32; 3],
 }
 
 impl Default for Wheel3D {
@@ -250,6 +280,7 @@ impl Wheel3D {
             sideways_slip: 0.0,
             spin: 0.0,
             local_position: position - Vec3::Y * suspension_distance,
+            last_inputs: [0.0; 3],
         }
     }
 
@@ -290,7 +321,7 @@ impl Wheel3D {
 
 /// A car, truck or any wheeled vehicle: up to [`MAX_WHEELS`](Self::MAX_WHEELS)
 /// raycast [`Wheel3D`]s holding up the entity's chassis, which needs a
-/// dynamic [`RigidBody3D`](super::RigidBody3D), a [`Collider3D`](super::Collider3D)
+/// [`RigidBody3D`](super::RigidBody3D), a [`Collider3D`](super::Collider3D)
 /// and a [`d3::Transform`](crate::d3::Transform). The chassis faces its -Z.
 ///
 /// Each physics step casts a ray down from every wheel's mount, pushes the
@@ -299,6 +330,12 @@ impl Wheel3D {
 /// wheels' `motor_torque`, `brake_torque` and `steer_angle` in a simulation
 /// system before the step; gears, differentials and steering assists are
 /// the game's.
+///
+/// The wheels hold and drive a dynamic body. On a kinematic one, such as
+/// another player's car that follows what the network says, they only follow:
+/// they stand on the ground under the car, roll as fast as it goes and steer
+/// by `steer_angle`. Without the component, or without wheels, the chassis is
+/// a body like any other.
 ///
 /// ```
 /// use ponko::prelude::*;
@@ -324,9 +361,11 @@ pub struct Vehicle3D {
     /// used (see [`wheels`](Self::wheels)).
     pub wheels: [Wheel3D; Vehicle3D::MAX_WHEELS],
     /// How many of `wheels` there are.
+    #[field(limit = 0.0..=Vehicle3D::MAX_WHEELS)]
     pub wheel_count: u32,
-    /// Which colliders the wheels roll on.
-    pub groups: CollisionGroups,
+    /// The layer the wheels are on: they roll on what it touches. The
+    /// chassis has its own, on its collider.
+    pub layer: CollisionLayer,
 }
 
 impl Default for Vehicle3D {
@@ -350,7 +389,7 @@ impl Vehicle3D {
         Self {
             wheels: [Wheel3D::default(); Self::MAX_WHEELS],
             wheel_count: 0,
-            groups: CollisionGroups::ALL,
+            layer: CollisionLayer::default(),
         }
     }
 
@@ -415,21 +454,138 @@ const MIN_SLIP_SPEED: f32 = 1.0;
 /// Wheel-spin substeps per physics step: the wheel is light and the tyre
 /// stiff, so its spin is integrated in smaller steps.
 const SUBSTEPS: u32 = 5;
+/// Rolling slower than this (m/s), a tyre also stands still sideways.
+const STILL_SPEED: f32 = 0.1;
+/// How far (meters) the ground under a sleeping car's wheel may be from
+/// where the wheel stood before the car wakes.
+const GROUND_MOVED: f32 = 0.005;
 
 pub(super) fn step_vehicles(physics: &mut Physics3D, world: &mut World, dt: f32) {
     if dt <= 0.0 {
         return;
     }
     let gravity = physics.gravity;
+    let held = std::mem::take(&mut physics.on_wheels);
+    let mut holds = std::mem::take(&mut physics.were_on_wheels);
+    holds.clear();
     world.query::<(Entity, &mut Vehicle3D)>().for_each(|(e, vehicle)| {
         let Some(link) = physics.link(e) else { return };
         let LinkKind::Body(rigid, _) = link.kind else { return };
-        if rigid.kind != BodyKind::Dynamic {
-            return;
-        }
         let body = link.body;
-        step_one(&mut physics.world, body, vehicle, gravity * rigid.gravity_scale, dt);
+        let groups = physics.layers.groups(vehicle.layer);
+        let world = &mut physics.world;
+        match rigid.kind {
+            BodyKind::Dynamic => {
+                if step_one(world, body, vehicle, groups, gravity * rigid.gravity_scale, dt) {
+                    holds.push(body);
+                }
+            }
+            BodyKind::Kinematic => roll_along(world, body, vehicle, groups, dt),
+            BodyKind::Fixed => {}
+        }
     });
+    // One that lost its wheels while it was parked and asleep: nothing else
+    // tells it that they don't hold it any more.
+    holds.sort_unstable_by_key(|b| b.into_raw_parts());
+    for &body in &held {
+        if holds
+            .binary_search_by_key(&body.into_raw_parts(), |b| b.into_raw_parts())
+            .is_err()
+            && let Some(b) = physics.world.bodies.get_mut(body)
+        {
+            b.wake_up(true);
+        }
+    }
+    physics.on_wheels = holds;
+    physics.were_on_wheels = held;
+}
+
+/// After the physics step: the wheels pushed for that step only, but rapier
+/// keeps a force until it is reset.
+pub(super) fn let_go(physics: &mut Physics3D) {
+    for &body in &physics.on_wheels {
+        if let Some(b) = physics.world.bodies.get(body)
+            && (b.user_force() != rp::Vector::ZERO || b.user_torque() != rp::Vector::ZERO)
+            && let Some(b) = physics.world.bodies.get_mut(body)
+        {
+            b.reset_forces(false);
+            b.reset_torques(false);
+        }
+    }
+}
+
+/// The wheels of a car something else moves (another player's, on this
+/// machine): they stand on the ground under them, roll as fast as the car
+/// goes and steer, and push nothing.
+fn roll_along(
+    w: &rp::PhysicsWorld,
+    handle: rp::RigidBodyHandle,
+    vehicle: &mut Vehicle3D,
+    groups: CollisionGroups,
+    dt: f32,
+) {
+    let wheels = vehicle.wheels_mut();
+    let Some(body) = w.bodies.get(handle) else { return };
+    if wheels.is_empty() || (body.is_sleeping() && !wants_to_move(w, handle, wheels, groups)) {
+        return;
+    }
+    let pose = *body.position();
+    let (origin, rotation) = (from_rp(pose.translation), rot_from_rp(pose.rotation));
+    let up = rotation * Vec3::Y;
+    let forward = rotation * Vec3::NEG_Z;
+    let contacts = cast_wheels(w, handle, wheels, groups, origin, rotation);
+    for (wheel, contact) in wheels.iter_mut().zip(contacts) {
+        let radius = wheel.radius.max(0.01);
+        let travel = wheel.suspension_distance.max(0.0);
+        wheel.last_inputs = inputs_of(wheel);
+        let steer = wheel.last_inputs[2];
+        wheel.grounded = contact.is_some();
+        wheel.compression = 0.0;
+        wheel.suspension_force = 0.0;
+        wheel.forward_slip = 0.0;
+        wheel.sideways_slip = 0.0;
+        // In the air it goes on spinning as it did.
+        let mut omega = finite_or_zero(wheel.angular_velocity);
+        if let Some(contact) = contact {
+            let point = origin + rotation * wheel.position - up * contact.distance;
+            let at = to_rp(point);
+            let ground = w
+                .colliders
+                .get(contact.collider)
+                .and_then(|c| w.bodies.get(c.parent()?));
+            let ground = ground.map_or(Vec3::ZERO, |b| from_rp(b.velocity_at_point(at)));
+            let velocity = from_rp(body.velocity_at_point(at)) - ground;
+            wheel.contact_point = point;
+            wheel.contact_normal = contact.normal.try_normalize().unwrap_or(up);
+            wheel.compression = (travel + radius - contact.distance).clamp(0.0, travel);
+            let (sin, cos) = ponko_base::same_maths::sin_cos(-steer);
+            let pointing = forward * cos + up.cross(forward) * sin;
+            let along = pointing
+                .reject_from_normalized(wheel.contact_normal)
+                .normalize_or(forward);
+            let v_forward = velocity.dot(along);
+            let v_side = velocity.dot(along.cross(wheel.contact_normal));
+            wheel.sideways_slip = ponko_base::same_maths::atan2(v_side, v_forward.abs().max(MIN_SLIP_SPEED));
+            omega = v_forward / radius;
+        }
+        wheel.angular_velocity = omega;
+        wheel.spin = (wheel.spin + omega * dt).rem_euclid(std::f32::consts::TAU);
+        wheel.local_position = wheel.position - Vec3::Y * (travel - wheel.compression);
+        wheel.local_rotation = wheel_rotation(wheel);
+    }
+}
+
+/// Whether a parked, sleeping car has something to do: its wheels are rays,
+/// not contacts, so nothing but this notices that the driver or the ground
+/// did something.
+fn wants_to_move(
+    w: &rp::PhysicsWorld,
+    chassis: rp::RigidBodyHandle,
+    wheels: &[Wheel3D],
+    groups: CollisionGroups,
+) -> bool {
+    let inputs = |w: &Wheel3D| w.motor_torque != 0.0 || inputs_of(w) != w.last_inputs;
+    wheels.iter().any(inputs) || ground_changed(w, chassis, wheels, groups)
 }
 
 /// What one wheel's ray found.
@@ -440,21 +596,27 @@ struct Contact {
     normal: Vec3,
 }
 
-fn step_one(w: &mut rp::PhysicsWorld, handle: rp::RigidBodyHandle, vehicle: &mut Vehicle3D, gravity: Vec3, dt: f32) {
+/// One step of a car. Whether its wheels hold it, awake or asleep.
+fn step_one(
+    w: &mut rp::PhysicsWorld,
+    handle: rp::RigidBodyHandle,
+    vehicle: &mut Vehicle3D,
+    groups: CollisionGroups,
+    gravity: Vec3,
+    dt: f32,
+) -> bool {
     let n = (vehicle.wheel_count as usize).min(Vehicle3D::MAX_WHEELS);
     let wheels = &mut vehicle.wheels[..n];
-    let Some(body) = w.bodies.get(handle) else { return };
+    let Some(body) = w.bodies.get(handle) else {
+        return false;
+    };
     let mass = body.mass();
     if n == 0 || !(mass > 0.0 && mass.is_finite()) {
-        return;
+        return false;
     }
     if body.is_sleeping() {
-        if wheels.iter().all(|w| w.motor_torque == 0.0) {
-            // Parked: nothing changes, but the wheels still steer.
-            for wheel in wheels.iter_mut() {
-                wheel.local_rotation = wheel_rotation(wheel);
-            }
-            return;
+        if !wants_to_move(w, handle, wheels, groups) {
+            return true;
         }
         if let Some(b) = w.bodies.get_mut(handle) {
             b.wake_up(true);
@@ -462,13 +624,10 @@ fn step_one(w: &mut rp::PhysicsWorld, handle: rp::RigidBodyHandle, vehicle: &mut
     }
     // The wheels push with forces, spread over the step like gravity (an
     // impulse up front would leave a car at rest reading a small fall
-    // speed). The engine has no other forces on bodies, and rapier keeps
-    // forces until they're reset: start from none.
-    if let Some(b) = w.bodies.get_mut(handle) {
-        b.reset_forces(false);
-        b.reset_torques(false);
-    }
-    let Some(body) = w.bodies.get(handle) else { return };
+    // speed); `let_go` takes them off again.
+    let Some(body) = w.bodies.get(handle) else {
+        return false;
+    };
     let pose = *body.position();
     let (origin, rotation) = (from_rp(pose.translation), rot_from_rp(pose.rotation));
     let up = rotation * Vec3::Y;
@@ -478,30 +637,20 @@ fn step_one(w: &mut rp::PhysicsWorld, handle: rp::RigidBodyHandle, vehicle: &mut
     let weight = (-gravity.dot(up)).max(0.0);
 
     // Cast every wheel's ray first, against the world without the chassis.
-    let mut contacts: [Option<Contact>; Vehicle3D::MAX_WHEELS] = [None; Vehicle3D::MAX_WHEELS];
-    {
-        let filter = rp::QueryFilter::default()
-            .exclude_rigid_body(handle)
-            .exclude_sensors()
-            .groups(vehicle.groups.to_rp());
-        let queries = w.query_pipeline_with_filter(filter);
-        for (i, wheel) in wheels.iter().enumerate() {
-            let radius = wheel.radius.max(0.01);
-            let travel = wheel.suspension_distance.max(0.0);
-            let mount = origin + rotation * wheel.position;
-            let ray = rp::Ray::new(to_rp(mount), to_rp(-up));
-            contacts[i] = queries
-                .cast_ray_and_get_normal(&ray, travel + radius, true)
-                .map(|(collider, hit)| Contact {
-                    collider,
-                    distance: hit.time_of_impact,
-                    normal: from_rp(hit.normal),
-                });
-        }
-    }
+    let contacts = cast_wheels(w, handle, wheels, groups, origin, rotation);
     let grounded = contacts[..n].iter().filter(|c| c.is_some()).count().max(1);
     // The mass each grounded wheel moves, for the low-speed limits.
     let share = mass / grounded as f32;
+    // What pulls a standing car along the ground (its weight, and the lean
+    // of the suspension), and how many wheels' brakes hold against it.
+    let pushed: f32 = wheels.iter().filter(|w| w.grounded).map(|w| w.suspension_force).sum();
+    let pull = gravity * mass + up * pushed;
+    let braked = wheels
+        .iter()
+        .zip(&contacts)
+        .filter(|(w, c)| c.is_some() && inputs_of(w)[1] > 0.0)
+        .count()
+        .max(1);
 
     for (i, wheel) in wheels.iter_mut().enumerate() {
         let radius = wheel.radius.max(0.01);
@@ -509,21 +658,8 @@ fn step_one(w: &mut rp::PhysicsWorld, handle: rp::RigidBodyHandle, vehicle: &mut
         let rest = travel * wheel.target_position.clamp(0.0, 1.0);
         let inertia = (0.5 * wheel.mass.max(0.01) * radius * radius).max(1e-4);
         let damping = wheel.damping_rate.max(0.0);
-        let motor = if wheel.motor_torque.is_finite() {
-            wheel.motor_torque
-        } else {
-            0.0
-        };
-        let brake = if wheel.brake_torque.is_finite() {
-            wheel.brake_torque.abs()
-        } else {
-            0.0
-        };
-        let steer = if wheel.steer_angle.is_finite() {
-            wheel.steer_angle
-        } else {
-            0.0
-        };
+        let [motor, brake, steer] = inputs_of(wheel);
+        wheel.last_inputs = [motor, brake, steer];
         let mount = origin + rotation * wheel.position;
         let was_grounded = wheel.grounded;
         let previous = wheel.compression;
@@ -568,7 +704,9 @@ fn step_one(w: &mut rp::PhysicsWorld, handle: rp::RigidBodyHandle, vehicle: &mut
         let ground_velocity = ground
             .and_then(|b| w.bodies.get(b))
             .map_or(Vec3::ZERO, |b| from_rp(b.velocity_at_point(to_rp(point))));
-        let Some(body) = w.bodies.get(handle) else { return };
+        let Some(body) = w.bodies.get(handle) else {
+            return false;
+        };
         let velocity = from_rp(body.velocity_at_point(to_rp(point))) - ground_velocity;
         let compression_speed = if was_grounded {
             (compression - previous) / dt
@@ -581,7 +719,7 @@ fn step_one(w: &mut rp::PhysicsWorld, handle: rp::RigidBodyHandle, vehicle: &mut
         let load = (sprung[i] * weight + wheel.spring * past_rest + wheel.damper * compression_speed).max(0.0);
 
         // The wheel's own axes on the ground.
-        let (sin, cos) = (-steer).sin_cos();
+        let (sin, cos) = ponko_base::same_maths::sin_cos(-steer);
         let pointing = forward * cos + up.cross(forward) * sin;
         let along = (pointing - normal * pointing.dot(normal)).normalize_or(forward);
         let across = along.cross(normal);
@@ -616,10 +754,34 @@ fn step_one(w: &mut rp::PhysicsWorld, handle: rp::RigidBodyHandle, vehicle: &mut
             road += force * h / share;
             push += force;
         }
-        let forward_force = push / SUBSTEPS as f32;
-        let sideways_slip = v_side.atan2(v_forward.abs().max(MIN_SLIP_SPEED));
+        let mut forward_force = push / SUBSTEPS as f32;
+        let sideways_slip = ponko_base::same_maths::atan2(v_side, v_forward.abs().max(MIN_SLIP_SPEED));
         let most = share * v_side.abs() / dt;
-        let side_force = (-wheel.sideways_friction.evaluate(sideways_slip) * load * v_side.signum()).clamp(-most, most);
+        let mut side_force =
+            (-wheel.sideways_friction.evaluate(sideways_slip) * load * v_side.signum()).clamp(-most, most);
+
+        // A tyre that stands still grips without slipping, which the curves
+        // can't say (no slip, no force): a wheel its brake can hold takes
+        // the force that keeps it in place, up to the peak of its grip.
+        let peak = |curve: FrictionCurve| curve.evaluate(curve.extremum_slip) * load;
+        let hold = |axis: Vec3, speed: f32, wheels: usize| {
+            // Half the speed per step: pushing at the ground also turns the
+            // chassis, so all of it would overshoot.
+            -(pull.dot(axis) + 0.5 * mass * speed / dt) / wheels as f32
+        };
+        let along_hold = hold(along, v_forward, braked);
+        let before = finite_or_zero(wheel.angular_velocity);
+        let locked = brake > 0.0
+            && along_hold.abs() <= peak(curve)
+            && before.abs() * inertia / dt + (motor - radius * along_hold).abs() <= brake;
+        if locked {
+            omega = 0.0;
+            forward_force = along_hold;
+        }
+        let side_hold = hold(across, v_side, grounded);
+        if (locked || v_forward.abs() < STILL_SPEED) && side_hold.abs() <= peak(wheel.sideways_friction) {
+            side_force = side_hold;
+        }
 
         // Where the forces act: up the suspension from the resting wheel's bottom.
         let resting_bottom = mount - up * (rest + radius);
@@ -657,6 +819,74 @@ fn step_one(w: &mut rp::PhysicsWorld, handle: rp::RigidBodyHandle, vehicle: &mut
         };
         wheel.local_rotation = wheel_rotation(wheel);
     }
+    true
+}
+
+/// Casts every wheel's ray, against the world without the chassis.
+fn cast_wheels(
+    w: &rp::PhysicsWorld,
+    chassis: rp::RigidBodyHandle,
+    wheels: &[Wheel3D],
+    groups: CollisionGroups,
+    origin: Vec3,
+    rotation: Quat,
+) -> [Option<Contact>; Vehicle3D::MAX_WHEELS] {
+    let up = rotation * Vec3::Y;
+    let filter = rp::QueryFilter::default()
+        .exclude_rigid_body(chassis)
+        .exclude_sensors()
+        .groups(groups_to_rp(groups));
+    let queries = w.query_pipeline_with_filter(filter);
+    let mut contacts = [None; Vehicle3D::MAX_WHEELS];
+    for (contact, wheel) in contacts.iter_mut().zip(wheels) {
+        let reach = wheel.suspension_distance.max(0.0) + wheel.radius.max(0.01);
+        let ray = rp::Ray::new(to_rp(origin + rotation * wheel.position), to_rp(-up));
+        *contact = queries
+            .cast_ray_and_get_normal(&ray, reach, true)
+            .map(|(collider, hit)| Contact {
+                collider,
+                distance: hit.time_of_impact,
+                normal: from_rp(hit.normal),
+            });
+    }
+    contacts
+}
+
+/// Whether the ground under a sleeping car isn't what its wheels last
+/// stood on: gone, somewhere else, or moving.
+fn ground_changed(
+    w: &rp::PhysicsWorld,
+    chassis: rp::RigidBodyHandle,
+    wheels: &[Wheel3D],
+    groups: CollisionGroups,
+) -> bool {
+    let Some(body) = w.bodies.get(chassis) else {
+        return false;
+    };
+    let pose = *body.position();
+    let (origin, rotation) = (from_rp(pose.translation), rot_from_rp(pose.rotation));
+    let contacts = cast_wheels(w, chassis, wheels, groups, origin, rotation);
+    wheels.iter().zip(contacts).any(|(wheel, contact)| {
+        let Some(contact) = contact else {
+            return wheel.grounded;
+        };
+        let point = origin + rotation * (wheel.position - Vec3::Y * contact.distance);
+        let moves = w
+            .colliders
+            .get(contact.collider)
+            .and_then(|c| w.bodies.get(c.parent()?))
+            .is_some_and(|b| from_rp(b.velocity_at_point(to_rp(point))).length_squared() > 1e-6);
+        moves || !wheel.grounded || point.distance_squared(wheel.contact_point) > GROUND_MOVED * GROUND_MOVED
+    })
+}
+
+/// The wheel's motor torque, brake torque and steering, made usable.
+fn inputs_of(wheel: &Wheel3D) -> [f32; 3] {
+    [
+        finite_or_zero(wheel.motor_torque),
+        finite_or_zero(wheel.brake_torque).abs(),
+        finite_or_zero(wheel.steer_angle),
+    ]
 }
 
 fn finite_or_zero(x: f32) -> f32 {
@@ -677,11 +907,7 @@ fn spin(omega: f32, change: f32, brake: f32) -> f32 {
 /// Steer around the chassis's up, then spin around the axle (rolling
 /// forward, towards -Z, turns the wheel around -X).
 fn wheel_rotation(wheel: &Wheel3D) -> Quat {
-    let steer = if wheel.steer_angle.is_finite() {
-        wheel.steer_angle
-    } else {
-        0.0
-    };
+    let steer = finite_or_zero(wheel.steer_angle);
     Quat::from_rotation_y(-steer) * Quat::from_rotation_x(-wheel.spin)
 }
 

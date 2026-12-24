@@ -1,8 +1,10 @@
 //! Camera rigs through the C ABI: the smoothing helpers, the shake, the 2D
 //! follow camera and pixel-perfect 2D, the 3D orbit, first- and
 //! third-person cameras, and screen/world conversion, in headless games.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::get_camera3d;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
@@ -116,7 +118,7 @@ unsafe fn center(ctx: *mut PonkoCtx) -> PonkoVec2 {
 
 unsafe fn camera3d(ctx: *mut PonkoCtx) -> PonkoCamera3D {
     let mut cam: PonkoCamera3D = unsafe { std::mem::zeroed() };
-    assert_eq!(unsafe { ponko_ctx_camera3d(ctx, &mut cam) }, PONKO_OK);
+    assert_eq!(unsafe { get_camera3d(ctx, &mut cam) }, PONKO_OK);
     cam
 }
 

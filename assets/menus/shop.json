@@ -1,0 +1,33 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": { "coins": 60 },
+  "when": [
+    { "narrower_than": 900, "change": { "shop": { "layout": { "padding": [24, 16] } }, "goods": { "columns": 2 } } },
+    { "narrower_than": 560, "change": { "goods": { "columns": 1 } } },
+    { "touch": true, "change": { "goods": { "row_height": 132 } } }
+  ],
+  "root": {
+    "kind": "column",
+    "name": "shop",
+    "layout": { "padding": [80, 48], "gap": 16 },
+    "children": [
+      {
+        "kind": "row",
+        "layout": { "spread": "between" },
+        "children": [
+          { "kind": "title", "text": "General store" },
+          { "kind": "label", "text": "{coins} coins" }
+        ]
+      },
+      {
+        "kind": "list",
+        "name": "goods",
+        "row": "./shop_card.json",
+        "columns": 3,
+        "empty": "Sold out. Come back tomorrow!",
+        "layout": { "height": "fill" }
+      }
+    ]
+  }
+}

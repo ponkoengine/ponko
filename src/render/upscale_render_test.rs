@@ -1,7 +1,8 @@
-//! Offscreen GPU tests of the temporal upscaler (`Upscaler::Temporal`):
-//! it rebuilds detail closer to the native picture than the stretch, leaves
-//! no trail behind what moves, and runs only with TAA and a render scale
-//! below 1. Material textures are sampled at the window's mip level while
+//! Offscreen GPU tests of the temporal upscaler (`Upscaler::Temporal`), and
+//! of frame generation: it rebuilds detail closer to the native picture than
+//! the stretch, leaves no trail behind what moves, draws the sparks that have
+//! no motion of their own, and runs by itself at every render scale below 1.
+//! Material textures are sampled at the window's mip level while
 //! it runs (the mip bias), and only then. They skip without a GPU adapter.
 //!
 //! The same scenes drive the evaluation behind the guide's numbers (ignored
@@ -11,7 +12,7 @@
 //! frame's GPU time at 1440p and 4K.
 //!
 //! ```sh
-//! PONKO_UPSCALE_EVAL_OUT=/some/dir cargo test --release -p ponko --features 3d --lib \
+//! PONKO_UPSCALE_EVAL_OUT=/some/dir cargo test --release -p ponko --features gpu-tests --lib \
 //!     upscale_render_test -- --ignored --nocapture --test-threads 1
 //! ```
 use super::render_test_support::{self as support, Image};
@@ -70,10 +71,6 @@ enum Method {
     TaaStretch(f32),
     /// The temporal upscaler.
     Temporal(f32),
-    /// MetalFX's temporal scaler (the temporal upscaler where it can't run).
-    MetalFxTemporal(f32),
-    /// AMD FSR 3.1's temporal upscaler.
-    Fsr(f32),
 }
 
 impl Method {
@@ -84,13 +81,11 @@ impl Method {
             Method::Stretch(s) => format!("stretch_{:.0}", s * 100.0),
             Method::TaaStretch(s) => format!("taa_stretch_{:.0}", s * 100.0),
             Method::Temporal(s) => format!("temporal_{:.0}", s * 100.0),
-            Method::MetalFxTemporal(s) => format!("metalfx_temporal_{:.0}", s * 100.0),
-            Method::Fsr(s) => format!("fsr_{:.0}", s * 100.0),
         }
     }
 
     /// Sets the rig's post settings for this method.
-    fn apply(self, post: &mut crate::render::Post) {
+    fn apply(self, post: &mut crate::d3::Post) {
         post.bloom = 0.0;
         post.anti_aliasing = AntiAliasing::None;
         post.upscaler = Upscaler::Bilinear;
@@ -110,21 +105,10 @@ impl Method {
                 post.sharpen = SHARPEN;
                 post.anti_aliasing = AntiAliasing::Taa;
             }
+            // Whatever antialiasing is asked for: the upscaler replaces it.
             Method::Temporal(s) => {
                 post.render_scale = s;
-                post.anti_aliasing = AntiAliasing::Taa;
                 post.upscaler = Upscaler::Temporal;
-            }
-            // Whatever antialiasing is asked for: the scaler replaces it.
-            Method::MetalFxTemporal(s) => {
-                post.render_scale = s;
-                post.anti_aliasing = AntiAliasing::Fxaa;
-                post.upscaler = Upscaler::MetalFxTemporal;
-            }
-            Method::Fsr(s) => {
-                post.render_scale = s;
-                post.anti_aliasing = AntiAliasing::Fxaa;
-                post.upscaler = Upscaler::Fsr;
             }
         }
     }
@@ -149,14 +133,14 @@ fn patterned(rig: &mut BatchRig, name: &str, source: &str, data: &MeshData, cuto
     rig.renderer.create_shader(&rig.gpu.device, name, source).unwrap();
     rig.mesh(
         data,
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             roughness: 1.0,
             blend: if cutout { Blend::Cutout } else { Blend::Opaque },
             shader: Some(shader),
             double_sided: true,
             ..Default::default()
-        },
+        }),
     )
 }
 
@@ -474,56 +458,8 @@ fn a_box_crossing_fine_stripes_leaves_no_trail_behind_it() {
 }
 
 #[test]
-fn fsr_converges_closer_to_native_than_the_stretch_and_runs_on_its_own() {
-    let methods = [Method::Reference, Method::TaaStretch(0.5), Method::Fsr(0.5)];
-    let Some((scores, images)) = compare(Scene::Still, &methods, SIZE, 40, 32) else {
-        return;
-    };
-    for image in &images {
-        support::keep_image(image);
-    }
-    let [_, taa_stretch, fsr] = scores[..] else {
-        unreachable!()
-    };
-    assert!(
-        fsr.mean < 0.8 * taa_stretch.mean,
-        "FSR's converged picture has detail the stretch lacks: {fsr:?} against {taa_stretch:?}"
-    );
-    // The negative control: FSR itself drew it, not the engine's upscaler.
-    let Some((mut rig, movers)) = rig(Scene::Still, Method::Fsr(0.5), SIZE, false) else {
-        return;
-    };
-    pose(&mut rig, Scene::Still, &movers, 0);
-    rig.frame();
-    let three = &rig.renderer;
-    assert!(three.upscales_with_fsr(), "FSR runs on a GPU with compute shaders");
-    assert!(
-        !three.upscales_temporally_with_the_engine(),
-        "and the engine's upscaler doesn't"
-    );
-}
-
-#[test]
-fn fsr_leaves_no_trail_behind_a_box_crossing_fine_stripes() {
-    let methods = [Method::Reference, Method::TaaStretch(0.5), Method::Fsr(0.5)];
-    let Some((scores, images)) = compare(Scene::Disocclusion, &methods, SIZE, 48, 24) else {
-        return;
-    };
-    for image in &images {
-        support::keep_image(image);
-    }
-    let [_, taa_stretch, fsr] = scores[..] else {
-        unreachable!()
-    };
-    assert!(
-        fsr.large <= taa_stretch.large * 1.1 + 0.002,
-        "no more pixels far off than the stretch has: {fsr:?} against {taa_stretch:?}"
-    );
-}
-
-#[test]
-fn the_temporal_upscaler_runs_only_with_taa_and_a_scale_below_one() {
-    let draw = |method: Method, change: &dyn Fn(&mut crate::render::Post)| {
+fn the_temporal_upscaler_runs_by_itself_at_every_scale_below_one() {
+    let draw = |method: Method, change: &dyn Fn(&mut crate::d3::Post)| {
         let (mut rig, movers) = rig(Scene::Pan, method, (96, 64), false)?;
         change(&mut rig.ctx.scene3d.post);
         let mut image = None;
@@ -533,216 +469,110 @@ fn the_temporal_upscaler_runs_only_with_taa_and_a_scale_below_one() {
         }
         Some((image.unwrap(), rig.renderer.upscales_temporally()))
     };
-    // Without TAA the setting changes nothing: the stretch, byte for byte.
-    let Some((stretch, false)) = draw(Method::Stretch(0.5), &|_| {}) else {
-        return;
-    };
-    let Some((asked, upscaled)) = draw(Method::Stretch(0.5), &|p| p.upscaler = Upscaler::Temporal) else {
-        return;
-    };
+    // A render scale is all it takes, whatever antialiasing is asked for.
+    let default = crate::d3::Post::default().upscaler;
+    let mut pictures = Vec::new();
+    for mode in [AntiAliasing::None, AntiAliasing::Smaa, AntiAliasing::Taa] {
+        let Some((picture, upscaled)) = draw(Method::Stretch(0.5), &|p| {
+            p.sharpen = 0.0;
+            p.upscaler = default;
+            p.anti_aliasing = mode;
+        }) else {
+            return;
+        };
+        if pictures.is_empty() && !upscaled {
+            support::skip("this GPU can't run the temporal upscaler");
+            return;
+        }
+        assert!(upscaled, "{mode:?} and a scale of 0.5: it runs");
+        pictures.push(picture);
+    }
+    assert!(
+        pictures.iter().all(|p| p.rgba == pictures[0].rgba),
+        "it replaces the antialiasing: the same picture with each"
+    );
+    // The stretch, when asked for, is another picture.
+    let (stretch, upscaled) = draw(Method::Stretch(0.5), &|p| p.sharpen = 0.0).unwrap();
     assert!(!upscaled);
-    assert_eq!(asked.rgba, stretch.rgba, "without TAA it stays the stretch");
+    assert_ne!(stretch.rgba, pictures[0].rgba);
     // At the window's size it is plain TAA, byte for byte.
-    let Some((taa, false)) = draw(Method::NativeTaa, &|_| {}) else {
-        return;
-    };
+    let (taa, _) = draw(Method::NativeTaa, &|_| {}).unwrap();
     let (native, upscaled) = draw(Method::NativeTaa, &|p| p.upscaler = Upscaler::Temporal).unwrap();
     assert!(!upscaled);
     assert_eq!(native.rgba, taa.rgba, "at scale 1 it is TAA's resolve");
-    // With both it runs, and the picture differs from TAA's stretch.
-    let (temporal, upscaled) = draw(Method::Temporal(0.5), &|_| {}).unwrap();
-    assert!(upscaled, "TAA, a scale of 0.5 and the setting: it runs");
-    let (taa_stretch, _) = draw(Method::TaaStretch(0.5), &|_| {}).unwrap();
-    assert_ne!(temporal.rgba, taa_stretch.rgba);
 }
 
+/// A spark a frame at another place, in front of the stripes: the history
+/// never has it, and it has no motion to find it by.
 #[test]
-fn metalfx_temporal_rebuilds_detail_where_it_runs_and_hands_over_to_the_temporal_upscaler_elsewhere() {
-    let Some((probe, _)) = rig(Scene::Still, Method::Stretch(0.5), SIZE, false) else {
-        return;
-    };
-    // Both MetalFX's temporal scaler and the engine's, which stands in for
-    // it, run on TAA's jitter and motion (`rig` gives no temporal method a
-    // device without it, such as one on `PONKO_GPU_TIER=webgl2`'s limits).
-    if !support::needs(&probe.gpu.device, GpuFeature::TemporalAntialiasing) {
-        return;
-    }
-    let supported = crate::render::metalfx::temporal_support(&probe.gpu.device)
-        .is_ok_and(|(low, high)| (low - 1e-3..=high + 1e-3).contains(&2.0));
-    // What a game reads (`Graphics::metalfx_temporal_render_scale`) is the
-    // device's answer, as render scales, and agrees with the feature entry.
-    let range = crate::render::capabilities::metalfx_temporal_render_scale(&probe.gpu.device);
-    let report = crate::render::capabilities::of_device(&probe.gpu.info, &probe.gpu.device, (1, 1));
-    assert_eq!(
-        range.is_some(),
-        report.available(GpuFeature::MetalFxTemporalUpscaling),
-        "{range:?}"
-    );
-    if let Some(range) = range {
-        assert!(
-            range.min > 0.0 && range.min <= range.max && range.max <= 1.0,
-            "{range:?}"
+fn a_spark_that_jumps_every_frame_is_drawn_by_the_temporal_upscaler() {
+    let brightest = |method: Method| {
+        let (mut rig, movers) = rig(Scene::Still, method, SIZE, false)?;
+        let glow = rig.mesh(
+            &MeshData::cube(1.0),
+            literal!(MaterialDesc {
+                color: Color::rgba(1.0, 0.1, 0.0, 0.9),
+                emissive: Color::rgb(1.0, 0.1, 0.0),
+                blend: Blend::Transparent,
+                ..Default::default()
+            }),
         );
-    }
-    assert_eq!(supported, range.is_some_and(|r| r.contains(0.5)), "{range:?}");
-    drop(probe);
-    if !supported {
-        // The engine's temporal upscaler stands in, byte for byte (FXAA,
-        // asked for, doesn't run: the upscaler antialiases).
-        let draw = |method: Method| {
-            let (mut rig, movers) = rig(Scene::Pan, method, (96, 64), false)?;
-            let mut image = None;
-            for n in 0..4 {
-                pose(&mut rig, Scene::Pan, &movers, n);
-                image = Some(rig.image());
-            }
-            Some((
-                image.unwrap(),
-                rig.renderer.upscales_on_the_platform(),
-                rig.renderer.upscales_temporally(),
-            ))
-        };
-        let Some((fallback, false, true)) = draw(Method::MetalFxTemporal(0.5)) else {
-            return;
-        };
-        let (temporal, _, _) = draw(Method::Temporal(0.5)).unwrap();
-        assert_eq!(
-            fallback.rgba, temporal.rgba,
-            "unsupported: the engine's temporal upscaler"
-        );
-        return;
-    }
-    // A still scene converges on detail the stretch lacks, as the engine's
-    // temporal upscaler's does; a camera pan keeps some of it (the motion
-    // and the jitter are given in MetalFX's conventions, or the picture
-    // would smear or shake and score worse than the stretch). Measured on
-    // an Apple M4 Max (macOS 27.2), mean error against native: still 0.062
-    // (the stretch 0.119); the pan 0.108 (the stretch 0.119), and with the
-    // motion's sign flipped 0.173, scaled by 0, 0.5 or 2 0.148 to 0.157:
-    // MetalFX keeps less history than the engine's upscaler (0.081) while
-    // the stripes, at the render size's limit, slide by a tenth of a pixel
-    // a frame.
-    for (scene, bound) in [(Scene::Still, 0.8), (Scene::Pan, 0.95)] {
-        let methods = [Method::Reference, Method::Stretch(0.5), Method::MetalFxTemporal(0.5)];
-        let (scores, images) = compare(scene, &methods, SIZE, 40, 32).unwrap();
-        for image in &images {
-            support::keep_image(image);
-        }
-        let [_, stretch, metalfx] = scores[..] else {
-            unreachable!()
-        };
-        assert!(
-            metalfx.mean < bound * stretch.mean && metalfx.large < 0.9 * stretch.large,
-            "{scene:?}: MetalFX rebuilds detail the stretch lacks: {metalfx:?} against {stretch:?}"
-        );
-    }
-    let (mut rig, movers) = rig(Scene::Still, Method::MetalFxTemporal(0.5), SIZE, false).unwrap();
-    pose(&mut rig, Scene::Still, &movers, 0);
-    rig.frame();
-    assert!(rig.renderer.upscales_on_the_platform() && !rig.renderer.upscales_temporally_with_the_engine());
-}
-
-#[test]
-fn metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere() {
-    let draw = |upscaler: Upscaler, scale: f32| {
-        let (mut rig, movers) = rig(Scene::Still, Method::Stretch(scale), (192, 128), false)?;
-        rig.ctx.scene3d.post.upscaler = upscaler;
-        let mut image = None;
-        for n in 0..3 {
+        let spark = rig.ctx.world.spawn((
+            Transform3D {
+                scale: Vec3::splat(0.16),
+                ..Default::default()
+            },
+            Model::new(glow),
+        ));
+        let mut last = None;
+        for n in 0..24 {
             pose(&mut rig, Scene::Still, &movers, n);
-            image = Some(rig.image());
-        }
-        let supported = crate::render::metalfx::spatial_support(&rig.gpu.device).is_ok();
-        Some((image.unwrap(), rig.renderer.upscales_on_the_platform(), supported))
-    };
-    let Some((stretch, false, supported)) = draw(Upscaler::Bilinear, 0.5) else {
-        return;
-    };
-    let (scaled, on, _) = draw(Upscaler::MetalFxSpatial, 0.5).unwrap();
-    // At the window's size there is nothing to scale: the plain frame.
-    let (native, native_on, _) = draw(Upscaler::Bilinear, 1.0).unwrap();
-    let (asked_native, asked_native_on, _) = draw(Upscaler::MetalFxSpatial, 1.0).unwrap();
-    assert!(!native_on && !asked_native_on, "nothing is scaled at a scale of 1");
-    assert_eq!(
-        asked_native.rgba, native.rgba,
-        "at a scale of 1 the setting changes nothing"
-    );
-    if !supported {
-        // Off macOS, or on a GPU MetalFX doesn't support: the stretch,
-        // byte for byte.
-        assert!(!on);
-        assert_eq!(scaled.rgba, stretch.rgba, "unsupported: it stays the stretch");
-        return;
-    }
-    assert!(
-        on,
-        "a supported GPU, a scale of 0.5 and the setting: MetalFX scales the frame"
-    );
-    for image in [&stretch, &scaled, &native] {
-        support::keep_image(image);
-    }
-    // Another scaler drew it (the negative control: not the stretch's
-    // bytes), and a sharper one: closer to the native picture than the
-    // stretch. Pixel by pixel it differs from both: the wall's stripes are
-    // at the render size's limit, where the stretch blurs them and MetalFX
-    // keeps them sharp (measured on an Apple M4 Max, macOS 27.2: 0.059 from
-    // the stretch, 0.105 from native, where the stretch is 0.118 from it).
-    assert_ne!(scaled.rgba, stretch.rgba, "MetalFX, not the stretch, made the picture");
-    let (to_native, stretch_to_native) = (mean_error(&scaled, &native), mean_error(&stretch, &native));
-    assert!(
-        to_native < stretch_to_native,
-        "sharper than the stretch: {to_native} from native, the stretch {stretch_to_native}"
-    );
-    // Yet the same picture: in 16x16 blocks (about the objects' size,
-    // coarser than the stripes) its colours are native's, so the colour
-    // mode and the placement are right; native shifted by a block is not
-    // (the negative control). Measured as above: 0.011, the stretch 0.033,
-    // native shifted 0.040.
-    let blocks = block_error(&scaled, &native, 16);
-    let shifted = block_error(&shift(&native, 16), &native, 16);
-    eprintln!("metalfx spatial: {to_native} from native (the stretch {stretch_to_native}), in blocks {blocks}");
-    assert!(
-        blocks < 0.02 && shifted > 0.02,
-        "the same picture as native: {blocks} in blocks (native shifted by one: {shifted})"
-    );
-}
-
-/// The mean error of `a` against `b` (as [`mean_error`]) after averaging
-/// both over `n` x `n` blocks: how far their colours are apart, without the
-/// detail finer than the blocks.
-fn block_error(a: &Image, b: &Image, n: u32) -> f32 {
-    let blocks = |image: &Image| {
-        let (w, h) = (image.width / n, image.height / n);
-        let mut means = vec![0.0f32; (w * h * 3) as usize];
-        for by in 0..h {
-            for bx in 0..w {
-                for y in by * n..(by + 1) * n {
-                    for x in bx * n..(bx + 1) * n {
-                        let at = ((y * image.width + x) * 4) as usize;
-                        for c in 0..3 {
-                            means[((by * w + bx) * 3) as usize + c] += f32::from(image.rgba[at + c]);
-                        }
-                    }
-                }
+            if let Some(tr) = rig.ctx.world.get_mut::<Transform3D>(spark) {
+                tr.position = vec3(-1.5 + (n * 7 % 24) as f32 * 0.125, 1.2, 0.8);
             }
+            last = Some(rig.image());
         }
-        means.iter().map(|m| m / (n * n) as f32 / 255.0).collect::<Vec<_>>()
+        let image = last?;
+        support::keep_image(&image);
+        // How red the reddest pixel is: the stripes are grey.
+        let red = |p: &[u8; 4]| i32::from(p[0]) - i32::from(p[1]);
+        Some(image.rgba.as_chunks::<4>().0.iter().map(red).max().unwrap_or(0))
     };
-    let (a, b) = (blocks(a), blocks(b));
-    a.iter().zip(&b).map(|(a, b)| (a - b).abs()).sum::<f32>() / a.len() as f32
+    let Some(stretch) = brightest(Method::Stretch(0.5)) else {
+        return;
+    };
+    let Some(temporal) = brightest(Method::Temporal(0.5)) else {
+        return;
+    };
+    eprintln!("the spark's red: {stretch} stretched, {temporal} upscaled");
+    assert!(stretch > 100, "the spark is in the picture: {stretch}");
+    assert!(
+        temporal * 10 > stretch * 8,
+        "the history doesn't take the spark away: {temporal} against {stretch}"
+    );
 }
 
-/// `image` moved `by` pixels to the right (its left edge repeated).
-fn shift(image: &Image, by: u32) -> Image {
-    let mut moved = image.clone();
-    for y in 0..image.height {
-        for x in 0..image.width {
-            let from = ((y * image.width + x.saturating_sub(by)) * 4) as usize;
-            let to = ((y * image.width + x) * 4) as usize;
-            moved.rgba[to..to + 4].copy_from_slice(&image.rgba[from..from + 4]);
+/// Automatic quality moves the render scale while the game runs: each step
+/// would start the picture over, which shows as a flicker.
+#[test]
+fn a_changed_render_scale_keeps_what_the_upscaler_has_gathered() {
+    let settled = |start: f32, frames: usize| {
+        let (mut rig, movers) = rig(Scene::Still, Method::Temporal(start), SIZE, false)?;
+        for n in 0..frames {
+            pose(&mut rig, Scene::Still, &movers, n);
+            rig.frame();
         }
-    }
-    moved
+        rig.ctx.scene3d.post.render_scale = 0.55;
+        pose(&mut rig, Scene::Still, &movers, frames);
+        Some(rig.image())
+    };
+    let Some(truth) = settled(0.55, 40) else { return };
+    let kept = settled(0.6, 40).unwrap();
+    // The negative control: the first frame there is.
+    let fresh = settled(0.6, 0).unwrap();
+    let (kept, fresh) = (mean_error(&kept, &truth), mean_error(&fresh, &truth));
+    eprintln!("a frame after the scale changed: {kept} off, without a history {fresh}");
+    assert!(kept < fresh * 0.6, "the history is kept: {kept} against {fresh}");
 }
 
 #[test]
@@ -764,7 +594,7 @@ fn changing_the_scale_or_the_upscaler_at_runtime_remakes_its_images() {
     assert_eq!((image.width, image.height), (96, 64));
     rig.ctx.scene3d.post.upscaler = Upscaler::Bilinear;
     step(&mut rig, 2);
-    assert!(!rig.renderer.upscales_temporally(), "back to TAA and the stretch");
+    assert!(!rig.renderer.upscales_temporally(), "the stretch");
     assert!(rig.renderer.scales_output());
     rig.ctx.scene3d.post.upscaler = Upscaler::Temporal;
     rig.ctx.scene3d.post.render_scale = 1.0;
@@ -865,12 +695,12 @@ fn ground_rig(method: Method, bias: bool) -> Option<BatchRig> {
         .unwrap();
     let ground = rig.mesh(
         &MeshData::plane(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             texture: Some(texture),
             shader: Some(shader),
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.world.spawn((
         Transform3D {
@@ -1034,8 +864,6 @@ fn upscaling_evaluation() {
         Method::Stretch(0.67),
         Method::TaaStretch(0.67),
         Method::Temporal(0.67),
-        Method::Fsr(0.5),
-        Method::Fsr(0.67),
     ];
     let dir = evaluation_dir();
     std::fs::create_dir_all(&dir).unwrap();
@@ -1097,10 +925,10 @@ fn timing_scene(rig: &mut BatchRig) {
             let shade = 0.3 + 0.035 * i as f32;
             rig.mesh(
                 &data,
-                MaterialDesc {
+                literal!(MaterialDesc {
                     color: Color::rgb(shade, 1.0 - shade * 0.5, 0.6),
                     ..Default::default()
-                },
+                }),
             )
         })
         .collect();

@@ -14,44 +14,19 @@ use crate::error::OrPanic as _;
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock, RwLockReadGuard};
 
-use glam::IVec2;
-use ponko_ecs::Component;
+use glam::{IVec2, Vec2};
 
 use crate::assets::{Image, Origin};
 use crate::camera::Rect;
-use crate::ctx::Ctx;
 use crate::ecs::Sprite;
 use crate::error::{Error, ErrorKind};
 use crate::gfx::Graphics;
 use crate::hot_reload::Asset;
-use crate::sheet::SpriteSheet;
+use crate::sheet::{Clip, SpriteSheet};
+use crate::sprite_slice::SpriteSlice;
 use crate::texture::Texture;
 
 mod export;
-
-#[derive(Debug)]
-struct Clip {
-    /// Cumulative end times in milliseconds and their frame indices.
-    frames: Vec<(u64, u32)>,
-    duration: u64,
-    /// Elapsed milliseconds and the frame to hold after finite playback.
-    finish: Option<(f64, u32)>,
-}
-
-impl Clip {
-    fn frame_at(&self, seconds: f64) -> Option<u32> {
-        let elapsed = seconds.max(0.0) * 1000.0;
-        let duration = self.duration as f64;
-        if let Some((end, frame)) = self.finish
-            && elapsed >= end
-        {
-            return Some(frame);
-        }
-        let phase = elapsed % duration;
-        let i = self.frames.partition_point(|&(end, _)| end as f64 <= phase);
-        self.frames.get(i).map(|&(_, frame)| frame)
-    }
-}
 
 /// One named slice key in an Aseprite canvas. A key stays active until the
 /// next key of the same slice.
@@ -73,7 +48,8 @@ struct Atlas {
     sheet: SpriteSheet,
     durations: Vec<u32>,
     layers: Vec<String>,
-    clips: BTreeMap<String, Clip>,
+    clips: Vec<Clip>,
+    path: String,
     slices: BTreeMap<String, Vec<AsepriteSlice>>,
 }
 
@@ -130,7 +106,8 @@ impl Aseprite {
     /// export or a layer name for split exports. Missing cels within a
     /// split layer are transparent. Returns `None` for unknown frames or
     /// layers. The sprite is a snapshot: reselect it after an atlas
-    /// layout change, or use [`AsepriteAnimation`] for live playback.
+    /// layout change, or play it with a
+    /// [`SpriteAnimator`](crate::sheet::SpriteAnimator).
     #[must_use]
     pub fn sprite(&self, frame: u32, layer: Option<&str>) -> Option<Sprite> {
         self.atlas().sprite(frame, layer)
@@ -146,70 +123,65 @@ impl Aseprite {
         keys.get(i.checked_sub(1)?).copied()
     }
 
-    /// Play a named frame tag on the composite or one named split layer.
-    /// Use `""` as the tag to loop the entire timeline in forward order.
+    /// What the slice `name` holds at `frame`, as a sprite of any size: with
+    /// "9-slices" on in Aseprite's slice properties its corners keep their
+    /// size, and its pivot is the sprite's. Give it a size with
+    /// [`with_size`](crate::sprite_slice::SpriteSlice::with_size); it starts
+    /// as big as it was drawn. `layer` as in [`sprite`](Self::sprite); `None`
+    /// for an unknown slice, frame or layer.
     ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::NotFound`] when the requested tag or layer is absent.
-    pub fn animation(&self, tag: &str, layer: Option<&str>) -> Result<AsepriteAnimation, Error> {
-        let atlas = self.atlas();
-        if !atlas.clips.contains_key(tag) {
-            return Err(Error::new(ErrorKind::NotFound, format!("no Aseprite tag {tag:?}")));
-        }
-        if atlas.layer_index(layer).is_none() {
-            return Err(Error::new(ErrorKind::NotFound, format!("no Aseprite layer {layer:?}")));
-        }
-        Ok(AsepriteAnimation {
-            atlas: self.clone(),
-            tag: tag.to_owned(),
-            layer: layer.map(str::to_owned),
-            time: 0.0,
-        })
-    }
-}
-
-/// Variable-duration sprite playback. Spawn it alongside a
-/// [`Sprite`] and a 2D transform. The built-in
-/// [`crate::systems::animate_sprites`] system advances playback and
-/// refreshes the sprite's texture and region on each frame.
-#[derive(Clone, Debug, Component)]
-pub struct AsepriteAnimation {
-    atlas: Aseprite,
-    tag: String,
-    layer: Option<String>,
-    /// Elapsed seconds. Set this to seek or restart playback.
-    pub time: f64,
-}
-
-impl AsepriteAnimation {
-    /// Sample playback at `seconds`, including direction and repeat count.
-    /// Returns `None` if a hot reload removed the tag or layer.
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn setup(ctx: &mut Ctx) -> Option<()> {
+    /// let tiles = ctx.gfx.load_aseprite("platforms.json", false);
+    /// let (sprite, slice) = tiles.nine_slice("Stone", 0, None)?;
+    /// ctx.world.spawn((
+    ///     d2::Transform::at(vec2(0.0, 300.0)),
+    ///     sprite,
+    ///     slice.with_size(vec2(480.0, 32.0)).repeat(),
+    /// ));
+    /// # Some(()) }
+    /// ```
     #[must_use]
-    pub fn sprite_at(&self, seconds: f64) -> Option<Sprite> {
-        let atlas = self.atlas.atlas();
-        let frame = atlas.clips.get(&self.tag)?.frame_at(seconds)?;
-        atlas.sprite(frame, self.layer.as_deref())
-    }
-}
-
-pub(crate) fn animate(ctx: &mut Ctx, dt: f32) {
-    if ctx.gfx.aseprite.is_empty() {
-        return;
-    }
-    ctx.world
-        .query::<(&mut AsepriteAnimation, &mut Sprite)>()
-        .par_for_each(|(animation, sprite)| {
-            animation.time += f64::from(dt);
-            if let Some(frame) = animation.sprite_at(animation.time) {
-                sprite.texture = frame.texture;
-                sprite.region = frame.region;
-            } else {
-                sprite.region = Some(Rect::new(0.0, 0.0, 0.0, 0.0));
-            }
+    pub fn nine_slice(&self, name: &str, frame: u32, layer: Option<&str>) -> Option<(Sprite, SpriteSlice)> {
+        let key = self.slice(name, frame)?;
+        let mut sprite = self.sprite(frame, layer)?;
+        let size = key.bounds.size();
+        let canvas = sprite.region.map_or(Vec2::ZERO, |r| r.min);
+        sprite.region = Some(Rect {
+            min: canvas + key.bounds.min,
+            max: canvas + key.bounds.max,
         });
+        if let Some(pivot) = key.pivot {
+            sprite.pivot = pivot.as_vec2() / size.max(Vec2::ONE);
+        }
+        let mut slice = SpriteSlice::new(size);
+        if let Some(center) = key.center {
+            let after = size - center.max;
+            slice = slice.borders(center.min.x, center.min.y, after.x, after.y);
+        }
+        Some((sprite, slice))
+    }
+
+    /// The file it was loaded from.
+    pub(crate) fn path(&self) -> String {
+        self.atlas().path.clone()
+    }
+
+    /// Lets `read` see the tags, the whole timeline first.
+    pub(crate) fn read_clips<R>(&self, read: impl FnOnce(&[Clip]) -> R) -> R {
+        read(&self.atlas().clips)
+    }
+
+    /// As [`sprite`](Self::sprite), with an empty one for what isn't there.
+    pub(crate) fn frame(&self, frame: u32, layer: Option<&str>) -> Sprite {
+        let atlas = self.atlas();
+        let nothing = || Sprite::new(atlas.sheet.texture).with_region(Rect::new(0.0, 0.0, 0.0, 0.0));
+        atlas.sprite(frame, layer).unwrap_or_else(nothing)
+    }
 }
 
+/// # Loading Aseprite files
 impl Graphics {
     /// Loads an Aseprite JSON Array export and packs its PNG frames into one
     /// atlas. With `split_layers`, export using `--split-layers` and
@@ -239,6 +211,7 @@ impl Graphics {
     /// An asset error if the source or export is missing, malformed,
     /// unsupported, or too large for the atlas.
     pub fn try_load_aseprite(&mut self, path: &str, split_layers: bool) -> Result<Aseprite, Error> {
+        let _loading = crate::slow_frames::loading("load_aseprite", path);
         let key = (path.to_owned(), split_layers);
         if let Some(asset) = self.aseprite.get(&key) {
             return Ok(asset.clone());
@@ -257,12 +230,7 @@ impl Graphics {
         let atlas = self.read_aseprite(path, split_layers, Some(old))?;
         let texture = atlas.sheet.texture;
         *asset.0.write().unwrap_or_else(std::sync::PoisonError::into_inner) = atlas;
-        if old == texture {
-            Ok(Some(texture))
-        } else {
-            self.free(old);
-            Ok(None)
-        }
+        Ok(Some(texture))
     }
 
     fn read_aseprite(&mut self, path: &str, split_layers: bool, old: Option<Texture>) -> Result<Atlas, Error> {
@@ -271,6 +239,7 @@ impl Graphics {
         } else {
             self.renderer().max_texture_size()
         };
+        let settings = self.image_settings(path)?;
         let (export, image, origins) = self.read_aseprite_data(path, split_layers, max)?;
         let packed = export
             .pack(&image, split_layers, max)
@@ -278,12 +247,14 @@ impl Graphics {
         let w = packed.size.x;
         let h = packed.size.y;
         let texture = match old {
-            Some(texture) if (texture.width(), texture.height()) == (w, h) => {
-                self.update_texture(texture, &packed.rgba);
+            Some(was) => {
+                let texture = Texture::new(was.id, w, h);
+                self.put_pixels(was, texture, &packed.rgba);
                 texture
             }
-            _ => self.create_texture(w, h, &packed.rgba),
+            None => self.create_texture(w, h, &packed.rgba),
         };
+        self.dress_texture(texture, &settings);
         let kind = Asset::Aseprite(split_layers);
         self.watcher.forget_named(path, kind);
         for origin in origins {
@@ -296,6 +267,7 @@ impl Graphics {
             durations: packed.durations,
             layers: packed.layers,
             clips: packed.clips,
+            path: path.to_owned(),
             slices: packed.slices,
         })
     }

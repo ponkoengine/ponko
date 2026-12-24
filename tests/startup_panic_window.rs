@@ -39,10 +39,12 @@ fn main() {
 #[cfg(feature = "window")]
 fn game() {
     use ponko::prelude::*;
-    Game::new("Ponko startup panic check", 320, 240).run(|ctx| {
-        let crab = ctx.gfx.load_texture("no-such-crab.png");
-        move |ctx: &mut Ctx| ctx.gfx.draw(crab, vec2(160.0, 120.0))
-    });
+    Game::new("Ponko startup panic check", 320, 240)
+        .setup(|ctx| {
+            let crab = ctx.gfx.load_texture("no-such-crab.png");
+            move |ctx: &mut Ctx| ctx.gfx.draw(crab, vec2(160.0, 120.0))
+        })
+        .run();
 }
 
 #[cfg(not(feature = "window"))]

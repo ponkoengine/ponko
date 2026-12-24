@@ -28,7 +28,6 @@ fn main() {
     // ANCHOR: agents
     let mut world = Game::new("Navigation server", 1, 1)
         .fixed_hz(60)
-        .sim_system(systems::step_navmesh3d)
         .setup(move |ctx| {
             ctx.world.insert_resource(nav);
             let agent = NavAgent {
@@ -38,10 +37,19 @@ fn main() {
             ctx.world.spawn((Transform::at(start), agent));
             // World-space AABB; move its center or despawn it to reopen polygons.
             ctx.world
-                .spawn((NavObstacle::new(vec3(0.0, 1.0, 8.0), vec3(1.0, 1.0, 1.0)),));
+                .spawn((NavObstacle::cuboid(vec3(0.0, 1.0, 8.0), vec3(2.0, 2.0, 2.0)),));
         })
         .run_headless(600);
     let position = world.query::<&Transform>().iter().next().unwrap().position;
     assert!(position.distance(destination) < 0.3);
     // ANCHOR_END: agents
+    // ANCHOR: status
+    for guard in world.query::<&NavAgent>().iter() {
+        match guard.status() {
+            NavAgentStatus::Moving => println!("{:.1} m to go", guard.remaining_distance()),
+            NavAgentStatus::Arrived => println!("at its post"),
+            status => println!("stands still: {status:?}"),
+        }
+    }
+    // ANCHOR_END: status
 }

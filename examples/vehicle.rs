@@ -1,19 +1,22 @@
-//! Raycast-wheel vehicles: drive a box car over hilly terrain. The chassis
-//! is a dynamic body on four `Wheel`s; this file is the game's half:
-//! throttle, brakes and steering turned into wheel torques and angles.
+//! Four cars on hilly ground: a road car, a sports car, a kart and a truck,
+//! each a `Car` with its size. The engine gives them wheels, springs, an
+//! engine, brakes and grip.
 //!
 //!   `cargo run --release --example vehicle --features physics3d`
 //!
-//! W accelerates, S brakes (and reverses once stopped), A and D steer,
-//! Space is the handbrake, R puts the car back on its wheels.
+//! W accelerates, S brakes (and reverses once stopped), A and D steer, Space
+//! is the handbrake. Tab gets into the next car, R puts this one back on its
+//! wheels. A controller drives as well.
 //!
-//! `HEADLESS=1` drives it by script instead, without a window, and checks
-//! that it speeds up, turns and stops.
+//! `HEADLESS=1` takes each car to a flat test track instead, without a
+//! window: how fast it gets, how soon it stops, and whether it stays on its
+//! wheels in a turn at half of its top speed.
 
+use ponko::attach::Attached3D;
 #[cfg(feature = "3d")]
 use ponko::d3::*;
 use ponko::prelude::*;
-use ponko::render::{Material, MaterialDesc, MeshData};
+use ponko::render::{Material, MeshData};
 use ponko::terrain::{TerrainMaterialDesc, TextureKind};
 
 const N: usize = 129;
@@ -23,183 +26,201 @@ fn height(x: f32, z: f32) -> f32 {
     (x * 0.03).sin() * 3.0 + (z * 0.025).cos() * 4.0 + (x * 0.011 + z * 0.007).sin() * 6.0
 }
 
-/// What the driver asks for this tick, each -1..1 (steer: positive right).
-#[derive(Clone, Copy, Default)]
-struct Controls {
-    throttle: f32,
-    steer: f32,
-    handbrake: bool,
+// ANCHOR: cars
+/// One of each kind, by its width, height and length.
+fn cars() -> [(&'static str, Car, Color); 4] {
+    [
+        ("road", Car::road(vec3(1.8, 1.45, 4.2)), Color::hex(0x3C78B4)),
+        ("sports", Car::sports(vec3(1.95, 1.15, 4.4)), Color::hex(0xC8402E)),
+        ("kart", Car::kart(vec3(1.3, 0.65, 1.9)), Color::hex(0xE8B830)),
+        ("truck", Car::truck(vec3(2.5, 3.0, 8.0)), Color::hex(0x5A8C50)),
+    ]
 }
-
-/// The car being driven, its steering (which turns smoothly) and the
-/// entities that draw its wheels.
-struct Player {
-    car: Entity,
-    steer: f32,
-    wheels: Vec<Entity>,
-}
-
-// ANCHOR: car
-/// A 1200 kg box car facing -Z, its center of mass low between the axles,
-/// front wheels first.
-fn spawn_car(ctx: &mut Ctx, at: Vec3) -> Entity {
-    let mut car = Vehicle::new();
-    for (x, z) in [(-0.8, -1.3), (0.8, -1.3), (-0.8, 1.3), (0.8, 1.3)] {
-        let mut wheel = Wheel::new(vec3(x, -0.3, z), 0.35);
-        wheel.sideways_friction.stiffness = 1.3;
-        car = car.with_wheel(wheel);
-    }
-    ctx.world.spawn((
-        Transform::at(at),
-        RigidBody::dynamic().mass(1200.0).center_of_mass(vec3(0.0, -0.35, 0.0)),
-        Collider::cuboid(vec3(1.8, 0.6, 4.2)),
-        Velocity::default(),
-        car,
-    ))
-}
-// ANCHOR_END: car
+// ANCHOR_END: cars
 
 // ANCHOR: drive
-/// The game's half of driving, before each physics step: rear-wheel
-/// drive, brakes on all four, steering that eases in and tightens less at
-/// speed.
+/// The keys, or a controller, to the car you sit in.
 fn drive(ctx: &mut Ctx) {
-    let controls = *ctx.world.resource::<Controls>();
-    let dt = ctx.time.dt();
-    let car = ctx.world.resource::<Player>().car;
-    let forward = forward_speed(&ctx.world, car);
-    let wanted = controls.steer * 0.6 / (1.0 + forward.abs() * 0.08);
-    let player = ctx.world.resource_mut::<Player>();
-    player.steer += (wanted - player.steer).clamp(-2.0 * dt, 2.0 * dt);
-    let steer = player.steer;
-    let Some(vehicle) = ctx.world.get_mut::<Vehicle>(car) else {
-        return;
+    let car = ctx.world.resource::<Garage>().driven();
+    let held = |plus, minus| f32::from(ctx.input.key_down(plus)) - f32::from(ctx.input.key_down(minus));
+    let mut input = CarInput {
+        throttle: held(Key::W, Key::S),
+        steer: held(Key::D, Key::A),
+        handbrake: ctx.input.key_down(Key::Space),
     };
-    // Pressing against the way it rolls brakes; from (almost) still it drives.
-    let braking = controls.throttle * forward < 0.0 && forward.abs() > 0.5;
-    for (i, wheel) in vehicle.wheels_mut().iter_mut().enumerate() {
-        let front = i < 2;
-        wheel.steer_angle = if front { steer } else { 0.0 };
-        wheel.motor_torque = if front || braking {
-            0.0
-        } else {
-            controls.throttle * 900.0
-        };
-        wheel.brake_torque = if braking {
-            3000.0
-        } else if controls.handbrake && !front {
-            5000.0
-        } else {
-            0.0
-        };
+    if let Some(&pad) = ctx.input.gamepads().first() {
+        let pull = |trigger| ctx.input.gamepad_axis(pad, trigger);
+        input.throttle += pull(GamepadAxis::RightTrigger) - pull(GamepadAxis::LeftTrigger);
+        input.steer += ctx.input.gamepad_stick(pad, GamepadStick::Left).x;
+        input.handbrake |= ctx.input.gamepad_down(pad, GamepadButton::South);
+    }
+    let car = ctx.world.get_mut::<Car>(car).expect("one of the four");
+    car.input = input;
+    if ctx.input.key_pressed(Key::R) {
+        car.right_itself();
     }
 }
 // ANCHOR_END: drive
 
-fn speed_of(world: &World, car: Entity) -> f32 {
-    world.get::<Velocity>(car).map_or(0.0, |v| v.linear.length())
+/// The four cars, and which of them is driven.
+struct Garage {
+    cars: Vec<Entity>,
+    at: usize,
 }
 
-/// Speed along where the car faces (negative backing up).
-fn forward_speed(world: &World, car: Entity) -> f32 {
-    match (world.get::<Velocity>(car), world.get::<Transform>(car)) {
-        (Some(v), Some(t)) => v.linear.dot(t.forward()),
-        _ => 0.0,
+impl Garage {
+    fn driven(&self) -> Entity {
+        self.cars[self.at]
     }
 }
 
-/// Keys to controls (windowed), in the same tick as `drive`.
-fn keys(ctx: &mut Ctx) {
-    let axis = |plus: bool, minus: bool| plus as i32 as f32 - minus as i32 as f32;
-    let controls = Controls {
-        throttle: axis(ctx.input.key_down(Key::W), ctx.input.key_down(Key::S)),
-        steer: axis(ctx.input.key_down(Key::D), ctx.input.key_down(Key::A)),
-        handbrake: ctx.input.key_down(Key::Space),
+/// Tab: out of this car, into the next.
+fn change_cars(ctx: &mut Ctx) {
+    if !ctx.input.key_pressed(Key::Tab) {
+        return;
+    }
+    let garage = ctx.world.resource_mut::<Garage>();
+    let left = garage.driven();
+    garage.at = (garage.at + 1) % garage.cars.len();
+    let next = garage.driven();
+    ctx.world.remove::<CameraTarget>(left);
+    ctx.world.insert(next, CameraTarget);
+    if let Some(car) = ctx.world.get_mut::<Car>(left) {
+        car.input = CarInput {
+            handbrake: true,
+            ..CarInput::default()
+        };
+    }
+    see(ctx, next);
+}
+
+/// The camera as far behind as the car is long.
+fn see(ctx: &mut Ctx, car: Entity) {
+    let length = ctx.world.get::<Car>(car).map_or(4.0, |car| car.size.z);
+    ctx.world.resource_mut::<ThirdPersonCamera>().distance = 3.0 + length * 1.1;
+}
+
+/// Every frame: the mouse or the right stick looks around the car, and a
+/// second later the camera comes back behind it.
+fn look(ctx: &mut Ctx) {
+    ctx.world.resource_mut::<ThirdPersonCamera>().look_input(&ctx.input);
+}
+
+/// A body of a few boxes, and wheels that turn.
+fn dress(ctx: &mut Ctx, e: Entity, car: &Car, name: &str, color: Color) {
+    let size = car.size;
+    let part = |ctx: &mut Ctx, color: Color, size: Vec3, at: Vec3| {
+        let look = ctx.gfx.shape(MeshData::cube(1.0), color);
+        let place = Transform {
+            scale: size,
+            ..Transform::at(at)
+        };
+        ctx.world.spawn((place, Attached3D::to(e).offset(place), look));
     };
-    *ctx.world.resource_mut::<Controls>() = controls;
-    if ctx.input.key_pressed(Key::R) {
-        let car = ctx.world.resource::<Player>().car;
-        if let Some(t) = ctx.world.get_mut::<Transform>(car) {
-            let p = t.position;
-            *t = Transform::at(vec3(p.x, height(p.x, p.z) + 1.5, p.z));
+    let (low, dark) = (car.wheel_radius * 0.7, Color::hex(0x1E2228));
+    let (hull, cabin, back) = match name {
+        "kart" => (0.35, 0.3, 0.25),
+        "truck" => (0.3, 0.22, -0.36),
+        _ => (0.5, 0.48, 0.06),
+    };
+    let top = low + (size.y - low) * hull;
+    // Narrow between the wheels, wide over them.
+    let over = car.wheel_radius * 1.7;
+    part(
+        ctx,
+        dark,
+        vec3(size.x * 0.68, over - low, size.z * 0.98),
+        Vec3::Y * (low + over) * 0.5,
+    );
+    part(
+        ctx,
+        color,
+        vec3(size.x, top - over, size.z),
+        Vec3::Y * (over + top) * 0.5,
+    );
+    let tall = size.y - top;
+    let middle = vec3(0.0, top + tall * 0.5, size.z * back);
+    part(ctx, dark, vec3(size.x * 0.86, tall * 0.98, size.z * cabin), middle);
+    if name == "truck" {
+        let load = vec3(size.x, tall, size.z * 0.7);
+        part(ctx, Color::hex(0xD8D4C8), load, vec3(0.0, middle.y, size.z * 0.14));
+    } else {
+        let roof = vec3(size.x * 0.88, tall * 0.12, size.z * cabin * 0.9);
+        part(ctx, color, roof, middle.with_y(size.y - roof.y * 0.5));
+    }
+    for (x, z, glow) in [
+        (-0.34, -0.5, 0xFFF4D0),
+        (0.34, -0.5, 0xFFF4D0),
+        (-0.36, 0.5, 0xB01818),
+        (0.36, 0.5, 0xB01818),
+    ] {
+        let at = vec3(size.x * x, (over + top) * 0.5, size.z * z);
+        part(
+            ctx,
+            Color::hex(glow),
+            vec3(size.x * 0.18, (top - over) * 0.45, 0.04),
+            at,
+        );
+    }
+    // ANCHOR: wheels
+    let radius = car.wheel_radius;
+    let tyre = ctx
+        .gfx
+        .shape(MeshData::cylinder(radius * 0.6, radius), Color::hex(0x202020));
+    let spoke = ctx.gfx.shape(MeshData::cube(1.0), Color::hex(0xB8BCC0));
+    // A cylinder stands upright: a wheel lies on its side.
+    let lying = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+    for i in 0..4 {
+        let wheel = (
+            Transform::default(),
+            Attached3D::to(e),
+            WheelModel::new(i).turned(lying),
+            tyre,
+        );
+        let wheel = ctx.world.spawn(wheel);
+        // ANCHOR_END: wheels
+        for scale in [vec3(1.3, 0.64, 0.25), vec3(0.25, 0.64, 1.3)] {
+            let place = Transform {
+                scale: scale * radius,
+                ..Transform::default()
+            };
+            ctx.world.spawn((place, Attached3D::to(wheel).offset(place), spoke));
         }
     }
 }
 
-// ANCHOR: wheels
-/// Every frame: each wheel drawn where its car's last step put it (steer,
-/// spin and suspension travel), following the chassis's smoothed pose.
-fn place_wheels(ctx: &mut Ctx) {
-    let player = ctx.world.resource::<Player>();
-    let car = player.car;
-    let (Some(&vehicle), Some(&chassis)) = (ctx.world.get::<Vehicle>(car), ctx.world.get::<Transform>(car)) else {
-        return;
-    };
-    for i in 0..player.wheels.len() {
-        let e = ctx.world.resource::<Player>().wheels[i];
-        let pose = vehicle.wheels()[i].pose(&chassis);
-        if let Some(t) = ctx.world.get_mut::<Transform>(e) {
-            *t = Transform { scale: t.scale, ..pose };
-        }
-    }
-}
-// ANCHOR_END: wheels
-
-/// Every frame: the camera trails the car.
-fn chase(ctx: &mut Ctx) {
-    let car = ctx.world.resource::<Player>().car;
-    let Some(t) = ctx.world.get::<Transform>(car).copied() else {
-        return;
-    };
-    let back = -t.forward().with_y(0.0).normalize_or(Vec3::Z);
-    let eye = t.position + back * 9.0 + Vec3::Y * 3.5;
-    let k = (ctx.time.dt() * 4.0).min(1.0);
-    ctx.scene3d.camera.position = ctx.scene3d.camera.position.lerp(eye, k);
-    let look = Transform::at(ctx.scene3d.camera.position).looking_at(t.position + Vec3::Y);
-    ctx.scene3d.camera.rotation = look.rotation;
-}
-
-fn build_world(ctx: &mut Ctx, draw: bool) {
+fn build_world(ctx: &mut Ctx) {
     let corner = vec3(-SIZE / 2.0, 0.0, -SIZE / 2.0);
     let step = SIZE / (N - 1) as f32;
     let heights: Vec<f32> = (0..N * N)
         .map(|i| height(corner.x + (i % N) as f32 * step, corner.z + (i / N) as f32 * step))
         .collect();
     let ground = ctx.physics3d.heightfield(&heights, SIZE);
-    let terrain = ctx
-        .world
-        .spawn((Transform::at(corner), RigidBody::fixed(), Collider::mesh(ground)));
-    let car = spawn_car(ctx, vec3(0.0, height(0.0, 0.0) + 1.5, 0.0));
-    ctx.world.insert_resource(Player {
-        car,
-        steer: 0.0,
-        wheels: Vec::new(),
-    });
-    ctx.world.insert_resource(Controls::default());
-    if !draw {
-        return;
-    }
     let look = grass(ctx);
+    ctx.scene3d.sky.land_color = Color::hex(0x3E6B2D); // the grass goes on to the horizon
     let tile = ctx.gfx.create_terrain_tile(&heights, SIZE, look);
-    ctx.world.insert(terrain, tile);
-    let paint = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0xC8402E)));
-    let body = ctx.gfx.create_mesh(&MeshData::cube(1.0), paint);
-    if let Some(t) = ctx.world.get_mut::<Transform>(car) {
-        t.scale = vec3(1.8, 0.6, 4.2);
+    ctx.world
+        .spawn((Transform::at(corner), tile, RigidBody::fixed(), Collider::mesh(ground)));
+    let mut garage = Garage {
+        cars: Vec::new(),
+        at: 0,
+    };
+    for (i, (name, car, color)) in cars().into_iter().enumerate() {
+        let x = i as f32 * 4.0;
+        let e = ctx
+            .world
+            .spawn((Transform::at(vec3(x, height(x, 0.0) + 0.3, 0.0)), car));
+        dress(ctx, e, &car, name, color);
+        garage.cars.push(e);
     }
-    ctx.world.insert(car, Model::new(body));
-    let rubber = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x202020)));
-    let tyre = ctx.gfx.create_mesh(&MeshData::cube(1.0), rubber);
-    for _ in 0..4 {
-        let wheel = ctx.world.spawn((
-            Transform {
-                scale: vec3(0.3, 0.7, 0.7),
-                ..Transform::default()
-            },
-            Model::new(tyre),
-        ));
-        ctx.world.resource_mut::<Player>().wheels.push(wheel);
-    }
+    let first = garage.driven();
+    ctx.world.insert_resource(garage);
+    // The camera, which the engine keeps behind the `CameraTarget`.
+    let mut rig = ThirdPersonCamera::default();
+    rig.behind = Some(Behind::vehicle());
+    ctx.world.insert_resource(rig);
+    ctx.world.insert(first, CameraTarget);
+    see(ctx, first);
 }
 
 /// A one-layer terrain material: grass everywhere.
@@ -224,61 +245,114 @@ fn grass(ctx: &mut Ctx) -> Material {
         .create_terrain_material(&TerrainMaterialDesc::new(layers, weights, corner, vec2(SIZE, SIZE)))
 }
 
-/// The script for `HEADLESS=1`: full throttle for 4 s, then steer right
-/// for 2 s, then brake to a stop and hold it with the handbrake.
-fn autopilot(ctx: &mut Ctx) {
-    let t = ctx.time.sim_tick() as f32 * ctx.time.dt();
-    let car = ctx.world.resource::<Player>().car;
-    let rolling = forward_speed(&ctx.world, car) > 0.3;
-    *ctx.world.resource_mut::<Controls>() = Controls {
-        throttle: if t < 6.0 {
-            1.0
-        } else if rolling {
-            -1.0
-        } else {
-            0.0
-        },
-        steer: if (4.0..6.0).contains(&t) { 1.0 } else { 0.0 },
-        handbrake: t >= 6.0 && !rolling,
+/// One car's drive on the test track.
+struct Trip {
+    car: Entity,
+    seconds: f32,
+    /// Its speed at the start of the brakes, and where that was.
+    braked: Option<(f32, Vec3)>,
+    stopped: Option<f32>,
+    /// How far it leaned at most, and how far it turned.
+    lean: f32,
+    turned: f32,
+    facing: Vec3,
+}
+
+/// Full throttle for `run` seconds, then the brakes until it stands.
+fn straight(ctx: &mut Ctx, run: f32) {
+    let dt = ctx.time.dt();
+    let trip = ctx.world.resource::<Trip>();
+    let (e, t) = (trip.car, trip.seconds);
+    let at = ctx.world.get::<Transform>(e).expect("the car").position;
+    let car = ctx.world.get_mut::<Car>(e).expect("the car");
+    let speed = car.speed();
+    car.input.throttle = if t < run {
+        1.0
+    } else if speed > 0.5 {
+        -1.0
+    } else {
+        0.0
     };
-}
-
-/// What the car did, second by second.
-#[derive(Default)]
-struct Log(Vec<(f32, Vec3)>);
-
-fn record(ctx: &mut Ctx) {
-    if ctx.time.sim_tick().is_multiple_of(50) {
-        let car = ctx.world.resource::<Player>().car;
-        let speed = speed_of(&ctx.world, car);
-        let facing = ctx.world.get::<Transform>(car).map_or(Vec3::NEG_Z, |t| t.forward());
-        ctx.world.resource_mut::<Log>().0.push((speed, facing));
+    let trip = ctx.world.resource_mut::<Trip>();
+    trip.seconds += dt;
+    if t >= run && trip.braked.is_none() {
+        trip.braked = Some((speed, at));
+    }
+    if let Some((_, from)) = trip.braked
+        && speed < 0.5
+        && trip.stopped.is_none()
+    {
+        trip.stopped = Some(from.distance(at));
     }
 }
 
-/// Runs the script and checks what the car did.
-fn headless() {
-    let world = Game::new("vehicle", 1, 1)
-        .add(Phase::BeforePhysics, autopilot)
-        .add(Phase::BeforePhysics, drive)
+/// Up to half of its top speed, then the wheel all the way round.
+fn corner(ctx: &mut Ctx) {
+    let dt = ctx.time.dt();
+    let trip = ctx.world.resource::<Trip>();
+    let (e, turning) = (trip.car, trip.seconds > 0.0);
+    let (up, facing) = {
+        let at = ctx.world.get::<Transform>(e).expect("the car");
+        ((at.rotation * Vec3::Y).y, at.forward())
+    };
+    let car = ctx.world.get_mut::<Car>(e).expect("the car");
+    let half = car.speed() >= car.top_speed * 0.5;
+    car.input.throttle = if half { 0.0 } else { 1.0 };
+    let turning = turning || half;
+    car.input.steer = f32::from(turning);
+    let trip = ctx.world.resource_mut::<Trip>();
+    if turning {
+        trip.seconds += dt;
+        trip.lean = trip.lean.max(up.clamp(-1.0, 1.0).acos());
+        trip.turned += trip.facing.angle_between(facing);
+    }
+    trip.facing = facing;
+}
+
+/// Runs `system` on a flat track with this car alone.
+fn track(car: &Car, seconds: f32, system: impl Fn(&mut Ctx) + 'static) -> Trip {
+    let car = *car;
+    let mut world = Game::new("track", 1, 1)
         .physics3d(vec3(0.0, -9.81, 0.0))
-        .sim_system(record)
-        .setup(|ctx| {
-            build_world(ctx, false);
-            ctx.world.insert_resource(Log::default());
+        .add(Phase::BeforePhysics, move |ctx: &mut Ctx| system(ctx))
+        .setup(move |ctx: &mut Ctx| {
+            let ground = (Transform::at(vec3(0.0, -5.0, 0.0)), RigidBody::fixed());
+            let ground = ctx.world.spawn(ground);
+            ctx.world
+                .insert(ground, Collider::cuboid(vec3(20_000.0, 10.0, 20_000.0)));
+            let car = ctx.world.spawn((Transform::default(), car));
+            ctx.world.insert_resource(Trip {
+                car,
+                seconds: 0.0,
+                braked: None,
+                stopped: None,
+                lean: 0.0,
+                turned: 0.0,
+                facing: Vec3::NEG_Z,
+            });
         })
-        .run_headless(500);
-    let log = &world.resource::<Log>().0;
-    for (second, (speed, facing)) in log.iter().enumerate() {
-        println!("{:2} s: {speed:5.2} m/s, facing {facing:.2}", second + 1);
+        .run_headless((seconds * 50.0) as u64);
+    world.remove_resource::<Trip>().expect("put there above")
+}
+
+/// What the cars do on a flat track, in numbers.
+fn headless() {
+    println!("car     top m/s   stops in   in the turn: leans   turns   ");
+    let mut failed = Vec::new();
+    for (name, car, _) in cars() {
+        let run = 60.0;
+        let trip = track(&car, run + 25.0, move |ctx| straight(ctx, run));
+        let (top, _) = trip.braked.expect("it drove until the brakes");
+        let stops = trip.stopped.unwrap_or(f32::INFINITY);
+        let turn = track(&car, 40.0, corner);
+        let (lean, turned) = (turn.lean.to_degrees(), turn.turned.to_degrees());
+        println!("{name:7} {top:5.1}   {stops:6.1} m               {lean:4.1}°   {turned:4.0}°");
+        if (top / car.top_speed - 1.0).abs() > 0.05 || stops.is_infinite() || lean > 30.0 || turned < 60.0 {
+            failed.push(name);
+        }
     }
-    let (accelerated, _) = log[3];
-    let (_, turned) = log[5];
-    let (stopped, _) = log[log.len() - 1];
-    assert!(accelerated > 8.0, "accelerates: {accelerated} m/s after 4 s");
-    assert!(turned.x > 0.3, "steers right: facing {turned}");
-    assert!(stopped < 0.5, "stops: {stopped} m/s");
-    println!("accelerates, steers and stops");
+    assert!(failed.is_empty(), "these don't drive as they should: {failed:?}");
+    println!("all of them get to their top speed, stop, and stay on their wheels");
 }
 
 fn main() {
@@ -288,14 +362,14 @@ fn main() {
     }
     // ANCHOR: setup
     Game::new("Ponko: vehicle", 1280, 720)
-        .add(Phase::BeforePhysics, keys)
-        .add(Phase::BeforePhysics, drive) // sets the wheels' inputs for this tick's step
+        .add(Phase::BeforePhysics, change_cars)
+        .add(Phase::BeforePhysics, drive) // what the wheels do in this tick's step
         .physics3d(vec3(0.0, -9.81, 0.0))
-        .system(place_wheels)
-        .system(chase)
+        .system(look)
         // ANCHOR_END: setup
         .setup(|ctx| {
-            build_world(ctx, true);
+            build_world(ctx);
+            ctx.input.capture_mouse(true);
         })
         .run();
 }

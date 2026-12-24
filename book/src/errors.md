@@ -2,8 +2,7 @@
 
 > **Maturity: [tested](maturity.md).** Game: none. Tests: `tests/errors.rs`,
 > `tests/error_messages.rs`, `tests/error_messages_files.rs`,
-> `tests/startup_errors.rs`, `tests/loader_convention.rs`,
-> `tests/panic_locations.rs`. Platforms: Linux, macOS and Windows, headless
+> `tests/startup_errors.rs`, `tests/panic_locations.rs`. Platforms: Linux, macOS and Windows, headless
 > (the workspace tests in the list of checks). Graphics: not involved.
 > Missing: a reference game that uses it.
 
@@ -21,11 +20,12 @@ in their first hour, and how to choose between a panic and an `Error`.
 | Used a format or subsystem the build leaves out | the cargo feature to turn on | [A feature the build leaves out](#a-feature-the-build-leaves-out) |
 | Used a 3D, physics or networking name without its feature | a compiler error; the table names the feature | [The compiler can't find a 3D, physics or networking name](#the-compiler-cant-find-a-3d-physics-or-networking-name) |
 | Loaded a save slot that is missing, damaged or newer | which, the slots there are, how to get on | [A save that won't load](#a-save-that-wont-load) |
-| Named a component the game never registered | the entity, the call to register it, near names | [A component not registered for reflection](#a-component-not-registered-for-reflection) |
+| Named a component the game never registered | the entity, how to register it, near names | [A component not registered for reflection](#a-component-not-registered-for-reflection) |
 | Opened a scene as a prefab, or the other way round | what the file is and which call loads it | [A scene, save or prefab of the wrong kind](#a-scene-save-or-prefab-of-the-wrong-kind) |
 | Left a comma or a quote out of a scene or prefab | the file, line and column, the line with a caret, what JSON allows | [A scene or prefab that isn't valid JSON](#a-scene-or-prefab-that-isnt-valid-json) |
 | Added a plugin before one it needs | the plugin it needs, and whether to move or add its call | [Plugins: names, dependencies and duplicates](plugins.md#names-dependencies-and-duplicates) |
 | Ran on a machine with no usable GPU | the GPU's words, the driver, backend and headless fixes | [No GPU to draw with](#no-gpu-to-draw-with) |
+| Played on while the GPU's driver crashed, or used more memory than the GPU has | the driver's reason, or the resource that didn't fit | [The GPU stops while the game runs](#the-gpu-stops-while-the-game-runs) |
 | Queried or ordered systems in a way the schedule refuses | the system, the component, the call to make instead | [Systems the schedule refuses](#systems-the-schedule-refuses) |
 
 ## Panic or `Error`
@@ -36,6 +36,12 @@ is a bug to fix now. The `try_` twin returns `Result<_, Error>` for files
 that may legitimately be missing, such as mods or user content. Both carry
 the same message. Match on `err.kind()`, never on the text; the text is for
 people and may get better between versions.
+
+`load_<thing>` says what comes back: `ctx.gfx.load_texture`,
+`ctx.gfx.load_font`, `ctx.audio.load_sound`, `ctx.audio.load_stream`. Types a
+game keeps itself load themselves, `GltfScene::load(ctx, path)` or
+`Video::load(ctx, path)`, and return a `Result` under the plain name, because
+a game may go on without them.
 
 A panic names the line of your code that made the call, not a file inside
 the engine: `panicked at src/main.rs:4:28` is the `load_texture` to fix,
@@ -53,6 +59,42 @@ fn icon(ctx: &mut Ctx, name: &str) -> Texture {
 }
 # let _ = icon(ctx, "icons/coin.png");
 ```
+
+### One error type, and `?`
+
+Every call a game makes fails with `ponko::Error` (it is in the prelude), and
+`?` turns the other errors startup code meets into one: `std::io::Error`,
+`serde_json::Error`, a `String` or a `&str`. So a setup with files,
+settings and a network session needs no conversions
+([`try_setup`](getting-started.md#when-loading-fails) takes it):
+
+```rust,no_run
+use ponko::net::NetMessages;
+
+fn host(ctx: &mut Ctx) -> Result<(), Error> {
+    ctx.load_scene("arena.json")?;
+    let port: u16 = serde_json::from_str(&std::fs::read_to_string("port.json")?)?;
+    if port < 1024 {
+        return Err("choose a port from 1024 on".into());
+    }
+    ctx.net.messages = Some(NetMessages::host(("0.0.0.0", port), 8)?);
+    Ok(())
+}
+# Game::new("t", 1, 1).try_setup(host).run();
+```
+
+A connection that fails has the kind `ErrorKind::Network`, and the message
+says what to do:
+
+```text
+ponko: port 7777 is in use: another copy of the game may be running (port 0 takes any free one)
+```
+
+`ErrorKind::Limit` from `send` or `poll` means a queue is full for now: read
+the events that wait, or send again next frame. A `String` or `&str` becomes
+`ErrorKind::Invalid`; use `Error::new(kind, message)` for another kind. A few
+modules have a type of their own that carries more (`AnimationGraphError`
+names the state, `ModError` the mod); `?` turns those into `Error` too.
 
 C and C++ get the same message, kind and path through `ponko_last_error()`,
 `ponko_last_error_kind()` and `ponko_last_error_path()` after a call that
@@ -94,13 +136,30 @@ Check spelling and case, or place the file under one of these assets/ folders. N
 Hint: names are relative to the assets/ folder, so drop the leading `assets/`: try "crab.png" (it exists there)
 ```
 
+A level, scene or prefab opens without the images, models and sounds it can't
+find: the same message goes to the log, and
+[something pink](scenes.md) stands in for each of them.
+
+### The right file under a wrong name
+
+The disks of macOS and Windows take `Hero.png` for `hero.png`, and Windows
+takes `props\crate.png` too. A packaged game, a web page and Linux don't, so
+the engine refuses such a name on every system, and says which one to write:
+
+```text
+ponko: "Hero.png" not found in assets/: the file there is called "hero.png", so write that name. This system's disk takes both for the same file; a packaged game, a web page and Linux don't.
+```
+
+This goes for every kind of asset, and for the files that a glTF model, a
+tile map or a skeleton names. A name that a packaged game doesn't find lists
+the names in its pack that are like it.
+
 ### Started from another folder
 
 A game started on its own (from an IDE, a file manager or
 `target/debug/my_game`) has no `Cargo.toml` to go by: it looks next to the
 program and in the folder it was started from. When none of the folders
-exists, the name is not the problem, and the message says so (**not in
-0.2.0**):
+exists, the name is not the problem, and the message says so:
 
 ```text
 ponko: "crab.png" not found in assets/. Looked in:
@@ -121,7 +180,7 @@ message says what the file is, and which call loads it. A renamed sound
 given to `load_texture`:
 
 ```text
-ponko: "/home/me/game/assets/crab.png" is not a valid image: its bytes are an Ogg sound, not an image; load it with `ctx.audio.load` instead
+ponko: "/home/me/game/assets/crab.png" is not a valid image: its bytes are an Ogg sound, not an image; load it with `ctx.audio.load_sound` instead
 ```
 
 The other cases have their own fix:
@@ -139,21 +198,22 @@ The error's kind is `ErrorKind::Decode`, and `path()` is the asset's name.
 ## A component not registered for reflection
 
 Scenes, prefabs, save slots, data files and the inspector see only
-reflected components. A file that names one that isn't registered says which
-call is missing, where the file names it, and the registered names closest to
+reflected components. A file that names one that isn't registered says how
+to register it, where the file names it, and the registered names closest to
 it, so a typo shows:
 
 ```text
-ponko: levels/one.json: no reflected component named `Helth`: register the type with `world.reflect::<Helth>()` in setup, or fix the name in the file (names are case-sensitive); entity 9 is the first in the file to name it; did you mean `Health`?
+ponko: levels/one.json: no reflected component named `Helth`: fix the name in the file (names are case-sensitive), or derive Component, Serialize and Deserialize for the type; a generic type also needs `world.reflect::<Helth>()` in setup; entity 9 is the first in the file to name it; did you mean `Health`?
 ```
 
-Call `ctx.world.reflect::<Health>()` (or `reflect_resource::<T>()` for a
-resource) in setup, or correct the name. When no registered name is close,
+Correct the name, or derive `Serialize` and `Deserialize` for the component
+(call `ctx.world.reflect_resource::<T>()` in setup for a resource; see
+[Reflection](reflection.md) for the few components that need a call). When no registered name is close,
 the message points to `world.reflected_components()`. A value that doesn't fit
 its type names the entity too:
 
 ```text
-ponko: levels/one.json: bad value for `Health` on entity 2: invalid type: string "lots", expected i32
+ponko: levels/one.json: bad value for `Health` on entity 2: `hp`: invalid type: string "lots", expected i32
 ```
 
 See [Reflection](reflection.md).
@@ -164,7 +224,7 @@ A scene and a save slot are the same format; a prefab is another. Giving one
 to the other's loader says what the file is and which call reads it:
 
 ```text
-ponko: levels/crab.json: not a world save (expected "format": "ponko-world"): it is a prefab: spawn it with `ctx.spawn_prefab` instead. A scene or save slot is written by `save_scene`, `Storage::save_world` or the editor
+ponko: levels/crab.json: not a world save (expected "format": "ponko-world"): it is a prefab: spawn it with `ctx.spawn_prefab` instead. A scene or save slot is written by `save_scene`, `Ctx::save_world` or the editor
 ponko: levels/one.json: not a prefab (expected "format": "ponko-prefab"): it is a scene or save: load it with `ctx.load_scene`, or `Ctx::load_world` for a save slot. A prefab is written by `save_prefab` or the editor
 ```
 
@@ -296,6 +356,57 @@ messages say to use a current browser with hardware acceleration turned on;
 a WebGPU adapter that opens a device but can't present (a software fallback
 one) is not an error there: the engine falls back to WebGL2 and logs one
 console line (see [WebGPU first, WebGL2 as the fallback](web.md#webgpu-first-webgl2-as-the-fallback)).
+
+## The GPU stops while the game runs
+
+A GPU can go away under a running game: its driver crashes, hangs and is
+reset, or is updated; an external GPU is unplugged; its memory runs out. The
+engine can't draw after that, and it can't start over in place, because
+textures, meshes and buffers live on the GPU only. So the game stops, in this
+order:
+
+1. The reason is logged, on standard error like every message of the engine.
+2. The next frame's systems get a `WindowEvent::GpuLost` with the reason. That
+   frame draws nothing and is the last one: save here what must not be lost.
+3. The run ends. `try_run` returns an `Error` of kind `ErrorKind::GpuLost`
+   with the same reason, `run` panics with it, and there is a
+   [crash report](crash-reports.md) where they are on.
+
+```rust
+use ponko::prelude::*;
+use ponko::window::WindowEvent;
+
+fn save_on_gpu_loss(ctx: &mut Ctx) {
+    let events = ctx.events.read::<WindowEvent>();
+    if events.iter().any(|event| matches!(event, WindowEvent::GpuLost(_))) {
+        let _ = ctx.storage.write("autosave.txt", b"level 3");
+    }
+}
+# Game::new("t", 1, 1).system(save_on_gpu_loss).run_headless(1);
+```
+
+A game that calls `ctx.quit()` in that frame ends without an error instead,
+for example to start itself again. The messages name the cause:
+
+```text
+ponko: the GPU device was lost (...): its driver crashed, was reset or updated, or the GPU was removed; start the game again, and update the graphics driver if it happens again
+ponko: the GPU ran out of memory in Device::create_texture, label = 'texture with mipmaps': use fewer or smaller textures, a lower resolution or render scale, or close other programs that use the GPU
+ponko: the window's drawing surface was lost and could not be made again (...): the display session or the graphics driver stopped; start the game again
+```
+
+A call the GPU refuses is a bug, in the engine or in the game's own shader or
+GPU data, and panics at once with the resource it was about:
+
+```text
+ponko: the GPU refused Device::create_buffer, label = 'grass blades': a bug in the engine, or in the game's own shader or GPU data
+```
+
+In a browser the page is told instead: see
+[`ponko::web::on_failure`](web.md). In C, the event is
+`PONKO_WINDOW_EVENT_GPU_LOST` with the reason as its text, and
+`ponko_game_run` ends with `PONKO_UNSUPPORTED` and the kind
+`PONKO_ERROR_GPU_LOST`; in C++ the event is `gpu_lost` with the reason in
+`path`.
 
 ## Systems the schedule refuses
 

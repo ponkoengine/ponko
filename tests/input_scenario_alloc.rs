@@ -76,5 +76,5 @@ fn applying_scenario_input_steps_allocates_nothing_once_the_run_started() {
             pressed += u32::from(ctx.input.key_pressed(Key::Space));
         })
         .input_scenario(scenario)
-        .run_headless(200, |_| {});
+        .run_headless(200);
 }

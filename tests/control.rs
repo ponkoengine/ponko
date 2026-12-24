@@ -87,7 +87,7 @@ fn a_paused_headless_game_is_driven_over_tcp() {
         Game::new("control-test", 1, 1)
             .control_endpoint(true)
             .sim_system(count)
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.world.reflect::<Counter>();
                 ctx.time.pause();
                 addr_tx.send(ctx.control_addr().unwrap()).unwrap();
@@ -196,7 +196,7 @@ fn a_paused_headless_game_is_driven_over_tcp() {
     );
 
     let err = c.call("screenshot", json!({})).unwrap_err();
-    assert!(err.contains("no window"), "{err}");
+    assert!(err.contains("draws nothing"), "{err}");
 
     let err = c.call("entity.get", json!({ "entity": 999_999 })).unwrap_err();
     assert!(err.contains("does not exist"), "{err}");
@@ -219,7 +219,7 @@ fn two_instances_get_their_own_endpoints() {
         let h = thread::spawn(move || {
             Game::new("twin", 1, 1)
                 .control_endpoint(true)
-                .run_headless(u64::MAX, move |ctx| {
+                .run_headless_with(u64::MAX, move |ctx| {
                     ctx.time.pause();
                     tx.send(ctx.control_addr().unwrap()).unwrap();
                 })
@@ -245,7 +245,7 @@ fn a_paused_game_reports_its_capabilities_before_any_tick() {
         let game = Game::new("caps", 1, 1).control_endpoint(true).sim_system(count);
         #[cfg(feature = "physics")]
         let game = game.physics(vec2(0.0, 0.0));
-        game.run_headless(u64::MAX, move |ctx| {
+        game.run_headless_with(u64::MAX, move |ctx| {
             ctx.world.reflect::<Counter>();
             ctx.time.pause();
             tx.send(ctx.control_addr().unwrap()).unwrap();
@@ -286,7 +286,7 @@ fn a_paused_game_reports_its_capabilities_before_any_tick() {
         .iter()
         .find(|r| r["name"] == "Counter")
         .unwrap();
-    assert_eq!(counter["schema"]["status"], "opaque");
+    assert_eq!(counter["schema"]["status"], "described");
     assert_eq!(c.call("info", json!({})).unwrap()["tick"], 0, "asking ran nothing");
     c.call("game.quit", json!({})).unwrap();
     game.join().unwrap();
@@ -295,7 +295,7 @@ fn a_paused_game_reports_its_capabilities_before_any_tick() {
 #[test]
 fn the_endpoint_is_off_by_default() {
     let mut addr = Some("127.0.0.1:1".parse().unwrap());
-    Game::new("t", 1, 1).run_headless(1, |ctx| addr = ctx.control_addr());
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| addr = ctx.control_addr());
     assert_eq!(addr, None);
 }
 
@@ -315,7 +315,7 @@ fn reflected_resources_are_read_and_written_over_tcp() {
         Game::new("resources-test", 1, 1)
             .control_endpoint(true)
             .sim_system(|ctx: &mut Ctx| ctx.world.resource_mut::<Score>().red += 1)
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.world.reflect_resource::<Score>();
                 ctx.world.reflect_resource::<Weather>();
                 ctx.world.insert_resource(Score { red: 0, blue: 0 });
@@ -328,13 +328,14 @@ fn reflected_resources_are_read_and_written_over_tcp() {
         serde_json::from_str(&std::fs::read_to_string(registry_file(addr)).unwrap()).unwrap();
     let mut c = Client::connect(addr, info["token"].as_str().unwrap().to_string());
 
-    assert_eq!(
-        c.call("resources.list", json!({})).unwrap(),
-        json!({ "Score": { "red": 0, "blue": 0 }, "Weather": null }),
-        "missing resources are listed as null"
-    );
+    // The engine has some of its own, more with each feature.
+    let listed = c.call("resources.list", json!({})).unwrap();
+    assert_eq!(listed["Score"], json!({ "red": 0, "blue": 0 }));
+    assert_eq!(listed.get("Weather"), Some(&json!(null)), "a missing one is null");
     let summary = c.call("world.summary", json!({})).unwrap();
-    assert_eq!(summary["reflected_resources"], json!(["Score", "Weather"]));
+    let names = summary["reflected_resources"].as_array().unwrap();
+    assert_eq!(names.len(), listed.as_object().unwrap().len());
+    assert!(names.contains(&json!("Score")) && names.contains(&json!("Weather")));
 
     // Partial objects merge; the game sees the change on its next tick.
     let score = c
@@ -376,7 +377,7 @@ fn reflected_resources_are_read_and_written_over_tcp() {
     assert_eq!(world.resource::<Weather>().0, "rain");
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Ping {
     tick: u64,
 }
@@ -395,11 +396,11 @@ fn subscribers_get_reflected_events_with_their_ticks() {
     let game = thread::spawn(move || {
         Game::new("events-test", 1, 1)
             .control_endpoint(true)
-            .sim_system(|ctx| {
+            .sim_system(|ctx: &mut Ctx| {
                 let tick = ctx.time.sim_tick();
                 ctx.events.send(Ping { tick });
             })
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.events.reflect::<Ping>();
                 ctx.time.pause();
                 addr_tx.send(ctx.control_addr().unwrap()).unwrap();
@@ -412,7 +413,8 @@ fn subscribers_get_reflected_events_with_their_ticks() {
 
     assert!(c.call("events.take", json!({})).unwrap_err().contains("subscribe"));
     let list = c.call("events.list", json!({})).unwrap();
-    assert_eq!(list, json!([{ "name": "Ping", "kept": 0 }]));
+    assert_eq!((&list[0]["name"], &list[0]["kept"]), (&json!("Ping"), &json!(0)));
+    assert_eq!(list[0]["schema"]["required"], json!(["tick"]));
 
     // A misspelled type is named in the reply, with the game's types.
     let typo = c.call("events.subscribe", json!({ "types": ["Pong"] })).unwrap();
@@ -484,7 +486,7 @@ fn the_game_output_is_kept_for_tools() {
                 // Straight to the file descriptors, past the test harness's capture.
                 writeln!(std::io::stdout(), "logs-test tick {}", ctx.time.sim_tick()).unwrap();
             })
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.time.pause();
                 writeln!(std::io::stderr(), "logs-test setup on stderr").unwrap();
                 addr_tx.send(ctx.control_addr().unwrap()).unwrap();
@@ -530,7 +532,7 @@ fn output_printed_right_before_exit_still_reaches_the_terminal() {
                 }
                 std::process::exit(0);
             })
-            .run_headless(1, |_| {});
+            .run_headless(1);
         return;
     }
     // The parent stops reading near the end, so the last lines are still in
@@ -572,6 +574,101 @@ fn output_printed_right_before_exit_still_reaches_the_terminal() {
 }
 
 #[test]
+fn a_tool_sees_what_the_game_gave_its_menus() {
+    let size = TempAsset::with_contents(
+        "values-size.json",
+        r#"{ "format": "ponko-ui", "version": 1, "root": { "kind": "label", "text": "{size}" } }"#,
+    );
+    let row = TempAsset::with_contents(
+        "values-row.json",
+        &format!(
+            r#"{{ "format": "ponko-ui", "version": 1, "root": {{ "kind": "column", "children": [
+                {{ "kind": "label", "text": "{{title}}" }},
+                {{ "kind": "list", "name": "sizes", "row": "{}" }} ] }} }}"#,
+            size.name()
+        ),
+    );
+    let menu = TempAsset::with_contents(
+        "values.json",
+        &format!(
+            r#"{{ "format": "ponko-ui", "version": 1, "root": {{ "kind": "column", "children": [
+                {{ "kind": "label", "text": "{{coins}} of {{name}}" }},
+                {{ "kind": "list", "name": "goods", "row": "{}" }} ] }} }}"#,
+            row.name()
+        ),
+    );
+    let name = menu.name().to_string();
+    let (addr_tx, addr_rx) = mpsc::channel();
+    let game = thread::spawn(move || {
+        Game::new("values-test", 1, 1)
+            .control_endpoint(true)
+            .run_headless_with(u64::MAX, move |ctx| {
+                ctx.time.pause();
+                let hud = ctx.ui.open_hud(&name);
+                ctx.ui.set(hud, "coins", 12);
+                ctx.ui.set(hud, "name", "Sandy");
+                ctx.ui.fill(hud, "goods", ["Rope", "Lamp"], |title, row| {
+                    row.set("title", title);
+                    row.fill("sizes", 0..usize::from(title == "Rope"), |size, row| {
+                        row.set("size", size as i64);
+                    });
+                });
+                addr_tx.send(ctx.control_addr().unwrap()).unwrap();
+            })
+    });
+    let mut c = connect(addr_rx.recv_timeout(Duration::from_secs(10)).unwrap());
+    let shown = c.call("ui.values", json!({})).unwrap();
+    assert_eq!(shown[0]["file"], menu.name());
+    let goods = json!([{ "title": "Rope", "sizes": [{ "size": 0 }] }, { "title": "Lamp", "sizes": [] }]);
+    assert_eq!(
+        shown[0]["values"],
+        json!({ "coins": 12, "name": "Sandy", "goods": goods })
+    );
+    c.call("game.quit", json!({})).unwrap();
+    game.join().unwrap();
+}
+
+#[test]
+fn a_tool_shows_a_theme_that_is_not_saved() {
+    let theme = |accent: &str| {
+        format!(r#"{{ "format": "ponko-ui-theme", "version": 1, "colors": {{ "accent": "{accent}" }} }}"#)
+    };
+    let file = TempAsset::with_contents("shown.theme.json", &theme("#ff0000"));
+    let name = file.name().to_string();
+    let (addr_tx, addr_rx) = mpsc::channel();
+    let (color_tx, color_rx) = mpsc::channel();
+    let game = thread::spawn(move || {
+        let mut last = None;
+        Game::new("theme-test", 1, 1)
+            .control_endpoint(true)
+            .sim_system(move |ctx: &mut Ctx| {
+                let now = ctx.ui.theme_color("accent");
+                if now != last {
+                    last = now;
+                    color_tx.send(now).unwrap();
+                }
+            })
+            .run_headless_with(u64::MAX, move |ctx| {
+                ctx.ui.load_theme(&name);
+                addr_tx.send(ctx.control_addr().unwrap()).unwrap();
+            })
+    });
+    let mut c = connect(addr_rx.recv_timeout(Duration::from_secs(10)).unwrap());
+    let next = || color_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    let (red, green) = (Some(Color::rgb(1.0, 0.0, 0.0)), Some(Color::rgb(0.0, 1.0, 0.0)));
+    while next() != red {}
+    let said = json!({ "path": file.name(), "text": theme("#00ff00") });
+    c.call("ui.file", said).unwrap();
+    assert_eq!(next(), green);
+    let broken = c.call("ui.file", json!({ "path": file.name(), "text": "{" }));
+    assert!(broken.is_err(), "it says what is wrong");
+    c.call("ui.file", json!({ "path": file.name() })).unwrap();
+    assert_eq!(next(), red, "the file counts again");
+    c.call("game.quit", json!({})).unwrap();
+    game.join().unwrap();
+}
+
+#[test]
 fn scenes_and_prefabs_are_saved_and_loaded_over_tcp() {
     let prefab = TempAsset::new("control-prefab.json");
     let scene = TempAsset::new("control-scene.json");
@@ -585,7 +682,7 @@ fn scenes_and_prefabs_are_saved_and_loaded_over_tcp() {
     let game = thread::spawn(move || {
         Game::new("scenes-test", 1, 1)
             .control_endpoint(true)
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.time.pause();
                 addr_tx.send(ctx.control_addr().unwrap()).unwrap();
             })
@@ -659,7 +756,7 @@ fn scenario_game(injection: bool) -> (Client, thread::JoinHandle<World>) {
             .control_endpoint(true)
             .input_injection(injection)
             .sim_system(watch_space)
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.world.reflect_resource::<SpaceHeld>();
                 ctx.world.reflect_resource::<Jumps>();
                 ctx.world.insert_resource(SpaceHeld::default());
@@ -1074,7 +1171,7 @@ fn perf_get_reports_the_gpu_timing_cadence_the_game_chose() {
         let game = thread::spawn(move || {
             Game::new("gpu timing", 1, 1)
                 .control_endpoint(true)
-                .run_headless(u64::MAX, move |ctx| {
+                .run_headless_with(u64::MAX, move |ctx| {
                     ctx.perf.set_gpu_timing(choice);
                     ctx.time.pause();
                     tx.send(ctx.control_addr().unwrap()).unwrap();
@@ -1101,7 +1198,7 @@ fn quality_set_over_tcp_matches_what_capabilities_reports() {
     let game = thread::spawn(move || {
         Game::new("quality", 1, 1)
             .control_endpoint(true)
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.time.pause();
                 tx.send(ctx.control_addr().unwrap()).unwrap();
             })
@@ -1153,7 +1250,7 @@ fn the_image_limits_in_force_are_readable_over_the_endpoint_and_cannot_be_raised
     let game = thread::spawn(move || {
         Game::new("image limits", 1, 1)
             .control_endpoint(true)
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.time.pause();
                 ctx.assets
                     .set_source_image_limits("mods", ImageLimits::new(1_024, 8 << 20));
@@ -1189,4 +1286,55 @@ fn the_image_limits_in_force_are_readable_over_the_endpoint_and_cannot_be_raised
     assert_eq!(names, ["assets.image_limits"]);
     c.call("game.quit", json!({})).unwrap();
     game.join().unwrap();
+}
+
+#[cfg(feature = "physics")]
+#[test]
+fn a_tool_changes_the_tiles_of_a_running_level() {
+    use ponko::tilemap::{LevelRoot, TileMap, TileMapFile};
+    const MAP: &str = r#"{ "type": "map", "orientation": "orthogonal", "infinite": false, "width": 4, "height": 1,
+        "tilewidth": 16, "tileheight": 16,
+        "tilesets": [{ "firstgid": 1, "name": "a", "image": "t.png", "imagewidth": 64, "imageheight": 32,
+            "tilewidth": 16, "tileheight": 16, "tilecount": 8, "columns": 4 }],
+        "layers": [{ "type": "tilelayer", "name": "Ground", "x": 0, "y": 0, "width": 4, "height": 1,
+            "data": [1, 1, 0, 0] }] }"#;
+    let (addr_tx, addr_rx) = mpsc::channel();
+    let game = thread::spawn(move || {
+        Game::new("level-tiles", 1, 1)
+            .control_endpoint(true)
+            .run_headless_with(u64::MAX, move |ctx| {
+                let tiles: &[u8] = include_bytes!("fixtures/tilemaps/tiles.png");
+                let files = ponko::assets::MemorySource::new("maps").with("m.tmj", MAP);
+                ctx.assets.add_source(files.with("t.png", tiles));
+                ctx.time.pause();
+                let root = ctx.world.spawn((Transform2D::default(), TileMapFile::new("m.tmj")));
+                addr_tx.send((ctx.control_addr().unwrap(), root.to_bits())).unwrap();
+            })
+    });
+    let (addr, root) = addr_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    let mut c = connect(addr);
+    step(&mut c, 2);
+    let cells = json!([[0, 0], [2, 0, 0, 5, 1]]);
+    let set = c.call("level.set_tiles", json!({ "entity": root, "layer": 0, "cells": cells }));
+    assert_eq!(set, Ok(json!(2)));
+    let bad = json!({ "entity": root, "layer": 0, "cells": [[1]] });
+    assert!(c.call("level.set_tiles", bad).unwrap_err().contains("[x, y"));
+    let nowhere = json!({ "entity": root, "layer": 7, "cells": [[1, 0]] });
+    assert!(
+        c.call("level.set_tiles", nowhere)
+            .unwrap_err()
+            .contains("no such layer")
+    );
+    c.call("game.quit", json!({})).unwrap();
+    let world = game.join().unwrap();
+    let level = world.get::<LevelRoot>(Entity::from_bits(root)).unwrap();
+    let mut tiles = level.entities.iter().filter_map(|&e| world.get::<TileMap>(e));
+    let left = tiles
+        .next()
+        .unwrap()
+        .tiles
+        .iter()
+        .filter(|t| **t != TileMap::EMPTY)
+        .count();
+    assert_eq!(left, 2, "one is gone, one came");
 }

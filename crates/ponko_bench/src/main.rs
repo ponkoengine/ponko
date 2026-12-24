@@ -62,9 +62,11 @@ mod ui_data;
 mod ui_dense;
 mod ui_draw;
 mod ui_list;
+mod ui_nodes;
 #[cfg(feature = "video")]
 mod video;
 
+use ponko::prelude::Ctx;
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
@@ -293,6 +295,7 @@ fn main() {
     physics3d::run(&mut b);
     gltf_scenes::run(&mut b);
     nav3d::run(&mut b);
+    nav3d::moving_obstacle(&mut b);
     nav3d::carve(&mut b);
     nav3d::save_load(&mut b);
     extraction::run(&mut b);
@@ -326,6 +329,7 @@ fn main() {
     ui_data::run(&mut b);
     ui_draw::run(&mut b);
     ui_dense::run(&mut b);
+    ui_nodes::run(&mut b);
     frame2d::run(&mut b);
     sparse_set::run(&mut b);
     sprites::run(&mut b);
@@ -1384,19 +1388,42 @@ fn flow_benches(b: &mut Bench) {
                     prelude::{Game, vec2},
                 };
                 let world = Game::new("bench", 1, 1)
-                    .sim_system(|ctx| {
+                    .sim_system(|ctx: &mut Ctx| {
                         ctx.world
                             .query::<&mut Transform2D>()
                             .par_for_each(|t| t.position.x += 1.0);
                     })
                     .sim_system(follow_attachments)
-                    .run_headless(ticks, |ctx| {
+                    .run_headless_with(ticks, |ctx| {
                         for i in 0..100_000 {
                             let base = ctx.world.spawn((Transform2D::at(vec2(i as f32, 0.0)),));
                             ctx.world
                                 .spawn((Transform2D::default(), Attached::to(base).offset(vec2(0.0, 1.0))));
                         }
                     });
+                black_box(world);
+            },
+        );
+    }
+    // What the engine's own steps for attachments and navigation cost a game
+    // that has neither: 1,000 ticks over 100k entities, with and without them.
+    for with in [true, false] {
+        b.steady(
+            &format!("attach/none-in-100k-{}", if with { "with" } else { "removed" }),
+            20,
+            || (),
+            |_| {
+                use ponko::d2::Transform as Transform2D;
+                use ponko::prelude::{Game, Systems, vec2};
+                let mut game = Game::new("bench", 1, 1);
+                if !with {
+                    game = game.remove(Systems::FOLLOW_ATTACHMENTS).remove(Systems::STEP_NAVMESH3D);
+                }
+                let world = game.run_headless_with(1_000, |ctx| {
+                    for i in 0..100_000 {
+                        ctx.world.spawn((Transform2D::at(vec2(i as f32, 0.0)),));
+                    }
+                });
                 black_box(world);
             },
         );
@@ -1591,17 +1618,17 @@ fn flow_benches(b: &mut Bench) {
         || (),
         |_| {
             let world = ponko::prelude::Game::new("bench", 1, 1)
-                .sim_system(|ctx| {
+                .sim_system(|ctx: &mut Ctx| {
                     for i in 0..100_000u32 {
                         ctx.events
                             .send(Hit(ponko::prelude::Entity::from_bits(u64::from(i)), i as f32));
                     }
                 })
-                .sim_system(|ctx| {
+                .sim_system(|ctx: &mut Ctx| {
                     let total: f32 = ctx.events.read::<Hit>().iter().map(|h| h.1).sum();
                     black_box(total);
                 })
-                .run_headless(10, |_| {});
+                .run_headless(10);
             black_box(world);
         },
     );
@@ -1612,10 +1639,10 @@ fn flow_benches(b: &mut Bench) {
         || (),
         |_| {
             let world = ponko::prelude::Game::new("bench", 1, 1)
-                .sim_system(|ctx| {
+                .sim_system(|ctx: &mut Ctx| {
                     black_box(ctx.time.sim_tick());
                 })
-                .run_headless(10_000, |_| {});
+                .run_headless(10_000);
             black_box(world);
         },
     );
@@ -1628,10 +1655,10 @@ fn flow_benches(b: &mut Bench) {
         |_| {
             let world = ponko::prelude::Game::new("bench", 1, 1)
                 .headless_frames(true)
-                .sim_system(|ctx| {
+                .sim_system(|ctx: &mut Ctx| {
                     black_box(ctx.time.sim_tick());
                 })
-                .run_headless(10_000, |_| {});
+                .run_headless(10_000);
             black_box(world);
         },
     );

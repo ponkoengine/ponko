@@ -53,9 +53,36 @@ flow.compute(&nav, &[vec2(390.0, 10.0)]); // or several goals: the nearest wins
 
 `nav.origin` (C++: `set_origin`) moves the grid: it is where cell (0, 0)'s
 top-left corner is in the world. `nav.cell_at(pos)`, `nav.center_of(cell)`
-and `nav.walkable(pos)` convert between world points and cells. To fill a
+and `nav.walkable(pos)` convert between world points and cells. `nav.slide(from, to)` is
+where a unit gets that wants to go from one point to another: along a wall
+instead of into it. To fill a
 whole map at once (from a tilemap, an image, a level file), write
 `nav.costs_mut()` (C++: `nav.costs()`), one byte per cell, row by row.
+
+A tile map is a grid already: `NavGrid::of_map(&map, origin, |tile| ..)` takes
+its cells, with the cost you say for each tile. On hexagons and isometric maps
+paths go from cell to cell of that shape, six ways on hexagons, and
+`field.steps_at(pos)` says how many steps are left, for the
+[range of a unit](tiles.md#isometric-maps-and-hexagons). (Rust only so far.)
+
+A level with [physics](physics.md) has its walls already.
+`NavGrid::bake_level` reads them, those of a tile map and of everything else
+that is solid and stands still:
+
+```rust
+# use ponko::prelude::*;
+# use ponko::flow::{FlowField, NavGrid};
+# fn f(ctx: &mut Ctx, player: Vec2, slime: Vec2) {
+let area = Rect::new(0.0, 0.0, 640.0, 416.0);
+let nav = NavGrid::bake_level(ctx, area, 16.0, 6.0); // cells of 16, for somebody 6 wide each way
+let mut to_player = FlowField::new();
+to_player.compute(&nav, &[player]);
+let way = to_player.direction_at(slime);
+# let _ = way; }
+```
+
+Bake it once when the level is there, and again after a door opened. (Rust
+only so far. In 3D, [`NavMesh::bake_level`](navigation3d.md) does this.)
 
 Paths move in 8 directions. Diagonal steps cost √2 times a straight one,
 and never squeeze between two walls that touch at a corner. Slow ground
@@ -88,11 +115,94 @@ In C++, `flow.view()` gives a `flow_view` whose `direction_at` is inline,
 with no call into the engine per lookup. Take a new view after every
 `compute`.
 
-The direction is zero at a goal, on a wall, outside the grid and where no
-goal can be reached; `distance_at` returns nothing (`None`, C++
-`std::nullopt`) in the last case. Moving a unit straight along the
-direction can clip a wall corner, so the example slides along walls with
-`nav.walkable` instead of stepping onto them.
+Moving a unit straight along the direction can clip a wall corner, so the
+example moves with `nav.slide`.
+
+## Agents that walk by themselves
+
+For enemies and units in 2D you don't have to steer at all. Put the `NavGrid`
+into the world and give each unit a `d2::NavAgent`: it walks to its
+`destination`, around walls and around the others.
+
+```rust
+# use ponko::prelude::*;
+# use ponko::flow::NavGrid;
+# #[derive(Component)]
+# struct Player;
+fn enter(ctx: &mut Ctx) {
+    let area = Rect::new(0.0, 0.0, 640.0, 416.0);
+    let nav = NavGrid::bake_level(ctx, area, 16.0, 6.0);
+    ctx.world.insert_resource(nav);
+    let slime = d2::NavAgent { speed: 60.0, radius: 6.0, ..Default::default() };
+    ctx.world.spawn((d2::Transform::at(vec2(500.0, 80.0)), slime));
+}
+
+/// A simulation system: all of them chase the player.
+fn chase(ctx: &mut Ctx) {
+    let mut players = ctx.world.query::<&d2::Transform>().filter::<With<Player>>();
+    let Some(at) = players.iter().map(|t| t.position).next() else { return };
+    ctx.world.query::<&mut d2::NavAgent>().for_each(|slime| slime.destination = Some(at));
+}
+```
+
+Agents that go to the same cell share one flow field, so a hundred slimes cost
+one search. `status()` says `Moving`, `Arrived`, `AsNearAsPossible` or `NoWay`,
+and `velocity()` is for the walk animation. They are saved and rolled back like
+any component. Change the grid with `ctx.world.resource_mut::<NavGrid>()`, for
+a door say, and they find the new way.
+
+Send a group with one order. Each unit gets a place of its own, in the open and
+not in a wall, stands still there, and nobody pushes for the same point:
+
+```rust
+# use ponko::prelude::*;
+use ponko::flow::{Formation, OrderId};
+
+fn send(ctx: &mut Ctx, squad: &[Entity], at: Vec2) -> Option<OrderId> {
+    let line = Formation::Rows { columns: 8 };
+    ctx.order_move_2d(squad, at, line).map(|order| order.id)
+}
+// later: `ctx.order_done(id)`
+```
+
+The formations and what else an order does are the same
+[as in 3D](navigation3d.md#sending-a-group). C and C++ have the flow fields but
+not these agents yet.
+
+## Goals nobody can stand on
+
+A player who hugs a wall is often on a cell that is marked as wall, and a
+click can land on a building, on an island or beyond the edge of the map. The
+units don't stop for that: they go to the nearest cell they can stand on, on
+their side of the walls. So enemies that chase the player need no more than
+
+```rust
+# use ponko::prelude::*;
+# use ponko::flow::{FlowField, NavGrid};
+struct Hunt { nav: NavGrid, flow: FlowField }
+
+fn chase(ctx: &mut Ctx, player: Vec2) {
+    // Ten times a second is often enough.
+    if ctx.time.sim_tick() % 6 == 0 {
+        let hunt = ctx.world.resource_mut::<Hunt>();
+        hunt.flow.compute(&hunt.nav, &[player]);
+    }
+}
+```
+
+and `direction_at` for every enemy, as above. A unit that is on a wall itself,
+pushed there by the others or because a door closed on it, is led out to the
+nearest open cell.
+
+`status_at(pos)` says how a unit stands to its goal: `Moving`, `Arrived`,
+`AsNearAsPossible` (in the nearest cell to a goal it can't reach) or `NoWay`
+(outside the grid, or no goal). The direction is zero in all but the first.
+`distance_at` is the way to the goal or the nearest place to it; it returns
+nothing (`None`, C++ `std::nullopt`) on a wall and outside the grid.
+
+To know whether there is a way at all, say whether a new wall would shut a base
+off, use `compute_exact`: it skips goals on walls and gives cells that can't
+reach one no direction and no distance.
 
 ## When the goal moves
 

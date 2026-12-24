@@ -73,6 +73,21 @@ fn c_hierarchies_keep_order_follow_their_root_and_despawn_whole() {
         assert_eq!(ponko_update_hierarchy(w), PONKO_OK);
         assert_eq!(position(w, transform, b), (12.0, 4.0));
 
+        // Off and on again, with what hangs off it.
+        let mut off = false;
+        assert_eq!(ponko_set_disabled(w, root, true), PONKO_OK);
+        assert_eq!(ponko_is_disabled(w, b, &mut off), PONKO_OK);
+        assert!(off);
+        assert_eq!(ponko_set_disabled(w, root, false), PONKO_OK);
+        assert_eq!(ponko_is_disabled(w, b, &mut off), PONKO_OK);
+        assert!(!off);
+        assert_eq!(ponko_set_hidden(w, a, true), PONKO_OK);
+        assert_eq!(ponko_is_hidden(w, b, &mut off), PONKO_OK);
+        assert!(off);
+        assert_eq!(ponko_set_hidden(w, a, false), PONKO_OK);
+        assert_eq!(ponko_is_hidden(w, b, &mut off), PONKO_OK);
+        assert!(!off);
+
         let mut had = false;
         assert_eq!(ponko_remove_parent(w, c, &mut had), PONKO_OK);
         assert!(had);

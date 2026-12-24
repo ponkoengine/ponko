@@ -46,13 +46,93 @@ fn wander(ctx: &mut Ctx) {
   order, so it's safe in `par_for_each`.
 - `random.stream(n)` is for numbers that don't belong to an entity (where to
   spawn food, which event fires).
-- Both give an `Rng` with `f32()`, `range(lo, hi)`, `below(n)`,
-  `chance(p)`, `angle()`, `unit_vec2()` and `u64()`.
+- Both give an `Rng`, which has the calls below.
+
+A loot table, a shuffled deck and a shotgun are a line each:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# #[derive(Clone, Copy)]
+# enum Loot { Gold, Gem, Sword }
+# fn f(ctx: &mut Ctx, e: Entity, deck: &mut [u32], aim: Vec3) {
+let mut rng = ctx.random().of(e);
+let loot = rng.weighted(&[(Loot::Gold, 60.0), (Loot::Gem, 9.0), (Loot::Sword, 1.0)]);
+rng.shuffle(deck);
+let pellets: [Vec3; 8] = std::array::from_fn(|_| rng.in_cone(aim, 0.08));
+# let _ = (loot, pellets);
+# }
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:random_helpers}}
+```
+
+</div>
+</div>
+
+| Call | Gives |
+|---|---|
+| `f32()` | 0 to 1, without 1 |
+| `range(low, high)` | a number from `low` to `high`, without `high` |
+| `around(1.0, 0.1)` | 0.9 to 1.1: a pitch, a size, some damage |
+| `normal(mean, deviation)` | a bell curve: two of three are within `deviation` |
+| `below(n)` | a whole number from 0 to `n - 1` |
+| `int(1..=6)` | a whole number, both ends as written; `int_between(1, 6)` in C++ |
+| `chance(p)` | `true` in a share `p` of the calls |
+| `shuffle(&mut items)` | puts them in a random order |
+| `pick(&items)` | one of them; `None` (null in C++) if there are none |
+| `pick_many(&items, n)` | `n` of them, none twice; all if there are fewer |
+| `weighted(&[(item, weight), ..])` | one of them, a weight of 6 six times as often as 1 |
+| `angle()` | 0 to 2π |
+| `unit_vec2()`, `unit_vec3()` | a direction |
+| `in_circle(radius)`, `in_sphere(radius)` | a point around zero, even over the area or the volume |
+| `in_rect(rect)` | a point in it |
+| `in_cone(direction, half_angle)` | a direction not further off than that, in radians |
+| `color_near(color, 0.05)` | the color with red, green and blue a little off |
+| `u64()` | 64 random bits |
+
+A weight of 0, below 0 or that is no number never comes, and `weighted` gives
+`None` if nothing is left. Every call that gives a single value, except
+`unit_vec2`, uses the same count of random numbers each time.
 
 For setup code and tests, `Rng::new(seed)` makes a generator directly.
 
 C++ has the same generator in the header (`ponko::rng`, `ponko::random`),
 bit for bit: a C++ system gets exactly the numbers its Rust twin would.
+
+## Noise: hills, patches, flicker
+
+`Noise` gives smooth random values: close points get close values. It is for
+what grows out of a seed: the height of the ground, where the forest is, ore
+in the rock, a flickering lamp.
+
+```rust
+use ponko::random::Noise;
+# use ponko::prelude::*;
+
+let noise = Noise::new(7);
+// Hills about 300 m wide and up to 40 m high, with smaller ones on them.
+let height = |x: f32, z: f32| noise.layers(vec2(x, z) / 300.0, 5) * 40.0;
+// Woods where another noise is high.
+let woods = Noise::new(8);
+let is_forest = |x: f32, z: f32| woods.at(vec2(x, z) / 120.0) > 0.2;
+# let _ = (height(1.0, 2.0), is_forest(1.0, 2.0));
+```
+
+- `at(point)` and `at3(point)` (in space) give -1 to 1, with bumps about one
+  unit wide: divide by the size you want.
+- `layers(point, 5)` adds finer and weaker ones on top, still -1 to 1: hills
+  and clouds.
+- One `Noise` for each thing, each with its own seed, or the woods follow the
+  hills.
+
+The same seed gives the same bits on every machine, so a world made from a
+seed needs only the seed in its save. `Noise` is in Rust for now.
 
 ## Seeds
 
@@ -89,13 +169,30 @@ Things that break determinism, and what to do instead:
 | iterating a `HashMap` to decide things | `BTreeMap`, or sort first |
 | reading wall-clock time in sim systems | `ctx.time.sim_tick()`, `ctx.time.sim_time()` |
 
-Floating point is deterministic on one machine and build. Across CPU
-architectures, transcendental functions (`sin`, `exp`) can differ in the
-last bit. `Rng::unit_vec2()` uses none: it picks a point in a disk with
-integers and divides by its length, so it gives the same bits everywhere
-(Rust and the C++ header alike). `angle()` is a plain number in
-`0..TAU`; turning it into a direction with `sin` and `cos` is where
-platforms can differ.
+## Between a Mac and a PC
+
+On one machine and build all of this is the same every time. Between two kinds
+of processor or two systems the last bit of a sine can differ, and after some
+seconds of physics that bit is another place. Turn on the feature
+`physics-determinism` for a game that needs the same result everywhere:
+[lockstep](lockstep.md), or replays that players send each other.
+
+| With `physics-determinism` | |
+|---|---|
+| 2D and 3D physics: bodies, joints, characters, vehicles, queries | the same everywhere |
+| [Attached](attachments.md) things and children, paths, steering and finding the way | the same everywhere |
+| Water made of waves (`WaterDesc::sea`, `lake`) and what floats on it | the same everywhere |
+| `Vec2`, `Vec3`, `Quat`, `Mat4` in your code, with `normalize`, `from_angle`, `to_angle`, `slerp` | the same everywhere |
+| `ctx.random()`, `Noise`, `Ease` | the same everywhere, also without the feature |
+| `sin`, `cos`, `atan2`, `powf`, `exp` of an `f32` in your code | **can differ**: they ask the system. `Vec2::from_angle(a)` has the cosine and the sine of `a`, `v.to_angle()` is the `atan2` |
+| Waves from a spectrum, places on a planet, the bodies of a 2D skeleton, roads | **can differ**: don't let a lockstep game decide by them |
+
+The maths of vectors runs without SIMD then. [Prediction and
+replication](replication.md) don't need the feature: there the server corrects
+whatever differs.
+
+`tests/same_everywhere.rs` plays five small worlds for 600 ticks and compares
+their [hash](#one-number-for-the-state) with one from a Mac with Apple silicon.
 
 ## One number for the state
 
@@ -111,7 +208,7 @@ use ponko::reflect::world_hash;
 # #[derive(Component, serde::Serialize, serde::Deserialize)]
 # struct Health(f32);
 
-world.reflect::<Health>();
+# world.reflect::<Health>();
 world.spawn((Health(10.0),));
 let before = world_hash(world);
 world.query::<&mut Health>().for_each(|h| h.0 -= 1.0);
@@ -125,14 +222,28 @@ assert_ne!(world_hash(world), before);
   components were added in and the order types were reflected in don't
   matter. Entity ids do: the same spawns in the same order give the same ids.
 - **Only reflected state.** Components and resources that aren't reflected
-  are left out, so reflect what the game state is made of. Sprites are
+  are left out. A component that derives serde's traits is in, so mark one
+  that differs between peers (a camera's state) `#[component(no_reflect)]`. Sprites are
   hashed, so a view-only difference (a tint) shows up; hash a world
   without the view's components, or keep your own hash of the rules' state,
   when that matters.
+- **Not how far something is that frames play.** Two players never draw at the
+  same times, and a server doesn't draw at all. So it leaves out:
+
+  | Component | Left out | In |
+  |---|---|---|
+  | `Animation` | `time`, and the image and region it gives its `Sprite` | sheet, frames, `fps`, `looping` |
+  | `SpriteAnimator` | which clip it has come to and how far, and the same | file, layer, the clip the game asked for, `speed` |
+  | 2D `Skeleton`, unless it is `manual` | time, the graph's state and triggers | the clip the game asked for, parameters, skin, attachments, look |
+  | `CharacterAnimator` | how far its clips are, and what plays once | file, the clip that loops, speeds, events, fade, root motion |
+
+  Saves keep all of it. Don't let the simulation decide by these (a hit in the
+  third frame of a swing, `finished()`): count ticks there. Components that
+  aren't reflected, such as the 3D `Animator`, are never in.
 - **Fast.** It reads components in place, word by word, without making
   JSON: Rust components through their `Serialize`, components described
   with `reflect_fields` (C) through their fields. Only components with a
-  custom reflection (models, animations) go through their JSON. 100,000
+  custom reflection (such as models) go through their JSON. 100,000
   entities with three reflected components hash in 0.45 ms, where saving
   the same world as JSON takes 680 ms (`cargo run --release -p ponko_bench
   -- world_hash`; Apple M4 Max, idle machine, 2026-11-22, the median of
@@ -156,7 +267,7 @@ With [reflection](reflection.md), the whole world saves to JSON:
 <div>
 
 ```rust
-let save = ctx.world.save();            // ponko::reflect::JsonValue
+let save = ctx.world.save()?;           // ponko::reflect::JsonValue
 std::fs::write("save.json", save.to_string())?;
 
 let save: ponko::reflect::JsonValue = ponko::reflect::json::from_str(&std::fs::read_to_string("save.json")?)?;
@@ -180,12 +291,17 @@ ctx.world.load(&save)?;
   if anything is wrong, the world is left as it was and you get an error
   saying what.
 - **Only reflected components are saved.** The save's `"not_saved"` lists
-  the other components by name and count, so nothing goes missing silently.
+  the other components by name and count, and the log names each once, so
+  nothing goes missing silently.
+  A reflected value that can't be written fails the save with an error
+  naming the component and entity (see [What can't be
+  saved](storage.md#what-cant-be-saved)).
   Reflected resources are saved too (under `"resources"`); other resources
-  and the sim clock aren't. C++ components are saved once
+  and the simulation clock aren't (a [save slot](storage.md#clocks) keeps the
+  clock). C++ components are saved once
   their fields are described (see [Reflection](reflection.md#c-and-c-components)).
 - **For a player's save game**, keep it in the player's storage instead of a
-  path of your own: `ctx.storage.save_world(&ctx.world, "slot1")` and
+  path of your own: `ctx.save_world("slot1")` and
   `ctx.load_world("slot1")` write it crash-safely to the data folder (or the
   browser's storage) and load it as a scene load does; see [Save
   slots](storage.md#save-slots).

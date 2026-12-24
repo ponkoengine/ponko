@@ -136,11 +136,11 @@ impl Fixture {
 
         // A ground, a box on it, a sun, and a shadowed spot light above.
         let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(width as f32, height as f32));
-        let matte = MaterialDesc {
+        let matte = literal!(MaterialDesc {
             color: Color::WHITE,
             roughness: 1.0,
             ..Default::default()
-        };
+        });
         let material = ctx.gfx.create_material(matte);
         let ground = MeshData::plane(20.0);
         let cube = MeshData::cube(1.0);
@@ -337,10 +337,11 @@ fn switching_presets_back_and_forth_renders_clean_full_size_frames() {
             (W * H * 4) as usize,
             "round {round}: the output is the window's size"
         );
-        if f.ctx.scene3d.post.ao_temporal {
-            // Rotating AO slices and history deliberately change between frames.
+        if f.ctx.scene3d.post.ao_temporal || f.ctx.scene3d.post.render_scale < 1.0 {
+            // Rotating AO slices, the jitter a smaller frame is rebuilt with
+            // and their history deliberately change between frames.
             let delta = difference(&first, &second);
-            assert!(delta < 1.0, "round {round}: temporal AO difference {delta}");
+            assert!(delta < 1.0, "round {round}: temporal difference {delta}");
         } else {
             assert_eq!(first, second, "round {round}: stable spatial rendering");
         }
@@ -371,6 +372,8 @@ fn ctx_scene_size(ctx: &Ctx) -> (u32, u32) {
 fn a_scaled_scene_is_the_same_picture_at_the_windows_size() {
     let Some(mut f) = Fixture::new() else { return };
     f.ctx.scene3d.lighting.shadows = false;
+    // The stretch: the temporal upscaler has tests of its own.
+    f.ctx.scene3d.post.upscaler = crate::render::Upscaler::Bilinear;
     let full = f.draw();
     assert_eq!(f.renderer.scene_size(), Some((W, H)));
     assert!(!f.renderer.scales_output(), "no extra pass at scale 1");
@@ -411,6 +414,31 @@ fn a_scaled_scene_is_the_same_picture_at_the_windows_size() {
     assert_eq!(back, full);
     assert_eq!(f.renderer.scene_size(), Some((W, H)));
     assert!(!f.renderer.scales_output());
+}
+
+/// Compiling SMAA's shaders again for every new size made each step of a
+/// window being resized a long frame.
+#[test]
+fn a_new_size_or_mode_keeps_smaas_compiled_shaders() {
+    let Some(mut f) = Fixture::new() else { return };
+    f.ctx.scene3d.post.anti_aliasing = AntiAliasing::Smaa;
+    // The stretch keeps SMAA; the temporal upscaler replaces it.
+    f.ctx.scene3d.post.upscaler = crate::render::Upscaler::Bilinear;
+    let first = f.draw();
+    let compiled = f.renderer.smaa_pipeline();
+    assert!(compiled.is_some());
+    for scale in [0.5, 1.5, 1.0] {
+        f.ctx.scene3d.post.render_scale = scale;
+        f.draw();
+        assert_eq!(f.renderer.smaa_pipeline(), compiled, "scale {scale}");
+    }
+    f.ctx.scene3d.post.anti_aliasing = AntiAliasing::None;
+    let plain = f.draw();
+    assert_eq!(f.renderer.smaa_pipeline(), None);
+    assert_ne!(plain, first);
+    f.ctx.scene3d.post.anti_aliasing = AntiAliasing::Smaa;
+    assert_eq!(f.draw(), first, "the same picture as before");
+    assert_eq!(f.renderer.smaa_pipeline(), compiled);
 }
 
 #[test]
@@ -621,6 +649,100 @@ fn quality_autotune_uses_live_gpu_samples_and_resets_scaled_history() {
     if std::env::var_os("PONKO_AUTOTUNE_IMAGES").is_some() {
         for (name, pixels) in [("before", before), ("after", after)] {
             image::save_buffer(format!(".autotune-{name}.png"), &pixels, W, H, image::ColorType::Rgba8).unwrap();
+        }
+    }
+}
+
+/// The fastest frame's GPU time at each preset, at 1920 x 1080
+/// (`PONKO_QUALITY_SIZE=1280x720` for another): a field of 400 rough boxes
+/// in the sun, without and with smooth balls among them, and two lamps with
+/// shadows. Run by hand:
+/// `cargo test -p ponko --lib --features gpu-tests --release quality_presets_gpu_time -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement: run by hand (the command above); it asserts nothing"]
+fn quality_presets_gpu_time() {
+    use super::regression_stage::{Setup, Stage};
+    let size = std::env::var("PONKO_QUALITY_SIZE")
+        .ok()
+        .and_then(|s| {
+            s.split_once('x')
+                .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        })
+        .unwrap_or((1920, 1080));
+    let setup = |samples| Setup {
+        size,
+        samples,
+        timestamps: true,
+        ..Setup::default()
+    };
+    let field = |samples: u32, smooth: bool| -> Option<(Stage, super::timer::GpuTimer)> {
+        let mut stage = Stage::with(setup(samples))?;
+        let timer = super::timer::GpuTimer::new(&stage.device, &stage.queue)?;
+        let ground = stage.cube(Color::rgb(0.45, 0.55, 0.35));
+        stage.block(ground, vec3(-150.0, -1.0, -150.0), vec3(150.0, 0.0, 150.0));
+        let rough = stage.cube(Color::rgb(0.7, 0.6, 0.5));
+        // Made only where it is shown: a smooth material turns reflections on.
+        let shiny = smooth.then(|| {
+            let metal = MaterialDesc::default().with_metallic(1.0).with_roughness(0.1);
+            stage.mesh(&MeshData::sphere(0.5, 24), metal)
+        });
+        for i in 0..400 {
+            let at = vec3((i % 20) as f32 * 3.0 - 30.0, 0.0, (i / 20) as f32 * -3.0);
+            let high = 0.6 + (i * 7 % 11) as f32 * 0.25;
+            let what = shiny.filter(|_| i % 9 == 4).unwrap_or(rough);
+            stage.block(what, at - vec3(0.5, 0.0, 0.5), at + vec3(0.5, high, 0.5));
+        }
+        for x in [-6.0, 6.0] {
+            stage.ctx.world.spawn((
+                Transform3D::at(vec3(x, 3.0, -4.5)),
+                crate::d3::PointLight {
+                    intensity: 8.0,
+                    range: 14.0,
+                    shadows: true,
+                    ..Default::default()
+                },
+            ));
+        }
+        stage.ctx.scene3d.camera.position = vec3(0.0, 3.5, 8.0);
+        stage.ctx.scene3d.camera.look_at(vec3(0.0, 0.5, -8.0));
+        stage.ctx.scene3d.camera.far = 400.0;
+        Some((stage, timer))
+    };
+    for smooth in [false, true] {
+        for samples in [4, 1] {
+            let Some((mut stage, mut timer)) = field(samples, smooth) else {
+                return;
+            };
+            // The presets take turns, so a GPU changing its clock favors none.
+            let mut best: Vec<Vec<(&str, f32)>> = vec![Vec::new(); GraphicsQuality::ALL.len()];
+            let total = |frame: &[(&str, f32)]| frame.iter().map(|p| p.1).sum::<f32>();
+            for _ in 0..8 {
+                for (quality, best) in GraphicsQuality::ALL.into_iter().zip(&mut best) {
+                    stage.ctx.scene3d.set_quality(quality);
+                    for frame in 0..16 {
+                        timer.last_frame.clear();
+                        stage.render_timed(Some(&mut timer));
+                        let _ = stage.device.poll(wgpu::PollType::wait_indefinitely());
+                        timer.collect(&stage.device);
+                        let took: Vec<_> = timer.last_frame.iter().map(|p| (p.name, p.ms)).collect();
+                        if frame >= 8 && !took.is_empty() && (best.is_empty() || total(&took) < total(best)) {
+                            *best = took;
+                        }
+                    }
+                }
+            }
+            for (quality, passes) in GraphicsQuality::ALL.into_iter().zip(&mut best) {
+                passes.sort_by(|a, b| b.1.total_cmp(&a.1));
+                let what = if smooth { "with smooth things" } else { "all rough" };
+                let each: Vec<String> = passes.iter().map(|(n, ms)| format!("{n} {ms:.2}")).collect();
+                eprintln!(
+                    "{}x{} msaa {samples} {what}: {quality:?}: {:.2} ms ({})",
+                    size.0,
+                    size.1,
+                    total(passes),
+                    each.join(", ")
+                );
+            }
         }
     }
 }

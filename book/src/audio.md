@@ -10,10 +10,10 @@
 <div>
 
 ```rust
-let hit = ctx.audio.load("hit.ogg");   // OGG, MP3, FLAC, WAV or AIFF from assets/
+let hit = ctx.audio.load_sound("hit.ogg");   // OGG, MP3, FLAC, WAV or AIFF from assets/
 ctx.audio.play(hit);
 
-let music = ctx.audio.load("theme.ogg");
+let music = ctx.audio.load_sound("theme.ogg");
 let song = ctx.audio.play_ex(music, SoundParams::default().with_volume(0.5).with_looping(true));
 ctx.audio.stop(song);
 ```
@@ -63,7 +63,7 @@ let click = ctx.audio.create(44100, &samples);
 
 The audio device opens the first time a sound plays (in a browser, at the
 player's first click or key press: see [In a browser](#in-a-browser)). Headless runs, and
-machines without audio, are silent but run the same code. For servers you
+machines without audio, play in silence and run the same code. For servers you
 can drop the audio library entirely:
 
 ```toml
@@ -74,11 +74,56 @@ The sound API stays; it just makes no noise. The C library has the same
 switch: build `ponko_ffi` with `--no-default-features`. Linux builds with audio need
 the ALSA headers (`libasound2-dev` on Debian and Ubuntu).
 
-A headless run plays nothing, but still hands each sound a handle of its
-own and lists what was started: `ctx.audio.started()` (C++
+A headless run plays every sound for its length in silence, without a
+device, and lists what was started: `ctx.audio.started()` (C++
 `ctx::sounds_started()`) gives the sounds started this tick, with their
 bus, volume, speed and looping, so a test can check what the game played
 (see [Headless runs](headless.md#the-pointer-sounds-and-quitting)).
+
+## Sound in a 2D world
+
+A waterfall, a humming lamp, a machine: give the entity a `d2::AudioSource`.
+It starts by itself, follows the entity and stops with it. It is as loud as
+recorded up to `near`, fades to nothing at `far` (both in pixels), and is heard
+left or right as it is seen on the screen:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# let (cave, player) = (vec2(300.0, 200.0), Vec2::ZERO);
+let drip = ctx.audio.load_sound("sounds/drip.ogg");
+ctx.world.spawn((
+    ponko::d2::Transform::at(cave),
+    ponko::d2::AudioSource::looping(drip).range(80.0, 600.0).random_start(),
+));
+// The ear is the middle of the camera's view, unless you put it on the player.
+ctx.audio.set_listener2d(Some(player));
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:audio_source2d}}
+```
+
+</div>
+</div>
+
+`random_start` begins somewhere in the sound, so that ten torches with one
+recording don't hum in step. In a split screen, the camera nearest to the sound
+hears it.
+
+In a level file it needs no code at all:
+
+```json
+"Transform2D": { "position": [300.0, 200.0] },
+"AudioSource2D": { "sound": "sounds/drip.ogg", "looping": true, "near": 80.0, "far": 600.0 }
+```
+
+In the editor, *Add > Sound*, or drag a sound file into the level; the two rings
+are `near` and `far`.
 
 ## Sound in 3D
 
@@ -88,9 +133,10 @@ systems, the engine moves each sound to its entity and sets its volume,
 panning and doppler from where the listener is. The listener follows
 `ctx.scene3d.camera`; to hear from somewhere else, such as the player in a
 third-person game, call `ctx.audio.set_listener(Some(..))`.
-Positions use world units; doppler assumes metres and takes velocities
-from frame to frame. Set `doppler: 0.0` to turn it off, for example for
-something that teleports.
+Positions use world units; doppler assumes metres and works out how fast the
+listener and each sound move from their positions, smoothed over about a
+tenth of a second. A jump (a camera cut, a respawn, a teleport) isn't a
+movement and doesn't change the pitch. Set `doppler: 0.0` to turn it off.
 
 <div class="lang-pair">
 <div>
@@ -113,6 +159,17 @@ Build this example with `cargo build --example audio3d --features 3d`.
 Only running it opens a window and plays audio. Procedural clips already use
 `create_sound`; file-backed clips use `load_sound`.
 
+Levels, prefabs and saves hold a sound with a place by its file:
+
+```json
+"Transform3D": { "position": [4.0, 1.0, 0.0] },
+"AudioSource3D": { "sound": "sounds/river.ogg", "looping": true, "max_distance": 30.0 }
+```
+
+What is left out has its default. Loading one starts it from the beginning. In
+the editor, drag a sound file into a 3D level. A source whose sound was made in
+code, that plays on another bus or that has a keyed rolloff isn't saved.
+
 `d3::AudioSettings` controls volume, pitch (`sound.speed`), looping, minimum and
 maximum distance, and logarithmic, linear or keyed rolloff. Keyed curves use
 sorted `(normalized_distance, gain)` pairs in a static slice. All curves are
@@ -133,6 +190,51 @@ to stop it; removing an entity source stops its voice on the next audio update.
 Headless execution never opens an audio device, and disabling `audio` keeps
 the same APIs silent. No allocation occurs during updates unless a voice
 starts or moves between heard and [virtual](#voice-limits). `load_sound` decodes clips into memory; `load_stream` keeps long files streamed.
+
+### Between inside and outside
+
+`spatial_blend` in `d3::AudioSettings` says how much of its place a sound
+has: at 1 (the default) it is fully placed, at 0 it plays in plain stereo at
+its own volume and pan, without distance or doppler, and between them it is a
+mix of both. It can change while the sound plays. A car's engine that comes
+from the car in the outside view and from all around in the driver's seat:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# #[cfg(feature = "3d")]
+# mod car {
+# use ponko::prelude::*;
+struct Car {
+    inside_view: bool,
+    inside: f32, // 0 outside, 1 inside
+}
+
+fn engine_sound(ctx: &mut Ctx) {
+    let step = (ctx.dt() * 4.0).min(1.0); // about half a second
+    for (_, (car, engine)) in ctx.world.query::<(&mut Car, &mut d3::AudioSource)>().iter() {
+        let to = if car.inside_view { 1.0 } else { 0.0 };
+        car.inside += (to - car.inside) * step;
+        engine.settings.spatial_blend = 1.0 - car.inside;
+    }
+}
+# }
+# fn main() {}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:audio_blend}}
+```
+
+</div>
+</div>
+
+For a sound from `play_at` use `ctx.audio.set_spatial_blend(playing, blend)`,
+for an ambient emitter the settings it is added with.
 
 ### Buses, low-pass and reverb
 
@@ -168,6 +270,71 @@ stops its new reverb input; existing shared reverb tails decay naturally.
 Nonfinite cutoff/send values use defaults. Starting
 a voice allocates its track and decoder; changing parameters and updating
 existing spatial voices does not allocate engine-side buffers each frame.
+
+## Rooms, doors and walls
+
+A sound behind a wall is quieter and duller than one in the same room, and
+clears up while the door between them opens. That needs no code and no marks in
+the level: everything solid counts, which is what has a `Collider` or a
+`Collider3D` that stands still, and every door, which is what moves as a
+kinematic body or by its transform. It works the same way in 2D and in 3D.
+
+- **Through a wall** a sound loses 10 dB and its high notes, and more the
+  thicker the wall is. Through two walls it loses twice as much.
+- **Around it**, through a door, a window or a gap, it is heard from where the
+  opening is, as far away as the way there is long, and a little duller for
+  each corner. A door that is half open lets half of it through.
+- **Small things** don't count: a sound goes around everything that is less than
+  70 cm long (70 pixels in 2D), and around posts and table legs thinner than
+  15 cm. Neither do sensors and characters.
+- **The room around the ear** echoes: a small room short, a hall long, and
+  outdoors there is nothing to echo. The engine feels for the walls around the
+  listener. Every sound with a place gets the echo of the room the listener is
+  in, and it changes softly at the door.
+
+It covers every sound with a place, those of `play_at` and of ambient emitters
+too, also while they play. Music and sounds without a place stay as they are.
+How far a way around may be depends on the world: up to about 15 m to each side
+of the listener in 3D, and 1,600 pixels in 2D. Behind that, only the wall counts.
+
+A room's size doesn't say what its walls are made of. Where that matters, put a
+`SoundRoom` into its middle (*Add > Sound Room* in the editor):
+
+```json
+"Transform3D": { "position": [0.0, 1.4, 0.0] },
+"SoundRoom": { "size": [3.0, 2.8, 2.5], "echo": "Tiles", "snapshot": "bathroom" }
+```
+
+`echo` is `Walls` (measured, as without one), `None`, `Soft`, `Wood`, `Tiles`,
+`Stone`, `Metal`, `Hall` or `Cave`, and `amount` makes it louder or softer. The
+[snapshot](#snapshots) of that name is on while the listener is inside, for what
+the walls can't do: rain that is quieter indoors, music that is louder.
+
+A sound that shouldn't care, such as a voice on the radio, has `walls: 0.0` in its
+`d3::AudioSettings` or `d2::AudioSource`. For the whole game:
+
+```rust
+ctx.audio.set_walls(0.5); // muffle half as much; 0 turns it off
+ctx.audio.set_rooms(1.5); // echo louder; 0 turns it off
+```
+
+or `"walls": 0.5, "rooms": 1.5` in the [mixer file](#the-mixer-file).
+
+`ctx.audio.heard(playing)` says how a sound with a place arrives: its `volume`, how
+much of it the walls let `through`, up to which `low_pass_hz`, and its `pan`. A guard that
+listens can ask it, and so can a test: a headless game does all of this when it
+runs with `headless_frames(true)`.
+
+A frame looks at the walls for a few of the sounds only, and all of them share one
+search for the ways around. A hundred sounds in two rooms, with the listener
+walking and the door moving, took 0.08 ms in most frames and 0.5 ms in one of ten,
+measured in a development build; without walls it was 0.05 and 0.1 ms.
+
+In C and C++, `walls` is in the settings of a sound; the rest is set in the level and
+in the mixer file.
+
+The example `sound_rooms` (`cargo run --example sound_rooms --features physics3d`)
+has a wooden room, a bathroom, a cellar, a hall and a meadow to listen to.
 
 ## Mixer
 
@@ -246,7 +413,7 @@ order on the bus's mix before its volume:
 Values out of range are clamped. Changing settings is smooth. Adding,
 removing or reordering effects, or changing a delay's time, rebuilds the bus
 (and the buses under it); the sounds playing there carry on from where they
-were. A low-pass at 20 kHz changes nothing, which makes it the usual
+were, fades and music waiting for its beat too. A low-pass at 20 kHz changes nothing, which makes it the usual
 placeholder for a snapshot to lower. Every bus also runs two small effects
 of the engine's own, after its chain: the level meter that ducking listens
 to and the ducker.
@@ -361,7 +528,7 @@ rather than decoding the entire clip. Each playback opens a separate decoder;
 Kira performs buffered decoding on its worker thread. The returned `Sound`
 works with 2D playback, positional playback, buses, effects and looping.
 A file must remain available until playback ends. Streams are not hot
-reloaded. In a browser, which has neither files nor a decoder thread,
+reloaded, but each playback opens the file as it is then. In a browser, which has neither files nor a decoder thread,
 `load_stream` keeps the fetched (or source) bytes encoded and decodes them a
 packet at a time as they play (see [In a browser](#in-a-browser)).
 `try_load_stream` returns errors instead of panicking. With audio disabled,
@@ -370,10 +537,13 @@ creates tracks, decoder workers or an audio device.
 
 ## Loops, fades and speed
 
-A looping sound loops all of itself unless it has loop points: with
+A looping sound loops all of itself unless it has loop points, from
+[its file](#loop-points-in-the-file) or from code: with
 `set_loop(sound, start, end)` a playback plays from the beginning to `end`
 (`None`: the end of the sound), then goes back to `start`, so an intro plays
-once and the rest repeats without a seam. Playing sounds fade with
+once and the rest repeats without a seam. Points that make no loop (the end
+at or before the start, or the start past the end of the sound) are reported,
+and the whole sound loops instead. Playing sounds fade with
 `set_volume(playing, volume, seconds)` (1 is the volume it was played at)
 and `fade_out(playing, seconds)`, which stops it at the end; both are
 linear in amplitude, so a crossfade's two halves add up to the whole:
@@ -382,8 +552,8 @@ linear in amplitude, so a crossfade's two halves add up to the whole:
 <div>
 
 ```rust
-let theme = ctx.audio.load("theme.ogg");
-let night = ctx.audio.load("night.ogg");
+let theme = ctx.audio.load_sound("theme.ogg");
+let night = ctx.audio.load_sound("night.ogg");
 ctx.audio.set_loop(theme, 2.0, None); // two seconds of intro, then the rest loops
 let looping = SoundParams::default().with_looping(true);
 let day = ctx.audio.play_ex(theme, looping);
@@ -399,6 +569,75 @@ ctx.audio.set_volume(next, 1.0, 2.0);
 
 ```cpp
 {{#include ../../examples/cpp/guide.cpp:audio_loops}}
+```
+
+</div>
+</div>
+
+### Loop points in the file
+
+Whoever makes the music can put the loop into the file, and the game only
+asks for a looping playback:
+
+```rust
+let theme = ctx.audio.load_stream("theme.ogg"); // or load_sound
+ctx.audio.play_ex(theme, SoundParams::default().with_looping(true));
+```
+
+A file without points gets them from the [`import.json`](import.md#sounds)
+beside it, with its volume and the ends to cut off.
+
+`load_sound` and `load_stream` read the points as whole samples:
+
+| File | Where the points are |
+|---|---|
+| WAV | the first forward loop of the `smpl` chunk, as samplers and sound programs write it |
+| OGG Vorbis, FLAC | the tags `LOOPSTART` with `LOOPLENGTH` or `LOOPEND` (the first sample after the loop), as RPG Maker reads them. `LOOPSTART` alone loops to the end |
+
+- **Audacity**: set the selection toolbar to samples and select the loop, to
+  read its start and length. In Edit > Metadata, or Edit Metadata in the
+  export dialog, add the tags `LOOPSTART` and `LOOPLENGTH` with the two
+  numbers, and export as OGG Vorbis or FLAC.
+- **Reaper**: draw a region over the loop and render a WAV with its regions
+  included, which writes the region as a loop. Render only one region, as the
+  first one counts. For an OGG file, add the tags with a tag editor after
+  rendering.
+
+The points matter only for playbacks that loop. `sound_loop(sound)` returns
+them, and points set with `set_loop` are used instead of the file's. Save the
+file with other points while the game runs, and the next playback has them;
+`ponko package` keeps them. Points that make no loop are reported with the
+file's name, and the whole sound loops. MP3 files have none.
+
+## Seeking and panning
+
+A sound can start part-way in (`SoundParams::with_start`), and
+`seek(playing, seconds)` moves a playing one, with a short fade so neither
+clicks; `position(playing)` says how far in it is, `None` once it is over.
+Seeking past the end ends a one-shot; a looping sound wraps into its loop.
+`with_pan` and `set_pan(playing, pan, seconds)` place it between the speakers,
+from -1 (left) to 1 (right). All of it works for loaded and streamed sounds,
+on the desktop and in a browser; the layers of a [song](#music) keep to its
+beat and don't seek.
+
+<div class="lang-pair">
+<div>
+
+```rust
+let story = ctx.audio.load_stream("story.ogg");
+// Go on where the player stopped, a little to the left.
+let telling = ctx.audio.play_ex(story, SoundParams::default().with_start(12.5).with_pan(-0.5));
+ctx.audio.set_pan(telling, 0.5, 3.0); // walks across the stage
+if let Some(at) = ctx.audio.position(telling) {
+    ctx.audio.seek(telling, at + 10.0); // skip ten seconds
+}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:audio_pan_seek}}
 ```
 
 </div>
@@ -450,7 +689,7 @@ every layer, whatever the frame rate.
 
 ```rust
 # use ponko::audio::{Quantize, Song};
-let (pads, drums, sting) = (ctx.audio.load("pads.ogg"), ctx.audio.load("drums.ogg"), ctx.audio.load("sting.ogg"));
+let (pads, drums, sting) = (ctx.audio.load_sound("pads.ogg"), ctx.audio.load_sound("drums.ogg"), ctx.audio.load_sound("sting.ogg"));
 // The drums wait silent, in sync.
 ctx.audio.play_music(Song::new(pads).layer(drums, 0.0).tempo(120.0, 4), 0.0, Quantize::Now);
 // Combat starts: the drums come in on the next bar line, over half a second.
@@ -482,6 +721,13 @@ ctx.audio.set_music_speed(1.1, 4.0); // faster as the timer runs out
 
 ## Pausing sound with the game
 
+`ctx.time.pause()` holds the sounds that play, until `ctx.time.resume()`. Music
+goes on, and so do sounds started during the pause or in the frame it began: a
+menu is heard. A 3D sound goes on if its entity has `RealTime`. There is nothing
+to set up for it ([what a pause stops](sim-clock.md#what-a-pause-stops)).
+
+The same goes for a [state that pauses](states.md#a-stack-pause-over-play). A menu
+under which the clock goes on pauses buses instead.
 `pause_bus(bus, true)` holds every sound on a bus, and on the buses under
 it, where it is; `pause_bus(bus, false)` carries on from there, and sounds
 started meanwhile wait. Put the world's sounds on one bus and the menu's on
@@ -504,7 +750,7 @@ enum Mode { Playing, Paused }
 Game::new("game", 1280, 720)
     .state(Mode::Playing)
     .pause_audio_in(Mode::Paused, &["world", "music"])
-    .run(|_| {});
+    .run();
 # }
 ```
 
@@ -559,7 +805,7 @@ fn raise_chasers(ctx: &mut Ctx) {
 <div>
 
 ```rust
-let line = ctx.audio.load("line.ogg");
+let line = ctx.audio.load_sound("line.ogg");
 ctx.audio.set_voice_limit(48);
 let steps = ctx.audio.bus("footsteps");
 ctx.audio.set_bus_voice_limit(steps, Some(8));
@@ -682,6 +928,55 @@ average) are voices starting as emitters come into earshot.
 
 There are no C or C++ functions for ambient emitters yet.
 
+## When a sound ends
+
+`is_playing(playing)` is `true` until a sound is over: played to its end or
+stopped. `state(playing)` says more: `Playing`, `Virtual` (followed but not
+heard), `Waiting` (for a browser's first click) or `Ended`. To act on the end
+of sounds, read the event `SoundEnded { playing, sound, stopped }`; `stopped`
+is `false` for a sound that played to its end and `true` for one that was
+stopped, faded out or freed. It follows the sound's speed, pauses and time
+spent virtual, which a timer of your own would drift from. Dialogue lines, one after the other:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+use ponko::audio::SoundEnded;
+
+struct Dialogue {
+    lines: Vec<Sound>, // still to say
+    speaking: Playing,
+}
+
+fn next_line(ctx: &mut Ctx) {
+    let talk = ctx.world.resource_mut::<Dialogue>();
+    for over in ctx.events.read::<SoundEnded>() {
+        if over.playing == talk.speaking && !talk.lines.is_empty() {
+            talk.speaking = ctx.audio.play(talk.lines.remove(0));
+        }
+    }
+}
+# fn main() {}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:audio_dialogue}}
+```
+
+</div>
+</div>
+
+A headless run plays every sound for its length in silence, so a test can run
+a dialogue to its end. The event is sent at the start of the next frame (the
+next tick in a headless run). For a sound on an entity,
+`source.playing()` gives the handle. In C: `ponko_ctx_sound_state` and
+`ponko_ctx_sounds_ended`.
+
 ## Output devices
 
 The engine plays on the system's default output unless the game chooses
@@ -691,7 +986,10 @@ then on; save the id with the settings. When the device playing goes away
 (headphones unplugged, a USB headset off), the output opens again on the
 default device and every sound carries on from where it was, music on its
 beat; when a device the player chose comes back, sound goes back to it.
-Without any device, the engine tries again every two seconds.
+Without any device, also when the game started without one, the engine looks
+for one after two seconds, then less often (at most 16 seconds apart).
+Meanwhile one-shots end when they would have, and loops and music move on, so
+a device plugged in later plays only what should be heard now.
 `device_events()` says what happened this frame (`Lost(name)`, then
 `Switched(name)`), for a message to the player:
 
@@ -726,7 +1024,7 @@ for event in ctx.audio.device_events() {
 
 ## Testing the mix
 
-A headless run plays nothing, but `open_offline(sample_rate)` gives it an
+A headless run plays in silence, but `open_offline(sample_rate)` gives it an
 output that mixes into memory: `render_offline(seconds)` returns the next
 stretch of the mix as (left, right) frames, so a test can check what the
 game sounds like (that the music ducks under dialogue, that a layer comes
@@ -740,7 +1038,7 @@ devices.
 ```rust
 # use ponko::prelude::*;
 # fn main() {
-Game::new("t", 1, 1).run_headless(0, |ctx| {
+Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ctx.audio.open_offline(48_000);
     let tone: Vec<f32> = (0..48_000).map(|i| (i as f32 * 0.0576).sin() * 0.4).collect();
     let tone = ctx.audio.create(48_000, &tone);
@@ -797,10 +1095,11 @@ pressed a key. The engine opens its audio output at that first gesture, and
 `ctx.audio.unlocked()` becomes `true` when that output starts (on the desktop
 it is always `true`). Before the gesture:
 
-- Looping sounds (music, ambience) wait and start at the gesture, with the
-  volume, bus and effects they were given. Their handles work meanwhile:
-  `stop` cancels one, `set_effects` changes it.
-- One-shots are dropped: a click or a footstep heard seconds late would be
+- Looping sounds and music wait and start at the gesture. Their handles work
+  meanwhile: `stop` cancels one, `set_volume`, `set_speed`, `set_priority`
+  and `set_effects` change what it starts with, and a fade goes on from
+  where it is by then. `music_beat()` stays at 0 until the song starts.
+- One-shots and stingers are dropped: a click or a footstep heard seconds late would be
   out of place.
 
 So a game starts its music in setup as it does on the desktop. If the
@@ -814,6 +1113,27 @@ if !ctx.audio.unlocked() {
 }
 # }
 ```
+
+Sound and music pause while the page is hidden (another tab, a minimized
+window, a locked phone) and go on from the same place when it is shown, like
+the [rest of the game](web.md#a-hidden-page). A game whose sound should go on
+in the background, such as a music player, asks for it once:
+
+```rust
+# use ponko::prelude::*;
+# fn setup(ctx: &mut Ctx) {
+ctx.audio.set_play_while_hidden(true);
+# }
+```
+
+No systems run meanwhile, so what is playing plays on, but nothing new starts:
+loop the music. (From C, `ponko_ctx_audio_set_play_while_hidden`; C++
+`ctx.set_audio_play_while_hidden(true)`.)
+
+The browser can pause a page's sound by itself, for example for a phone call.
+The engine starts it again at the player's next click, tap or key press, and
+when the page is shown; `ctx.audio.unlocked()` is `false` until then, so the
+prompt above comes back too.
 
 Some WebKit builds on Linux can report zero output channels while the
 sound device list is still being detected. The engine logs that once and

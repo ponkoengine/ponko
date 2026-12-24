@@ -1,13 +1,13 @@
 //! [`Ctx`]: everything game code talks to each frame.
 #![deny(missing_docs)]
 
-use glam::{Mat4, Vec2};
-use ponko_ecs::{Commands, World};
+use glam::Vec2;
+use ponko_ecs::{Commands, Entity, World};
 
 use crate::assets;
 use crate::audio::Audio;
 use crate::camera::{Rect, RenderLayers};
-use crate::camera2d::Camera2D;
+use crate::camera2d::{Camera2D, Seen2D, View2D};
 use crate::color::Color;
 use crate::ecs::{Sprite, Transform2D};
 use crate::events::Events;
@@ -17,24 +17,13 @@ use crate::render::batch::SpriteInstance;
 use crate::render::batch::{FULL_UV, uv_region};
 use crate::render::{FrameStatus, Renderer, Screenshot};
 use crate::spatial::SpatialGrid;
+use crate::stand_in::Missing;
 use crate::text::Font;
-use crate::texture::Texture;
+use crate::texture::{Resized, Texture, inside};
 use crate::time::{FrameTiming, Time};
 use crate::ui::UiState;
 use serde_json::Value;
 use std::path::Path;
-
-/// Maps window pixels ((0, 0) top-left, y down) to wgpu clip space
-/// (x right, y up, both -1..1).
-pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
-    let size = size.max(Vec2::ONE);
-    Mat4::from_cols(
-        glam::vec4(2.0 / size.x, 0.0, 0.0, 0.0),
-        glam::vec4(0.0, -2.0 / size.y, 0.0, 0.0),
-        glam::vec4(0.0, 0.0, 1.0, 0.0),
-        glam::vec4(-1.0, 1.0, 0.0, 1.0),
-    )
-}
 
 /// What every system gets: the world and the engine's services. Systems are
 /// `fn(&mut Ctx)`.
@@ -53,6 +42,7 @@ pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
 /// | [`ui`](Self::ui) | [`Ui`](crate::ui::Ui): the retained widget tree and the immediate debug widgets. |
 /// | [`assets`](Self::assets) | [`Assets`](crate::assets::Assets): asset sources, data files, saving scenes and prefabs, hot reload. |
 /// | [`perf`](Self::perf) | [`Perf`](crate::perf::Perf): timings, the HUD, traces, profiling reports. |
+/// | [`settings`](Self::settings) | [`Settings`](crate::settings::Settings): the player's volume, language, text size, graphics and keys. |
 /// | [`storage`](Self::storage) | [`Storage`](crate::storage::Storage): the player's saves and settings, crash-safe, on the desktop and the web. |
 #[cfg_attr(
     feature = "3d",
@@ -81,8 +71,9 @@ pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
 /// - handles: [`free`](Self::free), [`is_live`](Self::is_live);
 /// - scenes and prefabs (the world, textures and sounds together):
 ///   [`load_scene`](Self::load_scene),
-///   [`load_scene_lockstep`](Self::load_scene_lockstep),
-///   [`spawn_prefab`](Self::spawn_prefab);
+///   [`save_scene`](Self::save_scene),
+///   [`spawn_prefab`](Self::spawn_prefab),
+///   [`save_prefab`](Self::save_prefab);
 /// - streaming and residency (the world, the GPU and the asset sources):
 ///   `stream_mesh`, `stream_texture`, `resident_mesh`, `resident_texture`,
 ///   their `try_` forms, `pin_resident_*`, `unpin_resident_*`,
@@ -93,7 +84,9 @@ pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
 ///   `asset_inventory`, `ecs_diagnostics`, `capabilities_json` and
 ///   [`control_addr`](Self::control_addr);
 /// - save slots (the world, the player's storage and the assets):
-///   [`load_world`](Self::load_world).
+///   [`save_world`](Self::save_world), [`load_world`](Self::load_world),
+///   [`save_world_in_background`](Self::save_world_in_background),
+///   [`save_world_by_region`](Self::save_world_by_region).
 ///
 /// Every other call is on its service: `ctx.input.mouse_down(..)`,
 /// `ctx.gfx.create_mesh(..)`, `ctx.audio.play_at(..)`.
@@ -110,7 +103,7 @@ pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
 /// let mut world = Game::new("Spin", 800, 600)
 ///     .fixed_hz(10)
 ///     .sim_system(spin)
-///     .run_headless(5, |ctx| {
+///     .run_headless_with(5, |ctx| {
 ///         ctx.world.spawn((ponko::d2::Transform::default(),));
 ///     });
 /// let rotation = world.query::<&ponko::d2::Transform>().iter().next().unwrap().rotation;
@@ -193,10 +186,15 @@ pub struct Ctx {
     /// [`Game::physics3d`](crate::game::Game::physics3d) (feature `physics3d`).
     #[cfg(feature = "physics3d")]
     pub physics3d: crate::d3::Physics,
-    /// Networking: the lockstep session (`ctx.net.lockstep`, which
-    /// `ctx.net.set_input(..)` and the other per-tick calls reach directly),
-    /// the message endpoint (`ctx.net.messages`), snapshot streams and
-    /// interest. Offline and empty unless the game was given a session with
+    /// What keeps rain and snow off around each camera.
+    #[cfg(feature = "physics3d")]
+    pub(crate) roofs: Vec<crate::roofs::Roofs>,
+    /// Networking: replication (`ctx.net.replication`), the lockstep session
+    /// (`ctx.net.lockstep`), the message endpoint (`ctx.net.messages`), and
+    /// where the connection is, whichever is used
+    /// ([`ctx.net.status()`](crate::net::Networking::status)). Offline and
+    /// empty unless the game was given a session with
+    /// [`Game::replication`](crate::game::Game::replication),
     /// [`Game::lockstep`](crate::game::Game::lockstep) or
     /// [`Game::messages`](crate::game::Game::messages).
     pub net: crate::net::Networking,
@@ -215,14 +213,61 @@ pub struct Ctx {
     /// }
     /// ```
     pub events: Events,
+    /// Lists for the loops over [`touches`](Self::touches).
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    pub(crate) spare_touches: crate::collision::SpareTouches,
+    /// Particle pools for `play_effect`, and lists for its systems.
+    pub(crate) effects: crate::particles::Effects,
+    /// Lists and prompts of what can be used (`interact`).
+    pub(crate) interact: crate::interact::Interact,
+    /// Who goes along a path, kept for its room.
+    pub(crate) followers: Vec<ponko_ecs::Entity>,
+    /// List for the entities whose `Lifetime` ends in a tick.
+    pub(crate) spare_expired: Vec<ponko_ecs::Entity>,
+    /// Steps that follow each other: cutscenes, boss phases, tutorials. See
+    /// [`Sequence`](crate::sequence::Sequence).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, boss: Entity) {
+    /// let roar = Sequence::new().sound("roar.ogg").wait(1.0).signal("fight");
+    /// ctx.sequences.play("boss", &roar);
+    /// # }
+    /// ```
+    pub sequences: crate::sequence::Sequences,
+    /// Whether the player is there, for `Game::pause_when_away`.
+    pub(crate) away: crate::away::Away,
+    /// List for the entities with tweens.
+    pub(crate) spare_tweening: Vec<ponko_ecs::Entity>,
     /// Seed for `random()`.
     pub(crate) seed: u64,
     /// Index of the running system, so systems get different random streams.
     pub(crate) system_index: usize,
+    /// The device the game is played as (`crate::device`).
+    pub(crate) played_as: Option<crate::device::PlayedAs>,
     /// No window or GPU (`Game::run_headless`): textures are size-only handles.
     pub(crate) headless: bool,
+    /// A headless run whose frames come at a rate of their own
+    /// (`Game::headless_frame_rate`), not one per tick.
+    pub(crate) own_frame_rate: bool,
     /// Crash reports for this run, when they are on (`Game::crash_reports`).
     pub(crate) crash: Option<crate::crash::Running>,
+    /// The player's problem reports, when they are on (`Game::problem_reports`).
+    pub(crate) problems: Option<Box<crate::problem_reports::Running>>,
+    /// What level objects become, by class (`Game::level_class`).
+    pub(crate) level_classes: crate::tilemap::classes::LevelClasses,
+    /// The maps of the entities that name one.
+    pub(crate) placed_maps: crate::tilemap::PlacedMaps,
+    #[cfg(feature = "3d")]
+    pub(crate) block_maps: crate::blocks::BlockMaps,
+    /// What [`on_exit`](Self::on_exit) runs when the game leaves a state.
+    pub(crate) exit_works: crate::state::ExitWorks,
+    /// The fade or wipe between two screens that runs.
+    pub(crate) wipes: crate::wipe::Wipes,
+    /// The shake that is laid over the cameras until the next frame.
+    pub(crate) shaken: Option<crate::camera::shake::Shaken>,
+    /// The screens of [`Game::state_screen`](crate::game::Game::state_screen) that are up.
+    pub(crate) screens_up: crate::state::ScreensUp,
     /// Where the control endpoint listens, if it's on.
     pub(crate) control_addr: Option<std::net::SocketAddr>,
     /// The control methods the game and its plugins added, and the
@@ -241,6 +286,19 @@ pub struct Ctx {
     /// `load_scene`, the editor or the control endpoint), where the editor
     /// saves back to.
     pub(crate) scene_file: Option<String>,
+    /// What was there right after that scene was loaded, in order: what else
+    /// there is, the game made. For tools, and empty in shipped games.
+    pub(crate) loaded: Vec<ponko_ecs::Entity>,
+    /// What a tool asked of the window.
+    pub(crate) live: crate::control::live::Live,
+    /// The reflected resources right after that scene was loaded.
+    pub(crate) scene_resources: serde_json::Map<String, serde_json::Value>,
+    /// From `Game::from_project`.
+    pub(crate) project: Option<Box<crate::project::RunningProject>>,
+    /// From `Game::project_settings`.
+    pub(crate) own_settings: Option<crate::game::OwnSettings>,
+    /// The look of the level that is on the screen.
+    pub(crate) look: crate::look::show::ShownLook,
     /// The editor's undo and redo history and Play snapshot, shared by the
     /// inspector and the control endpoint's `editor.*` methods so a person
     /// and an agent edit the same world the same way. Empty (no cost) until
@@ -255,6 +313,9 @@ pub struct Ctx {
     /// # }
     /// ```
     pub input: Input,
+    /// What is under the mouse in the world, what was clicked and what was
+    /// dragged: see [`pointer`](crate::pointer).
+    pub pointer: crate::pointer::Pointer,
     /// The frame and simulation clocks: see [`Time`].
     ///
     /// ```
@@ -357,7 +418,7 @@ pub struct Ctx {
     /// ```no_run
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) {
-    /// let hit = ctx.audio.load("hit.ogg");
+    /// let hit = ctx.audio.load_sound("hit.ogg");
     /// ctx.audio.play(hit);
     /// # }
     /// ```
@@ -400,12 +461,28 @@ pub struct Ctx {
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) {
     /// ctx.storage.write("settings.json", br#"{"volume":0.5}"#).expect("saved");
-    /// ctx.storage.save_world(&ctx.world, "slot1").expect("saved");
+    /// ctx.save_world("slot1").expect("saved");
     /// # }
     /// ```
     pub storage: crate::storage::Storage,
+    /// What the player chose: volume, language, text size, window, graphics
+    /// and keys, kept from one start to the next with
+    /// [`Game::player_settings`](crate::game::Game::player_settings).
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// ctx.settings.set_volume("music", 0.6);
+    /// ctx.settings.set_language("hr");
+    /// # }
+    /// ```
+    pub settings: crate::settings::Settings,
+    pub(crate) captions: crate::captions::Captions,
+    /// The options page, while it is open.
+    pub(crate) options: Option<Box<crate::options::Open>>,
 }
 
+/// # The game, its window and its chance
 impl Ctx {
     /// [`Ctx::new`] on the heap, for the game loops: a `Ctx` is tens of
     /// kilobytes, and a debug build copies it from frame to frame while it
@@ -415,32 +492,35 @@ impl Ctx {
         Box::new(Self::new(fixed_dt, window_size))
     }
 
-    /// A world with the engine's components reflected. Out of line: the
+    /// A world with the engine's components reflected, and the game's that
+    /// derive serde's traits. Out of line: the
     /// registrations' temporaries stay out of [`Ctx::new`]'s frame.
     #[inline(never)]
     fn engine_world() -> World {
         let mut world = World::new();
         crate::reflect::WorldReflect::reflect::<crate::d2::Transform>(&mut world);
-        crate::reflect::describe_transform2d(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::attach::Attached>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::scene::PrefabParts>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::level_memory::BelongsToLevel>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::scene::SceneRoot>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::net::Shared>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Children>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::EntityName>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::PrefabInstance>(&mut world);
-        let _ = crate::reflect::WorldReflect::describe_component(
-            &mut world,
-            "EntityName",
-            crate::reflect::ValueSchema::String,
-        );
-        let _ = crate::reflect::WorldReflect::describe_component(
-            &mut world,
-            "PrefabInstance",
-            crate::reflect::ValueSchema::object([("path", crate::reflect::ValueSchema::String)]),
-        );
+        crate::reflect::WorldReflect::reflect::<crate::smooth::SmoothMotion>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::time::RealTime>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::tween::Tweens>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::moving_platform::MovingPlatform>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::path::Path>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::path::PathFollower>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::hierarchy::Hidden>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::hierarchy::Disabled>(&mut world);
         #[cfg(feature = "3d")]
         crate::reflect::WorldReflect::reflect::<crate::d3::Transform>(&mut world);
         #[cfg(feature = "3d")]
         crate::reflect::reflect_model(&mut world);
+        #[cfg(feature = "3d")]
+        crate::reflect::reflect_water(&mut world);
         #[cfg(feature = "3d")]
         {
             crate::reflect::WorldReflect::reflect::<crate::d3::PointLight>(&mut world);
@@ -450,21 +530,41 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::render::LodHysteresis>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::render::LodFadeTime>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::render::ShadowOnly>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::render::Unbaked>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::anim::SkinOf>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::anim::AttachToJoint>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::attach::Attached3D>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::HeldItem>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::three::held_item::HeldLayers>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::TerrainFile>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::three::ScatterFile>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::blocks::BlockMap>(&mut world);
+            crate::reflect::WorldReflect::reflect_resource::<crate::roads::RoadNetwork>(&mut world);
         }
+        #[cfg(feature = "3d")]
+        {
+            world.on_add::<crate::anim::CharacterAnimator>(crate::three::character::dress);
+            crate::reflect::reflect_character(&mut world);
+        }
+        #[cfg(feature = "physics3d")]
+        world.on_remove::<crate::d3::Ragdoll>(crate::physics3d_impl::ragdoll_leaving);
         crate::reflect::WorldReflect::reflect::<RenderLayers>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::camera::CameraTarget>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::storage::SaveRegion>(&mut world);
-        let _ = crate::reflect::WorldReflect::describe_component(
-            &mut world,
-            "SaveRegion",
-            crate::reflect::ValueSchema::Unsigned,
-        );
+        crate::reflect::WorldReflect::reflect::<crate::tilemap::FromLevel>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::interact::Usable>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::interact::Uses>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::audio::SoundRoom>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::pointer::Clickable>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::pointer::Draggable>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::timers::Lifetime>(&mut world);
         crate::reflect::reflect_sprite(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::sprite_slice::SpriteSlice>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::backdrop::Backdrop>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::sprite_mask::SpriteMask>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::sprite_mask::MaskedBy>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::tilemap::Parallax>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::tilemap::TileMapFile>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::PointLight2D>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::SpotLight2D>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::DirectionalLight2D>(&mut world);
@@ -473,7 +573,53 @@ impl Ctx {
         #[cfg(feature = "3d")]
         crate::reflect::reflect_particle_emitter3d(&mut world);
         crate::reflect::reflect_animation(&mut world);
+        world.on_add::<crate::sheet::SpriteAnimator>(crate::sheet::dress);
+        crate::reflect::reflect_sprite_material(&mut world);
+        crate::reflect::WorldReflect::reflect_resource::<crate::look::LevelLook>(&mut world);
+        #[cfg(feature = "3d")]
+        {
+            use crate::camera::rigs3d::{FirstPersonCamera, OrbitCamera, ThirdPersonCamera};
+            crate::reflect::WorldReflect::reflect_resource::<OrbitCamera>(&mut world);
+            crate::reflect::WorldReflect::reflect_resource::<FirstPersonCamera>(&mut world);
+            crate::reflect::WorldReflect::reflect_resource::<ThirdPersonCamera>(&mut world);
+        }
+        crate::reflect::WorldReflect::reflect::<crate::fog::Sight>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::fog::Team>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::fog::HiddenInFog>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::fog::RememberedInFog>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::fog::Remembered>(&mut world);
+        crate::reflect::WorldReflect::reflect_resource::<crate::fog::FogOfWar>(&mut world);
+        world.snapshot_resource::<crate::fog::FogOfWar>();
         crate::reflect::reflect_skeleton2d(&mut world);
+        crate::reflect::reflect_audio_source2d(&mut world);
+        crate::reflect::reflect_text2d(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::d2::NavAgent>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::ai::Brain>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::ai::Blackboard>(&mut world);
+        #[cfg(feature = "3d")]
+        {
+            crate::reflect::reflect_audio_source3d(&mut world);
+            crate::reflect::reflect_text3d(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionProbe>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionRefresh>(&mut world);
+        }
+        #[cfg(feature = "navmesh")]
+        {
+            crate::reflect::WorldReflect::reflect::<crate::d3::NavAgent>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::d3::NavObstacle>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::d3::NavLink>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::nav::NavArea>(&mut world);
+            crate::nav3d::keep_in_snapshots(&mut world);
+        }
+        #[cfg(feature = "physics")]
+        crate::physics::reflect(&mut world);
+        #[cfg(feature = "physics3d")]
+        crate::physics3d_impl::reflect(&mut world);
+        crate::reflect::reflect_derived(&mut world);
+        world.snapshot_resource::<crate::timers::TimerClock>();
+        crate::hierarchy::keep_in_snapshots(&mut world);
+        #[cfg(feature = "3d")]
+        world.snapshot_resource::<crate::three::GroundVersions>();
         world
     }
 
@@ -489,18 +635,24 @@ impl Ctx {
             asset_sources.clone(),
             watcher.clone(),
             world.resource::<crate::reflect::TextureNames>().clone(),
+            world.resource::<crate::reflect::SpriteMaterialNames>().clone(),
+            world.resource::<crate::import::ClipFiles>().clone(),
+            world.resource::<crate::reflect::FontNames>().clone(),
             #[cfg(feature = "3d")]
-            world.resource::<crate::reflect::MeshNames>().clone(),
-            #[cfg(feature = "3d")]
-            world.resource::<crate::reflect::MaterialNames>().clone(),
+            (
+                world.resource::<crate::reflect::MeshNames>().clone(),
+                world.resource::<crate::reflect::MaterialNames>().clone(),
+            ),
         );
         #[allow(unused_mut, clippy::let_and_return)]
         let mut ctx = Self {
             #[cfg(all(feature = "bench-internals", feature = "window", not(target_arch = "wasm32")))]
             bench_minimize: None,
             audio: Audio {
+                imports: gfx.imports.clone(),
                 asset_sources: asset_sources.clone(),
                 watcher: watcher.clone(),
+                names: world.resource::<crate::reflect::SoundNames>().clone(),
                 ..Default::default()
             },
             gfx,
@@ -516,12 +668,34 @@ impl Ctx {
             physics: crate::d2::Physics::default(),
             #[cfg(feature = "physics3d")]
             physics3d: crate::d3::Physics::default(),
+            #[cfg(feature = "physics3d")]
+            roofs: Vec::new(),
             net: crate::net::Networking::default(),
             events: Events::default(),
+            #[cfg(any(feature = "physics", feature = "physics3d"))]
+            spare_touches: Default::default(),
+            effects: Default::default(),
+            interact: Default::default(),
+            followers: Vec::new(),
+            spare_expired: Vec::new(),
+            sequences: Default::default(),
+            away: Default::default(),
+            spare_tweening: Vec::new(),
             seed: crate::random::DEFAULT_SEED,
             system_index: 0,
+            played_as: None,
             headless: false,
+            own_frame_rate: false,
             crash: None,
+            problems: None,
+            level_classes: Default::default(),
+            placed_maps: Default::default(),
+            #[cfg(feature = "3d")]
+            block_maps: Default::default(),
+            exit_works: Default::default(),
+            wipes: Default::default(),
+            shaken: None,
+            screens_up: Default::default(),
             control_addr: None,
             extensions: crate::control::GameExtensions::default(),
             console: crate::console::Console::default(),
@@ -529,8 +703,15 @@ impl Ctx {
             in_setup: false,
             scene_loads: 0,
             scene_file: None,
+            loaded: Vec::new(),
+            live: Default::default(),
+            scene_resources: serde_json::Map::new(),
+            project: None,
+            own_settings: None,
+            look: Default::default(),
             editor: crate::editor::Editor::default(),
             input: Input::new(),
+            pointer: Default::default(),
             gamepad_driver: Default::default(),
             time: Time::new(fixed_dt),
             window_size,
@@ -545,7 +726,11 @@ impl Ctx {
             perf: crate::perf::Perf::new(),
             debug: crate::debug::DebugDraw::default(),
             storage: crate::storage::Storage::default(),
+            settings: Default::default(),
+            captions: Default::default(),
+            options: None,
         };
+        ctx.gfx.ui_files.lend(&mut ctx.ui);
         ctx.window.set_logical_size(window_size);
         // On-screen controls are placed for the window from the start.
         ctx.input.touch.view = (Rect::new(0.0, 0.0, window_size.x, window_size.y), 1.0);
@@ -558,17 +743,62 @@ impl Ctx {
     /// [`Perf::gpu_timing_every`](crate::perf::Perf::gpu_timing_every)).
     pub(crate) fn gpu_timing_every(&self) -> u32 {
         #[cfg(feature = "3d")]
-        let autotune = self.scene3d.autotune.policy.is_some();
+        let autotune = self.scene3d.autotune.policy.is_some() || self.times_auto_quality();
         #[cfg(not(feature = "3d"))]
         let autotune = false;
         self.perf.gpu_timing_every(autotune)
     }
 
+    /// Engine side, at the end of a frame: once the GPU is lost, sends the
+    /// game its [`GpuLost`](crate::window::WindowEvent::GpuLost) event, which
+    /// the next frame's systems see.
+    pub(crate) fn notice_gpu_loss(&mut self) {
+        if self.gfx.gpu_lost.is_none()
+            && let Some(message) = self.gfx.renderer.as_ref().and_then(Renderer::gpu_lost)
+        {
+            self.gfx.gpu_lost = Some(message.clone());
+            self.events.send(crate::window::WindowEvent::GpuLost(message));
+        }
+    }
+
+    /// Engine side, after a frame's systems: the error the run ends with if
+    /// the GPU is lost and these systems have been told.
+    pub(crate) fn gpu_loss_error(&self) -> Option<crate::error::Error> {
+        let why = self.gfx.gpu_lost.as_deref()?;
+        Some(crate::error::Error::new(crate::error::ErrorKind::GpuLost, why))
+    }
+
+    /// Whether frames are drawn: in a window, or without one
+    /// ([`Game::draw_offscreen`](crate::game::Game::draw_offscreen)).
+    pub(crate) fn draws_frames(&self) -> bool {
+        !self.headless || self.gfx.renderer.is_some()
+    }
+
     /// Engine side: draw everything queued this frame, then reset the queue.
     pub(crate) fn render_frame(&mut self) -> FrameStatus {
+        let fog = crate::fog::show(self);
+        let status = crate::fog::without_hidden(self, Self::render_seen_frame);
+        if fog {
+            crate::fog::shown(self);
+        }
+        status
+    }
+
+    fn render_seen_frame(&mut self) -> FrameStatus {
         crate::crash::note_frame(self);
+        crate::problem_reports::follow(self);
+        crate::interact::show_prompts(self);
+        crate::ui::follow_world(self, false);
         self.draw_retained_ui();
-        let capture = !self.gfx.screenshots.is_empty();
+        self.cover_the_rest();
+        self.draw_wipe();
+        let capture = !self.gfx.screenshots.is_empty() || self.problems.as_ref().is_some_and(|p| p.wants_picture());
+        #[cfg(feature = "window")]
+        if let Some(renderer) = self.gfx.renderer.as_mut() {
+            renderer.want_picture(self.storage.picture_wanted());
+        }
+        #[cfg(feature = "3d")]
+        self.follow_auto_quality();
         #[cfg(feature = "3d")]
         if self.scene3d.autotune.policy.is_some() || self.gfx.autotune.is_some() {
             let sample = self.gfx.renderer.as_ref().and_then(Renderer::quality_sample);
@@ -578,7 +808,7 @@ impl Ctx {
         if let Some(renderer) = self.gfx.renderer.as_mut() {
             renderer.set_gpu_timing_every(every);
             #[cfg(all(feature = "3d", feature = "window"))]
-            renderer.follow_window_render_scale(&self.window);
+            renderer.follow_window_render_scale(|backing| self.window.render_scale_cap(backing));
         }
         self.follow_msaa();
         #[cfg(feature = "3d")]
@@ -590,6 +820,12 @@ impl Ctx {
         {
             // Spawned or moved since the frame began: drawn in place.
             crate::three::follow_terrain_files(self);
+            crate::three::follow_scatters(self);
+            crate::three::draw_terrain_files(self);
+            crate::three::grass::draw(self);
+            crate::three::draw_scatters(self);
+            #[cfg(feature = "3d")]
+            crate::blocks::follow(self);
             self.prepare_3d();
         }
         if self.gfx.renderer.is_some() {
@@ -606,10 +842,12 @@ impl Ctx {
                 panels,
                 self.gfx.clear_color,
                 self.camera.view_proj(),
-                screen_projection(self.window_size),
+                crate::render::screen_projection(self.window_size),
                 capture,
                 &self.gfx.lights2d,
                 &self.gfx.cameras2d,
+                (&self.gfx.post2d, self.time.elapsed() as f32),
+                &self.gfx.masks,
             ),
             None => FrameStatus::Skipped,
         };
@@ -632,7 +870,10 @@ impl Ctx {
         if status.drew()
             && let Some(renderer) = &mut self.gfx.renderer
         {
-            renderer.log_window_render_sizes(&self.window);
+            renderer.log_window_render_sizes(
+                self.window.render_monitor_native_size(),
+                self.window.settings().cap_3d_to_native_pixels,
+            );
         }
         if self.gfx.renderer.is_some() && status.drew() {
             self.perf.push_render_frame(self.time.frame());
@@ -650,7 +891,13 @@ impl Ctx {
         }
         self.gfx.draw_list.clear();
         self.gfx.ui_list.clear();
+        self.gfx.masks.clear();
+        #[cfg(feature = "window")]
+        self.follow_picture(false);
         if let Some(shot) = self.gfx.renderer.as_mut().and_then(Renderer::take_screenshot) {
+            if let Some(problems) = &mut self.problems {
+                problems.picture(&shot);
+            }
             for req in self.gfx.screenshots.drain(..) {
                 let result = match req.claimed {
                     Some(claimed) => save_claimed_png(claimed, &shot, req.max_size),
@@ -662,13 +909,47 @@ impl Ctx {
                     }
                     None => {
                         if let Err(e) = result {
-                            eprintln!("ponko: {e}");
+                            ponko_base::say!(Warn, "{e}");
                         }
                     }
                 }
             }
         }
         status
+    }
+
+    /// Hands the picture of a save from the GPU to the storage, once it is
+    /// there; with `wait`, waits for it.
+    #[cfg(feature = "window")]
+    fn follow_picture(&mut self, wait: bool) {
+        let Some(renderer) = self.gfx.renderer.as_mut() else {
+            return;
+        };
+        if renderer.picture_recorded() {
+            self.storage.picture_taken();
+        }
+        if let Some(shot) = renderer.take_picture(wait) {
+            self.storage.keep_picture(shot);
+        }
+    }
+
+    /// What must be on the disk before the program may end: the player's
+    /// settings, and the picture of a save made in the last frame.
+    pub(crate) fn before_leaving(&mut self) {
+        self.save_settings();
+        #[cfg(feature = "window")]
+        if self.gfx.renderer.is_some() && self.gpu_loss_error().is_none() {
+            // "Save and quit": the frame that ends the game isn't drawn.
+            if self.storage.picture_wanted() {
+                self.render_frame();
+            }
+            self.follow_picture(true);
+        }
+    }
+
+    /// The version that saves get, for the list of slots.
+    pub(crate) fn follow_save_version(&mut self) {
+        self.storage.game_version = crate::reflect::game_version(&self.world).unwrap_or(0);
     }
 
     // ------------------------------------------------- engine steps of a frame
@@ -686,17 +967,27 @@ impl Ctx {
     /// streaming and residency step, and moves mixer snapshot fades along. Windowed and headless loops both run it.
     pub(crate) fn frame_prepare_services(&mut self, now: web_time::Instant) {
         self.follow_window_size();
+        self.follow_save_version();
         self.reload_changed_assets(now);
         self.pump_asset_groups();
         self.pump_streaming();
+        crate::problem_reports::open_wanted(self);
+        self.hold_sounds();
         self.audio.advance_mixer(self.time.frame_dt());
+        for ended in self.audio.backend.ended.drain(..) {
+            self.events.send(ended);
+        }
+        crate::tilemap::follow_maps(self);
         // Tiles for entities naming a terrain file, wherever they came from.
         #[cfg(feature = "3d")]
-        crate::three::follow_terrain_files(self);
+        {
+            crate::three::follow_terrain_files(self);
+            crate::three::follow_scatters(self);
+        }
     }
 
     /// The 3D frame takes the sample count in `scene3d.post.msaa`, when the
-    /// GPU can (see `Renderer::follow_msaa`), the anisotropic filtering and
+    /// GPU can (see `Renderer::follow_msaa`), the anisotropic filtering there and
     /// the vsync the game set (in setup, before the window had a renderer). Runs after each setup callback,
     /// so a count set there applies before a later one builds 3D state and
     /// before the first frame, and at every frame.
@@ -704,12 +995,12 @@ impl Ctx {
         #[cfg(all(feature = "3d", feature = "window"))]
         if let Some(renderer) = self.gfx.renderer.as_mut() {
             renderer.follow_msaa(self.scene3d.post.msaa);
-            renderer.follow_anisotropy(self.gfx.anisotropy);
+            renderer.follow_anisotropy(self.scene3d.post.anisotropy_level() as u16);
         }
         #[cfg(feature = "window")]
         if let Some(renderer) = self.gfx.renderer.as_mut() {
             renderer.set_vsync(self.gfx.vsync, self.gfx.adaptive_vsync);
-            renderer.set_present_rate(self.gfx.present_rate);
+            renderer.set_present_rate(self.gfx.frame_limit);
         }
     }
 
@@ -725,21 +1016,65 @@ impl Ctx {
         let lights = &mut self.gfx.lights2d;
         let views =
             std::iter::once(self.camera.visible_rect()).chain(self.views2d.iter().map(|v| v.camera.visible_rect()));
-        lights.frame.collect(&mut self.world, views, lights.ambient);
+        lights
+            .frame
+            .collect(&mut self.world, views, lights.ambient, crate::light2d::map_shadows);
     }
 
     /// This frame's 2D cameras for the renderer: none while the main camera
     /// alone draws the whole window on every layer (the frame is drawn as
     /// it always was), else the main one and every view.
     fn collect_cameras2d(&mut self) {
-        use crate::camera::views::Camera2DFrame;
         let cameras = &mut self.gfx.cameras2d;
         cameras.clear();
-        if self.views2d.is_empty() && self.camera.rect.is_full() && self.camera.layers == RenderLayers::ALL {
+        if self.views2d.is_empty() && self.camera.window_part().is_full() && self.camera.layers == RenderLayers::ALL {
             return;
         }
-        cameras.push(Camera2DFrame::of(&self.camera, None));
-        cameras.extend(self.views2d.iter().map(|v| Camera2DFrame::of(&v.camera, v.clear)));
+        cameras.push(self.camera.frame(None));
+        cameras.extend(self.views2d.iter().map(|v| v.camera.frame(v.clear)));
+    }
+
+    /// Bars over what isn't the picture of a game that has them: over the world
+    /// and under the UI.
+    fn cover_the_rest(&mut self) {
+        let (Some(color), Some(picture)) = (self.camera.bars, self.camera.picture()) else {
+            return;
+        };
+        let (window, white) = (self.window_size, self.gfx.white_texture().id);
+        let (min, max) = (picture.min, picture.max);
+        let list = &mut self.gfx.ui_list;
+        list.set_clip(None);
+        for bar in [
+            Rect::new(0.0, 0.0, window.x, min.y),
+            Rect::new(0.0, max.y, window.x, window.y - max.y),
+            Rect::new(0.0, min.y, min.x, max.y - min.y),
+            Rect::new(max.x, min.y, window.x - max.x, max.y - min.y),
+        ] {
+            if bar.size().min_element() > 0.0 {
+                let quad = crate::render::batch::SpriteInstance::new(
+                    bar.min.into(),
+                    bar.size().into(),
+                    [0.0; 2],
+                    0.0,
+                    color.to_rgba8(),
+                );
+                list.push(white, f32::MIN, quad);
+            }
+        }
+    }
+
+    /// The 2D camera `index` (0 is the main one), and what to push sprites
+    /// for it alone with ([`DrawList::set_views`]). A camera without others
+    /// isn't told apart: its sprites are for every view.
+    ///
+    /// [`DrawList::set_views`]: crate::render::batch::DrawList::set_views
+    pub(crate) fn view2d(&self, index: usize) -> Option<(u32, crate::camera2d::Camera2D)> {
+        use crate::render::batch::{ALL_VIEWS, view_bit};
+        match index {
+            0 if self.views2d.is_empty() => Some((ALL_VIEWS, self.camera)),
+            0 => Some((view_bit(0), self.camera)),
+            _ => self.views2d.get(index - 1).map(|v| (view_bit(index), v.camera)),
+        }
     }
 
     /// Tells every camera the window's size (each takes its part of it
@@ -748,9 +1083,11 @@ impl Ctx {
     /// size, so views added with a camera made elsewhere know it too.
     pub(crate) fn place_cameras(&mut self) {
         let window = self.window_size;
-        self.camera.place(window);
+        let density = self.gfx.scale_factor;
+        self.camera.place(window, density);
         for view in &mut self.views2d {
-            view.camera.place(window);
+            view.camera.bars = self.camera.bars;
+            view.camera.place(window, density);
         }
         #[cfg(feature = "3d")]
         {
@@ -767,20 +1104,57 @@ impl Ctx {
     /// never update the UI.
     #[inline]
     pub(crate) fn frame_begin_services(&mut self) {
+        crate::camera::shake::take_off(self);
         self.update_retained_ui();
+        self.follow_menus();
         // What a system feeds from now on reaches the UI between systems.
         self.input.mark_ui_seen();
         self.update_touch_controls();
+        self.check_device(self.time.frame_dt());
+        // After the UI, which goes first.
+        self.update_pointer();
+    }
+
+    /// Sounds stop with the game's pause. A headless run has no pause: its
+    /// ticks go on.
+    fn hold_sounds(&mut self) {
+        let paused = self.time.paused_by_state() || (self.time.is_paused() && !self.headless);
+        let world = &mut self.world;
+        self.audio.follow_pause(paused, || {
+            #[cfg(feature = "3d")]
+            return world
+                .query::<(&crate::d3::AudioSource, &crate::time::RealTime)>()
+                .iter()
+                .filter_map(|(source, _)| source.playing())
+                .collect();
+            #[cfg(not(feature = "3d"))]
+            {
+                let _ = world;
+                Vec::new()
+            }
+        });
+    }
+
+    /// Engine side: the mouse is free while something on the screen is there
+    /// for it.
+    pub(crate) fn follow_menus(&mut self) {
+        self.input.set_menu_open(self.ui.has_menu());
     }
 
     /// Engine side: start a new frame with fresh timing.
     pub(crate) fn begin_frame(&mut self, timing: FrameTiming) {
+        crate::crash::carried_on(self);
         self.time.begin_frame(timing);
         self.poll_gamepads(timing.seconds as f32);
         self.input.begin_frame(self.time.elapsed());
+        self.wipe_begin_frame();
+        self.input.set_steps(self.time.frame_dt(), self.time.fixed_dt());
         // Each camera's part of the window, for this frame's conversions
         // (headless frames too).
         self.place_cameras();
+        self.fade_look(self.time.game_dt());
+        #[cfg(feature = "3d")]
+        self.follow_bake();
         self.events.begin_frame(self.time.frame(), self.time.sim_tick());
         self.gfx.frame = self.time.frame();
         #[cfg(feature = "3d")]
@@ -788,11 +1162,11 @@ impl Ctx {
         // Path batches' clocks: the frame's systems read their instances
         // where this frame draws them.
         #[cfg(feature = "3d")]
-        self.gfx.advance_instance_paths(f64::from(self.time.frame_dt()));
+        self.gfx.advance_instance_paths(f64::from(self.time.game_dt()));
         self.gfx.asset_ledger.now = self.time.frame();
         self.audio.ledger.now = self.time.frame();
         self.audio.forget_started();
-        self.gfx.text.begin_frame();
+        self.gfx.begin_text_frame();
         self.ui.immediate.begin_frame();
         self.debug.begin_frame(self.time.elapsed());
         #[cfg(feature = "3d")]
@@ -816,16 +1190,16 @@ impl Ctx {
     /// ```
     /// use ponko::prelude::*;
     /// let world = Game::new("t", 1, 1)
-    ///     .sim_system(|ctx| {
+    ///     .sim_system(|ctx: &mut Ctx| {
     ///         if ctx.time.sim_tick() == 3 {
     ///             ctx.quit();
     ///         }
     ///     })
-    ///     .sim_system(|ctx| {
+    ///     .sim_system(|ctx: &mut Ctx| {
     ///         let quit = ctx.quit_requested();
     ///         ctx.world.resource_mut::<Vec<bool>>().push(quit);
     ///     })
-    ///     .run_headless(10, |ctx| ctx.world.insert_resource(Vec::<bool>::new()));
+    ///     .run_headless_with(10, |ctx| ctx.world.insert_resource(Vec::<bool>::new()));
     /// assert_eq!(*world.resource::<Vec<bool>>(), [false, false, false, true], "and no tick after it");
     /// ```
     #[must_use]
@@ -858,7 +1232,7 @@ impl Ctx {
     ///     assert_eq!(d.systems[0].phase, "AfterPhysics");
     ///     println!("{}", serde_json::to_string_pretty(&d).unwrap());
     /// }
-    /// Game::new("t", 1, 1).sim_system(report).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).sim_system(report).run_headless_with(1, |ctx| {
     ///     ctx.world.spawn_batch([(Pos(0.0),), (Pos(1.0),)]);
     /// });
     /// ```
@@ -872,7 +1246,7 @@ impl Ctx {
     /// ```
     /// # use ponko::prelude::*;
     /// let mut addr = None;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| addr = ctx.control_addr());
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| addr = ctx.control_addr());
     /// assert_eq!(addr, None); // off unless enabled
     /// ```
     pub fn control_addr(&self) -> Option<std::net::SocketAddr> {
@@ -888,7 +1262,7 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let report: serde_json::Value = serde_json::from_str(&ctx.capabilities_json()).unwrap();
     ///     assert_eq!(report["mode"], "headless");
     /// });
@@ -911,12 +1285,35 @@ impl Ctx {
         self.time.take_pending_steps()
     }
 
-    pub(crate) fn advance_tick(&mut self) {
-        self.time.advance_tick();
-        self.events.set_tick(self.time.sim_tick());
+    /// Puts the simulation clock at `tick`, for every service that counts
+    /// ticks.
+    pub(crate) fn set_sim_tick(&mut self, tick: u64) {
+        self.time.set_sim_tick(tick);
+        self.time.set_held_ticks(crate::timers::held_ticks(&self.world));
+        self.events.set_tick(tick);
         // Residency tells ticks apart by this (it is also set before each
         // system), so loads between ticks see the new one.
-        self.gfx.sim_tick = self.time.sim_tick();
+        self.gfx.sim_tick = tick;
+        self.storage.beside.sim_tick = Some(tick);
+    }
+
+    /// The clock goes on from a loaded save's `tick`. What the game was
+    /// doing meanwhile goes on too: unread events keep their age, and an
+    /// input scenario or a recording its place. A session keeps its clock.
+    pub(crate) fn resume_sim_tick(&mut self, tick: u64) {
+        if self.net.replication.is_active() || self.net.rollback.is_some() || self.net.advancing {
+            return;
+        }
+        let now = self.time.sim_tick();
+        self.events.clock_moved(now, tick);
+        self.input.clock_moved(now, tick);
+        self.set_sim_tick(tick);
+    }
+
+    pub(crate) fn advance_tick(&mut self) {
+        self.time.advance_tick();
+        crate::timers::tick_ran(&mut self.world);
+        self.set_sim_tick(self.time.sim_tick());
         self.debug.end_tick();
         self.audio.forget_started();
     }
@@ -925,9 +1322,23 @@ impl Ctx {
         self.time.set_sim_steps(steps);
     }
 
+    /// Tick `tick`'s systems have run: what input comes now is the next one's.
+    pub(crate) fn end_tick_input(&mut self, tick: u64) {
+        self.input.recording_tick_ends(tick);
+        self.input.end_tick();
+        self.pointer.end_tick();
+    }
+
     pub(crate) fn set_in_sim(&mut self, in_sim: bool) {
         self.time.set_in_sim(in_sim);
         self.debug.set_in_sim(in_sim);
+        let reader = match in_sim {
+            false => crate::input::since::Reader::Frame,
+            true if self.net.is_resimulating() => crate::input::since::Reader::Again,
+            true => crate::input::since::Reader::Tick,
+        };
+        self.input.set_reader(reader);
+        self.pointer.set_reader(reader);
     }
 
     /// Random numbers for this system and tick: `ctx.random().of(entity)`
@@ -947,7 +1358,7 @@ impl Ctx {
     /// }
     ///
     /// let run = || {
-    ///     let mut w = Game::new("t", 1, 1).sim_system(jitter).run_headless(100, |ctx| {
+    ///     let mut w = Game::new("t", 1, 1).sim_system(jitter).run_headless_with(100, |ctx| {
     ///         ctx.world.spawn_batch((0..1000).map(|_| (Pos(0.0),)));
     ///     });
     ///     w.query::<&Pos>().iter().map(|p| p.0).sum::<f32>()
@@ -964,6 +1375,10 @@ impl Ctx {
     }
 
     pub(crate) fn set_in_setup(&mut self, in_setup: bool) {
+        if self.in_setup && !in_setup {
+            // Setup may still have renamed one (`reflect_as`).
+            crate::reflect::report_clashes(&self.world);
+        }
         self.in_setup = in_setup;
     }
 
@@ -983,33 +1398,90 @@ impl Ctx {
         self.perf.entities = self.world.len();
     }
 
-    /// Queues every `(Transform2D, Sprite)` entity for drawing.
+    /// Notes what the 2D cameras see now: the drawing systems leave out what
+    /// is outside all of it.
+    pub(crate) fn note_seen2d(&mut self) {
+        // A view the game added this frame doesn't know the window yet.
+        self.place_cameras();
+        let cameras = std::iter::once(&self.camera).chain(self.views2d.iter().map(|v| &v.camera));
+        self.gfx.seen2d.note(cameras);
+    }
+
+    /// The layers of sprites without any of their own: the default one, or
+    /// what the game left set ([`Graphics::set_layers`]).
+    fn plain_layers(&self) -> u32 {
+        self.gfx.draw_list.layers() | RenderLayers::DEFAULT.0
+    }
+
+    /// Queues every `(Transform2D, Sprite)` entity that a camera sees.
     pub(crate) fn draw_world_sprites(&mut self) {
-        use crate::sprite_material::{BlendMode, SpriteMaterial};
-        use ponko_ecs::Without;
-        let draw_list = &mut self.gfx.draw_list;
+        self.follow_masks();
+        self.note_seen2d();
+        let seen = (&self.gfx.seen2d, self.plain_layers());
+        let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
         // Plain sprites first, on the same path as before blend modes and
         // materials existed; then the (usually few) sprites with either.
-        let mut query = self.world.query::<(&Transform2D, &Sprite)>().filter::<(
-            Without<BlendMode>,
-            Without<SpriteMaterial>,
-            Without<RenderLayers>,
-        )>();
+        let mut query = self
+            .world
+            .query::<(Entity, &Transform2D, &Sprite)>()
+            .filter::<PlainSprite>();
         let n = query.count();
+        // The order in memory changes as others despawn, as the spatial grid
+        // sorts and as components come and go; what covers what doesn't.
+        draw_list.start_group();
+        let first = draw_list.len();
         if n < SPRITES_PARALLEL_MIN {
-            query.for_each(|(t, s)| draw_list.push(s.texture.id, s.z, sprite_instance(t, s)));
+            query.for_each(|(e, t, s)| {
+                if let Some(sprite) = seen_instance(resized, seen, t, s) {
+                    draw_list.push(s.texture.id, s.z, sprite);
+                    draw_list.one_each(&[e]);
+                }
+            });
         } else {
+            query.entity_runs(|run| draw_list.one_each(run));
             // SAFETY: `par_for_each_indexed` visits each of the query's `n`
             // entities exactly once, with indices `0..n`.
             unsafe {
                 draw_list.extend(n, |slots| {
-                    query.par_for_each_indexed(|i, (t, s)| slots.write(i, s.texture.id, s.z, sprite_instance(t, s)));
+                    query.par_for_each_indexed(|i, (_, t, s)| match seen_instance(resized, seen, t, s) {
+                        Some(sprite) => slots.write(i, s.texture.id, s.z, sprite),
+                        None => slots.leave_out(i),
+                    });
                 });
             }
         }
+        drop(query);
+        self.stand_with_roots::<PlainSprite>(first);
         self.draw_styled_sprites();
         self.draw_layered_sprites();
+        self.draw_parallax_sprites();
+        self.draw_sliced_sprites();
+        self.gfx.draw_list.end_group();
         crate::skeleton2d::draw_skeletons(self);
+    }
+
+    /// Has those of the sprites that `F` finds, pushed from `first` on, that
+    /// hang from another entity stand where that one stands: at depths sorted
+    /// by y, a hat goes with its head.
+    fn stand_with_roots<F: ponko_ecs::QueryFilter>(&mut self, first: usize) {
+        use crate::hierarchy::WorldHierarchy as _;
+        if !self.gfx.draw_list.sorts_any_y() {
+            return;
+        }
+        let seen = (&self.gfx.seen2d, self.plain_layers());
+        let (world, resized) = (&self.world, &self.gfx.resized);
+        let list = &mut self.gfx.draw_list;
+        let mut at = first;
+        let sprites = world.query_ref::<(Entity, &Transform2D, &Sprite)>().filter::<F>();
+        sprites.for_each(|(e, t, s)| {
+            if seen_instance(resized, seen, t, s).is_none() {
+                return;
+            }
+            if world.parent(e).is_some() {
+                list.stand_at(at, 1, stands_at(world, resized, e));
+            }
+            at += 1;
+        });
     }
 
     /// The sprites with [`RenderLayers`](crate::camera::RenderLayers), each
@@ -1017,24 +1489,190 @@ impl Ctx {
     #[inline(never)]
     fn draw_layered_sprites(&mut self) {
         use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
-        let draw_list = &mut self.gfx.draw_list;
-        let mut layered = self.world.query::<(
-            &Transform2D,
-            &Sprite,
-            &RenderLayers,
-            Option<&BlendMode>,
-            Option<&SpriteMaterial>,
-        )>();
+        let (draw_list, resized, seen) = (&mut self.gfx.draw_list, &self.gfx.resized, &self.gfx.seen2d);
+        let mut layered = self
+            .world
+            .query::<(
+                Entity,
+                &Transform2D,
+                &Sprite,
+                &RenderLayers,
+                Option<&BlendMode>,
+                Option<&SpriteMaterial>,
+            )>()
+            .filter::<(
+                ponko_ecs::Without<crate::tilemap::Parallax>,
+                OneQuad,
+                ponko_ecs::Without<crate::sprite_mask::Masked>,
+                ponko_ecs::Without<crate::sprite_mask::SpriteMask>,
+                ponko_ecs::Without<crate::hierarchy::Hidden>,
+            )>();
         if layered.count() == 0 {
             return;
         }
         let before = draw_list.layers();
-        layered.for_each(|(t, s, l, b, m)| {
+        draw_list.start_tags();
+        layered.for_each(|(e, t, s, l, b, m)| {
+            let placed = placed(resized, t, s);
+            if !seen.sees_sprite(l.0, t.position, placed.size, placed.pivot) {
+                return;
+            }
+            draw_list.tag(e);
             draw_list.set_layers(l.0);
             let style = style_key(b.copied().unwrap_or_default(), m.copied());
-            draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(t, s));
+            draw_list.push_styled(s.texture.id, style, s.z, placed.instance(t, s));
         });
+        drop(layered);
+        draw_list.end_tags(|e| Some(stands_at(&self.world, resized, e)));
         draw_list.set_layers(before);
+    }
+
+    /// The sprites with [`Parallax`](crate::tilemap::Parallax), for each
+    /// camera at their place for it; most games have none.
+    #[inline(never)]
+    fn draw_parallax_sprites(&mut self) {
+        use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
+        use crate::tilemap::Parallax;
+        let before = self.gfx.draw_list.layers();
+        let mut index = 0;
+        while let Some((views, camera)) = self.view2d(index) {
+            index += 1;
+            let center = camera.visible_rect().center();
+            let view = View2D::of(&camera);
+            let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
+            let mut query = self
+                .world
+                .query::<(
+                    Entity,
+                    &Transform2D,
+                    &Sprite,
+                    &Parallax,
+                    Option<&RenderLayers>,
+                    Option<&BlendMode>,
+                    Option<&SpriteMaterial>,
+                )>()
+                .filter::<(
+                    OneQuad,
+                    ponko_ecs::Without<crate::sprite_mask::Masked>,
+                    ponko_ecs::Without<crate::sprite_mask::SpriteMask>,
+                    ponko_ecs::Without<crate::hierarchy::Hidden>,
+                )>();
+            if query.count() == 0 {
+                return;
+            }
+            draw_list.set_views(views);
+            draw_list.start_tags();
+            query.for_each(|(e, t, s, parallax, layers, blend, material)| {
+                let shown = Transform2D {
+                    position: t.position + parallax.shift(center),
+                    ..*t
+                };
+                let layers = layers.map_or(before, |l| l.0);
+                let placed = placed(resized, &shown, s);
+                if !view.sees_sprite(layers, shown.position, placed.size, placed.pivot) {
+                    return;
+                }
+                draw_list.tag(e);
+                draw_list.set_layers(layers);
+                let style = style_key(blend.copied().unwrap_or_default(), material.copied());
+                draw_list.push_styled(s.texture.id, style, s.z, placed.instance(&shown, s));
+            });
+            drop(query);
+            draw_list.end_tags(|e| Some(stands_at(&self.world, resized, e)));
+            draw_list.set_layers(before);
+        }
+        self.gfx.draw_list.set_views(crate::render::batch::ALL_VIEWS);
+    }
+
+    /// The sprites with a [`SpriteSlice`](crate::sprite_slice::SpriteSlice), backdrops,
+    /// those of masks and the masked ones, with any look: for each camera at
+    /// their place for it, of slices the parts it sees. Most games have few.
+    #[inline(never)]
+    fn draw_sliced_sprites(&mut self) {
+        use crate::backdrop::{self, Backdrop, Seen};
+        use crate::sprite_mask::{Masked, SpriteMask};
+        use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
+        use crate::sprite_slice::SpriteSlice;
+        use crate::tilemap::Parallax;
+        use ponko_ecs::{Or, With, Without};
+        type Ours = (
+            Or<(With<SpriteSlice>, With<Backdrop>, With<Masked>, With<SpriteMask>)>,
+            Without<crate::hierarchy::Hidden>,
+        );
+        let before = self.gfx.draw_list.layers();
+        let mut index = 0;
+        while let Some((views, camera)) = self.view2d(index) {
+            index += 1;
+            let seen = camera.visible_rect();
+            let view = Seen {
+                rect: seen,
+                grid: camera.pixel(),
+                time: self.time.game_time(),
+            };
+            let camera = View2D::of(&camera);
+            let (hide, in_place) = (self.gfx.backdrops.hidden, &self.gfx.backdrops.in_place);
+            let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
+            let mut query = self
+                .world
+                .query::<(
+                    Entity,
+                    &Transform2D,
+                    &Sprite,
+                    (
+                        Option<&SpriteSlice>,
+                        Option<&Backdrop>,
+                        Option<&Masked>,
+                        Option<&SpriteMask>,
+                    ),
+                    Option<&Parallax>,
+                    Option<&RenderLayers>,
+                    Option<&BlendMode>,
+                    Option<&SpriteMaterial>,
+                )>()
+                .filter::<Ours>();
+            if query.count() == 0 {
+                return;
+            }
+            draw_list.set_views(views);
+            draw_list.start_tags();
+            query.for_each(
+                |(e, t, s, (slice, scenery, masked, mask), parallax, layers, blend, material)| {
+                    draw_list.tag(e);
+                    if mask.is_some_and(|mask| !mask.shown) || (hide && scenery.is_some()) {
+                        return;
+                    }
+                    let layers = layers.map_or(before, |l| l.0);
+                    draw_list.set_layers(layers);
+                    draw_list.set_mask(masked.map_or(0, |m| m.chain));
+                    let style = style_key(blend.copied().unwrap_or_default(), material.copied());
+                    if let Some(b) = scenery {
+                        let mut b = *b;
+                        if in_place.contains(&e) {
+                            b.parallax = Vec2::ONE;
+                        }
+                        return backdrop::push(draw_list, resized, (t, s, &b), style, &view);
+                    }
+                    let shown = Transform2D {
+                        position: t.position + parallax.map_or(Vec2::ZERO, |p| p.shift(seen.center())),
+                        ..*t
+                    };
+                    match slice {
+                        Some(slice) => crate::sprite_slice::push(draw_list, resized, (&shown, s, slice), style, seen),
+                        None => {
+                            let placed = placed(resized, &shown, s);
+                            if camera.sees_sprite(layers, shown.position, placed.size, placed.pivot) {
+                                draw_list.push_styled(s.texture.id, style, s.z, placed.instance(&shown, s));
+                            }
+                        }
+                    }
+                },
+            );
+            drop(query);
+            draw_list.end_tags(|e| Some(stands_at(&self.world, resized, e)));
+            draw_list.set_layers(before);
+            draw_list.set_mask(0);
+        }
+        self.gfx.draw_list.set_views(crate::render::batch::ALL_VIEWS);
     }
 
     /// The sprites with a [`BlendMode`](crate::render::BlendMode) or a
@@ -1043,39 +1681,51 @@ impl Ctx {
     #[inline(never)]
     fn draw_styled_sprites(&mut self) {
         use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
-        use ponko_ecs::{Or, With, Without};
-        let draw_list = &mut self.gfx.draw_list;
+        let seen = (&self.gfx.seen2d, self.plain_layers());
+        let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
         let mut styled = self
             .world
-            .query::<(&Transform2D, &Sprite, Option<&BlendMode>, Option<&SpriteMaterial>)>()
-            .filter::<(
-                Or<(With<BlendMode>, With<SpriteMaterial>)>,
-                Without<crate::camera::RenderLayers>,
-            )>();
+            .query::<(
+                Entity,
+                &Transform2D,
+                &Sprite,
+                Option<&BlendMode>,
+                Option<&SpriteMaterial>,
+            )>()
+            .filter::<StyledSprite>();
         let n = styled.count();
         if n == 0 {
             // Visiting an `Or` query checks every sprite even when none
             // match; counting checks whole archetypes.
             return;
         }
+        let first = draw_list.len();
         let style =
             |b: Option<&BlendMode>, m: Option<&SpriteMaterial>| style_key(b.copied().unwrap_or_default(), m.copied());
         if n < SPRITES_PARALLEL_MIN {
-            styled
-                .for_each(|(t, s, b, m)| draw_list.push_styled(s.texture.id, style(b, m), s.z, sprite_instance(t, s)));
+            styled.for_each(|(e, t, s, b, m)| {
+                if let Some(sprite) = seen_instance(resized, seen, t, s) {
+                    draw_list.push_styled(s.texture.id, style(b, m), s.z, sprite);
+                    draw_list.one_each(&[e]);
+                }
+            });
         } else {
+            styled.entity_runs(|run| draw_list.one_each(run));
             // SAFETY: as in `draw_world_sprites`.
             unsafe {
                 draw_list.extend(n, |slots| {
-                    styled.par_for_each_indexed(|i, (t, s, b, m)| {
-                        slots.write_styled(i, s.texture.id, style(b, m), s.z, sprite_instance(t, s));
+                    styled.par_for_each_indexed(|i, (_, t, s, b, m)| match seen_instance(resized, seen, t, s) {
+                        Some(sprite) => slots.write_styled(i, s.texture.id, style(b, m), s.z, sprite),
+                        None => slots.leave_out(i),
                     });
                 });
             }
         }
+        drop(styled);
+        self.stand_with_roots::<StyledSprite>(first);
     }
 
-    /// The GPU a [`Game::bench_offscreen`](crate::Game::bench_offscreen) run
+    /// The GPU a [`Game::draw_offscreen`](crate::game::Game::draw_offscreen) run
     /// draws on (name and backend), or `None` without a renderer. Unstable
     /// (`bench-internals`).
     #[doc(hidden)]
@@ -1166,50 +1816,57 @@ impl Ctx {
 
     /// Loads the textures of sprites and meshes of models that `json` (a
     /// scene, a prefab, or components) names, so they can be spawned.
-    pub(crate) fn load_scene_assets(&mut self, json: &serde_json::Value) -> Result<(), crate::error::Error> {
-        let mut names = Vec::new();
-        crate::reflect::asset_names(json, "Sprite", "texture", &mut names);
-        crate::reflect::asset_names(json, "ParticleEmitter2D", "texture", &mut names);
-        crate::reflect::asset_names(json, "Animation", "texture", &mut names);
-        for name in names.drain(..) {
-            self.gfx.try_load_texture(&name)?;
-        }
-        crate::reflect::asset_names(json, "Skeleton2D", "skeleton", &mut names);
-        for name in names.drain(..) {
-            self.try_load_skeleton2d(&name)?;
-        }
-        #[cfg(feature = "3d")]
-        {
-            crate::reflect::asset_names(json, "Model", "mesh", &mut names);
-            crate::reflect::asset_names(json, "ShadowMesh", "mesh", &mut names);
-            crate::reflect::lod_mesh_names(json, &mut names);
-            names.sort_unstable();
-            names.dedup();
-            for name in names.drain(..) {
-                self.gfx.try_load_mesh(&name)?;
-            }
-            crate::reflect::asset_names(json, "ModelMaterial", "texture", &mut names);
-            for name in names {
-                self.gfx.texture_material(&name)?;
-            }
-        }
-        #[cfg(feature = "physics3d")]
-        self.load_collider_files(json)?;
-        self.load_scene_asset_fields(json)
+    ///
+    /// Loading them is what makes a component that names one readable from
+    /// JSON; [`Ctx::load_scene`] does it by itself. A file that is missing is
+    /// an error that names it, while a scene shows something else in its
+    /// place; a missing [material file](crate::assets::MaterialFile) is
+    /// logged and drawn as squares.
+    ///
+    /// ```no_run
+    /// # fn f(ctx: &mut ponko::Ctx) -> Result<(), ponko::error::Error> {
+    /// let crab = ponko::prelude::json!({ "Sprite": { "texture": "crab.png" } });
+    /// ctx.load_scene_assets(&crab)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn load_scene_assets(&mut self, json: &serde_json::Value) -> Result<(), crate::error::Error> {
+        self.load_assets_named(json, Missing::Fails)
     }
 
     /// Reloads textures, fonts, sounds and data files that changed (checked a few times a second).
-    fn reload_changed_assets(&mut self, now: web_time::Instant) {
+    pub(crate) fn reload_changed_assets(&mut self, now: web_time::Instant) {
         self.assets.reloaded_textures.clear();
         self.assets.reloaded_files.clear();
         if !self.assets.watcher.on() {
             return;
         }
+        self.assets.reload_began = Some(web_time::Instant::now());
         let mut changed = std::mem::take(&mut self.assets.reload_pending);
         self.assets.watcher.changed(now, &mut changed);
+        if !changed.is_empty() {
+            crate::slow_frames::reloaded();
+        }
+        self.reload_imports(&mut changed);
+        #[cfg(feature = "3d")]
+        {
+            self.reload_models(&mut changed);
+            self.reload_materials(&mut changed);
+        }
+        // Images first: a level or a prefab saved with one is cut by its new size.
+        changed.sort_by_key(|(asset, ..)| !matches!(asset, Asset::Texture(_) | Asset::PackedTileset(..)));
+        let mut resized = Vec::new();
         for (asset, file, name) in changed.drain(..) {
             let texture = match asset {
                 Asset::Texture(t) => t,
+                Asset::PackedTileset(texture, packing) => {
+                    let applied = assets::load_image_at(&file, &name).map(|image| {
+                        crate::tilemap::repack(&mut self.gfx, texture, packing, &image);
+                        self.assets.reloaded_textures.push(texture);
+                    });
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
                 Asset::Font(id) => {
                     let applied = assets::read(&file)
                         .map_err(|e| e.to_string())
@@ -1218,21 +1875,51 @@ impl Ctx {
                     continue;
                 }
                 Asset::Sound(id) => {
-                    let applied = assets::read(&file)
-                        .map_err(|e| e.to_string())
-                        .and_then(|bytes| self.audio.backend.replace(id, bytes));
+                    let applied = self.audio.reload_sound(id, &file, &name);
                     self.assets.report_reload(name, applied);
                     continue;
                 }
+                Asset::Stream(id) => {
+                    let applied = self.audio.tune(id, &name);
+                    self.assets.report_reload(name, applied.map_err(String::from));
+                    continue;
+                }
                 Asset::Data(i) => {
-                    let applied = assets::read_to_string(&file)
-                        .and_then(|text| (self.assets.data_loaders[i])(&mut self.world, &text).map_err(String::from));
+                    let applied = assets::read(&file)
+                        .map_err(|e| format!("could not read {}: {e}", file.display()))
+                        .and_then(|bytes| (self.assets.data_loaders[i])(&mut self.world, &bytes).map_err(String::from));
                     self.assets.report_reload(name, applied);
                     continue;
                 }
                 Asset::SpriteShader(id) => {
                     let applied =
                         assets::read_to_string(&file).and_then(|text| self.gfx.reload_sprite_shader(id, &name, &text));
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
+                Asset::Effect2D(id) => {
+                    let applied =
+                        assets::read_to_string(&file).and_then(|text| self.gfx.reload_effect2d(id, &name, &text));
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
+                Asset::SpriteMaterial => {
+                    let applied = self.gfx.reload_sprite_material(&name);
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
+                Asset::Look => {
+                    self.reload_look();
+                    self.assets.report_reload(name, Ok(()));
+                    continue;
+                }
+                Asset::UiFile => {
+                    let applied = self.reload_ui_file(&name);
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
+                Asset::Project => {
+                    let applied = self.reload_project(&name, &file);
                     self.assets.report_reload(name, applied);
                     continue;
                 }
@@ -1249,14 +1936,31 @@ impl Ctx {
                     self.assets.report_reload(name, applied.map_err(String::from));
                     continue;
                 }
+                // Taken out by `reload_imports`.
+                Asset::Import => continue,
+                Asset::Clips => {
+                    let applied = self.gfx.reload_sprite_clips(|path| path == name);
+                    self.assets.report_reload(name, applied.map_err(String::from));
+                    continue;
+                }
+                Asset::Prefab => {
+                    let applied = self.reload_prefab(&name);
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
                 Asset::Level => {
                     let applied = self.reload_level(&name);
                     self.assets.report_reload(name, applied);
                     continue;
                 }
+                // Taken out and applied together by `reload_models`.
                 #[cfg(feature = "3d")]
-                Asset::GltfScene => {
-                    let applied = self.reload_gltf(&name);
+                Asset::Model | Asset::ModelImage | Asset::GltfScene | Asset::Material => continue,
+                #[cfg(feature = "physics3d")]
+                Asset::CollisionMesh => continue,
+                #[cfg(feature = "3d")]
+                Asset::Graph => {
+                    let applied = self.reload_graph(&name).map_err(|e| e.message().to_string());
                     self.assets.report_reload(name, applied);
                     continue;
                 }
@@ -1289,46 +1993,43 @@ impl Ctx {
                     continue;
                 }
             };
-            #[cfg(feature = "compressed-textures")]
-            match self.gfx.reload_compressed_texture(texture, &file, &name) {
-                Some(Ok(())) => {
-                    self.assets.reloaded_textures.push(texture);
-                    self.assets.reloaded_files.push(name.clone());
-                    eprintln!("ponko: reloaded {name}");
-                    continue;
+            let was = self.gfx.resized.now(texture);
+            match self.gfx.reload_texture(texture, &file, &name) {
+                Ok(now) => {
+                    self.assets.settle(&name);
+                    if now.size() == was.size() {
+                        ponko_base::say!(Done in &name, "reloaded {name}");
+                    } else {
+                        ponko_base::say!(Done in &name,
+                            "reloaded {name}, now {} x {} (was {} x {})",
+                            now.width(),
+                            now.height(),
+                            was.width(),
+                            was.height()
+                        );
+                        self.image_resized(&name, was, now);
+                        // Cut again; what no longer fits is said where it is played.
+                        if let Err(e) = self.gfx.reload_sprite_clips(|path| path == name) {
+                            ponko_base::say!(Warn, "{e}");
+                        }
+                        resized.push(now);
+                        self.each_ui(|ui| ui.picture_resized(now));
+                    }
+                    self.assets.reloaded_textures.push(now);
+                    self.assets.reloaded_files.push(name);
                 }
                 // Often a file caught halfway through saving; the next save reloads it.
-                Some(Err(e)) => {
-                    eprintln!("ponko: {e}");
-                    continue;
-                }
-                None => {}
-            }
-            match assets::load_image_at(&file, &name) {
-                Ok(image) if (image.width, image.height) == (texture.width(), texture.height()) => {
-                    self.gfx.update_texture(texture, &image.rgba);
-                    self.assets.reloaded_textures.push(texture);
-                    self.assets.reloaded_files.push(name.clone());
-                    eprintln!("ponko: reloaded {name}");
-                }
-                Ok(image) => eprintln!(
-                    "ponko: {name} is now {} x {} (was {} x {}); restart the game to use the new size",
-                    image.width,
-                    image.height,
-                    texture.width(),
-                    texture.height()
-                ),
-                // Often a file caught halfway through saving; the next save reloads it.
-                Err(e) => eprintln!("ponko: could not reload {name}: {e}"),
+                Err(e) => ponko_base::say!(Error in &name, "{e}"),
             }
         }
+        self.check_normal_map_sizes(&resized);
         self.assets.reload_pending = changed;
     }
 
     /// Hands one frame's timings to the profiler. `true` when a benchmark
     /// run is done and the game should quit.
     pub(crate) fn record_frame(&mut self, sample: crate::profiler::FrameSample) -> bool {
-        if self.perf.state.on && !self.headless && self.perf.state.gpu_memory_due(self.perf.gpu_memory.is_some()) {
+        if self.perf.state.on && !self.perf.headless && self.perf.state.gpu_memory_due(self.perf.gpu_memory.is_some()) {
             let before = crate::perf::alloc_counts();
             self.perf.gpu_memory = self.gfx.renderer.as_ref().and_then(Renderer::gpu_memory);
             // Counting isn't the game's allocation.
@@ -1336,7 +2037,7 @@ impl Ctx {
         }
         let gpu_frame = self.gfx.renderer.as_ref().and_then(Renderer::gpu_frame);
         self.perf.entities = self.world.len();
-        self.perf.record_frame(sample, gpu_frame)
+        self.perf.record_frame(sample, gpu_frame, self.time.fixed_steps())
     }
 
     /// Starts or stops the deeper profiling to match what's wanted.
@@ -1365,6 +2066,7 @@ impl Ctx {
         // finger, or none once that finger is lifted.
         self.ui.set_pointer(self.input.ui_pointer_shown().unwrap_or(Vec2::NAN));
         self.gfx.sim_tick = self.time.sim_tick();
+        self.storage.beside.sim_tick = Some(self.time.sim_tick());
     }
 
     #[cfg(feature = "3d")]
@@ -1381,7 +2083,13 @@ impl Ctx {
         self.headless = headless;
         self.perf.headless = headless;
         self.gfx.headless = headless;
-        self.audio.headless = headless;
+        self.audio.set_headless(headless);
+    }
+
+    /// Whether frames fall between ticks, so what ticks move is drawn on its
+    /// way: always in a window, headless only with a frame rate of its own.
+    pub(crate) fn draws_between_ticks(&self) -> bool {
+        !self.headless || self.own_frame_rate
     }
 
     /// Queues the HUD's drawing for this frame (the game loop calls it
@@ -1400,12 +2108,16 @@ impl Ctx {
         }
         let mut text = std::mem::take(self.perf.profiler.hud_text_mut());
         let base = text.len();
+        // The last slow frame is the first thing to read.
+        let slow = self.perf.slow.last_text();
+        text.insert_str(0, slow);
+        let base = base + slow.len();
         #[cfg(all(feature = "3d", feature = "window"))]
         if let Some(sizes) = self
             .gfx
             .renderer
             .as_ref()
-            .and_then(|r| r.window_render_sizes(&self.window))
+            .and_then(|r| r.window_render_sizes(self.window.render_monitor_native_size()))
         {
             use std::fmt::Write as _;
             let _ = write!(text, "\n{sizes}");
@@ -1426,6 +2138,7 @@ impl Ctx {
             },
         );
         text.truncate(base);
+        text.drain(..self.perf.slow.last_text().len());
         *self.perf.profiler.hud_text_mut() = text;
     }
 
@@ -1447,7 +2160,7 @@ impl Ctx {
     /// ```
     /// use ponko::{actions::InputEvent, prelude::*};
     ///
-    /// Game::new("Aim", 800, 600).run_headless(0, |ctx| {
+    /// Game::new("Aim", 800, 600).run_headless_with(0, |ctx| {
     ///     ctx.camera.position = vec2(1000.0, 0.0); // scrolled right
     ///     ctx.camera.zoom = 2.0;
     ///     ctx.input.feed(InputEvent::MouseMove(vec2(100.0, 50.0)));
@@ -1468,7 +2181,7 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Layout", 800, 600).run_headless(0, |ctx| {
+    /// Game::new("Layout", 800, 600).run_headless_with(0, |ctx| {
     ///     let center = ctx.window_size() / 2.0;
     ///     assert_eq!(center, vec2(400.0, 300.0));
     /// });
@@ -1479,9 +2192,16 @@ impl Ctx {
 
     /// Closes the window and ends the game after this frame.
     ///
+    /// A web page can't close itself: there the game and its sound stop, and
+    /// the page says that the game ended and starts it again on a click
+    /// ([The game ends](https://ponko.dev/guide/web.html#the-game-ends)).
+    /// Browser players leave by closing the tab, and Escape is how they
+    /// leave fullscreen, so a game for the web is better off without a quit
+    /// key there.
+    ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Quit", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Quit", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.quit();
     ///     assert!(ctx.quit_requested());
     /// });
@@ -1500,6 +2220,22 @@ fn save_png(path: &Path, shot: &Screenshot, max_size: u32) -> Result<Value, Stri
         .save(path)
         .map_err(|e| format!("could not save the screenshot to {}: {e}", path.display()))?;
     Ok(serde_json::json!({ "path": path, "width": image.width(), "height": image.height() }))
+}
+
+/// `shot` as a PNG, its longer side at most `max_size` pixels.
+#[cfg(feature = "window")]
+pub(crate) fn small_png(shot: Screenshot, max_size: u32) -> Result<Vec<u8>, String> {
+    png_of(&shot, max_size)
+}
+
+/// `shot` as a PNG no one looks through, its longer side at most `max_size` pixels.
+pub(crate) fn png_of(shot: &Screenshot, max_size: u32) -> Result<Vec<u8>, String> {
+    let image = image::DynamicImage::ImageRgba8(fitted(shot, max_size)?).into_rgb8();
+    let mut png = std::io::Cursor::new(Vec::new());
+    image
+        .write_to(&mut png, image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
+    Ok(png.into_inner())
 }
 
 /// [`save_png`] into a file the control endpoint claimed, through its
@@ -1551,19 +2287,106 @@ fn fitted(shot: &Screenshot, max_size: u32) -> Result<image::RgbaImage, String> 
 /// few dozen, so its test of the parallel path finishes.
 const SPRITES_PARALLEL_MIN: usize = if cfg!(miri) { 48 } else { 20_000 };
 
+/// Sprites that are drawn as one quad, at their place.
+type OneQuad = (
+    ponko_ecs::Without<crate::sprite_slice::SpriteSlice>,
+    ponko_ecs::Without<crate::backdrop::Backdrop>,
+);
+
+/// The sprites that are pushed as they are.
+type PlainSprite = (
+    ponko_ecs::Without<crate::sprite_material::BlendMode>,
+    ponko_ecs::Without<crate::sprite_material::SpriteMaterial>,
+    ponko_ecs::Without<RenderLayers>,
+    ponko_ecs::Without<crate::tilemap::Parallax>,
+    OneQuad,
+    ponko_ecs::Without<crate::sprite_mask::Masked>,
+    ponko_ecs::Without<crate::sprite_mask::SpriteMask>,
+    ponko_ecs::Without<crate::hierarchy::Hidden>,
+);
+
+/// The sprites with a blend mode or a material, and nothing else special.
+type StyledSprite = (
+    ponko_ecs::Or<(
+        ponko_ecs::With<crate::sprite_material::BlendMode>,
+        ponko_ecs::With<crate::sprite_material::SpriteMaterial>,
+    )>,
+    ponko_ecs::Without<RenderLayers>,
+    ponko_ecs::Without<crate::tilemap::Parallax>,
+    OneQuad,
+    ponko_ecs::Without<crate::sprite_mask::Masked>,
+    ponko_ecs::Without<crate::sprite_mask::SpriteMask>,
+    ponko_ecs::Without<crate::hierarchy::Hidden>,
+);
+
+/// The y at which `e` stands on the ground: that of what it hangs from, the
+/// lower edge of its picture, or its pivot if that isn't in the middle.
+pub(crate) fn stands_at(world: &World, resized: &Resized, e: Entity) -> f32 {
+    use crate::hierarchy::WorldHierarchy as _;
+    let root = world.ancestors(e).filter(|&up| world.has::<Transform2D>(up)).last();
+    let e = root.unwrap_or(e);
+    let Some(t) = world.get::<Transform2D>(e) else {
+        return 0.0;
+    };
+    let Some(s) = world.get::<Sprite>(e) else {
+        return t.position.y;
+    };
+    let mut instance = sprite_instance(resized, t, s);
+    if let Some(slice) = world.get::<crate::sprite_slice::SpriteSlice>(e) {
+        instance.size = (slice.size * t.scale).into();
+    }
+    crate::render::batch::base_of(&instance)
+}
+
+/// How large a sprite entity is drawn, and what of its texture.
+struct Placed {
+    size: Vec2,
+    pivot: Vec2,
+    uv: [u16; 4],
+}
+
+#[inline]
+fn placed(resized: &Resized, t: &Transform2D, s: &Sprite) -> Placed {
+    let (size, uv) = region(resized, s.texture, s.region);
+    let size = size * resized.look(s.texture).scale;
+    let pivot = resized.pivot(s.texture, s.pivot);
+    let (size, pivot) = flipped(size * t.scale, pivot, s.flip_x, s.flip_y);
+    Placed { size, pivot, uv }
+}
+
+impl Placed {
+    /// What the renderer draws for the sprite `s` at `t` that this is of.
+    #[inline]
+    fn instance(self, t: &Transform2D, s: &Sprite) -> SpriteInstance {
+        SpriteInstance::new(
+            t.position.into(),
+            self.size.into(),
+            self.pivot.into(),
+            t.rotation,
+            s.color.to_rgba8(),
+        )
+        .with_uv(self.uv)
+    }
+}
+
 /// What the renderer draws for a sprite entity.
 #[inline]
-pub(crate) fn sprite_instance(t: &Transform2D, s: &Sprite) -> SpriteInstance {
-    let (size, uv) = region(s.texture, s.region);
-    let (size, pivot) = flipped(size * t.scale, s.pivot, s.flip_x, s.flip_y);
-    SpriteInstance::new(
-        t.position.into(),
-        size.into(),
-        pivot.into(),
-        t.rotation,
-        s.color.to_rgba8(),
-    )
-    .with_uv(uv)
+pub(crate) fn sprite_instance(resized: &Resized, t: &Transform2D, s: &Sprite) -> SpriteInstance {
+    placed(resized, t, s).instance(t, s)
+}
+
+/// [`sprite_instance`], or nothing if no camera that draws one of the layers
+/// sees the sprite.
+#[inline]
+fn seen_instance(
+    resized: &Resized,
+    (seen, layers): (&Seen2D, u32),
+    t: &Transform2D,
+    s: &Sprite,
+) -> Option<SpriteInstance> {
+    let placed = placed(resized, t, s);
+    seen.sees_sprite(layers, t.position, placed.size, placed.pivot)
+        .then(|| placed.instance(t, s))
 }
 
 /// `size` and `pivot` of a sprite mirrored in place along x and/or y.
@@ -1587,9 +2410,15 @@ fn flipped(mut size: Vec2, mut pivot: Vec2, flip_x: bool, flip_y: bool) -> (Vec2
     (size, pivot)
 }
 
-/// The drawn size (texture pixels) and UV of `region` of `texture`.
+/// The drawn size (texture pixels) and UV of `region` of `texture`. What a
+/// texture that got smaller no longer has is cut off.
 #[inline]
-pub(crate) fn region(texture: Texture, region: Option<Rect>) -> (Vec2, [u16; 4]) {
+pub(crate) fn region(resized: &Resized, texture: Texture, region: Option<Rect>) -> (Vec2, [u16; 4]) {
+    let now = resized.get(texture);
+    let (texture, region) = match now {
+        None => (texture, region),
+        Some(now) => (now, region.map(|r| inside(r, now))),
+    };
     match region {
         None => (texture.size(), FULL_UV),
         Some(r) => {
@@ -1611,6 +2440,7 @@ mod tests {
             seconds: f64::from(dt),
             fixed_steps: 1,
             alpha: 0.25,
+            game: f64::from(dt),
         }
     }
 
@@ -1686,14 +2516,18 @@ mod tests {
         let file = dir.join("tone.wav");
         std::fs::write(&file, wav()).unwrap();
         let name = file.to_str().unwrap().to_string();
-        let from_folder = ctx.audio.load(&name);
+        let from_folder = ctx.audio.load_sound(&name);
         assert_eq!(ctx.assets.watcher.watched(), 1, "default-source sounds are watched");
         ctx.assets
             .add_source(crate::assets::MemorySource::new("mem").with(name.clone(), wav()));
-        let from_source = ctx.audio.load(&name);
+        let from_source = ctx.audio.load_sound(&name);
         assert_ne!(from_source, from_folder, "same name, other source: another sound");
         assert_eq!(ctx.assets.watcher.watched(), 1, "source sounds are not watched");
-        assert_eq!(ctx.audio.load(&name), from_source, "the source's copy stays cached");
+        assert_eq!(
+            ctx.audio.load_sound(&name),
+            from_source,
+            "the source's copy stays cached"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1706,7 +2540,7 @@ mod tests {
             .add_source(crate::assets::MemorySource::new("mem").with("theme.wav", wav()));
         let stream = ctx.audio.load_stream("theme.wav");
         assert_eq!(ctx.assets.watcher.watched(), 0, "streams are not watched");
-        let sound = ctx.audio.load("theme.wav");
+        let sound = ctx.audio.load_sound("theme.wav");
         assert_ne!(stream, sound);
         let origin = assets::Origin::Source {
             source: "mem".into(),
@@ -1717,7 +2551,7 @@ mod tests {
         // Freeing the stream forgets it: loading again makes a new one.
         ctx.free(stream);
         assert_ne!(ctx.audio.load_stream("theme.wav"), stream);
-        assert_eq!(ctx.audio.load("theme.wav"), sound);
+        assert_eq!(ctx.audio.load_sound("theme.wav"), sound);
     }
 
     #[cfg(feature = "3d")]
@@ -1769,15 +2603,6 @@ mod tests {
     }
 
     #[test]
-    fn screen_projection_maps_corners() {
-        let p = screen_projection(Vec2::new(800.0, 600.0));
-        let clip = |x: f32, y: f32| p.project_point3(glam::vec3(x, y, 0.0)).truncate();
-        assert!(clip(0.0, 0.0).abs_diff_eq(Vec2::new(-1.0, 1.0), 1e-6));
-        assert!(clip(800.0, 600.0).abs_diff_eq(Vec2::new(1.0, -1.0), 1e-6));
-        assert!(clip(400.0, 300.0).abs_diff_eq(Vec2::ZERO, 1e-6));
-    }
-
-    #[test]
     fn draw_without_gpu_queues_sprites() {
         let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(800.0, 600.0));
         let tex = Texture::new(0, 16, 8);
@@ -1822,7 +2647,7 @@ mod tests {
     /// From `SPRITES_PARALLEL_MIN` sprites on, plain and styled sprites are
     /// written into the draw list from many threads (the `unsafe` extends
     /// of `draw_world_sprites` and `draw_styled_sprites`): every sprite
-    /// lands exactly once, plain ones first. Runs under Miri.
+    /// lands exactly once, in the order of the entities. Runs under Miri.
     #[test]
     fn many_sprites_are_queued_once_each_from_many_threads() {
         use crate::sprite_material::BlendMode;
@@ -1835,15 +2660,21 @@ mod tests {
             let styled = Transform2D::at(Vec2::new(i as f32, 1.0));
             ctx.world.spawn((styled, sprite, BlendMode::Additive));
         }
+        // A camera that sees them all.
+        ctx.camera.zoom = 800.0 / n as f32;
         ctx.draw_world_sprites();
         let (instances, _) = ctx.gfx.draw_list.finish();
         assert_eq!(instances.len(), 2 * n);
-        for (row, half) in instances.chunks(n).enumerate() {
-            let mut xs: Vec<_> = half.iter().map(|s| s.pos).collect();
-            xs.sort_by(|a, b| a[0].total_cmp(&b[0]));
-            let want: Vec<_> = (0..n).map(|i| [i as f32, row as f32]).collect();
-            assert_eq!(xs, want, "row {row}: each sprite once");
-        }
+        let at = |i: usize| [(i / 2) as f32, (i % 2) as f32];
+        let wrong = (0..2 * n).find(|&i| instances[i].pos != at(i));
+        assert_eq!(wrong, None, "each sprite once");
+        // One that sees the first few: the others leave no gap.
+        ctx.gfx.draw_list.clear();
+        ctx.camera.zoom = 80.0;
+        ctx.draw_world_sprites();
+        let (instances, _) = ctx.gfx.draw_list.finish();
+        assert!((20..40).contains(&instances.len()), "{} sprites", instances.len());
+        assert!((0..instances.len()).all(|i| instances[i].pos == at(i)));
     }
 
     #[test]
@@ -1888,14 +2719,14 @@ mod tests {
         let base = Sprite::new(texture)
             .with_region(Rect::new(16.0, 0.0, 16.0, 16.0))
             .with_pivot(glam::vec2(0.25, 1.0));
-        let t = Transform2D::at(glam::vec2(100.0, 50.0)).scaled(glam::vec2(2.0, 3.0));
-        let plain = sprite_instance(&t, &base);
+        let t = Transform2D::at(glam::vec2(100.0, 50.0)).stretched(glam::vec2(2.0, 3.0));
+        let plain = sprite_instance(&Resized::default(), &t, &base);
         let (u0, u1, v0, v1) = (0.25, 0.5, 0.0, 0.5);
         // The quad: x from 100 - 0.25 * 32 = 92 to 124, y from 50 - 48 = 2 to 50.
         let (left, right, top, bottom) = (92.0, 124.0, 2.0, 50.0);
         let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4;
         let check = |s: &Sprite, want: [[f32; 2]; 2]| {
-            let i = sprite_instance(&t, s);
+            let i = sprite_instance(&Resized::default(), &t, s);
             let tl = shown_at(&i, [left, top]);
             let br = shown_at(&i, [right, bottom]);
             assert!(
@@ -1909,7 +2740,7 @@ mod tests {
         check(&base.with_flip_y(true), [[u0, v1], [u1, v0]]);
         check(&base.with_flip_x(true).with_flip_y(true), [[u1, v1], [u0, v0]]);
         // The region's UV rectangle itself is unchanged: only its direction.
-        let flipped = sprite_instance(&t, &base.with_flip_x(true));
+        let flipped = sprite_instance(&Resized::default(), &t, &base.with_flip_x(true));
         assert_eq!(flipped.uv, plain.uv);
         assert_ne!(flipped, plain, "the flip changes the instance");
     }

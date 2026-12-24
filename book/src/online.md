@@ -249,7 +249,7 @@ desktop build joins over UDP, a web build over `wss://`:
 use ponko::net::lobby::LobbyClient;
 use ponko::net::rtc::RtcConfig;
 
-# fn run() -> std::io::Result<()> {
+# fn run() -> Result<(), ponko::prelude::Error> {
 let lobby = if cfg!(target_arch = "wasm32") {
     LobbyClient::join_web("wss://lobby.example.org")?
 } else {
@@ -272,8 +272,8 @@ Then, in the room ([`LobbyEvent::Joined`](lobby.md#the-client)):
   ICE tries the direct paths first and TURN last, so most players never
   touch coturn.
 - **A lockstep game**, or a room that should skip WebRTC, runs its
-  session through the lobby's relay with `Net::host_relay(lobby, n)` and
-  `Net::join_relay(lobby)` (`NetMessages::host_relay` and `join_relay`
+  session through the lobby's relay with `Lockstep::host_relay(lobby, n)` and
+  `Lockstep::join_relay(lobby)` (`NetMessages::host_relay` and `join_relay`
   for messages), as in
   [Game sessions through the relay](lobby.md#game-sessions-through-the-relay).
 

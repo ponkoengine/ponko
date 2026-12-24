@@ -1,7 +1,6 @@
 //! Residency budgets and asset streaming through the C API: textures and
 //! meshes streamed without waiting, their states and errors, budgets,
 //! upload stats, and a LOD group whose level streams in.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use std::ffi::{CString, c_void};
 use std::ptr::null_mut;
 
@@ -113,16 +112,14 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         );
         assert!(len > buffer.len(), "the full length, cut short in the buffer");
         assert_eq!(buffer[7], 0);
-        let mut uploads = PonkoUploadStats::default();
-        assert_eq!(ponko_ctx_upload_stats(ctx, &mut uploads), PONKO_OK);
-        assert_eq!((uploads.failures, uploads.pending), (1, 0));
-        assert!(uploads.has_budget && uploads.budget == 1 << 20);
-        // The versioned form: the same counters, plus the GPU's own times,
-        // which never arrive headless (no timestamp queries).
+        // The counters, plus the GPU's own times, which never arrive headless
+        // (no timestamp queries).
         let mut ex: PonkoUploadStatsEx = std::mem::zeroed();
         (ex.struct_size, ex.version) = (size_of::<PonkoUploadStatsEx>() as u32, PONKO_UPLOAD_STATS_EX_VERSION);
         assert_eq!(ponko_ctx_upload_stats_ex(ctx, &mut ex), PONKO_OK);
-        assert_eq!(ex.stats, uploads);
+        let uploads = ex.stats;
+        assert_eq!((uploads.failures, uploads.pending), (1, 0));
+        assert!(uploads.has_budget && uploads.budget == 1 << 20);
         assert!(!ex.gpu_upload_timing && !ex.has_gpu_created_ms && !ex.has_gpu_upload_ms);
         assert_eq!((ex.gpu_created_ms, ex.gpu_upload_ms), (0.0, 0.0));
         ex.version = 0;

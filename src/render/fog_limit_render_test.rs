@@ -61,3 +61,55 @@ fn a_fog_limit_keeps_part_of_the_surface_past_the_fogs_end() {
     let clear = red_through_fog(0.0).unwrap();
     assert!(clear > 215 && clear > kept + 50, "untouched: {clear}");
 }
+
+/// Low ground fog over a grey ground, seen from `height` above it, looking
+/// down at 45 degrees; past the ground's edge, the sky below the horizon.
+fn ground_fog_from(height: f32, atmosphere: bool, distance_fog: bool) -> Option<Image> {
+    let mut ctx = offscreen_ctx((96, 96))?;
+    ctx.gfx.clear_color = Color::rgb(0.5, 0.6, 0.8);
+    let scene = &mut ctx.scene3d;
+    scene.post.bloom = 0.0;
+    scene.sky.atmosphere = atmosphere;
+    scene.sky.fog_color = Color::rgb(0.7, 0.75, 0.8);
+    scene.sky.fog_density = if distance_fog { 0.0 } else { 0.02 };
+    scene.sky.fog_falloff = 8.0;
+    scene.sky.light_shafts = 1.0;
+    if distance_fog {
+        scene.sky.fog_start = height;
+        scene.sky.fog_end = height * 4.0;
+    }
+    scene.camera.position = vec3(0.0, height, 0.0);
+    scene.camera.far = 10_000.0;
+    scene.camera.look_at(vec3(0.0, 0.0, -height));
+    let material = ctx.gfx.create_material(MaterialDesc::color(Color::rgb(0.5, 0.5, 0.5)));
+    let mesh = ctx.gfx.create_mesh(&MeshData::plane(height * 2.6), material);
+    ctx.world.spawn((crate::d3::Transform::default(), Model::new(mesh)));
+    Some(super::water_kit_render_test::image(&mut ctx, "ground fog"))
+}
+
+#[test]
+fn ground_fog_looks_the_same_from_any_height_above_it() {
+    for (atmosphere, distance_fog) in [(false, false), (true, false), (false, true)] {
+        let Some(low) = ground_fog_from(300.0, atmosphere, distance_fog) else {
+            return;
+        };
+        for height in [900.0, 3000.0] {
+            let high = ground_fog_from(height, atmosphere, distance_fog).unwrap();
+            // The same angle through all of the fog: the same picture, but for
+            // the thinner air high up.
+            let worst = low
+                .rgba
+                .iter()
+                .zip(&high.rgba)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            let darkest = high.rgba.as_chunks::<4>().0.iter().map(|p| p[1]).min().unwrap();
+            eprintln!(
+                "ground fog from {height} m (atmosphere {atmosphere}, distance fog {distance_fog}): {worst} off, darkest {darkest}"
+            );
+            assert!(darkest > 40, "nothing turns black: {darkest}");
+            assert!(atmosphere || worst <= 6, "as from 300 m: {worst} off");
+        }
+    }
+}

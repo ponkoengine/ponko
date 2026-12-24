@@ -75,10 +75,9 @@ pub struct SystemConfig {
 /// # let _ = game;
 /// ```
 ///
-/// A closure passed to `add` names its parameter type
-/// (`|ctx: &mut Ctx| ...`), which is how Rust tells the two kinds apart;
-/// [`Game::sim_system`](super::Game::sim_system) and
-/// [`Game::system`](super::Game::system) take `Ctx` closures as they are.
+/// A closure names its parameter type (`|ctx: &mut Ctx| ...`), which is
+/// how Rust tells the two kinds apart. [`Game::sim_system`](super::Game::sim_system)
+/// and [`Game::system`](super::Game::system) take the same as `add`.
 ///
 /// `Takes` only keeps the implementations apart, and Rust infers it: what
 /// the function takes ([`Ctx`] or [`SystemView`]), or `()` for a
@@ -109,7 +108,8 @@ pub trait IntoSystem<Takes>: Sized {
     /// phases (`Input` through `SimLast`).
     ///
     /// Systems added with the same interval are spread over different
-    /// ticks, so their cost doesn't land on the same frame.
+    /// ticks, so their cost doesn't land on the same frame. The first of
+    /// them runs on tick 0 already, not after a whole interval.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -125,7 +125,7 @@ pub trait IntoSystem<Takes>: Sized {
     /// // 60 ticks at 60 Hz: runs 6 times, 1/6 s each.
     /// let mut world = Game::new("t", 1, 1)
     ///     .add(Phase::AfterPhysics, get_hungry.every(10))
-    ///     .run_headless(60, |ctx| { ctx.world.spawn((Hunger(0.0),)); });
+    ///     .run_headless_with(60, |ctx| { ctx.world.spawn((Hunger(0.0),)); });
     /// let h = world.query::<&Hunger>().iter().next().unwrap().0;
     /// assert!((h - 1.0).abs() < 1e-4);
     /// ```

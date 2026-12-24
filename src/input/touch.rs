@@ -20,6 +20,7 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 use super::Input;
+use super::since::{Edge, Reader, Since};
 
 /// How far a touch is along, for [`InputEvent::Touch`](crate::actions::InputEvent::Touch).
 ///
@@ -44,12 +45,25 @@ pub enum TouchPhase {
     Cancelled,
 }
 
+#[cfg(feature = "window")]
+impl TouchPhase {
+    pub(crate) fn from_winit(phase: winit::event::TouchPhase) -> Self {
+        use winit::event::TouchPhase as W;
+        match phase {
+            W::Started => Self::Started,
+            W::Moved => Self::Moved,
+            W::Ended => Self::Ended,
+            W::Cancelled => Self::Cancelled,
+        }
+    }
+}
+
 /// A finger on the screen, from [`Input::touches`].
 ///
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
-/// Game::new("t", 320, 240).run_headless(0, |ctx| {
+/// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
 ///     ctx.input.feed(InputEvent::touch_start(7, vec2(10.0, 20.0)));
 ///     ctx.input.feed(InputEvent::touch_move(7, vec2(15.0, 20.0)));
 ///     let finger = ctx.input.touches()[0];
@@ -66,6 +80,10 @@ pub struct Touch {
     start: Vec2,
     /// Where it was when the frame started.
     frame_start: Vec2,
+    /// Where it was when the last tick ended.
+    tick_start: Vec2,
+    /// The one of the two that `delta` is measured from now.
+    delta_from: Vec2,
     started_at: f64,
     /// The on-screen control (zone index) it belongs to.
     claim: Option<u16>,
@@ -98,7 +116,7 @@ impl Touch {
     /// How far it moved this frame.
     #[must_use]
     pub fn delta(&self) -> Vec2 {
-        self.position - self.frame_start
+        self.position - self.delta_from
     }
     /// Whether an on-screen control has it (it started on one): such a
     /// touch makes no gestures.
@@ -116,7 +134,7 @@ impl Touch {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
-/// Game::new("t", 320, 240).run_headless(0, |ctx| {
+/// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
 ///     ctx.input.set_action("fire", Action::Button(vec![ButtonBinding::Gesture(Gesture::Tap)]));
 ///     ctx.input.feed(InputEvent::touch_start(1, vec2(100.0, 100.0)));
 ///     ctx.input.feed(InputEvent::touch_end(1, vec2(101.0, 100.0)));
@@ -203,7 +221,7 @@ pub enum GestureAxis {
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
 /// use ponko::input::GestureEvent;
-/// Game::new("t", 320, 240).run_headless(0, |ctx| {
+/// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
 ///     ctx.input.feed(InputEvent::touch_start(1, vec2(40.0, 50.0)));
 ///     ctx.input.feed(InputEvent::touch_end(1, vec2(40.0, 50.0)));
 ///     assert_eq!(ctx.input.gesture_events(), [GestureEvent { gesture: Gesture::Tap, position: vec2(40.0, 50.0) }]);
@@ -225,14 +243,13 @@ pub struct GestureEvent {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::input::GestureSettings;
-/// Game::new("t", 320, 240).run_headless(0, |ctx| {
+/// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
 ///     ctx.input.set_gesture_settings(GestureSettings::default().with_long_press_time(0.8));
 ///     assert_eq!(ctx.input.gesture_settings().long_press_time, 0.8);
 /// });
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-#[non_exhaustive]
 pub struct GestureSettings {
     /// A touch that moves farther than this from its start is a drag, not
     /// a tap or a long press. Default 10.
@@ -421,17 +438,17 @@ pub(crate) struct TouchState {
     now: f64,
     pub(crate) settings: GestureSettings,
     /// The platform says it has a touch screen.
-    platform: Option<bool>,
+    pub(super) platform: Option<bool>,
     /// A touch was seen.
     seen: bool,
-    events: Vec<GestureEvent>,
-    /// Gestures that happened this frame.
-    fired: [bool; Gesture::COUNT],
+    /// Which kind of system reads now ([`Input::set_reader`]).
+    reader: Reader,
+    events: Since<Vec<GestureEvent>>,
+    /// Gestures that happened.
+    fired: Since<[bool; Gesture::COUNT]>,
     drag: Option<u64>,
-    drag_delta: Vec2,
+    amounts: Since<Amounts>,
     two: Option<TwoFingers>,
-    pinch_scale: f32,
-    rotation: f32,
     last_tap: Option<(f64, Vec2)>,
     pub(crate) zones: Vec<Zone>,
     pub(crate) show: TouchShow,
@@ -448,9 +465,10 @@ pub(crate) struct TouchState {
     primary: Option<u64>,
     /// Where the UI's touch pointer is: the primary finger, or where it lifted.
     pointer: Vec2,
-    /// The primary finger went down / lifted (not cancelled) this frame.
-    pointer_pressed: bool,
-    pointer_released: bool,
+    /// The primary finger went down / lifted (not cancelled).
+    pointer_edges: Since<Edge>,
+    /// The UI used this frame's tap.
+    gestures_taken: bool,
     /// A finger was the last pointer used (not the mouse).
     pub(crate) pointer_is_touch: bool,
     /// The player's arrangement of the controls.
@@ -485,6 +503,22 @@ pub(crate) struct TouchState {
     trackpad_rotate: bool,
 }
 
+/// How far the gestures went since the last frame or tick.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Amounts {
+    drag: Vec2,
+    pinch: f32,
+    rotation: f32,
+}
+
+impl Amounts {
+    const NONE: Self = Self {
+        drag: Vec2::ZERO,
+        pinch: 1.0,
+        rotation: 0.0,
+    };
+}
+
 /// What moves a control in edit mode.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Mover {
@@ -509,13 +543,12 @@ impl Default for TouchState {
             settings: GestureSettings::default(),
             platform: None,
             seen: false,
-            events: Vec::new(),
-            fired: [false; Gesture::COUNT],
+            reader: Reader::Frame,
+            events: Since::default(),
+            fired: Since::default(),
             drag: None,
-            drag_delta: Vec2::ZERO,
+            amounts: Since::new(Amounts::NONE),
             two: None,
-            pinch_scale: 1.0,
-            rotation: 0.0,
             last_tap: None,
             zones: Vec::new(),
             show: TouchShow::Auto,
@@ -525,8 +558,8 @@ impl Default for TouchState {
             suspended: false,
             primary: None,
             pointer: Vec2::ZERO,
-            pointer_pressed: false,
-            pointer_released: false,
+            pointer_edges: Since::default(),
+            gestures_taken: false,
             pointer_is_touch: false,
             layout: Default::default(),
             editing: false,
@@ -637,14 +670,17 @@ impl TouchState {
                 .is_some_and(|(frame, p)| frame + 1 >= self.frames && near(p))
     }
 
-    /// Whether `gesture` happened (or began) this frame.
-    pub(crate) fn fired(&self, gesture: Gesture) -> bool {
-        self.fired[gesture as usize]
+    /// Whether `gesture` happened (or began), as `reader` sees it.
+    pub(crate) fn fired(&self, gesture: Gesture, reader: Reader) -> bool {
+        self.fired.of(reader)[gesture as usize]
     }
 
-    /// Whether `gesture` holds now or happened this frame.
-    pub(crate) fn down(&self, gesture: Gesture) -> bool {
-        self.fired[gesture as usize]
+    /// Whether `gesture` holds now or happened this frame. One that only
+    /// happens (a tap) holds until the frame ends, for ticks too: an action
+    /// bound to it goes down and up once.
+    /// Not for ticks when the UI used it.
+    pub(crate) fn down(&self, gesture: Gesture, reader: Reader) -> bool {
+        (self.fired.frame[gesture as usize] && (reader == Reader::Frame || !self.gestures_taken))
             || match gesture {
                 Gesture::Drag => self.drag.is_some(),
                 Gesture::LongPress => self.touches.iter().any(|t| t.long_pressed && t.claim.is_none()),
@@ -655,16 +691,36 @@ impl TouchState {
     }
 
     pub(crate) fn axis(&self, axis: GestureAxis) -> f32 {
+        let amounts = self.amounts();
         match axis {
-            GestureAxis::Pinch => self.pinch_scale - 1.0,
-            GestureAxis::Rotate => self.rotation,
-            GestureAxis::DragX => self.drag_delta.x,
-            GestureAxis::DragY => self.drag_delta.y,
+            GestureAxis::Pinch => amounts.pinch - 1.0,
+            GestureAxis::Rotate => amounts.rotation,
+            GestureAxis::DragX => amounts.drag.x,
+            GestureAxis::DragY => amounts.drag.y,
         }
     }
 
+    /// What the gestures did, as the systems that run now see it.
+    fn amounts(&self) -> &Amounts {
+        self.amounts.of(self.reader)
+    }
+
     pub(crate) fn drag_delta(&self) -> Vec2 {
-        self.drag_delta
+        self.amounts().drag
+    }
+
+    /// Frame systems or ticks read from now on. Returns whether that changes
+    /// what the gestures did ([`axis`](Self::axis)).
+    pub(crate) fn set_reader(&mut self, reader: Reader) -> bool {
+        self.reader = reader;
+        for t in &mut self.touches {
+            t.delta_from = match reader {
+                Reader::Frame => t.frame_start,
+                Reader::Tick => t.tick_start,
+                Reader::Again => t.position,
+            };
+        }
+        self.amounts.frame != Amounts::NONE || self.amounts.tick != Amounts::NONE
     }
 
     /// The on-screen controls change: fingers on the old ones keep making
@@ -695,8 +751,8 @@ impl TouchState {
     }
 
     fn fire(&mut self, gesture: Gesture, position: Vec2) {
-        self.fired[gesture as usize] = true;
-        self.events.push(GestureEvent { gesture, position });
+        self.fired.both(|f| f[gesture as usize] = true);
+        self.events.both(|e| e.push(GestureEvent { gesture, position }));
     }
 
     fn index(&self, id: u64) -> Option<usize> {
@@ -716,6 +772,8 @@ impl TouchState {
                 position: at,
                 start: at,
                 frame_start: at,
+                tick_start: at,
+                delta_from: at,
                 started_at: self.now,
                 claim: Some(zone),
                 moved: false,
@@ -735,6 +793,8 @@ impl TouchState {
             position: at,
             start: at,
             frame_start: at,
+            tick_start: at,
+            delta_from: at,
             started_at: self.now,
             claim,
             moved: false,
@@ -756,7 +816,7 @@ impl TouchState {
         if self.primary.is_none() {
             self.primary = Some(id);
             self.pointer = at;
-            self.pointer_pressed = true;
+            self.pointer_edges.turned(true);
             self.pointer_is_touch = true;
         }
         // A second free finger: a pinch or rotation may start, and the
@@ -839,10 +899,12 @@ impl TouchState {
                     self.fire(Gesture::Rotate, middle);
                 }
                 if two.pinching && two.last_distance > 0.0 {
-                    self.pinch_scale *= distance / two.last_distance;
+                    let scale = distance / two.last_distance;
+                    self.amounts.both(|a| a.pinch *= scale);
                 }
                 if two.rotating {
-                    self.rotation += wrap(turn - two.last_angle);
+                    let turned = wrap(turn - two.last_angle);
+                    self.amounts.both(|a| a.rotation += turned);
                 }
                 two.last_distance = distance;
                 two.last_angle = turn;
@@ -858,12 +920,12 @@ impl TouchState {
                 let start = touch.start;
                 self.fire(Gesture::Drag, start);
                 // The drag counts from where the finger went down.
-                self.drag_delta += at - start;
+                self.amounts.both(|a| a.drag += at - start);
                 return;
             }
         }
         if self.drag == Some(id) {
-            self.drag_delta += at - old;
+            self.amounts.both(|a| a.drag += at - old);
         }
     }
 
@@ -901,7 +963,9 @@ impl TouchState {
         }
         if self.primary == Some(id) {
             self.primary = None;
-            self.pointer_released = !cancelled;
+            if !cancelled {
+                self.pointer_edges.turned(false);
+            }
         }
         if self.two.is_some_and(|t| t.ids.contains(&id)) {
             self.two = None;
@@ -956,7 +1020,7 @@ impl TouchState {
                 }
                 self.trackpad_pinch = going;
                 if counts {
-                    self.pinch_scale *= (1.0 + amount).max(0.01);
+                    self.amounts.both(|a| a.pinch *= (1.0 + amount).max(0.01));
                 }
             }
             Gesture::Rotate => {
@@ -965,7 +1029,7 @@ impl TouchState {
                 }
                 self.trackpad_rotate = going;
                 if counts {
-                    self.rotation += amount;
+                    self.amounts.both(|a| a.rotation += amount);
                 }
             }
             Gesture::DoubleTap => self.fire(Gesture::DoubleTap, at),
@@ -1005,27 +1069,51 @@ impl TouchState {
 
     /// The touch pointer went down / lifted this frame.
     pub(crate) fn pointer_edges(&self) -> (bool, bool) {
-        (self.pointer_pressed, self.pointer_released)
+        (self.pointer_edges.frame.pressed, self.pointer_edges.frame.released)
     }
 
     pub(crate) fn set_pointer_edges(&mut self, pressed: bool, released: bool) {
-        self.pointer_pressed = pressed;
-        self.pointer_released = released;
+        self.pointer_edges.frame = Edge { pressed, released };
     }
 
     pub(crate) fn end_frame(&mut self) {
         self.frames += 1;
         self.mouse_took = self.edit.is_some_and(|e| e.by == Mover::Mouse);
-        self.pointer_pressed = false;
-        self.pointer_released = false;
-        self.events.clear();
-        self.fired = [false; Gesture::COUNT];
-        self.drag_delta = Vec2::ZERO;
-        self.pinch_scale = 1.0;
-        self.rotation = 0.0;
+        self.pointer_edges.frame = Edge::default();
+        self.events.frame.clear();
+        self.fired.frame = [false; Gesture::COUNT];
+        self.gestures_taken = false;
+        self.amounts.frame = Amounts::NONE;
         for t in &mut self.touches {
             t.frame_start = t.position;
         }
+        self.set_reader(self.reader);
+    }
+
+    /// The UI used the finger's tap: it is no gesture in the world.
+    pub(crate) fn take_gestures(&mut self) {
+        self.gestures_taken = true;
+        self.events.tick.clear();
+        self.fired.tick = [false; Gesture::COUNT];
+    }
+
+    /// Simulation systems have seen the gestures.
+    pub(crate) fn end_tick(&mut self) {
+        self.pointer_edges.tick = Edge::default();
+        self.events.tick.clear();
+        self.fired.tick = [false; Gesture::COUNT];
+    }
+
+    /// How far fingers and gestures went counts from here for the next
+    /// tick. Returns whether they went anywhere.
+    pub(crate) fn end_tick_amounts(&mut self) -> bool {
+        let went = self.amounts.tick != Amounts::NONE;
+        self.amounts.tick = Amounts::NONE;
+        for t in &mut self.touches {
+            t.tick_start = t.position;
+        }
+        self.set_reader(self.reader);
+        went
     }
 
     fn feed(&mut self, id: u64, phase: TouchPhase, at: Vec2) {
@@ -1110,6 +1198,9 @@ impl Input {
 
     pub(crate) fn feed_trackpad(&mut self, gesture: Gesture, phase: TouchPhase, amount: f32) {
         self.record(crate::actions::InputEvent::Trackpad { gesture, phase, amount });
+        if self.muted.is_some() {
+            return;
+        }
         let at = self.mouse_pos();
         self.touch.trackpad(gesture, phase, amount, at);
         self.refresh_actions();
@@ -1121,6 +1212,9 @@ impl Input {
             phase,
             position: at,
         });
+        if self.muted.is_some() {
+            return;
+        }
         self.touch.feed(id, phase, at);
         self.refresh_actions();
     }
@@ -1132,7 +1226,8 @@ impl Input {
     pub(crate) fn ui_pointer(&self) -> (Vec2, bool, bool, bool) {
         let t = &self.touch;
         if t.pointer_is_touch {
-            (t.pointer, t.pointer_pressed, t.primary.is_some(), t.pointer_released)
+            let edges = t.pointer_edges.of(self.reader);
+            (t.pointer, edges.pressed, t.primary.is_some(), edges.released)
         } else if self.touch.mouse_took {
             // The mouse is moving an on-screen control.
             (self.mouse_pos(), false, false, false)
@@ -1156,6 +1251,11 @@ impl Input {
         (!self.touch.pointer_is_touch || pressed || held || released).then_some(at)
     }
 
+    /// Whether the pointer was last moved by a finger, not by the mouse.
+    pub(crate) fn pointer_is_finger(&self) -> bool {
+        self.touch.pointer_is_touch
+    }
+
     /// The platform's answer to "is there a touch screen", from the window.
     #[cfg_attr(not(feature = "window"), allow(dead_code))]
     pub(crate) fn set_platform_touch(&mut self, touch: bool) {
@@ -1167,7 +1267,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 320, 240).run_headless(0, |ctx| {
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::touch_start(1, vec2(10.0, 10.0)));
     ///     ctx.input.feed(InputEvent::touch_start(2, vec2(90.0, 10.0)));
     ///     assert_eq!(ctx.input.touches().len(), 2);
@@ -1189,7 +1289,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 320, 240).run_headless(0, |ctx| {
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
     ///     // A quick flick to the right.
     ///     ctx.input.feed(InputEvent::touch_start(1, vec2(20.0, 100.0)));
     ///     ctx.input.feed(InputEvent::touch_move(1, vec2(120.0, 104.0)));
@@ -1200,7 +1300,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn gesture_events(&self) -> &[GestureEvent] {
-        &self.touch.events
+        self.touch.events.of(self.reader)
     }
 
     /// How far a one-finger drag moved this frame, in window pixels (zero
@@ -1209,7 +1309,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 320, 240).run_headless(0, |ctx| {
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::touch_start(1, vec2(100.0, 100.0)));
     ///     ctx.input.feed(InputEvent::touch_move(1, vec2(100.0, 130.0)));
     ///     assert_eq!(ctx.input.drag_delta(), vec2(0.0, 30.0));
@@ -1217,7 +1317,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn drag_delta(&self) -> Vec2 {
-        self.touch.drag_delta
+        self.touch.drag_delta()
     }
 
     /// How much a pinch scaled this frame: `1.0` for none, `1.25` when the
@@ -1227,7 +1327,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 320, 240).run_headless(0, |ctx| {
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::touch_start(1, vec2(100.0, 100.0)));
     ///     ctx.input.feed(InputEvent::touch_start(2, vec2(200.0, 100.0)));
     ///     ctx.input.feed(InputEvent::touch_move(2, vec2(220.0, 100.0))); // past the threshold
@@ -1238,14 +1338,14 @@ impl Input {
     /// ```
     #[must_use]
     pub fn pinch_scale(&self) -> f32 {
-        self.touch.pinch_scale
+        self.touch.amounts().pinch
     }
 
     /// How far two fingers turned this frame, in radians, clockwise on the
     /// screen positive (zero without a rotation).
     #[must_use]
     pub fn rotation_delta(&self) -> f32 {
-        self.touch.rotation
+        self.touch.amounts().rotation
     }
 
     /// Whether this is a touch device: the platform has a touch screen (a
@@ -1255,7 +1355,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 320, 240).run_headless(0, |ctx| {
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.input.touch_device(), "headless: no touch screen");
     ///     ctx.input.feed(InputEvent::touch_start(1, vec2(1.0, 1.0)));
     ///     assert!(ctx.input.touch_device());
@@ -1271,7 +1371,7 @@ impl Input {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 320, 240).run_headless(0, |ctx| {
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
     ///     ctx.input.set_touch_device(true);
     ///     assert!(ctx.input.touch_device());
     /// });
@@ -1305,7 +1405,7 @@ impl Input {
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
     /// use ponko::ui::touch::{TouchControls, TouchShow};
-    /// Game::new("touch", 960, 540).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).run_headless_with(0, |ctx| {
     ///     ctx.input.set_action("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
     ///     ctx.input.set_touch_controls(TouchControls::new().button("jump", "A").show(TouchShow::Always));
     ///     let at = ctx.input.touch_control_center("jump").unwrap();
@@ -1335,7 +1435,7 @@ impl Input {
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
     /// use ponko::ui::touch::{TouchControls, TouchShow};
-    /// Game::new("touch", 960, 540).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).run_headless_with(0, |ctx| {
     ///     ctx.input.set_action("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
     ///     ctx.input.set_touch_controls(TouchControls::new().button("jump", "A").show(TouchShow::Always));
     ///     let at = ctx.input.touch_control_center("jump").unwrap();
@@ -1370,7 +1470,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::ui::touch::{TouchControls, TouchShow};
-    /// Game::new("touch", 960, 540).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).run_headless_with(0, |ctx| {
     ///     ctx.input.set_touch_controls(TouchControls::new().stick("move"));
     ///     ctx.input.set_touch_controls_show(TouchShow::Always);
     ///     assert!(ctx.input.touch_controls_shown());
@@ -1394,7 +1494,7 @@ impl Input {
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
     /// use ponko::ui::touch::{TouchControls, TouchShow};
-    /// Game::new("touch", 960, 540).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).run_headless_with(0, |ctx| {
     ///     ctx.input.set_action("pause", Action::Button(vec![]));
     ///     ctx.input.set_touch_controls(TouchControls::new().corner_button("pause", "II").show(TouchShow::Always));
     ///     let pause = ctx.input.action_id("pause");
@@ -1429,7 +1529,7 @@ impl Input {
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
     /// use ponko::ui::touch::{TouchControls, TouchShow};
-    /// Game::new("touch", 960, 540).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).run_headless_with(0, |ctx| {
     ///     ctx.input.set_action("jump", Action::Button(vec![]));
     ///     ctx.input.set_touch_controls(TouchControls::new().button("jump", "A").show(TouchShow::Always));
     ///     ctx.input.edit_touch_controls(true);
@@ -1489,7 +1589,7 @@ impl Input {
     ///         // Built for the frame after the call.
     ///         assert!(ctx.ui.find("touch.arrange.save").is_some());
     ///     })
-    ///     .run_headless(2, |ctx| {
+    ///     .run_headless_with(2, |ctx| {
     ///         ctx.input.set_touch_controls(TouchControls::new().stick("move").button("jump", "A"));
     ///         // The settings page's "Arrange controls" button:
     ///         ctx.input.arrange_touch_controls();
@@ -1528,7 +1628,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::ui::touch::{TouchControls, TouchLayout, TouchShow};
-    /// Game::new("touch", 960, 540).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).run_headless_with(0, |ctx| {
     ///     ctx.input.set_touch_controls(TouchControls::new().button("jump", "A").show(TouchShow::Always));
     ///     let before = ctx.input.touch_control_center("jump").unwrap();
     ///     let mut layout = ctx.input.touch_layout().clone();
@@ -1562,14 +1662,14 @@ impl Input {
     /// use ponko::prelude::*;
     /// use ponko::ui::touch::TouchLayout;
     /// # let dir = std::env::temp_dir().join(format!("ponko-touch-doc-{}", std::process::id()));
-    /// Game::new("touch", 960, 540).data_dir(&dir).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).data_dir(&dir).run_headless_with(0, |ctx| {
     ///     let mut layout = TouchLayout::default();
     ///     layout.opacity = 0.4;
     ///     ctx.input.set_touch_layout(layout);
     ///     ctx.input.save_touch_layout(&mut ctx.storage).unwrap();
     /// });
     /// // The next run, at setup:
-    /// Game::new("touch", 960, 540).data_dir(&dir).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).data_dir(&dir).run_headless_with(0, |ctx| {
     ///     ctx.input.restore_touch_layout(&ctx.storage).unwrap();
     ///     assert_eq!(ctx.input.touch_layout().opacity, 0.4);
     /// });
@@ -1668,13 +1768,16 @@ mod tests {
         assert!(gestures(&i).is_empty());
         frame(&mut i, 0.5);
         assert_eq!(gestures(&i), [Gesture::LongPress]);
-        assert!(i.touch.down(Gesture::LongPress));
+        assert!(i.touch.down(Gesture::LongPress, Reader::Frame));
         frame(&mut i, 0.6);
         assert!(gestures(&i).is_empty(), "reported once");
-        assert!(i.touch.down(Gesture::LongPress), "held while the finger stays");
+        assert!(
+            i.touch.down(Gesture::LongPress, Reader::Frame),
+            "held while the finger stays"
+        );
         i.feed_touch(1, TouchPhase::Ended, Vec2::new(10.0, 10.0));
         assert!(gestures(&i).is_empty(), "no tap after a long press");
-        assert!(!i.touch.down(Gesture::LongPress));
+        assert!(!i.touch.down(Gesture::LongPress, Reader::Frame));
     }
 
     #[test]
@@ -1682,18 +1785,21 @@ mod tests {
         let mut i = input();
         i.feed_touch(1, TouchPhase::Started, Vec2::new(0.0, 0.0));
         i.feed_touch(1, TouchPhase::Moved, Vec2::new(8.0, 0.0));
-        assert!(!i.touch.down(Gesture::Drag), "inside the tap distance");
+        assert!(!i.touch.down(Gesture::Drag, Reader::Frame), "inside the tap distance");
         i.feed_touch(1, TouchPhase::Moved, Vec2::new(12.0, 0.0));
         assert_eq!(gestures(&i), [Gesture::Drag]);
         assert_eq!(i.drag_delta(), Vec2::new(12.0, 0.0));
         frame(&mut i, 1.0);
         i.feed_touch(1, TouchPhase::Moved, Vec2::new(12.0, 30.0));
         assert_eq!(i.drag_delta(), Vec2::new(0.0, 30.0));
-        assert!(i.touch.down(Gesture::Drag));
+        assert!(i.touch.down(Gesture::Drag, Reader::Frame));
         frame(&mut i, 1.1);
-        assert!(!i.touch.down(Gesture::LongPress), "a moved finger never long-presses");
+        assert!(
+            !i.touch.down(Gesture::LongPress, Reader::Frame),
+            "a moved finger never long-presses"
+        );
         i.feed_touch(1, TouchPhase::Ended, Vec2::new(12.0, 30.0));
-        assert!(!i.touch.down(Gesture::Drag));
+        assert!(!i.touch.down(Gesture::Drag, Reader::Frame));
         assert!(gestures(&i).is_empty(), "slow: no swipe");
     }
 
@@ -1725,17 +1831,20 @@ mod tests {
         let mut i = input();
         i.feed_touch(1, TouchPhase::Started, Vec2::new(100.0, 100.0));
         i.feed_touch(1, TouchPhase::Moved, Vec2::new(130.0, 100.0));
-        assert!(i.touch.down(Gesture::Drag));
+        assert!(i.touch.down(Gesture::Drag, Reader::Frame));
         i.feed_touch(2, TouchPhase::Started, Vec2::new(230.0, 100.0));
         assert!(i.touch.drag.is_none(), "a second finger ends the drag");
         frame(&mut i, 0.1);
-        assert!(!i.touch.down(Gesture::Drag), "...and the frame it began in is over");
+        assert!(
+            !i.touch.down(Gesture::Drag, Reader::Frame),
+            "...and the frame it began in is over"
+        );
         // 100 apart; 10 farther is under the threshold.
         i.feed_touch(2, TouchPhase::Moved, Vec2::new(240.0, 100.0));
-        assert!(!i.touch.down(Gesture::Pinch));
+        assert!(!i.touch.down(Gesture::Pinch, Reader::Frame));
         assert_eq!(i.pinch_scale(), 1.0);
         i.feed_touch(2, TouchPhase::Moved, Vec2::new(250.0, 100.0));
-        assert!(i.touch.down(Gesture::Pinch));
+        assert!(i.touch.down(Gesture::Pinch, Reader::Frame));
         i.feed_touch(2, TouchPhase::Moved, Vec2::new(310.0, 100.0));
         assert!((i.pinch_scale() - 1.8).abs() < 1e-5, "from where the fingers went down");
         assert_eq!(i.touch.axis(GestureAxis::Pinch), i.pinch_scale() - 1.0);
@@ -1743,7 +1852,7 @@ mod tests {
         assert_eq!(i.pinch_scale(), 1.0, "a per-frame change");
         // Turn the second finger a quarter turn around the first.
         i.feed_touch(2, TouchPhase::Moved, Vec2::new(130.0, 280.0));
-        assert!(i.touch.down(Gesture::Rotate));
+        assert!(i.touch.down(Gesture::Rotate, Reader::Frame));
         assert!(
             (i.rotation_delta() - std::f32::consts::FRAC_PI_2).abs() < 1e-4,
             "clockwise on screen: {}",
@@ -1752,7 +1861,7 @@ mod tests {
         i.feed_touch(1, TouchPhase::Ended, Vec2::new(130.0, 100.0));
         assert!(i.touch.two.is_none(), "a lifted finger ends the pinch");
         frame(&mut i, 0.25);
-        assert!(!i.touch.down(Gesture::Pinch) && !i.touch.down(Gesture::Rotate));
+        assert!(!i.touch.down(Gesture::Pinch, Reader::Frame) && !i.touch.down(Gesture::Rotate, Reader::Frame));
         i.feed_touch(2, TouchPhase::Ended, Vec2::new(130.0, 280.0));
         assert!(gestures(&i).is_empty(), "the fingers of a pinch make no tap");
     }

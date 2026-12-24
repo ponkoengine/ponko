@@ -18,6 +18,8 @@ async function startPage(init = async () => {}) {
     window: { addEventListener() {} },
     console: { error() {} },
   });
+  // The page fetches the wasm before it subscribes.
+  await new Promise(setImmediate);
   return { status, canvas, report: callback };
 }
 

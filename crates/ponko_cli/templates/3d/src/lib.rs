@@ -5,8 +5,8 @@
 //! the game through `ponko-mcp`) can run it without a window or GPU.
 
 use ponko::d3::*;
+use ponko::options::OptionsPage;
 use ponko::prelude::*;
-use ponko::render::{MaterialDesc, MeshData};
 use serde::{Deserialize, Serialize};
 
 /// Numbers to tune without recompiling, loaded from `assets/settings.json`.
@@ -17,46 +17,37 @@ pub struct Settings {
     pub spin_speed: f32,
 }
 
-/// Turns its entity around the Y axis at `Settings::spin_speed`.
+/// Turns its entity around the Y axis at `Settings::spin_speed`. Give the entity a
+/// `SmoothMotion` too, so frames between two ticks draw it as far as it is by then.
 #[derive(Component, Serialize, Deserialize)]
 pub struct Spin;
 
-/// The window title (and the name agents see).
-pub const TITLE: &str = "{{project-name}}";
-
 /// The whole game, ready to `run()` in a window or `run_headless(ticks)`.
-pub fn game() -> ConfiguredGame {
-    Game::new(TITLE, 1280, 720)
+pub fn game() -> Game {
+    // The keys of the actions are in assets/input.json: the editor's page
+    // Controls changes them.
+    // Title, window, gravity and first level are in assets/project.json.
+    // What is called here counts more than the file.
+    // The editor's Play begins in the level that is open there. Once the game
+    // has a title menu, .state(Screen::Title).play_from(Screen::Playing) goes
+    // past it: https://ponko.dev/guide/states.html
+    Game::from_project(ponko::project!())
         .sim_system(spin)
         .system(controls)
+        // Volume, language, graphics and keys as the player left them. Put a
+        // type of your own in place of () for settings of the game's.
+        .player_settings::<()>()
+        // Another window, a controller without battery, a phone call.
+        .pause_when_away(PauseWhenAway::default())
         .setup(setup)
 }
 
 fn setup(ctx: &mut Ctx) {
     ctx.assets
         .load_resource::<Settings>(&mut ctx.world, "settings.json");
-    // Reflected types are what agents can read and change through ponko-mcp.
-    ctx.world.reflect::<Spin>();
-    ctx.world.reflect::<Transform>();
+    // What agents can read and change through ponko-mcp: components that
+    // derive serde by themselves, resources when they are reflected here.
     ctx.world.reflect_resource::<Settings>();
-
-    ctx.scene3d.camera.position = vec3(3.0, 2.5, 4.0);
-    ctx.scene3d.camera.look_at(Vec3::ZERO);
-    ctx.scene3d.lighting.sun_direction = vec3(-0.6, -1.0, -0.4);
-
-    let grass = ctx
-        .gfx
-        .create_material(MaterialDesc::color(Color::rgb(0.37, 0.55, 0.29)));
-    let ground = ctx.gfx.create_mesh(&MeshData::plane(20.0), grass);
-    ctx.world
-        .spawn((Transform::at(vec3(0.0, -0.5, 0.0)), Model::new(ground)));
-
-    let orange = ctx
-        .gfx
-        .create_material(MaterialDesc::color(Color::rgb(0.95, 0.55, 0.2)));
-    let cube = ctx.gfx.create_mesh(&MeshData::cube(1.0), orange);
-    ctx.world
-        .spawn((Transform::default(), Model::new(cube), Spin));
 }
 
 /// Sim system: turns every `Spin` entity.
@@ -67,16 +58,28 @@ pub fn spin(ctx: &mut Ctx) {
         .for_each(|(t, _)| t.rotation = turn * t.rotation);
 }
 
-/// Frame system: Space pauses the simulation, Escape quits.
+/// Frame system: Space (or Start) pauses the simulation, O (or Select) opens
+/// the engine's options page. Escape closes that, and quits the game, but not
+/// in a browser, where it leaves fullscreen.
 fn controls(ctx: &mut Ctx) {
-    if ctx.input.key_pressed(Key::Space) {
+    if ctx.paused_because().is_some() {
+        ctx.gfx
+            .draw_text("Paused: press any key", vec2(16.0, 16.0), 28.0, Color::WHITE);
+    }
+    if ctx.ui.wants_keyboard() {
+        return; // the options page has the keys
+    }
+    if ctx.input.action_pressed("options") {
+        ctx.open_options(OptionsPage::default());
+    }
+    if ctx.input.action_pressed("pause") {
         if ctx.time.is_paused() {
             ctx.time.resume();
         } else {
             ctx.time.pause();
         }
     }
-    if ctx.input.key_pressed(Key::Escape) {
+    if cfg!(not(target_arch = "wasm32")) && ctx.input.action_pressed("quit") {
         ctx.quit();
     }
 }

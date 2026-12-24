@@ -14,6 +14,12 @@ struct MixerFile {
     buses: Vec<BusDef>,
     #[serde(default)]
     snapshots: Vec<SnapshotDef>,
+    /// How much walls muffle ([`Audio::set_walls`]) and how loud rooms
+    /// echo ([`Audio::set_rooms`]).
+    #[serde(default)]
+    walls: Option<f32>,
+    #[serde(default)]
+    rooms: Option<f32>,
 }
 
 #[derive(Deserialize)]
@@ -100,7 +106,7 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.audio.try_load_mixer("missing.json").unwrap_err().kind(), ErrorKind::NotFound);
     /// });
     /// ```
@@ -128,7 +134,7 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.audio.apply_mixer_json(r#"{
     ///         "buses": [
     ///             {"name": "master"},
@@ -145,6 +151,8 @@ impl Audio {
     pub fn apply_mixer_json(&mut self, json: &str) -> Result<(), Error> {
         let file: MixerFile = serde_json::from_str(json)?;
         self.check_mixer_file(&file)?;
+        self.set_walls(file.walls.unwrap_or(1.0));
+        self.set_rooms(file.rooms.unwrap_or(1.0));
         // Every name exists from here on; parents are known not to loop.
         for def in &file.buses {
             self.backend.buses.named(&def.name);
@@ -323,7 +331,7 @@ mod tests {
 
     #[test]
     fn mixer_json_builds_the_tree_effects_ducking_and_snapshots() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             ctx.audio.apply_mixer_json(MIXER).unwrap();
             let (master, music, dialogue, world) = (
                 ctx.audio.bus("master"),
@@ -346,7 +354,7 @@ mod tests {
 
     #[test]
     fn mixer_json_mistakes_change_nothing() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             ctx.audio.apply_mixer_json(MIXER).unwrap();
             let before = ctx.audio.mixer_state();
             let parents = |ctx: &mut crate::ctx::Ctx| {
@@ -381,7 +389,7 @@ mod tests {
 
     #[test]
     fn mixer_json_applied_again_moves_buses_without_new_handles() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             ctx.audio.apply_mixer_json(MIXER).unwrap();
             let music = ctx.audio.bus("music");
             let dialogue = ctx.audio.bus("dialogue");

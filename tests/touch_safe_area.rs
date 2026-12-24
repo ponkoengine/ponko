@@ -84,7 +84,7 @@ fn shown(size: (u32, u32), scale: f32, insets: SafeInsets, arrange: bool) -> Sho
             }
             s.card = ctx.ui.find("touch.arrange.card").and_then(|id| ctx.ui.rect(id));
         })
-        .run_headless(2, move |ctx| {
+        .run_headless_with(2, move |ctx| {
             ctx.ui.set_scale(scale);
             ctx.window.feed_safe_insets(insets);
             actions(ctx);
@@ -182,7 +182,7 @@ fn a_control_dragged_into_the_notch_stops_at_its_edge() {
                 _ => {}
             }
         })
-        .run_headless(6, move |ctx| {
+        .run_headless_with(6, move |ctx| {
             ctx.window.feed_safe_insets(insets);
             actions(ctx);
             ctx.input.set_touch_controls(controls());
@@ -221,7 +221,7 @@ fn ui_roots_inside_the_safe_area_lay_out_in_it_and_follow_it_when_it_changes() {
                 ctx.window.feed_safe_insets(SafeInsets::new(0.0, 47.0, 21.0, 0.0));
             }
         })
-        .run_headless(4, |ctx| {
+        .run_headless_with(4, |ctx| {
             ctx.window.feed_safe_insets(SafeInsets::new(0.0, 0.0, 21.0, 47.0));
             // A backdrop that fills the whole screen, under the notch too.
             let backdrop = ctx.ui.root().layout(UiLayout::fill()).name("backdrop").id();

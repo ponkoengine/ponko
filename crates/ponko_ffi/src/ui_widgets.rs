@@ -1,6 +1,6 @@
 //! The retained UI's widget set from C (Rust `Ui::dropdown`, `Ui::tabs`,
 //! `Ui::list`, ...): builders for each widget, their state, the events and
-//! theme tokens ABI 2's fixed structs can't hold, and the immediate toggle,
+//! theme tokens the fixed structs can't hold, and the immediate toggle,
 //! slider and progress bar.
 //!
 //! Builders take what `ponko_ctx_ui_add_panel` takes (`target`, `parent`,
@@ -107,15 +107,10 @@ fn of_kind(ui: &Ui, id: u64, widget: UiWidget, what: &str) -> Result<UiId, Failu
 /// A key, mouse button or gamepad button binding from C (kinds
 /// `PONKO_ACTION_KEY`, `PONKO_ACTION_MOUSE`, `PONKO_ACTION_GAMEPAD_BUTTON`).
 pub(crate) fn binding_from_c(b: &PonkoActionBinding) -> Result<ButtonBinding, Failure> {
-    Ok(match b.kind {
-        0 => ButtonBinding::Key(crate::actions::key(b.first)?),
-        1 => ButtonBinding::Mouse(crate::actions::mouse(b.first)?),
-        2 => ButtonBinding::Gamepad {
-            pad: crate::actions::pad(b.pad)?,
-            button: crate::actions::button(b.first)?,
-        },
-        _ => return Err(invalid("a key binding is a key, a mouse button or a gamepad button")),
-    })
+    if b.kind > 2 {
+        return Err(invalid("a key binding is a key, a mouse button or a gamepad button"));
+    }
+    crate::actions::binding_button(b)
 }
 
 fn binding_to_c(b: &ButtonBinding) -> Option<PonkoActionBinding> {
@@ -173,16 +168,16 @@ unsafe fn build(
         return Err(invalid("output is null"));
     }
     // SAFETY: forwarded caller contract.
-    let style = unsafe { layout.as_ref() }
+    let layout = unsafe { layout.as_ref() }
         // SAFETY: as above.
-        .map(|_| unsafe { crate::ui_retained::style_or_default(layout) })
+        .map(|_| unsafe { crate::ui_retained::layout_or_default(layout) })
         .transpose()?;
     // SAFETY: as above.
     unsafe {
         with_ui(ctx, target, |ui| {
             let id = make(ui)?;
-            if let Some(style) = style {
-                ui.set_layout(id, ponko::ui::UiLayout::unstable_custom(style));
+            if let Some(layout) = layout {
+                ui.set_layout(id, layout);
             }
             out(out_id, id.bits())
         })
@@ -836,7 +831,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_scroll_to_item(
 /// Writes a key-binding field's binding to `out_binding` and whether it
 /// has one to `out_bound`.
 /// ```
-/// let mut b = ponko_ffi::PonkoActionBinding { kind: 0, pad: 0, first: 0, second: 0, third: 0, fourth: 0, deadzone: 0.0 };
+/// let mut b = ponko_ffi::PonkoActionBinding::default();
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_binding(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, &mut b, &mut false) } as u32, 1);
 /// ```
 /// # Safety
@@ -935,6 +930,78 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_tooltip(
         with_ui(ctx, target, |ui| {
             let id = existing(ui, id)?;
             ui.set_tooltip(id, text);
+            Ok(())
+        })
+    })
+}
+
+/// The words an empty text field shows, faintly, until the player types
+/// (null or empty for none).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_placeholder(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, c"Your name".as_ptr()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `text` null or NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_placeholder(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    id: u64,
+    text: *const c_char,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let text = optional_text(text)?;
+        with_ui(ctx, target, |ui| {
+            let id = existing(ui, id)?;
+            ui.set_placeholder(id, text);
+            Ok(())
+        })
+    })
+}
+
+/// The most characters the player can put into a text field; 0 for no limit.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_max_length(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, 16) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_max_length(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    id: u64,
+    characters: usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        with_ui(ctx, target, |ui| {
+            let id = existing(ui, id)?;
+            ui.set_max_length(id, (characters > 0).then_some(characters));
+            Ok(())
+        })
+    })
+}
+
+/// Draws a node turned about its middle by `angle` radians, clockwise: its
+/// text, background and picture, not its children.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_rotation(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, 0.5) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_rotation(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    id: u64,
+    angle: f32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        with_ui(ctx, target, |ui| {
+            let id = existing(ui, id)?;
+            ui.set_rotation(id, angle);
             Ok(())
         })
     })
@@ -1158,8 +1225,8 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_parent(ctx: *mut PonkoCtx, target: u64
 /// The version of `PonkoUiEventEx` this header describes.
 pub const PONKO_UI_EVENT_EX_VERSION: u32 = 1;
 
-/// One thing that happened, every kind included, in a layout that can grow
-/// (`PonkoUiEvent` plus what the widget set's events carry). Set
+/// One thing that happened, every kind included, in a layout that can grow.
+/// Set
 /// `struct_size` and `version`, then call `ponko_ctx_ui_next_event_ex`
 /// until it fails.
 ///
@@ -1184,7 +1251,8 @@ pub struct PonkoUiEventEx {
     /// The drop target of `PONKO_UI_EVENT_DROPPED`; `PONKO_UI_NONE` for the
     /// other kinds.
     pub other: u64,
-    /// The chosen entry of `PONKO_UI_EVENT_CHOSEN`; 0 for the other kinds.
+    /// The chosen entry of `PONKO_UI_EVENT_CHOSEN` or the clicked link of
+    /// `PONKO_UI_EVENT_LINK_CLICKED`; 0 for the other kinds.
     pub index: u64,
 }
 const _: () = assert!(offset_of!(PonkoUiEventEx, struct_size) == 0 && offset_of!(PonkoUiEventEx, version) == 4);
@@ -1201,9 +1269,9 @@ impl Versioned for PonkoUiEventEx {
 }
 
 /// Takes the oldest queued event into the fields of `out_event`'s version,
-/// or fails with `PONKO_NOT_FOUND` when none are left, as
-/// `ponko_ctx_ui_next_event` does, with every kind. Read events with one of
-/// the two: each takes from the same queue. A kind Rust gains before this
+/// or fails with `PONKO_NOT_FOUND` when none are left. Unread events expire
+/// at the next UI frame, so drain them every frame. Removing a node drops its
+/// events. A kind Rust gains before this
 /// header has a constant for it is skipped.
 /// # Safety
 /// `ctx` null or live; `out_event` null or a writable descriptor with its
@@ -1234,6 +1302,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_next_event_ex(
                     UiEvent::Dropped(item, onto) => (PONKO_UI_EVENT_DROPPED, item, Some(onto), 0),
                     UiEvent::RowsShown(id) => (PONKO_UI_EVENT_ROWS_SHOWN, id, None, 0),
                     UiEvent::AnimationDone(id) => (PONKO_UI_EVENT_ANIMATION_DONE, id, None, 0),
+                    UiEvent::LinkClicked(id, link) => (PONKO_UI_EVENT_LINK_CLICKED, id, None, u64::from(link)),
                     _ => continue,
                 };
             };
@@ -1253,22 +1322,19 @@ pub unsafe extern "C" fn ponko_ctx_ui_next_event_ex(
 // ---- theme ----------------------------------------------------------------------
 
 /// The version of `PonkoUiThemeEx` this header describes.
-pub const PONKO_UI_THEME_EX_VERSION: u32 = 2;
+pub const PONKO_UI_THEME_EX_VERSION: u32 = 1;
 
 /// A whole theme (Rust `UiTheme`) in a layout that can grow: `PonkoUiTheme`
 /// plus the tokens it has no room for. Fill one with
 /// `ponko_ui_theme_ex_dark`, `ponko_ui_theme_ex_light` or
 /// `ponko_ctx_ui_theme_ex`, change what you like (a custom theme), then
 /// `ponko_ctx_ui_set_theme_ex`.
-///
-/// Version 1: `theme`, `spacing`, `radius`, `tooltip_delay`. Version 2
-/// adds `transition` and `press_scale`.
 /// ```
 /// use ponko_ffi::*;
 /// let mut t: PonkoUiThemeEx = unsafe { std::mem::zeroed() };
 /// (t.struct_size, t.version) = (size_of::<PonkoUiThemeEx>() as u32, PONKO_UI_THEME_EX_VERSION);
 /// assert_eq!(unsafe { ponko_ui_theme_ex_light(&mut t) }, PonkoStatus::PONKO_OK);
-/// assert_eq!(t.radius, 4.0);
+/// assert_eq!(t.radius, 6.0);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1284,13 +1350,16 @@ pub struct PonkoUiThemeEx {
     pub spacing: f32,
     /// Corner radius of controls and panels in logical units; 0 for square.
     pub radius: f32,
+    /// The least height of a control whose layout sets none, in logical
+    /// units; 0: 32, and 44 where the player has a touch screen.
+    pub control_height: f32,
     /// Seconds the pointer rests on a node before its tooltip shows.
     pub tooltip_delay: f32,
     /// How a control's fill and size follow its state (idle, hovered,
-    /// focused, pressed, disabled); zero seconds: at once (version 2).
+    /// focused, pressed, disabled); zero seconds: at once.
     pub transition: crate::ui_animation::PonkoUiTransition,
     /// The size a control is drawn at while pressed, around its centre;
-    /// 1 leaves it alone (version 2).
+    /// 1 leaves it alone.
     pub press_scale: f32,
 }
 const _: () = assert!(offset_of!(PonkoUiThemeEx, struct_size) == 0 && offset_of!(PonkoUiThemeEx, version) == 4);
@@ -1300,8 +1369,7 @@ impl Versioned for PonkoUiThemeEx {
     const VERSION: u32 = PONKO_UI_THEME_EX_VERSION;
     fn len_of(version: u32) -> Option<usize> {
         match version {
-            1 => Some(end_of!(Self, tooltip_delay: f32)),
-            2 => Some(end_of!(Self, press_scale: f32)),
+            1 => Some(end_of!(Self, press_scale: f32)),
             _ => None,
         }
     }
@@ -1314,6 +1382,7 @@ fn theme_ex_to_c(t: &UiTheme) -> PonkoUiThemeEx {
         theme: theme_to_c(t),
         spacing: t.spacing,
         radius: t.radius,
+        control_height: t.control_height.unwrap_or(0.0),
         tooltip_delay: t.tooltip_delay,
         transition: crate::ui_animation::transition_to_c(t.transition),
         press_scale: t.press_scale,
@@ -1321,10 +1390,10 @@ fn theme_ex_to_c(t: &UiTheme) -> PonkoUiThemeEx {
 }
 
 fn theme_ex_from_c(t: &PonkoUiThemeEx) -> Result<UiTheme, Failure> {
-    let tokens = [t.spacing, t.radius, t.tooltip_delay, t.press_scale];
+    let tokens = [t.spacing, t.radius, t.control_height, t.tooltip_delay, t.press_scale];
     if tokens.iter().any(|v| !v.is_finite() || *v < 0.0) {
         return Err(invalid(
-            "UI spacing, radius, tooltip delay and press scale must be finite and not negative",
+            "UI spacing, radius, control height, tooltip delay and press scale must be finite and not negative",
         ));
     }
     let colors = theme_from_c(&t.theme, &UiTheme::default())?;
@@ -1334,6 +1403,7 @@ fn theme_ex_from_c(t: &PonkoUiThemeEx) -> Result<UiTheme, Failure> {
     Ok(UiTheme {
         spacing: t.spacing,
         radius: t.radius,
+        control_height: (t.control_height > 0.0).then_some(t.control_height),
         tooltip_delay: t.tooltip_delay,
         transition: crate::ui_animation::transition_from_c(&t.transition)?,
         press_scale: t.press_scale,
@@ -1383,8 +1453,11 @@ pub unsafe extern "C" fn ponko_ctx_ui_theme_ex(
     })
 }
 
-/// Replaces a UI's whole theme, as `ponko_ctx_ui_set_theme` does; the
-/// tokens a caller's older version doesn't have are the default theme's.
+/// Replaces a UI's whole theme. New nodes take their paint from it; existing
+/// nodes follow it in every paint field still equal to the old theme's value
+/// and keep the fields set on them. On the screen's UI the immediate widgets'
+/// style follows the same way. Fonts must come from `ponko_ctx_load_font`.
+/// The tokens a caller's older version doesn't have are the default theme's.
 /// # Safety
 /// `ctx` null or live; `theme` null or a readable descriptor with its
 /// header set.
@@ -1410,14 +1483,16 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_theme_ex(
 // ---- input ----------------------------------------------------------------------
 
 /// The version of `PonkoUiInputEx` this header describes.
-pub const PONKO_UI_INPUT_EX_VERSION: u32 = 1;
+pub const PONKO_UI_INPUT_EX_VERSION: u32 = 3;
 
 /// One frame of input with everything the widget set reads, in a layout
 /// that can grow, for `ponko_ctx_ui_frame_ex`. Fill it with
 /// `ponko_ui_input_ex_default`.
 ///
 /// Version 1: `input`, `dt`, `secondary`, `menu`, `has_captured`,
-/// `captured`.
+/// `captured`. Version 2 adds `held_direction`, `held_stick`,
+/// `held_backspace` and `held_delete`. Version 3 adds `held_right_stick` and
+/// `held_page`.
 /// ```
 /// use ponko_ffi::*;
 /// let mut i: PonkoUiInputEx = unsafe { std::mem::zeroed() };
@@ -1447,6 +1522,21 @@ pub struct PonkoUiInputEx {
     pub has_captured: bool,
     /// The key, mouse or gamepad button pressed this frame.
     pub captured: PonkoActionBinding,
+    /// The arrow keys' and d-pads' direction as held now (-1..1 per axis, y
+    /// down): the UI steps when it goes down and repeats while it stays
+    /// (`PonkoUiNavigation`). `input.direction` is one step (version 2).
+    pub held_direction: PonkoVec2,
+    /// The left stick as it stands (-1..1 per axis, y down; version 2).
+    pub held_stick: PonkoVec2,
+    /// Backspace is down (version 2).
+    pub held_backspace: bool,
+    /// Delete is down (version 2).
+    pub held_delete: bool,
+    /// The right stick as it stands (-1..1 per axis, y down): it scrolls the
+    /// area the focus is on or in (version 3).
+    pub held_right_stick: PonkoVec2,
+    /// Page Down (1) or Page Up (-1) is down (version 3).
+    pub held_page: f32,
 }
 const _: () = assert!(offset_of!(PonkoUiInputEx, struct_size) == 0 && offset_of!(PonkoUiInputEx, version) == 4);
 
@@ -1456,6 +1546,8 @@ impl Versioned for PonkoUiInputEx {
     fn len_of(version: u32) -> Option<usize> {
         match version {
             1 => Some(end_of!(Self, captured: PonkoActionBinding)),
+            2 => Some(end_of!(Self, held_delete: bool)),
+            3 => Some(end_of!(Self, held_page: f32)),
             _ => None,
         }
     }
@@ -1470,15 +1562,13 @@ fn input_ex_default() -> PonkoUiInputEx {
         secondary: false,
         menu: false,
         has_captured: false,
-        captured: PonkoActionBinding {
-            kind: 0,
-            pad: 0,
-            first: 0,
-            second: 0,
-            third: 0,
-            fourth: 0,
-            deadzone: 0.0,
-        },
+        captured: PonkoActionBinding::default(),
+        held_direction: PonkoVec2::default(),
+        held_stick: PonkoVec2::default(),
+        held_backspace: false,
+        held_delete: false,
+        held_right_stick: PonkoVec2::default(),
+        held_page: 0.0,
     }
 }
 
@@ -1492,8 +1582,11 @@ pub unsafe extern "C" fn ponko_ui_input_ex_default(out_input: *mut PonkoUiInputE
     boundary(|| unsafe { write_desc(out_input, &input_ex_default()) })
 }
 
-/// `ponko_ctx_ui_frame` with the widget set's input: lays the tree out and
-/// handles one frame of `input` (null for none).
+/// Lays the tree out and handles one frame of `input` (null for none): focus,
+/// clicks, text editing, scrolling, the widget set's input and the screen
+/// stack. The engine already does this every frame from the real mouse and
+/// keyboard, and it starts a new frame by dropping unread events. Call it
+/// yourself to drive the UI in headless tests or from a custom host.
 /// # Safety
 /// `ctx` null or live; `input` null or a readable descriptor with its
 /// header set, its `input.text` null or NUL-terminated.
@@ -1518,6 +1611,13 @@ pub unsafe extern "C" fn ponko_ctx_ui_frame_ex(
                     secondary: i.secondary,
                     menu: i.menu,
                     captured: i.has_captured.then(|| binding_from_c(&i.captured)).transpose()?,
+                    keys_held: ponko::ui::UiHeldInput::default()
+                        .with_direction(to_c(i.held_direction))
+                        .with_stick(to_c(i.held_stick))
+                        .with_backspace(i.held_backspace)
+                        .with_delete(i.held_delete)
+                        .with_right_stick(to_c(i.held_right_stick))
+                        .with_page(i.held_page),
                     ..ui_input_from_c(&i.input)?
                 }
             }

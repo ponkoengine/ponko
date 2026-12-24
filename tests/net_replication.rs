@@ -4,22 +4,22 @@
 
 use std::time::Duration;
 
-use ponko::net::Authority;
-use ponko::net::AuthorityCheck;
-use ponko::net::Interest;
 use ponko::net::InterestConfig;
-use ponko::net::InterestEntity;
-use ponko::net::InterestViewer;
 use ponko::net::Lane;
-use ponko::net::LatestWins;
 use ponko::net::MessageEvent;
 use ponko::net::NetMessages;
 use ponko::net::PeerId;
-use ponko::net::Pose;
 use ponko::net::SnapshotConfig;
-use ponko::net::SnapshotState;
-use ponko::net::SnapshotStream;
-use ponko::net::UpdateStamp;
+use ponko::net::parts::Authority;
+use ponko::net::parts::AuthorityCheck;
+use ponko::net::parts::Interest;
+use ponko::net::parts::InterestEntity;
+use ponko::net::parts::InterestViewer;
+use ponko::net::parts::LatestWins;
+use ponko::net::parts::Pose;
+use ponko::net::parts::SnapshotState;
+use ponko::net::parts::SnapshotStream;
+use ponko::net::parts::UpdateStamp;
 use ponko::prelude::{Quat, Vec3, vec3};
 
 const FRAME: f64 = 1.0 / 60.0;
@@ -435,12 +435,12 @@ fn net_pose_moves_a_transform_from_buffered_snapshots() {
     #[cfg(feature = "3d")]
     use ponko::d3::Transform as Transform3D;
     use ponko::systems::apply_net_poses;
-    use ponko::{net::NetPose, prelude::Game};
+    use ponko::{net::parts::NetPose, prelude::Game};
     // Snapshots a second apart; the headless run's clock advances 1/60 s per tick.
     let mut world = Game::new("remote", 1, 1)
         .fixed_hz(60)
         .sim_system(apply_net_poses)
-        .run_headless(90, |ctx| {
+        .run_headless_with(90, |ctx| {
             let mut pose = NetPose::default();
             pose.stream.push(CLOCK_SKEW, 0.0, Pose::at(vec3(0.0, 0.0, 0.0)));
             pose.stream.push(
@@ -464,7 +464,7 @@ fn net_pose_moves_a_transform_from_buffered_snapshots() {
 
 #[test]
 fn a_receiver_maps_the_senders_clock_and_keeps_only_newer_updates() {
-    use ponko::net::{ClockSync, SnapshotBuffer};
+    use ponko::net::parts::{ClockSync, SnapshotBuffer};
     // The sender's clock runs `CLOCK_SKEW` ahead; packets spend 50 ms on the way.
     let sent = |seq: u16| CLOCK_SKEW + f64::from(seq) * 0.1;
     let arrived = |seq: u16| f64::from(seq) * 0.1 + 0.05;
@@ -648,8 +648,8 @@ mod transform_2d_extrapolation {
     #[test]
     fn a_2d_transform_keeps_its_last_speed_and_spin_and_its_scale() {
         // 0.1 s apart: moved 2 right and turned 0.3 rad.
-        let prev = Transform::at(vec2(0.0, 0.0)).rotated(0.1).scaled(Vec2::splat(1.0));
-        let last = Transform::at(vec2(2.0, 0.0)).rotated(0.4).scaled(Vec2::splat(2.0));
+        let prev = Transform::at(vec2(0.0, 0.0)).rotated(0.1).scaled(1.0);
+        let last = Transform::at(vec2(2.0, 0.0)).rotated(0.4).scaled(2.0);
         // Half a span ahead: another 1 right and 0.15 rad.
         let ahead = Transform::extrapolate(&prev, &last, 0.1, 0.05);
         assert!(ahead.position.distance(vec2(3.0, 0.0)) < 1e-4, "{:?}", ahead.position);

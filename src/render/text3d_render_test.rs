@@ -52,7 +52,14 @@ fn draw(outline: Color) -> Option<Vec<[f32; 4]>> {
     let mut camera = crate::three::Camera3D::new(Vec2::splat(SIZE as f32));
     camera.rotation = Quat::IDENTITY;
     let mut frame = ParticleFrame::default();
-    frame.texts.push(&label, &Transform3D::default(), &camera, &mut text);
+    crate::three::text3d::push(
+        &mut frame.texts,
+        &label,
+        &Transform3D::default(),
+        &camera,
+        &mut text,
+        None,
+    );
     frame.texts.atlas = Some(Texture::new(0, Text::ATLAS_SIZE, Text::ATLAS_SIZE));
 
     let side = Text::ATLAS_SIZE;

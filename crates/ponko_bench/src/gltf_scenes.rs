@@ -126,7 +126,7 @@ fn sample(glb: &[u8], spawns: usize) -> Sample {
     let put = out.clone();
     Game::new("bench", 1, 1)
         .physics3d(Vec3::ZERO)
-        .run_headless(0, move |ctx| {
+        .run_headless_with(0, move |ctx| {
             ctx.assets.add_source(MemorySource::new("bench").with("rocks.glb", glb));
             let heap = live_bytes();
             let t = Instant::now();

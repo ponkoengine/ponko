@@ -70,9 +70,9 @@ above, from vendors' public documentation; only the Apple row was run):
   WebGL2, and any browser's WebGPU today. A shipping game still has to run on
   all of those.
 
-The engine's tiers (`src/render/capabilities.rs`: `WebGl2`, `Baseline`,
+The engine's tiers (`crates/ponko_render/src/render/capabilities.rs`: `WebGl2`, `Baseline`,
 `Desktop`) are decided by limits, not by these features, and the engine's own
-device asks for neither (`src/render/gpu.rs` requests only timestamp queries
+device asks for neither (`crates/ponko_render/src/render/gpu.rs` requests only timestamp queries
 and adapter-specific texture format features; a test,
 `the_default_renderer_asks_for_no_mesh_shader_feature`, scans every source
 file under `src/render` and `src/three` and keeps it so).

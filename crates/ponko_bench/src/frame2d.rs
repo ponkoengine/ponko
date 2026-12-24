@@ -164,7 +164,7 @@ pub fn run(b: &mut Bench) {
         if b.skips(name) {
             continue;
         }
-        let mut world = Game::new("frame2d bench", SIZE.x as u32, SIZE.y as u32).run_headless(0, move |ctx| {
+        let mut world = Game::new("frame2d bench", SIZE.x as u32, SIZE.y as u32).run_headless_with(0, move |ctx| {
             spawn(ctx);
             let hud = (ui != Ui::None).then(|| build_ui(ctx));
             let mut times = Vec::with_capacity(FRAMES);

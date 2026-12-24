@@ -114,7 +114,7 @@ the trees' band edge, 60 units away, lies all around the camera. And
 `vegetation-moving`, the same with the camera at the usual 0.004 rad a
 frame (about 0.7 units): the worst case for the new work, as instances
 cross the edge on most frames. "Cell" is this branch with the old cell
-test (`src/render/gpu3d/instances.rs` from `0840cd47`, everything else
+test (`crates/ponko_render/src/render/gpu3d/instances.rs` from `0840cd47`, everything else
 the same), "instance" this branch. Same machine and method as above, 3
 runs each, alternating binaries.
 

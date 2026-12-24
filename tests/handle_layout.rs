@@ -37,9 +37,8 @@ fn every_2d_handle_is_its_id_and_nothing_more() {
 #[cfg(feature = "3d")]
 mod three {
     use super::*;
-    use ponko::render::{
-        Compute, Effect, GpuBuffer, InstanceBatch, InstanceCell, Material, Mesh, RenderTarget, Shader,
-    };
+    use ponko::d3::Effect;
+    use ponko::render::{Compute, GpuBuffer, InstanceBatch, InstanceCell, Material, Mesh, RenderTarget, Shader};
     use ponko::terrain::{TerrainTile, TextureArray};
 
     #[test]
@@ -76,7 +75,7 @@ mod three {
 
     #[test]
     fn reading_a_render_target_as_a_texture_is_the_same_handle() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let target = ctx.gfx.create_render_target(64, 32);
             let texture: Texture = target.texture();
             assert_eq!((texture.width(), texture.height()), (target.width(), target.height()));

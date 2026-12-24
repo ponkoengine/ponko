@@ -15,6 +15,7 @@ LICENSE-APACHE in this package).
 Pictures
 --------
 assets/ember_hop/sprites/hero.png       the ember spirit: 8 frames of 16 x 16
+assets/ember_hop/sprites/import.json    its frames and clips
 assets/ember_hop/sprites/drip.png       the cave slime: 4 frames of 16 x 16
 assets/ember_hop/sprites/spark.png      the spark: 4 frames of 16 x 16
 assets/ember_hop/sprites/brazier.png    the brazier, unlit and lit: 3 frames
@@ -65,6 +66,11 @@ Music (Ogg Vorbis)
 assets/ember_hop/music/cave.ogg
     "8-Bit Cave Loop" by Wolfgang_, CC0,
     https://opengameart.org/content/8-bit-cave-loop
+
+Settings
+--------
+assets/ember_hop/project.json
+    The game's project file, written for this example.
 
 Text and fonts
 --------------

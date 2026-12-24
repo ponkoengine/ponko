@@ -15,6 +15,7 @@
 //! [`Input::set_ime_allowed`] and [`Input::set_ime_cursor_area`].
 
 use super::Input;
+use super::since::Since;
 use crate::camera::Rect;
 
 /// One step of an IME composition, as the window system reports it. Feed
@@ -27,7 +28,7 @@ use crate::camera::Rect;
 /// use ponko::prelude::*;
 /// use ponko::input::ImeEvent;
 ///
-/// Game::new("t", 1, 1).run_headless(1, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
 ///     ctx.input.feed_ime(ImeEvent::Enabled);
 ///     ctx.input.feed_ime(ImeEvent::preedit("にほん", Some((9, 9))));
 ///     assert_eq!(ctx.input.preedit(), "にほん");
@@ -87,9 +88,9 @@ pub(crate) struct ImeState {
     /// The composition so far; empty when nothing is being composed.
     preedit: String,
     preedit_cursor: Option<(usize, usize)>,
-    /// A composition was going on at some point this frame (also one that
-    /// was committed or cancelled during it).
-    composed_this_frame: bool,
+    /// A composition was going on at some point since the last frame or tick
+    /// (also one that was committed or cancelled meanwhile).
+    composed: Since<bool>,
     /// The game or UI wants the window system to compose text.
     allowed: bool,
     /// Where the window system should put its candidate window.
@@ -105,7 +106,11 @@ pub(crate) struct ImeState {
 
 impl ImeState {
     pub(crate) fn end_frame(&mut self) {
-        self.composed_this_frame = !self.preedit.is_empty();
+        self.composed.frame = !self.preedit.is_empty();
+    }
+
+    pub(crate) fn end_tick(&mut self) {
+        self.composed.tick = !self.preedit.is_empty();
     }
 }
 
@@ -117,7 +122,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::input::ImeEvent;
-    /// Game::new("t", 1, 1).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
     ///     ctx.input.feed_ime(ImeEvent::preedit("ㅎ", Some((3, 3))));
     ///     ctx.input.feed_ime(ImeEvent::preedit("한", Some((3, 3))));
     ///     ctx.input.feed_ime(ImeEvent::cancel());
@@ -135,12 +140,13 @@ impl Input {
                 let valid = |i: usize| i <= text.len() && text.is_char_boundary(i);
                 ime.preedit_cursor = cursor.filter(|&(a, b)| a <= b && valid(a) && valid(b));
                 ime.preedit = text;
-                ime.composed_this_frame |= !ime.preedit.is_empty();
+                let composing = !ime.preedit.is_empty();
+                ime.composed.both(|c| *c |= composing);
             }
             ImeEvent::Commit(text) => {
                 ime.preedit.clear();
                 ime.preedit_cursor = None;
-                ime.composed_this_frame = true;
+                ime.composed.both(|c| *c = true);
                 self.add_text(&text);
             }
             ImeEvent::Disabled => {
@@ -180,7 +186,7 @@ impl Input {
     /// widget should not also act on them.
     #[must_use]
     pub fn composing(&self) -> bool {
-        self.ime.composed_this_frame || !self.ime.preedit.is_empty()
+        *self.ime.composed.of(self.reader) || !self.ime.preedit.is_empty()
     }
 
     /// Lets the window system compose text with an IME (`true`) or not.
@@ -241,7 +247,7 @@ impl Input {
     /// player composes (the retained UI does this itself).
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
     ///     ctx.input.feed_ime(ponko::input::ImeEvent::preedit("zhong", None));
     ///     ctx.input.cancel_composition();
     ///     assert_eq!(ctx.input.preedit(), "");
@@ -320,6 +326,17 @@ impl Input {
                 LogicalSize::new(size.x.max(1.0), size.y.max(1.0)),
             );
         }
+    }
+
+    /// Where text is typed, if any is: for a game that has no window of its own.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn wished_ime(&mut self) -> Option<crate::camera::Rect> {
+        let ime = &mut self.ime;
+        // Drops the composition: the host sees the text field go once.
+        if std::mem::take(&mut ime.reset) {
+            return None;
+        }
+        ime.allowed.then(|| ime.area.unwrap_or_default())
     }
 
     /// After the frame, in a browser: winit's web backend has no IME, so the

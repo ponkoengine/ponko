@@ -83,7 +83,7 @@ fn direct_calls_preserve_other_settings_and_report_observed_mode_and_monitor() {
     }
     w.set_title("Play").unwrap();
     w.set_size(Vec2::new(960.0, 540.0)).unwrap();
-    w.set_position(IVec2::new(-960, 0)).unwrap();
+    w.set_physical_position(IVec2::new(-960, 0)).unwrap();
     w.set_resize_limits(Some(Vec2::new(320.0, 200.0)), Some(Vec2::new(1920.0, 1080.0)))
         .unwrap();
     w.set_always_on_top(true).unwrap();
@@ -135,10 +135,10 @@ fn every_system_cursor_and_custom_image_visibility_and_capture_reach_backend() {
     for v in [false, true] {
         w.set_cursor_visible(v).unwrap();
     }
-    for g in [CursorGrab::None, CursorGrab::Confined, CursorGrab::Locked] {
+    for g in [CursorGrab::None, CursorGrab::Confined] {
         w.set_cursor_grab(g).unwrap();
     }
-    assert_eq!(f.borrow().requests.len(), CursorIcon::ALL.len() + 8);
+    assert_eq!(f.borrow().requests.len(), CursorIcon::ALL.len() + 7);
 }
 #[test]
 fn clipboard_text_round_trips_unicode_through_the_backend() {
@@ -149,7 +149,7 @@ fn clipboard_text_round_trips_unicode_through_the_backend() {
 }
 #[test]
 fn focus_and_minimized_events_are_only_sent_when_state_changes() {
-    Game::new("events", 1, 1).run_headless(0, |ctx| {
+    Game::new("events", 1, 1).run_headless_with(0, |ctx| {
         for e in [
             WindowEvent::Focused(false),
             WindowEvent::Focused(true),
@@ -190,61 +190,69 @@ fn headless_window_calls_never_open_a_display() {
 #[test]
 fn restart_with_the_monitor_gone_falls_back_to_windowed() {
     let dir = std::env::temp_dir().join(format!("ponko-window-restore-{}", std::process::id()));
-    Game::new("settings", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
-        let (w, _) = fake();
-        ctx.window = w;
-        ctx.window.set_mode(WindowMode::Exclusive(0, mode())).unwrap();
-        ctx.window.set_title("Remember me").unwrap();
-        ctx.window.save_settings(&mut ctx.storage).unwrap();
-    });
-    Game::new("settings", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
-        let (w, f) = fake();
-        f.borrow_mut().displays = false;
-        ctx.window = w;
-        ctx.window.restore_settings(&ctx.storage).unwrap();
-        assert_eq!(ctx.window.mode(), WindowMode::Windowed);
-        assert_eq!(ctx.window.settings().title, "Remember me");
-    });
+    Game::new("settings", 800, 600)
+        .data_dir(&dir)
+        .run_headless_with(0, |ctx| {
+            let (w, _) = fake();
+            ctx.window = w;
+            ctx.window.set_mode(WindowMode::Exclusive(0, mode())).unwrap();
+            ctx.window.set_title("Remember me").unwrap();
+            ctx.window.save_settings(&mut ctx.storage).unwrap();
+        });
+    Game::new("settings", 800, 600)
+        .data_dir(&dir)
+        .run_headless_with(0, |ctx| {
+            let (w, f) = fake();
+            f.borrow_mut().displays = false;
+            ctx.window = w;
+            ctx.window.restore_settings(&ctx.storage).unwrap();
+            assert_eq!(ctx.window.mode(), WindowMode::Windowed);
+            assert_eq!(ctx.window.settings().title, "Remember me");
+        });
     std::fs::remove_dir_all(dir).unwrap();
 }
 #[test]
 fn restart_with_a_missing_mode_falls_back_and_valid_settings_restore() {
     let dir = std::env::temp_dir().join(format!("ponko-window-mode-{}", std::process::id()));
-    Game::new("settings", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
-        let (w, _) = fake();
-        ctx.window = w;
-        ctx.window.set_mode(WindowMode::Exclusive(0, mode())).unwrap();
-        ctx.window.save_settings(&mut ctx.storage).unwrap();
-        ctx.window.set_mode(WindowMode::Windowed).unwrap();
-        ctx.window.restore_settings(&ctx.storage).unwrap();
-        assert_eq!(ctx.window.mode(), WindowMode::Exclusive(0, mode()));
-        ctx.window
-            .set_mode(WindowMode::Exclusive(0, VideoMode::new(1, 1, 1, 1)))
-            .unwrap();
-        ctx.window.save_settings(&mut ctx.storage).unwrap();
-        ctx.window.restore_settings(&ctx.storage).unwrap();
-        assert_eq!(ctx.window.mode(), WindowMode::Windowed);
-    });
+    Game::new("settings", 800, 600)
+        .data_dir(&dir)
+        .run_headless_with(0, |ctx| {
+            let (w, _) = fake();
+            ctx.window = w;
+            ctx.window.set_mode(WindowMode::Exclusive(0, mode())).unwrap();
+            ctx.window.save_settings(&mut ctx.storage).unwrap();
+            ctx.window.set_mode(WindowMode::Windowed).unwrap();
+            ctx.window.restore_settings(&ctx.storage).unwrap();
+            assert_eq!(ctx.window.mode(), WindowMode::Exclusive(0, mode()));
+            ctx.window
+                .set_mode(WindowMode::Exclusive(0, VideoMode::new(1, 1, 1, 1)))
+                .unwrap();
+            ctx.window.save_settings(&mut ctx.storage).unwrap();
+            ctx.window.restore_settings(&ctx.storage).unwrap();
+            assert_eq!(ctx.window.mode(), WindowMode::Windowed);
+        });
     std::fs::remove_dir_all(dir).unwrap();
 }
 #[test]
 fn restore_window_settings_starts_with_the_saved_choice_before_setup() {
     let dir = std::env::temp_dir().join(format!("ponko-window-startup-{}", std::process::id()));
-    Game::new("settings", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
-        ctx.window.set_size(Vec2::new(1024.0, 768.0)).unwrap();
-        ctx.window.set_position(IVec2::new(30, 40)).unwrap();
-        ctx.window.set_decorations(false).unwrap();
-        ctx.window.set_cap_3d_to_native_pixels(true);
-        ctx.window.save_settings(&mut ctx.storage).unwrap();
-    });
+    Game::new("settings", 800, 600)
+        .data_dir(&dir)
+        .run_headless_with(0, |ctx| {
+            ctx.window.set_size(Vec2::new(1024.0, 768.0)).unwrap();
+            ctx.window.set_physical_position(IVec2::new(30, 40)).unwrap();
+            ctx.window.set_decorations(false).unwrap();
+            ctx.window.set_cap_3d_to_native_pixels(true);
+            ctx.window.save_settings(&mut ctx.storage).unwrap();
+        });
     Game::new("new title", 800, 600)
         .data_dir(&dir)
         .fullscreen(true)
         .restore_window_settings(true)
-        .run_headless(0, |ctx| {
+        .run_headless_with(0, |ctx| {
             let s = ctx.window.settings();
             assert_eq!(s.size, Vec2::new(1024.0, 768.0));
-            assert_eq!(s.position, Some(IVec2::new(30, 40)));
+            assert_eq!(s.physical_position, Some(IVec2::new(30, 40)));
             assert!(!s.decorations);
             assert!(s.cap_3d_to_native_pixels);
             // The player's saved windowed choice wins over `fullscreen(true)`;
@@ -258,23 +266,27 @@ fn restore_window_settings_starts_with_the_saved_choice_before_setup() {
 #[test]
 fn restore_window_settings_is_off_by_default_and_harmless_without_a_file() {
     let dir = std::env::temp_dir().join(format!("ponko-window-startup-off-{}", std::process::id()));
-    Game::new("settings", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
-        ctx.window.set_size(Vec2::new(1024.0, 768.0)).unwrap();
-        ctx.window.save_settings(&mut ctx.storage).unwrap();
-    });
-    Game::new("settings", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
-        assert_ne!(ctx.window.settings().size, Vec2::new(1024.0, 768.0));
-        assert_eq!(ctx.window_size(), Vec2::new(800.0, 600.0));
-    });
+    Game::new("settings", 800, 600)
+        .data_dir(&dir)
+        .run_headless_with(0, |ctx| {
+            ctx.window.set_size(Vec2::new(1024.0, 768.0)).unwrap();
+            ctx.window.save_settings(&mut ctx.storage).unwrap();
+        });
+    Game::new("settings", 800, 600)
+        .data_dir(&dir)
+        .run_headless_with(0, |ctx| {
+            assert_ne!(ctx.window.settings().size, Vec2::new(1024.0, 768.0));
+            assert_eq!(ctx.window_size(), Vec2::new(800.0, 600.0));
+        });
     std::fs::remove_dir_all(&dir).unwrap();
     // No file and no storage at all: the game's own size.
     Game::new("settings", 640, 480)
         .data_dir(&dir)
         .restore_window_settings(true)
-        .run_headless(0, |ctx| assert_eq!(ctx.window.settings().size, Vec2::new(640.0, 480.0)));
+        .run_headless_with(0, |ctx| assert_eq!(ctx.window.settings().size, Vec2::new(640.0, 480.0)));
     Game::new("settings", 640, 480)
         .restore_window_settings(true)
-        .run_headless(0, |ctx| assert_eq!(ctx.window.settings().size, Vec2::new(640.0, 480.0)));
+        .run_headless_with(0, |ctx| assert_eq!(ctx.window.settings().size, Vec2::new(640.0, 480.0)));
     let _ = std::fs::remove_dir_all(dir);
 }
 #[test]
@@ -284,7 +296,7 @@ fn restore_window_settings_with_an_unusable_game_size_still_starts() {
     Game::new("zero", 0, 0)
         .data_dir(&dir)
         .restore_window_settings(true)
-        .run_headless(0, |_| ran = true);
+        .run_headless_with(0, |_| ran = true);
     assert!(ran);
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -300,14 +312,18 @@ fn a_borderless_window_at_a_resolution_is_centered_on_its_monitor() {
     assert_eq!(s.title, "Kept", "the other preferences stay");
     // 1600 x 900 physical pixels on a monitor of scale 2: half that logical.
     assert_eq!(s.size, Vec2::new(800.0, 450.0));
-    assert_eq!(s.position, Some(IVec2::new(-1920 + 160, 90)), "centered on the monitor");
+    assert_eq!(
+        s.physical_position,
+        Some(IVec2::new(-1920 + 160, 90)),
+        "centered on the monitor"
+    );
     w.request(WindowRequest::Settings(s.clone())).unwrap();
     assert_eq!(f.borrow().requests.last(), Some(&WindowRequest::Settings(s.clone())));
     assert_eq!(w.settings(), &s, "kept to restore next start");
     // Larger than the monitor: held to it, at its corner.
     let big = WindowSettings::default().borderless_window(&monitor, UVec2::new(4000, 3000));
     assert_eq!(
-        (big.size, big.position),
+        (big.size, big.physical_position),
         (Vec2::new(960.0, 540.0), Some(IVec2::new(-1920, 0)))
     );
     // A zero size is one pixel.

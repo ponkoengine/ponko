@@ -186,9 +186,9 @@ pub struct PonkoLiveCountsEx {
     pub struct_size: u32,
     /// `PONKO_LIVE_COUNTS_EX_VERSION` as the caller compiled it.
     pub version: u32,
-    /// The counts `ponko_ctx_live_counts` gives.
+    /// The counts `ponko_ctx_live_counts_ex` gives.
     pub counts: crate::PonkoLiveCounts,
-    /// Crowds of skinned characters (`ponko_ctx_create_crowd`).
+    /// Crowds of skinned characters (`ponko_ctx_create_crowd_ex`).
     pub crowds: usize,
     /// Instance cells (parts of instance batches).
     pub instance_cells: usize,

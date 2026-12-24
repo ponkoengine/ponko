@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use glam::{Vec2, Vec3};
 
-use super::{Material, Mesh, MeshData, Model, ShadowMesh};
+use super::{Material, Mesh, MeshData, Model, ground_entity};
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
 use ponko_ecs::Entity;
@@ -30,7 +30,7 @@ const BLOCK: usize = 64;
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     // 8 km of world sampled every 64 m, from (-4096, -4096); tiles 256 m wide.
 ///     let n = 129;
 ///     let heights: Vec<f32> = (0..n * n).map(|i| ((i % n) as f32 * 0.3).sin() * 40.0).collect();
@@ -62,12 +62,15 @@ pub struct FarTerrain {
     /// heights stay where they were given, meshes are placed in the game's
     /// coordinates.
     origin: glam::DVec3,
+    /// Its entities in the world, see [`Self::forget_replaced`].
+    owned: ground_entity::Owned,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
 struct Block {
-    /// Its entity and mesh, when it has any ground.
-    shown: Option<(Entity, Mesh)>,
+    /// Its mesh, when it has any ground, and the entity drawing it (`None`
+    /// after a load, until the next update).
+    shown: Option<(Option<Entity>, Mesh)>,
     /// Needs building again at the next update.
     dirty: bool,
 }
@@ -160,6 +163,7 @@ impl FarTerrain {
             ],
             blocks_x,
             origin: glam::DVec3::ZERO,
+            owned: ground_entity::Owned::new(),
         })
     }
 
@@ -215,7 +219,7 @@ impl FarTerrain {
 
     /// Builds the meshes that changed since the last update (all of them
     /// the first time) and puts them in the world: one entity per mesh,
-    /// with a [`Model`] and no shadow ([`ShadowMesh`]`(None)`), since far
+    /// with a [`Model`] and no shadow ([`ShadowMesh`](super::ShadowMesh)`(None)`), since far
     /// ground is beyond the shadows anyway. Cutting a cell rebuilds only
     /// the mesh or two around it.
     ///
@@ -228,7 +232,7 @@ impl FarTerrain {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let ground = ctx.gfx.default_material();
     ///     let mut far = ponko::terrain::FarTerrain::new(&[0.0; 4 * 4], 4, Vec2::ZERO, 100.0, 100.0, ground);
     ///     ponko::origin::shift(ctx, vec3(1024.0, 0.0, 0.0));
@@ -240,7 +244,7 @@ impl FarTerrain {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let ground = ctx.gfx.default_material();
     ///     let mut far = ponko::terrain::FarTerrain::new(&[0.0; 4 * 4], 4, Vec2::ZERO, 100.0, 100.0, ground);
     ///     far.update(ctx);
@@ -256,18 +260,25 @@ impl FarTerrain {
         if origin != self.origin {
             self.follow_origin(origin);
         }
+        self.forget_replaced(ctx);
+        for b in 0..self.blocks.len() {
+            if let Some((None, mesh)) = self.blocks[b].shown {
+                self.blocks[b].shown = Some((Some(self.spawn_block(ctx, b, mesh)), mesh));
+            }
+        }
         for b in 0..self.blocks.len() {
             if !self.blocks[b].dirty {
                 continue;
             }
             self.blocks[b].dirty = false;
+            self.owned.changed(&mut ctx.world);
             let data = self.block_data(b);
             let old = self.blocks[b].shown.take();
             if let Some((_, mesh)) = old {
                 ctx.gfx.free(mesh);
             }
             if data.indices.is_empty() {
-                if let Some((entity, _)) = old {
+                if let Some((Some(entity), _)) = old {
                     ctx.world.despawn(entity);
                 }
                 continue;
@@ -277,20 +288,15 @@ impl FarTerrain {
                 ctx.gfx.set_mesh_gpu_bounds(mesh, center - self.block_corner(b), radius);
             }
             let entity = match old {
-                Some((entity, _)) if ctx.world.get::<Model>(entity).is_some() => {
+                Some((Some(entity), _)) if ctx.world.get::<Model>(entity).is_some() => {
                     if let Some(model) = ctx.world.get_mut::<Model>(entity) {
                         model.mesh = mesh;
                     }
                     entity
                 }
-                _ => ctx.world.spawn((
-                    Transform3D::at(self.block_corner(b)),
-                    Model::new(mesh),
-                    ShadowMesh(None),
-                    self.layers,
-                )),
+                _ => self.spawn_block(ctx, b, mesh),
             };
-            self.blocks[b].shown = Some((entity, mesh));
+            self.blocks[b].shown = Some((Some(entity), mesh));
         }
     }
 
@@ -299,7 +305,7 @@ impl FarTerrain {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let ground = ctx.gfx.default_material();
     ///     let mut far = ponko::terrain::FarTerrain::new(&[0.0; 4 * 4], 4, Vec2::ZERO, 100.0, 100.0, ground);
     ///     far.update(ctx);
@@ -308,13 +314,17 @@ impl FarTerrain {
     /// });
     /// ```
     pub fn clear(&mut self, ctx: &mut Ctx) {
+        self.forget_replaced(ctx);
         for block in &mut self.blocks {
             if let Some((entity, mesh)) = block.shown.take() {
-                ctx.world.despawn(entity);
+                if let Some(entity) = entity {
+                    ctx.world.despawn(entity);
+                }
                 ctx.gfx.free(mesh);
             }
             block.dirty = true;
         }
+        self.owned.changed(&mut ctx.world);
     }
 
     /// Puts the far ground on `layers` (default
@@ -325,7 +335,7 @@ impl FarTerrain {
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::camera::RenderLayers;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let ground = ctx.gfx.default_material();
     ///     let mut far = ponko::terrain::FarTerrain::new(&[0.0; 4 * 4], 4, Vec2::ZERO, 100.0, 100.0, ground);
     ///     far.set_layers(ctx, RenderLayers::layer(4));
@@ -335,9 +345,11 @@ impl FarTerrain {
     /// ```
     pub fn set_layers(&mut self, ctx: &mut Ctx, layers: crate::camera::RenderLayers) {
         self.layers = layers;
-        for (entity, _) in self.blocks.iter().filter_map(|b| b.shown) {
+        self.forget_replaced(ctx);
+        for entity in self.blocks.iter().filter_map(|b| b.shown?.0) {
             ctx.world.insert(entity, layers);
         }
+        self.owned.changed(&mut ctx.world);
     }
 
     /// Grows each of its meshes' culling bounds to also hold the world
@@ -349,7 +361,7 @@ impl FarTerrain {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let ground = ctx.gfx.default_material();
     ///     let mut far = ponko::terrain::FarTerrain::new(&[0.0; 4 * 4], 4, Vec2::ZERO, 100.0, 100.0, ground);
     ///     far.set_cull_sphere(Vec3::ZERO, 5000.0);
@@ -367,6 +379,22 @@ impl FarTerrain {
             "ponko: FarTerrain::set_cull_sphere needs a finite center and finite radius >= 0"
         );
         self.cull_sphere = Some((center, radius));
+    }
+
+    fn spawn_block(&mut self, ctx: &mut Ctx, b: usize, mesh: Mesh) -> Entity {
+        let at = Transform3D::at(self.block_corner(b));
+        ground_entity::spawn(&mut ctx.world, &mut self.owned, at, mesh, self.layers, false)
+    }
+
+    /// Forgets its entities if a load replaced the world's or a rollback
+    /// went back to before they changed: the ids may name others now. First
+    /// in every method that uses them.
+    fn forget_replaced(&mut self, ctx: &mut Ctx) {
+        if self.owned.replaced(&mut ctx.world) {
+            for (entity, _) in self.blocks.iter_mut().filter_map(|b| b.shown.as_mut()) {
+                *entity = None;
+            }
+        }
     }
 
     /// Follows the engine's world origin: the corner and heights it was made
@@ -410,7 +438,7 @@ impl FarTerrain {
         self.blocks
             .iter()
             .enumerate()
-            .filter_map(|(b, block)| block.shown.map(|(e, m)| (b, e, m)))
+            .filter_map(|(b, block)| block.shown.and_then(|(e, m)| Some((b, e?, m))))
     }
 
     /// Marks the meshes over `cell` for building again, and those of the

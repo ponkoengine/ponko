@@ -3,28 +3,29 @@
 
 use super::NavObstacle3D;
 use glam::{Vec2, Vec3};
+use serde::{Deserialize, Serialize};
 
 /// The footprint of a [`NavObstacle`](crate::d3::NavObstacle), an upright
 /// prism turned by its `yaw` around world Y. Its height is always
-/// `center.y ± half_extents.y`.
+/// `size.y`, around `center.y`.
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::d3::{NavObstacle, NavObstacleShape};
-/// assert_eq!(NavObstacle::new(Vec3::ZERO, Vec3::ONE).shape, NavObstacleShape::Box);
-/// let pillar = NavObstacle::cylinder(Vec3::ZERO, 0.5, 1.0);
+/// assert_eq!(NavObstacle::cuboid(Vec3::ZERO, Vec3::splat(2.0)).shape, NavObstacleShape::Box);
+/// let pillar = NavObstacle::cylinder(Vec3::ZERO, 2.0, 0.5);
 /// assert_eq!(pillar.shape, NavObstacleShape::Cylinder);
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum NavObstacleShape {
-    /// A box with half sizes `half_extents`.
+    /// A box of its `size`.
     #[default]
     Box,
-    /// The upright cylinder inside the box: radius `half_extents.x` along
-    /// the obstacle's X and `half_extents.z` along its Z (equal for a circle).
+    /// The upright cylinder inside the box: `size.x` wide along the
+    /// obstacle's X and `size.z` along its Z (equal for a circle).
     Cylinder,
     /// A convex polygon of points around `center` in the obstacle's own XZ
-    /// plane; only `half_extents.y` (the half height) is used.
+    /// plane; only `size.y` (the height) is used.
     Convex(NavConvexPolygon),
 }
 
@@ -36,10 +37,22 @@ pub enum NavObstacleShape {
 /// let wedge = ponko::d3::NavConvexPolygon::new(&[vec2(-1.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 2.0)]).unwrap();
 /// assert_eq!(wedge.points().len(), 3);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(into = "Vec<Vec2>", try_from = "Vec<Vec2>")]
 pub struct NavConvexPolygon {
     points: [Vec2; NavConvexPolygon::MAX_POINTS],
     len: u8,
+}
+impl From<NavConvexPolygon> for Vec<Vec2> {
+    fn from(polygon: NavConvexPolygon) -> Self {
+        polygon.points().to_vec()
+    }
+}
+impl TryFrom<Vec<Vec2>> for NavConvexPolygon {
+    type Error = &'static str;
+    fn try_from(points: Vec<Vec2>) -> Result<Self, Self::Error> {
+        Self::new(&points).ok_or("a nav obstacle's polygon needs 3 to 8 points, each a corner of a convex polygon")
+    }
 }
 impl NavConvexPolygon {
     /// Most points a polygon holds.
@@ -78,7 +91,7 @@ impl NavConvexPolygon {
         for i in 0..n {
             let (a, b, c) = (points[i], points[(i + 1) % n], points[(i + 2) % n]);
             let (u, v) = ((b - a).as_dvec2(), (c - b).as_dvec2());
-            angle += u.perp_dot(v).atan2(u.dot(v)).abs();
+            angle += ponko_base::same_maths::atan2_f64(u.perp_dot(v), u.dot(v)).abs();
         }
         if angle > std::f64::consts::TAU + 1e-3 {
             return None;
@@ -134,11 +147,7 @@ pub(super) struct Footprint {
 impl Footprint {
     /// `None` for an obstacle with nonfinite values or negative sizes.
     pub(super) fn of(o: &NavObstacle3D) -> Option<Self> {
-        if !o.center.is_finite()
-            || !o.half_extents.is_finite()
-            || o.half_extents.min_element() < 0.0
-            || !o.yaw.is_finite()
-        {
+        if !o.center.is_finite() || !o.size.is_finite() || o.size.min_element() < 0.0 || !o.yaw.is_finite() {
             return None;
         }
         let rotation = Vec2::new(libm::cosf(o.yaw), libm::sinf(o.yaw));
@@ -146,7 +155,7 @@ impl Footprint {
         // glam's `Quat::from_rotation_y(yaw)` convention: +X turns toward -Z.
         let to_world =
             |p: Vec2| center + Vec2::new(p.x * rotation.x + p.y * rotation.y, p.y * rotation.x - p.x * rotation.y);
-        let he = Vec2::new(o.half_extents.x, o.half_extents.z);
+        let he = Vec2::new(o.size.x, o.size.z) * 0.5;
         let mut points = [Vec2::ZERO; CIRCLE_POINTS];
         let mut radii = Vec2::ZERO;
         let len = match o.shape {
@@ -185,8 +194,8 @@ impl Footprint {
             cylinder: o.shape == NavObstacleShape::Cylinder,
             points,
             len,
-            bottom: o.center.y - o.half_extents.y,
-            top: o.center.y + o.half_extents.y,
+            bottom: o.center.y - o.size.y * 0.5,
+            top: o.center.y + o.size.y * 0.5,
         })
     }
 
@@ -270,12 +279,12 @@ impl Footprint {
 /// Whether two obstacles differ enough to carve again: a different shape or
 /// size, or any point of the footprint moving at least `threshold`.
 pub(super) fn carve_moved(a: &NavObstacle3D, b: &NavObstacle3D, threshold: f32) -> bool {
-    if a.half_extents != b.half_extents || a.shape != b.shape || !a.center.is_finite() || !a.yaw.is_finite() {
+    if a.size != b.size || a.shape != b.shape || !a.center.is_finite() || !a.yaw.is_finite() {
         return true;
     }
     let reach = match a.shape {
         NavObstacleShape::Convex(p) => p.points().iter().fold(0.0f32, |m, q| m.max(q.length())),
-        _ => Vec2::new(a.half_extents.x, a.half_extents.z).length(),
+        _ => Vec2::new(a.size.x, a.size.z).length() * 0.5,
     };
     // A turn by d radians moves a point at distance r by at most r * d.
     a.center.distance(b.center) + reach * (a.yaw - b.yaw).abs() >= threshold
@@ -296,7 +305,7 @@ mod tests {
     use super::*;
 
     fn obstacle(shape: NavObstacleShape, half: Vec3, yaw: f32) -> NavObstacle3D {
-        let mut o = NavObstacle3D::new(Vec3::ZERO, half);
+        let mut o = NavObstacle3D::cuboid(Vec3::ZERO, half * 2.0);
         o.shape = shape;
         o.yaw = yaw;
         o

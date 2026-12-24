@@ -16,7 +16,6 @@
 use super::batch::SpriteInstance;
 use super::gpu::{GpuTexture, Renderer, SpritePass, sprite_pipeline};
 use super::render_test_support::*;
-use crate::camera::views::Camera2DFrame;
 use crate::ctx::Ctx;
 use crate::prelude::*;
 use crate::render::shader_code::ShaderDevice as _;
@@ -50,7 +49,8 @@ impl Rig {
     fn new() -> Option<Self> {
         let gpu = gpu()?;
         let device = &gpu.device;
-        let shader = device.create_shader_module(wgpu::include_wgsl!("sprite.wgsl"));
+        let shader =
+            device.create_shader_module(wgpu::include_wgsl!("../../crates/ponko_render/src/render/sprite.wgsl"));
         let camera_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -149,7 +149,7 @@ impl Rig {
     fn shot(&self, ctx: &mut Ctx, size: (u32, u32)) -> (Image, usize, usize) {
         let device = &self.gpu.device;
         ctx.place_cameras();
-        let frame = Camera2DFrame::of(&ctx.camera, None);
+        let frame = ctx.camera.frame(None);
         let (sprites, batches) = ctx.gfx.draw_list.finish();
         let counts = (sprites.len(), batches.len());
         let instances = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -209,7 +209,7 @@ fn battle(units: usize, ticks: u64, drawn: bool) -> World {
     Game::new("legions", 1, 1)
         .seed(legions::SEED)
         .plugin(Legions { units, art: false })
-        .run_headless(ticks, move |ctx| {
+        .run_headless_with(ticks, move |ctx| {
             if drawn {
                 // The same battle, with the sheet the test uploads.
                 ctx.world.insert_resource(Look(Some(art())));
@@ -275,9 +275,9 @@ fn the_battle_draws_both_armies_as_a_few_instanced_batches() {
     let (n, world) = things;
     let mut ctx = frame_of(world, SIZE, 2.0);
     let (image, sprites, batches) = rig.shot(&mut ctx, SIZE);
-    // Every unit, arrow and corpse plus the ground is one sprite; they come
-    // in one batch per draw order (ground, fallen, units, arrows).
-    assert_eq!(sprites, n + 1);
+    // Every unit, arrow and corpse in view plus the ground is one sprite;
+    // they come in one batch per draw order (ground, fallen, units, arrows).
+    assert!((n / 4..n).contains(&sprites), "{sprites} sprites of {n}");
     assert!(batches <= 4, "{batches} batches for {sprites} sprites");
     eprintln!("legions frame: {sprites} sprites in {batches} instanced draws");
     // Red on the left half, blue on the right, the ground between.
@@ -312,7 +312,7 @@ fn the_battle_draws_both_armies_as_a_few_instanced_batches() {
 /// the whole map in view: the CPU side (animation, filling and sorting the
 /// draw list, the instance upload) and the GPU pass, for 10k, 100k and
 /// 250k units. Run in release:
-/// `cargo test --release --lib --features 3d legions_frame_cost -- --ignored --nocapture`
+/// `cargo test --release --lib --features gpu-tests legions_frame_cost -- --ignored --nocapture`
 #[test]
 #[ignore = "a measurement; run in release"]
 fn legions_frame_cost() {

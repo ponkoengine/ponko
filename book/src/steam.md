@@ -13,11 +13,19 @@ saves that follow the player to another computer, what friends see the player
 doing, a pause when the Steam overlay opens, and typing on a Steam Deck. With
 the `steam` feature, `ponko::steam::Steam` does those, and `ponko package`
 builds what goes up to Steam. Multiplayer over Steam (lobbies, invites,
-relays) is in [Lockstep, rollback and your own protocol](networking.md#over-steam).
+relays) is in [Lockstep](lockstep.md#over-steam).
 
 ```toml
 ponko = { version = "0.2", features = ["steam"] }
 ```
+
+In a project from `ponko new`, also delete the line `build-dir` in
+`.cargo/config.toml` ([One built engine for all
+projects](performance.md#one-built-engine-for-all-projects)). With it, `cargo
+run` stops with `Library not loaded: @loader_path/libsteam_api.dylib` (or its
+like on Linux and Windows): cargo looks for the libraries of dependencies only
+in the project's own `target/`. The editor's Play and `ponko package` find
+Valve's library either way.
 
 ## The app id
 
@@ -80,6 +88,10 @@ without Steam. `steam.sync_cloud(&mut ctx.storage, &["saves/", "settings.json"])
 keeps Steam Cloud in step with it for the files named (a name ending in `/`
 covers a folder):
 
+[Player settings](player-settings.md#the-files) are in two files for this: give
+it `settings.json`, and leave `device.json`, the window and the graphics of one
+computer, out.
+
 - A file on one side only is copied to the other.
 - A file that differs is copied from the side written last, so the newest
   copy wins: a save made on another computer comes down, and one made while
@@ -107,14 +119,19 @@ removes a key; `clear_rich_presence()` removes them all.
 ### The overlay
 
 Shift+Tab (or the Steam button) opens the Steam overlay over the game.
-`overlay_open()` says whether it's open, as of the last `update()`: pause the
-game while it is (`ctx.time.pause()`). `update()` runs Steam's callbacks;
-call it once a frame. The [Steam transports](networking.md#over-steam) run
+[`Game::pause_when_away`](states.md#when-the-player-is-away) pauses the game then,
+and `overlay_open()` says whether it's open, as of the last `update()`. `update()` runs Steam's callbacks;
+call it once a frame. The [Steam transports](lockstep.md#over-steam) run
 the same callbacks, and calling both is fine.
 
 ### Steam Deck and Big Picture text input
 
-A Deck or a TV with a gamepad has no keyboard. Two ways to type:
+A Deck or a TV with a gamepad has no keyboard. The text fields of
+[`ctx.ui`](ui.md#typing-without-a-keyboard) need nothing: on a Deck, confirming
+or tapping one opens Steam's keyboard beside it, and where Steam has none to
+offer, the engine's own. The engine uses the `Steam` that the game started.
+
+For a text field of the game's own there are two ways to type:
 
 - `show_floating_keyboard(mode, x, y, width, height)`: the Deck's on-screen
   keyboard, placed so it doesn't cover the text field at that rectangle

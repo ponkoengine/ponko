@@ -747,6 +747,7 @@ pub struct ChunkQuery<'a> {
     since: Option<Tick>,
     filter: Option<&'a crate::CompiledFilter>,
     cache: QueryCache,
+    disabled: bool,
 }
 
 impl<'a> ChunkQuery<'a> {
@@ -763,6 +764,7 @@ impl<'a> ChunkQuery<'a> {
             since: None,
             filter: None,
             cache: QueryCache::Auto,
+            disabled: false,
         }
     }
 
@@ -832,6 +834,15 @@ impl<'a> ChunkQuery<'a> {
     /// way.
     pub fn cache(mut self, cache: QueryCache) -> Self {
         self.cache = cache;
+        self
+    }
+
+    /// Also visit the entities that are switched off, as
+    /// [`Query::include_disabled`](crate::Query::include_disabled) does for a
+    /// typed query. Naming the component that disables them, in the ids or
+    /// in the filter, asks for them too.
+    pub fn include_disabled(mut self) -> Self {
+        self.disabled = true;
         self
     }
 }
@@ -1120,6 +1131,12 @@ impl World {
                 filtered = true;
             }
         }
+        let disables = |id: ComponentId| self.infos.get(id.index()).is_some_and(|info| info.disables);
+        let disabled =
+            query.disabled || ids.iter().any(|&id| disables(id)) || filter.is_some_and(|f| f.asks_for(disables));
+        // The filter as it is, but for the disabled entities it lets through.
+        let filter = filter.map(|f| f.with_disabled(disabled));
+        let filter = filter.as_ref();
         let clock = Clock::new(self.change_tick(), query.since.unwrap_or(self.changes_since()));
         let stamp = self.changes.stamp();
         let mut cols = [0; MAX];
@@ -1127,9 +1144,9 @@ impl World {
         let mut runs = Runs::new(clock);
         let mut archetypes =
             self.query_matches
-                .chunk_archetypes(&self.archetypes, ids, filter, cache, self.slots.scan());
+                .chunk_archetypes(&self.archetypes, ids, filter, disabled, cache, self.slots.scan());
         'arch: while let Some((arch, columns)) = archetypes.next_with_columns() {
-            if arch.is_empty() || filter.is_some_and(|filter| !filter.matches(arch)) {
+            if arch.is_empty() || (arch.disabled() && !disabled) || filter.is_some_and(|filter| !filter.matches(arch)) {
                 continue;
             }
             for (i, &id) in ids.iter().enumerate() {

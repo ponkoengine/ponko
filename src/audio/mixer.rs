@@ -84,11 +84,17 @@ pub(super) struct BusState {
     pub(super) state_pauses: u32,
     /// At most this many real voices play on it at once ([`Audio::set_bus_voice_limit`]).
     pub(super) voice_limit: Option<u32>,
+    /// How loud the player wants it, on top of the game's mix.
+    pub(super) player: f32,
 }
 impl BusState {
     /// Its own gain as heard: zero while muted.
     pub(super) fn gain(&self) -> f32 {
-        if self.muted { 0.0 } else { self.heard_volume }
+        if self.muted {
+            0.0
+        } else {
+            self.heard_volume * self.player
+        }
     }
     /// Paused by the game or by a game state (not counting its parents).
     pub(super) fn own_pause(&self) -> bool {
@@ -102,8 +108,21 @@ pub(super) struct BusRegistry {
     pub(super) snapshots: Vec<(String, MixerSnapshot)>,
     /// Started snapshots, in the order they were started (later ones win).
     pub(super) active: Vec<ActiveSnapshot>,
+    /// The player's volumes by bus name, also of buses that don't exist yet,
+    /// and that of everything.
+    player: Vec<(String, f32)>,
+    player_master: Option<f32>,
 }
 impl BusRegistry {
+    /// Gives each bus the player's volume for it; the ones at the end of the
+    /// chain take that of everything too.
+    fn follow_player(&mut self) {
+        for bus in &mut self.entries {
+            let own = self.player.iter().find(|(name, _)| *name == bus.name);
+            let master = self.player_master.filter(|_| bus.parent.is_none());
+            bus.player = own.map_or(1.0, |(_, volume)| *volume) * master.unwrap_or(1.0);
+        }
+    }
     pub(super) fn ensure_default(&mut self) {
         if self.entries.is_empty() {
             self.insert("sfx");
@@ -124,7 +143,9 @@ impl BusRegistry {
             paused: false,
             state_pauses: 0,
             voice_limit: None,
+            player: 1.0,
         });
+        self.follow_player();
         id
     }
     pub(super) fn named(&mut self, name: &str) -> AudioBus {
@@ -201,6 +222,7 @@ impl BusRegistry {
         if state.parent != parent {
             state.parent = parent;
             state.shape = state.shape.wrapping_add(1);
+            self.follow_player();
         }
         Ok(())
     }
@@ -311,7 +333,7 @@ impl Audio {
     /// save the returned handle. This never opens an audio device.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.audio.bus("music"), ctx.audio.bus("music"));
     /// });
     /// ```
@@ -331,7 +353,7 @@ impl Audio {
     /// the bus names.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     let music = ctx.audio.bus("music");
     ///     assert_eq!(ctx.audio.find_bus("music").unwrap(), music);
     ///     assert_eq!(ctx.audio.find_bus("sfx").unwrap(), AudioBus::default());
@@ -351,6 +373,33 @@ impl Audio {
                 Err(Error::unknown_name("audio bus", name, names.chain(default)))
             }
         }
+    }
+
+    /// The names of the buses there are, in the order they were made.
+    pub(crate) fn bus_names(&self) -> Vec<String> {
+        let entries = &self.backend.buses.entries;
+        if entries.is_empty() {
+            return vec!["sfx".to_string()];
+        }
+        entries.iter().map(|bus| bus.name.clone()).collect()
+    }
+
+    /// The player's volumes, by bus, with that of everything under `master`.
+    pub(crate) fn set_player_volumes(&mut self, volumes: &std::collections::BTreeMap<String, f32>, master: &str) {
+        let buses = &mut self.backend.buses;
+        let all = volumes.get(master).copied();
+        let same = buses.player_master == all
+            && buses.player.len() == volumes.len() - usize::from(all.is_some())
+            && buses.player.iter().all(|(name, v)| volumes.get(name) == Some(v));
+        if same {
+            return;
+        }
+        buses.ensure_default();
+        buses.player_master = all;
+        let own = volumes.iter().filter(|(name, _)| *name != master);
+        buses.player = own.map(|(name, volume)| (name.clone(), *volume)).collect();
+        buses.follow_player();
+        self.backend.sync_buses();
     }
 
     /// Changes a bus's linear gain, preserving its mute state. Negative or
@@ -392,7 +441,7 @@ impl Audio {
     /// and mutes. 1 for an unknown bus.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     let music = ctx.audio.bus("music");
     ///     ctx.audio.set_bus_volume(music, 0.5);
     ///     assert_eq!(ctx.audio.bus_volume(music), 0.5);
@@ -406,7 +455,7 @@ impl Audio {
     /// Whether a bus is muted with [`mute_bus`](Self::mute_bus).
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     let music = ctx.audio.bus("music");
     ///     ctx.audio.mute_bus(music, true);
     ///     assert!(ctx.audio.bus_muted(music));
@@ -423,7 +472,7 @@ impl Audio {
     /// thread, is not included. Headless runs keep it up to date too.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     let (music, master) = (ctx.audio.bus("music"), ctx.audio.bus("master"));
     ///     ctx.audio.set_bus_parent(music, Some(master)).unwrap();
     ///     ctx.audio.set_bus_volume(master, 0.5);
@@ -450,7 +499,7 @@ impl Audio {
     /// [`Invalid`](ErrorKind::Invalid) if `parent` is the bus or under it.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     let (world, steps) = (ctx.audio.bus("world"), ctx.audio.bus("footsteps"));
     ///     ctx.audio.set_bus_parent(steps, Some(world)).unwrap();
     ///     assert_eq!(ctx.audio.bus_parent(steps), Some(world));
@@ -466,7 +515,7 @@ impl Audio {
     /// The bus a bus is under, if any.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.audio.bus_parent(AudioBus::default()), None);
     /// });
     /// ```
@@ -478,7 +527,7 @@ impl Audio {
     /// The bus's name, if it exists.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     let music = ctx.audio.bus("music");
     ///     assert_eq!(ctx.audio.bus_name(music), Some("music"));
     /// });
@@ -497,7 +546,7 @@ impl Audio {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::audio::{BusEffect, ReverbEffect};
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     let world = ctx.audio.bus("world");
     ///     ctx.audio.set_bus_effects(world, &[BusEffect::Reverb(ReverbEffect { mix: 0.2, ..Default::default() })]);
     ///     assert_eq!(ctx.audio.bus_effects(world).len(), 1);
@@ -543,7 +592,8 @@ impl Audio {
     /// # }
     /// ```
     pub fn play_on(&mut self, sound: Sound, params: SoundParams, bus: AudioBus, effects: AudioEffects) -> Playing {
-        self.play_from(sound, params, bus, effects, 0.0)
+        let start = f64::from(finite(params.start, 0.0).max(0.0));
+        self.play_from(sound, params, bus, effects, start)
     }
 
     /// [`play_on`](Self::play_on), `from` seconds into the sound (wrapped
@@ -557,8 +607,7 @@ impl Audio {
         from: f64,
     ) -> Playing {
         let playing = if self.silent_output() {
-            self.silent += 1;
-            Playing(self.silent)
+            self.silent_playing()
         } else {
             Playing(self.backend.play_from(sound.id, params, bus, effects.validated(), from))
         };
@@ -576,7 +625,7 @@ impl Audio {
         playing
     }
     /// Changes a playing voice's low-pass cutoff and reverb send with Kira
-    /// smoothing. Does nothing for stopped or headless voices.
+    /// smoothing. Does nothing once it ended.
     /// ```
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx, voice: Playing) {
@@ -593,7 +642,11 @@ impl Audio {
     /// samples are decoded on Kira's worker thread as they play rather than
     /// held decoded in memory. A file from `assets/` is read as it plays; a
     /// source's bytes are kept in memory, still encoded. Loading the same
-    /// name again returns the same handle. Streams are never hot reloaded.
+    /// name again returns the same handle. A sound whose
+    /// [import settings](crate::import) say `"stream"` is streamed, or not, by
+    /// either function. Streams are never hot reloaded, but
+    /// each playback opens the file as it is then, with the loop points it has
+    /// (see [`load_sound`](Self::load_sound)).
     /// In a browser the fetched (or source) bytes are kept encoded and
     /// decoded a packet at a time as they play, on the page's thread.
     ///
@@ -623,18 +676,35 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let music = ctx.audio.try_load_stream("music/theme.ogg");
     ///     assert_eq!(music.unwrap_err().kind(), ErrorKind::NotFound);
     /// });
     /// ```
     pub fn try_load_stream(&mut self, path: &str) -> Result<Sound, crate::error::Error> {
-        use crate::assets::{Lookup, Origin};
+        let _loading = crate::slow_frames::loading("load_stream", path);
+        use crate::assets::Lookup;
         let kind = crate::asset_cache::AssetKind::Stream;
         let found = match self.loaded.lookup(&self.asset_sources, path, kind)? {
             Lookup::Cached(_, sound) => return Ok(sound),
             Lookup::Found(found) => found,
         };
+        let said = self.settings(path)?;
+        if said.stream == Some(false) {
+            return self.try_load_sound(path);
+        }
+        self.open_stream(path, found, &said)
+    }
+
+    /// Streams the sound `found` at `path`, of which `said` is said.
+    pub(crate) fn open_stream(
+        &mut self,
+        path: &str,
+        found: crate::assets::Found,
+        said: &crate::import::SoundSettings,
+    ) -> Result<Sound, crate::error::Error> {
+        use crate::asset_cache::AssetKind;
+        use crate::assets::Origin;
         let origin = found.origin.clone();
         let mut sniff = None;
         let streamed = match &origin {
@@ -645,17 +715,28 @@ impl Audio {
                 self.backend.stream_bytes(bytes)
             }
         };
-        let (id, seconds) = streamed.map_err(|e| {
+        let (id, _) = streamed.map_err(|e| {
             let sniff = sniff.unwrap_or_else(|| match &origin {
                 Origin::File(file) => crate::assets::sniff::Sniff::of_file(file),
                 Origin::Source { .. } => crate::assets::sniff::Sniff::of(&[]),
             });
             crate::audio::sound_error(path, &origin, &sniff, &e)
         })?;
+        let seconds = self.backend.tune(id, said);
+        self.backend.check_loop(id, path);
         let sound = Sound { id, seconds };
         self.sounds_live.insert(id);
         self.ledger.own(crate::inventory::AssetClass::Sound, id, path);
-        self.loaded.insert(origin, kind, sound);
+        // `load_sound` gives this one too if that is what is said of it.
+        if said.stream == Some(true) {
+            self.loaded.insert(origin.clone(), AssetKind::Sound, sound);
+            #[cfg(feature = "3d")]
+            self.names.set(id, path, sound);
+        }
+        self.loaded.insert(origin.clone(), AssetKind::Stream, sound);
+        if let Origin::File(file) = origin {
+            self.watcher.watch(path, file, crate::hot_reload::Asset::Stream(id));
+        }
         Ok(sound)
     }
 }
@@ -696,7 +777,7 @@ mod tests {
     }
     #[test]
     fn audio_headless_buses_and_effects_never_open_device() {
-        crate::game::Game::new("audio", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
             let music = ctx.audio.bus("music");
             ctx.audio.set_bus_volume(music, 0.4);
             ctx.audio.mute_bus(music, true);

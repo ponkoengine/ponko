@@ -123,12 +123,13 @@ fn camera_controls_is_the_built_in_system_by_its_path_and_leaves_the_camera_alon
 fn msaa_checks_its_argument_and_leaves_headless_runs_working() {
     unsafe {
         let game = ponko_game_new(c"settings".as_ptr(), 1, 1);
-        // The 3D frame takes 2 or 4 samples per pixel.
-        for samples in [0, 1, 3, 8] {
+        // The 3D frame takes 1, 2, 4 or 8 samples per pixel.
+        for samples in [0, 3, 6, 16] {
             assert_eq!(ponko_game_msaa(game, samples), BAD, "{samples} samples");
         }
-        assert_eq!(ponko_game_msaa(game, 2), PONKO_OK);
-        assert_eq!(ponko_game_msaa(game, 4), PONKO_OK);
+        for samples in [1, 2, 4, 8] {
+            assert_eq!(ponko_game_msaa(game, samples), PONKO_OK, "{samples} samples");
+        }
         // vsync and fullscreen are read only when a window opens: no headless
         // effect to observe, so they are on the allowlist.
         assert_eq!(ponko_game_msaa(null_mut(), 4), BAD);
@@ -217,5 +218,23 @@ fn steam_lobby_calls_on_a_plain_message_endpoint_are_refused() {
         assert_eq!(ponko_net_messages_steam_lobby_id(null_mut(), &mut id), BAD);
         ponko_net_messages_free(endpoints[0]);
         ponko_net_messages_free(endpoints[1]);
+    }
+}
+
+#[test]
+fn the_simulation_time_of_a_frame_takes_zero_and_infinity_but_no_negative_number() {
+    unsafe {
+        let game = ponko_game_new(c"sim time".as_ptr(), 1, 1);
+        for seconds in [0.0, 0.05, f64::INFINITY] {
+            assert_eq!(ponko_game_max_sim_time_per_frame(game, seconds), PONKO_OK);
+        }
+        assert_eq!(ponko_game_max_sim_time_per_frame(null_mut(), 0.05), BAD);
+        ponko_game_free(game);
+
+        for seconds in [-1.0, f64::NAN] {
+            let game = ponko_game_new(c"sim time".as_ptr(), 1, 1);
+            assert_eq!(ponko_game_max_sim_time_per_frame(game, seconds), BAD);
+            ponko_game_free(game);
+        }
     }
 }

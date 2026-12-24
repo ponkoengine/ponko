@@ -21,6 +21,7 @@ fn fly(ctx: &mut Ctx) {
 fn setup(ctx: &mut Ctx) {
     ctx.scene3d.camera.position = vec3(0.0, 4.0, 9.0);
     ctx.scene3d.camera.look_at(vec3(0.0, 0.5, 0.0));
+    ctx.scene3d.sky.land_color = Color::hex(0x6B7B58); // the floor goes on to the horizon
     let floor_material = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x6B7B58)));
     let floor_data = MeshData::plane(12.0);
     let floor = ctx.gfx.create_mesh(&floor_data, floor_material);

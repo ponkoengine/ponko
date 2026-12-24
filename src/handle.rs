@@ -7,10 +7,10 @@
 //! See [Handles](https://ponko.dev/guide/handles.html) in the guide.
 //!
 //! **Maturity: tested**, from the guide chapter `handles.md`. Game: none. Tests:
-//! `tests/handles.rs`, `tests/handle_layout.rs`, `tests/handle_compat.rs`, `handle_render_test.rs`.
-//! Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks).
-//! Graphics: offscreen render tests, required on Windows (DirectX 12 on the WARP software adapter)
-//! and run on Linux and macOS only where a GPU is found. Missing: a reference game that uses it.
+//! `tests/handles.rs`, `tests/handle_layout.rs`, `handle_render_test.rs`. Platforms: Linux, macOS
+//! and Windows, headless (the workspace tests in the list of checks). Graphics: offscreen render
+//! tests, required on Windows (DirectX 12 on the WARP software adapter) and run on Linux and macOS
+//! only where a GPU is found. Missing: a reference game that uses it.
 //!
 //! A handle is a small `Copy` value naming something the engine holds for
 //! the game: a texture, a mesh, a sound. Pass it by value. Every kind is
@@ -75,7 +75,7 @@ mod sealed {
 #[cfg_attr(not(feature = "3d"), doc = " `Material`, `Shader`, `RenderTarget`,")]
 #[cfg_attr(
     feature = "3d",
-    doc = " [`Compute`](crate::render::Compute), [`Effect`](crate::render::Effect),"
+    doc = " [`Compute`](crate::render::Compute), [`Effect`](crate::d3::Effect),"
 )]
 #[cfg_attr(not(feature = "3d"), doc = " `Compute`, `Effect`,")]
 #[cfg_attr(
@@ -106,7 +106,7 @@ mod sealed {
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
 ///     assert!(ctx.is_live(pixel));
 ///     ctx.free(pixel);
@@ -154,7 +154,7 @@ pub trait Handle: Copy + Eq + Hash + std::fmt::Debug + sealed::Sealed {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.free(Texture::NONE); // does nothing
     ///     assert!(!ctx.is_live(Texture::NONE));
     /// });
@@ -189,7 +189,7 @@ pub trait GfxHandle: Handle {
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let before = ctx.live_counts();
 ///     let t = ctx.gfx.create_texture(1, 1, &[255; 4]);
 ///     assert_eq!(ctx.live_counts().textures, before.textures + 1);
@@ -233,19 +233,22 @@ pub struct LiveCounts {
     pub collision_meshes: usize,
     /// Sprite shaders.
     pub sprite_shaders: usize,
+    /// Full-screen effects for 2D.
+    pub effects2d: usize,
     /// Sprite materials.
     pub sprite_materials: usize,
     /// Sky shaders.
     pub sky_shaders: usize,
 }
 
+/// # Handles: is it still there, free it
 impl Ctx {
     /// Whether `handle` names something this game made and hasn't freed.
     /// False for [`Handle::NONE`] and for handles from another game.
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let font = Font::DEFAULT;
     ///     assert!(ctx.is_live(font));
     ///     assert!(!ctx.is_live(Font::NONE));
@@ -274,7 +277,7 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let beep = ctx.audio.create(8_000, &[0.0; 800]);
     ///     ctx.free(beep);
     ///     assert!(!ctx.is_live(beep));
@@ -293,7 +296,7 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.live_counts().sounds, 0);
     /// });
     /// ```
@@ -331,6 +334,9 @@ impl Ctx {
     }
 }
 
+/// # Freeing assets
+///
+/// For every handle of `Graphics`: is it still there, free it, and how many live.
 impl Graphics {
     /// Whether `handle` names something this game made and hasn't freed:
     /// a texture, render target, font, mesh, material, shader,
@@ -340,7 +346,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let t = ctx.gfx.create_texture(1, 1, &[255; 4]);
     ///     assert!(ctx.gfx.is_live(t) && ctx.gfx.is_live(Font::DEFAULT));
     ///     assert!(!ctx.gfx.is_live(Texture::NONE));
@@ -363,7 +369,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let t = ctx.gfx.create_texture(1, 1, &[255; 4]);
     ///     ctx.gfx.free(t);
     ///     assert!(!ctx.gfx.is_live(t));
@@ -382,6 +388,7 @@ impl Graphics {
             textures: self.textures_live.len(),
             fonts: self.text.loaded_fonts(),
             sprite_shaders: self.sprites.shaders_live.len(),
+            effects2d: self.effects2d.live.len(),
             sprite_materials: self.sprites.materials_live.len(),
             ..LiveCounts::default()
         };
@@ -397,7 +404,7 @@ impl crate::audio::Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let beep = ctx.audio.create(8_000, &[0.0; 80]);
     ///     assert!(ctx.audio.is_live(beep));
     ///     ctx.audio.free(beep);
@@ -419,318 +426,6 @@ impl crate::audio::Audio {
     /// How many sounds are live.
     pub(crate) fn live_count(&self) -> usize {
         self.sounds_live.len()
-    }
-}
-
-/// Which ids of one kind were made, and which of those were freed. Ids
-/// index a byte each, so a kind made a million times costs a megabyte.
-#[derive(Debug, Default)]
-pub(crate) struct LiveSet {
-    state: Vec<u8>,
-    live: usize,
-}
-
-const MADE: u8 = 1;
-const FREED: u8 = 2;
-
-impl LiveSet {
-    /// Marks `id` made and live (once: a freed id stays freed).
-    pub(crate) fn insert(&mut self, id: u32) {
-        let i = id as usize;
-        if i >= self.state.len() {
-            self.state.resize(i + 1, 0);
-        }
-        if self.state[i] == 0 {
-            self.state[i] = MADE;
-            self.live += 1;
-        }
-    }
-
-    /// Whether `id` was made and not freed.
-    pub(crate) fn contains(&self, id: u32) -> bool {
-        self.state.get(id as usize) == Some(&MADE)
-    }
-
-    /// Whether `id` was made, freed or not.
-    #[cfg(test)]
-    pub(crate) fn was_made(&self, id: u32) -> bool {
-        self.state.get(id as usize).is_some_and(|&s| s != 0)
-    }
-
-    /// Marks `id` freed; true if it was live.
-    pub(crate) fn remove(&mut self, id: u32) -> bool {
-        match self.state.get_mut(id as usize) {
-            Some(s) if *s == MADE => {
-                *s = FREED;
-                self.live -= 1;
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// How many are live.
-    pub(crate) fn len(&self) -> usize {
-        self.live
-    }
-}
-
-/// Which ids of a kind that reuses freed slots ([`SlotIds`]: textures and
-/// sounds) are live. It keeps one entry per slot, not per id, so a kind
-/// made and freed a million times in one slot costs one entry.
-#[derive(Debug, Default)]
-pub(crate) struct SlotLiveSet {
-    /// Per slot: the id it was last given out as, and whether that id is
-    /// live. A slot never given out has no entry (or `None`).
-    slots: Vec<Option<(u32, bool)>>,
-    live: usize,
-}
-
-impl SlotLiveSet {
-    /// Marks `id` made and live. An id older than its slot's current one,
-    /// or one already freed, stays dead.
-    pub(crate) fn insert(&mut self, id: u32) {
-        let slot = (id & INDEX_MASK) as usize;
-        if slot >= self.slots.len() {
-            self.slots.resize(slot + 1, None);
-        }
-        match self.slots[slot] {
-            Some((current, _)) if id >> INDEX_BITS <= current >> INDEX_BITS => {}
-            Some((_, true)) => self.slots[slot] = Some((id, true)),
-            _ => {
-                self.slots[slot] = Some((id, true));
-                self.live += 1;
-            }
-        }
-    }
-
-    /// Whether `id` was made and not freed.
-    pub(crate) fn contains(&self, id: u32) -> bool {
-        self.slots.get((id & INDEX_MASK) as usize) == Some(&Some((id, true)))
-    }
-
-    /// Whether `id` was made, freed or not: its slot was given out under
-    /// its generation or a later one.
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-    pub(crate) fn was_made(&self, id: u32) -> bool {
-        self.slots
-            .get((id & INDEX_MASK) as usize)
-            .copied()
-            .flatten()
-            .is_some_and(|(current, _)| id >> INDEX_BITS <= current >> INDEX_BITS)
-    }
-
-    /// Marks `id` freed; true if it was live (the caller then lets its
-    /// slot be given out again).
-    pub(crate) fn remove(&mut self, id: u32) -> bool {
-        match self.slots.get_mut((id & INDEX_MASK) as usize) {
-            Some(Some((current, live))) if *current == id && *live => {
-                *live = false;
-                self.live -= 1;
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// How many are live.
-    pub(crate) fn len(&self) -> usize {
-        self.live
-    }
-
-    /// The live ids, in slot order.
-    pub(crate) fn ids(&self) -> impl Iterator<Item = u32> + '_ {
-        self.slots.iter().filter_map(|s| match s {
-            Some((id, true)) => Some(*id),
-            _ => None,
-        })
-    }
-
-    /// Slots it keeps an entry for.
-    #[cfg(test)]
-    pub(crate) fn slots(&self) -> usize {
-        self.slots.len()
-    }
-}
-
-/// [`SlotIds`] for a kind whose table holds nothing per slot (a headless
-/// run's textures, the silent audio backend's sounds): the ids, and how
-/// many slots were ever given out.
-#[derive(Debug)]
-pub(crate) struct SlotCounter {
-    ids: SlotIds,
-    slots: usize,
-}
-
-impl SlotCounter {
-    /// Counting slots from `first` (the ones below it are never given out).
-    pub(crate) const fn starting_at(first: usize) -> Self {
-        Self {
-            ids: SlotIds {
-                ids: Vec::new(),
-                free: Vec::new(),
-            },
-            slots: first,
-        }
-    }
-
-    /// The id for a new resource (see [`SlotIds::make`]).
-    pub(crate) fn make(&mut self, what: &str) -> u32 {
-        let id = self.ids.make(self.slots, what);
-        if (id & INDEX_MASK) as usize == self.slots {
-            self.slots += 1;
-        }
-        id
-    }
-
-    /// The next id without consuming it.
-    #[cfg(feature = "3d")]
-    pub(crate) fn next(&self, what: &str) -> u32 {
-        self.ids.next(self.slots, what)
-    }
-
-    /// Lets freed `id`'s slot be given out again (see [`SlotIds::release`]).
-    pub(crate) fn release(&mut self, id: u32) {
-        self.ids.release(id);
-    }
-
-    /// Slots given out so far, live, freed or retired.
-    #[cfg(test)]
-    pub(crate) fn slots(&self) -> usize {
-        self.slots
-    }
-}
-
-impl Default for SlotCounter {
-    fn default() -> Self {
-        Self::starting_at(0)
-    }
-}
-
-/// Bits of a [`SlotIds`] id that name its slot in the kind's tables; the
-/// bits above count how often the slot was given out before. 20 bits allow
-/// about a million slots at once, far more meshes or buffers than a GPU
-/// holds; the 12 bits above let one slot be given out 4095 times before it
-/// is retired, so a slot that streaming hammers costs one table entry per
-/// 4095 makes instead of one per make.
-pub(crate) const INDEX_BITS: u32 = 20;
-/// The slot bits of a [`SlotIds`] id (see [`INDEX_BITS`]).
-pub(crate) const INDEX_MASK: u32 = (1 << INDEX_BITS) - 1;
-/// Writes a slot already in the table or appends the next one.
-#[cfg(feature = "3d")]
-pub(crate) fn write_slot<T>(table: &mut Vec<T>, slot: u32, value: T) {
-    let index = slot as usize;
-    if index == table.len() {
-        table.push(value);
-    } else {
-        table[index] = value;
-    }
-}
-
-/// The last generation, never given out: `NONE` (`u32::MAX`) and the
-/// engine's other sentinel ids (`u32::MAX - 1`, ...) have it.
-const LAST_GENERATION: u32 = u32::MAX >> INDEX_BITS;
-
-/// The one id scheme for handle kinds whose tables reuse freed slots
-/// (textures, sounds, meshes, GPU buffers, collision meshes): the id each slot was last given
-/// out as, and the freed ones waiting to be given out again. An id is its
-/// slot in the low [`INDEX_BITS`] and its generation above; a freed slot is
-/// given out again under the next generation, so a handle kept past `free`
-/// never names the next resource in its slot. A slot whose generations are
-/// used up is retired instead of wrapping: no id is ever given out twice.
-///
-/// Whether an id is live is the kind's own table's business (a mesh's
-/// bounds, a buffer's length); this only maps ids to slots.
-#[derive(Debug, Default)]
-pub(crate) struct SlotIds {
-    /// The id each slot was last given out as; shorter than the kind's
-    /// table while its last slots are on their first id (a missing entry
-    /// is the slot's own number, generation 0).
-    ids: Vec<u32>,
-    /// Freed ids whose slots are given out next (under a new generation).
-    free: Vec<u32>,
-}
-
-impl SlotIds {
-    /// The id for a new resource: a freed slot under its next generation,
-    /// or else slot `len` (the kind's table length: the caller adds the
-    /// slot). Panics when every slot is taken, live or retired. The last
-    /// slot is never given out: it is `NONE`'s, so code that reads a
-    /// handle's slot without checking it never lands on a real resource.
-    pub(crate) fn make(&mut self, len: usize, what: &str) -> u32 {
-        let id = self.next(len, what);
-        self.free.pop();
-        self.set(id);
-        id
-    }
-
-    /// The next id, without taking its slot. A fallible creation reserves
-    /// the id only after the resource was built successfully.
-    fn next(&self, len: usize, what: &str) -> u32 {
-        match self.free.last() {
-            Some(&freed) => freed + (1 << INDEX_BITS),
-            None => {
-                assert!(
-                    len < INDEX_MASK as usize,
-                    "ponko: no {what} slot left: all {} are live or retired",
-                    INDEX_MASK
-                );
-                len as u32
-            }
-        }
-    }
-
-    /// Gives `id` out again as it is (a resident mesh reloaded under the
-    /// handle it had before it was evicted; see [`keep`](Self::keep)).
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-    pub(crate) fn remake(&mut self, id: u32) {
-        self.set(id);
-    }
-
-    /// Records that `id`'s slot is given out as `id`.
-    fn set(&mut self, id: u32) {
-        let slot = (id & INDEX_MASK) as usize;
-        while self.ids.len() <= slot {
-            self.ids.push(self.ids.len() as u32);
-        }
-        self.ids[slot] = id;
-    }
-
-    /// The slot of `id` if `id` is the id its slot was last given out as
-    /// (live or freed); `None` for a stale id or `NONE`. The caller checks
-    /// the slot is within its table.
-    #[inline]
-    pub(crate) fn slot(&self, id: u32) -> Option<usize> {
-        let slot = id & INDEX_MASK;
-        (self.ids.get(slot as usize).copied().unwrap_or(slot) == id).then_some(slot as usize)
-    }
-
-    /// The id `slot` was last given out as.
-    #[inline]
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-    pub(crate) fn id_in(&self, slot: usize) -> u32 {
-        self.ids.get(slot).copied().unwrap_or(slot as u32)
-    }
-
-    /// Lets the slot of freed `id` be given out again, unless its
-    /// generations are used up: then the slot is retired.
-    pub(crate) fn release(&mut self, id: u32) {
-        if (id >> INDEX_BITS) + 1 < LAST_GENERATION {
-            self.free.push(id);
-        }
-    }
-
-    /// Takes freed `id` back out of the pool, so its slot is kept for
-    /// [`remake`](Self::remake); false if it wasn't there (retired).
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-    pub(crate) fn keep(&mut self, id: u32) -> bool {
-        match self.free.iter().rposition(|&f| f == id) {
-            Some(i) => {
-                self.free.swap_remove(i);
-                true
-            }
-            None => false,
-        }
     }
 }
 
@@ -847,6 +542,11 @@ id_handle!(
     |g: &mut Graphics, h: crate::sprite_material::SpriteShader| g.free_sprite_shader_id(h.id)
 );
 id_handle!(
+    crate::post2d::Effect2D,
+    |g: &Graphics, h: crate::post2d::Effect2D| g.effects2d.live.contains(h.id),
+    |g: &mut Graphics, h: crate::post2d::Effect2D| g.free_effect2d_id(h.id)
+);
+id_handle!(
     crate::sprite_material::SpriteMaterial,
     |g: &Graphics, h: crate::sprite_material::SpriteMaterial| g.sprites.materials_live.contains(h.id),
     |g: &mut Graphics, h: crate::sprite_material::SpriteMaterial| g.free_sprite_material_id(h.id)
@@ -855,9 +555,9 @@ id_handle!(
 #[cfg(feature = "3d")]
 mod three {
     use super::*;
+    use crate::d3::Effect;
     use crate::render::Compute;
     use crate::render::Crowd;
-    use crate::render::Effect;
     use crate::render::GpuBuffer;
     use crate::render::InstanceBatch;
     use crate::render::InstanceCell;
@@ -1058,37 +758,7 @@ pub(crate) mod raw {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_freed_id_stays_freed() {
-        let mut set = LiveSet::default();
-        set.insert(3);
-        assert!(set.contains(3) && set.was_made(3) && !set.was_made(2));
-        assert_eq!(set.len(), 1);
-        assert!(set.remove(3));
-        assert!(!set.remove(3));
-        set.insert(3);
-        assert!(!set.contains(3) && set.was_made(3));
-        assert_eq!(set.len(), 0);
-    }
-
-    #[test]
-    fn a_slot_live_set_tracks_the_current_id_of_each_slot() {
-        let mut set = SlotLiveSet::default();
-        let (a, b) = (0, 1 << INDEX_BITS); // slot 0, generations 0 and 1
-        set.insert(a);
-        assert!(set.contains(a) && set.was_made(a) && !set.was_made(b));
-        assert!(set.remove(a) && !set.remove(a));
-        set.insert(a);
-        assert!(!set.contains(a), "a freed id stays freed");
-        set.insert(b);
-        assert!(set.contains(b) && !set.contains(a));
-        assert!(set.was_made(a) && set.was_made(b), "the older id was made too");
-        assert!(!set.remove(a), "freeing the stale id leaves the new one alone");
-        assert_eq!((set.len(), set.slots()), (1, 1));
-        assert_eq!(set.ids().collect::<Vec<_>>(), [b]);
-        assert!(!set.contains(u32::MAX) && !set.was_made(u32::MAX));
-    }
+    use ponko_base::slots::INDEX_MASK;
 
     /// Made, freed and made again 200 000 times: textures (headless) and
     /// sounds take one slot per 4095 makes (each slot is given out 4095
@@ -1098,7 +768,7 @@ mod tests {
     fn two_hundred_thousand_texture_and_sound_cycles_reuse_their_slots() {
         const CYCLES: usize = 200_000;
         let most = CYCLES / 4095 + 2;
-        crate::game::Game::new("t", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let mut ids = std::collections::HashSet::new();
             let mut last = None;
             for _ in 0..CYCLES {
@@ -1131,7 +801,7 @@ mod tests {
     /// updating it changes nothing.
     #[test]
     fn a_freed_handle_stays_dead_after_its_slot_is_reused() {
-        crate::game::Game::new("t", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let old = ctx.gfx.create_texture(1, 1, &[255; 4]);
             ctx.free(old);
             let new = ctx.gfx.create_texture(1, 1, &[255; 4]);
@@ -1150,83 +820,5 @@ mod tests {
             assert!(ctx.is_live(new) && !ctx.is_live(old));
             assert_eq!(ctx.live_counts().sounds, 1);
         });
-    }
-
-    /// One kind's table as the engine keeps one: `make`, then add the slot.
-    fn make(ids: &mut SlotIds, table: &mut usize) -> u32 {
-        let id = ids.make(*table, "test");
-        if (id & INDEX_MASK) as usize == *table {
-            *table += 1;
-        }
-        id
-    }
-
-    #[test]
-    fn a_freed_slot_comes_back_under_its_next_generation() {
-        let (mut ids, mut table) = (SlotIds::default(), 0);
-        let a = make(&mut ids, &mut table);
-        let b = make(&mut ids, &mut table);
-        assert_eq!((a, b), (0, 1));
-        ids.release(a);
-        let c = make(&mut ids, &mut table);
-        assert_eq!((c & INDEX_MASK, c >> INDEX_BITS), (0, 1));
-        assert_eq!(ids.slot(c), Some(0));
-        assert_eq!(ids.slot(a), None, "the old id is stale");
-        assert_eq!((ids.id_in(0), table), (c, 2));
-    }
-
-    /// A slot hammered by streaming is given out 4095 times, then retired:
-    /// no id repeats, and none has the generation `NONE` and the engine's
-    /// other sentinels use.
-    #[test]
-    fn a_slot_is_retired_instead_of_wrapping() {
-        let (mut ids, mut table) = (SlotIds::default(), 0);
-        let mut seen = std::collections::HashSet::new();
-        for i in 0..10_000 {
-            let id = make(&mut ids, &mut table);
-            assert!(seen.insert(id), "{id:#x} given out twice");
-            assert_ne!(id >> INDEX_BITS, LAST_GENERATION, "made {i}");
-            ids.release(id);
-        }
-        // 4095 makes per slot: 10 000 makes took three slots.
-        assert_eq!(table, 3);
-        for sentinel in [u32::MAX, u32::MAX - 1, u32::MAX - 2] {
-            assert_eq!(ids.slot(sentinel), None);
-        }
-    }
-
-    #[cfg(feature = "3d")]
-    #[test]
-    fn the_none_slot_is_never_given_out() {
-        let mut ids = SlotIds::default();
-        let last = INDEX_MASK - 1;
-        assert_eq!(ids.make(last as usize, "mesh"), last, "the last slot there is");
-        let none = <crate::render::Mesh as Handle>::NONE.id;
-        assert_eq!(none & INDEX_MASK, INDEX_MASK, "NONE's slot");
-        let next = std::panic::catch_unwind(move || ids.make(INDEX_MASK as usize, "mesh"));
-        let message = *next.expect_err("NONE's slot given out").downcast::<String>().unwrap();
-        assert!(message.contains("no mesh slot left"), "{message}");
-    }
-
-    #[test]
-    fn a_kept_id_is_given_out_again_as_it_was() {
-        let (mut ids, mut table) = (SlotIds::default(), 0);
-        let a = make(&mut ids, &mut table);
-        ids.release(a);
-        assert!(ids.keep(a), "taken out of the pool");
-        let b = make(&mut ids, &mut table);
-        assert_eq!(b & INDEX_MASK, 1, "a new slot: the kept one waits");
-        ids.remake(a);
-        assert_eq!(ids.slot(a), Some(0));
-        // A retired slot's last id can be kept and remade too.
-        let mut last = b;
-        while (last >> INDEX_BITS) + 1 < LAST_GENERATION {
-            ids.release(last);
-            last = make(&mut ids, &mut table);
-        }
-        ids.release(last);
-        assert!(!ids.keep(last), "retired: not in the pool");
-        ids.remake(last);
-        assert_eq!(ids.slot(last), Some(1));
     }
 }

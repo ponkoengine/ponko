@@ -66,7 +66,7 @@ fn headless_runs_neither_update_the_retained_ui_nor_run_frame_late_or_draw_steps
         .add(Phase::Draw, recorder(&log, "draw"))
         .sim_system(recorder(&log, "sim"))
         .sim_system(move |ctx: &mut Ctx| *f.borrow_mut() = ctx.ui.focus())
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             let size = |w, h| Style {
                 size: Size {
                     width: Dimension::length(w),
@@ -97,7 +97,7 @@ fn headless_runs_neither_update_the_retained_ui_nor_run_frame_late_or_draw_steps
 
 #[test]
 fn audio_stays_silent_and_usable_in_headless_runs() {
-    Game::new("t", 1, 1).run_headless(1, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| {
         let beep = ctx.audio.create(1000, &[0.0; 1000]);
         assert!((beep.seconds() - 1.0).abs() < 1e-3);
         let bus = ctx.audio.bus("music");

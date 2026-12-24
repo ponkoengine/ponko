@@ -23,13 +23,13 @@ fn game() -> Game {
 fn a_saved_scene_loads_back_with_the_same_entities() {
     let file = TempAsset::new("test-scene-roundtrip.json");
     let mut first = None;
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.world.reflect::<Palm>();
         first = Some(ctx.world.spawn((Transform2D::at(vec2(1.0, 2.0)), Palm { height: 3.0 })));
         ctx.world.spawn((Transform2D::at(vec2(5.0, 6.0)),));
-        ctx.assets.save_scene(&ctx.world, file.name()).unwrap();
+        ctx.save_scene(file.name()).unwrap();
     });
-    let world = game().run_headless(0, |ctx| {
+    let world = game().run_headless_with(0, |ctx| {
         ctx.world.reflect::<Palm>();
         ctx.world.spawn((Transform2D::default(),)); // replaced by the scene
         ctx.load_scene(file.name()).unwrap();
@@ -43,12 +43,12 @@ fn a_saved_scene_loads_back_with_the_same_entities() {
 #[test]
 fn prefabs_spawn_where_asked_with_their_saved_components() {
     let file = TempAsset::new("test-prefab-palm.json");
-    let mut world = game().run_headless(0, |ctx| {
+    let mut world = game().run_headless_with(0, |ctx| {
         ctx.world.reflect::<Palm>();
         let model = ctx
             .world
             .spawn((Transform2D::at(vec2(70.0, 80.0)).rotated(0.5), Palm { height: 9.0 }));
-        ctx.assets.save_prefab(&ctx.world, model, file.name()).unwrap();
+        ctx.save_prefab(model, file.name()).unwrap();
         ctx.world.despawn(model);
         for x in 0..3 {
             ctx.spawn_prefab(file.name(), vec2(x as f32 * 10.0, 100.0)).unwrap();
@@ -81,7 +81,7 @@ fn a_prefab_without_a_transform_gets_one() {
     )
     .unwrap();
     let mut spawned = None;
-    let world = game().run_headless(0, |ctx| {
+    let world = game().run_headless_with(0, |ctx| {
         ctx.world.reflect::<Palm>();
         spawned = Some(ctx.spawn_prefab(file.name(), vec2(4.0, 5.0)).unwrap());
     });
@@ -95,7 +95,7 @@ fn a_prefab_without_a_transform_gets_one() {
 fn bad_files_are_errors_that_change_nothing() {
     let file = TempAsset::new("test-not-a-prefab.json");
     file.write(r#"{ "format": "ponko-world", "version": 1, "entities": [] }"#);
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let missing = ctx.load_scene("test-no-such-scene.json").unwrap_err();
         assert_eq!(missing.kind(), ErrorKind::NotFound);
         assert_eq!(missing.path(), Some("test-no-such-scene.json"));
@@ -107,23 +107,19 @@ fn bad_files_are_errors_that_change_nothing() {
         assert_eq!(ctx.world.len(), 0);
         let dead = ctx.world.spawn((Transform2D::default(),));
         ctx.world.despawn(dead);
-        assert!(
-            ctx.assets
-                .save_prefab(&ctx.world, dead, "test-never-written.json")
-                .is_err()
-        );
+        assert!(ctx.save_prefab(dead, "test-never-written.json").is_err());
     });
 }
 
 #[test]
 fn scenes_with_huge_entity_ids_are_errors_that_change_nothing() {
     let file = TempAsset::new("test-huge-entity-id.json");
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let kept = ctx.world.spawn((Transform2D::at(vec2(1.0, 2.0)),));
         let (slots, bytes) = (ctx.world.entity_slots(), ctx.world.allocated_bytes());
         for id in [50_000_000u64, 1 << 31] {
             // The issue's 181-byte file, with this id.
-            let mut scene = World::new().save();
+            let mut scene = World::new().save().unwrap();
             scene["entities"] = serde_json::json!([ { "entity": id,
                 "components": { "Transform2D": { "position": [0.0, 0.0], "rotation": 0.0, "scale": [1.0, 1.0] } } } ]);
             file.write(&scene.to_string());
@@ -161,13 +157,13 @@ fn carts(ctx: &mut Ctx) -> Result<(), String> {
 
 #[test]
 fn the_guide_cart_comes_and_goes_whole() {
-    let world = game().run_headless(0, |ctx| carts(ctx).unwrap());
+    let world = game().run_headless_with(0, |ctx| carts(ctx).unwrap());
     assert_eq!(world.len(), 0);
 }
 
 #[test]
 fn the_guide_beach_has_five_palms() {
-    let mut world = game().run_headless(0, |ctx| beach(ctx).unwrap());
+    let mut world = game().run_headless_with(0, |ctx| beach(ctx).unwrap());
     let mut heights: Vec<f32> = world.query::<&Palm>().iter().map(|p| p.height).collect();
     heights.sort_by(f32::total_cmp);
     assert_eq!(heights, [3.0, 4.0, 4.0, 4.0, 5.0]);
@@ -176,17 +172,17 @@ fn the_guide_beach_has_five_palms() {
 #[test]
 fn sprites_are_saved_by_their_image_name_and_load_it() {
     let file = TempAsset::new("test-prefab-crab.json");
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let crab = ctx.gfx.load_texture("crab.png");
         let mut sprite = Sprite::new(crab);
         sprite.z = 3.0;
         let model = ctx.world.spawn((Transform2D::default(), sprite));
-        ctx.assets.save_prefab(&ctx.world, model, file.name()).unwrap();
+        ctx.save_prefab(model, file.name()).unwrap();
     });
     let text = file.read();
     assert!(text.contains(r#""texture": "crab.png""#), "{text}");
     // A new game hasn't loaded crab.png: spawning the prefab loads it.
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let e = ctx.spawn_prefab(file.name(), vec2(5.0, 5.0)).unwrap();
         let sprite = *ctx.world.get::<Sprite>(e).unwrap();
         assert_eq!(sprite.z, 3.0);
@@ -198,12 +194,12 @@ fn sprites_are_saved_by_their_image_name_and_load_it() {
 fn prefabs_and_saves_keep_a_sprites_flip() {
     let file = TempAsset::new("test-prefab-flipped-crab.json");
     let scene = TempAsset::new("test-scene-flipped-crab.json");
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let crab = ctx.gfx.load_texture("crab.png");
         let flipped = Sprite::new(crab).with_flip_x(true).with_flip_y(true);
         let hero = ctx.world.spawn((Transform2D::default(), flipped.with_flip_y(false)));
         let plain = ctx.world.spawn((Transform2D::default(), Sprite::new(crab)));
-        ctx.assets.save_prefab(&ctx.world, hero, file.name()).unwrap();
+        ctx.save_prefab(hero, file.name()).unwrap();
         // Unflipped sprites save as before: no flip fields at all.
         let json = ctx.world.entity_json(plain).unwrap();
         assert!(json["Sprite"].get("flip_x").is_none(), "{json}");
@@ -217,16 +213,16 @@ fn prefabs_and_saves_keep_a_sprites_flip() {
         ctx.world.despawn(plain);
         ctx.world.despawn(hero);
         ctx.world.spawn((Transform2D::default(), flipped));
-        ctx.assets.save_scene(&ctx.world, scene.name()).unwrap();
+        ctx.save_scene(scene.name()).unwrap();
     });
     let text = file.read();
     assert!(text.contains(r#""flip_x": true"#), "{text}");
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let e = ctx.spawn_prefab(file.name(), vec2(5.0, 5.0)).unwrap();
         let sprite = *ctx.world.get::<Sprite>(e).unwrap();
         assert!(sprite.flip_x && !sprite.flip_y, "{sprite:?}");
     });
-    let mut world = game().run_headless(0, |ctx| {
+    let mut world = game().run_headless_with(0, |ctx| {
         ctx.gfx.load_texture("crab.png");
         ctx.load_scene(scene.name()).unwrap();
     });
@@ -236,7 +232,7 @@ fn prefabs_and_saves_keep_a_sprites_flip() {
 
 #[test]
 fn sprites_of_textures_made_in_code_are_left_out_of_saves() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let made = ctx.gfx.create_texture(1, 1, &[255; 4]);
         let e = ctx.world.spawn((Transform2D::default(), Sprite::new(made)));
         let json = ctx.world.entity_json(e).unwrap();
@@ -249,7 +245,7 @@ fn sprites_of_textures_made_in_code_are_left_out_of_saves() {
 
 #[test]
 fn a_sprite_needs_an_image_that_exists() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let e = ctx.world.spawn((Transform2D::default(),));
         let missing = ctx
             .world
@@ -265,7 +261,7 @@ fn a_sprite_needs_an_image_that_exists() {
 }
 
 #[test]
-fn both_prefab_spellings_load_and_resave_with_primary_identifier() {
+fn a_prefab_of_one_entity_saves_back_as_one() {
     for format in ["ponko-prefab", "ponko-prefab"] {
         let file = TempAsset::new(&format!("test-naming-{format}.json"));
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -279,11 +275,11 @@ fn both_prefab_spellings_load_and_resave_with_primary_identifier() {
             .to_string(),
         )
         .unwrap();
-        game().run_headless(0, |ctx| {
+        game().run_headless_with(0, |ctx| {
             ctx.world.reflect::<Palm>();
             let entity = ctx.spawn_prefab(file.name(), Vec2::ZERO).unwrap();
             assert_eq!(ctx.world.get::<Palm>(entity).unwrap().height, 7.0);
-            ctx.assets.save_prefab(&ctx.world, entity, file.name()).unwrap();
+            ctx.save_prefab(entity, file.name()).unwrap();
             let output: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
             assert_eq!(output["format"], "ponko-prefab");
             assert_eq!(output["version"], 1);
@@ -369,10 +365,10 @@ fn a_two_level_prefab_spawns_saves_reloads_and_despawns_with_its_children() {
     let prefab = TempAsset::new("test-prefab-cart.json");
     let scene = TempAsset::new("test-scene-carts.json");
     let mut carts = Vec::new();
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         reflect_tree_types(ctx);
         let model = build_cart(ctx, vec2(300.0, 300.0));
-        ctx.assets.save_prefab(&ctx.world, model, prefab.name()).unwrap();
+        ctx.save_prefab(model, prefab.name()).unwrap();
     });
     let saved: serde_json::Value = serde_json::from_str(&prefab.read()).unwrap();
     assert_eq!(saved["version"], 2);
@@ -382,7 +378,7 @@ fn a_two_level_prefab_spawns_saves_reloads_and_despawns_with_its_children() {
         "root, driver, hat, flag"
     );
 
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         reflect_tree_types(ctx);
         for at in [vec2(10.0, 20.0), vec2(-50.0, 7.0)] {
             carts.push((ctx.spawn_prefab(prefab.name(), at).unwrap(), at));
@@ -395,11 +391,11 @@ fn a_two_level_prefab_spawns_saves_reloads_and_despawns_with_its_children() {
             cart_parts(&ctx.world, carts[0].0).1,
             cart_parts(&ctx.world, carts[1].0).1
         );
-        ctx.assets.save_scene(&ctx.world, scene.name()).unwrap();
+        ctx.save_scene(scene.name()).unwrap();
     });
 
     // A saved world keeps the trees: same ids, same parts, same references.
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         reflect_tree_types(ctx);
         ctx.load_scene(scene.name()).unwrap();
         assert_eq!(ctx.world.len(), 8);
@@ -414,7 +410,7 @@ fn a_two_level_prefab_spawns_saves_reloads_and_despawns_with_its_children() {
         assert_eq!(ctx.world.len(), 4, "the other cart stays whole");
         assert_cart(&ctx.world, carts[1].0, carts[1].1);
         // Saving a spawned root saves the whole tree again.
-        ctx.assets.save_prefab(&ctx.world, carts[1].0, prefab.name()).unwrap();
+        ctx.save_prefab(carts[1].0, prefab.name()).unwrap();
         let again = ctx.spawn_prefab(prefab.name(), vec2(1.0, 2.0)).unwrap();
         assert_cart(&ctx.world, again, vec2(1.0, 2.0));
     });
@@ -422,7 +418,7 @@ fn a_two_level_prefab_spawns_saves_reloads_and_despawns_with_its_children() {
 
 #[test]
 fn despawning_an_entity_without_parts_despawns_only_it() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let a = ctx.world.spawn((Transform2D::default(),));
         let b = ctx.world.spawn((Transform2D::default(),));
         assert_eq!(ctx.despawn_prefab(a), 1);
@@ -433,8 +429,8 @@ fn despawning_an_entity_without_parts_despawns_only_it() {
 
 #[test]
 fn only_entity_values_of_the_prefab_are_remapped() {
-    // Saved ids 0 and 1; a plain number 1 and a reference to an entity
-    // outside the prefab (id 7) are read as written.
+    // Saved ids 0 and 1; a plain number 1 is read as written, and a
+    // reference to an entity outside the prefab (id 7) names nobody.
     let file = TempAsset::with_contents(
         "test-prefab-numbers.json",
         &serde_json::json!({
@@ -446,7 +442,7 @@ fn only_entity_values_of_the_prefab_are_remapped() {
         })
         .to_string(),
     );
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         reflect_tree_types(ctx);
         ctx.world.spawn((Count(99),)); // so new ids differ from the saved ones
         let root = ctx.spawn_prefab(file.name(), Vec2::ZERO).unwrap();
@@ -454,8 +450,32 @@ fn only_entity_values_of_the_prefab_are_remapped() {
         assert_eq!(ctx.world.get::<Count>(root), Some(&Count(1)));
         assert_eq!(ctx.world.get::<Count>(part), Some(&Count(0)));
         assert_eq!(ctx.world.get::<Follows>(root), Some(&Follows(part)));
-        assert_eq!(ctx.world.get::<Follows>(part), Some(&Follows(Entity::from_bits(7))));
+        assert_eq!(ctx.world.get::<Follows>(part), Some(&Follows(Entity::NOBODY)));
     });
+}
+
+#[test]
+fn a_reference_out_of_the_prefab_never_finds_an_unrelated_entity() {
+    let file = TempAsset::new("test-prefab-outside.json");
+    game().run_headless_with(0, |ctx| {
+        reflect_tree_types(ctx);
+        let player = ctx.world.spawn((Count(1),));
+        let guard = ctx.world.spawn((Follows(player), Count(player.to_bits())));
+        ctx.save_prefab(guard, file.name()).unwrap();
+        // The entity itself keeps what it follows; only the copies don't.
+        assert_eq!(ctx.world.get::<Follows>(guard), Some(&Follows(player)));
+        let copy = ctx.spawn_prefab(file.name(), Vec2::ZERO).unwrap();
+        let follows = ctx.world.get::<Follows>(copy).unwrap().0;
+        assert_eq!(follows, Entity::NOBODY);
+        assert!(!ctx.world.is_alive(follows));
+        assert_eq!(
+            ctx.world.get::<Count>(copy),
+            Some(&Count(player.to_bits())),
+            "a number is a number"
+        );
+    });
+    let saved = std::fs::read_to_string(file.path()).unwrap();
+    assert!(saved.contains("\"Follows\": 18446744073709551615"), "{saved}");
 }
 
 #[test]
@@ -471,10 +491,10 @@ fn parts_without_attachments_follow_the_roots_rotation_and_scale() {
         })
         .to_string(),
     );
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let turned = Transform2D::at(vec2(100.0, 100.0))
             .rotated(std::f32::consts::FRAC_PI_2)
-            .scaled(vec2(3.0, 3.0));
+            .scaled(3.0);
         let root = ctx.spawn_prefab(file.name(), turned).unwrap();
         assert_eq!(*ctx.world.get::<Transform2D>(root).unwrap(), turned);
         let part = ctx.world.get::<PrefabParts>(root).unwrap().0[0];
@@ -518,7 +538,7 @@ fn included_prefabs_spawn_with_their_roots_changed_for_this_use() {
         })
         .to_string(),
     );
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         reflect_tree_types(ctx);
         let root = ctx.spawn_prefab(cart.name(), vec2(1000.0, 0.0)).unwrap();
         let parts = ctx.world.get::<PrefabParts>(root).unwrap().0.clone();
@@ -579,7 +599,7 @@ fn an_including_prefab_changes_the_parts_of_the_prefab_it_includes_and_removes_c
             "entities": [
                 { "entity": 0, "components": { "Transform2D": {}, "Palm": { "height": 100.0 } } },
                 { "entity": 1, "prefab": axle.name(), "components": {}, "remove": ["Count"],
-                  "parts": [{ "part": 0, "components": { "Palm": { "height": 5.0 } }, "remove": ["Count"] }] }
+                  "parts": { "1": { "components": { "Palm": { "height": 5.0 } }, "remove": ["Count"] } } }
             ]
         })
         .to_string(),
@@ -590,12 +610,12 @@ fn an_including_prefab_changes_the_parts_of_the_prefab_it_includes_and_removes_c
             "format": "ponko-prefab", "version": 2,
             "entities": [
                 { "entity": 0, "components": { "Count": 1 } },
-                { "entity": 1, "prefab": axle.name(), "parts": [{ "part": 3, "components": { "Count": 9 } }] }
+                { "entity": 1, "prefab": axle.name(), "parts": { "3": { "components": { "Count": 9 } } } }
             ]
         })
         .to_string(),
     );
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         reflect_tree_types(ctx);
         let root = ctx.spawn_prefab(cart.name(), Vec2::ZERO).unwrap();
         let parts = ctx.world.get::<PrefabParts>(root).unwrap().0.clone();
@@ -609,10 +629,9 @@ fn an_including_prefab_changes_the_parts_of_the_prefab_it_includes_and_removes_c
         assert_eq!(ctx.world.get::<Palm>(wheel).unwrap().height, 5.0, "its part changed");
         assert_eq!(ctx.world.get::<Count>(wheel), None, "and lost a component");
 
-        let err = ctx.spawn_prefab(wrong.name(), Vec2::ZERO).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::Json);
-        assert!(err.to_string().contains("no part 3"), "{err}");
-        assert_eq!(ctx.world.len(), 3, "a bad change spawns nothing");
+        // The axle lost its part 3: the cart is still a cart.
+        ctx.spawn_prefab(wrong.name(), Vec2::ZERO).unwrap();
+        assert_eq!(ctx.world.len(), 6);
     });
 }
 
@@ -632,7 +651,7 @@ fn prefabs_that_include_each_other_are_refused_and_spawn_nothing() {
     };
     a.write(&include(b.name()));
     b.write(&include(a.name()));
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         reflect_tree_types(ctx);
         let err = ctx.spawn_prefab(a.name(), Vec2::ZERO).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Json);
@@ -661,7 +680,7 @@ fn a_tree_with_a_bad_part_spawns_nothing() {
         r#"{ "format": "ponko-prefab", "version": 2, "entities": [
              { "entity": 0, "components": { "Count": 1 } }, { "entity": 0, "components": { "Count": 2 } } ] }"#,
     );
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         reflect_tree_types(ctx);
         let err = ctx.spawn_prefab(file.name(), Vec2::ZERO).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::NotFound);
@@ -680,7 +699,7 @@ fn a_3d_prefab_keeps_its_skin_targets_and_joint_attachments() {
     use ponko::anim::{AttachToJoint, SkinOf};
     use ponko::d3::Transform as T3;
     let file = TempAsset::new("test-prefab-person.json");
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let body = ctx
             .world
             .spawn((T3::at(vec3(5.0, 0.0, 0.0)).rotated(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)),));
@@ -689,7 +708,7 @@ fn a_3d_prefab_keeps_its_skin_targets_and_joint_attachments() {
             T3::at(vec3(5.0, 0.0, -2.0)),
             AttachToJoint::new(body, 3).with_offset(T3::at(vec3(0.0, 0.1, 0.0))),
         ));
-        ctx.assets.save_prefab(&ctx.world, body, file.name()).unwrap();
+        ctx.save_prefab(body, file.name()).unwrap();
         for e in [body, hat, cup] {
             ctx.world.despawn(e);
         }
@@ -713,22 +732,24 @@ fn a_3d_prefab_keeps_its_skin_targets_and_joint_attachments() {
 fn a_3d_prefabs_joints_join_its_new_bodies() {
     use ponko::d3::{Joint, RigidBody, Transform as T3};
     let file = TempAsset::new("test-prefab-hinge.json");
-    Game::new("scenes", 1, 1).physics3d(Vec3::ZERO).run_headless(0, |ctx| {
-        let door = ctx.world.spawn((T3::default(), RigidBody::dynamic()));
-        let frame = ctx.world.spawn((T3::at(vec3(1.0, 0.0, 0.0)), RigidBody::fixed()));
-        let hinge = ctx.world.spawn((Joint::spherical(frame, door),));
-        ctx.world.insert(door, PrefabParts(vec![frame]));
-        ctx.assets.save_prefab(&ctx.world, door, file.name()).unwrap();
-        for e in [door, frame, hinge] {
-            ctx.world.despawn(e);
-        }
-        let root = ctx.spawn_prefab(file.name(), vec3(0.0, 2.0, 0.0)).unwrap();
-        let parts = ctx.world.get::<PrefabParts>(root).unwrap().0.clone();
-        let joint = parts.iter().find_map(|&p| ctx.world.get::<Joint>(p)).unwrap();
-        assert_eq!(joint.body_b, root);
-        assert!(parts.contains(&joint.body_a) && joint.body_a != root);
-        assert_eq!(ctx.world.get::<T3>(joint.body_a).unwrap().position, vec3(1.0, 2.0, 0.0));
-    });
+    Game::new("scenes", 1, 1)
+        .physics3d(Vec3::ZERO)
+        .run_headless_with(0, |ctx| {
+            let door = ctx.world.spawn((T3::default(), RigidBody::dynamic()));
+            let frame = ctx.world.spawn((T3::at(vec3(1.0, 0.0, 0.0)), RigidBody::fixed()));
+            let hinge = ctx.world.spawn((Joint::ball(frame, door),));
+            ctx.world.insert(door, PrefabParts(vec![frame]));
+            ctx.save_prefab(door, file.name()).unwrap();
+            for e in [door, frame, hinge] {
+                ctx.world.despawn(e);
+            }
+            let root = ctx.spawn_prefab(file.name(), vec3(0.0, 2.0, 0.0)).unwrap();
+            let parts = ctx.world.get::<PrefabParts>(root).unwrap().0.clone();
+            let joint = parts.iter().find_map(|&p| ctx.world.get::<Joint>(p)).unwrap();
+            assert_eq!(joint.body_b, root);
+            assert!(parts.contains(&joint.body_a) && joint.body_a != root);
+            assert_eq!(ctx.world.get::<T3>(joint.body_a).unwrap().position, vec3(1.0, 2.0, 0.0));
+        });
 }
 
 /// The `prefabs` example, headless: three carts of five parts each (a body,
@@ -738,7 +759,7 @@ fn a_3d_prefabs_joints_join_its_new_bodies() {
 fn the_prefab_example_rolls_carts_and_scraps_one_whole() {
     use ponko::attach::Attached;
     let mut carts = Vec::new();
-    let world = prefab_example::game().run_headless(prefab_example::SCRAP_AT - 1, |ctx| {
+    let world = prefab_example::game().run_headless_with(prefab_example::SCRAP_AT - 1, |ctx| {
         carts = prefab_example::setup(ctx);
         assert_eq!(ctx.world.len(), 15);
     });
@@ -780,7 +801,7 @@ fn the_prefab_example_rolls_carts_and_scraps_one_whole() {
         );
     }
 
-    let world = prefab_example::game().run_headless(prefab_example::SCRAP_AT + 1, |ctx| {
+    let world = prefab_example::game().run_headless_with(prefab_example::SCRAP_AT + 1, |ctx| {
         prefab_example::setup(ctx);
     });
     assert_eq!(world.len(), 10, "one cart and its four parts went");
@@ -793,7 +814,7 @@ fn the_prefab_examples_carts_come_back_on_the_left() {
     let mut carts = Vec::new();
     // The rightmost cart starts at 520 and the window is 800 wide: by tick
     // 200 it has rolled 400 px, past the edge and the margin.
-    let world = prefab_example::game().run_headless(200, |ctx| {
+    let world = prefab_example::game().run_headless_with(200, |ctx| {
         carts = prefab_example::setup(ctx);
     });
     let last = *carts.last().unwrap();
@@ -814,7 +835,7 @@ fn the_prefab_examples_carts_come_back_on_the_left() {
 #[test]
 fn a_joint_drive_without_a_force_limit_reads_back_unlimited() {
     use ponko::d3::{Joint, JointAxis, JointDrive};
-    let joint = Joint::spherical(Entity::from_bits(1), Entity::from_bits(2))
+    let joint = Joint::ball(Entity::from_bits(1), Entity::from_bits(2))
         .drive(JointAxis::AngularX, JointDrive::velocity(2.0, 10.0));
     let json = serde_json::to_value(joint).unwrap();
     assert_eq!(json["drives"][3]["max_force"], serde_json::Value::Null);
@@ -832,7 +853,7 @@ fn a_prefab_with_an_animated_sprite_spawns_animating() {
         "Animation": { "texture": "crab.png", "frame_size": [16, 16], "fps": 10 }
     }}"#;
     let mut crab = None;
-    let world = game().headless_frames(true).run_headless(20, |ctx| {
+    let world = game().headless_frames(true).run_headless_with(20, |ctx| {
         ctx.assets
             .add_source(ponko::assets::MemorySource::new("prefabs").with("prefabs/crab.json", prefab));
         crab = Some(ctx.spawn_prefab("prefabs/crab.json", vec2(5.0, 5.0)).unwrap());
@@ -852,19 +873,87 @@ fn a_prefab_with_an_animated_sprite_spawns_animating() {
 fn a_scene_keeps_each_animations_frame() {
     let file = TempAsset::new("test-scene-animated.json");
     let mut crab = None;
-    let saved = game().run_headless(0, |ctx| {
+    let saved = game().run_headless_with(0, |ctx| {
         let sheet = SpriteSheet::new(ctx.gfx.load_texture("crab.png"), 16, 16);
         let mut walk = ponko::sheet::Animation::new(sheet, 1..4, 6.0).once();
         walk.time = 0.4;
         crab = Some(ctx.world.spawn((Transform2D::default(), sheet.sprite(1), walk)));
-        ctx.assets.save_scene(&ctx.world, file.name()).unwrap();
+        ctx.save_scene(file.name()).unwrap();
     });
     let crab = crab.unwrap();
     let before = saved.get::<ponko::sheet::Animation>(crab).unwrap().clone();
-    let world = game().run_headless(0, |ctx| ctx.load_scene(file.name()).unwrap());
+    let world = game().run_headless_with(0, |ctx| ctx.load_scene(file.name()).unwrap());
     let after = world
         .get::<ponko::sheet::Animation>(crab)
         .expect("loaded with the scene");
     assert_eq!(after, &before);
     assert_eq!(after.current_frame(), 3);
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Component)]
+enum Ai {
+    Patrol { speed: f32, radius: f32 },
+    Chase { target: u32 },
+}
+
+/// A map with one entry looks like an enum variant in JSON, and still merges.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Component)]
+struct Stock(std::collections::BTreeMap<String, u32>);
+
+/// A game's enum, a map, and with physics an enum of the engine.
+#[test]
+fn an_override_can_change_an_enum_to_another_variant() {
+    use serde_json::json;
+    let mut ball = json!({
+        "Transform2D": {},
+        "Ai": { "Patrol": { "speed": 1.0, "radius": 9.0 } },
+        "Stock": { "apple": 1 } });
+    let mut over = json!({ "Ai": { "Chase": { "target": 7 } }, "Stock": { "pear": 2 } });
+    if cfg!(feature = "physics") {
+        ball["Collider"] = json!({ "shape": { "Circle": { "radius": 3.0 } }, "friction": 0.25 });
+        over["Collider"] = json!({ "shape": { "Rect": { "size": [4.0, 4.0] } } });
+    }
+    let ball = json!({ "format": "ponko-prefab", "version": 1, "components": ball });
+    let ball = TempAsset::with_contents("test-prefab-ball.json", &ball.to_string());
+    let over = json!({ "format": "ponko-prefab", "version": 2,
+        "entities": [{ "entity": 0, "prefab": ball.name(), "components": over }] });
+    let over = TempAsset::with_contents("test-prefab-over.json", &over.to_string());
+    let scene = TempAsset::new("test-scene-variants.json");
+    let game = game();
+    #[cfg(feature = "physics")]
+    let game = game.physics(Vec2::ZERO);
+    game.run_headless_with(0, |ctx| {
+        ctx.world.reflect::<Ai>();
+        ctx.world.reflect::<Stock>();
+        ctx.spawn_prefab(over.name(), vec2(0.0, 0.0)).unwrap();
+        ctx.save_scene(scene.name()).unwrap();
+        ctx.load_scene(scene.name()).unwrap();
+        let e = ctx.world.query::<(Entity, &Ai)>().iter().next().unwrap().0;
+        assert_eq!(ctx.world.get::<Ai>(e), Some(&Ai::Chase { target: 7 }));
+        assert_eq!(ctx.world.get::<Stock>(e).unwrap().0.len(), 2, "a map keeps its entry");
+        let mut set = |name: &str, value| ctx.world.set_json(e, name, value).unwrap();
+        set("Ai", json!({ "Patrol": { "speed": 1.0, "radius": 9.0 } }));
+        set("Ai", json!({ "Patrol": { "speed": 2.0 } }));
+        let ai = ctx.world.get::<Ai>(e);
+        assert_eq!(
+            ai,
+            Some(&Ai::Patrol {
+                speed: 2.0,
+                radius: 9.0
+            }),
+            "one field of the variant"
+        );
+
+        #[cfg(feature = "physics")]
+        {
+            use ponko::d2::{Collider, Shape};
+            let collider = *ctx.world.get::<Collider>(e).unwrap();
+            assert_eq!(collider.shape, Shape::Rect { size: vec2(4.0, 4.0) });
+            assert_eq!(collider.friction, 0.25, "the rest as the ball has it");
+            let circle = json!({ "shape": { "Circle": { "radius": 1.0 } } });
+            ctx.world.set_json(e, "Collider", circle).unwrap();
+            let shape = ctx.world.get::<Collider>(e).unwrap().shape;
+            assert_eq!(shape, Shape::Circle { radius: 1.0 });
+        }
+    });
 }

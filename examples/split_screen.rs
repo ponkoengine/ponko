@@ -1,13 +1,15 @@
-//! Split screen: two players drive a box each across a field, each seen by
-//! their own camera in their half of the window, with a minimap in the top
-//! middle that shows only icons the players' cameras leave out. A label
-//! sits in each player's half, and a click names the half it hit and the
-//! ground point under it.
+//! Split screen: up to four players move a box each across a field, each seen
+//! by their own camera in their part of the window, with a minimap in the top
+//! middle that shows only icons the players' cameras leave out. A name over
+//! each box, held at the edge of the view, leads to the others. A label in
+//! each part shows that player's own keys or buttons, and a click names the
+//! part it hit and the ground point under it.
 //!
 //!   `cargo run --release --example split_screen --features 3d`
 //!
-//! - WASD: player one.  Arrow keys: player two.
-//! - Tab: four players (two more, standing still) and back.
+//! - Space joins with the left half of the keyboard (WASD, Space jumps),
+//!   Enter with the right half (arrows, Enter jumps), Start with a
+//!   controller (left stick, the bottom face button jumps).
 //! - Click: the ground under the mouse, through the camera that draws there.
 //! - Escape: quit.
 use ponko::camera::{RenderLayers, Viewport};
@@ -19,13 +21,24 @@ use ponko::render::{MaterialDesc, MeshData, Model};
 const MAP_ICONS: u32 = 1;
 /// Driving speed, meters a second.
 const SPEED: f32 = 8.0;
+/// Meters a second when a jump starts, and how it slows down.
+const JUMP: f32 = 7.0;
+const GRAVITY: f32 = 20.0;
+/// Where a box stands.
+const GROUND: f32 = 0.5;
+/// How many can play.
+const MOST: usize = 4;
 
 /// The players' boxes and their minimap icons.
 struct Players {
     boxes: Vec<Entity>,
     icons: Vec<Entity>,
-    /// Whether four players are on screen (else two).
-    four: bool,
+    /// The names over the boxes, one for each view.
+    names: Vec<ponko::ui::UiId>,
+    /// How fast each one goes up.
+    rising: [f32; MOST],
+    /// How many parts the window has: two, or one for each player.
+    parts: u32,
     /// The last click: which camera drew there, and the ground under it.
     clicked: Option<(String, Vec3)>,
 }
@@ -48,42 +61,55 @@ fn minimap(base: d3::Camera) -> d3::View {
     camera.rect = Viewport::new(0.4, 0.0, 0.2, 0.2 * 16.0 / 9.0);
     camera.layers = RenderLayers::ALL;
     camera.far = 200.0;
-    let mut post = ponko::render::Post::default();
-    post.bloom = 0.0;
+    let mut post = ponko::d3::Post {
+        bloom: 0.0,
+        ..default()
+    };
     post.ambient_occlusion.enabled = false;
     d3::View::new(camera).with_post(post).with_clear(Color::hex(0x1B2430))
 }
+
+/// The actions, once for all: each player has them on their own device.
+// ANCHOR: actions
+fn actions(ctx: &mut Ctx) {
+    let mut map = ActionMap::default();
+    map.move2d("move");
+    map.button("jump", (Key::Space, Key::Enter, GamepadButton::South));
+    ctx.input.set_actions(map);
+}
+// ANCHOR_END: actions
 
 fn drive(ctx: &mut Ctx) {
     if ctx.input.key_pressed(Key::Escape) {
         ctx.quit();
     }
-    let dt = ctx.time.dt();
-    let keys = [
-        [Key::W, Key::S, Key::A, Key::D],
-        [Key::Up, Key::Down, Key::Left, Key::Right],
-    ];
-    let mut moves = [Vec3::ZERO; 2];
-    for (m, [up, down, left, right]) in moves.iter_mut().zip(keys) {
-        let axis =
-            |plus: Key, minus: Key| ctx.input.key_down(plus) as i32 as f32 - ctx.input.key_down(minus) as i32 as f32;
-        *m = vec3(axis(right, left), 0.0, axis(down, up)) * SPEED * dt;
-    }
-    if ctx.input.key_pressed(Key::Tab) {
+    if let Some(player) = ctx.input.join(MOST) {
         let players = ctx.world.resource_mut::<Players>();
-        players.four = !players.four;
+        players.parts = players.parts.max(player as u32 + 1);
         layout(ctx);
     }
+    let dt = ctx.time.dt();
     let players = ctx.world.resource::<Players>();
-    let count = if players.four { 4 } else { 2 };
-    let (boxes, icons) = (players.boxes.clone(), players.icons.clone());
+    let (boxes, icons, count) = (players.boxes.clone(), players.icons.clone(), players.parts as usize);
     for i in 0..count {
-        let step = moves.get(i).copied().unwrap_or(Vec3::ZERO);
+        // ANCHOR: player
+        let input = ctx.input.player(i);
+        let step = input.action_axis2("move") * SPEED * dt;
+        let jump = input.action_pressed("jump");
+        // ANCHOR_END: player
+        let rising = &mut ctx.world.resource_mut::<Players>().rising[i];
+        *rising -= GRAVITY * dt;
+        let mut up = *rising;
         let Some(t) = ctx.world.get_mut::<Transform>(boxes[i]) else {
             continue;
         };
-        t.position += step;
+        t.position += vec3(step.x, up * dt, step.y);
+        if t.position.y <= GROUND {
+            t.position.y = GROUND;
+            up = if jump { JUMP } else { 0.0 };
+        }
         let at = t.position;
+        ctx.world.resource_mut::<Players>().rising[i] = up;
         if let Some(t) = ctx.world.get_mut::<Transform>(icons[i]) {
             t.position = at + vec3(0.0, 2.0, 0.0);
         }
@@ -94,15 +120,15 @@ fn drive(ctx: &mut Ctx) {
         } else {
             &mut ctx.scene3d.views[i - 1].camera
         };
-        *camera = chase(*camera, at, camera.rect);
+        *camera = chase(*camera, at.with_y(GROUND), camera.rect);
     }
 }
 
 /// Gives each player a part of the window: halves for two, quarters for
-/// four, the minimap on top.
+/// more, the minimap on top.
 fn layout(ctx: &mut Ctx) {
     let players = ctx.world.resource::<Players>();
-    let count = if players.four { 4 } else { 2 };
+    let count = players.parts;
     let boxes = players.boxes.clone();
     let at = |ctx: &Ctx, i: usize| ctx.world.get::<Transform>(boxes[i]).map_or(Vec3::ZERO, |t| t.position);
     let base = ctx.scene3d.camera;
@@ -112,6 +138,18 @@ fn layout(ctx: &mut Ctx) {
         let camera = chase(base, at(ctx, i), Viewport::split(count, i as u32));
         ctx.scene3d.views.push(d3::View::new(camera));
     }
+    let ui = &mut ctx.ui;
+    let old = std::mem::take(&mut ctx.world.resource_mut::<Players>().names);
+    old.into_iter().for_each(|name| ui.remove(name));
+    let mut names = Vec::new();
+    for view in 0..count as usize {
+        for i in (0..count as usize).filter(|&i| i != view) {
+            let name = ui.label(ui.world_layer(), format!("Player {}", i + 1));
+            let name = name.pin_to(boxes[i], Vec3::Y).in_view(view).at_edges(12.0);
+            names.push(name.id());
+        }
+    }
+    ctx.world.resource_mut::<Players>().names = names;
     ctx.scene3d.views.push(minimap(base));
 }
 
@@ -122,7 +160,16 @@ fn hud(ctx: &mut Ctx) {
     rects.extend(ctx.scene3d.views[..views].iter().map(|v| v.camera.screen_rect()));
     for (i, rect) in rects.iter().enumerate() {
         let at = vec2(rect.min.x + 12.0, rect.max.y - 32.0);
-        ctx.gfx.draw_text(&format!("Player {}", i + 1), at, 22.0, Color::WHITE);
+        let input = ctx.input.player(i);
+        let text = if input.device().is_none() {
+            format!("Player {}: Space, Enter or Start to join", i + 1)
+        } else if !input.connected() {
+            format!("Player {}: connect your controller", i + 1)
+        } else {
+            let (walk, jump) = (input.action_glyphs("move"), input.action_glyphs("jump"));
+            format!("Player {}: {walk} moves, {jump} jumps", i + 1)
+        };
+        ctx.gfx.draw_text(&text, at, 22.0, Color::WHITE);
     }
     if ctx.input.mouse_pressed(MouseButton::Left) {
         let mouse = ctx.input.mouse_pos();
@@ -143,7 +190,9 @@ fn hud(ctx: &mut Ctx) {
 }
 
 fn setup(ctx: &mut Ctx) {
+    actions(ctx);
     ctx.scene3d.lighting.sun_direction = vec3(-0.5, -1.0, -0.35);
+    ctx.scene3d.sky.land_color = Color::hex(0x5E8C4A); // the grass goes on to the horizon
     let grass = ctx
         .gfx
         .create_material(MaterialDesc::color(Color::hex(0x5E8C4A)).with_roughness(0.9));
@@ -182,7 +231,9 @@ fn setup(ctx: &mut Ctx) {
     ctx.world.insert_resource(Players {
         boxes,
         icons,
-        four: false,
+        names: Vec::new(),
+        rising: [0.0; MOST],
+        parts: 2,
         clicked: None,
     });
     layout(ctx);

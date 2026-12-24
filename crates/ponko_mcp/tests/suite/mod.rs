@@ -304,7 +304,7 @@ pub fn run_game(task: &Task, ready: Option<mpsc::Sender<u16>>) {
     game.control_endpoint(true)
         .hot_reload(true)
         .input_injection(true)
-        .run_headless(u64::MAX, move |ctx| {
+        .run_headless_with(u64::MAX, move |ctx| {
             setup(ctx);
             ctx.time.pause();
             if let Some(ready) = ready {

@@ -113,8 +113,9 @@ fn controls(screen: &mut Screen, theme: UiTheme, listen: bool) -> Controls {
 fn choices(screen: &mut Screen, theme: UiTheme) -> Choices {
     let root = root(screen, theme);
     let ui = &mut screen.ctx.ui;
-    let group = ui.radio_group(root).layout(UiLayout::row(28.0).gap(6.0)).id();
-    let radios = ["Off", "Low", "High"].map(|t| ui.radio(group, t).layout(UiLayout::fixed(74.0, 28.0)).id());
+    let group = ui.radio_group(root).layout(UiLayout::row(28.0).gap(1.0)).id();
+    let radios = [("Off", 72.0), ("Low", 78.0), ("High", 84.0)]
+        .map(|(t, width)| ui.radio(group, t).layout(UiLayout::fixed(width, 28.0)).id());
     ui.set_selected(group, Some(1));
     let second = ui.panel(root).layout(UiLayout::row(28.0).gap(12.0)).id();
     let music = ui
@@ -356,7 +357,7 @@ fn checked_choices(painter: &Painter, theme: UiTheme) -> Image {
             vec2(r.max.x - 3.0, r.center().y),
             gap,
         );
-        // The dot: the text's color in the middle of the circle.
+        // The dot: the accent color in the middle of the circle.
         let side = r.size().y.min(20.0);
         let circle = Rect::new(r.min.x + gap, r.center().y - side * 0.5, side, side);
         dots[i] = ink(
@@ -365,7 +366,7 @@ fn checked_choices(painter: &Painter, theme: UiTheme) -> Image {
             at(&image, vec2(r.max.x - 3.0, r.center().y)),
         )
         .iter()
-        .filter(|&&(_, _, p)| near(p, theme.text.to_rgba8()))
+        .filter(|&&(_, _, p)| near(p, theme.accent.to_rgba8()))
         .count();
     }
     assert!(
@@ -583,7 +584,7 @@ fn pop_ups_and_tooltips_draw_over_the_sheet() {
 
 /// A list, a grid and two containers with an item in the first; `drag`
 /// carries it most of the way to the second, pointer held.
-fn inventory(painter: &Painter, drag: bool) -> (Image, Screen, UiId, UiId) {
+fn inventory(painter: &Painter, drag: bool) -> (Image, Screen, [UiId; 3]) {
     let mut screen = painter.screen(INVENTORY);
     let root = root(&mut screen, UiTheme::dark());
     let ui = &mut screen.ctx.ui;
@@ -617,15 +618,17 @@ fn inventory(painter: &Painter, drag: bool) -> (Image, Screen, UiId, UiId) {
             },
         );
         frame(&mut screen, INVENTORY, to, true, 0.0);
+        // The colours have faded to where they go.
+        frame(&mut screen, INVENTORY, to, true, 1.0);
         assert_eq!(screen.ctx.ui.dragging(), Some(gem));
     }
-    (draw(painter, &mut screen, INVENTORY), screen, chest, gem)
+    (draw(painter, &mut screen, INVENTORY), screen, [grid, chest, gem])
 }
 
 #[test]
 fn lists_grids_and_a_dragged_item_draw_where_they_belong() {
     let Some(painter) = Painter::new() else { return };
-    let (still, screen, _, gem) = inventory(&painter, false);
+    let (still, screen, [grid, _, gem]) = inventory(&painter, false);
     // The item's text is centred in it, clear of its border.
     let r = screen.ctx.ui.rect(gem).unwrap();
     let gap = UiTheme::dark().spacing * 0.75;
@@ -637,11 +640,26 @@ fn lists_grids_and_a_dragged_item_draw_where_they_belong() {
         vec2(r.min.x + 3.0, r.center().y),
         gap,
     );
-    let (image, screen, chest, _) = inventory(&painter, true);
+    // The cells beside the scroll bar are narrow: their numbers are whole.
+    let ui = &screen.ctx.ui;
+    for (cell, item) in ui.list_rows(grid).filter(|(_, item)| [10, 11].contains(item)) {
+        let r = ui.rect(cell).unwrap();
+        let clear = vec2(r.min.x + 1.0, r.center().y);
+        check_text(&still, &format!("cell {item}"), r, r, clear, 1.0);
+    }
+    let (image, screen, [_, chest, _]) = inventory(&painter, true);
     // The chest is outlined in the accent where the item would land.
     let r = screen.ctx.ui.rect(chest).unwrap();
     let edge = at(&image, vec2(r.center().x, r.min.y + 0.5));
     assert!(far(edge, at(&still, vec2(r.center().x, r.min.y + 0.5))), "{edge:?}");
+    // And filled as a control under the pointer.
+    let corner = r.max - Vec2::splat(6.0);
+    let fill = at(&image, corner);
+    let before = at(&still, corner);
+    assert!(
+        (0..3).any(|c| fill[c].abs_diff(before[c]) > 6),
+        "the chest lights up: {before:?} to {fill:?}"
+    );
     check_reference(
         "ui_widgets_drag",
         &image,
@@ -686,7 +704,7 @@ fn developer_console_draws_and_clips_scrollback_above_the_game_ui() {
                 .join("\n"))
         })
         .unwrap();
-    ctx.input.set_key(Key::Backquote, true);
+    ctx.input.set_key(crate::console::DEFAULT_KEY, true);
     ctx.update_retained_ui();
     ctx.input.end_frame();
     ctx.input.insert_text("dump");

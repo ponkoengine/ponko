@@ -116,3 +116,36 @@ pub unsafe extern "C" fn ponko_ctx_keep_origin_near(
         })
     })
 }
+
+/// Whether every view is drawn from a render origin near its camera instead
+/// of from zero (Rust `Graphics::set_camera_relative`): a scene hundreds of
+/// kilometres out then looks as steady as at zero. Off by default; game
+/// coordinates are the same either way.
+/// # Safety
+/// `ctx` null or live.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_camera_relative(std::ptr::null_mut(), true) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_set_camera_relative(ctx: *mut PonkoCtx, on: bool) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            c.gfx.set_camera_relative(on);
+            Ok(())
+        })
+    })
+}
+
+/// Whether views are drawn camera-relative (see
+/// `ponko_ctx_set_camera_relative`).
+/// # Safety
+/// `ctx` null or live; `out_on` writable.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_camera_relative(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_camera_relative(ctx: *mut PonkoCtx, out_on: *mut bool) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { ctx_access(ctx, |c| out(out_on, c.gfx.camera_relative())) })
+}

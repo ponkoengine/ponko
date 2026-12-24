@@ -47,7 +47,7 @@ impl Class {
     fn loader(self) -> Option<&'static str> {
         match self {
             Class::Image => Some("`ctx.gfx.load_texture`"),
-            Class::Sound => Some("`ctx.audio.load`"),
+            Class::Sound => Some("`ctx.audio.load_sound`"),
             Class::Font => Some("`ctx.gfx.load_font`"),
             Class::Model => Some("`ctx.spawn_prefab` (with the `3d` feature)"),
             Class::Data => Some("`ctx.load_scene`, `ctx.spawn_prefab` or `Assets::load_reflected_resource_json`"),
@@ -284,7 +284,7 @@ mod tests {
             m.starts_with("\"x\" is not a valid image: its bytes are an Ogg sound, not an image"),
             "{m}"
         );
-        assert!(m.contains("`ctx.audio.load`"), "{m}");
+        assert!(m.contains("`ctx.audio.load_sound`"), "{m}");
     }
 
     #[test]

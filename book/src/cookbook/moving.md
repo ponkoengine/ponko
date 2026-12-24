@@ -5,7 +5,7 @@
 > Windows, headless (the workspace tests in the list of checks). Graphics: not
 > involved.
 
-Walking, jumping, dashing, clicking to move, dragging and rebinding keys. Each recipe is a system you add with `.sim_system` (or `.system` for frame-rate work); the player is any entity with a `Transform`.
+Walking, jumping, dashing, clicking to move, dragging and rebinding keys. Each recipe is a system you add with `.sim_system` (or `.system` for frame-rate work); the player is any entity with a `Transform`. Give it a `SmoothMotion` as well, and it moves evenly on a fast display too ([Smooth motion between ticks](../sim-clock.md#smooth-motion-between-ticks)).
 
 ## Walk with the keyboard
 
@@ -114,7 +114,7 @@ Click on the ground and the player walks to the point under the pointer. `mouse_
 
 ## Drag a sprite with the mouse
 
-Pick up whatever is under the pointer, keep the spot where it was grabbed so it does not jump to the pointer's centre, and drop it on release.
+`Draggable` lets the player pick a sprite up, with the mouse or a finger, and the engine moves it by the spot where it was grabbed. The game says what happens where it is dropped. More in [Click and drag things](../pointer.md).
 
 <div class="lang-pair">
 <div>

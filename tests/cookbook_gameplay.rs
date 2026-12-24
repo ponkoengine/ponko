@@ -25,29 +25,24 @@ struct Player;
 // ANCHOR: shoot
 #[derive(Component)]
 struct Gun {
-    ready_at: f64, // simulation time of the next shot
+    ready: Cooldown, // `Cooldown::new(0.25)`: four shots a second
 }
 
 #[derive(Component)]
 struct Bullet {
     velocity: Vec2,
-    life: f32, // seconds left
 }
 
 fn shoot(ctx: &mut Ctx) {
-    let now = ctx.time.sim_time();
     let firing = ctx.input.key_down(Key::Space);
     ctx.world.query::<(&mut Gun, &Transform)>().for_each(|(gun, t)| {
-        if firing && now >= gun.ready_at {
-            gun.ready_at = now + 0.25; // four shots a second
+        if firing && gun.ready.try_use(&ctx.time) {
             let aim = Vec2::from_angle(t.rotation);
             // Commands wait until the system is done, and `spawn` hands back the entity.
             ctx.commands.spawn((
                 Transform::at(t.position + aim * 20.0),
-                Bullet {
-                    velocity: aim * 600.0,
-                    life: 0.5,
-                },
+                Bullet { velocity: aim * 600.0 },
+                Lifetime::seconds(0.5), // then it is gone, by itself
             ));
         }
     });
@@ -58,28 +53,36 @@ fn shoot(ctx: &mut Ctx) {
 fn fly_bullets(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
     ctx.world
-        .query::<(Entity, &mut Bullet, &mut Transform)>()
-        .for_each(|(e, bullet, t)| {
-            t.position += bullet.velocity * dt;
-            bullet.life -= dt;
-            if bullet.life <= 0.0 {
-                ctx.commands.despawn(e); // gone at the end of this system
-            }
-        });
+        .query::<(&Bullet, &mut Transform)>()
+        .for_each(|(bullet, t)| t.position += bullet.velocity * dt);
 }
 // ANCHOR_END: bullet_life
 
 #[test]
 fn holding_fire_shoots_four_bullets_a_second_in_the_aimed_direction() {
+    #[derive(Default)]
+    struct Shots(std::collections::HashSet<Entity>);
     let mut world = Game::new("shoot", 640, 480)
         .setup(|ctx| {
-            ctx.world
-                .spawn((Player, Gun { ready_at: 0.0 }, Transform::at(vec2(100.0, 100.0))));
+            ctx.world.insert_resource(Shots::default());
+            ctx.world.spawn((
+                Player,
+                Gun {
+                    ready: Cooldown::new(0.25),
+                },
+                Transform::at(vec2(100.0, 100.0)),
+            ));
         })
         .sim_system(shoot)
+        .sim_system(|ctx: &mut Ctx| {
+            // They live half a second: count each one while it is there.
+            let bullets: Vec<Entity> = ctx.world.query::<(Entity, &Bullet)>().iter().map(|(e, _)| e).collect();
+            ctx.world.resource_mut::<Shots>().0.extend(bullets);
+        })
         .input_scenario(hold(InputScenario::new(), Key::Space, 0, 55))
         .run_headless(60);
-    assert_eq!(count::<Bullet>(&mut world), 4, "at 0, 0.25, 0.5 and 0.75 s");
+    let shots = world.resource::<Shots>().0.len();
+    assert_eq!(shots, 4, "at 0, 0.25, 0.5 and 0.75 s");
     let first = world
         .query::<(&Bullet, &Transform)>()
         .iter()
@@ -97,8 +100,8 @@ fn bullets_fly_and_vanish_after_half_a_second() {
             ctx.world.spawn((
                 Bullet {
                     velocity: vec2(600.0, 0.0),
-                    life: 0.5,
                 },
+                Lifetime::seconds(0.5),
                 Transform::at(Vec2::ZERO),
             ));
         })
@@ -114,8 +117,8 @@ fn bullets_fly_and_vanish_after_half_a_second() {
             ctx.world.spawn((
                 Bullet {
                     velocity: vec2(600.0, 0.0),
-                    life: 0.5,
                 },
+                Lifetime::seconds(0.5),
                 Transform::at(Vec2::ZERO),
             ));
         })
@@ -184,8 +187,12 @@ struct Damage {
     amount: i32,
 }
 
-/// Sent once when something runs out of health.
-struct Died(Entity);
+/// Sent once when something runs out of health. It says where that was: the
+/// entity is gone by the time the others hear of it.
+struct Died {
+    who: Entity,
+    at: Vec2,
+}
 
 fn apply_damage(ctx: &mut Ctx) {
     for hit in ctx.events.read::<Damage>() {
@@ -196,10 +203,11 @@ fn apply_damage(ctx: &mut Ctx) {
 }
 
 fn deaths(ctx: &mut Ctx) {
-    ctx.world.query::<(Entity, &Health)>().for_each(|(e, health)| {
-        if health.hp == 0 {
-            ctx.events.send(Died(e)); // for sounds, score, loot...
-            ctx.commands.despawn(e);
+    let mut all = ctx.world.query::<(Entity, &Health, &Transform)>();
+    all.for_each(|(who, health, t)| {
+        if health.hp <= 0 {
+            ctx.events.send(Died { who, at: t.position }); // for sounds, score, loot...
+            ctx.commands.despawn(who);
         }
     });
 }
@@ -212,8 +220,8 @@ fn damage_lowers_health_and_the_last_point_removes_the_entity() {
     let mut world = Game::new("damage", 640, 480)
         .setup(|ctx| {
             ctx.world.insert_resource(Funerals::default());
-            let tough = ctx.world.spawn((Health { hp: 10, max: 10 },));
-            let weak = ctx.world.spawn((Health { hp: 3, max: 3 },));
+            let tough = ctx.world.spawn((Health { hp: 10, max: 10 }, Transform::at(Vec2::ZERO)));
+            let weak = ctx.world.spawn((Health { hp: 3, max: 3 }, Transform::at(Vec2::ZERO)));
             ctx.events.send(Damage {
                 target: tough,
                 amount: 4,
@@ -226,7 +234,7 @@ fn damage_lowers_health_and_the_last_point_removes_the_entity() {
         .sim_system(apply_damage)
         .sim_system(deaths)
         .sim_system(|ctx: &mut Ctx| {
-            let dead: Vec<Entity> = ctx.events.read::<Died>().iter().map(|d| d.0).collect();
+            let dead: Vec<Entity> = ctx.events.read::<Died>().iter().map(|d| d.who).collect();
             ctx.world.resource_mut::<Funerals>().0.extend(dead);
         })
         .run_headless(3);
@@ -236,44 +244,33 @@ fn damage_lowers_health_and_the_last_point_removes_the_entity() {
 }
 
 // ANCHOR: invincibility
-const INVINCIBLE_SECS: f32 = 1.0; // how long a hit protects
 const BLINK_SECS: f32 = 0.1; // how long each blink phase lasts
 
-/// On an entity that was just hurt: the seconds of protection left.
+/// On anything a hit protects for a while: `HitGuard(Cooldown::new(1.0))`.
 #[derive(Component)]
-struct Invincible {
-    left: f32,
-}
+struct HitGuard(Cooldown);
 
 /// Like `apply_damage`, but a protected entity ignores the hit, and a hit that lands protects.
 fn hurt(ctx: &mut Ctx) {
     for hit in ctx.events.read::<Damage>() {
-        if ctx.world.get::<Invincible>(hit.target).is_some() {
+        let guard = ctx.world.get_mut::<HitGuard>(hit.target);
+        if guard.is_some_and(|g| !g.0.try_use(&ctx.time)) {
             continue; // still protected
         }
-        let Some(health) = ctx.world.get_mut::<Health>(hit.target) else {
-            continue;
-        };
-        health.hp = (health.hp - hit.amount).max(0);
-        ctx.world.insert(hit.target, Invincible { left: INVINCIBLE_SECS });
+        if let Some(health) = ctx.world.get_mut::<Health>(hit.target) {
+            health.hp = (health.hp - hit.amount).max(0);
+        }
     }
 }
 
-/// Counts the protection down and blinks the sprite while it lasts.
+/// Blinks the sprite while the protection lasts.
 fn blink(ctx: &mut Ctx) {
-    let dt = ctx.time.dt();
     ctx.world
-        .query::<(Entity, &mut Invincible, &mut Sprite)>()
-        .for_each(|(e, protection, sprite)| {
-            protection.left -= dt;
-            if protection.left <= 0.0 {
-                sprite.color.a = 1.0;
-                ctx.commands.remove::<Invincible>(e); // hurtable again
-            } else {
-                // Faint in every other phase of BLINK_SECS.
-                let phase = (protection.left / BLINK_SECS) as u32;
-                sprite.color.a = if phase.is_multiple_of(2) { 1.0 } else { 0.25 };
-            }
+        .query::<(&HitGuard, &mut Sprite)>()
+        .for_each(|(guard, sprite)| {
+            let phase = (guard.0.left(&ctx.time) / BLINK_SECS) as u32;
+            // Faint in every other phase; 0, unprotected, is a full one.
+            sprite.color.a = if phase.is_multiple_of(2) { 1.0 } else { 0.25 };
         });
 }
 // ANCHOR_END: invincibility
@@ -289,8 +286,11 @@ fn a_hit_protects_for_a_second_the_sprite_blinks_and_the_next_hit_lands_after() 
     let world = Game::new("invincibility", 640, 480)
         .setup(|ctx| {
             ctx.world.insert_resource(Seen::default());
-            ctx.world
-                .spawn((Health { hp: 10, max: 10 }, Sprite::new(Texture::NONE)));
+            ctx.world.spawn((
+                Health { hp: 10, max: 10 },
+                HitGuard(Cooldown::new(1.0)),
+                Sprite::new(Texture::NONE),
+            ));
         })
         .sim_system(|ctx: &mut Ctx| {
             // Three hits: at the start, while protected, and after it ended.
@@ -307,7 +307,7 @@ fn a_hit_protects_for_a_second_the_sprite_blinks_and_the_next_hit_lands_after() 
                 now = (health.hp, sprite.color.a);
             });
             let (hp, alpha) = now;
-            let protected = ctx.world.query::<&Invincible>().count() == 1;
+            let protected = ctx.world.query::<&HitGuard>().iter().any(|g| !g.0.ready(&ctx.time));
             let seen = ctx.world.resource_mut::<Seen>();
             seen.hp.push(hp);
             seen.alpha.push(alpha);
@@ -330,6 +330,69 @@ fn a_hit_protects_for_a_second_the_sprite_blinks_and_the_next_hit_lands_after() 
     let flips = blinking.windows(2).filter(|w| w[0] != w[1]).count();
     assert!(flips >= 6, "it blinks every few ticks, not once: {flips} flips");
     assert!(seen.alpha[70] == 1.0, "back to normal when it ends");
+}
+
+// ANCHOR: damage_numbers
+const NUMBER_SECS: f32 = 0.8; // how long a number is seen
+const NUMBER_RISE: f32 = 40.0; // how far it floats up in that time
+
+/// A number over everything that is hit: it floats up, fades and is gone.
+fn damage_numbers(ctx: &mut Ctx) {
+    for hit in ctx.events.read::<Damage>() {
+        let Some(at) = ctx.world.get::<Transform>(hit.target).copied() else {
+            continue; // the target is already gone
+        };
+        let text = d2::Text::new(hit.amount.to_string())
+            .with_size(28.0)
+            .with_color(Color::hex(0xffe066))
+            .with_outline(Color::BLACK, 2.0)
+            .with_z(100.0); // in front of the sprites
+        let number = ctx.world.spawn((Transform::at(at.position), text));
+
+        let rise = Tween::move_by(vec2(0.0, -NUMBER_RISE)).seconds(NUMBER_SECS);
+        let fade = Tween::alpha(0.0).seconds(NUMBER_SECS).ease(Ease::IN); // late, so that it can be read
+        ctx.world.tween(number, rise.with(fade).then_despawn());
+    }
+}
+// ANCHOR_END: damage_numbers
+
+#[test]
+fn every_hit_shows_its_number_which_rises_fades_and_goes() {
+    /// Per tick: each number's text, height and how much of it is seen.
+    #[derive(Default)]
+    struct Seen(Vec<Vec<(String, f32, f32)>>);
+    let world = Game::new("damage numbers", 640, 480)
+        .setup(|ctx| {
+            ctx.world.insert_resource(Seen::default());
+            let target = ctx
+                .world
+                .spawn((Health { hp: 20, max: 20 }, Transform::at(vec2(320.0, 200.0))));
+            ctx.events.send(Damage { target, amount: 4 });
+            ctx.events.send(Damage { target, amount: 7 });
+        })
+        .sim_system(apply_damage)
+        .sim_system(damage_numbers)
+        .sim_system(|ctx: &mut Ctx| {
+            let mut now = Vec::new();
+            ctx.world.query::<(&Transform, &d2::Text)>().for_each(|(t, text)| {
+                now.push((text.text.clone(), t.position.y, text.color.a));
+            });
+            ctx.world.resource_mut::<Seen>().0.push(now);
+        })
+        .run_headless(60);
+    let seen = &world.resource::<Seen>().0;
+    let texts = |tick: usize| seen[tick].iter().map(|n| n.0.as_str()).collect::<Vec<_>>();
+    assert_eq!(texts(1), ["4", "7"], "a number for each hit");
+    let (early, late) = (&seen[2][0], &seen[40][0]);
+    assert!(
+        early.1 < 200.0 && late.1 < early.1 - 10.0,
+        "it floats up: {} then {}",
+        early.1,
+        late.1
+    );
+    assert!(early.2 > 0.9 && late.2 < 0.7, "it fades: {} then {}", early.2, late.2);
+    let ticks = (NUMBER_SECS * 60.0) as usize;
+    assert!(seen[ticks + 3].is_empty(), "none is left after its time");
 }
 
 // ANCHOR: health_bar
@@ -386,7 +449,7 @@ fn spawn_waves(ctx: &mut Ctx) {
     wave.0 += 1;
     let number = wave.0;
     let centre = ctx.window_size() / 2.0;
-    let mut random = ctx.random().stream(number as u64); // the same waves in every run
+    let mut random = Rng::new(number as u64); // the same waves in every run
     for _ in 0..number + 2 {
         let edge = centre + random.unit_vec2() * 300.0; // on a ring around the screen
         ctx.commands.spawn((Enemy, Transform::at(edge)));
@@ -411,6 +474,29 @@ fn each_cleared_wave_brings_one_more_enemy() {
         .run_headless(12);
     assert_eq!(world.resource::<Wave>().0, 3);
     assert_eq!(count::<Enemy>(&mut world), 5, "wave 3 has 3 + 2 enemies");
+}
+
+#[test]
+fn a_wave_is_the_same_whenever_the_field_is_cleared() {
+    let second_wave = |cleared_at: u64| {
+        let mut world = Game::new("waves", 640, 480)
+            .seed(cleared_at)
+            .setup(|ctx| ctx.world.insert_resource(Wave::default()))
+            .sim_system(spawn_waves)
+            .sim_system(move |ctx: &mut Ctx| {
+                if ctx.time.sim_tick() == cleared_at {
+                    let all: Vec<Entity> = ctx.world.query::<(Entity, &Enemy)>().iter().map(|(e, _)| e).collect();
+                    all.into_iter().for_each(|e| {
+                        ctx.world.despawn(e);
+                    });
+                }
+            })
+            .run_headless(20);
+        let mut enemies = world.query::<(&Enemy, &Transform)>();
+        enemies.iter().map(|(_, t)| t.position).collect::<Vec<_>>()
+    };
+    assert_eq!(second_wave(5).len(), 4);
+    assert_eq!(second_wave(5), second_wave(12));
 }
 
 // ANCHOR: chase
@@ -448,98 +534,75 @@ fn enemies_close_in_and_stop_at_arms_length() {
 }
 
 // ANCHOR: patrol
+/// A guard, and the entity with the path it walks.
 #[derive(Component)]
-enum Guard {
-    Patrol { a: Vec2, b: Vec2, going_to_b: bool },
-    Chase,
+struct Guard {
+    beat: Entity,
+}
+
+fn on_patrol(beat: Entity) -> PathFollower {
+    PathFollower::new(beat).speed(60.0).at_end(PathEnd::PingPong)
 }
 
 fn guard_ai(ctx: &mut Ctx) {
-    let Some(player) = ctx
-        .world
-        .query::<(&Player, &Transform)>()
-        .iter()
-        .next()
-        .map(|(_, t)| t.position)
-    else {
+    let mut players = ctx.world.query::<(&Player, &Transform)>();
+    let Some(player) = players.iter().next().map(|(_, t)| t.position) else {
         return;
     };
     let step = 60.0 * ctx.time.dt();
-    ctx.world
-        .query::<(&mut Guard, &mut Transform)>()
-        .for_each(|(guard, t)| {
-            let near = t.position.distance(player) < 100.0;
-            match guard {
-                Guard::Patrol { .. } if near => *guard = Guard::Chase,
-                Guard::Chase if !near => {
-                    *guard = Guard::Patrol {
-                        a: t.position,
-                        b: t.position + vec2(150.0, 0.0),
-                        going_to_b: true,
-                    }
-                }
-                Guard::Patrol { a, b, going_to_b } => {
-                    let goal = if *going_to_b { *b } else { *a };
-                    if t.position.distance(goal) <= step {
-                        *going_to_b = !*going_to_b; // turn round at the end
-                    }
-                    t.position += (goal - t.position).normalize_or_zero() * step;
-                }
-                Guard::Chase => t.position += (player - t.position).normalize_or_zero() * step * 1.5,
+    let mut guards = ctx.world.query::<(Entity, &Guard, &Transform)>();
+    let guards: Vec<_> = guards.iter().map(|(e, guard, t)| (e, guard.beat, t.position)).collect();
+    for (guard, beat, at) in guards {
+        let walks = ctx.world.has::<PathFollower>(guard);
+        if at.distance(player) < 100.0 {
+            ctx.world.remove::<PathFollower>(guard); // the chase is on
+            let t = ctx.world.get_mut::<Transform>(guard).unwrap();
+            t.position = t.position.move_towards(player, step * 1.5);
+        } else if !walks && let Some(path) = ctx.world.get::<Path>(beat) {
+            let back = path.nearest(at); // the shortest way back to the path
+            let t = ctx.world.get_mut::<Transform>(guard).unwrap();
+            t.position = t.position.move_towards(back.position.truncate(), step);
+            if at.distance(back.position.truncate()) <= step {
+                ctx.world.insert(guard, on_patrol(beat).from(back.distance));
             }
-        });
+        }
+    }
 }
 // ANCHOR_END: patrol
 
 #[test]
 fn a_guard_walks_its_beat_then_chases_the_player_who_comes_near() {
-    let guard = || Guard::Patrol {
-        a: vec2(0.0, 0.0),
-        b: vec2(150.0, 0.0),
-        going_to_b: true,
+    // Where the guard is after every tick.
+    let watch = |player: Vec2, leaves: u64, ticks: u64| {
+        let mut world = Game::new("guard", 640, 480)
+            .setup(move |ctx| {
+                ctx.world.spawn((Player, Transform::at(player)));
+                let beat = Path::straight([vec2(0.0, 0.0), vec2(150.0, 0.0)]);
+                let beat = ctx.world.spawn((Transform::default(), beat));
+                ctx.world.spawn((Guard { beat }, Transform::default(), on_patrol(beat)));
+                ctx.world.insert_resource(Vec::<Vec2>::new());
+            })
+            .sim_system(guard_ai)
+            .sim_system(move |ctx: &mut Ctx| {
+                if ctx.time.sim_tick() == leaves {
+                    let mut players = ctx.world.query::<(&Player, &mut Transform)>();
+                    players.for_each(|(_, t)| t.position = vec2(0.0, 1000.0));
+                }
+                let mut guards = ctx.world.query::<(&Guard, &Transform)>();
+                let at = guards.iter().next().unwrap().1.position;
+                ctx.world.resource_mut::<Vec<Vec2>>().push(at);
+            })
+            .run_headless(ticks);
+        std::mem::take(world.resource_mut::<Vec<Vec2>>())
     };
     // Far away: the guard walks to the end of its beat and turns back.
-    let mut world = Game::new("guard", 640, 480)
-        .setup(move |ctx| {
-            ctx.world.spawn((Player, Transform::at(vec2(0.0, 1000.0))));
-            ctx.world.spawn((guard(), Transform::at(Vec2::ZERO)));
-        })
-        .sim_system(guard_ai)
-        .run_headless(200);
-    let x = world
-        .query::<(&Guard, &Transform)>()
-        .iter()
-        .next()
-        .unwrap()
-        .1
-        .position
-        .x;
-    assert!(
-        (0.0..=150.5).contains(&x) && x < 140.0,
-        "turned back from the end after 150 pixels: {x}"
-    );
-    assert!(matches!(
-        world.query::<&Guard>().iter().next().unwrap(),
-        Guard::Patrol { .. }
-    ));
-    // A player within 100 pixels: the chase starts and closes in.
-    let mut world = Game::new("guard", 640, 480)
-        .setup(move |ctx| {
-            ctx.world.spawn((Player, Transform::at(vec2(0.0, 90.0))));
-            ctx.world.spawn((guard(), Transform::at(Vec2::ZERO)));
-        })
-        .sim_system(guard_ai)
-        .run_headless(30);
-    assert!(matches!(world.query::<&Guard>().iter().next().unwrap(), Guard::Chase));
-    let y = world
-        .query::<(&Guard, &Transform)>()
-        .iter()
-        .next()
-        .unwrap()
-        .1
-        .position
-        .y;
-    assert!(y > 20.0, "walking towards the player: {y}");
+    let at = watch(vec2(0.0, 1000.0), 0, 200);
+    let far = at.iter().map(|at| at.x).fold(0.0, f32::max);
+    assert!((149.0..=150.0).contains(&far) && at[199].x < 140.0, "{far} {}", at[199]);
+    // A player within 100 pixels is chased; once away, the beat goes on.
+    let at = watch(vec2(0.0, 90.0), 30, 100);
+    assert!(at[29].y > 40.0, "walking towards the player: {}", at[29]);
+    assert!(at[99].y == 0.0 && at[99].x > 10.0, "back on the beat: {}", at[99]);
 }
 
 // ANCHOR: loot
@@ -548,17 +611,10 @@ struct Drop;
 
 /// Each death may leave a coin behind: 30 per cent of the time.
 fn drop_loot(ctx: &mut Ctx) {
-    let tick = ctx.time.sim_tick();
-    let mut random = ctx.random().stream(tick);
-    let spots: Vec<Vec2> = ctx
-        .events
-        .read::<Died>()
-        .iter()
-        .filter_map(|died| ctx.world.get::<Transform>(died.0).map(|t| t.position))
-        .collect();
-    for at in spots {
+    let mut random = ctx.random().stream(0);
+    for died in ctx.events.read::<Died>() {
         if random.chance(0.3) {
-            ctx.commands.spawn((Drop, Transform::at(at)));
+            ctx.commands.spawn((Drop, Transform::at(died.at)));
         }
     }
 }
@@ -566,20 +622,73 @@ fn drop_loot(ctx: &mut Ctx) {
 
 #[test]
 fn about_three_in_ten_deaths_leave_loot_and_the_same_seed_the_same_loot() {
-    let run = || {
-        let mut world = Game::new("loot", 640, 480)
-            .seed(7)
-            .setup(|ctx| {
-                for i in 0..400 {
-                    let e = ctx.world.spawn((Transform::at(vec2(i as f32, 0.0)),));
-                    ctx.events.send(Died(e));
-                }
-            })
-            .sim_system(drop_loot)
-            .run_headless(2);
-        count::<Drop>(&mut world)
+    let run = |loot_first: bool| {
+        let game = Game::new("loot", 640, 480).seed(7).setup(|ctx| {
+            // Contact damage takes hit points below zero.
+            for i in 0..400 {
+                let at = Transform::at(vec2(i as f32, 50.0));
+                ctx.world.spawn((Health { hp: -(i % 3), max: 5 }, at));
+            }
+        });
+        let mut world = match loot_first {
+            true => game.sim_system(drop_loot).sim_system(deaths),
+            false => game.sim_system(deaths).sim_system(drop_loot),
+        }
+        .run_headless(5);
+        assert_eq!(count::<Health>(&mut world), 0, "all of them are dead");
+        let mut drops = world.query::<(&Drop, &Transform)>();
+        drops.iter().map(|(_, t)| t.position).collect::<Vec<_>>()
     };
-    let drops = run();
-    assert!((80..160).contains(&drops), "30% of 400 is 120, got {drops}");
-    assert_eq!(drops, run());
+    for loot_first in [false, true] {
+        let drops = run(loot_first);
+        assert!(
+            (80..160).contains(&drops.len()),
+            "30% of 400 is 120, got {}",
+            drops.len()
+        );
+        assert!(drops.iter().all(|at| at.y == 50.0), "where they died");
+        assert_eq!(drops, run(loot_first));
+    }
+}
+
+// ANCHOR: effect
+/// What the effect looks like: made once, played as often as you like.
+struct Puff(ParticleSettings);
+
+fn make_puff(ctx: &mut Ctx) {
+    let puff = ParticleSettings::default()
+        .with_rate(0.0)
+        .with_burst(20)
+        .with_shape(ParticleShape::Circle { radius: 4.0 })
+        .with_lifetime(0.2, 0.5);
+    ctx.world.insert_resource(Puff(puff));
+}
+
+/// A puff of smoke where something died.
+fn puff_at_deaths(ctx: &mut Ctx) {
+    let puff = ctx.world.resource::<Puff>().0.clone();
+    let dead: Vec<Vec2> = ctx.events.read::<Died>().iter().map(|d| d.at).collect();
+    for at in dead {
+        ctx.play_effect(&puff, at); // gone by itself when it is over
+    }
+}
+// ANCHOR_END: effect
+
+#[test]
+fn a_puff_plays_where_something_died_and_leaves_nothing_behind() {
+    let run = |ticks| {
+        let mut world = Game::new("effect", 640, 480)
+            .setup(make_puff)
+            .setup(|ctx| {
+                ctx.world
+                    .spawn((Health { hp: 0, max: 1 }, Transform::at(vec2(30.0, 40.0))));
+            })
+            .sim_system(deaths)
+            .sim_system(puff_at_deaths)
+            .run_headless(ticks);
+        let mut puffs = world.query::<(&ParticleEmitter, &Transform)>();
+        puffs.iter().map(|(_, t)| t.position).collect::<Vec<_>>()
+    };
+    assert_eq!(run(10), [vec2(30.0, 40.0)]);
+    assert_eq!(run(60), [Vec2::ZERO; 0]);
 }

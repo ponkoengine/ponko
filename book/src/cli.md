@@ -22,14 +22,19 @@ accept one it lists.
 | Command | Does |
 |---|---|
 | [`ponko new`](#ponko-new) | Makes a game project from a template |
-| [`ponko editor`](#ponko-editor) | Opens a game in the editor |
+| [`ponko editor`](#ponko-editor) | Makes and edits games: projects, levels, assets, play |
+| [`ponko run`](#ponko-run) | Starts the game; with `--hot`, changes its code while it runs |
+| [`ponko open-report`](problem-reports.md#opening-one) | Starts the game at the moment a player's problem report was made |
 | [`ponko package`](#ponko-package) | Builds a game and packages it for players |
 | [`ponko notices`](#ponko-notices) | Writes `THIRD-PARTY-NOTICES.txt` for a library |
 | [`ponko pack`](#ponko-pack) | Packs a folder of assets into one asset pack |
 | [`ponko cook`](#ponko-cook) | Turns source assets into runtime-ready ones |
 | [`ponko textures`](#ponko-textures) | Compresses images into KTX2 GPU textures |
 | [`ponko image-diff`](#ponko-image-diff) | Compares two PNG images |
-| [`ponko schema`](#ponko-schema) | Writes a game's glTF custom properties schema |
+| [`ponko strings`](#ponko-strings) | Turns all texts of a game into one table for a spreadsheet, and back |
+| [`ponko schema`](#ponko-schema) | Writes what a game's components, resources and events look like |
+| [`ponko bake`](#ponko-bake) | Works out the light that bounces around in a level, into a file |
+| [`ponko blender`](#ponko-blender) | Puts the add-on into Blender that exports to the game when you save |
 | `ponko help` | Lists the commands, or one command's options |
 
 A command that fails prints `ponko: ` and what went wrong on the error
@@ -38,7 +43,8 @@ output and exits with 1.
 ## `ponko new`
 
 ```sh
-ponko new <path> [--2d | --3d | --headless | --server | --plugin] [--path <engine> | --git <url>]
+ponko new <path> [--2d | --3d | --headless | --server | --plugin | --kit <name>]
+                 [--path <engine> | --git <url>]
 ```
 
 Makes a project in the folder `<path>` (it must not exist, or be empty),
@@ -47,41 +53,58 @@ walks through what it holds.
 
 | Option | Does |
 |---|---|
-| `--2d` | A 2D game: a window, input, drawing (the default) |
-| `--3d` | A 3D game: a mesh, a camera and a sun |
+| `--2d` | A 2D game: a window, input, drawing, physics (the default) |
+| `--3d` | A 3D game: a mesh, a camera, a sun, physics |
 | `--headless` | A simulation without a window, GPU or sound |
 | `--server` | A [dedicated server](servers.md): headless, a bot client, a Dockerfile |
 | `--plugin` | A [plugin crate](plugins.md#making-a-plugin-crate) for other people's games |
+| `--kit <name>` | A [starter kit](kits.md), a small finished game to change into your own: `platformer`, `top-down`, `adventure`, `first-person` |
 | `--path <engine>` | Depend on an engine checkout on this machine |
 | `--git <url>` | Depend on an engine Git repository (its default branch) |
 
 Without `--path` or `--git` the project depends on the released engine from
 crates.io.
 
+Inside a [Cargo workspace](https://doc.rust-lang.org/cargo/reference/workspaces.html)
+the project becomes a workspace of its own, so its build profiles count. If
+the workspace already lists it (`members = ["games/*"]`), it stays a member,
+and `ponko new` says to copy the project's `[profile]` tables into the
+workspace's `Cargo.toml`: Cargo reads profiles only from there.
+
 ## `ponko editor`
 
 ```sh
-ponko editor [<project> | --last] [--open <file>] [--bin <name> | --example <name>]
-             [-p <package>] [--features <list>] [--release] [--print] [-- <game arguments>]
-ponko editor --recent
+ponko editor [<project>] [--open <file>]
 ```
 
-Builds the game with the engine's `editor` feature and runs it in edit mode;
-[The editor](editor.md) has the rest.
+Opens the editor: its start screen, which lists your projects and makes new
+ones, or a project. In a project's folder it opens that project.
 
 | Option | Does |
 |---|---|
-| `<project>` | The game's folder (default: the current one) |
-| `--open <file>` | A scene or prefab in `assets/` to open (default: the world the game's setup makes) |
-| `--bin <name>` | Run this binary of the package |
-| `--example <name>` | Run this example instead |
-| `-p`, `--package <name>` | The package to run, in a workspace |
-| `--features <list>` | More Cargo features to build with |
-| `--release` | An optimized build |
-| `--print` | Print the command instead of running it |
-| `--last` | The project opened last, at the file opened last |
-| `--recent` | List the recent projects and their files |
-| `-- <game arguments>` | Everything after `--` goes to the game |
+| `<project>` | The game's folder |
+| `--open <file>` | A level or another file of its `assets/` to open |
+
+The editor is a program of its own, `ponko_editor`. `ponko editor` starts the
+one installed beside it, or builds and starts the one of the engine checkout
+it is run in or was installed from.
+
+## `ponko run`
+
+```sh
+ponko run [<project>] [--hot] [-- <arguments of the game>]
+```
+
+Starts the game as `cargo run` does. With `--hot` you can change its code while
+it runs: see [Changing code while the game runs](hot-patching.md).
+
+| Option | Does |
+|---|---|
+| `--hot` | Saved code runs in the game from the next frame on |
+| `--yes` | With `--hot`: fetches the helper `dx` without asking |
+| `--bin <name>`, `--example <name>`, `-p <name>` | Which program, if there are several |
+| `--features <list>` | Features of the game to turn on |
+| `--release` | An optimized build; not with `--hot` |
 
 ## `ponko package`
 
@@ -93,7 +116,7 @@ Run in the game's folder: builds the game in release, collects its assets
 (cooked, in one `assets.pack`), licenses and notices, lays them out for the
 platform, archives them and starts the result once headless to check it
 runs. [Packaging any game](packaging.md#packaging-any-game-ponko-package)
-explains each step and the `[package.metadata.ponko]` table.
+explains each step and what the [project file](project.md) says about it.
 
 | Option | Does |
 |---|---|
@@ -200,7 +223,7 @@ default features has no `textures` command and says so.
 |---|---|
 | `--out <folder>` | Write the `.ktx2` files here instead, in the same subfolders |
 | `--force` | Convert every image, even those whose `.ktx2` is up to date |
-| `--check` | Convert nothing; fail if a `.ktx2` is missing or older than its image or the settings |
+| `--check` | Convert nothing; fail if a `.ktx2` is missing or was made from another image or with other settings. It compares what is in the files, not their times, so it works in a fresh clone (CI) |
 
 ## `ponko image-diff`
 
@@ -226,9 +249,12 @@ ponko schema [--out <file>] [--bin <name> | --example <name>] [-p <package>]
              [--features <list>] [--manifest-path <Cargo.toml>]
 ```
 
-Builds and runs the game once without a window and writes the JSON schema of
-a glTF node's custom properties, for editors to check them before
-exporting; see [A schema for the editor](blender.md#a-schema-for-the-editor).
+Builds and runs the game once without a window and writes what it reflects: each
+component, resource and event with its fields, their help, ranges and units, its
+default and where it is in the code. The editor, agents and the
+[Blender add-on](blender.md#a-schema-for-the-editor) read it;
+[What tools know of a field](reflection.md#what-tools-know-of-a-field) shows the
+file.
 
 | Option | Does |
 |---|---|
@@ -238,3 +264,54 @@ exporting; see [A schema for the editor](blender.md#a-schema-for-the-editor).
 | `-p`, `--package <name>` | The package to run, in a workspace |
 | `--features <list>` | Cargo features to build with |
 | `--manifest-path <path>` | The package's `Cargo.toml` |
+
+## `ponko bake`
+
+```sh
+ponko bake <level>... [--bin <name> | --example <name>] [-p <package>]
+           [--features <list>] [--release] [--manifest-path <Cargo.toml>]
+```
+
+Builds the game, runs it once for each level without a window, and writes the
+level's [baked light](3d.md#bake-a-level) beside it: `ponko bake
+levels/house.json` writes `assets/levels/house.lit`. The level shows it when its
+look names the file. The editor's **Bake the light** does the same.
+
+| Option | Does |
+|---|---|
+| `--bin <name>` | Run this binary of the package |
+| `--example <name>` | Run this example instead |
+| `-p`, `--package <name>` | The package to run, in a workspace |
+| `--features <list>` | Cargo features to build with |
+| `--release` | Build with optimizations: faster for large levels |
+| `--manifest-path <path>` | The package's `Cargo.toml` |
+
+## `ponko strings`
+
+```sh
+ponko strings export [<folder>] [--out <file.csv>]
+ponko strings import <file.csv> [<folder>]
+ponko strings check [<folder>]
+```
+
+Writes all texts of a game (`<folder>`, default `assets/lang`) as one table for a
+spreadsheet or translators, a column for each language, and takes such a table
+back into the languages' files. Each of the three lists what is missing in a
+language, what no file of the project asks for, and which texts are there twice.
+See [One table for all languages](localization.md#one-table-for-all-languages).
+
+## `ponko blender`
+
+```sh
+ponko blender install [--blender <path>]
+ponko blender install --zip <file>
+```
+
+Installs or updates the add-on this `ponko` holds in the newest Blender it
+finds (3.6 or newer), and turns it on; see
+[From Blender to the game](blender.md#the-add-on).
+
+| Option | Does |
+|---|---|
+| `--blender <path>` | This Blender instead: the program, its folder or its `.app` |
+| `--zip <file>` | Only write the add-on as a zip, to install by hand |

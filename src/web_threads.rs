@@ -183,29 +183,6 @@ fn post(message: Message) {
     }
 }
 
-/// Runs `op`, which starts rayon work, on the frame pool and returns its
-/// result: through the coordinator from the page's thread (the runner the
-/// ECS's parallel queries use), here on a worker or without threads. The
-/// engine's own parallel passes go through it, as the queries do.
-pub(crate) fn on_frame_pool<R: Send>(op: impl FnOnce() -> R + Send) -> R {
-    if !sends_to_workers() {
-        return op();
-    }
-    let mut op = Some(op);
-    let mut out = None;
-    run_on_pool(&mut || {
-        if let Some(op) = op.take() {
-            out = Some(op());
-        }
-    });
-    match out {
-        Some(out) => out,
-        // invariant: `run_on_pool` returns only after the coordinator ran
-        // the loop, which calls `op`.
-        None => unreachable!("ponko: the frame pool returned without running the parallel pass"),
-    }
-}
-
 /// [`ponko_ecs::WebRunner::run`]: runs `op` on the frame pool through the
 /// coordinator, spinning until it has run.
 fn run_on_pool(op: &mut (dyn FnMut() + Send)) {
@@ -288,7 +265,7 @@ pub fn worker_failed() {
 /// Starts the workers when the page allows it, before setup: returns once
 /// they all run (then parallel work and jobs use them), or once it is clear
 /// they won't (then the game stays on the page's thread, and the console
-/// says why). `requested`: [`Game::web_threads`](crate::Game::web_threads).
+/// says why). `requested`: [`Game::web_threads`](crate::game::Game::web_threads).
 pub(crate) async fn start(requested: Option<usize>) {
     match start_workers(requested).await {
         Ok(0) => {}

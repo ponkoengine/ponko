@@ -439,7 +439,7 @@ pub unsafe extern "C" fn ponko_save_migration_convert_field(
     unsafe {
         step(world, from_version, || {
             let c = convert(convert_fn, user, free)?;
-            Ok(Migration::new().convert_field(text(component)?, text(field)?, move |v| c.call(v)))
+            Ok(Migration::new().convert_field(text(component)?, text(field)?, move |v| Ok(c.call(v)?)))
         })
     }
 }
@@ -470,7 +470,7 @@ pub unsafe extern "C" fn ponko_save_migration_convert_component(
     unsafe {
         step(world, from_version, || {
             let c = convert(convert_fn, user, free)?;
-            Ok(Migration::new().convert_component(text(component)?, move |v| c.call(v)))
+            Ok(Migration::new().convert_component(text(component)?, move |v| Ok(c.call(v)?)))
         })
     }
 }
@@ -501,7 +501,7 @@ pub unsafe extern "C" fn ponko_save_migration_convert_resource(
     unsafe {
         step(world, from_version, || {
             let c = convert(convert_fn, user, free)?;
-            Ok(Migration::new().convert_resource(text(resource)?, move |v| c.call(v)))
+            Ok(Migration::new().convert_resource(text(resource)?, move |v| Ok(c.call(v)?)))
         })
     }
 }
@@ -538,7 +538,7 @@ pub unsafe extern "C" fn ponko_save_migration_change_entities(
                         *components = changed;
                         Ok(())
                     }
-                    other => Err(format!("the components became {other}, not an object")),
+                    other => Err(format!("the components became {other}, not an object").into()),
                 }
             }))
         })

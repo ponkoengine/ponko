@@ -5,14 +5,14 @@
 
 use std::time::Duration;
 
-use ponko::net::InputQueue;
 use ponko::net::Lane;
 use ponko::net::MessageEvent;
 use ponko::net::NetMessages;
 use ponko::net::PeerId;
-use ponko::net::Prediction;
-use ponko::net::Reconciled;
-use ponko::net::Smoothing;
+use ponko::net::parts::InputQueue;
+use ponko::net::parts::Prediction;
+use ponko::net::parts::Reconciled;
+use ponko::net::parts::Smoothing;
 use ponko::prelude::{Vec2, vec2};
 
 const DT: f32 = 1.0 / 60.0;
@@ -477,7 +477,7 @@ mod character {
                     checked.1 += 1;
                 }
             })
-            .run_headless(300, |ctx| {
+            .run_headless_with(300, |ctx| {
                 level(ctx);
                 ctx.world.insert_resource(Expected::default());
                 ctx.world
@@ -594,7 +594,7 @@ mod character {
                 }
                 ctx.world.insert_resource(s);
             })
-            .run_headless(400, |ctx| {
+            .run_headless_with(400, |ctx| {
                 level(ctx);
                 ctx.world.insert_resource(Session::default());
                 ctx.world
@@ -645,7 +645,7 @@ mod character {
 mod smoothing_3d {
     use std::f32::consts::{FRAC_PI_2, PI};
 
-    use ponko::net::{Pose, Smoothing};
+    use ponko::net::parts::{Pose, Smoothing};
     use ponko::prelude::{Quat, Vec3, vec3};
 
     /// Within 2e-3: `angle_between` of nearly equal rotations is that coarse.

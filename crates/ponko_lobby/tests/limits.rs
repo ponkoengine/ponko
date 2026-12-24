@@ -88,6 +88,23 @@ fn relay_over_the_byte_rate_is_dropped() {
 }
 
 #[test]
+fn a_message_to_everyone_counts_for_each_who_gets_it() {
+    let mut l = limits();
+    l.relay_burst_bytes = 1000.0;
+    l.relay_bytes_per_second = 1.0;
+    let mut lobby = Lobby::new(4, l);
+    let room = lobby.create(0, 4);
+    lobby.join(&[1, 2, 3], &room.code);
+    (1..4).for_each(|i| drop(lobby.take(i)));
+    for _ in 0..3 {
+        lobby.clients[0].relay(None, Lane::Reliable, &[7; 150]).unwrap();
+    }
+    lobby.steps(5);
+    // 450 bytes each time: twice, and the third is over the 1000.
+    assert_eq!([1, 2, 3].map(|i| lobby.take(i).len()), [2; 3]);
+}
+
+#[test]
 fn connections_over_the_per_address_cap_are_refused_and_closed() {
     let mut l = limits();
     l.address_key = AddressKey::Ip;
@@ -133,7 +150,7 @@ fn oversized_requests_are_refused_and_oversized_relays_dropped() {
     // check is the next test).
     assert_eq!(lobby.clients[0].server_limits().max_relay_bytes, 64);
     let e = lobby.clients[0].relay(None, Lane::Reliable, &[0; 65]).unwrap_err();
-    assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(e.kind(), ponko::error::ErrorKind::Invalid);
     lobby.clients[0].relay(None, Lane::Reliable, &[0; 64]).unwrap();
     lobby.steps(5);
     assert_eq!(lobby.take(1).len(), 1);
@@ -290,6 +307,28 @@ fn idle_rooms_are_closed_and_traffic_keeps_them_open() {
 }
 
 #[test]
+fn a_room_stays_open_while_its_members_play_directly_and_say_nothing() {
+    let mut lobby = Lobby::new(3, LobbyLimits::default());
+    let room = lobby.create(0, 4);
+    lobby.join(&[1, 2], &room.code);
+    (0..3).for_each(|i| drop(lobby.take(i)));
+    // 11 minutes in which they only poll.
+    lobby.steps(66_000);
+    for i in 0..3 {
+        assert_eq!(lobby.take(i), [], "client {i}");
+    }
+    // The lobby still does its part: a friend drops out and comes back with
+    // the code, then the host leaves and another takes over.
+    lobby.clients[2].leave_room().unwrap();
+    lobby.steps(20);
+    lobby.join(&[2], &room.code);
+    assert!(lobby.clients[0].is_host());
+    lobby.clients[0].leave_room().unwrap();
+    lobby.steps(20);
+    assert!(lobby.clients[1].is_host());
+}
+
+#[test]
 fn default_limits_are_the_documented_ones() {
     let l = LobbyLimits::default();
     assert_eq!(l.address_key, AddressKey::Ip);
@@ -299,5 +338,45 @@ fn default_limits_are_the_documented_ones() {
     assert_eq!((l.max_request_bytes, l.max_relay_bytes), (1024, 4096));
     assert_eq!((l.max_room_size, l.max_meta_bytes, l.max_rooms), (16, 256, 10_000));
     assert_eq!(l.idle_timeout, Duration::from_secs(60));
-    assert_eq!(l.room_idle_timeout, Duration::from_secs(600));
+    assert_eq!(l.room_idle_timeout, Duration::from_secs(12 * 3600));
+}
+
+/// Replication's default budget with what the message protocol adds, to each
+/// of `clients` for `seconds`: how many relay messages the server dropped, and
+/// how many it told the host of.
+fn host_a_full_game(clients: usize, seconds: usize) -> (u64, u64) {
+    let mut limits = limits();
+    limits.relay_bytes_per_second = 1024.0 * 1024.0;
+    limits.relay_burst_bytes = 2048.0 * 1024.0;
+    limits.max_room_size = 64;
+    let mut lobby = Lobby::new(clients + 1, limits);
+    let room = lobby.create(0, clients as u16 + 1);
+    lobby.join(&(1..=clients).collect::<Vec<_>>(), &room.code);
+    let members: Vec<_> = lobby.clients[1..].iter().map(|c| c.me().unwrap()).collect();
+    let packet = vec![7; ponko::net::DEFAULT_BUDGET as usize / 50 + 40];
+    for step in 0..seconds * 100 {
+        for &to in members.iter().filter(|_| step % 2 == 0) {
+            // Not unreliable: the loopback delivers the newest first.
+            lobby.clients[0].relay(Some(to), Lane::Reliable, &packet).unwrap();
+        }
+        lobby.step();
+        lobby.events.iter_mut().for_each(Vec::clear);
+    }
+    lobby.steps(10);
+    let sent = seconds * 50 * clients;
+    assert_eq!(lobby.server.stats().relay_in, sent as u64);
+    (lobby.server.stats().relay_dropped, lobby.clients[0].relay_dropped())
+}
+
+#[test]
+fn a_mebibyte_a_second_carries_a_full_budget_to_each_of_15_clients() {
+    assert_eq!(host_a_full_game(15, 6), (0, 0));
+}
+
+#[test]
+fn a_host_over_the_relay_limit_is_told_how_much_was_dropped() {
+    let (dropped, told) = host_a_full_game(30, 8);
+    assert!(dropped > 1000, "{dropped}");
+    // Once a second: what was dropped since comes with the next one.
+    assert!(told > 0 && told <= dropped, "{told} of {dropped}");
 }

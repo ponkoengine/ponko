@@ -21,8 +21,9 @@ an AI agent as it is:
 cargo install ponko_cli
 ponko new my_game        # a 2D game; --3d for a 3D game, --headless for a simulation
 cd my_game
-cargo test               # headless tests: no window, no GPU
+ponko editor             # edit the level, and play it
 cargo run                # the game, in a window
+cargo test               # headless tests: no window, no GPU
 ponko package            # the download for players: release build, assets, licenses, archive
 ponko textures           # GPU-compressed .ktx2 textures from your images (see Drawing)
 ponko cook               # runtime-ready assets under the same names (package does it for you)
@@ -42,20 +43,29 @@ change on the same machine. If the build or the window fails, see
 
 | Template | Engine features | What's in it |
 |---|---|---|
-| `--2d` (the default) | the defaults: window, sound, gamepads, inspector | a square moved with the arrow keys, kept inside the window |
-| `--3d` | the defaults plus `3d` | a spinning cube on a ground plane, a camera and a sun |
+| `--2d` (the default) | the defaults: window, sound, gamepads, inspector, and `physics` | a level with a square to move and six coins to collect, and a score |
+| `--3d` | the defaults plus `3d` and `physics3d` | a level with a spinning cube, a pillar and a ball on a ground, in sunlight |
 | `--headless` | none (`default-features = false`): no window, GPU or sound | a thousand walkers bouncing around a square, and a summary |
+
+A whole small game to change into your own, with a title, saving and levels, is
+a [starter kit](kits.md): `ponko new my_game --kit platformer`. For a city
+builder, a transport company or a park, [A game of building](builder-games.md)
+shows which parts of the engine go together.
 
 Each project has:
 
-- `Cargo.toml` with the engine, a fast debug profile (below) and the
-  `[package.metadata.ponko]` table that tells `ponko package` what goes in the
-  game's download ([Packaging any game](packaging.md#packaging-any-game-ponko-package));
+- `Cargo.toml` with the engine and a fast debug profile (below);
+- `assets/project.json` with the title, the window, the gravity and the level it
+  starts with, which the game, the editor and `ponko package` read
+  ([The project file](project.md));
 - `src/lib.rs` with the rules as sim systems, `src/main.rs` that starts the
   game (`HEADLESS=1 cargo run` runs it without a window), and headless tests
   in `tests/` ([Headless runs and testing](headless.md));
-- `assets/` with a `settings.json` of numbers to tune, which a debug build
-  reloads when you save it ([Data files](data-files.md));
+- `assets/levels/main.json` in the two games: the level the game starts with.
+  `ponko editor` opens it, and it is the file to change first: move the coins,
+  add more, press Play ([The editor](new-editor.md));
+- `assets/settings.json`, numbers to tune, which a debug build reloads when
+  you save it ([Data files](data-files.md));
 - `.mcp.json`, which registers [`ponko-mcp`](agents.md) for your coding agent
   (`cargo install ponko_mcp` once), and `AGENTS.md` (`CLAUDE.md` points at it)
   with the commands, the layout and a pointer to [the agents chapter](agents.md).
@@ -100,7 +110,10 @@ dependencies keep line tables only, enough for backtraces with files and
 lines, and `syn` (which only runs inside derive macros while building) isn't
 optimized: together that makes a clean debug build about a quarter faster.
 Add it to a project you made by hand too. The templates also have a
-`.cargo/config.toml` with faster linkers for Linux and Windows to switch on,
+`.cargo/config.toml`, which keeps the built engine in one folder for all your
+projects ([One built engine for all
+projects](performance.md#one-built-engine-for-all-projects)) and has faster
+linkers for Linux and Windows to switch on,
 and `dist` and `dist-web` profiles for smaller downloads; [Build times and
 download sizes](performance.md#build-times-and-download-sizes) has the
 numbers.
@@ -125,7 +138,7 @@ Its API reference is [on docs.rs](https://docs.rs/ponko/latest/ponko/).
 **This guide matches the `main` branch**, which can be ahead of the release on
 crates.io: the note under every page's title names the version `main` is at and
 says how many changes it has that no release has yet. A section or call that is
-only on `main` says so: **not in 0.2.0**, on `main` for 0.2.1. Everything else,
+only on `main` says so: **not in 0.2.0**, on `main` for 0.3.0. Everything else,
 the tutorials included, works with the newest release from crates.io.
 To use `main`, depend on it instead:
 `ponko = { git = "https://github.com/ponkoengine/ponko" }` (or
@@ -147,17 +160,19 @@ the build):
 use ponko::prelude::*;
 
 fn main() {
-    Game::new("My Game", 800, 600).run(|ctx| {
-        let crab = ctx.gfx.load_texture("crab.png");
-        let mut pos = vec2(400.0, 300.0);
+    Game::new("My Game", 800, 600)
+        .setup(|ctx| {
+            let crab = ctx.gfx.load_texture("crab.png");
+            let mut pos = vec2(400.0, 300.0);
 
-        move |ctx: &mut Ctx| {
-            if ctx.input.key_down(Key::Right) { pos.x += 200.0 * ctx.time.dt(); }
-            if ctx.input.key_down(Key::Left)  { pos.x -= 200.0 * ctx.time.dt(); }
-            if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
-            ctx.gfx.draw(crab, pos);
-        }
-    });
+            move |ctx: &mut Ctx| {
+                if ctx.input.key_down(Key::Right) { pos.x += 200.0 * ctx.time.dt(); }
+                if ctx.input.key_down(Key::Left)  { pos.x -= 200.0 * ctx.time.dt(); }
+                if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
+                ctx.gfx.draw(crab, pos);
+            }
+        })
+        .run();
 }
 ```
 
@@ -197,7 +212,8 @@ the engine instead of your line, lists the folders without the reasons and
 the hint, and on macOS follows the message with a second panic ("panic in a
 function that cannot unwind"), a backtrace and an abort: the first message
 is the one that says what is wrong. A project from `ponko new` (above) needs
-no picture: its square is drawn in code.
+no picture: the sprites of its level show the built-in `shape:square` and
+`shape:circle`.
 
 `setup` runs once and returns a closure that runs every frame. In C++, the
 per-frame code is a frame `system` and the state lives in variables it
@@ -230,7 +246,7 @@ cargo run --release --example boids
 | `boids` | Flocking with a spatial grid on all cores |
 | `ants` | Ant colonies: pheromone trails, foraging, growth; up to millions of ants |
 | `headless` | A million agents with no window or GPU |
-| `coin_dash` | A small complete game (title, settings with UI scale and rebinding, rounds, pause, saved progress, sound), tested headlessly, packaged for the desktop and built for the web; see [A complete game, packaged](packaging.md) and [Headless runs and testing](headless.md#a-complete-game-tested-headlessly) |
+| `coin_dash` | A small complete game (title, the engine's options page, rounds, pause, saved progress, sound), tested headlessly, packaged for the desktop and built for the web; see [A complete game, packaged](packaging.md) and [Headless runs and testing](headless.md#a-complete-game-tested-headlessly) |
 | `examples/cpp/coin_dash/` | Coin Dash in C++, with the Rust game's scenario tests (see [C and C++](c-cpp.md#a-complete-game-coin-dash-in-c)) |
 | `examples/cpp/boids.cpp` | The boids example in C++ (build with CMake, see [C and C++](c-cpp.md)) |
 
@@ -241,7 +257,7 @@ its debug checks.
 ## Setup on the builder
 
 Once a game has systems, its startup work goes on the builder too:
-`Game::setup` takes the startup code, and `run()` takes nothing.
+`Game::setup` takes the startup code, and more than one is fine.
 
 <div class="lang-pair">
 <div>
@@ -276,25 +292,19 @@ game.run(); // or run_headless(ticks)
   the plugin was added.
 - Commands recorded in a callback are applied when it returns, so the next
   callback and the first system see what it spawned.
-- Add systems and options first: after the first `setup`, the builder
-  takes more `setup` and `plugin` calls, the `run` methods, and what a test
-  adds to a finished game without changing it: `headless_frames`,
-  `input_scenario` and `run_headless_scenario(scenario)`, `data_dir`,
-  `seed`, and systems of its own (`system`, `sim_system`). So the tests of a
-  `ponko new` project can drive its menus with frames and keep its saves in
-  a folder of their own while `game()` stays as it is.
+- Systems, options, plugins and `setup` come in any order, so the tests of
+  a `ponko new` project take the same `game()` and add what they need:
+  frames (`headless_frames`), scripted input (`input_scenario`), a save
+  folder of their own (`data_dir`), a `seed`, or systems.
 - A game whose startup is all in its [plugins](systems.md#plugins) and
-  systems has no `setup` to add: `.configured()` gives it the same
-  `run()` and `run_headless(ticks)` (C++ already has `run()` and
-  `run_headless(ticks)` on any game; in C, pass a null setup).
-- Nothing is returned, so two branches can pick different startup code
-  (above). The state a frame closure would have captured goes in a
-  resource, or in a [system that owns its state](systems.md#systems-with-state).
+  systems needs no `setup`.
+- `setup` may return a closure, which then runs every frame after the
+  frame systems, as in the program at the top of this page. Several setups
+  may each return one; they run in the order they were added.
 
-`run(|ctx| ...)` and `run_headless(ticks, |ctx| ...)` stay for the small
-cases: the one-closure program at the top of this page, and a headless run
-whose setup borrows a local variable (a timer, a counter in a test), which a
-stored `setup` callback can't do.
+A test whose startup code borrows a local variable (a timer, a counter)
+passes it to `run_headless_with(ticks, |ctx| ...)`: it runs after the
+stored setups, which can't borrow.
 
 ## When loading fails
 
@@ -324,7 +334,7 @@ Match on `e.kind()` (`NotFound`, `Io`, `Decode`, `Shader`, `Invalid`,
 Calls that can fail in normal play return `Result<_, ponko::error::Error>` under
 their plain name and have no panicking twin: loading a scene and spawning a
 prefab (`ctx.load_scene`, `ctx.spawn_prefab`), saving them
-(`ctx.assets.save_scene`, `save_prefab`), loading JSON into a component or
+(`ctx.save_scene`, `save_prefab`), loading JSON into a component or
 resource (`ctx.assets.load_reflected_component_json`, `load_reflected_resource_json`), starting a ragdoll,
 baking a reflection probe, and your own decoders (`ctx.assets.load_with`).
 In C and C++, `ponko_last_error_kind()` and `ponko::error::kind()` give the
@@ -356,9 +366,12 @@ fn main() -> Result<(), Error> {
 On native platforms `try_run` returns event-loop, window, GPU surface,
 adapter and device initialization failures, plus setup/plugin errors.
 Startup failures return directly without invoking the panic hook, including
-in `panic = "abort"` builds. User panics, later device loss, and the mid-game
-"lost the GPU surface" panic are not covered. The ordinary `run` and
-`run_headless` methods panic with the error's message.
+in `panic = "abort"` builds. A GPU that is lost while the game runs ends
+`try_run` with an error too (kind `ErrorKind::GpuLost`), after the game had a
+frame to save: see
+[The GPU stops while the game runs](errors.md#the-gpu-stops-while-the-game-runs).
+User panics are not covered. The ordinary `run` and `run_headless` methods
+panic with the error's message.
 
 Browser startup is asynchronous. Only event-loop construction errors can
 return to the caller. After submission, winit transfers control using a

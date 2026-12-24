@@ -38,8 +38,10 @@
 //! a `ponkocrashreport` event on `window` (and `window.ponkoCrashReport`):
 //! the page `ponko package --web` makes offers it as a file to save.
 
+pub(crate) use ponko_base::panics::{caught, without_report};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Serialize;
@@ -114,6 +116,11 @@ impl From<bool> for CrashReports {
 }
 
 impl CrashReports {
+    /// The version the game gave ([`game_version`](Self::game_version)).
+    pub(crate) fn version(&self) -> Option<&str> {
+        self.game_version.as_deref()
+    }
+
     /// Reports on, in every build and also in headless runs (a dedicated
     /// server's crashes, a test).
     ///
@@ -439,7 +446,7 @@ fn indent_more(text: &str) -> String {
 /// ```
 /// # use ponko::prelude::*;
 /// # let dir = std::env::temp_dir().join(format!("ponko-doc-crash-{}", std::process::id()));
-/// Game::new("Space Crab", 1280, 720).data_dir(&dir).run_headless(0, |ctx| {
+/// Game::new("Space Crab", 1280, 720).data_dir(&dir).run_headless_with(0, |ctx| {
 ///     for name in ponko::crash::saved_reports(&ctx.storage) {
 ///         let text = ctx.storage.read(&name).unwrap_or_default();
 ///         // ...ask the player, send `text`, then:
@@ -478,7 +485,7 @@ fn is_report_name(name: &str) -> bool {
 /// Game::new("Space Crab", 1280, 720)
 ///     .data_dir(&dir)
 ///     .crash_reports(true)
-///     .run_headless(0, |ctx| {
+///     .run_headless_with(0, |ctx| {
 ///         let report = ponko::crash::report("the save file is damaged beyond repair").unwrap();
 ///         assert_eq!(report.kind(), ponko::crash::CrashKind::Error);
 ///         assert!(ctx.storage.exists(report.file().unwrap()));
@@ -490,9 +497,9 @@ pub fn report(message: impl std::fmt::Display) -> Option<CrashReport> {
     let backtrace = std::backtrace::Backtrace::force_capture().to_string();
     // A panic in the game's hook while this report is written gets no
     // report of its own (it would run the hook again, inside a panic hook).
-    let was_writing = WRITING.with(|w| w.replace(true));
+    let was_writing = ponko_base::panics::QUIET.with(|w| w.replace(true));
     let report = shared.write(CrashKind::Error, &message.to_string(), None, backtrace);
-    WRITING.with(|w| w.set(was_writing));
+    ponko_base::panics::QUIET.with(|w| w.set(was_writing));
     Some(report)
 }
 
@@ -516,9 +523,64 @@ pub(crate) struct Shared {
     paths: PathScrubber,
     /// Updated at each frame.
     snapshot: Mutex<Snapshot>,
-    /// A panic was reported: the panics that follow it in this run (a
-    /// thread that saw it, an abort) say less, and get none.
-    panicked: std::sync::atomic::AtomicBool,
+    panicked: Panicked,
+}
+
+/// Whether a panic was reported and the game may still be ending because of
+/// it: the panics that follow it (a thread that saw it, an abort) say less,
+/// and get no report. Once the game carried on, the next one does.
+struct Panicked {
+    /// [`ARMED`], [`WRITING_ONE`], [`HERE`] or [`ELSEWHERE`].
+    state: AtomicU8,
+    /// When the last panic was reported, in milliseconds of the run.
+    at_ms: AtomicU64,
+    /// The thread the game runs on.
+    game_thread: std::thread::ThreadId,
+    /// The panics reported so far, as hashes of their place and message: a
+    /// mod that panics each frame gets one report, not one a frame.
+    seen: Mutex<Vec<(u64, u64)>>,
+}
+
+/// The next panic is reported.
+const ARMED: u8 = 0;
+/// A panic is being reported now.
+const WRITING_ONE: u8 = 1;
+/// The game's thread panicked: when it starts another tick or frame, the
+/// panic was caught.
+const HERE: u8 = 2;
+/// Another thread panicked: the game's thread may trip over what that left
+/// for a while.
+const ELSEWHERE: u8 = 3;
+/// How long after another thread's panic the game counts as carrying on.
+const SETTLED_MS: u64 = 1000;
+/// How many reports one place in the code gets in a run.
+const SAME_PLACE: usize = 3;
+
+impl Panicked {
+    fn new() -> Self {
+        Self {
+            state: AtomicU8::new(ARMED),
+            at_ms: AtomicU64::new(0),
+            game_thread: std::thread::current().id(),
+            seen: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Whether this panic says something new: not the message its place
+    /// gave before, nor one of many from there (a message with a counter).
+    fn is_new(&self, info: &std::panic::PanicHookInfo<'_>) -> bool {
+        use std::hash::BuildHasher;
+        let hasher = std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default();
+        let place = hasher.hash_one(info.location());
+        let message = hasher.hash_one(info.payload_as_str());
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        let from_there = seen.iter().filter(|(p, _)| *p == place).count();
+        let new = from_there < SAME_PLACE && !seen.contains(&(place, message));
+        if new {
+            seen.push((place, message));
+        }
+        new
+    }
 }
 
 /// What the last frame left for a report.
@@ -546,6 +608,7 @@ struct Settings {
 #[derive(Clone, Copy, PartialEq)]
 struct Settings3d {
     preset: Option<crate::render::GraphicsQuality>,
+    auto_quality: bool,
     render_scale: f32,
     msaa: u32,
     shadows: bool,
@@ -581,7 +644,8 @@ impl Settings {
         #[cfg(feature = "3d")]
         if let Some(s) = &self.three {
             let preset = s.preset.map_or_else(|| "custom".to_string(), |q| format!("{q:?}"));
-            lines.push(("quality preset".into(), preset));
+            let by = if s.auto_quality { " (chosen by the engine)" } else { "" };
+            lines.push(("quality preset".into(), preset + by));
             lines.push(("render scale".into(), format!("{}", s.render_scale)));
             lines.push(("multisampling".into(), format!("{}x", s.msaa)));
             let shadows = if s.shadows {
@@ -757,7 +821,7 @@ impl Shared {
         report.file = Some(name.clone());
         report.path = storage.dir().map(|dir| dir.join(&name));
         if let Err(e) = storage.write(&name, report.text().as_bytes()) {
-            eprintln!("ponko: could not save the crash report: {e}");
+            ponko_base::say!(Error, "could not save the crash report: {e}");
             report.file = None;
             report.path = None;
             return;
@@ -766,8 +830,8 @@ impl Shared {
             let _ = storage.delete(&old);
         }
         match &report.path {
-            Some(path) => eprintln!("ponko: crash report saved to {}", path.display()),
-            None => eprintln!("ponko: crash report saved as {name} in the browser's storage"),
+            Some(path) => ponko_base::say!(Info, "crash report saved to {}", path.display()),
+            None => ponko_base::say!(Info, "crash report saved as {name} in the browser's storage"),
         }
     }
 }
@@ -821,6 +885,9 @@ pub(crate) fn start(
     if !config.is_on(headless) {
         return None;
     }
+    if !headless && !storage.is_available() {
+        warn_not_saved();
+    }
     let shared = Arc::new(Shared {
         storage: Mutex::new(storage.is_available().then(|| storage.reopen())),
         game: game.to_string(),
@@ -833,7 +900,7 @@ pub(crate) fn start(
             .map_or(0, |d| d.as_millis() as u64),
         paths: PathScrubber::for_game(storage.dir()),
         snapshot: Mutex::new(Snapshot::default()),
-        panicked: std::sync::atomic::AtomicBool::new(false),
+        panicked: Panicked::new(),
     });
     install_panic_hook();
     *ACTIVE.lock().unwrap_or_else(PoisonError::into_inner) = Some(shared.clone());
@@ -860,6 +927,39 @@ pub(crate) fn start(
     })
 }
 
+/// Says once that this game's reports have no folder to go to, where a
+/// developer sees it.
+fn warn_not_saved() {
+    const WHY: &str = "ponko: crash reports can't be saved: the game has no app id. \
+                       Give it one with `Game::app_id(\"my-game\")`, or turn them off with `Game::crash_reports(false)`";
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        #[cfg(target_arch = "wasm32")]
+        web_sys::console::warn_1(&wasm_bindgen::JsValue::from_str(WHY));
+        #[cfg(not(target_arch = "wasm32"))]
+        ponko_base::messages::say_plain(ponko_base::messages::Level::Warn, None, WHY);
+    });
+}
+
+/// The game starts a tick or a frame: a panic reported before was caught, so
+/// the next panic or native crash is another one and gets its own report.
+pub(crate) fn carried_on(ctx: &Ctx) {
+    let Some(running) = &ctx.crash else { return };
+    let panicked = &running.shared.panicked;
+    match panicked.state.load(Ordering::Acquire) {
+        ARMED | WRITING_ONE => return,
+        ELSEWHERE => {
+            let now = running.shared.started.elapsed().as_millis() as u64;
+            if now.saturating_sub(panicked.at_ms.load(Ordering::Relaxed)) < SETTLED_MS {
+                return;
+            }
+        }
+        _ => {}
+    }
+    native::panic_was_caught();
+    panicked.state.store(ARMED, Ordering::Release);
+}
+
 /// Keeps what a report says about the frame: the GPU (once) and the
 /// graphics settings. Runs at each drawn frame while reports are on.
 pub(crate) fn note_frame(ctx: &mut Ctx) {
@@ -867,32 +967,7 @@ pub(crate) fn note_frame(ctx: &mut Ctx) {
     let Some(vsync) = ctx.crash.as_ref().map(|running| running.vsync) else {
         return;
     };
-    let settings = Settings {
-        framed: true,
-        window: ctx.window_size(),
-        scale: ctx.gfx.scale_factor,
-        mode: match ctx.window.mode() {
-            crate::window::WindowMode::Windowed => 0,
-            crate::window::WindowMode::Borderless(_) => 1,
-            _ => 2,
-        },
-        vsync,
-        #[cfg(feature = "3d")]
-        three: Some({
-            let s = &ctx.scene3d;
-            Settings3d {
-                preset: s.quality(),
-                render_scale: s.post.render_scale,
-                msaa: s.post.msaa,
-                shadows: s.lighting.shadows,
-                shadow_cascades: s.lighting.shadow_cascades,
-                shadow_resolution: s.lighting.shadow_resolution,
-                anti_aliasing: s.post.anti_aliasing,
-                ambient_occlusion: s.post.ambient_occlusion.enabled,
-                autotune: s.autotune.policy.is_some(),
-            }
-        }),
-    };
+    let settings = settings(ctx, vsync);
     let Some(running) = ctx.crash.as_mut() else {
         return;
     };
@@ -910,6 +985,57 @@ pub(crate) fn note_frame(ctx: &mut Ctx) {
     if running.native.is_some() && running.modules_checked.elapsed().as_secs() >= 2 {
         running.modules_checked = Instant::now();
         native::refresh_modules(false);
+    }
+}
+
+/// The graphics settings now.
+fn settings(ctx: &Ctx, vsync: bool) -> Settings {
+    Settings {
+        framed: true,
+        window: ctx.window_size(),
+        scale: ctx.gfx.scale_factor,
+        mode: match ctx.window.mode() {
+            crate::window::WindowMode::Windowed => 0,
+            crate::window::WindowMode::Borderless(_) => 1,
+            _ => 2,
+        },
+        vsync,
+        #[cfg(feature = "3d")]
+        three: Some({
+            let s = &ctx.scene3d;
+            Settings3d {
+                preset: s.quality(),
+                auto_quality: s.is_auto_quality(),
+                render_scale: s.post.render_scale,
+                msaa: s.post.msaa,
+                shadows: s.lighting.shadows,
+                shadow_cascades: s.lighting.shadow_cascades,
+                shadow_resolution: s.lighting.shadow_resolution,
+                anti_aliasing: s.post.anti_aliasing,
+                ambient_occlusion: s.post.ambient_occlusion.enabled,
+                autotune: s.autotune.policy.is_some(),
+            }
+        }),
+    }
+}
+
+/// What a report says about the machine and the game's settings.
+pub(crate) struct Facts {
+    pub(crate) os: String,
+    pub(crate) gpu: Option<GpuAdapter>,
+    pub(crate) settings: Vec<(String, String)>,
+}
+
+pub(crate) fn facts(ctx: &Ctx) -> Facts {
+    let gpu = ctx.gfx.renderer.as_ref().map(|r| r.capabilities().adapter.clone());
+    Facts {
+        os: os::describe(),
+        settings: if gpu.is_some() {
+            settings(ctx, ctx.gfx.vsync).lines()
+        } else {
+            Settings::default().lines()
+        },
+        gpu,
     }
 }
 
@@ -962,7 +1088,7 @@ impl Running {
                 started_ms: 0,
                 paths: PathScrubber::default(),
                 snapshot: Mutex::new(Snapshot::default()),
-                panicked: std::sync::atomic::AtomicBool::new(false),
+                panicked: Panicked::new(),
             }),
             _logs: None,
             native: None,
@@ -977,11 +1103,6 @@ impl Running {
     pub(crate) fn preview(&self, message: &str) -> CrashReport {
         self.shared.write(CrashKind::Error, message, None, String::new())
     }
-}
-
-thread_local! {
-    /// This thread is writing a report: a panic inside it gets none.
-    static WRITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Puts the report writer in front of the panic hook that is there (the
@@ -999,7 +1120,7 @@ fn install_panic_hook() {
 }
 
 fn on_panic(info: &std::panic::PanicHookInfo<'_>) {
-    if WRITING.with(std::cell::Cell::get) {
+    if ponko_base::panics::QUIET.with(std::cell::Cell::get) {
         return;
     }
     // A worker thread in a browser can't reach the page or its storage.
@@ -1010,23 +1131,46 @@ fn on_panic(info: &std::panic::PanicHookInfo<'_>) {
     let Some(shared) = active() else {
         return;
     };
-    if shared.panicked.swap(true, std::sync::atomic::Ordering::AcqRel) {
+    let panicked = &shared.panicked;
+    if panicked
+        .state
+        .compare_exchange(ARMED, WRITING_ONE, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
         return;
     }
     // The abort that may follow (panic = "abort") is this crash, reported.
     native::panic_reported();
-    WRITING.with(|w| w.set(true));
+    if !panicked.is_new(info) {
+        // Caught before, so it is now: it hides nothing that follows it.
+        if cfg!(panic = "unwind") {
+            native::panic_was_caught();
+        }
+        panicked.state.store(ARMED, Ordering::Release);
+        return;
+    }
+    report_panic(info, &shared);
+    let now = shared.started.elapsed().as_millis() as u64;
+    panicked.at_ms.store(now, Ordering::Relaxed);
+    let here = std::thread::current().id() == panicked.game_thread;
+    let state = if here { HERE } else { ELSEWHERE };
+    panicked.state.store(state, Ordering::Release);
+}
+
+fn report_panic(info: &std::panic::PanicHookInfo<'_>, shared: &Shared) {
+    ponko_base::panics::QUIET.with(|w| w.set(true));
     let message = info
         .payload_as_str()
         .unwrap_or("Box<dyn Any> (a panic without a message)");
-    let backtrace = from_the_panic(&std::backtrace::Backtrace::force_capture().to_string());
+    let backtrace = native::panic_backtrace().unwrap_or_else(|| std::backtrace::Backtrace::force_capture().to_string());
+    let backtrace = from_the_panic(&backtrace);
     shared.write(
         CrashKind::Panic,
         message,
         info.location().map(ToString::to_string),
         backtrace,
     );
-    WRITING.with(|w| w.set(false));
+    ponko_base::panics::QUIET.with(|w| w.set(false));
 }
 
 /// A panic's backtrace without the frames of the panic machinery above it
@@ -1053,7 +1197,7 @@ fn from_the_panic(backtrace: &str) -> String {
 }
 
 /// `secs` since 1970 as `YYYY-MM-DD<sep>hh<tsep>mm<tsep>ss` (UTC).
-fn utc(secs: u64, sep: char, tsep: char) -> String {
+pub(crate) fn utc(secs: u64, sep: char, tsep: char) -> String {
     let days = (secs / 86_400) as i64;
     let rest = secs % 86_400;
     let (year, month, day) = civil_from_days(days);
@@ -1086,13 +1230,13 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
 /// `~`, and any other user's home folder (`/Users/<name>`, `/home/<name>`,
 /// `C:\Users\<name>`, from a library's paths in a backtrace) `~` too.
 #[derive(Clone, Default)]
-struct PathScrubber {
+pub(crate) struct PathScrubber {
     /// Folder prefixes and what they become, longest first.
     folders: Vec<(String, &'static str)>,
 }
 
 impl PathScrubber {
-    fn for_game(data: Option<&Path>) -> Self {
+    pub(crate) fn for_game(data: Option<&Path>) -> Self {
         let mut folders = Vec::new();
         if let Some(data) = data {
             folders.push((data.to_path_buf(), "<data>"));
@@ -1128,7 +1272,7 @@ impl PathScrubber {
         Self { folders }
     }
 
-    fn scrub(&self, text: &str) -> String {
+    pub(crate) fn scrub(&self, text: &str) -> String {
         let mut text = text.to_string();
         for (folder, label) in &self.folders {
             if text.contains(folder.as_str()) {

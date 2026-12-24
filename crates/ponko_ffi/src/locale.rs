@@ -78,7 +78,10 @@ impl From<PluralCategory> for PonkoPluralCategory {
 ///
 /// # Safety
 /// `args` readable for `count` arguments (or null with 0), each with valid strings.
-unsafe fn args_from_c<'a>(args: *const PonkoStringArg, count: usize) -> Result<Vec<(&'a str, Arg)>, Failure> {
+pub(crate) unsafe fn args_from_c<'a>(
+    args: *const PonkoStringArg,
+    count: usize,
+) -> Result<Vec<(&'a str, Arg)>, Failure> {
     if count == 0 {
         return Ok(Vec::new());
     }

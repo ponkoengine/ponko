@@ -22,7 +22,7 @@ struct Name(String);
 fn repeated_saves_hold_no_more_memory() {
     let dir = std::env::temp_dir().join(format!("ponko-capture-alloc-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
         ctx.storage.set_save_format(SaveFormat::Binary);
         ctx.world.reflect::<Health>();
         ctx.world.reflect::<Name>();
@@ -33,16 +33,8 @@ fn repeated_saves_hold_no_more_memory() {
         let round = |ctx: &mut Ctx, i: i32| {
             // The game changes a few values between saves.
             ctx.world.query::<&mut Health>().iter().take(100).for_each(|h| h.0 += i);
-            ctx.storage
-                .save_world_in_background(&ctx.world, "single")
-                .unwrap()
-                .wait()
-                .unwrap();
-            ctx.storage
-                .save_world_by_region(&ctx.world, "regions")
-                .unwrap()
-                .wait()
-                .unwrap();
+            ctx.save_world_in_background("single").unwrap().wait().unwrap();
+            ctx.save_world_by_region("regions").unwrap().wait().unwrap();
         };
         for i in 0..3 {
             round(ctx, i);

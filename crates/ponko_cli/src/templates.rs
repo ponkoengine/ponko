@@ -4,6 +4,10 @@
 //! placeholders (`{{project-name}}`, `{{crate_name}}`) and the manifest is
 //! `Cargo.toml.liquid`; [`crate::new`] fills them in the same way. A test
 //! checks that every file of a template folder is listed here.
+//!
+//! The starter kits (`templates/kits`) share files with each other and with
+//! the 2D and 3D templates; `build.rs` puts them together. Only `ponko new`
+//! makes them, so they may have a `{{title}}`, too.
 
 /// Which template.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,13 +24,67 @@ pub enum Kind {
     /// A plugin crate for other people's games: a library with a `Plugin`,
     /// headless tests, the engine without default features.
     Plugin,
+    /// A small finished game to change into another.
+    Kit(Kit),
+}
+
+/// Which starter kit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kit {
+    Platformer,
+    TopDown,
+    Adventure,
+    FirstPerson,
+}
+
+/// (path in the generated project, content) of every file of a template.
+pub type Files = &'static [(&'static str, &'static [u8])];
+
+impl Kit {
+    pub const ALL: [Kit; 4] = [Kit::Platformer, Kit::TopDown, Kit::Adventure, Kit::FirstPerson];
+
+    /// As `--kit` takes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kit::Platformer => "platformer",
+            Kit::TopDown => "top-down",
+            Kit::Adventure => "adventure",
+            Kit::FirstPerson => "first-person",
+        }
+    }
+
+    /// The kit of that name.
+    pub fn named(name: &str) -> Option<Kit> {
+        Kit::ALL.into_iter().find(|kit| kit.name() == name)
+    }
+
+    fn files(self) -> Files {
+        include!(concat!(env!("OUT_DIR"), "/kits.rs"))
+    }
+}
+
+/// A template file's text, or `None` for a picture or a sound.
+pub fn text(content: &[u8]) -> Option<&str> {
+    std::str::from_utf8(content).ok()
 }
 
 impl Kind {
     #[cfg(test)]
-    pub const ALL: [Kind; 5] = [Kind::TwoD, Kind::ThreeD, Kind::Headless, Kind::Server, Kind::Plugin];
+    pub const ALL: [Kind; 5 + Kit::ALL.len()] = {
+        let mut all = [Kind::Plugin; 5 + Kit::ALL.len()];
+        all[0] = Kind::TwoD;
+        all[1] = Kind::ThreeD;
+        all[2] = Kind::Headless;
+        all[3] = Kind::Server;
+        let mut i = 0;
+        while i < Kit::ALL.len() {
+            all[5 + i] = Kind::Kit(Kit::ALL[i]);
+            i += 1;
+        }
+        all
+    };
 
-    /// The template's folder under `templates/`.
+    /// The template's folder under `templates/`, a kit's under `templates/kits`.
     #[cfg(test)]
     pub fn folder(self) -> &'static str {
         match self {
@@ -35,18 +93,36 @@ impl Kind {
             Kind::Headless => "headless",
             Kind::Server => "server",
             Kind::Plugin => "plugin",
+            Kind::Kit(kit) => kit.name(),
         }
     }
 
-    /// (path in the generated project, text) of every file.
-    pub fn files(self) -> &'static [(&'static str, &'static str)] {
+    /// Every file, the manifest first.
+    pub fn files(self) -> Files {
         match self {
             Kind::TwoD => TWO_D,
             Kind::ThreeD => THREE_D,
             Kind::Headless => HEADLESS,
             Kind::Server => SERVER,
             Kind::Plugin => PLUGIN,
+            Kind::Kit(kit) => kit.files(),
         }
+    }
+
+    /// Every file that isn't a picture or a sound.
+    #[cfg(test)]
+    pub fn texts(self) -> impl Iterator<Item = (&'static str, &'static str)> {
+        self.files()
+            .iter()
+            .filter_map(|(name, content)| Some((*name, text(content)?)))
+    }
+
+    /// The text of one file.
+    #[cfg(test)]
+    pub fn text(self, name: &str) -> &'static str {
+        let file = self.texts().find(|(n, _)| *n == name);
+        file.unwrap_or_else(|| panic!("templates/{} has no {name}", self.folder()))
+            .1
     }
 }
 
@@ -57,42 +133,46 @@ macro_rules! template {
         &[
             (
                 "Cargo.toml",
-                include_str!(concat!("../templates/", $dir, "/Cargo.toml.liquid")),
+                include_bytes!(concat!("../templates/", $dir, "/Cargo.toml.liquid")),
             ),
             (
                 ".gitignore",
-                include_str!(concat!("../templates/", $dir, "/.gitignore")),
+                include_bytes!(concat!("../templates/", $dir, "/.gitignore")),
             ),
-            (".mcp.json", include_str!(concat!("../templates/", $dir, "/.mcp.json"))),
+            (".mcp.json", include_bytes!(concat!("../templates/", $dir, "/.mcp.json"))),
             (
                 ".cargo/config.toml",
-                include_str!(concat!("../templates/", $dir, "/.cargo/config.toml")),
+                include_bytes!(concat!("../templates/", $dir, "/.cargo/config.toml")),
             ),
-            ("AGENTS.md", include_str!(concat!("../templates/", $dir, "/AGENTS.md"))),
-            ("CLAUDE.md", include_str!(concat!("../templates/", $dir, "/CLAUDE.md"))),
-            ("README.md", include_str!(concat!("../templates/", $dir, "/README.md"))),
+            ("AGENTS.md", include_bytes!(concat!("../templates/", $dir, "/AGENTS.md"))),
+            ("CLAUDE.md", include_bytes!(concat!("../templates/", $dir, "/CLAUDE.md"))),
+            ("README.md", include_bytes!(concat!("../templates/", $dir, "/README.md"))),
+            (
+                "assets/project.json",
+                include_bytes!(concat!("../templates/", $dir, "/assets/project.json")),
+            ),
             (
                 "assets/settings.json",
-                include_str!(concat!("../templates/", $dir, "/assets/settings.json")),
+                include_bytes!(concat!("../templates/", $dir, "/assets/settings.json")),
             ),
             (
                 "src/lib.rs",
-                include_str!(concat!("../templates/", $dir, "/src/lib.rs")),
+                include_bytes!(concat!("../templates/", $dir, "/src/lib.rs")),
             ),
             (
                 "src/main.rs",
-                include_str!(concat!("../templates/", $dir, "/src/main.rs")),
+                include_bytes!(concat!("../templates/", $dir, "/src/main.rs")),
             ),
-            ($test, include_str!(concat!("../templates/", $dir, "/", $test))),
-            $(($extra, include_str!(concat!("../templates/", $dir, "/", $extra))),)*
+            ($test, include_bytes!(concat!("../templates/", $dir, "/", $test))),
+            $(($extra, include_bytes!(concat!("../templates/", $dir, "/", $extra))),)*
         ]
     };
 }
 
-const TWO_D: &[(&str, &str)] = template!("2d", "tests/game.rs");
-const THREE_D: &[(&str, &str)] = template!("3d", "tests/game.rs");
-const HEADLESS: &[(&str, &str)] = template!("headless", "tests/sim.rs");
-const SERVER: &[(&str, &str)] = template!(
+const TWO_D: Files = template!("2d", "tests/game.rs", "assets/levels/main.json", "assets/input.json");
+const THREE_D: Files = template!("3d", "tests/game.rs", "assets/levels/main.json", "assets/input.json");
+const HEADLESS: Files = template!("headless", "tests/sim.rs");
+const SERVER: Files = template!(
     "server",
     "tests/server.rs",
     "examples/client.rs",
@@ -101,14 +181,18 @@ const SERVER: &[(&str, &str)] = template!(
 );
 
 /// A library, not a game: no `main`, assets or MCP config.
-const PLUGIN: &[(&str, &str)] = &[
-    ("Cargo.toml", include_str!("../templates/plugin/Cargo.toml.liquid")),
-    (".gitignore", include_str!("../templates/plugin/.gitignore")),
-    ("AGENTS.md", include_str!("../templates/plugin/AGENTS.md")),
-    ("CLAUDE.md", include_str!("../templates/plugin/CLAUDE.md")),
-    ("README.md", include_str!("../templates/plugin/README.md")),
-    ("src/lib.rs", include_str!("../templates/plugin/src/lib.rs")),
-    ("tests/plugin.rs", include_str!("../templates/plugin/tests/plugin.rs")),
+const PLUGIN: Files = &[
+    ("Cargo.toml", include_bytes!("../templates/plugin/Cargo.toml.liquid")),
+    (".gitignore", include_bytes!("../templates/plugin/.gitignore")),
+    (
+        ".cargo/config.toml",
+        include_bytes!("../templates/plugin/.cargo/config.toml"),
+    ),
+    ("AGENTS.md", include_bytes!("../templates/plugin/AGENTS.md")),
+    ("CLAUDE.md", include_bytes!("../templates/plugin/CLAUDE.md")),
+    ("README.md", include_bytes!("../templates/plugin/README.md")),
+    ("src/lib.rs", include_bytes!("../templates/plugin/src/lib.rs")),
+    ("tests/plugin.rs", include_bytes!("../templates/plugin/tests/plugin.rs")),
 ];
 
 #[cfg(test)]
@@ -131,6 +215,10 @@ mod tests {
     #[test]
     fn every_file_of_a_template_folder_is_embedded() {
         for kind in Kind::ALL {
+            // `build.rs` lists what is there.
+            if matches!(kind, Kind::Kit(_)) {
+                continue;
+            }
             let base = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("templates")
                 .join(kind.folder());
@@ -163,8 +251,13 @@ mod tests {
     #[test]
     fn templates_use_only_the_placeholders_ponko_new_fills() {
         for kind in Kind::ALL {
-            for (name, text) in kind.files() {
+            for (name, text) in kind.texts() {
                 let rest = text.replace("{{project-name}}", "").replace("{{crate_name}}", "");
+                let rest = if matches!(kind, Kind::Kit(_)) {
+                    rest.replace("{{title}}", "")
+                } else {
+                    rest
+                };
                 assert!(
                     !rest.contains("{{") && !rest.contains("{%"),
                     "templates/{}/{name} has a Liquid tag `ponko new` would leave as it is",
@@ -204,7 +297,7 @@ mod tests {
         // `ponko_cli` is released with the engine, at the same version.
         let wanted = engine_pin(env!("CARGO_PKG_VERSION"));
         for kind in Kind::ALL {
-            let manifest = kind.files()[0].1;
+            let manifest = kind.text("Cargo.toml");
             let line = manifest.lines().find(|l| l.starts_with("ponko = ")).unwrap();
             assert!(
                 line.contains(&format!("version = \"{wanted}\"")),
@@ -217,9 +310,9 @@ mod tests {
     #[test]
     fn no_template_opens_a_window_in_its_tests() {
         for kind in Kind::ALL {
-            for (name, text) in kind.files() {
+            for (name, text) in kind.texts() {
                 if name.starts_with("tests/") {
-                    assert!(text.contains("run_headless("), "{name} runs headless");
+                    assert!(text.contains(".run_headless"), "{name} runs headless");
                     assert!(
                         !text.contains(".run()"),
                         "templates/{}/{name} must not open a window",
@@ -235,12 +328,12 @@ mod tests {
     /// the games that use it.
     #[test]
     fn the_plugin_template_builds_the_engine_without_default_features() {
-        let manifest = Kind::Plugin.files()[0].1;
+        let manifest = Kind::Plugin.text("Cargo.toml");
         let line = manifest.lines().find(|l| l.starts_with("ponko = ")).unwrap();
         assert!(line.contains("default-features = false"), "{line}");
-        let lib = Kind::Plugin.files().iter().find(|(n, _)| *n == "src/lib.rs").unwrap().1;
+        let lib = Kind::Plugin.text("src/lib.rs");
         assert!(lib.contains("impl Plugin for"), "the template is a plugin");
-        for (name, text) in Kind::Plugin.files().iter().filter(|(n, _)| n.ends_with(".rs")) {
+        for (name, text) in Kind::Plugin.texts().filter(|(n, _)| n.ends_with(".rs")) {
             assert!(!text.contains("ponko::__"), "{name} uses only the public API");
         }
     }
@@ -257,9 +350,9 @@ mod tests {
     fn the_engines_outside_plugin_crate_is_this_template() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/plugin-crate");
         let update = std::env::var_os("PONKO_UPDATE_PLUGIN_CRATE").is_some();
-        for (name, text) in Kind::Plugin.files() {
+        for (name, text) in Kind::Plugin.texts() {
             let mut wanted = crate::new::fill(text, "plugin-crate", "plugin_crate");
-            if *name == "Cargo.toml" {
+            if name == "Cargo.toml" {
                 wanted = crate::new::set_engine(&wanted, &crate::new::Engine::Path("../..".into())).unwrap();
                 // A workspace of its own: inside the engine's folder, Cargo
                 // would take it for a member (`"."` is one, and every
@@ -285,11 +378,11 @@ mod tests {
     /// checks the dependency graph this line gives.
     #[test]
     fn the_server_template_builds_the_engine_without_window_gpu_or_audio() {
-        let manifest = Kind::Server.files()[0].1;
+        let manifest = Kind::Server.text("Cargo.toml");
         let line = manifest.lines().find(|l| l.starts_with("ponko = ")).unwrap();
         assert!(line.contains("default-features = false"), "{line}");
         assert!(!line.contains("features = ["), "no engine features: {line}");
-        for (name, text) in Kind::Server.files() {
+        for (name, text) in Kind::Server.texts() {
             assert!(
                 !text.contains(".run()") && !text.contains(".run(|"),
                 "{name} opens no window"
@@ -301,11 +394,12 @@ mod tests {
     /// measured: optimized dependencies with line tables only, syn left
     /// unoptimized, and the linker notes in `.cargo/config.toml`, which set
     /// nothing until a line is uncommented (so a project builds the same on
-    /// every system out of the box).
+    /// every system out of the box). The one line that counts shares the
+    /// built engine between projects.
     #[test]
     fn game_templates_have_the_measured_fast_build_settings() {
-        for kind in [Kind::TwoD, Kind::ThreeD, Kind::Headless, Kind::Server] {
-            let manifest = kind.files()[0].1;
+        for kind in Kind::ALL.into_iter().filter(|kind| *kind != Kind::Plugin) {
+            let manifest = kind.text("Cargo.toml");
             assert!(
                 manifest.contains("[profile.dev.package.\"*\"]\nopt-level = 3\n"),
                 "templates/{}: dependencies optimized",
@@ -321,19 +415,17 @@ mod tests {
                 "templates/{}: syn unoptimized",
                 kind.folder()
             );
-            let config = kind
-                .files()
-                .iter()
-                .find(|(n, _)| *n == ".cargo/config.toml")
-                .unwrap_or_else(|| panic!("templates/{} has no .cargo/config.toml", kind.folder()))
-                .1;
-            for line in config.lines() {
-                assert!(
-                    line.is_empty() || line.starts_with('#'),
-                    "templates/{}/.cargo/config.toml sets `{line}` for every system",
-                    kind.folder()
-                );
-            }
+            let config = kind.text(".cargo/config.toml");
+            let set: Vec<&str> = config
+                .lines()
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .collect();
+            assert_eq!(
+                set,
+                ["[build]", "build-dir = \"{cargo-cache-home}/ponko-build\""],
+                "templates/{}/.cargo/config.toml",
+                kind.folder()
+            );
         }
     }
 
@@ -341,7 +433,7 @@ mod tests {
     #[test]
     fn window_templates_have_the_size_profiles_for_downloads() {
         for kind in [Kind::TwoD, Kind::ThreeD] {
-            let manifest = kind.files()[0].1;
+            let manifest = kind.text("Cargo.toml");
             let dist = "[profile.dist]\ninherits = \"release\"\nlto = \"fat\"\ncodegen-units = 1\nstrip = true\n";
             assert!(manifest.contains(dist), "templates/{}: [profile.dist]", kind.folder());
             let web =
@@ -363,7 +455,7 @@ mod tests {
 
     #[test]
     fn the_server_image_runs_the_package_as_a_non_root_user() {
-        let dockerfile = Kind::Server.files().iter().find(|(n, _)| *n == "Dockerfile").unwrap().1;
+        let dockerfile = Kind::Server.text("Dockerfile");
         assert!(
             dockerfile.contains("ponko package --format folder"),
             "built with ponko package"

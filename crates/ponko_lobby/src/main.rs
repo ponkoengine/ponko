@@ -30,6 +30,19 @@ Settings, from the environment:
                               X-Forwarded-For header is believed, so limits
                               count per browser; empty: none (default)
   LOBBY_MAX_CLIENTS=1024      clients the UDP endpoint takes (1..=1024)
+  LOBBY_RELAY_KIB=256         KiB a second one address may send through the relay,
+                              and twice that at once. A replication host shares it
+                              between its clients; 1024 gives 15 of them their
+                              whole default budget of 64
+  LOBBY_ADDRESS_CONNECTIONS=16
+                              connections one address may hold: players behind the
+                              same router count together
+  LOBBY_ROOM_SIZE=16          members in the largest room (2..=1024)
+  LOBBY_IDLE_SECS=60          close a connection that is in no room and no queue for
+                              this long
+  LOBBY_ROOM_IDLE_MINS=720    close a room after this long without a request or relay
+                              message; players connected directly send none during
+                              a match, so keep it longer than one
   LOBBY_HZ=100                polls per second (each one moves every packet waiting)
   LOBBY_REPORT_SECS=10        how often to log a lobby_report line; 0: never
 
@@ -57,6 +70,15 @@ fn number<T: std::str::FromStr>(name: &str, default: &str) -> Result<T, String> 
     value.parse().map_err(|_| format!("{name}={value} is not a number"))
 }
 
+/// A number of at least `least`.
+fn at_least(name: &str, default: &str, least: u32, why: &str) -> Result<u32, String> {
+    let n: u32 = number(name, default)?;
+    if n < least {
+        return Err(format!("{name}={n} {why}: use at least {least}"));
+    }
+    Ok(n)
+}
+
 fn open() -> Result<(LobbyServer, Option<StunResponder>, u32, Duration), String> {
     let udp = setting("LOBBY_UDP", "0.0.0.0:7700");
     let web = setting("LOBBY_WEB", "");
@@ -66,6 +88,14 @@ fn open() -> Result<(LobbyServer, Option<StunResponder>, u32, Duration), String>
     let max_clients: usize = number("LOBBY_MAX_CLIENTS", "1024")?;
     let hz: u32 = number("LOBBY_HZ", "100")?;
     let report: u64 = number("LOBBY_REPORT_SECS", "10")?;
+    let room_idle = at_least("LOBBY_ROOM_IDLE_MINS", "720", 1, "would close every room at once")?;
+    let idle = at_least("LOBBY_IDLE_SECS", "60", 1, "would close every connection at once")?;
+    let relay_kib = at_least("LOBBY_RELAY_KIB", "256", 16, "is too little for one player")?;
+    let connections = at_least("LOBBY_ADDRESS_CONNECTIONS", "16", 1, "would refuse everyone")?;
+    let room_size = at_least("LOBBY_ROOM_SIZE", "16", 2, "leaves no room for a second player")?;
+    if room_size > 1024 {
+        return Err(format!("LOBBY_ROOM_SIZE={room_size}: a room has at most 1024 members"));
+    }
     if !(1..=1000).contains(&hz) {
         return Err(format!("LOBBY_HZ={hz} is outside 1..=1000"));
     }
@@ -86,6 +116,12 @@ fn open() -> Result<(LobbyServer, Option<StunResponder>, u32, Duration), String>
     let proxy_list: Vec<String> = trusted_proxies.iter().map(ToString::to_string).collect();
     let mut limits = LobbyLimits::default();
     limits.trusted_proxies = trusted_proxies;
+    limits.room_idle_timeout = Duration::from_secs(u64::from(room_idle) * 60);
+    limits.idle_timeout = Duration::from_secs(u64::from(idle));
+    limits.relay_bytes_per_second = f64::from(relay_kib) * 1024.0;
+    limits.relay_burst_bytes = 2.0 * limits.relay_bytes_per_second;
+    limits.connections_per_address = connections;
+    limits.max_room_size = room_size as u16;
     let mut server = LobbyServer::new(limits);
     server.listen(endpoint);
     log(
@@ -97,6 +133,11 @@ fn open() -> Result<(LobbyServer, Option<StunResponder>, u32, Duration), String>
             "stun": stun_addr.map(|a| a.to_string()),
             "trusted_proxies": proxy_list,
             "max_clients": max_clients,
+            "relay_kib": relay_kib,
+            "address_connections": connections,
+            "room_size": room_size,
+            "idle_secs": idle,
+            "room_idle_mins": room_idle,
             "hz": hz,
         }),
     );
@@ -189,5 +230,6 @@ fn main() {
     Game::new("ponko-lobby", 1, 1)
         .fixed_hz(hz)
         .sim_system(tick)
-        .run_server(config, move |ctx| ctx.world.insert_resource(Mutex::new(lobby)));
+        .setup(move |ctx| ctx.world.insert_resource(Mutex::new(lobby)))
+        .run_server(config);
 }

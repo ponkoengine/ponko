@@ -47,13 +47,13 @@ impl BrowserControl {
             || token.len() != 32
             || !token.bytes().all(|b| b.is_ascii_hexdigit())
         {
-            crate::web::log_error("ponko: use the local URL printed by ponko-mcp --web-bridge");
+            ponko_base::log::error("ponko: use the local URL printed by ponko-mcp --web-bridge");
             return None;
         }
         let socket = match WebSocket::new(address) {
             Ok(socket) => socket,
             Err(_) => {
-                crate::web::log_error("ponko: could not open the browser control socket");
+                ponko_base::log::error("ponko: could not open the browser control socket");
                 return None;
             }
         };
@@ -159,6 +159,7 @@ fn available(method: &str) -> bool {
             | "entities.list"
             | "entities.stats"
             | "entity.get"
+            | "entity.why_not_visible"
             | "resources.list"
             | "resource.get"
             | "systems.timings"

@@ -7,6 +7,7 @@ use super::{LodGroup, LodShadow, Mesh, Model, ShadowMesh};
 use crate::streaming::ResidencyKind;
 use ponko_ecs::World;
 
+/// # Loading meshes within a budget
 impl crate::gfx::Graphics {
     /// The mesh in file `path`, loaded now if it isn't resident, under the
     /// [mesh budget](Self::set_residency_budget). Ask for it each tick or
@@ -33,7 +34,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.gfx.set_residency_budget(ponko::streaming::ResidencyKind::Mesh, Some(256 << 20));
     ///     let house = ctx.gfx.resident_mesh("models/house.glb");
     ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(house))); // kept while shown
@@ -95,7 +96,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let hat = ctx.gfx.try_resident_mesh("models/hat.glb");
     ///     assert_eq!(hat.unwrap_err().kind(), ErrorKind::NotFound);
     ///     assert!(!ctx.gfx.is_resident(ponko::streaming::ResidencyKind::Mesh, "models/hat.glb"));
@@ -115,9 +116,9 @@ impl crate::gfx::Graphics {
         // game already holds it from `load_mesh`.
         self.residency.set_mut(ResidencyKind::Mesh).forget(path);
         // Already in the load cache: the game holds it from `load_mesh`.
-        let cached = self.assets3d.loaded.len();
+        let cached = self.files3d.loaded.len();
         let (mesh, file) = self.load_reserved(path, |gfx| gfx.load_mesh_from(path))?;
-        let shared = self.assets3d.loaded.len() == cached;
+        let shared = self.files3d.loaded.len() == cached;
         self.add_resident_mesh(path, mesh, file, shared);
         Ok(mesh)
     }
@@ -167,7 +168,7 @@ impl crate::gfx::Graphics {
         for (name, entry) in evicted {
             let mesh = Mesh { id: entry.handle };
             // Freed elsewhere since: its id may be another mesh's now.
-            if self.assets3d.loaded.get(&entry.file) == Some(&mesh) {
+            if self.files3d.loaded.get(&entry.file) == Some(&mesh) {
                 self.free(mesh);
                 // Keep the id for this name: a handle the game kept reads
                 // as not live (models showing it draw nothing) until the
@@ -184,15 +185,15 @@ impl crate::gfx::Graphics {
     fn shown_meshes(&mut self, world: &mut World) -> HashSet<u32> {
         let mut ids = std::mem::take(&mut self.residency.shown);
         ids.clear();
-        world.query::<&Model>().for_each(|m| {
+        world.query::<&Model>().include_disabled().for_each(|m| {
             ids.insert(m.mesh.id);
         });
-        world.query::<&ShadowMesh>().for_each(|s| {
+        world.query::<&ShadowMesh>().include_disabled().for_each(|s| {
             if let Some(m) = s.0 {
                 ids.insert(m.id);
             }
         });
-        world.query::<&LodGroup>().for_each(|g| {
+        world.query::<&LodGroup>().include_disabled().for_each(|g| {
             for level in &g.levels {
                 let casters = match &level.shadow {
                     LodShadow::Casters(c) => c.as_slice(),
@@ -256,6 +257,6 @@ impl crate::gfx::Graphics {
     pub(crate) fn live_resident_mesh(&self, path: &str) -> Option<Mesh> {
         let entry = self.residency.set(ResidencyKind::Mesh).get(path)?;
         let mesh = Mesh { id: entry.handle };
-        (self.assets3d.loaded.get(&entry.file) == Some(&mesh)).then_some(mesh)
+        (self.files3d.loaded.get(&entry.file) == Some(&mesh)).then_some(mesh)
     }
 }

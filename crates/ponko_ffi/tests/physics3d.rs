@@ -1,8 +1,10 @@
 //! 3D physics from C: body, collider, velocity and character components,
 //! collision meshes, the game setting, queries and impulses.
 #![cfg(feature = "physics3d")]
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::query_filter;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
@@ -105,16 +107,15 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         }
         // Bodies exist after the first step.
         let (mut found, mut hit) = (false, PonkoHit3D::default());
-        let mut filter = ponko_query_filter3d();
-        filter.exclude = true;
-        filter.exclude_entity = ids.ball;
+        let mut filter = query_filter();
+        filter.exclude = PonkoExcluded::one(ids.ball);
         assert_eq!(
-            ponko_ctx_cast_ray3d(
+            ponko_ctx_cast_ray3d_ex(
                 ctx,
                 v3(0.0, 10.0, 0.0),
                 v3(0.0, -1.0, 0.0),
                 100.0,
-                filter,
+                &filter,
                 &mut found,
                 &mut hit
             ),
@@ -123,12 +124,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         ids.hit = found.then_some(hit);
         let mut buf = [PonkoHit3D::default(); 1];
         assert_eq!(
-            ponko_ctx_cast_ray3d_all(
+            ponko_ctx_cast_ray3d_all_ex(
                 ctx,
                 v3(0.0, 10.0, 0.0),
                 v3(0.0, -1.0, 0.0),
                 100.0,
-                ponko_query_filter3d(),
+                &query_filter(),
                 buf.as_mut_ptr(),
                 1,
                 &mut ids.all_hits
@@ -137,13 +138,13 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         );
         let mut found_s = false;
         assert_eq!(
-            ponko_ctx_cast_sphere3d(
+            ponko_ctx_cast_sphere3d_ex(
                 ctx,
                 v3(0.0, 10.0, 0.0),
                 0.25,
                 v3(0.0, -1.0, 0.0),
                 100.0,
-                filter,
+                &filter,
                 &mut found_s,
                 &mut hit
             ),
@@ -153,11 +154,11 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         let mut near = [PonkoEntity::default(); 4];
         let mut n = 0;
         assert_eq!(
-            ponko_ctx_overlap_sphere3d(
+            ponko_ctx_overlap_sphere3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
                 0.5,
-                ponko_query_filter3d(),
+                &query_filter(),
                 near.as_mut_ptr(),
                 4,
                 &mut n
@@ -240,7 +241,7 @@ fn components_round_trip_and_are_checked() {
         let mut body = ponko_rigid_body3d(PONKO_BODY_KINEMATIC as u32);
         body.linear_damping = 0.5;
         body.ccd = true;
-        let mut capsule = ponko_collider3d_capsule(1.2, 0.3);
+        let mut capsule = ponko_collider3d_capsule(1.8, 0.3);
         capsule.offset = v3(0.0, 0.9, 0.0);
         capsule.restitution = 0.25;
         capsule.sensor = true;
@@ -405,17 +406,32 @@ unsafe extern "C" fn mouse(ctx: *mut PonkoCtx, _: *mut c_void) {
         let mut motion = PonkoVec2 { x: 1.0, y: 1.0 };
         assert_eq!(ponko_ctx_mouse_motion(ctx, &mut motion), PONKO_OK);
         assert_eq!((motion.x, motion.y), (0.0, 0.0), "no mouse in a headless run");
-        let mut locked = true;
-        assert_eq!(ponko_ctx_cursor_locked(ctx, &mut locked), PONKO_OK);
-        assert!(!locked);
-        assert_eq!(ponko_ctx_set_cursor_locked(ctx, true), PONKO_OK);
-        assert_eq!(ponko_ctx_cursor_locked(ctx, &mut locked), PONKO_OK);
-        assert!(locked);
+        let mut captured = true;
+        assert_eq!(ponko_ctx_mouse_captured(ctx, &mut captured), PONKO_OK);
+        assert!(!captured);
+        assert_eq!(ponko_ctx_capture_mouse(ctx, true), PONKO_OK);
+        assert_eq!(ponko_ctx_mouse_captured(ctx, &mut captured), PONKO_OK);
+        assert!(captured);
+        // The mouse to the right, turned twice as fast by the player's setting.
+        assert_eq!(
+            ponko_ctx_feed_mouse_motion(ctx, PonkoVec2 { x: 100.0, y: 0.0 }),
+            PONKO_OK
+        );
+        let mut look: PonkoLookSettings = std::mem::zeroed();
+        assert_eq!(ponko_ctx_look_settings(ctx, &mut look), PONKO_OK);
+        look.mouse = 2.0;
+        assert_eq!(ponko_ctx_set_look_settings(ctx, look), PONKO_OK);
+        let mut eyes: PonkoFirstPersonCamera = std::mem::zeroed();
+        eyes.struct_size = size_of::<PonkoFirstPersonCamera>() as u32;
+        eyes.version = PONKO_FIRST_PERSON_CAMERA_VERSION;
+        assert_eq!(ponko_first_person_camera_defaults(&mut eyes), PONKO_OK);
+        assert_eq!(ponko_first_person_camera_look_input(&mut eyes, ctx), PONKO_OK);
+        assert!((eyes.yaw + 0.5).abs() < 1e-5, "{}", eyes.yaw);
     }
 }
 
 #[test]
-fn mouse_motion_and_cursor_lock_work_headless() {
+fn looking_around_with_the_mouse_works_headless() {
     unsafe {
         let g = ponko_game_new(c"mouse".as_ptr(), 1, 1);
         let mut world = null_mut();

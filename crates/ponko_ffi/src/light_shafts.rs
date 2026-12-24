@@ -1,7 +1,7 @@
 //! Where the light shafts are marched (Rust `Sky::light_shaft_mode`): in
 //! every material, the default, or in a pass of their own at half or a
-//! quarter of the resolution. `PonkoSky` is frozen in ABI 2, so the mode
-//! has calls of its own beside `ponko_ctx_set_sky`.
+//! quarter of the resolution. The mode has calls of its own beside
+//! `ponko_ctx_set_sky`.
 use ponko::render::LightShaftMode;
 
 use crate::ctx::{ctx_access, out};

@@ -2,17 +2,20 @@
 //! registered as a sim system), path following without crowd avoidance, and
 //! the cost of rebuilding one carved tile, and of loading a baked navmesh from
 //! its file instead of baking it.
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
 use ponko::d3::NavAgent as NavAgent3D;
 use ponko::d3::NavMesh as NavMesh3D;
 use ponko::d3::NavObstacle;
 use ponko::d3::Transform as Transform3D;
 use ponko::nav::NavBakeSettings;
 use ponko::nav::NavSource;
-use ponko::prelude::{Game, vec3};
+use ponko::prelude::{Ctx, Game, vec3};
 use ponko::render::MeshData;
 use ponko::systems::step_navmesh3d;
 
-use crate::Bench;
+use crate::{Bench, report};
 
 pub const TICKS: u64 = 250;
 
@@ -25,7 +28,7 @@ pub fn run(b: &mut Bench) {
             |_| {
                 let world = Game::new("bench", 1, 1)
                     .sim_system(step_navmesh3d)
-                    .run_headless(TICKS, |ctx| {
+                    .run_headless_with(TICKS, |ctx| {
                         let source = NavSource::from_mesh(&MeshData::plane(100.0), Transform3D::default());
                         let nav = NavMesh3D::bake(&[source], NavBakeSettings::default()).expect("bake");
                         ctx.world.insert_resource(nav);
@@ -35,6 +38,7 @@ pub fn run(b: &mut Bench) {
                             let at = vec3(x * 0.8 - 40.0, 0.0, z * 0.8 - 40.0);
                             let agent = NavAgent3D {
                                 destination: Some(vec3(-at.x, 0.0, -at.z)),
+                                avoidance: false,
                                 ..Default::default()
                             };
                             ctx.world.spawn((Transform3D::at(at), agent));
@@ -43,6 +47,71 @@ pub fn run(b: &mut Bench) {
                 std::hint::black_box(world);
             },
         );
+    }
+}
+
+/// 200 agents crossing a 100 m square of pillars while one obstacle moves
+/// each tick in a corner none of them goes to: what a tick costs, for the
+/// path followers and for the crowd, and the same with the obstacle still.
+pub fn moving_obstacle(b: &mut Bench) {
+    const AGENTS: usize = 200;
+    let mut sources = vec![NavSource::from_mesh(&MeshData::plane(100.0), Transform3D::default())];
+    for i in 0..100 {
+        let at = vec3((i % 10) as f32 * 9.0 - 40.5, 1.0, (i / 10) as f32 * 9.0 - 40.5);
+        sources.push(NavSource::from_mesh(&MeshData::cube(2.0), Transform3D::at(at)));
+    }
+    for (name, avoidance, moves) in [
+        ("nav3d/200-agents-still-obstacle", false, false),
+        ("nav3d/200-agents-moving-obstacle", false, true),
+        ("nav3d/200-crowd-still-obstacle", true, false),
+        ("nav3d/200-crowd-moving-obstacle", true, true),
+    ] {
+        if b.skips(name) {
+            continue;
+        }
+        const WARMUP: u64 = 60;
+        const RUNS: u64 = 600;
+        // The step needs a simulation `Ctx`, so the ticks are timed from inside the game.
+        let times = Arc::new(Mutex::new(Vec::with_capacity(RUNS as usize)));
+        let out = times.clone();
+        let sources = &sources;
+        Game::new("bench", 1, 1)
+            .fixed_hz(60)
+            .sim_system(move |ctx: &mut Ctx| {
+                let tick = ctx.time.sim_tick();
+                if moves {
+                    let z = 40.0 + 6.0 * (tick as f32 * 0.05).sin();
+                    ctx.world.query::<&mut NavObstacle>().for_each(|o| o.center.z = z);
+                }
+                let t = Instant::now();
+                step_navmesh3d(ctx);
+                if tick >= WARMUP {
+                    out.lock().expect("one thread").push(t.elapsed());
+                }
+            })
+            .run_headless_with(WARMUP + RUNS, |ctx| {
+                let nav = NavMesh3D::bake(sources, NavBakeSettings::default()).expect("bake");
+                ctx.world.insert_resource(nav);
+                ctx.world
+                    .spawn((NavObstacle::cuboid(vec3(48.0, 0.5, 40.0), vec3(1.0, 1.0, 1.0)),));
+                for i in 0..AGENTS {
+                    let (x, z) = ((i % 10) as f32, (i / 10) as f32);
+                    let at = vec3(-46.0 + x * 0.9, 0.0, z * 3.0 - 45.0);
+                    let agent = NavAgent3D {
+                        destination: Some(vec3(at.x + 80.0, 0.0, -at.z * 0.5 - 10.0)),
+                        avoidance,
+                        ..Default::default()
+                    };
+                    ctx.world.spawn((Transform3D::at(at), agent));
+                }
+            });
+        let mut times = times.lock().expect("one thread");
+        b.report(report::Record::new(
+            name,
+            report::Kind::Steady,
+            WARMUP as usize,
+            &mut times,
+        ));
     }
 }
 
@@ -67,7 +136,10 @@ fn ground(bumps: bool) -> NavSource {
             triangles.extend([[a, b, c], [c, b, d]]);
         }
     }
-    NavSource { triangles }
+    NavSource {
+        triangles,
+        ..Default::default()
+    }
 }
 
 /// One carved layer rebuild per run: a turned box moves between two places
@@ -81,7 +153,7 @@ pub fn carve(b: &mut Bench) {
             || {
                 let settings = NavBakeSettings::default().with_carving(true);
                 let nav = NavMesh3D::bake(&[ground(bumps)], settings).expect("bake");
-                let mut obstacle = NavObstacle::new(vec3(-2.0, 1.0, -2.0), vec3(0.6, 1.0, 0.3));
+                let mut obstacle = NavObstacle::cuboid(vec3(-2.0, 1.0, -2.0), vec3(1.2, 2.0, 0.6));
                 obstacle.yaw = 0.5;
                 obstacle.carve = true;
                 (nav, obstacle, false)

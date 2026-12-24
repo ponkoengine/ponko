@@ -10,24 +10,13 @@ use web_time::Instant;
 
 use ponko_ecs::World;
 
-use super::{ConfiguredGame, Game, SetupResult, connect_hotpatch, end_timings, forget_seen_removals, run_setups};
+use super::{Game, connect_hotpatch, end_timings, forget_seen_removals, run_setups};
 use crate::ctx::Ctx;
 use crate::server::{self, LogLevel, ServerConfig, ServerStatus, StopReason, TickStats, signals};
 use crate::time::{Clock, FrameTiming};
 
 /// How long a paused server (control endpoint) waits for tools per pass.
 const PAUSED_WAIT: Duration = Duration::from_millis(50);
-
-impl ConfiguredGame {
-    /// Runs as a dedicated server with the stored setup callbacks:
-    /// [`Game::run_server`].
-    ///
-    /// # Panics
-    /// As [`Game::run_server`].
-    pub fn run_server(self, config: ServerConfig) -> World {
-        self.game.run_server(config, |_| {})
-    }
-}
 
 impl Game {
     /// Runs as a dedicated server: headless (no window, GPU or sound, as
@@ -61,7 +50,7 @@ impl Game {
     ///
     /// let world = Game::new("server", 1, 1)
     ///     .fixed_hz(100)
-    ///     .run_server(ServerConfig::new().max_ticks(10).signals(false), |_| {});
+    ///     .run_server(ServerConfig::new().max_ticks(10).signals(false));
     /// let status = world.resource::<ServerStatus>();
     /// assert_eq!((status.tick, status.stopping), (10, Some(StopReason::MaxTicks)));
     /// ```
@@ -69,15 +58,11 @@ impl Game {
     /// # Panics
     /// If a stored setup callback or plugin fails, or a system panics.
     #[track_caller]
-    pub fn run_server<S, U>(mut self, config: ServerConfig, setup: S) -> World
-    where
-        S: FnOnce(&mut Ctx) -> U,
-        U: SetupResult,
-    {
+    pub fn run_server(mut self, config: ServerConfig) -> World {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(ticks) = super::smoke_ticks(std::env::var(super::ENV_SMOKE).ok().as_deref()) {
-            let world = self.smoke_server(ticks, setup);
-            eprintln!("ponko: smoke run passed: {ticks} ticks, {} entities", world.len());
+            let world = self.smoke_server(ticks);
+            ponko_base::say!(Info, "smoke run passed: {ticks} ticks, {} entities", world.len());
             return world;
         }
 
@@ -90,17 +75,17 @@ impl Game {
         let fixed_dt = Clock::new(hz).fixed_dt();
         let tick_len = Duration::from_secs_f64(fixed_dt);
         let mut ctx = self.build_ctx(true);
+        ctx.net.set_dedicated(true);
         let control = self.start_control(&mut ctx, true);
         ctx.world.insert_resource(ServerStatus {
             target_hz: hz,
             ..ServerStatus::default()
         });
+        ctx.start_settings(self.player_part.take(), self.own_folder());
         ctx.set_in_setup(true);
-        run_setups(std::mem::take(&mut self.setups), &mut ctx).or_panic();
-        let frame_fn = setup(&mut ctx).into_frame_fn();
-        match frame_fn {
-            Some(f) if self.headless_frames => self.add_setup_closure(f),
-            other => drop(other),
+        let frame_fns = run_setups(std::mem::take(&mut self.setups), &mut ctx).or_panic();
+        if self.headless_frames {
+            frame_fns.into_iter().for_each(|f| self.add_setup_closure(f));
         }
         ctx.set_in_setup(false);
         ctx.apply_commands();
@@ -133,6 +118,7 @@ impl Game {
             seconds: fixed_dt,
             fixed_steps: 1,
             alpha: 0.0,
+            game: fixed_dt,
         };
         let reports = !config.report_every.is_zero();
         let expected = (config.report_every.as_secs_f64() * f64::from(hz)).ceil() as usize + 1;
@@ -143,6 +129,7 @@ impl Game {
         let mut ran: u64 = 0;
         let mut stopping: Option<(StopReason, Instant)> = None;
         let mut signals_at_stop = 0;
+        let mut network = NetworkLog::default();
         self.begin_timings(&mut ctx);
 
         let reason = loop {
@@ -179,13 +166,17 @@ impl Game {
 
             // Wait for the tick's time; tools and packets are served first.
             let now = ctx.time.elapsed();
-            ctx.net.begin_frame(now);
+            ctx.net
+                .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
+            ctx.enter_shared_level();
+            ctx.dress_replicas();
+            network.watch(&ctx.net);
             if let Some(control) = &control {
                 control.poll(&mut ctx);
                 if ctx.quit_requested() {
                     break stopping.map_or(StopReason::Quit, |(r, _)| r);
                 }
-                if ctx.time.is_paused() && !ctx.take_one_step() {
+                if ctx.time.paused_by_hand() && !ctx.take_one_step() {
                     control.wait(&mut ctx, PAUSED_WAIT);
                     next_tick = Instant::now();
                     continue;
@@ -202,7 +193,11 @@ impl Game {
                 std::thread::sleep(next_tick - now);
                 // Packets that came in while sleeping reach this tick.
                 let now = ctx.time.elapsed();
-                ctx.net.begin_frame(now);
+                ctx.net
+                    .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
+                ctx.enter_shared_level();
+                ctx.dress_replicas();
+                network.watch(&ctx.net);
             }
 
             let tick_start = Instant::now();
@@ -279,11 +274,7 @@ impl Game {
     /// [`ServerStatus`] the systems can read (and its tick counted), but no
     /// pacing, signals or logs.
     #[cfg(not(target_arch = "wasm32"))]
-    fn smoke_server<S, U>(mut self, ticks: u64, setup: S) -> World
-    where
-        S: FnOnce(&mut Ctx) -> U,
-        U: SetupResult,
-    {
+    fn smoke_server(mut self, ticks: u64) -> World {
         let hz = self.fixed_hz;
         self.setups.insert(
             0,
@@ -292,17 +283,41 @@ impl Game {
                     target_hz: hz,
                     ..ServerStatus::default()
                 });
-                Ok(())
+                Ok(None)
             }),
         );
         self.sim_system(|ctx: &mut Ctx| ctx.world.resource_mut::<ServerStatus>().tick += 1)
-            .run_headless(ticks, setup)
+            .run_headless(ticks)
+    }
+}
+
+/// Logs the errors of the server's message endpoint, which show only in
+/// `ctx.net` otherwise: each once, and again if it is still there or back
+/// ten seconds later.
+#[derive(Default)]
+struct NetworkLog {
+    last: Option<(String, Instant)>,
+}
+
+impl NetworkLog {
+    fn watch(&mut self, net: &crate::net::Networking) {
+        let Some(error) = net.message_error() else {
+            return;
+        };
+        let error = error.to_string();
+        if let Some((last, at)) = &self.last
+            && *last == error
+            && at.elapsed() < Duration::from_secs(10)
+        {
+            return;
+        }
+        server::log(LogLevel::Warn, "message_error", json!({ "error": error }));
+        self.last = Some((error, Instant::now()));
     }
 }
 
 fn finish_report(stats: &mut TickStats, ctx: &Ctx, window: Duration, hz: u32) -> server::TickReport {
-    let peers = ctx.net.messages.as_ref().map(|m| m.connected_peers());
-    stats.finish(window, hz, ctx.world.len(), peers)
+    stats.finish(window, hz, ctx.world.len(), ctx.net.messages.as_ref())
 }
 
 #[cfg(test)]
@@ -317,7 +332,7 @@ mod tests {
                 // What a server's systems do; must not panic in a smoke run.
                 let _ = ctx.world.resource::<ServerStatus>().stopping;
             })
-            .smoke_server(12, |_| {});
+            .smoke_server(12);
         let status = world.resource::<ServerStatus>();
         assert_eq!((status.tick, status.target_hz, status.stopping), (12, 20, None));
     }

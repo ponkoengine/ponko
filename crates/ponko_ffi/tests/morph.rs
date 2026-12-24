@@ -1,7 +1,9 @@
 //! Morph targets from C: shapes named on mesh data, weights on entities,
 //! finding a target by name.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::create_material;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
@@ -70,7 +72,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             b: 1.0,
             a: 1.0,
         });
-        assert_eq!(ponko_ctx_create_material(ctx, &desc, &mut material), PONKO_OK);
+        assert_eq!(create_material(ctx, &desc, &mut material), PONKO_OK);
         assert_eq!(ponko_ctx_create_mesh(ctx, d, material, &mut ids.mesh), PONKO_OK);
         ponko_mesh_data_free(d);
 

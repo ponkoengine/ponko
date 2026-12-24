@@ -4,6 +4,7 @@
 // are left alone. The material's values:
 // custom[0]: absorption per metre (rgb), the rest level
 // custom[1]: the water's own colour (linear rgb), caustics strength
+// custom[2].x: the time the waves are drawn at
 
 // Bright, wandering lines of focused sunlight on what lies under water.
 fn water_caustics(xz: vec2<f32>, t: f32) -> f32 {
@@ -28,7 +29,7 @@ fn effect(p: Pixel) -> vec3<f32> {
     // The waves are fixed to the ground (camera-relative rendering draws
     // from `ponko_render_origin()`).
     let ground = ponko_render_origin().xz;
-    let surface_here = level + water_height(start.xz + ground, t);
+    let surface_here = level + water_height(start.xz + ground, material.custom[2].x);
     if start.y >= surface_here {
         return p.color;
     }

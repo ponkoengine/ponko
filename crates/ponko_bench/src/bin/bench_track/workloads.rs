@@ -228,7 +228,7 @@ fn sim_tick(iterations: usize, measured: bool) {
             ctx.world.query::<&Pos>().for_each(|p| far += u32::from(p.y > 100.0));
             black_box(far);
         })
-        .run_headless(ticks as u64, |ctx: &mut Ctx| {
+        .run_headless_with(ticks as u64, |ctx: &mut Ctx| {
             for i in 0..N {
                 ctx.world.spawn((
                     Pos {

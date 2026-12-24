@@ -48,12 +48,13 @@ cargo test --test shard_grove --features navmesh,physics3d   # 19 headless tests
 plugins gathered by `ShardGrove`, so the tests build the same game without a
 window:
 
-1. `Controls`: a frame system turns actions into an `Intent` resource, and
-   another turns clicks on the menus' buttons into a `Menu` choice on it.
+1. `Controls`: the actions by name, and the keys, buttons and on-screen
+   controls bound to them.
 2. `Rules`: one sim system is the whole game (moving the warden, the pulse,
    hits, shards, shrines, the gate, the menus' effects). A second moves the
    crawlers on the navigation mesh while the game is played. They read only
-   the `Intent` and the world, so a test writes the `Intent` itself.
+   the actions, the menus' `Menu` events and the world, so a test plays with
+   the same input.
 3. `Presentation`: the camera behind the warden, the shards' spin, the
    gate's glow, the crawlers' hum. None of it changes the game.
 4. `Screens`: the title, pause, settings and end menus and the HUD, built
@@ -83,10 +84,13 @@ shrines and the gate, so a level edit that walls something off fails a test.
 
 ## Characters and their state machines
 
-The warden and the crawler are skinned glTF characters
-([Skinned meshes](3d.md#skinned-meshes)): `load_mesh` draws them, `load_skeleton`
-gives each a skeleton to pose, and `load_clip` reads their clips by name.
-The clips are the states of an `AnimationGraph`
+The warden and the crawler are skinned glTF characters. A crawler has three
+clips and needs no more than `load_character` and one `play` per tick with
+what it should look like
+([A character and its clips](3d.md#a-character-and-its-clips)). The warden
+shows the longer way, for a hero whose moves lead into each other:
+`load_mesh` draws it, `load_skeleton` gives it a skeleton to pose, and
+`load_clip` reads its clips. They are the states of an `AnimationGraph`
 ([Animation state machines](3d.md#animation-state-machines)); the rules only set its
 parameters, and the transitions pick the clip:
 
@@ -94,10 +98,8 @@ parameters, and the transitions pick the clip:
 {{#include ../../examples/shard_grove/game.rs:warden_graph}}
 ```
 
-Each warden and crawler gets its own `Animator` (sharing the graph through
-an `Arc`) and a clone of the skeleton; the engine advances the animators in
-the frame's animation step. A crawler's graph has idle, crawl and stunned,
-switched by two booleans. A glTF file's skeleton holds every node of the
+The warden gets an `Animator` with the graph and a clone of the skeleton;
+the engine advances all animators in the frame's animation step. A glTF file's skeleton holds every node of the
 file: the warden's 86 joints are its armature's bones and the nodes of its
 four meshes. The warden plays its pulse clip at twice its speed
 (`AnimationState::speed`), so the gesture is as quick as the pulse.
@@ -118,7 +120,7 @@ The crawlers are `NavAgent`s. Each walks between two points of its route
 until the warden comes within 8 m, then chases (re-planning only when the
 warden has moved half a metre), and gives up beyond 12 m. A stunned crawler
 stops. On every menu the rules hold the 3D physics step with
-`ctx.physics3d.set_paused`, so the warden stays where it is and keeps its
+`ctx.physics3d.pause()`, so the warden stays where it is and keeps its
 velocity for when play resumes
 ([Pausing only 3D physics](sim-clock.md#pausing-only-3d-physics)). The
 navigation step runs only while the game is played, so the crawlers hold
@@ -152,10 +154,9 @@ counting the shards and saying when the gate is open.
 
 ## Quality presets and settings
 
-The settings menu cycles through the four `GraphicsQuality` presets
+The settings menu cycles through "Auto", the five `GraphicsQuality` presets
 ([Graphics quality](3d.md#graphics-quality)) and the volume, and keeps both in
-`settings.json`. Until the player picks a preset, the game asks for the one
-recommended for the GPU, `Low` on the web:
+`settings.json`. "Auto" is what the engine finds the GPU can draw:
 
 ```rust
 {{#include ../../examples/shard_grove/game.rs:settings}}
@@ -174,7 +175,8 @@ the best time and the wins in `records.json`.
 ## Tests without a window
 
 `tests/shard_grove.rs` includes the game's module and plays it with a script
-that writes the `Intent` before the rules run:
+that uses the controls and picks menu entries (`Menu` events) before the
+rules run:
 
 ```rust
 {{#include ../../tests/shard_grove.rs:script}}
@@ -197,8 +199,7 @@ walk too, and pulses when a crawler comes close. A whole game takes it about
 
 ## Packaging and the smoke test
 
-The root `Cargo.toml` describes the package in
-`[package.metadata.ponko.examples.shard_grove]`: its name, id, the
+`assets/shard_grove/project.json` describes the package: its title, id, the
 `assets/shard_grove` folder, the licenses, `CONTENT-NOTICES.txt` and a readme
 for players. `ponko package --example shard_grove --features
 navmesh,physics3d` builds it, runs its own smoke run and archives it.
@@ -266,7 +267,7 @@ What the game found missing or awkward, and what is not covered yet:
 
 | Gap | Status |
 |---|---|
-| 3D physics had no pause like the 2D `ctx.physics.set_paused`; the game held the warden's velocity at zero on menus. | Fixed by `ctx.physics3d.set_paused` (#452) |
+| 3D physics had no pause like the 2D `ctx.physics.pause()`; the game held the warden's velocity at zero on menus. | Fixed by `ctx.physics3d.pause()` (#452) |
 | `NavAgent` had private fields, so it couldn't be built with `..Default::default()`; the game set fields on a default. | Fixed: its progress moved into `NavAgent::state`, so it builds with struct-update syntax (#453) |
 | A frame-rate performance baseline per GPU tier (`PONKO_BENCH`) needs runs on real GPUs with a window. | Desktop tier recorded on Windows (DirectX 12 and Vulkan) and on macOS (Metal, Apple M4 Max) ([Performance baseline](#performance-baseline)); the other tiers need a person ([the sheet](../../scripts/checklists/shard-grove.md), #454) |
 | Opened once in a WebGPU browser and in a window on each OS. | The web build is played headless in Chromium on WebGPU and WebGL2 by the list of checks (`web-examples`: its keys and the whole walk-through, [The web build](#the-web-build)). The packaged game's walk-through in a window is a step of `package-smoke` (windowed; passed on macOS, Metal, 3072 frames drawn). Opened in a visible Chromium-based browser on macOS (Chrome 152, Apple M4 Max) with `?smoke=walkthrough`: `ponko: drawing with WebGPU`, no fallback or error, the level, the characters and the sun's shadows drawn, the walk-through finished (6 shards, a save, a load, the win) and its records still there after a reload (agent run, 2026-12-09). Open: a person playing it by hand in a browser (with sound) and in a window on each OS ([the sheet](../../scripts/checklists/shard-grove.md), #454) |

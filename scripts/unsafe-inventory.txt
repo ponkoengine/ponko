@@ -18,33 +18,40 @@
 # ---- The engine --------------------------------------------------------------
 
 # The allocator that counts allocations for profiling.
-src/alloc_count.rs | impl GlobalAlloc for CountingAllocator | src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
-src/alloc_count.rs | CountingAllocator::alloc | src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
-src/alloc_count.rs | CountingAllocator::alloc_zeroed | src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
-src/alloc_count.rs | CountingAllocator::dealloc | src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
-src/alloc_count.rs | CountingAllocator::realloc | src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
+crates/ponko_base/src/alloc_count.rs | impl GlobalAlloc for CountingAllocator | crates/ponko_base/src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
+crates/ponko_base/src/alloc_count.rs | CountingAllocator::alloc | crates/ponko_base/src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
+crates/ponko_base/src/alloc_count.rs | CountingAllocator::alloc_zeroed | crates/ponko_base/src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
+crates/ponko_base/src/alloc_count.rs | CountingAllocator::dealloc | crates/ponko_base/src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
+crates/ponko_base/src/alloc_count.rs | CountingAllocator::realloc | crates/ponko_base/src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
 
 # Sprites written into the draw list from many threads.
 src/ctx.rs | Ctx::draw_world_sprites | src/ctx.rs::many_sprites_are_queued_once_each_from_many_threads | miri
 src/ctx.rs | Ctx::draw_styled_sprites | src/ctx.rs::many_sprites_are_queued_once_each_from_many_threads | miri
-src/render/batch.rs | DrawList::extend | src/render/batch.rs::extend_fills_from_many_threads | miri
-src/render/batch.rs | Slots::write | src/render/batch.rs::extend_fills_from_many_threads | miri
-src/render/batch.rs | Slots::write_styled | src/render/batch.rs::styled_writes_from_many_threads_keep_their_looks | miri
-src/render/batch.rs | impl Send for Slots | src/render/batch.rs::extend_fills_from_many_threads | miri
-src/render/batch.rs | impl Sync for Slots | src/render/batch.rs::extend_fills_from_many_threads | miri
+crates/ponko_render/src/render/batch.rs | DrawList::close_gaps | crates/ponko_render/src/render/batch.rs::slots_left_out_leave_no_gap_and_take_their_entities_along | miri
+crates/ponko_render/src/render/batch.rs | DrawList::extend | crates/ponko_render/src/render/batch.rs::extend_fills_from_many_threads | miri
+crates/ponko_render/src/render/batch.rs | Slots::leave_out | crates/ponko_render/src/render/batch.rs::slots_left_out_leave_no_gap_and_take_their_entities_along | miri
+crates/ponko_render/src/render/batch.rs | Slots::write | crates/ponko_render/src/render/batch.rs::extend_fills_from_many_threads | miri
+crates/ponko_render/src/render/batch.rs | Slots::write_styled | crates/ponko_render/src/render/batch.rs::styled_writes_from_many_threads_keep_their_looks | miri
+crates/ponko_render/src/render/batch.rs | impl Send for Slots | crates/ponko_render/src/render/batch.rs::extend_fills_from_many_threads | miri
+crates/ponko_render/src/render/batch.rs | impl Sync for Slots | crates/ponko_render/src/render/batch.rs::extend_fills_from_many_threads | miri
 src/skeleton2d/draw.rs | merge | src/skeleton2d/draw.rs::many_skeletons_drawn_in_chunks_match_drawing_them_one_by_one | miri
+
+# New code for the systems of a running game (feature `hotpatch`).
+src/hot.rs | apply | src/hot.rs::a_patch_that_cannot_be_loaded_is_refused_and_nothing_changes | os
 
 # Components registered at run time (from C), read and written as bytes.
 src/events.rs | Events::collect_feed | src/events.rs::feeds_collect_reflected_rust_and_c_events | miri
-src/reflect.rs | raw_json | src/events.rs::feeds_collect_reflected_rust_and_c_events | miri
-src/reflect.rs | FieldLayout::read | tests/reflect.rs::described_components_read_as_json_objects | miri
-src/reflect.rs | macro num! | tests/reflect.rs::described_components_read_as_json_objects | miri
-src/reflect.rs | FieldLayout::bytes | tests/reflect.rs::described_components_spawn_and_add_with_missing_fields_zeroed | miri
-src/reflect.rs | World::reflect_fields | tests/reflect.rs::described_components_spawn_and_add_with_missing_fields_zeroed | miri
-src/reflect.rs | World::reflect_resource_fields | tests/reflect.rs::field_described_resources_read_write_and_save | miri
-src/reflect/hash.rs | of_layout | tests/world_hash.rs::described_c_components_hash_their_fields_only | miri
-src/reflect/hash.rs | FieldLayout::hash | tests/world_hash.rs::described_c_components_hash_their_fields_only | miri
-src/reflect/hash.rs | word_at | tests/world_hash.rs::described_c_components_hash_their_fields_only | miri
+crates/ponko_reflect/src/lib.rs | raw_json | src/events.rs::feeds_collect_reflected_rust_and_c_events | miri
+crates/ponko_reflect/src/lib.rs | FieldLayout::read | tests/reflect.rs::described_components_read_as_json_objects | miri
+crates/ponko_reflect/src/lib.rs | macro num! | tests/reflect.rs::described_components_read_as_json_objects | miri
+crates/ponko_reflect/src/lib.rs | FieldLayout::bytes | tests/reflect.rs::described_components_spawn_and_add_with_missing_fields_zeroed | miri
+crates/ponko_reflect/src/lib.rs | FieldLayout::default_json | crates/ponko_ffi/tests/schema.rs::a_c_component_has_its_notes_and_default_in_the_schema_file | sanitizers
+crates/ponko_reflect/src/lib.rs | World::reflect_default | tests/reflect.rs::described_components_start_from_the_default_they_were_given | miri
+crates/ponko_reflect/src/lib.rs | World::reflect_fields | tests/reflect.rs::described_components_spawn_and_add_with_missing_fields_zeroed | miri
+crates/ponko_reflect/src/lib.rs | World::reflect_resource_fields | tests/reflect.rs::field_described_resources_read_write_and_save | miri
+crates/ponko_reflect/src/hash.rs | of_layout | tests/world_hash.rs::described_c_components_hash_their_fields_only | miri
+crates/ponko_reflect/src/hash.rs | FieldLayout::hash | tests/world_hash.rs::described_c_components_hash_their_fields_only | miri
+crates/ponko_reflect/src/hash.rs | word_at | tests/world_hash.rs::described_c_components_hash_their_fields_only | miri
 src/net/replicate/kinds.rs | Raw::schema | tests/net_replication.rs::more_than_64_component_types_are_refused | miri
 src/net/replicate/kinds.rs | Raw::visit | src/net/replication_conformance.rs::raw_components_declared_from_c_replicate_every_field_type | miri
 src/net/replicate/kinds.rs | Raw::read | src/net/replication_conformance.rs::raw_components_declared_from_c_replicate_every_field_type | miri
@@ -61,7 +68,7 @@ src/hierarchy.rs | read | tests/hierarchy.rs::a_body_with_an_arm_and_a_hand | mi
 src/hierarchy.rs | write | tests/hierarchy.rs::a_body_with_an_arm_and_a_hand | miri
 
 # The parallel compare of the retained 3D frame.
-src/three/retained.rs | shared | src/three/retained/shared_test.rs::instances_written_as_shared_words_from_several_threads_are_all_kept | miri(3d)
+crates/ponko_render/src/three/retained.rs | shared | crates/ponko_render/src/three/retained/shared_test.rs::instances_written_as_shared_words_from_several_threads_are_all_kept | miri(3d)
 
 # A `Ui` can live in a component.
 src/ui/retained.rs | impl Send for Ui | tests/ui_threads.rs::a_ui_moved_to_another_thread_keeps_its_tree_and_lays_out_there | miri
@@ -76,8 +83,8 @@ src/server.rs | peak_rss_bytes | src/server.rs::peak_memory_is_reported_on_unix 
 
 # A display's variable refresh range: its EDID from the registry (Windows),
 # the screen's refresh intervals (macOS).
-src/game/refresh_range.rs | display_edid | src/game/refresh_range.rs::windows_finds_the_registry_key_of_a_monitor_interface | windows
-src/game/refresh_range.rs | screen_range | src/game/refresh_range.rs::the_main_screen_answers_with_a_range_or_none | macos
+crates/ponko_render/src/render/refresh_range.rs | display_edid | crates/ponko_render/src/render/refresh_range.rs::windows_finds_the_registry_key_of_a_monitor_interface | windows
+crates/ponko_render/src/render/refresh_range.rs | screen_range | crates/ponko_render/src/render/refresh_range.rs::the_main_screen_answers_with_a_range_or_none | macos
 src/game/window_service.rs | macos_panel_size | src/game/window_service.rs::native_modes_can_be_queried_without_opening_a_window | macos
 
 # The game's output kept for tools (stdout and stderr through pipes). The
@@ -93,6 +100,7 @@ src/logs.rs | impl Sync for InFlight | tests/control.rs::the_game_output_is_kept
 src/logs.rs | IoStatus::bytes | tests/control.rs::the_game_output_is_kept_for_tools | windows
 src/logs.rs | IoStatus::clear | tests/control.rs::the_game_output_is_kept_for_tools | windows
 src/logs.rs | read_recorded | tests/control.rs::the_game_output_is_kept_for_tools | windows
+src/logs.rs | attach_console | tests/control.rs::the_game_output_is_kept_for_tools | windows
 src/logs.rs | drain | tests/control.rs::the_game_output_is_kept_for_tools | windows
 src/logs.rs | is_dead | tests/control.rs::the_game_output_is_kept_for_tools | windows
 src/logs.rs | watch_this_thread | tests/control.rs::the_game_output_is_kept_for_tools | windows
@@ -147,64 +155,36 @@ src/video/av1.rs | impl Sync for Av1 | tests/video.rs::a_loaded_video_is_paused_
 src/three/gltf_ext.rs | decode_meshopt | src/three/gltf_ext.rs::meshopt_compressed_geometry_decompresses_at_load | c-library
 
 # The GPU: Metal's own memory figure (an offscreen GPU test).
-src/render/hdr_metadata.rs | send | src/render/hdr_metadata.rs::a_metal_layer_configured_for_pq_takes_hdr10_metadata | gpu
-src/render/paced_present.rs | PacedPresent::acquire | src/render/paced_present.rs::a_drawable_from_the_layer_is_drawn_into_and_presented | gpu
-src/render/paced_present.rs | PacedPresent::present | src/render/paced_present.rs::a_drawable_from_the_layer_is_drawn_into_and_presented | gpu
-src/render/hdr_metadata.rs | set_hdr_metadata | src/render/hdr_metadata.rs::a_dxgi_swap_chain_takes_hdr10_metadata | windows
-src/render/gpu3d/pipeline_cache.rs | DiskCache::open | src/render/gpu3d/pipeline_cache.rs::a_saved_pipeline_cache_is_loaded_by_the_next_open | gpu
-src/render/metalfx/macos.rs | PlatformUpscale::make | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
-src/render/metalfx/macos.rs | PlatformUpscale::record | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
-src/render/metalfx/macos.rs | extern block in (top level) | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
-src/render/metalfx/macos.rs | framework_loaded | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
-src/render/metalfx/macos.rs | impl Send for Fx | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
-src/render/metalfx/macos.rs | impl Sync for Fx | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
-src/render/metalfx/macos.rs | PlatformUpscale::interpolate | src/render/upscale_render_test.rs::frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs | gpu
-src/render/metalfx/macos.rs | device_supported | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
-src/render/metalfx/macos.rs | make_interpolator | src/render/upscale_render_test.rs::frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs | gpu
-src/render/metalfx/macos.rs | make_metal_texture | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
-src/render/metalfx/macos.rs | metal_texture | src/render/metalfx/macos.rs::textures_reached_one_after_another_leave_no_lock_held | gpu
-src/render/metalfx/macos.rs | make_spatial | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
-src/render/metalfx/macos.rs | make_temporal | src/render/upscale_render_test.rs::metalfx_temporal_rebuilds_detail_where_it_runs_and_hands_over_to_the_temporal_upscaler_elsewhere | gpu
-src/render/metalfx/macos.rs | temporal_support | src/render/upscale_render_test.rs::metalfx_temporal_rebuilds_detail_where_it_runs_and_hands_over_to_the_temporal_upscaler_elsewhere | gpu
-src/render/metalfx/macos.rs | with_device | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
-src/render/memory.rs | metal_allocated_bytes | src/render/gpu_memory_render_test.rs::adapter_figure_child | gpu
+crates/ponko_render/src/render/hdr_metadata.rs | send | crates/ponko_render/src/render/hdr_metadata.rs::a_metal_layer_configured_for_pq_takes_hdr10_metadata | gpu
+crates/ponko_render/src/render/paced_present.rs | PacedPresent::acquire | crates/ponko_render/src/render/paced_present.rs::a_drawable_from_the_layer_is_drawn_into_and_presented | gpu
+crates/ponko_render/src/render/paced_present.rs | PacedPresent::present | crates/ponko_render/src/render/paced_present.rs::a_drawable_from_the_layer_is_drawn_into_and_presented | gpu
+crates/ponko_render/src/render/hdr_metadata.rs | set_hdr_metadata | crates/ponko_render/src/render/hdr_metadata.rs::a_dxgi_swap_chain_takes_hdr10_metadata | windows
+crates/ponko_render/src/render/gpu3d/pipeline_cache.rs | DiskCache::open | crates/ponko_render/src/render/gpu3d/pipeline_cache.rs::a_saved_pipeline_cache_is_loaded_by_the_next_open | gpu
+
+# The pictures of a game that another program shows: a mapped file that both
+# have, and on macOS surfaces of the system.
+src/shown/pictures.rs | Shared::map | tests/shown.rs::it_does_so_through_the_computers_memory_too | gpu
+src/shown/pictures.rs | Shared::write | tests/shown.rs::it_does_so_through_the_computers_memory_too | gpu
+src/shown/pictures.rs | surface | tests/shown.rs::another_program_shows_a_game_and_plays_it | gpu
+src/shown/pictures.rs | texture | tests/shown.rs::another_program_shows_a_game_and_plays_it | gpu
+crates/ponko_render/src/render/metalfx/macos.rs | extern block in (top level) | src/render/upscale_render_test.rs::frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs | gpu
+crates/ponko_render/src/render/metalfx/macos.rs | framework_loaded | src/render/upscale_render_test.rs::frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs | gpu
+crates/ponko_render/src/render/metalfx/macos.rs | impl Send for Fx | src/render/upscale_render_test.rs::frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs | gpu
+crates/ponko_render/src/render/metalfx/macos.rs | impl Sync for Fx | src/render/upscale_render_test.rs::frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs | gpu
+crates/ponko_render/src/render/metalfx/macos.rs | PlatformFrameGen::interpolate | src/render/upscale_render_test.rs::frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs | gpu
+crates/ponko_render/src/render/metalfx/macos.rs | device_supported | src/render/upscale_render_test.rs::frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs | gpu
+crates/ponko_render/src/render/metalfx/macos.rs | make_interpolator | src/render/upscale_render_test.rs::frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs | gpu
+crates/ponko_render/src/render/metalfx/macos.rs | make_metal_texture | src/render/upscale_render_test.rs::frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs | gpu
+crates/ponko_render/src/render/metalfx/macos.rs | metal_texture | crates/ponko_render/src/render/metalfx/macos.rs::textures_reached_one_after_another_leave_no_lock_held | gpu
+crates/ponko_render/src/render/metalfx/macos.rs | with_device | src/render/upscale_render_test.rs::frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs | gpu
+crates/ponko_render/src/render/memory.rs | metal_allocated_bytes | src/render/gpu_memory_render_test.rs::adapter_figure_child | gpu
 # Frame generation's presented pacing on Direct3D 12: the swap chain's
 # statistics, read through wgpu's DX12 surface.
-src/render/gpu.rs | dxgi_statistics | src/render/gpu.rs::swap_chain_statistics_are_read_without_failing | windows
-src/render/memory.rs | dxgi_video_memory | src/render/memory.rs::dxgi_reports_the_video_memory_of_a_real_adapter | windows
-# DLSS (feature `dlss`, experimental): NGX started, asked and shut down on
-# the Vulkan or Direct3D 12 device behind wgpu's, the window's Vulkan
-# instance and device opened with the extensions NGX asks for, and the
-# upscaler's NGX session. Windows only, and only with NVIDIA's DLSS SDK in
-# PONKO_DLSS_SDK (the engine has none of it), so it runs on a Windows test
-# machine with the SDK, by hand: `cargo test -p ponko --features dlss --lib
-# -- dlss` on Direct3D 12 (WGPU_BACKEND=dx12) and on Vulkan
-# (WGPU_BACKEND=vulkan). Without an NVIDIA RTX GPU NGX doesn't start, so
-# the blocks that read NGX's capability parameters, create and evaluate the
-# feature (availability, Dlss::takes, the evaluation's barriers and
-# commands, the release in the drop) run only on an RTX GPU, which no test
-# machine of this project has yet; `examples/dlss_probe.rs` runs the whole
-# path there.
-src/render/dlss.rs | support | src/render/dlss.rs::asking_for_dlss_answers_without_crashing | windows
-src/render/dlss.rs | ngx_query_d3d12 | src/render/dlss.rs::asking_for_dlss_answers_without_crashing | windows
-src/render/dlss.rs | availability | src/render/dlss.rs::asking_for_dlss_answers_without_crashing | windows
-src/render/dlss.rs | required_extensions | src/render/dlss.rs::vulkan_with_ngx_extensions_opens_or_steps_aside | windows
-src/render/dlss.rs | vulkan_instance | src/render/dlss.rs::vulkan_with_ngx_extensions_opens_or_steps_aside | windows
-src/render/dlss.rs | request_vulkan_device | src/render/dlss.rs::vulkan_with_ngx_extensions_opens_or_steps_aside | windows
-src/render/dlss.rs | start | src/render/dlss.rs::asking_for_dlss_answers_without_crashing | windows
-src/render/dlss.rs | query | src/render/dlss.rs::asking_for_dlss_answers_without_crashing | windows
-src/render/dlss.rs | impl Send for Session | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
-src/render/dlss.rs | impl Sync for Session | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
-src/render/dlss.rs | impl Send for Feature | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
-src/render/dlss.rs | impl Sync for Feature | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
-src/render/dlss.rs | Dlss::drop | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
-src/render/dlss.rs | Dlss::open | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
-src/render/dlss.rs | Dlss::takes | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
-src/render/dlss.rs | Dlss::evaluate | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
-src/render/dlss.rs | barriers | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
-src/render/memory.rs | metal_video_memory | src/render/gpu_memory_render_test.rs::video_memory_child | gpu
-src/render/memory.rs | physical_memory | src/render/memory.rs::the_computers_memory_is_read_from_the_system | macos
-src/render/memory.rs | vulkan_video_memory | src/render/gpu_memory_render_test.rs::video_memory_child | gpu
+crates/ponko_render/src/render/gpu.rs | dxgi_statistics | crates/ponko_render/src/render/gpu.rs::swap_chain_statistics_are_read_without_failing | windows
+crates/ponko_render/src/render/memory.rs | dxgi_video_memory | crates/ponko_render/src/render/memory.rs::dxgi_reports_the_video_memory_of_a_real_adapter | windows
+crates/ponko_render/src/render/memory.rs | metal_video_memory | src/render/gpu_memory_render_test.rs::video_memory_child | gpu
+crates/ponko_render/src/render/memory.rs | physical_memory | crates/ponko_render/src/render/memory.rs::the_computers_memory_is_read_from_the_system | macos
+crates/ponko_render/src/render/memory.rs | vulkan_video_memory | src/render/gpu_memory_render_test.rs::video_memory_child | gpu
 
 # Screen readers: the platform adapters attach to a view (macOS) or a window
 # (Windows): one with no window, one never shown, and, for the engine's own
@@ -236,7 +216,7 @@ src/web_threads.rs | spawn_worker | web/smoke/threads.mjs | wasm
 # A Steam SDK call the `steamworks` crate has no safe wrapper for (feature
 # `steam`). The test runs it without a Steam client: the interface accessor
 # returns null and the invite is refused; sending one needs a signed-in Steam.
-src/net/steam_messages.rs | invite_user_to_lobby | src/net/steam_messages.rs::the_real_invite_is_refused_without_a_running_steam | c-library
+crates/ponko_net/src/steam_messages.rs | invite_user_to_lobby | crates/ponko_net/src/steam_messages.rs::the_real_invite_is_refused_without_a_running_steam | c-library
 
 # ---- The command-line tool ---------------------------------------------------
 
@@ -304,6 +284,11 @@ crates/ponko_bench/src/sparse_set.rs | dense_sset_iter | crates/ponko_bench/src/
 # Called by the engine through a trait object or a drop, not by name.
 crates/ponko_ffi/src/asset_sources.rs | CSource::read | crates/ponko_ffi/tests/asset_sources.rs::a_callback_source_is_asked_first_and_freed_once | sanitizers
 crates/ponko_ffi/src/asset_sources.rs | CSource::contains | crates/ponko_ffi/tests/asset_sources.rs::a_contains_callback_locates_gltf_images_without_reading_them | sanitizers
+crates/ponko_ffi/src/scene_lighting.rs | write_list | examples/cpp/tests.cpp::model_lights_and_cameras | sanitizers
+crates/ponko_ffi/src/dimensions.rs | spawn_scene | examples/cpp/tests.cpp::levels_and_tilemaps | sanitizers
+crates/ponko_ffi/src/lists.rs | read_list | examples/cpp/tests.cpp::data_files | sanitizers
+crates/ponko_ffi/src/levels.rs | enter | examples/cpp/cookbook.cpp::rooms_are_as_they_were_left_also_in_a_save | sanitizers
+crates/ponko_ffi/src/states.rs | ExitCall::drop | crates/ponko_ffi/tests/states.rs::what_belongs_to_a_state_goes_with_it | sanitizers
 crates/ponko_ffi/src/physics3d_stream.rs | impl Send for Rebuild | crates/ponko_ffi/tests/physics3d_streaming.rs::a_c_terrain_rebuild_makes_loaded_tiles_solid_where_they_were | sanitizers
 crates/ponko_ffi/src/physics3d_stream.rs | impl Sync for Rebuild | crates/ponko_ffi/tests/physics3d_streaming.rs::a_c_terrain_rebuild_makes_loaded_tiles_solid_where_they_were | sanitizers
 crates/ponko_ffi/src/large_terrain.rs | impl Send for CFill | crates/ponko_ffi/tests/large_terrain.rs::large_terrain_streams_from_a_c_callback | sanitizers
@@ -317,8 +302,16 @@ crates/ponko_ffi/src/lib.rs | to_c | crates/ponko_ffi/tests/sprite_materials.rs:
 # Send and Sync for C callbacks and their user data, used on other threads.
 crates/ponko_ffi/src/lib.rs | impl Send for Shared | crates/ponko_ffi/tests/game.rs::parallel_queries_visit_every_row_once_and_turn_commands_off | sanitizers
 crates/ponko_ffi/src/lib.rs | impl Sync for Shared | crates/ponko_ffi/tests/game.rs::parallel_queries_visit_every_row_once_and_turn_commands_off | sanitizers
+crates/ponko_ffi/src/class_objects.rs | impl Send for Make | crates/ponko_ffi/tests/class_objects.rs::a_level_class_from_c_dresses_its_objects_and_reads_their_properties | sanitizers
+crates/ponko_ffi/src/class_objects.rs | impl Sync for Make | crates/ponko_ffi/tests/class_objects.rs::a_level_class_from_c_dresses_its_objects_and_reads_their_properties | sanitizers
 crates/ponko_ffi/src/contacts3d.rs | impl Send for Hook | crates/ponko_ffi/tests/contacts3d.rs::the_c_hook_sees_pairs_and_can_drop_them_or_their_points | sanitizers
 crates/ponko_ffi/src/contacts3d.rs | impl Sync for Hook | crates/ponko_ffi/tests/contacts3d.rs::the_c_hook_sees_pairs_and_can_drop_them_or_their_points | sanitizers
+crates/ponko_ffi/src/wipe.rs | wipe_from_c | crates/ponko_ffi/tests/wipe.rs::the_work_runs_once_under_cover_and_the_screen_opens_again | sanitizers
+crates/ponko_ffi/src/pointer.rs | set | crates/ponko_ffi/tests/pointer.rs::a_card_is_clicked_and_dragged_onto_a_slot | sanitizers
+crates/ponko_ffi/src/sequences.rs | Host::call | crates/ponko_ffi/tests/sequences.rs::steps_in_c_run_in_order_and_their_data_is_freed_once | sanitizers
+crates/ponko_ffi/src/sequences.rs | Host::drop | crates/ponko_ffi/tests/sequences.rs::steps_in_c_run_in_order_and_their_data_is_freed_once | sanitizers
+crates/ponko_ffi/src/sequences.rs | impl Send for Host | crates/ponko_ffi/tests/sequences.rs::steps_in_c_run_in_order_and_their_data_is_freed_once | sanitizers
+crates/ponko_ffi/src/sequences.rs | impl Sync for Host | crates/ponko_ffi/tests/sequences.rs::steps_in_c_run_in_order_and_their_data_is_freed_once | sanitizers
 crates/ponko_ffi/src/save_migrations.rs | impl Send for Convert | crates/ponko_ffi/tests/save_migrations.rs::c_conversions_change_components_resources_entities_and_the_whole_save | sanitizers
 crates/ponko_ffi/src/component_hooks.rs | impl Send for CHook | crates/ponko_ffi/tests/component_hooks.rs::hooks_from_c_run_for_spawns_made_by_a_game_system | sanitizers
 crates/ponko_ffi/src/component_hooks.rs | impl Sync for CHook | crates/ponko_ffi/tests/component_hooks.rs::hooks_from_c_run_for_spawns_made_by_a_game_system | sanitizers
@@ -384,6 +377,10 @@ src/crash/native.rs | capture | tests/native_crash.rs::a_segmentation_fault_in_n
 src/input/touch_desktop.rs | windows_touch_points | src/input/touch_desktop.rs::windows_says_how_many_touches_its_screens_take | windows
 src/input/touch_desktop.rs | extern block in windows_touch_points | src/input/touch_desktop.rs::windows_says_how_many_touches_its_screens_take | windows
 crates/ponko_ffi/src/rollback.rs | session | crates/ponko_ffi/tests/rollback.rs::rollback_calls_refuse_bad_arguments_and_say_when_no_session_runs | sanitizers
+crates/ponko_ffi/src/interact.rs | with_uses | examples/cpp/cookbook.cpp::a_door_a_chest_and_a_villager_are_used_one_after_the_other | sanitizers
+crates/ponko_ffi/src/toasts.rs | check | examples/cpp/cookbook.cpp::messages_are_said_and_replaced | sanitizers
+crates/ponko_ffi/src/toasts.rs | dress | examples/cpp/cookbook.cpp::messages_are_said_and_replaced | sanitizers
+crates/ponko_ffi/src/queries2d.rs | drop_through | examples/cpp/tests.cpp::versioned_descriptors_retargeting_and_prediction | sanitizers
 src/mods/code.rs | Host::with_ctx | src/mods/code.rs::host_functions_reach_the_game_only_during_with_code | miri(mods-wasm)
 src/mods/code.rs | impl Send for CtxPtr | src/mods/code.rs::host_functions_reach_the_game_only_during_with_code | miri(mods-wasm)
 src/mods/code.rs | impl Sync for CtxPtr | src/mods/code.rs::host_functions_reach_the_game_only_during_with_code | miri(mods-wasm)
@@ -398,6 +395,7 @@ src/platform/ios.rs | set_pasteboard_text | scripts/ios-simulator.sh | ios
 src/platform/ios.rs | watch_keyboard | src/platform/ios.rs::the_keyboard_frame_follows_its_notifications_and_hiding_keeps_only_its_top | ios
 src/platform/ios.rs | keyboard_end_frame | src/platform/ios.rs::the_keyboard_frame_follows_its_notifications_and_hiding_keeps_only_its_top | ios
 src/platform/ios.rs | set_audio_category | src/platform/ios.rs::every_audio_session_category_is_accepted_by_the_system | ios
+src/platform/motion.rs | less_motion | src/platform/motion.rs::the_system_says_whether_it_reduces_motion | os
 src/platform/android.rs | run_main | scripts/android-emulator.sh | android
 src/platform/android.rs | with_activity_of | scripts/android-emulator.sh | android
 src/platform/android.rs | send_output_to_logcat | scripts/android-emulator.sh | android
@@ -405,12 +403,12 @@ src/platform/android.rs | use_app_folders | scripts/android-emulator.sh | androi
 src/platform/android.rs | environment_from_intent | scripts/android-emulator.sh | android
 # The Direct3D 12 shader cache (DXC calls, the device's shader model and
 # identity, passthrough modules): Windows only, run with WGPU_BACKEND=dx12
-# (`cargo test -p ponko --features 3d --lib -- dx12_shaders`). Not under Miri:
+# (`cargo test -p ponko --features gpu-tests --lib -- dx12_shaders`). Not under Miri:
 # it calls DXC and Direct3D 12.
-src/render/dx12_shaders/dxc.rs | Dxc::new_compiler | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
-src/render/dx12_shaders/dxc.rs | compile_with | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
-src/render/dx12_shaders/dxc.rs | impl Send for Compiler | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
-src/render/dx12_shaders/dxc.rs | load | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
-src/render/dx12_shaders/mod.rs | Dx12Shaders::module | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
-src/render/dx12_shaders/mod.rs | raw_device | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
-src/render/dx12_shaders/mod.rs | shader_model | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
+crates/ponko_render/src/render/dx12_shaders/dxc.rs | Dxc::new_compiler | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
+crates/ponko_render/src/render/dx12_shaders/dxc.rs | compile_with | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
+crates/ponko_render/src/render/dx12_shaders/dxc.rs | impl Send for Compiler | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
+crates/ponko_render/src/render/dx12_shaders/dxc.rs | load | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
+crates/ponko_render/src/render/dx12_shaders/mod.rs | Dx12Shaders::module | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
+crates/ponko_render/src/render/dx12_shaders/mod.rs | raw_device | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
+crates/ponko_render/src/render/dx12_shaders/mod.rs | shader_model | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows

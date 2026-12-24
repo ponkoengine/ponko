@@ -1,20 +1,13 @@
-//! The retained UI examples drawn offscreen: the trees `examples/ui_shop.rs`
-//! and `examples/ui_panel.rs` build with the builders, layout presets and
-//! names give the same pixels, state by state, as the trees those examples
-//! built before with `add_child`, raw layout styles and setters.
+//! The retained UI drawn offscreen: the tree `examples/ui_panel.rs` builds
+//! with the builders, layout presets and names gives the same pixels, state
+//! by state, as the tree that example built before with `add_child`, raw
+//! layout styles and setters.
 //!
-//! The pictures are real: the example files themselves are included, their
-//! trees go through the engine's UI drawing, and its sprites are drawn with
+//! The pictures are real: the example file itself is included, its
+//! tree goes through the engine's UI drawing, and its sprites are drawn with
 //! the sprite shader, pipeline and pass the window uses, into a texture read
 //! back here. Only the window is missing. Skips without a GPU (a skip is not
 //! a pass).
-//!
-//! One thing differs from the picture the old shop showed in its day: its
-//! dialog. The old tree asks for it in the middle with `auto` side margins,
-//! which did nothing on a screen root then, so it sat on the window's left
-//! edge. Roots take their auto margins now, so the old tree draws the dialog
-//! where it meant to, and the example's `UiLayout::centered(..).top(..)`
-//! puts it on the same pixels.
 use super::batch::SpriteInstance;
 use super::gpu::{GpuTexture, Renderer, SpritePass, sprite_pipeline};
 use super::render_test_support::{Image, TestGpu, gpu, output_dir, target};
@@ -22,221 +15,21 @@ use crate::render::shader_code::ShaderDevice as _;
 use crate::text::Text;
 use crate::ui::Ui;
 use crate::ui::UiEvent;
-use crate::ui::UiId;
 use crate::ui::UiInput;
 use crate::{color::Color, ctx::Ctx, d3::UiPanel as UiPanel3D};
 use glam::{Vec2, vec2};
 
 #[allow(dead_code)]
-#[path = "../../examples/ui_shop.rs"]
-mod shop;
-
-#[allow(dead_code)]
 #[path = "../../examples/ui_panel.rs"]
 mod panel;
 
-/// The trees and event code the examples had before the builders, kept as
-/// they were (only `ctx.ui_retained` is `ui` here).
+/// The tree the example had before the builders, kept as it was.
 mod before {
     use crate::ui::unstable_taffy::prelude::*;
     #[allow(unused_imports)]
     use ponko::prelude::*;
     #[allow(unused_imports)]
     use ponko::ui::{Ui, UiEvent, UiId, UiInput, UiLayout, UiPaint, UiWidget};
-
-    fn fixed(width: f32, height: f32) -> Style {
-        Style {
-            size: Size {
-                width: length(width),
-                height: length(height),
-            },
-            flex_shrink: 0.0,
-            ..Default::default()
-        }
-    }
-
-    /// What the old shop kept in its closure.
-    pub struct Shop {
-        pub title: UiId,
-        pub items: Vec<UiId>,
-        pub buy: UiId,
-        pub dialog: UiId,
-        pub message: UiId,
-        pub confirm: UiId,
-        pub cancel: UiId,
-        pub selected: Option<usize>,
-        // Not kept by the old code; the test aims the pointer with them.
-        pub note: UiId,
-        pub gift: UiId,
-    }
-
-    pub fn shop(ui: &mut Ui) -> Shop {
-        let root = ui.add(
-            UiWidget::Panel,
-            crate::ui::UiLayout::unstable_custom(Style {
-                size: Size {
-                    width: percent(1.0),
-                    height: percent(1.0),
-                },
-                flex_direction: FlexDirection::Column,
-                padding: crate::ui::unstable_taffy::Rect::length(24.0),
-                gap: Size::length(12.0),
-                ..Default::default()
-            }),
-        );
-        let title = ui.add_child(
-            root,
-            UiWidget::Label,
-            crate::ui::UiLayout::unstable_custom(fixed(400.0, 32.0)),
-        );
-        ui.set_text(title, "General store — choose an item");
-        let note = ui.add_child(
-            root,
-            UiWidget::TextInput,
-            crate::ui::UiLayout::unstable_custom(fixed(360.0, 36.0)),
-        );
-        ui.set_text(note, "Your order note");
-        let scroll = ui.add_child(
-            root,
-            UiWidget::Scroll,
-            crate::ui::UiLayout::unstable_custom(Style {
-                size: Size {
-                    width: percent(1.0),
-                    height: length(360.0),
-                },
-                min_size: Size::length(0.0),
-                flex_shrink: 1.0,
-                ..Default::default()
-            }),
-        );
-        let grid = ui.add_child(
-            scroll,
-            UiWidget::Panel,
-            crate::ui::UiLayout::unstable_custom(Style {
-                display: Display::Grid,
-                size: Size {
-                    width: percent(0.95),
-                    height: auto(),
-                },
-                grid_template_columns: vec![fr(1.0), fr(1.0), fr(1.0)],
-                grid_auto_rows: vec![length(76.0)],
-                gap: Size::length(8.0),
-                flex_shrink: 0.0,
-                ..Default::default()
-            }),
-        );
-        let mut items = Vec::new();
-        for i in 0..36 {
-            let item = ui.add_child(
-                grid,
-                UiWidget::Button,
-                crate::ui::UiLayout::unstable_custom(Style {
-                    min_size: Size::length(0.0),
-                    padding: crate::ui::unstable_taffy::Rect::length(8.0),
-                    ..Default::default()
-                }),
-            );
-            ui.set_text(item, format!("Item {}\n{} coins", i + 1, (i + 1) * 3));
-            ui.set_paint(
-                item,
-                UiPaint {
-                    wrap: true,
-                    border_width: 1.0,
-                    // A button's text is centred across by default.
-                    align: crate::text::TextAlign::Center,
-                    ..Default::default()
-                },
-            );
-            items.push(item);
-        }
-        let gift = ui.add_child(
-            root,
-            UiWidget::Toggle,
-            crate::ui::UiLayout::unstable_custom(fixed(220.0, 28.0)),
-        );
-        ui.set_text(gift, "Gift wrap");
-        let buy = ui.add_child(
-            root,
-            UiWidget::Button,
-            crate::ui::UiLayout::unstable_custom(fixed(220.0, 40.0)),
-        );
-        ui.set_text(buy, "Buy selected item");
-        ui.set_enabled(buy, false);
-        ui.push_modeless(root);
-
-        let dialog = ui.add(
-            UiWidget::Panel,
-            crate::ui::UiLayout::unstable_custom(Style {
-                size: Size {
-                    width: length(360.0),
-                    height: length(180.0),
-                },
-                margin: crate::ui::unstable_taffy::Rect {
-                    left: auto(),
-                    right: auto(),
-                    top: length(180.0),
-                    bottom: auto(),
-                },
-                padding: crate::ui::unstable_taffy::Rect::length(20.0),
-                flex_direction: FlexDirection::Column,
-                gap: Size::length(12.0),
-                ..Default::default()
-            }),
-        );
-        let message = ui.add_child(
-            dialog,
-            UiWidget::Label,
-            crate::ui::UiLayout::unstable_custom(fixed(320.0, 40.0)),
-        );
-        let confirm = ui.add_child(
-            dialog,
-            UiWidget::Button,
-            crate::ui::UiLayout::unstable_custom(fixed(240.0, 36.0)),
-        );
-        ui.set_text(confirm, "Confirm purchase");
-        let cancel = ui.add_child(
-            dialog,
-            UiWidget::Button,
-            crate::ui::UiLayout::unstable_custom(fixed(240.0, 30.0)),
-        );
-        ui.set_text(cancel, "Back");
-        Shop {
-            title,
-            items,
-            buy,
-            dialog,
-            message,
-            confirm,
-            cancel,
-            selected: None,
-            note,
-            gift,
-        }
-    }
-
-    pub fn shop_events(ui: &mut Ui, shop: &mut Shop) {
-        let mut clicked = None;
-        for event in ui.events() {
-            if let UiEvent::Clicked(id) = event {
-                clicked = Some(id);
-            }
-        }
-        if let Some(id) = clicked {
-            if let Some(index) = shop.items.iter().position(|&item| item == id) {
-                shop.selected = Some(index);
-                ui.set_enabled(shop.buy, true);
-                ui.set_text(shop.buy, format!("Buy item {}", index + 1));
-            } else if id == shop.buy {
-                ui.set_text(shop.message, format!("Buy item {}?", shop.selected.unwrap() + 1));
-                ui.push_modal(shop.dialog);
-            } else if id == shop.confirm || id == shop.cancel {
-                ui.pop_screen();
-                if id == shop.confirm {
-                    ui.set_text(shop.title, "Purchase complete!");
-                }
-            }
-        }
-    }
 
     /// The old terminal's tree; returns its button.
     pub fn panel(ui: &mut Ui) -> UiId {
@@ -287,7 +80,8 @@ impl Painter {
     pub(super) fn new() -> Option<Self> {
         let gpu = gpu()?;
         let device = &gpu.device;
-        let shader = device.create_shader_module(wgpu::include_wgsl!("sprite.wgsl"));
+        let shader =
+            device.create_shader_module(wgpu::include_wgsl!("../../crates/ponko_render/src/render/sprite.wgsl"));
         let camera_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -349,7 +143,7 @@ impl Painter {
     /// Gives `screen` texture `id` with `rgba`, made as a size-only handle
     /// with no renderer to make it (see [`Screen::headless_textures`]).
     pub(super) fn upload(&self, screen: &mut Screen, id: u32, size: [u32; 2], rgba: &[u8]) {
-        let slot = (id & crate::handle::INDEX_MASK) as usize;
+        let slot = (id & ponko_base::slots::INDEX_MASK) as usize;
         while screen.textures.len() <= slot {
             screen.textures.push(self.texture(1, Some(&[255; 4])));
         }
@@ -428,15 +222,18 @@ impl Painter {
     pub(super) fn screen(&self, size: Vec2) -> Screen {
         let mut ctx = Ctx::new(1.0 / 60.0, size);
         ctx.gfx.stand_in_textures();
+        ctx.gfx.ring_uploads = Some(Vec::new());
         let (side, disc) = crate::gfx::Graphics::circle_pixels();
-        Screen {
+        let mut screen = Screen {
             ctx,
             textures: vec![
                 self.texture(1, Some(&[255; 4])),
                 self.texture(Text::ATLAS_SIZE, None),
                 self.texture(side, Some(&disc)),
             ],
-        }
+        };
+        screen.headless_textures();
+        screen
     }
 
     /// The picture of what `screen`'s `Ctx` has drawn into its UI list
@@ -445,8 +242,12 @@ impl Painter {
         use wgpu::util::DeviceExt;
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
         // Glyphs made while drawing go into the atlas, as the renderer does.
-        for (at, glyph, rgba) in screen.ctx.gfx.text.uploads.drain(..) {
+        for (_, at, glyph, rgba) in screen.ctx.gfx.text.uploads.drain(..) {
             self.write(&screen.textures[1].texture, at, glyph, &rgba);
+        }
+        let rings = screen.ctx.gfx.ring_uploads.as_mut().map(std::mem::take);
+        for (ring, rgba) in rings.unwrap_or_default() {
+            self.upload(screen, ring.id, [ring.width(), ring.height()], &rgba);
         }
         let (sprites, batches) = screen.ctx.gfx.ui_list.finish();
         assert!(!sprites.is_empty(), "the UI drew nothing");
@@ -457,7 +258,7 @@ impl Painter {
         });
         let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
-            contents: bytemuck::cast_slice(&crate::ctx::screen_projection(size).to_cols_array()),
+            contents: bytemuck::cast_slice(&crate::render::screen_projection(size).to_cols_array()),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let camera = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -503,7 +304,7 @@ impl Screen {
     /// size-only handles come after the three stand-ins, for
     /// [`Painter::upload`].
     pub(super) fn headless_textures(&mut self) {
-        self.ctx.gfx.headless_textures = crate::handle::SlotCounter::starting_at(self.textures.len());
+        self.ctx.gfx.headless_textures = ponko_base::slots::SlotCounter::starting_at(self.textures.len());
     }
 }
 
@@ -553,183 +354,6 @@ fn changed(a: &Image, b: &Image) -> usize {
 }
 
 #[test]
-fn the_shop_example_draws_what_its_hand_built_tree_drew() {
-    let Some(painter) = Painter::new() else { return };
-    let size = vec2(900.0, 700.0);
-    let (mut old, mut new) = (painter.screen(size), painter.screen(size));
-    let mut ids = before::shop(&mut old.ctx.ui);
-    shop::build(&mut new.ctx);
-
-    // One frame of input for both, each example's own event code, a picture
-    // of each.
-    let mut pictures: Vec<Image> = Vec::new();
-    let mut step = |name: &str, old: &mut Screen, new: &mut Screen, ids: &mut before::Shop, input: UiInput| {
-        old.ctx.ui.frame(size, &input);
-        before::shop_events(&mut old.ctx.ui, ids);
-        old.ctx.draw_retained_ui();
-        new.ctx.ui.frame(size, &input);
-        shop::shop(&mut new.ctx);
-        new.ctx.draw_retained_ui();
-        let (before, after) = (painter.shot(old, size), painter.shot(new, size));
-        assert_same(&format!("shop {name}"), &before, &after);
-        pictures.push(after);
-    };
-    let away = vec2(880.0, 690.0);
-    step("as built", &mut old, &mut new, &mut ids, pointer(away, false, false));
-
-    // Every node the old code kept an id for is where the name finds it.
-    let center = |ui: &Ui, id: UiId| ui.rect(id).unwrap().center();
-    let item = center(&old.ctx.ui, ids.items[4]);
-    assert_eq!(item, center(&new.ctx.ui, new.ctx.ui.find("item.5").unwrap()));
-    step(
-        "hovering an item",
-        &mut old,
-        &mut new,
-        &mut ids,
-        pointer(item, false, false),
-    );
-    step(
-        "scrolled",
-        &mut old,
-        &mut new,
-        &mut ids,
-        UiInput {
-            wheel: vec2(0.0, 120.0),
-            ..pointer(item, false, false)
-        },
-    );
-    // After the scroll another item is under the pointer; click the fifth.
-    let item = center(&old.ctx.ui, ids.items[4]);
-    step("item pressed", &mut old, &mut new, &mut ids, pointer(item, true, false));
-    step("item chosen", &mut old, &mut new, &mut ids, pointer(item, false, true));
-    assert_eq!(new.ctx.ui.text(new.ctx.ui.find("buy").unwrap()), Some("Buy item 5"));
-    let buy = center(&old.ctx.ui, ids.buy);
-    step("buy pressed", &mut old, &mut new, &mut ids, pointer(buy, true, false));
-    step("dialog open", &mut old, &mut new, &mut ids, pointer(buy, false, true));
-    assert_eq!(
-        new.ctx.ui.text(new.ctx.ui.find("message").unwrap()),
-        Some("Buy item 5?")
-    );
-    // The dialog is where the old tree's margins ask for it: centered, 180
-    // pixels down.
-    let dialog = new.ctx.ui.find("dialog").unwrap();
-    assert_eq!(new.ctx.ui.rect(dialog), old.ctx.ui.rect(ids.dialog));
-    assert_eq!(new.ctx.ui.rect(dialog).unwrap().min, vec2(270.0, 180.0));
-    // Back closes the dialog and buys nothing.
-    let cancel = center(&old.ctx.ui, ids.cancel);
-    assert_eq!(cancel, center(&new.ctx.ui, new.ctx.ui.find("cancel").unwrap()));
-    step(
-        "back pressed",
-        &mut old,
-        &mut new,
-        &mut ids,
-        pointer(cancel, true, false),
-    );
-    step("backed out", &mut old, &mut new, &mut ids, pointer(cancel, false, true));
-    assert_eq!(
-        new.ctx.ui.text(new.ctx.ui.find("title").unwrap()),
-        Some("General store — choose an item")
-    );
-    step(
-        "buy pressed again",
-        &mut old,
-        &mut new,
-        &mut ids,
-        pointer(buy, true, false),
-    );
-    step(
-        "dialog open again",
-        &mut old,
-        &mut new,
-        &mut ids,
-        pointer(buy, false, true),
-    );
-    let confirm = center(&old.ctx.ui, ids.confirm);
-    step(
-        "confirm pressed",
-        &mut old,
-        &mut new,
-        &mut ids,
-        pointer(confirm, true, false),
-    );
-    step("bought", &mut old, &mut new, &mut ids, pointer(confirm, false, true));
-    assert_eq!(
-        new.ctx.ui.text(new.ctx.ui.find("title").unwrap()),
-        Some("Purchase complete!")
-    );
-
-    // The gift-wrap toggle turns on.
-    let gift = new.ctx.ui.find("gift").unwrap();
-    let toggle = center(&old.ctx.ui, ids.gift);
-    assert_eq!(toggle, center(&new.ctx.ui, gift));
-    step(
-        "toggle pressed",
-        &mut old,
-        &mut new,
-        &mut ids,
-        pointer(toggle, true, false),
-    );
-    step(
-        "gift wrapped",
-        &mut old,
-        &mut new,
-        &mut ids,
-        pointer(toggle, false, true),
-    );
-    assert_eq!(new.ctx.ui.value(gift), Some(1.0));
-    assert_eq!(new.ctx.ui.value(gift), old.ctx.ui.value(ids.gift));
-
-    // Typing into the order note: a click focuses it, then the keys arrive.
-    let note = new.ctx.ui.find("note").unwrap();
-    let field = center(&old.ctx.ui, ids.note);
-    assert_eq!(field, center(&new.ctx.ui, note));
-    step(
-        "note pressed",
-        &mut old,
-        &mut new,
-        &mut ids,
-        pointer(field, true, false),
-    );
-    step(
-        "note focused",
-        &mut old,
-        &mut new,
-        &mut ids,
-        pointer(field, false, true),
-    );
-    step(
-        "typed",
-        &mut old,
-        &mut new,
-        &mut ids,
-        UiInput {
-            text: ", please".into(),
-            ..pointer(field, false, false)
-        },
-    );
-    let typed = new.ctx.ui.text(note).unwrap().to_owned();
-    assert!(typed.contains(", please"), "{typed:?}");
-    assert_eq!(Some(typed.as_str()), old.ctx.ui.text(ids.note));
-
-    // The comparison can fail: every step changed the picture.
-    for pair in pictures.windows(2) {
-        assert!(
-            changed(&pair[0], &pair[1]) > 0,
-            "a step that changed nothing compares nothing"
-        );
-    }
-    // The modal dialog darkens the screen behind it; popping it, with Back
-    // or with Confirm, lights it again. (An empty spot of the shop's panel,
-    // right of the buy button.)
-    let lit = |i: usize| pictures[i].pixel(600, 600)[0];
-    let [pressed, open, backed, open_again, bought] = [5, 6, 8, 10, 12].map(lit);
-    assert!(
-        open < pressed && backed == pressed && open_again == open && bought == pressed,
-        "{pressed} {open} {backed} {open_again} {bought}"
-    );
-}
-
-#[test]
 fn the_panel_example_draws_what_its_hand_built_tree_drew() {
     let Some(painter) = Painter::new() else { return };
     // The panel's pixels: 600 x 400, whatever the window is.
@@ -745,12 +369,20 @@ fn the_panel_example_draws_what_its_hand_built_tree_drew() {
 
     let mut pictures: Vec<Image> = Vec::new();
     let mut step = |name: &str, old_ui: &mut Ui, game: &mut Ctx, input: UiInput| {
+        // The colours fade for a moment: a second later they are there.
+        let later = UiInput {
+            pressed: false,
+            released: false,
+            dt: 1.0,
+            ..input.clone()
+        };
         old_ui.frame(size, &input);
         while let Some(event) = old_ui.next_event() {
             if event == UiEvent::Clicked(old_buy) {
                 old_ui.set_text(old_buy, "Bought!");
             }
         }
+        old_ui.frame(size, &later);
         old.ctx.draw_ui_tree(old_ui, size);
         // The panel's tree gets the same input, then the example's system.
         game.world
@@ -761,6 +393,7 @@ fn the_panel_example_draws_what_its_hand_built_tree_drew() {
         game.world
             .query::<&mut UiPanel3D>()
             .for_each(|p| std::mem::swap(&mut p.ui, &mut ui));
+        ui.frame(size, &later);
         new.ctx.draw_ui_tree(&mut ui, size);
         game.world
             .query::<&mut UiPanel3D>()
@@ -846,8 +479,10 @@ fn mixed_screen(painter: &Painter, scale: f32, immediate_text: f32) -> (Image, [
     (painter.shot(&mut screen, size), rects)
 }
 
-/// The size of the text ink in `rect`: pixels well away from `fill`.
-fn ink(image: &Image, rect: crate::camera::Rect, fill: [u8; 4]) -> Vec2 {
+/// The size of the text ink in `rect`, clear of its round corners: pixels
+/// well away from `fill`.
+fn ink(image: &Image, rect: crate::camera::Rect, scale: f32, fill: [u8; 4]) -> Vec2 {
+    let rect = rect.expand(-6.0 * scale);
     let (mut min, mut max) = (vec2(f32::MAX, f32::MAX), vec2(f32::MIN, f32::MIN));
     for y in rect.min.y as u32..rect.max.y as u32 {
         for x in rect.min.x as u32..rect.max.x as u32 {
@@ -869,7 +504,9 @@ fn immediate_widgets_match_the_retained_ones_at_1x_and_2x() {
     let mut inks = Vec::new();
     for scale in [1.0f32, 2.0] {
         let (image, [panel, button, i_panel, i_button]) = mixed_screen(&painter, scale, 20.0);
-        let inside = |r: crate::camera::Rect| image.pixel(r.min.x as u32 + 3, r.min.y as u32 + 3);
+        // Clear of the round corners.
+        let inset = (6.0 * scale) as u32;
+        let inside = |r: crate::camera::Rect| image.pixel(r.min.x as u32 + inset, r.min.y as u32 + inset);
         let control = Color::rgb(0.5, 0.1, 0.3).to_rgba8();
         let panel_color = Color::rgb(0.1, 0.4, 0.2).to_rgba8();
         // One theme: the same fills.
@@ -887,7 +524,10 @@ fn immediate_widgets_match_the_retained_ones_at_1x_and_2x() {
             "the immediate button ends where it should at {scale}x"
         );
         // One text size: the same ink, to a pixel or two.
-        let (retained, immediate) = (ink(&image, button, control), ink(&image, i_button, control));
+        let (retained, immediate) = (
+            ink(&image, button, scale, control),
+            ink(&image, i_button, scale, control),
+        );
         eprintln!("ink at {scale}x: retained {retained}, immediate {immediate}");
         assert!(
             (retained - immediate).abs().max_element() <= 2.0 * scale,
@@ -907,7 +547,7 @@ fn immediate_widgets_match_the_retained_ones_at_1x_and_2x() {
     // comparison above sees it.
     let (image, [_, button, _, i_button]) = mixed_screen(&painter, 1.0, 10.0);
     let control = Color::rgb(0.5, 0.1, 0.3).to_rgba8();
-    let (retained, immediate) = (ink(&image, button, control), ink(&image, i_button, control));
+    let (retained, immediate) = (ink(&image, button, 1.0, control), ink(&image, i_button, 1.0, control));
     assert!(
         immediate.y < retained.y * 0.7,
         "retained {retained}, immediate {immediate}"

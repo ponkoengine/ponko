@@ -21,7 +21,7 @@ fn game() -> Game {
 /// Loads `bytes` stored under `name` in a memory source.
 fn load(name: &str, bytes: &[u8]) -> Result<Texture, ponko::error::Error> {
     let mut result = None;
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("mem").with(name, bytes.to_vec()));
         result = Some(ctx.gfx.try_load_texture(name));
@@ -73,6 +73,17 @@ fn a_jpeg_without_the_feature_names_it() {
 #[test]
 fn png_always_loads() {
     let texture = load("a.png", &encoded(image::ImageFormat::Png)).unwrap();
+    assert_eq!((texture.width(), texture.height()), (5, 3));
+}
+
+#[cfg(feature = "image-exr")]
+#[test]
+fn an_openexr_picture_loads_as_a_texture() {
+    let mut bytes = Vec::new();
+    image::Rgb32FImage::from_pixel(5, 3, image::Rgb([0.5; 3]))
+        .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::OpenExr)
+        .unwrap();
+    let texture = load("a.exr", &bytes).unwrap();
     assert_eq!((texture.width(), texture.height()), (5, 3));
 }
 

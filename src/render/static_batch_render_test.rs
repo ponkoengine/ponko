@@ -10,7 +10,7 @@ use crate::d3::{Camera as Camera3D, PointLight as PointLight3D, SpotLight as Spo
 use crate::prelude::*;
 use crate::render::traffic;
 use crate::render::{
-    AntiAliasing, GpuFeature, InstanceBatch, InstanceBatchOptions, InstanceLevel, MaterialDesc, Mesh, MeshData, Model,
+    GpuFeature, InstanceBatch, InstanceBatchOptions, InstanceLevel, MaterialDesc, Mesh, MeshData, Model,
 };
 use crate::three::occlusion::OcclusionGrid;
 use crate::three::paths::PathCall;
@@ -335,9 +335,10 @@ impl BatchRig {
         let mut frame = std::mem::take(&mut self.frame);
         frame.lod = ctx.scene3d.lod;
         frame.occlusion = self.grid.take();
-        frame.motion.enabled = ctx.scene3d.post.anti_aliasing == AntiAliasing::Taa;
+        frame.motion.enabled = ctx.scene3d.post.reads_motion(self.renderer.window_render_scale_cap);
         let mut skins = SkinFrame::default();
         if self.skins {
+            crate::three::joints::pose_skeletons(&mut ctx.world, &mut skins, &ctx.gfx.assets3d);
             skins.collect(&mut ctx.world, &ctx.gfx.assets3d);
         }
         frame.collect(
@@ -371,7 +372,7 @@ impl BatchRig {
             occlusion: ctx.scene3d.camera.occlusion_culling,
         };
         let (renderer, gpu, size) = (&mut self.renderer, &self.gpu, self.size);
-        self.prepared_allocations = crate::three::lights::tests::count_marked_allocations(|| {
+        self.prepared_allocations = crate::three::test_alloc::count_marked_allocations(|| {
             renderer.prepare(
                 &gpu.device,
                 &gpu.queue,
@@ -438,7 +439,7 @@ impl BatchRig {
             self.ctx.scene3d.camera.occlusion_culling,
         );
         let (renderer, gpu, frame) = (&mut self.renderer, &self.gpu, &self.frame);
-        let count = crate::three::lights::tests::count_allocations(|| {
+        let count = crate::three::test_alloc::count_allocations(|| {
             renderer.prepare_batches(&gpu.device, &gpu.queue, frame, camera, occlusion)
         })
         .1;
@@ -451,7 +452,7 @@ impl BatchRig {
     /// batch drawing code made itself].
     pub fn recording_allocations(&mut self, pool: &rayon::ThreadPool) -> [usize; 3] {
         pool.install(|| {
-            crate::three::lights::tests::count_marked_allocations(|| {
+            crate::three::test_alloc::count_marked_allocations(|| {
                 self.renderer
                     .draw(&self.gpu.device, &self.target, wgpu::Color::BLACK, &self.textures, None)
             })
@@ -500,11 +501,11 @@ impl BatchRig {
 
 /// A material that glows `color` whatever the light.
 pub(super) fn glow(color: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::BLACK,
         emissive: color,
         ..Default::default()
-    }
+    })
 }
 
 /// The wall of [`field`]: a thin box across the middle of the field.
@@ -539,11 +540,11 @@ fn field(rig: &mut BatchRig) -> Field {
     let cubes = rig.batch(
         cube,
         &grid(1.0, Vec3::ZERO),
-        InstanceBatchOptions {
+        literal!(InstanceBatchOptions {
             cell_size: 4.0,
             max_distance: 26.0,
             ..Default::default()
-        },
+        }),
     );
     let colors = [Color::GREEN, Color::BLUE, Color::YELLOW];
     let bands = [(0.0, 12.0), (10.0, 24.0), (24.0, 38.0)];
@@ -564,10 +565,10 @@ fn field(rig: &mut BatchRig) -> Field {
         &levels,
         &grid(2.0, vec3(0.5, 0.9, -0.5)),
         &[],
-        InstanceBatchOptions {
+        literal!(InstanceBatchOptions {
             cell_size: 6.0,
             ..Default::default()
-        },
+        }),
     );
     let two = rig.mesh_halves(
         &MeshData::sphere(0.35, 8),
@@ -577,10 +578,10 @@ fn field(rig: &mut BatchRig) -> Field {
     let halves = rig.batch(
         two,
         &grid(4.0, vec3(0.25, 1.8, -0.25)),
-        InstanceBatchOptions {
+        literal!(InstanceBatchOptions {
             cell_size: 8.0,
             ..Default::default()
-        },
+        }),
     );
     let wall = rig.mesh(&MeshData::cube(1.0), glow(Color::GRAY));
     let mut at = Transform3D::at((WALL.0 + WALL.1) * 0.5);
@@ -776,10 +777,10 @@ fn both_paths_cast_the_same_sun_shadows_as_the_camera_moves() {
         // A lit ground under the field, so the batches' shadows show.
         let ground = rig.mesh(
             &MeshData::plane(120.0),
-            MaterialDesc {
+            literal!(MaterialDesc {
                 color: Color::WHITE,
                 ..Default::default()
-            },
+            }),
         );
         rig.ctx
             .world
@@ -1007,11 +1008,11 @@ fn both_paths_draw_the_same_transparent_cutout_and_coloured_batches() {
         // one behind another would blend in whatever order a path draws.
         let pane = rig.mesh(
             &MeshData::cube(0.8),
-            MaterialDesc {
+            literal!(MaterialDesc {
                 color: Color::rgba(1.0, 0.2, 0.2, 0.5),
                 blend: Blend::Transparent,
                 ..Default::default()
-            },
+            }),
         );
         let tiles: Vec<Mat4> = row(-6.0, 0.3)
             .into_iter()
@@ -1021,18 +1022,18 @@ fn both_paths_draw_the_same_transparent_cutout_and_coloured_batches() {
         // Cutout cubes: the cutout pipelines and their shadows.
         let fence = rig.mesh(
             &MeshData::cube(0.8),
-            MaterialDesc {
+            literal!(MaterialDesc {
                 color: Color::rgb(0.2, 1.0, 0.2),
                 blend: Blend::Cutout,
                 ..Default::default()
-            },
+            }),
         );
         rig.batch(fence, &row(-10.0, 2.0), Default::default());
         // A colour per instance, at two levels.
-        let white = MaterialDesc {
+        let white = literal!(MaterialDesc {
             color: Color::WHITE,
             ..Default::default()
-        };
+        });
         let levels = [(0.0, 22.0, 0.8), (22.0, 300.0, 0.5)].map(|(min_distance, max_distance, size)| InstanceLevel {
             mesh: rig.mesh(&MeshData::cube(size), white),
             min_distance,
@@ -1129,11 +1130,11 @@ fn a_view_at_rest_keeps_its_cpu_lists_and_a_move_or_an_update_builds_them_again(
             .map(|i| Mat4::from_translation(vec3((i % 64) as f32 - 32.0 + shift, 0.2, -((i / 64) as f32))))
             .collect()
     };
-    let options = InstanceBatchOptions {
+    let options = literal!(InstanceBatchOptions {
         cell_size: 8.0,
         max_distance: 40.0,
         ..Default::default()
-    };
+    });
     // A rig on the CPU path looking from `x`, with the batch at `shift`.
     let rig_at = |x: f32, shift: f32| -> Option<(BatchRig, InstanceBatch)> {
         let mut rig = BatchRig::new(RigSetup::default())?;
@@ -1278,9 +1279,11 @@ fn heavy_meshes_and_the_batch_options_pick_the_path() {
             .map(|i| Mat4::from_translation(vec3((i % 64) as f32 - 32.0, 0.0, -((i / 64) as f32))))
             .collect()
     };
-    let with = |culling| InstanceBatchOptions {
-        culling,
-        ..Default::default()
+    let with = |culling| {
+        literal!(InstanceBatchOptions {
+            culling,
+            ..Default::default()
+        })
     };
     // A sphere of 2,024 triangles: 16.8 million instance-triangles, the
     // measured crossover, are 8,290 instances of it.
@@ -1303,11 +1306,11 @@ fn heavy_meshes_and_the_batch_options_pick_the_path() {
     // when large. Asking for the GPU path still gets it.
     let glass = rig.mesh(
         &MeshData::sphere(0.3, 46),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::rgba(1.0, 1.0, 1.0, 0.5),
             blend: Blend::Transparent,
             ..Default::default()
-        },
+        }),
     );
     assert_eq!(route(&mut rig, glass, enough, Auto), Route::CpuSmall, "see-through");
     assert_eq!(route(&mut rig, glass, enough, PreferGpu), Route::Gpu);
@@ -1343,10 +1346,10 @@ fn neighbouring_visible_cells_are_one_draw_on_the_cpu_path() {
     let batch = rig.batch(
         mesh,
         &transforms,
-        InstanceBatchOptions {
+        literal!(InstanceBatchOptions {
             cell_size: 4.0,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.scene3d.camera.position = vec3(0.0, 30.0, 10.0);
     rig.ctx.scene3d.camera.look_at(vec3(0.0, 0.0, -25.0));
@@ -1362,11 +1365,11 @@ fn neighbouring_visible_cells_are_one_draw_on_the_cpu_path() {
     let batch = rig.batch(
         mesh,
         &transforms,
-        InstanceBatchOptions {
+        literal!(InstanceBatchOptions {
             cell_size: 4.0,
             max_distance: 45.0,
             ..Default::default()
-        },
+        }),
     );
     rig.frame();
     let b = rig.renderer.static_batches[batch.id as usize].as_ref().unwrap();
@@ -1727,10 +1730,10 @@ fn batches_past_one_pool_get_another_and_draw_the_same() {
 pub(super) fn ground(rig: &mut BatchRig) {
     let ground = rig.mesh(
         &MeshData::plane(160.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx
         .world
@@ -1790,10 +1793,10 @@ fn a_big_batch_keeps_every_view_past_one_page() {
         let transforms: Vec<_> = (0..8000)
             .map(|i| Mat4::from_translation(vec3((i % 100) as f32 * 0.7 - 35.0, 1.5, -((i / 100) as f32) * 0.7)))
             .collect();
-        let options = InstanceBatchOptions {
+        let options = literal!(InstanceBatchOptions {
             cell_size: 8.0,
             ..Default::default()
-        };
+        });
         rig.batch_levels(&levels, &transforms, &[], options);
         for (x, z) in [(-12.0, -8.0), (12.0, -8.0), (-12.0, -30.0), (12.0, -30.0)] {
             let _ = shadowed_lamp(rig, vec3(x, 6.0, z), 40.0);
@@ -2113,10 +2116,10 @@ fn batch_views_past_one_dispatch_are_not_drawn_and_reported() {
             .map(|i| Mat4::from_translation(vec3(i as f32 * 0.5 - 16.0, 0.0, z)))
             .collect()
     };
-    let options = InstanceBatchOptions {
+    let options = literal!(InstanceBatchOptions {
         cell_size: 4.0,
         ..Default::default()
-    };
+    });
     traffic::take_too_big();
     // Twelve batches of 8 cells each: 96 cells, of which 64 fit. The
     // reference has the eight batches that fit, and nothing else.
@@ -2224,6 +2227,108 @@ fn a_depth_grid_past_the_culling_buffer_is_left_out_and_reported() {
     );
 }
 
+/// Where the camera sees pixel `at` of a picture of `size`, `ahead` of it.
+pub(super) fn seen_at(camera: &Camera3D, size: (u32, u32), at: Vec2, ahead: f32) -> Vec3 {
+    let ndc = (at / vec2(size.0 as f32, size.1 as f32) * 2.0 - 1.0) * vec2(1.0, -1.0);
+    let far = camera.view_proj().inverse().project_point3(ndc.extend(0.5));
+    let forward = camera.forward();
+    let ray = far - camera.position;
+    camera.position + ray * (ahead / ray.dot(forward))
+}
+
+/// The renderer's own depth grid of a picture that isn't whole tiles: 97
+/// pixels, 12 tiles of 8 and one pixel. Walls cover it from pixel 80 on, to
+/// the right and at the bottom; batches of one small cube stand behind.
+#[test]
+fn batches_beside_a_walls_edge_are_kept_in_a_picture_that_is_not_whole_tiles() {
+    for compute in [true, false] {
+        let size = (97, 97);
+        let Some(mut rig) = BatchRig::new(RigSetup {
+            size,
+            compute,
+            ..Default::default()
+        }) else {
+            return;
+        };
+        rig.ctx.scene3d.camera.position = Vec3::ZERO;
+        rig.ctx.scene3d.camera.look_at(vec3(0.0, 0.0, -1.0));
+        let camera = rig.ctx.scene3d.camera;
+        let blue = rig.mesh(&MeshData::cube(1.0), glow(Color::rgb(0.0, 0.0, 1.0)));
+        let edge = seen_at(&camera, size, vec2(79.9, 79.9), 10.0);
+        let walls = [vec3(edge.x + 50.0, 0.0, -10.0), vec3(0.0, edge.y - 50.0, -10.0)].map(|position| {
+            rig.ctx.world.spawn((
+                Transform3D {
+                    position,
+                    scale: vec3(100.0, 100.0, 0.001),
+                    ..Default::default()
+                },
+                Model::new(blue),
+            ))
+        });
+        // Two cubes seen beside the walls' edges, two behind the walls.
+        let red = rig.mesh(&MeshData::cube(1.0), glow(Color::rgb(1.0, 0.0, 0.0)));
+        let pixel = (seen_at(&camera, size, vec2(49.5, 48.5), 20.0) - vec3(0.0, 0.0, -20.0)).x;
+        let places = [vec2(77.2, 40.0), vec2(40.0, 77.2), vec2(90.0, 40.0), vec2(40.0, 90.0)];
+        for at in places {
+            // Its sphere, which culling tests, is 4.3 pixels wide.
+            let cube = Mat4::from_scale_rotation_translation(
+                Vec3::splat(2.5 * pixel),
+                Quat::IDENTITY,
+                seen_at(&camera, size, at, 20.0),
+            );
+            rig.batch(red, &[cube], InstanceBatchOptions::default());
+        }
+        let shown = |image: &support::Image| {
+            places.map(|at| {
+                let (x, y) = (at.x as u32, at.y as u32);
+                image.fraction(x - 1..x + 2, y - 1..y + 2, |p| p[0] > 100 && p[2] < 100) > 0.0
+            })
+        };
+        rig.ctx.scene3d.camera.occlusion_culling = compute;
+        let first = shown(&rig.image());
+        assert_eq!(
+            first,
+            [true, true, false, false],
+            "compute {compute}: the walls hide two"
+        );
+        let grid = if compute {
+            rig.renderer.submitted();
+            rig.gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            rig.frame();
+            let grid = rig.renderer.take_occlusion().expect("the grid of the first frame");
+            assert_eq!(grid.picture(0), vec2(12.125, 12.125), "the picture's size in tiles");
+            grid
+        } else {
+            // This device can't make one: the same, by hand.
+            let wall = camera.view_proj().project_point3(vec3(0.0, 0.0, -10.0)).z;
+            let depth: Vec<f32> = (0..13 * 13)
+                .map(|i| if i % 13 >= 10 || i / 13 >= 10 { wall } else { 0.0 })
+                .collect();
+            let mut grid = OcclusionGrid::default();
+            grid.rebuild(camera.view_proj(), camera.position, Vec2::splat(12.125), &depth);
+            grid
+        };
+        // Without the walls every cube is seen, but for the two the grid
+        // says are hidden.
+        for wall in walls {
+            rig.ctx.world.despawn(wall);
+        }
+        rig.ctx.scene3d.camera.occlusion_culling = false;
+        assert_eq!(
+            shown(&rig.image()),
+            [true; 4],
+            "compute {compute}: no walls, no culling"
+        );
+        rig.ctx.scene3d.camera.occlusion_culling = true;
+        rig.grid = Some(grid);
+        assert_eq!(
+            shown(&rig.image()),
+            [true, true, false, false],
+            "compute {compute}: only the cubes that were behind the walls are left out"
+        );
+    }
+}
+
 #[test]
 fn steady_frames_allocate_nothing_preparing_batches() {
     for path in [BatchPath::Gpu, BatchPath::Cpu] {
@@ -2273,7 +2378,7 @@ fn recording_batches_allocates_only_inside_wgpu() {
     // around those calls must not. Test builds mark the batch drawing code
     // and unmark its calls into wgpu, so the counting allocator can tell
     // the two apart on any platform and without debug info.
-    use crate::three::lights::tests::{count_marked_allocations, marked, unmarked};
+    use crate::three::test_alloc::{count_marked_allocations, marked, unmarked};
     let (_, counted) = count_marked_allocations(|| {
         let _code = marked();
         let ours = std::hint::black_box(vec![1u8; 32]);
@@ -2364,15 +2469,15 @@ fn material_blend_changes_reroute_auto_batches_without_transform_updates() {
     let forced = rig.batch(
         mesh,
         &data,
-        InstanceBatchOptions {
+        literal!(InstanceBatchOptions {
             culling: BatchCulling::PreferGpu,
             ..Default::default()
-        },
+        }),
     );
     assert_eq!(rig.renderer.batch_route(automatic.id), Some(Route::Gpu));
     // BatchRig mirrors the production Renderer wrapper's material update path.
     for (blend, expected) in [(Blend::Transparent, Route::CpuSmall), (Blend::Opaque, Route::Gpu)] {
-        let gpu = GpuMaterialDesc::new(&MaterialDesc { blend, ..desc });
+        let gpu = GpuMaterialDesc::new(&literal!(MaterialDesc { blend, ..desc }));
         assert!(
             rig.renderer
                 .update_material(&rig.gpu.device, &rig.gpu.queue, 0, &gpu, &rig.textures)
@@ -2455,10 +2560,10 @@ fn material_value_updates_leave_batch_rows_alone() {
         rig.renderer.check_batch_order(&rig.gpu.device, &rig.gpu.queue);
     }
     // Negative control: drawn two-sided, its pipeline changes.
-    let gpu = GpuMaterialDesc::new(&MaterialDesc {
+    let gpu = GpuMaterialDesc::new(&literal!(MaterialDesc {
         double_sided: true,
         ..fading
-    });
+    }));
     rig.renderer
         .update_material(&rig.gpu.device, &rig.gpu.queue, 1, &gpu, &rig.textures);
     assert!(

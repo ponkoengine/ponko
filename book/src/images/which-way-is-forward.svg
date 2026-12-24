@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 230" font-family="system-ui, sans-serif" font-size="15" text-anchor="middle" role="img" aria-label="From above: a camera and a light look along minus Z, a model looks along plus Z">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e8743b"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#888"/></marker>
+  </defs>
+  <rect width="640" height="230" rx="8" fill="#fff"/>
+  <g stroke="#888" stroke-width="1.5" fill="none">
+    <path d="M50 150V60" marker-end="url(#g)"/><path d="M50 150H100" marker-end="url(#g)"/>
+  </g>
+  <g fill="#666" font-size="13"><text x="50" y="50">-Z</text><text x="114" y="155">+X</text><text x="50" y="170">+Z is down</text><text x="50" y="187">seen from above</text></g>
+  <g stroke="#e8743b" stroke-width="4" fill="none">
+    <path d="M220 112V40" marker-end="url(#a)"/><path d="M380 112V40" marker-end="url(#a)"/><path d="M540 122V190" marker-end="url(#a)"/>
+  </g>
+  <g fill="#34495e">
+    <rect x="198" y="116" width="44" height="34" rx="5"/><path d="M208 116L200 100H240L232 116z"/>
+    <path d="M364 146L372 112H388L396 146z"/><circle cx="380" cy="146" r="16"/>
+    <ellipse cx="540" cy="104" rx="38" ry="16"/><circle cx="540" cy="106" r="15" fill="#5d7b99"/>
+    <circle cx="534" cy="116" r="2.5" fill="#fff"/><circle cx="546" cy="116" r="2.5" fill="#fff"/>
+  </g>
+  <g fill="#222"><text x="220" y="185">camera</text><text x="380" y="185">light</text><text x="540" y="70">model (glTF)</text></g>
+  <g fill="#b4501d" font-family="ui-monospace, monospace" font-size="13"><text x="220" y="28">forward()</text><text x="380" y="28">forward()</text><text x="540" y="212">model_forward()</text></g>
+</svg>

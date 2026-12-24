@@ -80,7 +80,7 @@ fn vertex(v: Vertex) -> Vertex {
 
 #[test]
 fn every_guide_feature_sample_runs() {
-    Game::new("material features", 64, 64).run_headless(0, |ctx| {
+    Game::new("material features", 64, 64).run_headless_with(0, |ctx| {
         material_features(ctx);
         skinned_material(ctx);
         instanced_material(ctx);
@@ -91,7 +91,7 @@ fn every_guide_feature_sample_runs() {
 #[cfg(feature = "window")]
 #[test]
 fn contract_errors_name_the_hook_rule_and_fix_at_the_user_line() {
-    Game::new("contract", 1, 1).run_headless(0, |ctx| {
+    Game::new("contract", 1, 1).run_headless_with(0, |ctx| {
         for (source, expected) in [
             (
                 "@fragment fn surface(s: Surface) -> Surface { return s; }",
@@ -140,7 +140,7 @@ fn contract_errors_name_the_hook_rule_and_fix_at_the_user_line() {
 #[test]
 #[should_panic(expected = "skinned meshes cannot use persistent instance batches")]
 fn skinned_static_batches_explain_how_to_draw_a_pose() {
-    Game::new("contract", 1, 1).run_headless(0, |ctx| {
+    Game::new("contract", 1, 1).run_headless_with(0, |ctx| {
         let skeleton = Skeleton::new(vec![
             SkeletonJoint::new("root", None).with_rest(d3::Transform::default()),
         ]);
@@ -157,7 +157,7 @@ fn skinned_static_batches_explain_how_to_draw_a_pose() {
 #[test]
 #[should_panic(expected = "skinned meshes cannot use GPU-buffer instances")]
 fn skinned_gpu_buffers_explain_how_to_draw_a_pose() {
-    Game::new("contract", 1, 1).run_headless(0, |ctx| {
+    Game::new("contract", 1, 1).run_headless_with(0, |ctx| {
         let skeleton = Skeleton::new(vec![
             SkeletonJoint::new("root", None).with_rest(d3::Transform::default()),
         ]);
@@ -176,7 +176,7 @@ fn skinned_gpu_buffers_explain_how_to_draw_a_pose() {
 /// are refused.
 #[test]
 fn custom_material_inputs_need_a_custom_shader() {
-    Game::new("material inputs", 1, 1).run_headless(0, |ctx| {
+    Game::new("material inputs", 1, 1).run_headless_with(0, |ctx| {
         let inputs = ponko::render::MaterialInputs::default().with_value(11, vec4(1.0, 2.0, 3.0, 4.0));
         let err = ctx
             .gfx

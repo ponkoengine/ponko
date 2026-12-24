@@ -19,7 +19,7 @@ use super::render_test_support::{
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::text::Text;
-use crate::text::TextAlign;
+use crate::text::{TextAlign, TextParams};
 use crate::texture::Texture;
 use crate::ui::UiLayout;
 
@@ -83,7 +83,8 @@ impl Rig {
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("sprite.wgsl"));
+        let shader =
+            device.create_shader_module(wgpu::include_wgsl!("../../crates/ponko_render/src/render/sprite.wgsl"));
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
@@ -220,7 +221,7 @@ impl Rig {
     fn shot(&self, ctx: &mut Ctx) -> Image {
         use wgpu::util::DeviceExt;
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
-        for (at, size, rgba) in ctx.gfx.text.uploads.drain(..) {
+        for (_, at, size, rgba) in ctx.gfx.text.uploads.drain(..) {
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &self.textures[1].texture,
@@ -255,7 +256,7 @@ impl Rig {
         let size = vec2(SIZE.0 as f32, SIZE.1 as f32);
         let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
-            contents: bytemuck::cast_slice(&crate::ctx::screen_projection(size).to_cols_array()),
+            contents: bytemuck::cast_slice(&crate::render::screen_projection(size).to_cols_array()),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let camera = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -638,4 +639,61 @@ fn italic_text_stays_inside_the_label_that_measured_it() {
         "slanted text is not the upright text"
     );
     assert!(differing(&row(1), &row(2)) < 10, "[i] and an italic label draw alike");
+}
+
+/// How much of the ground the letters in columns `x` and rows `y` cover, as
+/// the eye sees it: 0 is all `ground`, 1 all `ink`.
+fn weight(image: &Image, x: std::ops::Range<u32>, y: std::ops::Range<u32>, ground: Color, ink: Color) -> f32 {
+    let [ground, ink] = [ground, ink].map(|color| f32::from(color.to_rgba8()[1]));
+    let pixels = (x.len() * y.len()) as f32;
+    let seen = y.flat_map(|y| x.clone().map(move |x| f32::from(image.pixel(x, y)[1])));
+    seen.map(|pixel| (pixel - ground) / (ink - ground)).sum::<f32>() / pixels
+}
+
+#[test]
+fn dark_letters_on_a_light_button_are_as_heavy_as_light_ones_on_a_dark_one() {
+    let Some(rig) = Rig::new() else { return };
+    let grounds = [
+        (Color::hex(0x2a_2c36), Color::WHITE),
+        (Color::hex(0xf0_a04a), Color::BLACK),
+    ];
+    for size in [14.0, 18.0, 24.0] {
+        let mut ctx = rig.ctx();
+        let root = ctx.ui.root().layout(UiLayout::fill().horizontal()).id();
+        for (ground, ink) in grounds {
+            let half = UiLayout::fixed(128.0, 96.0).paddings(8.0, 0.0, 0.0, 0.0).gap(0.0);
+            let half = ctx
+                .ui
+                .panel(root)
+                .layout(half)
+                .background(ground)
+                .border_width(0.0)
+                .radius(0.0)
+                .id();
+            for rich in [false, true] {
+                let line = ctx.ui.label(half, "Resume").size(size).color(ink);
+                let line = line.layout(UiLayout::fixed(120.0, 32.0)).id();
+                ctx.ui.set_rich(line, rich);
+            }
+        }
+        ctx.ui.push_modeless(root);
+        ctx.ui.layout(vec2(SIZE.0 as f32, SIZE.1 as f32));
+        ctx.draw_retained_ui();
+        // And text that the game draws itself.
+        for (at, (_, ink)) in [8.0, 136.0].into_iter().zip(grounds) {
+            let look = TextParams::default().with_size(size).with_color(ink).with_halo(false);
+            ctx.gfx.draw_text_ex("Resume", vec2(at, 66.0), look.with_z(1.0e6));
+        }
+        let image = rig.shot(&mut ctx);
+        for (row, kind) in ["label", "rich label", "text"].into_iter().enumerate() {
+            let y = row as u32 * 32..(row as u32 + 1) * 32;
+            let [light, dark] = [(0..128, grounds[0]), (128..256, grounds[1])]
+                .map(|(x, (ground, ink))| weight(&image, x, y.clone(), ground, ink));
+            let share = dark / light;
+            assert!(
+                (0.88..1.08).contains(&share),
+                "{kind} at {size}: {share} as heavy ({dark} of {light})"
+            );
+        }
+    }
 }

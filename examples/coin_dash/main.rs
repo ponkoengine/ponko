@@ -1,5 +1,5 @@
 //! Coin Dash: a small, complete game built only on the public `Game`/`Ctx`
-//! API. A title screen, settings (UI scale, volume, rebindable controls,
+//! API. A title screen, settings (volume, text size, rebindable controls,
 //! language), rounds (collect every coin before the clock runs out), a pause,
 //! a result screen and a saved best time, in English and Arabic. One picture
 //! (`assets/coin_dash/coin.png`), the string tables (`assets/coin_dash/lang`)
@@ -31,6 +31,9 @@
 //! see `scripts/package-coin-dash.py` and the guide's "A complete game, packaged".
 //! The web build is `web/build.sh coin_dash`.
 
+// On Windows, a release build opens no console window beside the game.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod game;
 
 #[cfg(all(
@@ -46,7 +49,7 @@ mod soak;
 #[cfg(target_arch = "wasm32")]
 fn main() {
     // Everything, startup included, is in the game's plugins.
-    game::build().system(game::smoke::publish_web_state).configured().run();
+    game::build().system(game::smoke::publish_web_state).run();
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -62,7 +65,7 @@ fn main() {
     if args.first().is_some_and(|arg| arg == "--soak") {
         soak::run(
             &args[1..],
-            |base| game::smoke::smoke_game(base).configured(),
+            game::smoke::smoke_game,
             |ctx| game::smoke::setup_smoke(ctx, None, "soak"),
             |ctx| {
                 let smoke = ctx.world.resource::<game::smoke::Smoke>();
@@ -80,7 +83,13 @@ fn main() {
     }
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         // Everything, startup included, is in the game's plugins.
-        [] => game::build().configured().run(),
+        [] => {
+            use game::Screen;
+            use ponko::prelude::PauseWhenAway;
+            // The pause menu opens by itself when the player is away.
+            let away = PauseWhenAway::default().state(Screen::Playing, Screen::Paused);
+            game::build().pause_when_away(away).run();
+        }
         ["--smoke", mode, rest @ ..] if matches!(*mode, "headless" | "window") => {
             let report = match rest {
                 [] => None,

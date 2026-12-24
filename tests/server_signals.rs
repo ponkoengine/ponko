@@ -46,7 +46,6 @@ fn stop_signals_start_the_grace_and_a_second_one_forces_the_stop() {
                 .log_format(LogFormat::Off)
                 .shutdown_grace(Duration::from_secs(10))
                 .max_ticks(2000),
-            |_| {},
         );
     let status = world.resource::<ServerStatus>();
     assert_eq!(status.stopping, Some(StopReason::Terminate));
@@ -66,7 +65,6 @@ fn stop_signals_start_the_grace_and_a_second_one_forces_the_stop() {
                 .log_format(LogFormat::Off)
                 .shutdown_grace(Duration::from_secs(10))
                 .max_ticks(2000),
-            |_| {},
         );
     let status = world.resource::<ServerStatus>();
     assert_eq!(status.stopping, Some(StopReason::Interrupt));

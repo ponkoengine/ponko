@@ -10,7 +10,7 @@
 > Missing: a run on Linux and Windows recorded under `check-results/` for
 > this release (#500, #528); the level is tested until it lands (#474).
 
-`Game::new("Play", 800, 600).run(...)` opens the ordinary window; nothing on this
+`Game::new("Play", 800, 600).run()` opens the ordinary window; nothing on this
 page is needed for that. When a game wants an options menu (fullscreen, a mode
 list, a custom cursor) or the clipboard, it calls `ctx.window`. Every call works
 in headless runs and in builds without the `window` feature too: there it does
@@ -54,10 +54,10 @@ The calls, all on `ctx.window`:
 | Call | What it does |
 |---|---|
 | `set_mode(WindowMode)` | `Windowed`, `Borderless(Some(monitor) or None)`, or `Exclusive(monitor, VideoMode)` |
-| `request(WindowRequest::Settings(settings.borderless_window(&monitor, size)))` | Not in 0.2.0 (on `main`, for 0.2.1). A borderless window of `size` physical pixels (a chosen resolution) centered on a monitor, without changing the display's mode; on the web it is refused, as other desktop-only settings are |
+| `request(WindowRequest::Settings(settings.borderless_window(&monitor, size)))` | Not in 0.2.0 (on `main`, for 0.3.0). A borderless window of `size` physical pixels (a chosen resolution) centered on a monitor, without changing the display's mode; on the web it is refused, as other desktop-only settings are |
 | `mode()`, `current_monitor()` | How the window is shown now, and the index of the monitor it is on |
 | `monitors()`, `exclusive_modes(monitor)` | The connected monitors (with each one's `variable_refresh` range, if it reports one) and the exclusive modes one of them advertises |
-| `set_title`, `set_size`, `set_position` | Title; logical client size (`Vec2`); physical desktop position (`IVec2`, can be negative) |
+| `set_title`, `set_size`, `set_physical_position` | Title; logical client size (`Vec2`); physical desktop position (`IVec2`, can be negative) |
 | `set_resize_limits(min, max)` | Smallest and largest logical client size; `None` removes a limit |
 | `set_always_on_top`, `set_decorations` | Keep above other windows; show or hide the title bar and borders |
 | `request(WindowRequest::Settings(settings))` with `settings.maximized` | Maximize a windowed window (its normal size and position kept for when it is restored) or restore it; the fullscreen modes ignore it until the window is windowed again. `state().maximized` says whether the OS maximized it |
@@ -99,18 +99,24 @@ web). `ctx.window.restore_settings(&ctx.storage)` at setup puts them back. If
 there is no saved file it does nothing. A stored exclusive mode or monitor that
 is gone (another machine, a monitor unplugged) is not an error: the window
 opens windowed and the reason is printed, so a game never starts on a black
-screen. The engine never writes the file by itself.
+screen. A window whose place is out of view on the connected monitors opens in
+the middle of one that is there, made smaller if it doesn't fit, and the reason
+is printed. It keeps its place while a piece of its title bar is in view to drag
+it by, or, without a title bar, half of the window. The engine never writes the file by itself.
 
 ```rust
 # use ponko::prelude::*;
 # let dir = std::env::temp_dir().join(format!("ponko-book-window-{}", std::process::id()));
 Game::new("Play", 800, 600)
 #   .data_dir(&dir)
-    .run_headless(0, |ctx| {
+    .run_headless_with(0, |ctx| {
         ctx.window.restore_settings(&ctx.storage).expect("window.json is readable");
     });
 # let _ = std::fs::remove_dir_all(dir);
 ```
+
+A game with [player settings](player-settings.md) has all of this from one line,
+and needs nothing here.
 
 `restore_settings` changes a window that is already open, so for a moment the
 player sees it at its default size and place. To open the first window with
@@ -129,7 +135,7 @@ Game::new("Play", 800, 600)
 #   .data_dir(&dir)
     .app_id("play")
     .restore_window_settings(true)
-    .run_headless(0, |ctx| {
+    .run_headless_with(0, |ctx| {
         // Already the saved settings here; save them again when they change.
         ctx.window.save_settings(&mut ctx.storage).expect("storage is writable");
     });
@@ -153,7 +159,7 @@ Game::new("Play", 800, 600)
   A file that can't be read or holds an invalid size is ignored and the reason
   is printed; a broken file never stops the game from starting.
 - A saved monitor or exclusive mode that is gone opens windowed at the saved
-  size, and the reason is printed.
+  size, and the reason is printed. So does a window saved where no monitor is.
 - A headless run applies the same settings to `ctx.window` and the window size
   before setup, which is how the tests check them
   (`restore_window_settings_starts_with_the_saved_choice_before_setup` in
@@ -162,6 +168,35 @@ Game::new("Play", 800, 600)
   just before setup (the canvas has no default window to show first).
 - C turns it on with `ponko_game_restore_window_settings(game, true)` before
   the run, C++ with `game::restore_window_settings()`.
+
+## Frame rate limit
+
+A game without vsync draws as fast as it can, which means fan noise and an
+empty battery for pictures nobody sees. `ctx.gfx.set_frame_limit(Some(60.0))`
+draws at most that many frames a second; `None` (the default) doesn't limit.
+
+```rust
+# use ponko::prelude::*;
+Game::new("Play", 800, 600).run_headless_with(0, |ctx| {
+    ctx.gfx.set_frame_limit(Some(60.0));
+    // Fewer while another program is in front:
+    ctx.gfx.set_background_frame_limit(Some(15.0));
+});
+```
+
+- It holds with vsync on and off. A limit above the display's refresh rate
+  changes nothing while vsync is on.
+- The simulation keeps its own rate: nothing in the game changes speed.
+- The wait comes before the frame reads the input, so what the player presses
+  while the engine waits is in the next picture.
+- On the web the browser calls for the frames and the engine leaves out those
+  that come too early, so a rate the display's divides by (60 or 30 on a 60 Hz
+  one) is the even one.
+- On macOS in fullscreen on a variable refresh display, adaptive vsync also
+  paces frames at the limit, see [Rendering in 3D](3d.md).
+- [Player settings](player-settings.md) keep the player's choice of it
+  (`ctx.settings.set_frame_limit`); `ctx.window.save_settings` doesn't.
+- C and C++ have no call for it yet.
 
 ## Cursor
 
@@ -175,11 +210,10 @@ change at the next frame.
 
 `set_cursor_visible(false)` hides the cursor without capturing it.
 `set_cursor_grab(CursorGrab::Confined)` keeps it inside the window,
-`CursorGrab::Locked` locks it for relative motion (mouse look; where the OS can
-only confine, it confines), `CursorGrab::None` lets it go. The existing
-`ctx.input.set_cursor_locked(...)` keeps working as before, hiding the cursor
-and locking again when the window gets focus back; if both are used in the same
-frame, the input lock is applied last.
+`CursorGrab::None` lets it out. To look around with the mouse, use
+[`ctx.input.capture_mouse(true)`](input.md#looking-around): it hides and holds the
+cursor while the game is played, and gives back what you set here while a menu is
+open.
 
 ## Clipboard
 
@@ -205,6 +239,13 @@ startup.
 `Focused(bool)` and `Minimized(bool)` (each only when the state changes),
 `CloseRequested`, `FileDropped(path)` and `ScaleFactorChanged(scale)`. A dropped
 path comes from the OS: check it before loading it.
+
+`Suspended` and `Resumed` say that the player can't see the game and that it
+is back: a phone sent it to the background ([iOS](ios.md#lifecycle-sent-away-and-brought-back),
+[Android](android.md)), or in a browser its page was hidden (another tab, a
+minimized window, a locked phone, a closed page; see [A hidden
+page](web.md#a-hidden-page)). Save on `Suspended`: its systems run in one last
+frame, and there may be no other. A desktop window never sends them.
 
 When the player closes the window, `ctx.window.close_requested()` is true for
 the rest of the frame and the game stops after its systems ran, unless a system
@@ -247,14 +288,13 @@ to a monitor with another scale, `ScaleFactorChanged` arrives.
 
 - **UI**: keep sizes logical. Text is drawn at the physical density, so it stays
   sharp at 1.5× and 2× without any work.
-- **Pixel art**: draw into a fixed-size render target with nearest sampling and
-  scale it up by a whole number of physical pixels (letterbox the rest). Don't
-  round the scale factor and treat logical pixels as physical ones; on a 1.5×
-  display that gives uneven pixels. Recompute the scale on `ScaleFactorChanged`.
+- **Pixel art**: `Game::pixel_art(320, 180)` draws each art pixel as a whole
+  number of physical pixels at any scale factor
+  ([Pixel art](camera-ui.md#pixel-art)).
 
 ### Scaled display modes
 
-> **Not in 0.2.0.** On `main`, for 0.2.1. With 0.2.0 from crates.io,
+> **Not in 0.2.0.** On `main`, for 0.3.0. With 0.2.0 from crates.io,
 > [depend on `main`](getting-started.md#your-first-game) to use it now.
 
 On macOS a display can run in a scaled mode ("looks like" a size larger than
@@ -302,8 +342,8 @@ one, because the system downsamples both by that much. It is multiplied into
 the authored 3D render scale, so a scale of 1 draws at the panel's density and
 lower scales still reduce the work. On a monitor that is not in a scaled mode
 the factor is 1 and nothing changes. Scales above 1 supersample relative to that cap.
-The selected upscaler, including MetalFX or FSR where supported, brings the
-3D view up to the backing size. The UI draws at the full backing resolution.
+The [upscaler](3d.md#temporal-upscaling) brings the 3D view up to the backing
+size. The UI draws at the full backing resolution.
 The log and performance HUD show the backing, panel and effective main 3D
 view sizes.
 
@@ -321,7 +361,7 @@ size. C++ exposes those fields through `window_properties()` and
 | `set_mode(Borderless(Some(_)))`, `set_mode(Exclusive(..))` | Switches | `Unsupported`: no monitor choice, no exclusive modes |
 | `set_size` | Logical client size | Canvas size; the page's CSS may override it |
 | `set_title` | Title bar | Does nothing; the document title is left alone |
-| `set_position`, `set_resize_limits`, `set_always_on_top`, `set_decorations`, `set_icon` | The OS may ignore a hint (macOS ignores window icons) | `Unsupported`: set these in the page instead (the icon is the favicon) |
+| `set_physical_position`, `set_resize_limits`, `set_always_on_top`, `set_decorations`, `set_icon` | The OS may ignore a hint (macOS ignores window icons) | `Unsupported`: set these in the page instead (the icon is the favicon) |
 | `request(Settings(..))` | Applies all | `Unsupported` if it has a monitor, exclusive mode or one of the desktop-only values above |
 | `set_cursor`, `set_cursor_visible` | System or custom cursor | CSS cursor; browsers limit custom cursor sizes |
 | `set_cursor_grab` | Confine or lock; OS refusals are errors | Lock needs a click; confine may be refused |
@@ -345,7 +385,7 @@ minimized only on change).
 
 C has a typed function for each call: `ponko_ctx_window_set_mode_ex` and
 `ponko_ctx_window_mode_ex` with the versioned `PonkoWindowModeEx`;
-`ponko_ctx_window_set_title`, `_set_size`, `_set_position`,
+`ponko_ctx_window_set_title`, `_set_size`, `_set_physical_position`,
 `_set_resize_limits`, `_set_always_on_top`, `_set_decorations`,
 `_set_maximized` (read back as `maximized` in `PonkoWindowPropertiesEx`
 version 3, and what the OS did in `PonkoWindowStateEx` version 2); the icon and

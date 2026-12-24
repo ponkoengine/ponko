@@ -1,7 +1,9 @@
 //! The sky kit and the day-night driver from C: `ponko_ctx_set_sky_kit`
 //! and `ponko_ctx_sky_kit` round-trip every field, and `PonkoDayNight`
 //! moves the sun and the moon as Rust's `DayNight` does.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
+use short::get_lighting;
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
@@ -38,7 +40,7 @@ fn in_game(f: unsafe extern "C" fn(*mut PonkoCtx, *mut c_void), user: *mut c_voi
 fn the_kit_defaults_match_rust() {
     let k = kit();
     assert!(k.enabled);
-    assert_eq!(k.quality, PonkoCloudQuality::PONKO_CLOUDS_MEDIUM as u32);
+    assert_eq!(k.quality, PonkoCloudQuality::PONKO_CLOUDS_AUTO as u32);
     assert_eq!((k.coverage, k.kind), (0.5, 0.5));
     assert_eq!((k.wind.x, k.wind.y), (6.0, 2.0));
     assert_eq!((k.altitude, k.thickness, k.shadows), (1500.0, 1500.0, 0.8));
@@ -135,7 +137,7 @@ fn day_night_sets_the_sun_and_the_kits_moon() {
             ponko_day_night_moon_phase(d, &mut phase);
             assert!((k.moon_phase - phase).abs() < 1e-6);
             let mut light: PonkoLighting = std::mem::zeroed();
-            assert_eq!(ponko_ctx_lighting(ctx, &mut light), PONKO_OK);
+            assert_eq!(get_lighting(ctx, &mut light), PONKO_OK);
             let noon = ponko_sun_direction_at(12.0);
             assert!((light.sun_direction.y - noon.y).abs() < 1e-4, "the sun is at noon");
             assert_eq!(light.sun_intensity, d.sun_intensity);
@@ -145,5 +147,6 @@ fn day_night_sets_the_sun_and_the_kits_moon() {
         }
     }
     let mut d = day(12.0);
+    d.looks = false; // the sun as strong as it is set
     in_game(setup, (&raw mut d).cast());
 }

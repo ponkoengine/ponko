@@ -10,17 +10,18 @@
 //! list of checks). Graphics: not involved. Missing: a reference game that uses it.
 
 use crate::ctx::Ctx;
-#[cfg(test)]
 use crate::d2::Transform as Transform2D;
 use glam::Vec2;
 #[cfg(any(test, feature = "3d"))]
 use ponko_ecs::World;
 use ponko_ecs::{Component, Entity};
 
-/// Keeps this entity's [`d2::Transform`](crate::d2::Transform) position and rotation at an offset
-/// from another entity's, updated by [`follow_attachments`](crate::systems::follow_attachments). Its own scale
-/// is left alone. When the entity it's attached to is despawned, this one is
-/// despawned too. Attachments can be attached to attachments.
+/// Keeps this entity's [`d2::Transform`](crate::d2::Transform) position and
+/// rotation at an offset from another entity's. The game places it at the end
+/// of every tick ([`follow_attachments`](crate::systems::follow_attachments)).
+///
+/// Its own scale is left alone. When the entity it's attached to is despawned,
+/// this one is despawned too. Attachments can be attached to attachments.
 ///
 /// ```
 /// use ponko::prelude::*;
@@ -33,8 +34,7 @@ use ponko_ecs::{Component, Entity};
 ///     .sim_system(|ctx: &mut Ctx| {
 ///         ctx.world.query::<(&mut ponko::d2::Transform, &Tank)>().for_each(|(t, _)| t.position.x += 1.0);
 ///     })
-///     .sim_system(systems::follow_attachments) // after the systems that move things
-///     .run_headless(10, |ctx| {
+///     .run_headless_with(10, |ctx| {
 ///         let tank = ctx.world.spawn((ponko::d2::Transform::at(vec2(0.0, 0.0)), Tank));
 ///         let on_top = ponko::attach::Attached::to(tank).offset(vec2(0.0, -4.0));
 ///         turret = Some(ctx.world.spawn((ponko::d2::Transform::default(), on_top)));
@@ -49,8 +49,12 @@ pub struct Attached {
     pub to: Entity,
     /// Where, in the followed entity's space: turned by its rotation and
     /// stretched by its scale (so a flipped sprite mirrors it).
+    #[serde(default)]
     pub offset: Vec2,
-    /// Added to the followed entity's rotation.
+    /// Added to the followed entity's rotation (the other way round under
+    /// one flipped by a negative scale, as in a mirror).
+    #[field(angle)]
+    #[serde(default)]
     pub rotation: f32,
 }
 
@@ -71,10 +75,26 @@ impl Attached {
         Self { offset, ..self }
     }
 
-    /// Same attachment, turned by `rotation` radians more.
+    /// Same attachment, turned to `rotation` radians, whatever its turn was.
     #[must_use]
     pub fn rotated(self, rotation: f32) -> Self {
         Self { rotation, ..self }
+    }
+
+    /// Attached to `to`, which is at `parent`, so that what is at `child`
+    /// stays there.
+    pub(crate) fn at(to: Entity, parent: &Transform2D, child: &Transform2D) -> Self {
+        let local = parent.to_local(child);
+        Self::to(to).offset(local.position).rotated(local.rotation)
+    }
+
+    /// Where it puts an entity of size `scale` while the followed one is at
+    /// `parent`.
+    pub(crate) fn place(&self, parent: &Transform2D, scale: Vec2) -> Transform2D {
+        Transform2D {
+            scale,
+            ..parent.to_world(&Transform2D::at(self.offset).rotated(self.rotation))
+        }
     }
 }
 
@@ -115,31 +135,29 @@ fn place(world: &World, a: Attached) -> Option<(Vec2, f32)> {
     if !world.is_alive(up) {
         return None;
     }
-    let (mut position, mut rotation) = (root.position, root.rotation);
-    let mut scale = root.scale;
-    // Back down: each link is placed in its parent's space.
+    // Back down: each link is placed in its parent's space, and the next
+    // hangs off this one, whose own scale applies.
+    let mut at = *root;
     for i in (0..depth).rev() {
-        let link = links[i];
-        position += Vec2::from_angle(rotation).rotate(link.offset * scale);
-        rotation += link.rotation;
-        if i > 0 {
-            // The next link hangs off this one, whose own scale applies.
-            let this = links[i - 1].to;
-            scale = world.get::<Transform2D>(this).map_or(Vec2::ONE, |t| t.scale);
-        }
+        let own = (i > 0).then(|| world.get::<Transform2D>(links[i - 1].to)).flatten();
+        at = links[i].place(&at, own.map_or(Vec2::ONE, |t| t.scale));
     }
-    Some((position, rotation))
+    Some((at.position, at.rotation))
 }
 
-/// Keeps this entity's 3D transform at `offset` in another entity's space:
-/// the 3D parent link. A lamp on a cart, a door in a house, a level's
-/// props grouped under one entity to move them together. Placed by
-/// [`follow_attachments`](crate::systems::follow_attachments), which also despawns it when the entity it
-/// follows is gone; chains of attachments work as in 2D.
+/// Keeps this entity's 3D transform at `offset` in another entity's space: the
+/// 3D parent link.
+///
+/// A lamp on a cart, a door in a house, a level's props grouped under one
+/// entity to move them together. Placed by
+/// [`follow_attachments`](crate::systems::follow_attachments), which also
+/// despawns it when the entity it follows is gone; chains of attachments work
+/// as in 2D.
 ///
 /// `offset` is a whole transform in the parent's space: its position is
 /// turned by the parent's rotation and stretched by its scale, its rotation
-/// is added to the parent's, and its scale multiplies the parent's. The
+/// is added to the parent's (the other way round under a parent mirrored by
+/// a negative scale), and its scale multiplies the parent's. The
 /// editor's hierarchy panel and the control endpoint's `editor.parent`
 /// make one from where the entity already is, so parenting doesn't move it.
 ///
@@ -150,8 +168,7 @@ fn place(world: &World, a: Attached) -> Option<(Vec2, f32)> {
 ///
 /// let mut lamp = None;
 /// let world = Game::new("carts", 320, 240)
-///     .sim_system(systems::follow_attachments)
-///     .run_headless(1, |ctx| {
+///     .run_headless_with(1, |ctx| {
 ///         let cart = ctx.world.spawn((Transform::at(vec3(10.0, 0.0, 0.0)).scaled(2.0),));
 ///         let on_top = Attached3D::to(cart).offset(Transform::at(vec3(0.0, 1.0, 0.0)));
 ///         lamp = Some(ctx.world.spawn((Transform::default(), on_top)));
@@ -166,6 +183,7 @@ pub struct Attached3D {
     /// The entity to follow.
     pub to: Entity,
     /// Where this entity sits in the followed entity's space.
+    #[serde(default)]
     pub offset: crate::d3::Transform,
 }
 
@@ -187,34 +205,8 @@ impl Attached3D {
     }
 }
 
-/// `local`, given in `parent`'s space, as a world transform.
 #[cfg(feature = "3d")]
-pub(crate) fn compose3d(parent: &crate::d3::Transform, local: &crate::d3::Transform) -> crate::d3::Transform {
-    crate::d3::Transform {
-        position: parent.position + parent.rotation * (parent.scale * local.position),
-        rotation: (parent.rotation * local.rotation).normalize(),
-        scale: parent.scale * local.scale,
-    }
-}
-
-/// `world` in `parent`'s space: the inverse of [`compose3d`] (exact unless
-/// a scale is zero, or non-uniform and rotated).
-#[cfg(feature = "3d")]
-pub(crate) fn relative3d(parent: &crate::d3::Transform, world: &crate::d3::Transform) -> crate::d3::Transform {
-    let divide = |a: glam::Vec3, b: glam::Vec3| {
-        glam::Vec3::new(
-            if b.x == 0.0 { a.x } else { a.x / b.x },
-            if b.y == 0.0 { a.y } else { a.y / b.y },
-            if b.z == 0.0 { a.z } else { a.z / b.z },
-        )
-    };
-    let inverse = parent.rotation.inverse();
-    crate::d3::Transform {
-        position: divide(inverse * (world.position - parent.position), parent.scale),
-        rotation: (inverse * world.rotation).normalize(),
-        scale: divide(world.scale, parent.scale),
-    }
-}
+pub(crate) use ponko_base::transform::{compose3d, relative3d};
 
 /// Where `a` puts its entity: from the root of the chain down. `None` if
 /// something up the chain is gone (or the chain loops).
@@ -324,5 +316,37 @@ mod tests {
         let b = w.spawn((T3::default(), Attached3D::to(a)));
         w.insert(a, Attached3D::to(b));
         assert_eq!(place3d(&w, Attached3D::to(a)), None);
+    }
+
+    #[cfg(feature = "3d")]
+    #[test]
+    fn a_child_of_a_mirrored_parent_is_placed_as_its_matrices_say() {
+        use crate::d3::Transform;
+        use glam::{Quat, Vec3, vec3};
+        let child = Transform {
+            position: vec3(1.0, 2.0, 3.0),
+            rotation: Quat::from_euler(glam::EulerRot::YXZ, 0.7, -0.4, 1.1),
+            scale: vec3(1.0, 0.5, 2.0),
+        };
+        for signs in [
+            vec3(-1.0, 1.0, 1.0),
+            vec3(1.0, -1.0, 1.0),
+            vec3(-1.0, 1.0, -1.0),
+            vec3(-1.0, -1.0, -1.0),
+            Vec3::ONE,
+        ] {
+            let parent = Transform {
+                position: vec3(-4.0, 0.0, 1.0),
+                rotation: Quat::from_rotation_y(0.9),
+                scale: signs * 2.0,
+            };
+            let placed = compose3d(&parent, &child);
+            assert!(
+                placed.matrix().abs_diff_eq(parent.matrix() * child.matrix(), 1e-5),
+                "{signs}: {placed:?}"
+            );
+            let back = relative3d(&parent, &placed);
+            assert!(back.matrix().abs_diff_eq(child.matrix(), 1e-5), "{signs}: {back:?}");
+        }
     }
 }

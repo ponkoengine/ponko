@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::actions::InputEvent;
 
 use super::Input;
+use super::since::{Button, Since};
 
 /// How many joysticks can be connected at once.
 pub const MAX_JOYSTICKS: usize = 8;
@@ -362,7 +363,6 @@ impl JoystickInfo {
 /// assert!(ponko::input::Vibration::default().is_off());
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-#[non_exhaustive]
 pub struct Vibration {
     /// How strong, `0..=1`.
     pub strength: f32,
@@ -407,7 +407,6 @@ impl Vibration {
 /// assert_eq!(kerb.gain, Some(0.5));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-#[non_exhaustive]
 pub struct ForceFeedback {
     /// A steady push, `-1..=1`: left (or forward) to right (or back). A car
     /// sliding, the wind.
@@ -661,24 +660,9 @@ const MAX_RAMP_SECONDS: f32 = (u32::MAX - 1) as f32 / 1000.0;
 /// One joystick's buttons, axes and hats.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct JoystickState {
-    pub(crate) buttons: Vec<JoystickButton>,
+    pub(crate) buttons: Vec<Button>,
     pub(crate) axes: Vec<f32>,
     pub(crate) hats: Vec<IVec2>,
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct JoystickButton {
-    pub(crate) down: bool,
-    pressed: bool,
-    released: bool,
-}
-
-impl JoystickButton {
-    fn set(&mut self, down: bool) {
-        self.pressed |= !self.down && down;
-        self.released |= self.down && !down;
-        self.down = down;
-    }
 }
 
 impl JoystickState {
@@ -692,7 +676,7 @@ impl JoystickState {
         };
         self.axes.resize(count(info.axes, MAX_JOYSTICK_AXES), 0.0);
         self.buttons
-            .resize(count(info.buttons, MAX_JOYSTICK_BUTTONS), JoystickButton::default());
+            .resize(count(info.buttons, MAX_JOYSTICK_BUTTONS), Button::default());
         self.hats.resize(count(info.hats, MAX_JOYSTICK_HATS), IVec2::ZERO);
     }
 }
@@ -700,12 +684,12 @@ impl JoystickState {
 /// Every joystick's state, what each is, and the force feedback the game asked for.
 #[derive(Debug, Clone)]
 pub(crate) struct Joysticks {
-    states: [JoystickState; MAX_JOYSTICKS],
+    pub(super) states: [JoystickState; MAX_JOYSTICKS],
     infos: [Option<JoystickInfo>; MAX_JOYSTICKS],
     /// Connected joysticks, sorted by slot.
-    connected: Vec<Joystick>,
-    connected_edges: [bool; MAX_JOYSTICKS],
-    disconnected_edges: [bool; MAX_JOYSTICKS],
+    pub(super) connected: Vec<Joystick>,
+    connected_edges: Since<[bool; MAX_JOYSTICKS]>,
+    disconnected_edges: Since<[bool; MAX_JOYSTICKS]>,
     pub(crate) force_feedback: [ForceFeedback; MAX_JOYSTICKS],
 }
 
@@ -715,8 +699,8 @@ impl Default for Joysticks {
             states: std::array::from_fn(|_| JoystickState::default()),
             infos: [const { None }; MAX_JOYSTICKS],
             connected: Vec::with_capacity(MAX_JOYSTICKS),
-            connected_edges: [false; MAX_JOYSTICKS],
-            disconnected_edges: [false; MAX_JOYSTICKS],
+            connected_edges: Since::default(),
+            disconnected_edges: Since::default(),
             force_feedback: [ForceFeedback::OFF; MAX_JOYSTICKS],
         }
     }
@@ -731,13 +715,25 @@ impl Joysticks {
     }
 
     pub(crate) fn end_frame(&mut self) {
-        self.connected_edges.fill(false);
-        self.disconnected_edges.fill(false);
-        for state in &mut self.states {
-            for button in &mut state.buttons {
-                button.pressed = false;
-                button.released = false;
-            }
+        self.connected_edges.frame.fill(false);
+        self.disconnected_edges.frame.fill(false);
+        for button in self.states.iter_mut().flat_map(|s| &mut s.buttons) {
+            button.end_frame();
+        }
+    }
+
+    pub(crate) fn end_tick(&mut self) {
+        self.connected_edges.tick.fill(false);
+        self.disconnected_edges.tick.fill(false);
+        for button in self.states.iter_mut().flat_map(|s| &mut s.buttons) {
+            button.end_tick();
+        }
+    }
+
+    /// The simulation is paused ([`Button::paused`]).
+    pub(crate) fn paused(&mut self) {
+        for button in self.states.iter_mut().flat_map(|s| &mut s.buttons) {
+            button.paused();
         }
     }
 }
@@ -772,7 +768,7 @@ impl Input {
         j.infos[joystick.slot()] = Some(info);
         if let Err(at) = j.connected.binary_search(&joystick) {
             j.connected.insert(at, joystick);
-            j.connected_edges[joystick.slot()] = true;
+            j.connected_edges.both(|e| e[joystick.slot()] = true);
         }
         self.refresh_actions();
     }
@@ -781,10 +777,11 @@ impl Input {
     /// and hats rest, and its force feedback is forgotten.
     pub(crate) fn disconnect_joystick(&mut self, joystick: Joystick) {
         self.record(InputEvent::JoystickDisconnected(joystick));
+        self.mutes(&InputEvent::JoystickDisconnected(joystick));
         let j = &mut self.joysticks;
         if let Ok(index) = j.connected.binary_search(&joystick) {
             j.connected.remove(index);
-            j.disconnected_edges[joystick.slot()] = true;
+            j.disconnected_edges.both(|e| e[joystick.slot()] = true);
         }
         let state = &mut j.states[joystick.slot()];
         for button in &mut state.buttons {
@@ -797,6 +794,11 @@ impl Input {
     }
 
     pub(crate) fn set_joystick_axis(&mut self, joystick: Joystick, axis: usize, value: f32) {
+        let event = InputEvent::JoystickAxis(joystick, axis, value);
+        if self.mutes(&event) {
+            self.record(event);
+            return;
+        }
         if self.joysticks.connected.contains(&joystick)
             && let Some(a) = self.joysticks.states[joystick.slot()].axes.get_mut(axis)
         {
@@ -808,6 +810,11 @@ impl Input {
     }
 
     pub(crate) fn set_joystick_button(&mut self, joystick: Joystick, button: usize, down: bool) {
+        let event = InputEvent::JoystickButton(joystick, button, down);
+        if self.mutes(&event) {
+            self.record(event);
+            return;
+        }
         if self.joysticks.connected.contains(&joystick)
             && let Some(state) = self.joysticks.states[joystick.slot()].buttons.get_mut(button)
         {
@@ -818,6 +825,11 @@ impl Input {
     }
 
     pub(crate) fn set_joystick_hat(&mut self, joystick: Joystick, hat: usize, value: IVec2) {
+        let event = InputEvent::JoystickHat(joystick, hat, value);
+        if self.mutes(&event) {
+            self.record(event);
+            return;
+        }
         if self.joysticks.connected.contains(&joystick)
             && let Some(h) = self.joysticks.states[joystick.slot()].hats.get_mut(hat)
         {
@@ -849,7 +861,7 @@ impl Input {
     /// use ponko::input::{FakeGamepads, JoystickInfo, JoystickKind};
     /// let fake = FakeGamepads::new();
     /// fake.connect_joystick(JoystickInfo::new("Wheel").kind(JoystickKind::Wheel).layout(3, 12, 1));
-    /// Game::new("t", 1, 1).gamepad_backend(fake).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).gamepad_backend(fake).run_headless_with(1, |ctx| {
     ///     let wheel = ctx.input.joysticks()[0];
     ///     assert_eq!(ctx.input.joystick_info(wheel).unwrap().kind, JoystickKind::Wheel);
     /// });
@@ -861,12 +873,12 @@ impl Input {
 
     /// Joystick slots connected this frame, in slot order.
     pub fn joysticks_connected(&self) -> impl Iterator<Item = Joystick> + '_ {
-        joystick_edges(&self.joysticks.connected_edges)
+        joystick_edges(self.joysticks.connected_edges.of(self.reader))
     }
 
     /// Joystick slots disconnected this frame, in slot order.
     pub fn joysticks_disconnected(&self) -> impl Iterator<Item = Joystick> + '_ {
-        joystick_edges(&self.joysticks.disconnected_edges)
+        joystick_edges(self.joysticks.disconnected_edges.of(self.reader))
     }
 
     /// What `joystick` is, while it is connected.
@@ -886,7 +898,7 @@ impl Input {
     /// let fake = FakeGamepads::new();
     /// let device = fake.connect_joystick(JoystickInfo::new("Wheel").layout(3, 0, 0));
     /// fake.set_joystick_axis(device, 0, -0.25);
-    /// Game::new("t", 1, 1).gamepad_backend(fake).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).gamepad_backend(fake).run_headless_with(1, |ctx| {
     ///     let wheel = ctx.input.joysticks()[0];
     ///     assert_eq!(ctx.input.joystick_axis(wheel, 0), -0.25);
     ///     assert_eq!(ctx.input.joystick_axis(wheel, 99), 0.0);
@@ -904,7 +916,7 @@ impl Input {
     pub fn joystick_down(&self, joystick: Joystick, button: usize) -> bool {
         self.joystick_state(joystick)
             .and_then(|s| s.buttons.get(button))
-            .is_some_and(|b| b.down)
+            .is_some_and(|b| b.down())
     }
 
     /// Whether button number `button` of `joystick` went down this frame.
@@ -912,7 +924,7 @@ impl Input {
     pub fn joystick_pressed(&self, joystick: Joystick, button: usize) -> bool {
         self.joystick_state(joystick)
             .and_then(|s| s.buttons.get(button))
-            .is_some_and(|b| b.pressed)
+            .is_some_and(|b| b.edge(self.reader).pressed)
     }
 
     /// Whether button number `button` of `joystick` came up this frame.
@@ -921,7 +933,7 @@ impl Input {
         self.joysticks.states[joystick.slot()]
             .buttons
             .get(button)
-            .is_some_and(|b| b.released)
+            .is_some_and(|b| b.edge(self.reader).released)
     }
 
     /// Hat number `hat` of `joystick`: `x` left -1 to right 1, `y` up -1 to
@@ -953,7 +965,7 @@ impl Input {
     ///         let wheel = ctx.input.joysticks()[0];
     ///         ctx.input.set_force_feedback(wheel, ForceFeedback::OFF.spring(0.5, 0.0));
     ///     })
-    ///     .run_headless(2, |_| {});
+    ///     .run_headless(2);
     /// assert_eq!(played.force_feedback(device).spring, 0.5);
     /// assert_eq!(played.force_feedback_changes(device), 1, "sent once, not every frame");
     /// ```

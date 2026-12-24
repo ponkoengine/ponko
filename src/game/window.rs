@@ -9,32 +9,23 @@ use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
-use winit::window::{CursorGrabMode, Window, WindowId};
+use winit::window::{Window, WindowId};
 
+use super::window_service::CursorState;
 use super::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) mod shown;
+
 use crate::error::{Error, ErrorKind};
 use crate::input::{Key, MouseButton};
 use crate::render::{FrameStatus, Renderer};
 
-/// The game's setup closure, behind a pointer.
-///
-/// Everything else in the windowed loop is then one non-generic type,
-/// compiled with the engine (at its opt-level) rather than in the game's
-/// crate, and the stack the loop takes doesn't depend on the game's
-/// build settings. Windows gives a program's main thread 1 MB of stack.
-type Setup<'s> = Box<dyn FnOnce(&mut Ctx) -> Option<SystemFn> + 's>;
-
-/// `Game::run`: opens the window and runs until it closes.
-pub(super) fn run<S, U>(game: Game, setup: S) -> Result<(), Error>
-where
-    S: FnOnce(&mut Ctx) -> U,
-    U: SetupResult,
-{
-    run_window(game, Box::new(move |ctx: &mut Ctx| setup(ctx).into_frame_fn()))
-}
-
+/// `Game::run`: opens the window and runs until it closes. Not generic, so
+/// the windowed loop is compiled with the engine (at its opt-level) rather
+/// than in the game's crate, and the stack it takes doesn't depend on the
+/// game's build settings. Windows gives a program's main thread 1 MB of stack.
 #[inline(never)]
-fn run_window(mut game: Game, setup: Setup<'_>) -> Result<(), Error> {
+pub(super) fn run(game: Game) -> Result<(), Error> {
     #[cfg(feature = "profiling")]
     let _puffin_server = start_profiler();
 
@@ -42,7 +33,7 @@ fn run_window(mut game: Game, setup: Setup<'_>) -> Result<(), Error> {
     crate::web::show_panics_in_console();
     connect_hotpatch();
     #[cfg_attr(not(any(target_os = "android", all(test, windows))), allow(unused_mut))]
-    let mut builder = EventLoop::<Ready>::with_user_event();
+    let mut builder = EventLoop::<UserEvent>::with_user_event();
     // Tests run startup on a thread with a small stack (`startup_stack_tests`).
     #[cfg(all(test, windows))]
     winit::platform::windows::EventLoopBuilderExtWindows::with_any_thread(&mut builder, true);
@@ -65,57 +56,27 @@ fn run_window(mut game: Game, setup: Setup<'_>) -> Result<(), Error> {
         error
     })?;
 
-    let clock = Clock::new(game.fixed_hz);
-    let mut ctx = game.build_ctx(false);
-    let control = game.start_control(&mut ctx, false);
-    ctx.perf.profiler = crate::profiler::Profiler::from_env();
-    // A benchmark measures how fast the game can run, not the display.
-    if ctx.perf.profiler.benchmarking() {
-        game.vsync = false;
+    let mut app = App::new(game);
+    #[cfg(target_arch = "wasm32")]
+    {
+        app.proxy = Some(event_loop.create_proxy());
     }
-    match std::env::var("PONKO_VSYNC").as_deref() {
-        Ok("0") => game.vsync = false,
-        Ok("1") => game.vsync = true,
-        _ => {}
+    #[cfg(target_arch = "wasm32")]
+    {
+        let proxy = event_loop.create_proxy();
+        crate::web::watch_page_visibility(move |shown| {
+            let _ = proxy.send_event(UserEvent::PageShown(shown));
+        });
     }
-    ctx.gfx.vsync = game.vsync;
-    let mut app = App {
-        #[cfg(target_arch = "wasm32")]
-        proxy: Some(event_loop.create_proxy()),
-        #[cfg(target_arch = "wasm32")]
-        startup_context: None,
-        control,
-        #[cfg(all(target_arch = "wasm32", feature = "web-control"))]
-        browser_control: None,
-        config: game,
-        setup: Some(setup),
-        started: false,
-        error: None,
-        window: None,
-        cursor_sources: Default::default(),
-        window_epoch: Default::default(),
-        layout: None,
-        ctx,
-        clock,
-        last_frame: Instant::now(),
-        #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
-        bench_restore_at: None,
-        occluded: false,
-        #[cfg(feature = "inspector")]
-        inspector: None,
-        #[cfg(feature = "accessibility")]
-        access: None,
-        #[cfg(feature = "accessibility")]
-        access_gap_until: None,
-        #[cfg(target_os = "android")]
-        android: AndroidFollow::default(),
-    };
-
     let mut guarded = Guarded {
         app: &mut app,
         panic: CaughtPanic::default(),
     };
     let ran = event_loop.run_app(&mut guarded);
+    // Not after a panic: who knows what is in them.
+    if guarded.panic.0.is_none() {
+        guarded.app.ctx.before_leaving();
+    }
     // A panic in a callback (a `load_*` in setup that found no file) goes
     // on from here, where it can unwind: the hook printed its message once.
     guarded.panic.resume();
@@ -139,11 +100,11 @@ fn start_profiler() -> Option<puffin_http::Server> {
     puffin::set_scopes_on(true);
     match puffin_http::Server::new(ADDR) {
         Ok(server) => {
-            eprintln!("ponko: profiler running; view it with `puffin_viewer --url {ADDR}`");
+            ponko_base::say!(Info, "profiler running; view it with `puffin_viewer --url {ADDR}`");
             Some(server)
         }
         Err(e) => {
-            eprintln!("ponko: could not start the profiler on {ADDR}: {e}");
+            ponko_base::say!(Warn, "could not start the profiler on {ADDR}: {e}");
             None
         }
     }
@@ -151,7 +112,7 @@ fn start_profiler() -> Option<puffin_http::Server> {
 
 /// The end of a benchmark report: the meshes that cost the most triangles.
 #[cfg(feature = "3d")]
-fn print_mesh_costs(ctx: &Ctx) {
+pub(super) fn print_mesh_costs(ctx: &Ctx) {
     let costs = ctx.gfx.mesh_costs();
     if costs.is_empty() {
         return;
@@ -181,13 +142,20 @@ fn print_mesh_costs(ctx: &Ctx) {
             ));
         }
         if let Err(e) = std::fs::write(&path, csv) {
-            eprintln!("ponko: could not write {}: {e}", path.to_string_lossy());
+            ponko_base::say!(Warn, "could not write {}: {e}", path.to_string_lossy());
         }
     }
 }
 
-/// The GPU is ready (with the assets, on the web): setup can run.
-struct Ready(Result<Renderer, Error>);
+/// What reaches the event loop from outside winit (web builds).
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+enum UserEvent {
+    /// The GPU is open (and the assets fetched): setup can run.
+    Ready(Box<Result<Renderer, Error>>),
+    /// The page was shown (`true`) or hidden.
+    #[cfg(target_arch = "wasm32")]
+    PageShown(bool),
+}
 
 /// What the window loop follows on Android between frames.
 #[cfg(target_os = "android")]
@@ -199,21 +167,21 @@ struct AndroidFollow {
     in_call: bool,
 }
 
-struct App<'s> {
-    /// Delivers [`Ready`] from the task that opens the GPU (web builds).
+struct App {
+    /// Delivers [`UserEvent::Ready`] from the task that opens the GPU (web builds).
     #[cfg(target_arch = "wasm32")]
-    proxy: Option<winit::event_loop::EventLoopProxy<Ready>>,
+    proxy: Option<winit::event_loop::EventLoopProxy<UserEvent>>,
     /// Startup's lost-context listener (which stops startup), then the
     /// running game's (which reports a failure to the page).
     #[cfg(target_arch = "wasm32")]
     startup_context: Option<crate::web::ContextLostListener>,
     config: Game,
-    setup: Option<Setup<'s>>,
     /// Setup has run; frames may run.
     started: bool,
     error: Option<Error>,
     window: Option<Arc<Window>>,
     cursor_sources: super::window_service::CursorQueue,
+    cursor_state: std::rc::Rc<std::cell::Cell<CursorState>>,
     /// Bumped as the window changes: the window service reads its state
     /// again then (see `window_service::StateEpoch`).
     window_epoch: super::window_service::StateEpoch,
@@ -223,10 +191,15 @@ struct App<'s> {
     ctx: Box<Ctx>,
     clock: Clock,
     last_frame: Instant,
+    /// With a frame rate limit (`Graphics::set_frame_limit`): when the next
+    /// frame may start.
+    next_frame: Option<Instant>,
     #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
     bench_restore_at: Option<Instant>,
     /// Window hidden/minimized: stop drawing, poll slowly instead of spinning.
     occluded: bool,
+    /// What is wrong, over the game's picture.
+    messages: crate::messages::show::Shown,
     /// inspector overlay, when the game has it on.
     #[cfg(feature = "inspector")]
     inspector: Option<crate::inspector::Inspector>,
@@ -250,9 +223,63 @@ struct App<'s> {
     browser_control: Option<crate::control::web::BrowserControl>,
 }
 
-impl App<'_> {
+impl App {
+    /// `game`, not started yet.
+    fn new(mut game: Game) -> Self {
+        let clock = Clock::new(game.fixed_hz);
+        let mut ctx = game.build_ctx(false);
+        let control = game.start_control(&mut ctx, false);
+        ctx.perf.profiler = crate::profiler::Profiler::from_env();
+        let benchmarking = ctx.perf.profiler.benchmarking();
+        ctx.perf.slow.watch(game.report_slow_frames && !benchmarking);
+        // A benchmark measures how fast the game can run, not the display.
+        if ctx.perf.profiler.benchmarking() {
+            game.vsync = false;
+        }
+        match std::env::var("PONKO_VSYNC").as_deref() {
+            Ok("0") => game.vsync = false,
+            Ok("1") => game.vsync = true,
+            _ => {}
+        }
+        ctx.gfx.vsync = game.vsync;
+        let messages = crate::messages::show::Shown::new(game.on_screen_messages);
+        Self {
+            #[cfg(target_arch = "wasm32")]
+            proxy: None,
+            #[cfg(target_arch = "wasm32")]
+            startup_context: None,
+            control,
+            #[cfg(all(target_arch = "wasm32", feature = "web-control"))]
+            browser_control: None,
+            config: game,
+            started: false,
+            error: None,
+            window: None,
+            cursor_sources: Default::default(),
+            cursor_state: std::rc::Rc::new(std::cell::Cell::new(CursorState::FREE)),
+            window_epoch: Default::default(),
+            layout: None,
+            ctx,
+            clock,
+            last_frame: Instant::now(),
+            next_frame: None,
+            #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
+            bench_restore_at: None,
+            occluded: false,
+            #[cfg(feature = "inspector")]
+            inspector: None,
+            messages,
+            #[cfg(feature = "accessibility")]
+            access: None,
+            #[cfg(feature = "accessibility")]
+            access_gap_until: None,
+            #[cfg(target_os = "android")]
+            android: AndroidFollow::default(),
+        }
+    }
+
     fn logical_window_size(window: &Window) -> Vec2 {
-        let size: LogicalSize<f32> = crate::window::surface_size(window).to_logical(window.scale_factor());
+        let size: LogicalSize<f32> = crate::render::surface_size(window).to_logical(window.scale_factor());
         Vec2::new(size.width, size.height)
     }
 
@@ -263,12 +290,70 @@ impl App<'_> {
         !self.ctx.gfx.vsync && cfg!(not(target_arch = "wasm32"))
     }
 
-    /// A frame, unless the app is suspended (no drawing in the background).
+    /// Catches the mouse or lets it go, as the game, its menus and the
+    /// window's focus have it. A browser gives it only for a `click`.
+    fn follow_capture(&mut self, click: bool) {
+        let Some(window) = &self.window else { return };
+        let input = &mut self.ctx.input;
+        #[cfg(target_arch = "wasm32")]
+        {
+            let refused = input.capture.applied && !crate::web::has_pointer_lock();
+            if refused && !input.capture.refused && !click {
+                crate::web::say_click_captures();
+            }
+            input.capture.refused = refused;
+        }
+        let wants = input.wants_capture();
+        if wants != input.capture.applied || (click && input.capture.refused) {
+            input.capture.applied = wants;
+            let state = CursorState {
+                captured: wants,
+                ..self.cursor_state.get()
+            };
+            self.cursor_state.set(state);
+            // Where the system can't hold it, the mouse still turns the view.
+            let _ = state.apply(window);
+        }
+    }
+
+    /// A frame, unless the app is suspended (no drawing in the background)
+    /// or the frame rate limit says it isn't time yet.
     fn run_frame(&mut self, event_loop: &ActiveEventLoop) {
         if self.ctx.window.suspended() {
             return;
         }
-        self.frame(event_loop);
+        let now = Instant::now();
+        if let Some(next) = self.next_frame {
+            // A browser calls at each refresh of the display, a little early
+            // or late: one that comes a moment early is the frame's.
+            let early = if cfg!(target_arch = "wasm32") { 3 } else { 0 };
+            if now + Duration::from_millis(early) < next {
+                #[cfg(target_arch = "wasm32")]
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+                return; // elsewhere `about_to_wait` asks again in time
+            }
+        }
+        let in_focus = self.window.as_ref().is_none_or(|w| w.has_focus());
+        let limit = self.ctx.gfx.frame_limit_now(in_focus);
+        self.next_frame = limit.map(|rate| next_frame(self.next_frame, now, rate));
+        self.frame_in(event_loop);
+    }
+
+    fn frame_in(&mut self, event_loop: &ActiveEventLoop) {
+        if !self.frame(Some(event_loop)) {
+            event_loop.exit();
+        }
+    }
+
+    /// Something the player must see at once, such as the window's new size:
+    /// the frame rate limit doesn't hold the next frame back.
+    fn redraw_now(&mut self) {
+        self.next_frame = None;
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
     }
 
     /// A lifecycle event from the system ([`crate::window::WindowEvent::Suspended`],
@@ -284,6 +369,31 @@ impl App<'_> {
         #[cfg(target_os = "ios")]
         hold_audio_while_away(&mut self.ctx, false);
         true
+    }
+
+    /// The web page was shown or hidden. Hiding it runs one more frame, so
+    /// the game's systems see `Suspended` (and can save), then pauses the
+    /// sound; the browser runs no frames until the page is shown.
+    #[cfg(target_arch = "wasm32")]
+    fn page_shown(&mut self, event_loop: &ActiveEventLoop, shown: bool) {
+        if !self.started {
+            return;
+        }
+        if shown {
+            // Also after a pause of the browser's own.
+            self.ctx.audio.backend.pause_page(false);
+            if self.lifecycle(crate::window::WindowEvent::Resumed)
+                && let Some(window) = &self.window
+            {
+                window.request_redraw();
+            }
+        } else if self.lifecycle(crate::window::WindowEvent::Suspended) {
+            self.frame_in(event_loop);
+            self.ctx.before_leaving();
+            if !self.ctx.audio.plays_while_hidden() {
+                self.ctx.audio.backend.pause_page(true);
+            }
+        }
     }
 
     /// Android: the window's insets (system bars, the display cutout, the
@@ -331,8 +441,9 @@ impl App<'_> {
             let in_call = crate::platform::android::in_call();
             if in_call != self.android.in_call {
                 self.android.in_call = in_call;
-                eprintln!(
-                    "ponko: {}",
+                ponko_base::say!(
+                    Info,
+                    "{}",
                     if in_call {
                         "a call has the audio"
                     } else {
@@ -388,9 +499,37 @@ impl App<'_> {
         self.ctx.window.feed_keyboard_inset(cover);
     }
 
-    fn frame(&mut self, event_loop: &ActiveEventLoop) {
-        if !self.started {
+    /// Draws the newest messages over this frame, but not into a picture that
+    /// is kept, nor where frames are measured.
+    fn show_messages(&mut self) {
+        let ctx = &mut *self.ctx;
+        if !self.messages.on || !ctx.gfx.screenshots.is_empty() || ctx.perf.profiler.benchmarking() {
             return;
+        }
+        let covered = ctx.window.safe_insets();
+        let size = ctx.window_size() - Vec2::new(covered.left + covered.right, covered.top + covered.bottom);
+        let room = crate::camera::Rect::new(covered.left, covered.top, size.x, size.y);
+        self.messages.draw(&mut ctx.gfx, room);
+    }
+
+    /// Whether the mouse is on a message, which takes the click: the first
+    /// opens it and copies the place it names, the next puts it away.
+    fn click_message(&mut self) -> bool {
+        let Some(place) = self.messages.click(self.ctx.input.mouse_pos()) else {
+            return false;
+        };
+        if let Some(place) = place {
+            // Without a clipboard there is nothing to copy to.
+            let _ = self.ctx.window.clipboard_write(&place);
+        }
+        true
+    }
+
+    /// Runs and draws one frame. Whether there will be more: a game that has
+    /// ended is left. Without the event loop there is no window either.
+    fn frame(&mut self, event_loop: Option<&ActiveEventLoop>) -> bool {
+        if !self.started {
+            return true;
         }
         #[cfg(target_os = "ios")]
         if let Some(window) = self.window.clone() {
@@ -418,9 +557,16 @@ impl App<'_> {
         #[cfg(feature = "profiling")]
         puffin::GlobalProfiler::lock().new_frame();
         // A benchmark with a fixed step plays out the same however fast it draws.
-        let clock_dt = self.ctx.perf.profiler.bench_step().unwrap_or(frame_dt);
+        let bench_step = self.ctx.perf.profiler.bench_step();
+        let clock_dt = bench_step.unwrap_or(frame_dt);
+        let max_sim_time = bench_step.map_or(self.config.max_sim_time, |_| Duration::MAX);
         let timing = frame_timing(&mut self.clock, &mut self.ctx, clock_dt);
         self.ctx.begin_frame(timing);
+        // While a game is made, F3 shows and hides the overlay.
+        if cfg!(debug_assertions) && self.ctx.input.key_pressed(crate::input::Key::F3) {
+            let on = !self.ctx.perf.hud();
+            self.ctx.perf.set_hud(on);
+        }
         // A layout switched or answered since the last frame relabels the keys.
         if let Some(labels) = self.layout.as_mut().and_then(|l| l.poll()) {
             self.ctx.input.set_key_labels(labels);
@@ -432,7 +578,8 @@ impl App<'_> {
         #[cfg(feature = "3d")]
         self.ctx.gfx.apply_shader_checks();
         let systems_start = Instant::now();
-        self.config.run_systems(&mut self.ctx, timing.fixed_steps);
+        self.config
+            .run_systems_within(&mut self.ctx, timing.fixed_steps, max_sim_time);
         let systems_ms = systems_start.elapsed().as_secs_f32() * 1000.0;
         // What the systems left in the UI goes to the screen reader, and its
         // requests are queued for the UI's next frame.
@@ -447,25 +594,29 @@ impl App<'_> {
         }
 
         if let Some(source) = self.cursor_sources.borrow_mut().take()
-            && let Some(window) = &self.window
+            && let (Some(window), Some(event_loop)) = (&self.window, event_loop)
         {
             window.set_cursor(event_loop.create_custom_cursor(source));
         }
         if self.ctx.quit_requested() || self.ctx.window.close_requested() {
-            event_loop.exit();
-            return;
+            // The page stays: nothing may play on, and it says so.
+            #[cfg(target_arch = "wasm32")]
+            crate::web::game_ended();
+            return false;
+        }
+        // The systems had their frame to act on it: nothing can be drawn
+        // from here on.
+        if let Some(error) = self.ctx.gpu_loss_error() {
+            self.error = Some(error);
+            return false;
         }
         // Back that no system canceled: the app leaves, as Android apps do.
         #[cfg(target_os = "android")]
         if self.ctx.window.take_back() {
             crate::platform::android::leave();
         }
-        if self.ctx.input.cursor_lock_changed
-            && let Some(window) = &self.window
-        {
-            self.ctx.input.cursor_lock_changed = false;
-            apply_cursor_lock(window, self.ctx.input.cursor_locked());
-        }
+        self.ctx.follow_menus();
+        self.follow_capture(false);
         if let Some(window) = &self.window {
             self.ctx.input.apply_ime(window);
         }
@@ -473,8 +624,15 @@ impl App<'_> {
         // With vsync, presenting blocks until the display is ready, which
         // paces the loop. So we can ask for the next frame right away.
         self.ctx.draw_perf_hud();
+        self.show_messages();
+        // Saving a picture takes time that isn't the game's.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.ctx.gfx.screenshot_waits() {
+            self.ctx.perf.slow.rest();
+        }
         let render_start = Instant::now();
         let status = self.ctx.render_frame();
+        self.ctx.notice_gpu_loss();
         let render_ms = render_start.elapsed().as_secs_f32() * 1000.0;
         #[cfg(all(target_arch = "wasm32", feature = "web-control"))]
         if let Some(control) = &self.browser_control {
@@ -500,15 +658,13 @@ impl App<'_> {
         if self.ctx.record_frame(sample) {
             #[cfg(feature = "3d")]
             print_mesh_costs(&self.ctx);
-            event_loop.exit();
-            return;
+            return false;
         }
         #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
         if let Some(observe) = &mut self.config.bench_after_frame {
             observe(&mut self.ctx, now.elapsed());
             if self.ctx.quit_requested() {
-                event_loop.exit();
-                return;
+                return false;
             }
         }
         #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
@@ -530,12 +686,33 @@ impl App<'_> {
                 Instant::now(),
             ) {
                 self.access_gap_until = Some(until);
-                return;
+                return true;
             }
-            window.request_redraw();
+            // With a limit, `about_to_wait` asks when it is time.
+            if self.next_frame.is_none() || cfg!(target_arch = "wasm32") {
+                window.request_redraw();
+            }
         }
+        true
     }
 }
+
+/// When the frame after the one that starts `now` may start, at `rate` frames
+/// a second, if that one was due at `due`. Counted from when it was due, so
+/// frames that start a moment late don't slow the game down; one that comes a
+/// whole frame late starts the count again, so none are caught up on.
+fn next_frame(due: Option<Instant>, now: Instant, rate: f32) -> Instant {
+    // Below one frame an hour nothing is a frame rate any more.
+    let gap = Duration::from_secs_f64((1.0 / f64::from(rate)).min(3600.0));
+    match due {
+        Some(due) if due <= now && now < due + gap => due + gap,
+        _ => now + gap,
+    }
+}
+
+/// How long before a frame is due the event loop stops sleeping: a system's
+/// timer wakes it up to about a millisecond late.
+const FRAME_WAKE: Duration = Duration::from_micros(1500);
 
 /// How long the event loop is left idle between two vsync-paced frames
 /// while assistive technology is reading the window.
@@ -578,66 +755,59 @@ mod access_gap_tests {
     }
 }
 
-impl App<'_> {
+impl App {
+    /// What setup finds out about the window it has.
+    fn follow_window(&mut self, window: &Window) {
+        // The scale first: placing the cameras for the size uses it.
+        self.ctx.set_scale_factor(window.scale_factor() as f32);
+        self.ctx.set_window_size(Self::logical_window_size(window));
+        #[cfg(target_arch = "wasm32")]
+        self.ctx
+            .window
+            .feed_platform_safe_insets(crate::window::web_safe_insets(window));
+        #[cfg(feature = "inspector")]
+        {
+            let (on, open) = crate::inspector::enabled(self.config.inspector);
+            if on {
+                let max_side = self.ctx.gfx.renderer.as_ref().map_or(2048, Renderer::max_texture_size);
+                let mut inspector = crate::inspector::Inspector::new(window, max_side as usize);
+                inspector.open = open;
+                self.inspector = Some(inspector);
+                crate::inspector::warn_key_clash(&self.ctx.console, self.ctx.console_overlay.key);
+            }
+        }
+
+        // The keys' labels on the system's layout, for prompts, followed
+        // while the window is open.
+        let mut layout = crate::input::key_labels::watch::LayoutWatch::new(window);
+        if let Some(labels) = layout.poll() {
+            self.ctx.input.set_key_labels(labels);
+        }
+        self.layout = Some(layout);
+    }
+
     /// The GPU is open: run setup and start the frames.
     fn start(&mut self, renderer: Renderer) {
-        let Some(window) = self.window.clone() else {
-            return;
-        };
+        let window = self.window.clone();
         let mut renderer = renderer;
         // Benchmarks draw offscreen: a window is shown at most once per display
         // refresh, so above that rate presenting stalls now and then.
         // PONKO_BENCH_PRESENT=1 draws to the window when it can take a frame.
         let present = std::env::var("PONKO_BENCH_PRESENT").is_ok_and(|v| v == "1");
         let benchmarking = self.ctx.perf.profiler.benchmarking();
-        renderer.set_draw_hidden(benchmarking, benchmarking && !present);
+        if window.is_some() {
+            renderer.set_draw_hidden(benchmarking, benchmarking && !present);
+        }
         self.ctx.gfx.renderer = Some(renderer);
         #[cfg(feature = "3d")]
         self.ctx.window.refresh_render_monitor();
         // A crash report from here on (setup too) names the GPU.
         crate::crash::note_gpu(&mut self.ctx);
-        self.ctx.set_window_size(Self::logical_window_size(&window));
-        self.ctx.set_scale_factor(window.scale_factor() as f32);
-        #[cfg(target_arch = "wasm32")]
-        self.ctx
-            .window
-            .feed_platform_safe_insets(crate::window::web_safe_insets(&window));
-        // Edit mode (`ponko editor`): the inspector's panels are the window.
-        #[cfg(feature = "editor")]
-        let edit_mode = crate::inspector::app::requested();
-        #[cfg(not(feature = "editor"))]
-        crate::game::warn_without_editor();
-        #[cfg(feature = "inspector")]
-        {
-            #[cfg(feature = "editor")]
-            let (on, open) = if edit_mode.is_some() {
-                (true, true)
-            } else {
-                crate::inspector::enabled(self.config.inspector)
-            };
-            #[cfg(not(feature = "editor"))]
-            let (on, open) = crate::inspector::enabled(self.config.inspector);
-            if on {
-                let max_side = self.ctx.gfx.renderer.as_ref().map_or(2048, Renderer::max_texture_size);
-                let mut inspector = crate::inspector::Inspector::new(&window, max_side as usize);
-                inspector.open = open;
-                #[cfg(feature = "editor")]
-                if let Some(start) = edit_mode {
-                    inspector.panels.app = Some(crate::inspector::app::App::new(start));
-                    // Setup runs paused: the editor shows the world it made.
-                    self.ctx.time.pause();
-                }
-                self.inspector = Some(inspector);
-            }
+        if let Some(window) = &window {
+            self.follow_window(window);
         }
-
-        // The keys' labels on the system's layout, for prompts, followed
-        // while the window is open.
-        let mut layout = crate::input::key_labels::watch::LayoutWatch::new(&window);
-        if let Some(labels) = layout.poll() {
-            self.ctx.input.set_key_labels(labels);
-        }
-        self.layout = Some(layout);
+        #[cfg(feature = "3d")]
+        self.ctx.begin_auto_quality();
 
         // The built-in controllers, unless the game brought its own backend
         // (setup can still replace them with `set_gamepad_backend`): SDL's
@@ -647,7 +817,7 @@ impl App<'_> {
         if !self.ctx.has_gamepad_backend() {
             match crate::gamepad_sdl_sys::Sdl::start() {
                 Ok(sdl) => self.ctx.set_gamepad_backend(crate::gamepad_sdl::SdlGamepads::new(sdl)),
-                Err(e) => eprintln!("ponko: SDL's gamepads unavailable ({e})"),
+                Err(e) => ponko_base::say!(Warn, "SDL's gamepads unavailable ({e})"),
             }
         }
         #[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
@@ -671,25 +841,30 @@ impl App<'_> {
                 Ok(()) => {
                     let _ = self.ctx.window.set_title(self.config.title.clone());
                 }
-                Err(e) => eprintln!("ponko: opening the window with its default settings: {e}"),
+                Err(e) => ponko_base::say!(Warn, "opening the window with its default settings: {e}"),
             }
         }
-        if let Some(setup) = self.setup.take() {
+        if !self.started {
+            self.ctx.start_settings(self.config.player_part.take(), true);
+            self.ctx.ui.follow_system_motion();
             self.ctx.set_in_setup(true);
-            if let Err(error) = run_setups(std::mem::take(&mut self.config.setups), &mut self.ctx) {
-                self.ctx.set_in_setup(false);
-                self.error = Some(error);
-                return;
-            }
-            let frame_fn = setup(&mut self.ctx);
+            let ran = run_setups(std::mem::take(&mut self.config.setups), &mut self.ctx);
             self.ctx.set_in_setup(false);
-            self.ctx.apply_commands();
-            // A sample count set in setup, before the first frame is drawn.
-            self.ctx.follow_msaa();
-            if let Some(f) = frame_fn {
-                self.config.add_setup_closure(f);
+            match ran {
+                Ok(frame_fns) => frame_fns.into_iter().for_each(|f| self.config.add_setup_closure(f)),
+                Err(error) => {
+                    self.error = Some(error);
+                    return;
+                }
             }
             self.started = true;
+            // For the Blender add-on: the properties this game reads.
+            #[cfg(all(feature = "3d", not(target_arch = "wasm32")))]
+            if self.ctx.assets.watcher.on()
+                && let Some(folder) = crate::assets::project_folder()
+            {
+                super::leave_schema(&self.ctx, &folder);
+            }
             #[cfg(all(target_arch = "wasm32", feature = "web-control"))]
             {
                 self.browser_control = crate::control::web::BrowserControl::from_page();
@@ -698,11 +873,13 @@ impl App<'_> {
 
         // Don't count setup time (e.g. asset loading) as the first frame's dt.
         self.last_frame = Instant::now();
-        window.request_redraw();
+        if let Some(window) = window {
+            window.request_redraw();
+        }
     }
 }
 
-impl ApplicationHandler<Ready> for App<'_> {
+impl ApplicationHandler<UserEvent> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.error.is_some() {
             event_loop.exit();
@@ -722,7 +899,7 @@ impl ApplicationHandler<Ready> for App<'_> {
                 // Android made a new native surface for the window.
                 #[cfg(target_os = "android")]
                 renderer.restore_window_surface();
-                let size = crate::window::surface_size(&window);
+                let size = crate::render::surface_size(&window);
                 renderer.resize(size.width, size.height);
             }
             window.request_redraw();
@@ -730,6 +907,13 @@ impl ApplicationHandler<Ready> for App<'_> {
         }
 
         let attributes = Window::default_attributes().with_title(self.config.title.clone());
+        // The icon `ponko package` put into the program.
+        #[cfg(target_os = "windows")]
+        let attributes = {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            let icon = super::window_service::program_icon();
+            attributes.with_window_icon(icon.clone()).with_taskbar_icon(icon)
+        };
         // A game has the whole screen: no status bar over it.
         #[cfg(target_os = "ios")]
         let attributes = {
@@ -747,9 +931,10 @@ impl ApplicationHandler<Ready> for App<'_> {
                 .iter()
                 .map(|m| super::window_service::monitor_info(m, primary.as_ref()))
                 .collect();
-            let mut settings = self.config.first_window_settings(&self.ctx.storage, &monitors);
+            let settings = self.config.first_window_settings(&self.ctx.storage, &monitors, false);
+            let mut settings = crate::played::window(settings, &monitors);
             let fullscreen = super::window_service::fullscreen_on(&handles, &settings.mode).unwrap_or_else(|e| {
-                eprintln!("ponko: restoring window settings in windowed mode: {e}");
+                ponko_base::say!(Warn, "restoring window settings in windowed mode: {e}");
                 settings.mode = crate::window::WindowMode::Windowed;
                 None
             });
@@ -770,12 +955,12 @@ impl ApplicationHandler<Ready> for App<'_> {
         #[cfg(all(feature = "accessibility", any(target_os = "macos", target_os = "windows")))]
         let attributes = attributes.with_visible(false);
         // macOS places a new window by its content's corner, but reports
-        // and moves it by its frame's (`WindowState::position`): the window
+        // and moves it by its frame's (`WindowState::physical_position`): the window
         // starts hidden and is moved by its frame before it is shown, so a
         // saved position comes back where it was, not a title bar higher.
         #[cfg(target_os = "macos")]
         let outer_position = settings
-            .position
+            .physical_position
             .filter(|_| settings.mode == crate::window::WindowMode::Windowed);
         #[cfg(target_os = "macos")]
         let attributes = if outer_position.is_some() {
@@ -810,13 +995,20 @@ impl ApplicationHandler<Ready> for App<'_> {
         }
         let window = Arc::new(window);
         self.ctx.window.attach(
-            super::window_service::Backend::new(window.clone(), self.cursor_sources.clone(), self.window_epoch.clone()),
+            super::window_service::Backend::new(
+                window.clone(),
+                self.cursor_sources.clone(),
+                self.cursor_state.clone(),
+                self.window_epoch.clone(),
+            ),
             settings,
         );
         self.window = Some(window.clone());
-        self.ctx
-            .input
-            .set_platform_touch(crate::input::touch::platform_has_touch());
+        if self.ctx.played_as.is_none() {
+            self.ctx
+                .input
+                .set_platform_touch(crate::input::touch::platform_has_touch());
+        }
         #[cfg(target_os = "ios")]
         {
             crate::platform::ios::adopt_scene(&window);
@@ -854,7 +1046,7 @@ impl ApplicationHandler<Ready> for App<'_> {
 
         // Web: the browser can't block, so fetch the assets, read the
         // player's stored files (`ctx.storage`) and open the GPU
-        // in a task, which sends `Ready` when done.
+        // in a task, which sends `UserEvent::Ready` when done.
         #[cfg(target_arch = "wasm32")]
         if let Some(proxy) = self.proxy.take() {
             let context_proxy = proxy.clone();
@@ -862,7 +1054,7 @@ impl ApplicationHandler<Ready> for App<'_> {
             let listener_lost = context_lost.clone();
             self.startup_context = crate::web::ContextLostListener::new(&window, move || {
                 listener_lost.set(true);
-                let _ = context_proxy.send_event(Ready(Err(crate::web::context_lost())));
+                let _ = context_proxy.send_event(UserEvent::Ready(Box::new(Err(crate::web::context_lost()))));
             });
             #[cfg(target_feature = "atomics")]
             let threads = self.config.web_threads;
@@ -878,10 +1070,12 @@ impl ApplicationHandler<Ready> for App<'_> {
                 if context_lost.get() {
                     return;
                 }
-                let renderer = Renderer::new_async(window, display, vsync, msaa, hdr)
-                    .await
-                    .map_err(|error| error.context("Could not initialize WebGPU or WebGL2"));
-                let _ = proxy.send_event(Ready(renderer));
+                let renderer = Renderer::new_async(window, display, vsync, msaa, hdr, |reason, message| {
+                    crate::web::device_lost(crate::web::DeviceLostReason::from_wgpu(reason), message);
+                })
+                .await
+                .map_err(|error| error.context("Could not initialize WebGPU or WebGL2"));
+                let _ = proxy.send_event(UserEvent::Ready(Box::new(renderer)));
             });
         }
     }
@@ -890,10 +1084,12 @@ impl ApplicationHandler<Ready> for App<'_> {
         // The app is losing the screen (iOS: about to go inactive; Android:
         // its surface is going). One more frame while it still may draw,
         // so the game's systems see `Suspended` (and can save); then none
-        // until it resumes. The web's page hide is left as it was.
+        // until it resumes. On the web, `page_shown` does it.
         #[cfg(not(target_arch = "wasm32"))]
         if self.lifecycle(crate::window::WindowEvent::Suspended) {
-            self.frame(event_loop);
+            self.frame_in(event_loop);
+            // The system may end the app without another word.
+            self.ctx.before_leaving();
         }
         #[cfg(target_arch = "wasm32")]
         let _ = event_loop;
@@ -905,7 +1101,12 @@ impl ApplicationHandler<Ready> for App<'_> {
         }
     }
 
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, Ready(renderer): Ready) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
+        let renderer = match event {
+            UserEvent::Ready(renderer) => *renderer,
+            #[cfg(target_arch = "wasm32")]
+            UserEvent::PageShown(shown) => return self.page_shown(event_loop, shown),
+        };
         if self.started || self.error.is_some() {
             return;
         }
@@ -963,13 +1164,19 @@ impl ApplicationHandler<Ready> for App<'_> {
             self.ctx.audio.backend.user_gesture();
         }
 
+        if crate::played::key(&mut self.ctx, &event) {
+            return;
+        }
+
         #[cfg(feature = "inspector")]
         if let Some(inspector) = &mut self.inspector {
             if let WindowEvent::KeyboardInput { event: key, .. } = &event
                 && key.state == ElementState::Pressed
                 && !key.repeat
-                && key.physical_key == PhysicalKey::Code(crate::inspector::TOGGLE_CODE)
+                && let PhysicalKey::Code(code) = key.physical_key
+                && Key::from_winit(code) == Some(crate::inspector::TOGGLE_KEY)
             {
+                crate::inspector::warn_key_clash(&self.ctx.console, self.ctx.console_overlay.key);
                 inspector.open = !inspector.open;
                 // Its text fields may have changed the window's IME.
                 self.ctx.input.reapply_ime();
@@ -1024,16 +1231,17 @@ impl ApplicationHandler<Ready> for App<'_> {
             }
 
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                self.ctx.perf.slow.rest();
                 #[cfg(feature = "3d")]
                 self.ctx.window.refresh_render_monitor();
-                let size = crate::window::surface_size(&window);
+                let size = crate::render::surface_size(&window);
                 if let Some(renderer) = self.ctx.gfx.renderer.as_mut() {
                     renderer.resize(size.width, size.height);
                 }
+                self.ctx.set_scale_factor(window.scale_factor() as f32);
                 if crate::render::surface_lifecycle::SurfaceLifecycle::nonzero_size(size.width, size.height).is_some() {
                     self.ctx.set_window_size(Self::logical_window_size(&window));
                 }
-                self.ctx.set_scale_factor(window.scale_factor() as f32);
                 // Turning the phone moves the notch.
                 #[cfg(target_arch = "wasm32")]
                 self.ctx
@@ -1043,10 +1251,11 @@ impl ApplicationHandler<Ready> for App<'_> {
                 self.follow_ios_insets(&window);
                 #[cfg(target_os = "android")]
                 self.follow_android_insets();
-                window.request_redraw();
+                self.redraw_now();
             }
 
             WindowEvent::Occluded(occluded) => {
+                self.ctx.perf.slow.rest();
                 if let Some(renderer) = &mut self.ctx.gfx.renderer {
                     renderer.surface_event(crate::render::surface_lifecycle::SurfaceEvent::Occluded(occluded));
                 }
@@ -1057,13 +1266,14 @@ impl ApplicationHandler<Ready> for App<'_> {
                 }
             }
 
-            WindowEvent::Focused(false) => self.ctx.input.release_all(),
+            WindowEvent::Focused(false) => {
+                self.ctx.input.release_all();
+                self.ctx.input.set_away(true);
+            }
 
             WindowEvent::Focused(true) => {
-                // The system lets go of the cursor while the window is away.
-                if self.ctx.input.cursor_locked() {
-                    apply_cursor_lock(&window, true);
-                }
+                self.ctx.input.set_away(false);
+                self.ctx.ui.follow_system_motion();
                 // The player may have switched keyboard layouts meanwhile.
                 if let Some(layout) = &mut self.layout {
                     layout.refresh();
@@ -1095,19 +1305,8 @@ impl ApplicationHandler<Ready> for App<'_> {
                 if let PhysicalKey::Code(code) = event.physical_key
                     && let Some(key) = Key::from_winit(code)
                 {
-                    // What the key types names it in prompts (Z for
-                    // `Key::W` on a French keyboard).
-                    if event.state == ElementState::Pressed {
-                        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-                        let typed = {
-                            use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
-                            crate::input::key_labels::typed_char(&event.key_without_modifiers(), false)
-                        };
-                        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-                        let typed = crate::input::key_labels::typed_char(&event.logical_key, true);
-                        if let Some(c) = typed {
-                            self.ctx.input.learn_key_label(key, c);
-                        }
+                    if let Some(c) = crate::input::key_labels::typed(&event) {
+                        self.ctx.input.learn_key_label(key, c);
                     }
                     self.ctx.input.set_key(key, event.state == ElementState::Pressed);
                 }
@@ -1115,7 +1314,11 @@ impl ApplicationHandler<Ready> for App<'_> {
 
             WindowEvent::MouseInput { state, button, .. } => {
                 if let Some(button) = MouseButton::from_winit(button) {
+                    if state == ElementState::Pressed && button == MouseButton::Left && self.click_message() {
+                        return;
+                    }
                     self.ctx.input.set_mouse_button(button, state == ElementState::Pressed);
+                    self.follow_capture(state == ElementState::Pressed);
                 }
             }
 
@@ -1126,23 +1329,29 @@ impl ApplicationHandler<Ready> for App<'_> {
 
             WindowEvent::Touch(touch) => {
                 let pos = touch.location.to_logical::<f32>(window.scale_factor());
-                self.ctx
-                    .input
-                    .feed_touch(touch.id, touch_phase(touch.phase), Vec2::new(pos.x, pos.y));
+                self.ctx.input.feed_touch(
+                    touch.id,
+                    crate::input::TouchPhase::from_winit(touch.phase),
+                    Vec2::new(pos.x, pos.y),
+                );
             }
 
             // A Mac's trackpad: its pinch and rotation are the touch
             // screen's (macOS has no touch screens; see the touch guide).
             WindowEvent::PinchGesture { delta, phase, .. } => {
-                self.ctx
-                    .input
-                    .feed_trackpad(crate::input::Gesture::Pinch, touch_phase(phase), delta as f32);
+                self.ctx.input.feed_trackpad(
+                    crate::input::Gesture::Pinch,
+                    crate::input::TouchPhase::from_winit(phase),
+                    delta as f32,
+                );
             }
             WindowEvent::RotationGesture { delta, phase, .. } => {
                 // Degrees counterclockwise; the engine turns clockwise in radians.
-                self.ctx
-                    .input
-                    .feed_trackpad(crate::input::Gesture::Rotate, touch_phase(phase), -delta.to_radians());
+                self.ctx.input.feed_trackpad(
+                    crate::input::Gesture::Rotate,
+                    crate::input::TouchPhase::from_winit(phase),
+                    -delta.to_radians(),
+                );
             }
             WindowEvent::DoubleTapGesture { .. } => {
                 self.ctx
@@ -1150,17 +1359,17 @@ impl ApplicationHandler<Ready> for App<'_> {
                     .feed_trackpad(crate::input::Gesture::DoubleTap, crate::input::TouchPhase::Ended, 0.0)
             }
 
-            WindowEvent::MouseWheel { delta, .. } => {
-                let lines = match delta {
-                    MouseScrollDelta::LineDelta(x, y) => Vec2::new(x, y),
-                    MouseScrollDelta::PixelDelta(p) => {
-                        let p: PhysicalPosition<f64> = p;
-                        let logical = p.to_logical::<f32>(window.scale_factor());
-                        Vec2::new(logical.x, logical.y) / PIXELS_PER_SCROLL_LINE
-                    }
-                };
-                self.ctx.input.add_mouse_wheel(lines);
-            }
+            WindowEvent::MouseWheel { delta, .. } => match delta {
+                MouseScrollDelta::LineDelta(x, y) => self.ctx.input.add_mouse_wheel(Vec2::new(x, y)),
+                MouseScrollDelta::PixelDelta(p) => {
+                    let p: PhysicalPosition<f64> = p;
+                    let logical = p.to_logical::<f32>(window.scale_factor());
+                    let lines = Vec2::new(logical.x, logical.y) / PIXELS_PER_SCROLL_LINE;
+                    self.ctx.input.add_fine_wheel(lines);
+                }
+            },
+
+            WindowEvent::CursorLeft { .. } => self.ctx.input.pointer_left(),
 
             _ => {}
         }
@@ -1182,6 +1391,7 @@ impl ApplicationHandler<Ready> for App<'_> {
     fn new_events(&mut self, _event_loop: &ActiveEventLoop, _cause: winit::event::StartCause) {
         if self.started
             && !self.ctx.window.suspended()
+            && self.next_frame.is_none_or(|next| next <= Instant::now())
             && let Some(window) = &self.window
         {
             window.request_redraw();
@@ -1241,6 +1451,25 @@ impl ApplicationHandler<Ready> for App<'_> {
                 window.request_redraw();
             }
             event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + OCCLUDED_POLL));
+        } else if let Some(next) = self
+            .next_frame
+            .filter(|_| cfg!(not(target_arch = "wasm32")) && self.started)
+        {
+            // Asleep until just before the frame, then awake, so it starts in
+            // time and with what the player pressed up to that moment.
+            let now = Instant::now();
+            if now + FRAME_WAKE < next {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(next - FRAME_WAKE));
+            } else {
+                event_loop.set_control_flow(ControlFlow::Poll);
+                if now < next {
+                    std::thread::yield_now();
+                } else if self.unpaced() {
+                    self.run_frame(event_loop);
+                } else if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
         } else if self.unpaced() && self.started {
             event_loop.set_control_flow(ControlFlow::Poll);
             self.run_frame(event_loop);
@@ -1297,13 +1526,13 @@ impl CaughtPanic {
 
 /// The [`App`] as winit sees it: each callback runs through
 /// [`CaughtPanic`].
-struct Guarded<'a, 's> {
-    app: &'a mut App<'s>,
+struct Guarded<'a> {
+    app: &'a mut App,
     panic: CaughtPanic,
 }
 
-impl Guarded<'_, '_> {
-    fn call(&mut self, event_loop: &ActiveEventLoop, callback: impl FnOnce(&mut App<'_>)) {
+impl Guarded<'_> {
+    fn call(&mut self, event_loop: &ActiveEventLoop, callback: impl FnOnce(&mut App)) {
         let app = &mut *self.app;
         if self.panic.call(|| callback(app)) {
             // iOS ignores `exit`: an app may not quit itself. The panic's
@@ -1319,7 +1548,7 @@ impl Guarded<'_, '_> {
     }
 }
 
-impl ApplicationHandler<Ready> for Guarded<'_, '_> {
+impl ApplicationHandler<UserEvent> for Guarded<'_> {
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: winit::event::StartCause) {
         self.call(event_loop, |app| app.new_events(event_loop, cause));
     }
@@ -1328,7 +1557,7 @@ impl ApplicationHandler<Ready> for Guarded<'_, '_> {
         self.call(event_loop, |app| app.resumed(event_loop));
     }
 
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Ready) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         self.call(event_loop, |app| app.user_event(event_loop, event));
     }
 
@@ -1367,30 +1596,6 @@ impl ApplicationHandler<Ready> for Guarded<'_, '_> {
 )]
 fn hold_audio_while_away(ctx: &mut Ctx, in_call: bool) {
     ctx.audio.hold_output(ctx.window.suspended() || in_call);
-}
-
-/// Hides the cursor and holds it in place (or in the window, where the
-/// system can't hold it still), or frees it.
-fn apply_cursor_lock(window: &Window, locked: bool) {
-    if locked {
-        if window.set_cursor_grab(CursorGrabMode::Locked).is_err() {
-            let _ = window.set_cursor_grab(CursorGrabMode::Confined);
-        }
-    } else {
-        let _ = window.set_cursor_grab(CursorGrabMode::None);
-    }
-    window.set_cursor_visible(!locked);
-}
-
-/// The engine's phase of a touch or trackpad gesture.
-fn touch_phase(phase: winit::event::TouchPhase) -> crate::input::TouchPhase {
-    use winit::event::TouchPhase as W;
-    match phase {
-        W::Started => crate::input::TouchPhase::Started,
-        W::Moved => crate::input::TouchPhase::Moved,
-        W::Ended => crate::input::TouchPhase::Ended,
-        W::Cancelled => crate::input::TouchPhase::Cancelled,
-    }
 }
 
 /// Whether `event` lets a browser page start sound (a "user activation"):
@@ -1475,5 +1680,32 @@ mod caught_panic_tests {
         );
         // Resumed once: nothing is kept for a second time.
         caught.resume();
+    }
+}
+
+#[cfg(test)]
+mod frame_limit_tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_rate_limit_holds_on_average_and_catches_nothing_up() {
+        let start = Instant::now();
+        let ms = |n: f64| start + Duration::from_secs_f64(n / 1000.0);
+        let mut due = next_frame(None, start, 100.0);
+        assert_eq!(due, ms(10.0));
+        // Each frame starts a little late: the rate stays 100 a second.
+        for frame in 1..50 {
+            due = next_frame(Some(due), due + Duration::from_millis(3), 100.0);
+            assert_eq!(due, ms(f64::from(frame + 1) * 10.0));
+        }
+        // A frame that took 95 ms is followed by one, not by nine.
+        let late = due + Duration::from_millis(95);
+        assert_eq!(next_frame(Some(due), late, 100.0), late + Duration::from_millis(10));
+        // A new, lower limit counts from now on.
+        assert_eq!(
+            next_frame(None, start, 1e-30),
+            start + Duration::from_secs(3600),
+            "a rate next to 0 is a long wait, not an overflow"
+        );
     }
 }

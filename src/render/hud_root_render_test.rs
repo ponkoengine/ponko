@@ -19,7 +19,7 @@ use crate::camera::Rect;
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::text::Text;
-use crate::ui::{Ui, UiId, UiLayout};
+use crate::ui::{Ui, UiId, UiLayout, UiTheme};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const SIZE: (u32, u32) = (320, 180);
@@ -28,6 +28,18 @@ const GROUND: Color = Color::rgb(0.2, 0.7, 0.25);
 const PLAYER: Color = Color::rgb(0.95, 0.1, 0.1);
 /// The player's square, in pixels.
 const PLAYER_AT: (u32, u32, u32) = (150, 100, 24);
+
+/// The engine's theme with a panel nothing shows through, so a pixel of it has
+/// one color whatever is behind, and square corners: the rig has no texture
+/// for round ones.
+fn theme() -> UiTheme {
+    let theme = UiTheme::default();
+    UiTheme {
+        panel: theme.panel.with_alpha(1.0),
+        radius: 0.0,
+        ..theme
+    }
+}
 
 /// The window's sprite drawing, offscreen, with the glyph atlas as
 /// texture 1.
@@ -61,7 +73,8 @@ impl Rig {
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("sprite.wgsl"));
+        let shader =
+            device.create_shader_module(wgpu::include_wgsl!("../../crates/ponko_render/src/render/sprite.wgsl"));
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
@@ -125,6 +138,7 @@ impl Rig {
         // The HUD.
         let mut ctx = Ctx::new(1.0 / 60.0, size);
         ctx.gfx.stand_in_textures();
+        ctx.ui.set_theme(theme());
         let root = build(&mut ctx.ui);
         ctx.ui.layout(size);
         ctx.draw_retained_ui();
@@ -146,7 +160,7 @@ impl Rig {
     fn pass(&self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, ctx: &mut Ctx, clear: Option<Color>) {
         use wgpu::util::DeviceExt;
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
-        for (at, size, rgba) in ctx.gfx.text.uploads.drain(..) {
+        for (_, at, size, rgba) in ctx.gfx.text.uploads.drain(..) {
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &self.textures[1].texture,
@@ -181,7 +195,7 @@ impl Rig {
         let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(
-                &crate::ctx::screen_projection(vec2(SIZE.0 as f32, SIZE.1 as f32)).to_cols_array(),
+                &crate::render::screen_projection(vec2(SIZE.0 as f32, SIZE.1 as f32)).to_cols_array(),
             ),
             usage: wgpu::BufferUsages::UNIFORM,
         });
@@ -258,7 +272,7 @@ fn the_guides_hud_root_shows_the_game_behind_its_label() {
 #[test]
 fn a_hud_root_given_the_themes_panel_or_pushed_as_a_screen_covers_the_game() {
     let Some(rig) = Rig::new() else { return };
-    let panel = Ui::default().theme().panel;
+    let panel = theme().panel;
     let (explicit, explicit_fill) = rig.draw(|ui| {
         let hud = guide_hud(ui);
         ui.set_paint(hud, ui.paint(hud).unwrap());
@@ -283,7 +297,7 @@ fn a_hud_root_given_the_themes_panel_or_pushed_as_a_screen_covers_the_game() {
 #[test]
 fn a_hud_root_smaller_than_the_window_keeps_its_panel_and_only_covers_its_box() {
     let Some(rig) = Rig::new() else { return };
-    let panel = Ui::default().theme().panel;
+    let panel = theme().panel;
     let (image, _) = rig.draw(|ui| {
         let corner = ui.root().layout(UiLayout::fixed(120.0, 60.0)).id();
         ui.label(corner, "Coins: 0");

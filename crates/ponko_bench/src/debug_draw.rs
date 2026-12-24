@@ -82,7 +82,7 @@ pub fn run(b: &mut Bench) {
         }
         let mut world = Game::new("debug bench", 1280, 720)
             .debug_draw(on)
-            .run_headless(0, move |ctx| {
+            .run_headless_with(0, move |ctx| {
                 let mut times = Vec::with_capacity(FRAMES);
                 let mut last = (0, 0, 0);
                 let mut allocs = alloc::Counts::default();

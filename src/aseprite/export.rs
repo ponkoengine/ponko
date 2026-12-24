@@ -3,10 +3,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use glam::{IVec2, UVec2};
 use serde::Deserialize;
 
-use super::{AsepriteSlice, Clip};
+use super::AsepriteSlice;
 use crate::assets::Image;
 use crate::camera::Rect;
 use crate::error::{Error, ErrorKind};
+use crate::sheet::{Clip, Step};
 
 #[derive(Deserialize)]
 pub(super) struct Export {
@@ -132,7 +133,8 @@ pub(super) struct Packed {
     pub rgba: Vec<u8>,
     pub durations: Vec<u32>,
     pub layers: Vec<String>,
-    pub clips: BTreeMap<String, Clip>,
+    /// The whole timeline, then the tags in the order of the file.
+    pub clips: Vec<Clip>,
     pub slices: BTreeMap<String, Vec<AsepriteSlice>>,
 }
 
@@ -217,12 +219,13 @@ impl Export {
             return Err(atlas_limit());
         }
 
-        let mut clips = BTreeMap::from([("".to_owned(), clip(&durations, 0..durations.len() as u32))]);
+        let mut clips = vec![clip("", &durations, 0..durations.len() as u32)];
         for tag in self.meta.frame_tags {
             let data = tag.clip(&durations)?;
-            if clips.insert(tag.name, data).is_some() {
+            if crate::sheet::find(&clips, &tag.name).is_some() {
                 return Err(malformed("duplicate or empty Aseprite tag name"));
             }
+            clips.push(data);
         }
         let mut slices = BTreeMap::new();
         for slice in self.meta.slices {
@@ -315,19 +318,12 @@ impl Frame {
     }
 }
 
-fn clip(durations: &[u32], frames: impl Iterator<Item = u32>) -> Clip {
-    let mut duration = 0;
-    let frames = frames
-        .map(|frame| {
-            duration += u64::from(durations[frame as usize]);
-            (duration, frame)
-        })
-        .collect();
-    Clip {
-        frames,
-        duration,
-        finish: None,
-    }
+fn clip(name: &str, durations: &[u32], frames: impl Iterator<Item = u32>) -> Clip {
+    let steps = frames.map(|frame| Step {
+        frame,
+        time: f64::from(durations[frame as usize]),
+    });
+    Clip::new(name, steps, None)
 }
 
 impl Tag {
@@ -346,27 +342,19 @@ impl Tag {
         let range = self.from..=self.to;
         let inner = (self.from + 1)..self.to;
         let mut clip = match self.direction {
-            Direction::Forward => clip(durations, range),
-            Direction::Reverse => clip(durations, range.rev()),
-            Direction::Pingpong => clip(durations, range.chain(inner.rev())),
-            Direction::PingpongReverse => clip(durations, range.rev().chain(inner)),
+            Direction::Forward => clip(&self.name, durations, range),
+            Direction::Reverse => clip(&self.name, durations, range.rev()),
+            Direction::Pingpong => clip(&self.name, durations, range.chain(inner.rev())),
+            Direction::PingpongReverse => clip(&self.name, durations, range.rev().chain(inner)),
         };
         if repeats > 0 {
-            if matches!(self.direction, Direction::Pingpong | Direction::PingpongReverse) {
-                // Aseprite counts each one-way traversal as a repeat.
-                let cycles = f64::from(repeats / 2) * clip.duration as f64;
-                let (extra, frame) = if repeats.is_multiple_of(2) {
-                    (0, clip.frames[0].1)
-                } else {
-                    clip.frames[(self.to - self.from) as usize]
-                };
-                clip.finish = Some((cycles + extra as f64, frame));
-            } else {
-                clip.finish = clip
-                    .frames
-                    .last()
-                    .map(|&(_, frame)| (f64::from(repeats) * clip.duration as f64, frame));
-            }
+            let way = self.to - self.from + 1;
+            // Aseprite counts each way there or back as a repeat, and those
+            // share the frame they turn at.
+            clip.stops = Some(match self.direction {
+                Direction::Forward | Direction::Reverse => repeats.saturating_mul(way),
+                Direction::Pingpong | Direction::PingpongReverse => repeats.saturating_mul(way - 1) + 1,
+            });
         }
         Ok(clip)
     }

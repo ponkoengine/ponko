@@ -33,16 +33,18 @@ and put this in `src/main.rs`:
 use ponko::prelude::*;
 
 fn main() {
-    Game::new("My Game", 800, 600).run(|ctx| {
-        let sprite = ctx.gfx.load_texture("crab.png");
-        let mut position = vec2(400.0, 300.0);
-        move |ctx: &mut Ctx| {
-            if ctx.input.key_down(Key::Right) { position.x += 200.0 * ctx.time.dt(); }
-            if ctx.input.key_down(Key::Left) { position.x -= 200.0 * ctx.time.dt(); }
-            if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
-            ctx.gfx.draw(sprite, position);
-        }
-    });
+    Game::new("My Game", 800, 600)
+        .setup(|ctx| {
+            let sprite = ctx.gfx.load_texture("crab.png");
+            let mut position = vec2(400.0, 300.0);
+            move |ctx: &mut Ctx| {
+                if ctx.input.key_down(Key::Right) { position.x += 200.0 * ctx.time.dt(); }
+                if ctx.input.key_down(Key::Left) { position.x -= 200.0 * ctx.time.dt(); }
+                if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
+                ctx.gfx.draw(sprite, position);
+            }
+        })
+        .run();
 }
 ```
 
@@ -64,7 +66,7 @@ then.
 - **Tested:** 2D physics, 3D physics, characters and vehicles ([Physics](book/src/physics.md), [3D physics](book/src/physics3d.md)).
 - **Tested:** a 3D renderer with PBR materials, glTF, skinned animation, shadows, terrain and water ([3D](book/src/3d.md)).
 - **Tested:** retained UI, saves, headless runs and sound ([UI](book/src/ui.md), [Headless runs and testing](book/src/headless.md), [Sound](book/src/audio.md)).
-- **Tested:** lockstep, rollback and replication on loopback; web builds; a C API and C++17 wrapper ([Multiplayer](book/src/multiplayer.md), [Web builds](book/src/web.md), [C and C++](book/src/c-cpp.md)).
+- **Tested:** replication and lockstep on loopback; web builds; a C API and C++17 wrapper ([Multiplayer](book/src/multiplayer.md), [Web builds](book/src/web.md), [C and C++](book/src/c-cpp.md)).
 
 ## Measured
 
@@ -89,7 +91,8 @@ on the [benchmarks page](book/src/performance.md).
 
 ## Status, and when not to use it
 
-Ponko is at 0.2.0, released on 2026-12-07; `main` becomes 0.2.1. Its first
+Ponko is at 0.2.0, released on 2026-12-07; `main` becomes 0.3.0 and already
+has its breaking changes. There is no 0.2.1. Its first
 commit is from 2026-11-02 and its first release, 0.0.1, from 2026-11-08.
 [STABILITY.md](STABILITY.md) says what a release may change.
 
@@ -107,9 +110,8 @@ When not to use Ponko:
 
 - You want a visual editor. Use Godot.
 - You want a large ecosystem of plugins, tutorials and people to ask. Use Bevy.
-- You need the API to stay put. Ponko is 0.x: 0.1.0 and 0.2.0 each break code
-  written for the release before ([migrating to 0.2](book/src/migrating-to-0.2.md)),
-  and later releases will too.
+- You need the API to stay put. Ponko is 0.x: every release may break code
+  written for the one before.
 - You are shipping on consoles. They are not supported.
 - You need an engine with shipped games and a large team behind it. Ponko has
   two maintainers and no shipped games yet.

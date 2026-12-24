@@ -51,13 +51,13 @@ fn game() -> Game {
 #[cfg(feature = "audio")]
 #[test]
 fn a_cooked_sound_loads_by_its_source_name_with_the_same_length() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(sources());
         assert!(fixture("cooked", "beep.wav").starts_with(b"fLaC"));
-        let source = ctx.audio.try_load("source/beep.wav").expect("the WAV");
+        let source = ctx.audio.try_load_sound("source/beep.wav").expect("the WAV");
         let cooked = ctx
             .audio
-            .try_load("cooked/beep.wav")
+            .try_load_sound("cooked/beep.wav")
             .expect("the FLAC under the WAV's name");
         assert!(source.seconds() > 0.09);
         assert!((source.seconds() - cooked.seconds()).abs() < 1e-4);
@@ -67,7 +67,7 @@ fn a_cooked_sound_loads_by_its_source_name_with_the_same_length() {
 #[cfg(feature = "compressed-textures")]
 #[test]
 fn a_cooked_texture_loads_by_its_source_name_at_the_same_size() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(sources());
         let source = ctx.gfx.try_load_texture("source/tile.png").expect("the PNG");
         let cooked = ctx
@@ -82,7 +82,7 @@ fn a_cooked_texture_loads_by_its_source_name_at_the_same_size() {
 #[test]
 fn a_cooked_texture_names_the_feature_a_game_without_ktx2_needs() {
     // `ponko package` keeps the images of such a game as they are.
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(sources());
         let err = ctx.gfx.try_load_texture("cooked/tile.png").unwrap_err();
         assert!(err.to_string().contains("compressed-textures"), "{err}");
@@ -155,7 +155,7 @@ fn same_triangles(name: &str, a: &ponko::render::MeshData, b: &ponko::render::Me
 #[cfg(feature = "3d")]
 #[test]
 fn a_cooked_model_loads_by_its_source_name_with_the_same_triangles() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(sources());
         // `level.glb` has a quantization range per primitive.
         for name in ["grid.glb", "level.glb"] {
@@ -177,7 +177,7 @@ fn a_cooked_model_loads_by_its_source_name_with_the_same_triangles() {
 /// export from Aseprite itself would.
 #[test]
 fn a_cooked_aseprite_file_loads_as_its_export() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(sources());
         let hero = ctx
             .gfx
@@ -186,9 +186,9 @@ fn a_cooked_aseprite_file_loads_as_its_export() {
         assert_eq!(hero.frame_count(), 3);
         let durations: Vec<_> = (0..3).map(|f| hero.frame_duration(f)).collect();
         assert_eq!(durations, [Some(100), Some(150), Some(200)]);
-        assert!(hero.animation("Walk", None).is_ok());
-        assert!(hero.animation("Wave", None).is_ok());
-        assert!(hero.animation("Run", None).is_err());
+        assert!(SpriteClips::aseprite(&hero, None).names().contains(&"Walk".to_string()));
+        assert!(SpriteClips::aseprite(&hero, None).names().contains(&"Wave".to_string()));
+        assert!(!SpriteClips::aseprite(&hero, None).names().contains(&"Run".to_string()));
         let hitbox = hero.slice("Hitbox", 0).expect("the slice");
         assert_eq!(hitbox.bounds, Rect::new(1.0, 0.0, 5.0, 5.0));
         assert_eq!(hitbox.pivot, Some(ponko::math::IVec2::new(2, 4)));
@@ -215,7 +215,7 @@ fn a_cooked_models_nodes_keep_their_tree_transforms_and_extras() {
     } else {
         &["grid.glb", "level.glb"]
     };
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(sources());
         for name in models {
             let source = GltfScene::load(ctx, &format!("source/{name}")).unwrap();
@@ -258,13 +258,17 @@ fn a_cooked_models_nodes_keep_their_tree_transforms_and_extras() {
 #[test]
 fn a_navmesh_baked_from_a_cooked_level_matches_the_source() {
     use ponko::d3::{GltfScene, NavMesh};
-    use ponko::nav::NavBakeSettings;
-    game().run_headless(0, |ctx| {
+    use ponko::nav::{NavBakeSettings, NavSource};
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(sources());
         let settings = NavBakeSettings::default();
         let bake = |path: &str| {
             let scene = GltfScene::load(ctx, path).unwrap();
-            NavMesh::bake(&[scene.nav_source()], settings).unwrap()
+            // A clip of the file moves its ground, so `nav_sources` leaves
+            // it out: take the triangles themselves.
+            let meshes = scene.nodes.iter().filter_map(|n| Some((n.mesh.as_ref()?, n.world)));
+            let sources: Vec<_> = meshes.map(|(m, world)| NavSource::from_mesh(m, world)).collect();
+            NavMesh::bake(&sources, settings).unwrap()
         };
         let (source, cooked) = (bake("source/grid.glb"), bake("cooked/grid.glb"));
         let (from, to) = (Vec3::new(0.6, 0.0, 0.6), Vec3::new(3.4, 0.0, 3.4));
@@ -326,7 +330,7 @@ fn measure_shard_grove_load_times() {
         let mut counts = (0, 0);
         for _ in 0..31 {
             let memory = memory.clone();
-            game().run_headless(0, |ctx| {
+            game().run_headless_with(0, |ctx| {
                 ctx.assets.add_source(memory);
                 let start = std::time::Instant::now();
                 for model in ["grove", "warden", "crawler"] {
@@ -334,7 +338,7 @@ fn measure_shard_grove_load_times() {
                 }
                 let level = ctx.gfx.load_mesh_data("shard_grove/grove.glb");
                 for name in ["hurt", "wind", "crawler", "gate", "select", "pulse", "shrine", "shard"] {
-                    ctx.audio.load(&format!("shard_grove/sounds/{name}.ogg"));
+                    ctx.audio.load_sound(&format!("shard_grove/sounds/{name}.ogg"));
                 }
                 times.push(start.elapsed().as_secs_f64() * 1000.0);
                 counts = (level.positions.len(), level.indices.len());
@@ -388,11 +392,11 @@ fn measure_sound_load_times() {
     for round in 0..ROUNDS {
         for kind in [round % 2, 1 - round % 2] {
             let memory = memory.clone();
-            game().run_headless(0, |ctx| {
+            game().run_headless_with(0, |ctx| {
                 ctx.assets.add_source(memory);
                 for (i, name) in SOUNDS.iter().enumerate() {
                     let start = std::time::Instant::now();
-                    let sound = ctx.audio.load(&format!("{kind}/{name}.ogg"));
+                    let sound = ctx.audio.load_sound(&format!("{kind}/{name}.ogg"));
                     times[i][kind].push(start.elapsed().as_secs_f64() * 1e6);
                     seconds[i] = sound.seconds();
                 }

@@ -70,7 +70,7 @@ fn frame(ctx: &mut Ctx, video: &mut ponko::video::Video) {
 fn main() {
     Game::new("Video player", 960, 540)
         .app_id("dev.ponko.video-player")
-        .run(|ctx| {
+        .setup(|ctx| {
             #[cfg(feature = "video")]
             let mut video = player(ctx);
             #[cfg(not(feature = "video"))]
@@ -91,5 +91,6 @@ fn main() {
                 };
                 ctx.gfx.draw_text(help, vec2(10.0, 10.0), 18.0, Color::WHITE);
             }
-        });
+        })
+        .run();
 }

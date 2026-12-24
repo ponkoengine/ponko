@@ -3,7 +3,7 @@
 //! matrix in `crates/ponko_bench/RAY_TRACING.md`. Nothing here touches the
 //! engine's renderer; skips without a GPU.
 //!
-//! Print the row with `cargo test --lib --features 3d ray_tracing_probe --
+//! Print the row with `cargo test --lib --features gpu-tests ray_tracing_probe --
 //! --nocapture`.
 
 /// The ray tracing features wgpu names, with the names the matrix uses.

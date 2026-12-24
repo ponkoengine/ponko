@@ -22,7 +22,7 @@ enum Screen {
     Paused,
 }
 
-fn add_pause_menu(game: ConfiguredGame) -> ConfiguredGame {
+fn add_pause_menu(game: Game) -> Game {
     // Up while paused. Resume, like Escape, closes it, and that leaves the state.
     game.state_screen(Screen::Paused, ScreenMode::Modal, |ctx| {
         let menu = ctx.ui.root().layout(UiLayout::centered(300.0, 160.0)).id();
@@ -35,10 +35,12 @@ fn add_pause_menu(game: ConfiguredGame) -> ConfiguredGame {
             ctx.push_state(Screen::Paused);
         }
     })
+    // The world stands still under it: physics, timers, animations, sounds.
+    .pause_in(Screen::Paused)
 }
 // ANCHOR_END: pause
 
-fn pausable_game() -> ConfiguredGame {
+fn pausable_game() -> Game {
     Game::new("pause", 800, 600)
         .state(Screen::Playing)
         .setup(|ctx| ctx.world.insert_resource(Steps::default()))

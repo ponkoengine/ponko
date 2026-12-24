@@ -20,6 +20,9 @@ use crate::audio::{AudioDevice, AudioDeviceEvent};
 
 /// How often the engine looks for a lost device to come back, in seconds.
 const RETRY_SECONDS: f32 = 2.0;
+/// Looking costs a little each time: with no device to open for long, it
+/// waits twice as long after each try, up to this.
+const MAX_RETRY_SECONDS: f32 = 16.0;
 
 /// What happened to the stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,7 +71,7 @@ fn muted_by_environment() -> bool {
     let muted = mute_asked(std::env::var_os("PONKO_MUTE").as_deref());
     static SAID: std::sync::Once = std::sync::Once::new();
     if muted {
-        SAID.call_once(|| eprintln!("ponko: PONKO_MUTE is set: the audio output plays silence"));
+        SAID.call_once(|| ponko_base::say!(Info, "PONKO_MUTE is set: the audio output plays silence"));
     }
     muted
 }
@@ -240,16 +243,17 @@ pub(in crate::audio) struct OutputState {
     /// The chosen device is gone: the default plays while the engine
     /// looks for it.
     missing: bool,
-    /// Every device is gone: the engine keeps trying to open one.
-    retry: bool,
+    /// There is no device: the engine keeps trying to open one, this many
+    /// seconds after the last try.
+    retry: Option<f32>,
     since: f32,
     /// What happened this frame.
     pub events: Vec<AudioDeviceEvent>,
     /// The offline output's side to render from.
     pub offline: Option<Output>,
     /// Closed by [`Audio::hold_output`]: the app is away or a call has the
-    /// audio. With whether it was open then, and the music's place.
-    held: Option<(bool, Option<f64>)>,
+    /// audio. With whether it was open then.
+    held: Option<bool>,
 }
 impl Default for OutputState {
     fn default() -> Self {
@@ -263,7 +267,7 @@ impl OutputState {
             chosen: None,
             current: None,
             missing: false,
-            retry: false,
+            retry: None,
             since: 0.0,
             events: Vec::new(),
             offline: None,
@@ -289,6 +293,17 @@ impl OutputState {
     pub fn list(&mut self) -> Vec<AudioDevice> {
         self.outputs.list()
     }
+    /// No device opened: look for one again in a while. Not in a browser,
+    /// whose output isn't a device that comes and goes.
+    pub fn keep_trying(&mut self) {
+        if cfg!(not(target_arch = "wasm32")) {
+            self.since = 0.0;
+            self.retry = Some(
+                self.retry
+                    .map_or(RETRY_SECONDS, |last| (last * 2.0).min(MAX_RETRY_SECONDS)),
+            );
+        }
+    }
 }
 
 impl Audio {
@@ -296,21 +311,23 @@ impl Audio {
     /// voice goes virtual first, so it carries on from where it was.
     /// Whether a device opened.
     pub(super) fn reopen(&mut self) -> bool {
-        let music_at = self.close_output();
-        self.open_output(music_at)
+        self.close_output();
+        self.open_output()
     }
 
-    /// Closes the output (every voice goes virtual first, so it carries on
-    /// from where it was) and returns where the music was.
-    fn close_output(&mut self) -> Option<f64> {
-        let music_at = self.music_position();
+    /// Closes the output: every voice goes virtual first, so it carries on
+    /// from where it was.
+    fn close_output(&mut self) {
         let ids: Vec<u64> = self.playing.keys().copied().collect();
         for id in ids {
             let stopping = self.playing.get(&id).is_some_and(|v| v.stopping);
             if stopping {
-                self.playing.remove(&id);
+                self.end(id, true);
             } else {
                 self.virtualize(id);
+                if let Some(v) = self.playing.get_mut(&id) {
+                    v.forget_clock();
+                }
             }
         }
         // The old output goes first: a device can't always be open twice.
@@ -318,12 +335,13 @@ impl Audio {
         self.reverb = None;
         self.drop_music_clock();
         self.manager = None;
-        music_at
     }
 
-    /// Opens the output on the chosen device or the default, the music
-    /// going on from `music_at`. Whether a device opened.
-    fn open_output(&mut self, music_at: Option<f64>) -> bool {
+    /// Opens the output on the chosen device or the default, every voice
+    /// and the music going on from where they are. Whether a device opened;
+    /// if not, the engine keeps trying.
+    pub(super) fn open_output(&mut self) -> bool {
+        let music_at = self.music_position();
         let opened = self.output.open_chosen();
         let ok = opened.is_some();
         self.manager = Some(opened);
@@ -332,30 +350,37 @@ impl Audio {
             self.restart_music_clock(at);
         }
         if ok {
+            self.output.retry = None;
             // Heard again at once, not a frame later.
             self.rank();
+        } else {
+            self.output.keep_trying();
         }
         ok
     }
 
     /// Closes the output (`true`) while the app is in the background or a
     /// phone call has the audio, so no stream runs and nothing is heard;
-    /// sounds played meanwhile wait, virtual. `false` opens it again (if it
-    /// was open), every voice and the music going on from where they were.
+    /// sounds played meanwhile are virtual. `false` opens it again (if it
+    /// was open, or something should be heard), every voice and the music
+    /// going on from where they are by then: where they were, if the game
+    /// stood still too.
     pub fn hold_output(&mut self, held: bool) {
         if held == self.output.held.is_some() {
             return;
         }
         if held {
             let open = matches!(self.manager, Some(Some(_)));
-            let music_at = if open { self.close_output() } else { None };
+            if open {
+                self.close_output();
+            }
             // Nothing opens it while held.
             self.manager = Some(None);
-            self.output.held = Some((open, music_at));
-        } else if let Some((open, music_at)) = self.output.held.take() {
+            self.output.held = Some(open);
+        } else if let Some(open) = self.output.held.take() {
             self.manager = None;
-            if open {
-                self.open_output(music_at);
+            if open || (!self.playing.is_empty() && !self.headless) {
+                self.open_output();
             }
         }
     }
@@ -391,8 +416,6 @@ impl Audio {
             self.output.since = 0.0;
             if self.reopen() {
                 self.switched();
-            } else {
-                self.output.retry = true;
             }
             return;
         }
@@ -404,14 +427,18 @@ impl Audio {
                 self.switched();
             }
         }
-        if (self.output.missing || self.output.retry) && self.output.since >= RETRY_SECONDS {
+        let wait = match self.output.retry {
+            None if self.output.missing => Some(RETRY_SECONDS),
+            retry => retry,
+        };
+        if wait.is_some_and(|wait| self.output.since >= wait) {
             self.output.since = 0.0;
             let back = match self.output.chosen.clone() {
-                Some(chosen) if self.output.missing => self.output.list().iter().any(|d| names(d, &chosen)),
+                // The default plays: only the chosen one is better.
+                Some(chosen) if self.output.retry.is_none() => self.output.list().iter().any(|d| names(d, &chosen)),
                 _ => true,
             };
             if back && self.reopen() {
-                self.output.retry = false;
                 self.switched();
             }
         }
@@ -436,13 +463,10 @@ impl Audio {
         }
         self.output.chosen = device.map(str::to_owned);
         self.output.missing = false;
-        if self.manager.is_some() {
-            if self.reopen() {
-                self.output.retry = false;
-                self.switched();
-            } else {
-                self.output.retry = true;
-            }
+        self.output.retry = None;
+        // While held it opens on the new one afterwards.
+        if self.manager.is_some() && self.output.held.is_none() && self.reopen() {
+            self.switched();
         }
         Ok(())
     }
@@ -452,6 +476,10 @@ impl Audio {
         self.output = OutputState::with(Box::new(OfflineOutputs {
             sample_rate: sample_rate.max(1),
         }));
+        // Nothing is heard, so no browser has to allow it, and a headless
+        // run mixes too.
+        self.headless = false;
+        self.gate.open();
         self.reopen();
     }
 
@@ -468,6 +496,12 @@ impl Audio {
             .offline
             .as_ref()
             .map_or_else(Vec::new, |o| o.render(seconds))
+    }
+
+    /// For tests: as on the web before the player's first gesture.
+    #[cfg(test)]
+    pub(in crate::audio) fn lock(&mut self) {
+        self.gate.lock();
     }
 
     /// For tests: the backend on a set of fake devices.

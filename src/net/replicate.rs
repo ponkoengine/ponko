@@ -24,7 +24,7 @@
 //! let replication = Replication::new().component::<Health>();
 //! let world = Game::new("server", 1, 1)
 //!     .replication(replication)
-//!     .run_headless(3, |ctx| {
+//!     .run_headless_with(3, |ctx| {
 //!         ctx.world.spawn((Health { points: 80.0 }, Replicated::new()));
 //!     });
 //! # let _ = world;
@@ -40,6 +40,7 @@
 
 use std::any::TypeId;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::Vec3;
 use ponko_ecs::{Component, Entity, World};
@@ -48,18 +49,39 @@ use serde::de::DeserializeOwned;
 
 use crate::error::{Error, ErrorKind};
 use crate::events::Events;
-use crate::net::{Interest, InterestConfig, Interpolate, NetMessages, PeerId, SnapshotConfig};
+use crate::net::{InterestConfig, NetMessages, PeerId, SnapshotConfig, parts::Interest};
 
 mod bits;
 mod client;
 mod fields;
+mod globals;
 mod inputs;
 mod kinds;
+mod level;
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+mod near;
+mod next_host;
+mod pace;
+mod pause;
+mod prefabs;
 mod raw;
+mod saved;
 mod server;
+mod smoothing;
+pub(crate) mod walk;
 #[cfg(test)]
 pub(crate) use server::ResendRules;
 mod wire;
+
+pub use globals::on_server;
+pub use level::{LevelStart, LevelStarted, Shared};
+pub use next_host::HostLeft;
+pub use smoothing::Corrected;
+pub use walk::LevelView;
+#[cfg(feature = "physics")]
+pub use walk::Mover2D;
+#[cfg(feature = "physics3d")]
+pub use walk::Mover3D;
 
 pub use fields::{Fields, Quantize, Replicate, ReplicateField, replicated_bits};
 pub use kinds::{RawField, RawType};
@@ -125,9 +147,34 @@ impl ReplicateField for NetId {
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct Replicated {
     owner: Option<PeerId>,
+    /// Whom it was made for: it goes when they do, and comes back to them
+    /// from whoever it was handed to.
+    made_for: Option<PeerId>,
+    made: Made,
     priority: f32,
     global: bool,
+    stays: bool,
     id: Option<u32>,
+    /// The declared prefab it is, from 1 on; 0: none.
+    prefab: u16,
+}
+
+/// Which of a player's things was made first. It makes no difference
+/// between two marks.
+#[derive(Clone, Copy, Debug)]
+struct Made(u64);
+
+impl PartialEq for Made {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Made {
+    fn now() -> Self {
+        static COUNT: AtomicU64 = AtomicU64::new(1);
+        Self(COUNT.fetch_add(1, Ordering::Relaxed))
+    }
 }
 
 impl Default for Replicated {
@@ -142,20 +189,28 @@ impl Replicated {
     pub const fn new() -> Self {
         Self {
             owner: None,
+            made_for: None,
+            made: Made(0),
             priority: 1.0,
             global: false,
+            stays: false,
             id: None,
+            prefab: 0,
         }
     }
 
-    /// An entity `peer` owns: that client's input moves it
+    /// An entity made for `peer`, who owns it: that client's input moves it
     /// ([`Replication::predicted`]), it is sent to that client in every
     /// packet whatever the budget, and the client sees it as
     /// [`Replica::is_mine`]. [`PeerId::HOST`] is the host's own player.
+    /// When the player leaves it goes too, unless it [`stays`](Self::stays).
+    /// What they were only handed ([`set_owner`](Self::set_owner)) doesn't.
     #[must_use]
-    pub const fn owned_by(peer: PeerId) -> Self {
+    pub fn owned_by(peer: PeerId) -> Self {
         Self {
             owner: Some(peer),
+            made_for: Some(peer),
+            made: Made::now(),
             ..Self::new()
         }
     }
@@ -177,6 +232,42 @@ impl Replicated {
         self
     }
 
+    /// Keeps the entity when the player who owns it leaves (a house, a car
+    /// left running). It is theirs again when they come back, also after a
+    /// crash or a restart of their game. Their character waits like that too:
+    /// it is the first thing made for them ([`owned_by`](Self::owned_by)) after
+    /// [`SpawnPlayer`](crate::net::SpawnPlayer), or after the one before it
+    /// was despawned. No new `SpawnPlayer` comes while it is there.
+    #[must_use]
+    pub const fn stays(mut self) -> Self {
+        self.stays = true;
+        self
+    }
+
+    /// Whether it [`stays`](Self::stays) its owner's while they are away.
+    #[must_use]
+    pub const fn will_stay(&self) -> bool {
+        self.stays
+    }
+
+    /// [`stays`](Self::stays), or not, for an entity that is there already.
+    ///
+    /// ```
+    /// use ponko::net::{PeerId, Replicated};
+    /// use ponko::prelude::*;
+    /// /// The boat waits for its captain, also while they are away.
+    /// fn take_the_helm(ctx: &mut Ctx, boat: Entity, captain: PeerId) {
+    ///     if let Some(mark) = ctx.world.get_mut::<Replicated>(boat) {
+    ///         mark.set_owner(Some(captain));
+    ///         mark.set_stays(true);
+    ///     }
+    /// }
+    /// # let _ = take_the_helm;
+    /// ```
+    pub fn set_stays(&mut self, stays: bool) {
+        self.stays = stays;
+    }
+
     /// Who owns it.
     #[must_use]
     pub const fn owner(&self) -> Option<PeerId> {
@@ -186,6 +277,11 @@ impl Replicated {
     /// Hands the entity to another owner (or back to the server with
     /// `None`). Clients see a new authority epoch ([`Replica::epoch`]), so
     /// the old owner's predictions are dropped.
+    ///
+    /// When the new owner leaves, the entity goes back to the player it was
+    /// made for ([`owned_by`](Self::owned_by)) if they are in the game, else
+    /// to the server: the car, the key or the boat of a level is never lost
+    /// with a player. If it [`stays`](Self::stays), it waits for them instead.
     pub fn set_owner(&mut self, owner: Option<PeerId>) {
         self.owner = owner;
     }
@@ -258,7 +354,7 @@ impl Replica {
     }
 
     /// The authority epoch: bumped on the server every time the owner
-    /// changes ([`Authority`](crate::net::Authority)'s rule).
+    /// changes ([`Authority`](crate::net::parts::Authority)'s rule).
     #[must_use]
     pub const fn epoch(&self) -> u16 {
         self.epoch
@@ -337,10 +433,11 @@ impl RawEvent {
     }
 }
 
-/// The longest raw event, in bytes: a reliable message
-/// ([`MAX_MESSAGE_BYTES`](crate::net::MAX_MESSAGE_BYTES)) less the event's
-/// header.
-pub const MAX_RAW_EVENT_BYTES: usize = crate::net::MAX_MESSAGE_BYTES - 16;
+/// The largest event, in bytes (8 MiB): what it takes once it is serialized,
+/// or the bytes of a raw one. Send a larger thing in parts.
+pub const MAX_EVENT_BYTES: usize = 8 * 1024 * 1024;
+/// The largest `EVENT` message: with the longest event type and tick.
+const MAX_EVENT_MESSAGE: usize = MAX_EVENT_BYTES + 16;
 
 /// What the server sent one client ([`Replication::peer_stats`]).
 ///
@@ -356,8 +453,12 @@ pub struct PeerStats {
     pub bytes_sent: u64,
     /// State packets the client acknowledged.
     pub packets_acked: u64,
-    /// State packets never acknowledged within the window of 64.
+    /// State packets nobody acknowledged within two seconds (longer on a
+    /// link with longer round trips).
     pub packets_lost: u64,
+    /// Acknowledgements that came for a packet already counted as lost.
+    /// More than a few: the link is much slower than it was.
+    pub acks_too_late: u64,
     /// Entity records sent (creates, full states and deltas). A change goes
     /// once; it goes again if it changed again meanwhile, at once if the
     /// client acknowledged later packets but not its one, or if the client
@@ -376,6 +477,10 @@ pub struct PeerStats {
     /// Changed entities left for a later tick by the budget, summed over
     /// ticks.
     pub deferred: u64,
+    /// Bytes a second the server sends it at most now: the
+    /// [budget](Replication::budget), or less while its connection carries
+    /// less.
+    pub rate: u32,
 }
 
 /// How the server resends to one client ([`Replication::resend_stats`]):
@@ -384,11 +489,6 @@ pub struct PeerStats {
 /// A resend is a record (a spawn, a state or a despawn) that goes again
 /// with nothing changed since it last went, because its acknowledgement
 /// didn't come. A changed entity's new state is not a resend: it is new.
-///
-/// [`PeerStats`] can't take these as new fields: it isn't
-/// `#[non_exhaustive]`, so code that builds one with a struct literal would
-/// stop compiling, and the C API copies it field by field. This struct is
-/// `#[non_exhaustive]`, so it can grow without breaking anything.
 ///
 /// ```
 /// let s = ponko::net::ResendStats::default();
@@ -464,7 +564,8 @@ pub struct ClientStats {
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ReplicationRole {
-    /// No replication, or no tick ran yet.
+    /// No replication, no tick ran yet, or the player left the game and
+    /// hasn't started another ([`ctx.net.leave()`](crate::net::Networking::leave)).
     #[default]
     Off,
     /// The authority: no message endpoint, or one that hosts.
@@ -473,7 +574,40 @@ pub enum ReplicationRole {
     Client,
 }
 
-type PositionFn = Arc<dyn Fn(&World, Entity) -> Option<Vec3> + Send + Sync>;
+/// Despawns the entities whose mark `which` picks.
+/// Prefabs only join `later`: they have parts, which go with them.
+fn despawn_replicated(world: &mut World, later: &mut Vec<Entity>, which: impl Fn(&Replicated) -> bool) {
+    let mut gone = Vec::new();
+    world
+        .query::<(Entity, &Replicated, Option<&crate::scene::PrefabParts>)>()
+        .include_disabled()
+        .for_each(|(e, r, parts)| {
+            if which(r) {
+                let whole = r.prefab == 0 && parts.is_none();
+                let list = if whole { &mut gone } else { &mut *later };
+                list.push(e);
+            }
+        });
+    for e in gone {
+        world.despawn(e);
+    }
+}
+
+/// Whether a `T` can be shown between two values.
+fn check_floats<T: Replicate>(call: &str) {
+    let n = smoothing::floats_in::<T>();
+    assert!(
+        n <= smoothing::FLOATS,
+        "Replication::{call}: `{}` has {n} floats, and {} is the most",
+        crate::reflect::short_name(std::any::type_name::<T>()),
+        smoothing::FLOATS
+    );
+}
+
+pub(crate) type PositionFn = Arc<dyn Fn(&World, Entity) -> Option<Vec3> + Send + Sync>;
+
+/// Whether a player may know of an entity ([`Replication::seen_by`]).
+pub(crate) type SeenFn = Arc<dyn Fn(&World, PeerId, Entity) -> bool + Send + Sync>;
 
 /// An event type declared with [`Replication::event`] or
 /// [`Replication::raw_event`].
@@ -511,8 +645,9 @@ enum Target {
     Clients,
 }
 
-/// Events queued at most before the session can take them.
-const OUTBOX_LIMIT: usize = 4096;
+/// Bytes of events that wait at most on a client while it goes to another
+/// level. A server that sends more is left.
+const MAX_INBOX: usize = 64 * 1024 * 1024;
 
 /// The game's replication: what is replicated (declared once, the same on
 /// every side), and the running session: [`ctx.net.replication`](crate::net::Networking::replication).
@@ -556,20 +691,59 @@ struct Inner {
     inputs: Option<Box<dyn InputStream>>,
     events: Vec<EventType>,
     budget: u32,
+    /// The fastest client the server takes, in ticks a second (`None`: the
+    /// server's rate).
+    max_client_hz: Option<f64>,
     interest: Option<InterestConfig>,
     position: PositionFn,
+    seen: Option<SeenFn>,
     hash: u64,
+    /// The game's time at the last frame, seconds.
+    drawn_at: f64,
     role: ReplicationRole,
+    /// How long ago interpolated kinds are shown, seconds: the longest.
+    past: Option<f64>,
+    /// The session ended ([`Replication::end_session`]).
+    over: bool,
+    /// Server: players who left in this tick.
+    leaving: Vec<PeerId>,
+    /// Server: who has a character from a save, and whose things wait.
+    returning: saved::Returning,
     server: server::Server,
     client: client::Client,
     outbox: Vec<(Target, u16, u64, Vec<u8>)>,
     inbox: Vec<(u16, PeerId, u64, Vec<u8>)>,
     hz: f64,
     tick: u64,
+    /// Server: how far it is, for the inputs its clients may send.
+    time: inputs::ServerTime,
     /// Client: this game's clock, in seconds of ticks.
     local_time: f64,
+    pause: pause::Pause,
     peers: Vec<PeerId>,
     message: Vec<u8>,
+    looks: prefabs::Looks,
+    /// Server: ticks since the level began.
+    level_tick: u32,
+    resources: Vec<Box<dyn globals::SharedResource>>,
+    /// With the name each is declared by.
+    states: Vec<(String, Box<dyn globals::SharedState>)>,
+    /// What the player at this machine owns, in the order of the net ids.
+    mine: Vec<Entity>,
+    /// The level everybody plays.
+    level: level::Level,
+    level_start: LevelStart,
+    /// Prefabs that couldn't be used, named once.
+    broken: std::collections::HashSet<String>,
+    /// The game says where its entities are ([`Replication::position`]).
+    placed: bool,
+    host_left: HostLeft,
+    /// What a client simulates near its own characters.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    reaches: Vec<near::Reach>,
+    /// Client: the host is gone and the next one isn't there yet: all stays
+    /// as it was.
+    held: bool,
 }
 
 impl std::fmt::Debug for Replication {
@@ -605,19 +779,41 @@ impl Inner {
             inputs: None,
             events: Vec::new(),
             budget: DEFAULT_BUDGET,
+            max_client_hz: None,
             interest: None,
             position: Arc::new(default_position),
+            seen: None,
             hash: 0,
+            drawn_at: 0.0,
             role: ReplicationRole::Off,
+            past: None,
+            over: false,
+            leaving: Vec::new(),
+            returning: saved::Returning::default(),
             server: server::Server::default(),
             client: client::Client::default(),
             outbox: Vec::new(),
             inbox: Vec::new(),
             hz: 60.0,
             tick: 0,
+            time: inputs::ServerTime::default(),
             local_time: 0.0,
+            pause: pause::Pause::default(),
             peers: Vec::new(),
             message: Vec::new(),
+            looks: prefabs::Looks::default(),
+            level_tick: 0,
+            resources: Vec::new(),
+            states: Vec::new(),
+            mine: Vec::new(),
+            level: level::Level::default(),
+            level_start: LevelStart::WhenAllReady(10.0),
+            broken: std::collections::HashSet::new(),
+            placed: false,
+            host_left: HostLeft::default(),
+            #[cfg(any(feature = "physics", feature = "physics3d"))]
+            reaches: Vec::new(),
+            held: false,
         }
     }
 
@@ -669,7 +865,21 @@ impl Inner {
     fn schema_hash(&self) -> u64 {
         let mut h = Fnv::new();
         // 2: events in MessagePack (1 sent JSON).
-        h.str("ponko-replication-2");
+        // 3: `READY` says the client's tick rate.
+        // 4: records say which prefab an entity is.
+        // 5: packets say which level they are about.
+        // 6: resources and states.
+        // 7: acknowledgements of up to 1024 packets, large events in pieces.
+        // 8: records say what the next host needs of an entity.
+        h.str("ponko-replication-8");
+        for (name, _) in &self.states {
+            h.str("state");
+            h.str(name);
+        }
+        h.u64(self.looks.prefabs.len() as u64);
+        for path in &self.looks.prefabs {
+            h.str(path);
+        }
         for kind in &self.kinds {
             h.str(&kind.name);
             for spec in &kind.specs {
@@ -679,6 +889,9 @@ impl Inner {
         }
         if let Some(inputs) = &self.inputs {
             h.str(inputs.name());
+            if inputs.asks_level() {
+                h.str("in level");
+            }
             for spec in inputs.specs() {
                 h.str(&spec.name);
                 h.u64(u64::from(spec.bits));
@@ -695,25 +908,59 @@ impl Inner {
         h.0
     }
 
+    fn shown_past(&mut self, delay: f64) {
+        self.past = Some(self.past.map_or(delay, |past| past.max(delay)));
+    }
+
     fn switch(&mut self, role: ReplicationRole, world: &mut World) {
-        if self.role == ReplicationRole::Client {
-            self.client.reset(world, self.inputs.as_deref_mut());
+        match self.role {
+            ReplicationRole::Client => self
+                .client
+                .reset(world, self.inputs.as_deref_mut(), &mut self.looks.gone),
+            // The game that ran here is over: what it shared goes, and only
+            // the next server's things come.
+            ReplicationRole::Server => despawn_replicated(world, &mut self.looks.gone, |_| true),
+            ReplicationRole::Off => {}
         }
         let rules = self.server.rules;
         self.server = server::Server::default();
         self.server.rules = rules;
         self.server.interest = self.interest.clone().map(Interest::new);
         self.client = client::Client::default();
+        self.level = level::Level::default();
         if let Some(i) = &mut self.inputs {
             i.reset();
+            i.measure_by(self.position.clone());
         }
+        self.drawn_at = 0.0;
+        // Only a game that was played leaves something behind.
+        if self.role != ReplicationRole::Off {
+            let followed = self.role == ReplicationRole::Client;
+            self.resources.iter_mut().for_each(|r| r.restart(world, followed));
+            self.states.iter_mut().for_each(|(_, s)| s.restart(world, followed));
+        }
+        self.mine.clear();
         self.outbox.clear();
         self.inbox.clear();
+        self.leaving.clear();
+        self.returning = saved::Returning::default();
         self.hash = self.schema_hash();
         self.role = role;
+        self.over = false;
+        self.held = false;
     }
 
     fn deliver(&mut self, events: &mut Events) {
+        if let Some(inputs) = &mut self.inputs {
+            for (kind, entity, distance) in inputs.corrections().drain(..) {
+                let component = self.kinds[kind].name.clone();
+                events.send(Corrected {
+                    entity,
+                    component,
+                    distance,
+                });
+            }
+        }
         for (index, from, tick, bytes) in self.inbox.drain(..) {
             match self.events.get(usize::from(index)).map(|t| &t.delivery) {
                 Some(Delivery::Typed { deliver, .. }) => {
@@ -736,46 +983,61 @@ impl Inner {
     // Server.
 
     fn server_begin(&mut self, endpoint: Option<&mut NetMessages>, events: &mut Events) {
+        self.time.ticks += 1.0 / self.hz.max(1.0);
         if let Some(m) = endpoint {
-            // Who is connected: new peers get a hello, gone ones are forgotten.
-            self.peers.clear();
-            self.peers.extend(m.peer_ids());
-            for i in 0..self.peers.len() {
-                let peer = self.peers[i];
-                if !self.server.clients.contains_key(&peer) {
-                    self.server.add_client(peer);
-                    self.message.clear();
-                    self.message.push(wire::HELLO);
-                    self.message.extend_from_slice(&self.hash.to_le_bytes());
-                    self.message.extend_from_slice(&peer.to_bits().to_le_bytes());
-                    self.message.extend_from_slice(&self.hz.to_le_bytes());
-                    let _ = m.send_internal(peer, true, &self.message);
-                }
-            }
-            let gone: Vec<PeerId> = self
-                .server
-                .clients
-                .keys()
-                .filter(|p| !self.peers.contains(p))
-                .copied()
-                .collect();
-            for peer in gone {
-                self.server.remove_client(peer);
-                if let Some(i) = &mut self.inputs {
-                    i.forget(peer);
-                }
-            }
-            while let Some((peer, reliable, bytes)) = m.next_internal() {
-                if reliable {
-                    self.server_message(m, peer, &bytes);
-                } else {
-                    let _ = self
-                        .server
-                        .receive(peer, &bytes, self.stride, self.tick, self.inputs.as_deref_mut());
-                }
-            }
+            self.server_receive(m);
+            self.direct_level(Some(m), events);
+        } else {
+            self.direct_level(None, events);
         }
         self.deliver(events);
+    }
+
+    /// Server: who came and went, and what the clients sent.
+    fn server_receive(&mut self, m: &mut NetMessages) {
+        self.time.clock = m.clock().as_secs_f64();
+        // Who is connected: new peers get a hello, gone ones are forgotten.
+        self.peers.clear();
+        self.peers.extend(m.peer_ids());
+        let gone: Vec<PeerId> = self
+            .server
+            .clients
+            .iter()
+            .filter(|&(&p, conn)| m.link_of(p) != Some(conn.link))
+            .map(|(&p, _)| p)
+            .collect();
+        for &peer in &gone {
+            self.server.remove_client(peer);
+            if let Some(i) = &mut self.inputs {
+                i.forget(peer);
+            }
+        }
+        // At the end of the tick, after the game has read `PlayerLeft`.
+        self.leaving.extend(gone);
+        for i in 0..self.peers.len() {
+            let peer = self.peers[i];
+            if let Some(link) = m.link_of(peer)
+                && !self.server.clients.contains_key(&peer)
+            {
+                self.server.add_client(peer, link);
+                self.message.clear();
+                self.message.push(wire::HELLO);
+                self.message.extend_from_slice(&self.hash.to_le_bytes());
+                self.message.extend_from_slice(&peer.to_bits().to_le_bytes());
+                self.message.extend_from_slice(&self.hz.to_le_bytes());
+                let _ = m.send_internal(peer, true, self.message.clone());
+            }
+        }
+        while let Some((peer, reliable, bytes)) = m.next_internal() {
+            if reliable {
+                self.server_message(m, peer, &bytes);
+            } else {
+                let level = self.level.number;
+                let _ = self
+                    .server
+                    .receive(peer, &bytes, self.stride, self.tick, level, self.inputs.as_deref_mut());
+            }
+        }
     }
 
     fn server_message(&mut self, m: &mut NetMessages, peer: PeerId, bytes: &[u8]) {
@@ -787,79 +1049,140 @@ impl Inner {
         };
         match kind {
             wire::READY => {
-                let theirs = rest
-                    .get(..8)
-                    .map(|b| u64::from_le_bytes(b.try_into().unwrap_or([0; 8])));
-                if theirs == Some(self.hash) {
-                    conn.ready = true;
-                } else {
-                    conn.rejected = true;
-                    let mut reply = vec![wire::REJECT];
-                    reply.extend_from_slice(
-                        b"the server replicates different components, inputs or events (a different build?)",
-                    );
-                    let _ = m.send_internal(peer, true, &reply);
+                if conn.ready {
+                    return;
                 }
+                let word = |at: usize| rest.get(at..at + 8).and_then(|b| b.try_into().ok());
+                let theirs = word(0).map(u64::from_le_bytes);
+                let hz = word(8).map_or(f64::NAN, f64::from_le_bytes);
+                let most = self.max_client_hz.unwrap_or(self.hz);
+                let refused = if theirs != Some(self.hash) {
+                    "the server replicates different components, inputs or events (a different build?)".to_string()
+                } else if !(1.0..=most).contains(&hz) {
+                    format!(
+                        "this game runs {hz} ticks a second; the server, at {}, takes clients at 1 to {most} \
+                         (Replication::max_client_hz)",
+                        self.hz
+                    )
+                } else {
+                    conn.ready = true;
+                    conn.hz = hz;
+                    if let Some(inputs) = &mut self.inputs {
+                        inputs.joined(peer, hz, self.time);
+                    }
+                    for i in 0..self.states.len() {
+                        self.send_state(m, peer, i);
+                    }
+                    return;
+                };
+                conn.rejected = true;
+                let mut reply = vec![wire::REJECT];
+                reply.extend_from_slice(refused.as_bytes());
+                let _ = m.send_internal(peer, true, reply.clone());
             }
+            wire::IN_LEVEL if conn.ready => self.is_in_level(peer, rest),
             wire::EVENT if conn.ready => {
-                if let Some((index, tick, payload)) = read_event(rest)
-                    && self.inbox.len() < OUTBOX_LIMIT
-                {
+                if let Some((index, tick, payload)) = read_event(rest) {
                     self.inbox.push((index, peer, tick, payload.to_vec()));
                 }
             }
+            wire::EVENT_PART | wire::EVENT_END if conn.ready => match join_pieces(&mut conn.pieces, kind, rest) {
+                Ok(None) => {}
+                Ok(Some(whole)) => self.server_message(m, peer, &whole),
+                Err(TooLarge) => _ = m.disconnect(peer),
+            },
             _ => {}
         }
     }
 
-    fn server_end(&mut self, endpoint: Option<&mut NetMessages>, world: &mut World) {
-        self.server.refresh(world);
-        if let Some(inputs) = &mut self.inputs {
-            inputs.server_tick(world, self.server.owned());
+    /// Players left: what was made for them goes, what they were handed goes
+    /// back.
+    fn let_go(&mut self, world: &mut World) {
+        let leaving = std::mem::take(&mut self.leaving);
+        if leaving.is_empty() {
+            return;
         }
+        let left = |r: &Replicated| !r.stays && r.owner.is_some_and(|o| leaving.contains(&o));
+        despawn_replicated(world, &mut self.looks.gone, |r| left(r) && r.owner == r.made_for);
+        let there = |p: &PeerId| *p == PeerId::HOST || self.server.clients.contains_key(p);
+        world.query::<&mut Replicated>().include_disabled().for_each(|r| {
+            if left(r) && r.owner != r.made_for {
+                r.owner = r.made_for.filter(there);
+            }
+        });
+    }
+
+    /// Server: state machine `i` as it is, unless no tick ran yet.
+    fn send_state(&mut self, m: &mut NetMessages, peer: PeerId, i: usize) {
+        let message = self.states[i].1.message();
+        if message.is_empty() {
+            return;
+        }
+        self.message.clear();
+        self.message.extend_from_slice(&[wire::GAME_STATE, i as u8]);
+        self.message.extend_from_slice(message);
+        let _ = m.send_internal(peer, true, self.message.clone());
+    }
+
+    fn server_end(&mut self, mut endpoint: Option<&mut NetMessages>, world: &mut World) {
+        self.resources.iter_mut().for_each(|r| r.send(world));
+        self.server_send_states(endpoint.as_deref_mut(), world);
+        self.let_go(world);
+        self.server
+            .refresh(world, &mut self.looks.arrived, &self.returning.characters);
+        self.returning.follow(self.server.found(), world);
+        if let Some(inputs) = &mut self.inputs {
+            inputs.server_tick(world, self.server.owned(), self.time, self.hz.max(1.0));
+        }
+        self.level_tick = self.level_tick.wrapping_add(1);
+        self.mine.clear();
+        let owned = self.server.owned().iter();
+        self.mine.extend(owned.filter(|o| o.0 == PeerId::HOST).map(|&(_, e)| e));
         let Some(m) = endpoint else {
             // Offline: only the host's own deliveries.
             self.server.idle();
             self.flush_local();
             return;
         };
-        let any_ready = self.server.clients.values().any(|c| c.ready);
+        let any_ready = self.server.clients.values().any(|c| c.entered);
         if any_ready {
             self.server.extract(world, &self.kinds, self.stride, &*self.position);
+            self.server.look(world, self.seen.as_ref());
         } else {
             self.server.idle();
         }
-        for (target, index, tick, payload) in std::mem::take(&mut self.outbox) {
-            match target {
-                Target::Server | Target::Client(PeerId::HOST) => {
-                    self.inbox.push((index, PeerId::HOST, tick, payload));
-                }
-                Target::Client(peer) => self.send_event(m, peer, index, tick, &payload),
-                Target::Clients => {
-                    self.peers.clear();
-                    self.peers.extend(self.server.clients.keys().copied());
-                    for i in 0..self.peers.len() {
-                        self.send_event(m, self.peers[i], index, tick, &payload);
-                    }
-                }
-            }
-        }
+        self.server_send_events(m);
         if any_ready {
+            // A relay takes so much from this host, for all clients together;
+            // a part is for events, headers and acknowledgements.
+            let clients = self.server.clients.values().filter(|c| c.entered).count();
+            let share = m
+                .carries()
+                .map(|all| (f64::from(all) * 0.85 / clients.max(1) as f64) as u32);
             let settings = server::SendSettings {
-                budget: self.budget,
+                budget: share.map_or(self.budget, |share| share.min(self.budget)),
                 hz: self.hz,
                 tick: self.tick,
+                level: self.level.number,
             };
             self.server
                 .send(m, &self.kinds, self.stride, settings, self.inputs.as_deref());
         }
     }
 
-    /// Sends an event to a client that joined.
-    fn send_event(&mut self, m: &mut NetMessages, peer: PeerId, index: u16, tick: u64, payload: &[u8]) {
-        if self.server.clients.get(&peer).is_some_and(|c| c.ready) {
-            write_event(&mut self.message, index, tick, payload);
-            let _ = m.send_internal(peer, true, &self.message);
+    /// Server: the state machines that changed.
+    fn server_send_states(&mut self, mut endpoint: Option<&mut NetMessages>, world: &mut World) {
+        for i in 0..self.states.len() {
+            if self.states[i].1.changed(world).is_none() {
+                continue;
+            }
+            let Some(m) = endpoint.as_deref_mut() else { continue };
+            self.peers.clear();
+            let ready = self.server.clients.iter().filter(|(_, c)| c.ready);
+            self.peers.extend(ready.map(|(&peer, _)| peer));
+            for n in 0..self.peers.len() {
+                self.send_state(m, self.peers[n], i);
+            }
         }
     }
 
@@ -874,17 +1197,33 @@ impl Inner {
     // Client.
 
     fn client_begin(&mut self, m: &mut NetMessages, world: &mut World, events: &mut Events) {
-        if self.client.joined && m.peer_ids().next().is_none() {
-            // The server is gone: so are its entities.
-            self.client.reset(world, self.inputs.as_deref_mut());
+        self.client_receive(m, world, events);
+        #[cfg(any(feature = "physics", feature = "physics3d"))]
+        if !self.reaches.is_empty() && self.inputs.is_some() && !self.held && !self.is_between_levels() {
+            let at = self.reaching(world);
+            let dt = (1.0 / self.hz.max(1.0)) as f32;
+            self.client.reach(world, &self.reaches, &at, dt);
         }
+        if !self.is_between_levels() {
+            self.deliver(events);
+        }
+    }
+
+    /// Client: what the server sent, put into the world.
+    fn client_receive(&mut self, m: &mut NetMessages, world: &mut World, events: &mut Events) {
+        if self.client.joined && !self.held && m.peer_ids().next().is_none() {
+            // The server is gone: so are its entities.
+            self.client
+                .reset(world, self.inputs.as_deref_mut(), &mut self.looks.gone);
+        }
+        self.follow_world(world);
         while let Some((peer, reliable, bytes)) = m.next_internal() {
             if peer != PeerId::HOST {
                 continue;
             }
             if reliable {
-                self.client_message(m, world, &bytes);
-            } else if self.client.joined {
+                self.client_message(m, world, &bytes, events);
+            } else if self.client.joined && !self.is_between_levels() {
                 self.client.receive_state(
                     &bytes,
                     &self.kinds,
@@ -892,13 +1231,31 @@ impl Inner {
                     world,
                     self.inputs.as_deref_mut(),
                     self.local_time,
+                    &mut self.looks,
                 );
             }
         }
-        self.deliver(events);
+        if self.client.joined && !self.is_between_levels() {
+            self.resources.iter_mut().for_each(|r| r.follow(world));
+            self.states.iter_mut().for_each(|(_, s)| s.follow(world));
+        }
+        self.client.list_mine(&mut self.mine);
     }
 
-    fn client_message(&mut self, m: &mut NetMessages, world: &mut World, bytes: &[u8]) {
+    /// Client: where this machine's characters are.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    fn reaching(&self, world: &World) -> smallvec::SmallVec<[Vec3; 4]> {
+        self.mine.iter().filter_map(|&e| (self.position)(world, e)).collect()
+    }
+
+    /// Puts the replicas back after the game replaced the world.
+    fn follow_world(&mut self, world: &mut World) {
+        let inputs = self.inputs.as_deref_mut();
+        self.client
+            .follow_world(&self.kinds, self.stride, world, inputs, &mut self.looks.arrived);
+    }
+
+    fn client_message(&mut self, m: &mut NetMessages, world: &mut World, bytes: &[u8], events: &mut Events) {
         let Some((&kind, rest)) = bytes.split_first() else {
             return;
         };
@@ -906,16 +1263,23 @@ impl Inner {
             wire::HELLO if rest.len() >= 24 => {
                 let word = |at: usize| u64::from_le_bytes(rest[at..at + 8].try_into().unwrap_or([0; 8]));
                 let (hash, me, hz) = (word(0), PeerId::from_bits(word(8)), f64::from_bits(word(16)));
-                if self.client.joined {
+                if self.held {
+                    // The next host: its level comes at once, and what is
+                    // here stays on the screen until then.
+                    self.client.pieces.clear();
+                } else if self.client.joined {
                     // A new session on the same endpoint.
-                    self.client.reset(world, self.inputs.as_deref_mut());
+                    self.client
+                        .reset(world, self.inputs.as_deref_mut(), &mut self.looks.gone);
                 }
+                self.held = false;
                 self.client.me = Some(me);
                 self.client.hz = if hz.is_finite() && hz > 0.0 { hz } else { 60.0 };
                 self.message.clear();
                 self.message.push(wire::READY);
                 self.message.extend_from_slice(&self.hash.to_le_bytes());
-                let _ = m.send_internal(PeerId::HOST, true, &self.message);
+                self.message.extend_from_slice(&self.hz.to_le_bytes());
+                let _ = m.send_internal(PeerId::HOST, true, self.message.clone());
                 if hash == self.hash {
                     self.client.joined = true;
                     self.client.error = None;
@@ -925,30 +1289,57 @@ impl Inner {
                     );
                 }
             }
+            wire::GAME_STATE => {
+                if let Some((&i, message)) = rest.split_first()
+                    && let Some((_, state)) = self.states.get_mut(usize::from(i))
+                {
+                    state.told(message);
+                }
+            }
+            wire::LEVEL => self.told_level(rest),
+            wire::LEVEL_STARTS => self.level_starts(rest, events),
             wire::REJECT => {
                 self.client.joined = false;
                 self.client.error = Some(String::from_utf8_lossy(rest).into_owned());
             }
             wire::EVENT => {
-                if let Some((index, tick, payload)) = read_event(rest)
-                    && self.inbox.len() < OUTBOX_LIMIT
-                {
+                if let Some((index, tick, payload)) = read_event(rest) {
                     self.inbox.push((index, PeerId::HOST, tick, payload.to_vec()));
                 }
+                if self.inbox.iter().map(|e| e.3.len()).sum::<usize>() > MAX_INBOX {
+                    self.inbox.clear();
+                    let _ = m.disconnect(PeerId::HOST);
+                }
             }
+            wire::EVENT_PART | wire::EVENT_END => match join_pieces(&mut self.client.pieces, kind, rest) {
+                Ok(None) => {}
+                Ok(Some(whole)) => self.client_message(m, world, &whole, events),
+                Err(TooLarge) => _ = m.disconnect(PeerId::HOST),
+            },
             _ => {}
         }
     }
 
     fn client_end(&mut self, m: &mut NetMessages, world: &mut World) {
-        if !self.client.joined {
+        self.follow_world(world);
+        if self.held {
             return;
         }
-        for (target, index, tick, payload) in std::mem::take(&mut self.outbox) {
-            if target == Target::Server {
-                write_event(&mut self.message, index, tick, &payload);
-                let _ = m.send_internal(PeerId::HOST, true, &self.message);
+        if !self.client.joined {
+            // Events wait for the join, if there can be one.
+            if self.client.error.is_some() {
+                self.outbox.clear();
             }
+            return;
+        }
+        self.client_send_events(m);
+        #[cfg(any(feature = "physics", feature = "physics3d"))]
+        if let Some(inputs) = self.inputs.as_deref().filter(|_| !self.reaches.is_empty()) {
+            let seq = inputs.next_seq();
+            let at = self.reaching(world);
+            let time = (self.local_time, (1.0 / self.hz.max(1.0)) as f32);
+            let reaches = (&*self.reaches, &*at);
+            self.client.touched(world, reaches, &self.kinds, self.stride, seq, time);
         }
         self.client.send(m, world, self.inputs.as_deref_mut());
         self.client.sample(world, &self.kinds, self.local_time);
@@ -961,11 +1352,16 @@ impl Inner {
                 crate::reflect::short_name(std::any::type_name::<T>())
             );
         };
-        if self.outbox.len() >= OUTBOX_LIMIT {
-            return;
-        }
         match encode_event(event) {
-            Ok(payload) => self.queue_payload(target, index, payload),
+            Ok(payload) => {
+                assert!(
+                    payload.len() <= MAX_EVENT_BYTES,
+                    "Replication: event `{}` takes {} bytes, more than MAX_EVENT_BYTES ({MAX_EVENT_BYTES}); send it in parts",
+                    self.events[index].name,
+                    payload.len()
+                );
+                self.queue_payload(target, index, payload);
+            }
             Err(e) => panic!(
                 "Replication: event `{}` doesn't serialize: {e}",
                 std::any::type_name::<T>()
@@ -977,19 +1373,13 @@ impl Inner {
         let Some(index) = self.events.iter().position(|e| e.is_raw(name)) else {
             return Err(undeclared_raw(name));
         };
-        if bytes.len() > MAX_RAW_EVENT_BYTES {
+        if bytes.len() > MAX_EVENT_BYTES {
             return Err(Error::new(
                 ErrorKind::Limit,
                 format!(
-                    "Replication: raw event `{name}` has {} bytes, more than {MAX_RAW_EVENT_BYTES}",
+                    "Replication: raw event `{name}` has {} bytes, more than {MAX_EVENT_BYTES}",
                     bytes.len()
                 ),
-            ));
-        }
-        if self.outbox.len() >= OUTBOX_LIMIT {
-            return Err(Error::new(
-                ErrorKind::Limit,
-                format!("Replication: {OUTBOX_LIMIT} events wait to be sent already; raw event `{name}` was dropped"),
             ));
         }
         self.queue_payload(target, index, bytes.to_vec());
@@ -1038,13 +1428,50 @@ fn encode_event<T: Serialize>(event: &T) -> Result<Vec<u8>, rmp_serde::encode::E
 }
 
 /// An `EVENT` message: the kind, the event type and the tick as varints,
-/// then the payload.
-fn write_event(out: &mut Vec<u8>, index: u16, tick: u64, payload: &[u8]) {
-    out.clear();
-    out.push(wire::EVENT);
-    push_varint(out, u64::from(index));
-    push_varint(out, tick);
-    out.extend_from_slice(payload);
+/// then the payload. A large one is cut into pieces, which are sent in order.
+fn event_messages(index: u16, tick: u64, payload: &[u8]) -> Vec<renet::Bytes> {
+    let mut whole = Vec::with_capacity(payload.len() + 16);
+    whole.push(wire::EVENT);
+    push_varint(&mut whole, u64::from(index));
+    push_varint(&mut whole, tick);
+    whole.extend_from_slice(payload);
+    if whole.len() <= wire::PIECE {
+        return vec![whole.into()];
+    }
+    let pieces = whole.chunks(wire::PIECE);
+    let last = pieces.len() - 1;
+    pieces
+        .enumerate()
+        .map(|(i, piece)| {
+            let kind = if i == last { wire::EVENT_END } else { wire::EVENT_PART };
+            [&[kind], piece].concat().into()
+        })
+        .collect()
+}
+
+fn send_all(m: &mut NetMessages, peer: PeerId, messages: &[renet::Bytes]) {
+    for message in messages {
+        // Fails only for a peer that just left.
+        let _ = m.send_internal(peer, true, message.clone());
+    }
+}
+
+/// The other side sends an event no honest one would.
+struct TooLarge;
+
+/// One more piece of an event; the whole `EVENT` message with the last one.
+fn join_pieces(pieces: &mut Vec<u8>, kind: u8, piece: &[u8]) -> Result<Option<Vec<u8>>, TooLarge> {
+    if pieces.len() + piece.len() > MAX_EVENT_MESSAGE {
+        *pieces = Vec::new();
+        return Err(TooLarge);
+    }
+    pieces.extend_from_slice(piece);
+    if kind != wire::EVENT_END {
+        return Ok(None);
+    }
+    let whole = std::mem::take(pieces);
+    // Pieces of pieces would never end.
+    Ok((whole.first() == Some(&wire::EVENT)).then_some(whole))
 }
 
 fn read_event(bytes: &[u8]) -> Option<(u16, u64, &[u8])> {
@@ -1150,7 +1577,9 @@ impl Replication {
     /// Replicates component `T`, shown on clients between the values
     /// received, 0.1 s in the past: smooth movement from a few packets per
     /// second. Past the newest value it holds still (nothing more arrives
-    /// for an entity that stopped, so it mustn't drift on); a client's own
+    /// for an entity that stopped, so it mustn't drift on). Every float of it
+    /// moves smoothly, angles and rotations the short way round; whole
+    /// numbers and flags change when their time has come. A client's own
     /// entities aren't delayed.
     ///
     /// # Panics
@@ -1163,11 +1592,8 @@ impl Replication {
     /// # let _ = r;
     /// ```
     #[must_use]
-    pub fn interpolated<T: Replicate + Component + Interpolate>(self) -> Self {
-        self.interpolated_with::<T>(SnapshotConfig {
-            max_extrapolation: 0.0,
-            ..SnapshotConfig::default()
-        })
+    pub fn interpolated<T: Replicate + Component + Copy>(self) -> Self {
+        self.interpolated_with::<T>(SnapshotConfig::default().with_max_extrapolation(0.0))
     }
 
     /// [`interpolated`](Self::interpolated) with your own delay, buffer
@@ -1180,10 +1606,12 @@ impl Replication {
     /// As [`component`](Self::component), and if `config` isn't valid
     /// ([`SnapshotConfig::validate`]).
     #[must_use]
-    pub fn interpolated_with<T: Replicate + Component + Interpolate>(mut self, config: SnapshotConfig) -> Self {
+    pub fn interpolated_with<T: Replicate + Component + Copy>(mut self, config: SnapshotConfig) -> Self {
         if let Err(e) = config.validate() {
             panic!("Replication::interpolated_with: {e}");
         }
+        check_floats::<T>("interpolated");
+        self.declare().shown_past(config.delay);
         self.declare().add_kind(kinds::interpolated_kind::<T>(config));
         self
     }
@@ -1211,8 +1639,9 @@ impl Replication {
     ///
     /// Both sides round the state to its quantization after every step, so
     /// a step that depends only on the state and the input predicts exactly.
-    /// Write the whole movement in `step` (walls included): changes other
-    /// systems make on the server arrive as corrections.
+    /// Write the whole movement in `step`: changes other systems make on the
+    /// server arrive as corrections. If it meets walls, use
+    /// [`predicted_in_level`](Self::predicted_in_level).
     ///
     /// # Panics
     /// As [`component`](Self::component) and [`input`](Self::input).
@@ -1227,8 +1656,246 @@ impl Replication {
             Some(k) => k,
             None => inner.add_kind(kinds::typed_kind::<S>()),
         };
-        let step: inputs::Step<S, I> = Arc::new(step);
+        let step: inputs::Step<S, I> = Arc::new(move |s, i, _| step(s, i));
         inner.inputs_of::<I>().steps.push(Box::new(Predicted::new(kind, step)));
+        self
+    }
+
+    /// [`predicted`](Self::predicted) with a step that also gets the
+    /// [`LevelView`]: walls, slopes and moving platforms, each where it was when
+    /// the input was given. No game code for collisions, and nothing to
+    /// correct as long as the character only meets the level.
+    ///
+    /// ```
+    /// use ponko::net::{Mover2D, Replicate, Replication};
+    /// use ponko::prelude::*;
+    /// use ponko::d2;
+    ///
+    /// #[derive(Replicate, Clone, Copy, Default)]
+    /// struct Pad {
+    ///     #[replicate(bits = 2)]
+    ///     run: i8,
+    ///     jump: bool,
+    /// }
+    ///
+    /// let r = Replication::new().predicted_in_level::<Mover2D, Pad>(|hero, pad, level| {
+    ///     hero.velocity.x = f32::from(pad.run) * 120.0;
+    ///     if pad.jump {
+    ///         hero.jump(320.0);
+    ///     }
+    ///     level.move_2d(hero, &d2::Collider::rect(vec2(12.0, 20.0)), &d2::Character::default());
+    /// });
+    /// # let _ = Game::new("t", 1, 1).physics(vec2(0.0, 980.0)).replication(r);
+    /// ```
+    ///
+    /// The level is what the game's physics has: add
+    /// [`Game::physics`](crate::game::Game::physics) or
+    /// [`Game::physics3d`](crate::game::Game::physics3d), with the same
+    /// gravity on both sides, and load the same level.
+    ///
+    /// # Panics
+    /// As [`component`](Self::component) and [`input`](Self::input).
+    #[must_use]
+    pub fn predicted_in_level<S, I>(mut self, step: impl Fn(&mut S, &I, &LevelView<'_>) + Send + Sync + 'static) -> Self
+    where
+        S: Replicate + Component + PartialEq,
+        I: Replicate,
+    {
+        let inner = self.declare();
+        let kind = match inner.kind_of::<S>() {
+            Some(k) => k,
+            None => inner.add_kind(kinds::typed_kind::<S>()),
+        };
+        let inputs = inner.inputs_of::<I>();
+        inputs.steps.push(Box::new(Predicted::new(kind, Arc::new(step))));
+        inputs.ask_level();
+        self
+    }
+
+    /// Shows a [`predicted`](Self::predicted) component smoothly: when the
+    /// server puts it elsewhere than predicted (a push, another player in the
+    /// way), it is drawn on its way there for about `seconds`, and drawn
+    /// between its ticks at any frame rate. The simulation has the right
+    /// value at once. Beyond `farthest`, in the unit of your positions
+    /// ([`position`](Self::position)), it jumps: a teleport should look like
+    /// one.
+    ///
+    /// Simulation systems read the simulated value, and what runs once a
+    /// frame ([`Game::system`](crate::game::Game::system)) the drawn one.
+    /// [`Corrected`] tells of each correction.
+    ///
+    /// ```
+    /// use ponko::net::{Replicate, Replication};
+    /// use ponko::prelude::*;
+    ///
+    /// #[derive(Component, Replicate, Clone, Copy, Default, PartialEq)]
+    /// struct Runner(Vec2);
+    /// #[derive(Replicate, Clone, Copy, Default)]
+    /// struct Stick(Vec2);
+    ///
+    /// let replication = Replication::new()
+    ///     .predicted::<Runner, Stick>(|runner, stick| runner.0 += stick.0 * 3.0)
+    ///     .smooth_corrections::<Runner>(0.1, 80.0);
+    /// # let _ = replication;
+    /// ```
+    ///
+    /// # Panics
+    /// Unless `S` was declared with `predicted` before, or if it has more
+    /// than 32 floats.
+    #[must_use]
+    pub fn smooth_corrections<S: Replicate + Component>(mut self, seconds: f32, farthest: f32) -> Self {
+        check_floats::<S>("smooth_corrections");
+        let inner = self.declare();
+        let fade = smoothing::Fade { seconds, farthest };
+        let known = inner.kind_of::<S>().is_some_and(|kind| match &mut inner.inputs {
+            Some(inputs) => inputs.smooth(kind, fade),
+            None => false,
+        });
+        assert!(
+            known,
+            "Replication::smooth_corrections: declare `.predicted::<{}, _>(..)` before it",
+            crate::reflect::short_name(std::any::type_name::<S>())
+        );
+        self
+    }
+
+    /// What a player pushes and throws: a `T` within `radius` of a character
+    /// this machine owns moves here at once, with this machine's physics, and
+    /// is pulled to where the server has it, however late its news come. When
+    /// the player is done with it the server's version shows again.
+    ///
+    /// `radius` is in the unit of your positions, from middle to middle. The
+    /// thing needs its transform replicated
+    /// (`.interpolated::<d3::Transform>()`) and a body with a collider on every
+    /// machine, the character a kinematic body, which one system moves along
+    /// with the predicted character on every machine. The game has an
+    /// [`input`](Self::input).
+    ///
+    /// What your systems change of such a thing on a client stays for as long
+    /// as the server takes to answer: run what the hands do (let go, throw) on
+    /// the server for everybody and on each machine for
+    /// [its own](crate::net::Networking::is_mine) character, and the thing
+    /// leaves the hand in the tick of the button.
+    ///
+    /// ```
+    /// use ponko::d3;
+    /// use ponko::net::{Replicate, Replication};
+    /// use ponko::prelude::*;
+    ///
+    /// #[derive(Component, Replicate, Clone, Copy, Default)]
+    /// struct Barrel;
+    /// #[derive(Replicate, Clone, Copy, Default)]
+    /// struct Pad { walk: Vec2 }
+    ///
+    /// let replication = Replication::new()
+    ///     .input::<Pad>()
+    ///     .component::<Barrel>()
+    ///     .interpolated::<d3::Transform>()
+    ///     .on_spawn::<Barrel>(|ctx, e| {
+    ///         ctx.world.insert(e, d3::RigidBody::dynamic());
+    ///         ctx.world.insert(e, d3::Collider::capsule(0.9, 0.4));
+    ///     })
+    ///     .predicted_near::<Barrel>(1.5);
+    /// # let _ = replication;
+    /// ```
+    ///
+    /// # Panics
+    /// If `radius` isn't above 0.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    #[must_use]
+    pub fn predicted_near<T: Component>(mut self, radius: f32) -> Self {
+        assert!(
+            radius > 0.0 && radius.is_finite(),
+            "Replication::predicted_near: a radius of {radius} reaches nothing; give one above 0"
+        );
+        self.declare().reaches.push(near::Reach::of::<T>(radius));
+        self
+    }
+
+    /// Shares resource `T`: the round, the time left, the money everyone
+    /// has. The server's systems write `ctx.world.resource_mut::<T>()`, and
+    /// everyone reads `ctx.world.resource::<T>()`. It is there from before
+    /// setup, `T::default()` until the game or the server says otherwise,
+    /// and what a client writes to it doesn't last. A game started after
+    /// this one begins with the value of the first.
+    ///
+    /// `T` derives [`Replicate`], as a component does.
+    ///
+    /// ```
+    /// use ponko::net::{Replicate, Replication, on_server};
+    /// use ponko::prelude::*;
+    ///
+    /// #[derive(Replicate, Clone, Copy, Default)]
+    /// struct Round {
+    ///     number: u16,
+    ///     #[replicate(min = 0.0, max = 600.0, step = 0.1)]
+    ///     seconds_left: f32,
+    /// }
+    ///
+    /// fn count_down(ctx: &mut Ctx) {
+    ///     let dt = ctx.time.dt();
+    ///     ctx.world.resource_mut::<Round>().seconds_left -= dt;
+    /// }
+    ///
+    /// Game::new("Rounds", 1280, 720)
+    ///     .replication(Replication::new().resource::<Round>())
+    ///     .add(Phase::AfterPhysics, count_down.run_if(on_server))
+    ///     .run_headless(3);
+    /// ```
+    ///
+    /// # Panics
+    /// If `T` was declared already, or with more than 64 components and
+    /// resources.
+    #[must_use]
+    pub fn resource<T: Replicate>(mut self) -> Self {
+        let name = crate::reflect::short_name(std::any::type_name::<T>()).to_string();
+        let inner = self.declare();
+        assert!(
+            inner.kind_of::<globals::Carrier<T>>().is_none(),
+            "Replication: resource `{name}` is declared twice; declare each resource once"
+        );
+        let mut kind = kinds::typed_kind::<globals::Carrier<T>>();
+        kind.name = name;
+        inner.add_kind(kind);
+        inner.resources.push(Box::new(globals::ResourceOf::<T>::new()));
+        self
+    }
+
+    /// Shares state machine `S` of [`Game::state`](crate::game::Game::state):
+    /// when the server goes from the lobby into the game, or to "game over",
+    /// so does everyone, and who joins then comes in there. Enter and exit
+    /// systems run on every side.
+    ///
+    /// Only the server's `ctx.set_state` counts. What someone pushes on top
+    /// with `ctx.push_state` (a pause menu, a map) is their own. After
+    /// [`leave`](crate::net::Networking::leave) it is the first state again.
+    ///
+    /// ```
+    /// use ponko::net::Replication;
+    /// use ponko::prelude::*;
+    /// use serde::{Deserialize, Serialize};
+    ///
+    /// #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+    /// enum Screen { Lobby, Playing, Over }
+    ///
+    /// Game::new("Rounds", 1280, 720)
+    ///     .state(Screen::Lobby)
+    ///     .replication(Replication::new().state::<Screen>())
+    ///     .run_headless(3);
+    /// ```
+    ///
+    /// # Panics
+    /// If `S` was declared already. At the first tick, if the game has no
+    /// such state.
+    #[must_use]
+    pub fn state<S: crate::state::States>(mut self) -> Self {
+        let name = crate::reflect::short_name(std::any::type_name::<S>()).to_string();
+        let inner = self.declare();
+        assert!(
+            !inner.states.iter().any(|(n, _)| *n == name) && inner.states.len() < 256,
+            "Replication: state `{name}` is declared twice; declare each state once"
+        );
+        inner.states.push((name, Box::new(globals::StateOf::<S>::new())));
         self
     }
 
@@ -1283,7 +1950,7 @@ impl Replication {
     ///
     /// let world = Game::new("server", 1, 1)
     ///     .replication(Replication::new().raw_event("ping"))
-    ///     .run_headless(3, |ctx| {
+    ///     .run_headless_with(3, |ctx| {
     ///         // Offline, the server is its own client: it hears itself.
     ///         ctx.net.replication.to_server_raw("ping", &[1, 2, 3]).unwrap();
     ///         assert!(ctx.net.replication.to_server_raw("pong", &[]).is_err());
@@ -1306,16 +1973,53 @@ impl Replication {
     /// each waiting entity gains its [priority](Replicated::with_priority)
     /// (scaled by its interest ring) every tick, and the highest go first.
     /// A client's own entities are always sent.
+    ///
+    /// A client whose connection carries less gets less: the server notices
+    /// when packets begin to queue on their way, and sends what the
+    /// connection takes, the newest state first, so that a slow player sees
+    /// fewer updates instead of old ones. A host behind a lobby server's relay
+    /// shares what that forwards between its clients. [`PeerStats::rate`] is what each
+    /// gets now.
     #[must_use]
     pub fn budget(mut self, bytes_per_second: u32) -> Self {
         self.declare().budget = bytes_per_second;
         self
     }
 
+    /// The fastest client the server takes, in ticks a second
+    /// ([`Game::fixed_hz`](crate::game::Game::fixed_hz)). A client may run
+    /// at another rate than the server: it says its own when it joins, and
+    /// the server applies that many of its inputs a second, and no more. One
+    /// that runs faster than this is refused with an
+    /// [`error`](Self::error) that names both rates.
+    ///
+    /// The default follows the tick rate of the server's game. A predicted
+    /// step moves by one input, so a client with more ticks moves further:
+    /// set it only for a server that runs slower than its clients, to the
+    /// clients' rate.
+    ///
+    /// # Panics
+    /// If `hz` isn't a number of at least 1.
+    ///
+    /// ```
+    /// // A 20 Hz server for a game that runs at 30.
+    /// let replication = ponko::net::Replication::new().max_client_hz(30.0);
+    /// ```
+    #[must_use]
+    pub fn max_client_hz(mut self, hz: f64) -> Self {
+        assert!(
+            hz.is_finite() && hz >= 1.0,
+            "Replication::max_client_hz: {hz} isn't a tick rate; give a number of at least 1"
+        );
+        self.declare().max_client_hz = Some(hz);
+        self
+    }
+
     /// Sends each client only the entities near it, nearer ones more often
     /// (rings and rates from `config`; see [`Interest`]). A client's
     /// position is its owned entities' (or what
-    /// [`set_viewer`](Self::set_viewer) gave); entities without a position
+    /// [`set_viewer`](Self::set_viewer) gave), and while it owns nothing
+    /// (its character died) where it was last. Entities without a position
     /// and [global](Replicated::global) ones go to everyone.
     ///
     /// # Panics
@@ -1334,6 +2038,33 @@ impl Replication {
     #[must_use]
     pub fn position(mut self, position: impl Fn(&World, Entity) -> Option<Vec3> + Send + Sync + 'static) -> Self {
         self.declare().position = Arc::new(position);
+        self.declare().placed = true;
+        self
+    }
+
+    /// Sends a client only the entities `seen` says its player may know of:
+    /// the server asks every tick, for each client and entity. What a player
+    /// may no longer know of is despawned on their machine and comes back in
+    /// full, so nothing there gives away what hides in the dark. A client's
+    /// own entities always go to it, and what is in the level's file is on
+    /// every machine anyway.
+    ///
+    /// ```
+    /// use ponko::fog::{FogOfWar, Team};
+    /// use ponko::net::{PeerId, Replication};
+    /// use ponko::prelude::*;
+    /// fn team_of(player: PeerId) -> Team {
+    ///     Team(u8::from(player != PeerId::HOST)) // the host against the rest
+    /// }
+    /// let net = Replication::new().component::<d2::Transform>().seen_by(|world, player, e| {
+    ///     let (fog, at) = (world.resource::<FogOfWar>(), world.get::<d2::Transform>(e));
+    ///     at.is_none_or(|t| fog.visible(team_of(player), t.position))
+    /// });
+    /// # let _ = net;
+    /// ```
+    #[must_use]
+    pub fn seen_by(mut self, seen: impl Fn(&World, PeerId, Entity) -> bool + Send + Sync + 'static) -> Self {
+        self.declare().seen = Some(Arc::new(seen));
         self
     }
 
@@ -1438,6 +2169,7 @@ impl Replication {
             panic!("Replication::raw_interpolated: {e}");
         }
         let inner = self.declare();
+        inner.shown_past(config.delay);
         let Some(kind) = inner.kinds.iter_mut().find(|k| k.name == component && k.raw.is_some()) else {
             panic!("Replication::raw_interpolated: no component `{component}` was declared with raw_component");
         };
@@ -1650,13 +2382,14 @@ impl Replication {
         }
     }
 
-    /// Sends `event` to the server (reliable, ordered). On the server
+    /// Sends `event` to the server: it arrives, after the ones sent before
+    /// it, unless the connection ends. On the server
     /// itself (the host's own player, or offline) it arrives there too, at
     /// the start of the next tick.
     ///
     /// # Panics
     /// If `T` isn't a declared event ([`event`](Self::event)), or the value
-    /// doesn't serialize (JSON: a map needs string keys).
+    /// doesn't serialize or takes more than [`MAX_EVENT_BYTES`].
     pub fn to_server<T: Serialize + 'static>(&mut self, event: &T) {
         self.declare().queue_event(Target::Server, event);
     }
@@ -1691,8 +2424,7 @@ impl Replication {
     /// # Errors
     /// [`ErrorKind::NotFound`] if `name` isn't a declared raw event
     /// ([`raw_event`](Self::raw_event)), [`ErrorKind::Limit`] past
-    /// [`MAX_RAW_EVENT_BYTES`] or when 4096 events wait to be sent already.
-    /// Nothing is sent then.
+    /// [`MAX_EVENT_BYTES`]. Nothing is sent then.
     pub fn to_server_raw(&mut self, name: &str, bytes: &[u8]) -> Result<(), Error> {
         match &mut self.inner {
             Some(inner) => inner.queue_raw(Target::Server, name, bytes),
@@ -1729,7 +2461,8 @@ impl Replication {
     }
 
     /// Server: where `peer` looks from, for interest (a spectator camera);
-    /// `None` goes back to its owned entities' positions.
+    /// `None` goes back to its owned entities' positions, and stays where it
+    /// is while it owns none.
     pub fn set_viewer(&mut self, peer: PeerId, position: Option<Vec3>) {
         if let Some(conn) = self.inner.as_mut().and_then(|i| i.server.clients.get_mut(&peer)) {
             conn.viewer = position;
@@ -1787,23 +2520,117 @@ impl Replication {
         events: &mut Events,
         tick: u64,
         hz: f64,
+        away: bool,
     ) {
+        self.follow_session(endpoint.as_deref(), world, away);
         let Some(inner) = &mut self.inner else { return };
+        if let Some(inputs) = &inner.inputs {
+            inputs.undraw(world);
+        }
         inner.tick = tick;
         inner.hz = hz;
-        let role = match &endpoint {
-            Some(m) if !m.is_host() => ReplicationRole::Client,
-            _ => ReplicationRole::Server,
-        };
-        if role != inner.role {
-            inner.switch(role, world);
+        if let Some(m) = endpoint.as_deref() {
+            inner.pause.tick(m.clock().as_secs_f64(), 1.0 / hz.max(1.0));
         }
-        match (role, endpoint) {
+        if let Some(inputs) = &mut inner.inputs {
+            inputs.set_time(inner.level_tick, hz.max(1.0));
+        }
+        match (inner.role, endpoint) {
             (ReplicationRole::Client, Some(m)) => {
-                inner.local_time = tick as f64 / hz;
+                inner.local_time = tick as f64 / hz + inner.pause.missed;
                 inner.client_begin(m, world, events);
             }
-            (_, endpoint) => inner.server_begin(endpoint, events),
+            (ReplicationRole::Server, endpoint) => inner.server_begin(endpoint, events),
+            _ => {}
+        }
+    }
+
+    /// Once a frame, before its ticks: a paused game still hears the others.
+    pub(crate) fn go_on_in_a_pause(&mut self, m: &mut NetMessages, world: &mut World, events: &mut Events) {
+        if let Some(inner) = &mut self.inner {
+            inner.go_on_in_a_pause(m, world, events);
+        }
+    }
+
+    /// Takes the side the endpoint gives: a client, or the server when it
+    /// hosts or the game is played alone. `away`: no game runs here, the
+    /// player left it or hasn't entered the next one.
+    pub(crate) fn follow_session(&mut self, endpoint: Option<&NetMessages>, world: &mut World, away: bool) {
+        let Some(inner) = &mut self.inner else { return };
+        let role = match endpoint {
+            Some(m) if !m.is_host() => ReplicationRole::Client,
+            None if away => ReplicationRole::Off,
+            _ => ReplicationRole::Server,
+        };
+        if role != inner.role || inner.over {
+            inner.switch(role, world);
+        }
+    }
+
+    /// The game that runs here is over: its shared things go before the
+    /// next one begins, even in the same frame.
+    pub(crate) fn end_session(&mut self) {
+        if let Some(inner) = &mut self.inner {
+            inner.over = inner.role != ReplicationRole::Off;
+        }
+    }
+
+    /// Client: how long ago interpolated components are shown, seconds,
+    /// beside the way here.
+    pub(crate) fn interpolation_delay(&self) -> Option<f64> {
+        let inner = self.inner.as_ref()?;
+        inner.past.filter(|_| inner.role == ReplicationRole::Client)
+    }
+
+    /// Which build this is: two that differ can't play together.
+    pub(crate) fn version(&self) -> u64 {
+        self.inner.as_ref().map_or(0, |i| i.schema_hash())
+    }
+
+    /// Before setup: shared resources exist.
+    pub(crate) fn prepare(&mut self, world: &mut World) {
+        if let Some(inner) = &mut self.inner {
+            inner.resources.iter_mut().for_each(|r| r.prepare(world));
+        }
+    }
+
+    /// What the player at this machine owns.
+    pub(crate) fn mine(&self) -> &[Entity] {
+        self.inner.as_ref().map_or(&[], |i| &i.mine)
+    }
+
+    /// Server: whether `peer` declares the same things and was let in.
+    pub(crate) fn is_ready(&self, peer: PeerId) -> bool {
+        self.inner
+            .as_ref()
+            .is_some_and(|i| i.server.clients.get(&peer).is_some_and(|c| c.ready))
+    }
+
+    /// The game replaced the world (it loaded a level): a client's replicas
+    /// are put back at once. Without this call it happens at the end of the
+    /// tick.
+    pub(crate) fn world_replaced(&mut self, world: &mut World) {
+        match &mut self.inner {
+            Some(inner) if inner.role == ReplicationRole::Client => inner.follow_world(world),
+            Some(inner) if inner.role == ReplicationRole::Server => inner.left_level(),
+            _ => {}
+        }
+    }
+
+    /// The level the predicted steps ask, if some do.
+    pub(crate) fn grounds(&mut self) -> Option<&mut walk::Grounds> {
+        let inner = self.inner.as_mut().filter(|i| i.role != ReplicationRole::Off)?;
+        inner.inputs.as_mut()?.grounds()
+    }
+
+    /// The time of the level in the tick that begins now, as the player here
+    /// sees it, in seconds; `None` without replication.
+    pub(crate) fn level_time(&self) -> Option<f64> {
+        let inner = self.inner.as_ref()?;
+        match (inner.role, &inner.inputs) {
+            (ReplicationRole::Client, Some(inputs)) if inputs.asks_level() => Some(inputs.next_time()),
+            (ReplicationRole::Server, _) => Some(f64::from(inner.level_tick) / inner.hz.max(1.0)),
+            _ => None,
         }
     }
 
@@ -1814,7 +2641,8 @@ impl Replication {
         match (inner.role, endpoint) {
             (ReplicationRole::Client, Some(m)) => inner.client_end(m, world),
             (ReplicationRole::Server, endpoint) => inner.server_end(endpoint, world),
-            _ => {}
+            // Nobody is there, or will be, to take them.
+            _ => inner.outbox.clear(),
         }
     }
 
@@ -1876,6 +2704,12 @@ impl Replication {
             let now = inner.local_time + alpha / inner.hz.max(1.0);
             inner.client.sample(world, &inner.kinds, now);
         }
+        let now = (inner.tick as f64 + alpha) / inner.hz.max(1.0);
+        let dt = (now - inner.drawn_at).clamp(0.0, 1.0);
+        inner.drawn_at = now;
+        if let Some(inputs) = &inner.inputs {
+            inputs.draw(world, alpha as f32, dt as f32);
+        }
     }
 }
 
@@ -1917,9 +2751,7 @@ mod tests {
     }
 
     fn binary_message<T: Serialize>(event: &T, tick: u64) -> Vec<u8> {
-        let mut out = Vec::new();
-        write_event(&mut out, 3, tick, &encode_event(event).unwrap());
-        out
+        event_messages(3, tick, &encode_event(event).unwrap())[0].to_vec()
     }
 
     fn round_trip<T: Serialize + DeserializeOwned + Send + Sync + Clone + PartialEq + std::fmt::Debug + 'static>(

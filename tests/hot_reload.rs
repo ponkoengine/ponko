@@ -20,6 +20,12 @@ fn temp_png(name: &str) -> PathBuf {
     path
 }
 
+/// The name [`temp_png`] gave its file.
+fn temp_name(name: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("ponko-hot-test-{}", std::process::id()));
+    dir.join(name).to_str().unwrap().to_string()
+}
+
 /// Runs a headless game that loads `path`, calls `edit` on tick 2, and returns the texture and what was
 /// reloaded on each tick.
 fn run(path: &Path, hot_reload: bool, edit: impl Fn() + 'static) -> (Texture, Vec<(u64, Vec<Texture>)>) {
@@ -40,7 +46,7 @@ fn run(path: &Path, hot_reload: bool, edit: impl Fn() + 'static) -> (Texture, Ve
                 common::reload::edit(&path, &edit);
             }
         })
-        .run_headless(5, |ctx| tex = Some(ctx.gfx.load_texture(&name)));
+        .run_headless_with(5, |ctx| tex = Some(ctx.gfx.load_texture(&name)));
     let seen = seen.lock().unwrap().clone();
     (tex.unwrap(), seen)
 }
@@ -54,15 +60,127 @@ fn edited_images_reload_under_the_same_handle() {
 }
 
 #[test]
-fn images_that_change_size_are_not_reloaded() {
+fn an_image_that_was_missing_takes_the_place_of_its_squares() {
+    let path = temp_png("late.png");
+    std::fs::remove_file(&path).unwrap();
+    let name = path.to_str().unwrap().to_string();
+    let level = serde_json::json!({ "format": "ponko-world", "version": 1, "entities": [
+        { "entity": 0, "components": { "Sprite": { "texture": name } } },
+    ] });
+    let sizes = Arc::new(Mutex::new(Vec::new()));
+    let seen = sizes.clone();
+    Game::new("hot", 1, 1)
+        .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
+        .sim_system(move |ctx: &mut Ctx| {
+            let sprite = ctx.world.query::<&ponko::d2::Sprite>().iter().next().unwrap().texture;
+            seen.lock().unwrap().push(ctx.gfx.texture_size(sprite).x);
+            if ctx.time.sim_tick() == 2 {
+                write_png(&path, 8, 8, [0, 255, 0, 255]);
+            }
+        })
+        .run_headless_with(5, move |ctx| {
+            ctx.assets
+                .add_source(MemorySource::new("levels").with("late.json", level.to_string()));
+            ctx.load_scene("late.json").unwrap();
+        });
+    let sizes = sizes.lock().unwrap();
+    assert_eq!((sizes[0], *sizes.last().unwrap()), (64.0, 8.0), "{sizes:?}");
+}
+
+/// Loads a 4 x 4 image, saves it as `w` x `h` on tick 2, and calls `check`
+/// on tick 4 with the handle it was loaded as.
+fn resize(file: &str, (w, h): (u32, u32), check: impl Fn(&mut Ctx, Texture) + 'static) {
+    let path = temp_png(file);
+    let name = path.to_str().unwrap().to_string();
+    let checked = Arc::new(Mutex::new(false));
+    let done = checked.clone();
+    let mut texture = None;
+    Game::new("hot", 1, 1)
+        .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
+        .sim_system(move |ctx: &mut Ctx| {
+            let texture = *texture.get_or_insert_with(|| ctx.gfx.load_texture(&name));
+            match ctx.time.sim_tick() {
+                2 => common::reload::edit(&path, || write_png(&path, w, h, [0, 0, 255, 255])),
+                4 => {
+                    check(ctx, texture);
+                    *done.lock().unwrap() = true;
+                }
+                _ => {}
+            }
+        })
+        .run_headless(5);
+    assert!(*checked.lock().unwrap());
+}
+
+#[test]
+fn images_that_change_size_reload_under_the_same_handle() {
     let path = temp_png("bigger.png");
     let p = path.clone();
-    let (tex, seen) = run(&path, true, move || write_png(&p, 8, 8, [0, 0, 255, 255]));
-    assert_eq!((tex.width(), tex.height()), (4, 4));
-    assert!(
-        seen.is_empty(),
-        "sprites keep the old size, so nothing changes: {seen:?}"
+    let (tex, seen) = run(&path, true, move || write_png(&p, 4, 8, [0, 0, 255, 255]));
+    assert_eq!(seen, vec![(3, vec![tex])]);
+    assert_eq!(seen[0].1[0].size(), vec2(4.0, 8.0), "listed with the size it has now");
+    assert_eq!(
+        tex.size(),
+        vec2(4.0, 4.0),
+        "a handle the game holds stays as it was made"
     );
+}
+
+#[test]
+fn a_sheet_that_got_a_row_is_cut_again_from_the_file_loaded_again() {
+    resize("taller.png", (4, 6), |ctx, texture| {
+        assert_eq!(ctx.gfx.texture_size(texture), vec2(4.0, 6.0));
+        let before = SpriteSheet::new(texture, 2, 2);
+        let path = temp_name("taller.png");
+        let now = SpriteSheet::new(ctx.gfx.load_texture(&path), 2, 2);
+        assert_eq!(now.texture, texture, "the same image, so the same handle");
+        assert_eq!((before.len, now.len), (4, 6));
+        assert_eq!(before.frame(3), now.frame(3), "the frames it had stay in place");
+        assert_eq!(
+            ctx.asset_inventory().get(ponko::inventory::AssetClass::Texture).bytes,
+            4 * 6 * 4,
+            "counted at its new size"
+        );
+    });
+}
+
+#[test]
+fn pixels_are_written_at_the_size_of_the_handle_they_are_written_to() {
+    resize("written.png", (8, 8), |ctx, texture| {
+        // Only the image as it is now has a pixel at (7, 7).
+        ctx.gfx.update_texture_region(texture, 7, 7, 1, 1, &[255; 4]);
+        // Pixels made for the size the game loaded: the image has it again.
+        ctx.gfx.update_texture(texture, &[255; 4 * 4 * 4]);
+        assert_eq!(ctx.gfx.texture_size(texture), vec2(4.0, 4.0));
+        assert!(
+            ctx.gfx
+                .try_update_texture_region(texture, 7, 7, 1, 1, &[255; 4])
+                .is_err()
+        );
+    });
+}
+
+#[test]
+fn an_image_past_the_limits_keeps_the_one_it_had() {
+    let path = temp_png("huge.png");
+    let name = path.to_str().unwrap().to_string();
+    Game::new("hot", 1, 1)
+        .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
+        .sim_system(move |ctx: &mut Ctx| {
+            let texture = ctx.gfx.load_texture(&name);
+            assert!(ctx.assets.reloaded_textures().is_empty());
+            assert_eq!(ctx.gfx.texture_size(texture), vec2(4.0, 4.0));
+            if ctx.time.sim_tick() == 2 {
+                // A PNG whose header claims 100,000 x 100,000 pixels.
+                let mut bytes = std::fs::read(&path).unwrap();
+                bytes[16..24].copy_from_slice(&[0, 1, 0x86, 0xa0, 0, 1, 0x86, 0xa0]);
+                common::reload::rewrite(&path, bytes);
+            }
+        })
+        .run_headless(5);
 }
 
 #[test]
@@ -94,7 +212,7 @@ fn a_file_overridden_by_an_asset_source_is_not_reloaded_but_the_folders_copy_is(
                 common::reload::edit(&p, || write_png(&p, 4, 4, [0, 0, 255, 255]));
             }
         })
-        .run_headless(5, |ctx| {
+        .run_headless_with(5, |ctx| {
             let from_folder = ctx.gfx.load_texture(&name);
             let mut png = Vec::new();
             image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 255, 0, 255]))
@@ -144,7 +262,7 @@ fn run_rules(path: &Path, edit: &'static str) -> Vec<(f32, Vec<String>)> {
                 common::reload::rewrite(&file, edit);
             }
         })
-        .run_headless(5, |ctx| ctx.assets.load_resource::<Rules>(&mut ctx.world, &name));
+        .run_headless_with(5, |ctx| ctx.assets.load_resource::<Rules>(&mut ctx.world, &name));
     seen.lock().unwrap().clone()
 }
 
@@ -171,13 +289,13 @@ fn data_files_that_dont_parse_keep_the_old_values() {
 fn bad_data_files_say_where_at_load() {
     let path = temp_json("bad.json", r#"{"speed": "fast", "damage": 2}"#);
     let name = path.to_str().unwrap().to_string();
-    Game::new("data", 1, 1).run_headless(0, |ctx| ctx.assets.load_resource::<Rules>(&mut ctx.world, &name));
+    Game::new("data", 1, 1).run_headless_with(0, |ctx| ctx.assets.load_resource::<Rules>(&mut ctx.world, &name));
 }
 
 #[test]
 #[should_panic(expected = "not found in assets/")]
 fn missing_data_files_say_where_they_were_looked_for() {
-    Game::new("data", 1, 1).run_headless(0, |ctx| {
+    Game::new("data", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.load_resource::<Rules>(&mut ctx.world, "no-such-rules.json")
     });
 }
@@ -205,11 +323,11 @@ fn the_guide_data_file_example_runs() {
     let name = path.to_str().unwrap().to_string();
     let world = Game::new("data", 1, 1)
         .fixed_hz(10)
-        .sim_system(|ctx| {
+        .sim_system(|ctx: &mut Ctx| {
             let s = step_size(ctx);
             assert!((s - 3.0).abs() < 1e-5 && ctx.world.resource::<Tuning>().damage == 2.0);
         })
-        .run_headless(1, |ctx| load_tuning(ctx, &name));
+        .run_headless_with(1, |ctx| load_tuning(ctx, &name));
     assert_eq!(world.resource::<Tuning>().speed, 30.0);
 }
 
@@ -235,7 +353,7 @@ fn reload_ticks(name: &str, before: &[u8], after: Vec<u8>, load: fn(&mut Ctx, &s
                 common::reload::rewrite(&path, &after);
             }
         })
-        .run_headless(4, move |ctx| load(ctx, &file));
+        .run_headless_with(4, move |ctx| load(ctx, &file));
     seen.lock().unwrap().clone()
 }
 
@@ -278,7 +396,7 @@ fn edited_fonts_reload_and_broken_ones_are_kept() {
 #[test]
 fn edited_sounds_reload() {
     let load = |ctx: &mut Ctx, f: &str| {
-        ctx.audio.load(f);
+        ctx.audio.load_sound(f);
     };
     assert_eq!(reload_ticks("beep.wav", &wav(800, 1000), wav(1600, 2000), load), [2]);
 }
@@ -343,9 +461,9 @@ fn repeated_edits_reload_in_place_without_growth() {
                 );
             }
         })
-        .run_headless(2 * EDITS + 2, move |ctx| {
+        .run_headless_with(2 * EDITS + 2, move |ctx| {
             let _ = ctx.gfx.load_texture(&loads[0]);
-            let _ = ctx.audio.load(&loads[1]);
+            let _ = ctx.audio.load_sound(&loads[1]);
             #[cfg(feature = "3d")]
             let _ = ctx.gfx.load_shader(&loads[2]);
         });

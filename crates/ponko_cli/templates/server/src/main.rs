@@ -8,10 +8,11 @@
 
 use std::time::Duration;
 
+use ponko::error::Error;
 use ponko::net::NetMessages;
 use ponko::server::ServerConfig;
 
-fn main() -> std::io::Result<()> {
+fn main() -> Result<(), Error> {
     let addr = std::env::var("SERVER_ADDR").unwrap_or_else(|_| "0.0.0.0:7777".into());
     let max_clients = std::env::var("MAX_CLIENTS")
         .ok()

@@ -69,7 +69,7 @@ fn sheet_to_c(s: SpriteSheet) -> PonkoSpriteSheet {
     // SAFETY: same layout (checked above); every field is plain data.
     unsafe { std::mem::transmute(s) }
 }
-fn sheet_from_c(s: PonkoSpriteSheet) -> SpriteSheet {
+pub(crate) fn sheet_from_c(s: PonkoSpriteSheet) -> SpriteSheet {
     // SAFETY: as above. Made-up texture ids draw nothing; they are not UB.
     unsafe { std::mem::transmute(s) }
 }
@@ -158,6 +158,30 @@ pub unsafe extern "C" fn ponko_ctx_set_texture_filter(
     })
 }
 
+/// The size of `texture`'s image now, in pixels: an image file saved at
+/// another size while the game runs (hot reload) has a new one, while the
+/// handle keeps the size it was made with.
+/// ```
+/// let t = ponko_ffi::PonkoTexture { id: 0, width: 1, height: 1 };
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_texture_size(std::ptr::null_mut(), t, std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` must be null or live; `out_size` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_texture_size(
+    ctx: *mut PonkoCtx,
+    texture: PonkoTexture,
+    out_size: *mut PonkoVec2,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let size = c.gfx.texture_size(texture_from_c(texture));
+            out(out_size, PonkoVec2 { x: size.x, y: size.y })
+        })
+    })
+}
+
 // ---- tilemaps -------------------------------------------------------------------
 
 /// A tilemap on an entity, as `ponko_tilemap_get` sees it. The entity's
@@ -184,6 +208,12 @@ pub struct PonkoTileMap {
     /// hole. Writable in place, until the entity is despawned, loses its
     /// map, or gets a new one.
     pub tiles: *mut u16,
+    /// How each tile is flipped (`PONKO_TILE_FLIP_X` and the others), in the
+    /// order of `tiles`; null while no tile of the map was ever flipped. A
+    /// tile written into a level's map keeps the flip of the one it replaces
+    /// unless you write 0 here too. Valid like `tiles`, but read the map again
+    /// after `ponko_tilemap_set_flipped`, which may make it.
+    pub flips: *mut u8,
 }
 
 /// A tile with nothing in it.
@@ -286,6 +316,11 @@ pub unsafe extern "C" fn ponko_tilemap_get(
                         // The Vec's buffer doesn't move when the map's entity
                         // changes archetype; it lives until the map is dropped.
                         tiles: m.tiles.as_mut_ptr(),
+                        flips: if m.flips.len() == m.tiles.len() {
+                            m.flips.as_mut_ptr()
+                        } else {
+                            std::ptr::null_mut()
+                        },
                     },
                 )
             })

@@ -36,11 +36,11 @@ name.
 |---|---|---|---|---|
 | Lobby and relay server (`ponko_lobby`) | Anyone who can reach its port | Crash it, exhaust its memory or sockets, flood rooms, use the relay to flood players, speak for another member | Limits per address on requests, relay bytes and connections; caps on request size, relay payload, rooms, room size and text; idle connections and rooms closed; silent links dropped; relay frames carry the sender's id as the server knows it, never one the client wrote ([Lobbies](lobby.md#limits)) | `tests/limits.rs`, `tests/hostile.rs`, fuzz target `lobby` |
 | STUN responder (`ponko_lobby`) | Anyone, with any source address (UDP) | Use the server to flood a third party (reflection) | Binding requests only, answered at most 20 a second per IP; the address table is capped; a response is never larger than 64 bytes | `tests/stun.rs`, fuzz target `stun` (requests answered, responses read by a client) |
-| Message endpoint (`NetMessages`, UDP) | Anyone who can reach the port, with forged source addresses | Crash the game, hold every client slot, make it buffer without bound, inject messages into another player's link, use the host to flood a third party (reflection) | A hello must echo a cookie proving its address first ([forged hellos](#forged-hellos)): before that, no slot and no memory, and the only answer is a challenge no larger than the hello, at most 256 a second; datagrams of 1500 bytes at most; packets only count for a link whose address and both nonces match; messages over 1 MiB close the link; per-channel send and receive memory capped (4 MiB); undrained events capped (4096, about 5 MiB); a link silent for 10 s is dropped; at most `max_clients` (≤ 1024) links | `net/message_conformance.rs`, the cookie tests in `net/messages.rs`, `tests/net_cookies.rs`, fuzz target `messages` |
-| WebSocket transport (browsers, `accept_web`) | Any web page, any TCP client | Hold sockets with slow handshakes or silent connections, send huge frames | 64 handshakes in flight, each dropped after 5 s; 1100 connections at most; a connection that sends nothing for 30 s is dropped; frames over 64 KiB refused; 1 MiB queued for a slow reader, then packets are dropped | `net/websocket.rs` tests |
+| Message endpoint (`NetMessages`, UDP) | Anyone who can reach the port, with forged source addresses | Crash the game, hold every client slot, make it buffer without bound, inject messages into another player's link, use the host to flood a third party (reflection) | A hello must echo a cookie proving its address first ([forged hellos](#forged-hellos)), and hold a proof of [who the player is](#who-a-player-is): before that, no slot and no memory, and the only answer is a challenge no larger than the hello, at most 256 a second; datagrams of 1500 bytes at most; packets only count for a link whose address, nonce and tag match; messages over 1 MiB close the link; per-channel send and receive memory capped (4 MiB); a peer with 16,384 unread messages or 16 MiB of them is disconnected, as is the one with the most when all together pass 262,144 or 64 MiB, and join and leave events nobody reads are dropped; a link silent for 10 s is dropped; at most `max_clients` (≤ 1024) links | `net/message_conformance.rs`, the cookie tests in `net/messages.rs`, `tests/net_cookies.rs`, fuzz target `messages` |
+| WebSocket transport (browsers, `accept_web`) | Any web page, any TCP client | Hold sockets with slow handshakes or silent connections, send huge frames | 64 handshakes in flight, each dropped after 5 s; 1100 connections at most; a connection that sends nothing for 30 s is dropped; frames over 64 KiB refused; 1 MiB queued for a slow reader, then packets are dropped (replication sends it no state while anything waits) | `net/websocket.rs` tests |
 | WebRTC endpoints (feature `webrtc`) | Whoever the signaling channel lets through; then the peer | Crash the game through malformed signaling or data | Signaling text is parsed by the WebRTC stack (str0m, or the browser's); data channel messages go through the same message protocol and its limits | `net/rtc_tests.rs` |
-| Lockstep (`Net`) | The session's peers; strangers' datagrams are ignored | Desync or stall the game, crash it with malformed inputs | Datagrams from the session's peers only (others are ignored), parsed with bounds checks; state checksums catch desyncs | `net/lockstep_conformance.rs`, fuzz target `lockstep` |
-| Replication (`Replication`) | The server, for a client; any connected client, for the server | Crash or desync peers, make the server apply another player's input, grow memory with events | Snapshots read with a bounds-checked bit reader; a client's input only drives the entities it owns; events capped per tick (`OUTBOX_LIMIT`) and raw events in size; a client with other declarations is refused | `net/replication_conformance.rs`, fuzz target `replication` |
+| Lockstep (`Lockstep`) | The session's peers; anyone who can reach the port can ask to join | Take the player slots, desync or stall the game, crash it with malformed inputs | A UDP hello must echo a cookie proving its address before it gets a slot, the state or any answer but a challenge ([forged hellos](#forged-hellos)); a goodbye or a refusal counts only with the joiner's nonce; other datagrams from the session's peers only, parsed with bounds checks; state checksums catch desyncs. Nothing says who may join: whoever proves an address gets a free slot | `net/lockstep_conformance.rs`, fuzz target `lockstep` |
+| Replication (`Replication`) | The server, for a client; any connected client, for the server | Crash or desync peers, make the server apply another player's input, move faster by sending more inputs, grow memory with events or entity ids | Snapshots read with a bounds-checked bit reader; a client's input only drives the entities it owns, at the tick rate it joined with, which `max_client_hz` limits; a client keeps history only for ids it received; events are limited in size (`MAX_EVENT_BYTES`), and a peer's unread ones in number and bytes; a client with other declarations is refused | `net/replication_conformance.rs`, fuzz target `replication` |
 | Rollback (`Rollback`, `GameRollback`) | The session's peers, over whatever transport the game gives it | Crash or desync peers, make a peer run another tick's input | Packets checked whole before anything changes (magic, version, sender, player count, input delay, lengths); a tick range that would pass the last tick is refused; inputs more than 128 ticks ahead of the session are skipped, so none overwrites one not yet run; state checksums catch desyncs | `tests/net_rollback.rs`, fuzz target `rollback` |
 | Steam transport (feature `steam`) | Steam friends and lobby members | As for the message endpoint | The same message protocol over Steam's relay | `net/steam_messages.rs` |
 
@@ -50,13 +50,15 @@ A UDP packet's source address is whatever the sender writes in it. If a
 host answered every hello with a welcome and a connection slot, a stranger
 forging addresses could fill its slots and its memory without ever
 receiving a packet, and could make it send its answers to a victim of
-their choice (reflection). So a UDP message host first checks that a
+their choice (reflection). So a UDP host, of messages
+([`NetMessages`](messages.md)) or of lockstep (`Lockstep`), first checks that a
 client can receive at its address, the way DTLS (HelloVerifyRequest), QUIC
 (Retry) and WireGuard (cookies) do:
 
-1. The client sends a hello. Every hello is padded to 64 bytes.
+1. The client sends a hello. Every hello is padded to 169 bytes (of
+   lockstep: 50 bytes).
 2. Without a valid cookie in it, the host answers with one challenge of
-   41 bytes carrying a cookie, and keeps nothing: no connection slot, no
+   89 bytes (34) carrying a cookie, and keeps nothing: no connection slot, no
    allocation that outlives the call. The cookie is a keyed MAC
    (SipHash-2-4 with a 128-bit tag) over the client's IP address and
    port, the protocol version, the client's session nonce and the key
@@ -75,10 +77,13 @@ What that holds:
 - **Cookies expire.** The host makes a random key when it starts and a
   new one every 5 s, keeping the current and the previous one: a cookie
   is good for 5 to 10 s, and a restarted host knows none of the old ones.
-- **No amplification.** The challenge (41 bytes) is smaller than the
-  hello that caused it (64 bytes), and a shorter hello gets no challenge;
+- **No amplification.** The challenge (89 or 34 bytes) is smaller than the
+  hello that caused it (169 or 50 bytes), and a shorter hello gets no challenge;
   a reflector gains nothing, which is stricter than QUIC's threefold
-  allowance. Challenges (and refusals of another protocol version) have
+  allowance. A message host also answers the heartbeat of a connection it
+  doesn't have (it gave the client up, or was started again) with a goodbye,
+  which is smaller than the heartbeat and repeats its nonces, so it ends
+  nothing for anyone but the client that has them. All these answers have
   a [budget](#the-challenge-budget), so the host can't be made to flood
   one victim either.
 - **Always on, nothing to set up.** The check is part of UDP hosting, and
@@ -88,8 +93,9 @@ What that holds:
 
 #### The challenge budget
 
-A host answers strangers (challenges, and refusals of another protocol
-version) from two budgets, and sends an answer only when both have it:
+A host answers strangers (challenges, refusals of another protocol
+version, and the goodbye to a client it has given up) from two budgets, and
+sends an answer only when both have it:
 
 - **One per network: 16 answers a second.** A network is an IPv4 /24 or
   an IPv6 /56 (an IPv4-mapped IPv6 address counts as IPv4), about what
@@ -112,8 +118,30 @@ network in front of the host that drops spoofed traffic. Both budgets
 refill continuously, and a full budget allows a burst of one second's
 worth. Nothing to set up, from Rust, C or C++.
 
-The cookie only proves an address; it isn't authentication. Who a player
-is stays the game's to decide (below).
+The cookie only proves an address, not a player.
+
+#### Who a player is
+
+A player's game makes a secret once and keeps it in its [storage](storage.md).
+It never leaves the machine. From it and the number of a host's world comes a
+key pair (Ed25519) for that world alone, and the second hello carries a proof
+made with it (`crates/ponko_net/src/identity.rs`):
+
+- **Good for one connection.** The proof signs the world's number, the host's
+  one-time key, the client's one-time key, its nonce and the cookie. Somebody
+  who reads it can't use it again, and a host can't use it at another host.
+- **Different in every world.** Two worlds see two keys that nobody can match.
+- **Nobody else writes on the connection.** The two one-time keys agree (X25519)
+  on a key that tags every packet (SipHash-2-4, 64 bits), one for each direction.
+- **Coming back.** Who shows the key of a player who left, or whose connection
+  has gone silent for a second, is that player. While the old connection is
+  alive, the newcomer is somebody else.
+
+It is not encryption: chat and moves can be read on the way. And it says that a
+player is the same one as before, not who they are: a new storage folder is a
+new player, so a ban needs an account of the game's own.
+
+Lockstep (`Lockstep`) has the cookie only.
 
 ## Files
 
@@ -130,7 +158,7 @@ pack, a download, a mod. A file can lie in its header about anything.
 | Levels (LDtk `.ldtk`, Tiled `.tmx` / `.tmj`) | Layers or tilesets of billions of cells from a few bytes of text; compressed layer data that unpacks to gigabytes | Tile layers of 16 777 216 cells at most, tilesets of 1 048 576 tiles, tiles and sheets within the image limits (`ErrorKind::Limit`); compressed layer data stops unpacking at the cell limit | `tests/tilemaps.rs`, `tilemap/tiled.rs` tests, fuzz target `levels` |
 | Asset packs (`ponko pack`) | Overflowing sizes in the header, an index that claims more entries than it holds | Header sizes checked, entries limited by the index's length, unpacked sizes limited by the deflate ratio | fuzz target `asset_pack` |
 | Scenes, world saves and prefabs (JSON) | Crash the reader, a prefab that includes itself forever | Errors for malformed JSON and unknown types; prefab nesting depth is limited | fuzz targets `scene`, `prefab` |
-| Save slots (`Storage::load_world`: JSON, or the binary format of a header, an LZ4 frame and MessagePack) | Crash the game when a player opens a save someone sent them | A damaged, cut-short or unknown-layout binary save is a `Decode` error naming the slot; the world is unchanged then | `tests/storage.rs`, fuzz target `save` |
+| Save slots (`Storage::load_world`: JSON, or the binary format of a header, an LZ4 frame and MessagePack) | Crash the game when a player opens a save someone sent them | A damaged, cut-short or unknown-layout binary save is a `Decode` error naming the slot, and one that unpacks to over 64 MiB and 32 times its size a `Limit` error; the world is unchanged then | `tests/storage.rs`, fuzz target `save` |
 | Fonts (TrueType, OpenType, collections) | Crash the text system, or worse, through the rasterizer's parser | A face whose full name isn't UTF-16 is refused before fontdue reads it (fontdue decodes that name unchecked); the rest of the file is read by fontdue and ttf-parser | `text.rs` tests, fuzz target `font` |
 | Translation tables (`StringTable::from_json`) | Crash the game or make it build huge strings from a mod's language file | Malformed tables are a `Decode` error naming the key; placeholders only insert the game's own arguments, with at most 20 decimals | fuzz target `locale` |
 | 2D skeletons (ponko's JSON, Spine JSON and atlases) | Crash the importer or the animation | Names that aren't there and malformed files are errors; unsupported Spine features are warnings | `tests/skeleton2d.rs`, `tests/skeleton2d_spine.rs`, fuzz target `skeleton2d` |
@@ -276,10 +304,11 @@ to over the control endpoint.
 
 ## What the engine leaves to the game
 
-- **Encryption and authentication.** The network transports carry plain,
-  unauthenticated traffic, like most game protocols: run them over a
-  trusted network or a secure tunnel, and serve browsers through a TLS
-  proxy. Who a player *is* (accounts, bans) is the game's to decide.
+- **Encryption and accounts.** The network transports carry readable traffic,
+  like most game protocols, and lockstep's is not tagged either: where that
+  matters, run them over a secure tunnel, and serve browsers through a TLS
+  proxy. The engine knows a [player who comes back](#who-a-player-is), not who
+  they are: accounts and bans are the game's.
 - **Game rules.** The engine checks that a packet is well formed and
   speaks only for its own link; whether the move it describes is allowed
   is up to the game (the host's or server's simulation decides).

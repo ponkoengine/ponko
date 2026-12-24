@@ -4,8 +4,10 @@
 //! rules for the particle and camera descriptors. What the particle and
 //! camera descriptors do inside the engine is checked in
 //! `src/descriptors_render.rs`, which can look at the Rust context.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
+#[path = "common/short.rs"]
+mod short;
+use short::{get_post, set_post};
 
 use PonkoStatus::*;
 use common::{last_error, run_ctx};
@@ -68,8 +70,8 @@ fn the_new_descriptors_refuse_a_bad_header_and_leave_the_caller_alone() {
             position: PonkoVec3::default(),
             rotation: ponko_quat_identity(),
             fov_y: 1.0,
-            near: 0.1,
-            far: 10.0,
+            near_plane: 0.1,
+            far_plane: 10.0,
         };
         let mut c: PonkoCamera3DEx = std::mem::zeroed();
         assert_eq!(ponko_camera3d_ex_from(&camera, &mut c), PONKO_INVALID_ARGUMENT);
@@ -80,7 +82,7 @@ fn the_new_descriptors_refuse_a_bad_header_and_leave_the_caller_alone() {
         assert_eq!(c.camera, camera);
 
         let mut t: PonkoTargetCameraEx = header(PONKO_TARGET_CAMERA_EX_VERSION + 1);
-        let abi2 = PonkoTargetCamera {
+        let plain = PonkoTargetCamera {
             camera,
             target: PonkoTexture {
                 id: 0,
@@ -90,13 +92,13 @@ fn the_new_descriptors_refuse_a_bad_header_and_leave_the_caller_alone() {
             has_clip_plane: false,
             clip_plane: [0.0; 4],
         };
-        assert_eq!(ponko_target_camera_ex_from(&abi2, &mut t), PONKO_INVALID_ARGUMENT);
+        assert_eq!(ponko_target_camera_ex_from(&plain, &mut t), PONKO_INVALID_ARGUMENT);
     }
 }
 
 #[test]
 fn an_older_callers_post_descriptor_leaves_the_newer_fields_alone() {
-    // A caller built against a header with only the ABI 2 post (struct_size
+    // A caller built against a header with a shorter post (struct_size
     // short of version 1) is refused; a caller built against a later header
     // has a longer struct: the library ignores the tail.
     #[repr(C)]
@@ -141,19 +143,18 @@ fn split_toning_depth_of_field_and_the_sample_count_reach_the_engine_and_come_ba
         assert_eq!(ponko_ctx_post_ex(ctx, &mut back), PONKO_OK);
         assert_eq!(back, p);
 
-        // The ABI 2 calls read and change the same post, and leave what
-        // PonkoPost can't hold as it is.
+        // New base settings leave what PonkoPost can't hold as it is.
         let mut old = std::mem::zeroed::<PonkoPost>();
-        assert_eq!(ponko_ctx_post(ctx, &mut old), PONKO_OK);
+        assert_eq!(get_post(ctx, &mut old), PONKO_OK);
         assert_eq!(old.exposure, 0.5);
         old.bloom = 0.4;
-        assert_eq!(ponko_ctx_set_post(ctx, &old), PONKO_OK);
+        assert_eq!(set_post(ctx, &old), PONKO_OK);
         assert_eq!(ponko_ctx_post_ex(ctx, &mut back), PONKO_OK);
         assert_eq!(back.post.bloom, 0.4);
         assert_eq!(
             (back.split_toning_shadows, back.dof_enabled, back.msaa),
             (teal, true, 2),
-            "ponko_ctx_set_post keeps split toning, depth of field and the sample count"
+            "new base settings keep split toning, depth of field and the sample count"
         );
     });
 }
@@ -207,16 +208,16 @@ fn the_upscaler_reaches_the_engine_in_version_3_and_older_callers_keep_it() {
         assert_eq!(ponko_ctx_post_ex(ctx, &mut p), PONKO_OK);
         assert_eq!(
             p.upscaler,
-            PonkoUpscaler::PONKO_UPSCALER_BILINEAR as u32,
-            "the stretch by default"
+            PonkoUpscaler::PONKO_UPSCALER_TEMPORAL as u32,
+            "rebuilt over frames by default"
         );
         p.post.render_scale = 0.67;
         p.post.anti_aliasing = 3;
-        p.upscaler = PonkoUpscaler::PONKO_UPSCALER_TEMPORAL as u32;
+        p.upscaler = PonkoUpscaler::PONKO_UPSCALER_BILINEAR as u32;
         assert_eq!(ponko_ctx_set_post_ex(ctx, &p), PONKO_OK, "{}", last_error());
         let mut back: PonkoPostEx = header(PONKO_POST_EX_VERSION);
         assert_eq!(ponko_ctx_post_ex(ctx, &mut back), PONKO_OK);
-        assert_eq!(back.upscaler, PonkoUpscaler::PONKO_UPSCALER_TEMPORAL as u32);
+        assert_eq!(back.upscaler, PonkoUpscaler::PONKO_UPSCALER_BILINEAR as u32);
 
         let mut wrong = back;
         wrong.upscaler = 7;
@@ -234,7 +235,7 @@ fn the_upscaler_reaches_the_engine_in_version_3_and_older_callers_keep_it() {
         assert_eq!(ponko_ctx_post_ex(ctx, &mut back), PONKO_OK);
         assert_eq!(
             back.upscaler,
-            PonkoUpscaler::PONKO_UPSCALER_TEMPORAL as u32,
+            PonkoUpscaler::PONKO_UPSCALER_BILINEAR as u32,
             "nor read: it keeps its value"
         );
     });
@@ -340,16 +341,14 @@ fn transparent_reflections_reach_the_engine_in_version_5_and_older_callers_keep_
     });
 }
 
-/// `PonkoGraphicsQuality` (ABI 2) has no field for thin objects: they follow
-/// the preset the struct is, so ultra set from C is ultra, as in Rust (only
-/// ultra turns them on; high leaves them off).
+/// Only ultra traces thin objects; high leaves them off.
 #[test]
 fn a_quality_preset_from_c_sets_thin_objects_as_the_rust_preset_does() {
     run_ctx(|ctx| unsafe {
         let mut q: PonkoGraphicsQuality = std::mem::zeroed();
         let mut level = 9;
         let mut p: PonkoPostEx = header(PONKO_POST_EX_VERSION);
-        for (preset, thin) in [(3, true), (2, false), (1, false), (0, false), (3, true)] {
+        for (preset, thin) in [(4, true), (3, false), (2, false), (1, false), (0, false), (4, true)] {
             assert_eq!(ponko_graphics_quality_preset(preset, &mut q), PONKO_OK);
             assert_eq!(ponko_graphics_quality_level(&q, &mut level), PONKO_OK);
             assert_eq!(level, preset, "the struct is the preset");
@@ -360,11 +359,11 @@ fn a_quality_preset_from_c_sets_thin_objects_as_the_rust_preset_does() {
             assert_eq!(ponko_graphics_quality_level(&q, &mut level), PONKO_OK);
             assert_eq!(level, preset, "and reads back as it");
         }
-        // A custom struct leaves them as they are.
+        // A custom struct keeps what its field says.
         q.shadow_distance = 99.0;
         assert_eq!(ponko_ctx_set_graphics_quality(ctx, &q), PONKO_OK);
         assert_eq!(ponko_ctx_post_ex(ctx, &mut p), PONKO_OK);
-        assert!(p.ssr_thin_objects, "kept from ultra");
+        assert!(p.ssr_thin_objects, "the struct says so");
     });
 }
 
@@ -384,7 +383,7 @@ fn a_post_descriptor_out_of_range_is_refused_and_changes_nothing() {
             ("infinite focus", |p| p.dof_focus_distance = f32::INFINITY),
             ("3 samples", |p| p.msaa = 3),
             ("0 samples", |p| p.msaa = 0),
-            ("an ABI 2 field", |p| p.post.render_scale = 9.0),
+            ("a field of the plain struct", |p| p.post.render_scale = 9.0),
         ];
         for (what, change) in cases {
             let mut bad = good;
@@ -536,7 +535,7 @@ fn post_volumes_blend_by_where_the_camera_is_and_the_later_volume_wins() {
             PONKO_INVALID_ARGUMENT
         );
         let mut broken = cave;
-        broken.msaa = 8;
+        broken.msaa = 3;
         let mut spoiled = volumes[0];
         spoiled.post = &broken;
         assert_eq!(

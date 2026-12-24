@@ -1,11 +1,12 @@
 //! Ragdolls: a skeleton handed over to physics. Each chosen bone becomes a
-//! capsule body, joined to its parent bone's body by a limited spherical
+//! capsule body, joined to its parent bone's body by a limited ball
 //! joint; every physics step (and every drawn frame) the skeleton's pose
 //! follows the bodies. Stopping blends back to the animated pose.
 use super::*;
 use crate::anim::Skeleton;
 use crate::d3::JointAxis as JointAxis3D;
-use crate::d3::JointMotion as JointMotion3D;
+use crate::d3::JointMotion;
+use crate::reflect::NotSaved;
 use glam::Mat4;
 use ponko_ecs::Component;
 
@@ -86,11 +87,16 @@ struct Bone {
 /// [`Ctx::stop_ragdoll`]. While it lasts, the entity's
 /// [`Animator`](crate::anim::Animator) is paused and the pose follows the bodies.
 /// Push it with [`Physics3D::apply_impulse`] on [`body`](Self::body).
-/// Stop it before despawning the entity: its bodies are entities of their own.
+///
+/// Its bodies and joints are entities of their own, which go with it: when
+/// the entity is despawned, by [`Lifetime`](crate::timers::Lifetime), with its
+/// parent or by hand, and when this component is removed. World saves leave
+/// them and this component out: after a load, start the ragdoll of whoever
+/// lies dead again.
 ///
 /// ```
 /// use ponko::prelude::*;
-/// Game::new("t", 1, 1).physics3d(vec3(0.0, -9.81, 0.0)).run_headless(1, |ctx| {
+/// Game::new("t", 1, 1).physics3d(vec3(0.0, -9.81, 0.0)).run_headless_with(1, |ctx| {
 ///     let skeleton = ponko::anim::Skeleton::new(vec![
 ///         ponko::anim::SkeletonJoint::new("hips", None).with_rest(ponko::d3::Transform::at(vec3(0.0, 1.0, 0.0))),
 ///         ponko::anim::SkeletonJoint::new("head", 0).with_rest(ponko::d3::Transform::at(vec3(0.0, 0.8, 0.0))),
@@ -113,10 +119,15 @@ pub struct Ragdoll3D {
 }
 
 impl Ragdoll3D {
+    /// The entities it is made of: its bodies and the joints between them.
+    pub(crate) fn parts(&self) -> impl Iterator<Item = Entity> + '_ {
+        self.bones.iter().map(|b| b.body).chain(self.joints.iter().copied())
+    }
+
     /// The body that bone `joint` (a skeleton joint index) became.
     /// ```
     /// # use ponko::prelude::*;
-    /// # Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless(1, |ctx| {
+    /// # Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless_with(1, |ctx| {
     /// # let skeleton = ponko::anim::Skeleton::new(vec![ponko::anim::SkeletonJoint::new("hips", None)]);
     /// # let e = ctx.world.spawn((ponko::d3::Transform::default(), skeleton));
     /// ctx.start_ragdoll(e, &[ponko::d3::RagdollBone::new("hips", 0.15)]).unwrap();
@@ -130,7 +141,7 @@ impl Ragdoll3D {
     /// Every bone's (joint index, body).
     /// ```
     /// # use ponko::prelude::*;
-    /// # Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless(1, |ctx| {
+    /// # Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless_with(1, |ctx| {
     /// # let skeleton = ponko::anim::Skeleton::new(vec![ponko::anim::SkeletonJoint::new("hips", None)]);
     /// # let e = ctx.world.spawn((ponko::d3::Transform::default(), skeleton));
     /// # ctx.start_ragdoll(e, &[ponko::d3::RagdollBone::new("hips", 0.15)]).unwrap();
@@ -146,7 +157,7 @@ impl Ragdoll3D {
     /// [`Ctx::stop_ragdoll`] (its bodies are gone then).
     /// ```
     /// # use ponko::prelude::*;
-    /// # Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless(1, |ctx| {
+    /// # Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless_with(1, |ctx| {
     /// # let skeleton = ponko::anim::Skeleton::new(vec![ponko::anim::SkeletonJoint::new("hips", None)]);
     /// # let e = ctx.world.spawn((ponko::d3::Transform::default(), skeleton));
     /// # ctx.start_ragdoll(e, &[ponko::d3::RagdollBone::new("hips", 0.15)]).unwrap();
@@ -158,11 +169,23 @@ impl Ragdoll3D {
     }
 }
 
+/// A character's ragdoll goes, with the character or alone: so do its parts.
+pub(crate) fn parts_leaving(world: &mut ponko_ecs::HookWorld, e: Entity) {
+    let Some(ragdoll) = world.get::<Ragdoll3D>(e) else {
+        return;
+    };
+    let parts: Vec<Entity> = ragdoll.parts().collect();
+    for part in parts {
+        world.commands().despawn(part);
+    }
+}
+
 fn decompose(m: Mat4) -> (Vec3, Quat, Vec3) {
     let (scale, rotation, position) = m.to_scale_rotation_translation();
     (position, rotation.normalize(), scale)
 }
 
+/// # Ragdolls
 impl Ctx {
     /// Hands `entity`'s skeleton to physics, posed as it is now: one capsule
     /// body per bone in `bones`, joined to the nearest chosen bone above it.
@@ -247,12 +270,8 @@ impl Ctx {
             let align = Quat::from_rotation_arc(Vec3::Y, dir);
             let rotation = (q * align).normalize();
             let half = length * 0.5;
-            let height = (length - 2.0 * b.radius).max(0.0);
-            let collider = if height > 0.0 {
-                Collider3D::capsule(height, b.radius)
-            } else {
-                Collider3D::sphere(b.radius)
-            };
+            // From joint to joint; a bone shorter than it is wide is a ball.
+            let collider = Collider3D::capsule(length, b.radius);
             planned.push((j, b, p + rotation * Vec3::Y * half, rotation, align, half, collider));
         }
         let mut made = Vec::with_capacity(planned.len());
@@ -263,7 +282,7 @@ impl Ctx {
                 ..Default::default()
             };
             let (rigid, collider) = (RigidBody3D::dynamic(), collider.density(b.density));
-            let body = self.world.spawn((t, rigid, collider));
+            let body = self.world.spawn((t, rigid, collider, NotSaved));
             // Linked now, not at the next step, so the caller can push the
             // bodies straight away (a hit that knocks someone over).
             let step = self.physics3d.step;
@@ -292,12 +311,12 @@ impl Ctx {
                 rotation: (rotation.inverse() * frame).normalize(),
                 ..Default::default()
             };
-            let mut joint = Joint3D::spherical(made[parent].body, made[i].body)
-                .motion(JointAxis3D::AngularX, JointMotion3D::Limited(-b.1.twist, b.1.twist))
+            let mut joint = Joint3D::ball(made[parent].body, made[i].body)
+                .motion(JointAxis3D::AngularX, JointMotion::Limited(-b.1.twist, b.1.twist))
                 .swing_cone(b.1.swing);
-            joint.frame_a = in_body(a.2, a.3);
-            joint.frame_b = in_body(b.2, b.3);
-            links.push(self.world.spawn((joint,)));
+            joint.frame_a = Some(in_body(a.2, a.3));
+            joint.frame_b = Some(in_body(b.2, b.3));
+            links.push(self.world.spawn((joint, NotSaved)));
         }
         let count = joints.len();
         self.world.insert(
@@ -320,7 +339,7 @@ impl Ctx {
     /// animation should start from there. Does nothing without a ragdoll.
     /// ```
     /// # use ponko::prelude::*;
-    /// # Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless(1, |ctx| {
+    /// # Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless_with(1, |ctx| {
     /// # let skeleton = ponko::anim::Skeleton::new(vec![ponko::anim::SkeletonJoint::new("hips", None)]);
     /// # let e = ctx.world.spawn((ponko::d3::Transform::default(), skeleton));
     /// # ctx.start_ragdoll(e, &[ponko::d3::RagdollBone::new("hips", 0.15)]).unwrap();
@@ -340,7 +359,7 @@ impl Ctx {
             self.world.despawn(e);
         }
         let seconds = if seconds.is_finite() { seconds.max(0.0) } else { 0.0 };
-        let pose = self.world.get::<Skeleton>(entity).map(|s| s.pose.clone());
+        let pose = self.world.get::<Skeleton>(entity).map(|s| s.pose.to_vec());
         match pose {
             Some(pose) if seconds > 0.0 => {
                 if let Some(r) = self.world.get_mut::<Ragdoll3D>(entity) {

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::{DVec3, Vec2, Vec3};
 use ponko_ecs::Entity;
 
-use super::{Heightfield, Material, Mesh, MeshData, Model, ShadowMesh};
+use super::{Heightfield, Material, Mesh, MeshData, Model, ground_entity};
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
 use crate::streaming::Job;
@@ -19,6 +19,8 @@ pub use query::{TerrainHit, TerrainSample};
 #[cfg(feature = "physics3d")]
 #[path = "large_terrain_colliders.rs"]
 mod colliders;
+#[path = "large_terrain_file.rs"]
+mod of_file;
 #[cfg(feature = "physics3d")]
 pub use colliders::LargeTerrainColliders;
 
@@ -474,6 +476,25 @@ enum State {
     Loaded(Box<Loaded>),
 }
 
+/// Where a terrain is seen from, in its own coordinates.
+#[derive(Clone, Copy, Debug)]
+struct Eye {
+    at: Vec3,
+    /// How many pixels a world unit takes on the screen, one unit away.
+    pixels: f32,
+}
+
+impl Eye {
+    /// An eye that sees `fov` (radians) over `height` pixels.
+    fn new(at: Vec3, fov: f32, height: f32) -> Self {
+        let fov = fov.clamp(1e-3, 3.1);
+        Self {
+            at,
+            pixels: height.max(1.0) / (2.0 * (fov * 0.5).tan()),
+        }
+    }
+}
+
 struct Node {
     state: State,
     /// The last update that needed it.
@@ -501,7 +522,7 @@ const KEEP_CHILDREN_ABOVE: f32 = 0.5;
 /// first) and frees those it no longer needs. A tile's four children are
 /// drawn only once all four are loaded, so the ground never has a hole or
 /// an overlap. Skirts hang down from every tile's edges, as deep as the
-/// gap to a coarser neighbour can be, so there are no cracks between
+/// gap to a coarser neighbour can be there, so there are no cracks between
 /// levels.
 ///
 /// [`with_colors`](Self::with_colors) gives every tile, at every level, a
@@ -516,7 +537,7 @@ const KEEP_CHILDREN_ABOVE: f32 = 0.5;
 /// ```
 /// # use ponko::prelude::*;
 /// use ponko::terrain::{LargeTerrain, LargeTerrainDesc, TerrainRegion};
-/// Game::new("t", 640, 360).run_headless(0, |ctx| {
+/// Game::new("t", 640, 360).run_headless_with(0, |ctx| {
 ///     let ground = ctx.gfx.default_material();
 ///     // 64 km with heights down to 8 m apart.
 ///     let desc = LargeTerrainDesc::new(vec2(-32_000.0, -32_000.0), 64_000.0, 8).with_resolution(17);
@@ -549,6 +570,12 @@ pub struct LargeTerrain {
     /// The engine's world origin at the last update.
     engine_origin: DVec3,
     layers: crate::camera::RenderLayers,
+    /// Where its corner is placed instead, for the ground of an entity: the
+    /// engine's origin and the terrain's own offset count for nothing then.
+    place: Option<Transform3D>,
+    /// How far the ground goes from the corner, for one that ends within a
+    /// tile.
+    limit: f32,
     /// Skirts on the tiles (off only for the render test's negative control).
     pub(crate) skirts: bool,
     stats: LargeTerrainStats,
@@ -561,6 +588,10 @@ pub struct LargeTerrain {
     refreshes: Vec<(u64, u32)>,
     /// A refresh may have left tiles to rebuild.
     stale: bool,
+    /// Its entities in the world, see [`Self::forget_replaced`].
+    owned: ground_entity::Owned,
+    /// Loaded tiles may be without their entity.
+    respawn: bool,
     /// Tile uploads so far: the last [`TileData::stamp`].
     stamps: u64,
     /// The physics ground round the collider foci, when on.
@@ -660,12 +691,16 @@ impl LargeTerrain {
             offset: Vec3::ZERO,
             engine_origin: DVec3::ZERO,
             layers: crate::camera::RenderLayers::DEFAULT,
+            place: None,
+            limit: f32::INFINITY,
             skirts: true,
             stats: LargeTerrainStats::default(),
             builds: 0,
             last_refresh: 0,
             refreshes: Vec::new(),
             stale: false,
+            owned: ground_entity::Owned::new(),
+            respawn: false,
             stamps: 0,
             #[cfg(feature = "physics3d")]
             colliders: None,
@@ -815,23 +850,26 @@ impl LargeTerrain {
     fn update_seen(&mut self, ctx: &mut Ctx, eye: Vec3, fov: f32, height: f32) {
         let start = crate::perf::Instant::now();
         self.frame += 1;
-        let frame = self.frame;
         // The engine's origin moved every tile's transform with it already.
         self.engine_origin = ctx.gfx.world_origin().position();
+        self.forget_replaced(ctx);
+        self.respawn_tiles(ctx);
         let world_eye = (self.total_origin() + eye.as_dvec3()).as_vec3();
-        let height = height.max(1.0);
-        let fov = fov.clamp(1e-3, 3.1);
-        // Pixels per world unit of error, one unit from the eye.
-        let pixels = height / (2.0 * (fov * 0.5).tan());
+        self.update_eyes(ctx, &[Eye::new(world_eye, fov, height)], start);
+    }
+
+    /// The update for eyes in the terrain's own coordinates.
+    fn update_eyes(&mut self, ctx: &mut Ctx, eyes: &[Eye], start: crate::perf::Instant) {
+        let frame = self.frame;
         self.collect_built();
         #[cfg(feature = "physics3d")]
         self.want_collider_tiles(ctx);
-        let uploads = self.upload_ready(ctx, world_eye);
-        self.choose(world_eye, pixels, frame);
-        self.want_requests(world_eye, frame);
+        let uploads = self.upload_ready(ctx, eyes);
+        self.choose(eyes, frame);
+        self.want_requests(eyes, frame);
         let frees = self.apply(ctx, frame);
         let swaps = self.swap_completed(ctx);
-        self.start_loading(frame, world_eye);
+        self.start_loading(frame, eyes);
         self.update_bounds();
         #[cfg(feature = "physics3d")]
         self.update_colliders(ctx);
@@ -865,7 +903,7 @@ impl LargeTerrain {
 
     /// Puts up to `max_uploads` built tiles on the GPU, coarser and nearer
     /// first (new tiles and refreshed ones alike); returns how many.
-    fn upload_ready(&mut self, ctx: &mut Ctx, eye: Vec3) -> u32 {
+    fn upload_ready(&mut self, ctx: &mut Ctx, eyes: &[Eye]) -> u32 {
         self.ready.clear();
         for (&key, node) in &self.nodes {
             let bounds = match &node.state {
@@ -881,7 +919,7 @@ impl LargeTerrain {
                 State::Loading(_) => None,
             };
             if let Some((min_y, max_y)) = bounds {
-                let distance = self.distance(key, min_y, max_y, eye);
+                let distance = self.distance(key, min_y, max_y, eyes);
                 self.ready.push((key.level, distance, key));
             }
         }
@@ -1012,20 +1050,58 @@ impl LargeTerrain {
     }
 
     /// A tile's entity, showing `mesh` when `shown`.
-    fn spawn_tile(&self, ctx: &mut Ctx, key: Key, mesh: Mesh, shown: bool) -> Entity {
-        let model = Model::new(if shown { mesh } else { Mesh::NONE });
-        let entity = ctx
-            .world
-            .spawn((Transform3D::at(self.drawn_corner(key)), model, self.layers));
-        if !self.desc.shadows {
-            ctx.world.insert(entity, ShadowMesh(None));
+    fn spawn_tile(&mut self, ctx: &mut Ctx, key: Key, mesh: Mesh, shown: bool) -> Entity {
+        let mesh = if shown { mesh } else { Mesh::NONE };
+        let at = self.tile_transform(key);
+        let shadows = self.desc.shadows;
+        ground_entity::spawn(&mut ctx.world, &mut self.owned, at, mesh, self.layers, shadows)
+    }
+
+    /// Forgets its entities if a load replaced the world's or a rollback
+    /// went back to before they changed: the ids may name others now. First
+    /// in every method that uses them.
+    fn forget_replaced(&mut self, ctx: &mut Ctx) {
+        if !self.owned.replaced(&mut ctx.world) {
+            return;
         }
-        entity
+        self.respawn = true;
+        for node in self.nodes.values_mut() {
+            if let State::Loaded(tile) = &mut node.state {
+                tile.entity = None;
+            }
+        }
+        #[cfg(feature = "physics3d")]
+        self.forget_colliders();
+    }
+
+    /// Gives the loaded tiles new entities after [`Self::forget_replaced`].
+    fn respawn_tiles(&mut self, ctx: &mut Ctx) {
+        if !std::mem::take(&mut self.respawn) {
+            return;
+        }
+        let mut lost: Vec<(Key, Mesh, bool)> = self
+            .nodes
+            .iter()
+            .filter_map(|(&key, node)| match &node.state {
+                State::Loaded(tile) if tile.entity.is_none() => {
+                    tile.data.gpu.as_ref().map(|gpu| (key, gpu.mesh, tile.shown))
+                }
+                _ => None,
+            })
+            .collect();
+        lost.sort_unstable_by_key(|l| l.0);
+        for (key, mesh, shown) in lost {
+            let entity = self.spawn_tile(ctx, key, mesh, shown);
+            if let Some(State::Loaded(tile)) = self.nodes.get_mut(&key).map(|n| &mut n.state) {
+                tile.entity = Some(entity);
+            }
+        }
     }
 
     /// Walks the tree from the root: marks what's needed this update and
     /// what to draw, and lists the tiles to ask for.
-    fn choose(&mut self, eye: Vec3, pixels: f32, frame: u64) {
+    fn choose(&mut self, eyes: &[Eye], frame: u64) {
+        let pixels = eyes.first().map_or(1.0, |e| e.pixels);
         let limit = self.desc.max_screen_error;
         let finest = self.desc.levels - 1;
         self.wanted.clear();
@@ -1034,14 +1110,14 @@ impl LargeTerrain {
         while let Some(key) = self.stack.pop() {
             let Some(node) = self.nodes.get_mut(&key) else {
                 // Only the root gets here unasked; children are asked for below.
-                let distance = self.distance(key, 0.0, 0.0, eye);
+                let distance = self.distance(key, 0.0, 0.0, eyes);
                 self.wanted.push((key.level, distance, key));
                 continue;
             };
             node.used = frame;
             let State::Loaded(tile) = &node.state else { continue };
             let (error, min_y, max_y, was_split) = (tile.data.error, tile.data.min_y, tile.data.max_y, tile.split);
-            let distance = self.distance(key, min_y, max_y, eye);
+            let distance = self.distance(key, min_y, max_y, eyes);
             // The error assumed against full resolution: the levels below
             // add about as much again as this one's (each halving it).
             let seen = 2.0 * error * pixels / distance.max(1e-3);
@@ -1057,7 +1133,7 @@ impl LargeTerrain {
                     });
                     all_in &= state == Some(true);
                     if refine && state.is_none() {
-                        let d = self.distance(child, min_y, max_y, eye);
+                        let d = self.distance(child, min_y, max_y, eyes);
                         self.wanted.push((child.level, d, child));
                     }
                 }
@@ -1080,7 +1156,7 @@ impl LargeTerrain {
     /// Keeps every tile over the rectangles of
     /// [`request_region`](Self::request_region), at every level, and asks
     /// for those it lacks.
-    fn want_requests(&mut self, eye: Vec3, frame: u64) {
+    fn want_requests(&mut self, eyes: &[Eye], frame: u64) {
         let finest = self.desc.levels - 1;
         for r in 0..self.requests.len() {
             let rect = self.requests[r];
@@ -1093,7 +1169,7 @@ impl LargeTerrain {
                 if let Some(node) = self.nodes.get_mut(&key) {
                     node.used = frame;
                 } else if !self.wanted.iter().any(|w| w.2 == key) {
-                    let distance = self.distance(key, 0.0, 0.0, eye);
+                    let distance = self.distance(key, 0.0, 0.0, eyes);
                     self.wanted.push((key.level, distance, key));
                 }
                 if key.level < finest {
@@ -1160,6 +1236,7 @@ impl LargeTerrain {
             if let State::Loaded(tile) = &mut node.state {
                 if tile.draw != tile.shown {
                     tile.shown = tile.draw;
+                    self.owned.changed(&mut ctx.world);
                     if let (Some(entity), Some(gpu)) = (tile.entity, &tile.data.gpu)
                         && let Some(model) = ctx.world.get_mut::<Model>(entity)
                     {
@@ -1183,6 +1260,7 @@ impl LargeTerrain {
                 } = *tile;
                 if let Some(entity) = entity {
                     ctx.world.despawn(entity);
+                    self.owned.changed(&mut ctx.world);
                     frees += 1;
                 }
                 free_gpu(ctx, data.gpu);
@@ -1222,6 +1300,7 @@ impl LargeTerrain {
             let Some((next, _)) = refresh.next.take() else { continue };
             refresh.done.clear();
             let old = std::mem::replace(&mut tile.data, *next);
+            self.owned.changed(&mut ctx.world);
             // The entity stays (and keeps its place); its mesh changes in
             // this same update, so no frame shows a hole.
             match (tile.entity, &tile.data.gpu) {
@@ -1237,12 +1316,16 @@ impl LargeTerrain {
                 (None, Some(gpu)) => {
                     let [x, z] = corner_f64(&self.desc, key);
                     let corner = (DVec3::new(x, 0.0, z) - self.engine_origin - self.offset.as_dvec3()).as_vec3();
-                    let model = Model::new(if tile.shown { gpu.mesh } else { Mesh::NONE });
-                    let entity = ctx.world.spawn((Transform3D::at(corner), model, self.layers));
-                    if !self.desc.shadows {
-                        ctx.world.insert(entity, ShadowMesh(None));
-                    }
-                    tile.entity = Some(entity);
+                    let at = placed(self.place, Vec3::new(x as f32, 0.0, z as f32), corner);
+                    let mesh = if tile.shown { gpu.mesh } else { Mesh::NONE };
+                    tile.entity = Some(ground_entity::spawn(
+                        &mut ctx.world,
+                        &mut self.owned,
+                        at,
+                        mesh,
+                        self.layers,
+                        self.desc.shadows,
+                    ));
                 }
                 (None, None) => {}
             }
@@ -1261,7 +1344,7 @@ impl LargeTerrain {
     /// Starts building the tiles asked for and the refreshed tiles to
     /// rebuild, coarser and nearer first, while fewer than `max_loading`
     /// are on the way.
-    fn start_loading(&mut self, frame: u64, eye: Vec3) {
+    fn start_loading(&mut self, frame: u64, eyes: &[Eye]) {
         let busy = self
             .nodes
             .values()
@@ -1284,7 +1367,7 @@ impl LargeTerrain {
                 {
                     self.stale = true;
                     if refresh.building.is_none() {
-                        let distance = self.distance(key, tile.data.min_y, tile.data.max_y, eye);
+                        let distance = self.distance(key, tile.data.min_y, tile.data.max_y, eyes);
                         self.wanted.push((key.level, distance, key));
                     }
                 }
@@ -1331,20 +1414,18 @@ impl LargeTerrain {
             };
             (region, Arc::clone(colors))
         });
-        let (resolution, tile, skirts) = (
-            self.desc.resolution as usize,
-            self.desc.tile_size(key.level),
-            self.skirts,
-        );
+        let shape = TileShape {
+            resolution: self.desc.resolution as usize,
+            size: self.desc.tile_size(key.level),
+            skirts: self.skirts,
+            colors: colors.as_ref().map(|c| c.0.count),
+            limit: Vec2::splat(self.limit) - {
+                let [x, z] = self.corner_f64(key);
+                Vec2::new(x as f32, z as f32)
+            },
+        };
         Job::spawn(move || {
-            let mut built = build(
-                &region,
-                &*fill,
-                resolution,
-                tile,
-                skirts,
-                colors.as_ref().map(|c| c.0.count),
-            );
+            let mut built = build(&region, &*fill, &shape);
             if let Some((region, colors)) = colors {
                 let size = region.count;
                 let mut rgba = vec![255; size * size * 4];
@@ -1700,6 +1781,7 @@ impl LargeTerrain {
     pub fn set_offset(&mut self, ctx: &mut Ctx, offset: Vec3) {
         self.offset = offset;
         self.engine_origin = ctx.gfx.world_origin().position();
+        self.forget_replaced(ctx);
         for (&key, node) in &self.nodes {
             if let State::Loaded(tile) = &node.state
                 && let Some(entity) = tile.entity
@@ -1708,6 +1790,7 @@ impl LargeTerrain {
                 transform.position = self.drawn_corner(key);
             }
         }
+        self.owned.changed(&mut ctx.world);
         #[cfg(feature = "physics3d")]
         self.place_colliders(ctx);
     }
@@ -1723,6 +1806,7 @@ impl LargeTerrain {
     /// loaded now and those to come.
     pub fn set_layers(&mut self, ctx: &mut Ctx, layers: crate::camera::RenderLayers) {
         self.layers = layers;
+        self.forget_replaced(ctx);
         for node in self.nodes.values() {
             if let State::Loaded(tile) = &node.state
                 && let Some(entity) = tile.entity
@@ -1730,6 +1814,7 @@ impl LargeTerrain {
                 ctx.world.insert(entity, layers);
             }
         }
+        self.owned.changed(&mut ctx.world);
     }
 
     /// The render layers its tiles are on.
@@ -1742,6 +1827,7 @@ impl LargeTerrain {
     /// material), despawns its colliders (with `physics3d`) and drops the
     /// tiles still building and the refreshes on the way. The next update starts again from the root.
     pub fn clear(&mut self, ctx: &mut Ctx) {
+        self.forget_replaced(ctx);
         #[cfg(feature = "physics3d")]
         self.clear_colliders(ctx);
         for (_, node) in self.nodes.drain() {
@@ -1758,6 +1844,7 @@ impl LargeTerrain {
                 }
             }
         }
+        self.owned.changed(&mut ctx.world);
         self.wanted.clear();
         self.refreshes.clear();
         self.completed.clear();
@@ -1801,6 +1888,11 @@ impl LargeTerrain {
         (DVec3::new(x, 0.0, z) - self.total_origin()).as_vec3()
     }
 
+    /// Where `key`'s entity goes.
+    fn tile_transform(&self, key: Key) -> Transform3D {
+        placed(self.place, self.corner(key), self.drawn_corner(key))
+    }
+
     /// Where `key`'s corner is in the world.
     fn corner(&self, key: Key) -> Vec3 {
         let [x, z] = self.corner_f64(key);
@@ -1811,13 +1903,17 @@ impl LargeTerrain {
         corner_f64(&self.desc, key)
     }
 
-    /// How far `eye` is from `key`'s box (heights `min_y` to `max_y`).
-    fn distance(&self, key: Key, min_y: f32, max_y: f32, eye: Vec3) -> f32 {
+    /// How far the nearest of `eyes` is from `key`'s box (heights `min_y` to
+    /// `max_y`): those after the first as far as the first would see it as
+    /// large as they do.
+    fn distance(&self, key: Key, min_y: f32, max_y: f32, eyes: &[Eye]) -> f32 {
         let corner = self.corner(key);
         let size = self.desc.tile_size(key.level);
         let min = Vec3::new(corner.x, min_y, corner.z);
         let max = Vec3::new(corner.x + size, max_y, corner.z + size);
-        (eye.clamp(min, max) - eye).length()
+        let pixels = eyes.first().map_or(1.0, |e| e.pixels);
+        let far = |e: &Eye| (e.at.clamp(min, max) - e.at).length() * pixels / e.pixels;
+        eyes.iter().map(far).fold(f32::INFINITY, f32::min)
     }
 
     /// The heights to ask for to build `key`: one beyond the tile on every
@@ -1825,6 +1921,15 @@ impl LargeTerrain {
     fn region(&self, key: Key) -> TerrainRegion {
         region_of(&self.desc, key)
     }
+}
+
+/// The place of a tile whose corner is `own` from the terrain's, with the
+/// terrain at `place`; else at `drawn`.
+fn placed(place: Option<Transform3D>, own: Vec3, drawn: Vec3) -> Transform3D {
+    place.map_or(Transform3D::at(drawn), |t| Transform3D {
+        position: t.position + t.rotation * (t.scale * own),
+        ..t
+    })
 }
 
 /// [`LargeTerrain::region`] for a terrain of `desc`.
@@ -1937,27 +2042,42 @@ fn free_gpu(ctx: &mut Ctx, gpu: Option<GpuTile>) {
     }
 }
 
-/// Builds the tile `region` was made for: `resolution` heights along each
-/// side over `tile` world units, with skirts when `skirts`, its texture
-/// coordinates on the pixel centres of a `colors`-pixel image when there is
-/// one.
+/// How a tile is built, besides its heights.
+struct TileShape {
+    /// Heights along each side.
+    resolution: usize,
+    /// How wide it is.
+    size: f32,
+    skirts: bool,
+    /// How many pixels the image of its colours has along a side, if any:
+    /// its texture coordinates are on their centres then.
+    colors: Option<usize>,
+    /// How far (x, z) from its corner the ground goes.
+    limit: Vec2,
+}
+
+/// Builds the tile `region` was made for.
 fn build(
     region: &TerrainRegion,
     fill: &(dyn Fn(&TerrainRegion, &mut [f32]) + Send + Sync),
-    resolution: usize,
-    tile: f32,
-    skirts: bool,
-    colors: Option<usize>,
+    shape: &TileShape,
 ) -> Built {
     let m = region.count;
     let mut fine = vec![f32::NAN; m * m];
     fill(region, &mut fine);
-    build_from(&fine, m, resolution, tile, skirts, colors)
+    build_from(&fine, m, shape)
 }
 
 /// [`build`] from the heights `fine` (`m × m`, one beyond the tile on
 /// each side, at the tile's spacing or half of it).
-fn build_from(fine: &[f32], m: usize, n: usize, tile: f32, skirts: bool, colors: Option<usize>) -> Built {
+fn build_from(fine: &[f32], m: usize, shape: &TileShape) -> Built {
+    let &TileShape {
+        resolution: n,
+        size: tile,
+        skirts,
+        colors,
+        limit,
+    } = shape;
     let cells = n - 1;
     // Without colours, 0 to 1 over the tile; with them, from the first
     // pixel's centre to the last's, so the repeating sampler never blends
@@ -1985,9 +2105,20 @@ fn build_from(fine: &[f32], m: usize, n: usize, tile: f32, skirts: bool, colors:
                 max_y = max_y.max(h);
             }
             let solid = |v: f32| if v.is_nan() { here } else { v };
-            let dx = (solid(at(a + 1, b)) - solid(at(a - 1, b))) / (2.0 * f);
-            let dz = (solid(at(a, b + 1)) - solid(at(a, b - 1))) / (2.0 * f);
-            mesh.positions.push(Vec3::new(i as f32 * s, here, j as f32 * s));
+            let mut dx = (solid(at(a + 1, b)) - solid(at(a - 1, b))) / (2.0 * f);
+            let mut dz = (solid(at(a, b + 1)) - solid(at(a, b - 1))) / (2.0 * f);
+            // The ground ends within the tile: the rest of it lies on the
+            // edge, as steep as the last points before.
+            let (x, z) = (i as f32 * s, j as f32 * s);
+            let before = |k: usize| mesh.normals.get(k).map_or(Vec3::Y, |n| *n / n.y.max(1e-6));
+            if x > limit.x + 0.01 * s && i > 0 {
+                dx = -before(j * n + i - 1).x;
+            }
+            if z > limit.y + 0.01 * s && j > 0 {
+                dz = -before((j - 1) * n + i).z;
+            }
+            mesh.positions
+                .push(Vec3::new(x.min(limit.x.max(0.0)), here, z.min(limit.y.max(0.0))));
             mesh.normals.push(Vec3::new(-dx, 1.0, -dz).normalize());
             let uv = Vec2::new(i as f32, j as f32) / cells as f32;
             mesh.uvs.push(Vec2::splat(uv_from) + uv * uv_span);
@@ -1998,8 +2129,9 @@ fn build_from(fine: &[f32], m: usize, n: usize, tile: f32, skirts: bool, colors:
     }
     let open = |i: usize, j: usize| !heights[j * n + i].is_nan();
     let index = |i: usize, j: usize| (j * n + i) as u32;
-    for j in 0..cells {
-        for i in 0..cells {
+    let within = |k: usize, limit: f32| (k as f32) * s < limit - 0.01 * s;
+    for j in (0..cells).filter(|&j| within(j, limit.y)) {
+        for i in (0..cells).filter(|&i| within(i, limit.x)) {
             if open(i, j) && open(i + 1, j) && open(i, j + 1) && open(i + 1, j + 1) {
                 let [a, b, c, d] = [index(i, j), index(i + 1, j), index(i, j + 1), index(i + 1, j + 1)];
                 mesh.indices.extend([a, c, b, b, c, d]);
@@ -2016,23 +2148,26 @@ fn build_from(fine: &[f32], m: usize, n: usize, tile: f32, skirts: bool, colors:
                     continue;
                 }
                 let v = at(a, b);
-                if v.is_nan() {
+                let (x, z) = ((a - 1) as f32 * f, (b - 1) as f32 * f);
+                if x > limit.x || z > limit.y {
                     continue;
                 }
-                let (x, z) = ((a - 1) as f32 * f, (b - 1) as f32 * f);
-                if let Some(h) = ground.height_at(x.min(tile), z.min(tile)) {
-                    error = error.max((v - h).abs());
+                match ground.height_at(x.min(tile), z.min(tile)) {
+                    Some(h) if !v.is_nan() => error = error.max((v - h).abs()),
+                    // A hole where there is none, or none where there is one.
+                    None if !v.is_nan() => error = error.max(s),
+                    Some(_) => error = error.max(s),
+                    None => {}
                 }
             }
         }
     }
     if skirts && !mesh.indices.is_empty() {
-        // Deep enough to cover the gap to a coarser neighbour (whose edge
-        // runs straight between every 2nd, 4th, ... of these edge heights)
-        // and to a finer one (its edge strays at most about twice this
-        // tile's error).
-        let depth = 1.5 * edge_gap(&heights, n).max(2.0 * error) + 0.5 * s;
-        add_skirts(&mut mesh, n, &open, depth);
+        // Deep enough to cover the gap to a coarser neighbour, and to a
+        // finer one (its edge strays at most about twice this tile's error).
+        let depth = |k: usize| 1.5 * gap_at(&heights, n, k, s).max(2.0 * error) + 0.5 * s;
+        let reaches = |i: usize, j: usize| within(i.saturating_sub(1), limit.x) && within(j.saturating_sub(1), limit.y);
+        add_skirts(&mut mesh, n, &|i, j| open(i, j) && reaches(i, j), &depth);
     }
     Built {
         mesh,
@@ -2044,55 +2179,65 @@ fn build_from(fine: &[f32], m: usize, n: usize, tile: f32, skirts: bool, colors:
     }
 }
 
-/// The largest gap along `n × n` `heights`' edges to a coarser tile beside
-/// it: how far each edge height strays from the straight line between the
-/// heights every 2nd, 4th, ... apart around it.
-fn edge_gap(heights: &[f32], n: usize) -> f32 {
-    let cells = n - 1;
+/// The `k`-th point of the way around an `n × n` grid's edge.
+fn around(n: usize, k: usize) -> (usize, usize) {
+    let last = n - 1;
+    let along = k % last;
+    match k / last {
+        0 => (along, 0),
+        1 => (last, along),
+        2 => (last - along, last),
+        _ => (0, last - along),
+    }
+}
+
+/// How far from the `k`-th height around the edge a coarser tile beside it
+/// can lie: its edge runs straight between every 2nd, 4th, ... of these
+/// heights. A neighbour more than three levels coarser is far away or nearly
+/// flat, so the wide steps count for little (`s`, the spacing): they would
+/// hang walls down into the caves under a hill.
+fn gap_at(heights: &[f32], n: usize, k: usize, s: f32) -> f32 {
+    let last = n - 1;
+    let (side, i) = (k / last * last, k % last);
+    let height = |i: usize| {
+        let (x, z) = around(n, (side + i) % (4 * last));
+        heights[z * n + x]
+    };
     let mut gap = 0.0f32;
-    let edges: [&dyn Fn(usize) -> f32; 4] = [
-        &|i| heights[i],
-        &|i| heights[cells * n + i],
-        &|j| heights[j * n],
-        &|j| heights[j * n + cells],
-    ];
-    for edge in edges {
-        let mut step = 2;
-        while step <= cells {
-            for i in 0..=cells {
-                let lo = i / step * step;
-                let hi = (lo + step).min(cells);
-                if lo == i || lo == hi {
-                    continue;
-                }
-                let (a, b, h) = (edge(lo), edge(hi), edge(i));
-                if a.is_nan() || b.is_nan() || h.is_nan() {
-                    continue;
-                }
-                let t = (i - lo) as f32 / (hi - lo) as f32;
-                gap = gap.max((a + (b - a) * t - h).abs());
+    let mut step = 2;
+    while step <= last {
+        // Counted from the tile's corner, also on the sides walked back.
+        let back = side >= 2 * last;
+        let from = if back {
+            (last - i) / step * step
+        } else {
+            i / step * step
+        };
+        let to = (from + step).min(last);
+        let (from, to) = if back { (last - to, last - from) } else { (from, to) };
+        if from < i && i < to {
+            let t = (i - from) as f32 / (to - from) as f32;
+            let line = height(from) + (height(to) - height(from)) * t;
+            let off = (height(i) - line).abs();
+            if off > gap {
+                gap = if step <= 8 { off } else { off.min(gap.max(s)) };
             }
-            step *= 2;
         }
+        step *= 2;
     }
     gap
 }
 
-/// A wall `depth` down from each edge of the `n × n` grid at the start of
-/// `mesh`, facing out (as [`MeshData::heightfield`] makes them).
-fn add_skirts(mesh: &mut MeshData, n: usize, open: &dyn Fn(usize, usize) -> bool, depth: f32) {
-    let last = n - 1;
+/// A wall down from each edge of the `n × n` grid at the start of `mesh`,
+/// `depth` at each point [`around`] it, facing out (as
+/// [`MeshData::heightfield`] makes them).
+fn add_skirts(mesh: &mut MeshData, n: usize, open: &dyn Fn(usize, usize) -> bool, depth: &dyn Fn(usize) -> f32) {
     let index = |i: usize, j: usize| (j * n + i) as u32;
-    let edge: Vec<(usize, usize)> = (0..last)
-        .map(|i| (i, 0))
-        .chain((0..last).map(|j| (last, j)))
-        .chain((0..last).map(|i| (last - i, last)))
-        .chain((0..last).map(|j| (0, last - j)))
-        .collect();
+    let edge: Vec<(usize, usize)> = (0..4 * (n - 1)).map(|k| around(n, k)).collect();
     let first = mesh.positions.len() as u32;
-    for &(i, j) in &edge {
+    for (k, &(i, j)) in edge.iter().enumerate() {
         let top = index(i, j) as usize;
-        mesh.positions.push(mesh.positions[top] - Vec3::Y * depth);
+        mesh.positions.push(mesh.positions[top] - Vec3::Y * depth(k));
         mesh.normals.push(mesh.normals[top]);
         mesh.uvs.push(mesh.uvs[top]);
     }
@@ -2131,20 +2276,46 @@ mod tests {
             .collect()
     }
 
+    /// 5 heights over 8 units.
+    fn shape(skirts: bool) -> TileShape {
+        TileShape {
+            resolution: 5,
+            size: 8.0,
+            skirts,
+            colors: None,
+            limit: Vec2::INFINITY,
+        }
+    }
+
+    #[test]
+    fn ground_that_ends_within_a_tile_ends_there() {
+        let r = region(0, 2.0, 4 + 3);
+        let fine = filled(&r, |x, _| x.min(5.0));
+        let ends = TileShape {
+            limit: Vec2::new(5.0, 8.0),
+            ..shape(false)
+        };
+        let built = build_from(&fine, r.count, &ends);
+        built.mesh.check().unwrap();
+        let far = built.mesh.positions.iter().map(|p| p.x).fold(0.0, f32::max);
+        assert_eq!(far, 5.0);
+        assert_eq!(built.mesh.indices.len(), 3 * 4 * 6, "the last column is beyond it");
+    }
+
     #[test]
     fn a_tile_keeps_every_other_height_and_measures_its_error() {
         // 5 heights per side over 8 m, asked for at 1 m (half the 2 m spacing).
         let r = region(0, 1.0, 4 * 2 + 3);
         // A bump at (1, 1), between the tile's corners: only the finer level sees it.
         let fine = filled(&r, |x, z| if x == 1.0 && z == 1.0 { 3.0 } else { 0.0 });
-        let built = build_from(&fine, r.count, 5, 8.0, true, None);
+        let built = build_from(&fine, r.count, &shape(true));
         assert_eq!(built.heights, vec![0.0; 25]);
         assert_eq!(built.error, 3.0);
         built.mesh.check().unwrap();
         // The finest level has nothing finer to stray from.
         let r = region(0, 2.0, 4 + 3);
         let fine = filled(&r, |x, z| (x * 0.7).sin() + z);
-        assert_eq!(build_from(&fine, r.count, 5, 8.0, true, None).error, 0.0);
+        assert_eq!(build_from(&fine, r.count, &shape(true)).error, 0.0);
     }
 
     #[test]
@@ -2153,12 +2324,37 @@ mod tests {
         // height runs straight past it, 4 below.
         let r = region(0, 2.0, 4 + 3);
         let fine = filled(&r, |x, z| if x == 4.0 && z == 0.0 { 4.0 } else { 0.0 });
-        let built = build_from(&fine, r.count, 5, 8.0, true, None);
-        assert_eq!(edge_gap(&built.heights, 5), 4.0);
-        let lowest = built.mesh.positions.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
-        assert!(lowest <= -4.0, "the skirt hangs below the gap ({lowest})");
-        let bare = build_from(&fine, r.count, 5, 8.0, false, None);
+        let built = build_from(&fine, r.count, &shape(true));
+        let gaps: Vec<f32> = (0..16).map(|k| gap_at(&built.heights, 5, k, 2.0)).collect();
+        assert_eq!(gaps[2], 4.0);
+        assert!(
+            gaps.iter().enumerate().all(|(k, gap)| k == 2 || *gap == 0.0),
+            "{gaps:?}"
+        );
+        let walls = &built.mesh.positions[25..];
+        assert!(walls[2].y < 0.0, "the skirt hangs below the gap ({})", walls[2].y);
+        assert!(walls.iter().all(|p| p.y >= -4.0), "and no deeper than it has to");
+        let bare = build_from(&fine, r.count, &shape(false));
         assert!(bare.mesh.positions.iter().all(|p| p.y >= 0.0), "no skirt");
+    }
+
+    #[test]
+    fn no_walls_hang_into_the_caves_under_a_hill() {
+        // 32 squares over a round hill, 1 apart.
+        let r = region(0, 1.0, 32 + 3);
+        let hill = |x: f32, z: f32| 40.0 - ((x - 16.0).powi(2) + (z - 16.0).powi(2)) / 60.0;
+        let fine = filled(&r, hill);
+        let shape = TileShape {
+            resolution: 33,
+            size: 32.0,
+            limit: Vec2::splat(32.0),
+            ..shape(true)
+        };
+        let built = build_from(&fine, r.count, &shape);
+        for p in &built.mesh.positions[33 * 33..] {
+            let deep = hill(p.x, p.z) - p.y;
+            assert!((0.5..=2.1).contains(&deep), "{deep} at {p}");
+        }
     }
 
     #[test]

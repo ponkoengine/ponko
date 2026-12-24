@@ -8,9 +8,10 @@
 //!
 //! - Space: stop or go on walking.  Escape: quit.
 //! - `SHOT=volumes.png` saves the frame halfway into the cave and exits.
+use ponko::d3::Post;
 use ponko::d3::Transform;
 use ponko::prelude::*;
-use ponko::render::{MaterialDesc, MeshData, Model, Post, PostVolume};
+use ponko::render::{MaterialDesc, MeshData, Model, PostVolume};
 
 /// Where the walk turns back, and how fast it goes (meters a second).
 const START: f32 = 12.0;
@@ -31,8 +32,10 @@ struct Walk {
 }
 
 fn looks() -> Looks {
-    let mut outdoors = Post::default();
-    outdoors.bloom = 0.05;
+    let outdoors = Post {
+        bloom: 0.05,
+        ..default()
+    };
     let mut cave = outdoors;
     cave.exposure = 1.2; // eyes adjusted to the dark
     cave.saturation = 0.55;
@@ -105,6 +108,7 @@ fn setup(ctx: &mut Ctx) {
         desc.emissive = Color::rgb(c.r * glow, c.g * glow, c.b * glow);
         ctx.gfx.create_material(desc)
     };
+    ctx.scene3d.sky.land_color = Color::hex(0x5E8C4A); // the grass goes on to the horizon
     let grass = material(ctx, 0x5E8C4A, 0.0);
     let ground = ctx.gfx.create_mesh(&MeshData::plane(200.0), grass);
     ctx.world.spawn((Transform::default(), Model::new(ground)));

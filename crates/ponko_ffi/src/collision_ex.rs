@@ -1,16 +1,16 @@
 //! Versioned collision descriptors (STABILITY.md, "Versioned descriptors";
 //! the reading rules are in `descriptors.rs`).
 //!
-//! - `PonkoColliderEx`: a 2D collider with its collision groups and, for a
-//!   polygon, its corners, set or read in one call. ABI 2's `PonkoCollider`
+//! - `PonkoColliderEx`: a 2D collider with its collision groups, the side it
+//!   is solid from and, for a polygon, its corners, set or read in one call.
+//!   `PonkoCollider`
 //!   has no groups (`ponko_set_collider_groups` sets them separately) and
 //!   can't describe a polygon (`ponko_set_polygon_collider`).
 //! - `PonkoQueryFilterEx`: one query filter for 2D and 3D queries, with
-//!   groups. The `ponko_ctx_*_ex` queries take it by pointer, so it can grow;
-//!   ABI 2's 2D queries take the groups as a separate argument and its 3D
-//!   ones a fixed `PonkoQueryFilter3D`.
+//!   groups. The `ponko_ctx_*_ex` queries take it by pointer, so it can grow.
 //!
-//! Everything here forwards to the ABI 2 calls, so the rules (and the
+//! Everything here forwards to `physics.rs`, `physics3d.rs`, `queries2d.rs`
+//! and `queries3d.rs`, so the rules (and the
 //! `physics` / `physics3d` features they need) are theirs.
 
 use std::mem::{offset_of, size_of};
@@ -38,11 +38,11 @@ pub const PONKO_COLLIDER_EX_VERSION: u32 = 1;
 /// ```c
 /// PonkoColliderEx c = {.struct_size = sizeof c, .version = PONKO_COLLIDER_EX_VERSION};
 /// ponko_collider_ex_from(ponko_collider_circle(2), &c);
-/// c.groups = (PonkoCollisionGroups){DEBRIS, ~DEBRIS};
+/// c.groups = ponko_collision_layer("debris");
 /// ponko_set_collider_ex(world, entity, &c);
 /// ```
 ///
-/// Version 1: `collider`, `groups`, `point_count`, `points`.
+/// Version 1: `collider`, `groups`, `point_count`, `points`, `one_way`.
 /// ```
 /// use ponko_ffi::*;
 /// let mut c: PonkoColliderEx = unsafe { std::mem::zeroed() };
@@ -61,14 +61,17 @@ pub struct PonkoColliderEx {
     /// `PONKO_SHAPE_POLYGON` with its corners in `points`; its `size` is
     /// ignored when set and the corners' bounds when read.
     pub collider: PonkoCollider,
-    /// Which colliders it touches and which queries see it. Every group by
-    /// default.
+    /// Its layer (`ponko_collision_layer("wall")`), or groups by hand: which
+    /// colliders it touches and which queries see it. `"default"` by default.
     pub groups: PonkoCollisionGroups,
     /// How many of `points` a polygon uses, 3 to 8; 0 for other shapes.
     pub point_count: u32,
     /// A polygon's corners around the entity's position (their convex hull is
     /// used), in any order.
     pub points: [PonkoVec2; 8],
+    /// The side it is solid from, `{0, 0}` (the default) for all of them:
+    /// see `ponko_set_collider_one_way`.
+    pub one_way: PonkoVec2,
 }
 const _: () = assert!(offset_of!(PonkoColliderEx, struct_size) == 0 && offset_of!(PonkoColliderEx, version) == 4);
 
@@ -77,7 +80,7 @@ impl Versioned for PonkoColliderEx {
     const VERSION: u32 = PONKO_COLLIDER_EX_VERSION;
     fn len_of(version: u32) -> Option<usize> {
         match version {
-            1 => Some(end_of!(Self, points: [PonkoVec2; 8])),
+            1 => Some(end_of!(Self, one_way: PonkoVec2)),
             _ => None,
         }
     }
@@ -91,6 +94,7 @@ fn collider_ex(collider: PonkoCollider) -> PonkoColliderEx {
         groups: ponko_collision_groups_all(),
         point_count: 0,
         points: [PonkoVec2::default(); 8],
+        one_way: PonkoVec2::default(),
     }
 }
 
@@ -173,7 +177,8 @@ pub unsafe extern "C" fn ponko_set_collider_ex(
                     size_of::<PonkoCollider>(),
                 ))?;
             }
-            step(ponko_set_collider_groups(world, entity, c.groups))
+            step(ponko_set_collider_groups(world, entity, c.groups))?;
+            step(ponko_set_collider_one_way(world, entity, c.one_way))
         }
     };
     run().err().unwrap_or(PonkoStatus::PONKO_OK)
@@ -219,32 +224,11 @@ pub unsafe extern "C" fn ponko_collider_ex(
                 &mut c.point_count,
             ))?;
             step(ponko_collider_groups(world, entity, &mut c.groups))?;
+            step(ponko_collider_one_way(world, entity, &mut c.one_way))?;
             step(boundary(|| write_desc(out, &c)))
         }
     };
     run().err().unwrap_or(PonkoStatus::PONKO_OK)
-}
-
-/// The old name of `ponko_collider_ex`, which does the same: C getters are
-/// the noun, without `get_` (the guide's "The 1.0 C ABI", "Renamed now").
-/// ABI 3 removes this name.
-/// # Safety
-/// As `ponko_collider_ex`.
-/// ```
-/// # #![allow(deprecated)]
-/// use ponko_ffi::*;
-/// let s = unsafe { ponko_get_collider_ex(std::ptr::null_mut(), 0, std::ptr::null_mut()) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "renamed ponko_collider_ex; ABI 3 removes this name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_get_collider_ex(
-    world: *mut PonkoWorld,
-    entity: u64,
-    out: *mut PonkoColliderEx,
-) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    unsafe { ponko_collider_ex(world, entity, out) }
 }
 
 // ---- query filter -----------------------------------------------------------
@@ -258,13 +242,13 @@ pub const PONKO_QUERY_FILTER_EX_VERSION: u32 = 1;
 /// `ponko_query_filter_ex_defaults`: every solid collider in every group, no
 /// sensors.
 ///
-/// Version 1: `exclude`, `exclude_entity`, `groups`, `sensors`.
+/// Version 1: `exclude`, `groups`, `sensors`, `shots`.
 /// ```
 /// use ponko_ffi::*;
 /// let mut f: PonkoQueryFilterEx = unsafe { std::mem::zeroed() };
 /// (f.struct_size, f.version) = (size_of::<PonkoQueryFilterEx>() as u32, PONKO_QUERY_FILTER_EX_VERSION);
 /// assert_eq!(unsafe { ponko_query_filter_ex_defaults(&mut f) }, PonkoStatus::PONKO_OK);
-/// assert_eq!((f.exclude, f.groups.memberships, f.sensors), (false, u32::MAX, false));
+/// assert_eq!((f.exclude.count, f.groups.memberships, f.sensors), (0, u32::MAX, false));
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -273,15 +257,16 @@ pub struct PonkoQueryFilterEx {
     pub struct_size: u32,
     /// `PONKO_QUERY_FILTER_EX_VERSION` as the caller compiled it.
     pub version: u32,
-    /// Whether to look through `exclude_entity` (the one asking, usually).
-    pub exclude: bool,
-    /// The entity to look through, with `exclude`.
-    pub exclude_entity: u64,
-    /// The query touches colliders as a collider with these groups would.
-    /// Every group by default.
+    /// What it looks through: the one asking, usually (`ponko_excluded_add`).
+    pub exclude: PonkoExcluded,
+    /// The layers it sees (`ponko_collision_layers`), or groups by hand: it
+    /// touches colliders as one with these groups would. All by default.
     pub groups: PonkoCollisionGroups,
     /// Sees sensors as well.
     pub sensors: bool,
+    /// 3D: meets characters with hit zones by those, not by the collider they
+    /// walk with (Rust `d3::QueryFilter::shots`, `ponko_ctx_set_hit_zones`).
+    pub shots: bool,
 }
 const _: () = assert!(offset_of!(PonkoQueryFilterEx, struct_size) == 0 && offset_of!(PonkoQueryFilterEx, version) == 4);
 
@@ -290,7 +275,7 @@ impl Versioned for PonkoQueryFilterEx {
     const VERSION: u32 = PONKO_QUERY_FILTER_EX_VERSION;
     fn len_of(version: u32) -> Option<usize> {
         match version {
-            1 => Some(end_of!(Self, sensors: bool)),
+            1 => Some(end_of!(Self, shots: bool)),
             _ => None,
         }
     }
@@ -300,10 +285,10 @@ fn filter_defaults() -> PonkoQueryFilterEx {
     PonkoQueryFilterEx {
         struct_size: size_of::<PonkoQueryFilterEx>() as u32,
         version: PONKO_QUERY_FILTER_EX_VERSION,
-        exclude: false,
-        exclude_entity: 0,
+        exclude: PonkoExcluded::default(),
         groups: ponko_collision_groups_all(),
         sensors: false,
+        shots: false,
     }
 }
 
@@ -327,7 +312,7 @@ unsafe fn filter_of(filter: *const PonkoQueryFilterEx) -> Result<PonkoQueryFilte
     unsafe { read_or_status(filter, filter_defaults()) }
 }
 
-/// What the ABI 2 2D queries take for a versioned filter.
+/// A versioned filter as the 2D queries take it.
 unsafe fn filter_2d(
     filter: *const PonkoQueryFilterEx,
 ) -> Result<(PonkoQueryFilter2D, PonkoCollisionGroups), PonkoStatus> {
@@ -336,32 +321,34 @@ unsafe fn filter_2d(
     Ok((
         PonkoQueryFilter2D {
             exclude: f.exclude,
-            exclude_entity: f.exclude_entity,
             sensors: f.sensors,
         },
         f.groups,
     ))
 }
 
-/// What the ABI 2 3D queries take for a versioned filter.
-unsafe fn filter_3d(filter: *const PonkoQueryFilterEx) -> Result<PonkoQueryFilter3D, PonkoStatus> {
+/// A versioned filter as the 3D queries take it.
+unsafe fn filter_3d(filter: *const PonkoQueryFilterEx) -> Result<QueryFilterArgs, PonkoStatus> {
     // SAFETY: forwarded caller contract.
     let f = unsafe { filter_of(filter)? };
-    Ok(PonkoQueryFilter3D {
+    Ok(QueryFilterArgs {
         exclude: f.exclude,
-        exclude_entity: f.exclude_entity,
         groups: f.groups,
         sensors: f.sensors,
+        shots: f.shots,
     })
 }
 
 // ---- queries with a versioned filter ----------------------------------------
 
-/// `ponko_ctx_cast_ray2d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// The closest collider a ray from `origin` towards `direction` hits within
+/// `max_distance` (Rust `d2::Physics::cast_ray`), seen through `filter`.
+/// `*out_found` says whether anything was hit; `*out_hit` is written only then.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_cast_ray2d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`);
+/// writable outputs; `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_ray2d_ex(
@@ -379,14 +366,19 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray2d_ex(
         Err(status) => return status,
     };
     // SAFETY: forwarded caller contract.
-    unsafe { ponko_ctx_cast_ray2d(ctx, origin, direction, max_distance, f, g, out_found, out_hit) }
+    unsafe { cast_ray2d(ctx, origin, direction, max_distance, f, g, out_found, out_hit) }
 }
 
-/// `ponko_ctx_cast_ray2d_all` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Every collider a ray hits within `max_distance`, nearest first (equal
+/// distances by entity id; Rust `d2::Physics::cast_ray_all`). Writes up to
+/// `capacity` hits and sets `*out_count` to how many there are, so a too-small
+/// buffer can be grown and the call repeated.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_cast_ray2d_all`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`);
+/// `out_hits` writable for `capacity` (may be null if 0); writable count;
+/// `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_ray2d_all_ex(
@@ -406,7 +398,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray2d_all_ex(
     };
     // SAFETY: forwarded caller contract.
     unsafe {
-        ponko_ctx_cast_ray2d_all(
+        cast_ray2d_all(
             ctx,
             origin,
             direction,
@@ -420,11 +412,13 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray2d_all_ex(
     }
 }
 
-/// `ponko_ctx_cast_circle2d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Sweeps a circle from `origin` towards `direction`: the first collider it
+/// touches within `max_distance` (Rust `d2::Physics::cast_circle`). Outputs as
+/// `ponko_ctx_cast_ray2d_ex`.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_cast_circle2d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// As `ponko_ctx_cast_ray2d_ex`; `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_circle2d_ex(
@@ -443,14 +437,15 @@ pub unsafe extern "C" fn ponko_ctx_cast_circle2d_ex(
         Err(status) => return status,
     };
     // SAFETY: forwarded caller contract.
-    unsafe { ponko_ctx_cast_circle2d(ctx, origin, radius, direction, max_distance, f, g, out_found, out_hit) }
+    unsafe { cast_circle2d(ctx, origin, radius, direction, max_distance, f, g, out_found, out_hit) }
 }
 
-/// `ponko_ctx_cast_box2d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Sweeps a rectangle of `size` centered on `origin` and turned by `rotation`
+/// radians (Rust `d2::Physics::cast_box`). Outputs as `ponko_ctx_cast_ray2d_ex`.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_cast_box2d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// As `ponko_ctx_cast_ray2d_ex`; `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_box2d_ex(
@@ -471,7 +466,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_box2d_ex(
     };
     // SAFETY: forwarded caller contract.
     unsafe {
-        ponko_ctx_cast_box2d(
+        cast_box2d(
             ctx,
             origin,
             size,
@@ -486,11 +481,13 @@ pub unsafe extern "C" fn ponko_ctx_cast_box2d_ex(
     }
 }
 
-/// `ponko_ctx_cast_capsule2d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Sweeps an upright capsule centered on `origin`, `height` tall from end to
+/// end (Rust `d2::Physics::cast_capsule`). Outputs as
+/// `ponko_ctx_cast_ray2d_ex`.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_cast_capsule2d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// As `ponko_ctx_cast_ray2d_ex`; `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_capsule2d_ex(
@@ -511,7 +508,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_capsule2d_ex(
     };
     // SAFETY: forwarded caller contract.
     unsafe {
-        ponko_ctx_cast_capsule2d(
+        cast_capsule2d(
             ctx,
             origin,
             height,
@@ -526,11 +523,15 @@ pub unsafe extern "C" fn ponko_ctx_cast_capsule2d_ex(
     }
 }
 
-/// `ponko_ctx_overlap_point2d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Entities whose collider contains `point` (Rust
+/// `d2::Physics::overlap_point`). Writes up to `capacity` of them and sets
+/// `*out_count` to how many there are in total.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_overlap_point2d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`);
+/// `out_entities` writable for `capacity` (may be null if 0); writable count;
+/// `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_point2d_ex(
@@ -547,14 +548,15 @@ pub unsafe extern "C" fn ponko_ctx_overlap_point2d_ex(
         Err(status) => return status,
     };
     // SAFETY: forwarded caller contract.
-    unsafe { ponko_ctx_overlap_point2d(ctx, point, f, g, out_entities, capacity, out_count) }
+    unsafe { overlap_point2d(ctx, point, f, g, out_entities, capacity, out_count) }
 }
 
-/// `ponko_ctx_overlap_circle2d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Entities whose collider overlaps the circle (Rust
+/// `d2::Physics::overlap_circle`). Outputs as `ponko_ctx_overlap_point2d_ex`.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_overlap_circle2d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// As `ponko_ctx_overlap_point2d_ex`; `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_circle2d_ex(
@@ -572,14 +574,16 @@ pub unsafe extern "C" fn ponko_ctx_overlap_circle2d_ex(
         Err(status) => return status,
     };
     // SAFETY: forwarded caller contract.
-    unsafe { ponko_ctx_overlap_circle2d(ctx, center, radius, f, g, out_entities, capacity, out_count) }
+    unsafe { overlap_circle2d(ctx, center, radius, f, g, out_entities, capacity, out_count) }
 }
 
-/// `ponko_ctx_overlap_box2d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Entities whose collider overlaps the rectangle of `size` centered on
+/// `center` and turned by `rotation` radians (Rust `d2::Physics::overlap_box`).
+/// Outputs as `ponko_ctx_overlap_point2d_ex`.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_overlap_box2d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// As `ponko_ctx_overlap_point2d_ex`; `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_box2d_ex(
@@ -598,14 +602,16 @@ pub unsafe extern "C" fn ponko_ctx_overlap_box2d_ex(
         Err(status) => return status,
     };
     // SAFETY: forwarded caller contract.
-    unsafe { ponko_ctx_overlap_box2d(ctx, center, size, rotation, f, g, out_entities, capacity, out_count) }
+    unsafe { overlap_box2d(ctx, center, size, rotation, f, g, out_entities, capacity, out_count) }
 }
 
-/// `ponko_ctx_overlap_capsule2d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Entities whose collider overlaps the upright capsule centered on `center`,
+/// `height` tall from end to end (Rust `d2::Physics::overlap_capsule`). Outputs as
+/// `ponko_ctx_overlap_point2d_ex`.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_overlap_capsule2d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// As `ponko_ctx_overlap_point2d_ex`; `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_capsule2d_ex(
@@ -624,14 +630,18 @@ pub unsafe extern "C" fn ponko_ctx_overlap_capsule2d_ex(
         Err(status) => return status,
     };
     // SAFETY: forwarded caller contract.
-    unsafe { ponko_ctx_overlap_capsule2d(ctx, center, height, radius, f, g, out_entities, capacity, out_count) }
+    unsafe { overlap_capsule2d(ctx, center, height, radius, f, g, out_entities, capacity, out_count) }
 }
 
-/// `ponko_ctx_closest_point2d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// The nearest collider to `point` within `max_distance` and its nearest point
+/// (Rust `d2::Physics::closest_point`); a point inside a collider is its own
+/// nearest point. `*out_found` says whether one was found; `*out_hit` is
+/// written only then.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_closest_point2d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`);
+/// writable outputs; `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_closest_point2d_ex(
@@ -648,14 +658,21 @@ pub unsafe extern "C" fn ponko_ctx_closest_point2d_ex(
         Err(status) => return status,
     };
     // SAFETY: forwarded caller contract.
-    unsafe { ponko_ctx_closest_point2d(ctx, point, max_distance, f, g, out_found, out_hit) }
+    unsafe { closest_point2d(ctx, point, max_distance, f, g, out_found, out_hit) }
 }
 
-/// `ponko_ctx_penetrations2d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Every collider that `shape` (its kind and sizes; density, friction,
+/// restitution, sensor and offset are ignored), placed at `position` and turned
+/// by `rotation` radians, overlaps: how deep and which way out, deepest first
+/// (Rust `d2::Physics::penetrations`). Writes up to `capacity` and sets
+/// `*out_count` to how many there are. A polygon or an invalid shape is
+/// `PONKO_INVALID_ARGUMENT`.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_penetrations2d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`);
+/// `out_penetrations` writable for `capacity` (may be null if 0); writable
+/// count; `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_penetrations2d_ex(
@@ -675,7 +692,7 @@ pub unsafe extern "C" fn ponko_ctx_penetrations2d_ex(
     };
     // SAFETY: forwarded caller contract.
     unsafe {
-        ponko_ctx_penetrations2d(
+        penetrations2d(
             ctx,
             shape,
             position,
@@ -689,11 +706,14 @@ pub unsafe extern "C" fn ponko_ctx_penetrations2d_ex(
     }
 }
 
-/// `ponko_ctx_cast_ray3d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// The closest collider a ray hits within `max_distance`, as of the last
+/// physics step. `*out_found` says whether anything was hit; `*out_hit` is
+/// written only then.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_cast_ray3d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`);
+/// writable outputs; `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_ray3d_ex(
@@ -711,14 +731,18 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray3d_ex(
         Err(status) => return status,
     };
     // SAFETY: forwarded caller contract.
-    unsafe { ponko_ctx_cast_ray3d(ctx, origin, direction, max_distance, f, out_found, out_hit) }
+    unsafe { cast_ray3d(ctx, origin, direction, max_distance, f, out_found, out_hit) }
 }
 
-/// `ponko_ctx_cast_ray3d_all` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Every collider a ray hits within `max_distance`, nearest first. Writes up to
+/// `capacity` hits and sets `*out_count` to how many there are, so a too-small
+/// buffer can be grown and the call repeated.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_cast_ray3d_all`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`);
+/// `out_hits` writable for `capacity` (may be null if 0); writable count;
+/// `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_ray3d_all_ex(
@@ -737,14 +761,15 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray3d_all_ex(
         Err(status) => return status,
     };
     // SAFETY: forwarded caller contract.
-    unsafe { ponko_ctx_cast_ray3d_all(ctx, origin, direction, max_distance, f, out_hits, capacity, out_count) }
+    unsafe { cast_ray3d_all(ctx, origin, direction, max_distance, f, out_hits, capacity, out_count) }
 }
 
-/// `ponko_ctx_cast_sphere3d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Sweeps a ball from `origin` towards `direction`: the first collider it
+/// touches within `max_distance`. Outputs as `ponko_ctx_cast_ray3d_ex`.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_cast_sphere3d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// As `ponko_ctx_cast_ray3d_ex`; `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_sphere3d_ex(
@@ -763,14 +788,14 @@ pub unsafe extern "C" fn ponko_ctx_cast_sphere3d_ex(
         Err(status) => return status,
     };
     // SAFETY: forwarded caller contract.
-    unsafe { ponko_ctx_cast_sphere3d(ctx, origin, radius, direction, max_distance, f, out_found, out_hit) }
+    unsafe { cast_sphere3d(ctx, origin, radius, direction, max_distance, f, out_found, out_hit) }
 }
 
-/// `ponko_ctx_cast_capsule3d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Sweeps an upright capsule centered on `origin`, `height` tall from end to end. Outputs as `ponko_ctx_cast_ray3d_ex`.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_cast_capsule3d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// As `ponko_ctx_cast_ray3d_ex`; `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_capsule3d_ex(
@@ -791,7 +816,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_capsule3d_ex(
     };
     // SAFETY: forwarded caller contract.
     unsafe {
-        ponko_ctx_cast_capsule3d(
+        cast_capsule3d(
             ctx,
             origin,
             height,
@@ -805,11 +830,14 @@ pub unsafe extern "C" fn ponko_ctx_cast_capsule3d_ex(
     }
 }
 
-/// `ponko_ctx_cast_box3d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Sweeps a box of `size` centered on `origin` and turned by `rotation` towards
+/// `direction`: the first collider it touches within `max_distance` (Rust
+/// `d3::Physics::cast_box`). Outputs as `ponko_ctx_cast_ray3d_ex`.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_cast_box3d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`);
+/// writable outputs; `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_box3d_ex(
@@ -830,7 +858,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_box3d_ex(
     };
     // SAFETY: forwarded caller contract.
     unsafe {
-        ponko_ctx_cast_box3d(
+        cast_box3d(
             ctx,
             origin,
             size,
@@ -844,11 +872,15 @@ pub unsafe extern "C" fn ponko_ctx_cast_box3d_ex(
     }
 }
 
-/// `ponko_ctx_overlap_point3d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Entities whose 3D collider contains `point` (Rust
+/// `d3::Physics::overlap_point`). Writes up to `capacity` of them and sets
+/// `*out_count` to how many there are in total.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_overlap_point3d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`);
+/// `out_entities` writable for `capacity` (may be null if 0); writable count;
+/// `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_point3d_ex(
@@ -865,14 +897,17 @@ pub unsafe extern "C" fn ponko_ctx_overlap_point3d_ex(
         Err(status) => return status,
     };
     // SAFETY: forwarded caller contract.
-    unsafe { ponko_ctx_overlap_point3d(ctx, point, f, out_entities, capacity, out_count) }
+    unsafe { overlap_point3d(ctx, point, f, out_entities, capacity, out_count) }
 }
 
-/// `ponko_ctx_overlap_sphere3d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Entities whose collider overlaps the ball. Writes up to `capacity` and sets
+/// `*out_count` to how many there are in total.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_overlap_sphere3d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`);
+/// `out_entities` writable for `capacity` (may be null if 0); writable count;
+/// `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_sphere3d_ex(
@@ -890,14 +925,14 @@ pub unsafe extern "C" fn ponko_ctx_overlap_sphere3d_ex(
         Err(status) => return status,
     };
     // SAFETY: forwarded caller contract.
-    unsafe { ponko_ctx_overlap_sphere3d(ctx, center, radius, f, out_entities, capacity, out_count) }
+    unsafe { overlap_sphere3d(ctx, center, radius, f, out_entities, capacity, out_count) }
 }
 
-/// `ponko_ctx_overlap_box3d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Like `ponko_ctx_overlap_sphere3d_ex`, for a box of `size` turned by `rotation`.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_overlap_box3d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// As `ponko_ctx_overlap_sphere3d_ex`; `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_box3d_ex(
@@ -916,14 +951,15 @@ pub unsafe extern "C" fn ponko_ctx_overlap_box3d_ex(
         Err(status) => return status,
     };
     // SAFETY: forwarded caller contract.
-    unsafe { ponko_ctx_overlap_box3d(ctx, center, size, rotation, f, out_entities, capacity, out_count) }
+    unsafe { overlap_box3d(ctx, center, size, rotation, f, out_entities, capacity, out_count) }
 }
 
-/// `ponko_ctx_overlap_capsule3d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Like `ponko_ctx_overlap_sphere3d_ex`, for an upright capsule, `height` tall
+/// from end to end.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_overlap_capsule3d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// As `ponko_ctx_overlap_sphere3d_ex`; `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_capsule3d_ex(
@@ -942,14 +978,18 @@ pub unsafe extern "C" fn ponko_ctx_overlap_capsule3d_ex(
         Err(status) => return status,
     };
     // SAFETY: forwarded caller contract.
-    unsafe { ponko_ctx_overlap_capsule3d(ctx, center, height, radius, f, out_entities, capacity, out_count) }
+    unsafe { overlap_capsule3d(ctx, center, height, radius, f, out_entities, capacity, out_count) }
 }
 
-/// `ponko_ctx_closest_point3d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// The nearest 3D collider to `point` within `max_distance` and its nearest
+/// point (Rust `d3::Physics::closest_point`); a point inside a collider is its
+/// own nearest point. `*out_found` says whether one was found; `*out_hit` is
+/// written only then.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_closest_point3d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`);
+/// writable outputs; `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_closest_point3d_ex(
@@ -966,14 +1006,21 @@ pub unsafe extern "C" fn ponko_ctx_closest_point3d_ex(
         Err(status) => return status,
     };
     // SAFETY: forwarded caller contract.
-    unsafe { ponko_ctx_closest_point3d(ctx, point, max_distance, f, out_found, out_hit) }
+    unsafe { closest_point3d(ctx, point, max_distance, f, out_found, out_hit) }
 }
 
-/// `ponko_ctx_penetrations3d` seeing through a versioned filter (`filter` null:
-/// the defaults, as `ponko_query_filter_ex_defaults`).
+/// Every 3D collider that `shape` (its kind, sizes and mesh; density, friction,
+/// restitution, sensor, offset and groups are ignored), placed at `position`
+/// and turned by `rotation`, overlaps: how deep and which way out, deepest
+/// first (equal depths by entity id; Rust `d3::Physics::penetrations`). Writes
+/// up to `capacity` and sets `*out_count` to how many there are. An invalid
+/// shape is `PONKO_INVALID_ARGUMENT`; a freed mesh finds nothing.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
 /// # Safety
-/// As `ponko_ctx_penetrations3d`; `filter` null or a readable descriptor.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`);
+/// `out_penetrations` writable for `capacity` (may be null if 0); writable
+/// count; `filter` null or a readable descriptor.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_penetrations3d_ex(
@@ -992,5 +1039,5 @@ pub unsafe extern "C" fn ponko_ctx_penetrations3d_ex(
         Err(status) => return status,
     };
     // SAFETY: forwarded caller contract.
-    unsafe { ponko_ctx_penetrations3d(ctx, shape, position, rotation, f, out_penetrations, capacity, out_count) }
+    unsafe { penetrations3d(ctx, shape, position, rotation, f, out_penetrations, capacity, out_count) }
 }

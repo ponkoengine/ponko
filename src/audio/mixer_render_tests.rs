@@ -33,6 +33,8 @@ const LOOP: SoundParams = SoundParams {
     volume: 1.0,
     speed: 1.0,
     looping: true,
+    pan: 0.0,
+    start: 0.0,
 };
 
 /// The amplitude of the `hz` component of the last `WINDOW` of `frames`.

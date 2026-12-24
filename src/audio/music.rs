@@ -40,7 +40,7 @@ pub enum Quantize {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::audio::Song;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let (base, drums) = (ctx.audio.create(8000, &[0.0; 8000]), ctx.audio.create(8000, &[0.0; 8000]));
 ///     let song = Song::new(base).layer(drums, 0.0).tempo(120.0, 4);
 ///     assert_eq!(song.layers(), &[(base, 1.0), (drums, 0.0)]);
@@ -73,7 +73,7 @@ impl Song {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::audio::Song;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let (pads, drums) = (ctx.audio.create(8000, &[0.0; 8000]), ctx.audio.create(8000, &[0.0; 8000]));
     ///     let song = Song::from_layers(&[(pads, 0.5), (drums, 0.0)]).unwrap();
     ///     assert_eq!(song.layers(), &[(pads, 0.5), (drums, 0.0)]);
@@ -187,12 +187,36 @@ impl MusicModel {
     }
     fn ask(&mut self, at: Quantize, change: Change) {
         let beat = self.at(at);
+        let is_song = |change: &Change| !matches!(change, Change::Layer(..));
+        // A new song or a stop takes the place of one that still waits, and
+        // of the changes to that one's layers.
+        if is_song(&change)
+            && let Some(old) = self.pending.iter().position(|(_, c)| is_song(c))
+        {
+            let from = self.pending[old].0;
+            let mut i = 0;
+            self.pending.retain(|(at, _)| {
+                i += 1;
+                i <= old || *at < from
+            });
+        }
         self.pending.push((beat, change));
         self.apply_due();
     }
+    /// The next change whose beat has come: the earliest, and of several on
+    /// one beat the one asked for first.
+    fn due(&self) -> Option<usize> {
+        let come = |(_, p): &(usize, &(f64, Change))| p.0 <= self.beat + 1e-9;
+        let waiting = self.pending.iter().enumerate().filter(come);
+        waiting.min_by(|a, b| a.1.0.total_cmp(&b.1.0)).map(|(i, _)| i)
+    }
     fn apply_due(&mut self) {
-        while let Some(i) = self.pending.iter().position(|(beat, _)| *beat <= self.beat + 1e-9) {
+        while let Some(i) = self.due() {
             let (beat, change) = self.pending.remove(i);
+            if !matches!(change, Change::Layer(..)) {
+                // What was asked for before was for the song that ends now.
+                self.pending.drain(..i);
+            }
             match change {
                 Change::Play(song) => {
                     self.beat = (self.beat - beat).max(0.0);
@@ -237,7 +261,7 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let music = ctx.audio.music_bus();
     ///     assert_eq!(music, ctx.audio.bus("music"));
     /// });
@@ -257,7 +281,7 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let score = ctx.audio.bus("score");
     ///     ctx.audio.set_music_bus(score);
     ///     assert_eq!(ctx.audio.music_bus(), score);
@@ -269,13 +293,14 @@ impl Audio {
 
     /// Plays `song`, crossfading from the one playing (if any) over `fade`
     /// seconds, starting at `at` on the playing song's grid
-    /// ([`Quantize::Bar`]: the next bar line). All its layers start
-    /// together and loop.
+    /// ([`Quantize::Bar`]: the next bar line); at once if no music plays. All
+    /// its layers start together and loop. A song or a stop that still waits
+    /// for its beat is called off.
     ///
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::audio::{Quantize, Song};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let (calm, fight) = (ctx.audio.create(8000, &[0.0; 8000]), ctx.audio.create(8000, &[0.0; 8000]));
     ///     ctx.audio.play_music(Song::new(calm).tempo(120.0, 4), 0.0, Quantize::Now);
     ///     assert_eq!(ctx.audio.music().unwrap().layers()[0].0, calm);
@@ -298,8 +323,7 @@ impl Audio {
             }
         } else {
             for (sound, volume) in &song.layers {
-                self.silent += 1;
-                let playing = Playing(self.silent);
+                let playing = self.silent_playing();
                 self.note_started(playing, *sound, bus, *volume * song.volume, 1.0, true);
             }
         }
@@ -311,7 +335,7 @@ impl Audio {
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::audio::{Quantize, Song};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let theme = ctx.audio.create(8000, &[0.0; 8000]);
     ///     ctx.audio.play_music(Song::new(theme), 0.0, Quantize::Now);
     ///     ctx.audio.stop_music(2.0, Quantize::Now);
@@ -333,7 +357,7 @@ impl Audio {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::audio::{Quantize, Song};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let (base, drums) = (ctx.audio.create(8000, &[0.0; 8000]), ctx.audio.create(8000, &[0.0; 8000]));
     ///     ctx.audio.play_music(Song::new(base).layer(drums, 0.0), 0.0, Quantize::Now);
     ///     ctx.audio.set_music_layer(1, 1.0, 0.5, Quantize::Now);
@@ -355,7 +379,7 @@ impl Audio {
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::audio::Quantize;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let fanfare = ctx.audio.create(8000, &[0.0; 800]);
     ///     let playing = ctx.audio.play_stinger(fanfare, Quantize::Bar);
     ///     assert_eq!(ctx.audio.started()[0].playing, playing);
@@ -364,8 +388,7 @@ impl Audio {
     pub fn play_stinger(&mut self, sound: Sound, at: Quantize) -> Playing {
         let bus = self.music_bus();
         let playing = if self.silent_output() {
-            self.silent += 1;
-            Playing(self.silent)
+            self.silent_playing()
         } else {
             Playing(self.backend.music_stinger(sound.id, bus, at))
         };
@@ -380,7 +403,7 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| ctx.audio.set_music_speed(1.1, 2.0));
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| ctx.audio.set_music_speed(1.1, 2.0));
     /// ```
     pub fn set_music_speed(&mut self, speed: f32, fade: f32) {
         let speed = finite(speed, 1.0).max(0.01);
@@ -397,13 +420,14 @@ impl Audio {
     }
 
     /// Beats since the playing song started (0 without one), by the frame
-    /// clock; paused while its bus is.
+    /// clock; paused while its bus is, and in a browser until the player's
+    /// first gesture starts the song.
     ///
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::audio::{Quantize, Song};
     /// let mut beat = 0.0;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let theme = ctx.audio.create(8000, &[0.0; 8000]);
     ///     ctx.audio.play_music(Song::new(theme).tempo(120.0, 4), 0.0, Quantize::Now);
     ///     beat = ctx.audio.music_beat();
@@ -424,7 +448,9 @@ impl Audio {
 
     /// Moves the music model one frame along.
     pub(crate) fn advance_music(&mut self, dt: f32) {
-        let paused = self.music.bus.is_some_and(|b| self.backend.buses.paused(b));
+        // The song hasn't started, or stands still: neither does its beat.
+        let waits = self.backend.waits();
+        let paused = waits || self.music.bus.is_some_and(|b| self.backend.buses.paused(b));
         self.music.advance(dt, paused);
     }
 
@@ -459,6 +485,53 @@ mod tests {
 
     fn song(id: u32) -> Song {
         Song::new(Sound::new(id, 4.0)).tempo(120.0, 4)
+    }
+
+    fn playing(m: &MusicModel) -> Option<u32> {
+        m.song.as_ref().map(|s| s.layers[0].0.id)
+    }
+
+    #[test]
+    fn a_new_change_takes_the_place_of_one_that_waits_for_its_bar() {
+        // Half a second into song 1, song 2 waits for the bar line.
+        let waiting = || {
+            let mut m = MusicModel::default();
+            m.ask(Quantize::Now, Change::Play(song(1)));
+            m.advance(0.5, false);
+            m.ask(Quantize::Bar, Change::Play(song(2)));
+            m
+        };
+        let mut m = waiting();
+        m.ask(Quantize::Now, Change::Stop);
+        assert_eq!(playing(&m), None);
+        m.advance(10.0, false);
+        assert_eq!(playing(&m), None, "the song that waited doesn't come");
+
+        let mut m = waiting();
+        m.ask(Quantize::Now, Change::Play(song(3).layer(Sound::new(4, 4.0), 0.0)));
+        assert_eq!((playing(&m), m.beat), (Some(3), 0.0));
+        m.advance(10.0, false);
+        assert_eq!((playing(&m), m.beat), (Some(3), 20.0));
+
+        let mut m = waiting();
+        m.ask(Quantize::Bar, Change::Play(song(3)));
+        m.advance(1.6, false);
+        assert_eq!(playing(&m), Some(3), "on the bar line of the song that is heard");
+    }
+
+    #[test]
+    fn a_layer_change_goes_to_the_song_heard_on_its_beat() {
+        let two = |id| song(id).layer(Sound::new(id + 10, 4.0), 0.0);
+        let mut m = MusicModel::default();
+        m.ask(Quantize::Now, Change::Play(two(1)));
+        m.advance(0.25, false);
+        m.ask(Quantize::Bar, Change::Play(two(2)));
+        m.ask(Quantize::Beat, Change::Layer(1, 0.5));
+        m.ask(Quantize::Bar, Change::Layer(0, 0.7));
+        m.advance(0.5, false);
+        assert_eq!((playing(&m), &m.layer_volumes[..]), (Some(1), &[1.0, 0.5][..]));
+        m.advance(1.5, false);
+        assert_eq!((playing(&m), &m.layer_volumes[..]), (Some(2), &[0.7, 0.0][..]));
     }
 
     #[test]

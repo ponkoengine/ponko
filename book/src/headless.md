@@ -9,7 +9,7 @@
 > this release (#500, #528); the level is tested until it lands (#474).
 
 `run_headless(ticks)` after [`Game::setup`](getting-started.md#setup-on-the-builder),
-or `Game::run_headless(ticks, setup)` in one call (C++: `ponko::game::run_headless`,
+or `Game::run_headless_with(ticks, setup)` in one call (C++: `ponko::game::run_headless`,
 both forms), runs the simulation with no window and no
 GPU, as fast as the CPU allows, then hands you the `World`.
 
@@ -67,9 +67,9 @@ fn things_fall_ten_units_per_second() {
   drawing don't run, because there are no frames, unless you ask for
   [headless frames](#menus-and-the-ui-headless-frames).
 - Pause and sim speed are ignored, so every tick runs; `ctx.quit()` stops
-  early. `ctx.physics.set_paused(true)` does hold the physics step
+  early. `ctx.physics.pause()` does hold the physics step
   ([Pausing only physics](sim-clock.md#pausing-only-physics)), and
-  `ctx.physics3d.set_paused(true)` the 3D one.
+  `ctx.physics3d.pause()` the 3D one.
 - Textures load for their sizes but nothing is uploaded.
 
 The same game can run windowed or headless: the boids example does both
@@ -86,31 +86,35 @@ made in code) built so that a test can play it. Packaging it, the settings and t
 web build are in [A complete game, packaged](packaging.md). It has three layers,
 each a [plugin](systems.md#plugins):
 
-1. `Controls`: `read_input`, a frame system, turns the named
-   [actions](actions.md) into an `Intent` resource (below).
+1. `PlayerInput`: the named [actions](actions.md) with their keys, gamepad
+   buttons and on-screen controls.
 2. `Rules`: `rules`, a sim system, is the whole game. It reads only the
-   `Intent` and the world, never the keyboard.
+   actions and the world, never a key by name.
 3. `Drawing`: the built-in sprite drawing plus a `hud` frame system.
 
 ```rust
 {{#include ../../examples/coin_dash/game.rs:plugins}}
 ```
 
-`read_input` resolves the action names once, at startup, into `ActionId`s, so
-a name that `bindings` doesn't define is logged once instead of reading false on
-every frame:
+The action names are resolved once, at startup, into `ActionId`s, so a name
+that `bindings` doesn't define is logged once instead of reading false on
+every tick:
 
 ```rust
 {{#include ../../examples/coin_dash/game.rs:controls}}
 ```
 
+The rules ask for them where they are needed. A press is true in exactly one
+tick, at any frame rate ([Presses in simulation systems](input.md#presses-in-simulation-systems)),
+so nothing has to be kept from a frame to the next tick:
+
 ```rust
-{{#include ../../examples/coin_dash/game.rs:read_input}}
+{{#include ../../examples/coin_dash/game.rs:rules}}
 ```
 
-Because `rules` reads only the `Intent`, [`tests/coin_dash.rs`](../../tests/coin_dash.rs)
-replaces step 1 with a scripted player: a sim system added before the game's
-own, which writes the `Intent` each tick. The game's plugin is added
+A test plays by pressing the same keys. [`tests/coin_dash.rs`](../../tests/coin_dash.rs)
+adds a scripted player: a sim system before the game's own that feeds key
+presses and the stick with `ctx.input.feed`. The game's plugin is added
 unchanged:
 
 ```rust
@@ -130,8 +134,9 @@ because the game uses the context's seeded random numbers (see
 ```
 
 The same file tests a loss, restarts, reproducible layouts, and the input
-mapping itself: `feed_input` presses keys and moves sticks, and the test calls
-`read_input` and checks the `Intent` it produced.
+mapping itself, key by key and button by button. When everything is known
+beforehand, an `InputScenario` holds the presses by tick
+([Scenarios](#scenarios-scripted-input-and-checks)).
 
 ## Menus and the UI: headless frames
 
@@ -211,7 +216,7 @@ fn menu_opens_settings() {
     let (_world, report) = Game::new("menu test", 800, 600)
         .headless_frames(true) // frames too: the UI and frame systems run
         .system(menu)
-        .run_headless_scenario(scenario, |ctx| {
+        .run_headless_scenario_with(scenario, |ctx| {
             let root = ctx.ui.root().layout(ponko::ui::UiLayout::fill()).id();
             ctx.ui
                 .button(root, "Settings")
@@ -235,7 +240,7 @@ fn menu_opens_settings() {
 </div>
 
 [`tests/coin_dash_menus.rs`](../../tests/coin_dash_menus.rs)
-plays the coin_dash menus this way, with the game's real `read_input` and its
+plays the coin_dash menus this way, with its
 retained-UI settings screen, and checks the UI at every step: the title
 screen, the settings (Tab to a button, click "+", click "Back"), a round, the
 pause screen, back to the title, and the settings again closed with Escape.
@@ -246,16 +251,17 @@ The game only had to name the four settings nodes the test touches:
 ```
 
 Ticks and frames line up as in a window: a key pressed on tick 10 is read by
-`read_input` in frame 10, after that frame's tick, so the rules (a sim
-system) change the screen in tick 11, and the settings screen a frame system
-pushes is checked at tick 11.
+the rules (a sim system) in tick 10, the screen changes at the end of that
+tick, and the options page opens in frame 10. A click on it is seen by a frame
+system in frame 25, so the rules act on it in tick 26.
 
 What it doesn't do:
 
 - **No pixels.** Draw calls are dropped, so text a system draws with
   `draw_text` (coin_dash's title and HUD) can't be checked: check the state
-  it is drawn from, or use an [offscreen GPU test](render-tests.md).
-- **One tick per frame**, at a fixed size. A window runs as many ticks per
+  it is drawn from, or take a [picture without a window](#pictures-without-a-window).
+- **One tick per frame**, unless you ask for [the frames of a faster or slower
+  screen](sim-clock.md#does-it-shake-on-a-faster-screen), and at a fixed size. A window runs as many ticks per
   frame as its clock says (one while a scenario runs), and can be resized.
 - **UI steps need frames.** In a window, a UI step lands in the frame after
   its tick (the frame's UI input was taken before the tick); a plain
@@ -304,13 +310,59 @@ fn the_hud_keeps_clear_of_the_notch_when_the_phone_turns() {
             // The HUD fills what the player can see.
             assert_eq!(ctx.ui.rect(hud), Some(ctx.window.safe_area()));
         })
-        .run_headless_scenario(scenario, |ctx| {
+        .run_headless_scenario_with(scenario, |ctx| {
             let hud = ctx.ui.root().layout(ponko::ui::UiLayout::fill()).name("hud").inside_safe_area().id();
             ctx.ui.show_hud(hud);
         });
     report.assert_passed();
 }
 ```
+
+## Pictures without a window
+
+A headless run can also draw: the frames go through the same renderer as in a
+window, into a picture nobody sees. Then a test, a script or an
+[agent](agents.md) can look at the game without a window opening. It needs a
+GPU and the `window` feature, and works on desktop.
+
+For any game, without a change to its code, set `PONKO_OFFSCREEN=1`. Headless
+runs draw, and a game that calls `run()` opens no window: it goes on until it
+quits. With the [control endpoint](control.md) open, a tool steps it and asks
+for a `screenshot`, also while it is paused:
+
+```sh
+PONKO_OFFSCREEN=1 PONKO_CONTROL=1 PONKO_START_PAUSED=1 cargo run
+```
+
+`PONKO_OFFSCREEN_FPS=144` does the same with the frames of a 144 Hz screen: more
+than one per tick, with [what moves drawn between
+ticks](sim-clock.md#does-it-shake-on-a-faster-screen). Without it, there is one
+frame per tick.
+
+It can be measured too: `PONKO_OFFSCREEN=1 PONKO_BENCH=600` prints a
+[benchmark's report](performance.md#benchmark-runs) and quits, and the tools'
+`perf.get` has the times of the frames drawn.
+
+In code it is `draw_offscreen`, which also turns on
+[headless frames](#menus-and-the-ui-headless-frames):
+
+```rust,no_run
+use ponko::prelude::*;
+
+Game::new("Yard", 1280, 720)
+    .draw_offscreen(true)
+    .sim_system(|ctx: &mut Ctx| {
+        if ctx.time.sim_tick() == 120 {
+            ctx.gfx.save_screenshot("yard.png");
+        }
+    })
+    .run_headless(121);
+```
+
+The picture is of the game's size, at one tick per frame, and sound stays
+off. Every frame waits for the GPU, so such a run is slower than one that
+draws nothing. To compare pictures against references in a test, use the
+[GPU regression tests](render-tests.md).
 
 ## The pointer, sounds and quitting
 
@@ -319,13 +371,15 @@ corner until a test moves it: `InputEvent::MouseMove(pixel)` puts it on a
 window pixel (`ctx.input.mouse_pos()`, `ctx.mouse_world()` and the UI's
 hover follow it), and `InputEvent::MouseWheel(lines)` turns the wheel for
 one tick. Feed them with `ctx.input.feed(..)` or as scenario steps
-(`mouse_move` and `mouse_wheel` in the JSON form), so a click test aims at
+(`mouse_move` and `mouse_wheel` in the JSON form; `MouseMotion`, `mouse_motion`,
+is the raw motion that turns a camera), so a click test aims at
 the thing it clicks instead of moving the camera under a fixed pointer.
 
 Nothing is heard either, but `ctx.audio.started()` lists the sounds
 started in the tick that is running (or, in a frame system, the frame so
-far): each with its handle, sound, bus, volume, speed and looping. Every
-headless sound gets a handle of its own. `ctx.quit_requested()` says
+far): each with its handle, sound, bus, volume, speed and looping. Each
+plays for its length in silence, so `ctx.audio.is_playing` and the event
+[`SoundEnded`](audio.md#when-a-sound-ends) work too. `ctx.quit_requested()` says
 whether a system called `ctx.quit()`; the run ends before the next tick. A
 system added after the game's own records both, so a test asserts what was
 played and that the game asked to quit:
@@ -334,7 +388,7 @@ played and that the game asked to quit:
 {{#include ../../tests/audio.rs:headless_ears}}
 ```
 
-C: `ponko_ctx_feed_mouse_move`, `ponko_ctx_feed_mouse_wheel`,
+C: `ponko_ctx_feed_mouse_move`, `ponko_ctx_feed_mouse_wheel`, `ponko_ctx_feed_mouse_motion`,
 `ponko_input_scenario_mouse_move` and `ponko_input_scenario_mouse_wheel`;
 `ponko_ctx_sounds_started` and `ponko_ctx_sound_started` (a versioned
 `PonkoSoundStarted`); `ponko_ctx_quit_requested`. C++:

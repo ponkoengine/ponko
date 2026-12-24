@@ -56,7 +56,6 @@ const BOTTOM: u8 = 8;
 /// assert!(options.resizable && !options.closable);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct UiWindowOptions {
     /// Where its top left starts. Default (32, 32).
     pub position: Vec2,
@@ -169,7 +168,6 @@ impl UiWindowOptions {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
-#[non_exhaustive]
 pub struct UiWindowLayout {
     /// Its top left, in UI units from its parent's top left.
     pub position: Vec2,
@@ -272,6 +270,21 @@ pub(super) struct WindowData {
     last_focus: Option<UiId>,
 }
 
+impl WindowData {
+    /// Where it is, at the size it has when expanded: what moving it starts
+    /// from.
+    fn place(&self) -> Rect {
+        if self.collapsed {
+            Rect {
+                min: self.shown.min,
+                max: self.shown.min + self.rect.size(),
+            }
+        } else {
+            self.shown
+        }
+    }
+}
+
 /// The built-in text windows show or announce, in the current language.
 #[derive(Debug)]
 struct WindowText {
@@ -340,10 +353,9 @@ fn window_style(style: &mut Style, shown: Rect, open: bool) {
 /// `out` is `key`'s text in `strings` when it has one, else `english`.
 pub(super) fn builtin_text(strings: &crate::locale::Strings, key: &str, english: &str, out: &mut String) {
     out.clear();
-    if strings.contains(key) {
-        out.push_str(&strings.get(key));
-    } else {
-        out.push_str(english);
+    match crate::locale::engine_words::find(Some(strings), key) {
+        Some(word) => out.push_str(&word),
+        None => out.push_str(english),
     }
 }
 
@@ -362,7 +374,8 @@ impl Ui {
     /// false), the arrows don't move the focus, and cancel (Escape) is left
     /// to the game instead of closing the desk. Tab, a click in a window or
     /// F6 gives a window the focus; clicking outside the windows takes it
-    /// back.
+    /// back, on a button there too: a tool bar on the desk leaves the game
+    /// its keys.
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::ui::{Ui, UiInput, UiWindowOptions};
@@ -495,9 +508,8 @@ impl Ui {
         };
         let collapse = options.collapsible.then(|| icon(self, "-"));
         let close = options.closable.then(|| icon(self, "\u{d7}"));
-        let content = self.add_child(
+        let content = self.add_bare(
             window,
-            UiWidget::Panel,
             UiLayout::unstable_custom(Style {
                 flex_direction: FlexDirection::Column,
                 flex_grow: 1.0,
@@ -510,9 +522,6 @@ impl Ui {
             }),
         );
         self.set_clip_children(content, true);
-        if let Some(p) = self.paint_mut(content) {
-            p.background = Color::TRANSPARENT;
-        }
         let key = self.top_window_key(Some(parent)) + 1.0;
         self.windows.list.push(WindowData {
             id: window,
@@ -626,11 +635,14 @@ impl Ui {
     /// assert!(!ui.is_window_open(window) && !ui.is_shown(window));
     /// ```
     pub fn set_window_open(&mut self, window: UiId, open: bool) {
+        if self.window_data(window).is_none_or(|w| w.open == open) {
+            return;
+        }
         let Some(w) = self.window_data_mut(window) else { return };
-        let was = std::mem::replace(&mut w.open, open);
-        if open && !was {
+        w.open = open;
+        if open {
             self.raise_window(window);
-        } else if !open {
+        } else {
             self.window_hidden(window);
         }
         self.sync_windows();
@@ -675,8 +687,15 @@ impl Ui {
     pub fn raise_window(&mut self, window: UiId) {
         let parent = self.parent(window);
         let top = self.top_window_key(parent);
-        let Some(w) = self.window_data_mut(window) else { return };
-        if w.key < top {
+        let Some(w) = self.window_data(window) else { return };
+        // Several may have been given the same order.
+        let key = w.key;
+        let behind = self
+            .windows
+            .list
+            .iter()
+            .any(|o| o.id != window && o.key >= key && self.parent(o.id) == parent);
+        if behind && let Some(w) = self.window_data_mut(window) {
             w.key = top + 1.0;
             self.sort_windows(parent);
         }
@@ -769,7 +788,7 @@ impl Ui {
         keys.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut next = keys.iter();
         let windows = &self.windows.list;
-        if let Some(p) = self.nodes.get_mut(parent.slot()).and_then(Option::as_mut) {
+        if let Some(p) = self.nodes.get_mut(parent.slot()) {
             for child in &mut p.children {
                 if windows.iter().any(|w| w.id == *child)
                     && let Some(&(_, id)) = next.next()
@@ -794,7 +813,7 @@ impl Ui {
     }
 
     /// Whether `id` is `ancestor` or under it.
-    fn is_inside(&self, id: UiId, ancestor: UiId) -> bool {
+    pub(super) fn is_inside(&self, id: UiId, ancestor: UiId) -> bool {
         let mut at = Some(id);
         while let Some(a) = at {
             if a == ancestor {
@@ -837,10 +856,28 @@ impl Ui {
         self.top_screen().is_some_and(|root| self.windows.desks.contains(&root))
     }
 
+    /// Something is there for the mouse: a screen (not a HUD, and a desk
+    /// only while a window on it is open) or the inspector's panels.
+    pub(crate) fn has_menu(&self) -> bool {
+        self.overlay_open
+            || self.screens.iter().any(|s| {
+                !self.windows.desks.contains(&s.root)
+                    || self.windows.list.iter().any(|w| w.open && self.is_inside(w.id, s.root))
+            })
+    }
+
     /// The top screen is a desk and nothing on it has the focus: the
     /// keyboard is the game's.
     pub(super) fn desk_idle(&self) -> bool {
         self.focus.is_none() && self.windows.moving.is_none() && self.desk_on_top()
+    }
+
+    /// `id` is a button or checkbox on the desk on top, outside its windows,
+    /// such as one of a tool bar.
+    pub(super) fn tool_button(&self, id: UiId) -> bool {
+        matches!(self.widget(id), Some(UiWidget::Button | UiWidget::Toggle))
+            && self.desk_on_top()
+            && self.window_of(id).is_none()
     }
 
     // ---- input ------------------------------------------------------------------
@@ -848,7 +885,7 @@ impl Ui {
     /// This frame's window keys: the menu input switching a picked-up
     /// window between moving and resizing, and Shift for resizing.
     pub(super) fn window_keys(&mut self, input: &UiInput) {
-        self.windows.shift = input.shift;
+        self.windows.quiet().shift = input.shift;
         if input.menu
             && let Some(m) = self.windows.moving
             && self
@@ -865,7 +902,7 @@ impl Ui {
     /// and focuses the one now in front. From outside every window, both go
     /// to the front window.
     fn cycle_windows(&mut self, back: bool) {
-        let mut order = std::mem::take(&mut self.windows.scratch);
+        let mut order = std::mem::take(&mut self.windows.quiet().scratch);
         order.clear();
         // Back to front, as drawn.
         order.extend(self.visible.iter().copied().filter(|&id| {
@@ -886,7 +923,7 @@ impl Ui {
                 Some(below)
             }
         };
-        self.windows.scratch = order;
+        self.windows.quiet().scratch = order;
         if let Some(target) = target {
             self.focus_window(target);
         }
@@ -946,7 +983,7 @@ impl Ui {
                 Grab {
                     edges,
                     from: pointer,
-                    rect: w.shown,
+                    rect: w.place(),
                 },
             ))
         };
@@ -1009,9 +1046,16 @@ impl Ui {
     /// A window dragged to `pointer` by `grab`.
     pub(super) fn drag_window(&mut self, window: UiId, grab: Grab, pointer: Vec2) {
         let scale = self.scale;
+        let bar = self.window_bar_height();
         let Some(w) = self.window_data(window) else { return };
         let (options, area) = (w.options, w.area);
+        let collapsed = w.collapsed.then_some(bar);
         let d = (pointer - grab.from) / scale;
+        if d == Vec2::ZERO && w.place() == grab.rect {
+            // Only clicked: it keeps the place and size it wants, also when
+            // its parent has no room for them right now.
+            return;
+        }
         let mut r = grab.rect;
         if grab.edges == 0 {
             r.min += d;
@@ -1031,14 +1075,22 @@ impl Ui {
             }
         }
         if options.snap > 0.0 {
+            // A collapsed window's lower edge is its title bar's.
+            let size = r.size();
+            if let Some(bar) = collapsed {
+                r.max.y = r.min.y + bar;
+            }
             self.snap_window(window, &mut r, grab.edges, options.snap);
+            if collapsed.is_some() {
+                r.max = r.min + size;
+            }
         }
         let r = self.fit_window(window, r, grab.edges);
-        let r = keep_inside(r, area, self.window_min(window), None);
+        let r = keep_inside(r, area, self.window_min(window), collapsed);
         if let Some(w) = self.window_data_mut(window) {
             w.rect = r;
-            w.shown = r;
         }
+        self.sync_windows();
     }
 
     /// The smallest size of a window: its own minimum, and room for the
@@ -1139,8 +1191,8 @@ impl Ui {
 
     /// The pointer let go of a window it dragged.
     pub(super) fn release_window(&mut self, window: UiId, grab: Grab) {
-        if self.window_data(window).is_some_and(|w| w.rect != grab.rect) {
-            self.events.push_back(UiEvent::Changed(window));
+        if self.window_data(window).is_some_and(|w| w.place() != grab.rect) {
+            self.events.push(UiEvent::Changed(window));
         }
     }
 
@@ -1149,7 +1201,7 @@ impl Ui {
         let Some(w) = self.window_of(bar).filter(|w| w.bar == bar) else {
             return;
         };
-        let (window, from) = (w.id, w.shown);
+        let (window, from) = (w.id, w.rect);
         if self.windows.moving.is_some_and(|m| m.window == window) {
             self.windows.moving = None;
         } else {
@@ -1171,7 +1223,7 @@ impl Ui {
         };
         let (window, area, options) = (w.id, w.area, w.options);
         let resize = (m.resize || self.windows.shift) && options.resizable && !w.collapsed;
-        let mut r = w.shown;
+        let mut r = w.place();
         let step = direction.signum() * Vec2::select(direction.cmpeq(Vec2::ZERO), Vec2::ZERO, Vec2::ONE) * STEP;
         if resize {
             r.max += step;
@@ -1184,9 +1236,9 @@ impl Ui {
         let r = keep_inside(r, area, self.window_min(window), collapsed);
         if let Some(w) = self.window_data_mut(window) {
             w.rect = r;
-            w.shown = r;
         }
-        self.events.push_back(UiEvent::Changed(window));
+        self.sync_windows();
+        self.events.push(UiEvent::Changed(window));
         true
     }
 
@@ -1201,8 +1253,8 @@ impl Ui {
         if let Some(m) = self.windows.moving.take() {
             if let Some(w) = self.window_data_mut(m.window) {
                 w.rect = m.from;
-                w.shown = m.from;
             }
+            self.sync_windows();
             return true;
         }
         let Some(window) = self
@@ -1225,7 +1277,7 @@ impl Ui {
             w.open = false;
         }
         self.window_hidden(window);
-        self.events.push_back(UiEvent::Closed(window));
+        self.events.push(UiEvent::Closed(window));
         if had_focus {
             let parent = self.parent(window);
             let next = self
@@ -1249,15 +1301,15 @@ impl Ui {
         if self.windows.list.is_empty() {
             return;
         }
-        let mut pressed = std::mem::take(&mut self.windows.scratch);
+        let mut pressed = std::mem::take(&mut self.windows.quiet().scratch);
         pressed.clear();
         let windows = &self.windows.list;
-        self.events.retain(|e| match e {
-            UiEvent::Clicked(id) if windows.iter().any(|w| w.close == Some(*id) || w.collapse == Some(*id)) => {
-                pressed.push(*id);
-                false
+        self.events.rewrite(|e| match e {
+            UiEvent::Clicked(id) if windows.iter().any(|w| w.close == Some(id) || w.collapse == Some(id)) => {
+                pressed.push(id);
+                None
             }
-            _ => true,
+            _ => Some(e),
         });
         for &button in &pressed {
             let Some(w) = self
@@ -1274,11 +1326,11 @@ impl Ui {
             } else {
                 let collapsed = !w.collapsed;
                 self.set_window_collapsed(window, collapsed);
-                self.events.push_back(UiEvent::Changed(window));
+                self.events.push(UiEvent::Changed(window));
             }
         }
         let acted = !pressed.is_empty();
-        self.windows.scratch = pressed;
+        self.windows.quiet().scratch = pressed;
         if acted {
             // What the buttons did shows (and is hit) from now on.
             let viewport = self.viewport;
@@ -1287,7 +1339,9 @@ impl Ui {
         if let Some(focus) = self.focus
             && let Some(window) = self.window_of(focus).map(|w| w.id)
         {
-            if let Some(w) = self.window_data_mut(window) {
+            if self.window_data(window).is_some_and(|w| w.last_focus != Some(focus))
+                && let Some(w) = self.window_data_mut(window)
+            {
                 w.last_focus = Some(focus);
             }
             if self.widgets.focus_by_keys {
@@ -1322,12 +1376,13 @@ impl Ui {
             let (collapse, close, is_collapsed) = (w.collapse, w.close, w.collapsed);
             let rtl = self.window_rtl(w);
             let parent = self.parent(id);
-            let front = !self
-                .windows
-                .list
-                .iter()
-                .any(|o| o.id != id && o.open && o.key > w.key && self.parent(o.id) == parent);
-            self.windows.list[i].shown = shown;
+            let front = !self.windows.list.iter().any(|o| {
+                o.id != id
+                    && o.open
+                    && self.parent(o.id) == parent
+                    && (o.key > w.key || (o.key == w.key && self.window_rank(o) > self.window_rank(w)))
+            });
+            self.windows.quiet().list[i].shown = shown;
             self.restyle_window(id, |s| window_style(s, shown, open));
             let display = if is_collapsed { Display::None } else { Display::Flex };
             self.restyle_window(content, |s| s.display = display);
@@ -1336,24 +1391,21 @@ impl Ui {
             } else {
                 FlexDirection::Row
             };
-            self.restyle_window(bar_id, |s| s.flex_direction = direction);
+            self.restyle_window(bar_id, |s| {
+                s.flex_direction = direction;
+                s.direction = taffy::Direction::Ltr;
+            });
             // The front window's frame and title bar stand out.
             let (border, fill) = if front {
                 (theme.accent, theme.hover)
             } else {
                 (theme.hover, theme.control)
             };
-            if let Some(p) = self.paint_mut(id)
-                && (p.border != border || p.border_width < 1.0)
-            {
+            self.repaint(id, |p| {
                 p.border = border;
                 p.border_width = p.border_width.max(1.0);
-            }
-            if let Some(p) = self.paint_mut(bar_id)
-                && p.background != fill
-            {
-                p.background = fill;
-            }
+            });
+            self.repaint(bar_id, |p| p.background = fill);
             // The names assistive technology reads.
             let name = self.text(title).unwrap_or_default();
             if self.node(id).is_some_and(|n| n.access_name != name) {
@@ -1425,9 +1477,8 @@ impl Ui {
                 }),
                 None => view,
             };
-            let w = &mut self.windows.list[i];
-            if (w.area - area).abs().max_element() > 0.01 {
-                w.area = area;
+            if (self.windows.list[i].area - area).abs().max_element() > 0.01 {
+                self.windows.list[i].area = area;
                 changed = true;
             }
         }

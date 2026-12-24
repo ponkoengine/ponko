@@ -10,7 +10,7 @@ const JAPANESE: &str = "fonts/NotoSansJP-Subset.otf";
 
 #[test]
 fn a_fallback_chain_draws_what_the_font_lacks() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let jp = ctx.gfx.load_font(JAPANESE);
         let boxes = ctx.gfx.measure_text("日本語", 20.0).x;
         ctx.gfx.set_font_fallbacks(Font::DEFAULT, &[jp]);
@@ -29,7 +29,7 @@ fn a_fallback_chain_draws_what_the_font_lacks() {
 
 #[test]
 fn the_shaping_mode_is_kept_and_leaves_ascii_widths_close() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         assert_eq!(ctx.gfx.text_shaping(), TextShaping::Auto);
         let fast = ctx.gfx.measure_text("Wave 12: Office", 24.0).x;
         ctx.gfx.set_text_shaping(TextShaping::Always);
@@ -47,7 +47,7 @@ fn the_shaping_mode_is_kept_and_leaves_ascii_widths_close() {
 #[cfg(feature = "text-shaping")]
 #[test]
 fn arabic_through_a_fallback_is_shaped_narrower_than_its_isolated_letters() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let arabic = ctx.gfx.load_font(ARABIC);
         ctx.gfx.set_font_fallbacks(Font::DEFAULT, &[arabic]);
         let joined = ctx.gfx.measure_text("مرحبا بالعالم", 24.0).x;
@@ -59,7 +59,7 @@ fn arabic_through_a_fallback_is_shaped_narrower_than_its_isolated_letters() {
 
 #[test]
 fn system_fonts_report_why_they_are_missing() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let missing = ctx.gfx.try_load_system_font("No Such Family 409");
         let can_search = ctx.gfx.set_system_font_fallback(false);
         if cfg!(all(feature = "system-fonts", not(target_arch = "wasm32"))) {

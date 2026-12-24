@@ -38,7 +38,7 @@ fn record(scenario: InputScenario, ticks: u64) -> Vec<Seen> {
             });
         })
         .input_scenario(scenario)
-        .run_headless(ticks, jump_bindings);
+        .run_headless_with(ticks, jump_bindings);
     Rc::try_unwrap(seen).unwrap().into_inner()
 }
 
@@ -128,7 +128,7 @@ fn play(scenario: InputScenario) -> Body {
         .seed(7)
         .sim_system(jump_and_fall)
         .input_scenario(scenario)
-        .run_headless(120, |ctx| {
+        .run_headless_with(120, |ctx| {
             jump_bindings(ctx);
             ctx.world.spawn((Body {
                 y: 0.0,
@@ -176,7 +176,7 @@ fn run_jump_game(scenario: InputScenario) -> (World, ScenarioReport) {
         .seed(7)
         .sim_system(jump_and_fall)
         .sim_system(count_jumps)
-        .run_headless_scenario(scenario, |ctx| {
+        .run_headless_scenario_with(scenario, |ctx| {
             jump_bindings(ctx);
             ctx.world.reflect_resource::<Progress>();
             ctx.world.insert_resource(Progress { jumps: 0 });
@@ -278,7 +278,7 @@ fn held_trace(scenario: InputScenario, ticks: u64, cancel_at: Option<u64>) -> (V
             }
             log.borrow_mut().push(ctx.input.key_down(Key::Space));
         });
-        let world = game.input_scenario(scenario).run_headless(ticks, |_| {});
+        let world = game.input_scenario(scenario).run_headless(ticks);
         let report = world.get_resource::<ScenarioReport>().cloned().unwrap();
         (world, report)
     };
@@ -343,7 +343,7 @@ fn a_replaced_scenario_releases_what_the_old_one_held() {
                 .at(0, InputEvent::Key(Key::Space, true))
                 .duration(10),
         )
-        .run_headless(6, |_| {});
+        .run_headless(6);
     assert_eq!(*trace.borrow(), [true, true, false, false, false, false]);
     let report = world.resource::<ScenarioReport>();
     assert_eq!(
@@ -484,7 +484,7 @@ fn started_on_tick_3(scenario: InputScenario, ticks: u64) -> (Vec<Seen>, Scenari
                 released: ctx.input.action_released("jump"),
             });
         })
-        .run_headless(ticks, jump_bindings);
+        .run_headless_with(ticks, jump_bindings);
     let report = world.resource::<ScenarioReport>().clone();
     (Rc::try_unwrap(seen).unwrap().into_inner(), report)
 }
@@ -579,7 +579,7 @@ fn mouse_move_and_wheel_steps_place_the_pointer_and_turn_the_wheel_for_one_tick(
     Game::new("pointer", 640, 480)
         .sim_system(move |ctx: &mut Ctx| log.borrow_mut().push((ctx.input.mouse_pos(), ctx.input.mouse_wheel())))
         .input_scenario(scenario)
-        .run_headless(4, |_| {});
+        .run_headless(4);
     let seen = seen.borrow();
     assert_eq!(seen[0], (Vec2::ZERO, Vec2::ZERO), "the pointer starts at the corner");
     assert_eq!(seen[1], (vec2(320.0, 240.0), Vec2::ZERO));

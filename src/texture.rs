@@ -15,74 +15,132 @@
 
 #![deny(missing_docs)]
 
+use std::collections::HashMap;
+
 use glam::Vec2;
 
+use crate::camera::Rect;
 use crate::color::Color;
 
-/// A handle to an image, with its width and height in pixels. Copies refer
-/// to the same image, so freeing it invalidates every copy.
-///
-/// Get one from [`Graphics::load_texture`](crate::gfx::Graphics::load_texture) or
-/// [`Graphics::create_texture`](crate::gfx::Graphics::create_texture).
-///
-/// ```
-/// use ponko::prelude::*;
-///
-/// Game::new("Textures", 1, 1).run_headless(0, |ctx| {
-///     let stripe = ctx.gfx.create_texture(2, 1, &[255; 8]);
-///     assert_eq!(stripe.size(), vec2(2.0, 1.0));
-/// });
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[repr(C)] // shared with C/C++ (`PonkoTexture`)
-pub struct Texture {
-    pub(crate) id: u32,
-    width: u32,
-    height: u32,
+pub use ponko_base::texture::Texture;
+
+/// The textures whose image got another size after they were made (a file
+/// edited while the game runs), with the size it has now. The handles the
+/// game holds keep the size they were made with, so whatever turns pixels of
+/// a texture into places in it asks here first.
+#[derive(Debug, Default)]
+pub(crate) struct Resized {
+    now: HashMap<u32, Texture>,
+    /// What is said of the images that something is said of.
+    looks: HashMap<u32, Look>,
+    changes: u64,
 }
 
-impl Texture {
-    pub(crate) const fn new(id: u32, width: u32, height: u32) -> Self {
-        Self { id, width, height }
+/// How a sprite of an image is drawn where the sprite says nothing else
+/// (`import.json`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Look {
+    /// The size of one of its pixels, in world units.
+    pub scale: f32,
+    /// The point it hangs from, for a sprite that has its own in the middle.
+    pub pivot: Option<Vec2>,
+    /// How much of each side isn't stretched, in pixels.
+    pub corners: f32,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            scale: 1.0,
+            pivot: None,
+            corners: 0.0,
+        }
+    }
+}
+
+impl Resized {
+    /// `texture` with its size now, if it changed since a handle was made.
+    #[inline]
+    pub(crate) fn get(&self, texture: Texture) -> Option<Texture> {
+        if self.now.is_empty() {
+            return None; // nearly every game, every frame
+        }
+        self.now.get(&texture.id).copied()
     }
 
-    /// Width in pixels.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(tex: Texture) {
-    /// let w = tex.width();
-    /// # }
-    /// ```
-    #[must_use]
-    pub fn width(&self) -> u32 {
-        self.width
+    /// `texture` with the size it has now.
+    #[inline]
+    pub(crate) fn now(&self, texture: Texture) -> Texture {
+        self.get(texture).unwrap_or(texture)
     }
 
-    /// Height in pixels.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(tex: Texture) {
-    /// let h = tex.height();
-    /// # }
-    /// ```
-    #[must_use]
-    pub fn height(&self) -> u32 {
-        self.height
+    /// The size `region` of `texture` is drawn at, in world units: the region's,
+    /// less what the image no longer has, or without one the image's now.
+    pub(crate) fn drawn_size(&self, texture: Texture, region: Option<Rect>) -> Vec2 {
+        let pixels = match (region, self.get(texture)) {
+            (None, now) => now.unwrap_or(texture).size(),
+            (Some(r), None) => r.size(),
+            (Some(r), Some(now)) => inside(r, now).size(),
+        };
+        pixels * self.look(texture).scale
     }
 
-    /// Size in pixels as a vector.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(tex: Texture) {
-    /// let half = tex.size() / 2.0;
-    /// # }
-    /// ```
-    #[must_use]
-    pub fn size(&self) -> Vec2 {
-        Vec2::new(self.width as f32, self.height as f32)
+    /// What is said of `texture`'s image.
+    #[inline]
+    pub(crate) fn look(&self, texture: Texture) -> Look {
+        if self.looks.is_empty() {
+            return Look::default();
+        }
+        self.looks.get(&texture.id).copied().unwrap_or_default()
+    }
+
+    /// The point a sprite of `texture` hangs from whose own is `pivot`: the
+    /// middle, which it has unless something else is said, is the image's.
+    #[inline]
+    pub(crate) fn pivot(&self, texture: Texture, pivot: Vec2) -> Vec2 {
+        match self.look(texture).pivot {
+            Some(own) if pivot == Vec2::splat(0.5) => own,
+            _ => pivot,
+        }
+    }
+
+    /// Notes what is said of texture `id`'s image.
+    pub(crate) fn set_look(&mut self, id: u32, look: Look) {
+        let was = if look == Look::default() {
+            self.looks.remove(&id)
+        } else {
+            self.looks.insert(id, look)
+        };
+        if was.unwrap_or_default() != look {
+            self.changes += 1;
+        }
+    }
+
+    /// Notes the size `texture` has from now on.
+    pub(crate) fn set(&mut self, texture: Texture) {
+        self.now.insert(texture.id, texture);
+        self.changes += 1;
+    }
+
+    /// Texture `id` was freed.
+    pub(crate) fn forget(&mut self, id: u32) {
+        self.now.remove(&id);
+        self.looks.remove(&id);
+    }
+
+    /// Goes up with every size that changed.
+    pub(crate) fn changes(&self) -> u64 {
+        self.changes
+    }
+}
+
+/// The part of `region` that is inside `texture`; empty, at its edge, for
+/// one that is all outside.
+pub(crate) fn inside(region: Rect, texture: Texture) -> Rect {
+    let size = texture.size();
+    Rect {
+        min: region.min.min(size),
+        max: region.max.min(size),
     }
 }
 
@@ -92,7 +150,7 @@ impl Texture {
 /// ```
 /// # use ponko::prelude::*;
 /// assert_eq!(TextureFilter::default(), TextureFilter::Linear);
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let tiles = ctx.gfx.create_texture(1, 1, &[255; 4]);
 ///     ctx.gfx.set_texture_filter(tiles, TextureFilter::Nearest); // crisp pixel art
 /// });
@@ -102,7 +160,9 @@ pub enum TextureFilter {
     /// Smooth blending between pixels (default): photos, painted art.
     #[default]
     Linear,
-    /// Hard pixel edges: pixel art and tiles (no seams between tiles).
+    /// Hard pixel edges: pixel art. Neither filter takes color from the
+    /// neighboring frames of a sheet, so sheets need no border between
+    /// frames.
     Nearest,
 }
 
@@ -136,7 +196,6 @@ use crate::draw_space::DrawSpace;
 /// draw call, so alternating blend modes or materials between sprites ends a
 /// batch and costs another draw call; rotation, scale, tint and pivot are free.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct DrawParams {
     /// Size multiplier. Negative values flip the sprite. Default `(1, 1)`.
     pub scale: Vec2,
@@ -145,7 +204,9 @@ pub struct DrawParams {
     /// Tint multiplied with the texture. Default white (no tint).
     pub color: Color,
     /// Draw order: higher `z` is drawn on top. Sprites with equal `z` are
-    /// drawn in the order you call `draw`. Default `0`.
+    /// drawn in the order you call `draw`, or by where they stand
+    /// ([`Graphics::set_y_sort`](crate::gfx::Graphics::set_y_sort)). Default
+    /// `0`.
     pub z: f32,
     /// Which point of the sprite sits at the draw position and is rotated
     /// around: `(0, 0)` top-left, `(0.5, 0.5)` center (default), `(1, 1)` bottom-right.

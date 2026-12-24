@@ -1,0 +1,13 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform3D": {"position": [0.0, 0.0, 0.0]},
+      "Surface": {"name": "stone"},
+      "Model": {"mesh": "models/floor_tile_large.glb"},
+      "RigidBody3D": {"kind": "Fixed"},
+      "Collider3D": {"shape": {"Cuboid": {"size": [4, 0.2, 4]}}, "offset": [0, -0.1, 0]}
+    } }
+  ]
+}

@@ -63,7 +63,7 @@ fn a_compressed_entry_claiming_a_gigabyte_reserves_only_what_it_can_inflate_to()
     let pack = PackSource::from_bytes("damaged", pack).unwrap();
     LARGEST.store(0, Ordering::Relaxed);
     let err = pack.read("big.bin").unwrap_err();
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData, "{err}");
+    assert_eq!(err.kind(), ponko::error::ErrorKind::Decode, "{err}");
     let largest = LARGEST.load(Ordering::Relaxed);
     // The decoder's own buffers are tens of kilobytes; the index claims 1 GiB.
     assert!(largest < 1 << 20, "reserved {largest} bytes for 16 stored bytes");
@@ -108,7 +108,7 @@ fn an_entry_inflating_past_the_cap_never_holds_more_than_the_cap() {
         let pack = PackSource::from_bytes_with_limits("bomb", deflate_pack(&stored, declared), limits).unwrap();
         LARGEST.store(0, Ordering::Relaxed);
         let err = pack.read("bomb.bin").unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData, "{err}");
+        assert_eq!(err.kind(), ponko::error::ErrorKind::Decode, "{err}");
         let largest = LARGEST.load(Ordering::Relaxed);
         // The cap, plus a doubled buffer and the decoder's own tens of kilobytes: nowhere near 64 MiB.
         assert!(

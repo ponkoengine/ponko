@@ -63,13 +63,22 @@ fn load_crate(files: &[(&str, &[u8])], gpu: GpuFormats) -> (Loaded, Vec<String>)
         },
         &|_| false,
         gpu,
+        &Default::default(),
     )
     .unwrap();
     (loaded, reads)
 }
 
 fn load(name: &str, bytes: &[u8], gpu: GpuFormats) -> Loaded {
-    gltf::load_for(name, bytes, &mut |f| Err(format!("no {f}")), &|_| false, gpu).unwrap()
+    gltf::load_for(
+        name,
+        bytes,
+        &mut |f| Err(format!("no {f}")),
+        &|_| false,
+        gpu,
+        &Default::default(),
+    )
+    .unwrap()
 }
 
 /// Uploads every image of `loaded` as the renderer does (blocks as they
@@ -81,7 +90,7 @@ fn video_memory(gpu: &TestGpu, loaded: &Loaded) -> u64 {
     let mut tally = MemoryTally::default();
     for (image, blocks) in loaded.images.iter().zip(&loaded.blocks) {
         let texture = match blocks {
-            Some(blocks) => super::blocks::upload(&gpu.device, &gpu.queue, "model texture", &[blocks]),
+            Some(blocks) => super::blocks::upload(&gpu.device, &gpu.queue, "model texture", &[blocks], true),
             None => {
                 let (width, height, rgba) = image;
                 let size = wgpu::Extent3d {
@@ -290,6 +299,7 @@ fn an_uncooked_models_cooked_image_files_stay_blocks_with_the_occlusion_merged()
         },
         &|_| false,
         formats,
+        &Default::default(),
     )
     .unwrap();
     assert!(

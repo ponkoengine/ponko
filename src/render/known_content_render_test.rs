@@ -37,11 +37,14 @@ impl crate::assets::AssetSource for Folder {
         "known-content"
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, crate::error::Error> {
         if name.split(['/', '\\']).any(|part| part == "..") {
-            return Err(std::io::ErrorKind::NotFound.into());
+            return Err(crate::error::Error::new(
+                crate::error::ErrorKind::NotFound,
+                format!("no {name:?}"),
+            ));
         }
-        std::fs::read(self.0.join(name))
+        Ok(std::fs::read(self.0.join(name))?)
     }
 }
 
@@ -1053,7 +1056,7 @@ const FRAMES: usize = 60;
 
 /// Load time, memory, GPU memory and the GPU time of each pass of the two
 /// scenes, at each size and quality preset. Run explicitly, in release:
-/// `cargo test --release --lib --features 3d,compressed-textures known_scenes_benchmark -- --ignored --nocapture`
+/// `cargo test --release --lib --features gpu-tests,compressed-textures known_scenes_benchmark -- --ignored --nocapture`
 #[test]
 #[ignore = "a measurement: run in release on purpose"]
 fn known_scenes_benchmark() {

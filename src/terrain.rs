@@ -15,7 +15,9 @@
 #[cfg(feature = "physics3d")]
 pub use crate::three::LargeTerrainColliders;
 pub use crate::three::{
-    FarTerrain, Heightfield, LARGE_TERRAIN_MAX_LEVELS, LargeTerrain, LargeTerrainDesc, LargeTerrainStats,
-    LargeTerrainTile, TerrainFile, TerrainHeightMapDesc, TerrainHit, TerrainMaterialDesc, TerrainRegion, TerrainSample,
-    TerrainTile, TerrainTileData, TextureArray, TextureKind,
+    FarTerrain, Grass, GrassField, GrassPoint, GridRect, Heightfield, LARGE_TERRAIN_MAX_LEVELS, LargeTerrain,
+    LargeTerrainDesc, LargeTerrainStats, LargeTerrainTile, Parts, PushesGrass, ScatterFile, ScatterId, ScatterItem,
+    ScatterMap, ScatterPiece, ScatterPlaced, ScatterRules, TerrainFile, TerrainHeightMapDesc, TerrainHit, TerrainLayer,
+    TerrainMap, TerrainMaterialDesc, TerrainPatch, TerrainRegion, TerrainRule, TerrainSample, TerrainTile,
+    TerrainTileData, TextureArray, TextureKind,
 };

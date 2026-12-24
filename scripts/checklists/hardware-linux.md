@@ -66,8 +66,8 @@ Record their results on that sheet.
 
 ## E1. Editor: file pickers
 
-- **Run:** `ponko editor --example editor` (run from the repository): **Open** and **Save as**.
-- **Look for:** The system picker opens in the document's folder with the name filled in for a save; a file outside `assets/` is refused; cancelling changes nothing. Linux: try with the desktop portal and again with Zenity.
+- **Run:** `ponko new testgame`, `ponko editor testgame`: then open another project folder from the editor.
+- **Look for:** The system folder picker opens in front of the editor; cancelling changes nothing. Linux: try with the desktop portal and again with Zenity.
 - **Record:** date ______ · hardware ______ · result ______ · issue # if it failed ______
 
 
@@ -80,8 +80,8 @@ Record their results on that sheet.
 
 ## E3. Editor: the manual list
 
-- **Run:** `ponko editor --example editor`, then `ponko editor --last`: title bar, close dialog, gizmo feel, menus, drag hover, external reload (change the file in another program), shortcuts (⌘ on macOS), sound preview aloud, real mouse drag, rebinding, HiDPI, where `editor.json` is written, the 3D camera centring.
-- **Look for:** Each item behaves as the editor chapter says (book/src/editor.md). Note the ones that do not.
+- **Run:** `ponko editor testgame`: title bar, the question about unsaved changes on closing, moving, turning and scaling with the mouse, menus, a level changed by another program while it is open, shortcuts (⌘ on macOS), HiDPI, sound preview aloud.
+- **Look for:** Each item behaves as the editor chapter says (book/src/new-editor.md). Note the ones that do not.
 - **Record:** date ______ · hardware ______ · result ______ · issue # if it failed ______
 
 
@@ -122,7 +122,7 @@ Record their results on that sheet.
 
 ## G1. GPU timing on this backend
 
-- **Run:** `WGPU_BACKEND=<backend> cargo test -p ponko --lib --features 3d a_compute_pass_with_real_work_gets_a_time_within_the_frame -- --nocapture`, once for each backend you have (`vulkan`, `dx12` on Windows, `gl`, `metal` on macOS).
+- **Run:** `WGPU_BACKEND=<backend> cargo test -p ponko --lib --features gpu-tests a_compute_pass_with_real_work_gets_a_time_within_the_frame -- --nocapture`, once for each backend you have (`vulkan`, `dx12` on Windows, `gl`, `metal` on macOS).
 - **Look for:** It passes and prints the adapter. A skip because there are no timestamp queries is recorded as a skip, not a pass.
 - **Record:** date ______ · hardware ______ · result ______ · issue # if it failed ______
 
@@ -136,7 +136,7 @@ Record their results on that sheet.
 
 ## G3. Crowd, instance-cell and GI render tests
 
-- **Run:** `WGPU_BACKEND=<backend> cargo test -p ponko --lib --features 3d render_test -- --test-threads=4 --nocapture 2>&1 | tee render-<backend>.log`, then `python3 scripts/checklists/record_run.py render render-<backend>.log`.
+- **Run:** `WGPU_BACKEND=<backend> cargo test -p ponko --lib --features gpu-tests render_test -- --test-threads=4 --nocapture 2>&1 | tee render-<backend>.log`, then `python3 scripts/checklists/record_run.py render render-<backend>.log`.
 - **Look for:** The counts of ran, skipped (with the reasons) and failed. A failure needs an issue with the test name and the adapter.
 - **Record:** date ______ · hardware ______ · result ______ · issue # if it failed ______
 

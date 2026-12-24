@@ -28,10 +28,14 @@ pub(super) struct Measured {
 pub(super) struct LayoutKey {
     pub viewport: Vec2,
     pub safe_area: Option<crate::camera::Rect>,
+    pub picture: Option<crate::camera::Rect>,
     pub scale: f32,
     pub pixels: f32,
     pub external_fonts: bool,
     pub fonts: u64,
+    /// The least height of a control and the theme's spacing: what a
+    /// control's own size comes from.
+    pub control: [f32; 2],
 }
 
 /// The layouts so far ([`Ui::layout_passes`]) and what the last one was
@@ -40,10 +44,16 @@ pub(super) struct LayoutKey {
 pub(super) struct LayoutCache {
     pub key: Option<LayoutKey>,
     pub passes: u64,
+    /// How many times the nodes were placed.
+    pub placed: u64,
+    /// The names in rich text that every node was parsed with.
+    pub names: u64,
     /// Each node's text as measured, by slot. Kept while what it is
     /// measured from holds, so a label Taffy asks again (its row resized
     /// around it) is not measured again.
     pub sizes: Vec<TextSizes>,
+    /// What the window's edges covered, for what bleeds.
+    pub edges: [f32; 4],
 }
 
 /// How many ranges of widths a wrapped text keeps its height for: a row
@@ -78,6 +88,17 @@ impl TextSizes {
     /// Its narrowest width, measured with `measure` the first time.
     pub(super) fn min_content(&mut self, measure: impl FnOnce() -> f32) -> f32 {
         *self.min_content.get_or_insert_with(measure)
+    }
+
+    /// What it needs in a box `width` physical pixels wide, as far as it was
+    /// measured: a text that wraps goes on in the next line.
+    pub(super) fn needs(&self, wrap: bool, width: f32) -> Vec2 {
+        if !wrap {
+            return self.natural.unwrap_or_default();
+        }
+        let mut known = self.wrapped[..usize::from(self.len)].iter();
+        let height = known.find(|(room, _)| room.holds(width)).map_or(0.0, |w| w.1);
+        Vec2::new(0.0, height)
     }
 
     /// Its height wrapped at `width`, measured with `measure` (given the
@@ -165,6 +186,20 @@ impl Ui {
         self.layout_cache.passes
     }
 
+    /// What a layout in `viewport` is computed for now.
+    pub(super) fn layout_key(&self, viewport: Vec2) -> LayoutKey {
+        LayoutKey {
+            viewport,
+            safe_area: self.safe_area,
+            picture: self.picture,
+            scale: self.scale,
+            pixels: self.pixels,
+            external_fonts: self.external_fonts,
+            fonts: self.measure.revision(),
+            control: [self.control_height(), self.theme.spacing],
+        }
+    }
+
     /// Marks for Taffy the nodes whose text measures differently now, and
     /// every node when `key` differs from the last layout's. True if a
     /// shown root has something to lay out.
@@ -172,18 +207,25 @@ impl Ui {
         let all = self.layout_cache.key != Some(key);
         let sizes = &mut self.layout_cache.sizes;
         sizes.resize(self.nodes.len(), TextSizes::default());
-        for (slot, n) in self.nodes.iter_mut().enumerate() {
-            let Some(n) = n else {
-                sizes[slot] = TextSizes::default();
-                continue;
-            };
-            if n.measure_changed() | all {
+        // Only a node that was lent out can have another text or size.
+        let looked_at = if all { self.nodes.len() } else { self.nodes.lent().len() };
+        for i in 0..looked_at {
+            let slot = if all { i } else { self.nodes.lent()[i] };
+            if let Some(n) = self.nodes.quiet(slot)
+                && n.measure_changed() | all
+            {
                 let _ = self.tree.mark_dirty(n.layout);
                 sizes[slot] = TextSizes::default();
             }
         }
+        self.nodes.forget_lent();
         self.layout_cache.key = Some(key);
-        let roots = self.huds.iter().chain(self.screens.iter().map(|s| &s.root));
+        let over = self.toasts.root();
+        let roots = self
+            .huds
+            .iter()
+            .chain(self.screens.iter().map(|s| &s.root))
+            .chain(over.iter());
         let mut stale = false;
         for root in roots {
             if let Some(n) = self.node(*root) {

@@ -144,10 +144,9 @@ wasm-bindgen --target web --no-typescript --remove-name-section --remove-produce
 # Assets, and the list of them that the engine fetches before setup.
 if [ -d assets ]; then
   cp -R assets "$out/assets"
-  (cd "$out/assets" && find . -type f ! -name index.json ! -name '.*' | sed 's|^\./||' | sort |
-    python3 -c 'import json, sys; print(json.dumps([l.strip() for l in sys.stdin]))' > index.json)
+  python3 "$here/list-assets.py" "$out/assets"
 fi
 
-sed "s/{{TITLE}}/$name/" "$here/index.html" > "$out/index.html"
+sed -e "s/{{TITLE}}/$name/" -e "s/{{WASM_BYTES}}/$(($(wc -c < "$out/game_bg.wasm")))/" "$here/index.html" > "$out/index.html"
 rm -rf "$objects"
 echo "built $out ($(du -sh "$out" | cut -f1)); try it: python3 -m http.server -d $out 8000"

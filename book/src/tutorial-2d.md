@@ -38,19 +38,13 @@ cd crab_cove
 cargo run
 ```
 
-A window opens with an orange square you can move with the arrow keys.
-This tutorial needs Ponko 0.2. For the engine's `main` branch instead, make the project with
+A window opens with a square you can move with the arrow keys, and six
+coins to collect. This tutorial needs Ponko 0.2. For the engine's `main`
+branch instead, make the project with
 `ponko new crab_cove --git https://github.com/ponkoengine/ponko`.
 
-The crab falls and collides, so turn on 2D physics in `Cargo.toml`:
-
-```toml
-[dependencies]
-ponko = { version = "0.2", features = ["physics"] }
-```
-
-(With `--git`, keep the `git = ...` the template wrote and add the
-`features`.)
+The crab falls and collides. That is 2D physics, which the template has
+already turned on in `Cargo.toml`: `features = ["physics"]`.
 
 **The art.** Copy the folder
 [`assets/tutorial_2d`](../../assets/tutorial_2d)
@@ -68,24 +62,30 @@ for f in cove.tmx cove.tsx tiles.png crab.png coin.wav flag.wav; do
 done
 ```
 
-**Start from a clean `src/lib.rs`.** The template's square, its `Settings`
-and `assets/settings.json` aren't used here: delete `src/lib.rs`'s contents
-and `assets/settings.json`. Put this at the top of the empty `src/lib.rs`:
+**Start from a clean project.** The template's own game isn't used here.
+Delete its level, its numbers and the tests about its coins (step 6 writes
+new ones):
+
+```sh
+rm -r assets/levels assets/settings.json tests/game.rs
+```
+
+Coding agents read `AGENTS.md`: take the lines about the level and
+`settings.json` out of it too. Then empty `src/lib.rs` and put this at its top:
 
 ```rust
 {{#include ../../examples/tutorial_2d/game.rs:use_level}}
 ```
 
-The three lines are the whole import map of the game. `ponko::prelude`
+The two lines are the whole import map of the game. `ponko::prelude`
 holds what every game needs (`Game`, `Ctx`, `World`, the math types such as
 `Vec2`, keys and gamepads, the UI, ...); `ponko::d2` holds the 2D names: `Transform`, `Sprite`,
-`RigidBody` and `Collider`; the level types live in their topic module,
-`ponko::tilemap` (here `LevelObject`). The same lines are at the top of
+`Collider` and `Character`. The same lines are at the top of
 `examples/tutorial_2d/game.rs`.
 
 ## Step 1: sprites and a level
 
-The whole game is a function, `game() -> ConfiguredGame`. Here it is as it
+The whole game is a function, `game() -> Game`. Here it is as it
 will look at the end; for now, add it with only the first plugin,
 `.plugin(Level)`, and add each other line when you reach its step:
 
@@ -93,8 +93,16 @@ will look at the end; for now, add it with only the first plugin,
 {{#include ../../examples/tutorial_2d/game.rs:game}}
 ```
 
-Like the template's, it returns a `ConfiguredGame`, a game ready to
-`run()` (a `Game` whose setup is finished): `.configured()` says the plugins hold all of its setup. So
+Like the template's, it returns a `Game` ready to `run()`. Its title and the
+size of its window are in the [project file](project.md), your
+`assets/project.json` (write `ponko::project!()` for that one):
+
+```json
+{{#include ../../assets/tutorial_2d/project.json}}
+```
+
+Take out the `"start"` and `"physics"` lines that the template has there: the
+plugins load the level and set the gravity themselves. So
 `src/main.rs` stays as the template wrote it, calling `game().run()` (or
 `run_headless` without a window), and the tests in
 [step 6](#step-6-test-it) add their settings to the same `game()`.
@@ -109,21 +117,25 @@ What happens here:
 
 - **`ctx.spawn_level`** reads the Tiled map and spawns everything in it:
   each tile layer becomes a `TileMap` (drawn by the engine), each object an
-  entity with a `LevelObject` that keeps its class and properties. The
+  entity with a `LevelObject` that keeps its class and properties.
+  **`.level_class`** says once what the objects of a class become: here the
+  map's "Spawn" object gets a component of ours, so the code asks for a
+  `SpawnPoint` and not for a name. The console names the classes that have no
+  meaning yet; `Coin` and `Goal` get theirs in step 3. The
   tileset marks the grass, dirt and stone tiles with a `solid` property, so
   with physics on they also become fixed colliders, merged into a few
   rectangles. [Levels from Tiled and LDtk](tiles.md#levels-from-tiled-and-ldtk)
   has the whole list.
-- **The crab is a sprite** (`Sprite::new(texture)` at a `Transform`), and a
-  physics body: a dynamic `RigidBody` that gravity pulls down and a
-  `Collider` 12 by 10 pixels. `lock_rotation` keeps it upright
-  ([Physics](physics.md)). The body brings a `Velocity`, which the next
-  step sets: a component can require others, and a spawn without them gets
-  them ([Required components](ecs.md#required-components)).
+- **The crab is a sprite** (`Sprite::new(texture)` at a `Transform`) with a
+  `Collider` 12 by 10 pixels, and a `Character`: gravity pulls it down, it
+  lands on the ground, and the next step makes it walk and jump
+  ([A character that runs and jumps](physics.md#a-character-that-runs-and-jumps)).
 - **`.physics(vec2(0.0, 900.0))`** turns physics on with gravity in pixels
   per second squared. In 2D, y points down.
-- **The camera** shows the world at twice the size (`zoom`). A
-  `FollowCamera` resource is a camera rig: every frame the engine eases it
+- **`.pixel_art(480, 270)`** shows 480 by 270 pixels of the world, twice
+  their size in this window, sharp and all the same size however the player
+  resizes it ([Pixel art](camera-ui.md#pixel-art)).
+- **The camera**: a `FollowCamera` resource is a camera rig: every frame the engine eases it
   toward the entity with a `CameraTarget`, here the crab, and its `bounds`
   keep it from showing past the level's edges. No camera code
   ([Camera rigs](camera-ui.md#camera-rigs)).
@@ -146,7 +158,8 @@ bind keys and gamepad buttons to the names once
 ```
 
 `walk` is an axis from -1 to 1, fed by the arrow keys, A and D, and a
-gamepad's left stick. `jump` and `menu` are buttons. `actions!` makes `Act`,
+gamepad's left stick: a pair of keys is `[negative, positive]`, and several
+sources go in a tuple. `jump` and `menu` are buttons. `actions!` makes `Act`,
 a struct of ids looked up once, so a typo in a name is reported at startup
 instead of reading false forever.
 
@@ -159,10 +172,10 @@ The plugin installs the bindings and moves the crab:
 - `action_axis` is the axis now; `action_pressed` is true only in the frame
   the button went down, so holding Space jumps once.
 - `control` is a **frame system** (`.system`), so it sees every press, even
-  in a frame with no simulation tick. It only sets the velocity; the physics
-  step moves the crab.
-- The crab may jump when a short ray straight down (`ctx.physics.cast_ray`,
-  leaving out the crab itself) finds ground under its feet.
+  in a frame with no simulation tick. It only says how fast the crab walks and
+  that it wants to jump; the physics step moves it.
+- `crab.jump` works from the ground, and also a moment after the crab ran off
+  a ledge or before it lands, which feels fair.
 
 Add `.plugin(Controls)` to `game()` and `cargo run`: the crab walks, jumps,
 lands on the platforms and stops at the stone walls. The `menu` action is
@@ -178,18 +191,16 @@ when the crab touches one:
 {{#include ../../examples/tutorial_2d/game.rs:pickups}}
 ```
 
-- `make_sensors` runs before the physics step
-  (`.add(Phase::BeforePhysics, ...)`) and gives every `Coin` or `Goal`
-  object that has no collider yet a sensor. A collider without a body
-  brings a fixed `RigidBody` (it requires one). Because it looks
-  for objects without one, it also covers a level that was just spawned
-  again.
-- The physics step sends a **`CollisionStarted` event** when two colliders
-  start touching ([Collisions](physics.md#collisions)). `touch` runs after
-  the step (`sim_system`), reads the new events, and keeps the ones between
-  the crab and a sensor.
+- `.level_class("Coin", ...)` gives every object of class `Coin` in the map
+  our `Coin` component and a sensor, each time a level spawns, and again when
+  you save the map while the game runs. A collider without a body brings a
+  fixed `RigidBody` (it requires one).
+  [What a class becomes](tiles.md#what-a-class-becomes) has the rest.
+- `touch` runs after the physics step (`sim_system`) and asks which coins the
+  crab began to touch: `ctx.touched_by::<Coin>(crab)`
+  ([Collisions](physics.md#collisions)).
 - A coin is despawned and counted, and `ctx.audio.play` plays its sound,
-  loaded once at startup with `ctx.audio.load` ([Sound](audio.md)).
+  loaded once at startup with `ctx.audio.load_sound` ([Sound](audio.md)).
 - The flag sends a `LevelDone` event of our own
   ([Events](events.md)): nothing here needs to know who reacts to it. Steps
   4 and 5 do. Then the level starts over.
@@ -245,7 +256,7 @@ and the plugin:
 {{#include ../../examples/tutorial_2d/game.rs:saves}}
 ```
 
-- `app_id` names the game's folder (`crab-cove`); pick it once and keep it.
+- The project's `"id"` names the folder of the saves; pick it once and keep it.
 - `ctx.storage.read_json` reads the file at startup. A missing file is a
   first run, so the default (zero) is right; `unwrap_or_default` treats a
   damaged file the same way. [Saves and settings](storage.md#reading-and-writing)
@@ -265,7 +276,7 @@ it testable in plain `cargo test` ([Headless runs and testing](headless.md)).
 `headless_frames(true)` runs frame systems and the UI as well, and an
 [input scenario](actions.md#input-scenarios) presses keys and clicks buttons
 on given ticks. Both are set on `game()` itself, which stays as it is, and
-`run_headless_scenario` runs it with them. Replace `tests/game.rs` with
+`run_headless_scenario` runs it with them. Make a new `tests/game.rs` with
 tests like these; it starts with `use crab_cove::*;` and:
 
 ```rust
@@ -300,17 +311,8 @@ in
 
 ## Step 7: package it, and put it on the web
 
-`Cargo.toml`'s `[package.metadata.ponko]` table says what players get. Give
-the game its name and an id:
-
-```toml
-[package.metadata.ponko]
-name = "Crab Cove"
-id = "com.example.crab-cove"   # a reverse-DNS id you own
-assets = ["assets"]
-```
-
-Then:
+The title and the `"id"` in `assets/project.json` name the app players get. An
+app id is a reverse-DNS name you own, such as `com.example.crab-cove`. Then:
 
 ```sh
 ponko package
@@ -343,7 +345,7 @@ Pages).
 - More levels: make another map in Tiled and spawn it when the flag is
   reached; `LevelOptions` can turn objects into [prefabs](scenes.md).
 - Animation: a [sprite sheet](tiles.md#sprite-sheets) for the crab's walk.
-- A settings screen with volume and key rebinding: the reference game
-  [Coin Dash](packaging.md#ui-scaling-rebinding-and-navigation) has one.
+- A settings screen with volume, language and keys: the engine has one, see
+  [Options page](options-page.md).
 - A bigger platformer, start to finish: [Ember Hop](ember-hop.md).
 - [Tutorial: a first 3D game](tutorial-3d.md) builds a 3D game the same way.

@@ -28,7 +28,7 @@
 //! The quality test is part of the suite. The cost is an ignored test, run
 //! explicitly, which times each method with the engine's GPU pass timer
 //! (`timer.rs`):
-//! `cargo test --lib --features 3d oit_gpu_cost_benchmark -- --ignored --nocapture`;
+//! `cargo test --lib --features gpu-tests oit_gpu_cost_benchmark -- --ignored --nocapture`;
 //! the CPU cost of ordering a model's own triangles every frame is
 //! `triangle_order_cpu_cost_benchmark` (in release).
 //! `PONKO_OIT_RESULTS=<dir>` saves every image the quality test compares
@@ -1615,7 +1615,7 @@ fn card_clusters(models: usize, pairs: usize) -> Scene {
 /// model's triangles by centroid, and walking each model's BSP tree (and
 /// building the trees once, with how many triangles splitting made).
 /// Ignored: run explicitly, in release:
-/// `cargo test --release --lib --features 3d triangle_order_cpu_cost_benchmark -- --ignored --nocapture`.
+/// `cargo test --release --lib --features gpu-tests triangle_order_cpu_cost_benchmark -- --ignored --nocapture`.
 #[test]
 #[ignore = "benchmark: run explicitly in release"]
 fn triangle_order_cpu_cost_benchmark() {

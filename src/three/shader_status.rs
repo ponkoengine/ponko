@@ -1,14 +1,10 @@
-//! The 3D side of shader status: stand-ins for effects and compute passes,
-//! and GPU rejections that arrive after a shader was put in use.
+//! What `src/three/shader_status.rs` in `crates/ponko_render` leaves to the engine.
 
 use crate::gfx::Graphics;
 #[cfg(feature = "window")]
 use crate::render::{ShaderDiagnostic, ShaderOutcome};
-
-/// What a screen effect that can't be built draws instead: the frame as it is.
-pub(crate) const EFFECT_STAND_IN: &str = "fn effect(p: Pixel) -> vec3<f32> { return p.color; }";
-/// The compute pass a file that doesn't compile gets (it is skipped).
-pub(crate) const COMPUTE_STAND_IN: &str = "fn compute(c: Cell) -> vec4<f32> { return c.value; }";
+#[allow(unused_imports)]
+pub use ponko_render::three::shader_status::*;
 
 impl Graphics {
     /// Associate the diagnostic with a live owner. Different resources
@@ -45,7 +41,8 @@ impl Graphics {
         let mut late = Vec::new();
         renderer.poll_shader_checks(&mut late);
         for error in late {
-            eprintln!("ponko: {} (keeping the previous version)", error.diagnostic);
+            let path = error.diagnostic.shader.as_str();
+            ponko_base::say!(Error in path, "{} (keeping the previous version)", error.diagnostic);
             self.record_rejected(error.reload, error.superseded, *error.diagnostic);
         }
     }
@@ -99,7 +96,7 @@ mod tests {
 
     #[test]
     fn late_gpu_rejections_turn_compiles_into_failures_and_undo_the_reload_count() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             ctx.gfx.create_shader("new.wgsl", "");
             ctx.gfx.create_shader("reloaded.wgsl", "");
             ctx.gfx
@@ -122,7 +119,7 @@ mod tests {
 
     #[test]
     fn a_failed_reload_of_a_shader_that_never_compiled_stays_failed() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             assert!(ctx.gfx.try_create_shader("x.wgsl", "fn surface(").is_err());
             let again = ctx
                 .gfx
@@ -134,7 +131,7 @@ mod tests {
 
     #[test]
     fn a_rejected_reload_behind_a_compiler_failure_undoes_its_count_and_adds_its_error() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             ctx.gfx.create_shader("r.wgsl", "");
             // A reload put in use, waiting on the GPU; then an edit that doesn't compile.
             ctx.gfx
@@ -155,7 +152,7 @@ mod tests {
 
     #[test]
     fn a_superseded_rejection_only_undoes_its_reload_count() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             ctx.gfx.create_shader("s.wgsl", "");
             ctx.gfx
                 .record_shader("s.wgsl", ShaderKind::Material, true, Ok(()))

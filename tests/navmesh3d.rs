@@ -4,10 +4,10 @@
 use ponko::d3::Transform as Transform3D;
 #[allow(unused_imports)]
 #[cfg(feature = "navmesh")]
-use ponko::d3::{NavAgent as NavAgent3D, NavMesh as NavMesh3D, NavObstacle as NavObstacle3D};
+use ponko::d3::{NavAgent as NavAgent3D, NavAgentStatus, NavMesh as NavMesh3D, NavObstacle as NavObstacle3D};
 #[allow(unused_imports)]
 #[cfg(feature = "navmesh")]
-use ponko::nav::{NavBakeSettings, NavCrowdStats, NavSource};
+use ponko::nav::{NavBakeSettings, NavCrowdStats, NavPathError, NavSource};
 use ponko::prelude::*;
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
@@ -40,6 +40,86 @@ fn paths_around_a_solid_box() {
     assert!(path.iter().any(|p| p.z.abs() > 2.0), "{path:?}");
     assert!(path.len() >= 3);
 }
+/// The points of a grid around `center` that are ground at the height `y`.
+fn ground(nav: &NavMesh3D, center: Vec3, half: f32, y: f32) -> usize {
+    let steps = || (-4..=4).map(|i| i as f32 * half / 4.0);
+    let points = steps().flat_map(|x| steps().map(move |z| vec3(center.x + x, y, center.z + z)));
+    points
+        .filter(|&p| nav.sample_position(p, 0.2).is_some_and(|at| at.distance(p) < 0.15))
+        .count()
+}
+#[test]
+fn the_floor_inside_a_solid_shape_is_not_ground() {
+    let turned = |mesh: MeshData, y, size| {
+        let mut at =
+            Transform3D::at(vec3(0.0, y, 0.0)).rotated(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(0.3));
+        at.scale = size;
+        NavSource::from_mesh(&mesh, at)
+    };
+    for (what, solid, half) in [
+        ("a box", source(MeshData::cube(6.0), vec3(0.0, 3.0, 0.0)), 2.5),
+        ("a sunk box", source(MeshData::cube(6.0), vec3(0.0, 1.3, 0.0)), 2.5),
+        (
+            "a turned box",
+            turned(MeshData::cube(1.0), 2.0, vec3(8.0, 7.0, 9.0)),
+            2.5,
+        ),
+        (
+            "a mirrored box",
+            turned(MeshData::cube(1.0), 2.0, vec3(-8.0, 7.0, 9.0)),
+            2.5,
+        ),
+        ("a ball", source(MeshData::sphere(4.0, 24), vec3(0.0, 1.0, 0.0)), 2.3),
+        ("a tower", turned(MeshData::cube(1.0), 0.0, vec3(8.0, 90.0, 8.0)), 1.5),
+    ] {
+        for bake in [bake, carving_bake] {
+            let nav = bake(&[floor(), solid.clone()]);
+            assert_eq!(ground(&nav, Vec3::ZERO, half, 0.0), 0, "{what}");
+            assert_eq!(ground(&nav, vec3(8.5, 0.0, 8.5), 0.8, 0.0), 81, "around {what}");
+        }
+    }
+    // Its top is ground as ever.
+    let nav = bake(&[floor(), source(MeshData::cube(6.0), vec3(0.0, 3.0, 0.0))]);
+    assert_eq!(ground(&nav, Vec3::ZERO, 2.5, 6.0), 81);
+}
+#[test]
+fn halls_and_rooms_stay_open() {
+    let cube = source(MeshData::cube(6.0), vec3(0.0, 3.0, 0.0));
+    // Without the two walls across x: a way leads through.
+    let mut hall = cube.clone();
+    hall.triangles.retain(|[a, b, c]| (b - a).cross(c - a).x.abs() < 1e-3);
+    // Walls that face its inside.
+    let mut room = cube.clone();
+    room.triangles.iter_mut().for_each(|t| t.swap(1, 2));
+    // A door of a metre and a half in a wall.
+    let mut door = cube.clone();
+    door.triangles.retain(|t| t.iter().any(|p| p.x < 0.0));
+    for (low, high, left, right) in [(0.0, 2.2, -3.0, -0.75), (0.0, 2.2, 0.75, 3.0), (2.2, 6.0, -3.0, 3.0)] {
+        let [a, b, c, d] = [(low, right), (high, right), (high, left), (low, left)].map(|(y, z)| vec3(3.0, y, z));
+        door.triangles.extend([[d, c, b], [d, b, a]]);
+    }
+    for (what, open) in [("hall", hall), ("room", room), ("door", door)] {
+        let nav = bake(&[floor(), open]);
+        assert_eq!(ground(&nav, Vec3::ZERO, 2.0, 0.0), 81, "{what}");
+        let ways = nav.find_path(Vec3::ZERO, vec3(8.0, 0.0, 0.0));
+        assert_eq!(ways.is_ok_and(|way| way.len() == 2), what != "room", "{what}");
+    }
+}
+#[test]
+fn a_path_tells_no_way_there_from_a_search_that_gave_up() {
+    // Nothing leads to the second floor. On a small level the search knows;
+    // on one of 10,000 polygons it stops at 8192.
+    for (size, wanted) in [(20.0, NavPathError::NoRoute), (240.0, NavPathError::SearchLimit)] {
+        let island = vec3(size, 0.0, 0.0);
+        let sources = [
+            source(MeshData::plane(size), Vec3::ZERO),
+            source(MeshData::plane(size * 0.5), island),
+        ];
+        let settings = NavBakeSettings::default().with_tile_size(8).with_cell_size(0.3);
+        let nav = NavMesh3D::bake(&sources, settings).unwrap();
+        assert_eq!(nav.find_path(Vec3::ZERO, island), Err(wanted), "{size} m");
+    }
+}
 #[test]
 fn steep_slopes_are_not_walkable() {
     let mesh = MeshData::plane(12.0);
@@ -57,7 +137,7 @@ fn low_steps_connect_but_tall_steps_do_not() {
         let b = source(MeshData::plane(8.0), vec3(4.0, height, 0.0));
         let nav = bake(&[a, b]);
         assert_eq!(
-            nav.find_path(vec3(-3.0, 0.0, 0.0), vec3(3.0, height, 0.0)).is_some(),
+            nav.find_path(vec3(-3.0, 0.0, 0.0), vec3(3.0, height, 0.0)).is_ok(),
             connected
         );
     }
@@ -67,11 +147,11 @@ fn obstacles_block_and_removal_restores_paths() {
     let mut nav = bake(&[floor()]);
     let a = vec3(-7.0, 0.0, 0.0);
     let b = vec3(7.0, 0.0, 0.0);
-    assert!(nav.find_path(a, b).is_some());
-    nav.set_obstacles(&[NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.5, 2.0, 20.0))]);
-    assert!(nav.find_path(a, b).is_none());
+    assert!(nav.find_path(a, b).is_ok());
+    nav.set_obstacles(&[NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(1.0, 4.0, 40.0))]);
+    assert!(nav.find_path(a, b).is_err());
     nav.set_obstacles(&[]);
-    assert!(nav.find_path(a, b).is_some());
+    assert!(nav.find_path(a, b).is_ok());
 }
 // Built the pre-struct-update way on purpose: setting fields on a default
 // keeps compiling and working.
@@ -81,7 +161,7 @@ fn agent_reaches_destination_headless() {
     let mut world = Game::new("navigation", 1, 1)
         .fixed_hz(60)
         .sim_system(systems::step_navmesh3d)
-        .run_headless(360, |ctx| {
+        .run_headless_with(360, |ctx| {
             ctx.world.insert_resource(bake(&[floor()]));
             let mut agent = NavAgent3D::default();
             agent.destination = Some(vec3(5.0, 0.0, 0.0));
@@ -91,11 +171,37 @@ fn agent_reaches_destination_headless() {
     assert!(p.distance(vec3(5.0, 0.1, 0.0)) < 0.25, "{p:?}");
 }
 #[test]
+fn an_agent_takes_one_step_a_tick_whoever_runs_it() {
+    let walk = |game: Game| {
+        let mut world = game.fixed_hz(60).run_headless_with(60, |ctx| {
+            ctx.world.insert_resource(bake(&[floor()]));
+            let agent = NavAgent3D {
+                destination: Some(vec3(5.0, 0.0, 0.0)),
+                avoidance: false,
+                ..Default::default()
+            };
+            ctx.world.spawn((Transform3D::at(vec3(-5.0, 0.0, 0.0)), agent));
+        });
+        world.query::<&Transform3D>().iter().next().unwrap().position.x
+    };
+    let game = || Game::new("navigation", 1, 1);
+    let by_itself = walk(game());
+    assert!((-4.5..0.0).contains(&by_itself), "{by_itself}");
+    // Added where the game wants it, or called from a system of its own.
+    assert_eq!(walk(game().add(Phase::Input, systems::step_navmesh3d)), by_itself);
+    assert_eq!(
+        walk(game().sim_system(|ctx: &mut Ctx| systems::step_navmesh3d(ctx))),
+        by_itself
+    );
+    assert_eq!(walk(game().remove(Systems::STEP_NAVMESH3D)), -5.0);
+}
+#[test]
 fn struct_update_agent_keeps_named_settings_and_defaults_the_rest() {
     let agent = NavAgent3D {
         speed: 2.0,
         radius: 0.25,
         destination: Some(vec3(5.0, 0.0, 0.0)),
+        avoidance: false,
         ..Default::default()
     };
     let default = NavAgent3D::default();
@@ -103,7 +209,7 @@ fn struct_update_agent_keeps_named_settings_and_defaults_the_rest() {
     assert_eq!(agent.radius, 0.25);
     assert_eq!(agent.destination, Some(vec3(5.0, 0.0, 0.0)));
     assert_eq!(agent.acceleration, default.acceleration);
-    assert_eq!(agent.avoidance, default.avoidance);
+    assert!(!agent.avoidance && default.avoidance);
     assert_eq!(agent.avoidance_weight, default.avoidance_weight);
     assert_eq!(agent.neighbour_distance, default.neighbour_distance);
 
@@ -113,7 +219,7 @@ fn struct_update_agent_keeps_named_settings_and_defaults_the_rest() {
     let mut world = Game::new("navigation", 1, 1)
         .fixed_hz(60)
         .sim_system(systems::step_navmesh3d)
-        .run_headless(60, |ctx| {
+        .run_headless_with(60, |ctx| {
             ctx.world.insert_resource(bake(&[floor()]));
             ctx.world.spawn((Transform3D::at(start), agent));
         });
@@ -146,10 +252,11 @@ fn agent_built_from_a_walking_agent_plans_its_own_path() {
         .fixed_hz(60)
         .sim_system(copy_at_tick_30)
         .sim_system(systems::step_navmesh3d)
-        .run_headless(480, |ctx| {
+        .run_headless_with(480, |ctx| {
             ctx.world.insert_resource(bake(&[floor()]));
             let agent = NavAgent3D {
                 destination: Some(vec3(5.0, 0.0, -4.0)),
+                avoidance: false,
                 ..Default::default()
             };
             let walker = ctx.world.spawn((Transform3D::at(vec3(-5.0, 0.0, -4.0)), agent));
@@ -187,7 +294,8 @@ fn invalid_inputs_return_errors_or_no_position() {
     assert!(
         NavMesh3D::bake(
             &[NavSource {
-                triangles: vec![[Vec3::NAN; 3]]
+                triangles: vec![[Vec3::NAN; 3]],
+                ..Default::default()
             }],
             NavBakeSettings::default()
         )
@@ -195,7 +303,7 @@ fn invalid_inputs_return_errors_or_no_position() {
     );
     let nav = bake(&[floor()]);
     assert!(nav.sample_position(Vec3::ZERO, -1.0).is_none());
-    assert!(nav.find_path(Vec3::NAN, Vec3::ZERO).is_none());
+    assert!(nav.find_path(Vec3::NAN, Vec3::ZERO).is_err());
 }
 
 #[test]
@@ -222,11 +330,12 @@ fn agent_follows_detour_without_entering_solid_box() {
         .fixed_hz(60)
         .sim_system(systems::step_navmesh3d)
         .sim_system(check)
-        .run_headless(600, |ctx| {
+        .run_headless_with(600, |ctx| {
             ctx.world
                 .insert_resource(bake(&[floor(), source(MeshData::cube(4.0), vec3(0.0, 2.0, 0.0))]));
             let agent = NavAgent3D {
                 destination: Some(vec3(7.0, 0.0, 0.0)),
+                avoidance: false,
                 ..Default::default()
             };
             ctx.world.spawn((Transform3D::at(vec3(-7.0, 0.0, 0.0)), agent));
@@ -252,11 +361,12 @@ fn mesh_replacement_invalidates_an_existing_agent_path() {
         .fixed_hz(60)
         .sim_system(replace)
         .sim_system(systems::step_navmesh3d)
-        .run_headless(300, |ctx| {
+        .run_headless_with(300, |ctx| {
             ctx.world.insert_resource(Tick(0));
             ctx.world.insert_resource(bake(&[floor()]));
             let agent = NavAgent3D {
                 destination: Some(vec3(7.0, 0.0, 0.0)),
+                avoidance: false,
                 ..Default::default()
             };
             ctx.world.spawn((Transform3D::at(vec3(-7.0, 0.0, 0.0)), agent));
@@ -291,14 +401,15 @@ fn obstacle_components_stop_agents_then_removal_replans_deterministically() {
             .fixed_hz(60)
             .sim_system(update)
             .sim_system(systems::step_navmesh3d)
-            .run_headless(500, |ctx| {
+            .run_headless_with(500, |ctx| {
                 ctx.world.insert_resource(bake(&[floor()]));
                 let obstacle = ctx
                     .world
-                    .spawn((NavObstacle3D::new(vec3(30.0, 1.0, 0.0), vec3(0.5, 2.0, 20.0)),));
+                    .spawn((NavObstacle3D::cuboid(vec3(30.0, 1.0, 0.0), vec3(1.0, 4.0, 40.0)),));
                 ctx.world.insert_resource(State { tick: 0, obstacle });
                 let agent = NavAgent3D {
                     destination: Some(vec3(7.0, 0.0, 0.0)),
+                    avoidance: false,
                     ..Default::default()
                 };
                 ctx.world.spawn((Transform3D::at(vec3(-7.0, 0.0, 0.0)), agent));
@@ -318,7 +429,7 @@ fn agents_follow_steps_and_keep_their_floor_in_stacked_geometry() {
         let mut world = Game::new("navigation", 1, 1)
             .fixed_hz(60)
             .sim_system(systems::step_navmesh3d)
-            .run_headless(360, |ctx| {
+            .run_headless_with(360, |ctx| {
                 let sources = [
                     source(MeshData::plane(8.0), vec3(-4.0, level, 0.0)),
                     source(MeshData::plane(8.0), vec3(4.0, level + 0.2, 0.0)),
@@ -334,6 +445,87 @@ fn agents_follow_steps_and_keep_their_floor_in_stacked_geometry() {
             });
         let position = world.query::<&Transform3D>().iter().next().unwrap().position;
         assert!(position.distance(vec3(3.0, level + 0.2, 0.0)) < 0.25, "{position:?}");
+    }
+}
+
+/// Where an agent from `from` is and what it says after `ticks`, sent to
+/// `to(tick)` in every tick.
+fn chase(
+    nav: NavMesh3D,
+    from: Vec3,
+    agent: NavAgent3D,
+    ticks: u64,
+    to: impl Fn(u64) -> Vec3 + Send + Sync + 'static,
+) -> (Vec3, NavAgentStatus) {
+    let mut world = Game::new("chase", 1, 1)
+        .fixed_hz(60)
+        .sim_system(move |ctx: &mut Ctx| {
+            let to = to(ctx.time.sim_tick());
+            ctx.world
+                .query::<&mut NavAgent3D>()
+                .for_each(|a| a.destination = Some(to));
+        })
+        .run_headless_with(ticks, move |ctx| {
+            ctx.world.insert_resource(nav);
+            ctx.world.spawn((Transform3D::at(from), agent));
+        });
+    let mut agents = world.query::<(&Transform3D, &NavAgent3D)>();
+    let (t, a) = agents.iter().next().unwrap();
+    (t.position, a.status())
+}
+
+#[test]
+fn an_agent_goes_on_to_the_ground_below_a_target_that_jumps() {
+    for avoidance in [false, true] {
+        let agent = || NavAgent3D {
+            avoidance,
+            ..Default::default()
+        };
+        let from = vec3(-8.0, 0.0, 0.0);
+        let hop = |tick: u64| vec3(8.0, 1.27 * (tick as f32 * 0.2).sin().abs(), 0.0);
+        let (at, status) = chase(bake(&[floor()]), from, agent(), 120, hop);
+        assert!(at.x > -3.5, "avoidance {avoidance}: held up by the jumps, at {at}");
+        assert_eq!(status, NavAgentStatus::Moving);
+        // High above the ground, and an agent that starts above it.
+        let (at, status) = chase(bake(&[floor()]), from + Vec3::Y * 1.5, agent(), 600, |_| {
+            vec3(5.0, 30.0, 1.0)
+        });
+        assert!(at.distance(vec3(5.0, 0.0, 1.0)) < 0.3, "avoidance {avoidance}: {at}");
+        assert_eq!(status, NavAgentStatus::Arrived);
+        // On an upper floor, it is the floor of the target that counts.
+        let floors = [floor(), source(MeshData::plane(12.0), vec3(0.0, 4.0, 0.0))];
+        let (at, _) = chase(bake(&floors), vec3(-4.0, 4.0, 0.0), agent(), 400, |_| {
+            vec3(4.0, 5.5, 0.0)
+        });
+        assert!(at.distance(vec3(4.0, 4.0, 0.0)) < 0.4, "avoidance {avoidance}: {at}");
+    }
+}
+
+#[test]
+fn an_agent_goes_as_near_as_it_can_to_a_target_nothing_leads_to() {
+    // A table of 3 m that is in the bake, with a surface of its own on top.
+    let level = || bake(&[floor(), source(MeshData::cube(3.0), vec3(4.0, 0.0, 2.0))]);
+    let from = vec3(-8.0, 0.0, 2.0);
+    for avoidance in [false, true] {
+        let agent = NavAgent3D {
+            avoidance,
+            ..Default::default()
+        };
+        let table = |_| vec3(3.6, 1.5, 2.0);
+        let (at, status) = chase(level(), from, agent.clone(), 480, table);
+        assert_eq!(status, NavAgentStatus::AsNearAsPossible, "avoidance {avoidance}: {at}");
+        assert!(at.distance(vec3(2.1, 0.0, 2.0)) < 0.4, "avoidance {avoidance}: {at}");
+        // Beside the floor, 6 m out.
+        let (at, status) = chase(level(), from, agent.clone(), 600, |_| vec3(16.0, 0.0, -5.0));
+        assert_eq!(status, NavAgentStatus::AsNearAsPossible, "avoidance {avoidance}: {at}");
+        assert!(at.distance(vec3(9.6, 0.0, -5.0)) < 0.4, "avoidance {avoidance}: {at}");
+        let stays = NavAgent3D {
+            stay_if_unreachable: true,
+            ..agent
+        };
+        let (at, status) = chase(level(), from, stays, 120, table);
+        assert_eq!(status, NavAgentStatus::NoRoute);
+        assert!(at.distance(from) < 0.2, "avoidance {avoidance}: {at}");
     }
 }
 
@@ -368,7 +560,7 @@ fn crowd_head_on_corridor_passes_and_arrives_repeatably() {
             .fixed_hz(60)
             .sim_system(systems::step_navmesh3d)
             .sim_system(check_crowd)
-            .run_headless(600, |ctx| {
+            .run_headless_with(600, |ctx| {
                 let floor = NavSource::from_mesh(
                     &MeshData::plane(20.0),
                     Transform3D {
@@ -401,7 +593,7 @@ fn crowd_walks_around_a_stopped_agent() {
         .fixed_hz(60)
         .sim_system(systems::step_navmesh3d)
         .sim_system(check_crowd)
-        .run_headless(600, |ctx| {
+        .run_headless_with(600, |ctx| {
             ctx.world.insert_resource(bake(&[floor()]));
             ctx.world.spawn((Transform3D::default(), crowd_agent(None)));
             ctx.world.spawn((
@@ -420,7 +612,7 @@ fn fifty_agents_reach_a_shared_goal_region_without_overlaps() {
         .fixed_hz(60)
         .sim_system(systems::step_navmesh3d)
         .sim_system(check_crowd)
-        .run_headless(1800, |ctx| {
+        .run_headless_with(1800, |ctx| {
             ctx.world.insert_resource(bake(&[floor()]));
             for i in 0..50 {
                 let angle = i as f32 * std::f32::consts::TAU / 50.0;
@@ -442,7 +634,7 @@ fn walking_grid(n: usize) -> World {
     Game::new("crowd", 1, 1)
         .fixed_hz(60)
         .sim_system(systems::step_navmesh3d)
-        .run_headless(60, move |ctx| {
+        .run_headless_with(60, move |ctx| {
             ctx.world
                 .insert_resource(bake(&[source(MeshData::plane(20.0), Vec3::ZERO)]));
             for i in 0..n {
@@ -530,7 +722,7 @@ fn crowd_slots_survive_changes_without_reusing_another_agents_state() {
         .sim_system(edit)
         .sim_system(systems::step_navmesh3d)
         .sim_system(check_crowd)
-        .run_headless(600, |ctx| {
+        .run_headless_with(600, |ctx| {
             ctx.world.insert_resource(bake(&[floor()]));
             let moving = ctx.world.spawn((
                 Transform3D::at(vec3(-7.0, 0.0, 0.0)),
@@ -567,7 +759,7 @@ fn carving_cuts_edges_and_removal_restores_straight_path() {
     let mut nav = carving_bake(&[floor()]);
     let from = vec3(-7.0, 0.0, 0.0);
     let to = vec3(7.0, 0.0, 0.0);
-    let mut o = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.5, 1.0, 2.0));
+    let mut o = NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(1.0, 2.0, 4.0));
     o.carve = true;
     nav.set_obstacles(&[o]);
     assert!(nav.carving_pending());
@@ -592,7 +784,7 @@ fn carving_cuts_edges_and_removal_restores_straight_path() {
 #[test]
 fn carving_updates_received_while_pending_are_not_lost() {
     let mut nav = carving_bake(&[floor()]);
-    let mut o = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), Vec3::ONE);
+    let mut o = NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), Vec3::splat(2.0));
     o.carve = true;
     nav.set_obstacles(&[o]);
     nav.update_carving(1).unwrap();
@@ -608,7 +800,7 @@ fn crowd_reroutes_when_a_hole_is_carved_across_its_path() {
         let t = ctx.world.resource_mut::<Tick>();
         t.0 += 1;
         if t.0 == 30 {
-            let mut o = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.5, 1.0, 2.0));
+            let mut o = NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(1.0, 2.0, 4.0));
             o.carve = true;
             ctx.world.spawn((o,));
         }
@@ -619,7 +811,7 @@ fn crowd_reroutes_when_a_hole_is_carved_across_its_path() {
             .sim_system(drop_box)
             .sim_system(systems::step_navmesh3d)
             .sim_system(check_crowd)
-            .run_headless(600, |ctx| {
+            .run_headless_with(600, |ctx| {
                 ctx.world.insert_resource(Tick(0));
                 ctx.world.insert_resource(carving_bake(&[floor()]));
                 ctx.world.spawn((
@@ -654,7 +846,10 @@ fn hill() -> NavSource {
             triangles.push([c, b, d]);
         }
     }
-    NavSource { triangles }
+    NavSource {
+        triangles,
+        ..Default::default()
+    }
 }
 /// The largest gap between the mesh's surface and the hill at points around
 /// `center`, between `inner` and `outer` metres from it.
@@ -685,7 +880,7 @@ fn carve(mut o: NavObstacle3D) -> NavObstacle3D {
 #[test]
 fn carving_a_turned_box_cuts_the_box_not_its_bounds() {
     let mut nav = carving_bake(&[floor()]);
-    let mut o = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(3.0, 1.0, 0.3));
+    let mut o = NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(6.0, 2.0, 0.6));
     o.yaw = std::f32::consts::FRAC_PI_4;
     nav.set_obstacles(&[carve(o)]);
     drain_carving(&mut nav, 1);
@@ -703,7 +898,7 @@ fn carving_a_turned_box_cuts_the_box_not_its_bounds() {
 #[test]
 fn carving_a_cylinder_cuts_a_round_hole() {
     let mut nav = carving_bake(&[floor()]);
-    nav.set_obstacles(&[carve(NavObstacle3D::cylinder(vec3(0.0, 1.0, 0.0), 1.5, 1.0))]);
+    nav.set_obstacles(&[carve(NavObstacle3D::cylinder(vec3(0.0, 1.0, 0.0), 2.0, 1.5))]);
     drain_carving(&mut nav, 1);
     for p in [
         Vec3::ZERO,
@@ -721,7 +916,7 @@ fn carving_a_cylinder_cuts_a_round_hole() {
 fn carving_a_convex_polygon_cuts_the_polygon() {
     let mut nav = carving_bake(&[floor()]);
     let wedge = [vec2(-2.0, -1.5), vec2(2.0, -1.5), vec2(0.0, 2.5)];
-    nav.set_obstacles(&[carve(NavObstacle3D::convex(vec3(0.0, 1.0, 0.0), &wedge, 1.0).unwrap())]);
+    nav.set_obstacles(&[carve(NavObstacle3D::convex(vec3(0.0, 1.0, 0.0), &wedge, 2.0).unwrap())]);
     drain_carving(&mut nav, 1);
     for p in [Vec3::ZERO, vec3(0.0, 0.0, 2.0), vec3(-1.5, 0.0, -1.2)] {
         assert!(is_carved(&nav, p), "{p}");
@@ -730,7 +925,7 @@ fn carving_a_convex_polygon_cuts_the_polygon() {
     assert!(is_open(&nav, vec3(1.8, 0.0, 1.8)));
     assert!(is_open(&nav, vec3(-1.8, 0.0, 1.8)));
     // Turning it half a circle points the tip the other way.
-    let mut turned = NavObstacle3D::convex(vec3(0.0, 1.0, 0.0), &wedge, 1.0).unwrap();
+    let mut turned = NavObstacle3D::convex(vec3(0.0, 1.0, 0.0), &wedge, 2.0).unwrap();
     turned.yaw = std::f32::consts::PI;
     nav.set_obstacles(&[carve(turned)]);
     drain_carving(&mut nav, 1);
@@ -741,35 +936,35 @@ fn carving_a_convex_polygon_cuts_the_polygon() {
 fn blocking_shapes_close_paths_and_invalid_turns_block_everything() {
     let mut nav = bake(&[floor()]);
     let (from, to) = (vec3(-7.0, 0.0, 0.0), vec3(7.0, 0.0, 0.0));
-    let mut wall = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.3, 1.0, 14.0));
+    let mut wall = NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(0.6, 2.0, 28.0));
     wall.yaw = 0.3;
     for o in [
         wall,
-        NavObstacle3D::cylinder(vec3(0.0, 1.0, 0.0), 12.0, 1.0),
+        NavObstacle3D::cylinder(vec3(0.0, 1.0, 0.0), 2.0, 12.0),
         NavObstacle3D::convex(
             vec3(0.0, 1.0, 0.0),
             &[vec2(-1.0, -12.0), vec2(1.0, -12.0), vec2(0.0, 12.0)],
-            1.0,
+            2.0,
         )
         .unwrap(),
     ] {
         nav.set_obstacles(&[o]);
-        assert!(nav.find_path(from, to).is_none(), "{o:?}");
+        assert!(nav.find_path(from, to).is_err(), "{o:?}");
     }
-    let mut small = NavObstacle3D::cylinder(vec3(0.0, 1.0, 6.0), 0.5, 1.0);
+    let mut small = NavObstacle3D::cylinder(vec3(0.0, 1.0, 6.0), 2.0, 0.5);
     nav.set_obstacles(&[small]);
-    assert!(nav.find_path(from, to).is_some());
+    assert!(nav.find_path(from, to).is_ok());
     small.yaw = f32::NAN;
     nav.set_obstacles(&[small]);
-    assert!(nav.find_path(from, to).is_none());
+    assert!(nav.find_path(from, to).is_err());
     assert!(nav.sample_position(vec3(0.0, 0.0, -6.0), 0.3).is_none());
     nav.set_obstacles(&[]);
-    assert!(nav.find_path(from, to).is_some());
+    assert!(nav.find_path(from, to).is_ok());
 }
 #[test]
 fn turning_a_carving_obstacle_rebuilds_only_past_half_a_cell() {
     let mut nav = carving_bake(&[floor()]);
-    let mut o = carve(NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(2.0, 1.0, 0.3)));
+    let mut o = carve(NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(4.0, 2.0, 0.6)));
     nav.set_obstacles(&[o]);
     drain_carving(&mut nav, 1);
     // The far corner moves about 0.02 m: not worth a rebuild.
@@ -786,7 +981,7 @@ fn carved_tiles_keep_detail_heights_on_a_hill() {
     let center = vec3(2.5, 0.0, 0.0);
     let mut nav = carving_bake(&[hill()]);
     let before = surface_error(&nav, center, 1.6, 3.0);
-    let mut o = NavObstacle3D::new(center + Vec3::Y * hill_height(center.x, center.z), vec3(0.8, 1.0, 0.4));
+    let mut o = NavObstacle3D::cuboid(center + Vec3::Y * hill_height(center.x, center.z), vec3(1.6, 2.0, 0.8));
     o.yaw = 0.7;
     nav.set_obstacles(&[carve(o)]);
     assert!(drain_carving(&mut nav, 1) > 0);
@@ -810,14 +1005,14 @@ fn agents_stay_on_a_hill_next_to_carved_shapes_and_repeat_exactly() {
         let on_hill = |x: f32, z: f32| vec3(x, hill_height(x, z) + 0.5, z);
         if tick == 5 {
             // Each one stands across an agent's straight line.
-            let mut post = NavObstacle3D::new(on_hill(1.0, 0.0), vec3(1.0, 1.0, 0.3));
+            let mut post = NavObstacle3D::cuboid(on_hill(1.0, 0.0), vec3(2.0, 2.0, 0.6));
             post.yaw = 0.6;
             ctx.world.spawn((carve(post),));
             ctx.world
-                .spawn((carve(NavObstacle3D::cylinder(on_hill(-2.5, 0.2), 0.6, 1.0)),));
+                .spawn((carve(NavObstacle3D::cylinder(on_hill(-2.5, 0.2), 2.0, 0.6)),));
             let wedge = [vec2(-0.6, -0.5), vec2(0.6, -0.5), vec2(0.0, 0.7)];
             ctx.world
-                .spawn((carve(NavObstacle3D::convex(on_hill(0.3, -2.5), &wedge, 1.0).unwrap()),));
+                .spawn((carve(NavObstacle3D::convex(on_hill(0.3, -2.5), &wedge, 2.0).unwrap()),));
         }
         if tick == 60 {
             ctx.world.query::<&mut NavObstacle3D>().for_each(|o| {
@@ -833,16 +1028,17 @@ fn agents_stay_on_a_hill_next_to_carved_shapes_and_repeat_exactly() {
         let shapes: Vec<NavObstacle3D> = ctx.world.query::<&NavObstacle3D>().iter().copied().collect();
         ctx.world.query::<(&Transform3D, &NavAgent3D)>().for_each(|(t, _)| {
             let p = t.position;
-            assert!((p.y - hill_height(p.x, p.z)).abs() < 0.2, "off the surface at {p}");
+            // The mesh itself is up to 0.25 m off the hill (see above).
+            assert!((p.y - hill_height(p.x, p.z)).abs() < 0.3, "off the surface at {p}");
             for o in &shapes {
                 let d = (p - o.center).with_y(0.0);
                 let (c, s) = (o.yaw.cos(), o.yaw.sin());
                 let local = vec2(d.x * c - d.z * s, d.x * s + d.z * c);
                 let inside = match o.shape {
-                    ponko::d3::NavObstacleShape::Cylinder => local.length() < o.half_extents.x,
+                    ponko::d3::NavObstacleShape::Cylinder => local.length() < o.size.x * 0.5,
                     // The wedge's inscribed circle.
                     ponko::d3::NavObstacleShape::Convex(_) => local.length() < 0.3,
-                    _ => local.x.abs() < o.half_extents.x && local.y.abs() < o.half_extents.z,
+                    _ => local.x.abs() < o.size.x * 0.5 && local.y.abs() < o.size.z * 0.5,
                 };
                 assert!(!inside, "inside {o:?} at {p}");
             }
@@ -854,7 +1050,7 @@ fn agents_stay_on_a_hill_next_to_carved_shapes_and_repeat_exactly() {
             .sim_system(edit)
             .sim_system(systems::step_navmesh3d)
             .sim_system(check)
-            .run_headless(700, |ctx| {
+            .run_headless_with(700, |ctx| {
                 ctx.world.insert_resource(Tick(0));
                 ctx.world.insert_resource(carving_bake(&[hill()]));
                 for (from, to) in [
@@ -863,6 +1059,7 @@ fn agents_stay_on_a_hill_next_to_carved_shapes_and_repeat_exactly() {
                 ] {
                     let agent = NavAgent3D {
                         destination: Some(to.with_y(hill_height(to.x, to.z))),
+                        avoidance: false,
                         ..Default::default()
                     };
                     ctx.world
@@ -922,7 +1119,7 @@ fn assert_routes_arrive(nav: NavMesh3D, routes: &[(Vec3, Vec3, f32)]) {
         .fixed_hz(60)
         .sim_system(systems::step_navmesh3d)
         .sim_system(record_arrivals)
-        .run_headless(u64::from(ticks), move |ctx| {
+        .run_headless_with(u64::from(ticks), move |ctx| {
             ctx.world.insert_resource(nav);
             let list = routes
                 .iter()
@@ -931,6 +1128,7 @@ fn assert_routes_arrive(nav: NavMesh3D, routes: &[(Vec3, Vec3, f32)]) {
                         Transform3D::at(from),
                         NavAgent3D {
                             destination: Some(to),
+                            avoidance: false,
                             ..Default::default()
                         },
                     )),
@@ -1055,3 +1253,228 @@ fn routes_between_four_boxes_arrive() {
         .collect();
     assert_routes_arrive(nav, &routes);
 }
+
+// ---- Replans (#1116): agents keep their speed, and an obstacle only makes
+// the agents plan again whose route it can affect.
+
+/// A flat 60 m mesh around the origin.
+fn floor_60m() -> NavMesh3D {
+    NavMesh3D::bake(&[source(MeshData::plane(60.0), Vec3::ZERO)], NavBakeSettings::default()).unwrap()
+}
+
+/// What moves each tick in [`walked`].
+#[derive(Clone, Copy, PartialEq)]
+enum Moves {
+    Nothing,
+    /// The destination, 1 m/s sideways.
+    Target,
+    /// An obstacle 25 m to the side, at 1 m/s.
+    Obstacle,
+    /// The whole mesh is replaced by the same bake after a second.
+    Mesh,
+}
+
+/// Metres one agent walks in 3 s at speed 3 and 60 Hz toward a point 20 m off.
+fn walked(avoidance: bool, moves: Moves) -> f32 {
+    let mut game = Game::new("t", 1, 1).fixed_hz(60);
+    game = game.add(Phase::BeforePhysics, move |ctx: &mut Ctx| {
+        let t = ctx.time.sim_tick() as f32 / 60.0;
+        match moves {
+            Moves::Nothing => {}
+            Moves::Target => ctx
+                .world
+                .query::<&mut NavAgent3D>()
+                .for_each(|a| a.destination = Some(vec3(20.0, 0.0, t))),
+            Moves::Obstacle => ctx
+                .world
+                .query::<&mut NavObstacle3D>()
+                .for_each(|o| o.center.x = t * 1.0),
+            Moves::Mesh if ctx.time.sim_tick() == 60 => ctx.world.insert_resource(floor_60m()),
+            Moves::Mesh => {}
+        }
+    });
+    let mut world = game
+        .sim_system(systems::step_navmesh3d)
+        .run_headless_with(180, move |ctx| {
+            ctx.world.insert_resource(floor_60m());
+            if moves == Moves::Obstacle {
+                ctx.world
+                    .spawn((NavObstacle3D::cuboid(vec3(0.0, 0.5, 25.0), Vec3::splat(1.0)),));
+            }
+            let agent = NavAgent3D {
+                speed: 3.0,
+                destination: Some(vec3(20.0, 0.0, 0.0)),
+                avoidance,
+                ..Default::default()
+            };
+            ctx.world.spawn((Transform3D::default(), agent));
+        });
+    world
+        .query::<(&Transform3D, &NavAgent3D)>()
+        .iter()
+        .map(|(t, _)| t.position.length())
+        .next()
+        .unwrap()
+}
+
+#[test]
+fn an_agent_keeps_its_speed_when_its_target_an_obstacle_or_the_mesh_changes() {
+    for avoidance in [false, true] {
+        let still = walked(avoidance, Moves::Nothing);
+        assert!(still > 8.0, "the agent walks: {still} m");
+        for (what, moves) in [
+            ("a moving target", Moves::Target),
+            ("a moving obstacle off its route", Moves::Obstacle),
+            ("a replaced mesh", Moves::Mesh),
+        ] {
+            let m = walked(avoidance, moves);
+            eprintln!("avoidance {avoidance}, {what}: {m:.2} m, nothing moving: {still:.2} m");
+            assert!(m >= still * 0.9, "avoidance {avoidance}, {what}: {m} m of {still} m");
+        }
+    }
+}
+
+/// A stair of one step and a ramp, each on its own: whether a path leads up.
+#[cfg(feature = "physics3d")]
+#[test]
+fn a_mesh_for_a_character_leads_it_only_where_it_can_climb() {
+    use ponko::d3::Character;
+    let up = |settings: NavBakeSettings, height: f32, slope: f32| {
+        // Low ground on the left, high on the right, a ramp between.
+        let low = Transform3D::at(vec3(-5.0, 0.0, 0.0)).scaled(1.0);
+        let run = height / slope.tan();
+        let high = Transform3D::at(vec3(5.0 + run, height, 0.0));
+        let ground = |t: Transform3D| NavSource::from_mesh(&MeshData::plane(10.0), t);
+        let [a, b] = [vec3(0.0, 0.0, 5.0), vec3(0.0, 0.0, -5.0)];
+        let [c, d] = [vec3(run, height, 5.0), vec3(run, height, -5.0)];
+        let ramp = NavSource {
+            triangles: vec![[a, c, d], [a, d, b]],
+            ..Default::default()
+        };
+        let nav = NavMesh3D::bake(&[ground(low), ground(high), ramp], settings).unwrap();
+        nav.find_path(vec3(-5.0, 0.0, 0.0), vec3(5.0 + run, height, 0.0))
+            .is_ok()
+    };
+    const STEP: f32 = 89.9;
+    let hero = Character::new(1.8, 0.3); // steps of 0.35 m, slopes of 45 degrees
+    let short = Character {
+        step_height: 0.2,
+        max_slope: 30f32.to_radians(),
+        ..hero
+    };
+    for (who, steps, slopes) in [(hero, [0.3, 0.37], [44.0, 47.0]), (short, [0.15, 0.22], [29.0, 32.0])] {
+        let settings = NavBakeSettings::for_character(&who);
+        assert_eq!(
+            steps.map(|h| up(settings, h, STEP.to_radians())),
+            [true, false],
+            "{steps:?}"
+        );
+        assert_eq!(
+            slopes.map(|a: f32| up(settings, 3.0, a.to_radians())),
+            [true, false],
+            "{slopes:?}"
+        );
+    }
+    // The defaults are for the same character.
+    assert!(up(NavBakeSettings::default(), 3.0, 44f32.to_radians()));
+    assert!(!up(NavBakeSettings::default(), 0.41, STEP.to_radians()));
+}
+
+#[test]
+fn a_slope_in_degrees_is_refused_with_what_to_write() {
+    let settings = NavBakeSettings::default().with_max_slope(45.0);
+    let message = NavMesh3D::bake(&[floor()], settings).err().unwrap().to_string();
+    assert!(message.contains("45f32.to_radians()"), "{message}");
+}
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn a_level_bakes_from_its_standing_colliders() {
+    use ponko::d3::{Collider, CollisionMeshData, RigidBody, Shape};
+    Game::new("level", 1, 1)
+        .physics3d(Vec3::ZERO)
+        .run_headless_with(0, |ctx| {
+            let settings = NavBakeSettings::default();
+            assert!(NavMesh3D::bake_level(ctx, settings).is_err(), "nothing to walk on");
+            let floor = Collider::cuboid(vec3(20.0, 1.0, 20.0));
+            ctx.world.spawn((Transform3D::at(vec3(0.0, -0.5, 0.0)), floor));
+            // As large as its entity.
+            let mut at = Transform3D::at(vec3(0.0, 2.0, 0.0));
+            at.scale = vec3(1.0, 4.0, 12.0);
+            ctx.world.spawn((at, Collider::cuboid(Vec3::ONE), RigidBody::fixed()));
+            // Neither a trigger nor a crate that may be pushed away is a wall.
+            let side = Collider::cuboid(vec3(1.0, 4.0, 4.0));
+            ctx.world.spawn((Transform3D::at(vec3(0.0, 2.0, 8.0)), side.sensor()));
+            ctx.world
+                .spawn((Transform3D::at(vec3(0.0, 2.0, -8.0)), side, RigidBody::dynamic()));
+            // Two solid blocks in one.
+            let blocks = [-2.5, 2.5].map(|x| {
+                (
+                    vec3(x, 2.0, 0.0),
+                    Quat::IDENTITY,
+                    Shape::Cuboid { size: Vec3::splat(4.0) },
+                )
+            });
+            let blocks = CollisionMeshData::compound(&blocks).unwrap();
+            let blocks = Collider::mesh(ctx.physics3d.add_mesh(&blocks));
+            ctx.world.spawn((Transform3D::at(vec3(-5.0, 0.0, -7.0)), blocks));
+            let mesh = NavMesh3D::bake_level(ctx, settings).unwrap();
+            assert!(mesh.sample_position(vec3(5.0, 0.0, 0.0), 0.3).is_some());
+            for x in [-7.5, -2.5] {
+                assert_eq!(ground(&mesh, vec3(x, 0.0, -7.0), 1.5, 0.0), 0, "in a block");
+            }
+            let path = mesh.find_path(vec3(-5.0, 0.0, 0.0), vec3(5.0, 0.0, 0.0)).unwrap();
+            assert!(path.iter().any(|p| p.z.abs() > 6.0), "around the wall: {path:?}");
+        });
+}
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn agents_stand_while_the_physics_is_paused_and_walk_on_after() {
+    let agent = |ctx: &mut Ctx| {
+        ctx.world
+            .query::<(&Transform3D, &NavAgent3D)>()
+            .iter()
+            .next()
+            .unwrap()
+            .0
+            .position
+    };
+    let mut world = Game::new("pause", 1, 1)
+        .physics3d(Vec3::ZERO)
+        .setup(|ctx| {
+            ctx.world.insert_resource(floor_36m());
+            let walker = NavAgent3D {
+                destination: Some(vec3(9.0, 0.0, 0.0)),
+                avoidance: false,
+                ..Default::default()
+            };
+            ctx.world.spawn((Transform3D::default(), walker));
+        })
+        .sim_system(move |ctx: &mut Ctx| match ctx.time.sim_tick() {
+            10 => {
+                assert!(agent(ctx).x > 0.0, "it walks by itself");
+                ctx.physics3d.pause();
+                let here = agent(ctx);
+                ctx.world.insert_resource(Held(here));
+            }
+            40 => {
+                assert_eq!(agent(ctx), ctx.world.resource::<Held>().0, "it stands during the pause");
+                ctx.physics3d.resume();
+            }
+            _ => {}
+        })
+        .run_headless(60);
+    let held = world.resource::<Held>().0;
+    let end = world
+        .query::<(&Transform3D, &NavAgent3D)>()
+        .iter()
+        .next()
+        .unwrap()
+        .0
+        .position;
+    assert!(end.x > held.x, "it walks on after");
+}
+
+#[cfg(feature = "physics3d")]
+struct Held(Vec3);

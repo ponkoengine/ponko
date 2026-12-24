@@ -486,7 +486,11 @@ impl Ui {
             UiWidget::TextInput | UiWidget::NumberField | UiWidget::Dropdown | UiWidget::KeyBinding
         ) {
             // Their text is their value: name them with an accessible name.
-            ""
+            // A text field without one has the words it shows while empty.
+            match n.widget {
+                UiWidget::TextInput => self.placeholder(id),
+                _ => "",
+            }
         } else if let Some(rich) = n.rich() {
             // Without its markup; images as their alternative text.
             &rich.plain
@@ -595,7 +599,7 @@ impl Ui {
         // HUDs are under every screen: readable, never interactive, and
         // hidden like the screens below a modal one.
         if modal.is_none() {
-            for &hud in &self.huds {
+            for &hud in self.huds.iter() {
                 self.walk_access_node(visit, hud, None, 0, true, false, false);
             }
         }
@@ -610,6 +614,9 @@ impl Ui {
                 screen.modal,
             );
         }
+        if let Some(over) = self.toasts.root() {
+            self.walk_access_node(visit, over, None, 0, true, false, false);
+        }
     }
     #[allow(clippy::too_many_arguments)]
     fn walk_access_node(
@@ -623,7 +630,7 @@ impl Ui {
         modal: bool,
     ) {
         let Some(n) = self.node(id) else { return };
-        if self.tree.style(n.layout).is_ok_and(|s| s.display == Display::None) {
+        if self.tree.style(n.layout).is_ok_and(|s| s.display == Display::None) || !self.tells_pin(id) {
             return;
         }
         let disabled = disabled || !n.enabled;
@@ -640,7 +647,8 @@ impl Ui {
                 &n.access_description
             },
             value: match n.widget {
-                UiWidget::TextInput | UiWidget::Dropdown | UiWidget::KeyBinding => SeenValue::Text(&n.text),
+                UiWidget::TextInput | UiWidget::Dropdown => SeenValue::Text(&n.text),
+                UiWidget::KeyBinding => SeenValue::Text(self.listening_text(id).unwrap_or(&n.text)),
                 UiWidget::Toggle | UiWidget::Radio => SeenValue::Checked(n.value >= 0.5),
                 UiWidget::Slider | UiWidget::Progress | UiWidget::ColorSlider => SeenValue::Range(n.value),
                 UiWidget::Splitter => SeenValue::Range(
@@ -661,7 +669,7 @@ impl Ui {
             position: state.position,
             selection: (n.widget == UiWidget::TextInput).then_some((n.anchor, n.caret)),
             live: n.access_live,
-            rect: n.rect,
+            rect: n.motion.hit.map_rect(n.rect),
             focusable: self.focusable(id),
             focused: self.focus() == Some(id),
             disabled,
@@ -737,6 +745,8 @@ impl Ui {
                 UiAccessAction::SetText(_, text) => {
                     if widget == UiWidget::TextInput {
                         let n = self.node_mut(id).unwrap();
+                        let most = n.extra.as_deref().and_then(|e| e.max_length);
+                        let text: String = text.chars().take(most.unwrap_or(usize::MAX)).collect();
                         let changed = n.text != text;
                         n.text = text;
                         n.caret = n.text.len();

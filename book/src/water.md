@@ -41,6 +41,10 @@ A `WaterDesc` is plain data. Its presets:
 | `WaterDesc::river(center, size, level, flow)` | a current of `flow` m/s; `with_flow_map` for one that bends |
 | `WaterDesc::sea(level, wind, height)` | six Gerstner waves around `wind`, about `height` metres trough to crest; its mesh follows the camera to the horizon |
 
+Water shows what is under it, so a sea needs a bottom. Where the terrain ends
+under it, a straight line shows in the water: let a large dull plane go on just
+below the lowest ground, as far as the camera sees.
+
 <div class="lang-pair">
 <div>
 
@@ -60,7 +64,21 @@ A `WaterDesc` is plain data. Its presets:
 
 Spawn one with `Water::spawn(ctx, desc)` (`try_spawn` returns the error
 when the GPU can't make its textures) and add `WaterPlugin` to the game.
-`despawn_water(ctx, entity)` frees everything it made. To change the
+`Water::new(desc)` is the component alone, for a bundle of your own; the
+plugin makes what it's drawn with on the next frame.
+
+`despawn_water(ctx, entity)` frees everything it made. So does the plugin,
+on the next frame, for water that left the world any other way: with
+`load_scene`, or a plain despawn.
+
+Water is saved with the world: its settings, glint, waves and current. Its
+place, waves and current are in the world hash too, its look isn't. What it's
+drawn with is made from those. The surface is a
+[derived entity](ecs.md#derived-entities) that the plugin keeps, so
+`Water::material()` and `Water::mesh()` give `None` until the plugin has drawn
+the water once, and a peer that joins a session gets the same sea.
+
+To change the
 quality or the reflection of running water, call
 `rebuild_water(ctx, entity, quality, reflection)`: it keeps the entity
 (see [Changing running water](#changing-running-water)); the example does
@@ -81,7 +99,7 @@ stretches; floating bodies drift with the current too.
 
 ### The sun's glint
 
-> **Not in 0.2.0.** On `main`, for 0.2.1. With 0.2.0 from crates.io,
+> **Not in 0.2.0.** On `main`, for 0.3.0. With 0.2.0 from crates.io,
 > [depend on `main`](getting-started.md#your-first-game) to use it now.
 
 The sun's glint on the surface (the bright, broken pillar a low sun draws
@@ -107,7 +125,7 @@ both together:
 ```rust
 # use ponko::prelude::*;
 # use ponko::water::{Water, WaterDesc, WaterGlint};
-# Game::new("sea", 320, 180).run_headless(0, |ctx| {
+# Game::new("sea", 320, 180).run_headless_with(0, |ctx| {
 let sea = WaterDesc::sea(0.0, vec2(-0.8, 0.5), 1.2);
 let water = Water::spawn_with_glint(ctx, sea, WaterGlint::new(0.4, 300.0));
 # assert_eq!(ctx.world.get::<Water>(water).unwrap().glint(), WaterGlint::new(0.4, 300.0));
@@ -133,14 +151,14 @@ With one setting for the whole day, a glint that looks right at noon
 burns a tall, narrow column into the sea at sunrise and sunset: at a
 grazing angle the same tight highlight stretches towards the horizon.
 `WaterGlint::with_low_sun(LowSunGlint)` makes the glint follow the sun:
-below `elevation` degrees above the horizon it eases, smoothly, towards
+below `elevation_degrees` above the horizon it eases, smoothly, towards
 the low sun's `strength` and `sharpness`, reaching them with the sun on
 the horizon. Above that elevation the glint is exactly its own, so the
 setting changes nothing at midday. It is off by default.
 
 | `LowSunGlint` field | Default | What it does |
 |---|---|---|
-| `elevation` | `15.0` | the sun's height in degrees below which the glint starts to change (0: never) |
+| `elevation_degrees` | `15.0` | the sun's height in degrees below which the glint starts to change (0: never) |
 | `strength` | `0.6` | the glint's strength with the sun on the horizon |
 | `sharpness` | `60.0` | its sharpness there: about three times as wide as the default glint, and with the strength a seventeenth as bright at its peak |
 
@@ -155,8 +173,8 @@ glint (left) and `WaterGlint::default().with_low_sun(LowSunGlint::default())`
 ```rust
 # use ponko::prelude::*;
 # use ponko::water::{LowSunGlint, Water, WaterDesc, WaterGlint};
-# Game::new("sea", 320, 180).run_headless(0, |ctx| {
-let dusk = WaterGlint::default().with_low_sun(LowSunGlint::default().with_elevation(12.0));
+# Game::new("sea", 320, 180).run_headless_with(0, |ctx| {
+let dusk = WaterGlint::default().with_low_sun(LowSunGlint::default().with_elevation_degrees(12.0));
 let sea = Water::spawn_with_glint(ctx, WaterDesc::sea(0.0, vec2(-0.8, 0.5), 1.2), dusk);
 # assert_eq!(ctx.world.get::<Water>(sea).unwrap().glint(), dusk);
 # });
@@ -200,7 +218,7 @@ fn dusk(ctx: &mut Ctx) {
         water.set_glint(glint);
     });
 }
-# Game::new("sea", 320, 180).plugin(WaterPlugin).system(dusk).run_headless(2, |ctx| {
+# Game::new("sea", 320, 180).plugin(WaterPlugin).system(dusk).run_headless_with(2, |ctx| {
 #     Water::spawn(ctx, WaterDesc::sea(0.0, vec2(-0.8, 0.5), 1.2));
 # });
 ```
@@ -254,21 +272,23 @@ surface is) take a ground point and a time:
 ```rust
 # use ponko::prelude::*;
 # use ponko::water::{Water, WaterDesc};
-# Game::new("sea", 320, 180).run_headless(0, |ctx| {
+# Game::new("sea", 320, 180).run_headless_with(0, |ctx| {
 let sea = Water::spawn(ctx, WaterDesc::sea(0.0, vec2(1.0, 0.0), 1.2));
 let water = ctx.world.get::<Water>(sea).unwrap();
-let t = ctx.time.elapsed() as f32;
+let t = water.drawn_time(&ctx.time);
 let under_the_boat = water.sample(vec2(12.0, -3.0), t);
 assert!(under_the_boat.height.abs() < 1.2);
 # });
 ```
 
 `Water::drawn_time(&ctx.time)` is the time the surface is drawn at this
-frame: pass it to ask about what the player sees. These waves (from the
-wave table) are drawn on the frame's clock, `ctx.time.elapsed()`, which
-is also what a custom shader reads as `frame.time.x`; waves from a
-spectrum (below) are drawn on the simulation's. Buoyancy uses the
-simulation's time. A GPU test reads the drawn surface back and compares
+frame: pass it to ask about what the player sees. Every kind of wave is
+drawn on the simulation's clock, `ctx.time.sim_time()` plus `fixed_alpha()`
+of a fixed step, which buoyancy uses too. So boats keep riding the waves on
+screen after a pause, a change of speed, a slow frame that dropped steps
+or a loaded save, and a paused game's sea stands still, with its small detail,
+its foam and the caustics under water. A GPU
+test reads the drawn surface back and compares
 it with `height_at`: they agree to within 1 cm (5.8 mm worst over the
 probes on the test machine).
 
@@ -293,7 +313,7 @@ long a game runs.
 ```rust
 # use ponko::prelude::*;
 # use ponko::water::{Water, WaterDesc, WaveSpectrum, Waves};
-# Game::new("sea", 320, 180).run_headless(0, |ctx| {
+# Game::new("sea", 320, 180).run_headless_with(0, |ctx| {
 let storm = WaveSpectrum::new(vec2(12.0, 4.0), 2.5) // wind in m/s, height in m
     .with_tile(256.0, 128)
     .with_choppiness(1.2)
@@ -347,14 +367,13 @@ Where it is worked out:
   GPU test reads the drawn surface back and compares it with `height_at`: 9.9 mm worst
   with the GPU's FFT, 9.1 mm with the CPU's upload, on a 1.5 m sea; the
   GPU's field matches the CPU's to 6 mm (it runs in half floats).
-- **The clock.** Waves from a spectrum are drawn on the simulation's
-  clock, where floating bodies ride them: `ctx.time.sim_time()` plus
+- **The clock.** Waves from a spectrum, like all waves, are drawn on the
+  simulation's clock, where floating bodies ride them: `ctx.time.sim_time()` plus
   `fixed_alpha()` of a fixed step (`Water::drawn_time`; the GPU's pass
   gets it in full precision, taken within `SPECTRUM_PERIOD`). Until the
   game first pauses or changes speed this is the frame's clock to a
   microsecond, so nothing looks different. A paused game's sea stands
-  still (the surface's small detail and the underwater caustics stay on
-  the frame's clock and keep moving), and it works out and uploads
+  still, and it works out and uploads
   nothing while paused; at another simulation speed the waves run at that
   speed. After a pause the drawn waves are the ones floating bodies ride,
   where the frame's clock would leave them off by as much as the waves
@@ -362,12 +381,12 @@ Where it is worked out:
   speed: the field drawn is the CPU's at the drawn time to 6 mm with the
   GPU's FFT and 0.5 mm uploaded on WebGL2, and 0.6 to 1.7 m off the
   frame clock's waves; `a_paused_or_sped_up_sea_is_drawn_on_the_simulations_clock`).
-  `frame.time.x` in a shader is still the frame's clock: a game shader
-  that drew something in step with a spectrum's waves from it should take
-  the drawn time in a material value instead. Waves from the wave table
-  stay on the frame's clock: their shader works them out from
-  `frame.time`, which motion vectors for temporal antialiasing read as of
-  the last frame too, and there is no upload to share.
+  `frame.time.x` in a shader pauses with them, but isn't the simulation's
+  time to the tick after a loaded save or a slow frame: a game shader
+  that draws something in step with the waves should take the drawn time
+  in a material value instead. Waves from the wave table are worked out in
+  their shader, which gets the drawn time the same way: a write of a few
+  bytes a frame, none while the game is paused.
 - **Sharing the fixed steps' moments.** Floating bodies ask for the
   waves at each fixed step's time, and the drawn time falls between two
   steps, so with a variable frame rate the two never meet. The WebGL2
@@ -526,6 +545,8 @@ and follows the waves; the result is deterministic on the fixed step.
 
 `drag` (4 by default) is how quickly the water pulls a body along: the
 share of the velocity gap it closes per second for a floating body.
+Light things float as well as heavy ones: a beach ball that falls in bobs
+up and settles on the surface.
 Bodies crossing the surface start contact ripples (`ripples: false`
 turns that off), and `submerged` says how much of the body was under
 water at the last step.
@@ -534,13 +555,31 @@ water at the last step.
 
 `Water::touch(at, radius, strength)` starts a ring of ripples. They run
 in a small simulation (a damped wave equation on a grid) over a square of
-`ripple_area` metres around the water's centre; three contacts start per
-frame and the rest wait their turn. With compute shaders a compute pass
-steps it on the GPU. Without them (WebGL2) the CPU steps the same
-simulation and uploads the grid while anything moves (128 x 128 texels
-at `Medium`), and nothing while the water is still; a GPU test checks
-the CPU leaves the grid the compute pass does, to 0.002 of a ring 0.12
-high.
+`ripple_area` metres, and only there:
+
+- on a lake or river, the square is around the water's centre: rings
+  appear up to half of `ripple_area` from it (a lake's square covers the
+  whole lake up to 64 m; a river's is 48 m);
+- on a sea, or any water with `follow_camera`, it follows the camera:
+  rings appear up to half of `ripple_area` from the camera along x and z,
+  24 m by default, and stay where they are on the water as the camera
+  moves on.
+
+A touch outside the square does nothing. A larger `ripple_area` spreads
+the same texels over more water, so small rings get coarser.
+
+The simulation takes 60 steps a second on the simulation's clock, so rings
+look the same at any frame rate, stop while the game is paused and follow
+`ctx.time.set_speed`. A frame takes four steps at most: below 15 frames a
+second they fall behind. Rings spread at about 3 m/s at every quality.
+Only on a square with texels finer than about 7 cm (under 19 m across at
+`High`, 10 m at `Medium`, 5 m at `Low`) are they slower. Three contacts
+start per step and the rest wait their turn.
+
+With compute shaders a compute pass runs each step on the GPU. Without them
+(WebGL2) the CPU runs the same simulation and uploads the grid while
+anything moves (128 x 128 texels at `Medium`), and nothing while the water
+is still; a GPU test checks the CPU leaves the grid the compute pass does.
 
 ## Quality and cost
 
@@ -569,7 +608,7 @@ and 2.04 ms). The planar
 mirror looks cheaper only because the test scene is a few boxes: it
 draws the scene a second time, so its cost grows with the scene, while
 screen-space reflections cost the same whatever is on screen. Measure
-with `cargo test --release --features 3d --lib water_quality_gpu_cost --
+with `cargo test --release --features gpu-tests --lib water_quality_gpu_cost --
 --ignored --nocapture`.
 
 ## Free when unused
@@ -618,9 +657,9 @@ from `ponko::buoyancy_desc::box`, `sphere` or `from_points`:
 
 The ripples that wait for the water's next update (Rust
 `Water::waiting_contacts`) are `ponko_ctx_water_waiting_contacts` (C++
-`ctx.water_waiting_contacts(water)`). Each update takes three; a body whose
+`ctx.water_waiting_contacts(water)`). Each step of the ripples takes three; a body whose
 ripple switch is off starts none, so a test sees the switch by its effect.
-The update drains the waiting ones every frame, so to ask only whether any
+The update drains the waiting ones as the ripples step, so to ask only whether any
 started, read the running total (Rust `Water::contacts_started`,
 `ponko_ctx_water_started_contacts`, C++ `ctx.water_started_contacts(water)`)
 in a system that runs after physics, once with the switch on and once with it

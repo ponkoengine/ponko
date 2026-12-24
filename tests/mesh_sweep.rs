@@ -773,7 +773,7 @@ fn banked_road(ctx: &mut Ctx) -> Result<ponko::render::Mesh, ponko::error::Error
 
 #[test]
 fn the_guides_banked_road_is_coloured_banked_and_kerbed() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let mesh = banked_road(ctx).unwrap();
         assert!(ctx.is_live(mesh));
     });

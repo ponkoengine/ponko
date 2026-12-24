@@ -15,9 +15,10 @@
 //! `use ponko::d3::*;` brings in the types of a 3D world that have a 2D
 //! twin or would otherwise carry a `3D` in their name: the transform, the
 //! camera, lights, decals, text, lines, trails, particle emitters,
-//! reflection probes, positional audio, navigation agents, world-space UI
-//! panels and the physics (feature `physics3d`). This module is their one
-//! path, under these names, so it is the name rustdoc and the guide use.
+//! reflection probes, the look of the picture and its effects, positional
+//! audio, navigation agents, world-space UI panels and the physics (feature
+//! `physics3d`). This module is their one path, under these names, so it is
+//! the name rustdoc and the guide use.
 //!
 //! The rest of 3D lives in its topic module: [`render`](crate::render)
 //! (meshes, materials, models, shaders, level of detail, render settings),
@@ -60,7 +61,8 @@
 
 // Types whose home is this module.
 #[doc(inline)]
-pub use crate::camera::rigs3d::{FirstPersonCamera, OrbitCamera, ThirdPersonCamera};
+pub use crate::camera::map::MapCamera3D as MapCamera;
+pub use crate::camera::rigs3d::{Behind, FirstPersonCamera, OrbitCamera, ThirdPersonCamera};
 /// Another 3D camera in the window: split screen, a minimap (see [`SceneSettings::views`](crate::render::SceneSettings::views)).
 pub use crate::camera::views3d::View3D as View;
 #[doc(inline)]
@@ -98,9 +100,13 @@ pub use crate::three::Trail3D as Trail;
 #[doc(inline)]
 pub use crate::three::Transform3D as Transform;
 #[doc(inline)]
+pub use crate::three::flat_distance;
+#[doc(inline)]
+pub use crate::three::{Effect, Post, ScreenEffect};
+#[doc(inline)]
 pub use crate::three::{
-    GltfNode, GltfOptions, GltfRoot, GltfScene, GltfSceneNode, NodeBody, NodeCollider, NodeProperties, SpawnPoint,
-    gltf_properties_schema,
+    GltfAnimation, GltfNode, GltfOptions, GltfRoot, GltfScene, GltfSceneNode, NodeBody, NodeCollider, NodeProperties,
+    SpawnPoint, gltf_properties_schema,
 };
 #[doc(inline)]
 pub use crate::three::{HeldItem, VIEW_MODEL_LAYER, ViewModel};
@@ -109,21 +115,26 @@ pub use crate::three::{HeldItem, VIEW_MODEL_LAYER, ViewModel};
 pub use crate::audio::spatial::{
     AudioListener3D as AudioListener, AudioSettings3D as AudioSettings, AudioSource3D as AudioSource,
 };
+#[cfg(feature = "physics3d")]
+pub use crate::collision::{JointDrive, JointMotion};
 #[cfg(feature = "navmesh")]
 #[doc(inline)]
 pub use crate::nav3d::{
-    NavAgent3D as NavAgent, NavAgentState, NavConvexPolygon, NavMesh3D as NavMesh, NavObstacle3D as NavObstacle,
-    NavObstacleShape,
+    NavAgent3D as NavAgent, NavAgentState, NavAgentStatus, NavConvexPolygon, NavCrossing, NavLink, NavLinkKind,
+    NavMesh3D as NavMesh, NavObstacle3D as NavObstacle, NavObstacleShape,
 };
+#[cfg(feature = "physics3d")]
+pub(crate) use crate::physics3d_impl::Surfaces;
 #[cfg(feature = "physics3d")]
 #[doc(inline)]
 pub use crate::physics3d_impl::{
-    Character3D as Character, Collider3D as Collider, ColliderFocus, CollisionGroups, CollisionMesh, CollisionMeshData,
-    CollisionMeshOptions, ContactModifier3D as ContactModifier, ContactPair3D as ContactPair, FrictionCurve,
-    Hit3D as Hit, Joint3D as Joint, JointAxis3D as JointAxis, JointDrive3D as JointDrive, JointMotion3D as JointMotion,
-    Penetration3D as Penetration, Physics3D as Physics, Physics3DState as PhysicsState, PointHit3D as PointHit,
-    QueryFilter3D as QueryFilter, Ragdoll3D as Ragdoll, RagdollBone, RigidBody3D as RigidBody, Shape3D as Shape,
-    SquareColliderFocus, TerrainCollider, Vehicle3D as Vehicle, Velocity3D as Velocity, Wheel3D as Wheel,
+    Car, CarInput, CarState, Character3D as Character, Collider3D as Collider, ColliderFocus, CollisionMesh,
+    CollisionMeshData, CollisionMeshOptions, ContactModifier3D as ContactModifier, ContactPair3D as ContactPair,
+    DrivenWheels, FrictionCurve, Ground3D as Ground, Hit3D as Hit, HitZone, HitZones, Joint3D as Joint,
+    JointAxis3D as JointAxis, Penetration3D as Penetration, Physics3D as Physics, Physics3DState as PhysicsState,
+    PointHit3D as PointHit, QueryFilter3D as QueryFilter, Ragdoll3D as Ragdoll, RagdollBone, RigidBody3D as RigidBody,
+    Shape3D as Shape, SquareColliderFocus, TerrainCollider, Vehicle3D as Vehicle, Velocity3D as Velocity,
+    Wheel3D as Wheel, WheelModel, ZoneShape,
 };
 #[doc(inline)]
 pub use crate::ui::panel3d::UiPanel3D as UiPanel;

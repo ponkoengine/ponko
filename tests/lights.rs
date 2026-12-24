@@ -6,7 +6,7 @@ use ponko::prelude::*;
 
 #[test]
 fn entity_lights_roundtrip_and_spots_follow_forward() {
-    Game::new("lights", 64, 64).run_headless(0, |ctx| {
+    Game::new("lights", 64, 64).run_headless_with(0, |ctx| {
         let t = Transform3D::at(vec3(2.0, 3.0, 4.0)).looking_at(vec3(2.0, 3.0, 0.0));
         let point = PointLight3D {
             color: Color::rgb(1.0, 0.2, 0.1),

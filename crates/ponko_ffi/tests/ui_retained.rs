@@ -1,7 +1,9 @@
 //! The retained UI through the C API: building a tree, layout, input, events,
 //! screens, ids and errors, in headless runs (no window).
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::{get_ui_theme, push_screen, set_ui_theme, ui_event, ui_frame};
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::{null, null_mut};
@@ -108,7 +110,7 @@ unsafe fn rect(ctx: Ctx, id: u64) -> PonkoRect {
 }
 unsafe fn frame(ctx: Ctx, input: PonkoUiInput) {
     assert_eq!(
-        unsafe { ponko_ctx_ui_frame(ctx, PONKO_UI_SCREEN, SCREEN, &input) },
+        unsafe { ui_frame(ctx, PONKO_UI_SCREEN, SCREEN, &input) },
         PONKO_OK,
         "{}",
         last_error()
@@ -130,11 +132,8 @@ unsafe fn click(ctx: Ctx, at: PonkoVec2) {
 unsafe fn events(ctx: Ctx) -> Vec<(PonkoUiEventKind, u64)> {
     let mut all = Vec::new();
     loop {
-        let mut event = PonkoUiEvent {
-            kind: PonkoUiEventKind::PONKO_UI_EVENT_CLICKED,
-            id: 0,
-        };
-        match unsafe { ponko_ctx_ui_next_event(ctx, PONKO_UI_SCREEN, &mut event) } {
+        let mut event = ui_event();
+        match unsafe { ponko_ctx_ui_next_event_ex(ctx, PONKO_UI_SCREEN, &mut event) } {
             PONKO_OK => all.push((event.kind, event.id)),
             PONKO_NOT_FOUND => return all,
             other => panic!("{other:?}: {}", last_error()),
@@ -208,7 +207,7 @@ unsafe fn widgets_lay_out_and_react(ctx: Ctx) {
         let input = id_of(|out| {
             ponko_ctx_ui_add_text_input(ctx, PONKO_UI_SCREEN, root, c"hi".as_ptr(), &size(200.0, 30.0), out)
         });
-        assert_eq!(ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, root, false), PONKO_OK);
+        assert_eq!(push_screen(ctx, PONKO_UI_SCREEN, root, false), PONKO_OK);
         frame(ctx, ponko_ui_input_default());
 
         // A padded column with gaps: each child sits below the last.
@@ -383,21 +382,18 @@ unsafe fn screens_stack_and_pop(ctx: Ctx) {
         assert_eq!(ponko_ctx_ui_wants_keyboard(ctx, &mut keyboard), PONKO_OK);
         assert!(!keyboard);
 
-        assert_eq!(ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, base, false), PONKO_OK);
+        assert_eq!(push_screen(ctx, PONKO_UI_SCREEN, base, false), PONKO_OK);
         assert_eq!(
-            ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, base, false),
+            push_screen(ctx, PONKO_UI_SCREEN, base, false),
             PONKO_INVALID_ARGUMENT,
             "twice"
         );
         assert_eq!(
-            ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, base_button, false),
+            push_screen(ctx, PONKO_UI_SCREEN, base_button, false),
             PONKO_INVALID_ARGUMENT,
             "has a parent"
         );
-        assert_eq!(
-            ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, 4242, false),
-            PONKO_NOT_FOUND
-        );
+        assert_eq!(push_screen(ctx, PONKO_UI_SCREEN, 4242, false), PONKO_NOT_FOUND);
         frame(ctx, ponko_ui_input_default());
         assert_eq!(ponko_ctx_ui_wants_keyboard(ctx, &mut keyboard), PONKO_OK);
         assert!(keyboard);
@@ -405,7 +401,7 @@ unsafe fn screens_stack_and_pop(ctx: Ctx) {
         assert!(pointer, "the pointer rests over the base screen");
 
         // A modal dialog owns input: the button under it is out of reach.
-        assert_eq!(ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, dialog, true), PONKO_OK);
+        assert_eq!(push_screen(ctx, PONKO_UI_SCREEN, dialog, true), PONKO_OK);
         assert_eq!(ponko_ctx_ui_top_screen(ctx, PONKO_UI_SCREEN, &mut top), PONKO_OK);
         assert_eq!(top, dialog);
         click(ctx, v2(10.0, 10.0));
@@ -426,7 +422,7 @@ unsafe fn screens_stack_and_pop(ctx: Ctx) {
         assert_eq!(top, base);
 
         // Popped screens stay usable.
-        assert_eq!(ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, dialog, false), PONKO_OK);
+        assert_eq!(push_screen(ctx, PONKO_UI_SCREEN, dialog, false), PONKO_OK);
         let mut popped = 0;
         assert_eq!(ponko_ctx_ui_pop_screen(ctx, PONKO_UI_SCREEN, &mut popped), PONKO_OK);
         assert_eq!(popped, dialog);
@@ -436,7 +432,7 @@ unsafe fn screens_stack_and_pop(ctx: Ctx) {
         assert_eq!(popped, PONKO_UI_NONE, "nothing left to pop");
 
         // Removing a screen's root drops it from the stack.
-        assert_eq!(ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, base, false), PONKO_OK);
+        assert_eq!(push_screen(ctx, PONKO_UI_SCREEN, base, false), PONKO_OK);
         assert_eq!(ponko_ctx_ui_remove(ctx, PONKO_UI_SCREEN, base), PONKO_OK);
         assert_eq!(ponko_ctx_ui_top_screen(ctx, PONKO_UI_SCREEN, &mut top), PONKO_OK);
         assert_eq!(top, PONKO_UI_NONE);
@@ -538,10 +534,10 @@ unsafe fn screen_modes(ctx: Ctx) {
         let mut popped = 0;
         assert_eq!(ponko_ctx_ui_pop_screen(ctx, PONKO_UI_SCREEN, &mut popped), PONKO_OK);
 
-        // Modal owns it, exactly as `ponko_ctx_ui_push_screen(.., true)` does.
+        // Modal owns it, exactly as `push_screen(.., true)` does.
         for push in [
             |ctx, d| ponko_ctx_ui_push_screen_with_mode(ctx, PONKO_UI_SCREEN, d, PONKO_UI_SCREEN_MODE_MODAL as u32),
-            |ctx, d| ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, d, true),
+            |ctx, d| push_screen(ctx, PONKO_UI_SCREEN, d, true),
         ] as [unsafe fn(Ctx, u64) -> PonkoStatus; 2]
         {
             assert_eq!(push(ctx, dialog), PONKO_OK);
@@ -655,7 +651,7 @@ unsafe fn grid_absolute_and_scroll(ctx: Ctx) {
             id
         };
         for root in [grid, corner, scroll_area] {
-            assert_eq!(ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, root, false), PONKO_OK);
+            assert_eq!(push_screen(ctx, PONKO_UI_SCREEN, root, false), PONKO_OK);
         }
         frame(ctx, ponko_ui_input_default());
 
@@ -878,7 +874,7 @@ unsafe fn stale_ids_and_bad_arguments(ctx: Ctx) {
             PONKO_INVALID_ARGUMENT
         );
         assert_eq!(
-            ponko_ctx_ui_next_event(ctx, PONKO_UI_SCREEN, null_mut()),
+            ponko_ctx_ui_next_event_ex(ctx, PONKO_UI_SCREEN, null_mut()),
             PONKO_INVALID_ARGUMENT
         );
         assert_eq!(
@@ -887,14 +883,7 @@ unsafe fn stale_ids_and_bad_arguments(ctx: Ctx) {
         );
         assert_eq!(ponko_ctx_ui_insert_text(ctx, null()), PONKO_INVALID_ARGUMENT);
         assert_eq!(
-            ponko_ctx_ui_next_event(
-                ctx,
-                PONKO_UI_SCREEN,
-                &mut PonkoUiEvent {
-                    kind: PonkoUiEventKind::PONKO_UI_EVENT_CLICKED,
-                    id: 0,
-                }
-            ),
+            ponko_ctx_ui_next_event_ex(ctx, PONKO_UI_SCREEN, &mut ui_event()),
             PONKO_NOT_FOUND
         );
 
@@ -924,7 +913,7 @@ unsafe fn text_typed_through_the_context(ctx: Ctx) {
         let input = id_of(|out| {
             ponko_ctx_ui_add_text_input(ctx, PONKO_UI_SCREEN, PONKO_UI_NONE, null(), &size(200.0, 30.0), out)
         });
-        assert_eq!(ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, input, false), PONKO_OK);
+        assert_eq!(push_screen(ctx, PONKO_UI_SCREEN, input, false), PONKO_OK);
         // Frames without input text read none; the context's own typed text
         // feeds the engine's frame, not this explicit one.
         assert_eq!(ponko_ctx_ui_insert_text(ctx, c"abc".as_ptr()), PONKO_OK);
@@ -974,7 +963,7 @@ fn named_areas_lines_and_repeat_tracks_layout_and_validate() {
                 ponko_ctx_ui_set_grid_area(ctx, PONKO_UI_SCREEN, child, c"main".as_ptr()),
                 PONKO_OK
             );
-            assert_eq!(ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, root, false), PONKO_OK);
+            assert_eq!(push_screen(ctx, PONKO_UI_SCREEN, root, false), PONKO_OK);
             assert_eq!(ponko_ctx_ui_layout(ctx, PONKO_UI_SCREEN, SCREEN), PONKO_OK);
             let r = rect(ctx, child);
             assert_eq!((r.min.x, r.min.y, r.max.x, r.max.y), (150.0, 40.0, 300.0, 200.0));
@@ -1067,7 +1056,7 @@ fn named_areas_lines_and_repeat_tracks_layout_and_validate() {
                 let mut third = ponko_ui_layout_default();
                 third.grid_column_start = PonkoUiGridLine { kind: 1, value: 3 };
                 let last = panel(ctx, root, &third);
-                assert_eq!(ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, root, false), PONKO_OK);
+                assert_eq!(push_screen(ctx, PONKO_UI_SCREEN, root, false), PONKO_OK);
                 assert_eq!(ponko_ctx_ui_layout(ctx, PONKO_UI_SCREEN, SCREEN), PONKO_OK);
                 assert_eq!(rect(ctx, item).max.x, 100.0);
                 assert_eq!(rect(ctx, last).min.x, if mode == 2 { 200.0 } else { 100.0 });
@@ -1100,10 +1089,7 @@ fn named_areas_lines_and_repeat_tracks_layout_and_validate() {
                 ponko_ctx_ui_set_grid_named_line(ctx, PONKO_UI_SCREEN, named_item, 0, true, c"finish".as_ptr(), -1),
                 PONKO_OK
             );
-            assert_eq!(
-                ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, named_root, false),
-                PONKO_OK
-            );
+            assert_eq!(push_screen(ctx, PONKO_UI_SCREEN, named_root, false), PONKO_OK);
             assert_eq!(ponko_ctx_ui_layout(ctx, PONKO_UI_SCREEN, SCREEN), PONKO_OK);
             assert_eq!(
                 (rect(ctx, named_item).min.x, rect(ctx, named_item).max.x),
@@ -1197,7 +1183,7 @@ unsafe fn presets_theme_titles_and_names(ctx: Ctx) {
         let side = panel(ctx, bar, &ponko_ui_layout_column(120.0));
         let buy = button(ctx, bar, c"Buy", &ponko_ui_layout_fixed(100.0, 30.0));
         let map = panel(ctx, root, &ponko_ui_layout_anchored(0.75, 0.0, 0.25, 0.25));
-        assert_eq!(ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, root, false), PONKO_OK);
+        assert_eq!(push_screen(ctx, PONKO_UI_SCREEN, root, false), PONKO_OK);
         let dialog = panel(ctx, PONKO_UI_NONE, &ponko_ui_layout_centered(200.0, 100.0));
         assert_eq!(ponko_ctx_ui_layout(ctx, PONKO_UI_SCREEN, SCREEN), PONKO_OK);
         let r = |id| rect(ctx, id);
@@ -1206,7 +1192,7 @@ unsafe fn presets_theme_titles_and_names(ctx: Ctx) {
         assert_eq!((r(side).min.x, r(side).max.x, r(side).max.y), (10.0, 130.0, 100.0));
         assert_eq!((r(buy).min.x, r(buy).max.x - r(buy).min.x), (130.0, 100.0));
         assert_eq!((r(map).min.x, r(map).max.x, r(map).max.y), (600.0, 800.0, 150.0));
-        assert_eq!(ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, dialog, true), PONKO_OK);
+        assert_eq!(push_screen(ctx, PONKO_UI_SCREEN, dialog, true), PONKO_OK);
         assert_eq!(ponko_ctx_ui_layout(ctx, PONKO_UI_SCREEN, SCREEN), PONKO_OK);
         assert_eq!((r(dialog).min.x, r(dialog).min.y), (300.0, 250.0));
         let mut popped = 0;
@@ -1215,7 +1201,7 @@ unsafe fn presets_theme_titles_and_names(ctx: Ctx) {
         // The theme: titles in its title paint, buttons in its control
         // paint, and a node's own paint kept across a change.
         let mut theme = ponko_ui_theme_default();
-        assert_eq!(ponko_ctx_ui_theme(ctx, PONKO_UI_SCREEN, &mut theme), PONKO_OK);
+        assert_eq!(get_ui_theme(ctx, PONKO_UI_SCREEN, &mut theme), PONKO_OK);
         assert_eq!(theme, ponko_ui_theme_default());
         assert_eq!(paint_of(ctx, title).font_size, theme.title_size);
         let green = PonkoColor {
@@ -1231,9 +1217,9 @@ unsafe fn presets_theme_titles_and_names(ctx: Ctx) {
         theme.title_size = 30.0;
         theme.control = theme.accent;
         theme.text = theme.accent;
-        assert_eq!(ponko_ctx_ui_set_theme(ctx, PONKO_UI_SCREEN, &theme), PONKO_OK);
+        assert_eq!(set_ui_theme(ctx, PONKO_UI_SCREEN, &theme), PONKO_OK);
         let mut read = ponko_ui_theme_default();
-        assert_eq!(ponko_ctx_ui_theme(ctx, PONKO_UI_SCREEN, &mut read), PONKO_OK);
+        assert_eq!(get_ui_theme(ctx, PONKO_UI_SCREEN, &mut read), PONKO_OK);
         assert_eq!(read, theme);
         let (title_paint, buy_paint) = (paint_of(ctx, title), paint_of(ctx, buy));
         assert_eq!((title_paint.color, title_paint.font_size), (green, 30.0));
@@ -1246,21 +1232,12 @@ unsafe fn presets_theme_titles_and_names(ctx: Ctx) {
         // Bad themes change nothing.
         let mut bad = theme;
         bad.title_size = -2.0;
-        assert_eq!(
-            ponko_ctx_ui_set_theme(ctx, PONKO_UI_SCREEN, &bad),
-            PONKO_INVALID_ARGUMENT
-        );
+        assert_eq!(set_ui_theme(ctx, PONKO_UI_SCREEN, &bad), PONKO_INVALID_ARGUMENT);
         bad = theme;
         bad.font = PonkoFont { id: 999 };
-        assert_eq!(
-            ponko_ctx_ui_set_theme(ctx, PONKO_UI_SCREEN, &bad),
-            PONKO_INVALID_ARGUMENT
-        );
-        assert_eq!(
-            ponko_ctx_ui_set_theme(ctx, PONKO_UI_SCREEN, null()),
-            PONKO_INVALID_ARGUMENT
-        );
-        assert_eq!(ponko_ctx_ui_theme(ctx, PONKO_UI_SCREEN, &mut read), PONKO_OK);
+        assert_eq!(set_ui_theme(ctx, PONKO_UI_SCREEN, &bad), PONKO_INVALID_ARGUMENT);
+        assert_eq!(set_ui_theme(ctx, PONKO_UI_SCREEN, null()), PONKO_INVALID_ARGUMENT);
+        assert_eq!(get_ui_theme(ctx, PONKO_UI_SCREEN, &mut read), PONKO_OK);
         assert_eq!(read, theme);
 
         // Names: found, moved, cleared, and gone with their node.
@@ -1369,7 +1346,7 @@ unsafe fn auto_margins_on_screen_roots(ctx: Ctx) {
         pushed.margin.left = automatic;
         let roots = [across, middle, pushed].map(|layout| panel(ctx, PONKO_UI_NONE, &layout));
         for root in roots {
-            assert_eq!(ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, root, false), PONKO_OK);
+            assert_eq!(push_screen(ctx, PONKO_UI_SCREEN, root, false), PONKO_OK);
         }
         let corners = |window: PonkoVec2| {
             assert_eq!(ponko_ctx_ui_layout(ctx, PONKO_UI_SCREEN, window), PONKO_OK);
@@ -1393,4 +1370,231 @@ unsafe fn auto_margins_on_screen_roots(ctx: Ctx) {
 #[test]
 fn auto_margins_place_screen_roots_from_c() {
     run(auto_margins_on_screen_roots);
+}
+
+unsafe fn a_named_neighbor_is_kept_until_it_is_taken_back(ctx: Ctx) {
+    use PonkoUiDirection::{PONKO_UI_DIRECTION_DOWN as DOWN, PONKO_UI_DIRECTION_UP as UP};
+    unsafe {
+        let named = |id, way| {
+            let mut n = 0;
+            assert_eq!(ponko_ctx_ui_neighbor(ctx, PONKO_UI_SCREEN, id, way, &mut n), PONKO_OK);
+            n
+        };
+        let a = button(ctx, PONKO_UI_NONE, c"a", &size(80.0, 20.0));
+        let b = button(ctx, PONKO_UI_NONE, c"b", &size(80.0, 20.0));
+        assert_eq!(named(a, UP), PONKO_UI_NONE);
+
+        assert_eq!(ponko_ctx_ui_set_neighbor(ctx, PONKO_UI_SCREEN, a, UP, b), PONKO_OK);
+        // One way, one direction.
+        assert_eq!(
+            (named(a, UP), named(a, DOWN), named(b, DOWN)),
+            (b, PONKO_UI_NONE, PONKO_UI_NONE)
+        );
+
+        assert_eq!(
+            ponko_ctx_ui_set_neighbor(ctx, PONKO_UI_SCREEN, a, UP, PONKO_UI_NONE),
+            PONKO_OK
+        );
+        assert_eq!(named(a, UP), PONKO_UI_NONE);
+
+        assert_eq!(ponko_ctx_ui_set_scroll_focus(ctx, PONKO_UI_SCREEN, b, true), PONKO_OK);
+        assert_eq!(ponko_ctx_ui_remove(ctx, PONKO_UI_SCREEN, b), PONKO_OK);
+        assert_eq!(
+            ponko_ctx_ui_set_scroll_focus(ctx, PONKO_UI_SCREEN, b, true),
+            PONKO_NOT_FOUND
+        );
+        assert_eq!(
+            ponko_ctx_ui_set_neighbor(ctx, PONKO_UI_SCREEN, a, UP, b),
+            PONKO_NOT_FOUND
+        );
+        assert_eq!(
+            ponko_ctx_ui_neighbor(ctx, PONKO_UI_SCREEN, a, UP, null_mut()),
+            PONKO_INVALID_ARGUMENT
+        );
+    }
+}
+#[test]
+fn a_named_neighbor_survives_until_taken_back() {
+    run(a_named_neighbor_is_kept_until_it_is_taken_back);
+}
+
+unsafe fn a_menu_from_a_file_is_opened_filled_and_closed(ctx: Ctx) {
+    unsafe {
+        const UI: u64 = PONKO_UI_SCREEN;
+        let file = std::env::temp_dir().join(format!("ponko-ffi-menu-{}.json", std::process::id()));
+        std::fs::write(
+            &file,
+            r#"{ "format": "ponko-ui", "version": 1, "root": { "kind": "panel", "children": [
+                { "kind": "label", "name": "purse", "text": "{who}: {coins}, {left:1}" },
+                { "kind": "button", "name": "buy", "text": "Buy", "enabled": "{rich}" }
+            ] } }"#,
+        )
+        .unwrap();
+        let path = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
+        let (mut menu, mut purse, mut buy, mut found) = (0, 0, 0, 0);
+        assert_eq!(ponko_ctx_ui_open(ctx, UI, path.as_ptr(), 1, &mut menu), PONKO_OK);
+        assert_eq!(
+            ponko_ctx_ui_open(ctx, UI, path.as_ptr(), 9, &mut found),
+            PONKO_INVALID_ARGUMENT
+        );
+        assert_eq!(ponko_ctx_ui_file_screen(ctx, UI, path.as_ptr(), &mut found), PONKO_OK);
+        assert_eq!(found, menu);
+        assert_eq!(ponko_ctx_ui_top_screen(ctx, UI, &mut found), PONKO_OK);
+        assert_eq!(found, menu);
+        assert_eq!(
+            ponko_ctx_ui_find_in(ctx, UI, menu, c"purse".as_ptr(), &mut purse),
+            PONKO_OK
+        );
+        assert_eq!(ponko_ctx_ui_find_in(ctx, UI, menu, c"buy".as_ptr(), &mut buy), PONKO_OK);
+        assert_eq!(
+            ponko_ctx_ui_find_in(ctx, UI, menu, c"sell".as_ptr(), &mut found),
+            PONKO_OK
+        );
+        assert_eq!(found, PONKO_UI_NONE);
+        assert_eq!(
+            ponko_ctx_ui_set_value_text(ctx, UI, menu, c"who".as_ptr(), c"Ana".as_ptr()),
+            PONKO_OK
+        );
+        assert_eq!(
+            ponko_ctx_ui_set_value_int(ctx, UI, menu, c"coins".as_ptr(), 12),
+            PONKO_OK
+        );
+        assert_eq!(
+            ponko_ctx_ui_set_value_number(ctx, UI, menu, c"left".as_ptr(), 2.5),
+            PONKO_OK
+        );
+        assert_eq!(
+            ponko_ctx_ui_set_value_flag(ctx, UI, menu, c"rich".as_ptr(), true),
+            PONKO_OK
+        );
+        assert_eq!(text_of(ctx, purse), "Ana: 12, 2.5");
+        assert_eq!(ponko_ctx_ui_close(ctx, UI, menu), PONKO_OK);
+        assert_eq!(ponko_ctx_ui_top_screen(ctx, UI, &mut found), PONKO_OK);
+        assert_eq!(found, PONKO_UI_NONE);
+        let _ = std::fs::remove_file(&file);
+    }
+}
+unsafe fn a_theme_from_a_file_gives_a_button_its_style(ctx: Ctx) {
+    unsafe {
+        const UI: u64 = PONKO_UI_SCREEN;
+        let folder = std::env::temp_dir();
+        let menu_file = folder.join(format!("ponko-ffi-styled-{}.json", std::process::id()));
+        let theme_file = folder.join(format!("ponko-ffi-theme-{}.json", std::process::id()));
+        std::fs::write(
+            &menu_file,
+            r#"{ "format": "ponko-ui", "version": 1, "root": { "kind": "panel", "children": [
+                { "kind": "button", "name": "delete", "text": "Delete" } ] } }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            &theme_file,
+            r##"{ "format": "ponko-ui-theme", "version": 1, "styles": { "danger": { "background": "#ff0000" } } }"##,
+        )
+        .unwrap();
+        let path = |file: &std::path::Path| std::ffi::CString::new(file.to_str().unwrap()).unwrap();
+        let (mut menu, mut delete) = (0, 0);
+        assert_eq!(
+            ponko_ctx_ui_open(ctx, UI, path(&menu_file).as_ptr(), 1, &mut menu),
+            PONKO_OK
+        );
+        assert_eq!(
+            ponko_ctx_ui_find_in(ctx, UI, menu, c"delete".as_ptr(), &mut delete),
+            PONKO_OK
+        );
+        assert_eq!(ponko_ctx_ui_load_theme(ctx, UI, path(&theme_file).as_ptr()), PONKO_OK);
+        assert_eq!(ponko_ctx_ui_set_style(ctx, UI, delete, c"danger".as_ptr()), PONKO_OK);
+        let mut paint: PonkoUiPaint = std::mem::zeroed();
+        assert_eq!(ponko_ctx_ui_paint(ctx, UI, delete, &mut paint), PONKO_OK);
+        assert_eq!((paint.background.r, paint.background.g), (1.0, 0.0));
+        // And its sounds.
+        let mut click = PonkoSound { id: 0, seconds: 0.0 };
+        assert_eq!(
+            ponko_ctx_create_sound(ctx, 1000, [0.0f32; 20].as_ptr(), 20, &mut click),
+            PONKO_OK
+        );
+        let sounds = PonkoUiSounds {
+            confirm: &click,
+            ..ponko_ui_sounds_default()
+        };
+        assert_eq!(ponko_ctx_ui_set_sounds(ctx, UI, &sounds), PONKO_OK);
+        assert_eq!(ponko_ctx_ui_set_sound(ctx, UI, delete, &click), PONKO_OK);
+        assert_eq!(ponko_ctx_ui_set_silent(ctx, UI, delete, true), PONKO_OK);
+        std::fs::remove_file(&menu_file).unwrap();
+        std::fs::remove_file(&theme_file).unwrap();
+    }
+}
+
+unsafe fn a_list_is_filled_with_rows_from_a_file(ctx: Ctx) {
+    unsafe {
+        const UI: u64 = PONKO_UI_SCREEN;
+        let folder = std::env::temp_dir().join(format!("ponko-ffi-rows-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = |root: &str| format!("{{ \"format\": \"ponko-ui\", \"version\": 1, \"root\": {root} }}");
+        let row = r#"{ "kind": "label", "text": "{title}: {price}" }"#;
+        std::fs::write(folder.join("row.json"), file(row)).unwrap();
+        let list = r#"{ "kind": "panel", "children": [ { "kind": "list", "name": "goods", "row": "./row.json" } ] }"#;
+        std::fs::write(folder.join("shop.json"), file(list)).unwrap();
+        let path = std::ffi::CString::new(folder.join("shop.json").to_str().unwrap()).unwrap();
+        let (mut shop, mut goods, mut len, mut row) = (0, 0, 0, 0);
+        assert_eq!(ponko_ctx_ui_open(ctx, UI, path.as_ptr(), 1, &mut shop), PONKO_OK);
+        let mut cell: PonkoUiCell = std::mem::zeroed();
+        cell.kind = PonkoUiCellKind::PONKO_UI_CELL_TEXT as u32;
+        cell.text = c"Rope".as_ptr();
+        let mut price = cell;
+        (price.kind, price.whole) = (PonkoUiCellKind::PONKO_UI_CELL_WHOLE as u32, 7);
+        let mut none = cell;
+        none.kind = PonkoUiCellKind::PONKO_UI_CELL_NONE as u32;
+        let columns = [c"title".as_ptr(), c"price".as_ptr()];
+        let cells = [cell, price, cell, none];
+        let fill = |cells: &[PonkoUiCell]| {
+            let rows = cells.len() / 2;
+            ponko_ctx_ui_fill(
+                ctx,
+                UI,
+                shop,
+                c"goods".as_ptr(),
+                columns.as_ptr(),
+                2,
+                cells.as_ptr(),
+                [1_u64, 2].as_ptr(),
+                rows,
+            )
+        };
+        assert_eq!(fill(&cells), PONKO_OK);
+        assert_eq!(
+            ponko_ctx_ui_find_in(ctx, UI, shop, c"goods".as_ptr(), &mut goods),
+            PONKO_OK
+        );
+        assert_eq!(ponko_ctx_ui_list_len(ctx, UI, goods, &mut len), PONKO_OK);
+        assert_eq!(len, 2);
+        assert_eq!(
+            ponko_ctx_ui_action_row(ctx, UI, shop, c"goods/buy".as_ptr(), &mut row),
+            PONKO_OK
+        );
+        assert_eq!(row, -1);
+        // Nothing was dragged from one row to another.
+        let (goods, mut from, mut to) = (c"goods".as_ptr(), 5, 5);
+        assert_eq!(
+            ponko_ctx_ui_dropped_row(ctx, UI, shop, goods, goods, &mut from, &mut to),
+            PONKO_OK
+        );
+        assert_eq!((from, to), (-1, -1));
+        none.kind = 99;
+        assert_eq!(fill(&[none, none]), PONKO_INVALID_ARGUMENT);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+}
+#[test]
+fn a_list_from_a_file_is_filled() {
+    run(a_list_is_filled_with_rows_from_a_file);
+}
+
+#[test]
+fn a_style_comes_from_a_theme_file() {
+    run(a_theme_from_a_file_gives_a_button_its_style);
+}
+
+#[test]
+fn a_menu_comes_from_a_file() {
+    run(a_menu_from_a_file_is_opened_filled_and_closed);
 }

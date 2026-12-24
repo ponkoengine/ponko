@@ -64,6 +64,11 @@ pub(crate) struct RichText {
     pub italic_font: Option<Font>,
     /// The [`RichAssets`] revision it was parsed with; 0: parse it again.
     pub parsed: u64,
+    /// Whose bindings `[action=name]` shows: those of one player, or
+    /// everybody's.
+    pub player: Option<usize>,
+    /// The actions it names that the assets don't know yet.
+    pub asks: Vec<String>,
 }
 
 /// The named fonts and images markup refers to ([`Ui::set_inline_font`],
@@ -72,6 +77,13 @@ pub(crate) struct RichText {
 pub(crate) struct RichAssets {
     fonts: HashMap<String, Font>,
     images: HashMap<String, Texture>,
+    /// The names the theme has for colours.
+    colors: HashMap<String, Color>,
+    /// What the actions of `[action=jump]` are bound to.
+    pub(super) actions: super::rich_actions::ActionsShown,
+    /// The [`Resized::changes`](crate::texture::Resized::changes) the images' sizes are from; `None` after a
+    /// new name.
+    sizes_from: Option<u64>,
     /// Goes up when a name is set: rich nodes are parsed again.
     pub revision: u64,
 }
@@ -81,6 +93,9 @@ impl Default for RichAssets {
         Self {
             fonts: HashMap::new(),
             images: HashMap::new(),
+            colors: HashMap::new(),
+            actions: Default::default(),
+            sizes_from: None,
             revision: 1,
         }
     }
@@ -181,7 +196,7 @@ impl Align {
 }
 
 /// Recognized tag names, in the order of [`Tag`].
-const TAGS: [&str; 8] = ["color", "b", "i", "u", "font", "size", "link", "img"];
+const TAGS: [&str; 9] = ["color", "b", "i", "u", "font", "size", "link", "img", "action"];
 
 impl RichAssets {
     pub(crate) fn set_font(&mut self, name: &str, font: Font) {
@@ -193,8 +208,41 @@ impl RichAssets {
     pub(crate) fn set_image(&mut self, name: &str, texture: Texture) {
         if self.images.get(name) != Some(&texture) {
             self.images.insert(name.to_string(), texture);
+            self.sizes_from = None;
             self.revision += 1;
         }
+    }
+
+    /// The colours that `[color=danger]` can name.
+    pub(crate) fn set_colors(&mut self, named: &[(String, Color)], theme: &crate::ui::UiTheme) {
+        let own = super::file::THEME_COLORS
+            .into_iter()
+            .filter_map(|word| Some((word, theme.word(word)?)));
+        let named = named.iter().map(|(name, color)| (name.as_str(), *color));
+        let mut changed = false;
+        for (name, color) in own.chain(named) {
+            if self.colors.get(name) != Some(&color) {
+                self.colors.insert(name.to_string(), color);
+                changed = true;
+            }
+        }
+        self.revision += u64::from(changed);
+    }
+
+    /// Gives the images the sizes they have now.
+    pub(crate) fn follow(&mut self, resized: &crate::texture::Resized) -> bool {
+        let before = self.revision;
+        if self.sizes_from.replace(resized.changes()) == Some(resized.changes()) {
+            return false;
+        }
+        for image in self.images.values_mut() {
+            let now = resized.now(*image);
+            if now.size() != image.size() {
+                *image = now;
+                self.revision += 1;
+            }
+        }
+        self.revision != before
     }
 }
 
@@ -305,6 +353,20 @@ impl RichText {
         });
     }
 
+    /// Adds `image` in `style`, read out as `alt`.
+    fn push_image(&mut self, image: Texture, alt: &str, style: Style) {
+        let start = self.text.len() as u32;
+        self.text.push(OBJECT);
+        self.plain.push_str(alt);
+        self.spans.push(Span {
+            start,
+            end: self.text.len() as u32,
+            style,
+            image: Some(image),
+            level: 0,
+        });
+    }
+
     /// Parses `markup` (see [`Ui::set_rich`]) with the names in `assets`.
     pub(crate) fn parse(&mut self, markup: &str, assets: &RichAssets) {
         self.text.clear();
@@ -312,6 +374,7 @@ impl RichText {
         self.spans.clear();
         self.links.clear();
         self.breaks.clear();
+        self.asks.clear();
         self.italic_font = assets.fonts.get("italic").copied();
         self.parsed = assets.revision;
         let mut style = Style::default();
@@ -368,7 +431,7 @@ impl RichText {
         };
         let before = *style;
         match (tag, value) {
-            ("color", Some(v)) => match parse_color(v) {
+            ("color", Some(v)) => match assets.colors.get(v).copied().or_else(|| parse_color(v)) {
                 Some(c) => style.color = Some(c),
                 None => return false,
             },
@@ -411,20 +474,28 @@ impl RichText {
                 }
                 let alt = alt.unwrap_or(v);
                 match assets.images.get(v) {
-                    Some(&texture) => {
-                        let start = self.text.len() as u32;
-                        self.text.push(OBJECT);
-                        self.plain.push_str(alt);
-                        self.spans.push(Span {
-                            start,
-                            end: self.text.len() as u32,
-                            style: *style,
-                            image: Some(texture),
-                            level: 0,
-                        });
-                    }
+                    Some(&texture) => self.push_image(texture, alt, *style),
                     // No such image (yet): its alternative text stands in.
                     None => self.push_text(alt, *style),
+                }
+                return true;
+            }
+            ("action", Some(v)) if !v.is_empty() => {
+                let shown = assets.actions.find(v, self.player);
+                if shown.is_none() && !self.asks.iter().any(|asked| asked == v) {
+                    self.asks.push(v.to_string());
+                }
+                match shown.map(|shown| &shown.parts[..]) {
+                    Some(parts @ [_, ..]) => {
+                        for (i, (image, alt)) in parts.iter().enumerate() {
+                            if i > 0 {
+                                self.plain.push(' ');
+                            }
+                            self.push_image(*image, alt, *style);
+                        }
+                    }
+                    // Bound to nothing (that is known yet): its name.
+                    _ => self.push_text(v, *style),
                 }
                 return true;
             }
@@ -829,7 +900,7 @@ impl Ui {
     ///
     /// | Markup | Shows |
     /// |---|---|
-    /// | `[color=#ffcc00]…[/color]` | the text in a color: `#rgb`, `#rrggbb`, `#rrggbbaa`, or `white`, `black`, `gray`, `red`, `green`, `blue`, `yellow` |
+    /// | `[color=#ffcc00]…[/color]` | the text in a color: `#rgb`, `#rrggbb`, `#rrggbbaa`, or `white`, `black`, `gray`, `red`, `green`, `blue`, `yellow`, or a name that the theme has for a color: `accent`, or one of its file's ([`Ui::load_theme`]) |
     /// | `[b]…[/b]` | bold: the font named `bold` ([`Ui::set_inline_font`]), else the node's font drawn heavier |
     /// | `[i]…[/i]` | italic: the font named `italic`, else the run's own font slanted |
     /// | `[font=name]…[/font]` | the font set under `name` |
@@ -837,6 +908,7 @@ impl Ui {
     /// | `[u]…[/u]` | underlined |
     /// | `[link=target]…[/link]` | a clickable range, underlined: a click sends [`UiEvent::LinkClicked`] |
     /// | `[img=name]`, `[img=name alt="A"]` | the image set under `name` ([`Ui::set_inline_image`]), as tall as the text; a screen reader reads `alt` (else the name) |
+    /// | `[action=jump]` | the pictures of the buttons that an [action](crate::actions::ActionMap) is bound to, on the device the player uses; they change with the device and the binding. Bound on another device only, it shows those; to nothing, the action's name |
     /// | `[[` | a `[` |
     ///
     /// Tags nest and close with `[/name]`; a tag left open runs to the end.
@@ -861,14 +933,17 @@ impl Ui {
     /// assert_eq!(ui.accessible_name(line), Some("Mira: Press A to talk."));
     /// ```
     pub fn set_rich(&mut self, id: UiId, on: bool) {
-        let Some(n) = self.node_mut(id) else { return };
-        if on == n.rich.is_some() || n.widget == UiWidget::TextInput {
+        let stays = |n: &Node| on == n.rich.is_some() || n.widget == UiWidget::TextInput;
+        if self.node(id).is_none_or(stays) {
             return;
         }
+        let Some(n) = self.node_mut(id) else { return };
         n.rich = on.then(Box::default);
-        if on && n.key.is_some() {
-            // Its arguments are escaped from now on.
-            self.locale.dirty = true;
+        // The arguments of its key are escaped from now on, or no more.
+        if let Some(key) = &mut n.key
+            && !std::mem::replace(&mut key.stale, true)
+        {
+            self.locale.due.push(id);
         }
         self.parse_rich_node(id);
     }
@@ -940,28 +1015,52 @@ impl Ui {
 
     /// Parses node `id`'s markup if its text or the names changed.
     pub(super) fn parse_rich_node(&mut self, id: UiId) {
+        let player = self.player_of(id);
         let assets = &self.rich_assets;
-        if let Some(Some(n)) = self
-            .nodes
-            .get_mut(id.slot())
-            .filter(|n| n.as_ref().is_some_and(|n| n.id == id))
+        let mut asked = Vec::new();
+        if let Some(n) = self.nodes.quiet(id.slot()).filter(|n| n.id == id)
             && let Some(rich) = n.rich.as_deref_mut()
             && rich.parsed != assets.revision
         {
+            rich.player = player;
             rich.parse(&n.text, assets);
+            asked.extend(rich.asks.drain(..).map(|name| (name, player)));
         }
+        self.rich_assets.quiet().actions.ask(asked);
     }
 
     /// Parses the markup of rich nodes whose text or names changed.
     pub(super) fn parse_rich(&mut self) {
         let assets = &self.rich_assets;
-        for n in self.nodes.iter_mut().flatten() {
-            if let Some(rich) = n.rich.as_deref_mut()
-                && rich.parsed != assets.revision
+        let every = self.layout_cache.names != assets.revision;
+        self.layout_cache.names = assets.revision;
+        let looked_at = if every {
+            self.nodes.len()
+        } else {
+            self.nodes.lent().len()
+        };
+        let mut asked = Vec::new();
+        for i in 0..looked_at {
+            let slot = if every { i } else { self.nodes.lent()[i] };
+            let is_rich = |n: &&Node| n.rich.as_ref().is_some_and(|r| r.parsed != assets.revision);
+            let id = self
+                .nodes
+                .get(slot)
+                .and_then(|n| n.as_ref())
+                .filter(is_rich)
+                .map(|n| n.id);
+            let Some(id) = id else { continue };
+            let player = self.player_of(id);
+            // Lent out, as it may be larger now.
+            if let Some(n) = self.nodes.get_mut(slot)
+                && let Some(rich) = n.rich.as_deref_mut()
             {
+                rich.player = player;
                 rich.parse(&n.text, assets);
+                asked.extend(rich.asks.drain(..).map(|name| (name, player)));
             }
         }
+        self.rich_assets.quiet().actions.ask(asked);
     }
 
     /// The box a node's text is laid out in.
@@ -988,6 +1087,7 @@ impl Ui {
     /// The link of rich node `id` under `point` (window units), if any.
     pub(super) fn link_under(&mut self, id: UiId, point: Vec2) -> Option<u32> {
         let rect = self.text_box(id)?;
+        let point = self.node(id)?.motion.hit.back(point);
         // The node from its field, so the measure and scratch borrow apart.
         let n = self.nodes.get(id.slot())?.as_ref().filter(|n| n.id == id)?;
         let rich = n.rich()?;
@@ -1283,7 +1383,7 @@ mod tests {
             width("[img=coin]", false, &mut text)
         );
         // A steeper slant leans further.
-        text.set_italic_slant(30.0);
+        text.set_italic_slant_degrees(30.0);
         let steep = width("[i]abc[/i]", false, &mut text);
         assert!((steep - upright - 16.0 * 30f32.to_radians().tan() * 0.5).abs() < 1e-4);
     }

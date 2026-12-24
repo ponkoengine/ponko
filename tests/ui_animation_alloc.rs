@@ -7,7 +7,7 @@
 //! counts.)
 
 use ponko::prelude::*;
-use ponko::skeleton2d::Bezier;
+use ponko::tween::Ease;
 use ponko::ui::{Ui, UiInput, UiLayout, UiRepeat, UiScreenTransition, UiTheme, UiTimeline, UiTransition, UiTween};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -76,7 +76,7 @@ fn steady_allocations(animated: bool) -> (u64, u64) {
     let dialog = ui.root().layout(UiLayout::centered(300.0, 120.0)).id();
     ui.button(dialog, "OK").layout(UiLayout::row(40.0));
     let pulse = UiTimeline::new()
-        .then(UiTween::scale(1.05).seconds(0.3).with_ease(Bezier::EASE_IN_OUT))
+        .then(UiTween::scale(1.05).seconds(0.3).ease(Ease::IN_OUT))
         .with(UiTween::background(Color::rgb(0.3, 0.2, 0.1)).seconds(0.3))
         .repeat(UiRepeat::PingPong);
     if animated {

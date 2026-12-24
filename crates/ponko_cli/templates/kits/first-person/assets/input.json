@@ -1,0 +1,17 @@
+{
+  "bindings": {
+    "move": {
+      "Axis2": [
+        { "Keys": { "left": "A", "right": "D", "up": "W", "down": "S" } },
+        { "Keys": { "left": "Left", "right": "Right", "up": "Up", "down": "Down" } },
+        { "Gamepad": { "pad": "any", "stick": "Left", "deadzone": 0.15 } }
+      ]
+    },
+    "jump": { "Button": [{ "Key": "Space" }, { "Gamepad": { "pad": "any", "button": "South" } }] },
+    "crouch": { "Button": [{ "Key": "C" }, { "Key": "LeftShift" }, { "Gamepad": { "pad": "any", "button": "East" } }] },
+    "use": { "Button": [{ "Key": "E" }, { "Gamepad": { "pad": "any", "button": "West" } }] },
+    "throw": { "Button": [{ "Mouse": "Left" }, { "Key": "Q" }, { "Gamepad": { "pad": "any", "button": "RightTrigger" } }] },
+    "torch": { "Button": [{ "Key": "F" }, { "Gamepad": { "pad": "any", "button": "North" } }] },
+    "pause": { "Button": [{ "Key": "Escape" }, { "Key": "P" }, { "Gamepad": { "pad": "any", "button": "Start" } }] }
+  }
+}

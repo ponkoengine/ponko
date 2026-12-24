@@ -42,9 +42,9 @@ pub(crate) struct Header {
 
 impl Header {
     /// Length in seconds; 0 when the file doesn't say.
-    pub fn seconds(&self) -> f32 {
+    pub fn seconds(&self) -> f64 {
         self.frames
-            .map_or(0.0, |frames| (frames as f64 / f64::from(self.sample_rate)) as f32)
+            .map_or(0.0, |frames| frames as f64 / f64::from(self.sample_rate))
     }
 }
 
@@ -158,6 +158,8 @@ pub(crate) struct ChunkedData {
     /// Where a loop goes back to, and where it turns (seconds).
     loop_start: f64,
     loop_end: Option<f64>,
+    /// The seconds of the file it is; the others count from its start.
+    part: Option<(f64, f64)>,
     fade_in: Option<f64>,
 }
 
@@ -174,6 +176,7 @@ impl ChunkedData {
             from: 0.0,
             loop_start: 0.0,
             loop_end: None,
+            part: None,
             fade_in: None,
         }
     }
@@ -201,6 +204,13 @@ impl ChunkedData {
     pub fn loop_points(mut self, start: f64, end: Option<f64>) -> Self {
         self.loop_start = if start.is_finite() { start.max(0.0) } else { 0.0 };
         self.loop_end = end.filter(|e| e.is_finite() && *e > self.loop_start);
+        self
+    }
+    /// Plays only these seconds of the file, as if it were all there is.
+    #[cfg(target_arch = "wasm32")]
+    #[must_use]
+    pub fn part(mut self, part: Option<(f64, f64)>) -> Self {
+        self.part = part;
         self
     }
     /// Fades in from silence over the tween once it starts.
@@ -289,7 +299,6 @@ impl ChunkedHandle {
     }
 
     /// -1 (left) to 1 (right), smoothed.
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
     pub fn set_panning(&mut self, panning: f32) {
         self.shared.panning.store(pan(panning).to_bits(), Relaxed);
     }
@@ -301,7 +310,6 @@ impl ChunkedHandle {
 
     /// Seconds into the sound the mixer has played up to (where it
     /// started until the mixer first plays it).
-    #[cfg_attr(not(feature = "video"), allow(dead_code))]
     pub fn position(&self) -> f64 {
         f64::from_bits(self.shared.heard.load(Relaxed))
     }
@@ -338,6 +346,9 @@ pub(crate) struct ChunkedSound {
     /// Loop points in source frames.
     loop_start: u64,
     loop_end: Option<u64>,
+    /// The source frames that are played: the first, and the one after the last.
+    first: u64,
+    last: Option<u64>,
     /// Waiting for this to start; silent meanwhile.
     waiting: Option<StartTime>,
     volume: f32,
@@ -371,6 +382,8 @@ impl ChunkedSound {
         });
         let rate = f64::from(header.sample_rate);
         let frames = |seconds: f64| (seconds * rate).round() as u64;
+        let first = data.part.map_or(0, |(start, _)| frames(start));
+        let last = data.part.map(|(_, end)| frames(end));
         let mut sound = Self {
             bytes: data.bytes,
             decoding: Some(decoding),
@@ -385,8 +398,10 @@ impl ChunkedSound {
             position: 0,
             skip: 0,
             align: None,
-            loop_start: frames(data.loop_start),
-            loop_end: data.loop_end.map(frames),
+            loop_start: first + frames(data.loop_start),
+            loop_end: data.loop_end.map(|end| first + frames(end)).or(last),
+            first,
+            last,
             waiting: (data.start_time != StartTime::Immediate).then_some(data.start_time),
             volume: data.volume,
             target: data.volume,
@@ -399,7 +414,7 @@ impl ChunkedSound {
             pending: Vec::with_capacity(4),
             shared: shared.clone(),
         };
-        let from = frames(data.from);
+        let from = first + frames(data.from);
         if from > 0 {
             sound.seek(from);
         }
@@ -418,7 +433,7 @@ impl ChunkedSound {
     /// Seconds into the sound being played: the window's current frame
     /// (three behind the next one read), plus how far towards the next.
     fn heard(&self) -> f64 {
-        (self.position.saturating_sub(3) as f64 + self.fraction) / f64::from(self.sample_rate)
+        (self.position.saturating_sub(3 + self.first) as f64 + self.fraction) / f64::from(self.sample_rate)
     }
 
     fn done(&self) -> bool {
@@ -439,7 +454,7 @@ impl ChunkedSound {
             && let Some(d) = self.decoding.as_mut()
             && d.time_base.is_some()
             && let Some(time) = Time::try_from_secs_f64(early)
-            && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            && crate::crash::caught(|| {
                 d.reader
                     .seek(
                         SeekMode::Accurate,
@@ -449,7 +464,7 @@ impl ChunkedSound {
                         },
                     )
                     .is_ok()
-            }))
+            })
             .unwrap_or(false)
         {
             d.decoder.reset();
@@ -479,6 +494,9 @@ impl ChunkedSound {
         if self.looping && self.loop_end.is_some_and(|end| self.position >= end) {
             self.seek(self.loop_start);
         }
+        if !self.looping && self.last.is_some_and(|last| self.position >= last) {
+            return None;
+        }
         while self.next * self.channels >= self.samples.len() || self.skip > 0 {
             if self.skip > 0 && self.next * self.channels < self.samples.len() {
                 let left = self.samples.len() / self.channels - self.next;
@@ -488,7 +506,7 @@ impl ChunkedSound {
                 continue;
             }
             // A panic inside a decoder ends the sound instead of the game.
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.read_packet(&mut reopened))) {
+            match crate::crash::caught(|| self.read_packet(&mut reopened)) {
                 Ok(Some(())) => {}
                 Ok(None) => return None,
                 Err(_) => {
@@ -547,6 +565,11 @@ impl ChunkedSound {
     fn end(&mut self, reopened: &mut bool) {
         if self.looping && !*reopened {
             *reopened = true;
+            // The whole sound loops if it ends before its loop starts: only
+            // known now for a file whose header doesn't give its length.
+            if self.loop_start >= self.position {
+                self.loop_start = self.first.min(self.position);
+            }
             self.seek(self.loop_start);
         } else {
             self.decoding = None;
@@ -809,15 +832,16 @@ mod tests {
     }
 
     #[test]
-    fn a_looping_stream_whose_loop_start_is_past_its_end_ends_instead_of_looping_forever() {
-        // Every packet after the loop start's seek is before its target:
-        // no frame to play, so going back again is no progress.
+    fn a_looping_stream_whose_loop_start_is_past_its_end_loops_whole() {
+        // Every packet after a seek to the loop start is before its target:
+        // no frame to play, so it must not go back there again and again.
         let bytes = wav(8000, &ramp(100));
         let data = ChunkedData::new(bytes, 1.0, 1.0, true).loop_points(1.0, None);
         let (mut sound, _) = ChunkedSound::new(data).unwrap();
         let out = run(&mut sound, 1000, 1.0 / 8000.0);
-        assert!(out[..90].iter().any(|f| f.left != 0.0), "it plays once");
-        assert!(sound.finished(), "then ends");
+        assert!(out[..90].iter().any(|f| f.left != 0.0), "it plays");
+        assert!(!sound.finished(), "and goes on");
+        assert_eq!(out[37].left, out[937].left, "from its start");
     }
 
     /// What the fuzz target `webm_audio` found in its first run: a video's

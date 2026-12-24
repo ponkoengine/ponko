@@ -208,7 +208,7 @@ fn colliders_follow_a_focus_and_the_edited_ground() {
                 }
             }
         })
-        .run_headless(60_000, move |ctx| {
+        .run_headless_with(60_000, move |ctx| {
             let terrain = terrain(ctx, &setup_craters);
             let at = vec3(a.x, hills(a.x, a.y), a.y);
             let focus = ctx.world.spawn((Transform::at(at), ColliderFocus::new(150.0, 250.0)));
@@ -254,7 +254,7 @@ fn solid_ground(ctx: &mut Ctx, world: LargeTerrain, player: Entity) -> LargeTerr
 
 #[test]
 fn the_guide_player_stands_on_solid_ground() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let player = ctx.world.spawn((Transform::at(vec3(100.0, 0.0, -50.0)),));
         let world = terrain(ctx, &Craters::default());
         let mut world = solid_ground(ctx, world, player);

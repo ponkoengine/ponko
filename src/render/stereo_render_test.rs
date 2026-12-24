@@ -15,7 +15,7 @@
 //! The benchmark (ignored; run in release) times a stereo frame against
 //! one view at the same eye size and against one view as wide as both
 //! eyes. Its results are in `book/src/xr.md`:
-//! `cargo test --release --lib --features 3d stereo_frame_cost -- --ignored --nocapture`
+//! `cargo test --release --lib --features gpu-tests stereo_frame_cost -- --ignored --nocapture`
 use super::render_test_support::{Image, gpu_with, keep_image};
 use crate::camera::Viewport;
 use crate::prelude::*;

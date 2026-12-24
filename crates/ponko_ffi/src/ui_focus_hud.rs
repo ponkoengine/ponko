@@ -2,15 +2,18 @@
 //! `Ui::set_focus`, `Ui::clear_focus`, `Ui::set_initial_focus`,
 //! `Ui::show_hud`, `Ui::hide_hud` and `Ui::is_hud`).
 
+use std::ffi::c_char;
+
 use crate::ctx::out;
 use crate::ui_retained::{existing, with_ui};
 use crate::{PonkoCtx, PonkoStatus, boundary, invalid};
 
 /// Moves the keyboard and gamepad focus to node `id`, as Tab or a click
-/// would: Enter (or a gamepad's South button) then activates it. Only an
-/// enabled, shown button, text input, toggle or slider on the top screen can
-/// have it; anything else fails with `PONKO_INVALID_ARGUMENT` and leaves the
-/// focus as it was. `PONKO_NOT_FOUND` for a node that doesn't exist.
+/// would: Enter (or a gamepad's South button) then activates it. An enabled,
+/// shown button, text input, toggle or slider on the top screen can have it;
+/// for any other node the first in it that can gets it. With none in it this
+/// fails with `PONKO_INVALID_ARGUMENT` and leaves the focus as it was.
+/// `PONKO_NOT_FOUND` for a node that doesn't exist.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_focus(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0) } as u32, 1);
 /// ```
@@ -26,7 +29,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_focus(ctx: *mut PonkoCtx, target: u64,
                 Ok(())
             } else {
                 Err(invalid(
-                    "only an enabled, shown button, text input, toggle or slider on the top screen takes the focus",
+                    "only an enabled, shown button, text input, toggle or slider on the top screen takes the focus, and this node is none and has none in it",
                 ))
             }
         })
@@ -52,7 +55,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_clear_focus(ctx: *mut PonkoCtx, target: u6
 }
 
 /// Marks node `id` as the one its screen opens on (or unmarks it, `on`
-/// false): every `ponko_ctx_ui_push_screen` of the screen focuses it, so a
+/// false): every `ponko_ctx_ui_push_screen_with_mode` of the screen focuses it, so a
 /// menu opens ready for Enter, and opens on it again when it is pushed
 /// again. If several nodes of a screen are marked, the first (depth-first)
 /// that can take the focus wins. `PONKO_NOT_FOUND` for a node that doesn't
@@ -75,6 +78,59 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_initial_focus(
             let id = existing(ui, id)?;
             ui.set_initial_focus(id, on);
             Ok(())
+        })
+    })
+}
+
+/// Gives node `id` an action: the word `ponko_ctx_ui_action` asks for, so a
+/// menu needs no ids. Null or empty takes it away (Rust `Ui::set_action`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_action(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, c"buy".as_ptr()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `action` null or NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_action(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    id: u64,
+    action: *const c_char,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let action = crate::ui_retained::optional_text(action)?;
+        with_ui(ctx, target, |ui| {
+            let id = existing(ui, id)?;
+            ui.set_action(id, action);
+            Ok(())
+        })
+    })
+}
+
+/// Writes whether the player used something with this action in `screen`
+/// since this system last ran: pressed a button, switched a toggle, moved a
+/// slider, chose an option or pressed Enter in a text field. `screen` is the
+/// screen's root or any node around it. Every system sees it, and asking
+/// takes nothing from `ponko_ctx_ui_next_event_ex` (Rust `Ui::action`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_action(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, c"buy".as_ptr(), &mut false) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `action` NUL-terminated; `out_used` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_action(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    screen: u64,
+    action: *const c_char,
+    out_used: *mut bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let action = crate::text(action)?;
+        with_ui(ctx, target, |ui| {
+            let screen = existing(ui, screen)?;
+            out(out_used, ui.action(screen, action))
         })
     })
 }

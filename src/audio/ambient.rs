@@ -19,9 +19,12 @@
 //! [`ctx.gfx.world_origin()`](crate::gfx::Graphics::world_origin), so a
 //! game that shifts the origin ([`origin::shift`](crate::origin::shift))
 //! keeps every emitter where it was, with nothing to move.
-use super::spatial::{doppler, gain, pan};
+use super::rooms::{Between, Placed, SoundHeard, Turn, muffle};
+use super::spatial::{AudioListener3D, Motion, blend, doppler, gain, pan};
+use super::spatial2d::mix;
+use super::walls::Muffle;
 use super::{Audio, AudioSettings3D, Playing, Sound};
-use glam::{DVec3, Quat, Vec3};
+use glam::{DVec3, Vec3};
 use std::collections::HashMap;
 
 /// The grid's cells: 256 m squares on the ground plane.
@@ -66,6 +69,15 @@ pub enum AmbientShape {
         /// The opposite corner.
         max: DVec3,
     },
+}
+
+/// All along the path: a river, a road.
+impl From<&crate::path::Path> for AmbientShape {
+    fn from(path: &crate::path::Path) -> Self {
+        let mut points: Vec<DVec3> = path.line().iter().map(|p| p.as_dvec3()).collect();
+        points.extend(points.first().copied().filter(|_| path.is_closed()));
+        Self::Polyline(points)
+    }
 }
 
 impl AmbientShape {
@@ -247,7 +259,7 @@ pub struct AmbientHeard {
     pub nearest: DVec3,
     /// From the listener to `nearest`, metres.
     pub distance: f64,
-    /// What distance leaves of the volume, 0–1 (the rolloff).
+    /// What distance and walls leave of the volume, 0–1.
     pub gain: f32,
     /// Stereo panning, -1 (left) to 1 (right). Within the minimum
     /// distance it narrows to the middle, so a sound all around (inside a
@@ -288,10 +300,12 @@ struct Slot {
     stamp: u32,
     distance: f64,
     nearest: DVec3,
-    /// A point emitter's position at the last update, for its velocity.
-    last: Option<DVec3>,
+    /// A point emitter's position at the last update, and its velocity.
+    last: Option<(DVec3, Motion)>,
     gain: f32,
     pan: f32,
+    /// What walls leave of it.
+    muffle: Muffle,
 }
 
 /// Every ambient emitter, the grid, and the update's reused lists.
@@ -488,6 +502,7 @@ impl Audio {
                     last: None,
                     gain: 0.0,
                     pan: 0.0,
+                    muffle: Muffle::default(),
                 });
                 u32::try_from(state.slots.len() - 1).unwrap_or(u32::MAX)
             }
@@ -655,6 +670,18 @@ impl Audio {
         })
     }
 
+    /// [`heard`](Self::heard) for an emitter's voice.
+    pub(super) fn ambient_voice(&self, playing: Playing) -> Option<SoundHeard> {
+        let mut heard = self
+            .ambient
+            .active
+            .iter()
+            .filter_map(|&i| self.ambient.slots.get(i as usize));
+        let slot = heard.find(|slot| slot.voice == Some(playing))?;
+        let volume = slot.emitter.as_ref()?.settings.sound.volume * slot.gain;
+        Some(slot.muffle.heard((volume, slot.pan)))
+    }
+
     /// How many emitters there are, how many the last update measured and
     /// how many are in earshot.
     #[must_use]
@@ -670,9 +697,21 @@ impl Audio {
     /// The frame's ambient work: measures the emitters listed in the
     /// listener's cell, starts the voices of those that came into earshot,
     /// fades out those that left, and moves the others. `ears` is the
-    /// listener's absolute position; `velocity` its velocity, for doppler.
+    /// listener's absolute position; `velocity` its velocity, for doppler;
+    /// `dt` the frame's seconds and `step` a simulation step's.
     /// Allocates nothing unless a voice starts.
-    pub(crate) fn update_ambient(&mut self, ears: DVec3, rotation: Quat, velocity: Vec3, dt: f32) {
+    /// `listener` is the same place in the scene's coordinates, as the walls
+    /// `between` are.
+    pub(super) fn update_ambient(
+        &mut self,
+        ears: DVec3,
+        listener: AudioListener3D,
+        velocity: Vec3,
+        (turn, step): (Turn, f32),
+        between: &mut Option<&mut dyn Between>,
+    ) {
+        let (rotation, dt) = (listener.rotation, turn.dt);
+        let room = self.around.echo();
         let state = &mut self.ambient;
         if state.active.is_empty() && state.registered == 0 {
             state.checked = 0;
@@ -708,7 +747,6 @@ impl Audio {
             }
         }
         // Out of earshot (or its voice was stopped from outside): fade out.
-        let check_voices = !self.silent_output();
         let mut i = 0;
         while i < self.ambient.active.len() {
             let index = self.ambient.active[i];
@@ -717,9 +755,7 @@ impl Audio {
                 continue;
             };
             let heard = slot.stamp == stamp && slot.distance <= slot.reach + hysteresis(slot.reach);
-            let alive = slot
-                .voice
-                .is_some_and(|v| !check_voices || self.backend.is_virtual(v.0).is_some());
+            let alive = slot.voice.is_some_and(|v| self.backend.is_virtual(v.0).is_some());
             if heard && alive {
                 i += 1;
                 continue;
@@ -747,21 +783,24 @@ impl Audio {
             let from = self.ambient.clock + slot.offset;
             let offset = (slot.nearest - ears).as_vec3();
             let mut params = settings.sound;
-            params.volume *= gain(slot.distance as f32, settings);
+            let blend = blend(&settings);
+            params.volume *= mix(1.0, gain(slot.distance as f32, settings), blend);
+            self.backend.begins_later = between.is_some();
             let voice = self.play_from(sound, params, settings.bus, settings.effects, from);
+            self.backend.begins_later = false;
             if priority != super::DEFAULT_PRIORITY {
                 self.backend.set_priority(voice.0, priority);
             }
             let pan = pan(offset, rotation);
             self.backend
-                .spatialize(voice.0, params.volume, pan, settings.sound.speed.max(0.01));
+                .spatialize(voice.0, params.volume, pan, settings.sound.speed.max(0.01), blend);
             if let Some(slot) = self.ambient.slots.get_mut(index as usize) {
                 slot.voice = Some(voice);
+                slot.muffle = Muffle::default();
             }
             self.ambient.active.push(index);
         }
         // In earshot: volume, panning and doppler from where it is heard.
-        let inverse_dt = if dt > 0.0 { dt.recip() } else { 0.0 };
         for k in 0..self.ambient.active.len() {
             let index = self.ambient.active[k];
             let Some(slot) = self.ambient.slots.get_mut(index as usize) else {
@@ -773,17 +812,35 @@ impl Audio {
             let settings = emitter.settings;
             let offset = (slot.nearest - ears).as_vec3();
             let distance = slot.distance as f32;
-            let g = gain(distance, settings);
+            let blend = blend(&settings);
+            let loud = |distance: f32| gain(distance, settings);
+            let own_walls = blend * settings.walls.clamp(0.0, 1.0);
+            let placed = Placed {
+                index: k,
+                at: listener.position + offset,
+                ear: listener.position,
+                walls: own_walls * self.around.walls,
+                loud: &loud,
+            };
+            muffle(&mut slot.muffle, between, turn, &placed);
+            let through = slot.muffle.now;
+            let g = through.gain * mix(1.0, loud(distance), blend);
             let min = settings.min_distance.max(0.001);
-            let p = pan(offset, rotation) * (distance / min).clamp(0.0, 1.0);
+            let p = pan(through.toward, rotation) * (distance / min).clamp(0.0, 1.0);
             let mut speed = settings.sound.speed.max(0.01);
             if let AmbientShape::Point(at) = emitter.shape {
-                let moved = slot.last.map_or(Vec3::ZERO, |last| (at - last).as_vec3() * inverse_dt);
-                slot.last = Some(at);
-                speed *= doppler(offset.normalize_or_zero(), moved, velocity, settings.doppler);
+                let (last, mut motion) = slot.last.unwrap_or((at, Motion::default()));
+                let moved = motion.advance((at - last).as_vec3(), dt, step);
+                slot.last = Some((at, motion));
+                let shift = doppler(offset.normalize_or_zero(), moved, velocity, settings.doppler);
+                speed *= mix(1.0, shift, blend);
             }
             (slot.gain, slot.pan) = (g, p);
-            self.backend.spatialize(voice.0, settings.sound.volume * g, p, speed);
+            self.backend
+                .spatialize(voice.0, settings.sound.volume * g, p, speed, blend);
+            let echo = room.sent(g) * own_walls;
+            self.backend.surround(voice.0, through.low_pass_hz, echo);
+            self.backend.begin(voice.0);
         }
     }
 }
@@ -837,6 +894,7 @@ mod tests {
                 last: None,
                 gain: 0.0,
                 pan: 0.0,
+                muffle: Muffle::default(),
             });
             state.insert(i as u32);
         }

@@ -56,6 +56,9 @@ pub enum ScenarioCheck {
     Action {
         /// The action's name; an unknown name fails the check.
         name: String,
+        /// The player it is checked for ([`Input::player`](crate::input::Input::player));
+        /// `None` is everybody.
+        player: Option<usize>,
         /// Became held this frame.
         pressed: Option<bool>,
         /// Held now.
@@ -106,10 +109,25 @@ impl ScenarioCheck {
     pub fn action(name: impl Into<String>) -> Self {
         Self::Action {
             name: name.into(),
+            player: None,
             pressed: None,
             down: None,
             released: None,
         }
+    }
+
+    /// Checks an action for one player (from 0) of a shared screen, on their
+    /// own device (no effect on other checks).
+    /// ```
+    /// use ponko::scenario::ScenarioCheck;
+    /// let check = ScenarioCheck::action("jump").player(1).pressed(true);
+    /// ```
+    #[must_use]
+    pub fn player(mut self, of: usize) -> Self {
+        if let Self::Action { player, .. } = &mut self {
+            *player = Some(of);
+        }
+        self
     }
 
     /// Expects an action check's `pressed` edge (no effect on other checks).
@@ -295,7 +313,7 @@ impl UiStep {
 ///     .at(1, InputEvent::Key(Key::Space, true))
 ///     .expect(1, ScenarioCheck::action("jump").pressed(true).down(true))
 ///     .expect(2, ScenarioCheck::action("jump").pressed(false).down(true));
-/// let (_world, report) = Game::new("Jump", 1, 1).run_headless_scenario(scenario, |ctx| {
+/// let (_world, report) = Game::new("Jump", 1, 1).run_headless_scenario_with(scenario, |ctx| {
 ///     ctx.input.set_action("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
 /// });
 /// assert!(report.passed());
@@ -357,7 +375,7 @@ impl InputScenario {
     /// use ponko::scenario::InputScenario;
     /// let pad = Gamepad::from_slot(0).unwrap();
     /// let scenario = InputScenario::new().connect_gamepad(0, pad, GamepadInfo::new("Xbox Controller"));
-    /// Game::new("t", 1, 1).input_scenario(scenario).run_headless(1, move |_| {});
+    /// Game::new("t", 1, 1).input_scenario(scenario).run_headless_with(1, move |_| {});
     /// let again = InputScenario::from_value(&InputScenario::new()
     ///     .connect_gamepad(0, pad, GamepadInfo::new("Xbox Controller")).to_json()).unwrap();
     /// assert_eq!(again.step_count(), 1);
@@ -671,7 +689,8 @@ impl InputScenario {
     /// `gamepad_touchpad` takes `pad`, `finger` (0 or 1) and `contact`
     /// (`x`, `y`, `pressure`, `down`). Other steps include
     /// `mouse_move` (`position`, window pixels as `[x, y]`), `mouse_wheel`
-    /// (`delta`, lines as `[x, y]`) and `touch` (`id`, `phase` one of
+    /// (`delta`, lines as `[x, y]`), `mouse_motion` (`delta`, raw mouse
+    /// units as `[x, y]`, for looking around) and `touch` (`id`, `phase` one of
     /// `started`, `moved`, `ended`, `cancelled`, and `position`).
     /// Joystick steps are `joystick_connected` (optional `info`),
     /// `joystick_disconnected`, `joystick_axis` (`axis`, `value`),
@@ -684,7 +703,7 @@ impl InputScenario {
     /// (`text`) and `ime_disabled`.
     /// A safe area step ([`safe_insets`](Self::safe_insets)) is `safe_insets`
     /// (`top`, `right`, `bottom`, `left`, logical pixels; one left out is 0).
-    /// Check steps are `expect_action` (`action` and any of `pressed`, `down`,
+    /// Check steps are `expect_action` (`action`, a `player` if it is one's, and any of `pressed`, `down`,
     /// `released`), `expect_resource` (`resource`, `pointer`, `equals`),
     /// `expect_count` (`component`, `equals`) and `expect_ui` (`node` and any
     /// of `exists`, `shown`, `focused`, `text`). Every step has a `tick`.
@@ -836,6 +855,12 @@ impl std::fmt::Display for ScenarioError {
 
 impl std::error::Error for ScenarioError {}
 
+impl From<ScenarioError> for crate::error::Error {
+    fn from(e: ScenarioError) -> Self {
+        Self::new(crate::error::ErrorKind::Json, e.to_string())
+    }
+}
+
 // ------------------------------------------------------------------ report
 
 /// How a scenario run stands.
@@ -940,7 +965,7 @@ impl ScenarioReport {
     /// ```
     /// use ponko::prelude::*;
     /// let scenario = ponko::scenario::InputScenario::new().at(1, ponko::actions::InputEvent::Key(Key::Space, true));
-    /// let (_world, report) = Game::new("t", 1, 1).run_headless_scenario(scenario, |_| {});
+    /// let (_world, report) = Game::new("t", 1, 1).run_headless_scenario(scenario);
     /// report.assert_passed();
     /// ```
     #[track_caller]
@@ -961,7 +986,8 @@ impl ScenarioReport {
 #[derive(Debug, Clone)]
 pub(crate) struct ScenarioRun {
     scenario: InputScenario,
-    /// The simulation tick that is the scenario's tick 0.
+    /// The simulation tick that is the scenario's tick 0. It wraps below 0
+    /// when an earlier save is loaded during the run: see [`ticks_since`].
     start: u64,
     next_input: usize,
     next_check: usize,
@@ -1015,9 +1041,29 @@ pub(crate) struct Scenarios {
     pub(crate) injection: bool,
     /// Live input being recorded ([`Input::start_recording`](crate::input::Input::start_recording)).
     pub(crate) recording: Option<Box<record::Recording>>,
+    /// The input of the last while ([`Input::keep_recent`](crate::input::Input::keep_recent)).
+    pub(crate) recent: Option<Box<record::Recent>>,
+}
+
+/// The ticks from `start` to `tick`; None before `start`.
+fn ticks_since(start: u64, tick: u64) -> Option<u64> {
+    let ticks = tick.wrapping_sub(start);
+    (ticks <= i64::MAX as u64).then_some(ticks)
 }
 
 impl crate::input::Input {
+    /// The clock goes on from `to` instead of `from`: a running scenario and
+    /// a recording go on where they are.
+    pub(crate) fn clock_moved(&mut self, from: u64, to: u64) {
+        let by = to.wrapping_sub(from);
+        if let Some(run) = &mut self.scenarios.run {
+            run.start = run.start.wrapping_add(by);
+        }
+        for recording in self.recordings() {
+            recording.clock_moved(by);
+        }
+    }
+
     /// Starts `scenario` from inside or outside a tick: the engine side of
     /// [`Ctx::start_scenario`](crate::ctx::Ctx::start_scenario).
     pub(crate) fn start_scenario(&mut self, world: &mut World, time: &mut Time, scenario: InputScenario) {
@@ -1137,6 +1183,7 @@ impl crate::input::Input {
     }
 }
 
+/// # Playing a recorded scenario
 impl Ctx {
     /// Starts `scenario` on the next simulation tick, which is its tick 0,
     /// replacing (and cancelling) one that is running. Use it from systems and
@@ -1161,7 +1208,7 @@ impl Ctx {
     ///             ctx.world.resource_mut::<PressedOn>().0 = Some(tick);
     ///         }
     ///     });
-    /// let world = game.run_headless(6, |ctx| ctx.world.insert_resource(PressedOn(None)));
+    /// let world = game.run_headless_with(6, |ctx| ctx.world.insert_resource(PressedOn(None)));
     /// assert_eq!(world.resource::<ponko::scenario::ScenarioReport>().start_tick, 4);
     /// assert_eq!(world.resource::<PressedOn>().0, Some(4), "fed before tick 4's systems");
     /// ```
@@ -1186,12 +1233,21 @@ impl Ctx {
     ///     }
     /// });
     /// let scenario = ponko::scenario::InputScenario::new().at(0, ponko::actions::InputEvent::Key(Key::Space, true)).duration(10);
-    /// let (world, report) = game.run_headless_scenario(scenario, |_| {});
+    /// let (world, report) = game.run_headless_scenario(scenario);
     /// assert_eq!(report.status, ponko::scenario::ScenarioStatus::Cancelled);
     /// ```
     pub fn cancel_scenario(&mut self) -> bool {
         self.input.cancel_scenario(&mut self.world, &mut self.time)
     }
+}
+
+/// A scenario taken off its input for the end of a tick, and what the
+/// tick's checks found.
+pub(crate) struct CheckedTick {
+    run: ScenarioRun,
+    rel: u64,
+    passed: usize,
+    failure: Option<ScenarioFailure>,
 }
 
 impl Ctx {
@@ -1204,11 +1260,10 @@ impl Ctx {
             return;
         };
         // Started by a system during an earlier tick: tick 0 is still to come.
-        if self.time.sim_tick() < run.start {
+        let Some(rel) = ticks_since(run.start, self.time.sim_tick()) else {
             self.input.scenarios.run = Some(run);
             return;
-        }
-        let rel = self.time.sim_tick() - run.start;
+        };
         let mut fed = 0;
         while let Some(&(tick, step, event)) = run.scenario.inputs.get(run.next_input) {
             if tick > rel {
@@ -1276,18 +1331,14 @@ impl Ctx {
     }
 
     /// After the simulation systems of tick `sim_tick` (with headless
-    /// frames, after its whole frame): runs the checks due, and ends the run
-    /// on a failure or when its duration is over.
-    pub(crate) fn scenario_end_tick(&mut self, sim_tick: u64) {
-        self.input.recording_tick_ends(sim_tick);
-        let Some(mut run) = self.input.scenarios.run.take() else {
-            return;
-        };
-        if sim_tick < run.start {
+    /// frames, after its whole frame): runs the checks due. Hand the result
+    /// to [`scenario_end_tick`](Self::scenario_end_tick).
+    pub(crate) fn scenario_check_tick(&mut self, sim_tick: u64) -> Option<CheckedTick> {
+        let mut run = self.input.scenarios.run.take()?;
+        let Some(rel) = ticks_since(run.start, sim_tick) else {
             self.input.scenarios.run = Some(run);
-            return;
-        }
-        let rel = sim_tick - run.start;
+            return None;
+        };
         run.ticks_done += 1;
         let mut passed = 0;
         let mut failure = run
@@ -1321,6 +1372,26 @@ impl Ctx {
                 }
             }
         }
+        Some(CheckedTick {
+            run,
+            rel,
+            passed,
+            failure,
+        })
+    }
+
+    /// Ends the run on a failure or when its duration is over. The input it
+    /// lets go is released after the tick: the next one sees the releases.
+    pub(crate) fn scenario_end_tick(&mut self, checked: Option<CheckedTick>) {
+        let Some(CheckedTick {
+            run,
+            rel,
+            passed,
+            mut failure,
+        }) = checked
+        else {
+            return;
+        };
         let done = rel + 1 >= run.scenario.ticks();
         let release = failure.is_some() || (done && run.scenario.release_when_done);
         let released = if release { self.input.release_held(&run) } else { 0 };
@@ -1465,11 +1536,15 @@ fn evaluate(ctx: &Ctx, check: &ScenarioCheck) -> Result<(), Box<ScenarioFailure>
     match check {
         ScenarioCheck::Action {
             name,
+            player,
             pressed,
             down,
             released,
         } => {
-            let label = format!("action {name}");
+            let label = match player {
+                Some(player) => format!("action {name} of player {player}"),
+                None => format!("action {name}"),
+            };
             let id = ctx.input.actions.resolve(name).map_err(|e| {
                 failure(
                     &label,
@@ -1478,11 +1553,18 @@ fn evaluate(ctx: &Ctx, check: &ScenarioCheck) -> Result<(), Box<ScenarioFailure>
                     format!("no action `{name}` is bound ({e})"),
                 )
             })?;
-            let actual = [
-                ("pressed", ctx.input.action_pressed(id)),
-                ("down", ctx.input.action_down(id)),
-                ("released", ctx.input.action_released(id)),
-            ];
+            let actual = match player.map(|p| ctx.input.player(p)) {
+                Some(input) => [
+                    ("pressed", input.action_pressed(id)),
+                    ("down", input.action_down(id)),
+                    ("released", input.action_released(id)),
+                ],
+                None => [
+                    ("pressed", ctx.input.action_pressed(id)),
+                    ("down", ctx.input.action_down(id)),
+                    ("released", ctx.input.action_released(id)),
+                ],
+            };
             let wanted = [("pressed", pressed), ("down", down), ("released", released)];
             let mut expected = serde_json::Map::new();
             let mut seen = serde_json::Map::new();
@@ -1548,7 +1630,7 @@ fn evaluate(ctx: &Ctx, check: &ScenarioCheck) -> Result<(), Box<ScenarioFailure>
                 .filter(|a| {
                     a.component_ids()
                         .iter()
-                        .any(|&id| crate::diagnostics::short_name(world.component_info(id).name()) == component)
+                        .any(|&id| crate::reflect::name_of(world, id) == *component)
                 })
                 .map(|a| a.entities().len())
                 .sum();
@@ -1742,6 +1824,10 @@ enum StepWire {
         tick: u64,
         delta: [f32; 2],
     },
+    MouseMotion {
+        tick: u64,
+        delta: [f32; 2],
+    },
     Touch {
         tick: u64,
         id: u64,
@@ -1757,6 +1843,8 @@ enum StepWire {
     ExpectAction {
         tick: u64,
         action: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        player: Option<usize>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pressed: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1915,6 +2003,7 @@ impl StepWire {
             | Self::GamepadTouchpad { tick, .. }
             | Self::MouseMove { tick, .. }
             | Self::MouseWheel { tick, .. }
+            | Self::MouseMotion { tick, .. }
             | Self::Touch { tick, .. }
             | Self::Trackpad { tick, .. }
             | Self::ExpectAction { tick, .. }
@@ -1976,6 +2065,7 @@ impl StepWire {
             } => Step::Input(InputEvent::GamepadTouchpad(pad, finger, contact)),
             Self::MouseMove { position, .. } => Step::Input(InputEvent::MouseMove(position.into())),
             Self::MouseWheel { delta, .. } => Step::Input(InputEvent::MouseWheel(delta.into())),
+            Self::MouseMotion { delta, .. } => Step::Input(InputEvent::MouseMotion(delta.into())),
             Self::Touch {
                 id, phase, position, ..
             } => Step::Input(InputEvent::Touch {
@@ -1988,12 +2078,14 @@ impl StepWire {
             } => Step::Input(InputEvent::Trackpad { gesture, phase, amount }),
             Self::ExpectAction {
                 action,
+                player,
                 pressed,
                 down,
                 released,
                 ..
             } => Step::Check(ScenarioCheck::Action {
                 name: action,
+                player,
                 pressed,
                 down,
                 released,
@@ -2109,6 +2201,10 @@ impl StepWire {
                 tick,
                 delta: lines.into(),
             },
+            InputEvent::MouseMotion(delta) => Self::MouseMotion {
+                tick,
+                delta: delta.into(),
+            },
             InputEvent::Touch { id, phase, position } => Self::Touch {
                 tick,
                 id,
@@ -2128,12 +2224,14 @@ impl StepWire {
         match check.clone() {
             ScenarioCheck::Action {
                 name,
+                player,
                 pressed,
                 down,
                 released,
             } => Self::ExpectAction {
                 tick,
                 action: name,
+                player,
                 pressed,
                 down,
                 released,

@@ -16,11 +16,11 @@ use crate::types::{PonkoColor, PonkoTexture, PonkoVec2, SameLayout, same_layout,
 use crate::{Failure, Kind, PonkoCtx, PonkoStatus, PonkoWorld, boundary, builtin, invalid};
 
 /// The built-in `PointLight2D` component: light from the entity's 2D
-/// transform position, out to `radius`. Start from
+/// transform position, out to `range`. Start from
 /// `ponko_point_light2d_default()`.
 /// ```
 /// let l = ponko_ffi::ponko_point_light2d_default();
-/// assert_eq!((l.radius, l.shadows), (200.0, false));
+/// assert_eq!((l.range, l.shadows), (200.0, false));
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,8 +30,8 @@ pub struct PonkoPointLight2D {
     /// Brightness multiplier. Default 1.
     pub intensity: f32,
     /// Reach in world units. Default 200.
-    pub radius: f32,
-    /// The light is `(1 - distance / radius) ^ falloff`. Default 2.
+    pub range: f32,
+    /// The light is `(1 - distance / range) ^ falloff`. Default 2.
     pub falloff: f32,
     /// Height above the scene, for normal maps. Default 64.
     pub height: f32,
@@ -44,7 +44,7 @@ pub struct PonkoPointLight2D {
 /// `ponko_spot_light2d_default()`.
 /// ```
 /// let l = ponko_ffi::ponko_spot_light2d_default();
-/// assert!((l.angle - std::f32::consts::FRAC_PI_6).abs() < 1e-6);
+/// assert!((l.outer_angle - std::f32::consts::FRAC_PI_6).abs() < 1e-6);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,13 +54,13 @@ pub struct PonkoSpotLight2D {
     /// Brightness multiplier. Default 1.
     pub intensity: f32,
     /// Reach in world units. Default 300.
-    pub radius: f32,
+    pub range: f32,
     /// As `PonkoPointLight2D::falloff`. Default 2.
     pub falloff: f32,
     /// As `PonkoPointLight2D::height`. Default 64.
     pub height: f32,
     /// Half the cone's width in radians. Default pi/6.
-    pub angle: f32,
+    pub outer_angle: f32,
     /// How much of the cone's edge fades, 0 (hard) to 1. Default 0.2.
     pub softness: f32,
     /// Occluders cast shadows from it. Default false.
@@ -94,7 +94,7 @@ same_layout!(
     PointLight,
     color = color,
     intensity = intensity,
-    radius = radius,
+    range = range,
     falloff = falloff,
     height = height,
     shadows = shadows
@@ -104,10 +104,10 @@ same_layout!(
     SpotLight,
     color = color,
     intensity = intensity,
-    radius = radius,
+    range = range,
     falloff = falloff,
     height = height,
-    angle = angle,
+    outer_angle = outer_angle,
     softness = softness,
     shadows = shadows
 );
@@ -145,7 +145,7 @@ pub extern "C" fn ponko_point_light2d_default() -> PonkoPointLight2D {
 
 /// A spot light with the engine's defaults (Rust `d2::SpotLight::default()`).
 /// ```
-/// assert_eq!(ponko_ffi::ponko_spot_light2d_default().radius, 300.0);
+/// assert_eq!(ponko_ffi::ponko_spot_light2d_default().range, 300.0);
 /// ```
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_spot_light2d_default() -> PonkoSpotLight2D {
@@ -333,40 +333,42 @@ pub unsafe extern "C" fn ponko_ctx_set_occluder2d_line(
     }
 }
 
-/// Gives `entity`, which has a tilemap, an occluder outlining its tiles
-/// whose value is in `solid_tiles` (Rust `TileMap::occluder`): the walls
-/// cast shadows and stay lit. Call it again after changing the walls.
+/// The tiles `tiles` of `entity`'s tilemap block 2D light (Rust
+/// `d2::TileShadows`), and follow the map: a wall that breaks lets the light
+/// through. With no tiles none does.
 /// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_tilemap_occluder(std::ptr::null_mut(), 0, std::ptr::null(), 0) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_tile_shadows(std::ptr::null_mut(), 0, std::ptr::null(), 0) } as u32, 1);
 /// ```
 /// # Safety
-/// `ctx` null or live; `solid_tiles` holds `count` values (or is null with 0).
+/// `ctx` null or live; `tiles` holds `count` values (or is null with 0).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_set_tilemap_occluder(
+pub unsafe extern "C" fn ponko_ctx_set_tile_shadows(
     ctx: *mut PonkoCtx,
     entity_bits: u64,
-    solid_tiles: *const u16,
+    tiles: *const u16,
     count: usize,
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    unsafe {
-        set_occluder(ctx, entity_bits, |c, e| {
-            if count > 0 && solid_tiles.is_null() {
-                return Err(invalid("solid_tiles is null"));
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let e = ponko_ecs::Entity::from_bits(entity_bits);
+            if !c.world.has::<TileMap>(e) {
+                return Err(invalid("entity has no tilemap"));
             }
-            let solid: &[u16] = if count == 0 {
-                &[]
-            } else {
-                // SAFETY: the caller supplies `count` values.
-                std::slice::from_raw_parts(solid_tiles, count)
-            };
-            let map = c
-                .world
-                .get::<TileMap>(e)
-                .ok_or_else(|| invalid("entity has no tilemap"))?;
-            Ok(map.occluder(|t| solid.contains(&t)))
+            if count == 0 {
+                c.world.remove::<ponko::d2::TileShadows>(e);
+                return Ok(());
+            }
+            if tiles.is_null() {
+                return Err(invalid("tiles is null"));
+            }
+            // SAFETY: the caller supplies `count` values.
+            let tiles = std::slice::from_raw_parts(tiles, count);
+            let shadows = ponko::d2::TileShadows::of(tiles.iter().copied());
+            c.world.insert(e, shadows);
+            Ok(())
         })
-    }
+    })
 }
 
 /// Takes `entity`'s occluder away (nothing happens without one).

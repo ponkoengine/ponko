@@ -21,11 +21,11 @@ fn tinted(rig: &mut BatchRig, alpha: f32) -> MaterialDesc {
     let name = format!("tinted {alpha}");
     let shader = rig.ctx.gfx.create_shader(&name, &source);
     rig.renderer.create_shader(&rig.gpu.device, &name, &source).unwrap();
-    MaterialDesc {
+    literal!(MaterialDesc {
         shader: Some(shader),
         blend: Blend::Transparent,
         ..Default::default()
-    }
+    })
 }
 
 /// The image's center pixel.
@@ -62,10 +62,10 @@ fn see_through_batch_instances_blend_far_to_near_from_either_side() {
         Mat4::from_translation(vec3(0.0, 0.0, -4.0)),
         Mat4::from_translation(vec3(0.0, 0.0, -8.0)),
     ];
-    let options = InstanceBatchOptions {
+    let options = literal!(InstanceBatchOptions {
         cast_shadows: false,
         ..Default::default()
-    };
+    });
     rig.batch_levels(&[level], &transforms, &[Color::RED, Color::GREEN], options);
     let front = center(&rig.image());
     assert!(
@@ -84,7 +84,7 @@ fn see_through_batch_instances_blend_far_to_near_from_either_side() {
 /// An emitter whose particles of `size` stand at `points` (world space),
 /// tinted `color`.
 fn emitter(points: &[Vec3], size: f32, color: Color, blend: ParticleBlend3D, softness: f32) -> ParticleEmitter3D {
-    let settings = ParticleSettings3D {
+    let settings = literal!(ParticleSettings3D {
         rate: 0.0,
         speed: (0.0, 0.0),
         gravity: Vec3::ZERO,
@@ -94,7 +94,7 @@ fn emitter(points: &[Vec3], size: f32, color: Color, blend: ParticleBlend3D, sof
         softness,
         color_over_life: ParticleGradient::new(vec![(0.0, color)]),
         ..Default::default()
-    };
+    });
     ParticleEmitter3D::at_points_for_test(settings, points)
 }
 
@@ -307,11 +307,11 @@ fn particles_show_in_a_planar_reflection() {
         ParticleBlend3D::Additive,
         0.0,
     ));
-    let glow = MaterialDesc {
+    let glow = literal!(MaterialDesc {
         color: Color::BLACK,
         emissive: Color::rgb(0.1, 0.2, 1.0),
         ..Default::default()
-    };
+    });
     let block = rig.mesh(&MeshData::cube(1.0), glow);
     rig.ctx
         .world
@@ -520,7 +520,7 @@ fn particles_among_glass_draw_in_one_stretch_per_gap() {
 /// scene-reading surface splits them off), particles among the models
 /// against after them, at 1920x1080: medians of 40 timed frames, three
 /// rounds. Ignored: run explicitly,
-/// `cargo test --lib --features 3d particles_among_glass_gpu_cost -- --ignored --nocapture`.
+/// `cargo test --lib --features gpu-tests particles_among_glass_gpu_cost -- --ignored --nocapture`.
 #[test]
 #[ignore = "benchmark: run explicitly"]
 fn particles_among_glass_gpu_cost() {

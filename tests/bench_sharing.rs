@@ -13,13 +13,13 @@ fn skeletons_shared(n: usize) -> bool {
     let shared = std::rc::Rc::new(std::cell::Cell::new(false));
     let seen = shared.clone();
     Game::new("t", 1, 1)
-        .sim_system(move |ctx| {
+        .sim_system(move |ctx: &mut Ctx| {
             let before = shared_runs();
             ctx.bench_skeleton2d_draw();
             ctx.bench_skeleton2d_finish();
             seen.set(shared_runs() > before);
         })
-        .run_headless(1, move |ctx| {
+        .run_headless_with(1, move |ctx| {
             use ponko::skeleton2d::{BonePose, Skeleton, SkeletonData, SpritePart};
             let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
             let mut data = SkeletonData::new();

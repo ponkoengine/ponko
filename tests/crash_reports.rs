@@ -30,7 +30,7 @@ fn temp_dir(name: &str) -> PathBuf {
 fn crash_with(game: Game, message: String) {
     let result = catch_unwind(AssertUnwindSafe(|| {
         game.sim_system(move |_ctx: &mut Ctx| panic!("{message}"))
-            .run_headless(1, |_ctx| {});
+            .run_headless(1);
     }));
     assert!(result.is_err(), "the game panicked");
 }
@@ -77,7 +77,15 @@ fn a_panic_writes_a_report_into_the_games_data_folder() {
         "the report locates the panic in this test:\n{text}"
     );
     let backtrace = text.split("backtrace:\n").nth(1).unwrap();
-    assert!(backtrace.lines().count() > 3, "a backtrace with frames:\n{text}");
+    // Every frame says where it is in the program, to name it later.
+    let frames = backtrace
+        .lines()
+        .filter(|l| l.trim_start().starts_with(|c: char| c.is_ascii_digit()))
+        .count();
+    assert!(frames > 3, "a backtrace with frames:\n{text}");
+    assert_eq!(backtrace.matches(" +0x").count(), frames, "{text}");
+    assert!(backtrace.contains("in <game>"), "{text}");
+    assert!(!backtrace.contains("panic_backtrace"), "starts at the panic:\n{text}");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -222,10 +230,7 @@ fn headless_runs_write_no_reports_unless_asked() {
 fn reports_end_with_the_run() {
     let _turn = take_turn();
     let dir = temp_dir("ended");
-    Game::new("t", 1, 1)
-        .data_dir(&dir)
-        .crash_reports(true)
-        .run_headless(1, |_ctx| {});
+    Game::new("t", 1, 1).data_dir(&dir).crash_reports(true).run_headless(1);
     let later = catch_unwind(|| panic!("after the game"));
     assert!(later.is_err());
     assert!(crash::report("after the game").is_none());
@@ -234,7 +239,7 @@ fn reports_end_with_the_run() {
 }
 
 #[test]
-fn only_the_first_panic_of_a_run_gets_a_report() {
+fn a_panic_that_follows_another_gets_no_report() {
     let _turn = take_turn();
     let dir = temp_dir("first");
     let game = Game::new("t", 1, 1)
@@ -244,11 +249,57 @@ fn only_the_first_panic_of_a_run_gets_a_report() {
             // A panic the game catches still gets a report...
             let _ = catch_unwind(|| panic!("the first"));
         });
-    // ...and the ones after it in the run don't.
+    // ...and the ones that come before the game goes on don't.
     crash_with(game, "the second".into());
     let names = reports_in(&dir);
     assert_eq!(names.len(), 1);
     assert!(read(&dir, &names[0]).contains("message: the first"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_caught_panic_does_not_hide_a_later_crash() {
+    let _turn = take_turn();
+    let dir = temp_dir("caught");
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        Game::new("t", 1, 1)
+            .data_dir(&dir)
+            .crash_reports(true)
+            .sim_system(|ctx: &mut Ctx| {
+                // A mod that panics each tick gets one report...
+                let _ = catch_unwind(|| panic!("a mod"));
+                // ...and what ends the game later still gets its own.
+                assert!(ctx.time.sim_tick() < 20, "the real crash");
+            })
+            .run_headless(30);
+    }));
+    assert!(result.is_err());
+    // The last tick's caught panic is a repeat; the game never carried on
+    // after it, so it must not hide the crash either.
+    let texts: Vec<String> = reports_in(&dir).iter().map(|name| read(&dir, name)).collect();
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("message: a mod")));
+    assert!(texts.iter().any(|t| t.contains("message: the real crash")));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_job_that_panics_gets_one_report() {
+    let _turn = take_turn();
+    let dir = temp_dir("job");
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        Game::new("t", 1, 1)
+            .data_dir(&dir)
+            .crash_reports(true)
+            .sim_system(|_ctx: &mut Ctx| {
+                ponko::streaming::Job::<()>::spawn(|| panic!("in the job")).wait();
+            })
+            .run_headless(1);
+    }));
+    assert!(result.is_err());
+    let names = reports_in(&dir);
+    assert_eq!(names.len(), 1);
+    assert!(read(&dir, &names[0]).contains("message: in the job"));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -302,7 +353,7 @@ fn a_fatal_error_writes_a_report() {
         .data_dir(&dir)
         .crash_reports(true)
         .try_setup(|_ctx| {
-            Err(ponko::error::Error::new(
+            Err::<(), _>(ponko::error::Error::new(
                 ponko::error::ErrorKind::NotFound,
                 "level1.json is missing",
             ))
@@ -324,7 +375,7 @@ fn the_last_lines_the_game_printed_are_in_the_report() {
     let dir = temp_dir("log");
     let game = Game::new("t", 1, 1).data_dir(&dir).crash_reports(true);
     let result = catch_unwind(AssertUnwindSafe(|| {
-        game.run_headless(1, |_ctx: &mut Ctx| -> () {
+        game.run_headless_with(1, |_ctx: &mut Ctx| -> () {
             // Straight to the process's standard error (the test harness
             // keeps what `eprintln!` prints for itself).
             let mut err = std::io::stderr();
@@ -358,7 +409,7 @@ fn report_from_a_run(dir: &Path, before_panic: impl FnOnce() + 'static) -> (Cras
         .crash_reports(CrashReports::on().on_crash(move |report| into.lock().unwrap().push(report.clone())));
     let started = std::time::Instant::now();
     let result = catch_unwind(AssertUnwindSafe(|| {
-        game.run_headless(1, move |_ctx: &mut Ctx| -> () {
+        game.run_headless_with(1, move |_ctx: &mut Ctx| -> () {
             before_panic();
             panic!("for the report");
         });

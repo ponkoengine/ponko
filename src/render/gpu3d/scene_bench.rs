@@ -622,10 +622,10 @@ impl SceneBench {
     /// (each side numbers its shaders itself).
     fn shaded_material(&mut self, desc: MaterialDesc, code: &str) -> Material {
         let shader = self.ctx.gfx.create_shader("bench", code);
-        let material = self.ctx.gfx.create_material(MaterialDesc {
+        let material = self.ctx.gfx.create_material(literal!(MaterialDesc {
             shader: Some(shader),
             ..desc
-        });
+        }));
         let mut gpu = GpuMaterialDesc::new(&desc);
         gpu.shader = self
             .renderer
@@ -802,10 +802,10 @@ impl SceneBench {
         self.ctx.gfx.set_gpu_buffer_motion(b, true);
         self.renderer
             .set_gpu_buffer_motion(&self.device, &self.queue, b.slot(), true);
-        let glow = MaterialDesc {
+        let glow = literal!(MaterialDesc {
             emissive: Color::rgb(1.0, 0.6, 0.2),
             ..Default::default()
-        };
+        });
         let material = self.shaded_material(glow, SPARKS);
         let mesh = self.mesh(&MeshData::cube(0.1), material);
         self.ctx.gfx.set_mesh_gpu_buffer(mesh, b, 4096);
@@ -831,11 +831,11 @@ impl SceneBench {
 
     /// A ground `size` wide at height 0.
     fn ground(&mut self, size: f32, color: Color) {
-        let material = self.material(MaterialDesc {
+        let material = self.material(literal!(MaterialDesc {
             color,
             roughness: 0.9,
             ..Default::default()
-        });
+        }));
         let mesh = self.mesh(&MeshData::plane(size), material);
         self.model(mesh, Transform3D::default());
     }
@@ -881,11 +881,11 @@ impl SceneBench {
                 data.indices.extend_from_slice(&[a, c, b, b, c, d]);
             }
         }
-        let material = self.material(MaterialDesc {
+        let material = self.material(literal!(MaterialDesc {
             color,
             roughness: 0.6,
             ..Default::default()
-        });
+        }));
         self.content.joints_per_skeleton = JOINTS;
         (self.skinned_mesh(&data, material, &skeleton), skeleton)
     }
@@ -938,7 +938,7 @@ impl SceneBench {
         (0..kinds)
             .map(|i| {
                 let shade = i as f32 / kinds as f32;
-                let material = self.material(MaterialDesc {
+                let material = self.material(literal!(MaterialDesc {
                     color: Color::rgb(
                         0.35 + 0.6 * shade,
                         0.75 - 0.4 * shade,
@@ -946,7 +946,7 @@ impl SceneBench {
                     ),
                     roughness: 0.4 + 0.5 * shade,
                     ..Default::default()
-                });
+                }));
                 let data = if i % 2 == 0 {
                     MeshData::cube(size * (0.6 + 0.05 * (i % 5) as f32))
                 } else {
@@ -1027,7 +1027,7 @@ impl SceneBench {
                     .map(|i| {
                         let cutout = i % 5 == 4;
                         let (plain, holed) = textures[i % textures.len()];
-                        let material = self.material(MaterialDesc {
+                        let material = self.material(literal!(MaterialDesc {
                             color: Color::rgb(
                                 0.5 + 0.5 * (i % 7) as f32 / 6.0,
                                 0.5 + 0.5 * (i % 11) as f32 / 10.0,
@@ -1044,7 +1044,7 @@ impl SceneBench {
                             blend: if cutout { Blend::Cutout } else { Blend::Opaque },
                             double_sided: i % 10 == 9,
                             ..Default::default()
-                        });
+                        }));
                         let data = match i % 3 {
                             0 => MeshData::cube(0.5 + 0.02 * (i % 8) as f32),
                             1 => MeshData::sphere(0.3 + 0.01 * (i % 8) as f32, 12),
@@ -1139,7 +1139,7 @@ impl SceneBench {
                 self.ground(120.0, Color::rgb(0.25, 0.27, 0.3));
                 let meshes: Vec<Mesh> = (0..8)
                     .map(|i| {
-                        let material = self.material(MaterialDesc {
+                        let material = self.material(literal!(MaterialDesc {
                             color: Color::rgba(
                                 0.3 + 0.7 * (i % 3) as f32 / 2.0,
                                 0.4 + 0.5 * (i % 4) as f32 / 3.0,
@@ -1150,7 +1150,7 @@ impl SceneBench {
                             double_sided: true,
                             roughness: 0.2,
                             ..Default::default()
-                        });
+                        }));
                         let data = match i % 3 {
                             0 => MeshData::plane(2.5),
                             1 => MeshData::cube(1.2),
@@ -1177,12 +1177,12 @@ impl SceneBench {
                 self.content.moving_models += see_through;
                 self.content.transparent_models += see_through;
                 let holed = self.texture(3, true);
-                let card_material = self.material(MaterialDesc {
+                let card_material = self.material(literal!(MaterialDesc {
                     texture: Some(holed),
                     blend: Blend::Cutout,
                     double_sided: true,
                     ..Default::default()
-                });
+                }));
                 let card = self.mesh(&MeshData::plane(1.5), card_material);
                 for _ in 0..self.count(1_000, 8) {
                     self.model(
@@ -1238,11 +1238,11 @@ impl SceneBench {
         for kind in 0..kinds {
             let shade = kind as f32 / kinds as f32;
             let mut level_mesh = |data: MeshData, bright: f32| {
-                let material = self.material(MaterialDesc {
+                let material = self.material(literal!(MaterialDesc {
                     color: Color::rgb(0.25 + 0.5 * shade * bright, 0.55 * bright, 0.3 + 0.4 * (1.0 - shade)),
                     roughness: 0.8,
                     ..Default::default()
-                });
+                }));
                 self.mesh(&data, material)
             };
             let size = 0.4 + 0.05 * (kind % 7) as f32;
@@ -1265,10 +1265,10 @@ impl SceneBench {
                 &levels,
                 &[],
                 &[],
-                InstanceBatchOptions {
+                literal!(InstanceBatchOptions {
                     culling,
                     ..Default::default()
-                },
+                }),
             );
             self.upload_batch(batch.id, 0);
             for cz in 0..cells {
@@ -1311,12 +1311,12 @@ impl SceneBench {
             })
             .collect();
         let grass = self.texture(5, false);
-        let terrain_material = self.material(MaterialDesc {
+        let terrain_material = self.material(literal!(MaterialDesc {
             color: Color::rgb(0.55, 0.75, 0.45),
             texture: Some(grass),
             roughness: 0.95,
             ..Default::default()
-        });
+        }));
         let terrain = self.mesh(&MeshData::heightfield(&heights, HALF * 2.0, 1), terrain_material);
         self.model(terrain, Transform3D::at(Vec3::new(-HALF, 0.0, -HALF)));
 
@@ -1344,12 +1344,12 @@ impl SceneBench {
             ));
         }
         for (kind, transforms) in lots.iter().enumerate() {
-            let material = self.material(MaterialDesc {
+            let material = self.material(literal!(MaterialDesc {
                 color: Color::rgb(0.75 + 0.08 * kind as f32, 0.78, 0.8 - 0.1 * kind as f32),
                 texture: Some(wall),
                 roughness: 0.8,
                 ..Default::default()
-            });
+            }));
             let mesh = self.mesh(&MeshData::cube(1.0), material);
             self.batch(mesh, transforms);
         }
@@ -1366,11 +1366,11 @@ impl SceneBench {
         // `PONKO_RENDER_WIND=1`: swaying in the wind, with a GPU buffer of
         // sparks (for what motion vectors of `vertex` functions cost).
         let wind = std::env::var("PONKO_RENDER_WIND").is_ok_and(|v| v.trim() == "1");
-        let leaves = MaterialDesc {
+        let leaves = literal!(MaterialDesc {
             color: Color::rgb(0.25, 0.5, 0.22),
             roughness: 0.9,
             ..Default::default()
-        };
+        });
         let leaves = if wind {
             self.shaded_material(leaves, WIND)
         } else {
@@ -1441,13 +1441,13 @@ impl SceneBench {
         }
 
         // Glass panes and a lake.
-        let glass = self.material(MaterialDesc {
+        let glass = self.material(literal!(MaterialDesc {
             color: Color::rgba(0.6, 0.8, 0.9, 0.35),
             blend: Blend::Transparent,
             double_sided: true,
             roughness: 0.05,
             ..Default::default()
-        });
+        }));
         let pane = self.mesh(&MeshData::plane(2.0), glass);
         let panes = self.count(300, 4);
         for _ in 0..panes {
@@ -1458,12 +1458,12 @@ impl SceneBench {
                 ),
             );
         }
-        let water = self.material(MaterialDesc {
+        let water = self.material(literal!(MaterialDesc {
             color: Color::rgba(0.15, 0.35, 0.5, 0.6),
             blend: Blend::Transparent,
             roughness: 0.05,
             ..Default::default()
-        });
+        }));
         let lake = self.mesh(&MeshData::plane(120.0), water);
         self.model(lake, Transform3D::at(Vec3::new(town + 80.0, -1.5, town + 60.0)));
         self.content.transparent_models += panes + 1;
@@ -1556,10 +1556,10 @@ impl SceneBench {
     /// the shadow maps see.
     fn collect(&mut self) -> SkyLight {
         let ctx = &mut self.ctx;
-        let motion = ctx.scene3d.post.anti_aliasing == crate::render::AntiAliasing::Taa
-            || (ctx.scene3d.post.ao_temporal && ctx.scene3d.post.ambient_occlusion.enabled);
+        let motion = ctx.scene3d.post.reads_motion(1.0);
         let mut skins = std::mem::take(&mut ctx.gfx.frame3d.skins);
         skins.motion = motion;
+        crate::three::joints::pose_skeletons(&mut ctx.world, &mut skins, &ctx.gfx.assets3d);
         skins.collect(&mut ctx.world, &ctx.gfx.assets3d);
         ctx.collect_views(&skins, None);
         let frame = &mut ctx.gfx.frame3d;
@@ -1584,7 +1584,14 @@ impl SceneBench {
             &ctx.scene3d.lighting,
         );
         if !ctx.scene3d.views.is_empty() {
-            crate::three::api::collect_window_views(&mut ctx.world, &ctx.gfx.assets3d, frame, &ctx.scene3d, &skins);
+            crate::three::api::collect_window_views(
+                &mut ctx.world,
+                &ctx.gfx.assets3d,
+                frame,
+                &ctx.scene3d,
+                &skins,
+                1.0,
+            );
         }
         let frame = &mut ctx.gfx.frame3d;
         frame.skins = skins;
@@ -1928,7 +1935,7 @@ impl SceneBench {
                 "shadow_refresh": l.shadow_refresh,
                 "shadow_lag": l.shadow_lag,
                 "shadow_filter": l.shadow_filter as u32,
-                "shadow_sun_size": l.shadow_sun_size,
+                "shadow_sun_size_degrees": l.shadow_sun_size_degrees,
                 "light_shadow_views": l.light_shadow_views,
                 "light_shadow_resolution": l.light_shadow_resolution,
                 "light_shadow_atlas": l.light_shadow_atlas,
@@ -2279,7 +2286,7 @@ mod render_test {
     /// Frame time of the alpha-heavy scene with the see-through models
     /// strictly far to near, grouped by bounding spheres and grouped by
     /// turned boxes: medians of 60 frames, three rounds. Ignored: run explicitly in release,
-    /// `cargo test --release --lib --features 3d alpha_heavy_see_through_frame_time -- --ignored --nocapture`.
+    /// `cargo test --release --lib --features gpu-tests alpha_heavy_see_through_frame_time -- --ignored --nocapture`.
     #[test]
     #[ignore = "benchmark: run explicitly"]
     fn alpha_heavy_see_through_frame_time() {
@@ -2509,6 +2516,20 @@ mod render_test {
     fn allocations_per_frame(
         kind: SceneKind,
         scale: f32,
+        tweak: impl FnOnce(&mut SceneBench) + Send,
+    ) -> Option<(String, Vec<usize>)> {
+        // On one thread, so what recording a frame allocates is counted
+        // whether or not it would be shared out over several cores.
+        let alone = rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .build()
+            .expect("a thread");
+        alone.install(|| counted_allocations(kind, scale, tweak))
+    }
+
+    fn counted_allocations(
+        kind: SceneKind,
+        scale: f32,
         tweak: impl FnOnce(&mut SceneBench),
     ) -> Option<(String, Vec<usize>)> {
         let (warmup, frames) = (32, 24);
@@ -2523,7 +2544,7 @@ mod render_test {
             bench.frame();
         }
         let counts = (0..frames)
-            .map(|_| crate::three::lights::tests::count_allocations(|| bench.frame()).1)
+            .map(|_| crate::three::test_alloc::count_allocations(|| bench.frame()).1)
             .collect();
         Some((format!("{} ({:?})", bench.info.name, bench.info.backend), counts))
     }
@@ -2535,10 +2556,10 @@ mod render_test {
     }
 
     /// A steady frame's allocations on the drawing thread stay within what
-    /// they were when measured on Apple's GPUs (2026-11-26, wgpu's Metal
-    /// backend, the median of 24 frames after 32): 524 for `single-material`,
-    /// 956 for `game-like`, in the High preset, which leaves thin objects in
-    /// screen reflections off (with them on, 552 and 984). Nearly all of them are wgpu's, recording passes (each
+    /// they were when measured on Apple's GPUs (2026-12-24, wgpu's Metal
+    /// backend, the median of 24 frames after 32): 303 for `single-material`,
+    /// 720 for `game-like`, in the High preset, which leaves thin objects in
+    /// screen reflections off (with them on, 747 for `game-like`). Nearly all of them are wgpu's, recording passes (each
     /// pass allocates in wgpu), so a new pass, or a new allocation of the
     /// engine's own each frame, shows here: the budget leaves a few for
     /// wgpu's bookkeeping to move by. Other backends allocate differently in
@@ -2546,7 +2567,7 @@ mod render_test {
     /// passes of the thin objects' trace on, a frame allocates more.
     #[test]
     fn a_steady_frame_stays_within_its_allocation_budget() {
-        for (kind, budget) in [(SceneKind::SingleMaterial, 534), (SceneKind::GameLike, 972)] {
+        for (kind, budget) in [(SceneKind::SingleMaterial, 313), (SceneKind::GameLike, 736)] {
             let Some((adapter, mut counts)) = allocations_per_frame(kind, 0.004, |_| {}) else {
                 return;
             };
@@ -2561,30 +2582,32 @@ mod render_test {
                 );
             }
         }
-        // The control needs screen-space reflections, which a device on
-        // `PONKO_GPU_TIER=webgl2`'s limits doesn't draw: there the thin
+        // The control needs screen-space reflections, so a scene with
+        // something smooth in it. A device on
+        // `PONKO_GPU_TIER=webgl2`'s limits doesn't draw them: there the thin
         // objects' passes never run and both counts are the same.
-        let reflects = std::cell::Cell::new(true);
+        let reflects = std::sync::atomic::AtomicBool::new(true);
         let thin = |on: bool| {
             let tweak = |bench: &mut SceneBench| {
-                reflects.set(
+                reflects.store(
                     bench
                         .capabilities
                         .available(crate::render::GpuFeature::ScreenSpaceReflections),
+                    std::sync::atomic::Ordering::Relaxed,
                 );
                 bench.ctx.scene3d.post.ssr_thin_objects = on;
             };
             let (_, mut counts) =
-                allocations_per_frame(SceneKind::SingleMaterial, 0.004, tweak).expect("the GPU that drew the first");
+                allocations_per_frame(SceneKind::GameLike, 0.004, tweak).expect("the GPU that drew the first");
             median(&mut counts)
         };
         let on = thin(true);
-        if !reflects.get() {
+        if !reflects.load(std::sync::atomic::Ordering::Relaxed) {
             support::skip("the control needs ScreenSpaceReflections, which this device lacks");
             return;
         }
         let off = thin(false);
-        eprintln!("single-material: {on} allocations a frame with thin objects in reflections, {off} without");
+        eprintln!("game-like: {on} allocations a frame with thin objects in reflections, {off} without");
         assert!(
             off < on,
             "the two passes of the thin objects' trace allocate in wgpu ({off} vs {on})"

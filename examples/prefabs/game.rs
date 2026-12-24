@@ -58,10 +58,7 @@ pub fn scrap(ctx: &mut Ctx) {
     }
 }
 
-/// The game with its systems: roll, scrap, then place the attached parts.
+/// The game with its systems: roll and scrap. The parts follow their cart.
 pub fn game() -> Game {
-    Game::new("prefabs", 800, 600)
-        .sim_system(roll)
-        .sim_system(scrap)
-        .sim_system(systems::follow_attachments)
+    Game::new("prefabs", 800, 600).sim_system(roll).sim_system(scrap)
 }

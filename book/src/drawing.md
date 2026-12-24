@@ -27,7 +27,7 @@ Give an entity a `d2::Transform` and a `Sprite`, and the built-in
 ```rust
 let crab = ctx.gfx.load_texture("crab.png");
 ctx.world.spawn((
-    ponko::d2::Transform::at(vec2(400.0, 300.0)).rotated(0.3).scaled(vec2(2.0, 2.0)),
+    ponko::d2::Transform::at(vec2(400.0, 300.0)).rotated(0.3).scaled(2.0),
     ponko::d2::Sprite::new(crab).with_color(Color::RED).with_z(1.0),
 ));
 ```
@@ -75,6 +75,245 @@ C programs call `ponko_sprite_set_flip` and `ponko_sprite_flip`: the
 `PonkoSprite` struct has a fixed layout and carries no flips, so writing one
 back with `ponko_set` keeps the flips the entity's sprite already has, and a
 new sprite starts unflipped.
+
+### What covers what
+
+A higher `z` is drawn on top. At the same `z`, tile maps come first, then
+sprites in the order of their entities, then what you draw with `ctx.gfx`. That
+order doesn't change when other sprites are despawned or when a sprite gets
+another component. A new sprite can take the place of a despawned one, so give
+what must be on top a higher `z`. Thousands of glowing bullets among thousands of
+plain ones draw much faster on a `z` of their own: the GPU then switches between
+the two looks once and not for each.
+
+In a game seen from above, what stands lower on the screen should cover what
+is further up. One line does that for everything at a depth:
+
+<div class="lang-pair">
+<div>
+
+```rust
+ctx.gfx.set_y_sort(0.0, true);
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:y_sort}}
+```
+
+</div>
+</div>
+
+- A sprite stands on the lower edge of its picture. If there is empty space or
+  a shadow below the feet, put its `pivot` there: a pivot that isn't in the
+  middle of the height is where the sprite stands.
+- What is attached to something stands where that does: a hat stays on its head.
+- Tiles take part too, each row standing on the lower edge of its cells. Give
+  the map with the trees the `z` of the sprites, and one walks behind the trees
+  and in front of them. In Tiled and LDtk, set the boolean layer property
+  [`y_sort`](tiles.md#walking-behind-tall-tiles).
+
+## Sprites of any size
+
+A platform of any length, a speech bubble, a selection frame, a rope: add a
+`SpriteSlice` and the sprite is as big as you say, whatever the size of its
+picture. Its border cuts the picture into nine parts. The corners stay as
+drawn; the edges and the middle fill what is between them, stretched, or
+repeated with `repeat()`:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# let (platform, rope) = (ctx.gfx.load_texture("platform.png"), ctx.gfx.load_texture("rope.png"));
+// 480 by 32 pixels, with corners of 8 pixels.
+ctx.world.spawn((
+    ponko::d2::Transform::at(vec2(0.0, 300.0)),
+    Sprite::new(platform),
+    ponko::d2::SpriteSlice::new(vec2(480.0, 32.0)).border(8.0).repeat(),
+));
+// Without a border, the whole picture again and again.
+ctx.world.spawn((
+    ponko::d2::Transform::at(vec2(90.0, 0.0)),
+    Sprite::new(rope).with_pivot(vec2(0.5, 0.0)),
+    ponko::d2::SpriteSlice::new(vec2(8.0, 240.0)).repeat(),
+));
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:sprite_slices}}
+```
+
+</div>
+</div>
+
+Change `size` to make it longer. The transform's `scale` still scales all of
+it, corners too, so pixel art drawn three times as large takes a scale of 3
+and a size in its own pixels. `borders` gives each side a width of its own,
+and with a `region` the sprite shows one tile of a sheet. The pivot, flips,
+tint, [blend modes and materials](materials.md) work as for any sprite. Only the
+repeats a camera sees are drawn.
+
+If you mark the nine parts in Aseprite ("9-slices" in a slice's properties),
+no number has to be typed:
+
+```rust
+# fn stone(ctx: &mut Ctx) -> Option<()> {
+let tiles = ctx.gfx.load_aseprite("platforms.json", false);
+let (sprite, slice) = tiles.nine_slice("Stone", 0, None)?;
+ctx.world.spawn((
+    ponko::d2::Transform::at(vec2(0.0, 300.0)),
+    sprite,
+    slice.with_size(vec2(480.0, 32.0)).repeat(),
+));
+# Some(()) }
+```
+
+LDtk's "Nine-slice" and "Repeat" pictures become slices too, and
+[UI images](ui.md) have the same with `.texture(wood, 6.0).tiled()`.
+
+## Backdrops
+
+Hills behind a level, a skyline, clouds: with a `Backdrop` a sprite scrolls
+slower than the camera, repeats, and leaves no gap in a window of any shape.
+
+<div class="lang-pair">
+<div>
+
+```rust
+# let (hills, clouds) = (ctx.gfx.load_texture("hills.png"), ctx.gfx.load_texture("clouds.png"));
+let middle = vec2(160.0, 90.0); // of the first screen
+ctx.world.spawn((
+    ponko::d2::Transform::at(middle),
+    Sprite::new(hills).with_z(-8.0),
+    ponko::d2::Backdrop::new(0.35),
+));
+ctx.world.spawn((
+    ponko::d2::Transform::at(middle),
+    Sprite::new(clouds).with_z(-9.0),
+    ponko::d2::Backdrop::new(0.1).drifting(vec2(-6.0, 0.0)),
+));
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:backdrops}}
+```
+
+</div>
+</div>
+
+Place it as if it were part of the level: where the camera is centered on it, it
+is exactly there. From there it follows only `parallax` of the camera's
+movement, sideways and up and down: 0 stays on the screen, 1 moves with the
+level, 1.5 is a branch in front of it. It repeats sideways; `repeating(true,
+true)` fills everything with stars. Where it doesn't repeat, the pixels at its
+edge go on, so a sky ends in the color of its top row and hills stand on the
+color of their bottom row (`extend: false` stops that).
+
+In a level file, from the editor or by hand, it needs no code:
+
+```json
+"Transform2D": { "position": [160, 90] },
+"Sprite": { "texture": "art/hills_far.png", "z": -8 },
+"Backdrop": { "parallax": [0.15, 0.15], "repeat_x": true }
+```
+
+In the [editor](new-editor.md), drop the picture into the level and add
+*Backdrop* in the inspector. The view shows it as the game does. While it is
+selected it stands at its place, to be moved like anything else, and *Show >
+Backdrops* hides them all while you place other things.
+
+## Showing only part of a picture
+
+A flashlight's circle, a portrait in a frame, water that is seen only inside
+a pipe: give a sprite a `SpriteMask` and it is a mask. It isn't drawn itself,
+and what is `MaskedBy` it shows only inside its picture:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# let (circle, night) = (ctx.gfx.load_texture("circle.png"), ctx.gfx.load_texture("night.png"));
+// Night everywhere but in a circle.
+let middle = ponko::d2::Transform::at(vec2(400.0, 300.0));
+let hole = ctx.world.spawn((middle, Sprite::new(circle), ponko::d2::SpriteMask::new()));
+ctx.world.spawn((middle, Sprite::new(night), ponko::d2::MaskedBy::outside(hole)));
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:sprite_masks}}
+```
+
+</div>
+</div>
+
+`MaskedBy::new(hole)` shows it inside instead. Move, turn, scale or animate
+the mask like any sprite. It masks sprites with any look, tilemaps, particles
+and skeletons, and everything attached to them, so a whole scene can be shown
+through one mask by its parent. A soft edge of the picture stays soft;
+`SpriteMask::new().hard(0.5)` cuts sharply where the picture is half
+see-through, and `.shown()` draws the mask's own sprite too.
+
+A mask can be `MaskedBy` another one: then both count, up to four in a row.
+An entity with a mask of its own on something masked shows where both let it.
+Masked sprites are lit in 2D, but without their normal map. A masked sprite
+costs one more texture read for each mask, and those with the same mask are
+drawn together; a game without masks pays nothing.
+
+In the UI, `.mask(picture)` on any node does the same with the picture laid
+over the node: a round portrait, a minimap in a frame. See
+[User interface](ui.md).
+
+## Texts in the world
+
+A sign over a shop, a name over a player, a number that pops up: `d2::Text` is
+drawn where its entity is, among the sprites by its `z`. It moves, turns and
+scales with the `d2::Transform`, whose place is the text's middle:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# let door = vec2(200.0, 120.0);
+ctx.world.spawn((
+    ponko::d2::Transform::at(door),
+    ponko::d2::Text::new("Shop").with_size(32.0).with_color(Color::hex(0xFFE9A8)).with_z(5.0),
+));
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:text2d}}
+```
+
+</div>
+</div>
+
+`with_outline`, `with_shadow` and `with_font` work as for
+[text on the screen](ui.md), and `align` says how lines of different lengths
+stand. The letters stay sharp when the camera zooms, and a text that doesn't
+change isn't laid out again. In level files, prefabs and the editor it is
+`Text2D`, the font by its file:
+
+```json
+"Text2D": { "text": "Shop", "size": 32.0, "color": "#ffe9a8", "font": "fonts/sign.ttf", "z": 5.0 }
+```
+
+If `text` is a key of the [string tables](localization.md), it shows the text of
+the current language.
 
 ## Immediate drawing
 
@@ -127,9 +366,9 @@ let bar = Color::RED.lerp(Color::GREEN, 0.25);
 # Ok::<(), ponko::error::Error>(())
 ```
 
-`hex_rgba`, `lerp`, parsing and writing hex text are Rust only: a `PonkoColor`
-in C and C++ is four floats, and the games that use it mix, parse and write
-colors themselves.
+C++ has the same: `ponko::hex(0xFF8800)`, `hex_rgba(0xFF880080)`,
+`lerp(a, b, t)`, `with_alpha(c, 0.5f)`, `parse_color("#ff8800")` (a
+`ponko::result`) and `ponko::to_string(c)`. In C a `PonkoColor` is four floats.
 
 ## Coordinate spaces
 
@@ -147,11 +386,12 @@ no world-space selector. World-space 3D text uses the separate `Text3D` API.
 See [Camera, text and UI](camera-ui.md) for camera controls.
 
 `DrawParams` and `TextParams` start from `default()` and change what they need
-with `with_*` methods. They are `#[non_exhaustive]`, so external code cannot
-use struct literals. C uses `ponko_draw_params_with_space(params,
-PONKO_DRAW_SPACE_SCREEN)`; C++ uses
-`ponko::with_space(params, ponko::draw_space::screen)`. Existing descriptor
-layouts and the `screen` field are unchanged.
+with `with_*` methods, or as `DrawParams { rotation: 0.5, ..default() }`. In C they are versioned descriptors: set `struct_size` and
+`version`, fill them with `ponko_draw_params_defaults` or
+`ponko_text_params_defaults`, and set fields (`params.screen = true` for window
+pixels). C++ starts from `ponko::draw_defaults()` and
+`ponko::text_defaults()`, and has
+`ponko::with_space(params, ponko::draw_space::screen)`.
 
 ## Textures
 
@@ -173,6 +413,18 @@ layouts and the `screen` field are unchanged.
 In C++, `Sprite` values are `ponko::sprite` (`sprite_of(texture, tint, z)`).
 They can be spawned, read and set, but not used as query columns, because
 the engine stores sprites in a Rust layout. `d2::Transform` can.
+
+### Built-in shapes
+
+Before you have art, load a shape the engine makes itself, by name like
+any file: `shape:square`, `shape:circle`, `shape:triangle`
+(`ponko::assets::BUILT_IN_TEXTURES`), white and 128 pixels a side, for the
+sprite's color and scale to change. `shape:glow` (a round dot that fades out
+towards its edge), `shape:smoke`, `shape:flame`, `shape:spark`, `shape:star` and
+`shape:ring` are for [particles](#particles). With the `3d` feature,
+`ctx.gfx.load_mesh` reads `shape:cube`, `shape:sphere`, `shape:plane`,
+`shape:cylinder`, `shape:cone`, `shape:capsule` and `shape:torus` the same way. Saved
+scenes name them, so they load again without a file.
 
 ## Sprites and animations from Aseprite
 
@@ -202,10 +454,8 @@ transparent and shares the other layers' frame timing.
 ```rust
 # fn sprites(ctx: &mut Ctx) -> Result<(), Error> {
 let atlas = ctx.gfx.try_load_aseprite("sprites/hero.json", false)?;
-let idle = atlas.animation("Idle", None)?;
-if let Some(frame) = idle.sprite_at(0.0) {
-    ctx.world.spawn((ponko::d2::Transform::at(vec2(120.0, 80.0)), frame, idle));
-}
+let hero = SpriteClips::aseprite(&atlas, None);
+ctx.world.spawn((ponko::d2::Transform::at(vec2(120.0, 80.0)), SpriteAnimator::new(hero, "Idle")));
 # Ok(())
 # }
 ```
@@ -220,14 +470,16 @@ if let Some(frame) = idle.sprite_at(0.0) {
 </div>
 </div>
 
-The built-in sprite animation system advances a tag using each frame's
-duration. Forward, reverse and both ping-pong directions and repeat counts
+Tags are [clips](tiles.md#characters-named-clips) like those of a sheet:
+`animator.play("Run")` changes between them. Each frame shows for as long as
+it does in Aseprite. Forward, reverse and both ping-pong directions and repeat counts
 are read from the export. Use an empty tag to loop the whole timeline.
 `atlas.sprite(0, None)` selects a static frame. A named slice's bounds,
 pivot and nine-slice center are available from `atlas.slice("Hitbox", frame)`
-in source canvas coordinates. The C API exposes `ponko_ctx_aseprite_frame`
-and `ponko_ctx_play_aseprite`. Slice metadata is available through the Rust
-atlas API.
+in source canvas coordinates; `atlas.nine_slice` makes a
+[sprite of any size](#sprites-of-any-size) of one. The C API has
+`ponko_ctx_aseprite_frame`, `ponko_ctx_aseprite_slice` and
+`ponko_ctx_play_sprite`; the rest of a slice's metadata is there in Rust.
 
 When [hot reload](#hot-reload) is on, edits to either disk file repack the
 atlas and refresh existing playback. An invalid edit keeps the last good
@@ -245,7 +497,9 @@ reads `.aseprite` files itself and writes the same export next to each:
 `hero.aseprite` becomes `hero.json` and `hero.png`, with every frame on a
 whole canvas, the tags (direction and repeats), slices and, with
 `"layers": true` for the file in `cook.json`, each visible layer under
-`{frame}:{layer}` names. The game can load `hero.json` as above.
+`{frame}:{layer}` names. The game can load `hero.json` as above. The example
+`aseprite` (`cargo run --example aseprite`) does this with a fox: tags to run
+and jump, a scarf that is a layer of its own, and a slice.
 
 **Loading the `.aseprite` file directly.** While you develop, turn on
 ponko's `aseprite-source` Cargo feature and load the source file itself:
@@ -261,8 +515,8 @@ ponko = { version = "0.2", features = ["aseprite-source"] }
 ```rust
 # fn sprites(ctx: &mut Ctx) -> Result<(), Error> {
 let atlas = ctx.gfx.try_load_aseprite("sprites/hero.aseprite", false)?;
-let walk = atlas.animation("Walk", None)?;
-# let _ = walk;
+let hero = SpriteClips::aseprite(&atlas, None);
+# let _ = hero;
 # Ok(())
 # }
 ```
@@ -317,8 +571,7 @@ its `Sprite` (or pass one with `DrawParams::with_blend`) to change that:
 
 For a look of your own, write a **sprite shader**: WGSL with one function,
 `fn fragment(p: SpritePixel) -> vec4<f32>`, that returns each pixel's color.
-A `SpriteMaterial` puts it together with four `vec4` parameters and two extra
-textures; add it next to a `Sprite`, or pass it with
+A `SpriteMaterial` puts it together with its values and images; add it next to a `Sprite`, or pass it with
 `DrawParams::with_material`. This one burns a sprite away with a glowing edge
 (the `sprite_effects` example animates it, next to an additive glow and an
 outline):
@@ -342,20 +595,16 @@ ctx.world.spawn((
 ));
 // A sprite with a shader of its own:
 let dissolve = ctx.gfx.load_sprite_shader("shaders/sprite_dissolve.wgsl");
-let burn = ctx.gfx.create_sprite_material(
-    SpriteMaterialDesc::new(dissolve)
-        .with_param(1, vec4(1.0, 0.5, 0.1, 1.0)) // the edge's color
-        .with_texture(0, noise),
-);
+let burn = ctx.gfx.create_sprite_material(SpriteMaterialDesc::new(dissolve));
+ctx.gfx.set_shader_image(burn, "noise", Some(noise));
+ctx.gfx.set_shader_value(burn, "glow", Color::rgb(0.5, 0.9, 1.0));
 ctx.world.spawn((ponko::d2::Transform::at(vec2(200.0, 300.0)), ponko::d2::Sprite::new(crab), burn));
 // Immediate draws take both too:
 let glow = DrawParams::default().with_blend(BlendMode::Additive).with_material(burn);
 ctx.gfx.draw_ex(crab, vec2(100.0, 100.0), glow);
 // Each frame: burn a little further.
-if let Some(desc) = ctx.gfx.sprite_material_desc(burn) {
-    let t = (ctx.time.elapsed() as f32 * 0.25).fract();
-    ctx.gfx.update_sprite_material(burn, desc.with_param(0, vec4(t, 0.0, 0.0, 0.0)));
-}
+let burned = (ctx.time.elapsed() as f32 * 0.25).fract();
+ctx.gfx.set_shader_value(burn, "burned", burned);
 ```
 
 </div>
@@ -368,12 +617,17 @@ if let Some(desc) = ctx.gfx.sprite_material_desc(burn) {
 </div>
 </div>
 
+A [material file](materials.md#sprites) says the same without code, for levels
+and prefabs.
+
 What a sprite shader can use:
 
 - `p.color`: what the built-in look would draw (texture × tint), and its
   parts `p.texture` and `p.tint`; `p.uv` (in the texture), `p.local` (0 to 1
   across the sprite) and `p.world` (world units).
-- `material.params[0]` to `[3]`: the material's four `vec4<f32>`.
+- Values and images of its own, declared with a name, a range and a default:
+  see [Values with names](3d.md#values-with-names). Without them,
+  `material.params[0]` to `[3]` are the material's four `vec4<f32>`.
 - `sprite_sample(uv)` and `sprite_texel()` (the size of one texel in uv, for
   outlines and blurs), and `material_sample0(uv)` and `material_sample1(uv)`
   for the extra textures (white when the material has none).
@@ -397,6 +651,80 @@ Sprites are batched by texture, blend mode and material together, so many
 sprites with one material cost one draw call, and sprites without a blend
 mode or material draw as before. Each different material or blend mode in a
 row is its own draw call.
+
+## Full-screen looks
+
+`ctx.gfx.post2d` changes the finished picture of the 2D world: a glow around
+bright things, darker corners, other colors, an old television. Set a field
+and the next frame has it:
+
+<div class="lang-pair">
+
+```rust,no_run
+# use ponko::prelude::*;
+# fn f(ctx: &mut Ctx, night: Texture) {
+let look = &mut ctx.gfx.post2d;
+look.bloom = 0.6;                     // bright things glow
+look.vignette = 0.3;                  // dark corners
+look.saturation = 0.0;                // gray, on death
+look.lut = Some(night);               // a color table
+look.crt = Some(d2::Crt::default());  // scanlines, a bulging screen
+# }
+```
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:post2d}}
+```
+
+</div>
+
+The UI is drawn on top of it, sharp and in its own colors; `include_ui` puts
+it under the look too. Each camera of a [split screen](viewports.md) gets
+the look for its own part. A frame without a look is drawn as if none of this
+existed; one with a look draws the world into an image as large as the window
+first and takes one full-screen pass over it, bloom about ten small ones more.
+The `looks2d` example switches each of them on and off.
+
+What glows is what is brighter than `bloom_threshold` (0.7). Sprites with
+`BlendMode::Additive` add up past white, so sparks and lasers drawn with it glow
+the most.
+
+A color table is a strip of squares: `d2::Post::neutral_lut(16)` makes one that
+changes nothing. Put it into a corner of a screenshot, grade the whole picture in
+a paint program, cut the strip out again and load it as a texture.
+
+### Effects of your own
+
+An effect is WGSL with one function, called for every pixel:
+
+```wgsl
+{{#include ../../assets/shaders/shock.wgsl}}
+```
+
+```rust,no_run
+# use ponko::prelude::*;
+# fn f(ctx: &mut Ctx, at: Vec2, radius: f32) {
+let shock = ctx.gfx.load_effect2d("shaders/shock.wgsl");
+let mut wave = d2::ScreenEffect::new(shock);
+wave.params = (ctx.gfx.shader_values(shock)).numbers(&[
+    ("center", at.into()),
+    ("radius", radius.into()),
+    ("push", 12.0.into()),
+]);
+ctx.gfx.post2d.effects = vec![wave];
+# }
+```
+
+`p.color` is the picture so far, `p.uv` goes from 0 to 1 over the camera's part
+of the screen, `p.world` is the place in the world, `p.screen` and `p.size` count
+pixels and `p.time` is in seconds. `screen_color(uv)` reads the picture anywhere,
+`world_to_uv` and `uv_to_world` go between the two. Its values have
+[names](3d.md#values-with-names); in an effect without them the four
+`material.params` and `material_sample0(uv)` and `material_sample1(uv)` read what the
+`d2::ScreenEffect` brings. Colors are linear, with 1 as white and more where it
+will glow. Several effects run in the order of the list, before the looks above.
+Like sprite shaders, an effect reloads when its file is saved, and an error says
+the line.
 
 ## Particles
 
@@ -432,8 +760,19 @@ follows the mouse and confetti on click.
 
 - **Where they start**: `ParticleShape::Point`, `Circle { radius }` (moving
   outward), `Cone { angle }` (up to `angle` radians from up) or
-  `Rect { half_extents }`. "Up" is toward the top of the screen (`-Y`), turned
+  `Rect { size }`. "Up" is toward the top of the screen (`-Y`), turned
   by the transform's rotation.
+- **Which way**: as the shape says, or with `with_direction` along an axis
+  (`ParticleDirection::Axis(Vec2::Y)` for rain), any way (`Random`) or away from
+  the middle (`Outward`). `with_turbulence` bends the paths with swirls,
+  `with_speed_over_life` slows particles down or speeds them up, `with_spin`
+  turns them, and `with_stretch` draws them long along their way, like sparks
+  and rain.
+- **When**: a `rate`, a `burst`, a burst that comes again (`with_burst_every`),
+  a `with_delay` before it begins (smoke after a flash). `with_prewarm(true)`
+  starts a looping emitter as if it had run for a while.
+- **One by one**: `emitter.emit(ParticleSpawn::at(place).with_velocity(v))` adds
+  one particle with its own place, speed, size, turn and color.
 - **Drawing order**: every particle of an emitter is a sprite at the
   emitter's `z`, so emitters sort with sprites and tilemaps by `z`
   (higher on top), and within an emitter the newest particles draw on top.
@@ -441,7 +780,9 @@ follows the mouse and confetti on click.
   (`Additive` for fire and sparks), and `material` a `SpriteMaterial`; each
   emitter is one batch.
 - **Images**: without `texture`, particles are white squares tinted by the
-  gradient. `with_sheet(columns, rows)` plays a sprite sheet's frames over
+  gradient. `ctx.gfx.load_texture("shape:glow")` is a soft round dot, and there
+  is `shape:smoke`, `shape:flame`, `shape:spark`, `shape:star` and `shape:ring`.
+  `with_colors` gives each particle one of several colors. `with_sheet(columns, rows)` plays a sprite sheet's frames over
   each particle's life. `size` is the width; the height follows the image's
   (or frame's) shape.
 - **World or local**: in `ParticleSpace::World` (the default), a particle
@@ -462,6 +803,61 @@ follows the mouse and confetti on click.
   -- particles2d`) took 0.84 ms of CPU from ten emitters and 0.83 ms from one;
   with the emitters at two different `z`, sorting the frame's sprites made it
   2.0 ms.
+
+### Effects that play once
+
+Dust on landing, sparks on a hit, a puff when an enemy goes. An effect is a
+file, made in [the editor](new-editor.md#effects) or by hand:
+
+```rust,no_run
+# use ponko::prelude::*;
+# fn f(ctx: &mut Ctx, feet: Vec2, wall: Vec2, normal: Vec2, torch: Entity) {
+ctx.play_effect("effects/dust.json", feet);
+ctx.play_effect("effects/sparks.json", wall).facing(normal); // up points along the normal
+ctx.play_effect("effects/glow.json", Vec2::ZERO).attached_to(torch); // follows it, at this offset
+# }
+```
+
+An effect file is an ordinary prefab whose entities have emitters: all of them
+play, each where the prefab has it. So a level or another prefab can hold it
+too, and `ctx.spawn_prefab` spawns one that goes on, like a fire. Only the
+emitters of the file are played, not its sprites or lights. The file is read
+the first time (`ctx.load_effect` reads it ahead), and again when it changes
+while the game runs. If it is missing, the console says so once and nothing is
+played.
+
+The same with settings made in code:
+
+```rust
+# use ponko::prelude::*;
+# fn f(ctx: &mut Ctx, puff: &ponko::d2::ParticleSettings, feet: Vec2, wall: Vec2, normal: Vec2, torch: Entity) {
+ctx.play_effect(puff, feet);
+ctx.play_effect(puff, wall).facing(normal); // up points along the normal
+ctx.play_effect(puff, Vec2::ZERO).attached_to(torch); // follows it, at this offset
+# }
+```
+
+The effect's entity goes away by itself once the last particle is gone, and
+its memory is used again for the next effects. Settings that loop play for one
+`duration`. In 3D the call is the same with `d3::ParticleSettings` and a `Vec3`
+or a `d3::Transform` (+Y points along the normal). If the entity an effect
+follows goes away, the effect finishes where it was. In C++:
+`ctx.play_effect(puff, feet)`, `ctx.play_effect(puff, wall, normal)` and
+`ctx.play_effect_on(torch, puff)`, with the path of an effect file in place of
+`puff` too. The newer settings (delay, spin, trails along the way, changing speed
+and more) are only in effect files there, not in the settings structs.
+
+An emitter you spawn yourself does the same with
+`ParticleEmitter::new(settings).then_despawn()`; `stop()` ends its emission and
+lets the living particles finish, and `is_finished()` says when they have.
+
+The simulation counts the time until such an entity goes, by the longest
+lifetime in the settings. So it goes in the same tick on every machine, on a
+server and in headless runs too, which lockstep needs for an emitter you spawn
+yourself. An effect of `play_effect` is output, a [derived
+entity](ecs.md#derived-entities): one player may see it while others don't. It
+isn't in saves, and one that began in ticks a rollback runs again starts
+again.
 
 Emitters are reflected as `"ParticleEmitter2D"`, so the inspector, the MCP
 tools and scenes see and edit their settings; the image is saved by its file
@@ -500,7 +896,7 @@ ctx.world.spawn((
     Transform::at(vec2(160.0, 120.0)),
     PointLight {
         color: Color::rgb(1.0, 0.6, 0.3),
-        radius: 250.0,
+        range: 250.0,
         shadows: true,
         ..Default::default()
     },
@@ -508,11 +904,10 @@ ctx.world.spawn((
 // A lantern: a cone along its rotation (here, to the right).
 ctx.world.spawn((
     Transform::at(vec2(60.0, 60.0)),
-    SpotLight { angle: 0.4, ..Default::default() },
+    SpotLight { outer_angle: 0.4, ..Default::default() },
 ));
 // The walls (tile 1) of the map cast shadows; so does a crate.
-let walls = map.occluder(|tile| tile == WALL);
-ctx.world.spawn((Transform::at(Vec2::ZERO), map, walls));
+ctx.world.spawn((Transform::at(Vec2::ZERO), map, TileShadows::of([WALL])));
 ctx.world.spawn((
     Transform::at(vec2(220.0, 150.0)),
     Sprite::new(crate_box),
@@ -541,15 +936,17 @@ crates; L adds a hundred lights and N turns the normal maps off.
   sprites at their own color, and brighter lights (`intensity` above 1)
   brighten them up to twice. Screen-space UI and text are never lit.
 - **Fading**: point and spot lights fade from full at the centre to nothing
-  at `radius` pixels; `falloff` shapes the curve (1 straight, 2 the default,
-  higher stays bright longer). A spot light covers `angle` radians to each
+  at `range` pixels; `falloff` shapes the curve (1 straight, 2 the default,
+  higher stays bright longer). A spot light covers `outer_angle` radians to each
   side of its rotation, with the last `softness` of that fading out.
 - **Shadows**: each light with `shadows: true` is blocked by the edges of the
-  occluders within its radius (a directional light: within the view). The
+  occluders within its range (a directional light: within the view). The
   occluder itself stays lit; only what is behind it goes dark. Occluders
-  turn, scale and mirror with their transform, and `TileMap::occluder`
-  merges a map's walls into one outline, so a wall of a hundred tiles is a
-  few edges. Shadows are hard-edged.
+  turn, scale and mirror with their transform. `TileShadows` merges a map's
+  walls into one outline, so a wall of a hundred tiles is a few edges, and
+  follows the map: a wall that breaks lets the light through. In a level from
+  Tiled or LDtk, [name the walls once](tiles.md#walls-that-block-light).
+  Shadows are hard-edged.
 - **Normal maps**: `ctx.gfx.set_normal_map(texture, Some(normals))` gives every
   sprite and tile drawn from `texture` a normal map: an image of the same size
   in tangent space, green pointing up the image (the common "OpenGL" style).
@@ -572,7 +969,7 @@ crates; L adds a hundred lights and N turns the normal maps off.
 - **From C and C++**: the light components are plain structs
   (`ponko::point_light2d` and the others, from `point_light2d_default()`),
   and the context has `set_occluder2d_rect` (and `_circle`, `_polygon`,
-  `_line`), `set_tilemap_occluder`, `set_ambient_light2d` and
+  `_line`), `set_tile_shadows`, `set_ambient_light2d` and
   `set_normal_map`.
 
 Lights are reflected as `"PointLight2D"`, `"SpotLight2D"`,
@@ -585,7 +982,8 @@ Save an image in your editor and the running game shows the new version
 within a quarter of a second: textures loaded with `load_texture` are
 reloaded when their file changes, under the same handle, so every sprite
 using them updates by itself. Fonts (`load_font`) and sounds (`load_sound`)
-reload the same way, and so do [data files](data-files.md). A file that
+reload the same way, and so do [data files](data-files.md) and
+[3D models](3d.md#models-while-the-game-runs). A file that
 can't be read or decoded mid-save keeps the old version. It's on by default
 in debug builds and off in release builds; `Game::hot_reload(bool)` or
 `PONKO_HOT_RELOAD=1`/`0` changes that.
@@ -623,11 +1021,46 @@ Game::new("Art test", 1280, 720)
 </div>
 </div>
 
-An image that changed size isn't reloaded, because sprites keep the size
-their texture had; the console says so, and a restart picks it up. A file
-caught halfway through saving fails to decode and is tried again on the
-next save. Checking costs one file `stat` per loaded texture, four times a
-second.
+An image can be saved at another size too. A sprite without a region, an
+image in the UI and a 3D material show all of the new one; a region keeps
+its place in pixels, so a sheet that gets another row or column shows the
+frames it had, and the game reaches the new ones once it cuts the sheet
+again. The handles a game holds keep the size they were loaded with
+(`texture.width()`): `ctx.gfx.texture_size(texture)` is the size now, and
+loading the file again returns the same handle with it:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::sheet::Animation;
+# fn walk(ctx: &mut Ctx, hero: Entity) {
+if ctx.assets.reloaded_files().iter().any(|name| name == "hero.png") {
+    let sheet = SpriteSheet::new(ctx.gfx.load_texture("hero.png"), 32, 32);
+    ctx.world.insert(hero, Animation::new(sheet, 0..sheet.len, 10.0));
+}
+# }
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:hot_reload_sheet}}
+```
+
+</div>
+</div>
+
+A region outside an image that got smaller is cut off, and the console names
+the file. It also says when an image and its normal map no longer have the
+same size. A particle's `with_sheet(columns, rows)` always divides the whole
+image, so change it along with the file.
+
+A file caught halfway through saving fails to decode and is tried again on
+the next save, and one past the [image limits](security.md#image-size-limits) is refused as it
+is at loading; the old image stays. Checking costs one file `stat` per loaded
+texture, four times a second.
 
 ## Screenshots
 
@@ -682,8 +1115,9 @@ A file in a format the build leaves out fails with an `Unsupported` error
 example: `"tile.webp" is a WebP image, but this build of ponko doesn't read
 WebP: turn on its `image-webp` cargo feature`. Builds without the default
 features, such as a headless server, carry no JPEG decoder. The `3d` feature
-turns on `image-jpeg`, `image-hdr` and `image-exr` for glTF textures and
-environment maps. The C library builds with the engine's defaults; choosing
+turns on `image-jpeg` and `image-hdr` for glTF textures and environment maps;
+for skies in `.exr` files, turn on `image-exr` too. The C library builds with
+the engine's defaults and has `image-exr` as a feature; choosing the other
 image formats from C is not exposed yet.
 
 `save_screenshot` saves the next frame as a PNG once it
@@ -754,7 +1188,7 @@ over patterns, and a longer pattern over a shorter one):
 |---|---|---|
 | `color` (the default) | colors, read as sRGB | BC7 sRGB |
 | `linear` | data that isn't a color: ORM, flow maps | BC7 |
-| `normal` | normal maps | BC5: X and Y; the shader rebuilds Z |
+| `normal` | normal maps, of 3D materials, terrain, decals and [2D lights](#2d-lights-and-shadows) | BC5: X and Y; the engine's shaders rebuild Z (in your own: [`ponko_normal_from_map`](3d.md#custom-shaders)) |
 | `mask` | one channel, in red | BC4 |
 | `ui` | UI and pixel art, which must stay sharp | RGBA8, no mipmaps |
 | `skip` | images the game reads as pixels | not converted |
@@ -767,8 +1201,8 @@ much memory as a PNG.
 
 For a game that also runs on phones, `"basis": true` keeps a texture as
 Basis Universal UASTC instead, and the engine transcodes it at load to
-what the GPU samples: BC7 or BC5 on desktops, ASTC or ETC2 on phones,
-RGBA8 where there is none. That needs the `basis-universal` feature (the
+what the GPU samples: BC7 or BC5 on desktops, ASTC or ETC2 on phones
+(EAC RG11 for normal maps), RGBA8 where there is none. That needs the `basis-universal` feature (the
 Basis Universal transcoder, C++ built with your C++ compiler) and costs
 time at load: in the measurement below, transcoding made loading slower
 than the PNGs. **Web builds have no Basis Universal transcoder**: there a

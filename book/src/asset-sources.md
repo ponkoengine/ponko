@@ -128,7 +128,7 @@ Every load by name on `Ctx`: `load_texture`, `load_font`, `load_resource`,
 `load_sound`, `ctx.audio.load_stream`, `ctx.assets.load_with`, and with the `3d` feature
 meshes, skeletons and animation clips (and the buffers and images a glTF file
 refers to), texture arrays, reflection probe images, shaders, screen effects
-and compute passes. The `try_` forms (`ctx.gfx.try_load_texture`, `ctx.audio.try_load`,
+and compute passes. The `try_` forms (`ctx.gfx.try_load_texture`, `ctx.audio.try_load_sound`,
 `ctx.audio.try_load_stream`, ...) return an error instead of panicking.
 
 A few details:

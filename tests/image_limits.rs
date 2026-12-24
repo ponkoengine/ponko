@@ -23,13 +23,13 @@ struct Exclusive(#[allow(dead_code)] MutexGuard<'static, ()>);
 
 fn exclusive() -> Exclusive {
     let guard = LIMITS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    Game::new("limits", 1, 1).run_headless(0, |ctx| ctx.assets.set_image_limits(ImageLimits::default()));
+    Game::new("limits", 1, 1).run_headless_with(0, |ctx| ctx.assets.set_image_limits(ImageLimits::default()));
     Exclusive(guard)
 }
 
 impl Drop for Exclusive {
     fn drop(&mut self) {
-        Game::new("limits", 1, 1).run_headless(0, |ctx| ctx.assets.set_image_limits(ImageLimits::default()));
+        Game::new("limits", 1, 1).run_headless_with(0, |ctx| ctx.assets.set_image_limits(ImageLimits::default()));
     }
 }
 
@@ -84,7 +84,7 @@ fn formats() -> Vec<(image::ImageFormat, &'static str, u32)> {
 /// Loads `bytes` stored under `name` the way a game does, with the game's limits in force.
 fn load(name: &str, bytes: &[u8]) -> Result<Texture, ponko::error::Error> {
     let mut result = None;
-    Game::new("limits", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+    Game::new("limits", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("mem").with(name, bytes.to_vec()));
         result = Some(ctx.gfx.try_load_texture(name));
@@ -93,7 +93,7 @@ fn load(name: &str, bytes: &[u8]) -> Result<Texture, ponko::error::Error> {
 }
 
 fn set(limits: ImageLimits) {
-    Game::new("limits", 1, 1).run_headless(0, |ctx| ctx.assets.set_image_limits(limits));
+    Game::new("limits", 1, 1).run_headless_with(0, |ctx| ctx.assets.set_image_limits(limits));
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn the_defaults_are_the_engines_old_constants() {
     let limits = ImageLimits::default();
     assert_eq!((limits.max_side, limits.max_bytes), (16_384, 512 << 20));
     assert_eq!(limits, ImageLimits::DEFAULT);
-    Game::new("limits", 1, 1).run_headless(0, |ctx| assert_eq!(ctx.assets.image_limits(), limits));
+    Game::new("limits", 1, 1).run_headless_with(0, |ctx| assert_eq!(ctx.assets.image_limits(), limits));
 }
 
 #[test]
@@ -178,7 +178,7 @@ fn the_game_builder_sets_the_limits_at_startup() {
     let _own = exclusive();
     Game::new("limits", 1, 1)
         .image_limits(ImageLimits::new(4_096, 64 << 20))
-        .run_headless(0, |ctx| {
+        .run_headless_with(0, |ctx| {
             assert_eq!(ctx.assets.image_limits(), ImageLimits::new(4_096, 64 << 20));
         });
     let err = load("a.png", &picture(image::ImageFormat::Png, 4_097, 1)).unwrap_err();
@@ -195,7 +195,7 @@ fn the_game_builder_sets_the_limits_at_startup() {
 fn a_game_that_sets_no_limits_leaves_the_current_ones() {
     let _own = exclusive();
     set(ImageLimits::new(64, 1 << 20));
-    Game::new("limits", 1, 1).run_headless(0, |ctx| {
+    Game::new("limits", 1, 1).run_headless_with(0, |ctx| {
         assert_eq!(ctx.assets.image_limits(), ImageLimits::new(64, 1 << 20));
     });
 }
@@ -204,7 +204,7 @@ fn a_game_that_sets_no_limits_leaves_the_current_ones() {
 fn one_picture_decodes_under_tighter_limits_without_changing_the_games() {
     let _own = exclusive();
     let avatar = picture(image::ImageFormat::Png, 100, 100);
-    Game::new("limits", 1, 1).run_headless(0, |ctx| {
+    Game::new("limits", 1, 1).run_headless_with(0, |ctx| {
         let tight = ImageLimits::new(64, 1 << 20);
         let err = ctx.gfx.try_decode_texture(&avatar, "avatar.png", tight).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Limit, "{}", err.message());
@@ -225,7 +225,7 @@ fn one_picture_decodes_under_tighter_limits_without_changing_the_games() {
 #[test]
 fn per_picture_limits_hold_for_every_format_and_for_bytes() {
     let _own = exclusive();
-    Game::new("limits", 1, 1).run_headless(0, |ctx| {
+    Game::new("limits", 1, 1).run_headless_with(0, |ctx| {
         for (format, extension, _) in formats() {
             let name = format!("a.{extension}");
             let tight = ImageLimits::new(16, 1 << 20);
@@ -254,7 +254,7 @@ fn per_picture_limits_can_be_higher_than_the_games() {
     let _own = exclusive();
     set(ImageLimits::new(16, 1 << 20));
     let wide = picture(image::ImageFormat::Png, 40, 1);
-    Game::new("limits", 1, 1).run_headless(0, |ctx| {
+    Game::new("limits", 1, 1).run_headless_with(0, |ctx| {
         assert!(
             ctx.gfx
                 .try_decode_texture(&wide, "w.png", ImageLimits::default())
@@ -267,7 +267,7 @@ fn per_picture_limits_can_be_higher_than_the_games() {
 #[test]
 fn per_picture_limits_end_with_the_call_even_when_it_fails() {
     let _own = exclusive();
-    Game::new("limits", 1, 1).run_headless(0, |ctx| {
+    Game::new("limits", 1, 1).run_headless_with(0, |ctx| {
         let tight = ImageLimits::new(8, 1 << 20);
         assert!(ctx.gfx.try_decode_texture(b"not a picture", "x.png", tight).is_err());
         assert!(
@@ -285,7 +285,7 @@ fn per_picture_limits_end_with_the_call_even_when_it_fails() {
 #[test]
 fn bytes_that_are_not_a_picture_are_still_a_decode_error_under_any_limits() {
     let _own = exclusive();
-    Game::new("limits", 1, 1).run_headless(0, |ctx| {
+    Game::new("limits", 1, 1).run_headless_with(0, |ctx| {
         let err = ctx
             .gfx
             .try_decode_texture(b"definitely not an image", "x.png", ImageLimits::new(8, 64))
@@ -302,7 +302,7 @@ fn a_game_lowers_its_limits_and_decodes_players_pictures_under_tighter_ones() {
     // Everything this game loads: at most 8 192 pixels a side and 256 MiB of pixels.
     Game::new("Avatars", 800, 600)
         .image_limits(ImageLimits::new(8_192, 256 << 20))
-        .run_headless(0, |ctx| {
+        .run_headless_with(0, |ctx| {
             // A picture from a player: much tighter, without touching the limits above.
             let tight = ImageLimits::new(512, 1 << 20);
             match ctx.gfx.try_decode_texture(&downloaded, "avatar.png", tight) {

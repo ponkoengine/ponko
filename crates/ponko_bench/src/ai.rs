@@ -188,7 +188,7 @@ fn run_plain(parallel: bool) -> Times {
                 }
             });
         })
-        .run_headless((WARMUP + TICKS) as u64, |ctx| {
+        .run_headless_with((WARMUP + TICKS) as u64, |ctx| {
             ctx.world
                 .insert_resource(Times(Vec::new(), alloc::Counts::default(), 0));
             for _ in 0..AGENTS {
@@ -249,7 +249,7 @@ fn run_tree(lod: bool, parallel: bool) -> Times {
                 }
             });
         })
-        .run_headless((WARMUP + TICKS) as u64, move |ctx| {
+        .run_headless_with((WARMUP + TICKS) as u64, move |ctx| {
             ctx.world
                 .insert_resource(Times(Vec::new(), alloc::Counts::default(), 0));
             ai::add_tree(

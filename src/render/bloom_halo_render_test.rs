@@ -16,12 +16,12 @@ const DARK: Vec3 = Vec3::new(1.5, 0.0, 0.0);
 
 /// The glowing cube's material: grey, glowing orange.
 fn lamp() -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::rgb(0.3, 0.3, 0.3),
         emissive: Color::rgb(1.0, 0.5, 0.1),
         roughness: 1.0,
         ..Default::default()
-    }
+    })
 }
 
 /// The scene of #823 in the dark (no sun, no ambient light, the flat sky
@@ -39,10 +39,10 @@ fn pictures(samples: u32, taa: bool, lit: bool, wall: bool) -> Option<(BatchRig,
     rig.ctx.scene3d.post.anti_aliasing = if taa { AntiAliasing::Taa } else { AntiAliasing::None };
     rig.ctx.scene3d.camera.position = vec3(0.0, 0.5, 6.0);
     rig.ctx.scene3d.camera.look_at(Vec3::ZERO);
-    let dark = MaterialDesc {
+    let dark = literal!(MaterialDesc {
         emissive: Color::BLACK,
         ..lamp()
-    };
+    });
     let glowing = rig.mesh(&MeshData::cube(1.0), if lit { lamp() } else { dark });
     let unlit = rig.mesh(&MeshData::cube(1.0), dark);
     rig.ctx.world.spawn((Transform3D::at(LIT), Model::new(glowing)));

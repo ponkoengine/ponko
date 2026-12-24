@@ -1,11 +1,10 @@
 //! Versioned descriptors: settings structs that can grow within an ABI
 //! version (STABILITY.md, "Versioned descriptors").
 //!
-//! The ABI 2 structs (`PonkoMaterialDesc`, `PonkoNavBakeSettings`,
+//! The base structs (`PonkoMaterialDesc`, `PonkoNavBakeSettings`,
 //! `PonkoLighting`, ...) have fixed layouts: a release can't add a field to
 //! them. Each `...Ex` struct here starts with `uint32_t struct_size` and
-//! `uint32_t version`, then holds its ABI 2 struct (so old code converts by
-//! assignment), then the fields added since. The caller sets both header
+//! `uint32_t version`, then holds its base struct, then the fields added since. The caller sets both header
 //! fields to what its header says (`sizeof` and the struct's
 //! `PONKO_..._VERSION`), usually with `= {.struct_size = sizeof d, .version = PONKO_..._VERSION}` and the
 //! struct's `_defaults` call, and the library:
@@ -24,18 +23,14 @@
 
 use std::mem::{offset_of, size_of};
 
-use ponko::render::{Lighting, MaterialInputs, MaterialLayers, Sky, TextureMap, TextureTransform};
+use ponko::render::{InFront, Lighting, MaterialInputs, MaterialLayers, Sky, TextureMap, TextureTransform};
 
 use crate::ctx::{ctx_access, out};
-#[allow(deprecated)] // the _ex forms forward to these until ABI 3
-use crate::nav3d::ponko_ctx_bake_navmesh;
-use crate::nav3d::{PonkoNavBakeSettings, PonkoNavSources, ponko_nav_bake_settings_default};
+use crate::nav3d::{PonkoNavBakeSettings, PonkoNavSources, bake_navmesh, ponko_nav_bake_settings_default};
 use crate::stencil::{PonkoStencil, ponko_stencil_default, stencil_from_c};
-#[allow(deprecated)] // the _ex form forwards to it until ABI 3
-use crate::three::ponko_ctx_set_lighting;
 use crate::three::{
     PonkoLighting, PonkoMaterial, PonkoMaterialDesc, PonkoTextureArray, array_from_c, lighting_to_c, material_from_c,
-    ponko_material_desc,
+    ponko_material_desc, set_lighting,
 };
 use crate::types::{PonkoColor, PonkoTexture, texture_from_c, texture_to_c, to_c};
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, invalid, invalid_owned};
@@ -53,6 +48,9 @@ pub(crate) trait Versioned: Copy {
     fn len_of(version: u32) -> Option<usize>;
 }
 
+/// Added to the errors a struct without its header gives.
+const NO_HEADER: &str = ", or rebuild the program if it was built with another version's ponko.h";
+
 /// The size and version a caller put in a descriptor's header, checked:
 /// returns how many bytes of it to read or write.
 ///
@@ -64,7 +62,15 @@ unsafe fn checked_len<T: Versioned>(ptr: *const T) -> Result<usize, Failure> {
     let (size, version) = unsafe { (words.read(), words.add(1).read()) };
     if version == 0 {
         return Err(invalid_owned(format!(
-            "{}: version is 0; set it to PONKO_..._VERSION from the header (and struct_size to its sizeof)",
+            "{}: version is 0; set it to PONKO_..._VERSION from the header (and struct_size to its sizeof){NO_HEADER}",
+            T::NAME
+        )));
+    }
+    // No descriptor has this many versions: the word is another field's, a
+    // float's most often.
+    if version > u32::from(u16::MAX) {
+        return Err(invalid_owned(format!(
+            "{}: its struct_size and version aren't set; set them to its sizeof and PONKO_..._VERSION from the header{NO_HEADER}",
             T::NAME
         )));
     }
@@ -144,7 +150,7 @@ macro_rules! assert_header {
 // ---- material ---------------------------------------------------------------
 
 /// The version of `PonkoMaterialDescEx` this header describes.
-pub const PONKO_MATERIAL_DESC_EX_VERSION: u32 = 6;
+pub const PONKO_MATERIAL_DESC_EX_VERSION: u32 = 8;
 
 /// Layers over a material's surface (Rust `MaterialLayers`): clear coat,
 /// sheen, specular strength and color, index of refraction, anisotropy and
@@ -523,7 +529,7 @@ impl PonkoTextureTransformOverrides {
 }
 
 /// What a material is made from, in a layout that can grow (Rust
-/// `MaterialDesc`): `PonkoMaterialDesc` plus the fields added since ABI 2.
+/// `MaterialDesc`): `PonkoMaterialDesc` plus the fields added since.
 /// Set `struct_size` and `version`, then fill it with
 /// `ponko_material_desc_ex_defaults`:
 ///
@@ -537,7 +543,8 @@ impl PonkoTextureTransformOverrides {
 /// Version 1: `desc`, `has_stencil`, `stencil`. Version 2 adds
 /// `masked_tint`, version 3 `unlit` and `layers`, version 4 `transmission`.
 /// Version 5 adds the shared texture transform and per-map overrides.
-/// Version 6 adds the optional custom shader inputs.
+/// Version 6 adds the optional custom shader inputs, version 7 `tile_size` and
+/// `tile_follows_model`, version 8 `alpha_cutoff`, `weathering`, `fog_limit` and `in_front`.
 /// ```
 /// use ponko_ffi::*;
 /// let mut d = PonkoMaterialDescEx { struct_size: size_of::<PonkoMaterialDescEx>() as u32, version: PONKO_MATERIAL_DESC_EX_VERSION, ..unsafe { std::mem::zeroed() } };
@@ -553,7 +560,7 @@ pub struct PonkoMaterialDescEx {
     pub struct_size: u32,
     /// `PONKO_MATERIAL_DESC_EX_VERSION` as the caller compiled it.
     pub version: u32,
-    /// Everything ABI 2 has (`PonkoMaterialDesc`).
+    /// The base settings (`PonkoMaterialDesc`).
     pub desc: PonkoMaterialDesc,
     /// Whether `stencil` is used (as `ponko_ctx_create_material_with_stencil`).
     pub has_stencil: bool,
@@ -578,6 +585,28 @@ pub struct PonkoMaterialDescEx {
     pub has_custom_inputs: bool,
     /// Version 6: extra values and images for an opt-in shader.
     pub custom_inputs: PonkoMaterialInputs,
+    /// Version 7: how large one repeat of the images is in the world, in
+    /// metres, laid on along the model's own axes instead of by the mesh's
+    /// texture coordinates (Rust `MaterialDesc::tile_size`); 0 is off.
+    pub tile_size: f32,
+    /// Version 7: with a `tile_size`, the images are measured from the
+    /// model's middle, so they stay on something that moves.
+    pub tile_follows_model: bool,
+    /// Version 8: with the cutout blend (`desc.blend` 2), the alpha below
+    /// which a pixel is cut out, 0 to 1 (Rust `MaterialDesc::alpha_cutoff`).
+    /// Default 0.5.
+    pub alpha_cutoff: f32,
+    /// Version 8: how much rain and snow show on it, 0 to 1 (Rust
+    /// `MaterialDesc::weathering`). Default 0.
+    pub weathering: f32,
+    /// Version 8: the most the fog may hide of it, 0 to 1 (Rust
+    /// `MaterialDesc::fog_limit`). Default 1.
+    pub fog_limit: f32,
+    /// Version 8: how strongly it shows through what stands before it (Rust
+    /// `MaterialDesc::in_front`): 0 not at all (the default), 1 drawn whole
+    /// over everything, and in between whole where nothing hides it and at
+    /// this share of its strength where something does.
+    pub in_front: f32,
 }
 assert_header!(PonkoMaterialDescEx);
 
@@ -653,6 +682,8 @@ impl Versioned for PonkoMaterialDescEx {
             4 => Some(end_of!(Self, transmission: PonkoMaterialTransmission)),
             5 => Some(end_of!(Self, texture_transform_overrides: PonkoTextureTransformOverrides)),
             6 => Some(end_of!(Self, custom_inputs: PonkoMaterialInputs)),
+            7 => Some(end_of!(Self, tile_follows_model: bool)),
+            8 => Some(end_of!(Self, in_front: f32)),
             _ => None,
         }
     }
@@ -678,6 +709,12 @@ fn material_defaults() -> PonkoMaterialDescEx {
         texture_transform_overrides: PonkoTextureTransformOverrides::NONE,
         has_custom_inputs: false,
         custom_inputs: Default::default(),
+        tile_size: 0.0,
+        tile_follows_model: false,
+        alpha_cutoff: 0.5,
+        weathering: 0.0,
+        fog_limit: 1.0,
+        in_front: 0.0,
     }
 }
 
@@ -705,7 +742,26 @@ fn material_ex(c: &ponko::prelude::Ctx, d: &PonkoMaterialDescEx) -> Result<ponko
         .with_masked_tint(d.masked_tint)
         .with_unlit(d.unlit)
         .with_layers(layers_from_c(&d.layers).with_transmission(transmission_from_c(&d.transmission)))
-        .with_texture_transform(d.texture_transform.to_rust());
+        .with_texture_transform(d.texture_transform.to_rust())
+        .with_tile_size(d.tile_size)
+        .with_tile_follows_model(d.tile_follows_model);
+    let share = |v: f32| (0.0..=1.0).contains(&v);
+    if ![d.alpha_cutoff, d.weathering, d.fog_limit, d.in_front]
+        .into_iter()
+        .all(share)
+    {
+        return Err(invalid(
+            "alpha_cutoff, weathering, fog_limit and in_front must be 0 to 1",
+        ));
+    }
+    desc.alpha_cutoff = d.alpha_cutoff;
+    desc.weathering = d.weathering;
+    desc.fog_limit = d.fog_limit;
+    desc.in_front = match d.in_front {
+        0.0 => InFront::No,
+        1.0 => InFront::Always,
+        share => InFront::Faint(share),
+    };
     if d.has_custom_inputs {
         let inputs = &d.custom_inputs;
         desc.custom_inputs = Some(
@@ -734,11 +790,12 @@ fn material_ex(c: &ponko::prelude::Ctx, d: &PonkoMaterialDescEx) -> Result<ponko
     Ok(desc)
 }
 
-/// Puts a material on the GPU, from a versioned description (as
-/// `ponko_ctx_create_material`, plus a stencil state with `has_stencil`,
+/// Puts a material on the GPU, from a versioned description. Roughness and
+/// metallic go from 0 to 1. It takes a stencil state with `has_stencil`,
 /// from version 2 `masked_tint`, from version 3 `unlit` and `layers`, from
-/// version 4 `transmission`, from version 5 texture transforms and from version 6
-/// custom shader inputs). Layers out of range, with a
+/// version 4 `transmission`, from version 5 texture transforms, from version 6
+/// custom shader inputs, from version 7 `tile_size` and from version 8
+/// `alpha_cutoff`, `weathering`, `fog_limit` and `in_front` (each 0 to 1). Layers out of range, with a
 /// custom shader or reading more than two images are refused with
 /// `PONKO_INVALID_ARGUMENT`.
 /// # Safety
@@ -767,8 +824,9 @@ pub unsafe extern "C" fn ponko_ctx_create_material_ex(
     })
 }
 
-/// Changes a material from a versioned description (as
-/// `ponko_ctx_update_material`; without `has_stencil` its stencil comes off).
+/// Changes a material from a versioned description, with the rules of
+/// `ponko_ctx_create_material_ex`: every model drawn with it changes too.
+/// Without `has_stencil` its stencil comes off.
 /// # Safety
 /// `ctx` null or live; `desc` null or a readable descriptor.
 /// ```
@@ -803,7 +861,7 @@ pub const PONKO_NAV_BAKE_SETTINGS_EX_VERSION: u32 = 1;
 
 /// How a navmesh is baked, in a layout that can grow (Rust
 /// `NavBakeSettings`): `PonkoNavBakeSettings` plus the fields added since
-/// ABI 2 (none yet). Set `struct_size` and `version`, then
+/// (none yet). Set `struct_size` and `version`, then
 /// `ponko_nav_bake_settings_ex_defaults`.
 ///
 /// Version 1: `settings`.
@@ -821,7 +879,7 @@ pub struct PonkoNavBakeSettingsEx {
     pub struct_size: u32,
     /// `PONKO_NAV_BAKE_SETTINGS_EX_VERSION` as the caller compiled it.
     pub version: u32,
-    /// Everything ABI 2 has (`PonkoNavBakeSettings`).
+    /// The base settings (`PonkoNavBakeSettings`).
     pub settings: PonkoNavBakeSettings,
 }
 assert_header!(PonkoNavBakeSettingsEx);
@@ -856,8 +914,9 @@ pub unsafe extern "C" fn ponko_nav_bake_settings_ex_defaults(settings: *mut Ponk
     boundary(|| unsafe { write_desc(settings, &nav_defaults()) })
 }
 
-/// Bakes `sources` into this context's navmesh with versioned settings (as
-/// `ponko_ctx_bake_navmesh`; `settings` null: the defaults).
+/// Bakes `sources` into this context's navmesh with versioned settings
+/// (null: the defaults), replacing any old one (agents replan). Fails with
+/// the reason for empty or broken geometry.
 /// # Safety
 /// `ctx` null or live; `sources` null or live; `settings` null or a readable
 /// descriptor.
@@ -865,7 +924,6 @@ pub unsafe extern "C" fn ponko_nav_bake_settings_ex_defaults(settings: *mut Ponk
 /// let s = unsafe { ponko_ffi::ponko_ctx_bake_navmesh_ex(std::ptr::null_mut(), std::ptr::null(), std::ptr::null()) };
 /// assert_eq!(s, ponko_ffi::PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_bake_navmesh_ex(
     ctx: *mut PonkoCtx,
@@ -884,30 +942,32 @@ pub unsafe extern "C" fn ponko_ctx_bake_navmesh_ex(
         }
     }
     // SAFETY: forwarded caller contract; `s.settings` is a local.
-    unsafe { ponko_ctx_bake_navmesh(ctx, sources, &s.settings) }
+    unsafe { bake_navmesh(ctx, sources, &s.settings) }
 }
 
 // ---- lighting ---------------------------------------------------------------
 
 /// The version of `PonkoLightingEx` this header describes.
-pub const PONKO_LIGHTING_EX_VERSION: u32 = 2;
+pub const PONKO_LIGHTING_EX_VERSION: u32 = 3;
 
 /// The sun and the sky's light, in a layout that can grow (Rust
-/// `ctx.scene3d.lighting`): `PonkoLighting` plus the fields added since
-/// ABI 2. Read it with `ponko_ctx_lighting_ex` (set `struct_size` and
+/// `ctx.scene3d.lighting`): `PonkoLighting` plus the fields added since.
+/// Read it with `ponko_ctx_lighting_ex` (set `struct_size` and
 /// `version` first), change it, and give it back with
 /// `ponko_ctx_set_lighting_ex`.
 ///
-/// Version 1: `lighting`, `shadow_sun_size`, `shadow_sun_step`. Version 2
+/// Version 1: `lighting`, `shadow_sun_size_degrees`, `shadow_sun_step`. Version 2
 /// adds `shadow_strength`; a version 1 caller leaves it as it is (1, unless
-/// Rust or a newer caller changed it).
+/// Rust or a newer caller changed it). Version 3 adds `shadow_splits` and
+/// `shadow_lag`; an older caller leaves them as they are.
 /// ```
 /// use ponko_ffi::*;
 /// let mut l: PonkoLightingEx = unsafe { std::mem::zeroed() };
 /// (l.struct_size, l.version) = (size_of::<PonkoLightingEx>() as u32, PONKO_LIGHTING_EX_VERSION);
 /// assert_eq!(unsafe { ponko_lighting_ex_defaults(&mut l) }, PonkoStatus::PONKO_OK);
-/// assert!((l.shadow_sun_size - 0.53).abs() < 1e-6);
+/// assert!((l.shadow_sun_size_degrees - 0.53).abs() < 1e-6);
 /// assert_eq!(l.shadow_strength, 1.0);
+/// assert_eq!((l.shadow_splits, l.shadow_lag), ([0.0; 3], false));
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -916,15 +976,15 @@ pub struct PonkoLightingEx {
     pub struct_size: u32,
     /// `PONKO_LIGHTING_EX_VERSION` as the caller compiled it.
     pub version: u32,
-    /// Everything ABI 2 has (`PonkoLighting`).
+    /// The base settings (`PonkoLighting`).
     pub lighting: PonkoLighting,
     /// How large the sun is for its shadows' soft edges, in degrees across,
     /// 0 to 10: with the contact-hardening filter (`shadow_filter` 4) a
-    /// shadow's edge widens by about `2 * tan(shadow_sun_size / 2)` per unit
+    /// shadow's edge widens by about `2 * tan(shadow_sun_size_degrees / 2)` per unit
     /// of distance from its caster; the other filters ignore it. Default
-    /// 0.53, the real sun. Apart from `PonkoSky::sun_size`, the disc drawn
+    /// 0.53, the real sun. Apart from `PonkoSky::sun_size_degrees`, the disc drawn
     /// in the sky.
-    pub shadow_sun_size: f32,
+    pub shadow_sun_size_degrees: f32,
     /// Holds the sun's direction for its cached shadows, which then change
     /// in steps of this many radians instead of shimmering every frame
     /// (0: off, the default; 0.01 to 0.03 suits a day cycle). Lighting and
@@ -935,6 +995,16 @@ pub struct PonkoLightingEx {
     /// in shadow; at 0.8 a fifth of it still does. Point and spot light
     /// shadows ignore it. Version 2.
     pub shadow_strength: f32,
+    /// Version 3. Where each shadow cascade but the last ends, as growing
+    /// fractions of the shadow distance, nearest first (Rust
+    /// `Lighting::shadow_splits`): with 4 cascades `{0.05, 0.15, 0.3}`; with
+    /// fewer the rest aren't read. All zero (the default) is the engine's
+    /// own spacing.
+    pub shadow_splits: [f32; 3],
+    /// Version 3. Whether the far cascades may lag a few frames behind their
+    /// casters, to draw fewer shadow passes (Rust `Lighting::shadow_lag`).
+    /// Default false: shadows are exact.
+    pub shadow_lag: bool,
 }
 assert_header!(PonkoLightingEx);
 
@@ -945,6 +1015,7 @@ impl Versioned for PonkoLightingEx {
         match version {
             1 => Some(end_of!(Self, shadow_sun_step: f32)),
             2 => Some(end_of!(Self, shadow_strength: f32)),
+            3 => Some(end_of!(Self, shadow_lag: bool)),
             _ => None,
         }
     }
@@ -955,9 +1026,11 @@ fn lighting_ex_of(l: &Lighting, sky: &Sky) -> PonkoLightingEx {
         struct_size: size_of::<PonkoLightingEx>() as u32,
         version: PONKO_LIGHTING_EX_VERSION,
         lighting: lighting_to_c(l, sky),
-        shadow_sun_size: l.shadow_sun_size,
+        shadow_sun_size_degrees: l.shadow_sun_size_degrees,
         shadow_sun_step: l.shadow_sun_step,
         shadow_strength: l.shadow_strength,
+        shadow_splits: l.shadow_splits.unwrap_or_default(),
+        shadow_lag: l.shadow_lag,
     }
 }
 
@@ -991,10 +1064,14 @@ pub unsafe extern "C" fn ponko_ctx_lighting_ex(ctx: *mut PonkoCtx, out_lighting:
     })
 }
 
-/// Changes the sun and sky light (the checks of `ponko_ctx_set_lighting`,
-/// plus `shadow_sun_size` 0 to 10, `shadow_sun_step` 0 or more and
-/// `shadow_strength` 0 to 1). Fields
-/// newer than the caller's version keep their current values. Nothing
+/// Changes the sun and sky light. Intensities and the shadow distance can't
+/// be negative; `shadow_cascades` is 1 to 4, `shadow_refresh` 1 to 8,
+/// `shadow_filter` 1 to 6; the shadow resolutions and `light_shadow_views`
+/// must be in their ranges (see `PonkoLighting`). With `gi_enabled`,
+/// `gi_extent` and `gi_spacing` must be above zero, `gi_probes_per_frame` 1
+/// to 16 and `gi_intensity` not negative. `shadow_sun_size_degrees` is 0 to 10,
+/// `shadow_sun_step` 0 or more, `shadow_strength` 0 to 1 and `shadow_splits`
+/// three growing fractions or all 0. Fields newer than the caller's version keep their current values. Nothing
 /// changes when it fails.
 /// # Safety
 /// `ctx` null or live; `lighting` null or a readable descriptor.
@@ -1002,7 +1079,6 @@ pub unsafe extern "C" fn ponko_ctx_lighting_ex(ctx: *mut PonkoCtx, out_lighting:
 /// let s = unsafe { ponko_ffi::ponko_ctx_set_lighting_ex(std::ptr::null_mut(), std::ptr::null()) };
 /// assert_eq!(s, ponko_ffi::PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_set_lighting_ex(
     ctx: *mut PonkoCtx,
@@ -1015,14 +1091,21 @@ pub unsafe extern "C" fn ponko_ctx_set_lighting_ex(
             // Fields past the caller's version keep the current values.
             let current = lighting_ex_of(&c.scene3d.lighting, &c.scene3d.sky);
             let read = read_desc(lighting, current)?;
-            if !(0.0..=10.0).contains(&read.shadow_sun_size) {
-                return Err(invalid("shadow_sun_size must be 0 to 10 degrees"));
+            if !(0.0..=10.0).contains(&read.shadow_sun_size_degrees) {
+                return Err(invalid("shadow_sun_size_degrees must be 0 to 10 degrees"));
             }
             if !(read.shadow_sun_step.is_finite() && read.shadow_sun_step >= 0.0) {
                 return Err(invalid("shadow_sun_step must be 0 or more"));
             }
             if !(0.0..=1.0).contains(&read.shadow_strength) {
                 return Err(invalid("shadow_strength must be 0 to 1"));
+            }
+            let splits = read.shadow_splits;
+            let growing = splits[0] > 0.0 && splits[0] < splits[1] && splits[1] < splits[2] && splits[2] < 1.0;
+            if splits != [0.0; 3] && !growing {
+                return Err(invalid(
+                    "shadow_splits must be three growing fractions between 0 and 1, or all 0 for the engine's own",
+                ));
             }
             l = Some(read);
             Ok(())
@@ -1032,16 +1115,18 @@ pub unsafe extern "C" fn ponko_ctx_set_lighting_ex(
         return status;
     };
     // SAFETY: forwarded caller contract; `l.lighting` is a local.
-    let status = unsafe { ponko_ctx_set_lighting(ctx, &l.lighting) };
+    let status = unsafe { set_lighting(ctx, &l.lighting) };
     if status != PonkoStatus::PONKO_OK {
         return status;
     }
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
-            c.scene3d.lighting.shadow_sun_size = l.shadow_sun_size;
+            c.scene3d.lighting.shadow_sun_size_degrees = l.shadow_sun_size_degrees;
             c.scene3d.lighting.shadow_sun_step = l.shadow_sun_step;
             c.scene3d.lighting.shadow_strength = l.shadow_strength;
+            c.scene3d.lighting.shadow_splits = (l.shadow_splits != [0.0; 3]).then_some(l.shadow_splits);
+            c.scene3d.lighting.shadow_lag = l.shadow_lag;
             Ok(())
         })
     })
@@ -1085,7 +1170,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)] // compares with the fixed-layout form ABI 3 removes
     fn version_one_covers_every_field_and_no_tail_padding() {
         // A version's length ends at its last field: the header plus fields.
         assert_eq!(
@@ -1116,12 +1200,52 @@ mod tests {
             PonkoMaterialDescEx::len_of(6),
             Some(offset_of!(PonkoMaterialDescEx, custom_inputs) + size_of::<PonkoMaterialInputs>())
         );
-        assert_eq!(PonkoMaterialDescEx::len_of(7), None);
+        assert_eq!(
+            PonkoMaterialDescEx::len_of(7),
+            Some(offset_of!(PonkoMaterialDescEx, tile_follows_model) + 1)
+        );
+        assert_eq!(
+            PonkoMaterialDescEx::len_of(8),
+            Some(offset_of!(PonkoMaterialDescEx, in_front) + 4)
+        );
+        assert_eq!(PonkoMaterialDescEx::len_of(9), None);
         assert!(PonkoNavBakeSettingsEx::len_of(1).unwrap() <= size_of::<PonkoNavBakeSettingsEx>());
         assert_eq!(
             PonkoLightingEx::len_of(2),
             Some(offset_of!(PonkoLightingEx, shadow_strength) + 4)
         );
-        assert_eq!(PonkoLightingEx::len_of(3), None);
+        assert_eq!(
+            PonkoLightingEx::len_of(3),
+            Some(offset_of!(PonkoLightingEx, shadow_lag) + 1)
+        );
+        assert_eq!(PonkoLightingEx::len_of(4), None);
+    }
+
+    /// Version 8's fields reach the engine's material, and what no share is
+    /// is refused.
+    #[test]
+    fn the_newest_material_fields_reach_the_engine() {
+        ponko::prelude::Game::new("material", 1, 1).run_headless_with(0, |ctx| {
+            let plain = material_ex(ctx, &material_defaults())
+                .ok()
+                .expect("the defaults are fine");
+            assert_eq!((plain.fog_limit, plain.in_front), (1.0, InFront::No));
+            let mut d = PonkoMaterialDescEx {
+                alpha_cutoff: 0.25,
+                weathering: 0.75,
+                fog_limit: 0.5,
+                in_front: 0.35,
+                ..material_defaults()
+            };
+            let set = material_ex(ctx, &d).ok().expect("all are shares");
+            assert_eq!((set.alpha_cutoff, set.weathering, set.fog_limit), (0.25, 0.75, 0.5));
+            assert_eq!(set.in_front, InFront::Faint(0.35));
+            d.in_front = 1.0;
+            assert_eq!(material_ex(ctx, &d).ok().map(|m| m.in_front), Some(InFront::Always));
+            for wrong in [-0.1, 1.5, f32::NAN] {
+                d.in_front = wrong;
+                assert!(material_ex(ctx, &d).is_err(), "{wrong}");
+            }
+        });
     }
 }

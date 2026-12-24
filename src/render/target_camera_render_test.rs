@@ -4,8 +4,9 @@
 //! negative control: the same scene without the setting. Skips without a
 //! GPU.
 use super::render_test_support::{Image, keep_image, offscreen_ctx};
+use crate::d3::ScreenEffect;
 use crate::prelude::*;
-use crate::render::{MaterialDesc, MeshData, Model, RenderTarget, ScreenEffect, TargetCamera};
+use crate::render::{MaterialDesc, MeshData, Model, RenderTarget, TargetCamera};
 
 /// The window and the render target.
 const SIZE: (u32, u32) = (64, 64);
@@ -486,7 +487,7 @@ fn compute_passes_and_target_effects_get_a_mipmapped_targets_levels_made_too() {
 /// effects ("target camera effects") at 1024, and the target camera's
 /// passes ("target cameras") and the frame's CPU time with and without a
 /// culling box around a quarter of the boxes. For numbers, not a check:
-/// `cargo test --release -p ponko --lib --features 3d target_camera_costs -- --ignored --nocapture`.
+/// `cargo test --release -p ponko --lib --features gpu-tests target_camera_costs -- --ignored --nocapture`.
 #[test]
 #[ignore = "offscreen GPU timestamps at 1080p; run in release with --ignored --nocapture"]
 fn target_camera_costs() {

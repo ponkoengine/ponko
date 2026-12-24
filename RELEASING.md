@@ -11,27 +11,14 @@ three kinds of tag, all in the steps below: a release from `main`
 [Release candidates](#release-candidates)), and a patch release from a
 release branch (`v0.1.1` on `release-0.1`, see
 [Patch releases and backports](#patch-releases-and-backports)).
-[scripts/release-0.2.md](scripts/release-0.2.md) is the same procedure as
-one list of commands for the 0.2 cut (rc.1, a week, 0.2.0).
 
-1. Fold the fragments in: `python3 scripts/changelog.py --version X.Y.Z`
-   (`--dry-run` shows the result first). If any fragment breaks the API, this
-   also writes the migration chapter, `book/src/migrating-to-X.Y.md` (named
-   after the minor: `migrating-to-0.2.md` for 0.2.0 and its candidates), from
-   the same entries and lists it in `book/src/SUMMARY.md`; read it, then check
-   the book (`mdbook build book`). The entries are grouped by area (`--areas`
-   lists them). For a minor, `python3 scripts/changelog.py --notes X.Y.Z`
-   regenerates the counts and the breaking list of the release page,
-   `book/src/release-X.Y.md`, below its hand-written story, which the fold
-   copies to the top of the CHANGELOG section; `python3 scripts/maturity.py
-   --write` adds the new chapters to the maturity list. A patch release may
-   not carry breaking entries. In `CHANGELOG.md`,
-   add a fresh empty `## [Unreleased]` heading above the folded content and
-   rename the folded one to `## [X.Y.Z] - YYYY-MM-DD`; point the
-   `[Unreleased]` link at `compare/vX.Y.Z...HEAD` and add `[X.Y.Z]` beside it.
-   The section becomes the GitHub release's notes, which hold at most
-   125,000 characters: a longer section is cut after its story and breaking
-   changes, with a link to the rest (`release-check.py notes`).
+1. Write the release's section of `CHANGELOG.md`: a `## [X.Y.Z] - YYYY-MM-DD`
+   heading under a fresh, empty `## [Unreleased]`, with what a user will
+   notice, from the merged pull requests since the last tag (`git log
+   --oneline vA.B.C..HEAD`). Start with a few sentences about the release.
+   Point the `[Unreleased]` link at `compare/vX.Y.Z...HEAD` and add
+   `[X.Y.Z]` beside it. The section becomes the GitHub release's notes, which
+   hold at most 125,000 characters (`release-check.py notes`).
 2. `python3 scripts/release-check.py bump X.Y.Z` does this step and lists the
    files it changed (`--dry-run` first); then `cargo update --workspace`.
    Set `version = "X.Y.Z"` in the root `Cargo.toml` and in every published
@@ -42,9 +29,7 @@ one list of commands for the 0.2 cut (rc.1, a week, 0.2.0).
    show (`ponko = "X.Y"` in `book/src/getting-started.md`, both tutorials and
    `crates/ponko_cli/templates/*/Cargo.toml.liquid`); the check in step 3 names
    any that is left. The "Which version?" note under every guide title needs no
-   edit: `scripts/guide-note.py` reads the version from the root `Cargo.toml`
-   and counts the fragments left in `changelog.d/`, so once this step is merged
-   the guide says it documents exactly that release.
+   edit: `scripts/guide-note.py` reads the version from the root `Cargo.toml`.
 3. `python3 scripts/release-check.py check vX.Y.Z` lists what still disagrees
    (it does not need the tag to exist), and `cargo publish --workspace
    --dry-run` packages and builds every crate the way crates.io will. Re-run
@@ -116,10 +101,8 @@ one list of commands for the 0.2 cut (rc.1, a week, 0.2.0).
       (the tag is `vX.Y.Z` or `vX.Y.Z-rc.N` on a commit merged to `main` or
       to `release-X.Y` of the tag's own minor, every crate is at the tag's
       version, `CHANGELOG.md` has a non-empty `## [X.Y.Z]` section that fits
-      in a release body, a release whose section has **Breaking changes** is
-      a minor one with its migration chapter written, listed in the book's
-      summary and holding every entry, the sub-crates carry the root license
-      files and no fragment is left over). Make sure the checks passed on
+      in a release body, and the sub-crates carry the root license files).
+      Make sure the checks passed on
       this exact commit.
    2. **Build the six C library archives** (see
       [The C library archives](#the-c-library-archives)):
@@ -176,37 +159,16 @@ one list of commands for the 0.2 cut (rc.1, a week, 0.2.0).
 
       Then open the address and play one example. A failed page stops only
       the gallery, not the release.
-   8. **Record the release's compatibility fixtures**, for every tag
-      (candidates and patch releases too): what the release wrote and sent,
-      which every later release must keep loading and answering
-      (STABILITY.md, "After 1.0"). On a branch from `main`:
-
-      ```sh
-      python3 scripts/release-fixtures.py generate vX.Y.Z
-      python3 scripts/release-fixtures.py check
-      cargo test -p ponko --test release_compat
-      cargo test -p ponko --lib -- every_releases_
-      cargo test -p ponko_ffi --test abi_compat
-      rm -rf target/release-fixtures
-      ```
-
-      `generate` builds the tag's own engine in `target/release-fixtures/`
-      (a scratch worktree and about 3.5 GB of build output; the last line
-      deletes them) and writes `tests/fixtures/releases/vX.Y.Z/`. Open a
-      pull request with the folder. Never regenerate or edit a folder that
-      exists: if a test fails on the new fixtures, the release broke a
-      promise, and that is a bug for a patch release. The `compat` job of
-      `scripts/checks.yml` fails until the folder is on `main`.
 
 ## The C library archives
 
 `scripts/c-library.py` makes each archive from the tag's checkout. It builds
 `ponko_ffi` with its default features (`cargo build --release --locked
 --target <triple>`) and packs a folder `ponko-vX.Y.Z-<os>-<arch>` holding
-`include/ponko.h` and `include/ponko.hpp`, the shared and static libraries
-in `lib/` (`libponko_ffi.so` and `.a`, `libponko_ffi.dylib` and `.a`, or
-`ponko_ffi.dll`, its import library `ponko_ffi.dll.lib` and
-`ponko_ffi.lib`), `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`, and
+`include/ponko.h` and `include/ponko.hpp`, the shared library in `lib/`
+(`libponko_ffi.so`, `libponko_ffi.dylib`, or `ponko_ffi.dll` and its import
+library `ponko_ffi.dll.lib`), the CMake package in `lib/cmake/ponko/`
+(from `crates/ponko_ffi/cmake`), `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`, and
 `THIRD-PARTY-NOTICES.txt` for every library linked into it on that target.
 It refuses a library built for the wrong CPU and gives the macOS library the
 install name `@rpath/libponko_ffi.dylib` (the linker writes the path it was
@@ -215,7 +177,7 @@ Windows). `targets` lists the six, `--dry-run` shows the commands and the
 layout, and `--help` has the rest.
 
 `smoke <archive>` unpacks it elsewhere, builds `examples/cpp` against its
-`include/` and `lib/` the way the C/C++ chapter tells users to, and runs the
+CMake package the way the C/C++ chapter tells users to, and runs the
 C and C++ tests with ctest. Where the programs can't run on the machine it
 only builds them, and says so. Each `--target` is a whole extra release
 build: delete `target/<triple>` once its archive is uploaded.
@@ -318,9 +280,8 @@ kept 7 days), delete the branch, and attach it with the other five.
 There is no CI, and GitHub Actions stays off. At a release, hosted runners
 may do what the maintainers' machines can't: the Linux x86_64 checks
 (`ubuntu-24.04`), the Windows on Arm C library archive (`windows-11-arm`)
-and the Linux first run from crates.io. The workflow,
-`scripts/release-matrix.yml`, is generated from `scripts/checks.yml` by
-`scripts/release-matrix.py`. Nothing in it runs by default: the branch it is
+and the Linux first run from crates.io. `scripts/release-matrix.py`
+writes the workflow from `scripts/checks.yml` when it is needed. Nothing in it runs by default: the branch it is
 pushed on, `release-matrix/<markers>/<version>` (markers joined by `+`),
 marks each part to run.
 
@@ -335,8 +296,7 @@ marks each part to run.
 | `windows-arm64` | the Windows on Arm C library archive and its smoke | 30–45 min |
 | `first-run` | `scripts/first-run.py` on Linux, after publishing | about 15 min |
 
-The rules ([scripts/release-0.2.md](scripts/release-0.2.md#release-time-ci)
-has the commands and the details):
+The rules:
 
 - Only the maintainer turns Actions on, for that one run, and off again
   right after it. The workflow never goes to `main`.
@@ -348,12 +308,60 @@ has the commands and the details):
   container), fix it through a pull request, and let the next candidate's
   run check it.
 
+### A run
+
+```sh
+# the maintainer: Settings, Actions, General: allow actions
+git switch --detach vV          # or the release branch, before tagging
+python3 scripts/release-matrix.py write
+git switch -c release-matrix/linux-all/V
+git add .github/workflows/release-matrix.yml && git commit -m "Release CI for V"
+git push origin release-matrix/linux-all/V
+# once it finished:
+git push origin --delete release-matrix/linux-all/V
+# the maintainer: Settings, Actions, General: disable actions
+```
+
+`windows-arm64` is pushed from the tag, before the release is created;
+`first-run` after `cargo publish`. Write in the release pull request which
+markers ran, their result and their minutes. The workflow file never goes
+to `main`.
+
+### The Linux job
+
+One job, one build tree (`CARGO_TARGET_DIR` is the checkout's `target/`),
+every step named `<checks.yml job> / <step>`. `release-matrix.py` takes each
+step of the five jobs, evaluates its `if:` for Linux (the macOS and Windows
+steps go), drops the `local-*` keys, the checkout, toolchain and cache
+steps, installs each apt package once and turns the cached `cbindgen`
+install into `cargo install --locked`. A step it can't place (an `if:` it
+can't evaluate, a local action, an action without a pinned commit, a
+`local-requires` it doesn't know how to install) stops it, so the job can't
+silently lose a check.
+
+- **Order.** `test` (the workspace with default features) first, then
+  `templates` (the command line tool, same build), the `test-features`
+  feature sets, `native` (the C library in release, cmake and ctest), then
+  `package-smoke`. The frame-pointer crash test (a second build tree), the
+  image margins and the failed images come last.
+- **Failures.** Every check step runs `if: !cancelled() &&
+  steps.setup.outcome == 'success'` and its marker: one failing step
+  doesn't stop the others, but a failed checkout, apt install or toolchain
+  (the `setup` step) stops the job at once instead of letting every step
+  fail until the timeout.
+- **Disk.** Every part in one build tree came to about 45 GB of `target/`
+  in the container (arm64; x86_64 should be close), more than a runner's
+  system disk has free. The first step, "Free disk space", removes SDKs the job never uses
+  (Android, .NET, GHC, CodeQL, Swift: about 25 GB) and puts `target/` on the
+  runner's second disk when `/mnt` has more room; it prints `df` before and
+  after, so the run shows the margin. Not yet seen on a real runner.
+
 ## One-time setup (a maintainer, in settings)
 
 1. **crates.io ownership**: every maintainer who publishes is an owner of
-   each of the ten crates `ponko`, `ponko_aseprite`, `ponko_cli`,
+   each of the fifteen crates `ponko`, `ponko_anim`, `ponko_aseprite`, `ponko_base`, `ponko_cli`,
    `ponko_ecs`, `ponko_ffi`, `ponko_image_diff`, `ponko_lobby`,
-   `ponko_macros`, `ponko_mcp`, `ponko_unity` (and every crate added to the
+   `ponko_macros`, `ponko_mcp`, `ponko_net`, `ponko_reflect`, `ponko_render`, `ponko_unity` (and every crate added to the
    release later; `cargo owner --add <user> <crate>`). A crate's first
    publish makes only the publishing user its owner: add the others right
    after it. Never store a registry token in the
@@ -368,9 +376,9 @@ has the commands and the details):
 
 ## Release candidates
 
-From 0.2.0 on, STABILITY.md has every minor go out as `vX.Y.0-rc.1` at least a
-week before `vX.Y.0`. A candidate is released like any release (steps 1 to 5
-above, on `main`) with these differences:
+A minor goes out as `vX.Y.0-rc.1` at least a week before
+`vX.Y.0`. A candidate is released like any release (steps 1 to 5 above, on
+`main`) with these differences:
 
 - **The version is `X.Y.0-rc.N`** in the root `Cargo.toml`, every published
   `crates/*/Cargo.toml` and the sibling requirements between them. The tag is
@@ -383,16 +391,8 @@ above, on `main`) with these differences:
   never the "latest" one), and its notes start with a line saying so.
 - **The CHANGELOG section may still be `[Unreleased]`.** The notes come from
   the first of `## [X.Y.0-rc.N]`, `## [X.Y.0]` and `## [Unreleased]` that
-  exists, so a candidate needs no rename: fold the fragments in
-  (`python3 scripts/changelog.py --version X.Y.0-rc.1`), keep the heading as it
-  is and tag. The fragments still have to be folded in first, as for a
-  release. The release itself, `vX.Y.0`, needs its own `## [X.Y.0]` section.
-- **The migration chapter is needed already.** A candidate whose notes list
-  `### Breaking changes` needs `book/src/migrating-to-X.Y.md`, listed in the
-  summary and holding every breaking entry, because the people who try a
-  candidate need it most. The fold writes it, and the next candidate's fold
-  adds its new entries to the same chapter (all candidates and the release of
-  a minor share the name).
+  exists, so a candidate needs no rename. The release itself, `vX.Y.0`,
+  needs its own `## [X.Y.0]` section.
 - **A regression is fixed on `main`** through a pull request, and the next
   candidate, `rc.2`, follows. The release is the last candidate, unchanged but
   for the version: set `version = "X.Y.0"` and the section name, run
@@ -400,25 +400,11 @@ above, on `main`) with these differences:
 
 ## Patch releases and backports
 
-> **0.2.0 and 0.2.1 are cut differently, once** (decided in #787). `main` did
-> not stay candidate-only after `v0.2.0-rc.1`, so `release-0.2` was created at
-> the candidate's tag, before the release. `v0.2.0` is tagged on that branch:
-> candidate fixes land on `main` and are cherry-picked there as below, and a
-> further candidate, if one is needed, is tagged there too. `v0.2.1` is then
-> tagged from `main`, which carries the additive work merged since the
-> candidate, after the full list of checks on the three OSes and a Semver check
-> that finds no break against 0.2.0. Until that tag `main` takes no breaking
-> change. After it, `release-0.2` is moved up to `v0.2.1` by a pull request
-> that merges the tag into it, and the rules below apply from 0.2.2 on.
-
-`main` may hold breaking changes for the next minor as soon as a minor is
-released, so patch releases (0.1.1, 0.1.2, ...) come from a branch, `release-X.Y`
-(`release-0.1`), which holds only changes that keep the API (STABILITY.md,
-"Releases"). Maintainers protect `release-*` like `main`: pull requests only,
-no force pushes. The same checks apply to them: run the
-[Semver check](MAINTAINING.md#semver-checks) with
-`--base release-X.Y` on a pull request into a release branch (it fails any
-break there), and run the full list of checks before tagging a patch release.
+When a released minor needs a fix before the next one is ready, the patch
+release (0.1.1, 0.1.2, ...) comes from a branch, `release-X.Y`
+(`release-0.1`), which holds only fixes. Maintainers protect `release-*` like
+`main`: pull requests only, no force pushes. The same checks apply; run the
+full list before tagging a patch release.
 
 **Create the branch** from the tag of the minor's first release, once, after
 that release is out (a maintainer, once per minor; branch rules are set up for
@@ -430,9 +416,7 @@ git branch release-0.1 v0.1.0 && git push origin release-0.1
 ```
 
 **Backport a fix.** A fix always lands on `main` first, through its normal
-pull request, with its `changelog.d/` fragment (a `### Fixed` or `### Added`
-entry; a `### Breaking changes` one can never be backported, and the Semver check
-will refuse it). To carry it over:
+pull request. To carry it over:
 
 1. Put the **`backport`** label on the merged pull request (or its issue)
    saying "this belongs on the patch branch". `gh pr list --state merged
@@ -447,25 +431,21 @@ will refuse it). To carry it over:
    git cherry-pick -x <merge commit on main>
    ```
 
-   The fragment comes along. On a conflict, resolve it keeping the fix and
+   On a conflict, resolve it keeping the fix and
    nothing else, `git cherry-pick --continue`, and make sure the change still
    compiles against the older code; `cargo test` the affected crates.
 3. Open the pull request **against `release-0.1`**, labelled `backport`, with
-   "Backport of #<number>" in its description. Run the checks it needs and the
-   Semver check (`--base release-0.1`) as for any pull request; merge it when
-   they pass.
+   "Backport of #<number>" in its description. Run the checks it needs as for any pull request; merge it when they
+   pass.
 4. Take the `backport` label off the original pull request: it has been
    carried over.
 
 **Release it** with steps 1 to 5 above, with these changes: work from a branch
-of `release-0.1` and open the release pull request against it (fold the
-fragments, set `version = "0.1.1"`, add the `## [0.1.1]` section, run
+of `release-0.1` and open the release pull request against it (set
+`version = "0.1.1"`, add the `## [0.1.1]` section, run
 `release-check.py check v0.1.1`); tag the merge commit on `release-0.1`; and,
-after the release, bring its notes to `main` through a pull request: copy the
-`## [0.1.1]` section and its link line into `CHANGELOG.md` there, and delete
-the fragments the release folded in from `main`'s `changelog.d/` (a
-cherry-picked fragment has the same file name on both branches), so the next
-minor does not list the fix a second time. Never merge `release-0.1` into
+after the release, copy the `## [0.1.1]` section and its link line into
+`CHANGELOG.md` on `main` through a pull request. Never merge `release-0.1` into
 `main`.
 
 `release-check.py check --on-branch` accepts `vX.Y.Z` on `main` as well as

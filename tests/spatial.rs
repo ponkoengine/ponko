@@ -85,6 +85,19 @@ fn rect_matches_brute_force() {
 }
 
 #[test]
+fn a_radius_or_rectangle_of_any_size_finds_everything_in_it() {
+    let g = grid(10.0, &points(20, 100.0, 5));
+    for radius in [1e8, 1e18, f32::MAX, f32::INFINITY] {
+        assert_eq!(g.count_in_radius(vec2(3.0, -4.0), radius), 20, "{radius}");
+    }
+    for far in [Vec2::splat(1e9), Vec2::MAX, Vec2::INFINITY] {
+        let mut n = 0;
+        g.for_each_in_rect(-far, far, |_| n += 1);
+        assert_eq!(n, 20, "{far}");
+    }
+}
+
+#[test]
 fn nearest_matches_brute_force_and_respects_accept() {
     let pts = points(2000, 300.0, 3);
     let g = grid(20.0, &pts);
@@ -213,7 +226,7 @@ fn rebuild_reads_transforms_from_the_world() {
 
 fn dummy_texture() -> Texture {
     let mut tex = None;
-    Game::new("t", 1, 1).run_headless(0, |ctx| tex = Some(ctx.gfx.create_texture(1, 1, &[255; 4])));
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| tex = Some(ctx.gfx.create_texture(1, 1, &[255; 4])));
     tex.unwrap()
 }
 
@@ -250,7 +263,7 @@ fn game_rebuilds_the_grid_every_tick_before_other_systems() {
         .sim_system(count_neighbors)
         .sim_system(drift)
         .spatial_grid(10.0)
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             for x in [0.0, 1.0, 2.0, 500.0, 501.0, 502.0] {
                 ctx.world.spawn((Transform2D::at(vec2(x, 0.0)), Neighbors(0)));
             }
@@ -260,9 +273,11 @@ fn game_rebuilds_the_grid_every_tick_before_other_systems() {
 
 #[test]
 fn without_spatial_grid_it_stays_empty() {
-    let mut world = Game::new("t", 1, 1).sim_system(count_neighbors).run_headless(1, |ctx| {
-        ctx.world.spawn((Transform2D::default(), Neighbors(99)));
-    });
+    let mut world = Game::new("t", 1, 1)
+        .sim_system(count_neighbors)
+        .run_headless_with(1, |ctx| {
+            ctx.world.spawn((Transform2D::default(), Neighbors(99)));
+        });
     assert!(world.query::<&Neighbors>().iter().all(|n| n.0 == 0));
 }
 
@@ -302,7 +317,7 @@ fn spatial_key_orders_nearby_cells_together() {
 
 #[test]
 fn built_in_grid_sorts_entities_by_cell() {
-    let mut world = Game::new("t", 1, 1).spatial_grid(10.0).run_headless(1, |ctx| {
+    let mut world = Game::new("t", 1, 1).spatial_grid(10.0).run_headless_with(1, |ctx| {
         for x in [900.0, -50.0, 300.0, 5.0, 610.0] {
             ctx.world.spawn((Transform2D::at(vec2(x, 0.0)),));
         }

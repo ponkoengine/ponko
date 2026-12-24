@@ -276,17 +276,17 @@ fn floor_rig_with(roughness: f32, game: bool) -> Option<(Rig, Vec3, Vec3)> {
     if !crate::render::render_test_support::needs(&rig.device, crate::render::GpuFeature::ScreenSpaceReflections) {
         return None;
     }
-    let mirror = MaterialDesc {
+    let mirror = literal!(MaterialDesc {
         color: Color::WHITE,
         roughness,
         metallic: 1.0,
         ..Default::default()
-    };
-    let glow = MaterialDesc {
+    });
+    let glow = literal!(MaterialDesc {
         color: Color::BLACK,
         emissive: Color::rgb(4.0, 0.0, 0.0),
         ..Default::default()
-    };
+    });
     let floor = rig.mesh(&MeshData::cube(1.0), mirror);
     let block = rig.mesh(&MeshData::cube(1.0), glow);
     rig.ctx.world.spawn((
@@ -517,11 +517,11 @@ fn small_and_odd_sizes_filter_reflections() {
         };
         let floor = rig.mesh(
             &MeshData::cube(1.0),
-            MaterialDesc {
+            literal!(MaterialDesc {
                 roughness: 0.6,
                 metallic: 1.0,
                 ..Default::default()
-            },
+            }),
         );
         rig.ctx.world.spawn((
             Transform3D {
@@ -556,11 +556,11 @@ fn reflection_filter_gpu_cost() {
     };
     let floor = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             roughness: 0.35,
             metallic: 1.0,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.world.spawn((
         Transform3D {
@@ -572,11 +572,11 @@ fn reflection_filter_gpu_cost() {
     ));
     let block = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::rgb(4.0, 0.0, 0.0),
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.world.spawn((
         Transform3D {
@@ -633,11 +633,11 @@ fn a_history_reset_drops_the_last_frames_image_from_the_reflections() {
     // A dark box far off to the side, to swap with the glowing one.
     let shade = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             roughness: 1.0,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx
         .world
@@ -765,11 +765,11 @@ fn screen_space_reflections_lose_a_box_hidden_behind_a_wall() {
     // point's ray to the box passes under it (y 0.4 at z 1.2).
     let wall = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             roughness: 1.0,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.world.spawn((
         Transform3D {
@@ -805,20 +805,20 @@ fn bars_over_a_floor(stage: &mut Stage, roughness: f32) -> (Vec3, Vec3) {
 fn bars(stage: &mut Stage, roughness: f32, mirror: bool) -> (Vec3, Vec3) {
     let floor = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             roughness,
             metallic: 1.0,
             ..Default::default()
-        },
+        }),
     );
     let glow = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::rgb(4.0, 0.0, 0.0),
             ..Default::default()
-        },
+        }),
     );
     let flip = if mirror {
         stage.block(floor, vec3(-10.0, -1.0, -10.0), vec3(10.0, 0.0, 10.0));
@@ -1093,11 +1093,11 @@ fn reflection_gpu_cost(
     };
     let floor = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             roughness: 0.35,
             metallic: 1.0,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.world.spawn((
         Transform3D {
@@ -1109,11 +1109,11 @@ fn reflection_gpu_cost(
     ));
     let block = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::rgb(4.0, 0.0, 0.0),
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.world.spawn((
         Transform3D {
@@ -1198,28 +1198,28 @@ fn transparent_reflection_gpu_cost_at_1080p() {
     };
     let water = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::rgba(0.6, 0.7, 0.8, 0.6),
             roughness: 0.05,
             blend: crate::render::Blend::Transparent,
             ..Default::default()
-        },
+        }),
     );
     let ground = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::rgb(0.2, 0.2, 0.2),
             roughness: 1.0,
             ..Default::default()
-        },
+        }),
     );
     let block = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::rgb(4.0, 0.0, 0.0),
             ..Default::default()
-        },
+        }),
     );
     for (mesh, position, scale) in [
         (water, vec3(0.0, -0.05, 0.0), vec3(40.0, 0.1, 40.0)),
@@ -1309,10 +1309,11 @@ fn the_coarse_depth_pass_gets_its_own_gpu_time() {
     };
     let floor = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             metallic: 1.0,
+            roughness: 0.1,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.world.spawn((
         Transform3D {
@@ -1444,20 +1445,20 @@ fn distant_box(near: f32, far: f32, distance: f32) -> Option<([f32; 3], [f32; 3]
     }
     let mirror = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             roughness: 0.0,
             metallic: 1.0,
             ..Default::default()
-        },
+        }),
     );
     let glow = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::rgb(4.0, 0.0, 0.0),
             ..Default::default()
-        },
+        }),
     );
     let s = distance / 150.0;
     stage.block(mirror, vec3(-300.0, -1.0, -300.0), vec3(300.0, 0.0, 30.0));
@@ -1602,20 +1603,20 @@ fn rails_over_a_mirror(stage: &mut Stage) -> Vec<(Vec3, Vec3)> {
 fn rails(stage: &mut Stage, mirror: bool) -> Vec<(Vec3, Vec3)> {
     let floor = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             roughness: 0.0,
             metallic: 1.0,
             ..Default::default()
-        },
+        }),
     );
     let glow = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::rgb(4.0, 0.0, 0.0),
             ..Default::default()
-        },
+        }),
     );
     if mirror {
         stage.block(floor, vec3(-100.0, -1.0, -100.0), vec3(100.0, 0.0, 10.0));
@@ -1816,11 +1817,11 @@ fn screen_pass_gpu_cost_at_1080p() {
     };
     let floor = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             roughness: 0.35,
             metallic: 1.0,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.world.spawn((
         Transform3D {
@@ -1832,11 +1833,11 @@ fn screen_pass_gpu_cost_at_1080p() {
     ));
     let block = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::rgb(4.0, 0.0, 0.0),
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.world.spawn((
         Transform3D {
@@ -1848,14 +1849,14 @@ fn screen_pass_gpu_cost_at_1080p() {
     let points: Vec<Vec3> = (0..400)
         .map(|i| vec3((i % 20) as f32 * 0.5 - 5.0, 0.3, -((i / 20) as f32) * 0.5 + 3.0))
         .collect();
-    let settings = ParticleSettings3D {
+    let settings = literal!(ParticleSettings3D {
         size: (1.5, 1.5),
         lifetime: (1000.0, 1000.0),
         gravity: Vec3::ZERO,
         softness: 1.0,
         max_particles: points.len(),
         ..Default::default()
-    };
+    });
     rig.ctx.world.spawn((
         Transform3D::default(),
         ParticleEmitter3D::at_points_for_test(settings, &points),
@@ -1989,14 +1990,14 @@ fn soft_particles_draw_with_temporal_antialiasing() {
         },
         Model::new(floor),
     ));
-    let settings = ParticleSettings3D {
+    let settings = literal!(ParticleSettings3D {
         size: (2.0, 2.0),
         lifetime: (1000.0, 1000.0),
         gravity: Vec3::ZERO,
         softness: 1.0,
         max_particles: 1,
         ..Default::default()
-    };
+    });
     rig.ctx.world.spawn((
         Transform3D::default(),
         ParticleEmitter3D::at_points_for_test(settings, &[vec3(0.0, 0.5, 0.0)]),
@@ -2480,7 +2481,7 @@ fn reflection_on_a_floor_drawn(tilt: Tilt, samples: u32, cutout: bool) -> Option
     };
     let floor = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             roughness: 0.0,
             metallic: 1.0,
@@ -2492,15 +2493,15 @@ fn reflection_on_a_floor_drawn(tilt: Tilt, samples: u32, cutout: bool) -> Option
                 crate::render::Blend::Opaque
             },
             ..Default::default()
-        },
+        }),
     );
     let glow = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::rgb(4.0, 0.0, 0.0),
             ..Default::default()
-        },
+        }),
     );
     // Turned about the top's center, so the top still passes through the
     // origin.
@@ -2681,29 +2682,29 @@ fn reflection_in_a_pane(pane: Pane) -> Option<(Image, f32, Vec2, Image, Stage)> 
     };
     let mirror = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::rgba(1.0, 1.0, 1.0, alpha),
             roughness: 0.0,
             metallic: 1.0,
             blend,
             ..Default::default()
-        },
+        }),
     );
     let ground = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::rgb(0.2, 0.2, 0.2),
             roughness: 1.0,
             ..Default::default()
-        },
+        }),
     );
     let glow = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::rgb(4.0, 0.0, 0.0),
             ..Default::default()
-        },
+        }),
     );
     stage.block(mirror, vec3(-10.0, -0.1, -10.0), vec3(10.0, 0.0, 10.0));
     stage.block(ground, vec3(-10.0, -1.5, -10.0), vec3(10.0, -1.0, 10.0));

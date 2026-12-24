@@ -3,25 +3,25 @@
 //! the byte messages of `ponko_net_messages_*` and never touch the wire, so
 //! the game keeps its own packet format.
 
-use ponko::net::Authority;
-use ponko::net::AuthorityCheck;
-use ponko::net::Interest;
-use ponko::net::InterestChange;
-use ponko::net::InterestChangeKind;
 use ponko::net::InterestConfig;
-use ponko::net::InterestEntity;
 use ponko::net::InterestTier;
-use ponko::net::InterestViewer;
-use ponko::net::LatestWins;
 use ponko::net::PeerId;
-use ponko::net::Pose;
 use ponko::net::SnapshotConfig;
-use ponko::net::SnapshotPush;
-use ponko::net::SnapshotState;
-use ponko::net::SnapshotStream;
-use ponko::net::UpdateStamp;
-use ponko::net::seq_diff;
-use ponko::net::seq_newer;
+use ponko::net::parts::Authority;
+use ponko::net::parts::AuthorityCheck;
+use ponko::net::parts::Interest;
+use ponko::net::parts::InterestChange;
+use ponko::net::parts::InterestChangeKind;
+use ponko::net::parts::InterestEntity;
+use ponko::net::parts::InterestViewer;
+use ponko::net::parts::LatestWins;
+use ponko::net::parts::Pose;
+use ponko::net::parts::SnapshotPush;
+use ponko::net::parts::SnapshotState;
+use ponko::net::parts::SnapshotStream;
+use ponko::net::parts::UpdateStamp;
+use ponko::net::parts::seq_diff;
+use ponko::net::parts::seq_newer;
 use ponko::{net::MAX_INTEREST_TIERS, prelude::Vec3};
 
 use crate::ctx::{collect, out};
@@ -56,6 +56,10 @@ unsafe fn slice<'a, T>(ptr: *const T, len: usize, what: &str) -> Result<&'a [T],
 /// assert!(ponko_ffi::ponko_seq_newer(0, 65535));
 /// assert!(!ponko_ffi::ponko_seq_newer(5, 5));
 /// ```
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_seq_newer(a: u16, b: u16) -> bool {
     seq_newer(a, b)
@@ -66,6 +70,10 @@ pub extern "C" fn ponko_seq_newer(a: u16, b: u16) -> bool {
 /// ```
 /// assert_eq!(ponko_ffi::ponko_seq_diff(1, 65535), 2);
 /// ```
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_seq_diff(a: u16, b: u16) -> i16 {
     seq_diff(a, b)
@@ -101,6 +109,10 @@ impl From<PonkoUpdateStamp> for UpdateStamp {
 /// let old = PonkoUpdateStamp { epoch: 0, seq: 900 };
 /// assert!(ponko_stamp_newer(PonkoUpdateStamp { epoch: 1, seq: 0 }, old));
 /// ```
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_stamp_newer(a: PonkoUpdateStamp, b: PonkoUpdateStamp) -> bool {
     UpdateStamp::from(a).newer_than(b.into())
@@ -156,6 +168,10 @@ pub enum PonkoAuthorityCheck {
 /// ```
 /// assert_eq!(ponko_ffi::ponko_authority_new(3).owner, 3);
 /// ```
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_authority_new(owner: u64) -> PonkoAuthority {
     PonkoAuthority { owner, epoch: 0 }
@@ -171,6 +187,10 @@ pub extern "C" fn ponko_authority_new(owner: u64) -> PonkoAuthority {
 /// ```
 /// # Safety
 /// `authority` and `out_epoch` live and writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_authority_handoff(
     authority: *mut PonkoAuthority,
@@ -199,6 +219,10 @@ pub unsafe extern "C" fn ponko_authority_handoff(
 /// ```
 /// # Safety
 /// `authority` and `out_changed` live and writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_authority_adopt(
     authority: *mut PonkoAuthority,
@@ -226,6 +250,10 @@ pub unsafe extern "C" fn ponko_authority_adopt(
 /// ```
 /// # Safety
 /// `authority` live; `out_check` writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_authority_check(
     authority: *const PonkoAuthority,
@@ -262,6 +290,10 @@ pub struct PonkoLatestWins(LatestWins<u64>);
 /// let f = ponko_ffi::ponko_latest_wins_new();
 /// unsafe { ponko_ffi::ponko_latest_wins_free(f) };
 /// ```
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_latest_wins_new() -> *mut PonkoLatestWins {
     Box::into_raw(Box::new(PonkoLatestWins(LatestWins::new())))
@@ -273,6 +305,10 @@ pub extern "C" fn ponko_latest_wins_new() -> *mut PonkoLatestWins {
 /// ```
 /// # Safety
 /// `filter` null or live, not used afterwards.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_latest_wins_free(filter: *mut PonkoLatestWins) {
     if !filter.is_null() {
@@ -304,6 +340,10 @@ fn filter<'a>(f: *mut PonkoLatestWins) -> Result<&'a mut LatestWins<u64>, Failur
 /// ```
 /// # Safety
 /// `filter` live; `out_accepted` writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_latest_wins_accept(
     f: *mut PonkoLatestWins,
@@ -324,6 +364,10 @@ pub unsafe extern "C" fn ponko_latest_wins_accept(
 /// ```
 /// # Safety
 /// `filter` live.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_latest_wins_forget(f: *mut PonkoLatestWins, key: u64) -> PonkoStatus {
     boundary(|| {
@@ -338,6 +382,10 @@ pub unsafe extern "C" fn ponko_latest_wins_forget(f: *mut PonkoLatestWins, key: 
 /// ```
 /// # Safety
 /// `filter` live.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_latest_wins_clear(f: *mut PonkoLatestWins) -> PonkoStatus {
     boundary(|| {
@@ -352,6 +400,10 @@ pub unsafe extern "C" fn ponko_latest_wins_clear(f: *mut PonkoLatestWins) -> Pon
 /// ```
 /// # Safety
 /// `filter` null or live.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_latest_wins_len(f: *const PonkoLatestWins) -> usize {
     // SAFETY: forwarded caller contract.
@@ -502,6 +554,10 @@ fn stream_mut<'a>(s: *mut PonkoSnapshotStream) -> Result<&'a mut SnapshotStream<
 /// ```
 /// # Safety
 /// `config` null or readable; `out_stream` writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_snapshot_stream_new(
     config: *const PonkoSnapshotConfig,
@@ -529,6 +585,10 @@ pub unsafe extern "C" fn ponko_snapshot_stream_new(
 /// ```
 /// # Safety
 /// `stream` null or live, not used afterwards.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_snapshot_stream_free(s: *mut PonkoSnapshotStream) {
     if !s.is_null() {
@@ -553,6 +613,10 @@ pub unsafe extern "C" fn ponko_snapshot_stream_free(s: *mut PonkoSnapshotStream)
 /// ```
 /// # Safety
 /// `stream` live; `pose` readable; `out_result` null or writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_snapshot_stream_push(
     s: *mut PonkoSnapshotStream,
@@ -597,6 +661,10 @@ pub unsafe extern "C" fn ponko_snapshot_stream_push(
 /// ```
 /// # Safety
 /// `stream` live; `out_pose` and `out_found` writable; `out_state` null or writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_snapshot_stream_sample(
     s: *const PonkoSnapshotStream,
@@ -631,6 +699,10 @@ pub unsafe extern "C" fn ponko_snapshot_stream_sample(
 /// ```
 /// # Safety
 /// `stream` live.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_snapshot_stream_set_delay(s: *mut PonkoSnapshotStream, delay: f64) -> PonkoStatus {
     boundary(|| {
@@ -650,6 +722,10 @@ pub unsafe extern "C" fn ponko_snapshot_stream_set_delay(s: *mut PonkoSnapshotSt
 /// ```
 /// # Safety
 /// `stream` live.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_snapshot_stream_clear(s: *mut PonkoSnapshotStream) -> PonkoStatus {
     boundary(|| {
@@ -664,6 +740,10 @@ pub unsafe extern "C" fn ponko_snapshot_stream_clear(s: *mut PonkoSnapshotStream
 /// ```
 /// # Safety
 /// `stream` live.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_snapshot_stream_reset(s: *mut PonkoSnapshotStream) -> PonkoStatus {
     boundary(|| {
@@ -678,6 +758,10 @@ pub unsafe extern "C" fn ponko_snapshot_stream_reset(s: *mut PonkoSnapshotStream
 /// ```
 /// # Safety
 /// `stream` null or live.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_snapshot_stream_len(s: *const PonkoSnapshotStream) -> usize {
     stream(s).map_or(0, |s| s.buffer().len())
@@ -690,6 +774,10 @@ pub unsafe extern "C" fn ponko_snapshot_stream_len(s: *const PonkoSnapshotStream
 /// ```
 /// # Safety
 /// `stream` live; `out_offset` and `out_known` writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_snapshot_stream_clock_offset(
     s: *const PonkoSnapshotStream,
@@ -871,6 +959,10 @@ fn interest_ref<'a>(i: *const PonkoInterest) -> Result<&'a PonkoInterest, Failur
 /// ```
 /// # Safety
 /// `config` null or readable; `out_interest` writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_interest_new(
     config: *const PonkoInterestConfig,
@@ -916,6 +1008,10 @@ pub unsafe extern "C" fn ponko_interest_new(
 /// ```
 /// # Safety
 /// `interest` null or live, not used afterwards.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_interest_free(i: *mut PonkoInterest) {
     if !i.is_null() {
@@ -943,6 +1039,10 @@ pub unsafe extern "C" fn ponko_interest_free(i: *mut PonkoInterest) {
 /// ```
 /// # Safety
 /// `interest` live; `viewers` and `entities` readable for their counts.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_interest_update(
     i: *mut PonkoInterest,
@@ -986,6 +1086,10 @@ pub unsafe extern "C" fn ponko_interest_update(
 /// # Safety
 /// `interest` live; `out_entries` writable for `capacity` entries (null if
 /// 0); `out_count` writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_interest_entries(
     i: *const PonkoInterest,
@@ -1021,6 +1125,10 @@ pub unsafe extern "C" fn ponko_interest_entries(
 /// # Safety
 /// `interest` live; `out_changes` writable for `capacity` changes (null if
 /// 0); `out_count` writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_interest_changes(
     i: *const PonkoInterest,
@@ -1055,6 +1163,10 @@ pub unsafe extern "C" fn ponko_interest_changes(
 /// ```
 /// # Safety
 /// `interest` live.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_interest_remove_peer(i: *mut PonkoInterest, peer: u64) -> PonkoStatus {
     boundary(|| {

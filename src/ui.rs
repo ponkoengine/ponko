@@ -55,7 +55,7 @@
 //!     }
 //! }
 //!
-//! Game::new("ui", 320, 240).sim_system(menu).run_headless(1, |ctx| {
+//! Game::new("ui", 320, 240).sim_system(menu).run_headless_with(1, |ctx| {
 //!     let click = ctx.audio.create(8000, &[0.0; 80]);
 //!     ctx.world.insert_resource(click);
 //!     let start = ctx.ui.add(ponko::ui::UiWidget::Button, ponko::ui::UiLayout::auto());
@@ -142,6 +142,8 @@ pub(crate) struct UiState {
     pub(crate) rich_layout: rich::RichLayout,
     /// The glyphs of the UI node drawn now, handed to it after drawing.
     pub(crate) glyphs: retained_draw::Glyphs,
+    /// What keys and buttons are called now.
+    pub(crate) names: std::sync::Arc<crate::input::binding_names::BindingNames>,
     /// The `Strings` revision the retained UI was last localized to.
     pub(crate) localized: u64,
     /// The retained UI allowed IME for its focused text input.
@@ -149,6 +151,8 @@ pub(crate) struct UiState {
     /// A click (and typed text) an input scenario asked for, applied by the
     /// retained UI's next frame.
     pub(crate) scripted: Option<retained_draw::ScriptedClick>,
+    /// The on-screen keyboard, while it is open.
+    pub(crate) keyboard: Option<Box<keyboard::Board>>,
     /// The on-screen touch controls' nodes.
     pub(crate) touch: touch::TouchControlsUi,
     /// World-space panels' input and drawing.
@@ -170,23 +174,45 @@ mod access_native;
 mod anim;
 mod build;
 mod chart;
+mod check;
 mod color_picker;
 #[cfg(all(test, feature = "3d"))]
 mod dense_alloc_tests;
+mod events;
+mod file;
+mod file_parts;
+mod file_rows;
+mod file_text;
+mod file_tools;
+mod file_tree;
+mod file_when;
+mod fly;
 mod group_fade;
+mod image;
 mod immediate;
+mod keyboard;
+mod layout;
+mod navigation;
 #[cfg(feature = "3d")]
 pub(crate) mod panel3d;
+mod pin;
 #[cfg(test)]
 mod pixel_snap_tests;
+mod player;
 mod retained;
 mod retained_draw;
 mod retained_ime;
 mod retained_layout;
 mod retained_locale;
 mod rich;
+mod rich_actions;
 mod same_frame;
+mod sounds;
+mod still;
 mod table;
+mod text_input;
+mod theme_file;
+mod toast;
 pub mod touch;
 mod widgets;
 mod widgets_draw;
@@ -199,11 +225,29 @@ pub use access_native::UiAccessAdapter;
 pub use anim::{UiDrawn, UiProperty, UiRepeat, UiScreenTransition, UiTimeline, UiTransition, UiTween, UiValue};
 pub use build::{UiBuilder, UiLayout, UiTheme};
 pub use chart::{UiChartKind, UiChartOptions};
+pub use check::{UiFlaw, UiFlawKind, UiLimits};
 pub use color_picker::{UiColorPickerOptions, UiColorPickerParts};
+pub use file::{UiFile, UiFileNames};
+pub use file_rows::UiRow;
+pub use file_tools::{UiFileNode, UiPose, UiShown, patched_text};
+pub use file_tree::UiVar;
+pub(crate) use file_tree::{UiFilesHome, load_ui_files};
+pub use file_when::UiDevice;
+pub use fly::fan;
+pub use image::UiImage;
 pub use immediate::{UiImmediate, UiImmediateFrame};
+pub use keyboard::OnscreenKeyboard;
+pub use layout::{UiAlign, UiCorners, UiPin, UiSpread};
+pub use navigation::{UiDirection, UiHeldInput, UiNavigation};
+pub(crate) use pin::follow_world;
+pub use pin::{BehindWalls, PinEach, PinOffset, UiWorldPin};
+pub(crate) use retained::UiUsed;
 pub use retained::{ScreenMode, Ui, UiEvent, UiId, UiInput, UiPaint, UiWidget};
+pub use sounds::UiSounds;
 pub use table::{UiColumn, UiSortDirection, UiTableOptions};
-pub use widgets::{UiAxis, binding_label};
+pub(crate) use theme_file::FORMAT as THEME_FORMAT;
+pub use toast::{ToastBuilder, ToastKind, ToastPlace};
+pub use widgets::UiAxis;
 pub use window::{UiWindowLayout, UiWindowOptions};
 
 /// Unstable: the [Taffy](https://docs.rs/taffy/0.15.1/taffy/) layout crate

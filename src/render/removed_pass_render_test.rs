@@ -12,8 +12,9 @@
 //! without a GPU.
 use super::compute_fragment_render_test::{frame, game_on, read_all, webgl2};
 use super::render_test_support::{Image, TestGpu, available, gpu, keep_image};
+use crate::d3::ScreenEffect;
 use crate::prelude::*;
-use crate::render::{ComputePass, GpuFeature, MaterialDesc, RenderTarget, ScreenEffect, TargetCamera, TargetEffect};
+use crate::render::{ComputePass, GpuFeature, MaterialDesc, RenderTarget, TargetCamera, TargetEffect};
 
 /// A scenario as two tests: on the fragment path and on the compute path.
 macro_rules! on_both_paths {
@@ -157,6 +158,7 @@ fn window_with(ctx: &mut Ctx, draw: impl FnOnce(&mut Ctx)) -> Image {
         seconds: 1.0 / 60.0,
         fixed_steps: 0,
         alpha: 0.0,
+        game: 1.0 / 60.0,
     });
     draw(ctx);
     // What the game's systems do after each frame's.
@@ -487,6 +489,7 @@ fn a_buffer_compute_pass_taken_off_stops_running_in_a_scene_with_nothing_else_3d
             seconds: 1.0 / 60.0,
             fixed_steps: 0,
             alpha: 0.0,
+            game: 1.0 / 60.0,
         });
         if let Some(answer) = ctx.gfx.readback(read) {
             values = Some(answer.expect("a buffer read works").to_vec());

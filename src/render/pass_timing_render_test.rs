@@ -50,6 +50,7 @@ fn frame(ctx: &mut Ctx) -> u64 {
         seconds: 1.0 / 60.0,
         fixed_steps: 0,
         alpha: 0.0,
+        game: 1.0 / 60.0,
     });
     assert_eq!(ctx.render_frame(), FrameStatus::Offscreen, "the frame was drawn");
     let renderer = ctx.gfx.renderer.as_ref().expect("an offscreen renderer");
@@ -229,7 +230,7 @@ fn the_gpu_timing_setting_alone_changes_which_frames_are_timed() {
 /// device once the device is lost; `None` while frames are timed.
 #[test]
 fn a_frame_without_gpu_time_says_why() {
-    use crate::perf::GpuUntimed;
+    use super::report::GpuUntimed;
     let Some(mut ctx) = timed_ctx() else {
         return;
     };
@@ -249,10 +250,8 @@ fn a_frame_without_gpu_time_says_why() {
     assert_eq!(ctx.perf.gpu_untimed(), None);
     // As the device-lost callback does when the driver resets.
     let renderer = ctx.gfx.renderer.as_ref().expect("an offscreen renderer");
-    renderer
-        .device_lost_flag()
-        .store(true, std::sync::atomic::Ordering::Release);
-    frame(&mut ctx);
+    renderer.loss().mark();
+    assert_eq!(ctx.render_frame(), FrameStatus::Skipped, "a lost GPU draws nothing");
     assert_eq!(ctx.perf.gpu_untimed(), Some(GpuUntimed::DeviceLost));
 }
 
@@ -324,7 +323,7 @@ fn allocations_per_frame_fall_as_gpu_timing_gets_rarer() {
         for _ in 0..8 {
             frame(ctx);
         }
-        let ((), allocations) = crate::three::lights::tests::count_allocations(|| {
+        let ((), allocations) = crate::three::test_alloc::count_allocations(|| {
             for _ in 0..FRAMES {
                 frame(ctx);
             }

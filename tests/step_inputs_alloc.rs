@@ -113,7 +113,7 @@ fn allocations(declared: bool) -> u64 {
         }
     })
     .add(Phase::SimLast, move |_: &mut Ctx| at_end.set(thread_allocs()))
-    .profile_headless(WARM_UP, TICKS, |ctx| {
+    .profile_headless_with(WARM_UP, TICKS, |ctx| {
         use ponko::d2;
         use ponko::d3;
         ctx.world.spawn((
@@ -149,6 +149,7 @@ fn allocations(declared: bool) -> u64 {
             let agent = NavAgent3D {
                 speed: 0.5,
                 destination: Some(vec3(8.0, 0.0, i as f32 - 2.0)),
+                avoidance: false,
                 ..Default::default()
             };
             ctx.world

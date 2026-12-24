@@ -1,7 +1,8 @@
 //! Frame profiling: rolling frame-time statistics, per-pass GPU times, an
 //! on-screen performance HUD, traces for Perfetto, and timed benchmark runs.
 //!
-//! Everything here is driven by the windowed game loop, once per frame, and
+//! Everything here is driven by the game loop, once per drawn frame (in a
+//! window, or without one with `PONKO_OFFSCREEN=1`), and
 //! allocates nothing per frame in steady state (a running trace or benchmark
 //! reserves its storage when it starts).
 //!
@@ -13,7 +14,8 @@
 //!   the meshes that drew the most triangles, and writes every mesh's counts
 //!   as CSV to `PONKO_BENCH_MESHES` if set. Frames are drawn offscreen, so
 //!   the display's refresh rate doesn't cap them; `PONKO_BENCH_PRESENT=1`
-//!   shows them in the window instead (where it can take them).
+//!   shows them in the window instead (where it can take them). With
+//!   `PONKO_OFFSCREEN=1` there is no window at all and the report says so.
 //! - `PONKO_BENCH_FRAMES=<path.csv>`: during a benchmark, also write every
 //!   measured frame as a CSV row (frame time, systems, render CPU and its
 //!   parts, GPU, uploads, shadow maps drawn): where a hitch is on a route
@@ -23,7 +25,8 @@
 //!   the time the frame took, so every run plays out the same way however
 //!   fast it draws: a camera or vehicle moving through a scene covers the
 //!   same path in the same number of frames. Frame times are still measured
-//!   from the real clock.
+//!   from the real clock. Without a window every frame is one tick, and this
+//!   sets how long a frame is for the systems that run once a frame.
 //! - `PONKO_TRACE=<path.json>`: after `PONKO_TRACE_SKIP` frames (default
 //!   240), record `PONKO_TRACE_FRAMES` frames (default 120) as a Chrome trace
 //!   (open it in <https://ui.perfetto.dev>).
@@ -34,25 +37,8 @@ use std::path::PathBuf;
 
 use crate::perf::SystemTiming;
 use crate::render::RenderStats;
-
-/// One GPU pass of a frame, from [`Perf::gpu_passes`](crate::perf::Perf::gpu_passes).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct GpuPass {
-    /// What the pass draws ("shadows 0", "opaque", "bloom", ...). Passes
-    /// with the same name in one frame are added together.
-    pub name: &'static str,
-    /// Its GPU time in milliseconds, smoothed over recent frames.
-    pub ms: f32,
-}
-
-/// A pass in one frame's raw GPU timeline.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct PassSpan {
-    pub name: &'static str,
-    /// Start, in ms after the frame's first timestamp.
-    pub start_ms: f32,
-    pub ms: f32,
-}
+pub use crate::render::report::GpuPass;
+pub(crate) use crate::render::report::PassSpan;
 
 /// Frame-time statistics over the last few seconds, from
 /// [`Perf::frame_stats`](crate::perf::Perf::frame_stats). All times in milliseconds;
@@ -202,8 +188,9 @@ impl Profiler {
                 .filter(|ms| ms.is_finite() && *ms > 0.0)
                 .map(|ms| ms / 1000.0);
             if let Some(step) = p.bench_step {
-                eprintln!(
-                    "ponko: benchmark: the clock advances {:.3} ms every frame",
+                ponko_base::say!(
+                    Info,
+                    "benchmark: the clock advances {:.3} ms every frame",
                     step * 1000.0
                 );
             }
@@ -216,6 +203,16 @@ impl Profiler {
             ));
         }
         p
+    }
+
+    /// The frames are drawn without a window: a benchmark's report says so.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn without_window(mut self) -> Self {
+        if let Some(bench) = &mut self.bench {
+            bench.offscreen = true;
+            ponko_base::say!(Info, "benchmark: measured offscreen, without a window");
+        }
+        self
     }
 
     /// A trace is being recorded (it shows every frame's GPU passes).
@@ -237,6 +234,12 @@ impl Profiler {
     /// The frame just recorded was a benchmark's last warm-up frame.
     pub fn warmup_ends_now(&self) -> bool {
         self.bench.as_ref().is_some_and(|b| b.warmup == self.frame)
+    }
+
+    /// Starts the statistics again, without the frames so far.
+    pub fn forget_frames(&mut self) {
+        self.ring.clear();
+        (self.next, self.since_refresh) = (0, REFRESH);
     }
 
     pub fn stats(&self) -> FrameStats {
@@ -332,7 +335,8 @@ impl Profiler {
             quit = true;
         }
         self.since_refresh += sample.frame_ms / 1000.0;
-        if self.since_refresh >= REFRESH || self.stats.frames == 0 {
+        // The first frame has no time yet: there is none before it.
+        if self.since_refresh >= REFRESH || self.stats.avg_ms <= 0.0 || quit {
             self.since_refresh = 0.0;
             self.refresh(systems, gpu_passes, not_timed, render);
         }
@@ -522,8 +526,9 @@ impl Drop for Trace {
 
 impl Trace {
     fn new(path: PathBuf, skip: u64, frames: usize) -> Self {
-        eprintln!(
-            "ponko: recording a {frames}-frame trace after frame {skip} into {}",
+        ponko_base::say!(
+            Info,
+            "recording a {frames}-frame trace after frame {skip} into {}",
             path.display()
         );
         Self {
@@ -668,11 +673,12 @@ impl Trace {
             None => std::fs::write(&self.path, doc.to_string()),
         };
         match written {
-            Ok(()) => eprintln!(
-                "ponko: trace written to {} (open it in https://ui.perfetto.dev)",
+            Ok(()) => ponko_base::say!(
+                Info,
+                "trace written to {} (open it in https://ui.perfetto.dev)",
                 self.path.display()
             ),
-            Err(e) => eprintln!("ponko: could not write the trace {}: {e}", self.path.display()),
+            Err(e) => ponko_base::say!(Warn, "could not write the trace {}: {e}", self.path.display()),
         }
         true
     }
@@ -696,6 +702,8 @@ struct Bench {
     rows: Vec<FrameRow>,
     /// Where every measured frame goes as CSV (`PONKO_BENCH_FRAMES`).
     frames_csv: Option<PathBuf>,
+    /// There is no window (`PONKO_OFFSCREEN`).
+    offscreen: bool,
 }
 
 /// One measured frame of a benchmark: where its time went and what the
@@ -747,7 +755,10 @@ const SLOWEST: usize = 10;
 
 impl Bench {
     fn new(warmup: u64, frames: usize, out: Option<PathBuf>) -> Self {
-        eprintln!("ponko: benchmark: {warmup} warm-up frames, then {frames} measured frames, vsync off");
+        ponko_base::say!(
+            Info,
+            "benchmark: {warmup} warm-up frames, then {frames} measured frames, vsync off"
+        );
         Self {
             warmup,
             frames,
@@ -759,6 +770,7 @@ impl Bench {
             gpu_frames: 0,
             rows: Vec::with_capacity(frames),
             frames_csv: None,
+            offscreen: false,
         }
     }
 
@@ -878,7 +890,16 @@ impl Bench {
         let mut passes = self.passes.clone();
         passes.sort_by(|a, b| b.1.total_cmp(&a.1));
         let mut report = String::new();
-        let _ = writeln!(report, "\n== ponko benchmark: {} frames ==", s.frames);
+        let _ = writeln!(
+            report,
+            "\n== ponko benchmark: {} frames{} ==",
+            s.frames,
+            if self.offscreen {
+                ", measured offscreen without a window"
+            } else {
+                ""
+            }
+        );
         let _ = writeln!(
             report,
             "fps {:.1}   frame avg {:.2} ms   p50 {:.2}   p95 {:.2}   p99 {:.2}   max {:.2}",
@@ -983,11 +1004,12 @@ impl Bench {
         if let Some(path) = &self.frames_csv
             && let Err(e) = std::fs::write(path, self.frames_csv())
         {
-            eprintln!("ponko: could not write the frames {}: {e}", path.display());
+            ponko_base::say!(Warn, "could not write the frames {}: {e}", path.display());
         }
         if let Some(path) = &self.out {
             let json = serde_json::json!({
                 "frames": s.frames,
+                "offscreen": self.offscreen,
                 "fps": s.fps,
                 "frame_ms": { "avg": s.avg_ms, "p50": s.p50_ms, "p95": s.p95_ms, "p99": s.p99_ms, "max": s.max_ms },
                 "cpu_ms": { "systems": s.systems_ms, "render": s.render_cpu_ms, "display_wait": s.display_wait_ms },
@@ -1028,7 +1050,7 @@ impl Bench {
                 })).collect::<Vec<_>>(),
             });
             if let Err(e) = std::fs::write(path, serde_json::to_string_pretty(&json).unwrap_or_default()) {
-                eprintln!("ponko: could not write {}: {e}", path.display());
+                ponko_base::say!(Warn, "could not write {}: {e}", path.display());
             }
         }
     }
@@ -1072,6 +1094,17 @@ mod tests {
         assert_eq!(step(&[("PONKO_BENCH", "100"), ("PONKO_BENCH_STEP", "0")]), None);
         assert_eq!(step(&[("PONKO_BENCH", "100"), ("PONKO_BENCH_STEP", "x")]), None);
         assert_eq!(step(&[("PONKO_BENCH_STEP", "20")]), None);
+    }
+
+    #[test]
+    fn a_game_that_just_started_has_frame_times() {
+        let mut p = settings(&[]);
+        for ms in [0.0, 4.0] {
+            p.record(sample(ms), &[], &[], &[], None, RenderStats::default());
+        }
+        let stats = p.stats();
+        assert_eq!((stats.frames, stats.max_ms), (2, 4.0));
+        assert!(stats.avg_ms > 0.0);
     }
 
     fn sample(ms: f32) -> FrameSample {
@@ -1258,10 +1291,10 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         crate::scope::disable();
-        let r = RenderStats {
+        let r = literal!(RenderStats {
             pipelines_built: 3,
             ..Default::default()
-        };
+        });
         let frame = FrameSample {
             start_ns,
             ..sample(5.0)
@@ -1302,10 +1335,10 @@ mod tests {
         let out = std::env::temp_dir().join(format!("ponko-bench-slowest-{}.json", std::process::id()));
         let mut b = Bench::new(0, 4, Some(out.clone()));
         let plain = RenderStats::default();
-        let built = RenderStats {
+        let built = literal!(RenderStats {
             pipelines_built: 2,
             ..Default::default()
-        };
+        });
         assert!(!b.record(1, &sample(5.0), &[], None, (&plain, 0.5, 0, (0, 0.0))));
         // Frame 2 builds pipelines; frame 3 starts 40 ms after it did.
         assert!(!b.record(2, &sample(6.0), &[], None, (&built, 0.5, 4, (0, 0.0))));

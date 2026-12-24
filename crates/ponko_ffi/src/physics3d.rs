@@ -5,8 +5,8 @@
 //! call here fails with an error naming it.
 #![cfg_attr(not(feature = "physics3d"), allow(unused_variables))]
 
+use crate::three::PonkoQuat;
 use crate::three::PonkoVec3;
-use crate::three::{PonkoQuat, PonkoTransform3D};
 use crate::types::PonkoEntity;
 use crate::{PonkoCtx, PonkoGame, PonkoStatus, PonkoWorld};
 
@@ -22,7 +22,7 @@ pub enum PonkoShape3DKind {
     PONKO_SHAPE3D_SPHERE,
     /// A box: uses `size` (full width, height, depth).
     PONKO_SHAPE3D_BOX,
-    /// An upright capsule: `height` between the centers of its ends, and `radius`.
+    /// An upright capsule, `height` tall from end to end, with `radius`.
     PONKO_SHAPE3D_CAPSULE,
     /// A convex hull, triangle mesh or heightfield: uses `mesh`.
     PONKO_SHAPE3D_MESH,
@@ -45,9 +45,11 @@ pub struct PonkoCollisionMesh {
     pub id: u64,
 }
 
-/// Which colliders touch which: a collider is in the groups of
-/// `memberships` (a bit each) and touches colliders whose memberships share
-/// a bit with its `filter`; both sides must agree.
+/// Which colliders touch which: the name of a layer
+/// (`ponko_collision_layer("wall")`), or groups by hand. By hand a collider is
+/// in the groups of `memberships` (a bit each) and touches colliders whose
+/// memberships share a bit with its `filter`; both sides must agree.
+/// `ponko_collision_groups_all()` is the layer `"default"`.
 /// ```
 /// let all = ponko_ffi::ponko_collision_groups_all();
 /// assert_eq!(all.filter, u32::MAX);
@@ -112,7 +114,7 @@ pub struct PonkoCollider3D {
     pub shape: u32,
     /// Sphere and capsule radius.
     pub radius: f32,
-    /// Capsule height between the centers of its ends.
+    /// Capsule height, from end to end.
     pub height: f32,
     /// Box width, height and depth; the scale of a scaled mesh.
     pub size: PonkoVec3,
@@ -146,180 +148,6 @@ pub struct PonkoVelocity3D {
     pub angular: PonkoVec3,
 }
 
-/// How one axis of a `PonkoJoint3D` may move.
-/// ```
-/// let _ = ponko_ffi::PonkoJointMotionKind::PONKO_JOINT_LIMITED;
-/// ```
-#[repr(C)]
-#[allow(non_camel_case_types)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PonkoJointMotionKind {
-    /// Moves freely.
-    PONKO_JOINT_FREE = 0,
-    /// Doesn't move.
-    PONKO_JOINT_LOCKED = 1,
-    /// Moves between `min` and `max` (meters, or radians for turning axes).
-    PONKO_JOINT_LIMITED = 2,
-}
-
-/// One axis of a joint (Rust `JointMotion3D`).
-/// ```
-/// let m = ponko_ffi::ponko_joint3d_fixed(0, 0).axes[0];
-/// assert_eq!(m.kind, ponko_ffi::PonkoJointMotionKind::PONKO_JOINT_LOCKED);
-/// ```
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PonkoJointMotion3D {
-    /// Free, locked or limited.
-    pub kind: PonkoJointMotionKind,
-    /// The lower limit, when limited.
-    pub min: f32,
-    /// The upper limit, when limited.
-    pub max: f32,
-}
-
-/// A motor on one axis of a joint (Rust `JointDrive3D`): a spring toward
-/// `target_position` (`stiffness`), and toward `target_velocity` (`damping`).
-/// ```
-/// assert!(!ponko_ffi::ponko_joint3d_fixed(0, 0).drives[0].enabled);
-/// ```
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PonkoJointDrive3D {
-    /// Whether this axis has a motor.
-    pub enabled: bool,
-    /// Where the spring pulls to (meters or radians).
-    pub target_position: f32,
-    /// The speed the motor aims for.
-    pub target_velocity: f32,
-    /// Spring strength toward the target position.
-    pub stiffness: f32,
-    /// Strength toward the target velocity.
-    pub damping: f32,
-    /// The most force (or torque) it uses; infinity for no cap.
-    pub max_force: f32,
-}
-
-/// The built-in `Joint3D` component: put it on its own entity (or either
-/// body's) to join two bodies. Axes and drives are in the order linear X,
-/// Y, Z, then angular X, Y, Z of the joint frame; local X is the hinge,
-/// slider and twist axis. Start from `ponko_joint3d_fixed`, `_spherical`,
-/// `_revolute`, `_prismatic` or `_generic`. Despawning it or either body
-/// removes the joint. Not a query column.
-/// ```
-/// let j = ponko_ffi::ponko_joint3d_revolute(1, 2);
-/// assert_eq!(j.axes[3].kind, ponko_ffi::PonkoJointMotionKind::PONKO_JOINT_FREE);
-/// ```
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PonkoJoint3D {
-    /// The first body's entity.
-    pub body_a: u64,
-    /// The second body's entity.
-    pub body_b: u64,
-    /// The joint's frame in body A's space.
-    pub frame_a: PonkoTransform3D,
-    /// The joint's frame in body B's space.
-    pub frame_b: PonkoTransform3D,
-    /// How each axis may move.
-    pub axes: [PonkoJointMotion3D; 6],
-    /// Motors, per axis.
-    pub drives: [PonkoJointDrive3D; 6],
-    /// Whether the two joined bodies still collide with each other. Default false.
-    pub contacts_enabled: bool,
-    /// A cone limit on swinging (angular Y and Z together), in radians;
-    /// negative for none (the default).
-    pub swing_cone: f32,
-}
-
-fn joint3d(a: u64, b: u64, locked: [bool; 6]) -> PonkoJoint3D {
-    let identity = PonkoTransform3D {
-        rotation: PonkoQuat {
-            x: 0.0,
-            y: 0.0,
-            z: 0.0,
-            w: 1.0,
-        },
-        position: PonkoVec3::default(),
-        scale: PonkoVec3 { x: 1.0, y: 1.0, z: 1.0 },
-        reserved: [0.0; 2],
-    };
-    PonkoJoint3D {
-        body_a: a,
-        body_b: b,
-        frame_a: identity,
-        frame_b: identity,
-        axes: locked.map(|l| PonkoJointMotion3D {
-            kind: if l {
-                PonkoJointMotionKind::PONKO_JOINT_LOCKED
-            } else {
-                PonkoJointMotionKind::PONKO_JOINT_FREE
-            },
-            min: 0.0,
-            max: 0.0,
-        }),
-        drives: [PonkoJointDrive3D {
-            enabled: false,
-            target_position: 0.0,
-            target_velocity: 0.0,
-            stiffness: 0.0,
-            damping: 0.0,
-            max_force: f32::INFINITY,
-        }; 6],
-        contacts_enabled: false,
-        swing_cone: -1.0,
-    }
-}
-
-/// A joint that leaves every axis free: set the axes yourself.
-/// ```
-/// assert_eq!(ponko_ffi::ponko_joint3d_generic(1, 2).swing_cone, -1.0);
-/// ```
-#[unsafe(no_mangle)]
-pub extern "C" fn ponko_joint3d_generic(body_a: u64, body_b: u64) -> PonkoJoint3D {
-    joint3d(body_a, body_b, [false; 6])
-}
-
-/// A joint that welds two bodies together.
-/// ```
-/// let j = ponko_ffi::ponko_joint3d_fixed(1, 2);
-/// assert_eq!(j.body_b, 2);
-/// ```
-#[unsafe(no_mangle)]
-pub extern "C" fn ponko_joint3d_fixed(body_a: u64, body_b: u64) -> PonkoJoint3D {
-    joint3d(body_a, body_b, [true; 6])
-}
-
-/// A ball joint: the frames stay together, turning freely (shoulders, ragdolls).
-/// ```
-/// let j = ponko_ffi::ponko_joint3d_spherical(1, 2);
-/// assert_eq!(j.axes[5].kind, ponko_ffi::PonkoJointMotionKind::PONKO_JOINT_FREE);
-/// ```
-#[unsafe(no_mangle)]
-pub extern "C" fn ponko_joint3d_spherical(body_a: u64, body_b: u64) -> PonkoJoint3D {
-    joint3d(body_a, body_b, [true, true, true, false, false, false])
-}
-
-/// A hinge turning about the frames' X axis (doors, wheels, elbows).
-/// ```
-/// let j = ponko_ffi::ponko_joint3d_revolute(1, 2);
-/// assert_eq!(j.axes[4].kind, ponko_ffi::PonkoJointMotionKind::PONKO_JOINT_LOCKED);
-/// ```
-#[unsafe(no_mangle)]
-pub extern "C" fn ponko_joint3d_revolute(body_a: u64, body_b: u64) -> PonkoJoint3D {
-    joint3d(body_a, body_b, [true, true, true, false, true, true])
-}
-
-/// A slider along the frames' X axis (pistons, drawers).
-/// ```
-/// let j = ponko_ffi::ponko_joint3d_prismatic(1, 2);
-/// assert_eq!(j.axes[0].kind, ponko_ffi::PonkoJointMotionKind::PONKO_JOINT_FREE);
-/// ```
-#[unsafe(no_mangle)]
-pub extern "C" fn ponko_joint3d_prismatic(body_a: u64, body_b: u64) -> PonkoJoint3D {
-    joint3d(body_a, body_b, [false, true, true, true, true, true])
-}
-
 /// The built-in `Character3D` component: a walking capsule whose
 /// `PonkoTransform3D` position is at its feet. Set `velocity` (x and z to
 /// walk, y to jump); read `grounded` after the step. Start from
@@ -347,18 +175,35 @@ pub struct PonkoCharacter3D {
     pub gravity_scale: f32,
     /// Which colliders it touches.
     pub groups: PonkoCollisionGroups,
-    /// Meters per second: yours to set; the step adds gravity.
+    /// Meters per second, relative to what it stands on: yours to set; the
+    /// step adds gravity.
     pub velocity: PonkoVec3,
     /// Stands on something, as of the last step.
     pub grounded: bool,
+    /// `ground` holds an entity.
+    pub on_ground: bool,
+    /// What it stands on, if `on_ground`.
+    pub ground: u64,
+    /// The direction the ground faces there, if `on_ground`.
+    pub ground_normal: PonkoVec3,
+    /// What the ground is made of there (`ponko_surface_name`), 0 if nobody
+    /// said.
+    pub ground_surface: u32,
+    /// How fast what it stands on takes it along.
+    pub ground_velocity: PonkoVec3,
+    /// It grew and there is no room: it keeps its size until there is.
+    pub cramped: bool,
+    /// It is inside something solid and may not get out by walking.
+    pub stuck: bool,
 }
 
-/// What a 3D ray or shape cast hit.
+/// What a 3D ray or shape cast hit. `ponko_ctx_surface3d` tells what it is
+/// made of there.
 /// ```
-/// assert_eq!(ponko_ffi::PonkoHit3D::default().distance, 0.0);
+/// assert_eq!(ponko_ffi::PonkoHit3D::default().triangle, ponko_ffi::PONKO_NO_TRIANGLE);
 /// ```
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PonkoHit3D {
     /// Whose collider.
     pub entity: PonkoEntity,
@@ -368,28 +213,42 @@ pub struct PonkoHit3D {
     pub normal: PonkoVec3,
     /// How far the ray or shape went.
     pub distance: f32,
+    /// The triangle of a mesh or a terrain that was hit, as long as the mesh
+    /// stays as it is; `PONKO_NO_TRIANGLE` for other shapes.
+    pub triangle: u32,
+    /// The hit zone of a character that was hit, for a filter with `shots`:
+    /// `ponko_ctx_hit_zone` names it. `PONKO_NO_ZONE` for everything else.
+    pub zone: u32,
 }
 
-/// Which colliders a 3D query sees. `ponko_query_filter3d()` sees every
-/// solid collider and no sensors.
-/// ```
-/// let f = ponko_ffi::ponko_query_filter3d();
-/// assert!(!f.exclude && !f.sensors);
-/// ```
-#[repr(C)]
+impl Default for PonkoHit3D {
+    fn default() -> Self {
+        Self {
+            entity: PonkoEntity::default(),
+            point: PonkoVec3::default(),
+            normal: PonkoVec3::default(),
+            distance: 0.0,
+            triangle: crate::PONKO_NO_TRIANGLE,
+            zone: crate::PONKO_NO_ZONE,
+        }
+    }
+}
+
+/// Which colliders a 3D query sees: a `PonkoQueryFilterEx`, read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PonkoQueryFilter3D {
-    /// Look through `exclude_entity`.
-    pub exclude: bool,
-    /// The entity to look through, when `exclude`.
-    pub exclude_entity: u64,
+pub(crate) struct QueryFilterArgs {
+    /// What it looks through.
+    pub exclude: crate::PonkoExcluded,
     /// The query touches colliders as a collider with these groups would.
     pub groups: PonkoCollisionGroups,
     /// Sees sensors as well.
     pub sensors: bool,
+    /// Meets characters with hit zones by those.
+    pub shots: bool,
 }
 
-/// In every group, touching every group (the default).
+/// In every group, touching every group: the layer `"default"`, where a
+/// collider is unless it says otherwise, and a query that sees all of them.
 /// ```
 /// assert_eq!(ponko_ffi::ponko_collision_groups_all().memberships, u32::MAX);
 /// ```
@@ -398,20 +257,6 @@ pub extern "C" fn ponko_collision_groups_all() -> PonkoCollisionGroups {
     PonkoCollisionGroups {
         memberships: u32::MAX,
         filter: u32::MAX,
-    }
-}
-
-/// The default query filter: every solid collider, no sensors.
-/// ```
-/// assert_eq!(ponko_ffi::ponko_query_filter3d().groups.filter, u32::MAX);
-/// ```
-#[unsafe(no_mangle)]
-pub extern "C" fn ponko_query_filter3d() -> PonkoQueryFilter3D {
-    PonkoQueryFilter3D {
-        exclude: false,
-        exclude_entity: 0,
-        groups: ponko_collision_groups_all(),
-        sensors: false,
     }
 }
 
@@ -477,7 +322,7 @@ pub extern "C" fn ponko_collider3d_box(size: PonkoVec3) -> PonkoCollider3D {
     }
 }
 
-/// An upright capsule collider: `height` between the centers of its ends.
+/// An upright capsule collider, `height` tall from end to end.
 /// ```
 /// assert_eq!(ponko_ffi::ponko_collider3d_capsule(1.2, 0.3).height, 1.2);
 /// ```
@@ -543,6 +388,13 @@ pub extern "C" fn ponko_character3d(height: f32, radius: f32) -> PonkoCharacter3
         groups: ponko_collision_groups_all(),
         velocity: PonkoVec3::default(),
         grounded: false,
+        on_ground: false,
+        ground: 0,
+        ground_normal: PonkoVec3::default(),
+        ground_surface: 0,
+        ground_velocity: PonkoVec3::default(),
+        cramped: false,
+        stuck: false,
     }
 }
 
@@ -734,25 +586,15 @@ pub unsafe extern "C" fn ponko_ctx_physics3d_free_mesh(
     unsafe { imp::free_mesh(ctx, mesh) }
 }
 
-/// The closest collider a ray hits within `max_distance`, as of the last
-/// physics step. `*out_found` says whether anything was hit; `*out_hit` is
-/// written only then.
+/// `ponko_ctx_cast_ray3d_ex`, its descriptor read.
 /// # Safety
-/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`); writable outputs.
-/// ```
-/// use ponko_ffi::*;
-/// let (mut found, mut hit) = (false, PonkoHit3D::default());
-/// let s = unsafe { ponko_ctx_cast_ray3d(std::ptr::null_mut(), Default::default(), Default::default(), 1.0, ponko_query_filter3d(), &mut found, &mut hit) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_ray3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_cast_ray3d(
+/// As `ponko_ctx_cast_ray3d_ex`.
+pub(crate) unsafe fn cast_ray3d(
     ctx: *mut crate::PonkoCtx,
     origin: PonkoVec3,
     direction: PonkoVec3,
     max_distance: f32,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_found: *mut bool,
     out_hit: *mut PonkoHit3D,
 ) -> PonkoStatus {
@@ -771,23 +613,16 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray3d(
     }
 }
 
-/// Every collider a ray hits within `max_distance`, nearest first. Writes
-/// up to `capacity` hits and sets `*out_count` to how many there are, so a
-/// too-small buffer can be grown and the call repeated.
+/// `ponko_ctx_cast_ray3d_all_ex`, its descriptor read.
 /// # Safety
-/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`); `out_hits` writable for `capacity`
-/// (may be null if 0); writable count.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_cast_ray3d_all(std::ptr::null_mut(), Default::default(), Default::default(), 1.0, ponko_ffi::ponko_query_filter3d(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_ray3d_all_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_cast_ray3d_all(
+/// As `ponko_ctx_cast_ray3d_all_ex`.
+#[allow(clippy::too_many_arguments)] // the C call's own
+pub(crate) unsafe fn cast_ray3d_all(
     ctx: *mut crate::PonkoCtx,
     origin: PonkoVec3,
     direction: PonkoVec3,
     max_distance: f32,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_hits: *mut PonkoHit3D,
     capacity: usize,
     out_count: *mut usize,
@@ -807,25 +642,17 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray3d_all(
     }
 }
 
-/// Sweeps a ball from `origin` towards `direction`: the first collider it
-/// touches within `max_distance`. Outputs as `ponko_ctx_cast_ray3d`.
+/// `ponko_ctx_cast_sphere3d_ex`, its descriptor read.
 /// # Safety
-/// As `ponko_ctx_cast_ray3d`.
-/// ```
-/// use ponko_ffi::*;
-/// let (mut found, mut hit) = (false, PonkoHit3D::default());
-/// let s = unsafe { ponko_ctx_cast_sphere3d(std::ptr::null_mut(), Default::default(), 0.5, Default::default(), 1.0, ponko_query_filter3d(), &mut found, &mut hit) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_sphere3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_cast_sphere3d(
+/// As `ponko_ctx_cast_sphere3d_ex`.
+#[allow(clippy::too_many_arguments)] // the C call's own
+pub(crate) unsafe fn cast_sphere3d(
     ctx: *mut crate::PonkoCtx,
     origin: PonkoVec3,
     radius: f32,
     direction: PonkoVec3,
     max_distance: f32,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_found: *mut bool,
     out_hit: *mut PonkoHit3D,
 ) -> PonkoStatus {
@@ -844,26 +671,18 @@ pub unsafe extern "C" fn ponko_ctx_cast_sphere3d(
     }
 }
 
-/// Sweeps an upright capsule centered on `origin` (`height` between the
-/// centers of its ends). Outputs as `ponko_ctx_cast_ray3d`.
+/// `ponko_ctx_cast_capsule3d_ex`, its descriptor read.
 /// # Safety
-/// As `ponko_ctx_cast_ray3d`.
-/// ```
-/// use ponko_ffi::*;
-/// let (mut found, mut hit) = (false, PonkoHit3D::default());
-/// let s = unsafe { ponko_ctx_cast_capsule3d(std::ptr::null_mut(), Default::default(), 1.0, 0.3, Default::default(), 1.0, ponko_query_filter3d(), &mut found, &mut hit) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_capsule3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_cast_capsule3d(
+/// As `ponko_ctx_cast_capsule3d_ex`.
+#[allow(clippy::too_many_arguments)] // the C call's own
+pub(crate) unsafe fn cast_capsule3d(
     ctx: *mut crate::PonkoCtx,
     origin: PonkoVec3,
     height: f32,
     radius: f32,
     direction: PonkoVec3,
     max_distance: f32,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_found: *mut bool,
     out_hit: *mut PonkoHit3D,
 ) -> PonkoStatus {
@@ -882,21 +701,14 @@ pub unsafe extern "C" fn ponko_ctx_cast_capsule3d(
     }
 }
 
-/// Entities whose collider overlaps the ball. Writes up to `capacity` and
-/// sets `*out_count` to how many there are in total.
+/// `ponko_ctx_overlap_sphere3d_ex`, its descriptor read.
 /// # Safety
-/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`); `out_entities` writable for
-/// `capacity` (may be null if 0); writable count.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_overlap_sphere3d(std::ptr::null_mut(), Default::default(), 1.0, ponko_ffi::ponko_query_filter3d(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_sphere3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_overlap_sphere3d(
+/// As `ponko_ctx_overlap_sphere3d_ex`.
+pub(crate) unsafe fn overlap_sphere3d(
     ctx: *mut crate::PonkoCtx,
     center: PonkoVec3,
     radius: f32,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_entities: *mut PonkoEntity,
     capacity: usize,
     out_count: *mut usize,
@@ -915,21 +727,16 @@ pub unsafe extern "C" fn ponko_ctx_overlap_sphere3d(
     }
 }
 
-/// Like `ponko_ctx_overlap_sphere3d`, for a box of `size` turned by `rotation`.
+/// `ponko_ctx_overlap_box3d_ex`, its descriptor read.
 /// # Safety
-/// As `ponko_ctx_overlap_sphere3d`.
-/// ```
-/// let q = ponko_ffi::ponko_quat_identity();
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_overlap_box3d(std::ptr::null_mut(), Default::default(), Default::default(), q, ponko_ffi::ponko_query_filter3d(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_box3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_overlap_box3d(
+/// As `ponko_ctx_overlap_box3d_ex`.
+#[allow(clippy::too_many_arguments)] // the C call's own
+pub(crate) unsafe fn overlap_box3d(
     ctx: *mut crate::PonkoCtx,
     center: PonkoVec3,
     size: PonkoVec3,
     rotation: PonkoQuat,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_entities: *mut PonkoEntity,
     capacity: usize,
     out_count: *mut usize,
@@ -948,20 +755,16 @@ pub unsafe extern "C" fn ponko_ctx_overlap_box3d(
     }
 }
 
-/// Like `ponko_ctx_overlap_sphere3d`, for an upright capsule.
+/// `ponko_ctx_overlap_capsule3d_ex`, its descriptor read.
 /// # Safety
-/// As `ponko_ctx_overlap_sphere3d`.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_overlap_capsule3d(std::ptr::null_mut(), Default::default(), 1.0, 0.3, ponko_ffi::ponko_query_filter3d(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_capsule3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_overlap_capsule3d(
+/// As `ponko_ctx_overlap_capsule3d_ex`.
+#[allow(clippy::too_many_arguments)] // the C call's own
+pub(crate) unsafe fn overlap_capsule3d(
     ctx: *mut crate::PonkoCtx,
     center: PonkoVec3,
     height: f32,
     radius: f32,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_entities: *mut PonkoEntity,
     capacity: usize,
     out_count: *mut usize,
@@ -980,8 +783,10 @@ pub unsafe extern "C" fn ponko_ctx_overlap_capsule3d(
     }
 }
 
-/// Pushes a dynamic 3D body once (kg × m/s). `PONKO_NOT_FOUND` if
-/// `entity` isn't a 3D body (yet: bodies join at the next physics step).
+/// Pushes a dynamic 3D body once (kg × m/s). A velocity written in the same
+/// tick, before or after, is added to it. `PONKO_NOT_FOUND` if nothing was
+/// pushed: `entity` isn't a 3D body (yet: bodies join at the next physics
+/// step), or is a character or a fixed or kinematic body.
 /// # Safety
 /// Live ctx, outside query callbacks.
 /// ```
@@ -1037,12 +842,9 @@ mod imp {
     use ponko::__ffi;
     use ponko::d3::Character as Character3D;
     use ponko::d3::Collider as Collider3D;
-    use ponko::d3::CollisionGroups;
     use ponko::d3::CollisionMesh;
     use ponko::d3::Hit as Hit3D;
     use ponko::d3::Joint as Joint3D;
-    use ponko::d3::JointDrive as JointDrive3D;
-    use ponko::d3::JointMotion as JointMotion3D;
     use ponko::d3::QueryFilter as QueryFilter3D;
     use ponko::d3::RigidBody as RigidBody3D;
     use ponko::d3::Shape as Shape3D;
@@ -1051,6 +853,7 @@ mod imp {
     use ponko_ecs::Entity;
 
     use super::*;
+    use crate::collision_layers::{layer_from_c, layer_to_c, seen_from_c};
     use crate::ctx::{collect, ctx_access, out, physics3d_read};
     use crate::game::{build, ok};
     use crate::types::to_c;
@@ -1080,15 +883,6 @@ mod imp {
     fn finite(v: PonkoVec3, what: &'static str) -> Result<Vec3, Failure> {
         let v: Vec3 = to_c(v);
         if v.is_finite() { Ok(v) } else { Err(invalid(what)) }
-    }
-    fn groups(g: PonkoCollisionGroups) -> CollisionGroups {
-        CollisionGroups::new(g.memberships, g.filter)
-    }
-    fn groups_to_c(g: CollisionGroups) -> PonkoCollisionGroups {
-        PonkoCollisionGroups {
-            memberships: g.memberships,
-            filter: g.filter,
-        }
     }
     fn kind_from_c(kind: u32) -> Result<BodyKind, Failure> {
         Ok(match kind {
@@ -1165,7 +959,7 @@ mod imp {
                 .friction(non_negative(c.friction, AMOUNT)?)
                 .restitution(non_negative(c.restitution, AMOUNT)?)
                 .offset(finite(c.offset, "collider offset must be finite")?)
-                .groups(groups(c.groups)))
+                .layer(layer_from_c(c.groups)))
             .map(|b| if c.sensor { b.sensor() } else { b })
         }
         fn to_c(&self) -> PonkoCollider3D {
@@ -1183,7 +977,7 @@ mod imp {
                 restitution: self.restitution,
                 sensor: self.sensor,
                 offset: to_c(self.offset),
-                groups: groups_to_c(self.groups),
+                groups: layer_to_c(self.layer),
                 ..base
             }
         }
@@ -1203,9 +997,16 @@ mod imp {
                 return Err(invalid("gravity scale must be finite"));
             }
             ch.gravity_scale = c.gravity_scale;
-            ch.groups = groups(c.groups);
+            ch.layer = layer_from_c(c.groups);
             ch.velocity = finite(c.velocity, "character velocity must be finite")?;
             ch.grounded = c.grounded;
+            ch.ground = c.on_ground.then(|| ponko::d3::Ground {
+                entity: Entity::from_bits(c.ground),
+                normal: Vec3::new(c.ground_normal.x, c.ground_normal.y, c.ground_normal.z),
+                surface: ponko::collision::SurfaceId::from_raw(c.ground_surface),
+            });
+            (ch.cramped, ch.stuck) = (c.cramped, c.stuck);
+            ch.ground_velocity = finite(c.ground_velocity, "character velocity must be finite")?;
             Ok(ch)
         }
         fn to_c(&self) -> PonkoCharacter3D {
@@ -1217,89 +1018,17 @@ mod imp {
                 snap_distance: self.snap_distance,
                 push_mass: self.push_mass,
                 gravity_scale: self.gravity_scale,
-                groups: groups_to_c(self.groups),
+                groups: layer_to_c(self.layer),
                 velocity: to_c(self.velocity),
                 grounded: self.grounded,
+                on_ground: self.ground.is_some(),
+                ground: self.ground.map_or(0, |g| g.entity.to_bits()),
+                ground_normal: to_c(self.ground.map_or(Vec3::ZERO, |g| g.normal)),
+                ground_surface: self.ground.map_or(0, |g| g.surface.to_raw()),
+                ground_velocity: to_c(self.ground_velocity),
+                cramped: self.cramped,
+                stuck: self.stuck,
             }
-        }
-    }
-
-    impl CMirror for Joint3D {
-        type C = PonkoJoint3D;
-        fn from_c(c: &PonkoJoint3D) -> Result<Self, Failure> {
-            let mut j = Joint3D::generic(Entity::from_bits(c.body_a), Entity::from_bits(c.body_b));
-            j.frame_a = crate::three::transform_from_c(c.frame_a);
-            j.frame_b = crate::three::transform_from_c(c.frame_b);
-            for i in 0..6 {
-                let m = c.axes[i];
-                j.axes[i] = match m.kind {
-                    PonkoJointMotionKind::PONKO_JOINT_FREE => JointMotion3D::Free,
-                    PonkoJointMotionKind::PONKO_JOINT_LOCKED => JointMotion3D::Locked,
-                    PonkoJointMotionKind::PONKO_JOINT_LIMITED => {
-                        if !(m.min.is_finite() && m.max.is_finite() && m.min <= m.max) {
-                            return Err(invalid("joint limits must be finite, min <= max"));
-                        }
-                        JointMotion3D::Limited(m.min, m.max)
-                    }
-                };
-                let d = c.drives[i];
-                j.drives[i] = if d.enabled {
-                    const DRIVE: &str = "joint drive strengths must not be negative";
-                    Some(JointDrive3D {
-                        target_position: d.target_position,
-                        target_velocity: d.target_velocity,
-                        stiffness: non_negative(d.stiffness, DRIVE)?,
-                        damping: non_negative(d.damping, DRIVE)?,
-                        max_force: if d.max_force >= 0.0 {
-                            d.max_force
-                        } else {
-                            return Err(invalid(DRIVE));
-                        },
-                    })
-                } else {
-                    None
-                };
-            }
-            j.contacts_enabled = c.contacts_enabled;
-            j.swing_cone = (c.swing_cone >= 0.0).then_some(c.swing_cone);
-            Ok(j)
-        }
-        fn to_c(&self) -> PonkoJoint3D {
-            let mut c = ponko_joint3d_generic(self.body_a.to_bits(), self.body_b.to_bits());
-            c.frame_a = crate::three::transform_to_c(self.frame_a);
-            c.frame_b = crate::three::transform_to_c(self.frame_b);
-            for i in 0..6 {
-                c.axes[i] = match self.axes[i] {
-                    JointMotion3D::Free => PonkoJointMotion3D {
-                        kind: PonkoJointMotionKind::PONKO_JOINT_FREE,
-                        min: 0.0,
-                        max: 0.0,
-                    },
-                    JointMotion3D::Locked => PonkoJointMotion3D {
-                        kind: PonkoJointMotionKind::PONKO_JOINT_LOCKED,
-                        min: 0.0,
-                        max: 0.0,
-                    },
-                    JointMotion3D::Limited(min, max) => PonkoJointMotion3D {
-                        kind: PonkoJointMotionKind::PONKO_JOINT_LIMITED,
-                        min,
-                        max,
-                    },
-                };
-                if let Some(d) = self.drives[i] {
-                    c.drives[i] = PonkoJointDrive3D {
-                        enabled: true,
-                        target_position: d.target_position,
-                        target_velocity: d.target_velocity,
-                        stiffness: d.stiffness,
-                        damping: d.damping,
-                        max_force: d.max_force,
-                    };
-                }
-            }
-            c.contacts_enabled = self.contacts_enabled;
-            c.swing_cone = self.swing_cone.unwrap_or(-1.0);
-            c
         }
     }
 
@@ -1477,11 +1206,10 @@ mod imp {
         })
     }
 
-    fn filter_from_c(f: PonkoQueryFilter3D) -> QueryFilter3D {
-        let mut q = QueryFilter3D::default().groups(groups(f.groups));
-        if f.exclude {
-            q = q.exclude(Entity::from_bits(f.exclude_entity));
-        }
+    fn filter_from_c(f: QueryFilterArgs) -> QueryFilter3D {
+        let mut q = QueryFilter3D::default().layers(seen_from_c(f.groups));
+        q.exclude = f.exclude.to_engine();
+        q.shots = f.shots;
         if f.sensors {
             q = q.with_sensors();
         }
@@ -1494,6 +1222,8 @@ mod imp {
             point: to_c(h.point),
             normal: to_c(h.normal),
             distance: h.distance,
+            triangle: h.triangle.unwrap_or(crate::PONKO_NO_TRIANGLE),
+            zone: h.zone.unwrap_or(crate::PONKO_NO_ZONE),
         }
     }
 
@@ -1510,7 +1240,7 @@ mod imp {
         origin: PonkoVec3,
         direction: PonkoVec3,
         max_distance: f32,
-        filter: PonkoQueryFilter3D,
+        filter: QueryFilterArgs,
         out_found: *mut bool,
         out_hit: *mut PonkoHit3D,
     ) -> PonkoStatus {
@@ -1552,7 +1282,7 @@ mod imp {
         origin: PonkoVec3,
         direction: PonkoVec3,
         max_distance: f32,
-        filter: PonkoQueryFilter3D,
+        filter: QueryFilterArgs,
         out_hits: *mut PonkoHit3D,
         capacity: usize,
         out_count: *mut usize,
@@ -1587,7 +1317,7 @@ mod imp {
         ctx: *mut PonkoCtx,
         shape: Overlap,
         center: PonkoVec3,
-        filter: PonkoQueryFilter3D,
+        filter: QueryFilterArgs,
         out_entities: *mut PonkoEntity,
         capacity: usize,
         out_count: *mut usize,
@@ -1730,7 +1460,7 @@ mod imp {
         _: PonkoVec3,
         _: PonkoVec3,
         _: f32,
-        _: PonkoQueryFilter3D,
+        _: QueryFilterArgs,
         _: *mut bool,
         _: *mut PonkoHit3D,
     ) -> PonkoStatus {
@@ -1742,7 +1472,7 @@ mod imp {
         _: PonkoVec3,
         _: PonkoVec3,
         _: f32,
-        _: PonkoQueryFilter3D,
+        _: QueryFilterArgs,
         _: *mut PonkoHit3D,
         _: usize,
         _: *mut usize,
@@ -1753,7 +1483,7 @@ mod imp {
         _: *mut PonkoCtx,
         _: Overlap,
         _: PonkoVec3,
-        _: PonkoQueryFilter3D,
+        _: QueryFilterArgs,
         _: *mut PonkoEntity,
         _: usize,
         _: *mut usize,

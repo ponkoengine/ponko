@@ -2,11 +2,11 @@
 //!
 //! Three layers, each a [`Plugin`] and testable on its own:
 //!
-//! 1. [`PlayerInput`]: `read_input` (frame system) turns keys and gamepad
-//!    into an [`Intent`].
+//! 1. [`PlayerInput`]: the named actions with their keys, gamepad buttons and
+//!    on-screen controls.
 //! 2. [`Rules`]: `rules` (sim system) is the whole game: it reads only the
-//!    `Intent` and the world, so a test can replace step 1 with a script and
-//!    get the same result on every run.
+//!    actions and the world, so a test that presses the same keys gets the
+//!    same result on every run.
 //! 3. [`Drawing`]: entities with a `Sprite` are drawn by the engine's
 //!    built-in `draw_sprites`; `hud` adds the text. Neither changes the game.
 //!
@@ -18,9 +18,9 @@
 //! `Playing` → `Result` → `Playing` again (or back to `Title`), and
 //! `Title` ⇄ `Settings`. Only `rules` asks for a new screen; entering
 //! `Playing` starts a round and entering `Title` clears the field. The best time and
-//! most coins are kept in a small [`Progress`] file, and the player's choices
-//! (UI scale, volume, rebound controls, language) in a [`settings::Settings`]
-//! file; both survive a missing or damaged file.
+//! most coins are kept in a small [`Progress`] file, and the engine keeps the
+//! player's choices (volume, language, text size, controls) in files of its
+//! own; both survive a missing or damaged file.
 //!
 //! The arena is fitted into the window's safe area (letterboxed), and the
 //! text is placed in it, every frame: a phone upright or turned, with a
@@ -29,8 +29,8 @@
 //!
 //! Every text the player reads comes from the string tables in
 //! `assets/coin_dash/lang` (English and Arabic, see [`LANGUAGES`]), through
-//! the engine's `ponko::locale`: the settings screen's labels hold keys and
-//! follow the language by themselves, and `hud` reads [`Strings`] as it draws.
+//! the engine's `ponko::locale`: the settings screen looks its words up there
+//! by itself, and `hud` reads [`Strings`] as it draws.
 
 // The test file includes this module but needs only part of it.
 #![allow(dead_code)]
@@ -44,15 +44,15 @@ pub mod smoke;
 #[path = "../common/fit2d.rs"]
 pub mod fit2d;
 
+use ponko::audio::AudioEffects;
 #[allow(unused_imports)]
 use ponko::d2::{Sprite, Transform};
 use ponko::locale::{Arg, Strings};
 use ponko::prelude::*;
 use ponko::state::State;
 use ponko::storage::Storage;
-use ponko::ui::{UiTheme, UiTransition};
+use ponko::ui::{ScreenMode, UiSounds, UiTransition};
 use serde::{Deserialize, Serialize};
-use settings::Settings;
 
 /// Size of the playfield, in world units (the window starts the same size;
 /// another window shows it whole, as large as fits).
@@ -95,12 +95,9 @@ pub struct Sounds {
     select: Sound,
 }
 
-/// The music while it plays: its volume follows the settings.
-#[derive(Clone, Copy)]
-pub struct Music(Playing);
-
-/// The music's share of the volume setting.
-const MUSIC_VOLUME: f32 = 0.4;
+/// How loud the sounds, the menus and the music are to each other. The player's
+/// own volumes go on top of it.
+const MIX: [(&str, f32); 3] = [("sfx", 0.8), ("menu", 0.8), ("music", 0.32)];
 
 /// Which screen the game is on: the game's state, so tests and tools can
 /// read it ([`screen`]).
@@ -108,7 +105,7 @@ const MUSIC_VOLUME: f32 = 0.4;
 pub enum Screen {
     /// The menu shown at startup: best results, "press Enter".
     Title,
-    /// UI scale, volume and controls, drawn by the retained UI in `settings`.
+    /// The engine's options page, opened by `settings`.
     Settings,
     /// A round is running.
     Playing,
@@ -136,31 +133,9 @@ pub struct Round {
     pub new_best: bool,
 }
 
-/// What the player asked for since the last simulation tick. The sim reads
-/// this, never the keyboard, so a test can write it directly.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct Intent {
-    /// Movement, each axis in `-1..=1`; y is positive down.
-    pub direction: Vec2,
-    // The buttons are latched until the sim takes them, so a tap between two
-    // ticks (a frame with no tick) is not lost.
-    /// Start, resume, play again.
-    pub confirm: bool,
-    /// Start a new round right now.
-    pub restart: bool,
-    /// Pause or resume; on the title screen, quit.
-    pub pause: bool,
-    /// Back to the title screen; on the title screen, quit.
-    pub back: bool,
-    /// Open the settings from the title screen.
-    pub settings: bool,
-    /// Leave the settings (its Back button or the Escape key).
-    pub close_settings: bool,
-}
-
 // ANCHOR: controls
 actions! {
-    /// The action names from [`bindings`], resolved once at startup. Queries by
+    /// The action names from [`settings::bindings`], resolved once at startup. Queries by
     /// `ActionId` are an array index, and a name that `bindings` doesn't define
     /// is logged once when resolved instead of silently reading false forever.
     pub struct Act {
@@ -179,7 +154,7 @@ actions! {
 pub const SEED: u64 = 2024;
 
 /// The string tables, English (the reference) first. Arabic needs the
-/// engine's `text-shaping` feature to be shown, see `settings::languages`.
+/// engine's `text-shaping` feature: the settings don't offer it without.
 pub const LANGUAGES: [&str; 2] = ["coin_dash/lang/en.json", "coin_dash/lang/ar.json"];
 
 /// The game's string tables, loaded by [`SettingsScreen`]'s setup.
@@ -187,18 +162,21 @@ pub fn strings(world: &World) -> &Strings {
     world.resource::<Strings>()
 }
 
-/// The name of the game's folder in the player's data folder, where
-/// `ctx.storage` keeps [`PROGRESS_FILE`] and the settings.
-pub const APP_ID: &str = "coin-dash";
+/// The pause menu: its texts, its buttons and where they are. [`rules`] asks
+/// what the player did in it.
+pub const PAUSE_MENU: &str = "coin_dash/ui/pause.json";
+
+/// Title, window, the id of the saves folder and what `ponko package` ships are
+/// in `assets/coin_dash/project.json`.
+fn project() -> Game {
+    Game::from_project(ponko::project!("assets/coin_dash/project.json"))
+}
 
 /// The game without a window, ready for `run` or `run_headless`: the
 /// [`CoinDash`] plugin with progress and settings in the player's data
 /// folder (`PONKO_DATA_DIR` moves it, handy for tests and smoke runs).
 pub fn build() -> Game {
-    Game::new("Coin Dash", ARENA.x as u32, ARENA.y as u32)
-        .seed(SEED)
-        .app_id(APP_ID)
-        .plugin(CoinDash)
+    project().seed(SEED).plugin(CoinDash)
 }
 
 // ANCHOR: plugins
@@ -217,35 +195,39 @@ impl Plugin for CoinDash {
     }
 }
 
-/// Layer 1: keys and gamepad to an [`Intent`], once per rendered frame.
+/// Layer 1: the controls. The rules read them by name, see [`rules`].
 pub struct PlayerInput;
 
 impl Plugin for PlayerInput {
     fn build(&self, game: Game) -> Game {
-        game.add(Phase::Frame, read_input)
+        game.add(Phase::Frame, show_hints)
     }
     fn setup(&self, ctx: &mut Ctx) {
-        // The default controls; the ids stay valid when the settings (or a
-        // rebinding) replace them.
-        ctx.input.set_actions(bindings());
+        // The controls as they come. The player's own are laid over them, and
+        // the ids stay valid.
+        ctx.input.set_actions(settings::bindings());
         ctx.world.insert_resource(Act::resolve(ctx));
-        ctx.world.insert_resource(Intent::default());
         ctx.world.insert_resource(Hints::default());
+        show_hints(ctx);
         ctx.input.set_touch_controls(touch_controls());
     }
 }
 
 /// Which hints the screens show: taps and the on-screen buttons while the
-/// on-screen controls are up, else keys. Kept by `read_input`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+/// on-screen controls are up, else the player's keys. Kept by [`show_hints`].
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Hints {
     pub touch: bool,
+    pub confirm: String,
+    pub settings: String,
+    pub pause: String,
+    pub back: String,
 }
 
 // ANCHOR: touch
 /// The on-screen controls, shown on touch screens only: a stick to move,
 /// pause in the corner while a round is on, settings on the title. A tap
-/// anywhere else confirms (see [`settings::bindings_for`]).
+/// anywhere else confirms (see [`settings::bindings`]).
 pub fn touch_controls() -> ponko::ui::touch::TouchControls {
     ponko::ui::touch::TouchControls::new()
         .stick("move")
@@ -254,35 +236,26 @@ pub fn touch_controls() -> ponko::ui::touch::TouchControls {
 }
 // ANCHOR_END: touch
 
-/// The player's choices (UI scale, volume, controls): loaded at startup,
-/// changed on the settings screen.
+// ANCHOR: settings
+/// The player's choices, which the engine keeps and has a screen for. The game
+/// has none of its own: `()`.
 pub struct SettingsScreen;
 
 impl Plugin for SettingsScreen {
     fn build(&self, game: Game) -> Game {
-        game.add(Phase::Frame, settings::settings_ui)
+        game.player_settings::<()>()
     }
     fn setup(&self, ctx: &mut Ctx) {
         for table in LANGUAGES {
             ctx.assets.load_strings(&mut ctx.world, table);
         }
-        let (loaded, load) = Settings::load(&mut ctx.storage);
-        ctx.input.set_actions(settings::bindings_for(&loaded.controls));
-        ctx.ui.set_scale(loaded.ui_scale);
-        // The settings screen's controls ease between their states.
-        ctx.ui.set_theme(UiTheme {
-            transition: UiTransition::new(0.12),
-            press_scale: 0.97,
-            ..*ctx.ui.theme()
-        });
-        settings::apply_language(&mut ctx.world, &loaded);
-        ctx.world.insert_resource(loaded);
-        ctx.world.insert_resource(settings::SettingsFile {
-            load,
-            save_failed: false,
-        });
+        for (bus, volume) in MIX {
+            let bus = ctx.audio.bus(bus);
+            ctx.audio.set_bus_volume(bus, volume);
+        }
     }
 }
+// ANCHOR_END: settings
 
 /// Layer 2: the rules, on the fixed tick, the screens and the resources
 /// they own. The game starts on the title screen with the progress loaded
@@ -293,7 +266,9 @@ impl Plugin for Rules {
     fn build(&self, game: Game) -> Game {
         game.state(Screen::Title)
             .on_enter(Screen::Title, |ctx: &mut Ctx| ctx.world.clear())
+            .on_enter(Screen::Settings, settings::open)
             .on_enter(Screen::Playing, new_round)
+            .state_screen_file(Screen::Paused, PAUSE_MENU, ScreenMode::Modal)
             .add(Phase::AfterPhysics, rules)
     }
     fn setup(&self, ctx: &mut Ctx) {
@@ -318,80 +293,61 @@ pub struct Drawing;
 
 impl Plugin for Drawing {
     fn build(&self, game: Game) -> Game {
-        game.add(Phase::Frame, hud)
+        game.default_texture_filter(TextureFilter::Nearest) // pixel art
+            .add(Phase::Frame, hud)
     }
     fn setup(&self, ctx: &mut Ctx) {
         ctx.world.insert_resource(MenuFade::default());
         ctx.gfx.clear(Color::hex(0x14181f));
-        let mut picture = |path: &str| {
-            let texture = ctx.gfx.load_texture(path);
-            ctx.gfx.set_texture_filter(texture, TextureFilter::Nearest);
-            texture
-        };
         let art = Art {
-            player: picture("coin_dash/player.png"),
-            coin: picture(COIN_ASSET),
-            field: picture("coin_dash/field.png"),
+            player: ctx.gfx.load_texture("coin_dash/player.png"),
+            coin: ctx.gfx.load_texture(COIN_ASSET),
+            field: ctx.gfx.load_texture("coin_dash/field.png"),
         };
         ctx.world.insert_resource(art);
-        let mut sound = |name: &str| ctx.audio.load(&format!("coin_dash/sounds/{name}.ogg"));
+        let mut sound = |name: &str| ctx.audio.load_sound(&format!("coin_dash/sounds/{name}.ogg"));
         let sounds = Sounds {
             pickup: sound("pickup"),
             win: sound("win"),
             lose: sound("lose"),
             select: sound("select"),
         };
+        // Every button of the menus clicks, whatever it is pressed with.
+        ctx.ui.set_sounds(UiSounds {
+            confirm: Some(sounds.select),
+            ..UiSounds::on_bus(ctx.audio.bus("menu"))
+        });
         ctx.world.insert_resource(sounds);
         // Music is long: streamed from the file rather than decoded whole.
         let music = ctx.audio.load_stream("coin_dash/music/dash.ogg");
-        let params = SoundParams::default()
-            .with_volume(ctx.world.resource::<Settings>().volume * MUSIC_VOLUME)
-            .with_looping(true);
-        let playing = ctx.audio.play_ex(music, params);
-        ctx.world.insert_resource(Music(playing));
+        let (bus, looping) = (ctx.audio.bus("music"), SoundParams::default().with_looping(true));
+        ctx.audio.play_on(music, looping, bus, AudioEffects::default());
     }
 }
 // ANCHOR_END: plugins
 
-/// Plays one of the sound effects at the saved volume. Silent without audio.
+/// Plays one of the sound effects. Silent without audio.
 fn sfx(ctx: &mut Ctx, pick: fn(&Sounds) -> Sound) {
     let sound = pick(ctx.world.resource::<Sounds>());
-    let volume = ctx.world.resource::<Settings>().volume;
-    if volume > 0.0 {
-        ctx.audio.play_ex(sound, SoundParams::default().with_volume(volume));
-    }
+    ctx.audio.play(sound);
 }
 
-/// Keyboard and gamepad, bound to the same names: the default controls, see
-/// [`settings::bindings_for`] for the ones a player rebound.
-pub fn bindings() -> ActionMap {
-    settings::bindings_for(&settings::Controls::default())
-}
-
-// ANCHOR: read_input
-/// Frame system: named actions to [`Intent`]. Runs once per rendered frame.
-pub fn read_input(ctx: &mut Ctx) {
+/// Frame system: shows the on-screen buttons that do something on this
+/// screen, and finds out what the hints have to say.
+pub fn show_hints(ctx: &mut Ctx) {
     let on = screen(&ctx.world);
     let act = *ctx.world.resource::<Act>();
-    ctx.input
-        .set_touch_control_shown(act.pause, matches!(on, Screen::Playing | Screen::Paused));
+    ctx.input.set_touch_control_shown(act.pause, on == Screen::Playing);
     ctx.input.set_touch_control_shown(act.settings, on == Screen::Title);
-    let direction = ctx.input.action_axis2(act.movement);
-    let confirm = ctx.input.action_pressed(act.confirm);
-    let restart = ctx.input.action_pressed(act.restart);
-    let pause = ctx.input.action_pressed(act.pause);
-    let back = ctx.input.action_pressed(act.back);
-    let open_settings = ctx.input.action_pressed(act.settings);
-    ctx.world.resource_mut::<Hints>().touch = ctx.input.touch_controls_shown();
-    let intent = ctx.world.resource_mut::<Intent>();
-    intent.direction = direction;
-    intent.confirm |= confirm;
-    intent.restart |= restart;
-    intent.pause |= pause;
-    intent.back |= back;
-    intent.settings |= open_settings;
+    let hints = Hints {
+        touch: ctx.input.touch_controls_shown(),
+        confirm: settings::key_name(ctx, "confirm"),
+        settings: settings::key_name(ctx, "settings"),
+        pause: settings::key_name(ctx, "pause"),
+        back: settings::key_name(ctx, "back"),
+    };
+    ctx.world.insert_resource(hints);
 }
-// ANCHOR_END: read_input
 
 /// The screen the game is on.
 pub fn screen(world: &World) -> Screen {
@@ -408,12 +364,13 @@ pub fn new_round(ctx: &mut Ctx) {
     let art = *ctx.world.resource::<Art>();
     let mut rng = ctx.random().stream(u64::from(number));
     // The field: 400 x 300 pixels, doubled like every picture, under the rest.
-    let field = Transform::at(ARENA / 2.0).scaled(Vec2::splat(2.0));
+    let field = Transform::at(ARENA / 2.0).scaled(2.0);
     ctx.world.spawn((field, Sprite::new(art.field).with_z(-1.0)));
     ctx.world
         .spawn((Transform::at(ARENA / 2.0), Sprite::new(art.player), Player));
+    let area = Rect::new(0.0, 0.0, ARENA.x, ARENA.y).expand(-40.0);
     for _ in 0..COINS {
-        let at = vec2(rng.range(40.0, ARENA.x - 40.0), rng.range(40.0, ARENA.y - 40.0));
+        let at = rng.in_rect(area);
         ctx.world.spawn((Transform::at(at), Sprite::new(art.coin), Coin));
     }
     ctx.world.insert_resource(Round {
@@ -435,20 +392,21 @@ pub fn new_round(ctx: &mut Ctx) {
 /// | Result | play again | play again | title | title | |
 /// | Settings | | | | | |
 ///
-/// The settings screen is the retained UI's: only `close_settings` (its Back
-/// button or Escape) leaves it, see `settings::settings_ui`.
+/// The pause menu has a button for each of its three. "Resume", and Escape,
+/// close it and with it the state. The settings screen is the engine's: the
+/// game goes on when the player has closed it.
+// ANCHOR: rules
 pub fn rules(ctx: &mut Ctx) {
-    let Intent {
-        direction,
-        confirm,
-        restart,
-        pause,
-        back,
-        settings,
-        close_settings,
-    } = std::mem::take(ctx.world.resource_mut::<Intent>());
-    // `take` cleared the latches; keep the held direction for the next tick.
-    ctx.world.resource_mut::<Intent>().direction = direction;
+    // A press is true in exactly one tick, however many frames are drawn.
+    let act = *ctx.world.resource::<Act>();
+    let confirm = ctx.input.action_pressed(act.confirm);
+    let restart = ctx.input.action_pressed(act.restart);
+    let pause = ctx.input.action_pressed(act.pause);
+    let back = ctx.input.action_pressed(act.back);
+    let settings = ctx.input.action_pressed(act.settings);
+    let menu = ctx.ui.file_screen(PAUSE_MENU);
+    let mut chosen = |action| menu.is_some_and(|menu| ctx.ui.action(menu, action));
+    let (menu_restart, menu_title) = (chosen("restart"), chosen("title"));
 
     match *ctx.state::<Screen>() {
         Screen::Title => {
@@ -462,22 +420,20 @@ pub fn rules(ctx: &mut Ctx) {
                 ctx.quit();
             }
         }
-        Screen::Settings => {
-            if close_settings {
-                settings::leave_settings(ctx);
-            }
-        }
+        Screen::Settings if ctx.options_open() => {}
+        Screen::Settings => ctx.set_state(Screen::Title),
         Screen::Playing if pause => ctx.push_state(Screen::Paused),
         Screen::Playing if restart => ctx.set_state(Screen::Playing),
-        Screen::Playing => play(ctx, direction),
-        Screen::Paused if back => ctx.set_state(Screen::Title),
-        Screen::Paused if restart => ctx.set_state(Screen::Playing),
+        Screen::Playing => play(ctx, ctx.input.action_axis2(act.movement)),
+        Screen::Paused if back || menu_title => ctx.set_state(Screen::Title),
+        Screen::Paused if restart || menu_restart => ctx.set_state(Screen::Playing),
         Screen::Paused if pause || confirm => ctx.pop_state::<Screen>(),
         Screen::Result(_) if confirm || restart => ctx.set_state(Screen::Playing),
         Screen::Result(_) if pause || back => ctx.set_state(Screen::Title),
         Screen::Paused | Screen::Result(_) => {}
     }
 }
+// ANCHOR_END: rules
 
 /// One tick of a running round: move, pick up coins, run the clock, end the
 /// round when it is won or the time is up.
@@ -581,7 +537,6 @@ pub struct SaveFile {
 /// storage) is a first run (`Fresh`, the default value); a file that can't be
 /// read, doesn't parse or fails `valid` is recovered from (`Recovered`, the
 /// default value), and its bytes are copied to `<name>.bad` for inspection.
-/// Shared by the progress and the settings files.
 fn load_json<T: Default + serde::de::DeserializeOwned>(
     storage: &mut Storage,
     name: &str,
@@ -680,11 +635,9 @@ pub fn screen_lines(world: &World) -> Vec<Line> {
     let red = Color::hex(0xff595e);
     let progress = world.resource::<Progress>();
     let save = world.resource::<SaveFile>();
-    let settings = world.resource::<Settings>();
     let tr = strings(world);
-    let key = |control| Arg::from(settings.controls.key_name(control));
-    let touch = world.get_resource::<Hints>().is_some_and(|h| h.touch);
-    use settings::Control as C;
+    let hints = world.resource::<Hints>();
+    let touch = hints.touch;
     let best = if progress.rounds_played == 0 {
         tr.get("title.no_rounds").into_owned()
     } else {
@@ -703,8 +656,9 @@ pub fn screen_lines(world: &World) -> Vec<Line> {
         )
     };
     let mut lines = match screen(world) {
-        // The settings screen is the retained UI's; a round shows only the HUD.
-        Screen::Playing | Screen::Settings => return Vec::new(),
+        // The settings and the pause menu are the retained UI's; a round shows
+        // only the HUD.
+        Screen::Playing | Screen::Settings | Screen::Paused => return Vec::new(),
         Screen::Title => {
             let goal = [
                 ("count", Arg::from(COINS)),
@@ -718,9 +672,6 @@ pub fn screen_lines(world: &World) -> Vec<Line> {
             if save.load == LoadStatus::Recovered {
                 lines.push(line(tr.get("title.progress_reset"), 20.0, red));
             }
-            if world.resource::<settings::SettingsFile>().load == LoadStatus::Recovered {
-                lines.push(line(tr.get("title.settings_reset"), 20.0, red));
-            }
             // A browser tab can't be closed by the game, so the web build has
             // no quit; nor has a phone, whose system closes apps.
             let keys = if touch {
@@ -731,32 +682,13 @@ pub fn screen_lines(world: &World) -> Vec<Line> {
                 "title.keys_quit"
             };
             let args = [
-                ("confirm", key(C::Confirm)),
-                ("settings", key(C::Settings)),
-                ("pause", key(C::Pause)),
+                ("confirm", Arg::from(&hints.confirm)),
+                ("settings", Arg::from(&hints.settings)),
+                ("pause", Arg::from(&hints.pause)),
             ];
             lines.push(line(tr.format(keys, &args), 20.0, Color::WHITE));
             lines
         }
-        Screen::Paused => vec![
-            line(tr.get("paused.title"), 48.0, Color::WHITE),
-            line(
-                if touch {
-                    tr.get("paused.touch").into_owned()
-                } else {
-                    tr.format(
-                        "paused.keys",
-                        &[
-                            ("pause", key(C::Pause)),
-                            ("restart", key(C::Restart)),
-                            ("back", key(C::Back)),
-                        ],
-                    )
-                },
-                20.0,
-                Color::WHITE,
-            ),
-        ],
         Screen::Result(outcome) => {
             let round = world.resource::<Round>();
             let mut lines = match outcome {
@@ -790,7 +722,8 @@ pub fn screen_lines(world: &World) -> Vec<Line> {
             let keys = if touch {
                 tr.get("result.touch").into_owned()
             } else {
-                tr.format("result.keys", &[("confirm", key(C::Confirm)), ("back", key(C::Back))])
+                let args = [("confirm", Arg::from(&hints.confirm)), ("back", Arg::from(&hints.back))];
+                tr.format("result.keys", &args)
             };
             lines.push(line(keys, 20.0, Color::WHITE));
             lines
@@ -845,9 +778,16 @@ pub fn arena() -> Rect {
 /// area, then the text goes on top of the sprites.
 pub fn hud(ctx: &mut Ctx) {
     let room = ctx.window.safe_area();
-    fit2d::fit_camera(&mut ctx.camera, arena(), room);
+    ctx.camera.fit(arena(), room);
     let font = strings(&ctx.world).font().unwrap_or(Font::DEFAULT);
-    for p in hud_text(ctx) {
+    let text = hud_text(ctx);
+    // Over the arena, a screen's lines stand on a shade, not on the bright grass.
+    if matches!(screen(&ctx.world), Screen::Result(_)) {
+        let shade = 0.8 * ctx.world.resource::<MenuFade>().shown;
+        let view = ctx.camera.visible_rect();
+        ctx.gfx.draw_rect(view, Color::rgba(0.03, 0.05, 0.08, shade));
+    }
+    for p in text {
         let params = TextParams::default()
             .with_font(font)
             .with_size(p.size)
@@ -856,14 +796,14 @@ pub fn hud(ctx: &mut Ctx) {
     }
 }
 
-/// The text `hud` draws this frame, where it draws it, at the player's UI
-/// scale, with the current language's font (the built-in one for
+/// The text `hud` draws this frame, where it draws it, at the player's text
+/// size, with the current language's font (the built-in one for
 /// English): the status line in the top corner of the safe area (clear of
 /// the on-screen pause button), the screen's lines centred in it, each
 /// made smaller only where it wouldn't fit.
 pub fn hud_text(ctx: &mut Ctx) -> Vec<fit2d::Placed> {
     let shown = menu_fade(ctx);
-    let scale = ctx.world.resource::<Settings>().ui_scale;
+    let scale = ctx.ui.scale();
     let font = strings(&ctx.world).font().unwrap_or(Font::DEFAULT);
     let room = ctx.window.safe_area();
     let mut placed = Vec::new();

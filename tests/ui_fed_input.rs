@@ -59,7 +59,7 @@ fn a_tap_a_system_feeds_clicks_a_ui_button_in_the_same_frame() {
             fed_log.borrow_mut().push(frame);
         })
         .add(Phase::Frame, move |ctx: &mut Ctx| clicks_of(ctx, &click_log))
-        .run_headless(8, menu);
+        .run_headless_with(8, menu);
     assert_eq!(fed.borrow().len(), 2);
     assert_eq!(
         *clicks.borrow(),
@@ -95,7 +95,7 @@ fn a_click_and_typing_a_system_feeds_reach_the_ui_before_the_next_system() {
                 *log.borrow_mut() = ctx.ui.text(field).map(str::to_string);
             }
         })
-        .run_headless(3, menu);
+        .run_headless_with(3, menu);
     assert_eq!(
         seen.borrow().as_deref(),
         Some("Ada"),
@@ -120,7 +120,7 @@ fn a_click_the_last_system_feeds_is_read_by_the_next_frames_systems_once() {
                 fed_log.borrow_mut().push(ctx.time.frame());
             }
         })
-        .run_headless(7, menu);
+        .run_headless_with(7, menu);
     let play_pressed_in = fed.borrow()[0];
     assert_eq!(
         *clicks.borrow(),
@@ -143,7 +143,7 @@ fn input_the_ui_took_at_the_frame_start_is_not_taken_again() {
                 .feed(InputEvent::Key(Key::F, ctx.time.frame().is_multiple_of(2)));
         })
         .add(Phase::Frame, move |ctx: &mut Ctx| clicks_of(ctx, &log))
-        .run_headless_scenario(scenario, menu);
+        .run_headless_scenario_with(scenario, menu);
     report.assert_passed();
     assert_eq!(clicks.borrow().len(), 1, "one tap, one click: {:?}", clicks.borrow());
 }
@@ -162,7 +162,7 @@ fn fed_input_that_changes_nothing_lays_nothing_out() {
         .add(Phase::Frame, move |ctx: &mut Ctx| {
             log.borrow_mut().push(ctx.ui.layout_passes())
         })
-        .run_headless(8, menu);
+        .run_headless_with(8, menu);
     let passes = passes.borrow();
     assert_eq!(passes[2], passes[7], "still frames lay nothing out: {passes:?}");
 }

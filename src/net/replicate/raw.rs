@@ -18,7 +18,11 @@ use super::ClientStats;
 use super::fields::{Fields, Quantize, Replicate, quantize_in_place};
 use super::inputs::{PredictedKind, Unapplied};
 use super::kinds::{KindAccess, Raw, RawField, RawType, visit_raw};
-use crate::net::{Interpolate, Prediction, Reconciled, SnapshotBuffer, SnapshotConfig};
+use super::walk::{Grounds, LevelView};
+use crate::net::{
+    Interpolate, SnapshotConfig,
+    parts::{Prediction, Reconciled, SnapshotBuffer},
+};
 
 /// Bytes with the fields that travel: an input, or a predicted state, of a
 /// type declared at run time.
@@ -94,6 +98,7 @@ struct RawPredictionState {
 /// Component on a client's own predicted entity, for kinds declared at run
 /// time: the prediction of each of its predicted kinds.
 #[derive(Component, Default)]
+#[component(no_reflect)]
 pub(crate) struct RawPredictions {
     states: Vec<RawPredictionState>,
 }
@@ -157,7 +162,7 @@ impl PredictedKind<RawValue> for RawPredicted {
         self.kind
     }
 
-    fn server_step(&self, world: &mut World, e: Entity, input: &RawValue, scratch: &mut Vec<u32>) {
+    fn server_step(&self, world: &mut World, e: Entity, input: &RawValue, _: &LevelView<'_>, scratch: &mut Vec<u32>) {
         scratch.resize(self.words, 0);
         if world.raw_ref().get_dynamic(e, self.raw.id).is_none() {
             return;
@@ -167,7 +172,14 @@ impl PredictedKind<RawValue> for RawPredicted {
         self.store(world, e, &state);
     }
 
-    fn client_predict(&self, world: &mut World, e: Entity, input: &RawValue, seq: u16, scratch: &mut Vec<u32>) {
+    fn client_predict(
+        &self,
+        world: &mut World,
+        e: Entity,
+        (input, seq): (&RawValue, u16),
+        _: &LevelView<'_>,
+        scratch: &mut Vec<u32>,
+    ) {
         scratch.resize(self.words, 0);
         let Some(ps) = world.get_mut::<RawPredictions>(e).and_then(|p| p.get_mut(self.kind)) else {
             return;
@@ -188,9 +200,10 @@ impl PredictedKind<RawValue> for RawPredicted {
         ack: Option<u16>,
         epoch: u16,
         unsent: Unapplied<'_, RawValue>,
+        _: &mut Grounds,
         scratch: &mut Vec<u32>,
         stats: &mut ClientStats,
-    ) {
+    ) -> Option<f32> {
         scratch.resize(self.words, 0);
         let mut server = self.value_of(world, e);
         super::fields::read_words(&mut server, words);
@@ -202,7 +215,7 @@ impl PredictedKind<RawValue> for RawPredicted {
             let pending = unsent
                 .inputs
                 .iter()
-                .filter(|(seq, _)| ack.is_none_or(|a| crate::net::seq_newer(*seq, a)));
+                .filter(|(seq, _)| ack.is_none_or(|a| crate::net::parts::seq_newer(*seq, a)));
             let start = pending.clone().next().map_or(unsent.next_seq, |(seq, _)| *seq);
             let mut prediction = Prediction::<RawValue, RawValue>::new(server).starting_at(start);
             for (_, input) in pending {
@@ -223,28 +236,35 @@ impl PredictedKind<RawValue> for RawPredicted {
                 p.states.push(entry);
             }
             self.store(world, e, &state);
-            return;
+            return None;
         }
-        let Some(ack) = ack else { return };
-        let Some(ps) = world.get_mut::<RawPredictions>(e).and_then(|p| p.get_mut(self.kind)) else {
-            return;
-        };
-        if crate::net::seq_diff(ack, ps.start) < 0 {
-            return;
+        let ack = ack?;
+        let ps = world.get_mut::<RawPredictions>(e).and_then(|p| p.get_mut(self.kind))?;
+        if crate::net::parts::seq_diff(ack, ps.start) < 0 {
+            return None;
         }
-        match ps
+        let corrected = match ps
             .prediction
             .reconcile(ack, server, |s, i| self.step_quantized(s, i, scratch))
         {
-            Reconciled::Confirmed => stats.confirmed += 1,
+            Reconciled::Confirmed => {
+                stats.confirmed += 1;
+                false
+            }
             Reconciled::Corrected { replayed, .. } => {
                 stats.corrections += 1;
                 stats.replayed += replayed as u64;
+                true
             }
-            Reconciled::Ignored => {}
-        }
+            Reconciled::Ignored => false,
+        };
         let state = ps.prediction.state().clone();
+        let from = unsent.place(world, e);
         self.store(world, e, &state);
+        corrected.then(|| match (from, unsent.place(world, e)) {
+            (Some(from), Some(to)) => from.distance(to),
+            _ => 0.0,
+        })
     }
 
     fn release(&self, world: &mut World, e: Entity) {
@@ -323,6 +343,7 @@ impl Interpolate for RawSnap {
 /// Client copies of interpolated kinds declared at run time: one buffer
 /// per kind, keyed by the component's id.
 #[derive(Component, Default)]
+#[component(no_reflect)]
 pub(crate) struct RawNetBuffers {
     buffers: Vec<(ComponentId, SnapshotBuffer<RawSnap>)>,
 }
@@ -460,6 +481,10 @@ impl KindAccess for RawInterpolated {
                 unsafe { p.add(offset).cast::<f32>().write_unaligned(*value) };
             }
         }
+    }
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    fn is_interpolated(&self) -> bool {
+        true
     }
     fn unbuffer(&self, world: &mut World, e: Entity) {
         let id = self.raw.id;

@@ -114,7 +114,7 @@ result record names the way it was done (`path`).
   `parallel` alone 3.38 / 3.67 ms and with `simd8` 3.39 / 3.26 ms
   (within noise).
 - **MSAA in 2D: off on both.** Ponko's 2D renderer draws sprites and UI
-  with one sample (`src/render/gpu.rs`, `sprite_pipeline`:
+  with one sample (`crates/ponko_render/src/render/gpu.rs`, `sprite_pipeline`:
   `MultisampleState::default()`, and its 2D passes have no resolve
   target); Bevy's 2D camera has `Msaa::Off`. Neither tone-maps 2D.
 - **Time to first frame** ends both programs with `process::exit` right
@@ -226,7 +226,7 @@ The same on both sides:
   because there is no window.
 - The build projects use the 2D template's dev profile on both sides.
 - **MSAA in 2D**: none on either side. Ponko's sprite and UI rows draw
-  with one sample (its 2D pipeline, `src/render/gpu.rs`), and Bevy's 2D
+  with one sample (its 2D pipeline, `crates/ponko_render/src/render/gpu.rs`), and Bevy's 2D
   camera here has `Msaa::Off` and no tone mapping. (The first version of
   this note said Ponko's 2D had 4x MSAA; it does not.) The 3D scenes use
   4x MSAA on both sides.

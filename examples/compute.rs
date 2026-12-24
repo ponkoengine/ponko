@@ -34,6 +34,9 @@ fn compute(c: Cell) -> vec4<f32> {
 /// The water: its normals follow the simulated heights (custom_texture0).
 const WATER: &str = "
 fn surface(s: Surface) -> Surface {
+    if distance(s.uv, vec2<f32>(0.5)) > 0.55 {
+        discard; // the corners outside the ring of stones
+    }
     var out = s;
     let texel = 1.0 / vec2<f32>(textureDimensions(custom_texture0));
     let x = textureSample(custom_texture0, material_sampler, s.uv + vec2<f32>(texel.x, 0.0)).x
@@ -148,7 +151,7 @@ fn main() {
                 .create_material(MaterialDesc::color(Color::hex(0x4E6B33)).with_roughness(0.95));
             let ground = ctx.gfx.create_mesh(&MeshData::plane(200.0), grass);
             ctx.world
-                .spawn((Transform::at(vec3(0.0, -0.3, 0.0)), Model::new(ground)));
+                .spawn((Transform::at(vec3(0.0, -0.02, 0.0)), Model::new(ground)));
         })
         .run();
 }

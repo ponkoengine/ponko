@@ -1,0 +1,13 @@
+{
+  "format": "ponko-project",
+  "version": 1,
+  "title": "Phone Check",
+  "id": "dev.ponko.phone-check",
+  "window": {
+    "size": [390, 844]
+  },
+  "package": {
+    "assets": [],
+    "files": ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]
+  }
+}

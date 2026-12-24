@@ -12,7 +12,7 @@
 //! Ponko and other glam code without conversion, and their methods
 //! (`length`, `normalize`, `lerp`, `Quat::from_rotation_y`, ...) are glam's
 //! and documented there. The prelude re-exports the common ones
-//! (`Vec2`, `Vec3`, `Vec4`, `Quat`, `UVec2`, `vec2`, `vec3`, `vec4`, `uvec2`,
+//! (`Vec2`, `Vec3`, `Vec4`, `Quat`, `UVec2`, `IVec2`, `IVec3`, `vec2`, `vec3`, `vec4`, `uvec2`, `ivec2`, `ivec3`,
 //! and `Mat4` with the `3d` feature) as the same items; import this module
 //! for the rest (`EulerRot` for [`Quat::from_euler`]).
 //!
@@ -33,15 +33,4 @@
 //! assert_eq!(same, ahead);
 //! ```
 
-pub use glam::{EulerRot, IVec2, Mat4, Quat, UVec2, Vec2, Vec3, Vec4, uvec2, vec2, vec3, vec4};
-
-/// Absolute positions in a large world, in `f64`: what
-/// [`WorldOrigin`](crate::origin::WorldOrigin) converts the game's `f32`
-/// coordinates to and from (feature `3d`).
-pub use glam::{DVec3, dvec3};
-
-/// Places on a planet and the flat map laid over it, in `f64`: map
-/// coordinates, camera turns and frames of the
-/// [`planet`](crate::planet) module (feature `3d`).
-#[cfg(feature = "3d")]
-pub use glam::{DMat3, DQuat, DVec2, dvec2};
+pub use ponko_base::math::*;

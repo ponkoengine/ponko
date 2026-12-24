@@ -6,17 +6,20 @@ use std::ffi::{CString, c_char};
 use std::time::Duration;
 
 use ponko::net::Lane;
-use ponko::net::LoopbackLink;
+use ponko::net::LinkQuality;
 use ponko::net::MessageEvent;
 use ponko::net::NetMessages;
 use ponko::net::PeerId;
 
 use crate::ctx::{out, text};
 use crate::descriptors::{Versioned, read_desc, write_desc};
-use crate::{Failure, PonkoStatus, boundary, invalid, invalid_owned};
+use crate::{Failure, PonkoStatus, boundary, invalid};
 
-fn io(e: std::io::Error) -> Failure {
-    invalid_owned(format!("messages: {e}"))
+fn failed(e: ponko::prelude::Error) -> Failure {
+    crate::invalid_owned(ponko::prelude::Error::new(
+        e.kind(),
+        format!("messages: {}", e.message()),
+    ))
 }
 
 /// A message endpoint from `ponko_net_messages_host`, `_join` or
@@ -168,7 +171,10 @@ pub unsafe extern "C" fn ponko_net_messages_host(
         if out_endpoint.is_null() {
             return Err(invalid("output is null"));
         }
-        out(out_endpoint, wrap(NetMessages::host(addr, max_clients).map_err(io)?))
+        out(
+            out_endpoint,
+            wrap(NetMessages::host(addr, max_clients).map_err(failed)?),
+        )
     })
 }
 
@@ -195,7 +201,7 @@ pub unsafe extern "C" fn ponko_net_messages_join(
         if out_endpoint.is_null() {
             return Err(invalid("output is null"));
         }
-        out(out_endpoint, wrap(NetMessages::join(addr).map_err(io)?))
+        out(out_endpoint, wrap(NetMessages::join(addr).map_err(failed)?))
     })
 }
 
@@ -237,7 +243,7 @@ pub unsafe extern "C" fn ponko_net_messages_loopback(
 /// The version of `PonkoLoopbackLink` this header describes.
 pub const PONKO_LOOPBACK_LINK_VERSION: u32 = 1;
 
-/// What an in-memory link does to datagrams (Rust `LoopbackLink`), for
+/// What an in-memory link does to datagrams (Rust `LinkQuality`), for
 /// `ponko_net_messages_loopback_link`: loses a share of them and delays
 /// each by a fixed time plus a random part, so some overtake others. The
 /// dice are a hash of the seed, the sender and the datagram's number: the
@@ -303,17 +309,18 @@ fn seconds(value: f64, what: &'static str) -> Result<Duration, Failure> {
     Duration::try_from_secs_f64(value).map_err(|_| invalid(what))
 }
 
-fn link_from_c(c: &PonkoLoopbackLink) -> Result<LoopbackLink, Failure> {
+pub(crate) fn link_from_c(c: &PonkoLoopbackLink) -> Result<LinkQuality, Failure> {
     if !(0.0..=1.0).contains(&c.loss) {
         return Err(invalid("PonkoLoopbackLink: loss must be a share from 0 to 1"));
     }
-    Ok(LoopbackLink::new()
+    let ms = |value, what| Ok::<_, Failure>(seconds(value, what)?.as_secs_f32() * 1000.0);
+    Ok(LinkQuality::new()
         .loss(c.loss)
-        .delay(seconds(
+        .delay_ms(ms(
             c.delay,
             "PonkoLoopbackLink: delay must be finite seconds, 0 or more",
         )?)
-        .jitter(seconds(
+        .jitter_ms(ms(
             c.jitter,
             "PonkoLoopbackLink: jitter must be finite seconds, 0 or more",
         )?)
@@ -457,7 +464,7 @@ pub unsafe extern "C" fn ponko_net_messages_send(
         let m = live(endpoint)?;
         // SAFETY: forwarded caller contract.
         let bytes = unsafe { payload(bytes, len)? };
-        m.net.send(PeerId::from_bits(peer), lane(lane_), bytes).map_err(io)
+        m.net.send(PeerId::from_bits(peer), lane(lane_), bytes).map_err(failed)
     })
 }
 
@@ -479,7 +486,7 @@ pub unsafe extern "C" fn ponko_net_messages_send_to_all(
         let m = live(endpoint)?;
         // SAFETY: forwarded caller contract.
         let bytes = unsafe { payload(bytes, len)? };
-        m.net.send_to_all(lane(lane_), bytes).map_err(io)
+        m.net.send_to_all(lane(lane_), bytes).map_err(failed)
     })
 }
 
@@ -492,7 +499,7 @@ pub unsafe extern "C" fn ponko_net_messages_send_to_all(
 /// `endpoint` null or live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_net_messages_poll(endpoint: *mut PonkoNetMessages) -> PonkoStatus {
-    boundary(|| live(endpoint)?.net.poll().map_err(io))
+    boundary(|| live(endpoint)?.net.poll().map_err(failed))
 }
 
 /// `ponko_net_messages_poll` on a clock of the caller's: protocol time
@@ -511,7 +518,7 @@ pub unsafe extern "C" fn ponko_net_messages_poll(endpoint: *mut PonkoNetMessages
 pub unsafe extern "C" fn ponko_net_messages_poll_elapsed(endpoint: *mut PonkoNetMessages, seconds: f64) -> PonkoStatus {
     boundary(|| {
         let elapsed = self::seconds(seconds, "elapsed must be finite seconds, 0 or more")?;
-        live(endpoint)?.net.poll_elapsed(elapsed).map_err(io)
+        live(endpoint)?.net.poll_elapsed(elapsed).map_err(failed)
     })
 }
 
@@ -590,7 +597,73 @@ pub unsafe extern "C" fn ponko_net_messages_next_event(
 /// `endpoint` null or live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_net_messages_disconnect(endpoint: *mut PonkoNetMessages, peer: u64) -> PonkoStatus {
-    boundary(|| live(endpoint)?.net.disconnect(PeerId::from_bits(peer)).map_err(io))
+    boundary(|| live(endpoint)?.net.disconnect(PeerId::from_bits(peer)).map_err(failed))
+}
+
+/// Disconnects `peer` with a line for the player, which is the reason in the
+/// other side's event (Rust `NetMessages::disconnect_because`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_net_messages_disconnect_because(std::ptr::null_mut(), 1, c"Bye".as_ptr()) } as u32, 1);
+/// ```
+/// # Safety
+/// `endpoint` null or live; `why` NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_net_messages_disconnect_because(
+    endpoint: *mut PonkoNetMessages,
+    peer: u64,
+    why: *const c_char,
+) -> PonkoStatus {
+    boundary(|| {
+        // SAFETY: forwarded caller contract.
+        let why = unsafe { crate::ctx::text(why)? };
+        let net = &mut live(endpoint)?.net;
+        net.disconnect_because(PeerId::from_bits(peer), why).map_err(failed)
+    })
+}
+
+/// How good the connection to a peer is (Rust `PeerQuality`).
+/// ```
+/// assert_eq!(ponko_ffi::PonkoPeerQuality::default().loss, 0.0);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PonkoPeerQuality {
+    /// Seconds to the peer and back.
+    pub round_trip: f32,
+    /// How much that changes from packet to packet, in seconds.
+    pub jitter: f32,
+    /// The share of the peer's packets that got lost, 0 to 1.
+    pub loss: f32,
+}
+
+/// How good the connection to `peer` is (Rust `NetMessages::quality`).
+/// `out_found` is false for the first moments and for an unknown peer.
+/// ```
+/// use std::ptr::null_mut;
+/// assert_eq!(unsafe { ponko_ffi::ponko_net_messages_quality(null_mut(), 1, null_mut(), null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `endpoint` null or live; writable outputs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_net_messages_quality(
+    endpoint: *mut PonkoNetMessages,
+    peer: u64,
+    out_quality: *mut PonkoPeerQuality,
+    out_found: *mut bool,
+) -> PonkoStatus {
+    boundary(|| {
+        let found = live(endpoint)?.net.quality(PeerId::from_bits(peer));
+        let quality = found.map_or(PonkoPeerQuality::default(), |q| PonkoPeerQuality {
+            round_trip: q.round_trip.as_secs_f32(),
+            jitter: q.jitter.as_secs_f32(),
+            loss: q.loss,
+        });
+        // SAFETY: forwarded caller contract.
+        unsafe {
+            out(out_quality, quality)?;
+            out(out_found, found.is_some())
+        }
+    })
 }
 
 /// Traffic so far.
@@ -618,6 +691,26 @@ pub unsafe extern "C" fn ponko_net_messages_stats(
                 },
             )
         }
+    })
+}
+
+/// How many datagrams this endpoint couldn't send so far (Rust
+/// `MessageStats::send_errors`): each counts as one the network lost, so a
+/// number that keeps growing says the socket or transport is in trouble.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_net_messages_send_errors(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `endpoint` null or live; `out_count` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_net_messages_send_errors(
+    endpoint: *mut PonkoNetMessages,
+    out_count: *mut u64,
+) -> PonkoStatus {
+    boundary(|| {
+        let count = live(endpoint)?.net.stats().send_errors;
+        // SAFETY: forwarded caller contract.
+        unsafe { out(out_count, count) }
     })
 }
 
@@ -711,7 +804,7 @@ unsafe fn steam_host(
                 None => NetMessages::steam_host(&client, max_clients),
             };
             // SAFETY: forwarded caller contract.
-            unsafe { out(out_endpoint, wrap(net.map_err(io)?)) }
+            unsafe { out(out_endpoint, wrap(net.map_err(failed)?)) }
         }
         #[cfg(not(feature = "steam"))]
         {
@@ -752,7 +845,7 @@ pub unsafe extern "C" fn ponko_net_messages_steam_join(
         #[cfg(feature = "steam")]
         {
             let client = crate::steam::client::get(app_id)?;
-            let net = NetMessages::steam_join(&client, ponko::net::SteamLobbyId::from_raw(lobby)).map_err(io)?;
+            let net = NetMessages::steam_join(&client, ponko::net::SteamLobbyId::from_raw(lobby)).map_err(failed)?;
             // SAFETY: forwarded caller contract.
             unsafe { out(out_endpoint, wrap(net)) }
         }

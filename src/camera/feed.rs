@@ -18,13 +18,24 @@ use ponko_ecs::{Component, Entity, With};
 /// - The first frame with a target, and whenever the target becomes
 ///   another entity (a respawn, a new level, another character), the
 ///   camera cuts to it instead of easing there.
+/// - The third-person rig comes round behind the target if its `behind` is
+///   set.
+/// - The third-person rig stays in front of walls, floors and doors.
+///   Characters, dynamic bodies and what hangs on the target don't move it
+///   (its `walls` and `stopped_by_bodies` say otherwise).
 /// - While no entity has it, the rigs are left alone: a title screen
 ///   can move the camera itself.
 /// - With several, the first one found is followed.
+/// - A `MapCamera` ([2D](crate::d2::MapCamera) or 3D) follows no entity: as
+///   a resource the engine runs it with the player's input.
 /// - A rig that isn't a resource (a field of your own, a second camera)
 ///   is yours to update, as before.
 ///
-/// It is saved with the world and kept by prefabs, like `Transform`.
+/// It is saved with the world and kept by prefabs, like `Transform`. The 3D
+/// rigs are saved as well, without what is in motion: after a load the player
+/// looks where they looked. Give a rig its `yaw` after the load to turn it
+/// yourself. In a game that is played together a loaded world leaves each
+/// player's rig alone.
 ///
 /// ```
 /// use ponko::prelude::*;
@@ -32,7 +43,7 @@ use ponko_ecs::{Component, Entity, With};
 /// use ponko::d2::FollowCamera;
 ///
 /// let mut game = Game::new("Platformer", 640, 360).headless_frames(true);
-/// let world = game.run_headless(2, |ctx| {
+/// let world = game.run_headless_with(2, |ctx| {
 ///     ctx.world.insert_resource(FollowCamera::default());
 ///     ctx.world.spawn((d2::Transform::at(vec2(500.0, 200.0)), CameraTarget));
 /// });
@@ -48,19 +59,24 @@ pub(crate) struct FedTarget {
     entity2d: Option<Entity>,
     #[cfg(feature = "3d")]
     entity3d: Option<Entity>,
+    /// Where it was then, for how fast it moves.
+    #[cfg(feature = "3d")]
+    at3d: glam::Vec3,
 }
 
 /// The system behind [`systems::update_camera_rigs`](crate::systems::update_camera_rigs).
 pub(crate) fn update_camera_rigs(ctx: &mut crate::ctx::Ctx) {
     feed_rigs(ctx);
+    super::shake::lay_over(ctx);
     // Held items in front of the camera where the rigs put it (and again
     // just before the frame is drawn, after later systems).
     #[cfg(feature = "3d")]
-    crate::three::view_model::place_held_items(&mut ctx.world, &ctx.scene3d.camera, ctx.scene3d.view_model.as_ref());
+    crate::three::held_item::place_held_items(&mut ctx.world, &ctx.scene3d.camera, ctx.scene3d.view_model.as_ref());
 }
 
 /// The rigs' part of [`update_camera_rigs`].
 fn feed_rigs(ctx: &mut crate::ctx::Ctx) {
+    steer_map_cameras(ctx);
     let rig2d = ctx.world.get_resource::<super::follow2d::FollowCamera2D>().is_some();
     #[cfg(feature = "3d")]
     let rig3d = ctx.world.get_resource::<super::rigs3d::ThirdPersonCamera>().is_some()
@@ -88,16 +104,38 @@ fn feed_rigs(ctx: &mut crate::ctx::Ctx) {
         fed.entity2d = target.map(|(e, _)| e);
         if let Some((_, at)) = target {
             let rig = ctx.world.resource_mut::<super::follow2d::FollowCamera2D>();
+            // The level's edges, unless the game gave the camera its own.
+            let own = rig.bounds;
+            rig.bounds = own.or(ctx.look.bounds);
             if cut {
                 rig.snap(&mut ctx.camera, at);
             } else {
                 rig.update(&mut ctx.camera, at, dt);
             }
+            rig.bounds = own;
         }
     }
     #[cfg(feature = "3d")]
     if rig3d {
         feed_3d(ctx, dt);
+    }
+}
+
+/// The map cameras, which the player steers: they follow nothing.
+fn steer_map_cameras(ctx: &mut crate::ctx::Ctx) {
+    let dt = ctx.time.frame_dt();
+    if let Some(rig) = ctx.world.get_resource_mut::<super::map::MapCamera2D>() {
+        rig.controls(&ctx.input, &ctx.ui, dt);
+        // The level's edges, unless the game gave the camera its own.
+        let own = rig.bounds;
+        rig.bounds = own.or(ctx.look.bounds);
+        rig.update(&mut ctx.camera, dt);
+        rig.bounds = own;
+    }
+    #[cfg(feature = "3d")]
+    if let Some(rig) = ctx.world.get_resource_mut::<super::map::MapCamera3D>() {
+        rig.controls(&ctx.input, &ctx.ui, dt);
+        rig.update(&mut ctx.scene3d.camera, dt);
     }
 }
 
@@ -111,13 +149,19 @@ fn feed_3d(ctx: &mut crate::ctx::Ctx, dt: f32) {
         .filter::<With<CameraTarget>>()
         .iter()
         .next()
-        .map(|(e, t)| (e, t.position));
+        .map(|(e, t)| (e, *t));
     let fed = ctx.world.resource_mut::<FedTarget>();
     let cut = target.map(|(e, _)| e) != fed.entity3d;
     fed.entity3d = target.map(|(e, _)| e);
-    let Some((entity, at)) = target else {
+    let Some((entity, target)) = target else {
         return;
     };
+    let at = target.position;
+    let moved = at - std::mem::replace(&mut fed.at3d, at);
+    // As it is seen to move, whatever moves it: a body, a character, a rail.
+    let velocity = if cut || dt <= 0.0 { glam::Vec3::ZERO } else { moved / dt };
+    #[cfg(not(feature = "physics3d"))]
+    let _ = entity;
     let camera = &mut ctx.scene3d.camera;
     if let Some(rig) = ctx.world.get_resource_mut::<OrbitCamera>() {
         if cut {
@@ -132,20 +176,51 @@ fn feed_3d(ctx: &mut crate::ctx::Ctx, dt: f32) {
         }
         rig.update(camera, at + glam::Vec3::Y * rig.height, dt);
     }
-    if let Some(rig) = ctx.world.get_resource_mut::<ThirdPersonCamera>() {
+    // A copy, put back below: what counts as a wall is asked of the world.
+    if let Some(mut rig) = ctx.world.get_resource::<ThirdPersonCamera>().copied() {
         if cut {
             rig.snap();
         }
-        // Out of the 3D physics' walls, past the target's own collider.
         #[cfg(feature = "physics3d")]
         {
-            let filter = crate::d3::QueryFilter::default().exclude(entity);
-            rig.update_with_physics(camera, at, &ctx.physics3d, filter, dt);
+            let (world, physics, radius) = (&ctx.world, &ctx.physics3d, rig.collision_radius.max(0.0));
+            let filter = crate::d3::QueryFilter::default().layers(rig.walls);
+            let bodies = rig.stopped_by_bodies;
+            let is_wall = |e| is_wall(world, e, entity, bodies);
+            rig.follow_with(camera, &target, velocity, dt, |from, dir, max| {
+                physics.sphere_reach(from, radius, dir, max, filter, &is_wall)
+            });
         }
         #[cfg(not(feature = "physics3d"))]
-        {
-            let _ = entity;
-            rig.update(camera, at, dt);
+        rig.follow(camera, &target, velocity, dt);
+        if let Some(kept) = ctx.world.get_resource_mut::<ThirdPersonCamera>() {
+            *kept = rig;
         }
     }
+}
+
+/// Whether the third-person camera following `target` stops at `e`: not at
+/// the target and what hangs on it, and unless `bodies`, not at a character,
+/// a dynamic body or what hangs on one.
+#[cfg(all(feature = "3d", feature = "physics3d"))]
+fn is_wall(world: &ponko_ecs::World, mut e: Entity, target: Entity, bodies: bool) -> bool {
+    use crate::collision::BodyKind;
+    use crate::hierarchy::WorldHierarchy;
+    // Links may loop until the hierarchy is next brought up to date.
+    for _ in 0..32 {
+        let moves = |e| {
+            world.get::<crate::d3::Character>(e).is_some()
+                || world
+                    .get::<crate::d3::RigidBody>(e)
+                    .is_some_and(|b| b.kind == BodyKind::Dynamic)
+        };
+        if e == target || (!bodies && moves(e)) {
+            return false;
+        }
+        match world.parent(e) {
+            Some(parent) => e = parent,
+            None => break,
+        }
+    }
+    true
 }

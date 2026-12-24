@@ -361,7 +361,7 @@ same characters as 10,000 skinned models posed every frame by the same
 clips:
 
 ```sh
-cargo test --release --lib --features 3d crowd_benchmark -- --ignored --nocapture
+cargo test --release --lib --features gpu-tests crowd_benchmark -- --ignored --nocapture
 ```
 
 Measured on an Apple M4 Max (Metal), 1280x720 with 4x MSAA and a depth
@@ -431,8 +431,7 @@ for that, and it draws once per frame shown.
 whether it loops) on the skeleton of an entity, `ponko_crowd_animation_clip`
 finds one by name and `ponko_crowd_animation_free` frees the bake.
 `ponko_ctx_create_crowd_ex` takes the bake, `PonkoCrowdLevel`s and
-`PonkoCrowdInstance`s in a `PonkoCrowdDesc` (`ponko_ctx_create_crowd`, the
-fixed form, goes in ABI 3) (start each from `ponko_crowd_instance_at`: white,
+`PonkoCrowdInstance`s in a `PonkoCrowdDesc` (start each from `ponko_crowd_instance_at`: white,
 clip 0, speed 1), `ponko_ctx_update_crowd` replaces the characters,
 `ponko_ctx_crowd_len` counts them and `ponko_ctx_free_crowd` frees the
 crowd. Bad input is `PONKO_INVALID_ARGUMENT` with the engine's message. In

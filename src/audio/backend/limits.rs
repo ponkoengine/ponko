@@ -8,7 +8,7 @@
 //! slot frees up. A voice that can't be heard (beyond its maximum
 //! distance, on a muted bus, at volume zero) is always virtual.
 
-use super::{Audio, PlaybackState, StartTime, Tween, wrap};
+use super::{Audio, PlaybackState, SoundState, Tween, wrap};
 
 /// The default number of voices heard at once.
 pub(crate) const DEFAULT_VOICE_LIMIT: u32 = 64;
@@ -125,7 +125,8 @@ pub(crate) struct Limits {
     pub voice_limit: u32,
     scratch: Vec<Candidate>,
     counts: Vec<u32>,
-    ended: Vec<u64>,
+    /// The voices that ended this frame, and whether they were cut off.
+    ended: Vec<(u64, bool)>,
 }
 impl Default for Limits {
     fn default() -> Self {
@@ -148,7 +149,7 @@ impl Audio {
         };
         let exempt = self.playing.get(&id).is_some_and(|v| v.exempt);
         if exempt || self.manager().is_none() {
-            self.realize(id, StartTime::Immediate, None);
+            self.realize(id);
             return;
         }
         if new.audibility <= SILENT && !new.paused {
@@ -158,7 +159,7 @@ impl Audio {
         let (mut real, mut on_bus) = (0u32, 0u32);
         let mut weakest: Option<Candidate> = None;
         for (&other, v) in &self.playing {
-            if other == id || v.exempt || v.real.is_none() {
+            if other == id || v.exempt || v.real.is_none() || v.over() {
                 continue;
             }
             real += 1;
@@ -178,13 +179,13 @@ impl Audio {
             .and_then(|s| s.voice_limit)
             .is_some_and(|l| on_bus >= l);
         if real < self.limits.voice_limit && !bus_full {
-            self.realize(id, StartTime::Immediate, None);
+            self.realize(id);
         } else if !bus_full
             && let Some(w) = weakest
             && outranks(&new, &w)
         {
             self.virtualize(w.id);
-            self.realize(id, StartTime::Immediate, None);
+            self.realize(id);
         }
     }
 
@@ -205,12 +206,10 @@ impl Audio {
 
     /// The frame's voice work, after the mixer moved: fades, where virtual
     /// voices are, which voices are heard, the music clock and the output
-    /// device. Allocates nothing once its buffers have grown.
+    /// device. Without an output the voices, all virtual then, still move
+    /// along and end when they would have. Allocates nothing once its
+    /// buffers have grown.
     pub fn update(&mut self, dt: f32) {
-        if !matches!(self.manager, Some(Some(_))) {
-            self.poll_output(dt);
-            return;
-        }
         self.poll_output(dt);
         let dt = dt.max(0.0);
         // Faded-out voices let their tracks go.
@@ -219,26 +218,52 @@ impl Audio {
             *left > 0.0
         });
         // Ended voices go; the others move along.
+        let clock = self.music_now();
+        let locked = self.gate.is_locked();
         let mut ended = std::mem::take(&mut self.limits.ended);
         ended.clear();
         for (&id, v) in &mut self.playing {
-            if let Some(real) = &mut v.real
-                && real.handle.state() == PlaybackState::Stopped
-            {
-                if let Some(error) = real.handle.take_error() {
-                    eprintln!("ponko: a streamed sound stopped: {error}");
+            if v.over() {
+                let error = v.real.as_mut().and_then(|real| real.handle.take_error());
+                if let Some(error) = &error {
+                    crate::audio::warn(&format!("a streamed sound stopped: {error}"));
                 }
-                ended.push(id);
+                ended.push((id, v.stopping || error.is_some()));
                 continue;
             }
-            if v.stopping && v.real.is_none() {
-                ended.push(id);
+            // In a headless run a fade out takes its time too.
+            if v.stopping && v.real.is_none() && (!self.headless || v.gain.value <= 0.0) {
+                ended.push((id, true));
                 continue;
             }
-            let moved = v.gain.advance(dt) | v.rate.advance(dt);
+            if v.fresh > 0 {
+                // Nobody looked at its walls: it begins without.
+                v.fresh = if v.fresh < 3 { v.fresh + 1 } else { 0 };
+                continue;
+            }
+            let paused = v.held || v.waits || self.buses.paused(v.bus);
+            // What waits for the browser stays where it is, but its fades
+            // go on. A video's soundtrack follows the picture.
+            if locked && v.params.looping {
+                v.gain.advance(dt);
+                v.rate.advance(dt);
+                v.pan.advance(dt);
+                continue;
+            }
+            // Music that waits for its beat stays where it is.
+            if v.start.is_some_and(|p| !p.begun(clock)) {
+                continue;
+            }
+            if !paused {
+                v.start.take_if(|p| p.advance(dt, clock));
+                v.end.take_if(|p| p.advance(dt, clock));
+                v.level.take_if(|(p, _)| p.advance(dt, clock));
+            }
+            let moved = v.gain.advance(dt) | v.rate.advance(dt) | v.pan.advance(dt);
             let (volume, pan, speed) = v.heard();
             if moved && let Some(real) = &mut v.real {
                 real.handle.apply(volume, pan, speed);
+                v.send_level();
             }
             // A fade-out reached silence: stop it for good.
             if v.stopping
@@ -248,7 +273,7 @@ impl Audio {
             {
                 real.handle.stop(Tween::default());
             }
-            if self.buses.paused(v.bus) {
+            if paused {
                 continue;
             }
             let meta = self
@@ -259,17 +284,19 @@ impl Audio {
                 .unwrap_or_default();
             let next = v.position + f64::from(dt * speed);
             if v.real.is_none() && !v.params.looping && next >= meta.seconds {
-                ended.push(id);
+                ended.push((id, false));
                 continue;
             }
             v.position = wrap(next, meta, v.params.looping);
         }
-        for id in &ended {
-            self.playing.remove(id);
+        for &(id, stopped) in &ended {
+            self.end(id, stopped);
         }
         self.limits.ended = ended;
-        self.rank();
-        self.update_music();
+        if matches!(self.manager, Some(Some(_))) {
+            self.rank();
+            self.update_music();
+        }
     }
 
     /// Ranks every voice and moves them between real and virtual.
@@ -282,7 +309,7 @@ impl Audio {
                 exempt_virtual |= v.real.is_none();
                 continue;
             }
-            if v.stopping {
+            if v.stopping || v.held || v.waits || v.fresh > 0 {
                 continue;
             }
             if let Some(c) = self.candidate(id) {
@@ -299,7 +326,7 @@ impl Audio {
                 .collect();
             music.sort_unstable();
             for id in music {
-                self.realize(id, StartTime::Immediate, None);
+                self.realize(id);
             }
         }
         let mut counts = std::mem::take(&mut self.limits.counts);
@@ -316,7 +343,7 @@ impl Audio {
             self.virtualize(c.id);
         }
         for c in scratch.iter().filter(|c| !c.real && c.keep) {
-            self.realize(c.id, StartTime::Immediate, None);
+            self.realize(c.id);
         }
         self.limits.scratch = scratch;
     }
@@ -345,11 +372,20 @@ impl Audio {
             }
         }
     }
+    /// Moves voice `id` between the speakers over `seconds`.
+    pub fn set_pan(&mut self, id: u64, pan: f32, seconds: f32) {
+        if let Some(v) = self.playing.get_mut(&id) {
+            v.pan.to(pan, seconds);
+            if seconds <= 0.0 {
+                let (volume, pan, speed) = v.heard();
+                if let Some(real) = &mut v.real {
+                    real.handle.apply(volume, pan, speed);
+                }
+            }
+        }
+    }
     /// Fades voice `id` out over `seconds`, then stops it.
     pub fn fade_out(&mut self, id: u64, seconds: f32) {
-        if self.gate.cancel(id) {
-            return;
-        }
         let Some(v) = self.playing.get_mut(&id) else {
             return;
         };
@@ -363,8 +399,12 @@ impl Audio {
                     real.handle.stop(Tween::default());
                 }
             }
+            None if self.headless && seconds > 0.0 => {
+                v.stopping = true;
+                v.gain.to(0.0, seconds);
+            }
             None => {
-                self.playing.remove(&id);
+                self.end(id, true);
             }
         }
     }
@@ -375,20 +415,29 @@ impl Audio {
     }
     /// `Some(true)` if voice `id` is virtual, `None` if it isn't playing.
     pub fn is_virtual(&self, id: u64) -> Option<bool> {
-        if self.gate.is_waiting(id) {
-            return Some(true);
+        self.playing.get(&id).map(|v| v.real.is_none() && !self.headless)
+    }
+    /// What became of voice `id`.
+    pub fn state(&self, id: u64) -> SoundState {
+        match self.is_virtual(id) {
+            None => SoundState::Ended,
+            Some(_) if self.gate.is_locked() => SoundState::Waiting,
+            Some(true) => SoundState::Virtual,
+            Some(false) => SoundState::Playing,
         }
-        self.playing.get(&id).map(|v| v.real.is_none())
     }
     /// Real and virtual voices (music not counted).
     pub fn voice_count(&self) -> (u32, u32) {
         self.playing
             .values()
             .filter(|v| !v.exempt && !v.stopping)
-            .fold(
-                (0, 0),
-                |(r, n), v| if v.real.is_some() { (r + 1, n) } else { (r, n + 1) },
-            )
+            .fold((0, 0), |(r, n), v| {
+                if v.real.is_some() || self.headless {
+                    (r + 1, n)
+                } else {
+                    (r, n + 1)
+                }
+            })
     }
     pub fn set_voice_limit(&mut self, limit: u32) {
         self.limits.voice_limit = limit.min(MAX_VOICE_LIMIT);

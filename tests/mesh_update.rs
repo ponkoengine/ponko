@@ -8,7 +8,7 @@ use ponko::render::{InstanceBatchOptions, MeshData, Model};
 
 #[test]
 fn the_handle_and_everything_showing_it_stay_while_the_geometry_changes() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         let model = ctx.world.spawn((ponko::d3::Transform::default(), Model::new(mesh)));
@@ -60,7 +60,7 @@ fn updating_every_frame_keeps_the_handle_and_the_tables() {
 
 #[test]
 fn bad_data_and_meshes_that_cant_change_return_errors_and_keep_their_geometry() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         let bytes = ctx.asset_inventory().get(AssetClass::Mesh).bytes;
@@ -116,9 +116,24 @@ fn bad_data_and_meshes_that_cant_change_return_errors_and_keep_their_geometry() 
 }
 
 #[test]
+fn data_without_triangles_is_a_mesh_that_can_be_filled_later() {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+        let material = ctx.gfx.default_material();
+        let mesh = ctx.gfx.create_mesh(&MeshData::default(), material);
+        assert!(ctx.is_live(mesh));
+        ctx.gfx.update_mesh(mesh, &MeshData::cube(2.0));
+        let (_, full) = ctx.gfx.mesh_bounds(mesh).unwrap();
+        assert!(full > 1.0);
+        ctx.gfx.update_mesh(mesh, &MeshData::default());
+        let (_, empty) = ctx.gfx.mesh_bounds(mesh).unwrap();
+        assert_eq!(empty, 0.0, "nothing left of the cube");
+    });
+}
+
+#[test]
 #[should_panic(expected = "update_mesh: that mesh was freed")]
 fn update_mesh_panics_with_the_reason() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         ctx.gfx.free(mesh);
@@ -128,7 +143,7 @@ fn update_mesh_panics_with_the_reason() {
 
 #[test]
 fn a_loaded_mesh_of_several_materials_keeps_its_geometry() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         // Its walls and roof have materials of their own.
         let house = ctx.gfx.load_mesh("models/house.glb");
         let err = ctx.gfx.try_update_mesh(house, &MeshData::cube(1.0)).unwrap_err();

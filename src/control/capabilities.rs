@@ -19,7 +19,8 @@ pub(super) const FEATURES: &[(&str, bool)] = &[
     ("window", cfg!(feature = "window")),
     ("audio", cfg!(feature = "audio")),
     ("inspector", cfg!(feature = "inspector")),
-    ("editor", cfg!(feature = "editor")),
+    ("embed", cfg!(feature = "embed")),
+    ("gpu-tests", cfg!(feature = "gpu-tests")),
     ("control-env", cfg!(feature = "control-env")),
     ("web-control", cfg!(feature = "web-control")),
     ("gamepad", cfg!(feature = "gamepad")),
@@ -32,7 +33,6 @@ pub(super) const FEATURES: &[(&str, bool)] = &[
     ("lobby", cfg!(feature = "lobby")),
     ("webrtc", cfg!(feature = "webrtc")),
     ("steam", cfg!(feature = "steam")),
-    ("dlss", cfg!(feature = "dlss")),
     ("3d", cfg!(feature = "3d")),
     ("navmesh", cfg!(feature = "navmesh")),
     ("accessibility", cfg!(feature = "accessibility")),
@@ -67,18 +67,23 @@ pub(super) const FEATURES: &[(&str, bool)] = &[
 pub(super) fn unavailable(ctx: &Ctx, method: &str) -> Option<String> {
     match method {
         "debug.console.help" | "debug.console.run" => ctx.console.unavailable().map(String::from),
-        "screenshot" if ctx.headless => {
-            Some("headless games have no window to capture; launch the game with a window".into())
+        "screenshot" if !ctx.draws_frames() => {
+            Some("this headless game draws nothing; start it with PONKO_OFFSCREEN=1 to draw without a window".into())
         }
         "perf.trace" if ctx.headless => Some("headless games have no frames to trace".into()),
         "input.scenario.load" if !ctx.input.injection_allowed() => Some(
             "input injection is off: start the game with PONKO_INPUT_INJECTION=1 or call Game::input_injection(true)"
                 .into(),
         ),
+        "texts.language" if ctx.world.get_resource::<crate::locale::Strings>().is_none() => {
+            Some("this game has loaded no texts (see `Assets::load_strings`)".into())
+        }
         #[cfg(not(feature = "3d"))]
         "quality.set" => Some(super::NO_QUALITY.into()),
         #[cfg(not(feature = "3d"))]
         "editor.pick" | "editor.material" | "editor.camera" => Some(super::editor::NO_3D.into()),
+        #[cfg(not(any(feature = "physics", feature = "physics3d")))]
+        "physics.why_no_contact" => Some("built without the `physics` and `physics3d` features".into()),
         // Asks for no lines: errors only when output isn't captured.
         "logs.get" => crate::logs::get(None, 0).err(),
         _ => None,
@@ -88,8 +93,8 @@ pub(super) fn unavailable(ctx: &Ctx, method: &str) -> Option<String> {
 /// Accepted, but with less effect than in a windowed game.
 fn limited(ctx: &Ctx, method: &str) -> Option<&'static str> {
     match method {
-        "perf.hud" if ctx.headless => Some("accepted, but a headless game draws no overlay"),
-        "debug.draw" if ctx.headless => Some("accepted, but a headless game draws nothing"),
+        "perf.hud" if !ctx.draws_frames() => Some("accepted, but a headless game draws no overlay"),
+        "debug.draw" if !ctx.draws_frames() => Some("accepted, but a headless game draws nothing"),
         #[cfg(feature = "3d")]
         "quality.set" if ctx.headless => Some(
             "accepted (the settings change and perf.get reports them), but a headless game draws nothing, and `recommended` needs a GPU",
@@ -136,7 +141,7 @@ fn subsystems(ctx: &Ctx, gpu: Option<&crate::render::GpuCapabilities>) -> Value 
     let windowed = !ctx.headless;
     let renderer = if !cfg!(feature = "window") {
         compiled_out("window")
-    } else if !windowed {
+    } else if !ctx.draws_frames() {
         json!({ "feature": "window", "compiled": true, "active": false, "reason": "running headless" })
     } else {
         json!({
@@ -184,7 +189,7 @@ fn subsystems(ctx: &Ctx, gpu: Option<&crate::render::GpuCapabilities>) -> Value 
     } else {
         compiled_out("audio")
     };
-    let net = &ctx.net;
+    let net = &ctx.net.lockstep;
     json!({
         "renderer": renderer,
         "inspector": windowed_only("inspector", cfg!(feature = "inspector")),
@@ -239,6 +244,12 @@ fn report_with_gpu(ctx: &Ctx, gpu: Option<&crate::render::GpuCapabilities>) -> V
         "subsystems": subsystems(ctx, gpu),
         "methods": methods,
         "plugins": ctx.extensions.plugins,
+        "project": ctx.project().map(|p| json!({
+            "name": p.name,
+            "file": p.file.to_json(),
+            "problems": p.problems,
+            "set_in_code": p.set_in_code.iter().cloned().collect::<serde_json::Map<_, _>>(),
+        })),
         "reflection": {
             "components": components,
             "resources": resources,
@@ -484,13 +495,7 @@ mod tests {
         ctx.world.reflect::<Tag>();
         ctx.world.spawn((Tag { id: 7 },));
         ctx.world
-            .describe_component(
-                "Health",
-                crate::reflect::ValueSchema::object([
-                    ("current", crate::reflect::ValueSchema::Number),
-                    ("max", crate::reflect::ValueSchema::Number),
-                ]),
-            )
+            .describe_component("Tag", crate::reflect::ValueSchema::Opaque)
             .unwrap();
         // SAFETY: plain bytes; any f32 is a valid value.
         let id = unsafe { ctx.world.raw().register_component("CHealth", 4, 4, None) };
@@ -514,10 +519,9 @@ mod tests {
         let health = comp("Health");
         assert_eq!(
             (health["status"].clone(), health["source"].clone()),
-            (json!("described"), json!("described"))
+            (json!("described"), json!("type"))
         );
         assert_eq!(health["json_schema"]["properties"]["max"]["type"], "number");
-        // A custom serializer: the shape isn't guessed from a live value.
         let tag = comp("Tag");
         assert_eq!(tag["status"], "opaque");
         assert!(tag["reason"].is_string() && tag.get("json_schema").is_none());

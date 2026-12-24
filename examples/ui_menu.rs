@@ -13,6 +13,8 @@
 //! menu works the same with the keyboard, a gamepad and the mouse: Tab and
 //! the arrow keys move focus, Enter presses, Escape closes the dialog (and
 //! leaves the menu open).
+//!
+//! With a controller, confirming the name opens a keyboard on the screen.
 
 use ponko::prelude::*;
 use ponko::ui::{Ui, UiEvent, UiId, UiLayout, UiLive};
@@ -43,6 +45,7 @@ pub fn build(ui: &mut Ui) -> Menu {
         .id();
     let play = ui
         .button(root, "Play")
+        .primary()
         .layout(UiLayout::fixed(240.0, 40.0))
         .accessible_description("Starts a new run")
         .id();

@@ -13,11 +13,11 @@
 use std::ffi::c_char;
 
 use ponko::__ffi;
+use ponko::d3::Effect;
 use ponko::handle::LiveCounts;
 use ponko::inventory::{AssetClass, AssetOwner, AssetOwnerRef, AssetRecordRef};
 use ponko::prelude::{Font, Sound, Texture};
 use ponko::render::Compute;
-use ponko::render::Effect;
 use ponko::render::GpuBuffer;
 use ponko::render::InstanceBatch;
 use ponko::render::Material;
@@ -79,13 +79,17 @@ pub enum PonkoHandleKind {
     /// `RenderTarget`): live only while it is a live render target, and
     /// freeing a texture that isn't one is an invalid argument.
     PONKO_HANDLE_RENDER_TARGET = 13,
+    /// `PonkoEffect2D`.
+    PONKO_HANDLE_EFFECT2D = 14,
 }
 
 /// The value of `PonkoHandleKind::PONKO_HANDLE_RENDER_TARGET`, for matching on a `uint32_t`.
 const RENDER_TARGET: u32 = PonkoHandleKind::PONKO_HANDLE_RENDER_TARGET as u32;
+/// The value of `PonkoHandleKind::PONKO_HANDLE_EFFECT2D`.
+const EFFECT2D: u32 = PonkoHandleKind::PONKO_HANDLE_EFFECT2D as u32;
 
 /// How many handles of each kind are live (Rust `LiveCounts`), from
-/// `ponko_ctx_live_counts`.
+/// `ponko_ctx_live_counts_ex`.
 /// ```
 /// assert_eq!(ponko_ffi::PonkoLiveCounts::default().textures, 0);
 /// ```
@@ -193,6 +197,10 @@ macro_rules! with_handle {
                 let $h = __ffi::from_id::<SpriteMaterial>($id);
                 Ok($body)
             }
+            EFFECT2D => {
+                let $h = __ffi::from_id::<ponko::d2::Effect>($id);
+                Ok($body)
+            }
             RENDER_TARGET => {
                 let $h = __ffi::from_id::<RenderTarget>($id);
                 Ok($body)
@@ -256,20 +264,6 @@ pub unsafe extern "C" fn ponko_ctx_handle_free(ctx: *mut PonkoCtx, kind: u32, id
             with_handle!(kind, id, |h| c.free(h))
         })
     })
-}
-
-/// How many handles of each kind are live now (Rust `Ctx::live_counts`).
-/// # Safety
-/// `ctx` null or live; output writable.
-/// ```
-/// let mut counts = ponko_ffi::PonkoLiveCounts::default();
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_live_counts(std::ptr::null_mut(), &mut counts) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_live_counts_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_live_counts(ctx: *mut PonkoCtx, out_counts: *mut PonkoLiveCounts) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { ctx_access(ctx, |c| out(out_counts, c.live_counts().into())) })
 }
 
 /// A class of asset handle in the asset inventory (Rust `AssetClass`), for
