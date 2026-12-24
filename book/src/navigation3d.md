@@ -176,6 +176,28 @@ says so.
 </div>
 </div>
 
+An enemy that chases the player needs no more than this:
+
+```rust
+# use ponko::prelude::*;
+# #[derive(Component)]
+# struct Player;
+fn chase(ctx: &mut Ctx) {
+    let Some(player) = ctx.world.query::<&d3::Transform>().filter::<With<Player>>().iter().next() else { return };
+    let at = player.position;
+    ctx.world.query::<&mut d3::NavAgent>().for_each(|enemy| enemy.destination = Some(at));
+}
+```
+
+A player who jumps, flies or stands on a crate that isn't in the bake doesn't
+stop it: a destination in the air means the ground below it, on the floor the
+player is on. When nothing leads to the destination (a table, a roof, a closed
+room, a click on a tree), the agent goes as near as it can and stands there with
+the status `AsNearAsPossible`, until something opens. One with
+`stay_if_unreachable: true` doesn't set out at all then, and says `NoRoute`. An
+agent that is itself above the mesh, such as one that was thrown, comes down to
+the ground below it at its speed, and walks on.
+
 Build a `d3::NavAgent` like any other component, with struct-update syntax:
 name the settings you change (`speed`, `radius`, `acceleration`,
 `destination`, the avoidance settings) and end with `..Default::default()`.
@@ -199,13 +221,16 @@ the route closed or was carved again, or one opened that could make the way
 shorter. The other agents walk on, so one moving obstacle doesn't make a whole
 level plan again. A replan keeps the agent's speed (a teleported agent starts
 from a standstill), so an agent can follow a target that moves every tick.
-Unreachable agents wait until their destination changes or something opens. An
+Agents that can't reach their destination wait as near to it as they got, until
+it changes or something opens. An
 agent trapped inside a newly blocked polygon stops; it is not automatically
 pushed out.
 
 After each navigation step an agent says how it is getting on: `status()` is
-`Idle` (no destination), `Moving`, `Arrived`, `NoRoute` or `InvalidSettings`
-(it can't move, for example with a radius larger than the bake's),
+`Idle` (no destination), `Moving`, `Arrived`, `AsNearAsPossible` (nothing leads
+there), `NoRoute` (nor does it try, or it isn't above the mesh) or
+`InvalidSettings` (it can't move, for example with a radius larger than the
+bake's),
 `velocity()` is for its walk animation, and `remaining_distance()` is the way
 left along its route. In C, `ponko_ctx_nav_agent_state` fills a
 `PonkoNavAgentState` with the three.
@@ -554,7 +579,7 @@ allocate scratch and refresh polygon bounds across the mesh; the budget bounds
 tile count, not wall-clock duration. A carving bake keeps every tile's
 heightfield layers in memory. A carve obstacle that fully
 cuts a corridor leaves the two sides unconnected: `find_path` returns
-`NavPathError::NoRoute` and agents wait until the hole is removed.
+`NavPathError::NoRoute` and agents wait at the hole until it is removed.
 
 ### Detail heights and rebuild cost
 
