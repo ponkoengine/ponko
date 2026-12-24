@@ -724,19 +724,21 @@ impl Graphics {
     }
 
     /// The shape of a model for physics, a figure as it stands at rest: its
-    /// corners as they are stored may be in any space. With where the file
-    /// was found and the files its buffers came from.
+    /// corners as they are stored may be in any space. With what its
+    /// triangles are made of by their materials, where the file was found and
+    /// the files its buffers came from.
     #[cfg(feature = "physics3d")]
     pub(crate) fn read_solid_data(
         &self,
         path: &str,
-    ) -> Result<(MeshData, assets::Origin, Vec<String>), crate::error::Error> {
+    ) -> Result<(MeshData, crate::d3::Surfaces, assets::Origin, Vec<String>), crate::error::Error> {
         let (loaded, origin) = self.read_gltf(path)?;
+        let surfaces = super::gltf_parts::surfaces(&loaded.parts, &gltf::material_names(&loaded.materials));
         let mut data = loaded.data;
         if let Some(skin) = &loaded.skin {
             pose(&mut data, skin, &Skeleton::from_shared(skin.joints.clone()));
         }
-        Ok((data, origin, loaded.files))
+        Ok((data, surfaces, origin, loaded.files))
     }
 
     /// What is said of the model `path`.
@@ -3221,6 +3223,11 @@ impl Ctx {
                 ));
             });
         self.advance_animators(self.time.passed());
+        #[cfg(feature = "physics3d")]
+        {
+            // Frames show a moment between two ticks.
+            self.physics3d.zones.ahead = self.time.fixed_alpha() * self.time.fixed_dt();
+        }
         super::gltf_motion::frame(self);
         self.gfx.write_animated_morphs(&mut self.world);
     }
@@ -3231,6 +3238,10 @@ impl Ctx {
     pub(crate) fn advance_animators(&mut self, passed: Passed) {
         self.load_characters();
         self.follow_characters(passed);
+        #[cfg(feature = "physics3d")]
+        {
+            self.physics3d.zones.ahead += passed.game;
+        }
         #[cfg(feature = "physics3d")]
         let mut finished: Vec<ponko_ecs::Entity> = Vec::new();
         #[cfg(feature = "physics3d")]

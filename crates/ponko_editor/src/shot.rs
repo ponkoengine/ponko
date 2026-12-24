@@ -552,28 +552,37 @@ impl Studio {
         while still < 10 {
             self.frame(false)?;
             let editor = &self.app.editor;
-            let busy = editor.thumbnails.is_busy()
-                || editor.page_loads
-                || editor.import.is_busy()
-                || editor.placer.is_landing()
-                || editor.preview.as_ref().is_some_and(crate::preview::Preview::is_busy)
-                || editor.levels().any(|l| !level_view::is_settled(&self.ctx, l));
+            let mut what: Vec<String> = Vec::new();
+            for level in editor.levels().filter(|l| level_view::is_shown(&self.ctx, l)) {
+                if let Some(stage) = level.stage_now().filter(|stage| stage.is_busy()) {
+                    what.push(format!("{}: {}", level.name, stage.busy_with().unwrap_or_default()));
+                }
+                if editor.placer.is_landing(&level.name) {
+                    what.push(format!("{}: something being placed", level.name));
+                }
+            }
+            let others = [
+                (editor.thumbnails.is_busy(), "pictures of files"),
+                (editor.page_loads, "a page"),
+                (editor.import.is_busy(), "an import"),
+                (
+                    editor.preview.as_ref().is_some_and(crate::preview::Preview::is_busy),
+                    "a preview",
+                ),
+            ];
+            what.extend(
+                others
+                    .iter()
+                    .filter(|(busy, _)| *busy)
+                    .map(|(_, name)| name.to_string()),
+            );
+            let busy = !what.is_empty();
             still = if busy { 0 } else { still + 1 };
             if busy {
                 std::thread::sleep(Duration::from_millis(5));
             }
             if Instant::now() > end {
-                let mut what: Vec<String> = editor
-                    .levels()
-                    .filter_map(|l| Some(format!("{}: {}", l.name, l.stage_now()?.busy_with()?)))
-                    .collect();
-                if editor.page_loads {
-                    what.push("the page in front".into());
-                }
-                if editor.thumbnails.is_busy() {
-                    what.push("pictures of files".into());
-                }
-                return Err(format!("still not done after a minute: {}", what.join("; ")));
+                return Err(format!("still not done after 20 seconds: {}", what.join("; ")));
             }
         }
         Ok(())

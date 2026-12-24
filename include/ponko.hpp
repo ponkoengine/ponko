@@ -533,6 +533,21 @@ using nav_crowd_stats = PonkoNavCrowdStats;
 /// How a nav agent got on in the last navigation step (Rust `NavAgent::status` and its neighbours), from
 /// ctx::nav_state: a PonkoNavAgentStatus, its velocity and the distance left.
 using nav_agent_state = PonkoNavAgentState;
+/// How the fog of war looks (Rust `FogLook`): `ponko_fog_look_default()` is the usual one; see ctx::fog_show.
+using fog_look = PonkoFogLook;
+/// What an entity sees in the fog of war, and for whom (Rust `Sight` and `Team`): `range` world units far,
+/// `cone` degrees wide around where it faces, from `above` levels over the ground, for `team` (0 to 31).
+struct sight {
+    float range = 10;
+    float cone = 360;
+    std::uint32_t above = 0;
+    std::uint32_t team = 0;
+};
+/// What a team knows of a place in the fog of war: whether it sees it now, and whether it ever has.
+struct fog_known {
+    bool visible = true;
+    bool explored = true;
+};
 /// How a group goes to its places and stands there (Rust `Formation` and `Arrangement`), for ctx::order_move.
 struct arrangement {
     /// PONKO_FORMATION_LOOSE (around the target), PONKO_FORMATION_ROWS or PONKO_FORMATION_KEEP (as they stand).
@@ -1076,6 +1091,17 @@ using character3d = PonkoCharacter3D;
 /// The built-in `Joint2D` component (Rust `d2::Joint`): holds two bodies together. Make one with hinge_joint2d
 /// and friends.
 using joint2d = PonkoJoint2D;
+/// The built-in `Surface` component (Rust `Surface`): what an entity and all that is attached to it is
+/// made of, for sounds, dust and bullet holes. Make one with surface_of; ctx::surface tells it of a hit.
+using surface = PonkoSurface;
+/// The number of the surface called `name`, the same as long as the program runs; 0 for "". What
+/// ctx::surface and character3d::ground_surface give.
+inline std::uint32_t surface_id(const char* name) { return ponko_surface_id(name); }
+/// The name of surface `id`, "" for 0.
+inline const char* surface_name(std::uint32_t id) { return ponko_surface_name(id); }
+/// A surface called `name`, with its collider's friction and bounciness:
+/// `world.spawn(at, collider3d_box({1, 1, 1}), surface_of("wood"))`.
+inline surface surface_of(const char* name) { return ponko_surface(name); }
 /// The built-in `Joint3D` component (Rust `d3::Joint`): holds two bodies together. Make one with hinge_joint3d
 /// and friends.
 using joint3d = PonkoJoint3D;
@@ -1107,14 +1133,14 @@ inline collision_groups collision_layer(const char* name) {
 }
 /// What a filter3d holds; build one with ponko::filter3d.
 struct query_filter3d {
-    /// Look through `exclude_entity`.
-    bool exclude = false;
-    /// The entity to look through, when `exclude`.
-    std::uint64_t exclude_entity = 0;
+    /// What it looks through (filter3d::exclude, exclude_tree).
+    PonkoExcluded exclude{};
     /// The query touches colliders as a collider with these groups would.
     collision_groups groups = ponko_collision_groups_all();
     /// Sees sensors as well.
     bool sensors = false;
+    /// Meets characters with hit zones by those (filter3d::shots).
+    bool shots = false;
 };
 /// What a 3D ray or shape cast hit (Rust `Hit3D`): entity, point, normal and distance in meters.
 using hit3d = PonkoHit3D;
@@ -1508,6 +1534,46 @@ inline vehicle3d vehicle(std::initializer_list<wheel3d> wheels) {
 }
 /// Where to draw `w` for a chassis at `chassis`: steer, spin and suspension travel included.
 inline transform3d wheel_pose(const wheel3d& w, const transform3d& chassis) { return ponko_wheel3d_pose(&w, chassis); }
+/// Where a character can be hit (Rust `d3::HitZones`): zones that move with its animation, for queries with
+/// filter3d::shots. Give them to it with ctx::set_hit_zones.
+/// `hit_zones::humanoid().cuboid("shield", "LeftHand", {0.1f, 1.2f, 0.8f})`.
+class hit_zones {
+public:
+    /// None yet.
+    hit_zones() = default;
+    /// `head`, `torso`, `arms` and `legs` of a human, found by the names of its bones.
+    static hit_zones humanoid() { hit_zones z; z.humanoid_ = true; return z; }
+    /// With a zone `name` along the bone that starts at `joint`, `radius` meters thick.
+    hit_zones capsule(std::string name, std::string joint, float radius) const {
+        return with({std::move(name), std::move(joint), PONKO_ZONE_CAPSULE, radius, {}, {}});
+    }
+    /// With a ball `name` around `joint`.
+    hit_zones sphere(std::string name, std::string joint, float radius) const {
+        return with({std::move(name), std::move(joint), PONKO_ZONE_SPHERE, radius, {}, {}});
+    }
+    /// With a box `name` around `joint`, its sides along the character's own directions as it stands at rest.
+    hit_zones cuboid(std::string name, std::string joint, vec3 size) const {
+        return with({std::move(name), std::move(joint), PONKO_ZONE_CUBOID, 0.0f, size, {}});
+    }
+    /// Moves the zone added last by `offset` from its joint, in the same directions.
+    hit_zones offset(vec3 offset) const {
+        hit_zones z = *this;
+        if (!z.zones_.empty()) z.zones_.back().offset = offset;
+        return z;
+    }
+    /// Calls `f` with what ponko_ctx_set_hit_zones takes.
+    template<class F> void raw(F f) const {
+        std::vector<PonkoHitZone> list;
+        for (const zone& z : zones_)
+            list.push_back({z.name.c_str(), z.joint.c_str(), z.shape, z.radius, z.size, z.offset});
+        f(humanoid_, list.data(), list.size());
+    }
+private:
+    struct zone { std::string name, joint; std::uint32_t shape; float radius; vec3 size, offset; };
+    hit_zones with(zone z) const { hit_zones all = *this; all.zones_.push_back(std::move(z)); return all; }
+    bool humanoid_ = false;
+    std::vector<zone> zones_;
+};
 /// One bone of a ragdoll (Rust `RagdollBone`): the joint it starts at and
 /// the capsule standing in for it, which runs to the joint's first child.
 /// `ragdoll_bone("spine", 0.1f).swing(0.5f)`.
@@ -1557,13 +1623,22 @@ inline friction_curve friction_curve_sideways() { return ponko_friction_curve_si
 inline collision_groups groups(std::uint32_t memberships, std::uint32_t filter) { return {memberships, filter}; }
 /// In every group, touching every group: what a new collider has (Rust `CollisionGroups::default()`).
 inline collision_groups collision_groups_all() { return ponko_collision_groups_all(); }
+namespace detail {
+inline void exclude(PonkoExcluded& through, entity e, bool tree) {
+    if (ponko_excluded_add(&through, e, tree) != PONKO_OK) throw std::invalid_argument(ponko_last_error());
+}
+}
 /// What a 2D query sees: every solid collider (no sensors) in every group by default (Rust `d2::QueryFilter`).
 struct filter2d {
     PonkoQueryFilter2D raw{};
     /// The groups the query touches as; the C calls take them next to `raw`.
     collision_groups raw_groups = ponko_collision_groups_all();
-    /// Ignores entity `e` (say, the one casting).
-    filter2d& exclude(entity e) { raw.exclude = true; raw.exclude_entity = e; return *this; }
+    /// Looks through `e` (say, the one casting). Each call adds one, up to eight; more throw
+    /// std::invalid_argument: put them on a collision layer of their own.
+    filter2d& exclude(entity e) { detail::exclude(raw.exclude, e, false); return *this; }
+    /// Looks through `e` and everything attached to it: the player with the gun in their hand
+    /// (Rust `QueryFilter::exclude_tree`).
+    filter2d& exclude_tree(entity e) { detail::exclude(raw.exclude, e, true); return *this; }
     /// Sees only the colliders on these layers: `.layers({"wall", "door"})` (Rust `QueryFilter::layers`).
     filter2d& layers(std::initializer_list<const char*> names) {
         raw_groups = ponko_collision_layers(names.begin(), names.size());
@@ -1578,8 +1653,15 @@ struct filter2d {
 /// What a 3D query sees: every solid collider (no sensors) by default.
 struct filter3d {
     query_filter3d raw{};
-    /// Looks through `e` (say, the one casting).
-    filter3d& exclude(entity e) { raw.exclude = true; raw.exclude_entity = e; return *this; }
+    /// For bullets, arrows and swords: characters with hit_zones are hit at the head, the torso, the arms and
+    /// the legs as they move, not at the capsule they walk with (Rust `QueryFilter::shots`).
+    static filter3d shots() { filter3d f; f.raw.shots = true; return f; }
+    /// Looks through `e` (say, the one casting). Each call adds one, up to eight; more throw
+    /// std::invalid_argument: put them on a collision layer of their own.
+    filter3d& exclude(entity e) { detail::exclude(raw.exclude, e, false); return *this; }
+    /// Looks through `e` and everything attached to it: the player with the gun in their hand
+    /// (Rust `QueryFilter::exclude_tree`).
+    filter3d& exclude_tree(entity e) { detail::exclude(raw.exclude, e, true); return *this; }
     /// Sees only the colliders on these layers: `.layers({"wall", "door"})` (Rust `QueryFilter::layers`).
     filter3d& layers(std::initializer_list<const char*> names) {
         raw.groups = ponko_collision_layers(names.begin(), names.size());
@@ -2131,7 +2213,6 @@ inline query_filter_ex query_filter_ex_defaults() {
 inline query_filter_ex query_filter_ex_of(const filter2d& f) {
     query_filter_ex x = query_filter_ex_defaults();
     x.exclude = f.raw.exclude;
-    x.exclude_entity = f.raw.exclude_entity;
     x.groups = f.raw_groups;
     x.sensors = f.raw.sensors;
     return x;
@@ -2140,9 +2221,9 @@ inline query_filter_ex query_filter_ex_of(const filter2d& f) {
 inline query_filter_ex query_filter_ex_of(const filter3d& f) {
     query_filter_ex x = query_filter_ex_defaults();
     x.exclude = f.raw.exclude;
-    x.exclude_entity = f.raw.exclude_entity;
     x.groups = f.raw.groups;
     x.sensors = f.raw.sensors;
+    x.shots = f.raw.shots;
     return x;
 }
 
@@ -3320,6 +3401,7 @@ protected:
         else if constexpr (std::is_same<T, character3d>::value) status = ponko_character3d_component(world, &id);
         else if constexpr (std::is_same<T, joint3d>::value) status = ponko_joint3d_component(world, &id);
         else if constexpr (std::is_same<T, joint2d>::value) status = ponko_joint2d_component(world, &id);
+        else if constexpr (std::is_same<T, surface>::value) status = ponko_surface_component(world, &id);
         else if constexpr (std::is_same<T, contact_modifier3d>::value) status = ponko_contact_modifier3d_component(world, &id);
         else if constexpr (std::is_same<T, vehicle3d>::value) status = ponko_vehicle3d_component(world, &id);
         else if constexpr (std::is_same<T, terrain_collider>::value) status = ponko_terrain_collider_component(world, &id);
@@ -3440,8 +3522,9 @@ protected:
         static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, sprite>...>::value,
                       "sprite is not a query column: query transform2d (and your own components) instead");
         static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, rigid_body>..., std::is_same<detail::bare<Ts>, collider>...,
-                                        std::is_same<detail::bare<Ts>, character2d>..., std::is_same<detail::bare<Ts>, joint2d>...>::value,
-                      "rigid_body, collider, character2d and joint2d are not query columns: use get/set (velocity is fine)");
+                                        std::is_same<detail::bare<Ts>, character2d>..., std::is_same<detail::bare<Ts>, joint2d>...,
+                                        std::is_same<detail::bare<Ts>, surface>...>::value,
+                      "rigid_body, collider, character2d, joint2d and surface are not query columns: use get/set (velocity is fine)");
         static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, rigid_body3d>..., std::is_same<detail::bare<Ts>, collider3d>...,
                                         std::is_same<detail::bare<Ts>, character3d>..., std::is_same<detail::bare<Ts>, joint3d>...,
                                         std::is_same<detail::bare<Ts>, contact_modifier3d>...>::value,
@@ -11777,6 +11860,60 @@ public:
         detail::check(ponko_ctx_order_done(raw_, order, &done));
         return done;
     }
+    /// Puts fog of war over a map of `width` by `height` cells (Rust `FogOfWar`), beginning at `origin`; with
+    /// `on_ground` they lie on the ground of a 3D world, and every place in the fog is an x and a z. `walls`
+    /// (empty: none) has a byte for each cell, row by row: other than 0, nobody sees through. `levels` (empty:
+    /// flat) has the height of each cell's ground in steps: one sees up to one's own height.
+    void fog_start(std::uint32_t width, std::uint32_t height, float cell_size, vec2 origin = {0, 0},
+                   bool on_ground = false, const std::vector<std::uint8_t>& walls = {},
+                   const std::vector<std::uint8_t>& levels = {}) {
+        const std::size_t cells = std::size_t(width) * height;
+        if ((!walls.empty() && walls.size() != cells) || (!levels.empty() && levels.size() != cells))
+            throw std::invalid_argument("fog_start: walls and levels have a byte for each cell");
+        detail::check(ponko_ctx_fog_start(raw_, width, height, cell_size, origin, on_ground,
+                                          walls.empty() ? nullptr : walls.data(),
+                                          levels.empty() ? nullptr : levels.data()));
+    }
+    /// Takes the fog away: nothing is dark or hidden any more.
+    void fog_stop() { detail::check(ponko_ctx_fog_stop(raw_)); }
+    /// Makes a cell of the fog's map a wall, or no longer one: a door.
+    void fog_set_wall(std::uint32_t x, std::uint32_t y, bool wall) {
+        detail::check(ponko_ctx_fog_set_wall(raw_, x, y, wall));
+    }
+    /// Gives `e` eyes in the fog, from where its transform is; std::nullopt takes them away.
+    void fog_set_sight(entity e, std::optional<sight> eyes) {
+        PonkoSight c{};
+        if (eyes) c = {eyes->range, eyes->cone, eyes->above, eyes->team};
+        detail::check(ponko_ctx_fog_set_sight(raw_, e, eyes ? &c : nullptr));
+    }
+    /// Draws `e`, of team `team`, only while the team on the screen sees it: an enemy (Rust `HiddenInFog`).
+    void fog_hide(entity e, std::uint32_t team, bool hidden = true) {
+        detail::check(ponko_ctx_fog_hide(raw_, e, team, hidden));
+    }
+    /// Draws `e`, of team `team`, as the team on the screen saw it last: a building that reaches `radius`
+    /// around its middle (Rust `RememberedInFog`). A negative radius stops it.
+    void fog_remember(entity e, std::uint32_t team, float radius = 0) {
+        detail::check(ponko_ctx_fog_remember(raw_, e, team, radius));
+    }
+    /// What `team` knows of a place as of the end of the last tick (Rust `FogOfWar::visible` and `explored`).
+    fog_known fog_at(std::uint32_t team, vec2 at) const {
+        fog_known known;
+        detail::check(ponko_ctx_fog_at(raw_, team, at, &known.visible, &known.explored));
+        return known;
+    }
+    /// Whether the fog on this screen hides `e`: ask before drawing something of your own over an enemy.
+    bool hidden_in_fog(entity e) const {
+        bool hidden = false; detail::check(ponko_ctx_hidden_in_fog(raw_, e, &hidden)); return hidden;
+    }
+    /// `team` has seen everything within `radius` of `at` from now on: a map that fills in.
+    void fog_reveal(std::uint32_t team, vec2 at, float radius) {
+        detail::check(ponko_ctx_fog_reveal(raw_, team, at, radius));
+    }
+    /// Whose fog this machine draws, and how (Rust `FogPicture`): what these teams see together. With no
+    /// teams everything is seen, for a replay or a player who is out.
+    void fog_show(const std::vector<std::uint32_t>& teams, const fog_look& look = ponko_fog_look_default()) {
+        detail::check(ponko_ctx_fog_show(raw_, teams.data(), teams.size(), &look));
+    }
     /// How `e`'s agent got on in the last navigation step (Rust `NavAgent::status`, `velocity` and
     /// `remaining_distance`): its `status` is a PonkoNavAgentStatus. std::nullopt if `e` is not an agent.
     std::optional<nav_agent_state> nav_state(entity e) const {
@@ -14239,6 +14376,21 @@ public:
         detail::check(ponko_ctx_physics3d_clear_terrain_rebuild(raw_));
         owner_->terrain_rebuild = nullptr;
     }
+    /// The name of what a query hit is made of there, for the sound and the hole, "" if nobody said (Rust
+    /// `Ctx::surface`): the entity's surface, else the material of the triangle, the layer painted on a
+    /// terrain, or the surface of what it is attached to.
+    const char* surface(const hit3d& hit) const {
+        std::uint32_t id = 0;
+        detail::check(ponko_ctx_surface3d(raw_, &hit, &id));
+        return ponko_surface_name(id);
+    }
+    /// The name of what a 2D query hit is made of: of a level's tiles, their class.
+    const char* surface(const ray_hit& hit) const {
+        std::uint32_t id = 0;
+        detail::check(ponko_ctx_surface(raw_, &hit, &id));
+        return ponko_surface_name(id);
+    }
+
     /// The closest collider a ray hits within `max_distance`.
     std::optional<hit3d> cast_ray3d(vec3 origin, vec3 direction, float max_distance, filter3d filter = {}) {
         const query_filter_ex f = query_filter_ex_of(filter);
@@ -14357,6 +14509,22 @@ public:
         if (status == PONKO_NOT_FOUND) return std::nullopt;
         detail::check(status);
         return c;
+    }
+    /// Lets shots hit `e` by these zones (Rust `d3::HitZones`), in place of those it has; empty ones take
+    /// them away. `e` has the skeleton, or its model is attached to it.
+    void set_hit_zones(entity e, const hit_zones& zones) {
+        zones.raw([&](bool humanoid, const PonkoHitZone* list, std::size_t n) {
+            detail::check(ponko_ctx_set_hit_zones(raw_, e, humanoid, list, n));
+        });
+    }
+    /// The name of the zone a shot hit: "head", "torso", ..., "" for all that has none (Rust `d3::Hit::zone`).
+    std::string hit_zone(const hit3d& hit) const {
+        std::size_t n = 0;
+        detail::check(ponko_ctx_hit_zone(raw_, bits(hit.entity), hit.zone, nullptr, 0, &n));
+        std::string name(n + 1, '\0');
+        detail::check(ponko_ctx_hit_zone(raw_, bits(hit.entity), hit.zone, &name[0], name.size(), &n));
+        name.resize(n);
+        return name;
     }
     /// Hands `e`'s skeleton over to physics (Rust `Ctx::start_ragdoll`): a
     /// body per bone, jointed to the nearest chosen ancestor. The bodies are

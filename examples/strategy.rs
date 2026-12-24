@@ -9,9 +9,14 @@
 //! button chooses units, the right button sends them: each gets a place of its
 //! own, and they walk around the rocks and each other. Space flies to them, Escape
 //! quits.
+//!
+//! The rest of the map is in the dark until they have been there, and what they
+//! don't see now is as they left it: red camps, whose guards are drawn only while
+//! somebody sees them. High ground sees further.
 
 use ponko::d3::*;
 use ponko::flow::Formation;
+use ponko::fog::{FogOfWar, HiddenInFog, RememberedInFog, Sight, Team};
 use ponko::nav::{NavBakeSettings, NavSource};
 use ponko::prelude::*;
 use ponko::render::{MaterialDesc, MeshData};
@@ -115,10 +120,43 @@ fn build_map(ctx: &mut Ctx) {
             ..Default::default()
         };
         let at = Transform::at(vec3(at.x, height(at), at.y));
+        let sees = Sight::new(30.0);
         ctx.world
-            .spawn((at, body, walks, Unit { chosen: false }, Clickable::default()));
+            .spawn((at, body, walks, Unit { chosen: false }, Clickable::default(), sees));
+    }
+    add_fog(ctx, body);
+}
+
+// ANCHOR: fog
+/// Darkness over the hills, and in it camps of others with their guards.
+fn add_fog(ctx: &mut Ctx, body: Model) {
+    let cells = UVec2::splat(SIZE as u32 / 2);
+    let mut fog = FogOfWar::on_ground(cells, 2.0).with_origin(Vec2::splat(-SIZE / 2.0));
+    fog.levels_from(5.0, height);
+    ctx.world.insert_resource(fog);
+
+    let red = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0xB8402F)));
+    let hut = Model::new(ctx.gfx.create_mesh(&MeshData::cube(5.0), red));
+    let guard = Model {
+        color: Color::hex(0xD8503A),
+        ..body
+    };
+    for camp in [
+        vec2(-52.0, -30.0),
+        vec2(48.0, -44.0),
+        vec2(60.0, 38.0),
+        vec2(-40.0, 62.0),
+    ] {
+        let on_ground = |at: Vec2| Transform::at(vec3(at.x, height(at), at.y));
+        ctx.world
+            .spawn((on_ground(camp), hut, Team(1), RememberedInFog::new(4.0)));
+        for i in 0..6 {
+            let at = on_ground(camp + Vec2::from_angle(i as f32) * 7.0);
+            ctx.world.spawn((at, guard, Team(1), HiddenInFog));
+        }
     }
 }
+// ANCHOR_END: fog
 
 // ANCHOR: choose_units
 /// A click chooses one unit, a box all in it, and empty ground none.

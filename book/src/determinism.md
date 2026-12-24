@@ -169,12 +169,30 @@ Things that break determinism, and what to do instead:
 | iterating a `HashMap` to decide things | `BTreeMap`, or sort first |
 | reading wall-clock time in sim systems | `ctx.time.sim_tick()`, `ctx.time.sim_time()` |
 
-Floating point is deterministic on one machine and build. Across CPU
-architectures, transcendental functions (`sin`, `exp`) can differ in the
-last bit. `Rng` uses none, so all its calls give the same bits everywhere
-(Rust and the C++ header alike). `angle()` is a plain number in
-`0..TAU`; turning it into a direction with `sin` and `cos` is where
-platforms can differ.
+## Between a Mac and a PC
+
+On one machine and build all of this is the same every time. Between two kinds
+of processor or two systems the last bit of a sine can differ, and after some
+seconds of physics that bit is another place. Turn on the feature
+`physics-determinism` for a game that needs the same result everywhere:
+[lockstep](lockstep.md), or replays that players send each other.
+
+| With `physics-determinism` | |
+|---|---|
+| 2D and 3D physics: bodies, joints, characters, vehicles, queries | the same everywhere |
+| [Attached](attachments.md) things and children, paths, steering and finding the way | the same everywhere |
+| Water made of waves (`WaterDesc::sea`, `lake`) and what floats on it | the same everywhere |
+| `Vec2`, `Vec3`, `Quat`, `Mat4` in your code, with `normalize`, `from_angle`, `to_angle`, `slerp` | the same everywhere |
+| `ctx.random()`, `Noise`, `Ease` | the same everywhere, also without the feature |
+| `sin`, `cos`, `atan2`, `powf`, `exp` of an `f32` in your code | **can differ**: they ask the system. `Vec2::from_angle(a)` has the cosine and the sine of `a`, `v.to_angle()` is the `atan2` |
+| Waves from a spectrum, places on a planet, the bodies of a 2D skeleton, roads | **can differ**: don't let a lockstep game decide by them |
+
+The maths of vectors runs without SIMD then. [Prediction and
+replication](replication.md) don't need the feature: there the server corrects
+whatever differs.
+
+`tests/same_everywhere.rs` plays five small worlds for 600 ticks and compares
+their [hash](#one-number-for-the-state) with one from a Mac with Apple silicon.
 
 ## One number for the state
 

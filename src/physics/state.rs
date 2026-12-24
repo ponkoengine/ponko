@@ -126,6 +126,7 @@ impl Physics {
         self.step = from.step;
         self.paused = from.paused;
         self.world_loads = from.world_loads;
+        self.kin.forget();
         while self.collisions.try_recv().is_ok() {}
     }
 }

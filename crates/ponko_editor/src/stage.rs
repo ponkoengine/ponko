@@ -187,7 +187,7 @@ const ASSET_FIELDS: [(&str, &str, AssetKind); 8] = [
 const PLAY: [&str; 2] = ["Animation", "SpriteAnimator"];
 
 /// Components that change nothing in the drawn world.
-const NOT_DRAWN: [&str; 7] = [
+const NOT_DRAWN: [&str; 8] = [
     "Children",
     "PrefabInstance",
     "PrefabParts",
@@ -198,6 +198,9 @@ const NOT_DRAWN: [&str; 7] = [
     // A picture that goes along with the view is never where a click, its
     // outline and its handles are.
     "Parallax",
+    // It would be before the free camera; the stage has it before the eyes of
+    // who holds it.
+    "HeldItem",
 ];
 
 type Read = (String, Option<Picture>);
@@ -471,7 +474,7 @@ impl Stage {
             let Some(spot) = self.spots.get(id) else { continue };
             // Where it is drawn, and where a click finds it, if the document
             // says where: some components bring a place of their own, also
-            // to what it hangs off, and a held item is before the camera.
+            // to what it hangs off.
             let entity = Entity::from_bits(*id);
             let up = |id: &Id| doc.entity(*id).and_then(|e| e.parent());
             let line: Vec<Id> = std::iter::successors(Some(*id), up).take(99).collect();
@@ -479,7 +482,7 @@ impl Stage {
                 let of = |id| {
                     self.applied
                         .get(id)
-                        .is_some_and(|e: &Arc<document::Entity>| e.has(place) && !e.has("HeldItem"))
+                        .is_some_and(|e: &Arc<document::Entity>| e.has(place))
                 };
                 line.iter().all(of)
             };
@@ -2043,7 +2046,11 @@ fn pose(
     };
     let solid = match (solid, link("Attached3D"), own_3d) {
         (Some(on), Some(link), _) => Some(transform::hang_3d(&on, link)),
-        (on, _, Some(own)) => Some(on.or(root.1).map_or(own, |on| on.to_world(&own))),
+        (on, _, Some(own)) => {
+            let there = on.or(root.1).map_or(own, |on| on.to_world(&own));
+            let held = part.components.get("HeldItem");
+            Some(held.map_or(there, |held| transform::in_hand(&there, held)))
+        }
         (_, _, None) => None,
     };
     at[i] = Some((flat, solid));

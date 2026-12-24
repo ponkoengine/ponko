@@ -366,7 +366,7 @@ word or a name, the menu follows when the theme changes.
 | `color`, `text_size`, `font`, `text_align`, `wrap`, `fit`, `italic`, `rich` | The text. `fit` makes one that is too long smaller, down to this size; `rich` reads [marks in it](ui.md#rich-text), `[action=jump]` too. A value in it is shown as it is; only a text that is nothing but a value, `"{hint}"`, has its marks read. |
 | `turn`, `clip`, `pointer_events` | Drawn turned, in degrees; what sticks out is cut off; `false` lets the pointer through. |
 | `sound`, `silent` | What is heard when it is used instead of [the sound of all](ui-themes.md#sounds), or `true` for none. |
-| `tooltip`, `accessible_name`, `accessible_description`, `live` | What is said about it, to everyone and to a screen reader. |
+| `tooltip`, `accessible_name`, `accessible_description`, `live` | What is said about it, to everyone and to a screen reader. Values of the game go into them as into a text: `"tooltip": "{name}"`. |
 
 `"style": "primary"` marks the one button a screen is about, without any theme
 file. `"theme": "ui/shop.theme.json"` at the top of the file gives this one

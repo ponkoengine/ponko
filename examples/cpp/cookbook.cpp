@@ -1353,6 +1353,30 @@ static void clicking_a_body_selects_it() {
     check(selected == 1 && at.x == 100, "click_body: the body under the pointer is selected");
 }
 
+// ANCHOR: unknown_land
+// 100 by 60 cells of 16 pixels that nobody has seen yet. Once seen, a place
+// stays as it is.
+static void unknown_land(ponko::ctx& ctx) {
+    ctx.fog_start(100, 60, 16);
+    auto stays = ponko_fog_look_default();
+    stays.remembered = stays.saturation = 1;
+    ctx.fog_show({0}, stays);
+}
+
+static void draw_the_map_in(ponko::ctx& ctx, ponko::entity hero) {
+    ctx.fog_reveal(0, ctx.world().get<ponko::transform2d>(hero).position, 120);
+}
+// ANCHOR_END: unknown_land
+
+static void the_map_fills_in_where_the_hero_has_been() {
+    ponko::game("map", 800, 600).run_headless(0, [](ponko::ctx& ctx) {
+        unknown_land(ctx);
+        draw_the_map_in(ctx, ctx.world().spawn(ponko::transform_at({200, 300})));
+        check(ctx.fog_at(0, {220, 300}).explored, "map: seen around the hero");
+        check(!ctx.fog_at(0, {800, 300}).explored, "map: dark farther away");
+    });
+}
+
 // ANCHOR: debug_draw
 struct Watcher { bool sees; ponko::vec2 target; };
 
@@ -2011,8 +2035,7 @@ static void walk_and_follow(ponko::ctx& ctx, ponko::third_person_camera& rig) {
         t.position += wish * 5.0f * dt;
         ponko::turn_towards(t, wish, 10 * dt); // the model's front, the shorter way round
         auto not_me = ponko::query_filter_ex_defaults();
-        not_me.exclude = true;
-        not_me.exclude_entity = me; // the camera looks through the hero's own collider
+        ponko_excluded_add(&not_me.exclude, me, true); // the camera looks through the hero and what they hold
         rig.update_physics(ctx, t.position, not_me, dt);
     });
 }
@@ -2089,6 +2112,52 @@ static void a_guard_stands_walks_waves_and_takes_a_hit() {
     check(seen[60] == std::array<bool, 4>{false, true, true, false}, "character: it walks and waves");
     check(seen[180] == std::array<bool, 4>{false, true, false, false}, "character: the wave is over");
     check(std::count_if(seen.begin(), seen.end(), [](const auto& s) { return s[3]; }) == 1, "character: it finished once");
+}
+
+// ANCHOR: head_shot
+// What an enemy can still take.
+struct Toughness { float left; };
+
+// Once for each enemy: `body` has the character's model attached, or is it.
+static void can_be_shot(ponko::ctx& ctx, ponko::entity body) {
+    ctx.set_hit_zones(body, ponko::hit_zones::humanoid()); // head, torso, arms, legs
+    ctx.world().set(body, Toughness{100});
+}
+
+// A shot from the eyes of `shooter`: one in the head is enough.
+static void shoot(ponko::ctx& ctx, ponko::entity shooter, ponko::vec3 eye, ponko::vec3 ahead) {
+    const auto filter = ponko::filter3d::shots().exclude_tree(shooter);
+    const auto hit = ctx.cast_ray3d(eye, ahead, 100, filter);
+    if (!hit) return;
+    const std::string zone = ctx.hit_zone(*hit);
+    const float damage = zone == "head" ? 100.0f : zone == "torso" ? 34.0f : 20.0f;
+    const ponko::entity target = ponko::bits(hit->entity);
+    if (ctx.world().has<Toughness>(target))
+        ctx.edit<Toughness>(target, [&](Toughness& enemy) { enemy.left -= damage; });
+}
+// ANCHOR_END: head_shot
+
+static void one_shot_in_the_head_is_enough() {
+    ponko::entity guard = 0;
+    float left = -1, before = -1;
+    ponko::game("head shot", 64, 64)
+        .physics3d({0, 0, 0})
+        .sim_system([&](ponko::ctx& ctx) {
+            if (ctx.sim_tick() != 5) return;
+            const ponko::entity me = ctx.world().spawn(ponko::transform3d_at({0, 1, 9}));
+            const auto toughness = [&] { return ctx.world().get<Toughness>(guard).left; };
+            // From the ground up until something else than the legs is hit, then the top.
+            for (float y = 0.9f; y < 1.3f && toughness() == 100; y += 0.05f) shoot(ctx, me, {0, y, 9}, {0, 0, -1});
+            before = toughness();
+            for (float y = 3.0f; y > 1.3f && toughness() == before; y -= 0.05f) shoot(ctx, me, {0, y, 9}, {0, 0, -1});
+            left = toughness();
+        })
+        .run_headless(8, [&](ponko::ctx& ctx) {
+            guard = spawn_guard(ctx, {0, 0, 0});
+            can_be_shot(ctx, guard);
+        });
+    check(before < 100 && before > 0, "head shot: the body takes more than one");
+    check(left == before - 100, "head shot: the head doesn't");
 }
 
 // ---- Prefabs and footsteps
@@ -2579,6 +2648,7 @@ int main() {
     a_slide_arrives_exactly();
     midnight_is_dark_and_noon_is_bright();
     clicking_a_body_selects_it();
+    the_map_fills_in_where_the_hero_has_been();
     the_ai_draws_its_reach_its_target_and_its_mood();
     ten_pickups_in_a_tick_make_one_sound();
     a_fuse_goes_off_once_after_its_time();
@@ -2613,6 +2683,7 @@ int main() {
     clicking_marks_what_the_pointer_is_over();
     the_hero_walks_where_the_camera_looks_and_the_camera_stays_behind();
     a_guard_stands_walks_waves_and_takes_a_hit();
+    one_shot_in_the_head_is_enough();
     the_puddle_sheet_is_made_over_the_ground_and_asks_for_the_map();
     three_crabs_from_one_prefab_file_share_a_speed_and_differ_in_heading();
     walking_two_hundred_pixels_takes_five_steps();

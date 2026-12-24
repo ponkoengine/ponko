@@ -924,6 +924,8 @@ A double click opens a file in a tab:
 - **A sound**, with the marks of its loop and its ends.
 - **A font**, with a sample in every language of the project and the letters it
   lacks.
+- **A table** from a spreadsheet, to look at and to type in: see
+  [Tables from a spreadsheet](tables.md#in-the-editor).
 
 ### Translations
 

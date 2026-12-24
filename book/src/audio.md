@@ -271,6 +271,71 @@ Nonfinite cutoff/send values use defaults. Starting
 a voice allocates its track and decoder; changing parameters and updating
 existing spatial voices does not allocate engine-side buffers each frame.
 
+## Rooms, doors and walls
+
+A sound behind a wall is quieter and duller than one in the same room, and
+clears up while the door between them opens. That needs no code and no marks in
+the level: everything solid counts, which is what has a `Collider` or a
+`Collider3D` that stands still, and every door, which is what moves as a
+kinematic body or by its transform. It works the same way in 2D and in 3D.
+
+- **Through a wall** a sound loses 10 dB and its high notes, and more the
+  thicker the wall is. Through two walls it loses twice as much.
+- **Around it**, through a door, a window or a gap, it is heard from where the
+  opening is, as far away as the way there is long, and a little duller for
+  each corner. A door that is half open lets half of it through.
+- **Small things** don't count: a sound goes around everything that is less than
+  70 cm long (70 pixels in 2D), and around posts and table legs thinner than
+  15 cm. Neither do sensors and characters.
+- **The room around the ear** echoes: a small room short, a hall long, and
+  outdoors there is nothing to echo. The engine feels for the walls around the
+  listener. Every sound with a place gets the echo of the room the listener is
+  in, and it changes softly at the door.
+
+It covers every sound with a place, those of `play_at` and of ambient emitters
+too, also while they play. Music and sounds without a place stay as they are.
+How far a way around may be depends on the world: up to about 15 m to each side
+of the listener in 3D, and 1,600 pixels in 2D. Behind that, only the wall counts.
+
+A room's size doesn't say what its walls are made of. Where that matters, put a
+`SoundRoom` into its middle (*Add > Sound Room* in the editor):
+
+```json
+"Transform3D": { "position": [0.0, 1.4, 0.0] },
+"SoundRoom": { "size": [3.0, 2.8, 2.5], "echo": "Tiles", "snapshot": "bathroom" }
+```
+
+`echo` is `Walls` (measured, as without one), `None`, `Soft`, `Wood`, `Tiles`,
+`Stone`, `Metal`, `Hall` or `Cave`, and `amount` makes it louder or softer. The
+[snapshot](#snapshots) of that name is on while the listener is inside, for what
+the walls can't do: rain that is quieter indoors, music that is louder.
+
+A sound that shouldn't care, such as a voice on the radio, has `walls: 0.0` in its
+`d3::AudioSettings` or `d2::AudioSource`. For the whole game:
+
+```rust
+ctx.audio.set_walls(0.5); // muffle half as much; 0 turns it off
+ctx.audio.set_rooms(1.5); // echo louder; 0 turns it off
+```
+
+or `"walls": 0.5, "rooms": 1.5` in the [mixer file](#the-mixer-file).
+
+`ctx.audio.heard(playing)` says how a sound with a place arrives: its `volume`, how
+much of it the walls let `through`, up to which `low_pass_hz`, and its `pan`. A guard that
+listens can ask it, and so can a test: a headless game does all of this when it
+runs with `headless_frames(true)`.
+
+A frame looks at the walls for a few of the sounds only, and all of them share one
+search for the ways around. A hundred sounds in two rooms, with the listener
+walking and the door moving, took 0.08 ms in most frames and 0.5 ms in one of ten,
+measured in a development build; without walls it was 0.05 and 0.1 ms.
+
+In C and C++, `walls` is in the settings of a sound; the rest is set in the level and
+in the mixer file.
+
+The example `sound_rooms` (`cargo run --example sound_rooms --features physics3d`)
+has a wooden room, a bathroom, a cellar, a hall and a meadow to listen to.
+
 ## Mixer
 
 Buses form a tree, each bus can run a chain of effects over everything it

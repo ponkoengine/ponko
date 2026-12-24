@@ -26,7 +26,10 @@
 //! of the second 4 to 7), the outermost pixels on its edges. A layer's
 //! `rule` is where it shows by itself: whoever changes the heights lays the
 //! weights out again by it, except where `painted`, a greyscale PNG of
-//! their size, says they were painted by hand. Without layers the ground is
+//! their size, says they were painted by hand. What a layer is made of for
+//! a shot or a step ([`Ctx::surface`](crate::ctx::Ctx::surface)) is its
+//! `"surface"`, or else the name of its texture: `grass.png` is `"grass"`.
+//! Without layers the ground is
 //! drawn in one plain color. Names are relative to the file.
 
 use std::collections::HashMap;
@@ -182,6 +185,10 @@ struct Solid {
     stale: bool,
     /// The next one, for ground too large to make it while a frame waits.
     building: Option<crate::streaming::Job<crate::d3::CollisionMeshData>>,
+    /// Its layers changed since the mesh was told what it is made of.
+    repainted: bool,
+    /// They did in this frame: a stroke is likely to go on.
+    painting: bool,
 }
 
 /// Ground up to so many points along a side is made solid again at once.
@@ -532,7 +539,25 @@ fn collision(map: &RwLock<TerrainMap>) -> crate::d3::CollisionMeshData {
     for from in (0..n).step_by(ROWS) {
         heights.extend(read_map(map).world_heights(from..(from + ROWS).min(n)));
     }
-    crate::d3::CollisionMeshData::heightfield(&heights, size)
+    crate::d3::CollisionMeshData::heightfield(&heights, size).made_of(surfaces(map))
+}
+
+/// What the layers of `map` are made of, where each shows.
+#[cfg(feature = "physics3d")]
+fn surfaces(map: &RwLock<TerrainMap>) -> crate::d3::Surfaces {
+    const ROWS: usize = 128;
+    let (layers, side) = {
+        let map = read_map(map);
+        (
+            map.layers().iter().map(TerrainLayer::made_of).collect(),
+            map.weight_side(),
+        )
+    };
+    let mut strongest = Vec::with_capacity(side * side);
+    for from in (0..side).step_by(ROWS) {
+        read_map(map).strongest_layers(from..(from + ROWS).min(side), &mut strongest);
+    }
+    crate::d3::Surfaces::painted(layers, side as u32, strongest)
 }
 
 /// Makes ground that changed solid again.
@@ -541,6 +566,15 @@ fn follow_solid(ctx: &mut Ctx) {
     for i in 0..ctx.gfx.files3d.terrain_files.list.len() {
         let ground = &mut ctx.gfx.files3d.terrain_files.list[i];
         if !ground.solid.stale && ground.solid.building.is_none() {
+            if ground.solid.repainted && !std::mem::take(&mut ground.solid.painting) {
+                ground.solid.repainted = false;
+                let e = ground.entity;
+                let map = Arc::clone(&ground.map);
+                if let Some(solid) = e.and_then(|e| ctx.world.get::<crate::d3::TerrainCollider>(e)) {
+                    ctx.physics3d.set_surfaces(solid.mesh, surfaces(&map));
+                }
+            }
+            let ground = &ctx.gfx.files3d.terrain_files.list[i];
             // The collider may have come later than the ground.
             if let Some(e) = ground.entity {
                 make_solid(ctx, e);
@@ -690,6 +724,8 @@ pub(crate) fn follow_files(ctx: &mut Ctx) {
         #[cfg(feature = "physics3d")]
         {
             ground.solid.stale |= !changes.ground.is_empty();
+            ground.solid.painting = changes.layers || !changes.weights.is_empty();
+            ground.solid.repainted |= ground.solid.painting;
         }
         if changes.layers {
             let mut ground = ctx.gfx.files3d.terrain_files.list.swap_remove(i);

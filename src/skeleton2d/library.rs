@@ -1,5 +1,6 @@
 //! Loading skeleton files through the asset system, with hot reload.
 
+use crate::assets::text_loader;
 use crate::error::OrPanic as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -157,7 +158,7 @@ impl Ctx {
                 let read = self.assets.load_data(
                     &mut self.world,
                     &name,
-                    Box::new(move |world, text| {
+                    text_loader(move |world, text| {
                         let parsed = Arc::new(SpineAtlas::parse(text, &key)?);
                         let library = library(world);
                         library.atlases.insert(key.clone(), parsed);
@@ -202,13 +203,13 @@ impl Ctx {
                 }
                 Ok(())
             };
-            self.assets.load_data(&mut self.world, &graph, Box::new(read))?;
+            self.assets.load_data(&mut self.world, &graph, text_loader(read))?;
         }
         let name = path.to_string();
         self.assets.load_data(
             &mut self.world,
             path,
-            Box::new(move |world, text| parse(world, &name, text, atlas.as_deref())),
+            text_loader(move |world, text| parse(world, &name, text, atlas.as_deref())),
         )?;
         self.finish_skeleton_loads(Missing::Fails)?;
         library(&mut self.world).stand_ins.remove(path);
@@ -240,8 +241,8 @@ impl Ctx {
             .insert(path.to_string(), Arc::new(data));
         if let Some(place) = self.gfx.place_of(path) {
             let name = path.to_string();
-            let read = move |world: &mut ponko_ecs::World, text: &str| parse(world, &name, text, None);
-            self.assets.data_loaders.push(Box::new(read));
+            let read = text_loader(move |world, text| parse(world, &name, text, None));
+            self.assets.data_loaders.push(read);
             let asset = crate::hot_reload::Asset::Data(self.assets.data_loaders.len() - 1);
             self.assets.watcher.watch(path, place, asset);
         }

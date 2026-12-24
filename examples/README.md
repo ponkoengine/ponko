@@ -65,7 +65,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [planet](planet.rs) | A procedural planet spun from orbit that hands over to a flat map up close | `3d` |
 | [mesh_levels](mesh_levels.rs) | 4,900 detailed rocks with levels of detail simplified from their mesh | `mesh-simplify` |
 | [scene_viewer](scene_viewer.rs) | Looks around a saved 3D scene, such as one the Unity importer writes | `3d` |
-| [strategy](strategy.rs) | A strategy game's camera over a hilly map with 200 units, by mouse, trackpad and touch | `3d` |
+| [strategy](strategy.rs) | A strategy game's camera over a hilly map with 200 units and fog of war, by mouse, trackpad and touch | `3d` |
 | [builder](builder.rs) | A small game of building: draw roads between three towns, buses drive on them; undo, speeds, a table, saves, and tests of its rules ([the guide](../book/src/builder-games.md)) | `3d` |
 | [split_screen](split_screen.rs) | Up to four players on one keyboard and controllers, a camera each and a minimap | `3d` |
 | [hdr_display](hdr_display.rs) | Compare a 3D highlight and paper-white UI while switching between SDR and HDR | `3d` |
@@ -103,6 +103,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 |---|---|---|
 | [audio_mixer](audio_mixer.rs) | A mixer from a data file: ducking and snapshots | – |
 | [audio3d](audio3d.rs) | Positional sound | `3d` |
+| [sound_rooms](sound_rooms.rs) | Rooms, doors and walls as they are heard: open a door, clap in a hall | `physics3d` |
 | [video_player](video_player.rs) | A WebM video drawn to a texture, with its sound (add `video` to play one) | – |
 
 ## Simulation at scale
@@ -116,6 +117,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [flow](flow.rs) | Crowds following one shared flow field | – |
 | [battle](battle.rs) | Two armies on flow fields, fighting over a map | – |
 | [legions](legions/) | 100,000 units whose battles replay bit for bit ([the guide](../book/src/legions.md)) | – |
+| [fog](fog.rs) | Fog of war in a cave: sight around corners, doors, enemies in the dark and a map that fills in ([the guide](../book/src/fog.md)) | – |
 | [ai_guards](ai_guards/) | Guards driven by behaviour trees from a data file | – |
 
 ## Networking

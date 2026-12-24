@@ -700,7 +700,12 @@ impl Ctx {
                 Some(file) => file.clone(),
                 None => {
                     let named = |e: Error| if at == path { e } else { e.context(at.as_str()) };
-                    let file = self.read_prefab(&at).map_err(named)?;
+                    let file = if at == path {
+                        self.read_prefab(&at)
+                    } else {
+                        crate::assets::named::by_data(|| self.read_prefab(&at))
+                    };
+                    let file = file.map_err(named)?;
                     self.assets.prefabs.insert(at, file.clone());
                     file
                 }

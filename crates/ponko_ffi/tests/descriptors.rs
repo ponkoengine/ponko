@@ -171,7 +171,7 @@ fn defaults_match_the_abi_2_defaults() {
         assert_eq!(ponko_query_filter_ex_defaults(&mut f), PONKO_OK);
         assert_eq!(
             (f.exclude, f.sensors, f.groups),
-            (false, false, ponko_collision_groups_all())
+            (PonkoExcluded::default(), false, ponko_collision_groups_all())
         );
     }
 }
@@ -660,7 +660,7 @@ unsafe extern "C" fn ask_groups(ctx: *mut PonkoCtx, user: *mut c_void) {
         let mut walls = f;
         walls.groups.filter = WALL;
         let mut through = f;
-        (through.exclude, through.exclude_entity) = (true, seen.wall3d);
+        through.exclude = PonkoExcluded::one(seen.wall3d);
         for filter in [&raw const walls, &raw const through] {
             let mut buf = [PonkoEntity::default(); 4];
             let mut n = 0;

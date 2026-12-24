@@ -41,6 +41,11 @@ pub struct TerrainLayer {
     /// Where it shows by itself, until something is painted there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule: Option<TerrainRule>,
+    /// What it is made of for a shot or a step, as
+    /// [`Ctx::surface`](crate::ctx::Ctx::surface) says it: `"rock"`. The name
+    /// of its picture if left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<String>,
 }
 
 fn layer_size() -> f32 {
@@ -56,7 +61,22 @@ impl TerrainLayer {
             normal: None,
             size: layer_size(),
             rule: None,
+            surface: None,
         }
+    }
+
+    /// The layer made of `surface`, for shots and steps.
+    #[must_use]
+    pub fn with_surface(mut self, surface: impl Into<String>) -> Self {
+        self.surface = Some(surface.into());
+        self
+    }
+
+    #[cfg(feature = "physics3d")]
+    pub(crate) fn made_of(&self) -> crate::collision::SurfaceId {
+        let file = std::path::Path::new(&self.texture).file_stem();
+        let file = file.and_then(|name| name.to_str()).unwrap_or_default();
+        self.surface.as_deref().unwrap_or(file).into()
     }
 
     with_fields! {
@@ -1336,6 +1356,20 @@ impl TerrainMap {
             out.extend_from_slice(&self.weights[image][(row + rect.x0) * 4..(row + rect.x1) * 4]);
         }
         out
+    }
+
+    /// Adds, for each weight point of `rows`, the layer that shows most: the
+    /// first of two that are as strong.
+    #[cfg(feature = "physics3d")]
+    pub(crate) fn strongest_layers(&self, rows: std::ops::Range<usize>, to: &mut Vec<u8>) {
+        let count = self.layers().len();
+        for z in rows {
+            for x in 0..self.side {
+                let weights = self.weights_at(x, z);
+                let most = (0..count).rev().max_by_key(|&layer| weights[layer]);
+                to.push(most.unwrap_or(0) as u8);
+            }
+        }
     }
 
     pub(crate) fn weight_images(&self) -> &[Vec<u8>] {

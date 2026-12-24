@@ -4,17 +4,16 @@ use std::ffi::c_char;
 use crate::ctx::{ctx_access, ctx_access_calling_back, out, text};
 use crate::types::{PonkoEntity, PonkoTransform2D, PonkoVec2, to_c};
 use crate::{
-    PonkoCtx, PonkoRayHit, PonkoStatus, PonkoTransform3D, PonkoVec3, boundary, engine_error, invalid, invalid_owned,
+    PonkoCtx, PonkoExcluded, PonkoRayHit, PonkoStatus, PonkoTransform3D, PonkoVec3, boundary, engine_error, invalid,
+    invalid_owned,
 };
 
 /// Which colliders a filtered 2D query sees; zero initialization selects solids only.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PonkoQueryFilter2D {
-    /// Look through `exclude_entity` when true.
-    pub exclude: bool,
-    /// Entity ignored when `exclude` is true.
-    pub exclude_entity: u64,
+    /// What it looks through (`ponko_excluded_add`).
+    pub exclude: PonkoExcluded,
     /// Include sensors as well as solids.
     pub sensors: bool,
 }
@@ -23,7 +22,7 @@ pub struct PonkoQueryFilter2D {
 impl PonkoQueryFilter2D {
     fn into_engine(self) -> ponko::d2::QueryFilter {
         ponko::d2::QueryFilter {
-            exclude: self.exclude.then(|| ponko_ecs::Entity::from_bits(self.exclude_entity)),
+            exclude: self.exclude.to_engine(),
             layers: Default::default(),
             sensors: self.sensors,
         }

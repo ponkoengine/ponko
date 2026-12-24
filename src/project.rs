@@ -227,8 +227,9 @@ pub struct ProjectFile {
     #[field(asset = "text")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
-    /// The languages, by code. `"de"` reads `lang/de.json`; the first is the
-    /// one the game starts in.
+    /// The languages, by code. `"de"` reads `lang/de.json`, or its column of
+    /// `lang/texts.csv` where all are in one table; the first is the one the
+    /// game starts in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub languages: Option<Vec<String>>,
     /// The sound mixer: a file with buses and effects.

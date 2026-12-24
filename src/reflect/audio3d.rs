@@ -60,6 +60,9 @@ struct SourceJson {
     /// How much of the bus's reverb it gets.
     #[field(range = 0.0..=1.0)]
     reverb: f32,
+    /// How much walls and shut doors muffle it: 1 as they do, 0 never.
+    #[field(range = 0.0..=1.0)]
+    walls: f32,
     /// The higher one stays when too many sounds play at once.
     priority: u8,
 }
@@ -79,6 +82,7 @@ impl Default for SourceJson {
             spatial_blend: settings.spatial_blend,
             low_pass_hz: settings.effects.low_pass_hz,
             reverb: settings.effects.reverb,
+            walls: settings.walls,
             priority: crate::audio::DEFAULT_PRIORITY,
         }
     }
@@ -108,6 +112,7 @@ fn source_json(world: &World, source: &AudioSource) -> Option<Result<Value, Stri
         spatial_blend: settings.spatial_blend,
         low_pass_hz: settings.effects.low_pass_hz,
         reverb: settings.effects.reverb,
+        walls: settings.walls,
         priority: source.priority,
     };
     Some(floats::to_json(&json))
@@ -135,6 +140,7 @@ fn source_from_json(world: &World, value: Value) -> Result<AudioSource, String> 
         },
         doppler: json.doppler,
         spatial_blend: json.spatial_blend,
+        walls: json.walls,
     };
     Ok(AudioSource::new(sound, settings).with_priority(json.priority))
 }

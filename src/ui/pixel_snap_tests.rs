@@ -299,6 +299,11 @@ fn a_texture_can_pick_up_hover_and_press_colours() {
         },
     );
     assert_eq!(texture_tint(&mut ctx), Color::rgb(0.5, 0.0, 0.0).to_rgba8());
+    ctx.draw_retained_ui();
+    let (sprites, _) = ctx.gfx.ui_list.finish();
+    let red = sprites.iter().filter(|s| s.color == Color::RED.to_rgba8()).count();
+    assert_eq!(red, 0, "no box of that color under the picture");
+    ctx.gfx.ui_list.clear();
 
     ctx.ui.frame(
         viewport,
@@ -682,4 +687,72 @@ fn a_hidden_screen_root_draws_nothing_and_has_no_room() {
     ctx.draw_retained_ui();
     assert!(!quads(&mut ctx, ATLAS).is_empty());
     assert_eq!(ctx.ui.rect(root).unwrap().size(), vec2(200.0, 80.0));
+}
+
+/// The tints `ctx` drew the picture of node `id` with, by its texture.
+fn picture_tints(ctx: &mut Ctx, texture: u32) -> Vec<[u8; 4]> {
+    ctx.draw_retained_ui();
+    let (sprites, batches) = ctx.gfx.ui_list.finish();
+    let batches = batches.iter().filter(|batch| batch.texture == texture);
+    let tints = batches.map(|b| sprites[b.start as usize].color).collect();
+    ctx.gfx.ui_list.clear();
+    tints
+}
+
+#[test]
+fn the_text_color_of_a_theme_darkens_no_picture() {
+    use crate::ui::{UiInput, UiTheme};
+
+    let mut ctx = ctx(1.0);
+    let theme = UiTheme {
+        text: Color::BLACK,
+        ..UiTheme::default()
+    };
+    ctx.ui.set_theme(theme);
+    let root = ctx.ui.root().layout(UiLayout::fill()).id();
+    let picture = |id| Texture::new(id, 32, 32);
+    let box_of = || UiLayout::fixed(40.0, 20.0);
+    ctx.ui.image(root, picture(40)).layout(box_of());
+    ctx.ui.button(root, "Buy").texture(picture(41), 4.0).layout(box_of());
+    ctx.ui.image(root, picture(42)).layout(box_of()).color(Color::RED);
+    ctx.ui.push_modeless(root);
+    ctx.ui.frame(vec2(400.0, 200.0), &UiInput::default());
+    let white = Color::WHITE.to_rgba8();
+    assert_eq!(picture_tints(&mut ctx, 40), [white]);
+    assert_eq!(picture_tints(&mut ctx, 41), [white]);
+    assert_eq!(
+        picture_tints(&mut ctx, 42),
+        [Color::RED.to_rgba8()],
+        "one that was asked for"
+    );
+}
+
+#[test]
+fn the_picture_a_theme_has_for_panels_is_not_drawn_over_the_whole_game() {
+    use crate::ui::UiInput;
+    use crate::ui::theme_file::Loaded;
+
+    let path = std::env::temp_dir().join(format!("ponko-panel-picture-{}.theme.json", std::process::id()));
+    let theme = r#"{ "format": "ponko-ui-theme", "version": 1,
+        "styles": { "panel": { "texture": "wood.png", "slice": 4 } } }"#;
+    std::fs::write(&path, theme).unwrap();
+    let mut ctx = ctx(1.0);
+    ctx.ui.load_theme(path.to_str().unwrap());
+    // It is given here: there is no graphics card to load it for.
+    ctx.ui.styles.wanted.clear();
+    let wood = Loaded::Picture(Texture::new(43, 32, 32));
+    ctx.ui.style_file_loaded("wood.png", wood, None);
+    ctx.ui.restyle(None);
+    let hud = ctx.ui.root().layout(UiLayout::fill()).id();
+    ctx.ui.show_hud(hud);
+    ctx.ui.frame(vec2(400.0, 200.0), &UiInput::default());
+    assert_eq!(picture_tints(&mut ctx, 43), [[0; 4]; 0], "a HUD lies over the game");
+    let bare = ctx.ui.panel(hud).background(Color::TRANSPARENT);
+    bare.layout(UiLayout::fixed(40.0, 20.0));
+    ctx.ui.frame(vec2(400.0, 200.0), &UiInput::default());
+    assert_eq!(picture_tints(&mut ctx, 43), [[0; 4]; 0], "a background was given to it");
+    ctx.ui.panel(hud).layout(UiLayout::fixed(40.0, 20.0));
+    ctx.ui.frame(vec2(400.0, 200.0), &UiInput::default());
+    assert_eq!(picture_tints(&mut ctx, 43), [Color::WHITE.to_rgba8()]);
+    let _ = std::fs::remove_file(path);
 }

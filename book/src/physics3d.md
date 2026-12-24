@@ -327,7 +327,8 @@ and read `grounded`; the step adds gravity while it's in the air:
 | `layer` | `"default"` | what it is: [its layer](physics.md#collision-layers) decides what it walks on and bumps into |
 
 It **rides what it stands on**: a platform or a lift, a turning disc, a crate, a
-[conveyor belt](#contact-modification). `ground` is the entity under it and
+[conveyor belt](#contact-modification). `ground` is what is under it (its
+`entity`, `normal` and [`surface`](#what-things-are-made-of)) and
 `ground_velocity` how fast that takes it along; `velocity` is relative to it. When
 the character leaves the ground, that speed is added to `velocity`, so a jump
 off a platform keeps it, until your code sets `velocity.x` and `z` again. The
@@ -542,7 +543,9 @@ Try it: `cargo run --release --example vehicle --features physics3d`.
 </div>
 
 - `cast_ray(origin, direction, max_distance, filter)`: the closest hit,
-  with the entity, point, surface normal and distance.
+  with the entity, point, surface normal and distance, and the `triangle` if it
+  is one of a mesh. [What it is made of](#what-things-are-made-of) is
+  `ctx.surface(&hit)`.
 - `cast_ray_all(.., &mut out)`: every hit, nearest first.
 - `cast_sphere`, `cast_box` and `cast_capsule`: sweep a shape (a wheel,
   a crate, a character) and get the first thing it would touch.
@@ -559,7 +562,9 @@ Try it: `cargo run --release --example vehicle --features physics3d`.
   which nothing pushes.
 
 Every query takes a `d3::QueryFilter` (C++ `ponko::filter3d`):
-`.exclude(e)` looks through one entity (the one asking), `.layers(["wall"])`
+`.exclude(e)` looks through an entity (the one asking) and `.exclude_tree(e)`
+through all that is attached to it as well (the gun in their hand); each adds
+one, up to eight. `.layers(["wall"])`
 sees only what is on these [layers](physics.md#collision-layers), and
 `.with_sensors()` sees sensors too (they're skipped by default). Lists go into a `Vec` you keep,
 so queries don't allocate.
@@ -591,6 +596,122 @@ them, and a test asks both the same questions and compares the answers.
 
 New bodies join at the next step, so a query in the tick you spawned them
 won't see them yet.
+
+### What things are made of
+
+A shot into wood knocks and one into metal clangs; steps on grass are not steps
+on stone. `ctx.surface(&hit)` says what was hit, in the words of your own files,
+and a character's `ground.surface` what it walks on:
+
+```rust
+# use ponko::prelude::*;
+/// The sound of a shot from `eye`, and of a step.
+fn shot(ctx: &Ctx, player: Entity, eye: Vec3, ahead: Vec3) -> Option<&'static str> {
+    // Not at the player, nor at the gun in their hand.
+    let filter = d3::QueryFilter::default().exclude_tree(player);
+    let hit = ctx.physics3d.cast_ray(eye, ahead, 100.0, filter)?;
+    Some(match ctx.surface(&hit).as_str() {
+        "wood" => "sounds/knock.ogg",
+        "metal" => "sounds/clang.ogg",
+        _ => "sounds/thud.ogg", // nobody said: ""
+    })
+}
+
+fn step(walker: &d3::Character) -> Option<&'static str> {
+    Some(match walker.ground?.surface.as_str() {
+        "grass" => "sounds/rustle.ogg",
+        _ => "sounds/step.ogg",
+    })
+}
+# let _ = (shot, step);
+```
+
+Or what flies off where it hits, in the `physics3d` example:
+
+```rust
+{{#include ../../examples/physics3d.rs:chips}}
+```
+
+Mostly there is nothing to set up. The first of these that knows, says it:
+
+1. **The entity's `Surface`**: `Surface::new("wood")` in code, `"Surface":
+   {"name": "wood"}` in a level, `ponko:surface` = `wood` on an object in
+   Blender.
+2. **The material of the triangle**, by its name in the model's file, if the
+   collider is the model's mesh (`trimesh`, or `load_collision_mesh`). One house
+   with walls of wood, stone and glass is three surfaces. A box or a convex hull
+   has no triangles: give its entity a `Surface`.
+3. **The layer painted strongest** on a terrain file there: its `"surface"`, or
+   the name of its texture (`grass.png` is `grass`).
+4. **The `Surface` of what it is attached to**: one on a car counts for its doors.
+
+A `Surface` can say how slippery it is too, in place of its collider's settings:
+`Surface::new("ice").friction(0.02)`. It is a component like any other, saved
+with the world. `ground.normal` is the way the ground faces. `hit.triangle` is
+the number of the triangle in the mesh the collider was made from, for as long
+as that mesh stays as it is.
+
+In C++, `ctx.surface(hit)` is the name, and `character3d::ground_surface` a
+number for `ponko::surface_name`.
+
+### Heads, arms and legs: hit zones
+
+A character walks as a capsule. That is right for walls and wrong for bullets: a
+raised hand sticks out of it, and between the legs it is solid. `d3::HitZones`
+gives a character a head, a torso, arms and legs that move with its animation, and
+a query with `QueryFilter::shots()` hits those:
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../tests/hit_zones.rs:head_shot}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/cookbook.cpp:head_shot}}
+```
+
+</div>
+</div>
+
+`hit.entity` is the entity with the `HitZones`: the one with the skeleton, or the
+one its model is attached to. A character is hit once, at the nearest zone. All
+other queries go on seeing the capsule and no zones, so walking, doors and
+triggers stay as they were. Rays, the `cast_` queries, `overlap_sphere` and its
+like all work with `shots()`.
+
+`HitZones::humanoid()` finds the bones of a human by their names, as
+[animation retargeting](3d.md#retargeting-humanoid-animations) does, and takes the thickness from their length.
+A bone it can't find is left out and named once in the log. Other creatures get
+zones of your own, also next to the human ones:
+
+```rust
+# use ponko::prelude::*;
+# use ponko::d3::HitZones;
+# fn f(ctx: &mut Ctx, boss: Entity) {
+ctx.world.insert(boss, HitZones::new()
+    .capsule("body", "Spine", 0.4) // along the bone, 0.4 m thick each way
+    .sphere("eye", "Head", 0.12)
+    .offset(vec3(0.0, 0.1, 0.2)) // the eye: above and in front of the joint
+    .cuboid("shield", "LeftHand", vec3(0.1, 1.2, 0.8)));
+# }
+```
+
+Look at them with the [debug view](debug-draw.md) of the colliders: zones are red,
+with their names.
+
+- Zones have no bodies and cost the physics step nearly nothing. A shot looks at the
+  joints of the characters it comes near, and of those only at the bones with zones.
+- The pose is that of the simulation tick, so a shot hits the same with and without
+  a window and at every frame rate. A dedicated server needs the skeleton and the
+  clips of the model, not its meshes or textures.
+- They follow a [ragdoll](#ragdolls), and the scale of the entity. A hidden or
+  disabled character has no zones: give the dead no `HitZones` if shots should go
+  through them.
 
 ### Shape casts and the nearest surface
 

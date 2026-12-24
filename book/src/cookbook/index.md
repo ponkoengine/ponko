@@ -78,6 +78,7 @@ A recipe is a system or two and the components they use. Add the system with `.s
 - [Click a 3D object](three-d.md#click-a-3d-object)
 - [Walk with a third-person camera](three-d.md#walk-with-a-third-person-camera)
 - [Animate a character](three-d.md#animate-a-character)
+- [Head shots](three-d.md#head-shots)
 
 ## [Levels and objects](world.md)
 
@@ -86,6 +87,7 @@ A recipe is a system or two and the components they use. Add the system with `.s
 - [Load a level behind a loading screen](world.md#load-a-level-behind-a-loading-screen)
 - [Spawn a prefab](world.md#spawn-a-prefab)
 - [Attach one thing to another](world.md#attach-one-thing-to-another)
+- [A map that fills in](world.md#a-map-that-fills-in)
 - [Draw what the AI is thinking](world.md#draw-what-the-ai-is-thinking)
 
 ## [Sound and saves](sound-and-saves.md)

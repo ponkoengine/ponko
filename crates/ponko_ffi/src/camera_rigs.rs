@@ -1620,10 +1620,10 @@ unsafe fn filter_3d(filter: *const PonkoQueryFilterEx) -> Result<PonkoQueryFilte
     let mut defaults: PonkoQueryFilterEx = PonkoQueryFilterEx {
         struct_size: size_of::<PonkoQueryFilterEx>() as u32,
         version: PONKO_QUERY_FILTER_EX_VERSION,
-        exclude: false,
-        exclude_entity: 0,
+        exclude: crate::PonkoExcluded::default(),
         groups: ponko_collision_groups_all(),
         sensors: false,
+        shots: false,
     };
     // SAFETY: a local with its header set.
     let status = unsafe { ponko_query_filter_ex_defaults(&mut defaults) };
@@ -1647,9 +1647,10 @@ unsafe fn physics_update(
 ) -> Result<(), Failure> {
     use ponko::d3::QueryFilter;
     let filter = QueryFilter {
-        exclude: f.exclude.then(|| ponko_ecs::Entity::from_bits(f.exclude_entity)),
+        exclude: f.exclude.to_engine(),
         layers: crate::collision_layers::seen_from_c(f.groups),
         sensors: f.sensors,
+        shots: f.shots,
     };
     // SAFETY: forwarded caller contract.
     unsafe {

@@ -91,6 +91,7 @@ mod stage;
 mod start;
 mod studio;
 mod sun;
+mod tables;
 mod texts;
 mod texture_set;
 mod theme;
