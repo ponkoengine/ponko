@@ -21,6 +21,7 @@ use crate::project::{AssetKind, Project};
 use crate::stage::{Look, Stage};
 use crate::theme::{self, size, space};
 use crate::turntable::Turntable;
+use crate::view::Camera;
 use crate::{files, icons, studio, thumbnails, widgets};
 
 /// The most of a text that is shown.

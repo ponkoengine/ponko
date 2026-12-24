@@ -347,6 +347,15 @@ pub fn is_last(editor: &Editor, redo: bool) -> bool {
     list.last().is_some_and(|done| done.at == now(editor))
 }
 
+/// What was last done with files, if that is what is undone next, or done
+/// again.
+pub fn last_label(editor: &Editor, redo: bool) -> Option<&str> {
+    let list = if redo { &editor.files.redo } else { &editor.files.undo };
+    list.last()
+        .filter(|_| is_last(editor, redo))
+        .map(|done| done.step.label.as_str())
+}
+
 pub fn can_undo(editor: &Editor) -> bool {
     !editor.files.undo.is_empty()
 }

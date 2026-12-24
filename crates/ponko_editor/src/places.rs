@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use ponko::prelude::*;
 use ponko::{d2, d3};
+use serde_json::Value;
 
 use crate::document::{Document, Id};
 use crate::shapes::{Loops, Picture, Shape};
@@ -113,6 +114,17 @@ impl Spot {
             body: None,
         }
     }
+}
+
+/// The two numbers of a field, as it is in a level.
+fn pair(component: &Value, field: &str) -> Option<Vec2> {
+    let list = component.get(field)?.as_array()?;
+    Some(vec2(list.first()?.as_f64()? as f32, list.get(1)?.as_f64()? as f32))
+}
+
+/// How big a `SpriteSlice` makes its sprite.
+pub fn slice_size(slice: &Value) -> Vec2 {
+    pair(slice, "size").unwrap_or(d2::SpriteSlice::default().size)
 }
 
 /// The sprite of an entity at `at` that shows `region` of `image`, over

@@ -194,6 +194,28 @@ pub struct AnimatedTile {
     pub animation: TileAnimation,
 }
 
+impl AnimatedTile {
+    /// The sprite of its entity plays `animation` with the frames of `sheet`.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::tilemap::{AnimatedTile, TileAnimation};
+    /// # fn f(ctx: &mut Ctx, tiles: Texture) {
+    /// let sheet = SpriteSheet::new(tiles, 16, 16);
+    /// let torch = TileAnimation { tile: 8, frames: vec![(8, 0.1), (9, 0.1), (10, 0.2)] };
+    /// ctx.world.spawn((
+    ///     d2::Transform::at(vec2(40.0, 40.0)),
+    ///     sheet.sprite(8),
+    ///     AnimatedTile::new(sheet, torch),
+    /// ));
+    /// # }
+    /// ```
+    #[must_use]
+    pub const fn new(sheet: SpriteSheet, animation: TileAnimation) -> Self {
+        Self { sheet, animation }
+    }
+}
+
 /// On an entity with a [`Sprite`](crate::d2::Sprite): the sprite follows only
 /// part of the camera's movement, as a map with [`TileMap::parallax`] does.
 /// Levels put it on the tiles placed on an object layer with parallax. Only
@@ -207,13 +229,25 @@ pub struct AnimatedTile {
 /// ctx.world.spawn((d2::Transform::at(vec2(80.0, 40.0)), d2::Sprite::new(cloud), far));
 /// # }
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Component)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, Component)]
+#[serde(default, deny_unknown_fields)]
+#[repr(C)] // shared with C/C++ (`PonkoParallax`)
 pub struct Parallax {
     /// How much of the camera's movement it follows: `(1, 1)` moves with the
     /// world, `(0, 0)` stays on the screen.
     pub factor: Vec2,
     /// The camera center at which it is drawn at its own position.
     pub origin: Vec2,
+}
+
+impl Default for Parallax {
+    /// Moves with the world.
+    fn default() -> Self {
+        Self {
+            factor: Vec2::ONE,
+            origin: Vec2::ZERO,
+        }
+    }
 }
 
 impl Parallax {

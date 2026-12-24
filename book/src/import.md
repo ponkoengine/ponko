@@ -46,7 +46,7 @@ that asset with a message that names the file and the entry.
 | `repeat` | `true` if it goes on from its start where it ends, for materials that move over a sprite |
 | `pivot` | The point that is where the entity is: `[0.5, 1.0]` is the middle of its feet, `[0.5, 0.5]` its center |
 | `scale` | How large one pixel is in a level. Default 1 |
-| `corners` | Pixels at the edges that keep their size when the [UI](ui-themes.md) stretches it |
+| `corners` | Pixels at the edges that keep their size when the [UI](ui-themes.md) or a `SpriteSlice` stretches it |
 | `limit` | The longest side it has on the graphics card. A larger image is made smaller as it loads and shown as large as before |
 | `sheet` | How it is cut into frames and clips: see [Clips in a file](tiles.md#clips-in-a-file) |
 

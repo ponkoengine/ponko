@@ -283,6 +283,13 @@ pub struct UiPaint {
     /// let _ = ponko::ui::UiPaint::default().slice;
     /// ```
     pub slice: f32,
+    /// The image, or with a [`slice`](Self::slice) what is between its
+    /// corners, repeats instead of being stretched.
+    /// ```
+    /// use ponko::prelude::*;
+    /// assert!(!ponko::ui::UiPaint::default().tiled);
+    /// ```
+    pub tiled: bool,
     /// How round its corners are, in logical units; `None` takes the
     /// theme's ([`UiTheme::radius`](super::UiTheme::radius); a label and a
     /// picture are square).
@@ -329,6 +336,7 @@ impl Default for UiPaint {
             align: crate::text::TextAlign::Start,
             texture: None,
             slice: 0.0,
+            tiled: false,
             radius: None,
             text_outline: crate::text::TextOutline::NONE,
             text_shadow: crate::text::TextShadow::NONE,

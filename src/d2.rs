@@ -105,3 +105,4 @@ pub use crate::physics::{
     Character2D as Character, Collider, Penetration, Physics, PhysicsState, PointHit, QueryFilter, RayHit as Hit,
     RigidBody, Shape, Velocity,
 };
+pub use crate::sprite_slice::SpriteSlice;

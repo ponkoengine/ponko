@@ -919,20 +919,18 @@ impl Graphics {
 
     /// What `sprite` covers around the position of its entity, at a scale
     /// of 1 and unturned: its part of the image in the size and at the point
-    /// that are [said of it](crate::import). For what a click hits, or a box
-    /// around it.
+    /// that are [said of it](crate::import), or as much as the entity's
+    /// `slice` says. For what a click hits, or a box around it.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx, at: Vec2, sprite: Sprite, mouse: Vec2) {
-    /// let over = ctx.gfx.sprite_box(&sprite).contains(mouse - at);
+    /// let over = ctx.gfx.sprite_box(&sprite, None).contains(mouse - at);
     /// # }
     /// ```
     #[must_use]
-    pub fn sprite_box(&self, sprite: &crate::ecs::Sprite) -> Rect {
-        let size = self.resized.drawn_size(sprite.texture, sprite.region);
-        let min = -size * self.resized.pivot(sprite.texture, sprite.pivot);
-        Rect { min, max: min + size }
+    pub fn sprite_box(&self, sprite: &crate::ecs::Sprite, slice: Option<&crate::d2::SpriteSlice>) -> Rect {
+        crate::sprite_slice::sprite_box(&self.resized, sprite, slice)
     }
 
     /// Replaces every pixel of `texture` with `rgba` (as many as the handle's

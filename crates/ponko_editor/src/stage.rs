@@ -776,13 +776,21 @@ impl Stage {
         if let Some(at) = &spot.flat
             && let Some((sprite, image)) = self.sprite(id, &entity)
         {
-            let covers = self.game.ctx().gfx.sprite_box(&sprite);
+            let ctx = self.game.ctx();
+            let lost = self.missing.contains_key(&id);
+            let slice = ctx.world.get::<d2::SpriteSlice>(Entity::from_bits(id)).copied();
+            let slice = slice.filter(|_| !lost);
+            let covers = ctx.gfx.sprite_box(&sprite, slice.as_ref());
             let region = sprite.region.unwrap_or(Rect {
                 min: Vec2::ZERO,
                 max: sprite.texture.size(),
             });
             let mut quad = places::quad(at, covers, sprite.z, region, image);
-            quad.picture = self.picture(&quad.image);
+            // The parts of a slice aren't where they are in the image: it
+            // counts as a whole box.
+            if slice.is_none() {
+                quad.picture = self.picture(&quad.image);
+            }
             spot.quad = Some(quad);
         }
         if let (Some(at), Some(model)) = (&spot.solid, entity.get("Model")) {

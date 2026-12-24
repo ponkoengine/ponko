@@ -376,6 +376,7 @@ impl Shown {
         let at = Vec3::new(low.x - beside, 0.0, (low.z + high.z) / 2.0);
         self.person = self
             .scene
+            .table
             .doc
             .edit("Come", |tx| person(at).into_iter().map(|part| tx.spawn(part)).collect());
     }

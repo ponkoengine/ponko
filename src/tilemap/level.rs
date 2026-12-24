@@ -21,6 +21,7 @@ use crate::reflect::{NotSaved, WorldReflect};
 use crate::scene::PrefabParts;
 use crate::sheet::SpriteSheet;
 use crate::skeleton2d::Skeleton;
+use crate::sprite_slice::SpriteSlice;
 
 /// Custom properties from the editor: Tiled's custom properties, LDtk's
 /// fields. Values are JSON: numbers, strings, booleans, colors as
@@ -288,6 +289,9 @@ pub struct ObjectPicture {
     pub region: Rect,
     /// Where it is drawn, from the object's position.
     pub place: Rect,
+    /// How the part fills [`place`](Self::place), if it isn't stretched over
+    /// it: LDtk's "Nine-slice" and "Repeat".
+    pub slice: Option<SpriteSlice>,
 }
 
 /// What a layer holds.
@@ -1504,7 +1508,7 @@ impl Ctx {
             ..Transform2D::at(position)
         };
         let mut transform = transform;
-        let mut sprite = None;
+        let (mut sprite, mut slice) = (None, None);
         let (mut animated, mut sheet_of_tile) = (None, None);
         if let Some((set, id, flip)) = obj.tile
             && obj.visible
@@ -1521,7 +1525,12 @@ impl Ctx {
                 shown.texture = self.gfx.try_load_texture(&set.image)?;
                 shown.region = Some(picture.region);
                 shown.pivot = -picture.place.min / size;
-                scale = size / (picture.region.max - picture.region.min).max(Vec2::ONE);
+                slice = picture.slice;
+                scale = if slice.is_some() {
+                    Vec2::ONE
+                } else {
+                    size / (picture.region.max - picture.region.min).max(Vec2::ONE)
+                };
             }
             sprite = Some(shown);
             if set.keeps_aspect {
@@ -1542,6 +1551,9 @@ impl Ctx {
         let e = self.world.spawn((transform, obj.clone(), NotSaved));
         if let Some(sprite) = sprite {
             self.world.insert(e, sprite);
+            if let Some(slice) = slice {
+                self.world.insert(e, slice);
+            }
             if let Some(parallax) = look.parallax {
                 self.world.insert(e, parallax);
             }
