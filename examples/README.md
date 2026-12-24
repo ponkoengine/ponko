@@ -63,6 +63,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [planet](planet.rs) | A procedural planet spun from orbit that hands over to a flat map up close | `3d` |
 | [mesh_levels](mesh_levels.rs) | 4,900 detailed rocks with levels of detail simplified from their mesh | `mesh-simplify` |
 | [scene_viewer](scene_viewer.rs) | Looks around a saved 3D scene, such as one the Unity importer writes | `3d` |
+| [strategy](strategy.rs) | A strategy game's camera over a hilly map with 200 units, by mouse, trackpad and touch | `3d` |
 | [split_screen](split_screen.rs) | Two players, two cameras and a minimap | `3d` |
 | [hdr_display](hdr_display.rs) | Compare a 3D highlight and paper-white UI while switching between SDR and HDR | `3d` |
 | [light_shafts](light_shafts.rs) | Low sun through a forest in mist, behind three glass panes: the scene the light shafts' cost is measured on | `3d` |

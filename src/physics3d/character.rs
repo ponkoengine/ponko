@@ -7,8 +7,11 @@ use serde::{Deserialize, Serialize};
 
 use super::{Collider3D, Link, LinkKind, Physics3D, from_rp, groups_to_rp, to_rp};
 use crate::collision::{CollisionLayer, CollisionLayers};
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use ponko_ecs::{Component, Entity, World};
+use rapier3d::parry::query::ShapeCastOptions;
+use std::cell::Cell;
+use std::sync::LazyLock;
 
 /// A walking character (a player, a person): an upright capsule moved by its
 /// [`velocity`](Self::velocity) that slides along walls, climbs slopes up to
@@ -64,13 +67,22 @@ pub struct Character3D {
     pub gravity_scale: f32,
     /// What it is: the layer it is on (`"player"`), as a collider's.
     pub layer: CollisionLayer,
-    /// Meters per second. Yours to set; the step adds gravity and clears
-    /// the fall on landing and on hitting a ceiling.
+    /// Meters per second, relative to what it stands on. Yours to set; the
+    /// step adds gravity and clears the fall on landing and on hitting a
+    /// ceiling. When it leaves something that moves, a jump off a platform,
+    /// the step adds the speed of that.
     #[field(unit = "m/s")]
     pub velocity: Vec3,
     /// Stands on something, as of the last step.
     #[field(read_only)]
     pub grounded: bool,
+    /// What it stands on.
+    #[serde(skip)]
+    pub ground: Option<Entity>,
+    /// How fast what it stands on takes it along: a platform, a crate, a
+    /// conveyor belt.
+    #[field(read_only, unit = "m/s")]
+    pub ground_velocity: Vec3,
 }
 
 impl Default for Character3D {
@@ -101,6 +113,8 @@ impl Character3D {
             layer: CollisionLayer::default(),
             velocity: Vec3::ZERO,
             grounded: false,
+            ground: None,
+            ground_velocity: Vec3::ZERO,
         }
     }
 
@@ -264,6 +278,10 @@ pub(super) struct Plan {
     velocity: Vec3,
     desired: Vec3,
     moved: rapier3d::control::EffectiveCharacterMovement,
+    /// What it stands on after the move, and how fast that takes it along.
+    ground: Option<(Entity, Vec3)>,
+    /// How far it goes with it: until something is in the way.
+    ride: Vec3,
 }
 
 /// Fewer characters than this move on one thread: splitting the work
@@ -294,25 +312,31 @@ fn plan(physics: &Physics3D, e: Entity, c: &Character3D, dt: f32, hits: &mut Vec
     let body = link.body;
     let feet = physics.world.bodies.get(body).map(|b| from_rp(b.translation()))?;
     hits.clear();
-    let plan = plan_from(physics, Some(body), capsule, c, feet, dt, |hit| hits.push(hit));
+    let plan = plan_from(physics, Some(body), capsule, c, feet, dt, Some(hits));
     if c.push_mass > 0.0 {
-        let bodies = &physics.world.bodies;
-        let colliders = &physics.world.colliders;
-        hits.retain(|h| {
-            colliders
-                .get(h.handle)
-                .and_then(|co| co.parent())
-                .and_then(|b| bodies.get(b))
-                .is_some_and(|b| b.is_dynamic())
-        });
+        hits.retain(|h| physics.is_dynamic(h.handle));
     } else {
         hits.clear();
     }
     Some(plan)
 }
 
+static NO_BODIES: LazyLock<rp::RigidBodySet> = LazyLock::new(rp::RigidBodySet::new);
+
+impl Physics3D {
+    fn is_kinematic(&self, e: Entity) -> bool {
+        let body = self.links.get(e).and_then(|l| self.world.bodies.get(l.body));
+        body.is_some_and(rp::RigidBody::is_kinematic)
+    }
+    fn is_dynamic(&self, collider: rp::ColliderHandle) -> bool {
+        let body = self.world.colliders.get(collider).and_then(rp::Collider::parent);
+        body.and_then(|b| self.world.bodies.get(b))
+            .is_some_and(rp::RigidBody::is_dynamic)
+    }
+}
+
 /// `c`'s move from `feet`, against the world as it stands, looking through
-/// `body` (its own) if it has one. `hit` gets every collider it walked into.
+/// `body` (its own) if it has one. `hits` gets every collider it walked into.
 fn plan_from(
     physics: &Physics3D,
     body: Option<rp::RigidBodyHandle>,
@@ -320,12 +344,12 @@ fn plan_from(
     c: &Character3D,
     feet: Vec3,
     dt: f32,
-    hit: impl FnMut(CharacterCollision),
+    mut hits: Option<&mut Vec<CharacterCollision>>,
 ) -> Plan {
     crate::collision::check_max_slope(c.max_slope);
     let gravity = physics.gravity;
     let up = Vec3::Y;
-    let controller = KinematicCharacterController {
+    let mut controller = KinematicCharacterController {
         up: to_rp(up),
         offset: CharacterLength::Absolute(SKIN),
         slide: true,
@@ -359,10 +383,45 @@ fn plan_from(
     if let Some(body) = body {
         filter = filter.exclude_rigid_body(body);
     }
-    let moved = {
-        let queries = physics.world.query_pipeline_with_filter(filter);
-        controller.move_shape(dt, &queries, &shape, &center, to_rp(desired), hit)
+    let mut queries = physics.world.query_pipeline_with_filter(filter);
+    // Rapier takes a character along with the kinematic bodies it touches, but
+    // only on some steps, and can hold it fast when it walks there. On one, it
+    // is told of no bodies: everything stands still, and the ride below is all
+    // of what the ground does.
+    let rides = c.grounded && (c.ground_velocity != Vec3::ZERO || c.ground.is_some_and(|e| physics.is_kinematic(e)));
+    if rides {
+        queries.bodies = &NO_BODIES;
+    }
+    let crate_ahead = Cell::new(false);
+    let mut walk = |controller: &KinematicCharacterController| {
+        if let Some(hits) = &mut hits {
+            hits.clear();
+        }
+        controller.move_shape(dt, &queries, &shape, &center, to_rp(desired), |hit| {
+            if hit.hit.normal1.y.abs() < 0.5 && physics.is_dynamic(hit.handle) {
+                crate_ahead.set(true);
+            }
+            if let Some(hits) = &mut hits {
+                hits.push(hit);
+            }
+        })
     };
+    let mut moved = walk(&controller);
+    if rides && crate_ahead.get() && controller.autostep.is_some() {
+        // Nor can it tell then that this is no stair.
+        controller.autostep = None;
+        moved = walk(&controller);
+    }
+    let mut ground = None;
+    let mut ride = Vec3::ZERO;
+    if moved.grounded {
+        let feet = feet + from_rp(moved.translation);
+        let there = rp::Pose::from_translation(to_rp(feet + up * capsule.center()));
+        if let Some((e, under, velocity)) = ground_under(physics, filter, &shape, &there, feet, dt) {
+            ground = Some((e, velocity));
+            ride = carried(physics, filter, &shape, &there, under, velocity * dt);
+        }
+    }
     Plan {
         body,
         controller,
@@ -372,10 +431,102 @@ fn plan_from(
         velocity,
         desired,
         moved,
+        ground,
+        ride,
     }
 }
 
+/// What a character with its `feet` there stands on: its entity, its body,
+/// and how fast it takes the character along in this step.
+fn ground_under(
+    physics: &Physics3D,
+    filter: rp::QueryFilter,
+    shape: &rp::Capsule,
+    there: &rp::Pose,
+    feet: Vec3,
+    dt: f32,
+) -> Option<(Entity, Option<rp::RigidBodyHandle>, Vec3)> {
+    let world = &physics.world;
+    let options = ShapeCastOptions {
+        max_time_of_impact: SKIN * 4.0,
+        target_distance: 0.0,
+        stop_at_penetration: false,
+        compute_impact_geometry_on_penetration: true,
+    };
+    let down = to_rp(Vec3::NEG_Y);
+    let queries = world.query_pipeline_with_filter(filter);
+    let (collider, hit) = queries.cast_shape(there, down, shape, options)?;
+    let collider = world.colliders.get(collider)?;
+    let entity = Entity::from_bits(collider.user_data as u64);
+    let body = collider.parent().and_then(|b| world.bodies.get(b));
+    let mut velocity = physics.surface_velocity(entity, collider, from_rp(hit.normal1));
+    if let Some(body) = body
+        && body.is_moving()
+        && dt > 0.0
+    {
+        // On what turns it goes round, not off along the tangent.
+        let center = from_rp(*body.position() * body.local_center_of_mass());
+        let turn = Quat::from_scaled_axis(from_rp(body.angvel()) * dt);
+        velocity += from_rp(body.linvel()) + (turn * (feet - center) - (feet - center)) / dt;
+    }
+    Some((entity, collider.parent(), velocity))
+}
+
+/// How much of `ride` a character on `under` goes before something else is
+/// in the way.
+fn carried(
+    physics: &Physics3D,
+    filter: rp::QueryFilter,
+    shape: &rp::Capsule,
+    there: &rp::Pose,
+    under: Option<rp::RigidBodyHandle>,
+    ride: Vec3,
+) -> Vec3 {
+    // Slower than this is a crate that comes to rest.
+    if !ride.is_finite() || ride.length_squared() < 1e-12 {
+        return Vec3::ZERO;
+    }
+    let other = |_: rp::ColliderHandle, c: &rp::Collider| c.parent().is_none() || c.parent() != under;
+    let options = ShapeCastOptions {
+        max_time_of_impact: 1.0,
+        target_distance: SKIN * 0.5,
+        stop_at_penetration: false,
+        compute_impact_geometry_on_penetration: true,
+    };
+    let queries = physics.world.query_pipeline_with_filter(filter.predicate(&other));
+    let free = queries
+        .cast_shape(there, to_rp(ride), shape, options)
+        .map_or(1.0, |(_, hit)| hit.time_of_impact);
+    ride * free
+}
+
 impl Plan {
+    /// Tells the character how its step went; how far that took it.
+    fn end(&self, c: &mut Character3D) -> Vec3 {
+        let stood = c.grounded;
+        let was = std::mem::take(&mut c.ground_velocity);
+        c.velocity = self.velocity_after();
+        c.grounded = self.moved.grounded;
+        c.ground = self.ground.map(|(e, _)| e);
+        if c.grounded {
+            c.ground_velocity = self.ground.map_or(Vec3::ZERO, |(_, v)| v);
+            if !stood {
+                // Of the speed it lands with, the ground's is no walking; one
+                // that only fell is taken along at once.
+                let along = c.ground_velocity.with_y(0.0);
+                let share = c.velocity.dot(along) / along.length_squared();
+                if share > 0.0 {
+                    c.velocity -= along * share.min(1.0);
+                }
+            }
+        } else if stood {
+            // It keeps the speed of what it leaves; a platform going down
+            // doesn't weaken a jump.
+            c.velocity += was.with_y(was.y.max(0.0));
+        }
+        from_rp(self.moved.translation) + self.ride
+    }
+
     /// The velocity after the move: the fall stops on landing and the rise
     /// on hitting a ceiling.
     fn velocity_after(&self) -> Vec3 {
@@ -402,8 +553,9 @@ impl Physics3D {
     /// when a correction arrives (see [`net::parts::Prediction`](crate::net::parts::Prediction)).
     ///
     /// From the same feet, character and world, the result is the one the
-    /// step would give, bit for bit: it updates `character.velocity` and
-    /// `grounded` the same way and returns the new feet position. It reads
+    /// step would give, bit for bit: it updates `character.velocity`,
+    /// `grounded` and what it stands on the same way and returns the new feet
+    /// position. It reads
     /// the world as of the last physics step (other bodies are where they
     /// are now, not where they were at the replayed tick), pushes nothing
     /// and moves no body; write the result to the entity yourself.
@@ -442,10 +594,8 @@ impl Physics3D {
         let link = self.link(entity);
         let body = link.map(|l| l.body);
         let scale = link.map_or(Vec3::ONE, Link::character_scale);
-        let plan = plan_from(self, body, Capsule::of(character, scale), character, feet, dt, |_| {});
-        character.velocity = plan.velocity_after();
-        character.grounded = plan.moved.grounded;
-        feet + from_rp(plan.moved.translation)
+        let plan = plan_from(self, body, Capsule::of(character, scale), character, feet, dt, None);
+        feet + plan.end(character)
     }
 }
 
@@ -524,12 +674,10 @@ pub(super) fn move_characters(physics: &mut Physics3D, world: &mut World, dt: f3
                 .solve_character_collision_impulses(dt, &mut queries, &plan.shape, c.push_mass, hits.iter());
         }
 
-        let moved_by = from_rp(plan.moved.translation);
-        let velocity = plan.velocity_after();
-        if let Some(character) = world.get_mut::<Character3D>(e) {
-            character.velocity = velocity;
-            character.grounded = plan.moved.grounded;
-        }
+        let Some(character) = world.get_mut::<Character3D>(e) else {
+            continue;
+        };
+        let moved_by = plan.end(character);
         if let Some(b) = physics.world.bodies.get_mut(body) {
             b.set_next_kinematic_translation(to_rp(plan.feet + moved_by));
         }

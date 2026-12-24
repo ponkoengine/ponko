@@ -18,12 +18,16 @@ use ponko_ecs::{Component, Entity, With};
 /// - The first frame with a target, and whenever the target becomes
 ///   another entity (a respawn, a new level, another character), the
 ///   camera cuts to it instead of easing there.
+/// - The third-person rig comes round behind the target if its `behind` is
+///   set.
 /// - The third-person rig stays in front of walls, floors and doors.
 ///   Characters, dynamic bodies and what hangs on the target don't move it
 ///   (its `walls` and `stopped_by_bodies` say otherwise).
 /// - While no entity has it, the rigs are left alone: a title screen
 ///   can move the camera itself.
 /// - With several, the first one found is followed.
+/// - A `MapCamera` ([2D](crate::d2::MapCamera) or 3D) follows no entity: as
+///   a resource the engine runs it with the player's input.
 /// - A rig that isn't a resource (a field of your own, a second camera)
 ///   is yours to update, as before.
 ///
@@ -51,6 +55,9 @@ pub(crate) struct FedTarget {
     entity2d: Option<Entity>,
     #[cfg(feature = "3d")]
     entity3d: Option<Entity>,
+    /// Where it was then, for how fast it moves.
+    #[cfg(feature = "3d")]
+    at3d: glam::Vec3,
 }
 
 /// The system behind [`systems::update_camera_rigs`](crate::systems::update_camera_rigs).
@@ -64,6 +71,7 @@ pub(crate) fn update_camera_rigs(ctx: &mut crate::ctx::Ctx) {
 
 /// The rigs' part of [`update_camera_rigs`].
 fn feed_rigs(ctx: &mut crate::ctx::Ctx) {
+    steer_map_cameras(ctx);
     let rig2d = ctx.world.get_resource::<super::follow2d::FollowCamera2D>().is_some();
     #[cfg(feature = "3d")]
     let rig3d = ctx.world.get_resource::<super::rigs3d::ThirdPersonCamera>().is_some()
@@ -108,6 +116,24 @@ fn feed_rigs(ctx: &mut crate::ctx::Ctx) {
     }
 }
 
+/// The map cameras, which the player steers: they follow nothing.
+fn steer_map_cameras(ctx: &mut crate::ctx::Ctx) {
+    let dt = ctx.time.frame_dt();
+    if let Some(rig) = ctx.world.get_resource_mut::<super::map::MapCamera2D>() {
+        rig.controls(&ctx.input, &ctx.ui, dt);
+        // The level's edges, unless the game gave the camera its own.
+        let own = rig.bounds;
+        rig.bounds = own.or(ctx.look.bounds);
+        rig.update(&mut ctx.camera, dt);
+        rig.bounds = own;
+    }
+    #[cfg(feature = "3d")]
+    if let Some(rig) = ctx.world.get_resource_mut::<super::map::MapCamera3D>() {
+        rig.controls(&ctx.input, &ctx.ui, dt);
+        rig.update(&mut ctx.scene3d.camera, dt);
+    }
+}
+
 /// The 3D rigs' part of [`update_camera_rigs`].
 #[cfg(feature = "3d")]
 fn feed_3d(ctx: &mut crate::ctx::Ctx, dt: f32) {
@@ -118,13 +144,17 @@ fn feed_3d(ctx: &mut crate::ctx::Ctx, dt: f32) {
         .filter::<With<CameraTarget>>()
         .iter()
         .next()
-        .map(|(e, t)| (e, t.position));
+        .map(|(e, t)| (e, *t));
     let fed = ctx.world.resource_mut::<FedTarget>();
     let cut = target.map(|(e, _)| e) != fed.entity3d;
     fed.entity3d = target.map(|(e, _)| e);
-    let Some((entity, at)) = target else {
+    let Some((entity, target)) = target else {
         return;
     };
+    let at = target.position;
+    let moved = at - std::mem::replace(&mut fed.at3d, at);
+    // As it is seen to move, whatever moves it: a body, a character, a rail.
+    let velocity = if cut || dt <= 0.0 { glam::Vec3::ZERO } else { moved / dt };
     #[cfg(not(feature = "physics3d"))]
     let _ = entity;
     let camera = &mut ctx.scene3d.camera;
@@ -152,12 +182,12 @@ fn feed_3d(ctx: &mut crate::ctx::Ctx, dt: f32) {
             let filter = crate::d3::QueryFilter::default().layers(rig.walls);
             let bodies = rig.stopped_by_bodies;
             let is_wall = |e| is_wall(world, e, entity, bodies);
-            rig.update_with(camera, at, dt, |from, dir, max| {
+            rig.follow_with(camera, &target, velocity, dt, |from, dir, max| {
                 physics.sphere_reach(from, radius, dir, max, filter, &is_wall)
             });
         }
         #[cfg(not(feature = "physics3d"))]
-        rig.update(camera, at, dt);
+        rig.follow(camera, &target, velocity, dt);
         if let Some(kept) = ctx.world.get_resource_mut::<ThirdPersonCamera>() {
             *kept = rig;
         }

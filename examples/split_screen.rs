@@ -144,6 +144,7 @@ fn hud(ctx: &mut Ctx) {
 
 fn setup(ctx: &mut Ctx) {
     ctx.scene3d.lighting.sun_direction = vec3(-0.5, -1.0, -0.35);
+    ctx.scene3d.sky.land_color = Color::hex(0x5E8C4A); // the grass goes on to the horizon
     let grass = ctx
         .gfx
         .create_material(MaterialDesc::color(Color::hex(0x5E8C4A)).with_roughness(0.9));

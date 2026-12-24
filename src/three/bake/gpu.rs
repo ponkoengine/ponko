@@ -14,9 +14,10 @@
 use crate::render::shader_code::ShaderDevice as _;
 use glam::Vec3;
 
-use super::trace::TraceScene;
+use super::trace::{SkyLight, TraceScene};
 use super::{BakeStats, BakedLighting, Gathered, GatheredProbe, Gatherer, LightBakeScene, LightBakeSettings, Texel};
 use crate::error::{Error, ErrorKind};
+use crate::three::sky::SkyTable;
 
 /// What a bake dispatch reads besides its buffers (`Params` in bake.wgsl).
 #[repr(C)]
@@ -204,10 +205,20 @@ impl<'a> GpuGather<'a> {
             p.sun_dir = towards.extend(1.0).to_array();
             p.sun_light = light.extend(0.0).to_array();
         }
-        p.sky = trace.sky.sky.extend(0.0).to_array();
-        p.ground = trace.sky.ground.extend(0.0).to_array();
-        if let Some(e) = trace.sky.equator {
-            p.equator = e.extend(1.0).to_array();
+        match &trace.sky {
+            &SkyLight::Colors { sky, ground, equator } => {
+                p.sky = sky.extend(0.0).to_array();
+                p.ground = ground.extend(0.0).to_array();
+                if let Some(e) = equator {
+                    p.equator = e.extend(1.0).to_array();
+                }
+            }
+            SkyLight::Worked(table, strength) => {
+                let size = [data.len(), SkyTable::AROUND, SkyTable::ROWS].map(|n| f32::from_bits(n as u32));
+                p.sky = [size[0], size[1], size[2], 0.0];
+                p.equator[3] = 2.0;
+                data.extend(table.texels().iter().map(|t| (*t * *strength).extend(0.0).to_array()));
+            }
         }
         p.bias = trace.bias;
         p.bounces = trace.bounces;

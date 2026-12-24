@@ -41,6 +41,7 @@ fn build_world(ctx: &mut Ctx) {
         .collect();
     let ground = ctx.physics3d.heightfield(&heights, SIZE);
     let look = grass(ctx);
+    ctx.scene3d.sky.land_color = Color::hex(0x356228); // the grass goes on to the horizon
     let tile = ctx.gfx.create_terrain_tile(&heights, SIZE, look);
     ctx.world
         .spawn((Transform::at(corner), tile, RigidBody::fixed(), Collider::mesh(ground)));

@@ -25,7 +25,7 @@ use crate::tools::gizmo::Ray;
 use crate::tools::motion::round_to;
 use crate::tools::{View, pick};
 use crate::view::{Camera, Kind};
-use crate::{entities, transform};
+use crate::{entities, order, transform};
 
 /// Joins the edits of one drag.
 const DRAG: u64 = 0x91ac_1e5d;
@@ -49,6 +49,8 @@ struct Held {
     more: bool,
     /// Of a material: what shows it now.
     painted: Option<Painted>,
+    /// The `z` it has of itself, one or those of its parts.
+    order: Option<Vec<f32>>,
 }
 
 /// An entity with a material held over it: the part of it, or all.
@@ -188,7 +190,7 @@ impl Placer {
                 }
             }
             Ok(_) => {
-                let on = held.show(view, pointer);
+                let on = held.show(view, editor, pointer);
                 *view.hover = held.id;
                 view.ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
                 let hint = if held.more {
@@ -247,6 +249,7 @@ impl Placer {
             wheel: 0.0,
             more: false,
             painted: None,
+            order: None,
         })
     }
 
@@ -336,9 +339,10 @@ impl Placer {
                 wheel: 0.0,
                 more: false,
                 painted: None,
+                order: None,
             };
             let pointer = view.local(first + egui_vec(i as f32 * SPREAD));
-            let on = held.show_as(view, pointer, &label);
+            let on = held.show_as(view, editor, pointer, &label);
             added.extend(held.id.map(|id| (id, on)));
         }
         view.doc.seal();
@@ -454,12 +458,12 @@ fn egui_vec(x: f32) -> eframe::egui::Vec2 {
 
 impl Held {
     /// Has it stand at the pointer; on what.
-    fn show(&mut self, view: &mut View, pointer: Vec2) -> On {
+    fn show(&mut self, view: &mut View, editor: &Editor, pointer: Vec2) -> On {
         let label = self.thing.as_ref().map(|t| format!("Add {}", t.entity.label()));
-        self.show_as(view, pointer, &label.unwrap_or_default())
+        self.show_as(view, editor, pointer, &label.unwrap_or_default())
     }
 
-    fn show_as(&mut self, view: &mut View, pointer: Vec2, label: &str) -> On {
+    fn show_as(&mut self, view: &mut View, editor: &Editor, pointer: Vec2, label: &str) -> On {
         let nowhere = (Vec3::ZERO, Vec3::Y);
         let Ok(thing) = &self.thing else { return nowhere };
         let id = match self.id.filter(|&id| view.doc.entity(id).is_some()) {
@@ -467,9 +471,6 @@ impl Held {
             None => {
                 let mut entity = thing.entity.clone();
                 entities::Names::of(view.doc).give(&mut entity);
-                if !view.is_solid() {
-                    put_on_top(view, &mut entity, pointer);
-                }
                 view.doc.edit_merged(label, DRAG, |tx| tx.spawn(entity))
             }
         };
@@ -484,8 +485,11 @@ impl Held {
             };
             place.rotation += self.turn;
             let value = transform::write_2d(&place);
-            view.doc
-                .edit_merged(label, DRAG, |tx| transform::set(tx, id, "Transform2D", value));
+            let (stage, was) = (&*view.stage, &mut self.order);
+            view.doc.edit_merged(label, DRAG, |tx| {
+                transform::set(tx, id, "Transform2D", value);
+                order::place_new(tx, &editor.catalog, stage, &editor.layers, id, at, was);
+            });
             return nowhere;
         }
         let (point, normal) = surface(view, pointer, thing.kind == AssetKind::Terrain, id);
@@ -590,17 +594,6 @@ fn out_of(corners: &[Vec3], normal: Vec3) -> Vec3 {
     }
     let deepest = corners.iter().map(|c| c.dot(normal)).fold(f32::INFINITY, f32::min);
     normal * -deepest
-}
-
-/// Has a new sprite be seen in front of what is under the pointer.
-fn put_on_top(view: &View, entity: &mut Entity, pointer: Vec2) {
-    let at = view.world_2d(pointer);
-    let there = view.stage.shown(view.doc.ids().iter().copied());
-    let quads = there.filter_map(|spot| spot.quad.as_ref()).filter(|q| q.hit(at));
-    let top = quads.map(|q| q.z).fold(0.0, f32::max);
-    if let Some(sprite) = entity.components.get_mut("Sprite").filter(|_| top > 0.0) {
-        sprite["z"] = crate::json::num(top);
-    }
 }
 
 /// File `name` as an entity of this view.

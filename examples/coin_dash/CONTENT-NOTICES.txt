@@ -55,8 +55,8 @@ assets/coin_dash/fonts/NotoSansArabic-UI.ttf
 
 assets/coin_dash/lang/en.json, assets/coin_dash/lang/ar.json
     The game's text in English and Arabic, written for this example.
-assets/coin_dash/ui/pause.json
-    The pause menu, written for this example.
+assets/coin_dash/ui/pause.json, assets/coin_dash/project.json
+    The pause menu and the project file, written for this example.
     Copyright (c) 2026 Leon Mamić and Ponko contributors.
     Licensed under the MIT license or the Apache License 2.0, at your option
     (see LICENSE-MIT and LICENSE-APACHE in this package).
