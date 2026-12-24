@@ -614,6 +614,10 @@ impl Ui {
                 (best, score) = (Some(id), cost);
             }
         }
+        // In a list drawn by a file the next row may not be on screen yet.
+        if self.step_rows(way, best) {
+            return;
+        }
         if best.is_some() {
             self.focus = best;
         }

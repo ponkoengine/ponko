@@ -348,6 +348,7 @@ impl Text {
                         pos,
                         glyph,
                         line: g.line,
+                        source: (Font(g.font), super::GlyphId::Index(g.id)),
                     });
                 }
             }
