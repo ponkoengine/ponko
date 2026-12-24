@@ -120,6 +120,8 @@ pub const ALL: &[About] = &[
     about("Blackboard", "Behaviour", Any, "What the entity knows, for its behaviour tree", &[]),
     about("Usable", "Behaviour", Any, "Can be used by whoever is near: a door, a chest, a lever", &[]),
     about("Uses", "Behaviour", Any, "Finds what is near and can be used, for a player", &[]),
+    about("Clickable", "Behaviour", Any, "Can be pointed at and clicked, with the mouse or a finger", &[]),
+    about("Draggable", "Behaviour", Any, "Can be picked up and moved by the player", &["Clickable"]),
     about("Lifetime", "Behaviour", Any, "Goes away by itself after a while", &[]),
     about("Shared", "Behaviour", Any, "The same for every player: the server decides about it", &[]),
     about("Transform2D", "More", Flat, "Where it is in a 2D level", &[]),

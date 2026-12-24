@@ -266,7 +266,7 @@ fn touch_event(id: u64, phase: u32, position: PonkoVec2) -> Result<InputEvent, F
 
 /// Writes up to `capacity` of `items` to `out` and their number to
 /// `out_count` (the `ponko_ctx_pressed_this_frame` convention).
-unsafe fn write_list<T: Copy>(
+pub(crate) unsafe fn write_list<T: Copy>(
     items: impl ExactSizeIterator<Item = T>,
     out_list: *mut T,
     capacity: usize,
