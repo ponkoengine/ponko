@@ -822,7 +822,7 @@ pub(crate) fn gltf_json(bytes: &[u8]) -> Option<serde_json::Value> {
     serde_json::from_slice(json).ok()
 }
 
-/// `a/./b/../c` to `a/c`.
+/// `a/./b/../c` to `a/c`, with accents as the assets' names have them.
 pub(crate) fn normalize(path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
     for part in path.split('/') {
@@ -834,7 +834,7 @@ pub(crate) fn normalize(path: &str) -> String {
             p => parts.push(p),
         }
     }
-    parts.join("/")
+    crate::pack::composed(&parts.join("/"))
 }
 
 /// `%20` and friends in URIs.

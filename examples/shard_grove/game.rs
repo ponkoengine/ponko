@@ -155,6 +155,7 @@ pub enum Menu {
     TryAgain,
     CycleQuality,
     CycleVolume,
+    CycleFrameRate,
     Back,
 }
 
@@ -203,13 +204,19 @@ pub struct Settings {
     pub quality: Option<usize>,
     /// 0 to 1, for every sound.
     pub volume: f32,
+    /// Frames a second at most, one of [`FRAME_RATES`]; `None` doesn't limit.
+    pub frame_rate: Option<f32>,
 }
+
+/// The settings menu's frame rate limits.
+pub const FRAME_RATES: [Option<f32>; 4] = [None, Some(30.0), Some(60.0), Some(120.0)];
 
 impl Default for Settings {
     fn default() -> Self {
         Settings {
             quality: None,
             volume: 0.8,
+            frame_rate: None,
         }
     }
 }
@@ -675,6 +682,13 @@ pub fn choose(ctx: &mut Ctx, screen: Screen, menu: Menu) {
             apply_settings(ctx);
             write_settings(ctx);
         }
+        (Screen::Settings { .. }, Menu::CycleFrameRate) => {
+            let settings = ctx.world.resource_mut::<Settings>();
+            let at = FRAME_RATES.iter().position(|&r| r == settings.frame_rate).unwrap_or(0);
+            settings.frame_rate = FRAME_RATES[(at + 1) % FRAME_RATES.len()];
+            apply_settings(ctx);
+            write_settings(ctx);
+        }
         (Screen::Settings { from_pause }, Menu::Back) => {
             set_screen(ctx, if from_pause { Screen::Paused } else { Screen::Title });
         }
@@ -1105,6 +1119,7 @@ pub fn read_settings(storage: &Storage) -> Settings {
     } else {
         0.8
     };
+    settings.frame_rate = settings.frame_rate.filter(|r| FRAME_RATES.contains(&Some(*r)));
     settings
 }
 
@@ -1121,7 +1136,8 @@ fn write_settings(ctx: &mut Ctx) {
 
 // ANCHOR: settings
 /// The settings to the renderer and the mixer: the chosen preset, or the
-/// one recommended for this GPU (`Low` on the web, `Medium` without a GPU).
+/// one recommended for this GPU (`Low` on the web, `Medium` without a GPU),
+/// and the frame rate limit.
 pub fn apply_settings(ctx: &mut Ctx) {
     let settings = *ctx.world.resource::<Settings>();
     match settings.quality {
@@ -1132,6 +1148,7 @@ pub fn apply_settings(ctx: &mut Ctx) {
             None => ctx.scene3d.set_quality(GraphicsQuality::Medium),
         },
     }
+    ctx.gfx.set_frame_limit(settings.frame_rate);
     let buses = *ctx.world.resource::<Buses>();
     ctx.audio.set_bus_volume(buses.sfx, settings.volume);
     ctx.audio.set_bus_volume(buses.ambience, settings.volume * 0.6);
@@ -1178,7 +1195,7 @@ impl Plugin for Presentation {
 pub fn chase_camera() -> ThirdPersonCamera {
     let mut chase = ThirdPersonCamera::default();
     chase.height = 1.4;
-    chase.distance = 7.3;
+    chase.distance = 6.0; // inside the walls when the warden starts at one
     chase.pitch = -0.28; // looking down a little
     chase.follow_smoothing = 0.07;
     chase.behind = Some(Behind::default());
@@ -1251,6 +1268,7 @@ pub struct ScreenUi {
     pub settings: UiId,
     pub quality: UiId,
     pub volume: UiId,
+    pub frame_rate: UiId,
     pub settings_back: UiId,
     pub won: UiId,
     pub won_text: UiId,
@@ -1335,9 +1353,10 @@ fn build_screens(ctx: &mut Ctx) -> ScreenUi {
     let pause_settings = ui.button(pause, "Settings").name("pause.settings").id();
     let to_title = ui.button(pause, "Quit to title").name("pause.title").id();
 
-    let settings = menu(ui, "settings", "Settings", 280.0);
+    let settings = menu(ui, "settings", "Settings", 330.0);
     let quality = ui.button(settings, "").name("settings.quality").focused().id();
     let volume = ui.button(settings, "").name("settings.volume").id();
+    let frame_rate = ui.button(settings, "").name("settings.frame_rate").id();
     let settings_back = ui.button(settings, "Back").name("settings.back").id();
 
     let won = menu(ui, "won", "Out of the grove!", 220.0);
@@ -1377,6 +1396,7 @@ fn build_screens(ctx: &mut Ctx) -> ScreenUi {
         settings,
         quality,
         volume,
+        frame_rate,
         settings_back,
         won,
         won_text,
@@ -1405,6 +1425,7 @@ pub fn menus(ctx: &mut Ctx) {
             UiEvent::Clicked(id) if id == ids.to_title || id == ids.lost_title => Some(Menu::ToTitle),
             UiEvent::Clicked(id) if id == ids.quality => Some(Menu::CycleQuality),
             UiEvent::Clicked(id) if id == ids.volume => Some(Menu::CycleVolume),
+            UiEvent::Clicked(id) if id == ids.frame_rate => Some(Menu::CycleFrameRate),
             UiEvent::Clicked(id) if id == ids.settings_back || id == ids.won_ok => Some(Menu::Back),
             UiEvent::Clicked(id) if id == ids.try_again => Some(Menu::TryAgain),
             // Escape closes a menu: back, or resume.
@@ -1476,6 +1497,13 @@ pub fn update_screens(ctx: &mut Ctx) {
     );
     ui.set_text(ids.quality, format!("Quality: {quality}"));
     ui.set_text(ids.volume, format!("Volume: {:.0}%", settings.volume * 100.0));
+    ui.set_text(
+        ids.frame_rate,
+        match settings.frame_rate {
+            Some(rate) => format!("Frame rate: {rate:.0}"),
+            None => "Frame rate: no limit".to_string(),
+        },
+    );
     ui.set_text(ids.won_text, format!("{:.1} seconds", run.time));
 
     let sign = if run.complete() {

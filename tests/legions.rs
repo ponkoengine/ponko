@@ -189,6 +189,27 @@ fn a_round_ends_and_the_next_begins() {
     assert!(s.rounds_won[0] + s.rounds_won[1] >= 1, "{s:?}");
 }
 
+#[test]
+fn nobody_falls_and_no_arrow_is_shot_after_a_round_ended() {
+    struct Seen(Vec<(u32, [u32; 2], usize)>);
+    let world = headless(200, 9)
+        .setup(|ctx| ctx.world.insert_resource(Seen(Vec::new())))
+        .sim_system(|ctx| {
+            let s = ctx.world.resource::<Score>().clone();
+            if s.outcome.is_some() {
+                let shot = ctx.world.query::<&Arrow>().iter().filter(|a| a.tick == 0).count();
+                ctx.world.resource_mut::<Seen>().0.push((s.round, s.fallen, shot));
+            }
+        })
+        .run_headless(4000);
+    let seen = &world.resource::<Seen>().0;
+    assert!(seen.len() > 200, "a round ended: {}", seen.len());
+    for pair in seen.windows(2).filter(|p| p[0].0 == p[1].0) {
+        assert_eq!(pair[0].1, pair[1].1, "someone fell after round {}", pair[0].0);
+        assert_eq!(pair[1].2, 0, "an arrow was shot after round {}", pair[0].0);
+    }
+}
+
 // ANCHOR: record
 /// The windowed game (rules, controls and view) on headless frames, with
 /// the mouse and keys scripted: what a player would do, recorded.

@@ -686,10 +686,10 @@ impl JoystickState {
 /// Every joystick's state, what each is, and the force feedback the game asked for.
 #[derive(Debug, Clone)]
 pub(crate) struct Joysticks {
-    states: [JoystickState; MAX_JOYSTICKS],
+    pub(super) states: [JoystickState; MAX_JOYSTICKS],
     infos: [Option<JoystickInfo>; MAX_JOYSTICKS],
     /// Connected joysticks, sorted by slot.
-    connected: Vec<Joystick>,
+    pub(super) connected: Vec<Joystick>,
     connected_edges: Since<[bool; MAX_JOYSTICKS]>,
     disconnected_edges: Since<[bool; MAX_JOYSTICKS]>,
     pub(crate) force_feedback: [ForceFeedback; MAX_JOYSTICKS],
@@ -779,6 +779,7 @@ impl Input {
     /// and hats rest, and its force feedback is forgotten.
     pub(crate) fn disconnect_joystick(&mut self, joystick: Joystick) {
         self.record(InputEvent::JoystickDisconnected(joystick));
+        self.mutes(&InputEvent::JoystickDisconnected(joystick));
         let j = &mut self.joysticks;
         if let Ok(index) = j.connected.binary_search(&joystick) {
             j.connected.remove(index);
@@ -795,6 +796,11 @@ impl Input {
     }
 
     pub(crate) fn set_joystick_axis(&mut self, joystick: Joystick, axis: usize, value: f32) {
+        let event = InputEvent::JoystickAxis(joystick, axis, value);
+        if self.mutes(&event) {
+            self.record(event);
+            return;
+        }
         if self.joysticks.connected.contains(&joystick)
             && let Some(a) = self.joysticks.states[joystick.slot()].axes.get_mut(axis)
         {
@@ -806,6 +812,11 @@ impl Input {
     }
 
     pub(crate) fn set_joystick_button(&mut self, joystick: Joystick, button: usize, down: bool) {
+        let event = InputEvent::JoystickButton(joystick, button, down);
+        if self.mutes(&event) {
+            self.record(event);
+            return;
+        }
         if self.joysticks.connected.contains(&joystick)
             && let Some(state) = self.joysticks.states[joystick.slot()].buttons.get_mut(button)
         {
@@ -816,6 +827,11 @@ impl Input {
     }
 
     pub(crate) fn set_joystick_hat(&mut self, joystick: Joystick, hat: usize, value: IVec2) {
+        let event = InputEvent::JoystickHat(joystick, hat, value);
+        if self.mutes(&event) {
+            self.record(event);
+            return;
+        }
         if self.joysticks.connected.contains(&joystick)
             && let Some(h) = self.joysticks.states[joystick.slot()].hats.get_mut(hat)
         {

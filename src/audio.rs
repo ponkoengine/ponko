@@ -1418,7 +1418,6 @@ mod backend {
         }
         /// Holds voice `id` where it is, silent, or lets it go on from there
         /// (with the next frame's ranking).
-        #[cfg(feature = "3d")]
         pub fn hold(&mut self, id: u64, held: bool) {
             let Some(v) = self.playing.get_mut(&id).filter(|v| v.held != held) else {
                 return;
@@ -1874,7 +1873,6 @@ mod backend {
         pub fn effects(&mut self, _id: u64, _effects: AudioEffects) {}
         #[cfg(feature = "3d")]
         pub fn spatialize(&mut self, _id: u64, _volume: f32, _pan: f32, _speed: f32, _blend: f32) {}
-        #[cfg(feature = "3d")]
         pub fn hold(&mut self, id: u64, held: bool) {
             if let Some(v) = self.playing.get_mut(&id) {
                 v.held = held;
@@ -2523,5 +2521,10 @@ impl Audio {
         #[cfg(feature = "3d")]
         self.backend.spatial.remove(playing);
         self.backend.stop(playing.0);
+    }
+
+    /// Holds a sound where it is, silent, or lets it go on from there.
+    pub(crate) fn hold(&mut self, playing: Playing, held: bool) {
+        self.backend.hold(playing.0, held);
     }
 }

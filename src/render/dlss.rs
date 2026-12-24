@@ -43,7 +43,6 @@
 //! downloads NVIDIA's DLSS runtime library, and never starts DLSS where NGX
 //! says it isn't available.
 
-use crate::render::shader_code::ShaderDevice as _;
 /// Why DLSS can't run on `device` (`Err`), or `Ok`: asked of NGX on the
 /// device (started and shut down again for the question).
 #[cfg(windows)]

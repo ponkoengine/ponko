@@ -230,6 +230,17 @@ pub struct Ctx {
     pub(crate) interact: crate::interact::Interact,
     /// List for the entities whose `Lifetime` ends in a tick.
     pub(crate) spare_expired: Vec<ponko_ecs::Entity>,
+    /// Steps that follow each other: cutscenes, boss phases, tutorials. See
+    /// [`Sequence`](crate::sequence::Sequence).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, boss: Entity) {
+    /// let roar = Sequence::new().sound("roar.ogg").wait(1.0).signal("fight");
+    /// ctx.sequences.play("boss", &roar);
+    /// # }
+    /// ```
+    pub sequences: crate::sequence::Sequences,
     /// List for the entities with tweens.
     pub(crate) spare_tweening: Vec<ponko_ecs::Entity>,
     /// Seed for `random()`.
@@ -246,6 +257,8 @@ pub struct Ctx {
     pub(crate) placed_maps: crate::tilemap::PlacedMaps,
     /// What [`on_exit`](Self::on_exit) runs when the game leaves a state.
     pub(crate) exit_works: crate::state::ExitWorks,
+    /// The fade or wipe between two screens that runs.
+    pub(crate) wipes: crate::wipe::Wipes,
     /// The screens of [`Game::state_screen`](crate::Game::state_screen) that are up.
     pub(crate) screens_up: crate::state::ScreensUp,
     /// Where the control endpoint listens, if it's on.
@@ -608,6 +621,7 @@ impl Ctx {
             effects: Default::default(),
             interact: Default::default(),
             spare_expired: Vec::new(),
+            sequences: Default::default(),
             spare_tweening: Vec::new(),
             seed: crate::random::DEFAULT_SEED,
             system_index: 0,
@@ -616,6 +630,7 @@ impl Ctx {
             level_classes: Default::default(),
             placed_maps: Default::default(),
             exit_works: Default::default(),
+            wipes: Default::default(),
             screens_up: Default::default(),
             control_addr: None,
             extensions: crate::control::GameExtensions::default(),
@@ -697,6 +712,7 @@ impl Ctx {
         crate::interact::show_prompts(self);
         crate::ui::follow_world(self, false);
         self.draw_retained_ui();
+        self.draw_wipe();
         let capture = !self.gfx.screenshots.is_empty();
         #[cfg(feature = "3d")]
         if self.scene3d.autotune.policy.is_some() || self.gfx.autotune.is_some() {
@@ -846,7 +862,7 @@ impl Ctx {
         #[cfg(feature = "window")]
         if let Some(renderer) = self.gfx.renderer.as_mut() {
             renderer.set_vsync(self.gfx.vsync, self.gfx.adaptive_vsync);
-            renderer.set_present_rate(self.gfx.present_rate);
+            renderer.set_present_rate(self.gfx.frame_limit);
         }
     }
 
@@ -960,6 +976,7 @@ impl Ctx {
         self.time.begin_frame(timing);
         self.poll_gamepads(timing.seconds as f32);
         self.input.begin_frame(self.time.elapsed());
+        self.wipe_begin_frame();
         self.input.set_steps(self.time.frame_dt(), self.time.fixed_dt());
         // Each camera's part of the window, for this frame's conversions
         // (headless frames too).

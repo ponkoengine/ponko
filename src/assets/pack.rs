@@ -567,11 +567,19 @@ impl PackSource {
         self.entries.is_empty()
     }
 
+    /// The file called `name`, however its accents are written: `ponko pack`
+    /// writes them composed.
     fn entry(&self, name: &str) -> Option<&Entry> {
-        self.entries
-            .binary_search_by(|e| e.name.as_bytes().cmp(name.as_bytes()))
-            .ok()
-            .map(|i| &self.entries[i])
+        let find = |name: &str| {
+            let found = self
+                .entries
+                .binary_search_by(|e| e.name.as_bytes().cmp(name.as_bytes()));
+            found.ok().map(|i| &self.entries[i])
+        };
+        find(name).or_else(|| match super::composed(name) {
+            std::borrow::Cow::Owned(composed) => find(&composed),
+            std::borrow::Cow::Borrowed(_) => None,
+        })
     }
 
     fn stored(&self, entry: &Entry) -> std::io::Result<Vec<u8>> {
@@ -782,6 +790,19 @@ mod tests {
             assert_eq!(pack.len(), 3);
         }
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_name_is_found_however_its_accents_are_written() {
+        let bytes = write_for_test(&[("caf\u{e9}.png", b"e", false), ("cafe.png", b"plain", false)]);
+        let pack = PackSource::from_bytes("mem", bytes).unwrap();
+        assert_eq!(pack.read("caf\u{e9}.png").unwrap(), b"e");
+        assert_eq!(
+            pack.read("cafe\u{301}.png").unwrap(),
+            b"e",
+            "as a macOS program writes it"
+        );
+        assert_eq!(pack.read("cafe.png").unwrap(), b"plain");
     }
 
     #[test]

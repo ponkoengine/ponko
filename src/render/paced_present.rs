@@ -50,7 +50,7 @@ pub(crate) fn drawn_wait(interval: f64, refresh: f64) -> f64 {
 
 /// Adaptive vsync on a variable refresh display (in fullscreen): how long
 /// each frame stays on screen at least, so frames reach the screen at an
-/// even pace: the game's present `rate` (`Graphics::set_present_rate`), held
+/// even pace: the game's present `rate` (`Graphics::set_frame_limit`), held
 /// to the display's `bounds` (its shortest and longest frame time, seconds;
 /// the shortest a little over its top refresh rate). Without a rate, the
 /// shortest: frames are shown as they come.
