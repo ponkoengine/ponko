@@ -781,10 +781,6 @@ static ponko::entity give_a_sword(ponko::ctx& ctx, ponko::entity hero) {
     // The sword hangs 14 pixels to the hero's right, and follows wherever the hero goes.
     return ctx.world().spawn(Sword{}, ponko::transform_at({0, 0}), ponko::attach_to(hero, {14, 0}));
 }
-
-static void add_attachments(ponko::game& game) {
-    game.follow_attachments(); // moves everything attached to where its parent is now: after the systems that move things
-}
 // ANCHOR_END: attach
 
 static void the_sword_follows_the_hero() {
@@ -793,7 +789,6 @@ static void the_sword_follows_the_hero() {
     game.sim_system([](ponko::ctx& ctx) {
         if (ctx.sim_tick() < 30) ctx.world().each([](ponko::transform2d& t, const Hero&) { t.position.x += 1; });
     }, "walk");
-    add_attachments(game);
     auto world = game.run_headless(30, [&](ponko::ctx& ctx) {
         const auto hero = ctx.world().spawn(Hero{}, ponko::transform_at({100, 100}));
         sword = give_a_sword(ctx, hero);

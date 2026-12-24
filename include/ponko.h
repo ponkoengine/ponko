@@ -6172,8 +6172,6 @@ enum PonkoStatus ponko_ctx_load_asset_with(struct PonkoCtx *ctx,
 
 enum PonkoStatus ponko_attached_component(struct PonkoWorld *world, uint32_t *out_id);
 
-enum PonkoStatus ponko_game_follow_attachments(struct PonkoGame *game);
-
 enum PonkoStatus ponko_attached3d_component(struct PonkoWorld *world, uint32_t *out_id);
 
 struct PonkoAudioEffects ponko_audio_effects_default(void);
@@ -8010,8 +8008,6 @@ enum PonkoStatus ponko_ctx_navmesh_update_carving(struct PonkoCtx *ctx,
                                                   bool *pending);
 
 enum PonkoStatus ponko_ctx_remove_nav(struct PonkoCtx *ctx, uint64_t entity_bits);
-
-enum PonkoStatus ponko_game_navmesh3d(struct PonkoGame *game);
 
 enum PonkoStatus ponko_ctx_set_nav_avoidance(struct PonkoCtx *ctx,
                                              uint64_t entity_bits,

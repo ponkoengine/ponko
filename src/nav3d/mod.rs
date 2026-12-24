@@ -11,7 +11,7 @@
 //! baked agent clearance). Opt-in carving (`NavBakeSettings::carving`, then
 //! `NavObstacle3D::carve`) rebuilds cached heightfield layers, detail heights
 //! included.
-//! Register `systems::step_navmesh3d` as a sim system, including on headless servers.
+//! The game moves the agents every tick (`systems::step_navmesh3d`), headless servers included.
 //! Agents directly own their Transform3D: do not also attach a physics body or
 //! character controller. Crowd avoidance is opt-in. Bake for the largest
 //! agent radius/height; agents larger than that radius are stopped.
@@ -466,7 +466,7 @@ pub struct NavMesh3D {
     // Keep the ECS resource's box in place while querying components. Moving this
     // owned state out and back avoids a boxed resource allocation on every tick.
     state: Option<NavState>,
-    /// A navigation step ran on it.
+    /// The game itself stepped it, since the engine last looked.
     stepped: bool,
 }
 
@@ -715,7 +715,7 @@ impl NavMesh3D {
     /// ```
     /// use ponko::prelude::*;
     /// let floor = ponko::nav::NavSource::from_mesh(&ponko::render::MeshData::plane(20.0), ponko::d3::Transform::default());
-    /// let world = Game::new("crowd", 1, 1).fixed_hz(60).sim_system(systems::step_navmesh3d).run_headless_with(10, |ctx| {
+    /// let world = Game::new("crowd", 1, 1).fixed_hz(60).run_headless_with(10, |ctx| {
     ///     ctx.world.insert_resource(ponko::d3::NavMesh::bake(&[floor], ponko::nav::NavBakeSettings::default()).unwrap());
     ///     let agent = ponko::d3::NavAgent { avoidance: true, destination: Some(Vec3::X * 5.0), ..Default::default() };
     ///     ctx.world.spawn((ponko::d3::Transform::default(), agent));
@@ -1434,7 +1434,7 @@ impl NavAgent3D {
     /// use ponko::d3::{NavAgent, NavAgentStatus, NavMesh, Transform};
     /// use ponko::prelude::*;
     /// let floor = ponko::nav::NavSource::from_mesh(&ponko::render::MeshData::plane(20.0), Transform::default());
-    /// let mut world = Game::new("guard", 1, 1).sim_system(systems::step_navmesh3d).run_headless_with(120, |ctx| {
+    /// let mut world = Game::new("guard", 1, 1).run_headless_with(120, |ctx| {
     ///     ctx.world.insert_resource(NavMesh::bake(&[floor], Default::default()).unwrap());
     ///     let guard = NavAgent { destination: Some(Vec3::X * 2.0), ..Default::default() };
     ///     ctx.world.spawn((Transform::default(), guard));
@@ -1511,7 +1511,13 @@ impl NavAgentState {
     }
 }
 
-/// Register with `Game::sim_system`, just like the exposed physics step.
+/// Moves the navigation agents. The game runs it every tick at the end of
+/// [`Phase::AfterPhysics`](crate::game::Phase::AfterPhysics)
+/// ([`Systems::STEP_NAVMESH3D`](crate::game::Systems::STEP_NAVMESH3D)), so a
+/// destination set by a simulation system counts in the same tick. Add it
+/// where you want it instead, or call it from a system of yours in every
+/// tick, and the game doesn't run its own.
+///
 /// No resource means no-op. Each tick gathers the obstacle components, plans
 /// for the agents that need it, then moves them all. An agent plans when its
 /// destination changes, after a teleport or a new mesh, and when an obstacle
@@ -1519,7 +1525,7 @@ impl NavAgentState {
 /// Agents with no route retry when something opens. No window/GPU is required.
 /// ```
 /// use ponko::prelude::*;
-/// Game::new("server", 1, 1).sim_system(systems::step_navmesh3d).run_headless_with(1, |ctx| {
+/// Game::new("server", 1, 1).run_headless_with(1, |ctx| {
 ///     let source = ponko::nav::NavSource::from_mesh(&ponko::render::MeshData::plane(20.0), ponko::d3::Transform::default());
 ///     ctx.world.insert_resource(ponko::d3::NavMesh::bake(&[source], ponko::nav::NavBakeSettings::default()).unwrap());
 ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::NavAgent::default()));
@@ -1528,6 +1534,21 @@ impl NavAgentState {
 pub fn step_navmesh3d(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
     step_world(&mut ctx.world, dt);
+    if let Some(nav) = ctx.world.get_resource_mut::<NavMesh3D>() {
+        nav.stepped = true;
+    }
+}
+
+/// The engine's own step: not in a tick in which one of the game's systems
+/// called [`step_navmesh3d`].
+pub(crate) fn step_unless_the_game_did(ctx: &mut Ctx) {
+    let Some(nav) = ctx.world.get_resource_mut::<NavMesh3D>() else {
+        return;
+    };
+    if !std::mem::take(&mut nav.stepped) {
+        let dt = ctx.time.dt();
+        step_world(&mut ctx.world, dt);
+    }
 }
 
 /// What [`step_navmesh3d`] uses, as a declaration: it writes the
@@ -1536,8 +1557,8 @@ pub fn step_navmesh3d(ctx: &mut Ctx) {
 /// reads [`NavObstacle3D`] and writes [`d3::Transform`](crate::d3::Transform) and [`NavAgent3D`].
 /// Nothing else: no events, commands, physics or drawing.
 ///
-/// Register the step with it to have
-/// [`Game::access_report`](crate::game::Game::access_report) list what it touches
+/// The game's own step has it. Add a step of yours with it too: then
+/// [`Game::access_report`](crate::game::Game::access_report) lists what it touches
 /// and debug builds check that it stays inside it. The step keeps `&mut Ctx`
 /// and its place in the order; see [`access`](crate::access).
 ///
@@ -1584,16 +1605,6 @@ fn step_world(world: &mut World, dt: f32) {
     step(&mut nav, world, dt);
     let kept = world.resource_mut::<NavMesh3D>();
     kept.state = Some(nav);
-    kept.stepped = true;
-}
-
-/// An agent that has somewhere to go on a navmesh no step has run on.
-#[cfg_attr(not(debug_assertions), allow(dead_code))] // only a debug build asks
-pub(crate) fn left_standing(world: &World) -> Option<Entity> {
-    let nav = world.get_resource::<NavMesh3D>().filter(|nav| !nav.stepped)?;
-    nav.state.as_ref()?;
-    let mut agents = world.query_ref::<(Entity, &NavAgent3D)>().iter();
-    agents.find(|(_, a)| a.destination.is_some()).map(|(e, _)| e)
 }
 
 /// One navigation tick on explicit inputs: the baked state, the world whose

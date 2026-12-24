@@ -525,8 +525,8 @@ pub unsafe extern "C" fn ponko_ctx_navmesh_find_path_ex(
 
 /// Makes `entity` (with a 3D transform) a navmesh agent walking at `speed`
 /// (m/s), speeding up by `acceleration`, `radius` wide (at most the bake's
-/// agent radius). Keeps its destination if it already was one. Needs
-/// `ponko_game_navmesh3d` to move.
+/// agent radius). Keeps its destination if it already was one. The game
+/// moves it every tick, after physics.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_nav_agent(std::ptr::null_mut(), 0, 3.0, 0.3, 10.0) } as u32, 1);
 /// ```
@@ -686,27 +686,6 @@ pub unsafe extern "C" fn ponko_ctx_remove_nav(ctx: *mut PonkoCtx, entity_bits: u
             Ok(())
         })
     })
-}
-
-/// Moves nav agents every simulation tick (adds Rust's `step_navmesh3d` as
-/// a sim system at this point in the order, with its access declaration, so
-/// `ponko_game_access_report` lists what the step touches).
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_game_navmesh3d(std::ptr::null_mut()) } as u32, 1);
-/// ```
-/// # Safety
-/// `game` null or live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_game_navmesh3d(game: *mut PonkoGame) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    unsafe {
-        build(game, |g| {
-            ok(g.add(
-                ponko::prelude::Phase::AfterPhysics,
-                step_navmesh3d.access(step_navmesh3d_access()),
-            ))
-        })
-    }
 }
 
 /// Enables crowd avoidance and sets nonnegative separation weight and positive

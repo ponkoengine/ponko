@@ -1522,7 +1522,6 @@ fn a_table_stands_on_its_legs_a_ball_rolls_under_it_and_it_falls_as_one() {
                 ctx.world.insert(table, push);
             }
         })
-        .sim_system(systems::follow_attachments)
         .run_headless_with(300, |ctx| {
             ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
             ctx.world.spawn((

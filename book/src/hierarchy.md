@@ -122,9 +122,9 @@ and it is saved.
 
 ## Transforms
 
-`systems::follow_attachments` runs `update_hierarchy` once per tick: add
-it after the systems that move things (C++: `game::follow_attachments()`).
-Each update
+The engine runs `update_hierarchy` at the end of every tick
+(`systems::follow_attachments`; [attachments](attachments.md) says how to have
+it earlier). Each update
 
 - adds attachments made since the last one to their parents' children,
 - despawns entities whose parent is gone, with everything under them, and

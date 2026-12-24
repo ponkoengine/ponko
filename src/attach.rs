@@ -17,8 +17,8 @@ use ponko_ecs::World;
 use ponko_ecs::{Component, Entity};
 
 /// Keeps this entity's [`d2::Transform`](crate::d2::Transform) position and
-/// rotation at an offset from another entity's, updated by
-/// [`follow_attachments`](crate::systems::follow_attachments).
+/// rotation at an offset from another entity's. The game places it at the end
+/// of every tick ([`follow_attachments`](crate::systems::follow_attachments)).
 ///
 /// Its own scale is left alone. When the entity it's attached to is despawned,
 /// this one is despawned too. Attachments can be attached to attachments.
@@ -34,7 +34,6 @@ use ponko_ecs::{Component, Entity};
 ///     .sim_system(|ctx: &mut Ctx| {
 ///         ctx.world.query::<(&mut ponko::d2::Transform, &Tank)>().for_each(|(t, _)| t.position.x += 1.0);
 ///     })
-///     .sim_system(systems::follow_attachments) // after the systems that move things
 ///     .run_headless_with(10, |ctx| {
 ///         let tank = ctx.world.spawn((ponko::d2::Transform::at(vec2(0.0, 0.0)), Tank));
 ///         let on_top = ponko::attach::Attached::to(tank).offset(vec2(0.0, -4.0));
@@ -167,7 +166,6 @@ fn place(world: &World, a: Attached) -> Option<(Vec2, f32)> {
 ///
 /// let mut lamp = None;
 /// let world = Game::new("carts", 320, 240)
-///     .sim_system(systems::follow_attachments)
 ///     .run_headless_with(1, |ctx| {
 ///         let cart = ctx.world.spawn((Transform::at(vec3(10.0, 0.0, 0.0)).scaled(2.0),));
 ///         let on_top = Attached3D::to(cart).offset(Transform::at(vec3(0.0, 1.0, 0.0)));

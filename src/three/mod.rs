@@ -261,9 +261,8 @@ use ponko_ecs::Component;
 ///
 /// For an entity attached to another
 /// ([`Attached3D`](crate::attach::Attached3D)),
-/// [`follow_attachments`](crate::systems::follow_attachments), when the game
-/// runs it, writes its world pose here from the parent's transform and the
-/// offset.
+/// [`follow_attachments`](crate::systems::follow_attachments) writes its
+/// world pose here from the parent's transform and the offset.
 ///
 /// ```
 /// # use ponko::prelude::*;

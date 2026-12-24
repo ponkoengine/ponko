@@ -711,9 +711,9 @@ pub const PONKO_SYSTEM_ANIMATE_SPRITES: u32 = 5;
 pub const PONKO_SYSTEM_DRAW_TILEMAPS: u32 = 6;
 /// Sprite drawing.
 pub const PONKO_SYSTEM_DRAW_SPRITES: u32 = 7;
-/// Attachment transforms (`ponko_game_follow_attachments`).
+/// Attachment transforms, at the end of `PONKO_PHASE_SIM_LAST`.
 pub const PONKO_SYSTEM_FOLLOW_ATTACHMENTS: u32 = 8;
-/// Navigation agents (`ponko_game_navmesh3d`).
+/// Navigation agents, at the end of `PONKO_PHASE_AFTER_PHYSICS`.
 pub const PONKO_SYSTEM_STEP_NAVMESH3D: u32 = 9;
 /// Animators posing skeletons, at the end of `PONKO_PHASE_ANIMATE`.
 pub const PONKO_SYSTEM_UPDATE_ANIMATORS: u32 = 10;

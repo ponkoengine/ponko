@@ -7,7 +7,7 @@ use crate::{PonkoGame, PonkoStatus, PonkoWorld, builtin};
 /// Keeps an entity's `PonkoTransform2D` position and rotation at `offset`
 /// (turned and stretched with it) from entity `to`'s; the built-in
 /// `Attached` component, same layout as in Rust, so it works as a query
-/// column. Placed by the system `ponko_game_follow_attachments` adds; when
+/// column. The game places it every tick; when
 /// `to` is despawned, the attached entity is too.
 /// ```
 /// assert_eq!(std::mem::size_of::<ponko_ffi::PonkoAttached>(), 20);
@@ -44,22 +44,4 @@ const _: () = {
 pub unsafe extern "C" fn ponko_attached_component(world: *mut PonkoWorld, out_id: *mut u32) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     unsafe { builtin::<Attached>(world, out_id) }
-}
-
-/// Adds the built-in system that moves attached entities next to theirs, as
-/// a simulation system at this point in the order: add it after the
-/// systems that move things.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_game_follow_attachments(std::ptr::null_mut()) } as u32, 1);
-/// ```
-/// # Safety
-/// `game` must be null or a live game.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_game_follow_attachments(game: *mut PonkoGame) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    unsafe {
-        crate::game::build(game, |g| {
-            crate::game::ok(g.sim_system(ponko::systems::follow_attachments))
-        })
-    }
 }
