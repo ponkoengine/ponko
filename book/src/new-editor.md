@@ -474,6 +474,17 @@ and with other values: none at all, or 9,999,999 coins, very long names and 500
 rows. The examples themselves are in the inspector; while the game runs, **Take
 Them from the Game** fills them in with what it shows.
 
+**Always** beside them says where changes go: into the menu, for every screen.
+Its list has the menu's [rules](ui-layout.md#when-the-window-is-narrow) and new
+ones: for a narrow window, an upright screen, fingers, a controller. Choose one,
+and the menu is shown on a screen where it applies, with a coloured bar above it
+that says when that is. Whatever you change now, by dragging or in the inspector,
+goes into the rule and leaves the other screens alone. A line marks each value
+that a rule changes, and a click on it takes the change back. **Done** goes back
+to all screens. A rule never adds or deletes anything; do that under **Always**.
+
+![A shop on an upright phone, with a rule chosen](images/new-editor-rules.jpg)
+
 The line under the pictures says what a player would stumble over: text that is
 cut, things under the camera, small letters, small buttons on a touch screen,
 controls that a controller doesn't reach. Click it for the list, and a line of

@@ -52,6 +52,8 @@ pub(super) struct LayoutCache {
     /// measured from holds, so a label Taffy asks again (its row resized
     /// around it) is not measured again.
     pub sizes: Vec<TextSizes>,
+    /// What the window's edges covered, for what bleeds.
+    pub edges: [f32; 4],
 }
 
 /// How many ranges of widths a wrapped text keeps its height for: a row
