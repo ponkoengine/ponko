@@ -79,8 +79,11 @@ impl Form {
 
     /// Its `Default`, else what it is when a file says nothing of it.
     pub(super) fn default(self) -> Option<Value> {
-        let own = notes_of_type((self.json_name)()).and_then(|n| (n.default)());
-        own.or_else(self.default)
+        // Tools write it into files: 1.8, not 1.7999999523162842.
+        super::with_short_floats(|| {
+            let own = notes_of_type((self.json_name)()).and_then(|n| (n.default)());
+            own.or_else(self.default)
+        })
     }
 
     pub(super) fn source(self) -> Option<Value> {

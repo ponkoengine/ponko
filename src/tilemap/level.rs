@@ -315,6 +315,7 @@ impl LevelObject {
 pub(crate) struct FromLevel {
     /// The level's file, and its name in a file of several.
     level: String,
+    /// What tells the object from the level's others: its id there.
     object: String,
 }
 
