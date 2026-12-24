@@ -4108,6 +4108,17 @@ static void build_shop(ponko::ctx& ctx) {
     if (tree.action(pause, "title")) tree.close(pause);
     if (auto button = tree.find_in(pause, "continue")) tree.set_focus(*button);
     // ANCHOR_END: ui_files
+
+    // ANCHOR: ui_fill
+    struct item { std::string title; int price; };
+    std::vector<item> stock{{"Rope", 7}, {"Lantern", 14}};
+    auto shop = tree.open("menus/shop.json");
+    tree.fill(shop, "goods", stock, [](const item& i, ui::list_row& row) {
+        row.set("title", i.title).set("price", i.price).set("can_buy", true);
+    });
+    if (auto i = tree.action_row(shop, "goods/buy")) stock.erase(stock.begin() + *i);
+    // ANCHOR_END: ui_fill
+    tree.close(shop);
     tree.close(pause);
     tree.close(hud);
 

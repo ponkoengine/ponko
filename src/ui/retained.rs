@@ -3014,7 +3014,11 @@ impl Ui {
         let scale = self.scale;
         while let Some(id) = at {
             let n = self.node_mut(id).unwrap();
-            if super::widgets::scrolls_nodes(n.widget) {
+            if n.widget == UiWidget::ListItem {
+                // The whole row, not only the button in it.
+                rect = n.rect;
+            }
+            if super::widgets::scrolls(n.widget) {
                 let delta = (rect.max - n.rect.max).max(Vec2::ZERO) + (rect.min - n.rect.min).min(Vec2::ZERO);
                 let old = n.scroll;
                 n.scroll = (n.scroll + delta / scale).clamp(Vec2::ZERO, n.max_scroll);
@@ -3026,6 +3030,9 @@ impl Ui {
         }
     }
     pub(super) fn tab_focus(&mut self, back: bool) {
+        if self.tab_rows(back) {
+            return;
+        }
         let current = self.focus.and_then(|id| self.visible.iter().position(|&n| n == id));
         let len = self.visible.len();
         for step in 1..=len {

@@ -5322,6 +5322,39 @@ enum class role : std::uint32_t {
 enum class access_action_kind : std::uint32_t { focus = 0, activate = 1, set_value = 2, increment = 3, decrement = 4, set_text = 5 };
 class access;
 
+/// One row of a list while tree::fill fills it: gives the row's file its values.
+class list_row {
+public:
+    /// Gives the row's file a value, as tree::set does a screen's: a text, a number, yes or no, a colour or a picture.
+    template <typename T>
+    list_row& set(const std::string& name, const T& value) {
+        PonkoUiCell c{};
+        std::size_t text = 0;
+        if constexpr (std::is_same_v<T, bool>) { c.kind = PONKO_UI_CELL_FLAG; c.whole = value; }
+        else if constexpr (std::is_integral_v<T>) { c.kind = PONKO_UI_CELL_WHOLE; c.whole = static_cast<std::int64_t>(value); }
+        else if constexpr (std::is_same_v<T, float>) { c.kind = PONKO_UI_CELL_NUMBER; c.number = std::round(static_cast<double>(value) * 1e6) / 1e6; }
+        else if constexpr (std::is_floating_point_v<T>) { c.kind = PONKO_UI_CELL_NUMBER; c.number = static_cast<double>(value); }
+        else if constexpr (std::is_convertible_v<T, PonkoColor>) { c.kind = PONKO_UI_CELL_COLOR; c.color = value; }
+        else if constexpr (std::is_convertible_v<T, PonkoTexture>) { c.kind = PONKO_UI_CELL_TEXTURE; c.texture = value; }
+        else { c.kind = PONKO_UI_CELL_TEXT; text = texts_.size(); texts_.emplace_back(value); }
+        auto column = static_cast<std::size_t>(std::find(columns_.begin(), columns_.end(), name) - columns_.begin());
+        if (column == columns_.size()) columns_.push_back(name);
+        cells_.push_back({count_ - 1, column, c, text});
+        return *this;
+    }
+    /// Says which item this is, by an id that no other row has: the focus stays on it when the order changes.
+    list_row& key(std::uint64_t id) { keys_.push_back(id); return *this; }
+
+private:
+    friend class tree;
+    struct value { std::size_t row, column; PonkoUiCell cell; std::size_t text; };
+    void next() { ++count_; }
+    std::vector<std::string> columns_, texts_;
+    std::vector<value> cells_;
+    std::vector<std::uint64_t> keys_;
+    std::size_t count_ = 0;
+};
+
 /// The UI of a context (Rust `ctx.ui`); get it with ctx::ui_retained() or ctx::panel_ui(entity). A
 /// cheap handle: copy it freely while the system runs, but don't keep it past the system call. Calls throw
 /// ponko::error for a removed node.
@@ -5729,6 +5762,28 @@ public:
         else if constexpr (std::is_convertible_v<T, PonkoColor>) detail::check(ponko_ctx_ui_set_value_color(raw_, target_, screen, name, value));
         else if constexpr (std::is_convertible_v<T, PonkoTexture>) detail::check(ponko_ctx_ui_set_value_texture(raw_, target_, screen, name, value));
         else detail::check(ponko_ctx_ui_set_value_text(raw_, target_, screen, name, std::string(value).c_str()));
+    }
+    /// Fills list `name` of a screen from a file: a row for each of `items`, drawn by the file that the list's `row`
+    /// names. `row` is called for every item and gives that file its values: `[](const item& i, ui::list_row& r) { r.set("title", i.title); }`.
+    /// Call it when the items change; with the same ones nothing happens.
+    template <typename Items, typename F>
+    void fill(id screen, const std::string& name, const Items& items, F&& row) {
+        list_row r;
+        for (const auto& item : items) { r.next(); row(item, r); }
+        std::vector<const char*> names;
+        for (const auto& column : r.columns_) names.push_back(column.c_str());
+        std::vector<PonkoUiCell> cells(names.size() * r.count_);
+        for (auto [at_row, column, value, text] : r.cells_) {
+            if (value.kind == PONKO_UI_CELL_TEXT) value.text = r.texts_[text].c_str();
+            cells[at_row * names.size() + column] = value;
+        }
+        detail::check(ponko_ctx_ui_fill(raw_, target_, screen, name.c_str(), names.data(), names.size(), cells.data(),
+                                        r.keys_.size() == r.count_ ? r.keys_.data() : nullptr, r.count_));
+    }
+    /// In which row of a list the player used something since this system last ran: `if (auto i = ui.action_row(shop, "goods/buy")) buy(stock[*i]);`.
+    std::optional<std::size_t> action_row(id screen, const std::string& name) const {
+        std::int64_t row = -1; detail::check(ponko_ctx_ui_action_row(raw_, target_, screen, name.c_str(), &row));
+        return row < 0 ? std::nullopt : std::optional<std::size_t>(static_cast<std::size_t>(row));
     }
     /// Gives this UI the theme of a file: its colours, its font and its named styles. A saved file changes the open screens.
     void load_theme(const std::string& path) { detail::check(ponko_ctx_ui_load_theme(raw_, target_, path.c_str())); }
