@@ -518,7 +518,13 @@ impl Ui {
     /// Makes the nodes of file `path` in row `row` of the list named `list`.
     pub(super) fn row_from_file(&mut self, row: UiId, path: &str, list: &str, quiet: bool) -> UiId {
         let root = self.add_child(row, UiWidget::Panel, UiLayout::auto());
-        self.fill_with_file(root, path, Some((list, quiet)));
+        // In the row of another list: `days/quests`.
+        let around = std::iter::successors(self.parent(row), |&at| self.parent(at));
+        let outer = around.filter_map(|at| self.files.open.iter().find(|open| open.root == at)?.row.as_deref());
+        let name = outer
+            .take(1)
+            .fold(list.to_string(), |list, outer| format!("{outer}/{list}"));
+        self.fill_with_file(root, path, Some((&name, quiet)));
         root
     }
 

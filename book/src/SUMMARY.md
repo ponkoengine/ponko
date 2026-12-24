@@ -79,6 +79,7 @@
 - [The project file](project.md)
 - [The look of a level](looks.md)
 - [3D physics: bodies, terrain, characters and vehicles](physics3d.md)
+- [Block maps: levels to walk in, built of blocks](blocks.md)
 - [3D navigation meshes](navigation3d.md)
 - [Crowds: thousands of animated characters](crowds.md)
 - [Water: lakes, rivers and seas](water.md)

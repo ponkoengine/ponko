@@ -110,6 +110,7 @@ fn wanted(level: &mut crate::level::Parts, kind: Kind, options: &Options) -> Vec
         if !there
             || stage.has_picture(id, entity, picture)
             || stage.has_picture(id, entity, text)
+            || (kind == Kind::Solid && entity.has(crate::blocks::NAME))
             || level.hidden.contains(&id)
         {
             continue;
