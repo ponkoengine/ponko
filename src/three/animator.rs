@@ -242,9 +242,11 @@ pub struct AnimationGraph {
 #[derive(Debug, Default)]
 struct Facts {
     reloads: u64,
-    /// How far each joint of a list is moved from its parent, and scaled.
-    reach: Vec<(Weak<[SkeletonJoint]>, Arc<[(f32, f32)]>)>,
+    /// By list of joints.
+    reach: Vec<(Weak<[SkeletonJoint]>, JointReach)>,
 }
+/// Per joint: how far it is moved from its parent, and how much it is scaled.
+type JointReach = Arc<[(f32, f32)]>;
 impl AnimationGraph {
     /// Whether a clip of it keys morph weights or properties.
     pub(super) fn keys_more_than_joints(&self) -> bool {
@@ -260,7 +262,7 @@ impl AnimationGraph {
     }
     /// Per joint of `joints`: the furthest any clip moves it from its parent,
     /// and the most it scales it, its rest pose included.
-    pub(super) fn reach(&self, joints: &Joints) -> Arc<[(f32, f32)]> {
+    pub(super) fn reach(&self, joints: &Joints) -> JointReach {
         let mut facts = self.facts.lock().unwrap_or_else(PoisonError::into_inner);
         let now = super::clip::reloads();
         if facts.reloads != now {
@@ -277,7 +279,7 @@ impl AnimationGraph {
         for clip in &self.clips {
             clip.raise_reach(joints, &mut reach);
         }
-        let reach: Arc<[(f32, f32)]> = reach.into();
+        let reach: JointReach = reach.into();
         facts.reach.push((Arc::downgrade(joints), reach.clone()));
         reach
     }

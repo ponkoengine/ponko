@@ -343,7 +343,7 @@ pub unsafe extern "C" fn ponko_clip_set_morph_track(
         )
         .map_err(invalid_owned)?;
         let mut tracks = clip.0.morph_tracks().to_vec();
-        tracks.retain(|t| t.name != name);
+        tracks.retain(|t| *t.name != *name);
         tracks.push(ponko::anim::MorphAnimation::new(name, track));
         clip.0 = clip.0.clone().try_with_morph_tracks(tracks).map_err(invalid_owned)?;
         Ok(())

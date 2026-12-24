@@ -276,7 +276,10 @@ fn a_frame_draws_the_same_when_unseen_characters_are_left_unposed() {
                     let end = corners[0] + lighting.sun_direction.normalize() * 60.0;
                     capsule_crosses(&lit, corners[0], end, radius)
                 }
-                _ => corners[0].distance(lit_from) < lamp.range + radius,
+                // A lamp whose light is out of the picture shows no shadow.
+                _ => {
+                    sphere_visible(&planes, lit_from, lamp.range) && corners[0].distance(lit_from) < lamp.range + radius
+                }
             }
         };
         let mut posed = shown[1].iter().peekable();
