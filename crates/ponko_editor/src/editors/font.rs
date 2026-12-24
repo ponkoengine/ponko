@@ -54,6 +54,17 @@ const SAMPLES: [(&str, &str, bool); 14] = [
     ("中文", "新的冒险开始了", false),
     ("한국어", "새로운 모험이 시작된다", false),
 ];
+/// The name of a language in letters the editor's own font has.
+fn plain(title: &'static str) -> &'static str {
+    match title {
+        "العربية" => "Arabic",
+        "日本語" => "Japanese",
+        "中文" => "Chinese",
+        "한국어" => "Korean",
+        _ => title,
+    }
+}
+
 /// The room above a sample, for the name of its language.
 const HEAD: f32 = 24.0;
 const EDGE: f32 = 20.0;
@@ -130,7 +141,7 @@ impl Font {
                         missing: Vec::new(),
                     });
                 } else {
-                    self.lacks.push(title);
+                    self.lacks.push(plain(title));
                 }
             }
         }

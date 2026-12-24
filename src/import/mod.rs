@@ -328,7 +328,7 @@ fn together(said: &[Said]) -> Result<Map<String, Value>, Error> {
 
 impl Said {
     fn wrong(&self, why: impl std::fmt::Display) -> Error {
-        Error::new(ErrorKind::Json, format!("\"{}\": {why}", self.key)).with_path(self.file.clone())
+        Error::new(ErrorKind::Json, format!("{}: \"{}\": {why}", self.file, self.key)).with_path(self.file.clone())
     }
 }
 
@@ -532,11 +532,12 @@ fn read(sources: &SharedSources, file: &str) -> Result<Option<Folder>, Error> {
 }
 
 fn parse(text: &str, file: &str) -> Result<Folder, Error> {
-    let folder: Folder = serde_json::from_str(text).map_err(|e| crate::error::json_syntax(text, &e).with_path(file))?;
+    let folder: Folder =
+        serde_json::from_str(text).map_err(|e| crate::error::json_syntax(text, &e).context(file).with_path(file))?;
     if folder.format != FORMAT || folder.version != VERSION {
         return Err(Error::new(
             ErrorKind::Json,
-            format!("its \"format\" must be \"{FORMAT}\" and its \"version\" {VERSION}"),
+            format!("{file}: its \"format\" must be \"{FORMAT}\" and its \"version\" {VERSION}"),
         )
         .with_path(file));
     }

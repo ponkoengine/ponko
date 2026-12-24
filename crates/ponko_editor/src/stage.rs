@@ -1176,6 +1176,7 @@ impl Stage {
                 let params = TextParams::default()
                     .with_font(font)
                     .with_size(words.size)
+                    .with_halo(false)
                     .with_color(words.color);
                 let mut at = words.at;
                 if words.from_right {
