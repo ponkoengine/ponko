@@ -196,7 +196,7 @@ fn a_paused_headless_game_is_driven_over_tcp() {
     );
 
     let err = c.call("screenshot", json!({})).unwrap_err();
-    assert!(err.contains("no window"), "{err}");
+    assert!(err.contains("draws nothing"), "{err}");
 
     let err = c.call("entity.get", json!({ "entity": 999_999 })).unwrap_err();
     assert!(err.contains("does not exist"), "{err}");
@@ -330,11 +330,11 @@ fn reflected_resources_are_read_and_written_over_tcp() {
 
     assert_eq!(
         c.call("resources.list", json!({})).unwrap(),
-        json!({ "Score": { "red": 0, "blue": 0 }, "Weather": null }),
+        json!({ "LevelLook": null, "Score": { "red": 0, "blue": 0 }, "Weather": null }),
         "missing resources are listed as null"
     );
     let summary = c.call("world.summary", json!({})).unwrap();
-    assert_eq!(summary["reflected_resources"], json!(["Score", "Weather"]));
+    assert_eq!(summary["reflected_resources"], json!(["LevelLook", "Score", "Weather"]));
 
     // Partial objects merge; the game sees the change on its next tick.
     let score = c
@@ -574,11 +574,18 @@ fn output_printed_right_before_exit_still_reaches_the_terminal() {
 
 #[test]
 fn a_tool_sees_what_the_game_gave_its_menus() {
+    let row = TempAsset::with_contents(
+        "values-row.json",
+        r#"{ "format": "ponko-ui", "version": 1, "root": { "kind": "label", "text": "{title}" } }"#,
+    );
     let menu = TempAsset::with_contents(
         "values.json",
-        r#"{ "format": "ponko-ui", "version": 1, "root": { "kind": "column", "children": [
-            { "kind": "label", "text": "{coins} of {name}" },
-            { "kind": "list", "name": "goods", "row": "nothing.json" } ] } }"#,
+        &format!(
+            r#"{{ "format": "ponko-ui", "version": 1, "root": {{ "kind": "column", "children": [
+                {{ "kind": "label", "text": "{{coins}} of {{name}}" }},
+                {{ "kind": "list", "name": "goods", "row": "{}" }} ] }} }}"#,
+            row.name()
+        ),
     );
     let name = menu.name().to_string();
     let (addr_tx, addr_rx) = mpsc::channel();
@@ -621,7 +628,7 @@ fn a_tool_shows_a_theme_that_is_not_saved() {
         let mut last = None;
         Game::new("theme-test", 1, 1)
             .control_endpoint(true)
-            .system(move |ctx: &mut Ctx| {
+            .sim_system(move |ctx: &mut Ctx| {
                 let now = ctx.ui.theme_color("accent");
                 if now != last {
                     last = now;
@@ -634,7 +641,7 @@ fn a_tool_shows_a_theme_that_is_not_saved() {
             })
     });
     let mut c = connect(addr_rx.recv_timeout(Duration::from_secs(10)).unwrap());
-    let mut next = || color_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    let next = || color_rx.recv_timeout(Duration::from_secs(10)).unwrap();
     let (red, green) = (Some(Color::rgb(1.0, 0.0, 0.0)), Some(Color::rgb(0.0, 1.0, 0.0)));
     while next() != red {}
     let said = json!({ "path": file.name(), "text": theme("#00ff00") });

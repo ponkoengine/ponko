@@ -277,7 +277,11 @@ fn draw(ui: &mut Ui, list: Id, editor: &mut Editor, name: &str, json: &Value, ro
         if chosen.map_or(!by.is_empty(), |at| by.contains(&at)) {
             let titles: Vec<String> = by.iter().map(|at| rules::title(&json["when"][*at])).collect();
             let at = Rect::from_center_size(pos2(right - 7.0, y), Vec2::splat(18.0));
-            let color = if chosen.is_some() { t.guide } else { t.guide.gamma_multiply(0.6) };
+            let color = if chosen.is_some() {
+                t.guide
+            } else {
+                t.guide.gamma_multiply(0.6)
+            };
             ui.painter().circle_filled(at.center(), 3.0, color);
             ui.interact(at, response.id.with("ruled"), Sense::hover())
                 .on_hover_text(format!("Something of it is different when: {}", titles.join("; ")));

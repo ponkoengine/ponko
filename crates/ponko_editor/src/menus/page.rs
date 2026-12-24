@@ -359,15 +359,8 @@ impl Page {
     /// Whether `rule` applies on `screen`: the page takes the device for it.
     fn shows(&self, rule: &Value, screen: &Screen) -> bool {
         let size = screen.size.map(|n| n / self.text);
-        let (touch, controller) = self.device(Some(rule), screen);
+        let (touch, controller) = self.view.device(Some(rule), screen);
         rules::applies(rule, size, touch, controller)
-    }
-
-    /// Whether the menu is used with fingers, and with a controller.
-    fn device(&self, rule: Option<&Value>, screen: &Screen) -> (bool, bool) {
-        let said = |key: &str| rule.and_then(|rule| rule[key].as_bool());
-        let controller = said("controller").unwrap_or(self.view == View::Controller && said("touch") != Some(true));
-        (said("touch").unwrap_or(screen.touch) && !controller, controller)
     }
 
     fn is_single(&self) -> bool {
@@ -545,7 +538,8 @@ impl Page {
         let (name, behind, text) = (self.name.clone(), BEHIND[self.behind].1, self.text);
         let (amount, route) = (self.amount, self.view == View::Controller);
         let rule = self.rule(editor);
-        let device = |screen: &Screen| self.device(rule.as_ref(), screen);
+        let view = self.view;
+        let device = |screen: &Screen| view.device(rule.as_ref(), screen);
         let look = |frame: &Frame| Look {
             scale: frame.rect.width() / frame.screen.size[0] * ppp,
             theme: theme_file.clone(),
@@ -699,7 +693,7 @@ impl Page {
         let t = theme(ui);
         let frame = &self.frames[i];
         let size = frame.screen.size.map(|n| n / self.text);
-        let (touch, controller) = self.device(rule, &frame.screen);
+        let (touch, controller) = self.view.device(rule, &frame.screen);
         if self.is_single() && rule.is_some_and(|rule| !self.shows(rule, &frame.screen)) {
             rules::elsewhere(ui, frame.rect);
         }
@@ -709,10 +703,12 @@ impl Page {
         let text = format!("{}  {on}", icons::ARROWS_OUT_LINE_HORIZONTAL);
         let galley = ui.painter().layout_no_wrap(text, theme::regular(size::SMALL), t.guide);
         let below = pos2(frame.rect.left(), frame.rect.bottom() + 4.0);
-        let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(Rect::from_x_y_ranges(
-            frame.rect.x_range(),
-            f32::NEG_INFINITY..=f32::INFINITY,
-        )));
+        let painter = ui
+            .painter()
+            .with_clip_rect(ui.clip_rect().intersect(Rect::from_x_y_ranges(
+                frame.rect.x_range(),
+                f32::NEG_INFINITY..=f32::INFINITY,
+            )));
         painter.galley(below, galley, t.guide);
     }
 

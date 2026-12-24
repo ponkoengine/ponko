@@ -345,7 +345,10 @@ fn node_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value, pat
         .and_then(|project| styles::theme_for(project, name));
     let theme_json = theme_file.as_ref().map(|file| super::json(editor, file));
     let rule = state(editor, name).rule;
-    let base = editor.sheet(name).map(|sheet| sheet.value().clone()).unwrap_or_default();
+    let base = editor
+        .sheet(name)
+        .map(|sheet| sheet.value().clone())
+        .unwrap_or_default();
     let properties = &schema["properties"];
     let mut kept = std::mem::take(&mut editor.workspace.fields);
     let mut panel = Panel {

@@ -1,5 +1,10 @@
 # One menu for every screen
 
+> **Maturity: [tested](maturity.md).** Game: none yet.
+> Tests: `tests/ui_rules.rs`. Platforms: Linux, macOS and Windows, headless
+> (the workspace tests in the list of checks). Graphics: not covered by an
+> image test of its own.
+
 A game runs in a window, on a television and on a phone held upright. One menu
 file does for all of them: things stand in the *flow* or are *pinned*, sizes
 have limits, and a few values are others *when* the window is narrow.

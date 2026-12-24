@@ -251,7 +251,13 @@ fn own_keys(node: &Value) -> Vec<(&String, &Value)> {
 fn node_into(out: &mut Value, at: usize, path: &[usize], was: &Value, now: &Value) -> Result<(), String> {
     let name = named(out, path);
     let base = tree::node(out, path).cloned().unwrap_or_default();
-    let mut keys: Vec<&String> = was.as_object().into_iter().chain(now.as_object()).flatten().map(|k| k.0).collect();
+    let mut keys: Vec<&String> = was
+        .as_object()
+        .into_iter()
+        .chain(now.as_object())
+        .flatten()
+        .map(|k| k.0)
+        .collect();
     keys.sort();
     keys.dedup();
     for key in keys {
@@ -491,7 +497,9 @@ fn first_value(condition: &Condition) -> Value {
 /// The bar over the page while a rule is chosen: when it applies, what it
 /// changes. Whether its conditions are others now.
 pub fn bar(ui: &mut Ui, editor: &mut Editor, name: &str) -> bool {
-    let Some(at) = state(editor, name).rule else { return false };
+    let Some(at) = state(editor, name).rule else {
+        return false;
+    };
     let Ok(sheet) = editor.sheet(name) else { return false };
     let json = sheet.value().clone();
     let Some(rule) = all(&json).get(at).cloned() else {
@@ -528,7 +536,9 @@ pub fn bar(ui: &mut Ui, editor: &mut Editor, name: &str) -> bool {
                     .range(0.0..=8000.0)
                     .max_decimals(0)
                     .speed(2.0);
-                let field = ui.add(field).on_hover_text("In points, after the player's size for the text");
+                let field = ui
+                    .add(field)
+                    .on_hover_text("In points, after the player's size for the text");
                 if field.changed() {
                     new[condition.key] = tree::number(n);
                     step = Some(field.id.value());
@@ -712,7 +722,10 @@ mod tests {
         assert_eq!(shown(&json, 0)["root"]["children"][0]["layout"]["columns"], 1);
         let new = put(&json, &[0], "layout.gap", Some(json!(2))).unwrap();
         assert_eq!(new["root"], json["root"]);
-        assert_eq!(new["when"][0]["change"]["goods"], json!({ "layout": { "columns": 1, "gap": 2 } }));
+        assert_eq!(
+            new["when"][0]["change"]["goods"],
+            json!({ "layout": { "columns": 1, "gap": 2 } })
+        );
         // Back to what it is anyway: nothing is said.
         let new = put(&new, &[0], "layout.gap", Some(json!(8))).unwrap();
         assert_eq!(new, json);
@@ -736,7 +749,10 @@ mod tests {
     fn a_row_goes_down_in_a_rule_and_nothing_is_added() {
         let new = put(&menu(), &[], "kind", Some(json!("column"))).unwrap();
         assert_eq!(new["root"]["kind"], "row");
-        assert_eq!(new["when"][0]["change"]["row"], json!({ "layout": { "flow": "column" } }));
+        assert_eq!(
+            new["when"][0]["change"]["row"],
+            json!({ "layout": { "flow": "column" } })
+        );
         let (json, view) = (menu(), shown(&menu(), 0));
         let mut more = view.clone();
         tree::insert(&mut more, &[], 0, json!({ "kind": "label" }));
@@ -761,8 +777,18 @@ mod tests {
             "Narrower than 600, upright"
         );
         let screens = [
-            Screen { name: "Large", size: [1280.0, 800.0], touch: false, insets: [0.0; 4] },
-            Screen { name: "Phone", size: [390.0, 844.0], touch: true, insets: [0.0; 4] },
+            Screen {
+                name: "Large",
+                size: [1280.0, 800.0],
+                touch: false,
+                insets: [0.0; 4],
+            },
+            Screen {
+                name: "Phone",
+                size: [390.0, 844.0],
+                touch: true,
+                insets: [0.0; 4],
+            },
         ];
         let find = |json: Value| screen_for(&json, &screens, 1.0);
         assert_eq!(find(json!({ "narrower_than": 600 })), Ok("Phone"));

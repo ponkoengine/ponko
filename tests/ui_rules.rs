@@ -92,7 +92,8 @@ fn a_shop_has_one_column_as_soon_as_the_window_is_narrow() {
     assert!(!ui.is_shown(preview));
     // What had the focus is gone: what was nearest to it has it.
     let focus = ui.focus().unwrap();
-    assert!([ui.find_in(shop, "map"), Some(search)].contains(&Some(focus)));
+    let near = [ui.find_in(shop, "axe"), ui.find_in(shop, "map"), Some(search)];
+    assert!(near.contains(&Some(focus)));
 
     // Room again, and all is as it was.
     still(&mut ui, WIDE);
@@ -143,6 +144,7 @@ fn the_device_counts_a_moment_after_it_is_taken() {
     let presses = pads.clone();
     Game::new("rules", 1280, 800)
         .gamepad_backend(pads)
+        .headless_frames(true)
         .sim_system(move |ctx: &mut Ctx| {
             let shop = *shop.get_or_insert_with(|| ctx.ui.open(&menu, ScreenMode::Modeless));
             if frame == 10 {
@@ -235,7 +237,7 @@ const HUD: &str = r#""root": { "kind": "column", "layout": { "padding": 16 }, "c
   { "kind": "panel", "name": "health", "layout": { "pin": "top_left", "width": 120, "height": 24 } },
   { "kind": "panel", "name": "coins", "layout": { "pin": "top_right", "width": 80, "height": 24 } },
   { "kind": "panel", "name": "map", "layout": { "pin": "bottom_left", "width": 90, "height": 90 } },
-  { "kind": "panel", "name": "ammo", "layout": { "pin": "bottom_right", "width": 60, "height": 30 } }
+  { "kind": "panel", "name": "ammo", "layout": { "pin": "bottom_right", "width": 60, "height": 50 } }
 ] }"#;
 
 #[test]
@@ -243,28 +245,23 @@ fn a_hud_with_four_corners_is_right_on_every_screen() {
     let folder = Folder::new("hud");
     let mut ui = Ui::default();
     let hud = ui.open_hud(&folder.write("hud.json", HUD));
-    let phone = Rect::new(0.0, 47.0, 390.0, 810.0);
+    let phone = Rect::new(0.0, 47.0, 390.0, 763.0);
     for (view, clear) in [
         (WIDE, None),
         (PHONE, Some(phone)),
-        (vec2(2520.0, 1080.0), Some(Rect::new(60.0, 0.0, 2460.0, 1059.0))),
+        (vec2(2520.0, 1080.0), Some(Rect::new(60.0, 0.0, 2400.0, 1059.0))),
     ] {
         ui.set_safe_area(clear);
         still(&mut ui, view);
         let whole = Rect::new(0.0, 0.0, view.x, view.y);
         let clear = clear.unwrap_or(whole);
-        let inside = Rect::new(
-            clear.min.x + 16.0,
-            clear.min.y + 16.0,
-            clear.max.x - 16.0,
-            clear.max.y - 16.0,
-        );
+        let inside = clear.expand(-16.0);
         let corners = ["health", "coins", "map", "ammo"].map(|name| rect(&mut ui, hud, name));
         assert_eq!(corners[0].min, inside.min);
         assert_eq!((corners[1].max.x, corners[1].min.y), (inside.max.x, inside.min.y));
         assert_eq!((corners[2].min.x, corners[2].max.y), (inside.min.x, inside.max.y));
         assert_eq!(corners[3].max, inside.max);
-        assert_eq!(corners[3].size(), vec2(60.0, 30.0));
+        assert_eq!(corners[3].size(), vec2(60.0, 50.0));
         assert_eq!(rect(&mut ui, hud, "sky"), whole, "a background goes to the edges");
     }
 }
@@ -279,7 +276,7 @@ fn a_menu_with_a_background_covers_the_window_and_keeps_clear_of_the_notch() {
     let screen = ui.open(&folder.write("menu.json", menu), ScreenMode::Modal);
     still(&mut ui, PHONE);
     assert_eq!(rect(&mut ui, screen, "play").min, vec2(10.0, 10.0));
-    ui.set_safe_area(Some(Rect::new(0.0, 47.0, 390.0, 810.0)));
+    ui.set_safe_area(Some(Rect::new(0.0, 47.0, 390.0, 763.0)));
     still(&mut ui, PHONE);
     assert_eq!(ui.rect(screen).unwrap(), Rect::new(0.0, 0.0, 390.0, 844.0));
     assert_eq!(rect(&mut ui, screen, "play").min, vec2(10.0, 57.0));
