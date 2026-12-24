@@ -1324,6 +1324,20 @@ impl Ui {
         self.refit(id);
         id
     }
+    /// A child panel that only holds others: it has nothing of the theme's
+    /// `panel`, no background, picture, edge or padding.
+    pub(super) fn add_bare(&mut self, parent: UiId, layout: UiLayout) -> UiId {
+        let id = self.add_child(parent, UiWidget::Panel, layout);
+        let which = super::theme_file::Which {
+            base: super::theme_file::Base::Bare,
+            ..self.styles.which(self.node(id).unwrap().look)
+        };
+        let look = self.styles.quiet().find(which);
+        let paint = self.styles.look(look).paint;
+        let node = self.node_mut(id).unwrap();
+        (node.look, node.paint) = (look, paint);
+        id
+    }
     /// [`add`](Self::add) for something that belongs to node `owner`: it has the
     /// theme of its screen.
     pub(super) fn add_for(&mut self, owner: UiId, widget: UiWidget, layout: UiLayout) -> UiId {
