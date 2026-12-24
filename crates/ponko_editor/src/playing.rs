@@ -235,7 +235,7 @@ impl Editor {
             Event::Patched(took, ran_already) => {
                 self.log.say(
                     Weight::Info,
-                    &format!("New code runs in the game ({took} ms after saving)"),
+                    format!("New code runs in the game ({took} ms after saving)"),
                 );
                 if let Some(name) = ran_already.first() {
                     let text = format!("{name} ran when the game started: Restart to see that change");
