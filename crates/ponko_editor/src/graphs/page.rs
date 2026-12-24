@@ -552,7 +552,7 @@ impl AssetEditor for Page {
             self.act(editor, &whole, act);
         }
         // The rest of the editor asks whether something still loads.
-        editor.graphs.busy |= self.preview.is_busy();
+        editor.page_loads |= self.preview.is_busy();
     }
 }
 

@@ -880,3 +880,4 @@ reads it and `ponko package` leaves it out.
 
 **Check Project** in the File menu lists what is missing, broken or unused,
 names that only work on some systems because of their capitals, and files that
+are too large for the web, with a way to put each right.

@@ -61,8 +61,6 @@ impl Picked {
 pub struct Graphs {
     open: BTreeMap<String, State>,
     copied: Option<Copied>,
-    /// Characters are still being loaded, for tests.
-    pub busy: bool,
 }
 
 /// States that were copied, and how often they were pasted since.

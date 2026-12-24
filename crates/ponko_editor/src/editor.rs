@@ -189,6 +189,8 @@ pub struct Editor {
     pub tool: &'static str,
     /// Whether that tool is in the middle of something: keys are for it.
     pub tool_busy: bool,
+    /// Whether a page that is shown still loads what it draws, for tests.
+    pub page_loads: bool,
     /// Whether a project is built before anybody presses Play, for its
     /// components and so that Play starts at once.
     pub builds_ahead: bool,
@@ -262,6 +264,7 @@ impl Editor {
             closes: false,
             tool: "move",
             tool_busy: false,
+            page_loads: false,
             builds_ahead: true,
             quit: false,
             done: None,
