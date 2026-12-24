@@ -75,18 +75,29 @@ fn rows(json: &Value, closed: &std::collections::BTreeSet<Path>) -> Vec<Row> {
 }
 
 /// What is odd about a node, for a mark beside it.
+/// Whether the game has it away, as the example values say.
+fn is_away(state: &super::State, path: &[usize], node: &Value) -> bool {
+    node["shown"].is_string() && state.placed(path).is_some_and(|p| p.rect.width() <= 0.0)
+}
+
 fn trouble(json: &Value, state: &super::State, path: &[usize], node: &Value) -> Option<String> {
     if let Some(name) = node["name"].as_str() {
         let same = tree::names(json).iter().filter(|n| *n == name).count();
         if same > 1 {
-            return Some(format!("{same} things are called \u{201c}{name}\u{201d}: code finds only the first"));
+            return Some(format!(
+                "{same} things are called \u{201c}{name}\u{201d}: code finds only the first"
+            ));
         }
     }
     let placed = state.placed(path)?;
     let window = state.window?;
-    let there = |up: &[usize]| state.placed(up).is_none_or(|p| p.rect.width() > 0.0 && p.rect.height() > 0.0);
+    let there = |up: &[usize]| {
+        state
+            .placed(up)
+            .is_none_or(|p| p.rect.width() > 0.0 && p.rect.height() > 0.0)
+    };
     let holds = kinds::holds(tree::kind(node));
-    if !holds && !there(path) && path.split_last().is_none_or(|(_, up)| there(up)) && node["shown"] != false {
+    if !holds && !there(path) && path.split_last().is_none_or(|(_, up)| there(up)) && node["shown"].is_null() {
         return Some("It has no size, so nothing of it is seen".into());
     }
     let seen = placed.rect.width() <= 0.0 || window.intersects(placed.rect);
@@ -100,21 +111,31 @@ fn tree_of(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value, kept: &mu
     let rows = rows(json, &state(editor, name).closed);
     let list = ui.scope_id().with("menu rows");
     let mut top = body.top();
-    ScrollArea::vertical().id_salt("menu tree").auto_shrink(false).show(ui, |ui| {
-        ui.add_space(4.0);
-        top = ui.cursor().top();
-        for row in &rows {
-            draw(ui, list, editor, name, json, row, kept);
-        }
-        // Below the last row nothing is picked.
-        let rest = ui.available_size_before_wrap().max(vec2(0.0, 12.0));
-        let (_, rest) = ui.allocate_exact_size(rest, Sense::click());
-        if rest.clicked() {
-            state(editor, name).picked.clear();
-        }
-        rest.context_menu(|ui| context_menu(ui, editor, name));
-    });
-    if ui.rect_contains_pointer(body) || ui.memory(|m| m.focused()).is_some_and(|f| rows.iter().any(|r| f == list.with(&r.path))) {
+    ScrollArea::vertical()
+        .id_salt("menu tree")
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            ui.add_space(4.0);
+            top = ui.cursor().top();
+            for row in &rows {
+                draw(ui, list, editor, name, json, row, kept);
+            }
+            // Below the last row nothing is picked.
+            let rest = ui.available_size_before_wrap().max(vec2(0.0, 12.0));
+            let (_, rest) = ui.allocate_exact_size(rest, Sense::click());
+            if rest.clicked() {
+                state(editor, name).picked.clear();
+            }
+            if rest.secondary_clicked() {
+                state(editor, name).here.clear();
+            }
+            rest.context_menu(|ui| context_menu(ui, editor, name));
+        });
+    if ui.rect_contains_pointer(body)
+        || ui
+            .memory(|m| m.focused())
+            .is_some_and(|f| rows.iter().any(|r| f == list.with(&r.path)))
+    {
         keys(ui, editor, name, &rows);
     }
     drop_here(ui, editor, name, json, &rows, body, top, &t);
@@ -126,7 +147,9 @@ fn keys(ui: &Ui, editor: &mut Editor, name: &str, rows: &[Row]) {
     }
     let state = state(editor, name);
     let Some(now) = state.primary().cloned() else { return };
-    let Some(at) = rows.iter().position(|r| r.path == now) else { return };
+    let Some(at) = rows.iter().position(|r| r.path == now) else {
+        return;
+    };
     let pressed = |key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
     if pressed(Key::ArrowDown) && at + 1 < rows.len() {
         state.pick(rows[at + 1].path.clone());
@@ -147,7 +170,9 @@ fn keys(ui: &Ui, editor: &mut Editor, name: &str, rows: &[Row]) {
 
 fn draw(ui: &mut Ui, list: Id, editor: &mut Editor, name: &str, json: &Value, row: &Row, kept: &mut Kept) {
     let t = theme(ui);
-    let Some(node) = tree::node(json, &row.path) else { return };
+    let Some(node) = tree::node(json, &row.path) else {
+        return;
+    };
     let kind = tree::kind(node);
     let label = tree::title(node);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
@@ -191,7 +216,12 @@ fn draw(ui: &mut Ui, list: Id, editor: &mut Editor, name: &str, json: &Value, ro
         let at = Rect::from_center_size(pos2(left + 6.0, y), Vec2::splat(18.0));
         let fold = ui.interact(at, response.id.with("fold"), Sense::click());
         let icon = if closed { icons::CARET_RIGHT } else { icons::CARET_DOWN };
-        sign(left + 6.0, icon, size::SMALL, if fold.hovered() { t.text } else { t.text_faint });
+        sign(
+            left + 6.0,
+            icon,
+            size::SMALL,
+            if fold.hovered() { t.text } else { t.text_faint },
+        );
         if fold.clicked() {
             let state = state(editor, name);
             if !state.closed.remove(&row.path) {
@@ -217,10 +247,19 @@ fn draw(ui: &mut Ui, list: Id, editor: &mut Editor, name: &str, json: &Value, ro
     sign(left + 22.0, icon, size::ICON, color);
     let text = left + 34.0;
     let mut right = rect.right() - 8.0;
+    if is_away(state(editor, name), &row.path, node) {
+        let at = Rect::from_center_size(pos2(right - 7.0, y), Vec2::splat(18.0));
+        sign(right - 7.0, icons::EYE_SLASH, size::BODY, t.text_faint);
+        let hint = "It isn't there with these example values";
+        ui.interact(at, response.id.with("away"), Sense::hover())
+            .on_hover_text(hint);
+        right -= 20.0;
+    }
     if let Some(why) = trouble(json, state(editor, name), &row.path, node) {
         let at = Rect::from_center_size(pos2(right - 7.0, y), Vec2::splat(18.0));
         sign(right - 7.0, icons::WARNING, size::BODY, t.warn);
-        ui.interact(at, response.id.with("trouble"), Sense::hover()).on_hover_text(why);
+        ui.interact(at, response.id.with("trouble"), Sense::hover())
+            .on_hover_text(why);
         right -= 20.0;
     }
     if tree::pin(node).is_some() {
@@ -238,7 +277,7 @@ fn draw(ui: &mut Ui, list: Id, editor: &mut Editor, name: &str, json: &Value, ro
     let font = theme::regular(size::BODY);
     let galley = ui.painter().layout_no_wrap(label.clone(), font, color);
     let painter = ui.painter().with_clip_rect(words.intersect(ui.clip_rect()));
-    let shown = painter.galley_rect(pos2(text, y - galley.size().y / 2.0), &galley);
+    let shown = Rect::from_min_size(pos2(text, y - galley.size().y / 2.0), galley.size());
     painter.galley(shown.min, galley, color);
     if named || tree::title(node) != kinds::name(kind) {
         // What it is, or what it says, after its name.
@@ -248,13 +287,22 @@ fn draw(ui: &mut Ui, list: Id, editor: &mut Editor, name: &str, json: &Value, ro
         };
         if about.to_lowercase() != label.to_lowercase() {
             let small = theme::regular(size::SMALL);
-            painter.text(pos2(shown.right() + 7.0, y), Align2::LEFT_CENTER, about, small, t.text_faint);
+            painter.text(
+                pos2(shown.right() + 7.0, y),
+                Align2::LEFT_CENTER,
+                about,
+                small,
+                t.text_faint,
+            );
         }
     }
     act(ui, editor, name, json, row, &response, on, label);
 }
 
-#[expect(clippy::too_many_arguments, reason = "the second half of a row, which knows all of this")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the second half of a row, which knows all of this"
+)]
 fn act(
     ui: &Ui,
     editor: &mut Editor,
@@ -267,7 +315,7 @@ fn act(
 ) {
     if response.double_clicked() {
         let node = tree::node(json, &row.path);
-        if let Some(file) = node.filter(|n| tree::kind(n) == "part").and_then(|n| n["file"].as_str()) {
+        if let Some(file) = node.and_then(tree::inside) {
             super::page::open(editor, name, file);
         } else {
             state(editor, name).framing = Some(true);
@@ -287,7 +335,12 @@ fn act(
     }
     if response.drag_started() && !row.path.is_empty() {
         let paths = if on {
-            state(editor, name).picked.iter().filter(|p| !p.is_empty()).cloned().collect()
+            state(editor, name)
+                .picked
+                .iter()
+                .filter(|p| !p.is_empty())
+                .cloned()
+                .collect()
         } else {
             vec![row.path.clone()]
         };
@@ -301,7 +354,7 @@ fn act(
 }
 
 /// Writes the name of a node, which code finds it by.
-fn rename(ui: &Ui, editor: &mut Editor, name: &str, node: &Value, path: &Path, at: Rect, kept: &mut Kept) {
+fn rename(ui: &mut Ui, editor: &mut Editor, name: &str, node: &Value, path: &Path, at: Rect, kept: &mut Kept) {
     let start = kept.named.as_ref() != Some(path);
     let before = node["name"].as_str().unwrap_or("").to_string();
     if start {
@@ -330,7 +383,11 @@ fn rename(ui: &Ui, editor: &mut Editor, name: &str, node: &Value, path: &Path, a
 
 /// Gives a node another name, wherever the file says it.
 pub fn set_name(editor: &mut Editor, name: &str, path: &Path, new: &str) {
-    let label = if new.is_empty() { "Take the Name Away".to_string() } else { format!("Rename to {new}") };
+    let label = if new.is_empty() {
+        "Take the Name Away".to_string()
+    } else {
+        format!("Rename to {new}")
+    };
     change(editor, name, &label, None, |json| {
         let old = tree::node(json, path)?["name"].as_str().map(str::to_string);
         tree::set(json, path, "name", (!new.is_empty()).then(|| new.into()));
@@ -362,8 +419,16 @@ fn drop_here(
     let moved = DragAndDrop::payload::<Dragged>(ui.ctx()).map(|d| d.0.clone());
     let copies = ui.input(|i| i.modifiers.alt);
     let (load, kind) = if let Some(paths) = moved {
-        let kind = paths.first().and_then(|p| tree::node(json, p)).map_or("", tree::kind).to_string();
-        let load = if copies { Load::Copies(paths) } else { Load::Nodes(paths) };
+        let kind = paths
+            .first()
+            .and_then(|p| tree::node(json, p))
+            .map_or("", tree::kind)
+            .to_string();
+        let load = if copies {
+            Load::Copies(paths)
+        } else {
+            Load::Nodes(paths)
+        };
         (load, kind)
     } else if let Some(adding) = DragAndDrop::payload::<Adding>(ui.ctx()) {
         (Load::New(adding.0.clone()), tree::kind(&adding.0).to_string())
@@ -385,7 +450,9 @@ fn drop_here(
     let (parent, place, shown, into) = match rows.get(i) {
         None => (Path::new(), count, line(rows.len(), 1), false),
         Some(row) => {
-            let Some(node) = tree::node(json, &row.path) else { return };
+            let Some(node) = tree::node(json, &row.path) else {
+                return;
+            };
             let takes = tree::takes(node, &kind);
             let edge = if takes { 0.27 } else { 0.5 };
             let depth = row.path.len();
@@ -448,49 +515,61 @@ fn palette(ui: &mut Ui, editor: &mut Editor, name: &str, kept: &mut Kept) {
         .into_iter()
         .filter(|file| file != name && (words.is_empty() || file.to_lowercase().contains(&words)))
         .collect();
-    ScrollArea::vertical().id_salt("menu palette").auto_shrink(false).show(ui, |ui| {
-        ui.spacing_mut().item_spacing = Vec2::ZERO;
-        ui.add_space(space::S);
-        for group in kinds::GROUPS {
-            let kinds: Vec<_> = found.iter().filter(|k| k.group == group).collect();
-            if kinds.is_empty() {
-                continue;
+    ScrollArea::vertical()
+        .id_salt("menu palette")
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            ui.add_space(space::S);
+            // What a menu is mostly made of comes first.
+            for group in [1, 2, 0, 3].map(|i| kinds::GROUPS[i]) {
+                let kinds: Vec<_> = found.iter().filter(|k| k.group == group).collect();
+                if kinds.is_empty() {
+                    continue;
+                }
+                heading(ui, group);
+                grid(ui, kinds.len(), |ui, i, rect| {
+                    let kind = kinds[i];
+                    tile(ui, editor, name, rect, kind.icon, kind.name, kind.help, || {
+                        super::kinds::new(kind.kind)
+                    });
+                });
             }
-            heading(ui, group);
-            grid(ui, kinds.len(), |ui, i, rect| {
-                let kind = kinds[i];
-                tile(ui, editor, name, rect, kind.icon, kind.name, kind.help, || super::kinds::new(kind.kind));
-            });
-        }
-        if !parts.is_empty() {
-            heading(ui, "Your Menus as Parts");
-            grid(ui, parts.len(), |ui, i, rect| {
-                let file = &parts[i];
-                let title = file.rsplit('/').next().unwrap_or(file).trim_end_matches(".json").to_string();
-                let help = format!("{file}, put in here: a change in it shows wherever it is used");
-                let node = || json!({ "kind": "part", "file": file });
-                tile(ui, editor, name, rect, icons::PUZZLE_PIECE, &title, &help, node);
-            });
-        }
-        if found.is_empty() && parts.is_empty() {
-            widgets::empty(ui, icons::MAGNIFYING_GLASS, "Nothing found", "", |_| {});
-        }
-        ui.add_space(space::M);
-    });
+            if !parts.is_empty() {
+                heading(ui, "Your Menus as Parts");
+                grid(ui, parts.len(), |ui, i, rect| {
+                    let file = &parts[i];
+                    let title = file
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or(file)
+                        .trim_end_matches(".json")
+                        .to_string();
+                    let help = format!("{file}, put in here: a change in it shows wherever it is used");
+                    let node = || json!({ "kind": "part", "file": file });
+                    tile(ui, editor, name, rect, icons::PUZZLE_PIECE, &title, &help, node);
+                });
+            }
+            if found.is_empty() && parts.is_empty() {
+                widgets::empty(ui, icons::MAGNIFYING_GLASS, "Nothing found", "", |_| {});
+            }
+            ui.add_space(space::M);
+        });
 }
 
 fn heading(ui: &mut Ui, text: &str) {
     ui.horizontal(|ui| {
         ui.add_space(12.0);
         let text = RichText::new(text).size(size::SMALL).color(theme(ui).text_faint);
-        ui.add_sized(vec2(ui.available_width(), 22.0), egui::Label::new(text).halign(egui::Align::Min));
+        ui.set_min_height(24.0);
+        ui.label(text);
     });
 }
 
 /// As many columns as there is room for.
 fn grid(ui: &mut Ui, count: usize, mut add: impl FnMut(&mut Ui, usize, Rect)) {
     let room = ui.available_width() - 16.0;
-    let columns = (room / 116.0).floor().max(1.0) as usize;
+    let columns = (room / 104.0).floor().max(1.0) as usize;
     let wide = room / columns as f32;
     let high = 28.0;
     let (rect, _) = ui.allocate_exact_size(
@@ -522,11 +601,20 @@ fn tile(
     response.widget_info(|| info.clone());
     let hot = response.hovered() || response.has_focus() || response.dragged();
     let round = CornerRadius::same(space::ROUND);
-    ui.painter().rect_filled(rect, round, if hot { t.hover } else { t.raised });
+    ui.painter()
+        .rect_filled(rect, round, if hot { t.hover } else { t.raised });
     let y = rect.center().y;
-    let painter = ui.painter().with_clip_rect(rect.shrink2(vec2(2.0, 0.0)).intersect(ui.clip_rect()));
+    let painter = ui
+        .painter()
+        .with_clip_rect(rect.shrink2(vec2(2.0, 0.0)).intersect(ui.clip_rect()));
     let color = if hot { t.accent } else { t.text_dim };
-    painter.text(pos2(rect.left() + 14.0, y), Align2::CENTER_CENTER, icon, theme::regular(size::ICON), color);
+    painter.text(
+        pos2(rect.left() + 14.0, y),
+        Align2::CENTER_CENTER,
+        icon,
+        theme::regular(size::ICON),
+        color,
+    );
     let font = theme::regular(size::SMALL + 0.5);
     painter.text(pos2(rect.left() + 27.0, y), Align2::LEFT_CENTER, title, font, t.text);
     if response.clicked() {

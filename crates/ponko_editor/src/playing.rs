@@ -440,7 +440,7 @@ fn more(ui: &mut Ui, editor: &mut Editor) {
         .ui(ui, |ui| {
             ui.set_width(300.0);
             for id in ["play.start", "play.here", "play.beginning", "play.old"] {
-                if commands::find(id).is_some_and(|c| id != "play.old" || (c.enabled)(editor)) {
+                if commands::find(id).is_some_and(|c| id != "play.old" || c.can(editor)) {
                     widgets::command_item(ui, editor, id);
                 }
             }

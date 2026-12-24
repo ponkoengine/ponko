@@ -548,6 +548,23 @@ fn a_change_leaves_the_rest_of_the_text_alone() {
     assert_eq!(ponko::ui::patched_text(before, &now).unwrap(), before);
     now["root"]["text_size"] = 20.into();
     now["root"]["name"] = "box".into();
-    let after = before.replace("[1,2]", "[1,2], \"name\": \"box\", \"text_size\": 20");
+    // Before the key only the game knows, which keeps its own text.
+    let after = before.replace("\"mine\"", "\"name\": \"box\", \"text_size\": 20, \"mine\"");
     assert_eq!(ponko::ui::patched_text(before, &now).unwrap(), after);
+
+    // A new key goes where people write it, and what gets too long for one
+    // line has a line for each thing in it.
+    let before = r#"{ "format": "ponko-ui", "version": 1, "root": { "kind": "button", "text": "Play" } }"#;
+    let mut now: serde_json::Value = serde_json::from_str(before).unwrap();
+    now["root"]["name"] = "play".into();
+    assert_eq!(
+        ponko::ui::patched_text(before, &now).unwrap(),
+        before.replace(r#""text""#, r#""name": "play", "text""#)
+    );
+    now["root"] = serde_json::json!({ "kind": "column", "children": [{ "kind": "button", "name": "play" }] });
+    let text = ponko::ui::patched_text(before, &now).unwrap();
+    assert!(
+        text.contains("\n      { \"kind\": \"button\", \"name\": \"play\" }\n"),
+        "{text}"
+    );
 }

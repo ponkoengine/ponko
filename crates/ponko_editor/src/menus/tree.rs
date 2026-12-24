@@ -238,7 +238,9 @@ pub fn get<'v>(node: &'v Value, key: &str) -> Option<&'v Value> {
 /// The names of all nodes.
 pub fn names(json: &Value) -> Vec<String> {
     let mut names = Vec::new();
-    each(json, &mut |_, node| names.extend(node["name"].as_str().map(str::to_string)));
+    each(json, &mut |_, node| {
+        names.extend(node["name"].as_str().map(str::to_string))
+    });
     names
 }
 
@@ -251,7 +253,12 @@ pub fn fresh_names(json: &Value, new: &mut Value) {
             taken.push(name.clone());
             node["name"] = name.into();
         }
-        for child in node.get_mut("children").and_then(Value::as_array_mut).into_iter().flatten() {
+        for child in node
+            .get_mut("children")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
             go(child, taken);
         }
     }
@@ -263,7 +270,9 @@ pub fn free(name: &str, taken: &[String]) -> String {
     if !taken.iter().any(|t| t == name) {
         return name.to_string();
     }
-    let stem = name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches('_');
+    let stem = name
+        .trim_end_matches(|c: char| c.is_ascii_digit())
+        .trim_end_matches('_');
     let free = (2..).map(|n| format!("{stem}_{n}")).find(|name| !taken.contains(name));
     free.unwrap_or_default()
 }
@@ -307,6 +316,16 @@ pub fn title(node: &Value) -> String {
     kinds::name(kind(node)).to_string()
 }
 
+/// The file a double click on a node goes into: a part's own, or the one that
+/// draws a list's rows.
+pub fn inside(node: &Value) -> Option<&str> {
+    match kind(node) {
+        "part" => node["file"].as_str(),
+        "list" => node["row"].as_str(),
+        _ => None,
+    }
+}
+
 /// Whether a node of kind `inner` can stand in `outer`.
 pub fn takes(outer: &Value, inner: &str) -> bool {
     match (kind(outer), inner) {
@@ -343,7 +362,9 @@ mod tests {
 
     fn order(json: &Value) -> Vec<String> {
         let mut all = Vec::new();
-        each(json, &mut |path, node| all.push(format!("{}{}", "-".repeat(path.len()), title(node))));
+        each(json, &mut |path, node| {
+            all.push(format!("{}{}", "-".repeat(path.len()), title(node)))
+        });
         all
     }
 
@@ -368,7 +389,10 @@ mod tests {
         let mut json = menu();
         let row = group(&mut json, &[vec![0], vec![2]], "column").unwrap();
         assert_eq!(row, [0]);
-        assert_eq!(order(&json), ["Box", "-Column", "--Shop", "--Bye", "-Row", "--buy", "--sell"]);
+        assert_eq!(
+            order(&json),
+            ["Box", "-Column", "--Shop", "--Bye", "-Row", "--buy", "--sell"]
+        );
         assert_eq!(ungroup(&mut json, &row).unwrap(), [vec![0], vec![1]]);
         assert!(group(&mut json, &[vec![0], vec![2, 0]], "row").is_none(), "two parents");
     }

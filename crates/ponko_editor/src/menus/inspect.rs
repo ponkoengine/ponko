@@ -70,7 +70,15 @@ const SECTIONS: [Section; 5] = [
         icon: icons::TEXT_T,
         title: "Text",
         keys: &["text", "placeholder", "text_size", "text_align", "color", "wrap"],
-        rare: &["text_key", "placeholder_key", "max_length", "font", "fit", "rich", "italic"],
+        rare: &[
+            "text_key",
+            "placeholder_key",
+            "max_length",
+            "font",
+            "fit",
+            "rich",
+            "italic",
+        ],
         open: true,
     },
     Section {
@@ -78,8 +86,19 @@ const SECTIONS: [Section; 5] = [
         icon: icons::LIST_BULLETS,
         title: "What It Shows",
         keys: &[
-            "file", "texture", "value", "min", "max", "items", "selected", "row", "columns", "row_height", "empty",
-            "headers", "chart",
+            "file",
+            "texture",
+            "value",
+            "min",
+            "max",
+            "items",
+            "selected",
+            "row",
+            "columns",
+            "row_height",
+            "empty",
+            "headers",
+            "chart",
         ],
         rare: &["step", "item_keys", "empty_key", "slice", "tiled"],
         open: true,
@@ -90,8 +109,16 @@ const SECTIONS: [Section; 5] = [
         title: "What It Does",
         keys: &["action", "closes_screen", "shown", "enabled"],
         rare: &[
-            "sound", "silent", "tooltip", "tooltip_key", "draggable", "drop_target", "pointer_events", "resizable",
-            "closable", "collapsible",
+            "sound",
+            "silent",
+            "tooltip",
+            "tooltip_key",
+            "draggable",
+            "drop_target",
+            "pointer_events",
+            "resizable",
+            "closable",
+            "collapsible",
         ],
         open: true,
     },
@@ -153,7 +180,7 @@ fn label(key: &str) -> String {
         "row" => "Row File",
         "empty" => "While Empty",
         "headers" => "Names",
-        "closes_screen" => "Closes the Menu",
+        "closes_screen" => "Closes Menu",
         "shown" => "Is There",
         "enabled" => "Can Be Used",
         "draggable" => "Can Be Dragged",
@@ -180,6 +207,8 @@ fn label(key: &str) -> String {
 struct Panel<'p, 'e> {
     env: Env<'e>,
     node: &'p Value,
+    /// The file that it is in.
+    name: &'p str,
     /// The schemas of its keys, and of those of its layout.
     schema: &'p Value,
     layout: &'p Value,
@@ -201,13 +230,16 @@ pub fn inspect(ui: &mut Ui, editor: &mut Editor) -> bool {
     super::tidy(editor, &name, &json);
     let picked = state(editor, &name).picked.clone();
     ui.spacing_mut().item_spacing.y = 0.0;
-    ScrollArea::vertical().id_salt("menu settings").auto_shrink(false).show(ui, |ui| {
-        match picked.last().and_then(|path| Some((path, tree::node(&json, path)?))) {
-            Some((path, node)) => node_settings(ui, editor, &name, &json, path, node, picked.len()),
-            None => menu_settings(ui, editor, &name, &json),
-        }
-        ui.add_space(space::XL);
-    });
+    ScrollArea::vertical()
+        .id_salt("menu settings")
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            match picked.last().and_then(|path| Some((path, tree::node(&json, path)?))) {
+                Some((path, node)) => node_settings(ui, editor, &name, &json, path, node, picked.len()),
+                None => menu_settings(ui, editor, &name, &json),
+            }
+            ui.add_space(space::XL);
+        });
     true
 }
 
@@ -224,12 +256,20 @@ fn node_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value, pat
     head(ui, editor, name, path, node, count);
     let Some(schema) = schema_of(editor, &kind) else {
         body(ui, |ui| {
-            note(ui, icons::WARNING, theme(ui).warn, &format!("The engine has no \u{201c}{kind}\u{201d}."));
+            note(
+                ui,
+                icons::WARNING,
+                theme(ui).warn,
+                &format!("The engine has no \u{201c}{kind}\u{201d}."),
+            );
         });
         return;
     };
     let own = state(editor, name).placed(path).map(|p| p.rect);
-    let room = path.split_last().and_then(|(_, up)| state(editor, name).placed(up)).map(|p| p.room);
+    let room = path
+        .split_last()
+        .and_then(|(_, up)| state(editor, name).placed(up))
+        .map(|p| p.room);
     let colors = state(editor, name).colors.clone();
     let parent = path.split_last().and_then(|(_, up)| tree::node(json, up));
     let properties = &schema["properties"];
@@ -237,16 +277,23 @@ fn node_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value, pat
     let mut panel = Panel {
         env: Env::new(None, editor.project.as_ref(), &mut editor.thumbnails, &mut kept),
         node,
+        name,
         schema: properties,
-        layout: &properties["layout"]["properties"],
+        layout: &fields::optional(&properties["layout"]).unwrap_or(&properties["layout"])["properties"],
         colors: &colors,
         edit: None,
     };
-    let laid = kind != "slot" && kind != "tab";
+    // The box of a whole screen is as large as the window.
+    let whole = path.is_empty() && kind != "panel";
+    let own_size = ["width", "height", "margin", "max_width"]
+        .iter()
+        .any(|key| !node["layout"][key].is_null());
+    let laid = kind != "slot" && kind != "tab" && (!whole || own_size);
     if laid {
         place(ui, &mut panel, path, parent, own, room);
     }
-    if kinds::holds(&kind) && kind != "part" {
+    let bare = kind == "button" && tree::children(node).is_empty();
+    if kinds::holds(&kind) && kind != "part" && !bare {
         inside(ui, &mut panel, own);
     }
     if kind == "part" {
@@ -343,17 +390,24 @@ fn head(ui: &mut Ui, editor: &mut Editor, name: &str, path: &Path, node: &Value,
         if states {
             let poses = [
                 ("Usual", None),
-                ("Mouse", Some(UiPose::Hovered)),
+                ("Hover", Some(UiPose::Hovered)),
                 ("Pressed", Some(UiPose::Pressed)),
                 ("Focus", Some(UiPose::Focused)),
                 ("Off", Some(UiPose::Disabled)),
             ];
             let now = poses.iter().position(|(_, pose)| *pose == state(editor, name).pose);
-            row(ui, "Seen as", false, "Only shows how it looks then: the file isn't changed", |ui| {
-                if let Some(i) = segments(ui, &poses.map(|(name, _)| name), now) {
+            ui.add_space(space::XS);
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                let room = vec2(ui.available_width() - 2.0, space::ROW);
+                let picked = ui
+                    .allocate_ui(room, |ui| segments(ui, &poses.map(|(name, _)| name), now))
+                    .inner;
+                if let Some(i) = picked {
                     state(editor, name).pose = poses[i].1;
                 }
             });
+            ui.add_space(space::XS);
         }
     });
 }
@@ -364,7 +418,6 @@ fn stated(kind: &str) -> bool {
 }
 
 fn name_field(ui: &mut Ui, editor: &mut Editor, name: &str, path: &Path, node: &Value) {
-    let t = theme(ui);
     let before = node["name"].as_str().unwrap_or("").to_string();
     let id = ui.scope_id().with(("menu name", path));
     let help = "What code finds it by. Things that only stand there need none.";
@@ -372,7 +425,7 @@ fn name_field(ui: &mut Ui, editor: &mut Editor, name: &str, path: &Path, node: &
         let mut typed: String = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| before.clone());
         let edit = egui::TextEdit::singleline(&mut typed)
             .id(id.with("edit"))
-            .hint_text(RichText::new("none").color(t.text_faint))
+            .hint_text("none")
             .margin(egui::Margin::symmetric(8, 4))
             .desired_width(ui.available_width());
         let edit = ui.add(edit);
@@ -407,7 +460,8 @@ fn row<R>(ui: &mut Ui, name: &str, changed: bool, help: &str, add: impl FnOnce(&
         ui.add_space(space::S);
         let layout = egui::Layout::left_to_right(egui::Align::Min);
         let room = vec2(ui.available_width().max(40.0), space::ROW);
-        ui.allocate_ui_with_layout(room, layout, |ui| ui.push_id(name, add).inner).inner
+        ui.allocate_ui_with_layout(room, layout, |ui| ui.push_id(name, add).inner)
+            .inner
     })
     .inner
 }
@@ -437,8 +491,11 @@ fn place(ui: &mut Ui, panel: &mut Panel, path: &Path, parent: Option<&Value>, ow
     body(ui, |ui| {
         if !root {
             let now = usize::from(pin.is_some());
-            let help = "In the flow it follows the thing before it. Pinned, it keeps to a side or corner of its box.   P";
-            let picked = row(ui, "Stands", pin.is_some(), help, |ui| segments(ui, &["In the Flow", "Pinned"], Some(now)));
+            let help =
+                "In the flow it follows the thing before it. Pinned, it keeps to a side or corner of its box.   P";
+            let picked = row(ui, "Stands", pin.is_some(), help, |ui| {
+                segments(ui, &["In the Flow", "Pinned"], Some(now))
+            });
             match (picked, own, room) {
                 (Some(0), ..) => {
                     let set = vec![("layout.pin", None), ("layout.offset", None)];
@@ -446,7 +503,8 @@ fn place(ui: &mut Ui, panel: &mut Panel, path: &Path, parent: Option<&Value>, ow
                 }
                 (Some(_), Some(own), Some(room)) => {
                     let (pin, by) = canvas::pin_for(own, room);
-                    let set = vec![("layout.pin", Some(json!(pin))), ("layout.offset", canvas::offset(by))];
+                    let mut set = vec![("layout.pin", Some(json!(pin))), ("layout.offset", canvas::offset(by))];
+                    set.extend(super::kept_width(parent, node, own));
                     panel.edit = Some(Edit::once("Pin", set));
                 }
                 _ => {}
@@ -469,7 +527,8 @@ fn place(ui: &mut Ui, panel: &mut Panel, path: &Path, parent: Option<&Value>, ow
                 }
             });
             if new != old {
-                let value = (new != [0.0; 2]).then(|| json!([tree::number(new[0] as f32), tree::number(new[1] as f32)]));
+                let value =
+                    (new != [0.0; 2]).then(|| json!([tree::number(new[0] as f32), tree::number(new[1] as f32)]));
                 panel.edit = Some(Edit::live("layout.offset", value));
             }
         }
@@ -484,10 +543,17 @@ fn place(ui: &mut Ui, panel: &mut Panel, path: &Path, parent: Option<&Value>, ow
             if flow == Flow::Grid {
                 key_row(ui, panel, "layout.span");
             }
-            align(ui, panel, "layout.align_self", flow != Flow::Row);
+            let usual = parent["layout"]["align"].as_str().unwrap_or("stretch");
+            align(ui, panel, "layout.align_self", flow != Flow::Row, usual);
         }
         let rare = [
-            "min_width", "max_width", "min_height", "max_height", "aspect", "grow", "margin",
+            "min_width",
+            "max_width",
+            "min_height",
+            "max_height",
+            "aspect",
+            "grow",
+            "margin",
         ];
         let rare = rare.map(|key| format!("layout.{key}"));
         more(ui, panel, "place", &rare.iter().map(String::as_str).collect::<Vec<_>>());
@@ -501,7 +567,8 @@ fn pins(ui: &mut Ui, panel: &mut Panel, now: &str) {
         let t = theme(ui);
         let (rect, _) = ui.allocate_exact_size(vec2(96.0, 60.0), Sense::hover());
         let round = CornerRadius::same(space::ROUND);
-        ui.painter().rect(rect, round, t.field, Stroke::new(1.0, t.line), StrokeKind::Inside);
+        ui.painter()
+            .rect(rect, round, t.field, Stroke::new(1.0, t.line), StrokeKind::Inside);
         for (y, line) in canvas::PINS.iter().enumerate() {
             for (x, pin) in line.iter().enumerate() {
                 let cell = rect.size() / 3.0;
@@ -511,7 +578,13 @@ fn pins(ui: &mut Ui, panel: &mut Panel, now: &str) {
                 let info = egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, words(pin));
                 response.widget_info(|| info.clone());
                 let hot = response.hovered() || response.has_focus();
-                let color = if on { t.accent } else if hot { t.text } else { t.text_faint };
+                let color = if on {
+                    t.accent
+                } else if hot {
+                    t.text
+                } else {
+                    t.text_faint
+                };
                 let long = if on { 7.0 } else { 4.0 };
                 ui.painter()
                     .rect_filled(Rect::from_center_size(at.center(), Vec2::splat(long)), 1.5, color);
@@ -523,15 +596,20 @@ fn pins(ui: &mut Ui, panel: &mut Panel, now: &str) {
         }
         ui.add_space(space::M);
         let fill = now == "fill";
-        let text = format!("{}  Cover It All", icons::ARROWS_OUT);
-        if ui.selectable_label(fill, text).on_hover_text("As large as its box").clicked() && !fill {
+        let text = format!("{}  Fill", icons::ARROWS_OUT);
+        if ui
+            .selectable_label(fill, text)
+            .on_hover_text("Cover all of its box")
+            .clicked()
+            && !fill
+        {
             let set = vec![
                 ("layout.pin", Some(json!("fill"))),
                 ("layout.offset", None),
                 ("layout.width", None),
                 ("layout.height", None),
             ];
-            panel.edit = Some(Edit::once("Cover It All", set));
+            panel.edit = Some(Edit::once("Cover the Box", set));
         }
     });
 }
@@ -569,14 +647,16 @@ fn length(ui: &mut Ui, panel: &mut Panel, key: &str, now: Option<f32>) {
         _ => 2,
     };
     let mut out = None;
-    let help = "Fit: as its content needs. Fill: all the room there is. Fixed: a number. %: a share of its box.";
+    let help = "Fit: as its content needs. Fill: all the room there is. px: a size that stays. %: a share of its box.";
     row(ui, &label(key), !value.is_null(), help, |ui| {
         ui.spacing_mut().item_spacing.x = space::S;
         let number = which >= 2;
         let wide = ui.available_width();
-        let choices = if number { (wide * 0.6).max(110.0) } else { wide };
+        let choices = if number { (wide * 0.62).max(112.0) } else { wide };
         let picked = ui
-            .allocate_ui(vec2(choices, space::ROW), |ui| segments(ui, &["Fit", "Fill", "Fixed", "%"], Some(which)))
+            .allocate_ui(vec2(choices, space::ROW), |ui| {
+                segments(ui, &["Fit", "Fill", "px", "%"], Some(which))
+            })
             .inner;
         let measured = now.unwrap_or(100.0).round();
         match picked {
@@ -588,7 +668,9 @@ fn length(ui: &mut Ui, panel: &mut Panel, key: &str, now: Option<f32>) {
         }
         if number {
             let share = which == 3;
-            let said = value.as_f64().or_else(|| value.as_str()?.trim_end_matches('%').trim().parse().ok());
+            let said = value
+                .as_f64()
+                .or_else(|| value.as_str()?.trim_end_matches('%').trim().parse().ok());
             let mut n = said.unwrap_or(0.0);
             let kind = Number {
                 least: 0.0,
@@ -612,7 +694,7 @@ fn length(ui: &mut Ui, panel: &mut Panel, key: &str, now: Option<f32>) {
 }
 
 /// Where things are across the flow, or along it, as pictures.
-fn align(ui: &mut Ui, panel: &mut Panel, key: &str, sideways: bool) {
+fn align(ui: &mut Ui, panel: &mut Panel, key: &str, sideways: bool, usual_align: &str) {
     let along = key == "layout.spread";
     // Across a column is from left to right.
     let level = sideways != along;
@@ -633,24 +715,33 @@ fn align(ui: &mut Ui, panel: &mut Panel, key: &str, sideways: bool) {
             ("start", icons::ALIGN_LEFT, "At the left"),
             ("center", icons::ALIGN_CENTER_HORIZONTAL, "In the middle"),
             ("end", icons::ALIGN_RIGHT, "At the right"),
-            ("between", icons::ARROWS_OUT_LINE_HORIZONTAL, "Apart: the room between them"),
+            (
+                "between",
+                icons::ARROWS_OUT_LINE_HORIZONTAL,
+                "Apart: the room between them",
+            ),
         ],
         (true, false) => [
             ("start", icons::ALIGN_TOP, "At the top"),
             ("center", icons::ALIGN_CENTER_VERTICAL, "In the middle"),
             ("end", icons::ALIGN_BOTTOM, "At the bottom"),
-            ("between", icons::ARROWS_OUT_LINE_VERTICAL, "Apart: the room between them"),
+            (
+                "between",
+                icons::ARROWS_OUT_LINE_VERTICAL,
+                "Apart: the room between them",
+            ),
         ],
     };
     let now = tree::get(panel.node, key).and_then(Value::as_str).map(str::to_string);
     let help = help_of(panel, key);
-    row(ui, &label(key), now.is_some(), &help, |ui| {
+    let usual = if along { "start" } else { usual_align };
+    let name = if level { "Horizontal" } else { "Vertical" };
+    row(ui, name, now.is_some(), &help, |ui| {
         ui.spacing_mut().item_spacing.x = space::XS;
         for (word, icon, hint) in choices {
-            let on = now.as_deref() == Some(word);
+            let on = now.as_deref().unwrap_or(usual) == word;
             if widgets::icon_button(ui, icon, on, hint).clicked() {
-                // Clicked again it is as usual.
-                let value = (!on).then(|| json!(word));
+                let value = (word != usual).then(|| json!(word));
                 panel.edit = Some(Edit::once(&format!("Change {}", label(key)), vec![(key, value)]));
             }
         }
@@ -672,7 +763,9 @@ fn inside(ui: &mut Ui, panel: &mut Panel, own: Option<Rect>) {
             Flow::Grid => 2,
         };
         let help = "How the things in it follow each other";
-        let picked = row(ui, "Goes", false, help, |ui| segments(ui, &["Across", "Down", "Grid"], Some(now)));
+        let picked = row(ui, "Goes", false, help, |ui| {
+            segments(ui, &["Across", "Down", "Grid"], Some(now))
+        });
         if let Some(i) = picked {
             // A row that goes down is a column.
             let kind = ["row", "column", "grid"][i];
@@ -689,9 +782,9 @@ fn inside(ui: &mut Ui, panel: &mut Panel, own: Option<Rect>) {
         }
         key_row(ui, panel, "layout.gap");
         key_row(ui, panel, "layout.padding");
-        align(ui, panel, "layout.align", flow != Flow::Row);
+        align(ui, panel, "layout.align", flow != Flow::Row, "stretch");
         if flow != Flow::Grid {
-            align(ui, panel, "layout.spread", flow != Flow::Row);
+            align(ui, panel, "layout.spread", flow != Flow::Row, "start");
         }
         let rare: &[&str] = match flow {
             Flow::Row => &["layout.wrap"],
@@ -712,7 +805,14 @@ fn section_of(ui: &mut Ui, panel: &mut Panel, section: &Section) {
     if keys.is_empty() && rare.is_empty() {
         return;
     }
-    if !part_head(ui, panel, section.key, section.icon, section.title, section.open || said) {
+    if !part_head(
+        ui,
+        panel,
+        section.key,
+        section.icon,
+        section.title,
+        section.open || said,
+    ) {
         return;
     }
     body(ui, |ui| {
@@ -768,8 +868,18 @@ fn help_of(panel: &Panel, key: &str) -> String {
 fn can_be_bound(key: &str) -> bool {
     matches!(
         key,
-        "shown" | "enabled" | "value" | "selected" | "texture" | "color" | "background" | "hover" | "pressed"
-            | "disabled" | "accent" | "border"
+        "shown"
+            | "enabled"
+            | "value"
+            | "selected"
+            | "texture"
+            | "color"
+            | "background"
+            | "hover"
+            | "pressed"
+            | "disabled"
+            | "accent"
+            | "border"
     )
 }
 
@@ -786,7 +896,9 @@ fn key_row(ui: &mut Ui, panel: &mut Panel, key: &str) {
         return;
     }
     let value = tree::get(panel.node, key).cloned().unwrap_or_default();
-    let bound = value.as_str().is_some_and(|text| text.starts_with('{') && text.ends_with('}'));
+    let bound = value
+        .as_str()
+        .is_some_and(|text| text.starts_with('{') && text.ends_with('}'));
     if can_be_bound(key) {
         // At the right, whether the game says it.
         let whole = ui.available_rect_before_wrap();
@@ -835,7 +947,10 @@ fn bound_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: &Value) {
             .margin(egui::Margin::symmetric(8, 4))
             .desired_width(ui.available_width());
         if ui.add(edit).changed() {
-            let clean: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, '_' | '/')).collect();
+            let clean: String = name
+                .chars()
+                .filter(|c| c.is_alphanumeric() || matches!(c, '_' | '/'))
+                .collect();
             if !clean.is_empty() {
                 panel.edit = Some(Edit::live(key, Some(json!(format!("{{{clean}}}")))));
             }
@@ -893,7 +1008,11 @@ fn plain_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: Value) {
             }
             None => json!({ "type": "number", "minimum": 0 }),
         },
-        "text_align" => json!({ "type": "string", "enum": ["start", "center", "end"] }),
+        "text_align" => {
+            text_align(ui, panel, &value);
+            return;
+        }
+        "shown" | "enabled" => json!({ "type": "boolean" }),
         "style" => {
             style_row(ui, panel, &value);
             return;
@@ -916,6 +1035,21 @@ fn plain_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: Value) {
             _ => Value::Null,
         };
     }
+    // What it is about has no usual value that a dot would tell it from.
+    let about = matches!(
+        key,
+        "text" | "action" | "texture" | "file" | "row" | "items" | "headers" | "value"
+    );
+    let mark = if about || (base.is_null() && value.is_null()) {
+        now.clone()
+    } else {
+        base.clone()
+    };
+    // Beside the menu's own file, or from the assets folder.
+    let named = matches!(key, "file" | "row" | "texture" | "font" | "sound");
+    if let Some(file) = now.as_str().filter(|_| named) {
+        now = json!(super::file_from(panel.name, file));
+    }
     let whole = ui.available_rect_before_wrap();
     let mut changed = false;
     ui.scope(|ui| {
@@ -923,7 +1057,7 @@ fn plain_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: Value) {
             ui.set_max_width(whole.width() - 26.0);
         }
         panel.env.line_up(ui);
-        let mut field = Field::new(super::FORMAT, &schema, Some(&base), &mut panel.env);
+        let mut field = Field::new(super::FORMAT, &schema, Some(&mark), &mut panel.env);
         field.path = key.to_string();
         field.label = Some(label(key));
         changed = fields::show(ui, &mut field, &mut now);
@@ -931,7 +1065,11 @@ fn plain_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: Value) {
     if splits {
         let button = Rect::from_min_size(pos2(whole.right() - 22.0, whole.top()), Vec2::splat(space::ROW));
         let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(button).id_salt(("sides", key)));
-        let hint = if key == "layout.gap" { "Another number across than down" } else { "A number for each side" };
+        let hint = if key == "layout.gap" {
+            "Another number across than down"
+        } else {
+            "A number for each side"
+        };
         if widgets::icon_button(&mut corner, icons::DOTS_THREE, false, hint).clicked() {
             let n = now.as_f64().map_or(json!(0), |n| tree::number(n as f32));
             let count = if key == "layout.gap" { 2 } else { 4 };
@@ -949,6 +1087,30 @@ fn plain_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: Value) {
         };
         panel.edit = Some(Edit::live(key, value));
     }
+}
+
+/// Where the lines of a text are.
+fn text_align(ui: &mut Ui, panel: &mut Panel, value: &Value) {
+    let help = help_of(panel, "text_align");
+    let usual = if kinds::acts(tree::kind(panel.node)) {
+        "center"
+    } else {
+        "start"
+    };
+    row(ui, "Lines", !value.is_null(), &help, |ui| {
+        ui.spacing_mut().item_spacing.x = space::XS;
+        for (word, icon, hint) in [
+            ("start", icons::TEXT_ALIGN_LEFT, "At the left"),
+            ("center", icons::TEXT_ALIGN_CENTER, "In the middle"),
+            ("end", icons::TEXT_ALIGN_RIGHT, "At the right"),
+        ] {
+            let on = value.as_str().unwrap_or(usual) == word;
+            if widgets::icon_button(ui, icon, on, hint).clicked() && !on {
+                let value = (word != usual).then(|| json!(word));
+                panel.edit = Some(Edit::once("Change Where Lines Are", vec![("text_align", value)]));
+            }
+        }
+    });
 }
 
 /// A number for each side.
@@ -998,9 +1160,18 @@ fn style_row(ui: &mut Ui, panel: &mut Panel, value: &Value) {
     let mut all = vec![String::new(), "primary".to_string()];
     // Those named like a kind of widget are for every one of that kind.
     let own = own.into_iter().flatten().map(|(name, _)| name);
-    all.extend(own.filter(|name| kinds::find(name).is_none() && *name != "primary").cloned());
+    all.extend(
+        own.filter(|name| kinds::find(name).is_none() && *name != "primary")
+            .cloned(),
+    );
     let help = help_of(panel, "style");
-    let title = |name: &str| if name.is_empty() { "As usual".to_string() } else { words(name) };
+    let title = |name: &str| {
+        if name.is_empty() {
+            "As usual".to_string()
+        } else {
+            words(name)
+        }
+    };
     row(ui, "Style", !now.is_empty(), &help, |ui| {
         let text = RichText::new(format!("{}  {}", title(&now), icons::CARET_DOWN));
         let button = egui::Button::new(text)
@@ -1012,7 +1183,13 @@ fn style_row(ui: &mut Ui, panel: &mut Panel, value: &Value) {
             count: all.len(),
             now: at,
             name: &|i| title(&all[i]),
-            about: &|i| if all[i] == "primary" { "the one button a menu is about".into() } else { String::new() },
+            about: &|i| {
+                if all[i] == "primary" {
+                    "the one button a menu is about".into()
+                } else {
+                    String::new()
+                }
+            },
             icon: None,
         };
         if let Some(i) = pick::list(ui, &button, list) {
@@ -1033,8 +1210,13 @@ fn color_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: &Value) {
         let info = egui::WidgetInfo::labeled(egui::Role::Button, true, label(key));
         response.widget_info(|| info.clone());
         let round = CornerRadius::same(space::ROUND);
-        let line = if response.hovered() || response.has_focus() { t.active } else { t.line };
-        ui.painter().rect(rect, round, t.field, Stroke::new(1.0, line), StrokeKind::Inside);
+        let line = if response.hovered() || response.has_focus() {
+            t.active
+        } else {
+            t.line
+        };
+        ui.painter()
+            .rect(rect, round, t.field, Stroke::new(1.0, line), StrokeKind::Inside);
         let swatch = Rect::from_min_size(rect.min + vec2(4.0, 4.0), vec2(26.0, rect.height() - 8.0));
         let (text, ink) = match (&now, shown) {
             (None, _) => ("As usual".to_string(), t.text_faint),
@@ -1043,7 +1225,14 @@ fn color_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: &Value) {
                     color::checkers(ui, swatch);
                 }
                 ui.painter().rect_filled(swatch, 3.0, color);
-                (if word.starts_with('#') { word.clone() } else { words(word) }, t.text)
+                (
+                    if word.starts_with('#') {
+                        word.clone()
+                    } else {
+                        words(word)
+                    },
+                    t.text,
+                )
             }
             (Some(word), None) => (format!("{word}?"), t.warn),
         };
@@ -1051,8 +1240,13 @@ fn color_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: &Value) {
             color::dash(ui, swatch, Stroke::new(1.0, t.text_faint));
         }
         let font = theme::regular(size::BODY);
-        ui.painter()
-            .text(pos2(swatch.right() + 8.0, rect.center().y), Align2::LEFT_CENTER, text, font, ink);
+        ui.painter().text(
+            pos2(swatch.right() + 8.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            text,
+            font,
+            ink,
+        );
         Popup::menu(&response)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .width(250.0)
@@ -1081,11 +1275,24 @@ fn color_menu(ui: &mut Ui, panel: &mut Panel, key: &str, now: Option<&str>, show
             color::checkers(ui, rect);
             ui.painter().rect_filled(rect, 4.0, *color);
             let on = now == Some(word);
-            let line = if on { t.accent } else if response.hovered() { t.text } else { t.line };
-            ui.painter()
-                .rect_stroke(rect, 4.0, Stroke::new(if on { 2.0 } else { 1.0 }, line), StrokeKind::Outside);
+            let line = if on {
+                t.accent
+            } else if response.hovered() {
+                t.text
+            } else {
+                t.line
+            };
+            ui.painter().rect_stroke(
+                rect,
+                4.0,
+                Stroke::new(if on { 2.0 } else { 1.0 }, line),
+                StrokeKind::Outside,
+            );
             if response.on_hover_text(words(word)).clicked() {
-                panel.edit = Some(Edit::once(&format!("Change {}", label(key)), vec![(key, Some(json!(word)))]));
+                panel.edit = Some(Edit::once(
+                    &format!("Change {}", label(key)),
+                    vec![(key, Some(json!(word)))],
+                ));
             }
         }
     });
@@ -1179,7 +1386,10 @@ fn others(ui: &mut Ui, panel: &mut Panel) {
             });
         }
         if unknown {
-            hint(ui, "The engine doesn't know some of these. They stay in the file as they are.");
+            hint(
+                ui,
+                "The engine doesn't know some of these. They stay in the file as they are.",
+            );
         }
     });
 }
@@ -1188,7 +1398,12 @@ fn others(ui: &mut Ui, panel: &mut Panel) {
 
 fn menu_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value) {
     let t = theme(ui);
-    let title = name.rsplit('/').next().unwrap_or(name).trim_end_matches(".json").to_string();
+    let title = name
+        .rsplit('/')
+        .next()
+        .unwrap_or(name)
+        .trim_end_matches(".json")
+        .to_string();
     let problems = state(editor, name).problems.clone();
     body(ui, |ui| {
         ui.horizontal(|ui| {
@@ -1201,7 +1416,7 @@ fn menu_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value) {
         }
     });
     let mut kept = std::mem::take(&mut editor.workspace.fields);
-    let mut open = |ui: &mut Ui, kept: &mut fields::Kept, key: &str, icon: &str, title: &str| {
+    let open = |ui: &mut Ui, kept: &mut fields::Kept, key: &str, icon: &str, title: &str| {
         let key = format!("menu/{key}");
         let part = Part {
             key: &key,
@@ -1226,18 +1441,32 @@ fn menu_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value) {
             });
             let help = "What a controller stands on when the menu opens";
             let choices: Vec<String> = std::iter::once(String::new()).chain(acting).collect();
-            if let Some(value) = choice(ui, "First Focus", help, &choices, json["focus"].as_str(), "The first there is") {
+            if let Some(value) = choice(
+                ui,
+                "First Focus",
+                help,
+                &choices,
+                json["focus"].as_str(),
+                "The first there is",
+            ) {
                 set = Some(("Change First Focus".into(), false, "focus".into(), value));
             }
-            let themes = editor.project.as_ref().map_or_else(Vec::new, |p| p.of_kind(AssetKind::Theme));
+            let themes = editor
+                .project
+                .as_ref()
+                .map_or_else(Vec::new, |p| p.of_kind(AssetKind::Theme));
             let choices: Vec<String> = std::iter::once(String::new()).chain(themes).collect();
             let help = "The theme file of this menu alone";
             if let Some(value) = choice(ui, "Theme", help, &choices, json["theme"].as_str(), "The game's") {
                 set = Some(("Change Theme".into(), false, "theme".into(), value));
             }
-            let mut safe = json["safe_area"].as_bool().unwrap_or(tree::kind(&json["root"]) != "panel");
+            let mut safe = json["safe_area"]
+                .as_bool()
+                .unwrap_or(tree::kind(&json["root"]) != "panel");
             let help = "Whether it keeps clear of a phone's camera and round corners";
-            let ticked = row(ui, "Safe Area", !json["safe_area"].is_null(), help, |ui| fields::tick(ui, &mut safe, false));
+            let ticked = row(ui, "Safe Area", !json["safe_area"].is_null(), help, |ui| {
+                fields::tick(ui, &mut safe, false)
+            });
             if ticked {
                 set = Some(("Change Safe Area".into(), false, "safe_area".into(), Some(json!(safe))));
             }
@@ -1260,7 +1489,12 @@ fn menu_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value) {
                     {
                         now = tree::number(n as f32);
                     }
-                    set = Some((format!("Change Example {value}"), true, format!("examples.{value}"), Some(now)));
+                    set = Some((
+                        format!("Change Example {value}"),
+                        true,
+                        format!("examples.{value}"),
+                        Some(now),
+                    ));
                 }
             }
             hint(ui, "Only the editor shows these. In the game, code says them.");
@@ -1316,10 +1550,17 @@ fn choice(ui: &mut Ui, name: &str, help: &str, all: &[String], now: Option<&str>
 /// The names that a programmer needs, with one button to copy them all.
 fn code(ui: &mut Ui, editor: &mut Editor, name: &str, names: &ponko::ui::UiFileNames) {
     let t = theme(ui);
+    // Most buttons are called what they do.
+    let nodes: Vec<String> = names
+        .nodes
+        .iter()
+        .filter(|name| !names.actions.contains(name))
+        .cloned()
+        .collect();
     let groups = [
         ("Values it shows", &names.values),
         ("What it can be told", &names.actions),
-        ("Things by name", &names.nodes),
+        ("Things by name", &nodes),
     ];
     let mut any = false;
     for (title, list) in groups {
@@ -1328,21 +1569,29 @@ fn code(ui: &mut Ui, editor: &mut Editor, name: &str, names: &ponko::ui::UiFileN
         }
         any = true;
         hint(ui, title);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::splat(4.0);
-            ui.add_space(12.0);
-            for word in list {
-                let text = RichText::new(word).font(theme::mono(size::SMALL)).color(t.text);
-                let chip = egui::Button::new(text).fill(t.field).min_size(vec2(0.0, 20.0));
-                if ui.add(chip).on_hover_text("Click to copy").clicked() {
-                    ui.ctx().copy_text(word.clone());
-                    editor.toast(Weight::Info, format!("Copied {word}"));
+        let around = egui::Frame::new().inner_margin(egui::Margin {
+            left: 14,
+            ..egui::Margin::ZERO
+        });
+        around.show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::splat(4.0);
+                for word in list {
+                    let text = RichText::new(word).font(theme::mono(size::SMALL)).color(t.text);
+                    let chip = egui::Button::new(text).fill(t.field).min_size(vec2(0.0, 20.0));
+                    if ui.add(chip).on_hover_text("Click to copy").clicked() {
+                        ui.ctx().copy_text(word.clone());
+                        editor.toast(Weight::Info, format!("Copied {word}"));
+                    }
                 }
-            }
+            })
         });
     }
     if !any {
-        hint(ui, "Give a button an action, or write {coins} in a text: what code needs is listed here.");
+        hint(
+            ui,
+            "Give a button an action, or write {coins} in a text: what code needs is listed here.",
+        );
         return;
     }
     ui.horizontal(|ui| {
@@ -1383,7 +1632,9 @@ mod tests {
         let nodes = &catalog.file(super::super::FORMAT).unwrap()["properties"]["root"]["anyOf"];
         for node in nodes.as_array().unwrap() {
             for key in node["properties"].as_object().unwrap().keys() {
-                let shown = SECTIONS.iter().any(|s| s.keys.contains(&key.as_str()) || s.rare.contains(&key.as_str()));
+                let shown = SECTIONS
+                    .iter()
+                    .any(|s| s.keys.contains(&key.as_str()) || s.rare.contains(&key.as_str()));
                 let elsewhere = ELSEWHERE.contains(&key.as_str()) || key == "change";
                 assert!(shown || elsewhere, "{} of {}", key, node["properties"]["kind"]);
             }

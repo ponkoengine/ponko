@@ -17,6 +17,8 @@ struct Step {
     label: String,
     before: Value,
     after: Value,
+    /// The file before it, to give back as it was written.
+    text: String,
 }
 
 pub struct Sheet {
@@ -24,6 +26,8 @@ pub struct Sheet {
     now: Value,
     /// What is in the file, as it was last read or written.
     disk: String,
+    /// What was undone last, as somebody wrote it.
+    undone: Option<String>,
     /// What is in it that can't be read, instead of `now`.
     pub broken: Option<String>,
     undo: Vec<Step>,
@@ -42,6 +46,7 @@ impl Sheet {
             path,
             now: Value::Null,
             disk: String::new(),
+            undone: None,
             broken: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -63,6 +68,7 @@ impl Sheet {
             Err(error) => self.broken = Some(error.to_string()),
         }
         self.disk = text;
+        self.undone = None;
         self.undo.clear();
         self.redo.clear();
         self.open = None;
@@ -71,6 +77,20 @@ impl Sheet {
 
     pub fn value(&self) -> &Value {
         &self.now
+    }
+
+    /// The file as it was last read or written.
+    pub fn text(&self) -> &str {
+        &self.disk
+    }
+
+    /// What is to be written. What people write by hand keeps its order, its
+    /// lines and its spaces where nothing changed.
+    fn new_text(&self) -> String {
+        let by_hand = self.now["format"].as_str().is_some_and(|f| f.starts_with("ponko-ui"));
+        let from = self.undone.as_ref().unwrap_or(&self.disk);
+        let kept = by_hand.then(|| ponko::ui::patched_text(from, &self.now).ok());
+        kept.flatten().unwrap_or_else(|| json::write(&self.now))
     }
 
     /// Changes the file to `value`. With `joins`, one step with the changes
@@ -88,9 +108,11 @@ impl Sheet {
                 label: label.into(),
                 before,
                 after: self.now.clone(),
+                text: self.disk.clone(),
             }),
         }
         self.open = joins;
+        self.undone = None;
         self.changed();
     }
 
@@ -109,6 +131,7 @@ impl Sheet {
             && let Some(step) = self.undo.pop()
         {
             self.now = step.before;
+            self.undone = Some(step.text);
             self.changed();
         }
     }
@@ -125,6 +148,7 @@ impl Sheet {
         self.open = None;
         if let Some(step) = self.undo.pop() {
             self.now = step.before.clone();
+            self.undone = Some(step.text.clone());
             self.redo.push(step);
             self.changed();
         }
@@ -134,6 +158,7 @@ impl Sheet {
         self.open = None;
         if let Some(step) = self.redo.pop() {
             self.now = step.after.clone();
+            self.undone = None;
             self.undo.push(step);
             self.changed();
         }
@@ -226,14 +251,14 @@ impl Editor {
         let mut failed = Vec::new();
         for (name, sheet) in &mut self.sheets.open {
             if std::mem::take(&mut sheet.unshown) {
-                live::set(&sheet.path, Some(json::write(&sheet.now)));
+                live::set(&sheet.path, Some(sheet.new_text()));
                 shown.push(name.clone());
             }
             if !sheet.unsaved || sheet.open.is_some() {
                 continue;
             }
             sheet.unsaved = false;
-            let text = json::write(&sheet.now);
+            let text = sheet.new_text();
             match settings::write_file(&sheet.path, &text) {
                 Ok(()) => {
                     sheet.disk = text;
@@ -299,6 +324,18 @@ mod tests {
         assert_eq!(*sheet.value(), json!({ "metallic": 1 }));
         sheet.cancel();
         assert_eq!(*sheet.value(), json!({ "metallic": 1 }));
+    }
+
+    #[test]
+    fn what_is_undone_is_written_as_somebody_wrote_it() {
+        let mut sheet = sheet("undone");
+        let text = "{ \"format\": \"ponko-ui\",   \"focus\": \"play\", \"root\": {} }\n";
+        sheet.take(text.into());
+        sheet.edit("Delete Play", None, json!({ "format": "ponko-ui", "root": {} }));
+        sheet.disk = sheet.new_text();
+        assert!(!sheet.disk.contains("focus"));
+        sheet.undo();
+        assert_eq!(sheet.new_text(), text);
     }
 
     #[test]

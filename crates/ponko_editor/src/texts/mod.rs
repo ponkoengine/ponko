@@ -730,6 +730,39 @@ impl Texts {
         self.keys.borrow_mut().take_if(is).map(|(.., key)| key)
     }
 
+    /// The texts as a game has them while it speaks `code`, and the file of
+    /// that language's font.
+    pub fn strings(&self, code: &str) -> (Strings, Option<&str>) {
+        let mut strings = Strings::default();
+        for table in self.book.tables.iter().filter_map(|t| t.game.clone()) {
+            strings.insert(table);
+        }
+        strings.set_language(code);
+        let font = self.at(code).and_then(|at| self.book.tables[at].font.as_deref());
+        (strings, font)
+    }
+
+    /// The text of `key` in language `code`, not of another in its place.
+    pub fn text(&self, code: &str, key: &str) -> Option<String> {
+        match self.book.tables[self.at(code)?].text(key)? {
+            Text::One(text) => Some(text.clone()),
+            Text::Forms(_) => None,
+        }
+    }
+
+    /// Writes the text of `key` in the language that is shown, or in the
+    /// original while a test is.
+    pub fn write(editor: &mut Editor, key: &str, text: &str) {
+        let at = editor.texts.at(editor.texts.language()).unwrap_or(0);
+        if editor.texts.book.tables.is_empty() {
+            return;
+        }
+        let book = std::mem::take(&mut editor.texts.book);
+        let text = Some(Text::One(text.to_string()));
+        set(editor, &book, &[(at, key.to_string(), text)], format!("Write {key}"));
+        editor.texts.book = book;
+    }
+
     /// Gives the languages to the drawn world, if it hasn't got them as they
     /// are now.
     pub fn speak(&self, stage: &mut Stage) {
@@ -737,12 +770,7 @@ impl Texts {
         if stage.speaks.as_ref() == Some(&now) || (stage.speaks.is_none() && self.book.tables.is_empty()) {
             return;
         }
-        let mut strings = Strings::default();
-        for table in self.book.tables.iter().filter_map(|t| t.game.clone()) {
-            strings.insert(table);
-        }
-        strings.set_language(&now.1);
-        let font = self.at(&now.1).and_then(|at| self.book.tables[at].font.as_deref());
+        let (strings, font) = self.strings(&now.1);
         stage.speak(strings, font);
         stage.speaks = Some(now);
     }

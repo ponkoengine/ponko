@@ -37,7 +37,7 @@ kinds! {
     "grid" "Grid" GRID_FOUR 0 "table cells inventory slots" "Things in columns and rows." { "layout": { "columns": 2 } };
     "scroll" "Scroll Box" ARROWS_OUT_LINE_VERTICAL 0 "scrolling long" "What is in it scrolls when it is longer."
         { "layout": { "height": 200 } };
-    "tabs" "Pages with Tabs" BROWSERS 0 "tabs pages" "Pages with a row of names to switch between them."
+    "tabs" "Tabs" BROWSERS 0 "tabs pages" "Pages with a row of names to switch between them."
         { "children": [
             { "kind": "tab", "text": "First", "children": [{ "kind": "label", "text": "The first page" }] },
             { "kind": "tab", "text": "Second", "children": [{ "kind": "label", "text": "The second page" }] }
@@ -51,7 +51,7 @@ kinds! {
     "label" "Text" TEXT_T 1 "label words" "A line or a few of text." { "text": "Text" };
     "title" "Heading" TEXT_AA 1 "title headline big" "The heading of a screen." { "text": "Heading" };
     "image" "Picture" IMAGE 1 "image texture icon sprite" "A picture of your project."
-        { "texture": "ponko:white", "layout": { "width": 64, "height": 64 } };
+        { "texture": "shape:square", "layout": { "width": 64, "height": 64 } };
     "progress" "Bar" BATTERY 1 "progress health loading mana" "A bar that is filled as far as a value: health, loading."
         { "value": 0.6, "layout": { "width": 180, "height": 14 } };
     "spinner" "Loading Dots" SPINNER_GAP 1 "spinner wait busy" "Dots that go round while something loads." {};
@@ -63,16 +63,16 @@ kinds! {
         { "value": 0.5, "layout": { "width": 200 } };
     "dropdown" "Choice" LIST 2 "dropdown select menu options" "One choice of several, which open when it is pressed."
         { "items": ["One", "Two", "Three"], "selected": 0, "layout": { "width": 200 } };
-    "radio_group" "Choice, All Seen" LIST_BULLETS 2 "radio group options" "One choice of several that are all seen."
+    "radio_group" "Radio Buttons" LIST_BULLETS 2 "radio group options" "One choice of several that are all seen."
         { "selected": 0, "children": [{ "kind": "radio", "text": "One" }, { "kind": "radio", "text": "Two" }] };
-    "radio" "One of a Choice" CIRCLE 2 "radio" "One of the things to choose from." { "text": "Another" };
+    "radio" "Radio Button" CIRCLE 2 "radio" "One of the things to choose from." { "text": "Another" };
     "text_input" "Text to Type" TEXTBOX 2 "input field name search" "A line that the player types in."
         { "placeholder": "Your name", "layout": { "width": 200 } };
     "number_field" "Number" HASH 2 "stepper amount count" "A number to type, or to step up and down."
         { "value": 1, "min": 0, "max": 10 };
-    "key_binding" "Key to Choose" KEYBOARD 2 "binding controls rebind" "Takes the next key or button that is pressed." {};
-    "color_button" "Color" PALETTE 2 "colour picker" "Shows a colour, and opens a picker." { "value": "accent" };
-    "color_picker" "Color Picker" EYEDROPPER 2 "colour" "A square and strips to pick a colour from." { "value": "accent" };
+    "key_binding" "Key to Press" KEYBOARD 2 "binding controls rebind" "Takes the next key or button that is pressed." {};
+    "color_button" "Color" PALETTE 2 "colour picker" "Shows a colour, and opens a picker." { "value": "#ff8a3c" };
+    "color_picker" "Color Picker" EYEDROPPER 2 "colour" "A square and strips to pick a colour from." { "value": "#ff8a3c" };
 
     "list" "List" LIST_BULLETS 3 "rows items shop inventory scores" "Rows that scroll, as many as the game has things."
         { "items": ["First", "Second", "Third"], "layout": { "height": 160 } };
@@ -108,14 +108,25 @@ pub fn icon(kind: &str) -> &'static str {
 pub fn holds(kind: &str) -> bool {
     matches!(
         kind,
-        "panel" | "row" | "column" | "grid" | "button" | "scroll" | "tabs" | "tab" | "radio_group" | "split"
-            | "window" | "part" | "slot"
+        "panel"
+            | "row"
+            | "column"
+            | "grid"
+            | "button"
+            | "scroll"
+            | "tabs"
+            | "tab"
+            | "radio_group"
+            | "split"
+            | "window"
+            | "part"
+            | "slot"
     )
 }
 
-/// Whether it can be all of a menu.
-pub fn is_screen(kind: &str) -> bool {
-    matches!(kind, "panel" | "row" | "column" | "grid")
+/// Whether it is a text and nothing around it.
+pub fn is_words(kind: &str) -> bool {
+    matches!(kind, "label" | "title")
 }
 
 /// Whether the player does something with it.
@@ -345,7 +356,12 @@ mod tests {
 
     #[test]
     fn everybody_finds_a_thing_by_their_own_word_for_it() {
-        for (word, kind) in [("health", "progress"), ("checkbox", "toggle"), ("but", "button"), ("text", "label")] {
+        for (word, kind) in [
+            ("health", "progress"),
+            ("checkbox", "toggle"),
+            ("but", "button"),
+            ("text", "label"),
+        ] {
             assert_eq!(search(word)[0].kind, kind, "{word}");
         }
     }

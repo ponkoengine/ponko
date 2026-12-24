@@ -297,16 +297,23 @@ fn language_menu(ui: &mut Ui, editor: &mut Editor) {
     if editor.texts.book.tables.is_empty() {
         return;
     }
-    let now = editor.texts.language();
-    let first = editor.texts.book.tables[0].code == now;
     // Which one it is only says something once it isn't the usual one.
-    let short = match now {
-        _ if first => "Language".to_string(),
+    let first = editor.texts.book.tables[0].code == editor.texts.language();
+    let short = if first {
+        "Language".to_string()
+    } else {
+        language(editor)
+    };
+    menu_button(ui, &short, |ui| languages(ui, editor));
+}
+
+/// What the language that is shown is called.
+pub fn language(editor: &Editor) -> String {
+    match editor.texts.language() {
         Strings::PSEUDO => "Longer".into(),
         Strings::PSEUDO_RTL => "Right to left".into(),
         code => texts::names::english(code).unwrap_or(code).to_string(),
-    };
-    menu_button(ui, &short, |ui| languages(ui, editor));
+    }
 }
 
 /// The languages to choose from, in a menu.

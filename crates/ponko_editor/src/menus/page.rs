@@ -14,7 +14,7 @@ use crate::editor::{Editor, Request};
 use crate::editors::{AssetEditor, EditorDef};
 use crate::project::{AssetKind, Project};
 use crate::theme::{self, size, space, theme};
-use crate::{icons, languages, widgets};
+use crate::{icons, overlay, widgets};
 
 inventory::submit! {
     EditorDef {
@@ -80,7 +80,6 @@ struct Page {
     preview: Option<Result<Preview, String>>,
     screen: usize,
     behind: usize,
-    language: Option<String>,
     /// How large the picture is drawn; as it fits without one.
     zoom: Option<f32>,
     pan: Vec2,
@@ -119,7 +118,6 @@ impl Page {
             preview: None,
             screen: 0,
             behind: 0,
-            language: None,
             zoom: None,
             pan: Vec2::ZERO,
             adder: None,
@@ -131,6 +129,16 @@ impl Page {
         widgets::toolbar(ui, |ui| {
             if widgets::icon_button(ui, icons::PLUS, false, "Add something   A").clicked() {
                 state(editor, &self.name).adds = true;
+            }
+            if let Some(from) = state(editor, &self.name).from.clone() {
+                let title = from.rsplit('/').next().unwrap_or(&from).trim_end_matches(".json");
+                let back = widgets::small_button(ui, &format!("{}  {title}", icons::ARROW_LEFT));
+                if back
+                    .on_hover_text("Back to the menu that this is a part of   Escape")
+                    .clicked()
+                {
+                    editor.request(Request::Open(from.clone()));
+                }
             }
             widgets::command_button(ui, editor, "edit.undo", false);
             widgets::command_button(ui, editor, "edit.redo", false);
@@ -155,7 +163,7 @@ impl Page {
                     }
                 }
             });
-            self.language_button(ui, editor);
+            language_button(ui, editor);
             let button = widgets::icon_button(ui, icons::IMAGE, false, "What is behind the menu");
             egui::Popup::menu(&button).show(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -174,15 +182,32 @@ impl Page {
                     (icons::PLAY, "Try It")
                 };
                 let hint = "Use the menu as a player does, with its example values   F6";
-                if ui.selectable_label(tried, format!("{icon}  {text}")).on_hover_text(hint).clicked() {
+                if ui
+                    .selectable_label(tried, format!("{icon}  {text}"))
+                    .on_hover_text(hint)
+                    .clicked()
+                {
                     self.try_it(editor, !tried);
                 }
-                let zoom = self.zoom.map_or_else(|| "Fit".to_string(), |z| format!("{:.0} %", z * 100.0));
-                let button = ui.button(RichText::new(zoom).size(size::SMALL)).on_hover_text("How large it is drawn");
+                let zoom = self
+                    .zoom
+                    .map_or_else(|| "Fit".to_string(), |z| format!("{:.0} %", z * 100.0));
+                let button = ui
+                    .button(RichText::new(zoom).size(size::SMALL))
+                    .on_hover_text("How large it is drawn");
                 egui::Popup::menu(&button).show(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    for (name, zoom) in [("Fit", None), ("50 %", Some(0.5)), ("100 %", Some(1.0)), ("200 %", Some(2.0))] {
-                        let icon = if self.zoom == zoom { icons::CHECK } else { icons::MAGNIFYING_GLASS };
+                    for (name, zoom) in [
+                        ("Fit", None),
+                        ("50 %", Some(0.5)),
+                        ("100 %", Some(1.0)),
+                        ("200 %", Some(2.0)),
+                    ] {
+                        let icon = if self.zoom == zoom {
+                            icons::CHECK
+                        } else {
+                            icons::MAGNIFYING_GLASS
+                        };
                         if widgets::menu_item(ui, icon, name, None, true).clicked() {
                             (self.zoom, self.pan) = (zoom, Vec2::ZERO);
                             ui.close();
@@ -190,34 +215,6 @@ impl Page {
                     }
                 });
             });
-        });
-    }
-
-    fn language_button(&mut self, ui: &mut Ui, editor: &Editor) {
-        let Some(project) = &editor.project else { return };
-        let any = project
-            .assets
-            .iter()
-            .any(|a| project.index.facts(&a.name).is_some_and(|f| f.language));
-        if !any {
-            return;
-        }
-        let all = languages::all(project);
-        let now = self.language.clone();
-        let first = all.first().map(|l| l.code.clone()).unwrap_or_default();
-        let shown = now.clone().unwrap_or(first);
-        let button = ui.button(format!("{}  {shown}  {}", icons::TRANSLATE, icons::CARET_DOWN));
-        let button = button.on_hover_text("The language it is shown in");
-        egui::Popup::menu(&button).show(|ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let longer = (ponko::locale::Strings::PSEUDO.to_string(), "Longer Text".to_string());
-            for (code, title) in all.into_iter().map(|l| (l.code, l.title)).chain([longer]) {
-                let icon = if code == shown { icons::CHECK } else { icons::TRANSLATE };
-                if widgets::menu_item(ui, icon, &title, None, true).clicked() {
-                    self.language = Some(code);
-                    ui.close();
-                }
-            }
         });
     }
 
@@ -245,6 +242,13 @@ impl Page {
         }
         if tried || self.canvas.is_busy() {
             return;
+        }
+        // Out of a part, once nothing in it is picked.
+        if state(editor, &self.name).picked.is_empty()
+            && let Some(from) = state(editor, &self.name).from.clone()
+            && pressed(Key::Escape)
+        {
+            editor.request(Request::Open(from));
         }
         if pressed(Key::A) {
             state(editor, &self.name).adds = true;
@@ -304,7 +308,7 @@ impl Page {
         let look = Look {
             scale: zoom * ppp,
             theme: editor.project.as_ref().and_then(theme_of),
-            language: self.language.clone(),
+            language: editor.texts.language().to_string(),
             pose,
             behind: BEHIND[self.behind].1,
             touch: screen.touch,
@@ -336,6 +340,7 @@ impl Page {
         let state = state(editor, &self.name);
         state.placed.clone_from(&preview.placed);
         state.problems.clone_from(&preview.problems);
+        state.colors.clone_from(&preview.colors);
         state.window = Some(Rect::from_min_size(Pos2::ZERO, vec2(size[0], size[1])));
         let shade = egui::Shadow {
             offset: [0, 4],
@@ -348,12 +353,19 @@ impl Page {
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             ui.painter().image(texture, window, uv, Color32::WHITE);
         }
-        self.covered(ui, screen, map, size);
+        let line = Stroke::new(1.0, t.line);
+        ui.painter().rect_stroke(window, 0.0, line, StrokeKind::Outside);
+        covered(ui, screen, map, size);
         let [w, h] = size;
         let text = format!("{}  {w} \u{d7} {h}", screen.name);
-        let at = window.left_top() - vec2(0.0, 5.0);
-        ui.painter()
-            .text(at, Align2::LEFT_BOTTOM, text, theme::regular(size::SMALL), t.text_faint);
+        let at = window.right_top() - vec2(0.0, 5.0);
+        ui.painter().text(
+            at,
+            Align2::RIGHT_BOTTOM,
+            text,
+            theme::regular(size::SMALL),
+            t.text_faint,
+        );
         if tried {
             let said = preview.said.clone();
             let text = said.unwrap_or_else(|| "Use it as a player does. Escape goes back.".into());
@@ -361,27 +373,17 @@ impl Page {
             canvas::label(ui.painter(), &t, at, &text, t.accent);
             return;
         }
-        if is_blank(json) && !ui.ctx().dragged_id().is_some() && egui::DragAndDrop::payload::<super::Adding>(ui.ctx()).is_none()
+        if is_blank(json)
+            && ui.ctx().dragged_id().is_none()
+            && egui::DragAndDrop::payload::<super::Adding>(ui.ctx()).is_none()
         {
             self.begin(ui, editor, window.intersect(whole));
         }
-        self.canvas.ui(ui, editor, &self.name, json, whole, window, map, &response);
+        self.canvas
+            .ui(ui, editor, &self.name, json, whole, window, map, &response);
         let name = self.name.clone();
         response.context_menu(|ui| context_menu(ui, editor, &name));
         self.adding(ui, editor, whole);
-    }
-
-    /// The parts of a phone's screen that its corners and camera cover.
-    fn covered(&self, ui: &Ui, screen: &Screen, map: Map, size: [f32; 2]) {
-        let [top, right, bottom, left] = screen.insets;
-        if screen.insets == [0.0; 4] {
-            return;
-        }
-        let safe = Rect::from_min_max(pos2(left, top), pos2(size[0] - right, size[1] - bottom));
-        let line = Stroke::new(1.0, theme(ui).warn.gamma_multiply(0.7));
-        let safe = map.rect(safe);
-        let corners = [safe.left_top(), safe.right_top(), safe.right_bottom(), safe.left_bottom(), safe.left_top()];
-        ui.painter().extend(egui::Shape::dashed_line(&corners, line, 5.0, 4.0));
     }
 
     /// Moves and zooms the view with the mouse.
@@ -444,7 +446,10 @@ impl Page {
     fn begin(&self, ui: &mut Ui, editor: &mut Editor, room: Rect) {
         let t = theme(ui);
         let columns = if room.width() > 520.0 { 3 } else { 2 };
-        let card = vec2(((room.width() - 60.0) / columns as f32 - 10.0).clamp(110.0, 210.0), 88.0);
+        let card = vec2(
+            ((room.width() - 60.0) / columns as f32 - 10.0).clamp(110.0, 210.0),
+            88.0,
+        );
         let rows = kinds::STARTS.len().div_ceil(columns);
         let size = vec2(
             card.x * columns as f32 + 10.0 * (columns as f32 - 1.0),
@@ -461,9 +466,18 @@ impl Page {
         let place = Rect::from_center_size(room.center(), size);
         let title = place.center_top() + vec2(0.0, 8.0);
         let painter = ui.painter();
-        painter.text(title, Align2::CENTER_CENTER, "Begin With", theme::semibold(size::TITLE), t.text);
+        painter.text(
+            title,
+            Align2::CENTER_CENTER,
+            "Begin With",
+            theme::semibold(size::TITLE),
+            t.text,
+        );
         for (i, start) in kinds::STARTS.iter().enumerate() {
-            let at = vec2((i % columns) as f32 * (card.x + 10.0), 28.0 + (i / columns) as f32 * (card.y + 10.0));
+            let at = vec2(
+                (i % columns) as f32 * (card.x + 10.0),
+                28.0 + (i / columns) as f32 * (card.y + 10.0),
+            );
             let rect = Rect::from_min_size(place.min + at, card);
             let response = ui.interact(rect, ui.scope_id().with(("start", i)), Sense::click());
             let info = egui::WidgetInfo::labeled(egui::Role::Button, true, start.name);
@@ -476,10 +490,21 @@ impl Page {
             let color = if hot { t.accent } else { t.text_dim };
             let left = rect.left() + 12.0;
             let top = rect.top() + 18.0;
-            painter.text(pos2(left, top), Align2::LEFT_CENTER, start.icon, theme::regular(18.0), color);
+            painter.text(
+                pos2(left, top),
+                Align2::LEFT_CENTER,
+                start.icon,
+                theme::regular(18.0),
+                color,
+            );
             let name = theme::medium(size::BODY);
             painter.text(pos2(left + 26.0, top), Align2::LEFT_CENTER, start.name, name, t.text);
-            let help = painter.layout(start.help.into(), theme::regular(size::SMALL), t.text_dim, card.x - 22.0);
+            let help = painter.layout(
+                start.help.into(),
+                theme::regular(size::SMALL),
+                t.text_dim,
+                card.x - 22.0,
+            );
             painter.galley(pos2(left, top + 16.0), help, t.text_dim);
             if response.clicked() {
                 let name = format!("Begin with {}", start.name);
@@ -493,8 +518,13 @@ impl Page {
         }
         let text = "or press A, or drag something in from the left";
         let at = place.center_bottom() - vec2(0.0, 10.0);
-        ui.painter()
-            .text(at, Align2::CENTER_CENTER, text, theme::regular(size::SMALL), t.text_faint);
+        ui.painter().text(
+            at,
+            Align2::CENTER_CENTER,
+            text,
+            theme::regular(size::SMALL),
+            t.text_faint,
+        );
     }
 
     // The list at the mouse -----------------------------------------------
@@ -513,7 +543,10 @@ impl Page {
         let t = theme(ui);
         let size = vec2(250.0, 330.0);
         let most = whole.max - size - vec2(8.0, 8.0);
-        let at = pos2(adder.at.x.min(most.x).max(whole.left()), adder.at.y.min(most.y).max(whole.top()));
+        let at = pos2(
+            adder.at.x.min(most.x).max(whole.left()),
+            adder.at.y.min(most.y).max(whole.top()),
+        );
         let mut picked = None;
         let area = egui::Area::new(egui::Id::unique(("menu adder", &self.name)))
             .order(egui::Order::Foreground)
@@ -558,7 +591,8 @@ impl Page {
                             adder.now = i;
                         }
                         if i == adder.now {
-                            ui.painter().rect_filled(rect, CornerRadius::same(space::ROUND), t.active);
+                            ui.painter()
+                                .rect_filled(rect, CornerRadius::same(space::ROUND), t.active);
                             if step != 0 {
                                 line.scroll_to_me(None);
                             }
@@ -594,6 +628,39 @@ impl Page {
     }
 }
 
+/// The language that menus and levels are shown in.
+fn language_button(ui: &mut Ui, editor: &mut Editor) {
+    if editor.texts.book.tables.is_empty() {
+        return;
+    }
+    let name = overlay::language(editor);
+    let button = ui.button(format!("{}  {name}  {}", icons::TRANSLATE, icons::CARET_DOWN));
+    let button = button.on_hover_text("The language it is shown in");
+    egui::Popup::menu(&button).show(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        overlay::languages(ui, editor);
+    });
+}
+
+/// The parts of a phone's screen that its corners and camera cover.
+fn covered(ui: &Ui, screen: &Screen, map: Map, size: [f32; 2]) {
+    let [top, right, bottom, left] = screen.insets;
+    if screen.insets == [0.0; 4] {
+        return;
+    }
+    let safe = Rect::from_min_max(pos2(left, top), pos2(size[0] - right, size[1] - bottom));
+    let line = Stroke::new(1.0, theme(ui).warn.gamma_multiply(0.7));
+    let safe = map.rect(safe);
+    let corners = [
+        safe.left_top(),
+        safe.right_top(),
+        safe.right_bottom(),
+        safe.left_bottom(),
+        safe.left_top(),
+    ];
+    ui.painter().extend(egui::Shape::dashed_line(&corners, line, 5.0, 4.0));
+}
+
 /// Whether nothing is in the menu yet.
 fn is_blank(json: &Value) -> bool {
     tree::node(json, &[]).is_some_and(|root| {
@@ -614,7 +681,13 @@ impl AssetEditor for Page {
             Ok(json) if json["root"].is_object() => json,
             Ok(json) => {
                 let text = crate::json::write(&json);
-                broken(ui, editor, &self.name, "There is no \"root\" in it: the box that holds everything", &text);
+                broken(
+                    ui,
+                    editor,
+                    &self.name,
+                    "There is no \"root\" in it: the box that holds everything",
+                    &text,
+                );
                 return;
             }
             Err((why, text)) => {
@@ -654,7 +727,9 @@ fn broken(ui: &mut Ui, editor: &mut Editor, name: &str, why: &str, text: &str) {
             for (i, words) in text.lines().enumerate() {
                 let wrong = Some(i + 1) == line;
                 let color = if wrong { t.error } else { t.text_dim };
-                let words = RichText::new(format!("{:>4}  {words}", i + 1)).font(theme::mono(size::BODY)).color(color);
+                let words = RichText::new(format!("{:>4}  {words}", i + 1))
+                    .font(theme::mono(size::BODY))
+                    .color(color);
                 let shown = ui.add(egui::Label::new(words).extend());
                 if wrong {
                     let across = Rect::from_x_y_ranges(ui.max_rect().x_range(), shown.rect.y_range());
@@ -667,11 +742,15 @@ fn broken(ui: &mut Ui, editor: &mut Editor, name: &str, why: &str, text: &str) {
 
 /// Opens the file of a part, or shows it among the files.
 pub fn open(editor: &mut Editor, name: &str, file: &str) {
-    editor.request(Request::Open(super::file_from(name, file)));
+    let file = super::file_from(name, file);
+    super::state(editor, &file).from = Some(name.to_string());
+    editor.request(Request::Open(file));
 }
 
 /// A new, empty menu.
 pub fn blank() -> Vec<u8> {
     let text = crate::json::write(&json!({}));
-    ponko::ui::patched_text(&text, &kinds::blank()).unwrap_or(text).into_bytes()
+    ponko::ui::patched_text(&text, &kinds::blank())
+        .unwrap_or(text)
+        .into_bytes()
 }

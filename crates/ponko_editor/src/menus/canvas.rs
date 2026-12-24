@@ -14,8 +14,8 @@ use super::{Adding, Load, kinds, state};
 use crate::editor::Editor;
 use crate::panels::files::DraggedFile;
 use crate::panels::hierarchy::beside_pointer;
+use crate::texts::Texts;
 use crate::theme::{self, Theme, size, space, theme};
-use crate::{icons, languages};
 
 /// How near, in points of the editor, the mouse must be to an edge.
 const NEAR: f32 = 5.0;
@@ -53,11 +53,29 @@ pub enum Drag {
     /// Things in the flow, or one that is pinned, by this much of it.
     Move { paths: Vec<Path>, from: Pos2 },
     /// A pinned thing: its corner was here.
-    Pinned { path: Path, from: Pos2, rect: Rect, step: u64 },
+    Pinned {
+        path: Path,
+        from: Pos2,
+        rect: Rect,
+        step: u64,
+    },
     /// An edge or a corner: -1, 0 or 1 across and down.
-    Size { path: Path, side: [i8; 2], from: Pos2, rect: Rect, offset: Vec2, step: u64 },
+    Size {
+        path: Path,
+        side: [i8; 2],
+        from: Pos2,
+        rect: Rect,
+        offset: Vec2,
+        step: u64,
+    },
     /// The gap between the children of a box.
-    Gap { path: Path, across: bool, from: Pos2, gap: f32, step: u64 },
+    Gap {
+        path: Path,
+        across: bool,
+        from: Pos2,
+        gap: f32,
+        step: u64,
+    },
     /// A frame around things to pick.
     Frame { from: Pos2 },
 }
@@ -65,6 +83,8 @@ pub enum Drag {
 #[derive(Default)]
 pub struct Canvas {
     drag: Drag,
+    /// The number typed while a size or a gap is dragged.
+    typed: String,
     /// The text being written, for this node, as one step.
     writing: Option<(Path, String, u64)>,
 }
@@ -111,7 +131,9 @@ pub fn landing(json: &Value, placed: &[Placed], at: Pos2, kind: &str, without: &
         hit.extend(placed.first());
     }
     let takes = |p: &Placed| {
-        let Some(node) = tree::node(json, &p.path) else { return false };
+        let Some(node) = tree::node(json, &p.path) else {
+            return false;
+        };
         // A button is one thing, unless something is in it already.
         let closed = matches!(tree::kind(node), "button" | "part") && tree::children(node).is_empty();
         tree::takes(node, kind) && !closed && !moved(&p.path)
@@ -136,7 +158,11 @@ pub fn landing(json: &Value, placed: &[Placed], at: Pos2, kind: &str, without: &
     }
     let node = tree::node(json, &into.path)?;
     let around = body(json, into);
-    let room = if into.room.width() > 1.0 && into.room.height() > 1.0 { into.room } else { around };
+    let room = if into.room.width() > 1.0 && into.room.height() > 1.0 {
+        into.room
+    } else {
+        around
+    };
     let wraps = node["layout"]["wrap"] == true;
     let flow = tree::flow(node);
     // Those it goes between.
@@ -288,7 +314,8 @@ impl Canvas {
             [one] => placed.iter().find(|p| p.path == *one).cloned(),
             _ => None,
         };
-        let gaps = self.gaps(json, &placed, &picked);
+        let hit = over.and_then(|at| under(json, &placed, at).first().map(|p| p.path.clone()));
+        let gap_at = |at: Pos2| gap_at(json, &placed, &picked, map, at);
         // What a press here would take: an edge, a gap, or a thing.
         let edge = alone.as_ref().and_then(|own| {
             let at = pointer.filter(|_| response.contains_pointer())?;
@@ -296,17 +323,21 @@ impl Canvas {
         });
         let gap = pointer
             .filter(|_| edge.is_none() && response.contains_pointer())
-            .and_then(|at| gaps.iter().find(|g| map.rect(g.rect).expand(1.0).contains(at)))
-            .cloned();
+            .and_then(gap_at);
         if let Some(side) = edge {
             ui.ctx().set_cursor_icon(cursor(side));
         } else if let Some(gap) = &gap {
-            let icon = if gap.across { CursorIcon::ResizeHorizontal } else { CursorIcon::ResizeVertical };
+            let icon = if gap.across {
+                CursorIcon::ResizeHorizontal
+            } else {
+                CursorIcon::ResizeVertical
+            };
             ui.ctx().set_cursor_icon(icon);
         }
-        let hit = over.and_then(|at| under(json, &placed, at).first().map(|p| p.path.clone()));
         if !self.is_busy() {
-            state(editor, name).over = hit.clone().or_else(|| state(editor, name).over.take().filter(|_| over.is_none()));
+            state(editor, name).over = hit
+                .clone()
+                .or_else(|| state(editor, name).over.take().filter(|_| over.is_none()));
         }
         if response.double_clicked() {
             match (edge, &alone, hit) {
@@ -318,27 +349,49 @@ impl Canvas {
             click(editor, name, hit, modifiers.shift || modifiers.command);
         } else if response.secondary_clicked()
             && let Some(path) = hit
-            && !picked.iter().any(|p| tree::is_in(&path, p))
         {
-            state(editor, name).pick(path);
+            let here = over.map_or_else(Vec::new, |at| under(json, &placed, at));
+            state(editor, name).here = here.iter().map(|p| p.path.clone()).collect();
+            if !picked.iter().any(|p| tree::is_in(&path, p)) {
+                state(editor, name).pick(path);
+            }
         }
         if response.drag_started_by(egui::PointerButton::Primary)
             && let Some(from) = ui.input(|i| i.pointer.press_origin())
         {
             // The edge is where the press was, not where the mouse is now.
-            let edge = alone.as_ref().and_then(|own| Some((own, edge_at(json, own, map.rect(own.rect), from)?)));
-            let gap = gaps.iter().find(|g| edge.is_none() && map.rect(g.rect).expand(1.0).contains(from));
-            self.begin(editor, name, json, &placed, map.back(from), edge, gap, modifiers);
+            let edge = alone
+                .as_ref()
+                .and_then(|own| Some((own, edge_at(json, own, map.rect(own.rect), from)?)));
+            let gap = if edge.is_none() { gap_at(from) } else { None };
+            self.begin(
+                editor,
+                name,
+                json,
+                &placed,
+                map.back(from),
+                edge,
+                gap.as_ref(),
+                modifiers,
+            );
         }
         self.go_on(ui, editor, name, json, &placed, map, at, modifiers);
         // The marks over the picture.
         let state = state(editor, name);
-        if let Some(own) = state.over.as_ref().and_then(|path| placed.iter().find(|p| p.path == *path))
+        if let Some(own) = state
+            .over
+            .as_ref()
+            .and_then(|path| placed.iter().find(|p| p.path == *path))
             && !picked.contains(&own.path)
             && !self.is_busy()
         {
             let rect = map.rect(body(json, own));
-            painter.rect_stroke(rect, 0.0, Stroke::new(1.0, t.accent.gamma_multiply(0.75)), StrokeKind::Outside);
+            painter.rect_stroke(
+                rect,
+                0.0,
+                Stroke::new(1.0, t.accent.gamma_multiply(0.75)),
+                StrokeKind::Outside,
+            );
             if picked.is_empty() || modifiers.alt {
                 tag(&painter, &t, json, own, rect, window);
             }
@@ -349,15 +402,14 @@ impl Canvas {
             }
         }
         for path in &picked {
-            let Some(own) = placed.iter().find(|p| p.path == *path) else { continue };
+            let Some(own) = placed.iter().find(|p| p.path == *path) else {
+                continue;
+            };
             let rect = map.rect(body(json, own));
             painter.rect_stroke(rect, 0.0, Stroke::new(1.5, t.accent), StrokeKind::Outside);
         }
         if let Some(own) = &alone {
             let rect = map.rect(body(json, own));
-            if !matches!(self.drag, Drag::Size { .. } | Drag::Pinned { .. }) {
-                tag(&painter, &t, json, own, rect, window);
-            }
             if tree::node(json, &own.path).is_some_and(|n| tree::pin(n).is_some())
                 && let Some((_, up)) = own.path.split_last()
                 && let Some(around) = placed.iter().find(|p| p.path == up)
@@ -367,14 +419,24 @@ impl Canvas {
             for side in sides(json, own) {
                 let at = rect.center() + rect.size() / 2.0 * vec2(f32::from(side[0]), f32::from(side[1]));
                 let dot = Rect::from_center_size(at, Vec2::splat(7.0));
-                painter.rect(dot, 1.5, Color32::WHITE, Stroke::new(1.0, t.accent), StrokeKind::Outside);
+                painter.rect(
+                    dot,
+                    1.5,
+                    Color32::WHITE,
+                    Stroke::new(1.0, t.accent),
+                    StrokeKind::Outside,
+                );
             }
         }
         if let Some(gap) = gap.filter(|_| !self.is_busy()) {
             hatch(&painter, &t, map.rect(gap.rect), gap.across);
             let text = format!("Gap {}", short(gap.gap));
             let rect = map.rect(gap.rect);
-            let at = if gap.across { rect.center_top() - vec2(0.0, 14.0) } else { rect.right_center() + vec2(28.0, 0.0) };
+            let at = if gap.across {
+                rect.center_top() - vec2(0.0, 14.0)
+            } else {
+                rect.right_center() + vec2(28.0, 0.0)
+            };
             label(&painter, &t, at, &text, t.guide);
         }
     }
@@ -382,7 +444,9 @@ impl Canvas {
     /// Boxes with nothing in them would be nothing to see.
     fn empty_boxes(&self, painter: &Painter, t: &Theme, json: &Value, placed: &[Placed], map: Map) {
         for own in placed.iter().filter(|p| !p.path.is_empty()) {
-            let Some(node) = tree::node(json, &own.path) else { continue };
+            let Some(node) = tree::node(json, &own.path) else {
+                continue;
+            };
             let bare = matches!(tree::kind(node), "row" | "column" | "grid" | "slot" | "scroll" | "tab");
             if bare && tree::children(node).is_empty() && own.rect.min != own.rect.max {
                 dashes(painter, map.rect(body(json, own)), t.accent.gamma_multiply(0.6));
@@ -422,23 +486,31 @@ impl Canvas {
         let new = self.writing.as_ref().is_none_or(|(of, ..)| *of != path);
         if new {
             let text = match &key {
-                Some(key) => text_of_key(editor, key).unwrap_or_else(|| key.clone()),
+                Some(key) => editor.texts.text(editor.texts.language(), key).unwrap_or_default(),
                 None => node["text"].as_str().unwrap_or("").to_string(),
             };
             self.writing = Some((path.clone(), text, super::step()));
         }
-        let Some((_, text, step)) = &mut self.writing else { return false };
+        let Some((_, text, step)) = &mut self.writing else {
+            return false;
+        };
         let step = *step;
         let t = theme(ui);
         let mut rect = map.rect(place.rect);
         rect = Rect::from_center_size(rect.center(), rect.size().max(vec2(90.0, 28.0)) + vec2(8.0, 4.0));
-        let high = node["text_size"].as_f64().unwrap_or(if tree::kind(node) == "title" { 28.0 } else { 18.0 }) as f32;
+        let high = node["text_size"]
+            .as_f64()
+            .unwrap_or(if tree::kind(node) == "title" { 28.0 } else { 18.0 }) as f32;
         let font = egui::FontId::proportional((high * map.zoom * 0.82).clamp(11.0, 60.0));
         let layer = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         let mut child = layer;
-        child
-            .painter()
-            .rect(rect, CornerRadius::same(space::ROUND), t.field, Stroke::new(1.5, t.accent), StrokeKind::Outside);
+        child.painter().rect(
+            rect,
+            CornerRadius::same(space::ROUND),
+            t.field,
+            Stroke::new(1.5, t.accent),
+            StrokeKind::Outside,
+        );
         let id = Id::unique(("menu text", name));
         let edit = TextEdit::multiline(text)
             .id(id)
@@ -446,7 +518,7 @@ impl Canvas {
             .desired_rows(1)
             .desired_width(rect.width() - 12.0)
             .frame(egui::Frame::NONE)
-            .horizontal_align(egui::Align::Center)
+            .align(Align2::CENTER_TOP)
             .return_key(egui::KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
             .event_filter(crate::fields::KEYS);
         let edit = child.put(rect.shrink2(vec2(6.0, 3.0)), edit);
@@ -457,15 +529,21 @@ impl Canvas {
         let back = crate::fields::escaped(ui, &edit);
         let text = text.clone();
         if edit.changed() {
-            match &key {
-                Some(key) => write_key(editor, key, &text, step),
-                None => super::write_text(editor, name, &path, &text, step),
+            if key.is_none() {
+                super::write_text(editor, name, &path, &text, step);
             }
         }
         if back && let Ok(sheet) = editor.sheet(name) {
             sheet.cancel();
         }
         if done || back || (!new && edit.lost_focus()) {
+            // A text by its key is one of the languages, which are all written at once.
+            if let Some(key) = key
+                .as_ref()
+                .filter(|key| !back && editor.texts.text(editor.texts.language(), key) != Some(text.clone()))
+            {
+                Texts::write(editor, key, &text);
+            }
             super::seal(editor, name);
             self.writing = None;
             state(editor, name).writing = None;
@@ -606,9 +684,11 @@ impl Canvas {
                 sheet.cancel();
             }
             self.drag = Drag::None;
+            self.typed.clear();
             return;
         }
         let Some(at) = at else { return };
+        let typed = self.type_number(ui);
         match self.drag.clone() {
             Drag::None => {}
             Drag::Move { paths, from } => {
@@ -622,21 +702,45 @@ impl Canvas {
                         painter.rect_filled(rect, 0.0, t.panel.gamma_multiply(0.55));
                     }
                     let ghost = rect.translate((at - from) * map.zoom);
-                    painter.rect(ghost, 2.0, t.accent.gamma_multiply(0.14), Stroke::new(1.0, t.accent), StrokeKind::Inside);
+                    painter.rect(
+                        ghost,
+                        2.0,
+                        t.accent.gamma_multiply(0.14),
+                        Stroke::new(1.0, t.accent),
+                        StrokeKind::Inside,
+                    );
                 }
-                let kind = paths.first().and_then(|p| tree::node(json, p)).map_or("", tree::kind).to_string();
+                let kind = paths
+                    .first()
+                    .and_then(|p| tree::node(json, p))
+                    .map_or("", tree::kind)
+                    .to_string();
                 let without = if copies { &[][..] } else { &paths[..] };
                 let landing = landing(json, placed, at, &kind, without);
                 if let Some(landing) = &landing {
                     show_landing(painter, &t, json, map, landing);
                 }
                 if released && let Some(landing) = landing {
-                    let load = if copies { Load::Copies(paths) } else { Load::Nodes(paths) };
+                    let load = if copies {
+                        Load::Copies(paths)
+                    } else {
+                        Load::Nodes(paths)
+                    };
                     super::put(editor, name, &load, &landing.parent, landing.at);
                 }
             }
             Drag::Pinned { path, from, rect, step } => {
-                self.move_pinned(ui, editor, name, json, placed, map, (&path, from, rect, step), at, modifiers);
+                self.move_pinned(
+                    ui,
+                    editor,
+                    name,
+                    json,
+                    placed,
+                    map,
+                    (&path, from, rect, step),
+                    at,
+                    modifiers,
+                );
             }
             Drag::Size {
                 path,
@@ -647,7 +751,24 @@ impl Canvas {
                 step,
             } => {
                 ui.ctx().set_cursor_icon(cursor(side));
-                resize(ui, editor, name, json, placed, map, &Sizing { path, side, by: at - from, rect, offset, step }, modifiers);
+                resize(
+                    ui,
+                    editor,
+                    name,
+                    json,
+                    placed,
+                    map,
+                    &Sizing {
+                        path,
+                        side,
+                        by: at - from,
+                        rect,
+                        offset,
+                        step,
+                        typed,
+                    },
+                    modifiers,
+                );
             }
             Drag::Gap {
                 path,
@@ -657,8 +778,10 @@ impl Canvas {
                 step,
             } => {
                 let by = if across { at.x - from.x } else { at.y - from.y };
-                let to = (gap + by).max(0.0).round();
-                let old = tree::node(json, &path).map(|n| n["layout"]["gap"].clone()).unwrap_or_default();
+                let to = typed.unwrap_or_else(|| (gap + by).max(0.0).round());
+                let old = tree::node(json, &path)
+                    .map(|n| n["layout"]["gap"].clone())
+                    .unwrap_or_default();
                 let value = match old {
                     Value::Array(mut both) if both.len() == 2 => {
                         both[usize::from(!across)] = tree::number(to);
@@ -671,10 +794,16 @@ impl Canvas {
                     tree::set(json, &path, "layout.gap", Some(value));
                     Some(picked)
                 });
-                for gap in self.gaps(json, placed, std::slice::from_ref(&path)) {
+                for gap in gaps(json, placed, std::slice::from_ref(&path)) {
                     hatch(painter, &t, map.rect(gap.rect), gap.across);
                 }
-                label(painter, &t, map.out(at) + vec2(0.0, -20.0), &format!("Gap {}", short(to)), t.guide);
+                label(
+                    painter,
+                    &t,
+                    map.out(at) + vec2(0.0, -20.0),
+                    &format!("Gap {}", short(to)),
+                    t.guide,
+                );
             }
             Drag::Frame { from } => {
                 let frame = Rect::from_two_pos(from, at);
@@ -697,8 +826,29 @@ impl Canvas {
         if released {
             super::seal(editor, name);
             self.drag = Drag::None;
+            self.typed.clear();
         }
         ui.ctx().request_repaint();
+    }
+
+    /// The number that is typed during a drag of a size or a gap.
+    fn type_number(&mut self, ui: &Ui) -> Option<f32> {
+        if !matches!(self.drag, Drag::Size { .. } | Drag::Gap { .. }) {
+            return None;
+        }
+        ui.input_mut(|i| {
+            i.events.retain(|event| match event {
+                egui::Event::Text(text) if text.chars().all(|c| c.is_ascii_digit() || c == '.') => {
+                    self.typed.push_str(text);
+                    false
+                }
+                _ => true,
+            });
+            if i.consume_key(Modifiers::NONE, Key::Backspace) {
+                self.typed.pop();
+            }
+        });
+        self.typed.parse().ok()
     }
 
     /// Moves a pinned thing, in line with what is around it.
@@ -719,7 +869,9 @@ impl Canvas {
         let painter = ui.painter();
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         let up = &path[..path.len() - 1];
-        let Some(room) = placed.iter().find(|p| p.path == up).map(|p| p.room) else { return };
+        let Some(room) = placed.iter().find(|p| p.path == up).map(|p| p.room) else {
+            return;
+        };
         let mut to = rect.translate(at - from);
         if !modifiers.command {
             let others = placed.iter().filter(|p| {
@@ -734,7 +886,10 @@ impl Canvas {
             }
         }
         // Shift keeps the pin; otherwise it is the nearest one.
-        let now = tree::node(json, path).and_then(tree::pin).unwrap_or("top_left").to_string();
+        let now = tree::node(json, path)
+            .and_then(tree::pin)
+            .unwrap_or("top_left")
+            .to_string();
         let (pin, by) = if modifiers.shift {
             (now.as_str(), offset_from(&now, to, room))
         } else {
@@ -758,7 +913,13 @@ impl Canvas {
                 (shown.right(), map.out(room.max).x)
             };
             painter.hline(a.min(b)..=a.max(b), shown.center().y, stroke);
-            label(painter, &t, pos2((a + b) / 2.0, shown.center().y), &short(by.x.abs()), t.guide);
+            label(
+                painter,
+                &t,
+                pos2((a + b) / 2.0, shown.center().y),
+                &short(by.x.abs()),
+                t.guide,
+            );
         }
         if part.y != 0.5 {
             let (a, b) = if part.y == 0.0 {
@@ -767,22 +928,49 @@ impl Canvas {
                 (shown.bottom(), map.out(room.max).y)
             };
             painter.vline(shown.center().x, a.min(b)..=a.max(b), stroke);
-            label(painter, &t, pos2(shown.center().x, (a + b) / 2.0), &short(by.y.abs()), t.guide);
+            label(
+                painter,
+                &t,
+                pos2(shown.center().x, (a + b) / 2.0),
+                &short(by.y.abs()),
+                t.guide,
+            );
         }
     }
+}
 
-    /// The gaps that can be dragged: those in the picked box, or in the one
-    /// around what is picked.
-    fn gaps(&self, json: &Value, placed: &[Placed], picked: &[Path]) -> Vec<Gap> {
-        let [path] = picked else { return Vec::new() };
-        let mut out = gaps_in(json, placed, path);
-        if out.is_empty()
-            && let Some((_, up)) = path.split_last()
-        {
-            out = gaps_in(json, placed, up);
-        }
-        out
+/// The gaps that can be dragged: those in the picked box, or in the one
+/// around what is picked.
+fn gaps(json: &Value, placed: &[Placed], picked: &[Path]) -> Vec<Gap> {
+    let [path] = picked else { return Vec::new() };
+    let mut out = gaps_in(json, placed, path);
+    if out.is_empty()
+        && let Some((_, up)) = path.split_last()
+    {
+        out = gaps_in(json, placed, up);
     }
+    out
+}
+
+/// The gap that a press at `at` takes.
+fn gap_at(json: &Value, placed: &[Placed], picked: &[Path], map: Map, at: Pos2) -> Option<Gap> {
+    let hit = under(json, placed, map.back(at)).first().map(|p| p.path.clone());
+    let mut all = gaps(json, placed, picked);
+    if let Some(path) = hit.as_ref().filter(|path| !picked.contains(path)) {
+        // A wide one of a box that isn't picked is there to take the box.
+        let small = |gap: &Gap| if gap.across { gap.rect.width() } else { gap.rect.height() } * map.zoom <= 40.0;
+        all.extend(gaps_in(json, placed, path).into_iter().filter(small));
+    }
+    // What lies over a gap is what a press is for.
+    let free = |gap: &Gap| {
+        hit.as_ref().is_none_or(|hit| {
+            let inside = hit.len() > gap.path.len() && hit.starts_with(&gap.path);
+            let pinned = || tree::node(json, hit).is_some_and(|node| tree::pin(node).is_some());
+            !inside || (hit.len() == gap.path.len() + 1 && !pinned())
+        })
+    };
+    all.into_iter()
+        .find(|gap| map.rect(gap.rect).expand(1.0).contains(at) && free(gap))
 }
 
 /// The room between two things that follow each other.
@@ -795,7 +983,9 @@ struct Gap {
 }
 
 fn gaps_in(json: &Value, placed: &[Placed], path: &[usize]) -> Vec<Gap> {
-    let Some(node) = tree::node(json, path) else { return Vec::new() };
+    let Some(node) = tree::node(json, path) else {
+        return Vec::new();
+    };
     let flow = tree::flow(node);
     if flow == Flow::Grid || node["layout"]["wrap"] == true || node["layout"]["spread"] == "between" {
         return Vec::new();
@@ -866,7 +1056,9 @@ fn edge_at(json: &Value, own: &Placed, rect: Rect, at: Pos2) -> Option<[i8; 2]> 
 
 /// The edges and corners that change the size of a thing.
 fn sides(json: &Value, own: &Placed) -> Vec<[i8; 2]> {
-    let Some(node) = tree::node(json, &own.path) else { return Vec::new() };
+    let Some(node) = tree::node(json, &own.path) else {
+        return Vec::new();
+    };
     let root = own.path.is_empty();
     if matches!(tree::kind(node), "slot" | "tab") || (root && tree::kind(node) != "panel") {
         return Vec::new();
@@ -895,6 +1087,8 @@ struct Sizing {
     rect: Rect,
     offset: Vec2,
     step: u64,
+    /// The size that was typed.
+    typed: Option<f32>,
 }
 
 #[expect(clippy::too_many_arguments, reason = "one step of a drag, which knows all of this")]
@@ -910,7 +1104,10 @@ fn resize(
 ) {
     let t = theme(ui);
     let Some(node) = tree::node(json, &of.path) else { return };
-    let around = of.path.split_last().and_then(|(_, up)| placed.iter().find(|p| p.path == up));
+    let around = of
+        .path
+        .split_last()
+        .and_then(|(_, up)| placed.iter().find(|p| p.path == up));
     let parent = of.path.split_last().and_then(|(_, up)| tree::node(json, up));
     let pin = tree::pin(node).map(str::to_string);
     let part = pin.as_deref().map(part_of);
@@ -935,7 +1132,10 @@ fn resize(
         let centred = root || part.map_or_else(|| middle(node), |p| p == 0.5);
         let mut to = (long(of.rect) + by * if centred { 2.0 } else { 1.0 }).max(0.0);
         let mut value = None;
-        if !modifiers.command {
+        let typed = of.typed.filter(|_| axis == 0 || of.side[0] == 0);
+        if let Some(typed) = typed {
+            to = typed;
+        } else if !modifiers.command {
             let near = SNAPS / map.zoom;
             let room = around.filter(|_| pin.is_none()).map(|p| long(p.room));
             // All there is, if it is alone across the flow.
@@ -949,16 +1149,22 @@ fn resize(
                         && !p.path.is_empty()
                         && p.path[..p.path.len() - 1] == of.path[..of.path.len() - 1]
                 });
-                let same = beside.map(|p| (long(p.rect), p.rect)).filter(|(l, _)| (to - l).abs() < near);
+                let same = beside
+                    .map(|p| (long(p.rect), p.rect))
+                    .filter(|(l, _)| (to - l).abs() < near);
                 if let Some((long, rect)) = same.min_by(|a, b| (to - a.0).abs().total_cmp(&(to - b.0).abs())) {
                     to = long;
                     let stroke = Stroke::new(1.0, t.guide);
-                    ui.painter().rect_stroke(map.rect(rect), 0.0, stroke, StrokeKind::Outside);
+                    ui.painter()
+                        .rect_stroke(map.rect(rect), 0.0, stroke, StrokeKind::Outside);
                 }
             }
         }
         let to = to.round();
-        said.push((if across { "layout.width" } else { "layout.height" }, value.unwrap_or_else(|| tree::number(to))));
+        said.push((
+            if across { "layout.width" } else { "layout.height" },
+            value.unwrap_or_else(|| tree::number(to)),
+        ));
         // The side across from the pin stays where it is.
         if let Some(part) = part.filter(|p| *p != 0.5) {
             let grown = to - long(of.rect);
@@ -996,7 +1202,13 @@ fn resize(
             size("layout.width", own.rect.width()),
             size("layout.height", own.rect.height())
         );
-        label(ui.painter(), &t, rect.center_bottom() + vec2(0.0, 16.0), &text, t.accent);
+        label(
+            ui.painter(),
+            &t,
+            rect.center_bottom() + vec2(0.0, 16.0),
+            &text,
+            t.accent,
+        );
     }
 }
 
@@ -1038,10 +1250,8 @@ fn click(editor: &mut Editor, name: &str, hit: Option<Path>, more: bool) {
 fn go_in(editor: &mut Editor, name: &str, json: &Value, path: &Path) {
     let Some(node) = tree::node(json, path) else { return };
     state(editor, name).pick(path.clone());
-    if tree::kind(node) == "part" {
-        if let Some(file) = node["file"].as_str() {
-            editor.request(crate::editor::Request::Open(super::file_from(name, file)));
-        }
+    if let Some(file) = tree::inside(node) {
+        super::page::open(editor, name, file);
     } else if kinds::has_text(tree::kind(node)) {
         state(editor, name).writing = Some(path.clone());
     }
@@ -1094,30 +1304,6 @@ fn carried(ui: &Ui, editor: &Editor, name: &str) -> Option<(Load, Value, String)
     Some((Load::New(node.clone()), node, title))
 }
 
-// Texts in other files ----------------------------------------------------
-
-/// The language file that texts by their names are written into: the one
-/// shown, else the first.
-fn language_file(editor: &Editor) -> Option<String> {
-    let project = editor.project.as_ref()?;
-    languages::all(project).into_iter().next().map(|l| l.file)
-}
-
-fn text_of_key(editor: &mut Editor, key: &str) -> Option<String> {
-    let file = language_file(editor)?;
-    let sheet = editor.sheet(&file).ok()?;
-    sheet.value()["strings"][key].as_str().map(str::to_string)
-}
-
-fn write_key(editor: &mut Editor, key: &str, text: &str, step: u64) {
-    let Some(file) = language_file(editor) else { return };
-    if let Ok(sheet) = editor.sheet(&file) {
-        let mut json = sheet.value().clone();
-        json["strings"][key] = text.into();
-        sheet.edit("Write Text", Some(step), json);
-    }
-}
-
 // Marks -------------------------------------------------------------------
 
 fn show_landing(painter: &Painter, t: &Theme, json: &Value, map: Map, landing: &Landing) {
@@ -1141,7 +1327,9 @@ fn show_landing(painter: &Painter, t: &Theme, json: &Value, map: Map, landing: &
 
 /// The name of a thing at its corner.
 fn tag(painter: &Painter, t: &Theme, json: &Value, own: &Placed, rect: Rect, window: Rect) {
-    let Some(node) = tree::node(json, &own.path) else { return };
+    let Some(node) = tree::node(json, &own.path) else {
+        return;
+    };
     let text = format!("{}  {}", kinds::icon(tree::kind(node)), tree::title(node));
     let galley = painter.layout_no_wrap(text, theme::medium(size::SMALL), t.on_accent);
     let high = galley.size().y + 4.0;
@@ -1170,7 +1358,9 @@ pub fn label(painter: &Painter, t: &Theme, at: Pos2, text: &str, color: Color32)
 
 /// The nine places something can be pinned to, and where it is now.
 fn pins(painter: &Painter, t: &Theme, json: &Value, own: &Placed, around: &Placed, map: Map) {
-    let Some(pin) = tree::node(json, &own.path).and_then(tree::pin) else { return };
+    let Some(pin) = tree::node(json, &own.path).and_then(tree::pin) else {
+        return;
+    };
     let room = map.rect(around.room);
     for name in PINS.iter().flatten() {
         let at = room.min + room.size() * part_of(name);
@@ -1187,7 +1377,7 @@ fn pins(painter: &Painter, t: &Theme, json: &Value, own: &Placed, around: &Place
 /// How far two things are from each other.
 fn distances(painter: &Painter, t: &Theme, map: Map, a: Rect, b: Rect) {
     let stroke = Stroke::new(1.0, t.guide);
-    let mut across = |from: f32, to: f32, y: f32| {
+    let across = |from: f32, to: f32, y: f32| {
         if to - from > 0.5 {
             let (p, q) = (map.out(pos2(from, y)), map.out(pos2(to, y)));
             painter.line_segment([p, q], stroke);
@@ -1202,7 +1392,7 @@ fn distances(painter: &Painter, t: &Theme, map: Map, a: Rect, b: Rect) {
         across(b.right(), a.left(), y);
         across(a.right(), b.left(), y);
     }
-    let mut down = |from: f32, to: f32, x: f32| {
+    let down = |from: f32, to: f32, x: f32| {
         if to - from > 0.5 {
             let (p, q) = (map.out(pos2(x, from)), map.out(pos2(x, to)));
             painter.line_segment([p, q], stroke);
@@ -1226,14 +1416,24 @@ fn hatch(painter: &Painter, t: &Theme, rect: Rect, across: bool) {
 }
 
 fn dashes(painter: &Painter, rect: Rect, color: Color32) {
-    let corners = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()];
+    let corners = [
+        rect.left_top(),
+        rect.right_top(),
+        rect.right_bottom(),
+        rect.left_bottom(),
+        rect.left_top(),
+    ];
     painter.extend(egui::Shape::dashed_line(&corners, Stroke::new(1.0, color), 4.0, 3.0));
 }
 
 /// A number as short as it can be.
 pub fn short(n: f32) -> String {
     let n = (n * 10.0).round() / 10.0;
-    if n.fract() == 0.0 { format!("{n:.0}") } else { format!("{n:.1}") }
+    if n.fract() == 0.0 {
+        format!("{n:.0}")
+    } else {
+        format!("{n:.1}")
+    }
 }
 
 /// Whether Escape ends a drag; it means nothing else then.
@@ -1255,7 +1455,10 @@ pub fn nudge(editor: &mut Editor, name: &str, json: &Value, by: Vec2, far: bool)
     let Some(node) = tree::node(json, &path) else { return };
     if tree::pin(node).is_some() {
         let old = &node["layout"]["offset"];
-        let old = vec2(old[0].as_f64().unwrap_or(0.0) as f32, old[1].as_f64().unwrap_or(0.0) as f32);
+        let old = vec2(
+            old[0].as_f64().unwrap_or(0.0) as f32,
+            old[1].as_f64().unwrap_or(0.0) as f32,
+        );
         let new = old + by * if far { 10.0 } else { 1.0 };
         let picked = vec![path.clone()];
         super::change(editor, name, &format!("Move {}", tree::title(node)), None, |json| {
@@ -1279,12 +1482,6 @@ pub fn nudge(editor: &mut Editor, name: &str, json: &Value, by: Vec2, far: bool)
     }
 }
 
-/// Words in the middle of a place, for tools without a picture.
-pub fn say(painter: &Painter, t: &Theme, rect: Rect, text: &str) {
-    let font = theme::regular(size::SMALL);
-    painter.text(rect.center(), Align2::CENTER_CENTER, format!("{}  {text}", icons::INFO), font, t.text_faint);
-}
-
 /// The place of the page that takes the mouse.
 pub fn sense(ui: &Ui, name: &str, rect: Rect) -> Response {
     ui.interact(rect, Id::unique(("menu canvas", name)), Sense::click_and_drag())
@@ -1299,7 +1496,12 @@ mod tests {
         let id = ui.root().id();
         let place = |(path, [x, y, w, h]): &(&[usize], [f32; 4])| {
             let rect = Rect::from_min_size(pos2(*x, *y), vec2(*w, *h));
-            Placed { path: path.to_vec(), id, rect, room: rect }
+            Placed {
+                path: path.to_vec(),
+                id,
+                rect,
+                room: rect,
+            }
         };
         all.iter().map(place).collect()
     }

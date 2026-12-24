@@ -52,7 +52,7 @@ pub fn command_button(ui: &mut Ui, editor: &mut Editor, id: &str, on: bool) -> R
     let Some(command) = commands::find(id) else {
         return ui.label(id);
     };
-    let enabled = (command.enabled)(editor);
+    let enabled = command.can(editor);
     let hint = hint(ui.ctx(), command);
     let response = ui
         .add_enabled_ui(enabled, |ui| icon_button(ui, command.icon, on, &hint))
@@ -74,7 +74,7 @@ pub fn hint(ctx: &egui::Context, command: &Command) -> String {
 /// A line of a menu that runs a command.
 pub fn command_item(ui: &mut Ui, editor: &mut Editor, id: &str) {
     let Some(command) = commands::find(id) else { return };
-    let enabled = (command.enabled)(editor);
+    let enabled = command.can(editor);
     let name = commands::says(editor, command);
     if menu_item(ui, command.icon, &name, command.shortcut().as_ref(), enabled).clicked() {
         editor.request(Request::Command(command.id));

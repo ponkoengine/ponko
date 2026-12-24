@@ -48,6 +48,7 @@ The rest of this page is for people who work on it.
 | `panels/sections.rs` | A page of settings: parts that open and close, with a reset; notes, hints and chips |
 | `sheet.rs` | Files that a page edits, with undo of their own: written when a drag ends, shown before that |
 | `editors/material.rs`, `turntable.rs` | The page of a material; something to turn and look at, there and in the large preview |
+| `menus/` | The page of a menu: `preview.rs` has the engine draw it, `canvas.rs` lets it be dragged, `outline.rs` and `inspect.rs` are what the hierarchy and the inspector show for it, `kinds.rs` what can be put in and the ready screens, `tree.rs` the nodes of the file |
 | `materials.rs`, `texture_set.rs`, `from_model.rs` | New materials: of images, by what their names say; of what a model came with; based on another |
 | `tools/transform.rs`, `gizmo.rs`, `handles.rs` | The tool that moves, turns and scales; the maths of its handles for 2D and 3D; how they are drawn and hit |
 | `tools/drag.rs`, `motion.rs`, `typed.rs`, `guides.rs` | A drag from start to end: how far, along what, in which steps, typed or as far as something else reaches |

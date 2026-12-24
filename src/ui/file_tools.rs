@@ -10,8 +10,8 @@ use super::file_text::{Spot, patched};
 use super::retained::Node;
 use super::widgets_draw::PaintState;
 use super::{Ui, UiId};
-use crate::error::{Error, ErrorKind};
 use crate::camera::Rect;
+use crate::error::{Error, ErrorKind};
 
 /// A state that a widget can be shown in ([`Ui::show_state`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

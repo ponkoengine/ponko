@@ -36,7 +36,7 @@ use crate::view::{Camera, Kind};
 /// The window's GPU device, shared by egui and every stage.
 #[derive(Clone)]
 pub struct Gpu {
-    engine: embed::Gpu,
+    pub engine: embed::Gpu,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub renderer: Arc<egui::mutex::RwLock<egui_wgpu::Renderer>>,
@@ -59,7 +59,7 @@ impl Gpu {
 }
 
 /// A project's assets folder, read by the engine's loading threads.
-struct Folder(PathBuf);
+pub struct Folder(pub PathBuf);
 
 impl AssetSource for Folder {
     fn id(&self) -> &str {

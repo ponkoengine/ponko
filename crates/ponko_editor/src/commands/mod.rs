@@ -15,7 +15,7 @@ mod view;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 
 use crate::editor::Editor;
-use crate::{keys, rearrange};
+use crate::{keys, menus, rearrange};
 
 /// The menus at the top of the window, in their order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -111,11 +111,21 @@ pub fn find(id: &str) -> Option<&'static Command> {
     all().find(|c| c.id == id)
 }
 
+impl Command {
+    /// Whether it can run now: on the menu in front, if there is one.
+    pub fn can(&self, editor: &Editor) -> bool {
+        menus::can(editor, self.id).unwrap_or_else(|| (self.enabled)(editor))
+    }
+}
+
 /// The name of `command` with what it would do now: Undo Move Crab.
 pub fn says(editor: &Editor, command: &Command) -> String {
     let redo = command.id == "edit.redo";
     let what = match command.id {
         "edit.undo" | "edit.redo" => rearrange::last_label(editor, redo).or_else(|| {
+            if let Some(sheet) = editor.sheets.in_front() {
+                return if redo { sheet.redo_label() } else { sheet.undo_label() }.map(Into::into);
+            }
             let doc = &editor.level()?.doc;
             if redo { doc.redo_label() } else { doc.undo_label() }
         }),
@@ -194,7 +204,7 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
             if (typing && (plain || edits)) || (flying && plain) || ends || files {
                 continue;
             }
-            if (command.enabled)(editor) && input.consume_shortcut(&keys) {
+            if command.can(editor) && input.consume_shortcut(&keys) {
                 pressed.push(command);
             }
         }

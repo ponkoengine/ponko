@@ -10,7 +10,6 @@ use egui_wgpu::wgpu;
 use ponko::actions::InputEvent;
 use ponko::embed::Embedded;
 use ponko::input::{Key, MouseButton};
-use ponko::locale::{StringTable, Strings};
 use ponko::prelude::{Color, Game};
 use ponko::ui::{ScreenMode, UiFile, UiId, UiPose, UiVar};
 use ponko::window::SafeInsets;
@@ -21,7 +20,7 @@ use super::{file_from, kinds};
 use crate::editor::Editor;
 use crate::project::Project;
 use crate::stage::{Folder, Gpu};
-use crate::{languages, live, manifest};
+use crate::{live, manifest};
 
 /// Frames drawn after a change: colours and places glide to where they go.
 const SETTLES: u32 = 6;
@@ -36,8 +35,8 @@ pub struct Look {
     pub size: [f32; 2],
     pub scale: f32,
     pub theme: Option<String>,
-    /// The code of a language, or [`Strings::PSEUDO`].
-    pub language: Option<String>,
+    /// The code of a language, or of a test, such as `Strings::PSEUDO`.
+    pub language: String,
     /// One node as if the pointer were over it, and the like.
     pub pose: Option<(Path, UiPose)>,
     /// What is behind the menu.
@@ -59,7 +58,7 @@ impl Look {
             size,
             scale: 1.0,
             theme: None,
-            language: None,
+            language: String::new(),
             pose: None,
             behind: Color32::from_rgb(0x2b, 0x30, 0x3a),
             touch: false,
@@ -86,10 +85,14 @@ pub struct Preview {
     texture: Option<egui::TextureId>,
     look: Look,
     screen: Option<UiId>,
+    /// How it is opened; as a HUD without one.
+    mode: Option<ScreenMode>,
     /// All files that were ever a part of it, and what was in them.
     texts: BTreeMap<String, u64>,
     /// The changes of the editor's files and the project's it has seen.
     seen: (u64, u64),
+    /// The texts and the language it has.
+    speaks: (u64, String),
     /// Of images and the like.
     drawn: u64,
     /// Frames still to draw although nothing changes.
@@ -97,11 +100,15 @@ pub struct Preview {
     /// The nodes, those around others first.
     pub placed: Vec<Placed>,
     pub problems: Vec<String>,
+    /// The colours that the theme names.
+    pub colors: Vec<(String, Color32)>,
     /// The player presses things in it.
     pub tried: bool,
     /// What was pressed while it is tried.
     pub said: Option<String>,
     actions: Vec<String>,
+    /// What the colours of the theme are called.
+    names: Vec<String>,
 }
 
 impl Preview {
@@ -126,18 +133,22 @@ impl Preview {
             texture: None,
             look: Look::new("", [0.0; 2]),
             screen: None,
+            mode: None,
             texts: BTreeMap::new(),
             seen: (editor.sheets.changes, project.revision),
+            speaks: (u64::MAX, String::new()),
             drawn: editor.drawn,
             frames: 0,
             placed: Vec::new(),
             problems: Vec::new(),
+            colors: Vec::new(),
             tried: false,
             said: None,
             actions: Vec::new(),
+            names: Vec::new(),
         };
-        preview.speak(project, look.language.as_deref());
         preview.set(project, look);
+        preview.speak(editor);
         Ok(preview)
     }
 
@@ -151,20 +162,20 @@ impl Preview {
         self.drawn != editor.drawn
     }
 
-    /// Gives the game the texts of the project, and has it speak `code`.
-    fn speak(&mut self, project: &Project, code: Option<&str>) {
-        let mut strings = Strings::default();
-        for language in languages::all(project) {
-            let text = read(project, &language.file);
-            self.texts.insert(language.file.clone(), hash(&text));
-            if let Some(table) = text.and_then(|text| StringTable::from_json(&text).ok()) {
-                strings.insert(table);
-            }
+    /// Gives the game the texts of the project, and has it speak the language.
+    fn speak(&mut self, editor: &Editor) {
+        let now = (editor.texts.book.version, self.look.language.clone());
+        if self.speaks == now {
+            return;
         }
-        if let Some(code) = code {
-            strings.set_language(code);
+        let (mut strings, font) = editor.texts.strings(&now.1);
+        let ctx = self.game.ctx();
+        if let Some(font) = font.and_then(|name| ctx.gfx.try_load_font(name).ok()) {
+            strings.set_font(&now.1, font);
         }
-        self.game.ctx().world.insert_resource(strings);
+        ctx.world.insert_resource(strings);
+        self.speaks = now;
+        self.frames = SETTLES;
     }
 
     /// Shows `look`.
@@ -191,9 +202,6 @@ impl Preview {
             ctx.ui.load_theme(theme);
             self.texts.insert(theme.clone(), hash(&read(project, theme)));
         }
-        if was.language != look.language {
-            self.speak(project, look.language.as_deref());
-        }
         if was.file != look.file {
             self.open(project);
         } else if was.extreme != look.extreme {
@@ -212,12 +220,10 @@ impl Preview {
             ui.close(screen);
             ui.remove(screen);
         }
-        let screen = if is_hud(&json) {
-            ui.open_hud(&file)
-        } else {
-            let boxed = tree::kind(&json["root"]) == "panel";
-            let mode = if boxed { ScreenMode::Modal } else { ScreenMode::Modeless };
-            ui.open(&file, mode)
+        self.mode = mode_of(&json);
+        let screen = match self.mode {
+            None => ui.open_hud(&file),
+            Some(mode) => ui.open(&file, mode),
         };
         self.screen = Some(screen);
         self.give(project);
@@ -232,6 +238,20 @@ impl Preview {
             self.texts.entry(file.clone()).or_insert_with(|| hash(&text));
         }
         self.actions = values.actions;
+        self.names = WORDS.iter().map(ToString::to_string).collect();
+        let own = json(project, &file)["theme"]
+            .as_str()
+            .map(|theme| file_from(&file, theme));
+        for theme in self.look.theme.iter().chain(&own) {
+            let theme = json(project, theme);
+            let more = theme["colors"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(name, _)| name.clone());
+            let more: Vec<String> = more.filter(|name| !self.names.contains(name)).collect();
+            self.names.extend(more);
+        }
         let Some(screen) = self.screen else { return };
         let ui = &mut self.game.ctx().ui;
         for (name, value) in &values.set {
@@ -277,7 +297,6 @@ impl Preview {
         }
         self.seen = now;
         let mut changed = false;
-        let mut words = false;
         for (file, was) in &mut self.texts {
             let text = read(project, file);
             let now = hash(&text);
@@ -286,20 +305,16 @@ impl Preview {
             }
             *was = now;
             changed = true;
-            let language = project.index.facts(file).is_some_and(|f| f.language);
-            if language {
-                words = true;
-            } else {
-                // What is wrong in it is among the problems.
-                let _ = self.game.ctx().ui.read_file_again(file);
-            }
-        }
-        if words {
-            let code = self.look.language.clone();
-            self.speak(project, code.as_deref());
+            // What is wrong in it is among the problems.
+            let _ = self.game.ctx().ui.read_file_again(file);
         }
         if changed {
-            self.give(project);
+            let file = self.look.file.clone();
+            if mode_of(&json(project, &file)) == self.mode {
+                self.give(project);
+            } else {
+                self.open(project);
+            }
             self.pose();
             self.frames = SETTLES;
         }
@@ -310,6 +325,7 @@ impl Preview {
         let project = editor.project.as_ref()?;
         self.follow(editor, project);
         self.set(project, look);
+        self.speak(editor);
         if self.tried {
             self.frames = self.frames.max(1);
         }
@@ -337,6 +353,11 @@ impl Preview {
         self.game.frame(seconds);
         let nodes = self.nodes();
         let ui = &self.game.ctx().ui;
+        let named = self.names.iter().filter_map(|name| {
+            let color = ui.theme_color(name)?;
+            Some((name.clone(), egui_color(color)))
+        });
+        self.colors = named.collect();
         let place = |rect: Option<ponko::camera::Rect>| {
             let rect = rect.unwrap_or_default();
             Rect::from_min_max(pos2(rect.min.x, rect.min.y), pos2(rect.max.x, rect.max.y))
@@ -360,11 +381,6 @@ impl Preview {
             Some(id) => renderer.update_egui_texture_from_wgpu_texture(&self.gpu.device, &view, filter, id),
             None => self.texture = Some(renderer.register_native_texture(&self.gpu.device, &view, filter)),
         }
-    }
-
-    /// Whether node `id` is seen, and not only there.
-    pub fn is_seen(&mut self, id: UiId) -> bool {
-        self.game.ctx().ui.is_shown(id)
     }
 
     // Trying it ---------------------------------------------------------
@@ -455,6 +471,16 @@ fn key_of(key: egui::Key) -> Option<Key> {
     })
 }
 
+/// The colours that every theme has.
+const WORDS: [&str; 9] = [
+    "panel", "control", "hover", "pressed", "disabled", "accent", "border", "text", "title",
+];
+
+fn egui_color(color: Color) -> Color32 {
+    let [r, g, b, a] = [color.r, color.g, color.b, color.a].map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+    Color32::from_rgba_unmultiplied(r, g, b, a)
+}
+
 fn color(color: Color32) -> Color {
     let [r, g, b, _] = color.to_array().map(|c| f32::from(c) / 255.0);
     Color::rgb(r, g, b)
@@ -475,6 +501,13 @@ pub fn json(project: &Project, name: &str) -> Value {
     let text = read(project, name);
     text.and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default()
+}
+
+/// How a game would open the menu: a box stands before what it stops.
+fn mode_of(json: &Value) -> Option<ScreenMode> {
+    let boxed = tree::kind(&json["root"]) == "panel";
+    let mode = if boxed { ScreenMode::Modal } else { ScreenMode::Modeless };
+    (!is_hud(json)).then_some(mode)
 }
 
 /// Whether a menu only shows things: it lies over the game, which goes on.
@@ -551,12 +584,19 @@ impl Values {
                 "part" => {
                     let Some(part) = node["file"].as_str() else { return };
                     // What it is given comes from the node, not from us.
-                    let set: Vec<String> = node["set"].as_object().into_iter().flatten().map(|(k, _)| k.clone()).collect();
+                    let set: Vec<String> = node["set"]
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .map(|(k, _)| k.clone())
+                        .collect();
                     let within = name.map_or_else(|| prefix.to_string(), |name| format!("{prefix}{name}/"));
                     more.push((file_from(file, part), within, set));
                 }
                 "list" => {
-                    let (Some(row), Some(name)) = (node["row"].as_str(), name) else { return };
+                    let (Some(row), Some(name)) = (node["row"].as_str(), name) else {
+                        return;
+                    };
                     let row = file_from(file, row);
                     let rows = rows(read, &row, &examples[name], extreme);
                     self.files.extend(files(read, &row, 0));
@@ -699,13 +739,15 @@ mod tests {
 
     fn files(name: &str) -> Value {
         match name {
-            "ui/shop.json" => json!({ "examples": { "coins": 60, "goods": [{ "title": "Rope" }, {}] }, "root": {
+            "ui/shop.json" => {
+                json!({ "format": "ponko-ui", "version": 1, "examples": { "coins": 60, "goods": [{ "title": "Rope" }, {}] }, "root": {
                 "kind": "column", "children": [
                     { "kind": "label", "text": "{coins} coins, {who}", "shown": "{open}" },
                     { "kind": "part", "file": "./price.json", "set": { "price": 3 } },
                     { "kind": "part", "file": "ui/price.json", "name": "best" },
-                    { "kind": "list", "name": "goods", "row": "./card.json" } ] } }),
-            "ui/price.json" => json!({ "examples": { "price": 9 },
+                    { "kind": "list", "name": "goods", "row": "./card.json" } ] } })
+            }
+            "ui/price.json" => json!({ "format": "ponko-ui", "version": 1, "examples": { "price": 9 },
                 "root": { "kind": "button", "action": "buy", "text": "{price}", "enabled": "{can}" } }),
             "ui/card.json" => json!({ "examples": { "title": "A thing", "n": 2 },
                 "root": { "kind": "label", "text": "{title} {n}" } }),
@@ -726,14 +768,21 @@ mod tests {
         assert_eq!(values.actions, ["buy", "best/buy"]);
         let goods = &values.lists["goods"];
         assert_eq!(goods.len(), 2);
-        assert_eq!((&goods[0]["title"], &goods[1]["title"]), (&json!("Rope"), &json!("A thing")));
+        assert_eq!(
+            (&goods[0]["title"], &goods[1]["title"]),
+            (&json!("Rope"), &json!("A thing"))
+        );
         assert_eq!(values.files.len(), 3);
     }
 
     #[test]
     fn a_screen_with_nothing_to_press_lies_over_the_game() {
-        assert!(is_hud(&json!({ "root": { "kind": "column", "children": [{ "kind": "label" }] } })));
-        assert!(!is_hud(&json!({ "root": { "kind": "column", "children": [{ "kind": "button" }] } })));
+        assert!(is_hud(
+            &json!({ "root": { "kind": "column", "children": [{ "kind": "label" }] } })
+        ));
+        assert!(!is_hud(
+            &json!({ "root": { "kind": "column", "children": [{ "kind": "button" }] } })
+        ));
         assert!(!is_hud(&json!({ "root": { "kind": "panel" } })));
     }
 }

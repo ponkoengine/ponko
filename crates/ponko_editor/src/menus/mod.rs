@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 pub use self::inspect::inspect;
 pub use self::outline::outline;
+pub use self::page::blank;
 use self::preview::Placed;
 use self::tree::{Flow, Path};
 use crate::editor::Editor;
@@ -47,6 +48,10 @@ pub struct State {
     pub picked: Vec<Path>,
     /// What the pointer is over, in the tree or in the picture.
     pub over: Option<Path>,
+    /// All that is where the menu of the right button was opened.
+    pub here: Vec<Path>,
+    /// The menu that this one is a part of, and was opened from.
+    pub from: Option<String>,
     /// Closed in the tree.
     pub closed: BTreeSet<Path>,
     pub renaming: Option<Path>,
@@ -63,6 +68,8 @@ pub struct State {
     /// Where everything is, as it was drawn last, and what is wrong.
     pub placed: Vec<Placed>,
     pub problems: Vec<String>,
+    /// The colours that the theme names.
+    pub colors: Vec<(String, eframe::egui::Color32)>,
     /// The game's window, in its points.
     pub window: Option<eframe::egui::Rect>,
 }
@@ -115,7 +122,10 @@ pub fn front(editor: &Editor) -> Option<String> {
 
 /// Menu `name` as it is now.
 pub fn json(editor: &mut Editor, name: &str) -> Value {
-    editor.sheet(name).map(|sheet| sheet.value().clone()).unwrap_or_default()
+    editor
+        .sheet(name)
+        .map(|sheet| sheet.value().clone())
+        .unwrap_or_default()
 }
 
 pub fn state<'e>(editor: &'e mut Editor, name: &str) -> &'e mut State {
@@ -133,7 +143,13 @@ pub fn change(
 ) -> bool {
     let Ok(sheet) = editor.sheet(name) else { return false };
     let mut json = sheet.value().clone();
+    let focus = json["focus"].as_str().map(str::to_string);
+    let focus = focus.filter(|focus| tree::names(&json).contains(focus));
     let Some(picked) = change(&mut json) else { return false };
+    // What had the first focus is gone: whatever is first has it.
+    if focus.is_some_and(|focus| json["focus"] == *focus && !tree::names(&json).contains(&focus)) {
+        json.as_object_mut().map(|json| json.remove("focus"));
+    }
     if json == *sheet.value() {
         return false;
     }
@@ -141,24 +157,6 @@ pub fn change(
     state(editor, name).picked = picked;
     editor.ctx.request_repaint();
     true
-}
-
-/// Sets a key (`text`, `layout.width`) of all picked nodes that `fits`.
-pub fn set(
-    editor: &mut Editor,
-    name: &str,
-    label: &str,
-    joins: Option<u64>,
-    key: &str,
-    value: Option<Value>,
-) -> bool {
-    let picked = state(editor, name).picked.clone();
-    change(editor, name, label, joins, |json| {
-        for path in &picked {
-            tree::set(json, path, key, value.clone());
-        }
-        Some(picked.clone())
-    })
 }
 
 /// Forgets what is picked and isn't there any more, as after an undo.
@@ -198,7 +196,10 @@ pub fn put(editor: &mut Editor, name: &str, load: &Load, parent: &[usize], at: u
             let label = format!("Move {}", all(paths));
             change(editor, name, &label, None, |json| {
                 // Pinned, it would stay where it is on the screen.
-                for path in paths.iter().filter(|path| path[..path.len().saturating_sub(1)] != *parent) {
+                for path in paths
+                    .iter()
+                    .filter(|path| path[..path.len().saturating_sub(1)] != *parent)
+                {
                     tree::set(json, path, "layout.pin", None);
                     tree::set(json, path, "layout.offset", None);
                 }
@@ -207,7 +208,10 @@ pub fn put(editor: &mut Editor, name: &str, load: &Load, parent: &[usize], at: u
         }
         Load::Copies(paths) => {
             let label = format!("Copy {}", all(paths));
-            let new: Vec<Value> = tree::tops(paths).iter().filter_map(|p| tree::node(&json, p).cloned()).collect();
+            let new: Vec<Value> = tree::tops(paths)
+                .iter()
+                .filter_map(|p| tree::node(&json, p).cloned())
+                .collect();
             change(editor, name, &label, None, |json| insert(json, new, parent, at))
         }
         Load::New(node) => {
@@ -402,17 +406,26 @@ fn select_all(editor: &mut Editor, name: &str) {
     let json = json(editor, name);
     let state = state(editor, name);
     // Everything beside what is picked.
-    let parent = state.primary().map_or_else(Path::new, |path| path[..path.len().saturating_sub(1)].to_vec());
+    let parent = state
+        .primary()
+        .map_or_else(Path::new, |path| path[..path.len().saturating_sub(1)].to_vec());
     let count = tree::node(&json, &parent).map_or(0, |node| tree::children(node).len());
     state.picked = (0..count).map(|i| [&parent[..], &[i]].concat()).collect();
 }
 
 /// Puts the picked into a box of their own: a row if they are side by side.
 pub fn group(editor: &mut Editor, name: &str, paths: &[Path], kind: Option<&str>) {
-    let rects: Vec<_> = paths.iter().filter_map(|p| Some(state(editor, name).placed(p)?.rect)).collect();
-    let beside = rects.windows(2).all(|two| two[0].y_range().intersects(two[1].y_range()));
+    let rects: Vec<_> = paths
+        .iter()
+        .filter_map(|p| Some(state(editor, name).placed(p)?.rect))
+        .collect();
+    let beside = rects
+        .windows(2)
+        .all(|two| two[0].y_range().intersects(two[1].y_range()));
     let json = json(editor, name);
-    let parent = paths.first().and_then(|p| tree::node(&json, &p[..p.len().saturating_sub(1)]));
+    let parent = paths
+        .first()
+        .and_then(|p| tree::node(&json, &p[..p.len().saturating_sub(1)]));
     let flow = parent.map(tree::flow);
     let kind = kind.unwrap_or(match (rects.len(), flow) {
         (0 | 1, Some(Flow::Row)) => "column",
@@ -433,7 +446,10 @@ pub fn ungroup(editor: &mut Editor, name: &str, paths: &[Path]) {
     change(editor, name, "Ungroup", None, |json| {
         let mut out = Vec::new();
         for path in paths.iter().rev() {
-            if !matches!(tree::kind(tree::node(json, path)?), "row" | "column" | "grid" | "panel" | "scroll") {
+            if !matches!(
+                tree::kind(tree::node(json, path)?),
+                "row" | "column" | "grid" | "panel" | "scroll"
+            ) {
                 continue;
             }
             out = tree::ungroup(json, path).unwrap_or(out);
@@ -445,19 +461,30 @@ pub fn ungroup(editor: &mut Editor, name: &str, paths: &[Path]) {
 /// Pins the picked where they are, or puts them back into the flow.
 pub fn flip_pin(editor: &mut Editor, name: &str) {
     let json = json(editor, name);
-    let paths: Vec<Path> = state(editor, name).picked.iter().filter(|p| !p.is_empty()).cloned().collect();
-    let pinned = paths.iter().any(|p| tree::node(&json, p).is_some_and(|n| tree::pin(n).is_some()));
+    let paths: Vec<Path> = state(editor, name)
+        .picked
+        .iter()
+        .filter(|p| !p.is_empty())
+        .cloned()
+        .collect();
+    let pinned = paths
+        .iter()
+        .any(|p| tree::node(&json, p).is_some_and(|n| tree::pin(n).is_some()));
     let mut places = Vec::new();
     for path in &paths {
         let state = state(editor, name);
         let (own, around) = (state.placed(path), state.placed(&path[..path.len() - 1]));
         if let (Some(own), Some(around)) = (own, around) {
-            places.push((path.clone(), canvas::pin_for(own.rect, around.room)));
+            let width = tree::node(&json, path).and_then(|node| {
+                let parent = tree::node(&json, &path[..path.len() - 1]);
+                kept_width(parent, node, own.rect)
+            });
+            places.push((path.clone(), canvas::pin_for(own.rect, around.room), width));
         }
     }
     let label = if pinned { "Put into the Flow" } else { "Pin" };
     change(editor, name, label, None, |json| {
-        for (path, (pin, offset)) in &places {
+        for (path, (pin, offset), width) in &places {
             let (pin, offset) = if pinned {
                 (None, None)
             } else {
@@ -465,9 +492,23 @@ pub fn flip_pin(editor: &mut Editor, name: &str) {
             };
             tree::set(json, path, "layout.pin", pin);
             tree::set(json, path, "layout.offset", offset);
+            if let Some((key, width)) = width.clone().filter(|_| !pinned) {
+                tree::set(json, path, key, width);
+            }
         }
         Some(paths)
     });
+}
+
+/// What was as wide as its column would shrink once it is pinned: it keeps
+/// its width as a number.
+fn kept_width(parent: Option<&Value>, node: &Value, own: eframe::egui::Rect) -> Option<(&'static str, Option<Value>)> {
+    let parent = parent.filter(|parent| tree::flow(parent) != Flow::Row)?;
+    let align = node["layout"]["align_self"]
+        .as_str()
+        .or_else(|| parent["layout"]["align"].as_str());
+    let wide = align.is_none_or(|align| align == "stretch") && !kinds::is_words(tree::kind(node));
+    (wide && node["layout"]["width"].is_null()).then(|| ("layout.width", Some(tree::number(own.width().round()))))
 }
 
 /// Makes a file of its own of what is picked and puts that in its place.
@@ -476,7 +517,9 @@ fn make_part(editor: &mut Editor, name: &str) {
     let Some(path) = state(editor, name).primary().cloned().filter(|p| !p.is_empty()) else {
         return;
     };
-    let Some(node) = tree::node(&json, &path).cloned() else { return };
+    let Some(node) = tree::node(&json, &path).cloned() else {
+        return;
+    };
     let title = match tree::name_of_text(&tree::title(&node)) {
         name if name.is_empty() => tree::kind(&node).to_string(),
         name => name,
@@ -523,12 +566,17 @@ fn make_part(editor: &mut Editor, name: &str) {
         tree::remove(json, &path)?;
         tree::insert(json, &at, place, outer).map(|path| vec![path])
     });
-    editor.toast(Weight::Info, format!("{file} is a part now: a change in it shows wherever it is used"));
+    editor.toast(
+        Weight::Info,
+        format!("{file} is a part now: a change in it shows wherever it is used"),
+    );
 }
 
 /// Names that code uses, as [`ponko::ui::UiFileNames`] has them.
 pub fn names(json: &Value) -> ponko::ui::UiFileNames {
-    UiFile::parse(&json.to_string()).map(|file| file.names()).unwrap_or_default()
+    UiFile::parse(&json.to_string())
+        .map(|file| file.names())
+        .unwrap_or_default()
 }
 
 /// Writes what text the node at `path` has: into the menu, or into the file
@@ -543,7 +591,10 @@ pub fn write_text(editor: &mut Editor, name: &str, path: &[usize], text: &str, j
             Some(own) => is_name_of(own, &was),
             None => key == "name" && kind == "button" && before["action"].is_null(),
         };
-        let (named, acts) = (follows("name"), follows("action") || (kind == "button" && before["action"].is_null()));
+        let (named, acts) = (
+            follows("name"),
+            follows("action") || (kind == "button" && before["action"].is_null()),
+        );
         let closes = before["closes_screen"] == true;
         tree::set(json, path, "text", Some(text.into()));
         // A new button is called what it says; an old one keeps its name,
@@ -598,7 +649,11 @@ pub fn context_menu(ui: &mut eframe::egui::Ui, editor: &mut Editor, name: &str) 
     ui.spacing_mut().item_spacing.y = 0.0;
     let json = json(editor, name);
     let picked = state(editor, name).picked.clone();
-    let node = picked.last().and_then(|p| tree::node(&json, p)).cloned().unwrap_or_default();
+    let node = picked
+        .last()
+        .and_then(|p| tree::node(&json, p))
+        .cloned()
+        .unwrap_or_default();
     let inner = picked.iter().any(|p| !p.is_empty());
     let key = |modifiers, key| Some(KeyboardShortcut::new(modifiers, key));
     let mut line = |ui: &mut eframe::egui::Ui, icon, text: &str, keys: Option<KeyboardShortcut>, on, id| {
@@ -607,24 +662,90 @@ pub fn context_menu(ui: &mut eframe::egui::Ui, editor: &mut Editor, name: &str) 
             ui.close();
         }
     };
-    line(ui, icons::PLUS, "Add\u{2026}", key(Modifiers::NONE, Key::A), true, "entity.add");
+    line(
+        ui,
+        icons::PLUS,
+        "Add\u{2026}",
+        key(Modifiers::NONE, Key::A),
+        true,
+        "entity.add",
+    );
     ui.separator();
     let plain = Modifiers::COMMAND;
     line(ui, icons::SCISSORS, "Cut", key(plain, Key::X), inner, "edit.cut");
     line(ui, icons::COPY, "Copy", key(plain, Key::C), inner, "edit.copy");
     line(ui, icons::CLIPBOARD, "Paste", key(plain, Key::V), true, "edit.paste");
-    line(ui, icons::COPY_SIMPLE, "Duplicate", key(plain, Key::D), inner, "edit.duplicate");
-    line(ui, icons::PENCIL_SIMPLE, "Rename", key(Modifiers::NONE, Key::F2), true, "entity.rename");
+    line(
+        ui,
+        icons::COPY_SIMPLE,
+        "Duplicate",
+        key(plain, Key::D),
+        inner,
+        "edit.duplicate",
+    );
+    line(
+        ui,
+        icons::PENCIL_SIMPLE,
+        "Rename",
+        key(Modifiers::NONE, Key::F2),
+        true,
+        "entity.rename",
+    );
     ui.separator();
-    line(ui, icons::STACK, "Put into a Box Together", key(plain, Key::G), inner, "entity.group");
+    line(
+        ui,
+        icons::STACK,
+        "Put into a Box Together",
+        key(plain, Key::G),
+        inner,
+        "entity.group",
+    );
     let holds = kinds::holds(tree::kind(&node)) && !tree::children(&node).is_empty();
-    line(ui, icons::SQUARES_FOUR, "Take the Box Away", key(COMMAND_SHIFT, Key::G), inner && holds, "entity.ungroup");
+    line(
+        ui,
+        icons::SQUARES_FOUR,
+        "Take the Box Away",
+        key(COMMAND_SHIFT, Key::G),
+        inner && holds,
+        "entity.ungroup",
+    );
     let pinned = tree::pin(&node).is_some();
     let text = if pinned { "Put into the Flow" } else { "Pin Where It Is" };
-    line(ui, icons::PUSH_PIN, text, key(Modifiers::NONE, Key::P), inner, "prefab.edit");
+    line(
+        ui,
+        icons::PUSH_PIN,
+        text,
+        key(Modifiers::NONE, Key::P),
+        inner,
+        "prefab.edit",
+    );
     line(ui, icons::PUZZLE_PIECE, "Make a Part", None, inner, "prefab.make");
     ui.separator();
-    line(ui, icons::TRASH, "Delete", key(Modifiers::NONE, Key::Delete), inner, "edit.delete");
+    line(
+        ui,
+        icons::TRASH,
+        "Delete",
+        key(Modifiers::NONE, Key::Delete),
+        inner,
+        "edit.delete",
+    );
+    // What lies in front of something else is no obstacle here.
+    let here = state(editor, name).here.clone();
+    if here.len() > 1 {
+        ui.separator();
+        for path in here {
+            let Some(node) = tree::node(&json, &path) else { continue };
+            let icon = if picked.contains(&path) {
+                icons::CHECK
+            } else {
+                kinds::icon(tree::kind(node))
+            };
+            if menu_item(ui, icon, &tree::title(node), None, true).clicked() {
+                state(editor, name).pick(path);
+                ui.close();
+            }
+        }
+    }
 }
 
 #[cfg(test)]
