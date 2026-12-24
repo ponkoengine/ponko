@@ -482,6 +482,9 @@ impl KindAccess for RawInterpolated {
             }
         }
     }
+    fn is_interpolated(&self) -> bool {
+        true
+    }
     fn unbuffer(&self, world: &mut World, e: Entity) {
         let id = self.raw.id;
         let empty = match world.get_mut::<RawNetBuffers>(e) {

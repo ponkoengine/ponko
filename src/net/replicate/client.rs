@@ -169,6 +169,8 @@ pub(crate) struct Client {
     unborn: BTreeMap<u32, u64>,
     /// Ids whose entity is a prefab the engine has yet to spawn.
     awaiting: Vec<u32>,
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    pub(super) near: super::near::Near,
     writer: BitWriter,
 }
 
@@ -665,6 +667,28 @@ impl Client {
             for (k, kind) in kinds.iter().enumerate() {
                 let bit = 1u64 << k;
                 let value = &words[kind.offset..kind.offset + kind.words()];
+                #[cfg(any(feature = "physics", feature = "physics3d"))]
+                if !mine {
+                    let record = super::near::Record {
+                        present: p.present,
+                        words,
+                    };
+                    if self.near.keeps(e, k, kind, &record, (tick, input_ack)) {
+                        if p.present & bit != 0 {
+                            kind.access.buffer(world, e, remote_time, value);
+                        }
+                        continue;
+                    }
+                }
+                #[cfg(any(feature = "physics", feature = "physics3d"))]
+                if mine
+                    && p.present & bit != 0
+                    && slot.entity.is_some()
+                    && predicted & p.present != 0
+                    && self.near.steers(world, e, kind)
+                {
+                    continue; // the game puts it where it predicted it
+                }
                 if p.present & bit == 0 {
                     if slot.present & bit != 0 {
                         kind.access.remove(world, e);
@@ -814,14 +838,55 @@ impl Client {
         }
     }
 
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    /// Before the systems of a tick: what the characters at `mine` can touch
+    /// is simulated here.
+    pub(super) fn reach(&mut self, world: &mut World, reaches: &[super::near::Reach], mine: &[glam::Vec3], dt: f32) {
+        let hz = if self.hz > 0.0 { self.hz } else { 60.0 };
+        let heard = self.input_ack.map(|ack| super::near::Heard {
+            ack,
+            tick: self.server_tick,
+            hz,
+            dt,
+        });
+        self.near.begin(world, reaches, mine, heard, dt);
+    }
+
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    /// After the systems of a tick, before its input `seq` is made.
+    pub(super) fn touched(
+        &mut self,
+        world: &mut World,
+        reaches: (&[super::near::Reach], &[glam::Vec3]),
+        kinds: &[Kind],
+        stride: usize,
+        seq: u16,
+        time: (f64, f32),
+    ) {
+        let mut near = std::mem::take(&mut self.near);
+        let news = (seq, self.input_ack, self.server_tick);
+        near.end(world, reaches, kinds, news, time, |id| {
+            let row = self.row(id.0)?;
+            let slot = &self.slots[row];
+            let from = (row * HISTORY + self.baseline(row, slot.seq?)?) * stride;
+            Some(super::near::Record {
+                present: slot.present,
+                words: &self.hist_words[from..from + stride],
+            })
+        });
+        self.near = near;
+    }
+
     /// Shows interpolated kinds as they were a little before `local_now`.
-    pub(crate) fn sample(&self, world: &mut World, kinds: &[Kind], local_now: f64) {
+    pub(crate) fn sample(&mut self, world: &mut World, kinds: &[Kind], local_now: f64) {
         let Some(remote_now) = self.clock.to_remote(local_now) else {
             return;
         };
         for kind in kinds {
             kind.access.sample(world, remote_now);
         }
+        #[cfg(any(feature = "physics", feature = "physics3d"))]
+        self.near.fade(world, local_now);
     }
 }
 
