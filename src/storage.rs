@@ -1047,6 +1047,23 @@ impl crate::ctx::Ctx {
         Ok(())
     }
 
+    /// The world as a save has it, for a problem report.
+    pub(crate) fn world_now(&mut self) -> Result<serde_json::Value, Error> {
+        self.note_beside_world();
+        self.with_levels_noted(|ctx| {
+            let mut save = crate::reflect::WorldReflect::save(&ctx.world)?;
+            ctx.storage.beside.clone().put(&mut save);
+            Ok(save)
+        })
+    }
+
+    /// The game goes on where [`world_now`](Self::world_now) was made.
+    pub(crate) fn go_to(&mut self, save: &serde_json::Value) -> Result<(), Error> {
+        self.go_on_from(save)?;
+        self.resume_clock(save);
+        Ok(())
+    }
+
     /// The simulation clock goes on from `save`'s tick. Saves from before
     /// they had one leave it alone.
     fn resume_clock(&mut self, save: &serde_json::Value) {

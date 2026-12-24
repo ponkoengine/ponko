@@ -143,6 +143,7 @@
 - [A complete game, packaged](packaging.md)
   - [Shipping on Steam](steam.md)
 - [Crash reports](crash-reports.md)
+- [Problem reports](problem-reports.md)
 - [Web builds: games in the browser](web.md)
   - [Threads on the web](web-threads.md)
 - [iOS: games on iPhone and iPad](ios.md)

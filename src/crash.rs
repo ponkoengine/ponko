@@ -116,6 +116,11 @@ impl From<bool> for CrashReports {
 }
 
 impl CrashReports {
+    /// The version the game gave ([`game_version`](Self::game_version)).
+    pub(crate) fn version(&self) -> Option<&str> {
+        self.game_version.as_deref()
+    }
+
     /// Reports on, in every build and also in headless runs (a dedicated
     /// server's crashes, a test).
     ///
@@ -962,7 +967,30 @@ pub(crate) fn note_frame(ctx: &mut Ctx) {
     let Some(vsync) = ctx.crash.as_ref().map(|running| running.vsync) else {
         return;
     };
-    let settings = Settings {
+    let settings = settings(ctx, vsync);
+    let Some(running) = ctx.crash.as_mut() else {
+        return;
+    };
+    // Never wait on the frame: a report being written holds it a moment.
+    if let Ok(mut snapshot) = running.shared.snapshot.try_lock() {
+        snapshot.settings = settings;
+    }
+    // The native crash's fixed part only changes with the settings (no
+    // allocation in a frame that changed nothing).
+    if running.native.is_some() && running.native_settings != settings {
+        running.native_settings = settings;
+        prepare_native(running);
+    }
+    // A library loaded since (a driver, a plugin): its frames need its range.
+    if running.native.is_some() && running.modules_checked.elapsed().as_secs() >= 2 {
+        running.modules_checked = Instant::now();
+        native::refresh_modules(false);
+    }
+}
+
+/// The graphics settings now.
+fn settings(ctx: &Ctx, vsync: bool) -> Settings {
+    Settings {
         framed: true,
         window: ctx.window_size(),
         scale: ctx.gfx.scale_factor,
@@ -988,24 +1016,26 @@ pub(crate) fn note_frame(ctx: &mut Ctx) {
                 autotune: s.autotune.policy.is_some(),
             }
         }),
-    };
-    let Some(running) = ctx.crash.as_mut() else {
-        return;
-    };
-    // Never wait on the frame: a report being written holds it a moment.
-    if let Ok(mut snapshot) = running.shared.snapshot.try_lock() {
-        snapshot.settings = settings;
     }
-    // The native crash's fixed part only changes with the settings (no
-    // allocation in a frame that changed nothing).
-    if running.native.is_some() && running.native_settings != settings {
-        running.native_settings = settings;
-        prepare_native(running);
-    }
-    // A library loaded since (a driver, a plugin): its frames need its range.
-    if running.native.is_some() && running.modules_checked.elapsed().as_secs() >= 2 {
-        running.modules_checked = Instant::now();
-        native::refresh_modules(false);
+}
+
+/// What a report says about the machine and the game's settings.
+pub(crate) struct Facts {
+    pub(crate) os: String,
+    pub(crate) gpu: Option<GpuAdapter>,
+    pub(crate) settings: Vec<(String, String)>,
+}
+
+pub(crate) fn facts(ctx: &Ctx) -> Facts {
+    let gpu = ctx.gfx.renderer.as_ref().map(|r| r.capabilities().adapter.clone());
+    Facts {
+        os: os::describe(),
+        settings: if gpu.is_some() {
+            settings(ctx, ctx.gfx.vsync).lines()
+        } else {
+            Settings::default().lines()
+        },
+        gpu,
     }
 }
 
@@ -1167,7 +1197,7 @@ fn from_the_panic(backtrace: &str) -> String {
 }
 
 /// `secs` since 1970 as `YYYY-MM-DD<sep>hh<tsep>mm<tsep>ss` (UTC).
-fn utc(secs: u64, sep: char, tsep: char) -> String {
+pub(crate) fn utc(secs: u64, sep: char, tsep: char) -> String {
     let days = (secs / 86_400) as i64;
     let rest = secs % 86_400;
     let (year, month, day) = civil_from_days(days);
@@ -1200,13 +1230,13 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
 /// `~`, and any other user's home folder (`/Users/<name>`, `/home/<name>`,
 /// `C:\Users\<name>`, from a library's paths in a backtrace) `~` too.
 #[derive(Clone, Default)]
-struct PathScrubber {
+pub(crate) struct PathScrubber {
     /// Folder prefixes and what they become, longest first.
     folders: Vec<(String, &'static str)>,
 }
 
 impl PathScrubber {
-    fn for_game(data: Option<&Path>) -> Self {
+    pub(crate) fn for_game(data: Option<&Path>) -> Self {
         let mut folders = Vec::new();
         if let Some(data) = data {
             folders.push((data.to_path_buf(), "<data>"));
@@ -1242,7 +1272,7 @@ impl PathScrubber {
         Self { folders }
     }
 
-    fn scrub(&self, text: &str) -> String {
+    pub(crate) fn scrub(&self, text: &str) -> String {
         let mut text = text.to_string();
         for (folder, label) in &self.folders {
             if text.contains(folder.as_str()) {
