@@ -8,12 +8,12 @@ use std::io::Read as _;
 use glam::{IVec2, UVec2, Vec2};
 use serde_json::{Map, Value, json};
 
-use super::TileMap;
 use super::level::{
     Layer, LayerKind, Level, LevelObject, MAX_LAYER_CELLS, MAX_TILESETS, ObjectShape, PlacedTile, Properties, Reader,
     TileInfo, TileLayer, Tileset, decode_error, flag, num, num_or, parse_color, resolve, text,
 };
 use super::xml::{self, Element};
+use super::{TileMap, TileOrder};
 use crate::color::Color;
 use crate::error::{Error, ErrorKind};
 
@@ -507,15 +507,20 @@ pub(crate) fn gids(layer: &Value, data: &Value, path: &str) -> Result<Vec<u32>, 
     }
 }
 
-/// Inherited from groups: offset, parallax, opacity, tint, visibility.
-#[derive(Clone, Copy)]
+/// Inherited from groups: offset, parallax, opacity, tint, visibility and
+/// what says how it collides.
+#[derive(Clone)]
 struct Inherited {
     offset: Vec2,
     parallax: Vec2,
     opacity: f32,
     tint: Color,
     visible: bool,
+    collides: Properties,
 }
+
+/// The properties of a layer that its group may set for it.
+const COLLIDES: [&str; 4] = ["solid", "collides", "one_way", "collision_layer"];
 
 struct MapReader<'r, 'a> {
     path: String,
@@ -526,8 +531,12 @@ struct MapReader<'r, 'a> {
 }
 
 impl MapReader<'_, '_> {
-    fn layers(&mut self, list: &[Value], parent: Inherited) -> Result<(), Error> {
+    fn layers(&mut self, list: &[Value], parent: &Inherited) -> Result<(), Error> {
         for l in list {
+            let mut properties = props_of(l);
+            for (name, value) in &parent.collides.0 {
+                properties.0.entry(name.clone()).or_insert_with(|| value.clone());
+            }
             let tint = l
                 .get("tintcolor")
                 .and_then(Value::as_str)
@@ -545,13 +554,19 @@ impl MapReader<'_, '_> {
                     parent.tint.a * tint.a,
                 ),
                 visible: parent.visible && flag(l, "visible", true),
+                collides: Properties(
+                    COLLIDES
+                        .into_iter()
+                        .filter_map(|name| Some((name.to_string(), properties.0.get(name)?.clone())))
+                        .collect(),
+                ),
             };
             let name = text(l, "name").to_string();
             let mut offset = here.offset;
             let kind = match text(l, "type") {
                 "group" => {
                     let sub = l.get("layers").and_then(Value::as_array).cloned().unwrap_or_default();
-                    self.layers(&sub, here)?;
+                    self.layers(&sub, &here)?;
                     continue;
                 }
                 "tilelayer" => {
@@ -586,7 +601,7 @@ impl MapReader<'_, '_> {
                 opacity: here.opacity,
                 tint: here.tint,
                 visible: here.visible,
-                properties: props_of(l),
+                properties,
                 kind,
             });
         }
@@ -665,6 +680,7 @@ impl MapReader<'_, '_> {
                     tileset,
                     id,
                     flip,
+                    offset: IVec2::ZERO,
                 });
             }
         }
@@ -868,12 +884,13 @@ fn read_map(map: &Value, path: &str, reader: &mut Reader) -> Result<Level, Error
     let list = map.get("layers").and_then(Value::as_array).cloned().unwrap_or_default();
     r.layers(
         &list,
-        Inherited {
+        &Inherited {
             offset: Vec2::ZERO,
             parallax: Vec2::ONE,
             opacity: 1.0,
             tint: Color::WHITE,
             visible: true,
+            collides: Properties::default(),
         },
     )?;
     let (layers, tilesets) = (r.layers, r.sets.tilesets);
@@ -889,6 +906,12 @@ fn read_map(map: &Value, path: &str, reader: &mut Reader) -> Result<Level, Error
             num_or(map, "parallaxoriginx", 0.0) as f32,
             num_or(map, "parallaxoriginy", 0.0) as f32,
         ),
+        tile_order: match text(map, "renderorder") {
+            "right-up" => TileOrder::RightUp,
+            "left-down" => TileOrder::LeftDown,
+            "left-up" => TileOrder::LeftUp,
+            _ => TileOrder::RightDown,
+        },
         properties: props_of(map),
         tilesets,
         layers,
