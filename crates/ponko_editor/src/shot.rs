@@ -8,6 +8,8 @@
 //! for none),
 //! `click:800,300`, `double:800,300`, `right:800,300`, `move:800,300`,
 //! `scroll:0,-300`, `drag:10,10>200,90` (or `press` and `release` to stay in the middle),
+//! `camera:0.5,-0.8,45` (yaw, pitch and distance, in radians and metres; a
+//! negative pitch looks down; in 2D the zoom),
 //! `wait` (until everything is loaded), `sleep:1.5`, `until:playing`,
 //! `until:shown` (the game, in here), `until:building`, `until:idle`,
 //! `preview:props/barrel.glb`, `hover:/tmp/a.png,/tmp/b.ogg@800,300` (files

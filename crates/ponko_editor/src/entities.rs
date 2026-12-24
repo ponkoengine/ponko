@@ -114,6 +114,7 @@ pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>)
     let parts = (preset.components)();
     let (map, path) = (parts.get("TileMapFile").is_some(), parts.get("Path").is_some());
     let blocks = parts.get(crate::blocks::NAME).is_some();
+    let sea = parts.pointer("/Water/desc/follow_camera") == Some(&json!(true));
     if path && place.is_none() {
         // The first click says where it starts.
         level.selection.clear();
@@ -124,7 +125,8 @@ pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>)
     let place = place.filter(|_| !map).unwrap_or_else(|| level_view::middle(level));
     let place = match (map, blocks) {
         (true, _) => Place::Flat(Vec2::ZERO),
-        (_, true) => Place::Solid(Vec3::ZERO),
+        (_, true) => on_cells(place),
+        _ if sea => Place::Solid(Vec3::ZERO),
         _ => place,
     };
     let steps = level.doc.steps();
@@ -145,6 +147,23 @@ pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>)
         return;
     }
     editor.renaming = Some(Item::Entity(id));
+}
+
+/// `place` for a map of blocks: its cells begin where those of others do, and
+/// its lowest level is on the ground.
+fn on_cells(place: Place) -> Place {
+    let cell = ponko::blocks::BlockMap::default().cell_size();
+    match place {
+        Place::Solid(at) => {
+            let whole = |v: f32, cell: f32| (v / cell).round() * cell;
+            Place::Solid(Vec3::new(
+                whole(at.x, cell.x),
+                (at.y * 10.0).ceil() / 10.0,
+                whole(at.z, cell.z),
+            ))
+        }
+        flat @ Place::Flat(_) => flat,
+    }
 }
 
 /// Adds what `file` is, such as an instance of a prefab, to the level in front.

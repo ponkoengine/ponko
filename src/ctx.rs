@@ -538,6 +538,8 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::three::held_item::HeldLayers>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::TerrainFile>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::ScatterFile>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::three::Grass>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::three::PushesGrass>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::blocks::BlockMap>(&mut world);
             crate::reflect::WorldReflect::reflect_resource::<crate::roads::RoadNetwork>(&mut world);
         }

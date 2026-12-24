@@ -230,6 +230,24 @@ impl Sort {
         rules
     }
 
+    /// How much larger pieces have to be that are models `tall` high, so that
+    /// they are as high as such things are: many kits have trees of a metre,
+    /// some have them in centimetres. 1 for those that could be meant so.
+    fn grown(self, tall: f32) -> f32 {
+        let (usual, [least, most]) = match self {
+            Self::Trees => (6.0, [2.0, 40.0]),
+            Self::Rocks => (1.0, [0.3, 10.0]),
+            Self::Plants => (0.5, [0.1, 3.0]),
+        };
+        if !(tall > 0.0 && tall.is_finite()) || (least..=most).contains(&tall) {
+            return 1.0;
+        }
+        let times = usual / tall;
+        // A number somebody could have typed.
+        let digit = 10.0f32.powf(times.log10().floor());
+        (times / digit).round() * digit
+    }
+
     fn stem(self) -> &'static str {
         match self {
             Self::Trees => "forest",
@@ -247,8 +265,16 @@ impl Sort {
 pub fn begin(editor: &mut Editor, sort: Sort, rules: ScatterRules, pieces: &[String]) -> Result<(), String> {
     let mut map = ScatterMap::new(pieces.iter().map(ScatterItem::new));
     map.rules = rules;
+    // A prefab is as large as somebody wanted it.
+    let models = pieces.iter().filter(|name| !name.ends_with(".json"));
+    let stage = editor.level_mut().and_then(crate::level::Level::stage_mut);
+    if let Some(stage) = stage {
+        let tall = models.filter_map(|name| stage.height_of(name)).fold(0.0, f32::max);
+        let grown = sort.grown(tall);
+        map.rules.scale = map.rules.scale.map(|scale| scale * grown);
+    }
     let project = editor.project.as_mut().ok_or("There is no project open")?;
-    let name = project.free_name("", sort.stem(), ".json");
+    let name = project.free_name("scatter", sort.stem(), ".json");
     for (file, bytes) in map.files(&name) {
         settings::write_bytes(&project.file(&file), &bytes).map_err(|e| format!("{file}: {e}"))?;
     }
@@ -282,6 +308,15 @@ mod tests {
 
     use super::stroke::{Brush, Stroke};
     use super::*;
+
+    #[test]
+    fn small_and_huge_models_get_the_size_of_what_they_are() {
+        assert_eq!(Sort::Trees.grown(1.2), 5.0);
+        assert_eq!(Sort::Trees.grown(600.0), 0.01);
+        assert_eq!(Sort::Trees.grown(7.5), 1.0);
+        assert_eq!(Sort::Rocks.grown(0.15), 7.0);
+        assert_eq!(Sort::Plants.grown(0.0), 1.0);
+    }
 
     #[test]
     fn strokes_go_back_one_by_one_and_pieces_put_by_hand_outlive_a_rule() {

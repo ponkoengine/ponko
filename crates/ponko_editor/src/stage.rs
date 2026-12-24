@@ -1766,6 +1766,13 @@ impl Stage {
         Some(if name.is_empty() { json!(at) } else { json!(name) })
     }
 
+    /// How high model `name` is, reading it if nothing shows it yet.
+    pub fn height_of(&mut self, name: &str) -> Option<f32> {
+        let data = self.game.ctx().gfx.try_load_mesh_data(name).ok()?;
+        let shape = Shape::new(&data)?;
+        Some(shape.max.y - shape.min.y)
+    }
+
     /// The shape of mesh `name`, once that is loaded.
     fn shape(&mut self, name: &str) -> Option<Arc<Shape>> {
         let built_in = name.starts_with("shape:");

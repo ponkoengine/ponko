@@ -536,6 +536,11 @@ impl Level {
         placing::entity(stage, &self.camera, project, name, at)
     }
 
+    /// The stage, if the level was drawn already.
+    pub fn stage_mut(&mut self) -> Option<&mut Stage> {
+        self.stage.as_mut()
+    }
+
     pub fn stage_now(&self) -> Option<&Stage> {
         self.stage.as_ref()
     }
