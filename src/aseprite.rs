@@ -211,6 +211,7 @@ impl Graphics {
     /// An asset error if the source or export is missing, malformed,
     /// unsupported, or too large for the atlas.
     pub fn try_load_aseprite(&mut self, path: &str, split_layers: bool) -> Result<Aseprite, Error> {
+        let _loading = crate::slow_frames::loading("load_aseprite", path);
         let key = (path.to_owned(), split_layers);
         if let Some(asset) = self.aseprite.get(&key) {
             return Ok(asset.clone());
