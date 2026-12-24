@@ -894,6 +894,7 @@ mod tests {
                 last: None,
                 gain: 0.0,
                 pan: 0.0,
+                muffle: Muffle::default(),
             });
             state.insert(i as u32);
         }
