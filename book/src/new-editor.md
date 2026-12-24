@@ -263,6 +263,52 @@ name for a range of z: hide or lock all in it with the eye and the padlock,
 and click it to have new things go there. The names are kept in
 [`project.json`](project.md), for all levels.
 
+## Painting tiles
+
+**Add > Tilemap** asks for a picture with tiles, and you paint right away.
+The size of the tiles is seen in the picture; if it is wrong, change it with
+the scissors above the tiles. Dropping a picture onto the empty **Tiles**
+panel does the same. Select a map later and press **Tab**, or double click it;
+**Esc** ends painting.
+
+![Painting a level](images/new-editor-tiles.jpg)
+
+| Key | |
+|---|---|
+| **B** **R** **L** **F** **E** | brush, rectangle, line, fill, eraser |
+| **S** | select cells: drag what is selected, with **Alt** a copy of it; copy, cut and paste also into other layers and maps; **W** takes equal tiles that touch |
+| right click | picks the tile under the pointer, a drag picks several as a stamp |
+| **Shift** click | a line from the last tile |
+| **Ctrl+Shift** drag | a rectangle, with any tool |
+| **X** **Y** **Z** | flip and turn |
+| **D** | paints any of the chosen tiles, by chance |
+| **Ctrl+1** to **9** | keep what you paint with, **1** to **9** take it again |
+| **Alt** wheel | the next layer; **H** shows the others as clear as this one |
+
+(**Cmd** instead of **Ctrl** on a Mac.) From press to release is one step for
+**Undo**.
+
+A new map has no edge: it grows where you paint. If a map should have one,
+set it in the menu above the layers. A fill that nothing stops ends at what is
+painted and what you see.
+
+Select tiles in the panel to say what they are: **Solid**, **One-Way** (to
+jump through from below), a slope or a shape you draw, how often chance takes
+them, an animation, a class and properties for your code. It holds for every
+such tile in every map, and in a running game at once, as does what you paint
+([lockstep](lockstep.md) games aside).
+
+When a picture gets more rows, its new tiles are taken in and what is painted
+stays. In the menu for the steps of moving, **As Large as a Tile** has things
+move from tile to tile; hold **V** to put a corner on the corner of a tile.
+
+Maps are files of [Tiled](https://www.mapeditor.org), `.tmj` and `.tsj`, and
+can be changed there too. What the editor doesn't know in them stays as it
+is. A map in Tiled's older `.tmx` can be shown, and painted after a click on
+**Make a Copy to Paint**. LDtk maps are shown and changed in LDtk.
+[Levels from Tiled and LDtk](tiles.md#levels-from-tiled-and-ldtk) says what
+the engine makes of a map.
+
 ## Light and sky
 
 With nothing selected, the inspector shows the level itself. In 3D, pick a
@@ -320,6 +366,37 @@ may be the word of another engine, such as "vertical sync" or "main scene".
   ranges: [Settings of your own](project.md#settings-of-your-own).
 - If the game's code sets one of them, the page says to what: code has the last
   word.
+
+## Controls
+
+**File > Controls…** shows what the player can do and what is pressed for it.
+It is written to `assets/input.json`, which the project settings name; code
+asks for the [actions](actions.md) by name.
+
+- **+ Action** asks for a name, such as "jump", and then listens: press the
+  key, a button of a controller, or in the box a mouse button or the wheel.
+  Press more to bind them all, and Esc to end. An action that goes two ways or
+  all ways asks for each of them, or takes a stick.
+- **Usual Sets** has what many games need, for the keyboard, a controller and
+  fingers at once.
+- **Try it on the page:** everything you hold lights up beside its action, and
+  a stick shows where it is and how large its dead zone is. The game needn't
+  run; one that does takes on each change at once.
+- The **…** of a key has it held for a while, pressed twice or together with
+  another. The numbers beside a stick, the mouse and the wheel are the dead
+  zone and the sensitivity.
+- Without a controller at hand, **Controller** shows a picture of one to choose
+  a button from. Escape is in the list of **Keyboard**.
+- A key that does two things in one group is marked at both. In different
+  groups, such as "On foot" and "Menu", it is fine.
+- Names that the code asks for and the file doesn't have are listed with their
+  line, and an action that no line of the code names has a mark. That is a
+  guess from the text of the code. After you rename an action, the page shows
+  the lines with its old name.
+- **… > Copy the Names as Code** gives a constant for each action.
+
+Keys are bound by their place and shown as they are printed on your keyboard:
+W A S D is Z Q S D on a French one.
 
 ## Looking into the running game
 

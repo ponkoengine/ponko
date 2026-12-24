@@ -1,0 +1,6 @@
+{
+  "bindings": {
+    "pause": { "Button": [{ "Key": "Space" }, { "Gamepad": { "pad": "any", "button": "Start" } }] },
+    "quit": { "Button": [{ "Key": "Escape" }] }
+  }
+}

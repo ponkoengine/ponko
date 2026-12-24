@@ -36,9 +36,9 @@ Several sources go in a tuple (C++: in braces):
 
 | Method | What a source is |
 | --- | --- |
-| `button` | a `Key`, `MouseButton`, `GamepadButton` or `Gesture` |
-| `axis` | `[negative, positive]` keys or gamepad buttons, or a `GamepadAxis` |
-| `axis2` | `[left, right, up, down]` keys or gamepad buttons, or a `GamepadStick` |
+| `button` | a `Key`, `MouseButton`, `GamepadButton`, `Gesture` or a step of the wheel, `WheelDirection` |
+| `axis` | `[negative, positive]` keys or gamepad buttons, a `GamepadAxis`, or `AxisBinding::Wheel` |
+| `axis2` | `[left, right, up, down]` keys or gamepad buttons, a `GamepadStick`, or `Axis2Binding::Mouse` |
 | `move2d` | nothing to give: WASD, the arrow keys, the left stick and the d-pad |
 
 A gamepad source reads whichever controller the player uses, with a dead zone
@@ -54,6 +54,69 @@ map.axis2("aim", (aim, [Key::J, Key::L, Key::I, Key::K]));
 
 To bind one action without a map, `ctx.input.set_action("jump",
 Action::button(Key::Space))`; `Action::axis`, `axis2` and `move2d` go with it.
+
+### Actions in a file
+
+The editor has [a page for the controls](new-editor.md#controls) that writes
+them to a file, `assets/input.json`. A game that starts with
+[`Game::from_project`](project.md) loads the one that `"input"` in
+`project.json` names before its setup; any other game calls
+`ctx.load_actions("input.json")`. While the game runs in a debug build, a
+change of the file counts at once. What the code binds after the file was
+loaded, and what the player changed, stays on top.
+
+### The wheel and the mouse
+
+A step of the wheel is a button that is down for one frame. As an axis, the
+wheel gives the steps of this frame, up and right being more; a trackpad
+gives parts of a step. Moving the mouse is a vector: how far it moved this
+frame, times the scale.
+
+```rust
+# use ponko::prelude::*;
+# use ponko::actions::WheelDirection;
+let mut map = ActionMap::default();
+map.button("next weapon", (WheelDirection::Down, GamepadButton::RightBumper));
+map.axis("zoom", AxisBinding::Wheel { scale: 1.0 });
+let mouse = Axis2Binding::Mouse { scale: vec2(0.002, -0.002) }; // up is down
+map.axis2("look", (mouse, GamepadStick::Right));
+```
+
+The two don't have the same unit. A stick says how *fast* to turn, from -1 to
+1: multiply it by a speed and `ctx.time.dt()`. The mouse says how *far* it was
+moved: take it as it is. Of an action with both, the larger one counts in each
+frame; where they need different treatment, bind two actions, or use the
+camera rigs' `look_input`, which does both.
+
+### Held, twice, together
+
+A button binding can ask for more than a press. Each wraps another binding,
+and the wrapped one can be a key, a mouse button or a button of a controller:
+
+```rust
+# use ponko::prelude::*;
+# let mut map = ActionMap::default();
+// Down once E was held for half a second.
+map.button("open", ButtonBinding::Hold { button: Box::new(Key::E.into()), seconds: 0.5 });
+// The second of two quick presses.
+map.button("dash", ButtonBinding::DoubleTap(Box::new(Key::D.into())));
+// S while Ctrl is held.
+map.button("save", ButtonBinding::Together {
+    hold: Box::new(Key::LeftCtrl.into()),
+    press: Box::new(Key::S.into()),
+});
+```
+
+They don't take the plain key away from others: an action on `S` alone is
+pressed too. C and C++ load maps with these, with the wheel and with the mouse
+from JSON, but can't make such bindings by hand yet.
+
+### Groups
+
+`map.group("Menu", ["confirm", "back"])` says which actions belong together.
+A key may do one thing in each group, so `shared_bindings` only names keys that
+two actions of the same group have. Groups are for lists and for this check:
+they don't switch actions off while a menu is open.
 
 `feed_input` supplies events manually for headless tests and replay. Live
 keyboard, mouse and gamepad input updates the same action state automatically.
@@ -380,13 +443,86 @@ In C, `ponko_action_map_count`, `ponko_action_map_name` and
 C++ has `action_map::size`, `names` and `get` (a `std::optional<action>`),
 and `ctx::set_action`.
 
-`ActionMap::to_json` / `action_map::to_json` save bindings only, with the same
-serde JSON format in both languages. Write that string to your settings file
-using normal file I/O. Read it back with `ActionMap::from_json` /
-`action_map::from_json`, then install the result. Invalid JSON fails before
-changing active bindings. Rust returns `Result<_, ponko::error::Error>` with `ErrorKind::Json` and
-action-map context plus the decoder location; C++ throws the usual engine
-exception. Button state is never saved.
+### Saving a player's bindings
+
+Save what the player changed, and lay it over the game's defaults at the next
+start:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+fn defaults() -> ActionMap {
+    let mut map = ActionMap::default();
+    map.move2d("move");
+    map.button("jump", (Key::Space, GamepadButton::South));
+    map.button("dash", Key::K); // new in this update: everyone has it
+    map
+}
+
+fn load_bindings(ctx: &mut Ctx) {
+    let mut map = defaults();
+    if let Ok(saved) = ctx.storage.read_json::<ActionMap>("bindings.json") {
+        map.apply_saved(&saved); // gives back the names the game no longer has
+    }
+    ctx.input.set_actions(map);
+}
+
+fn save_bindings(ctx: &mut Ctx) -> Result<(), Error> {
+    let changes = ctx.input.actions().changes_from(&defaults());
+    ctx.storage.write_json("bindings.json", &changes)
+}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:saved_bindings}}
+```
+
+</div>
+</div>
+
+An action the save doesn't have keeps its default, so an action added in an
+update works for everybody. One the player unbound (`map.button("taunt", ())`)
+stays unbound. One the game no longer has, or that is of another kind now, is
+left out. Installing a loaded map alone instead of laying it over the defaults
+would leave every new action without a key.
+
+If the actions are in a file, or you would rather not keep the defaults at
+hand, the input service does both: `ctx.input.changed_actions()` is what the
+player bound otherwise than the game does, and
+`ctx.input.change_actions(&saved)` lays it over the game's own bindings.
+The game's own are those of the file, of `set_actions`, and of `set_action`
+before the first frame. `ctx.input.default_actions()` has them for a button
+"as it was", and `change_actions` with an empty map puts all of them back.
+
+```rust
+# use ponko::prelude::*;
+fn load(ctx: &mut Ctx) {
+    if let Ok(saved) = ctx.storage.read_json::<ActionMap>("bindings.json") {
+        ctx.input.change_actions(&saved);
+    }
+}
+
+fn save(ctx: &mut Ctx) -> Result<(), Error> {
+    ctx.storage.write_json("bindings.json", &ctx.input.changed_actions())
+}
+```
+
+`map.actions_using(Key::K)` names the actions a key belongs to, also as part of
+a movement action: ask it before a rebinding page gives the key away.
+`map.shared_bindings()` lists every key, button and stick that several actions
+of a [group](#groups) use, for instance a new default on the key a player chose for something else.
+C++ has `actions_using`; C `ponko_action_map_apply_saved`,
+`ponko_action_map_keep_changes` and `ponko_action_map_using`.
+
+`to_json` and `from_json` are the same data as text, in both languages. Invalid
+JSON fails before anything is changed: Rust returns an `Error` of
+`ErrorKind::Json` with the place in the file, C++ throws. Button state is never
+saved.
 
 The C API uses an owned `PonkoActionMap`: create/free, set/remove,
 load/save JSON, then `ponko_ctx_set_actions`. `ponko_action_map_set` takes
@@ -396,7 +532,7 @@ Save follows the standard two-call buffer convention: query the length,
 allocate length + 1 bytes, then save again. Context queries are named
 `ponko_ctx_action_down`, `pressed`, `released`, `axis` and `axis2`.
 
-This map has no chords, action contexts, smoothing, interactive binding UI,
+This map has no action contexts, smoothing, interactive binding UI,
 or device-specific profiles. Each gamepad binding names a stable controller
 slot, the same slot used by the raw gamepad API.
 
@@ -418,6 +554,9 @@ if *waiting_for_jump {
     // The first key, mouse button or gamepad button that went down this frame.
     let pressed = ctx.input.pressed_this_frame().find_map(|p| p.button().cloned());
     if let Some(binding) = pressed {
+        for other in ctx.input.actions().actions_using(binding.clone()) {
+            println!("{other} has it too"); // or refuse, or swap
+        }
         // On whichever pad the player uses, not only the one it was pressed on.
         ctx.input.set_action("jump", Action::button(binding).for_pad(GamepadSelector::Any));
         *waiting_for_jump = false;
@@ -452,7 +591,7 @@ if *waiting_for_jump {
   player.
 - **Axis threshold.** `PRESS_THRESHOLD` is 0.5; `pressed_this_frame_with_threshold(t)`
   takes another.
-- **Order.** Keys, then mouse buttons, then each gamepad slot's buttons, then
+- **Order.** Keys, then mouse buttons, then steps of the wheel, then each gamepad slot's buttons, then
   its axes, each in the order of its enum: the same every run, so "the first
   press" is a stable answer, and a scenario can assert the whole list.
 - **No allocation.** It scans fixed arrays. In Rust, collect the first

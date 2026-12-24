@@ -22,7 +22,7 @@ use crate::tools::dots::Dots;
 use crate::tools::gizmo::Ray;
 use crate::tools::{self, Tool, View, nudge, pick, transform};
 use crate::view::{Camera, Kind};
-use crate::{dots, entities, icons, keys, marks, overlay, placing};
+use crate::{dots, entities, icons, keys, marks, overlay, painter, placing};
 
 thread_local! {
     /// The tools with their state, made when they are first needed. Only
@@ -92,9 +92,16 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str) {
     // Commands look for the level in the editor: only now it is back.
     if let Some((response, rect)) = shown {
         overlay::ui(ui, editor, name, &response, rect);
-        response.context_menu(|ui| overlay::context_menu(ui, editor, name));
+        if !takes_right(editor) {
+            response.context_menu(|ui| overlay::context_menu(ui, editor, name));
+        }
         tool_keys(ui, editor, name);
     }
+}
+
+/// Whether the right button is the tool's.
+fn takes_right(editor: &Editor) -> bool {
+    with_tool(editor.tool, |tool| tool.takes_right()).unwrap_or(false)
 }
 
 /// The letters of the tools.
@@ -102,9 +109,13 @@ fn tool_keys(ui: &Ui, editor: &mut Editor, name: &str) {
     let quiet = !ui.ctx().text_edit_focused() && !editor.is_covered() && !editor.panel_has_keys() && !editor.tool_busy;
     let steady = ui.input(|i| !i.pointer.secondary_down());
     if quiet && steady && editor.level_is_active(name) {
+        let own = with_tool(editor.tool, |tool| tool.has_keys()).unwrap_or(false);
         for def in tools::all() {
-            if ui.input(|i| keys::is_pressed(i, &format!("tool.{}", def.id))) {
-                editor.tool = def.id;
+            let now = editor.tool == def.id;
+            // One with keys of its own ends with the key it began with.
+            let counts = now || !own && (def.id != painter::TILES || painter::can_start(editor));
+            if counts && ui.input(|i| keys::is_pressed(i, &format!("tool.{}", def.id))) {
+                editor.tool = if now && own { "select" } else { def.id };
             }
         }
     }
@@ -130,12 +141,21 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         response.request_focus();
     }
     // The arrows move what is selected, not the focus.
+    let paints = editor.tool == painter::TILES;
     let own = EventFilter {
+        tab: paints
+            || level
+                .selection
+                .primary()
+                .is_some_and(|id| painter::file_of(&level.doc, id).is_some()),
         horizontal_arrows: true,
         vertical_arrows: true,
         escape: true,
-        ..EventFilter::default()
     };
+    let tab = own.tab && !ui.ctx().text_edit_focused() && editor.level_is_active(&level.name);
+    if tab && ui.input(|i| i.key_pressed(Key::Tab)) {
+        response.request_focus();
+    }
     ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, own));
     level.seen = ui.ctx().cumulative_frame_nr();
     let size = vec2(rect.width(), rect.height());
@@ -163,10 +183,14 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     level.size = size;
     let options = editor.workspace.options;
     let active = editor.level_is_active(&level.name);
+    let keys_are_free = has_keys(ui.ctx(), editor);
     let name = level.name.clone();
     let placing = editor.placer.is_busy(&name);
     let taken = if placing {
         Taken::All
+    } else if takes_right(editor) && camera_is_flat(level) {
+        let hand = !editor.tool_busy && ui.input(|i| keys::is_down(i, "view.hand"));
+        if hand { Taken::Nothing } else { Taken::Both }
     } else if editor.tool_busy || with_tool(editor.tool, |tool| tool.has_handle()).unwrap_or(false) || has_dot() {
         Taken::Left
     } else {
@@ -255,9 +279,11 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         theme: t,
         scales: editor.tool == "scale",
         marks: &marks,
+        active,
+        keys: active && keys_are_free,
     };
     if camera.kind == Kind::Flat {
-        if options.grid {
+        if options.grid && !paints {
             grid(&view);
         }
         // The window has no place in a prefab, which can be anywhere.
@@ -269,10 +295,12 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
                 game_window(&view, window, start);
             }
         }
-        outlines(&mut view, &around);
+        if !paints {
+            outlines(&mut view, &around);
+        }
     }
     missing(&view);
-    marks::draw(&view);
+    marks::draw(&view, paints);
     let picks = crate::fields::picking(view.ui.ctx());
     let listed = if let Some(what) = &picks {
         pick_for_field(&mut view, what);
@@ -281,7 +309,11 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         None
     } else {
         use_tool(&mut view, editor, window_size, flying, active);
-        under_right_click(&mut view)
+        if taken == Taken::Both {
+            None
+        } else {
+            under_right_click(&mut view)
+        }
     };
     let clicked = listed.as_ref().and_then(|_| Some(place_at(&view, view.pointer()?)));
     padlock(&mut view);
@@ -324,6 +356,20 @@ fn pick_for_field(view: &mut View, what: &str) {
     }
 }
 
+/// Whether keys are for the view, not for a text box or something over it.
+fn has_keys(ctx: &egui::Context, editor: &Editor) -> bool {
+    !editor.is_covered()
+        && !editor.panel_has_keys()
+        && !editor.drawer
+        && editor.leaving.is_none()
+        && !ctx.text_edit_focused()
+        && !egui::Popup::is_any_open(ctx)
+}
+
+fn camera_is_flat(level: &Level) -> bool {
+    level.camera.kind == Kind::Flat
+}
+
 /// Gives the tool the pointer, and Escape.
 fn use_tool(view: &mut View, editor: &mut Editor, window: Vec2, flying: bool, active: bool) {
     let solid = view.is_solid();
@@ -335,12 +381,7 @@ fn use_tool(view: &mut View, editor: &mut Editor, window: Vec2, flying: bool, ac
             let turning = solid && i.modifiers.alt && i.pointer.primary_down() && !handle;
             turning || keys::is_down(i, "view.hand")
         });
-    let quiet = !editor.is_covered()
-        && !editor.panel_has_keys()
-        && !editor.drawer
-        && editor.leaving.is_none()
-        && !view.ui.ctx().text_edit_focused()
-        && !egui::Popup::is_any_open(view.ui.ctx());
+    let quiet = has_keys(view.ui.ctx(), editor);
     let escape = quiet && active && view.ui.input(|i| i.key_pressed(Key::Escape));
     // Whatever takes the pointer away ends what was begun.
     let away = view
@@ -369,7 +410,7 @@ fn use_tool(view: &mut View, editor: &mut Editor, window: Vec2, flying: bool, ac
         view.response = view.idle;
     }
     let busy = with_tool(editor.tool, |tool| {
-        let cancels = tool.is_busy() && (escape || away);
+        let cancels = tool.is_busy() && (escape || away) || tool.keeps_escape() && escape;
         if cancels {
             tool.cancel(view);
         } else if !looking || tool.is_busy() {
@@ -391,10 +432,14 @@ fn use_tool(view: &mut View, editor: &mut Editor, window: Vec2, flying: bool, ac
         && view.response.double_clicked()
         && let Some(at) = view.pointer()
         && let Some(&id) = pick::under(view, at).first()
-        && view.doc.entity(id).is_some_and(|e| e.prefab().is_some())
     {
-        let alone = view.ui.input(|i| i.modifiers.alt);
-        editor.request(Request::Enter(id, pick::part(view, at, id), alone));
+        if view.doc.entity(id).is_some_and(|e| e.prefab().is_some()) {
+            let alone = view.ui.input(|i| i.modifiers.alt);
+            editor.request(Request::Enter(id, pick::part(view, at, id), alone));
+        } else if painter::file_of(view.doc, id).is_some() {
+            view.selection.set([id]);
+            editor.tool = painter::TILES;
+        }
     }
     if quiet && !busy && !flying && view.response.has_focus() {
         nudge::nudge(view);
@@ -457,6 +502,8 @@ fn padlock(view: &mut View) {
 enum Taken {
     Nothing,
     Left,
+    /// The left and the right button, and the wheel with Alt.
+    Both,
     /// The left button and the wheel.
     All,
 }
@@ -468,7 +515,7 @@ fn steer(ui: &Ui, response: &Response, camera: &mut Camera, rect: Rect, taken: T
     let delta = vec2(delta.x, delta.y);
     let space_held = ui.input(|i| keys::is_down(i, "view.hand")) && !ui.ctx().text_edit_focused();
     let left = response.dragged_by(PointerButton::Primary) && taken == Taken::Nothing;
-    let right = response.dragged_by(PointerButton::Secondary);
+    let right = response.dragged_by(PointerButton::Secondary) && taken != Taken::Both;
     let solid = camera.kind == Kind::Solid;
     let middle = response.dragged_by(PointerButton::Middle);
     // With Shift it does the other of the two.
@@ -526,7 +573,10 @@ fn steer(ui: &Ui, response: &Response, camera: &mut Camera, rect: Rect, taken: T
         };
         i.events.iter().filter_map(wheel).collect()
     });
-    for (fingers, by) in wheel.into_iter().filter(|_| taken != Taken::All || flying) {
+    for (fingers, by) in wheel
+        .into_iter()
+        .filter(|_| !(taken == Taken::All || taken == Taken::Both && held.alt) || flying)
+    {
         let turned = if fingers { mouse.fingers_back } else { mouse.wheel_back };
         let by = if turned && !flying { -by } else { by };
         if flying {

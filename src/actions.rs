@@ -11,10 +11,6 @@
 
 #![deny(missing_docs)]
 
-mod changes;
-
-pub use changes::{ActionGroup, Clash};
-
 use crate::input::Gamepad;
 use crate::input::GamepadAxis;
 use crate::input::GamepadButton;
@@ -29,6 +25,11 @@ use crate::input::{Key, MAX_GAMEPADS, MouseButton};
 use glam::{IVec2, Vec2};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+mod groups;
+mod saved;
+pub use groups::ActionGroup;
+pub use saved::SharedBinding;
 
 /// Which gamepads a binding reads.
 ///
@@ -529,6 +530,12 @@ impl PressedInput {
     }
 }
 
+impl<T: Into<ButtonBinding>> From<T> for PressedInput {
+    fn from(button: T) -> Self {
+        Self::Button(button.into())
+    }
+}
+
 /// An action's kind and sources. Buttons OR together; axes select the source
 /// with greatest magnitude (first wins ties), avoiding doubled movement.
 /// ```
@@ -772,7 +779,7 @@ impl From<GamepadStick> for Axis2Binding {
 
 /// What [`ActionMap::button`], [`axis`](ActionMap::axis) and
 /// [`axis2`](ActionMap::axis2) bind: one source, or several in a tuple (up to
-/// eight, and tuples nest), a `Vec` or an `Option`.
+/// eight, and tuples nest), a `Vec` or an `Option`. `()` is none.
 ///
 /// | For | A source is |
 /// |---|---|
@@ -831,6 +838,10 @@ macro_rules! tuple_bindings {
             }
         }
     };
+}
+/// `()`: nothing, an action without a key.
+impl<B> Bindings<B> for () {
+    fn add_to(self, _: &mut Vec<B>) {}
 }
 tuple_bindings!(S1);
 tuple_bindings!(S1 S2);
@@ -1817,12 +1828,7 @@ impl PlayerActions<'_> {
         }
         let name = name.into();
         if !self.map.bindings.contains_key(&name) {
-            let nothing = match action {
-                Action::Button(_) => Action::Button(Vec::new()),
-                Action::Axis(_) => Action::Axis(Vec::new()),
-                Action::Axis2(_) => Action::Axis2(Vec::new()),
-            };
-            self.map.set(name.clone(), nothing);
+            self.map.set(name.clone(), action.unbound());
         }
         self.map.players.entry(self.player).or_default().insert(name, action);
         self.map.sync();

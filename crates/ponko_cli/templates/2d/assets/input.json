@@ -1,0 +1,13 @@
+{
+  "bindings": {
+    "move": {
+      "Axis2": [
+        { "Keys": { "left": "A", "right": "D", "up": "W", "down": "S" } },
+        { "Keys": { "left": "Left", "right": "Right", "up": "Up", "down": "Down" } },
+        { "Gamepad": { "pad": "any", "stick": "Left", "deadzone": 0.15 } },
+        { "Buttons": { "pad": "any", "left": "DPadLeft", "right": "DPadRight", "up": "DPadUp", "down": "DPadDown" } }
+      ]
+    },
+    "quit": { "Button": [{ "Key": "Escape" }] }
+  }
+}

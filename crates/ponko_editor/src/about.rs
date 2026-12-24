@@ -85,6 +85,7 @@ pub const ALL: &[About] = &[
     about("LodHysteresis", "Look", Solid, "Keeps its simpler models from flickering back and forth", &["LodGroup"]),
     about("LodFadeTime", "Look", Solid, "Fades from one level of detail to the next", &["LodGroup"]),
     about("SkinOf", "Look", Solid, "Moves with the skeleton of another entity: clothes, hair", &["Model"]),
+    about("TileMapFile", "Look", Flat, "Shows a map of tiles, which Tab paints in the view", &[]),
     about("TerrainFile", "Look", Solid, "Shows the ground of a terrain file", &[]),
     about("Water", "Look", Solid, "A lake, a river or the sea, with waves", &[]),
     about("RenderLayers", "Look", Any, "Which cameras see it", &[]),

@@ -3,7 +3,7 @@
 //! Editor`. What must wait until nobody is drawing (opening a tab, running
 //! another command) is asked for with [`Editor::request`].
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
@@ -32,7 +32,7 @@ use crate::start::Start;
 use crate::theme::size;
 use crate::thumbnails::Thumbnails;
 use crate::view::Kind;
-use crate::{asset_settings, commands, inside, live, recovery};
+use crate::{asset_settings, commands, inside, live, maps, painter, recovery};
 
 /// Something to do once the current frame is drawn.
 pub enum Request {
@@ -140,6 +140,7 @@ pub struct Editor {
     keys_at: Option<u64>,
     /// The frame in which the settings last waited for a key.
     pub captures: Option<u64>,
+    plain_keys_at: Option<u64>,
     /// Whether the keys of the tool in use are shown in the view.
     pub shows_keys: bool,
     /// Whether other programs are opened and sounds start by themselves:
@@ -221,6 +222,7 @@ impl Editor {
             placer: Placer::default(),
             keys_at: None,
             captures: None,
+            plain_keys_at: None,
             shows_keys: false,
             opens_programs: true,
             leaving: None,
@@ -280,6 +282,18 @@ impl Editor {
         self.keys_at = Some(ctx.cumulative_frame_nr());
     }
 
+    /// Letters and the like are a page's in this frame; shortcuts with Ctrl
+    /// or Cmd go on.
+    pub fn has_plain_keys(&mut self, ctx: &egui::Context) {
+        self.plain_keys_at = Some(ctx.cumulative_frame_nr());
+    }
+
+    /// Whether they are.
+    pub fn page_has_keys(&self) -> bool {
+        let now = self.ctx.cumulative_frame_nr();
+        self.plain_keys_at.is_some_and(|at| at + 1 >= now)
+    }
+
     /// Whether the next key that is pressed is to be somebody's shortcut.
     pub fn asks_for_key(&self) -> bool {
         let now = self.ctx.cumulative_frame_nr();
@@ -289,7 +303,7 @@ impl Editor {
     /// Whether the keys are the Files panel's, not the level's.
     pub fn panel_has_keys(&self) -> bool {
         let now = self.ctx.cumulative_frame_nr();
-        if self.asks_for_key() {
+        if self.asks_for_key() || self.page_has_keys() {
             return true;
         }
         self.keys_at.is_some_and(|at| at + 1 >= now)
@@ -436,6 +450,9 @@ impl Editor {
                 if level.home.is_none() {
                     self.workspace.views.insert(level.name.clone(), level.view());
                 }
+                let others = self.levels.iter().flat_map(|l| l.doc.maps());
+                let others: BTreeSet<_> = others.cloned().collect();
+                maps::forget(&level.doc.maps().difference(&others).cloned().collect());
                 // Offers nobody answered stay for the next time.
                 recovery::forget(&level.path);
                 if live::set(&level.path, None) {
@@ -473,6 +490,7 @@ impl Editor {
         if let Some(name) = self.active.as_deref().and_then(new_name) {
             self.active = Some(name);
         }
+        maps::renamed(&project.file(from), &project.file(to));
         self.sheets.renamed(new_name, |name| project.file(name));
         let views = std::mem::take(&mut self.workspace.views);
         let moved = views
@@ -652,10 +670,12 @@ impl Editor {
             if level.home.is_none() {
                 self.workspace.views.insert(level.name.clone(), level.view());
             }
+            maps::forget(level.doc.maps());
             recovery::forget(&level.path);
             live::set(&level.path, None);
         }
         if let Some(project) = self.project.take() {
+            maps::close(&project.assets_folder());
             self.workspace.save(&project.root);
         }
         self.active = None;
@@ -703,6 +723,7 @@ impl Editor {
             self.thumbnails.work(&self.ctx, self.gpu.as_ref(), project);
             self.texts.look(project);
         }
+        painter::watch(self);
         self.write_files();
         self.go_on_with_sheets();
         self.share_prefabs();
@@ -743,6 +764,7 @@ impl Editor {
             self.thumbnails.forget(&project.index.affected(&touched));
         }
         self.sheets.look_at(&touched);
+        self.look_at_maps(&touched);
         for level in &mut self.levels {
             for name in &touched {
                 if level.name != *name {
@@ -775,6 +797,17 @@ impl Editor {
             for name in &materials {
                 self.material_shown(name);
             }
+        }
+    }
+
+    /// Looks at tile maps and tilesets that something else may have written.
+    fn look_at_maps(&mut self, names: &[String]) {
+        let Some(project) = &self.project else { return };
+        let mine = names.iter().filter(|name| maps::look_at(&project.file(name)));
+        let mine: Vec<String> = mine.cloned().collect();
+        for name in mine {
+            let text = format!("Another program changed {name}. What is painted here stays, and is written on saving.");
+            self.toast(Weight::Warn, text);
         }
     }
 

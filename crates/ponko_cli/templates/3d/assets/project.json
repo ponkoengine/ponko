@@ -4,6 +4,7 @@
   "title": "{{project-name}}",
   "id": "{{project-name}}",
   "start": "levels/main.json",
+  "input": "input.json",
   "window": {
     "size": [1280, 720]
   },

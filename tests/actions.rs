@@ -437,7 +437,7 @@ fn a_tick_sees_the_wheel_and_the_mouse_of_all_frames_since_the_last() {
     let in_ticks = seen.clone();
     let mut frame = 0;
     Game::new("wheel", 1, 1)
-        .tick_rate(60)
+        .headless_frames(true)
         .sim_system(move |ctx: &mut Ctx| {
             let mut seen = in_ticks.lock().unwrap();
             seen.0 += i32::from(ctx.input.action_pressed("next"));
@@ -521,7 +521,7 @@ fn what_a_player_changed_survives_an_update_and_what_they_unbound_stays_so() {
 }
 
 #[test]
-fn a_clash_is_the_same_key_in_the_same_group() {
+fn a_shared_key_is_one_of_the_same_group() {
     let mut map = ActionMap::default();
     map.axis2("move", (GamepadStick::Left, [Key::A, Key::D, Key::W, Key::S]));
     map.button("attack", (Key::E, GamepadButton::South));
@@ -533,9 +533,53 @@ fn a_clash_is_the_same_key_in_the_same_group() {
     map.button("aim", Key::W);
     map.button("confirm", (Key::E, GamepadButton::South));
     map.group("Menu", ["confirm"]);
-    let clashes = map.clashes();
-    let named: Vec<_> = clashes.iter().map(|clash| clash.actions.join(" ")).collect();
+    let shared = map.shared_bindings();
+    let named: Vec<_> = shared.iter().map(|shared| shared.actions.join(" ")).collect();
+    assert_eq!(map.actions_using(Key::E), ["attack", "confirm", "use"]);
     assert_eq!(named, ["aim move", "attack use", "attack use"]);
     map.remove("confirm");
     assert!(map.groups().is_empty(), "no group without actions");
+}
+
+#[test]
+fn saved_bindings_lie_over_the_defaults_and_new_actions_keep_theirs() {
+    let mut defaults = ActionMap::default();
+    defaults.button("jump", (Key::Space, GamepadButton::South));
+    defaults.button("taunt", Key::T);
+    defaults.move2d("move");
+    let mut map = defaults.clone();
+    map.button("jump", Key::K);
+    map.button("taunt", ());
+    map.for_player(1).button("jump", GamepadButton::East);
+    let saved = map.changes_from(&defaults).to_json().unwrap();
+    let names = |map: &ActionMap| map.iter().map(|(name, _)| name.to_string()).collect::<Vec<_>>();
+    let mut saved = ActionMap::from_json(&saved).unwrap();
+    assert_eq!(names(&saved), ["jump", "taunt"], "`move` is as it was");
+
+    // The update: a new action, on the key the player chose for another.
+    saved.axis("fly", [Key::Q, Key::E]);
+    saved.axis("dash", [Key::Q, Key::E]);
+    defaults.button("dash", (Key::K, GamepadButton::RightTrigger));
+    defaults.axis("throttle", GamepadAxis::RightTrigger);
+    assert_eq!(defaults.apply_saved(&saved), ["dash", "fly"], "another kind, and gone");
+    assert_eq!(defaults.get("jump"), Some(&Action::button(Key::K)));
+    assert_eq!(
+        defaults.player_action(1, "jump"),
+        Some(&Action::button(GamepadButton::East))
+    );
+    assert_eq!(
+        defaults.get("taunt"),
+        Some(&Action::button(())),
+        "unbound stays unbound"
+    );
+    assert_eq!(defaults.get("dash").unwrap().buttons().len(), 2);
+
+    let shared = defaults.shared_bindings();
+    let shared: Vec<_> = shared.iter().map(|s| (&s.input, s.actions.join(" "))).collect();
+    let trigger = PressedInput::from(GamepadButton::RightTrigger);
+    assert_eq!(
+        shared,
+        [(&Key::K.into(), "dash jump".into()), (&trigger, "dash throttle".into())]
+    );
+    assert_eq!(defaults.actions_using(Key::Up), ["move"]);
 }

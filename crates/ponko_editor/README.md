@@ -49,6 +49,7 @@ The rest of this page is for people who work on it.
 | `sheet.rs` | Files that a page edits, with undo of their own: written when a drag ends, shown before that |
 | `editors/material.rs`, `turntable.rs` | The page of a material; something to turn and look at, there and in the large preview |
 | `editors/project/` | The page of the project file: `mod.rs` lists every setting with its name and the words it is found by; the collision layers, the languages and the sketch of the window have files of their own |
+| `editors/controls/` | The page of the actions and their keys: `mod.rs` the list, `detail.rs` one action, `listen.rs` what comes of a press, `hands.rs` the keys and controllers while the page is in front, `file.rs` the changes of the file, `uses.rs` the names in the code, `sets.rs` the usual sets |
 | `materials.rs`, `texture_set.rs`, `from_model.rs` | New materials: of images, by what their names say; of what a model came with; based on another |
 | `tools/transform.rs`, `gizmo.rs`, `handles.rs` | The tool that moves, turns and scales; the maths of its handles for 2D and 3D; how they are drawn and hit |
 | `tools/drag.rs`, `motion.rs`, `typed.rs`, `guides.rs` | A drag from start to end: how far, along what, in which steps, typed or as far as something else reaches |

@@ -1714,7 +1714,7 @@ impl Input {
     /// ```
     pub fn change_actions(&mut self, changes: &crate::actions::ActionMap) -> Vec<String> {
         let mut actions = self.defaults.clone();
-        let unused = actions.apply(changes);
+        let unused = actions.apply_saved(changes);
         self.install_actions(actions);
         unused
     }
@@ -1730,7 +1730,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn changed_actions(&self) -> crate::actions::ActionMap {
-        self.actions.changes_since(&self.defaults)
+        self.actions.changes_from(&self.defaults)
     }
 
     /// The game's own bindings, without what the player changed: for a
@@ -1755,9 +1755,16 @@ impl Input {
         };
         let changes = self.changed_actions();
         let code = self.defaults.new_since(&before);
-        self.defaults = file;
+        let old = std::mem::replace(&mut self.defaults, file);
         self.defaults.overlay(&code);
-        self.change_actions(&changes);
+        for name in self.change_actions(&changes) {
+            // One that the code made up later is in neither.
+            let is_own = old.get(&name).is_none() && self.defaults.get(&name).is_none();
+            if let Some(action) = changes.get(&name).filter(|_| is_own) {
+                self.actions.set(name, action.clone());
+            }
+        }
+        self.refresh_actions();
     }
 
     fn install_actions(&mut self, mut actions: crate::actions::ActionMap) {

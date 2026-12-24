@@ -54,7 +54,7 @@ fn main() {
 | `physics.gravity` | Two numbers turn on 2D physics (`[0, 980]`, down is +y), three turn on 3D physics (`[0, -9.81, 0]`) |
 | `physics.ticks` | How often a second the rules run; 60, or 50 with 3D physics |
 | `physics.layers`, `physics.apart` | The [collision layers](physics.md#collision-layers) by name, and the pairs that pass through each other: `[["enemy", "coin"]]` |
-| `input` | A file with the keys and buttons, an [action map](actions.md) |
+| `input` | A file with the keys and buttons, an [action map](actions.md#actions-in-a-file); the editor's [page of controls](new-editor.md#controls) writes it |
 | [`languages`](localization.md) | `"de"` reads `lang/de.json`; the first is the one the game starts in |
 | `sound` | A [mixer](audio.md) file |
 | `quality.desktop`, `.web`, `.phone` | The [picture quality](3d.md#graphics-quality) to start with: `"minimal"`, `"low"`, `"medium"`, `"high"` or `"ultra"`. Without it the engine chooses one the graphics card can draw |

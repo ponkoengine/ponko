@@ -428,7 +428,7 @@ fn short(number: f64) -> String {
 
 /// A row with a name and something of its own beside it, lined up with the
 /// fields.
-pub(super) fn beside(ui: &mut Ui, label: &str, changed: bool, help: &str, add: impl FnOnce(&mut Ui)) {
+pub fn beside(ui: &mut Ui, label: &str, changed: bool, help: &str, add: impl FnOnce(&mut Ui)) {
     let t = theme(ui);
     let rect = ui.available_rect_before_wrap();
     let column = 14.0 + (rect.width() * 0.36).clamp(70.0, 170.0);
@@ -619,6 +619,14 @@ impl Page {
             }
             _ => {
                 let change = field(ui, row.part, row.key, row.label, on);
+                if row.key == "input" {
+                    ui.horizontal(|ui| {
+                        ui.add_space(14.0);
+                        if widgets::button(ui, icons::KEYBOARD, "Open the Controls").clicked() {
+                            super::controls::open(on.editor);
+                        }
+                    });
+                }
                 match row.key {
                     "icon" => icon_note(ui, on),
                     "id" => id_note(ui, on),
@@ -1019,7 +1027,17 @@ fn set_version(editor: &mut Editor, version: &str) {
 
 /// Opens the page, with a file for it if the project has none.
 pub fn open(editor: &mut Editor) {
-    let Some(project) = &mut editor.project else { return };
+    if make(editor) {
+        editor.find_setting = true;
+        editor.request(Request::Open(PROJECT.into()));
+    }
+}
+
+/// Writes a project file if there is none; whether there is one now.
+pub fn make(editor: &mut Editor) -> bool {
+    let Some(project) = &mut editor.project else {
+        return false;
+    };
     let file = project.file(PROJECT);
     if !file.exists() {
         let mut keys = Map::new();
@@ -1029,13 +1047,12 @@ pub fn open(editor: &mut Editor) {
         }
         if let Err(error) = settings::write_file(&file, &ponko::project::file_text(&keys)) {
             editor.toast(Weight::Error, format!("assets/{PROJECT} can't be written: {error}"));
-            return;
+            return false;
         }
         project.rescan();
         editor.toast(Weight::Info, format!("Made assets/{PROJECT} for the settings"));
     }
-    editor.find_setting = true;
-    editor.request(Request::Open(PROJECT.into()));
+    true
 }
 
 impl AssetEditor for Page {
