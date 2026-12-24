@@ -309,7 +309,7 @@ fn closed_web_connection(gone: usize) {
             break;
         }
     }
-    nets[0].events();
+    nets[0].events().for_each(drop);
     drop(nets.remove(gone));
     let mut why = None;
     // Protocol time stands still: no timeout can be what ends it.

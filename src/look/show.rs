@@ -719,6 +719,7 @@ fn sun_direction(height: f32, turn: f32) -> Vec3 {
     -Vec3::new(x * flat, up, -z * flat)
 }
 
+/// # Looks
 impl Ctx {
     /// Shows `look` now, without loading a level: the evening
     /// ([`Look::Evening`](crate::look::Look)), or a [`LevelLook`] of your

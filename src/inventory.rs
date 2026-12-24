@@ -701,6 +701,7 @@ impl crate::audio::Audio {
     }
 }
 
+/// # What is loaded
 impl Ctx {
     /// Live asset handles by class, with estimated bytes: see
     /// [`AssetInventory`]. Cheap enough to call every frame, but meant for

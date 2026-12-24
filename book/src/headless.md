@@ -252,9 +252,8 @@ The game only had to name the four settings nodes the test touches:
 
 Ticks and frames line up as in a window: a key pressed on tick 10 is read by
 the rules (a sim system) in tick 10, the screen changes at the end of that
-tick, and a frame system pushes the settings screen in frame 10. A click on
-the settings screen is seen by a frame system in frame 25, so the rules act on
-it in tick 26.
+tick, and the options page opens in frame 10. A click on it is seen by a frame
+system in frame 25, so the rules act on it in tick 26.
 
 What it doesn't do:
 

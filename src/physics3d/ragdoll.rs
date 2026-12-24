@@ -185,6 +185,7 @@ fn decompose(m: Mat4) -> (Vec3, Quat, Vec3) {
     (position, rotation.normalize(), scale)
 }
 
+/// # Ragdolls
 impl Ctx {
     /// Hands `entity`'s skeleton to physics, posed as it is now: one capsule
     /// body per bone in `bones`, joined to the nearest chosen bone above it.

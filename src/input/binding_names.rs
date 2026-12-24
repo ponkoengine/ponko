@@ -216,6 +216,7 @@ fn spaced(name: &str) -> String {
     out
 }
 
+/// # Names of keys and buttons
 impl crate::ctx::Ctx {
     /// What a player calls a key, a button or a stick: the letter their
     /// keyboard has on it, the button's name on their controller, in their
