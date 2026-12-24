@@ -326,3 +326,85 @@ fn a_gltf_level_remembers_too() {
     });
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Two level files that lead to each other, each with a chest.
+fn two_levels() -> Game {
+    let file = |fog: f32| {
+        serde_json::json!({ "format": "ponko-world", "version": 1,
+            "resources": { "LevelLook": { "picture": { "vignette": fog } } },
+            "entities": [
+                { "entity": 4, "components": { "Transform2D": { "position": [10.0, 0.0] },
+                  "Chest": { "open": false, "holds": "key", "by": null } } },
+                { "entity": 7, "components": { "Transform2D": {}, "Bat": { "hp": 3 } } },
+            ] })
+    };
+    let source = MemorySource::new("levels")
+        .with("village.json", file(0.1).to_string())
+        .with("crypt.json", file(0.6).to_string());
+    Game::new("levels", 1, 1).setup(move |ctx| {
+        ctx.assets.add_source(source.clone());
+        ctx.world.reflect::<Chest>();
+        ctx.world.reflect::<Bat>();
+    })
+}
+
+fn go(ctx: &mut Ctx, path: &str) {
+    ctx.go_to_level(path, LevelOptions::default()).unwrap();
+}
+
+fn chest(ctx: &mut Ctx) -> (bool, f32) {
+    let q = ctx.world.query::<(&Chest, &Transform)>().single();
+    let (chest, t) = q.expect("one level at a time");
+    (chest.open, t.position.x)
+}
+
+fn vignette(ctx: &Ctx) -> Option<f32> {
+    ctx.world
+        .get_resource::<ponko::look::LevelLook>()
+        .and_then(|look| look.picture.vignette)
+}
+
+#[test]
+fn a_level_one_comes_back_to_is_as_it_was_left() {
+    let dir = std::env::temp_dir().join(format!("ponko-test-go-to-level-{}", std::process::id()));
+    two_levels().data_dir(&dir).run_headless_with(0, |ctx| {
+        go(ctx, "village.json");
+        for (chest, t) in ctx.world.query::<(&mut Chest, &mut Transform)>().iter() {
+            chest.open = true;
+            t.position.x = 44.0;
+        }
+        let bat = ctx.world.query::<Entity>().filter::<With<Bat>>().single().unwrap();
+        ctx.world.despawn(bat);
+        ctx.world.spawn((Bat { hp: 9 },)); // of no level: gone with the world
+
+        go(ctx, "crypt.json");
+        assert_eq!(chest(ctx), (false, 10.0));
+        assert_eq!(ctx.world.query::<&Bat>().single().unwrap().hp, 3);
+        assert_eq!(vignette(ctx), Some(0.6), "each level brings its look");
+
+        go(ctx, "village.json");
+        assert_eq!(chest(ctx), (true, 44.0));
+        assert_eq!(ctx.world.query::<&Bat>().count(), 0);
+        assert_eq!(vignette(ctx), Some(0.1));
+
+        // A save has both levels, and which one is open.
+        ctx.save_world("village").unwrap();
+        go(ctx, "crypt.json");
+        ctx.load_world("village").unwrap();
+        assert_eq!(chest(ctx), (true, 44.0));
+        assert_eq!(vignette(ctx), Some(0.1));
+        go(ctx, "crypt.json");
+        assert_eq!(chest(ctx), (false, 10.0));
+
+        assert!(ctx.go_to_level("nowhere.json", LevelOptions::default()).is_err());
+        assert_eq!(chest(ctx), (false, 10.0), "the world stays");
+
+        // A new game, also from the middle of the first level.
+        go(ctx, "village.json");
+        ctx.forget_levels();
+        go(ctx, "village.json");
+        assert_eq!(chest(ctx), (false, 10.0));
+        assert_eq!(ctx.world.query::<&Bat>().count(), 1);
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
