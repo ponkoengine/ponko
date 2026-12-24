@@ -17,6 +17,13 @@ use crate::theme::{self, size, space, theme};
 use crate::view::{Camera, Kind};
 use crate::{entities, icons, keys, level_view, overrides, painter, settings, stage, texts, tools, widgets};
 
+/// What floats over the view: a press on it, on a button or between two,
+/// doesn't go through to the level. The buttons alone take only clicks, and
+/// what drags in the view would hear of the press.
+fn floating() -> egui::UiBuilder {
+    egui::UiBuilder::new().sense(Sense::click_and_drag())
+}
+
 /// A group of buttons that floats over the view.
 fn island(ui: &mut Ui, at: Rect, right: bool, add: impl FnOnce(&mut Ui)) -> Rect {
     let t = theme(ui);
@@ -25,7 +32,7 @@ fn island(ui: &mut Ui, at: Rect, right: bool, add: impl FnOnce(&mut Ui)) -> Rect
     } else {
         egui::Layout::left_to_right(egui::Align::Min)
     };
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(layout));
+    let mut child = ui.new_child(floating().max_rect(at).layout(layout));
     let frame = Frame::new()
         .fill(t.panel.gamma_multiply(0.94))
         .stroke(Stroke::new(1.0, t.line))
@@ -37,8 +44,6 @@ fn island(ui: &mut Ui, at: Rect, right: bool, add: impl FnOnce(&mut Ui)) -> Rect
             add(ui);
         });
     });
-    // A click between the buttons doesn't go through to the level.
-    ui.interact(shown.response.rect, child.scope_id().with("island"), Sense::hover());
     shown.response.rect
 }
 
@@ -193,13 +198,13 @@ fn keys_card(ui: &mut Ui, editor: &mut Editor, kind: Kind, free: Rect) {
     let rows = keys::of_tool(ui.ctx(), tool.id, kind == Kind::Solid);
     let size = egui::vec2(free.width().min(280.0), free.height() - space::S);
     let place = Rect::from_min_size(free.min + egui::vec2(0.0, space::S), size);
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(place));
+    let mut child = ui.new_child(floating().max_rect(place));
     let frame = Frame::new()
         .fill(t.panel)
         .stroke(Stroke::new(1.0, t.line))
         .corner_radius(CornerRadius::same(space::ROUND_LARGE - 1))
         .inner_margin(Margin::symmetric(12, 8));
-    let shown = frame.show(&mut child, |ui| {
+    frame.show(&mut child, |ui| {
         ui.horizontal(|ui| {
             ui.label(widgets::icon(tool.icon).color(t.accent));
             ui.label(RichText::new(tool.name).font(theme::medium(size::BODY)).color(t.text));
@@ -234,8 +239,6 @@ fn keys_card(ui: &mut Ui, editor: &mut Editor, kind: Kind, free: Rect) {
             }
         });
     });
-    // A click on it doesn't go through to the level.
-    ui.interact(shown.response.rect, child.scope_id().with("keys"), Sense::hover());
 }
 
 /// A line between two groups of buttons.
@@ -665,9 +668,9 @@ fn compass(ui: &mut Ui, center: Pos2, camera: &mut Camera) {
     }
     ends.sort_by(|a, b| a.0.z.total_cmp(&b.0.z));
     let painter = ui.painter().clone();
-    // A click between the axes doesn't go through to the level.
+    // A press between the axes doesn't go through to the level.
     let whole = Rect::from_center_size(center, egui::Vec2::splat(74.0));
-    ui.interact(whole, ui.scope_id().with("compass"), Sense::click());
+    ui.interact(whole, ui.scope_id().with("compass"), Sense::click_and_drag());
     painter.circle_filled(center, 37.0, t.panel.gamma_multiply(0.45));
     let round = Rect::from_center_size(center, egui::Vec2::splat(18.0));
     let middle = ui.interact(round, ui.scope_id().with("compass middle"), Sense::click());
