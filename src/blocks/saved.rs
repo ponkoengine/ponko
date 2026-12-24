@@ -60,7 +60,7 @@ pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Cells, D
         let value = 1 + 4 * cells.kind(&name) + u32::from(same.turned % 4);
         for [x, y, z, count] in same.at {
             // The first cell says whether a whole piece fits; `put` the rest.
-            if count < 1 || count > 1024 * SIDE {
+            if !(1..=1024 * SIDE).contains(&count) {
                 let wrong = format!(
                     "a run of {count} \"{name}\" at ({x}, {y}, {z}): it has 1 to {}",
                     1024 * SIDE

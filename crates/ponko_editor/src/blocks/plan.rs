@@ -174,17 +174,17 @@ pub fn room(map: &BlockMap, a: IVec3, b: IVec3) -> Vec<Put> {
         }
         let keeps = old.as_ref().is_some_and(|b| b.name() != "wall" && is_wall(b.name())) && has != 0;
         let mut here = if keeps { has } else { 0 };
-        for side in 0..4 {
+        for (side, way) in WAYS.iter().enumerate() {
             let one = need & (1 << side);
             if one == 0 || here & one != 0 {
                 continue;
             }
             if !keeps && wall_at(here | one).is_some() {
                 here |= one;
-            } else if map.get(cell + WAYS[side]).is_none() {
+            } else if map.get(cell + *way).is_none() {
                 // A cell has no block with walls at two sides that don't
                 // meet: the cell beyond gets the other one.
-                *walls.entry((cell + WAYS[side]).to_array()).or_default() |= across(side);
+                *walls.entry((cell + *way).to_array()).or_default() |= across(side);
             }
         }
         if !keeps {
