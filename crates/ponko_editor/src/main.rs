@@ -66,6 +66,7 @@ mod settings;
 mod shapes;
 mod shot;
 mod similar;
+mod sizes;
 mod stage;
 mod start;
 mod studio;

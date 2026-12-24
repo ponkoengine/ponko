@@ -1,20 +1,20 @@
-# The new editor
+# The editor
 
 > **Maturity: [experimental](maturity.md).** Game: none. Tests: the unit tests
 > of `crates/ponko_editor`, without a window. Platforms: no
 > recorded run. Graphics: no recorded run. Missing: a game built with it, and
 > recorded runs on Linux, macOS and Windows.
 
-The new editor is a program of its own that is still being built: it opens,
-edits and plays 2D and 3D levels. What it can't do yet, the
-[editor before it](editor.md) can, with `ponko editor --old`.
+The editor is a program of its own that opens, edits and plays 2D and 3D
+levels. It is still being built: terrain, tile maps, particles, materials and
+animation graphs are written as files or in code for now.
 
 ```sh
 ponko editor                 # the start page: new projects and recent ones
 ponko editor games/yard      # the project in that folder
 ```
 
-![A level in the new editor](images/new-editor.jpg)
+![A level in the editor](images/new-editor.jpg)
 
 The level is in the middle, its entities are on the left, the components of
 the selected ones on the right, and the project's files and the game's output
@@ -181,6 +181,22 @@ In the middle of a drag:
 own point.
 
 Every drag is one step for **Undo**, however many things it moved.
+
+### Sizes and the ruler
+
+**Size**, under the scale in the inspector, is how large a picture or model is
+in the world: in pixels in 2D, in metres in 3D. Type another number and the
+scale follows; with the chain beside it the proportions stay. A model from the
+web that comes out a hundred metres high gets a button that makes it as tall
+as a person.
+
+While you scale something its size shows beside the mouse. With several things
+selected, the line at the bottom has the size of all of them together.
+
+The **Ruler** (**M**) measures from one point to another: drag. It catches
+corners and edges, and straight across a gap; hold Command (Ctrl) to have it
+let go. It shows the distance, how far that is along each axis, and the angle.
+Escape puts it away, and nothing of it stays in the level.
 
 ### Shapes and reach
 

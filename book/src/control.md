@@ -218,7 +218,7 @@ headless game waits for requests and runs only the ticks you step.
 | `prefab.spawn` | `path`, `at` | spawns a [prefab](scenes.md) at `[x, y]`; returns `entity` (the root) and `parts` (its [children](scenes.md#prefabs-with-children)) |
 | `prefab.save` | `entity`, `path` | saves an entity, with its parts and attachments, as a prefab in `assets/` |
 | `prefab.despawn` | `entity` | despawns a prefab's root and its parts; how many entities went |
-| `editor.*` | see [below](#the-editor-from-an-agent) | the inspector's scene editing: picking, the gizmo, parenting, placing assets, undo and redo, saving |
+| `editor.*` | see [below](#editing-from-an-agent) | editing the running world: picking, moving, parenting, placing assets, undo and redo, saving |
 | `live.look` | `rows?` `{first, count, open, search}`, `entity?`, `watch?`, `pick?`, `pick_at?` | what a tool shows of a running game, in one cheap answer ([below](#looking-into-a-running-game)) |
 | `sim.pause` / `sim.resume` | | |
 | `sim.step` | `ticks?` (1) | ticks queued |
@@ -276,14 +276,14 @@ cheap with thousands of entities:
 Which entities are from the level is known only in builds that listen to
 `PONKO_CONTROL`; in others they count as made by the game.
 
-## The editor from an agent
+## Editing from an agent
 
-The `editor.*` methods make the same changes as the
-[inspector's editor](inspector.md#editing-in-3d), through the same undo
-history: an agent can build a level, a person can undo its last step in
-the inspector, and the other way round. Each change is one undo step and
-returns `can_undo`, `can_redo` and `dirty` (whether the document has
-unsaved changes; see [the editor](editor.md#undo-and-what-counts-as-unsaved)).
+The `editor.*` methods change the running world as an editor does, with an
+undo history: an agent can build a level, and a person can take back its last
+step with **Undo** in the [inspector](inspector.md). Each change is one undo
+step and returns `can_undo`, `can_redo` and `dirty` (whether the world differs
+from the scene or prefab file it came from: undoing back to what was saved
+makes it `false` again).
 `editor.pick`, `editor.material` and `editor.camera` need the `3d` feature
 (`capabilities` says so otherwise); the rest work in 2D games too, where
 `editor.transform` and `editor.drag` take [x, y] and the handles `x`, `y`
@@ -293,7 +293,7 @@ and `center`, and `rotate` is one angle in degrees.
 |---|---|---|
 | `editor.pick` | `at` [x, y] | the entity under a window point (the nearest mesh bounds the mouse ray enters; `null` if none), its distance and hit point, and where the ray meets the ground |
 | `editor.transform` | `entities`, `translate?` [x, y, z], `rotate?` [x, y, z] (degrees), `scale?` (a factor or [x, y, z]), `space?` (`world` or `local`), `snap?` (`true` or `{step, angle, scale}`) | moves, turns (about the entities' middle) and scales; attached entities keep their parent, and what hangs off them follows |
-| `editor.drag` | `entities`, `mode` (`translate`, `rotate`, `scale`), `handle` (`x`, `y`, `z`, `xy`, `xz`, `yz`, `center`), `from`, `to` (window points), `space?`, `snap?` | drags a gizmo handle exactly as the mouse does |
+| `editor.drag` | `entities`, `mode` (`translate`, `rotate`, `scale`), `handle` (`x`, `y`, `z`, `xy`, `xz`, `yz`, `center`), `from`, `to` (window points), `space?`, `snap?` | drags the handle of a gizmo in the middle of the entities, as a mouse would |
 | `editor.parent` | `entity`, `parent` (an id or `null`) | makes it follow the parent (`Attached3D` in 3D, `Attached` in 2D) without moving it, or follow nothing; refuses loops |
 | `editor.hierarchy` | | every entity as a tree: parent, link (`attached`, `attached3d`, `joint`, `skin`, `prefab_part`), depth, children, prefab root or not, component names |
 | `editor.assets` | | glTF meshes, prefabs and scenes in `assets/`, and the materials of the mesh files loaded so far |
@@ -303,12 +303,11 @@ and `center`, and `rotate` is one angle in degrees.
 | `editor.duplicate` | `entities`, `offset?` | copies them with everything that hangs off them; returns the copies |
 | `editor.undo` / `editor.redo` | | steps back or forward through the history; a new change drops what was undone |
 | `editor.save` | `path?`, `as?` (`scene` or `prefab`) | saves the world as a scene (or its one root as a prefab), by default to the document's file; the document becomes that file |
-| `editor.document` | `new?` (true), `open?` (a scene or prefab path), `reload?` (true): at most one | starts an empty scene, opens a file or reads the document's file again, dropping unsaved changes; with none, just answers. Returns the document: `path`, `kind`, `dirty`, `changed_on_disk` (changed on disk while unsaved), `entities`, `can_undo`, `can_redo` |
+| `editor.document` | `new?` (true), `open?` (a scene or prefab path), `reload?` (true): at most one | starts an empty scene, opens a file or reads the document's file again, dropping unsaved changes; with none, just answers. Returns the document: `path`, `kind`, `dirty`, `changed_on_disk` (something else wrote the file since it was opened or saved), `entities`, `can_undo`, `can_redo` |
 | `editor.camera` | `position?`, `look_at?`, `fov?`, `turn?` [dx, dy], `fly?` [right, up, forward], `focus?` (an entity) | moves the 3D camera as the editor's fly camera does; returns where it is |
 
 Loading a scene or a save (by any means) forgets the history: its entity
-ids no longer mean what they did. The loaded scene becomes the document. The inspector's **Stop** puts the world
-back and keeps the history.
+ids no longer mean what they did. The loaded scene becomes the document.
 
 ## Methods a game adds
 

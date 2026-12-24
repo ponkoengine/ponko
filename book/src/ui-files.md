@@ -323,6 +323,7 @@ word or a name, the menu follows when the theme changes.
 | `texture`, `slice` | A picture as the background, and how many pixels of its edge keep their size when it is stretched. |
 | `color`, `text_size`, `font`, `text_align`, `wrap`, `fit`, `italic`, `rich` | The text. `fit` makes one that is too long smaller, down to this size; `rich` reads [marks in it](ui.md#rich-text). |
 | `turn`, `clip`, `pointer_events` | Drawn turned, in degrees; what sticks out is cut off; `false` lets the pointer through. |
+| `sound`, `silent` | What is heard when it is used instead of [the sound of all](ui-themes.md#sounds), or `true` for none. |
 | `tooltip`, `accessible_name`, `accessible_description`, `live` | What is said about it, to everyone and to a screen reader. |
 
 `"style": "primary"` marks the one button a screen is about, without any theme

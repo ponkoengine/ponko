@@ -92,6 +92,8 @@ pub(crate) struct Extra {
     /// group, a pop-up entry's dropdown or menu node, a list row's list, a
     /// divider's split.
     pub owner: Option<UiId>,
+    /// What it sounds like when it is used ([`Ui::set_sound`]).
+    pub sound: Option<super::sounds::OwnSound>,
     /// Which tab, radio button or pop-up entry it is; the item a list row
     /// shows (`usize::MAX`: none).
     pub index: usize,
@@ -1931,6 +1933,7 @@ impl Ui {
             return;
         }
         if let Some(item) = self.widgets.carrying {
+            self.sound_used(id);
             if id == item {
                 // Put it back where it was.
                 self.widgets.carrying = None;
@@ -1944,6 +1947,7 @@ impl Ui {
             }
         }
         if self.is_draggable(id) && self.widgets.carrying.is_none() {
+            self.sound_used(id);
             self.widgets.carrying = Some(id);
             return;
         }

@@ -724,7 +724,7 @@ pub(crate) struct GltfMotion {
     /// Something moved in the last tick.
     busy: bool,
     /// Per entry: whether a clip ever moved it, so where it is isn't the
-    /// file's or the editor's doing.
+    /// file's doing or an edit.
     moved: Vec<bool>,
 }
 

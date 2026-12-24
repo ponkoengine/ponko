@@ -202,6 +202,20 @@ impl Shape {
         }
     }
 
+    /// The lines of the shape put at `at` that one can see on it: where it
+    /// ends, and where two sides meet at an angle.
+    pub fn creases(&self, at: &d3::Transform, mut line: impl FnMut(Vec3, Vec3)) {
+        let matrix = at.matrix();
+        for edge in &self.edges {
+            let [a, b] = edge.faces;
+            let bends = || self.planes[a as usize].0.dot(self.planes[b as usize].0) < 0.97;
+            if b == NO_FACE || bends() {
+                let [a, b] = edge.ends.map(|i| matrix.transform_point3(self.points[i as usize]));
+                line(a, b);
+            }
+        }
+    }
+
     /// The lines around the shape put at `at` as seen from `eye`: those
     /// between a side that faces the eye and one that doesn't.
     pub fn outline(&self, at: &d3::Transform, eye: Vec3, mut line: impl FnMut(Vec3, Vec3)) {

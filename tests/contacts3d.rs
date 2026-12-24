@@ -198,3 +198,39 @@ fn guide_contacts_snippet_compiles_and_steps() {
             // ANCHOR_END: contacts
         });
 }
+
+/// A crate sliding over one-way platforms that stand side by side neither
+/// hitches nor falls through where they meet, whichever was made first.
+#[test]
+fn a_crate_slides_over_one_way_platforms_that_stand_side_by_side() {
+    for reversed in [false, true] {
+        let mut slider = None;
+        let world = Game::new("row", 1, 1).physics3d(GRAVITY).run_headless_with(150, |ctx| {
+            let mut spots: Vec<i32> = (-2..14).collect();
+            if reversed {
+                spots.reverse();
+            }
+            for i in spots {
+                ctx.world.spawn((
+                    Transform::at(vec3(i as f32, 0.0, 0.0)),
+                    RigidBody::fixed(),
+                    Collider::cuboid(vec3(1.0, 0.2, 4.0)).friction(0.0),
+                    ContactModifier::one_way(Vec3::Y),
+                ));
+            }
+            slider = Some(ctx.world.spawn((
+                Transform::at(vec3(0.0, 0.36, 0.0)),
+                RigidBody::dynamic(),
+                Collider::cuboid(Vec3::splat(0.5)).friction(0.0),
+                Velocity {
+                    linear: vec3(4.0, 0.0, 0.0),
+                    angular: Vec3::ZERO,
+                },
+            )));
+        });
+        let p = world.get::<Transform>(slider.unwrap()).unwrap().position;
+        // 150 steps at 50 per second and 4 m/s.
+        assert!((p.x - 12.0).abs() < 0.2, "kept its speed (reversed: {reversed}): {p}");
+        assert!((p.y - 0.35).abs() < 0.03, "stayed on top (reversed: {reversed}): {p}");
+    }
+}

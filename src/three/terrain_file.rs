@@ -1,5 +1,5 @@
 //! Terrain files: a tile of terrain kept in `assets/` rather than made in
-//! code, as the editor's terrain window saves it. The file is JSON:
+//! code. The file is JSON:
 //!
 //! ```json
 //! {
@@ -155,7 +155,7 @@ pub(crate) struct FileTiles {
 /// Remembers that `built` is terrain file `path`'s tile (made from `data`)
 /// at `corner`.
 pub(crate) fn note_tile(ctx: &mut Ctx, path: &str, corner: Vec3, built: &Built, data: &TerrainData) {
-    // Tiles freed since (the editor's terrain window makes them again).
+    // Tiles freed since.
     let dead: Vec<TerrainTile> = ctx
         .gfx
         .assets3d
@@ -354,13 +354,6 @@ fn give_collider(ctx: &mut Ctx, e: Entity, tile: TerrainTile) {
     if let Some(c) = ctx.world.get_mut::<crate::d3::TerrainCollider>(e) {
         c.mesh = mesh;
     }
-}
-
-/// Where `tile`'s painted layers lie now (its corner), if it was made
-/// from a terrain file.
-#[cfg(all(test, feature = "editor"))]
-pub(crate) fn placed_corner(ctx: &Ctx, tile: TerrainTile) -> Option<Vec3> {
-    ctx.gfx.assets3d.terrain_files.tiles.get(&tile).map(|f| f.corner)
 }
 
 /// Moves `tile`'s painted layers to `corner`, where its entity is now: its
@@ -570,7 +563,7 @@ pub(crate) fn decode_grey16(bytes: &[u8]) -> Result<(u32, u32, Vec<u16>), String
 }
 
 /// A 16-bit greyscale PNG of `n` × `n` heights.
-#[cfg_attr(not(any(feature = "editor", test)), allow(dead_code))]
+#[cfg(test)]
 pub(crate) fn encode_grey16(n: u32, heights: &[u16]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, n, n);
@@ -584,23 +577,8 @@ pub(crate) fn encode_grey16(n: u32, heights: &[u16]) -> Result<Vec<u8>, String> 
     Ok(out)
 }
 
-/// An RGBA PNG, `side` × `side`.
-#[cfg_attr(not(feature = "editor"), allow(dead_code))]
-pub(crate) fn encode_rgba(side: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
-    let mut out = Vec::new();
-    let mut encoder = png::Encoder::new(&mut out, side, side);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder
-        .write_header()
-        .and_then(|mut w| w.write_image_data(rgba))
-        .map_err(|e| e.to_string())?;
-    Ok(out)
-}
-
 /// What [`build`] made, to free when it's made again.
 #[derive(Clone, Copy, Debug)]
-#[cfg_attr(not(feature = "editor"), allow(dead_code))]
 pub(crate) struct Built {
     pub tile: TerrainTile,
     /// The terrain material and its weight array; `None` without layers
@@ -667,11 +645,12 @@ pub(crate) fn load_layers(ctx: &mut Ctx, path: &str, data: &TerrainData) -> Resu
 
 impl TerrainTile {
     /// Spawns the terrain tile of terrain file `path` (`"format":
-    /// "ponko-terrain"`, as the editor's terrain window saves it: heights
-    /// in a greyscale PNG, ground layers and their weight maps) with its
+    /// "ponko-terrain"`: heights in a greyscale PNG, ground layers and
+    /// their weight maps) with its
     /// corner at `at`: an entity with a [`d3::Transform`](crate::d3::Transform)
     /// and a [`TerrainTile`], with the [`TerrainFile`] that saves it in a
-    /// scene. See the book's editor chapter for the format.
+    /// scene. See [Terrain files](https://ponko.dev/guide/3d.html) in the guide
+    /// for the format.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;

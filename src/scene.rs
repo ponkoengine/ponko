@@ -757,7 +757,6 @@ fn relative2d(r: &crate::d2::Transform, t: &crate::d2::Transform) -> crate::d2::
 use crate::attach::relative3d;
 
 /// The components that hang an entity off another one.
-#[cfg_attr(not(feature = "editor"), allow(dead_code))]
 pub(crate) const PARENT_LINKS: [&str; 4] = ["Attached", "Attached3D", "AttachToJoint", "SkinOf"];
 
 /// The entity that component `name` of `e` hangs it off, if it's one of
@@ -772,21 +771,6 @@ pub(crate) fn link_target(world: &ponko_ecs::World, e: Entity, name: &str) -> Op
         #[cfg(feature = "3d")]
         "SkinOf" => world.get::<crate::anim::SkinOf>(e).map(|s| s.0),
         _ => None,
-    }
-}
-
-/// Takes out of `components`, those of `e`, each link that hangs it off an
-/// entity that isn't in `inside`: where they are spawned again there is no
-/// such entity, or its id is a stranger's.
-#[cfg(feature = "inspector")]
-pub(crate) fn drop_outside_links(
-    world: &ponko_ecs::World,
-    e: Entity,
-    inside: &std::collections::HashSet<Entity>,
-    components: &mut Value,
-) {
-    if let Value::Object(map) = components {
-        map.retain(|name, _| link_target(world, e, name).is_none_or(|to| inside.contains(&to)));
     }
 }
 
@@ -1129,19 +1113,6 @@ mod lockstep_tests {
         ];
         for e in &errors {
             assert!(e.contains("lockstep session"), "{e}");
-        }
-        // The editor's Stop (with the inspector).
-        #[cfg(feature = "inspector")]
-        {
-            let mut editor = crate::editor::Editor::default();
-            editor.play(ctx).unwrap();
-            let extra = ctx.world.spawn((Tag(100),));
-            let err = editor.stop(ctx).unwrap_err();
-            assert_eq!(err.kind(), crate::error::ErrorKind::Unsupported);
-            assert!(err.message().contains("lockstep session"), "{err}");
-            assert!(editor.playing(), "Stop can be retried");
-            assert!(!ctx.time.is_paused(), "a refused Stop doesn't pause the simulation");
-            ctx.world.despawn(extra);
         }
         assert_eq!(WorldReflect::save(&ctx.world).unwrap(), before, "nothing changed");
     }

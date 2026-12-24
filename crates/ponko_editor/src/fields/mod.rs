@@ -27,7 +27,7 @@ mod spread;
 pub mod sums;
 mod text;
 mod transform;
-mod vector;
+pub mod vector;
 
 pub use choice::fit;
 pub use color::by_keys;
@@ -207,6 +207,8 @@ pub struct Field<'a, 'e> {
     pub base: Option<&'a Value>,
     /// Shown, but not to be changed.
     pub fixed: bool,
+    /// The editor works it out: the component has no such field.
+    pub made: bool,
     pub env: &'a mut Env<'e>,
 }
 
@@ -219,6 +221,7 @@ impl<'a, 'e> Field<'a, 'e> {
             schema,
             base,
             fixed: false,
+            made: false,
             env,
         }
     }
@@ -266,6 +269,7 @@ impl<'a, 'e> Field<'a, 'e> {
             schema,
             base,
             fixed: self.fixed,
+            made: self.made,
             env: self.env,
         }
     }
@@ -279,6 +283,7 @@ impl<'a, 'e> Field<'a, 'e> {
             schema,
             base: self.base.filter(|base| !base.is_null()),
             fixed: self.fixed,
+            made: self.made,
             env: self.env,
         }
     }
@@ -539,7 +544,7 @@ pub fn line(ui: &mut Ui, field: &mut Field, value: &mut Value, open: Option<bool
         if gives {
             give_mark(ui, field, up, id);
         }
-        if name.clicked() && ui.input(|i| i.modifiers.command) {
+        if name.clicked() && !field.made && ui.input(|i| i.modifiers.command) {
             out.toggled = false;
             field.pick();
         }
@@ -731,11 +736,10 @@ fn help(ui: &Ui, field: &Field, name: &Response) {
         if field.fixed {
             ui.label(faint("The game works this out; it can't be set.".into()));
         }
-        ui.label(
-            RichText::new(code_path(field))
-                .font(theme::mono(11.0))
-                .color(t.text_faint),
-        );
+        if !field.made {
+            let path = RichText::new(code_path(field)).font(theme::mono(11.0));
+            ui.label(path.color(t.text_faint));
+        }
     });
 }
 
@@ -840,6 +844,9 @@ fn menu(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     {
         changed = *value != clip.0 || field.mixed();
         *value = clip.0;
+    }
+    if field.made {
+        return changed;
     }
     let back = if field.env.running {
         "As It Was"

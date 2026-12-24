@@ -459,10 +459,13 @@ impl Input {
     /// ```
     #[must_use]
     pub fn action_glyphs_for(&self, action: impl ActionRef, device: InputDevice) -> Glyphs {
-        let Some(slot) = action.slot(&self.actions) else {
-            return Glyphs::default();
-        };
-        let Some(action) = self.actions.binding_at(slot) else {
+        self.glyphs_on(action, device, None)
+    }
+
+    /// The glyphs of `action` on `device`, as everybody or one player has it bound.
+    pub(super) fn glyphs_on(&self, action: impl ActionRef, device: InputDevice, player: Option<usize>) -> Glyphs {
+        let slot = action.slot(&self.actions);
+        let Some(action) = slot.and_then(|slot| self.actions.binding_at(slot, player)) else {
             return Glyphs::default();
         };
         match device {
@@ -470,26 +473,40 @@ impl Input {
                 let mine = |p: GamepadSelector| p.matches(pad, &self.controllers.players);
                 pad_glyphs(action, mine, self.gamepad_family(pad))
             }
-            _ => keyboard_glyphs(action),
+            InputDevice::KeyboardHalf(half) => {
+                // Their half's keys, or a key bound for this player alone.
+                let shown = keyboard_glyphs(action, |k| half.has(k));
+                if shown.is_empty() {
+                    keyboard_glyphs(action, |_| true)
+                } else {
+                    shown
+                }
+            }
+            InputDevice::KeyboardMouse => keyboard_glyphs(action, |_| true),
         }
     }
 }
 
-fn keyboard_glyphs(action: &Action) -> Glyphs {
+fn keyboard_glyphs(action: &Action, has: impl Fn(Key) -> bool) -> Glyphs {
     for b in action.buttons() {
         match *b {
-            ButtonBinding::Key(k) => return Glyphs::from_slice(&[Glyph::Key(k)]),
+            ButtonBinding::Key(k) if has(k) => return Glyphs::from_slice(&[Glyph::Key(k)]),
             ButtonBinding::Mouse(m) => return Glyphs::from_slice(&[Glyph::Mouse(m)]),
             _ => {}
         }
     }
     for a in action.axes() {
-        if let AxisBinding::Keys { negative, positive } = *a {
+        if let AxisBinding::Keys { negative, positive } = *a
+            && has(negative)
+            && has(positive)
+        {
             return Glyphs::from_slice(&[Glyph::Key(negative), Glyph::Key(positive)]);
         }
     }
     for a in action.axes2() {
-        if let Axis2Binding::Keys { left, right, up, down } = *a {
+        if let Axis2Binding::Keys { left, right, up, down } = *a
+            && [left, right, up, down].into_iter().all(&has)
+        {
             return Glyphs::from_slice(&[Glyph::Key(up), Glyph::Key(left), Glyph::Key(down), Glyph::Key(right)]);
         }
     }

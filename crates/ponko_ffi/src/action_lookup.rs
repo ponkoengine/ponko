@@ -272,3 +272,34 @@ pub unsafe extern "C" fn ponko_ctx_set_action(
         })
     })
 }
+
+/// `ponko_ctx_set_action` for `player` (from 0) only: the others keep their
+/// bindings (Rust `Input::set_player_action`). Saved with the rest.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_player_action(std::ptr::null_mut(), 1, c"jump".as_ptr(), 0, std::ptr::null(), 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `name` NUL-terminated; `bindings` readable for
+/// `count` values (or null with count 0).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_set_player_action(
+    ctx: *mut PonkoCtx,
+    player: u32,
+    name: *const c_char,
+    kind: u32,
+    bindings: *const PonkoActionBinding,
+    count: usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let name = text(name)?;
+        let action = action_from_c(kind, bindings, count)?;
+        if player as usize >= ponko::input::MAX_PLAYERS {
+            return Err(invalid("player number out of range"));
+        }
+        ctx_access(ctx, |c| {
+            c.input.set_player_action(player as usize, name, action);
+            Ok(())
+        })
+    })
+}

@@ -924,6 +924,8 @@ pub struct Ui {
     /// generation (see [`SLOT_BITS`]).
     free_ids: Vec<UiId>,
     pub(super) screens: Vec<Screen>,
+    /// The screens that belong to one player.
+    pub(super) screen_players: Vec<(UiId, usize)>,
     /// The HUD roots ([`Ui::show_hud`]), drawn below every screen, bottom first.
     pub(super) huds: Vec<UiId>,
     /// Short messages, over every screen ([`Ui::toast`]).
@@ -954,6 +956,8 @@ pub struct Ui {
     pub(super) key_repeat: super::navigation::KeyRepeat,
     /// The floating windows and their desks.
     pub(super) windows: super::window::Windows,
+    /// What it sounds like, and the sound to play now.
+    pub(super) sounds: super::sounds::SoundState,
     /// The screens made from files.
     pub(super) files: super::file_tree::UiFiles,
     /// The colour pickers and colour buttons, and the recent colours.
@@ -1059,6 +1063,7 @@ impl Default for Ui {
             nodes: Vec::new(),
             free_ids: Vec::new(),
             screens: Vec::new(),
+            screen_players: Vec::new(),
             huds: Vec::new(),
             toasts: Default::default(),
             visible: Vec::new(),
@@ -1072,6 +1077,7 @@ impl Default for Ui {
             pressed: None,
             drag: None,
             widgets: Default::default(),
+            sounds: Default::default(),
             motion: Default::default(),
             navigation: Default::default(),
             key_repeat: Default::default(),
@@ -2799,6 +2805,11 @@ impl Ui {
             self.consumed = false;
             self.files_frame();
         }
+        let before = self.before_sounds();
+        self.frame_pass(viewport, input, again);
+        self.after_sounds(before, input, if again { 0.0 } else { self.widgets.dt });
+    }
+    fn frame_pass(&mut self, viewport: Vec2, input: &UiInput, again: bool) {
         self.pointer = input.pointer;
         self.widgets.advance(if again { 0.0 } else { input.dt });
         self.advance_motion(self.widgets.dt);
@@ -3052,6 +3063,7 @@ impl Ui {
         if !self.interactive(id) {
             return;
         }
+        self.sound_used(id);
         match self.node(id).unwrap().widget {
             UiWidget::Button => {
                 self.events.push(UiEvent::Clicked(id));
