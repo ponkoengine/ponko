@@ -684,6 +684,10 @@ struct gamepad_list {
 };
 /// Which stick, for ctx::gamepad_stick.
 enum class stick { left, right };
+/// A step of the mouse's wheel (Rust `WheelStep`), a button of an action: `{ponko::wheel_step::up}`.
+enum class wheel_step : std::uint32_t { up, down, left, right };
+/// How far the wheel turned (Rust `WheelAxis`): up or right is positive.
+enum class wheel_axis : std::uint32_t { vertical, horizontal };
 /// A touch gesture (Rust `Gesture`), for action_binding::gesture and ctx::gesture_events.
 enum class gesture : std::uint32_t { tap, double_tap, long_press, drag, pinch, rotate, swipe_left, swipe_right, swipe_up, swipe_down };
 /// A gesture's amount this frame (Rust `GestureAxis`), for action_binding::gesture_axis: pinch spread
@@ -7080,6 +7084,10 @@ struct action_binding {
     action_binding(gamepad_button b) : action_binding(button(any_gamepad, b)) {}
     action_binding(gamepad_axis a) : action_binding(axis(any_gamepad, a)) {}
     action_binding(ponko::stick s) : action_binding(stick(any_gamepad, s)) {}
+    /// A step of the wheel.
+    action_binding(ponko::wheel_step w) : action_binding(wheel(w)) {}
+    /// How many steps the wheel turned.
+    action_binding(ponko::wheel_axis a) : action_binding(wheel_axis(a)) {}
     ///@}
     /// Key `k` (a button, or 1 for an axis).
     static action_binding key(ponko::key k) { return {{PONKO_ACTION_KEY, 0, static_cast<std::uint32_t>(k), 0, 0, 0, 0}}; }
@@ -7104,7 +7112,13 @@ struct action_binding {
     static action_binding gesture(ponko::gesture g) { return {{PONKO_ACTION_GESTURE, 0, static_cast<std::uint32_t>(g), 0, 0, 0, 0}}; }
     /// A gesture's amount this frame as a scalar axis, times `scale`.
     static action_binding gesture_axis(ponko::gesture_axis a, float scale = 1.0f) { return {{PONKO_ACTION_GESTURE_AXIS, 0, static_cast<std::uint32_t>(a), 0, 0, 0, scale}}; }
-    /// A one-finger drag's movement this frame, in pixels times `scale`, as a vector axis.
+    /// Digital step of the mouse's wheel.
+    static action_binding wheel(ponko::wheel_step w) { return {{PONKO_ACTION_WHEEL, 0, static_cast<std::uint32_t>(w), 0, 0, 0, 0}}; }
+    /// Scalar steps the wheel turned this frame, times `scale` (negative turns it round).
+    static action_binding wheel_axis(ponko::wheel_axis a, float scale = 1.0f) { return {{PONKO_ACTION_WHEEL_AXIS, 0, static_cast<std::uint32_t>(a), 0, 0, 0, scale}}; }
+    /// Vector mouse movement as a speed, like a stick's: 1 at 1000 units a second, times `scale`. Multiply it by ctx::dt.
+    static action_binding mouse_motion(float scale = 1.0f, bool invert_x = false, bool invert_y = false) { return {{PONKO_ACTION_MOUSE_MOTION, 0, invert_x ? 1u : 0u, invert_y ? 1u : 0u, 0, 0, scale}}; }
+    /// Vector one-finger drag in window pixels, times `scale`.
     static action_binding drag(float scale = 1.0f) { return {{PONKO_ACTION_DRAG, 0, 0, 0, 0, 0, scale}}; }
 };
 
@@ -7323,6 +7337,10 @@ struct pressed_input {
     bool is_key() const noexcept { return raw.kind == PONKO_ACTION_KEY; }
     /// Whether it is a mouse button.
     bool is_mouse() const noexcept { return raw.kind == PONKO_ACTION_MOUSE; }
+    /// Whether it is a step of the mouse's wheel.
+    bool is_wheel() const noexcept { return raw.kind == PONKO_ACTION_WHEEL; }
+    /// The wheel's step; meaningful when is_wheel().
+    ponko::wheel_step wheel() const noexcept { return static_cast<ponko::wheel_step>(raw.first); }
     /// Whether it is a gamepad button.
     bool is_gamepad_button() const noexcept { return raw.kind == PONKO_ACTION_GAMEPAD_BUTTON; }
     /// Whether it is a stick or trigger (bind it with `action::axis`).

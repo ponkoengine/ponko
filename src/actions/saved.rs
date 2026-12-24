@@ -238,6 +238,8 @@ impl Action {
                                 add(PressedInput::Axis(AxisBinding::Gesture { axis, scale }));
                             }
                         }
+                        // The mouse's movement has no single input of its own.
+                        Axis2Binding::Mouse { .. } => {}
                     }
                 }
             }
@@ -283,6 +285,7 @@ fn same(a: &PressedInput, b: &PressedInput) -> bool {
                 },
             ) => axis == other && pads(*pad, *other_pad),
             (AxisBinding::Gesture { axis, .. }, AxisBinding::Gesture { axis: other, .. }) => axis == other,
+            (AxisBinding::Wheel { axis, .. }, AxisBinding::Wheel { axis: other, .. }) => axis == other,
             (
                 AxisBinding::Joystick {
                     device, axis, range, ..

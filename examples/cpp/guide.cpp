@@ -90,6 +90,17 @@ std::string bindings_to_save(ponko::ctx& ctx) {
 }
 // ANCHOR_END: saved_bindings
 
+// ANCHOR: wheel_and_mouse
+static ponko::action_map wheel_and_mouse() {
+    ponko::action_map map;
+    map.button("next_weapon", {ponko::wheel_step::up, PONKO_KEY_E});
+    map.axis("zoom", {ponko::wheel_axis::vertical, ponko::action_binding::keys(PONKO_KEY_MINUS, PONKO_KEY_EQUAL)});
+    // The player's sensitivity, and the mouse turned round up and down.
+    map.axis2("aim", {ponko::action_binding::mouse_motion(1.5f, false, true), ponko::stick::right});
+    return map;
+}
+// ANCHOR_END: wheel_and_mouse
+
 // ANCHOR: pressed_this_frame
 // A rebinding prompt: bind whatever button-like input the player presses next.
 static bool rebind_jump(ponko::ctx& ctx) {
