@@ -1041,8 +1041,9 @@ A file in a format the build leaves out fails with an `Unsupported` error
 example: `"tile.webp" is a WebP image, but this build of ponko doesn't read
 WebP: turn on its `image-webp` cargo feature`. Builds without the default
 features, such as a headless server, carry no JPEG decoder. The `3d` feature
-turns on `image-jpeg`, `image-hdr` and `image-exr` for glTF textures and
-environment maps. The C library builds with the engine's defaults; choosing
+turns on `image-jpeg` and `image-hdr` for glTF textures and environment maps;
+for skies in `.exr` files, turn on `image-exr` too. The C library builds with
+the engine's defaults and has `image-exr` as a feature; choosing the other
 image formats from C is not exposed yet.
 
 `save_screenshot` saves the next frame as a PNG once it

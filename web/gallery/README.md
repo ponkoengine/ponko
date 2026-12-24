@@ -56,7 +56,7 @@ its required features, and sits on one line.
 Every example with a window that shows something on its own or with a
 mouse and keyboard is listed. Left out: those without a picture (`headless`,
 `ecs`, `action_map`, `net_messages`, `net_replication`, `net_prediction`,
-`navmesh3d`, `ffi_bench`, `validation_bundle`; `navmesh3d_bake` prints how
+`navmesh3d`, `ffi_bench`; `navmesh3d_bake` prints how
 long a bake took and reads and writes a `.nav` file with `std::fs`, which a
 browser doesn't have; `audio3d` and `audio_mixer` are sounds with an empty
 scene; `window` draws nothing), those that need

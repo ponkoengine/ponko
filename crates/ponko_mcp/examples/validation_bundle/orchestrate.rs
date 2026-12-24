@@ -2,7 +2,7 @@
 
 use crate::bundle::{Assertion, Bundle, CommandSpec, CommandStatus, Redactor, run_command, unavailable};
 use crate::identity;
-use crate::launched::{self, Interaction, Launch};
+use crate::launched::{self, EXAMPLE, Interaction, Launch};
 use crate::reference::{self, Variant};
 use serde_json::{Value, json};
 use std::io;
@@ -75,33 +75,22 @@ pub struct Report {
     pub manifest: Value,
 }
 
-/// Features this example was compiled with, i.e. the ones the engine under
-/// test has.
-pub fn compiled_features() -> Vec<String> {
-    let all = [
-        ("3d", cfg!(feature = "3d")),
-        ("accessibility", cfg!(feature = "accessibility")),
-        ("audio", cfg!(feature = "audio")),
-        ("gamepad", cfg!(feature = "gamepad")),
-        ("hotpatch", cfg!(feature = "hotpatch")),
-        ("inspector", cfg!(feature = "inspector")),
-        ("navmesh", cfg!(feature = "navmesh")),
-        ("physics", cfg!(feature = "physics")),
-        ("physics-determinism", cfg!(feature = "physics-determinism")),
-        ("physics3d", cfg!(feature = "physics3d")),
-        ("profiling", cfg!(feature = "profiling")),
-        ("steam", cfg!(feature = "steam")),
-        ("window", cfg!(feature = "window")),
-    ];
-    all.iter().filter(|(_, on)| *on).map(|(n, _)| n.to_string()).collect()
-}
-
 /// The command that repeats the interaction (no output directory: it is
 /// where the bundle goes, not part of what is run).
 fn reproduce_argv(o: &Options) -> Vec<String> {
-    let mut argv: Vec<String> = ["cargo", "run", "--example", "validation_bundle", "--", "--out", "<DIR>"]
-        .map(String::from)
-        .to_vec();
+    let mut argv: Vec<String> = [
+        "cargo",
+        "run",
+        "-p",
+        env!("CARGO_PKG_NAME"),
+        "--example",
+        EXAMPLE,
+        "--",
+        "--out",
+        "<DIR>",
+    ]
+    .map(String::from)
+    .to_vec();
     // A scenario file's game has no variant and takes its seed its own way.
     if o.scenario.is_none() {
         argv.extend([
@@ -136,7 +125,7 @@ fn reproduce_argv(o: &Options) -> Vec<String> {
             ("--launch-bin", &launch.bin),
         ] {
             // The default example is implied by `--launch`.
-            if let Some(v) = value.as_ref().filter(|v| *v != "validation_bundle") {
+            if let Some(v) = value.as_ref().filter(|v| *v != EXAMPLE) {
                 argv.extend([flag.to_string(), v.clone()]);
             }
         }
@@ -316,7 +305,7 @@ pub fn run(o: &Options) -> io::Result<Report> {
         .features
         .clone()
         .or(reported_features.clone())
-        .unwrap_or_else(compiled_features);
+        .unwrap_or_else(|| ponko::features().map(String::from).collect());
     let features_source = if o.features.is_some() {
         "supplied"
     } else if reported_features.is_some() {

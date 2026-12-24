@@ -15,6 +15,9 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+/// This example, which has the reference game in it.
+pub const EXAMPLE: &str = "validation_bundle";
+
 /// How the game is built and started.
 #[derive(Clone, Debug)]
 pub struct Launch {
@@ -43,12 +46,12 @@ pub struct Launch {
 }
 
 impl Launch {
-    /// `cargo run --example validation_bundle`, headless.
+    /// `cargo run -p ponko_mcp --example validation_bundle`, headless.
     pub fn cargo() -> Self {
         Self {
             program: None,
             cwd: None,
-            example: Some("validation_bundle".into()),
+            example: Some(EXAMPLE.into()),
             bin: None,
             release: false,
             args: None,
@@ -72,6 +75,12 @@ impl Launch {
         }
     }
 
+    /// The package this example is in, where cargo has to be told it.
+    fn package(&self) -> Option<String> {
+        let ours = self.example.as_deref() == Some(EXAMPLE) && self.cwd.is_none();
+        ours.then(|| env!("CARGO_PKG_NAME").to_string())
+    }
+
     fn game_args(&self, variant: Variant, seed: u64) -> Vec<String> {
         self.args.clone().unwrap_or_else(|| {
             ["--serve", "--variant", variant.name(), "--seed", &seed.to_string()]
@@ -88,7 +97,7 @@ impl Launch {
         if !self.release || self.program.is_some() {
             return None;
         }
-        ponko_mcp::control_env_feature(Path::new(self.cwd.as_deref().unwrap_or(".")), None)
+        ponko_mcp::control_env_feature(Path::new(self.cwd.as_deref().unwrap_or(".")), self.package().as_deref())
     }
 
     /// The command line that repeats the launch, for the manifest.
@@ -109,7 +118,11 @@ impl Launch {
         if self.release {
             argv.push("--release".into());
         }
-        for (flag, value) in [("--example", &self.example), ("--bin", &self.bin)] {
+        for (flag, value) in [
+            ("-p", &self.package()),
+            ("--example", &self.example),
+            ("--bin", &self.bin),
+        ] {
             if let Some(v) = value {
                 argv.extend([flag.to_string(), v.clone()]);
             }
@@ -352,6 +365,7 @@ pub fn observe(
     for (key, value) in [
         ("program", &launch.program),
         ("cwd", &launch.cwd),
+        ("package", &launch.package()),
         ("example", &launch.example),
         ("bin", &launch.bin),
     ] {

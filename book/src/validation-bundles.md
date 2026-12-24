@@ -1,7 +1,7 @@
 # Validation bundles
 
 > **Maturity: [tested](maturity.md).** Game: none. Tests:
-> `tests/validation_bundle.rs` and the `validation-bundles` job. Platforms:
+> `crates/ponko_mcp/tests/validation_bundle.rs` and the `validation-bundles` job. Platforms:
 > Linux, headless. Graphics: not involved. Missing: a reference game that uses
 > it.
 
@@ -15,9 +15,9 @@ The tool is the `validation_bundle` example. It never opens a window unless
 you pass `--windowed`.
 
 ```sh
-cargo run --example validation_bundle -- --out target/bundles/buggy --variant buggy
-cargo run --example validation_bundle -- --out target/bundles/fixed --variant fixed --launch
-cargo run --example validation_bundle -- compare target/bundles/buggy target/bundles/fixed
+cargo run -p ponko_mcp --example validation_bundle -- --out target/bundles/buggy --variant buggy
+cargo run -p ponko_mcp --example validation_bundle -- --out target/bundles/fixed --variant fixed --launch
+cargo run -p ponko_mcp --example validation_bundle -- compare target/bundles/buggy target/bundles/fixed
 ```
 
 A bundle shows what one run observed. It is not proof of pixel identity or
@@ -127,7 +127,7 @@ A screenshot in a bundle is an image nobody has looked at yet. It becomes
 visual evidence when someone looks and records what they saw:
 
 ```sh
-cargo run --example validation_bundle -- inspect target/bundles/fixed \
+cargo run -p ponko_mcp --example validation_bundle -- inspect target/bundles/fixed \
   --image screenshots/final.png --verdict ok \
   --note "the body rests on the ground line" --by reviewer
 ```
@@ -141,8 +141,8 @@ two screenshots as equal because their bytes are.
 ## Comparing two bundles
 
 ```sh
-cargo run --example validation_bundle -- compare A B          # text
-cargo run --example validation_bundle -- compare A B --json   # for a tool
+cargo run -p ponko_mcp --example validation_bundle -- compare A B          # text
+cargo run -p ponko_mcp --example validation_bundle -- compare A B --json   # for a tool
 ```
 
 `compare` exits 0 when both bundles are intact and have the same setup and
@@ -196,7 +196,7 @@ start the built executable:
 
 ```sh
 cargo build -p ponko_ffi --release --features control-env
-cargo run --example validation_bundle -- --out target/bundles/battle \
+cargo run -p ponko_mcp --example validation_bundle -- --out target/bundles/battle \
   --launch-program target/native/ponko_cpp_battle \
   --scenario examples/cpp/battle-validation.json \
   --launch-env UNITS=400 --launch-env SEED=7 --launch-env TICKS=1000000
