@@ -371,8 +371,9 @@ fn thing(ui: &mut Ui, editor: &mut Editor, live: bool) {
             note(ui, icons::GLOBE, t.warn, text);
             ui.add_space(space::M);
         }
-        // The name is at the top.
-        let shown = |name: &&String| name.as_str() != "EntityName";
+        // The name is at the top, the rest is the engine's own bookkeeping.
+        let shown =
+            |name: &&String| !["EntityName", "Children", "PrefabInstance", "PrefabParts"].contains(&name.as_str());
         let mut names: Vec<String> = editor.running.values.keys().filter(shown).cloned().collect();
         names.sort_by_key(|name| rank(&editor.catalog, name));
         let words = search_words(&editor.running.fields);
