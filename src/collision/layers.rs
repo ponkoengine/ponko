@@ -308,6 +308,7 @@ impl<'de> Deserialize<'de> for CollisionLayer {
 /// ```
 /// use ponko::collision::SeenLayers;
 /// let solid = SeenLayers::from(["wall", "door"]);
+/// assert_eq!(SeenLayers::from("wall"), SeenLayers::from(["wall"]));
 /// assert_ne!(solid, SeenLayers::default());
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -356,6 +357,18 @@ impl<const N: usize> From<[&str; N]> for SeenLayers {
     #[track_caller]
     fn from(names: [&str; N]) -> Self {
         Self::from(&names[..])
+    }
+}
+
+/// One layer: `.layers("wall")`.
+///
+/// # Panics
+///
+/// With an empty name or one longer than 64 bytes.
+impl From<&str> for SeenLayers {
+    #[track_caller]
+    fn from(name: &str) -> Self {
+        Self::from(&[name][..])
     }
 }
 

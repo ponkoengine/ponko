@@ -39,6 +39,12 @@ pub use dynamic::{CompiledFilter, DynFilter, FilterError, FilterShape, FilterTre
 /// ([`ViewGroup`](crate::ViewGroup)) do exactly that. The implementations
 /// here only make `&T` and `&mut T` to [`Component`]s, which are
 /// `Send + Sync`, and copy [`Entity`] ids.
+#[diagnostic::on_unimplemented(
+    message = "a query can't read `{Self}`",
+    label = "not something a query reads",
+    note = "a query reads `&T`, `&mut T` and `Option<&T>` of components, `Entity`, and tuples of these",
+    note = "`With<T>` and `Without<T>` go into a filter: `world.query::<(Entity, &T)>().filter::<Without<U>>()`"
+)]
 pub unsafe trait QueryData {
     #[doc(hidden)]
     const SEAL: Seal;
