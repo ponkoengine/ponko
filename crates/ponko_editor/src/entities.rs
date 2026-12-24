@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use ponko::{d2, d3};
 use serde_json::{Value, json};
 
@@ -110,11 +110,18 @@ pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>)
     let (Some(level), catalog, layers) = editor.level_and_layers() else {
         return;
     };
-    let place = place.unwrap_or_else(|| level_view::middle(level));
+    let map = (preset.components)().get("TileMapFile").is_some();
+    // The cells of a map begin where those of others do.
+    let place = place.filter(|_| !map).unwrap_or_else(|| level_view::middle(level));
+    let place = if map { Place::Flat(Vec2::ZERO) } else { place };
     let steps = level.doc.steps();
     let id = add_preset(level, catalog, preset, place);
     order::settle(level, catalog, layers, id, place);
     level.doc.join_since(steps);
+    if map {
+        editor.tool = crate::painter::TILES;
+        return;
+    }
     editor.renaming = Some(Item::Entity(id));
 }
 
@@ -856,6 +863,8 @@ pub fn icon(entity: &Entity) -> (&'static str, Look) {
         (i::CUBE, Look::Solid)
     } else if has("Sprite") {
         (i::IMAGE, Look::Flat)
+    } else if has("TileMapFile") {
+        (i::GRID_NINE, Look::Flat)
     } else if particles {
         (i::SPARKLE, solid())
     } else if entity
@@ -946,6 +955,7 @@ presets! {
     5 "Shapes" "Capsule" CYLINDER Some(Kind::Solid) => { "Model": { "mesh": "shape:capsule" } };
     // As large as the pictures of shapes are: 128 pixels, and the scale makes
     // both smaller.
+    3 "Shapes" "Tilemap" GRID_NINE Some(Kind::Flat) => { "TileMapFile": { "path": "" } };
     10 "Physics" "Solid Ground" BOUNDING_BOX Some(Kind::Flat) => {
         "Transform2D": { "scale": [6.0, 0.5] },
         "Sprite": { "texture": "shape:square" },

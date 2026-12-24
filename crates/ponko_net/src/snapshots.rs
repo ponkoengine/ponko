@@ -4,6 +4,7 @@
 //! never touch the wire: you decode your own packets and call `push`.
 
 use glam::{Quat, Vec2, Vec3};
+use ponko_base::transform::{Transform2D, Transform3D};
 
 /// A state that can be blended between two snapshots and predicted past the
 /// last one. Implemented for `f32`, `Vec2`, `Vec3`, `Quat` and [`Pose`];
@@ -155,6 +156,70 @@ impl Pose {
         }
     }
 }
+
+/// Position and scale move in straight lines, the rotation the short way
+/// round; extrapolation keeps the last speed and spin.
+/// ```
+/// # use ponko_net::ponko;
+/// use ponko::net::Interpolate;
+/// use ponko::prelude::*;
+/// let a = ponko::d2::Transform::at(vec2(0.0, 0.0)).rotated(3.0);
+/// let b = ponko::d2::Transform::at(vec2(10.0, 0.0)).rotated(-3.0);
+/// let mid = ponko::d2::Transform::interpolate(&a, &b, 1.0, 0.5);
+/// assert_eq!(mid.position, vec2(5.0, 0.0));
+/// assert!((mid.rotation - std::f32::consts::PI).abs() < 1e-5, "through π, not through 0");
+/// ```
+impl Interpolate for Transform2D {
+    fn interpolate(a: &Self, b: &Self, _span: f32, t: f32) -> Self {
+        Self {
+            position: a.position.lerp(b.position, t),
+            rotation: a.rotation + turn(a.rotation, b.rotation) * t,
+            scale: a.scale.lerp(b.scale, t),
+        }
+    }
+
+    fn extrapolate(prev: &Self, last: &Self, span: f32, ahead: f32) -> Self {
+        if span <= 0.0 {
+            return *last;
+        }
+        Self {
+            position: last.position + (last.position - prev.position) / span * ahead,
+            rotation: last.rotation + turn(prev.rotation, last.rotation) / span * ahead,
+            scale: last.scale,
+        }
+    }
+}
+
+/// Position and scale move in straight lines, the rotation along the
+/// shortest arc; extrapolation keeps the last speed (not the spin).
+/// ```
+/// # use ponko_net::ponko;
+/// use ponko::net::Interpolate;
+/// use ponko::prelude::*;
+/// let a = ponko::d3::Transform::at(vec3(0.0, 0.0, 0.0));
+/// let b = ponko::d3::Transform::at(vec3(0.0, 4.0, 0.0));
+/// assert_eq!(ponko::d3::Transform::interpolate(&a, &b, 1.0, 0.25).position, vec3(0.0, 1.0, 0.0));
+/// ```
+impl Interpolate for Transform3D {
+    fn interpolate(a: &Self, b: &Self, _span: f32, t: f32) -> Self {
+        Self {
+            position: a.position.lerp(b.position, t),
+            rotation: a.rotation.slerp(b.rotation, t).normalize(),
+            scale: a.scale.lerp(b.scale, t),
+        }
+    }
+
+    fn extrapolate(prev: &Self, last: &Self, span: f32, ahead: f32) -> Self {
+        if span <= 0.0 {
+            return *last;
+        }
+        Self {
+            position: last.position + (last.position - prev.position) / span * ahead,
+            ..*last
+        }
+    }
+}
+
 impl Interpolate for Pose {
     fn interpolate(a: &Self, b: &Self, span: f32, t: f32) -> Self {
         let position = match (a.velocity, b.velocity) {

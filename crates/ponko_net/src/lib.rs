@@ -102,7 +102,7 @@ pub mod internal {
 /// a game has it, `ponko::net::...`.
 #[doc(hidden)]
 pub mod ponko {
-    pub use ponko_base::error;
+    pub use ponko_base::{d2, d3, error};
     pub mod net {
         pub use crate::*;
     }
