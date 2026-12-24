@@ -1961,6 +1961,9 @@ pub(crate) struct Assets3D {
     pub morph_bases: std::collections::HashMap<ponko_ecs::Entity, (u32, MorphWeights, MorphWeights)>,
     /// Bounding sphere of each mesh, in its own space: center and radius.
     pub bounds: Vec<(Vec3, f32)>,
+    /// What the models of these meshes need to be drawn with, noted as they
+    /// are collected.
+    pub draw_needs: collect::NotedNeeds,
     /// Half the size of the box around each mesh; its middle is the
     /// bounding sphere's.
     pub half_sizes: Vec<Vec3>,

@@ -17,7 +17,7 @@ use super::static_batch_render_test::{BatchRig, RigSetup, assert_same, glow, gro
 use crate::prelude::*;
 use crate::render::traffic;
 use crate::render::{
-    AntiAliasing, GpuFeature, InstanceBatch, InstanceBatchOptions, InstancePath, Mesh, MeshData, PathEnd, PathMotion,
+    AntiAliasing, GpuFeature, InstanceBatch, InstanceBatchOptions, InstancePath, Mesh, MeshData, PathMotion,
 };
 
 /// Same device, placement worked out on the GPU and on the CPU: a few
