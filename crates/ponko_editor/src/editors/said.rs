@@ -390,6 +390,24 @@ pub fn segments(ui: &mut Ui, names: &[&str], now: Option<usize>) -> Option<usize
     picked
 }
 
+/// Whether a clip stops at its end, as two words or, with little room, a
+/// button; what was picked.
+pub fn once(ui: &mut Ui, now: bool) -> Option<bool> {
+    if ui.available_width() < 190.0 {
+        let hint = if now {
+            "It stops at its end. Click to have it loop"
+        } else {
+            "It loops. Click to have it stop at its end"
+        };
+        return widgets::icon_button(ui, icons::REPEAT, !now, hint)
+            .clicked()
+            .then_some(!now);
+    }
+    let size = Vec2::new(108.0, space::ROW);
+    let picked = ui.allocate_ui(size, |ui| segments(ui, &["Loops", "Once"], Some(usize::from(now))));
+    picked.inner.map(|picked| picked == 1)
+}
+
 /// The title of a group of rows.
 pub fn heading(ui: &mut Ui, text: &str) {
     let t = theme(ui);
@@ -767,7 +785,7 @@ fn sound(ui: &mut Ui, rows: &mut Rows) {
         "All at once for short sounds; while it plays for music, which takes little memory then",
         &[(Use, path)],
         |rows, ui| {
-            let options = [(json!(false), "At once"), (json!(true), "While it plays")];
+            let options = [(json!(false), "At once"), (json!(true), "Streamed")];
             rows.words(ui, &options, 0, Use, path, "Loading");
         },
     );

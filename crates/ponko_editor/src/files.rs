@@ -4,7 +4,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::{asset_settings, code};
 use crate::editor::{Editor, Request};
 use crate::index::COOK;
 use crate::log::Level as Weight;
@@ -13,6 +12,7 @@ use crate::problems::Place;
 use crate::project::{AssetKind, Project, kind_of};
 use crate::rearrange;
 use crate::settings::write_bytes;
+use crate::{asset_settings, code};
 
 /// Files that run when they are opened. One that came with a project of
 /// somebody else must not do that because of a double click.

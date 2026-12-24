@@ -67,7 +67,10 @@ impl Picture {
     /// Draws the pixels of `part` into `rect`.
     pub fn paint(&self, painter: &egui::Painter, part: Rect, rect: Rect, tint: Color32) {
         let size = vec2(self.size[0] as f32, self.size[1] as f32);
-        let uv = Rect::from_min_max((part.min.to_vec2() / size).to_pos2(), (part.max.to_vec2() / size).to_pos2());
+        let uv = Rect::from_min_max(
+            (part.min.to_vec2() / size).to_pos2(),
+            (part.max.to_vec2() / size).to_pos2(),
+        );
         painter.image(self.texture.id(), rect, uv, tint);
     }
 }
@@ -130,16 +133,18 @@ impl Image {
     fn said(&self, editor: &Editor) -> Result<Map<String, Value>, String> {
         let project = editor.project.as_ref().ok_or("No project is open")?;
         let mut all = asset_settings::said(project, &editor.asset_settings, In::Use, &self.name)?.all;
-        editor
-            .asset_settings
-            .with_typing(In::Use, &self.name, &mut all);
+        editor.asset_settings.with_typing(In::Use, &self.name, &mut all);
         Ok(all)
     }
 }
 
 /// Enlarged as it is in the game; small it is smooth.
 fn options(sharp: bool) -> TextureOptions {
-    let magnification = if sharp { TextureFilter::Nearest } else { TextureFilter::Linear };
+    let magnification = if sharp {
+        TextureFilter::Nearest
+    } else {
+        TextureFilter::Linear
+    };
     TextureOptions {
         magnification,
         ..TextureOptions::LINEAR
@@ -194,7 +199,14 @@ impl AssetEditor for Image {
 }
 
 impl Image {
-    fn bar(&mut self, ui: &mut Ui, editor: &mut Editor, picture: &Picture, said: &Map<String, Value>, cut: Option<Cut>) {
+    fn bar(
+        &mut self,
+        ui: &mut Ui,
+        editor: &mut Editor,
+        picture: &Picture,
+        said: &Map<String, Value>,
+        cut: Option<Cut>,
+    ) {
         let t = theme(ui);
         let wide = ui.available_width() > WIDE;
         widgets::toolbar(ui, |ui| {

@@ -11,7 +11,7 @@ use eframe::egui::{
 use serde_json::{Map, Value, json};
 
 use super::image::{Picture, set, squares};
-use super::said::{Num, Rows, segments};
+use super::said::{self, Num, Rows};
 use super::sheet::{Cut, Step, steps, with_steps};
 use super::uses_of_clips;
 use crate::asset_settings::{self, In};
@@ -22,6 +22,8 @@ use crate::{icons, widgets};
 
 /// The speed of a clip that says none, as in the engine.
 const FPS: f64 = 10.0;
+/// From this width on all of a clip has room beside the list.
+const WIDE: f32 = 640.0;
 
 #[derive(Default)]
 pub struct Clips {
@@ -83,7 +85,7 @@ impl Clips {
         let tall = ui.available_height();
         egui::Panel::bottom("sprite clips")
             .resizable(true)
-            .default_size((tall * 0.36).clamp(150.0, 210.0))
+            .default_size((tall * 0.36).clamp(if ui.available_width() < WIDE { 178.0 } else { 150.0 }, 210.0))
             .size_range(130.0..=(tall * 0.6).max(140.0))
             .frame(Frame::new().fill(t.panel).inner_margin(Margin::symmetric(10, 8)))
             .show(ui, |ui| {
@@ -96,7 +98,15 @@ impl Clips {
                     let layout = Layout::top_down(Align::Min);
                     UiBuilder::new().id_salt(name).max_rect(rect).layout(layout)
                 };
-                self.names(&mut ui.new_child(room("names", left)), editor, name, clips, picture, cut, picked);
+                self.names(
+                    &mut ui.new_child(room("names", left)),
+                    editor,
+                    name,
+                    clips,
+                    picture,
+                    cut,
+                    picked,
+                );
                 let middle = middle.shrink2(vec2(14.0, 0.0));
                 let open = self.open.clone();
                 match open.as_ref().and_then(|open| Some((open, clips.get(open)?))) {
@@ -138,7 +148,11 @@ impl Clips {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let count = picked.len();
-                    let hint = if count == 0 { "Pick frames first" } else { "Name, like run" };
+                    let hint = if count == 0 {
+                        "Pick frames first"
+                    } else {
+                        "Name, like run"
+                    };
                     let edit = TextEdit::singleline(&mut self.new)
                         .hint_text(RichText::new(hint).color(t.text_faint))
                         .desired_width(ui.available_width() - 34.0);
@@ -223,6 +237,25 @@ impl Clips {
         picked.clear();
     }
 
+    /// The box with the name of the open clip.
+    fn title(&mut self, ui: &mut Ui, editor: &mut Editor, name: &str, open: (&str, &Value), width: f32) {
+        let title = open.0;
+        let mut text = self.name.clone().unwrap_or_else(|| title.to_string());
+        let edit = TextEdit::singleline(&mut text).desired_width(width);
+        let edit = ui.add(edit).on_hover_text("Its name");
+        if edit.changed() {
+            self.name = Some(text);
+        }
+        if edit.lost_focus()
+            && let Some(new) = self.name.take().map(|n| n.trim().to_string())
+            && !new.is_empty()
+            && new != title
+            && !ui.input(|i| i.key_pressed(Key::Escape))
+        {
+            self.rename(editor, name, open, &new);
+        }
+    }
+
     /// The open clip: its name, its speed and its frames.
     #[allow(clippy::too_many_arguments)]
     fn strip(
@@ -236,20 +269,14 @@ impl Clips {
         picked: &mut Vec<u32>,
     ) {
         let mut steps = steps(clip);
+        // With little room the name gets a line of its own.
+        let narrow = ui.available_width() < 340.0;
+        if narrow {
+            self.title(ui, editor, name, (title, clip), f32::INFINITY);
+        }
         ui.horizontal(|ui| {
-            let mut text = self.name.clone().unwrap_or_else(|| title.clone());
-            let edit = TextEdit::singleline(&mut text).desired_width((ui.available_width() - 250.0).clamp(60.0, 140.0));
-            let edit = ui.add(edit).on_hover_text("Its name");
-            if edit.changed() {
-                self.name = Some(text);
-            }
-            if edit.lost_focus()
-                && let Some(new) = self.name.take().map(|n| n.trim().to_string())
-                && !new.is_empty()
-                && new != *title
-                && !ui.input(|i| i.key_pressed(Key::Escape))
-            {
-                self.rename(editor, name, (title, clip), &new);
+            if !narrow {
+                self.title(ui, editor, name, (title, clip), 130.0);
             }
             let names = [name.to_string()];
             if let Ok(mut rows) = Rows::new(ui, editor, &names) {
@@ -257,12 +284,8 @@ impl Clips {
                 rows.number(ui, 58.0, &speed, In::Use, &["sheet", "clips", title, "fps"], "Speed");
             }
             let once = clip["once"].as_bool().unwrap_or(false);
-            let words = ["Loops", "Once"];
-            let picks = ui.allocate_ui(vec2(108.0, space::ROW), |ui| {
-                segments(ui, &words, Some(usize::from(once)))
-            });
-            if let Some(once) = picks.inner {
-                let value = (once == 1).then(|| json!(true));
+            if let Some(once) = said::once(ui, once) {
+                let value = once.then(|| json!(true));
                 set(editor, name, &[(&["sheet", "clips", title, "once"], value)], "Looping");
             }
             let add = ui.add_enabled_ui(!picked.is_empty(), |ui| {
@@ -461,7 +484,9 @@ impl Clips {
     fn rename(&mut self, editor: &mut Editor, name: &str, (title, clip): (&str, &Value), new: &str) {
         let there = |name: &str| {
             let project = editor.project.as_ref()?;
-            let all = asset_settings::said(project, &editor.asset_settings, In::Use, name).ok()?.all;
+            let all = asset_settings::said(project, &editor.asset_settings, In::Use, name)
+                .ok()?
+                .all;
             Some(list(&all)?.contains_key(new))
         };
         if there(name) == Some(true) {
@@ -516,7 +541,10 @@ impl Clips {
         let color = if response.hovered() { t.text } else { t.text_dim };
         let text = format!("{icon}  {title}");
         let galley = ui.painter().layout_no_wrap(text, theme::regular(size::SMALL), color);
-        let at = Pos2::new((all.center().x - galley.size().x / 2.0).max(all.left() + 6.0), all.bottom() - 19.0);
+        let at = Pos2::new(
+            (all.center().x - galley.size().x / 2.0).max(all.left() + 6.0),
+            all.bottom() - 19.0,
+        );
         ui.painter().with_clip_rect(all.shrink(4.0)).galley(at, galley, color);
         response.on_hover_text(hint);
     }

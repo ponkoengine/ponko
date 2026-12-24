@@ -91,8 +91,15 @@ fn ignored_because(extension: &str) -> &'static str {
 }
 
 /// Says `message` where a developer sees it: stderr, or the browser's
-/// console on the web (stderr goes nowhere there).
+/// console on the web (stderr goes nowhere there). Once: a file is read again
+/// for its meshes, its skeleton and its clips.
 pub(super) fn warn(message: &str) {
+    static SAID: std::sync::Mutex<std::collections::BTreeSet<String>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let mut said = SAID.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !said.insert(message.to_string()) {
+        return;
+    }
     #[cfg(target_arch = "wasm32")]
     web_sys::console::warn_1(&wasm_bindgen::JsValue::from_str(&format!("ponko: {message}")));
     #[cfg(not(target_arch = "wasm32"))]

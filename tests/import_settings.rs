@@ -19,9 +19,11 @@ fn import(files: Value) -> String {
 
 /// A tower, 100 by 100 and 200 high along Z, on one joint that its clip
 /// "Take 001" lifts by 100 within two seconds, as a program that counts in
-/// centimeters writes it.
-fn tower() -> Vec<u8> {
+/// centimeters writes it. Its corners are stored `shrunk` times as small, for
+/// its joint to put right.
+fn tower(shrunk: f32) -> Vec<u8> {
     let corners: [[f32; 3]; 4] = [[0.0; 3], [100.0, 0.0, 0.0], [0.0, 100.0, 0.0], [0.0, 0.0, 200.0]];
+    let corners = corners.map(|corner| corner.map(|v| v / shrunk));
     let mut bytes: Vec<u8> = Vec::new();
     let mut views = Vec::new();
     let mut accessors = Vec::new();
@@ -40,8 +42,10 @@ fn tower() -> Vec<u8> {
     let weights = add("VEC4", 5126, 4, floats([[1.0, 0.0, 0.0, 0.0]; 4].as_flattened()));
     let times = add("SCALAR", 5126, 2, floats(&[0.0, 2.0]));
     let lifts = add("VEC3", 5126, 2, floats(&[0.0, 0.0, 0.0, 0.0, 0.0, 100.0]));
+    let bind = Mat4::from_scale(Vec3::splat(shrunk));
+    let binds = add("MAT4", 5126, 1, floats(&bind.to_cols_array()));
     accessors[at]["min"] = json!([0.0, 0.0, 0.0]);
-    accessors[at]["max"] = json!([100.0, 100.0, 200.0]);
+    accessors[at]["max"] = json!([100.0 / shrunk, 100.0 / shrunk, 200.0 / shrunk]);
     accessors[times]["min"] = json!([0.0]);
     accessors[times]["max"] = json!([2.0]);
     let json = json!({
@@ -49,7 +53,7 @@ fn tower() -> Vec<u8> {
         "scene": 0,
         "scenes": [{ "nodes": [0, 1] }],
         "nodes": [{ "name": "Tower", "mesh": 0, "skin": 0 }, { "name": "Root" }],
-        "skins": [{ "joints": [1] }],
+        "skins": [{ "joints": [1], "inverseBindMatrices": binds }],
         "meshes": [{ "primitives": [{ "indices": faces,
             "attributes": { "POSITION": at, "JOINTS_0": bones, "WEIGHTS_0": weights } }] }],
         "animations": [{ "name": "Take 001",
@@ -80,13 +84,15 @@ fn near(a: Vec3, b: Vec3) {
 fn a_model_is_the_size_its_settings_say_with_its_clips_and_its_collider() {
     let settings = import(json!({
         "**/*.glb": { "scale": 0.01, "up": "z" },
+        "figure.glb": { "collider": "hull" },
         "tower.glb": { "collider": "box", "clips": {
             "rise": { "from": "Take 001", "start": 0.5, "end": 1.5, "once": true, "events": { "0.5": "creak" } },
             "gone": { "from": "Take 002", "start": 0.0, "end": 1.0 }
         } }
     }));
     let source = MemorySource::new("towers")
-        .with("props/tower.glb", tower())
+        .with("props/tower.glb", tower(1.0))
+        .with("props/figure.glb", tower(50.0))
         .with("props/import.json", settings);
     let game = Game::new("t", 1, 1).physics3d(Vec3::ZERO);
     game.sim_system(|ctx: &mut Ctx| {
@@ -103,6 +109,8 @@ fn a_model_is_the_size_its_settings_say_with_its_clips_and_its_collider() {
             let top = down(ctx, 101.0).expect("the one that is twice as large too");
             assert!((top - 4.0).abs() < 0.01, "{top}");
             assert!(down(ctx, 201.0).is_none(), "one with its own collider keeps it");
+            let slope = down(ctx, 300.2).expect("a figure is as large as it stands");
+            assert!(slope > 0.1 && slope < 2.0, "{slope}");
         }
     })
     .run_headless_with(3, move |ctx| {
@@ -142,6 +150,9 @@ fn a_model_is_the_size_its_settings_say_with_its_clips_and_its_collider() {
             Collider::sphere(0.1),
         );
         ctx.world.spawn(own);
+        let figure = ctx.gfx.load_mesh("props/figure.glb");
+        ctx.world
+            .spawn((Transform::at(vec3(300.0, 0.0, 0.0)), Model::new(figure)));
     });
 }
 
@@ -177,7 +188,7 @@ fn settings_saved_while_the_game_runs_reach_what_is_loaded() {
     let folder = common::TempAsset::new("import");
     std::fs::create_dir_all(folder.path()).unwrap();
     let write = |name: &str, bytes: &[u8]| std::fs::write(folder.path().join(name), bytes).unwrap();
-    write("tower.glb", &tower());
+    write("tower.glb", &tower(1.0));
     write(
         "import.json",
         import(json!({ "tower.glb": { "scale": 0.01 } })).as_bytes(),

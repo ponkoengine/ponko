@@ -90,6 +90,27 @@ pub(crate) fn solid_models(ctx: &mut Ctx) {
     ctx.physics3d.models = known;
 }
 
+/// The models without a collider whose settings name one: where no tick
+/// runs, as in a level in the editor, nothing gives it to them.
+pub(crate) fn wanted(ctx: &mut Ctx) -> Vec<(crate::d3::Transform, Collider3D)> {
+    let mut models = Vec::new();
+    ctx.world
+        .query::<(&crate::d3::Transform, &Model)>()
+        .filter::<(Without<Collider3D>, Without<Character3D>, Without<TerrainCollider>)>()
+        .for_each(|(t, model)| models.push((*t, model.mesh)));
+    let mut known = std::mem::take(&mut ctx.physics3d.models);
+    let mut wanted = Vec::new();
+    for (t, mesh) in models {
+        let collider = *known.by_mesh.entry(mesh).or_insert_with(|| {
+            let path = ctx.gfx.mesh_names.name(mesh.id)?.to_string();
+            ctx.collider_said_of(&path)
+        });
+        wanted.extend(collider.map(|c| (t, c)));
+    }
+    ctx.physics3d.models = known;
+    wanted
+}
+
 impl Ctx {
     /// The collider the settings of the model `path` give it, if any. What
     /// is wrong with the file was said as it was loaded.
@@ -100,7 +121,7 @@ impl Ctx {
             Shape::Hull => self.try_load_collision_mesh_with(path, options.with_convex(true)),
             Shape::Mesh => self.try_load_collision_mesh_with(path, options),
             Shape::Box | Shape::Capsule => {
-                let (data, ..) = self.gfx.read_mesh_data(path).ok()?;
+                let (data, ..) = self.gfx.read_solid_data(path).ok()?;
                 let low = data.positions.iter().copied().reduce(Vec3::min)?;
                 let high = data.positions.iter().copied().reduce(Vec3::max)?;
                 let size = high - low;

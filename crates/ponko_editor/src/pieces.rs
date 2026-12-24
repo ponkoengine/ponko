@@ -86,7 +86,9 @@ impl Contents {
         let children = |i: usize| nodes[i]["children"].as_array().into_iter().flatten().filter_map(index);
         let there = |i: &usize| *i < nodes.len();
 
-        let of_skins = list("skins").iter().flat_map(|s| s["joints"].as_array().into_iter().flatten());
+        let of_skins = list("skins")
+            .iter()
+            .flat_map(|s| s["joints"].as_array().into_iter().flatten());
         let joints: HashSet<usize> = of_skins.filter_map(index).filter(there).collect();
         let below: HashSet<usize> = (0..nodes.len()).flat_map(|i| children(i).collect::<Vec<_>>()).collect();
 
@@ -110,8 +112,7 @@ impl Contents {
             }
             let group = !below.contains(&i) && all.len() > 1;
             let title = name(node);
-            if shows && (seen[i] || group) && !joints.contains(&i) && !title.is_empty() && known.insert(title.clone())
-            {
+            if shows && (seen[i] || group) && !joints.contains(&i) && !title.is_empty() && known.insert(title.clone()) {
                 objects.push(title);
             }
         }

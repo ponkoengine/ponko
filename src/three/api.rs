@@ -947,7 +947,7 @@ impl Graphics {
     /// Game::new("t", 1, 1).run_headless_with(0, |ctx| assert!(wall(ctx).is_err()));
     /// ```
     pub fn try_load_mesh_data(&self, path: &str) -> Result<MeshData, crate::error::Error> {
-        self.read_mesh_data(path).map(|(data, ..)| data)
+        self.read_gltf(path).map(|(loaded, _)| loaded.data)
     }
 
     /// The parts of the model in `path`: which of the indices of its
@@ -979,16 +979,6 @@ impl Graphics {
             .collect())
     }
 
-    /// [`try_load_mesh_data`](Self::try_load_mesh_data), where the file was
-    /// found, and the files its buffers came from.
-    pub(crate) fn read_mesh_data(
-        &self,
-        path: &str,
-    ) -> Result<(MeshData, assets::Origin, Vec<String>), crate::error::Error> {
-        let (loaded, origin) = self.read_gltf(path)?;
-        Ok((loaded.data, origin, loaded.files))
-    }
-
     /// [`try_load_mesh_data`](Self::try_load_mesh_data) of a skinned model
     /// with its corners and normals where `skeleton`'s pose puts them, in
     /// the entity's own space: to find what a click hits on a figure as it
@@ -1015,25 +1005,25 @@ impl Graphics {
         let (loaded, _) = self.read_gltf(path)?;
         let mut data = loaded.data;
         if let Some(skin) = &loaded.skin {
-            let there = skeleton.joints().len();
-            let slot = |(joint, bind): (&u16, &glam::Mat4)| match usize::from(*joint) {
-                joint if joint < there => skeleton.joint_matrix(joint) * *bind,
-                _ => glam::Mat4::IDENTITY, // no such joint: as modelled
-            };
-            let slots: Vec<glam::Mat4> = skin.slots.iter().zip(&skin.inverse_binds).map(slot).collect();
-            for (i, (joints, weights)) in data.joints.iter().zip(&data.weights).enumerate() {
-                let by = super::skin::blend(&slots, *joints, super::skin::normalized(*weights));
-                if let Some(at) = data.positions.get_mut(i) {
-                    *at = by.transform_point3(*at);
-                }
-                if let Some(normal) = data.normals.get_mut(i) {
-                    *normal = by.transform_vector3(*normal).normalize_or(*normal);
-                }
-            }
-            data.joints.clear();
-            data.weights.clear();
+            pose(&mut data, skin, skeleton);
         }
         Ok(data)
+    }
+
+    /// The shape of a model for physics, a figure as it stands at rest: its
+    /// corners as they are stored may be in any space. With where the file
+    /// was found and the files its buffers came from.
+    #[cfg(feature = "physics3d")]
+    pub(crate) fn read_solid_data(
+        &self,
+        path: &str,
+    ) -> Result<(MeshData, assets::Origin, Vec<String>), crate::error::Error> {
+        let (loaded, origin) = self.read_gltf(path)?;
+        let mut data = loaded.data;
+        if let Some(skin) = &loaded.skin {
+            pose(&mut data, skin, &Skeleton::from_shared(skin.joints.clone()));
+        }
+        Ok((data, origin, loaded.files))
     }
 
     /// What is said of the model `path`.
@@ -3132,6 +3122,28 @@ impl Graphics {
             renderer.free_mesh(mesh.slot());
         }
     }
+}
+
+/// Puts the corners and normals of a skinned model where `skeleton`'s pose
+/// has them, in the entity's own space.
+fn pose(data: &mut MeshData, skin: &gltf::LoadedSkin, skeleton: &Skeleton) {
+    let there = skeleton.joints().len();
+    let slot = |(joint, bind): (&u16, &glam::Mat4)| match usize::from(*joint) {
+        joint if joint < there => skeleton.joint_matrix(joint) * *bind,
+        _ => glam::Mat4::IDENTITY, // no such joint: as modelled
+    };
+    let slots: Vec<glam::Mat4> = skin.slots.iter().zip(&skin.inverse_binds).map(slot).collect();
+    for (i, (joints, weights)) in data.joints.iter().zip(&data.weights).enumerate() {
+        let by = super::skin::blend(&slots, *joints, super::skin::normalized(*weights));
+        if let Some(at) = data.positions.get_mut(i) {
+            *at = by.transform_point3(*at);
+        }
+        if let Some(normal) = data.normals.get_mut(i) {
+            *normal = by.transform_vector3(*normal).normalize_or(*normal);
+        }
+    }
+    data.joints.clear();
+    data.weights.clear();
 }
 
 impl Ctx {

@@ -155,7 +155,9 @@ impl Sound {
             stage.hear_from((self.at - start).max(0.0));
             self.stage = Some((stage, said.clone()));
         }
-        let Some((stage, _)) = &mut self.stage else { return Ok(()) };
+        let Some((stage, _)) = &mut self.stage else {
+            return Ok(());
+        };
         if seek && same {
             stage.hear_from((self.at - start).max(0.0));
         }
@@ -190,9 +192,7 @@ impl AssetEditor for Sound {
         let said = editor.project.as_ref().map(|project| {
             let said = asset_settings::said(project, &editor.asset_settings, In::Use, &self.name)?;
             let mut shown = said.all.clone();
-            editor
-                .asset_settings
-                .with_typing(In::Use, &self.name, &mut shown);
+            editor.asset_settings.with_typing(In::Use, &self.name, &mut shown);
             Ok::<_, String>((said.all, shown))
         });
         let (written, said) = match said {
@@ -252,8 +252,7 @@ impl AssetEditor for Sound {
             let text = format!("{} / {} s", clock(self.at, 0.01), clock(trim[1] - trim[0], 0.01));
             ui.label(RichText::new(text).size(size::SMALL).color(t.text_dim));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let all = self.part.to.is_none();
-                if widgets::icon_button(ui, icons::FRAME_CORNERS, all, "Show all of it").clicked() {
+                if widgets::icon_button(ui, icons::FRAME_CORNERS, false, "Show all of it").clicked() {
                     self.part = Part::default();
                 }
                 let rate = wave.samples.rate as f32 / 1000.0;

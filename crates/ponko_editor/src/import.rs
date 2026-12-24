@@ -821,7 +821,10 @@ mod tests {
         std::fs::rename(assets.join("art/crab-2.png"), assets.join("art/crab.png")).unwrap();
         let again = drop();
         assert!(again.taken.is_empty(), "it is the same file");
-        assert_eq!(carry_out(again, Answer::Replace, &assets, &count, &AtomicBool::new(false)).copied, 0);
+        assert_eq!(
+            carry_out(again, Answer::Replace, &assets, &count, &AtomicBool::new(false)).copied,
+            0
+        );
         // One of the project's own is only shown.
         let own = plan(&[assets.join("art/crab.png")], "", &assets);
         assert_eq!(

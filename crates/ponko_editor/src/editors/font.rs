@@ -28,9 +28,21 @@ inventory::submit! {
 /// For a project without languages: which ones the font can write.
 const SAMPLES: [(&str, &str, bool); 14] = [
     ("English", "Sphinx of black quartz, judge my vow", false),
-    ("Français", "Voix ambiguë d’un cœur qui, au zéphyr, préfère les jattes de kiwis", false),
-    ("Deutsch", "Falsches Üben von Xylophonmusik quält jeden größeren Zwerg", false),
-    ("Español", "El pingüino Wenceslao hizo kilómetros bajo exhaustiva lluvia, ¿añoraba?", false),
+    (
+        "Français",
+        "Voix ambiguë d’un cœur qui, au zéphyr, préfère les jattes de kiwis",
+        false,
+    ),
+    (
+        "Deutsch",
+        "Falsches Üben von Xylophonmusik quält jeden größeren Zwerg",
+        false,
+    ),
+    (
+        "Español",
+        "El pingüino Wenceslao hizo kilómetros bajo exhaustiva lluvia, ¿añoraba?",
+        false,
+    ),
     ("Polski", "Zażółć gęślą jaźń", false),
     ("Čeština", "Příliš žluťoučký kůň úpěl ďábelské ódy", false),
     ("Türkçe", "Pijamalı hasta yağız şoföre çabucak güvendi", false),
@@ -63,6 +75,8 @@ struct Font {
 /// One language with a sample.
 struct Row {
     title: String,
+    /// What stands for the title where the editor can't write it.
+    code: String,
     text: String,
     rtl: bool,
     missing: Vec<char>,
@@ -110,6 +124,7 @@ impl Font {
                 if missing(font, [text]).is_empty() {
                     self.rows.push(Row {
                         title: title.to_string(),
+                        code: String::new(),
                         text: text.to_string(),
                         rtl,
                         missing: Vec::new(),
@@ -138,7 +153,8 @@ impl Row {
             texts = short.take(6).cloned().collect();
         }
         Self {
-            title: format!("{}  {}", language.title, language.code),
+            title: language.title.clone(),
+            code: language.code.clone(),
             text: texts.join("  ·  "),
             rtl: language.rtl,
             missing: missing(font, language.texts.iter().map(String::as_str)),
@@ -165,11 +181,17 @@ impl AssetEditor for Font {
                 .desired_width((ui.available_width() - 190.0).clamp(80.0, 320.0));
             ui.add(edit);
             let size = DragValue::new(&mut self.size).range(8.0..=160.0).speed(0.3);
-            ui.add(size.max_decimals(0).suffix(" px")).on_hover_text("How large it is written");
-            ui.label(RichText::new(format!("{count} signs")).size(size::SMALL).color(t.text_dim));
+            ui.add(size.max_decimals(0).suffix(" px"))
+                .on_hover_text("How large it is written");
+            ui.label(
+                RichText::new(format!("{count} signs"))
+                    .size(size::SMALL)
+                    .color(t.text_dim),
+            );
         });
         let own = (!self.own.trim().is_empty()).then(|| Row {
             title: "Your text".into(),
+            code: String::new(),
             rtl: false,
             missing: missing(font, [self.own.as_str()]),
             text: self.own.clone(),
@@ -185,7 +207,8 @@ impl AssetEditor for Font {
         let whole = high * rows.len() as f32 + last;
         let area = ScrollArea::vertical().auto_shrink(false);
         area.show_viewport(ui, |ui, view| {
-            let (space, _) = ui.allocate_exact_size(vec2(ui.available_width(), whole.max(view.height())), Sense::hover());
+            let (space, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), whole.max(view.height())), Sense::hover());
             for (i, row) in rows.iter().enumerate() {
                 let top = i as f32 * high;
                 if top + high < view.top() || top > view.bottom() {
@@ -208,17 +231,27 @@ impl AssetEditor for Font {
                 (true, _) => return,
                 (false, []) => "The project has no languages yet.".to_string(),
                 (false, lacks) => {
-                    format!("The project has no languages yet. The font hasn't got the letters for {}.", lacks.join(", "))
+                    format!(
+                        "The project has no languages yet. The font hasn't got the letters for {}.",
+                        lacks.join(", ")
+                    )
                 }
             };
             let font = theme::regular(size::SMALL);
-            let galley = ui.painter().layout(text, font, t.text_faint, space.width() - EDGE * 2.0);
+            let galley = ui
+                .painter()
+                .layout(text, font, t.text_faint, space.width() - EDGE * 2.0);
             ui.painter().galley(at, galley, t.text_faint);
         });
         if let Err(why) = self.write(ui, editor, all, under, words) {
             let at = all.center();
-            ui.painter()
-                .text(at, egui::Align2::CENTER_CENTER, why, theme::regular(size::BODY), t.error);
+            ui.painter().text(
+                at,
+                egui::Align2::CENTER_CENTER,
+                why,
+                theme::regular(size::BODY),
+                t.error,
+            );
         }
     }
 }
@@ -227,23 +260,51 @@ impl AssetEditor for Font {
 fn caption(ui: &Ui, row: &Row, rect: Rect) {
     let t = theme(ui);
     let font = theme::regular(size::SMALL);
-    let title = ui.painter().layout_no_wrap(row.title.clone(), font.clone(), t.text_dim);
-    let x = if row.rtl { rect.right() - title.size().x } else { rect.left() };
+    let can = ui.ctx().fonts_mut(|fonts| fonts.has_glyphs(&font, &row.title));
+    let title = match (can, row.code.as_str()) {
+        (true, "") => row.title.clone(),
+        (true, code) => format!("{}  {code}", row.title),
+        (false, code) => code.to_string(),
+    };
+    let title = ui.painter().layout_no_wrap(title, font.clone(), t.text_dim);
+    let x = if row.rtl {
+        rect.right() - title.size().x
+    } else {
+        rect.left()
+    };
     let wide = title.size().x;
     ui.painter().galley(Pos2::new(x, rect.top()), title, t.text_dim);
     if row.missing.is_empty() {
         return;
     }
     const MOST: usize = 40;
-    let letters: Vec<String> = row.missing.iter().take(MOST).map(char::to_string).collect();
-    let more = row.missing.len().saturating_sub(MOST);
-    let more = if more > 0 { format!("  and {more} more") } else { String::new() };
-    let text = format!("{}  lacks  {}{more}", icons::WARNING, letters.join(" "));
+    // Those the editor itself can write.
+    let list = ui.ctx().fonts_mut(|fonts| {
+        let can = row.missing.iter().filter(|c| fonts.has_glyph(&font, **c));
+        can.take(MOST).map(char::to_string).collect::<Vec<_>>()
+    });
+    let more = row.missing.len() - list.len();
+    let more = match (more, list.is_empty()) {
+        (0, _) => String::new(),
+        (more, true) => format!("{more} letters"),
+        (more, false) => format!("  and {more} more"),
+    };
+    let mut sample = letters(&row.text).filter(|c| *c != '·').peekable();
+    let none = sample.peek().is_some() && sample.all(|c| row.missing.contains(&c));
+    let text = if none {
+        format!("{}  It has none of its letters", icons::WARNING)
+    } else {
+        format!("{}  lacks  {}{more}", icons::WARNING, list.join(" "))
+    };
     let room = (rect.width() - wide - 14.0).max(40.0);
     let mut job = egui::text::LayoutJob::simple_singleline(text, font, t.error);
     job.wrap = egui::text::TextWrapping::truncate_at_width(room);
     let galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
-    let x = if row.rtl { x - 14.0 - galley.size().x } else { x + wide + 14.0 };
+    let x = if row.rtl {
+        x - 14.0 - galley.size().x
+    } else {
+        x + wide + 14.0
+    };
     ui.painter().galley(Pos2::new(x, rect.top()), galley, t.error);
 }
 

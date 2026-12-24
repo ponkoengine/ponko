@@ -12,7 +12,7 @@ use ponko::prelude::{Vec2 as Point, Vec3};
 use serde_json::{Map, Value, json};
 
 use super::image::set;
-use super::said::{Rows, segments};
+use super::said::{self, Rows};
 use super::sprite_clips::{event_box, line};
 use super::track::{Part, RULER, Track, clock};
 use super::{AssetEditor, EditorDef, uses_of_clips};
@@ -214,7 +214,7 @@ fn person(at: Vec3) -> Vec<Entity> {
     };
     vec![
         part("shape:sphere", 0.0, TALL - 0.115, [0.19, 0.23, 0.21], 0.0),
-        part("shape:capsule", 0.0, 1.16, [0.36, 0.66, 0.22], 0.0),
+        part("shape:capsule", 0.0, 1.185, [0.36, 0.74, 0.22], 0.0),
         part("shape:capsule", -0.09, 0.45, [0.15, 0.9, 0.16], 0.0),
         part("shape:capsule", 0.09, 0.45, [0.15, 0.9, 0.16], 0.0),
         part("shape:capsule", -0.235, 1.1, [0.1, 0.72, 0.11], -0.1),
@@ -289,7 +289,9 @@ impl Model {
         let id = next.scene.doc.ids().first().copied();
         let spots = next.scene.stage.shown(id);
         let bodies = spots.filter_map(|spot| spot.body.as_ref());
-        let corners: Vec<Vec3> = bodies.flat_map(|b| b.shape.corners(&b.at).collect::<Vec<_>>()).collect();
+        let corners: Vec<Vec3> = bodies
+            .flat_map(|b| b.shape.corners(&b.at).collect::<Vec<_>>())
+            .collect();
         let low = corners.iter().copied().reduce(Vec3::min);
         let high = corners.iter().copied().reduce(Vec3::max);
         next.size = low.zip(high).map(|(low, high)| [low, high]);
@@ -376,7 +378,12 @@ impl Shown {
     fn frame(&mut self, size: egui::Vec2) {
         let id = self.scene.doc.ids().first().copied();
         let ids: Vec<Id> = id.into_iter().collect();
-        studio::fit(&mut self.scene.camera, &self.scene.stage, &ids, Point::new(size.x, size.y));
+        studio::fit(
+            &mut self.scene.camera,
+            &self.scene.stage,
+            &ids,
+            Point::new(size.x, size.y),
+        );
         self.scene.framed = true;
     }
 }
@@ -387,12 +394,10 @@ impl AssetEditor for Model {
         let said = editor.project.as_ref().map(|project| {
             let said = asset_settings::said(project, &editor.asset_settings, In::Use, &self.name)?;
             let mut typing = said.all.clone();
-            editor
-                .asset_settings
-                .with_typing(In::Use, &self.name, &mut typing);
+            editor.asset_settings.with_typing(In::Use, &self.name, &mut typing);
             Ok::<_, String>((said.all, typing))
         });
-        let (written, said) = match said {
+        let (written, telling) = match said {
             Some(Ok(said)) => said,
             Some(Err(why)) => {
                 widgets::empty(ui, icons::WARNING, "Its settings can't be read", &why, |_| {});
@@ -409,13 +414,16 @@ impl AssetEditor for Model {
             ui.centered_and_justified(|ui| ui.add(egui::Spinner::new().size(22.0).color(t.accent)));
             return;
         }
-        self.toolbar(ui, &said);
-        let clips = Clip::all(&self.contents, &said);
+        self.toolbar(ui, &telling);
+        let clips = Clip::all(&self.contents, &telling);
         if !clips.is_empty() {
             self.clips.ui(ui, editor, &self.name, &clips);
         }
         let Some(shown) = &mut self.shown else { return };
-        self.clips.play(ui, &self.name, &clips, &mut shown.scene);
+        // One that was just made is there once the model is loaded again.
+        if self.next.is_none() && shown.said == of_loading(&written) {
+            self.clips.play(ui, &self.name, &clips, &mut shown.scene);
+        }
         let look = Look {
             inset: None,
             background: color(t.view_2d),
@@ -429,10 +437,7 @@ impl AssetEditor for Model {
         };
         let rect = ui.available_rect_before_wrap();
         let hovers = ui.input(|i| i.pointer.hover_pos()).is_some_and(|at| rect.contains(at));
-        if hovers
-            && !ui.ctx().egui_wants_keyboard_input()
-            && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F))
-        {
+        if hovers && !ui.ctx().egui_wants_keyboard_input() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F)) {
             shown.frame(rect.size());
         }
         if let Err(why) = shown.scene.view(ui, &look) {
@@ -447,7 +452,13 @@ impl AssetEditor for Model {
             if let Some(at) = view::project(shown.scene.stage.lens(), at) {
                 let at = rect.min + vec2(at.x, at.y);
                 let painter = ui.painter().with_clip_rect(rect);
-                painter.text(at, Align2::CENTER_BOTTOM, "1.8 m", theme::regular(size::SMALL), t.text_dim);
+                painter.text(
+                    at,
+                    Align2::CENTER_BOTTOM,
+                    "1.8 m",
+                    theme::regular(size::SMALL),
+                    t.text_dim,
+                );
             }
         }
     }
@@ -456,7 +467,10 @@ impl AssetEditor for Model {
 impl Clips {
     /// Lets time pass in the clip that is open.
     fn play(&mut self, ui: &Ui, name: &str, clips: &[Clip], scene: &mut Scene) {
-        let clip = self.open.as_ref().and_then(|open| clips.iter().find(|c| c.name == *open));
+        let clip = self
+            .open
+            .as_ref()
+            .and_then(|open| clips.iter().find(|c| c.name == *open));
         let clip = clip.filter(|c| c.whole.is_some());
         let wanted = clip.map(|c| c.name.clone());
         if scene.clip != wanted {
@@ -489,7 +503,11 @@ impl Clips {
 
     fn ui(&mut self, ui: &mut Ui, editor: &mut Editor, name: &str, clips: &[Clip]) {
         let t = theme(ui);
-        if !self.open.as_ref().is_some_and(|open| clips.iter().any(|c| c.name == *open)) {
+        if !self
+            .open
+            .as_ref()
+            .is_some_and(|open| clips.iter().any(|c| c.name == *open))
+        {
             let idle = clips.iter().find(|c| c.name.to_lowercase().contains("idle"));
             self.show(idle.or(clips.first()).map(|c| c.name.clone()));
         }
@@ -534,7 +552,11 @@ impl Clips {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let picked = self.picked.is_some();
-                    let hint = if picked { "Name, like run" } else { "Drag over a part first" };
+                    let hint = if picked {
+                        "Name, like run"
+                    } else {
+                        "Drag over a part first"
+                    };
                     let edit = TextEdit::singleline(&mut self.new)
                         .hint_text(RichText::new(hint).color(t.text_faint))
                         .desired_width(ui.available_width() - 34.0);
@@ -586,7 +608,10 @@ impl Clips {
     /// Makes a clip of the part that is picked.
     fn make(&mut self, editor: &mut Editor, name: &str, clips: &[Clip]) {
         let title = self.new.trim().to_string();
-        let open = self.open.as_ref().and_then(|open| clips.iter().find(|c| c.name == *open));
+        let open = self
+            .open
+            .as_ref()
+            .and_then(|open| clips.iter().find(|c| c.name == *open));
         let (Some([start, end]), Some(open)) = (self.picked, open) else {
             return;
         };
@@ -606,7 +631,12 @@ impl Clips {
             events: Vec::new(),
             ..open.clone()
         };
-        set(editor, name, &[(&["clips", &title], new.write())], &format!("Clip {title}"));
+        set(
+            editor,
+            name,
+            &[(&["clips", &title], new.write())],
+            &format!("Clip {title}"),
+        );
         self.new.clear();
         self.show(Some(title));
     }
@@ -653,14 +683,8 @@ impl Clips {
                     self.rename(editor, name, clip, &new, clips);
                 }
             }
-            let picks = ui.allocate_ui(vec2(108.0, space::ROW), |ui| {
-                segments(ui, &["Loops", "Once"], Some(usize::from(clip.once)))
-            });
-            if let Some(once) = picks.inner {
-                let new = Clip {
-                    once: once == 1,
-                    ..clip.clone()
-                };
+            if let Some(once) = said::once(ui, clip.once) {
+                let new = Clip { once, ..clip.clone() };
                 self.write(editor, name, &new, "Looping");
             }
             let hint = "Tell the game something at this moment: a step, a hit";
@@ -670,7 +694,11 @@ impl Clips {
                 self.seek = true;
                 self.event = Some((usize::MAX, String::new(), button.rect.left_bottom()));
             }
-            let text = format!("{} / {} s", clock(self.time.min(clip.long()), 0.01), clock(clip.long(), 0.01));
+            let text = format!(
+                "{} / {} s",
+                clock(self.time.min(clip.long()), 0.01),
+                clock(clip.long(), 0.01)
+            );
             ui.label(RichText::new(text).size(size::SMALL).color(t.text_dim));
         });
         ui.add_space(space::S);
@@ -766,7 +794,10 @@ impl Clips {
             let font = theme::regular(size::SMALL);
             let galley = painter.layout_no_wrap(event.clone(), font, t.on_accent);
             let bottom = track.rect.bottom() - 2.0;
-            let flag = Rect::from_min_max(Pos2::new(x, bottom - 17.0), Pos2::new(x + galley.size().x + 10.0, bottom));
+            let flag = Rect::from_min_max(
+                Pos2::new(x, bottom - 17.0),
+                Pos2::new(x + galley.size().x + 10.0, bottom),
+            );
             let id = ui.scope_id().with(("event", i));
             let mut response = ui.interact(flag.intersect(track.rect), id, Sense::click_and_drag());
             let label = format!("Event {event} at {} s", clock(*at, 0.001));
@@ -775,7 +806,14 @@ impl Clips {
             let hot = response.hovered() || response.dragged();
             let fill = if hot { t.accent } else { t.accent.gamma_multiply(0.8) };
             painter.vline(x, track.rect.top() + RULER..=bottom, egui::Stroke::new(1.0, fill));
-            painter.rect_filled(flag, CornerRadius { nw: 0, ..CornerRadius::same(3) }, fill);
+            painter.rect_filled(
+                flag,
+                CornerRadius {
+                    nw: 0,
+                    ..CornerRadius::same(3)
+                },
+                fill,
+            );
             painter.galley(flag.min + vec2(5.0, 1.5), galley, Color32::WHITE);
             if response.dragged_by(PointerButton::Primary) {
                 ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
@@ -882,6 +920,9 @@ mod tests {
         }
         assert_eq!(named("jump").whole, None, "what is gone is told, and kept");
         let quiet = of_loading(said);
-        assert!(quiet["clips"]["run"].get("events").is_none(), "events don't load it again");
+        assert!(
+            quiet["clips"]["run"].get("events").is_none(),
+            "events don't load it again"
+        );
     }
 }

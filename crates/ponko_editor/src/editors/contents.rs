@@ -33,7 +33,12 @@ pub fn ui(ui: &mut Ui, editor: &Editor, name: &str) {
         read
     });
     let groups: [(&str, &str, &str, usize); 4] = [
-        ("Objects", icons::CUBE, "Drag one into the view: it stands there alone", all.objects.len()),
+        (
+            "Objects",
+            icons::CUBE,
+            "Drag one into the view: it stands there alone",
+            all.objects.len(),
+        ),
         (
             "Materials",
             icons::PALETTE,

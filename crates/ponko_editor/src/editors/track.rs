@@ -95,10 +95,24 @@ impl Track {
         while (n as f32) * each <= self.to {
             let time = n as f32 * each;
             let x = self.x(time);
-            painter.vline(x, self.rect.top() + RULER - 5.0..=self.rect.top() + RULER, Stroke::new(1.0, t.text_faint));
-            painter.vline(x, self.rect.top() + RULER..=self.rect.bottom(), Stroke::new(1.0, t.line));
+            painter.vline(
+                x,
+                self.rect.top() + RULER - 5.0..=self.rect.top() + RULER,
+                Stroke::new(1.0, t.text_faint),
+            );
+            painter.vline(
+                x,
+                self.rect.top() + RULER..=self.rect.bottom(),
+                Stroke::new(1.0, t.line),
+            );
             let at = Pos2::new(x + 4.0, self.rect.top() + 2.0);
-            painter.text(at, Align2::LEFT_TOP, clock(time, each), theme::regular(10.0), t.text_faint);
+            painter.text(
+                at,
+                Align2::LEFT_TOP,
+                clock(time, each),
+                theme::regular(10.0),
+                t.text_faint,
+            );
             n += 1;
         }
     }
@@ -107,7 +121,11 @@ impl Track {
     /// bottom. The new time; the response says when it changed.
     pub fn handle(self, ui: &Ui, name: &str, time: f32, color: Color32, top: bool, left: bool) -> (Response, f32) {
         let x = self.x(time);
-        let y = if top { self.rect.top() + RULER } else { self.rect.bottom() - 14.0 };
+        let y = if top {
+            self.rect.top() + RULER
+        } else {
+            self.rect.bottom() - 14.0
+        };
         let grip = if left {
             Rect::from_min_size(Pos2::new(x - 11.0, y), vec2(11.0, 14.0))
         } else {
@@ -128,8 +146,18 @@ impl Track {
             Stroke::new(if hot { 2.0 } else { 1.0 }, color),
         );
         painter.rect_filled(grip, 2.0, color);
-        let icon = if left { crate::icons::CARET_RIGHT } else { crate::icons::CARET_LEFT };
-        painter.text(grip.center(), Align2::CENTER_CENTER, icon, theme::regular(9.0), theme(ui).on_accent);
+        let icon = if left {
+            crate::icons::CARET_RIGHT
+        } else {
+            crate::icons::CARET_LEFT
+        };
+        painter.text(
+            grip.center(),
+            Align2::CENTER_CENTER,
+            icon,
+            theme::regular(9.0),
+            theme(ui).on_accent,
+        );
         let mut time = time;
         if response.dragged()
             && let Some(at) = ui.input(|i| i.pointer.latest_pos())

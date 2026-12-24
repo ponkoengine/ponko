@@ -183,33 +183,40 @@ fn colliders(ctx: &mut Ctx) {
     {
         use crate::collision::capsule_half_line;
         use crate::physics3d_impl::Shape3D;
+        // What models would get from their settings, where nothing gave it
+        // to them yet.
+        let of_models = crate::physics3d_impl::of_models::wanted(ctx);
         let (debug, physics) = (&mut ctx.debug, &ctx.physics3d);
         let eye = (ctx.scene3d.camera.position, debug.collider_distance());
+        let mut draw = |t: &crate::d3::Transform, c: &crate::d3::Collider| {
+            let color = if c.sensor { SENSOR } else { COLLIDER };
+            let c = c.at_scale(t.scale);
+            let center = t.position + t.rotation * c.offset;
+            match c.shape {
+                Shape3D::Sphere { radius } => {
+                    debug.sphere(center, radius, color);
+                }
+                Shape3D::Cuboid { size } => {
+                    debug.obb(center, size, t.rotation, color);
+                }
+                Shape3D::Capsule { height, radius } => {
+                    let up = t.rotation * Vec3::new(0.0, capsule_half_line(height, radius), 0.0);
+                    debug.capsule(center - up, center + up, radius, color);
+                }
+                Shape3D::Mesh(mesh) => {
+                    mesh_edges(debug, physics, (center, t.rotation, Vec3::ONE), mesh, eye, color);
+                }
+                Shape3D::ScaledMesh { mesh, scale } => {
+                    mesh_edges(debug, physics, (center, t.rotation, scale), mesh, eye, color);
+                }
+            }
+        };
         ctx.world
             .query::<(&crate::d3::Transform, &crate::d3::Collider)>()
-            .for_each(|(t, c)| {
-                let color = if c.sensor { SENSOR } else { COLLIDER };
-                let c = c.at_scale(t.scale);
-                let center = t.position + t.rotation * c.offset;
-                match c.shape {
-                    Shape3D::Sphere { radius } => {
-                        debug.sphere(center, radius, color);
-                    }
-                    Shape3D::Cuboid { size } => {
-                        debug.obb(center, size, t.rotation, color);
-                    }
-                    Shape3D::Capsule { height, radius } => {
-                        let up = t.rotation * Vec3::new(0.0, capsule_half_line(height, radius), 0.0);
-                        debug.capsule(center - up, center + up, radius, color);
-                    }
-                    Shape3D::Mesh(mesh) => {
-                        mesh_edges(debug, physics, (center, t.rotation, Vec3::ONE), mesh, eye, color);
-                    }
-                    Shape3D::ScaledMesh { mesh, scale } => {
-                        mesh_edges(debug, physics, (center, t.rotation, scale), mesh, eye, color);
-                    }
-                }
-            });
+            .for_each(|(t, c)| draw(t, c));
+        for (t, c) in &of_models {
+            draw(t, c);
+        }
         // Terrain: scaled with its tile, placed by its corner.
         ctx.world
             .query::<(&crate::d3::Transform, &crate::d3::TerrainCollider)>()

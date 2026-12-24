@@ -232,9 +232,7 @@ fn pitch(image: &RgbaImage, axis: usize) -> Option<u32> {
     // Smaller than this, a hole in a figure would do.
     let least = if long >= 128 { 16 } else { 8 };
     let steps = (least..=long / 2).filter(|step| long % step == 0);
-    steps
-        .into_iter()
-        .find(|step| (1..long / step).all(|n| clean(n * step)))
+    steps.into_iter().find(|step| (1..long / step).all(|n| clean(n * step)))
 }
 
 #[cfg(test)]
