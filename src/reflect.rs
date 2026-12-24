@@ -1711,6 +1711,7 @@ const FEATURE_COMPONENTS: [(&str, &[&str]); 4] = [
             "AttachToJoint",
             "Attached3D",
             "AudioSource3D",
+            "BlockMap",
             "CharacterAnimator",
             "Decal3D",
             "HeldItem",

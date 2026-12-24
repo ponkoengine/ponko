@@ -149,10 +149,11 @@ pub(crate) mod strips;
 pub use strips::{Line3D, Trail3D};
 pub(crate) mod text3d;
 pub use text3d::Text3D;
+mod block_mesh;
 mod far_cells;
 mod far_terrain;
 mod ground_entity;
-pub(crate) use ground_entity::GroundVersions;
+pub(crate) use ground_entity::{GroundVersions, Owned};
 pub(crate) mod large_terrain;
 pub use far_cells::FarCellBuilder;
 #[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
