@@ -1075,9 +1075,12 @@ A screen that isn't shown costs nothing, however many nodes it has, whether
 the rest of the UI is still or not. Build a game's menus when it starts and
 push them when they are needed. The `ui/nodes-...` benchmarks of
 `ponko_bench` time rows of a panel with four short labels at 1920 × 1080 (the
-UI's frame, its draw list, ordering and batching; @MACHINE@):
+UI's frame, its draw list, ordering and batching; an Apple M4 Max; milliseconds):
 
-@TABLE@
+| Nodes | Nothing changes | One label changes | Hidden |
+|---|---|---|---|
+| 1,000 | 0.001 | 0.09 | 0.002 |
+| 10,000 | 0.002 | 1.9 | 0.002 |
 
 The `ui/draw-...` benchmarks of `ponko_bench` time the UI's frame and draw
 list for the same HUD and settings screen, with every glyph pushed as with
