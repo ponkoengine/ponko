@@ -1155,7 +1155,6 @@ mod tests {
                     texture: 1,
                     start: 0,
                     end: 101,
-                    mask: 0,
                 },
                 Batch {
                     clip: None,
@@ -1167,7 +1166,6 @@ mod tests {
                     texture: 2,
                     start: 101,
                     end: n as u32 + 1,
-                    mask: 0,
                 },
             ]
         );
@@ -1336,7 +1334,6 @@ mod tests {
                     texture: 1,
                     start: 0,
                     end: 2,
-                    mask: 0,
                 },
                 Batch {
                     clip: None,
@@ -1348,7 +1345,6 @@ mod tests {
                     texture: 2,
                     start: 2,
                     end: 4,
-                    mask: 0,
                 },
             ]
         );
@@ -1378,7 +1374,6 @@ mod tests {
                 texture: 7,
                 start: 0,
                 end: 1000,
-                mask: 0,
             }]
         );
     }
@@ -1405,7 +1400,6 @@ mod tests {
                     texture: 1,
                     start: 0,
                     end: 2,
-                    mask: 0,
                 },
                 Batch {
                     clip: None,
@@ -1417,7 +1411,6 @@ mod tests {
                     texture: 2,
                     start: 2,
                     end: 3,
-                    mask: 0,
                 },
                 Batch {
                     clip: None,
@@ -1429,7 +1422,6 @@ mod tests {
                     texture: 1,
                     start: 3,
                     end: 4,
-                    mask: 0,
                 },
             ]
         );
@@ -1458,7 +1450,6 @@ mod tests {
                     texture: 1,
                     start: 0,
                     end: 4,
-                    mask: 0,
                 },
                 Batch {
                     clip: None,
@@ -1470,7 +1461,6 @@ mod tests {
                     texture: 2,
                     start: 4,
                     end: 5,
-                    mask: 0,
                 },
             ]
         );
@@ -1498,7 +1488,6 @@ mod tests {
                 texture: 3,
                 start: 0,
                 end: 1,
-                mask: 0,
             }]
         );
     }
