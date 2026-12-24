@@ -236,6 +236,11 @@ impl Audio {
                 ended.push((id, true));
                 continue;
             }
+            if v.fresh > 0 {
+                // Nobody looked at its walls: it begins without.
+                v.fresh = if v.fresh < 3 { v.fresh + 1 } else { 0 };
+                continue;
+            }
             let paused = v.held || v.waits || self.buses.paused(v.bus);
             // What waits for the browser stays where it is, but its fades
             // go on. A video's soundtrack follows the picture.
@@ -304,7 +309,7 @@ impl Audio {
                 exempt_virtual |= v.real.is_none();
                 continue;
             }
-            if v.stopping || v.held || v.waits {
+            if v.stopping || v.held || v.waits || v.fresh > 0 {
                 continue;
             }
             if let Some(c) = self.candidate(id) {

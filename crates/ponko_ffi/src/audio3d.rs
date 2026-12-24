@@ -93,6 +93,9 @@ pub struct PonkoAudioSettings3D {
     pub rolloff: PonkoAudioRolloff,
     /// Doppler strength; 0 turns it off. Default 1.
     pub doppler: f32,
+    /// How much walls, shut doors and the room change it; 0 not at all.
+    /// Default 1.
+    pub walls: f32,
 }
 
 /// The defaults: full volume within 1 unit, silent at 100, natural fade.
@@ -110,6 +113,7 @@ pub extern "C" fn ponko_audio_settings3d_default() -> PonkoAudioSettings3D {
         max_distance: s.max_distance,
         rolloff: PonkoAudioRolloff::PONKO_ROLLOFF_LOGARITHMIC,
         doppler: s.doppler,
+        walls: s.walls,
     }
 }
 
@@ -174,6 +178,7 @@ pub(crate) fn settings_from_c(s: *const PonkoAudioSettings3D) -> AudioSettings3D
             PonkoAudioRolloff::PONKO_ROLLOFF_LOGARITHMIC => AudioRolloff::Logarithmic,
         })
         .with_doppler(s.doppler)
+        .with_walls(s.walls)
 }
 fn entity(c: &Ctx, bits: u64) -> Result<Entity, Failure> {
     let e = Entity::from_bits(bits);

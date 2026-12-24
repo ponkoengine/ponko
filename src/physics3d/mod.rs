@@ -52,6 +52,7 @@ mod streaming;
 mod surfaces;
 pub(crate) use surfaces::Surfaces;
 mod vehicle;
+mod walls;
 pub(crate) use ragdoll::parts_leaving as ragdoll_leaving;
 pub use ragdoll::{Ragdoll3D, RagdollBone};
 pub(crate) use ragdoll::{blend_back, pose_ragdolls};

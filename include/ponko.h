@@ -2232,6 +2232,7 @@ typedef struct PonkoAudioSource2D {
   float far_distance;
   bool random_start;
   uint8_t priority;
+  float walls;
 } PonkoAudioSource2D;
 
 typedef struct PonkoSound {
@@ -2247,6 +2248,7 @@ typedef struct PonkoAudioSettings3D {
   float max_distance;
   enum PonkoAudioRolloff rolloff;
   float doppler;
+  float walls;
 } PonkoAudioSettings3D;
 
 typedef struct PonkoPlaying {
