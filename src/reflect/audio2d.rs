@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::names::Names;
+use super::parts::{Part, share};
 use super::{ByFile, add_by_file};
 use crate::audio::{AudioBus, AudioEffects, Sound, SoundParams};
 use crate::d2::AudioSource;
@@ -16,6 +17,8 @@ use ponko_base::floats::{self, from_json};
 
 /// The file names of the sounds loaded with `Audio::load_sound`.
 pub(crate) type SoundNames = Names<Sound>;
+
+::inventory::submit! { Part::Shared(share::<SoundNames>) }
 
 /// The reflected name.
 const NAME: &str = "AudioSource2D";

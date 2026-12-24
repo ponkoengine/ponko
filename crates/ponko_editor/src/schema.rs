@@ -58,7 +58,7 @@ pub struct Catalog {
 
 /// Components the editor keeps for itself: shown by the name field, the
 /// hierarchy or the prefab tools, not as a section of the inspector.
-pub const INTERNAL: [&str; 10] = [
+pub const INTERNAL: [&str; 11] = [
     "HeldLayers",
     "EntityName",
     "Hidden",
@@ -68,6 +68,7 @@ pub const INTERNAL: [&str; 10] = [
     "Attached3D",
     "PrefabInstance",
     "PrefabParts",
+    "FromLevel",
     "SaveRegion",
 ];
 
@@ -432,6 +433,7 @@ mod tests {
             "Attached",
             "AudioSource2D",
             "Backdrop",
+            "BelongsToLevel",
             "Blackboard",
             "Brain",
             "CameraTarget",
@@ -441,6 +443,7 @@ mod tests {
             "Disabled",
             "Draggable",
             "EntityName",
+            "FromLevel",
             "Hidden",
             "Lifetime",
             "MaskedBy",

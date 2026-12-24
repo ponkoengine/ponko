@@ -7,11 +7,9 @@ use std::ops::Range;
 
 use glam::Vec3;
 
-use super::OrmMaps;
-use super::texture_transforms::{TransformTable, uv_rows};
+use super::gpu_material::{GpuMaterialDesc, LAYERED_MULTI_UV_SHADER, MULTI_UV_SHADER};
 use super::{
-    AnimationClip, Blend, Material, MaterialDesc, Mesh, MeshData, MeshMorph, MeshSkin, Shader, SharedImage, Skeleton,
-    TextureMap, gltf, linear,
+    AnimationClip, Material, MaterialDesc, Mesh, MeshData, MeshMorph, MeshSkin, Shader, SharedImage, Skeleton, gltf,
 };
 use crate::gfx::Graphics;
 
@@ -41,320 +39,6 @@ use crate::hot_reload::Asset;
 use crate::time::{Passed, RealTime};
 use crate::{assets, ctx::Ctx};
 use ponko_ecs::World;
-
-/// A material as the GPU reads it (one uniform block).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct MaterialUniform {
-    /// Linear RGBA.
-    pub color: [f32; 4],
-    /// Linear RGB, then whether it is unlit (1/0).
-    pub emissive: [f32; 4],
-    /// roughness, metallic, normal map strength, alpha cutoff.
-    pub params: [f32; 4],
-    /// Which maps it has (1/0): normal, ORM, emissive; then whether the
-    /// model's tint is masked by the vertex colour's alpha (1/0).
-    pub maps: [u32; 4],
-    /// For custom shaders.
-    pub custom: [[f32; 4]; 4],
-    /// Layers (read only by the layered build of the built-in shader):
-    /// which are on ([`super::layer_bits`]), each map's slot (two bits per
-    /// [`super::MapKind`]), which of the two slots are bound (bits 0 and 1),
-    /// and alpha coverage for the transparent transmission pass.
-    pub layer_info: [u32; 4],
-    /// Clear coat (amount, roughness, normal map strength), how often the
-    /// images repeat in a metre (read with or without layers; 0: they lie by
-    /// the mesh's coordinates; negative: measured from the model), sheen
-    /// (linear RGB, roughness), specular (linear RGB color, strength),
-    /// optics (index of refraction, anisotropy, its rotation's cosine and
-    /// sine), iridescence (amount, index of refraction, thinnest and
-    /// thickest in nanometers), then transmission (factor, thickness,
-    /// attenuation distance or zero for infinite, dispersion), linear
-    /// attenuation tint and diffuse factor, diffuse tint and scatter
-    /// anisotropy, and scatter tint and amount.
-    pub layers: [[f32; 4]; 9],
-    /// The texture coordinates' transform ([`super::TextureTransform`]):
-    /// its matrix's first two rows, (a, b, offset, unused) each.
-    pub uv_transform: [[f32; 4]; 2],
-}
-
-/// Appended only for the multi-mapping built-in shader. The original
-/// matrix is entry zero, so ordinary uniforms keep their original layout.
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct MaterialUvUniform {
-    additional: [[[f32; 4]; 2]; 3],
-    /// Two words of two-bit transform indices, then a bit per map for UV1.
-    indices: [u32; 4],
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct MultiUvMaterialUniform {
-    base: MaterialUniform,
-    uv: MaterialUvUniform,
-}
-
-pub(crate) const MULTI_UV_SHADER: &str = "// ponko: the built-in shader with per-map UVs\n";
-pub(crate) const LAYERED_MULTI_UV_SHADER: &str = "// ponko: the layered built-in shader with per-map UVs\n";
-
-/// A material's textures, in binding order: base color, normal map, ORM
-/// map, emissive map and two for custom shaders. `None`: the default.
-pub(crate) type MaterialTextures = [Option<u32>; 6];
-
-/// Everything the GPU needs to make or change a material.
-pub(crate) struct GpuMaterialDesc {
-    pub uniform: MaterialUniform,
-    uv: Option<MaterialUvUniform>,
-    pub textures: MaterialTextures,
-    /// Texture arrays for custom shaders, by id (`None`: a white one).
-    pub arrays: [Option<u32>; 3],
-    #[cfg(feature = "window")]
-    pub inputs: Option<GpuMaterialInputs>,
-    /// Index into the renderer's shaders (0: the built-in one).
-    pub shader: u32,
-    pub transparent: bool,
-    pub refracts: bool,
-    pub cutout: bool,
-    pub double_sided: bool,
-    pub stencil: Option<super::Stencil>,
-    /// Whether the two custom texture slots are read as data (no sRGB
-    /// decoding): they hold the layer maps of a layered material.
-    pub linear_custom: [bool; 2],
-    /// Whether it has layers on, to draw with the layered build of the
-    /// built-in shader (`shader` stays 0 here: the caller picks that build).
-    pub layered: bool,
-}
-
-#[cfg(feature = "window")]
-pub(crate) struct GpuMaterialInputs {
-    pub values: [[f32; 4]; 12],
-    pub textures: [Option<u32>; 2],
-    pub array: Option<u32>,
-}
-
-/// `layer_info.w` of an additive material (`mesh_main.wgsl` reads it).
-const ADDITIVE_COVERAGE: u32 = 3;
-
-impl GpuMaterialDesc {
-    pub(crate) fn new(desc: &MaterialDesc) -> Self {
-        Self::of(desc, &|_| true)
-    }
-
-    /// [`new`](Self::new), with the layer maps `live` says are freed left out.
-    pub(crate) fn of(desc: &MaterialDesc, live: &dyn Fn(crate::texture::Texture) -> bool) -> Self {
-        let mut gpu = Self::base(desc);
-        gpu.uniform.emissive[3] = if desc.unlit { 1.0 } else { 0.0 };
-        // The transparent entry reads the coverage for an additive material
-        // whatever else the material has (layers, a custom shader).
-        if desc.blend == Blend::Additive {
-            gpu.uniform.layer_info[3] = ADDITIVE_COVERAGE;
-        }
-        let bits = desc.layers.bits();
-        // Layers are the built-in shader's (`check_material` turns down a
-        // custom shader with them).
-        if bits != 0 && desc.shader.is_none() {
-            let layers = &desc.layers;
-            let (slots, _) = super::LayerSlots::of(layers, live);
-            for (i, image) in slots.images.iter().enumerate() {
-                gpu.textures[4 + i] = image.map(|(id, _)| id);
-                gpu.linear_custom[i] = image.is_some_and(|(_, srgb)| !srgb);
-            }
-            let bound = u32::from(slots.images[0].is_some()) | u32::from(slots.images[1].is_some()) << 1;
-            let transmission = layers.transmission;
-            gpu.refracts = transmission.factor > 0.0 && !desc.unlit;
-            let coverage = match desc.blend {
-                Blend::Opaque => 0,
-                Blend::Transparent => 1,
-                Blend::Cutout => 2,
-                Blend::Additive => ADDITIVE_COVERAGE,
-            };
-            gpu.uniform.layer_info = [bits, slots.packed, bound, coverage];
-            if gpu.refracts {
-                gpu.transparent = true;
-                gpu.cutout = false;
-                // A volume has an entry boundary only in the screen-space
-                // approximation. A thin sheet can still be double sided.
-                gpu.double_sided = desc.double_sided && transmission.thickness == 0.0;
-            }
-            let [ar, ag, ab, _] = linear(transmission.attenuation_color);
-            let [dr, dg, db, _] = linear(transmission.diffuse_color);
-            let [cr, cg, cb, _] = linear(transmission.scatter_color);
-            let distance = if transmission.attenuation_distance.is_finite() {
-                transmission.attenuation_distance
-            } else {
-                0.0
-            };
-            let [sr, sg, sb, _] = linear(layers.sheen_color);
-            let [pr, pg, pb, _] = linear(layers.specular_color);
-            let (sin, cos) = layers.anisotropy_rotation.sin_cos();
-            let [thin, thick] = layers.iridescence_thickness;
-            gpu.uniform.layers = [
-                [
-                    layers.clearcoat,
-                    layers.clearcoat_roughness,
-                    layers.clearcoat_normal_strength,
-                    0.0,
-                ],
-                [sr, sg, sb, layers.sheen_roughness],
-                [pr, pg, pb, layers.specular],
-                [layers.ior, layers.anisotropy, cos, sin],
-                [layers.iridescence, layers.iridescence_ior, thin, thick],
-                [
-                    transmission.factor,
-                    transmission.thickness,
-                    distance,
-                    transmission.dispersion,
-                ],
-                [
-                    ar.clamp(0.0, 1.0),
-                    ag.clamp(0.0, 1.0),
-                    ab.clamp(0.0, 1.0),
-                    transmission.diffuse,
-                ],
-                [dr, dg, db, transmission.scatter_anisotropy],
-                [cr, cg, cb, transmission.scatter],
-            ];
-            gpu.layered = true;
-        }
-        gpu.set_uvs(desc, live);
-        // `mesh.wgsl`'s `fog`: what the fog always leaves of the surface.
-        gpu.uniform.uv_transform[0][3] = 1.0 - desc.fog_limit.clamp(0.0, 1.0);
-        // `mesh_main.wgsl`'s `ponko_tiled`: repeats in a metre, negative when
-        // measured from the model.
-        if desc.tile_size.is_finite() && desc.tile_size > 0.0 {
-            let per_metre = 1.0 / desc.tile_size;
-            gpu.uniform.layers[0][3] = if desc.tile_follows_model { -per_metre } else { per_metre };
-        }
-        // `mesh_main.wgsl`'s `ponko_weathered`: how much weather shows.
-        gpu.uniform.uv_transform[1][3] = if desc.weathering.is_finite() {
-            desc.weathering.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        gpu
-    }
-
-    /// Whether its own values can make it smooth enough to show what is on
-    /// screen in it: `environment_light` (`mesh.wgsl`) shows no screen-space
-    /// reflection from roughness 0.6 (a new material's) up. A map can only
-    /// lower the roughness.
-    #[cfg(feature = "window")]
-    pub(crate) fn glossy(&self) -> bool {
-        let unlit = self.uniform.emissive[3] > 0.0;
-        !unlit && (self.uniform.params[0] < 0.6 || self.textures[2].is_some())
-    }
-
-    fn set_uvs(&mut self, desc: &MaterialDesc, live: &dyn Fn(crate::texture::Texture) -> bool) {
-        use TextureMap as M;
-        if desc.texture_transform_overrides.is_empty() {
-            self.uniform.uv_transform = uv_rows(desc.texture_transform);
-            return;
-        }
-        let core = [
-            desc.texture,
-            desc.emissive_map,
-            desc.normal_map,
-            desc.orm_map,
-            desc.orm_map,
-        ];
-        let mut table = TransformTable::default();
-        let mut indices = [0; 4];
-        for (map, texture) in M::ALL
-            .into_iter()
-            .zip(core.into_iter().chain(desc.layers.maps().map(|(texture, _)| texture)))
-        {
-            let i = map as usize;
-            let present = match map {
-                M::MetallicRoughness => desc.orm_maps != OrmMaps::Occlusion,
-                M::Occlusion => desc.orm_maps != OrmMaps::MetallicRoughness,
-                _ if i >= M::CORE_COUNT => (self.uniform.layer_info[1] >> (2 * (i - M::CORE_COUNT))) & 3 != 0,
-                _ => true,
-            };
-            if !present || !texture.is_some_and(live) {
-                continue;
-            }
-            let entry = table.insert(desc.texture_transform_for(map));
-            indices[i / 16] |= (entry.unwrap_or(0) as u32) << (2 * (i % 16));
-            indices[2] |= u32::from(desc.texture_transform_overrides.uses_uv1(map)) << i;
-        }
-        // If one ORM channel is synthetic, share the present channel's UV.
-        let copy_orm = match desc.orm_maps {
-            OrmMaps::MetallicRoughness => Some((M::MetallicRoughness as u32, M::Occlusion as u32)),
-            OrmMaps::Occlusion => Some((M::Occlusion as u32, M::MetallicRoughness as u32)),
-            OrmMaps::Both => None,
-        };
-        if let Some((source, target)) = copy_orm {
-            indices[0] |= ((indices[0] >> (2 * source)) & 3) << (2 * target);
-            indices[2] |= ((indices[2] >> source) & 1) << target;
-        }
-        table.insert(desc.texture_transform);
-        self.uniform.uv_transform = table.rows(0);
-        if desc.shader.is_none() && (indices[0] != 0 || indices[1] != 0 || indices[2] != 0) {
-            self.uv = Some(MaterialUvUniform {
-                additional: [table.rows(1), table.rows(2), table.rows(3)],
-                indices,
-            });
-        }
-    }
-
-    pub(crate) fn with_uniform_bytes<T>(&self, use_bytes: impl FnOnce(&[u8]) -> T) -> T {
-        if let Some(uv) = self.uv {
-            use_bytes(bytemuck::bytes_of(&MultiUvMaterialUniform { base: self.uniform, uv }))
-        } else {
-            use_bytes(bytemuck::bytes_of(&self.uniform))
-        }
-    }
-
-    fn base(desc: &MaterialDesc) -> Self {
-        let [r, g, b, _] = linear(desc.emissive);
-        let id = |t: Option<crate::texture::Texture>| t.map(|t| t.id);
-        Self {
-            uniform: MaterialUniform {
-                color: linear(desc.color),
-                emissive: [r, g, b, 0.0],
-                params: [
-                    desc.roughness.max(0.03),
-                    desc.metallic,
-                    desc.normal_strength,
-                    desc.alpha_cutoff,
-                ],
-                maps: [
-                    u32::from(desc.normal_map.is_some()),
-                    u32::from(desc.orm_map.is_some()),
-                    u32::from(desc.emissive_map.is_some()),
-                    u32::from(desc.masked_tint),
-                ],
-                custom: desc.custom.map(|v| v.to_array()),
-                ..MaterialUniform::default()
-            },
-            uv: None,
-            textures: [
-                id(desc.texture),
-                id(desc.normal_map),
-                id(desc.orm_map),
-                id(desc.emissive_map),
-                id(desc.custom_textures[0]),
-                id(desc.custom_textures[1]),
-            ],
-            arrays: desc.custom_arrays.map(|a| a.map(|a| a.id)),
-            #[cfg(feature = "window")]
-            inputs: desc.custom_inputs.map(|inputs| GpuMaterialInputs {
-                values: inputs.values.map(|v| v.to_array()),
-                textures: inputs.textures.map(id),
-                array: inputs.array.map(|array| array.id),
-            }),
-            shader: desc.shader.map_or(0, |s| (s.id & INDEX_MASK) + 1),
-            refracts: false,
-            transparent: matches!(desc.blend, Blend::Transparent | Blend::Additive),
-            cutout: desc.blend == Blend::Cutout,
-            double_sided: desc.double_sided,
-            stencil: desc.stencil,
-            linear_custom: [false; 2],
-            layered: false,
-        }
-    }
-}
 
 /// A glTF file's nodes, the mesh made for each node that has one (one
 /// for all the nodes of one glTF mesh), and
@@ -486,7 +170,7 @@ impl Graphics {
     /// ```
     pub fn try_load_mesh_levels(&mut self, path: &str) -> Result<crate::render::MeshLevels, crate::error::Error> {
         if let Some(origin) = self.asset_sources.locate(path)
-            && let Some(levels) = self.assets3d.loaded_levels.get(&origin)
+            && let Some(levels) = self.files3d.loaded_levels.get(&origin)
             && levels.levels.iter().all(|l| self.is_live(l.mesh))
         {
             return Ok(levels.clone());
@@ -499,14 +183,14 @@ impl Graphics {
         // Each level's corners and parts, before `loaded` goes to make
         // the full mesh.
         let made = Self::take_levels(&mut loaded);
-        let full = match self.assets3d.loaded.get(&file).copied().filter(|m| self.is_live(*m)) {
+        let full = match self.files3d.loaded.get(&file).copied().filter(|m| self.is_live(*m)) {
             Some(mesh) => mesh,
             None => self.mesh_from_loaded(path, file.clone(), loaded, image_keys),
         };
-        let materials = self.assets3d.file_materials.get(&file).cloned().unwrap_or_default();
+        let materials = self.files3d.file_materials.get(&file).cloned().unwrap_or_default();
         let mut levels = vec![crate::render::MeshLevel::new(full, 0.0)];
         // Levels made before whose meshes were freed since: free the rest.
-        if let Some(old) = self.assets3d.loaded_levels.remove(&file) {
+        if let Some(old) = self.files3d.loaded_levels.remove(&file) {
             for level in old.levels.into_iter().skip(1) {
                 self.free(level.mesh);
             }
@@ -519,7 +203,7 @@ impl Graphics {
             levels.push(crate::render::MeshLevel::new(mesh, error));
         }
         let levels = crate::render::MeshLevels::new(size, levels);
-        self.assets3d.loaded_levels.insert(file, levels.clone());
+        self.files3d.loaded_levels.insert(file, levels.clone());
         Ok(levels)
     }
 
@@ -571,17 +255,17 @@ impl Graphics {
         };
         self.watcher.forget_named(path, Asset::Model);
         self.watcher.forget_named(path, Asset::ModelImage);
-        let mesh = self.assets3d.loaded.get(&file).copied();
-        if let Some(levels) = self.assets3d.loaded_levels.remove(&file) {
+        let mesh = self.files3d.loaded.get(&file).copied();
+        if let Some(levels) = self.files3d.loaded_levels.remove(&file) {
             for level in levels.levels.into_iter().skip(1) {
                 self.free(level.mesh);
             }
         }
-        for spare in self.assets3d.spare_levels.remove(&file).unwrap_or_default() {
+        for spare in self.files3d.spare_levels.remove(&file).unwrap_or_default() {
             self.free(spare);
         }
-        let materials = self.assets3d.file_materials.remove(&file);
-        let textures = self.assets3d.file_textures.remove(&file);
+        let materials = self.files3d.file_materials.remove(&file);
+        let textures = self.files3d.file_textures.remove(&file);
         if mesh.is_none() && materials.is_none() && textures.is_none() {
             return false;
         }
@@ -592,7 +276,7 @@ impl Graphics {
             self.free(material);
         }
         for texture in textures.unwrap_or_default() {
-            let shared = self.assets3d.file_textures.values().any(|ts| ts.contains(&texture));
+            let shared = self.files3d.file_textures.values().any(|ts| ts.contains(&texture));
             if !shared {
                 self.free(texture);
             }
@@ -677,10 +361,10 @@ impl Graphics {
     /// ```
     pub fn try_load_clips(&mut self, path: &str) -> Result<Vec<AnimationClip>, crate::error::Error> {
         let (_, origin) = self.load_mesh_from(path)?;
-        self.assets3d
+        self.files3d
             .loaded_skeletons
             .contains_key(&origin)
-            .then(|| self.assets3d.loaded_clips.get(&origin).cloned().unwrap_or_default())
+            .then(|| self.files3d.loaded_clips.get(&origin).cloned().unwrap_or_default())
             .ok_or_else(|| {
                 crate::error::Error::new(
                     crate::error::ErrorKind::NotFound,
@@ -731,7 +415,7 @@ impl Graphics {
     /// ```
     pub fn try_load_skeleton(&mut self, path: &str) -> Result<Skeleton, crate::error::Error> {
         let (_, origin) = self.load_mesh_from(path)?;
-        self.assets3d.loaded_skeletons.get(&origin).cloned().ok_or_else(|| {
+        self.files3d.loaded_skeletons.get(&origin).cloned().ok_or_else(|| {
             crate::error::Error::new(
                 crate::error::ErrorKind::NotFound,
                 format!("{path} has no skins or animations, so no skeleton"),
@@ -795,7 +479,7 @@ impl Graphics {
     pub fn try_load_shader(&mut self, path: &str) -> Result<Shader, crate::error::Error> {
         let found = match self
             .asset_sources
-            .lookup(path, |origin| self.assets3d.loaded_shaders.get(origin).copied())?
+            .lookup(path, |origin| self.files3d.loaded_shaders.get(origin).copied())?
         {
             crate::assets::Lookup::Cached(_, shader) => return Ok(shader),
             crate::assets::Lookup::Found(found) => found,
@@ -823,7 +507,7 @@ impl Graphics {
             }
             Err(e) => return Err(e.with_path(path)),
         };
-        self.assets3d.loaded_shaders.insert(origin.clone(), shader);
+        self.files3d.loaded_shaders.insert(origin.clone(), shader);
         self.asset_ledger
             .own(crate::inventory::AssetClass::Shader, shader.id, path);
         if let crate::assets::Origin::File(file) = origin {
@@ -875,7 +559,7 @@ impl Graphics {
     pub fn try_load_lights(&mut self, path: &str) -> Result<Vec<crate::render::ModelLight>, crate::error::Error> {
         let (_, origin) = self.load_mesh_from(path)?;
         Ok(self
-            .assets3d
+            .files3d
             .loaded_placed
             .get(&origin)
             .map(|p| p.0.clone())
@@ -921,7 +605,7 @@ impl Graphics {
     pub fn try_load_cameras(&mut self, path: &str) -> Result<Vec<crate::render::ModelCamera>, crate::error::Error> {
         let (_, origin) = self.load_mesh_from(path)?;
         Ok(self
-            .assets3d
+            .files3d
             .loaded_placed
             .get(&origin)
             .map(|p| p.1.clone())
@@ -1149,7 +833,7 @@ impl Graphics {
     /// ```
     pub fn loaded_materials_into(&self, name: &str, out: &mut Vec<(Material, MaterialDesc)>) {
         out.clear();
-        if let Some(materials) = self.assets3d.loaded_materials.get(name) {
+        if let Some(materials) = self.files3d.loaded_materials.get(name) {
             out.extend_from_slice(materials);
         }
     }
@@ -1239,19 +923,19 @@ impl Graphics {
     pub fn shape(&mut self, data: MeshData, color: Color) -> crate::render::Model {
         let paint = [color.r, color.g, color.b, color.a].map(f32::to_bits);
         let key = data.shape_key(paint);
-        if let Some(mesh) = self.assets3d.shapes.get(&key).copied().filter(|m| self.is_live(*m)) {
+        if let Some(mesh) = self.files3d.shapes.get(&key).copied().filter(|m| self.is_live(*m)) {
             return crate::render::Model::new(mesh);
         }
         let material = self.plain_material(color);
         let mesh = self.create_mesh(&data, material);
-        self.assets3d.shapes.insert(key, mesh);
+        self.files3d.shapes.insert(key, mesh);
         crate::render::Model::new(mesh)
     }
 
     /// The one matt material of `color`, made when first asked for.
     pub(super) fn plain_material(&mut self, color: Color) -> Material {
         let paint = [color.r, color.g, color.b, color.a].map(f32::to_bits);
-        let made = self.assets3d.shape_materials.get(&paint).copied();
+        let made = self.files3d.shape_materials.get(&paint).copied();
         if let Some(material) = made.filter(|m| self.is_live(*m)) {
             return material;
         }
@@ -1260,7 +944,7 @@ impl Graphics {
             desc = desc.with_blend(crate::render::Blend::Transparent);
         }
         let material = self.create_material(desc);
-        self.assets3d.shape_materials.insert(paint, material);
+        self.files3d.shape_materials.insert(paint, material);
         material
     }
 
@@ -1406,7 +1090,7 @@ impl Graphics {
         let parts = [(0..data.indices.len() as u32, material)];
         self.assets3d.set_bounds(slot, data);
         self.assets3d.mesh_bytes[slot] = super::mesh_gpu_bytes(data);
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.mesh_made(mesh.id, data, &parts);
         }
         if let Some(renderer) = self.renderer.as_mut()
@@ -1469,7 +1153,7 @@ impl Graphics {
         {
             renderer.create_material(id, &gpu);
         }
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.material_set(id, &desc);
         }
         self.assets3d.material_descs.insert(id, desc);
@@ -1547,7 +1231,7 @@ impl Graphics {
         if !self.assets3d.materials_live.contains(material.id) {
             return Ok(());
         }
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.material_set(material.id, &desc);
         }
         self.assets3d.material_descs.insert(material.id, desc);
@@ -2018,7 +1702,7 @@ impl Graphics {
                 cost.triangles = 0;
                 cost.shadow_models = 0;
                 cost.shadow_triangles = 0;
-                if let Some((origin, _)) = self.assets3d.loaded.iter().find(|(_, m)| **m == mesh) {
+                if let Some((origin, _)) = self.files3d.loaded.iter().find(|(_, m)| **m == mesh) {
                     origin.display_into(cost.name.get_or_insert_with(String::new));
                 } else {
                     cost.name = None;
@@ -2304,7 +1988,7 @@ impl Graphics {
             .flatten()
             .filter(|b| b.parent.is_none())
             .count();
-        counts.instance_cells = a.instance_cells.live();
+        counts.instance_cells = self.instance_cells.live();
         counts.crowds = a.crowds.iter().flatten().count();
         counts.texture_arrays = a.arrays_live.len();
         counts.sky_shaders = a.sky_shaders_live.len();
@@ -2319,17 +2003,17 @@ impl Graphics {
         self.assets3d.material_ids.release(id);
         self.asset_ledger.freed(crate::inventory::AssetClass::Material, id);
         self.assets3d.material_descs.remove(&id);
-        self.assets3d.animated_materials.remove(&id);
-        self.assets3d.material_factors.remove(&id);
+        self.files3d.animated_materials.remove(&id);
+        self.files3d.material_factors.remove(&id);
         if self.assets3d.default_material == Some(Material { id }) {
             self.assets3d.default_material = None;
         }
         self.forget_file_material(id);
         self.material_names.remove(id);
-        for materials in self.assets3d.loaded_materials.values_mut() {
+        for materials in self.files3d.loaded_materials.values_mut() {
             materials.retain(|(m, _)| m.id != id);
         }
-        self.assets3d.loaded_materials.retain(|_, m| !m.is_empty());
+        self.files3d.loaded_materials.retain(|_, m| !m.is_empty());
         // A file whose material was freed makes only that one again when
         // reloaded (`file_materials`).
         if let Some(renderer) = self.renderer.as_mut()
@@ -2348,9 +2032,9 @@ impl Graphics {
         self.assets3d.shader_ids.release(id);
         self.forget_shader_name(super::ShaderKind::Material, id);
         self.asset_ledger.freed(crate::inventory::AssetClass::Shader, id);
-        self.assets3d.loaded_shaders.retain(|_, s| s.id != id);
-        if self.assets3d.terrain_shader == Some(Shader { id }) {
-            self.assets3d.terrain_shader = None;
+        self.files3d.loaded_shaders.retain(|_, s| s.id != id);
+        if self.files3d.terrain_shader == Some(Shader { id }) {
+            self.files3d.terrain_shader = None;
         }
         self.watcher
             .forget(|a| matches!(a, crate::hot_reload::Asset::Shader(s) if *s == id));
@@ -2535,7 +2219,7 @@ impl Graphics {
     pub(crate) fn load_mesh_from(&mut self, path: &str) -> Result<(Mesh, assets::Origin), crate::error::Error> {
         let found = match self
             .asset_sources
-            .lookup(path, |origin| self.assets3d.loaded.get(origin).copied())?
+            .lookup(path, |origin| self.files3d.loaded.get(origin).copied())?
         {
             assets::Lookup::Cached(origin, mesh) => return Ok((mesh, origin)),
             assets::Lookup::Found(found) => found,
@@ -2633,7 +2317,7 @@ impl Graphics {
             return Ok((std::sync::Arc::clone(read), meshes.to_vec(), on_disk));
         }
         let gpu = self.model_formats();
-        self.assets3d.gltf_scene_parses += 1;
+        self.files3d.gltf_scene_parses += 1;
         let loaded = sources
             .image_limits()
             .scope(&file, || {
@@ -2769,7 +2453,7 @@ impl Graphics {
         let held = self
             .asset_sources
             .locate(path)
-            .is_some_and(|file| self.assets3d.loaded.contains_key(&file));
+            .is_some_and(|file| self.files3d.loaded.contains_key(&file));
         if !held {
             self.unload_mesh(path);
         }
@@ -2778,12 +2462,12 @@ impl Graphics {
     /// The texture models share for image `key`, if it was made and still
     /// shows the image. While a model is read again (`refresh`), one whose
     /// file changed since doesn't, until a model read again made it anew;
-    /// outside hot reload ([`Assets3D::image_changes`]) none does.
+    /// outside hot reload ([`Files3D::image_changes`]) none does.
     pub(super) fn shared_image(&self, key: &SharedImage, refresh: bool) -> Option<crate::texture::Texture> {
-        let texture = self.assets3d.shared_images.get(key).copied()?;
+        let texture = self.files3d.shared_images.get(key).copied()?;
         let current = !refresh
             || self
-                .assets3d
+                .files3d
                 .image_changes
                 .as_ref()
                 .is_some_and(|c| c.remade.contains(key) || !key.files().any(|f| c.files.contains(f)));
@@ -2828,8 +2512,8 @@ impl Graphics {
             loaded.clips,
             loaded.clip_materials,
         );
-        self.assets3d.loaded_clips.insert(file.clone(), clips);
-        self.assets3d
+        self.files3d.loaded_clips.insert(file.clone(), clips);
+        self.files3d
             .loaded_placed
             .insert(file.clone(), (loaded.lights, loaded.cameras));
         let skin = loaded.skin.map(|skin| {
@@ -2840,12 +2524,12 @@ impl Graphics {
                 skin.inverse_binds,
                 &loaded.data,
             );
-            self.assets3d.loaded_skeletons.insert(file.clone(), skeleton);
+            self.files3d.loaded_skeletons.insert(file.clone(), skeleton);
             mesh_skin
         });
         let mesh = self.mesh_from_parts(&loaded.data, &parts, skin, loaded.morph_defaults);
         self.watch_model(path, &file, Asset::Model, &loaded.files, &loaded.image_sources);
-        self.assets3d.loaded.insert(file, mesh);
+        self.files3d.loaded.insert(file, mesh);
         self.asset_ledger.own(crate::inventory::AssetClass::Mesh, mesh.id, path);
         self.mesh_names.set(mesh.id, path, mesh);
         let named = materials
@@ -2868,7 +2552,7 @@ impl Graphics {
     ) -> Vec<AnimationClip> {
         for (m, factors) in factors {
             if let Some(material) = materials.get(*m) {
-                self.assets3d.material_factors.insert(material.id, *factors);
+                self.files3d.material_factors.insert(material.id, *factors);
             }
         }
         clips
@@ -2915,13 +2599,13 @@ impl Graphics {
         refresh: bool,
     ) -> Vec<Material> {
         let live = |gfx: &Self, m: &Material| gfx.assets3d.materials_live.contains(m.id);
-        let kept = self.assets3d.file_materials.get(file).cloned().unwrap_or_default();
+        let kept = self.files3d.file_materials.get(file).cloned().unwrap_or_default();
         if !refresh && kept.len() == loaded_materials.len() && kept.iter().all(|m| live(self, m)) {
             return kept;
         }
         // Which old material each of the file's is, by place.
         let same: Vec<Option<Material>> = if refresh {
-            let names: Vec<String> = kept.iter().map(|m| self.assets3d.file_material_name(*m)).collect();
+            let names: Vec<String> = kept.iter().map(|m| self.files3d.file_material_name(*m)).collect();
             let new: Vec<&str> = loaded_materials.iter().map(|m| m.name.as_str()).collect();
             super::model_reload::pair_names(&names, &new)
                 .into_iter()
@@ -2930,7 +2614,7 @@ impl Graphics {
         } else {
             (0..loaded_materials.len()).map(|i| kept.get(i).copied()).collect()
         };
-        let old_textures = self.assets3d.file_textures.get(file).cloned().unwrap_or_default();
+        let old_textures = self.files3d.file_textures.get(file).cloned().unwrap_or_default();
         let textures: Vec<crate::texture::Texture> = images
             .iter()
             .zip(image_keys)
@@ -2948,10 +2632,10 @@ impl Graphics {
                         Some(t) => t,
                         None => {
                             let t = self.model_texture(image, blocks);
-                            if let Some(changes) = &mut self.assets3d.image_changes {
+                            if let Some(changes) = &mut self.files3d.image_changes {
                                 changes.remade.insert(key.clone());
                             }
-                            self.assets3d.shared_images.insert(key, t);
+                            self.files3d.shared_images.insert(key, t);
                             t
                         }
                     },
@@ -2962,10 +2646,10 @@ impl Graphics {
         for t in &textures {
             self.asset_ledger.own(crate::inventory::AssetClass::Texture, t.id, path);
         }
-        self.assets3d.file_textures.insert(file.clone(), textures.clone());
+        self.files3d.file_textures.insert(file.clone(), textures.clone());
         if refresh {
             for t in old_textures {
-                let used = textures.contains(&t) || self.assets3d.file_textures.values().any(|ts| ts.contains(&t));
+                let used = textures.contains(&t) || self.files3d.file_textures.values().any(|ts| ts.contains(&t));
                 if !used && self.textures_live.contains(t.id) {
                     self.free(t);
                 }
@@ -3015,14 +2699,14 @@ impl Graphics {
                 };
                 if let Some(old) = old {
                     self.update_material(old, desc);
-                    self.assets3d.rename_file_material(old, &m.name, desc);
+                    self.files3d.rename_file_material(old, &m.name, desc);
                     return old;
                 }
                 let material = self.create_material(desc);
                 self.asset_ledger
                     .own(crate::inventory::AssetClass::Material, material.id, path);
                 if !m.name.is_empty() {
-                    self.assets3d
+                    self.files3d
                         .loaded_materials
                         .entry(m.name.clone())
                         .or_default()
@@ -3031,7 +2715,7 @@ impl Graphics {
                 material
             })
             .collect();
-        self.assets3d.file_materials.insert(file.clone(), materials.clone());
+        self.files3d.file_materials.insert(file.clone(), materials.clone());
         materials
     }
 
@@ -3110,7 +2794,7 @@ impl Graphics {
         skin: Option<MeshSkin>,
         morph_defaults: Vec<f32>,
     ) -> bool {
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.mesh_made(mesh.id, data, parts);
         }
         let slot = mesh.slot() as usize;
@@ -3125,7 +2809,8 @@ impl Graphics {
             [(range, material)] if range.start == 0 && range.end as usize == data.indices.len() => Some(*material),
             _ => None,
         };
-        self.assets3d.name_parts(slot, parts);
+        let names = parts.iter().map(|(_, m)| self.files3d.file_material_name(*m)).collect();
+        self.assets3d.name_parts(slot, names);
         let posed = skin.is_some() || !data.morph_targets.is_empty();
         if let Some(skin) = skin {
             if self.assets3d.skins.len() <= slot {
@@ -3162,7 +2847,7 @@ impl Graphics {
         }
         self.release_resident_mesh_id(mesh.id, true);
         self.asset_ledger.freed(crate::inventory::AssetClass::Mesh, mesh.id);
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.mesh_freed(mesh.id);
         }
         self.assets3d.bounds[slot] = (Vec3::ZERO, -1.0);
@@ -3187,22 +2872,22 @@ impl Graphics {
             *morph = None;
         }
         let freed: Vec<_> = self
-            .assets3d
+            .files3d
             .loaded
             .iter()
             .filter(|(_, m)| **m == mesh)
             .map(|(f, _)| f.clone())
             .collect();
         for file in freed {
-            self.assets3d.loaded_skeletons.remove(&file);
-            self.assets3d.loaded_clips.remove(&file);
-            self.assets3d.loaded_placed.remove(&file);
-            self.assets3d.lost_clips.remove(&file);
+            self.files3d.loaded_skeletons.remove(&file);
+            self.files3d.loaded_clips.remove(&file);
+            self.files3d.loaded_placed.remove(&file);
+            self.files3d.lost_clips.remove(&file);
         }
         if let Some(path) = self.mesh_names.name(mesh.id) {
             self.watcher.forget_named(&path, Asset::Model);
         }
-        self.assets3d.loaded.retain(|_, m| *m != mesh);
+        self.files3d.loaded.retain(|_, m| *m != mesh);
         self.mesh_names.remove(mesh.id);
         if let Some(renderer) = self.renderer.as_mut()
             && !self.headless
@@ -3741,7 +3426,7 @@ impl Ctx {
             || self.gfx.frame_generation();
         // Held items in front of the camera as it is now, after every system.
         let view_model = self.scene3d.view_model;
-        super::view_model::place_held_items(&mut self.world, &self.scene3d.camera, view_model.as_ref());
+        super::held_item::place_held_items(&mut self.world, &self.scene3d.camera, view_model.as_ref());
         let mut skins = std::mem::take(&mut self.gfx.frame3d.skins);
         // The last frame's poses are kept only while something reads motion.
         skins.motion = motion;
@@ -3749,6 +3434,7 @@ impl Ctx {
         self.list_viewers(&mut skins.viewers, &captures);
         {
             crate::profile_scope!("render/collect/skins");
+            crate::three::joints::pose_skeletons(&mut self.world, &mut skins, &self.gfx.assets3d);
             skins.collect(&mut self.world, &self.gfx.assets3d);
         }
         {
@@ -4075,9 +3761,9 @@ mod clip_tests {
             AnimationClip::new("idle", &skeleton, vec![]),
             AnimationClip::new("walk", &skeleton, vec![]),
         ];
-        ctx.gfx.assets3d.loaded.insert(file.clone(), Mesh { id: 0 });
-        ctx.gfx.assets3d.loaded_skeletons.insert(file.clone(), skeleton);
-        ctx.gfx.assets3d.loaded_clips.insert(file, clips);
+        ctx.gfx.files3d.loaded.insert(file.clone(), Mesh { id: 0 });
+        ctx.gfx.files3d.loaded_skeletons.insert(file.clone(), skeleton);
+        ctx.gfx.files3d.loaded_clips.insert(file, clips);
         (ctx, path)
     }
 
@@ -4108,9 +3794,9 @@ mod clip_tests {
         };
         let skeleton = Skeleton::new(vec![]);
         let clips = vec![AnimationClip::new("idle", &skeleton, vec![])];
-        ctx.gfx.assets3d.loaded.insert(origin.clone(), Mesh { id: 0 });
-        ctx.gfx.assets3d.loaded_skeletons.insert(origin.clone(), skeleton);
-        ctx.gfx.assets3d.loaded_clips.insert(origin, clips);
+        ctx.gfx.files3d.loaded.insert(origin.clone(), Mesh { id: 0 });
+        ctx.gfx.files3d.loaded_skeletons.insert(origin.clone(), skeleton);
+        ctx.gfx.files3d.loaded_clips.insert(origin, clips);
         // The source's bytes are never read: the cache is asked first.
         assert_eq!(ctx.gfx.load_clip("hero.glb", "idle").name(), "idle");
         assert_eq!(ctx.gfx.load_clips("hero.glb").len(), 1);
@@ -4126,40 +3812,6 @@ mod clip_tests {
     fn missing_named_clip_panics_with_available_names() {
         let (mut ctx, path) = cached_clips();
         ctx.gfx.load_clip(&path, "run");
-    }
-}
-
-#[cfg(test)]
-mod texture_uv_tests {
-    use super::*;
-    use crate::texture::Texture;
-    use glam::Vec2;
-
-    #[test]
-    fn gpu_uniform_extends_only_for_independent_mappings() {
-        let image = Some(Texture::new(1, 1, 1));
-        let shared = MaterialDesc::default()
-            .with_texture(image)
-            .with_emissive_map(image)
-            .with_normal_map(image)
-            .with_orm_map(image);
-        let gpu = GpuMaterialDesc::new(&shared);
-        assert_eq!(gpu.with_uniform_bytes(|bytes| bytes.len()), 320);
-
-        let mut separate = shared;
-        for (i, map) in TextureMap::ALL.into_iter().skip(1).take(4).enumerate() {
-            separate = separate.with_map_texture_transform(
-                map,
-                super::super::TextureTransform::IDENTITY.with_offset(Vec2::new((i + 1) as f32, 0.0)),
-            );
-        }
-        let gpu = GpuMaterialDesc::new(&separate);
-        assert_eq!(gpu.with_uniform_bytes(|bytes| bytes.len()), 432);
-        let uv = gpu.uv.unwrap();
-        let entry = |map: TextureMap| (uv.indices[0] >> (2 * map as u32)) & 3;
-        assert_eq!(entry(TextureMap::MetallicRoughness), 3);
-        assert_eq!(entry(TextureMap::Occlusion), 0);
-        assert_eq!(gpu.uniform.uv_transform[0], [1.0, 0.0, 0.0, 0.0]);
     }
 }
 

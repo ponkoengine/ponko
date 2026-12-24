@@ -2255,7 +2255,7 @@ impl Renderer3D {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        lines: &crate::debug::GpuLines,
+        lines: &crate::render::line_lists::GpuLines,
         (view_proj, size, origin): (Mat4, (u32, u32), Vec3),
         for_targets: bool,
     ) {

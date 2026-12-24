@@ -10,11 +10,10 @@ use serde_json::Value;
 
 use super::{ByFile, TextureNames, add_by_file};
 use crate::color::Color;
-use crate::particles2d::{
-    ParticleCurve, ParticleEmitter2D, ParticleGradient, ParticleSettings2D, ParticleShape2D, ParticleSpace,
-};
+use crate::particles2d::{ParticleEmitter2D, ParticleSettings2D, ParticleShape2D};
 use crate::render::BlendMode;
 use ponko_base::floats::{self, from_json};
+use ponko_base::particles::{ParticleCurve, ParticleGradient, ParticleSpace};
 
 /// The reflected name.
 pub(crate) const NAME: &str = "ParticleEmitter2D";

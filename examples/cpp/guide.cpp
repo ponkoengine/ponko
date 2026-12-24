@@ -3888,6 +3888,18 @@ static ponko::game& pausing_states(ponko::game& game) {
     return game;
 }
 
+static void begin_level(ponko::ctx& ctx) { ctx.load_scene("levels/one.json"); }
+static ponko::game& played_states(ponko::game& game) {
+    enum class screen : std::uint32_t { title, playing };
+    // ANCHOR: play_from
+    game.state(screen::title)
+        .play_from(screen::playing)
+        // The first level for a player, the open one for Play in the editor.
+        .on_enter(screen::playing, begin_level);
+    // ANCHOR_END: play_from
+    return game;
+}
+
 // ANCHOR: audio_voices
 static void voice_limits(ponko::ctx& ctx, ponko::sound line) {
     ctx.set_audio_voice_limit(48);
@@ -6325,6 +6337,10 @@ int main() {
     {
         ponko::game game("pausing states guide", 1, 1);
         pausing_states(game);
+    }
+    {
+        ponko::game game("played", 1, 1);
+        played_states(game);
         game.run_headless(1);
     }
     {

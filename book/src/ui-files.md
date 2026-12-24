@@ -249,7 +249,7 @@ What can be dragged says so in the row's file, `"draggable": true` or a value
 of the row, `"{full}"`. What it can be let go on says `"drop_target": true`.
 With a controller confirm picks it up, the arrows choose and confirm lets go.
 `ctx.ui.dropped_row(screen, "bag", "chest")` then gives the two rows, and the
-game moves the item.
+game moves the item: [a bag](cookbook/systems.md#the-bag-on-the-screen) to copy.
 
 In C++:
 

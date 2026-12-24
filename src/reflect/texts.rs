@@ -6,6 +6,7 @@ use ponko_macros::Describe;
 use serde::{Deserialize, Serialize};
 
 use super::names::Names;
+use super::parts::{Part, share};
 use super::{ByFile, add_by_file};
 use crate::color::Color;
 use crate::math::Vec2;
@@ -14,6 +15,8 @@ use ponko_base::floats::{self, from_json};
 
 /// The file names of the fonts loaded with `Graphics::load_font`.
 pub(crate) type FontNames = Names<Font>;
+
+::inventory::submit! { Part::Shared(share::<FontNames>) }
 
 #[derive(Describe, Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]

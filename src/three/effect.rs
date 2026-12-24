@@ -213,7 +213,7 @@ impl Graphics {
     pub fn try_load_effect(&mut self, path: &str) -> Result<Effect, crate::error::Error> {
         let found = match self
             .asset_sources
-            .lookup(path, |origin| self.assets3d.loaded_effects.get(origin).copied())?
+            .lookup(path, |origin| self.files3d.loaded_effects.get(origin).copied())?
         {
             crate::assets::Lookup::Cached(_, effect) => return Ok(effect),
             crate::assets::Lookup::Found(found) => found,
@@ -238,7 +238,7 @@ impl Graphics {
             }
             Err(e) => return Err(e.with_path(path)),
         };
-        self.assets3d.loaded_effects.insert(origin.clone(), effect);
+        self.files3d.loaded_effects.insert(origin.clone(), effect);
         self.asset_ledger
             .own(crate::inventory::AssetClass::Effect, effect.id, path);
         if let crate::assets::Origin::File(file) = origin {
@@ -342,7 +342,7 @@ impl Graphics {
         self.assets3d.effect_ids.release(id);
         self.forget_shader_name(super::ShaderKind::Effect, id);
         self.asset_ledger.freed(crate::inventory::AssetClass::Effect, id);
-        self.assets3d.loaded_effects.retain(|_, e| e.id != id);
+        self.files3d.loaded_effects.retain(|_, e| e.id != id);
         self.watcher
             .forget(|a| matches!(a, crate::hot_reload::Asset::Effect(e) if *e == id));
         if let Some(renderer) = self.renderer.as_mut()

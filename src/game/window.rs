@@ -273,7 +273,7 @@ impl App {
     }
 
     fn logical_window_size(window: &Window) -> Vec2 {
-        let size: LogicalSize<f32> = crate::window::surface_size(window).to_logical(window.scale_factor());
+        let size: LogicalSize<f32> = crate::render::surface_size(window).to_logical(window.scale_factor());
         Vec2::new(size.width, size.height)
     }
 
@@ -855,7 +855,7 @@ impl ApplicationHandler<UserEvent> for App {
                 // Android made a new native surface for the window.
                 #[cfg(target_os = "android")]
                 renderer.restore_window_surface();
-                let size = crate::window::surface_size(&window);
+                let size = crate::render::surface_size(&window);
                 renderer.resize(size.width, size.height);
             }
             window.request_redraw();
@@ -1024,9 +1024,11 @@ impl ApplicationHandler<UserEvent> for App {
                 if context_lost.get() {
                     return;
                 }
-                let renderer = Renderer::new_async(window, display, vsync, msaa, hdr)
-                    .await
-                    .map_err(|error| error.context("Could not initialize WebGPU or WebGL2"));
+                let renderer = Renderer::new_async(window, display, vsync, msaa, hdr, |reason, message| {
+                    crate::web::device_lost(crate::web::DeviceLostReason::from_wgpu(reason), message);
+                })
+                .await
+                .map_err(|error| error.context("Could not initialize WebGPU or WebGL2"));
                 let _ = proxy.send_event(UserEvent::Ready(Box::new(renderer)));
             });
         }
@@ -1185,7 +1187,7 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 #[cfg(feature = "3d")]
                 self.ctx.window.refresh_render_monitor();
-                let size = crate::window::surface_size(&window);
+                let size = crate::render::surface_size(&window);
                 if let Some(renderer) = self.ctx.gfx.renderer.as_mut() {
                     renderer.resize(size.width, size.height);
                 }

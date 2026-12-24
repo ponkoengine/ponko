@@ -110,7 +110,7 @@ impl crate::gfx::Graphics {
         self.residency.set_mut(ResidencyKind::Mesh).forget(path);
         let lookup = self
             .asset_sources
-            .lookup(path, |origin| self.assets3d.loaded.get(origin).copied());
+            .lookup(path, |origin| self.files3d.loaded.get(origin).copied());
         let lookup = lookup.and_then(|lookup| Ok((lookup, self.model_settings(path)?)));
         let job = match lookup {
             // The game loaded it already: it holds the handle.
@@ -271,7 +271,7 @@ impl crate::gfx::Graphics {
         ) || self
             .asset_sources
             .locate(path)
-            .is_some_and(|file| self.assets3d.loaded.contains_key(&file))
+            .is_some_and(|file| self.files3d.loaded.contains_key(&file))
     }
 
     /// Frees the mesh a group streamed from `path`, evicted or not, with
@@ -343,7 +343,7 @@ impl crate::gfx::Graphics {
             .and_then(|m| m.ready)
             .expect("decoded");
         // Loaded by the game meanwhile: it holds that one.
-        if let Some(&mesh) = self.assets3d.loaded.get(&origin) {
+        if let Some(&mesh) = self.files3d.loaded.get(&origin) {
             self.add_resident_mesh(name, mesh, origin, true);
             self.enforce_residency(world, ResidencyKind::Mesh);
             return Step::Uploaded { bytes: 0, again: false };

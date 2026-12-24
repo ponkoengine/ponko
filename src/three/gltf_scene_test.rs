@@ -1,7 +1,7 @@
 //! glTF scenes parse a file once while it is unchanged: later spawns use
 //! what the first one read, as long as the file and its buffers are as
 //! they were and the scenes' meshes are live. Counted with
-//! `Assets3D::gltf_scene_parses`.
+//! `Files3D::gltf_scene_parses`.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -112,7 +112,7 @@ fn two_rocks(bin: &str, x: f32) -> String {
 }
 
 fn parses(ctx: &Ctx) -> u64 {
-    ctx.gfx.assets3d.gltf_scene_parses
+    ctx.gfx.files3d.gltf_scene_parses
 }
 
 fn spawn(ctx: &mut Ctx, name: &str, x: f32) -> ponko_ecs::Entity {

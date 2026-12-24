@@ -637,7 +637,7 @@ fn a_world_bake_needs_the_meshes_kept_and_skips_the_ones_made_before() {
         assert!(scene.is_empty());
         // Off again: the copies are dropped.
         ctx.gfx.keep_bake_sources(false);
-        assert!(ctx.gfx.assets3d.bake_sources.is_none());
+        assert!(ctx.gfx.files3d.bake_sources.is_none());
     });
 }
 

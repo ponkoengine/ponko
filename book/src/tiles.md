@@ -690,6 +690,11 @@ ctx.spawn_level_with("levels/meadow.tmx", Vec2::ZERO, options).expect("level");
 </div>
 </div>
 
+The save doesn't repeat what the level file says about an object. It holds which
+object each prefab is, and the level spawned around the loaded world gives each
+one that is still there its `LevelObject` again: its name, class and properties,
+as they are in the file now. Until then it has none.
+
 In C, `ponko_ctx_spawn_level_without_saved_objects` spawns a level that way,
 and `ponko_world_set_saved` / `ponko_world_is_saved` (C++ `world.set_saved`,
 `world.saved`) mark any entity. The platformer [Ember Hop](ember-hop.md)

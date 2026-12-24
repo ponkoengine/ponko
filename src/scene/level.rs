@@ -34,7 +34,7 @@ use crate::stand_in::Missing;
 
 /// Components that spawning and the file's own order give again: never in a
 /// level or a prefab file.
-const GIVEN: [&str; 3] = ["PrefabParts", "PrefabInstance", "Children"];
+const GIVEN: [&str; 4] = ["PrefabParts", "PrefabInstance", "Children", "FromLevel"];
 
 /// How far two transforms may be apart and still be the same: a part's is
 /// worked out from its root's, with rounding.
