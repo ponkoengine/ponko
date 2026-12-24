@@ -8,7 +8,7 @@ use super::model::MeshNames;
 use super::{from_json, to_json};
 
 /// A mesh's file name, or an error naming what to load first.
-fn mesh_by_name(world: &World, name: &str) -> Result<crate::render::Mesh, String> {
+pub(super) fn mesh_by_name(world: &World, name: &str) -> Result<crate::render::Mesh, String> {
     world
         .get_resource::<MeshNames>()
         .and_then(|t| t.get(name))

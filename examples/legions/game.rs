@@ -635,7 +635,7 @@ pub fn make_map(units: usize, seed: u64) -> (NavGrid, [Rect; 2]) {
     // If the blobs cut the armies off from each other, dig a road between them.
     let (a, b) = (zones[0].center(), zones[1].center());
     let mut flow = FlowField::new();
-    flow.compute(&nav, &[b]);
+    flow.compute_exact(&nav, &[b]);
     if flow.distance_at(a).is_none() {
         let y = (a.y / CELL) as u32;
         for x in 1..size.x - 1 {
@@ -823,18 +823,12 @@ pub fn apply(ctx: &mut Ctx, team: Team, order: Order) {
     let b = ctx.world.resource_mut::<Battle>();
     match order {
         Order::Rally { x, y } => {
-            let at = vec2(x, y);
-            if b.nav.walkable(at) {
-                b.stance[team.index()] = Stance::Rally;
-                b.set_goal(team, at);
-            }
+            b.stance[team.index()] = Stance::Rally;
+            b.set_goal(team, vec2(x, y));
         }
         Order::Attack => {
             b.stance[team.index()] = Stance::Attack;
-            let at = center[team.enemy().index()];
-            if b.nav.walkable(at) {
-                b.set_goal(team, at);
-            }
+            b.set_goal(team, center[team.enemy().index()]);
         }
         Order::Hold => b.stance[team.index()] = Stance::Hold,
         Order::Restart => {}
@@ -1008,15 +1002,8 @@ pub fn fight() -> impl FnMut(&mut Ctx) {
                 let slow = b.nav.cell_at(me).and_then(|c| b.nav.cost(c.x, c.y)).unwrap_or(1).max(1) as f32;
                 want = want / slow + unit.push * stats.speed;
                 unit.vel = unit.vel.lerp(want, 0.2) + jitter(&mut rng) * 1.5;
-                // Slide along walls instead of walking into them.
-                let next = me + unit.vel * dt;
-                if b.nav.walkable(next) {
-                    t.position = next;
-                } else if b.nav.walkable(vec2(next.x, me.y)) {
-                    t.position.x = next.x;
-                } else if b.nav.walkable(vec2(me.x, next.y)) {
-                    t.position.y = next.y;
-                }
+                // Along walls instead of into them.
+                t.position = b.nav.slide(me, me + unit.vel * dt);
             });
         ctx.world
             .query::<(&mut d2::Transform, &mut Arrow)>()

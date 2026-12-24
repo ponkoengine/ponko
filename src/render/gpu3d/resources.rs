@@ -35,6 +35,11 @@ pub(super) struct Resources {
     /// again after a material or shader changed (`None`; see
     /// `Renderer3D::anything_glossy`).
     pub(super) glossy: Option<bool>,
+    /// The slots of the materials made or changed since a frame last took
+    /// them (see `shaders/ahead.rs`).
+    pub(super) noted: Vec<u32>,
+    /// Whether a mesh ever drew from a GPU buffer.
+    pub(super) buffered_meshes: bool,
     pub(super) material_ids: ponko_base::slots::SlotLiveSet,
     pub(super) material_layout: wgpu::BindGroupLayout,
     pub(super) input_material_layouts: [Option<wgpu::BindGroupLayout>; 2],
@@ -273,6 +278,7 @@ impl Resources {
         );
         if let Some(mesh) = self.meshes.get_mut(mesh as usize) {
             mesh.gpu_buffer = Some((b, count));
+            self.buffered_meshes = true;
         }
     }
 
@@ -747,6 +753,7 @@ impl Resources {
     ) {
         self.refractors += usize::from(desc.refracts);
         self.glossy = None;
+        self.noted.push(id & INDEX_MASK);
         let material = self.build_material(device, desc, textures, shader);
         write_slot(&mut self.materials, id & INDEX_MASK, material);
         self.material_ids.insert(id);
@@ -824,6 +831,7 @@ impl Resources {
         let material = &self.materials[slot];
         self.refractors = self.refractors + usize::from(desc.refracts) - usize::from(material.refracts);
         self.glossy = None;
+        self.noted.push(slot as u32);
         let changed_blend = material.transparent != desc.transparent;
         let new_buffer = desc.with_uniform_bytes(|bytes| {
             if material.buffer.size() == bytes.len() as u64 {

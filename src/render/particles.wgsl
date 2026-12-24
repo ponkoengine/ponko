@@ -31,7 +31,17 @@ struct Out {
     let c = cos(rotation_sheet.x);
     let s = sin(rotation_sheet.x);
     let rotated = vec2(c*p.x-s*p.y,s*p.x+c*p.y)*position_size.w;
-    let world = position_size.xyz + camera.right.xyz*rotated.x + camera.up.xyz*rotated.y;
+    var world = position_size.xyz + camera.right.xyz*rotated.x + camera.up.xyz*rotated.y;
+    // Stretched along how it moves: its up is the motion as the camera sees
+    // it, and it turns around that to face the camera.
+    if dot(params.yzw, params.yzw) > 0.0 {
+        let to_eye = normalize(camera.eye.xyz - position_size.xyz);
+        let seen = params.yzw - to_eye*dot(params.yzw, to_eye);
+        let long = length(seen);
+        let up = select(camera.up.xyz, seen/max(long, 1e-6), long > 1e-6);
+        let side = normalize(cross(up, to_eye));
+        world = position_size.xyz + side*p.x*position_size.w + up*p.y*(position_size.w + long);
+    }
     let columns = rotation_sheet.z;
     let rows = rotation_sheet.w;
     let frame = rotation_sheet.y;

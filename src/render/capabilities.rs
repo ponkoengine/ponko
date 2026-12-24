@@ -617,7 +617,7 @@ impl GpuTier {
         match value.parse() {
             Ok(tier) => Some(tier),
             Err(e) => {
-                eprintln!("ponko: {e}; ignoring PONKO_GPU_TIER");
+                ponko_base::say!(Warn, "{e}; ignoring PONKO_GPU_TIER");
                 None
             }
         }

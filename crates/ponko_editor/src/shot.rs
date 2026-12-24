@@ -12,6 +12,7 @@
 //! `until:shown` (the game, in here), `until:building`, `until:idle`,
 //! `preview:props/barrel.glb`, `hover:/tmp/a.png,/tmp/b.ogg@800,300` (files
 //! from outside over that place) and `drop:` alike,
+//! `effect:1.5` (the particles then, standing still),
 //! `paste` (what was copied, or `paste:text`), `monkey:17,500` (500 things at
 //! random, see `shot/monkey.rs`),
 //! `shot:other.png` (one more picture, of how it is now),
@@ -223,6 +224,13 @@ impl Studio {
                 }
             }
             "new" => editor.start.fill(with),
+            // The particles at a moment, in seconds.
+            "effect" => {
+                let level = editor.level_mut().ok_or("no level is open")?;
+                let at: f32 = with.parse().map_err(|_| "effect takes seconds")?;
+                level.effects.length = level.effects.length.max(at);
+                level.effects.seek(at);
+            }
             "theme" => {
                 let mode = if with == "light" { Mode::Light } else { Mode::Dark };
                 editor.settings.theme = mode;

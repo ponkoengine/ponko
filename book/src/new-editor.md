@@ -6,8 +6,8 @@
 > recorded runs on Linux, macOS and Windows.
 
 The editor is a program of its own that opens, edits and plays 2D and 3D
-levels. It is still being built: terrain, tile maps, particles, materials and
-animation graphs are written as files or in code for now.
+levels. It is still being built: terrain and animation graphs are written as
+files or in code for now.
 
 ```sh
 ponko editor                 # the start page: new projects and recent ones
@@ -409,6 +409,50 @@ saved by itself, and **Undo** takes a change back.
 
 Drag a material onto something in the view to put it there; with **Shift**, onto
 all its parts.
+With several things selected, a drop on one of them paints them all: the walls of
+a whole room at once.
+
+## Effects
+
+Fire, smoke, sparks, rain, snow, magic, dust, an explosion, confetti: **New >
+Effect** in the **Files** panel shows them moving, and the one you click is where
+yours starts. **Add > Ready Effect** in a level puts one right there instead.
+
+![A campfire in the making](images/new-editor-effects.jpg)
+
+An effect is made of a few emitters, such as flames, sparks and smoke, that hang
+off one entity. Select an emitter to change it: what gives off particles, and how
+far and how wide, is dragged in the view, and everything else is in the
+inspector, in groups. The eye in the hierarchy hides one, and **Alt+H** shows it
+alone. Every change is seen at once.
+
+The bar under the particles plays them like a clip:
+
+- **Space** begins again. Drag the line to stop at any moment and look at it;
+  a change made there shows that same moment.
+- **1×** plays at half or a quarter of the speed, and the arrows beside it begin
+  again when it is over or every so many seconds.
+- The path moves the effect with the mouse or in a circle: that is how the trail
+  of a torch or a missile looks.
+- The dice throw other chances. Without them, every run looks the same, so that
+  you see what your change did.
+- The number says how many particles there are, of the most there can be. It turns
+  yellow when that limit leaves some out.
+
+When nothing can be seen, a line over the bar says why: no size, transparent
+colors, a file that is missing, or that it is outside of the view.
+
+An effect file is a [prefab](scenes.md) of emitters. Drag it into a level, hang it
+off a torch in another prefab, or play it once from code:
+
+```rust,no_run
+# use ponko::prelude::*;
+# fn hit(ctx: &mut Ctx, at: Vec3) {
+ctx.play_effect("effects/hit.json", at);
+# }
+```
+
+A game that runs plays it the new way as soon as it is saved.
 
 ## Menus
 
@@ -606,6 +650,20 @@ editor goes on.
 The number at the right is how many pictures come a second; with the pointer
 over it, how long the game needs for one and how old what you see is: one
 frame of the editor. To measure a game, use its own window.
+
+## Changing the code while it runs
+
+The flash beside **Play** takes the code you save into the running game: change
+a speed, save, and the game goes on where it was with the new one. The Log says
+which files went in. When a change doesn't fit what the game has in memory, such
+as a new field of a component, the game starts again by itself, and the Log says
+why. A mistake in the code is a Problem as always, and the game keeps the code it
+has.
+
+The first time, the editor asks to fetch a helper, and then builds the game once
+more in a way that can be changed. It works for one player, and is as new as
+`ponko run --hot`: [Changing code while the game runs](hot-patching.md) says what
+can change, and that nobody has tried it on Windows and Linux.
 
 ## Looking into the running game
 

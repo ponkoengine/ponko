@@ -55,7 +55,7 @@ pub(crate) fn end_with_input() {
         };
         let started = std::thread::Builder::new().name("ponko-played".into()).spawn(watch);
         if let Err(e) = started {
-            eprintln!("ponko: the game won't end with its standard input: {e}");
+            ponko_base::say!(Warn, "the game won't end with its standard input: {e}");
         }
     });
 }

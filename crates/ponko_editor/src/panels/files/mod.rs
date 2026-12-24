@@ -754,6 +754,11 @@ impl Panel for Files {
             let on_top = ui.ctx().layer_id_at(at) == Some(ui.layer_id());
             self.keys = whole.contains(at) && on_top;
         }
+        // What was dragged out of here is let go elsewhere: Delete is for the
+        // thing in the level then, not for its file.
+        if let Some(at) = ui.input(|i| i.pointer.any_released().then(|| i.pointer.interact_pos()).flatten()) {
+            self.keys &= whole.contains(at);
+        }
         self.bar(ui, editor);
         self.look(editor);
         self.footer(ui, editor);

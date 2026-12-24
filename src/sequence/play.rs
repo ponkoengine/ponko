@@ -549,7 +549,7 @@ impl Tick<'_> {
         match ctx.audio.try_load_sound(file) {
             Ok(sound) => Some((ctx.audio.play(sound), sound.seconds())),
             Err(why) => {
-                eprintln!("ponko: the sequence \"{}\" goes on without {file}: {why}", self.name);
+                ponko_base::say!(Warn, "the sequence \"{}\" goes on without {file}: {why}", self.name);
                 None
             }
         }
@@ -574,8 +574,9 @@ impl Tick<'_> {
                 .min(),
         };
         if found.is_none() {
-            eprintln!(
-                "ponko: the sequence \"{}\" goes on without {who}: it isn't in the world",
+            ponko_base::say!(
+                Warn,
+                "the sequence \"{}\" goes on without {who}: it isn't in the world",
                 self.name
             );
         }

@@ -8,7 +8,7 @@ use super::{Fnv, Inner, Replicated, Replication, ReplicationRole, wire};
 use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
 use crate::events::Events;
-use crate::net::{NetMessages, PeerId, SpawnPlayer};
+use crate::net::{NetMessages, NetStatus, PeerId, SpawnPlayer};
 
 /// In a level's file, or ticked in the editor's inspector: this thing is the
 /// same for every player, and the server decides about it (a door, a chest,
@@ -178,7 +178,13 @@ impl Ctx {
             return self.load_scene(path);
         }
         if !self.net.is_server() {
-            let why = "only the server changes the level: return early unless ctx.net.is_server()";
+            // Also a host whose code the lobby server hasn't sent yet.
+            let why = match self.net.status() {
+                NetStatus::Connecting => {
+                    "still connecting, so this machine isn't the server (yet): load the level once ctx.net.status() is Online, or, to host with a code, load it first and call ctx.net.host after that"
+                }
+                _ => "only the server changes the level: return early unless ctx.net.is_server()",
+            };
             return Err(Error::new(ErrorKind::Invalid, why).with_path(path));
         }
         // In setup, or right after `host`, no tick has said so yet.
@@ -214,7 +220,7 @@ impl Ctx {
         if !path.is_empty()
             && let Err(why) = self.load_level_of_host(&path, hash)
         {
-            eprintln!("ponko: {why}");
+            ponko_base::say!(Warn, "{why}");
             self.net.fail(&why);
             return;
         }

@@ -240,6 +240,7 @@ fn could_name(project: &Project, reader: &Reader, asset: &Asset, file: &str, wan
         let kinds = [
             AssetKind::Level,
             AssetKind::Prefab,
+            AssetKind::Effect,
             AssetKind::Tilemap,
             AssetKind::Model,
         ];

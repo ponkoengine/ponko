@@ -272,6 +272,7 @@ pub(super) fn triangles_of(shape: &rp::SharedShape) -> Option<(Vec<rp::Vector>, 
 /// });
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Component)]
+#[serde(default)]
 pub struct TerrainCollider {
     /// The heightfield, from [`Physics3D::heightfield`] or
     /// [`Physics3D::add_mesh`] (any collision mesh works). Serde writes it
@@ -285,8 +286,15 @@ pub struct TerrainCollider {
     #[field(range = 0.0..=1.0)]
     pub restitution: f32,
     /// What it is: the layer it is on, as a collider's.
-    #[serde(default)]
     pub layer: CollisionLayer,
+}
+
+/// The ground of the [`TerrainFile`](crate::terrain::TerrainFile) beside it, with
+/// the default surface.
+impl Default for TerrainCollider {
+    fn default() -> Self {
+        Self::new(<CollisionMesh as crate::handle::Handle>::NONE)
+    }
 }
 
 impl TerrainCollider {
