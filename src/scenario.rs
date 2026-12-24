@@ -1041,6 +1041,8 @@ pub(crate) struct Scenarios {
     pub(crate) injection: bool,
     /// Live input being recorded ([`Input::start_recording`](crate::input::Input::start_recording)).
     pub(crate) recording: Option<Box<record::Recording>>,
+    /// The input of the last while ([`Input::keep_recent`](crate::input::Input::keep_recent)).
+    pub(crate) recent: Option<Box<record::Recent>>,
 }
 
 /// The ticks from `start` to `tick`; None before `start`.
@@ -1057,7 +1059,7 @@ impl crate::input::Input {
         if let Some(run) = &mut self.scenarios.run {
             run.start = run.start.wrapping_add(by);
         }
-        if let Some(recording) = &mut self.scenarios.recording {
+        for recording in self.recordings() {
             recording.clock_moved(by);
         }
     }

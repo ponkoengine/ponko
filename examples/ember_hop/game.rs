@@ -48,6 +48,7 @@ use ponko::d2::{
 };
 use ponko::particles::{ParticleCurve, ParticleGradient};
 use ponko::prelude::*;
+use ponko::problem_reports::ProblemReports;
 use ponko::render::BlendMode;
 use ponko::sheet::Animation;
 use ponko::state::State;
@@ -273,7 +274,10 @@ fn project() -> Game {
 /// The game without a window, ready for `run` or `run_headless`, with its
 /// files in the player's data folder (`PONKO_DATA_DIR` moves it).
 pub fn build() -> Game {
-    project().seed(SEED).plugin(EmberHop)
+    project()
+        .seed(SEED)
+        .problem_reports(ProblemReports::on_key(Key::F8).when_opened(rehydrate))
+        .plugin(EmberHop)
 }
 
 /// The whole game: physics and its layers.

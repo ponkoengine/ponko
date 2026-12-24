@@ -249,6 +249,8 @@ pub struct Ctx {
     pub(crate) own_frame_rate: bool,
     /// Crash reports for this run, when they are on (`Game::crash_reports`).
     pub(crate) crash: Option<crate::crash::Running>,
+    /// The player's problem reports, when they are on (`Game::problem_reports`).
+    pub(crate) problems: Option<Box<crate::problem_reports::Running>>,
     /// What level objects become, by class (`Game::level_class`).
     pub(crate) level_classes: crate::tilemap::classes::LevelClasses,
     /// The maps of the entities that name one.
@@ -662,6 +664,7 @@ impl Ctx {
             headless: false,
             own_frame_rate: false,
             crash: None,
+            problems: None,
             level_classes: Default::default(),
             placed_maps: Default::default(),
             #[cfg(feature = "3d")]
@@ -751,12 +754,13 @@ impl Ctx {
     /// Engine side: draw everything queued this frame, then reset the queue.
     pub(crate) fn render_frame(&mut self) -> FrameStatus {
         crate::crash::note_frame(self);
+        crate::problem_reports::follow(self);
         crate::interact::show_prompts(self);
         crate::ui::follow_world(self, false);
         self.draw_retained_ui();
         self.cover_the_rest();
         self.draw_wipe();
-        let capture = !self.gfx.screenshots.is_empty();
+        let capture = !self.gfx.screenshots.is_empty() || self.problems.as_ref().is_some_and(|p| p.wants_picture());
         #[cfg(feature = "window")]
         if let Some(renderer) = self.gfx.renderer.as_mut() {
             renderer.want_picture(self.storage.picture_wanted());
@@ -855,6 +859,9 @@ impl Ctx {
         #[cfg(feature = "window")]
         self.follow_picture(false);
         if let Some(shot) = self.gfx.renderer.as_mut().and_then(Renderer::take_screenshot) {
+            if let Some(problems) = &mut self.problems {
+                problems.picture(&shot);
+            }
             for req in self.gfx.screenshots.drain(..) {
                 let result = match req.claimed {
                     Some(claimed) => save_claimed_png(claimed, &shot, req.max_size),
@@ -928,6 +935,7 @@ impl Ctx {
         self.reload_changed_assets(now);
         self.pump_asset_groups();
         self.pump_streaming();
+        crate::problem_reports::open_wanted(self);
         self.hold_sounds();
         self.audio.advance_mixer(self.time.frame_dt());
         for ended in self.audio.backend.ended.drain(..) {
@@ -2175,8 +2183,12 @@ fn save_png(path: &Path, shot: &Screenshot, max_size: u32) -> Result<Value, Stri
 /// `shot` as a PNG, its longer side at most `max_size` pixels.
 #[cfg(feature = "window")]
 pub(crate) fn small_png(shot: Screenshot, max_size: u32) -> Result<Vec<u8>, String> {
-    // Nobody looks through it at the menu.
-    let image = image::DynamicImage::ImageRgba8(fitted(&shot, max_size)?).into_rgb8();
+    png_of(&shot, max_size)
+}
+
+/// `shot` as a PNG no one looks through, its longer side at most `max_size` pixels.
+pub(crate) fn png_of(shot: &Screenshot, max_size: u32) -> Result<Vec<u8>, String> {
+    let image = image::DynamicImage::ImageRgba8(fitted(shot, max_size)?).into_rgb8();
     let mut png = std::io::Cursor::new(Vec::new());
     image
         .write_to(&mut png, image::ImageFormat::Png)
