@@ -337,10 +337,11 @@ fn switching_presets_back_and_forth_renders_clean_full_size_frames() {
             (W * H * 4) as usize,
             "round {round}: the output is the window's size"
         );
-        if f.ctx.scene3d.post.ao_temporal {
-            // Rotating AO slices and history deliberately change between frames.
+        if f.ctx.scene3d.post.ao_temporal || f.ctx.scene3d.post.render_scale < 1.0 {
+            // Rotating AO slices, the jitter a smaller frame is rebuilt with
+            // and their history deliberately change between frames.
             let delta = difference(&first, &second);
-            assert!(delta < 1.0, "round {round}: temporal AO difference {delta}");
+            assert!(delta < 1.0, "round {round}: temporal difference {delta}");
         } else {
             assert_eq!(first, second, "round {round}: stable spatial rendering");
         }

@@ -120,10 +120,10 @@ fn quality_presets_change_shadows_atlases_and_frame_targets_as_they_ask() {
         // Ultra's 4096² cascades and 8192² atlas fit.
         assert!(high.shadows < ultra.shadows && high.atlases < ultra.atlases);
     }
-    // Low draws at two thirds of the size without reflections; High at full
-    // size with them.
+    // Low draws at two thirds of the size without reflections, and keeps the
+    // full-size history it is rebuilt from; High at full size with them.
     assert!(
-        low.frame_targets * 3 < high.frame_targets * 2,
+        low.frame_targets < high.frame_targets,
         "low {} against high {}",
         low.frame_targets,
         high.frame_targets
