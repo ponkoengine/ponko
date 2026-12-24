@@ -9,7 +9,7 @@ use std::ops::{Bound, RangeBounds};
 
 use serde_json::{Value, json};
 
-use crate::reflect::{Field, FieldType};
+use crate::{Field, FieldType};
 
 /// The JSON shape of a reflected value, described by the game.
 ///
@@ -60,7 +60,7 @@ pub enum ValueSchema {
     /// An entity id (a non-negative integer).
     Entity,
     /// The name of a collision layer, or the groups themselves, like
-    /// [`CollisionLayer`](crate::collision::CollisionLayer).
+    /// `CollisionLayer`.
     CollisionLayer,
     /// `[x, y]`, like [`Vec2`](glam::Vec2).
     Vec2,
@@ -95,7 +95,7 @@ pub enum ValueSchema {
 /// What tools should know of a field beside its shape. The derives write it
 /// down from the doc comment and `#[field(..)]`; it is made by hand for a
 /// component described with
-/// [`reflect_fields`](crate::reflect::WorldReflect::reflect_fields).
+/// [`reflect_fields`](crate::WorldReflect::reflect_fields).
 ///
 /// Nothing here limits what a game's code writes.
 ///
@@ -311,11 +311,13 @@ mod open_ends {
     type Ends = Option<(Option<f64>, Option<f64>)>;
 
     #[expect(clippy::ref_option, reason = "how serde calls it")]
-    pub(super) fn serialize<S: Serializer>(range: &Option<(f64, f64)>, s: S) -> Result<S::Ok, S::Error> {
+    #[doc(hidden)]
+    pub fn serialize<S: Serializer>(range: &Option<(f64, f64)>, s: S) -> Result<S::Ok, S::Error> {
         range.map(|(a, b)| (super::finite(a), super::finite(b))).serialize(s)
     }
 
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<(f64, f64)>, D::Error> {
+    #[doc(hidden)]
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<(f64, f64)>, D::Error> {
         let ends = Ends::deserialize(d)?;
         Ok(ends.map(|(a, b)| (a.unwrap_or(f64::NEG_INFINITY), b.unwrap_or(f64::INFINITY))))
     }
@@ -398,7 +400,8 @@ impl ValueSchema {
     }
 
     /// The shape itself, without notes.
-    pub(crate) fn shape(&self) -> &Self {
+    #[doc(hidden)]
+    pub fn shape(&self) -> &Self {
         match self {
             Self::Noted(shape, _) => shape.shape(),
             shape => shape,
@@ -406,7 +409,8 @@ impl ValueSchema {
     }
 
     /// The shape of `field` of an object, or of the variant with that name.
-    pub(crate) fn field_mut(&mut self, field: &str) -> Option<&mut Self> {
+    #[doc(hidden)]
+    pub fn field_mut(&mut self, field: &str) -> Option<&mut Self> {
         match self {
             Self::Noted(shape, _) => shape.field_mut(field),
             Self::Object(fields) | Self::StrictObject(fields) => {
@@ -428,7 +432,8 @@ impl ValueSchema {
 
     /// Whether every number in `value` that has a
     /// [`limit`](FieldNotes::limit) is inside it. `Err` says which isn't.
-    pub(crate) fn check_limits(&self, value: &Value) -> Result<(), String> {
+    #[doc(hidden)]
+    pub fn check_limits(&self, value: &Value) -> Result<(), String> {
         self.check_limits_at(value, "", None)
     }
 
@@ -618,14 +623,12 @@ impl ValueSchema {
 }
 
 /// The name serde has for the type of a field that names a collision layer.
-#[cfg(any(feature = "physics", feature = "physics3d"))]
 pub(crate) const LAYER_TYPE: &str = "CollisionLayer";
 /// The `format` of the name of a collision layer in a JSON Schema.
 const COLLISION_LAYER: &str = "collision-layer";
 
 /// Lists `names` as the choices of every collision layer in the JSON Schema
 /// `schema`, so an editor offers the game's own.
-#[cfg(any(feature = "physics", feature = "physics3d"))]
 pub(crate) fn fill_in_layers(schema: &mut Value, names: &[&str]) {
     match schema {
         Value::Object(map) => {

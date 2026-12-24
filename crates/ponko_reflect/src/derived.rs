@@ -78,7 +78,8 @@ impl<T> NotSerde for Probe<T> {
 
 /// Reflects every component of the program that derives `Component`,
 /// `Serialize` and `Deserialize`.
-pub(crate) fn reflect_derived(world: &mut World) {
+#[doc(hidden)]
+pub fn reflect_derived(world: &mut World) {
     let mut types: Vec<_> = ::inventory::iter::<DerivedComponent>
         .into_iter()
         .filter_map(|c| match (c.described)().reflect {
@@ -103,14 +104,16 @@ pub(super) fn register_of(type_name: &str) -> Option<fn(&mut World)> {
 
 /// The name component `T` is reflected under unless the game says
 /// otherwise (`reflect_as`).
-pub(crate) fn default_name<T: Component>() -> String {
+#[doc(hidden)]
+pub fn default_name<T: Component>() -> String {
     T::__described()
         .name
         .map_or_else(|| short_name(std::any::type_name::<T>()), str::to_string)
 }
 
 /// The name component `id` has in saves, prefabs and tools.
-pub(crate) fn name_of(world: &World, id: ComponentId) -> String {
+#[doc(hidden)]
+pub fn name_of(world: &World, id: ComponentId) -> String {
     let info = world.component_info(id);
     registry(world)
         .and_then(|reg| reg.renamed.get(info.name()).cloned())
@@ -119,7 +122,8 @@ pub(crate) fn name_of(world: &World, id: ComponentId) -> String {
 }
 
 /// The error for `name` if more than one type wants it.
-pub(super) fn clash(reg: &Registry, name: &str) -> Option<ReflectError> {
+#[doc(hidden)]
+pub fn clash(reg: &Registry, name: &str) -> Option<ReflectError> {
     let types = reg.clashes.get(name)?;
     Some(ReflectError::NameClash {
         name: name.to_string(),
@@ -129,7 +133,8 @@ pub(super) fn clash(reg: &Registry, name: &str) -> Option<ReflectError> {
 
 /// Tells the developer about names that more than one component still has
 /// after setup: nothing that needs such a name works.
-pub(crate) fn report_clashes(world: &World) {
+#[doc(hidden)]
+pub fn report_clashes(world: &World) {
     let Some(reg) = registry(world) else { return };
     let mut names: Vec<&String> = reg.clashes.keys().collect();
     names.sort_unstable();
@@ -140,7 +145,8 @@ pub(crate) fn report_clashes(world: &World) {
 
 /// Says once per world and component that a save leaves it out, and why.
 /// `left_out` has the components with the number of entities.
-pub(super) fn report_not_saved(world: &World, left_out: &[(ComponentId, usize)]) {
+#[doc(hidden)]
+pub fn report_not_saved(world: &World, left_out: &[(ComponentId, usize)]) {
     let Some(reg) = registry(world) else { return };
     let mut told = reg.told.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut lines = Vec::new();

@@ -7,7 +7,8 @@ use serde_json::Value;
 use crate::schema::FieldNotes;
 
 /// What a schema says of the field.
-pub(super) fn field(note: &FieldNote) -> FieldNotes {
+#[doc(hidden)]
+pub fn field(note: &FieldNote) -> FieldNotes {
     FieldNotes {
         help: text(note.help),
         range: note.range,
@@ -24,7 +25,8 @@ pub(super) fn field(note: &FieldNote) -> FieldNotes {
 
 /// What is said of the one part of a `struct Speed(f32)`: it is saved
 /// as that part, so this is about the whole.
-pub(super) fn whole(notes: &TypeNotes) -> FieldNotes {
+#[doc(hidden)]
+pub fn whole(notes: &TypeNotes) -> FieldNotes {
     let part = notes.fields.iter().find(|f| f.name.is_empty());
     let of_part = part.map(field).unwrap_or_default();
     FieldNotes {
@@ -33,12 +35,14 @@ pub(super) fn whole(notes: &TypeNotes) -> FieldNotes {
     }
 }
 
-pub(super) fn help(notes: &TypeNotes) -> Option<String> {
+#[doc(hidden)]
+pub fn help(notes: &TypeNotes) -> Option<String> {
     text(notes.help)
 }
 
 /// Where the type is in the code, as the schema file says it.
-pub(super) fn source(notes: &TypeNotes) -> Value {
+#[doc(hidden)]
+pub fn source(notes: &TypeNotes) -> Value {
     let mut source = serde_json::json!({ "package": notes.package });
     // Not in release builds: a shipped game doesn't name its files.
     if !notes.file.is_empty() {

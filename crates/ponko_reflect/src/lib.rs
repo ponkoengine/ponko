@@ -1,18 +1,12 @@
-//! Reflection: read and write components and resources by name, as JSON.
-//!
-//! See [Reflection](https://ponko.dev/guide/reflection.html) in the guide.
-//!
-//! **Maturity: tested**, from the guide chapter `reflection.md`. Game: none. Tests:
-//! `tests/reflect.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the
-//! list of checks). Graphics: not involved. Missing: a reference game that uses it.
-//!
-//! Reflection uses serde: a component that derives `Component`, `Serialize`
-//! and `Deserialize` is reflected in every game by itself. Generic types and
-//! types whose derive ran in a crate that doesn't use the engine need
-//! [`WorldReflect::reflect`], and so does a world made with `World::new()`.
-//! Reflection is what tools use to look inside a running game: the agent
-//! (MCP) bridge, the inspector, and save/load.
+#![doc = include_str!("../README.md")]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
+
+// The derives of `ponko_macros` name this crate.
+extern crate self as ponko_reflect;
+
+#[allow(unused_imports)] // some are the docs' alone
+use ponko_base::{error, frame_pool, profile_scope, suggest};
 
 use std::collections::HashMap;
 use std::fmt;
@@ -24,73 +18,41 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-mod animation;
-mod asset_shapes;
-mod audio2d;
-#[cfg(feature = "3d")]
-mod audio3d;
-mod capture;
-#[cfg(feature = "physics3d")]
-mod collider3d;
-mod derived;
-mod file;
-mod hash;
-#[cfg(feature = "3d")]
-mod lod;
-#[cfg(feature = "3d")]
-mod material;
-mod migrate;
-#[cfg(feature = "3d")]
-mod model;
-mod names;
+#[doc(hidden)]
+pub mod capture;
+#[doc(hidden)]
+pub mod derived;
+#[doc(hidden)]
+pub mod hash;
+#[doc(hidden)]
+pub mod migrate;
+#[doc(hidden)]
+pub mod names;
 mod notes;
-mod particles;
-#[cfg(feature = "3d")]
-mod particles3d;
-pub(crate) mod parts;
+#[doc(hidden)]
+pub mod parts;
 mod save_format;
-pub(crate) mod shape;
-mod skeleton2d;
-mod sprite;
-#[cfg(feature = "3d")]
-mod text3d;
-mod texts;
-#[cfg(feature = "3d")]
-mod water;
-#[cfg(feature = "3d")]
-pub(crate) use animation::reflect_character;
-pub(crate) use animation::{ANIMATOR, reflect_animation};
-pub(crate) use audio2d::{SoundNames, reflect_audio_source2d};
-#[cfg(feature = "3d")]
-pub(crate) use audio3d::reflect_audio_source3d;
+#[doc(hidden)]
+pub mod shape;
 pub use capture::WorldCapture;
-pub(crate) use capture::scratch;
-#[cfg(feature = "physics3d")]
-pub(crate) use collider3d::{ColliderFiles, collider_file, collider_file_key, collider_file_parts, reflect_collider};
+#[doc(hidden)]
+pub use capture::scratch;
 #[doc(hidden)]
 pub use derived::__derive_reflect;
-pub(crate) use derived::{default_name, name_of, reflect_derived, report_clashes};
+#[doc(hidden)]
+pub use derived::{default_name, name_of, reflect_derived, report_clashes};
 pub use hash::{WorldHashParts, world_hash};
-#[cfg(feature = "3d")]
-pub(crate) use material::{MATERIALS, MaterialNames};
-pub(crate) use migrate::{GAME_VERSION, game_version, migrate as migrate_save};
+#[doc(hidden)]
+pub use migrate::{GAME_VERSION, game_version, migrate as migrate_save};
 pub use migrate::{Migration, SaveMigrations};
-#[cfg(feature = "3d")]
-pub(crate) use model::{MeshNames, mesh_names_within, reflect_model};
-pub(crate) use particles::reflect_particle_emitter2d;
-#[cfg(feature = "3d")]
-pub(crate) use particles3d::reflect_particle_emitter3d;
-pub(crate) use ponko_base::floats::{f32_json, from_json, json_f32};
+#[doc(hidden)]
+pub use ponko_base::floats::{f32_json, from_json, json_f32};
 use ponko_base::floats::{f64_json, json_f64, read_json};
-pub(crate) use ponko_base::floats::{to_json, with_short_floats};
+#[doc(hidden)]
+pub use ponko_base::floats::{to_json, with_short_floats};
 pub use save_format::SaveFormat;
-pub(crate) use skeleton2d::reflect_skeleton2d;
-pub(crate) use sprite::{SpriteMaterialNames, TextureNames, reflect_sprite, reflect_sprite_material};
-#[cfg(feature = "3d")]
-pub(crate) use text3d::reflect_text3d;
-pub(crate) use texts::{FontNames, reflect_text2d};
-#[cfg(feature = "3d")]
-pub(crate) use water::reflect_water;
+#[doc(hidden)]
+pub mod schema;
 
 /// A JSON value, as reflection reads and writes it ([`WorldReflect::get_json`],
 /// [`WorldReflect::save`], save migrations, ...).
@@ -121,7 +83,8 @@ pub type JsonMap = serde_json::Map<String, Value>;
 
 use crate::schema::{SchemaSource, schema_json};
 use parts::Part;
-pub(crate) use shape::Form;
+#[doc(hidden)]
+pub use shape::Form;
 
 /// Why a reflection call failed.
 ///
@@ -203,7 +166,8 @@ pub enum ReflectError {
 }
 
 /// Why a component of [`ReflectError::MadeInCode`] can't be written.
-pub(crate) const MADE_IN_CODE: &str = "its mesh, texture or material was made in code, so there is no file to name";
+#[doc(hidden)]
+pub const MADE_IN_CODE: &str = "its mesh, texture or material was made in code, so there is no file to name";
 
 impl fmt::Display for ReflectError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -314,7 +278,8 @@ type SpawnAtFn = Arc<dyn Fn(&mut World, Entity, Value) -> Result<bool, String> +
 /// `format` field of world saves.
 const SAVE_FORMAT: &str = "ponko-world";
 /// The `"format"` of a prefab.
-pub(crate) const PREFAB_FORMAT: &str = "ponko-prefab";
+#[doc(hidden)]
+pub const PREFAB_FORMAT: &str = "ponko-prefab";
 /// Version of the save layout; bumped when it changes incompatibly.
 const SAVE_VERSION: u64 = 1;
 
@@ -339,33 +304,35 @@ const LOAD_SLOTS_PER_ENTITY: usize = 8;
 /// entity ids (physics bodies) compare it to the count they last saw and
 /// drop those links when it moved, because a load may give an old id to a
 /// different entity.
-pub(crate) struct WorldLoads(pub(crate) u64);
+#[doc(hidden)]
+pub struct WorldLoads(pub(crate) u64);
 
 /// The [`WorldLoads`] count of `world` (0 if it was never loaded into).
-pub(crate) fn world_loads(world: &World) -> u64 {
+#[doc(hidden)]
+pub fn world_loads(world: &World) -> u64 {
     world.get_resource::<WorldLoads>().map_or(0, |l| l.0)
 }
 
 /// Whether the entities kept from earlier calls with this `seen` are gone,
 /// their ids perhaps given to others: a load replaced the world's entities,
 /// or `world` is another one. `false` on the first call.
-#[cfg(feature = "3d")]
-pub(crate) fn entities_replaced(world: &World, seen: &mut Option<(u64, u64)>) -> bool {
+#[doc(hidden)]
+pub fn entities_replaced(world: &World, seen: &mut Option<(u64, u64)>) -> bool {
     let now = (world.id(), world_loads(world));
     seen.replace(now).is_some_and(|seen| seen != now)
 }
 
 /// Leaves its entity out of world saves: [`WorldReflect::save`] skips
 /// every entity that has it, and so do the saves built on it
-/// ([`Ctx::save_world`](crate::ctx::Ctx::save_world),
-/// [`save_scene`](crate::ctx::Ctx::save_scene), the editor and the
+/// (`Ctx::save_world`,
+/// `save_scene`, the editor and the
 /// control endpoint's `world.save`). Loading a save replaces every entity,
 /// these too, so the game spawns them again after a load.
 ///
 /// For what the game rebuilds from its own files rather than from a save:
-/// [`Ctx::spawn_level`](crate::ctx::Ctx::spawn_level) puts it on everything
+/// `Ctx::spawn_level` puts it on everything
 /// it spawns except the objects spawned as prefabs (see
-/// [`LevelOptions::without_saved_objects`](crate::tilemap::LevelOptions::without_saved_objects)).
+/// `LevelOptions::without_saved_objects`).
 /// It isn't reflected itself, so it is never in a save, scene or prefab.
 ///
 /// These entities are still part of the game's state: they count in the
@@ -436,7 +403,8 @@ struct ReflectedResource {
 /// `capture::copy_context`): a getter that reads another resource must
 /// have it added there.
 #[derive(Clone, Default)]
-struct Registry {
+#[doc(hidden)]
+pub struct Registry {
     list: Vec<Reflected>,
     /// Without the names in `clashes`.
     by_name: HashMap<String, usize>,
@@ -575,7 +543,8 @@ fn register<T: Component>(world: &mut World) {
 /// Makes `world` know the component with Rust type name `type_name`, if it
 /// is reflected or derives `Component`. A world otherwise learns of a type
 /// from its first entity with one.
-pub(crate) fn register_by_type_name(world: &mut World, type_name: &str) {
+#[doc(hidden)]
+pub fn register_by_type_name(world: &mut World, type_name: &str) {
     let reflected = registry(world).and_then(|reg| reg.list.iter().find(|c| c.type_name == type_name));
     if let Some(register) = reflected
         .map(|c| c.register)
@@ -586,7 +555,8 @@ pub(crate) fn register_by_type_name(world: &mut World, type_name: &str) {
 }
 
 /// The world's registry, made if there is none.
-fn registry_mut(world: &mut World) -> &mut Registry {
+#[doc(hidden)]
+pub fn registry_mut(world: &mut World) -> &mut Registry {
     if world.get_resource::<Registry>().is_none() {
         world.insert_resource(Registry::default());
     }
@@ -595,19 +565,26 @@ fn registry_mut(world: &mut World) -> &mut Registry {
 
 /// How a component that holds a handle (a texture, a mesh) is written: as
 /// `J`, which names the file.
-struct ByFile<T, J> {
+#[doc(hidden)]
+pub struct ByFile<T, J> {
     /// `None` if it can't be: what it holds was made in code.
-    write: fn(&World, &T) -> Option<Result<Value, String>>,
-    read: fn(&World, Value) -> Result<T, String>,
+    #[doc(hidden)]
+    pub write: fn(&World, &T) -> Option<Result<Value, String>>,
+    #[doc(hidden)]
+    pub read: fn(&World, Value) -> Result<T, String>,
     /// Whether a value reads, as far as can be said without the files.
-    check: fn(&Value) -> Result<(), String>,
+    #[doc(hidden)]
+    pub check: fn(&Value) -> Result<(), String>,
     /// If `J` itself can't say it all.
-    shape: Option<fn() -> ValueSchema>,
-    json: std::marker::PhantomData<fn() -> J>,
+    #[doc(hidden)]
+    pub shape: Option<fn() -> ValueSchema>,
+    #[doc(hidden)]
+    pub json: std::marker::PhantomData<fn() -> J>,
 }
 
 impl<T, J: DeserializeOwned> ByFile<T, J> {
-    fn new(
+    #[doc(hidden)]
+    pub fn new(
         write: fn(&World, &T) -> Option<Result<Value, String>>,
         read: fn(&World, Value) -> Result<T, String>,
     ) -> Self {
@@ -623,7 +600,8 @@ impl<T, J: DeserializeOwned> ByFile<T, J> {
 
 /// Reflects `T` as `name`, written as `how` says. Nothing happens if it is
 /// reflected already.
-fn add_by_file<T: Component, J: Serialize + DeserializeOwned>(world: &mut World, name: &str, how: &ByFile<T, J>) {
+#[doc(hidden)]
+pub fn add_by_file<T: Component, J: Serialize + DeserializeOwned>(world: &mut World, name: &str, how: &ByFile<T, J>) {
     let reg = registry_mut(world);
     let type_name = std::any::type_name::<T>();
     if reg.list.iter().any(|c| c.type_name == type_name) {
@@ -659,7 +637,8 @@ fn add_by_file<T: Component, J: Serialize + DeserializeOwned>(world: &mut World,
 }
 
 /// The name of foreign component `id`, if it's described with `reflect_fields`.
-pub(crate) fn raw_name(world: &World, id: ComponentId) -> Option<&str> {
+#[doc(hidden)]
+pub fn raw_name(world: &World, id: ComponentId) -> Option<&str> {
     Some(registry(world)?.layouts.get(&id)?.component.as_str())
 }
 
@@ -668,7 +647,8 @@ pub(crate) fn raw_name(world: &World, id: ComponentId) -> Option<&str> {
 ///
 /// # Safety
 /// `p` points to a value of that component (its registered size, readable).
-pub(crate) unsafe fn raw_json(world: &World, id: ComponentId, p: *const u8) -> Option<(&str, Value)> {
+#[doc(hidden)]
+pub unsafe fn raw_json(world: &World, id: ComponentId, p: *const u8) -> Option<(&str, Value)> {
     let layout = registry(world)?.layouts.get(&id)?;
     // SAFETY: forwarded.
     Some((layout.component.as_str(), unsafe { layout.read(p) }))
@@ -704,7 +684,8 @@ fn spawn_at<T: Component + DeserializeOwned>(world: &mut World, e: Entity, value
     Ok(world.spawn_at(e, (value,)))
 }
 
-fn check<T: DeserializeOwned>(value: &Value) -> Result<(), String> {
+#[doc(hidden)]
+pub fn check<T: DeserializeOwned>(value: &Value) -> Result<(), String> {
     read_json::<T>(value).map(drop)
 }
 
@@ -714,7 +695,8 @@ fn remove<T: Component>(world: &mut World, e: Entity) -> bool {
 
 /// `my_game::Slot<my_game::items::Key>` → `Slot<Key>`: every path in the type's
 /// name (also in generic arguments, tuples and arrays) as its last segment.
-pub(crate) fn short_name(type_name: &str) -> String {
+#[doc(hidden)]
+pub fn short_name(type_name: &str) -> String {
     let mut out = String::with_capacity(type_name.len());
     // Where the path being read starts in `out`, and the ones around it.
     let (mut start, mut around) = (0, Vec::new());
@@ -757,7 +739,8 @@ fn name_without_paths(name: &str) -> Option<String> {
 
 /// Fields present in `patch` replace those in `base`; nested objects merge
 /// the same way. Anything else (numbers, arrays, ...) is replaced whole.
-fn merge(base: &mut Value, patch: Value) {
+#[doc(hidden)]
+pub fn merge(base: &mut Value, patch: Value) {
     match (base, patch) {
         (Value::Object(base), Value::Object(patch)) => {
             for (k, v) in patch {
@@ -1135,7 +1118,7 @@ pub trait WorldReflect {
     /// `#[component(name = "..")]` gives it.
     /// Registering the same type again does nothing.
     ///
-    /// **A game rarely needs this**: in the world of a [`Game`](crate::game::Game),
+    /// **A game rarely needs this**: in the world of a `Game`,
     /// every component without generics that derives `Component`, `Serialize`
     /// and `Deserialize` in a crate that uses `ponko` is reflected already.
     /// Call it in setup for a generic type (`reflect::<Slot<Key>>()`), for
@@ -1190,7 +1173,7 @@ pub trait WorldReflect {
     fn reflect_as<T: Component + Serialize + DeserializeOwned>(&mut self, name: &str);
 
     /// Makes a component that has no Rust type (one registered with
-    /// [`RawWorld::register_component`](crate::ecs_core::RawWorld::register_component),
+    /// `RawWorld::register_component`,
     /// such as a C or C++ component) visible
     /// to reflection, by describing its fields. Its JSON is an object with
     /// one entry per field; new values start as zeros, or as
@@ -1603,7 +1586,8 @@ fn known_schema(described: Option<&(ValueSchema, SchemaSource)>, form: Option<Fo
 
 /// The JSON Schema of the reflected component `name`; null when nothing
 /// describes it.
-pub(crate) fn component_schema(world: &World, name: &str) -> Value {
+#[doc(hidden)]
+pub fn component_schema(world: &World, name: &str) -> Value {
     let known = registry(world).map(|reg| {
         let form = reg.by_name.get(name).and_then(|&i| reg.list[i].form);
         known_schema(reg.schemas.get(name), form).0
@@ -1612,8 +1596,8 @@ pub(crate) fn component_schema(world: &World, name: &str) -> Value {
 }
 
 /// [`component_schema`] of a resource.
-#[cfg(feature = "inspector")]
-pub(crate) fn resource_schema(world: &World, name: &str) -> Value {
+#[doc(hidden)]
+pub fn resource_schema(world: &World, name: &str) -> Value {
     let known = registry(world).map(|reg| {
         let form = reg.resource_by_name.get(name).and_then(|&i| reg.resources[i].form);
         known_schema(reg.resource_schemas.get(name), form).0
@@ -1627,8 +1611,8 @@ fn json_schema(world: &World, known: Option<ValueSchema>) -> Value {
 }
 
 /// `schema` with the game's collision layers listed wherever it takes one.
-pub(crate) fn name_layers(world: &World, mut schema: Value) -> Value {
-    #[cfg(any(feature = "physics", feature = "physics3d"))]
+#[doc(hidden)]
+pub fn name_layers(world: &World, mut schema: Value) -> Value {
     if let Some(layers) = layers(world) {
         crate::schema::fill_in_layers(&mut schema, &layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>());
     }
@@ -1637,7 +1621,6 @@ pub(crate) fn name_layers(world: &World, mut schema: Value) -> Value {
     schema
 }
 
-#[cfg(any(feature = "physics", feature = "physics3d"))]
 fn layers(world: &World) -> Option<Vec<parts::Layer>> {
     parts::all().find_map(|part| match part {
         Part::Layers(of) => of(world),
@@ -1647,7 +1630,6 @@ fn layers(world: &World) -> Option<Vec<parts::Layer>> {
 
 /// The game's collision layers by name, each with those it touches.
 fn touching(world: &World) -> Value {
-    #[cfg(any(feature = "physics", feature = "physics3d"))]
     if let Some(layers) = layers(world) {
         let touches = layers.into_iter().map(|l| (l.name, json!(l.touches)));
         return touches.collect::<serde_json::Map<_, _>>().into();
@@ -1658,7 +1640,8 @@ fn touching(world: &World) -> Value {
 
 /// Every reflected component and resource with its schema status, for the
 /// control endpoint's `capabilities`.
-pub(crate) fn reflected_schemas(world: &World) -> (Vec<Value>, Vec<Value>) {
+#[doc(hidden)]
+pub fn reflected_schemas(world: &World) -> (Vec<Value>, Vec<Value>) {
     let Some(reg) = registry(world) else {
         return (Vec::new(), Vec::new());
     };
@@ -1673,7 +1656,8 @@ pub(crate) fn reflected_schemas(world: &World) -> (Vec<Value>, Vec<Value>) {
 
 /// Checks `value` against the limits (`#[field(limit = ..)]`) of reflected
 /// component `name`, for a tool's edit. `Err` names the field.
-pub(crate) fn check_limits(world: &World, name: &str, value: &Value) -> Result<(), String> {
+#[doc(hidden)]
+pub fn check_limits(world: &World, name: &str, value: &Value) -> Result<(), String> {
     let Some(reg) = registry(world) else { return Ok(()) };
     let Some(c) = reg.by_name.get(name).map(|&i| &reg.list[i]) else {
         return Ok(());
@@ -1682,7 +1666,8 @@ pub(crate) fn check_limits(world: &World, name: &str, value: &Value) -> Result<(
 }
 
 /// One type as the schema file says it.
-pub(crate) fn schema_item(name: &str, shape: Option<&ValueSchema>, form: Option<Form>) -> Value {
+#[doc(hidden)]
+pub fn schema_item(name: &str, shape: Option<&ValueSchema>, form: Option<Form>) -> Value {
     let shape = shape.cloned().or_else(|| Some(form?.shape()));
     let mut item = json!({ "name": name, "schema": null, "default": form.and_then(Form::default) });
     if let Some(shape) = shape.filter(|s| *s.shape() != ValueSchema::Opaque) {
@@ -1774,7 +1759,7 @@ pub fn feature_of(name: &str) -> Option<&'static str> {
 /// if it has neither. `source` says which package, file and line it is from;
 /// a release build leaves the file out.
 ///
-/// [`Ctx::write_schema`](crate::ctx::Ctx::write_schema) writes this and the
+/// `Ctx::write_schema` writes this and the
 /// game's events to a file, as `ponko schema` does. A game run for that
 /// (`PONKO_COMPONENTS=<file>`) whose setup fails, as with a level that can't
 /// be loaded, writes all but what the setup registers.
@@ -1849,7 +1834,8 @@ fn find_resource(world: &World, name: &str) -> Result<ReflectedResource, Reflect
         .ok_or_else(|| ReflectError::UnknownResource(name.to_string()))
 }
 
-fn registry(world: &World) -> Option<&Registry> {
+#[doc(hidden)]
+pub fn registry(world: &World) -> Option<&Registry> {
     world.get_resource::<Registry>()
 }
 
@@ -1900,7 +1886,8 @@ fn unsupported_version(version: &Value) -> String {
 /// told where in the file it happened: the first entity that names a
 /// component the game didn't register (with the closest registered names),
 /// or whose value doesn't fit its type.
-pub(crate) fn locate_load_error(world: &World, save: &Value, error: ReflectError) -> crate::error::Error {
+#[doc(hidden)]
+pub fn locate_load_error(world: &World, save: &Value, error: ReflectError) -> crate::error::Error {
     let entities = save["entities"].as_array().map_or(&[][..], Vec::as_slice);
     let first = |matches: &dyn Fn(&str, &Value) -> bool| {
         entities.iter().find_map(|item| {
@@ -1945,19 +1932,22 @@ pub(crate) fn locate_load_error(world: &World, save: &Value, error: ReflectError
 
 /// [`locate_load_error`] for a failure that isn't about a file's entities (a
 /// prefab's component): the hints without the entity.
-pub(crate) fn explain_error(world: &World, error: ReflectError) -> crate::error::Error {
+#[doc(hidden)]
+pub fn explain_error(world: &World, error: ReflectError) -> crate::error::Error {
     locate_load_error(world, &Value::Null, error)
 }
 
 /// Whether `value` makes a whole component `name`, read without touching the
 /// world: the check [`WorldReflect::load`] runs first (mods check their
 /// files with it before anything is mounted).
-pub(crate) fn check_component(world: &World, name: &str, value: &Value) -> Result<(), ReflectError> {
+#[doc(hidden)]
+pub fn check_component(world: &World, name: &str, value: &Value) -> Result<(), ReflectError> {
     (find(world, name)?.check)(value).map_err(bad_value(name))
 }
 
 /// Whether component `name` is reflected in `world`.
-pub(crate) fn is_reflected(world: &World, name: &str) -> Result<(), ReflectError> {
+#[doc(hidden)]
+pub fn is_reflected(world: &World, name: &str) -> Result<(), ReflectError> {
     find(world, name).map(drop)
 }
 
@@ -1965,7 +1955,8 @@ pub(crate) fn is_reflected(world: &World, name: &str) -> Result<(), ReflectError
 /// changes anything, without loading it: its format, and each entity's
 /// components and each resource after the game's migrations. `named_by_link`
 /// gives the components that a link to a prefab names.
-pub(crate) fn check_world_save(
+#[doc(hidden)]
+pub fn check_world_save(
     world: &World,
     save: &Value,
     named_by_link: impl Fn(&Value) -> Result<Vec<String>, String>,
@@ -2008,7 +1999,8 @@ pub(crate) fn check_world_save(
 
 /// Gives `e` component `name` with exactly `value`: unlike
 /// [`WorldReflect::set_json`], nothing of the value it has is kept.
-pub(crate) fn put_json(world: &mut World, e: Entity, name: &str, value: Value) -> Result<(), ReflectError> {
+#[doc(hidden)]
+pub fn put_json(world: &mut World, e: Entity, name: &str, value: Value) -> Result<(), ReflectError> {
     let c = find(world, name)?;
     if !world.is_alive(e) {
         return Err(ReflectError::NoSuchEntity(e));
@@ -2018,7 +2010,8 @@ pub(crate) fn put_json(world: &mut World, e: Entity, name: &str, value: Value) -
 
 /// `base` as it is after [`WorldReflect::set_json`] of `patch` on a
 /// component `name` holding it.
-pub(crate) fn merged(world: &World, name: &str, base: &Value, patch: &Value) -> Result<Value, ReflectError> {
+#[doc(hidden)]
+pub fn merged(world: &World, name: &str, base: &Value, patch: &Value) -> Result<Value, ReflectError> {
     if !patch.is_object() {
         return Ok(patch.clone());
     }
@@ -2028,7 +2021,8 @@ pub(crate) fn merged(world: &World, name: &str, base: &Value, patch: &Value) -> 
 }
 
 /// Whether `value` is a world save (`"format": "ponko-world"`).
-pub(crate) fn is_world_save(value: &Value) -> bool {
+#[doc(hidden)]
+pub fn is_world_save(value: &Value) -> bool {
     value["format"] == SAVE_FORMAT
 }
 
@@ -2051,7 +2045,8 @@ fn not_saveable(entity: Option<Entity>, name: &str) -> impl FnOnce(String) -> Re
 
 /// The entities a save holds, in id order, and the components it can't hold
 /// with how many entities have them.
-pub(crate) fn entities_to_save(world: &World) -> (Vec<Entity>, HashMap<ComponentId, usize>) {
+#[doc(hidden)]
+pub fn entities_to_save(world: &World) -> (Vec<Entity>, HashMap<ComponentId, usize>) {
     let reflected: std::collections::HashSet<&str> = registry(world).map_or_else(Default::default, |r| {
         r.list.iter().map(|c| c.type_name.as_str()).collect()
     });
@@ -2059,7 +2054,6 @@ pub(crate) fn entities_to_save(world: &World) -> (Vec<Entity>, HashMap<Component
     let mut entities: Vec<Entity> = Vec::new();
     let left_out = world.component_id::<NotSaved>();
     // Those that another component of the entity makes again, with that one.
-    #[cfg(feature = "3d")]
     let made_again: Vec<(ComponentId, ComponentId)> = parts::all()
         .filter_map(|part| match part {
             Part::MadeAgain { component, by } => component(world).zip(by(world)),
@@ -2074,14 +2068,10 @@ pub(crate) fn entities_to_save(world: &World) -> (Vec<Entity>, HashMap<Component
         .filter(|a| left_out.is_none_or(|id| !a.component_ids().contains(&id)))
     {
         for &id in a.component_ids() {
-            #[cfg(feature = "3d")]
             if made_again
                 .iter()
                 .any(|(made, by)| *made == id && a.component_ids().contains(by))
             {
-                continue;
-            }
-            if crate::tilemap::comes_with_its_map(world, id, a.component_ids()) {
                 continue;
             }
             if !reflected.contains(world.component_info(id).name()) {
@@ -2095,7 +2085,8 @@ pub(crate) fn entities_to_save(world: &World) -> (Vec<Entity>, HashMap<Component
 }
 
 /// Says, once per component, what a save left out ([`entities_to_save`]).
-pub(crate) fn report_not_saved(world: &World, left: HashMap<ComponentId, usize>) {
+#[doc(hidden)]
+pub fn report_not_saved(world: &World, left: HashMap<ComponentId, usize>) {
     if !left.is_empty() {
         derived::report_not_saved(world, &left.into_iter().collect::<Vec<_>>());
     }
@@ -2191,7 +2182,7 @@ pub(crate) enum SaveOn {
     /// The frame pool, as parallel queries run: a save on the game thread.
     FramePool,
     /// The calling thread and scoped threads of its own: a save made off
-    /// the game thread, in a [`Job`](crate::streaming::Job). Rayon there
+    /// the game thread, in a `Job`. Rayon there
     /// would let a thread that waits for its part of the save steal another
     /// job, one that may wait for this save to be written (background saves
     /// are written in order): a deadlock.
@@ -2245,7 +2236,8 @@ fn on_own_threads(entities: &[Entity], one: impl Fn(&Entity) -> Option<Value> + 
 /// # Errors
 ///
 /// [`ReflectError::NotSaveable`] for the first that can't be written.
-pub(crate) fn resources_json(world: &World) -> Result<serde_json::Map<String, Value>, ReflectError> {
+#[doc(hidden)]
+pub fn resources_json(world: &World) -> Result<serde_json::Map<String, Value>, ReflectError> {
     let mut resources = serde_json::Map::new();
     for r in registry(world).map_or(&[][..], |r| &r.resources) {
         if let Some(value) = (r.get)(world) {
@@ -2737,7 +2729,8 @@ fn unsaved_references<T>(
 /// JSON `components`: they name [`Entity::NOBODY`] afterwards. Gives those
 /// that named a living entity, as (component, field, entity); the field is a
 /// path such as `targets[0]`, empty for a component that is one entity.
-pub(crate) fn drop_outside_references(
+#[doc(hidden)]
+pub fn drop_outside_references(
     world: &World,
     components: &mut Value,
     inside: &std::collections::HashSet<Entity>,
@@ -2834,8 +2827,8 @@ fn has_component(world: &World, e: Entity, type_name: &str) -> bool {
 
 /// Every name under `key` at any depth inside the `components` anywhere in
 /// `json`.
-#[cfg(feature = "3d")]
-pub(crate) fn names_within(json: &Value, components: &[&str], key: &str, out: &mut Vec<String>) {
+#[doc(hidden)]
+pub fn names_within(json: &Value, components: &[&str], key: &str, out: &mut Vec<String>) {
     fn names(json: &Value, key: &str, out: &mut Vec<String>) {
         match json {
             Value::Object(map) => {
@@ -2868,14 +2861,16 @@ pub(crate) fn names_within(json: &Value, components: &[&str], key: &str, out: &m
 /// The asset names under `key` objects' `field` anywhere in `json` (a
 /// scene, a prefab, or an entity's components): the textures of `"Sprite"`s
 /// and meshes of `"Model"`s, for loading them first.
-pub(crate) fn asset_names(json: &Value, key: &str, field: &str, out: &mut Vec<String>) {
+#[doc(hidden)]
+pub fn asset_names(json: &Value, key: &str, field: &str, out: &mut Vec<String>) {
     components_within(json, key, &mut |component| {
         out.extend(component[field].as_str().map(str::to_string));
     });
 }
 
 /// Shows `see` every component called `name` anywhere in `json`.
-pub(crate) fn components_within(json: &Value, name: &str, see: &mut dyn FnMut(&Value)) {
+#[doc(hidden)]
+pub fn components_within(json: &Value, name: &str, see: &mut dyn FnMut(&Value)) {
     match json {
         Value::Object(map) => {
             for (key, value) in map {
@@ -2891,7 +2886,6 @@ pub(crate) fn components_within(json: &Value, name: &str, see: &mut dyn FnMut(&V
 }
 
 pub use crate::schema::{FieldNotes, ValueSchema};
-pub use ponko_macros::Describe;
 /// JSON representation used by reflection.
 pub use serde_json as json;
 

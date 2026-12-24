@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Runs the examples in the docs of `ponko_render`.
+"""Runs the examples in the docs of `ponko_render` and `ponko_reflect`.
 
 They are written for whoever makes a game (`use ponko::prelude::*;`,
-`ctx.gfx.create_mesh(..)`), but the renderer is a crate below the engine and
-can't use it, so `cargo test --doc -p ponko_render` has nothing to run them
-with. This script copies every Rust example into one scratch crate that
+`ctx.gfx.create_mesh(..)`), but those are crates below the engine and can't
+use it, so `cargo test --doc -p ponko_render` has nothing to run them with. This script copies every Rust example into one scratch crate that
 depends on `ponko`, and runs `cargo test --doc` there. A failure names the
-file and line the example starts at: `three_crowd_rs_line_38` is
+file and line the example starts at: `ponko_render_three_crowd_rs_line_38` is
 `crates/ponko_render/src/three/crowd.rs:38`.
 
 Usage: scripts/check-render-docs.py [--features a,b] [filter]
@@ -19,7 +18,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "crates" / "ponko_render" / "src"
+SOURCES = [ROOT / "crates" / name / "src" for name in ("ponko_render", "ponko_reflect")]
 FEATURES = "3d,physics,physics3d,navmesh,video,compressed-textures,mesh-simplify"
 DOC = re.compile(r"^\s*//[/!] ?(.*)$")
 FENCE = re.compile(r"^\s*```(.*)$")
@@ -54,8 +53,8 @@ def main():
 
     out = []
     count = 0
-    for path in sorted(SOURCE.rglob("*.rs")):
-        name = re.sub(r"\W", "_", path.relative_to(SOURCE).as_posix())
+    for path in (path for source in SOURCES for path in sorted(source.rglob("*.rs"))):
+        name = re.sub(r"\W", "_", path.relative_to(ROOT / "crates").as_posix().replace("/src/", "/", 1))
         for line, info, code in examples(path):
             docs = "".join(f"/// {text}\n" for text in [f"```{info}", *code, "```"])
             out.append(f"{docs}pub fn {name}_line_{line}() {{}}\n")
@@ -79,7 +78,7 @@ def main():
         encoding="utf-8",
     )
     (crate / "Cargo.lock").write_bytes((ROOT / "Cargo.lock").read_bytes())
-    print(f"{count} examples in crates/ponko_render/src", flush=True)
+    print(f"{count} examples", flush=True)
     run = ["cargo", "test", "--doc", "--target-dir", str(ROOT / "target"), "--", "--test-threads=4"]
     if args.filter:
         run.append(args.filter)
