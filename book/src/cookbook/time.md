@@ -90,7 +90,7 @@ Spawn on a timer. `due` says how many times it is time, so a slow tick loses not
 
 ## Slide something with easing
 
-Progress from 0 to 1 over a time, bent by an easing curve, then a linear blend between the two places. Swap `ease_out_cubic` for any function from 0..1 to 0..1.
+One line starts it, and the engine moves it on. [Tweens](../tweens.md) also turn, scale, tint and fade things, move any number of yours, repeat, and say when they are done.
 
 <div class="lang-pair">
 <div>

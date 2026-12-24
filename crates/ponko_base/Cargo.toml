@@ -1,7 +1,7 @@
 [package]
 name = "ponko_base"
 version = "0.2.0"
-description = "What every part of the Ponko engine shares: its error, colors, random numbers and clock. Use it through `ponko`."
+description = "What every part of the Ponko engine shares: its error, colors, easing curves, random numbers and clock. Use it through `ponko`."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

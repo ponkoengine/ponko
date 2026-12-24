@@ -549,9 +549,7 @@ mod tests {
             frame(&mut ctx, 0.0);
             ctx.ui.animate(
                 group,
-                UiTween::opacity(0.0)
-                    .seconds(1.0)
-                    .with_ease(crate::skeleton2d::Bezier::LINEAR),
+                UiTween::opacity(0.0).seconds(1.0).ease(crate::tween::Ease::LINEAR),
             );
             frame(&mut ctx, 0.1);
             let mut redrawn = 0;
@@ -693,15 +691,13 @@ mod tests {
         ctx.ui.set_fade_as_group(inner, true);
         ctx.ui.animate(
             inner,
-            UiTween::opacity(0.2)
-                .seconds(1.0)
-                .with_ease(crate::skeleton2d::Bezier::LINEAR),
+            UiTween::opacity(0.2).seconds(1.0).ease(crate::tween::Ease::LINEAR),
         );
         ctx.ui.animate(
             inner,
             UiTween::offset(vec2(100.0, 50.0))
                 .seconds(1.0)
-                .with_ease(crate::skeleton2d::Bezier::LINEAR),
+                .ease(crate::tween::Ease::LINEAR),
         );
         let first = frame(&mut ctx, 0.05);
         let (_, _, kept) = one_layer(&first).0;

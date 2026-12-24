@@ -76,6 +76,7 @@ pub use crate::text::{Font, TextParams, TextShaping};
 pub use crate::texture::{DrawParams, Texture, TextureFilter};
 pub use crate::time::{RealTime, Time, Turns};
 pub use crate::timers::{Cooldown, Lifetime, Recent, Repeat};
+pub use crate::tween::{CommandsTweens, Ease, Tween, TweenDone, WorldTweens};
 pub use crate::{d2, systems};
 pub use ponko_ecs::{Added, Changed, Commands, Component, Entity, HookWorld, Or, Query, Tick, With, Without, World};
 pub use serde_json::json;

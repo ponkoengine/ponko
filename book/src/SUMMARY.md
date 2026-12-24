@@ -32,6 +32,7 @@
 - [Game states: menus, loading, playing, paused](states.md)
 - [Events: messages between systems](events.md)
 - [The simulation clock](sim-clock.md)
+- [Tweens: things on their way](tweens.md)
 - [The entity hierarchy](hierarchy.md)
 - [Attachments: things that follow things](attachments.md)
 - [Handles: freeing what you made](handles.md)
