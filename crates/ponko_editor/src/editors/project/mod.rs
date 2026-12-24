@@ -65,7 +65,7 @@ struct Section {
 /// The game's own settings.
 const OWN: &str = "game";
 
-const SECTIONS: [Section; 10] = [
+const SECTIONS: [Section; 11] = [
     Section {
         icon: icons::GAME_CONTROLLER,
         title: "Game",
@@ -168,6 +168,17 @@ const SECTIONS: [Section; 10] = [
         title: "Sound",
         about: "What sounds go through on their way to the ear.",
         rows: &[row("", "sound", "Mixer", "audio bus buses volume effects channels")],
+    },
+    Section {
+        icon: icons::LAYOUT,
+        title: "Menus",
+        about: "How menus and what lies over the game look.",
+        rows: &[row(
+            "",
+            "theme",
+            "Theme",
+            "ui style styles colors fonts buttons look skin",
+        )],
     },
     Section {
         icon: icons::SPARKLE,
@@ -634,6 +645,9 @@ impl Page {
                             ui,
                             "Where nothing is set, light and shadows are as the level and the code have them.",
                         );
+                    }
+                    "theme" if on.values.said["theme"].is_null() => {
+                        hint(ui, "Without a file they have the look that the engine gives them.");
                     }
                     "sound" if on.values.said["sound"].is_null() => {
                         hint(ui, "Without a file all sounds go straight to the speakers.");

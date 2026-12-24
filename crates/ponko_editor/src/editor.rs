@@ -286,6 +286,7 @@ impl Editor {
             || self.new_component.is_some()
             || self.code_wanted.is_some()
             || self.running.left.is_some()
+            || self.menus.styles.asking.is_some()
     }
 
     /// The Files panel has the keys in this frame.

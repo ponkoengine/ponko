@@ -87,7 +87,7 @@ impl AssetSource for Folder {
 
     fn contains(&self, name: &str) -> bool {
         self.path(name)
-            .is_ok_and(|path| path.is_file() || crate::maps::read(&path).is_some())
+            .is_ok_and(|path| path.is_file() || live::has(&path) || crate::maps::read(&path).is_some())
     }
 
     fn size(&self, name: &str) -> Option<u64> {

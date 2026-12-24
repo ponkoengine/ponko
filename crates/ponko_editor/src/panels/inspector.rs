@@ -28,6 +28,7 @@ use crate::fit::As;
 use crate::level::Level;
 use crate::log::Level as Weight;
 use crate::many::{self, Began, How, Mixed};
+use crate::menus::styles;
 use crate::overrides::{Difference, Files, What};
 use crate::palette::Palette;
 use crate::schema::{Catalog, guess};
@@ -244,7 +245,7 @@ struct DraggedSection(String);
 
 impl Panel for Inspector {
     fn ui(&mut self, ui: &mut Ui, editor: &mut Editor) {
-        if live::inspect(ui, editor) || crate::menus::inspect(ui, editor) {
+        if live::inspect(ui, editor) || crate::menus::inspect(ui, editor) || styles::inspect(ui, editor) {
             return;
         }
         // While another level is in front, that one is shown.

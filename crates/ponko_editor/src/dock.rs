@@ -254,8 +254,8 @@ impl Tabs<'_> {
         match tab {
             Tab::Asset(name) => self.editor.sheets.front = Some(name.clone()),
             Tab::Level(_) => self.editor.sheets.front = None,
-            // They show the menu that is in front.
-            Tab::Panel(id) if id != "layers" && crate::menus::front(self.editor).is_some() => {}
+            // They show the menu or the theme that is in front.
+            Tab::Panel(id) if id != "layers" && crate::menus::has_panels(self.editor) => {}
             Tab::Panel(id) if matches!(id.as_str(), "hierarchy" | "inspector" | "layers") => {
                 self.editor.sheets.front = None;
             }

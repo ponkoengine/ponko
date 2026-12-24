@@ -29,7 +29,7 @@ struct Done {
     levels: Vec<(String, Vec<Renamed>)>,
     /// The level in front afterwards and its revision: while that is so,
     /// it is the last thing that was done.
-    at: Option<(String, u64)>,
+    at: (String, u64),
 }
 
 /// Asked before something is done with files.
@@ -322,9 +322,14 @@ fn go_on(editor: &mut Editor, step: &Step, levels: Vec<(String, Vec<Renamed>)>) 
     levels.into_iter().map(|(name, done)| (new_name(name), done)).collect()
 }
 
-fn now(editor: &Editor) -> Option<(String, u64)> {
+/// What is in front, and how often it or a page was changed.
+fn now(editor: &Editor) -> (String, u64) {
     let sheets = editor.sheets.changes;
-    editor.level().map(|l| (l.name.clone(), l.doc.revision() + sheets))
+    let level = editor.level();
+    level.map_or_else(
+        || (String::new(), sheets),
+        |l| (l.name.clone(), l.doc.revision() + sheets),
+    )
 }
 
 /// Writes files of the assets, or takes them away, as something that can be

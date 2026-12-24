@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::editor::Editor;
 use crate::log::Level as Weight;
-use crate::project::PROJECT;
+use crate::project::{AssetKind, PROJECT};
 use crate::{json, live, settings};
 
 /// `value` as it is written: the project file with a setting per line and in
@@ -365,9 +365,36 @@ impl Editor {
             }
             self.assets_changed(&written, &[]);
         }
+        self.show_menus_in_game(&shown, &written);
         self.sheets.changes += shown.len() as u64;
         if !shown.is_empty() || !written.is_empty() {
             self.ctx.request_repaint();
+        }
+    }
+}
+
+impl Editor {
+    /// The running games show menus and themes as they are being changed;
+    /// from the files again once those are written.
+    fn show_menus_in_game(&self, shown: &[String], written: &[String]) {
+        let (Some(project), true) = (&self.project, self.runner.is_playing()) else {
+            return;
+        };
+        let still = shown.iter().filter(|name| !written.contains(name));
+        for name in still.chain(written) {
+            if !matches!(project.kind(name), AssetKind::Menu | AssetKind::Theme) {
+                continue;
+            }
+            let mut said = serde_json::json!({ "path": name });
+            if !written.contains(name) {
+                let Ok(text) = live::read(&project.file(name)) else {
+                    continue;
+                };
+                said["text"] = String::from_utf8_lossy(&text).into();
+            }
+            for game in self.runner.games() {
+                self.runner.call(game.player, "ui.file", said.clone());
+            }
         }
     }
 }

@@ -118,6 +118,24 @@ impl UiRow<'_> {
 }
 
 impl Filled {
+    pub fn screen(&self) -> UiId {
+        self.screen
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// What `item` was given, by name.
+    pub fn values(&self, item: usize) -> impl Iterator<Item = (&str, &UiVar<'static>)> {
+        let columns = self.columns.iter();
+        columns.filter_map(move |column| Some((column.name.as_str(), column.cells.get(item)?.as_ref()?)))
+    }
+
     fn who(&self, item: usize) -> u64 {
         self.keys.get(item).copied().unwrap_or(item as u64)
     }

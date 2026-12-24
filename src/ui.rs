@@ -223,7 +223,7 @@ pub use color_picker::{UiColorPickerOptions, UiColorPickerParts};
 pub(crate) use file::{FORMAT as FILE_FORMAT, schema as file_schema};
 pub use file::{UiFile, UiFileNames};
 pub use file_rows::UiRow;
-pub use file_tools::{UiFileNode, UiPose, patched_text};
+pub use file_tools::{UiFileNode, UiPose, UiShown, patched_text};
 pub use file_tree::UiVar;
 pub(crate) use file_tree::{UiFilesHome, load_ui_files};
 pub use immediate::{UiImmediate, UiImmediateFrame};
