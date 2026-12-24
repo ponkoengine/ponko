@@ -101,6 +101,17 @@ static ponko::action_map wheel_and_mouse() {
 }
 // ANCHOR_END: wheel_and_mouse
 
+// ANCHOR: presses
+static ponko::action_map presses() {
+    using binding = ponko::action_binding;
+    ponko::action_map map;
+    map.button("open", {binding::key(PONKO_KEY_E).held(0.5f)});
+    map.button("dash", {binding::key(PONKO_KEY_D).twice()});
+    map.button("save", {binding::key(PONKO_KEY_S).with(PONKO_KEY_LEFT_CTRL)});
+    return map;
+}
+// ANCHOR_END: presses
+
 // ANCHOR: pressed_this_frame
 // A rebinding prompt: bind whatever button-like input the player presses next.
 static bool rebind_jump(ponko::ctx& ctx) {
@@ -1586,6 +1597,15 @@ struct Tuning { float speed; float damage; };
 }
 // ANCHOR_END: data_files
 
+// ANCHOR: load_list
+struct Wave { float at; std::uint32_t enemies = 10; };
+
+[[maybe_unused]] static std::vector<Wave> load_waves(ponko::ctx& ctx) {
+    // {"waves": [{"at": 5}, {"at": 30, "enemies": 25}]}
+    return ctx.load_list<Wave>("waves.json", {ponko::field("at", &Wave::at), ponko::field("enemies", &Wave::enemies)}, "waves");
+}
+// ANCHOR_END: load_list
+
 // ANCHOR: loader_failure
 [[maybe_unused]] static void load_tables(ponko::ctx& ctx) {
     // Setup code: a missing file is a bug, so this throws ponko::error (which Rust panics for).
@@ -2091,6 +2111,16 @@ static void quick_save(ponko::ctx& ctx) { ctx.save_world("quick"); }   // saves/
 static void quick_load(ponko::ctx& ctx) { ctx.load_world("quick"); }
 // ANCHOR_END: storage
 
+// ANCHOR: save_slots
+static std::vector<std::string> load_menu(ponko::ctx& ctx) {
+    ctx.save_slot("slot1", "Forest, level 7", true);   // with a picture
+    std::vector<std::string> rows;
+    for (const ponko::save_slot_info& slot : ctx.save_slots())   // the newest first
+        rows.push_back(slot.loads() ? slot.text : slot.name + " can't be loaded");
+    return rows;
+}
+// ANCHOR_END: save_slots
+
 // ANCHOR: storage_json
 // The player's progress: a plain struct, described once so it reads and writes as JSON.
 struct Progress { std::uint32_t best = 0, wins = 0; };
@@ -2132,6 +2162,9 @@ static void storage_keeps_files_between_runs() {
         ctx.world().reflect<Palm>({ponko::field("height", &Palm::height)});
         ctx.world().spawn(Palm{3});
         quick_save(ctx);
+        const auto rows = load_menu(ctx);
+        if (rows.size() != 2 || std::find(rows.begin(), rows.end(), "Forest, level 7") == rows.end()) std::abort();
+        ctx.delete_world("slot1");
     });
     auto world = ponko::game("guide", 1, 1).data_dir("guide-storage").run_headless(0, [](ponko::ctx& ctx) {
         if (saved_volume(ctx) != 0.25f) { std::fprintf(stderr, "volume %f\n", double(saved_volume(ctx))); std::abort(); }
@@ -4404,6 +4437,19 @@ static void build_shop(ponko::ctx& ctx) {
     });
     if (auto i = tree.action_row(shop, "goods/buy")) stock.erase(stock.begin() + *i);
     // ANCHOR_END: ui_fill
+
+    // ANCHOR: ui_fill_rows
+    struct day { std::string name; std::vector<std::string> quests; };
+    std::vector<day> days{{"Monday", {"Fish", "Sweep"}}, {"Sunday", {}}};
+    auto log = tree.open("menus/log.json");
+    tree.fill(log, "days", days, [](const day& d, ui::list_row& row) {
+        row.set("day", d.name);
+        row.fill("quests", d.quests, [](const std::string& quest, ui::list_row& r) { r.set("title", quest); });
+    });
+    if (auto at = tree.action_rows(log, "days/quests/claim"); !at.empty())
+        std::printf("claimed: %s\n", days[at[0]].quests[at[1]].c_str());
+    // ANCHOR_END: ui_fill_rows
+    tree.close(log);
     tree.close(shop);
     tree.close(pause);
     tree.close(hud);
@@ -6588,6 +6634,11 @@ int main() {
     localized_text_snippet();
     action_map_snippet();
     pressed_this_frame_snippet();
+    ponko::game("presses", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        ctx.set_actions(presses());
+        ctx.feed_input(ponko::input_event::key(PONKO_KEY_S, true));
+        if (ctx.action_down("save")) throw std::runtime_error("S alone saved");
+    });
     ponko::game("forest guide", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         auto look = ctx.create_material(ponko::material_of(ponko::colors::white));
         auto trunk = ctx.create_mesh(ponko::mesh_data::cube(1), look);
@@ -6975,6 +7026,29 @@ struct wall_count {
     ctx.freeze_quality_autotune(false);
     ctx.clear_quality_autotune(); // keeps what it chose, stops tuning
     // ANCHOR_END: quality_autotune
+}
+[[maybe_unused]] static void pins_guide(ponko::ctx& ctx) {
+    // ANCHOR: ui_pins
+    namespace u = ponko::ui;
+    u::tree ui = ctx.ui_retained();
+    const u::id screen = ui.add_panel(u::none, u::layout().size(u::percent(1), u::percent(1)));
+    const u::id bar = ui.add_panel(screen, u::layout().pin(u::pin::top).fill_width().row()
+        .justify_content(u::content::space_between).padding(12));
+    ui.add_label(bar, "Level 3");
+    ui.add_label(bar, "120 coins");
+    const u::id map = ui.add_panel(screen, u::layout().height(u::points(320)).aspect_ratio(1.5f).pin(u::pin::center));
+    ui.add_button(map, "", u::layout().size(20, 20).pin(u::pin::top_left).offset(150, 90));
+    // ANCHOR_END: ui_pins
+}
+[[maybe_unused]] static void action_hints(ponko::ctx& ctx, ponko::ui::id root, ponko::entity door) {
+    // ANCHOR: ui_action_hints
+    ponko::ui::tree ui = ctx.ui_retained();
+    ui.set_rich(ui.add_label(root, "Press [action=jump] to jump, hold [action=dash] to dash"));
+    // A sign above a door.
+    const auto sign = ui.add_label(ui.world_layer(), "[action=use] Open");
+    ui.set_rich(sign);
+    ui.pin_to(sign, door, {0, 2.4f, 0});
+    // ANCHOR_END: ui_action_hints
 }
 // ANCHOR: rich_text
 [[maybe_unused]] static void dialogue(ponko::ctx& ctx) {

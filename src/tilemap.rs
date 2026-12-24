@@ -608,7 +608,7 @@ impl TileMap {
     }
 
     /// The box around all its cells, from its place: what to
-    /// [limit](crate::camera::Camera::bounds) a camera to. An isometric map
+    /// [limit](crate::camera::CameraFollow2D::bounds) a camera to. An isometric map
     /// reaches out to the left of its place.
     #[must_use]
     pub fn bounds(&self) -> Rect {

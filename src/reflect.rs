@@ -63,9 +63,9 @@ pub(crate) use texts::{FontNames, reflect_text2d};
 pub(crate) use water::reflect_water;
 
 pub use ponko_macros::Describe;
-#[doc(hidden)]
-pub use ponko_reflect::__derive_reflect;
 pub(crate) use ponko_reflect::*;
+#[doc(hidden)]
+pub use ponko_reflect::{__derive_reflect, read_entry};
 pub use ponko_reflect::{
     Field, FieldNotes, FieldType, JsonMap, JsonValue, Migration, NotSaved, ReflectError, SaveFormat, SaveMigrations,
     ValueSchema, WorldCapture, WorldHashParts, WorldReflect, component_list, feature_of, json, world_hash,

@@ -150,5 +150,5 @@ ParticleSettings2D.colors           ponko_ctx_play_effect_file2d # same
 struct WindowSettings WindowSettings src/window.rs PonkoWindowPropertiesEx,PonkoWindowModeEx
 WindowSettings.mode ponko_ctx_window_set_mode_ex # fullscreen choice has its own versioned descriptor
 WindowSettings.physical_position ponko_ctx_window_set_physical_position # integer physical desktop coordinates
+WindowSettings.resizable ponko_game_resizable # set before the window opens
 WindowSettings.title ponko_ctx_window_set_title # copied UTF-8 title
-WindowSettings.resizable - # not bound yet: C sets it in ponko.toml, or uses the resize limits
