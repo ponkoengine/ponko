@@ -284,7 +284,21 @@ pub fn set_engine(manifest: &str, engine: &Engine) -> Result<String, String> {
 /// A template file's text with the placeholders filled in.
 pub fn fill(text: &str, project: &str, krate: &str) -> String {
     text.replace("{{project-name}}", project)
+        .replace("{{title}}", &title(project))
         .replace("{{crate_name}}", krate)
+}
+
+/// What a game made as `project` is called on its title screen: `Tin
+/// Lantern` for `tin_lantern`.
+fn title(project: &str) -> String {
+    let words = project.split(['-', '_', ' ']).filter(|word| !word.is_empty());
+    let words = words.map(|word| {
+        let mut letters = word.chars();
+        letters
+            .next()
+            .map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+    });
+    words.collect::<Vec<String>>().join(" ")
 }
 
 /// An absolute path without Windows' `\\?\` prefix, which some tools reject.
@@ -555,6 +569,16 @@ mod tests {
         }
         let readme = std::fs::read_to_string(dir.join("README.md")).unwrap();
         assert!(readme.contains("acme_weather::PulsePlugin"), "{readme}");
+    }
+
+    #[test]
+    fn a_game_from_a_kit_has_a_readable_title() {
+        assert_eq!(title("tin_lantern"), "Tin Lantern");
+        assert_eq!(title("my-2nd--game"), "My 2nd Game");
+        assert_eq!(
+            fill("{{title}}, {{project-name}}", "tin_lantern", "x"),
+            "Tin Lantern, tin_lantern"
+        );
     }
 
     #[test]

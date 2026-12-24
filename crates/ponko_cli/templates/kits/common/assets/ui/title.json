@@ -8,7 +8,7 @@
     "children": [
       {
         "kind": "label",
-        "text": "{{project-name}}",
+        "text": "{{title}}",
         "style": "game_title",
         "text_align": "center",
         "fit": 30,

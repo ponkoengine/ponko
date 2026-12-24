@@ -95,13 +95,17 @@ fn come(ctx: &mut Ctx) {
         for _ in 0..group.count {
             let Some(place) = random.pick(&places) else { return };
             let beside = random.in_circle(28.0);
-            arrive(ctx, &group.prefab, *place + beside);
+            arrive(ctx, &group.prefab, *place, beside);
         }
     }
 }
 
-/// Shows a ring at `at`; what `prefab` holds stands there a moment later.
-pub fn arrive(ctx: &mut Ctx, prefab: &str, at: Vec2) {
+/// Shows a ring `beside` a place, or before the wall that is in between; what
+/// `prefab` holds stands there a moment later.
+pub fn arrive(ctx: &mut Ctx, prefab: &str, place: Vec2, beside: Vec2) {
+    let walls = d2::QueryFilter::default().layers(["default"]);
+    let wall = ctx.physics.cast_circle(place, 8.0, beside, beside.length(), walls);
+    let at = place + beside.clamp_length_max(wall.map_or(f32::MAX, |wall| wall.distance));
     match ctx.spawn_prefab("prefabs/ring.json", at) {
         Ok(ring) => {
             let prefab = prefab.to_string();

@@ -33,7 +33,7 @@ const USAGE: &str = "\
 ponko: the command-line tool for Ponko games
 
 Usage:
-  ponko new <path> [--2d | --3d | --headless | --server | --plugin] [--path <engine> | --git <url>]
+  ponko new <path> [--2d | --3d | --headless | --server | --plugin | --kit <name>] [--path <engine> | --git <url>]
   ponko editor [<project>] [--open <file>]
   ponko run [<project>] [--hot] [-- <arguments>]
   ponko package [--bin <name> | --example <name>] [--web [--threads]] [--format <list>] [...]
