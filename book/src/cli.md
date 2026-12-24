@@ -23,6 +23,7 @@ accept one it lists.
 |---|---|
 | [`ponko new`](#ponko-new) | Makes a game project from a template |
 | [`ponko editor`](#ponko-editor) | Makes and edits games: projects, levels, assets, play |
+| [`ponko run`](#ponko-run) | Starts the game; with `--hot`, changes its code while it runs |
 | [`ponko package`](#ponko-package) | Builds a game and packages it for players |
 | [`ponko notices`](#ponko-notices) | Writes `THIRD-PARTY-NOTICES.txt` for a library |
 | [`ponko pack`](#ponko-pack) | Packs a folder of assets into one asset pack |
@@ -39,7 +40,8 @@ output and exits with 1.
 ## `ponko new`
 
 ```sh
-ponko new <path> [--2d | --3d | --headless | --server | --plugin] [--path <engine> | --git <url>]
+ponko new <path> [--2d | --3d | --headless | --server | --plugin | --kit <name>]
+                 [--path <engine> | --git <url>]
 ```
 
 Makes a project in the folder `<path>` (it must not exist, or be empty),
@@ -53,6 +55,7 @@ walks through what it holds.
 | `--headless` | A simulation without a window, GPU or sound |
 | `--server` | A [dedicated server](servers.md): headless, a bot client, a Dockerfile |
 | `--plugin` | A [plugin crate](plugins.md#making-a-plugin-crate) for other people's games |
+| `--kit <name>` | A [starter kit](kits.md), a small finished game to change into your own: `platformer` |
 | `--path <engine>` | Depend on an engine checkout on this machine |
 | `--git <url>` | Depend on an engine Git repository (its default branch) |
 
@@ -82,6 +85,23 @@ ones, or a project. In a project's folder it opens that project.
 The editor is a program of its own, `ponko_editor`. `ponko editor` starts the
 one installed beside it, or builds and starts the one of the engine checkout
 it is run in or was installed from.
+
+## `ponko run`
+
+```sh
+ponko run [<project>] [--hot] [-- <arguments of the game>]
+```
+
+Starts the game as `cargo run` does. With `--hot` you can change its code while
+it runs: see [Changing code while the game runs](hot-patching.md).
+
+| Option | Does |
+|---|---|
+| `--hot` | Saved code runs in the game from the next frame on |
+| `--yes` | With `--hot`: fetches the helper `dx` without asking |
+| `--bin <name>`, `--example <name>`, `-p <name>` | Which program, if there are several |
+| `--features <list>` | Features of the game to turn on |
+| `--release` | An optimized build; not with `--hot` |
 
 ## `ponko package`
 

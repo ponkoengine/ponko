@@ -76,9 +76,11 @@ let game = Game::new("Arena", 800, 600)
 | `#[replicate(skip)]` | not sent: each side keeps its own value | 0 |
 
 Fields of type `f32`, `bool`, `u8`, `u16`, `u32`, `i8`, `i16`, `i32`,
-`Vec2`, `Vec3`, `Quat` and `NetId` work as they are; implement
-`ReplicateField` for your own (an enum, say), or write `Replicate::fields`
-by hand. `ponko::net::replicated_bits::<T>()` says what a value costs. The
+`Vec2`, `Vec3`, `Quat` and `NetId` work as they are. So do your own structs and
+enums that derive `Replicate` too, and arrays of all these: `slips: [Slip; 5]`.
+An enum's variants have no data; it takes as few bits as they need (two for
+four). For anything else implement `ReplicateField`, or write
+`Replicate::fields` by hand. `ponko::net::replicated_bits::<T>()` says what a value costs. The
 engine's `d2::Transform` and `d3::Transform` replicate exactly, so the
 simplest declaration is `Replication::new().interpolated::<Transform>()`.
 
@@ -384,6 +386,21 @@ let game = game.lobby("play.example.com:7700");
 # let _ = (game, host);
 ```
 
+The host is the server only once the lobby server has answered, a moment later.
+Until then `ctx.net.is_server()` is false and a level can't be loaded. To start
+without that wait, begin alone and open the running game to others:
+
+```rust
+# use ponko::net::HostOptions;
+# fn host(ctx: &mut Ctx) -> Result<(), ponko::error::Error> {
+ctx.net.play_offline();
+ctx.load_shared_level("levels/harbour.json")?;
+ctx.net.host(HostOptions::new().name("Mara").code())?;
+# Ok(())
+# }
+# let _ = host;
+```
+
 To try it on one machine, run `cargo run -p ponko_lobby` and start the game
 with `PONKO_LOBBY=127.0.0.1:7700`.
 
@@ -396,7 +413,7 @@ the events `PlayerJoined` and `PlayerLeft`: a line in the chat.
 
 `ctx.net.kick(player, "You were away for ten minutes.")` on the server takes
 someone out; `ctx.net.status()` on their machine says why. If they come back,
-their `id` is the same.
+their `id` is the same, unless they started the game anew.
 
 The server gets one more event, `SpawnPlayer`, for each player who needs a
 character:
@@ -426,7 +443,7 @@ depends on how they got them:
 |---|---|
 | made for them: `Replicated::owned_by(player)` | it goes, with everything attached to it |
 | handed to them: `set_owner(Some(player))` | it goes back to the player it was made for, or to the server. The car, the boat and the key of a level are never lost with a player |
-| either, and it stays: `.stays()`, `set_stays(true)` | it waits for them. A player who joins again while the game runs has the same `id`, so it is theirs again |
+| either, and it stays: `.stays()`, `set_stays(true)` | it waits for them. A player who lost the connection, or left, and joins again has the same `id`, so it is theirs again. Who closed the program in between comes as a new player |
 
 What a character carries is [attached](attachments.md) to it, and would go with it. The server
 hears `PlayerLeft` while everything is still there, so a simulation system can

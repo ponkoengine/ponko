@@ -658,6 +658,7 @@ fn like_a_fresh_one(stage: &mut Stage, doc: &mut Document, hidden: &Ids, assets:
 fn settle(stage: &mut Stage, doc: &mut Document, hidden: &Ids) -> Result<(), String> {
     let look = stage::Look {
         background: Color::BLACK,
+        night: false,
         options: Options::default(),
         line: Color::WHITE,
         axes: [Color::RED; 3],

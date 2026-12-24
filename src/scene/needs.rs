@@ -129,6 +129,13 @@ impl Prepared {
         (written_files(&map.files) == map.written).then_some((map.level, map.files))
     }
 
+    /// Which entity of the levels read ahead needs file `name`.
+    pub(crate) fn who_needs(&self, name: &str) -> Option<String> {
+        self.scenes
+            .iter()
+            .find_map(|(.., json)| crate::stand_in::who_needs(json, name))
+    }
+
     /// What was read of `path` isn't needed, or is old.
     pub(crate) fn forget(&mut self, path: &str) {
         self.scenes.retain(|(p, ..)| p != path);
@@ -167,6 +174,7 @@ impl Ctx {
         {
             reflect::asset_names(json, "Model", "mesh", &mut names);
             reflect::asset_names(json, "ShadowMesh", "mesh", &mut names);
+            reflect::asset_names(json, "ParticleEmitter3D", "mesh", &mut names);
             reflect::mesh_names_within(json, &mut names);
             names.sort_unstable();
             names.dedup();
@@ -175,10 +183,15 @@ impl Ctx {
             put(&mut needs, &mut names, &|n| Need::Named(Named::ModelTexture, n));
             reflect::names_within(json, &MATERIALS, "file", &mut names);
             put(&mut needs, &mut names, &Need::Material);
-            reflect::asset_names(json, "AudioSource3D", "sound", &mut names);
-            put(&mut needs, &mut names, &|n| Need::Named(Named::Sound, n));
-            reflect::asset_names(json, "Text3D", "font", &mut names);
-            put(&mut needs, &mut names, &|n| Need::Named(Named::Font, n));
+        }
+        let (sounds, fonts) = (["AudioSource2D", "AudioSource3D"], ["Text2D", "Text3D"]);
+        for (kind, components, field) in [(Named::Sound, sounds, "sound"), (Named::Font, fonts, "font")] {
+            for component in components {
+                reflect::asset_names(json, component, field, &mut names);
+            }
+            // One whose file isn't chosen yet is quiet, or in the built-in font.
+            names.retain(|name| !name.is_empty());
+            put(&mut needs, &mut names, &|n| Need::Named(kind, n));
         }
         #[cfg(feature = "physics3d")]
         {
@@ -213,13 +226,13 @@ impl Ctx {
         needs
     }
 
-    /// Loads `need`, unless it is loaded; what `missing` says if that fails.
-    /// Gives the files it needs in turn, which only a loading screen loads
-    /// ahead.
-    pub(crate) fn load_need(&mut self, need: &Need, missing: Missing) -> Result<Vec<Found>, Error> {
+    /// Loads `need` of `json` (null if that isn't at hand), unless it is
+    /// loaded; what `missing` says if that fails. Gives the files it needs in
+    /// turn, which only a loading screen loads ahead.
+    pub(crate) fn load_need(&mut self, need: &Need, json: &Value, missing: Missing) -> Result<Vec<Found>, Error> {
         let mut found = Vec::new();
         match need {
-            Need::Named(kind, name) => self.load_named(*kind, name, missing)?,
+            Need::Named(kind, name) => self.load_named(*kind, name, json, missing)?,
             Need::Clips(file, layer) => self.load_clips_named(file, layer.as_deref(), missing)?,
             Need::SpriteMaterial(file) => drop(self.gfx.named_sprite_material(file)),
             #[cfg(feature = "3d")]
@@ -277,7 +290,7 @@ impl Ctx {
     /// does with [`Missing::StandsIn`].
     pub(crate) fn load_assets_named(&mut self, json: &Value, missing: Missing) -> Result<(), Error> {
         for need in self.needs_of(json) {
-            self.load_need(&need, missing)?;
+            self.load_need(&need, json, missing)?;
         }
         Ok(())
     }

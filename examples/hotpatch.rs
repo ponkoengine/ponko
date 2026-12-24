@@ -1,9 +1,8 @@
-//! Hot-patching game code: change a system while the game runs, and the
-//! running game picks up the new code without losing any state.
+//! Changing code while the game runs: change a system, and the running game
+//! picks up the new code without losing any state.
 //!
 //! ```sh
-//! cargo install dioxus-cli@0.7.10   # once; installs `dx`
-//! dx serve --hot-patch --example hotpatch --features hotpatch
+//! ponko run --hot --example hotpatch
 //! ```
 //!
 //! Then edit `spin` or `wobble` below and save: the crabs change behavior

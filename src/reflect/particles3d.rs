@@ -9,10 +9,10 @@ use ponko_macros::Describe;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::particles::SpaceJson;
-use super::{ByFile, TextureNames, add_by_file};
+use super::particles::{SpaceJson, curve};
+use super::{ByFile, MeshNames, TextureNames, add_by_file};
 use crate::color::Color;
-use crate::particles::{ParticleCurve, ParticleGradient, ParticleSpace};
+use crate::particles::{ParticleGradient, ParticleSpace};
 use crate::three::particles::{
     ParticleBlend3D, ParticleDirection3D, ParticleEmitter3D, ParticleSettings3D, ParticleShape3D, ParticleTurbulence3D,
 };
@@ -155,15 +155,36 @@ pub(super) struct EmitterJson {
     pub direction: DirectionJson,
     /// Swirls that bend the paths of particles.
     pub turbulence: TurbulenceJson,
+    /// Seconds before it begins.
+    #[field(range = 0.0..=10.0, unit = "s")]
+    pub delay: f32,
+    /// Seconds after which the burst comes again; 0 for only once.
+    #[field(range = 0.0..=10.0, unit = "s")]
+    pub burst_every: f32,
+    /// Begin as if it had run for a while, so smoke is there at once.
+    pub prewarm: bool,
+    /// How fast particles turn, from and to.
+    #[field(angle, range = -12.0..=12.0)]
+    pub spin: (f32, f32),
+    /// Points of a curve that the speed is multiplied by: at which part of the life (0 to 1), by how much.
+    pub speed_over_life: Vec<(f32, f32)>,
+    /// Makes particles long in the way they fly, by how far they get in this time: sparks and rain. 0 is off.
+    #[field(range = 0.0..=0.5, unit = "s")]
+    pub stretch: f32,
+    /// Each particle takes one of these colors by chance, like confetti; none is white.
+    pub colors: Vec<Color>,
+    /// Draws each particle as this model instead of an image: debris, leaves, shells.
+    #[field(asset = "model")]
+    pub mesh: Option<String>,
 }
 
 impl Default for EmitterJson {
     fn default() -> Self {
-        to_json(&ParticleSettings3D::default(), None)
+        to_json(&ParticleSettings3D::default(), None, None)
     }
 }
 
-fn to_json(s: &ParticleSettings3D, texture: Option<String>) -> EmitterJson {
+fn to_json(s: &ParticleSettings3D, texture: Option<String>, mesh: Option<String>) -> EmitterJson {
     EmitterJson {
         rate: s.rate,
         burst: s.burst as u64,
@@ -208,19 +229,31 @@ fn to_json(s: &ParticleSettings3D, texture: Option<String>) -> EmitterJson {
             frequency: s.turbulence.frequency,
             scroll: s.turbulence.scroll,
         },
+        delay: s.delay,
+        burst_every: s.burst_every,
+        prewarm: s.prewarm,
+        spin: s.spin,
+        speed_over_life: s.speed_over_life.keys().to_vec(),
+        stretch: s.stretch,
+        colors: s.colors.to_vec(),
+        mesh,
     }
 }
 
-/// `None` when the emitter isn't saved: an image made in code has no name.
+/// `None` when the emitter isn't saved: an image or a model made in code has no name.
 fn emitter_json(world: &World, e: &ParticleEmitter3D) -> Option<Result<Value, String>> {
     let s = e.settings();
     let texture = match s.texture {
         Some(t) => Some(world.get_resource::<TextureNames>()?.name(t.id)?),
         None => None,
     };
+    let mesh = match s.mesh {
+        Some(mesh) => Some(world.get_resource::<MeshNames>()?.name(mesh.id)?),
+        None => None,
+    };
     let json = EmitterJson {
         then_despawn: e.then_despawns(),
-        ..to_json(s, texture)
+        ..to_json(s, texture, mesh)
     };
     Some(floats::to_json(&json))
 }
@@ -237,6 +270,10 @@ pub(crate) fn settings_from_json(world: &World, value: Value) -> Result<Particle
                 .and_then(|t| t.get(&name))
                 .ok_or_else(|| format!("texture \"{name}\" isn't loaded: ctx.gfx.load_texture(\"{name}\") first"))?,
         ),
+        None => None,
+    };
+    let mesh = match j.mesh {
+        Some(name) => Some(super::lod::mesh_by_name(world, &name)?),
         None => None,
     };
     let count = |n: u64, what: &str| usize::try_from(n).map_err(|_| format!("particle {what} is too large"));
@@ -258,11 +295,7 @@ pub(crate) fn settings_from_json(world: &World, value: Value) -> Result<Particle
         drag: j.drag,
         size: j.size,
         rotation: j.rotation,
-        size_over_life: if j.size_over_life.is_empty() {
-            defaults.size_over_life
-        } else {
-            ParticleCurve::try_new(j.size_over_life)?
-        },
+        size_over_life: curve(j.size_over_life)?,
         color_over_life: if j.color_over_life.is_empty() {
             defaults.color_over_life
         } else {
@@ -289,7 +322,14 @@ pub(crate) fn settings_from_json(world: &World, value: Value) -> Result<Particle
         },
         turbulence: ParticleTurbulence3D::new(j.turbulence.strength, j.turbulence.frequency)
             .with_scroll(j.turbulence.scroll),
-        ..defaults
+        delay: j.delay,
+        burst_every: j.burst_every,
+        prewarm: j.prewarm,
+        spin: j.spin,
+        speed_over_life: curve(j.speed_over_life)?,
+        stretch: j.stretch,
+        colors: j.colors.into(),
+        mesh,
     };
     if s.max_particles > MAX_POOL {
         return Err(format!("particle max_particles is above {MAX_POOL}"));

@@ -102,12 +102,13 @@ pub fn derive_describe(input: TokenStream) -> TokenStream {
     }
 }
 
-/// Makes a struct replicated over the network: `#[derive(Replicate)]`
-/// writes `ponko::net::Replicate`, visiting every field in order. Use it
-/// through `ponko::net::Replicate`.
+/// Makes a struct, or an enum without data, replicated over the network:
+/// `#[derive(Replicate)]` writes `ponko::net::Replicate`, visiting every
+/// field in order. Use it through `ponko::net::Replicate`.
 ///
 /// Each field's type implements `ponko::net::ReplicateField` (numbers,
-/// `bool`, `Vec2`, `Vec3`, `Quat`, `NetId`, or your own), and
+/// `bool`, `Vec2`, `Vec3`, `Quat`, `NetId`, what derives `Replicate` too,
+/// and arrays of these), and
 /// `#[replicate(..)]` says how it travels:
 ///
 /// - nothing: exact (32 bits for a float);

@@ -95,10 +95,11 @@ pub enum Phase {
     Animate,
     /// Per-frame work after animation and before drawing.
     Late,
-    /// Per-frame drawing after final positions are available. With the `3d`
-    /// feature, positional audio ([`Systems::UPDATE_AUDIO3D`]) runs at the
-    /// end of this phase, after the drawing systems, so sound follows where
-    /// everything ended up this frame.
+    /// Per-frame drawing after final positions are available. Sounds with a
+    /// place ([`Systems::UPDATE_AUDIO2D`] and, with the `3d` feature,
+    /// [`Systems::UPDATE_AUDIO3D`]) are moved at the end of this phase, after
+    /// the drawing systems, so they follow where everything ended up this
+    /// frame.
     Draw,
 }
 
@@ -286,6 +287,9 @@ impl Systems {
     /// Despawns entities whose [`Lifetime`](crate::timers::Lifetime) is over.
     /// Stays at the end of [`Phase::SimLast`].
     pub const EXPIRE_LIFETIMES: SystemId = SystemId(17);
+    /// Moves the sounds with a place in the 2D world to this frame's camera.
+    /// Stays at the end of [`Phase::Draw`], after the drawing systems.
+    pub const UPDATE_AUDIO2D: SystemId = SystemId(21);
     /// Moves on the [tweens](crate::tween). Stays at the end of
     /// [`Phase::BeforePhysics`].
     pub const PLAY_TWEENS: SystemId = SystemId(18);
@@ -332,7 +336,6 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
             ]
         };
     }
-    #[cfg(feature = "3d")]
     let one = |name: &'static str| [name, name];
     let entries = [
         (builtin!(sheet::animate_sprites), Systems::ANIMATE_SPRITES),
@@ -376,6 +379,10 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
         (
             one(std::any::type_name_of_val(&crate::systems::update_animators)),
             Systems::UPDATE_ANIMATORS,
+        ),
+        (
+            one(std::any::type_name_of_val(&crate::systems::update_audio2d)),
+            Systems::UPDATE_AUDIO2D,
         ),
         #[cfg(feature = "3d")]
         (
@@ -1105,18 +1112,11 @@ where
     })
 }
 
-/// With the `hotpatch` feature: connects to `dx serve --hotpatch` (when the
-/// game was started by it) so patches are applied as they arrive.
+/// With the `hotpatch` feature: takes patches from `ponko run --hot` or the
+/// editor, whichever started the game.
 fn connect_hotpatch() {
-    #[cfg(feature = "hotpatch")]
-    {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| {
-            // stdout: `dx` shows stderr lines as errors.
-            subsecond::register_handler(std::sync::Arc::new(|| println!("ponko: code patched")));
-            dioxus_devtools::connect_subsecond();
-        });
-    }
+    #[cfg(all(feature = "hotpatch", not(target_arch = "wasm32")))]
+    crate::hot::connect();
 }
 
 /// What a [`Game::setup`] closure may return: nothing, or a closure to run every frame.
@@ -1246,6 +1246,7 @@ impl Game {
         game.insert_system(Phase::Animate, System::last(crate::systems::update_skeletons2d));
         game.insert_system(Phase::Animate, System::last(crate::systems::update_particles));
         game.insert_system(Phase::Animate, System::last(crate::systems::update_camera_rigs));
+        game.insert_system(Phase::Draw, System::last(crate::systems::update_audio2d));
         #[cfg(feature = "3d")]
         game.insert_system(Phase::Draw, System::last(crate::systems::update_audio3d));
         game
@@ -4956,6 +4957,7 @@ mod tests {
             .remove(Systems::UPDATE_PARTICLES)
             .remove(Systems::UPDATE_SKELETONS2D)
             .remove(Systems::UPDATE_CAMERA_RIGS)
+            .remove(Systems::UPDATE_AUDIO2D)
             .remove(Systems::UPDATE_AUDIO3D)
             .remove(Systems::EXPIRE_LIFETIMES)
             .remove(Systems::PLAY_TWEENS)
@@ -5145,12 +5147,12 @@ mod tests {
             .remove(Systems::FOLLOW_ATTACHMENTS)
             .remove(Systems::EXPIRE_LIFETIMES);
         assert!(game.sim_systems.is_empty());
-        // Only positional audio (feature `3d`) is left in `Draw`.
-        assert!(
-            game.draw_systems
-                .iter()
-                .all(|s| s.builtin == Some(Systems::UPDATE_AUDIO3D))
-        );
+        // Only positional audio is left in `Draw`.
+        assert!(game.draw_systems.iter().all(|s| {
+            [Systems::UPDATE_AUDIO2D, Systems::UPDATE_AUDIO3D]
+                .map(Some)
+                .contains(&s.builtin)
+        }));
     }
 
     #[test]

@@ -123,14 +123,14 @@ skip = [
     { crate = "hashbrown@0.15.5", reason = "fontdue and hashlink (kira's dependency); wgpu, naga, indexmap and rapier are on 0.17" },
     { crate = "hashbrown@0.16.1", reason = "gpu-allocator, spade and bevy_platform; wgpu, naga and indexmap are on 0.17" },
     { crate = "foldhash@0.1.5", reason = "follows hashbrown 0.15" },
-    { crate = "rustc-hash@1.1.0", reason = "naga and wgpu-core; dioxus (hot patching) and type-map use 2.x" },
+    { crate = "rustc-hash@1.1.0", reason = "naga and wgpu-core; type-map uses 2.x" },
     { crate = "itertools@0.14.0", reason = "puffin (the optional `profiling` feature); egui uses 0.15" },
     { crate = "allocator-api2@0.2.21", reason = "hashbrown 0.15 and 0.16 (kira's hashlink, fontdue, gpu-allocator, spade); talc 5 (one heap per thread on the web, `--cfg ponko_web_thread_heaps`) uses 0.4" },
 
     # -- Hashes, ciphers and random numbers: the WebRTC stack (str0m's dimpl,
     #    the optional `webrtc` feature) is on the newer RustCrypto and rand
     #    releases; the WebSocket library and the hash crates are on the older.
-    { crate = "block-buffer@0.10.4", reason = "digest 0.10 (sha1 of tungstenite 0.28, sha2 of navmesh-rs and the CLI); dimpl's cipher 0.5 uses 0.12. tungstenite stays on 0.28 while dioxus-devtools (hot patching) needs it" },
+    { crate = "block-buffer@0.10.4", reason = "digest 0.10 (sha1 of tungstenite 0.28, sha2 of navmesh-rs and the CLI); dimpl's cipher 0.5 uses 0.12." },
     { crate = "crypto-common@0.1.7", reason = "follows digest 0.10" },
     { crate = "cpufeatures@0.2.17", reason = "sha1 0.10 and sha2 0.10; dimpl's aes 0.9 uses 0.3" },
     { crate = "rand@0.9.5", reason = "tungstenite 0.28 and sctp-proto (str0m); dimpl uses 0.10" },

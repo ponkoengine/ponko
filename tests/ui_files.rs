@@ -617,7 +617,7 @@ fn a_check_finds_what_a_player_would_stumble_over() {
     let path = folder.write(
         "hud.json",
         r#"{ "kind": "panel", "layout": { "width": "fill", "height": "fill" }, "children": [
-          { "kind": "label", "name": "coins", "text": "60", "layout": { "pin": "top" } } ] }"#,
+          { "kind": "label", "name": "coins", "text": "60", "layout": { "pin": "top", "offset": [0, -30] } } ] }"#,
     );
     let hud = ui.open_hud(&path);
     ui.set_safe_area(Some(Rect {

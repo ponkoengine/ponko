@@ -125,6 +125,21 @@ inventory::submit! {
 }
 
 inventory::submit! {
+    Command::new("play.change_code", "Change Code While It Runs", icons::LIGHTNING, |editor| {
+        let play = &mut editor.workspace.play;
+        play.changes_code = !play.changes_code;
+        let text = match (play.changes_code, editor.runner.game().is_some()) {
+            (true, true) => "From the next start on, saved code runs in the game at once",
+            (true, false) => "Saved code will run in the game at once, which goes on where it is",
+            (false, _) => "Changed code runs when the game starts again",
+        };
+        editor.toast(crate::log::Level::Info, text);
+    })
+    .menu(Menu::Play, 39)
+    .when(|editor| editor.project.is_some())
+}
+
+inventory::submit! {
     Command::new("play.build", "Build", icons::HAMMER, |editor| editor.runner.build())
         .menu(Menu::Play, 40)
         .when(|editor| editor.project.is_some() && editor.runner.building().is_none())

@@ -139,13 +139,13 @@ pub(crate) fn bus_from_c(b: PonkoAudioBus) -> AudioBus {
     // SAFETY: as above. An unknown index plays on no bus; it is not UB.
     unsafe { std::mem::transmute(b) }
 }
-fn effects_to_c(e: AudioEffects) -> PonkoAudioEffects {
+pub(crate) fn effects_to_c(e: AudioEffects) -> PonkoAudioEffects {
     PonkoAudioEffects {
         low_pass_hz: e.low_pass_hz,
         reverb: e.reverb,
     }
 }
-fn effects_from_c(e: *const PonkoAudioEffects) -> AudioEffects {
+pub(crate) fn effects_from_c(e: *const PonkoAudioEffects) -> AudioEffects {
     // SAFETY: callers pass null or a readable pointer.
     unsafe { e.as_ref() }.map_or_else(AudioEffects::default, |e| AudioEffects {
         low_pass_hz: e.low_pass_hz,

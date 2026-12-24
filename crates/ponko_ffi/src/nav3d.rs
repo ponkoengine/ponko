@@ -819,13 +819,16 @@ pub enum PonkoNavAgentStatus {
     PONKO_NAV_AGENT_IDLE = 0,
     /// On its way.
     PONKO_NAV_AGENT_MOVING = 1,
-    /// At its destination.
+    /// At its destination, or on the ground below it.
     PONKO_NAV_AGENT_ARRIVED = 2,
-    /// It stands still: nothing leads to its destination.
+    /// It stands still: it isn't above an open part of the mesh.
     PONKO_NAV_AGENT_NO_ROUTE = 3,
     /// It stands still: its settings can't move it, such as a radius larger
     /// than the bake's or a speed of 0.
     PONKO_NAV_AGENT_INVALID_SETTINGS = 4,
+    /// It stands still as near to its destination as it can get: nothing
+    /// leads there.
+    PONKO_NAV_AGENT_AS_NEAR_AS_POSSIBLE = 5,
 }
 
 /// The version of `PonkoNavAgentState` this header describes.
@@ -902,6 +905,7 @@ pub unsafe extern "C" fn ponko_ctx_nav_agent_state(
             let status = match a.status() {
                 NavAgentStatus::Moving => PonkoNavAgentStatus::PONKO_NAV_AGENT_MOVING,
                 NavAgentStatus::Arrived => PonkoNavAgentStatus::PONKO_NAV_AGENT_ARRIVED,
+                NavAgentStatus::AsNearAsPossible => PonkoNavAgentStatus::PONKO_NAV_AGENT_AS_NEAR_AS_POSSIBLE,
                 NavAgentStatus::NoRoute => PonkoNavAgentStatus::PONKO_NAV_AGENT_NO_ROUTE,
                 NavAgentStatus::InvalidSettings => PonkoNavAgentStatus::PONKO_NAV_AGENT_INVALID_SETTINGS,
                 _ => PonkoNavAgentStatus::PONKO_NAV_AGENT_IDLE,
