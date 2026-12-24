@@ -441,7 +441,9 @@ Ways to run a query:
 
 - `for_each(f)`: the fastest loop; use this by default.
 - `par_for_each(f)`: same, split over all CPU cores. Use it for per-entity
-  work on many entities. Many small archetypes share the cores too. A loop
+  work on many entities, more than 512: up to there a loop stays on the
+  calling thread, however heavy it is, and 1,000 entities use two threads.
+  Many small archetypes share the cores too. A loop
   times its first rows and stays on the calling thread when the whole loop
   would be quick (under about 50 µs), whatever its size in entities: the
   work measured decides, so a cheap loop over a big world doesn't wait for

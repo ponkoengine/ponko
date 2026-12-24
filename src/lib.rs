@@ -32,7 +32,7 @@
 //! - [`game`]: [`Game`](game::Game), the builder that sets up and runs a
 //!   game, its systems and phases; `Ctx`, the per-frame context, is in the prelude.
 //! - [`d2`] and `d3` (feature `3d`): 2D and 3D drawing, cameras, scenes and
-//!   models; `terrain` (feature `3d`) and [`tilemap`] for worlds.
+//!   models; `terrain` and `roads` (feature `3d`) and [`tilemap`] for worlds.
 //! - The ECS: entities, components, queries and resources live on the
 //!   game's world (`ctx.world`), with systems added on [`Game`](game::Game);
 //!   [`events`] carries messages between systems, [`systems`] holds the
@@ -132,6 +132,8 @@ pub mod origin;
 #[cfg(feature = "3d")]
 pub mod planet;
 pub mod prelude;
+#[cfg(feature = "3d")]
+pub mod roads;
 #[cfg(feature = "3d")]
 pub mod terrain;
 #[cfg(feature = "3d")]
@@ -300,6 +302,7 @@ pub mod inventory;
 pub mod locale;
 pub mod look;
 pub mod math;
+pub mod messages;
 #[cfg_attr(not(feature = "3d"), allow(dead_code))] // the game's limit is for 3D textures
 mod mip_limit;
 pub mod mods;

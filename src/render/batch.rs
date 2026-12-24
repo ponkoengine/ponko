@@ -13,6 +13,8 @@
 //! keeps them together and in order; their batches are drawn as triangle
 //! lists from the same buffer, in the same order as the sprites around them.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use bytemuck::{Pod, Zeroable};
 
 mod order;
@@ -267,14 +269,16 @@ pub(crate) struct Offscreen {
     pub scale: f32,
 }
 
-/// Room for `n` sprites at the end of a [`DrawList`], to be filled from
-/// many threads at once by [`DrawList::extend`].
+/// Room for up to `n` sprites at the end of a [`DrawList`], to be filled
+/// from many threads at once by [`DrawList::extend`].
 pub(crate) struct Slots {
     instances: *mut SpriteInstance,
     textures: *mut u32,
     zs: *mut f32,
     states: *mut u32,
     n: usize,
+    /// Whether any was left out.
+    gaps: AtomicBool,
 }
 
 // SAFETY: `Slots` only hands out writes to distinct indices (see `write`),
@@ -313,7 +317,25 @@ impl Slots {
             self.states.add(i).write(style);
         }
     }
+
+    /// Leaves sprite `i` out: those after it move up when all are written.
+    ///
+    /// # Safety
+    /// As for [`write`](Self::write), instead of it.
+    #[inline]
+    pub unsafe fn leave_out(&self, i: usize) {
+        debug_assert!(i < self.n);
+        // SAFETY: in bounds and not shared (caller).
+        unsafe { self.states.add(i).write(LEFT_OUT) };
+        // Read first: writing it for each would pass its cache line around.
+        if !self.gaps.load(Ordering::Relaxed) {
+            self.gaps.store(true, Ordering::Relaxed);
+        }
+    }
 }
+
+/// The state of a slot that [`Slots::leave_out`] left out: no sprite has it.
+const LEFT_OUT: u32 = u32::MAX;
 
 /// A sprite state that is not one style key: its clip, style key, render
 /// layers, views and mask.
@@ -558,12 +580,15 @@ impl DrawList {
         batches.iter().any(|b| b.material != 0 || b.mesh || b.mask != 0)
     }
 
-    /// Appends `n` sprites that `fill` writes through [`Slots::write`],
-    /// typically from `par_for_each_indexed`.
+    /// Appends up to `n` sprites that `fill` writes through [`Slots::write`],
+    /// typically from `par_for_each_indexed`, or leaves out
+    /// ([`Slots::leave_out`]). In a [group](Self::start_group) the last `n`
+    /// entities told with [`one_each`](Self::one_each) are theirs, and those
+    /// of the ones left out are forgotten.
     ///
     /// # Safety
-    /// `fill` must write every index in `0..n` exactly once before it
-    /// returns (unwritten slots would be read as uninitialized memory).
+    /// `fill` must write or leave out every index in `0..n` exactly once
+    /// before it returns (other slots would be read as uninitialized memory).
     pub unsafe fn extend(&mut self, n: usize, fill: impl FnOnce(&Slots)) {
         let start = self.instances.len();
         self.states.resize(start + n, 0);
@@ -578,18 +603,57 @@ impl DrawList {
             // SAFETY: `resize` made `n` initialized slots after `start`.
             states: unsafe { self.states.as_mut_ptr().add(start) },
             n,
+            gaps: AtomicBool::new(false),
         };
         fill(&slots);
-        // SAFETY: the caller wrote all `n` slots; the types are plain data.
+        let kept = if slots.gaps.load(Ordering::Relaxed) {
+            self.close_gaps(&slots, start)
+        } else {
+            n
+        };
+        // SAFETY: the caller wrote all `n` slots but those left out, and
+        // `close_gaps` moved the `kept` others to the front; the types are
+        // plain data.
         unsafe {
-            self.instances.set_len(start + n);
-            self.textures.set_len(start + n);
-            self.zs.set_len(start + n);
+            self.instances.set_len(start + kept);
+            self.textures.set_len(start + kept);
+            self.zs.set_len(start + kept);
         }
         if !self.needs_sort {
             let from = start.saturating_sub(1);
             self.needs_sort = Self::out_of_order(&self.zs[from..]);
         }
+    }
+
+    /// Moves the sprites of `slots`, from `start` on, together over those
+    /// left out, and their entities if a group is open. Gives how many there
+    /// are.
+    fn close_gaps(&mut self, slots: &Slots, start: usize) -> usize {
+        let states = &mut self.states[start..];
+        let mut entities = self.entities.last_of_group(slots.n);
+        let mut kept = 0;
+        for i in 0..slots.n {
+            if states[i] == LEFT_OUT {
+                continue;
+            }
+            if kept < i {
+                // SAFETY: both are in the `n` reserved slots and apart, and
+                // `i` was written, as it isn't left out.
+                unsafe {
+                    slots.instances.add(kept).write(slots.instances.add(i).read());
+                    slots.textures.add(kept).write(slots.textures.add(i).read());
+                    slots.zs.add(kept).write(slots.zs.add(i).read());
+                }
+                states[kept] = states[i];
+                if let Some(entities) = &mut entities {
+                    entities[kept] = entities[i];
+                }
+            }
+            kept += 1;
+        }
+        self.states.truncate(start + kept);
+        self.entities.forget_last_of_group(slots.n - kept);
+        kept
     }
 
     pub fn len(&self) -> usize {
@@ -1175,6 +1239,42 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn slots_left_out_leave_no_gap_and_take_their_entities_along() {
+        use rayon::prelude::*;
+        let mut list = DrawList::default();
+        list.push(1, 0.0, inst(-1.0));
+        let n = if cfg!(miri) { 300 } else { 50_000 };
+        // The entities are the other way round in memory: the last is drawn
+        // first.
+        list.start_group();
+        let entities: Vec<_> = (0..n as u64).rev().map(ponko_ecs::Entity::from_bits).collect();
+        list.one_each(&entities);
+        // SAFETY: every index in 0..n is written or left out once.
+        unsafe {
+            list.extend(n, |slots| {
+                (0..n).into_par_iter().for_each(|i| match i % 3 {
+                    0 => slots.write_styled(i, 2, 5, 0.0, inst(i as f32)),
+                    1 => slots.write(i, 2, 0.0, inst(i as f32)),
+                    _ => slots.leave_out(i),
+                });
+            });
+        }
+        list.end_group();
+        let left: Vec<f32> = (0..n).rev().filter(|i| i % 3 != 2).map(|i| i as f32).collect();
+        let (instances, batches) = list.finish();
+        let looks = batches.iter().skip(1).take(4).map(|b| (b.start, b.material));
+        let first = if (n - 1) % 3 == 0 { 5 } else { 0 };
+        assert!(looks.eq([(1, first), (2, 5 - first), (3, first), (4, 5 - first)]));
+        assert!(instances[1..].iter().map(|s| s.pos[0]).eq(left));
+        // All of them left out.
+        list.clear();
+        // SAFETY: as above.
+        unsafe { list.extend(n, |slots| (0..n).into_par_iter().for_each(|i| slots.leave_out(i))) };
+        assert_eq!(list.len(), 0);
+        assert!(list.finish().1.is_empty());
     }
 
     #[test]

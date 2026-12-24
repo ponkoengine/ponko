@@ -45,7 +45,8 @@ impl Graphics {
         let mut late = Vec::new();
         renderer.poll_shader_checks(&mut late);
         for error in late {
-            eprintln!("ponko: {} (keeping the previous version)", error.diagnostic);
+            let path = error.diagnostic.shader.as_str();
+            ponko_base::say!(Error in path, "{} (keeping the previous version)", error.diagnostic);
             self.record_rejected(error.reload, error.superseded, *error.diagnostic);
         }
     }

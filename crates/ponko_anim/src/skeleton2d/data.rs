@@ -742,6 +742,11 @@ pub struct SkeletonData {
     pub(crate) bones: Vec<Bone>,
     /// Each bone's rest pose in skeleton space, and its inverse.
     pub(crate) rest_world: Vec<(Affine2, Affine2)>,
+    /// How far what hangs on each bone reaches from it at most, in the
+    /// bone's space and without deforms: negative for nothing, infinite if
+    /// it can't be told.
+    #[doc(hidden)]
+    pub reaches: Vec<f32>,
     #[doc(hidden)]
     pub slots: Vec<Slot>,
     pub(crate) skins: Vec<Arc<str>>,
@@ -831,6 +836,7 @@ impl SkeletonData {
         let local = rest.matrix();
         let world = parent.map_or(local, |p| self.rest_world[p].0 * local);
         self.rest_world.push((world, world.inverse()));
+        self.reaches.push(-1.0);
         self.bones.push(Bone {
             name: name.into(),
             parent,
@@ -960,6 +966,7 @@ impl SkeletonData {
         if skin == 0 && self.slots[slot].attachment.is_none() && !self.attachments.iter().any(|a| a.slot == slot) {
             self.slots[slot].attachment = Some(key.2.clone());
         }
+        self.note_reach(slot, &attachment, &binds);
         self.lookup.insert(key.clone(), self.attachments.len());
         self.attachments.push(Named {
             skin,
@@ -969,6 +976,36 @@ impl SkeletonData {
             binds,
             bounds,
         });
+    }
+
+    /// Notes in `reaches` how far a new attachment of `slot` reaches from the
+    /// bones it hangs on.
+    fn note_reach(&mut self, slot: usize, attachment: &Attachment, binds: &[(u16, Vec2, f32)]) {
+        let mut note = |bone: usize, reach: f32| {
+            let reach = if reach.is_nan() { f32::INFINITY } else { reach };
+            self.reaches[bone] = self.reaches[bone].max(reach);
+        };
+        match attachment {
+            Attachment::Sprite(part) => {
+                let m = part.offset.matrix();
+                for corner in [Vec2::ZERO, Vec2::X, Vec2::Y, Vec2::ONE] {
+                    let at = m.transform_point2((corner - part.pivot) * part.size);
+                    note(self.slots[slot].bone, at.length());
+                }
+            }
+            Attachment::Mesh(_) => {
+                for vertex in binds.as_chunks::<4>().0 {
+                    // A vertex lies between where its bones put it, if their
+                    // weights add up to 1.
+                    let whole = (vertex.iter().map(|b| b.2).sum::<f32>() - 1.0).abs() < 1e-3;
+                    for (bone, at, _) in vertex.iter().filter(|b| b.2 > 0.0) {
+                        note(usize::from(*bone), if whole { at.length() } else { f32::INFINITY });
+                    }
+                }
+            }
+            // They draw nothing.
+            Attachment::Path(_) | Attachment::Clipping(_) => {}
+        }
     }
 
     /// Adds clip `clip` (its bone and slot indices must be this

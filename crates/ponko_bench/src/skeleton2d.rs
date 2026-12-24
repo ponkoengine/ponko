@@ -142,7 +142,8 @@ fn spawn(ctx: &mut Ctx, count: usize, layered: bool) {
         s.set_float(speed, (i % 10) as f32 / 9.0);
         s.set_normalized_time(i as f32 / count as f32);
         s.z = if layered { (i % 2) as f32 } else { 0.0 };
-        let at = vec2((i % 40) as f32 * 32.0, (i / 40) as f32 * 28.0 + 60.0);
+        // All in view: the camera leaves out what isn't.
+        let at = vec2((i % 40) as f32 * 32.0, (i / 40 % 25) as f32 * 28.0 + 60.0);
         ctx.world.spawn((Transform::at(at), s));
     }
 }

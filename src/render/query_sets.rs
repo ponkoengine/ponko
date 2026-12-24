@@ -206,8 +206,9 @@ fn lease_with(device: &wgpu::Device, queue: &wgpu::Queue, what: Option<&str>) ->
             Ok(lease) => lease,
             Err(held) => {
                 let what = what?;
-                eprintln!(
-                    "ponko: {what}: GPU timing is off for this device. This process already holds {held} timestamp \
+                ponko_base::say!(
+                    Warn,
+                    "{what}: GPU timing is off for this device. This process already holds {held} timestamp \
                      query sets, the most the engine takes on Metal ({ENGINE_SETS} of the {METAL_SETS} a process may \
                      hold; asking for more loses the device). Drop another device's renderer to free one."
                 );

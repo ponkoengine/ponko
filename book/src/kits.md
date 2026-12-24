@@ -2,8 +2,8 @@
 
 > **Maturity: [experimental](maturity.md).** Game: the kits themselves.
 > Tests: each kit's `tests/game.rs`, which plays it without a window.
-> Platforms: macOS, headless. Missing: recorded runs on a phone and on
-> Windows.
+> Platforms: macOS, headless. Graphics: a picture in each kit's chapter, none
+> compared by a test. Missing: recorded runs on a phone and on Windows.
 
 A starter kit is a small finished game that you change into your own. It has
 what every game needs and nobody likes to write first: a title, a pause menu,
@@ -19,6 +19,7 @@ cargo run
 | Kit | What it is |
 |---|---|
 | [`platformer`](kit-platformer.md) | Run, jump, climb walls and dash through three levels to a boss. 2D, pixel art |
+| [`top-down`](kit-top-down.md) | Aim, shoot and dash through waves of enemies in two levels to a boss. 2D, pixel art |
 
 Want to start from nearly nothing? `ponko new my-game` alone makes a window
 with a player and coins. The plain templates are in

@@ -113,7 +113,11 @@ impl BindingNames {
         self.words.get(name).map_or(english, String::as_str).to_string()
     }
 
-    fn glyph(&self, glyph: Glyph) -> String {
+    pub(crate) fn keys(&self) -> &KeyLabels {
+        &self.keys
+    }
+
+    pub(crate) fn glyph(&self, glyph: Glyph) -> String {
         match glyph {
             // The letter printed on it, in every language.
             Glyph::Key(key) if is_layout_key(key) => self.keys.label(key).to_string(),

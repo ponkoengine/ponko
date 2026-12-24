@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 97 tested, 13 experimental.
+Chapters: 0 proven, 98 tested, 14 experimental.
 
 ## Chapters
 
@@ -37,6 +37,7 @@ Chapters: 0 proven, 97 tested, 13 experimental.
 |---|---|---|---|
 | [Tutorial: a first 2D game](tutorial-2d.md) | **tested** | none (the tutorial's own game) | a reference game that uses it |
 | [Tutorial: a first 3D game](tutorial-3d.md) | **tested** | none (the tutorial's own game) | a reference game that uses it |
+| [Starter kits](kits.md) | **experimental** | the kits themselves | recorded runs on a phone and on Windows |
 | [Moving things](cookbook/moving.md) | **tested** | none | — |
 | [Fighting and collecting](cookbook/gameplay.md) | **tested** | none | — |
 | [Time and timers](cookbook/time.md) | **tested** | none | — |
@@ -57,6 +58,7 @@ Chapters: 0 proven, 97 tested, 13 experimental.
 | [Tweens: things on their way](tweens.md) | **tested** | none of the reference games; the 2D template uses it | — |
 | [Sequences: one thing after another](sequences.md) | **tested** | none yet | — |
 | [Paths: things that go along a line](paths.md) | **tested** | none yet | — |
+| [Roads and rails](roads.md) | **tested** | none yet | — |
 | [The entity hierarchy](hierarchy.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Ember Hop's prefabs with children) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Attachments: things that follow things](attachments.md) | **tested** | none | a reference game that uses it |
 | [Handles: freeing what you made](handles.md) | **tested** | none | a reference game that uses it |
@@ -128,7 +130,8 @@ Chapters: 0 proven, 97 tested, 13 experimental.
 | [The inspector: look inside a running game](inspector.md) | **tested** | none | a recorded run of the overlay in a window |
 | [The editor](new-editor.md) | **experimental** | none | a game built with it, and recorded runs on Linux, macOS and Windows |
 | [Debug drawing](debug-draw.md) | **tested** | none | a reference game that uses it |
-| [Changing code while the game runs](hot-patching.md) | **experimental** | none | a patch applied in the list of checks; tried by hand on macOS only |
+| [Changing code while the game runs](hot-patching.md) | **experimental** | none | a patch applied in the list of checks |
+| [What the game says is wrong](screen-messages.md) | **tested** | none | a run in a window on Windows and Linux |
 | [Performance and profiling](profiling.md) | **tested** | none | a reference game that uses it |
 | [Tools and agents: the control endpoint](control.md) | **tested** | none | a reference game that uses it |
 | [Working with AI agents (MCP)](agents.md) | **tested** | none | a complete game produced with the tools |
@@ -187,6 +190,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::locale` | **tested** | [Localization](localization.md) |
 | `ponko::look` | **tested** | [The look of a level](looks.md) |
 | `ponko::math` | **tested** | its own rustdoc |
+| `ponko::messages` | **tested** | [What the game says is wrong](screen-messages.md) |
 | `ponko::mods` | **tested** | [Mods: what players can add and change](mods.md) |
 | `ponko::moving_platform` | **tested** | its own rustdoc |
 | `ponko::nav` | **tested** | [3D navigation meshes](navigation3d.md) |
@@ -202,6 +206,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::random` | **tested** | [Randomness, determinism and saving](determinism.md) |
 | `ponko::reflect` | **tested** | [Reflection: components as JSON](reflection.md) |
 | `ponko::render` | **tested** | [3D: meshes, materials and the sun](3d.md) |
+| `ponko::roads` | **tested** | [Roads and rails](roads.md) |
 | `ponko::scenario` | **tested** | its own rustdoc |
 | `ponko::schedule` | **tested** | [Parallel systems](parallel-systems.md) |
 | `ponko::sequence` | **tested** | [Sequences: one thing after another](sequences.md) |
@@ -237,6 +242,8 @@ The level each top-level module of `ponko` gives in its rustdoc.
 - [Getting started](getting-started.md): Setup steps; the features it uses carry their own levels.
 - [Key concepts](key-concepts.md): An overview of the ideas the other chapters build on; each feature it names carries its level on its own chapter.
 - [Conventions: units, axes, names](conventions.md): What names and numbers mean everywhere.
+- [Platformer](kit-platformer.md): One of the starter kits; "Starter kits" has their level.
+- [Top-down](kit-top-down.md): One of the starter kits; "Starter kits" has their level.
 - [Cookbook: small recipes](cookbook/index.md): An index of recipes; each recipe page carries its level.
 - [Troubleshooting](troubleshooting.md): The first problems people hit and their fixes; the features involved carry their own levels.
 - [Coming from Bevy](from-bevy.md): A translation table for Bevy users; the features it maps to carry their own levels.

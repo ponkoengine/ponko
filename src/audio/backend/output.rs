@@ -71,7 +71,7 @@ fn muted_by_environment() -> bool {
     let muted = mute_asked(std::env::var_os("PONKO_MUTE").as_deref());
     static SAID: std::sync::Once = std::sync::Once::new();
     if muted {
-        SAID.call_once(|| eprintln!("ponko: PONKO_MUTE is set: the audio output plays silence"));
+        SAID.call_once(|| ponko_base::say!(Info, "PONKO_MUTE is set: the audio output plays silence"));
     }
     muted
 }

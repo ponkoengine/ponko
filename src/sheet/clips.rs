@@ -374,7 +374,7 @@ impl SpriteClips {
         let meant = meant
             .first()
             .map_or(String::new(), |m| format!(". Did you mean \"{m}\"?"));
-        eprintln!("ponko: no sprite clip \"{name}\"{place}: {all}{meant}");
+        ponko_base::say!(Warn, "no sprite clip \"{name}\"{place}: {all}{meant}");
     }
 }
 
