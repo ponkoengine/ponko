@@ -388,6 +388,7 @@ impl TilesPanel {
         let y = rect.center().y;
         let [hidden, locked] = super::with(|p| [p.is_hidden(file, layer.id), p.is_locked(file, layer.id)]);
         let icon = match layer.kind {
+            Holds::Tiles if layer.decorates.is_some() => icons::FLOWER,
             Holds::Tiles => icons::GRID_NINE,
             Holds::Objects => icons::SHAPES,
             Holds::Image => icons::IMAGE,

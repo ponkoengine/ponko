@@ -31,7 +31,7 @@ fn island(ui: &mut Ui, at: Rect, right: bool, add: impl FnOnce(&mut Ui)) -> Rect
         .stroke(Stroke::new(1.0, t.line))
         .corner_radius(CornerRadius::same(space::ROUND_LARGE - 1))
         .inner_margin(Margin::same(3));
-    shield(ui, child.scope_id().with("island"), |_| {
+    shield(ui, child.scope_id().with(("island", right)), |_| {
         frame.show(&mut child, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = space::XS;

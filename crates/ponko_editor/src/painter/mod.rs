@@ -81,6 +81,8 @@ pub struct Painter {
     pub stamp: Stamp,
     /// The terrain in hand instead of them.
     pub terrain: Option<Ground>,
+    /// The one that was in hand last.
+    pub had: Option<Ground>,
     /// Cells of a map's layer for which there was no tile that fits, and the
     /// one they got.
     unfit: HashMap<(PathBuf, u32), HashMap<IVec2, u32>>,
@@ -179,7 +181,7 @@ impl Painter {
         let (old, new) = (maps::sets(&from_map, from), maps::sets(&to_map, to));
         let clip = |stamp: &Stamp| named(stamp, &old);
         self.stamp = numbered(&clip(&self.stamp), &new).unwrap_or_default();
-        self.terrain = None;
+        (self.terrain, self.had) = (None, None);
         let kept = std::mem::take(&mut self.kept).into_iter();
         self.kept = kept
             .filter_map(|(key, (stamp, _))| Some((key, (numbered(&clip(&stamp), &new)?, None))))
@@ -192,7 +194,9 @@ impl Painter {
         let tiles = |layer: &&Layer| layer.kind == Kind::Tiles;
         let chosen = self.layers.get(file);
         let chosen = layers.iter().filter(tiles).find(|layer| Some(&layer.id) == chosen);
-        chosen.or_else(|| layers.iter().rfind(tiles)).cloned()
+        // What comes by itself is hardly painted.
+        let own = || layers.iter().filter(tiles).rfind(|layer| layer.decorates.is_none());
+        chosen.or_else(own).or_else(|| layers.iter().rfind(tiles)).cloned()
     }
 
     pub fn choose_layer(&mut self, file: &Path, id: u32) {
@@ -256,6 +260,7 @@ impl Painter {
         self.take(stamp);
         self.dice = false;
         self.terrain = Some(ground);
+        self.had = Some(ground);
     }
 
     /// What `cells` and those around them get when the terrain in hand is
@@ -543,5 +548,66 @@ mod tests {
         drop(map);
         doc.undo();
         assert_eq!(maps::sets(&maps::get(&two.file).unwrap(), &two.file).len(), 1);
+    }
+    #[test]
+    fn painted_ground_brings_its_borders_and_decorations_in_one_step() {
+        use maps::terrain;
+        use ponko::tilemap::{Decoration, Near, TerrainKind};
+        let project = project("terrain");
+        let target = map_of(&project, "maps/one.tmj", "art/ground_16x16.png");
+        let sets = || maps::sets(&maps::get(&target.file).unwrap(), &target.file);
+        // Tiles 0 to 3 say what is left and right; 5 is a flower.
+        let marks = |id: u32| {
+            let mut marks = ponko::tilemap::TerrainMarks {
+                middle: 1,
+                around: [0; 8],
+            };
+            (marks.around[2], marks.around[6]) = ((id & 1) as u8, (id >> 1) as u8);
+            (id, marks)
+        };
+        let mut doc = Document::new();
+        let made = sets()[0].change(|json| {
+            let at = terrain::add(json, "Grass", TerrainKind::Edges);
+            terrain::set_marks(json, at, &(0..4).map(marks).collect());
+        });
+        doc.edit("New Terrain", |tx| tx.map(made.unwrap()));
+        assert_eq!(terrain::of(&sets()[0])[0].tiles, (0..4).map(marks).collect());
+        let mut rule = Decoration {
+            tiles: vec![(sets()[0].name(), 5)],
+            chance: 1.0,
+            ..Decoration::default()
+        };
+        rule.near[4] = Near::Is("Grass".into());
+        doc.edit("New Decoration", |tx| {
+            maps::decor::change(tx, &sets()[0], &target.file, &[rule])
+        });
+
+        let painter = Painter {
+            terrain: Some(Ground {
+                tileset: 0,
+                set: 0,
+                terrain: 1,
+            }),
+            ..Painter::default()
+        };
+        let map = maps::get(&target.file).unwrap();
+        let layer = map.layers()[0].id;
+        let cells: Vec<IVec2> = (0..3).map(|x| ivec2(x, 0)).collect();
+        let list = painter.grounded(&map, &sets(), layer, &cells, false, false).unwrap();
+        let list = list.into_iter().map(|(cell, gid, _)| (cell, gid));
+        let (change, _) = painted(&map, &target.file, layer, list);
+        drop(map);
+        doc.edit("Paint Tiles", |tx| put(tx, change.unwrap()));
+        assert_eq!(tiles(&target), [(cells[0], 2), (cells[1], 4), (cells[2], 3)]);
+        let map = maps::get(&target.file).unwrap();
+        let over = map.layers()[1].clone();
+        assert_eq!(over.decorates, Some(layer));
+        let mut flowers: Vec<_> = map.grids[&over.id].tiles().collect();
+        flowers.sort_by_key(|(cell, _)| cell.x);
+        assert_eq!(flowers, cells.iter().map(|cell| (*cell, 6)).collect::<Vec<_>>());
+        drop(map);
+        doc.undo();
+        assert_eq!(tiles(&target), []);
+        assert_eq!(maps::get(&target.file).unwrap().layers().len(), 1);
     }
 }

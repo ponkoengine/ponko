@@ -9,7 +9,7 @@ use ponko::tilemap::{Decoration, TerrainMarks, TerrainSet};
 use serde_json::{Value, json};
 
 use super::sets::Set;
-use super::{Change, Kind, Map, cells, property, set_property, terrain};
+use super::{Change, Kind, Map, cells, set_property, terrain};
 use crate::document::Tx;
 use crate::painter::stage_flips;
 
@@ -23,17 +23,6 @@ pub fn set_rules(tileset: &mut Value, rules: &[Decoration]) {
     set_property(tileset, Decoration::PROPERTY, text);
 }
 
-/// The layers that decorations are put on, each with the one they are on.
-fn layers_for(list: &Value, out: &mut Vec<(u32, u32)>) {
-    for layer in list.as_array().into_iter().flatten() {
-        let on = property(layer, Decoration::ON).and_then(Value::as_u64);
-        if let (Some(on), Some(id)) = (on, layer["id"].as_u64()) {
-            out.push((id as u32, on as u32));
-        }
-        layers_for(&layer["layers"], out);
-    }
-}
-
 /// Puts what belongs there on the decorations of layer `layer` around
 /// `cells`, as a part of the step `tx`. The layer for them
 /// comes with the first one.
@@ -44,12 +33,11 @@ pub fn refresh(tx: &mut Tx, file: &Path, layer: u32, cells: &[IVec2]) {
 fn refresh_all(tx: &mut Tx, file: &Path, layer: u32, cells: Option<&[IVec2]>, old: &[(String, u32)]) {
     for _ in 0..2 {
         let Ok(map) = super::get(file) else { return };
-        let mut there = Vec::new();
-        layers_for(&map.head["layers"], &mut there);
-        if there.iter().any(|(id, _)| *id == layer) {
+        let there = map.layers();
+        if there.iter().any(|l| l.id == layer && l.decorates.is_some()) {
             return;
         }
-        let to = there.iter().find(|(_, on)| *on == layer).map(|(id, _)| *id);
+        let to = there.iter().find(|l| l.decorates == Some(layer)).map(|l| l.id);
         let sets = super::sets(&map, file);
         let list = wanted(&map, &sets, layer, to, cells, old);
         if list.is_empty() {

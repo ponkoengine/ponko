@@ -79,6 +79,8 @@ impl Decorations {
             self.open = None;
             return;
         };
+        // It may be new, or have changed just now.
+        let own = &own.now();
         let rules = decor::rules(own);
         if at >= rules.len() {
             self.open = None;
@@ -91,7 +93,7 @@ impl Decorations {
 
     /// A rule for the tiles in hand, on the terrain there is.
     fn add(&mut self, editor: &mut Editor, target: &Target, sets: &[Set], set: &Set) {
-        let (tiles, ground) = super::with(|p| (p.terrain.is_none().then(|| p.stamp.clone()), p.terrain));
+        let (tiles, ground) = super::with(|p| (p.terrain.is_none().then(|| p.stamp.clone()), p.had));
         let on = ground.and_then(|ground| {
             let of = sets.iter().find(|set| set.index == ground.tileset)?;
             let terrains = terrain::of(of);
@@ -156,8 +158,6 @@ impl Decorations {
         row(ui, "Tiles", |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let mut out = None;
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(0.0, 24.0), Sense::hover());
-            let _ = rect;
             for (i, tile) in rule.tiles.iter().enumerate().take(6) {
                 let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
                 crate::fields::color::checkers(ui, rect);
@@ -215,6 +215,7 @@ impl Decorations {
             }
         });
         row(ui, "Where", |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
             egui::Grid::new("near").spacing(Vec2::splat(3.0)).show(ui, |ui| {
                 for i in 0..9 {
                     if let Some(new) = near(ui, sets, &rule.near[i], i == 4) {
@@ -226,6 +227,14 @@ impl Decorations {
                     }
                 }
             });
+            let hint = "Says it for the eight around the middle at once";
+            let all = widgets::small_button(ui, "All Around").on_hover_text(hint);
+            if let Some(new) = ask(&all, sets, &rule.near[0]) {
+                for i in (0..9).filter(|i| *i != 4) {
+                    rule.near[i] = new.clone();
+                }
+                done = Some(("Change Decoration", false));
+            }
         });
         sections::hint(
             ui,
@@ -299,6 +308,11 @@ pub fn chip(ui: &mut Ui, sets: &[Set], on: bool, name: &str, tile: Option<u32>) 
     response
 }
 
+/// What a cell without a terrain is called.
+fn say(name: &str) -> &str {
+    if name.is_empty() { "empty" } else { name }
+}
+
 /// One cell of the grid; what was chosen for it.
 fn near(ui: &mut Ui, sets: &[Set], now: &Near, middle: bool) -> Option<Near> {
     let t = theme(ui);
@@ -328,13 +342,6 @@ fn near(ui: &mut Ui, sets: &[Set], now: &Near, middle: bool) -> Option<Near> {
         // Nothing there, or a terrain that is no more.
         crate::fields::color::checkers(ui, at);
     };
-    let say = |name: &str| {
-        if name.is_empty() {
-            "nothing".to_string()
-        } else {
-            name.to_string()
-        }
-    };
     let text = match now {
         Near::Any => {
             painter.circle_filled(rect.center(), 2.5, t.text_faint);
@@ -355,9 +362,13 @@ fn near(ui: &mut Ui, sets: &[Set], now: &Near, middle: bool) -> Option<Near> {
             format!("It isn't {}", say(name))
         }
     };
-    let response = response.on_hover_text(text);
+    ask(&response.on_hover_text(text), sets, now)
+}
+
+/// The menu of what a cell can be; what was chosen.
+fn ask(response: &egui::Response, sets: &[Set], now: &Near) -> Option<Near> {
     let mut picked = None;
-    egui::Popup::menu(&response).show(|ui| {
+    egui::Popup::menu(response).show(|ui| {
         let mut item = |ui: &mut Ui, near: Near, icon: &str, text: String| {
             let icon = if near == *now { icons::CHECK } else { icon };
             if widgets::menu_item(ui, icon, &text, None, true).clicked() {
