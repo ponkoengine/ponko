@@ -307,9 +307,12 @@ such tile in every map, and in a running game at once, as does what you paint
 A picture with diamonds or hexagons starts a map of that shape. The editor
 looks at the tiles, and at names such as `iso` or `hex`. If it guessed wrong,
 the menu above the layers has the **Shape** of the cells and their size;
-hexagons there stand on a corner or lie on a side. Brush, rectangle, line, fill and selection follow
-the shape, and **Z** turns a tile on hexagons by a sixth. Tiles higher than
-their cell are drawn from the back to the front.
+hexagons there stand on a corner or lie on a side. Brush, rectangle, line,
+fill and selection follow the shape, and **Z** turns a tile on hexagons by a
+sixth. Tiles higher than their cell are drawn from the back to the front.
+Terrains, below, are for squares and isometric maps.
+
+![Painting on hexagons](images/new-editor-hexagons.jpg)
 
 ### Ground whose borders come by themselves
 

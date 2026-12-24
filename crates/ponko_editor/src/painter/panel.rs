@@ -563,6 +563,8 @@ impl TilesPanel {
             return;
         };
         let ids = chosen_in(set, &stamp);
+        // Their borders are those of cells with four sides.
+        let grounds = !map.lay().hexagons();
         let part = sections::Part {
             key: "tiles.terrains",
             icon: icons::MOUNTAINS,
@@ -571,11 +573,11 @@ impl TilesPanel {
             reset: None,
             open: true,
         };
-        if sections::head(ui, &mut self.open, &part).open {
+        if grounds && sections::head(ui, &mut self.open, &part).open {
             ui.add_space(6.0);
             self.terrains.list(ui, editor, &list, set, &ids);
         }
-        if list.iter().any(|set| !terrain::of(set).is_empty()) {
+        if grounds && list.iter().any(|set| !terrain::of(set).is_empty()) {
             let rules = list.iter().map(|set| decor::rules(set).len()).sum::<usize>();
             let about = if rules == 0 { String::new() } else { rules.to_string() };
             let part = sections::Part {
@@ -607,7 +609,7 @@ impl TilesPanel {
             self.tools(ui, editor, target, set);
             self.picture(ui, editor, set, &stamp);
         }
-        if self.terrains.is_marking(set) {
+        if grounds && self.terrains.is_marking(set) {
             let part = sections::Part {
                 key: "tiles.terrain",
                 icon: icons::MOUNTAINS,

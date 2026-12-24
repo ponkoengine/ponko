@@ -894,9 +894,11 @@ pub fn note(view: &View, text: &str, good: bool) {
     let most = (view.rect.width() - 60.0).max(80.0);
     let font = theme::medium(size::BODY);
     let galley = view.painter().layout(text.to_string(), font, color, most);
-    let place = view.rect.center_top() + eframe::egui::vec2(0.0, 58.0);
+    // Under the buttons, which are in several rows in a narrow view.
+    let bars: Option<f32> = view.ui.data(|data| data.get_temp(crate::overlay::under_bars()));
+    let top = bars.map_or(0.0, |bars| bars + 6.0).max(view.rect.top() + 43.0);
     let rect = Align2::CENTER_TOP.anchor_size(
-        place - eframe::egui::vec2(0.0, 15.0),
+        eframe::egui::pos2(view.rect.center().x, top),
         galley.size() + eframe::egui::vec2(24.0, 12.0),
     );
     let line = Stroke::new(1.0, if good { t.accent } else { t.warn });
