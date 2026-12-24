@@ -1,13 +1,16 @@
 //! Menus and HUDs from files (Rust's `Ui::open`, `Ui::open_hud`,
 //! `Ui::add_file`, `Ui::close`, `Ui::set` and `Ui::find_in`), theme files and
-//! named styles (`Ui::load_theme`, `Ui::set_style`), and lists that the game
+//! named styles (`Ui::load_theme`, `Ui::set_style`), the sounds of menus
+//! (`Ui::set_sounds`), and lists that the game
 //! fills (`Ui::fill`, `Ui::action_row`).
 
 use std::ffi::c_char;
 
-use ponko::ui::UiVar;
+use ponko::ui::{UiSounds, UiVar};
 
+use crate::audio3d::{PonkoAudioBus, bus_from_c};
 use crate::ctx::{out, text};
+use crate::media::{PonkoSound, sound_from_c};
 use crate::types::{PonkoColor, PonkoTexture, texture_from_c};
 use crate::ui_retained::{existing, id_to_c, screen_mode, with_ui};
 use crate::{PonkoCtx, PonkoStatus, boundary, invalid};
@@ -353,6 +356,140 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_style(
         with_ui(ctx, target, |ui| {
             let node = existing(ui, node)?;
             ui.set_style(node, style);
+            Ok(())
+        })
+    })
+}
+
+/// The sounds of every menu, for `ponko_ctx_ui_set_sounds` (Rust `UiSounds`).
+/// Start from `ponko_ui_sounds_default()`. A null pointer is no sound; one is
+/// read during the call only.
+/// ```
+/// assert!(ponko_ffi::ponko_ui_sounds_default().confirm.is_null());
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PonkoUiSounds {
+    /// The focus moved, or the mouse came over something that can be used.
+    pub focus: *const PonkoSound,
+    /// Something was pressed, chosen or dropped.
+    pub confirm: *const PonkoSound,
+    /// A slider moved, or a value changed with the arrows; without, `focus`.
+    pub change: *const PonkoSound,
+    /// A screen, a window or a pop-up was closed; without, `confirm`.
+    pub back: *const PonkoSound,
+    /// Something that is disabled was pressed.
+    pub refused: *const PonkoSound,
+    /// The bus they play on.
+    pub bus: PonkoAudioBus,
+    /// 1 is as recorded.
+    pub volume: f32,
+    /// How far each one's pitch is off, up or down.
+    pub pitch: f32,
+    /// The least seconds between two of them.
+    pub gap: f32,
+}
+
+/// No sounds, on the bus of sound effects.
+/// ```
+/// assert_eq!(ponko_ffi::ponko_ui_sounds_default().volume, 1.0);
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_ui_sounds_default() -> PonkoUiSounds {
+    let none = std::ptr::null();
+    let s = UiSounds::default();
+    PonkoUiSounds {
+        focus: none,
+        confirm: none,
+        change: none,
+        back: none,
+        refused: none,
+        bus: PonkoAudioBus::default(),
+        volume: s.volume,
+        pitch: s.pitch,
+        gap: s.gap,
+    }
+}
+
+/// Gives every widget its sounds. The engine plays them for what the player
+/// does, with any device; what code does makes none (Rust `Ui::set_sounds`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_sounds(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, &ponko_ffi::ponko_ui_sounds_default()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `sounds` readable, and what it points to.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_sounds(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    sounds: *const PonkoUiSounds,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let s = sounds.as_ref().ok_or_else(|| invalid("sounds is null"))?;
+        let sound = |s: *const PonkoSound| s.as_ref().map(|s| sound_from_c(*s));
+        let sounds = UiSounds {
+            focus: sound(s.focus),
+            confirm: sound(s.confirm),
+            change: sound(s.change),
+            back: sound(s.back),
+            refused: sound(s.refused),
+            bus: bus_from_c(s.bus),
+            volume: s.volume,
+            pitch: s.pitch,
+            gap: s.gap,
+        };
+        with_ui(ctx, target, |ui| {
+            ui.set_sounds(sounds);
+            Ok(())
+        })
+    })
+}
+
+/// Gives a widget a sound of its own for when it is used; null takes it back,
+/// and `ponko_ctx_ui_set_silent` too (Rust `Ui::set_sound`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_sound(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, std::ptr::null()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `sound` null or readable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_sound(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    node: u64,
+    sound: *const PonkoSound,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let sound = sound.as_ref().map(|s| sound_from_c(*s));
+        with_ui(ctx, target, |ui| {
+            let node = existing(ui, node)?;
+            ui.set_sound(node, sound);
+            Ok(())
+        })
+    })
+}
+
+/// Whether a widget, and what is in it, makes no sound (Rust
+/// `Ui::set_silent`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_silent(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, true) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_silent(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    node: u64,
+    silent: bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        with_ui(ctx, target, |ui| {
+            let node = existing(ui, node)?;
+            ui.set_silent(node, silent);
             Ok(())
         })
     })

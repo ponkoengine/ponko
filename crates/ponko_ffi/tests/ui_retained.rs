@@ -1506,6 +1506,19 @@ unsafe fn a_theme_from_a_file_gives_a_button_its_style(ctx: Ctx) {
         let mut paint: PonkoUiPaint = std::mem::zeroed();
         assert_eq!(ponko_ctx_ui_paint(ctx, UI, delete, &mut paint), PONKO_OK);
         assert_eq!((paint.background.r, paint.background.g), (1.0, 0.0));
+        // And its sounds.
+        let mut click = PonkoSound { id: 0, seconds: 0.0 };
+        assert_eq!(
+            ponko_ctx_create_sound(ctx, 1000, [0.0f32; 20].as_ptr(), 20, &mut click),
+            PONKO_OK
+        );
+        let sounds = PonkoUiSounds {
+            confirm: &click,
+            ..ponko_ui_sounds_default()
+        };
+        assert_eq!(ponko_ctx_ui_set_sounds(ctx, UI, &sounds), PONKO_OK);
+        assert_eq!(ponko_ctx_ui_set_sound(ctx, UI, delete, &click), PONKO_OK);
+        assert_eq!(ponko_ctx_ui_set_silent(ctx, UI, delete, true), PONKO_OK);
         std::fs::remove_file(&menu_file).unwrap();
         std::fs::remove_file(&theme_file).unwrap();
     }

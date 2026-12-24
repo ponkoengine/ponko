@@ -32,6 +32,8 @@ pub struct Catalog {
     /// All that the game has, the engine's in it too.
     in_game: BTreeSet<String>,
     resources: BTreeMap<String, Component>,
+    /// The schemas of the engine's own kinds of files.
+    files: BTreeMap<String, Value>,
     /// The game's collision layers that touch no other.
     alone: BTreeSet<String>,
     /// Goes up with every change.
@@ -65,6 +67,11 @@ impl Catalog {
             self.alone = alone.map(|(name, _)| name.clone()).collect();
         }
         let of = |kind: &str| list[kind].as_array().cloned().unwrap_or_default();
+        for item in of("files") {
+            if let Some(format) = item["name"].as_str().filter(|_| !from_game) {
+                self.files.insert(format.to_string(), item["schema"].clone());
+            }
+        }
         let all = of("components").into_iter().map(|item| (item, true));
         for (item, is_component) in all.chain(of("resources").into_iter().map(|item| (item, false))) {
             let Some(name) = item["name"].as_str() else { continue };
@@ -128,6 +135,11 @@ impl Catalog {
         self.resources.get(name)
     }
 
+    /// The schema of files that say `"format": format`.
+    pub fn file(&self, format: &str) -> Option<&Value> {
+        self.files.get(format)
+    }
+
     pub fn get(&self, name: &str) -> Option<&Component> {
         self.list.get(name)
     }
@@ -174,6 +186,20 @@ impl Catalog {
     pub fn filled(&self, name: &str, value: &Value) -> Value {
         self.get(name).map_or_else(|| value.clone(), |c| c.filled(value))
     }
+}
+
+/// The schema of an optional value where there always is one, as a file's
+/// settings have it that count with their defaults: without the tick.
+pub fn always(schema: &Value) -> Value {
+    let Some(inner) = crate::fields::optional(schema) else {
+        return schema.clone();
+    };
+    let mut out = inner.clone();
+    let notes = schema.as_object().into_iter().flatten();
+    for (key, value) in notes.filter(|(key, _)| *key != "anyOf") {
+        out[key.as_str()] = value.clone();
+    }
+    out
 }
 
 /// `value`, and what it leaves out from `default`.
@@ -322,7 +348,7 @@ mod tests {
         let (some, all): (Vec<&str>, Vec<&str>) = names.partition(|name| ponko::reflect::feature_of(name).is_some());
         assert!(some.contains(&"Collider") && some.contains(&"Transform3D"));
         // What an engine without features has.
-        const EVERY: [&str; 29] = [
+        const EVERY: &[&str] = &[
             "Animation",
             "Attached",
             "Blackboard",

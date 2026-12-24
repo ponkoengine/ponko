@@ -430,3 +430,59 @@ fn a_game_takes_its_endpoint_even_when_it_fails() {
         ponko_game_free(game);
     }
 }
+
+/// Declares the prefab at `user` and spawns it for every player.
+unsafe extern "C" fn spawn_for_everyone(ctx: *mut PonkoCtx, user: *mut c_void) {
+    unsafe {
+        let path = user.cast_const().cast::<std::ffi::c_char>();
+        let mut unit = 0;
+        let world = ponko_ctx_world(ctx);
+        assert_eq!(
+            ponko_component_register(world, c"unit".as_ptr(), 8, 4, &mut unit),
+            PONKO_OK
+        );
+        assert_eq!(declare(ctx, unit, &fields()), PONKO_OK);
+        let at = PonkoVec2 { x: 3.0, y: 4.0 };
+        let mut e = 0;
+        assert_eq!(
+            ponko_ctx_spawn_replicated(ctx, path, at, null(), &mut e),
+            PONKO_INVALID_ARGUMENT,
+            "not declared yet"
+        );
+        assert_eq!(ponko_ctx_replication_prefab(ctx, path), PONKO_OK);
+        assert_eq!(
+            ponko_ctx_spawn_replicated(ctx, path, at, null(), null_mut()),
+            PONKO_INVALID_ARGUMENT
+        );
+        assert_eq!(ponko_ctx_spawn_replicated(ctx, path, at, null(), &mut e), PONKO_OK);
+        let mut alive = false;
+        assert_eq!(ponko_is_alive(world, e, &mut alive), PONKO_OK);
+        assert!(alive);
+    }
+}
+
+#[test]
+fn a_server_spawns_a_declared_prefab_for_everyone() {
+    let file = std::env::temp_dir().join(format!("ponko-ffi-replicated-{}.json", std::process::id()));
+    std::fs::write(
+        &file,
+        r#"{"format": "ponko-prefab", "version": 1, "components": {"Transform2D": {}}}"#,
+    )
+    .unwrap();
+    let path = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
+    let mut ends = [null_mut(); 2];
+    unsafe {
+        assert_eq!(ponko_net_messages_loopback(2, ends.as_mut_ptr()), PONKO_OK);
+        let game = ponko_game_new(c"server".as_ptr(), 1, 1);
+        assert_eq!(ponko_game_messages(game, ends[0]), PONKO_OK);
+        let user = path.as_ptr().cast_mut().cast::<c_void>();
+        let mut world = null_mut();
+        assert_eq!(
+            ponko_game_run_headless(game, 1, Some(spawn_for_everyone), user, &mut world),
+            PONKO_OK
+        );
+        ponko_world_free(world); // the run took the game
+        ponko_net_messages_free(ends[1]);
+    }
+    let _ = std::fs::remove_file(file);
+}

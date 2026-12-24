@@ -1144,6 +1144,27 @@ impl UiBuilder<'_> {
     pub fn primary(self) -> Self {
         self.style("primary")
     }
+    /// What it sounds like when it is used, instead of the sound that every
+    /// widget has ([`Ui::set_sounds`]). See [`Ui::set_sound`].
+    /// ```
+    /// # fn f(ui: &mut ponko::ui::Ui, root: ponko::ui::UiId, coins: ponko::audio::Sound) {
+    /// ui.button(root, "Buy").sound(coins);
+    /// # }
+    /// ```
+    pub fn sound(self, sound: crate::audio::Sound) -> Self {
+        self.ui.set_sound(self.id, Some(sound));
+        self
+    }
+    /// It, and what is in it, makes no sound ([`Ui::set_silent`]).
+    /// ```
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// ui.button(root, "Skip").silent();
+    /// ```
+    pub fn silent(self) -> Self {
+        self.ui.set_silent(self.id, true);
+        self
+    }
     /// The look of a named style, one of the theme file's
     /// ([`Ui::load_theme`]): "danger", "card". See [`Ui::set_style`].
     /// ```no_run

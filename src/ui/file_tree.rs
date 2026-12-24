@@ -16,9 +16,10 @@ use super::file_parts::fill_slot;
 use super::file_rows::Filled;
 use super::layout::{UiAlign, UiPin, UiSpread};
 use super::retained::*;
-use super::theme_file::{Base, NONE, Which, corners};
+use super::theme_file::{Asset, Base, Loaded, NONE, Which, corners};
 use super::{UiAxis, UiChartOptions, UiColorPickerOptions, UiColumn, UiLayout, UiLive, UiPaint, UiWindowOptions};
 use crate::assets::{SharedSources, Sources};
+use crate::audio::Audio;
 use crate::color::Color;
 use crate::error::Error;
 use crate::gfx::Graphics;
@@ -257,7 +258,7 @@ fn in_a_box(mut node: FileNode, row: bool, alone: bool) -> FileNode {
 struct Wanted {
     node: UiId,
     path: String,
-    font: bool,
+    kind: Asset,
 }
 
 #[derive(Default)]
@@ -982,14 +983,27 @@ impl Ui {
         let b = &self.files.open[at].built[index];
         let (id, kind) = (b.id, b.node.kind);
         let node = b.node.clone();
-        for (key, font) in [("texture", false), ("font", true)] {
+        // Without either, a sound that code gave it stays.
+        let sounds = |node: &FileNode| node.keys.contains_key("sound") || node.keys.contains_key("silent");
+        if sounds(&node) || before.is_some_and(sounds) {
+            self.set_silent(id, node.flag("silent").unwrap_or(false));
+        }
+        for (key, kind) in [
+            ("texture", Asset::Picture),
+            ("font", Asset::Font),
+            ("sound", Asset::Sound),
+        ] {
             let b = &self.files.open[at].built[index];
-            let there = if font { b.font.is_some() } else { b.texture.is_some() };
+            let there = match kind {
+                Asset::Picture => b.texture.is_some(),
+                Asset::Font => b.font.is_some(),
+                _ => node.flag("silent") == Some(true),
+            };
             if let Some(name) = node.text(key).filter(|name| !there && bound_name(name).is_none()) {
                 self.files.wanted.push(Wanted {
                     node: id,
                     path: file_beside(&self.files.open[at].path, name),
-                    font,
+                    kind,
                 });
             }
         }
@@ -1490,7 +1504,7 @@ impl Ui {
             self.files.wanted.push(Wanted {
                 node,
                 path,
-                font: false,
+                kind: Asset::Picture,
             });
         }
     }
@@ -1948,9 +1962,18 @@ impl Ui {
         done
     }
 
-    /// Gives a node the picture or font it waited for. `why` says what went
-    /// wrong, if something did.
-    fn file_loaded(&mut self, wanted: &Wanted, texture: Option<Texture>, font: Option<Font>, why: Option<Error>) {
+    /// Gives a node the file it waited for. `why` says what went wrong, if
+    /// something did.
+    fn file_loaded(&mut self, wanted: &Wanted, loaded: Loaded, why: Option<Error>) {
+        let (texture, font) = match loaded {
+            Loaded::Picture(texture) => (Some(texture), None),
+            Loaded::Font(font) => (None, Some(font)),
+            Loaded::Sound(sound) => {
+                self.set_sound(wanted.node, Some(sound));
+                (None, None)
+            }
+            Loaded::Nothing | Loaded::Bus(_) => (None, None),
+        };
         let place = self.files.open.iter().enumerate().find_map(|(at, file)| {
             let index = file.built.iter().position(|b| b.id == wanted.node)?;
             Some((at, index))
@@ -1985,47 +2008,51 @@ impl Ui {
     }
 }
 
-/// Loads the pictures and fonts that the open files of `ui` name. One that
-/// isn't there is shown as squares, and waited for.
-pub(crate) fn load_ui_files(gfx: &mut Graphics, ui: &mut Ui) {
+/// Loads the pictures, fonts and sounds that the open files of `ui` name. A
+/// picture that isn't there is shown as squares, and waited for.
+pub(crate) fn load_ui_files(gfx: &mut Graphics, audio: &mut Audio, ui: &mut Ui) {
     gfx.ui_files.lend(ui);
-    let mut load = |path: &str, font: bool, owner: Option<&str>| {
-        let (texture, font, why) = if font {
-            match gfx.try_load_font(path) {
+    let mut load = |path: &str, kind: Asset, owner: Option<&str>| {
+        let (loaded, why) = match kind {
+            Asset::Font => match gfx.try_load_font(path) {
                 Ok(font) => {
                     if gfx.font_fallbacks(font).is_empty() {
                         gfx.set_font_fallbacks(font, &[Font::DEFAULT]);
                     }
-                    (None, Some(font), None)
+                    (Loaded::Font(font), None)
                 }
-                Err(why) => (None, None, Some(why)),
-            }
-        } else {
-            match gfx.try_load_texture(path) {
-                Ok(texture) => (Some(texture), None, None),
-                Err(why) => (Some(gfx.squares(crate::material_load::COLOR)), None, Some(why)),
-            }
+                Err(why) => (Loaded::Nothing, Some(why)),
+            },
+            Asset::Picture => match gfx.try_load_texture(path) {
+                Ok(texture) => (Loaded::Picture(texture), None),
+                Err(why) => (Loaded::Picture(gfx.squares(crate::material_load::COLOR)), Some(why)),
+            },
+            Asset::Sound => match audio.try_load_sound(path) {
+                Ok(sound) => (Loaded::Sound(sound), None),
+                Err(why) => (Loaded::Nothing, Some(why)),
+            },
+            Asset::Bus => (Loaded::Bus(audio.bus(path)), None),
         };
         if why.is_some()
             && let (Some(file), Some(place)) = (owner, gfx.place_of(path))
         {
             gfx.watcher.watch(file, place, crate::hot_reload::Asset::UiFile);
         }
-        (texture, font, why)
+        (loaded, why)
     };
     let styles = std::mem::take(&mut ui.styles.wanted);
-    for (path, font) in &styles {
+    for (path, kind) in &styles {
         let owner = ui.theme_naming(path);
-        let (texture, font, why) = load(path, *font, owner.as_deref());
-        ui.style_file_loaded(path, texture, font, why.map(|w| w.to_string()));
+        let (loaded, why) = load(path, *kind, owner.as_deref());
+        ui.style_file_loaded(path, loaded, why.map(|w| w.to_string()));
     }
     if !styles.is_empty() {
         ui.restyle(None);
     }
     for wanted in std::mem::take(&mut ui.files.wanted) {
         let owner = ui.file_of(&wanted).map(str::to_string);
-        let (texture, font, why) = load(&wanted.path, wanted.font, owner.as_deref());
-        ui.file_loaded(&wanted, texture, font, why);
+        let (loaded, why) = load(&wanted.path, wanted.kind, owner.as_deref());
+        ui.file_loaded(&wanted, loaded, why);
     }
 }
 

@@ -154,6 +154,8 @@ pub(super) enum Takes {
     Colors,
     /// The styles of a theme.
     Styles,
+    /// The sounds of a theme.
+    Sounds,
 }
 
 pub(super) struct Key {
@@ -246,6 +248,8 @@ pub(super) const NODE_KEYS: &[Key] = {
         "style" Text, false, drawn,
             "The look it has, by its name in the theme file. `primary` is the one button a screen is about, and is always there.";
         "action" Text, false, acts, "The word code asks for when the player used it.";
+        "sound" File("sound"), false, acts, "What is heard when it is used, instead of the sound that the theme has for all.";
+        "silent" Flag, false, drawn, "Whether it, and what is in it, makes no sound.";
         "closes_screen" Flag, false, |k| k == Kind::Button, "Pressing it closes the screen, as Escape does.";
         "shown" Flag, true, placed, "Whether it is there. One that isn't takes no room.";
         "enabled" Flag, true, acts, "Whether it can be used.";
@@ -454,6 +458,7 @@ impl Takes {
                 "an object of nodes, { \"icon\": { \"color\": \"accent\" } }",
             ),
             Takes::Colors => (value.is_object(), "an object, { \"danger\": \"#c0392b\" }"),
+            Takes::Sounds => (value.is_object(), "an object, { \"confirm\": \"ui/click.ogg\" }"),
             Takes::Styles => (
                 value.is_object(),
                 "an object, { \"danger\": { \"background\": \"#c0392b\" } }",
@@ -488,7 +493,7 @@ impl Takes {
             Takes::Children => ValueSchema::array(ValueSchema::Opaque),
             Takes::Set | Takes::Changes => ValueSchema::map(ValueSchema::Opaque),
             Takes::Colors => ValueSchema::map(Takes::Color.schema()),
-            Takes::Styles => ValueSchema::map(ValueSchema::Opaque),
+            Takes::Styles | Takes::Sounds => ValueSchema::map(ValueSchema::Opaque),
         }
     }
 }

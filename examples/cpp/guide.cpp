@@ -4131,6 +4131,15 @@ static void build_shop(ponko::ctx& ctx) {
     if (auto button = tree.find_in(pause, "continue")) tree.set_focus(*button);
     // ANCHOR_END: ui_files
 
+    // ANCHOR: ui_sounds
+    tree.set_sounds({
+        .focus = ctx.load_sound("coin_dash/sounds/select.ogg"),
+        .confirm = ctx.load_sound("coin_dash/sounds/pickup.ogg"),
+        .bus = ctx.audio_bus("ui"),
+    });
+    tree.set_silent(buy);
+    // ANCHOR_END: ui_sounds
+
     // ANCHOR: ui_fill
     struct item { std::string title; int price; };
     std::vector<item> stock{{"Rope", 7}, {"Lantern", 14}};

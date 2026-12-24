@@ -1097,6 +1097,7 @@ enum PonkoDeviceKind
  {
   PONKO_DEVICE_KEYBOARD_MOUSE = 0,
   PONKO_DEVICE_GAMEPAD = 1,
+  PONKO_DEVICE_KEYBOARD_HALF = 2,
 };
 #ifndef __cplusplus
 typedef uint32_t PonkoDeviceKind;
@@ -2196,6 +2197,14 @@ typedef struct PonkoGlyph {
   uint32_t family;
   uint32_t code;
 } PonkoGlyph;
+
+typedef struct PonkoPlayerAction {
+  struct PonkoVec2 axis2;
+  float axis;
+  bool down;
+  bool pressed;
+  bool released;
+} PonkoPlayerAction;
 
 typedef struct PonkoRect {
   struct PonkoVec2 min;
@@ -3875,6 +3884,18 @@ typedef struct PonkoUiDrawn {
   float scale;
   struct PonkoColor fill;
 } PonkoUiDrawn;
+
+typedef struct PonkoUiSounds {
+  const struct PonkoSound *focus;
+  const struct PonkoSound *confirm;
+  const struct PonkoSound *change;
+  const struct PonkoSound *back;
+  const struct PonkoSound *refused;
+  struct PonkoAudioBus bus;
+  float volume;
+  float pitch;
+  float gap;
+} PonkoUiSounds;
 
 typedef struct PonkoUiCell {
   uint32_t kind;
@@ -6540,6 +6561,18 @@ enum PonkoStatus ponko_ctx_action_glyphs(struct PonkoCtx *ctx,
                                          size_t capacity,
                                          size_t *out_count);
 
+enum PonkoStatus ponko_ctx_player_action(struct PonkoCtx *ctx,
+                                         uint32_t player,
+                                         const char *name,
+                                         struct PonkoPlayerAction *value);
+
+enum PonkoStatus ponko_ctx_player_action_glyphs(struct PonkoCtx *ctx,
+                                                uint32_t player,
+                                                const char *name,
+                                                struct PonkoGlyph *out_glyphs,
+                                                size_t capacity,
+                                                size_t *out_count);
+
 enum PonkoStatus ponko_glyph_label(struct PonkoGlyph glyph,
                                    char *buffer,
                                    size_t capacity,
@@ -9006,6 +9039,7 @@ enum PonkoStatus ponko_input_scenario_mouse_motion(struct PonkoInputScenario *sc
 enum PonkoStatus ponko_input_scenario_expect_action(struct PonkoInputScenario *scenario,
                                                     uint64_t tick,
                                                     const char *name,
+                                                    uint32_t player,
                                                     int32_t pressed,
                                                     int32_t down,
                                                     int32_t released);
@@ -10491,6 +10525,11 @@ enum PonkoStatus ponko_ctx_ui_set_screen_transition(struct PonkoCtx *ctx,
                                                     const struct PonkoUiScreenTransition *enter,
                                                     const struct PonkoUiScreenTransition *exit);
 
+enum PonkoStatus ponko_ctx_ui_set_screen_player(struct PonkoCtx *ctx,
+                                                uint64_t target,
+                                                uint64_t root,
+                                                uint32_t player);
+
 enum PonkoStatus ponko_ctx_ui_screen_transition(struct PonkoCtx *ctx,
                                                 uint64_t target,
                                                 uint64_t root,
@@ -10580,6 +10619,22 @@ enum PonkoStatus ponko_ctx_ui_set_style(struct PonkoCtx *ctx,
                                         uint64_t target,
                                         uint64_t node,
                                         const char *style);
+
+struct PonkoUiSounds ponko_ui_sounds_default(void);
+
+enum PonkoStatus ponko_ctx_ui_set_sounds(struct PonkoCtx *ctx,
+                                         uint64_t target,
+                                         const struct PonkoUiSounds *sounds);
+
+enum PonkoStatus ponko_ctx_ui_set_sound(struct PonkoCtx *ctx,
+                                        uint64_t target,
+                                        uint64_t node,
+                                        const struct PonkoSound *sound);
+
+enum PonkoStatus ponko_ctx_ui_set_silent(struct PonkoCtx *ctx,
+                                         uint64_t target,
+                                         uint64_t node,
+                                         bool silent);
 
 enum PonkoStatus ponko_ctx_ui_fill(struct PonkoCtx *ctx,
                                    uint64_t target,
@@ -11265,6 +11320,13 @@ enum PonkoStatus ponko_ctx_set_action(struct PonkoCtx *ctx,
                                       uint32_t kind,
                                       const struct PonkoActionBinding *bindings,
                                       size_t count);
+
+enum PonkoStatus ponko_ctx_set_player_action(struct PonkoCtx *ctx,
+                                             uint32_t player,
+                                             const char *name,
+                                             uint32_t kind,
+                                             const struct PonkoActionBinding *bindings,
+                                             size_t count);
 
 enum PonkoStatus ponko_ctx_play_sound_at_keyed(struct PonkoCtx *ctx,
                                                struct PonkoSound sound,

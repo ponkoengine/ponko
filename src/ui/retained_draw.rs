@@ -1,5 +1,6 @@
 use super::retained::*;
-use crate::input::{GamepadButton, GamepadStick, MouseButton};
+use crate::actions::ButtonBinding;
+use crate::input::{Gamepad, GamepadButton, GamepadStick, InputDevice, KeyboardHalf, MouseButton};
 use crate::render::batch::{SpriteInstance, uv_region};
 use crate::{camera::Rect, color::Color, ctx::Ctx, gfx::TextPart, input::Key, text::TextAlign, text::TextParams};
 use glam::Vec2;
@@ -89,6 +90,9 @@ impl Ctx {
         self.ui.touch_screen = self.input.touch_device();
         self.ui.frame_with_text(self.window_size(), &input, &mut self.gfx.text);
         self.input.take_used(self.ui.used());
+        if let Some(sound) = self.ui.sounds.now.take() {
+            sound.play(&mut self.audio);
+        }
         if self.console.enabled() {
             let mut submitted = false;
             self.ui.events.rewrite(|event| {
@@ -132,7 +136,7 @@ impl Ctx {
     /// tables name are loaded first, falling back to the built-in font.
     /// What open UI files name is loaded, too.
     pub(crate) fn localize_ui(&mut self) {
-        super::load_ui_files(&mut self.gfx, &mut self.ui);
+        super::load_ui_files(&mut self.gfx, &mut self.audio, &mut self.ui);
         let Some(strings) = self.world.get_resource_mut::<crate::locale::Strings>() else {
             return;
         };
@@ -181,18 +185,41 @@ impl Ctx {
     /// This frame's input for `ui`, as the window's mouse, keyboard and
     /// gamepads give it; `text` (emptied) receives the typed text.
     pub(super) fn retained_input(&self, ui: &crate::ui::Ui, mut text: String) -> crate::ui::UiInput {
+        // A screen for one player listens to their device.
+        let player = ui.top_screen().and_then(|root| ui.screen_player(root));
+        let device = player.and_then(|p| self.input.player_device(p));
+        let typing = !matches!(device, Some(InputDevice::Gamepad(_)));
         text.clear();
-        text.push_str(self.input.typed_text());
-        let pressed = |key| self.input.key_pressed(key);
-        let pads = self.input.gamepads();
-        let pad = |b| pads.iter().any(|&p| self.input.gamepad_pressed(p, b));
+        if typing {
+            text.push_str(self.input.typed_text());
+        }
+        let has = |key| match device {
+            None | Some(InputDevice::KeyboardMouse) => true,
+            Some(InputDevice::KeyboardHalf(half)) => half.has(key) || key == Key::Escape,
+            Some(InputDevice::Gamepad(_)) => false,
+        };
+        let left = device == Some(InputDevice::KeyboardHalf(KeyboardHalf::Left));
+        // The left half's players walk through a menu as they walk.
+        let own = |key| match key {
+            Key::Up if left => Key::W,
+            Key::Down if left => Key::S,
+            Key::Left if left => Key::A,
+            Key::Right if left => Key::D,
+            key => key,
+        };
+        let pressed = |key| has(own(key)) && self.input.key_pressed(own(key));
+        let pads = || {
+            let mine = |p: &&Gamepad| device.is_none_or(|d| d == InputDevice::Gamepad(**p));
+            self.input.gamepads().iter().filter(mine)
+        };
+        let pad = |b| pads().any(|&p| self.input.gamepad_pressed(p, b));
         // A tap within one frame counts as held in it.
-        let key_held = |key| self.input.key_down(key) || pressed(key);
-        let pad_held = |b| pads.iter().any(|&p| self.input.gamepad_down(p, b)) || pad(b);
+        let key_held = |key| has(own(key)) && self.input.key_down(own(key)) || pressed(key);
+        let pad_held = |b| pads().any(|&p| self.input.gamepad_down(p, b)) || pad(b);
         let axis = |back: bool, on: bool| f32::from(i8::from(on) - i8::from(back));
         // The stick pushed furthest, of all pads.
         let stick = |which| {
-            pads.iter()
+            pads()
                 .map(|&p| self.input.gamepad_stick(p, which))
                 .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
                 .unwrap_or_default()
@@ -205,7 +232,11 @@ impl Ctx {
             || self.input.key_down(Key::LeftSuper)
             || self.input.key_down(Key::RightSuper);
         // The mouse's left button, or the first finger when one was used last.
-        let (pointer, pointer_pressed, held, released) = self.input.ui_pointer();
+        // Not the mouse of someone else.
+        let (pointer, pointer_pressed, held, released) = match self.input.player_of(InputDevice::KeyboardMouse) {
+            Some(other) if device.is_some() && Some(other) != player => (Vec2::NAN, false, false, false),
+            _ => self.input.ui_pointer(),
+        };
         crate::ui::UiInput {
             pointer,
             pressed: pointer_pressed,
@@ -240,7 +271,16 @@ impl Ctx {
             // Only a listening key-binding field reads it.
             captured: ui
                 .capturing()
-                .then(|| self.input.pressed_this_frame().find_map(|p| p.button().cloned()))
+                .then(|| {
+                    let mut buttons = self.input.pressed_this_frame().filter_map(|p| p.button().cloned());
+                    buttons.find(|b| match (device, b) {
+                        (Some(InputDevice::Gamepad(pad)), ButtonBinding::Gamepad { pad: from, .. }) => {
+                            *from == pad.into()
+                        }
+                        (Some(device), b) => device.gamepad().is_none() && !matches!(b, ButtonBinding::Gamepad { .. }),
+                        (None, _) => true,
+                    })
+                })
                 .flatten(),
             keys_held: crate::ui::UiHeldInput::default()
                 .with_direction(Vec2::new(

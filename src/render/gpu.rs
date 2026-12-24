@@ -2666,7 +2666,7 @@ impl Renderer {
             three.window_render_scale_cap = self.window_render_scale_cap;
             three.set_frame_generation(generating);
             three.set_hdr_headroom(self.hdr.tonemap_headroom());
-            three.set_background(clear.to_linear_wgpu());
+            three.set_background(crate::color::linear_wgpu(clear));
             let input = super::gpu3d::Prepare3D { scene, lut, size };
             three.prepare(&self.device, &self.queue, &input);
         }
@@ -4717,7 +4717,13 @@ impl Renderer {
     ) -> Option<Color> {
         #[cfg(feature = "3d")]
         if let Some(three) = self.three.as_ref().filter(|t| t.has_draws()) {
-            buffers.extend(three.draw(&self.device, view, clear.to_linear_wgpu(), &self.textures, timer));
+            buffers.extend(three.draw(
+                &self.device,
+                view,
+                crate::color::linear_wgpu(clear),
+                &self.textures,
+                timer,
+            ));
             return None;
         }
         let _ = (buffers, view, timer);
@@ -4853,7 +4859,9 @@ impl Renderer {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: clear.map_or(wgpu::LoadOp::Load, |c| wgpu::LoadOp::Clear(c.to_linear_wgpu())),
+                    load: clear.map_or(wgpu::LoadOp::Load, |c| {
+                        wgpu::LoadOp::Clear(crate::color::linear_wgpu(c))
+                    }),
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -4986,7 +4994,9 @@ impl Renderer {
                         depth_slice: None,
                         resolve_target: None,
                         ops: wgpu::Operations {
-                            load: clear.map_or(wgpu::LoadOp::Load, |c| wgpu::LoadOp::Clear(c.to_linear_wgpu())),
+                            load: clear.map_or(wgpu::LoadOp::Load, |c| {
+                                wgpu::LoadOp::Clear(crate::color::linear_wgpu(c))
+                            }),
                             store: wgpu::StoreOp::Store,
                         },
                     })],

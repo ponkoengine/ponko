@@ -112,6 +112,18 @@ impl fmt::Display for AnimationGraphError {
 
 impl std::error::Error for AnimationGraphError {}
 
+/// Only an unknown state is [`NotFound`](crate::error::ErrorKind::NotFound).
+impl From<AnimationGraphError> for crate::error::Error {
+    fn from(e: AnimationGraphError) -> Self {
+        use AnimationGraphError as A;
+        let kind = match e {
+            A::UnknownState(_) => crate::error::ErrorKind::NotFound,
+            _ => crate::error::ErrorKind::Invalid,
+        };
+        Self::new(kind, e.to_string())
+    }
+}
+
 /// Parameter defaults; a [`ParamId`] (the position in the graph's list)
 /// identifies each.
 /// ```
