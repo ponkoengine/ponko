@@ -16,7 +16,8 @@ use crate::panels::{self, hierarchy};
 use crate::theme::{self, size, space, theme};
 use crate::view::{Camera, Kind};
 use crate::{
-    blocks, effects, entities, icons, keys, level_view, overrides, painter, settings, stage, texts, tools, widgets,
+    blocks, effects, entities, icons, keys, land, level_view, overrides, painter, settings, stage, texts, tools,
+    widgets,
 };
 
 /// What floats over the view: a press on it, on a button or between two,
@@ -568,7 +569,7 @@ fn questions(ui: &mut Ui, editor: &mut Editor, level: &mut Level, free: Rect) {
         {
             editor.toast(Weight::Error, format!("Can't restore it: {error}"));
         }
-    } else if level.doc.is_empty() && editor.tool != blocks::BLOCKS {
+    } else if level.doc.is_empty() && ![blocks::BLOCKS, land::TERRAIN].contains(&editor.tool) {
         let at = free.center();
         let title = theme::medium(size::TITLE);
         ui.painter()
@@ -628,6 +629,9 @@ fn status(ui: &Ui, editor: &Editor, level: &Level, response: &Response, rect: Re
     }
     if let Some(cell) = blocks::with(|b| b.over).filter(|_| editor.tool == blocks::BLOCKS) {
         left.push(format!("cell {}, {}, {}", cell.x, cell.y, cell.z));
+    }
+    if let Some(height) = land::with(|land| land.over).filter(|_| editor.tool == land::TERRAIN) {
+        left.push(format!("height {height:.1} m"));
     }
     let step = stage::grid_step(camera, &editor.workspace.options);
     let right = match camera.kind {

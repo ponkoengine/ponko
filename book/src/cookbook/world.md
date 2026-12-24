@@ -112,6 +112,27 @@ An `Attached` entity follows its parent at an offset and goes when the parent go
 </div>
 </div>
 
+## A map that fills in
+
+The land is black until the hero has been near it, and stays visible from then on. A [minimap](../viewports.md#a-minimap-with-icons) shows the same, and the known places are in the save. For walls that hide things and enemies in the dark, see [Fog of war](../fog.md).
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../../tests/cookbook_world.rs:unknown_land}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../../examples/cpp/cookbook.cpp:unknown_land}}
+```
+
+</div>
+</div>
+
 ## Draw what the AI is thinking
 
 Circles, arrows and text over the world, for you and not for the player. Shapes last until the system runs again, and only show in debug builds.

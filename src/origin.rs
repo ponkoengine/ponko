@@ -29,6 +29,7 @@
 //!   draws between (moved, not made again: contacts, velocities and sleep
 //!   carry on);
 //! - sounds playing at a fixed place;
+//! - a [`FogOfWar`](crate::fog::FogOfWar) over the ground;
 //! - with the `navmesh` feature, the `d3::NavMesh` resource (its queries
 //!   and obstacles turn positions by the shift, with nothing baked again),
 //!   every `d3::NavAgent`'s destination and path, and every
@@ -278,9 +279,14 @@ pub fn shift(ctx: &mut Ctx, delta: Vec3) {
     #[cfg(feature = "physics3d")]
     {
         ctx.physics3d.shift_origin(delta);
+        ctx.roofs.clear(); // looked for again from the new origin
+        ctx.scene3d.roofs.clear();
     }
     crate::hierarchy::shift_drawn(&mut ctx.world, delta);
     crate::smooth::shift_origin(&mut ctx.world, delta);
+    if let Some(fog) = ctx.world.get_resource_mut::<crate::fog::FogOfWar>() {
+        fog.shift_origin(delta);
+    }
     #[cfg(feature = "navmesh")]
     {
         if let Some(nav) = ctx.world.get_resource_mut::<crate::d3::NavMesh>() {

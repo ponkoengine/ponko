@@ -751,6 +751,13 @@ fn the_picture_a_theme_has_for_panels_is_not_drawn_over_the_whole_game() {
     bare.layout(UiLayout::fixed(40.0, 20.0));
     ctx.ui.frame(vec2(400.0, 200.0), &UiInput::default());
     assert_eq!(picture_tints(&mut ctx, 43), [[0; 4]; 0], "a background was given to it");
+    ctx.ui.tabs(hud).layout(UiLayout::fixed(40.0, 20.0));
+    ctx.ui.frame(vec2(400.0, 200.0), &UiInput::default());
+    assert_eq!(
+        picture_tints(&mut ctx, 43),
+        [[0; 4]; 0],
+        "the bar of tabs is see-through"
+    );
     ctx.ui.panel(hud).layout(UiLayout::fixed(40.0, 20.0));
     ctx.ui.frame(vec2(400.0, 200.0), &UiInput::default());
     assert_eq!(picture_tints(&mut ctx, 43), [Color::WHITE.to_rgba8()]);

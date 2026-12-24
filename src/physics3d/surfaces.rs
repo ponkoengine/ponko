@@ -19,7 +19,7 @@ pub(crate) enum Surfaces {
     Painted(Arc<Painted>),
 }
 
-/// The layer that shows most in each pixel of a terrain's weight images.
+/// The layer that shows most at each point of a terrain's weights.
 pub(crate) struct Painted {
     layers: Vec<SurfaceId>,
     side: u32,
@@ -36,23 +36,12 @@ impl Surfaces {
         Self::Triangles(parts.into())
     }
 
-    /// The `layers` of a terrain whose `weights` (RGBA images of `side` ×
-    /// `side`, four layers each) say how much of each shows where.
-    pub(crate) fn painted(layers: Vec<SurfaceId>, side: u32, weights: &[Vec<u8>]) -> Self {
-        let pixels = (side * side) as usize;
-        let count = layers.len().min(weights.len() * 4);
-        if count == 0 || pixels == 0 {
-            // A terrain of one layer needs no weights.
+    /// The `layers` of a terrain, and which of them is the `strongest` at
+    /// each of `side` × `side` points from edge to edge.
+    pub(crate) fn painted(layers: Vec<SurfaceId>, side: u32, strongest: Vec<u8>) -> Self {
+        if layers.len() < 2 || side < 2 || strongest.len() != (side * side) as usize {
             return layers.first().map_or(Self::Unknown, |&all| Self::triangles([(0, all)]));
         }
-        let weight = |layer: usize, pixel: usize| weights[layer / 4].get(pixel * 4 + layer % 4).copied().unwrap_or(0);
-        let strongest = (0..pixels)
-            .map(|pixel| {
-                // The first of two that are as strong.
-                let most = (0..count).rev().max_by_key(|&layer| weight(layer, pixel));
-                most.unwrap_or(0) as u8
-            })
-            .collect();
         Self::Painted(Arc::new(Painted {
             layers,
             side,
@@ -74,7 +63,8 @@ impl Surfaces {
                 let Some(place) = place() else {
                     return SurfaceId::default();
                 };
-                let pixel = |along: f32| ((along * paint.side as f32) as u32).min(paint.side - 1);
+                let last = paint.side - 1;
+                let pixel = |along: f32| ((along * last as f32).round() as u32).min(last);
                 let at = pixel(place.z) * paint.side + pixel(place.x);
                 let layer = paint.strongest[at as usize];
                 paint.layers.get(usize::from(layer)).copied().unwrap_or_default()

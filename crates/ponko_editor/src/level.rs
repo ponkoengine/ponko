@@ -284,7 +284,7 @@ impl Level {
         file.strip_suffix(".json").unwrap_or(file)
     }
 
-    /// Looks for unsaved work of earlier runs on the tile maps in it. With
+    /// Looks for unsaved work of earlier runs on the tile maps and terrains in it. With
     /// none on the level, whose file has `text`, it is offered by itself.
     fn look_for_maps(&mut self, text: &str) {
         let depth = Path::new(&self.name).components().count();
@@ -292,7 +292,8 @@ impl Level {
             return;
         };
         let name = |&id: &Id| {
-            let file = self.doc.component(id, "TileMapFile")?;
+            let of = |name| self.doc.component(id, name);
+            let file = of("TileMapFile").or_else(|| of("TerrainFile"))?;
             file["path"].as_str().map(|path| assets.join(path))
         };
         let mut files: Vec<PathBuf> = self.doc.ids().iter().filter_map(name).collect();

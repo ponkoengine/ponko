@@ -52,6 +52,9 @@ struct SourceJson {
     /// How much of the bus's reverb it gets.
     #[field(range = 0.0..=1.0)]
     reverb: f32,
+    /// How much walls and shut doors muffle it: 1 as they do, 0 never.
+    #[field(range = 0.0..=1.0)]
+    walls: f32,
     /// The higher one stays when too many sounds play at once.
     priority: u8,
 }
@@ -74,6 +77,7 @@ impl SourceJson {
             far: source.far,
             low_pass_hz: source.effects.low_pass_hz,
             reverb: source.effects.reverb,
+            walls: source.walls,
             priority: source.priority,
         }
     }
@@ -123,6 +127,7 @@ fn source_from_json(world: &World, value: Value) -> Result<AudioSource, String> 
         .with_looping(json.looping);
     source.random_start = json.random_start;
     source.priority = json.priority;
+    source.walls = json.walls;
     source.effects = AudioEffects {
         low_pass_hz: json.low_pass_hz,
         reverb: json.reverb,

@@ -230,6 +230,10 @@ impl Ctx {
     /// loaded; what `missing` says if that fails. Gives the files it needs in
     /// turn, which only a loading screen loads ahead.
     pub(crate) fn load_need(&mut self, need: &Need, json: &Value, missing: Missing) -> Result<Vec<Found>, Error> {
+        crate::assets::named::by_data(|| self.load_need_of(need, json, missing))
+    }
+
+    fn load_need_of(&mut self, need: &Need, json: &Value, missing: Missing) -> Result<Vec<Found>, Error> {
         let mut found = Vec::new();
         match need {
             Need::Named(kind, name) => self.load_named(*kind, name, json, missing)?,

@@ -52,6 +52,7 @@ const NO_FILTER: QueryFilter = QueryFilter {
     exclude: Excluded::NONE,
     layers: SeenLayers::ALL,
     sensors: false,
+    shots: false,
 };
 const Q: Quat = Quat::IDENTITY;
 
@@ -122,6 +123,7 @@ fn cast_ray_all_lists_every_hit_nearest_first() {
                 normal: Vec3::ZERO,
                 distance: -1.0,
                 triangle: None,
+                zone: None,
             }];
             p.cast_ray_all(Vec3::ZERO, Vec3::X, 100.0, NO_FILTER, &mut hits);
             hits

@@ -46,6 +46,8 @@ pub struct SkeletonPose {
     morphs: OnceLock<MorphPose>,
     /// How to work out whichever of the two isn't there yet.
     ops: Vec<Op>,
+    /// Somebody changed the joints since: `ops` don't tell the pose any more.
+    by_hand: bool,
     /// The buffers of the last pose, for the next.
     spare: Mutex<(Vec<Transform3D>, MorphPose)>,
     /// How far from the entity its meshes can reach, whatever the clips do.
@@ -62,6 +64,7 @@ impl SkeletonPose {
             joints,
             morphs: OnceLock::from(MorphPose::default()),
             ops: Vec::new(),
+            by_hand: false,
             spare: Mutex::default(),
             reaches: Vec::new(),
         }
@@ -75,6 +78,7 @@ impl SkeletonPose {
             self.reaches.clear();
         }
         self.ops.clear();
+        self.by_hand = false;
         let spare = self.spare.get_mut().unwrap_or_else(PoisonError::into_inner);
         if let Some(now) = self.now.take() {
             spare.0 = now;
@@ -83,6 +87,19 @@ impl SkeletonPose {
             spare.1 = morphs;
         }
         &mut self.ops
+    }
+
+    pub(super) fn shared_joints(&self) -> &Joints {
+        &self.joints
+    }
+
+    pub(super) fn ops(&self) -> &[Op] {
+        &self.ops
+    }
+
+    /// The joints, if somebody wrote to them.
+    pub(super) fn by_hand(&self) -> Option<&[Transform3D]> {
+        self.by_hand.then(|| self.joints().as_slice())
     }
 
     /// Whether the joints still have to be worked out.
@@ -181,6 +198,7 @@ impl Deref for SkeletonPose {
 impl DerefMut for SkeletonPose {
     fn deref_mut(&mut self) -> &mut Vec<Transform3D> {
         self.joints();
+        self.by_hand = true;
         self.now.get_mut().expect("worked out just above")
     }
 }
@@ -191,6 +209,7 @@ impl Clone for SkeletonPose {
             now: self.now.clone(),
             morphs: self.morphs.clone(),
             ops: self.ops.clone(),
+            by_hand: self.by_hand,
             spare: Mutex::default(),
             reaches: self.reaches.clone(),
         }
@@ -378,7 +397,7 @@ impl Playing {
     }
 }
 
-fn evaluate(ops: &[Op], joints: &Joints, want: Want, read: impl FnOnce(&Sampled)) {
+pub(super) fn evaluate(ops: &[Op], joints: &Joints, want: Want, read: impl FnOnce(&Sampled)) {
     thread_local!(static STACK: RefCell<Vec<Sampled>> = const { RefCell::new(Vec::new()) });
     let mut stack = STACK.take();
     let mut top = 0; // the first free place
@@ -478,7 +497,7 @@ struct Reach {
 
 /// A number for the clips that play and how they lie on each other; `None`
 /// when a pose from outside takes part.
-fn plays(ops: &[Op]) -> Option<u64> {
+pub(super) fn plays(ops: &[Op]) -> Option<u64> {
     let mut hash = super::clip::reloads() ^ 0xcbf2_9ce4_8422_2325;
     let mut add = |v: u64| hash = (hash ^ v).wrapping_mul(0x0100_0000_01b3).rotate_left(23);
     for op in ops {
@@ -496,10 +515,10 @@ fn plays(ops: &[Op]) -> Option<u64> {
     Some(hash)
 }
 
-/// The most each joint can be moved from its parent and scaled, then what
-/// that means for the corners of `skin`'s mesh: straight limbs, in whatever
-/// direction.
-fn furthest(ops: &[Op], joints: &Joints, skin: &MeshSkin) -> (f32, f32) {
+/// How far each joint can get from the entity while `ops` play, and how much
+/// it can be scaled: straight limbs, in whatever direction. Empty if nothing
+/// plays.
+pub(super) fn far(ops: &[Op], joints: &Joints) -> Vec<(f32, f32)> {
     let mut stack: Vec<Vec<(f32, f32)>> = Vec::new();
     for op in ops {
         match op {
@@ -525,6 +544,13 @@ fn furthest(ops: &[Op], joints: &Joints, skin: &MeshSkin) -> (f32, f32) {
             far[j] = (away + scale * far[j].0, scale * far[j].1);
         }
     }
+    far
+}
+
+/// How far the corners of `skin`'s mesh can get from the entity while `ops`
+/// play, and how much they can be stretched.
+fn furthest(ops: &[Op], joints: &Joints, skin: &MeshSkin) -> (f32, f32) {
+    let far = far(ops, joints);
     let same = Arc::ptr_eq(&skin.joints, joints);
     let (mut most, mut stretch) = (0.0f32, 1.0f32);
     for (slot, &own) in skin.slots.iter().enumerate() {

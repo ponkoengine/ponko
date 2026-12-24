@@ -6,8 +6,7 @@
 > recorded runs on Linux, macOS and Windows.
 
 The editor is a program of its own that opens, edits and plays 2D and 3D
-levels. It is still being built: terrain is made as files or in
-code for now.
+levels. It is still being built.
 
 ```sh
 ponko editor                 # the start page: new projects and recent ones
@@ -423,6 +422,37 @@ Put in a **Character** and press **Play** to walk through:
 [Block maps](blocks.md#walking-through-it) has the few lines of code for that.
 Later choose a model file of your own above the blocks: its objects take the
 places of the grey blocks with the same names, and the level stays as it is.
+
+## Terrain
+
+Hills, coasts and valleys are shaped with brushes: in a 3D level press `T`, or
+select a terrain and press `Tab`. In a level without ground the panel
+**Terrain** makes one. The ring lies on the ground and shows how far the brush
+reaches; from the inner ring on it fades out.
+
+| | |
+|---|---|
+| `1` | Raise. The longer you hold, the higher it gets; with `Shift` lower |
+| `2` | Flatten, to the height where you begin, or one you type |
+| `3` | Smooth |
+| `4` | Ramp: drag from one end to the other, or click both. The wheel sets how wide it is |
+| `5` | Paint the chosen layer; with `Shift` take paint away |
+| `⌘` (`Ctrl`) | Smooths, with any of them |
+| `[` `]` | The size; with `Shift` how strong it is |
+| Right click | Takes the height there to flatten to, or the layer there to paint |
+
+**Natural** in the panel is how uneven a hill gets: at 0 it is as round as a
+dome. One stroke is one step to undo. The ground is saved with the level, in the
+terrain's own files.
+
+The **layers** are pictures that repeat: grass, rock, sand. The first covers
+everything, the others lie over it where you paint them, or by themselves: with
+**Steeper than** 40° rock comes out of every cliff while you shape it, with
+**Lower than** 1 m there is sand along the water. Where you painted by hand the
+rules leave the ground alone, until you take the paint away.
+
+Terrains of the same size and detail that lie side by side are shaped as one: a
+stroke goes on over the edge.
 
 ## Light and sky
 
@@ -894,6 +924,8 @@ A double click opens a file in a tab:
 - **A sound**, with the marks of its loop and its ends.
 - **A font**, with a sample in every language of the project and the letters it
   lacks.
+- **A table** from a spreadsheet, to look at and to type in: see
+  [Tables from a spreadsheet](tables.md#in-the-editor).
 
 ### Translations
 

@@ -128,6 +128,8 @@ ctx.scene3d.views.push(d3::View::new(map).with_post(cheap));
 </div>
 </div>
 
+With [fog of war](fog.md) the minimap shows the same fog as the big picture.
+
 A 3D model off a camera's layers still casts its shadow in that camera's
 picture: hide a player's own body from their first-person camera and
 their shadow stays on the ground.

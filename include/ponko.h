@@ -244,6 +244,8 @@
 
 #define PONKO_WIPE_IMAGE 3
 
+#define PONKO_NO_ZONE UINT32_MAX
+
 #define PONKO_PLAYER_NAME_BYTES 128
 
 #define PONKO_PRESS_THRESHOLD 0.5
@@ -793,6 +795,12 @@ typedef enum PonkoModelLightKind {
   PONKO_MODEL_LIGHT_SPOT = 1,
   PONKO_MODEL_LIGHT_SUN = 2,
 } PonkoModelLightKind;
+
+typedef enum PonkoZoneShape {
+  PONKO_ZONE_CAPSULE = 0,
+  PONKO_ZONE_SPHERE = 1,
+  PONKO_ZONE_CUBOID = 2,
+} PonkoZoneShape;
 
 enum PonkoJoystickKind
 #ifdef __cplusplus
@@ -2232,6 +2240,7 @@ typedef struct PonkoAudioSource2D {
   float far_distance;
   bool random_start;
   uint8_t priority;
+  float walls;
 } PonkoAudioSource2D;
 
 typedef struct PonkoSound {
@@ -2247,6 +2256,7 @@ typedef struct PonkoAudioSettings3D {
   float max_distance;
   enum PonkoAudioRolloff rolloff;
   float doppler;
+  float walls;
 } PonkoAudioSettings3D;
 
 typedef struct PonkoPlaying {
@@ -2515,6 +2525,21 @@ typedef struct PonkoFlowView {
   struct PonkoVec2 origin;
   float cell_size;
 } PonkoFlowView;
+
+typedef struct PonkoFogLook {
+  struct PonkoColor unseen;
+  float remembered;
+  float saturation;
+  float fade;
+  float softness;
+} PonkoFogLook;
+
+typedef struct PonkoSight {
+  float range;
+  float cone;
+  uint32_t above;
+  uint32_t team;
+} PonkoSight;
 
 typedef void (*PonkoControlMethodFn)(struct PonkoCtx *ctx,
                                      const char *params_json,
@@ -3252,6 +3277,7 @@ typedef struct PonkoHit3D {
   struct PonkoVec3 normal;
   float distance;
   uint32_t triangle;
+  uint32_t zone;
 } PonkoHit3D;
 
 typedef struct PonkoScreenWipe {
@@ -3264,6 +3290,15 @@ typedef struct PonkoScreenWipe {
   bool has_center;
   uint64_t center;
 } PonkoScreenWipe;
+
+typedef struct PonkoHitZone {
+  const char *name;
+  const char *joint;
+  uint32_t shape;
+  float radius;
+  struct PonkoVec3 size;
+  struct PonkoVec3 offset;
+} PonkoHitZone;
 
 typedef struct PonkoHostOptions {
   const char *name;
@@ -4606,6 +4641,7 @@ typedef struct PonkoQueryFilterEx {
   struct PonkoExcluded exclude;
   struct PonkoCollisionGroups groups;
   bool sensors;
+  bool shots;
 } PonkoQueryFilterEx;
 
 typedef struct PonkoPointHit2D {
@@ -7374,6 +7410,55 @@ enum PonkoStatus ponko_flow_distance(const struct PonkoFlowField *flow,
 
 enum PonkoStatus ponko_flow_view(const struct PonkoFlowField *flow, struct PonkoFlowView *out_view);
 
+struct PonkoFogLook ponko_fog_look_default(void);
+
+enum PonkoStatus ponko_ctx_fog_start(struct PonkoCtx *ctx,
+                                     uint32_t width,
+                                     uint32_t height,
+                                     float cell_size,
+                                     struct PonkoVec2 origin,
+                                     bool on_ground,
+                                     const uint8_t *walls,
+                                     const uint8_t *levels);
+
+enum PonkoStatus ponko_ctx_fog_stop(struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_ctx_fog_set_wall(struct PonkoCtx *ctx, uint32_t x, uint32_t y, bool wall);
+
+enum PonkoStatus ponko_ctx_fog_set_sight(struct PonkoCtx *ctx,
+                                         uint64_t entity_bits,
+                                         const struct PonkoSight *sight);
+
+enum PonkoStatus ponko_ctx_fog_hide(struct PonkoCtx *ctx,
+                                    uint64_t entity_bits,
+                                    uint32_t of_team,
+                                    bool hidden);
+
+enum PonkoStatus ponko_ctx_fog_remember(struct PonkoCtx *ctx,
+                                        uint64_t entity_bits,
+                                        uint32_t of_team,
+                                        float radius);
+
+enum PonkoStatus ponko_ctx_fog_at(struct PonkoCtx *ctx,
+                                  uint32_t of_team,
+                                  struct PonkoVec2 at,
+                                  bool *out_visible,
+                                  bool *out_explored);
+
+enum PonkoStatus ponko_ctx_hidden_in_fog(struct PonkoCtx *ctx,
+                                         uint64_t entity_bits,
+                                         bool *out_hidden);
+
+enum PonkoStatus ponko_ctx_fog_reveal(struct PonkoCtx *ctx,
+                                      uint32_t of_team,
+                                      struct PonkoVec2 at,
+                                      float radius);
+
+enum PonkoStatus ponko_ctx_fog_show(struct PonkoCtx *ctx,
+                                    const uint32_t *teams,
+                                    size_t count,
+                                    const struct PonkoFogLook *look);
+
 struct PonkoGame *ponko_game_new(const char *title, uint32_t width, uint32_t height);
 
 struct PonkoGame *ponko_game_from_project(const char *file);
@@ -8955,6 +9040,19 @@ enum PonkoStatus ponko_ctx_load_collision_mesh(struct PonkoCtx *ctx,
                                                struct PonkoVec3 scale,
                                                bool convex,
                                                struct PonkoCollisionMesh *out_mesh);
+
+enum PonkoStatus ponko_ctx_set_hit_zones(struct PonkoCtx *ctx,
+                                         uint64_t entity,
+                                         bool humanoid,
+                                         const struct PonkoHitZone *zones,
+                                         size_t count);
+
+enum PonkoStatus ponko_ctx_hit_zone(struct PonkoCtx *ctx,
+                                    uint64_t entity,
+                                    uint32_t zone,
+                                    char *buffer,
+                                    size_t capacity,
+                                    size_t *out_len);
 
 struct PonkoHostOptions ponko_host_options_default(void);
 

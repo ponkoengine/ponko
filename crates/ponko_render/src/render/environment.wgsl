@@ -105,15 +105,28 @@ fn map_radiance(c: vec3<f32>, strength: f32) -> vec3<f32> {
 fn maps_row() -> f32 {
     return 128.0 + config.params.x * 256.0 - config.params.w;
 }
+// The direction of texel `p` (its middle, in pixels) of a face `size` across
+// whose outer texels lie on the cube's edges: two faces have the same texels
+// where they meet, so a lookup goes over an edge without a seam.
+fn edge_dir(face: u32, p: vec2<f32>, size: f32) -> vec3<f32> {
+    return cube_dir(face, (p - 0.5) / (size - 1.0));
+}
+// The levels of roughness, 128 texels a face down to 8: the last four are all
+// 8 and lie beside each other (`environment_pixel` in mesh.wgsl).
 @fragment fn prefilter(in: Out) -> @location(0) vec4<f32> {
-    let p = in.position.xy - vec2<f32>(0.0, maps_row());
-    var size = 128.0; var y = p.y; var mip = 0.0;
-    for (var k = 0u; k < 7u; k++) {
-        if y < size { break; } y -= size; size *= 0.5; mip += 1.0;
+    var p = in.position.xy - vec2<f32>(0.0, maps_row());
+    var size = 128.0; var mip = 0.0;
+    for (var k = 0u; k < 4u; k++) {
+        if p.y < size { break; } p.y -= size; size *= 0.5; mip += 1.0;
     }
-    if p.x >= size * 6.0 || p.y >= 255.0 { discard; }
-    let n = cube_dir(u32(p.x / size), vec2<f32>(p.x % size, y) / size);
-    if mip == 0.0 { return vec4<f32>(map_radiance(source(n), config.params.z), 1.0); }
+    if mip == 4.0 {
+        mip += floor(p.x / 48.0); p.x = p.x % 48.0;
+    }
+    if p.x >= size * 6.0 || p.y >= size || mip > 7.0 { discard; }
+    let face = u32(p.x / size);
+    let at = vec2<f32>(p.x % size, p.y);
+    if mip == 0.0 { return vec4<f32>(map_radiance(source(cube_dir(face, at / size)), config.params.z), 1.0); }
+    let n = edge_dir(face, at, size);
     let tangent = basis(n); var color = vec3<f32>(0.0); var weight = 0.0;
     for (var i = 0u; i < 64u; i++) {
         let h = tangent * ggx(sequence(i), mip / 7.0);
@@ -181,7 +194,7 @@ const SH_PARTS: u32 = 6u * SH_BANDS;
 // (`image` is their texture here): smooth, with no sampling noise.
 @fragment fn diffuse(in: Out) -> @location(0) vec4<f32> {
     let p = in.position.xy - vec2<f32>(800.0, maps_row());
-    let n = cube_dir(u32(p.x / 16.0), vec2<f32>(p.x % 16.0, p.y) / 16.0);
+    let n = edge_dir(u32(p.x / 16.0), vec2<f32>(p.x % 16.0, p.y), 16.0);
     // The cosine lobe's weight per band, over pi: 1, 2/3, 1/4.
     let band = array<f32, 9>(1.0, 2.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, 0.25, 0.25, 0.25, 0.25, 0.25);
     var color = vec3<f32>(0.0);

@@ -132,6 +132,7 @@ not measured again.
 | `loading.md` | — | | | | |
 | `streaming.md` | — | | | | |
 | `data-files.md` | — | | | | |
+| `tables.md` | — | | | | |
 | `import.md` | — | | | | |
 | `asset-sources.md` | — | | | | |
 | `mods.md` | 0.2.1 | `9ea329d7` | an agent | ModLimits defaults (10,000 files, 64 MiB, 1 GiB), CodeLimits (10M fuel, 16 MiB), 256-byte text arguments, error kinds match; benchmark tables are dated history, not re-measured |  |
@@ -146,10 +147,12 @@ not measured again.
 | `determinism.md` | 0.2.1 | `9ea329d7` | an agent | `Rng::unit_vec2` integer disk sampling, `world_hash` order-free sum match the sources; the 0.45 ms hash figure is dated, not re-measured |  |
 | `spatial.md` | — | | | | |
 | `pathfinding.md` | — | | | | |
+| `fog.md` | — | | | | |
 | `ai.md` | 0.2.1 | `9ea329d7` | an agent | node kinds, curves, parallel defaults (all/any), error path format (tests/ai.rs), two inline actions (SmallVec<[Act;2]>) match; "152 bytes plus 24 a node" had no test | #PR |
 | `system-access.md` | — | | | | |
 | `parallel-systems.md` | — | | | | |
 | `headless.md` | — | | | | |
+| `friends.md` | — | | | | |
 | `multiplayer.md` | — | | | | |
 | `replication.md` | — | | | | |
 | `shared-levels.md` | — | | | | |

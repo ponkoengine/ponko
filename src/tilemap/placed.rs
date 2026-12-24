@@ -916,7 +916,7 @@ pub(crate) fn follow_maps(ctx: &mut Ctx) {
         if file.path.is_empty() {
             continue;
         }
-        let made = ctx.spawn_level_on(e, at, &file.path, file.options());
+        let made = crate::assets::named::by_data(|| ctx.spawn_level_on(e, at, &file.path, file.options()));
         let failed = made.err().map(|error| {
             let error = error.to_string();
             if said.as_ref() != Some(&error) {
