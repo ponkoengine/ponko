@@ -4,7 +4,7 @@
 #![deny(missing_docs)]
 
 use crate::error::OrPanic as _;
-use crate::particle_noise::Field;
+use ponko_base::particle_noise::{Field, warm_up};
 use std::sync::Arc;
 
 use glam::Vec2;
@@ -844,12 +844,6 @@ impl ParticleEmitter2D {
             out(sprite);
         }
     }
-}
-
-/// How many steps of how many seconds make up for `seconds` that passed.
-pub(crate) fn warm_up(seconds: f32) -> (u32, f32) {
-    let steps = (seconds * 30.0).ceil().clamp(1.0, 300.0);
-    (steps as u32, seconds / steps)
 }
 
 /// A start position and unit direction for `shape`.

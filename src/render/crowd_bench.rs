@@ -86,17 +86,17 @@ fn run(s: &Scenario) -> Option<Run> {
     camera.far = 400.0;
     rig.ctx.scene3d.lighting.shadows = s.shadows;
     // Every scenario stands on a ground, so every pass of a frame runs.
-    let ground = MaterialDesc {
+    let ground = literal!(MaterialDesc {
         color: Color::rgb(0.6, 0.6, 0.6),
         ..Default::default()
-    };
+    });
     let plane = rig.mesh(&MeshData::plane(400.0), ground);
     rig.ctx.world.spawn((Transform3D::default(), Model::new(plane)));
     let (skeleton, data) = figure_with(CUTS);
-    let body = MaterialDesc {
+    let body = literal!(MaterialDesc {
         color: Color::rgb(0.9, 0.5, 0.2),
         ..Default::default()
-    };
+    });
     let mesh = skinned_mesh(&mut rig, &data, body, &skeleton);
     let clips = [bend(&skeleton), sway(&skeleton)];
     let start = |i: usize| (i % 37) as f32 * 0.027;

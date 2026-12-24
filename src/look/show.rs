@@ -592,7 +592,8 @@ impl Shown {
                 Tonemap::AgX => PictureCurve::Agx,
                 Tonemap::Neutral => PictureCurve::Neutral,
                 Tonemap::HuePreserving => PictureCurve::HuePreserving,
-                Tonemap::None => PictureCurve::None,
+                // `Tonemap::None`.
+                _ => PictureCurve::None,
             }),
             glow: Some(self.glow),
             contrast: Some(self.contrast),

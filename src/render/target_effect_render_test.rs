@@ -427,10 +427,10 @@ fn screen_effects_see_this_frames_target_effects() {
             "fn effect(p: Pixel) -> vec3<f32> { return textureLoad(custom_texture0, vec2<i32>(1, 1), 0).rgb; }",
         )
         .unwrap();
-    let reads_target = rig.gpu_material(MaterialDesc {
+    let reads_target = rig.gpu_material(literal!(MaterialDesc {
         custom_textures: [Some(target), None],
         ..Default::default()
-    });
+    }));
     rig.effects.push((show, reads_target));
     // Without the target effect the target holds 0: a black frame.
     let black = rig.draw();
@@ -456,10 +456,10 @@ fn target_effects_sampling_their_own_target_are_skipped() {
             "fn effect(p: Pixel) -> vec3<f32> { return vec3<f32>(1.0); }",
         )
         .unwrap();
-    let reads_itself = rig.gpu_material(MaterialDesc {
+    let reads_itself = rig.gpu_material(literal!(MaterialDesc {
         custom_textures: [None, Some(target)],
         ..Default::default()
-    });
+    }));
     rig.target_effects.push((fill, target.id, reads_itself));
     let mut after = Vec::new();
     assert!(
@@ -604,10 +604,10 @@ fn a_texture_compute_pass_fills_its_target_before_the_frame_reads_it() {
             "fn effect(p: Pixel) -> vec3<f32> { return textureLoad(custom_texture0, vec2<i32>(1, 1), 0).rgb; }",
         )
         .unwrap();
-    let reads_target = rig.gpu_material(MaterialDesc {
+    let reads_target = rig.gpu_material(literal!(MaterialDesc {
         custom_textures: [Some(target), None],
         ..Default::default()
-    });
+    }));
     let plain = rig.gpu_material(MaterialDesc::default());
     rig.effects.push((show, reads_target));
     rig.computes.push((fill, target.id, plain));
@@ -703,12 +703,12 @@ fn scene_and_early_probes(rig: Option<Rig>) {
 fn ground_lit_by(rig: &mut Rig, target: Texture) {
     let ground = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::WHITE,
             emissive_map: Some(target),
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.world.spawn((
         Transform3D {
@@ -761,10 +761,10 @@ fn materials_see_last_frames_scene_compute_results_and_effects_this_frames() {
             "fn effect(p: Pixel) -> vec3<f32> { return textureLoad(custom_texture0, vec2<i32>(0, 0), 0).rgb; }",
         )
         .unwrap();
-    let reads_fresh = rig.gpu_material(MaterialDesc {
+    let reads_fresh = rig.gpu_material(literal!(MaterialDesc {
         custom_textures: [Some(fresh), None],
         ..Default::default()
-    });
+    }));
     rig.scene_computes.push((green, fresh.id, plain));
     rig.effects.push((show, reads_fresh));
     let [r, g, b] = centre(&rig.draw());
@@ -960,15 +960,15 @@ fn the_scene_compute_example_measures_the_frame_and_evens_out_its_light() {
         .create_effect(&rig.device, "expose", &example_shader("EXPOSE"))
         .unwrap();
     // Adapting at once (a fast rate), to a key of 0.18.
-    let at_once = rig.gpu_material(MaterialDesc {
+    let at_once = rig.gpu_material(literal!(MaterialDesc {
         custom: [vec4(1e6, 0.0, 0.0, 0.0), Vec4::ZERO, Vec4::ZERO, Vec4::ZERO],
         ..Default::default()
-    });
-    let settings = rig.gpu_material(MaterialDesc {
+    }));
+    let settings = rig.gpu_material(literal!(MaterialDesc {
         custom: [vec4(0.0, 0.18, 0.0, 0.0), Vec4::ZERO, Vec4::ZERO, Vec4::ZERO],
         custom_textures: [Some(average), None],
         ..Default::default()
-    });
+    }));
     rig.scene_computes.push((meter, average.id, at_once));
     // The ground's pixel, on the right half of the frame.
     let ground = |frame: &[u8]| frame[((SIZE / 2 * SIZE + SIZE * 3 / 4) * 4) as usize];

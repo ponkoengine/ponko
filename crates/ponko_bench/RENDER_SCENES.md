@@ -463,7 +463,7 @@ What these numbers support, and what they do not:
 
 With the atmosphere on (every scene of the plain run), the pictures show a
 thin dark streak in the sky toward −X. It is an engine defect outside this
-issue: `sky_radiance` in `src/render/mesh.wgsl` samples the sky atlas with a
+issue: `sky_radiance` in `crates/ponko_render/src/render/mesh.wgsl` samples the sky atlas with a
 linear, repeating sampler, and at the seam of the sky's azimuth it filters
 across neighboring regions of the atlas. It does not change what the
 baseline measures.

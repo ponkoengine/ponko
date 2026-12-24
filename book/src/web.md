@@ -144,7 +144,7 @@ and without optional features (a browser often gives more, decals and global
 illumination included where its adapter has the texture slots; the report
 is the exact answer), WebGL2 at the `webgl2` tier's floor, with the one
 sample per pixel a browser's WebGL2 draws the 3D frame with. The table is
-made by the engine from the same reports (`src/render/capabilities.rs`,
+made by the engine from the same reports (`crates/ponko_render/src/render/capabilities.rs`,
 test `the_guides_web_backend_table_is_generated_from_the_tier_code`), which
 fails when it is out of date; `PONKO_UPDATE_BOOK=1 cargo test -p ponko
 --features 3d --lib web_backend_table` rewrites it.

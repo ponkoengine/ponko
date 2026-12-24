@@ -26,16 +26,16 @@ fn scene(at: Vec3, relative: bool, moving: bool) -> Option<Image> {
         ctx.scene3d.post.anti_aliasing = crate::render::AntiAliasing::Taa;
     }
     ctx.scene3d.sky.atmosphere = false;
-    let matte = ctx.gfx.create_material(MaterialDesc {
+    let matte = ctx.gfx.create_material(literal!(MaterialDesc {
         color: Color::rgb(0.8, 0.8, 0.75),
         roughness: 1.0,
         ..Default::default()
-    });
-    let red = ctx.gfx.create_material(MaterialDesc {
+    }));
+    let red = ctx.gfx.create_material(literal!(MaterialDesc {
         color: Color::rgb(0.8, 0.2, 0.15),
         roughness: 0.5,
         ..Default::default()
-    });
+    }));
     let ground = ctx.gfx.create_mesh(&MeshData::plane(8.0), matte);
     let block = ctx.gfx.create_mesh(&MeshData::cube(0.5), red);
     let small = ctx.gfx.create_mesh(&MeshData::cube(0.125), matte);
@@ -218,11 +218,11 @@ fn effect_scene(effect: Effect, at: Vec3, relative: bool) -> Option<Image> {
     let mut ctx = offscreen_ctx((EFFECT_SIDE, EFFECT_SIDE))?;
     ctx.gfx.set_camera_relative(relative);
     ctx.scene3d.sky.atmosphere = false;
-    let dark = ctx.gfx.create_material(MaterialDesc {
+    let dark = ctx.gfx.create_material(literal!(MaterialDesc {
         color: Color::rgb(0.05, 0.05, 0.05),
         roughness: 1.0,
         ..Default::default()
-    });
+    }));
     let ground = ctx.gfx.create_mesh(&MeshData::plane(8.0), dark);
     ctx.world.spawn((Transform3D::at(at), Model::new(ground)));
     let bright = Color::rgb(1.0, 0.75, 0.25);
@@ -234,14 +234,14 @@ fn effect_scene(effect: Effect, at: Vec3, relative: bool) -> Option<Image> {
     };
     match effect {
         Effect::Particles => {
-            let settings = ParticleSettings {
+            let settings = literal!(ParticleSettings {
                 lifetime: (1.0e6, 1.0e6),
                 gravity: Vec3::ZERO,
                 size: (0.1875, 0.1875),
                 rotation: (0.4, 0.4),
                 color_over_life: steady(bright),
                 ..Default::default()
-            };
+            });
             let points: Vec<Vec3> = (0..6)
                 .map(|i| at + vec3(-0.75 + i as f32 * 0.3125, 0.25 + (i % 2) as f32 * 0.25, 0.0))
                 .collect();
@@ -249,10 +249,10 @@ fn effect_scene(effect: Effect, at: Vec3, relative: bool) -> Option<Image> {
                 Transform3D::at(at),
                 ParticleEmitter::at_points_for_test(settings.clone(), &points),
             ));
-            let local = ParticleSettings {
+            let local = literal!(ParticleSettings {
                 space: ParticleSpace::Local,
                 ..settings
-            };
+            });
             let points = [vec3(-0.25, 0.0, 0.0), vec3(0.0, 0.0, 0.0), vec3(0.25, 0.0, 0.0)];
             ctx.world.spawn((
                 Transform3D::at(at + vec3(0.0, 0.875, 0.0)).rotated(Quat::from_rotation_z(0.3)),
@@ -424,17 +424,17 @@ fn screen_scene(pass: ScreenPass, at: Vec3, relative: bool) -> Option<Image> {
             ctx.scene3d.post.ssr = 1.0;
             ctx.scene3d.lighting.sun_intensity = 0.0;
             (
-                MaterialDesc {
+                literal!(MaterialDesc {
                     color: Color::WHITE,
                     roughness: 0.0,
                     metallic: 1.0,
                     ..Default::default()
-                },
-                MaterialDesc {
+                }),
+                literal!(MaterialDesc {
                     color: Color::BLACK,
                     emissive: Color::rgb(4.0, 0.0, 0.0),
                     ..Default::default()
-                },
+                }),
             )
         }
         ScreenPass::Occlusion => {
@@ -442,11 +442,11 @@ fn screen_scene(pass: ScreenPass, at: Vec3, relative: bool) -> Option<Image> {
             ao.enabled = true;
             ao.radius = 0.25;
             ao.intensity = 2.0;
-            let matte = MaterialDesc {
+            let matte = literal!(MaterialDesc {
                 color: Color::rgb(0.8, 0.8, 0.8),
                 roughness: 1.0,
                 ..Default::default()
-            };
+            });
             (matte, matte)
         }
     };

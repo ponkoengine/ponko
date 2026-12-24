@@ -81,12 +81,12 @@ impl Rig {
         let (layout, white, textures) = support::white_textures(&device, &queue);
         let output = support::target(&device, (SIZE, SIZE), wgpu::TextureFormat::Rgba8UnormSrgb);
         let mut ctx = Ctx::new(1.0 / 60.0, Vec2::splat(SIZE as f32));
-        let glow = MaterialDesc {
+        let glow = literal!(MaterialDesc {
             color: Color::BLACK,
             roughness: 1.0,
             emissive: Color::WHITE,
             ..Default::default()
-        };
+        });
         let material = ctx.gfx.create_material(glow);
         let data = two_boxes(morph);
         let skeleton = Skeleton::new(vec![

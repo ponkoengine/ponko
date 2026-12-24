@@ -176,11 +176,11 @@ fn lamp_lake(spawned: WaterReflection, rebuilt: Option<WaterReflection>, name: &
     let mut ctx = offscreen((128, 128), None, false)?;
     ctx.scene3d.camera.position = vec3(0.0, 3.0, 8.0);
     ctx.scene3d.camera.look_at(vec3(0.0, 0.0, -1.0));
-    let lamp = MaterialDesc {
+    let lamp = literal!(MaterialDesc {
         color: Color::BLACK,
         emissive: Color::rgb(3.0, 0.2, 0.1),
         ..Default::default()
-    };
+    });
     let material = ctx.gfx.create_material(lamp);
     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
     ctx.world.spawn((

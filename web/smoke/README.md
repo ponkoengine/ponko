@@ -370,7 +370,7 @@ the frames it shows, about a second each when cold. A frame shown while
 more than about 15 seconds of compiling was queued ahead of it left the
 canvas stuck for good, and a buffer mapped then came back empty (`RangeError:
 Length out of range of buffer`), issue #701. The engine now holds frames
-back while Safari compiles (`src/render/compile_hold.rs`).
+back while Safari compiles (`crates/ponko_render/src/render/compile_hold.rs`).
 
 Each load is cold: a script first in the page moves every `0.5` and `1.0`
 literal in its shaders by a hair, with two random salts per load (about a
