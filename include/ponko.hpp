@@ -7,8 +7,15 @@
 // Errors become exceptions; exceptions thrown by your systems and callbacks
 // are caught before they reach the engine and rethrown from
 // run()/run_headless()/each()/query().
+//
+// It needs C++17, exceptions and RTTI (compilers have both on by default).
 #ifndef PONKO_HPP
 #define PONKO_HPP
+#if !defined(__cpp_exceptions) && !defined(_CPPUNWIND)
+#error "ponko.hpp needs C++ exceptions (its errors are exceptions): compile without -fno-exceptions (Visual Studio: with /EHsc), or use the C API in ponko.h"
+#elif !defined(__cpp_rtti) && !defined(_CPPRTTI)
+#error "ponko.hpp needs RTTI (it finds components by their C++ type): compile without -fno-rtti (Visual Studio: without /GR-), or use the C API in ponko.h"
+#else
 #include "ponko.h"
 #include <algorithm>
 #include <array>
@@ -16465,3 +16472,4 @@ inline void counted_delete(void* p) noexcept {
     void operator delete(void* p, std::size_t) noexcept { ::ponko::detail::counted_delete(p); } \
     void operator delete[](void* p, std::size_t) noexcept { ::ponko::detail::counted_delete(p); }
 #endif
+#endif // PONKO_HPP
