@@ -249,7 +249,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         };
         ids.errors.push(set_lighting(ctx, &dark));
         assert_eq!((light.shadow_cascades, light.shadow_refresh), (4, 2));
-        assert_eq!(light.shadow_filter, 3);
+        assert_eq!(light.shadow_filter, 4);
         assert!(!light.has_equator);
         let trilight = PonkoLighting {
             has_equator: true,
@@ -418,8 +418,8 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         let mut back = std::mem::zeroed::<PonkoPost>();
         assert_eq!(get_post(ctx, &mut back), PONKO_OK);
         assert_eq!(back.contact_shadows, 0.3);
-        // Screen-space reflections: off by default, 0 to 1, a positive reach.
-        assert_eq!((post.ssr, post.ssr_max_distance), (0.0, 30.0));
+        // Screen-space reflections: on by default, 0 to 1, a positive reach.
+        assert_eq!((post.ssr, post.ssr_max_distance), (1.0, 30.0));
         let reflections = PonkoPost {
             ssr: 0.8,
             ssr_max_distance: 12.0,
@@ -499,13 +499,13 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
 
         // Graphics quality: presets, reading back, tweaking, validation.
         let mut q = std::mem::zeroed::<PonkoGraphicsQuality>();
-        assert_eq!(ponko_graphics_quality_preset(4, &mut q), PONKO_INVALID_ARGUMENT);
+        assert_eq!(ponko_graphics_quality_preset(5, &mut q), PONKO_INVALID_ARGUMENT);
         assert_eq!(
             ponko_graphics_quality_preset(0, std::ptr::null_mut()),
             PONKO_INVALID_ARGUMENT
         );
         let mut level = 99;
-        for expected in 0..4u32 {
+        for expected in 0..5u32 {
             assert_eq!(ponko_graphics_quality_preset(expected, &mut q), PONKO_OK);
             assert_eq!(ponko_graphics_quality_level(&q, &mut level), PONKO_OK);
             assert_eq!(level, expected);
@@ -544,7 +544,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         q.shadow_cascades = 2;
         assert_eq!(ponko_ctx_set_graphics_quality(ctx, &q), PONKO_OK);
         assert_eq!(ponko_graphics_quality_level(&q, &mut level), PONKO_OK);
-        assert_eq!(level, 4);
+        assert_eq!(level, 5);
         // Invalid values are refused, and change nothing.
         let before = q;
         for bad in [
@@ -585,6 +585,9 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             PonkoGraphicsQuality { shadow_filter: 0, ..q },
             PonkoGraphicsQuality { shadow_filter: 7, ..q },
             PonkoGraphicsQuality { ssr: 2.0, ..q },
+            PonkoGraphicsQuality { msaa: 3, ..q },
+            PonkoGraphicsQuality { anisotropic_filtering: 0, ..q },
+            PonkoGraphicsQuality { cloud_quality: 9, ..q },
             PonkoGraphicsQuality {
                 shadow_distance: f32::NAN,
                 ..q

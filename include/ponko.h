@@ -1716,10 +1716,11 @@ typedef enum PonkoHookKind {
 } PonkoHookKind;
 
 typedef enum PonkoCloudQuality {
-  PONKO_CLOUDS_FLAT = 0,
-  PONKO_CLOUDS_LOW = 1,
-  PONKO_CLOUDS_MEDIUM = 2,
-  PONKO_CLOUDS_HIGH = 3,
+  PONKO_CLOUDS_AUTO = 0,
+  PONKO_CLOUDS_FLAT = 1,
+  PONKO_CLOUDS_LOW = 2,
+  PONKO_CLOUDS_MEDIUM = 3,
+  PONKO_CLOUDS_HIGH = 4,
 } PonkoCloudQuality;
 
 typedef enum PonkoJointChannel {
@@ -3667,6 +3668,10 @@ typedef struct PonkoGraphicsQuality {
   uint32_t shadow_filter;
   float ssr;
   bool gi;
+  bool ssr_thin_objects;
+  uint32_t msaa;
+  uint32_t anisotropic_filtering;
+  uint32_t cloud_quality;
 } PonkoGraphicsQuality;
 
 typedef struct PonkoTerrainHeightMapDesc {
@@ -10044,6 +10049,8 @@ enum PonkoStatus ponko_ctx_graphics_quality(struct PonkoCtx *ctx,
 
 enum PonkoStatus ponko_ctx_set_graphics_quality(struct PonkoCtx *ctx,
                                                 const struct PonkoGraphicsQuality *quality);
+
+enum PonkoStatus ponko_ctx_set_auto_graphics_quality(struct PonkoCtx *ctx);
 
 enum PonkoStatus ponko_ctx_reset_temporal_history(struct PonkoCtx *ctx);
 

@@ -40,7 +40,7 @@ fn in_game(f: unsafe extern "C" fn(*mut PonkoCtx, *mut c_void), user: *mut c_voi
 fn the_kit_defaults_match_rust() {
     let k = kit();
     assert!(k.enabled);
-    assert_eq!(k.quality, PonkoCloudQuality::PONKO_CLOUDS_MEDIUM as u32);
+    assert_eq!(k.quality, PonkoCloudQuality::PONKO_CLOUDS_AUTO as u32);
     assert_eq!((k.coverage, k.kind), (0.5, 0.5));
     assert_eq!((k.wind.x, k.wind.y), (6.0, 2.0));
     assert_eq!((k.altitude, k.thickness, k.shadows), (1500.0, 1500.0, 0.8));
