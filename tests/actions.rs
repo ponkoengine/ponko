@@ -397,62 +397,29 @@ fn tester(map: ActionMap) -> ponko::input::InputTester {
     tester
 }
 
+/// Without a game, for a tool that shows what bindings do.
 #[test]
-fn a_step_of_the_wheel_is_a_press_of_one_frame() {
-    use ponko::actions::WheelDirection;
+fn a_tester_reads_the_mouse_and_a_wheel_step_with_a_key() {
     let mut map = ActionMap::default();
-    map.button("next", WheelDirection::Down);
-    map.axis("zoom", AxisBinding::Wheel { scale: 2.0 });
+    map.axis2("look", MouseMotion);
+    let faster = ButtonBinding::Together {
+        hold: Box::new(Key::LeftCtrl.into()),
+        press: Box::new(WheelStep::Up.into()),
+    };
+    map.button("faster", faster);
     let mut tester = tester(map);
-    tester.input().feed(InputEvent::MouseWheel(vec2(0.0, -1.0)));
-    let input = tester.input();
-    assert!(input.action_pressed("next"));
-    assert_eq!(input.action_axis("zoom"), -2.0);
-    let pressed: Vec<_> = input.pressed_this_frame().collect();
-    assert_eq!(pressed, [PressedInput::Button(WheelDirection::Down.into())]);
     tester.begin_frame(0.1);
-    assert!(!tester.input().action_down("next") && tester.input().action_axis("zoom") == 0.0);
-    // A fine wheel turns by parts of a step, and back takes none of them.
-    for (part, stepped) in [
-        (-0.5, false),
-        (-0.5, true),
-        (-0.6, false),
-        (0.5, false),
-        (-0.6, false),
-        (-0.4, true),
-    ] {
-        tester.begin_frame(0.2);
-        tester.input().feed(InputEvent::MouseWheel(vec2(0.0, part)));
-        assert_eq!(tester.input().action_pressed("next"), stepped, "{part}");
-    }
-}
-
-#[test]
-fn a_tick_sees_the_wheel_and_the_mouse_of_all_frames_since_the_last() {
-    use ponko::actions::WheelDirection;
-    let mut map = ActionMap::default();
-    map.button("next", WheelDirection::Up);
-    map.axis2("look", Axis2Binding::Mouse { scale: vec2(0.5, -1.0) });
-    let seen = std::sync::Arc::new(std::sync::Mutex::new((0, Vec2::ZERO)));
-    let in_ticks = seen.clone();
-    let mut frame = 0;
-    Game::new("wheel", 1, 1)
-        .headless_frames(true)
-        .sim_system(move |ctx: &mut Ctx| {
-            let mut seen = in_ticks.lock().unwrap();
-            seen.0 += i32::from(ctx.input.action_pressed("next"));
-            seen.1 += ctx.input.action_axis2("look");
-        })
-        .system(move |ctx: &mut Ctx| {
-            if frame == 1 {
-                ctx.input.feed(InputEvent::MouseWheel(vec2(0.0, 1.0)));
-                ctx.input.feed(InputEvent::MouseMotion(vec2(4.0, 3.0)));
-                assert_eq!(ctx.input.action_axis2("look"), vec2(2.0, -3.0));
-            }
-            frame += 1;
-        })
-        .run_headless_with(6, move |ctx: &mut Ctx| ctx.input.set_actions(map.clone()));
-    assert_eq!(*seen.lock().unwrap(), (1, vec2(2.0, -3.0)));
+    tester.input().feed(InputEvent::MouseMotion(vec2(50.0, 0.0)));
+    assert!((tester.input().action_axis2("look") - vec2(0.5, 0.0)).length() < 1e-5);
+    tester.input().feed(InputEvent::MouseWheel(vec2(0.0, 1.0)));
+    assert!(!tester.input().action_pressed("faster"));
+    tester.begin_frame(0.2);
+    assert_eq!(tester.input().action_axis2("look"), Vec2::ZERO);
+    tester.input().feed(InputEvent::Key(Key::LeftCtrl, true));
+    tester.input().feed(InputEvent::MouseWheel(vec2(0.0, 1.0)));
+    assert!(tester.input().action_pressed("faster"));
+    tester.begin_frame(0.3);
+    assert!(!tester.input().action_down("faster"));
 }
 
 #[test]
@@ -583,3 +550,77 @@ fn saved_bindings_lie_over_the_defaults_and_new_actions_keep_theirs() {
     );
     assert_eq!(defaults.actions_using(Key::Up), ["move"]);
 }
+
+/// The wheel presses a button once a step and turns an axis by its steps; the
+/// mouse's movement reads like a stick's, the same angle at every frame rate.
+#[test]
+fn the_wheel_and_the_mouse_are_sources_of_actions() {
+    let mut map = ActionMap::default();
+    map.button("next", (WheelStep::Up, Key::E));
+    map.button("tilt", WheelStep::Left);
+    map.axis(
+        "zoom",
+        AxisBinding::Wheel {
+            axis: WheelAxis::Vertical,
+            scale: -0.5,
+        },
+    );
+    let mouse = Axis2Binding::Mouse {
+        scale: 2.0,
+        invert_x: false,
+        invert_y: true,
+    };
+    map.axis2("aim", (mouse, GamepadStick::Right));
+    assert_eq!(ActionMap::from_json(&map.to_json().unwrap()).unwrap(), map);
+    assert_eq!(map.actions_using(WheelStep::Up), ["next"]);
+    let (mut frame, mut turned) = (0, Vec2::ZERO);
+    Game::new("wheel", 320, 240)
+        .headless_frames(true)
+        .setup(move |ctx: &mut Ctx| {
+            ctx.world.insert_resource(Presses::default());
+            ctx.input.set_actions(map.clone());
+        })
+        .sim_system(|ctx: &mut Ctx| {
+            if ctx.input.action_pressed("next") {
+                ctx.world.resource_mut::<Presses>().0 += 1;
+            }
+        })
+        .system(move |ctx: &mut Ctx| {
+            turned += ctx.input.action_axis2("aim") * ctx.time.dt();
+            let presses = ctx.world.resource::<Presses>().0;
+            let wheel = |ctx: &mut Ctx, x, y| ctx.input.feed(InputEvent::MouseWheel(vec2(x, y)));
+            match frame {
+                1 => {
+                    // A notch in two halves, and another whole one.
+                    wheel(ctx, 0.0, 0.5);
+                    wheel(ctx, 0.0, 0.5);
+                    assert!(ctx.input.action_pressed("next"));
+                    assert_eq!(ctx.input.action_axis("zoom"), -0.5);
+                    let pressed: Vec<_> = ctx.input.pressed_this_frame().collect();
+                    assert_eq!(pressed, [WheelStep::Up.into()]);
+                    assert_eq!(ctx.input.action_glyphs("next").to_string(), "Wheel Up");
+                }
+                2 => {
+                    assert!(!ctx.input.action_pressed("next") && !ctx.input.action_down("next"));
+                    assert_eq!(ctx.input.action_axis("zoom"), 0.0);
+                }
+                4 => {
+                    assert_eq!(presses, 1, "one step is one press in the simulation");
+                    wheel(ctx, 1.0, 0.0);
+                    assert!(ctx.input.action_pressed("tilt") && !ctx.input.action_pressed("next"));
+                }
+                6 => {
+                    ctx.input.feed(InputEvent::MouseMotion(vec2(30.0, 10.0)));
+                    let speed = ctx.input.action_axis2("aim");
+                    assert!((speed * ctx.time.dt() - vec2(0.06, -0.02)).length() < 1e-4, "{speed}");
+                }
+                7 => assert_eq!(ctx.input.action_axis2("aim"), Vec2::ZERO),
+                _ => {}
+            }
+            frame += 1;
+        })
+        .run_headless(10);
+}
+
+#[derive(Default)]
+struct Presses(u32);

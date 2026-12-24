@@ -1,9 +1,10 @@
 //! What can be chosen for an action without pressing it: from lists of the
 //! keyboard, the mouse, a controller and fingers.
 
-use ponko::actions::{Action, Axis2Binding, AxisBinding, ButtonBinding, WheelDirection};
-use ponko::input::{GamepadAxis, GamepadButton, GamepadStick, Gesture, GestureAxis, Key, MouseButton};
-use ponko::prelude::vec2;
+use ponko::actions::{Action, Axis2Binding, AxisBinding, ButtonBinding};
+use ponko::input::{
+    GamepadAxis, GamepadButton, GamepadStick, Gesture, GestureAxis, Key, MouseButton, MouseMotion, WheelAxis, WheelStep,
+};
 
 use super::names::{self, Art, stick_name};
 use crate::icons;
@@ -46,9 +47,6 @@ pub struct Choice {
     pub action: Action,
 }
 
-/// How far the mouse turns the eye: radians for each count it moves.
-pub const LOOK: f32 = 0.002;
-
 /// What `device` has for an action like `now`.
 pub fn of(device: Device, now: &Action, art: &Art) -> Vec<Choice> {
     match now {
@@ -90,10 +88,10 @@ fn buttons(device: Device, art: &Art) -> Vec<Choice> {
                 (Forward, "Forward button"),
             ];
             let wheel = [
-                (WheelDirection::Up, "Wheel up"),
-                (WheelDirection::Down, "Wheel down"),
-                (WheelDirection::Left, "Wheel left"),
-                (WheelDirection::Right, "Wheel right"),
+                (WheelStep::Up, "Wheel up"),
+                (WheelStep::Down, "Wheel down"),
+                (WheelStep::Left, "Wheel left"),
+                (WheelStep::Right, "Wheel right"),
             ];
             let buttons = buttons.map(|(button, name)| choice(name.into(), "", button.into()));
             let wheel = wheel.map(|(way, name)| choice(name.into(), "each step is a press", way.into()));
@@ -123,11 +121,14 @@ fn axis(device: Device, art: &Art) -> Vec<Choice> {
             pair(Key::Q, Key::E),
             pair(Key::Minus, Key::Equal),
         ],
-        Device::Mouse => vec![choice(
-            "The wheel",
-            "up is more, in steps",
-            AxisBinding::Wheel { scale: 1.0 },
-        )],
+        Device::Mouse => vec![
+            choice("The wheel", "up is more, in steps", WheelAxis::Vertical.into()),
+            choice(
+                "The wheel, tilted",
+                "right is more; two fingers sideways on a trackpad",
+                WheelAxis::Horizontal.into(),
+            ),
+        ],
         Device::Controller => vec![
             choice("Left stick, left and right", "", GamepadAxis::LeftStickX.into()),
             choice("Left stick, up and down", "", GamepadAxis::LeftStickY.into()),
@@ -180,14 +181,7 @@ fn axis2(device: Device, art: &Art) -> Vec<Choice> {
             keys([Key::Left, Key::Right, Key::Up, Key::Down]),
             keys([Key::J, Key::L, Key::I, Key::K]),
         ],
-        Device::Mouse => {
-            let scale = vec2(LOOK, LOOK);
-            vec![choice(
-                "Moving the mouse".into(),
-                "to look around",
-                Axis2Binding::Mouse { scale },
-            )]
-        }
+        Device::Mouse => vec![choice("Moving the mouse".into(), "to look around", MouseMotion.into())],
         Device::Controller => {
             let arrows = [
                 GamepadButton::DPadLeft,

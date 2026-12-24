@@ -36,6 +36,7 @@ use glam::Vec2;
 use winit::keyboard::KeyCode;
 
 pub(crate) mod backend;
+pub(crate) mod binding_names;
 pub(crate) mod controller;
 pub(crate) mod gamepad_extras;
 pub(crate) mod glyphs;
@@ -211,6 +212,79 @@ impl MouseButton {
         }
     }
 }
+
+/// The wheel turned one step: as a button of an action
+/// ([`ButtonBinding::Wheel`](crate::actions::ButtonBinding::Wheel)), the
+/// next weapon on the wheel for instance.
+///
+/// It is pressed for the moment it happens and let go at once. A step is one
+/// notch of a mouse's wheel, or as much movement of a trackpad.
+/// ```
+/// use ponko::prelude::*;
+/// use ponko::actions::InputEvent;
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+///     ctx.input.set_action("next_weapon", Action::button((WheelStep::Up, Key::E)));
+///     ctx.input.feed(InputEvent::MouseWheel(vec2(0.0, 1.0)));
+///     assert!(ctx.input.action_pressed("next_weapon"));
+/// });
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum WheelStep {
+    /// Away from the player.
+    Up,
+    /// Towards the player.
+    Down,
+    /// Tilted to the left, or a trackpad's sideways scroll.
+    Left,
+    /// To the right.
+    Right,
+}
+
+impl WheelStep {
+    /// Every step, in discriminant order.
+    pub(crate) const ALL: [Self; 4] = [Self::Up, Self::Down, Self::Left, Self::Right];
+}
+
+/// One of the wheel's two axes: how far it turned, as an amount
+/// ([`AxisBinding::Wheel`](crate::actions::AxisBinding::Wheel)), to zoom by
+/// for instance.
+/// ```
+/// use ponko::prelude::*;
+/// use ponko::actions::InputEvent;
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+///     ctx.input.set_action("zoom", Action::axis((WheelAxis::Vertical, [Key::Minus, Key::Equal])));
+///     ctx.input.feed(InputEvent::MouseWheel(vec2(0.0, 2.0)));
+///     assert_eq!(ctx.input.action_axis("zoom"), 2.0);
+/// });
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum WheelAxis {
+    /// Up is positive.
+    Vertical,
+    /// Right is positive.
+    Horizontal,
+}
+
+impl WheelAxis {
+    /// Its steps, the one that counts down first.
+    pub(crate) fn steps(self) -> [WheelStep; 2] {
+        match self {
+            Self::Vertical => [WheelStep::Down, WheelStep::Up],
+            Self::Horizontal => [WheelStep::Left, WheelStep::Right],
+        }
+    }
+}
+
+/// The mouse's movement, as a source of a vector action:
+/// [`Axis2Binding::Mouse`](crate::actions::Axis2Binding::Mouse) with nothing
+/// changed.
+/// ```
+/// use ponko::prelude::*;
+/// let mut map = ActionMap::default();
+/// map.axis2("look", (MouseMotion, GamepadStick::Right));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MouseMotion;
 
 /// A gamepad button, named by its position, so it means the same on every
 /// brand of controller.
@@ -643,9 +717,11 @@ pub struct Input {
     /// Everything was let go this frame, not by the player: the window lost
     /// the focus.
     dropped_all: bool,
+    /// Where the wheel is between two steps.
+    wheel_rest: WheelRest,
+    /// Game time at the start of the frame, in seconds.
+    now: f64,
     moved: Since<Moved>,
-    /// How much of a step the wheel turned, across and up.
-    notch: Vec2,
     typed_text: Since<String>,
     /// Which kind of system reads now: what the queries answer with.
     reader: Reader,
@@ -690,16 +766,65 @@ pub struct Input {
 
 /// How far the mouse moved and its wheel turned since the last frame or tick.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub(crate) struct Moved {
+struct Moved {
     /// Where the pointer was when it started.
     from: Vec2,
     wheel: Vec2,
     /// The wheel in steps to zoom by: less of a trackpad, which scrolls far.
-    pub(crate) steps: f32,
+    steps: Vec2,
+    /// Whether it turned a whole step, each way ([`WheelStep`]).
+    stepped: [bool; 4],
     /// Raw mouse movement (also while the cursor is locked).
-    pub(crate) motion: Vec2,
-    /// Whether the wheel turned by a step each way, by `WheelDirection`.
-    pub(crate) turned: [bool; 4],
+    motion: Vec2,
+}
+
+/// What the wheel turned past its last whole step.
+#[derive(Debug, Clone, Copy, Default)]
+struct WheelRest {
+    /// Along x and y: how much of the last step is still to come.
+    ahead: Vec2,
+    /// Which way it turned last.
+    way: Vec2,
+    /// When.
+    at: f64,
+}
+
+/// A wheel at rest this long starts a new step, in seconds.
+const WHEEL_REST: f64 = 0.3;
+
+impl WheelRest {
+    /// How many whole steps `turned` makes. The first bit of a turn is a step
+    /// at once, and the rest of that step then counts for nothing: a wheel
+    /// that reports a notch in eight parts, or as a tenth of a line, makes one
+    /// step of it like any other.
+    fn steps(&mut self, turned: Vec2, now: f64) -> [bool; 4] {
+        if now - self.at > WHEEL_REST {
+            self.ahead = Vec2::ZERO;
+        }
+        self.at = now;
+        let mut out = [false; 4];
+        for (axis, [back, on]) in [
+            (0, [WheelStep::Right, WheelStep::Left]),
+            (1, [WheelStep::Down, WheelStep::Up]),
+        ] {
+            let turn = turned[axis];
+            if turn == 0.0 || !turn.is_finite() {
+                continue;
+            }
+            if self.way[axis] != turn.signum() {
+                self.way[axis] = turn.signum();
+                self.ahead[axis] = 0.0;
+            }
+            let far = turn.abs() - self.ahead[axis];
+            // A hair over a step is rounding.
+            let steps = (far - 1e-3).ceil().max(0.0);
+            self.ahead[axis] = steps - far;
+            if steps > 0.0 {
+                out[if turn > 0.0 { on } else { back } as usize] = true;
+            }
+        }
+        out
+    }
 }
 
 /// How much of a step of the wheel a line scrolled by a trackpad is.
@@ -710,6 +835,13 @@ const FINE_WHEEL: f32 = 0.25;
 /// is a pause: what the mouse did in it is not one tick's movement.
 const STALL_KEEPS_MOVEMENT: f32 = 0.25;
 
+impl Moved {
+    /// Whether the wheel or the mouse moved at all.
+    fn turned(&self) -> bool {
+        self.wheel != Vec2::ZERO || self.motion != Vec2::ZERO
+    }
+}
+
 impl Input {
     pub(crate) fn new() -> Self {
         Self {
@@ -718,8 +850,9 @@ impl Input {
             mouse_pos: Vec2::ZERO,
             pointer_inside: false,
             dropped_all: false,
+            wheel_rest: Default::default(),
+            now: 0.0,
             moved: Default::default(),
-            notch: Vec2::ZERO,
             typed_text: Default::default(),
             reader: Reader::Frame,
             stalled: 0.0,
@@ -821,8 +954,8 @@ impl Input {
         self.turn_wheel(delta, 1.0);
     }
 
-    /// The wheel turned by `delta` lines, each `share` of a step.
-    fn turn_wheel(&mut self, delta: Vec2, share: f32) {
+    /// The wheel turned by `delta` lines, each `step` of a step.
+    fn turn_wheel(&mut self, delta: Vec2, step: f32) {
         let event = crate::actions::InputEvent::MouseWheel(delta);
         self.record(event);
         if self.mutes(&event) {
@@ -831,35 +964,20 @@ impl Input {
         if delta != Vec2::ZERO {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
-        let turned = self.count_steps(delta * share);
+        let steps = self.wheel_rest.steps(delta * step, self.now);
         self.moved.both(|m| {
             m.wheel += delta;
-            m.steps += delta.y * share;
-            for (all, new) in m.turned.iter_mut().zip(turned) {
-                *all |= new;
-            }
+            m.steps += delta * step;
+            m.stepped.iter_mut().zip(steps).for_each(|(s, now)| *s |= now);
         });
-        if self.actions.reads().moves {
-            self.refresh_actions();
-        }
+        self.movement_actions();
     }
 
-    /// The whole steps that `delta` makes with what the wheel turned before:
-    /// a fine wheel and a trackpad turn by parts of one.
-    fn count_steps(&mut self, delta: Vec2) -> [bool; 4] {
-        let mut whole = [0.0; 2];
-        for (i, whole) in whole.iter_mut().enumerate() {
-            let there = if self.notch[i] * delta[i] < 0.0 {
-                0.0
-            } else {
-                self.notch[i]
-            };
-            let sum = there + delta[i];
-            // Ten tenths are a whole one too.
-            *whole = if sum.abs() >= 0.999 { sum.signum() } else { 0.0 };
-            self.notch[i] = if *whole == 0.0 && sum.is_finite() { sum } else { 0.0 };
+    /// Actions bound to the wheel or the mouse's movement read them anew.
+    fn movement_actions(&mut self) {
+        if self.actions.reads_movement() {
+            self.refresh_actions();
         }
-        [whole[1] > 0.0, whole[1] < 0.0, whole[0] > 0.0, whole[0] < 0.0]
     }
 
     /// A trackpad scrolled, or a wheel that counts in pixels.
@@ -869,7 +987,7 @@ impl Input {
 
     /// How far the wheel or a trackpad turned, in steps to zoom by.
     pub(crate) fn wheel_steps(&self) -> f32 {
-        self.moved.of(self.reader).steps
+        self.moved.of(self.reader).steps.y
     }
 
     /// Whether the mouse is over the window: not before it first moved
@@ -898,9 +1016,7 @@ impl Input {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
         self.moved.both(|m| m.motion += delta);
-        if self.actions.reads().moves {
-            self.refresh_actions();
-        }
+        self.movement_actions();
     }
 
     /// A pad was plugged in: it takes the lowest free slot. `None` when all
@@ -977,12 +1093,13 @@ impl Input {
     /// The frame starts at game time `now` (seconds): touches held still
     /// long enough become long presses.
     pub(crate) fn begin_frame(&mut self, now: f64) {
+        self.now = now;
         self.keys.now = now;
         self.mouse.now = now;
         for pad in &mut self.pads {
             pad.buttons.now = now;
         }
-        if self.touch.begin_frame(now) || self.actions.reads().time {
+        if self.touch.begin_frame(now) || self.actions.reads_time() {
             self.refresh_actions();
         }
     }
@@ -1030,12 +1147,10 @@ impl Input {
         if self.reader == reader {
             return;
         }
-        let amounts = |moved: &Moved| (moved.steps, moved.motion);
-        let differ = amounts(self.moved.of(self.reader)) != amounts(self.moved.of(reader));
         self.reader = reader;
-        // Amounts bound to axes, of gestures and the mouse, are per frame or
-        // per tick too.
-        if self.touch.set_reader(reader) || (differ && self.actions.reads().moves) {
+        // Gesture amounts bound to axes are per frame or per tick too.
+        let moved = self.moved.frame != self.moved.tick && self.actions.reads_movement();
+        if self.touch.set_reader(reader) || moved {
             self.refresh_actions();
         }
     }
@@ -1118,12 +1233,11 @@ impl Input {
 
     /// Movement, wheel, text and gesture amounts for the next tick start now.
     fn drop_tick_movement(&mut self) {
-        let unmoved = self.unmoved();
-        let before = std::mem::replace(&mut self.moved.tick, unmoved);
-        let moved = before.steps != 0.0 || before.motion != Vec2::ZERO || before.turned != [false; 4];
+        let moved = self.moved.tick.turned() && self.actions.reads_movement();
+        self.moved.tick = self.unmoved();
         self.typed_text.tick.clear();
         self.controllers.touchpad_events.tick.clear();
-        if self.touch.end_tick_amounts() || (moved && self.actions.reads().moves) {
+        if self.touch.end_tick_amounts() || moved {
             self.refresh_actions();
         }
     }
@@ -1149,11 +1263,26 @@ impl Input {
             touch: &self.touch,
             joysticks: &self.joysticks,
             players: &self.controllers.players,
-            moved: &self.moved,
-            reader: self.reader,
-            now: self.keys.now,
+            wheel: self.moved.each().map(|m| m.stepped),
+            // The wheel's own x counts to the left.
+            turned: self.moved.of(self.reader).steps * Vec2::new(-1.0, 1.0),
+            mouse_speed: self.mouse_speed(),
+            now: self.now,
         };
         self.actions.refresh(&devices, new_players);
+    }
+
+    /// How fast the mouse moves, in its own units a second; not at all while
+    /// a menu has it.
+    fn mouse_speed(&self) -> Vec2 {
+        let seconds = match self.reader {
+            Reader::Frame => self.steps.0,
+            Reader::Tick | Reader::Again => self.steps.1,
+        };
+        if seconds <= 0.0 || self.capture_given_away() {
+            return Vec2::ZERO;
+        }
+        self.moved.of(self.reader).motion / seconds
     }
 
     // --- queries (exposed through Ctx) ---
@@ -1320,7 +1449,9 @@ impl Input {
     }
 
     /// Scroll wheel movement this frame. `y > 0` means scrolled up / away from
-    /// the user. Roughly one unit per wheel notch.
+    /// the user, `x > 0` to the left. Roughly one unit per wheel notch.
+    /// For the wheel as part of the controls a player can change, see
+    /// [`WheelStep`] and [`WheelAxis`].
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -1425,7 +1556,7 @@ impl Input {
 
 impl Input {
     /// Everything that went down this frame, as the bindings an
-    /// [`ActionMap`](crate::actions::ActionMap) takes: keys, mouse buttons,
+    /// [`ActionMap`](crate::actions::ActionMap) takes: keys, mouse buttons, steps of the wheel,
     /// gamepad buttons, and gamepad axes that moved past
     /// [`PRESS_THRESHOLD`](crate::actions::PRESS_THRESHOLD) this frame. A
     /// rebinding screen asks "what did the player just press?" with this
@@ -1436,8 +1567,7 @@ impl Input {
     ///   [`key_pressed`](Self::key_pressed). A stick or trigger counts when it
     ///   was below the threshold when the frame started and reached it during
     ///   the frame.
-    /// - **Order.** Keys, then mouse buttons, then steps of the wheel
-    ///   ([`ButtonBinding::Wheel`](crate::actions::ButtonBinding::Wheel)), then each gamepad slot's
+    /// - **Order.** Keys, then mouse buttons and steps of the wheel, then each gamepad slot's
     ///   buttons, then axes, then touch gestures that happened this frame
     ///   ([`ButtonBinding::Gesture`](crate::actions::ButtonBinding::Gesture)): the same order every run, so the first item is
     ///   a stable answer. Within a kind it is the order of the enum.
@@ -1498,11 +1628,10 @@ impl Input {
             .into_iter()
             .filter(|&b| self.mouse.edges.of(self.reader).pressed[b as usize])
             .map(|b| PressedInput::Button(ButtonBinding::Mouse(b)));
-        let turned = &self.moved.of(self.reader).turned;
-        let wheel = crate::actions::WheelDirection::ALL
+        let wheel = WheelStep::ALL
             .into_iter()
-            .filter(|&d| turned[d as usize])
-            .map(|d| PressedInput::Button(ButtonBinding::Wheel(d)));
+            .filter(|&step| self.moved.of(self.reader).stepped[step as usize])
+            .map(|step| PressedInput::Button(ButtonBinding::Wheel(step)));
         let pad_buttons = self.pads.iter().enumerate().flat_map(|(slot, state)| {
             GamepadButton::ALL
                 .into_iter()

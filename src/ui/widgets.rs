@@ -20,8 +20,10 @@ use super::still::Sought;
 use crate::actions::ButtonBinding;
 use crate::camera::Rect;
 use crate::input::Key;
+use crate::input::binding_names::BindingNames;
 use crate::text::Font;
 use glam::{Vec2, vec2};
+use std::sync::Arc;
 use taffy::prelude::*;
 
 /// Which way a [split](Ui::split) lays out its two panes.
@@ -159,6 +161,8 @@ pub(crate) struct WidgetState {
     pub carrying: Option<UiId>,
     /// The key-binding field listening for the next key.
     pub capturing: Option<UiId>,
+    /// What keys and buttons are called.
+    pub names: Arc<BindingNames>,
     /// The number field being typed into.
     pub typing: Option<UiId>,
     /// The focus last moved by Tab, the arrows or the d-pad (not the pointer).
@@ -235,36 +239,6 @@ pub(super) fn list_max_scroll(n: &super::retained::Node, size: Vec2) -> Vec2 {
     };
     let rows = list.len.div_ceil(list.columns.max(1));
     vec2(0.0, (rows as f32 * list.row_height - size.y).max(0.0))
-}
-
-/// What a key-binding field shows for `binding`.
-/// ```
-/// use ponko::prelude::*;
-/// assert_eq!(ponko::ui::binding_label(&ButtonBinding::Key(Key::Space)), "Space");
-/// assert_eq!(ponko::ui::binding_label(&ButtonBinding::Mouse(MouseButton::Right)), "Mouse Right");
-/// ```
-pub fn binding_label(binding: &ButtonBinding) -> String {
-    match binding {
-        ButtonBinding::Key(key) => {
-            let name = format!("{key:?}");
-            // `Num1` is the 1 key.
-            match name.strip_prefix("Num") {
-                Some(digit) if digit.len() == 1 => digit.to_string(),
-                _ => name,
-            }
-        }
-        ButtonBinding::Mouse(button) => format!("Mouse {button:?}"),
-        ButtonBinding::Gamepad { button, .. } => format!("Pad {button:?}"),
-        ButtonBinding::Gesture(gesture) => format!("Gesture {gesture:?}"),
-        ButtonBinding::Joystick { button, .. } => format!("Joystick button {}", button.saturating_add(1)),
-        ButtonBinding::JoystickHat { hat, direction, .. } => {
-            format!("Joystick hat {} {direction:?}", hat.saturating_add(1))
-        }
-        ButtonBinding::Wheel(direction) => format!("Wheel {direction:?}"),
-        ButtonBinding::Together { hold, press } => format!("{} + {}", binding_label(hold), binding_label(press)),
-        ButtonBinding::Hold { button, .. } => format!("Hold {}", binding_label(button)),
-        ButtonBinding::DoubleTap(button) => format!("{} twice", binding_label(button)),
-    }
 }
 
 /// `value` as a number field shows it: as many decimals as its step has.
@@ -882,6 +856,12 @@ impl Ui {
     /// ([`UiInput::captured`]) becomes its binding and queues
     /// [`UiEvent::Changed`]; Escape stops listening and keeps the old one.
     /// [`Ui::binding`] reads it.
+    ///
+    /// It shows the letter on the player's own keyboard and the button's name
+    /// on their controller ([`Ctx::binding_label`](crate::ctx::Ctx::binding_label)),
+    /// and follows when they change. While it listens it shows "Press a key"
+    /// (`ui.key_binding.listening` in the string tables), or its
+    /// [placeholder](Self::set_placeholder).
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::ui::{Ui, UiInput, UiLayout};
@@ -1062,9 +1042,8 @@ impl Ui {
         if self.widget(id) != Some(UiWidget::NumberField) || !value.is_finite() {
             return;
         }
-        let Some(mut number) = self.extra(id).map(|e| e.number) else {
-            return;
-        };
+        // A new field has nothing extra yet: the usual bounds.
+        let mut number = self.extra(id).map(|e| e.number).unwrap_or_default();
         let old = number.value;
         number.value = value.clamp(number.min, number.max);
         if number.value != old {
@@ -1285,18 +1264,53 @@ impl Ui {
     /// let jump = ui.key_binding(root, None).id();
     /// assert_eq!(ui.text(jump), Some("-"));
     /// ui.set_binding(jump, Some(ButtonBinding::Mouse(MouseButton::Left)));
-    /// assert_eq!(ui.text(jump), Some("Mouse Left"));
+    /// assert_eq!(ui.text(jump), Some("Left Mouse"));
     /// ```
     pub fn set_binding(&mut self, id: UiId, binding: Option<ButtonBinding>) {
         if self.widget(id) != Some(UiWidget::KeyBinding) {
             return;
         }
-        let text = binding.as_ref().map_or_else(|| "-".to_string(), binding_label);
         self.with_extra(id, |e| e.binding = binding);
+        self.name_binding(id);
+    }
+
+    /// Writes what its binding is called into a key-binding field.
+    fn name_binding(&mut self, id: UiId) {
+        let text = self
+            .binding(id)
+            .map_or_else(|| "-".to_string(), |b| self.widgets.names.button(b));
         if let Some(n) = self.node_mut(id) {
             n.key = None;
             n.put_text(&text);
         }
+    }
+
+    /// Every key-binding field shows `names`, if they are other ones: the
+    /// keyboard layout, the controller or the language changed.
+    pub(crate) fn set_binding_names(&mut self, names: &Arc<BindingNames>) {
+        if Arc::ptr_eq(&self.widgets.names, names) {
+            return;
+        }
+        self.widgets.names = names.clone();
+        for slot in 0..self.nodes.len() {
+            if let Some(id) = self.nodes[slot]
+                .as_ref()
+                .filter(|n| n.widget == UiWidget::KeyBinding)
+                .map(|n| n.id)
+            {
+                self.name_binding(id);
+            }
+        }
+    }
+
+    /// What the listening key-binding field shows instead of its binding:
+    /// its [placeholder](Self::set_placeholder), or "Press a key" in the
+    /// game's language.
+    pub(super) fn listening_text(&self, id: UiId) -> Option<&str> {
+        self.is_capturing(id).then(|| match self.placeholder(id) {
+            "" => self.widgets.names.listening.as_str(),
+            words => words,
+        })
     }
 
     /// Whether a key-binding field is listening for the next key.

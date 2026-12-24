@@ -6,7 +6,6 @@ use eframe::egui::{
     StrokeKind, TextEdit, Ui, Vec2, pos2,
 };
 use ponko::actions::{Action, Axis2Binding, AxisBinding, ButtonBinding};
-use ponko::prelude::{Vec2 as Pair, vec2};
 
 use super::choices::{self, Device};
 use super::listen::{Listen, Wants};
@@ -77,14 +76,12 @@ fn dial_of(action: &Action, at: usize) -> Option<Dial> {
         },
         Action::Axis(list) => match list.get(at)? {
             AxisBinding::Gamepad { deadzone, .. } => Some(dead(*deadzone)),
-            AxisBinding::Wheel { scale } | AxisBinding::Gesture { scale, .. } => Some(times(*scale)),
+            AxisBinding::Wheel { scale, .. } | AxisBinding::Gesture { scale, .. } => Some(times(*scale)),
             _ => None,
         },
         Action::Axis2(list) => match list.get(at)? {
             Axis2Binding::Gamepad { deadzone, .. } => Some(dead(*deadzone)),
-            Axis2Binding::Drag { scale } => Some(times(*scale)),
-            // Counted for a thousand steps of the mouse: 0.002 says little.
-            Axis2Binding::Mouse { scale } => Some(times(scale.x.abs().max(scale.y.abs()) * 1000.0)),
+            Axis2Binding::Drag { scale } | Axis2Binding::Mouse { scale, .. } => Some(times(*scale)),
             _ => None,
         },
         _ => None,
@@ -102,17 +99,12 @@ fn turned(action: &Action, at: usize, to: f32) -> Action {
         }
         Action::Axis(list) => match list.get_mut(at) {
             Some(AxisBinding::Gamepad { deadzone, .. }) => *deadzone = to,
-            Some(AxisBinding::Wheel { scale } | AxisBinding::Gesture { scale, .. }) => *scale = to,
+            Some(AxisBinding::Wheel { scale, .. } | AxisBinding::Gesture { scale, .. }) => *scale = to,
             _ => {}
         },
         Action::Axis2(list) => match list.get_mut(at) {
             Some(Axis2Binding::Gamepad { deadzone, .. }) => *deadzone = to,
-            Some(Axis2Binding::Drag { scale }) => *scale = to,
-            Some(Axis2Binding::Mouse { scale }) => {
-                let sign = |x: f32| if x < 0.0 { -1.0 } else { 1.0 };
-                let to = to / 1000.0;
-                *scale = vec2(to * sign(scale.x), to * sign(scale.y));
-            }
+            Some(Axis2Binding::Drag { scale } | Axis2Binding::Mouse { scale, .. }) => *scale = to,
             _ => {}
         },
         _ => {}
@@ -199,23 +191,26 @@ fn other_ways(action: &Action, at: usize) -> Vec<(&'static str, Action)> {
                     }),
                 )]
             }
-            Some(AxisBinding::Wheel { scale } | AxisBinding::Gesture { scale, .. }) => {
+            Some(AxisBinding::Wheel { scale, .. } | AxisBinding::Gesture { scale, .. }) => {
                 vec![(round, turned(action, at, -scale))]
             }
             _ => Vec::new(),
         },
         Action::Axis2(list) => match list.get(at) {
-            Some(Axis2Binding::Mouse { scale }) => {
-                let flip = |by: Pair| {
+            Some(Axis2Binding::Mouse { .. }) => {
+                let flip = |across: bool| {
                     with(&|action| {
-                        if let Action::Axis2(list) = action {
-                            list[at] = Axis2Binding::Mouse { scale: *scale * by };
+                        if let Action::Axis2(list) = action
+                            && let Axis2Binding::Mouse { invert_x, invert_y, .. } = &mut list[at]
+                        {
+                            let way = if across { invert_x } else { invert_y };
+                            *way = !*way;
                         }
                     })
                 };
                 vec![
-                    ("Up and Down the Other Way", flip(vec2(1.0, -1.0))),
-                    ("Left and Right the Other Way", flip(vec2(-1.0, 1.0))),
+                    ("Up and Down the Other Way", flip(false)),
+                    ("Left and Right the Other Way", flip(true)),
                 ]
             }
             Some(Axis2Binding::Drag { scale }) => vec![(round, turned(action, at, -scale))],
@@ -229,11 +224,13 @@ fn other_ways(action: &Action, at: usize) -> Vec<(&'static str, Action)> {
 fn is_round(action: &Action, at: usize) -> Option<&'static str> {
     match action {
         Action::Axis(list) => match list.get(at)? {
-            AxisBinding::Wheel { scale } | AxisBinding::Gesture { scale, .. } => (*scale < 0.0).then_some("other way"),
+            AxisBinding::Wheel { scale, .. } | AxisBinding::Gesture { scale, .. } => {
+                (*scale < 0.0).then_some("other way")
+            }
             _ => None,
         },
         Action::Axis2(list) => match list.get(at)? {
-            Axis2Binding::Mouse { scale } => match (scale.x < 0.0, scale.y < 0.0) {
+            Axis2Binding::Mouse { invert_x, invert_y, .. } => match (invert_x, invert_y) {
                 (false, false) => None,
                 (false, true) => Some("up is down"),
                 (true, false) => Some("left is right"),
@@ -700,18 +697,13 @@ fn menu(ui: &mut Ui, action: &Action, at: usize) -> Option<Pick> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ponko::input::{GamepadStick, Key};
+    use ponko::input::{GamepadStick, Key, MouseMotion};
 
     #[test]
     fn a_binding_keeps_its_way_when_its_number_changes() {
-        let look = Action::Axis2(vec![
-            GamepadStick::Right.into(),
-            Axis2Binding::Mouse {
-                scale: vec2(0.002, 0.002),
-            },
-        ]);
+        let look = Action::Axis2(vec![GamepadStick::Right.into(), MouseMotion.into()]);
         assert_eq!(dial_of(&look, 0).unwrap().label, "dead zone");
-        assert!((dial_of(&look, 1).unwrap().now - 2.0).abs() < 1e-6);
+        assert!((dial_of(&look, 1).unwrap().now - 1.0).abs() < 1e-6);
         let [(_, down), _] = &other_ways(&look, 1)[..] else {
             panic!("up and down, left and right")
         };

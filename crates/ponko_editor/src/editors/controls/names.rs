@@ -7,10 +7,10 @@ use eframe::egui::{
     self, Align2, Color32, ColorImage, CornerRadius, Painter, Pos2, Rect, Stroke, StrokeKind, TextureHandle,
     TextureOptions, Vec2, pos2,
 };
-use ponko::actions::{Action, Axis2Binding, AxisBinding, ButtonBinding, PressedInput, WheelDirection};
+use ponko::actions::{Action, Axis2Binding, AxisBinding, ButtonBinding, PressedInput};
 use ponko::input::{
     ControllerFamily, GamepadAxis, GamepadButton, GamepadStick, Gesture, GestureAxis, Glyph, GlyphAtlas, Key,
-    KeyLabels, MouseButton,
+    KeyLabels, MouseButton, WheelAxis, WheelStep,
 };
 
 use crate::theme::{self, Theme, size, space};
@@ -43,16 +43,6 @@ impl Default for Art {
             labels: KeyLabels::system().unwrap_or_else(KeyLabels::us),
             family: ControllerFamily::Xbox,
         }
-    }
-}
-
-fn direction(direction: WheelDirection) -> &'static str {
-    match direction {
-        WheelDirection::Up => "Wheel up",
-        WheelDirection::Down => "Wheel down",
-        WheelDirection::Left => "Wheel left",
-        WheelDirection::Right => "Wheel right",
-        _ => "Wheel",
     }
 }
 
@@ -134,7 +124,7 @@ impl Art {
             ButtonBinding::Mouse(button) => vec![Bit::Picture(Glyph::Mouse(*button))],
             ButtonBinding::Gamepad { button, .. } => vec![self.pad(*button)],
             ButtonBinding::Gesture(which) => vec![Bit::Cap(gesture(*which).into())],
-            ButtonBinding::Wheel(way) => vec![Bit::Cap(direction(*way).into())],
+            ButtonBinding::Wheel(way) => vec![Bit::Picture(Glyph::Wheel(*way))],
             ButtonBinding::Joystick { button, .. } => vec![Bit::Cap(format!("Joystick {}", button + 1))],
             ButtonBinding::JoystickHat { direction, .. } => {
                 vec![Bit::Cap(format!("Hat {}", format!("{direction:?}").to_lowercase()))]
@@ -166,7 +156,13 @@ impl Art {
             AxisBinding::Gamepad { axis, .. } => vec![Bit::Picture(Glyph::Axis(self.family, axis))],
             AxisBinding::Gesture { axis, .. } => vec![Bit::Cap(gesture_axis(axis).into())],
             AxisBinding::Joystick { axis, .. } => vec![Bit::Cap(format!("Joystick axis {}", axis + 1))],
-            AxisBinding::Wheel { .. } => vec![Bit::Cap("Wheel".into())],
+            AxisBinding::Wheel { axis, .. } => {
+                let steps = match axis {
+                    WheelAxis::Vertical => [WheelStep::Down, WheelStep::Up],
+                    WheelAxis::Horizontal => [WheelStep::Left, WheelStep::Right],
+                };
+                steps.map(|step| Bit::Picture(Glyph::Wheel(step))).into()
+            }
             _ => vec![Bit::Cap("?".into())],
         }
     }
@@ -182,7 +178,7 @@ impl Art {
             } => [up, left, down, right].map(|b| self.pad(b)).into(),
             Axis2Binding::Gamepad { stick, .. } => vec![Bit::Picture(Glyph::Stick(self.family, stick))],
             Axis2Binding::Drag { .. } => vec![Bit::Cap("Drag".into())],
-            Axis2Binding::Mouse { .. } => vec![Bit::Cap("Mouse".into())],
+            Axis2Binding::Mouse { .. } => vec![Bit::Picture(Glyph::MouseMotion)],
             _ => vec![Bit::Cap("?".into())],
         }
     }

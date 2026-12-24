@@ -578,19 +578,17 @@ mod tests {
         );
         let (sprites, batches) = ctx.gfx.draw_list.finish();
         assert_eq!(sprites.len(), 6);
-        let mut looks: Vec<_> = batches.iter().map(|b| (b.material, b.end - b.start)).collect();
-        // Plain sprites come first, in one batch; the order of the others
-        // follows the world's storage.
-        assert_eq!(looks[0], (0, 2));
-        looks.sort_unstable();
+        // In the order they were spawned, and then what the game draws.
+        let looks: Vec<_> = batches.iter().map(|b| (b.material, b.end - b.start)).collect();
         let some = Some(material);
         assert_eq!(
             looks,
             [
-                (0, 2),
+                (0, 1),
                 (style_key(BlendMode::Additive, None), 1),
                 (style_key(BlendMode::Alpha, some), 1),
                 (style_key(BlendMode::Multiply, some), 1),
+                (0, 1),
                 (style_key(BlendMode::Premultiplied, some), 1),
             ]
         );

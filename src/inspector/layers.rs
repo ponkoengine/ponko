@@ -91,7 +91,6 @@ fn code(layers: &CollisionLayers) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::reflect::WorldReflect;
 
     /// One frame of the section; the texts in it and where they are.
     fn frame(egui: &egui::Context, ctx: &mut Ctx, events: Vec<egui::Event>) -> Vec<(String, egui::Pos2)> {

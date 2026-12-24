@@ -1,5 +1,10 @@
 # Tweens: things on their way
 
+> **Maturity: [tested](maturity.md).** Game: none of the reference games; the
+> 2D template uses it. Tests: `tests/tweens.rs`. Platforms: Linux, macOS and
+> Windows, headless (the workspace tests in the list of checks). Graphics: not
+> covered by an image test of its own.
+
 A tween takes something from where it is to where you want it, over a time: a
 coin pops and fades, a door slides open, a lamp comes on. One call starts it, and
 the engine does the rest.

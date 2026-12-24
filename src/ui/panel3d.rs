@@ -400,10 +400,11 @@ impl Ctx {
             let viewport = panel.target.size();
             panel.pointer = pointer;
             ui.navigation = self.ui.navigation;
+            ui.set_binding_names(&self.ui_state.names);
             ui.events.clock = Some(self.events.clock());
             ui.sounds.lent = self.ui.sounds();
             ui.frame_with_text(viewport, &input, &mut self.gfx.text);
-            self.input.take_used(ui.used());
+            self.input.take_used(ui.used(), false);
             if let Some(sound) = ui.sounds.now.take() {
                 sound.play(&mut self.audio);
             }

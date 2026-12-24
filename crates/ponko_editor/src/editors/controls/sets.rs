@@ -3,9 +3,10 @@
 
 use std::fmt::Write as _;
 
-use ponko::actions::{Action, Axis2Binding, AxisBinding, WheelDirection};
-use ponko::input::{GamepadAxis, GamepadButton, GamepadStick, Gesture, Key, MouseButton};
-use ponko::prelude::vec2;
+use ponko::actions::{Action, Axis2Binding, AxisBinding};
+use ponko::input::{
+    GamepadAxis, GamepadButton, GamepadStick, Gesture, Key, MouseButton, MouseMotion, WheelAxis, WheelStep,
+};
 
 use crate::icons;
 
@@ -89,13 +90,7 @@ fn from_above() -> Vec<(&'static str, Action)> {
 }
 
 fn first_person() -> Vec<(&'static str, Action)> {
-    let look = Action::axis2((
-        Axis2Binding::Mouse {
-            scale: vec2(0.002, 0.002),
-        },
-        GamepadStick::Right,
-        Axis2Binding::Drag { scale: 0.004 },
-    ));
+    let look = Action::axis2((MouseMotion, GamepadStick::Right, Axis2Binding::Drag { scale: 0.004 }));
     vec![
         ("move", Action::move2d()),
         ("look", look),
@@ -114,7 +109,7 @@ fn first_person() -> Vec<(&'static str, Action)> {
 
 fn map() -> Vec<(&'static str, Action)> {
     let zoom = Action::axis((
-        AxisBinding::Wheel { scale: 1.0 },
+        WheelAxis::Vertical,
         [Key::Minus, Key::Equal],
         [GamepadButton::LeftTrigger, GamepadButton::RightTrigger],
         AxisBinding::Gesture {
@@ -146,11 +141,11 @@ fn menu() -> Vec<(&'static str, Action)> {
         ("back", Action::button((Key::Backspace, GamepadButton::East))),
         (
             "next page",
-            Action::button((Key::E, WheelDirection::Down, GamepadButton::RightBumper)),
+            Action::button((Key::E, WheelStep::Down, GamepadButton::RightBumper)),
         ),
         (
             "last page",
-            Action::button((Key::Q, WheelDirection::Up, GamepadButton::LeftBumper)),
+            Action::button((Key::Q, WheelStep::Up, GamepadButton::LeftBumper)),
         ),
         ("pause", Action::button((Key::Escape, GamepadButton::Start))),
     ]

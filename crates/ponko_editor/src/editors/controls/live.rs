@@ -52,16 +52,12 @@ pub struct Trails(pub HashMap<String, Vec2>);
 fn per_frame(action: &Action) -> Option<Vec2> {
     match action {
         Action::Axis(list) => list.iter().find_map(|b| match b {
-            AxisBinding::Wheel { scale } | AxisBinding::Gesture { scale, .. } => {
+            AxisBinding::Wheel { scale, .. } | AxisBinding::Gesture { scale, .. } => {
                 Some(Vec2::new(0.5 / scale.abs().max(1e-6), 0.0))
             }
             _ => None,
         }),
         Action::Axis2(list) => list.iter().find_map(|b| match b {
-            Axis2Binding::Mouse { scale } => {
-                let to = |s: f32| 0.02 / s.abs().max(1e-6);
-                Some(Vec2::new(to(scale.x), to(scale.y)))
-            }
             Axis2Binding::Drag { scale } => Some(Vec2::splat(0.02 / scale.abs().max(1e-6))),
             _ => None,
         }),
@@ -73,6 +69,19 @@ impl Trails {
     /// What `action` is now; once a frame.
     pub fn live(&mut self, input: &Input, name: &str, action: &Action) -> Live {
         let live = now(input, name, action);
+        if action.axes2().iter().any(|b| matches!(b, Axis2Binding::Mouse { .. })) {
+            // How fast a hand moves jumps from frame to frame.
+            let trail = self.0.entry(name.to_string()).or_default();
+            let to = live.at.clamp(Vec2::splat(-1.0), Vec2::splat(1.0));
+            *trail += (to - *trail) * 0.3;
+            if to == Vec2::ZERO && trail.length() < 0.02 {
+                *trail = Vec2::ZERO;
+            }
+            return Live {
+                down: false,
+                at: *trail,
+            };
+        }
         let Some(by) = per_frame(action) else {
             self.0.remove(name);
             return live;

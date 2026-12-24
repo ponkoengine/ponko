@@ -67,6 +67,7 @@ impl InputTester {
         let dt = (now - self.now).max(0.0) as f32;
         self.now = now;
         self.pads.update(&mut self.input, dt);
+        self.input.set_steps(dt, dt);
         self.input.begin_frame(now);
     }
 
