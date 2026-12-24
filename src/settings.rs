@@ -227,7 +227,7 @@ impl OwnPart {
 }
 
 fn say_default(what: &str, why: &dyn std::fmt::Display) {
-    eprintln!("ponko: the saved setting `{what}` can't be used, so it is the default again: {why}");
+    ponko_base::say!(Warn, "the saved setting `{what}` can't be used, so it is the default again: {why}");
 }
 
 /// A file as JSON, or its backup; nothing for a first run or two broken files.
@@ -246,7 +246,7 @@ fn read_file(storage: &Storage, name: &str) -> Map<String, Value> {
     } else {
         "the defaults"
     };
-    eprintln!("ponko: {name} can't be read, using {instead}: {error}");
+    ponko_base::say!(Warn, "{name} can't be read, using {instead}: {error}");
     backup.unwrap_or_default()
 }
 
@@ -674,7 +674,7 @@ impl Settings {
             match storage.write_json(name, &fields) {
                 Ok(()) => *written = fields,
                 Err(e) if !std::mem::replace(&mut self.said_unsaved, true) => {
-                    eprintln!("ponko: the player's settings can't be saved: {e}");
+                    ponko_base::say!(Warn, "the player's settings can't be saved: {e}");
                 }
                 Err(_) => {}
             }

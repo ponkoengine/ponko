@@ -1183,8 +1183,8 @@ impl Ctx {
             plays: BTreeMap::new(),
         });
         if unlinked {
-            eprintln!(
-                "ponko: {path}: the loaded save is from before saves linked glTF prefab instances to their scene: \
+            ponko_base::say!(Warn,
+                "{path}: the loaded save is from before saves linked glTF prefab instances to their scene: \
                  its prefab nodes are left to the save (save again to link them from now on)"
             );
             if let Some(r) = self.world.get_mut::<GltfRoot>(root) {
@@ -1393,7 +1393,7 @@ impl Ctx {
                 .filter(|n| n.props.collider.is_some() && n.part_of.is_none())
                 .count();
             if left_out > 0 {
-                eprintln!("ponko: {path}: {left_out} colliders left out: the physics3d feature is off");
+                ponko_base::say!(Warn, "{path}: {left_out} colliders left out: the physics3d feature is off");
             }
         }
 

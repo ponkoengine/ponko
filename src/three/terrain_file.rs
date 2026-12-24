@@ -421,7 +421,8 @@ pub(crate) fn follow_files(ctx: &mut Ctx) {
     if wants {
         for one in wanting(ctx) {
             if let Err((e, err)) = give(ctx, vec![one], Prepared::default()) {
-                eprintln!("{err} (its entity {} is despawned)", e.to_bits());
+                let what = format!("{err} (its entity {} is despawned)", e.to_bits());
+                ponko_base::messages::say_plain(ponko_base::messages::Level::Error, None, &what);
                 ctx.world.despawn(e);
             }
         }

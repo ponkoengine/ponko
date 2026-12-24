@@ -798,7 +798,7 @@ impl Ctx {
                 continue;
             };
             if let Err(e) = self.read_prefab_files(&instance.path) {
-                eprintln!("ponko: an instance of {} is saved as a copy: {e}", instance.path);
+                ponko_base::say!(Warn, "an instance of {} is saved as a copy: {e}", instance.path);
                 continue;
             }
             parts.extend(instance.parts.iter().map(|p| p.1));

@@ -91,7 +91,7 @@ impl Game {
             game.collision_layers = layers(&file, &text, &mut problems);
         }
         for problem in &problems {
-            eprintln!("ponko: assets/{}: {problem}", project.name());
+            ponko_base::say!(Error in project.name(), "assets/{}: {problem}", project.name());
         }
         let made = game.settings();
         let running = RunningProject {
@@ -246,7 +246,7 @@ pub(super) fn before_setups(ctx: &mut Ctx) {
         tell("icon", ctx.show_project_icon(icon));
     }
     for problem in &wrong {
-        eprintln!("ponko: assets/{}: {problem}", project.name);
+        ponko_base::say!(Error in &project.name, "assets/{}: {problem}", project.name);
     }
     project.problems.extend(wrong);
     ctx.project = Some(project);
@@ -454,7 +454,7 @@ impl Ctx {
             self.world.insert_resource(layers);
         }
         for problem in &problems {
-            eprintln!("ponko: assets/{}: {problem}", project.name);
+            ponko_base::say!(Error in &project.name, "assets/{}: {problem}", project.name);
         }
         // Everything but what was just done.
         let later = |of: &ProjectFile| {
@@ -482,8 +482,8 @@ impl Ctx {
             of
         };
         if later(&file) != later(&project.file) {
-            eprintln!(
-                "ponko: assets/{}: some of what changed counts when the game starts next",
+            ponko_base::say!(Warn in &project.name,
+                "assets/{}: some of what changed counts when the game starts next",
                 project.name
             );
         }
@@ -530,7 +530,7 @@ impl Ctx {
             self.gfx.set_vsync(new.vsync.unwrap_or(true));
         }
         for error in done.into_iter().filter_map(Result::err) {
-            eprintln!("ponko: {error}");
+            ponko_base::say!(Warn, "{error}");
         }
     }
 }

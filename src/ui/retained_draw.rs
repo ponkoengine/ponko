@@ -175,7 +175,7 @@ impl Ctx {
                     }
                     strings.set_font(&language, font);
                 }
-                Err(e) => eprintln!("ponko: the {language} string table's font: {e}"),
+                Err(e) => ponko_base::say!(Warn, "the {language} string table's font: {e}"),
             }
         }
         self.ui.localize(strings);

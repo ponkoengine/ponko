@@ -781,7 +781,7 @@ impl Ctx {
         if let Ok(json) = serde_json::to_value(memory)
             && let Err(e) = self.load_assets_named(&json, Missing::StandsIn)
         {
-            eprintln!("ponko: level {}: {e}", entered.name);
+            ponko_base::say!(Warn, "level {}: {e}", entered.name);
         }
         for (n, members) in memory.added.iter().enumerate() {
             for i in 0..members.len() {
@@ -931,7 +931,7 @@ impl Ctx {
                     let pairs = was.entities.iter();
                     now.extend(pairs.filter_map(|(name, old)| Some((*old, *entities.get(name)?))));
                 }
-                Err(e) => eprintln!("ponko: the save has the level {name:?} open, which can't be spawned: {e}"),
+                Err(e) => ponko_base::say!(Error, "the save has the level {name:?} open, which can't be spawned: {e}"),
             }
         }
         if !now.is_empty() {

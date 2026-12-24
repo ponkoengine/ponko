@@ -194,8 +194,8 @@ impl Ctx {
             && !inner.kinds.iter().any(|k| k.places())
         {
             inner.looks.told = true;
-            eprintln!(
-                "ponko: {path} will be where its file says on the other machines, because nothing declared says \
+            ponko_base::say!(Warn,
+                "{path} will be where its file says on the other machines, because nothing declared says \
                  where it is: add .interpolated::<Transform>() to the Replication"
             );
         }
@@ -288,7 +288,7 @@ impl Ctx {
             return;
         };
         if inner.broken.insert(path.to_string()) {
-            eprintln!("ponko: the replicated prefab {path} can't be shown: {}", e.message());
+            ponko_base::say!(Error, "the replicated prefab {path} can't be shown: {}", e.message());
         }
     }
 

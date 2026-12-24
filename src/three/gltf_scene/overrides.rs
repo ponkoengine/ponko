@@ -372,8 +372,8 @@ impl Ctx {
             return Some(other);
         }
         if self.world.get::<crate::reflect::NotSaved>(parent).is_some() {
-            eprintln!(
-                "ponko: {}: node \"{path}\" hangs off entity {now_to}, which saves leave out: that parent isn't kept",
+            ponko_base::say!(Warn,
+                "{}: node \"{path}\" hangs off entity {now_to}, which saves leave out: that parent isn't kept",
                 scene.path
             );
             return None;
@@ -431,7 +431,7 @@ impl Ctx {
                             self.world.insert(e, crate::attach::Attached3D::to(to));
                         }
                     },
-                    None => eprintln!("ponko: {file}: node \"{path}\": the parent it was attached to is gone"),
+                    None => ponko_base::say!(Warn, "{file}: node \"{path}\": the parent it was attached to is gone"),
                 }
             }
             let components: Vec<(String, Value)> = o.components.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
@@ -461,7 +461,7 @@ impl Ctx {
                 _ => value.clone(),
             };
             if let Err(err) = self.world.set_json(e, name, value) {
-                eprintln!("ponko: {file}: node \"{path}\": its override of {name} is left out: {err}");
+                ponko_base::say!(Warn, "{file}: node \"{path}\": its override of {name} is left out: {err}");
             }
         }
         for name in remove {
@@ -571,7 +571,7 @@ impl Ctx {
             }
             link.insert("to".into(), serde_json::json!(to.to_bits()));
             if let Err(err) = self.world.set_json(e, "Attached3D", Value::Object(link)) {
-                eprintln!("ponko: {file}: node \"{path}\": the link to its parent in another scene is left out: {err}");
+                ponko_base::say!(Warn, "{file}: node \"{path}\": the link to its parent in another scene is left out: {err}");
             }
         }
     }
@@ -660,7 +660,7 @@ impl Ctx {
         for root in touched {
             self.record_scene_overrides(root);
             if let Err(e) = self.refresh_gltf_scene(root) {
-                eprintln!("ponko: {e}");
+                ponko_base::say!(Warn, "{e}");
             }
         }
         // The file dressed them again: what they had on top of it comes back.

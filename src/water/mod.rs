@@ -2299,7 +2299,7 @@ fn drawn_for<'a>(
         match Drawn::make(ctx, desc, glint) {
             Ok(drawn) => state.drawn = Some(Box::new(drawn)),
             Err(e) => {
-                eprintln!("ponko: the water of {body:?} can't be drawn: {e}");
+                ponko_base::say!(Warn, "the water of {body:?} can't be drawn: {e}");
                 state.failed = true;
             }
         }

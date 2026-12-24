@@ -2091,8 +2091,8 @@ pub(crate) fn warn_if_off(ctx: &mut Ctx, path: &str) {
     static SAID: std::sync::Once = std::sync::Once::new();
     if ctx.world.get_resource::<Drawn3D>().is_none() && ctx.world.query::<&RigidBody3D>().iter().next().is_some() {
         SAID.call_once(|| {
-            eprintln!(
-                "ponko: warning: {path} has 3D bodies, but the game doesn't turn physics on, so they stay where they \
+            ponko_base::say!(Warn,
+                "warning: {path} has 3D bodies, but the game doesn't turn physics on, so they stay where they \
                  are: add `.physics3d(vec3(0.0, -9.81, 0.0))` after `Game::new(..)`"
             )
         });

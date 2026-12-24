@@ -136,7 +136,7 @@ impl Ctx {
         match mesh {
             Ok(mesh) => Some(Collider3D::mesh(mesh)),
             Err(e) => {
-                eprintln!("ponko: warning: {path} gets no collider: {e}");
+                ponko_base::say!(Warn in path, "warning: {path} gets no collider: {e}");
                 None
             }
         }

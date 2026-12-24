@@ -70,7 +70,7 @@ impl Ctx {
         match self.gfx.sprite_clips(file, layer) {
             Err(e) if missing == Missing::StandsIn => {
                 if self.gfx.stand_in_clips(file, layer) {
-                    eprintln!("ponko: error: {e}");
+                    ponko_base::say!(Error in file, "error: {e}");
                 }
             }
             loaded => drop(loaded?),
@@ -94,7 +94,7 @@ impl Ctx {
             Named::Font => self.gfx.stand_in_font(name),
         };
         if new {
-            eprintln!("ponko: error: {e}");
+            ponko_base::say!(Error in name, "error: {e}");
         }
         Ok(())
     }

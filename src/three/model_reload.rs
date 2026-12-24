@@ -313,7 +313,7 @@ impl Ctx {
                 Ok(None) => {}
                 Ok(Some(notes)) => {
                     if !notes.is_empty() {
-                        eprintln!("ponko: {name}: {}", notes.join("; "));
+                        ponko_base::say!(Warn in &name, "{name}: {}", notes.join("; "));
                     }
                     self.assets.report_reload(name, Ok(()));
                 }

@@ -296,6 +296,7 @@ pub mod inventory;
 pub mod locale;
 pub mod look;
 pub mod math;
+pub mod messages;
 #[cfg_attr(not(feature = "3d"), allow(dead_code))] // the game's limit is for 3D textures
 mod mip_limit;
 pub mod mods;

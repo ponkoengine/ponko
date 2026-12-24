@@ -1062,8 +1062,8 @@ impl SkinFrame {
         if let Some(e) = looped
             && !std::mem::replace(&mut self.warned_loop, true)
         {
-            eprintln!(
-                "ponko: entity {e:?} is attached to a joint of something that is attached to it in turn \
+            ponko_base::say!(Warn,
+                "entity {e:?} is attached to a joint of something that is attached to it in turn \
                  (AttachToJoint): what hangs in such a loop stays where it is"
             );
         }

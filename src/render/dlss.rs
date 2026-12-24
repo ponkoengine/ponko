@@ -661,7 +661,7 @@ mod vk {
                     true
                 }
                 Err(reason) => {
-                    eprintln!("ponko: DLSS is off: {reason}; FSR upscales instead");
+                    ponko_base::say!(Warn, "DLSS is off: {reason}; FSR upscales instead");
                     self.failed = Some(reason);
                     false
                 }
@@ -781,8 +781,8 @@ mod vk {
             });
             if fresh && !self.takes(quality, render, window) {
                 if self.failed.is_none() {
-                    eprintln!(
-                        "ponko: DLSS doesn't take a {}x{} frame for {}x{}: FSR upscales instead",
+                    ponko_base::say!(Warn,
+                        "DLSS doesn't take a {}x{} frame for {}x{}: FSR upscales instead",
                         render.0, render.1, window.0, window.1
                     );
                     self.failed = Some("DLSS doesn't take this render scale");
@@ -1110,7 +1110,7 @@ mod vk {
                     });
                 }
                 if !evaluated {
-                    eprintln!("ponko: DLSS failed to evaluate: FSR upscales instead");
+                    ponko_base::say!(Warn, "DLSS failed to evaluate: FSR upscales instead");
                     self.eval_failed.store(true, std::sync::atomic::Ordering::Release);
                     // Keep the session for the drop's orderly shutdown, but
                     // never use it again.

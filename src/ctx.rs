@@ -845,7 +845,7 @@ impl Ctx {
                     }
                     None => {
                         if let Err(e) = result {
-                            eprintln!("ponko: {e}");
+                            ponko_base::say!(Warn, "{e}");
                         }
                     }
                 }
@@ -1676,6 +1676,7 @@ impl Ctx {
         if !self.assets.watcher.on() {
             return;
         }
+        self.assets.reload_began = Some(web_time::Instant::now());
         let mut changed = std::mem::take(&mut self.assets.reload_pending);
         self.assets.watcher.changed(now, &mut changed);
         self.reload_imports(&mut changed);
@@ -1820,11 +1821,12 @@ impl Ctx {
             let was = self.gfx.resized.now(texture);
             match self.gfx.reload_texture(texture, &file, &name) {
                 Ok(now) => {
+                    self.assets.settle(&name);
                     if now.size() == was.size() {
-                        eprintln!("ponko: reloaded {name}");
+                        ponko_base::say!(Done in &name, "reloaded {name}");
                     } else {
-                        eprintln!(
-                            "ponko: reloaded {name}, now {} x {} (was {} x {})",
+                        ponko_base::say!(Done in &name,
+                            "reloaded {name}, now {} x {} (was {} x {})",
                             now.width(),
                             now.height(),
                             was.width(),
@@ -1833,7 +1835,7 @@ impl Ctx {
                         self.image_resized(&name, was, now);
                         // Cut again; what no longer fits is said where it is played.
                         if let Err(e) = self.gfx.reload_sprite_clips(|path| path == name) {
-                            eprintln!("ponko: {e}");
+                            ponko_base::say!(Warn, "{e}");
                         }
                         resized.push(now);
                         self.each_ui(|ui| ui.picture_resized(now));
@@ -1842,7 +1844,7 @@ impl Ctx {
                     self.assets.reloaded_files.push(name);
                 }
                 // Often a file caught halfway through saving; the next save reloads it.
-                Err(e) => eprintln!("ponko: {e}"),
+                Err(e) => ponko_base::say!(Error in &name, "{e}"),
             }
         }
         self.check_normal_map_sizes(&resized);

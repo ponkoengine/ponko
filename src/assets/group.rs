@@ -1564,7 +1564,7 @@ impl Ctx {
             }
             if let Err(error) = self.advance_item(index, i, frame) {
                 let group = &mut self.assets.groups.list[index];
-                eprintln!("ponko: asset group \"{}\": {error} (after it failed)", group.name);
+                ponko_base::say!(Error, "asset group \"{}\": {error} (after it failed)", group.name);
                 group.items[i].step = Step::Waiting;
                 group.in_flight -= 1;
             }

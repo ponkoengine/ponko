@@ -141,8 +141,8 @@ impl Pages {
                 if used + area(side) > MAX_PIXELS {
                     self.full = true;
                     if !std::mem::replace(&mut self.warned, true) {
-                        eprintln!(
-                            "ponko: the text on screen needs more than the glyph atlas's {} MiB, so some letters \
+                        ponko_base::say!(Warn,
+                            "the text on screen needs more than the glyph atlas's {} MiB, so some letters \
                              are not drawn; draw less text at once, or in fewer sizes",
                             (MAX_PIXELS * 4) >> 20
                         );
