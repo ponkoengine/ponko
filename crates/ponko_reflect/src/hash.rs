@@ -627,7 +627,8 @@ impl<'a> ser::Serializer for &'a mut Words {
 }
 
 /// A sequence: its elements, then its length.
-pub(super) struct Seq<'a> {
+#[doc(hidden)]
+pub struct Seq<'a> {
     words: &'a mut Words,
     len: u64,
 }

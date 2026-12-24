@@ -14,9 +14,6 @@
 //! (MCP) bridge, the inspector, and save/load.
 #![deny(missing_docs)]
 
-use ponko_ecs::World;
-use serde_json::Value;
-
 mod animation;
 mod asset_shapes;
 mod audio2d;

@@ -428,7 +428,7 @@ pub struct Registry {
     resource_schemas: HashMap<String, (ValueSchema, SchemaSource)>,
     /// How [`world_hash`] reads a reflected component without making JSON,
     /// by name. A component without one is hashed through its JSON.
-    hashers: HashMap<String, hash::HashFn>,
+    pub hashers: HashMap<String, hash::HashFn>,
     /// The same for reflected resources.
     resource_hashers: HashMap<String, hash::HashFn>,
 }
@@ -1616,8 +1616,6 @@ pub fn name_layers(world: &World, mut schema: Value) -> Value {
     if let Some(layers) = layers(world) {
         crate::schema::fill_in_layers(&mut schema, &layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>());
     }
-    #[cfg(not(any(feature = "physics", feature = "physics3d")))]
-    let _ = (world, &mut schema);
     schema
 }
 
@@ -1634,7 +1632,6 @@ fn touching(world: &World) -> Value {
         let touches = layers.into_iter().map(|l| (l.name, json!(l.touches)));
         return touches.collect::<serde_json::Map<_, _>>().into();
     }
-    let _ = world;
     json!({})
 }
 

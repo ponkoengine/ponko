@@ -494,7 +494,7 @@ fn saved_version(save: &JsonValue) -> Result<u32, ReflectError> {
 
 /// `save` migrated to the game's save version of `world` (version 0 if it
 /// has no [`SaveMigrations`]).
-pub(crate) fn migrate<'a>(world: &World, save: &'a Value) -> Result<Cow<'a, Value>, ReflectError> {
+pub fn migrate<'a>(world: &World, save: &'a Value) -> Result<Cow<'a, Value>, ReflectError> {
     match world.get_resource::<SaveMigrations>() {
         Some(m) => m.migrate(save),
         None => SaveMigrations::default().migrate(save),

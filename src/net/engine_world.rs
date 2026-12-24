@@ -11,15 +11,13 @@ use ponko_net::internal::{Arrival, Engine, HashParts, Payload, Pending, Work, Wo
 /// The world hash, the world save and the job threads.
 pub(crate) struct EngineWorld;
 
-impl From<WorldHashParts> for HashParts {
-    fn from(WorldHashParts { total, parts }: WorldHashParts) -> Self {
-        Self { total, parts }
-    }
+fn parts_of(WorldHashParts { total, parts }: WorldHashParts) -> HashParts {
+    HashParts { total, parts }
 }
 
 impl Engine for EngineWorld {
     fn hash(&self, world: &World) -> HashParts {
-        WorldHashParts::of(world).into()
+        parts_of(WorldHashParts::of(world))
     }
 
     fn copy(&self, world: &World) -> Box<dyn FnOnce() -> WorldCopy + Send> {
@@ -28,7 +26,7 @@ impl Engine for EngineWorld {
         let mut capture = WorldCapture::new();
         capture.capture(world);
         Box::new(move || WorldCopy {
-            hash: capture.hash_parts().into(),
+            hash: parts_of(capture.hash_parts()),
             state: capture
                 .save()
                 .map(|save| {
