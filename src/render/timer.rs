@@ -277,22 +277,22 @@ impl GpuTimer {
 
     /// Why [`new`](Self::new) gave no timer on `device`: it has no
     /// timestamp queries, or the query-set budget refused one.
-    pub fn why_none(device: &wgpu::Device) -> crate::perf::GpuUntimed {
+    pub fn why_none(device: &wgpu::Device) -> super::report::GpuUntimed {
         if device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
-            crate::perf::GpuUntimed::QuerySetBudget
+            super::report::GpuUntimed::QuerySetBudget
         } else {
-            crate::perf::GpuUntimed::NoTimestamps
+            super::report::GpuUntimed::NoTimestamps
         }
     }
 
     /// Why the latest frame has no usable GPU time, if it has none: timing
     /// is off, or no timed frame's timestamps have come back (none yet, or
     /// the readbacks are all in flight).
-    pub fn untimed(&self) -> Option<crate::perf::GpuUntimed> {
+    pub fn untimed(&self) -> Option<super::report::GpuUntimed> {
         if self.cadence.every == 0 {
-            Some(crate::perf::GpuUntimed::Off)
+            Some(super::report::GpuUntimed::Off)
         } else if self.frames_read == 0 || self.starved {
-            Some(crate::perf::GpuUntimed::NotReady)
+            Some(super::report::GpuUntimed::NotReady)
         } else {
             None
         }
@@ -929,7 +929,10 @@ mod tests {
         };
         assert!(!device.features().contains(wgpu::Features::TIMESTAMP_QUERY));
         assert!(GpuTimer::new(&device, &queue).is_none());
-        assert_eq!(GpuTimer::why_none(&device), crate::perf::GpuUntimed::NoTimestamps);
+        assert_eq!(
+            GpuTimer::why_none(&device),
+            super::super::report::GpuUntimed::NoTimestamps
+        );
     }
 
     /// A timer says why it has no usable time: not ready before the first
@@ -939,7 +942,7 @@ mod tests {
     #[cfg(feature = "3d")]
     #[test]
     fn a_timer_says_why_the_latest_frame_has_no_gpu_time() {
-        use crate::perf::GpuUntimed;
+        use super::super::report::GpuUntimed;
         let Some((device, queue)) = device(wgpu::Features::TIMESTAMP_QUERY) else {
             return;
         };
@@ -1287,7 +1290,10 @@ mod tests {
             );
             // And say why: the budget, not a lack of timestamps.
             for d in devices.iter().filter(|d| d.3.is_none()) {
-                assert_eq!(GpuTimer::why_none(&d.0), crate::perf::GpuUntimed::QuerySetBudget);
+                assert_eq!(
+                    GpuTimer::why_none(&d.0),
+                    super::super::report::GpuUntimed::QuerySetBudget
+                );
             }
         } else {
             assert_eq!(made, DEVICES * 2, "no limit is known on this backend");

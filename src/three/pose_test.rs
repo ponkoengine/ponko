@@ -238,6 +238,7 @@ fn a_frame_draws_the_same_when_unseen_characters_are_left_unposed() {
                     skins.viewers.add_lamps(world);
                 }
             }
+            super::joints::pose_skeletons(world, skins, &assets);
             skins.collect(world, &assets);
             let mut frame = Frame3D::default();
             frame.collect(world, &assets, skins, &camera, &lighting);

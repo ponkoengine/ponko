@@ -174,7 +174,7 @@ impl Rig {
             contents: bytemuck::cast_slice::<SpriteInstance, u8>(&instances),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        let projection = crate::ctx::screen_projection(Vec2::splat(SIZE as f32));
+        let projection = crate::render::screen_projection(Vec2::splat(SIZE as f32));
         let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(&projection.to_cols_array()),

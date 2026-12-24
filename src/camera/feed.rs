@@ -67,7 +67,7 @@ pub(crate) fn update_camera_rigs(ctx: &mut crate::ctx::Ctx) {
     // Held items in front of the camera where the rigs put it (and again
     // just before the frame is drawn, after later systems).
     #[cfg(feature = "3d")]
-    crate::three::view_model::place_held_items(&mut ctx.world, &ctx.scene3d.camera, ctx.scene3d.view_model.as_ref());
+    crate::three::held_item::place_held_items(&mut ctx.world, &ctx.scene3d.camera, ctx.scene3d.view_model.as_ref());
 }
 
 /// The rigs' part of [`update_camera_rigs`].

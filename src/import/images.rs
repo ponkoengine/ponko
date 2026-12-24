@@ -3,6 +3,7 @@
 use glam::Vec2;
 
 use super::{Filter, ImageSettings};
+use crate::render::block_format::halvings;
 use crate::texture::{Look, Texture, TextureFilter};
 
 impl ImageSettings {
@@ -18,13 +19,6 @@ impl ImageSettings {
             corners: self.corners.unwrap_or(0.0),
         }
     }
-}
-
-/// How many times an image of `width` x `height` is halved to have no side
-/// above `limit`.
-pub(crate) fn halvings(width: u32, height: u32, limit: Option<u32>) -> u32 {
-    let longest = width.max(height);
-    limit.map_or(0, |limit| (0..32).find(|n| longest >> n <= limit).unwrap_or(0))
 }
 
 /// # What an image is meant to be
