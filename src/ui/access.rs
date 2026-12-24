@@ -669,7 +669,7 @@ impl Ui {
             position: state.position,
             selection: (n.widget == UiWidget::TextInput).then_some((n.anchor, n.caret)),
             live: n.access_live,
-            rect: n.rect,
+            rect: n.motion.hit.map_rect(n.rect),
             focusable: self.focusable(id),
             focused: self.focus() == Some(id),
             disabled,

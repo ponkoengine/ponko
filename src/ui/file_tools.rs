@@ -100,7 +100,7 @@ impl Ui {
             UiVar::Flag(on) => Some((*on).into()),
             UiVar::Color(color) => Some(hex_of(*color, color.a < 1.0).into()),
             // It has no name any more.
-            UiVar::Texture(_) => None,
+            UiVar::Image(_) => None,
         };
         let screens = self.files.open.iter();
         let screens = screens.filter(|open| !open.is_row() && self.is_shown(open.root));

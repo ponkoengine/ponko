@@ -13,6 +13,7 @@ use crate::{
     color::{Color, contrast_of},
     text::Font,
     texture::Texture,
+    ui::UiImage,
 };
 use taffy::prelude::*;
 
@@ -1255,9 +1256,9 @@ impl UiBuilder<'_> {
     /// assert_eq!(ui.paint(id).unwrap().slice, 4.0);
     /// # }
     /// ```
-    pub fn texture(self, texture: Texture, slice: f32) -> Self {
+    pub fn texture(self, image: impl Into<UiImage>, slice: f32) -> Self {
         self.paint_with(|p| {
-            p.texture = Some(texture);
+            p.texture = Some(image.into());
             p.slice = slice;
         })
     }
@@ -1360,8 +1361,8 @@ impl UiBuilder<'_> {
         let radius = radius.into();
         self.paint_with(|p| p.radius = Some(radius))
     }
-    /// Draws it turned about its middle, in radians, clockwise; see
-    /// [`Ui::set_rotation`].
+    /// Turns it, and what is in it, around its [`pivot`](Self::pivot), in
+    /// radians, clockwise; see [`Ui::set_rotation`].
     /// ```
     /// let mut ui = ponko::ui::Ui::default();
     /// let map = ui.root().id();
@@ -1369,6 +1370,29 @@ impl UiBuilder<'_> {
     /// ```
     pub fn rotated(self, angle: f32) -> Self {
         self.ui.set_rotation(self.id, angle);
+        self
+    }
+    /// What it is turned and scaled around, from `(0, 0)` at its top left to
+    /// `(1, 1)` at its bottom right; see [`Ui::set_pivot`].
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let hand = ui.root().id();
+    /// ui.button(hand, "Ace").rotated(-0.1).pivot(vec2(0.5, 1.2));
+    /// ```
+    pub fn pivot(self, pivot: glam::Vec2) -> Self {
+        self.ui.set_pivot(self.id, pivot);
+        self
+    }
+    /// Its children glide to their new places in `seconds`; see
+    /// [`Ui::set_glides`].
+    /// ```
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// ui.panel(root).glides(0.2);
+    /// ```
+    pub fn glides(self, seconds: f32) -> Self {
+        self.ui.set_glides(self.id, seconds);
         self
     }
     /// The words an empty text field shows; see [`Ui::set_placeholder`].
@@ -1572,15 +1596,17 @@ impl Ui {
     pub fn button(&mut self, parent: UiId, text: impl AsRef<str>) -> UiBuilder<'_> {
         self.build(parent, UiWidget::Button).text(text)
     }
-    /// An image, stretched over the node.
+    /// An image, stretched over the node: a [`Texture`], a
+    /// [frame of a sheet](crate::sheet::SpriteSheet::image) or a part of a
+    /// picture ([`UiImage`]).
     /// ```
     /// use ponko::prelude::*;
     /// # fn build(ui: &mut ponko::ui::Ui, root: ponko::ui::UiId, coin: Texture) {
     /// let icon = ui.image(root, coin).layout(ponko::ui::UiLayout::fixed(32.0, 32.0)).id();
     /// # }
     /// ```
-    pub fn image(&mut self, parent: UiId, texture: Texture) -> UiBuilder<'_> {
-        self.build(parent, UiWidget::Image).texture(texture, 0.0)
+    pub fn image(&mut self, parent: UiId, image: impl Into<UiImage>) -> UiBuilder<'_> {
+        self.build(parent, UiWidget::Image).texture(image, 0.0)
     }
     /// A clipped, scrolling container. Not called `scroll`, because
     /// [`Ui::scroll`] already reads a node's scroll offset.

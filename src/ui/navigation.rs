@@ -632,7 +632,7 @@ impl Ui {
             }
             // Scrolled out of an area the focus isn't in: not on screen.
             if ui.scroll_around(id).is_some_and(|a| !ui.is_inside(focus, a))
-                && intersect(n.rect, n.clip).size().cmple(Vec2::ZERO).any()
+                && intersect(n.motion.hit.map_rect(n.rect), n.clip).size().cmple(Vec2::ZERO).any()
             {
                 return None;
             }

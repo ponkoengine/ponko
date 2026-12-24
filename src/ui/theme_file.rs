@@ -19,6 +19,7 @@ use crate::reflect::parts::Part;
 use crate::reflect::{ValueSchema, schema_item};
 use crate::schema::FieldNotes;
 use crate::text::{Font, TextAlign, TextOutline, TextShadow};
+use super::UiImage;
 use crate::texture::Texture;
 use glam::Vec2;
 
@@ -83,7 +84,7 @@ pub(super) struct StateStyle {
     pub line: Option<Color>,
     pub width: Option<f32>,
     pub scale: Option<f32>,
-    pub texture: Option<Texture>,
+    pub texture: Option<UiImage>,
 }
 
 /// What a widget with a style looks like.
@@ -505,7 +506,7 @@ impl Styles {
         let number = |keys: &Map<String, Value>, key: &str| Some(keys.get(key)?.as_f64()? as f32);
         let picture = |keys: &Map<String, Value>| self.pictures.get(keys.get("texture")?.as_str()?).copied();
         if let Some(texture) = picture(keys) {
-            p.texture = Some(texture);
+            p.texture = Some(texture.into());
             p.slice = 0.0;
             if control {
                 // The picture is the control: its colours are the states'.
@@ -613,7 +614,7 @@ impl Styles {
             s.line = color(change, "border").or(s.line);
             s.width = number(change, "border_width").or(s.width);
             s.scale = number(change, "scale").or(s.scale);
-            s.texture = picture(change).or(s.texture);
+            s.texture = picture(change).map(UiImage::from).or(s.texture);
         }
     }
 

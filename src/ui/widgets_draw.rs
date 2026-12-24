@@ -8,6 +8,9 @@ use super::theme_file::{State, StateStyle};
 use crate::{camera::Rect, color::Color, ctx::Ctx, gfx::TextPart, text::TextParams};
 use glam::{Vec2, vec2};
 
+/// How opaque the place is that a dragged node was taken from.
+pub(super) const LEFT_BEHIND: f32 = 0.35;
+
 impl Ui {
     /// Whether a key-binding field is listening (for the engine's input).
     pub(crate) fn capturing(&self) -> bool {
@@ -92,7 +95,7 @@ impl Ui {
     }
 
     /// The picture behind node `n`, in the state it is in.
-    pub(super) fn backdrop(&self, n: &super::retained::Node) -> Option<crate::texture::Texture> {
+    pub(super) fn backdrop(&self, n: &super::retained::Node) -> Option<super::UiImage> {
         self.state_change(n, self.paint_state(n.id), |s| s.texture)
             .or(n.paint.texture)
     }
@@ -108,6 +111,17 @@ impl Ui {
         let start = n.rect.min.x + (edges.0 + SLIDER_END) * self.scale;
         let end = n.rect.max.x - (edges.1 + SLIDER_END) * self.scale;
         (start, (end - start).max(1.0))
+    }
+
+    /// The dragged node, and how far the pointer took it, when it is drawn
+    /// there with everything in it: one with a picture or with children. Of
+    /// a plain one, such as a row of a list, its text is.
+    pub(super) fn dragged_whole(&self) -> Option<(UiId, Vec2)> {
+        let (Some(item), Some(Drag::Item(_, start))) = (self.widgets.dragging, self.drag) else {
+            return None;
+        };
+        let n = self.node(item).filter(|_| self.is_where_taken(item))?;
+        (n.paint.texture.is_some() || !n.children.is_empty()).then(|| (item, self.pointer - start))
     }
 
     /// The state node `id` is drawn in now.
@@ -509,15 +523,17 @@ impl Ctx {
                 outline(&mut self.gfx, r, ring, theme.accent, z);
             }
         }
+        if let Some(item) = ui.widgets.dragging
+            && let Some(target) = ui.drop_target_at(item, ui.pointer)
+            && let Some(r) = ui.rect(target)
+        {
+            outline(&mut self.gfx, r, ring, theme.accent, z);
+        }
         if let (Some(item), Some(Drag::Item(_, start))) = (ui.widgets.dragging, ui.drag)
             && let Some(n) = ui.node(item)
+            && ui.dragged_whole().is_none()
         {
             let pointer = ui.pointer;
-            if let Some(target) = ui.drop_target_at(item, pointer)
-                && let Some(r) = ui.rect(target)
-            {
-                outline(&mut self.gfx, r, ring, theme.accent, z);
-            }
             // The item follows the pointer, a little see-through.
             let offset = pointer - start;
             let ghost = Rect {
@@ -530,19 +546,6 @@ impl Ctx {
             }
             fill.a *= 0.8;
             self.gfx.ui_fill_rounded(ghost, fill, z + 0.1, ui.corners(item));
-            if let Some(texture) = n.paint.texture {
-                self.gfx.ui_list.push(
-                    texture.id,
-                    z + 0.2,
-                    crate::render::batch::SpriteInstance::new(
-                        ghost.min.into(),
-                        ghost.size().into(),
-                        [0.0, 0.0],
-                        0.0,
-                        n.paint.color.to_rgba8(),
-                    ),
-                );
-            }
             let params = TextParams {
                 font: n.paint.font,
                 size: n.paint.font_size * scale,

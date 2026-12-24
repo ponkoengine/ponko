@@ -832,6 +832,9 @@ name = "menus"
 name = "ui_shop"
 
 [[example]]
+name = "ui_cards"
+
+[[example]]
 name = "ui_menu"
 
 [[example]]

@@ -143,6 +143,8 @@ pub(super) enum Takes {
     OneOrTwo,
     /// One number, one across and one down, or left, top, right, bottom.
     Sides,
+    /// `[left, top, width, height]`.
+    Region,
     /// One radius, or four clockwise from the top left.
     Corners,
     /// How many columns, or the shares of their widths.
@@ -287,6 +289,8 @@ pub(super) const NODE_KEYS: &[Key] = {
         "placeholder_key" Text, false, |k| matches!(k, Kind::TextInput | Kind::KeyBinding), "The same by its name in the string tables.";
         "max_length" Count, false, |k| k == Kind::TextInput, "The most characters the player can type.";
         "texture" File("image"), true, boxed, "The picture it shows, or that is its background.";
+        "region" Region, false, boxed,
+            "The part of the picture that is shown, in its pixels: `[left, top, width, height]`. A card out of the image that holds all of them.";
         "slice" Positive, false, boxed,
             "How many pixels of the picture's edge keep their size when it is stretched.";
         "tiled" Flag, false, boxed, "The picture, or what is between its edges, repeats instead of being stretched.";
@@ -310,7 +314,11 @@ pub(super) const NODE_KEYS: &[Key] = {
         "border_width" Positive, false, boxed, "How wide its edge is.";
         "radius" Corners, false, boxed, "How round its corners are: one number, or four clockwise from the top left.";
         "turn" Number, false, |k| matches!(k, Kind::Label | Kind::Title | Kind::Image | Kind::Panel | Kind::Button),
-            "How far it is drawn turned, in degrees clockwise.";
+            "How far it, and what is in it, is turned, in degrees clockwise. It is pressed where it is drawn.";
+        "pivot" Pair, false, |k| matches!(k, Kind::Label | Kind::Title | Kind::Image | Kind::Panel | Kind::Button),
+            "What it is turned and scaled around: `[0, 0]` is its top left, `[1, 1]` its bottom right. Without, its middle.";
+        "glides" Positive, false, |k| all(k) && k.holds(),
+            "How many seconds its children take to a new place, instead of being there at once.";
         "clip" Flag, false, |k| all(k) && k.holds(), "Whether what sticks out of it is cut off.";
         "pointer_events" Flag, false, all, "Whether it stops the pointer. Without, what is behind it is pressed.";
         "draggable" Flag, true, drawn, "Whether the player can drag it onto something.";
@@ -464,6 +472,10 @@ impl Takes {
                 numbers(&[1, 2, 4], &number),
                 "a number, [across, down] or [left, top, right, bottom]",
             ),
+            Takes::Region => (
+                numbers(&[4], &positive),
+                "four numbers, [left, top, width, height]",
+            ),
             Takes::Corners => (
                 numbers(&[1, 4], &positive),
                 "a number, or four, clockwise from the top left",
@@ -527,6 +539,7 @@ impl Takes {
             Takes::Neighbors => ValueSchema::map(ValueSchema::String),
             Takes::Length => ValueSchema::any_of([ValueSchema::Number, ValueSchema::String]),
             Takes::Pair => ValueSchema::Vec2,
+            Takes::Region => numbers(),
             Takes::OneOrTwo | Takes::Sides | Takes::Corners => ValueSchema::any_of([ValueSchema::Number, numbers()]),
             Takes::Columns | Takes::Span => {
                 ValueSchema::any_of([ValueSchema::Unsigned, ValueSchema::array(ValueSchema::Number)])
