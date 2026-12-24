@@ -475,6 +475,7 @@ impl StencilParts {
 }
 
 /// A stencil pipeline to build ahead of the frame that draws with it.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // the web has no thread that builds ahead
 pub(super) struct StencilJob {
     shader: Arc<ShaderPipelines>,
     sides: Sides,
@@ -485,6 +486,7 @@ pub(super) struct StencilJob {
 
 impl StencilJob {
     #[doc(hidden)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn run(&self) {
         self.pipelines[self.slot].get_or_init(|| build_slot(&self.shader, self.sides, &self.state, self.slot));
     }

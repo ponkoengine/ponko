@@ -9,7 +9,7 @@ use QualityAutotuneReason as Reason;
 impl crate::ctx::Ctx {
     /// Automatic quality's policy, its current choices and its last
     /// decisions, or `None` while it is off (see
-    /// [`ctx.scene3d.set_quality_autotune`](SceneSettings::set_quality_autotune)).
+    /// [`ctx.scene3d.set_quality_autotune`](crate::three::SceneSettings::set_quality_autotune)).
     /// The reason is
     /// `Frozen` while it can't decide: frozen by the game, a headless run,
     /// or a screenshot waiting to be taken.

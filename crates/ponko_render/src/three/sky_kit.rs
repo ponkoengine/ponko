@@ -11,7 +11,7 @@ use crate::color::Color;
 use crate::render::Lighting;
 
 /// A ready-made sky: the physical atmosphere, clouds with wind, a moon
-/// with phases and a star field, set as [`Sky::kit`] (`ctx.scene3d.sky.kit`).
+/// with phases and a star field, set as `Sky::kit` (`ctx.scene3d.sky.kit`).
 ///
 /// It is a sky shader the engine brings along (see [`SkyShader`](crate::render::SkyShader)),
 /// so it reaches everything a sky shader does: the background, the fog's
@@ -29,11 +29,11 @@ use crate::render::Lighting;
 /// - **The fog** takes the clouds' colors (it reads the sky behind it),
 ///   and its glow toward the sun dims where clouds cover the sun.
 /// - **The moon** ([`Moon`]) is lit by its phase, with a soft halo, and the
-///   **stars** ([`Sky::stars`] sets how bright) turn with the time of day.
+///   **stars** (`Sky::stars` sets how bright) turn with the time of day.
 ///
 /// The sun is [`Lighting::sun_direction`]: with the kit, the sun's light
 /// reddens near the horizon and goes out below it, as with the built-in
-/// atmosphere. [`DayNight`] moves the sun and the moon through a day.
+/// atmosphere. `DayNight` moves the sun and the moon through a day.
 ///
 /// ```no_run
 /// # use ponko::prelude::*;
@@ -49,7 +49,7 @@ use crate::render::Lighting;
 ///
 /// # Cost
 ///
-/// Nothing while [`Sky::kit`] is `None`: no passes, textures or shaders are
+/// Nothing while `Sky::kit` is `None`: no passes, textures or shaders are
 /// made. With it: the sky shader, one 128 x 128 cloud shadow pass, and with
 /// a volumetric [`CloudQuality`] a cloud march at a quarter of the frame's
 /// pixels, one temporal resolve and one composite over the sky's pixels
