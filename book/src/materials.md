@@ -59,6 +59,7 @@ metal, roughness 0.5. Files are named from the folder of the material.
 | `normal_directx` | `true` if the bumps look like dents: the image was made for DirectX. |
 | `emissive`, `emissive_texture`, `emissive_strength` | What it glows in. A strength above 1 [glows into its surroundings](3d.md#post-processing). |
 | `tiling`, `offset`, `rotation` | How often the images repeat (`[2, 2]`), and how far they are moved and turned (radians). |
+| `tile_size`, `tile_follows_model` | How large the images are in the world, in metres; see [Floors and walls of any size](#floors-and-walls-of-any-size). |
 | `blend` | `"opaque"`, `"transparent"`, `"cutout"` (leaves, fences) or `"additive"` (flames); `alpha_cutoff` is where a cutout ends. |
 | `double_sided`, `unlit`, `weathering` | Seen from behind too; drawn in its own colours; how much [rain and snow](3d.md#rain-and-snow) show. |
 | `clearcoat`, `clearcoat_roughness` | Varnish: car paint, a wet floor. |
@@ -83,6 +84,25 @@ under `"files"`, for tools. To write a material from Rust, fill a
 defaults of what a file leaves out, and `ctx.reload_material(path)` shows a file
 that a tool changed at once. The [editor](new-editor.md#materials) has a page for
 all of it.
+
+## Floors and walls of any size
+
+An image lies on a box once per side, so on a long wall its stones are long
+too. With `tile_size` one repeat is as many metres large, on every side of
+every box, however the box is scaled, and boxes side by side go on with each
+other's image:
+
+```json
+{ "format": "ponko-material", "version": 1,
+  "base_color_texture": "stone.png", "normal_texture": "stone_n.png", "tile_size": 2.0 }
+```
+
+The image is laid on from the side each triangle faces most, so ramps and
+pillars work too. It is measured from the middle of the world, along the
+thing's own axes. For a door, a crate or a lift that would make the stones
+swim as it moves: give those a material with `"tile_follows_model": true`,
+which measures from the thing itself (a [variant](#variants) is enough). In
+code: `MaterialDesc::with_tile_size` and `with_tile_follows_model`.
 
 ## Variants
 
