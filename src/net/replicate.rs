@@ -1236,7 +1236,11 @@ impl Inner {
             wire::HELLO if rest.len() >= 24 => {
                 let word = |at: usize| u64::from_le_bytes(rest[at..at + 8].try_into().unwrap_or([0; 8]));
                 let (hash, me, hz) = (word(0), PeerId::from_bits(word(8)), f64::from_bits(word(16)));
-                if self.client.joined {
+                if self.held {
+                    // The next host: its level comes at once, and what is
+                    // here stays on the screen until then.
+                    self.client.pieces.clear();
+                } else if self.client.joined {
                     // A new session on the same endpoint.
                     self.client
                         .reset(world, self.inputs.as_deref_mut(), &mut self.looks.gone);

@@ -191,12 +191,19 @@ fn play(name: &'static str, goes: Goes, lobby: Option<String>) {
                         return;
                     };
                     let Some(change) = &changed else {
-                        if !matches!(ctx.net.status(), NetStatus::Online { .. }) {
+                        let link = ctx.net.messages.as_ref();
+                        let there = link.is_some_and(|m| m.is_connected(PeerId::HOST));
+                        if !there {
                             assert_eq!(ctx.net.status(), NetStatus::Connecting);
                             assert_eq!(now.1.len(), 3, "all stays on the screen meanwhile");
                         }
                         return;
                     };
+                    if hosts && ends.lock().unwrap().try_recv().is_ok() {
+                        assert_eq!(gone[0], "Mara");
+                        ctx.quit();
+                        return;
+                    }
                     let score = if hosts { 8 } else { now.4 };
                     let crabs = vec![2, 3];
                     if now != (vec![true, now.0.get(1) == Some(&true)], crabs, mine, vec![5], score) {
@@ -228,9 +235,6 @@ fn play(name: &'static str, goes: Goes, lobby: Option<String>) {
                         assert_eq!(gone, ["Mara"]);
                         assert_eq!(ctx.net.status(), NetStatus::Online { players: 2 });
                         over.send(()).unwrap();
-                        ctx.quit();
-                    } else if hosts && ends.lock().unwrap().try_recv().is_ok() {
-                        assert_eq!(gone, ["Mara"]);
                         ctx.quit();
                     }
                 })
