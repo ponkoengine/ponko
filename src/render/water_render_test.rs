@@ -836,6 +836,12 @@ fn the_sea_has_waves() {
         still < rough * 0.6,
         "flat water has only fine ripples: {still} vs {rough}"
     );
+    // The rows the horizon cuts (about 52) lie between the sky and the far
+    // sea. A brighter one has foam on it: the sky was taken for a shore.
+    let sky = image.pixel(SIDE / 2, 20);
+    let bright = (0..SIDE).flat_map(|x| (44..56).map(move |y| (x, y)));
+    let bright = bright.filter(|&(x, y)| image.pixel(x, y)[0] > sky[0] + 6).count();
+    assert_eq!(bright, 0, "pixels brighter than the sky along the horizon");
     check_reference(
         "water_sea",
         &image,
