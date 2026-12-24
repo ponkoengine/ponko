@@ -294,6 +294,7 @@ fn games_reflect_the_builtin_components_by_default() {
         "SpriteSlice",
         "Backdrop",
         "BelongsToLevel",
+        "FromLevel",
         "TileMapFile",
         "Transform2D",
         "Tweens",
