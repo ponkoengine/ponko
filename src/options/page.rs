@@ -522,6 +522,7 @@ fn video(ctx: &Ctx) -> Vec<What> {
         rows.extend([What::WindowMode, What::Vsync]);
     }
     rows.push(What::FrameRate);
+    let _ = ctx;
     rows
 }
 
