@@ -134,6 +134,7 @@ pub(crate) fn apart<R>(build: impl FnOnce() -> R) -> R {
 
 /// The pipelines this thread's frames made themselves since the last call
 /// (those of the material shaders are counted by `pipeline_cache.rs`).
+#[cfg(feature = "3d")]
 pub(crate) fn take_in_frame() -> usize {
     let (depth, made) = IN_FRAME.get();
     IN_FRAME.set((depth, 0));

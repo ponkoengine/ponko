@@ -2095,8 +2095,8 @@ impl SideBuilder {
         let role = PipelineRole::Transparent;
         let (compare, fragment) = match (always, variant.instancing.fades()) {
             (true, _) => (wgpu::CompareFunction::Always, role.fragment_entry(variant.instancing)),
-            (false, false) => (super::SCENE_DEPTH_HIDDEN, Some("fs_covered")),
-            (false, true) => (super::SCENE_DEPTH_HIDDEN, Some("fs_covered_fade")),
+            (false, false) => (super::SCENE_DEPTH_HIDDEN, Some("ponko_fs_covered")),
+            (false, true) => (super::SCENE_DEPTH_HIDDEN, Some("ponko_fs_covered_fade")),
         };
         let buffers = self.buffers(variant);
         let targets = [Some(wgpu::ColorTargetState {
@@ -2286,7 +2286,7 @@ impl SideBuilder {
         let start = crate::perf::Instant::now();
         let pipelines = shader_code::apart(|| self.build(variant));
         counters.built(start.elapsed());
-        crate::slow_frames::shader_built(&self.name);
+        crate::render::pipeline_stats::shader_built(&self.name);
         pipelines
     }
 

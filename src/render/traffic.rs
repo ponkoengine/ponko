@@ -211,7 +211,7 @@ impl Uploading<'_, wgpu::Queue> {
         // wgpu's own allocations (a staging buffer a write) aren't the
         // caller's: tests that count a module's allocations leave them out.
         #[cfg(all(test, feature = "3d"))]
-        let _wgpu = crate::three::lights::tests::unmarked();
+        let _wgpu = crate::three::test_alloc::unmarked();
         // Lands at the next submission: what is held must go first.
         submit_held();
         self.to.write_buffer(buffer, offset, data);

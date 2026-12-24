@@ -372,7 +372,7 @@ impl BatchRig {
             occlusion: ctx.scene3d.camera.occlusion_culling,
         };
         let (renderer, gpu, size) = (&mut self.renderer, &self.gpu, self.size);
-        self.prepared_allocations = crate::three::lights::tests::count_marked_allocations(|| {
+        self.prepared_allocations = crate::three::test_alloc::count_marked_allocations(|| {
             renderer.prepare(
                 &gpu.device,
                 &gpu.queue,
@@ -439,7 +439,7 @@ impl BatchRig {
             self.ctx.scene3d.camera.occlusion_culling,
         );
         let (renderer, gpu, frame) = (&mut self.renderer, &self.gpu, &self.frame);
-        let count = crate::three::lights::tests::count_allocations(|| {
+        let count = crate::three::test_alloc::count_allocations(|| {
             renderer.prepare_batches(&gpu.device, &gpu.queue, frame, camera, occlusion)
         })
         .1;
@@ -452,7 +452,7 @@ impl BatchRig {
     /// batch drawing code made itself].
     pub fn recording_allocations(&mut self, pool: &rayon::ThreadPool) -> [usize; 3] {
         pool.install(|| {
-            crate::three::lights::tests::count_marked_allocations(|| {
+            crate::three::test_alloc::count_marked_allocations(|| {
                 self.renderer
                     .draw(&self.gpu.device, &self.target, wgpu::Color::BLACK, &self.textures, None)
             })
@@ -2376,7 +2376,7 @@ fn recording_batches_allocates_only_inside_wgpu() {
     // around those calls must not. Test builds mark the batch drawing code
     // and unmark its calls into wgpu, so the counting allocator can tell
     // the two apart on any platform and without debug info.
-    use crate::three::lights::tests::{count_marked_allocations, marked, unmarked};
+    use crate::three::test_alloc::{count_marked_allocations, marked, unmarked};
     let (_, counted) = count_marked_allocations(|| {
         let _code = marked();
         let ours = std::hint::black_box(vec![1u8; 32]);

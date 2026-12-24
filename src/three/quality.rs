@@ -256,8 +256,8 @@ macro_rules! preset {
         /// The settings a preset writes. Private: the settings themselves
         /// live in [`Lighting`] and [`Post`].
         #[derive(Debug, Clone, Copy, PartialEq)]
-        struct Preset {
-            $($field: $kind,)*
+        pub(crate) struct Preset {
+            $(pub(crate) $field: $kind,)*
         }
 
         impl Preset {

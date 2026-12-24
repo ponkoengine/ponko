@@ -690,7 +690,7 @@ impl Shared {
 macro_rules! gpu {
     ($call:expr) => {{
         #[cfg(test)]
-        let _wgpu = crate::three::lights::tests::unmarked();
+        let _wgpu = crate::three::test_alloc::unmarked();
         $call
     }};
 }
@@ -1183,7 +1183,7 @@ impl Renderer3D {
         }
         // Tests count what the crowd code itself allocates in a frame.
         #[cfg(test)]
-        let _crowd_code = crate::three::lights::tests::marked();
+        let _crowd_code = crate::three::test_alloc::marked();
         let last_now = if extra {
             now
         } else {

@@ -91,7 +91,7 @@ mod occlusion;
 mod paced_present;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod particles;
-mod pipeline_stats;
+pub(crate) mod pipeline_stats;
 mod pixels;
 #[cfg(feature = "window")]
 mod post2d;

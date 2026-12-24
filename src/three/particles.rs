@@ -2,11 +2,10 @@
 use super::{Camera3D, Transform3D, linear};
 use crate::color::Color;
 use crate::error::OrPanic as _;
-use crate::particle_noise::{Field, unit_vector};
-use crate::particles2d::warm_up;
 use crate::render::{InstanceBatch, InstanceBatchOptions, Mesh};
 use crate::{random::Rng, texture::Texture};
 use glam::{Mat4, Quat, Vec3};
+use ponko_base::particle_noise::{Field, unit_vector, warm_up};
 use ponko_base::particles::{
     Emission, ParticleCurve, ParticleGradient, ParticleSpace as ParticleSpace3D, ParticleSpawn, Timing, advance,
     sheet_frame, tint, validate,
@@ -1506,7 +1505,7 @@ mod tests {
         ));
         let mut frame = ParticleFrame::default();
         frame.collect(&mut world, &camera);
-        let ((), allocations) = crate::three::lights::tests::count_allocations(|| frame.collect(&mut world, &camera));
+        let ((), allocations) = crate::three::test_alloc::count_allocations(|| frame.collect(&mut world, &camera));
         assert_eq!(allocations, 0, "a second frame of the same particles allocates nothing");
     }
 
@@ -1868,7 +1867,7 @@ mod tests {
             e.update(1.0 / 60.0, &at);
         }
         assert!(e.live_count() > 100);
-        let ((), allocations) = crate::three::lights::tests::count_allocations(|| {
+        let ((), allocations) = crate::three::test_alloc::count_allocations(|| {
             for _ in 0..60 {
                 e.update(1.0 / 60.0, &at);
             }
@@ -1956,7 +1955,7 @@ mod tests {
         let live = e.live_count();
         let gradient = ParticleGradient::new(vec![(0.0, Color::BLACK), (1.0, Color::WHITE)]);
         let turbulence = ParticleTurbulence3D::new(1.0, 2.0);
-        let ((), allocations) = crate::three::lights::tests::count_allocations(|| {
+        let ((), allocations) = crate::three::test_alloc::count_allocations(|| {
             e.set_rate(30.0);
             e.set_gravity(Vec3::new(0.0, -1.0, 0.0));
             e.set_turbulence(turbulence);

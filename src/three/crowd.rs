@@ -479,6 +479,7 @@ pub(crate) struct CrowdLook {
 /// sRGB to linear tints, remembering the last one: members of a crowd
 /// mostly share a few tints, and the conversion (three `powf`) is most of
 /// what making a record costs.
+#[derive(Default)]
 struct Tints(Option<(Color, [f32; 4])>);
 
 impl Tints {
@@ -812,7 +813,7 @@ impl CrowdData {
         self.boxes.clear();
         self.min = Vec3::splat(f32::INFINITY);
         self.max = Vec3::splat(f32::NEG_INFINITY);
-        let mut tints = Tints(None);
+        let mut tints = Tints::default();
         for i in instances {
             let m = i.transform;
             let color = tints.linear(i.color);
@@ -1220,7 +1221,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn set_crowd_colors(&mut self, crowd: Crowd, first: usize, colors: &[Color]) -> bool {
-        let mut tints = Tints(None);
+        let mut tints = Tints::default();
         self.set_crowd_looks(crowd, first, colors.len(), "colors", |k, look| {
             look.color = tints.linear(colors[k]);
         })
@@ -1691,7 +1692,7 @@ mod tests {
                 .create_crowd(&animation, &levels, &people, CrowdOptions::default());
             let values = [Vec4::ONE; 100];
             let tints = [Color::rgb(0.2, 0.4, 0.6); 100];
-            let ((), allocations) = crate::three::lights::tests::count_allocations(|| {
+            let ((), allocations) = crate::three::test_alloc::count_allocations(|| {
                 for frame in 0..10 {
                     assert!(ctx.gfx.set_crowd_custom(c, frame * 10, &values));
                     assert!(ctx.gfx.set_crowd_colors(c, frame * 20, &tints));

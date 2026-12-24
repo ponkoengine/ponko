@@ -18,7 +18,8 @@ use super::Mesh;
 use super::instances::{Batch, InstanceBatch, InstanceBatchOptions, InstanceLevel};
 use crate::color::Color;
 use crate::gfx::Graphics;
-use crate::path::{Path, PathEnd, smooth_line};
+use crate::path::Path;
+use ponko_base::curve::{PathEnd, smooth_line};
 
 /// The most paths one batch has (an instance's path index takes 24 bits).
 pub const MAX_INSTANCE_PATHS: usize = 1 << 24;
@@ -167,23 +168,6 @@ impl InstancePath {
         }
         points.dedup();
         points
-    }
-}
-
-impl PathEnd {
-    fn bits(self) -> u32 {
-        match self {
-            PathEnd::Loop => 0,
-            PathEnd::PingPong => 1,
-            PathEnd::Stop => 2,
-        }
-    }
-    fn of(bits: u32) -> Self {
-        match bits {
-            1 => PathEnd::PingPong,
-            2 => PathEnd::Stop,
-            _ => PathEnd::Loop,
-        }
     }
 }
 
@@ -1068,16 +1052,14 @@ impl Graphics {
         let words = &state.motion[*b.order.get(index)? as usize];
         let [m0, m1] = *words;
         let bits = m0[0].to_bits();
-        Some(PathMotion {
-            path: bits & 0x00ff_ffff,
-            offset: state.baked.offset_now(words, state.since_epoch()),
-            speed: m0[2],
-            end: PathEnd::of(bits >> 24),
-            lane: m1[0],
-            bob_height: m1[1],
-            bob_rate: m1[2],
-            bank: m1[3],
-        })
+        let offset = state.baked.offset_now(words, state.since_epoch());
+        Some(
+            PathMotion::new(bits & 0x00ff_ffff, offset, m0[2])
+                .with_end(PathEnd::of(bits >> 24))
+                .with_lane(m1[0])
+                .with_bob(m1[1], m1[2])
+                .with_bank(m1[3]),
+        )
     }
 
     /// Sets the clock of a path batch to `seconds` (it starts at 0 when

@@ -180,6 +180,70 @@ impl AnimationTrack {
         }
     }
 }
+
+impl AnimationTrack {
+    /// What it does from `start` to `end`, from 0 on. `turns`: it is a
+    /// rotation.
+    pub(crate) fn part(&self, start: f32, end: f32, turns: bool) -> Self {
+        let cubic = self.interpolation() == Interpolation::CubicSpline;
+        let mut times = vec![0.0];
+        let mut values = Vec::new();
+        let key = |values: &mut Vec<Vec4>, [before, value, after]: [Vec4; 3]| {
+            if cubic {
+                values.extend([before, value, after]);
+            } else {
+                values.push(value);
+            }
+        };
+        key(&mut values, self.key_at(start, turns));
+        for (i, &time) in self.times().iter().enumerate() {
+            if time > start && time < end {
+                times.push(time - start);
+                let of = |k: usize| self.values()[k];
+                key(
+                    &mut values,
+                    if cubic {
+                        [of(i * 3), of(i * 3 + 1), of(i * 3 + 2)]
+                    } else {
+                        [of(i); 3]
+                    },
+                );
+            }
+        }
+        if end > start && end - start > *times.last().expect("the first") {
+            times.push(end - start);
+            key(&mut values, self.key_at(end, turns));
+        }
+        Self::try_new(times, values, self.interpolation()).unwrap_or_else(|_| self.clone())
+    }
+
+    /// The key that is at `time` without changing what the track does: the
+    /// value, with the slopes to and from it.
+    fn key_at(&self, time: f32, turns: bool) -> [Vec4; 3] {
+        if self.interpolation() != Interpolation::CubicSpline {
+            return [self.sample(time, turns); 3];
+        }
+        let next = self.times().partition_point(|t| *t <= time);
+        let of = |i: usize| self.values()[i * 3 + 1];
+        if next == 0 || next == self.times().len() {
+            return [Vec4::ZERO, of(next.saturating_sub(1)), Vec4::ZERO];
+        }
+        let i = next - 1;
+        let dt = self.times()[next] - self.times()[i];
+        let t = (time - self.times()[i]) / dt;
+        let (a, b) = (of(i), of(next));
+        let (out, into) = (self.values()[i * 3 + 2] * dt, self.values()[next * 3] * dt);
+        let (t2, t3) = (t * t, t * t * t);
+        let value =
+            a * (2.0 * t3 - 3.0 * t2 + 1.0) + out * (t3 - 2.0 * t2 + t) + b * (3.0 * t2 - 2.0 * t3) + into * (t3 - t2);
+        let slope = (a * (6.0 * t2 - 6.0 * t)
+            + out * (3.0 * t2 - 4.0 * t + 1.0)
+            + b * (6.0 * t - 6.0 * t2)
+            + into * (3.0 * t2 - 2.0 * t))
+            / dt;
+        [slope, value, slope]
+    }
+}
 impl JointAnimation {
     /// Puts what it has keys for at `time` into `pose`; the rest stays.
     pub(super) fn write(&self, time: f32, pose: &mut crate::d3::Transform) {

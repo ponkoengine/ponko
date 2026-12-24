@@ -209,6 +209,8 @@ fn to_json(s: &ParticleSettings2D, texture: Option<String>) -> Option<EmitterJso
         BlendMode::Additive => BlendJson::Additive,
         BlendMode::Multiply => BlendJson::Multiply,
         BlendMode::Premultiplied => BlendJson::Premultiplied,
+        // A mode the file has no name for.
+        _ => return None,
     };
     Some(EmitterJson {
         rate: s.rate,

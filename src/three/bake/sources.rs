@@ -174,6 +174,26 @@ impl WorldBake {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GltfBake {
     nodes: Vec<(String, usize)>,
+    find: FindNode,
+}
+
+type NodeFinder = fn(&World, Entity, &str) -> Option<Entity>;
+
+/// How the engine finds a node of a spawned scene: by the scene's root and
+/// the node's path.
+#[derive(Clone, Copy, Default)]
+struct FindNode(pub(crate) Option<NodeFinder>);
+
+impl std::fmt::Debug for FindNode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FindNode")
+    }
+}
+
+impl PartialEq for FindNode {
+    fn eq(&self, _: &Self) -> bool {
+        true // the engine has one
+    }
 }
 
 impl GltfBake {
@@ -191,12 +211,12 @@ impl GltfBake {
     /// [`GltfRoot::spawn`](crate::d3::GltfRoot::spawn), where it was baked)
     /// that have a lightmap in it; returns how many.
     pub fn insert_lightmaps(&self, baked: &BakedLighting, world: &mut World, root: Entity) -> usize {
-        let Some(root) = world.get::<crate::d3::GltfRoot>(root).cloned() else {
-            return 0;
+        let Some(find) = self.find.0 else {
+            return 0; // nothing was added
         };
         let mut n = 0;
         for (path, index) in &self.nodes {
-            if let (Some(lightmap), Some(entity)) = (baked.lightmap(*index), root.entity(path))
+            if let (Some(lightmap), Some(entity)) = (baked.lightmap(*index), find(world, root, path))
                 && world.is_alive(entity)
             {
                 world.insert(entity, lightmap);
@@ -432,7 +452,12 @@ impl BakeFiles for crate::ctx::Ctx {
         )
         .map_err(|e| Error::decode(path, e))?;
         let nodes = &scene.nodes;
-        let mut out = GltfBake::default();
+        let mut out = GltfBake {
+            find: FindNode(Some(|world, root, path| {
+                world.get::<crate::d3::GltfRoot>(root)?.entity(path)
+            })),
+            ..Default::default()
+        };
         let add_node = |this: &mut LightBakeScene, i: usize| -> Option<usize> {
             let node = &nodes[i];
             let mesh = node.mesh.as_ref()?;
@@ -446,12 +471,10 @@ impl BakeFiles for crate::ctx::Ctx {
                 let Some(m) = loaded.materials.get(*material) else {
                     continue;
                 };
-                let desc = MaterialDesc {
-                    color: m.color,
-                    emissive: m.emissive,
-                    double_sided: m.double_sided,
-                    ..Default::default()
-                };
+                let mut desc = MaterialDesc::default();
+                desc.color = m.color;
+                desc.emissive = m.emissive;
+                desc.double_sided = m.double_sided;
                 let mut part = PartMaterial::of(&desc, Color::WHITE);
                 part.map = m
                     .image
@@ -504,6 +527,7 @@ impl BakeFiles for crate::ctx::Ctx {
                 }
                 // The sun is the scene's Lighting, which the bake was made with.
                 crate::three::ModelLightKind::Sun { .. } => {}
+                _ => {}
             }
         }
         Ok(out)

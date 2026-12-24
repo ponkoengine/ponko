@@ -132,7 +132,7 @@ pub(crate) enum Route {
 macro_rules! gpu {
     ($call:expr) => {{
         #[cfg(test)]
-        let _wgpu = crate::three::lights::tests::unmarked();
+        let _wgpu = crate::three::test_alloc::unmarked();
         $call
     }};
 }
@@ -2684,7 +2684,7 @@ impl Renderer3D {
     ) {
         // Tests count what preparing the batches allocates in a real frame.
         #[cfg(test)]
-        let _batch_code = crate::three::lights::tests::marked();
+        let _batch_code = crate::three::test_alloc::marked();
         if self.batching.order_stale {
             self.order_batches();
         }
@@ -3175,7 +3175,7 @@ impl Renderer3D {
     /// pass cost more than drawing.
     fn list_static_draws(&mut self) {
         #[cfg(test)]
-        let _batch_code = crate::three::lights::tests::marked();
+        let _batch_code = crate::three::test_alloc::marked();
         let slots = self.batching.slots.len();
         let mut lists = std::mem::take(&mut self.batching.draw_lists);
         for list in &mut lists {
@@ -3234,7 +3234,7 @@ impl Renderer3D {
     /// GPU-driven batches' jobs for this frame's views.
     fn finish_static_culling(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         #[cfg(test)]
-        let _batch_code = crate::three::lights::tests::marked();
+        let _batch_code = crate::three::test_alloc::marked();
         let batching = &mut self.batching;
         batching.dispatches = 0;
         batching.jobs = 0;
@@ -3594,7 +3594,7 @@ impl Renderer3D {
         crate::profile_scope!("render/record/batches");
         // Tests count what this code allocates itself (see `gpu!`).
         #[cfg(test)]
-        let _batch_code = crate::three::lights::tests::marked();
+        let _batch_code = crate::three::test_alloc::marked();
         let mut state = BatchDraws::default();
         if kind.see_through() {
             for (b, batch) in self.static_batches.iter().enumerate() {

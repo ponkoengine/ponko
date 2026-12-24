@@ -182,6 +182,8 @@ pub use icon::{Icon, IconPart};
 mod terrain;
 pub(crate) mod terrain_file;
 mod terrain_height;
+#[cfg(test)]
+pub(crate) mod test_alloc;
 pub use far_terrain::FarTerrain;
 #[cfg(feature = "physics3d")]
 pub use large_terrain::LargeTerrainColliders;

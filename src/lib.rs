@@ -112,6 +112,21 @@
 // this crate too; tests also include example files as they are.
 extern crate self as ponko;
 
+/// `literal!(MaterialDesc { color, ..Default::default() })`: a struct literal
+/// of a `#[non_exhaustive]` type of `ponko_render`, which only that crate can
+/// write as one: the fields are set one by one on what follows the `..`.
+#[allow(unused_macros)]
+macro_rules! literal {
+    ($($ty:ident)::+ { $($field:ident $(: $value:expr)?,)* ..$base:expr }) => {{
+        #[allow(unused_mut, clippy::needless_update)]
+        let mut it: $($ty)::+ = $base;
+        $(literal!(@set it $field $(: $value)?);)*
+        it
+    }};
+    (@set $it:ident $field:ident) => { $it.$field = $field; };
+    (@set $it:ident $field:ident : $value:expr) => { $it.$field = $value; };
+}
+
 // First, so the page of `Graphics` starts with everyday drawing and loading:
 // rustdoc lists `impl` blocks in the order of the modules.
 pub mod gfx;
@@ -339,7 +354,6 @@ pub mod __fuzz {
     pub use crate::net::fuzz::{lockstep_packets, message_packets, replication_packets};
 }
 mod orders;
-mod particle_noise;
 pub mod particles;
 mod particles2d;
 

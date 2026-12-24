@@ -19,10 +19,13 @@ use crate::texture::Texture;
 
 mod tile_shadows;
 pub use tile_shadows::TileShadows;
-pub(crate) use tile_shadows::around_cells;
+pub(crate) use tile_shadows::{around_cells, gather as map_shadows};
 
 /// Lights and occluders of hidden entities do nothing.
 type Shown = Without<Hidden>;
+
+/// Hands over what tile maps cast: where each is and its outline.
+pub(crate) type MapShadows = fn(&mut World, &mut dyn FnMut(Vec2, &Occluder2D));
 
 /// A light shining from its entity's [`d2::Transform`](crate::d2::Transform) position in every
 /// direction, out to `range` world units. Rotation and scale are ignored.
@@ -584,7 +587,14 @@ impl LightFrame2D {
     /// volumes are in world units, so every camera draws the same ones.
     /// Reuses its buffers: steady frames don't allocate. Off, and nearly
     /// free, when the world has no 2D lights and there is no ambient light.
-    pub(crate) fn collect(&mut self, world: &mut World, views: impl IntoIterator<Item = Rect>, ambient: Option<Color>) {
+    /// `maps` hands over what tile maps cast.
+    pub(crate) fn collect(
+        &mut self,
+        world: &mut World,
+        views: impl IntoIterator<Item = Rect>,
+        ambient: Option<Color>,
+        maps: MapShadows,
+    ) {
         self.views.clear();
         self.views.extend(views);
         self.lights.clear();
@@ -676,15 +686,14 @@ impl LightFrame2D {
             );
         });
         if !self.shadowed.is_empty() {
-            tile_shadows::follow(world);
-            self.collect_edges(world);
+            self.collect_edges(world, maps);
             self.build_shadows();
         }
         self.free = self.lights.len() as u32 - self.shadows.len() as u32;
     }
 
     /// The world-space edges of every occluder a shadowed light can reach.
-    fn collect_edges(&mut self, world: &mut World) {
+    fn collect_edges(&mut self, world: &mut World, maps: MapShadows) {
         let directional = self.shadowed.iter().any(|l| l.place[2] == 0.0);
         let (shadowed, views) = (&self.shadowed, &self.views);
         let edges = &mut self.edges;
@@ -723,10 +732,7 @@ impl LightFrame2D {
             .filter::<Shown>()
             .for_each(|(t, o)| gather(t, o));
         // Maps are neither turned nor scaled.
-        world
-            .query::<(&Transform2D, &TileShadows)>()
-            .filter::<Shown>()
-            .for_each(|(t, tiles)| gather(&Transform2D::at(t.position), &tiles.around));
+        maps(world, &mut |at, around| gather(&Transform2D::at(at), around));
     }
 
     /// Each shadowed light's volumes, from the edges facing away from it.
@@ -839,7 +845,7 @@ mod tests {
 
     fn frame(world: &mut World, ambient: Option<Color>) -> LightFrame2D {
         let mut f = LightFrame2D::default();
-        f.collect(world, [view()], ambient);
+        f.collect(world, [view()], ambient, tile_shadows::gather);
         f
     }
 
@@ -1044,9 +1050,9 @@ mod tests {
             ));
         }
         let mut f = LightFrame2D::default();
-        f.collect(&mut world, [view()], None);
+        f.collect(&mut world, [view()], None, tile_shadows::gather);
         let caps = (f.lights.capacity(), f.vertices.capacity(), f.edges.capacity());
-        f.collect(&mut world, [view()], None);
+        f.collect(&mut world, [view()], None, tile_shadows::gather);
         assert_eq!(caps, (f.lights.capacity(), f.vertices.capacity(), f.edges.capacity()));
     }
 }

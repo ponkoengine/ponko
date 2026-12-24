@@ -38,3 +38,11 @@ mod tests {
         assert!(clip(400.0, 300.0).abs_diff_eq(Vec2::ZERO, 1e-6));
     }
 }
+
+/// `color` as a render pass clears to it: in linear light, which is what an
+/// sRGB render target expects.
+#[cfg(feature = "window")]
+pub(crate) fn linear_wgpu(color: crate::color::Color) -> wgpu::Color {
+    let [r, g, b, a] = color.to_linear();
+    wgpu::Color { r, g, b, a }
+}

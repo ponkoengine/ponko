@@ -489,7 +489,7 @@ fn moving_frames_of_a_path_batch_allocate_nothing() {
         let mut time = 0.0;
         for k in 0..12 {
             time += 1.0 / 60.0;
-            let (_, flushed) = crate::three::lights::tests::count_allocations(|| {
+            let (_, flushed) = crate::three::test_alloc::count_allocations(|| {
                 rig.ctx.gfx.advance_instance_paths(1.0 / 60.0);
             });
             assert!(rig.ctx.gfx.instance_path_time(batch).unwrap() - time < 1e-9);
@@ -510,8 +510,8 @@ fn moving_frames_of_a_path_batch_allocate_nothing() {
         // itself (wgpu's own staging for a write isn't its).
         rig.ctx.gfx.advance_instance_paths(1.0 / 60.0);
         let (renderer, gpu, assets) = (&mut rig.renderer, &rig.gpu, &mut rig.ctx.gfx.assets3d);
-        let (_, [_, _, flushed]) = crate::three::lights::tests::count_marked_allocations(|| {
-            let _ours = crate::three::lights::tests::marked();
+        let (_, [_, _, flushed]) = crate::three::test_alloc::count_marked_allocations(|| {
+            let _ours = crate::three::test_alloc::marked();
             assets.flush_instance_paths(Some(&mut |call| match call {
                 crate::three::paths::PathCall::OnGpu(row) => renderer.instance_paths_on_gpu(row),
                 crate::three::paths::PathCall::Frame(row, batch, frame) => {

@@ -133,7 +133,8 @@ fn choice(encoding: HdrEncoding, relative: bool) -> OutputChoice {
         ),
         HdrEncoding::ExtendedSrgb => (wgpu::TextureFormat::Rgba16Float, wgpu::SurfaceColorSpace::ExtendedSrgb),
         HdrEncoding::Pq => (wgpu::TextureFormat::Rgb10a2Unorm, wgpu::SurfaceColorSpace::Bt2100Pq),
-        HdrEncoding::Sdr => (wgpu::TextureFormat::Rgba8UnormSrgb, wgpu::SurfaceColorSpace::Srgb),
+        // `HdrEncoding::Sdr`.
+        _ => (wgpu::TextureFormat::Rgba8UnormSrgb, wgpu::SurfaceColorSpace::Srgb),
     };
     OutputChoice {
         format,

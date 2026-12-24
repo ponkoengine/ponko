@@ -1654,20 +1654,15 @@ impl Graphics {
     /// how many frames the window gets for each one drawn.
     #[cfg(feature = "3d")]
     pub fn frame_generation_stats(&mut self) -> crate::render::FrameGenerationStats {
+        #[allow(unused_mut)] // without a window there is nothing to fill in
+        let mut stats = crate::render::FrameGenerationStats::default();
         #[cfg(feature = "window")]
         if let Some(renderer) = &mut self.renderer {
-            let (drawn, shown, generating) = renderer.frame_generation_counts();
-            let shown_intervals_ms = renderer.frame_generation_shown_intervals();
-            let generation_gpu_ms = renderer.frame_generation_gpu_ms();
-            return crate::render::FrameGenerationStats {
-                drawn,
-                shown,
-                generating,
-                shown_intervals_ms,
-                generation_gpu_ms,
-            };
+            (stats.drawn, stats.shown, stats.generating) = renderer.frame_generation_counts();
+            stats.shown_intervals_ms = renderer.frame_generation_shown_intervals();
+            stats.generation_gpu_ms = renderer.frame_generation_gpu_ms();
         }
-        crate::render::FrameGenerationStats::default()
+        stats
     }
 
     /// The intervals between the last frames that reached the screen, in

@@ -1708,8 +1708,12 @@ mod reference_workflow {
     }
 
     /// The files that may open a GPU device themselves, and why.
-    const OWN_DEVICE: [(&str, &str); 14] = [
+    const OWN_DEVICE: [(&str, &str); 15] = [
         ("src/render/gpu.rs", "the engine's own device"),
+        (
+            "src/render/shared_gpu.rs",
+            "the device of a game that another process shows, as a window would get it",
+        ),
         (
             "src/render/hdr_metadata.rs",
             "surfaces on a bare CAMetalLayer and a hidden DX12 window need adapters compatible with them; \

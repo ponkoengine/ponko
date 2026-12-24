@@ -2538,7 +2538,7 @@ mod render_test {
             bench.frame();
         }
         let counts = (0..frames)
-            .map(|_| crate::three::lights::tests::count_allocations(|| bench.frame()).1)
+            .map(|_| crate::three::test_alloc::count_allocations(|| bench.frame()).1)
             .collect();
         Some((format!("{} ({:?})", bench.info.name, bench.info.backend), counts))
     }

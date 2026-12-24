@@ -55,6 +55,8 @@ impl Gpu {
 impl Gpu {
     /// Opens the GPU a window would get, without one.
     pub(crate) fn open() -> Result<Self, String> {
+        #[cfg(all(test, feature = "window", feature = "3d"))]
+        super::render_test_support::take_gpu_place();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backend_options: super::dx12_compiler::backend_options(),
             ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()

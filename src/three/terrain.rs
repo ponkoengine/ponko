@@ -4,8 +4,9 @@
 use glam::{Vec2, Vec3, Vec4};
 
 use super::{Material, MaterialDesc, Mesh, MeshData, TextureArray};
+use crate::error::Error;
 use crate::gfx::Graphics;
-use ponko_ecs::Component;
+use ponko_ecs::{Component, Entity};
 
 /// The most ground layers a terrain material blends.
 pub const TERRAIN_LAYERS: usize = 8;
@@ -279,6 +280,42 @@ impl TerrainTile {
             lod_distance: distance,
             ..self
         }
+    }
+}
+
+/// What [`TerrainTile::spawn_from_file`] reads its files with: the engine's
+/// `Ctx`.
+#[doc(hidden)]
+pub trait TerrainFiles {
+    /// Spawns the tile of the terrain file at `path`.
+    fn spawn_terrain(&mut self, path: &str, at: Vec3) -> Result<Entity, Error>;
+}
+
+impl TerrainTile {
+    /// Spawns the terrain tile of terrain file `path` (`"format":
+    /// "ponko-terrain"`: heights in a greyscale PNG, ground layers and
+    /// their weight maps) with its
+    /// corner at `at`: an entity with a [`d3::Transform`](crate::d3::Transform)
+    /// and a [`TerrainTile`], with the `TerrainFile` that saves it in a
+    /// scene. See [Terrain files](https://ponko.dev/guide/3d.html) in the guide
+    /// for the format.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # use ponko::terrain::TerrainTile;
+    /// # fn f(ctx: &mut Ctx) -> Result<(), ponko::error::Error> {
+    /// let hill = TerrainTile::spawn_from_file(ctx, "terrain/hill.json", vec3(-32.0, 0.0, -32.0))?;
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`NotFound`](crate::error::ErrorKind::NotFound) for a file that isn't
+    /// there (the terrain file or an image it names), and
+    /// [`Decode`](crate::error::ErrorKind::Decode) for one that doesn't read
+    /// (the message says what's wrong). Nothing is spawned then.
+    pub fn spawn_from_file(ctx: &mut impl TerrainFiles, path: &str, at: Vec3) -> Result<Entity, Error> {
+        ctx.spawn_terrain(path, at)
     }
 }
 

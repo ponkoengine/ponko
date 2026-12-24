@@ -351,7 +351,8 @@ impl Lights2DBench {
         let ambient = self.scene.lit.then_some(Color::rgb(0.1, 0.1, 0.15));
         // Unlit: what the engine does every frame for a game without
         // lights (finds none and turns nothing on).
-        self.frame.collect(&mut self.world, [view], ambient);
+        self.frame
+            .collect(&mut self.world, [view], ambient, crate::light2d::map_shadows);
         let collect = collect_start.elapsed();
         if self.frame.on {
             self.lights.prepare(

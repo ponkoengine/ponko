@@ -1232,7 +1232,7 @@ mod tests {
         let mut w = full();
         let (home, there) = (camera_at(Vec3::ZERO), camera_at(Vec3::new(1.0, 200.0, 3.0)));
         let _ = PrecipitationDraw::new(&rain, &w, &home, DVec3::ZERO);
-        let ((), allocations) = crate::three::lights::tests::count_allocations(|| {
+        let ((), allocations) = crate::three::test_alloc::count_allocations(|| {
             for i in 0..100 {
                 w.advance(Some(&rain), 0.016);
                 let d = PrecipitationDraw::new(&rain, &w, &there, DVec3::ZERO);

@@ -1846,7 +1846,7 @@ fn window_views_collect_without_allocating_once_warm() {
         let mut views =
             || super::api::collect_window_views(&mut scene.world, &scene.assets, frame, &settings, &scene.skins);
         if count {
-            crate::three::lights::tests::count_allocations(views).1
+            crate::three::test_alloc::count_allocations(views).1
         } else {
             views();
             0

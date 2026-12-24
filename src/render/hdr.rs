@@ -16,6 +16,7 @@ pub(crate) const DEFAULT_PEAK_NITS: f32 = 1000.0;
 /// The brightest a PQ signal can say, and so the most any peak can be.
 pub(crate) const MAX_NITS: f32 = 10_000.0;
 /// The brightness of `1.0` in scRGB (IEC 61966-2-2): 80 nits.
+#[cfg(feature = "window")]
 pub(crate) const SCRGB_NITS: f32 = 80.0;
 
 /// HDR display output: brighter highlights on an HDR display, with SDR

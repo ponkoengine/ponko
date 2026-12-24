@@ -1158,7 +1158,7 @@ impl Renderer3D {
         (clear, effects): (Option<crate::color::Color>, &[(u32, u32)]),
     ) {
         let (id, target) = &mut self.render_targets.views[index];
-        target.clear = clear.map(crate::color::linear_wgpu);
+        target.clear = clear.map(crate::render::pixels::linear_wgpu);
         target.effects.clear();
         for &(effect, material) in effects {
             let effect = effect & ponko_base::slots::INDEX_MASK;

@@ -208,7 +208,7 @@ impl PrecipitationPass {
     ) {
         // Tests count what preparing the pass allocates in a real frame.
         #[cfg(test)]
-        let _precipitation_code = crate::three::lights::tests::marked();
+        let _precipitation_code = crate::three::test_alloc::marked();
         self.update_cover(device, queue, draw);
         let (layout, cover) = (&self.layout, &self.cover);
         fill(
@@ -241,7 +241,7 @@ impl PrecipitationPass {
         height: u32,
     ) {
         #[cfg(test)]
-        let _precipitation_code = crate::three::lights::tests::marked();
+        let _precipitation_code = crate::three::test_alloc::marked();
         if draw.is_none() && !self.targets.iter().any(|(t, _)| *t == target) {
             return; // nothing to draw, and nothing to take back
         }
@@ -335,7 +335,7 @@ impl PrecipitationPass {
         }
         // wgpu's recording of the draw is the library's, not the pass's.
         #[cfg(test)]
-        let _wgpu = crate::three::lights::tests::unmarked();
+        let _wgpu = crate::three::test_alloc::unmarked();
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(1, &slot.group, &[]);
         pass.draw(0..6, 0..slot.instances);

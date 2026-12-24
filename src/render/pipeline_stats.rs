@@ -1,6 +1,8 @@
 //! What the renderer's pipeline cache did since the game started:
 //! [`Graphics::pipeline_stats`](crate::gfx::Graphics::pipeline_stats).
 
+use std::sync::{Mutex, PoisonError};
+
 use crate::gfx::Graphics;
 
 /// The render pipeline cache's counters and timings, for debugging hitches
@@ -97,6 +99,13 @@ pub struct PipelineWarmup {
     pub built: usize,
     /// Variant sets to build in all.
     pub total: usize,
+}
+
+impl PipelineWarmup {
+    /// `built` of `total`.
+    pub(crate) fn of(built: usize, total: usize) -> Self {
+        Self { built, total }
+    }
 }
 
 impl PipelineWarmup {
@@ -272,4 +281,25 @@ mod tests {
         };
         assert_eq!(p.hit_rate(), 0.75);
     }
+}
+
+/// The game's shader whose pipelines were built last, on any thread.
+static SHADER: Mutex<String> = Mutex::new(String::new());
+
+/// The pipelines of the shader called `name` were just built.
+pub(crate) fn shader_built(name: &str) {
+    // The engine's own, which no game chose to use.
+    if name == "built-in" {
+        return;
+    }
+    let mut last = SHADER.lock().unwrap_or_else(PoisonError::into_inner);
+    last.clear();
+    last.push_str(name);
+}
+
+/// Puts the name [`shader_built`] was last given into `into`, and `into`,
+/// which is empty, where the next one goes.
+pub(crate) fn take_shader_built(into: &mut String) {
+    let mut last = SHADER.lock().unwrap_or_else(PoisonError::into_inner);
+    std::mem::swap(into, &mut last);
 }

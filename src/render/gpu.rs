@@ -2780,7 +2780,7 @@ impl Renderer {
             three.set_frame_generation(generating);
             three.set_hdr_headroom(self.hdr.tonemap_headroom());
             three.set_missing_multisampling(self.msaa_requested > 1 && self.msaa == 1);
-            three.set_background(crate::color::linear_wgpu(clear));
+            three.set_background(crate::render::pixels::linear_wgpu(clear));
             let input = super::gpu3d::Prepare3D { scene, lut, size };
             three.prepare(&self.device, &self.queue, &input);
         }
@@ -4961,7 +4961,7 @@ impl Renderer {
             buffers.extend(three.draw(
                 &self.device,
                 view,
-                crate::color::linear_wgpu(clear),
+                crate::render::pixels::linear_wgpu(clear),
                 &self.textures,
                 timer,
             ));
@@ -5201,7 +5201,7 @@ impl Renderer {
                 resolve_target: None,
                 ops: wgpu::Operations {
                     load: clear.map_or(wgpu::LoadOp::Load, |c| {
-                        wgpu::LoadOp::Clear(crate::color::linear_wgpu(c))
+                        wgpu::LoadOp::Clear(crate::render::pixels::linear_wgpu(c))
                     }),
                     store: wgpu::StoreOp::Store,
                 },
@@ -5343,7 +5343,7 @@ impl Renderer {
                         resolve_target: None,
                         ops: wgpu::Operations {
                             load: clear.map_or(wgpu::LoadOp::Load, |c| {
-                                wgpu::LoadOp::Clear(crate::color::linear_wgpu(c))
+                                wgpu::LoadOp::Clear(crate::render::pixels::linear_wgpu(c))
                             }),
                             store: wgpu::StoreOp::Store,
                         },

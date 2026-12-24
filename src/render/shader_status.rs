@@ -165,6 +165,21 @@ pub struct ShaderStatus {
 }
 
 impl ShaderStatus {
+    /// What is known of a shader made in frame `frame` before its first
+    /// result is written down.
+    pub(crate) fn first(shader: &str, kind: ShaderKind, frame: u64) -> Self {
+        Self {
+            shader: shader.to_string(),
+            kind,
+            outcome: ShaderOutcome::Compiled,
+            reloads: 0,
+            frame,
+            diagnostics: Vec::new(),
+        }
+    }
+}
+
+impl ShaderStatus {
     /// Whether the code in the file is what's in use.
     #[must_use]
     pub fn is_ok(&self) -> bool {
@@ -218,14 +233,7 @@ impl Graphics {
         let at = match list.iter().position(|s| s.shader == name && s.kind == kind) {
             Some(at) => at,
             None => {
-                list.push(ShaderStatus {
-                    shader: name.to_string(),
-                    kind,
-                    outcome: ShaderOutcome::Compiled,
-                    reloads: 0,
-                    frame,
-                    diagnostics: Vec::new(),
-                });
+                list.push(ShaderStatus::first(name, kind, frame));
                 list.len() - 1
             }
         };
@@ -273,7 +281,7 @@ impl Graphics {
 mod message_tests {
     #[test]
     fn shader_display_keeps_file_location_and_snippet() {
-        use ponko::render::{ShaderDiagnostic, ShaderKind};
+        use crate::render::{ShaderDiagnostic, ShaderKind};
         let diagnostic = ShaderDiagnostic {
             shader: "water.wgsl".into(),
             kind: ShaderKind::Sprite,
@@ -294,7 +302,7 @@ mod message_tests {
 
     #[test]
     fn an_error_far_right_names_its_column_instead_of_panicking() {
-        use ponko::render::{ShaderDiagnostic, ShaderKind};
+        use crate::render::{ShaderDiagnostic, ShaderKind};
         let diagnostic = |column: u32| ShaderDiagnostic {
             shader: "generated.wgsl".into(),
             kind: ShaderKind::Sprite,

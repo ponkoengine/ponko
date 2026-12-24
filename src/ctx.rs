@@ -960,7 +960,9 @@ impl Ctx {
         let lights = &mut self.gfx.lights2d;
         let views =
             std::iter::once(self.camera.visible_rect()).chain(self.views2d.iter().map(|v| v.camera.visible_rect()));
-        lights.frame.collect(&mut self.world, views, lights.ambient);
+        lights
+            .frame
+            .collect(&mut self.world, views, lights.ambient, crate::light2d::map_shadows);
     }
 
     /// This frame's 2D cameras for the renderer: none while the main camera

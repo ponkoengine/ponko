@@ -2,9 +2,10 @@
 
 use glam::Vec3;
 
+use crate::random::Rng;
+
 /// A direction of length 1 with the given `y` (the angle around Y random).
-#[cfg(feature = "3d")]
-pub(crate) fn unit_vector(rng: &mut crate::random::Rng, y: f32) -> Vec3 {
+pub fn unit_vector(rng: &mut Rng, y: f32) -> Vec3 {
     let angle = rng.angle();
     let r = (1.0 - y * y).max(0.0).sqrt();
     Vec3::new(angle.cos() * r, y, angle.sin() * r)
@@ -12,7 +13,7 @@ pub(crate) fn unit_vector(rng: &mut crate::random::Rng, y: f32) -> Vec3 {
 
 /// The turbulence field of one frame, as gradient noise on an integer lattice, three components out
 /// of one lattice cell.
-pub(crate) struct Field {
+pub struct Field {
     frequency: f32,
     /// The scroll so far, split into whole lattice cells and the remainder
     /// (so the field stays exact however long the emitter has run).
@@ -110,4 +111,10 @@ const GRADIENTS: [[f32; 3]; 16] = [
 fn gradient(h: u32, x: f32, y: f32, z: f32) -> f32 {
     let g = &GRADIENTS[(h & 15) as usize];
     g[0] * x + g[1] * y + g[2] * z
+}
+
+/// How many steps of how many seconds make up for `seconds` that passed.
+pub fn warm_up(seconds: f32) -> (u32, f32) {
+    let steps = (seconds * 30.0).ceil().clamp(1.0, 300.0);
+    (steps as u32, seconds / steps)
 }

@@ -76,7 +76,7 @@ mod tests {
         let mut sorted = keys(10_000, 1 << 30);
         let mut scratch = Vec::new();
         sort_keys(&mut sorted.clone(), &mut scratch);
-        let ((), allocations) = crate::three::lights::tests::count_allocations(|| sort_keys(&mut sorted, &mut scratch));
+        let ((), allocations) = crate::three::test_alloc::count_allocations(|| sort_keys(&mut sorted, &mut scratch));
         assert_eq!(allocations, 0);
     }
 }

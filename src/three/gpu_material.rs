@@ -185,7 +185,7 @@ impl GpuMaterialDesc {
             ];
             gpu.layered = true;
         }
-        // `mesh_main.wgsl`'s `covered_color`.
+        // `mesh_main.wgsl`'s `ponko_covered_color`.
         if let InFront::Faint(share) = desc.in_front {
             gpu.uniform.layer_info[2] |= ((share.clamp(0.0, 1.0) * 255.0).round() as u32) << 8;
         }
