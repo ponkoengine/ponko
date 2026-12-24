@@ -377,6 +377,36 @@ impl From<CollisionGroups> for SeenLayers {
     }
 }
 
+impl Serialize for SeenLayers {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match id_in(self.0) {
+            Some(id) => names_of(id).serialize(serializer),
+            None => self.0.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SeenLayers {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(
+            untagged,
+            expecting = "a list of names of collision layers, or { memberships, filter }"
+        )]
+        enum Form {
+            Names(Vec<String>),
+            Groups(CollisionGroups),
+        }
+        match Form::deserialize(deserializer)? {
+            Form::Names(names) => {
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                Self::try_named(&names).map_err(serde::de::Error::custom)
+            }
+            Form::Groups(groups) => Ok(groups.into()),
+        }
+    }
+}
+
 /// The game's collision layers: their names, and which of them touch. One
 /// table for 2D and 3D, given to
 /// [`Game::collision_layers`](crate::game::Game::collision_layers).

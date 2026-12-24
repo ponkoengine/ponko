@@ -451,19 +451,29 @@ pub fn packed(kept: &str, name: &str, files: Vec<(String, Vec<u8>)>) -> String {
     json!({ kept: name, "files": files }).to_string()
 }
 
-/// The name in a text of [`packed`], and what reads the files in it.
-pub fn unpacked(kept: &str, text: &str) -> Option<(String, impl Fn(&str) -> Option<Vec<u8>>)> {
-    let all: Value = serde_json::from_str(text).ok()?;
+/// The name and the text of the main file in a text of [`packed`], and all of
+/// its files for [`beside`].
+pub fn unpacked(kept: &str, text: &str) -> Option<(String, String, Value)> {
+    let mut all: Value = serde_json::from_str(text).ok()?;
     let name = all[kept].as_str()?.to_string();
-    let bytes = move |name: &str| crate::from_model::from_base64(all["files"][name].as_str()?);
-    Some((name, bytes))
+    let files = all["files"].take();
+    let main = String::from_utf8(beside(&files, &name).ok()?).ok()?;
+    Some((name, main, files))
+}
+
+/// What file `name` of `files` holds.
+///
+/// # Errors
+/// If there is none.
+pub fn beside(files: &Value, name: &str) -> Result<Vec<u8>, ponko::error::Error> {
+    let bytes = files[name].as_str().and_then(crate::from_model::from_base64);
+    bytes.ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound).into())
 }
 
 /// The terrain in `file` as `text`, kept from an earlier run, says it.
 pub fn recovered(file: &Path, text: &str) -> Option<Change> {
-    let (name, bytes) = unpacked(KEPT, text)?;
-    let text = String::from_utf8(bytes(&name)?).ok()?;
-    let mut read = |name: &str| bytes(name).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound).into());
+    let (name, text, files) = unpacked(KEPT, text)?;
+    let mut read = |name: &str| beside(&files, name);
     let after = TerrainMap::read(&name, &text, &mut read).ok()?;
     let before = with(file, TerrainMap::clone).ok()?;
     Some(Change::Whole {

@@ -1,4 +1,4 @@
-//! Forests, rocks and grass of 3D levels: the scatter tool in the view, the
+//! Forests, rocks and plants of 3D levels: the scatter tool in the view, the
 //! Scatter panel beside it, and what the two share. A scatter is the engine's
 //! [`ScatterMap`], in the files the game reads: how dense its pieces are
 //! where, and the rules by which each finds its place.
@@ -169,14 +169,18 @@ pub enum Sort {
     #[default]
     Trees,
     Rocks,
-    Grass,
+    Plants,
 }
 
 impl Sort {
     pub const ALL: [(Self, &'static str, &'static str); 3] = [
         (Self::Trees, "Trees", "Upright, some metres apart, not on steep ground"),
         (Self::Rocks, "Rocks", "Few, of all sizes, lying as the ground does"),
-        (Self::Grass, "Grass", "Close together, and only drawn near the camera"),
+        (
+            Self::Plants,
+            "Plants",
+            "Flowers, ferns, reeds: close together, only drawn near the camera",
+        ),
     ];
 
     /// What `name`, a file, sounds like.
@@ -184,14 +188,17 @@ impl Sort {
         let title = panel::title(name).to_lowercase();
         let has = |list: &[&str]| {
             title.split_whitespace().any(|word| {
-                let many = |one: &&str| word.strip_prefix(*one).is_some_and(|rest| matches!(rest, "" | "s" | "es"));
+                let many = |one: &&str| {
+                    word.strip_prefix(*one)
+                        .is_some_and(|rest| matches!(rest, "" | "s" | "es"))
+                };
                 list.iter().any(many)
             })
         };
         if has(&["rock", "stone", "boulder", "pebble"]) {
             Some(Self::Rocks)
-        } else if has(&["grass", "flower", "fern", "reed", "mushroom", "clover", "weed"]) {
-            Some(Self::Grass)
+        } else if has(&["plant", "grass", "flower", "fern", "reed", "mushroom", "clover", "weed"]) {
+            Some(Self::Plants)
         } else {
             let trees = [
                 "tree", "pine", "birch", "oak", "palm", "bush", "fir", "spruce", "cactus", "pinetree", "palmtree",
@@ -213,7 +220,7 @@ impl Sort {
                 rules.slope = [0.0, 60.0];
                 (rules.lean_with_ground, rules.sink) = (0.7, 0.1);
             }
-            Self::Grass => {
+            Self::Plants => {
                 (rules.per_100_m2, rules.min_distance) = (300.0, 0.3);
                 rules.scale = [0.7, 1.3];
                 (rules.lean_with_ground, rules.beside_paths) = (0.6, 0.8);
@@ -227,7 +234,7 @@ impl Sort {
         match self {
             Self::Trees => "forest",
             Self::Rocks => "rocks",
-            Self::Grass => "grass",
+            Self::Plants => "plants",
         }
     }
 }
@@ -317,7 +324,15 @@ mod tests {
             map.place(0, Vec3::new(3.0, 0.0, 4.0), Quat::IDENTITY, 1.5);
         })
         .unwrap();
-        change(&mut doc, &file, "Change the Rules", None, |map| map.rules.per_100_m2 = 50.0).unwrap();
+        change(&mut doc, &file, "Change the Rules", None, |map| {
+            map.rules.per_100_m2 = 50.0
+        })
+        .unwrap();
+        // What is kept for after a crash says the same.
+        let now = store::with(&file, ScatterMap::clone).unwrap();
+        let text = crate::land::store::packed("kept-scatter", "forest.json", now.files("forest.json"));
+        let recovered = store::recovered(&file, &text).unwrap();
+        assert_eq!(*recovered.after, now);
         // As the level's save writes them, and the game reads them.
         let files = store::unsaved(&file);
         for (path, bytes) in &files {
@@ -326,7 +341,14 @@ mod tests {
         store::saved(&file, &files);
         assert!(!store::is_dirty(&file));
         store::close(&folder);
-        let kept = |map: &ScatterMap| (map.placed.len(), map.placed[0].scale, map.removed.len(), map.rules.per_100_m2);
+        let kept = |map: &ScatterMap| {
+            (
+                map.placed.len(),
+                map.placed[0].scale,
+                map.removed.len(),
+                map.rules.per_100_m2,
+            )
+        };
         assert_eq!(store::with(&file, kept).unwrap(), (1, 1.5, 1, 50.0));
         assert_eq!((at(0), at(50)), (255, 255));
         store::close(&folder);

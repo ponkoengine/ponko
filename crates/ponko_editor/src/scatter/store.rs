@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ponko::terrain::ScatterMap;
 
-use crate::land::store::{name_of, packed, path_of, title, unpacked};
+use crate::land::store::{beside, name_of, packed, path_of, title, unpacked};
 use crate::{recovery, settings};
 
 /// Something that happened to a scatter.
@@ -263,9 +263,8 @@ const KEPT: &str = "kept-scatter";
 
 /// The scatter in `file` as `text`, kept from an earlier run, says it.
 pub fn recovered(file: &Path, text: &str) -> Option<Change> {
-    let (name, bytes) = unpacked(KEPT, text)?;
-    let text = String::from_utf8(bytes(&name)?).ok()?;
-    let mut read = |name: &str| bytes(name).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound).into());
+    let (name, text, files) = unpacked(KEPT, text)?;
+    let mut read = |name: &str| beside(&files, name);
     let after = ScatterMap::read(&name, &text, &mut read).ok()?;
     let before = with(file, ScatterMap::clone).ok()?;
     Some(Change {

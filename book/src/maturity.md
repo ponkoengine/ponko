@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 102 tested, 17 experimental.
+Chapters: 0 proven, 103 tested, 17 experimental.
 
 ## Chapters
 
@@ -92,6 +92,7 @@ Chapters: 0 proven, 102 tested, 17 experimental.
 | [3D navigation meshes](navigation3d.md) | **tested** | Shard Grove (crawlers on the navmesh), headless only | Shard Grove's package played on each OS |
 | [Crowds: thousands of animated characters](crowds.md) | **tested** | none | a reference game that uses it |
 | [Water: lakes, rivers and seas](water.md) | **tested** | none | a reference game that uses it |
+| [Grass and flowers](grass.md) | **tested** | none | a reference game that uses it, and the same in C and C++ |
 | [VR and XR: where the engine stands](xr.md) | **experimental** | none; a stereo prototype draws Shard Grove's level offscreen | a headset: no OpenXR runtime, per-eye projections or tracked input yet; XR is not a goal of any release |
 | [Sound](audio.md) | **tested** | Coin Dash, Ember Hop and Shard Grove play sounds and music | sound out of a real device: the runs in the list of checks hear nothing |
 | [Video: intros and screens in the world](video.md) | **tested** | none | a reference game that uses it |

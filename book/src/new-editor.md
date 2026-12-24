@@ -467,10 +467,11 @@ by side are shaped as one: a stroke goes on over the edge, without a seam.
 
 ## Scatter
 
-`Y` paints forests, rocks and grass over the ground, as does `Tab` with a scatter
-selected. The panel **Scatter** begins one: trees, rocks or grass, with models and
+`Y` paints forests, rocks and plants over the ground, as does `Tab` with a scatter
+selected. The panel **Scatter** begins one: trees, rocks or plants, with models and
 prefabs of the project that sound like it. Drag others onto the panel, and say
-how often each comes.
+how often each comes. For a whole meadow add the component [Grass](grass.md) to
+the terrain instead.
 
 | | |
 |---|---|
@@ -491,7 +492,7 @@ free. What you put, moved or took away by hand stays as it is when the rules
 change.
 
 A stroke that begins on a model paints on models: moss on a rock, a garden on a
-roof. It keeps the heights the model has then, so paint again after you move it.
+roof. It keeps the heights that the model has then, so paint again after you move it.
 
 The pieces are no entities: a forest is one line in the hierarchy, however many
 trees it has. [The game](3d.md#forests-rocks-and-grass) can ask for the pieces

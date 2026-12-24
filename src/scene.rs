@@ -367,7 +367,13 @@ impl Ctx {
         crate::timers::before_world_load(&mut self.world, save);
         self.levels_before_world_load(save);
         // Migrated first, so the assets are found under the current names.
-        let save = crate::reflect::migrate_save(&self.world, save)?;
+        #[allow(unused_mut)]
+        let mut save = crate::reflect::migrate_save(&self.world, save)?;
+        // Played together, every player looks where they look.
+        #[cfg(feature = "3d")]
+        if self.session_active() {
+            crate::camera::rigs3d::leave_out(save.to_mut());
+        }
         self.load_assets_named(&save, Missing::StandsIn)?;
         #[cfg(feature = "3d")]
         let terrain = crate::three::prepare_scene_terrain(self, &save)?;
@@ -387,6 +393,8 @@ impl Ctx {
         // The camera rigs cut to the hero of the new world, who may have the
         // id of the old one.
         self.world.remove_resource::<crate::camera::feed::FedTarget>();
+        #[cfg(feature = "3d")]
+        crate::camera::rigs3d::after_load(&mut self.world, &save);
         #[cfg(feature = "3d")]
         self.gltf_after_world_load(&save);
         // Characters are whole when this returns: the game hangs a sword in

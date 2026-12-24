@@ -701,7 +701,14 @@ fn show_ramp(view: &View, field: &Field, ramp: &Ramp) {
         }
     }
     for end in [ramp.from, ramp.to] {
-        circle(view, &|p| field.height(p), end, ramp.width / 2.0, color.gamma_multiply(0.6), 1.0);
+        circle(
+            view,
+            &|p| field.height(p),
+            end,
+            ramp.width / 2.0,
+            color.gamma_multiply(0.6),
+            1.0,
+        );
         if let Some(at) = on(end) {
             view.painter().circle_filled(at, 4.0, color);
         }

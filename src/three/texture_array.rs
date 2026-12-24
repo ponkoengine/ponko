@@ -1,11 +1,43 @@
 //! What `src/three/texture_array.rs` in `crates/ponko_render` leaves to the engine.
 
 use crate::assets;
+use crate::color::Color;
 use crate::error::OrPanic as _;
 use crate::gfx::Graphics;
 use ponko_base::slots::{INDEX_MASK, write_slot};
 #[allow(unused_imports)]
 pub use ponko_render::three::texture_array::*;
+
+/// The color of a picture seen from so far that it is one pixel: the mean
+/// of its light, from about a thousand of its pixels.
+fn from_afar(rgba: &[u8]) -> Color {
+    let pixels = rgba.len() / 4;
+    // Odd, so that it isn't always the same column.
+    let step = (pixels / 1024) | 1;
+    let mut sum = [0.0_f64; 3];
+    let mut count = 0.0;
+    for pixel in rgba.as_chunks::<4>().0.iter().step_by(step) {
+        let [r, g, b] = [pixel[0], pixel[1], pixel[2]].map(|c| f32::from(c) / 255.0);
+        let light = Color::rgb(r, g, b).to_linear();
+        for (sum, light) in sum.iter_mut().zip(light) {
+            *sum += light;
+        }
+        count += 1.0;
+    }
+    from_linear(sum.map(|c| (c / f64::max(count, 1.0)) as f32))
+}
+
+/// The color with these shares of linear light.
+pub(crate) fn from_linear(light: [f32; 3]) -> Color {
+    let [r, g, b] = light.map(|c| {
+        if c <= 0.003_130_8 {
+            c * 12.92
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        }
+    });
+    Color::rgb(r, g, b)
+}
 
 /// # Texture arrays and decals
 impl Graphics {
@@ -212,16 +244,17 @@ impl Graphics {
         kind: TextureKind,
     ) -> Result<TextureArray, crate::error::Error> {
         let paths: Vec<Option<&str>> = paths.iter().copied().map(Some).collect();
-        self.load_array_or_flat(&paths, kind)
+        Ok(self.load_array_or_flat(&paths, kind)?.0)
     }
 
     /// [`try_load_texture_array`](Self::try_load_texture_array) with the
-    /// normal map of a flat surface for each path left out.
+    /// normal map of a flat surface for each path left out, and the color
+    /// each picture has from far away.
     pub(crate) fn load_array_or_flat(
         &mut self,
         paths: &[Option<&str>],
         kind: TextureKind,
-    ) -> Result<TextureArray, crate::error::Error> {
+    ) -> Result<(TextureArray, Vec<Color>), crate::error::Error> {
         let mut images = Vec::with_capacity(paths.len());
         #[cfg(feature = "compressed-textures")]
         let mut blocks = Vec::new();
@@ -258,7 +291,16 @@ impl Graphics {
             if images.is_empty()
                 && let Some(array) = self.compressed_array(&mut blocks, kind)?
             {
-                return Ok(array);
+                let smallest = |image: &crate::compressed::CompressedImage| {
+                    let level = image.levels.len() - 1;
+                    let side = |full: u32| (full >> level).max(1);
+                    let (w, h) = (side(image.width), side(image.height));
+                    crate::compressed::decode_blocks(image.format, w, h, &image.levels[level])
+                };
+                let colors = blocks
+                    .iter()
+                    .map(|(_, image)| smallest(image).map_or(Color::WHITE, |level| from_afar(&level.rgba)));
+                return Ok((array, colors.collect()));
             }
             // Mixed with image files (or of different formats): every
             // layer as RGBA8.
@@ -296,7 +338,8 @@ impl Graphics {
         }
         let (width, height) = images.first().map_or((width, height), |im| (im.width, im.height));
         let layers: Vec<&[u8]> = images.iter().map(|im| im.rgba.as_slice()).collect();
-        self.try_create_texture_array(width, height, &layers, kind)
+        let array = self.try_create_texture_array(width, height, &layers, kind)?;
+        Ok((array, layers.iter().map(|rgba| from_afar(rgba)).collect()))
     }
 
     /// A texture array of block-compressed layers, if they share one

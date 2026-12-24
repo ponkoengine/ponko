@@ -101,6 +101,8 @@ use crate::error::{Error, ErrorKind};
 use crate::text::Font;
 pub use ponko_base::plural::{PluralCategory, plural_categories, plural_category};
 
+pub(crate) mod engine_words;
+
 /// An argument of [`Strings::format`]: text, a whole number or a number with
 /// decimals. Numbers are written with the language's separators and digits.
 ///
@@ -235,6 +237,11 @@ const FACTS: [&str; 7] = ["name", "direction", "plural", "decimal", "group", "di
 const MAX_PLACEHOLDER_DECIMALS: usize = 20;
 
 impl StringTable {
+    /// The text for `key`, with its placeholders.
+    fn text(&self, key: &str) -> Option<&str> {
+        self.strings.get(key).map(|entry| entry.form(PluralCategory::Other))
+    }
+
     /// An empty table for `language`.
     ///
     /// ```
@@ -1221,6 +1228,11 @@ impl Strings {
             .filter_map(|t| Some((t.language.clone(), t.font.clone()?)))
             .filter(|(l, _)| !self.fonts_tried.iter().any(|(tried, _)| tried == l))
             .collect()
+    }
+
+    /// Whether the current language's own table has `key`.
+    fn speaks(&self, key: &str) -> bool {
+        self.current.is_some_and(|i| self.tables[i].contains(key))
     }
 
     /// The table to read `key` from, and whether the pseudo-locale applies.

@@ -267,7 +267,9 @@ impl Reader<'_> {
     /// Whether a text there surely is a file's name.
     fn sure(&self, path: &str, kind: AssetKind, way: &[Step], format: &str) -> Sure {
         let known = match kind {
-            AssetKind::Material | AssetKind::Terrain | AssetKind::Scatter | AssetKind::Model | AssetKind::Shader => true,
+            AssetKind::Material | AssetKind::Terrain | AssetKind::Scatter | AssetKind::Model | AssetKind::Shader => {
+                true
+            }
             AssetKind::Tilemap => true,
             AssetKind::Level | AssetKind::Prefab | AssetKind::Effect => self.is_known(way),
             _ => {

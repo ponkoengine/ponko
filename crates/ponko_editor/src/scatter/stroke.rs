@@ -157,7 +157,9 @@ mod tests {
         let go = |steps: usize| {
             let mut stroke = stroke(ScatterMap::new([ScatterItem::new("a.glb")]));
             for i in 0..=steps {
-                stroke.go(brush, Vec3::new(i as f32 / steps as f32 * 40.0, 0.0, 3.0), &mut |_| None);
+                stroke.go(brush, Vec3::new(i as f32 / steps as f32 * 40.0, 0.0, 3.0), &mut |_| {
+                    None
+                });
             }
             stroke
         };
@@ -186,7 +188,9 @@ mod tests {
         assert_eq!(stroke.map.density(ivec2(10, 10)), 0);
         assert_eq!(stroke.map.density(ivec2(2, 2)), 255);
         (brush.density, stroke.done) = (1.0, HashMap::new());
-        stroke.go(brush, Vec3::new(10.0, 0.0, 10.0), &mut |at| (at.x > 10.0).then_some(6.0));
+        stroke.go(brush, Vec3::new(10.0, 0.0, 10.0), &mut |at| {
+            (at.x > 10.0).then_some(6.0)
+        });
         assert_eq!(stroke.map.model_height(ivec2(11, 10)), Some(6.0));
         assert_eq!(stroke.map.model_height(ivec2(8, 10)), None);
     }

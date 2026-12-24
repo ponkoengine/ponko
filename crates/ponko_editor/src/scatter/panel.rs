@@ -157,7 +157,7 @@ fn surfaces(editor: &mut Editor) -> BTreeSet<String> {
 impl Panel for ScatterPanel {
     fn ui(&mut self, ui: &mut Ui, editor: &mut Editor) {
         if editor.level().is_none_or(|level| level.camera.kind != Kind::Solid) {
-            let text = "Forests, rocks and grass grow in 3D levels.";
+            let text = "Forests, rocks and plants stand in 3D levels.";
             widgets::empty(ui, icons::TREE, "No 3D level open", text, |_| {});
             return;
         }
@@ -226,6 +226,11 @@ fn start_form(editor: &mut Editor) -> impl FnOnce(&mut Ui) {
         }
         ui.add_space(space::S);
         sections::hint(ui, "Or drag models and prefabs here from the files.");
+        ui.add_space(space::S);
+        sections::hint(
+            ui,
+            "For a whole meadow that sways, add the component Grass to the terrain.",
+        );
     }
 }
 
@@ -297,7 +302,10 @@ impl ScatterPanel {
             let all = one.chain(&file.1).filter(|name| fits(project, pieces::file(name)));
             all.cloned().collect()
         };
-        if area.dnd_hover_payload::<DraggedFile>().is_none_or(|file| names(&file).is_empty()) {
+        if area
+            .dnd_hover_payload::<DraggedFile>()
+            .is_none_or(|file| names(&file).is_empty())
+        {
             return;
         }
         let line = Stroke::new(2.0, theme(ui).accent);
@@ -422,7 +430,10 @@ impl ScatterPanel {
         if gone.clicked() {
             act = Some(Act::Remove);
         }
-        let hint = format!("{}\nClick to put single ones by hand. The number is how often it comes.", item.piece);
+        let hint = format!(
+            "{}\nClick to put single ones by hand. The number is how often it comes.",
+            item.piece
+        );
         if response.on_hover_text(hint).clicked() {
             act = act.or(Some(Act::Choose));
         }
@@ -471,7 +482,13 @@ impl ScatterPanel {
                     };
                     number(ui, &mut env, &mut wood.radius, wide, span);
                 });
-                part(ui, &mut env, "Density", "How close together it grows", &mut wood.density);
+                part(
+                    ui,
+                    &mut env,
+                    "Density",
+                    "How close together it grows",
+                    &mut wood.density,
+                );
                 let hint = "How much of it thins out to the side";
                 part(ui, &mut env, "Edge", hint, &mut wood.edge);
                 sections::hint(ui, "Hold Shift to erase. Paths and roads keep their way free.");
@@ -509,7 +526,9 @@ impl ScatterPanel {
             });
         });
         if rules != map.rules {
-            apply(editor, target, "Change the Rules", Some(NUMBERS), |map| map.rules = rules);
+            apply(editor, target, "Change the Rules", Some(NUMBERS), |map| {
+                map.rules = rules
+            });
         }
         if seed != map.seed {
             apply(editor, target, "Another Arrangement", None, |map| map.seed = seed);
@@ -631,9 +650,30 @@ fn rule_fields(ui: &mut Ui, env: &mut Env, rules: &mut ScatterRules, surfaces: &
     let of_height = "metres from the terrain's zero";
     let far = "Farther away it isn't drawn. Good for grass and pebbles";
     for (name, hint, value, usual, slides, ends) in [
-        ("Higher than", of_height, &mut rules.min_height, 0.0, (-50.0, 200.0), [-10_000.0, 10_000.0]),
-        ("Lower than", of_height, &mut rules.max_height, 50.0, (-50.0, 200.0), [-10_000.0, 10_000.0]),
-        ("Seen up to", far, &mut rules.distance, 80.0, (10.0, 500.0), [1.0, 100_000.0]),
+        (
+            "Higher than",
+            of_height,
+            &mut rules.min_height,
+            0.0,
+            (-50.0, 200.0),
+            [-10_000.0, 10_000.0],
+        ),
+        (
+            "Lower than",
+            of_height,
+            &mut rules.max_height,
+            50.0,
+            (-50.0, 200.0),
+            [-10_000.0, 10_000.0],
+        ),
+        (
+            "Seen up to",
+            far,
+            &mut rules.distance,
+            80.0,
+            (10.0, 500.0),
+            [1.0, 100_000.0],
+        ),
     ] {
         row(ui, name, hint, |ui| {
             let mut on = value.is_some();
@@ -644,34 +684,54 @@ fn rule_fields(ui: &mut Ui, env: &mut Env, rules: &mut ScatterRules, surfaces: &
             if let Some(value) = value {
                 let wide = ui.available_width();
                 let slides = Some(slides);
-                changed |= number(ui, env, value, wide, Span { unit: "m", slides, ends });
+                changed |= number(
+                    ui,
+                    env,
+                    value,
+                    wide,
+                    Span {
+                        unit: "m",
+                        slides,
+                        ends,
+                    },
+                );
             }
         });
     }
-    row(ui, "Shadows", "Whether they throw shadows. Grass is faster without", |ui| {
-        changed |= ui.checkbox(&mut rules.shadows, "").changed();
-    });
+    row(
+        ui,
+        "Shadows",
+        "Whether they throw shadows. Grass is faster without",
+        |ui| {
+            changed |= ui.checkbox(&mut rules.shadows, "").changed();
+        },
+    );
     // Those that no terrain here has stay in sight, to take them out.
     let all: BTreeSet<&String> = surfaces.iter().chain(&rules.only_on).collect();
     if !all.is_empty() {
         let mut only = rules.only_on.clone();
-        row(ui, "Only on", "The layers of the ground it grows on; none chosen: on all", |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::splat(4.0);
-                for &name in &all {
-                    let on = only.contains(name);
-                    let text = words(&name.replace(['-', ' '], "_"));
-                    if ui.selectable_label(on, text).clicked() {
-                        if on {
-                            only.retain(|other| other != name);
-                        } else {
-                            only.push(name.clone());
+        row(
+            ui,
+            "Only on",
+            "The layers of the ground it grows on; none chosen: on all",
+            |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::splat(4.0);
+                    for &name in &all {
+                        let on = only.contains(name);
+                        let text = words(&name.replace(['-', ' '], "_"));
+                        if ui.selectable_label(on, text).clicked() {
+                            if on {
+                                only.retain(|other| other != name);
+                            } else {
+                                only.push(name.clone());
+                            }
+                            changed = true;
                         }
-                        changed = true;
                     }
-                }
-            });
-        });
+                });
+            },
+        );
         rules.only_on = only;
     }
     changed
@@ -683,8 +743,8 @@ mod tests {
 
     #[test]
     fn pieces_have_names_to_read() {
-        assert_eq!(title("prefabs/pine_tree-A.json"), "Pine Tree A");
-        assert_eq!(title("kit.glb#rock_small"), "Rock Small");
+        assert_eq!(title("prefabs/pine_tree-A.json"), "Pine tree A");
+        assert_eq!(title("kit.glb#rock_small"), "Rock small");
         assert_eq!(thousands(50_000), "50,000");
         assert_eq!(thousands(999), "999");
         assert_eq!(Sort::of("Tree_Round.json"), Some(Sort::Trees));

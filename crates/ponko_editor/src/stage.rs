@@ -835,7 +835,9 @@ impl Stage {
         // Ground that didn't load may now: its file, or one that names.
         self.shapes.retain(|_, shape| shape.is_some());
         ids.retain(|&id| {
-            doc.entity(id).and_then(|e| e.prefab()).is_some_and(uses) || self.problem(id, "TerrainFile").is_some() || self.problem(id, "ScatterFile").is_some()
+            doc.entity(id).and_then(|e| e.prefab()).is_some_and(uses)
+                || self.problem(id, "TerrainFile").is_some()
+                || self.problem(id, "ScatterFile").is_some()
         });
         doc.forget_given_of(uses);
         let around = self.around.as_ref().and_then(|a| a.files.first());

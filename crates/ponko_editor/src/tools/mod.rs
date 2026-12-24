@@ -273,9 +273,7 @@ impl ToolDef {
     /// Whether there is something for it to do in views of this kind.
     pub fn fits(&self, kind: Kind) -> bool {
         match self.id {
-            "sun" | crate::blocks::BLOCKS | crate::land::TERRAIN | crate::scatter::SCATTER => {
-                kind == Kind::Solid
-            },
+            "sun" | crate::blocks::BLOCKS | crate::land::TERRAIN | crate::scatter::SCATTER => kind == Kind::Solid,
             crate::painter::TILES => kind == Kind::Flat,
             _ => true,
         }

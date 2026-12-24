@@ -1,4 +1,4 @@
-//! The tool that paints forests, rocks and grass in the view, and puts single
+//! The tool that paints forests, rocks and plants in the view, and puts single
 //! pieces where the hand wants them.
 
 use eframe::egui::{Color32, CursorIcon, DragValue, Key, Stroke as Line, Ui, vec2 as size2};
@@ -20,7 +20,7 @@ use crate::{icons, overlay, placing, widgets};
 inventory::submit! {
     ToolDef {
         id: SCATTER,
-        name: "Scatter Trees, Rocks and Grass",
+        name: "Scatter Trees, Rocks and Plants",
         icon: icons::TREE,
         key: Key::Y,
         order: 23,
@@ -249,7 +249,7 @@ impl Scatter {
             let text = if any {
                 "The scatter's file can't be read"
             } else {
-                "Nothing grows here yet: begin with trees, rocks or grass in the Scatter panel"
+                "Nothing grows here yet: begin with trees, rocks or plants in the Scatter panel"
             };
             placing::note(view, text, !any);
             return;
@@ -323,9 +323,7 @@ impl Scatter {
         else {
             return;
         };
-        let (down, shift, now) = view
-            .ui
-            .input(|i| (i.pointer.primary_down(), i.modifiers.shift, i.time));
+        let (down, shift, now) = view.ui.input(|i| (i.pointer.primary_down(), i.modifiers.shift, i.time));
         let brush = Brush {
             radius: wood.radius,
             density: if shift { 0.0 } else { wood.density },
@@ -389,7 +387,9 @@ impl Scatter {
             show_box(view, &piece, if shift { t.warn } else { t.accent });
             let hint = if shift { "takes it away" } else { "drag to move it" };
             tools::readout(view, pointer, &format!("{}   {hint}", title(&piece.piece)), None);
-            view.ui.ctx().set_cursor_icon(if shift { CursorIcon::Crosshair } else { CursorIcon::Grab });
+            view.ui
+                .ctx()
+                .set_cursor_icon(if shift { CursorIcon::Crosshair } else { CursorIcon::Grab });
             if view.response.secondary_clicked() {
                 (wood.last, wood.item) = (Some(target.id), item);
                 view.selection.set([target.id]);
@@ -420,7 +420,9 @@ impl Scatter {
         // Turned and sized as the rules would, another way each time.
         let mut chance = met.at.x.to_bits() ^ met.at.z.to_bits().rotate_left(13) ^ before.placed.len() as u32;
         let mut part = || {
-            chance = (chance ^ (chance >> 15)).wrapping_mul(0x2C1B_3C6D).wrapping_add(0x9E37_79B9);
+            chance = (chance ^ (chance >> 15))
+                .wrapping_mul(0x2C1B_3C6D)
+                .wrapping_add(0x9E37_79B9);
             (chance >> 8) as f32 / 16_777_216.0
         };
         let [small, large] = before.rules.scale;
@@ -528,7 +530,11 @@ impl Scatter {
                 stroke.end(view.doc, &label);
             }
             Some(Drag::Piece(held)) if held.changed => {
-                let label = if held.was.is_some() { "Move a Piece" } else { "Put a Piece" };
+                let label = if held.was.is_some() {
+                    "Move a Piece"
+                } else {
+                    "Put a Piece"
+                };
                 let after = store::with(&held.target.file, ScatterMap::clone);
                 if let Ok(after) = after {
                     super::keep(view.doc, &held.target.file, label, None, held.before, after);
@@ -589,7 +595,14 @@ fn ring(view: &View, tiles: &[Tile], wood: &Wood, met: &Met, erases: bool) {
     circle(view, &height, met.at, wood.radius, color, 1.8);
     let inner = 1.0 - wood.edge;
     if (0.05..0.97).contains(&inner) {
-        circle(view, &height, met.at, wood.radius * inner, color.gamma_multiply(0.55), 1.0);
+        circle(
+            view,
+            &height,
+            met.at,
+            wood.radius * inner,
+            color.gamma_multiply(0.55),
+            1.0,
+        );
     }
     if let Some(at) = view.project_point(met.at) {
         view.painter().circle_filled(view.on_screen(at), 2.0, color);
@@ -624,6 +637,7 @@ fn show_piece(view: &View, at: Vec3, scale: f32, color: Color32) {
     circle(view, &|_| Some(at.y), at, 0.6 * scale.abs().max(0.2), color, 2.0);
     if let Some(at) = view.project_point(at) {
         let at = view.on_screen(at);
-        view.painter().circle(at, 3.0, color, Line::new(1.0, Color32::from_black_alpha(90)));
+        view.painter()
+            .circle(at, 3.0, color, Line::new(1.0, Color32::from_black_alpha(90)));
     }
 }
