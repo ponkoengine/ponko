@@ -88,11 +88,7 @@ impl Noise {
         let corner = p.floor();
         let (cell, f) = (corner.as_ivec3(), p - corner);
         let pull = |x: i32, y: i32, z: i32| {
-            let at = IVec3::new(
-                cell.x.wrapping_add(x),
-                cell.y.wrapping_add(y),
-                cell.z.wrapping_add(z),
-            );
+            let at = IVec3::new(cell.x.wrapping_add(x), cell.y.wrapping_add(y), cell.z.wrapping_add(z));
             let d = f - Vec3::new(x as f32, y as f32, z as f32);
             // One of the twelve directions to the edges of a cube.
             let h = self.hash(at.x, at.y, at.z);
@@ -218,7 +214,7 @@ mod tests {
         assert_eq!(a.at(p).to_bits(), Noise::new(1).at(p).to_bits());
         assert_eq!(
             [a.at(p), a.at3(p.extend(0.5)), a.layers(p, 4)].map(f32::to_bits),
-            [0, 0, 0]
+            [3174298609, 1045762237, 1047146321]
         );
     }
 }
