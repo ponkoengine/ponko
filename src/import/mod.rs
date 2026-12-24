@@ -1,5 +1,9 @@
 //! What the game's assets are meant to be: `import.json`, a file beside them.
 //!
+//! **Maturity: tested**, from the guide chapter `import.md`. Game: Ember Hop (one cuts its hero
+//! into frames). Tests: `tests/import_settings.rs`. Platforms: Linux, macOS and Windows, headless
+//! (the workspace tests in the list of checks). Graphics: not covered by an image test of its own.
+//!
 //! An image is sharp and stands on its feet, a model is too big by a
 //! hundred, a song loops from its second bar. All of that is said once, in a
 //! file `import.json` in the folder of the asset, and holds wherever the

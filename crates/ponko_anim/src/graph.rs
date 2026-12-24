@@ -384,11 +384,7 @@ pub fn expect_kind(
 /// Sets float parameter `p`, or why not: not a float (or not in the list),
 /// or a NaN or infinite `value`. Nothing changes on an error.
 #[doc(hidden)]
-pub fn set_float(
-    parameters: &mut [AnimationParameter],
-    p: ParamId,
-    value: f32,
-) -> Result<(), AnimationGraphError> {
+pub fn set_float(parameters: &mut [AnimationParameter], p: ParamId, value: f32) -> Result<(), AnimationGraphError> {
     let Some(AnimationParameter::Float(v)) = parameters.get_mut(p.0) else {
         return Err(AnimationGraphError::WrongParameterKind {
             parameter: p,
@@ -403,11 +399,7 @@ pub fn set_float(
 }
 /// Sets bool parameter `p`, or why not (not a bool, or not in the list).
 #[doc(hidden)]
-pub fn set_bool(
-    parameters: &mut [AnimationParameter],
-    p: ParamId,
-    value: bool,
-) -> Result<(), AnimationGraphError> {
+pub fn set_bool(parameters: &mut [AnimationParameter], p: ParamId, value: bool) -> Result<(), AnimationGraphError> {
     match parameters.get_mut(p.0) {
         Some(AnimationParameter::Bool(v)) => {
             *v = value;
@@ -421,11 +413,7 @@ pub fn set_bool(
 }
 /// Sets trigger `p`, or why not (not a trigger, or not in the list).
 #[doc(hidden)]
-pub fn set_trigger(
-    parameters: &mut [AnimationParameter],
-    p: ParamId,
-    value: bool,
-) -> Result<(), AnimationGraphError> {
+pub fn set_trigger(parameters: &mut [AnimationParameter], p: ParamId, value: bool) -> Result<(), AnimationGraphError> {
     match parameters.get_mut(p.0) {
         Some(AnimationParameter::Trigger(v)) => {
             *v = value;
@@ -440,12 +428,7 @@ pub fn set_trigger(
 /// `Ok` when `state` is below `states` and the command's duration and
 /// normalized offset are finite and nonnegative.
 #[doc(hidden)]
-pub fn check_command(
-    states: usize,
-    state: StateId,
-    duration: f32,
-    offset: f32,
-) -> Result<(), AnimationGraphError> {
+pub fn check_command(states: usize, state: StateId, duration: f32, offset: f32) -> Result<(), AnimationGraphError> {
     if state.0 >= states {
         return Err(AnimationGraphError::UnknownState(state));
     }

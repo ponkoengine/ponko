@@ -487,7 +487,10 @@ impl Ui {
         ) {
             // Their text is their value: name them with an accessible name.
             // A text field without one has the words it shows while empty.
-            self.placeholder(id)
+            match n.widget {
+                UiWidget::TextInput => self.placeholder(id),
+                _ => "",
+            }
         } else if let Some(rich) = n.rich() {
             // Without its markup; images as their alternative text.
             &rich.plain
@@ -644,7 +647,8 @@ impl Ui {
                 &n.access_description
             },
             value: match n.widget {
-                UiWidget::TextInput | UiWidget::Dropdown | UiWidget::KeyBinding => SeenValue::Text(&n.text),
+                UiWidget::TextInput | UiWidget::Dropdown => SeenValue::Text(&n.text),
+                UiWidget::KeyBinding => SeenValue::Text(self.listening_text(id).unwrap_or(&n.text)),
                 UiWidget::Toggle | UiWidget::Radio => SeenValue::Checked(n.value >= 0.5),
                 UiWidget::Slider | UiWidget::Progress | UiWidget::ColorSlider => SeenValue::Range(n.value),
                 UiWidget::Splitter => SeenValue::Range(

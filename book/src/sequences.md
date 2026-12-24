@@ -1,5 +1,9 @@
 # Sequences: one thing after another
 
+> **Maturity: [tested](maturity.md).** Game: none yet. Tests:
+> `tests/sequences.rs`. Platforms: Linux, macOS and Windows, headless (the
+> workspace tests in the list of checks). Graphics: not needed.
+
 An intro, a boss with phases, a tutorial, a scene in a shop: things that happen in
 order, each when the one before is over. A sequence is that list, written the way it
 happens.

@@ -1,31 +1,38 @@
 #!/usr/bin/env python3
-"""Audit panic candidates in engine/ECS, including private callees.
+"""Fail when production code panics without saying why.
 
-Conservative lexical inventory, not a call-graph proof. --all includes tests.
-The reviewed decisions in panic-audit.json mark internal invariants explicitly.
---check rejects new/unreviewed sites; line numbers may move without invalidating
-a review. Run after edits and review each new site rather than blessing it:
-give it a message that names what the caller did and the fix, turn it into an
-`Error`, or record it as an internal invariant:
+A `panic!`, `assert!`, `unreachable!` or `expect` in the engine, its base, net
+and ECS crates needs a message: for a caller's mistake what they did and the
+fix, for an internal invariant why it holds. `unwrap()`, `todo!()` and an
+`assert!` without a message say nothing to whoever meets the panic, so new ones
+fail. `debug_assert!`s are not in a player's build and may stay bare.
 
-    python3 scripts/collect-panics.py --record src/x.rs:12 invariant "set just above"
+The files that already had some are in scripts/bare-panics.txt with their
+number. It may only shrink: giving a panic a message, or turning it into an
+`Error`, lowers the number there.
 
-Classifications: invariant (internal, a caller can't reach it), caller-contract
-(the message names the misuse and the fix), forwarded-error (re-raises an
-`Error`'s own message), non-panic-method (a method merely named like one).
+    python3 scripts/collect-panics.py --check   # check
+    python3 scripts/collect-panics.py           # list the bare ones
 """
-import argparse
-import hashlib
-import json
+import collections
 from pathlib import Path
 import re
+import sys
 
 ROOT = Path(__file__).resolve().parent.parent
+LIMITS = ROOT / "scripts" / "bare-panics.txt"
+SOURCES = ("src", "crates/ponko_base/src", "crates/ponko_anim/src", "crates/ponko_net/src", "crates/ponko_ecs/src")
+TESTS = re.compile(r"(?:_test|_tests|/tests|(?:_|/)conformance|_bench|/fuzz|/scripted|render_test_support|regression_stage)\.rs$")
 LITERAL = re.compile(
     r"""//[^\n]*|/\*.*?\*/|r(?P<hash>\#*)".*?"(?P=hash)|'(?:\\.|[^'\\])'|"(?:\\.|[^"\\])*" """.rstrip(),
     re.S,
 )
-SITE = re.compile(r"\b(?:panic|assert|assert_eq|assert_ne|debug_assert|debug_assert_eq|debug_assert_ne)\s*!|\.\s*(?:unwrap|expect)\s*\(")
+SITE = re.compile(
+    r"\b(?P<macro>panic|assert|assert_eq|assert_ne|unreachable|todo|unimplemented)\s*!\s*[({\[]"
+    r"|\.\s*(?P<method>unwrap|expect)\s*\("
+)
+# Arguments before the message.
+VALUES = {"assert": 1, "assert_eq": 2, "assert_ne": 2}
 
 
 def blank(text):
@@ -49,6 +56,7 @@ def closing(code, opening):
 
 
 def production(text):
+    """`text` with its `#[cfg(test)]` items blanked."""
     code = code_only(text)
     for match in reversed(list(re.finditer(r"#\[cfg\((?:test|all\([^\n]*\btest\b[^\n]*)\)\]", text))):
         start = match.end()
@@ -63,75 +71,73 @@ def production(text):
     return text
 
 
-def collect(include_tests=False):
-    for base in ("src", "crates/ponko_base/src", "crates/ponko_anim/src", "crates/ponko_net/src", "crates/ponko_ecs/src"):
-        for path in sorted((ROOT / base).rglob("*.rs")):
-            text = path.read_text(encoding='utf-8')
-            if not include_tests:
-                if re.search(r"(?:_test|_tests|/tests|(?:_|/)conformance|_bench|/fuzz|/scripted|render_test_support|regression_stage)\.rs$", path.as_posix()):
-                    continue
-                text = production(text)
-            code = code_only(text)
-            for match in SITE.finditer(code):
-                opening = match.end() - 1 if match.group().endswith("(") else re.search(r"[({\[]", code[match.end():]).start() + match.end()
-                end = closing(code, opening)
-                construction = " ".join(text[match.start():end].split())
-                name = path.relative_to(ROOT).as_posix()
-                prefix = code[:match.start()]
-                functions = list(re.finditer(r"\bfn\s+(\w+)", prefix))
-                function = functions[-1].group(1) if functions else "module"
-                context = " ".join(text[max(0, match.start()-100):match.start()].split())
-                key = name + ":" + hashlib.sha256((function + context + construction).encode()).hexdigest()[:16]
-                line = text.count("\n", 0, match.start()) + 1
-                yield key, f"{name}:{line}", construction
+def arguments(code):
+    """How many arguments a call's inside has (`code` without its literals' text)."""
+    depth, count, last = 0, 1, 0
+    for i, c in enumerate(code):
+        if c in "({[":
+            depth += 1
+        elif c in ")}]":
+            depth -= 1
+        elif c == "," and depth == 0:
+            count, last = count + 1, i + 1
+    return count if code[last:].strip() else count - 1
 
 
-CLASSIFICATIONS = ("invariant", "caller-contract", "forwarded-error", "non-panic-method")
+def bare(text):
+    """The lines of `text` with a panic that has no message, with its start."""
+    text = production(text)
+    # A literal counts as an argument, so it is masked, not blanked.
+    code = LITERAL.sub(lambda m: blank(m.group()) if m.group()[0] == "/" else re.sub(r"[^\n]", "_", m.group()), text)
+    for match in SITE.finditer(code):
+        end = closing(code, match.end() - 1)
+        inside = code[match.end():end - 1]
+        if (kind := match["macro"] or match["method"]) == "expect":
+            continue
+        if arguments(inside) > VALUES.get(kind, 0):
+            continue
+        if re.search(r"\bconst _: \(\) =\s*\{?\s*$", code[:match.start()]):
+            continue  # checked by the compiler
+        yield text.count("\n", 0, match.start()) + 1, " ".join(text[match.start():end].split())
 
 
-def record(audit, decisions):
-    """Writes reviewed decisions for `path:line` sites; drops entries for sites that are gone."""
-    found = list(collect())
-    # One line can hold several sites; recording names the line, so it covers all of them.
-    sites = {}
-    for key, site, construction in found:
-        sites.setdefault(site, []).append((key, construction))
-    for site, classification, reason in decisions:
-        if classification not in CLASSIFICATIONS:
-            raise SystemExit(f"{classification!r} is not one of {', '.join(CLASSIFICATIONS)}")
-        if site not in sites:
-            raise SystemExit(f"no panic site at {site}; run without --record to list them")
-        for key, construction in sites[site]:
-            audit[key] = {"classification": classification, "construction": construction, "reason": reason, "site": site}
-    live = {key for key, _, _ in found}
-    return {key: audit[key] for key in sorted(audit) if key in live}
+def limits():
+    found = {}
+    for line in LIMITS.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            path, count = line.split()
+            found[path] = int(count)
+    return found
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--all", action="store_true", help="include test code")
-    parser.add_argument("--check", action="store_true", help="fail when a site has no reviewed decision")
-    parser.add_argument("--record", nargs=3, action="append", metavar=("SITE", "CLASS", "REASON"),
-                        help="record a reviewed decision for the site at path:line (repeatable)")
-    args = parser.parse_args()
-    audit_path = ROOT / "scripts/panic-audit.json"
-    audit = json.loads(audit_path.read_text(encoding='utf-8')) if audit_path.exists() else {}
-    if args.record:
-        audit = record(audit, args.record)
-        audit_path.write_text(json.dumps(audit, indent=2, sort_keys=True) + "\n", encoding='utf-8', newline='\n')
-        return
-    unknown = sorted({d["classification"] for d in audit.values()} - set(CLASSIFICATIONS))
-    if unknown:
-        raise SystemExit(f"panic-audit.json has unknown classifications: {', '.join(unknown)}")
-    missing = 0
-    print("site\tclassification\treason\tconstruction")
-    for key, site, construction in collect(args.all):
-        decision = audit.get(key, {"classification": "REVIEW", "reason": "New or changed construction"})
-        missing += decision["classification"] == "REVIEW"
-        print(f'{site}\t{decision["classification"]}\t{decision["reason"]}\t{construction}')
-    if args.check and missing:
-        raise SystemExit(f"{missing} panic sites need review")
+    found = collections.defaultdict(list)
+    for base in SOURCES:
+        for path in sorted((ROOT / base).rglob("*.rs")):
+            name = path.relative_to(ROOT).as_posix()
+            if not TESTS.search(name):
+                found[name] += bare(path.read_text(encoding="utf-8"))
+    found = {name: sites for name, sites in found.items() if sites}
+    if "--check" not in sys.argv:
+        for name, sites in found.items():
+            print("\n".join(f"{name}:{line}\t{code[:120]}" for line, code in sites))
+        return 0
+    problems = []
+    allowed = limits()
+    for name, sites in found.items():
+        if len(sites) > allowed.get(name, 0):
+            problems.append(f"{name}: {len(sites)} panics without a message, {allowed.get(name, 0)} allowed. "
+                            "Give the new one a message (`expect(\"why it holds\")`) or return an `Error`:")
+            problems += [f"  {name}:{line}  {code[:100]}" for line, code in sites]
+    for name, count in allowed.items():
+        if len(found.get(name, ())) < count:
+            problems.append(f"{name}: {len(found.get(name, ()))} left; lower its number in scripts/{LIMITS.name}")
+    if problems:
+        print("\n".join(problems))
+        return 1
+    print(f"no new panic without a message; {sum(map(len, found.values()))} old ones in {len(found)} files")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

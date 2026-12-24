@@ -10,14 +10,14 @@ use glam::{Affine2, Vec2};
 use ponko_ecs::Entity;
 use rayon::prelude::*;
 
-use super::Skeleton;
 use super::Attachment;
-use ponko_anim::internal::Named;
+use super::Skeleton;
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::ecs::Transform2D;
 use crate::render::batch::{DrawList, MESH, SpriteInstance};
 use crate::texture::Resized;
+use ponko_anim::internal::Named;
 
 /// The quad corners in the order sprites draw them (two triangles).
 const CORNERS: [Vec2; 6] = [
@@ -443,6 +443,8 @@ pub(crate) fn draw(
                         );
                     }
                 }
+                // A kind added to `ponko_anim` shows nothing until it is drawn here.
+                _ => {}
             }
         }
         if clipper.active && clipper.end == Some(slot) {

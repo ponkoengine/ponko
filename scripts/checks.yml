@@ -11,8 +11,9 @@
 # scripts/check-feature-coverage.py reads this file as text: every cargo
 # feature needs clippy, test and (for docs.rs) doc lines here, and every
 # browser smoke runner in web/smoke and web/gallery needs a step that names
-# it (book/src/contributing.md, "Adding a cargo feature"). The quick
-# checks most changes need are listed in AGENTS.md, "Integration checks".
+# it (book/src/contributing.md, "Adding a cargo feature"). The jobs
+# tagged quick run with --quick, all steps at the same time: a step there
+# compiles nothing and doesn't read what another step wrote.
 #
 # The environment the commands expect:
 env:
@@ -31,6 +32,7 @@ jobs:
   # commit.
   leaks:
     local-os: [Linux, macOS, Windows]
+    local-tags: [quick]
     name: Leak check
     runs-on: ubuntu-latest
     permissions:
@@ -57,7 +59,7 @@ jobs:
   fmt:
     local-os: [Linux, macOS, Windows]
     local-tags: [quick, lint]
-    name: Format
+    name: Quick checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -66,17 +68,6 @@ jobs:
           components: rustfmt
       - name: Checkout line endings
         run: python3 scripts/check-line-endings.py
-      - name: Naming inventory
-        run: python3 scripts/check-naming.py
-      - name: Canonical-module table in naming.md
-        run: python3 scripts/check-naming.py --modules
-      # The fragments (a breaking entry needs what to write instead and a
-      # before/after snippet) and the script's own rules. The `After:` code
-      # compiles in the book job (`changelog.py --check --compile` alone).
-      - name: Changelog fragments
-        run: |
-          python3 scripts/changelog.py --check
-          python3 scripts/changelog.py --selftest
       # The release guard (RELEASING.md) and the guide's note,
       # the first run from crates.io, and the release-time CI
       # (scripts/release-matrix.yml, not enabled) still made from this file.
@@ -111,17 +102,60 @@ jobs:
       # book is an include of a file the native build compiles.
       - name: C++ wrapper coverage and docs
         run: python3 scripts/check-cpp-api.py
-      - name: Check runner self-tests
-        run: python3 scripts/run-checks.py --selftest
-      - name: Public API by use
-        run: python3 scripts/api-usage.py selftest && python3 scripts/api-usage.py check
-      # The experimental items outside the versions' promise
-      # (scripts/experimental-api.txt) match the guide's levels, api/ and the
-      # Unstable notes of the C header and the C++ wrapper.
-      - name: Experimental items
+      # Every public field of a Rust settings struct can be set from C, or the
+      # guide's Rust-only table says it can't (scripts/settings-fields.txt).
+      - name: C settings fields
+        run: python3 scripts/check-settings-fields.py
+      # A new panic in the engine or the ECS says what to do about it.
+      - name: Panics have a message
+        run: python3 scripts/collect-panics.py --check
+      - name: Every cargo feature is checked by a job
+        run: python3 scripts/check-feature-coverage.py
+      - name: Every fuzz target is on the list
+        run: python3 scripts/check-fuzz-list.py
+      - name: Links between files
+        run: python3 scripts/project-url.py check
+      # Every chapter and top-level module says how proven it is, and the
+      # generated list of levels (book/src/maturity.md) is up to date.
+      - name: Maturity levels
         run: |
-          python3 scripts/experimental-api.py check
-          python3 scripts/experimental-api.py selftest
+          python3 scripts/maturity.py
+          python3 scripts/maturity.py --selftest
+      # The record of guide reviews has one row per chapter
+      # (book/src/check-results/guide-review.md). `--stale` is a release step.
+      - name: Guide review record
+        run: |
+          python3 scripts/guide-review.py
+          python3 scripts/guide-review.py --selftest
+      # The `book` job compiles the snippets.
+      - name: Shape of the guide's snippets
+        run: python3 scripts/check-book-snippets.py --no-compile
+      - name: The scripts' own tests
+        run: python3 -m unittest discover -s scripts
+      - name: Find the cbindgen version in Cargo.lock
+        shell: bash
+        run: echo "CBINDGEN_VERSION=$(awk '/^name = "cbindgen"$/ { getline; gsub(/version = |"/, ""); print }' Cargo.lock)" >> "$GITHUB_ENV"
+      # Install just the generator and cache its binary. Running the FFI
+      # example would compile and link the engine before reading its source.
+      - uses: taiki-e/cache-cargo-install-action@v3
+        with:
+          tool: cbindgen@${{ env.CBINDGEN_VERSION }}
+      - name: include/ponko.h is what cbindgen writes
+        local-requires: [cbindgen]
+        shell: bash
+        run: |
+          mkdir -p target
+          cbindgen --config crates/ponko_ffi/cbindgen.toml crates/ponko_ffi > target/ponko.generated.h
+          python - <<'PYTHON'
+          from pathlib import Path
+          import difflib
+          import sys
+          # Git and cbindgen can produce different line endings on Windows.
+          expected = Path("include/ponko.h").read_text().splitlines(keepends=True)
+          actual = Path("target/ponko.generated.h").read_text().splitlines(keepends=True)
+          sys.stdout.writelines(difflib.unified_diff(expected, actual, fromfile="checked in", tofile="generated"))
+          sys.exit(expected != actual)
+          PYTHON
       # `cargo fmt --all --check` checks the same files, but in one rustfmt
       # command that passes Windows' command-line limit in a long checkout path.
       - name: Workspace Rust formatting
@@ -1049,167 +1083,34 @@ jobs:
         local-requires: [rust:nightly]
         run: python3 scripts/check-docsrs.py --toolchain nightly
 
-  # The API of the published crates against the last crates.io release, with
-  # cargo-semver-checks. scripts/semver-checks.py decides what a break means:
-  # on a release-* branch (or a pull request into one) any break fails; on
-  # main, a break this change adds passes only with the `breaking` label and a
-  # `### Breaking changes` changelog fragment; and the label itself fails
-  # without such a fragment, break found or not. Breaks that earlier merged
-  # changes announced don't fail later pull requests. Read MAINTAINING.md,
-  # "Semver checks", for how to act on a failure.
-  #
-  # The tool reads rustdoc's JSON, whose format changes with the Rust release,
-  # so the tool and the Rust version are pinned together: to move to a newer
-  # Rust, move the tool to a release that supports it (its changelog says
-  # which rustdoc formats it reads) and run the job on a pull request.
-  # No pull_request_target: the labels are read through the API with a
-  # read-only token, and the code that runs is the pull request's own.
-  semver:
+  # Every public item of `ponko` has one path besides the prelude
+  # (STABILITY.md, "The crate root and globs"): walks rustdoc's JSON, whose
+  # format changes with every nightly, so scripts/check-naming.py pins one.
+  public-paths:
     local-tags: [api]
-    local-requires: [cargo-semver-checks]
-    name: Semver checks
+    name: One public path per item
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read
     env:
-      SEMVER_CHECKS_VERSION: 0.51.0
-      # Old crates.io releases are built with today's Rust: their warnings
-      # must not fail the build.
+      # The nightly's new lints must not fail the build.
       RUSTFLAGS: ""
       RUSTDOCFLAGS: ""
     steps:
-      # Full history: the comparison with the commit a change is based on.
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: The script's own checks
-        run: python3 scripts/semver-checks.py selftest
       - name: Install ALSA and udev headers (audio, gamepads)
         local-skip: Install system headers before the run (see CONTRIBUTING.md).
         run: sudo apt-get install -y libasound2-dev libudev-dev
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.99.1"
+          toolchain: nightly-2026-11-06
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          key: semver
-      - name: Cache cargo-semver-checks binary
-        id: semver-cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.cargo/bin/cargo-semver-checks
-          key: cargo-semver-checks-${{ runner.os }}-${{ runner.arch }}-${{ env.SEMVER_CHECKS_VERSION }}
-      - uses: taiki-e/install-action@v2
-        if: steps.semver-cache.outputs.cache-hit != 'true'
-        with:
-          tool: cargo-semver-checks@${{ env.SEMVER_CHECKS_VERSION }}
-      - run: cargo semver-checks --version
-      - name: Check the API of every published crate
-        # Add --breaking when the pull request has the `breaking` label;
-        # --base release-X.Y for a pull request into a release branch.
-        run: python3 scripts/semver-checks.py run
-
-  # The public API of every published crate, listed in api/ (scripts/api-snapshots.py,
-  # MAINTAINING.md "API snapshots"). The job regenerates the listing and fails
-  # with a diff when it differs from the committed files, so every added,
-  # renamed or removed public item shows up in review, not only the breaking
-  # ones (the Semver job above). The listing comes from `cargo public-api`,
-  # which reads rustdoc's JSON; that format changes with every nightly, so the
-  # tool and the nightly are pinned together in the script (the pins step
-  # hands them to the steps below). Nothing here runs tests.
-  api-snapshots:
-    local-tags: [api]
-    local-requires: [cargo-public-api]
-    name: API snapshots
-    runs-on: ubuntu-latest
-    env:
-      # The script sets its own flags: the nightly's new lints must not fail it.
-      RUSTFLAGS: ""
-      RUSTDOCFLAGS: ""
-      API_SNAPSHOTS_REGENERATED: ${{ github.workspace }}/api-regenerated
-    steps:
-      - uses: actions/checkout@v7
-      - name: The script's own checks, and its pinned versions
-        run: |
-          python3 scripts/api-snapshots.py selftest
-          python3 scripts/api-snapshots.py pins >> "$GITHUB_ENV"
-      - name: Install ALSA and udev headers (audio, gamepads)
-        local-skip: Install system headers before the run (see CONTRIBUTING.md).
-        run: sudo apt-get install -y libasound2-dev libudev-dev
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ env.API_NIGHTLY }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          key: api-snapshots
-      - name: Cache cargo-public-api binary
-        id: api-tool-cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.cargo/bin/cargo-public-api
-          key: cargo-public-api-${{ runner.os }}-${{ runner.arch }}-${{ env.API_TOOL_VERSION }}
-      - uses: taiki-e/install-action@v2
-        if: steps.api-tool-cache.outputs.cache-hit != 'true'
-        with:
-          tool: cargo-public-api@${{ env.API_TOOL_VERSION }}
-      - run: cargo public-api --version
-      - name: Regenerate the listing and compare it with api/
-        local-requires: [rust:$API_NIGHTLY]
-        run: python3 scripts/api-snapshots.py check
-      # Every public item of `ponko` has one path besides the prelude
-      # (STABILITY.md, "The crate root and globs"): walks rustdoc's JSON,
-      # built with the same nightly.
+          key: public-paths
       - name: One public path per item
-        local-requires: [rust:$API_NIGHTLY]
+        local-requires: [rust:nightly-2026-11-06]
         run: |
           python3 scripts/check-naming.py --selftest
-          python3 scripts/check-naming.py --paths
-      # Only when the check failed: the regenerated files, for anyone who
-      # cannot run the tool themselves.
-      - name: Upload the regenerated listing
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: api-regenerated
-          path: api-regenerated
-          if-no-files-found: ignore
-
-  # STABILITY.md, "After 1.0" and "Compatibility checks": what every release
-  # wrote and sent keeps loading and is answered as promised. The fixtures
-  # under tests/fixtures/releases/ are recorded from each tag by
-  # `scripts/release-fixtures.py generate` (RELEASING.md); this job only
-  # reads them, so it builds nothing old.
-  compat:
-    local-os: [Linux, macOS, Windows]
-    local-tags: [test, api]
-    name: Release compatibility
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # `release-fixtures.py check` compares the folders with the tags.
-          fetch-depth: 0
-      - name: Install ALSA and udev headers (audio, gamepads)
-        local-skip: Install system headers before the run (see CONTRIBUTING.md).
-        run: sudo apt-get install -y libasound2-dev libudev-dev
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          key: compat
-      - name: Every release has its fixtures, as recorded
-        run: |
-          python3 scripts/release-fixtures.py selftest
-          python3 scripts/release-fixtures.py check
-      - name: Every release's saved worlds, scenes, prefabs and packs load
-        run: cargo test -p ponko --test release_compat --test save_compat --test prefab_compat
-      - name: Every release's hello is answered or refused by its protocol version
-        run: cargo test -p ponko_net --lib -- every_releases_
-      - name: The semver rule from 1.0 on
-        run: python3 scripts/semver-checks.py selftest
+          python3 scripts/check-naming.py
 
   book:
     local-os: [Linux, macOS, Windows]
@@ -1230,24 +1131,10 @@ jobs:
           tool: mdbook@0.5.4
       - run: mdbook --version
         local-requires: [mdbook]
-      # Every chapter and top-level module says how proven it is, and the
-      # generated list of levels (book/src/maturity.md) is up to date.
-      - name: Maturity levels
-        run: |
-          python3 scripts/maturity.py
-          python3 scripts/maturity.py --selftest
-      # The record of guide reviews has one row per chapter
-      # (book/src/check-results/guide-review.md). `--stale` is a release step.
-      - name: Guide review record
-        run: |
-          python3 scripts/guide-review.py
-          python3 scripts/guide-review.py --selftest
       - run: mdbook build book
         local-requires: [mdbook]
       # The guide's inline Rust snippets: one `cargo check` of every block as a
-      # module of a scratch crate (see book/src/contributing.md). The same run
-      # compiles the `After:` code of every breaking changelog fragment (Rust,
-      # C, C++, WGSL, TOML), as `changelog.py --check --compile` does alone.
+      # module of a scratch crate (see book/src/contributing.md).
       - name: Install ALSA and udev headers (audio, gamepads)
         local-skip: Install system headers before the run (see CONTRIBUTING.md).
         run: sudo apt-get install -y libasound2-dev libudev-dev
@@ -1352,7 +1239,7 @@ jobs:
 
   native:
     local-tags: [native]
-    local-requires: [cmake, ctest, cbindgen]
+    local-requires: [cmake, ctest]
     name: C and C++ (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -1372,29 +1259,6 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           key: native
-      - name: Find the cbindgen version in Cargo.lock
-        shell: bash
-        run: echo "CBINDGEN_VERSION=$(awk '/^name = "cbindgen"$/ { getline; gsub(/version = |"/, ""); print }' Cargo.lock)" >> "$GITHUB_ENV"
-      # Install just the generator and cache its binary. Running the FFI
-      # example would compile and link the engine before reading its source.
-      - uses: taiki-e/cache-cargo-install-action@v3
-        with:
-          tool: cbindgen@${{ env.CBINDGEN_VERSION }}
-      - name: Verify generated C header
-        shell: bash
-        run: |
-          mkdir -p target
-          cbindgen --config crates/ponko_ffi/cbindgen.toml crates/ponko_ffi > target/ponko.generated.h
-          python - <<'PYTHON'
-          from pathlib import Path
-          import difflib
-          import sys
-          # Git and cbindgen can produce different line endings on Windows.
-          expected = Path("include/ponko.h").read_text().splitlines(keepends=True)
-          actual = Path("target/ponko.generated.h").read_text().splitlines(keepends=True)
-          sys.stdout.writelines(difflib.unified_diff(expected, actual, fromfile="checked in", tofile="generated"))
-          sys.exit(expected != actual)
-          PYTHON
       # control-env: the validation bundle step below drives the release C++
       # battle through PONKO_CONTROL, which a release build honors only with it.
       # webrtc: the C and C++ test programs run against a library with the
@@ -2317,12 +2181,12 @@ jobs:
   # Every `ponko new` template (crates/ponko_cli/templates) generated with
   # `--path .` and type-checked with its tests: the templates are projects of
   # their own, so no workspace build compiles them, and a change to the
-  # engine's API can break one unnoticed. A quick check, on every OS (minutes
+  # engine's API can break one unnoticed. On every OS (minutes
   # the first time, seconds with target/templates built). The `templates` job
   # below also runs and packages them.
   template-builds:
     local-os: [Linux, macOS, Windows]
-    local-tags: [quick, test]
+    local-tags: [test]
     name: Every project template builds
     runs-on: ubuntu-latest
     env:

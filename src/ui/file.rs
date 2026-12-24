@@ -269,8 +269,8 @@ pub(super) const NODE_KEYS: &[Key] = {
         "row_height" Positive, false, |k| matches!(k, Kind::List | Kind::Table), "How high a row is.";
         "headers" Texts, false, |k| k == Kind::Table, "The names over the columns.";
         "chart" Word(&["line", "bars", "sparkline"]), false, |k| k == Kind::Chart, "How the numbers are drawn.";
-        "placeholder" Text, false, |k| k == Kind::TextInput, "What it shows, faintly, until something is typed.";
-        "placeholder_key" Text, false, |k| k == Kind::TextInput, "The same by its name in the string tables.";
+        "placeholder" Text, false, |k| matches!(k, Kind::TextInput | Kind::KeyBinding), "What it shows, faintly, until something is typed; what a key_binding shows while it waits for a key.";
+        "placeholder_key" Text, false, |k| matches!(k, Kind::TextInput | Kind::KeyBinding), "The same by its name in the string tables.";
         "max_length" Count, false, |k| k == Kind::TextInput, "The most characters the player can type.";
         "texture" File("image"), true, boxed, "The picture it shows, or that is its background.";
         "slice" Positive, false, boxed,

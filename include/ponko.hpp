@@ -871,6 +871,7 @@ using used_event = PonkoUsed;
 /// More about a message of ctx::toast (Rust `ToastBuilder`): its kind, how long it stays, a picture, and a
 /// name: a message takes the place of the one with the same name.
 struct toast_options : PonkoToast {
+    /// Information, for the usual time.
     toast_options() : PonkoToast(ponko_toast_defaults()) {}
     /// PONKO_TOAST_INFO, _SUCCESS, _WARNING or _ERROR: the color at its side.
     toast_options& with_kind(PonkoToastKind k) { kind = static_cast<std::uint32_t>(k); return *this; }
@@ -1532,8 +1533,8 @@ public:
     template <class T> void shuffle(std::vector<T>& items) {
         for (std::size_t i = items.size(); i > 1; --i) std::swap(items[i - 1], items[below(std::uint32_t(i))]);
     }
-    /// One of `items`, each equally likely; null if there are none. It points into `items`.
     template <class T> const T* pick(const std::vector<T>&&) = delete; // it would point into a list that is gone
+    /// One of `items`, each equally likely; null if there are none. It points into `items`.
     template <class T> const T* pick(const std::vector<T>& items) {
         const std::uint32_t at = below(std::uint32_t(items.size()));
         return items.empty() ? nullptr : &items[at];
@@ -1545,9 +1546,9 @@ public:
         items.erase(items.begin() + std::ptrdiff_t(count), items.end());
         return items;
     }
+    template <class T> const T* weighted(const std::vector<std::pair<T, float>>&&) = delete;
     /// One of `items` by its weight: what weighs 6 comes six times as often as what weighs 1. Weights that are 0,
     /// negative or no number never come; null if nothing is left. It points into `items`.
-    template <class T> const T* weighted(const std::vector<std::pair<T, float>>&&) = delete;
     template <class T> const T* weighted(const std::vector<std::pair<T, float>>& items) {
         const auto weight = [](float w) { return std::isfinite(w) && w > 0 ? double(w) : 0.0; };
         double total = 0;
@@ -1744,7 +1745,8 @@ inline bool report_crash(const char* message) {
 /// from version 2, masked_tint (the model's colour tints only where the vertex colour's alpha is 1); from
 /// version 3, `unlit` and `layers` (a material_layers, all off by default); from version 4,
 /// `transmission` (a material_transmission, off by default); from version 5,
-/// `texture_transform` and `texture_transform_overrides`; from version 6, optional custom shader inputs.
+/// `texture_transform` and `texture_transform_overrides`; from version 6, optional custom shader inputs;
+/// from version 7, `tile_size` (one repeat of the images in metres, 0 is off) and `tile_follows_model`.
 using material_desc_ex = PonkoMaterialDescEx;
 /// Additional input vectors and images for a custom material shader.
 using material_inputs = PonkoMaterialInputs;
@@ -2369,14 +2371,20 @@ public:
 
 /// A number, a vector, a rotation or a color of a ponko::tween.
 struct tween_value {
+    /// A number.
     tween_value(float v) : text(number(v)) {}
+    /// A 2D vector.
     tween_value(vec2 v) : text(list({v.x, v.y})) {}
+    /// A 3D vector.
     tween_value(vec3 v) : text(list({v.x, v.y, v.z})) {}
+    /// A rotation.
     tween_value(quat v) : text(list({v.x, v.y, v.z, v.w})) {}
+    /// A color.
     tween_value(color v) : text(list({v.r, v.g, v.b, v.a})) {}
     /// As JSON.
     std::string text;
 
+    /// `v` as JSON writes it.
     static std::string number(float v) {
         if (!std::isfinite(v)) return "0";
         std::ostringstream out;
@@ -14018,6 +14026,11 @@ struct first_person_camera : PonkoFirstPersonCamera {
     /// Stops keeping the rig: the engine leaves the camera alone.
     static void remove_kept(ctx& c) { detail::check(ponko_ctx_set_first_person_camera_rig(c.raw(), nullptr)); }
 };
+
+/// How a third-person camera comes round behind a character by itself, for its `behind` (Rust `Behind::CHARACTER`).
+inline PonkoBehind behind_character() { return ponko_behind_character(); }
+/// The same for something that drives: sooner, and it looks where it goes (Rust `Behind::VEHICLE`).
+inline PonkoBehind behind_vehicle() { return ponko_behind_vehicle(); }
 
 /// A third-person camera behind a character (Rust d3::ThirdPersonCamera): follows it, and with
 /// update_physics comes in front of walls.

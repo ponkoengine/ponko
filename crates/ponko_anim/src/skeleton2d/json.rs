@@ -803,11 +803,7 @@ impl SkeletonData {
     /// [`from_json`](Self::from_json), a Spine export taking its images
     /// from `atlas` when there is one.
     #[doc(hidden)]
-    pub fn from_json_with(
-        text: &str,
-        path: &str,
-        atlas: Option<&super::SpineAtlas>,
-    ) -> Result<Self, SkeletonError> {
+    pub fn from_json_with(text: &str, path: &str, atlas: Option<&super::SpineAtlas>) -> Result<Self, SkeletonError> {
         let value: serde_json::Value = serde_json::from_str(text).map_err(|e| err(e.to_string()))?;
         if value.get("format").and_then(|f| f.as_str()) == Some(FORMAT) {
             let file: FileJson = serde_json::from_value(value).map_err(|e| err(e.to_string()))?;
