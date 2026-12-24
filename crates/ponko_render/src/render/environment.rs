@@ -562,7 +562,7 @@ impl Environment {
             &self.atlas,
             &self.filter,
             &self.groups[slot as usize],
-            [0, y, 768, 255],
+            [0, y, 768, 248],
         );
         Self::draw(
             encoder,
@@ -799,7 +799,7 @@ impl Environment {
     /// diffuse light.
     fn slot_rects(slot: u32) -> [[u32; 4]; 2] {
         let y = 128 + slot * 256;
-        [[0, y, 768, 255], [800, y, 96, 16]]
+        [[0, y, 768, 248], [800, y, 96, 16]]
     }
     /// One refresh step on the maps (see `RefreshStep`), its passes timed
     /// as "probe refresh".
@@ -854,10 +854,12 @@ impl Environment {
                     Self::draw_rects(encoder, &staging.strip, &self.capture, faces, 1.0, time(REFRESH));
                 }
                 // Every roughness level of one face (see `prefilter`): the
-                // level of size `size` starts at row 256 - 2 * size.
-                let levels = (0..8).map(|level| {
-                    let size = 128 >> level;
-                    (&staging.strip_group, [face * size, 256 - 2 * size, size, size])
+                // level of size `size` starts at row 256 - 2 * size, and the
+                // last four, all of 8, lie beside each other.
+                let levels = (0..8u32).map(|level| {
+                    let size = 128 >> level.min(4);
+                    let x = level.saturating_sub(4) * 48 + face * size;
+                    (&staging.strip_group, [x, 256 - 2 * size, size, size])
                 });
                 Self::draw_rects(encoder, &staging.maps, &self.filter, levels, 1.0, time(REFRESH));
             }

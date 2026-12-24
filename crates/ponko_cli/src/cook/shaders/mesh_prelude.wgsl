@@ -796,17 +796,29 @@ fn cube_uv(d: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(p * 0.5 + 0.5, f);
 }
 
+// Where `uv` (from `cube_uv`) is in a slot's maps for a level of roughness.
+// But for the first, sharp level, a face's outer texels lie on the cube's
+// edges, so neighbouring faces agree there and no seam shows.
+fn environment_pixel(uv: vec3<f32>, level: f32) -> vec2<f32> {
+    if level < 0.5 {
+        return vec2<f32>(uv.z * 128.0, 0.0) + clamp(uv.xy * 128.0, vec2<f32>(0.5), vec2<f32>(127.5));
+    }
+    let size = 128.0 / exp2(min(level, 4.0));
+    let corner = vec2<f32>(max(level - 4.0, 0.0) * 48.0 + uv.z * size, 256.0 - size * 2.0);
+    return corner + 0.5 + uv.xy * (size - 1.0);
+}
+
 fn environment_sample(slot: f32, direction: vec3<f32>, roughness: f32, diffuse: bool) -> vec3<f32> {
     let uv = cube_uv(direction);
+    let row = vec2<f32>(0.0, 128.0 + slot * 256.0);
     if diffuse {
-        let pixel = vec2<f32>(800.0 + uv.z * 16.0, 128.0 + slot * 256.0) + clamp(uv.xy * 16.0, vec2<f32>(0.5), vec2<f32>(15.5));
+        let pixel = row + vec2<f32>(800.5 + uv.z * 16.0, 0.5) + uv.xy * 15.0;
         return textureSampleLevel(sky_texture, sky_sampler, pixel / vec2<f32>(1024.0, 1536.0), 0.0).rgb;
     }
     let level = clamp(roughness, 0.0, 1.0) * 7.0;
-    let low = floor(level); let high = min(low + 1.0, 7.0);
-    let lo_size = 128.0 / exp2(low); let hi_size = 128.0 / exp2(high);
-    let lo = vec2<f32>(uv.z * lo_size, 128.0 + slot * 256.0 + 256.0 - lo_size * 2.0) + clamp(uv.xy * lo_size, vec2<f32>(0.5), vec2<f32>(lo_size - 0.5));
-    let hi = vec2<f32>(uv.z * hi_size, 128.0 + slot * 256.0 + 256.0 - hi_size * 2.0) + clamp(uv.xy * hi_size, vec2<f32>(0.5), vec2<f32>(hi_size - 0.5));
+    let low = floor(level);
+    let lo = row + environment_pixel(uv, low);
+    let hi = row + environment_pixel(uv, min(low + 1.0, 7.0));
     return mix(textureSampleLevel(sky_texture, sky_sampler, lo / vec2<f32>(1024.0, 1536.0), 0.0).rgb,
         textureSampleLevel(sky_texture, sky_sampler, hi / vec2<f32>(1024.0, 1536.0), 0.0).rgb, fract(level));
 }
