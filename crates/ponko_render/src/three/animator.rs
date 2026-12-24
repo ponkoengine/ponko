@@ -399,6 +399,24 @@ impl AnimationState {
     }
 }
 
+/// The clock of `state` when `dt` seconds have passed since `time`.
+pub(super) fn later(
+    graph: &AnimationGraph,
+    parameters: &[AnimationParameter],
+    state: usize,
+    time: f64,
+    dt: f32,
+) -> f64 {
+    let s = &graph.states[state];
+    let speed = s.speed * s.speed_parameter.map_or(1., |p| float_parameter(parameters, p).max(0.));
+    let next = (time + f64::from(dt * speed) * s.pace(parameters)).min(f64::from(f32::MAX));
+    if s.looping {
+        next
+    } else {
+        next.min(f64::from(s.length()))
+    }
+}
+
 /// How far a motion is.
 #[derive(Debug, Clone, Copy)]
 #[doc(hidden)]
@@ -1335,16 +1353,7 @@ impl Animator {
         self.events.drain(..)
     }
     fn advance(&self, state: usize, time: f64, dt: f32) -> f64 {
-        let s = &self.graph.states[state];
-        let speed = s.speed
-            * s.speed_parameter
-                .map_or(1., |p| float_parameter(&self.parameters, p).max(0.));
-        let next = (time + f64::from(dt * speed) * s.pace(&self.parameters)).min(f64::from(f32::MAX));
-        if s.looping {
-            next
-        } else {
-            next.min(f64::from(s.length()))
-        }
+        later(&self.graph, &self.parameters, state, time, dt)
     }
     /// Advance by nonnegative finite seconds and sample into the skeleton.
     /// Calls with zero dt apply queued commands and

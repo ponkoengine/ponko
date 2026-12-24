@@ -4355,7 +4355,6 @@ dependencies = [
  "ponko_image_diff",
  "ponko_macros",
  "rayon",
- "rustfft",
  "serde",
  "serde_json",
  "smallvec",

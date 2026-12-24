@@ -382,3 +382,100 @@ fn c_learns_what_a_hit_is_made_of() {
         assert_eq!((walls.flat, name(0)), (ponko_surface_id(c"stone".as_ptr()), c""));
     }
 }
+
+#[derive(Default)]
+struct Target {
+    entity: u64,
+    zones: Vec<String>,
+}
+
+/// Someone two meters tall, in one collider for the whole body, with the hips,
+/// spine and head a human has and an eye of its own.
+unsafe extern "C" fn build_target(ctx: *mut PonkoCtx, user: *mut c_void) {
+    unsafe {
+        let target = &mut *user.cast::<Target>();
+        let w = ponko_ctx_world(ctx);
+        let (mut transform, mut body, mut collider) = (0, 0, 0);
+        assert_eq!(ponko_transform3d_component(w, &mut transform), PONKO_OK);
+        assert_eq!(ponko_rigid_body3d_component(w, &mut body), PONKO_OK);
+        assert_eq!(ponko_collider3d_component(w, &mut collider), PONKO_OK);
+        let at = ponko_transform3d_at(v3(5.0, 0.0, 0.0));
+        let fixed = ponko_rigid_body3d(PONKO_BODY_FIXED as u32);
+        let shape = ponko_collider3d_box(v3(1.0, 4.0, 1.0));
+        let parts = [value(transform, &at), value(body, &fixed), value(collider, &shape)];
+        assert_eq!(ponko_spawn(w, parts.as_ptr(), 3, &mut target.entity), PONKO_OK);
+        let joint = |name: &std::ffi::CStr, parent, y| PonkoJoint {
+            name: name.as_ptr(),
+            parent,
+            rest: ponko_transform3d_at(v3(0.0, y, 0.0)),
+        };
+        let joints = [joint(c"hips", -1, 1.0), joint(c"spine", 0, 0.2), joint(c"head", 1, 0.5)];
+        assert_eq!(ponko_ctx_set_skeleton(ctx, target.entity, joints.as_ptr(), 3), PONKO_OK);
+        let mut eye = PonkoHitZone {
+            name: c"eye".as_ptr(),
+            joint: c"head".as_ptr(),
+            shape: PonkoZoneShape::PONKO_ZONE_SPHERE as u32,
+            radius: 0.1,
+            size: v3(0.0, 0.0, 0.0),
+            offset: v3(0.0, 1.0, 0.0),
+        };
+        let set = |e, zones, n| ponko_ctx_set_hit_zones(ctx, e, true, zones, n);
+        assert_eq!(set(target.entity, &eye, 1), PONKO_OK);
+        assert_eq!(set(12345, &eye, 1), PONKO_INVALID_ARGUMENT, "nobody");
+        assert_eq!(set(target.entity, std::ptr::null(), 1), PONKO_INVALID_ARGUMENT);
+        eye.shape = 9;
+        assert_eq!(set(target.entity, &eye, 1), PONKO_INVALID_ARGUMENT, "no such shape");
+    }
+}
+
+unsafe extern "C" fn shoot_at_target(ctx: *mut PonkoCtx, user: *mut c_void) {
+    unsafe {
+        let target = &mut *user.cast::<Target>();
+        if ponko_ctx_sim_tick(ctx) != 1 {
+            return;
+        }
+        let mut filter = query_filter();
+        for shots in [true, false] {
+            filter.shots = shots;
+            for y in [2.7, 1.3, 0.1] {
+                let ahead = v3(1.0, 0.0, 0.0);
+                let hit = one(|f, h| ponko_ctx_cast_ray3d_ex(ctx, v3(0.0, y, 0.0), ahead, 20.0, &filter, f, h));
+                let Some(hit) = hit else {
+                    target.zones.push("missed".into());
+                    continue;
+                };
+                assert_eq!(bits(hit.entity), target.entity);
+                let (mut name, mut n) = ([0; 16], 0);
+                let read = |out: &mut [std::ffi::c_char], n: &mut usize| {
+                    ponko_ctx_hit_zone(ctx, target.entity, hit.zone, out.as_mut_ptr(), out.len(), n)
+                };
+                assert_eq!(read(&mut name, &mut n), PONKO_OK);
+                let name = std::ffi::CStr::from_ptr(name.as_ptr()).to_str().unwrap();
+                assert_eq!(n, name.len());
+                target.zones.push(name.into());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_shot_from_c_learns_which_zone_it_hit() {
+    let mut target = Target::default();
+    let user = (&raw mut target).cast::<c_void>();
+    let mut world = null_mut();
+    unsafe {
+        let g = ponko_game_new(c"target".as_ptr(), 1, 1);
+        assert_eq!(ponko_game_physics3d(g, v3(0.0, 0.0, 0.0)), PONKO_OK);
+        assert_eq!(
+            ponko_game_sim_system(g, c"shoot".as_ptr(), 5, Some(shoot_at_target), user),
+            PONKO_OK
+        );
+        assert_eq!(
+            ponko_game_run_headless(g, 2, Some(build_target), user, &mut world),
+            PONKO_OK
+        );
+        ponko_world_free(world);
+    }
+    // By zones, then by the collider around them, which reaches 2 m up.
+    assert_eq!(target.zones, ["eye", "torso", "missed", "missed", "", ""]);
+}
