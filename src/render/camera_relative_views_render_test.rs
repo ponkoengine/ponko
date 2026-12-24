@@ -312,6 +312,7 @@ fn a_target_camera_crossing_a_render_origin_line_draws_as_at_zero() {
 /// global illumination.
 fn bounced(at: Vec3, relative: bool) -> Option<Image> {
     let mut ctx = support::offscreen_ctx_with_slots((SIDE, SIDE), 18)?;
+    ctx.scene3d.lighting.shadow_filter = crate::three::ShadowFilter::Softest;
     ctx.gfx.set_camera_relative(relative);
     ctx.scene3d.sky.atmosphere = false;
     let white = ctx.gfx.create_material(MaterialDesc::color(Color::WHITE));

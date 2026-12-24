@@ -43,7 +43,8 @@ fn a_report_names_the_gpu_and_the_graphics_settings_of_the_last_frame() {
     assert_eq!(setting("window"), format!("{SIZE}x{SIZE} at 1x scale, windowed"));
     assert_eq!(setting("vsync"), "on");
     assert_eq!(setting("quality preset"), "High");
-    assert_eq!(setting("antialiasing"), "Smaa");
+    assert_eq!(setting("antialiasing"), "None");
+    assert_eq!(setting("multisampling"), "4x");
     assert_eq!(setting("ambient occlusion"), "on");
     let text = report.text();
     assert!(

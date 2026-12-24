@@ -230,17 +230,17 @@ static void setup(PonkoCtx* ctx, void* user) {
     CHECK(get_post(ctx, &back) == PONKO_OK && back.render_scale == 0.5f && back.sharpen == 0.3f);
     PonkoGraphicsQuality quality, now;
     uint32_t level = 99;
-    CHECK(ponko_graphics_quality_preset(4, &quality) == PONKO_INVALID_ARGUMENT);
-    CHECK(ponko_graphics_quality_preset(0, &quality) == PONKO_OK);
+    CHECK(ponko_graphics_quality_preset(5, &quality) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_graphics_quality_preset(1, &quality) == PONKO_OK);
     CHECK(quality.shadow_cascades == 2 && quality.light_shadow_views == 0 && quality.render_scale < 1);
     CHECK(quality.light_shadow_atlas == 1024);
-    CHECK(ponko_graphics_quality_level(&quality, &level) == PONKO_OK && level == 0);
+    CHECK(ponko_graphics_quality_level(&quality, &level) == PONKO_OK && level == 1);
     CHECK(ponko_ctx_set_graphics_quality(ctx, &quality) == PONKO_OK);
     CHECK(ponko_ctx_graphics_quality(ctx, &now) == PONKO_OK && now.shadow_resolution == 1024);
     CHECK(get_post(ctx, &back) == PONKO_OK && back.render_scale == quality.render_scale);
     quality.shadow_resolution = 100;
     CHECK(ponko_ctx_set_graphics_quality(ctx, &quality) == PONKO_INVALID_ARGUMENT);
-    CHECK(ponko_graphics_quality_preset(3, &quality) == PONKO_OK);
+    CHECK(ponko_graphics_quality_preset(4, &quality) == PONKO_OK);
     CHECK(ponko_ctx_set_graphics_quality(ctx, &quality) == PONKO_OK);
     CHECK(ponko_ctx_graphics_quality(ctx, &now) == PONKO_OK && now.shadow_resolution == 4096 && now.ao_steps == 8 && now.shadow_refresh == 1 && now.shadow_filter == 4 && now.ssr == 1 && now.gi);
     CHECK(now.light_shadow_atlas == 8192 && now.light_shadow_views == 24);
@@ -282,7 +282,7 @@ static void setup(PonkoCtx* ctx, void* user) {
         CHECK(ponko_graphics_quality_for_tier(PONKO_GPU_TIER_WEBGL2, &web) == PONKO_OK);
         CHECK(web.anti_aliasing == 1 && !web.ambient_occlusion && web.ssr == 0 && !web.gi && web.shadow_cascades == 2);
         CHECK(ponko_graphics_quality_for_tier(PONKO_GPU_TIER_DESKTOP, &web) == PONKO_OK);
-        CHECK(ponko_graphics_quality_level(&web, &level) == PONKO_OK && level == 2);
+        CHECK(ponko_graphics_quality_level(&web, &level) == PONKO_OK && level == 3);
         CHECK(ponko_graphics_quality_for_tier(3, &web) == PONKO_INVALID_ARGUMENT);
     }
     post.anti_aliasing = 3; /* temporal */
@@ -293,7 +293,7 @@ static void setup(PonkoCtx* ctx, void* user) {
     CHECK(set_post(ctx, &post) == PONKO_INVALID_ARGUMENT);
     post.contact_shadows = 0.3f;
     CHECK(set_post(ctx, &post) == PONKO_OK);
-    CHECK(post.ssr == 0 && post.ssr_max_distance == 30); /* screen-space reflections: off */
+    CHECK(post.ssr == 1 && post.ssr_max_distance == 30); /* screen-space reflections: on */
     post.ssr = 2;
     CHECK(set_post(ctx, &post) == PONKO_INVALID_ARGUMENT);
     post.ssr = 0.5f;

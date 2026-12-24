@@ -213,6 +213,114 @@ fn the_file_on_the_disk_counts_and_its_changes_do_while_it_runs() {
     assert_eq!(seen[4], ("Changed".to_string(), -50.0, true));
 }
 
+/// How hard the game is.
+#[derive(ponko::reflect::Describe, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Rules {
+    /// How often a crab may be hit.
+    #[field(range = 1..=9)]
+    lives: u32,
+    waves: Waves,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Waves {
+    height: f32,
+    count: u32,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        let waves = Waves { height: 2.0, count: 3 };
+        Self { lives: 3, waves }
+    }
+}
+
+#[test]
+fn a_game_has_settings_of_its_own_in_the_file() {
+    let said = "\"game\": {\n\"lives\": 5,\n\"waves\": { \"count\": 8 },\n\"crabs\": 4,\n\"lifes\": \"many\" }";
+    Game::from_project(project(said))
+        .project_settings::<Rules>()
+        .setup(|ctx| ctx.world.resource_mut::<Rules>().waves.height = 9.0)
+        .run_headless_with(0, |ctx| {
+            let rules = ctx.world.resource::<Rules>();
+            assert_eq!((rules.lives, rules.waves.count), (5, 8));
+            let project = ctx.project().unwrap();
+            assert_eq!(project.problems.len(), 2, "{:?}", project.problems);
+            assert!(project.problems.iter().all(|p| p.contains("no such setting")));
+            let set = json!({ "game.waves": { "height": 9.0, "count": 8 } });
+            let schema = ctx.schema();
+            assert_eq!(schema["set_in_code"], set);
+            assert_eq!(schema["game_settings"]["name"], "Rules");
+            let lives = &schema["game_settings"]["schema"]["properties"]["lives"];
+            assert_eq!(lives["description"], "How often a crab may be hit.");
+            assert_eq!(schema["game_settings"]["default"]["lives"], 3);
+        });
+    let wrong = r#""game": { "lives": "many", "waves": { "height": 1, "count": 1 } }"#;
+    Game::from_project(project(wrong))
+        .project_settings::<Rules>()
+        .run_headless_with(0, |ctx| {
+            let rules = ctx.world.resource::<Rules>();
+            assert_eq!((rules.lives, rules.waves.count), (3, 1), "one mistake leaves the rest");
+            assert!(ctx.project().unwrap().problems[0].contains("game.lives"));
+        });
+    Game::new("No project", 1, 1)
+        .project_settings::<Rules>()
+        .run_headless_with(0, |ctx| assert_eq!(*ctx.world.resource::<Rules>(), Rules::default()));
+}
+
+#[test]
+fn a_larger_window_shows_more_or_shows_it_larger() {
+    let seen = |settings: &'static str| {
+        let mut sizes = Vec::new();
+        Game::from_project(project(settings)).run_headless_with(0, |ctx| {
+            sizes.push(ctx.camera.visible_rect());
+        });
+        sizes.remove(0)
+    };
+    let whole = Rect::new(0.0, 0.0, 400.0, 300.0);
+    assert_eq!(seen(r#""title": "a", "window": { "size": [400, 300] }"#), whole);
+    assert_eq!(
+        seen(r#""title": "a", "window": { "size": [400, 300], "fit": "scale", "resizable": false }"#),
+        whole
+    );
+}
+
+#[test]
+fn the_window_and_the_games_settings_change_while_it_runs() {
+    let text = |settings: &str| format!("{{ \"format\": \"ponko-project\", \"version\": 1,\n{settings} }}");
+    let file = std::env::temp_dir().join(format!("ponko-project-live-{}.json", std::process::id()));
+    std::fs::write(
+        &file,
+        text(r#""window": { "size": [400, 300], "fit": "scale" }, "game": { "lives": 5 }"#),
+    )
+    .unwrap();
+    let name = file.to_str().unwrap();
+    let edited = file.clone();
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = seen.clone();
+    Game::from_project(Project::read(name).unwrap())
+        .project_settings::<Rules>()
+        .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
+        .sim_system(move |ctx: &mut Ctx| {
+            let resizable = ctx.window.settings().resizable;
+            let shown = ctx.camera.visible_rect().size();
+            let lives = ctx.world.resource::<Rules>().lives;
+            log.borrow_mut().push((ctx.window_size(), shown, resizable, lives));
+            if ctx.time.sim_tick() == 2 {
+                let changed =
+                    r#""window": { "size": [800, 600], "fit": "scale", "resizable": false }, "game": { "lives": 7 }"#;
+                common::reload::rewrite(&edited, &text(changed));
+            }
+        })
+        .run_headless(5);
+    let _ = std::fs::remove_file(&file);
+    let seen = seen.borrow();
+    assert_eq!(seen[0], (vec2(400.0, 300.0), vec2(400.0, 300.0), true, 5));
+    assert_eq!(seen[4], (vec2(800.0, 600.0), vec2(800.0, 600.0), false, 7));
+}
+
 #[test]
 fn every_example_and_template_project_is_without_mistakes() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));

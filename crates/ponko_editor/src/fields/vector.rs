@@ -38,7 +38,8 @@ pub fn is_pair(schema: &Value) -> bool {
     schema["prefixItems"].as_array().is_some_and(|items| items.len() == 2)
 }
 
-const NAMES: [&str; 4] = ["X", "Y", "Z", "W"];
+/// What the numbers of a place are called.
+pub const LETTERS: [&str; 4] = ["X", "Y", "Z", "W"];
 
 /// Number fields side by side, each with its letter; whether one changed.
 /// `numbers` says what each of them is.
@@ -52,7 +53,7 @@ pub fn axes(ui: &mut Ui, env: &mut Env, numbers: &dyn Fn(usize) -> Number, value
     for (i, value) in values.iter_mut().enumerate() {
         let mut number = numbers(i);
         let color = t.axes.get(i).copied().unwrap_or(t.text_dim);
-        number.tag = Some((NAMES[i.min(3)], color));
+        number.tag = Some((env.letters[i.min(3)], color));
         changed |= number::edit(ui, i, each, &number, env, value);
     }
     changed

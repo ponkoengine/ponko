@@ -936,7 +936,7 @@ fn a_key_binding_field_records_the_next_key_mouse_or_gamepad_button() {
     assert_eq!(events, [UiEvent::Changed(jump)]);
     assert_eq!(
         (ui.binding(jump), ui.text(jump), ui.is_capturing(jump)),
-        (Some(&pad), Some("Pad West"), false)
+        (Some(&pad), Some("West"), false)
     );
     // Escape stops listening and keeps the binding; the screen stays.
     step(&mut ui, confirm());
@@ -962,7 +962,7 @@ fn a_key_binding_field_records_the_next_key_mouse_or_gamepad_button() {
     let node = ui.accessibility_tree().get(jump).unwrap().clone();
     assert_eq!(
         (node.role, node.name.as_str(), node.value),
-        (UiRole::Button, "Jump", UiAccessValue::Text("Mouse Right".into()))
+        (UiRole::Button, "Jump", UiAccessValue::Text("Right Mouse".into()))
     );
     let _ = other;
 }
@@ -1321,9 +1321,75 @@ fn a_screen_reports_how_it_was_built() {
         ..Default::default()
     };
     assert_eq!(theme.title_paint().font_size, 30.0);
-    // A key-binding row in a settings screen of the game's own drawing.
-    assert_eq!(ponko::ui::binding_label(&ButtonBinding::Key(Key::Space)), "Space");
-    assert_eq!(ponko::ui::binding_label(&ButtonBinding::Key(Key::Num1)), "1");
+}
+
+#[test]
+fn a_key_binding_field_shows_the_players_own_keyboard_controller_and_language() {
+    use ponko::input::{ControllerFamily, KeyLabels};
+    use ponko::locale::{StringTable, Strings};
+    let mut strings = Strings::default();
+    let table = |json: &str| StringTable::from_json(json).unwrap();
+    strings.insert(table(r#"{"language": "en", "strings": {}}"#));
+    strings.insert(table(
+        r#"{"language": "de", "strings": {"input.key.space": "Leertaste", "input.pad.playstation.south": "Kreuz",
+            "ui.key_binding.listening": "Taste drücken"}}"#,
+    ));
+    let (mut names, mut frame) = (Vec::new(), 0);
+    let mut fields = Vec::new();
+    Game::new("names", 640, 480)
+        .headless_frames(true)
+        .system(move |ctx: &mut Ctx| {
+            if frame == 0 {
+                ctx.world.insert_resource(std::mem::take(&mut strings));
+                let root = ctx.ui.root().layout(UiLayout::fill()).id();
+                for binding in [
+                    Key::W.into(),
+                    Key::Space.into(),
+                    GamepadButton::South.into(),
+                    Key::Semicolon.into(),
+                ] {
+                    fields.push(ctx.ui.key_binding(root, Some(binding)).id());
+                }
+                ctx.ui.push_modeless(root);
+                ctx.ui.set_focus(fields[0]);
+            }
+            names.push(
+                fields
+                    .iter()
+                    .map(|&f| ctx.ui.text(f).unwrap().to_string())
+                    .collect::<Vec<_>>(),
+            );
+            match frame {
+                // Headless: a US keyboard, no controller.
+                1 => assert_eq!(names[1], ["W", "Space", "South", ";"]),
+                2 => ctx
+                    .input
+                    .set_key_labels(KeyLabels::from_layout(|k| (k == Key::W).then_some('z'))),
+                4 => {
+                    assert_eq!(names[4], ["Z", "Space", "South", ";"], "a French keyboard");
+                    let pad = ponko::input::Gamepad::from_slot(0).unwrap();
+                    ctx.input.feed(ponko::actions::InputEvent::GamepadConnected(pad));
+                    ctx.input.set_gamepad_family(pad, ControllerFamily::PlayStation);
+                }
+                6 => {
+                    assert_eq!(names[6], ["Z", "Space", "Cross", ";"]);
+                    ctx.world.resource_mut::<Strings>().set_language("de");
+                }
+                8 => {
+                    assert_eq!(names[8], ["Z", "Leertaste", "Kreuz", ";"]);
+                    assert_eq!(ctx.binding_label(Key::Space), "Leertaste");
+                    ctx.input.feed(ponko::actions::InputEvent::Key(Key::Enter, true));
+                }
+                10 => {
+                    assert!(ctx.ui.is_capturing(fields[0]));
+                    let tree = ctx.ui.accessibility_tree();
+                    assert!(format!("{tree:?}").contains("Taste drücken"), "{tree:?}");
+                }
+                _ => {}
+            }
+            frame += 1;
+        })
+        .run_headless(12);
 }
 
 /// The columns of a list are its own: a layout with columns leaves its rows

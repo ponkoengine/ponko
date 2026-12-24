@@ -290,6 +290,8 @@ pub struct Ctx {
     pub(crate) scene_resources: serde_json::Map<String, serde_json::Value>,
     /// From `Game::from_project`.
     pub(crate) project: Option<Box<crate::project::RunningProject>>,
+    /// From `Game::project_settings`.
+    pub(crate) own_settings: Option<crate::game::OwnSettings>,
     /// The look of the level that is on the screen.
     pub(crate) look: crate::look::show::ShownLook,
     /// The editor's undo and redo history and Play snapshot, shared by the
@@ -646,6 +648,7 @@ impl Ctx {
             live: Default::default(),
             scene_resources: serde_json::Map::new(),
             project: None,
+            own_settings: None,
             look: Default::default(),
             editor: crate::editor::Editor::default(),
             input: Input::new(),
@@ -678,7 +681,7 @@ impl Ctx {
     /// [`Perf::gpu_timing_every`](crate::perf::Perf::gpu_timing_every)).
     pub(crate) fn gpu_timing_every(&self) -> u32 {
         #[cfg(feature = "3d")]
-        let autotune = self.scene3d.autotune.policy.is_some();
+        let autotune = self.scene3d.autotune.policy.is_some() || self.times_auto_quality();
         #[cfg(not(feature = "3d"))]
         let autotune = false;
         self.perf.gpu_timing_every(autotune)
@@ -717,6 +720,8 @@ impl Ctx {
         self.draw_retained_ui();
         self.draw_wipe();
         let capture = !self.gfx.screenshots.is_empty();
+        #[cfg(feature = "3d")]
+        self.follow_auto_quality();
         #[cfg(feature = "3d")]
         if self.scene3d.autotune.policy.is_some() || self.gfx.autotune.is_some() {
             let sample = self.gfx.renderer.as_ref().and_then(Renderer::quality_sample);
@@ -852,7 +857,7 @@ impl Ctx {
     }
 
     /// The 3D frame takes the sample count in `scene3d.post.msaa`, when the
-    /// GPU can (see `Renderer::follow_msaa`), the anisotropic filtering and
+    /// GPU can (see `Renderer::follow_msaa`), the anisotropic filtering there and
     /// the vsync the game set (in setup, before the window had a renderer). Runs after each setup callback,
     /// so a count set there applies before a later one builds 3D state and
     /// before the first frame, and at every frame.
@@ -860,7 +865,7 @@ impl Ctx {
         #[cfg(all(feature = "3d", feature = "window"))]
         if let Some(renderer) = self.gfx.renderer.as_mut() {
             renderer.follow_msaa(self.scene3d.post.msaa);
-            renderer.follow_anisotropy(self.gfx.anisotropy);
+            renderer.follow_anisotropy(self.scene3d.post.anisotropy_level() as u16);
         }
         #[cfg(feature = "window")]
         if let Some(renderer) = self.gfx.renderer.as_mut() {

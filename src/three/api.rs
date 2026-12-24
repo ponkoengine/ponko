@@ -234,6 +234,16 @@ impl GpuMaterialDesc {
         gpu
     }
 
+    /// Whether its own values can make it smooth enough to show what is on
+    /// screen in it: `environment_light` (`mesh.wgsl`) shows no screen-space
+    /// reflection from roughness 0.6 (a new material's) up. A map can only
+    /// lower the roughness.
+    #[cfg(feature = "window")]
+    pub(crate) fn glossy(&self) -> bool {
+        let unlit = self.uniform.emissive[3] > 0.0;
+        !unlit && (self.uniform.params[0] < 0.6 || self.textures[2].is_some())
+    }
+
     fn set_uvs(&mut self, desc: &MaterialDesc, live: &dyn Fn(crate::texture::Texture) -> bool) {
         use TextureMap as M;
         if desc.texture_transform_overrides.is_empty() {

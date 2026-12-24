@@ -1557,8 +1557,8 @@ pub(crate) fn step_unless_the_game_did(ctx: &mut Ctx) {
 /// reads [`NavObstacle3D`] and writes [`d3::Transform`](crate::d3::Transform) and [`NavAgent3D`].
 /// Nothing else: no events, commands, physics or drawing.
 ///
-/// The game's own step has it. Add a step of yours with it too: then
-/// [`Game::access_report`](crate::game::Game::access_report) lists what it touches
+/// Add the step with it to have
+/// [`Game::access_report`](crate::game::Game::access_report) list what it touches
 /// and debug builds check that it stays inside it. The step keeps `&mut Ctx`
 /// and its place in the order; see [`access`](crate::access).
 ///

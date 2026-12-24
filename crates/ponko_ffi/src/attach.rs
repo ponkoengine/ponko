@@ -2,7 +2,7 @@
 use ponko::attach::Attached;
 
 use crate::types::{PonkoEntity, PonkoVec2};
-use crate::{PonkoGame, PonkoStatus, PonkoWorld, builtin};
+use crate::{PonkoStatus, PonkoWorld, builtin};
 
 /// Keeps an entity's `PonkoTransform2D` position and rotation at `offset`
 /// (turned and stretched with it) from entity `to`'s; the built-in

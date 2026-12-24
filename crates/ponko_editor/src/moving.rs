@@ -23,6 +23,15 @@ pub enum What {
     Follow,
     /// Others are used in their place; they stay as they are.
     Replace,
+    /// No files, but collision layers get other names.
+    Layer,
+}
+
+impl What {
+    /// Whether files have other names afterwards.
+    pub fn moves(self) -> bool {
+        matches!(self, Self::Move | Self::Follow)
+    }
 }
 
 /// A file with texts that name others.
@@ -85,14 +94,24 @@ impl Plan {
             catalog,
             renames: &renames,
             stays: what == What::Replace,
+            layers: what == What::Layer,
         };
         let before = |asset: &str| name_before(what, &renames, asset);
-        let (changes, code) = scan(project, &reader, unsaved, &before, &|_| true);
+        let (changes, mut code) = scan(project, &reader, unsaved, &before, &|_| true);
+        if what == What::Layer {
+            // "player" can be the name of anything in code.
+            code.retain(|line| {
+                let text = line.text.to_lowercase();
+                ["layer", "touch", "ignore", "colli"]
+                    .iter()
+                    .any(|word| text.contains(word))
+            });
+        }
         let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
         let taken = |(from, to): &&(String, String)| !same(from, to) && project.file(to).exists();
         let over = match what {
             What::Move => renames.0.iter().filter(taken).map(|(_, to)| to.clone()).collect(),
-            What::Follow | What::Replace => Vec::new(),
+            What::Follow | What::Replace | What::Layer => Vec::new(),
         };
         Self {
             what,
@@ -144,6 +163,7 @@ pub fn uses(
         catalog,
         renames: &Renames::default(),
         stays: true,
+        layers: false,
     };
     let (mut changes, code) = scan(project, &reader, unsaved, &str::to_string, &|name| names.contains(name));
     // A rule for the shipped game uses nothing.
@@ -216,6 +236,15 @@ fn scan(
 /// Whether a file has to be read: by what the index knows of it.
 fn could_name(project: &Project, reader: &Reader, asset: &Asset, file: &str, wanted: &dyn Fn(&str) -> bool) -> bool {
     let name = file.strip_prefix("assets/").unwrap_or(file);
+    if reader.layers {
+        let kinds = [
+            AssetKind::Level,
+            AssetKind::Prefab,
+            AssetKind::Tilemap,
+            AssetKind::Model,
+        ];
+        return kinds.contains(&asset.kind) || name == "project.json";
+    }
     if name == COOK || reader.renames.new_name(name).is_some() {
         return true;
     }
@@ -242,7 +271,7 @@ pub fn names_before(project: &Project, what: What, renames: &Renames) -> HashSet
                 .map(|a| back.new_name(&a.name).unwrap_or_else(|| a.name.clone()))
                 .collect()
         }
-        What::Move | What::Replace => files.map(|a| a.name.clone()).collect(),
+        What::Move | What::Replace | What::Layer => files.map(|a| a.name.clone()).collect(),
     };
     if what == What::Replace {
         // They may be gone.
@@ -544,6 +573,7 @@ fn all_of(doing: &mut Doing, catalog: &Catalog, plan: &Plan, ticked: &BTreeSet<M
         catalog,
         renames: &plan.renames,
         stays: plan.what == What::Replace,
+        layers: plan.what == What::Layer,
     };
     let after = |name: &str| plan.renames.new_name(name).unwrap_or_else(|| name.to_string());
     let mut texts = Vec::new();
@@ -652,6 +682,7 @@ pub fn undo(project: &Project, catalog: &Catalog, step: &Step) -> Result<Step, S
         catalog,
         renames: &back,
         stays: false,
+        layers: step.what == What::Layer,
     };
     // One that was edited since gets the old names in what it has now.
     let clear = step.is_clear();

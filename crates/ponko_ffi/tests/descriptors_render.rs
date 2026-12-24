@@ -341,16 +341,14 @@ fn transparent_reflections_reach_the_engine_in_version_5_and_older_callers_keep_
     });
 }
 
-/// `PonkoGraphicsQuality` has no field for thin objects: they follow
-/// the preset the struct is, so ultra set from C is ultra, as in Rust (only
-/// ultra turns them on; high leaves them off).
+/// Only ultra traces thin objects; high leaves them off.
 #[test]
 fn a_quality_preset_from_c_sets_thin_objects_as_the_rust_preset_does() {
     run_ctx(|ctx| unsafe {
         let mut q: PonkoGraphicsQuality = std::mem::zeroed();
         let mut level = 9;
         let mut p: PonkoPostEx = header(PONKO_POST_EX_VERSION);
-        for (preset, thin) in [(3, true), (2, false), (1, false), (0, false), (3, true)] {
+        for (preset, thin) in [(4, true), (3, false), (2, false), (1, false), (0, false), (4, true)] {
             assert_eq!(ponko_graphics_quality_preset(preset, &mut q), PONKO_OK);
             assert_eq!(ponko_graphics_quality_level(&q, &mut level), PONKO_OK);
             assert_eq!(level, preset, "the struct is the preset");
@@ -361,11 +359,11 @@ fn a_quality_preset_from_c_sets_thin_objects_as_the_rust_preset_does() {
             assert_eq!(ponko_graphics_quality_level(&q, &mut level), PONKO_OK);
             assert_eq!(level, preset, "and reads back as it");
         }
-        // A custom struct leaves them as they are.
+        // A custom struct keeps what its field says.
         q.shadow_distance = 99.0;
         assert_eq!(ponko_ctx_set_graphics_quality(ctx, &q), PONKO_OK);
         assert_eq!(ponko_ctx_post_ex(ctx, &mut p), PONKO_OK);
-        assert!(p.ssr_thin_objects, "kept from ultra");
+        assert!(p.ssr_thin_objects, "the struct says so");
     });
 }
 
@@ -537,7 +535,7 @@ fn post_volumes_blend_by_where_the_camera_is_and_the_later_volume_wins() {
             PONKO_INVALID_ARGUMENT
         );
         let mut broken = cave;
-        broken.msaa = 8;
+        broken.msaa = 3;
         let mut spoiled = volumes[0];
         spoiled.post = &broken;
         assert_eq!(

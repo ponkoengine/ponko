@@ -1756,10 +1756,11 @@ typedef enum PonkoHookKind {
 } PonkoHookKind;
 
 typedef enum PonkoCloudQuality {
-  PONKO_CLOUDS_FLAT = 0,
-  PONKO_CLOUDS_LOW = 1,
-  PONKO_CLOUDS_MEDIUM = 2,
-  PONKO_CLOUDS_HIGH = 3,
+  PONKO_CLOUDS_AUTO = 0,
+  PONKO_CLOUDS_FLAT = 1,
+  PONKO_CLOUDS_LOW = 2,
+  PONKO_CLOUDS_MEDIUM = 3,
+  PONKO_CLOUDS_HIGH = 4,
 } PonkoCloudQuality;
 
 typedef enum PonkoJointChannel {
@@ -3765,6 +3766,10 @@ typedef struct PonkoGraphicsQuality {
   uint32_t shadow_filter;
   float ssr;
   bool gi;
+  bool ssr_thin_objects;
+  uint32_t msaa;
+  uint32_t anisotropic_filtering;
+  uint32_t cloud_quality;
 } PonkoGraphicsQuality;
 
 typedef struct PonkoTerrainHeightMapDesc {
@@ -10202,6 +10207,8 @@ enum PonkoStatus ponko_ctx_graphics_quality(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_set_graphics_quality(struct PonkoCtx *ctx,
                                                 const struct PonkoGraphicsQuality *quality);
 
+enum PonkoStatus ponko_ctx_set_auto_graphics_quality(struct PonkoCtx *ctx);
+
 enum PonkoStatus ponko_ctx_reset_temporal_history(struct PonkoCtx *ctx);
 
 struct PonkoHeightfield *ponko_heightfield_new(const float *heights, size_t count, float size);
@@ -11522,6 +11529,20 @@ enum PonkoStatus ponko_action_map_get(const struct PonkoActionMap *map,
                                       struct PonkoActionBinding *out_bindings,
                                       size_t capacity,
                                       size_t *out_count);
+
+enum PonkoStatus ponko_action_map_apply_saved(struct PonkoActionMap *map,
+                                              const struct PonkoActionMap *saved,
+                                              size_t *out_left_out);
+
+enum PonkoStatus ponko_action_map_keep_changes(struct PonkoActionMap *map,
+                                               const struct PonkoActionMap *defaults);
+
+enum PonkoStatus ponko_action_map_using(const struct PonkoActionMap *map,
+                                        const struct PonkoActionBinding *binding,
+                                        size_t index,
+                                        char *buffer,
+                                        size_t capacity,
+                                        size_t *out_len);
 
 enum PonkoStatus ponko_ctx_set_action(struct PonkoCtx *ctx,
                                       const char *name,

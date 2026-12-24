@@ -10,14 +10,12 @@ use ponko::d3::NavObstacle as NavObstacle3D;
 use ponko::nav::NavBakeSettings;
 use ponko::nav::NavPathError;
 use ponko::nav::NavSource;
-use ponko::prelude::{Ctx, Entity, IntoSystem, Vec3};
-use ponko::systems::{step_navmesh3d, step_navmesh3d_access};
+use ponko::prelude::{Ctx, Entity, Vec3};
 
 use crate::ctx::{ctx_access, out};
-use crate::game::{build, ok};
 use crate::three::{PonkoMeshData, PonkoTransform3D, PonkoVec3, transform_from_c};
 use crate::types::to_c;
-use crate::{Failure, PonkoCtx, PonkoGame, PonkoStatus, boundary, engine_error, error, invalid, invalid_owned};
+use crate::{Failure, PonkoCtx, PonkoStatus, boundary, engine_error, error, invalid, invalid_owned};
 
 /// Walkable geometry to bake, from `ponko_nav_sources_new`. Free it with
 /// `ponko_nav_sources_free`.

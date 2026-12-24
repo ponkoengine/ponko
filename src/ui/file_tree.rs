@@ -1041,6 +1041,8 @@ impl Ui {
         self.set_live_region(id, live);
         if kind == Kind::TextInput {
             self.set_max_length(id, node.number("max_length").map(|n| n as usize));
+        }
+        if matches!(kind, Kind::TextInput | Kind::KeyBinding) {
             match node.text("placeholder_key") {
                 Some(key) => self.set_placeholder_key(id, key),
                 None => self.set_placeholder(id, node.text("placeholder").unwrap_or_default()),

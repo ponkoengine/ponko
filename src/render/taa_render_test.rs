@@ -52,7 +52,8 @@ impl Rig {
         let mut ctx = Box::new(Ctx::new(1.0 / 60.0, Vec2::new(size as f32, size as f32)));
         let glow = MaterialDesc {
             color: Color::BLACK,
-            roughness: 1.0,
+            // Smooth: reflections run where a test turns them on.
+            roughness: 0.3,
             emissive: Color::WHITE,
             ..Default::default()
         };
@@ -72,6 +73,7 @@ impl Rig {
         ctx.scene3d.lighting.shadows = false;
         ctx.scene3d.lighting.sun_intensity = 0.0;
         ctx.scene3d.lighting.ambient_intensity = 0.0;
+        ctx.scene3d.post.ssr = 0.0;
         ctx.scene3d.sky.atmosphere = false;
         ctx.scene3d.post.bloom = 0.0;
         ctx.scene3d.post.tonemap = Tonemap::None;
@@ -346,7 +348,8 @@ impl Rig {
         }
         let glow = MaterialDesc {
             color: Color::BLACK,
-            roughness: 1.0,
+            // Smooth: reflections run where a test turns them on.
+            roughness: 0.3,
             emissive: Color::WHITE,
             shader: Some(self.ctx.gfx.create_shader("offsets", OFFSETS)),
             ..Default::default()

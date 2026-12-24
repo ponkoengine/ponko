@@ -626,7 +626,7 @@ enum class anti_aliasing : uint32_t { none = 0, fxaa = 1, smaa = 2, taa = 3 };
 using graphics_quality = PonkoGraphicsQuality;
 /// The presets (Rust `GraphicsQuality`); `custom` is what graphics_quality_level()
 /// says of settings that are none of them (Rust `SceneSettings::quality` is `None`).
-enum class quality_level : uint32_t { low = 0, medium = 1, high = 2, ultra = 3, custom = 4 };
+enum class quality_level : uint32_t { minimal = 0, low = 1, medium = 2, high = 3, ultra = 4, custom = 5 };
 /// A class of GPU (Rust `GpuTier`), from the weakest the engine runs on:
 /// WebGL2 (no compute), baseline (compute: every screen-space effect and GPU
 /// culling) and desktop (also GPU skinning, decals and global illumination).
@@ -2227,7 +2227,7 @@ template<> struct field_type<bool> { static constexpr PonkoFieldType value = PON
 template<> struct field_type<PonkoVec2> { static constexpr PonkoFieldType value = PONKO_FIELD_VEC2; };
 template<> struct field_type<PonkoColor> { static constexpr PonkoFieldType value = PONKO_FIELD_COLOR; };
 }
-/// The settings of a quality preset (low, medium, high or ultra; throws for
+/// The settings of a quality preset (minimal, low, medium, high or ultra; throws for
 /// quality_level::custom). Change single fields before applying them.
 inline graphics_quality graphics_quality_preset(quality_level level) {
     graphics_quality q{}; detail::check(ponko_graphics_quality_preset(uint32_t(level), &q)); return q;
@@ -7191,6 +7191,24 @@ public:
         detail::check(ponko_action_map_get(raw_, name, &a.kind, a.bindings.data(), a.bindings.size(), &n));
         return a;
     }
+    /// Lays the bindings a player saved over these, the game's defaults: actions the save doesn't have keep
+    /// their default, one the player unbound stays unbound. Returns how many saved actions the game no longer has.
+    std::size_t apply_saved(const action_map& saved) {
+        std::size_t left_out = 0; detail::check(ponko_action_map_apply_saved(raw_, saved.raw_, &left_out)); return left_out;
+    }
+    /// Keeps only what differs from `defaults`: what to save for a player, read back with apply_saved.
+    void keep_changes(const action_map& defaults) { detail::check(ponko_action_map_keep_changes(raw_, defaults.raw_)); }
+    /// The actions that use a key, a button or a gamepad axis: ask before giving it to another one.
+    std::vector<std::string> actions_using(const action_binding& source) const {
+        std::vector<std::string> list;
+        for (std::size_t n = 0;; ) {
+            const PonkoStatus status = ponko_action_map_using(raw_, &source.raw, list.size(), nullptr, 0, &n);
+            if (status == PONKO_NOT_FOUND) return list;
+            detail::check(status);
+            const std::size_t i = list.size();
+            list.push_back(detail::read_text([&](char* b, std::size_t c, std::size_t* l) { return ponko_action_map_using(raw_, &source.raw, i, b, c, l); }));
+        }
+    }
     /// The bindings in the versioned JSON format Rust and tools read (Rust `ActionMap::to_json`).
     std::string to_json() const {
         std::size_t len = 0;
@@ -12045,6 +12063,9 @@ public:
     /// resolution scale and shadow map sizes. Throws, changing nothing, for a field
     /// outside its range.
     void set_graphics_quality(const ponko::graphics_quality& q) { detail::check(ponko_ctx_set_graphics_quality(raw_, &q)); }
+    /// Lets the engine choose the graphics quality again, as every game starts: a preset the
+    /// graphics card can be expected to draw, corrected once if the first frames take too long.
+    void set_auto_graphics_quality() { detail::check(ponko_ctx_set_auto_graphics_quality(raw_)); }
     /// The GPU report as JSON (Rust `ctx.gpu_capabilities()`): adapter, limits,
     /// tier, forced_tier and one {feature, available, fallback, reason} entry per
     /// feature. Empty before a GPU opens (headless, before the window).
