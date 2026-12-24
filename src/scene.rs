@@ -161,7 +161,8 @@ impl Ctx {
     ///
     /// Those of [`load_scene`](Self::load_scene).
     pub fn load_scene_with(&mut self, path: &str, look: LookChange) -> Result<(), crate::error::Error> {
-        let path = &*crate::played::level(self.scene_file.is_none(), path);
+        let starting = self.scene_file.is_none() || self.time.sim_tick() == 0;
+        let path = &*crate::played::level(starting, path);
         self.check_session_load().map_err(|e| {
             crate::error::Error::new(crate::error::ErrorKind::Unsupported, e)
                 .context(path)
