@@ -15,21 +15,16 @@ use serde_json::{Value as Json, json};
 
 use crate::fbx::{ModelFile, ModelMaterial};
 use crate::glb::{self, Primitive, Vertices};
-use crate::hierarchy::GameObject;
+use crate::hierarchy::{
+    ANIMATOR, GameObject, MESH_COLLIDER, MESH_FILTER, MESH_RENDERER, MODEL_FILES, SKINNED_MESH_RENDERER,
+};
 use crate::material::{Surface, UnityMaterial};
 use crate::{Error, ErrorKind, Hierarchy, ObjRef, Project, UnityFile, UnityMesh, UnityTexture, Value};
 
-const MESH_FILTER: i32 = 33;
-const MESH_RENDERER: i32 = 23;
-const SKINNED_MESH_RENDERER: i32 = 137;
 const LOD_GROUP: i32 = 205;
 const BOX_COLLIDER: i32 = 65;
 const SPHERE_COLLIDER: i32 = 135;
 const CAPSULE_COLLIDER: i32 = 136;
-const MESH_COLLIDER: i32 = 64;
-/// Model files read with ufbx, by lowercase extension.
-const MODEL_FILES: [&str; 2] = ["fbx", "obj"];
-const ANIMATOR: i32 = 95;
 const ANIMATION: i32 = 111;
 /// The GUID Unity's built-in resources (Cube, Sphere, Default-Material) share.
 const BUILTIN: &str = "0000000000000000e000000000000000";
@@ -111,6 +106,9 @@ pub struct Importer<'p> {
     prefix: String,
     /// Mesh files written, by mesh and materials: their asset names.
     models: HashMap<(ObjRef, Vec<ObjRef>), Option<String>>,
+    /// Skinned ones, by mesh, materials and how their bones stand
+    /// (`pose_key`).
+    skins: HashMap<(ObjRef, Vec<ObjRef>, String), Option<String>>,
     materials: HashMap<ObjRef, Option<UnityMaterial>>,
     /// Model files (FBX, OBJ) read so far, by GUID.
     model_files: HashMap<String, Result<ModelFile, Error>>,
@@ -194,6 +192,7 @@ impl<'p> Importer<'p> {
             out: out.into(),
             prefix,
             models: HashMap::new(),
+            skins: HashMap::new(),
             materials: HashMap::new(),
             model_files: HashMap::new(),
             jobs: BTreeMap::new(),
@@ -365,8 +364,12 @@ impl<'p> Importer<'p> {
 
         let mut entities = Vec::new();
         for (i, o) in objects.iter().enumerate() {
-            if o.model.is_some() {
-                self.report.skip("an instance of a model file (FBX, OBJ, ...)");
+            for why in &o.left_out {
+                self.report.skip(why.as_str());
+            }
+            for (_, path, _) in &o.model_overrides {
+                self.report
+                    .skip(format!("a change to something a model doesn't have: {path}"));
             }
             let (filter, renderer) = if let Some(renderer) = o.component(SKINNED_MESH_RENDERER) {
                 (renderer, renderer)
@@ -411,10 +414,10 @@ impl<'p> Importer<'p> {
             let Some(name) = (if bones.is_empty() {
                 self.model(&mesh, &materials)?
             } else {
-                self.write_model(
+                self.skinned_model(
                     &mesh,
                     &materials,
-                    Some((scene, &world, i, bones, &renderer.body["m_RootBone"])),
+                    (scene, &world, i, bones, &renderer.body["m_RootBone"]),
                 )?
             }) else {
                 continue;
@@ -665,6 +668,23 @@ impl<'p> Importer<'p> {
         Ok(name)
     }
 
+    /// [`model`](Self::model) for a skinned mesh: characters whose bones
+    /// stand alike share a file.
+    fn skinned_model(
+        &mut self,
+        mesh: &ObjRef,
+        materials: &[ObjRef],
+        skeleton: SceneSkeleton<'_>,
+    ) -> Result<Option<String>, Error> {
+        let key = (mesh.clone(), materials.to_vec(), pose_key(skeleton));
+        if let Some(name) = self.skins.get(&key) {
+            return Ok(name.clone());
+        }
+        let name = self.write_model(mesh, materials, Some(skeleton))?;
+        self.skins.insert(key, name.clone());
+        Ok(name)
+    }
+
     fn write_model(
         &mut self,
         mesh: &ObjRef,
@@ -735,7 +755,7 @@ impl<'p> Importer<'p> {
             .unwrap_or("")
             .to_ascii_lowercase();
         let unity = if ext == "asset" {
-            let file = match UnityFile::read(self.project.root().join(path)) {
+            let file = match UnityFile::read(path) {
                 Ok(f) => f,
                 Err(e) => {
                     self.report.skip(format!("an unreadable mesh file: {e}"));
@@ -795,7 +815,7 @@ impl<'p> Importer<'p> {
             let path = project
                 .path_of(guid)
                 .ok_or_else(|| Error::invalid(format!("no asset has GUID {guid}")))?;
-            ModelFile::open(&project.root().join(path))
+            ModelFile::open(path)
         })
     }
 
@@ -1118,13 +1138,13 @@ impl<'p> Importer<'p> {
             .to_ascii_lowercase();
         if ext == "asset" {
             // Generated textures are as big as they were made.
-            return Some((Source::Asset(self.project.root().join(path), r.file_id), u32::MAX));
+            return Some((Source::Asset(path.to_path_buf(), r.file_id), u32::MAX));
         }
         if !["png", "jpg", "jpeg", "tga", "tif", "tiff", "bmp"].contains(&ext.as_str()) {
             self.report.skip(format!("a .{ext} texture"));
             return None;
         }
-        let file = self.project.root().join(path);
+        let file = path.to_path_buf();
         let mut meta = file.clone().into_os_string();
         meta.push(".meta");
         let max = std::fs::read_to_string(meta)
@@ -1435,19 +1455,18 @@ fn animated_object(scene: &Hierarchy, renderer: usize) -> Option<usize> {
 /// standing upright: the animated one, or without an Animator the nearest
 /// above the renderer and all its bones that isn't tilted in its parent (an
 /// armature from Blender lies on its back).
-fn model_object(scene: &Hierarchy, world: &[Mat4], renderer: usize, bones: &[Value]) -> usize {
+fn model_object(scene: &Hierarchy, world: &[Mat4], renderer: usize, bones: &[Option<usize>]) -> usize {
     if let Some(animator) = animated_object(scene, renderer) {
         return animator;
     }
     let up = |from: usize| std::iter::successors(Some(from), |&i| scene.objects[i].parent);
-    let bones: Vec<usize> = bones.iter().filter_map(|b| resolve_bone(scene, b)).collect();
     let tilted = |i: usize| {
         let parent = scene.objects[i].parent.map_or(Mat4::IDENTITY, |p| world[p]);
         let (_, rotation, _) = (parent.inverse() * world[i]).to_scale_rotation_translation();
         (rotation * glam::Vec3::Y).y < 0.99
     };
     up(renderer)
-        .filter(|&i| bones.iter().all(|&b| up(b).any(|above| above == i)))
+        .filter(|&i| bones.iter().flatten().all(|&b| up(b).any(|above| above == i)))
         .find(|&i| !tilted(i))
         .or_else(|| up(renderer).last())
         .unwrap_or(renderer)
@@ -1471,6 +1490,51 @@ fn animator_avatar(scene: &Hierarchy, renderer: usize) -> Option<String> {
 // taking the rest pose and names from the flattened, overridden scene.
 type SceneSkeleton<'a> = (&'a Hierarchy, &'a [Mat4], usize, &'a [Value], &'a Value);
 
+/// What a skinned renderer's file depends on in the scene, wherever the
+/// character stands: its bones' names, tree and places relative to each
+/// other, and the object that animates it.
+fn pose_key((scene, world, renderer, bones, root): SceneSkeleton<'_>) -> String {
+    use std::fmt::Write;
+    let objects = &scene.objects;
+    let up = |from: usize| std::iter::successors(Some(from), |&i| objects[i].parent);
+    let bones: Vec<Option<usize>> = bones.iter().map(|b| resolve_bone(scene, b)).collect();
+    let root = resolve_bone(scene, root);
+    let model = model_object(scene, world, renderer, &bones);
+    // The nearest object above all of them: it and what is above it only
+    // say where the character stands.
+    let ends: Vec<usize> = bones
+        .iter()
+        .copied()
+        .flatten()
+        .chain(root)
+        .chain([renderer, model])
+        .collect();
+    let mut above: HashMap<usize, usize> = HashMap::new();
+    for i in ends.iter().flat_map(|&end| up(end)) {
+        *above.entry(i).or_default() += 1;
+    }
+    // Parents come first, so the last object above all is the nearest.
+    let top = above.iter().filter(|(_, n)| **n == ends.len()).map(|(&i, _)| i).max();
+    let below: std::collections::BTreeSet<usize> = ends
+        .iter()
+        .flat_map(|&end| up(end).take_while(|&i| Some(i) != top))
+        .collect();
+    let place = |i: Option<usize>| i.map(|i| below.range(..i).count() + usize::from(Some(i) != top));
+    let mut key = String::new();
+    for &i in &below {
+        let o = &objects[i];
+        let (at, turn, scale) = (o.local_position(), o.local_rotation(), o.local_scale());
+        let _ = write!(key, "{:?} {:?} {at:?}{turn:?}{scale:?};", o.name, place(o.parent));
+    }
+    let ends: Vec<_> = bones
+        .iter()
+        .chain([&root, &Some(renderer), &Some(model)])
+        .map(|&i| place(i))
+        .collect();
+    let _ = write!(key, "{ends:?}{:?}", animator_avatar(scene, renderer));
+    key
+}
+
 fn apply_scene_bones(
     skin: &mut crate::mesh::MeshSkin,
     scene: &Hierarchy,
@@ -1484,7 +1548,7 @@ fn apply_scene_bones(
     let resolved: Vec<_> = bones.iter().map(resolve).collect();
     // Without any of its bones here, the skeleton stays the model file's.
     if resolved.iter().any(Option::is_some) {
-        let model = model_object(scene, world, renderer, bones);
+        let model = model_object(scene, world, renderer, &resolved);
         skin.to_model = Some((world[model].inverse() * world[renderer]).to_cols_array());
     }
     let joints: Option<Vec<_>> = resolved.iter().copied().collect();
