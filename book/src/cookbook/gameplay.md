@@ -101,6 +101,29 @@ Rust only for now: the C++ half has not been written.
 {{#include ../../../tests/cookbook_gameplay.rs:invincibility}}
 ```
 
+## Damage numbers that float up
+
+Every hit puts its number where the target stands. The number is a text in the world, with an outline so that it can be read over anything. A [tween](../tweens.md) moves it up and fades it, then takes it away, so nothing else has to look after it. The recipe reads the `Damage` events of "Damage and death". For a critical hit, give the text a bigger size or another colour.
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../../tests/cookbook_gameplay.rs:damage_numbers}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../../examples/cpp/cookbook.cpp:damage_numbers}}
+```
+
+</div>
+</div>
+
+In 3D, use `d3::Text` as a billboard, with its size in metres. For a number that keeps its size on the screen when the camera zooms, [pin a label](../ui.md) of the UI to the target, `.for_seconds(0.8)`.
+
 ## Draw a health bar
 
 A bar is two rectangles: the empty bar and a part of it in proportion to the health. It is drawn in world units, so it follows the unit and the camera.
