@@ -30,7 +30,7 @@ use ponko_ecs::{Component, Entity};
 use serde::{Deserialize, Serialize};
 
 use super::instances::InstanceBatchOptions;
-use super::scatter_map::{Piece, ScatterMap, Spot};
+use super::scatter_map::{MOST_OF_ALL, Piece, ScatterMap, Spot};
 use super::{InstanceBatch, InstanceCell, LodGroup, Mesh, Model, ModelMaterial, ScatterId, TerrainMap};
 use crate::camera::Rect;
 use crate::color::Color;
@@ -156,6 +156,8 @@ struct Live {
     /// What the game took, as the component says it.
     removed: Vec<ScatterId>,
     gone: BTreeSet<ScatterId>,
+    /// It asks for more pieces than there can be, so there are none.
+    too_many: bool,
     pieces: BTreeMap<(i32, i32), Vec<Piece>>,
     /// Squares whose pieces are to be found again, and to be drawn again.
     stale: BTreeSet<(i32, i32)>,
@@ -292,6 +294,7 @@ pub(crate) fn follow_files(ctx: &mut Ctx) {
                         changed: false,
                         removed: Vec::new(),
                         gone: BTreeSet::new(),
+                        too_many: false,
                         pieces: BTreeMap::new(),
                         undrawn: BTreeSet::new(),
                         looks: None,
@@ -435,6 +438,19 @@ fn find_places(ctx: &Ctx, live: &mut Live, ways: &[[Vec3; 2]], roads: &RoadEarth
     if live.stale.is_empty() {
         return;
     }
+    let too_many = live.map.too_many();
+    if too_many.is_some() != live.too_many {
+        live.too_many = too_many.is_some();
+        live.stale.extend(live.map.all_squares());
+        live.stale.extend(live.pieces.keys().copied());
+        if let Some(all) = too_many {
+            say(&format!(
+                "scatter file \"{}\": about {all} pieces, but there can be {MOST_OF_ALL} at most, so none are shown: \
+                 lower \"per_100_m2\", or raise \"min_distance\"",
+                live.path
+            ));
+        }
+    }
     let mut stale = std::mem::take(&mut live.stale);
     let there = live.map.all_squares();
     stale.retain(|at| there.contains(at) || live.pieces.contains_key(at));
@@ -470,6 +486,9 @@ fn find_places(ctx: &Ctx, live: &mut Live, ways: &[[Vec3; 2]], roads: &RoadEarth
     let squares: Vec<(i32, i32)> = stale.into_iter().collect();
     let width = live.map.square_width();
     let one = |square: (i32, i32)| {
+        if live.too_many {
+            return Vec::new();
+        }
         let low = here + vec2(square.0 as f32, square.1 as f32) * width;
         let near = |way: &&[Vec3; 2]| {
             let (a, b) = (vec2(way[0].x, way[0].z), vec2(way[1].x, way[1].z));

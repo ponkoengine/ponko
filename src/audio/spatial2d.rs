@@ -222,6 +222,7 @@ fn heard(ctx: &Ctx, source: &AudioSource2D, at: Vec2) -> (f32, f32, f32) {
 pub(crate) fn update_audio2d(ctx: &mut Ctx) {
     let (ear, dt) = (ear(ctx), ctx.time.dt());
     let turn = ctx.audio.around.turn(dt, false);
+    #[allow(unused_mut)] // only physics has walls
     let mut walls = ctx.audio.around.flat.take();
     #[allow(unused_mut)]
     let mut between: Option<&mut dyn Between> = None;

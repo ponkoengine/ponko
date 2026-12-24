@@ -26,6 +26,8 @@ pub(crate) const SQUARE: i32 = 32;
 pub(crate) const PATCH: i32 = 4;
 /// The most pieces of one patch.
 const MOST: i32 = 512;
+/// The most pieces of one scatter: more would take all of the memory.
+pub(crate) const MOST_OF_ALL: u64 = 4_000_000;
 /// How wide a painted point can be.
 const WIDE: std::ops::RangeInclusive<f32> = 0.1..=100.0;
 /// How far from the entity a piece can be put.
@@ -767,6 +769,30 @@ impl ScatterMap {
         Some((here + slope.dot(away), Vec3::new(-slope.x, 1.0, -slope.y).normalize()))
     }
 
+    /// How many pieces a patch looks for places for where it is painted fully.
+    fn full(&self) -> f32 {
+        let r = &self.rules;
+        let width = self.every * PATCH as f32;
+        // More than so many never find room.
+        let room = 4.0 * width * width / (r.min_distance * r.min_distance).max(1e-6);
+        (r.per_100_m2 * width * width / 100.0).min(room + 1.0)
+    }
+
+    /// About how many pieces it asks for, if that is more than
+    /// [`MOST_OF_ALL`].
+    pub(crate) fn too_many(&self) -> Option<u64> {
+        let full = f64::from(self.full().min(MOST as f32));
+        let points = f64::from(PATCH * PATCH);
+        let all = self.squares.len() as f64 * f64::from(SQUARE * SQUARE) / points * full;
+        if all <= MOST_OF_ALL as f64 {
+            return None;
+        }
+        let painted = |s: &Arc<Square>| s.density.iter().map(|d| u64::from(*d)).sum::<u64>();
+        let painted: u64 = self.squares.values().map(painted).sum();
+        let all = (painted as f64 / 255.0 / points * full) as u64;
+        (all > MOST_OF_ALL).then_some(all)
+    }
+
     /// The pieces that patch `(x, z)` has where the ground is as `ground` says.
     fn candidates(&self, x: i32, z: i32, ground: &dyn Fn(Vec2) -> Option<Spot>, out: &mut Vec<Candidate>) {
         let points = |i: i32| ivec2(x, z) * PATCH + ivec2(i % (PATCH + 2) - 1, i / (PATCH + 2) - 1);
@@ -775,9 +801,7 @@ impl ScatterMap {
         }
         let r = &self.rules;
         let width = self.every * PATCH as f32;
-        // More than so many never find room.
-        let room = 4.0 * width * width / (r.min_distance * r.min_distance).max(1e-6);
-        let full = (r.per_100_m2 * width * width / 100.0).min(room + 1.0);
+        let full = self.full();
         let of = |k: i32, what: u32| part(hash([x as u32, z as u32, (k as u32) << 3 | what, self.seed]));
         // Patches with a piece more or less take turns, evenly.
         let turn = (f64::from(x) * 0.754_877_666 + f64::from(z) * 0.569_840_291).rem_euclid(1.0) as f32;
