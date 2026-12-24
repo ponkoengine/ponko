@@ -15,7 +15,7 @@
 //! | `u32` | format version ([`VERSION`]) |
 //! | `u64` | [`NavMesh3D::hash_inputs`] of the bake's inputs |
 //! | 6 `f32`, 2 `u32` | the settings: radius, height, step, slope (radians), cell size, cell height, tile size, carving (0 or 1) |
-//! | 5 `f32`, 2 `u32` | the layout: origin (3), tile width, tile height, most tiles, most polygons |
+//! | 5 `f32`, 2 `u32`, 2 `i32` | the layout: origin (3), tile width, tile height, most tiles, most polygons, tiles along x and z |
 //! | `u32`, then per tile | tile count; byte length and the tile's bytes |
 //! | `u32`, then per layer | layer count (0 unless carving); tile x, y, layer (`i32`), bounds min and max (6 `f32`), byte length and the layer's bytes |
 //! | 3 `f32` | where the mesh's own zero is in the coordinates it was baked from |
@@ -36,8 +36,8 @@ use navmesh_rs::detour::{self, content_hash};
 use navmesh_rs::{Limits, Workspace, tilecache};
 
 const MAGIC: &[u8; 8] = b"PONKONAV";
-/// Version 4: the layout above. No other version loads: bake again.
-const VERSION: u32 = 4;
+/// Version 5: the layout above. No other version loads: bake again.
+const VERSION: u32 = 5;
 /// Counted into [`NavMesh3D::hash_inputs`]: raise it when a change to the baker
 /// changes what a bake of the same inputs makes, so files baked before it
 /// no longer match.
@@ -367,6 +367,7 @@ impl NavState {
         out.put_f32(p.tile_height);
         out.put_u32(p.max_tiles as u32);
         out.put_u32(p.max_polys as u32);
+        self.grid.into_iter().for_each(|n| out.put_i32(n));
         out.put_u32(tiles.len() as u32);
         for tile in tiles {
             out.put_blob(tile);
@@ -436,6 +437,7 @@ impl NavState {
             max_tiles: i32::try_from(r.u32()?).unwrap_or(i32::MAX),
             max_polys: i32::try_from(r.u32()?).unwrap_or(i32::MAX),
         };
+        let grid = [r.i32()?, r.i32()?];
         let most_tiles = super::slots(super::MAX_TILES as i32, settings.carving);
         let sized = |v: f32| v.is_finite() && v > 0.0;
         if !params.orig.iter().all(|v| v.is_finite())
@@ -443,6 +445,8 @@ impl NavState {
             || !sized(params.tile_height)
             || !(1..=most_tiles).contains(&params.max_tiles)
             || !(1..=MAX_POLYS as i32).contains(&params.max_polys)
+            || grid.iter().any(|&n| !(1..=super::MAX_TILES as i32).contains(&n))
+            || grid[0] * grid[1] > super::MAX_TILES as i32
         {
             return Err(bad("its navmesh layout is out of range"));
         }
@@ -495,7 +499,7 @@ impl NavState {
             return Err(bad("it has bytes past its end"));
         }
         let cache = settings.carving.then(|| LayerCache::new(&settings, layers));
-        Ok(NavState::assemble(mesh, settings, cache, input_hash, origin))
+        Ok(NavState::assemble(mesh, settings, cache, input_hash, origin, grid))
     }
 }
 

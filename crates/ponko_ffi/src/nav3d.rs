@@ -240,6 +240,44 @@ pub(crate) unsafe fn bake_navmesh(
     })
 }
 
+/// Bakes only the part of the context's navmesh again that the box of whole
+/// `size` around `center` touches: a wall fell, a house was built (Rust
+/// `NavMesh::rebake`). `sources` is the whole level as it is now. `*out_tiles`
+/// gets how many tiles that were. `PONKO_NOT_FOUND` with no navmesh;
+/// `PONKO_INVALID_ARGUMENT`, and the mesh stays as it was, for broken geometry
+/// or a change that reaches past the ground the mesh was baked for.
+/// ```
+/// let v = ponko_ffi::PonkoVec3::default();
+/// let bad = unsafe { ponko_ffi::ponko_ctx_navmesh_rebake(std::ptr::null_mut(), std::ptr::null(), v, v, std::ptr::null_mut()) };
+/// assert_eq!(bad as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `sources` null or live; `out_tiles` null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_navmesh_rebake(
+    ctx: *mut PonkoCtx,
+    sources: *const PonkoNavSources,
+    center: PonkoVec3,
+    size: PonkoVec3,
+    out_tiles: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let sources = sources.as_ref().ok_or_else(|| invalid("sources is null"))?;
+            navmesh(c)?;
+            let nav = c.world.resource_mut::<NavMesh3D>();
+            let tiles = nav
+                .rebake(&sources.0, to_c(center), to_c(size))
+                .map_err(|e| invalid_owned(format!("navmesh: {e}")))?;
+            if !out_tiles.is_null() {
+                out_tiles.write(tiles);
+            }
+            Ok(())
+        })
+    })
+}
+
 /// Writes the context's baked navmesh as bytes for a file (Rust
 /// `NavMesh3D::to_bytes`): `out_len` gets their length, and if `capacity`
 /// holds them they are written to `buffer`. Call with capacity 0 first to
