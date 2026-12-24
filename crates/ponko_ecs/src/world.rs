@@ -737,7 +737,8 @@ impl World {
     /// Despawns `e`, which is at `loc`: [`despawn`](Self::despawn) after the hooks.
     #[inline(always)]
     fn despawn_at(&mut self, e: Entity, loc: Location) -> bool {
-        // Free the slot first: if a component's drop panics, the entity is already gone.
+        // The world forgets the entity and its row before a component's
+        // destructor runs: if one panics, nothing is dropped twice.
         self.entities.free(e);
         let a = loc.archetype as usize;
         // One bounds check for both uses.
@@ -745,29 +746,40 @@ impl World {
         if archetype.tracked() {
             self.changes.log_despawn(archetype, e, loc.row as usize);
         }
-        let moved = unsafe { archetype.swap_remove_drop(loc.row as usize) };
+        let (moved, drops) = unsafe { archetype.swap_remove_row(loc.row as usize) };
         let Some(moved) = moved else {
             // The removed row was the last one; row 0 means it was the only
-            // one. Deciding this from what `swap_remove_drop` returned, not
+            // one. Deciding this from what `swap_remove_row` returned, not
             // from the archetype's length, keeps the common path below free
             // of the bookkeeping (issue #448).
             std::hint::cold_path();
             if loc.row == 0 {
-                self.despawned_last(a);
+                self.despawned_last(a, drops);
+            } else if drops {
+                // SAFETY: the row was just taken out.
+                unsafe { archetype.drop_removed() };
             }
             return true;
         };
         self.entities.set_row(moved, loc.row as usize);
+        if drops {
+            // SAFETY: the row was just taken out.
+            unsafe { archetype.drop_removed() };
+        }
         true
     }
 
     /// The rare end of [`despawn`](Self::despawn): archetype `a` lost its
-    /// last entity.
+    /// last entity, whose values are still to be dropped if `drops`.
     #[cold]
     #[inline(never)]
-    fn despawned_last(&mut self, a: usize) {
+    fn despawned_last(&mut self, a: usize, drops: bool) {
         debug_assert!(self.archetypes[a].is_empty());
         self.slots.emptied(a);
+        if drops {
+            // SAFETY: the row was just taken out.
+            unsafe { self.archetypes[a].drop_removed() };
+        }
         self.reclaim_if_over();
     }
 
@@ -2196,19 +2208,8 @@ impl World {
                 // SAFETY: forwarded caller contract.
                 return unsafe { self.replace_hooked(e, id, value) };
             }
-            let arch = &self.archetypes[src];
-            let c = &arch.columns[col];
-            let dst = c.ptr(loc.row as usize);
-            unsafe {
-                if let Some(d) = c.drop_fn() {
-                    d(dst);
-                }
-                std::ptr::copy_nonoverlapping(value, dst, c.size());
-            }
-            if arch.tracked() {
-                // Replacing a value changes it; it was added when it first arrived.
-                arch.stamp(col, loc.row as usize, self.changes.stamp(), false);
-            }
+            // SAFETY: forwarded caller contract; `col` is `id`'s column.
+            unsafe { self.replace_value(loc, col, id, value) };
             return true;
         }
         // Read once: nothing below registers hooks or requirements.
@@ -2343,21 +2344,42 @@ impl World {
         let Some(loc) = self.entities.get(e) else { return false };
         let arch = &self.archetypes[loc.archetype as usize];
         let Some(col) = arch.column_index(id) else { return false };
-        let c = &arch.columns[col];
-        let dst = c.ptr(loc.row as usize);
-        // SAFETY: as in `insert_dynamic_inner`: the old value is dropped,
-        // then overwritten with the caller's.
-        unsafe {
-            if let Some(d) = c.drop_fn() {
-                d(dst);
-            }
-            std::ptr::copy_nonoverlapping(value, dst, c.size());
-        }
-        if arch.tracked() {
-            arch.stamp(col, loc.row as usize, self.changes.stamp(), false);
-        }
+        // SAFETY: as in `insert_dynamic_inner`.
+        unsafe { self.replace_value(loc, col, id, value) };
         self.flush_hooks();
         true
+    }
+
+    /// Writes the caller's `value` over component `id` of the row at `loc`,
+    /// then drops the old one: the row never holds a dropped value, even if
+    /// the destructor panics.
+    ///
+    /// # Safety
+    /// `value` points at a valid value of component `id`, which this takes;
+    /// `col` is `id`'s column in `loc`'s archetype.
+    #[inline]
+    unsafe fn replace_value(&mut self, loc: Location, col: usize, id: ComponentId, value: *const u8) {
+        let arch = &self.archetypes[loc.archetype as usize];
+        let c = &arch.columns[col];
+        let dst = c.ptr(loc.row as usize);
+        if arch.tracked() {
+            // Replacing a value changes it; it was added when it first arrived.
+            arch.stamp(col, loc.row as usize, self.changes.stamp(), false);
+        }
+        match c.drop_fn() {
+            // SAFETY: a live row of `id`'s column, and the caller's value.
+            None => unsafe { std::ptr::copy_nonoverlapping(value, dst, c.size()) },
+            Some(drop) => {
+                let mut old = TempValue::new(self.infos[id.index()].layout);
+                // SAFETY: as above; `old` has room for the value and is the
+                // only one to hold it once it is overwritten.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(dst, old.ptr(), c.size());
+                    std::ptr::copy_nonoverlapping(value, dst, c.size());
+                    drop(old.ptr());
+                }
+            }
+        }
     }
 
     /// Implementation of [`RawWorld::remove_dynamic`](crate::RawWorld::remove_dynamic).

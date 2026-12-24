@@ -51,6 +51,7 @@ use crate::document::{Document, words};
 use crate::many::{self, How, Mixed};
 use crate::project::Project;
 use crate::schema::accepts;
+use crate::texts::Texts;
 use crate::theme::{self, size, space, theme};
 use crate::thumbnails::Thumbnails;
 use crate::{icons, widgets};
@@ -86,6 +87,10 @@ pub enum Ask {
     Code(String),
     /// Say something in the corner.
     Say(String),
+    /// Make the text at the path of a component one that can be translated.
+    Translate(String, String, String),
+    /// Show a text in all its languages, by its key.
+    Text(String),
     /// Copy the picked fields.
     Copy,
     /// Draw the field at a path of a component over time.
@@ -104,6 +109,8 @@ pub struct Env<'e> {
     pub doc: Option<&'e Document>,
     pub project: Option<&'e Project>,
     pub thumbnails: &'e mut Thumbnails,
+    /// The languages, where a text may be a key of them.
+    pub texts: Option<&'e Texts>,
     pub kept: &'e mut Kept,
     /// Only fields with all of these words are shown, in small letters.
     pub search: Vec<String>,
@@ -161,6 +168,7 @@ impl<'e> Env<'e> {
             doc,
             project,
             thumbnails,
+            texts: None,
             kept,
             search: Vec::new(),
             size: [1.0; 3],

@@ -66,6 +66,13 @@ impl Audio {
         self.backend.buses.paused(bus)
     }
 
+    /// Holds the music, or lets it go on.
+    pub(crate) fn hold_music(&mut self, held: bool) {
+        if let Some(bus) = self.music.bus.or_else(|| self.backend.buses.find("music")) {
+            self.state_pause(bus, held);
+        }
+    }
+
     /// A game state that pauses `bus` was entered (`true`) or left.
     fn state_pause(&mut self, bus: AudioBus, entered: bool) {
         self.backend.buses.ensure_default();

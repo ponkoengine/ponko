@@ -2008,6 +2008,23 @@ impl Ui {
         self.screen_left(screen.root, screen.modal);
         Some(screen.root)
     }
+    /// Puts screen `root` on top of the others that are up, as if it had been
+    /// pushed last.
+    pub(crate) fn raise_screen(&mut self, root: UiId) {
+        let Some(at) = self.screens.iter().position(|s| s.root == root) else {
+            return;
+        };
+        if at + 1 == self.screens.len() {
+            return;
+        }
+        let mut screen = self.screens.remove(at);
+        self.screens[at].saved_focus = std::mem::replace(&mut screen.saved_focus, self.focus.take());
+        self.screens.push(screen);
+        self.pressed = None;
+        self.drag = None;
+        self.hovered = None;
+        self.focus = self.initial_focus_in(root);
+    }
     /// Takes screen `root` out of the stack, wherever in it it is.
     pub(super) fn take_out_screen(&mut self, root: UiId) {
         let Some(at) = self.screens.iter().position(|s| s.root == root) else {

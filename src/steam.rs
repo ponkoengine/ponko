@@ -25,14 +25,12 @@
 //! let in_game = steam.clone();
 //! Game::new("Crabs", 1280, 720)
 //!     .app_id("com.example.crabs")
+//!     .pause_when_away(PauseWhenAway::default()) // also while the overlay is open
 //!     .setup(move |ctx| {
 //!         let _ = in_game.sync_cloud(&mut ctx.storage, &["saves/"]); // newest copy wins
 //!     })
 //!     .system(move |ctx| {
 //!         steam.update(); // the overlay's state and text input arrive here
-//!         if steam.overlay_open() {
-//!             ctx.time.pause();
-//!         }
 //!         if ctx.input.key_pressed(Key::Enter) {
 //!             steam.unlock_achievement("FIRST_WIN");
 //!             steam.store_stats();
@@ -51,7 +49,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::{Error, ErrorKind};
-use crate::net::SteamClient;
+use crate::net::{SteamClient, unstable_steamworks as steamworks};
 use crate::storage::Storage;
 
 /// What the text input shows and accepts
@@ -117,6 +115,14 @@ struct Reports {
     text: Option<SteamText>,
 }
 type Shared = Arc<Mutex<Reports>>;
+
+/// The Steam this game started, to know whether its overlay is open.
+static STARTED: Mutex<std::sync::Weak<Inner>> = Mutex::new(std::sync::Weak::new());
+
+/// Whether the overlay is open, as of the last [`Steam::update`].
+pub(crate) fn overlay_covers_the_game() -> bool {
+    lock(&STARTED).upgrade().is_some_and(|steam| *lock(&steam.overlay_open))
+}
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -266,7 +272,9 @@ impl Steam {
     pub fn with_client(client: &SteamClient) -> Steam {
         let reports = Shared::default();
         let real = Real::new(client.clone(), reports.clone());
-        Self::with(Some(Box::new(real)), Some(client.clone()), reports, String::new())
+        let steam = Self::with(Some(Box::new(real)), Some(client.clone()), reports, String::new());
+        *lock(&STARTED) = Arc::downgrade(&steam.inner);
+        steam
     }
 
     /// A Steam that isn't there: every call does nothing. For a build that
@@ -798,7 +806,7 @@ impl Real {
     fn new(client: SteamClient, reports: Shared) -> Real {
         let seen = reports.clone();
         let overlay = client
-            .inner
+            .unstable_steamworks()
             .register_callback(move |o: steamworks::GameOverlayActivated| {
                 lock(&seen).overlay.push(o.active);
             });
@@ -814,27 +822,27 @@ impl Real {
 
     fn listen_for_text(&self) {
         let seen = self.reports.clone();
-        let client = self.client.inner.clone();
-        let handle = self
-            .client
-            .inner
-            .register_callback(move |d: steamworks::GamepadTextInputDismissed| {
-                let text = match client.utils().get_entered_gamepad_text_input(&d) {
-                    Some(text) => SteamText::Submitted(text),
-                    None => SteamText::Cancelled,
-                };
-                lock(&seen).text = Some(text);
-            });
+        let client = self.client.unstable_steamworks().clone();
+        let handle =
+            self.client
+                .unstable_steamworks()
+                .register_callback(move |d: steamworks::GamepadTextInputDismissed| {
+                    let text = match client.utils().get_entered_gamepad_text_input(&d) {
+                        Some(text) => SteamText::Submitted(text),
+                        None => SteamText::Cancelled,
+                    };
+                    lock(&seen).text = Some(text);
+                });
         *lock(&self.text) = Some(handle);
     }
 
     fn stats(&self) -> steamworks::UserStats {
-        self.client.inner.user_stats()
+        self.client.unstable_steamworks().user_stats()
     }
 
     fn file(&self, name: &str) -> Option<steamworks::SteamFile> {
         // The crate panics on a NUL; Steam's own names never have one.
-        (!name.contains('\0')).then(|| self.client.inner.remote_storage().file(name))
+        (!name.contains('\0')).then(|| self.client.unstable_steamworks().remote_storage().file(name))
     }
 }
 
@@ -872,16 +880,22 @@ impl Backend for Real {
         self.stats().store_stats().is_ok()
     }
     fn set_rich_presence(&self, key: &str, value: Option<&str>) -> bool {
-        self.client.inner.friends().set_rich_presence(key, value)
+        self.client
+            .unstable_steamworks()
+            .friends()
+            .set_rich_presence(key, value)
     }
     fn clear_rich_presence(&self) {
-        self.client.inner.friends().clear_rich_presence();
+        self.client.unstable_steamworks().friends().clear_rich_presence();
     }
     fn is_steam_deck(&self) -> bool {
-        self.client.inner.utils().is_steam_running_on_steam_deck()
+        self.client
+            .unstable_steamworks()
+            .utils()
+            .is_steam_running_on_steam_deck()
     }
     fn is_big_picture(&self) -> bool {
-        self.client.inner.utils().is_steam_in_big_picture_mode()
+        self.client.unstable_steamworks().utils().is_steam_in_big_picture_mode()
     }
     fn show_text_input(&self, mode: SteamTextMode, description: &str, existing: &str, max_chars: u32) -> bool {
         use steamworks::{GamepadTextInputLineMode as Line, GamepadTextInputMode as Input};
@@ -896,11 +910,14 @@ impl Backend for Real {
             Line::SingleLine
         };
         let existing = (!existing.is_empty()).then_some(existing);
-        let shown =
-            self.client
-                .inner
-                .utils()
-                .show_gamepad_text_input(input, line, description, max_chars, existing, |_| {});
+        let shown = self.client.unstable_steamworks().utils().show_gamepad_text_input(
+            input,
+            line,
+            description,
+            max_chars,
+            existing,
+            |_| {},
+        );
         self.listen_for_text();
         shown
     }
@@ -913,17 +930,17 @@ impl Backend for Real {
             SteamTextMode::Numeric => Keys::Numeric,
         };
         self.client
-            .inner
+            .unstable_steamworks()
             .utils()
             .show_floating_gamepad_text_input(keys, x, y, w, h, || {})
     }
     fn cloud_enabled(&self) -> bool {
-        let rs = self.client.inner.remote_storage();
+        let rs = self.client.unstable_steamworks().remote_storage();
         rs.is_cloud_enabled_for_account() && rs.is_cloud_enabled_for_app()
     }
     fn cloud_files(&self) -> Vec<String> {
         self.client
-            .inner
+            .unstable_steamworks()
             .remote_storage()
             .files()
             .into_iter()

@@ -16,6 +16,7 @@ mod log;
 pub mod sections;
 mod settings;
 mod size_row;
+pub mod texts;
 mod uses;
 
 use eframe::egui::Ui;

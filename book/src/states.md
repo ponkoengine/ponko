@@ -220,15 +220,158 @@ let game = Game::new("Pause", 800, 600)
 </div>
 </div>
 
+A save works with this by itself. After a load the screens are those of the
+state that was saved, in its order, so "Continue" on a title screen only loads:
+
+```rust
+# use serde::{Deserialize, Serialize};
+# use ponko::ui::ScreenMode;
+# #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+# enum Screen { Title, Playing }
+fn title(ctx: &mut Ctx) -> UiId {
+    let menu = ctx.ui.root().layout(UiLayout::centered(300.0, 160.0)).id();
+    ctx.ui.button(menu, "Continue").name("title.continue").focused();
+    menu
+}
+
+fn buttons(ctx: &mut Ctx) {
+    let button = ctx.ui.find("title.continue");
+    if button.is_some_and(|button| ctx.ui.clicked(button))
+        && let Err(e) = ctx.load_world("run")
+    {
+        println!("no run to continue: {e}");
+    }
+}
+
+let game = Game::new("Continue", 800, 600)
+    .state(Screen::Title)
+    .state_screen(Screen::Title, ScreenMode::Modal, title)
+    .system(buttons);
+# let _ = game;
+```
+
+The run was saved while `Playing`, so the title goes and the game's screens
+come. A save made in a pause menu loads into the pause menu.
+
 C: `ponko_game_state_screen` takes a `PonkoUiBuildFn` that adds a detached
 root and returns its id, and `ponko_ctx_ui_set_closes_screen` marks the
 button. The cookbook's [pause menu](cookbook/menus.md#a-pause-menu) is
 built this way.
 
+## A fade or a wipe between states
+
+`set_state_with` covers the screen, changes the state while nothing can be
+seen, and shows the screen again: a level change with a fade in one line.
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use serde::{Deserialize, Serialize};
+# #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+# enum Screen { Title, Playing }
+fn title(ctx: &mut Ctx) {
+    if ctx.input.key_pressed(Key::Enter) {
+        ctx.set_state_with(Screen::Playing, ScreenWipe::fade(0.4));
+    }
+}
+
+// The other side of a door: no state changes, only the place.
+fn through_door(ctx: &mut Ctx, player: Entity) {
+    ctx.wipe(ScreenWipe::circle(0.4).centered_on(player), move |ctx| {
+        if let Some(t) = ctx.world.get_mut::<d2::Transform>(player) {
+            t.position = vec2(2000.0, 80.0);
+        }
+    });
+}
+# Game::new("t", 1, 1).state(Screen::Title).add(Phase::AfterPhysics, title.run_if(in_state(Screen::Title))).run_headless(1);
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:screen_wipe}}
+```
+
+</div>
+</div>
+
+The number is the seconds it takes to close, and to open again.
+
+- **Looks:** `ScreenWipe::fade`, `circle` (closes around an entity with
+  `centered_on`), `side` (an edge that moves across the window) and `image`,
+  which covers the window in the order of a picture's brightness, dark parts
+  first: any pattern you can paint in gray. `.color(..)` and `.softness(..)`
+  change them. With [reduced motion](ui-animation.md) all are plain fades.
+- **It is drawn over everything**, the UI too, in 2D, 3D and split screen.
+- **The old state goes on** until everything is covered, without input:
+  from the call until the screen opens again nothing is pressed or held, and
+  `ctx.wipe_covers()` is true, for what shouldn't go on either. What the
+  player holds as it opens is held again, without a new press.
+- **A [loading state](asset-loading.md)** entered under cover stays covered
+  until everything has loaded, so the level is the first thing seen. To show
+  a loading screen, go there with `set_state` instead.
+- **Another call meanwhile** replaces the state asked for; a screen that was
+  opening closes again from where it is.
+- `ctx.center_wipe(player)` in the new level's setup opens the circle around
+  the player there.
+- **In tests** without frames the state changes at once; with
+  `headless_frames(true)` it takes as long as in the game. The time is counted
+  in ticks, so a replay changes level on the same tick. In a game with
+  rollback the change is at once too, and only the opening is seen.
+
+It is not a cross-fade: the old picture isn't kept while the new one comes in.
+
+## When the player is away
+
+The player switches to another window, the controller's battery is empty, the Steam
+overlay opens, the phone rings: the game should pause by itself. One line does it, on
+every platform:
+
+```rust
+# use serde::{Deserialize, Serialize};
+# #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+# enum Screen { Title, Playing, Paused }
+Game::new("Crab Quest", 1280, 720)
+    .state(Screen::Title)
+    .pause_when_away(PauseWhenAway::default().state(Screen::Playing, Screen::Paused));
+```
+
+That opens the game's own pause screen, and only from `Playing`: a menu stays a menu,
+and a game the player paused stays paused. Without `.state(..)` it pauses the
+simulation, and goes on when the player is back and presses any key.
+
+| | |
+|---|---|
+| `.ignore_focus()` | goes on playing without the focus; the other reasons still count |
+| `.hold_music()` | holds the music too |
+| `.go_on_by_itself()` | goes on when the player is back, without a key |
+| `.also_online()` | pauses in a network session too, where it otherwise doesn't |
+
+Only the controller that was used last, or that belongs to a player, counts: a second
+one on the shelf doesn't matter. The pause screen can say what happened:
+
+```rust
+# fn f(ctx: &mut Ctx) {
+if let Some(PlayerAway::Controller(_)) = ctx.paused_because() {
+    ctx.gfx.draw_text("Controller disconnected", vec2(40.0, 40.0), 24.0, Color::WHITE);
+}
+# }
+```
+
+`PlayerAway` is also an event, sent when it happens.
+
+It does nothing in headless runs, scenarios and benchmarks, and while a tool drives
+the game. To keep the game running beside your code editor, start it with
+`PONKO_KEEP_RUNNING=1`. For the Steam overlay the game calls `update()` once a frame,
+as in [Steam](steam.md#the-overlay). In C++ it is `game::pause_when_away` and
+`ctx::paused_because`.
+
 ## Timed states
 
-A death animation, a fade between levels, a splash screen: states that
-last a while and then move on. Don't keep the timer in the state value
+A death animation, a splash screen: states that last a while and then move
+on. Don't keep the timer in the state value
 (`Dying { t }`, set again every tick): every set is a change, so that
 would leave and enter the state every tick. The state counts its own
 time: `State<S>::ticks()` is the number of ticks run with the current
@@ -239,7 +382,7 @@ that times the fixed step. Every change resets it; a state pushed over it
 ```rust
 # use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-enum Screen { Playing, Dying, Fade { to_level: usize } }
+enum Screen { Playing, Dying, Ready { level: usize } }
 const DEATH_DELAY: f32 = 0.8;
 
 fn rules(ctx: &mut Ctx) {
@@ -248,8 +391,8 @@ fn rules(ctx: &mut Ctx) {
             ctx.set_state(Screen::Playing);
         }
         // Data fixed for the whole state may be part of its value.
-        Screen::Fade { to_level } if ctx.seconds_in_state::<Screen>() >= 0.5 => {
-            let _ = to_level; // load it
+        Screen::Ready { level } if ctx.seconds_in_state::<Screen>() >= 2.0 => {
+            let _ = level; // "Level 3" was on the screen
             ctx.set_state(Screen::Playing);
         }
         _ => {}
@@ -259,9 +402,9 @@ fn rules(ctx: &mut Ctx) {
 ```
 
 Data that changes while a state lasts (a score, a wave counter) belongs in
-a resource or on entities; data fixed for the whole state (where a fade
-leads) may be part of its value. The Ember Hop example works this way:
-its `Dying` and `Transition { to }` screens read `seconds_in_state`.
+a resource or on entities; data fixed for the whole state (which level
+comes next) may be part of its value. The Ember Hop example works this way:
+its `Dying` screen reads `seconds_in_state`.
 
 ## Run conditions
 

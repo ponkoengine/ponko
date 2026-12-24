@@ -167,6 +167,7 @@ pub const SUN: &str = "\u{e472}";
 pub const TABLE: &str = "\u{e476}";
 pub const TERMINAL_WINDOW: &str = "\u{eae8}";
 pub const TEXTBOX: &str = "\u{eb0a}";
+pub const TABLE: &str = "\u{e476}";
 pub const TEXT_AA: &str = "\u{e6ee}";
 pub const TEXT_T: &str = "\u{e48a}";
 pub const TOGGLE_LEFT: &str = "\u{e674}";

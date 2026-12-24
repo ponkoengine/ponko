@@ -336,6 +336,7 @@ impl Lights2DBench {
             clip: None,
             layers: 1,
             views: super::batch::ALL_VIEWS,
+            mask: 0,
             material: 0,
             mesh: false,
             texture: 0,

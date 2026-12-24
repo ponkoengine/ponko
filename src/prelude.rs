@@ -42,6 +42,7 @@ pub use crate::actions::{
 };
 pub use crate::assets::Assets;
 pub use crate::audio::{AudioBus, Playing, Sound, SoundParams};
+pub use crate::away::{PauseWhenAway, PlayerAway};
 pub use crate::camera::{CameraTarget, Rect};
 #[cfg(any(feature = "physics", feature = "physics3d"))]
 #[doc(no_inline)]
@@ -69,6 +70,7 @@ pub use crate::profile_scope;
 pub use crate::random::{Random, Rng};
 pub use crate::reflect::{Describe, WorldReflect};
 pub use crate::scene::{Placement, PrefabParts};
+pub use crate::sequence::{Sequence, SequenceDone, SequenceSignal};
 pub use crate::sheet::{SpriteAnimator, SpriteClips, SpriteEvent, SpriteSheet};
 pub use crate::smooth::SmoothMotion;
 pub use crate::state::{DespawnOnExit, in_stack, in_state};
@@ -77,6 +79,7 @@ pub use crate::texture::{DrawParams, Texture, TextureFilter};
 pub use crate::time::{RealTime, Time, Turns};
 pub use crate::timers::{Cooldown, Lifetime, Recent, Repeat};
 pub use crate::tween::{CommandsTweens, Ease, Tween, TweenDone, WorldTweens};
+pub use crate::wipe::ScreenWipe;
 pub use crate::{d2, systems};
 pub use ponko_ecs::{Added, Changed, Commands, Component, Entity, HookWorld, Or, Query, Tick, With, Without, World};
 pub use serde_json::json;

@@ -86,7 +86,7 @@ fn chroma_size(planes: &Planes<'_>) -> (u32, u32) {
 
 impl YuvToRgba {
     pub fn new(device: &wgpu::Device) -> Self {
-        let shader = crate::render::shader_code::ShaderCode::new(&device, Some("video yuv to rgba"), SHADER);
+        let shader = crate::render::shader_code::ShaderCode::new(device, Some("video yuv to rgba"), SHADER);
         let plane = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,

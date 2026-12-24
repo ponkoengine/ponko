@@ -142,6 +142,7 @@ mod asset_cache;
 pub mod assets;
 pub mod attach;
 pub mod audio;
+mod away;
 pub mod camera;
 mod camera2d;
 #[cfg(any(feature = "physics", feature = "physics3d"))]
@@ -353,6 +354,7 @@ mod scene;
 pub mod schedule;
 mod schema;
 mod scope;
+pub mod sequence;
 pub mod server;
 pub mod sheet;
 pub mod skeleton2d;
@@ -405,3 +407,4 @@ pub mod ecs_core {
 }
 
 pub mod window;
+pub mod wipe;

@@ -208,8 +208,14 @@ impl Graphics {
                 rotation: file.rotation.unwrap_or_default(),
                 scale: file.tiling.unwrap_or_default(),
             },
+            tile_size: file.tile_size.unwrap_or_default(),
+            tile_follows_model: file.tile_follows_model.unwrap_or_default(),
             ..MaterialDesc::default()
         };
+        if desc.tile_size < 0.0 {
+            let what = format!("\"tile_size\": metres, 0 for off, not {}", desc.tile_size);
+            look.problems.push(what);
+        }
         if let Some(name) = &file.shader {
             match self.try_load_shader(name) {
                 Ok(shader) => desc.shader = Some(shader),

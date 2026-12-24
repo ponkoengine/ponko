@@ -35,7 +35,7 @@
  *
  * Enums (PonkoKey, PonkoMouseButton, PonkoGamepadButton, PonkoGamepadAxis,
  * PonkoControllerFamily, PonkoDeviceKind, PonkoGlyphKind, PonkoConsoleType,
- * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoNavPathResult, PonkoGltfPlay, PonkoToastKind, PonkoToastPlace, and the
+ * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoNavPathResult, PonkoGltfPlay, PonkoToastKind, PonkoToastPlace, PonkoSequenceControl, PonkoPlayerAway, and the
  * PonkoUi* layout and paint enums) are passed as uint32_t.
  * Last-error text is thread-local, borrowed until the next failed call;
  * successful calls leave it unchanged.
@@ -118,6 +118,14 @@
 
 #define PONKO_AI_EVERY_BRAIN UINT64_MAX
 
+#define PONKO_AWAY_IGNORE_FOCUS 1
+
+#define PONKO_AWAY_HOLD_MUSIC 2
+
+#define PONKO_AWAY_GO_ON_BY_ITSELF 4
+
+#define PONKO_AWAY_ALSO_ONLINE 8
+
 #define PONKO_SINCE_LAST_RUN UINT64_MAX
 
 #define PONKO_NAV_WALL 0
@@ -157,6 +165,8 @@
 #define PONKO_SYSTEM_PLAY_TWEENS 18
 
 #define PONKO_SYSTEM_PLAY_REAL_TIME_TWEENS 19
+
+#define PONKO_SYSTEM_PLAY_SEQUENCES 20
 
 #define PONKO_HANDLE_NONE UINT32_MAX
 
@@ -219,6 +229,14 @@
 #define PONKO_GPU_UNTIMED_NOT_READY 5
 
 #define PONKO_GPU_UNTIMED_DEVICE_LOST 6
+
+#define PONKO_WIPE_FADE 0
+
+#define PONKO_WIPE_CIRCLE 1
+
+#define PONKO_WIPE_SIDE 2
+
+#define PONKO_WIPE_IMAGE 3
 
 #define PONKO_PLAYER_NAME_BYTES 128
 
@@ -1870,6 +1888,21 @@ typedef enum PonkoToastPlace {
   PONKO_TOASTS_BOTTOM_RIGHT = 5,
 } PonkoToastPlace;
 
+typedef enum PonkoSequenceControl {
+  PONKO_SEQUENCE_PAUSE = 0,
+  PONKO_SEQUENCE_RESUME = 1,
+  PONKO_SEQUENCE_STOP = 2,
+  PONKO_SEQUENCE_SKIP = 3,
+} PonkoSequenceControl;
+
+typedef enum PonkoPlayerAway {
+  PONKO_PLAYER_AWAY_NONE = 0,
+  PONKO_PLAYER_AWAY_FOCUS = 1,
+  PONKO_PLAYER_AWAY_CONTROLLER = 2,
+  PONKO_PLAYER_AWAY_OVERLAY = 3,
+  PONKO_PLAYER_AWAY_SUSPENDED = 4,
+} PonkoPlayerAway;
+
 typedef struct PonkoAccess PonkoAccess;
 
 typedef struct PonkoActionMap PonkoActionMap;
@@ -3034,6 +3067,17 @@ typedef bool (*PonkoConditionFn)(struct PonkoCtx *ctx, void *user);
 
 typedef void (*PonkoFreeUserFn)(void*);
 
+typedef struct PonkoScreenWipe {
+  uint32_t shape;
+  float seconds;
+  struct PonkoColor color;
+  float softness;
+  struct PonkoVec2 direction;
+  struct PonkoTexture image;
+  bool has_center;
+  uint64_t center;
+} PonkoScreenWipe;
+
 typedef struct PonkoHostOptions {
   const char *name;
   uint32_t players;
@@ -3851,6 +3895,8 @@ typedef struct PonkoCrowdDesc {
 typedef struct PonkoCrowd {
   uint32_t id;
 } PonkoCrowd;
+
+typedef bool (*PonkoSequenceFn)(struct PonkoCtx *ctx, uint32_t step, void *user);
 
 typedef struct PonkoTileMap {
   struct PonkoSpriteSheet sheet;
@@ -6429,6 +6475,15 @@ enum PonkoStatus ponko_ctx_set_audio_source3d_spatial_blend(struct PonkoCtx *ctx
                                                             uint64_t entity_bits,
                                                             float spatial_blend);
 
+enum PonkoStatus ponko_game_pause_when_away(struct PonkoGame *game,
+                                            const uint32_t *playing,
+                                            const uint32_t *paused,
+                                            uint32_t flags);
+
+enum PonkoStatus ponko_ctx_paused_because(struct PonkoCtx *ctx,
+                                          uint32_t *out_why,
+                                          uint32_t *out_slot);
+
 struct PonkoQueryOptions ponko_query_options_default(void);
 
 enum PonkoStatus ponko_component_track_changes(struct PonkoWorld *world, uint32_t id);
@@ -8422,6 +8477,22 @@ enum PonkoStatus ponko_ctx_on_exit(struct PonkoCtx *ctx,
                                    PonkoSystemFn system_fn,
                                    void *user,
                                    PonkoFreeUserFn free_user);
+
+struct PonkoScreenWipe ponko_screen_wipe(uint32_t shape, float seconds);
+
+enum PonkoStatus ponko_ctx_set_state_with(struct PonkoCtx *ctx,
+                                          uint32_t state,
+                                          const struct PonkoScreenWipe *wipe);
+
+enum PonkoStatus ponko_ctx_wipe(struct PonkoCtx *ctx,
+                                const struct PonkoScreenWipe *wipe,
+                                PonkoSystemFn work,
+                                void *user,
+                                PonkoFreeUserFn free_user);
+
+enum PonkoStatus ponko_ctx_wipe_covers(struct PonkoCtx *ctx, bool *out_covers);
+
+enum PonkoStatus ponko_ctx_center_wipe(struct PonkoCtx *ctx, uint64_t entity);
 
 enum PonkoStatus ponko_ctx_load_collision_mesh(struct PonkoCtx *ctx,
                                                const char *path,
@@ -10454,6 +10525,19 @@ size_t ponko_far_cell_copies(const struct PonkoFarCell *cell);
 size_t ponko_far_cell_triangles(const struct PonkoFarCell *cell);
 
 struct PonkoVec3 ponko_far_cell_center(const struct PonkoFarCell *cell);
+
+enum PonkoStatus ponko_ctx_play_sequence(struct PonkoCtx *ctx,
+                                         const char *name,
+                                         const char *json,
+                                         PonkoSequenceFn host_fn,
+                                         void *user,
+                                         PonkoFreeUserFn free_user);
+
+enum PonkoStatus ponko_ctx_control_sequence(struct PonkoCtx *ctx,
+                                            const char *name,
+                                            uint32_t control);
+
+enum PonkoStatus ponko_ctx_is_sequence_playing(struct PonkoCtx *ctx, const char *name, bool *out);
 
 enum PonkoStatus ponko_sprite_sheet(struct PonkoTexture texture,
                                     uint32_t frame_width,

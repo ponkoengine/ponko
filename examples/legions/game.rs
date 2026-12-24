@@ -187,6 +187,15 @@ pub struct Arrow {
     pub hit: Option<Entity>,
 }
 
+impl Arrow {
+    /// One tick of its flight.
+    fn fly(&mut self, t: &mut d2::Transform) {
+        self.tick += 1;
+        let along = f32::from(self.tick) / f32::from(self.flight);
+        t.position = self.from + (self.to - self.from) * along;
+    }
+}
+
 /// A fallen unit, gone after [`CORPSE_TICKS`].
 #[derive(Serialize, Deserialize, Component)]
 pub struct Corpse {
@@ -897,6 +906,11 @@ pub fn fight() -> impl FnMut(&mut Ctx) {
         let (soldier_turn, archer_turn) = (ctx.time.turns(4), ctx.time.turns(8));
         let crowding = ctx.time.sim_tick().is_multiple_of(2);
         if ctx.world.resource::<Score>().outcome.is_some() {
+            // The round is over: nobody strikes, and the last arrows land.
+            ctx.world.query::<&mut Unit>().par_for_each(|unit| unit.act = Act::None);
+            ctx.world
+                .query::<(&mut d2::Transform, &mut Arrow)>()
+                .par_for_each(|(t, arrow)| arrow.fly(t));
             return;
         }
         ctx.world
@@ -1007,9 +1021,7 @@ pub fn fight() -> impl FnMut(&mut Ctx) {
         ctx.world
             .query::<(&mut d2::Transform, &mut Arrow)>()
             .par_for_each(|(t, arrow)| {
-                arrow.tick += 1;
-                let along = f32::from(arrow.tick) / f32::from(arrow.flight);
-                t.position = arrow.from + (arrow.to - arrow.from) * along;
+                arrow.fly(t);
                 if arrow.tick >= arrow.flight {
                     arrow.hit = far[arrow.team.enemy().index()]
                         .nearest(arrow.to, ARROW_SPLASH, |_| true)
