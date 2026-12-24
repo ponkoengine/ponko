@@ -881,6 +881,11 @@ impl SharedSources {
         self.0.borrow().locate(name)
     }
 
+    /// As [`Sources::files_under`].
+    pub(crate) fn files_under(&self, prefix: &str) -> Vec<String> {
+        self.0.borrow().files_under(prefix)
+    }
+
     /// As [`Sources::has`].
     pub(crate) fn has(&self, id: &str) -> bool {
         self.0.borrow().has(id)
