@@ -262,6 +262,15 @@ impl Systems {
     /// Works out who sees what in a [`FogOfWar`](crate::fog::FogOfWar), at the
     /// end of every tick ([`systems::step_fog`](crate::systems::step_fog)).
     pub const STEP_FOG: SystemId = SystemId(23);
+    /// Keeps every water body up to date and makes what draws it (feature
+    /// `3d`). Stays at the end of [`Phase::Late`].
+    pub const UPDATE_WATER: SystemId = SystemId(24);
+    /// Aims the mirrors of planar reflections on water from where the camera
+    /// is at last (feature `3d`). Stays at the end of [`Phase::Draw`].
+    pub const AIM_WATER_MIRRORS: SystemId = SystemId(25);
+    /// Floats the bodies with buoyancy on the water under them (feature
+    /// `physics3d`). Stays at the end of [`Phase::BeforePhysics`].
+    pub const FLOAT_BODIES: SystemId = SystemId(26);
     #[cfg_attr(
         feature = "3d",
         doc = " Advances every [`Animator`](crate::anim::Animator) and poses its skeleton"
@@ -396,6 +405,21 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
         (
             one(std::any::type_name_of_val(&crate::systems::update_audio3d)),
             Systems::UPDATE_AUDIO3D,
+        ),
+        #[cfg(feature = "3d")]
+        (
+            one(std::any::type_name_of_val(&crate::water::update_water)),
+            Systems::UPDATE_WATER,
+        ),
+        #[cfg(feature = "3d")]
+        (
+            one(std::any::type_name_of_val(&crate::water::aim_mirrors)),
+            Systems::AIM_WATER_MIRRORS,
+        ),
+        #[cfg(feature = "physics3d")]
+        (
+            one(std::any::type_name_of_val(&crate::water::float_bodies)),
+            Systems::FLOAT_BODIES,
         ),
     ];
     entries
@@ -1275,6 +1299,8 @@ impl Game {
         };
         game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_sequences));
         game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_tweens));
+        #[cfg(feature = "physics3d")]
+        game.insert_system(Phase::BeforePhysics, System::last(crate::water::float_bodies));
         game.insert_system(Phase::AfterPhysics, System::last(crate::systems::step_nav2d));
         #[cfg(feature = "navmesh")]
         game.insert_system(Phase::AfterPhysics, {
@@ -1293,6 +1319,11 @@ impl Game {
         game.insert_system(Phase::Animate, System::last(crate::systems::update_skeletons2d));
         game.insert_system(Phase::Animate, System::last(crate::systems::update_particles));
         game.insert_system(Phase::Animate, System::last(crate::systems::update_camera_rigs));
+        #[cfg(feature = "3d")]
+        game.insert_system(Phase::Late, System::last(crate::water::update_water));
+        // After every system that may still turn the camera (a shake).
+        #[cfg(feature = "3d")]
+        game.insert_system(Phase::Draw, System::last(crate::water::aim_mirrors));
         game.insert_system(Phase::Draw, System::last(crate::systems::update_audio2d));
         #[cfg(feature = "3d")]
         game.insert_system(Phase::Draw, System::last(crate::systems::update_audio3d));
@@ -5358,6 +5389,11 @@ mod tests {
             .remove(Systems::STEP_NAVMESH3D)
             .remove(Systems::PLAY_SEQUENCES)
             .remove(Systems::PLAY_REAL_TIME_TWEENS)
+            .remove(Systems::STEP_NAV2D)
+            .remove(Systems::STEP_FOG)
+            .remove(Systems::UPDATE_WATER)
+            .remove(Systems::AIM_WATER_MIRRORS)
+            .remove(Systems::FLOAT_BODIES)
     }
     fn frame_b(ctx: &mut Ctx) {
         log(ctx, "frame_b");
@@ -5536,15 +5572,22 @@ mod tests {
             .remove(Systems::DRAW_PARTICLES)
             .remove(Systems::PLAY_SEQUENCES)
             .remove(Systems::PLAY_TWEENS)
+            .remove(Systems::FLOAT_BODIES)
+            .remove(Systems::STEP_NAV2D)
+            .remove(Systems::STEP_FOG)
             .remove(Systems::STEP_NAVMESH3D)
             .remove(Systems::FOLLOW_ATTACHMENTS)
             .remove(Systems::EXPIRE_LIFETIMES);
         assert!(game.sim_systems.is_empty());
-        // Only positional audio is left in `Draw`.
+        // Only what ends the phase is left in `Draw`.
         assert!(game.draw_systems.iter().all(|s| {
-            [Systems::UPDATE_AUDIO2D, Systems::UPDATE_AUDIO3D]
-                .map(Some)
-                .contains(&s.builtin)
+            [
+                Systems::AIM_WATER_MIRRORS,
+                Systems::UPDATE_AUDIO2D,
+                Systems::UPDATE_AUDIO3D,
+            ]
+            .map(Some)
+            .contains(&s.builtin)
         }));
     }
 
@@ -5612,6 +5655,7 @@ mod tests {
         assert!(at("update_particles") < at("update_camera_rigs"));
         assert!(at("update_camera_rigs") < at("late"), "{listed:?}");
         // Positional audio follows the late and the drawing systems.
+        assert!(at("late") < at("update_water"), "{listed:?}");
         assert!(at("late") < at("update_audio3d"), "{listed:?}");
         assert!(at("draw_sprites") < at("update_audio3d"), "{listed:?}");
         assert!(at("user_draw") < at("update_audio3d"), "{listed:?}");
@@ -5629,6 +5673,7 @@ mod tests {
                 (Phase::Animate, true),
                 (Phase::Animate, true),
                 (Phase::Late, false),
+                (Phase::Late, true),
             ]
         );
         let last_draw = game.draw_systems.last().unwrap();
@@ -5647,7 +5692,8 @@ mod tests {
         assert_eq!(game.system_count(Systems::UPDATE_PARTICLES), 0);
         assert_eq!(game.system_count(Systems::UPDATE_ANIMATORS), 1);
         assert_eq!(game.system_count(Systems::UPDATE_AUDIO3D), 1);
-        assert_eq!(game.late_systems.last().unwrap().builtin, Some(Systems::UPDATE_AUDIO3D));
+        let late: Vec<_> = game.late_systems.iter().map(|s| s.builtin).collect();
+        assert_eq!(late, [None, Some(Systems::UPDATE_AUDIO3D), Some(Systems::UPDATE_WATER)]);
         assert_ne!(game.draw_systems.last().unwrap().builtin, Some(Systems::UPDATE_AUDIO3D));
     }
 

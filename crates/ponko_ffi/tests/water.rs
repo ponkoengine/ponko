@@ -295,6 +295,13 @@ unsafe extern "C" fn refuse(ctx: *mut PonkoCtx, _: *mut c_void) {
             PONKO_OK,
             "smooth water is allowed"
         );
+        d = good;
+        assert_eq!(d.bottom_shows, 0.0, "the presets hide no bottom");
+        d.bottom_shows = -1.0;
+        assert_eq!(ponko_ctx_spawn_water(ctx, &d, &mut e), PONKO_INVALID_ARGUMENT);
+        // A descriptor of version 4 ends before how deep the bottom shows.
+        (d.version, d.struct_size) = (4, std::mem::offset_of!(PonkoWaterDesc, bottom_shows) as u32);
+        assert_eq!(ponko_ctx_spawn_water(ctx, &d, &mut e), PONKO_OK, "a version 4 program");
         // A descriptor of version 3 ends before the wind ripples.
         d.wind_ripple_strength = -1.0;
         (d.version, d.struct_size) = (3, std::mem::offset_of!(PonkoWaterDesc, wind_ripple_strength) as u32);

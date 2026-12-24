@@ -218,12 +218,15 @@ struct Push {
 /// highest surface where several overlap), at the simulation's time:
 /// pushes each sample point under water up by the water it displaces
 /// and drags it with the water. Bodies crossing the surface start contact
-/// ripples. Added by [`WaterPlugin`](super::WaterPlugin) before the
-/// physics step; deterministic on the fixed step.
+/// ripples. Every game runs it at the end of
+/// [`Phase::BeforePhysics`](crate::game::Phase::BeforePhysics)
+/// ([`Systems::FLOAT_BODIES`](crate::game::Systems::FLOAT_BODIES));
+/// deterministic on the fixed step.
 pub fn float_bodies(ctx: &mut Ctx) {
-    if ctx.physics3d.is_paused() {
+    if ctx.physics3d.is_paused() || !super::has_water(&mut ctx.world) {
         return; // held bodies start no rings
     }
+    super::go_with_entities(&mut ctx.world);
     let t = ctx.time.sim_time() as f32;
     let dt = ctx.time.dt();
     let gravity = -ctx.physics3d.gravity().y;

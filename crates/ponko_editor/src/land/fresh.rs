@@ -169,7 +169,7 @@ impl Fresh {
             row(
                 ui,
                 "Layers",
-                "Pictures of them come into the project's folder ground",
+                "Pictures of them come into the project's folder terrain",
                 |ui| {
                     ui.checkbox(&mut plan.layers, "Grass, rock and sand");
                 },

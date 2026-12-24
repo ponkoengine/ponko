@@ -10,7 +10,7 @@
 `ponko::water` (the `3d` feature) draws water and floats things on it.
 Pick a preset (`WaterDesc::lake`, `river` or `sea`), change what you like
 and spawn it: the kit builds the mesh, the material and any passes the
-water needs, and `WaterPlugin` keeps them up to date each frame.
+water needs, and the game keeps them up to date each frame.
 
 - **Reflections**: the sky, screen-space (marched over the depth buffer
   in the water's own shader), or a planar mirror camera.
@@ -42,8 +42,9 @@ A `WaterDesc` is plain data. Its presets:
 | `WaterDesc::sea(level, wind, height)` | six Gerstner waves around `wind`, about `height` metres trough to crest; its mesh follows the camera to the horizon |
 
 Water shows what is under it, so a sea needs a bottom. Where the terrain ends
-under it, a straight line shows in the water: let a large dull plane go on just
-below the lowest ground, as far as the camera sees.
+under it, a straight line shows in the water: set
+[`bottom_shows`](#bodies-of-water) to how deep the ground is there, and the
+bottom is out of sight before it ends.
 
 <div class="lang-pair">
 <div>
@@ -63,19 +64,23 @@ below the lowest ground, as far as the camera sees.
 </div>
 
 Spawn one with `Water::spawn(ctx, desc)` (`try_spawn` returns the error
-when the GPU can't make its textures) and add `WaterPlugin` to the game.
-`Water::new(desc)` is the component alone, for a bundle of your own; the
-plugin makes what it's drawn with on the next frame.
+when the GPU can't make its textures).
+`Water::new(desc)` is the component alone, for a bundle of your own; what
+it's drawn with is made on the next frame.
 
-`despawn_water(ctx, entity)` frees everything it made. So does the plugin,
+In the editor, **Add Entity** has a **Sea**, a **Lake** and a **River**.
+On an entity with a `Transform`, as everything in a level has one, the water
+is where that says: its position is the middle of the area and the level.
+
+`despawn_water(ctx, entity)` frees everything it made. So does the game,
 on the next frame, for water that left the world any other way: with
 `load_scene`, or a plain despawn.
 
 Water is saved with the world: its settings, glint, waves and current. Its
 place, waves and current are in the world hash too, its look isn't. What it's
 drawn with is made from those. The surface is a
-[derived entity](ecs.md#derived-entities) that the plugin keeps, so
-`Water::material()` and `Water::mesh()` give `None` until the plugin has drawn
+[derived entity](ecs.md#derived-entities) that the game keeps, so
+`Water::material()` and `Water::mesh()` give `None` until the game has drawn
 the water once, and a peer that joins a session gets the same sea.
 
 To change the
@@ -87,7 +92,9 @@ that on its keys.
 The look comes from a few fields: `absorption` (how much of each colour
 the water swallows per metre: red goes first in real water), `scatter`
 (the colour of deep water), `foam` and `shore_foam` (how much foam, and
-how deep the water is where shore foam ends) and `refraction`. The
+how deep the water is where shore foam ends) and `refraction`.
+`bottom_shows` is how deep the bottom can be seen, in metres (0 as deep as
+the light gets): it fades into the colour of the water on the way there. The
 colour, the foam and the sun's glint can change while the water runs.
 
 A `FlowMap` holds one velocity per texel over the water's area, from a
@@ -187,7 +194,7 @@ and night cycle that moves the sun needs nothing more: no call per frame.
 
 A game with a day and night cycle, weather or a story beat changes its
 water while it runs. Three setters on the `Water` component change the
-look; the water's next update (from `WaterPlugin`, in `Phase::Late`)
+look; the water's next update (`update_water`, at the end of `Phase::Late`)
 writes the new values to its materials, a few bytes to the GPU with
 nothing rebuilt, so they can be called every frame:
 
@@ -203,7 +210,7 @@ goes down:
 
 ```rust
 # use ponko::prelude::*;
-# use ponko::water::{LowSunGlint, Water, WaterDesc, WaterGlint, WaterPlugin};
+# use ponko::water::{LowSunGlint, Water, WaterDesc, WaterGlint};
 fn dusk(ctx: &mut Ctx) {
     // 0 at noon, 1 at sunset, from the sun's height.
     let sun = -ctx.scene3d.lighting.sun_direction.normalize();
@@ -218,7 +225,7 @@ fn dusk(ctx: &mut Ctx) {
         water.set_glint(glint);
     });
 }
-# Game::new("sea", 320, 180).plugin(WaterPlugin).system(dusk).run_headless_with(2, |ctx| {
+# Game::new("sea", 320, 180).system(dusk).run_headless_with(2, |ctx| {
 #     Water::spawn(ctx, WaterDesc::sea(0.0, vec2(-0.8, 0.5), 1.2));
 # });
 ```
@@ -534,7 +541,7 @@ or the flag added to `RUSTFLAGS` if you set that.)
 
 Give a 3D physics body a `Buoyancy` (`Buoyancy::cuboid(size)`,
 `Buoyancy::sphere(radius)`, or your own sample points with
-`Buoyancy::points`) and `WaterPlugin` pushes it up by the water it
+`Buoyancy::points`) and the game pushes it up by the water it
 displaces at each fixed step, and drags it along with the water's motion
 (waves and current). A body half as dense as water settles half under
 and follows the waves; the result is deterministic on the fixed step.
@@ -682,6 +689,10 @@ Version 4 adds `wind_ripple_strength` (Rust
 ripples of the wind, 0 a smooth surface that still has its waves and contact
 ripples. Finite and not negative; a program built against an older version
 gets the usual ripples.
+
+Version 5 adds `bottom_shows` (Rust `WaterDesc::bottom_shows`): how deep the
+bottom can be seen, in metres, or 0, the presets' value, for as deep as the
+light gets. Finite and not negative.
 
 Not bound yet: `WaterGlint::low_sun` (a C or C++ glint is the same at
 every sun height, the default), the setters `Water::set_color`, `set_foam`

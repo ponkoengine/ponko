@@ -30,7 +30,7 @@ use crate::types::{PonkoColor, PonkoVec2, to_c};
 use crate::{Failure, PonkoCtx, PonkoGame, PonkoStatus, boundary, engine_error, error, invalid};
 
 /// The version of `PonkoWaterDesc` this header describes.
-pub const PONKO_WATER_DESC_VERSION: u32 = 4;
+pub const PONKO_WATER_DESC_VERSION: u32 = 5;
 /// How many waves a `PonkoWaterDesc` holds.
 pub const PONKO_WATER_MAX_WAVES: usize = 8;
 const _: () = assert!(PONKO_WATER_MAX_WAVES == MAX_WAVES);
@@ -179,8 +179,8 @@ fn spectrum_from_c(s: &PonkoWaveSpectrum) -> Result<WaveSpectrum, Failure> {
 /// Gerstner waves, as before). Version 3 adds `glint` and `glint_sharpness`,
 /// the strength and width of the sun's glint (a program built against an
 /// older version gets the default look). Version 4 adds
-/// `wind_ripple_strength` (an older program gets the usual ripples). As with
-/// every field, fill the descriptor from a preset first: a zeroed `glint` is
+/// `wind_ripple_strength` (an older program gets the usual ripples). Version 5
+/// adds `bottom_shows`, how deep the bottom can be seen. As with every field, fill the descriptor from a preset first: a zeroed `glint` is
 /// no glint, and a zeroed `wind_ripple_strength` no wind ripples.
 /// ```
 /// use ponko_ffi::*;
@@ -261,6 +261,10 @@ pub struct PonkoWaterDesc {
     /// `WaterDesc::wind_ripple_strength`): 1 the usual ones, 0 none. Waves
     /// and contact ripples stay as they are. Finite and not negative.
     pub wind_ripple_strength: f32,
+    /// Version 5: how deep the bottom can be seen from above, in metres
+    /// (Rust `WaterDesc::bottom_shows`); it fades out on the way there. 0 is
+    /// as deep as `absorption` lets it. Finite and not negative.
+    pub bottom_shows: f32,
 }
 
 const _: () = assert!(offset_of!(PonkoWaterDesc, struct_size) == 0 && offset_of!(PonkoWaterDesc, version) == 4);
@@ -273,6 +277,7 @@ impl Versioned for PonkoWaterDesc {
             2 => Some(offset_of!(Self, spectrum) + size_of::<PonkoWaveSpectrum>()),
             3 => Some(offset_of!(Self, glint_sharpness) + size_of::<f32>()),
             4 => Some(offset_of!(Self, wind_ripple_strength) + size_of::<f32>()),
+            5 => Some(offset_of!(Self, bottom_shows) + size_of::<f32>()),
             _ => None,
         }
     }
@@ -407,6 +412,7 @@ fn desc_to_c(d: &WaterDesc) -> PonkoWaterDesc {
         glint: WaterGlint::default().strength,
         glint_sharpness: WaterGlint::default().sharpness,
         wind_ripple_strength: d.wind_ripple_strength,
+        bottom_shows: d.bottom_shows,
     }
 }
 
@@ -452,6 +458,9 @@ unsafe fn desc_from_c(c: &PonkoWaterDesc) -> Result<WaterDesc, Failure> {
     }
     if !(c.wind_ripple_strength.is_finite() && c.wind_ripple_strength >= 0.0) {
         return Err(invalid("wind_ripple_strength must be finite and not negative"));
+    }
+    if !(c.bottom_shows.is_finite() && c.bottom_shows >= 0.0) {
+        return Err(invalid("bottom_shows must be finite and not negative"));
     }
     let count = c.wave_count as usize;
     if count > PONKO_WATER_MAX_WAVES {
@@ -515,6 +524,7 @@ unsafe fn desc_from_c(c: &PonkoWaterDesc) -> Result<WaterDesc, Failure> {
     let mut desc = WaterDesc::lake(to_c(c.center), to_c(c.size), c.level);
     desc.follow_camera = c.follow_camera;
     desc.wind_ripple_strength = c.wind_ripple_strength;
+    desc.bottom_shows = c.bottom_shows;
     desc.waves = if c.has_spectrum {
         Waves::spectrum(spectrum_from_c(&c.spectrum)?)
     } else {
@@ -608,8 +618,9 @@ pub unsafe extern "C" fn ponko_water_desc_sea(
     boundary(|| unsafe { write_desc(desc, &desc_to_c(&WaterDesc::sea(level, to_c(wind), height))) })
 }
 
-/// Adds the water kit's systems (Rust `WaterPlugin`): keeps every water
-/// body up to date each frame and, with `physics3d`, floats bodies that
+/// Has the water kit's systems (Rust `WaterPlugin`), which every game runs
+/// at the end of their phases, run among the game's own: they keep every
+/// water body up to date each frame and, with `physics3d`, float bodies that
 /// have buoyancy. Call it before running the game.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_game_water(std::ptr::null_mut()) } as u32, 1);

@@ -10,7 +10,8 @@
 // elevation in radians below which it takes over (0: never)
 // custom_extra[2]: the times the waves are drawn at, now and last frame, and
 // where the small patterns are read; [3] and [4]: the waves' phases (or where
-// a spectrum's field is read); [5]: the flow map's -x, -z corner
+// a spectrum's field is read); [5]: the flow map's -x, -z corner, and how deep
+// the bottom shows (0: as deep as the light gets)
 // custom_texture0: the planar reflection; custom_texture1: the ripple field;
 // custom_array0: the flow map.
 
@@ -340,7 +341,11 @@ fn surface(s: Surface) -> Surface {
         if water_solid(bed) {
             path = max(distance(bed, frame.camera.xyz) - own, 0.0) + max(s.world.y - bed.y, 0.0);
         }
-        let through = exp(-absorb * path);
+        var through = exp(-absorb * path);
+        let shows = custom_extra[5].z;
+        if shows > 0.0 {
+            through *= 1.0 - smoothstep(0.3 * shows, shows, s.world.y - bed.y);
+        }
         let under = scene_color(bent) * through + scatter * (1.0 - through);
 
         // What it reflects.

@@ -17,6 +17,9 @@ use crate::{level_view, placing, settings};
 /// The most heights along a side.
 pub const MOST: usize = 8193;
 
+/// Where new ground goes, with the pictures of its layers.
+const FOLDER: &str = "terrain";
+
 /// What a new terrain is like.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
@@ -66,6 +69,13 @@ impl Plan {
             (Some((_, picture)), Form::Picture) => self.low + picture.at(at) * (self.high - self.low),
             _ => self.form.height(at, self.size, self.low, self.high, self.seed),
         }
+    }
+
+    /// How deep the sea is where the ground of an island ends.
+    fn floor(&self) -> f32 {
+        let side = [dvec2(0.0, 0.5), dvec2(1.0, 0.5), dvec2(0.5, 0.0), dvec2(0.5, 1.0)];
+        let least = side.map(|at| -self.height(at)).into_iter().fold(f32::MAX, f32::min);
+        least.max(1.0)
     }
 
     /// It from above, with light from the side, `side` pixels wide.
@@ -152,7 +162,7 @@ pub fn put(editor: &mut Editor, plan: &Plan) -> Result<(), String> {
     }
     let project = editor.project.as_ref().ok_or("There is no project open")?;
     if plan.layers {
-        let mut layers = looks::layers(&project.file(""), plan.high)?;
+        let mut layers = looks::layers(&project.file(FOLDER), plan.high)?;
         if plan.form != Form::Island {
             // Only a coast has a beach by itself.
             let sand = layers.iter_mut().find(|layer| layer.texture.ends_with("sand.png"));
@@ -160,14 +170,29 @@ pub fn put(editor: &mut Editor, plan: &Plan) -> Result<(), String> {
         }
         map.set_layers(layers).map_err(|e| e.to_string())?;
     }
-    let name = project.free_name("", "terrain", ".json");
+    let name = project.free_name(FOLDER, "terrain", ".json");
     let front = editor.level().ok_or("There is no level open")?;
     let (front, place) = (front.name.clone(), level_view::middle(front));
     write(editor, &map, &name)?;
     let mut level = editor.take_level(&front).ok_or("There is no level open")?;
     let made = editor.project.as_ref().map(|project| {
         let entity = level.entity_for(project, &name, place)?;
-        let id = level.doc.edit("New Terrain", |tx| tx.spawn(entity));
+        let seas = |id: &Id| level.doc.component(*id, "Water").is_some();
+        let sea = plan.form == Form::Island && !level.doc.ids().iter().any(seas);
+        let zero = entity
+            .get("Transform3D")
+            .map_or(0.0, |at| transform::read_3d(at).position.y);
+        let id = level.doc.edit("New Terrain", |tx| {
+            let id = tx.spawn(entity);
+            if sea {
+                let sea = tx.spawn(crate::document::Entity::new(
+                    serde_json::json!({ "EntityName": "Sea", "Water": crate::entities::sea(plan.floor()) }),
+                ));
+                let at = Vec3::Y * zero;
+                transform::place_3d(tx, sea, &ponko::d3::Transform::at(at));
+            }
+            id
+        });
         level.selection.set([id]);
         super::with(|land| land.last = Some(id));
         Ok(())

@@ -51,7 +51,7 @@ type Row = (&'static str, fn(&Asked) -> Option<Vec<Form>>);
 
 /// Components whose marks don't say it all, and those that are as large
 /// whatever the scale of their entity is.
-pub const ROWS: [Row; 21] = [
+pub const ROWS: [Row; 22] = [
     ("Collider", |a| {
         let place = a.place()?;
         collider(a.value, place.frame, place.scale, false).filter(|_| !a.solid)
@@ -77,6 +77,7 @@ pub const ROWS: [Row; 21] = [
     ("ParticleEmitter3D", emitter),
     ("Decal3D", decal),
     ("ReflectionProbe3D", probe),
+    ("Water", water),
     ("Joint2D", joint),
     ("Joint3D", joint),
     ("Vehicle3D", vehicle),
@@ -560,6 +561,27 @@ fn probe(a: &Asked) -> Option<Vec<Form>> {
         },
         lines: cuboid(-half, half, true),
         dots: sized(a.value, "/size", None, Vec3::ZERO, Vec3::ONE, true),
+        ring: false,
+    }])
+}
+
+/// The area of a lake, which lies flat however its entity is turned or
+/// scaled. A sea has none.
+fn water(a: &Asked) -> Option<Vec<Form>> {
+    let place = a.place().filter(|_| a.solid)?;
+    if a.value.pointer("/desc/follow_camera") == Some(&Value::Bool(true)) {
+        return Some(Vec::new());
+    }
+    let side = |axis: usize| number(a.value, &format!("/desc/size/{axis}"));
+    let half = vec3(side(0)?, side(1)?, 0.0) / 2.0;
+    Some(vec![Form {
+        frame: Frame {
+            // Its height is the depth of the area.
+            turn: Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+            ..place.frame
+        },
+        lines: cuboid(-half, half, false),
+        dots: sized(a.value, "/desc/size", None, Vec3::ZERO, Vec3::ONE, false),
         ring: false,
     }])
 }

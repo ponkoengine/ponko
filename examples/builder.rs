@@ -27,7 +27,7 @@ use ponko::smooth::SmoothMotion;
 use ponko::terrain::{LargeTerrain, LargeTerrainDesc, TerrainRegion};
 use ponko::text::TextAlign;
 use ponko::ui::{ToastKind, UiChartOptions, UiColumn, UiWindowOptions};
-use ponko::water::{Water, WaterDesc, WaterPlugin};
+use ponko::water::{Water, WaterDesc};
 use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------- the map
@@ -844,7 +844,6 @@ fn main() {
     rules(Game::new("Three towns", 1280, 720))
         // Whose folder the saves are in.
         .app_id("ponko-builder-example")
-        .plugin(WaterPlugin)
         .setup(setup)
         .system(use_screens)
         .system(draw_road)

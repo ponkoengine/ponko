@@ -6,7 +6,7 @@
 use ponko::d3::*;
 use ponko::prelude::*;
 use ponko::render::{MaterialDesc, MeshData};
-use ponko::water::{Buoyancy, FlowMap, Water, WaterDesc, WaterPlugin, WaterQuality, WaterReflection, rebuild_water};
+use ponko::water::{Buoyancy, FlowMap, Water, WaterDesc, WaterQuality, WaterReflection, rebuild_water};
 
 /// The example's state: its water bodies and crates, and what the keys set.
 pub struct Demo {
@@ -26,7 +26,7 @@ pub struct WaterDemo;
 
 impl Plugin for WaterDemo {
     fn build(&self, game: Game) -> Game {
-        game.plugin(WaterPlugin).system(controls)
+        game.system(controls)
     }
 
     fn setup(&self, ctx: &mut Ctx) {
