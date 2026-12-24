@@ -72,11 +72,18 @@ impl TerrainLayer {
         self
     }
 
-    #[cfg(feature = "physics3d")]
-    pub(crate) fn made_of(&self) -> crate::collision::SurfaceId {
+    /// What the layer is made of: its [`surface`](Self::surface), or else
+    /// the name of its texture.
+    #[must_use]
+    pub fn surface_name(&self) -> &str {
         let file = std::path::Path::new(&self.texture).file_stem();
         let file = file.and_then(|name| name.to_str()).unwrap_or_default();
-        self.surface.as_deref().unwrap_or(file).into()
+        self.surface.as_deref().unwrap_or(file)
+    }
+
+    #[cfg(feature = "physics3d")]
+    pub(crate) fn made_of(&self) -> crate::collision::SurfaceId {
+        self.surface_name().into()
     }
 
     with_fields! {
@@ -483,14 +490,14 @@ impl TerrainMap {
             if let Some(file) = file.as_ref().filter(|_| wanted) {
                 out.push((
                     beside(file),
-                    encode(side, png::ColorType::Grayscale, png::BitDepth::Eight, values),
+                    encode([side; 2], png::ColorType::Grayscale, png::BitDepth::Eight, values),
                 ));
             }
         };
         grey(&json.holes, self.n, &self.holes, parts.ground);
         grey(&json.painted, self.side, &self.painted, parts.weights);
         for (file, image) in json.weights.iter().zip(&self.weights).filter(|_| parts.weights) {
-            let bytes = encode(self.side, png::ColorType::Rgba, png::BitDepth::Eight, image);
+            let bytes = encode([self.side; 2], png::ColorType::Rgba, png::BitDepth::Eight, image);
             out.push((beside(file), bytes));
         }
         // Serializing numbers, words and lists doesn't fail.
@@ -1484,13 +1491,23 @@ fn scramble(x: u32, y: u32, seed: u32) -> f32 {
 
 /// A 16-bit greyscale PNG of `n` × `n` heights.
 pub(crate) fn encode_grey16(n: usize, heights: &[u16]) -> Vec<u8> {
-    let bytes: Vec<u8> = heights.iter().flat_map(|h| h.to_be_bytes()).collect();
-    encode(n, png::ColorType::Grayscale, png::BitDepth::Sixteen, &bytes)
+    encode_grey16_wide([n; 2], heights)
 }
 
-fn encode(side: usize, color: png::ColorType, depth: png::BitDepth, bytes: &[u8]) -> Vec<u8> {
+/// A 16-bit greyscale PNG of so many pixels across and down.
+pub(super) fn encode_grey16_wide(size: [usize; 2], values: &[u16]) -> Vec<u8> {
+    let bytes: Vec<u8> = values.iter().flat_map(|h| h.to_be_bytes()).collect();
+    encode(size, png::ColorType::Grayscale, png::BitDepth::Sixteen, &bytes)
+}
+
+/// An 8-bit greyscale PNG of so many pixels across and down.
+pub(super) fn encode_grey8(size: [usize; 2], values: &[u8]) -> Vec<u8> {
+    encode(size, png::ColorType::Grayscale, png::BitDepth::Eight, values)
+}
+
+fn encode(size: [usize; 2], color: png::ColorType, depth: png::BitDepth, bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    let mut encoder = png::Encoder::new(&mut out, side as u32, side as u32);
+    let mut encoder = png::Encoder::new(&mut out, size[0] as u32, size[1] as u32);
     encoder.set_color(color);
     encoder.set_depth(depth);
     encoder.set_compression(png::Compression::Fast);
