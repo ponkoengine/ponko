@@ -51,7 +51,7 @@ type Row = (&'static str, fn(&Asked) -> Option<Vec<Form>>);
 
 /// Components whose marks don't say it all, and those that are as large
 /// whatever the scale of their entity is.
-pub const ROWS: [Row; 18] = [
+pub const ROWS: [Row; 19] = [
     ("Collider", |a| {
         let place = a.place()?;
         collider(a.value, place.frame, place.scale, false).filter(|_| !a.solid)
@@ -65,6 +65,9 @@ pub const ROWS: [Row; 18] = [
     ("PointLight3D", |a| a.around(&[("/range", "Range")])),
     ("Usable", |a| a.around(&[("/within", "Within")])),
     ("ColliderFocus", |a| a.around(&[("/radius", "Radius")])),
+    ("AudioSource2D", |a| {
+        a.around(&[("/near", "Full volume"), ("/far", "Silence")])
+    }),
     ("AudioSource3D", |a| {
         a.around(&[("/min_distance", "Full volume"), ("/max_distance", "Silence")])
     }),

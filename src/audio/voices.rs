@@ -217,6 +217,7 @@ impl Audio {
     pub fn fade_out(&mut self, playing: Playing, seconds: f32) {
         #[cfg(feature = "3d")]
         self.backend.spatial.remove(playing);
+        self.placed2d.remove(playing);
         self.backend.fade_out(playing.0, finite(seconds, 0.0).max(0.0));
     }
 

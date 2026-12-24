@@ -6,27 +6,14 @@ use ponko_macros::Describe;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::names::Names;
+use super::texts::{AlignJson, font_name, font_named};
 use super::{ByFile, add_by_file};
 use crate::color::Color;
 use crate::d3::Text as Text3D;
-use crate::text::{Font, TextAlign};
 use ponko_base::floats::{self, from_json};
 
 /// The reflected name.
 pub(crate) const NAME: &str = "Text3D";
-
-/// The file names of the fonts loaded with `Graphics::load_font`.
-pub(crate) type FontNames = Names<Font>;
-
-#[derive(Describe, Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
-#[serde(rename_all = "lowercase")]
-enum AlignJson {
-    /// Where the line begins: left, or right for Arabic.
-    Start,
-    Center,
-    End,
-}
 
 /// Text that stands in the world: a sign, a name.
 #[derive(Describe, Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -75,10 +62,7 @@ impl Default for TextJson {
 
 /// `None` for one in a font that no file can name.
 fn text_json(world: &World, text: &Text3D) -> Option<Result<Value, String>> {
-    let font = match text.font {
-        Font::DEFAULT => None,
-        font => Some(world.get_resource::<FontNames>()?.name(font.0)?),
-    };
+    let font = font_name(world, text.font).ok()?;
     let json = TextJson {
         text: text.text.clone(),
         font,
@@ -87,11 +71,7 @@ fn text_json(world: &World, text: &Text3D) -> Option<Result<Value, String>> {
         outline: text.outline,
         outline_width: text.outline_width,
         softness: text.softness,
-        align: match text.align {
-            TextAlign::Start => AlignJson::Start,
-            TextAlign::Center => AlignJson::Center,
-            TextAlign::End => AlignJson::End,
-        },
+        align: text.align.into(),
         billboard: text.billboard,
     };
     Some(floats::to_json(&json))
@@ -99,35 +79,21 @@ fn text_json(world: &World, text: &Text3D) -> Option<Result<Value, String>> {
 
 fn text_from_json(world: &World, value: Value) -> Result<Text3D, String> {
     let json: TextJson = from_json(value)?;
-    let font = match &json.font {
-        None => Font::DEFAULT,
-        Some(name) => world
-            .get_resource::<FontNames>()
-            .and_then(|names| names.get(name))
-            .ok_or_else(|| format!("font \"{name}\" isn't loaded: ctx.gfx.load_font(\"{name}\") first"))?,
-    };
     Ok(Text3D {
+        font: font_named(world, json.font.as_deref())?,
         text: json.text,
-        font,
         size: json.size,
         color: json.color,
         outline: json.outline,
         outline_width: json.outline_width,
         softness: json.softness,
-        align: match json.align {
-            AlignJson::Start => TextAlign::Start,
-            AlignJson::Center => TextAlign::Center,
-            AlignJson::End => TextAlign::End,
-        },
+        align: json.align.into(),
         billboard: json.billboard,
     })
 }
 
 /// Reflects [`Text3D`] as `"Text3D"`.
 pub(crate) fn reflect_text3d(world: &mut World) {
-    if world.get_resource::<FontNames>().is_none() {
-        world.insert_resource(FontNames::default());
-    }
     let how = ByFile::<_, TextJson>::new(text_json, text_from_json);
     add_by_file(world, NAME, &how);
 }

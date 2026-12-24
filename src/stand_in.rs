@@ -29,9 +29,7 @@ pub(crate) enum Named {
     /// The image that a model is drawn with instead of its own materials.
     #[cfg(feature = "3d")]
     ModelTexture,
-    #[cfg(feature = "3d")]
     Sound,
-    #[cfg(feature = "3d")]
     Font,
 }
 
@@ -45,8 +43,15 @@ pub(crate) enum Missing {
 }
 
 impl Ctx {
-    /// Loads file `name`; what `missing` says if that fails.
-    pub(crate) fn load_named(&mut self, kind: Named, name: &str, missing: Missing) -> Result<(), Error> {
+    /// Loads file `name`, which `json` needs; what `missing` says if that
+    /// fails.
+    pub(crate) fn load_named(
+        &mut self,
+        kind: Named,
+        name: &str,
+        json: &serde_json::Value,
+        missing: Missing,
+    ) -> Result<(), Error> {
         let loaded = match kind {
             Named::Texture => self.gfx.try_load_texture(name).map(drop),
             Named::Skeleton2d => self.try_load_skeleton2d(name).map(drop),
@@ -54,13 +59,11 @@ impl Ctx {
             Named::Mesh => self.gfx.try_load_mesh(name).map(drop),
             #[cfg(feature = "3d")]
             Named::ModelTexture => self.gfx.texture_material(name).map(drop),
-            #[cfg(feature = "3d")]
             Named::Sound => self.audio.try_load_sound(name).map(drop),
-            #[cfg(feature = "3d")]
             Named::Font => self.gfx.try_load_font(name).map(drop),
         };
         match loaded {
-            Err(e) if missing == Missing::StandsIn => self.stand_in(kind, name, &e),
+            Err(e) if missing == Missing::StandsIn => self.stand_in(kind, name, json, &e),
             loaded => loaded,
         }
     }
@@ -86,9 +89,9 @@ impl Ctx {
         Ok(())
     }
 
-    /// Has something stand for file `name`, which couldn't be loaded because
-    /// of `e`.
-    fn stand_in(&mut self, kind: Named, name: &str, e: &Error) -> Result<(), Error> {
+    /// Has something stand for file `name`, which `json` needs and which
+    /// couldn't be loaded because of `e`.
+    fn stand_in(&mut self, kind: Named, name: &str, json: &serde_json::Value, e: &Error) -> Result<(), Error> {
         let new = match kind {
             Named::Texture => self.gfx.stand_in_texture(name),
             Named::Skeleton2d => self.stand_in_skeleton2d(name),
@@ -96,13 +99,14 @@ impl Ctx {
             Named::Mesh => self.gfx.stand_in_mesh(name),
             #[cfg(feature = "3d")]
             Named::ModelTexture => self.gfx.stand_in_material(name)?,
-            #[cfg(feature = "3d")]
             Named::Sound => self.audio.stand_in_sound(name),
-            #[cfg(feature = "3d")]
             Named::Font => self.gfx.stand_in_font(name),
         };
         if new {
-            eprintln!("ponko: error: {e}");
+            match who_needs(json, name) {
+                Some(who) => eprintln!("ponko: error: {e} ({who} needs it)"),
+                None => eprintln!("ponko: error: {e}"),
+            }
         }
         Ok(())
     }
@@ -118,11 +122,39 @@ impl Ctx {
             "png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif" | "tga" | "ktx2" => Named::Texture,
             #[cfg(feature = "3d")]
             "glb" | "gltf" => Named::Mesh,
-            #[cfg(feature = "3d")]
             "ogg" | "wav" | "mp3" | "flac" => Named::Sound,
+            "ttf" | "otf" | "ttc" => Named::Font,
             _ => return false,
         };
-        self.stand_in(kind, name, e).is_ok()
+        self.stand_in(kind, name, &serde_json::Value::Null, e).is_ok()
+    }
+}
+
+/// The first entity in `json` with file `name` in one of its components: its
+/// name, or else its number.
+fn who_needs(json: &serde_json::Value, name: &str) -> Option<String> {
+    use serde_json::Value;
+    fn says(value: &Value, name: &str) -> bool {
+        match value {
+            Value::String(s) => s == name,
+            Value::Array(list) => list.iter().any(|v| says(v, name)),
+            Value::Object(map) => map.values().any(|v| says(v, name)),
+            _ => false,
+        }
+    }
+    let called = |components: &Value| components["EntityName"].as_str().map(|n| format!("\"{n}\""));
+    match json {
+        Value::Array(list) => list.iter().find_map(|v| who_needs(v, name)),
+        Value::Object(map) => match map.get("components") {
+            Some(components) if says(components, name) => {
+                called(components).or_else(|| Some(format!("entity {}", map.get("entity")?)))
+            }
+            _ => map
+                .values()
+                .find_map(|v| who_needs(v, name))
+                .or_else(|| called(json).filter(|_| says(json, name))),
+        },
+        _ => None,
     }
 }
 
@@ -145,7 +177,6 @@ impl crate::gfx::Graphics {
     }
 
     /// Has the built-in font stand for font `name`; whether it is new.
-    #[cfg(feature = "3d")]
     fn stand_in_font(&mut self, name: &str) -> bool {
         if self.font_names.get(name).is_some() {
             return false;
@@ -195,7 +226,6 @@ impl crate::gfx::Graphics {
     }
 }
 
-#[cfg(feature = "3d")]
 impl crate::audio::Audio {
     /// Has silence stand for sound `name`; whether it is new.
     fn stand_in_sound(&mut self, name: &str) -> bool {

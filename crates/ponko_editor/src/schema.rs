@@ -430,6 +430,7 @@ mod tests {
         const EVERY: &[&str] = &[
             "Animation",
             "Attached",
+            "AudioSource2D",
             "Backdrop",
             "Blackboard",
             "Brain",
@@ -462,6 +463,7 @@ mod tests {
             "SpriteMask",
             "SpriteMaterial",
             "SpriteSlice",
+            "Text2D",
             "TileMapFile",
             "Transform2D",
             "Tweens",

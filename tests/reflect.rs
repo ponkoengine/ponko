@@ -283,6 +283,8 @@ fn games_reflect_the_builtin_components_by_default() {
         "RenderLayers",
         "SaveRegion",
         "Shared",
+        "AudioSource2D",
+        "Text2D",
         "Skeleton2D",
         "SmoothMotion",
         "SpotLight2D",

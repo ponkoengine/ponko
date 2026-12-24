@@ -563,6 +563,8 @@ impl Ctx {
         crate::reflect::reflect_sprite_material(&mut world);
         crate::reflect::WorldReflect::reflect_resource::<crate::look::LevelLook>(&mut world);
         crate::reflect::reflect_skeleton2d(&mut world);
+        crate::reflect::reflect_audio_source2d(&mut world);
+        crate::reflect::reflect_text2d(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::ai::Brain>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::ai::Blackboard>(&mut world);
         #[cfg(feature = "3d")]
@@ -603,13 +605,11 @@ impl Ctx {
             world.resource::<crate::reflect::TextureNames>().clone(),
             world.resource::<crate::reflect::SpriteMaterialNames>().clone(),
             world.resource::<crate::import::ClipFiles>().clone(),
+            world.resource::<crate::reflect::FontNames>().clone(),
             #[cfg(feature = "3d")]
             world.resource::<crate::reflect::MeshNames>().clone(),
             #[cfg(feature = "3d")]
-            (
-                world.resource::<crate::reflect::MaterialNames>().clone(),
-                world.resource::<crate::reflect::FontNames>().clone(),
-            ),
+            world.resource::<crate::reflect::MaterialNames>().clone(),
         );
         #[allow(unused_mut, clippy::let_and_return)]
         let mut ctx = Self {
@@ -619,7 +619,6 @@ impl Ctx {
                 imports: gfx.imports.clone(),
                 asset_sources: asset_sources.clone(),
                 watcher: watcher.clone(),
-                #[cfg(feature = "3d")]
                 names: world.resource::<crate::reflect::SoundNames>().clone(),
                 ..Default::default()
             },
@@ -1678,12 +1677,12 @@ impl Ctx {
         crate::reflect::asset_names(json, "ParticleEmitter2D", "texture", &mut names);
         crate::reflect::asset_names(json, "Animation", "texture", &mut names);
         for name in names.drain(..) {
-            self.load_named(Named::Texture, &name, missing)?;
+            self.load_named(Named::Texture, &name, json, missing)?;
         }
         self.load_clips_named(json, missing)?;
         crate::reflect::asset_names(json, "Skeleton2D", "skeleton", &mut names);
         for name in names.drain(..) {
-            self.load_named(Named::Skeleton2d, &name, missing)?;
+            self.load_named(Named::Skeleton2d, &name, json, missing)?;
         }
         crate::reflect::asset_names(json, "SpriteMaterial", "file", &mut names);
         for name in names.drain(..) {
@@ -1697,23 +1696,25 @@ impl Ctx {
             names.sort_unstable();
             names.dedup();
             for name in names.drain(..) {
-                self.load_named(Named::Mesh, &name, missing)?;
+                self.load_named(Named::Mesh, &name, json, missing)?;
             }
             crate::reflect::names_within(json, &MATERIALS, "texture", &mut names);
             for name in names.drain(..) {
-                self.load_named(Named::ModelTexture, &name, missing)?;
+                self.load_named(Named::ModelTexture, &name, json, missing)?;
             }
             crate::reflect::names_within(json, &MATERIALS, "file", &mut names);
             for name in names.drain(..) {
                 self.gfx.named_material(&name);
             }
-            crate::reflect::asset_names(json, "AudioSource3D", "sound", &mut names);
-            for name in names.drain(..) {
-                self.load_named(Named::Sound, &name, missing)?;
+        }
+        let (sounds, fonts) = (["AudioSource2D", "AudioSource3D"], ["Text2D", "Text3D"]);
+        for (kind, components, field) in [(Named::Sound, sounds, "sound"), (Named::Font, fonts, "font")] {
+            for component in components {
+                crate::reflect::asset_names(json, component, field, &mut names);
             }
-            crate::reflect::asset_names(json, "Text3D", "font", &mut names);
-            for name in names {
-                self.load_named(Named::Font, &name, missing)?;
+            // One whose file isn't chosen yet is quiet, or in the built-in font.
+            for name in names.drain(..).filter(|name| !name.is_empty()) {
+                self.load_named(kind, &name, json, missing)?;
             }
         }
         #[cfg(feature = "physics3d")]

@@ -815,6 +815,8 @@ inline constexpr system_id update_animators{PONKO_SYSTEM_UPDATE_ANIMATORS};
 inline constexpr system_id update_particles{PONKO_SYSTEM_UPDATE_PARTICLES};
 /// Positional audio; stays at the end of phase::draw, after the drawing systems.
 inline constexpr system_id update_audio3d{PONKO_SYSTEM_UPDATE_AUDIO3D};
+/// Sounds with a place in the 2D world; stays at the end of phase::draw.
+inline constexpr system_id update_audio2d{PONKO_SYSTEM_UPDATE_AUDIO2D};
 /// 2D particle drawing, after the sprites.
 inline constexpr system_id draw_particles{PONKO_SYSTEM_DRAW_PARTICLES};
 /// 2D skeletons advancing and posing; stays at the end of phase::animate.
@@ -843,6 +845,28 @@ enum class service : uint32_t {
     physics = PONKO_SERVICE_PHYSICS,
     physics3d = PONKO_SERVICE_PHYSICS3D,
     net = PONKO_SERVICE_NET,
+};
+/// A text in the 2D world (Rust `d2::Text`), drawn among the sprites. Hand it to ctx::set_text2d.
+struct text2d {
+    /// What it says; '\\n' starts a new line.
+    std::string text;
+    ponko::font font{};
+    /// Line height in world units.
+    float size = 24;
+    PonkoColor color{1, 1, 1, 1};
+    /// Draw order, among the sprites: higher is in front.
+    float z = 0;
+    text_align align = text_align::center;
+    /// The line around the letters; a width of 0 is none.
+    PonkoColor outline{0, 0, 0, 0};
+    float outline_width = 0;
+    /// The shadow; see-through is none.
+    PonkoColor shadow{0, 0, 0, 0};
+    vec2 shadow_offset{};
+    float shadow_blur = 0;
+    /// A thin soft edge that keeps the letters readable, unless they have an outline or a shadow.
+    bool halo = true;
+    explicit text2d(std::string value = "") : text(std::move(value)) {}
 };
 /// Owned world text, in meters. Settings follow Rust Text3D defaults.
 struct text3d {
@@ -926,6 +950,11 @@ struct bus_snapshot {
     std::vector<effect_override> effects;  ///< New settings for effects in its chain.
 };
 /// Settings of a positional sound (Rust `AudioSettings3D`): fade distances in meters, rolloff, bus. Start
+/// How a sound with a place in the 2D world is heard (Rust `d2::AudioSource`); start from
+/// audio_source2d_defaults().
+using audio_source2d = PonkoAudioSource2D;
+/// Played once, at full volume within 100 pixels, silent from 800 on.
+inline audio_source2d audio_source2d_defaults() { return ponko_audio_source2d_default(); }
 /// from audio_settings3d_defaults().
 using audio_settings3d = PonkoAudioSettings3D;
 /// Where the ears are (Rust `AudioListener3D`): +X right, -Z forward.
@@ -12228,6 +12257,14 @@ public:
     void draw_circle(vec2 center, float radius, color c) { detail::check(ponko_ctx_draw_circle(raw_, center, radius, c)); }
 
 
+    /// Shows `t` where `e` is in the 2D world, or changes what it shows; `e` needs a 2D transform.
+    void set_text2d(entity e, const ponko::text2d& t) {
+        PonkoText2D v{t.font, t.size, t.color, t.z, static_cast<uint32_t>(t.align), t.outline, t.outline_width,
+                       t.shadow, t.shadow_offset, t.shadow_blur, t.halo};
+        detail::check(ponko_ctx_set_text2d(raw_, e, t.text.c_str(), &v));
+    }
+    /// Takes the text off `e`; a live entity without one is unchanged.
+    void remove_text2d(entity e) { detail::check(ponko_ctx_remove_text2d(raw_, e)); }
     /// Adds or replaces owned SDF text on an entity with a Transform3D.
     void set_text3d(entity e, const ponko::text3d& t) {
         PonkoText3D v{t.font, t.size, t.color, t.outline, t.outline_width,
@@ -12554,6 +12591,18 @@ public:
     /// Plays a sound from a point; it follows the listener every frame.
     playing play_sound_at(sound s, vec3 position, const audio_settings3d& settings = audio_settings3d_defaults()) {
         playing p{}; detail::check(ponko_ctx_play_sound_at(raw_, s, position, &settings, &p)); return p;
+    }
+    /// Makes `e` (with a 2D transform) play `s` from where it is, following it (Rust `d2::AudioSource`). It is
+    /// heard from the middle of the camera's view.
+    void set_audio_source2d(entity e, sound s, const audio_source2d& settings = audio_source2d_defaults()) {
+        detail::check(ponko_ctx_set_audio_source2d(raw_, e, s, &settings));
+    }
+    /// Stops `e`'s sound in the 2D world and takes it off; nothing if it has none.
+    void remove_audio_source2d(entity e) { detail::check(ponko_ctx_remove_audio_source2d(raw_, e)); }
+    /// Puts the ear for sounds in the 2D world on the player, say; std::nullopt goes back to the camera.
+    void set_audio_listener2d(std::optional<vec2> at) {
+        const PonkoVec2 v = at ? PonkoVec2(*at) : PonkoVec2{};
+        detail::check(ponko_ctx_set_audio_listener2d(raw_, at ? &v : nullptr));
     }
     /// Makes `e` (with a 3D transform) play `s` from where it is, following it.
     void set_audio_source3d(entity e, sound s, const audio_settings3d& settings = audio_settings3d_defaults()) {
