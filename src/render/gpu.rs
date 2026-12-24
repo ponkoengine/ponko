@@ -244,11 +244,14 @@ pub(crate) struct Renderer {
     hidden_target: Option<wgpu::Texture>,
     /// An embedded game: `hidden_target` is sampled by the host, and may be
     /// viewed in these formats.
-    #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     sampled_frame: Option<&'static [wgpu::TextureFormat]>,
     /// Offscreen frames still on the GPU, oldest first: no more than a
     /// window's swapchain would allow, so the CPU can't run ahead.
     hidden_in_flight: std::collections::VecDeque<wgpu::SubmissionIndex>,
+    /// See [`take_hidden`](Self::take_hidden).
+    #[cfg(not(target_arch = "wasm32"))]
+    last_hidden: Option<wgpu::SubmissionIndex>,
     stats: RenderStats,
     /// Pipelines the last frame made and their ms (`RenderDetail::pipelines_created`).
     frame_pipelines: (usize, f32),
@@ -643,14 +646,14 @@ impl Renderer {
             wgpu::TextureUsages::RENDER_ATTACHMENT
         };
         // An embedded game's frame is shown by its host (`embed.rs`).
-        #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+        #[cfg(not(target_arch = "wasm32"))]
         let usage = match self.sampled_frame {
             Some(_) => usage | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
             None => usage,
         };
-        #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+        #[cfg(not(target_arch = "wasm32"))]
         let view_formats = self.sampled_frame.unwrap_or(&[]);
-        #[cfg(not(all(feature = "embed", not(target_arch = "wasm32"))))]
+        #[cfg(target_arch = "wasm32")]
         let view_formats = &[];
         let fits = self
             .hidden_target
@@ -1298,8 +1301,8 @@ impl Renderer {
 
     /// A renderer drawing every frame offscreen at `size` on a device the
     /// host opened, into a texture the host may sample: an embedded game's.
-    #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
-    pub(crate) fn embedded(gpu: &crate::embed::Gpu, size: (u32, u32)) -> Self {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn embedded(gpu: &super::Gpu, size: (u32, u32)) -> Self {
         let info = gpu.adapter.get_info();
         #[cfg(feature = "3d")]
         let msaa_counts = msaa_counts(&gpu.adapter, &gpu.device);
@@ -1352,6 +1355,21 @@ impl Renderer {
             renderer.dx12_shaders = gpu.dx12_shaders.clone();
         }
         renderer
+    }
+
+    /// Draws the next frames into `texture`, or none at all.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn draw_into(&mut self, texture: Option<wgpu::Texture>) {
+        self.draw_hidden = texture.is_some();
+        self.only_hidden = texture.is_some();
+        self.hidden_target = texture;
+    }
+
+    /// The last frame drawn without a window, to wait for. `None` if there
+    /// was no other since this was asked last.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn take_hidden(&mut self) -> Option<wgpu::SubmissionIndex> {
+        self.last_hidden.take()
     }
 
     /// The format the host samples the frame in ([`crate::embed::Embedded::view`]).
@@ -1551,9 +1569,11 @@ impl Renderer {
             draw_hidden: false,
             only_hidden: false,
             hidden_target: None,
-            #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+            #[cfg(not(target_arch = "wasm32"))]
             sampled_frame: None,
             hidden_in_flight: std::collections::VecDeque::with_capacity(4),
+            #[cfg(not(target_arch = "wasm32"))]
+            last_hidden: None,
             stats: RenderStats::default(),
             frame_pipelines: (0, 0.0),
             compile_hold,
@@ -2673,6 +2693,11 @@ impl Renderer {
 
     #[cfg(feature = "3d")]
     pub(crate) fn log_window_render_sizes(&mut self, window: &crate::window::WindowService) {
+        // Another program shows the picture at whatever size it likes, and
+        // changes that as often: there is no display to say something of.
+        if self.window_surface.is_none() {
+            return;
+        }
         let Some(sizes) = self.window_render_sizes(window) else {
             return;
         };
@@ -3685,7 +3710,7 @@ impl Renderer {
 
     /// As [`resize`](Self::resize) for an embedded game, whose host says how
     /// many pixels a point has: the UI's clip rectangles are in points.
-    #[cfg(feature = "embed")]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn resize_embedded(&mut self, width: u32, height: u32, scale: f32) {
         self.host_scale = scale;
         self.resize(width, height);
@@ -4620,6 +4645,10 @@ impl Renderer {
         self.stats.submit_ms = submit_start.elapsed().as_secs_f32() * 1000.0;
         SUBMIT.end(submit);
         if hidden {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                self.last_hidden = Some(submitted.clone());
+            }
             self.hidden_in_flight.push_back(submitted);
         }
         // A frame that made pipelines: the next ones wait until the browser

@@ -321,3 +321,15 @@ it in a `Gpu`, and turn a `Game` into an `Embedded` one with
 `frame(dt)` draws it without ticking the simulation (`step` ticks it), and
 `view()` is what the host shows. The API page of `ponko::embed` has an
 example.
+
+### A game that runs on its own
+
+`embed` runs the game inside the tool, and a crash of one is a crash of both.
+`ponko::shown` is for a game that stays a program of its own while the tool
+shows its picture: the editor's Game tab. `Shown::listen(&gpu, wake)` waits for
+the game, which is started with the variable `PONKO_SHOWN_BY` set to
+`Shown::address()`. It then has no window: it sends its pictures, and takes
+the mouse, keyboard, text and controllers from the tool, and the size of the
+screen. On macOS the two share the textures, elsewhere the pictures are copied
+through memory they share. A picture is a frame of the tool old. Like
+`PONKO_CONTROL`, builds for players don't listen to the variable.

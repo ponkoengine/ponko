@@ -9,14 +9,15 @@
 //! `click:800,300`, `double:800,300`, `right:800,300`, `move:800,300`,
 //! `scroll:0,-300`, `drag:10,10>200,90` (or `press` and `release` to stay in the middle),
 //! `wait` (until everything is loaded), `sleep:1.5`, `until:playing`,
-//! `until:building`, `until:idle`,
+//! `until:shown` (the game, in here), `until:building`, `until:idle`,
 //! `preview:props/barrel.glb`, `hover:/tmp/a.png,/tmp/b.ogg@800,300` (files
 //! from outside over that place) and `drop:` alike,
 //! `palette:words`, `new:my-game`, `theme:light`, `3d`, `2d`, `quit` (writes
 //! down what closing the window would, for the next picture).
 //!
 //! `bench:still` (or `pan`, `zoom`, `hover`, `scroll`, `type:crab`,
-//! `drag:10,10>200,90`) says how long a frame takes, `idle` whether a still
+//! `drag:10,10>200,90`) says how long a frame takes, `bench:game` how fast
+//! the pictures of the running game come, `idle` whether a still
 //! window asks for frames, and `where` what undo would take back and where
 //! the selection is.
 
@@ -90,7 +91,7 @@ pub fn take(options: &Options, project: Option<PathBuf>, open: Option<String>) -
     let (device, queue) = pollster::block_on(adapter.request_device(&descriptor)).map_err(|e| e.to_string())?;
     let renderer = egui_wgpu::Renderer::new(&device, FORMAT, egui_wgpu::RendererOptions::default());
     let renderer = Arc::new(egui::mutex::RwLock::new(renderer));
-    let gpu = Gpu::new(adapter, device.clone(), queue.clone(), renderer.clone());
+    let gpu = Gpu::new(adapter, device.clone(), queue.clone(), renderer.clone(), FORMAT);
     let ctx = egui::Context::default();
     // As the window has it.
     ctx.add_font_provider(Arc::new(egui_system_font_provider::SystemFontProvider::new()));
@@ -338,13 +339,17 @@ impl Studio {
                     let idle = !runner.is_playing() && runner.building().is_none();
                     let there = match with {
                         "playing" => runner.game().is_some_and(|game| game.connected),
+                        "shown" => {
+                            let games = &self.app.editor.game.games;
+                            !games.is_empty() && games.iter().all(|shown| shown.size().is_some())
+                        }
                         "building" => runner.building().is_some_and(|b| b.parts.is_some()),
                         _ => idle,
                     };
                     if there {
                         break;
                     }
-                    if Instant::now() > end || (with == "playing" && idle) {
+                    if Instant::now() > end || (matches!(with, "playing" | "shown") && idle) {
                         let log = self.app.editor.log.lines().iter().rev().take(12);
                         let problems = self.app.editor.log.problems.iter().map(|p| p.text.as_str());
                         let log: Vec<&str> = problems.chain(log.map(|l| l.text.as_str())).collect();
@@ -353,6 +358,7 @@ impl Studio {
                     std::thread::sleep(Duration::from_millis(50));
                 }
             }
+            "bench" if with == "game" => return self.bench_game(),
             "bench" => return self.bench(with),
             "idle" => {
                 self.settle()?;
@@ -371,6 +377,37 @@ impl Studio {
             _ => return Err(format!("no step is called {what}")),
         }
         self.settle()
+    }
+
+    /// Says how fast the pictures of the running game come, in a window that
+    /// is drawn at the rate of a screen, while the mouse moves in it.
+    fn bench_game(&mut self) -> Result<(), String> {
+        let shown = self.app.editor.game.games.first().ok_or("no game is shown")?.clone();
+        for rate in [60, 120] {
+            let start = Instant::now();
+            let mut ours = Vec::new();
+            for i in 0..rate * 4 {
+                self.pointer += Vec2::new(if i % 2 == 0 { 3.0 } else { -3.0 }, 0.0);
+                self.frame(false)?;
+                ours.push(self.took.as_secs_f64() * 1000.0);
+                let next = start + Duration::from_secs_f64(f64::from(i + 1) / f64::from(rate));
+                std::thread::sleep(next.saturating_duration_since(Instant::now()));
+                // What a window does once the screen is ready for a picture.
+                self.app.editor.game.looked_at();
+            }
+            ours.sort_by(f64::total_cmp);
+            let (timing, size) = (shown.timing(), shown.size().unwrap_or_default());
+            println!(
+                "game {}x{} at {rate} Hz: {:.0} fps, a frame takes {:.2} ms, input is seen after {:.2} ms, the editor's own frame {:.2} ms",
+                size.0,
+                size.1,
+                timing.fps,
+                timing.frame_ms,
+                timing.delay_ms,
+                ours[ours.len() / 2],
+            );
+        }
+        Ok(())
     }
 
     /// Says how long frames take while something goes on.
@@ -511,10 +548,20 @@ impl Studio {
         let size = Vec2::new(self.size[0] as f32, self.size[1] as f32) / self.scale;
         let mut events = Vec::new();
         if self.pointed != Some(self.pointer) {
+            let by = self.pointer - self.pointed.unwrap_or(self.pointer);
+            self.app
+                .editor
+                .game
+                .router
+                .borrow_mut()
+                .mouse_motion(ponko::prelude::vec2(by.x, by.y));
             self.pointed = Some(self.pointer);
             events.push(Event::PointerMoved(self.pointer));
         }
         events.append(&mut self.events);
+        // As in the window, the running game has them first.
+        let router = self.app.editor.game.router.clone();
+        events.retain(|event| !router.borrow_mut().egui_event(event, self.scale));
         let mut input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
             time: Some(f64::from(self.frames) / 20.0),
@@ -629,6 +676,7 @@ impl Studio {
             image = Some(pixels);
         } else {
             self.queue.submit([encoder.finish()]);
+            self.app.editor.game.looked_at();
         }
         for id in &output.textures_delta.free {
             renderer.free_texture(id);

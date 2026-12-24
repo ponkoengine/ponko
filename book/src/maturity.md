@@ -199,6 +199,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::server` | **tested** | [Dedicated servers](servers.md) |
 | `ponko::settings` | **experimental** | [Player settings](player-settings.md) |
 | `ponko::sheet` | **tested** | [Sprite sheets, animation, tilemaps](tiles.md) |
+| `ponko::shown` | **experimental** | its own rustdoc |
 | `ponko::skeleton2d` | **tested** | [2D skeletons: bones, skinned sprites and blending](skeleton2d.md) |
 | `ponko::smooth` | **experimental** | its own rustdoc |
 | `ponko::spatial` | **tested** | [Spatial queries](spatial.md) |
