@@ -197,7 +197,7 @@ impl Inner {
         }
         let now = |id| swapped(id, was);
         let marks = thing.meta.marks;
-        let made_for = marks.made_for.map(|p| now(p));
+        let made_for = marks.made_for.map(now);
         if let (Some(peer), true) = (made_for, marks.character) {
             self.returning.characters.insert(peer, e);
         }
@@ -205,7 +205,7 @@ impl Inner {
         world.insert(
             e,
             Replicated {
-                owner: thing.meta.owner.map(|p| now(p)),
+                owner: thing.meta.owner.map(now),
                 made_for,
                 made: Made::now(),
                 priority: 1.0,
