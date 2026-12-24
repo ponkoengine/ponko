@@ -530,6 +530,8 @@ fn terrain_desc(map: &TerrainMap, pictures: &Pictures, weights: TextureArray, co
     .with_normals(pictures.normals)
     .with_layer_size(layer_size)
     .with_roughness(map.roughness())
+    // A level's rain wets it and snow stays on it, as on what grows there.
+    .with_weathering(1.0)
 }
 
 /// Gives the [`TerrainCollider`](crate::d3::TerrainCollider) of `e` the

@@ -38,7 +38,9 @@ fn vertex(v_in: Vertex) -> Vertex {
     let normal = normalize(v.normal);
     let patches = noise2(lasting * 0.23);
     let uneven = material.custom[2].y;
-    let height = material.custom[1].w * there * (1.0 + uneven * (chance * 0.9 + patches * 0.9 - 0.9));
+    // Under snow only the upper part is left to see.
+    let buried = 1.0 - 0.45 * ponko_weather_at(root).z;
+    let height = material.custom[1].w * buried * there * (1.0 + uneven * (chance * 0.9 + patches * 0.9 - 0.9));
     let up = normalize(mix(normal, vec3<f32>(0.0, 1.0, 0.0), 0.6));
 
     // Which way it leans, and how far (as an angle): by itself, in the wind,
@@ -146,7 +148,16 @@ fn surface(s_in: Surface) -> Surface {
     let weather = ponko_weather_at(s.world);
     s.albedo *= 1.0 - 0.25 * weather.y;
     s.roughness = mix(s.roughness, s.roughness * 0.6, weather.y);
-    s.albedo = mix(s.albedo, vec3<f32>(0.82, 0.86, 0.92), weather.z * smoothstep(0.25, 0.9, t) * 0.85);
+    // Snow lies on the tips. Far away it lies as on the ground, in patches
+    // that grow together (`ponko_weathered`), so the grass ends unseen there.
+    let end = smoothstep(0.3, 0.9, away);
+    var snow = weather.z * smoothstep(0.25, 0.9, t) * 0.85;
+    if weather.z > 0.0 && end > 0.0 {
+        let lumps = 0.65 * ponko_weather_noise(s.world.xz, 1.7) + 0.35 * ponko_weather_noise(s.world.xz, 0.37);
+        snow = mix(snow, smoothstep(lumps * 0.8, lumps * 0.8 + 0.2, weather.z), end);
+    }
+    s.albedo = mix(s.albedo, vec3<f32>(0.86, 0.89, 0.93), snow);
+    s.occlusion = mix(s.occlusion, 1.0, snow * end);
     ponko_set_translucency(s.albedo * 0.55 * tip * (1.0 - 0.5 * smoothstep(0.3, 1.0, away)));
     return s;
 }

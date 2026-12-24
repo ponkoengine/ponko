@@ -85,7 +85,8 @@ ctx.scene3d.wind = ponko::render::Wind::new(vec2(13.0, 5.0)).with_gusts(0.9); //
 # }
 ```
 
-Rain and snow of a level fall with the same wind.
+Rain and snow of a level fall with the same wind. Rain makes grass and terrain
+darker, and snow buries the grass until only the tips look out.
 
 ## Who bends it
 
