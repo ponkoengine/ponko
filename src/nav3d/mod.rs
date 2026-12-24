@@ -317,6 +317,12 @@ impl std::fmt::Display for NavBakeError {
 }
 impl std::error::Error for NavBakeError {}
 
+impl From<NavBakeError> for crate::error::Error {
+    fn from(e: NavBakeError) -> Self {
+        Self::new(crate::error::ErrorKind::Invalid, e.to_string())
+    }
+}
+
 /// Why [`NavMesh::find_path`](NavMesh3D::find_path) has no path.
 /// ```
 /// use ponko::nav::NavPathError;
