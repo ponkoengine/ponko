@@ -2,8 +2,8 @@
 
 > **Maturity: [experimental](maturity.md).** Game: `ember_hop` (F8). Tests:
 > `tests/problem_reports.rs`. Platforms: macOS, headless and drawn without a
-> window (one run by hand). Graphics: Metal. Missing: runs in a browser and on
-> the other systems.
+> window, and Chromium (runs by hand). Graphics: Metal, WebGL2. Missing: runs on
+> Windows and Linux, and in other browsers.
 
 Most problems aren't crashes: "I fell through the floor", "the shop is
 empty". With problem reports a tester presses a key at that moment, writes a
