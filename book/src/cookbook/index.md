@@ -94,3 +94,12 @@ A recipe is a system or two and the components they use. Add the system with `.s
 - [Save and load the game](sound-and-saves.md#save-and-load-the-game)
 - [Keep settings and a best score](sound-and-saves.md#keep-settings-and-a-best-score)
 - [Save and quit](sound-and-saves.md#save-and-quit)
+
+## [Bigger systems](systems.md)
+
+- [A bag with slots](systems.md#a-bag-with-slots)
+- [The bag on the screen](systems.md#the-bag-on-the-screen)
+- [Loot that doesn't fit](systems.md#loot-that-doesnt-fit)
+- [Flags for the whole game](systems.md#flags-for-the-whole-game)
+- [A quest log](systems.md#a-quest-log)
+- [All together](systems.md#all-together)
