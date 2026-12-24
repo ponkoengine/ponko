@@ -113,9 +113,8 @@ it. It comes with
 `pt-BR` takes the words of `pt`, and so on; traditional Chinese (`zh-TW`,
 `zh-Hant`) has none yet. So a game whose [project file](project.md) says
 `"languages": ["en", "de"]` has a German page as soon as the player picks
-German. The names of keys and
-buttons, the on-screen keyboard and the built-in words of windows and colour
-pickers come from the same tables,
+German. The names of keys, mouse buttons and sticks, the on-screen keyboard and
+the built-in words of windows and colour pickers come from the same tables,
 [`assets/ponko/lang`](https://github.com/ponkoengine/ponko/tree/main/assets/ponko/lang).
 Letters the font lacks need [a font for that
 language](localization.md), as for the game's own text.
@@ -125,7 +124,6 @@ changes a single word, or adds a language, with these keys. For each word the
 engine takes the game's table in the player's language, then its own in that
 language, then the game's first language, then English. In a debug build the
 log says once which keys are missing for a language that neither has.
-
 
 | Key | In English |
 |---|---|
