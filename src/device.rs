@@ -2,10 +2,10 @@
 //! `PONKO_DEVICE=steam-deck` starts any game with its screen and its input,
 //! and says what a player there would stumble over.
 //!
-//! **Maturity: experimental**, guide chapter "Ready for the Steam Deck and phones".
-//! Game: none. Tests: `tests/device.rs`. Platforms: Linux, macOS and Windows, headless (the
-//! workspace tests in the list of checks). Graphics: not involved.
-//! Missing: a game that was checked with it and then by Valve.
+//! **Maturity: experimental**, from the guide chapter `devices.md`. Game: none. Tests:
+//! `tests/device.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the
+//! list of checks). Graphics: not involved. Missing: a game that was checked with it and then by
+//! Valve.
 
 use std::collections::HashSet;
 

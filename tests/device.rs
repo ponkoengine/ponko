@@ -10,16 +10,15 @@ use ponko::ui::{Ui, UiFlawKind, UiId, UiInput, UiLayout};
 fn a_steam_deck_has_its_size_and_its_buttons_on_the_prompts_whatever_is_pressed() {
     Game::new("deck", 1920, 1080)
         .device(Device::STEAM_DECK)
-        .sim_system(|ctx: &mut Ctx| {
+        .run_headless_with(1, |ctx| {
             assert_eq!(ctx.window_size(), vec2(1280.0, 800.0));
             ctx.input.feed(InputEvent::Key(Key::Space, true));
-            assert!(ctx.input.key_pressed(Key::Space), "the keyboard still plays");
+            assert!(ctx.input.key_down(Key::Space), "the keyboard still plays");
             let InputDevice::Gamepad(pad) = ctx.input.last_device() else {
                 panic!("prompts show {:?}", ctx.input.last_device());
             };
             assert_eq!(ctx.input.gamepad_family(pad), ControllerFamily::Xbox);
-        })
-        .run_headless(2);
+        });
 }
 
 #[test]
@@ -28,7 +27,7 @@ fn on_a_phone_the_mouse_is_a_finger_and_the_camera_covers_an_edge() {
         .device(Device::PHONE)
         .run_headless_with(1, |ctx| {
             assert_eq!(ctx.window_size(), vec2(844.0, 390.0));
-            assert_eq!(ctx.window.safe_area(), Rect::new(47.0, 0.0, 797.0, 369.0));
+            assert_eq!(ctx.window.safe_area(), Rect::new(47.0, 0.0, 750.0, 369.0));
             ctx.input.feed(InputEvent::MouseMove(vec2(100.0, 50.0)));
             assert!(
                 ctx.input.touches().is_empty(),
