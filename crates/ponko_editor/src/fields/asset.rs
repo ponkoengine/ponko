@@ -41,7 +41,8 @@ fn kind(field: &Field) -> Option<AssetKind> {
             "shader" => AssetKind::Shader,
             "prefab" => AssetKind::Prefab,
             "material" => AssetKind::Material,
-            "text" | "look" => AssetKind::Text,
+            "look" => AssetKind::Look,
+            "text" => AssetKind::Text,
             _ => AssetKind::Other,
         });
     }
@@ -61,9 +62,6 @@ fn kind(field: &Field) -> Option<AssetKind> {
         None
     }
 }
-
-/// The looks that come with the engine, beside those in files.
-const LOOKS: [&str; 4] = ["look:noon", "look:evening", "look:night", "look:overcast"];
 
 /// Whether it comes with the engine instead of being a file.
 fn is_built_in(name: &str) -> bool {
@@ -142,11 +140,8 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let own_empty = value.as_str().unwrap_or("").is_empty();
     let may_be_empty = optional(field.schema).is_some() || field.base.is_some_and(|b| b == "") || own_empty;
     let mut list = names(field.env.project, kind);
-    if [field.schema, optional(field.schema).unwrap_or(field.schema)]
-        .iter()
-        .any(|s| s["x-ponko-asset"] == "look")
-    {
-        list.splice(0..0, LOOKS.map(String::from));
+    if kind == AssetKind::Look {
+        list.splice(0..0, ponko::look::LevelLook::ready().map(str::to_string));
     }
     if may_be_empty {
         list.insert(0, String::new());

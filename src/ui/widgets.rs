@@ -471,7 +471,6 @@ impl Ui {
                 | UiWidget::Tab
                 | UiWidget::Radio
                 | UiWidget::NumberField
-                | UiWidget::List
                 | UiWidget::MenuItem
                 | UiWidget::Splitter
                 | UiWidget::KeyBinding
@@ -480,6 +479,7 @@ impl Ui {
                 | UiWidget::ColorSlider
         ) || self.drags_or_drops(n)
             || self.chart_takes_focus(n)
+            || (n.widget == UiWidget::List && !self.rows_act(n.id))
             || (n.widget == UiWidget::Scroll && self.scroll_takes_focus(n))
     }
 
@@ -1803,7 +1803,8 @@ impl Ui {
                 let (Some(list), Some(item)) = (self.owner(id), self.list_item(id)) else {
                     return;
                 };
-                if !self.interactive(list) {
+                // What is in the row acts, not the row.
+                if !self.interactive(list) || self.rows_act(list) {
                     return;
                 }
                 if self.can_focus(list) {
@@ -2048,6 +2049,7 @@ impl Ui {
     /// the tooltip follows the pointer and the focus, lists say they show
     /// other items.
     pub(super) fn frame_widgets(&mut self) {
+        self.note_event_rows();
         // Windows and pickers take the clicks and changes of their parts.
         self.frame_windows();
         self.frame_pickers();
@@ -2248,6 +2250,7 @@ impl Ui {
     /// (and one more), each showing the item scrolled to its place. True
     /// if a row moved or changed size, so layout runs again.
     pub(super) fn sync_lists(&mut self) -> bool {
+        self.note_event_rows();
         let mut lists = std::mem::take(&mut self.widgets.scratch);
         lists.clear();
         lists.extend(
@@ -2259,7 +2262,7 @@ impl Ui {
         );
         let mut moved = false;
         for &list in &lists {
-            moved |= self.sync_list(list);
+            moved |= self.sync_list(list) | self.show_rows(list);
         }
         self.widgets.scratch = lists;
         moved
@@ -2283,7 +2286,7 @@ impl Ui {
         s.size.height.is_auto() && !(s.flex_grow > 0.0 && in_column())
     }
 
-    fn sync_list(&mut self, list: UiId) -> bool {
+    pub(super) fn sync_list(&mut self, list: UiId) -> bool {
         let scale = self.scale;
         let Some(n) = self.node(list) else { return false };
         let (view, scroll, max_scroll) = (n.rect.size() / scale, n.scroll.y, n.max_scroll.y);
@@ -2340,18 +2343,26 @@ impl Ui {
             self.with_extra(list, |e| e.parts.push(row));
         }
         let Some(e) = self.extra_mut(list) else { return false };
-        let rows = std::mem::take(&mut e.parts);
+        let mut rows = std::mem::take(&mut e.parts);
         let items = std::mem::take(&mut e.items);
         let mut moved = false;
+        // The item at a row: the one of first..first + want that falls on
+        // this slot.
+        let item_at = |slot: usize| first + (slot + want - first % want) % want;
+        let seen = want.min(rows.len());
+        if self.follow_keys(list, &mut rows[..], |slot| {
+            if slot < seen { item_at(slot) } else { usize::MAX }
+        }) {
+            self.order_children(list, &rows);
+            moved = true;
+        }
         for (slot, &row) in rows.iter().enumerate() {
             if slot >= want {
                 moved |= self.refit_node(row, |s| s.display = Display::None);
                 self.with_extra(row, |e| e.index = usize::MAX);
                 continue;
             }
-            // The item at this row: the one of first..first + want that
-            // falls on this slot.
-            let item = first + (slot + want - first % want) % want;
+            let item = item_at(slot);
             // `want` is whole rows, so the item is in the slot's column; it
             // moves down (or up) from the slot's row to its own.
             let row_of_slot = (slot / columns).min(natural);

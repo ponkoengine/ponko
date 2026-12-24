@@ -16,6 +16,7 @@ use super::select::Select;
 use super::{Tool, ToolDef, View, handles, motion, pick, typed};
 use crate::document::Id;
 use crate::editor::Editor;
+use crate::sizes::{self, Size};
 use crate::{entities, icons, overlay, places};
 
 macro_rules! tool {
@@ -223,6 +224,24 @@ impl Transform {
         Some(Grip::Thing)
     }
 
+    /// How large what is scaled is along the axes of the handles.
+    fn size(&self, view: &View, frame: Option<&Frame>) -> Option<Vec3> {
+        if let [(only, _)] = self.held.starts.as_slice()
+            && let Some(size) = Size::of(view.stage, *only)
+        {
+            return Some(size.own);
+        }
+        if let Some(frame) = frame {
+            return Some((frame.max - frame.min).extend(0.0));
+        }
+        // Each by itself: there is no one size.
+        if view.options.own_points || view.options.own_axes {
+            return None;
+        }
+        let ids: Vec<Id> = self.held.starts.iter().map(|(id, _)| *id).collect();
+        sizes::of_all(view.stage, &ids).map(|(size, _)| size)
+    }
+
     fn begin(&mut self, view: &View, grip: Grip, at: Vec2, copied: Option<Vec<Id>>) {
         let solid = view.is_solid();
         let mode = match grip {
@@ -250,6 +269,7 @@ impl Transform {
             each: view.options.own_points && self.held.starts.len() > 1,
             axes,
             solid,
+            size: (mode == Mode::Scale).then(|| self.size(view, frame.as_ref())).flatten(),
             view: if solid { view.camera.forward() } else { Vec3::NEG_Z },
             length: view.length_at(pivot),
             frame,

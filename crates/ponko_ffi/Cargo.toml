@@ -30,9 +30,6 @@ window = ["ponko/window"]
 audio = ["ponko/audio"]
 # The runtime inspector overlay (backquote key); see ponko_game_inspector.
 inspector = ["ponko/inspector"]
-# Edit mode: with PONKO_EDITOR set, the game opens as the editor (see the
-# guide's "The editor" chapter). Off by default: never in a shipped game.
-editor = ["inspector", "ponko/editor"]
 # Gamepads (ponko_ctx_gamepad_*). Off: no pads are ever connected.
 gamepad = ["ponko/gamepad"]
 # Screen readers read and operate the retained UI of the game's window

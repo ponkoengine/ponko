@@ -332,30 +332,33 @@ the character leaves the ground, that speed is added to `velocity`, so a jump
 off a platform keeps it, until your code sets `velocity.x` and `z` again. The
 character doesn't turn with a disc: which way it faces is yours.
 
-To **crouch**, make `height` smaller. Before the character stands up again,
-ask whether there is room: `fits` says so for its feet at a place, looking
-through the character itself.
+To **crouch**, make `height` smaller, and larger again to stand up. Under a low
+ceiling the character stays as it is and stands up by itself where there is room;
+until then `cramped` is true, for the animation:
 
 ```rust
 # use ponko::prelude::*;
-use ponko::d3::{Character, Transform};
+use ponko::d3::Character;
 
 fn crouch(ctx: &mut Ctx) {
     let down = ctx.input.key_down(Key::KeyC);
-    let Ctx { world, physics3d, .. } = ctx;
-    world.query::<(Entity, &Transform, &mut Character)>().for_each(|(e, t, hero)| {
-        let height = if down { 1.0 } else { 1.8 };
-        let next = Character { height, ..*hero };
-        if height <= hero.height || next.fits(physics3d, e, t.position) {
-            *hero = next;
-        }
+    ctx.world.query::<&mut Character>().for_each(|hero| {
+        hero.height = if down { 1.0 } else { 1.8 };
+        let crouches = down || hero.cramped;
+        let speed = if crouches { 1.5 } else { 4.0 };
+        hero.velocity.x = speed;
     });
 }
 ```
 
-`fits` answers for a teleport and for a place to spawn at as well (`None`
-instead of the entity). `hero.collider()` is the collider that covers what the
-character does, for a dead body or a hit test. Both are Rust-only; in C++ ask
+`hero.fits(&ctx.physics3d, entity, feet)` says whether there is room for a
+character somewhere, before you put it there. If it is inside something solid all
+the same, `stuck` is true, and your game can take it to a place where it fits.
+A hollow mesh has no inside: a character under a mesh floor falls.
+
+Use `fits` for a teleport and for a place to spawn at (`None` instead of the
+entity). `hero.collider()` is the collider that covers what the
+character does, for a dead body or a hit test. `fits` and `collider` are Rust-only; in C++ ask
 `ctx.overlap_capsule3d` with the character's `height` and `radius` around the
 middle of it.
 
@@ -377,7 +380,7 @@ system:
 
 ## Vehicles
 
-`d3::Vehicle` turns a dynamic body into a car (or a truck, a buggy, anything
+`d3::Vehicle` turns a body into a car (or a truck, a buggy, anything
 on up to 8 wheels) with **raycast wheels**, the classic wheel-collider
 model: each physics step, every wheel casts a ray down from its mount,
 pushes the chassis up with a spring and a damper, spins by the torques you
@@ -489,6 +492,12 @@ so a braked car stays put on a slope its tyres can hold. Parked on still
 ground, a car falls asleep like any body. It wakes when a wheel's motor
 torque, brake torque or steering changes, and when the ground under a wheel
 moves or goes away.
+
+**Another player's car** is a kinematic body that you put where the network says.
+Give it the same `d3::Vehicle` and set only `steer_angle`: its wheels stand on the
+ground under it, roll as fast as it goes and steer, and push nothing. Take the
+component off a car, or set `wheel_count` to 0, and it falls and slides like any
+other body.
 
 The wheels are rays, so a car can't tunnel through the ground however
 fast it goes (a test drives one over a heightfield at 30 m/s), and they

@@ -294,6 +294,7 @@ pub mod math;
 #[cfg(feature = "3d")]
 mod mip_limit;
 pub mod mods;
+pub mod pointer;
 
 mod import;
 #[cfg(feature = "inspector")]

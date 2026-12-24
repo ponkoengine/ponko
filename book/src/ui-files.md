@@ -96,6 +96,9 @@ button, and say so at the top of the file:
 { "kind": "button", "name": "continue", "text": "Continue", "style": "primary", "closes_screen": true }
 ```
 
+If that button is hidden, as "Continue" on a title screen without a save is,
+the menu opens on the first one that isn't.
+
 This is the pause menu of the example:
 
 ```json
@@ -119,7 +122,8 @@ names and values of its own.
 A value fills a text, also with [the number forms of the string
 tables](localization.md) (`{seconds:1}`), or stands alone for a whole key:
 `"value": "{health}"`, `"shown": "{is_poor}"`, `"enabled": "{can_buy}"`,
-`"texture": "{portrait}"`, `"accent": "{team_color}"`. There are no sums and no
+`"texture": "{portrait}"`, `"accent": "{team_color}"`. A colour can also be set
+as a word of the theme, and a picture as the name of its file. There are no sums and no
 conditions in a file. That is code's job.
 
 A slider or a toggle that the player moves keeps where it was put. Ask for its
@@ -164,6 +168,84 @@ A [panel in the world](ui.md#ui-on-surfaces-in-the-world) opens files too: its
 {{#include ../../examples/cpp/guide.cpp:ui_files}}
 ```
 
+## Parts
+
+What stands in more than one place, a card, a button with an icon, a row of the
+options page, is a file of its own. Any UI file can be a part of another, and
+any part can be opened alone, to look at it.
+
+```json
+{ "kind": "part", "file": "ui/item_card.json", "name": "potion",
+  "set": { "title": "Potion", "price": 30 },
+  "change": { "icon": { "layout": { "width": 48 } } } }
+```
+
+`set` gives the part's values: words and numbers, or a value of the screen,
+`"price": "{best_price}"`. `change` puts something over its nodes, by their
+names. Only what is different stands there, so a better card is better
+everywhere at once. `null` takes a key away. `layout` and `shown` are those of
+the whole part.
+
+Names nest. The button `buy` with the action `buy` is `potion/buy` from outside,
+for `action` and for `find_in`, and the value `price` is `potion/price`. A part
+without a name shares its actions and the values that `set` doesn't give with
+the screen around it: a purse that shows `{coins}` everywhere.
+
+A frame leaves a `slot`, and what is in the `children` of the part goes there:
+
+```json
+{ "kind": "panel", "children": [
+  { "kind": "title", "text": "{title}" },
+  { "kind": "slot" },
+  { "kind": "button", "text": "Close", "closes_screen": true }
+] }
+```
+```json
+{ "kind": "part", "file": "ui/frame.json", "set": { "title": "Bag" }, "children": [
+  { "kind": "label", "text": "{gold} gold" }
+] }
+```
+
+A part that isn't there is a box with its name while you work on the game, and
+nothing in a release build.
+
+## Lists
+
+A shop, a bag, a list of saves: name the file that draws one row, and give the
+rows from code. This is the list of the example `ui_shop`:
+
+```json
+{ "kind": "list", "name": "goods", "row": "./shop_card.json", "columns": 3,
+  "empty": "Sold out. Come back tomorrow!", "layout": { "height": "fill" } }
+```
+
+```rust
+{{#include ../../examples/ui_shop.rs:shop}}
+```
+
+`fill` calls your function for every item, and `row.set` is the row's
+`ctx.ui.set`. Call it when the items change, or every frame if that is easier:
+with the same items nothing is done. Only the rows on screen are nodes, ten
+thousand items or ten. A row is as high as the `height` of its file, or
+`row_height`.
+
+`action_row` tells which row the player pressed something in. Its action is
+`list/action`.
+
+If the items change their order, tell which is which with `row.key(item.id)`.
+Then the focus stays on its item when the list is sorted. The arrows and the
+D-pad go from row to row and scroll. In rows with nothing to press the list
+itself has the focus, and `ctx.ui.selected(list)` is the row that was chosen.
+
+In C++:
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:ui_fill}}
+```
+
+What a player changes in a row, a toggle or a text, is part of the item: read it
+when its action comes, keep it, and give it back with `row.set`.
+
 ## When something is wrong
 
 A mistake never closes the game or the screen. What is right is shown, and the
@@ -199,10 +281,13 @@ again by `name`, those without one by their place.
 | `radio_group` with `radio`, `tabs` with `tab` | One of several. The text of a `tab` is its name. |
 | `scroll`, `list` | A box that scrolls; rows that do, of which only those seen are nodes. |
 | `progress`, `spinner`, `chart`, `table` | A bar, a sign that something loads, numbers drawn, numbers in columns. |
+| `part`, `slot` | [Another file](#parts), and the place in it for what it is given. |
 | `split`, `window` | Two parts with a line to drag between them; a window to move and resize. |
 
 The first node, `root`, is a `panel` in the middle of the window, or a `row`,
-`column` or `grid` that fills it and lets the game show through. What fills the
+`column` or `grid` that fills it and lets the game show through. A file that is
+used as a part can start with any other kind, such as a `button`; opened alone,
+it stands in a panel. What fills the
 window keeps clear of a phone's notch; `"safe_area": false` at the top of the
 file turns that off.
 
@@ -235,7 +320,7 @@ word or a name, the menu follows when the theme changes.
 | `background`, `hover`, `pressed`, `disabled` | The box, and the box in each state. |
 | `border`, `border_width`, `radius` | Its edge, and how round its corners are: one number, or four clockwise from the top left. |
 | `accent` | What a slider, a bar or a toggle fills, and the ring of the focus. |
-| `texture`, `slice` | A picture as the background, and how many pixels of its edge keep their size when it is stretched. |
+| `texture`, `slice`, `tiled` | A picture as the background, how many pixels of its edge keep their size when it is stretched, and whether the rest repeats instead. |
 | `color`, `text_size`, `font`, `text_align`, `wrap`, `fit`, `italic`, `rich` | The text. `fit` makes one that is too long smaller, down to this size; `rich` reads [marks in it](ui.md#rich-text). |
 | `turn`, `clip`, `pointer_events` | Drawn turned, in degrees; what sticks out is cut off; `false` lets the pointer through. |
 | `tooltip`, `accessible_name`, `accessible_description`, `live` | What is said about it, to everyone and to a screen reader. |

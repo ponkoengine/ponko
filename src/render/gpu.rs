@@ -1290,49 +1290,6 @@ impl Renderer {
         Some((target.format(), bytes))
     }
 
-    /// A renderer drawing offscreen at `size` on this renderer's GPU (the
-    /// same device and queue, its own pipelines and resources): the
-    /// editor's model thumbnails (not on the web: see `thumb_studio`).
-    #[cfg(all(feature = "3d", feature = "editor", not(target_arch = "wasm32")))]
-    pub(crate) fn offscreen_twin(&self, size: (u32, u32)) -> Self {
-        let info = self.device.adapter_info();
-        let (msaa, msaa_counts) = offscreen_msaa(info.backend);
-        let capabilities = super::capabilities::of_device(&info, &self.device, (4, msaa));
-        let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            color_space: wgpu::SurfaceColorSpace::Auto,
-            width: size.0,
-            height: size.1,
-            present_mode: wgpu::PresentMode::Fifo,
-            desired_maximum_frame_latency: 2,
-            alpha_mode: wgpu::CompositeAlphaMode::Auto,
-            view_formats: Vec::new(),
-        };
-        let mut renderer = Self::from_device(
-            None,
-            (self.device.clone(), self.queue.clone()),
-            config,
-            capabilities,
-            &[],
-            #[cfg(feature = "3d")]
-            Render3DSettings {
-                msaa,
-                requested_msaa: 4,
-                msaa_counts,
-                tiled: info.backend == wgpu::Backend::Metal,
-            },
-        );
-        renderer.set_draw_hidden(true, true);
-        // One device, one lost-device callback: the first renderer's.
-        renderer.loss = self.loss.clone();
-        #[cfg(windows)]
-        {
-            renderer.dx12_shaders = self.dx12_shaders.clone();
-        }
-        renderer
-    }
-
     /// A renderer drawing every frame offscreen at `size` on a device the
     /// host opened, into a texture the host may sample: an embedded game's.
     #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]

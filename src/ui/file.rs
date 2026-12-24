@@ -64,6 +64,8 @@ kinds! {
     ColorButton "color_button" "A button that shows a colour and opens a picker.",
     Table "table" "Columns with headers; code fills the rows.",
     Chart "chart" "Lines or bars; code gives the numbers.",
+    Part "part" "Another UI file, put in here: a card, a button with an icon, a frame.",
+    Slot "slot" "In a file that is used as a part: where the `children` go that it is given. What is in it stands there without any.",
 }
 
 impl Kind {
@@ -81,13 +83,19 @@ impl Kind {
         use Kind::*;
         matches!(
             self,
-            Panel | Row | Column | Grid | Button | Scroll | Tabs | Tab | RadioGroup | Split | Window
+            Panel | Row | Column | Grid | Button | Scroll | Tabs | Tab | RadioGroup | Split | Window | Part | Slot
         )
     }
 
-    /// Whether it can be what a file starts with.
-    pub(super) fn can_be_root(self) -> bool {
+    /// Whether it can be a whole screen. Another kind stands in a box then,
+    /// when its file isn't used as a part.
+    pub(super) fn can_be_screen(self) -> bool {
         matches!(self, Kind::Panel | Kind::Row | Kind::Column | Kind::Grid)
+    }
+
+    /// Whether the player does something with it.
+    pub(super) fn acts(self) -> bool {
+        acts(self) && self != Kind::Split
     }
 
     fn has_value(self) -> bool {
@@ -138,6 +146,10 @@ pub(super) enum Takes {
     Layout,
     Children,
     KindName,
+    /// What a part's values are.
+    Set,
+    /// What is different in a part, by the names of its nodes.
+    Changes,
     /// The colours that a theme names.
     Colors,
     /// The styles of a theme.
@@ -153,14 +165,19 @@ pub(super) struct Key {
     pub help: &'static str,
 }
 
-fn all(_: Kind) -> bool {
-    true
+/// Every kind of node there is once parts are in place.
+fn all(k: Kind) -> bool {
+    !matches!(k, Kind::Part | Kind::Slot)
+}
+/// Those that have a place of their own.
+fn placed(k: Kind) -> bool {
+    k != Kind::Slot
 }
 fn drawn(k: Kind) -> bool {
-    !matches!(k, Kind::Tab)
+    all(k) && k != Kind::Tab
 }
 fn boxed(k: Kind) -> bool {
-    !matches!(k, Kind::Row | Kind::Column | Kind::Grid | Kind::Tab)
+    drawn(k) && !matches!(k, Kind::Row | Kind::Column | Kind::Grid)
 }
 fn texts(k: Kind) -> bool {
     k.has_text() || matches!(k, Kind::Dropdown | Kind::NumberField | Kind::KeyBinding | Kind::List)
@@ -216,8 +233,13 @@ const ALIGNS: &[&str] = &["start", "center", "end", "stretch"];
 pub(super) const NODE_KEYS: &[Key] = {
     use Takes::*;
     keys! {
-        "kind" KindName, false, all, "What it is.";
-        "name" Text, false, all, "What code calls it. One of a kind in the file.";
+        "kind" KindName, false, |_| true, "What it is.";
+        "name" Text, false, placed, "What code calls it. One of a kind in the file.";
+        "file" File("ui"), false, |k| k == Kind::Part, "The UI file it is.";
+        "set" Set, false, |k| k == Kind::Part,
+            "What the values of that file are: `{ \"price\": 30 }`, or a value of this file, `{ \"price\": \"{best_price}\" }`.";
+        "change" Changes, false, |k| k == Kind::Part,
+            "What is different here, by the names of the nodes in that file: `{ \"icon\": { \"layout\": { \"width\": 48 } } }`.";
         "text" Text, false, Kind::has_text,
             "What it says. `{coins}` is a value of the game, `{seconds:1}` a number with one decimal; `{{` is a brace.";
         "text_key" Text, false, Kind::has_text, "Its text by its name in the string tables, instead of `text`.";
@@ -225,7 +247,7 @@ pub(super) const NODE_KEYS: &[Key] = {
             "The look it has, by its name in the theme file. `primary` is the one button a screen is about, and is always there.";
         "action" Text, false, acts, "The word code asks for when the player used it.";
         "closes_screen" Flag, false, |k| k == Kind::Button, "Pressing it closes the screen, as Escape does.";
-        "shown" Flag, true, all, "Whether it is there. One that isn't takes no room.";
+        "shown" Flag, true, placed, "Whether it is there. One that isn't takes no room.";
         "enabled" Flag, true, acts, "Whether it can be used.";
         "value" Value, true, Kind::has_value,
             "What it stands at: 0 to 1 for a slider, a bar and a split's first share, `true` for a ticked box, the number of a number field, a colour.";
@@ -236,6 +258,9 @@ pub(super) const NODE_KEYS: &[Key] = {
         "item_keys" Texts, false, |k| matches!(k, Kind::Dropdown | Kind::List),
             "The same by their names in the string tables.";
         "selected" Count, true, Kind::chooses, "Which one is chosen, the first being 0.";
+        "row" File("ui"), false, |k| k == Kind::List, "The UI file that draws a row. Code says what each shows.";
+        "empty" Text, false, |k| k == Kind::List, "What a list that code fills says when it has no rows.";
+        "empty_key" Text, false, |k| k == Kind::List, "The same by its name in the string tables.";
         "columns" Count, false, |k| k == Kind::List, "How many are side by side in a row.";
         "row_height" Positive, false, |k| matches!(k, Kind::List | Kind::Table), "How high a row is.";
         "headers" Texts, false, |k| k == Kind::Table, "The names over the columns.";
@@ -246,7 +271,8 @@ pub(super) const NODE_KEYS: &[Key] = {
         "texture" File("image"), true, boxed, "The picture it shows, or that is its background.";
         "slice" Positive, false, boxed,
             "How many pixels of the picture's edge keep their size when it is stretched.";
-        "layout" Layout, false, all, "Where it is and how large, and how its children are laid out.";
+        "tiled" Flag, false, boxed, "The picture, or what is between its edges, repeats instead of being stretched.";
+        "layout" Layout, false, placed, "Where it is and how large, and how its children are laid out.";
         "color" Color, true, |k| texts(k) || k == Kind::Image || k == Kind::Spinner,
             "The colour of its text or of what tints its picture.";
         "text_size" Positive, false, texts, "How high a line of its text is.";
@@ -267,7 +293,7 @@ pub(super) const NODE_KEYS: &[Key] = {
         "radius" Corners, false, boxed, "How round its corners are: one number, or four clockwise from the top left.";
         "turn" Number, false, |k| matches!(k, Kind::Label | Kind::Title | Kind::Image | Kind::Panel | Kind::Button),
             "How far it is drawn turned, in degrees clockwise.";
-        "clip" Flag, false, Kind::holds, "Whether what sticks out of it is cut off.";
+        "clip" Flag, false, |k| all(k) && k.holds(), "Whether what sticks out of it is cut off.";
         "pointer_events" Flag, false, all, "Whether it stops the pointer. Without, what is behind it is pressed.";
         "draggable" Flag, false, drawn, "Whether the player can drag it onto something.";
         "drop_target" Flag, false, drawn, "Whether something can be dropped on it.";
@@ -288,27 +314,27 @@ pub(super) const NODE_KEYS: &[Key] = {
 pub(super) const LAYOUT_KEYS: &[Key] = {
     use Takes::*;
     keys! {
-        "pin" Word(PINS), false, all,
+        "pin" Word(PINS), false, placed,
             "Takes it out of the row or column and puts it at this place of its parent; `fill` covers the parent.";
-        "offset" Pair, false, all, "How far from where it is pinned, right and down.";
-        "width" Length, false, all, "A number, `\"50%\"` of the parent, `fill` for what is left, `auto` for its content's.";
-        "height" Length, false, all, "The same, down.";
-        "min_width" Positive, false, all, "It is never narrower.";
-        "max_width" Positive, false, all, "It is never wider.";
-        "min_height" Positive, false, all, "It is never lower.";
-        "max_height" Positive, false, all, "It is never higher.";
-        "aspect" Positive, false, all, "Its width for each unit of its height: 1.78 for 16 by 9.";
-        "grow" Positive, false, all, "Its share of the room its siblings leave.";
-        "align_self" Word(ALIGNS), false, all, "Where it is across its parent's flow, whatever `align` says there.";
-        "span" Span, false, all, "In a grid: how many columns it covers, or `[columns, rows]`.";
-        "margin" Sides, false, all, "Room outside its edge.";
+        "offset" Pair, false, placed, "How far from where it is pinned, right and down.";
+        "width" Length, false, placed, "A number, `\"50%\"` of the parent, `fill` for what is left, `auto` for its content's.";
+        "height" Length, false, placed, "The same, down.";
+        "min_width" Positive, false, placed, "It is never narrower.";
+        "max_width" Positive, false, placed, "It is never wider.";
+        "min_height" Positive, false, placed, "It is never lower.";
+        "max_height" Positive, false, placed, "It is never higher.";
+        "aspect" Positive, false, placed, "Its width for each unit of its height: 1.78 for 16 by 9.";
+        "grow" Positive, false, placed, "Its share of the room its siblings leave.";
+        "align_self" Word(ALIGNS), false, placed, "Where it is across its parent's flow, whatever `align` says there.";
+        "span" Span, false, placed, "In a grid: how many columns it covers, or `[columns, rows]`.";
+        "margin" Sides, false, placed, "Room outside its edge.";
         "flow" Word(&["column", "row", "grid"]), false, Kind::holds, "How its children follow each other.";
         "columns" Columns, false, Kind::holds,
             "In a grid: how many, or the shares of their widths, `[2, 1]`.";
         "row_height" Positive, false, Kind::holds, "In a grid: how high every row is.";
         "wrap" Flag, false, Kind::holds, "Whether a full row goes on in the next one.";
         "gap" OneOrTwo, false, Kind::holds, "Room between its children, or `[across, down]`.";
-        "padding" Sides, false, all,
+        "padding" Sides, false, placed,
             "Room between its edge and what is in it: one number, `[across, down]` or `[left, top, right, bottom]`.";
         "align" Word(ALIGNS), false, Kind::holds, "Where its children are across the flow.";
         "spread" Word(&["start", "center", "end", "between"]), false, Kind::holds,
@@ -417,6 +443,16 @@ impl Takes {
             Takes::Layout => (value.is_object(), "an object, { \"width\": 300 }"),
             Takes::Children => (value.is_array(), "a list of nodes"),
             Takes::KindName => (value.is_string(), "a word"),
+            Takes::Set => (
+                value
+                    .as_object()
+                    .is_some_and(|o| o.values().all(|v| v.is_string() || v.is_number() || v.is_boolean())),
+                "an object of texts, numbers, true and false, { \"price\": 30 }",
+            ),
+            Takes::Changes => (
+                value.as_object().is_some_and(|o| o.values().all(Value::is_object)),
+                "an object of nodes, { \"icon\": { \"color\": \"accent\" } }",
+            ),
             Takes::Colors => (value.is_object(), "an object, { \"danger\": \"#c0392b\" }"),
             Takes::Styles => (
                 value.is_object(),
@@ -450,6 +486,7 @@ impl Takes {
             Takes::Layout => ValueSchema::strict_object(fields_of(LAYOUT_KEYS, all)),
             // A node of any of the kinds: the schema of the file has them.
             Takes::Children => ValueSchema::array(ValueSchema::Opaque),
+            Takes::Set | Takes::Changes => ValueSchema::map(ValueSchema::Opaque),
             Takes::Colors => ValueSchema::map(Takes::Color.schema()),
             Takes::Styles => ValueSchema::map(ValueSchema::Opaque),
         }
@@ -717,11 +754,30 @@ pub(super) struct FileNode {
     pub keys: Map<String, Value>,
     pub layout: Map<String, Value>,
     pub children: Vec<FileNode>,
-    /// How messages call it.
+    /// How messages call it, and its line.
     pub place: String,
+    pub line: usize,
+    /// In a part, for a text of the string tables, whose values have the
+    /// part's names: what the screen's names of them start with, and what
+    /// the part was given instead.
+    pub prefix: String,
+    pub args: Vec<(String, String)>,
 }
 
 impl FileNode {
+    pub fn new(kind: Kind, place: String) -> Self {
+        Self {
+            kind,
+            keys: Map::new(),
+            layout: Map::new(),
+            children: Vec::new(),
+            place,
+            line: 1,
+            prefix: String::new(),
+            args: Vec::new(),
+        }
+    }
+
     pub fn text(&self, key: &str) -> Option<&str> {
         self.keys.get(key)?.as_str()
     }
@@ -743,6 +799,21 @@ impl FileNode {
     /// The values of the game it shows.
     pub fn values(&self, f: &mut dyn FnMut(&str)) {
         let mut names = Vec::new();
+        // What a part is given can be values of this file.
+        let object = |key: &str| self.keys.get(key).and_then(Value::as_object);
+        let changes = object("change")
+            .into_iter()
+            .flat_map(|c| c.values().filter_map(Value::as_object));
+        for (key, value) in object("set").into_iter().chain(changes).flatten() {
+            if let (true, Value::String(text)) = (key != "name", value) {
+                crate::locale::placeholders(text, &mut names);
+                names.drain(..).for_each(&mut *f);
+            }
+        }
+        for (_, source) in &self.args {
+            crate::locale::placeholders(source, &mut names);
+            names.drain(..).for_each(&mut *f);
+        }
         for (key, value) in &self.keys {
             let Value::String(text) = value else { continue };
             if key == "text" {
@@ -764,6 +835,12 @@ pub(super) struct ReadFile {
     pub focus: Option<String>,
     pub safe_area: Option<bool>,
     pub problems: Vec<String>,
+    /// The line of `focus`, while the node is still looked for.
+    focus_line: usize,
+    /// The values that `set` gives its parts.
+    pub given: Vec<(String, Value)>,
+    /// The files of its parts and of theirs.
+    pub uses: Vec<String>,
 }
 
 impl ReadFile {
@@ -774,6 +851,7 @@ impl ReadFile {
             text,
             problems: Vec::new(),
             names: Vec::new(),
+            slots: Vec::new(),
         };
         let root = json.get("root");
         let mut focus = None;
@@ -803,32 +881,14 @@ impl ReadFile {
             check.say(0, "", format!("\"version\": {VERSION} is missing"));
         }
         let place = "root".to_string();
-        let empty = FileNode {
-            kind: Kind::Panel,
-            keys: Map::new(),
-            layout: Map::new(),
-            children: Vec::new(),
-            place: place.clone(),
-        };
+        let empty = FileNode::new(Kind::Panel, place.clone());
         let root = match (root, spot.member("root")) {
             (Some(root @ Value::Object(_)), Some(m)) => {
-                let mut node = check.node(root, &m.value, place, 0).unwrap_or(empty);
-                if !node.kind.can_be_root() {
-                    let what = format!(
-                        "a screen can't be a \"{}\"; put it in a \"panel\", or a \"column\" that fills the window",
-                        node.kind.name()
-                    );
+                let node = check.node(root, &m.value, place, 0).unwrap_or(empty);
+                if matches!(node.kind, Kind::Tab | Kind::Radio | Kind::Slot) {
+                    let what = format!("a file can't start with a \"{}\"", node.kind.name());
                     check.say(m.start, "root", what);
-                    let mut outer = FileNode {
-                        kind: Kind::Column,
-                        children: Vec::new(),
-                        ..node.clone()
-                    };
-                    outer.keys.clear();
-                    outer.layout.clear();
-                    node.place = "root > child 1".into();
-                    outer.children.push(node);
-                    outer
+                    FileNode::new(Kind::Panel, "root".into())
                 } else {
                     node
                 }
@@ -842,20 +902,40 @@ impl ReadFile {
                 empty
             }
         };
-        if let Some((at, name)) = &focus
-            && !check.names.contains(name)
-        {
-            let names: Vec<&str> = check.names.iter().map(String::as_str).collect();
-            let hint = near(name, &names);
-            check.say(*at, "", format!("\"focus\": no node is named \"{name}\"{hint}"));
-            focus = None;
+        if check.slots.len() > 1 {
+            let at = check.slots[1];
+            check.say(at, "", "a file has one \"slot\", this is another".into());
         }
-        Self {
+        let mut read = Self {
             root,
             theme,
+            focus_line: focus.as_ref().map_or(1, |f| file_text::line_of(text, f.0)),
             focus: focus.map(|f| f.1),
             safe_area,
             problems: check.problems,
+            given: Vec::new(),
+            uses: Vec::new(),
+        };
+        // One in a part is known once the part is in its place.
+        if !read.focus.as_ref().is_some_and(|name| name.contains('/')) {
+            read.find_focus();
+        }
+        read
+    }
+
+    /// Checks that the node with the focus is there.
+    pub fn find_focus(&mut self) {
+        let Some(name) = &self.focus else { return };
+        let mut names = Vec::new();
+        self.root.each(&mut |n| names.extend(n.text("name").map(String::from)));
+        if !names.contains(name) {
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            let hint = near(name, &names);
+            self.problems.push(format!(
+                "line {}: \"focus\": no node is named \"{name}\"{hint}",
+                self.focus_line
+            ));
+            self.focus = None;
         }
     }
 }
@@ -865,6 +945,8 @@ struct Check<'a> {
     problems: Vec<String>,
     /// The names of nodes so far.
     names: Vec<String>,
+    /// Where its slots are.
+    slots: Vec<usize>,
 }
 
 impl Check<'_> {
@@ -929,13 +1011,11 @@ impl Check<'_> {
             }
         };
         let unknown_kind = map.get("kind").and_then(Value::as_str) != Some(kind.name());
-        let mut node = FileNode {
-            kind,
-            keys: Map::new(),
-            layout: Map::new(),
-            children: Vec::new(),
-            place,
-        };
+        let mut node = FileNode::new(kind, place);
+        node.line = file_text::line_of(self.text, spot.span.start);
+        if kind == Kind::Slot {
+            self.slots.push(spot.span.start);
+        }
         for member in spot.members() {
             let (key, value) = (member.key.as_str(), &map[&member.key]);
             if key == "kind" || value.is_null() {
@@ -984,60 +1064,21 @@ impl Check<'_> {
             }
         }
         self.children(&mut node, spot);
+        if kind == Kind::Part && node.text("file").is_none() && !map.contains_key("file") {
+            let what = "a \"part\" says which: \"file\": \"ui/card.json\"".to_string();
+            self.say(spot.span.start, &node.place.clone(), what);
+        }
         Some(node)
     }
 
     /// Whether `key` may stand here with this value; says why not.
     fn right(&mut self, keys: &[Key], kind: Kind, key: &str, value: &Value, at: usize, place: &str) -> bool {
-        let layout = std::ptr::eq(keys, LAYOUT_KEYS);
-        let Some(known) = keys.iter().find(|k| k.name == key) else {
-            let names: Vec<&str> = keys.iter().filter(|k| (k.kinds)(kind)).map(|k| k.name).collect();
-            let hint = match near(key, &names) {
-                hint if !hint.is_empty() => hint,
-                // The most common slip: a layout word beside the layout.
-                _ if !layout && LAYOUT_KEYS.iter().any(|k| k.name == key) => {
-                    format!("; it belongs in \"layout\": {{ \"{key}\": .. }}")
-                }
-                _ if layout && NODE_KEYS.iter().any(|k| k.name == key) => {
-                    "; it belongs beside \"layout\", not in it".to_string()
-                }
-                _ => String::new(),
-            };
-            let who = if layout {
-                "a layout".to_string()
-            } else {
-                format!("a \"{}\"", kind.name())
-            };
-            self.say(at, place, format!("{who} has no key \"{key}\"{hint}"));
-            return false;
-        };
-        if !(known.kinds)(kind) {
-            let names: Vec<&str> = keys.iter().filter(|k| (k.kinds)(kind)).map(|k| k.name).collect();
-            self.say(
-                at,
-                place,
-                format!(
-                    "a \"{}\" has no key \"{key}\"; it has {}",
-                    kind.name(),
-                    names.join(", ")
-                ),
-            );
-            return false;
+        let wrong = fits(keys, kind, key, value).err();
+        let right = wrong.is_none();
+        if let Some(what) = wrong {
+            self.say(at, place, what);
         }
-        if known.bound && value.as_str().and_then(bound_name).is_some() {
-            return true;
-        }
-        let Some(expected) = known.takes.refuses(value) else {
-            return true;
-        };
-        let or = if known.bound {
-            ", or a value of the game, \"{name}\""
-        } else {
-            ""
-        };
-        let given = crop(&value.to_string());
-        self.say(at, place, format!("\"{key}\" is {given}, but takes {expected}{or}"));
-        false
+        right
     }
 
     /// What may be in what.
@@ -1075,6 +1116,52 @@ impl Check<'_> {
             node.keys.remove("text");
         }
     }
+}
+
+/// Whether a node of this kind can have `key` with this value, among `keys`:
+/// [`NODE_KEYS`] or [`LAYOUT_KEYS`]. Says why not.
+pub(super) fn fits(keys: &[Key], kind: Kind, key: &str, value: &Value) -> Result<(), String> {
+    let layout = std::ptr::eq(keys, LAYOUT_KEYS);
+    let names = || -> Vec<&str> { keys.iter().filter(|k| (k.kinds)(kind)).map(|k| k.name).collect() };
+    let Some(known) = keys.iter().find(|k| k.name == key) else {
+        let hint = match near(key, &names()) {
+            hint if !hint.is_empty() => hint,
+            // The most common slip: a layout word beside the layout.
+            _ if !layout && LAYOUT_KEYS.iter().any(|k| k.name == key) => {
+                format!("; it belongs in \"layout\": {{ \"{key}\": .. }}")
+            }
+            _ if layout && NODE_KEYS.iter().any(|k| k.name == key) => {
+                "; it belongs beside \"layout\", not in it".to_string()
+            }
+            _ => String::new(),
+        };
+        let who = if layout {
+            "a layout".to_string()
+        } else {
+            format!("a \"{}\"", kind.name())
+        };
+        return Err(format!("{who} has no key \"{key}\"{hint}"));
+    };
+    if !(known.kinds)(kind) {
+        return Err(format!(
+            "a \"{}\" has no key \"{key}\"; it has {}",
+            kind.name(),
+            names().join(", ")
+        ));
+    }
+    if known.bound && value.as_str().and_then(bound_name).is_some() {
+        return Ok(());
+    }
+    let Some(expected) = known.takes.refuses(value) else {
+        return Ok(());
+    };
+    let or = if known.bound {
+        ", or a value of the game, \"{name}\""
+    } else {
+        ""
+    };
+    let given = crop(&value.to_string());
+    Err(format!("\"{key}\" is {given}, but takes {expected}{or}"))
 }
 
 fn crop(text: &str) -> String {

@@ -137,7 +137,8 @@ impl LevelView<'_> {
     /// Moves `mover` for one step by its velocity and gravity, as the physics
     /// moves a [`d3::Character`](crate::d3::Character): along walls, up
     /// slopes and stairs, with the platform it stands on. `character` is its
-    /// size and how it walks; its velocity isn't read.
+    /// size and how it walks; its velocity isn't read. Before you make it
+    /// larger, ask [`fits`](crate::d3::Character::fits).
     #[cfg(feature = "physics3d")]
     pub fn move_3d(&self, mover: &mut Mover3D, character: &d3::Character) {
         let mut c = d3::Character {

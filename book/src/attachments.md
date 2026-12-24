@@ -106,6 +106,6 @@ let lamp = world.spawn((
 C and C++ have it too: `PonkoAttached3D` and `ponko_attached3d_component`
 in C, `ponko::attach3d_to(e, transform3d_at(...))` in C++.
 
-The [editor](inspector.md#the-hierarchy-and-the-asset-browser) parents
+[The editor](new-editor.md#the-hierarchy) parents
 entities by adding these: dragging one onto another in its hierarchy
 attaches it without moving it.

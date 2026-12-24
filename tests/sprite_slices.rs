@@ -53,7 +53,7 @@ fn draw(smooth: bool, setup: impl FnOnce(&mut Ctx, Texture)) -> Option<Picture> 
 
 fn frame(texture: Texture) -> d2::Sprite {
     d2::Sprite::new(texture)
-        .with_region(Rect::new(vec2(0.0, 0.0), vec2(16.0, 16.0)))
+        .with_region(Rect::new(0.0, 0.0, 16.0, 16.0))
         .with_pivot(Vec2::ZERO)
 }
 
@@ -63,11 +63,8 @@ fn a_slice_of_a_sheet_repeats_without_seams_at_whole_zooms() {
         // 60 x 24 pixels of the picture, drawn four times as large.
         let slice = d2::SpriteSlice::new(vec2(60.0, 24.0)).border(2.0).repeat();
         let Some(shown) = draw(smooth, |ctx, texture| {
-            let at = Transform2D {
-                scale: Vec2::splat(4.0),
-                ..d2::Transform::at(Vec2::ZERO)
-            };
-            ctx.world.spawn((at, frame(texture), slice));
+            ctx.world
+                .spawn((d2::Transform::at(Vec2::ZERO).scaled(4.0), frame(texture), slice));
         }) else {
             return;
         };

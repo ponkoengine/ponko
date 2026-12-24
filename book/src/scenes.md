@@ -61,8 +61,8 @@ agents and your own code write them like any other file.
 
 ## Saving
 
-The [inspector's editor](inspector.md#editing-build-levels-in-the-game)
-saves and loads scenes and places prefabs with the mouse. From code:
+[The editor](new-editor.md) makes scenes and prefabs with the mouse. From
+code:
 
 `ctx.save_scene(path)` writes the world (its reflected components and
 resources) and `ctx.save_prefab(entity, path)` writes an entity, without its
@@ -131,8 +131,7 @@ returns the root; the root gets `PrefabParts`, the list of the others, and
   there, and the file's other instances in the world follow.
 - **Errors change nothing**: a part with a component that isn't reflected,
   or a file that doesn't fit, spawns none of the tree.
-- **Tools.** The editor's prefab palette places trees and its undo removes
-  the parts too. Over the [control endpoint](control.md) and MCP,
+- **Tools.** Over the [control endpoint](control.md) and MCP,
   `spawn_prefab` returns the root and its `parts`, and `despawn_prefab`
   removes a tree. C: `ponko_ctx_prefab_parts` and
   `ponko_ctx_despawn_prefab`; C++: `ctx.prefab_parts(root)` and
@@ -310,8 +309,7 @@ if ctx.time.sim_tick() == 600 {
 
 Everywhere else a load would change one peer only, so while a session
 connects or runs it is refused with an error and changes nothing: loads
-from frame, late and draw systems, the inspector's Load button, the
-editor's Stop, and the control endpoint's `scene.load` and `world.load`.
+from frame, late and draw systems, and the control endpoint's `scene.load` and `world.load`.
 Offline, and after a session is lost, every load works as usual. The peers
 still compare their worlds, so a load that only some peers make (one
 behind an `if` on local state) shows up as a desync. C++

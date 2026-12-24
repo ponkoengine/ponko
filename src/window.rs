@@ -616,6 +616,10 @@ impl WindowBackend for HeadlessWindow {
 pub struct WindowService {
     backend: Box<dyn WindowBackend>,
     settings: WindowSettings,
+    /// The cursor the game asked for last, and the one shown instead while
+    /// the mouse is over something in the world.
+    cursor: Cursor,
+    cursor_over: Option<CursorIcon>,
     #[cfg(all(feature = "3d", any(feature = "window", test)))]
     render_monitor_native_size: Option<UVec2>,
     #[cfg(all(feature = "3d", any(feature = "window", test)))]
@@ -652,6 +656,8 @@ impl WindowService {
         Self {
             backend: Box::new(backend),
             settings: WindowSettings::default(),
+            cursor: Cursor::System(CursorIcon::Default),
+            cursor_over: None,
             #[cfg(all(feature = "3d", any(feature = "window", test)))]
             render_monitor_native_size: None,
             #[cfg(all(feature = "3d", any(feature = "window", test)))]
@@ -741,6 +747,12 @@ impl WindowService {
     /// Apply a request. Invalid images, dimensions and bounds never reach the backend.
     pub fn request(&mut self, request: WindowRequest) -> Result<(), Error> {
         validate_request(&request)?;
+        if let WindowRequest::Cursor(cursor) = &request {
+            self.cursor = cursor.clone();
+            if self.cursor_over.is_some() {
+                return Ok(()); // shown when the mouse has left that thing
+            }
+        }
         self.backend.request(&request)?;
         match request {
             WindowRequest::Settings(s) => self.settings = s,
@@ -757,6 +769,14 @@ impl WindowService {
             _ => {}
         }
         Ok(())
+    }
+    /// Shows `icon` instead of the game's own cursor, or with `None` that
+    /// one again.
+    pub(crate) fn set_cursor_over(&mut self, icon: Option<CursorIcon>) {
+        self.cursor_over = icon;
+        let cursor = icon.map_or_else(|| self.cursor.clone(), Cursor::System);
+        // A backend without cursors has nothing to show.
+        let _ = self.backend.request(&WindowRequest::Cursor(cursor));
     }
     /// Read clipboard text; None means unavailable headless or pending on web.
     /// Android gives it only to the app in front with the input focus: a

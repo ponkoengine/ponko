@@ -194,7 +194,12 @@ mod tests {
             rotation: std::f32::consts::FRAC_PI_2,
             scale: vec2(-2.0, 2.0),
         };
-        let mut quad = quad(&json!({ "texture": "a.png" }), &at, [Vec2::ZERO, Vec2::splat(10.0)], None);
+        let mut quad = quad(
+            &json!({ "texture": "a.png" }),
+            &at,
+            [Vec2::ZERO, Vec2::splat(10.0)],
+            None,
+        );
         // Mirrored the seen half is right, and turned that is down.
         assert!(quad.hit(vec2(100.0, 43.0)), "all of it before the image is read");
         quad.picture = Some(Arc::new(Picture::new(&image)));

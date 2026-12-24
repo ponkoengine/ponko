@@ -45,6 +45,7 @@
 - [Named input actions](actions.md)
 - [Controllers: rumble, prompts, motion, players](controllers.md)
 - [Touch: gestures and on-screen controls](touch.md)
+- [Click and drag things](pointer.md)
 - [Camera, text and UI](camera-ui.md)
 - [Retained game UI](ui.md)
   - [Menus as files](ui-files.md)
@@ -119,8 +120,7 @@
 
 - [The `ponko` command](cli.md)
 - [The inspector: look inside a running game](inspector.md)
-- [The editor: build scenes and prefabs](editor.md)
-- [The new editor](new-editor.md)
+- [The editor](new-editor.md)
 - [Debug drawing](debug-draw.md)
 - [Changing code while the game runs](hot-patching.md)
 - [Performance and profiling](profiling.md)
