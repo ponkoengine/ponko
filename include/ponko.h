@@ -8433,6 +8433,8 @@ enum PonkoStatus ponko_game_on_exit(struct PonkoGame *game,
                                     PonkoSystemFn system_fn,
                                     void *user);
 
+enum PonkoStatus ponko_game_pause_in(struct PonkoGame *game, uint32_t state);
+
 enum PonkoStatus ponko_game_state_screen(struct PonkoGame *game,
                                          uint32_t state,
                                          uint32_t mode,

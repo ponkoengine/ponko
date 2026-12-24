@@ -969,7 +969,7 @@ impl Ctx {
     /// Sounds stop with the game's pause. A headless run has no pause: its
     /// ticks go on.
     fn hold_sounds(&mut self) {
-        let paused = self.time.is_paused() && !self.headless;
+        let paused = self.time.paused_by_state() || (self.time.is_paused() && !self.headless);
         let world = &mut self.world;
         self.audio.follow_pause(paused, || {
             #[cfg(feature = "3d")]

@@ -130,6 +130,30 @@ pub unsafe extern "C" fn ponko_game_on_exit(
     unsafe { transition(game, When::Exit, state, system_fn, user) }
 }
 
+/// Stops the game's clock as long as `state` is on the state stack, as
+/// `ponko_ctx_pause` does: all a pause menu needs (Rust `Game::pause_in`).
+/// Without `ponko_game_state` first: `PONKO_INVALID_ARGUMENT`.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_game_pause_in(std::ptr::null_mut(), 1) } as u32, 1);
+/// ```
+/// # Safety
+/// Live game.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_game_pause_in(game: *mut PonkoGame, state: u32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        build(game, |g| {
+            if !g.has_state::<u32>() {
+                return (
+                    g,
+                    Err(invalid("the game has no state machine: call ponko_game_state first")),
+                );
+            }
+            ok(g.pause_in(state))
+        })
+    }
+}
+
 /// Builds a UI screen for `ponko_game_state_screen`: adds a detached root
 /// (`ponko_ctx_ui_add_panel` with `PONKO_UI_NONE` as the parent) and its
 /// nodes to the screen's UI, and returns the root's id. `ctx` is valid
