@@ -817,6 +817,8 @@ pub struct Physics3D {
     gravity: Vec3,
     /// Goes up whenever a fixed collider comes, goes or changes.
     fixed_changes: u64,
+    /// Goes up when streaming brings a collider in or takes it out.
+    streamed: u64,
     step: u64,
     /// From `pause`: the built-in step does nothing while set.
     paused: bool,
@@ -982,6 +984,7 @@ impl Physics3D {
             layers: CollisionLayers::default(),
             gravity,
             fixed_changes: 0,
+            streamed: 0,
             step: 0,
             paused: false,
             rested: false,
@@ -1465,6 +1468,13 @@ impl Physics3D {
             if uses && self.change_link(k, kind, None) && !kind.moves() {
                 self.links.at_mut(k).rect = self.rect_of(collider, pose);
             }
+        }
+    }
+
+    /// Says anew what live `mesh` is made of.
+    pub(crate) fn set_surfaces(&mut self, mesh: CollisionMesh, surfaces: Surfaces) {
+        if let Some(slot) = self.mesh_ids.slot(mesh.id).filter(|_| self.is_live(mesh)) {
+            self.meshes[slot].surfaces = surfaces;
         }
     }
 

@@ -57,7 +57,7 @@ walks through what it holds.
 | `--headless` | A simulation without a window, GPU or sound |
 | `--server` | A [dedicated server](servers.md): headless, a bot client, a Dockerfile |
 | `--plugin` | A [plugin crate](plugins.md#making-a-plugin-crate) for other people's games |
-| `--kit <name>` | A [starter kit](kits.md), a small finished game to change into your own: `platformer`, `top-down`, `adventure` |
+| `--kit <name>` | A [starter kit](kits.md), a small finished game to change into your own: `platformer`, `top-down`, `adventure`, `first-person` |
 | `--path <engine>` | Depend on an engine checkout on this machine |
 | `--git <url>` | Depend on an engine Git repository (its default branch) |
 

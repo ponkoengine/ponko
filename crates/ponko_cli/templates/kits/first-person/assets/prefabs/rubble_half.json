@@ -1,0 +1,12 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform3D": {"position": [0.0, 0.0, 0.0]},
+      "Model": {"mesh": "models/rubble_half.glb"},
+      "RigidBody3D": {"kind": "Fixed"},
+      "Collider3D": {"shape": {"Cuboid": {"size": [3, 0.6, 1.6]}}, "offset": [0, 0.3, 0]}
+    } }
+  ]
+}

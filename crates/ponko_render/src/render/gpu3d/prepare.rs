@@ -1985,7 +1985,7 @@ impl Renderer3D {
         uniform.night[3] = 0.0;
         main.fog_color[3] = 0.0;
         main.night[3] = 0.0;
-        self.upload_view_model(queue, frame, &main, view_proj * unjittered.inverse());
+        self.upload_view_model(device, queue, frame, &main, view_proj * unjittered.inverse());
         if self.extra {
             // A window view: its frame alone; the probes, target cameras
             // and shadow views are the main frame's.

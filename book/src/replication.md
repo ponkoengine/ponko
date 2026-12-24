@@ -5,6 +5,9 @@
 > Windows, headless (the workspace tests in the list of checks). Graphics: not
 > involved. Missing: a reference game and a run over a real network.
 
+New to this? [A small game with friends](friends.md) is the short way: a whole
+game in one page. This chapter has every detail of it, to look things up in.
+
 With replication, one game is the **server**: it runs the rules and owns
 every entity. The others are **clients**: they send their controls, and
 the engine keeps their worlds in step with the server's. You don't write

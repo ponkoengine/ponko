@@ -39,7 +39,9 @@ use crate::hierarchy::DrawnPoses;
 use crate::reflect::{self, JsonMap, NotSaved, WorldReflect};
 use crate::scene::{Placement, PrefabParts, SceneRoot, changes, leave_out_placed, placed_by_parent};
 use crate::stand_in::Missing;
-use crate::tilemap::{LevelObject, LevelOptions, LevelRoot, LevelTile};
+use crate::tilemap::{
+    ChangedTiles, LevelObject, LevelOptions, LevelRoot, TileMapFile, changed_map_tiles, expect_map_tiles,
+};
 
 /// On what belongs to a level: it goes with the level when that is left or
 /// despawned, and a level that was [entered](Ctx::enter_level) remembers it.
@@ -117,7 +119,11 @@ struct Remembered {
     added: Vec<Vec<JsonMap>>,
     /// The cells changed with [`Ctx::set_level_tile`]: layer, cell, tile.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    tiles: Vec<(String, [i32; 2], Option<LevelTile>)>,
+    tiles: ChangedTiles,
+    /// The same of the maps in it ([`TileMapFile`]), by what the memory
+    /// calls the entity with the map.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    maps: BTreeMap<String, ChangedTiles>,
     /// The clips the nodes of a glTF level play.
     #[serde(default, skip_serializing_if = "Value::is_null")]
     plays: Value,
@@ -780,6 +786,18 @@ impl Ctx {
             });
             things.push(states.collect());
         }
+        let forgets: BTreeSet<Entity> = entered
+            .objects
+            .iter()
+            .filter(|o| o.forgets)
+            .flat_map(|o| o.members.iter().map(|m| m.0))
+            .collect();
+        let maps: BTreeMap<String, ChangedTiles> = entities
+            .iter()
+            .filter(|(_, e)| self.world.has::<TileMapFile>(**e) && !forgets.contains(e))
+            .map(|(name, &e)| (name.clone(), changed_map_tiles(self, e)))
+            .filter(|(_, tiles)| !tiles.is_empty())
+            .collect();
         #[cfg(feature = "3d")]
         let plays = self.gltf_plays(root);
         #[cfg(not(feature = "3d"))]
@@ -795,6 +813,7 @@ impl Ctx {
             objects,
             added: things,
             tiles: self.changed_level_tiles(root),
+            maps,
             plays,
         };
         Some((entered.name, memory))
@@ -931,6 +950,12 @@ impl Ctx {
         self.bring_level_tiles(root, &memory.tiles);
         crate::hierarchy::settle(&mut self.world);
         entities.retain(|_, e| self.world.is_alive(*e));
+        // Their maps come at the start of the next frame.
+        for (name, tiles) in &memory.maps {
+            if let Some(&e) = entities.get(name) {
+                expect_map_tiles(self, e, tiles);
+            }
+        }
         entities
     }
 
@@ -1053,7 +1078,13 @@ impl Ctx {
     /// changed file, and keeps what happened in it.
     pub(crate) fn respawn_entered(&mut self, root: Entity, again: impl FnOnce(&mut Self)) {
         let memory = self.look_at_level(root, false);
+        let tiles = changed_map_tiles(self, root);
         again(self);
+        if self.world.has::<TileMapFile>(root) {
+            // A map in a level: what changed in it stays too.
+            self.log_level_tiles(root);
+            expect_map_tiles(self, root, &tiles);
+        }
         if let Some((_, memory)) = memory {
             if let Some(entered) = self.world.get_mut::<Entered>(root) {
                 entered.objects.clear();

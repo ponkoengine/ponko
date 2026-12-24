@@ -29,7 +29,7 @@
       },
       {
         "kind": "column",
-        "layout": { "pin": "bottom", "gap": 10, "align": "center" },
+        "layout": { "pin": "bottom", "offset": [0, -72], "gap": 10, "align": "center" },
         "children": [
           {
             "kind": "panel", "style": "hint", "shown": "{has_hint}",

@@ -103,7 +103,7 @@ const SECTIONS: [Section; 5] = [
             "headers",
             "chart",
         ],
-        rare: &["step", "item_keys", "empty_key", "slice", "tiled"],
+        rare: &["step", "item_keys", "empty_key", "region", "slice", "tiled"],
         open: true,
     },
     Section {
@@ -132,7 +132,7 @@ const SECTIONS: [Section; 5] = [
         icon: icons::PALETTE,
         title: "Look",
         keys: &["style", "background", "accent", "border", "border_width", "radius"],
-        rare: &["hover", "pressed", "disabled", "turn", "clip"],
+        rare: &["hover", "pressed", "disabled", "turn", "pivot", "glides", "clip"],
         open: true,
     },
     Section {
@@ -186,6 +186,7 @@ pub(super) fn label(key: &str) -> String {
         "fit" => "Shrinks Down To",
         "rich" => "Has [b]Marks[/b]",
         "texture" => "Picture",
+        "region" => "Part of It",
         "slice" => "Edge That Stays",
         "tiled" => "Repeats",
         "row" => "Row File",
@@ -205,6 +206,8 @@ pub(super) fn label(key: &str) -> String {
         "hover" => "Under the Mouse",
         "disabled" => "Switched Off",
         "turn" => "Turned",
+        "pivot" => "Turns Around",
+        "glides" => "Children Glide",
         "fine" => "Is Fine",
         "clip" => "Cut at Its Edge",
         "accessible_name" => "Is Called",
@@ -1211,6 +1214,10 @@ fn plain_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: Value) {
             }
             None => json!({ "type": "number", "minimum": 0 }),
         },
+        "region" => {
+            part_of_picture(ui, panel, &value);
+            return;
+        }
         "text_align" => {
             text_align(ui, panel, &value);
             return;
@@ -1426,6 +1433,40 @@ fn several(ui: &mut Ui, panel: &mut Panel, key: &str, value: &Value, count: usiz
     } else if new != old {
         let all: Vec<Value> = new.iter().map(|n| tree::number(*n as f32)).collect();
         panel.edit = Some(Edit::live(key, Some(all.into())));
+    }
+}
+
+/// Which part of its picture it shows: where that begins, and how large it
+/// is. A part without a size is the whole picture.
+fn part_of_picture(ui: &mut Ui, panel: &mut Panel, value: &Value) {
+    let mut new: [f64; 4] = std::array::from_fn(|i| value[i].as_f64().unwrap_or(0.0));
+    let old = new;
+    let help = help_of(panel, "region");
+    let own = !value.is_null();
+    let t = theme(ui);
+    let whole = ui.available_rect_before_wrap();
+    let named = label("region");
+    for (title, first, tags) in [(named.as_str(), 0, ["X", "Y"]), ("Its Size", 2, ["W", "H"])] {
+        row(ui, title, own, &help, |ui| {
+            ui.spacing_mut().item_spacing.x = space::XS;
+            let wide = (ui.available_width() - 26.0) / 2.0 - space::XS;
+            for (i, tag) in tags.into_iter().enumerate() {
+                let number = Number {
+                    least: 0.0,
+                    tag: Some((tag, t.text_faint)),
+                    ..Number::default()
+                };
+                number::edit(ui, first + i, wide, &number, &mut panel.env, &mut new[first + i]);
+            }
+        });
+    }
+    let button = Rect::from_min_size(pos2(whole.right() - 22.0, whole.top()), Vec2::splat(space::ROW));
+    let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(button).id_salt("whole picture"));
+    let clear = own && widgets::icon_button(&mut corner, icons::X, false, "The whole picture").clicked();
+    if clear || new != old {
+        let part: Vec<Value> = new.iter().map(|n| tree::number(*n as f32)).collect();
+        let part = (!clear && new != [0.0; 4]).then(|| part.into());
+        panel.edit = Some(Edit::live("region", part));
     }
 }
 

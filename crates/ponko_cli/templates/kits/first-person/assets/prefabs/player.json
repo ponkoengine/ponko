@@ -1,0 +1,28 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform3D": {"position": [0.0, 0.0, 0.0]},
+      "Player": {},
+      "Character3D": {"height": 1.8, "radius": 0.3, "layer": "player"},
+      "CameraTarget": null,
+      "Uses": {"action": "use"}
+    } },
+    { "entity": 1, "components": {
+      "EntityName": "Torch",
+      "Transform3D": {},
+      "Torch": {},
+      "HeldItem": {"offset": {"position": [-0.4, -0.34, -0.72], "rotation": [0.0436, 0, -0.0436, 0.998], "scale": [0.36, 0.36, 0.36]}},
+      "Model": {"mesh": "models/torch.glb"}
+    } },
+    { "entity": 2, "components": {
+      "EntityName": "Flame",
+      "Transform3D": {},
+      "Attached3D": {"to": 1, "offset": {"position": [0, 0.62, 0]}},
+      "Torch": {},
+      "Fire": {"light": 9.0, "size": 0.35},
+      "PointLight3D": {"color": {"r": 1.0, "g": 0.812, "b": 0.604, "a": 1.0}, "intensity": 9.0, "range": 11.0}
+    } }
+  ]
+}

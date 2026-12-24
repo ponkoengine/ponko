@@ -13,6 +13,7 @@
   - [Platformer](kit-platformer.md)
   - [Top-down](kit-top-down.md)
   - [Adventure](kit-adventure.md)
+  - [First person](kit-first-person.md)
 - [A game of building](builder-games.md)
 - [Cookbook: small recipes](cookbook/index.md)
   - [Moving things](cookbook/moving.md)
@@ -122,6 +123,7 @@
 
 # Multiplayer
 
+- [A small game with friends](friends.md)
 - [Multiplayer: pick a model](multiplayer.md)
   - [Replication: the server owns the world](replication.md)
   - [Levels in multiplayer](shared-levels.md)

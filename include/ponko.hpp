@@ -15999,9 +15999,9 @@ inline entity spawn_gltf(ctx& c, const char* path, transform3d at, bool without_
     detail::check(ponko_ctx_spawn_gltf(c.raw(), path, at, without_saved_objects, &root));
     return root;
 }
-/// Spawns the tile of terrain file `path` (`"format": "ponko-terrain"`)
-/// with its corner at `at`: an entity with a transform3d, a terrain_tile and
-/// the TerrainFile that saves it in a scene. Throws (not found, or what's
+/// Spawns the ground of terrain file `path` (`"format": "ponko-terrain"`)
+/// with its corner at `at`: an entity with a transform3d and the TerrainFile
+/// that stands for the ground, also in a saved scene. Throws (not found, or what's
 /// wrong with the file) and spawns nothing if the file doesn't load.
 inline entity spawn_terrain_from_file(ctx& c, const char* path, vec3 at) {
     entity e = 0;

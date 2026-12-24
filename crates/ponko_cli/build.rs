@@ -40,6 +40,12 @@ const KITS: &[Kit] = &[
         shares: &["common", "music", "dungeon"],
         features: &["navmesh"],
     },
+    Kit {
+        name: "first-person",
+        template: "3d",
+        shares: &["common", "dungeon"],
+        features: &["navmesh"],
+    },
 ];
 
 /// What a kit has from that template, as the files are called there.

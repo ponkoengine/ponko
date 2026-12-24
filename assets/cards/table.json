@@ -1,0 +1,80 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": { "say": "Play a card", "over": false },
+  "root": {
+    "kind": "panel",
+    "background": "#1c4a45",
+    "radius": 0,
+    "border_width": 0,
+    "layout": { "pin": "fill", "bleed": true },
+    "children": [
+      {
+        "kind": "label",
+        "name": "say",
+        "text": "{say}",
+        "text_size": 24,
+        "color": "#f7efdf",
+        "text_align": "center",
+        "live": "polite",
+        "layout": { "pin": "top", "offset": [0, 22] }
+      },
+      {
+        "kind": "panel",
+        "name": "table",
+        "drop_target": true,
+        "glides": 0.25,
+        "background": "#173d39",
+        "hover": "#23574f",
+        "border": "#3f8077",
+        "border_width": 2,
+        "radius": 22,
+        "accessible_name": "Table",
+        "layout": { "pin": "top", "offset": [0, 72], "width": "50%", "height": 226, "flow": "row", "gap": 14, "align": "center", "spread": "center" }
+      },
+      {
+        "kind": "image",
+        "texture": "cards/cards.png",
+        "region": [0, 0, 240, 336],
+        "turn": -4,
+        "color": "#9aa7a5",
+        "layout": { "pin": "top_left", "offset": [58, 101], "width": 120, "height": 168 }
+      },
+      {
+        "kind": "image",
+        "name": "deck",
+        "texture": "cards/cards.png",
+        "region": [0, 0, 240, 336],
+        "layout": { "pin": "top_left", "offset": [54, 98], "width": 120, "height": 168 }
+      },
+      {
+        "kind": "panel",
+        "name": "pile",
+        "background": "#173d39",
+        "border": "#3f8077",
+        "border_width": 2,
+        "radius": 14,
+        "accessible_name": "Played cards",
+        "layout": { "pin": "top_right", "offset": [-54, 98], "width": 120, "height": 168, "padding": 0 }
+      },
+      {
+        "kind": "button",
+        "name": "again",
+        "text": "Deal Again",
+        "action": "deal",
+        "style": "primary",
+        "shown": "{over}",
+        "layout": { "pin": "bottom", "offset": [0, -90], "min_width": 180 }
+      },
+      {
+        "kind": "panel",
+        "name": "hand",
+        "background": "#00000000",
+        "border_width": 0,
+        "glides": 0.25,
+        "pointer_events": false,
+        "layout": { "pin": "bottom", "offset": [0, -34], "width": "100%", "height": 190, "padding": 0 }
+      }
+    ]
+  }
+}

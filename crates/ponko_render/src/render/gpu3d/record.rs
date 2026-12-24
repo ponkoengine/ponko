@@ -1185,7 +1185,7 @@ impl Renderer3D {
                         self.draw_debug_lines(&mut pass);
                     }
                     // Last: the held items, over everything (see `view_model.rs`).
-                    self.draw_view_model(&mut pass, targets.size, true, !split);
+                    self.draw_view_model(&mut pass, targets.size, textures, (true, !split));
                 }
                 // The held items' motion, now that they are in the depth.
                 self.record_view_model_motion(encoder, targets, time);
@@ -1255,10 +1255,10 @@ impl Renderer3D {
                     self.draw_debug_lines(&mut pass);
                     // Held see-through items that use the stencil draw in a
                     // pass of their own, which can write it.
-                    self.draw_view_model(&mut pass, targets.size, false, !held_own_pass);
+                    self.draw_view_model(&mut pass, targets.size, textures, (false, !held_own_pass));
                     drop(pass);
                     if held_own_pass {
-                        self.record_view_model_see_through(encoder, targets, time);
+                        self.record_view_model_see_through(encoder, targets, time, textures);
                     }
                     if let Some(mask) = targets
                         .reactive

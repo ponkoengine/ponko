@@ -75,7 +75,7 @@ struct Cover {
     view: wgpu::TextureView,
     /// The grid it holds (its heights' address, only compared, and its
     /// size), if any.
-    key: Option<(usize, u32, u32)>,
+    key: Option<(std::sync::Arc<[f32]>, u32)>,
     /// Counts the images made, so a slot knows when to bind again.
     generation: u32,
 }
@@ -286,11 +286,15 @@ impl PrecipitationPass {
     /// than the one it holds (each slot binds it again when it next draws).
     fn update_cover(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, draw: Option<&PrecipitationDraw>) {
         let Some(d) = draw else { return };
-        let key = d
-            .cover
-            .as_ref()
-            .map(|(c, ..)| (c.heights.as_ptr() as usize, c.columns, c.rows()));
-        if key != self.cover.key {
+        let key = d.cover.as_ref().map(|(c, ..)| (c.heights.clone(), c.columns));
+        // The same image as long as the heights are the very same (kept
+        // here, so that no other grid can come to lie where they did).
+        let same = match (&key, &self.cover.key) {
+            (Some((a, columns)), Some((b, had))) => std::sync::Arc::ptr_eq(a, b) && columns == had,
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
             self.cover.view = match &d.cover {
                 Some((c, ..)) => upload_cover(device, queue, c).create_view(&Default::default()),
                 None => stand_in(device),

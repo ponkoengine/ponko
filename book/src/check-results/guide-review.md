@@ -67,6 +67,7 @@ not measured again.
 | `kit-platformer.md` | — | | | | |
 | `kit-top-down.md` | — | | | | |
 | `kit-adventure.md` | — | | | | |
+| `kit-first-person.md` | — | | | | |
 | `builder-games.md` | — | | | | |
 | `cookbook/index.md` | — | | | | |
 | `cookbook/moving.md` | — | | | | |
@@ -152,6 +153,7 @@ not measured again.
 | `system-access.md` | — | | | | |
 | `parallel-systems.md` | — | | | | |
 | `headless.md` | — | | | | |
+| `friends.md` | — | | | | |
 | `multiplayer.md` | — | | | | |
 | `replication.md` | — | | | | |
 | `shared-levels.md` | — | | | | |
