@@ -4909,6 +4909,12 @@ impl Game {
     /// game reflects to `file` ([`Ctx::write_schema`]) and returns. This is
     /// what `ponko schema` and the editor do.
     ///
+    /// # Bake runs
+    /// With `PONKO_BAKE=levels/house.json`, `run` runs the setup headless,
+    /// bakes the light of that level ([`Ctx::bake_level`]), writes it beside
+    /// the level (`levels/house.lit`) and returns. This is what `ponko bake`
+    /// does.
+    ///
     /// # Panics
     /// If the operating system refuses to create the event loop or window,
     /// or no usable GPU is found, if the GPU is lost or runs out of memory
@@ -4948,6 +4954,12 @@ impl Game {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(out) = std::env::var_os(ENV_COMPONENTS).filter(|v| !v.is_empty()) {
             return self.write_components(std::path::Path::new(&out));
+        }
+        #[cfg(all(feature = "3d", not(target_arch = "wasm32")))]
+        if let Ok(level) = std::env::var(ENV_BAKE)
+            && !level.is_empty()
+        {
+            return self.write_bake(&level);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(ticks) = smoke_ticks(std::env::var(ENV_SMOKE).ok().as_deref()) {
@@ -5037,6 +5049,42 @@ impl Game {
         written?;
         ponko_base::say!(Info, "wrote the schema to {}", out.display());
         Ok(())
+    }
+}
+
+/// `PONKO_BAKE=<level>`: [`Game::run`] bakes the light of that level
+/// headless, writes it beside the level and returns.
+#[cfg(all(feature = "3d", not(target_arch = "wasm32")))]
+const ENV_BAKE: &str = "PONKO_BAKE";
+
+#[cfg(all(feature = "3d", not(target_arch = "wasm32")))]
+impl Game {
+    fn write_bake(mut self, level: &str) -> Result<(), crate::error::Error> {
+        // First of all: what the setup loads may be in the level too.
+        let keep: SetupFn = Box::new(|ctx| {
+            ctx.gfx.keep_bake_sources(true);
+            Ok(None)
+        });
+        self.setups.insert(0, keep);
+        let mut baked = Ok(());
+        self.try_run_headless_with(0, |ctx| {
+            baked = ctx.bake_level(level).and_then(|light| {
+                let file = crate::look::bake_file(level);
+                let bytes = light.to_bytes();
+                crate::assets::write_asset(&file, &bytes)?;
+                ponko_base::say!(
+                    Info,
+                    "baked the light of {level} in {:.1} s: {file}, {} KB",
+                    light.stats().seconds,
+                    bytes.len().div_ceil(1024)
+                );
+                if ctx.look_bake() != Some(file.as_str()) {
+                    ponko_base::say!(Info, "to show it, the level's LevelLook says \"baked\": \"{file}\"");
+                }
+                Ok(())
+            });
+        })?;
+        baked
     }
 }
 

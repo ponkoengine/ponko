@@ -256,6 +256,11 @@ impl Ctx {
             .map_err(in_scene)?;
         // Attached entities have no place of their own in a level.
         crate::hierarchy::settle(&mut self.world);
+        #[cfg(feature = "3d")]
+        {
+            self.follow_bake();
+            self.check_bake(path, &scene);
+        }
         if crate::control::ENV_CONTROL_HONORED {
             self.loaded = crate::control::live::all(&self.world);
         }

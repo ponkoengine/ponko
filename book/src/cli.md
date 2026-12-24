@@ -33,6 +33,7 @@ accept one it lists.
 | [`ponko image-diff`](#ponko-image-diff) | Compares two PNG images |
 | [`ponko strings`](#ponko-strings) | Turns all texts of a game into one table for a spreadsheet, and back |
 | [`ponko schema`](#ponko-schema) | Writes what a game's components, resources and events look like |
+| [`ponko bake`](#ponko-bake) | Works out the light that bounces around in a level, into a file |
 | [`ponko blender`](#ponko-blender) | Puts the add-on into Blender that exports to the game when you save |
 | `ponko help` | Lists the commands, or one command's options |
 
@@ -262,6 +263,27 @@ file.
 | `--example <name>` | Run this example instead |
 | `-p`, `--package <name>` | The package to run, in a workspace |
 | `--features <list>` | Cargo features to build with |
+| `--manifest-path <path>` | The package's `Cargo.toml` |
+
+## `ponko bake`
+
+```sh
+ponko bake <level>... [--bin <name> | --example <name>] [-p <package>]
+           [--features <list>] [--release] [--manifest-path <Cargo.toml>]
+```
+
+Builds the game, runs it once for each level without a window, and writes the
+level's [baked light](3d.md#bake-a-level) beside it: `ponko bake
+levels/house.json` writes `assets/levels/house.lit`. The level shows it when its
+look names the file. The editor's **Bake the light** does the same.
+
+| Option | Does |
+|---|---|
+| `--bin <name>` | Run this binary of the package |
+| `--example <name>` | Run this example instead |
+| `-p`, `--package <name>` | The package to run, in a workspace |
+| `--features <list>` | Cargo features to build with |
+| `--release` | Build with optimizations: faster for large levels |
 | `--manifest-path <path>` | The package's `Cargo.toml` |
 
 ## `ponko strings`
