@@ -44,6 +44,13 @@ pixels per world unit). Its methods do the usual jobs:
 | keep a name over a unit | [`pin_to`](ui.md#names-and-bars-over-things) |
 | skip work for things off screen | `ctx.camera.visible_rect().contains(p)` |
 
+The size of a level is no reason to spawn less of it: sprites, 2D skeletons,
+particles and tiles that neither this camera nor one of `ctx.views2d` sees
+are left out before they are sorted or sent to the GPU. (What you draw
+yourself with `ctx.gfx.draw` is always drawn.) The built-in systems that
+draw them run in `Phase::Draw`, so move the camera before that phase: after
+it, a jump to another place shows that frame without what is new there.
+
 For looking around a big world, add the ready-made system:
 
 <div class="lang-pair">
