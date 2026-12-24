@@ -11,6 +11,7 @@ use ponko::skeleton2d::{
     PathShape, PathSpacing, PathTrack, PhysicsConstraint, PhysicsTrack, Skeleton, SkeletonData, TransformConstraint,
     TransformTrack,
 };
+use ponko_anim::ponko;
 
 fn near(a: f32, b: f32) {
     assert!((a - b).abs() < 1e-4, "{a} != {b}");
@@ -477,29 +478,6 @@ fn physics_bones_lag_as_the_entity_moves_and_turns() {
         let turn = s.bone_rotation(0) * sign;
         assert!(turn > 0.15 && turn < 0.2, "{scale}: {turn}");
     }
-}
-
-#[test]
-fn the_engine_tells_physics_how_far_the_entity_moved_but_not_at_spawn() {
-    use ponko::d2::Transform;
-    // Where the cape is in the skeleton after `frames` of running.
-    let after = |frames| {
-        let mut hero = None;
-        let world = Game::new("cape", 1, 1)
-            .headless_frames(true)
-            .system(|ctx: &mut Ctx| {
-                ctx.world
-                    .query::<(&mut Transform, &Skeleton)>()
-                    .for_each(|(t, _)| t.position.x += 5.0);
-            })
-            .run_headless_with(frames, |ctx| {
-                let at = Transform::at(vec2(900.0, 0.0));
-                hero = Some(ctx.world.spawn((at, cape(|p| p.x = 1.0))));
-            });
-        world.get::<Skeleton>(hero.unwrap()).unwrap().bone_position(0).x
-    };
-    near(after(1), 0.0);
-    assert!(after(3) < -5.0, "{}", after(3));
 }
 
 #[test]

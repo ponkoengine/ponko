@@ -5,13 +5,14 @@ use std::sync::Arc;
 use glam::Vec2;
 
 use super::data::{Bone, BonePose, SkeletonError, err};
-use crate::anim::AnimationEvent;
-use crate::color::Color;
+use crate::graph::AnimationEvent;
+use ponko_base::color::Color;
 pub use ponko_base::ease::Bezier;
 
 /// How a key's value goes to the next key's.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::skeleton2d::{Bezier, Curve};
 /// // Ease in and out: slow at both keys, fast in between.
 /// let ease = Curve::Bezier(Bezier::new(0.42, 0.0, 0.58, 1.0));
@@ -92,6 +93,7 @@ impl Channels for Color {
 /// A value at a time, in seconds from the clip's start.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::skeleton2d::{Curve, Keyframe};
 /// let up = Keyframe::new(0.5, 30f32.to_radians());
 /// let snap = Keyframe::new(1.0, 0.0).with_curve(Curve::Stepped);
@@ -171,6 +173,7 @@ pub enum BoneChannel {
 /// Keys of one axis of a bone's pose.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::skeleton2d::{BoneChannel, BoneTrack, ChannelTrack, Keyframe};
 /// let mut hop = BoneTrack::new(1);
 /// // Up and down twice while x is keyed once: y alone, its own times.
@@ -240,6 +243,7 @@ impl DeformTrack {
 /// the constraint's own; crossfades and blends mix the mix.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::skeleton2d::{IkTrack, Keyframe};
 /// let mut reach = IkTrack::new(0);
 /// reach.mix = vec![Keyframe::new(0.0, 0.0), Keyframe::new(0.5, 1.0)]; // IK fades in
@@ -432,6 +436,7 @@ impl SlotTrack {
 /// tracks, draw-order keys and events.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::prelude::*;
 /// use ponko::skeleton2d::{BoneTrack, Clip, Keyframe};
 /// let mut wave = BoneTrack::new(1);
