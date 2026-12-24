@@ -11,7 +11,7 @@ use ponko::actions::InputEvent;
 use ponko::embed::Embedded;
 use ponko::input::{Key, MouseButton};
 use ponko::prelude::{Color, Game};
-use ponko::ui::{ScreenMode, UiFile, UiId, UiPose, UiVar};
+use ponko::ui::{ScreenMode, UiDirection, UiFile, UiFlawKind, UiId, UiLimits, UiPose, UiVar};
 use ponko::window::SafeInsets;
 use serde_json::Value;
 
@@ -47,8 +47,9 @@ pub struct Look {
     pub insets: [f32; 4],
     /// How large the player wants the text.
     pub text: f32,
-    /// Whether the values are as long and as large as they get.
-    pub extreme: bool,
+    pub amount: Amount,
+    /// Whether the way of a controller through it is wanted.
+    pub route: bool,
 }
 
 impl Look {
@@ -64,9 +65,61 @@ impl Look {
             touch: false,
             insets: [0.0; 4],
             text: 1.0,
-            extreme: false,
+            amount: Amount::Set,
+            route: false,
         }
     }
+}
+
+/// The values it is shown with.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Amount {
+    /// The examples as they are.
+    #[default]
+    Set,
+    /// As long and as large as they get.
+    Most,
+    /// Nothing: 0, no name, no rows.
+    Least,
+}
+
+/// What a player would stumble over.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Flaw {
+    /// The node of this file that it is, or that it is in.
+    pub path: Path,
+    pub kind: UiFlawKind,
+    pub what: String,
+}
+
+/// The way of a controller through a menu.
+#[derive(Debug, Clone, Default)]
+pub struct Route {
+    pub controls: Vec<Control>,
+    pub ways: Vec<Way>,
+    /// Which of the controls has the focus first.
+    pub first: Option<usize>,
+}
+
+/// Something that can have the focus.
+#[derive(Debug, Clone)]
+pub struct Control {
+    /// Its node, unless it is in a part or in the row of a list.
+    pub path: Option<Path>,
+    /// What the file can call it.
+    pub name: Option<String>,
+    pub rect: Rect,
+    pub reached: bool,
+}
+
+/// Where an arrow key leads: from one control to another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Way {
+    pub from: usize,
+    pub to: usize,
+    pub direction: UiDirection,
+    /// The file says so.
+    pub set: bool,
 }
 
 /// A node on the screen, in points of the game's window.
@@ -100,6 +153,8 @@ pub struct Preview {
     /// The nodes, those around others first.
     pub placed: Vec<Placed>,
     pub problems: Vec<String>,
+    pub flaws: Vec<Flaw>,
+    pub route: Route,
     /// The colours that the theme names.
     pub colors: Vec<(String, Color32)>,
     /// The player presses things in it.
@@ -141,6 +196,8 @@ impl Preview {
             frames: 0,
             placed: Vec::new(),
             problems: Vec::new(),
+            flaws: Vec::new(),
+            route: Route::default(),
             colors: Vec::new(),
             tried: false,
             said: None,
@@ -204,7 +261,7 @@ impl Preview {
         }
         if was.file != look.file {
             self.open(project);
-        } else if was.extreme != look.extreme {
+        } else if was.amount != look.amount {
             self.give(project);
         }
         self.pose();
@@ -232,7 +289,7 @@ impl Preview {
     /// Gives the menu the values it is shown with.
     fn give(&mut self, project: &Project) {
         let file = self.look.file.clone();
-        let values = Values::of(project, &file, self.look.extreme);
+        let values = Values::of(project, &file, self.look.amount);
         for file in &values.files {
             let text = read(project, file);
             self.texts.entry(file.clone()).or_insert_with(|| hash(&text));
@@ -373,6 +430,8 @@ impl Preview {
             .collect();
         if self.tried {
             self.listen();
+        } else if self.frames == 0 {
+            self.look_over();
         }
         let Some(view) = self.game.view() else { return };
         let mut renderer = self.gpu.renderer.write();
@@ -381,6 +440,67 @@ impl Preview {
             Some(id) => renderer.update_egui_texture_from_wgpu_texture(&self.gpu.device, &view, filter, id),
             None => self.texture = Some(renderer.register_native_texture(&self.gpu.device, &view, filter)),
         }
+    }
+
+    /// Finds what is wrong on this screen, and the ways of a controller.
+    fn look_over(&mut self) {
+        let Some(screen) = self.screen else { return };
+        let limits = if self.look.touch {
+            UiLimits::touch()
+        } else {
+            UiLimits::default()
+        };
+        let route = self.look.route;
+        let ui = &self.game.ctx().ui;
+        let own = |id: UiId| self.placed.iter().find(|p| p.id == id).map(|p| p.path.clone());
+        let around = |id: UiId| std::iter::successors(Some(id), |id| ui.parent(*id)).find_map(own);
+        let flaws = ui.check(screen, &limits);
+        let missed = |id: UiId| {
+            let kind = UiFlawKind::Unreachable;
+            flaws.iter().any(|f| f.id == id && f.kind == kind)
+        };
+        self.route = Route::default();
+        if route {
+            let all: Vec<UiId> = ui.focus_order(screen).collect();
+            let at = |id: UiId| all.iter().position(|one| *one == id);
+            self.route.first = ui.first_focus(screen).and_then(at);
+            for (from, &id) in all.iter().enumerate() {
+                let rect = ui.rect(id).unwrap_or_default();
+                let name = ui.name(id).filter(|name| !name.is_empty() && !name.starts_with('#'));
+                let path = own(id);
+                self.route.controls.push(Control {
+                    // What is in the row of a list has names of its own.
+                    name: name.filter(|n| path.is_some() || n.contains('/')).map(Into::into),
+                    path,
+                    rect: Rect::from_min_max(pos2(rect.min.x, rect.min.y), pos2(rect.max.x, rect.max.y)),
+                    reached: !missed(id),
+                });
+                for direction in WAYS {
+                    let to = ui.focus_after(id, direction).and_then(at);
+                    let set = ui.neighbor(id, direction).is_some();
+                    self.route.ways.extend(to.map(|to| Way {
+                        from,
+                        to,
+                        direction,
+                        set,
+                    }));
+                }
+            }
+        }
+        // One line for all rows of a list that say the same.
+        let mut all: Vec<Flaw> = Vec::new();
+        for flaw in &flaws {
+            let Some(path) = around(flaw.id) else { continue };
+            if own(flaw.id).is_none() && all.iter().any(|f| f.path == path && f.kind == flaw.kind) {
+                continue;
+            }
+            all.push(Flaw {
+                path,
+                kind: flaw.kind,
+                what: flaw.what.clone(),
+            });
+        }
+        self.flaws = all;
     }
 
     // Trying it ---------------------------------------------------------
@@ -471,6 +591,13 @@ fn key_of(key: egui::Key) -> Option<Key> {
     })
 }
 
+pub const WAYS: [UiDirection; 4] = [
+    UiDirection::Up,
+    UiDirection::Down,
+    UiDirection::Left,
+    UiDirection::Right,
+];
+
 /// The colours that every theme has.
 const WORDS: [&str; 9] = [
     "panel", "control", "hover", "pressed", "disabled", "accent", "border", "text", "title",
@@ -548,14 +675,14 @@ pub struct Values {
 }
 
 impl Values {
-    pub fn of(project: &Project, file: &str, extreme: bool) -> Self {
+    pub fn of(project: &Project, file: &str, amount: Amount) -> Self {
         let mut values = Self::default();
-        values.add(&|name| json(project, name), file, "", extreme, 0);
+        values.add(&|name| json(project, name), file, "", amount, 0);
         values
     }
 
     /// Adds what `file` wants, each name after `prefix`.
-    fn add(&mut self, read: &dyn Fn(&str) -> Value, file: &str, prefix: &str, extreme: bool, deep: u32) {
+    fn add(&mut self, read: &dyn Fn(&str) -> Value, file: &str, prefix: &str, amount: Amount, deep: u32) {
         let json = read(file);
         self.files.insert(file.to_string());
         if deep > 8 {
@@ -568,9 +695,7 @@ impl Values {
         for (name, guess) in wanted(&json) {
             let given = examples.get(&name).filter(|value| var(value).is_some());
             let mut value = given.cloned().unwrap_or(guess);
-            if extreme {
-                value = most(&value);
-            }
+            value = amount.of(value);
             self.set.entry(format!("{prefix}{name}")).or_insert(value);
         }
         if let Ok(read) = UiFile::parse(&json.to_string()) {
@@ -598,7 +723,7 @@ impl Values {
                         return;
                     };
                     let row = file_from(file, row);
-                    let rows = rows(read, &row, &examples[name], extreme);
+                    let rows = rows(read, &row, &examples[name], amount);
                     self.files.extend(files(read, &row, 0));
                     self.lists.insert(format!("{prefix}{name}"), rows);
                 }
@@ -607,7 +732,7 @@ impl Values {
         });
         for (part, within, set) in more {
             let mut inner = Self::default();
-            inner.add(read, &part, &within, extreme, deep + 1);
+            inner.add(read, &part, &within, amount, deep + 1);
             self.files.extend(inner.files);
             self.actions.extend(inner.actions);
             self.lists.extend(inner.lists);
@@ -639,14 +764,14 @@ fn files(read: &dyn Fn(&str) -> Value, file: &str, deep: u32) -> Vec<String> {
 
 /// The rows a list is shown with: those that the menu gives as examples, or
 /// a few with those of the file of a row.
-fn rows(read: &dyn Fn(&str) -> Value, row: &str, given: &Value, extreme: bool) -> Vec<Row> {
+fn rows(read: &dyn Fn(&str) -> Value, row: &str, given: &Value, amount: Amount) -> Vec<Row> {
     let mut inner = Values::default();
-    inner.add(read, row, "", extreme, 1);
+    inner.add(read, row, "", amount, 1);
     let own = inner.set;
     let with = |more: &Value| {
         let mut row = own.clone();
         for (name, value) in more.as_object().into_iter().flatten() {
-            let value = if extreme { most(value) } else { value.clone() };
+            let value = amount.of(value.clone());
             row.insert(name.clone(), value);
         }
         row
@@ -654,11 +779,17 @@ fn rows(read: &dyn Fn(&str) -> Value, row: &str, given: &Value, extreme: bool) -
     let mut rows: Vec<Row> = match given {
         Value::Array(rows) => rows.iter().map(with).collect(),
         // How many of them.
-        Value::Number(n) => vec![own; n.as_u64().unwrap_or(5).min(200) as usize],
+        Value::Number(n) => vec![own; n.as_u64().unwrap_or(5).min(500) as usize],
         _ => vec![own; 5],
     };
-    if extreme && let Some(first) = rows.first().cloned() {
-        rows.resize(rows.len().max(40), first);
+    match amount {
+        Amount::Set => {}
+        Amount::Least => rows.clear(),
+        Amount::Most => {
+            if let Some(first) = rows.first().cloned() {
+                rows.resize(rows.len().max(500), first);
+            }
+        }
     }
     rows
 }
@@ -717,13 +848,30 @@ fn names_in(text: &str) -> Vec<(String, bool)> {
     names
 }
 
+impl Amount {
+    /// `value` in this amount.
+    fn of(self, value: Value) -> Value {
+        match (self, value) {
+            (Self::Most, value) => most(&value),
+            (Self::Least, Value::Number(_)) => 0.into(),
+            (Self::Least, Value::String(text)) if !is_word(&text) => "".into(),
+            (_, value) => value,
+        }
+    }
+}
+
+/// A colour, a file or the like, and nothing that is read.
+fn is_word(text: &str) -> bool {
+    text.starts_with('#') || text.contains(['/', ':']) || text == "accent"
+}
+
 /// `value` as long, or as large, as it may get in a game.
 fn most(value: &Value) -> Value {
     match value {
-        Value::Number(n) if n.is_i64() || n.is_u64() => 999_999.into(),
+        Value::Number(n) if n.is_i64() || n.is_u64() => 9_999_999.into(),
         Value::Number(_) => 1.0.into(),
         // Colours, files and choices stay.
-        Value::String(text) if text.starts_with('#') || text.contains(['/', ':']) || text == "accent" => value.clone(),
+        Value::String(text) if is_word(text) => value.clone(),
         Value::String(text) => {
             let long = format!("{text} Wolfeschlegelsteinhausenbergerdorff {text}");
             long.into()
@@ -758,7 +906,7 @@ mod tests {
     #[test]
     fn a_menu_is_shown_with_its_examples_and_guesses_for_the_rest() {
         let mut values = Values::default();
-        values.add(&files, "ui/shop.json", "", false, 0);
+        values.add(&files, "ui/shop.json", "", Amount::Set, 0);
         let set = |name: &str| values.set.get(name).cloned().unwrap_or_default();
         assert_eq!(set("coins"), 60);
         assert_eq!(set("who"), "who");

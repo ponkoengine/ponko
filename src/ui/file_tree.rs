@@ -231,6 +231,8 @@ pub(super) struct Opened {
     untold: Vec<String>,
     /// Its nodes go once it is closed ([`Ui::open`]).
     goes: bool,
+    /// The nodes that its file names neighbours of.
+    routed: Vec<UiId>,
     /// Frames it has been up, and has been closed again.
     up: u32,
     gone: u32,
@@ -496,6 +498,7 @@ impl Ui {
             told: Vec::new(),
             untold: Vec::new(),
             goes: false,
+            routed: Vec::new(),
             up: 0,
             gone: 0,
         });
@@ -757,6 +760,7 @@ impl Ui {
                 n.initial_focus = first;
             }
         }
+        self.route(at);
         for name in other {
             self.show_name(at, &name);
         }
@@ -772,6 +776,33 @@ impl Ui {
             .collect();
         self.locale.dirty = true;
         self.refill(root);
+    }
+
+    /// Has the focus go the ways that opened file `at` names.
+    fn route(&mut self, at: usize) {
+        use super::UiDirection::{Down, Left, Right, Up};
+        for id in std::mem::take(&mut self.files.open[at].routed) {
+            for way in [Up, Down, Left, Right] {
+                self.set_neighbor(id, way, None);
+            }
+        }
+        let file = &self.files.open[at];
+        let mut ways = Vec::new();
+        for b in &file.built {
+            for (way, name) in b.node.neighbors() {
+                let way = match way {
+                    "up" => Up,
+                    "down" => Down,
+                    "left" => Left,
+                    _ => Right,
+                };
+                ways.extend(file.named(name).map(|near| (b.id, way, near.id)));
+            }
+        }
+        for (id, way, near) in ways {
+            self.set_neighbor(id, way, Some(near));
+            self.files.open[at].routed.push(id);
+        }
     }
 
     /// Stands for a file that can't be read, so that a menu isn't just

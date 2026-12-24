@@ -553,17 +553,71 @@ impl Ui {
     /// sideways), else to the nearest one off to the side.
     pub(super) fn navigate(&mut self, direction: Vec2) {
         let Some(way) = UiDirection::of(direction) else { return };
-        let Some((focus, from)) = self.focus.and_then(|id| Some((id, self.rect(id)?))) else {
+        let Some(focus) = self.focus.filter(|&id| self.rect(id).is_some()) else {
             self.tab_focus(false);
             return;
         };
-        if let Some(named) = self.neighbor(focus, way)
-            && self.focusable(named)
-        {
+        if let Some(named) = self.named_neighbor(focus, way) {
             self.focus = Some(named);
             return;
         }
-        let (along, across) = way.spans(from);
+        let best = self.nearest(focus, way);
+        // In a list drawn by a file the next row may not be on screen yet.
+        if self.step_rows(way, best) {
+            return;
+        }
+        if best.is_some() {
+            self.focus = best;
+        }
+    }
+
+    /// Where the focus would go from `id` in `direction` now: to its
+    /// [`neighbor`](Self::neighbor), else to the control that lies nearest
+    /// that way. `None` if it stays, or if the widget uses that direction
+    /// itself, as a slider does with left and right. For tools that show the
+    /// way of a controller through a screen.
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::ui::{Ui, UiDirection, UiInput, UiLayout};
+    /// let mut ui = Ui::default();
+    /// let root = ui.root().layout(UiLayout::fill()).id();
+    /// let play = ui.button(root, "Play").layout(UiLayout::row(30.0)).id();
+    /// let quit = ui.button(root, "Quit").layout(UiLayout::row(30.0)).id();
+    /// ui.push_modeless(root);
+    /// ui.frame(vec2(320.0, 240.0), &UiInput::default());
+    /// assert_eq!(ui.focus_after(play, UiDirection::Down), Some(quit));
+    /// assert_eq!(ui.focus_after(quit, UiDirection::Down), None);
+    /// ```
+    #[must_use]
+    pub fn focus_after(&self, id: UiId, direction: UiDirection) -> Option<UiId> {
+        let sideways = matches!(direction, UiDirection::Left | UiDirection::Right);
+        let own = match self.widget(id)? {
+            UiWidget::Slider | UiWidget::NumberField | UiWidget::TextInput => sideways,
+            UiWidget::ColorArea => true,
+            UiWidget::ColorSlider => !sideways,
+            _ => false,
+        };
+        if own {
+            return None;
+        }
+        self.named_neighbor(id, direction)
+            .or_else(|| self.nearest(id, direction))
+    }
+
+    /// What can have the focus in `screen` now, in the order it was laid out:
+    /// that of the Tab key.
+    pub fn focus_order(&self, screen: UiId) -> impl Iterator<Item = UiId> + '_ {
+        let inside = move |id: &UiId| self.is_inside(*id, screen) && self.focusable(*id);
+        self.visible.iter().copied().filter(inside)
+    }
+
+    fn named_neighbor(&self, id: UiId, way: UiDirection) -> Option<UiId> {
+        self.neighbor(id, way).filter(|&named| self.focusable(named))
+    }
+
+    /// The control that is nearest to `focus` that way.
+    fn nearest(&self, focus: UiId, way: UiDirection) -> Option<UiId> {
+        let (along, across) = way.spans(self.rect(focus)?);
         // Two controls whose edges merely touch are not in line.
         let touch = self.scale;
         // A candidate's span along the way, how far its middle is along and
@@ -614,13 +668,7 @@ impl Ui {
                 (best, score) = (Some(id), cost);
             }
         }
-        // In a list drawn by a file the next row may not be on screen yet.
-        if self.step_rows(way, best) {
-            return;
-        }
-        if best.is_some() {
-            self.focus = best;
-        }
+        best
     }
 
     /// How far the scroll areas around `focus` that `id` isn't in still

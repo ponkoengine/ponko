@@ -172,6 +172,7 @@ mod access_native;
 mod anim;
 mod build;
 mod chart;
+mod check;
 mod color_picker;
 #[cfg(all(test, feature = "3d"))]
 mod dense_alloc_tests;
@@ -217,6 +218,7 @@ pub use access_native::UiAccessAdapter;
 pub use anim::{UiDrawn, UiProperty, UiRepeat, UiScreenTransition, UiTimeline, UiTransition, UiTween, UiValue};
 pub use build::{UiBuilder, UiLayout, UiTheme};
 pub use chart::{UiChartKind, UiChartOptions};
+pub use check::{UiFlaw, UiFlawKind, UiLimits};
 pub use color_picker::{UiColorPickerOptions, UiColorPickerParts};
 pub(crate) use file::{FORMAT as FILE_FORMAT, schema as file_schema};
 pub use file::{UiFile, UiFileNames};

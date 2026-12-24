@@ -87,6 +87,17 @@ impl TextSizes {
         *self.min_content.get_or_insert_with(measure)
     }
 
+    /// What it needs in a box `width` physical pixels wide, as far as it was
+    /// measured: a text that wraps goes on in the next line.
+    pub(super) fn needs(&self, wrap: bool, width: f32) -> Vec2 {
+        if !wrap {
+            return self.natural.unwrap_or_default();
+        }
+        let mut known = self.wrapped[..usize::from(self.len)].iter();
+        let height = known.find(|(room, _)| room.holds(width)).map_or(0.0, |w| w.1);
+        Vec2::new(0.0, height)
+    }
+
     /// Its height wrapped at `width`, measured with `measure` (given the
     /// room to wrap in, and narrowing it to the widths that wrap the same
     /// way) unless `width` wraps it as one of the last few it was measured
