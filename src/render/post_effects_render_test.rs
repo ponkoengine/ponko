@@ -16,11 +16,11 @@ use crate::render::{AntiAliasing, MaterialDesc, Model};
 
 /// A material that glows `level` grey whatever the light.
 fn glow(level: f32) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::BLACK,
         emissive: Color::rgb(level, level, level),
         ..Default::default()
-    }
+    })
 }
 
 /// A rig whose camera stands at the origin looking down -Z, with nothing

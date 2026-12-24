@@ -98,7 +98,7 @@ fn an_error_in_the_code_is_where_the_person_wrote_it() {
     run(|ctx| {
         let source = "var<private> a: f32 = 1.0; // value\nfn fragment(p: SpritePixel) -> vec4<f32> { return b; }";
         let error = ctx.gfx.try_create_sprite_shader("bad", source).unwrap_err().to_string();
-        assert!(error.contains("bad:2:52"), "{error}");
+        assert!(error.contains("bad:2:51"), "{error}");
         assert!(!error.contains("ponko_values"), "{error}");
     });
 }

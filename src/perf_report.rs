@@ -1490,13 +1490,13 @@ mod tests {
 
     fn memory(total_mb: u64, adapter: Option<u64>) -> GpuMemory {
         let mb = 1 << 20;
-        GpuMemory {
+        literal!(GpuMemory {
             textures: (total_mb - 1) * mb,
             shadows: mb,
             total: total_mb * mb,
             adapter_bytes: adapter,
             ..Default::default()
-        }
+        })
     }
 
     #[test]

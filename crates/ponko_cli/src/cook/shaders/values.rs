@@ -103,7 +103,7 @@ pub struct ShaderValues {
 
 /// Where the renderer keeps the values of a kind of shader.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Place {
+pub struct Place {
     /// The four vectors.
     pub numbers: &'static str,
     /// The engine's names of the images.
@@ -115,14 +115,14 @@ pub(crate) struct Place {
 }
 
 /// Material shaders.
-pub(crate) const MESH: Place = Place {
+pub const MESH: Place = Place {
     numbers: "material.custom",
     images: &["custom_texture0", "custom_texture1"],
     hooks: &["surface", "vertex", "ponko_drawn_position"],
     sampler: "material_sampler",
 };
 /// Sprite shaders.
-pub(crate) const SPRITE: Place = Place {
+pub const SPRITE: Place = Place {
     numbers: "material.params",
     images: &["material_texture0", "material_texture1"],
     hooks: &["fragment"],
@@ -130,14 +130,14 @@ pub(crate) const SPRITE: Place = Place {
 };
 
 /// Effects over the 3D frame.
-pub(crate) const EFFECT: Place = Place {
+pub const EFFECT: Place = Place {
     numbers: "material.custom",
     images: &["custom_texture0", "custom_texture1"],
     hooks: &["effect"],
     sampler: "material_sampler",
 };
 /// Effects over the 2D world.
-pub(crate) const EFFECT2D: Place = Place {
+pub const EFFECT2D: Place = Place {
     numbers: "material.params",
     images: &["material_texture0", "material_texture1"],
     hooks: &["effect"],
@@ -168,13 +168,13 @@ fn mark(comment: &str) -> Option<&str> {
 
 impl ShaderValue {
     /// `written`, as the material keeps it: its difference from the default.
-    pub(crate) fn kept(&self, written: [f32; 4]) -> [f32; 4] {
+    pub fn kept(&self, written: [f32; 4]) -> [f32; 4] {
         let (to, from) = (self.in_code(written), self.in_code(self.default));
         std::array::from_fn(|i| if i < self.kind.size() { to[i] - from[i] } else { 0.0 })
     }
 
     /// What `kept` numbers of a material stand for, as written.
-    pub(crate) fn written(&self, kept: [f32; 4]) -> [f32; 4] {
+    pub fn written(&self, kept: [f32; 4]) -> [f32; 4] {
         let from = self.in_code(self.default);
         let mut out: [f32; 4] = std::array::from_fn(|i| if i < self.kind.size() { kept[i] + from[i] } else { 0.0 });
         if self.is_color() {
@@ -205,7 +205,7 @@ fn linear(c: f32) -> f32 {
 }
 
 /// A linear part of a colour as it is chosen.
-pub(crate) fn on_screen(c: f32) -> f32 {
+pub fn on_screen(c: f32) -> f32 {
     if c <= 0.003_130_8 {
         c * 12.92
     } else {
@@ -444,7 +444,7 @@ fn says_more(says: &str, kind: &mut ValueKind) -> Result<Option<(f32, f32)>, Str
 ///
 /// # Errors
 /// As [`ShaderValues::read`].
-pub(crate) fn expanded<'s>(source: &'s str, place: &Place) -> Result<Cow<'s, str>, Problem> {
+pub fn expanded<'s>(source: &'s str, place: &Place) -> Result<Cow<'s, str>, Problem> {
     let all = ShaderValues::read(source)?;
     let tokens = super::shader_rules::tokens(source);
     let has = |name: &str| tokens.windows(2).any(|t| t[0].0 == "fn" && t[1].0 == name);
@@ -493,7 +493,7 @@ const NAMES: &str = "// ponko-image ";
 
 /// The engine's names of the images that [`expanded`] code declares, and its
 /// own for them.
-pub(crate) fn image_names(expanded: &str) -> Vec<(String, String)> {
+pub fn image_names(expanded: &str) -> Vec<(String, String)> {
     let said = expanded
         .lines()
         .filter_map(|line| line.strip_prefix(NAMES)?.split_once(' '));
@@ -502,7 +502,7 @@ pub(crate) fn image_names(expanded: &str) -> Vec<(String, String)> {
 }
 
 /// `code` with the engine's images called what the game's part calls them.
-pub(crate) fn renamed(code: String, names: &[(String, String)]) -> String {
+pub fn renamed(code: String, names: &[(String, String)]) -> String {
     if names.is_empty() {
         return code;
     }
@@ -520,7 +520,7 @@ pub(crate) fn renamed(code: String, names: &[(String, String)]) -> String {
 }
 
 /// A line of a composed shader and a column in it, as the person wrote it.
-pub(crate) fn as_written(line: &str, column: u32) -> (String, u32) {
+pub fn as_written(line: &str, column: u32) -> (String, u32) {
     let Some(at) = line.find(CALL) else {
         return (line.to_string(), column);
     };

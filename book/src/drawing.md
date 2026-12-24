@@ -366,9 +366,9 @@ let bar = Color::RED.lerp(Color::GREEN, 0.25);
 # Ok::<(), ponko::error::Error>(())
 ```
 
-`hex_rgba`, `lerp`, parsing and writing hex text are Rust only: a `PonkoColor`
-in C and C++ is four floats, and the games that use it mix, parse and write
-colors themselves.
+C++ has the same: `ponko::hex(0xFF8800)`, `hex_rgba(0xFF880080)`,
+`lerp(a, b, t)`, `with_alpha(c, 0.5f)`, `parse_color("#ff8800")` (a
+`ponko::result`) and `ponko::to_string(c)`. In C a `PonkoColor` is four floats.
 
 ## Coordinate spaces
 
@@ -386,8 +386,7 @@ no world-space selector. World-space 3D text uses the separate `Text3D` API.
 See [Camera, text and UI](camera-ui.md) for camera controls.
 
 `DrawParams` and `TextParams` start from `default()` and change what they need
-with `with_*` methods. They are `#[non_exhaustive]`, so external code cannot
-use struct literals. In C they are versioned descriptors: set `struct_size` and
+with `with_*` methods, or as `DrawParams { rotation: 0.5, ..default() }`. In C they are versioned descriptors: set `struct_size` and
 `version`, fill them with `ponko_draw_params_defaults` or
 `ponko_text_params_defaults`, and set fields (`params.screen = true` for window
 pixels). C++ starts from `ponko::draw_defaults()` and

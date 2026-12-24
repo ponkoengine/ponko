@@ -124,7 +124,10 @@ fn an_agent_takes_one_step_a_tick_whoever_runs_it() {
     assert!((-4.5..0.0).contains(&by_itself), "{by_itself}");
     // Added where the game wants it, or called from a system of its own.
     assert_eq!(walk(game().add(Phase::Input, systems::step_navmesh3d)), by_itself);
-    assert_eq!(walk(game().sim_system(|ctx| systems::step_navmesh3d(ctx))), by_itself);
+    assert_eq!(
+        walk(game().sim_system(|ctx: &mut Ctx| systems::step_navmesh3d(ctx))),
+        by_itself
+    );
     assert_eq!(walk(game().remove(Systems::STEP_NAVMESH3D)), -5.0);
 }
 #[test]
@@ -141,7 +144,7 @@ fn struct_update_agent_keeps_named_settings_and_defaults_the_rest() {
     assert_eq!(agent.radius, 0.25);
     assert_eq!(agent.destination, Some(vec3(5.0, 0.0, 0.0)));
     assert_eq!(agent.acceleration, default.acceleration);
-    assert_eq!(agent.avoidance, default.avoidance);
+    assert!(!agent.avoidance && default.avoidance);
     assert_eq!(agent.avoidance_weight, default.avoidance_weight);
     assert_eq!(agent.neighbour_distance, default.neighbour_distance);
 
@@ -226,7 +229,8 @@ fn invalid_inputs_return_errors_or_no_position() {
     assert!(
         NavMesh3D::bake(
             &[NavSource {
-                triangles: vec![[Vec3::NAN; 3]]
+                triangles: vec![[Vec3::NAN; 3]],
+                ..Default::default()
             }],
             NavBakeSettings::default()
         )
@@ -777,7 +781,10 @@ fn hill() -> NavSource {
             triangles.push([c, b, d]);
         }
     }
-    NavSource { triangles }
+    NavSource {
+        triangles,
+        ..Default::default()
+    }
 }
 /// The largest gap between the mesh's surface and the hill at points around
 /// `center`, between `inner` and `outer` metres from it.
@@ -1277,6 +1284,7 @@ fn a_mesh_for_a_character_leads_it_only_where_it_can_climb() {
         let [c, d] = [vec3(run, height, 5.0), vec3(run, height, -5.0)];
         let ramp = NavSource {
             triangles: vec![[a, c, d], [a, d, b]],
+            ..Default::default()
         };
         let nav = NavMesh3D::bake(&[ground(low), ground(high), ramp], settings).unwrap();
         nav.find_path(vec3(-5.0, 0.0, 0.0), vec3(5.0 + run, height, 0.0))

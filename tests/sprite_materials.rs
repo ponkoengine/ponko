@@ -1,7 +1,7 @@
 //! Sprite blend modes and sprite materials, headless: shader errors as data
 //! in the shader's own lines, the sprite hook's rules, hot reload of
 //! sprite shader files, and the handles' lifecycle. (What entities with a
-//! look draw is tested in `src/sprite_material.rs`.)
+//! look draw is tested in `crates/ponko_render/src/sprite_material.rs`.)
 #![cfg(feature = "window")]
 
 mod common;

@@ -406,7 +406,7 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
 ///
 /// let world = Game::new("Counter", 320, 240)
 ///     .setup(|ctx| { ctx.world.insert_resource(0_u32); })
-///     .sim_system(|ctx| *ctx.world.resource_mut::<u32>() += 1)
+///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
 ///     .run_headless(3);
 /// assert_eq!(*world.resource::<u32>(), 3);
 /// ```
@@ -470,6 +470,8 @@ pub struct Game {
     #[cfg(feature = "3d")]
     graphics_quality: Option<crate::render::GraphicsQuality>,
     fullscreen: bool,
+    /// The device it is played as.
+    device: Option<crate::device::Device>,
     /// From `player_settings`: the game's own part, until it starts.
     player_part: Option<crate::settings::OwnPart>,
     /// From `restore_window_settings`: open the first window with `window.json`.
@@ -523,6 +525,8 @@ pub struct Game {
     /// From `headless_frames`: headless runs also run frames and the UI.
     headless_frames: bool,
     headless_frame_duration: Option<Duration>,
+    /// Frames a second of a headless run whose ticks come when they are due.
+    headless_frame_rate: Option<f64>,
     /// From `draw_offscreen`: headless frames are drawn, without a window.
     #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
     draw_offscreen: bool,
@@ -842,6 +846,15 @@ fn next_system_id() -> u32 {
     id
 }
 
+/// Reads what came over the network, once before the systems of a frame.
+fn poll_network(ctx: &mut Ctx) {
+    let now = ctx.time.elapsed();
+    ctx.net
+        .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
+    ctx.enter_shared_level();
+    ctx.dress_replicas();
+}
+
 /// This frame's timing: the clock at the current sim speed (0 while
 /// paused), plus any single steps requested with `ctx.time.step()`.
 ///
@@ -857,7 +870,13 @@ fn next_system_id() -> u32 {
 ///   ticks runs the scenario slower than real time, with no backlog during
 ///   it and no burst after it.
 fn frame_timing(clock: &mut Clock, ctx: &mut Ctx, frame_dt: f64) -> FrameTiming {
-    let mut timing = clock.advance(frame_dt, ctx.effective_sim_speed());
+    let speed = ctx.effective_sim_speed();
+    frame_timing_at(speed, clock, ctx, frame_dt)
+}
+
+/// [`frame_timing`] with the clock at `speed`.
+fn frame_timing_at(speed: f64, clock: &mut Clock, ctx: &mut Ctx, frame_dt: f64) -> FrameTiming {
+    let mut timing = clock.advance(frame_dt, speed);
     let asked = ctx.take_pending_steps();
     if ctx.input.scenarios.run.is_none() {
         timing.fixed_steps += asked;
@@ -1180,6 +1199,7 @@ impl Game {
             #[cfg(feature = "3d")]
             graphics_quality: None,
             fullscreen: false,
+            device: None,
             player_part: None,
             restore_window: false,
             first_window: None,
@@ -1219,6 +1239,7 @@ impl Game {
             input_injection: false,
             headless_frames: false,
             headless_frame_duration: None,
+            headless_frame_rate: None,
             #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
             draw_offscreen: false,
             #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
@@ -1723,7 +1744,7 @@ impl Game {
     /// let world = Game::new("t", 1, 1)
     ///     .setup(setup)
     ///     .setup(|ctx| *ctx.world.resource_mut::<u32>() += 1) // runs after the first
-    ///     .sim_system(|ctx| *ctx.world.resource_mut::<u32>() *= 10)
+    ///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() *= 10)
     ///     .run_headless(1);
     /// assert_eq!(*world.resource::<u32>(), 20);
     /// ```
@@ -2270,7 +2291,7 @@ impl Game {
     ///         assert_eq!(ctx.state::<Screen>(), &Screen::Paused);
     ///         *ctx.world.resource_mut::<u32>() += 1;
     ///     })
-    ///     .sim_system(|ctx| match ctx.time.sim_tick() {
+    ///     .sim_system(|ctx: &mut Ctx| match ctx.time.sim_tick() {
     ///         0 => ctx.push_state(Screen::Paused),
     ///         1 => ctx.pop_state::<Screen>(),
     ///         _ => {}
@@ -2306,7 +2327,7 @@ impl Game {
     /// let world = Game::new("t", 1, 1)
     ///     .state(Screen::Playing)
     ///     .pause_in(Screen::Paused)
-    ///     .sim_system(|ctx| {
+    ///     .sim_system(|ctx: &mut Ctx| {
     ///         *ctx.world.resource_mut::<u32>() += 1;
     ///         if ctx.time.sim_tick() == 2 {
     ///             ctx.push_state(Screen::Paused);
@@ -2392,7 +2413,7 @@ impl Game {
     ///         ctx.ui.button(menu, "Resume").closes_screen();
     ///         menu
     ///     })
-    ///     .sim_system(|ctx| {
+    ///     .sim_system(|ctx: &mut Ctx| {
     ///         let menu = ctx.ui.find("pause.menu");
     ///         match ctx.time.sim_tick() {
     ///             0 => ctx.push_state(Screen::Paused),
@@ -2510,6 +2531,7 @@ impl Game {
         if let Some(messages) = self.messages.take() {
             ctx.net.messages = Some(messages);
         }
+        ctx.net.nearby.name(self.app_id.as_deref().unwrap_or(&self.title));
         ctx.net.session.lobby_addr = std::env::var("PONKO_LOBBY").ok().or_else(|| self.lobby.take());
         // A tool for whoever makes the game: a released one ignores it.
         #[cfg(debug_assertions)]
@@ -2533,20 +2555,21 @@ impl Game {
     /// Put game logic here so it behaves the same at any frame rate.
     ///
     /// Systems run in `Phase::AfterPhysics`, in registration order: this is
-    /// [`add`](Self::add)`(Phase::AfterPhysics, system)`. Use `add` for
-    /// another phase, or to give the system a name, an interval or a
-    /// declaration.
+    /// [`add`](Self::add)`(Phase::AfterPhysics, system)` and takes the same,
+    /// options included: `.sim_system(grow.every(30))`. Use `add` for
+    /// another phase.
     ///
     /// ```
     /// use ponko::prelude::*;
     ///
     /// let world = Game::new("Sim", 800, 600)
-    ///     .sim_system(|ctx| *ctx.world.resource_mut::<u32>() += 1)
-    ///     .sim_system(|ctx| *ctx.world.resource_mut::<u32>() *= 2)
+    ///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
+    ///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() *= 2)
     ///     .run_headless_with(1, |ctx| { ctx.world.insert_resource(0_u32); });
     /// assert_eq!(*world.resource::<u32>(), 2);
     /// ```
-    pub fn sim_system<F: FnMut(&mut Ctx) + 'static>(self, system: F) -> Self {
+    #[track_caller]
+    pub fn sim_system<T>(self, system: impl IntoSystem<T>) -> Self {
         self.add(Phase::AfterPhysics, system)
     }
 
@@ -2719,7 +2742,8 @@ impl Game {
 
     /// Adds a frame system: it runs once per rendered frame, after the
     /// simulation systems. Use it for input, camera and drawing. This is
-    /// [`add`](Self::add)`(Phase::Frame, system)`. In headless runs, enable
+    /// [`add`](Self::add)`(Phase::Frame, system)` and takes the same,
+    /// options included: `.system(menu.run_if(..))`. In headless runs, enable
     /// [`headless_frames`](Self::headless_frames) to run frame systems too.
     ///
     /// ```
@@ -2727,11 +2751,12 @@ impl Game {
     ///
     /// let world = Game::new("Frames", 800, 600)
     ///     .headless_frames(true)
-    ///     .system(|ctx| *ctx.world.resource_mut::<u32>() += 1)
+    ///     .system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
     ///     .run_headless_with(2, |ctx| { ctx.world.insert_resource(0_u32); });
     /// assert_eq!(*world.resource::<u32>(), 2);
     /// ```
-    pub fn system<F: FnMut(&mut Ctx) + 'static>(self, system: F) -> Self {
+    #[track_caller]
+    pub fn system<T>(self, system: impl IntoSystem<T>) -> Self {
         self.add(Phase::Frame, system)
     }
 
@@ -2860,13 +2885,55 @@ impl Game {
         self
     }
 
+    /// A headless run with the frames a screen of `fps` pictures a second
+    /// shows: 144 frames a second between 60 ticks, or 30 with two ticks
+    /// each. Ticks come when they are due, as in a window, and what a window
+    /// draws between two ticks (physics bodies,
+    /// [`SmoothMotion`](crate::smooth::SmoothMotion)) is drawn between them
+    /// here too. So a test finds what stutters on a screen nobody at hand
+    /// has. Turns on [`headless_frames`](Self::headless_frames).
+    ///
+    /// The run still ends after its ticks, and they give the same result at
+    /// every rate. While an input scenario runs, a frame has one tick at
+    /// most, as in a window.
+    ///
+    /// The environment variable `PONKO_OFFSCREEN_FPS=144` does the same to
+    /// any game without a change to its code, and draws it as
+    /// `PONKO_OFFSCREEN=1` does ([`draw_offscreen`](Self::draw_offscreen)).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// struct Frames(u32);
+    /// let world = Game::new("Run", 1280, 720)
+    ///     .headless_frame_rate(120.0)
+    ///     .system(|ctx: &mut Ctx| ctx.world.resource_mut::<Frames>().0 += 1)
+    ///     .run_headless_with(60, |ctx| ctx.world.insert_resource(Frames(0)));
+    /// assert_eq!(world.resource::<Frames>().0, 120);
+    /// ```
+    ///
+    /// # Panics
+    /// If `fps` is below 4 or not finite: a frame counts for a quarter of a
+    /// second at most.
+    #[track_caller]
+    pub fn headless_frame_rate(mut self, fps: f64) -> Self {
+        assert!(
+            usable_frame_rate(fps),
+            "headless_frame_rate({fps}): give the frames a second of a screen, at least 4"
+        );
+        self.headless_frames = true;
+        self.headless_frame_rate = Some(fps);
+        self
+    }
+
     /// A headless run that also draws: whole frames
     /// ([`headless_frames`](Self::headless_frames)) go through the window's
     /// renderer into a picture of the game's size that is never shown, so
     /// [`Graphics::save_screenshot`](crate::gfx::Graphics::save_screenshot) and the
     /// tools' `screenshot` work without a window. Each frame waits for the
-    /// GPU. Without a GPU the run fails: `run_headless` panics with the
-    /// reason, `try_run_headless` returns it.
+    /// GPU, unless `PONKO_BENCH` measures the run. Without a GPU the run
+    /// fails: `run_headless` panics with the reason, `try_run_headless`
+    /// returns it.
     ///
     /// The environment variable `PONKO_OFFSCREEN=1` does the same to any game
     /// without a change to its code: headless runs draw, and
@@ -3321,8 +3388,18 @@ impl Game {
     /// the same way in both.
     fn build_ctx(&mut self, headless: bool) -> Box<Ctx> {
         let fixed_dt = Clock::new(self.fixed_hz).fixed_dt();
+        self.device = crate::device::asked().or(self.device);
+        let device = self.device;
+        if let Some(device) = device {
+            (self.width, self.height) = (device.width as u32, device.height as u32);
+            self.fullscreen = false;
+            self.restore_window = false;
+        }
         let mut ctx = Ctx::boxed(fixed_dt, Vec2::new(self.width as f32, self.height as f32));
         ctx.seed = self.seed;
+        if let Some(device) = device {
+            ctx.play_as(device);
+        }
         ctx.gfx.hdr_output = self.hdr_output;
         #[cfg(feature = "3d")]
         if let Some(quality) = self.graphics_quality {
@@ -3508,7 +3585,7 @@ impl Game {
     /// fn roll(seed: u64) -> f32 {
     ///     let world = Game::new("Dice", 1, 1)
     ///         .seed(seed)
-    ///         .sim_system(|ctx| {
+    ///         .sim_system(|ctx: &mut Ctx| {
     ///             let roll = ctx.random().stream(0).f32();
     ///             ctx.world.insert_resource(roll);
     ///         })
@@ -3567,6 +3644,26 @@ impl Game {
     /// ```
     pub fn max_sim_time_per_frame(mut self, time: Duration) -> Self {
         self.max_sim_time = time;
+        self
+    }
+
+    /// Plays the game as on another device: its screen, its safe area and its
+    /// input, whatever this machine has. The game says what a player there
+    /// would stumble over: letters too small to read, buttons that a
+    /// controller doesn't reach, things under a phone's camera. For a test,
+    /// or a game for one device; `PONKO_DEVICE=steam-deck` does it to any
+    /// game without a change (`phone`, `phone-upright`, `tablet`,
+    /// `television`), and wins over this.
+    ///
+    /// ```
+    /// use ponko::device::Device;
+    /// use ponko::prelude::*;
+    /// Game::new("Shop", 1920, 1080)
+    ///     .device(Device::PHONE)
+    ///     .run_headless_with(1, |ctx| assert_eq!(ctx.window.safe_area().min.x, 47.0));
+    /// ```
+    pub fn device(mut self, device: crate::device::Device) -> Self {
+        self.device = Some(device);
         self
     }
 
@@ -3800,6 +3897,10 @@ impl Game {
         headless: bool,
     ) -> crate::window::WindowSettings {
         let defaults = self.default_window_settings();
+        // Neither the player nor the game decides the size of another device.
+        if self.device.is_some() {
+            return defaults;
+        }
         let title = defaults.title.clone();
         let settings = if self.player_part.is_some() && (!headless || self.own_folder()) {
             let saved = crate::settings::Settings::window_over(storage, &defaults);
@@ -3844,11 +3945,7 @@ impl Game {
     /// clock's run while they take less than `max_sim_time`.
     fn run_systems_within(&mut self, ctx: &mut Ctx, fixed_steps: u32, max_sim_time: Duration) {
         self.ensure_schedule();
-        let now = ctx.time.elapsed();
-        ctx.net
-            .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
-        ctx.enter_shared_level();
-        ctx.dress_replicas();
+        poll_network(ctx);
         ctx.frame_begin_services();
         self.begin_timings(ctx);
         let (first_tick, speed) = (ctx.time.sim_tick(), ctx.effective_sim_speed());
@@ -3882,8 +3979,7 @@ impl Game {
         ctx.net.frame_times.frame(ctx.time.dt());
         ctx.net
             .replication_frame(&mut ctx.world, f64::from(ctx.time.fixed_alpha()));
-        // Headless frames line up with ticks.
-        if !ctx.headless {
+        if ctx.draws_between_ticks() {
             crate::smooth::draw(&mut ctx.world, ctx.time.fixed_alpha());
         }
         let n_sim = self.sim_systems.len();
@@ -4331,7 +4427,7 @@ impl Game {
     /// use ponko::prelude::*;
     /// let world = Game::new("t", 1, 1)
     ///     .setup(|ctx| ctx.world.insert_resource(0_u64))
-    ///     .sim_system(|ctx| *ctx.world.resource_mut::<u64>() += 1)
+    ///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u64>() += 1)
     ///     .run_headless(10);
     /// assert_eq!(*world.resource::<u64>(), 10);
     /// ```
@@ -4428,6 +4524,14 @@ impl Game {
         self.profile_headless_with(warmup, ticks, |_| {})
     }
 
+    /// Whether a headless run draws ([`draw_offscreen`](Self::draw_offscreen)).
+    fn draws_offscreen(&self) -> bool {
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        return self.draw_offscreen;
+        #[cfg(not(all(feature = "window", not(target_arch = "wasm32"))))]
+        false
+    }
+
     fn run_headless_inner(
         mut self,
         ticks: u64,
@@ -4441,8 +4545,24 @@ impl Game {
         #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
         if offscreen_asked() {
             self = self.draw_offscreen(true);
+            self.headless_frame_rate = offscreen_rate().or(self.headless_frame_rate);
         }
         let mut ctx = self.build_ctx(true);
+        // Set by hand after it, `headless_frames(false)` wins.
+        let frame_rate = self.headless_frame_rate.filter(|_| self.headless_frames);
+        ctx.own_frame_rate = frame_rate.is_some();
+        #[cfg(not(target_arch = "wasm32"))]
+        if bench_asked() && !self.draws_offscreen() {
+            let help = if cfg!(feature = "window") {
+                "set PONKO_OFFSCREEN=1 too"
+            } else {
+                "build it with the engine's `window` feature and set PONKO_OFFSCREEN=1 too"
+            };
+            ponko_base::say!(
+                Warn,
+                "PONKO_BENCH measures drawn frames, and this run draws none: {help}"
+            );
+        }
         #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
         if self.draw_offscreen {
             let size = (self.width.max(1), self.height.max(1));
@@ -4452,6 +4572,13 @@ impl Game {
                     // Only the window and audio device are absent. Setup
                     // must create real GPU assets for offscreen drawing.
                     ctx.gfx.headless = false;
+                    // Its frames are measured as a window's are.
+                    ctx.perf.headless = false;
+                    ctx.perf.profiler = crate::profiler::Profiler::from_env().without_window();
+                    if let Some(step) = ctx.perf.profiler.bench_step() {
+                        self.headless_frame_duration = Some(Duration::from_secs_f64(step));
+                    }
+                    ctx.sync_profiling();
                 }
                 Err(why) => {
                     return Err(crate::error::Error::new(
@@ -4482,7 +4609,11 @@ impl Game {
         ctx.apply_commands();
         ctx.gfx.discard_draws();
 
-        let frame_duration = self.headless_frame_duration.filter(|_| self.headless_frames);
+        let frame_duration = match frame_rate {
+            Some(fps) => Some(Duration::from_secs_f64(1.0 / fps)),
+            None => self.headless_frame_duration.filter(|_| self.headless_frames),
+        };
+        let mut clock = Clock::new(self.fixed_hz);
         let frame_seconds = frame_duration.map_or(fixed_dt, |duration| duration.as_secs_f64());
         let mut frame_clock = frame_duration.map(|_| Instant::now());
         let timing = FrameTiming {
@@ -4497,6 +4628,7 @@ impl Game {
             ctx.perf.set_profiling(true);
         }
         let total = ticks + warmup.unwrap_or(0);
+        let mut warming = warmup.filter(|w| *w > 0);
         let mut ran = 0;
         // Tests say nothing about their speed; a game a tool plays does.
         #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
@@ -4510,11 +4642,9 @@ impl Game {
         while ran < total && !ctx.quit_requested() {
             // Messages are polled every pass: while paused, and while
             // lockstep waits for inputs.
-            let now = ctx.time.elapsed();
-            ctx.net
-                .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
-            ctx.enter_shared_level();
-            ctx.dress_replicas();
+            if frame_rate.is_none() {
+                poll_network(&mut ctx);
+            }
             if let Some(control) = &control {
                 control.poll(&mut ctx);
                 if ctx.quit_requested() {
@@ -4522,11 +4652,15 @@ impl Game {
                 }
                 // A paused game runs only the ticks tools ask for.
                 if ctx.time.paused_by_hand() && !ctx.take_one_step() {
+                    if frame_rate.is_some() {
+                        poll_network(&mut ctx);
+                    }
                     #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
                     if self.draw_offscreen && ctx.gfx.screenshot_waits() {
                         // A picture of the world as it stands: a frame without a tick.
                         ctx.begin_frame(FrameTiming {
                             fixed_steps: 0,
+                            alpha: ctx.time.fixed_alpha(),
                             game: 0.0,
                             ..timing
                         });
@@ -4542,29 +4676,56 @@ impl Game {
                     continue;
                 }
             }
-            if !self.lockstep_ready(&mut ctx) {
+            if frame_rate.is_none() && !self.lockstep_ready(&mut ctx) {
                 if !ctx.net.lockstep.wait() {
                     break;
                 }
                 continue;
             }
-            ran += 1;
             let tick_start = Instant::now();
-            let game = if ctx.time.paused_by_state() { 0.0 } else { timing.game };
-            ctx.begin_frame(FrameTiming { game, ..timing });
+            #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+            let start_ns = crate::scope::now_ns();
+            let mut timing = match frame_rate {
+                Some(fps) => {
+                    let stepped = control.is_some() && ctx.time.paused_by_hand();
+                    if stepped {
+                        ctx.time.queue_steps(1); // the one taken above
+                    }
+                    // Nobody is there to end a pause: its ticks count too.
+                    let speed = match ctx.effective_sim_speed() {
+                        0.0 if !stepped => 1.0,
+                        speed => speed,
+                    };
+                    let mut timing = frame_timing_at(speed, &mut clock, &mut ctx, 1.0 / fps);
+                    let left = u32::try_from(total - ran).unwrap_or(u32::MAX);
+                    timing.fixed_steps = timing.fixed_steps.min(left);
+                    timing
+                }
+                None => {
+                    ran += 1;
+                    timing
+                }
+            };
+            if ctx.time.paused_by_state() {
+                timing.game = 0.0;
+            }
+            ctx.begin_frame(timing);
             ctx.frame_prepare_services(frame_clock.unwrap_or_else(Instant::now));
             if let (Some(now), Some(duration)) = (frame_clock, frame_duration) {
                 frame_clock = now.checked_add(duration);
             }
             if self.headless_frames {
-                self.run_headless_frame(&mut ctx);
+                if frame_rate.is_some() {
+                    // The frame of a window, with the ticks that are due.
+                    self.run_systems_within(&mut ctx, timing.fixed_steps, Duration::MAX);
+                    ctx.localize_ui();
+                    ran += u64::from(ctx.time.fixed_steps());
+                } else {
+                    self.run_headless_frame(&mut ctx);
+                }
                 // As before a drawn frame, so a test finds them in the UI; one
                 // that is drawn does it itself.
-                #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
-                let drawn = self.draw_offscreen;
-                #[cfg(not(all(feature = "window", not(target_arch = "wasm32"))))]
-                let drawn = false;
-                if !drawn {
+                if !self.draws_offscreen() {
                     crate::interact::show_prompts(&mut ctx);
                     crate::ui::follow_world(&mut ctx, true);
                 }
@@ -4590,30 +4751,48 @@ impl Game {
                 if ctx.gfx.screenshot_waits() {
                     ctx.perf.slow.rest();
                 }
-                let render_start_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
-                ctx.render_frame();
+                ctx.draw_perf_hud();
+                let systems_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
+                let render_start = Instant::now();
+                let status = ctx.render_frame();
                 ctx.notice_gpu_loss();
-                let drawn_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
-                if let Some(renderer) = &ctx.gfx.renderer {
+                let render_ms = render_start.elapsed().as_secs_f32() * 1000.0;
+                // A benchmark lets two frames wait on the GPU, as a window
+                // does; anything else sees each frame finished.
+                if !ctx.perf.profiler.benchmarking()
+                    && let Some(renderer) = &ctx.gfx.renderer
+                {
                     renderer.wait_for_gpu();
                 }
-                if watched {
-                    let sample = crate::profiler::FrameSample {
-                        frame_ms,
-                        render_start_ms,
-                        render_ms: drawn_ms - render_start_ms,
-                        ..Default::default()
-                    };
-                    let ticks = ctx.time.fixed_steps();
-                    ctx.perf.watch_frame(&sample, ticks);
-                    frame_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
+                // As in a window: how long the frame before took, with what
+                // this one did.
+                let sample = crate::profiler::FrameSample {
+                    frame_ms,
+                    systems_start_ms: 0.0,
+                    systems_ms,
+                    render_start_ms: systems_ms,
+                    render_ms,
+                    wait_ms: ctx.perf.display_wait_ms(),
+                    gpu_ms: ctx.perf.last_render_stats.gpu_ms,
+                    presented: status.drew(),
+                    start_ns,
+                };
+                if ctx.record_frame(sample) {
+                    #[cfg(feature = "3d")]
+                    window::print_mesh_costs(&ctx);
+                    ctx.quit();
                 }
+                frame_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
             }
             ctx.gfx.discard_draws();
             ctx.input.end_frame();
             if ctx.perf.state.on {
-                ctx.end_perf_frame(tick_start.elapsed().as_secs_f32() * 1000.0);
-                if warmup == Some(ran) {
+                // A drawn frame was recorded with its drawing above.
+                if !self.draws_offscreen() {
+                    ctx.end_perf_frame(tick_start.elapsed().as_secs_f32() * 1000.0);
+                }
+                if warming.is_some_and(|w| ran >= w) {
+                    warming = None;
                     ctx.perf.state.collector.clear();
                 }
             }
@@ -4621,7 +4800,14 @@ impl Game {
             if let Some(observe) = &mut self.bench_after_frame {
                 observe(&mut ctx, tick_start.elapsed());
             }
+            // Lockstep: the due tick waits for the others' input.
+            if frame_rate.is_some() && timing.fixed_steps > 0 && ctx.time.fixed_steps() == 0 && !ctx.net.lockstep.wait()
+            {
+                break;
+            }
         }
+        // The world as the last tick left it, at every rate.
+        crate::smooth::take_back(&mut ctx.world);
         ctx.before_leaving();
         let report = warmup.map(|_| ctx.perf.report());
         Ok((std::mem::take(&mut ctx.world), report))
@@ -4741,10 +4927,38 @@ impl Game {
     }
 }
 
+/// `PONKO_BENCH=<frames>`: the run is a benchmark.
+#[cfg(not(target_arch = "wasm32"))]
+fn bench_asked() -> bool {
+    std::env::var("PONKO_BENCH").is_ok_and(|v| v.trim().parse::<u64>().is_ok_and(|n| n > 0))
+}
+
 /// `PONKO_OFFSCREEN=1`: draw without a window ([`Game::draw_offscreen`]).
 #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
 fn offscreen_asked() -> bool {
-    std::env::var("PONKO_OFFSCREEN").is_ok_and(|v| !v.is_empty() && v != "0")
+    std::env::var("PONKO_OFFSCREEN").is_ok_and(|v| !v.is_empty() && v != "0") || offscreen_rate().is_some()
+}
+
+/// `PONKO_OFFSCREEN_FPS=144`: [`Game::headless_frame_rate`] and offscreen drawing.
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+fn offscreen_rate() -> Option<f64> {
+    let asked = std::env::var("PONKO_OFFSCREEN_FPS").ok().filter(|v| !v.is_empty())?;
+    let fps = asked.parse().ok().filter(|fps| usable_frame_rate(*fps));
+    if fps.is_none() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            ponko_base::say!(
+                Warn,
+                "PONKO_OFFSCREEN_FPS={asked:?} isn't a number of 4 or more; ignored"
+            )
+        });
+    }
+    fps
+}
+
+/// A frame counts for a quarter of a second at most (`MAX_FRAME_DT`).
+fn usable_frame_rate(fps: f64) -> bool {
+    fps.is_finite() && fps >= 4.0
 }
 
 /// `PONKO_COMPONENTS=<file>`: [`Game::run`] runs the setup headless, writes
@@ -5069,7 +5283,7 @@ mod tests {
         let entity = ctx.world.spawn((skeleton, animator));
         // Keeps the built-in animator system; it has nothing to draw.
         let mut game = Game::new("t", 1, 1)
-            .system(move |ctx| ctx.world.get_mut::<Skeleton>(entity).unwrap().pose[0].position.x = 7.0)
+            .system(move |ctx: &mut Ctx| ctx.world.get_mut::<Skeleton>(entity).unwrap().pose[0].position.x = 7.0)
             .add(Phase::Animate, move |ctx: &mut Ctx| {
                 // Before the built-in animators, although it was added after them.
                 assert_eq!(ctx.world.get::<Skeleton>(entity).unwrap().pose[0].position.x, 7.0);
@@ -5152,7 +5366,7 @@ mod tests {
             .add(Phase::Late, |ctx: &mut Ctx| log(ctx, "late"))
             .add(Phase::Animate, |ctx: &mut Ctx| log(ctx, "animate"))
             .add(Phase::Frame, |ctx: &mut Ctx| log(ctx, "frame1"))
-            .system(|ctx| log(ctx, "frame2"))
+            .system(|ctx: &mut Ctx| log(ctx, "frame2"))
             .add(Phase::SimLast, |ctx: &mut Ctx| log(ctx, "sim_last"))
             .add(Phase::AfterPhysics, |ctx: &mut Ctx| log(ctx, "after"))
             .add(Phase::Physics, |ctx: &mut Ctx| log(ctx, "physics"))

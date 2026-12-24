@@ -175,11 +175,11 @@ fn an_instance_batch_displays_an_icon_in_the_frame_that_draws_it() {
             }],
             &[transform],
             &[],
-            InstanceBatchOptions {
+            literal!(InstanceBatchOptions {
                 culling,
                 cast_shadows: false,
                 ..Default::default()
-            },
+            }),
         );
 
         let first = scene.frame();

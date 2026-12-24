@@ -39,10 +39,10 @@ fn mask_floor(stage: &mut Stage, lo: Vec2, hi: Vec2) {
     let (shader, _) = stage.shader("sun_mask.wgsl", MASK);
     let floor = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             shader: Some(shader),
             ..MaterialDesc::color(Color::WHITE)
-        },
+        }),
     );
     stage.block(floor, vec3(lo.x, -1.0, lo.y), vec3(hi.x, 0.0, hi.y));
 }
@@ -405,11 +405,11 @@ fn contact_hardening_shadows_of_cutout_casters_keep_their_holes() {
     // Negative control: the same sheet without holes shadows that spot.
     let solid = stage.mesh(
         &MeshData::plane(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             blend: Blend::Opaque,
             double_sided: true,
             ..MaterialDesc::color(Color::rgb(0.9, 0.8, 0.1))
-        },
+        }),
     );
     stage.ctx.world.spawn((
         Transform3D {

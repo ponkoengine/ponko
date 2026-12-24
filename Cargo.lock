@@ -3050,11 +3050,12 @@ dependencies = [
 
 [[package]]
 name = "navmesh-rs"
-version = "0.2.1"
+version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79b60a7d13695c117109b589977b2746867abfc10b0c5255dcc6cb8a271e9be2"
+checksum = "3dbfbc65df3899b7c443257c3cde86a313bb38fa4354e5c26352f0bc265dc530"
 dependencies = [
  "libm",
+ "rayon",
  "sha2",
 ]
 
@@ -4017,7 +4018,6 @@ dependencies = [
  "accesskit_unix",
  "accesskit_windows",
  "arboard",
- "ash",
  "async-io",
  "atspi-proxies",
  "backtrace",
@@ -4025,7 +4025,6 @@ dependencies = [
  "block2 0.6.2",
  "bytemuck",
  "egui",
- "egui-wgpu",
  "egui-winit",
  "epaint_default_fonts",
  "flate2",
@@ -4044,7 +4043,6 @@ dependencies = [
  "kira",
  "ktx2",
  "libc",
- "libloading",
  "libm",
  "log",
  "lz4_flex",
@@ -4062,7 +4060,6 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-io-surface",
  "objc2-metal 0.3.2",
- "objc2-quartz-core 0.3.2",
  "objc2-ui-kit 0.3.2",
  "orx-parallel-wasm-allocator",
  "png",
@@ -4074,6 +4071,7 @@ dependencies = [
  "ponko_image_diff",
  "ponko_macros",
  "ponko_net",
+ "ponko_render",
  "puffin",
  "puffin_http",
  "quick-xml",
@@ -4108,12 +4106,10 @@ dependencies = [
  "web-sys",
  "web-time",
  "wgpu",
- "wgpu-naga-bridge",
  "windows",
  "winit",
  "x11rb",
  "xkeysym",
- "xxhash-rust",
  "zbus",
 ]
 
@@ -4159,6 +4155,7 @@ dependencies = [
  "libc",
  "ponko",
  "ponko_ecs",
+ "ponko_unity",
  "rapier2d",
  "rapier3d",
  "rayon",
@@ -4310,6 +4307,49 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "x25519-dalek",
+]
+
+[[package]]
+name = "ponko_render"
+version = "0.2.0"
+dependencies = [
+ "ash",
+ "block2 0.6.2",
+ "bytemuck",
+ "egui",
+ "egui-wgpu",
+ "glam 0.34.2",
+ "half",
+ "image",
+ "js-sys",
+ "libc",
+ "libloading",
+ "lz4_flex",
+ "meshopt",
+ "naga",
+ "objc2 0.6.5",
+ "objc2-metal 0.3.2",
+ "objc2-quartz-core 0.3.2",
+ "pollster",
+ "ponko_anim",
+ "ponko_base",
+ "ponko_ecs",
+ "ponko_image_diff",
+ "ponko_macros",
+ "rayon",
+ "rustfft",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
+ "wgpu",
+ "wgpu-naga-bridge",
+ "windows",
+ "winit",
+ "xxhash-rust",
 ]
 
 [[package]]

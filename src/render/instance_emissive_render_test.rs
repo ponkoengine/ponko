@@ -19,13 +19,13 @@ pub(super) const RIGHT: Vec3 = Vec3::new(1.5, 0.0, 0.0);
 
 /// A grey cube whose material glows orange.
 pub(super) fn lamp_material() -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::rgb(0.3, 0.3, 0.3),
         emissive: Color::rgb(1.0, 0.5, 0.1),
         // Fully rough: no reflection of one copy shows on the other.
         roughness: 1.0,
         ..Default::default()
-    }
+    })
 }
 
 /// A rig in the dark (no sun, no sky or ambient light), looking at the two
@@ -285,10 +285,10 @@ fn bloomed(emissive: Option<[f32; 2]>) -> Option<(support::Image, support::Image
             set_batch(&mut rig, batch, 0, &strengths);
         }
         None => {
-            let dark = MaterialDesc {
+            let dark = literal!(MaterialDesc {
                 emissive: Color::BLACK,
                 ..lamp_material()
-            };
+            });
             let unlit = rig.mesh(&MeshData::cube(1.0), dark);
             rig.ctx.world.spawn((Transform3D::at(LEFT), Model::new(mesh)));
             rig.ctx.world.spawn((Transform3D::at(RIGHT), Model::new(unlit)));
@@ -388,10 +388,10 @@ fn a_material_shader_reads_each_copys_emissive_strength() {
         .expect("compiles");
     let mesh = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             shader: Some(shader),
             ..lamp_material()
-        },
+        }),
     );
     let transforms = [Mat4::from_translation(LEFT), Mat4::from_translation(RIGHT)];
     let batch = rig.batch(mesh, &transforms, Default::default());

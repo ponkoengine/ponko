@@ -278,7 +278,7 @@ pub(crate) fn settings_from_json(world: &World, value: Value) -> Result<Particle
     };
     let count = |n: u64, what: &str| usize::try_from(n).map_err(|_| format!("particle {what} is too large"));
     let defaults = ParticleSettings3D::default();
-    let s = ParticleSettings3D {
+    let s = literal!(ParticleSettings3D {
         rate: j.rate,
         burst: count(j.burst, "burst")?,
         duration: j.duration,
@@ -330,7 +330,8 @@ pub(crate) fn settings_from_json(world: &World, value: Value) -> Result<Particle
         stretch: j.stretch,
         colors: j.colors.into(),
         mesh,
-    };
+        ..Default::default()
+    });
     if s.max_particles > MAX_POOL {
         return Err(format!("particle max_particles is above {MAX_POOL}"));
     }

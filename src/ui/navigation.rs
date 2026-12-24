@@ -43,7 +43,6 @@ const STICK_TURN: f32 = 1.25;
 /// assert_eq!(ui.navigation().repeat_delay, 0.8);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct UiNavigation {
     /// Seconds a key, d-pad direction or stick is held before it repeats.
     /// ```

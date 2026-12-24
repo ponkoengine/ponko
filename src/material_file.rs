@@ -4,7 +4,7 @@
 //! is [based on](MaterialFile::based_on). What draws it is made in
 //! `three::material_file` (models) and `sprite_material` (sprites).
 
-use glam::{Vec2, Vec3, Vec4};
+use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -12,6 +12,7 @@ use crate::color::Color;
 use crate::error::{Error, ErrorKind};
 use crate::reflect::parts::Part;
 use crate::reflect::{Form, schema_item};
+pub use crate::render::ParamValue;
 
 /// What a file says first, to be known as a material.
 pub(crate) const FORMAT: &str = "ponko-material";
@@ -216,66 +217,7 @@ pub struct MaterialParam {
     pub value: ParamValue,
 }
 
-/// What a [`MaterialParam`] holds. A shader reads it as a `vec4f`, with 0 in
-/// the numbers it doesn't have.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum ParamValue {
-    /// One number.
-    Number(f32),
-    /// On or off.
-    Switch(bool),
-    /// Two numbers.
-    Two(Vec2),
-    /// Three numbers.
-    Three(Vec3),
-    /// Four numbers.
-    Four(Vec4),
-    /// A colour, as `#rrggbb` or `#rrggbbaa`.
-    Color(#[serde(with = "hex_color")] Color),
-}
-
-impl ParamValue {
-    /// As the shader reads it.
-    ///
-    /// ```
-    /// use ponko::assets::ParamValue;
-    /// use ponko::prelude::*;
-    /// assert_eq!(ParamValue::Number(2.0).vec4(), vec4(2.0, 0.0, 0.0, 0.0));
-    /// ```
-    #[must_use]
-    pub fn vec4(&self) -> Vec4 {
-        match self {
-            Self::Number(x) => Vec4::new(*x, 0.0, 0.0, 0.0),
-            Self::Switch(on) => Vec4::new(f32::from(u8::from(*on)), 0.0, 0.0, 0.0),
-            Self::Two(v) => v.extend(0.0).extend(0.0),
-            Self::Three(v) => v.extend(0.0),
-            Self::Four(v) => *v,
-            Self::Color(c) => Vec4::new(c.r, c.g, c.b, c.a),
-        }
-    }
-}
-
-/// `#rrggbb` in a file.
-mod hex_color {
-    use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
-
-    use crate::color::Color;
-
-    /// By its name [`shape_of`](crate::reflect::shape::shape_of) knows it.
-    #[derive(Deserialize)]
-    struct ColorCode(String);
-
-    pub fn serialize<S: Serializer>(c: &Color, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_str(c)
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Color, D::Error> {
-        ColorCode::deserialize(d)?.0.parse().map_err(D::Error::custom)
-    }
-}
-
-/// [`hex_color`], or nothing.
+/// A colour as text, or nothing.
 pub(crate) mod hex {
     use serde::{Deserialize, Deserializer, Serializer};
 
@@ -283,14 +225,14 @@ pub(crate) mod hex {
 
     pub fn serialize<S: Serializer>(c: &Option<Color>, s: S) -> Result<S::Ok, S::Error> {
         match c {
-            Some(c) => super::hex_color::serialize(c, s),
+            Some(c) => crate::render::shader_inputs::hex_color::serialize(c, s),
             None => s.serialize_none(),
         }
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Color>, D::Error> {
         #[derive(Deserialize)]
-        struct Hex(#[serde(with = "super::hex_color")] Color);
+        struct Hex(#[serde(with = "crate::render::shader_inputs::hex_color")] Color);
         Ok(Option::<Hex>::deserialize(d)?.map(|h| h.0))
     }
 }

@@ -47,6 +47,7 @@ notices, and an `Info.plist` written from [`assets/project.json`](project.md):
 | `UIRequiredDeviceCapabilities` `arm64`, `metal` | the engine | the renderer needs Metal |
 | `UIDeviceFamily` iPhone and iPad, `UIRequiresFullScreen`, `UIStatusBarHidden`, `UILaunchScreen` | the engine | a full-screen game without a status bar, with an empty launch screen |
 | `UISupportedInterfaceOrientations` (and `~ipad`) | `orientation` | which ways the game turns |
+| `NSLocalNetworkUsageDescription` | the engine | iOS asks the player once whether the game may use the local network, and shows this sentence |
 | `CFBundleIcons` | `icon` | the icon at 120, 180 (iPhone), 152 and 167 (iPad) pixels, opaque, from the game's PNG |
 
 ```json

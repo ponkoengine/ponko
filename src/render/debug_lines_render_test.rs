@@ -56,12 +56,12 @@ fn scene_reading_pane(stage: &mut Stage) {
     );
     let pane = stage.mesh(
         &crate::render::MeshData::cube(1.0),
-        crate::render::MaterialDesc {
+        literal!(crate::render::MaterialDesc {
             color: Color::BLACK,
             blend: crate::render::Blend::Transparent,
             shader: Some(shader),
             ..Default::default()
-        },
+        }),
     );
     stage.block(pane, vec3(-3.0, 2.0, -1.0), vec3(-2.5, 2.5, -0.5));
 }

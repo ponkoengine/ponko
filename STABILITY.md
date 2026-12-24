@@ -20,10 +20,11 @@ What a game keeps through its *own* changes is the game's: a save written
 before a component was renamed or split is carried over by the game's
 migration steps (the guide's [Saves and settings](book/src/storage.md)).
 
-Enums and structs that grow are `#[non_exhaustive]` (`ErrorKind`, `Key`,
-`MouseButton`, `GamepadButton`, `LockstepState`, `BodyKind`, the render
-descriptors and settings, ...): matches need a `_` arm and such structs are
-built through their constructors or `Default`.
+Enums that grow are `#[non_exhaustive]` (`ErrorKind`, `Key`, `MouseButton`,
+`GamepadButton`, `LockstepState`, `BodyKind`, ...), and so are structs that the
+engine fills in, such as reports: matches need a `_` arm. Settings are written
+with `..default()` (`ThirdPersonCamera { distance: 4.0, ..default() }`), so
+they can grow, too.
 
 ## Maturity levels
 
@@ -322,7 +323,7 @@ is one the game's code can't declare too, so the engine reserves the prefix
 - Every name it adds starts with `ponko_` (helpers such as
   `ponko_terrain_height`, internal functions and bindings, and hooks such as
   `ponko_drawn_position`). A few short names are older than the rule; the
-  test `src/render/gpu3d/shader_namespace_test.rs` holds their list, which
+  test `crates/ponko_render/src/render/gpu3d/shader_namespace_test.rs` holds their list, which
   doesn't grow.
 - A game's shader doesn't declare names that start with `ponko_`, other
   than the hooks documented under the prefix. Any other name is the game's.

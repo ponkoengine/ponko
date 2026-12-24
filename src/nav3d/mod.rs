@@ -22,20 +22,28 @@ use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
 use crate::orders::{Groups, Part};
 use crate::render::MeshData;
+use area::{Filters, is_plain};
+pub use area::{NavArea, NavRules, NavZone};
 use changes::{Area, Changes, Layout};
 use glam::{Vec2, Vec3};
+use link::{Crossing, Links};
+pub use link::{NavCrossing, NavLink, NavLinkKind};
 use navmesh_rs::{Limits, Workspace, bake, crowd, detour, recast, tilecache};
 use ponko_ecs::Component;
 use ponko_ecs::{Entity, World};
+use rebake::Level;
 use serde::{Deserialize, Serialize};
 use shape::Footprint;
 pub use shape::{NavConvexPolygon, NavObstacleShape};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod area;
 mod carve;
 mod changes;
+mod link;
 mod order;
+mod rebake;
 mod save;
 mod shape;
 
@@ -60,10 +68,16 @@ pub struct NavSource {
     /// World-space triangles, facing up for walkable floors.
     /// ```
     /// use ponko::prelude::*;
-    /// let source = ponko::nav::NavSource { triangles: vec![[Vec3::ZERO, Vec3::Z, Vec3::X]] };
+    /// let triangles = vec![[Vec3::ZERO, Vec3::Z, Vec3::X]];
+    /// let source = ponko::nav::NavSource { triangles, ..Default::default() };
     /// assert_eq!(source.triangles.len(), 1);
     /// ```
     pub triangles: Vec<[Vec3; 3]>,
+    /// What kind of ground the triangles are.
+    pub area: NavArea,
+    /// Pieces of the level whose ground, whatever source it is of, is of
+    /// another kind.
+    pub zones: Vec<NavZone>,
 }
 impl NavSource {
     /// Transforms mesh triangles to world space, preserving winding under mirrors.
@@ -77,17 +91,13 @@ impl NavSource {
     pub fn from_mesh(mesh: &MeshData, transform: Transform3D) -> Self {
         let mut triangles = Vec::with_capacity(mesh.indices.len() / 3);
         if !mesh.indices.len().is_multiple_of(3) {
-            return Self {
-                triangles: vec![[Vec3::NAN; 3]],
-            };
+            return Self::from_triangles(vec![[Vec3::NAN; 3]]);
         }
         for indices in mesh.indices.as_chunks::<3>().0 {
             let mut tri = [Vec3::ZERO; 3];
             for (v, &index) in tri.iter_mut().zip(indices) {
                 let Some(&p) = mesh.positions.get(index as usize) else {
-                    return Self {
-                        triangles: vec![[Vec3::NAN; 3]],
-                    };
+                    return Self::from_triangles(vec![[Vec3::NAN; 3]]);
                 };
                 *v = transform.position + transform.rotation * (p * transform.scale);
             }
@@ -96,7 +106,37 @@ impl NavSource {
             }
             triangles.push(tri);
         }
-        Self { triangles }
+        Self::from_triangles(triangles)
+    }
+
+    /// Every collider in the world that stands still, as
+    /// [`NavMesh::bake_level`](NavMesh3D::bake_level) takes them.
+    #[cfg(feature = "physics3d")]
+    pub fn from_level(ctx: &mut Ctx) -> Vec<Self> {
+        crate::physics3d_impl::nav::level_sources(ctx)
+    }
+
+    fn from_triangles(triangles: Vec<[Vec3; 3]>) -> Self {
+        Self {
+            triangles,
+            ..Self::default()
+        }
+    }
+
+    /// The same geometry as another kind of ground: a road, a pond.
+    #[must_use]
+    pub fn with_area(mut self, area: NavArea) -> Self {
+        self.area = area;
+        self
+    }
+
+    /// No geometry, but another kind of ground where `zone` is.
+    #[must_use]
+    pub fn zone(zone: NavZone) -> Self {
+        Self {
+            zones: vec![zone],
+            ..Self::default()
+        }
     }
 }
 
@@ -108,7 +148,6 @@ impl NavSource {
 /// assert!(settings.agent_height > 1.0);
 /// ```
 #[derive(Clone, Copy, Debug)]
-#[non_exhaustive]
 pub struct NavBakeSettings {
     /// Horizontal clearance; defaults to 0.3.
     /// ```
@@ -357,6 +396,12 @@ fn error(value: impl std::fmt::Display) -> NavBakeError {
 const MAX_HEIGHT_CELLS: f32 = 8191.0;
 /// Most tiles one navmesh holds (the backend's tile reference layout).
 const MAX_TILES: usize = 1 << 14;
+
+/// The tile slots of a mesh whose grid has `tiles`: the links get some too.
+fn slots(tiles: i32, carving: bool) -> i32 {
+    // A carving bake has a tile for each layer.
+    (tiles * if carving { 4 } else { 2 }).max(64)
+}
 /// Working memory one tile may use while baking.
 const TILE_WORKING_BYTES: usize = 64 << 20;
 /// Work units (span, cell and vertex visits) one tile may use.
@@ -431,6 +476,9 @@ fn collect_polygon_bounds(mesh: &detour::NavMesh, out: &mut Vec<PolygonBounds>) 
         let (Some(tile), Some(base)) = (mesh.tile(i), mesh.poly_ref_base(i)) else {
             continue;
         };
+        if tile.header.layer == link::LINK_LAYER {
+            continue;
+        }
         for (j, poly) in tile.polys.iter().enumerate() {
             let mut min = Vec3::splat(f32::INFINITY);
             let mut max = Vec3::splat(f32::NEG_INFINITY);
@@ -442,6 +490,7 @@ fn collect_polygon_bounds(mesh: &detour::NavMesh, out: &mut Vec<PolygonBounds>) 
             }
             out.push(PolygonBounds {
                 reference: base | j as detour::PolyRef,
+                open: NavArea::flag_of(poly.area()),
                 min,
                 max,
             });
@@ -451,6 +500,8 @@ fn collect_polygon_bounds(mesh: &detour::NavMesh, out: &mut Vec<PolygonBounds>) 
 
 struct PolygonBounds {
     reference: detour::PolyRef,
+    /// Its flags unless it is blocked.
+    open: u16,
     min: Vec3,
     max: Vec3,
 }
@@ -480,6 +531,9 @@ struct NavState {
     scratch: Vec<NavObstacle3D>,
     /// Footprints of the blocking obstacles, kept to avoid reallocating.
     footprints: Vec<Footprint>,
+    /// What each kind of ground costs whom.
+    filters: Filters,
+    links: Links,
     /// What the obstacles close, and what opened since an agent last looked.
     changes: Changes,
     /// Closed areas being gathered, kept to avoid reallocating.
@@ -513,6 +567,8 @@ struct NavState {
     /// keeps its own coordinates; positions are turned at every way in and
     /// out (queries, agents, obstacles), so nothing is baked again.
     offset: Vec3,
+    /// How many tiles the bake had along x and z.
+    grid: [i32; 2],
 }
 
 /// The grid a bake's own zero snaps to, in metres (see `NavState::origin`):
@@ -580,8 +636,10 @@ impl NavMesh3D {
     /// a [`RigidBody::fixed`](crate::d3::RigidBody::fixed)) and every
     /// [`d3::TerrainCollider`](crate::d3::TerrainCollider). What foes should
     /// walk around needs a collider, as it does to stop the player; sensors,
-    /// characters and moving bodies are left out. Call it after the level was
-    /// loaded or changed:
+    /// characters and moving bodies are left out (a [`NavArea`] on an entity
+    /// makes its collider that kind of ground, and its sensor a zone). Call it
+    /// after the level was loaded; [`NavSource::from_level`] is its first half,
+    /// for a bake on another thread or of a [part](Self::rebake):
     ///
     /// ```no_run
     /// use ponko::prelude::*;
@@ -601,8 +659,7 @@ impl NavMesh3D {
     /// triangles.
     #[cfg(feature = "physics3d")]
     pub fn bake_level(ctx: &mut Ctx, settings: NavBakeSettings) -> Result<Self, NavBakeError> {
-        let sources = crate::physics3d_impl::nav::level_sources(ctx);
-        Self::bake(&sources, settings)
+        Self::bake(&NavSource::from_level(ctx), settings)
     }
     /// Calls `f` with both ends of every polygon edge (shared edges once per
     /// polygon), for debug drawing's navmesh view.
@@ -611,6 +668,9 @@ impl NavMesh3D {
         let mesh = &state.mesh;
         for i in 0..mesh.max_tiles() as usize {
             let Some(tile) = mesh.tile(i) else { continue };
+            if tile.header.layer == link::LINK_LAYER {
+                continue;
+            }
             let at = |v: u16| {
                 let i = v as usize * 3;
                 Vec3::from_slice(&tile.verts[i..i + 3]) - state.offset
@@ -621,6 +681,9 @@ impl NavMesh3D {
                     f(at(v), at(verts[(k + 1) % verts.len()]));
                 }
             }
+        }
+        for link in state.links.open() {
+            f(link.from - state.offset, link.to - state.offset);
         }
     }
     /// Nearest unblocked surface within a Euclidean distance, including Y.
@@ -656,11 +719,74 @@ impl NavMesh3D {
     pub fn find_path(&self, from: Vec3, to: Vec3) -> Result<Vec<Vec3>, NavPathError> {
         let state = self.state.as_ref().ok_or(NavPathError::NoRoute)?;
         let o = state.offset;
-        let mut path = state.find_path(from + o, to + o)?;
+        let mut path = state.find_path(from + o, to + o, state.filters.get(0).clone())?;
         for p in &mut path {
             *p -= o;
         }
         Ok(path)
+    }
+    /// [`find_path`](Self::find_path) for an agent with `rules`.
+    ///
+    /// # Errors
+    ///
+    /// As [`find_path`](Self::find_path).
+    pub fn find_path_for(&self, from: Vec3, to: Vec3, rules: &NavRules) -> Result<Vec<Vec3>, NavPathError> {
+        let state = self.state.as_ref().ok_or(NavPathError::NoRoute)?;
+        let o = state.offset;
+        let mut path = state.find_path(from + o, to + o, state.filters.of(rules))?;
+        for p in &mut path {
+            *p -= o;
+        }
+        Ok(path)
+    }
+    /// Makes a metre on `area` count as `cost` metres when an agent chooses its
+    /// way: 0.5 for a road it prefers, 5 for mud it avoids unless the way
+    /// around is long. Everything costs 1 at first. It doesn't change how fast
+    /// they go. Agents plan again.
+    ///
+    /// Not part of a saved mesh: set it again after loading. A cost that isn't
+    /// a positive number is ignored.
+    ///
+    /// ```
+    /// use ponko::nav::{NavArea, NavZone};
+    /// use ponko::prelude::*;
+    /// const MUD: NavArea = NavArea::new(1);
+    /// let floor = ponko::nav::NavSource::from_mesh(&ponko::render::MeshData::plane(20.0), ponko::d3::Transform::default());
+    /// let mud = NavZone::cuboid(Vec3::ZERO, vec3(4.0, 1.0, 8.0), MUD).unwrap();
+    /// let sources = [floor, ponko::nav::NavSource::zone(mud)];
+    /// let mut nav = ponko::d3::NavMesh::bake(&sources, Default::default()).unwrap();
+    /// let (a, b) = (vec3(-6.0, 0.0, 0.0), vec3(6.0, 0.0, 0.0));
+    /// assert!(nav.find_path(a, b).unwrap().len() == 2, "straight through");
+    /// nav.set_area_cost(MUD, 10.0);
+    /// assert!(nav.find_path(a, b).unwrap().len() > 2, "around it");
+    /// ```
+    pub fn set_area_cost(&mut self, area: NavArea, cost: f32) {
+        if let Some(state) = &mut self.state
+            && cost.is_finite()
+            && cost > 0.0
+            && state.filters.set_cost(area, cost)
+        {
+            state.changes.all();
+        }
+    }
+    /// What a metre on `area` counts as.
+    #[must_use]
+    pub fn area_cost(&self, area: NavArea) -> f32 {
+        self.state.as_ref().map_or(1.0, |s| s.filters.cost(area))
+    }
+    /// Puts `links` onto the mesh for queries without the step system, which
+    /// otherwise takes them from the world's [`NavLink`]s and replaces these.
+    pub fn set_links(&mut self, links: &[NavLink]) {
+        if let Some(state) = &mut self.state {
+            let o = state.offset;
+            state.links.scratch.clear();
+            state.links.scratch.extend((0..).zip(links).map(|(id, link)| {
+                let mut link = *link;
+                link.shift_origin(-o);
+                link::Kept::new(id, None, link)
+            }));
+            state.sync_links();
+        }
     }
     /// Replaces the world-space obstacles, restoring polygons when obstacles
     /// leave. Invalid obstacles fail closed by blocking every polygon. Overlap
@@ -755,34 +881,8 @@ impl NavState {
     fn bake_from(sources: &[NavSource], settings: NavBakeSettings, origin: Option<Vec3>) -> Result<Self, NavBakeError> {
         let s = settings;
         check_settings(&s)?;
-        let mut verts = Vec::new();
-        let mut tris = Vec::new();
-        for source in sources {
-            for triangle in &source.triangles {
-                for p in triangle {
-                    if !p.is_finite() {
-                        return Err(error("nonfinite source triangle"));
-                    }
-                    tris.push(i32::try_from(verts.len() / 3).map_err(error)?);
-                    verts.extend(p.to_array());
-                }
-            }
-        }
-        if tris.is_empty() {
-            return Err(error("no source triangles"));
-        }
-        let (low, high) = verts
-            .iter()
-            .skip(1)
-            .step_by(3)
-            .fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), &y| (a.min(y), b.max(y)));
-        if (high - low) / s.cell_height > MAX_HEIGHT_CELLS {
-            return Err(error(format!(
-                "the level is {} high, more than {MAX_HEIGHT_CELLS} cells of NavBakeSettings::cell_height (now {}): raise it",
-                high - low,
-                s.cell_height
-            )));
-        }
+        let level = Level::gather(sources, &s, origin)?;
+        let heights = level.heights(None, &s)?;
         if s.step_height > 0.0 && step_cells(&s) == 0 {
             ponko_base::say!(
                 Warn,
@@ -792,43 +892,17 @@ impl NavState {
                 s.step_height
             );
         }
-        // Baked from the middle of the sources, so far from zero the
-        // mesh's numbers stay small (a whole grid step less is exact).
-        let origin = origin.unwrap_or_else(|| bake_origin(&verts));
-        if origin != Vec3::ZERO {
-            for p in verts.as_chunks_mut::<3>().0 {
-                *p = (Vec3::from_array(*p) - origin).to_array();
-            }
-        }
-        let mut config = bake::BakeConfig::default();
-        config.recast.cs = s.cell_size;
-        config.recast.ch = s.cell_height;
-        config.recast.walkable_height = (s.agent_height / s.cell_height).ceil() as i32;
-        config.recast.walkable_radius = (s.agent_radius / s.cell_size).ceil() as i32;
-        config.recast.walkable_climb = step_cells(&s);
-        config.recast.walkable_slope_angle = s.max_slope.to_degrees();
-        config.recast.min_region_area = 0;
-        config.recast.merge_region_area = 0;
-        config.recast.detail_sample_dist = s.cell_size * 6.0;
-        config.recast.detail_sample_max_error = s.cell_height;
-        config.walkable_height = s.agent_height;
-        config.walkable_radius = s.agent_radius;
-        config.walkable_climb = s.step_height;
-        config.strict_triangulation = true;
-        let grid = carve::TileGrid::new(&verts, &s)?;
-        config.recast.tile_size = grid.tile_size as i32;
-        config.tile_limits.max_bytes = TILE_WORKING_BYTES;
-        config.tile_limits.max_work = TILE_WORK;
-        config.tile_limits.max_tile_bytes = grid.max_tile_bytes();
-        // The backend charges every tile's byte cap up front, so the total grows
-        // with the tile count instead of capping the level size.
-        config.max_total_bytes = SETUP_BYTES + grid.count * config.tile_limits.max_tile_bytes;
+        let grid = carve::TileGrid::new(&level.verts, &s)?;
+        let config = rebake::config(&s, &grid);
+        let volumes = level.volumes();
+        let input = level.input(&volumes);
         let (mesh, cache) = if s.carving {
-            let (mesh, cache) = carve::bake_layers(&verts, &tris, &s, &config, grid.layout())?;
+            let (mesh, cache) = carve::bake_layers(&input, &s, &config, &grid, heights)?;
             (mesh, Some(cache))
         } else {
-            let baked = bake::tiles(&bake::Input::new(&verts, &tris), &config, &mut Workspace::new())
-                .map_err(|e| bake_error(&e, &s))?;
+            let mut baked =
+                bake::tiles_parallel(&input, &config, &mut Workspace::new()).map_err(|e| bake_error(&e, &s))?;
+            baked.params.max_tiles = slots(baked.params.max_tiles, false);
             (
                 baked.into_navmesh(Limits::default()).map_err(|e| bake_error(&e, &s))?,
                 None,
@@ -839,7 +913,8 @@ impl NavState {
             settings,
             cache,
             NavMesh3D::hash_inputs(sources, &settings),
-            origin,
+            level.origin,
+            grid.tiles,
         ))
     }
 
@@ -847,14 +922,19 @@ impl NavState {
     /// yet: no obstacles, no crowd, nothing carved. `origin`: where the
     /// mesh's own zero is (see [`origin`](Self::origin)).
     fn assemble(
-        mesh: detour::NavMesh,
+        mut mesh: detour::NavMesh,
         settings: NavBakeSettings,
         cache: Option<carve::LayerCache>,
         input_hash: u64,
         origin: Vec3,
+        grid: [i32; 2],
     ) -> Self {
         let mut polygons = Vec::new();
         collect_polygon_bounds(&mesh, &mut polygons);
+        for poly in &polygons {
+            mesh.set_poly_flags(poly.reference, poly.open)
+                .expect("a polygon just collected");
+        }
         Self {
             mesh,
             settings,
@@ -862,6 +942,8 @@ impl NavState {
             obstacles: Vec::new(),
             scratch: Vec::new(),
             footprints: Vec::new(),
+            filters: Filters::new(),
+            links: Links::default(),
             changes: Changes::new(),
             closed: Vec::new(),
             crowd: None,
@@ -878,6 +960,7 @@ impl NavState {
             carve_failed: false,
             origin,
             offset: -origin,
+            grid,
         }
     }
 
@@ -893,8 +976,9 @@ impl NavState {
         (r != 0 && p.distance(point) <= max_distance).then_some(p)
     }
 
-    fn find_path(&self, from: Vec3, to: Vec3) -> Result<Vec<Vec3>, NavPathError> {
+    fn find_path(&self, from: Vec3, to: Vec3, filter: detour::DefaultFilter) -> Result<Vec<Vec3>, NavPathError> {
         let mut search = Search::new(&self.mesh, &self.settings);
+        search.filter = filter;
         let mut corridor = Vec::new();
         let (from, to) = search.corridor(from, to, &mut corridor)?;
         search.corners(from, to, &corridor)
@@ -936,7 +1020,7 @@ impl NavState {
                     .iter()
                     .any(|f| poly.max.y >= f.bottom - clearance && poly.min.y <= f.top && f.overlaps_rect(lo, hi));
             self.mesh
-                .set_poly_flags(poly.reference, u16::from(!blocked))
+                .set_poly_flags(poly.reference, if blocked { 0 } else { poly.open })
                 .expect("cached polygon reference");
             if blocked {
                 self.closed.push(Area::polygon(poly.reference, poly.min, poly.max));
@@ -966,6 +1050,9 @@ enum Reach {
 struct Search<'a> {
     mesh: &'a detour::NavMesh,
     settings: &'a NavBakeSettings,
+    /// Where the agent goes that it searches for, and what that costs it. Where
+    /// it stands now is wherever it stands.
+    filter: detour::DefaultFilter,
     query: Option<detour::NavMeshQuery<'a>>,
 }
 
@@ -974,6 +1061,7 @@ impl<'a> Search<'a> {
         Self {
             mesh,
             settings,
+            filter: detour::DefaultFilter::default(),
             query: None,
         }
     }
@@ -994,7 +1082,7 @@ impl<'a> Search<'a> {
             s.step_height + s.cell_height * 2.0,
             s.cell_size * 2.0,
         ];
-        let filter = detour::DefaultFilter::default();
+        let filter = self.filter.clone();
         let (poly, at, _) = self
             .query()
             .ok()?
@@ -1014,7 +1102,7 @@ impl<'a> Search<'a> {
         let s = self.settings;
         let aside = s.agent_radius + s.cell_size * 2.0;
         let up = s.step_height + s.cell_height * 2.0;
-        let filter = detour::DefaultFilter::default();
+        let filter = self.filter.clone();
         let query = self.query().ok()?;
         let mut polys = Vec::new();
         let center = p.with_y(p.y + up - HALF_DEPTH).to_array();
@@ -1040,7 +1128,7 @@ impl<'a> Search<'a> {
 
     /// The open surface nearest to `p`, wherever it is.
     fn nearest(&mut self, p: Vec3) -> Option<Place> {
-        let filter = detour::DefaultFilter::default();
+        let filter = self.filter.clone();
         let query = self.query().ok()?;
         let mut reach = 2.0;
         while reach < 10_000.0 {
@@ -1068,7 +1156,7 @@ impl<'a> Search<'a> {
         if !from.is_finite() || !to.is_finite() {
             return Err(NavPathError::NoRoute);
         }
-        let a = self.on_surface(from).ok_or(NavPathError::NoRoute)?;
+        let a = self.standing(|s| s.on_surface(from)).ok_or(NavPathError::NoRoute)?;
         let b = self.on_surface(to).ok_or(NavPathError::NoRoute)?;
         match self.polygons(a, b, corridor) {
             Some(Reach::There) => Ok((a.1, b.1)),
@@ -1081,7 +1169,7 @@ impl<'a> Search<'a> {
     /// route they end at the one the search came nearest with.
     fn polygons(&mut self, a: Place, b: Place, corridor: &mut Vec<detour::PolyRef>) -> Option<Reach> {
         use detour::Status;
-        let filter = detour::DefaultFilter::default();
+        let filter = self.filter.clone();
         let status = self
             .query()
             .ok()?
@@ -1111,7 +1199,7 @@ impl<'a> Search<'a> {
         if !from.is_finite() || !to.is_finite() {
             return None;
         }
-        let a = self.on_surface(from).or_else(|| self.below(from))?;
+        let a = self.standing(|s| s.on_surface(from).or_else(|| s.below(from)))?;
         let there = self.on_surface(to).or_else(|| self.below(to));
         let b = match there {
             Some(b) => b,
@@ -1129,6 +1217,10 @@ impl<'a> Search<'a> {
         // The search knows its polygons by their edges only, which can be
         // metres off: compare the places themselves.
         let aim = there.map_or(to, |b| Vec3::from_array(b.1));
+        while corridor.len() > 1 && corridor.last().is_some_and(|&poly| self.is_link(poly)) {
+            corridor.pop(); // it ends on the ground
+        }
+        let filter = self.filter.clone();
         let query = self.query().ok()?;
         let end = |poly| {
             let at = query.closest_point_on_poly(poly, &aim.to_array()).ok()?.0;
@@ -1138,7 +1230,6 @@ impl<'a> Search<'a> {
         if reach == Reach::Near {
             // Everything that can be reached has been looked at.
             let mut around = Vec::new();
-            let filter = detour::DefaultFilter::default();
             query
                 .query_polygons(&aim.to_array(), &[best.0; 3], &filter, &mut around, SEARCH_LIMIT)
                 .ok()?;
@@ -1202,17 +1293,30 @@ impl<'a> Search<'a> {
     /// surface.
     // Resolve heights through connected polygons, never a global nearest lookup
     // that could jump between stacked floors. This work happens only on replans.
-    fn route(
-        &mut self,
-        from: Vec3,
-        to: Vec3,
-        stay: bool,
-        corridor: &mut Vec<detour::PolyRef>,
-    ) -> Option<(Vec<Vec3>, Reach)> {
+    fn route(&mut self, from: Vec3, to: Vec3, stay: bool, corridor: &mut Vec<detour::PolyRef>) -> Option<Route> {
         let (start, end, reach) = self.way(from, to, stay, corridor)?;
-        let corners = self.corners(start, end, corridor).ok()?;
+        // As far as the first link: from its other end it plans on.
+        let taken = corridor.iter().position(|&poly| self.is_link(poly));
+        let mut link = None;
+        let mut beyond = 0.0;
+        let corners = match taken {
+            Some(i) if i > 0 => {
+                let ends = self
+                    .mesh
+                    .off_mesh_connection_poly_end_points(corridor[i - 1], corridor[i]);
+                let (on, off) = ends.ok()?;
+                link = Some((corridor[i], Vec3::from(on), Vec3::from(off)));
+                beyond = Vec3::from(on).distance(Vec3::from(off));
+                if let Ok(rest) = self.corners(off, end, corridor.get(i + 1..)?) {
+                    beyond += rest.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>();
+                }
+                self.corners(start, on, &corridor[..i]).ok()?
+            }
+            _ => self.corners(start, end, corridor).ok()?,
+        };
         let cell = self.settings.cell_size;
         let query = self.query().ok()?;
+        // The corridor is chosen already: whatever it leads over.
         let filter = detour::DefaultFilter::default();
         let (mut poly, mut position, _) = query
             .find_nearest_poly(&corners.first()?.to_array(), &[cell; 3], &filter)
@@ -1264,8 +1368,36 @@ impl<'a> Search<'a> {
                 position = next;
             }
         }
-        Some((route, reach))
+        Some(Route {
+            path: route,
+            reach,
+            link,
+            beyond,
+        })
     }
+
+    fn is_link(&self, poly: detour::PolyRef) -> bool {
+        self.mesh.runtime_link_id(poly).is_some()
+    }
+
+    /// `find` without the agent's rules: it stands where it stands.
+    fn standing<T>(&mut self, find: impl FnOnce(&mut Self) -> T) -> T {
+        let rules = std::mem::take(&mut self.filter);
+        let found = find(self);
+        self.filter = rules;
+        found
+    }
+}
+
+/// What a follower walks along.
+struct Route {
+    path: Vec<Vec3>,
+    /// Of the whole way.
+    reach: Reach,
+    /// The path ends at a link: its polygon, start and end.
+    link: Option<(detour::PolyRef, Vec3, Vec3)>,
+    /// How far it goes on after the path.
+    beyond: f32,
 }
 
 /// World-space obstacle component; no Transform3D is needed. A box by default;
@@ -1439,6 +1571,10 @@ pub struct NavAgent3D {
     /// nothing leads to the destination, instead of going as near as possible.
     /// Default false.
     pub stay_if_unreachable: bool,
+    /// Where it goes and what that costs it, if that differs from the others:
+    /// a duck swims, a tank climbs no ladder. See [`NavRules`].
+    #[serde(skip_serializing_if = "NavRules::is_default")]
+    pub rules: NavRules,
     /// Walk around other agents instead of through them (DetourCrowd). On by
     /// default. Agents that stand still are walked around too; agents without
     /// it, or with a `radius` of 0, are ignored by the others and cost less,
@@ -1484,6 +1620,7 @@ impl Default for NavAgent3D {
             radius: 0.3,
             acceleration: 10.0,
             destination: None,
+            rules: NavRules::default(),
             stay_if_unreachable: false,
             avoidance: true,
             avoidance_weight: 2.0,
@@ -1521,6 +1658,8 @@ pub struct NavAgentState {
     /// `None`: plan before moving.
     layout: Option<Arc<Layout>>,
     planned_destination: Option<Vec3>,
+    /// The agent's rules then.
+    planned_rules: NavRules,
     expected_position: Vec3,
     /// The speed reached, in m/s. A replan keeps it; a teleport loses it.
     speed: f32,
@@ -1529,6 +1668,10 @@ pub struct NavAgentState {
     status: NavAgentStatus,
     /// The order it follows, from `Ctx::order_move`.
     order: Option<Part>,
+    /// The link at the end of `path`.
+    then: Option<Crossing>,
+    /// The link it is on.
+    crossing: Option<Crossing>,
     /// It comes from a save and hasn't been looked at since.
     loaded: bool,
 }
@@ -1539,6 +1682,8 @@ pub struct NavAgentState {
 #[serde(default)]
 struct Progress {
     destination: Option<Vec3>,
+    #[serde(skip_serializing_if = "NavRules::is_default")]
+    rules: NavRules,
     /// Where the last step left the agent.
     position: Option<Vec3>,
     /// The rest of the path; its end stays when the agent is there.
@@ -1551,6 +1696,8 @@ struct Progress {
     velocity: Vec3,
     status: NavAgentStatus,
     order: Option<Part>,
+    then: Option<Crossing>,
+    crossing: Option<Crossing>,
 }
 
 impl From<NavAgentState> for Progress {
@@ -1559,6 +1706,7 @@ impl From<NavAgentState> for Progress {
         s.path.drain(..s.corner.min(s.path.len().saturating_sub(1)));
         Self {
             destination: s.planned_destination,
+            rules: s.planned_rules,
             position: s.expected_position.is_finite().then_some(s.expected_position),
             at_the_end,
             path: s.path,
@@ -1569,6 +1717,8 @@ impl From<NavAgentState> for Progress {
             velocity: s.velocity,
             status: s.status,
             order: s.order,
+            then: s.then,
+            crossing: s.crossing,
         }
     }
 }
@@ -1582,11 +1732,14 @@ impl From<Progress> for NavAgentState {
             remaining: p.remaining,
             reach: p.reach,
             planned_destination: p.destination,
+            planned_rules: p.rules,
             expected_position: p.position.unwrap_or(Vec3::NAN),
             speed: p.speed,
             velocity: p.velocity,
             status: p.status,
             order: p.order,
+            then: p.then,
+            crossing: p.crossing,
             loaded: true,
             ..Self::new()
         }
@@ -1603,6 +1756,9 @@ pub enum NavAgentStatus {
     Idle,
     /// On its way.
     Moving,
+    /// On its way, on a [`NavLink`]: it jumps, climbs, or waits for its door.
+    /// [`NavAgent::crossing`](NavAgent3D::crossing) says which.
+    Crossing,
     /// At its destination, or on the ground below it. With
     /// [`avoidance`](NavAgent3D::avoidance), within its radius of it: agents
     /// that share a destination can't all get there.
@@ -1677,6 +1833,9 @@ impl NavAgent3D {
         if let Some(order) = &mut s.order {
             order.shift_origin(delta);
         }
+        for crossing in [&mut s.then, &mut s.crossing].into_iter().flatten() {
+            crossing.shift_origin(delta);
+        }
     }
 }
 
@@ -1692,11 +1851,14 @@ impl NavAgentState {
             reach: Reach::There,
             layout: None,
             planned_destination: None,
+            planned_rules: NavRules::default(),
             expected_position: Vec3::NAN,
             speed: 0.0,
             velocity: Vec3::ZERO,
             status: NavAgentStatus::Idle,
             order: None,
+            then: None,
+            crossing: None,
             loaded: false,
         }
     }
@@ -1844,10 +2006,26 @@ fn step(nav: &mut NavState, world: &mut World, dt: f32) {
         nav.set_obstacles(&obstacles);
         nav.scratch = obstacles;
     }
-    if nav.update_carving(1).is_err() {
-        nav.carve_failed = true;
-        nav.apply_obstacles();
+    match nav.update_carving(1) {
+        // Links may have lost the ground under them, or found some.
+        Ok(rebuilt) if rebuilt > 0 => nav.note_links(),
+        Ok(_) => {}
+        Err(_) => {
+            nav.carve_failed = true;
+            nav.apply_obstacles();
+        }
     }
+    nav.links.scratch.clear();
+    world.query::<(Entity, &NavLink)>().for_each(|(entity, link)| {
+        let mut link = *link;
+        link.shift_origin(-o);
+        nav.links
+            .scratch
+            .push(link::Kept::new(entity.index(), Some(entity), link));
+    });
+    nav.sync_links();
+    nav.filters.make_room();
+    link::step(world, &nav.links, o, dt);
     order::step(world, &mut nav.groups, dt);
     step_crowd(world, nav, dt);
     follow_paths(world, nav, dt);
@@ -1884,7 +2062,7 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
     let changes = &mut nav.changes;
     let mut search = Search::new(&nav.mesh, &nav.settings);
     world.query::<(&mut Transform3D, &mut NavAgent3D)>().for_each(|(t, a)| {
-        if a.avoids() {
+        if a.avoids() || a.state.crossing.is_some() {
             return;
         }
         if a.state.crowd_id.take().is_some() {
@@ -1915,6 +2093,7 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
         }
         let waits = part.is_some_and(|part| part.waits > 0);
         let speed = part.map_or(a.speed, |part| part.speed(a.speed));
+        let filter = nav.filters.index(&a.rules);
         let s = &mut a.state;
         if t.position != s.expected_position {
             // Teleported, or a copy of another agent: from a standstill.
@@ -1927,8 +2106,16 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
         s.loaded = false;
         if !waits
             && (s.planned_destination != Some(destination)
+                || s.planned_rules != a.rules
                 || (!changes.is_now(s.layout.as_ref())
-                    && path_affected(s, changes, &nav.mesh, t.position + o, destination + o)))
+                    && path_affected(
+                        s,
+                        changes,
+                        &nav.mesh,
+                        nav.filters.get(filter),
+                        t.position + o,
+                        destination + o,
+                    )))
         {
             #[cfg(test)]
             {
@@ -1937,10 +2124,16 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
             s.path.clear();
             s.corner = 0;
             s.remaining = 0.0;
+            s.then = None;
             let stay = a.stay_if_unreachable;
-            if let Some((path, reach)) = search.route(t.position + o, destination + o, stay, &mut s.corridor) {
-                s.reach = reach;
-                s.path.extend(path.into_iter().map(|p| p - o));
+            search.filter.clone_from(nav.filters.get(filter));
+            if let Some(route) = search.route(t.position + o, destination + o, stay, &mut s.corridor) {
+                s.reach = route.reach;
+                s.path.extend(route.path.into_iter().map(|p| p - o));
+                s.then = route
+                    .link
+                    .and_then(|(poly, from, to)| nav.links.crossing(&nav.mesh, poly, from, to, o));
+                s.remaining = route.beyond;
                 let mut last = t.position;
                 for &p in &s.path {
                     s.remaining += last.distance(p);
@@ -1955,6 +2148,7 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
                 s.corridor.clear();
             }
             s.planned_destination = Some(destination);
+            s.planned_rules = a.rules;
         }
         if !changes.is_now(s.layout.as_ref()) {
             s.layout = Some(changes.now().clone());
@@ -1976,7 +2170,12 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
                 break;
             }
         }
-        if s.corner == s.path.len() {
+        if s.corner == s.path.len()
+            && let Some(link) = s.then.take()
+        {
+            s.crossing = Some(link.begin(t.position, speed));
+            s.status = NavAgentStatus::Crossing;
+        } else if s.corner == s.path.len() {
             // The end: only as fast as the way there took, so an agent that
             // keeps up with a moving target doesn't start over every tick.
             s.speed = (reach - left) / dt;
@@ -1999,7 +2198,14 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
 
 /// Whether what closed or opened since the agent planned can affect its route
 /// (`from` and `to` in the mesh's coordinates).
-fn path_affected(s: &NavAgentState, changes: &mut Changes, mesh: &detour::NavMesh, from: Vec3, to: Vec3) -> bool {
+fn path_affected(
+    s: &NavAgentState,
+    changes: &mut Changes,
+    mesh: &detour::NavMesh,
+    filter: &detour::DefaultFilter,
+    from: Vec3,
+    to: Vec3,
+) -> bool {
     let Some(opened) = s.layout.as_ref().and_then(|seen| changes.opened_since(seen)) else {
         return true;
     };
@@ -2010,8 +2216,9 @@ fn path_affected(s: &NavAgentState, changes: &mut Changes, mesh: &detour::NavMes
     if !changes::is_open(mesh, &s.corridor) {
         return true;
     }
-    if s.reach != Reach::There {
-        // It ends short of the destination: a way there may be a long one.
+    if s.reach != Reach::There || !is_plain(filter) {
+        // It ends short of the destination: a way there may be a long one. Or
+        // a longer way may be the better one.
         return !opened.is_empty();
     }
     // The path ends at the closest open point; one closer to the destination
@@ -2028,6 +2235,7 @@ fn crowd_affected(
     agent: &crowd::CrowdAgent,
     changes: &mut Changes,
     mesh: &detour::NavMesh,
+    filter: &detour::DefaultFilter,
     destination: Vec3,
 ) -> bool {
     let Some(opened) = a.state.layout.as_ref().and_then(|seen| changes.opened_since(seen)) else {
@@ -2046,7 +2254,7 @@ fn crowd_affected(
     if opened.is_empty() {
         return false;
     }
-    if a.state.reach != Reach::There {
+    if a.state.reach != Reach::There || !is_plain(filter) {
         return true;
     }
     let from = Vec3::from_array(agent.npos);
@@ -2141,6 +2349,7 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
         .ok();
         if let Some(c) = &mut nav.crowd {
             c.set_fixes(navmesh_rs::UpstreamFixes::ALL);
+            nav.filters.new_crowd();
         }
         nav.crowd_seen.resize(size, false);
         nav.crowd_owners.clear();
@@ -2157,7 +2366,7 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
     world
         .query::<(Entity, &mut Transform3D, &mut NavAgent3D)>()
         .for_each(|(entity, t, a)| {
-            if !a.avoids() {
+            if !a.avoids() || a.state.crossing.is_some() {
                 return;
             }
             // Component clones and restored transforms cannot inherit another entity's slot.
@@ -2199,8 +2408,8 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
             }
             let mut at = t.position + o;
             if kept.is_none()
-                && search.on_surface(at).is_none()
-                && let Some((_, ground)) = search.below(at)
+                && search.standing(|s| s.on_surface(at)).is_none()
+                && let Some((_, ground)) = search.standing(|s| s.below(at))
             {
                 // Above the mesh: down to the ground at its speed, then on.
                 let ground = Vec3::from_array(ground);
@@ -2224,6 +2433,12 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
             p.max_acceleration = a.acceleration;
             p.collision_query_range = a.neighbour_distance;
             p.separation_weight = a.avoidance_weight;
+            p.off_mesh = crowd::OffMeshMode::External;
+            let filter = nav.filters.index(&a.rules);
+            if let Some(new) = nav.filters.unsent(filter) {
+                let _ = c.set_filter(filter, new);
+            }
+            p.query_filter_type = filter as _;
             if part.is_some_and(|part| part.is_near(t.position)) {
                 // The places have room between them already: keeping further
                 // away would hold it off its own.
@@ -2253,7 +2468,8 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
             {
                 let _ = c.reset_move_target(id);
             }
-            let asked = !waits && (kept.is_none() || a.destination != a.state.planned_destination);
+            let asked = !waits
+                && (kept.is_none() || a.destination != a.state.planned_destination || a.rules != a.state.planned_rules);
             // The crowd finishes long searches over several ticks. Asking again
             // would start over, so a change waits until the route is there.
             let searching = !asked
@@ -2268,9 +2484,9 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                 || (changed
                     && !waits
                     && !searching
-                    && to
-                        .zip(c.agent(id))
-                        .is_some_and(|(to, agent)| crowd_affected(a, agent, changes, &nav.mesh, to + o)));
+                    && to.zip(c.agent(id)).is_some_and(|(to, agent)| {
+                        crowd_affected(a, agent, changes, &nav.mesh, nav.filters.get(filter), to + o)
+                    }));
             if affected {
                 let _ = c.reset_move_target(id);
                 if let Some(to) = to {
@@ -2279,6 +2495,7 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                         nav.plans += 1;
                     }
                     let stay = a.stay_if_unreachable;
+                    search.filter.clone_from(nav.filters.get(filter));
                     if let Some((_, target, reach)) = search.way(t.position + o, to + o, stay, &mut corridor)
                         && let Some(&last) = corridor.last()
                     {
@@ -2292,6 +2509,7 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                     }
                 }
                 a.state.planned_destination = a.destination;
+                a.state.planned_rules = a.rules;
             }
             if changed && !searching && !waits {
                 a.state.layout = Some(changes.now().clone());
@@ -2326,6 +2544,18 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                     .filter(|id| nav.crowd_owners[id.0] == Some(entity))
                     .and_then(|id| c.agent(id))
             {
+                if let Some(link) = agent.off_mesh_reached() {
+                    let (from, to) = (Vec3::from_array(link.start), Vec3::from_array(link.end));
+                    let part = a.part().copied();
+                    let speed = part.map_or(a.speed, |part| part.speed(a.speed));
+                    let crossing = nav.links.crossing(&nav.mesh, link.poly, from, to, o);
+                    // It left the crowd: the next step takes it over.
+                    a.state.crossing = crossing.map(|c| c.begin(t.position, speed));
+                    a.state.status = NavAgentStatus::Crossing;
+                    a.state.crowd_id = None;
+                    a.state.expected_position = t.position;
+                    return;
+                }
                 a.state.crowd_position = Vec3::from_array(agent.npos);
                 a.state.velocity = Vec3::from_array(agent.vel);
                 a.state.speed = a.state.velocity.length();

@@ -169,6 +169,53 @@ static void resources() {
     CHECK(std::string(w.resource<game::Item>().name) == "key");
 }
 
+// `edit` changes a resource or a component in place, all or nothing.
+static void edits() {
+    ponko::world w;
+    throws([&] { w.edit<game::Tally>([](game::Tally&) {}); });
+    CHECK(!w.try_edit<game::Tally>([](game::Tally&) {}));
+    w.set_resource(game::Tally{1});
+    w.edit<game::Tally>([](game::Tally& t) { t.n += 1; });
+    CHECK(w.resource<game::Tally>().n == 2);
+    throws([&] { w.edit<game::Tally>([](game::Tally& t) { t.n = 9; throw std::runtime_error("no"); }); });
+    CHECK(w.resource<game::Tally>().n == 2);
+    // An edit inside of an edit of the same value would lose its change.
+    throws([&] { w.edit<game::Tally>([&](game::Tally&) { w.edit<game::Tally>([](game::Tally&) {}); }); });
+    const auto a = w.spawn(game::Health{5}), b = w.spawn(game::Health{7});
+    w.edit<game::Health>(a, [&](game::Health& h) {
+        w.edit<game::Health>(b, [&](game::Health& other) { other.value -= 2; });
+        h.value -= 1;
+    });
+    CHECK(w.get<game::Health>(a).value == 4 && w.get<game::Health>(b).value == 5);
+    w.despawn(a);
+    throws_kind([&] { w.edit<game::Health>(a, [](game::Health&) {}); }, PONKO_ERROR_NOT_FOUND);
+    CHECK(!w.try_edit<game::Health>(a, [](game::Health&) {}));
+    // A collider keeps what `set` would take from it.
+    w.set(b, ponko::polygon_collider({{0, 0}, {10, 0}, {0, 10}}));
+    w.edit<ponko::collider>(b, [](ponko::collider& c) { c.friction = 0.25f; });
+    CHECK(w.collider_points(b).size() == 3 && w.get<ponko::collider>(b).friction == 0.25f);
+}
+
+// Colours and vectors.
+static void colors_and_vectors() {
+    static_assert(ponko::hex(0xFF0000).r == 1.0f && ponko::with_alpha(ponko::hex(0), 0.5f).a == 0.5f, "in constants too");
+    const auto same = [](ponko::color a, ponko::color b) { return ponko::to_string(a) == ponko::to_string(b); };
+    CHECK(ponko::to_string(ponko::hex(0xE8D5A3)) == "#e8d5a3" && ponko::to_string(ponko::hex_rgba(0x11223344)) == "#11223344");
+    CHECK(same(*ponko::parse_color("#e8d5a3"), ponko::hex(0xE8D5A3)) && same(*ponko::parse_color("f80"), ponko::hex(0xFF8800)));
+    CHECK(same(*ponko::parse_color("#11223344"), ponko::hex_rgba(0x11223344)));
+    CHECK(ponko::parse_color("red").kind() == PONKO_ERROR_INVALID && !ponko::parse_color("#12345"));
+    CHECK(same(ponko::lerp(ponko::colors::black, ponko::colors::white, 0.5f), ponko::colors::gray));
+    const ponko::vec2 a{0, 0}, b{3, 4};
+    CHECK(ponko::distance(a, b) == 5 && ponko::lerp(a, b, 0.5f) == ponko::vec2{1.5f, 2});
+    CHECK(ponko::move_towards(a, b, 10) == b && ponko::distance(a, ponko::move_towards(a, b, 1)) < 1.001f);
+    CHECK(ponko::move_towards(5.0f, 1.0f, 3) == 2 && ponko::length(ponko::clamp_length(b, 1)) < 1.001f && ponko::clamp_length(b, 9) == b);
+    CHECK(ponko::clamp(b, {0, 0}, {1, 9}) == ponko::vec2{1, 4} && ponko::cross({1, 0, 0}, {0, 1, 0}) == ponko::vec3{0, 0, 1});
+    char name[4] = "";
+    ponko::set_text(name, "key");
+    CHECK(std::string(name) == "key");
+    throws([&] { ponko::set_text(name, "keys"); });
+}
+
 namespace game { struct Progress { std::uint32_t best, wins; }; }
 // The best score in the player's storage, saved and loaded as JSON (Rust `Storage::write_json`/`read_json`).
 static void saves_as_json() {
@@ -191,6 +238,16 @@ static void saves_as_json() {
         reflect(ctx.world());
         CHECK(ctx.storage_read_json<game::Progress>("progress.json"));
         CHECK(ctx.storage_read_text("progress.json")->find("\"best\": 7") != std::string::npos);
+        // At the start of a game a damaged file is kept aside, and the resource stays.
+        using ponko::stored;
+        CHECK(ctx.storage_load<game::Progress>("none.json") == stored::missing);
+        CHECK(ctx.storage_load<game::Progress>("progress.json") == stored::loaded);
+        const auto few = [](const game::Progress& p) { return p.best < 5; };
+        CHECK(ctx.storage_load<game::Progress>("progress.json", few) == stored::recovered);
+        CHECK(ctx.storage_read_text("progress.json.bad")->find("\"best\": 7") != std::string::npos);
+        ctx.storage_write("progress.json", std::string("{\"best\": 1"));
+        CHECK(ctx.storage_load<game::Progress>("progress.json") == stored::recovered);
+        CHECK(ctx.resource<game::Progress>().best == 7 && *ctx.storage_read_text("progress.json.bad") == "{\"best\": 1");
         // A damaged file throws and leaves the loaded values.
         ctx.storage_write("progress.json", std::string("{\"best\": 1"));
         throws_kind([&] { ctx.storage_read_json<game::Progress>("progress.json"); }, PONKO_ERROR_JSON);
@@ -2123,6 +2180,26 @@ static void streamed_worlds() {
         CHECK(terrain.height_at(-904, 112) == h);
         terrain.clear(ctx);
         CHECK(terrain.stats().loaded == 0);
+        // The next level's ground takes the place of one that is still building: its function isn't
+        // called once the new one is there.
+        auto alive = std::make_shared<std::atomic<bool>>(true);
+        std::atomic<int> late{0};
+        ponko::large_terrain next(desc, ctx.default_material(), [alive, &late](const ponko::terrain_region&, float* out, std::size_t count) {
+            const std::shared_ptr<std::atomic<bool>> mine = alive;
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            if (!*mine) late++;
+            std::fill(out, out + count, 0.0f);
+        });
+        next.update(ctx, {100, 80, 100});
+        next = ponko::large_terrain(desc, ctx.default_material(), [](const ponko::terrain_region&, float* out, std::size_t count) { std::fill(out, out + count, 5.0f); });
+        *alive = false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        CHECK(late == 0);
+        for (int i = 0; i < 60000 && !next.is_settled(); i++) {
+            next.update(ctx, {100, 80, 100});
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        CHECK(next.height_at(96, 112) == 5.0f);
     });
     throws([] {
         auto desc = ponko::large_terrain_of({0, 0}, 1000, 4);
@@ -2908,6 +2985,69 @@ static void group_orders() {
     CHECK(done);
 }
 
+// Mud is dear, a cat never goes there, a ladder is climbed and a door waits for the game.
+static void navigation_links() {
+    constexpr std::uint8_t mud = 1;
+    ponko::entity cat = 0, climber = 0, door = 0;
+    int climbing = 0, waiting = 0;
+    ponko::game("nav links", 1, 1)
+        .fixed_hz(60)
+        .sim_system([&](ponko::ctx& ctx) {
+            CHECK(std::fabs(ctx.world().get<ponko::transform3d>(cat).position.x) > 1.4f
+                  || std::fabs(ctx.world().get<ponko::transform3d>(cat).position.z) > 6);
+            const auto on = ctx.nav_crossing_of(climber);
+            CHECK(on.has_value() == (ctx.nav_state(climber)->status == PONKO_NAV_AGENT_CROSSING));
+            if (!on) return;
+            if (on->kind == PONKO_NAV_LINK_LADDER) ++climbing;
+            if (on->kind == PONKO_NAV_LINK_DOOR && ++waiting == 30) {
+                CHECK(on->link == door && on->progress == 0);
+                ctx.finish_nav_crossing(climber);
+            }
+        })
+        .run_headless(1200, [&](ponko::ctx& ctx) {
+            const auto slab = [](ponko::vec3 at, ponko::vec3 size) {
+                auto t = ponko::transform3d_at(at);
+                t.scale = size;
+                return t;
+            };
+            ponko::nav_sources sources;
+            const auto cube = ponko::mesh_data::cube(1);
+            sources.add_mesh(cube, slab({0, -0.5f, 0}, {20, 1, 20}));
+            sources.add_mesh(cube, slab({16, 1, 0}, {8, 4, 20}));   // 3 m up, right behind it
+            sources.add_mesh(cube, slab({26, 1, 0}, {8, 4, 20}));   // over a gap of 2 m
+            sources.add_zone({0, 0, 0}, {4, 2, 14}, mud);
+            throws([&] { sources.add_zone({0, 0, 0}, {0, 2, 14}, mud); });
+            throws([&] { sources.set_area(15); });
+            ctx.bake_navmesh(sources);
+            const auto length = [&] {
+                float sum = 0;
+                const auto path = ctx.navmesh_find_path({-7, 0, 0}, {7, 0, 0});
+                for (std::size_t i = 1; i < path.size(); ++i)
+                    sum += std::hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z);
+                return sum;
+            };
+            CHECK(length() < 14.5f);
+            ctx.navmesh_set_area_cost(mud, 8);
+            CHECK(length() > 18);
+            ctx.navmesh_set_area_cost(mud, 1);
+            throws([&] { ctx.navmesh_set_area_cost(mud, 0); });
+            cat = ctx.world().spawn(ponko::transform3d_at({-7, 0, 0}));
+            ctx.set_nav_agent(cat);
+            ctx.set_nav_rules(cat, ponko::nav_rules().never(mud).without_links());
+            ctx.set_nav_destination(cat, ponko::vec3{7, 0, 0});
+            ctx.set_nav_link(ctx.world().spawn(), ponko::make_nav_link(PONKO_NAV_LINK_LADDER, {12, 0, 0}, {12, 3, 0}));
+            door = ctx.world().spawn();
+            ctx.set_nav_link(door, ponko::make_nav_link(PONKO_NAV_LINK_DOOR, {20, 3, 0}, {22, 3, 0}));
+            auto bad = ponko::make_nav_link(PONKO_NAV_LINK_JUMP, {0, 0, 0}, {1, 0, 0});
+            bad.kind = 99;
+            throws([&] { ctx.set_nav_link(door, bad); });
+            climber = ctx.world().spawn(ponko::transform3d_at({8, 0, 4}));
+            ctx.set_nav_agent(climber);
+            ctx.set_nav_destination(climber, ponko::vec3{26, 3, 0});
+        });
+    CHECK(climbing > 60 && waiting >= 30);
+}
+
 static void navigation_carving() {
     ponko::entity box = 0;
     int tick = 0;
@@ -2975,6 +3115,15 @@ static void navigation_save_load() {
         // It still carves: a box on the line closes it.
         ctx.set_nav_carve_obstacle(ctx.world().spawn(), {0, 1, 6}, {2, 2, 2});
 
+        // A house is built, and only the tiles around it are baked.
+        ponko::nav_sources built;
+        built.add_mesh(ponko::mesh_data::plane(20), ponko::transform3d_at({0, 0, 0}));
+        built.add_mesh(ponko::mesh_data::cube(3), ponko::transform3d_at({4, 1, 4}));
+        CHECK(ctx.navmesh_sample_position({4, 0, 4}, 0.3f));
+        CHECK(ctx.navmesh_rebake(built, {4, 1, 4}, {3, 3, 3}) <= 9);
+        CHECK(!ctx.navmesh_sample_position({4, 0, 4}, 0.3f));
+        throws([&] { ctx.navmesh_rebake(built, {4, NAN, 4}, {3, 3, 3}); });
+        ctx.load_navmesh(bytes);
         // A damaged file throws, and the navmesh stays.
         auto damaged = bytes;
         damaged[damaged.size() / 2] ^= 1;
@@ -4359,6 +4508,8 @@ static void levels_and_tilemaps() {
         filled[1 * 4 + 1] = filled[1 * 4 + 2] = true;
         ponko::tilemap_autotile(ctx, map, rule, filled);
         CHECK(tiles.get(1, 1) == std::uint16_t(2) && tiles.get(2, 1) == std::uint16_t(8) && !tiles.get(0, 0));
+        throws([&] { ponko::tilemap_autotile(ctx, map, rule, std::vector<bool>(11, true)); });
+        CHECK(!tiles.get(0, 0));
         ponko::tilemap_paint_autotile(ctx, map, rule, 1, 0, true);
         CHECK(tiles.get(1, 0) == std::uint16_t(4) && tiles.get(1, 1) == std::uint16_t(3));
         ponko::tilemap_set_flipped(ctx, map, 3, 2, 5, PONKO_TILE_FLIP_X | PONKO_TILE_FLIP_DIAGONAL);
@@ -6702,6 +6853,8 @@ int main() {
     worlds();
     names_and_reflection();
     resources();
+    edits();
+    colors_and_vectors();
     saves_as_json();
     data_files();
     described_schemas_reach_capabilities();
@@ -6757,6 +6910,7 @@ int main() {
     replication();
     navigation();
     navigation_carving();
+    navigation_links();
     group_orders();
     navigation_save_load();
     particles3d();

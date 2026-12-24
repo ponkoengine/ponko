@@ -112,7 +112,7 @@ fn start_profiler() -> Option<puffin_http::Server> {
 
 /// The end of a benchmark report: the meshes that cost the most triangles.
 #[cfg(feature = "3d")]
-fn print_mesh_costs(ctx: &Ctx) {
+pub(super) fn print_mesh_costs(ctx: &Ctx) {
     let costs = ctx.gfx.mesh_costs();
     if costs.is_empty() {
         return;
@@ -1004,9 +1004,11 @@ impl ApplicationHandler<UserEvent> for App {
             settings,
         );
         self.window = Some(window.clone());
-        self.ctx
-            .input
-            .set_platform_touch(crate::input::touch::platform_has_touch());
+        if self.ctx.played_as.is_none() {
+            self.ctx
+                .input
+                .set_platform_touch(crate::input::touch::platform_has_touch());
+        }
         #[cfg(target_os = "ios")]
         {
             crate::platform::ios::adopt_scene(&window);

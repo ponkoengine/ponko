@@ -13,13 +13,15 @@ use super::level::{
     TileInfo, TileLayer, Tileset, decode_error, flag, num, num_or, parse_color, resolve, text,
 };
 use super::xml::{self, Element};
-use super::{Decoration, TerrainSet, TileMap, TileOrder};
+use super::{Decoration, TerrainSet, TileMap, TileOrder, TileShape};
 use crate::color::Color;
 use crate::error::{Error, ErrorKind};
 
 const FLIP_H: u32 = 0x8000_0000;
 const FLIP_V: u32 = 0x4000_0000;
 const FLIP_D: u32 = 0x2000_0000;
+/// Hexagonal maps: turned by 120°. [`FLIP_D`] is 60° there.
+const TURN_120: u32 = 0x1000_0000;
 const GID_MASK: u32 = 0x0fff_ffff;
 
 // ---- XML to Tiled's JSON shape ---------------------------------------------
@@ -355,6 +357,9 @@ struct Sets {
     first: Vec<u32>,
     sources: Vec<Option<String>>,
     tilesets: Vec<Tileset>,
+    /// The part of a tile's picture that is at an object's place, where its
+    /// tileset doesn't say.
+    loose: Vec2,
 }
 
 impl Sets {
@@ -367,7 +372,7 @@ impl Sets {
             None => {
                 check_tilesets(self.tilesets.len() + 1, &name)?;
                 let json = tileset_file(reader, &name)?;
-                self.tilesets.push(read_tileset(&json, &name, reader)?);
+                self.tilesets.push(read_tileset(&json, &name, self.loose, reader)?);
                 self.first.push(u32::MAX);
                 self.sources.push(Some(name));
                 self.sources.len() - 1
@@ -397,6 +402,9 @@ impl Sets {
         }
         if raw & FLIP_D != 0 {
             flip |= TileMap::FLIP_DIAGONAL;
+        }
+        if raw & TURN_120 != 0 {
+            flip |= TileMap::TURN_120;
         }
         flip
     }
@@ -437,7 +445,8 @@ fn tileset_file(reader: &mut Reader, name: &str) -> Result<Value, Error> {
     }
 }
 
-fn read_tileset(t: &Value, base: &str, reader: &mut Reader) -> Result<Tileset, Error> {
+/// `loose` is the place of objects with its tiles, if it says nothing about it.
+fn read_tileset(t: &Value, base: &str, loose: Vec2, reader: &mut Reader) -> Result<Tileset, Error> {
     let tw = num_or(t, "tilewidth", 0.0) as u32;
     let th = num_or(t, "tileheight", 0.0) as u32;
     let margin = num_or(t, "margin", 0.0) as u32;
@@ -519,8 +528,8 @@ fn read_tileset(t: &Value, base: &str, reader: &mut Reader) -> Result<Tileset, E
             "right" => Vec2::new(1.0, 0.5),
             "bottom" => Vec2::new(0.5, 1.0),
             "bottomright" => Vec2::new(1.0, 1.0),
-            // "bottomleft", or "unspecified" on an orthogonal map.
-            _ => Vec2::new(0.0, 1.0),
+            "bottomleft" => Vec2::new(0.0, 1.0),
+            _ => loose,
         },
         tiles,
     })
@@ -624,6 +633,8 @@ const PASSED_ON: [&str; 6] = ["solid", "collides", "one_way", "collision_layer",
 struct MapReader<'r, 'a> {
     path: String,
     tile: Vec2,
+    shape: TileShape,
+    first: Vec2,
     sets: Sets,
     reader: &'r mut Reader<'a>,
     layers: Vec<Layer>,
@@ -670,17 +681,27 @@ impl MapReader<'_, '_> {
                 }
                 "tilelayer" => {
                     let (tiles, origin) = self.tile_layer(l)?;
-                    offset += origin;
+                    offset += self.first + origin;
                     LayerKind::Tiles(tiles)
                 }
                 "objectgroup" => {
                     let mut objects = Vec::new();
+                    let lying = (self.shape == TileShape::Isometric).then(|| Lying {
+                        top: self.first + Vec2::new(self.tile.x * 0.5, 0.0),
+                        wide: self.tile.x / self.tile.y,
+                    });
                     for o in l.get("objects").and_then(Value::as_array).into_iter().flatten() {
                         if o.get("text").is_some() {
                             continue;
                         }
                         let path = self.path.clone();
-                        objects.push(read_object(o, &name, &path, Some(&mut self.sets), self.reader)?);
+                        objects.push(read_object(
+                            o,
+                            &name,
+                            &path,
+                            Some((&mut self.sets, lying)),
+                            self.reader,
+                        )?);
                     }
                     LayerKind::Objects(objects)
                 }
@@ -756,6 +777,10 @@ impl MapReader<'_, '_> {
                 Vec2::ZERO,
             ));
         }
+        if !self.shape.is_square() {
+            // From an even cell, so that the same rows are moved.
+            min = (min.0 - min.0.rem_euclid(2), min.1 - min.1.rem_euclid(2));
+        }
         // Chunks far apart: checked before the size is one that wraps around.
         let (w, h) = ((max.0 - min.0) as u64, (max.1 - min.1) as u64);
         if w.saturating_mul(h) > MAX_LAYER_CELLS {
@@ -784,11 +809,12 @@ impl MapReader<'_, '_> {
                 });
             }
         }
-        let origin = Vec2::new(min.0 as f32, min.1 as f32) * self.tile;
+        let from = IVec2::new(i32::try_from(min.0).unwrap_or(0), i32::try_from(min.1).unwrap_or(0));
+        let origin = self.shape.corner(from, self.tile);
         Ok((
             TileLayer {
                 size,
-                origin: IVec2::new(i32::try_from(min.0).unwrap_or(0), i32::try_from(min.1).unwrap_or(0)),
+                origin: from,
                 cell_size: self.tile,
                 tile_pivot: Vec2::Y,
                 tiles,
@@ -796,6 +822,99 @@ impl MapReader<'_, '_> {
             },
             origin,
         ))
+    }
+}
+
+/// The shape of a map's cells, and their size: what [`TileShape`] makes the
+/// same places of as Tiled does, which rounds to whole pixels.
+fn shape_of(map: &Value, tile: Vec2, path: &str) -> Result<(TileShape, Vec2), Error> {
+    let hexagons = match text(map, "orientation") {
+        "" | "orthogonal" => return Ok((TileShape::Square, tile)),
+        "isometric" => return Ok((TileShape::Isometric, tile)),
+        "staggered" => false,
+        "hexagonal" => true,
+        other => {
+            return Err(Error::new(
+                ErrorKind::Unsupported,
+                format!("{path}: {other} maps aren't read"),
+            ));
+        }
+    };
+    let columns = text(map, "staggeraxis") == "x";
+    let even = text(map, "staggerindex") == "even";
+    let size = ((tile * 0.5).floor() * 2.0).max(Vec2::splat(2.0));
+    if !hexagons {
+        return Ok((TileShape::Staggered { columns, even }, size));
+    }
+    let along = if columns { size.x } else { size.y };
+    let length = (num_or(map, "hexsidelength", 0.0) as f32).clamp(0.0, along);
+    let from_row_to_row = ((along - length) * 0.5).floor() + length;
+    let shape = TileShape::Hexagon {
+        pointy: !columns,
+        even,
+        side: from_row_to_row * 2.0 / along - 1.0,
+    };
+    Ok((shape, size))
+}
+
+/// Where the box of the map's first cell is: Tiled puts the left corner of the
+/// map at 0.
+fn first_box(map: &Value, shape: TileShape, cell: Vec2) -> Vec2 {
+    match shape {
+        TileShape::Isometric => Vec2::new((num_or(map, "height", 0.0) as f32 - 1.0) * 0.5 * cell.x, 0.0),
+        TileShape::Staggered { columns, even: true } if columns => Vec2::new(0.0, cell.y * 0.5),
+        TileShape::Staggered { even: true, .. }
+        | TileShape::Hexagon {
+            pointy: true,
+            even: true,
+            ..
+        } => Vec2::new(cell.x * 0.5, 0.0),
+        TileShape::Hexagon { even: true, .. } => Vec2::new(0.0, cell.y * 0.5),
+        _ => Vec2::ZERO,
+    }
+}
+
+impl TileShape {
+    /// How the cells of a Tiled map lie, from its JSON: their shape, their
+    /// size, and where the top-left corner of cell (0, 0)'s box is. `None`
+    /// for orientations that aren't read. For tools that change such maps.
+    #[must_use]
+    pub fn of_tiled(map: &Value) -> Option<(Self, Vec2, Vec2)> {
+        let side = |key: &str| (num_or(map, key, 1.0) as f32).max(1.0);
+        let tile = Vec2::new(side("tilewidth"), side("tileheight"));
+        let (shape, cell) = shape_of(map, tile, "").ok()?;
+        Some((shape, cell, first_box(map, shape, cell)))
+    }
+}
+
+/// How objects lie on an isometric map. Tiled counts their places along the
+/// axes of the cells, in tile heights: a rectangle is a parallelogram there.
+/// Pictures of tiles stay upright.
+#[derive(Clone, Copy)]
+struct Lying {
+    /// The top corner of the map's first cell.
+    top: Vec2,
+    /// How wide a cell is for its height.
+    wide: f32,
+}
+
+impl Lying {
+    /// A way in the file, on the screen.
+    fn way(self, v: Vec2) -> Vec2 {
+        Vec2::new((v.x - v.y) * self.wide, v.x + v.y) * 0.5
+    }
+
+    /// What a `size` large rectangle or `round` ellipse looks like, around its
+    /// middle.
+    fn shape(self, size: Vec2, round: bool) -> Vec<Vec2> {
+        const SIDES: u16 = 24;
+        let half = size * 0.5;
+        if round {
+            let angles = (0..SIDES).map(|i| f32::from(i) / f32::from(SIDES) * std::f32::consts::TAU);
+            return angles.map(|a| self.way(Vec2::from_angle(a) * half)).collect();
+        }
+        let corners = [Vec2::NEG_ONE, Vec2::new(1.0, -1.0), Vec2::ONE, Vec2::new(-1.0, 1.0)];
+        corners.map(|corner| self.way(corner * half)).into()
     }
 }
 
@@ -808,15 +927,17 @@ fn text_or_number(v: &Value, key: &str) -> String {
     }
 }
 
-/// Reads one object; `sets` maps its `gid` (none for a tile's collision
-/// shapes). A `template` is read and the object's own values put over it.
+/// Reads one object of `map`, whose tilesets have its `gid` (none for a
+/// tile's collision shapes). A `template` is read and the object's own values put over it.
 fn read_object(
     o: &Value,
     layer: &str,
     base: &str,
-    sets: Option<&mut Sets>,
+    map: Option<(&mut Sets, Option<Lying>)>,
     reader: &mut Reader,
 ) -> Result<LevelObject, Error> {
+    let (sets, lying) = map.map_or((None, None), |(sets, lying)| (Some(sets), lying));
+    let way = |v: Vec2| lying.map_or(v, |lying| lying.way(v));
     let mut merged;
     let mut o = o;
     let mut own_set: Option<(u32, String)> = None;
@@ -855,6 +976,7 @@ fn read_object(
         o = &merged;
     }
     let pos = Vec2::new(num_or(o, "x", 0.0) as f32, num_or(o, "y", 0.0) as f32);
+    let pos = lying.map_or(Vec2::ZERO, |lying| lying.top) + way(pos);
     let size = Vec2::new(num_or(o, "width", 0.0) as f32, num_or(o, "height", 0.0) as f32).max(Vec2::ZERO);
     let rotation = (num_or(o, "rotation", 0.0) as f32).to_radians();
     let turn = |v: Vec2| {
@@ -865,7 +987,7 @@ fn read_object(
         let list = o.get(key)?.as_array()?;
         Some(
             list.iter()
-                .map(|p| Vec2::new(num_or(p, "x", 0.0) as f32, num_or(p, "y", 0.0) as f32))
+                .map(|p| way(Vec2::new(num_or(p, "x", 0.0) as f32, num_or(p, "y", 0.0) as f32)))
                 .collect(),
         )
     };
@@ -899,6 +1021,9 @@ fn read_object(
         (ObjectShape::Polygon(p), pos)
     } else if let Some(p) = points("polyline") {
         (ObjectShape::Polyline(p), pos)
+    } else if let Some(lying) = lying.filter(|_| size != Vec2::ZERO) {
+        let corners = lying.shape(size, flag(o, "ellipse", false));
+        (ObjectShape::Polygon(corners), pos + turn(way(size * 0.5)))
     } else if flag(o, "ellipse", false) {
         (ObjectShape::Ellipse, pos + turn(size * 0.5))
     } else {
@@ -917,6 +1042,13 @@ fn read_object(
             properties.0.entry(name.clone()).or_insert_with(|| value.clone());
         }
     }
+    let size = match &shape {
+        // The box around it.
+        ObjectShape::Polygon(corners) if lying.is_some() && size != Vec2::ZERO => {
+            corners.iter().fold(Vec2::ZERO, |most, corner| most.max(corner.abs())) * 2.0
+        }
+        _ => size,
+    };
     Ok(LevelObject {
         id: num_or(o, "id", 0.0) as u64,
         name: text(o, "name").to_string(),
@@ -934,15 +1066,6 @@ fn read_object(
 }
 
 fn read_map(map: &Value, path: &str, reader: &mut Reader) -> Result<Level, Error> {
-    match text(map, "orientation") {
-        "" | "orthogonal" => {}
-        other => {
-            return Err(Error::new(
-                ErrorKind::Unsupported,
-                format!("{path}: {other} maps aren't read, only orthogonal ones"),
-            ));
-        }
-    }
     let tile = Vec2::new(
         num_or(map, "tilewidth", 0.0) as f32,
         num_or(map, "tileheight", 0.0) as f32,
@@ -954,10 +1077,14 @@ fn read_map(map: &Value, path: &str, reader: &mut Reader) -> Result<Level, Error
             text_or_number(map, "tileheight"),
         )));
     }
+    let (shape, tile) = shape_of(map, tile, path)?;
+    let first = first_box(map, shape, tile);
+    let loose = Vec2::new(if shape == TileShape::Isometric { 0.5 } else { 0.0 }, 1.0);
     let mut sets = Sets {
         first: Vec::new(),
         sources: Vec::new(),
         tilesets: Vec::new(),
+        loose,
     };
     for t in map.get("tilesets").and_then(Value::as_array).into_iter().flatten() {
         let first = num_or(t, "firstgid", 1.0) as u32;
@@ -965,9 +1092,9 @@ fn read_map(map: &Value, path: &str, reader: &mut Reader) -> Result<Level, Error
             Some(source) => {
                 let name = resolve(path, source);
                 let json = tileset_file(reader, &name)?;
-                (read_tileset(&json, &name, reader)?, Some(name))
+                (read_tileset(&json, &name, loose, reader)?, Some(name))
             }
-            None => (read_tileset(t, path, reader)?, None),
+            None => (read_tileset(t, path, loose, reader)?, None),
         };
         check_tilesets(sets.tilesets.len() + 1, path)?;
         sets.tilesets.push(set);
@@ -977,6 +1104,8 @@ fn read_map(map: &Value, path: &str, reader: &mut Reader) -> Result<Level, Error
     let mut r = MapReader {
         path: path.to_string(),
         tile,
+        shape,
+        first,
         sets,
         reader,
         layers: Vec::new(),
@@ -1001,6 +1130,7 @@ fn read_map(map: &Value, path: &str, reader: &mut Reader) -> Result<Level, Error
         size: UVec2::new(num_or(map, "width", 0.0) as u32, num_or(map, "height", 0.0) as u32),
         infinite: flag(map, "infinite", false),
         cell_size: tile,
+        shape,
         background: map.get("backgroundcolor").and_then(Value::as_str).and_then(parse_color),
         parallax_origin: Vec2::new(
             num_or(map, "parallaxoriginx", 0.0) as f32,
@@ -1076,6 +1206,7 @@ mod tests {
             first: vec![1, 11],
             sources: vec![None, None],
             tilesets: Vec::new(),
+            loose: Vec2::Y,
         };
         assert_eq!(sets.lookup(0), None);
         assert_eq!(sets.lookup(3), Some((0, 2, 0)));

@@ -35,7 +35,6 @@ mod overrides;
 /// assert!(options.no_saved_objects);
 /// ```
 #[derive(Debug, Clone, Default, PartialEq)]
-#[non_exhaustive]
 pub struct GltfOptions {
     /// Spawn no prefab node (`ponko:prefab`) that has no instance in a
     /// loaded world save. Not needed to load a save: a scene spawned again
@@ -1959,6 +1958,7 @@ impl Ctx {
                     lighting.sun_color = color;
                     lighting.sun_intensity = intensity;
                 }
+                _ => {}
             }
         }
     }

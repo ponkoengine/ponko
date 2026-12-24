@@ -149,14 +149,14 @@ fn patterned(rig: &mut BatchRig, name: &str, source: &str, data: &MeshData, cuto
     rig.renderer.create_shader(&rig.gpu.device, name, source).unwrap();
     rig.mesh(
         data,
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             roughness: 1.0,
             blend: if cutout { Blend::Cutout } else { Blend::Opaque },
             shader: Some(shader),
             double_sided: true,
             ..Default::default()
-        },
+        }),
     )
 }
 
@@ -865,12 +865,12 @@ fn ground_rig(method: Method, bias: bool) -> Option<BatchRig> {
         .unwrap();
     let ground = rig.mesh(
         &MeshData::plane(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             texture: Some(texture),
             shader: Some(shader),
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.world.spawn((
         Transform3D {
@@ -1097,10 +1097,10 @@ fn timing_scene(rig: &mut BatchRig) {
             let shade = 0.3 + 0.035 * i as f32;
             rig.mesh(
                 &data,
-                MaterialDesc {
+                literal!(MaterialDesc {
                     color: Color::rgb(shade, 1.0 - shade * 0.5, 0.6),
                     ..Default::default()
-                },
+                }),
             )
         })
         .collect();

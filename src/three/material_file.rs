@@ -173,11 +173,11 @@ impl Graphics {
         let material = put(desc).unwrap_or_else(|e| {
             // The layers and the shader are what can be refused.
             look.problems.push(e.to_string());
-            put(MaterialDesc {
+            put(literal!(MaterialDesc {
                 shader: None,
                 layers: MaterialLayers::NONE,
                 ..desc
-            })
+            }))
             .or_panic()
         });
         if had.is_none() {
@@ -203,7 +203,7 @@ impl Graphics {
         };
         let orm_map = self.orm(file, look);
 
-        let mut desc = MaterialDesc {
+        let mut desc = literal!(MaterialDesc {
             color: file.base_color.unwrap_or_default(),
             texture,
             roughness: unit("roughness", file.roughness, look),
@@ -227,15 +227,16 @@ impl Graphics {
             unlit: file.unlit.unwrap_or_default(),
             weathering: unit("weathering", file.weathering, look),
             layers: layers(file, look),
-            texture_transform: TextureTransform {
+            texture_transform: literal!(TextureTransform {
                 offset: file.offset.unwrap_or_default(),
                 rotation: file.rotation.unwrap_or_default(),
                 scale: file.tiling.unwrap_or_default(),
-            },
+                ..Default::default()
+            }),
             tile_size: file.tile_size.unwrap_or_default(),
             tile_follows_model: file.tile_follows_model.unwrap_or_default(),
             ..MaterialDesc::default()
-        };
+        });
         if desc.tile_size < 0.0 {
             let what = format!("\"tile_size\": metres, 0 for off, not {}", desc.tile_size);
             look.problems.push(what);

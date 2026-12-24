@@ -13,11 +13,3 @@
 //! `check-results/` for this release (#500, #528); the level is tested until it lands (#474).
 
 pub use ponko_base::color::*;
-
-/// `color` as a render pass clears to it: in linear light, which is what an
-/// sRGB render target expects.
-#[cfg(feature = "window")]
-pub(crate) fn linear_wgpu(color: Color) -> wgpu::Color {
-    let [r, g, b, a] = color.to_linear();
-    wgpu::Color { r, g, b, a }
-}

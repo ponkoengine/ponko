@@ -29,7 +29,6 @@ use crate::gfx::Graphics;
 /// assert_eq!(icon.background, Color::rgb(0.1, 0.1, 0.15));
 /// ```
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub struct Icon {
     /// Width and height in pixels. Default 128.
     pub size: u32,
@@ -245,7 +244,7 @@ pub(crate) struct PendingIcon {
 /// The tone mapping curves of the main view's post pass, renamed so no
 /// effect prelude name clashes with them.
 fn curves() -> String {
-    let post = include_str!("../render/post.wgsl");
+    let post = include_str!("../../crates/ponko_render/src/render/post.wgsl");
     let start = post.find("// Narkowicz's fit").expect("post.wgsl has its ACES curve");
     let end = post.find("fn tonemap(").expect("post.wgsl has its tonemap function");
     post[start..end]

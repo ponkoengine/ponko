@@ -7,10 +7,12 @@ use ponko::d3::NavAgent as NavAgent3D;
 use ponko::d3::NavAgentStatus;
 use ponko::d3::NavMesh as NavMesh3D;
 use ponko::d3::NavObstacle as NavObstacle3D;
+use ponko::d3::{NavLink, NavLinkKind};
 use ponko::flow::{Arrangement, Formation, OrderId};
 use ponko::nav::NavBakeSettings;
 use ponko::nav::NavPathError;
 use ponko::nav::NavSource;
+use ponko::nav::{NavArea, NavRules, NavZone};
 use ponko::prelude::{Ctx, Entity, Vec3};
 
 use crate::ctx::{ctx_access, out};
@@ -21,7 +23,7 @@ use crate::{Failure, PonkoCtx, PonkoStatus, boundary, engine_error, error, inval
 /// Walkable geometry to bake, from `ponko_nav_sources_new`. Free it with
 /// `ponko_nav_sources_free`.
 #[derive(Default)]
-pub struct PonkoNavSources(Vec<NavSource>);
+pub struct PonkoNavSources(Vec<NavSource>, NavArea);
 
 /// How a navmesh is baked (Rust `NavBakeSettings`). Start from
 /// `ponko_nav_bake_settings_default()`.
@@ -186,7 +188,11 @@ pub unsafe extern "C" fn ponko_nav_sources_add_triangles(
             .iter()
             .map(|t| [to_c(t[0]), to_c(t[1]), to_c(t[2])])
             .collect::<Vec<[Vec3; 3]>>();
-        s.0.push(NavSource { triangles });
+        s.0.push(NavSource {
+            triangles,
+            area: s.1,
+            ..Default::default()
+        });
         Ok(())
     })
 }
@@ -208,7 +214,8 @@ pub unsafe extern "C" fn ponko_nav_sources_add_mesh(
         let s = sources(sources_)?;
         // SAFETY: forwarded caller contract.
         let data = unsafe { data.as_ref() }.ok_or_else(|| invalid("mesh data is null"))?;
-        s.0.push(NavSource::from_mesh(&data.0, transform_from_c(transform)));
+        let source = NavSource::from_mesh(&data.0, transform_from_c(transform));
+        s.0.push(source.with_area(s.1));
         Ok(())
     })
 }
@@ -228,6 +235,44 @@ pub(crate) unsafe fn bake_navmesh(
             let settings = settings.as_ref().map_or_else(NavBakeSettings::default, settings_from_c);
             let nav = NavMesh3D::bake(&s.0, settings).map_err(|e| invalid_owned(format!("navmesh: {e}")))?;
             c.world.insert_resource(nav);
+            Ok(())
+        })
+    })
+}
+
+/// Bakes only the part of the context's navmesh again that the box of whole
+/// `size` around `center` touches: a wall fell, a house was built (Rust
+/// `NavMesh::rebake`). `sources` is the whole level as it is now. `*out_tiles`
+/// gets how many tiles that were. `PONKO_NOT_FOUND` with no navmesh;
+/// `PONKO_INVALID_ARGUMENT`, and the mesh stays as it was, for broken geometry
+/// or a change that reaches past the ground the mesh was baked for.
+/// ```
+/// let v = ponko_ffi::PonkoVec3::default();
+/// let bad = unsafe { ponko_ffi::ponko_ctx_navmesh_rebake(std::ptr::null_mut(), std::ptr::null(), v, v, std::ptr::null_mut()) };
+/// assert_eq!(bad as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `sources` null or live; `out_tiles` null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_navmesh_rebake(
+    ctx: *mut PonkoCtx,
+    sources: *const PonkoNavSources,
+    center: PonkoVec3,
+    size: PonkoVec3,
+    out_tiles: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let sources = sources.as_ref().ok_or_else(|| invalid("sources is null"))?;
+            navmesh(c)?;
+            let nav = c.world.resource_mut::<NavMesh3D>();
+            let tiles = nav
+                .rebake(&sources.0, to_c(center), to_c(size))
+                .map_err(|e| invalid_owned(format!("navmesh: {e}")))?;
+            if !out_tiles.is_null() {
+                out_tiles.write(tiles);
+            }
             Ok(())
         })
     })
@@ -668,7 +713,7 @@ pub unsafe extern "C" fn ponko_ctx_navmesh_update_carving(
     })
 }
 
-/// Takes `entity`'s agent and obstacle off (whichever it has).
+/// Takes `entity`'s agent, obstacle and link off (whichever it has).
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_remove_nav(std::ptr::null_mut(), 0) } as u32, 1);
 /// ```
@@ -682,6 +727,7 @@ pub unsafe extern "C" fn ponko_ctx_remove_nav(ctx: *mut PonkoCtx, entity_bits: u
             let e = entity(c, entity_bits)?;
             c.world.remove::<NavAgent3D>(e);
             c.world.remove::<NavObstacle3D>(e);
+            c.world.remove::<NavLink>(e);
             Ok(())
         })
     })
@@ -721,6 +767,330 @@ pub unsafe extern "C" fn ponko_ctx_set_nav_avoidance(
             a.avoidance = enabled;
             a.avoidance_weight = weight;
             a.neighbour_distance = neighbour_distance;
+            Ok(())
+        })
+    })
+}
+
+/// What everything costs an agent and what it stays off, for
+/// `ponko_ctx_set_nav_rules`: how many kinds of ground there are.
+pub const PONKO_NAV_AREAS: usize = 15;
+
+fn area(number: u8) -> Result<NavArea, Failure> {
+    NavArea::try_from(number).map_err(invalid)
+}
+
+fn agent(c: &mut Ctx, bits: u64) -> Result<&mut NavAgent3D, Failure> {
+    let e = entity(c, bits)?;
+    c.world
+        .get_mut::<NavAgent3D>(e)
+        .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "that entity is not a nav agent"))
+}
+
+/// Says which kind of ground (0 to 14, Rust `NavArea`) the triangles and
+/// meshes are that are added after this. 0, the start, is plain ground; your
+/// game gives the others their meaning, such as road, mud or water.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_nav_sources_set_area(std::ptr::null_mut(), 1) } as u32, 1);
+/// ```
+/// # Safety
+/// `sources` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_nav_sources_set_area(sources_: *mut PonkoNavSources, area_: u8) -> PonkoStatus {
+    boundary(|| {
+        let area = area(area_)?;
+        sources(sources_)?.1 = area;
+        Ok(())
+    })
+}
+
+/// Paints a kind of ground onto the level (Rust `NavZone::cuboid`): the ground
+/// inside the box of whole `size` around `center` is `area`. Later zones cover
+/// earlier ones.
+/// ```
+/// let v = ponko_ffi::PonkoVec3::default();
+/// assert_eq!(unsafe { ponko_ffi::ponko_nav_sources_add_zone(std::ptr::null_mut(), v, v, 1) } as u32, 1);
+/// ```
+/// # Safety
+/// `sources` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_nav_sources_add_zone(
+    sources_: *mut PonkoNavSources,
+    center: PonkoVec3,
+    size: PonkoVec3,
+    area_: u8,
+) -> PonkoStatus {
+    boundary(|| {
+        let zone = NavZone::cuboid(to_c(center), to_c(size), area(area_)?)
+            .ok_or_else(|| invalid("a zone needs a finite center and a positive size"))?;
+        sources(sources_)?.0.push(NavSource::zone(zone));
+        Ok(())
+    })
+}
+
+/// Sets what a meter on `area` costs, 1 at first: with 4, agents go up to four
+/// times as far to get around it (Rust `NavMesh::set_area_cost`). It belongs to
+/// the navmesh in use, not to its file. `PONKO_NOT_FOUND` with no navmesh.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_navmesh_set_area_cost(std::ptr::null_mut(), 1, 4.0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_navmesh_set_area_cost(ctx: *mut PonkoCtx, area_: u8, cost: f32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let area = area(area_)?;
+            if !(cost.is_finite() && cost > 0.0) {
+                return Err(invalid("a cost must be a positive number"));
+            }
+            navmesh(c)?;
+            c.world.resource_mut::<NavMesh3D>().set_area_cost(area, cost);
+            Ok(())
+        })
+    })
+}
+
+/// Gives an agent rules of its own (Rust `NavRules`), instead of those it had.
+/// `costs` has what a meter costs it on each of the `PONKO_NAV_AREAS` kinds of
+/// ground: 0 for what it costs everybody, a negative number for ground it never
+/// enters; null for 0 everywhere. Without `links` it only walks.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_nav_rules(std::ptr::null_mut(), 0, std::ptr::null(), true) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `costs` null or readable for `PONKO_NAV_AREAS` numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_set_nav_rules(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    costs: *const f32,
+    links: bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let mut rules = NavRules::default();
+            let costs = if costs.is_null() {
+                [0.0; PONKO_NAV_AREAS]
+            } else {
+                costs.cast::<[f32; PONKO_NAV_AREAS]>().read()
+            };
+            for (i, cost) in costs.into_iter().enumerate() {
+                if !cost.is_finite() {
+                    return Err(invalid("a cost must be a number"));
+                }
+                let area = area(i as u8)?;
+                rules = if cost < 0.0 {
+                    rules.never(area)
+                } else {
+                    rules.with_cost(area, cost)
+                };
+            }
+            agent(c, entity_bits)?.rules = if links { rules } else { rules.without_links() };
+            Ok(())
+        })
+    })
+}
+
+/// How an agent gets over a link (Rust `NavLinkKind`).
+/// ```
+/// assert_eq!(ponko_ffi::PonkoNavLinkKind::PONKO_NAV_LINK_LADDER as u32, 2);
+/// ```
+#[repr(C)]
+#[allow(non_camel_case_types)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PonkoNavLinkKind {
+    /// Straight there, such as over a plank.
+    PONKO_NAV_LINK_WALK = 0,
+    /// In an arc.
+    PONKO_NAV_LINK_JUMP = 1,
+    /// Straight up from its foot and onto the edge, or the other way round.
+    PONKO_NAV_LINK_LADDER = 2,
+    /// Over the edge and down, falling.
+    PONKO_NAV_LINK_DROP = 3,
+    /// Straight through, such as a door that opens.
+    PONKO_NAV_LINK_DOOR = 4,
+    /// At once.
+    PONKO_NAV_LINK_TELEPORT = 5,
+}
+
+/// A way that isn't walked: a jump, a ladder, a drop, a door, a teleporter
+/// (Rust `NavLink`). Start from `ponko_nav_link_default`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PonkoNavLink {
+    /// Where it starts, in the world, on the ground or at most a step from it.
+    pub from: PonkoVec3,
+    /// Where it leads.
+    pub to: PonkoVec3,
+    /// A `PonkoNavLinkKind`.
+    pub kind: u32,
+    /// How long getting over it takes; 0: as the agent's speed gives it.
+    pub seconds: f32,
+    /// Its kind of ground (0 to 14), for a cost or for agents that stay off.
+    pub area: u8,
+    /// It can be taken from `to` to `from` as well.
+    pub both_ways: bool,
+    /// False closes it: agents look for another way.
+    pub open: bool,
+    /// Agents wait at the start until your game calls
+    /// `ponko_ctx_end_nav_crossing`; otherwise the engine moves them over it.
+    pub by_game: bool,
+}
+
+/// An open link of a `PonkoNavLinkKind`: a ladder and a door go both ways, and
+/// agents wait at a door until your game lets them through. An unknown `kind`
+/// is refused by `ponko_ctx_set_nav_link`.
+/// ```
+/// use ponko_ffi::*;
+/// let (foot, top) = (PonkoVec3 { x: 4.0, y: 0.0, z: 0.0 }, PonkoVec3 { x: 5.0, y: 3.0, z: 0.0 });
+/// let ladder = ponko_nav_link_default(PonkoNavLinkKind::PONKO_NAV_LINK_LADDER as u32, foot, top);
+/// assert!(ladder.both_ways && ladder.open && !ladder.by_game);
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_nav_link_default(kind: u32, from: PonkoVec3, to: PonkoVec3) -> PonkoNavLink {
+    let door = kind == PonkoNavLinkKind::PONKO_NAV_LINK_DOOR as u32;
+    PonkoNavLink {
+        from,
+        to,
+        kind,
+        seconds: 0.0,
+        area: 0,
+        both_ways: door || kind == PonkoNavLinkKind::PONKO_NAV_LINK_LADDER as u32,
+        open: true,
+        by_game: door,
+    }
+}
+
+fn link_kind(kind: u32) -> Result<NavLinkKind, Failure> {
+    Ok(match kind {
+        0 => NavLinkKind::Walk,
+        1 => NavLinkKind::Jump,
+        2 => NavLinkKind::Ladder,
+        3 => NavLinkKind::Drop,
+        4 => NavLinkKind::Door,
+        5 => NavLinkKind::Teleport,
+        _ => return Err(invalid("unknown kind of nav link")),
+    })
+}
+
+/// Makes `entity` a link of the navmesh, or changes the one it is. Agents take
+/// it when that is shorter. `ponko_ctx_remove_nav` takes it off.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_nav_link(std::ptr::null_mut(), 0, std::ptr::null()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `link` null or readable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_set_nav_link(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    link: *const PonkoNavLink,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let e = entity(c, entity_bits)?;
+            let l = link.as_ref().ok_or_else(|| invalid("link is null"))?;
+            let (from, to): (Vec3, Vec3) = (to_c(l.from), to_c(l.to));
+            if !from.is_finite() || !to.is_finite() || !l.seconds.is_finite() || l.seconds < 0.0 {
+                return Err(invalid("a link needs finite points and no negative time"));
+            }
+            let link = NavLink {
+                from,
+                to,
+                kind: link_kind(l.kind)?,
+                both_ways: l.both_ways,
+                open: l.open,
+                area: area(l.area)?,
+                seconds: (l.seconds > 0.0).then_some(l.seconds),
+                by_game: l.by_game,
+            };
+            c.world.insert(e, link);
+            Ok(())
+        })
+    })
+}
+
+/// An agent on its way over a link (Rust `NavCrossing`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PonkoNavCrossing {
+    /// The link's entity, to open its door for example. 0 just after the agent
+    /// was loaded from a save.
+    pub link: u64,
+    /// Where it left the ground.
+    pub from: PonkoVec3,
+    /// Where it comes down.
+    pub to: PonkoVec3,
+    /// A `PonkoNavLinkKind`: which animation to play.
+    pub kind: u32,
+    /// How much of the time is over, 0 to 1. Stays 0 for a link by the game.
+    pub progress: f32,
+}
+
+/// The link an agent is on, for its animation (Rust `NavAgent::crossing`).
+/// `PONKO_NOT_FOUND` when it is on none; its status is
+/// `PONKO_NAV_AGENT_CROSSING` when it is.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_nav_crossing(std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `crossing` null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_nav_crossing(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    crossing: *mut PonkoNavCrossing,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let on = agent(c, entity_bits)?
+                .crossing()
+                .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "that agent is not on a link"))?;
+            let value = PonkoNavCrossing {
+                link: on.link.map_or(0, Entity::to_bits),
+                from: to_c(on.from),
+                to: to_c(on.to),
+                kind: match on.kind {
+                    NavLinkKind::Jump => PonkoNavLinkKind::PONKO_NAV_LINK_JUMP,
+                    NavLinkKind::Ladder => PonkoNavLinkKind::PONKO_NAV_LINK_LADDER,
+                    NavLinkKind::Drop => PonkoNavLinkKind::PONKO_NAV_LINK_DROP,
+                    NavLinkKind::Door => PonkoNavLinkKind::PONKO_NAV_LINK_DOOR,
+                    NavLinkKind::Teleport => PonkoNavLinkKind::PONKO_NAV_LINK_TELEPORT,
+                    _ => PonkoNavLinkKind::PONKO_NAV_LINK_WALK,
+                } as u32,
+                progress: on.progress,
+            };
+            out(crossing, value)
+        })
+    })
+}
+
+/// Ends an agent's way over a link. With `across` it is at the other end in the
+/// next step and walks on (Rust `NavAgent::finish_crossing`): how a door lets
+/// it through. Without, it looks for a way from where it is
+/// (`cancel_crossing`); close the link first. Nothing happens when it is on
+/// none.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_end_nav_crossing(std::ptr::null_mut(), 0, true) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_end_nav_crossing(ctx: *mut PonkoCtx, entity_bits: u64, across: bool) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let agent = agent(c, entity_bits)?;
+            if across {
+                agent.finish_crossing();
+            } else {
+                agent.cancel_crossing();
+            }
             Ok(())
         })
     })
@@ -943,6 +1313,8 @@ pub enum PonkoNavAgentStatus {
     /// It stands still as near to its destination as it can get: nothing
     /// leads there.
     PONKO_NAV_AGENT_AS_NEAR_AS_POSSIBLE = 5,
+    /// On a link: `ponko_ctx_nav_crossing` says which.
+    PONKO_NAV_AGENT_CROSSING = 6,
 }
 
 /// The version of `PonkoNavAgentState` this header describes.
@@ -1020,6 +1392,7 @@ pub unsafe extern "C" fn ponko_ctx_nav_agent_state(
                 NavAgentStatus::Moving => PonkoNavAgentStatus::PONKO_NAV_AGENT_MOVING,
                 NavAgentStatus::Arrived => PonkoNavAgentStatus::PONKO_NAV_AGENT_ARRIVED,
                 NavAgentStatus::AsNearAsPossible => PonkoNavAgentStatus::PONKO_NAV_AGENT_AS_NEAR_AS_POSSIBLE,
+                NavAgentStatus::Crossing => PonkoNavAgentStatus::PONKO_NAV_AGENT_CROSSING,
                 NavAgentStatus::NoRoute => PonkoNavAgentStatus::PONKO_NAV_AGENT_NO_ROUTE,
                 NavAgentStatus::InvalidSettings => PonkoNavAgentStatus::PONKO_NAV_AGENT_INVALID_SETTINGS,
                 _ => PonkoNavAgentStatus::PONKO_NAV_AGENT_IDLE,

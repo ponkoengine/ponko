@@ -143,7 +143,8 @@ everywhere, parts included.
 - **What only the server needs**, a monster's brain, comes off on the clients
   with `.server_only::<Mood>()`.
 - **Physics.** On a client, bodies follow what the server says: a `Dynamic`
-  body becomes `Kinematic` there, so it still pushes things.
+  body becomes `Kinematic` there, so it still pushes things. What is near your
+  own character can [move at once](#things-a-player-pushes-and-throws).
 - **A file missing on one machine** shows as a magenta block, with one error
   that names the file. The game goes on.
 - **A look that changes later** is state, so it is a component. A hat:
@@ -364,6 +365,52 @@ fn menu(ctx: &mut Ctx) {
 
 A game that starts in a menu calls `ctx.net.leave()` in its setup; otherwise
 it starts as a game played alone.
+
+### The games in the room
+
+Nobody likes to type `192.168.1.20`. A Join screen shows the games on the local
+network instead:
+
+```rust
+# use ponko::net::NetStatus;
+fn join_screen(ctx: &mut Ctx) {
+    let _ = ctx.net.look_for_games(true); // only while the list is shown
+    let games = ctx.net.games_nearby().to_vec();
+    for (row, game) in games.iter().enumerate() {
+        let mut line = format!("{}  {}/{}  {} ms", game.name, game.players, game.max_players, game.ping_ms);
+        if !game.same_version {
+            line += "  (another version)";
+        }
+        ctx.gfx.draw_text(&line, vec2(0.0, row as f32 * 20.0), 16.0, Color::WHITE);
+    }
+    if ctx.input.key_pressed(Key::Enter)
+        && let Some(game) = games.iter().find(|g| g.can_join())
+        && ctx.net.join(&game.address, "Jo").is_ok()
+    {
+        let _ = ctx.net.look_for_games(false);
+    }
+}
+# let _ = join_screen;
+```
+
+- **A host is found** within a second, and gone from the list three or four
+  seconds after it stopped. A game hosted with `ctx.net.host` is found by itself;
+  `HostOptions::nearby(false)` keeps it off the lists. One with a
+  [code](#a-code-instead-of-an-address) is found only with `nearby(true)`:
+  whoever is on the network can join it then without the code.
+- **Only this game** is listed: hosts are told apart by
+  [`Game::app_id`](player-settings.md), or the title of a game without one. One with other
+  replicated components, events or prefabs is another version:
+  `same_version` is false and joining it would be refused.
+- **What others hear**: everybody on the network can see the host's name, how many
+  play, and where. Nothing goes out to the internet.
+- **Where it works**: Windows, macOS and Linux, on UDP ports 7780 to 7787, which a
+  firewall has to let in beside the game's own. Up to eight games are found on
+  one machine. Networks that keep their guests apart (hotels, schools) pass no
+  such messages: use a code there. macOS and iOS ask the player for permission
+  once; on iOS, looking also needs Apple's
+  `com.apple.developer.networking.multicast` entitlement. A browser can't look, and
+  `look_for_games` returns an error there.
 
 ### A code instead of an address
 
@@ -739,10 +786,12 @@ let game = Game::new("Crab Cliffs", 960, 640)
 - **Moving platforms** go along a [`MovingPlatform`](physics.md#moving-platforms):
   where it is depends only on the time, so nobody sends it, and your machine
   knows where it will be when the server gets your input. Riding one is exact.
-- **Whatever else moves isn't in it**: other players, crates, cars. Your machine
-  can't know where they will be. Let a system on the server push the hero back
-  (that is a [correction](#corrections-that-do-not-jump), and it slides), or let
-  players pass through each other.
+- **Whatever else moves isn't in it**: other players, crates, cars. The hero
+  walks into them, and [what they push](#things-a-player-pushes-and-throws)
+  gives way. Where another player will be, your machine can't know. Let a system
+  on the server push the hero back (that is a
+  [correction](#corrections-that-do-not-jump), and it slides), or let players
+  pass through each other.
 - `level.physics()` and `level.physics3d()` answer rays and overlaps as
   `ctx.physics` does, for a wall jump or a ledge to hang on. `level.time` is
   the server's clock since the level began.
@@ -760,6 +809,135 @@ to 91 µs in 3D. A server that moves sixteen players took 14 µs a tick in 2D an
 up to 172 µs in 3D. The levels are small (113 tiles, 12 boxes);
 `cargo test --release --features physics,physics3d --test net_walk -- --ignored --nocapture` measures it on
 your machine, and your own level goes in there easily.
+
+### Things a player pushes and throws
+
+A barrel belongs to nobody, so it moves when the server says so: with a ping of
+100 ms you walk into it, and it gives way a moment later. One line changes
+that. What is near your own character moves on your machine at once, with your
+machine's physics, and is pulled to where the server has it:
+
+```rust,no_run
+# use ponko::d3;
+# use ponko::net::{LevelView, Mover3D, Replicate, Replication};
+# #[derive(Replicate, Clone, Copy, Default)]
+# struct Pad { walk: Vec2 }
+# #[derive(Component, Replicate, Clone, Copy, Default, PartialEq)]
+# struct Barrel;
+# #[derive(Component, Clone, Copy, Default, PartialEq)]
+# struct Cook { mover: Mover3D }
+# impl Replicate for Cook {
+#     fn fields(&mut self, f: &mut ponko::net::Fields<'_>) { self.mover.fields(f); }
+# }
+# fn walk(cook: &mut Cook, pad: &Pad, level: &LevelView<'_>) {
+#     cook.mover.velocity.x = pad.walk.x * 4.4;
+#     level.move_3d(&mut cook.mover, &d3::Character::new(1.3, 0.32));
+# }
+# fn main() {
+let replication = Replication::new()
+    .input::<Pad>()
+    .interpolated::<Cook>()
+    .predicted_in_level::<Cook, Pad>(walk)
+    .on_spawn::<Cook>(|ctx, e| {
+        ctx.world.insert(e, d3::Transform::default());
+        ctx.world.insert(e, d3::Velocity::default());
+        ctx.world.insert(e, d3::RigidBody::kinematic());
+        ctx.world.insert(e, d3::Collider::capsule(1.3, 0.32));
+    })
+    .component::<Barrel>()
+    .interpolated::<d3::Transform>()
+    .on_spawn::<Barrel>(|ctx, e| {
+        ctx.world.insert(e, d3::RigidBody::dynamic());
+        ctx.world.insert(e, d3::Collider::capsule(0.9, 0.4));
+    })
+    .predicted_near::<Barrel>(1.5); // from middle to middle
+
+Game::new("Kitchen", 1280, 720)
+    .physics3d(Vec3::Y * -9.81)
+    .replication(replication)
+    .add(Phase::BeforePhysics, bodies)
+    .run();
+# }
+
+/// On every machine: a cook is solid and goes where its mover is.
+fn bodies(ctx: &mut Ctx) {
+    let dt = ctx.time.fixed_dt();
+    ctx.world
+        .query::<(&Cook, &d3::Transform, &mut d3::Velocity)>()
+        .for_each(|(cook, at, velocity)| {
+            let to = cook.mover.position + Vec3::Y * 0.65; // its middle
+            velocity.linear = (to - at.position) / dt;
+        });
+}
+```
+
+It needs three things: the barrel's own transform is replicated, it has its body
+on every machine, and the character is a kinematic body that the same system
+moves everywhere. In 2D it is the same with `Transform2D`.
+
+**Letting go and throwing** works the same way. Write what the hands do once, and
+let it run on the server for everybody and on each machine for its own
+character:
+
+```rust
+# use ponko::d3;
+# use ponko::net::{NetId, Replicate};
+# #[derive(Component, Replicate, Clone, Copy, Default, PartialEq)]
+# struct Held { by: NetId }
+# #[derive(Component)]
+# struct Throws(bool);
+fn throw(ctx: &mut Ctx) {
+    let mut throwing = Vec::new();
+    ctx.world.query::<(Entity, &Throws)>().for_each(|(e, t)| throwing.extend(t.0.then_some(e)));
+    for cook in throwing {
+        if !(ctx.net.is_server() || ctx.net.is_mine(cook)) {
+            continue; // the server says what the others do
+        }
+        let mine = |held: &Held| ctx.net.replication.entity(held.by) == Some(cook);
+        let held = ctx.world.query::<(Entity, &Held)>().iter().find(|(_, h)| mine(h)).map(|h| h.0);
+        if let Some(thing) = held {
+            ctx.world.remove::<Held>(thing);
+            let velocity = d3::Velocity { linear: vec3(5.0, 3.0, 0.0), ..Default::default() };
+            ctx.world.insert(thing, velocity);
+        }
+    }
+}
+# let _ = throw;
+```
+
+What you change of such a thing on your machine stays until the server has
+answered. If it says no, because somebody else was quicker, its version comes
+back. Let a system on every machine give the thing its body when nobody holds
+it, and take it away when somebody does: then it follows from `Held`, and nobody
+has to send it. What comes into the world or leaves it is still the server's
+to say.
+
+On a barrel of 0.8 m that a cook runs into at 4.4 m/s, and a box they throw, at
+60 ticks a second and with 2% of the packets lost
+([`tests/net_near.rs`](https://github.com/ponkoengine/ponko/blob/main/tests/net_near.rs)
+prints it):
+
+| Ping | The barrel moves after | The cook is inside it by | The box leaves the hand after |
+|---|---|---|---|
+| 0 ms | 12 ticks, with the line 3 | 0.92 m, with the line 0.13 m | 4 ticks, with the line 1 |
+| 100 ms | 17 ticks, with the line 3 | 1.36 m, with the line 0.13 m | 9 ticks, with the line 1 |
+| 250 ms | 25 ticks, with the line 3 | 2.06 m, with the line 0.13 m | 17 ticks, with the line 1 |
+
+Every one of them ends in the same place as on the server.
+
+- **Two players at one barrel**: each sees their own push at once, and the server
+  adds them up. Both see the barrel slide a little to where it really is, and it
+  comes to rest in the same place for everyone.
+- **Keep the radius small**: what is near is simulated twice and corrected all
+  the time. Reach and arm's length are enough, and what flies away from you is
+  followed until it lies still.
+- **It costs** no traffic. Your machine simulates what is near, as a game played
+  alone would. Send the transform exactly (the default): a rounded one would be
+  pulled about by the rounding.
+- **Other players** are where the server had them a moment ago, and your own
+  character is ahead of that. So two who walk at each other meet a little inside
+  each other on their own screens. Let players pass through each other, or push
+  them apart softly on the server.
 
 ### Corrections that do not jump
 

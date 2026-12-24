@@ -1317,11 +1317,12 @@ fn mapping_of(info: &Value) -> UvMapping {
         if let Some(s) = t["texCoord"].as_u64() {
             set = s as u32;
         }
-        super::TextureTransform {
+        literal!(super::TextureTransform {
             offset: vec2_of(&t["offset"]).unwrap_or(Vec2::ZERO),
             rotation: t["rotation"].as_f64().unwrap_or(0.0) as f32,
             scale: vec2_of(&t["scale"]).unwrap_or(Vec2::ONE),
-        }
+            ..Default::default()
+        })
     });
     UvMapping { set, transform }
 }
@@ -1455,7 +1456,7 @@ fn transmission_of(material: &Value) -> super::Transmission {
     let volume_scatter = ext("KHR_materials_volume_scatter");
     let scatter_settings = scatter.or(volume_scatter);
     let nonnegative = |value: f32| value.clamp(0.0, f32::MAX);
-    super::Transmission {
+    literal!(super::Transmission {
         factor: unit(number(transmission, "transmissionFactor", 0.0)),
         thickness: nonnegative(number(volume, "thicknessFactor", 0.0)),
         attenuation_distance: number(volume, "attenuationDistance", f32::INFINITY).max(f32::MIN_POSITIVE),
@@ -1475,7 +1476,7 @@ fn transmission_of(material: &Value) -> super::Transmission {
         },
         scatter_anisotropy: number(scatter_settings, "scatterAnisotropy", 0.0).clamp(-1.0, 1.0),
         ..super::Transmission::NONE
-    }
+    })
 }
 
 /// Reads material `index`'s extensions and reports maps that must use

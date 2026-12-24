@@ -4,7 +4,7 @@
 #![deny(missing_docs)]
 
 use crate::error::OrPanic as _;
-use crate::particle_noise::Field;
+use ponko_base::particle_noise::{Field, warm_up};
 use std::sync::Arc;
 
 use glam::Vec2;
@@ -98,7 +98,6 @@ pub enum ParticleDirection2D {
 /// # let _ = smoke;
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct ParticleTurbulence2D {
     /// The fastest the swirls push a particle, in pixels per second.
     pub strength: f32,
@@ -162,7 +161,6 @@ impl ParticleTurbulence2D {
 /// New fields may be added in any release: start from [`Default`] and use
 /// the `with_*` methods, or set the public fields of a `mut` value.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub struct ParticleSettings2D {
     /// Continuous particles per second. Zero emits only bursts.
     pub rate: f32,
@@ -844,12 +842,6 @@ impl ParticleEmitter2D {
             out(sprite);
         }
     }
-}
-
-/// How many steps of how many seconds make up for `seconds` that passed.
-pub(crate) fn warm_up(seconds: f32) -> (u32, f32) {
-    let steps = (seconds * 30.0).ceil().clamp(1.0, 300.0);
-    (steps as u32, seconds / steps)
 }
 
 /// A start position and unit direction for `shape`.

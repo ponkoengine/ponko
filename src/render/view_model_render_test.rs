@@ -250,14 +250,14 @@ fn card_with_stencil(stage: &mut Stage, stencil: Option<Stencil>) -> (Vec3, Vec3
     let (shader, _) = stage.shader("stripes.wgsl", STRIPES_SHADER);
     let card = stage.mesh(
         &MeshData::plane(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::rgb(YELLOW[0], YELLOW[1], YELLOW[2]),
             blend: Blend::Cutout,
             shader: Some(shader),
             double_sided: true,
             stencil,
             ..Default::default()
-        },
+        }),
     );
     // The plane lies flat (normal +Y): stood up to face the eye (+Z).
     let mut item = HeldItem::at(HELD_AT).rotated(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2));
@@ -529,19 +529,19 @@ fn outlined_held_box(samples: u32, stencil: bool) -> Option<([f32; 3], [f32; 3])
     let pick = |s: Stencil| stencil.then_some(s);
     let shell = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::rgb(YELLOW[0], YELLOW[1], YELLOW[2]),
             stencil: pick(Stencil::outside(2).with_order(1)),
             ..Default::default()
-        },
+        }),
     );
     let body = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             stencil: pick(Stencil::mark(2)),
             ..MaterialDesc::color(Color::rgb(RED[0], RED[1], RED[2]))
-        },
+        }),
     );
     for (mesh, side) in [(shell, 0.12), (body, 0.08)] {
         let mut item = HeldItem::at(HELD_AT);
@@ -601,13 +601,13 @@ fn card_masking_a_plane(samples: u32, stencil: bool) -> Option<([f32; 3], [f32; 
     })?;
     let plane = stage.mesh(
         &MeshData::plane(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::rgb(0.1, 0.2, 1.0),
             double_sided: true,
             stencil: stencil.then_some(Stencil::inside(3).with_order(1)),
             ..Default::default()
-        },
+        }),
     );
     let (solid, empty) = card_with_stencil(&mut stage, stencil.then_some(Stencil::mark(3)));
     let view_model = ViewModel::default().with_fov(50f32.to_radians());
@@ -688,23 +688,25 @@ fn see_through_outline(samples: u32, stencil: bool, split: bool, shell: bool) ->
         let (shader, _) = stage.shader("reader", SCENE_READER);
         let reader = stage.mesh(
             &MeshData::cube(1.0),
-            MaterialDesc {
+            literal!(MaterialDesc {
                 color: Color::rgba(0.0, 0.0, 0.0, 0.5),
                 blend: Blend::Transparent,
                 shader: Some(shader),
                 ..Default::default()
-            },
+            }),
         );
         // Up and left of the middle, in front of the wall.
         stage.block(reader, vec3(-0.12, 1.7, -0.25), vec3(-0.1, 1.72, -0.23));
     }
     let pick = |s: Stencil| stencil.then_some(s);
-    let glass = |emissive: [f32; 3], stencil| MaterialDesc {
-        color: Color::rgba(0.0, 0.0, 0.0, 0.5),
-        emissive: Color::rgb(emissive[0], emissive[1], emissive[2]),
-        blend: Blend::Transparent,
-        stencil,
-        ..Default::default()
+    let glass = |emissive: [f32; 3], stencil| {
+        literal!(MaterialDesc {
+            color: Color::rgba(0.0, 0.0, 0.0, 0.5),
+            emissive: Color::rgb(emissive[0], emissive[1], emissive[2]),
+            blend: Blend::Transparent,
+            stencil,
+            ..Default::default()
+        })
     };
     let shell_mesh = stage.mesh(
         &MeshData::cube(1.0),
