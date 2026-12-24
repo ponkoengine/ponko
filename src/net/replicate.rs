@@ -2543,12 +2543,12 @@ impl Replication {
         inner.past.filter(|_| inner.role == ReplicationRole::Client)
     }
 
-    /// Before setup: shared resources exist.
     /// Which build this is: two that differ can't play together.
     pub(crate) fn version(&self) -> u64 {
         self.inner.as_ref().map_or(0, |i| i.schema_hash())
     }
 
+    /// Before setup: shared resources exist.
     pub(crate) fn prepare(&mut self, world: &mut World) {
         if let Some(inner) = &mut self.inner {
             inner.resources.iter_mut().for_each(|r| r.prepare(world));

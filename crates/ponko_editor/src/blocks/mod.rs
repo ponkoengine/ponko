@@ -118,9 +118,12 @@ pub fn is_map(doc: &Document, id: Id) -> bool {
     doc.component(id, NAME).is_some()
 }
 
-/// How a level keeps `map`.
+/// How a level keeps `map`: by way of its text, since a size of 1.95 is
+/// 1.9500000476837158 as a value of its own.
 pub fn value(map: &BlockMap) -> Value {
-    serde_json::to_value(map).unwrap_or_else(|_| json!({}))
+    let text = serde_json::to_string(map).ok();
+    text.and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_else(|| json!({}))
 }
 
 /// The map a component says; an error for one the engine wouldn't take
@@ -224,5 +227,16 @@ pub fn watch(editor: &mut Editor) {
         if let Some(stage) = editor.level_mut().and_then(|level| level.at_hand().stage) {
             stage.cut_blocks(None);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_size_is_kept_with_the_digits_that_were_typed() {
+        let map = BlockMap::new([2.0, 1.95, 2.0].into());
+        assert_eq!(value(&map)["size"], json!([2.0, 1.95, 2.0]));
     }
 }

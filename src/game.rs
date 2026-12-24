@@ -2088,9 +2088,12 @@ impl Game {
 
     /// The lobby server that gives games a code to join with
     /// ([`HostOptions::code`](crate::net::HostOptions::code),
-    /// [`ctx.net.join`](crate::net::Networking::join)): its address, or a
-    /// `ws://` or `wss://` URL for a game that also runs in browsers. The
-    /// environment variable `PONKO_LOBBY` names another one, for a test on
+    /// [`ctx.net.join`](crate::net::Networking::join)): its address. A browser
+    /// can't use that port, so there the same game asks the one after it
+    /// (`ws://play.example.com:7701`), and from a page on `https`
+    /// `wss://play.example.com`, where a proxy stands in front of the server.
+    /// Give a `ws://` or `wss://` URL if yours is somewhere else. The
+    /// environment variable `PONKO_LOBBY` names another server, for a test on
     /// your own machine. Needs the `lobby` feature.
     ///
     /// ```

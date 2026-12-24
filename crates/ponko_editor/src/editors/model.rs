@@ -433,6 +433,7 @@ impl AssetEditor for Model {
         }
         let look = Look {
             night: false,
+            lamp: false,
             inset: None,
             background: color(t.view_2d),
             options: Options {
