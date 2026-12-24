@@ -702,6 +702,9 @@ impl Editor {
 
     /// Asks the system for a project folder; the window stays alive.
     pub fn pick_project(&mut self) {
+        if !self.opens_programs {
+            return;
+        }
         let (send, picked) = channel();
         let dialog = rfd::AsyncFileDialog::new().set_title("Open a project folder");
         let dialog = match self.settings.recent.first().and_then(|r| r.path.parent()) {
