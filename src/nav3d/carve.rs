@@ -301,14 +301,8 @@ fn build_tile(
     if polys.areas.is_empty() {
         return Ok(None);
     }
-    // As the backend's default mesh process: walkable area 63 is ground (0)
-    // and every polygon gets flag 1.
-    for (a, f) in polys.areas.iter_mut().zip(&mut polys.flags) {
-        if *a == 63 {
-            *a = 0;
-        }
-        *f = 1;
-    }
+    // As the backend's default mesh process; the navmesh sets its own flags.
+    polys.flags.fill(1);
     let detail = layer_detail(ws, p, &layer, &polys)?;
     let params = detour::NavMeshCreateParams {
         verts: &polys.verts,
@@ -336,7 +330,9 @@ fn build_tile(
         build_bv_tree: true,
         ..detour::NavMeshCreateParams::default()
     };
-    detour::create_nav_mesh_data(&params).map(Some).map_err(error)
+    detour::create_nav_mesh_data_with_spare_links(&params, link::LINKS_PER_TILE)
+        .map(Some)
+        .map_err(error)
 }
 
 /// The detail mesh of a layer's polygons: Recast's detail builder run on the
@@ -470,22 +466,26 @@ fn tile_bins(
 /// Bakes the tiles from cached heightfield layers, keeping the layers so
 /// carving can rebuild them.
 pub(super) fn bake_layers(
-    verts: &[f32],
-    tris: &[i32],
+    input: &bake::Input<'_>,
     settings: &NavBakeSettings,
     config: &bake::BakeConfig,
     layout: detour::NavMeshParams,
 ) -> Result<(detour::NavMesh, LayerCache), NavBakeError> {
     let c = config.recast;
+    let (verts, tris) = (input.verts, input.tris);
     let params = LayerParams::from_settings(settings);
     let mut mesh = detour::NavMesh::new(&detour::NavMeshParams {
-        max_tiles: layout.max_tiles * 4,
+        max_tiles: slots(layout.max_tiles, true),
         ..layout
     })
     .map_err(error)?;
     let mut ws = Workspace::new();
     let mut areas = vec![0; tris.len() / 3];
     recast::mark_walkable_triangles(&mut ws, c.walkable_slope_angle, verts, tris, &mut areas).map_err(error)?;
+    // Each floor as the kind of ground it is.
+    for (area, kind) in areas.iter_mut().zip(input.areas.into_iter().flatten()) {
+        *area = if *area == 0 { 0 } else { *kind };
+    }
     let max = verts
         .as_chunks::<3>()
         .0
@@ -541,6 +541,10 @@ pub(super) fn bake_layers(
             let mut chf =
                 recast::CompactHeightfield::build(&mut ws, c.walkable_height, c.walkable_climb, &hf).map_err(error)?;
             recast::erode_walkable_area(&mut ws, c.walkable_radius, &mut chf).map_err(error)?;
+            for zone in input.volumes {
+                recast::mark_convex_poly_area(&mut ws, zone.verts, zone.hmin, zone.hmax, zone.area, &mut chf)
+                    .map_err(error)?;
+            }
             let set = recast::HeightfieldLayerSet::build(&mut ws, &chf, border, c.walkable_height).map_err(error)?;
             for (i, l) in set.layers.iter().enumerate() {
                 let mut h = tilecache::LayerHeader::new(l.width as u8, l.height as u8);
@@ -817,7 +821,7 @@ mod tests {
             carving: true,
             ..Default::default()
         };
-        let mut s = NavState::bake(&[NavSource { triangles }], settings).unwrap();
+        let mut s = NavState::bake(&[NavSource::from_triangles(triangles)], settings).unwrap();
         let with = ground_error(&s, height);
         // Negative control: the same layers without detail samples keep only
         // the polygons' corner heights, as carved tiles did before.

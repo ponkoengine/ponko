@@ -19,6 +19,9 @@ pub(super) struct Area {
     key: (u64, u64),
     min: Vec2,
     max: Vec2,
+    /// A link: the area is its start, and this where it leads, and whether it
+    /// leads back.
+    link: Option<(Vec2, bool)>,
 }
 
 impl Area {
@@ -28,6 +31,7 @@ impl Area {
             key: (0, reference),
             min: Vec2::new(min.x, min.z),
             max: Vec2::new(max.x, max.z),
+            link: None,
         }
     }
     /// The tile of cached layer `layer`, rebuilt `rebuilds` times.
@@ -36,6 +40,17 @@ impl Area {
             key: (layer as u64 + 1, u64::from(rebuilds)),
             min: Vec2::new(min.x, min.z),
             max: Vec2::new(max.x, max.z),
+            link: None,
+        }
+    }
+    /// Link `id` from `from` to `to`.
+    pub(super) fn link(id: u32, from: Vec3, to: Vec3, both_ways: bool) -> Self {
+        let from = Vec2::new(from.x, from.z);
+        Self {
+            key: (u64::MAX, u64::from(id)),
+            min: from,
+            max: from,
+            link: Some((Vec2::new(to.x, to.z), both_ways)),
         }
     }
     /// How far `p` is from it across the ground (0 above or below it).
@@ -46,6 +61,12 @@ impl Area {
     /// Whether going from `from` to `to` through it could be shorter than
     /// `length`: a straight line there and on is the shortest it can be.
     pub(super) fn could_shorten(&self, from: Vec3, to: Vec3, length: f32) -> bool {
+        if let Some((end, both_ways)) = self.link {
+            let out = |p: Vec3| Vec2::new(p.x, p.z).distance(end);
+            let there = self.distance(from) + out(to);
+            let back = out(from) + self.distance(to);
+            return there + 0.01 < length || (both_ways && back + 0.01 < length);
+        }
         // A centimetre isn't worth a search, and covers the rounding.
         self.distance(from) + self.distance(to) + 0.01 < length
     }
@@ -57,6 +78,8 @@ pub(super) struct Layout {
     /// Which mesh: a new one shares nothing with the old.
     mesh: u64,
     areas: Vec<Area>,
+    /// The links that can be taken, in key order.
+    links: Vec<Area>,
 }
 
 /// The mesh's [`Layout`] now, and what opened since an earlier one.
@@ -75,6 +98,7 @@ impl Changes {
             now: Arc::new(Layout {
                 mesh: NEXT_MESH.fetch_add(1, Ordering::Relaxed),
                 areas: Vec::new(),
+                links: Vec::new(),
             }),
             since: None,
             opened: Vec::new(),
@@ -99,12 +123,36 @@ impl Changes {
             self.now = Arc::new(Layout {
                 mesh: self.now.mesh,
                 areas: areas.to_vec(),
+                links: self.now.links.clone(),
             });
             self.since = None;
         }
     }
 
-    /// The areas closed in `seen` that aren't now. `None`: `seen` is of
+    /// `links` (in key order) can be taken now.
+    pub(super) fn set_links(&mut self, links: Vec<Area>) {
+        if links != self.now.links {
+            self.now = Arc::new(Layout {
+                mesh: self.now.mesh,
+                areas: self.now.areas.clone(),
+                links,
+            });
+            self.since = None;
+        }
+    }
+
+    /// Every route may be another now: the ground costs something else.
+    pub(super) fn all(&mut self) {
+        self.now = Arc::new(Layout {
+            mesh: NEXT_MESH.fetch_add(1, Ordering::Relaxed),
+            areas: self.now.areas.clone(),
+            links: self.now.links.clone(),
+        });
+        self.since = None;
+    }
+
+    /// The areas closed in `seen` that aren't now, and the links there are only
+    /// now. `None`: `seen` is of
     /// another mesh.
     pub(super) fn opened_since(&mut self, seen: &Arc<Layout>) -> Option<&[Area]> {
         if seen.mesh != self.now.mesh {
@@ -119,6 +167,8 @@ impl Changes {
                     self.opened.push(*area);
                 }
             }
+            let links = self.now.links.iter().filter(|link| !seen.links.contains(link));
+            self.opened.extend(links);
             self.since = Some(seen.clone());
         }
         Some(&self.opened)

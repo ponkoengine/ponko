@@ -32,7 +32,7 @@
 //! - with the `navmesh` feature, the `d3::NavMesh` resource (its queries
 //!   and obstacles turn positions by the shift, with nothing baked again),
 //!   every `d3::NavAgent`'s destination and path, and every
-//!   `d3::NavObstacle`;
+//!   `d3::NavObstacle` and `d3::NavLink`;
 //! - the renderer: instance batches and instance cells, crowds (their
 //!   clips play on), 3D particles,
 //!   [`Trail3D`](crate::d3::Trail) points, the sky kit's clouds, the
@@ -294,6 +294,10 @@ pub fn shift(ctx: &mut Ctx, delta: Vec3) {
             .query::<&mut crate::d3::NavObstacle>()
             .include_disabled()
             .for_each(|o| o.shift_origin(delta));
+        ctx.world
+            .query::<&mut crate::d3::NavLink>()
+            .include_disabled()
+            .for_each(|link| link.shift_origin(delta));
     }
     ctx.audio.shift_origin(delta);
     ctx.gfx.shift_origin(delta);

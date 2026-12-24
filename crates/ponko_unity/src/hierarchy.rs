@@ -1,13 +1,21 @@
 //! Scenes and prefabs flattened: every GameObject, nested prefab
 //! instances expanded with their overrides applied.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
+use crate::fbx::{ModelFile, Part, PartMesh};
 use crate::{Error, ObjRef, Project, UnityFile, UnityObject, Value};
 
-const GAME_OBJECT: i32 = 1;
-const TRANSFORM: i32 = 4;
-const RECT_TRANSFORM: i32 = 224;
+pub(crate) const GAME_OBJECT: i32 = 1;
+pub(crate) const TRANSFORM: i32 = 4;
+pub(crate) const RECT_TRANSFORM: i32 = 224;
+pub(crate) const MESH_RENDERER: i32 = 23;
+pub(crate) const MESH_FILTER: i32 = 33;
+pub(crate) const MESH_COLLIDER: i32 = 64;
+pub(crate) const ANIMATOR: i32 = 95;
+pub(crate) const SKINNED_MESH_RENDERER: i32 = 137;
+/// Model files read with ufbx, by lowercase extension.
+pub(crate) const MODEL_FILES: [&str; 2] = ["fbx", "obj"];
 const PREFAB_INSTANCE: i32 = 1001;
 
 /// A scene or prefab as plain GameObjects: what Unity shows in its
@@ -42,16 +50,19 @@ pub struct GameObject {
     pub parent: Option<usize>,
     /// Its components, the transform first, with overrides applied.
     pub components: Vec<UnityObject>,
-    /// For an instance of an imported model (FBX, glTF, ...): the model's
-    /// reference. Its own hierarchy lives in the model file; this object
-    /// stands for its root.
+    /// For the root of a model file's instance (FBX, OBJ, ...): the
+    /// model's reference. The file's other objects are below it, with the
+    /// scene's overrides applied; when the file can't be read, this object
+    /// stands for the whole model and [`left_out`](Self::left_out) says why.
     pub model: Option<ObjRef>,
-    /// For a model instance: the overrides of objects inside the model
-    /// (`(target, property path, value)`), for the importer to apply.
+    /// For the root of a model instance: the overrides of objects that
+    /// aren't in the model (`(target, property path, value)`).
     pub model_overrides: Vec<(ObjRef, String, Value)>,
-    /// When it hangs from an object inside an imported model: that
+    /// When it hangs from an object that isn't in the model it names: that
     /// object (its [`parent`](Self::parent) is then the model's root).
     pub model_attach: Option<ObjRef>,
+    /// What a model file has here that doesn't come over, and why.
+    pub left_out: Vec<String>,
 }
 
 impl GameObject {
@@ -100,6 +111,9 @@ impl GameObject {
 struct Flat {
     objects: Vec<Obj>,
     by_id: HashMap<i64, usize>,
+    /// Ids a model's overrides use for its root when they aren't the ones
+    /// this importer gives it, with the root's.
+    aliases: HashMap<i64, i64>,
     /// About how many bytes its objects take (see [`weight`]).
     weight: usize,
 }
@@ -131,8 +145,36 @@ struct Obj {
     object: UnityObject,
     model: Option<ObjRef>,
     model_overrides: Vec<(ObjRef, String, Value)>,
-    /// For a transform under an object inside an imported model: that object.
+    /// For a transform under an object its model doesn't have: that object.
     model_attach: Option<ObjRef>,
+    left_out: Vec<String>,
+}
+
+impl Obj {
+    fn new(object: UnityObject) -> Self {
+        Self {
+            object,
+            model: None,
+            model_overrides: Vec::new(),
+            model_attach: None,
+            left_out: Vec::new(),
+        }
+    }
+}
+
+/// The prefabs and model files read so far, flattened, by GUID.
+#[derive(Default)]
+struct Cache {
+    prefabs: HashMap<String, Flat>,
+    models: HashMap<String, Model>,
+}
+
+/// A model file flattened as a prefab of it would be.
+#[derive(Clone)]
+struct Model {
+    flat: Flat,
+    /// The ids of its root's GameObject and transform.
+    root: (i64, i64),
 }
 
 impl Flat {
@@ -147,8 +189,45 @@ impl Flat {
         }
     }
 
+    /// `id`, or the one it stands for.
+    fn real(&self, id: i64) -> i64 {
+        self.aliases.get(&id).copied().unwrap_or(id)
+    }
+
     fn get_mut(&mut self, id: i64) -> Option<&mut Obj> {
-        self.by_id.get(&id).map(|&i| &mut self.objects[i])
+        self.by_id.get(&self.real(id)).map(|&i| &mut self.objects[i])
+    }
+
+    /// The objects and components that go when `removed` do: an object
+    /// takes everything below it along.
+    fn with_everything_below(&self, removed: impl Iterator<Item = i64>) -> HashSet<i64> {
+        let mut gone: HashSet<i64> = removed.map(|id| self.real(id)).collect();
+        // What hangs from each object: its components, and the objects of
+        // the transforms below its own.
+        let mut below: HashMap<i64, Vec<i64>> = HashMap::new();
+        for o in &self.objects {
+            let body = &o.object.body;
+            let id = o.object.file_id;
+            let Some(owner) = body["m_GameObject"].obj_ref() else {
+                continue;
+            };
+            below.entry(owner.file_id).or_default().push(id);
+            if matches!(o.object.class_id, TRANSFORM | RECT_TRANSFORM)
+                && let Some(father) = body["m_Father"].obj_ref()
+                && !father.is_none()
+            {
+                below.entry(father.file_id).or_default().push(owner.file_id);
+            }
+        }
+        let mut open: Vec<i64> = gone.iter().copied().collect();
+        while let Some(id) = open.pop() {
+            for &id in below.get(&id).into_iter().flatten() {
+                if gone.insert(id) {
+                    open.push(id);
+                }
+            }
+        }
+        gone
     }
 }
 
@@ -160,14 +239,14 @@ fn nested_id(instance: i64, inner: i64) -> i64 {
 
 impl Hierarchy {
     /// Flattens a scene or prefab. Prefab instances are loaded through
-    /// `project` (by GUID); instances of imported models stay one object
-    /// each (see [`GameObject::model`]).
+    /// `project` (by GUID), and instances of model files (FBX, OBJ) become
+    /// the objects Unity makes of the file (see [`GameObject::model`]).
     ///
     /// # Errors
     ///
     /// If a nested prefab can't be loaded, or prefabs nest in a loop.
     pub fn build(file: &UnityFile, project: &Project) -> Result<Self, Error> {
-        let mut cache = HashMap::new();
+        let mut cache = Cache::default();
         let flat = flatten(file, project, &mut cache, &mut Vec::new())?;
         Ok(Self::from_flat(&flat))
     }
@@ -256,6 +335,7 @@ impl Hierarchy {
                     model: o.model.clone(),
                     model_overrides: o.model_overrides.clone(),
                     model_attach: transform_of(o.object.file_id).and_then(|t| t.model_attach.clone()),
+                    left_out: o.left_out.clone(),
                 }
             })
             .collect();
@@ -263,27 +343,18 @@ impl Hierarchy {
     }
 }
 
-fn flatten(
-    file: &UnityFile,
-    project: &Project,
-    cache: &mut HashMap<String, Flat>,
-    loading: &mut Vec<String>,
-) -> Result<Flat, Error> {
+fn flatten(file: &UnityFile, project: &Project, cache: &mut Cache, loading: &mut Vec<String>) -> Result<Flat, Error> {
     let mut flat = Flat::default();
     for o in &file.objects {
         if o.class_id != PREFAB_INSTANCE && !o.stripped {
-            flat.insert(Obj {
-                object: o.clone(),
-                model: None,
-                model_overrides: Vec::new(),
-                model_attach: None,
-            });
+            flat.insert(Obj::new(o.clone()));
         }
     }
-    let mut model_instances = std::collections::HashSet::new();
+    // The roots of the model instances: their GameObject and transform.
+    let mut models = HashMap::new();
     for instance in file.of_class(PREFAB_INSTANCE) {
-        if expand(instance, project, cache, loading, &mut flat)? {
-            model_instances.insert(instance.file_id);
+        if let Some(root) = expand(instance, project, cache, loading, &mut flat)? {
+            models.insert(instance.file_id, root);
         }
     }
     // A stripped object stands for one placed by a prefab instance:
@@ -295,15 +366,15 @@ fn flatten(
             o.body["m_CorrespondingSourceObject"].obj_ref(),
             o.body["m_PrefabInstance"].obj_ref(),
         ) {
-            // Inside an imported model: its root stands in (the model's
-            // own hierarchy isn't expanded), and what hangs there keeps
-            // the inner object in `model_attach`.
-            let real = if model_instances.contains(&instance.file_id) {
+            let mut real = flat.real(nested_id(instance.file_id, source.file_id));
+            // An object the model doesn't have: its root stands in, and
+            // what hangs there keeps the object in `model_attach`.
+            if let Some(&(object, transform)) = models.get(&instance.file_id)
+                && !flat.by_id.contains_key(&real)
+            {
                 inner_targets.insert(o.file_id, source.clone());
-                nested_id(instance.file_id, if o.class_id == GAME_OBJECT { 1 } else { 2 })
-            } else {
-                nested_id(instance.file_id, source.file_id)
-            };
+                real = if o.class_id == GAME_OBJECT { object } else { transform };
+            }
             if real != o.file_id {
                 aliases.insert(o.file_id, real);
             }
@@ -347,15 +418,29 @@ fn rename(v: &mut Value, aliases: &HashMap<i64, i64>) {
     }
 }
 
-/// Adds the objects that prefab instance `instance` places to `flat`;
-/// true when it's an imported model's instance.
+/// Overrides Unity writes that mean nothing here, on any object.
+const HARMLESS: [&str; 10] = [
+    "m_LocalEulerAnglesHint",
+    "m_RootOrder",
+    "m_StaticEditorFlags",
+    "m_ConstrainProportionsScale",
+    "m_ScaleInLightmap",
+    "m_ReceiveGI",
+    "m_LightmapParameters",
+    "m_NavMeshLayer",
+    "m_TagString",
+    "m_Icon",
+];
+
+/// Adds the objects that prefab instance `instance` places to `flat`. For
+/// a model file's instance, the ids of its root's GameObject and transform.
 fn expand(
     instance: &UnityObject,
     project: &Project,
-    cache: &mut HashMap<String, Flat>,
+    cache: &mut Cache,
     loading: &mut Vec<String>,
     flat: &mut Flat,
-) -> Result<bool, Error> {
+) -> Result<Option<(i64, i64)>, Error> {
     let b = &instance.body;
     let modification = &b["m_Modification"];
     let source = b["m_SourcePrefab"]
@@ -387,114 +472,75 @@ fn expand(
         .path_of(&source)
         .and_then(|p| p.extension())
         .is_some_and(|e| e == "prefab");
-    if !is_prefab {
-        // An imported model: one GameObject and transform for its root.
-        let go_id = nested_id(instance.file_id, 1);
-        let t_id = nested_id(instance.file_id, 2);
-        let mut transform = Value::Map(vec![
-            ("m_GameObject".into(), id_ref(go_id)),
-            ("m_LocalRotation".into(), xyzw(0.0, 0.0, 0.0, 1.0)),
-            ("m_LocalPosition".into(), xyzw(0.0, 0.0, 0.0, f32::NAN)),
-            ("m_LocalScale".into(), xyzw(1.0, 1.0, 1.0, f32::NAN)),
-            ("m_Father".into(), id_ref(parent.file_id)),
-        ]);
-        let mut go = Value::Map(vec![
-            ("m_Name".into(), Value::Scalar(String::new())),
-            ("m_IsActive".into(), Value::Scalar("1".into())),
-        ]);
-        // The root's overrides are the ones that set its place (Unity
-        // always writes them); the rest belong to objects inside.
-        let root = modifications
-            .iter()
-            .find(|(_, p, _)| p == "m_LocalPosition.x")
-            .map(|(t, ..)| t.file_id);
-        let mut inside = Vec::new();
-        // Unity writes `m_Name` for the root only, so the one `m_Name`
-        // target is the root's GameObject.
-        let mut names = modifications.iter().filter(|(_, p, _)| p == "m_Name");
-        let name_target = names.next().filter(|_| names.next().is_none()).map(|(t, ..)| t);
-        for (target, path, value) in &modifications {
-            if Some(target.file_id) == root && path.starts_with("m_Local") {
-                set_path(&mut transform, path, value.clone(), &mut steps)?;
-            } else if path == "m_Name" && root.is_some() && name_target == Some(target) {
-                set_path(&mut go, path, value.clone(), &mut steps)?;
-            } else {
-                inside.push((target.clone(), path.clone(), value.clone()));
-            }
+    let (placed, model_root) = if is_prefab {
+        // Its own flattened objects, overridden, then re-keyed.
+        if loading.contains(&source) {
+            return Err(Error::invalid(format!("prefabs nest in a loop through {source}")));
         }
-        if go["m_Name"].as_str() == Some("") {
-            let name = project
-                .path_of(&source)
-                .and_then(|p| p.file_stem())
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            set_path(&mut go, "m_Name", Value::Scalar(name), &mut steps)?;
+        if loading.len() >= MAX_NESTING {
+            return Err(Error::invalid(format!(
+                "prefabs nest more than {MAX_NESTING} deep (at {source})"
+            )));
         }
-        flat.insert(Obj {
-            object: UnityObject {
-                class_id: GAME_OBJECT,
-                file_id: go_id,
-                stripped: false,
-                type_name: "GameObject".into(),
-                body: go,
-            },
-            model: b["m_SourcePrefab"].obj_ref(),
-            model_overrides: inside,
-            model_attach: None,
-        });
-        flat.insert(Obj {
-            object: UnityObject {
-                class_id: TRANSFORM,
-                file_id: t_id,
-                stripped: false,
-                type_name: "Transform".into(),
-                body: transform,
-            },
-            model: None,
-            model_overrides: Vec::new(),
-            model_attach: None,
-        });
-        return Ok(true);
-    }
-    // A prefab: its own flattened objects, overridden, then re-keyed.
-    if loading.contains(&source) {
-        return Err(Error::invalid(format!("prefabs nest in a loop through {source}")));
-    }
-    if loading.len() >= MAX_NESTING {
-        return Err(Error::invalid(format!(
-            "prefabs nest more than {MAX_NESTING} deep (at {source})"
-        )));
-    }
-    if !cache.contains_key(&source) {
-        loading.push(source.clone());
-        let file = project.load(&source)?;
-        let f = flatten(&file, project, cache, loading)?;
-        loading.pop();
-        cache.insert(source.clone(), f);
-    }
+        if !cache.prefabs.contains_key(&source) {
+            loading.push(source.clone());
+            let file = project.load(&source)?;
+            let f = flatten(&file, project, cache, loading)?;
+            loading.pop();
+            cache.prefabs.insert(source.clone(), f);
+        }
+        (&cache.prefabs[&source], None)
+    } else {
+        let model = cache
+            .models
+            .entry(source.clone())
+            .or_insert_with(|| model(project, &source));
+        (&model.flat, Some(model.root))
+    };
     // Each instance copies its prefab's objects: prefabs placing many
     // instances of prefabs placing many instances... grow exponentially.
     // Checked before the copy.
-    let inner_weight = cache[&source].weight;
-    if flat.weight.saturating_add(inner_weight) > MAX_WEIGHT {
+    if flat.weight.saturating_add(placed.weight) > MAX_WEIGHT {
         return Err(Error::invalid(format!(
             "prefab instance {}: the objects placed come to more than {} MiB (prefabs placed too many times?)",
             instance.file_id,
             MAX_WEIGHT >> 20
         )));
     }
-    let mut inner = cache[&source].clone();
+    let mut inner = placed.clone();
+    if let Some((object, transform)) = model_root {
+        // The scene may know the root by ids of another Unity version. Unity
+        // always writes the root's place first, and `m_Name` for the root only.
+        let targets = |path: &str| -> Vec<i64> {
+            let of_path = modifications.iter().filter(|(_, p, _)| p == path);
+            of_path.map(|(target, ..)| target.file_id).collect()
+        };
+        let (places, names) = (targets("m_LocalPosition.x"), targets("m_Name"));
+        let unknown = |id: &i64| !inner.by_id.contains_key(id);
+        let place = places.first().copied().filter(unknown);
+        let name = names.first().copied().filter(|id| names.len() == 1 && unknown(id));
+        inner.aliases.extend(place.map(|id| (id, transform)));
+        inner.aliases.extend(name.map(|id| (id, object)));
+    }
+    let mut missed = Vec::new();
     for (target, path, value) in &modifications {
         if let Some(o) = inner.get_mut(target.file_id) {
             set_path(&mut o.object.body, path, value.clone(), &mut steps)?;
+        } else if model_root.is_some() && !HARMLESS.iter().any(|h| path.starts_with(h)) {
+            missed.push((target.clone(), path.clone(), value.clone()));
         }
     }
-    let removed: std::collections::HashSet<i64> = ["m_RemovedComponents", "m_RemovedGameObjects"]
-        .iter()
-        .flat_map(|k| modification[*k].as_seq().unwrap_or_default())
-        .filter_map(|r| r.obj_ref().map(|r| r.file_id))
-        .collect();
-    let roots: std::collections::HashSet<i64> = inner
+    if let Some(root) = model_root.and_then(|(object, _)| inner.get_mut(object)) {
+        root.model = b["m_SourcePrefab"].obj_ref();
+        root.model_overrides = missed;
+    }
+    let removed = inner.with_everything_below(
+        ["m_RemovedComponents", "m_RemovedGameObjects"]
+            .iter()
+            .flat_map(|k| modification[*k].as_seq().unwrap_or_default())
+            .filter_map(|r| r.obj_ref().map(|r| r.file_id)),
+    );
+    let roots: HashSet<i64> = inner
         .objects
         .iter()
         .filter(|o| {
@@ -503,7 +549,10 @@ fn expand(
         })
         .map(|o| o.object.file_id)
         .collect();
-    let ids: std::collections::HashSet<i64> = inner.by_id.keys().copied().collect();
+    let ids: HashSet<i64> = inner.by_id.keys().copied().collect();
+    let nested = |id: i64| nested_id(instance.file_id, id);
+    flat.aliases
+        .extend(inner.aliases.iter().map(|(&from, &to)| (nested(from), nested(to))));
     // One step per object here; linear in what was placed.
     let mut unbounded = usize::MAX;
     for mut o in inner.objects {
@@ -515,11 +564,185 @@ fn expand(
         if was_root {
             set_path(&mut o.object.body, "m_Father", id_ref(parent.file_id), &mut unbounded)?;
         }
-        o.object.file_id = nested_id(instance.file_id, o.object.file_id);
+        o.object.file_id = nested(o.object.file_id);
         o.object.stripped = false;
         flat.insert(o);
     }
-    Ok(false)
+    Ok(model_root.map(|(object, transform)| (nested(object), nested(transform))))
+}
+
+/// The model file with this GUID as the objects Unity makes of it. When it
+/// can't be read, one object stands for it and says why.
+fn model(project: &Project, guid: &str) -> Model {
+    let Some(path) = project.path_of(guid) else {
+        return stand_in("", "a model that isn't in the project".into());
+    };
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    if !MODEL_FILES.contains(&ext.as_str()) {
+        return stand_in(
+            &name,
+            format!("an instance of a .{ext} file (only FBX and OBJ are read)"),
+        );
+    }
+    match ModelFile::open(path).and_then(|file| Ok((file.parts()?, file.has_animator()))) {
+        Ok((parts, animator)) => model_objects(guid, &name, &parts, animator),
+        Err(e) => {
+            let shown = path.strip_prefix(project.root()).unwrap_or(path);
+            let why = format!("a model that can't be read: {}: {}", shown.display(), e.message());
+            stand_in(&name, why)
+        }
+    }
+}
+
+/// One object for a model that can't be expanded.
+fn stand_in(name: &str, why: String) -> Model {
+    let mut flat = Flat::default();
+    flat.insert(Obj {
+        left_out: vec![why],
+        ..Obj::new(game_object(1, name))
+    });
+    flat.insert(Obj::new(transform(2, 1, 0, glam::Mat4::IDENTITY)));
+    Model { flat, root: (1, 2) }
+}
+
+/// A model file's `parts` as GameObjects with their components.
+fn model_objects(guid: &str, name: &str, parts: &[Part], animator: bool) -> Model {
+    let asset = |id: i64, kind: i32| {
+        if id == 0 {
+            return id_ref(0);
+        }
+        Value::Map(vec![
+            ("fileID".into(), Value::Scalar(id.to_string())),
+            ("guid".into(), Value::Scalar(guid.to_owned())),
+            ("type".into(), Value::Scalar(kind.to_string())),
+        ])
+    };
+    let names: HashSet<&str> = parts.iter().map(|p| p.name.as_str()).collect();
+    let mut flat = Flat::default();
+    for (i, part) in parts.iter().enumerate() {
+        let object = part.ids[&GAME_OBJECT];
+        let father = part.parent.map_or(0, |p| parts[p].ids[&TRANSFORM]);
+        let mut left_out = Vec::new();
+        if part.light {
+            left_out.push("a light in a model file".to_owned());
+        }
+        if part.camera {
+            left_out.push("a camera in a model file".to_owned());
+        }
+        let mesh = part.mesh.as_ref().filter(|_| {
+            let far = is_far_level(&part.name, &names);
+            if far {
+                left_out.push("a far level of detail (LOD 1+) in a model file".to_owned());
+            }
+            !far
+        });
+        let part_name = if i == 0 { name } else { &part.name };
+        flat.insert(Obj {
+            left_out,
+            ..Obj::new(game_object(object, part_name))
+        });
+        flat.insert(Obj::new(transform(part.ids[&TRANSFORM], object, father, part.local)));
+        let mut component = |class_id: i32, type_name: &str, fields: Vec<(&str, Value)>| {
+            let mut body = vec![("m_GameObject".to_owned(), id_ref(object))];
+            body.extend(fields.into_iter().map(|(k, v)| (k.to_owned(), v)));
+            flat.insert(Obj::new(UnityObject {
+                class_id,
+                file_id: part.ids[&class_id],
+                stripped: false,
+                type_name: type_name.into(),
+                body: Value::Map(body),
+            }));
+        };
+        if i == 0 && animator {
+            // Its avatar's id in every model file.
+            component(ANIMATOR, "Animator", vec![("m_Avatar", asset(9_000_000, 3))]);
+        }
+        if let Some(mesh) = mesh {
+            mesh_components(mesh, parts, &asset, &mut component);
+        }
+    }
+    let root = &parts[0].ids;
+    Model {
+        flat,
+        root: (root[&GAME_OBJECT], root[&TRANSFORM]),
+    }
+}
+
+/// The components that draw `mesh` and collide with it.
+fn mesh_components(
+    mesh: &PartMesh,
+    parts: &[Part],
+    asset: &impl Fn(i64, i32) -> Value,
+    component: &mut impl FnMut(i32, &str, Vec<(&str, Value)>),
+) {
+    let mut renderer = vec![
+        ("m_Enabled", Value::Scalar(i32::from(mesh.visible).to_string())),
+        ("m_CastShadows", Value::Scalar("1".into())),
+        (
+            "m_Materials",
+            Value::Seq(mesh.materials.iter().map(|&m| asset(m, 3)).collect()),
+        ),
+    ];
+    if mesh.bones.is_empty() {
+        component(MESH_FILTER, "MeshFilter", vec![("m_Mesh", asset(mesh.id, 3))]);
+        component(MESH_RENDERER, "MeshRenderer", renderer);
+    } else {
+        let bone = |i: usize| id_ref(parts[i].ids[&TRANSFORM]);
+        renderer.push(("m_Mesh", asset(mesh.id, 3)));
+        renderer.push(("m_Bones", Value::Seq(mesh.bones.iter().map(|&b| bone(b)).collect())));
+        // Parents come first: the topmost bone.
+        renderer.push(("m_RootBone", mesh.bones.iter().min().map_or(id_ref(0), |&b| bone(b))));
+        component(SKINNED_MESH_RENDERER, "SkinnedMeshRenderer", renderer);
+    }
+    if mesh.collider {
+        let fields = vec![("m_Enabled", Value::Scalar("1".into())), ("m_Mesh", asset(mesh.id, 3))];
+        component(MESH_COLLIDER, "MeshCollider", fields);
+    }
+}
+
+/// Whether a model's object is a far level of detail by its name
+/// (`Rock_LOD1` next to `Rock_LOD0`), which Unity makes a LOD group of.
+fn is_far_level(name: &str, names: &HashSet<&str>) -> bool {
+    name.rsplit_once("_LOD").is_some_and(|(base, level)| {
+        level.parse::<u32>().is_ok_and(|l| l > 0) && names.contains(format!("{base}_LOD0").as_str())
+    })
+}
+
+fn game_object(file_id: i64, name: &str) -> UnityObject {
+    UnityObject {
+        class_id: GAME_OBJECT,
+        file_id,
+        stripped: false,
+        type_name: "GameObject".into(),
+        body: Value::Map(vec![
+            ("m_Name".into(), Value::Scalar(name.to_owned())),
+            ("m_IsActive".into(), Value::Scalar("1".into())),
+        ]),
+    }
+}
+
+fn transform(file_id: i64, object: i64, father: i64, local: glam::Mat4) -> UnityObject {
+    let (scale, rotation, position) = local.to_scale_rotation_translation();
+    UnityObject {
+        class_id: TRANSFORM,
+        file_id,
+        stripped: false,
+        type_name: "Transform".into(),
+        body: Value::Map(vec![
+            ("m_GameObject".into(), id_ref(object)),
+            (
+                "m_LocalRotation".into(),
+                xyzw(rotation.x, rotation.y, rotation.z, rotation.w),
+            ),
+            (
+                "m_LocalPosition".into(),
+                xyzw(position.x, position.y, position.z, f32::NAN),
+            ),
+            ("m_LocalScale".into(), xyzw(scale.x, scale.y, scale.z, f32::NAN)),
+            ("m_Father".into(), id_ref(father)),
+        ]),
+    }
 }
 
 fn id_ref(id: i64) -> Value {
@@ -540,7 +763,7 @@ fn xyzw(x: f32, y: f32, z: f32, w: f32) -> Value {
 
 /// Re-keys references within a nested prefab's objects to their ids in
 /// the outer file.
-fn remap(v: &mut Value, ids: &std::collections::HashSet<i64>, instance: i64) {
+fn remap(v: &mut Value, ids: &HashSet<i64>, instance: i64) {
     match v {
         Value::Map(entries) => {
             let local = entries.iter().all(|(k, _)| k != "guid");

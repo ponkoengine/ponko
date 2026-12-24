@@ -375,7 +375,7 @@ fn tilemaps_autotile_and_paint_by_neighbours() {
     ];
     unsafe {
         assert_eq!(
-            ponko_tilemap_autotile(w, e, 4, frames.as_ptr(), 16, false, filled.as_ptr()),
+            ponko_tilemap_autotile(w, e, 4, frames.as_ptr(), 16, false, filled.as_ptr(), filled.len()),
             PONKO_OK
         );
         let t = tiles(w, e);
@@ -388,18 +388,29 @@ fn tilemaps_autotile_and_paint_by_neighbours() {
         );
         assert_eq!(tiles(w, e)[5], 100 + 1 + 2 + 8, "the cell above is filled now");
         assert_eq!(
-            ponko_tilemap_autotile(w, e, 5, frames.as_ptr(), 16, false, filled.as_ptr()),
+            ponko_tilemap_autotile(w, e, 5, frames.as_ptr(), 16, false, filled.as_ptr(), filled.len()),
             PONKO_INVALID_ARGUMENT
         );
         let blob = [0u16; 47];
         assert_eq!(
-            ponko_tilemap_autotile(w, e, 8, blob.as_ptr(), 47, true, filled.as_ptr()),
+            ponko_tilemap_autotile(w, e, 8, blob.as_ptr(), 47, true, filled.as_ptr(), filled.len()),
             PONKO_OK
         );
         assert_eq!(
-            ponko_tilemap_autotile(w, e, 8, blob.as_ptr(), 16, true, filled.as_ptr()),
+            ponko_tilemap_autotile(w, e, 8, blob.as_ptr(), 16, true, filled.as_ptr(), filled.len()),
             PONKO_INVALID_ARGUMENT
         );
+        let before = tiles(w, e);
+        assert_eq!(
+            ponko_tilemap_autotile(w, e, 4, frames.as_ptr(), 16, true, filled.as_ptr(), 11),
+            PONKO_INVALID_ARGUMENT
+        );
+        let message = std::ffi::CStr::from_ptr(ponko_last_error()).to_str().unwrap();
+        assert!(
+            message.contains("11 values") && message.contains("12 cells"),
+            "{message}"
+        );
+        assert_eq!(tiles(w, e), before);
         ponko_world_free(w);
     }
 }
@@ -411,7 +422,7 @@ fn tilemap_solid_tiles_merge_into_rects_and_colliders() {
     let frames = [9u16; 16];
     unsafe {
         assert_eq!(
-            ponko_tilemap_autotile(w, e, 4, frames.as_ptr(), 16, true, filled.as_ptr()),
+            ponko_tilemap_autotile(w, e, 4, frames.as_ptr(), 16, true, filled.as_ptr(), filled.len()),
             PONKO_OK
         );
         let solid = [9u16];

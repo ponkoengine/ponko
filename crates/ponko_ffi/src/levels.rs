@@ -1136,16 +1136,17 @@ unsafe fn rule(neighbours: u32, frames: *const u16, frames_len: usize, outside: 
 }
 
 /// Fills `entity`'s tilemap with an autotile rule: every cell `filled` (one
-/// bool per cell, row by row) marks gets the frame for its filled
-/// neighbours; other cells are left alone. `neighbours` is 4 (`frames`: 16,
+/// bool per cell, row by row, `filled_len` in all) marks gets the frame for
+/// its filled neighbours; other cells are left alone. Another length than the
+/// map's is an error and changes nothing. `neighbours` is 4 (`frames`: 16,
 /// by mask N=1 E=2 S=4 W=8) or 8 (`frames`: 47, one per blob mask in
 /// increasing order). `outside_filled`: cells off the map count as filled.
 /// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_tilemap_autotile(std::ptr::null_mut(), 0, 4, std::ptr::null(), 0, true, std::ptr::null()) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_tilemap_autotile(std::ptr::null_mut(), 0, 4, std::ptr::null(), 0, true, std::ptr::null(), 0) } as u32, 1);
 /// ```
 /// # Safety
 /// `world` null or live; `frames` holds `frames_len` values; `filled` holds
-/// one bool per cell of the map.
+/// `filled_len` bools.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_tilemap_autotile(
     world: *mut PonkoWorld,
@@ -1155,6 +1156,7 @@ pub unsafe extern "C" fn ponko_tilemap_autotile(
     frames_len: usize,
     outside_filled: bool,
     filled: *const bool,
+    filled_len: usize,
 ) -> PonkoStatus {
     boundary(|| {
         // SAFETY: forwarded caller contract.
@@ -1165,9 +1167,15 @@ pub unsafe extern "C" fn ponko_tilemap_autotile(
         // SAFETY: forwarded caller contract.
         unsafe {
             with_map(world, entity, |m| {
-                let w = m.size.x;
-                // SAFETY: the caller supplies one bool per cell.
-                let cells = std::slice::from_raw_parts(filled, m.tiles.len());
+                let (w, h) = (m.size.x, m.size.y);
+                if filled_len != m.tiles.len() {
+                    return Err(crate::invalid_owned(format!(
+                        "filled has {filled_len} values, and the map {} cells ({w} x {h}): give one for each cell",
+                        m.tiles.len()
+                    )));
+                }
+                // SAFETY: the caller supplies `filled_len` bools.
+                let cells = std::slice::from_raw_parts(filled, filled_len);
                 m.autotile(&rule, |x, y| cells[(y * w + x) as usize]);
                 Ok(())
             })

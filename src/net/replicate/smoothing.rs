@@ -153,7 +153,7 @@ pub(crate) fn ticked<S: Replicate + Component + PartialEq>(world: &mut World, e:
     }
 }
 
-fn is_transform<S: 'static>() -> bool {
+pub(super) fn is_transform<S: 'static>() -> bool {
     let s = std::any::TypeId::of::<S>();
     #[cfg(feature = "3d")]
     if s == std::any::TypeId::of::<crate::d3::Transform>() {

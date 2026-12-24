@@ -798,7 +798,11 @@ fn standalone_clip_paths_resolve_from_the_animators_object() {
         "{:?}",
         report.skipped
     );
-    let path = scene["entities"][0]["components"]["Model"]["mesh"].as_str().unwrap();
+    // Not the first: the character's own object has its name and place.
+    let mut entities = scene["entities"].as_array().unwrap().iter();
+    let path = entities
+        .find_map(|e| e["components"]["Model"]["mesh"].as_str())
+        .unwrap();
     let bytes = std::fs::read(out.join(path)).unwrap();
     let gltf = gltf::Gltf::from_slice(&bytes).unwrap();
     let bob = gltf.animations().find(|a| a.name() == Some("Bob")).unwrap();
