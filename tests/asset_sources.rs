@@ -714,3 +714,28 @@ fn prefabs_load_the_assets_custom_component_fields_name() {
         assert_eq!(ctx.asset_inventory().get(AssetClass::Texture).live, 1);
     });
 }
+
+/// What a game's own `assets/` has, and what sources add to it.
+#[test]
+fn files_under_a_folder_come_from_every_place_sorted_and_once() {
+    game().run_headless_with(0, |ctx| {
+        let own = ctx.assets.files_under("ember_hop/prefabs/");
+        let prefab = |name: &str| format!("ember_hop/prefabs/{name}.json");
+        assert_eq!(own, ["checkpoint", "drip", "exit", "spark"].map(prefab));
+
+        ctx.assets.add_source(
+            MemorySource::new("more")
+                .with("ember_hop/prefabs/bat.json", "{}")
+                .with("ember_hop/prefabs/drip.json", "{}")
+                .with("ember_hop/prefabs.txt", ""),
+        );
+        let all = ctx.assets.files_under("ember_hop/prefabs/");
+        assert_eq!(all, ["bat", "checkpoint", "drip", "exit", "spark"].map(prefab));
+        // Files in the folders below, and part of a file's name.
+        assert!(ctx.assets.files_under("ember_hop/").contains(&prefab("exit")));
+        assert_eq!(ctx.assets.files_under("ember_hop/prefabs/dr"), [prefab("drip")]);
+        // Nothing there, and nothing outside.
+        assert!(ctx.assets.files_under("no_such_folder/").is_empty());
+        assert!(ctx.assets.files_under("../src/").is_empty());
+    });
+}
