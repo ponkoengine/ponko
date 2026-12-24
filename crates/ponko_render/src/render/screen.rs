@@ -23,6 +23,9 @@ struct Settings {
 pub struct Ao {
     layout: wgpu::BindGroupLayout,
     raw_pipeline: wgpu::RenderPipeline,
+    /// Half resolution without accumulation: evens out the traced pattern
+    /// at half size, before `spatial_pipeline` stretches it.
+    average_pipeline: wgpu::RenderPipeline,
     blur_pipeline: wgpu::RenderPipeline,
     spatial_pipeline: wgpu::RenderPipeline,
     spatial_wide_pipeline: wgpu::RenderPipeline,
@@ -42,6 +45,9 @@ pub struct AoTargets {
     raw: wgpu::TextureView,
     pub output: wgpu::TextureView,
     raw_group: wgpu::BindGroup,
+    /// Half resolution without accumulation: the traced image, and the
+    /// evened out one that `blur_groups` read in its place.
+    average: Option<(wgpu::BindGroup, wgpu::TextureView)>,
     blur_groups: [wgpu::BindGroup; 2],
     history: [wgpu::TextureView; 2],
     index: AtomicUsize,
@@ -55,6 +61,11 @@ impl AoTargets {
     /// checking them against what the frame's passes declare.
     pub fn images(&self) -> (&wgpu::TextureView, Option<&wgpu::TextureView>) {
         (&self.raw, self.temporal.then_some(&self.history[0]))
+    }
+
+    /// The raw image evened out at half size, where a pass does that.
+    pub fn average(&self) -> Option<&wgpu::TextureView> {
+        self.average.as_ref().map(|a| &a.1)
     }
 }
 impl Ao {
@@ -136,6 +147,7 @@ impl Ao {
             })
         };
         let raw_pipeline = pipeline("fs_ao", wgpu::TextureFormat::Rg8Unorm);
+        let average_pipeline = pipeline("fs_average", wgpu::TextureFormat::Rg8Unorm);
         let blur_pipeline = pipeline("fs_denoise", wgpu::TextureFormat::Rg8Unorm);
         let blur_wide_pipeline = pipeline("fs_denoise", super::ssr::SCREEN_FORMAT);
         let spatial_pipeline = pipeline("fs_spatial", wgpu::TextureFormat::Rg8Unorm);
@@ -150,6 +162,7 @@ impl Ao {
         Self {
             layout,
             raw_pipeline,
+            average_pipeline,
             blur_pipeline,
             spatial_pipeline,
             spatial_wide_pipeline,
@@ -318,11 +331,17 @@ impl Ao {
             })
         };
         let raw_group = group(dummy_color, &history[0]);
-        let blur_groups = std::array::from_fn(|i| group(&raw, &history[1 - i]));
+        let average = (self.half && !self.temporal).then(|| {
+            let image = target(true, wgpu::TextureFormat::Rg8Unorm);
+            (group(&raw, &history[0]), image)
+        });
+        let traced = average.as_ref().map_or(&raw, |a| &a.1);
+        let blur_groups = std::array::from_fn(|i| group(traced, &history[1 - i]));
         AoTargets {
             raw,
             output,
             raw_group,
+            average,
             blur_groups,
             history,
             index: AtomicUsize::new(0),
@@ -339,9 +358,14 @@ impl Ao {
     ) {
         let index = targets.index.load(Ordering::Relaxed);
         targets.index.store(1 - index, Ordering::Relaxed);
+        let average = targets
+            .average
+            .as_ref()
+            .map(|(group, image)| ("GTAO average", &self.average_pipeline, group, image));
         for (label, pipeline, group, target) in [
-            ("GTAO horizons", &self.raw_pipeline, &targets.raw_group, &targets.raw),
-            (
+            Some(("GTAO horizons", &self.raw_pipeline, &targets.raw_group, &targets.raw)),
+            average,
+            Some((
                 "GTAO bilateral",
                 match (targets.temporal, targets.wide) {
                     (true, true) => &self.blur_wide_pipeline,
@@ -351,12 +375,15 @@ impl Ao {
                 },
                 &targets.blur_groups[index],
                 &targets.output,
-            ),
-        ] {
-            super::gpu3d::mark_step(if label == "GTAO horizons" {
-                "ambient occlusion"
-            } else {
-                "ambient occlusion denoise"
+            )),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            super::gpu3d::mark_step(match label {
+                "GTAO horizons" => "ambient occlusion",
+                "GTAO average" => "ambient occlusion average",
+                _ => "ambient occlusion denoise",
             });
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(label),
@@ -417,6 +444,9 @@ impl AoTargets {
     pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
         t.view(C::FrameTargets, "ao raw", &self.raw);
+        if let Some(average) = self.average() {
+            t.view(C::FrameTargets, "ao average", average);
+        }
         t.view(C::FrameTargets, "ao output", &self.output);
         for view in &self.history {
             t.view(C::FrameTargets, "ao history", view);

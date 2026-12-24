@@ -294,6 +294,8 @@ impl Renderer3D {
             Features::GI.only_if(gi),
             Features::GI_UPDATE.only_if(gi && self.gi.as_ref().is_some_and(|g| g.updates_probes())),
             Features::AO_TEMPORAL.only_if(self.screen.ao_enabled && targets.ao.as_ref().is_some_and(|a| a.temporal)),
+            Features::AO_AVERAGE
+                .only_if(self.screen.ao_enabled && targets.ao.as_ref().is_some_and(|a| a.average().is_some())),
             Features::SSR_LEVELS
                 .only_if(self.screen.ssr.is_some() && targets.ssr.as_ref().is_some_and(|s| s.has_levels())),
             Features::CUTOUTS.only_if(self.has_cutouts(&self.lists.solid_runs, true)),
@@ -421,6 +423,11 @@ impl Renderer3D {
                 .and_then(|s| s.coarse_depth())
                 .map(|coarse| view(Resource::ReflectionCoarseDepth, coarse)),
             targets.ao.as_ref().map(|a| view(Resource::AoRaw, a.images().0)),
+            targets
+                .ao
+                .as_ref()
+                .and_then(|a| a.average())
+                .map(|average| view(Resource::AoAverage, average)),
             targets.shafts.as_ref().map(|s| view(Resource::LightShafts, &s.view)),
             // Without temporal accumulation the history is a stand-in.
             targets
