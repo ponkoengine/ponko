@@ -849,12 +849,19 @@ fn colliders_become_fixed_bodies_with_their_objects_scale() {
     let hierarchy = Hierarchy::build(&file, &project).unwrap();
     let mut importer = Importer::new(&project, fixture.dir.join("out"), "wall/");
     let without = importer.scene(&hierarchy).unwrap();
-    assert!(without["entities"].as_array().unwrap().is_empty(), "off unless asked");
+    let solid = |scene: &Json| -> Vec<Json> {
+        let all = scene["entities"].as_array().unwrap().iter();
+        all.filter(|e| e["components"].get("Collider3D").is_some())
+            .cloned()
+            .collect()
+    };
+    assert!(solid(&without).is_empty(), "off unless asked");
     importer.colliders(true);
     let scene = importer.scene(&hierarchy).unwrap();
-    let entities = scene["entities"].as_array().unwrap();
+    let entities = solid(&scene);
     assert_eq!(entities.len(), 2, "the trigger is left out");
     let wall = &entities[0]["components"];
+    assert_eq!(wall["EntityName"], "Wall");
     assert_eq!(wall["RigidBody3D"]["kind"], "Fixed");
     assert_eq!(wall["Transform3D"]["position"], serde_json::json!([0.0, 1.0, -2.0]));
     assert_eq!(wall["Transform3D"]["scale"], serde_json::json!([1.0, 1.0, 1.0]));
@@ -879,4 +886,134 @@ fn colliders_become_fixed_bodies_with_their_objects_scale() {
     let report = importer.finish().unwrap();
     assert_eq!(report.colliders, 2);
     assert_eq!(report.skipped["a trigger collider"], 1);
+}
+
+/// Object `id` called `name` below the transform `parent`, `x` to the
+/// right, with the `components` (class number, type and fields) after its
+/// transform, which is `id + 1`.
+fn object(id: i64, name: &str, parent: i64, x: f32, components: &[(i32, &str, &str)]) -> String {
+    let listed: String = (0..=components.len() as i64)
+        .map(|i| format!("  - component: {{fileID: {}}}\n", id + 1 + i))
+        .collect();
+    let mut text = format!(
+        "--- !u!1 &{id}\nGameObject:\n  m_Component:\n{listed}  m_Name: {name}\n  m_IsActive: 1\n\
+         --- !u!4 &{}\nTransform:\n  m_GameObject: {{fileID: {id}}}\n  m_LocalPosition: {{x: {x}, y: 0, z: 0}}\n  m_Father: {{fileID: {parent}}}\n",
+        id + 1
+    );
+    for ((class, kind, fields), at) in components.iter().zip(id + 2..) {
+        text += &format!("--- !u!{class} &{at}\n{kind}:\n  m_GameObject: {{fileID: {id}}}\n{fields}");
+    }
+    text
+}
+
+fn import_level(name: &str, level: &str, configure: impl FnOnce(&mut Importer)) -> (Json, Report) {
+    let (fixture, project) = fixture(name);
+    let hierarchy = Hierarchy::build(&UnityFile::parse(level).unwrap(), &project).unwrap();
+    let mut importer = Importer::new(&project, fixture.dir.join("out"), "level");
+    configure(&mut importer);
+    let scene = importer.scene(&hierarchy).unwrap();
+    (scene, importer.finish().unwrap())
+}
+
+fn names(scene: &Json) -> Vec<&str> {
+    let entities = scene["entities"].as_array().unwrap().iter();
+    entities
+        .map(|e| e["components"]["EntityName"].as_str().unwrap())
+        .collect()
+}
+
+const QUAD: [(i32, &str, &str); 2] = [
+    (
+        33,
+        "MeshFilter",
+        "  m_Mesh: {fileID: 4300000, guid: quad0000, type: 2}\n",
+    ),
+    (
+        23,
+        "MeshRenderer",
+        "  m_Enabled: 1\n  m_Materials:\n  - {fileID: 2100000, guid: bark0mat, type: 2}\n",
+    ),
+];
+
+#[test]
+fn every_entity_has_its_unity_name_and_places_that_draw_nothing_stay() {
+    let level = object(10, "Folder", 0, 0.0, &[])
+        + &object(20, "Door", 11, 1.0, &QUAD)
+        + &object(30, "SpawnPoint", 11, 4.0, &[])
+        + &object(
+            40,
+            "Player",
+            0,
+            2.0,
+            &[
+                (54, "Rigidbody", "  m_Mass: 1\n"),
+                (
+                    114,
+                    "MonoBehaviour",
+                    "  m_Script: {fileID: 11500000, guid: gone0000, type: 3}\n",
+                ),
+            ],
+        )
+        + &object(50, "Hum", 41, 0.0, &[(82, "AudioSource", "  m_Volume: 1\n")]);
+    let (scene, report) = import_level("names", &level, |_| {});
+    assert_eq!(
+        names(&scene),
+        ["Player", "Door", "SpawnPoint", "Hum"],
+        "the folder is only its children"
+    );
+    let spawn = &scene["entities"][2]["components"];
+    close(&numbers(&spawn["Transform3D"]["position"]), &[4.0, 0.0, 0.0]);
+    let left_out: Vec<_> = report.skipped.iter().map(|(why, n)| (why.as_str(), *n)).collect();
+    assert_eq!(
+        left_out,
+        [
+            ("AudioSource component", 1),
+            ("Rigidbody component", 1),
+            ("a script that isn't in the project", 1)
+        ]
+    );
+    let (scene, _) = import_level("drawn_only", &level, |i| i.empty_objects(false));
+    assert_eq!(names(&scene), ["Door"]);
+}
+
+#[test]
+fn lights_come_over_and_the_brightest_directional_one_is_the_sun() {
+    let light = |kind: i32, more: &str| format!("  m_Enabled: 1\n  m_Type: {kind}\n{more}");
+    let lamp = light(
+        2,
+        "  m_Color: {r: 1, g: 0.5, b: 0, a: 1}\n  m_Intensity: 2\n  m_Range: 7\n  m_Shadows:\n    m_Type: 2\n",
+    );
+    let torch = light(0, "  m_Intensity: 1\n  m_SpotAngle: 60\n  m_InnerSpotAngle: 30\n");
+    let (moon, sun) = (light(1, "  m_Intensity: 0.1\n"), light(1, "  m_Intensity: 1\n"));
+    let level = object(10, "Lamp", 0, 3.0, &[(108, "Light", &lamp)])
+        + &object(20, "Torch", 0, 0.0, &[(108, "Light", &torch)])
+        + &object(30, "Moon", 0, 0.0, &[(108, "Light", &moon)])
+        + &object(40, "Sun", 0, 0.0, &[(108, "Light", &sun)])
+            // A quarter turn about x: it shines straight down.
+            .replace(
+                "  m_LocalPosition: {x: 0, y: 0, z: 0}",
+                "  m_LocalRotation: {x: 0.70710677, y: 0, z: 0, w: 0.70710677}",
+            )
+        + &object(50, "Panel", 0, 0.0, &[(108, "Light", &light(3, ""))]);
+    let (scene, report) = import_level("lights", &level, |i| i.empty_objects(false));
+    assert_eq!(names(&scene), ["Lamp", "Torch"]);
+    let pi = std::f64::consts::PI;
+    let lamp = &scene["entities"][0]["components"]["PointLight3D"];
+    let of = |light: &Json, key: &str| light[key].as_f64().unwrap();
+    close(&[of(lamp, "intensity"), of(lamp, "range")], &[2.0 * pi, 7.0]);
+    assert_eq!(
+        (&lamp["shadows"], lamp["color"]["g"].as_f64()),
+        (&Json::Bool(true), Some(0.5))
+    );
+    let torch = &scene["entities"][1]["components"]["SpotLight3D"];
+    close(
+        &[of(torch, "outer_angle"), of(torch, "inner_angle")],
+        &[pi / 6.0, pi / 12.0],
+    );
+    let sun = &scene["resources"]["LevelLook"]["sun"];
+    assert!((of(sun, "height") - 90.0).abs() < 0.1, "overhead: {sun}");
+    close(&[of(sun, "strength")], &[pi]);
+    assert_eq!(report.lights, 3);
+    assert_eq!(report.skipped["a second directional light (a level has one sun)"], 1);
+    assert_eq!(report.skipped["an area light"], 1);
 }

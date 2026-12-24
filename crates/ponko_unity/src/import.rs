@@ -1,7 +1,7 @@
 //! Turning Unity scenes and prefabs into Ponko scenes: every drawn mesh
 //! becomes a `.glb` with its materials, its textures become PNGs, and the
-//! scene a `ponko-world` save of `d3::Transform` and `Model` entities that
-//! `Ctx::load_scene` loads.
+//! scene a `ponko-world` save of entities with their names, places, models
+//! and lights that `Ctx::load_scene` loads.
 //!
 //! Unity is left-handed (+Z forward) and Ponko right-handed (-Z forward):
 //! everything is mirrored along Z on the way, and UVs flipped to glTF's
@@ -16,12 +16,15 @@ use serde_json::{Value as Json, json};
 use crate::fbx::{ModelFile, ModelMaterial};
 use crate::glb::{self, Primitive, Vertices};
 use crate::hierarchy::{
-    ANIMATOR, GameObject, MESH_COLLIDER, MESH_FILTER, MESH_RENDERER, MODEL_FILES, SKINNED_MESH_RENDERER,
+    ANIMATOR, GameObject, MESH_COLLIDER, MESH_FILTER, MESH_RENDERER, MODEL_FILES, RECT_TRANSFORM,
+    SKINNED_MESH_RENDERER, TRANSFORM,
 };
 use crate::material::{Surface, UnityMaterial};
 use crate::{Error, ErrorKind, Hierarchy, ObjRef, Project, UnityFile, UnityMesh, UnityTexture, Value};
 
 const LOD_GROUP: i32 = 205;
+const LIGHT: i32 = 108;
+const SCRIPT: i32 = 114;
 const BOX_COLLIDER: i32 = 65;
 const SPHERE_COLLIDER: i32 = 135;
 const CAPSULE_COLLIDER: i32 = 136;
@@ -43,6 +46,8 @@ pub struct Report {
     pub colliders: usize,
     /// `LodGroup`s written (`Importer::lod_groups`).
     pub lod_groups: usize,
+    /// Lights written, the sun included.
+    pub lights: usize,
     /// What was left out, by reason, with how often.
     pub skipped: BTreeMap<String, usize>,
     /// The shaders of the materials imported, by asset path (or built-in
@@ -128,6 +133,8 @@ pub struct Importer<'p> {
     colliders: bool,
     /// Whether LOD groups come over (`lod_groups`).
     lod_groups: bool,
+    /// Whether objects that draw nothing come over (`empty_objects`).
+    empty_objects: bool,
     /// How long animated LOD cross-fades take, in seconds (`lod_fade_time`).
     lod_fade_time: f32,
     /// The avatar for humanoid clips on skins without one of their own
@@ -143,6 +150,17 @@ struct GroupRenderer {
     world: Mat4,
     cast_shadows: i64,
 }
+
+/// A light as a scene has it.
+enum Light {
+    /// A component of the object's entity: its name and value.
+    Lamp(&'static str, Json),
+    /// The level's sun: how bright, and its look.
+    Sun(f32, Json),
+}
+
+/// The scripts the Universal Render Pipeline adds to every light and camera.
+const URP_DATA: [&str; 2] = ["474bcb49853aa07438625e644c072ee6", "a79441f348de89743a2939f4d699eac1"];
 
 /// Makes a mesh's vertex colors for a custom shader (`vertex_colors`).
 type VertexColors = std::rc::Rc<dyn Fn(&UnityMesh, usize) -> [f32; 4]>;
@@ -206,6 +224,7 @@ impl<'p> Importer<'p> {
             vertex_colors: HashMap::new(),
             colliders: false,
             lod_groups: true,
+            empty_objects: true,
             lod_fade_time: 0.5,
             avatar: None,
             report: Report::default(),
@@ -255,6 +274,22 @@ impl<'p> Importer<'p> {
     /// ```
     pub fn lod_groups(&mut self, on: bool) {
         self.lod_groups = on;
+    }
+
+    /// Whether objects that draw nothing come over as entities with just
+    /// their name and place: on at first. On, a game finds the spawn
+    /// points, sound sources and triggers of a level by name (a query for
+    /// `(&EntityName, &d3::Transform)`). Folders (an object with
+    /// others below it and nothing of its own), a skeleton's bones and UI
+    /// don't come over. Off, only what is drawn, shines or collides does.
+    ///
+    /// ```no_run
+    /// # let project = ponko_unity::Project::open("MyUnityGame").unwrap();
+    /// let mut import = ponko_unity::Importer::new(&project, "my_game/assets/town", "town/");
+    /// import.empty_objects(false);
+    /// ```
+    pub fn empty_objects(&mut self, on: bool) {
+        self.empty_objects = on;
     }
 
     /// How long a LOD group with Animate Cross-fading takes to fade from
@@ -318,9 +353,11 @@ impl<'p> Importer<'p> {
         &self.report
     }
 
-    /// The `ponko-world` save of `scene`: an entity per drawn mesh, placed
-    /// in the world (the hierarchy is baked in). Writes the meshes it
-    /// needs; their textures are written by [`finish`](Self::finish).
+    /// The `ponko-world` save of `scene`: an entity with its Unity name
+    /// (`EntityName`) per drawn mesh, light and named place, placed in the
+    /// world (the hierarchy is baked in). The brightest directional light is
+    /// the level's sun (`LevelLook`). Writes the meshes it needs; their
+    /// textures are written by [`finish`](Self::finish).
     ///
     /// # Errors
     ///
@@ -366,6 +403,9 @@ impl<'p> Importer<'p> {
         // with their Cast Shadows setting.
         let mut groups: BTreeMap<usize, Vec<Vec<GroupRenderer>>> = BTreeMap::new();
 
+        let bones = bones_of(scene);
+        let has_children: HashSet<usize> = objects.iter().filter_map(|o| o.parent).collect();
+        let mut suns: Vec<(f32, Json)> = Vec::new();
         let mut entities = Vec::new();
         for (i, o) in objects.iter().enumerate() {
             for why in &o.left_out {
@@ -375,88 +415,73 @@ impl<'p> Importer<'p> {
                 self.report
                     .skip(format!("a change to something a model doesn't have: {path}"));
             }
-            let (filter, renderer) = if let Some(renderer) = o.component(SKINNED_MESH_RENDERER) {
-                (renderer, renderer)
-            } else if let (Some(filter), Some(renderer)) = (o.component(MESH_FILTER), o.component(MESH_RENDERER)) {
-                (filter, renderer)
-            } else {
-                continue;
-            };
             if !active[i] {
                 self.report.skip("inactive");
                 continue;
             }
-            if renderer.body["m_Enabled"].as_i64() == Some(0) {
-                self.report.skip("renderer off");
-                continue;
-            }
-            // Cast Shadows: Off (0), On (1), Two Sided (2) or Shadows Only
-            // (3). Shadows Only is drawn only into the shadow map, often a
-            // simplified stand-in for the shadows of the pieces around it
-            // (which are Off): a ShadowMesh with no Model.
-            let cast_shadows = renderer.body["m_CastShadows"].as_i64().unwrap_or(1);
-            let bones = renderer.body["m_Bones"].as_seq().unwrap_or_default();
-            // Skinned renderers can't be part of a group (they are posed by
-            // their skeleton): LOD 1 and up are left out.
-            let member_of = member.get(&renderer.file_id).copied().filter(|_| bones.is_empty());
-            if far.contains(&renderer.file_id)
-                || (member_of.is_none() && member.get(&renderer.file_id).is_some_and(|m| m.1 > 0))
-            {
-                self.report.skip("a far level of detail (LOD 1+)");
-                continue;
-            }
-            let Some(mesh) = filter.body["m_Mesh"].obj_ref().filter(|m| !m.is_none()) else {
-                self.report.skip("no mesh");
-                continue;
+            let mut components = named(&o.name, mirror(world[i]));
+            let drawn = match self.drawn(scene, &world, i, &member, &far)? {
+                Some((name, cast_shadows)) => {
+                    let renderer = o.component(MESH_RENDERER).map_or(0, |r| r.file_id);
+                    if let Some(&(group, level)) = member.get(&renderer) {
+                        let levels = groups.entry(group).or_default();
+                        if levels.len() <= level {
+                            levels.resize_with(level + 1, Vec::new);
+                        }
+                        levels[level].push(GroupRenderer {
+                            mesh: name,
+                            world: mirror(world[i]),
+                            cast_shadows,
+                        });
+                        false
+                    } else {
+                        match cast_shadows {
+                            3 => components["ShadowMesh"] = json!({ "mesh": name }),
+                            0 => {
+                                components["Model"] = json!({ "mesh": name });
+                                components["ShadowMesh"] = json!({ "mesh": null });
+                            }
+                            _ => components["Model"] = json!({ "mesh": name }),
+                        }
+                        true
+                    }
+                }
+                None => false,
             };
-            let materials: Vec<ObjRef> = renderer.body["m_Materials"]
-                .as_seq()
-                .unwrap_or(&[])
-                .iter()
-                .filter_map(Value::obj_ref)
-                .collect();
-            let Some(name) = (if bones.is_empty() {
-                self.model(&mesh, &materials)?
-            } else {
-                self.skinned_model(
-                    &mesh,
-                    &materials,
-                    (scene, &world, i, bones, &renderer.body["m_RootBone"]),
-                )?
-            }) else {
-                continue;
-            };
-            if let Some((group, level)) = member_of {
-                let levels = groups.entry(group).or_default();
-                if levels.len() <= level {
-                    levels.resize_with(level + 1, Vec::new);
+            let mut shines = false;
+            if let Some(light) = o.component(LIGHT) {
+                match self.light(light, mirror(world[i])) {
+                    Some(Light::Lamp(kind, light)) => {
+                        components[kind] = light;
+                        shines = true;
+                    }
+                    Some(Light::Sun(strength, sun)) => suns.push((strength, sun)),
+                    None => {}
                 }
-                levels[level].push(GroupRenderer {
-                    mesh: name,
-                    world: mirror(world[i]),
-                    cast_shadows,
-                });
-                continue;
             }
-            let (scale, rotation, position) = mirror(world[i]).to_scale_rotation_translation();
-            let mut components = json!({
-                "Transform3D": {
-                    "position": position.to_array(),
-                    "rotation": rotation.to_array(),
-                    "scale": scale.to_array(),
-                },
-            });
-            match cast_shadows {
-                3 => {
-                    components["ShadowMesh"] = json!({ "mesh": name });
+            let mut others = false;
+            for c in &o.components {
+                if let Some(kind) = self.ignored(c) {
+                    others = true;
+                    if let Some(kind) = kind {
+                        self.report.skip(kind);
+                    }
                 }
-                0 => {
-                    components["Model"] = json!({ "mesh": name });
-                    components["ShadowMesh"] = json!({ "mesh": null });
-                }
-                _ => components["Model"] = json!({ "mesh": name }),
             }
-            entities.push(json!({ "entity": entities.len(), "components": components }));
+            let plain = [
+                MESH_RENDERER,
+                MESH_FILTER,
+                SKINNED_MESH_RENDERER,
+                LOD_GROUP,
+                RECT_TRANSFORM,
+            ];
+            let place = self.empty_objects
+                && !bones.contains(&i)
+                && plain.iter().all(|&class| o.component(class).is_none())
+                && (others || o.model.is_some() || !has_children.contains(&i));
+            if drawn || shines || place {
+                entities.push(json!({ "entity": entities.len(), "components": components }));
+            }
         }
         for (g, levels) in groups {
             if let Some(components) = self.lod_group(&objects[g], mirror(world[g]), levels) {
@@ -469,19 +494,183 @@ impl<'p> Importer<'p> {
                     continue;
                 }
                 for c in &o.components {
-                    if let Some(collider) = self.collider(c, world[i])? {
+                    if let Some(mut collider) = self.collider(c, world[i])? {
+                        collider["EntityName"] = json!(o.name);
                         entities.push(json!({ "entity": entities.len(), "components": collider }));
                     }
                 }
             }
         }
         self.report.entities += entities.len();
+        // A level has one sun: the brightest.
+        suns.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut suns = suns.into_iter();
+        let resources = match suns.next() {
+            Some((_, sun)) => {
+                self.report.lights += 1;
+                json!({ "LevelLook": { "sun": sun } })
+            }
+            None => json!({}),
+        };
+        for _ in suns {
+            self.report.skip("a second directional light (a level has one sun)");
+        }
         Ok(json!({
             "format": "ponko-world",
             "version": 1,
             "entities": entities,
-            "resources": {},
+            "resources": resources,
         }))
+    }
+
+    /// What object `i` draws: its mesh's file and the renderer's Cast
+    /// Shadows; `None` when that is nothing (and why is in the report).
+    fn drawn(
+        &mut self,
+        scene: &Hierarchy,
+        world: &[Mat4],
+        i: usize,
+        member: &HashMap<i64, (usize, usize)>,
+        far: &HashSet<i64>,
+    ) -> Result<Option<(String, i64)>, Error> {
+        let o = &scene.objects[i];
+        let (filter, renderer) = if let Some(renderer) = o.component(SKINNED_MESH_RENDERER) {
+            (renderer, renderer)
+        } else if let (Some(filter), Some(renderer)) = (o.component(MESH_FILTER), o.component(MESH_RENDERER)) {
+            (filter, renderer)
+        } else {
+            return Ok(None);
+        };
+        if renderer.body["m_Enabled"].as_i64() == Some(0) {
+            self.report.skip("renderer off");
+            return Ok(None);
+        }
+        // Cast Shadows: Off (0), On (1), Two Sided (2) or Shadows Only (3).
+        // Shadows Only is drawn only into the shadow map, often a simplified
+        // stand-in for the shadows of the pieces around it (which are Off): a
+        // ShadowMesh with no Model.
+        let cast_shadows = renderer.body["m_CastShadows"].as_i64().unwrap_or(1);
+        let bones = renderer.body["m_Bones"].as_seq().unwrap_or_default();
+        // Skinned renderers can't be part of a group (they are posed by
+        // their skeleton): LOD 1 and up are left out.
+        let level = member.get(&renderer.file_id).map_or(0, |m| m.1);
+        if far.contains(&renderer.file_id) || (!bones.is_empty() && level > 0) {
+            self.report.skip("a far level of detail (LOD 1+)");
+            return Ok(None);
+        }
+        let Some(mesh) = filter.body["m_Mesh"].obj_ref().filter(|m| !m.is_none()) else {
+            self.report.skip("no mesh");
+            return Ok(None);
+        };
+        let materials: Vec<ObjRef> = renderer.body["m_Materials"]
+            .as_seq()
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(Value::obj_ref)
+            .collect();
+        let name = if bones.is_empty() {
+            self.model(&mesh, &materials)?
+        } else {
+            let skeleton = (scene, world, i, bones, &renderer.body["m_RootBone"]);
+            self.skinned_model(&mesh, &materials, skeleton)?
+        };
+        Ok(name.map(|name| (name, cast_shadows)))
+    }
+
+    /// A light at `world` (Ponko's space); `None` when it doesn't come over
+    /// (and why is in the report).
+    fn light(&mut self, light: &crate::UnityObject, world: Mat4) -> Option<Light> {
+        let b = &light.body;
+        if b["m_Enabled"].as_i64() == Some(0) {
+            self.report.skip("light off");
+            return None;
+        }
+        if b["m_UseColorTemperature"].as_i64() == Some(1) {
+            self.report.skip("a light's color temperature");
+        }
+        let shadows = &b["m_Shadows"];
+        let casts = shadows["m_Type"].as_i64().unwrap_or(0) != 0;
+        // Unity's surfaces take a light in whole, Ponko's spread it over
+        // the half sphere they shine it into.
+        let strength = b["m_Intensity"].as_f32().unwrap_or(1.0) * std::f32::consts::PI;
+        let color = b["m_Color"].color().unwrap_or([1.0; 4]);
+        let mut lamp = json!({
+            "color": { "r": color[0], "g": color[1], "b": color[2], "a": 1.0 },
+            "intensity": strength,
+            "range": b["m_Range"].as_f32().unwrap_or(10.0),
+            "shadows": casts,
+        });
+        // A cone's half angles, from the full ones.
+        let angle = |key: &str, or: f32| (b[key].as_f32().unwrap_or(or) * 0.5).to_radians();
+        match b["m_Type"].as_i64() {
+            Some(0) => {
+                let outer = angle("m_SpotAngle", 30.0);
+                lamp["outer_angle"] = json!(outer);
+                lamp["inner_angle"] = json!(angle("m_InnerSpotAngle", 21.8).min(outer));
+                self.report.lights += 1;
+                Some(Light::Lamp("SpotLight3D", lamp))
+            }
+            Some(1) => {
+                // It shines along -Z in Ponko; the sun stands the other way.
+                let sun = world.transform_vector3(Vec3::Z).normalize_or(Vec3::Y);
+                let shade = if casts {
+                    shadows["m_Strength"].as_f32().unwrap_or(1.0)
+                } else {
+                    0.0
+                };
+                let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+                let [r, g, bl] = [color[0], color[1], color[2]].map(byte);
+                Some(Light::Sun(
+                    strength,
+                    json!({
+                        "height": sun.y.clamp(-1.0, 1.0).asin().to_degrees(),
+                        "turn": sun.x.atan2(-sun.z).to_degrees().rem_euclid(360.0),
+                        "color": format!("#{r:02x}{g:02x}{bl:02x}"),
+                        "strength": strength,
+                        "shadows": shade,
+                    }),
+                ))
+            }
+            Some(2) => {
+                self.report.lights += 1;
+                Some(Light::Lamp("PointLight3D", lamp))
+            }
+            _ => {
+                self.report.skip("an area light");
+                None
+            }
+        }
+    }
+
+    /// Whether `c` is a component this importer doesn't turn into something
+    /// itself, with what the report calls it (`None`: not worth a line).
+    fn ignored(&self, c: &crate::UnityObject) -> Option<Option<String>> {
+        match c.class_id {
+            TRANSFORM | RECT_TRANSFORM | MESH_RENDERER | MESH_FILTER | SKINNED_MESH_RENDERER | LOD_GROUP | LIGHT => {
+                None
+            }
+            BOX_COLLIDER | SPHERE_COLLIDER | CAPSULE_COLLIDER | MESH_COLLIDER if self.colliders => {
+                // A trigger's place is worth keeping.
+                (c.body["m_IsTrigger"].as_i64() == Some(1)).then_some(None)
+            }
+            // The clips come with the characters.
+            ANIMATOR | ANIMATION if !self.animation_clips.is_empty() => Some(None),
+            // Every imported character has one; without a controller it
+            // plays nothing.
+            ANIMATOR if c.body["m_Controller"].obj_ref().is_none_or(|r| r.is_none()) => Some(None),
+            SCRIPT => {
+                let guid = c.body["m_Script"].obj_ref().and_then(|r| r.guid).unwrap_or_default();
+                if URP_DATA.contains(&guid.as_str()) {
+                    return None;
+                }
+                let path = self.project.path_of(&guid).and_then(|p| p.file_stem());
+                Some(Some(path.map_or_else(
+                    || "a script that isn't in the project".into(),
+                    |name| format!("script {}", name.to_string_lossy()),
+                )))
+            }
+            _ => Some(Some(format!("{} component", c.type_name))),
+        }
     }
 
     /// The components of a group's entity: `d3::Transform` and `LodGroup`
@@ -567,6 +756,7 @@ impl<'p> Importer<'p> {
         let (scale, rotation, position) = world.to_scale_rotation_translation();
         self.report.lod_groups += 1;
         let mut components = json!({
+            "EntityName": object.name,
             "Transform3D": {
                 "position": position.to_array(),
                 "rotation": rotation.to_array(),
@@ -1298,6 +1488,47 @@ fn material_asset(project: &Project, r: &ObjRef) -> Option<UnityMaterial> {
         .ok()
         .and_then(|f| f.get(r.file_id).map(UnityMaterial::from_object))
         .and_then(Result::ok)
+}
+
+/// The components every entity has: its Unity name and its place, `world`
+/// in Ponko's space.
+fn named(name: &str, world: Mat4) -> Json {
+    let (scale, rotation, position) = world.to_scale_rotation_translation();
+    json!({
+        "EntityName": name,
+        "Transform3D": {
+            "position": position.to_array(),
+            "rotation": rotation.to_array(),
+            "scale": scale.to_array(),
+        },
+    })
+}
+
+/// The bones of every skinned renderer, and all objects below them.
+fn bones_of(scene: &Hierarchy) -> HashSet<usize> {
+    let mut at = HashMap::new();
+    for (i, o) in scene.objects.iter().enumerate() {
+        at.extend(
+            o.components
+                .iter()
+                .filter(|c| c.class_id == TRANSFORM)
+                .map(|c| (c.file_id, i)),
+        );
+    }
+    let mut bones = HashSet::new();
+    for o in &scene.objects {
+        if let Some(renderer) = o.component(SKINNED_MESH_RENDERER) {
+            let list = renderer.body["m_Bones"].as_seq().unwrap_or_default();
+            bones.extend(list.iter().filter_map(|b| at.get(&b.obj_ref()?.file_id)));
+        }
+    }
+    // Parents come before their children.
+    for (i, o) in scene.objects.iter().enumerate() {
+        if o.parent.is_some_and(|p| bones.contains(&p)) {
+            bones.insert(i);
+        }
+    }
+    bones
 }
 
 fn mirror(m: Mat4) -> Mat4 {
