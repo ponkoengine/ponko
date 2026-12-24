@@ -2,10 +2,11 @@
 //! in 2D and 3D, without a window or a GPU, and calls nothing invisible that
 //! is on the screen.
 use ponko::camera::RenderLayers;
-use ponko::d3::{self, Model};
+use ponko::d3;
 use ponko::hierarchy::EntityName;
 use ponko::prelude::*;
-use ponko::render::{Blend, MaterialDesc, MeshData};
+use ponko::render::{Blend, MaterialDesc, MeshData, Model};
+use ponko::tilemap::TileMap;
 use ponko::visibility::{Visibility, Why};
 
 /// Runs `look` in a game with a window of 800 x 600, its cameras in place.
@@ -151,10 +152,13 @@ fn each_reason_is_found_in_3d() {
         ctx.world.remove::<d3::Transform>(nowhere);
         only(ctx, nowhere, Why::NoTransform, "it has a `d2::Transform`");
 
-        let flat = ctx.world.spawn((d3::Transform {
+        let flat = ctx.world.spawn((
+            d3::Transform {
                 scale: Vec3::splat(0.0),
                 ..at(0.0, 0.0, 0.0)
-            }, model));
+            },
+            model,
+        ));
         only(ctx, flat, Why::BadTransform, "scale of 0");
 
         let glass = cube(ctx, MaterialDesc::default().with_blend(Blend::Transparent));
@@ -186,10 +190,13 @@ fn each_reason_is_found_in_3d() {
             only(ctx, e, Why::OutOfView, words);
         }
 
-        let tiny = ctx.world.spawn((d3::Transform {
+        let tiny = ctx.world.spawn((
+            d3::Transform {
                 scale: Vec3::splat(1e-4),
                 ..at(0.0, 0.0, 0.0)
-            }, model));
+            },
+            model,
+        ));
         only(ctx, tiny, Why::TooSmall, "smaller than a pixel");
 
         ctx.scene3d.lighting.sun_intensity = 0.0;
@@ -251,7 +258,10 @@ fn what_lies_over_it_is_named() {
         let wall = Sprite { z: 5.0, ..s };
         ctx.world.spawn((sized(here, 4.0), wall, EntityName::new("Wall")));
         let seen = visible(ctx, e);
-        assert!(seen.to_string().contains("Wall (z 5 over its 0) may cover it"), "{seen}");
+        assert!(
+            seen.to_string().contains("Wall (z 5 over its 0) may cover it"),
+            "{seen}"
+        );
     });
 }
 
@@ -267,4 +277,28 @@ fn the_console_and_the_tools_say_it_too() {
             }
             assert!(ponko::console::Console::run(ctx, "why Nobody").is_err());
         });
+}
+
+#[test]
+fn a_tile_map_is_looked_for_where_its_tiles_are_and_a_backdrop_everywhere() {
+    game(|ctx| {
+        let texture = ctx.gfx.create_texture(16, 16, &[255; 1024]);
+        let sheet = SpriteSheet::new(texture, 16, 16);
+        let mut map = TileMap::new(sheet, 100, 10);
+        let empty = ctx.world.spawn((d2::Transform::default(), map.clone()));
+        only(ctx, empty, Why::NoPicture, "all tiles");
+        map.set(0, 0, Some(0));
+        // Its corner is outside, but it is 1600 wide.
+        let long = ctx.world.spawn((d2::Transform::at(vec2(-1000.0, 0.0)), map.clone()));
+        visible(ctx, long);
+        let away = ctx.world.spawn((d2::Transform::at(vec2(900.0, 0.0)), map));
+        only(ctx, away, Why::OutOfView, "right of");
+        let hills = (
+            d2::Transform::at(vec2(-5000.0, 0.0)),
+            sprite(ctx),
+            d2::Backdrop::new(0.3),
+        );
+        let hills = ctx.world.spawn(hills);
+        visible(ctx, hills);
+    });
 }

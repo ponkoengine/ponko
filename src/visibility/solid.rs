@@ -3,14 +3,18 @@
 use glam::{Vec3, Vec4Swizzles as _};
 use ponko_ecs::Entity;
 
-use super::{Looks, Unseen, Why, bad_transform, each_view, no_particles, no_transform, number, off_layers, transparent};
+use super::{
+    Looks, Unseen, Why, bad_transform, each_view, no_particles, no_transform, number, off_layers, transparent,
+};
 use crate::camera::{Rect, RenderLayers};
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
 use crate::three::{
     Blend, Camera3D, Decal3D, Line3D, LodGroup, LodPick, Model, ModelFade, ModelMaterial, ModelMaterials,
-    ParticleEmitter3D, PointLight3D, ShadowOnly, Skeleton, SkinOf, SpotLight3D, TerrainTile, Text3D, Trail3D,
+    ParticleEmitter3D, PointLight3D, ShadowOnly, Skeleton, SkinOf, SpotLight3D, TerrainFile, TerrainTile, Text3D,
+    Trail3D,
 };
+use crate::water::Water;
 
 /// How far around its place something of unknown size may reach, in meters.
 const REACH: f32 = 20.0;
@@ -19,6 +23,13 @@ impl Ctx {
     pub(super) fn looks_solid(&mut self, e: Entity) -> Option<Looks> {
         let world = &self.world;
         let assets = &self.gfx.assets3d;
+        // As far as one looks, or drawn as other entities.
+        if world.has::<Water>(e) || world.has::<TerrainFile>(e) {
+            return Some(Looks {
+                reasons: Vec::new(),
+                on_screen: None,
+            });
+        }
         let model = world.get::<Model>(e).copied();
         let group = world.get::<LodGroup>(e);
         let mut reasons = Vec::new();
@@ -83,7 +94,9 @@ impl Ctx {
                 Some(_) => {}
             }
             let own = world.get::<ModelMaterial>(e).map(|m| m.0);
-            let one = assets.mesh_slot(m.mesh.id).and_then(|slot| *assets.mesh_materials.get(slot)?);
+            let one = assets
+                .mesh_slot(m.mesh.id)
+                .and_then(|slot| *assets.mesh_materials.get(slot)?);
             // Of a mesh with several materials only the whole counts.
             let material = own.or(one).filter(|_| !world.has::<ModelMaterials>(e));
             let desc = material.and_then(|m| assets.material_descs.get(&m.id));
@@ -119,7 +132,9 @@ impl Ctx {
         let largest = t.scale.abs().max_element();
         let (middle, radius) = match (bounds, group) {
             // A pose may reach out of the mesh as it was made.
-            (Some((middle, r)), _) if world.has::<Skeleton>(e) || world.has::<SkinOf>(e) => (middle, Some(r * largest * 3.0)),
+            (Some((middle, r)), _) if world.has::<Skeleton>(e) || world.has::<SkinOf>(e) => {
+                (middle, Some(r * largest * 3.0))
+            }
             (Some((middle, r)), _) => (middle, Some(r * largest)),
             (None, Some(g)) => (g.center, Some(g.size * largest)),
             (None, None) => (Vec3::ZERO, None),

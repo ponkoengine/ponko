@@ -16,6 +16,7 @@ use std::fmt;
 use glam::Vec2;
 use ponko_ecs::{Entity, World};
 
+use crate::backdrop::Backdrop;
 use crate::camera::{Rect, RenderLayers};
 use crate::camera2d::Camera2D;
 use crate::ctx::Ctx;
@@ -24,7 +25,7 @@ use crate::hierarchy::{Disabled, EntityName, Hidden, WorldHierarchy as _};
 use crate::particles2d::ParticleEmitter2D;
 use crate::skeleton2d::Skeleton as Skeleton2D;
 use crate::text2d::Text2D;
-use crate::tilemap::{Parallax, TileMapFile};
+use crate::tilemap::{Parallax, TileMap, TileMapFile};
 
 #[cfg(feature = "3d")]
 mod solid;
@@ -262,7 +263,12 @@ impl Ctx {
         let world = &self.world;
         let sprite = world.get::<Sprite>(e).copied();
         let skeleton = world.has::<Skeleton2D>(e);
-        let map = world.has::<TileMapFile>(e);
+        let tiles = world.get::<TileMap>(e);
+        let file = world.has::<TileMapFile>(e);
+        // It repeats, or goes along with the camera.
+        let everywhere = file
+            || world.has::<Backdrop>(e)
+            || tiles.is_some_and(|m| m.parallax != Vec2::ONE || m.repeat_x || m.repeat_y);
         let mut reasons = Vec::new();
         let mut say = |why, text: String| reasons.push(Unseen { why, text, entity: e });
         let kind = if sprite.is_some() {
@@ -283,7 +289,15 @@ impl Ctx {
             "ParticleEmitter"
         } else if skeleton {
             "Skeleton"
-        } else if map {
+        } else if let Some(map) = tiles {
+            if map.color.a <= 0.0 {
+                say(Why::Transparent, transparent("TileMap", "color"));
+            }
+            if map.tiles.iter().all(|tile| *tile == TileMap::EMPTY) {
+                say(Why::NoPicture, "all tiles of its TileMap are empty: `set` some".into());
+            }
+            "TileMap"
+        } else if file {
             "TileMapFile"
         } else {
             return None;
@@ -321,12 +335,17 @@ impl Ctx {
         let half = match &sprite {
             Some(s) => {
                 let slice = world.get::<crate::d2::SpriteSlice>(e);
-                Some(turned(
-                    &t,
-                    crate::sprite_slice::sprite_box(&self.gfx.resized, s, slice),
-                ))
+                Some(turned(&t, crate::sprite_slice::sprite_box(&self.gfx.resized, s, slice)))
             }
-            None => None,
+            // Its turn and size don't count.
+            None => tiles.map(|m| {
+                Rect::new(
+                    0.0,
+                    0.0,
+                    m.size.x as f32 * m.tile_size.x,
+                    m.size.y as f32 * m.tile_size.y,
+                )
+            }),
         };
         let layers = world.get::<RenderLayers>(e).copied().unwrap_or_default();
         let parallax = world.get::<Parallax>(e).copied();
@@ -351,7 +370,7 @@ impl Ctx {
         }
         if !on_layer {
             reasons.push(off_layers(e, layers));
-        } else if on_screen.is_none() && !map {
+        } else if on_screen.is_none() && !everywhere {
             reasons.extend(each_view(e, outside));
         }
         Some(Looks { reasons, on_screen })
@@ -443,7 +462,9 @@ fn nothing_to_draw(world: &World, e: Entity) -> Unseen {
     {
         "a light has no picture: only what it shines on is seen".into()
     } else {
-        "nothing on it can be drawn: give it a `Sprite` in 2D or a `Model` in 3D".into()
+        "nothing on it can be drawn: give it a `Sprite` in 2D or a `Model` in 3D (what your code draws at its place \
+         with `ctx.gfx.draw` isn't known here)"
+            .into()
     };
     Unseen {
         why: Why::NothingToDraw,

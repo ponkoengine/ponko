@@ -217,7 +217,9 @@ impl Console {
     }
 
     fn names(&self) -> impl Iterator<Item = &str> {
-        ["help", "why"].into_iter().chain(self.entries.keys().map(String::as_str))
+        ["help", "why"]
+            .into_iter()
+            .chain(self.entries.keys().map(String::as_str))
     }
 
     fn help(&self, args: &[String]) -> Result<String, Error> {
@@ -249,7 +251,9 @@ fn why(ctx: &mut Ctx, args: &[String]) -> Result<String, Error> {
         return Err(invalid("usage: why <entity>, by its number or name"));
     };
     let named = |ctx: &Ctx| {
-        let names = ctx.world.query_ref::<(ponko_ecs::Entity, &crate::hierarchy::EntityName)>();
+        let names = ctx
+            .world
+            .query_ref::<(ponko_ecs::Entity, &crate::hierarchy::EntityName)>();
         let mut found = None;
         names.for_each(|(e, name)| {
             if name.0 == *asked {
