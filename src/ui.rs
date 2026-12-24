@@ -200,6 +200,7 @@ mod retained_ime;
 mod retained_layout;
 mod retained_locale;
 mod rich;
+mod rich_actions;
 mod same_frame;
 mod sounds;
 mod still;

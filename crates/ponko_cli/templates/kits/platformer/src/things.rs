@@ -42,8 +42,8 @@ pub struct Door {
     pub to: String,
 }
 
-/// Says something to who stands near. `{jump}` in the text becomes the key
-/// or button of the action `jump`.
+/// Says something to who stands near. `[action=jump]` in the text shows the
+/// key or button of the action `jump`.
 #[derive(Component, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Hint {
@@ -181,10 +181,6 @@ fn show_hint(ctx: &mut Ctx) {
     if let Some((player, at)) = player {
         let sign = near(ctx, player, at).into_iter().find_map(|e| ctx.world.get::<Hint>(e).cloned());
         text = sign.map_or(String::new(), |s| s.text);
-    }
-    for action in ["move", "jump", "dash"] {
-        let key = ctx.input.action_glyphs(action).to_string();
-        text = text.replace(&["{", action, "}"].concat(), &key);
     }
     ctx.ui.set(hud, "has_hint", !text.is_empty());
     ctx.ui.set(hud, "hint", text);
