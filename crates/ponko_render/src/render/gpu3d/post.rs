@@ -635,7 +635,7 @@ impl PostChain {
         post: &crate::d3::Post,
         lut: Option<(u32, u32)>,
         (size, window): ((u32, u32), (u32, u32)),
-        camera: (f32, f32),
+        (camera, fov_y): ((f32, f32), f32),
         white: u32,
         taa_supported: bool,
         (dt, reset): (f32, bool),
@@ -646,6 +646,7 @@ impl PostChain {
         let mut post_uniform = PostUniform::new(post, lut.map(|(_, n)| n))
             .scaled(post, size, window)
             .camera(camera.0, camera.1)
+            .dof_tilt(post, fov_y, size.0 as f32 / size.1.max(1) as f32)
             .hdr(self.hdr_headroom)
             .background([self.background.r, self.background.g, self.background.b])
             .adapt(post, dt, jump)

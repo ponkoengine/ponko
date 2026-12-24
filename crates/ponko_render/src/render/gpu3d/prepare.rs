@@ -556,7 +556,7 @@ impl Renderer3D {
             post,
             lut,
             (size, window),
-            planes,
+            (planes, frame.camera_fov_y),
             self.resources.white,
             self.screen.taa_supported,
             (frame.lod_dt.unwrap_or(scene.time.1), frame.motion.reset),

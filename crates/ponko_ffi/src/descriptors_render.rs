@@ -41,7 +41,7 @@ macro_rules! assert_header {
 // ---- post-processing --------------------------------------------------------
 
 /// The version of `PonkoPostEx` this header describes.
-pub const PONKO_POST_EX_VERSION: u32 = 7;
+pub const PONKO_POST_EX_VERSION: u32 = 8;
 
 /// What happens to the lit 3D frame on its way to the screen, in a layout
 /// that can grow (Rust `ctx.scene3d.post`): `PonkoPost` plus the fields it
@@ -62,7 +62,8 @@ pub const PONKO_POST_EX_VERSION: u32 = 7;
 /// and `auto_exposure_proportional` (Rust `Post::auto_exposure_response`); an
 /// older caller leaves them as they are. Version 7 adds `motion_blur`,
 /// `film_grain` and `film_grain_response`; an older caller leaves them as
-/// they are.
+/// they are. Version 8 adds `dof_tilt` and `dof_tilt_axis`; an older caller
+/// leaves them as they are.
 /// ```
 /// use ponko_ffi::*;
 /// let mut p: PonkoPostEx = unsafe { std::mem::zeroed() };
@@ -77,6 +78,7 @@ pub const PONKO_POST_EX_VERSION: u32 = 7;
 /// assert_eq!((p.auto_exposure_neutral_band, p.auto_exposure_correction), (0.0, 1.0));
 /// assert!(!p.auto_exposure_proportional);
 /// assert_eq!((p.motion_blur, p.film_grain, p.film_grain_response), (0.0, 0.0, 0.8));
+/// assert_eq!((p.dof_tilt, p.dof_tilt_axis), (0.0, 0.0));
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -184,6 +186,16 @@ pub struct PonkoPostEx {
     /// the dark ones) to 1 (none on white) (Rust
     /// `Post::film_grain_response`). Default 0.8.
     pub film_grain_response: f32,
+    /// Version 8. The tilt of depth of field's plane of sharp focus, in
+    /// radians, as a tilt-shift lens gives (Rust `DepthOfField::tilt`):
+    /// positive leans its top away from the camera, negative leaves a thin
+    /// sharp band across the picture. Default 0; the engine holds it to 80
+    /// degrees either way.
+    pub dof_tilt: f32,
+    /// Version 8. Which way the tilt's axis runs across the screen, in
+    /// radians counterclockwise from horizontal (Rust
+    /// `DepthOfField::tilt_axis`). Default 0.
+    pub dof_tilt_axis: f32,
 }
 assert_header!(PonkoPostEx);
 
@@ -230,6 +242,7 @@ impl Versioned for PonkoPostEx {
             5 => Some(end_of!(Self, ssr_transparent: bool)),
             6 => Some(end_of!(Self, auto_exposure_proportional: bool)),
             7 => Some(end_of!(Self, film_grain_response: f32)),
+            8 => Some(end_of!(Self, dof_tilt_axis: f32)),
             _ => None,
         }
     }
@@ -271,6 +284,8 @@ fn post_ex_of(p: &Post) -> PonkoPostEx {
         motion_blur: p.motion_blur,
         film_grain: p.film_grain,
         film_grain_response: p.film_grain_response,
+        dof_tilt: p.depth_of_field.tilt,
+        dof_tilt_axis: p.depth_of_field.tilt_axis,
     }
 }
 
@@ -301,6 +316,9 @@ fn post_of_ex(base: Post, ex: &PonkoPostEx) -> Result<Post, Failure> {
         return Err(invalid(
             "dof_focus_distance and dof_focus_range can't be negative, dof_blur is 0 to 0.05",
         ));
+    }
+    if !ex.dof_tilt.is_finite() || !ex.dof_tilt_axis.is_finite() {
+        return Err(invalid("dof_tilt and dof_tilt_axis must be finite"));
     }
     if !matches!(ex.msaa, 1 | 2 | 4 | 8) {
         return Err(invalid("msaa takes 1, 2, 4 or 8 samples"));
@@ -362,6 +380,8 @@ fn post_of_ex(base: Post, ex: &PonkoPostEx) -> Result<Post, Failure> {
         focus_distance: ex.dof_focus_distance,
         focus_range: ex.dof_focus_range,
         blur: ex.dof_blur,
+        tilt: ex.dof_tilt,
+        tilt_axis: ex.dof_tilt_axis,
     };
     post.msaa = ex.msaa;
     post.ssr_thin_objects = ex.ssr_thin_objects;
@@ -403,7 +423,7 @@ pub unsafe extern "C" fn ponko_ctx_post_ex(ctx: *mut PonkoCtx, out_post: *mut Po
 /// `ssr_max_distance` above zero; `chromatic_aberration` is 0 to 1,
 /// `lens_distortion` -1 to 1 and `lens_scale` above zero. The split toning
 /// tints must be finite and its balance -1 to 1, `dof_focus_distance` and `dof_focus_range` not negative,
-/// `dof_blur` 0 to 0.05, `msaa` 2 or 4, `upscaler` a `PonkoUpscaler`, and
+/// `dof_blur` 0 to 0.05, `dof_tilt` and `dof_tilt_axis` finite, `msaa` 2 or 4, `upscaler` a `PonkoUpscaler`, and
 /// auto exposure's min finite and not above its max, its compensation
 /// finite, its speeds 0 or more, its center weight and correction 0 to 1,
 /// its neutral band finite and non-negative, and `motion_blur`, `film_grain`
@@ -1371,7 +1391,8 @@ mod tests {
             PonkoPostEx::len_of(7),
             Some(offset_of!(PonkoPostEx, film_grain_response) + 4)
         );
-        assert_eq!(PonkoPostEx::len_of(8), None);
+        assert_eq!(PonkoPostEx::len_of(8), Some(offset_of!(PonkoPostEx, dof_tilt_axis) + 4));
+        assert_eq!(PonkoPostEx::len_of(9), None);
     }
 
     /// A descriptor with its header set for version 1.

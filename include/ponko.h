@@ -360,7 +360,7 @@
 
 #define PONKO_LIGHTING_EX_VERSION 3
 
-#define PONKO_POST_EX_VERSION 7
+#define PONKO_POST_EX_VERSION 8
 
 #define PONKO_PARTICLE_SETTINGS3D_EX_VERSION 2
 
@@ -4912,6 +4912,8 @@ typedef struct PonkoPostEx {
   float motion_blur;
   float film_grain;
   float film_grain_response;
+  float dof_tilt;
+  float dof_tilt_axis;
 } PonkoPostEx;
 
 typedef struct PonkoPostVolume {
