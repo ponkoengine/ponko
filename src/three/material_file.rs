@@ -104,7 +104,7 @@ impl Ctx {
 impl Graphics {
     /// The material of file `path`, made once.
     pub(crate) fn file_material(&mut self, path: &str) -> Result<Material, Error> {
-        if let Some(made) = self.assets3d.material_files.made.get(path)
+        if let Some(made) = self.files3d.material_files.made.get(path)
             && !made.stand_in
         {
             return Ok(made.material);
@@ -131,7 +131,7 @@ impl Graphics {
     }
 
     pub(crate) fn has_file_material(&self, path: &str) -> bool {
-        self.assets3d.material_files.made.contains_key(path)
+        self.files3d.material_files.made.contains_key(path)
     }
 
     /// The material a level or prefab names: a file that is missing or no
@@ -142,7 +142,7 @@ impl Graphics {
             Ok(material) => return material,
             Err(e) => e,
         };
-        let files = &self.assets3d.material_files.made;
+        let files = &self.files3d.material_files.made;
         if let Some(made) = files.get(path) {
             return made.material;
         }
@@ -159,7 +159,7 @@ impl Graphics {
     /// Makes or changes the material of file `path`, and watches the files
     /// it is made of.
     fn keep_file_material(&mut self, path: &str, desc: MaterialDesc, mut look: Look, stand_in: bool) -> Material {
-        let had = self.assets3d.material_files.made.get(path).map(|m| m.material);
+        let had = self.files3d.material_files.made.get(path).map(|m| m.material);
         let mut put = |desc| match had {
             Some(m) => self.try_update_material(m, desc).map(|()| m),
             None => self.try_create_material(desc),
@@ -181,7 +181,7 @@ impl Graphics {
         }
         self.keep_look(path, look, Asset::Material);
         let made = Made { material, stand_in };
-        self.assets3d.material_files.made.insert(path.to_string(), made);
+        self.files3d.material_files.made.insert(path.to_string(), made);
         material
     }
 
@@ -305,7 +305,7 @@ impl Graphics {
         let key = format!("{how}:{}", names.join("|"));
         let images = || names.iter().filter(|n| !n.is_empty()).map(|n| (*n).to_string());
         look.watch.extend(images());
-        if let Some(mixed) = self.assets3d.material_files.mixed.get(&key)
+        if let Some(mixed) = self.files3d.material_files.mixed.get(&key)
             && self.textures_live.contains(mixed.texture.id)
         {
             return mixed.texture;
@@ -326,7 +326,7 @@ impl Graphics {
         if look.problems.len() == before {
             let images = images().collect();
             let mixed = Mixed { texture, images };
-            self.assets3d.material_files.mixed.insert(key, mixed);
+            self.files3d.material_files.mixed.insert(key, mixed);
         }
         texture
     }
@@ -353,13 +353,13 @@ impl Graphics {
         names.sort_unstable();
         names.dedup();
         // Images made of a changed one are made anew, once.
-        let (keep, old): (HashMap<_, _>, HashMap<_, _>) = std::mem::take(&mut self.assets3d.material_files.mixed)
+        let (keep, old): (HashMap<_, _>, HashMap<_, _>) = std::mem::take(&mut self.files3d.material_files.mixed)
             .into_iter()
             .partition(|(_, mixed)| {
                 let places: Vec<_> = mixed.images.iter().filter_map(|name| self.place_of(name)).collect();
                 !changed.iter().any(|(file, _)| places.contains(file))
             });
-        self.assets3d.material_files.mixed = keep;
+        self.files3d.material_files.mixed = keep;
         let done = names
             .into_iter()
             .map(|name| {
@@ -384,7 +384,7 @@ impl Graphics {
 
     /// Forgets the file of freed material `id`.
     pub(crate) fn forget_file_material(&mut self, id: u32) {
-        let made = &mut self.assets3d.material_files.made;
+        let made = &mut self.files3d.material_files.made;
         let Some(path) = made
             .iter()
             .find(|(_, m)| m.material.id == id)

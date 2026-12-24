@@ -266,6 +266,8 @@ pub struct Graphics {
     #[cfg(feature = "3d")]
     pub(crate) assets3d: crate::three::Assets3D,
     #[cfg(feature = "3d")]
+    pub(crate) files3d: crate::three::Files3D,
+    #[cfg(feature = "3d")]
     pub(crate) frame3d: crate::three::Frame3D,
     /// Where the game's 3D coordinates sit in a larger world (see
     /// [`ponko::origin`](crate::origin)).
@@ -988,7 +990,7 @@ impl Graphics {
         let texture = self.make_texture(width, height, rgba);
         self.add_game_texture(texture);
         #[cfg(feature = "3d")]
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.texture_made(texture.id, width, height, rgba);
         }
         texture
@@ -1823,6 +1825,8 @@ impl Graphics {
             rings: Default::default(),
             #[cfg(feature = "3d")]
             assets3d: Default::default(),
+            #[cfg(feature = "3d")]
+            files3d: Default::default(),
             // The main view's frame looks only at the models that changed:
             // the game loop keeps the removal logs it reads.
             #[cfg(feature = "3d")]
@@ -2106,7 +2110,7 @@ impl Graphics {
             self.put_pixels(was, texture, rgba);
         }
         #[cfg(feature = "3d")]
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.texture_made(texture.id, width, height, rgba);
         }
         Ok(texture)
@@ -2239,7 +2243,7 @@ impl Graphics {
         self.asset_ledger
             .made(crate::inventory::AssetClass::Texture, texture.id);
         self.textures_live.insert(texture.id);
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.texture_made(texture.id, width, height, &chain[..full]);
         }
         texture
@@ -2322,7 +2326,7 @@ impl Graphics {
         #[cfg(feature = "3d")]
         {
             self.assets3d.render_targets.retain(|t| t.id != id);
-            self.assets3d.shared_images.retain(|_, t| t.id != id);
+            self.files3d.shared_images.retain(|_, t| t.id != id);
         }
         // The slot goes to the next texture made, under a new id.
         if self.headless {
