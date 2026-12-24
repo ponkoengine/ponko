@@ -12,8 +12,9 @@
 //! without a GPU.
 use super::compute_fragment_render_test::{frame, game_on, read_all, webgl2};
 use super::render_test_support::{Image, TestGpu, available, gpu, keep_image};
+use crate::d3::ScreenEffect;
 use crate::prelude::*;
-use crate::render::{ComputePass, GpuFeature, MaterialDesc, RenderTarget, ScreenEffect, TargetCamera, TargetEffect};
+use crate::render::{ComputePass, GpuFeature, MaterialDesc, RenderTarget, TargetCamera, TargetEffect};
 
 /// A scenario as two tests: on the fragment path and on the compute path.
 macro_rules! on_both_paths {

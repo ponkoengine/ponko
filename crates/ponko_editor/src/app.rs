@@ -86,7 +86,9 @@ impl App {
         }
         self.do_requests();
 
-        if self.editor.project.is_some() {
+        if self.editor.game.full.is_some() && self.editor.game.open {
+            egui::CentralPanel::no_frame().show(ui, |ui| panels::game::full(ui, &mut self.editor));
+        } else if self.editor.project.is_some() {
             top_bar(ui, &mut self.editor);
             status_bar(ui, &mut self.editor);
             question(ui, &mut self.editor);
@@ -109,6 +111,7 @@ impl App {
         playing::code_question(&ctx, &mut self.editor);
         panels::live::left(&ctx, &mut self.editor);
         toasts(&ctx, &mut self.editor);
+        self.editor.after_game();
         self.do_requests();
         self.end_joined_edits(&ctx);
         if self.saved.elapsed().as_secs() > 10 {
@@ -197,6 +200,7 @@ impl App {
     fn do_request(&mut self, request: Request) {
         match request {
             Request::Command(id) => self.editor.run(id),
+            Request::Panel("game") => dock::show_game(&mut self.dock, &mut self.open),
             Request::Panel(id) => dock::show(&mut self.dock, Tab::Panel(id.to_string())),
             Request::Another(id) => dock::another(&mut self.dock, id),
             Request::Open(name) => dock::open_asset(&mut self.editor, &mut self.dock, &name),

@@ -7,7 +7,8 @@ use crate::three::{PonkoComputePass, PonkoEffect, compute_pass_to_c, compute_pas
 use crate::types::{PonkoTexture, texture_to_c, to_c};
 use crate::{PonkoCtx, PonkoStatus, boundary, invalid};
 use ponko::__ffi;
-use ponko::render::{Effect, TargetEffect};
+use ponko::d3::Effect;
+use ponko::render::TargetEffect;
 
 /// A screen effect that writes a render target instead of the frame (Rust
 /// `TargetEffect`): `effect` runs over the lit frame into `target`, reading

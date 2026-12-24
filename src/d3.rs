@@ -15,9 +15,10 @@
 //! `use ponko::d3::*;` brings in the types of a 3D world that have a 2D
 //! twin or would otherwise carry a `3D` in their name: the transform, the
 //! camera, lights, decals, text, lines, trails, particle emitters,
-//! reflection probes, positional audio, navigation agents, world-space UI
-//! panels and the physics (feature `physics3d`). This module is their one
-//! path, under these names, so it is the name rustdoc and the guide use.
+//! reflection probes, the look of the picture and its effects, positional
+//! audio, navigation agents, world-space UI panels and the physics (feature
+//! `physics3d`). This module is their one path, under these names, so it is
+//! the name rustdoc and the guide use.
 //!
 //! The rest of 3D lives in its topic module: [`render`](crate::render)
 //! (meshes, materials, models, shaders, level of detail, render settings),
@@ -100,6 +101,8 @@ pub use crate::three::Trail3D as Trail;
 pub use crate::three::Transform3D as Transform;
 #[doc(inline)]
 pub use crate::three::flat_distance;
+#[doc(inline)]
+pub use crate::three::{Effect, Post, ScreenEffect};
 #[doc(inline)]
 pub use crate::three::{
     GltfAnimation, GltfNode, GltfOptions, GltfRoot, GltfScene, GltfSceneNode, NodeBody, NodeCollider, NodeProperties,

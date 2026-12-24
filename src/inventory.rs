@@ -90,7 +90,7 @@ pub enum AssetClass {
     GpuBuffer,
     #[cfg_attr(
         feature = "3d",
-        doc = " 3D: screen [`Effect`](crate::render::Effect)s, freed with [`Graphics::free`](crate::gfx::Graphics::free)."
+        doc = " 3D: screen [`Effect`](crate::d3::Effect)s, freed with [`Graphics::free`](crate::gfx::Graphics::free)."
     )]
     #[cfg_attr(
         not(feature = "3d"),

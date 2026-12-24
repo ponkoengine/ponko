@@ -102,6 +102,8 @@ mod shader_diagnostics;
 #[cfg(feature = "window")]
 mod shader_rules;
 mod shader_status;
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+mod shared_gpu;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod smaa;
 #[cfg(feature = "window")]
@@ -146,6 +148,10 @@ pub(crate) use gpu3d::{
     COMPUTE_VARIANT, EFFECT_VARIANT, FULL_MATERIAL_VARIANT, SKY_VARIANT, compose_compute, compose_effect,
     compose_shader, compose_sky,
 };
+#[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+pub use shared_gpu::Gpu;
+#[cfg(all(feature = "window", not(feature = "embed"), not(target_arch = "wasm32")))]
+pub(crate) use shared_gpu::Gpu;
 
 #[cfg(all(feature = "window", feature = "3d"))]
 pub(crate) fn material_shader_stand_in(source: &str) -> &'static str {
@@ -853,16 +859,16 @@ pub use crate::three::bake_lighting_gpu;
 #[cfg(feature = "3d")]
 pub use crate::three::{
     AmbientOcclusion, AntiAliasing, AutoExposure, AutoExposureResponse, BatchCulling, Blend, Compute, ComputePass,
-    Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, DepthOfField, Effect, EnvironmentMap,
+    Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, DepthOfField, EnvironmentMap,
     FarCellBuilder, GlobalIllumination, GpuBuffer, GraphicsQuality, Icon, IconPart, InstanceBatch,
     InstanceBatchOptions, InstanceLevel, InstancePath, LightShaftMode, Lighting, LodFadeTime, LodGroup, LodHysteresis,
     LodLevel, LodPick, LodRenderer, LodSettings, LodShadow, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS, MAX_INSTANCE_PATHS,
     Material, MaterialDesc, MaterialInputs, Mesh, MeshCost, MeshData, MeshLevel, MeshLevels, Model, ModelCamera,
     ModelEmissive, ModelFade, ModelLight, ModelLightKind, ModelMaterial, ModelMaterials, ModelPart, ModelProjection,
-    PathEnd, PathMotion, Post, PostVolume, Readback, ReceivesDecals, RenderPasses, RenderTarget, SceneSettings,
-    ScreenEffect, Shader, ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader, SplitToning, Stencil, StencilCompare,
-    StencilFace, StencilOp, StreamedLod, SweepFrame, SweepOptions, TargetCamera, TargetEffect, TextureMap,
-    TextureTransform, TextureTransformOverrides, Tonemap,
+    PathEnd, PathMotion, PostVolume, Readback, ReceivesDecals, RenderPasses, RenderTarget, SceneSettings, Shader,
+    ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader, SplitToning, Stencil, StencilCompare, StencilFace, StencilOp,
+    StreamedLod, SweepFrame, SweepOptions, TargetCamera, TargetEffect, TextureMap, TextureTransform,
+    TextureTransformOverrides, Tonemap,
 };
 #[cfg(feature = "3d")]
 pub use crate::three::{

@@ -5,7 +5,7 @@
 
 #[cfg(feature = "3d")]
 use std::collections::HashSet;
-use std::sync::mpsc;
+use std::sync::{Mutex, PoisonError, mpsc};
 
 #[cfg(feature = "3d")]
 use glam::{Vec2, Vec3};
@@ -38,9 +38,21 @@ use glam::{Vec2, Vec3};
 /// };
 /// assert_eq!(sum, 55);
 /// ```
+///
+/// A job can be kept in a resource or a component, so that one system
+/// starts it and another picks it up:
+///
+/// ```
+/// # use ponko::prelude::*;
+/// struct NextLevel(Option<ponko::streaming::Job<Vec<u8>>>);
+/// let mut world = World::new();
+/// world.insert_resource(NextLevel(Some(ponko::streaming::Job::spawn(|| vec![1, 2, 3]))));
+/// ```
 #[derive(Debug)]
 pub struct Job<T> {
-    result: mpsc::Receiver<T>,
+    /// In a lock that is never taken: a receiver alone isn't `Sync`, and a
+    /// job in a resource or a component has to be.
+    result: Mutex<mpsc::Receiver<T>>,
     /// Kept here once received, until taken (boxed, so a job stays small
     /// while it runs).
     done: Option<Box<T>>,
@@ -113,7 +125,7 @@ impl<T: Send + 'static> Job<T> {
             run();
         }
         Self {
-            result,
+            result: Mutex::new(result),
             done: None,
             taken: false,
         }
@@ -215,14 +227,15 @@ impl<T> Job<T> {
             !self.taken,
             "ponko: Job::wait: the result was already taken; consume each job result only once"
         );
-        recv(&self.result).unwrap_or_else(|_| work_panicked())
+        recv(&self.result.into_inner().unwrap_or_else(PoisonError::into_inner)).unwrap_or_else(|_| work_panicked())
     }
 
     fn poll(&mut self) {
         if self.done.is_some() || self.taken {
             return;
         }
-        match self.result.try_recv() {
+        let result = self.result.get_mut().unwrap_or_else(PoisonError::into_inner);
+        match result.try_recv() {
             Ok(result) => self.done = Some(Box::new(result)),
             Err(mpsc::TryRecvError::Empty) => {}
             Err(mpsc::TryRecvError::Disconnected) => work_panicked(),

@@ -8,18 +8,19 @@ use common::TempAsset;
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
 use ponko::d3::{PointLight, SpotLight, Transform};
+#[allow(unused_imports)]
+#[cfg(feature = "3d")]
+use ponko::d3::{Post, ScreenEffect};
 use ponko::prelude::*;
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
 use ponko::render::Blend;
 use ponko::render::RenderTarget;
-#[allow(unused_imports)]
-#[cfg(feature = "3d")]
 use ponko::render::{
     AmbientOcclusion, AntiAliasing, BakeModel, BakedLighting, CloudQuality, ComputePass, DayNight, GlobalIllumination,
     GpuBuffer, GraphicsQuality, InstanceBatch, InstanceBatchOptions, InstanceLevel, LightShaftMode, LodGroup,
     LodHysteresis, LodLevel, LodPick, LodRenderer, LodShadow, Material, MaterialDesc, Mesh, MeshData, Model,
-    ModelEmissive, ModelMaterial, Post, ScreenEffect, Sky, SkyKit, TargetCamera, TargetEffect, Tonemap,
+    ModelEmissive, ModelMaterial, Sky, SkyKit, TargetCamera, TargetEffect, Tonemap,
 };
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
@@ -1936,7 +1937,7 @@ fn the_temporal_upscaler_is_a_post_setting_off_by_default() {
         post.upscaler = Upscaler::Temporal;
         // ANCHOR_END: upscaler
         assert_eq!(ctx.scene3d.quality(), None, "no preset sets it");
-        let back = ponko::render::Post::lerp(&ctx.scene3d.post, &ponko::render::Post::default(), 0.25);
+        let back = ponko::d3::Post::lerp(&ctx.scene3d.post, &ponko::d3::Post::default(), 0.25);
         assert_eq!(back.upscaler, Upscaler::Temporal, "a choice switches halfway");
     });
 }
@@ -2848,4 +2849,23 @@ fn a_shape_asked_for_again_is_the_same_mesh_in_the_same_material() {
         let again = ctx.gfx.shape(MeshData::cube(1.0), Color::hex(0xF29A4A));
         assert!(again.mesh != first.mesh && ctx.is_live(again.mesh));
     });
+}
+
+#[test]
+fn a_terrain_hangs_down_no_further_than_its_cracks_need() {
+    let depth = |heights: &[f32], step| {
+        let data = MeshData::heightfield(heights, 8.0, step);
+        -data.positions.iter().map(|p| p.y).fold(f32::INFINITY, f32::min)
+    };
+    // A hill inside a flat edge: only the seam is hidden.
+    let mut hill = [0.0; 9 * 9];
+    hill[4 * 9 + 4] = 5.0;
+    for step in [1, 2, 8] {
+        let deep = depth(&hill, step);
+        assert!(deep > 0.0 && deep < 0.2, "step {step}: {deep}");
+    }
+    // A bump on the edge: a coarser neighbour runs 3 below it.
+    let mut bump = [0.0; 9 * 9];
+    bump[3] = 3.0;
+    assert!(depth(&bump, 1) >= 3.0);
 }

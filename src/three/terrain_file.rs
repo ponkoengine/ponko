@@ -26,6 +26,7 @@ use ponko_ecs::{Component, Entity};
 use serde::{Deserialize, Serialize};
 
 use super::{Material, TerrainMaterialDesc, TerrainTile, TextureArray, TextureKind};
+use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::error::Error;
 
@@ -133,7 +134,7 @@ struct FileTile {
     path: String,
     corner: Vec3,
     /// Its terrain material and what that was made from (`None`: drawn
-    /// with the default material, which doesn't depend on the corner).
+    /// in one plain color, which doesn't depend on the corner).
     ground: Option<(Material, TerrainMaterialDesc)>,
     /// Its heights in world units and its size, for a collider.
     #[cfg(feature = "physics3d")]
@@ -582,11 +583,15 @@ pub(crate) fn encode_grey16(n: u32, heights: &[u16]) -> Result<Vec<u8>, String> 
 pub(crate) struct Built {
     pub tile: TerrainTile,
     /// The terrain material and its weight array; `None` without layers
-    /// (the default material).
+    /// (drawn in one plain color).
     pub material: Option<(Material, TextureArray)>,
     /// What the terrain material was made from, to re-place it.
     pub ground: Option<TerrainMaterialDesc>,
 }
+
+/// The color of a terrain without layers: a meadow, not the glaring white
+/// of a thing without a material.
+const BARE_GROUND: Color = Color::hex(0x7A8F5E);
 
 /// Makes `data`'s tile with its corner at `corner` (x, z in the world, for
 /// the weights), drawn with `layers` (the layer textures, as an array) if
@@ -616,7 +621,7 @@ pub(crate) fn build(
     };
     let ground = match material {
         Some((m, _, _)) => m,
-        None => ctx.gfx.default_material(),
+        None => ctx.gfx.plain_material(BARE_GROUND),
     };
     let tile = ctx
         .gfx

@@ -47,7 +47,7 @@ use crate::time::{Clock, DEFAULT_FIXED_HZ, FrameTiming, Passed, run_due};
 
 /// Trackpads report scrolling in pixels; this many logical pixels count as one
 /// wheel "notch" so `mouse_wheel()` means roughly the same on every device.
-const PIXELS_PER_SCROLL_LINE: f32 = 20.0;
+pub(crate) const PIXELS_PER_SCROLL_LINE: f32 = 20.0;
 
 /// How often to check whether a hidden/minimized window is visible again.
 const OCCLUDED_POLL: Duration = Duration::from_millis(100);
@@ -4481,6 +4481,10 @@ impl Game {
         #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
         if offscreen_asked() {
             return self.try_run_headless(u64::MAX).map(drop);
+        }
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        if let Some(by) = crate::played::asked(crate::shown::BY) {
+            return window::shown::run(self, &by);
         }
         #[cfg(feature = "window")]
         {

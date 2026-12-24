@@ -269,7 +269,7 @@ impl SceneSettings {
 /// # use ponko::prelude::*;
 /// # fn f(ctx: &mut Ctx) {
 /// let haze = ctx.gfx.load_effect("effects/haze.wgsl");
-/// ctx.scene3d.passes.effects.push(ponko::render::ScreenEffect::new(haze));
+/// ctx.scene3d.passes.effects.push(ponko::d3::ScreenEffect::new(haze));
 /// ctx.scene3d.passes.effects.clear(); // and gone again
 /// # }
 /// ```
@@ -338,7 +338,7 @@ pub struct RenderPasses {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx, glow: ponko::render::Effect) {
+    /// # fn f(ctx: &mut Ctx, glow: ponko::d3::Effect) {
     /// let mask = ctx.gfx.create_render_target(256, 256);
     /// ctx.scene3d.passes.target_effects.push(ponko::render::TargetEffect::new(glow, mask));
     /// # }
@@ -351,7 +351,7 @@ pub struct RenderPasses {
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) {
     /// let haze = ctx.gfx.load_effect("effects/haze.wgsl");
-    /// ctx.scene3d.passes.effects.push(ponko::render::ScreenEffect::new(haze));
+    /// ctx.scene3d.passes.effects.push(ponko::d3::ScreenEffect::new(haze));
     /// # }
     /// ```
     pub effects: Vec<ScreenEffect>,

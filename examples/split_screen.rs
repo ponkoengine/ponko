@@ -61,7 +61,7 @@ fn minimap(base: d3::Camera) -> d3::View {
     camera.rect = Viewport::new(0.4, 0.0, 0.2, 0.2 * 16.0 / 9.0);
     camera.layers = RenderLayers::ALL;
     camera.far = 200.0;
-    let mut post = ponko::render::Post::default();
+    let mut post = ponko::d3::Post::default();
     post.bloom = 0.0;
     post.ambient_occlusion.enabled = false;
     d3::View::new(camera).with_post(post).with_clear(Color::hex(0x1B2430))

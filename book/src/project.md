@@ -109,7 +109,7 @@ impl Default for Rules {
 }
 
 # fn main() {
-# let project = ponko::project!("assets/coin_dash/project.json");
+# let project = ponko::project!("../../assets/coin_dash/project.json");
 Game::from_project(project)
     .project_settings::<Rules>()
     .setup(|ctx| println!("{} lives", ctx.world.resource::<Rules>().lives))

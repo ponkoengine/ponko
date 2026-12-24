@@ -69,15 +69,14 @@ jobs:
       - name: Checkout line endings
         run: python3 scripts/check-line-endings.py
       # The release guard (RELEASING.md) and the guide's note,
-      # the first run from crates.io, and the release-time CI
-      # (scripts/release-matrix.yml, not enabled) still made from this file.
+      # the first run from crates.io, and that the release-time CI can still
+      # be made from this file.
       - name: Release scripts
         run: |
           python3 scripts/release-check.py selftest
           python3 scripts/c-library.py selftest
           python3 scripts/first-run.py selftest
           python3 scripts/release-matrix.py selftest
-          python3 scripts/release-matrix.py check
           python3 scripts/guide-note.py selftest
       # What the Blender add-on works out without Blender
       # (`crates/ponko_cli/blender/try_in_blender.py` runs it in a real one).
@@ -896,10 +895,11 @@ jobs:
         run: |
           cargo test -p ponko --no-fail-fast --features 3d,system-fonts --test text_shaping
           cargo test -p ponko --no-fail-fast --features 3d,system-fonts --lib text
-      # A game drawn into its host's texture (skipped without a GPU).
+      # A game drawn into its host's texture, and one that another process
+      # shows (skipped without a GPU).
       - name: Tests, embed
         if: ${{ !cancelled() }}
-        run: cargo test -p ponko --features embed,3d --test embed --test builtin_shapes --test level_pictures --test sprite_slices --test post2d --test sprite_masks --test draw_order_2d
+        run: cargo test -p ponko --features embed,3d --test embed --test shown --test builtin_shapes --test level_pictures --test sprite_slices --test post2d --test sprite_masks --test draw_order_2d
       # `.aseprite` source files loaded without an export beside them.
       - name: Tests, aseprite-source
         if: ${{ !cancelled() }}

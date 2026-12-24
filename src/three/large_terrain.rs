@@ -7,6 +7,7 @@ use std::sync::Arc;
 use glam::{DVec3, Vec2, Vec3};
 use ponko_ecs::Entity;
 
+use super::mesh::edge_gap;
 use super::{Heightfield, Material, Mesh, MeshData, Model, ground_entity};
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
@@ -2088,7 +2089,7 @@ fn build_from(fine: &[f32], m: usize, n: usize, tile: f32, skirts: bool, colors:
         // runs straight between every 2nd, 4th, ... of these edge heights)
         // and to a finer one (its edge strays at most about twice this
         // tile's error).
-        let depth = 1.5 * edge_gap(&heights, n).max(2.0 * error) + 0.5 * s;
+        let depth = 1.5 * edge_gap(&heights, n, cells).max(2.0 * error) + 0.5 * s;
         add_skirts(&mut mesh, n, &open, depth);
     }
     Built {
@@ -2099,40 +2100,6 @@ fn build_from(fine: &[f32], m: usize, n: usize, tile: f32, skirts: bool, colors:
         max_y,
         colors: None,
     }
-}
-
-/// The largest gap along `n × n` `heights`' edges to a coarser tile beside
-/// it: how far each edge height strays from the straight line between the
-/// heights every 2nd, 4th, ... apart around it.
-fn edge_gap(heights: &[f32], n: usize) -> f32 {
-    let cells = n - 1;
-    let mut gap = 0.0f32;
-    let edges: [&dyn Fn(usize) -> f32; 4] = [
-        &|i| heights[i],
-        &|i| heights[cells * n + i],
-        &|j| heights[j * n],
-        &|j| heights[j * n + cells],
-    ];
-    for edge in edges {
-        let mut step = 2;
-        while step <= cells {
-            for i in 0..=cells {
-                let lo = i / step * step;
-                let hi = (lo + step).min(cells);
-                if lo == i || lo == hi {
-                    continue;
-                }
-                let (a, b, h) = (edge(lo), edge(hi), edge(i));
-                if a.is_nan() || b.is_nan() || h.is_nan() {
-                    continue;
-                }
-                let t = (i - lo) as f32 / (hi - lo) as f32;
-                gap = gap.max((a + (b - a) * t - h).abs());
-            }
-            step *= 2;
-        }
-    }
-    gap
 }
 
 /// A wall `depth` down from each edge of the `n × n` grid at the start of
@@ -2211,7 +2178,7 @@ mod tests {
         let r = region(0, 2.0, 4 + 3);
         let fine = filled(&r, |x, z| if x == 4.0 && z == 0.0 { 4.0 } else { 0.0 });
         let built = build_from(&fine, r.count, 5, 8.0, true, None);
-        assert_eq!(edge_gap(&built.heights, 5), 4.0);
+        assert_eq!(edge_gap(&built.heights, 5, 4), 4.0);
         let lowest = built.mesh.positions.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
         assert!(lowest <= -4.0, "the skirt hangs below the gap ({lowest})");
         let bare = build_from(&fine, r.count, 5, 8.0, false, None);

@@ -1172,12 +1172,24 @@ impl Graphics {
     }
 }
 
+/// What stands in for data without triangles: one without a size, so that the
+/// mesh has a place in the storage and bounds, and nothing of it is drawn.
+fn no_triangles(data: &MeshData) -> Option<MeshData> {
+    data.indices.is_empty().then(|| MeshData {
+        positions: vec![Vec3::ZERO; 3],
+        indices: vec![0, 1, 2],
+        ..MeshData::default()
+    })
+}
+
 /// # Making 3D assets in code
 ///
 /// Meshes, materials and shaders the game builds, and changing them later.
 impl Graphics {
     /// Puts triangles on the GPU as a [`Mesh`] of one material. Draw it by
     /// spawning entities with a [`Model`](crate::render::Model) of it.
+    /// Data without triangles is a mesh that shows nothing, such as a road
+    /// that is being drawn and has no length yet.
     ///
     /// ```
     /// use ponko::{prelude::*, render::MeshData};
@@ -1271,6 +1283,8 @@ impl Graphics {
     /// ```
     pub fn try_create_mesh(&mut self, data: &MeshData, material: Material) -> Result<Mesh, crate::error::Error> {
         use crate::error::{Error, ErrorKind};
+        let nothing = no_triangles(data);
+        let data = nothing.as_ref().unwrap_or(data);
         data.problem()
             .map_err(|e| Error::new(ErrorKind::Invalid, format!("create_mesh: {e}")))?;
         if !self.assets3d.materials_live.was_made(material.id) {
@@ -1295,7 +1309,8 @@ impl Graphics {
     /// The new geometry goes where the old was in the shared mesh storage
     /// when it fits (the rest is freed), and moves when it doesn't (the old
     /// place is freed), so updating every frame neither grows the storage
-    /// nor uses new handles. It is drawn with the mesh's material.
+    /// nor uses new handles. It is drawn with the mesh's material. Data
+    /// without triangles makes it show nothing until the next update.
     ///
     /// Instance batches showing the mesh (in any of their levels) are built
     /// again around its new bounds and uploaded whole, as
@@ -1353,6 +1368,8 @@ impl Graphics {
     /// ```
     pub fn try_update_mesh(&mut self, mesh: Mesh, data: &MeshData) -> Result<(), crate::error::Error> {
         use crate::error::{Error, ErrorKind};
+        let nothing = no_triangles(data);
+        let data = nothing.as_ref().unwrap_or(data);
         data.problem()
             .map_err(|e| Error::new(ErrorKind::Invalid, format!("update_mesh: {e}")))?;
         if !data.joints.is_empty() || !data.morph_targets.is_empty() {
@@ -1793,7 +1810,7 @@ impl Graphics {
     /// somewhere else (a teleport, a new scene), so the old view does not
     /// blend into the new one. Call this after teleporting objects too:
     /// on this frame no model has motion (the old position is not its past).
-    /// Auto exposure ([`Post::auto_exposure`](crate::render::Post::auto_exposure))
+    /// Auto exposure ([`Post::auto_exposure`](crate::d3::Post::auto_exposure))
     /// starts over at the exposure the new view needs, instead of adapting
     /// to it.
     ///

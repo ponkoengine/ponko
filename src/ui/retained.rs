@@ -2965,7 +2965,9 @@ impl Ui {
             if let Some(id) = self.hovered {
                 self.raise_windows_at(id);
                 // A press scrolls a scroll area; it doesn't focus it.
-                let takes = self.widget(id) != Some(UiWidget::Scroll) && self.focusable(id);
+                // Nor does a button of a tool bar, beside a desk's windows:
+                // the keys stay the game's.
+                let takes = self.widget(id) != Some(UiWidget::Scroll) && self.focusable(id) && !self.tool_button(id);
                 self.focus = takes.then_some(id);
                 let n = self.node(id).unwrap();
                 if n.widget == UiWidget::TextInput {
