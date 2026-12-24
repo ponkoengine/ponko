@@ -1,6 +1,6 @@
 //! Recording live input into an [`InputScenario`] that replays it.
 
-use super::InputScenario;
+use super::{InputScenario, Scenarios};
 use crate::actions::InputEvent;
 use crate::input::{Gamepad, GamepadInfo, ImeEvent, Input, Joystick, JoystickInfo, TouchPhase};
 use glam::Vec2;
@@ -19,6 +19,40 @@ pub(crate) struct Recording {
     /// next tick that begins or ends.
     pending: Vec<Recorded>,
     scenario: InputScenario,
+}
+
+/// The input of the last while, for a problem report.
+#[derive(Debug, Clone)]
+pub(crate) struct Recent {
+    now: Recording,
+    /// The stretch before `now`.
+    before: Option<InputScenario>,
+    typing: bool,
+}
+
+impl InputScenario {
+    /// This one, and `next` after it.
+    fn followed_by(mut self, next: &Self) -> Self {
+        let start = self.ticks();
+        for (tick, step, event) in &next.inputs {
+            let tick = start + tick;
+            let pad = next.pad_info.iter().find(|p| p.0 == *step);
+            let joystick = next.joystick_info.iter().find(|j| j.0 == *step);
+            self = match (event, pad, joystick) {
+                (InputEvent::GamepadConnected(pad), Some((_, info)), _) => {
+                    self.connect_gamepad(tick, *pad, info.clone())
+                }
+                (InputEvent::JoystickConnected(joystick), _, Some((_, info))) => {
+                    self.connect_joystick(tick, *joystick, info.clone())
+                }
+                _ => self.at(tick, *event),
+            };
+        }
+        for (tick, _, event) in &next.ime {
+            self = self.ime(start + tick, event.clone());
+        }
+        self.duration(start + next.ticks())
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -127,6 +161,18 @@ impl Recording {
         self.pending = kept;
     }
 
+    /// The scenario, as long as the ticks it recorded.
+    fn finish(mut self) -> InputScenario {
+        // Inside a tick, what was fed so far belongs to it; between ticks,
+        // nothing has seen what is pending yet.
+        let mut ticks = self.ticks;
+        if let Some(tick) = self.in_tick {
+            self.flush(tick);
+            ticks += 1;
+        }
+        self.scenario.duration(ticks)
+    }
+
     /// The simulation clock jumped `by` ticks (wrapping).
     pub(super) fn clock_moved(&mut self, by: u64) {
         if let Some(start) = &mut self.start {
@@ -204,6 +250,12 @@ impl Input {
     /// assert_eq!((scenario.ticks(), scenario.step_count()), (5, 1));
     /// ```
     pub fn start_recording(&mut self) {
+        let recording = self.new_recording();
+        self.scenarios.recording = Some(Box::new(recording));
+    }
+
+    /// A recording that begins with what is held and connected now.
+    fn new_recording(&self) -> Recording {
         let mut recording = Recording {
             start: None,
             in_tick: None,
@@ -253,7 +305,7 @@ impl Input {
                 }
             }
         }
-        self.scenarios.recording = Some(Box::new(recording));
+        recording
     }
 
     /// Stops the recording [`start_recording`](Self::start_recording) began
@@ -262,15 +314,48 @@ impl Input {
     /// it with [`InputScenario::to_json`]. From a system, the tick running
     /// now is the last one, with what was fed so far.
     pub fn stop_recording(&mut self) -> Option<InputScenario> {
-        let mut recording = *self.scenarios.recording.take()?;
-        // Inside a tick, what was fed so far belongs to it; between ticks,
-        // nothing has seen what is pending yet.
-        let mut ticks = recording.ticks;
-        if let Some(tick) = recording.in_tick {
-            recording.flush(tick);
-            ticks += 1;
+        Some(self.scenarios.recording.take()?.finish())
+    }
+
+    /// Keeps the input of the last `ticks` ticks at least, twice that at
+    /// most, for [`recent_input`](Self::recent_input): called every frame.
+    /// While `typing`, the keys and the text are left out.
+    pub(crate) fn keep_recent(&mut self, ticks: u64, typing: bool) {
+        if let Some(recent) = self.scenarios.recent.as_deref_mut() {
+            recent.typing = typing;
+            if recent.now.ticks < ticks {
+                return;
+            }
         }
-        Some(recording.scenario.duration(ticks))
+        let mut now = self.new_recording();
+        if typing {
+            now.pending
+                .retain(|e| !matches!(e, Recorded::Input(InputEvent::Key(..)) | Recorded::Ime(_)));
+        }
+        let before = self.scenarios.recent.take().map(|recent| recent.now.finish());
+        self.scenarios.recent = Some(Box::new(Recent { now, before, typing }));
+    }
+
+    /// What [`keep_recent`](Self::keep_recent) kept, as one scenario.
+    pub(crate) fn recent_input(&self) -> Option<InputScenario> {
+        let recent = self.scenarios.recent.as_deref()?;
+        let now = recent.now.clone().finish();
+        Some(match recent.before.clone() {
+            Some(before) => before.followed_by(&now),
+            None => now,
+        })
+    }
+
+    /// Every recording in progress.
+    pub(super) fn recordings(&mut self) -> impl Iterator<Item = &mut Recording> {
+        let Scenarios { recording, recent, .. } = &mut self.scenarios;
+        let recent = recent.as_deref_mut().map(|r| &mut r.now);
+        recording.as_deref_mut().into_iter().chain(recent)
+    }
+
+    /// Whether what is typed now stays out of the kept input.
+    fn typing(&self) -> bool {
+        self.scenarios.recent.as_ref().is_some_and(|r| r.typing)
     }
 
     /// Whether [`start_recording`](Self::start_recording) is recording the
@@ -294,18 +379,24 @@ impl Input {
         if let Some(recording) = self.scenarios.recording.as_deref_mut() {
             recording.push(event);
         }
+        let typed = matches!(event, InputEvent::Key(_, true)) && self.typing();
+        if let Some(recent) = self.scenarios.recent.as_deref_mut()
+            && !typed
+        {
+            recent.now.push(event);
+        }
     }
 
     /// Notes a pad connecting, described by `info`, for a recording in progress.
     #[inline]
     pub(crate) fn record_connected(&mut self, pad: Gamepad, info: &GamepadInfo) {
-        if let Some(recording) = self.scenarios.recording.as_deref_mut() {
+        for recording in self.recordings() {
             recording.pending.push(Recorded::Connected(pad, info.clone()));
         }
     }
 
     pub(crate) fn record_joystick_connected(&mut self, joystick: Joystick, info: &JoystickInfo) {
-        if let Some(recording) = self.scenarios.recording.as_deref_mut() {
+        for recording in self.recordings() {
             recording
                 .pending
                 .push(Recorded::JoystickConnected(joystick, info.clone()));
@@ -318,11 +409,17 @@ impl Input {
         if let Some(recording) = self.scenarios.recording.as_deref_mut() {
             recording.pending.push(Recorded::Ime(event.clone()));
         }
+        let typing = self.typing();
+        if let Some(recent) = self.scenarios.recent.as_deref_mut()
+            && !typing
+        {
+            recent.now.pending.push(Recorded::Ime(event.clone()));
+        }
     }
 
     /// A frame of a paused simulation ended.
     pub(crate) fn recording_paused(&mut self) {
-        if let Some(recording) = self.scenarios.recording.as_deref_mut() {
+        for recording in self.recordings() {
             recording.paused();
         }
     }
@@ -330,7 +427,7 @@ impl Input {
     /// Before tick `sim_tick`'s systems: what arrived since the last tick is
     /// first seen by this one.
     pub(crate) fn recording_tick_begins(&mut self, sim_tick: u64) {
-        if let Some(recording) = self.scenarios.recording.as_deref_mut() {
+        for recording in self.recordings() {
             recording.start.get_or_insert(sim_tick);
             recording.in_tick = Some(sim_tick);
             recording.flush(sim_tick);
@@ -340,7 +437,7 @@ impl Input {
     /// After tick `sim_tick`: what was fed during it (by a scenario or by
     /// systems) is this tick's.
     pub(crate) fn recording_tick_ends(&mut self, sim_tick: u64) {
-        if let Some(recording) = self.scenarios.recording.as_deref_mut() {
+        for recording in self.recordings() {
             recording.flush(sim_tick);
             if recording.in_tick.take().is_some() {
                 recording.ticks += 1;

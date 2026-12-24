@@ -22,6 +22,11 @@ It also reads the "Still Rust-only" table of book/src/c-cpp.md: each Rust item
 there still exists, its chapter exists and mentions it, and no C function of
 its own has appeared for it.
 
+And the other way round: a public method of `Ctx` or `Game` that ponko.h and
+ponko.hpp have no function for is a row of that table, or a line with its
+reason in scripts/rust-only-methods.txt when C and C++ do it another way or
+have no use for it.
+
     python3 scripts/check-ffi-coverage.py          # check
     python3 scripts/check-ffi-coverage.py --list   # print the untested exports
 """
@@ -31,6 +36,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 ALLOWLIST = ROOT / 'scripts' / 'ffi-coverage-allowlist.txt'
+RUST_ONLY = ROOT / 'scripts' / 'rust-only-methods.txt'
 GUIDE = ROOT / 'book' / 'src' / 'c-cpp.md'
 BOOK = ROOT / 'book' / 'src'
 HEADER = ROOT / 'include' / 'ponko.h'
@@ -109,17 +115,18 @@ def untested(names, text):
     return {name for name in names if name not in words and not through.get(name, set()) & called}
 
 
-def allowlist():
+def reasons(file):
+    """({name: reason}, problems) of a list of `name  # reason` lines."""
     entries, problems = {}, []
-    for number, line in enumerate(ALLOWLIST.read_text(encoding='utf-8').splitlines(), 1):
+    for number, line in enumerate(file.read_text(encoding='utf-8').splitlines(), 1):
         if not line.strip() or line.lstrip().startswith('#'):
             continue
         name, _, reason = line.partition('#')
         name = name.strip()
         if not reason.strip():
-            problems.append(f'{ALLOWLIST.name}:{number}: {name} has no reason after "#"')
+            problems.append(f'{file.name}:{number}: {name} has no reason after "#"')
         if name in entries:
-            problems.append(f'{ALLOWLIST.name}:{number}: {name} is listed twice')
+            problems.append(f'{file.name}:{number}: {name} is listed twice')
         entries[name] = reason.strip()
     return entries, problems
 
@@ -196,6 +203,51 @@ def rust_only_problems():
     return problems
 
 
+def methods():
+    """`Ctx::x` and `Game::x`: the public methods the docs show."""
+    found = set()
+    for source in sorted((ROOT / 'src').rglob('*.rs')):
+        owner, hidden = None, False
+        for line in source.read_text(encoding='utf-8').splitlines():
+            if block := re.match(r'impl(?:<[^>{]*>)?\s+(?:crate::(?:\w+::)*)?(Ctx|Game)\s*\{', line):
+                owner = block[1]
+            elif line.startswith('}'):
+                owner = None
+            elif not owner:
+                continue
+            elif 'doc(hidden)' in line:
+                hidden = True
+            elif method := re.match(r'    (pub )?(?:const |unsafe )?fn (\w+)', line):
+                if method[1] and not hidden and not method[2].startswith('bench_'):
+                    found.add(f'{owner}::{method[2]}')
+                hidden = False
+    return found
+
+
+def unbound_problems():
+    """Methods of `Ctx` and `Game` that C and C++ lack and nothing says so."""
+    functions = re.findall(r'\bponko_\w+(?=\()', HEADER.read_text(encoding='utf-8'))
+    wrapped = set(re.findall(r'\b(\w+)\s*(?:<[^<>;]*>)?\(', code_only(WRAPPER.read_text(encoding='utf-8'))))
+    table = {name.split('::')[-1] for name in rust_only_table()}
+    listed, problems = reasons(RUST_ONLY)
+    found = methods()
+    missing = set()
+    for name in found:
+        last = name.split('::')[1]
+        # `try_x` is `x` in C: every function returns a status.
+        base = last.removeprefix('try_')
+        if base not in wrapped and last not in table \
+                and not any(re.search(rf'_{base}(?:_|$)', f) for f in functions):
+            missing.add(name)
+    for name in sorted(missing - listed.keys()):
+        problems.append(f'{name}: C and C++ have no function for it. Bind it, or add it to the "Still Rust-only" '
+                        f'table of book/src/c-cpp.md; if they do it another way, to scripts/{RUST_ONLY.name}.')
+    for name in sorted(listed.keys() - missing):
+        why = 'is bound or in the table now' if name in found else 'no longer exists'
+        problems.append(f'{name}: on scripts/{RUST_ONLY.name}, but it {why}; remove the entry.')
+    return problems
+
+
 def main():
     names = exports()
     missing = untested(names, test_text())
@@ -203,7 +255,7 @@ def main():
         print('\n'.join(sorted(missing)))
         print(f'{len(missing)} of {len(names)} exports have no test', file=sys.stderr)
         return 0
-    allowed, problems = allowlist()
+    allowed, problems = reasons(ALLOWLIST)
     for name in sorted(missing - allowed.keys()):
         problems.append(f'{name}: no test calls it and it is not on the allowlist. Test it '
                         f'(crates/ponko_ffi/tests/) or, if it needs a window or Steam, add it to '
@@ -212,7 +264,7 @@ def main():
         problems.append(f'{name}: on the allowlist but not exported any more; remove the entry.')
     for name in sorted((allowed.keys() & names) - missing):
         problems.append(f'{name}: has a test now; remove it from the allowlist.')
-    problems += rust_only_problems()
+    problems += rust_only_problems() + unbound_problems()
     if problems:
         print('\n'.join(problems))
         return 1

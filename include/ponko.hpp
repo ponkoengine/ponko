@@ -403,12 +403,25 @@ inline reflection_probe3d reflection_probe3d_default() { return ponko_reflection
 /// The built-in `SpotLight3D` component (Rust `SpotLight3D`): a cone of light along the entity's local -Z;
 /// angles are half angles in radians, range in meters (transform scale ignored).
 using spot_light3d = PonkoSpotLight3D;
-/// A light as a glTF file places it (Rust `ModelLight`), for ctx::place_light_exposed: set `kind` and fill the
-/// matching field (`point`, `spot`, or `sun_color` and `sun_intensity`). Intensities are the file's: candela
-/// for point and spot lights, lux for the sun. Start from model_light_default().
+/// A light as a glTF file places it (Rust `ModelLight`), from ctx::load_lights, for ctx::spawn_light and
+/// ctx::place_light_exposed: `name`, `kind` and the matching field (`point`, `spot`, or `sun_color` and
+/// `sun_intensity`). Point and spot intensities are the file's candela divided by 683, the sun's is in lux.
+/// `joint` is the skeleton joint it hangs from, or -1. For one of your own, start from model_light_default().
 using model_light = PonkoModelLight;
+/// A camera as a glTF file places it (Rust `ModelCamera`), from ctx::load_cameras: `name`, `transform` and how it
+/// projects. Look through it with model_camera_view().
+using model_camera = PonkoModelCamera;
 /// Which kind of light a model_light is (Rust `ModelLightKind`).
 using model_light_kind = PonkoModelLightKind;
+/// What automatic quality aims at and may choose (Rust `QualityAutotune`), for ctx::set_quality_autotune: the GPU
+/// time of a frame in milliseconds, and the smallest and largest render scale and sun shadow resolution.
+using quality_autotune = PonkoQualityAutotune;
+/// What automatic quality does now, from ctx::quality_autotune_status.
+using quality_autotune_status = PonkoQualityAutotuneStatus;
+/// Why automatic quality waits, or why it last changed something.
+using quality_autotune_reason = PonkoQualityAutotuneReason;
+/// 60 frames a second, a render scale from 0.5 to 1 and a shadow resolution from 512 to 2048.
+inline quality_autotune quality_autotune_default() { return ponko_quality_autotune_default(); }
 /// A white point light of intensity 1 at the model's origin (Rust `ModelLight` with `PointLight3D::default()`).
 inline model_light model_light_default() { return ponko_model_light_default(); }
 /// A box that paints an image onto the opaque surfaces inside it (Rust
@@ -652,6 +665,12 @@ enum class blend : uint32_t { opaque = 0, transparent = 1, cutout = 2 };
 /// The 3D camera (Rust `Camera3D`, `ctx.scene3d.camera`): transform, vertical field of view in radians, near
 /// and far planes in meters. Read and change it with ctx::camera3d / ctx::set_camera3d.
 using camera3d = PonkoCamera3D;
+/// `camera` moved to where a file's camera is for a model at `at`, with its field of view and clip planes (Rust
+/// `ModelCamera::apply`): `ctx.set_camera3d(model_camera_view(shot, ctx.camera3d()))`.
+inline camera3d model_camera_view(const model_camera& shot, camera3d camera, transform3d at = ponko_transform3d_at({})) {
+    detail::check(ponko_model_camera_apply(&shot, at, &camera));
+    return camera;
+}
 /// A camera drawing the 3D world into a render target each frame (Rust
 /// `TargetCamera`); see target_camera_of and ctx::reflection_camera.
 using target_camera = PonkoTargetCamera;
@@ -670,12 +689,13 @@ inline constexpr std::uint32_t shadow_filter_contact_hardening = PONKO_SHADOW_FI
 inline constexpr std::uint32_t shadow_filter_tent5 = PONKO_SHADOW_FILTER_TENT5;
 inline constexpr std::uint32_t shadow_filter_tent7 = PONKO_SHADOW_FILTER_TENT7;
 ///@}
-/// Post-processing of the 3D frame (Rust `Post`); read and change it with
-/// ctx::sky / ctx::set_sky: the sky behind the 3D world and the fog.
+/// The sky behind the 3D world and the fog in front of it (Rust `Sky`); read and change it with ctx::sky /
+/// ctx::set_sky.
 using sky = PonkoSky;
 /// Which way sunlight travels at `hour` o'clock, for a day and night cycle.
 inline vec3 sun_direction_at(float hour) { return ponko_sun_direction_at(hour); }
-/// ctx::post / ctx::set_post. tonemap: see ponko::tonemap.
+/// Post-processing of the 3D frame (Rust `Post`); read and change it with ctx::post / ctx::set_post. tonemap: see
+/// ponko::tonemap.
 using post = PonkoPost;
 /// Post AA mode (`post::anti_aliasing`).
 /// `taa` is temporal: sub-pixel jitter and a reprojected history (WebGL2 draws FXAA).
@@ -1966,7 +1986,10 @@ inline bool report_crash(const char* message) {
 /// version 3, `unlit` and `layers` (a material_layers, all off by default); from version 4,
 /// `transmission` (a material_transmission, off by default); from version 5,
 /// `texture_transform` and `texture_transform_overrides`; from version 6, optional custom shader inputs;
-/// from version 7, `tile_size` (one repeat of the images in metres, 0 is off) and `tile_follows_model`.
+/// from version 7, `tile_size` (one repeat of the images in metres, 0 is off) and `tile_follows_model`;
+/// from version 8, `alpha_cutoff` (0.5: what a cut-out material's texture must reach to be drawn), `weathering`
+/// (how much rain and snow show on it), `fog_limit` (the most the fog may hide of it) and `in_front` (how strongly
+/// it shows through what stands before it: 0 not at all, 1 whole, such as the preview of a wall behind trees).
 using material_desc_ex = PonkoMaterialDescEx;
 /// Additional input vectors and images for a custom material shader.
 using material_inputs = PonkoMaterialInputs;
@@ -1990,7 +2013,8 @@ using texture_map = PonkoTextureMap;
 /// Navmesh bake settings that can grow (PonkoNavBakeSettingsEx): `settings` is nav_bake_settings.
 using nav_bake_settings_ex = PonkoNavBakeSettingsEx;
 /// Lighting that can grow (PonkoLightingEx): `lighting` is ponko::lighting, plus shadow_sun_size_degrees,
-/// shadow_sun_step and shadow_strength.
+/// shadow_sun_step and shadow_strength and, from version 3, shadow_splits (where each shadow cascade ends, as
+/// growing fractions of the shadow distance; all 0 for the engine's own) and shadow_lag.
 using lighting_ex = PonkoLightingEx;
 /// A 2D collider that can grow (PonkoColliderEx): `collider`, its collision groups and polygon corners.
 using collider_ex = PonkoColliderEx;
@@ -2005,7 +2029,8 @@ using query_filter_ex = PonkoQueryFilterEx;
 /// auto_exposure_min and _max in stops, _compensation, _brighten_speed and _darken_speed in stops a
 /// second, _center_weight, and a metering mask in _has_mask and _mask) and, from version 5,
 /// screen-space reflections on transparent surfaces (`ssr_transparent`). Version 6 adds
-/// `auto_exposure_neutral_band`, `auto_exposure_correction`, and `auto_exposure_proportional`.
+/// `auto_exposure_neutral_band`, `auto_exposure_correction`, and `auto_exposure_proportional`, version 7
+/// `motion_blur`, `film_grain` and `film_grain_response` (each 0 to 1).
 using post_ex = PonkoPostEx;
 /// HDR display output settings that can grow (PonkoHdrOutput): enabled, paper_white_nits, peak_nits
 /// (0: the display's) and, from version 2, the HDR10 metadata max_content_light_nits and
@@ -6090,18 +6115,19 @@ enum class screen_mode : std::uint32_t {
 
 /// What a ui::event is about.
 /// More kinds may be added: give a `switch` on it a `default`.
-enum class event_kind : std::uint32_t { clicked = 0, changed = 1, submitted = 2, screen_popped = 3, chosen = 4, dropped = 5, rows_shown = 6, animation_done = 7 };
+enum class event_kind : std::uint32_t { clicked = 0, changed = 1, submitted = 2, screen_popped = 3, chosen = 4, dropped = 5, rows_shown = 6, animation_done = 7, link_clicked = 8 };
 /// Something that happened: a button was clicked, a value changed, Enter was
 /// pressed in an input (`submitted`), Cancel popped a screen (`node` is its root),
 /// a context-menu entry was chosen (`index`), a dragged node was dropped on
-/// `other`, a list showed other items in its rows, or a tween or timeline on
-/// `node` ended (`animation_done`).
+/// `other`, a list showed other items in its rows, a tween or timeline on
+/// `node` ended (`animation_done`), or a link in the rich text of `node` was
+/// clicked (`link_clicked`; `tree::link(node, index)` is where it goes).
 struct event {
     event_kind kind;
     id node;
     /// The drop target of `dropped`; `none` otherwise.
     id other = PONKO_UI_NONE;
-    /// The chosen entry of `chosen`; 0 otherwise.
+    /// The chosen entry of `chosen`, the link of `link_clicked`; 0 otherwise.
     std::uint64_t index = 0;
 };
 /// One frame of input for `tree::frame`: `ui::default_input()`, then set what happened.
@@ -6292,6 +6318,22 @@ public:
     void set_paint(id node, const paint& p) { const PonkoUiPaint c = p.raw(); detail::check(ponko_ctx_ui_set_paint(raw_, target_, node, &c)); }
     /// Sets a label's, button's or text input's text.
     void set_text(id node, const char* text) { detail::check(ponko_ctx_ui_set_text(raw_, target_, node, text)); }
+    /// Reads `node`'s text as markup, or as plain text again (Rust `Ui::set_rich`): `[color=#ffcc00]`, `[b]`, `[i]`,
+    /// `[u]`, `[size=24]`, `[font=name]`, `[link=target]`, each closed with `[/name]`, and `[img=name]`; `[[` is a
+    /// `[`. For labels, buttons and toggles.
+    void set_rich(id node, bool on = true) { detail::check(ponko_ctx_ui_set_rich(raw_, target_, node, on)); }
+    /// Shows the whole text of `node` in italics.
+    void set_italic(id node, bool on = true) { detail::check(ponko_ctx_ui_set_italic(raw_, target_, node, on)); }
+    /// Names a texture for `[img=name]` in rich texts: a button's glyph, an icon, as tall as the text.
+    void set_inline_image(const char* name, texture image) {
+        detail::check(ponko_ctx_ui_set_inline_image(raw_, target_, name, image));
+    }
+    /// Names a font for `[font=name]` in rich texts; `bold` and `italic` are the ones `[b]` and `[i]` use.
+    void set_inline_font(const char* name, font f) { detail::check(ponko_ctx_ui_set_inline_font(raw_, target_, name, f)); }
+    /// Where link `index` of a rich text goes: its `[link=target]`. Throws if the text has no such link.
+    std::string link(id node, std::uint64_t index) const {
+        return detail::read_text([&](char* b, std::size_t n, std::size_t* len) { return ponko_ctx_ui_link(raw_, target_, node, index, b, n, len); });
+    }
     /// Makes `node`'s text the string table key `key` with `args` (Rust `set_text_key`): it shows the
     /// current language's text and font from the next frame on and follows when the language changes.
     /// set_text replaces the key with plain text.
@@ -12520,6 +12562,54 @@ public:
         detail::check(ponko_ctx_light_gltf(raw_, path, at, ev100, spawned.data(), spawned.size(), &written));
         spawned.resize(written);
         return spawned;
+    }
+    /// The lights the glTF file at `path` places, relative to the model (Rust `Graphics::load_lights`): none for a
+    /// file without lights. `for (const auto& light : ctx.load_lights(path)) ctx.spawn_light(light, at);`
+    std::vector<model_light> load_lights(const char* path) {
+        std::size_t count = 0;
+        detail::check(ponko_ctx_load_lights(raw_, path, nullptr, 0, &count));
+        std::vector<model_light> lights(count);
+        detail::check(ponko_ctx_load_lights(raw_, path, lights.data(), lights.size(), &count));
+        return lights;
+    }
+    /// The cameras the glTF file at `path` places, relative to the model (Rust `Graphics::load_cameras`). Look
+    /// through one with model_camera_view().
+    std::vector<model_camera> load_cameras(const char* path) {
+        std::size_t count = 0;
+        detail::check(ponko_ctx_load_cameras(raw_, path, nullptr, 0, &count));
+        std::vector<model_camera> cameras(count);
+        detail::check(ponko_ctx_load_cameras(raw_, path, cameras.data(), cameras.size(), &count));
+        return cameras;
+    }
+    /// Spawns a file's point or spot light where it is for a model at `at` (Rust `ModelLight::spawn`). A sun isn't an
+    /// entity: that returns an empty optional, and you set its color on the scene's lighting yourself.
+    std::optional<entity> spawn_light(const model_light& light, transform3d at) {
+        entity e = 0;
+        bool spawned = false;
+        detail::check(ponko_ctx_spawn_light(raw_, &light, at, &e, &spawned));
+        if (!spawned) return std::nullopt;
+        return e;
+    }
+    /// Lets the engine hold the GPU time of a frame by itself (Rust `SceneSettings::set_quality_autotune`): it changes
+    /// the render scale and the sun's shadow resolution within `policy`, and leaves alone what the game set itself.
+    void set_quality_autotune(const quality_autotune& policy = quality_autotune_default()) {
+        detail::check(ponko_ctx_set_quality_autotune(raw_, &policy));
+    }
+    /// Turns automatic quality off, keeping its last choices.
+    void clear_quality_autotune() { detail::check(ponko_ctx_set_quality_autotune(raw_, nullptr)); }
+    /// Holds automatic quality where it is, or lets it go on: for a recording that must look the same each time.
+    void freeze_quality_autotune(bool frozen = true) { detail::check(ponko_ctx_freeze_quality_autotune(raw_, frozen)); }
+    /// Sets the render scale (0.25 to 2) and takes it from automatic quality: the player chose it.
+    void pin_render_scale(float scale) { detail::check(ponko_ctx_pin_render_scale(raw_, scale)); }
+    /// Sets the sun's shadow resolution (256 to 4096) and takes it from automatic quality.
+    void pin_shadow_resolution(std::uint32_t resolution) { detail::check(ponko_ctx_pin_shadow_resolution(raw_, resolution)); }
+    /// What automatic quality does now, or nothing while it is off.
+    std::optional<ponko::quality_autotune_status> quality_autotune_status() const {
+        ponko::quality_autotune_status s{};
+        const PonkoStatus status = ponko_ctx_quality_autotune_status(raw_, &s);
+        if (status == PONKO_NOT_FOUND) return std::nullopt;
+        detail::check(status);
+        return s;
     }
     /// Places one light as a glTF file places it, with exposure `ev100` (Rust `ModelLight::place_exposed`):
     /// lux and candela are multiplied by `1 / (1.2 * 2^ev100)`. A point or spot light spawns an entity, which

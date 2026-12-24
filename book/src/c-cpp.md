@@ -717,7 +717,8 @@ Most chapters show Rust and C++ side by side. These features exist only in
 Rust today; the chapters say so where they use them.
 `scripts/check-ffi-coverage.py` checks that every name still exists in the
 Rust source and has no C function of its own, so a row goes away when its C
-binding arrives:
+binding arrives. It also stops a new method of `Ctx` or `Game` that is neither
+bound nor listed here:
 
 | Rust feature | Where | From C and C++ |
 |---|---|---|
@@ -745,39 +746,45 @@ binding arrives:
 | `KeyLabels::text` | [Key labels follow the keyboard layout](controllers.md#key-labels-follow-the-keyboard-layout) | Join the labels of `ponko_ctx_glyph_label` (`ctx::layout_glyph_label`) with `/`; the player's labels themselves are `ponko_ctx_key_label` |
 | `InputScenario::connect_gamepad` | [Backends and tests](controllers.md#backends-and-tests) | Scenarios are JSON in C and C++: a `gamepad_connected` step takes the same `info` object |
 | `Graphics::instance_cell_state` | [Streaming instance cells](3d.md#streaming-instance-cells) | The same: a cell added from C is on the GPU at once |
-| `Ui::set_rich`, `Ui::set_inline_image`, `Ui::set_inline_font`, `Ui::link`, `UiEvent::LinkClicked` | [Retained game UI](ui.md#rich-text) | Not bound yet: several labels side by side, each with its own paint; a button for each link |
 | `Ui::table`, `UiEvent::Sorted` | [Widget gallery](ui-widgets.md#tables-and-charts) | Not bound yet: a list (`add_list`) whose rows hold a label for each column, with a button for each header; the game sorts its data either way |
 | `Ui::line_chart`, `Ui::bar_chart`, `Ui::sparkline` | [Widget gallery](ui-widgets.md#tables-and-charts) | Not bound yet: draw a chart's lines and bars with the immediate UI's rectangles |
 | `Game::player_settings`, `Settings::set_volume`, `Settings::rebind` | [Player settings](player-settings.md) | Not bound yet: write the settings to `ponko_ctx_storage_write` yourself and apply them before the first frame |
 | `Ctx::caption`, `Caption` | [Captions](captions.md) | Not bound yet: a text of your own in a menu, for as long as the sound plays |
 | `Settings::set_press_once` | [Player settings](player-settings.md) | Not bound yet: keep whether the action goes on, and change it at each press |
 | `Ctx::save_slot`, `Storage::slots` | [Saves and settings](storage.md#a-load-menu) | Not bound yet: `world_slots` lists the names |
-| `Ctx::open_options`, `OptionsPage` | [Options page](options-page.md) | Not bound yet: a page of your own, from a [menu file](ui-files.md) or widgets |
-| `Ui::set_italic` | [Retained game UI](ui.md#rich-text) | Not bound yet: load an italic font file and set it as the label's font |
+| `Ctx::open_options`, `Ctx::close_options`, `Ctx::options_open`, `OptionsPage` | [Options page](options-page.md) | Not bound yet: a page of your own, from a [menu file](ui-files.md) or widgets |
+| `Ctx::level_layer`, `Ctx::level_shape`, `Ctx::level_cell_at`, `Ctx::level_cell_center`, `Ctx::level_tile`, `Ctx::level_tile_info`, `Ctx::set_level_tile`, `Ctx::set_level_tiles` | [Maps](tiles.md#tiles-that-change-while-the-game-runs) | Not bound yet: change the `TileMap` itself (`ponko_tilemap_paint_autotile`, `world.tilemap`); the level doesn't remember that |
+| `Ctx::level_terrain`, `Ctx::paint_level_terrain` | [Maps](tiles.md#terrains) | Not bound yet: keep which tile is what ground yourself |
+| `Ctx::go_to_level` | [Scenes](scenes.md#levels-and-saves) | Not bound yet: `ponko_ctx_leave_level` and `ponko_ctx_enter_level` (`leave_level`, `enter_level`) keep what each level remembers |
+| `Ctx::level_to_play` | [States](states.md) | Not bound yet: the editor's Play starts a C or C++ game at its own first level |
+| `Ctx::fill_look`, `Ctx::look_problems` | [Looks](looks.md) | Not bound yet: what is wrong in a look file is in the log |
+| `Ctx::load_actions` | [Actions](actions.md#actions-in-a-file) | Not bound yet: read the file yourself and hand its JSON to `ponko_action_map_load` |
+| `Ctx::binding_label` | [Actions](actions.md#what-a-binding-is-called) | Not bound yet: `ponko_ctx_key_label` and `ponko_ctx_glyph_label` name a key and a button |
+| `Ctx::set_window_mode` | [Player settings](player-settings.md) | Not bound yet: `ponko_ctx_window_set_mode_ex` sets it for the window; saving the choice is up to the game |
+| `Ctx::save_world_by_region` | [Saves and settings](storage.md#saving-by-region) | Not bound yet: `ponko_ctx_save_world` writes the whole world each time |
+| `Ctx::reload_material` | [Materials in files](materials.md) | Not bound yet: a changed file is read again by itself in a debug build |
+| `Ctx::load_collision_mesh_with` | [3D physics](physics3d.md) | Not bound yet: scale the vertices and build it with `ponko_collision_mesh_data_trimesh` or `ponko_collision_mesh_data_convex_hull` |
+| `Ctx::asset_inventory` | [Handles](handles.md#finding-a-leak) | Not bound yet: the control endpoint's `perf.get` gives the same counts under `assets` |
+| `Game::run_server` | [Dedicated servers](servers.md) | Not bound yet: `ponko_game_run_headless` runs a number of ticks as fast as it can |
+| `Game::draw_offscreen` | [Running without a window](headless.md#pictures-without-a-window) | Not bound yet: `PONKO_OFFSCREEN=1` does it from outside |
+| `Game::project_settings` | [The project file](project.md) | Not bound yet: read the game's own settings from a JSON file of its own |
+| `Game::state_hud` | [Menus and HUDs in files](ui-files.md#opening-one) | Not bound yet: `ponko_ctx_ui_open_hud` in a system of the state |
+| `Game::pack_limits` | [Asset sources](asset-sources.md#packs) | Not bound yet: C and C++ games open packs with the default limits |
+| `Game::order`, `Game::barrier` | [Parallel systems](parallel-systems.md#stages-and-batches) | C and C++ systems run alone, in the order they were added, so there is nothing to order |
 | `Ui::desk`, `Ui::window`, `UiWindowLayout` | [Floating windows](ui-widgets.md#floating-windows) | Not bound yet: modeless screens of panels that the game places itself |
 | `Ui::color_picker`, `Ui::color_button` | [Colour picker](ui-widgets.md#colour-picker) | Not bound yet: a picker built from sliders and a text field |
 | `GltfScene::nav_source` | [From Blender to the game](blender.md#navigation-meshes) | Read the nodes and their places with `ponko_ctx_load_gltf_scene`, and bake from mesh data of your own (`ponko_nav_sources_add_mesh`, `ponko_ctx_bake_navmesh_ex`) |
-| `Graphics::load_lights`, `Graphics::load_cameras` | [3D](3d.md#gltf-extensions-lights-and-cameras) | Models load with the same glTF extensions; a file's lights and cameras aren't returned yet, so place them yourself |
 | `Graphics::set_camera_relative` | [Camera-relative rendering](3d.md#camera-relative-rendering) | Not bound yet: C and C++ games draw from zero; shift the origin (`ponko_ctx_keep_origin_near`) to stay precise |
-| `Lighting::shadow_lag` | [3D](3d.md#light-and-shadows) | Not bound yet: C and C++ far cascades are always exact (the default); `PonkoLightingEx` will carry it |
-| `Sky::fog_distance_glow` | [3D](3d.md#sky-and-fog) | Not bound yet: C and C++ distance fog glows in full (the default) |
-| `Sky::fog_sun_tint`, `Sky::fog_away_tint` | [3D](3d.md#sky-and-fog) | Not bound yet: C and C++ height fog keeps its plain color (the default) |
-| `Lighting::shadow_splits` | [3D](3d.md#light-and-shadows) | Not bound yet: C and C++ cascades take the default spacing |
-| `Post::motion_blur`, `Post::film_grain`, `Post::film_grain_response` | [3D](3d.md#post-processing) | Not bound yet: C and C++ pictures have no motion blur or film grain (the default) |
 | `WaterGlint::low_sun` | [Water](water.md#a-low-sun) | Not bound yet: C and C++ glints are the same at every sun height (the default) |
 | `WindowSettings::resizable` | [The project file](project.md) | Not bound yet: set `window.resizable` in `ponko.toml`, or give the window equal smallest and largest sizes |
 | `TargetCamera::cull_rect` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras cull with their whole view (the default) |
 | `TargetCamera::mesh_swaps` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw every model with its own mesh (the default) |
 | `TargetCamera::layer_reach` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw models out to their far plane (the default) |
 | `TargetCamera::collect_only` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras that are pushed are drawn (the default) |
-| `Material::fog_limit` | [3D](3d.md#sky-and-fog) | Not bound yet: C and C++ materials take the fog in full (the default) |
-| `Material::weathering` | [3D](3d.md#rain-and-snow) | Not bound yet: C and C++ materials take no snow or wetness (the default) |
-| `Material::in_front` | [Meshes and materials](3d.md#meshes-and-materials) | Not bound yet: C and C++ materials are hidden by what is before them (the default) |
 | `Icon::parts` | [3D](3d.md#item-icons) | Not bound yet: C and C++ icons draw one mesh with its part materials |
 | `LightBakeScene::add_world`, `LightBakeScene::add_gltf`, `Graphics::keep_bake_sources`, `Unbaked` | [Baked lighting](3d.md#baked-lighting) | C and C++ components can't be listed by mesh: add each model with `ponko_light_bake_scene_add` (`light_bake_scene::add`), and leave out the ones that shouldn't bake |
 | `Graphics::set_texture_mip_limit`, `Graphics::texture_mip_limit`, `Graphics::video_memory`, `Graphics::gpu_memory` | [3D](3d.md#video-memory-on-small-gpus) | No call limits mip levels or asks the system for the card's memory; the performance report's JSON has the engine's own count (`"gpu_memory"`), and a game can ship smaller textures for small GPUs |
 | `BakeTexture` | [Baked lighting](3d.md#baked-lighting) | Not bound yet: give a textured model its texture's average color as its albedo |
-| `Material::texture_transform`, `Material::alpha_cutoff` | [Meshes and materials](3d.md#gltf-extensions-lights-and-cameras) | Not bound yet: a file's texture transforms and alpha cutoff (and their animation) work from C; `PonkoMaterialDescEx` will carry them |
 | `AnimationClip::with_property_tracks` | [Animated visibility and materials](3d.md#animated-visibility-and-materials) | Not bound yet: clips loaded from files play their visibility and material tracks from C, but C can't build or read them |
 | `bake_lighting_gpu` | [Baked lighting](3d.md#baked-lighting) | Not bound yet: `ponko_bake_lighting` bakes the same light on the CPU |
 | `LightBakeSettings::compress` | [Baked lighting](3d.md#baked-lighting) | Not bound yet: C and C++ bakes are compressed, the default |
@@ -796,6 +803,10 @@ binding arrives:
 | `SkeletonData::add_bone`, `SpineAtlas` | [2D skeletons](skeleton2d.md#from-c-and-c) | Skeletons come from files (Ponko's format or a Spine export and its atlas) through the assets; a memory source holds files kept in memory |
 | `Plugin::dependencies` | [Plugins for other crates](plugins.md#from-c-and-c) | C plugins (`ponko_game_plugin`) have no names or dependencies and are never duplicates |
 | `Ctx::project` | [The project file](project.md#code-has-the-last-word) | Not bound yet: a tool reads the same from the control endpoint's `capabilities` |
+| `Ctx::why_not_visible` | [I spawned it and I can't see it](troubleshooting.md#i-spawned-it-and-i-cant-see-it) | Not bound yet: type `why 1234` in the developer console of a C or C++ game, or ask the control endpoint |
+| `Ctx::order_move_2d` | [Pathfinding](pathfinding.md) | Not bound yet: 2D agents and their orders are Rust only; `ponko_ctx_order_move` sends a group in 3D |
+| `Game::on_screen_messages` | [Messages on the screen](screen-messages.md) | Not bound yet: they are on in debug builds; `PONKO_MESSAGES=0` or `1` sets it for one run |
+| `Game::report_slow_frames` | [When the game hangs for a moment](profiling.md#when-the-game-hangs-for-a-moment) | Not bound yet: debug builds say it, release builds don't |
 
 System phases, system ids, setup callbacks and plugins are not on this
 list. They have C and C++ calls, described in

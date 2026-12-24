@@ -326,6 +326,10 @@ pub enum PonkoUiEventKind {
     /// `ponko_ctx_ui_animate`, `ponko_ctx_ui_play`). Only
     /// `ponko_ctx_ui_next_event_ex` reports it.
     PONKO_UI_EVENT_ANIMATION_DONE,
+    /// A link in a rich text was clicked (`id` is the node; the link's index
+    /// is in `PonkoUiEventEx::index`, its target from `ponko_ctx_ui_link`).
+    /// Only `ponko_ctx_ui_next_event_ex` reports it.
+    PONKO_UI_EVENT_LINK_CLICKED,
 }
 
 /// A layout length. `kind` is a `PonkoUiLengthKind`.
@@ -1262,7 +1266,7 @@ pub(crate) fn existing(ui: &Ui, id: u64) -> Result<UiId, Failure> {
 
 /// Fails for a font the engine doesn't know (or that was freed), which
 /// would otherwise be laid out in the built-in font without a word.
-fn check_font(c: &mut ponko::prelude::Ctx, font: ponko::prelude::Font) -> Result<(), Failure> {
+pub(crate) fn check_font(c: &mut ponko::prelude::Ctx, font: ponko::prelude::Font) -> Result<(), Failure> {
     if c.gfx.is_live(font) {
         Ok(())
     } else {

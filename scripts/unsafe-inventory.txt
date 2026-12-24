@@ -319,6 +319,7 @@ crates/ponko_bench/src/sparse_set.rs | dense_sset_iter | crates/ponko_bench/src/
 # Called by the engine through a trait object or a drop, not by name.
 crates/ponko_ffi/src/asset_sources.rs | CSource::read | crates/ponko_ffi/tests/asset_sources.rs::a_callback_source_is_asked_first_and_freed_once | sanitizers
 crates/ponko_ffi/src/asset_sources.rs | CSource::contains | crates/ponko_ffi/tests/asset_sources.rs::a_contains_callback_locates_gltf_images_without_reading_them | sanitizers
+crates/ponko_ffi/src/scene_lighting.rs | write_list | examples/cpp/tests.cpp::model_lights_and_cameras | sanitizers
 crates/ponko_ffi/src/dimensions.rs | spawn_scene | examples/cpp/tests.cpp::levels_and_tilemaps | sanitizers
 crates/ponko_ffi/src/levels.rs | enter | examples/cpp/cookbook.cpp::rooms_are_as_they_were_left_also_in_a_save | sanitizers
 crates/ponko_ffi/src/states.rs | ExitCall::drop | crates/ponko_ffi/tests/states.rs::what_belongs_to_a_state_goes_with_it | sanitizers
