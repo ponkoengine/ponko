@@ -115,7 +115,7 @@ button, and work out the place from the mouse:
 ```rust
 # use ponko::prelude::*;
 /// The place on the map under a click, from 0 to 1 both ways.
-fn clicked_place(ctx: &Ctx, map: UiId) -> Option<Vec2> {
+fn clicked_place(ctx: &mut Ctx, map: UiId) -> Option<Vec2> {
     let rect = ctx.ui.clicked(map).then(|| ctx.ui.rect(map))??;
     Some((ctx.input.mouse_pos() - rect.min) / rect.size())
 }

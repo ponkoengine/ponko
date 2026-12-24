@@ -7,7 +7,7 @@ from above, draws and places things on it, reads tables, and lets time run
 faster. All parts of such a game are in the engine. This page says which ones
 belong together, in the order you need them, and where one can lose an hour.
 
-![Three towns in a valley, joined by roads and a bridge, with buses, a tool bar and a window](images/builder.jpg)
+![Three towns on an island, joined by roads and a bridge, with buses, a tool bar and a window](images/builder.jpg)
 
 The code comes from the example [`builder`](https://github.com/ponkoengine/ponko/blob/main/examples/builder.rs):
 three towns, roads drawn with the mouse, a bus line, a table, undo, saving and
