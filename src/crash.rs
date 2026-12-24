@@ -816,7 +816,7 @@ impl Shared {
         report.file = Some(name.clone());
         report.path = storage.dir().map(|dir| dir.join(&name));
         if let Err(e) = storage.write(&name, report.text().as_bytes()) {
-            eprintln!("ponko: could not save the crash report: {e}");
+            ponko_base::say!(Error, "could not save the crash report: {e}");
             report.file = None;
             report.path = None;
             return;
@@ -825,8 +825,8 @@ impl Shared {
             let _ = storage.delete(&old);
         }
         match &report.path {
-            Some(path) => eprintln!("ponko: crash report saved to {}", path.display()),
-            None => eprintln!("ponko: crash report saved as {name} in the browser's storage"),
+            Some(path) => ponko_base::say!(Info, "crash report saved to {}", path.display()),
+            None => ponko_base::say!(Info, "crash report saved as {name} in the browser's storage"),
         }
     }
 }
@@ -932,7 +932,7 @@ fn warn_not_saved() {
         #[cfg(target_arch = "wasm32")]
         web_sys::console::warn_1(&wasm_bindgen::JsValue::from_str(WHY));
         #[cfg(not(target_arch = "wasm32"))]
-        eprintln!("{WHY}");
+        ponko_base::messages::say_plain(ponko_base::messages::Level::Warn, None, WHY);
     });
 }
 

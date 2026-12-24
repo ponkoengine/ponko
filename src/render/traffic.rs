@@ -132,10 +132,7 @@ pub(crate) fn most_bytes(device: &wgpu::Device, usage: wgpu::BufferUsages) -> us
 /// Says `message` where a developer sees it on every platform: stderr,
 /// or the browser's console (stderr goes nowhere there).
 pub(crate) fn warn(message: &str) {
-    #[cfg(target_arch = "wasm32")]
-    web_sys::console::warn_1(&wasm_bindgen::JsValue::from_str(message));
-    #[cfg(not(target_arch = "wasm32"))]
-    eprintln!("{message}");
+    ponko_base::messages::say_plain(ponko_base::messages::Level::Warn, None, message);
 }
 
 /// Reports (see [`warn`]) that `what` needed `needed` bytes, more than the

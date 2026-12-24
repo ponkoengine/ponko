@@ -667,7 +667,7 @@ pub(crate) fn default_packs() -> &'static [PackSource] {
                 PackLimits::current(),
             ) {
                 Ok(pack) => packs.push(pack),
-                Err(e) => eprintln!("ponko: skipping asset pack: {e}"),
+                Err(e) => ponko_base::say!(Error, "skipping asset pack: {e}"),
             }
         }
         packs
@@ -711,7 +711,7 @@ pub(crate) fn discover(roots: &[PathBuf]) -> Vec<PackSource> {
         seen.push(canonical);
         match PackSource::open_as(&path, path.display().to_string(), PackLimits::current()) {
             Ok(pack) => packs.push(pack),
-            Err(e) => eprintln!("ponko: skipping asset pack: {e}"),
+            Err(e) => ponko_base::say!(Error, "skipping asset pack: {e}"),
         }
     }
     packs

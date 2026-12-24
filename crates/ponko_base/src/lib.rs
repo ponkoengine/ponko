@@ -20,6 +20,7 @@ pub mod hierarchy;
 #[doc(hidden)]
 pub mod log;
 pub mod math;
+pub mod messages;
 mod noise;
 #[doc(hidden)]
 pub mod notes;

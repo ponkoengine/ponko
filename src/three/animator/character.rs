@@ -317,12 +317,12 @@ impl Library {
             match Machine::new(text, &clips, &skeleton) {
                 Ok(machine) => {
                     for missing in &machine.missing {
-                        eprintln!("ponko: {file}: {missing}, which {} doesn't have", files[0]);
+                        ponko_base::say!(Warn in file, "{file}: {missing}, which {} doesn't have", files[0]);
                     }
                     Some(machine)
                 }
                 Err(e) => {
-                    eprintln!("ponko: {file}: {e}");
+                    ponko_base::say!(Error in file, "{file}: {e}");
                     None
                 }
             }
@@ -357,7 +357,7 @@ impl Library {
         if told.len() < MOST_TOLD && !told.iter().any(|t| t == name) {
             told.push(name.to_string());
             let file = self.graph.0.as_ref().unwrap_or(&self.files[0]);
-            eprintln!("ponko: {file}: {}", text());
+            ponko_base::say!(Warn in file, "{file}: {}", text());
         }
     }
 
@@ -1487,7 +1487,7 @@ impl Graphics {
                 Some(text)
             }
             Err(e) => {
-                eprintln!("ponko: {e}");
+                ponko_base::say!(Error in file, "{e}");
                 None
             }
         }
@@ -1611,7 +1611,7 @@ impl crate::ctx::Ctx {
                     }
                     Err(e) => {
                         a.failed = true;
-                        eprintln!("ponko: {e}");
+                        ponko_base::say!(Warn, "{e}");
                     }
                 }
             });
