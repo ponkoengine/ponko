@@ -6,6 +6,8 @@ pub mod color;
 pub mod error;
 pub mod math;
 pub mod random;
+#[doc(hidden)]
+pub mod suggest;
 
 /// What the examples in this crate's documentation name, as `ponko::prelude`
 /// has it.
