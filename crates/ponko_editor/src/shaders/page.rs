@@ -517,6 +517,14 @@ impl Page {
         if let Some(text) = elsewhere(text, kind) {
             body(ui, |ui| note(ui, icons::GLOBE, theme(ui).warn, text));
         }
+        if super::has_loop(text) {
+            body(ui, |ui| {
+                hint(
+                    ui,
+                    "Where a loop never ends, the editor cuts it off and draws pink. A game would hang there.",
+                );
+            });
+        }
         editor.workspace.fields = kept;
         self.code.go_to = go.or(self.code.go_to);
         if cancel {

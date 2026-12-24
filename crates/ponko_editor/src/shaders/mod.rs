@@ -147,6 +147,13 @@ fn usage(name: &str, kind: Option<ShaderKind>) -> String {
     }
 }
 
+/// Whether it does something again and again.
+fn has_loop(source: &str) -> bool {
+    let code = without_comments(source);
+    let mut words = code.split(|c: char| !c.is_alphanumeric() && c != '_');
+    words.any(|word| matches!(word, "loop" | "while" | "for"))
+}
+
 /// What some players won't see of it, if there is something.
 fn elsewhere(source: &str, kind: Option<ShaderKind>) -> Option<&'static str> {
     let code = without_comments(source);

@@ -7,7 +7,6 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 
 use eframe::egui::{self, Ui};
-use ponko::prelude::*;
 use ponko::render::{ShaderKind, ShaderValues};
 use serde_json::{Value, json};
 
@@ -65,6 +64,9 @@ pub fn blend(source: &str) -> &'static str {
         .any(|w| code.contains(w));
     if sees || code.contains(".alpha=") || code.contains(".alpha*=") {
         "transparent"
+    } else if code.contains("discard;") {
+        // Its shadow has the holes too then.
+        "cutout"
     } else {
         "opaque"
     }
@@ -102,7 +104,7 @@ pub struct Preview {
 
 enum ScreenOf {
     Solid(ponko::d3::ScreenEffect),
-    Flat(ponko::d2::ScreenEffect),
+    Flat,
     Sky,
 }
 
@@ -366,7 +368,7 @@ impl Preview {
                 entry.params = numbers(ctx.gfx.shader_values(effect));
                 entry.textures = images;
                 ctx.gfx.post2d.effects = vec![entry];
-                self.effect = Some(ScreenOf::Flat(entry));
+                self.effect = Some(ScreenOf::Flat);
             }
             ShaderKind::Sky => {
                 let sky = ctx.gfx.try_load_sky_shader(&path).map_err(why)?;
@@ -381,13 +383,6 @@ impl Preview {
     /// Whether something in it is still being loaded.
     pub fn is_busy(&self) -> bool {
         matches!(&self.table, Some(Ok(table)) if table.is_busy())
-    }
-}
-
-/// Forgets the files in memory.
-pub fn forget(editor: &Editor, name: &str) {
-    for ending in [".wgsl", ".json"] {
-        set(editor, &file(name, ending), None);
     }
 }
 
