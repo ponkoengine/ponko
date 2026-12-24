@@ -55,16 +55,16 @@ unsafe fn jump_scenario(wrong_tick: Option<u64>) -> *mut PonkoInputScenario {
         assert_eq!(ponko_input_scenario_at(s, 2, 0, 0, SPACE, 1.0), PONKO_OK);
         assert_eq!(ponko_input_scenario_at(s, 5, 0, 0, SPACE, 0.0), PONKO_OK);
         assert_eq!(
-            ponko_input_scenario_expect_action(s, 2, c"jump".as_ptr(), 1, 1, -1),
+            ponko_input_scenario_expect_action(s, 2, c"jump".as_ptr(), u32::MAX, 1, 1, -1),
             PONKO_OK
         );
         assert_eq!(
-            ponko_input_scenario_expect_action(s, 5, c"jump".as_ptr(), -1, 0, 1),
+            ponko_input_scenario_expect_action(s, 5, c"jump".as_ptr(), u32::MAX, -1, 0, 1),
             PONKO_OK
         );
         if let Some(tick) = wrong_tick {
             assert_eq!(
-                ponko_input_scenario_expect_action(s, tick, c"jump".as_ptr(), 1, -1, -1),
+                ponko_input_scenario_expect_action(s, tick, c"jump".as_ptr(), u32::MAX, 1, -1, -1),
                 PONKO_OK
             );
         }
@@ -205,7 +205,7 @@ fn bad_steps_leave_the_scenario_unchanged() {
             "unknown key"
         );
         assert_eq!(
-            ponko_input_scenario_expect_action(s, 1, c"jump".as_ptr(), 2, -1, -1),
+            ponko_input_scenario_expect_action(s, 1, c"jump".as_ptr(), u32::MAX, 2, -1, -1),
             PONKO_INVALID_ARGUMENT
         );
         assert_eq!(

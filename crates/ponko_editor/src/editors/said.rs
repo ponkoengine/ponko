@@ -7,8 +7,8 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Align, Align2, CollapsingHeader, CornerRadius, DragValue, Frame, Layout, Margin, Rect, RichText, ScrollArea,
-    Sense, Stroke, StrokeKind, Ui, Vec2,
+    self, Align, Align2, CollapsingHeader, CornerRadius, DragValue, Frame, Id, Layout, Margin, Rect, RichText,
+    ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2,
 };
 use serde_json::{Map, Value, json};
 
@@ -587,6 +587,20 @@ pub fn of_kind(ui: &mut Ui, editor: &mut Editor, kind: AssetKind, names: &[Strin
     }
 }
 
+/// Whether the images of the project are sharp where nothing is said of them.
+fn are_sharp(ui: &Ui, editor: &Editor) -> bool {
+    let Some(project) = &editor.project else { return false };
+    let id = Id::unique("images are sharp");
+    // Found in the project's code: not in every frame.
+    let known = ui.data(|d| d.get_temp::<(u64, bool)>(id));
+    if let Some((_, sharp)) = known.filter(|(revision, _)| *revision == project.revision) {
+        return sharp;
+    }
+    let sharp = crate::manifest::sharp_pixels(&project.root);
+    ui.data_mut(|d| d.insert_temp(id, (project.revision, sharp)));
+    sharp
+}
+
 fn image(ui: &mut Ui, rows: &mut Rows) {
     use In::Use;
     let pixels = |rows: &Rows| {
@@ -614,7 +628,8 @@ fn image(ui: &mut Ui, rows: &mut Rows) {
         &[(Use, path)],
         |rows, ui| {
             let options = [(json!("linear"), "Smooth"), (json!("nearest"), "Sharp")];
-            rows.words(ui, &options, 0, Use, path, "Look");
+            let usual = usize::from(are_sharp(ui, rows.editor));
+            rows.words(ui, &options, usual, Use, path, "Look");
         },
     );
     let path: &[&str] = &["scale"];

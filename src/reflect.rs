@@ -256,6 +256,24 @@ impl fmt::Display for ReflectError {
 
 impl std::error::Error for ReflectError {}
 
+impl From<ReflectError> for crate::error::Error {
+    fn from(e: ReflectError) -> Self {
+        use ReflectError as R;
+        let kind = match &e {
+            R::NameClash { .. } => crate::error::ErrorKind::Invalid,
+            R::UnknownComponent(_) | R::MissingComponent { .. } | R::UnknownResource(_) | R::MissingResource(_) => {
+                crate::error::ErrorKind::NotFound
+            }
+            R::NoSuchEntity(_) => crate::error::ErrorKind::BadHandle,
+            R::BadValue { .. } | R::NotSaveable { .. } | R::MadeInCode { .. } | R::Migration { .. } => {
+                crate::error::ErrorKind::Json
+            }
+            R::NewerSave { .. } => crate::error::ErrorKind::Unsupported,
+        };
+        Self::new(kind, e.to_string())
+    }
+}
+
 type GetFn = Arc<dyn Fn(&World, Entity) -> Option<Result<Value, String>> + Send + Sync>;
 type SetFn = Arc<dyn Fn(&mut World, Entity, Value) -> Result<(), String> + Send + Sync>;
 type SpawnFn = Arc<dyn Fn(&mut World, Value) -> Result<Entity, String> + Send + Sync>;
@@ -1641,6 +1659,7 @@ const FEATURE_COMPONENTS: [(&str, &[&str]); 4] = [
             "SpotLight3D",
             "TerrainFile",
             "Transform3D",
+            "Water",
         ],
     ),
 ];
@@ -2714,6 +2733,18 @@ fn field_of(pointer: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn errors_map_to_kinds() {
+        let e: crate::error::Error = ReflectError::UnknownComponent("Nope".into()).into();
+        assert_eq!(e.kind(), crate::error::ErrorKind::NotFound);
+        let e: crate::error::Error = ReflectError::BadValue {
+            component: "A".into(),
+            message: "x".into(),
+        }
+        .into();
+        assert_eq!(e.kind(), crate::error::ErrorKind::Json);
+    }
 
     #[test]
     fn only_a_field_that_is_an_entity_loses_its_outside_reference() {

@@ -1,12 +1,16 @@
 //! Menus and HUDs from files (Rust's `Ui::open`, `Ui::open_hud`,
 //! `Ui::add_file`, `Ui::close`, `Ui::set` and `Ui::find_in`), theme files and
-//! named styles (`Ui::load_theme`, `Ui::set_style`).
+//! named styles (`Ui::load_theme`, `Ui::set_style`), the sounds of menus
+//! (`Ui::set_sounds`), and lists that the game
+//! fills (`Ui::fill`, `Ui::action_row`).
 
 use std::ffi::c_char;
 
-use ponko::ui::UiVar;
+use ponko::ui::{UiSounds, UiVar};
 
+use crate::audio3d::{PonkoAudioBus, bus_from_c};
 use crate::ctx::{out, text};
+use crate::media::{PonkoSound, sound_from_c};
 use crate::types::{PonkoColor, PonkoTexture, texture_from_c};
 use crate::ui_retained::{existing, id_to_c, screen_mode, with_ui};
 use crate::{PonkoCtx, PonkoStatus, boundary, invalid};
@@ -353,6 +357,296 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_style(
             let node = existing(ui, node)?;
             ui.set_style(node, style);
             Ok(())
+        })
+    })
+}
+
+/// The sounds of every menu, for `ponko_ctx_ui_set_sounds` (Rust `UiSounds`).
+/// Start from `ponko_ui_sounds_default()`. A null pointer is no sound; one is
+/// read during the call only.
+/// ```
+/// assert!(ponko_ffi::ponko_ui_sounds_default().confirm.is_null());
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PonkoUiSounds {
+    /// The focus moved, or the mouse came over something that can be used.
+    pub focus: *const PonkoSound,
+    /// Something was pressed, chosen or dropped.
+    pub confirm: *const PonkoSound,
+    /// A slider moved, or a value changed with the arrows; without, `focus`.
+    pub change: *const PonkoSound,
+    /// A screen, a window or a pop-up was closed; without, `confirm`.
+    pub back: *const PonkoSound,
+    /// Something that is disabled was pressed.
+    pub refused: *const PonkoSound,
+    /// The bus they play on.
+    pub bus: PonkoAudioBus,
+    /// 1 is as recorded.
+    pub volume: f32,
+    /// How far each one's pitch is off, up or down.
+    pub pitch: f32,
+    /// The least seconds between two of them.
+    pub gap: f32,
+}
+
+/// No sounds, on the bus of sound effects.
+/// ```
+/// assert_eq!(ponko_ffi::ponko_ui_sounds_default().volume, 1.0);
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_ui_sounds_default() -> PonkoUiSounds {
+    let none = std::ptr::null();
+    let s = UiSounds::default();
+    PonkoUiSounds {
+        focus: none,
+        confirm: none,
+        change: none,
+        back: none,
+        refused: none,
+        bus: PonkoAudioBus::default(),
+        volume: s.volume,
+        pitch: s.pitch,
+        gap: s.gap,
+    }
+}
+
+/// Gives every widget its sounds. The engine plays them for what the player
+/// does, with any device; what code does makes none (Rust `Ui::set_sounds`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_sounds(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, &ponko_ffi::ponko_ui_sounds_default()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `sounds` readable, and what it points to.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_sounds(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    sounds: *const PonkoUiSounds,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let s = sounds.as_ref().ok_or_else(|| invalid("sounds is null"))?;
+        let sound = |s: *const PonkoSound| s.as_ref().map(|s| sound_from_c(*s));
+        let sounds = UiSounds {
+            focus: sound(s.focus),
+            confirm: sound(s.confirm),
+            change: sound(s.change),
+            back: sound(s.back),
+            refused: sound(s.refused),
+            bus: bus_from_c(s.bus),
+            volume: s.volume,
+            pitch: s.pitch,
+            gap: s.gap,
+        };
+        with_ui(ctx, target, |ui| {
+            ui.set_sounds(sounds);
+            Ok(())
+        })
+    })
+}
+
+/// Gives a widget a sound of its own for when it is used; null takes it back,
+/// and `ponko_ctx_ui_set_silent` too (Rust `Ui::set_sound`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_sound(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, std::ptr::null()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `sound` null or readable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_sound(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    node: u64,
+    sound: *const PonkoSound,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let sound = sound.as_ref().map(|s| sound_from_c(*s));
+        with_ui(ctx, target, |ui| {
+            let node = existing(ui, node)?;
+            ui.set_sound(node, sound);
+            Ok(())
+        })
+    })
+}
+
+/// Whether a widget, and what is in it, makes no sound (Rust
+/// `Ui::set_silent`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_silent(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, true) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_silent(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    node: u64,
+    silent: bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        with_ui(ctx, target, |ui| {
+            let node = existing(ui, node)?;
+            ui.set_silent(node, silent);
+            Ok(())
+        })
+    })
+}
+
+/// What a `PonkoUiCell` holds. Passed as a `uint32_t`: another value fails
+/// with `PONKO_INVALID_ARGUMENT`. More kinds may be added.
+/// ```
+/// assert_eq!(ponko_ffi::PonkoUiCellKind::PONKO_UI_CELL_TEXT as u32, 1);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(non_camel_case_types)]
+pub enum PonkoUiCellKind {
+    /// Nothing: the row doesn't say this value.
+    PONKO_UI_CELL_NONE,
+    /// `text`.
+    PONKO_UI_CELL_TEXT,
+    /// `whole`.
+    PONKO_UI_CELL_WHOLE,
+    /// `number`.
+    PONKO_UI_CELL_NUMBER,
+    /// Yes or no: `whole` is not 0.
+    PONKO_UI_CELL_FLAG,
+    /// `color`.
+    PONKO_UI_CELL_COLOR,
+    /// `texture`.
+    PONKO_UI_CELL_TEXTURE,
+}
+
+/// One value of one row of `ponko_ctx_ui_fill`: the field that `kind` says.
+/// ```
+/// assert_eq!(std::mem::offset_of!(ponko_ffi::PonkoUiCell, text), 8);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PonkoUiCell {
+    /// A `PonkoUiCellKind`.
+    pub kind: u32,
+    /// NUL-terminated; read during the call only.
+    pub text: *const c_char,
+    /// A whole number, or yes or no.
+    pub whole: i64,
+    /// A number.
+    pub number: f64,
+    /// A colour.
+    pub color: PonkoColor,
+    /// A picture.
+    pub texture: PonkoTexture,
+}
+
+/// Fills list `name` of a screen from a file, whose `row` names the file that
+/// draws one row. `columns` are the names of that file's values, and `cells`
+/// has one cell for each of them, row after row. `keys` may be null, or have
+/// one id for each row: the focus then stays on its item when the order
+/// changes. Call it when the items change; with the same ones nothing happens
+/// (Rust `Ui::fill`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_fill(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, c"goods".as_ptr(), std::ptr::null(), 0, std::ptr::null(), std::ptr::null(), 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `name` and every text NUL-terminated; `columns` has
+/// `column_count` names, `cells` `column_count * row_count` cells, and `keys`
+/// is null or has `row_count` ids.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn ponko_ctx_ui_fill(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    screen: u64,
+    name: *const c_char,
+    columns: *const *const c_char,
+    column_count: usize,
+    cells: *const PonkoUiCell,
+    keys: *const u64,
+    row_count: usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let name = text(name)?;
+        let count = column_count
+            .checked_mul(row_count)
+            .ok_or_else(|| invalid("too many cells"))?;
+        if (columns.is_null() && column_count > 0) || (cells.is_null() && count > 0) {
+            return Err(invalid("columns and cells must not be null"));
+        }
+        let mut names = Vec::with_capacity(column_count);
+        for i in 0..column_count {
+            names.push(text(*columns.add(i))?);
+        }
+        // Read first: a cell that is wrong changes nothing.
+        let mut values = Vec::with_capacity(count);
+        for i in 0..count {
+            values.push(cell(&*cells.add(i))?);
+        }
+        with_ui(ctx, target, |ui| {
+            let Ok(screen) = existing(ui, screen) else {
+                return Ok(());
+            };
+            ui.fill(screen, name, 0..row_count, |i, row| {
+                if !keys.is_null() {
+                    row.key(*keys.add(i));
+                }
+                for (name, value) in names.iter().zip(&values[i * column_count..]) {
+                    if let Some(value) = value {
+                        row.set(name, value.clone());
+                    }
+                }
+            });
+            Ok(())
+        })
+    })
+}
+
+/// The value of a cell; `None` for an empty one.
+///
+/// # Safety
+/// A text is NUL-terminated and outlives `'a`.
+unsafe fn cell<'a>(c: &PonkoUiCell) -> Result<Option<UiVar<'a>>, crate::Failure> {
+    use PonkoUiCellKind::*;
+    Ok(Some(match c.kind {
+        k if k == PONKO_UI_CELL_NONE as u32 => return Ok(None),
+        // SAFETY: forwarded caller contract.
+        k if k == PONKO_UI_CELL_TEXT as u32 => unsafe { text(c.text)? }.into(),
+        k if k == PONKO_UI_CELL_WHOLE as u32 => c.whole.into(),
+        k if k == PONKO_UI_CELL_NUMBER as u32 => c.number.into(),
+        k if k == PONKO_UI_CELL_FLAG as u32 => (c.whole != 0).into(),
+        k if k == PONKO_UI_CELL_COLOR as u32 => {
+            ponko::prelude::Color::rgba(c.color.r, c.color.g, c.color.b, c.color.a).into()
+        }
+        k if k == PONKO_UI_CELL_TEXTURE as u32 => texture_from_c(c.texture).into(),
+        _ => return Err(invalid("unknown PonkoUiCellKind")),
+    }))
+}
+
+/// In which row of a list the player used something with the action `name`,
+/// such as `goods/buy`, since this system last ran: writes its place to
+/// `out_row`, or -1 (Rust `Ui::action_row`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_action_row(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, c"goods/buy".as_ptr(), &mut 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `name` NUL-terminated; `out_row` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_action_row(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    screen: u64,
+    name: *const c_char,
+    out_row: *mut i64,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let name = text(name)?;
+        with_ui(ctx, target, |ui| {
+            let row = existing(ui, screen).ok().and_then(|screen| ui.action_row(screen, name));
+            out(out_row, row.map_or(-1, |row| row as i64))
         })
     })
 }

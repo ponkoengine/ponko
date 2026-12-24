@@ -134,6 +134,19 @@ impl Font {
                 }
             }
         }
+        // Symbols, or a font cut down to a few letters.
+        if self.rows.iter().all(Row::is_blank) {
+            let mut has: Vec<char> = font.chars().keys().copied().collect();
+            has.retain(|c| !c.is_whitespace() && !c.is_control());
+            has.sort_unstable();
+            self.rows.push(Row {
+                title: "What it has".into(),
+                code: String::new(),
+                text: has.iter().take(40).collect(),
+                rtl: false,
+                missing: Vec::new(),
+            });
+        }
     }
 }
 
@@ -162,6 +175,14 @@ impl Row {
     }
 }
 
+impl Row {
+    /// Whether nothing of its sample can be written.
+    fn is_blank(&self) -> bool {
+        let mut sample = letters(&self.text).filter(|c| *c != '·').peekable();
+        sample.peek().is_some() && sample.all(|c| self.missing.contains(&c))
+    }
+}
+
 impl AssetEditor for Font {
     fn ui(&mut self, ui: &mut Ui, editor: &mut Editor) {
         let t = theme(ui);
@@ -184,7 +205,7 @@ impl AssetEditor for Font {
             ui.add(size.max_decimals(0).suffix(" px"))
                 .on_hover_text("How large it is written");
             ui.label(
-                RichText::new(format!("{count} signs"))
+                RichText::new(format!("{count} characters"))
                     .size(size::SMALL)
                     .color(t.text_dim),
             );
@@ -289,9 +310,7 @@ fn caption(ui: &Ui, row: &Row, rect: Rect) {
         (more, true) => format!("{more} letters"),
         (more, false) => format!("  and {more} more"),
     };
-    let mut sample = letters(&row.text).filter(|c| *c != '·').peekable();
-    let none = sample.peek().is_some() && sample.all(|c| row.missing.contains(&c));
-    let text = if none {
+    let text = if row.is_blank() {
         format!("{}  It has none of its letters", icons::WARNING)
     } else {
         format!("{}  lacks  {}{more}", icons::WARNING, list.join(" "))

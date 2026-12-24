@@ -281,9 +281,12 @@ struct Said {
     says: Value,
 }
 
+/// Reads a settings file, if there is one of that name.
+type Open<'a> = dyn FnMut(&str) -> Result<Option<Rc<Folder>>, Error> + 'a;
+
 /// The entries about asset `name`, what counts most last, given what `open`
 /// finds in each settings file.
-fn entries(name: &str, open: &mut dyn FnMut(&str) -> Result<Option<Rc<Folder>>, Error>) -> Result<Vec<Said>, Error> {
+fn entries(name: &str, open: &mut Open) -> Result<Vec<Said>, Error> {
     // What is said of a model is said of each object in it.
     let name = crate::assets::parts::file(name);
     let mut rules = Vec::new();

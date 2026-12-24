@@ -253,7 +253,7 @@ impl LoadedMaterial {
 /// come back 0×0, with their source). Every image is decoded to RGBA8;
 /// [`load_for`] keeps the ones a GPU samples as they are, and does what is
 /// said of the model.
-#[cfg_attr(not(any(test, feature = "editor")), allow(dead_code))]
+#[cfg(test)]
 pub(crate) fn load(
     name: &str,
     bytes: &[u8],

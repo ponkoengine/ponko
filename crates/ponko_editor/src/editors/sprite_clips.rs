@@ -285,7 +285,7 @@ impl Clips {
             }
             let once = clip["once"].as_bool().unwrap_or(false);
             if let Some(once) = said::once(ui, once) {
-                let value = once.then(|| json!(true));
+                let value = once.then_some(json!(true));
                 set(editor, name, &[(&["sheet", "clips", title, "once"], value)], "Looping");
             }
             let add = ui.add_enabled_ui(!picked.is_empty(), |ui| {

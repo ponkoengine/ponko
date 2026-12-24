@@ -198,20 +198,24 @@ impl Input {
         self.refresh_actions();
         // The actions bound to one of them: their press is gone as well.
         let (now_keys, now_mice, pads) = (&self.keys, &self.mouse, &self.pads);
-        self.actions.taken(|binding| match *binding {
-            ButtonBinding::Key(k) => keys.pressed[k as usize] && !now_keys.edges.tick.pressed[k as usize],
-            ButtonBinding::Mouse(b) => {
-                let i = b as usize;
-                (mice.pressed[i] && !now_mice.edges.tick.pressed[i])
-                    || (mice.released[i] && !now_mice.edges.tick.released[i])
-            }
-            ButtonBinding::Gamepad { button, .. } => pads.iter().any(|p| {
-                let (i, edges) = (button as usize, &p.buttons.edges);
-                edges.frame.pressed[i] && !edges.tick.pressed[i]
-            }),
-            ButtonBinding::Gesture(_) => fingers,
-            _ => false,
-        });
+        self.actions
+            .taken(&self.controllers.players, |binding, device| match *binding {
+                ButtonBinding::Key(k) => keys.pressed[k as usize] && !now_keys.edges.tick.pressed[k as usize],
+                ButtonBinding::Mouse(b) => {
+                    let i = b as usize;
+                    (mice.pressed[i] && !now_mice.edges.tick.pressed[i])
+                        || (mice.released[i] && !now_mice.edges.tick.released[i])
+                }
+                ButtonBinding::Gamepad { button, .. } => pads.iter().enumerate().any(|(slot, p)| {
+                    if device.is_some_and(|d| d.gamepad().is_none_or(|own| own.slot() != slot)) {
+                        return false;
+                    }
+                    let (i, edges) = (button as usize, &p.buttons.edges);
+                    edges.frame.pressed[i] && !edges.tick.pressed[i]
+                }),
+                ButtonBinding::Gesture(_) => fingers,
+                _ => false,
+            });
     }
 
     /// The frame's input is cleared: the next frame's UI pass takes it anew.

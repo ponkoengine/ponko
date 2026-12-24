@@ -64,7 +64,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [mesh_levels](mesh_levels.rs) | 4,900 detailed rocks with levels of detail simplified from their mesh | `mesh-simplify` |
 | [scene_viewer](scene_viewer.rs) | Looks around a saved 3D scene, such as one the Unity importer writes | `3d` |
 | [strategy](strategy.rs) | A strategy game's camera over a hilly map with 200 units, by mouse, trackpad and touch | `3d` |
-| [split_screen](split_screen.rs) | Two players, two cameras and a minimap | `3d` |
+| [split_screen](split_screen.rs) | Up to four players on one keyboard and controllers, a camera each and a minimap | `3d` |
 | [hdr_display](hdr_display.rs) | Compare a 3D highlight and paper-white UI while switching between SDR and HDR | `3d` |
 | [light_shafts](light_shafts.rs) | Low sun through a forest in mist, behind three glass panes: the scene the light shafts' cost is measured on | `3d` |
 | [dlss_probe](dlss_probe.rs) | Asks whether NVIDIA DLSS Super Resolution can run on this machine (experimental; Windows with Direct3D 12 only, prints the answer and quits) | `dlss` |
@@ -90,7 +90,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [ui_data](ui_data.rs) | The retained UI's data widgets: a sortable table of 100 000 rows, a line chart, a bar chart and a sparkline | – |
 | [menus](menus.rs) | A small game whose title menu, pause menu, options page and HUD are files: change `assets/menus/*.json` while it runs | – |
 | [ui_menu](ui_menu.rs) | A settings menu a screen reader can read (add `accessibility` for the screen reader) | – |
-| [ui_shop](ui_shop.rs) | A shop: item grid, scrolling, input and a confirmation dialog | – |
+| [ui_shop](ui_shop.rs) | A shop made of files: a grid of cards that the game fills, and a dialog that asks first | – |
 | [ui_panel](ui_panel.rs) | Retained UI on a screen in the 3D world | `3d` |
 
 ## Audio and video
@@ -138,7 +138,7 @@ Write your own protocol (an ordinary game takes [replication](../book/src/replic
 
 | Example | What it shows | Features |
 |---|---|---|
-| [editor](editor.rs) | A playground for the inspector and the editor (`ponko editor --old --example editor` opens the editor app) | – |
+| [inspector](inspector.rs) | A playground for the inspector: look into a running game, pause it, change values | – |
 | [hotpatch](hotpatch.rs) | Changing a system while the game runs, with `dx serve --hot-patch` and the `hotpatch` feature | – |
 | [validation_bundle](validation_bundle/) | Writes a validation bundle: a build, a scenario, what was observed and file hashes | – |
 
@@ -164,7 +164,7 @@ build and drive; each file's first comment says how to build it.
 | [web_spectrum](web_spectrum.rs) | The sea's wave spectrum in the browser, as a benchmark | `3d` |
 | [web_threads](web_threads.rs) / [web_threads_warning](web_threads_warning.rs) | Web builds with threads, and their warning self-test | – |
 | [web_video](web_video.rs) | Video in the browser | `video` |
-| [web_editor_save](web_editor_save.rs) / [web_editor_unloaded](web_editor_unloaded.rs) | Saving from the editor in a browser, and its panel of scenes that didn't load | `editor` / `editor`, `3d` |
+
 
 ## C and C++
 

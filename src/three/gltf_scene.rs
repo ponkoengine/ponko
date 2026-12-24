@@ -27,10 +27,6 @@ use crate::hot_reload::Asset;
 use crate::reflect::{JsonMap, NotSaved, WorldReflect};
 
 mod overrides;
-#[cfg(all(test, feature = "editor"))]
-pub(crate) use overrides::cube_gltf;
-#[cfg(feature = "editor")]
-pub(crate) use overrides::{GltfEntities, GltfOverride, GltfOverrideKind, WaitingLink};
 
 /// How [`GltfRoot::spawn`] spawns a file.
 ///

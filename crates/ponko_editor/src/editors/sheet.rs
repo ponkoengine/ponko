@@ -145,7 +145,7 @@ pub fn guess(name: &str, image: &RgbaImage) -> Option<Cut> {
         return Some(cut);
     }
     let square = size[0].min(size[1]);
-    if square >= 8 && size[0].max(size[1]) % square == 0 && size[0] != size[1] {
+    if square >= 8 && size[0].max(size[1]).is_multiple_of(square) && size[0] != size[1] {
         return Some(plain([square; 2]));
     }
     // A sheet of tiles without a gap.

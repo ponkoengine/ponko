@@ -174,27 +174,23 @@ fn a_wall_between_two_bodies_blocks_the_view_and_removing_it_clears_it() {
 
 // ANCHOR: click_body
 #[derive(Component)]
+struct Unit;
+#[derive(Component)]
 struct Selected;
 
-/// Click a body to select it (the topmost one if several overlap).
+/// Click a unit to select it, the one on top if several overlap; it was
+/// spawned with `Unit` and `Clickable`. A click on empty ground selects none.
 fn click_to_select(ctx: &mut Ctx) {
-    if !ctx.input.mouse_pressed(MouseButton::Left) || ctx.ui.wants_pointer() {
+    let clicked = ctx.pointer.clicked::<Unit>();
+    let ground = ctx.input.mouse_pressed(MouseButton::Left) && ctx.pointer.hovered().is_none();
+    if clicked.is_empty() && (!ground || ctx.ui.wants_pointer()) {
         return;
     }
-    let mut under = Vec::new();
-    ctx.physics
-        .overlap_point(ctx.mouse_world(), QueryFilter::default(), &mut under);
-    let old: Vec<Entity> = ctx
-        .world
-        .query::<(Entity, &Selected)>()
-        .iter()
-        .map(|(e, _)| e)
-        .collect();
-    for e in old {
+    for (e, _) in ctx.world.query::<(Entity, &Selected)>().iter() {
         ctx.commands.remove::<Selected>(e);
     }
-    if let Some(&clicked) = under.first() {
-        ctx.commands.insert(clicked, Selected);
+    for unit in clicked {
+        ctx.commands.insert(unit, Selected);
     }
 }
 // ANCHOR_END: click_body
@@ -203,6 +199,7 @@ fn click_to_select(ctx: &mut Ctx) {
 fn clicking_a_body_selects_it_and_clicking_the_ground_deselects() {
     let run = |click_at: Vec2| {
         let mut world = Game::new("select", 640, 480)
+            .headless_frames(true)
             .physics(Vec2::ZERO)
             .setup(move |ctx| {
                 ctx.input.feed(InputEvent::MouseMove(click_at)); // the camera is at the origin: pixels are world units
@@ -210,11 +207,15 @@ fn clicking_a_body_selects_it_and_clicking_the_ground_deselects() {
                     Transform::at(vec2(100.0, 100.0)),
                     RigidBody::fixed(),
                     Collider::circle(20.0),
+                    Unit,
+                    Clickable::size(vec2(40.0, 40.0)), // nothing is drawn here
                 ));
                 ctx.world.spawn((
                     Transform::at(vec2(300.0, 100.0)),
                     RigidBody::fixed(),
                     Collider::circle(20.0),
+                    Unit,
+                    Clickable::size(vec2(40.0, 40.0)), // nothing is drawn here
                 ));
                 let first = ctx.world.query::<Entity>().iter().next().unwrap();
                 ctx.world.insert(first, Selected); // already selected: a click elsewhere clears it

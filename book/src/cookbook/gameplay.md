@@ -234,7 +234,7 @@ The recipe is in 2D; with a `d3::Transform` the same components work in 3D.
 - **How far.** 2 units in 3D and 48 pixels in 2D, from one position to the other, or `within(distance)`.
 - **The prompt** is a node of `ctx.ui` in the [theme](../ui-widgets.md), and hides while a menu has the keyboard. Its text can be a key of the [string tables](../localization.md), and `height(1.5)` sets how high it stands. For one of your own say `Uses::on("interact").without_prompt()` and draw it over `uses.target()`.
 - **Nothing to do.** `usable.enabled = false` for a chest that is locked for now. A thing that goes away or is switched off while its button is held isn't used.
-- **Two players on one screen** have a `Uses` each: `Uses::on("interact.p2").player(1)` shows the second player's button, in `views[0]`.
+- **Two players on one screen** have a `Uses` each: `Uses::on("interact").player(1)` is used with the second player's own device and shows their button, in `views[0]`.
 - **Online** the server decides. Give the characters a `Uses` there and set `uses.down` every tick from the player's input. On the player's own machine a `Uses` on the character shows the prompt; `Used` isn't sent for a copy of a server entity.
 
 ## A puff of smoke when something dies

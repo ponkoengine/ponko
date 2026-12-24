@@ -1288,6 +1288,19 @@ inline text_params text_defaults() {
     detail::check(ponko_text_params_defaults(&p));
     return p;
 }
+/// `p` with a line in `c` around the letters, reaching `width` pixels out from them.
+inline text_params outlined(text_params p, color c, float width) {
+    p.edges.outline_color = c;
+    p.edges.outline_width = width;
+    return p;
+}
+/// `p` with a shadow behind the letters, `offset` right and down of them; its edge fades out over `blur` pixels.
+inline text_params shadowed(text_params p, vec2 offset, color c, float blur = 0) {
+    p.edges.shadow_offset = offset;
+    p.edges.shadow_color = c;
+    p.edges.shadow_blur = blur;
+    return p;
+}
 /// Full volume, normal speed, once.
 inline sound_params sound_defaults() { return ponko_sound_params_default(); }
 /// No low-pass, no reverb.
@@ -5112,6 +5125,14 @@ public:
     paint& radius(float top_left, float top_right, float bottom_right, float bottom_left) {
         c_.radius[0] = top_left; c_.radius[1] = top_right; c_.radius[2] = bottom_right; c_.radius[3] = bottom_left; return *this;
     }
+    /// A line in `c` around the letters, reaching `width` units out from them.
+    paint& text_outline(ponko::color c, float width) { c_.edges.outline_color = c; c_.edges.outline_width = width; return *this; }
+    /// A shadow behind the letters, `offset` right and down of them; its edge fades out over `blur`.
+    paint& text_shadow(vec2 offset, ponko::color c, float blur = 0) {
+        c_.edges.shadow_offset = offset; c_.edges.shadow_color = c; c_.edges.shadow_blur = blur; return *this;
+    }
+    /// Whether text straight on the game's picture gets a thin soft edge that keeps it readable (the default).
+    paint& text_halo(bool on) { c_.edges.halo = on; return *this; }
     /// Focus ring, a slider's fill and a toggle's tick.
     paint& accent(ponko::color c) { c_.accent = c; return *this; }
     /// Text and image tint.
@@ -5300,6 +5321,61 @@ enum class role : std::uint32_t {
 /// What `tree::access_action` asks the UI to do.
 enum class access_action_kind : std::uint32_t { focus = 0, activate = 1, set_value = 2, increment = 3, decrement = 4, set_text = 5 };
 class access;
+
+/// The sounds of every menu, for tree::set_sounds (Rust `UiSounds`). One that is left out is silent.
+struct sounds {
+    /// The focus moved, or the mouse came over something that can be used.
+    std::optional<PonkoSound> focus{};
+    /// Something was pressed, chosen or dropped.
+    std::optional<PonkoSound> confirm{};
+    /// A slider moved, or a value changed with the arrows; without, `focus`.
+    std::optional<PonkoSound> change{};
+    /// A screen, a window or a pop-up was closed; without, `confirm`.
+    std::optional<PonkoSound> back{};
+    /// Something that is disabled was pressed.
+    std::optional<PonkoSound> refused{};
+    /// The bus they play on; the one of sound effects if none is said.
+    PonkoAudioBus bus{};
+    /// 1 is as recorded.
+    float volume = 1.0f;
+    /// How far each one's pitch is off, up or down.
+    float pitch = 0.04f;
+    /// The least seconds between two of them.
+    float gap = 0.06f;
+};
+
+/// One row of a list while tree::fill fills it: gives the row's file its values.
+class list_row {
+public:
+    /// Gives the row's file a value, as tree::set does a screen's: a text, a number, yes or no, a colour or a picture.
+    template <typename T>
+    list_row& set(const std::string& name, const T& value) {
+        PonkoUiCell c{};
+        std::size_t text = 0;
+        if constexpr (std::is_same_v<T, bool>) { c.kind = PONKO_UI_CELL_FLAG; c.whole = value; }
+        else if constexpr (std::is_integral_v<T>) { c.kind = PONKO_UI_CELL_WHOLE; c.whole = static_cast<std::int64_t>(value); }
+        else if constexpr (std::is_same_v<T, float>) { c.kind = PONKO_UI_CELL_NUMBER; c.number = std::round(static_cast<double>(value) * 1e6) / 1e6; }
+        else if constexpr (std::is_floating_point_v<T>) { c.kind = PONKO_UI_CELL_NUMBER; c.number = static_cast<double>(value); }
+        else if constexpr (std::is_convertible_v<T, PonkoColor>) { c.kind = PONKO_UI_CELL_COLOR; c.color = value; }
+        else if constexpr (std::is_convertible_v<T, PonkoTexture>) { c.kind = PONKO_UI_CELL_TEXTURE; c.texture = value; }
+        else { c.kind = PONKO_UI_CELL_TEXT; text = texts_.size(); texts_.emplace_back(value); }
+        auto column = static_cast<std::size_t>(std::find(columns_.begin(), columns_.end(), name) - columns_.begin());
+        if (column == columns_.size()) columns_.push_back(name);
+        cells_.push_back({count_ - 1, column, c, text});
+        return *this;
+    }
+    /// Says which item this is, by an id that no other row has: the focus stays on it when the order changes.
+    list_row& key(std::uint64_t id) { keys_.push_back(id); return *this; }
+
+private:
+    friend class tree;
+    struct value { std::size_t row, column; PonkoUiCell cell; std::size_t text; };
+    void next() { ++count_; }
+    std::vector<std::string> columns_, texts_;
+    std::vector<value> cells_;
+    std::vector<std::uint64_t> keys_;
+    std::size_t count_ = 0;
+};
 
 /// The UI of a context (Rust `ctx.ui`); get it with ctx::ui_retained() or ctx::panel_ui(entity). A
 /// cheap handle: copy it freely while the system runs, but don't keep it past the system call. Calls throw
@@ -5664,6 +5740,11 @@ public:
     void set_screen_transition(id root, const ui::screen_transition& enter, const ui::screen_transition& exit) {
         detail::check(ponko_ctx_ui_set_screen_transition(raw_, target_, root, &enter, &exit));
     }
+    /// Opens screen `root` for one player (from 0) of a shared screen: while it is on top only their device
+    /// moves the focus (Rust `Ui::set_screen_player`). std::nullopt makes it everybody's again.
+    void set_screen_player(id root, std::optional<std::uint32_t> player) {
+        detail::check(ponko_ctx_ui_set_screen_player(raw_, target_, root, player.value_or(UINT32_MAX)));
+    }
     /// The transitions screen `root` comes on and goes off with.
     std::pair<ui::screen_transition, ui::screen_transition> screen_transition(id root) const {
         ui::screen_transition enter{}, exit{};
@@ -5709,10 +5790,42 @@ public:
         else if constexpr (std::is_convertible_v<T, PonkoTexture>) detail::check(ponko_ctx_ui_set_value_texture(raw_, target_, screen, name, value));
         else detail::check(ponko_ctx_ui_set_value_text(raw_, target_, screen, name, std::string(value).c_str()));
     }
+    /// Fills list `name` of a screen from a file: a row for each of `items`, drawn by the file that the list's `row`
+    /// names. `row` is called for every item and gives that file its values: `[](const item& i, ui::list_row& r) { r.set("title", i.title); }`.
+    /// Call it when the items change; with the same ones nothing happens.
+    template <typename Items, typename F>
+    void fill(id screen, const std::string& name, const Items& items, F&& row) {
+        list_row r;
+        for (const auto& item : items) { r.next(); row(item, r); }
+        std::vector<const char*> names;
+        for (const auto& column : r.columns_) names.push_back(column.c_str());
+        std::vector<PonkoUiCell> cells(names.size() * r.count_);
+        for (auto [at_row, column, value, text] : r.cells_) {
+            if (value.kind == PONKO_UI_CELL_TEXT) value.text = r.texts_[text].c_str();
+            cells[at_row * names.size() + column] = value;
+        }
+        detail::check(ponko_ctx_ui_fill(raw_, target_, screen, name.c_str(), names.data(), names.size(), cells.data(),
+                                        r.keys_.size() == r.count_ ? r.keys_.data() : nullptr, r.count_));
+    }
+    /// In which row of a list the player used something since this system last ran: `if (auto i = ui.action_row(shop, "goods/buy")) buy(stock[*i]);`.
+    std::optional<std::size_t> action_row(id screen, const std::string& name) const {
+        std::int64_t row = -1; detail::check(ponko_ctx_ui_action_row(raw_, target_, screen, name.c_str(), &row));
+        return row < 0 ? std::nullopt : std::optional<std::size_t>(static_cast<std::size_t>(row));
+    }
     /// Gives this UI the theme of a file: its colours, its font and its named styles. A saved file changes the open screens.
     void load_theme(const std::string& path) { detail::check(ponko_ctx_ui_load_theme(raw_, target_, path.c_str())); }
     /// Gives a node the look of a named style of the theme, or of `primary` or `title`; an empty name takes it back.
     void set_style(id node, const std::string& style) { detail::check(ponko_ctx_ui_set_style(raw_, target_, node, style.c_str())); }
+    /// Gives every widget its sounds: `tree.set_sounds({.focus = tick, .confirm = click});`. The engine plays them for what the player does, not for what code does.
+    void set_sounds(const ui::sounds& s) {
+        const auto one = [](const std::optional<PonkoSound>& s) { return s ? &*s : nullptr; };
+        const PonkoUiSounds c{one(s.focus), one(s.confirm), one(s.change), one(s.back), one(s.refused), s.bus, s.volume, s.pitch, s.gap};
+        detail::check(ponko_ctx_ui_set_sounds(raw_, target_, &c));
+    }
+    /// Gives a widget a sound of its own for when it is used; without one, that of all again.
+    void set_sound(id node, const std::optional<PonkoSound>& sound) { detail::check(ponko_ctx_ui_set_sound(raw_, target_, node, sound ? &*sound : nullptr)); }
+    /// Whether a widget, and what is in it, makes no sound.
+    void set_silent(id node, bool silent = true) { detail::check(ponko_ctx_ui_set_silent(raw_, target_, node, silent)); }
     /// Shows the tree under `root` as the top screen, in `mode` (`screen_mode::modal` blocks the pointer outside it too).
     void push_screen(id root, screen_mode mode = screen_mode::modeless) {
         detail::check(ponko_ctx_ui_push_screen_with_mode(raw_, target_, root, static_cast<std::uint32_t>(mode)));
@@ -6782,6 +6895,10 @@ struct input_device {
     std::uint32_t slot = 0;
     /// The keyboard and mouse.
     static input_device keyboard_mouse() noexcept { return {PONKO_DEVICE_KEYBOARD_MOUSE, 0}; }
+    /// Half of the keyboard, for two players on one: W, A, S, D, Q, E, F, space and the left Shift.
+    static input_device keyboard_left() noexcept { return {PONKO_DEVICE_KEYBOARD_HALF, 0}; }
+    /// The other half: the arrows, Enter, the right Shift and the right Control.
+    static input_device keyboard_right() noexcept { return {PONKO_DEVICE_KEYBOARD_HALF, 1}; }
     /// Gamepad `p`.
     static input_device of(gamepad p) noexcept { return {PONKO_DEVICE_GAMEPAD, p.slot}; }
     /// Whether it is a gamepad (then `gamepad_of()` is it).
@@ -7003,6 +7120,7 @@ class scenario_check {
     friend class input_scenario;
     enum class kind { action, resource, count, ui } kind_;
     std::string name_, pointer_, equals_;
+    std::uint32_t player_ = UINT32_MAX;
     int pressed_ = -1, down_ = -1, released_ = -1;
     std::uint64_t count_ = 0;
     int exists_ = -1, shown_ = -1, focused_ = -1;
@@ -7023,6 +7141,8 @@ public:
         c.count_ = n;
         return c;
     }
+    /// Checks the action for player `n` (from 0) of a shared screen, on their own device.
+    scenario_check& player(std::uint32_t n) { player_ = n; return *this; }
     /// Expects the action was (or wasn't) pressed on this tick.
     scenario_check& pressed(bool expected) { pressed_ = expected ? 1 : 0; return *this; }
     /// Expects the action is (or isn't) held.
@@ -7132,7 +7252,7 @@ public:
     input_scenario& expect(std::uint64_t tick, const scenario_check& c) {
         switch (c.kind_) {
         case scenario_check::kind::action:
-            return step(ponko_input_scenario_expect_action(raw_, tick, c.name_.c_str(), c.pressed_, c.down_, c.released_));
+            return step(ponko_input_scenario_expect_action(raw_, tick, c.name_.c_str(), c.player_, c.pressed_, c.down_, c.released_));
         case scenario_check::kind::resource:
             return step(ponko_input_scenario_expect_resource(raw_, tick, c.name_.c_str(), c.pointer_.c_str(), c.equals_.c_str()));
         case scenario_check::kind::count:
@@ -8570,6 +8690,10 @@ public:
     void set_action(const char* name, const action& a) {
         detail::check(ponko_ctx_set_action(raw_, name, a.kind, a.bindings.data(), a.bindings.size()));
     }
+    /// The same for one player (from 0) of a shared screen; the others keep their bindings.
+    void set_player_action(std::uint32_t player, const char* name, const action& a) {
+        detail::check(ponko_ctx_set_player_action(raw_, player, name, a.kind, a.bindings.data(), a.bindings.size()));
+    }
     /// Everything that went down this frame (keys, mouse buttons, gamepad buttons, and gamepad axes
     /// past `axis_threshold`, 0 for the default of PONKO_PRESS_THRESHOLD), in a fixed order: keys,
     /// mouse, gamepad buttons, axes, touch gestures. What a rebinding screen binds, instead of polling
@@ -9006,6 +9130,47 @@ public:
         std::uint32_t slot = 0; bool has = false; detail::check(ponko_ctx_join_pressed(raw_, b, &slot, &has));
         return has ? std::optional<gamepad>(gamepad{slot}) : std::nullopt;
     }
+    /// One player of a shared screen (ctx::player): the same actions, on their own device only.
+    class player_input {
+        friend class ctx;
+        ctx* ctx_;
+        std::uint32_t player_;
+        player_input(ctx* c, std::uint32_t player) : ctx_(c), player_(player) {}
+        PonkoPlayerAction read(const char* name) const {
+            PonkoPlayerAction a{}; detail::check(ponko_ctx_player_action(ctx_->raw_, player_, name, &a)); return a;
+        }
+    public:
+        /// Whether the player holds action `name`, pressed it, let it go (as ctx::action_down and the others).
+        ///@{
+        bool action_down(const char* name) const { return read(name).down; }
+        bool action_pressed(const char* name) const { return read(name).pressed; }
+        bool action_released(const char* name) const { return read(name).released; }
+        ///@}
+        /// The value of the player's axis or stick action (as ctx::action_axis and ctx::action_axis2).
+        ///@{
+        float action_axis(const char* name) const { return read(name).axis; }
+        vec2 action_axis2(const char* name) const { return read(name).axis2; }
+        ///@}
+        /// The player's own buttons or keys for action `name`, for prompts.
+        glyphs action_glyphs(const char* name) const {
+            glyphs g; std::size_t n = 0;
+            detail::check(ponko_ctx_player_action_glyphs(ctx_->raw_, player_, name, g.items.data(), g.items.size(), &n));
+            g.count = std::min<std::size_t>(n, g.items.size());
+            return g;
+        }
+        /// The device the player holds, if any.
+        std::optional<input_device> device() const { return ctx_->player_device(player_); }
+        /// Whether that device is there now.
+        bool connected() const { return ctx_->player_connected(player_); }
+        /// Shakes the player's controller, if they have one.
+        void rumble(ponko::rumble r) const {
+            auto d = device();
+            if (d && d->is_gamepad()) ctx_->rumble(d->gamepad_of(), r);
+        }
+    };
+    /// What player `n` (from 0) does, on the device assign_player gave them: bind the actions once, and
+    /// `ctx.player(1).action_pressed("jump")` is the second player's (Rust `Input::player`).
+    player_input player(std::uint32_t n) { return {this, n}; }
     /// The glyphs that show action `name`'s binding on the device used last.
     glyphs action_glyphs(const char* name) const { return glyphs_of(name, UINT32_MAX, 0); }
     /// The glyphs that show action `name`'s binding on device `d` (a player's own prompts).
@@ -11824,6 +11989,77 @@ public:
     ponko::sound_state state_of_sound(playing p) {
         ponko::sound_state s = PONKO_SOUND_ENDED; detail::check(ponko_ctx_sound_state(raw_, p, &s)); return s;
     }
+    // Pointing at things in the world (Rust `ctx.pointer`).
+    /// Lets the pointer hit `e`, a sprite or a model (Rust `Clickable`): where it is drawn, or in a box of `size`
+    /// around its position. With `pixels`, a sprite's see-through pixels aren't hit.
+    void set_clickable(entity e, vec3 size = {0, 0, 0}, bool pixels = false) {
+        const PonkoClickable c{size, pixels}; detail::check(ponko_ctx_set_clickable(raw_, e, &c));
+    }
+    /// The pointer passes `e` again.
+    void remove_clickable(entity e) { detail::check(ponko_ctx_set_clickable(raw_, e, nullptr)); }
+    /// Lets the player drag `e`, which must be clickable too (Rust `Draggable`), `raise` higher while it is held;
+    /// in 3D along the plane with this `normal`.
+    void set_draggable(entity e, float raise = 0, vec3 normal = {0, 1, 0}) {
+        const PonkoDraggable d{normal, raise}; detail::check(ponko_ctx_set_draggable(raw_, e, &d));
+    }
+    /// `e` stays where it is again.
+    void remove_draggable(entity e) { detail::check(ponko_ctx_set_draggable(raw_, e, nullptr)); }
+    /// What is under the mouse, if it can be clicked.
+    std::optional<entity> hovered() const {
+        entity e = 0; detail::check(ponko_ctx_hovered(raw_, &e, nullptr)); return e ? std::optional<entity>(e) : std::nullopt;
+    }
+    /// What the player is dragging now.
+    std::optional<entity> dragged() const {
+        entity e = 0; detail::check(ponko_ctx_hovered(raw_, nullptr, &e)); return e ? std::optional<entity>(e) : std::nullopt;
+    }
+    /// Every click on something in the world, with any button.
+    std::vector<PonkoClick> clicks() const {
+        std::vector<PonkoClick> all;
+        fill_list(all, [&](PonkoClick* data, std::size_t cap, std::size_t* n) { return ponko_ctx_clicks(raw_, data, cap, n); });
+        return all;
+    }
+    /// The things with a `T` that were clicked: pressed and let go on them, without a drag.
+    template<class T> std::vector<entity> clicked(mouse button = PONKO_MOUSE_LEFT) {
+        std::vector<entity> found;
+        for (const PonkoClick& c : clicks())
+            if (c.button == static_cast<std::uint32_t>(button) && world().has<T>(c.entity)) found.push_back(c.entity);
+        return found;
+    }
+    /// What was dragged and let go; `onto` is what it was dropped on, or 0.
+    std::vector<PonkoDrop> dropped() const {
+        std::vector<PonkoDrop> all;
+        fill_list(all, [&](PonkoDrop* data, std::size_t cap, std::size_t* n) { return ponko_ctx_drops(raw_, data, cap, n); });
+        return all;
+    }
+    /// Sends what was dropped back to where it was within `seconds`.
+    void put_back(const PonkoDrop& d, float seconds) { detail::check(ponko_ctx_put_back(raw_, &d, seconds)); }
+    /// A box the player draws on empty ground: from selection_box().
+    struct selection { PonkoRect rect; bool done; };
+    /// The box the player draws with `button` from where nothing can be clicked, in window pixels: while they
+    /// draw it, and once with `done` when they let go.
+    std::optional<selection> selection_box(mouse button = PONKO_MOUSE_LEFT) const {
+        selection s{}; bool found = false;
+        detail::check(ponko_ctx_selection_box(raw_, static_cast<std::uint32_t>(button), &s.rect, &s.done, &found));
+        return found ? std::optional<selection>(s) : std::nullopt;
+    }
+    /// Draws the box this frame: a line around it in `c`, and a tint of that inside.
+    void draw_selection(const selection& s, color c = colors::white) {
+        detail::check(ponko_ctx_draw_selection_box(raw_, s.rect, c));
+    }
+    /// The things with a `T` whose middle is seen in `rect` (window pixels).
+    template<class T> std::vector<entity> inside_box(PonkoRect rect) {
+        std::vector<entity> all, found;
+        fill_list(all, [&](entity* data, std::size_t cap, std::size_t* n) {
+            return ponko_ctx_inside_box(raw_, rect, data, cap, n);
+        });
+        for (entity e : all) if (world().has<T>(e)) found.push_back(e);
+        return found;
+    }
+    /// The cursor over things that can be clicked: the hand, unless the game says otherwise. std::nullopt: the
+    /// game's own.
+    void set_cursor_over(std::optional<cursor_icon> icon) {
+        detail::check(ponko_ctx_set_cursor_over(raw_, icon ? static_cast<std::uint32_t>(*icon) : UINT32_MAX));
+    }
     /// Lets `e` be used, with `text` in the prompt: "Open" (Rust `Usable`). `within` is how far away its user may be
     /// (0: 2 units in 3D, 48 pixels in 2D), and with `hold` the button must be held that many seconds.
     void set_usable(entity e, const char* text, float within = 0, float hold = 0) {
@@ -14042,11 +14278,10 @@ inline entity spawn_gltf(ctx& c, const char* path, transform3d at, bool without_
     detail::check(ponko_ctx_spawn_gltf(c.raw(), path, at, without_saved_objects, &root));
     return root;
 }
-/// Spawns the tile of terrain file `path` (`"format": "ponko-terrain"`, as
-/// the editor's terrain window saves it) with its corner at `at`: an entity
-/// with a transform3d, a terrain_tile and the TerrainFile that saves it in a
-/// scene. Throws (not found, or what's wrong with the file) and spawns
-/// nothing if the file doesn't load.
+/// Spawns the tile of terrain file `path` (`"format": "ponko-terrain"`)
+/// with its corner at `at`: an entity with a transform3d, a terrain_tile and
+/// the TerrainFile that saves it in a scene. Throws (not found, or what's
+/// wrong with the file) and spawns nothing if the file doesn't load.
 inline entity spawn_terrain_from_file(ctx& c, const char* path, vec3 at) {
     entity e = 0;
     detail::check(ponko_ctx_terrain_tile_spawn_from_file(c.raw(), path, at, &e));

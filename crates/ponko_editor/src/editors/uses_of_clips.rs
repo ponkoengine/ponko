@@ -58,9 +58,13 @@ fn follow_in(value: &mut Value, asset: &str, old: &str, new: &str) -> bool {
             }
             any
         }
-        Value::Array(list) => list
-            .iter_mut()
-            .fold(false, |any, inner| follow_in(inner, asset, old, new) || any),
+        Value::Array(list) => {
+            let mut any = false;
+            for inner in list {
+                any |= follow_in(inner, asset, old, new);
+            }
+            any
+        }
         _ => false,
     }
 }

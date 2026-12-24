@@ -13,6 +13,9 @@ use eframe::egui::{
 };
 use serde_json::{Map, Value};
 
+use super::level_look::LightAndSky;
+use super::sections::{body, note};
+use super::size_row::{self, SizeRow};
 use super::{Panel, PanelDef, Place};
 use crate::about::{icon, title};
 use crate::changes::{Answer, Changes};
@@ -59,6 +62,8 @@ struct Inspector {
     /// The fields picked to be copied together: component and path.
     picked: Vec<(String, String)>,
     changes: Changes,
+    sizes: SizeRow,
+    light: LightAndSky,
 }
 
 struct Lock {
@@ -281,6 +286,8 @@ impl Panel for Inspector {
             None => self.level(ui, editor, &mut level),
         }
         editor.put_level(level);
+        // The view, which comes next, may name a file made here.
+        editor.write_files();
     }
 }
 
@@ -324,7 +331,9 @@ impl Inspector {
     }
 
     fn entities(&mut self, ui: &mut Ui, editor: &mut Editor, level: &mut Level, ids: &[Id], id: Id) {
-        self.shown.read(editor, level, ids, id);
+        if self.shown.read(editor, level, ids, id) {
+            self.sizes.read(level, ids, id);
+        }
         let mut todo = None;
         self.head(ui, editor, level, ids, id, &mut todo);
         let other = self.compare(ui, ids);
@@ -722,7 +731,10 @@ impl Inspector {
         let title = title(&section.name);
         let low = title.to_lowercase();
         let by_name = !search.is_empty() && search.iter().all(|word| low.contains(word));
-        if !search.is_empty() && !by_name && !fields::inside(&section.schema, &section.value, search, 0) {
+        let has_size = self.sizes.is_of(&section.name);
+        let size_found = has_size && size_row::is_found(search);
+        let inside = search.is_empty() || by_name || fields::inside(&section.schema, &section.value, search, 0);
+        if !inside && !size_found {
             return false;
         }
         let key = section.name.clone();
@@ -790,6 +802,9 @@ impl Inspector {
             self.picked = std::mem::take(&mut env.picked);
             asks.append(&mut env.asks);
             write_back(editor, level, ids, section, done, &mut self.writer, world);
+            if has_size && (search.is_empty() || by_name || size_found) {
+                self.sizes.ui(ui, editor, level, ids, kept);
+            }
         });
         true
     }
@@ -1142,8 +1157,9 @@ impl Inspector {
             ui.label(RichText::new(count).size(size::SMALL).color(t.text_dim));
         });
         line_under(ui);
-        let resources = level.doc.resources().clone();
-        if resources.is_empty() {
+        let mut resources = level.doc.resources().clone();
+        resources.remove(crate::mood::LOOK);
+        if level.doc.is_prefab() && resources.is_empty() {
             let text = "Click an entity in the view or in the hierarchy to change it here.";
             widgets::empty(ui, icons::CURSOR_CLICK, "Nothing selected", text, |_| {});
             return;
@@ -1152,6 +1168,9 @@ impl Inspector {
         let mut asks = Vec::new();
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
+            if !level.doc.is_prefab() {
+                self.light.ui(ui, editor, level, &mut kept, &mut asks);
+            }
             for (name, value) in &resources {
                 let known = editor.catalog.resource(name).cloned();
                 heading(ui, icons::GEAR, &title(name));
@@ -1211,31 +1230,6 @@ fn heading(ui: &mut Ui, icon: &str, text: &str) {
         .text(at(17.0), Align2::CENTER_CENTER, icon, font, t.text_faint);
     let font = theme::medium(size::SMALL);
     ui.painter().text(at(30.0), Align2::LEFT_CENTER, text, font, t.text_dim);
-}
-
-/// The place for the fields of a section.
-fn body(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    let margin = Margin {
-        left: 6,
-        right: 10,
-        top: 6,
-        bottom: 9,
-    };
-    Frame::new().inner_margin(margin).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 5.0;
-        ui.set_width(ui.available_width());
-        add(ui);
-    });
-}
-
-/// A line that says something about a component.
-fn note(ui: &mut Ui, icon: &str, color: egui::Color32, text: &str) {
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        ui.add_space(8.0);
-        ui.label(RichText::new(icon).size(size::BODY).color(color));
-        ui.add(egui::Label::new(RichText::new(text).size(size::SMALL).color(color)).wrap());
-    });
 }
 
 /// Has a collider be as large as what its entity shows, in one of the
@@ -1418,8 +1412,8 @@ fn answer(editor: &mut Editor, level: &mut Level, asks: Vec<Ask>) -> Option<Id> 
 
 impl Shown {
     /// Reads what `ids` have, if it isn't what was read; `id` is the one
-    /// whose values are shown.
-    fn read(&mut self, editor: &Editor, level: &mut Level, ids: &[Id], id: Id) {
+    /// whose values are shown. Whether it did.
+    fn read(&mut self, editor: &Editor, level: &mut Level, ids: &[Id], id: Id) -> bool {
         let stage = level.stage_now();
         let now = Made {
             level: level.name.clone(),
@@ -1433,7 +1427,7 @@ impl Shown {
         };
         let same = self.made.as_ref() == Some(&now);
         if same && self.settled {
-            return;
+            return false;
         }
         // Thousands that are being dragged are read now and then, so that
         // the drag stays smooth.
@@ -1442,7 +1436,7 @@ impl Shown {
             let rest = (took * 10).saturating_sub(at.elapsed());
             if took > Duration::from_millis(2) && !rest.is_zero() {
                 editor.ctx.request_repaint_after(rest);
-                return;
+                return false;
             }
         }
         let begun = Instant::now();
@@ -1518,6 +1512,7 @@ impl Shown {
         let values = self.sections.iter().map(|s| (s.name.clone(), s.value.clone()));
         self.values = Arc::new(values.collect());
         self.took = Some((Instant::now(), begun.elapsed()));
+        true
     }
 }
 

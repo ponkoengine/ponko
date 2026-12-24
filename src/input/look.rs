@@ -4,6 +4,9 @@
 //! The camera rigs read it with
 //! [`FirstPersonCamera::look_input`](https://ponko.dev/guide/3d.html#camera-rigs).
 
+// Only the 3D camera rigs read it so far.
+#![cfg_attr(not(feature = "3d"), allow(dead_code))]
+
 use glam::Vec2;
 
 use super::since::Reader;
@@ -212,15 +215,14 @@ impl Input {
             connected.map(|p| (p, &self.pads[p.slot()]))
         };
         // The action has its own deadzone.
-        let (stick, deadzone) =
-            if matches!(self.actions.get(LOOK_ACTION), Some(crate::actions::Action::Axis2(_))) && player.is_none() {
-                (self.action_axis2(LOOK_ACTION), 0.0)
-            } else {
-                let farthest = pads()
-                    .map(|(_, pad)| right_stick(pad))
-                    .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()));
-                (farthest.unwrap_or_default(), STICK_DEADZONE)
-            };
+        let (stick, deadzone) = if matches!(self.actions.get(LOOK_ACTION), Some(crate::actions::Action::Axis2(_))) {
+            (self.actions.axis2_value(LOOK_ACTION, player), 0.0)
+        } else {
+            let farthest = pads()
+                .map(|(_, pad)| right_stick(pad))
+                .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()));
+            (farthest.unwrap_or_default(), STICK_DEADZONE)
+        };
         l.edge = stick.length() >= STICK_EDGE;
         l.stick = curve(stick, deadzone) * set.stick * y(set.invert_stick_y);
         if set.gyro > 0.0 {

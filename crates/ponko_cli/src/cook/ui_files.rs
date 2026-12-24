@@ -1,6 +1,7 @@
 //! What `ponko cook` checks in UI files (`"format": "ponko-ui"`) and themes
-//! (`"ponko-ui-theme"`): that they are JSON, and that the pictures, fonts and texts they name are there. The
-//! engine checks the kinds and keys, with the line, when it opens one.
+//! (`"ponko-ui-theme"`): that they are JSON, and that the parts, pictures, fonts,
+//! sounds and texts they name are there. The engine checks the kinds and keys, with the
+//! line, when it opens one.
 
 use super::normalize;
 use serde_json::Value;
@@ -36,6 +37,9 @@ pub fn check(files: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, String> {
             }
             Ok(file) if file["format"] == "ponko-ui-theme" => {
                 asset("font", &file["font"], name, files, &mut problems);
+                for sound in ["focus", "confirm", "change", "back", "refused"] {
+                    asset(sound, &file["sounds"][sound], name, files, &mut problems);
+                }
                 for style in file["styles"].as_object().into_iter().flat_map(|s| s.values()) {
                     look(style, name, files, &mut problems);
                 }
@@ -72,7 +76,7 @@ fn asset(key: &str, value: &Value, file: &str, files: &BTreeMap<String, Vec<u8>>
 fn look(json: &Value, file: &str, files: &BTreeMap<String, Vec<u8>>, problems: &mut Vec<String>) {
     for (key, value) in json.as_object().into_iter().flatten() {
         match key.as_str() {
-            "texture" | "font" => asset(key, value, file, files, problems),
+            "texture" | "font" | "sound" => asset(key, value, file, files, problems),
             _ => look(value, file, files, problems),
         }
     }
@@ -87,7 +91,13 @@ fn node(
 ) {
     for (key, value) in json.as_object().into_iter().flatten() {
         match (key.as_str(), value) {
-            ("texture" | "font", value) => asset(key, value, file, files, problems),
+            ("texture" | "font" | "sound" | "file" | "row", value) => asset(key, value, file, files, problems),
+            // What a part's nodes get instead of their own, by their names.
+            ("change", Value::Object(changes)) => {
+                for change in changes.values() {
+                    node(change, file, files, texts, problems);
+                }
+            }
             ("children", Value::Array(children)) => {
                 for child in children {
                     node(child, file, files, texts, problems);
@@ -131,11 +141,13 @@ mod tests {
         add(
             "ui/bad.json",
             r#"{ "format": "ponko-ui", "root": { "kind": "panel", "children": [
-                { "kind": "image", "texture": "coin.png" }, { "kind": "button", "text_key": "menu.quit" } ] } }"#,
+                { "kind": "image", "texture": "coin.png" }, { "kind": "button", "text_key": "menu.quit" },
+                { "kind": "list", "row": "./card.json" }, { "kind": "part", "file": "ui/good.json",
+                  "change": { "icon": { "texture": "ui/gone.png" } } } ] } }"#,
         );
         add(
             "ui/main.theme.json",
-            r#"{ "format": "ponko-ui-theme", "font": "ui/face.ttf", "styles": {
+            r#"{ "format": "ponko-ui-theme", "font": "ui/face.ttf", "sounds": { "back": "ui/back.ogg" }, "styles": {
                 "card": { "texture": "./coin.png", "hover": { "texture": "ui/lit.png" } } } }"#,
         );
         add("ui/broken.json", r#"{ "format": "ponko-ui", "root": "#);
@@ -144,10 +156,14 @@ mod tests {
             found.keys().collect::<Vec<_>>(),
             ["ui/bad.json", "ui/broken.json", "ui/main.theme.json"]
         );
-        assert_eq!(found["ui/main.theme.json"], "its texture \"ui/lit.png\" isn't there");
+        assert_eq!(
+            found["ui/main.theme.json"],
+            "its back \"ui/back.ogg\" isn't there; its texture \"ui/lit.png\" isn't there"
+        );
         assert_eq!(
             found["ui/bad.json"],
-            "its texture \"coin.png\" isn't there; no string table has \"menu.quit\""
+            "its texture \"coin.png\" isn't there; no string table has \"menu.quit\"; \
+             its row \"./card.json\" isn't there; its texture \"ui/gone.png\" isn't there"
         );
     }
 }

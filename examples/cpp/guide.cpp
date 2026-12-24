@@ -831,6 +831,12 @@ static void levels_guide(ponko::ctx& ctx) {
     params.size = 40;
     ctx.draw_text("Colony", {20, 60}, params);
     // ANCHOR_END: text
+    // ANCHOR: text_edges
+    auto hit = ponko::text_defaults();
+    hit.size = 28;
+    ctx.draw_text("-25", {200, 80}, ponko::outlined(hit, ponko::colors::black, 2));
+    ctx.draw_text("Level 2", {200, 120}, ponko::shadowed(hit, {2, 2}, {0, 0, 0, 0.5f}));
+    // ANCHOR_END: text_edges
     (void)size;
 }
 
@@ -4102,6 +4108,26 @@ static void build_shop(ponko::ctx& ctx) {
     if (tree.action(pause, "title")) tree.close(pause);
     if (auto button = tree.find_in(pause, "continue")) tree.set_focus(*button);
     // ANCHOR_END: ui_files
+
+    // ANCHOR: ui_sounds
+    tree.set_sounds({
+        .focus = ctx.load_sound("coin_dash/sounds/select.ogg"),
+        .confirm = ctx.load_sound("coin_dash/sounds/pickup.ogg"),
+        .bus = ctx.audio_bus("ui"),
+    });
+    tree.set_silent(buy);
+    // ANCHOR_END: ui_sounds
+
+    // ANCHOR: ui_fill
+    struct item { std::string title; int price; };
+    std::vector<item> stock{{"Rope", 7}, {"Lantern", 14}};
+    auto shop = tree.open("menus/shop.json");
+    tree.fill(shop, "goods", stock, [](const item& i, ui::list_row& row) {
+        row.set("title", i.title).set("price", i.price).set("can_buy", true);
+    });
+    if (auto i = tree.action_row(shop, "goods/buy")) stock.erase(stock.begin() + *i);
+    // ANCHOR_END: ui_fill
+    tree.close(shop);
     tree.close(pause);
     tree.close(hud);
 

@@ -173,7 +173,7 @@ is open. Taking `false` puts it back as it was.
 | `world.get`, `insert`, `remove`, `parent`, `children` | work | work |
 | What hangs off it (attached, or held by a skeleton's joint) | hidden too | disabled too, and still follows its parent's transform |
 | Saves, scenes, prefabs, rollback, the world hash | kept, as `Hidden` | kept, as `Disabled` |
-| The editor | listed; an eye in its row | listed; a checkbox in its row |
+| The [inspector](inspector.md) | listed; a checkbox in its row | listed; a checkbox in its row |
 
 An entity inside a hidden parent stays hidden when you show the entity
 itself, and one you hid yourself stays hidden when its parent comes back:
@@ -304,10 +304,9 @@ pays nothing.
   children](scenes.md#prefabs-with-children)). `despawn_prefab` removes the
   prefab's parts; `despawn_recursive` removes what hangs off an entity.
 - **The editor** parents by these links: dragging a row onto another in
-  the [inspector's hierarchy](inspector.md#the-hierarchy-and-the-asset-browser)
-  makes the same link (with undo), and the panel shows children in their
-  order. The
-  3D editor's gizmos move an attached entity by changing its offset, so
+  [its hierarchy](new-editor.md#the-hierarchy) makes the same link, and
+  the list shows children in their
+  order. Its handles move an attached entity by changing its offset, so
   what hangs off it follows.
 
 ## Attachments and the hierarchy
@@ -315,7 +314,7 @@ pays nothing.
 They are the same thing: every attachment is a parent link, and
 `follow_attachments` is the hierarchy's update. What the hierarchy adds is
 the children list (order, iteration, recursive despawn) and updates that
-skip still subtrees. The editor's tree also shows links that aren't
+skip still subtrees. The inspector's tree also shows links that aren't
 transforms: prefab parts that aren't attached, joint attachments and skins
 on a skeleton. Those aren't in `Children`.
 

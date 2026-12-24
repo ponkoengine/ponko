@@ -117,6 +117,7 @@ Of a `control` colour alone the theme makes those for its states, and on a light
 | `font`, `text_size`, `title_size` | The font of every text, how high a line is, and a title's. |
 | `radius`, `border_width`, `spacing`, `control_height` | Corners, the edge of controls, the room between things, the least height of a control. |
 | `transition`, `press_scale`, `tooltip_delay` | Seconds from one state to the next, the size of a pressed control, seconds until a tooltip shows. |
+| `sounds` | [What menus sound like](#sounds). |
 | `styles` | Looks by name. |
 
 | Of a style | |
@@ -125,9 +126,71 @@ Of a `control` colour alone the theme makes those for its states, and on a light
 | `background`, `color`, `accent` | The box, the text, what is marked or filled. |
 | `border`, `border_width`, `radius` | The edge and the corners. |
 | `font`, `text_size`, `text_align` | The text. |
+| `text_outline`, `text_outline_width` | [An outline](camera-ui.md#outlines-and-shadows) around the text: its color, and how wide it is. |
+| `text_shadow`, `text_shadow_offset`, `text_shadow_blur` | A shadow under it: its color, `[right, down]`, and how soft it is. |
+| `text_halo` | `false`: no soft edge where the text lies over the game. |
 | `texture`, `slice` | A picture as the background, and how many pixels of its edge keep their size. Without colours for them, its states tint it. |
 | `padding` | Room inside, for a panel or a card. |
+| `sound`, `silent` | What is heard when it is used; `true`: it, and what is in it, makes no sound. |
 | `hover`, `pressed`, `focused`, `disabled`, `checked` | The states. |
+
+## Sounds
+
+Say once what menus sound like, and every button, slider and list has it, with
+the mouse, a finger, the keyboard and a controller:
+
+```json
+"sounds": {
+  "focus": "ui/tick.ogg",
+  "confirm": "ui/click.ogg",
+  "back": "ui/close.ogg",
+  "refused": "ui/buzz.ogg",
+  "bus": "ui"
+}
+```
+
+The engine plays them, because it knows why something happened:
+
+| Key | |
+|---|---|
+| `focus` | The player moved the focus, or the mouse over something that can be used. |
+| `confirm` | Something was pressed, chosen or dropped. |
+| `change` | A slider moved, or a value changed with the arrows. Without it, `focus` is heard. |
+| `back` | A screen, a window or a pop-up was closed. Without it, `confirm` is heard. |
+| `refused` | Something disabled was pressed. |
+| `bus`, `volume` | The [audio bus](audio.md) they play on, `sfx` if none is said, and how loud. |
+| `pitch`, `gap` | How far the pitch of each is off (0.04), so that a long list doesn't sound like a machine; the least seconds between two (0.06), so that a dragged slider doesn't rattle. |
+
+What code does makes no sound: a menu that opens, a focus that is set. When
+much happens at once, one sound is heard.
+
+One button can be different, with `"sound": "ui/coins.ogg"` or `"silent": true`
+in its file or in a style. The same from code:
+
+<div class="lang-pair">
+
+```rust,no_run
+use ponko::prelude::*;
+use ponko::ui::UiSounds;
+# fn setup(ctx: &mut Ctx, root: ponko::ui::UiId) {
+let tick = ctx.audio.load_sound("ui/tick.ogg");
+let click = ctx.audio.load_sound("ui/click.ogg");
+ctx.ui.set_sounds(UiSounds {
+    focus: Some(tick),
+    confirm: Some(click),
+    ..UiSounds::on_bus(ctx.audio.bus("ui"))
+});
+let coins = ctx.audio.load_sound("ui/coins.ogg");
+ctx.ui.button(root, "Buy").sound(coins);
+ctx.ui.button(root, "Skip").silent();
+# }
+```
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:ui_sounds}}
+```
+
+</div>
 
 ## More than one
 

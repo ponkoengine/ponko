@@ -9,6 +9,7 @@ use super::gizmo::{Frame, Grip, Mode, Ray};
 use super::motion::{self, Motion, Pose, Steps, WORLD, only};
 use super::typed;
 use crate::document::Id;
+use crate::sizes;
 
 /// The axis X, Y or Z was pressed for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +34,8 @@ pub struct Grab {
     pub each: bool,
     pub axes: [Vec3; 3],
     pub solid: bool,
+    /// How large it is along them, to say so while it is scaled.
+    pub size: Option<Vec3>,
     /// The way the view looks.
     pub view: Vec3,
     /// How long an axis of the handles is in the world.
@@ -266,12 +269,13 @@ impl Drag {
 
     /// The amount, beside the pointer.
     pub fn text(&self) -> String {
-        let amount = match (&self.motion, &self.grab.frame) {
-            (Motion::Scale { by, .. }, Some(frame)) => {
-                let size = (frame.max - frame.min) * by.truncate().abs();
-                format!("{:.0} × {:.0}   {}", size.x, size.y, self.motion.text(false))
+        let factor = self.motion.text(self.grab.solid);
+        let amount = match (&self.motion, self.grab.size) {
+            (Motion::Scale { by, .. }, Some(size)) => {
+                let size = sizes::text(size * by.abs(), self.grab.solid);
+                format!("{size}   {factor}")
             }
-            _ => self.motion.text(self.grab.solid),
+            _ => factor,
         };
         if self.typed.is_empty() || self.done {
             amount
@@ -337,6 +341,7 @@ mod tests {
             pivot: vec3(3.0, 5.0, 0.0),
             each: false,
             axes: WORLD,
+            size: None,
             solid: false,
             view: Vec3::NEG_Z,
             length: 50.0,
@@ -423,6 +428,7 @@ mod tests {
             pivot: Vec3::ZERO,
             each: false,
             axes: WORLD,
+            size: None,
             solid: true,
             view: Vec3::NEG_Z,
             length: 1.0,
