@@ -2,7 +2,7 @@
 //! systems in the overlay, the benchmark reports and `ctx.perf.report()`.
 //!
 //! A scope costs one relaxed atomic load while profiling is off (see
-//! [`Perf::set_profiling`](crate::perf::Perf::set_profiling)), and two clock reads
+//! `Perf::set_profiling`), and two clock reads
 //! and three atomic adds while it is on. Scopes may be used from any thread
 //! (rayon workers included): their times add up, so a scope that runs on four
 //! threads at once reports four times the wall time.
@@ -22,26 +22,26 @@ use web_time::Instant;
 /// How many things want profiling right now (a game with the overlay on, a
 /// benchmark, `set_profiling(true)`). Scopes and allocation counting only do
 /// their work while it is above zero.
-pub(crate) static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+pub static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 
 /// Whether anything wants profiling right now.
 #[inline]
-pub(crate) fn active() -> bool {
+pub fn active() -> bool {
     ACTIVE.load(Relaxed) > 0
 }
 
-pub(crate) fn enable() {
+pub fn enable() {
     crate::alloc_count::install_thread_meter();
     ACTIVE.fetch_add(1, Relaxed);
 }
 
-pub(crate) fn disable() {
+pub fn disable() {
     // Never below zero, even if a test drops things in a strange order.
     let _ = ACTIVE.try_update(Relaxed, Relaxed, |n| n.checked_sub(1));
 }
 
 /// Nanoseconds since the first call; never 0 (0 means "not timing").
-pub(crate) fn now_ns() -> u64 {
+pub fn now_ns() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
     (START.get_or_init(Instant::now).elapsed().as_nanos() as u64).max(1)
 }
@@ -58,7 +58,7 @@ const MAX_SPANS: usize = 65_536;
 /// One timed run of a scope, for a frame trace: the scope clock's
 /// nanoseconds (see [`now_ns`]) and the thread it ran on.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ScopeSpan {
+pub struct ScopeSpan {
     pub name: &'static str,
     /// A small number per thread, 0 for the first thread that asked for
     /// spans (the game loop's: see [`keep_spans`]).
@@ -69,7 +69,7 @@ pub(crate) struct ScopeSpan {
 
 /// A trace starts (`true`) or stops wanting spans: they are kept while any
 /// trace wants them. The thread that starts them is thread 0 of the spans.
-pub(crate) fn keep_spans(on: bool) {
+pub fn keep_spans(on: bool) {
     if on {
         if SPANS_ON.fetch_add(1, Relaxed) == 0 {
             FIRST_THREAD.store(THREAD.with(|t| *t), Relaxed);
@@ -81,7 +81,7 @@ pub(crate) fn keep_spans(on: bool) {
 
 /// Moves the spans kept since the last call into `out`, numbering their
 /// threads so that the thread that started keeping them is 0.
-pub(crate) fn take_spans(out: &mut Vec<ScopeSpan>) {
+pub fn take_spans(out: &mut Vec<ScopeSpan>) {
     let first = FIRST_THREAD.load(Relaxed);
     let mut spans = lock(&SPANS);
     out.extend(spans.drain(..).map(|mut s| {
@@ -114,7 +114,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// the time spent inside it.
 ///
 /// You rarely name this type: the macro makes one per call site, and
-/// [`Perf::scope`](crate::perf::Perf::scope) looks one up by name.
+/// `Perf::scope` looks one up by name.
 #[derive(Debug)]
 pub struct ProfileScope {
     name: &'static str,
@@ -147,6 +147,7 @@ impl ProfileScope {
     /// one atomic load) while profiling is off.
     ///
     /// ```
+    /// # use ponko_base as ponko;
     /// use ponko::perf::ProfileScope;
     /// static SCOPE: ponko::perf::ProfileScope = ponko::perf::ProfileScope::new("expensive");
     /// let _timing = SCOPE.enter();
@@ -211,6 +212,7 @@ impl ProfileScope {
     /// scope. The C API's `ponko_profile_end` uses it.
     ///
     /// ```
+    /// # use ponko_base as ponko;
     /// use ponko::perf::{ProfileScope, thread_alloc_counts};
     /// static SCOPE: ProfileScope = ProfileScope::new("parse");
     /// let token = SCOPE.begin();
@@ -258,7 +260,7 @@ pub struct ScopeGuard {
 
 impl ScopeGuard {
     /// A guard that times nothing, for when profiling is off.
-    pub(crate) fn off() -> Self {
+    pub fn off() -> Self {
         static OFF: ProfileScope = ProfileScope::new("off");
         Self {
             scope: &OFF,
@@ -296,22 +298,23 @@ pub fn scope_named(name: &str) -> &'static ProfileScope {
 /// Times the rest of the block as a scope called `$name`.
 ///
 /// It shows up next to the systems in the performance overlay, in
-/// `PONKO_BENCH` reports and in [`Perf::report`](crate::perf::Perf::report).
+/// `PONKO_BENCH` reports and in `Perf::report`.
 /// While profiling is off it costs one atomic load. Times are inclusive: a
 /// scope inside another is part of it.
 ///
 /// ```
+/// # use ponko_base as ponko;
 /// use ponko::prelude::*;
 ///
-/// fn ai(ctx: &mut Ctx) {
+/// fn ai(world: &mut World) {
 ///     profile_scope!("ai");
 ///     {
 ///         profile_scope!("ai/pathing");
 ///         // ...
 ///     }
-///     ctx.world.query::<&mut ponko::d2::Transform>().for_each(|_t| {});
+///     world.query::<&mut ponko::d2::Transform>().for_each(|_t| {});
 /// }
-/// # Game::new("t", 1, 1).sim_system(ai).run_headless(1);
+/// # ai(&mut World::new());
 /// ```
 #[doc(hidden)]
 #[macro_export]
@@ -324,7 +327,7 @@ macro_rules! profile_scope {
     };
 }
 
-/// One scope's times, from [`Perf::scope_timings`](crate::perf::Perf::scope_timings).
+/// One scope's times, from `Perf::scope_timings`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScopeTiming {
     /// The scope's name.
@@ -340,7 +343,7 @@ pub struct ScopeTiming {
 /// The scopes' times for one game: the differences between the process-wide
 /// totals at the end of each frame.
 #[derive(Default)]
-pub(crate) struct ScopeState {
+pub struct ScopeState {
     /// Totals seen at the last frame, by registry index.
     seen: Vec<Totals>,
     /// One per distinct name; only ever grows, so indices stay valid.
