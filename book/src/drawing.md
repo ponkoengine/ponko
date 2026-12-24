@@ -82,7 +82,9 @@ A higher `z` is drawn on top. At the same `z`, tile maps come first, then
 sprites in the order of their entities, then what you draw with `ctx.gfx`. That
 order doesn't change when other sprites are despawned or when a sprite gets
 another component. A new sprite can take the place of a despawned one, so give
-what must be on top a higher `z`.
+what must be on top a higher `z`. Thousands of glowing bullets among thousands of
+plain ones draw much faster on a `z` of their own: the GPU then switches between
+the two looks once and not for each.
 
 In a game seen from above, what stands lower on the screen should cover what
 is further up. One line does that for everything at a depth:

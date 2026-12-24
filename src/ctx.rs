@@ -2390,7 +2390,7 @@ mod tests {
     /// From `SPRITES_PARALLEL_MIN` sprites on, plain and styled sprites are
     /// written into the draw list from many threads (the `unsafe` extends
     /// of `draw_world_sprites` and `draw_styled_sprites`): every sprite
-    /// lands exactly once, plain ones first. Runs under Miri.
+    /// lands exactly once, in the order of the entities. Runs under Miri.
     #[test]
     fn many_sprites_are_queued_once_each_from_many_threads() {
         use crate::sprite_material::BlendMode;
@@ -2406,12 +2406,8 @@ mod tests {
         ctx.draw_world_sprites();
         let (instances, _) = ctx.gfx.draw_list.finish();
         assert_eq!(instances.len(), 2 * n);
-        for (row, half) in instances.chunks(n).enumerate() {
-            let mut xs: Vec<_> = half.iter().map(|s| s.pos).collect();
-            xs.sort_by(|a, b| a[0].total_cmp(&b[0]));
-            let want: Vec<_> = (0..n).map(|i| [i as f32, row as f32]).collect();
-            assert_eq!(xs, want, "row {row}: each sprite once");
-        }
+        let wrong = (0..2 * n).find(|&i| instances[i].pos != [(i / 2) as f32, (i % 2) as f32]);
+        assert_eq!(wrong, None, "each sprite once");
     }
 
     #[test]
