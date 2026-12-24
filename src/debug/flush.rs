@@ -201,7 +201,7 @@ fn cameras2d<'a>(
     main: &'a crate::d2::Camera,
     views: &'a [crate::d2::View],
 ) -> impl Iterator<Item = (&'a crate::d2::Camera, Option<Rect>)> + 'a {
-    let alone = views.is_empty() && main.rect.is_full();
+    let alone = views.is_empty() && main.window_part().is_full();
     std::iter::once(main)
         .chain(views.iter().map(|v| &v.camera))
         .filter(|c| c.layers.intersects(RenderLayers::DEFAULT))
