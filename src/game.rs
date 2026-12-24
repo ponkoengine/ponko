@@ -251,9 +251,11 @@ impl Systems {
     pub const DRAW_TILEMAPS: SystemId = SystemId(6);
     /// Sprite drawing.
     pub const DRAW_SPRITES: SystemId = SystemId(7);
-    /// Attachment transforms, when explicitly registered.
+    /// Places what is attached to something, at the end of every tick
+    /// ([`systems::follow_attachments`](crate::systems::follow_attachments)).
     pub const FOLLOW_ATTACHMENTS: SystemId = SystemId(8);
-    /// Navigation update, when explicitly registered.
+    /// Moves the navigation agents, after physics
+    /// (`systems::step_navmesh3d`, with the `navmesh` feature).
     pub const STEP_NAVMESH3D: SystemId = SystemId(9);
     #[cfg_attr(
         feature = "3d",
@@ -446,12 +448,6 @@ pub struct Game {
     width: u32,
     height: u32,
     fixed_hz: u32,
-    /// What [`say_what_nothing_moves`](Self::say_what_nothing_moves) said:
-    /// attachments, navigation agents.
-    #[cfg(debug_assertions)]
-    said_unmoved: (bool, bool),
-    #[cfg(debug_assertions)]
-    astray: crate::hierarchy::Astray,
     max_sim_time: Duration,
     /// `fixed_hz` was called: `physics3d` keeps that rate.
     fixed_hz_set: bool,
@@ -1154,10 +1150,6 @@ impl Game {
             width,
             height,
             fixed_hz: DEFAULT_FIXED_HZ,
-            #[cfg(debug_assertions)]
-            said_unmoved: (false, false),
-            #[cfg(debug_assertions)]
-            astray: Default::default(),
             max_sim_time: crate::time::MAX_SIM_TIME_PER_FRAME,
             fixed_hz_set: false,
             seed: crate::random::DEFAULT_SEED,
@@ -1226,6 +1218,15 @@ impl Game {
         };
         game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_sequences));
         game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_tweens));
+        #[cfg(feature = "navmesh")]
+        game.insert_system(Phase::AfterPhysics, {
+            let mut step = System::last(crate::nav3d::step_unless_the_game_did);
+            let (id, name) = builtin_id(std::any::type_name_of_val(&crate::systems::step_navmesh3d)).unzip();
+            step.builtin = id;
+            step.name = name.unwrap_or(step.name);
+            step
+        });
+        game.insert_system(Phase::SimLast, System::last(crate::systems::follow_attachments));
         game.insert_system(Phase::SimLast, System::last(crate::systems::expire_lifetimes));
         game.insert_system(Phase::Animate, System::last(crate::systems::play_real_time_tweens));
         #[cfg(feature = "3d")]
@@ -1643,6 +1644,19 @@ impl Game {
     fn insert_system(&mut self, phase: Phase, mut s: System) -> SystemId {
         let id = s.key;
         s.stage = phase;
+        // The engine's own copy of a built-in makes room for the game's.
+        if !s.last
+            && let Some(own) = s.builtin
+        {
+            for list in [
+                &mut self.sim_systems,
+                &mut self.systems,
+                &mut self.late_systems,
+                &mut self.draw_systems,
+            ] {
+                list.retain(|x| !x.last || x.builtin != Some(own));
+            }
+        }
         // A pending barrier belongs to the next system the game adds, not
         // to a built-in that stays at the end of the phase.
         if !s.last
@@ -3668,41 +3682,6 @@ impl Game {
         }
     }
 
-    /// Attachments and navigation agents move only in a game that runs their
-    /// systems. Says so once, in a debug build, when it has some of them,
-    /// they should have moved and no such system is there.
-    #[cfg(debug_assertions)]
-    fn say_what_nothing_moves(&mut self, ctx: &Ctx) {
-        let runs = |id| self.sim_systems.iter().any(|s| s.key == id || s.builtin == Some(id));
-        let name = |e| match ctx.world.get::<crate::hierarchy::EntityName>(e) {
-            Some(name) => format!("{:?}", name.as_str()),
-            None => format!("{e:?}"),
-        };
-        if !self.said_unmoved.0
-            && !runs(Systems::FOLLOW_ATTACHMENTS)
-            && let Some(e) = crate::hierarchy::left_behind(&ctx.world, &mut self.astray)
-        {
-            self.said_unmoved.0 = true;
-            eprintln!(
-                "ponko: {} is attached to another entity but doesn't go along with it: this game doesn't run \
-                 `systems::follow_attachments`. Add `.add(Phase::SimLast, systems::follow_attachments)` to it",
-                name(e)
-            );
-        }
-        #[cfg(feature = "navmesh")]
-        if !self.said_unmoved.1
-            && !runs(Systems::STEP_NAVMESH3D)
-            && let Some(e) = crate::nav3d::left_standing(&ctx.world)
-        {
-            self.said_unmoved.1 = true;
-            eprintln!(
-                "ponko: {} has a NavAgent with a destination but nothing moves it: this game doesn't run \
-                 `systems::step_navmesh3d`. Add `.sim_system(systems::step_navmesh3d)` to it",
-                name(e)
-            );
-        }
-    }
-
     /// Lockstep: loads the state a player joining a running session
     /// downloaded, then says whether the next tick can run.
     fn lockstep_ready(&mut self, ctx: &mut Ctx) -> bool {
@@ -3731,10 +3710,6 @@ impl Game {
     /// unless the session stalls. True if the clock already moved on (the
     /// session ticks it).
     fn run_sim_list(&mut self, ctx: &mut Ctx, tick: u64) -> bool {
-        #[cfg(debug_assertions)]
-        if tick % 64 == 32 {
-            self.say_what_nothing_moves(ctx);
-        }
         let Some(mut session) = ctx.net.rollback.take() else {
             ctx.events.hold_ticks = 0;
             before_tick(ctx, tick);
@@ -4746,6 +4721,8 @@ mod tests {
             .remove(Systems::UPDATE_AUDIO3D)
             .remove(Systems::EXPIRE_LIFETIMES)
             .remove(Systems::PLAY_TWEENS)
+            .remove(Systems::FOLLOW_ATTACHMENTS)
+            .remove(Systems::STEP_NAVMESH3D)
             .remove(Systems::PLAY_SEQUENCES)
             .remove(Systems::PLAY_REAL_TIME_TWEENS)
     }
@@ -4926,6 +4903,8 @@ mod tests {
             .remove(Systems::DRAW_PARTICLES)
             .remove(Systems::PLAY_SEQUENCES)
             .remove(Systems::PLAY_TWEENS)
+            .remove(Systems::STEP_NAVMESH3D)
+            .remove(Systems::FOLLOW_ATTACHMENTS)
             .remove(Systems::EXPIRE_LIFETIMES);
         assert!(game.sim_systems.is_empty());
         // Only positional audio (feature `3d`) is left in `Draw`.

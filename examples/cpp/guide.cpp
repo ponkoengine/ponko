@@ -1960,7 +1960,6 @@ static void turrets_ride_on_tanks() {
         .sim_system([](ponko::ctx& ctx) {
             ctx.world().each([](ponko::transform2d& t, const Tank& tank) { t.position.x += tank.speed; });
         }, "drive")
-        .follow_attachments() // after the systems that move things
         .run_headless(10, [&](ponko::ctx& ctx) {
             auto w = ctx.world();
             const auto tank = w.spawn(ponko::transform_at({0, 0}), Tank{1});
@@ -1983,7 +1982,7 @@ static void a_body_with_an_arm_and_a_hand() {
     auto t = w.get<ponko::transform2d>(body);
     t.position.y = 5;
     w.set(body, t);
-    w.update_hierarchy();      // game::follow_attachments() does this each tick
+    w.update_hierarchy();      // the game does this every tick
     const auto at = w.get<ponko::transform2d>(hand).position;
     if (at != ponko::vec2{14, 5} || w.descendants(body) != std::vector<ponko::entity>{arm, hand}) std::abort();
     if (w.despawn_recursive(body) != 3) std::abort();
@@ -4151,7 +4150,6 @@ static void navigation_guide() {
     auto world = ponko::game("Navigation server", 1, 1)
         .fixed_hz(60)
         // ANCHOR: nav_agents
-        .navmesh3d() // moves agents every simulation tick
         .run_headless(600, [&](ponko::ctx& ctx) {
             // ANCHOR_END: nav_agents
             // ANCHOR: nav_bake_for

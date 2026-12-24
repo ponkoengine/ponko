@@ -1,5 +1,5 @@
-//! 3D attachments from C: `PonkoAttached3D`. The system that places them is
-//! the 2D one's, `ponko_game_follow_attachments`: it places both.
+//! 3D attachments from C: `PonkoAttached3D`. The game places them
+//! every tick, like the 2D ones.
 use ponko::attach::Attached3D;
 
 use crate::types::PonkoEntity;
@@ -8,8 +8,8 @@ use crate::{PonkoStatus, PonkoTransform3D, PonkoWorld, builtin};
 /// Keeps an entity's `PonkoTransform3D` at `offset` (in entity `to`'s
 /// space: turned, stretched and moved with it) from `to`'s; the built-in
 /// `Attached3D` component, same layout as in Rust, so it works as a query
-/// column. Chains place parents first. Placed by the system
-/// `ponko_game_follow_attachments` adds; when `to` is despawned, the
+/// column. Chains place parents first. The game places it
+/// every tick; when `to` is despawned, the
 /// attached entity is too.
 /// ```
 /// assert_eq!(std::mem::size_of::<ponko_ffi::PonkoAttached3D>(), 64);
