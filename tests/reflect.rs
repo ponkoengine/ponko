@@ -244,6 +244,7 @@ fn games_reflect_the_builtin_components_by_default() {
         "SpriteAnimator",
         "SpriteMaterial",
         "SpriteSlice",
+        "TileMapFile",
         "Transform2D",
         "Tweens",
         "Usable",
@@ -298,6 +299,7 @@ fn games_reflect_the_builtin_components_by_default() {
             "HeldLayers",
             "ParticleEmitter3D",
             "TerrainFile",
+            "Water",
         ]);
     }
     expected.sort();

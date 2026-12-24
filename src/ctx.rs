@@ -242,6 +242,8 @@ pub struct Ctx {
     pub(crate) crash: Option<crate::crash::Running>,
     /// What level objects become, by class (`Game::level_class`).
     pub(crate) level_classes: crate::tilemap::classes::LevelClasses,
+    /// The maps of the entities that name one.
+    pub(crate) placed_maps: crate::tilemap::PlacedMaps,
     /// What [`on_exit`](Self::on_exit) runs when the game leaves a state.
     pub(crate) exit_works: crate::state::ExitWorks,
     /// Where the control endpoint listens, if it's on.
@@ -509,6 +511,7 @@ impl Ctx {
         crate::reflect::reflect_sprite(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::sprite_slice::SpriteSlice>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::tilemap::Parallax>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::tilemap::TileMapFile>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::PointLight2D>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::SpotLight2D>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::DirectionalLight2D>(&mut world);
@@ -603,6 +606,7 @@ impl Ctx {
             headless: false,
             crash: None,
             level_classes: Default::default(),
+            placed_maps: Default::default(),
             exit_works: Default::default(),
             control_addr: None,
             extensions: crate::control::GameExtensions::default(),
@@ -811,6 +815,7 @@ impl Ctx {
         for ended in self.audio.backend.ended.drain(..) {
             self.events.send(ended);
         }
+        crate::tilemap::follow_maps(self);
         // Tiles for entities naming a terrain file, wherever they came from.
         #[cfg(feature = "3d")]
         crate::three::follow_terrain_files(self);

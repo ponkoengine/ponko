@@ -11,38 +11,77 @@ use std::time::Duration;
 #[derive(Default)]
 pub(crate) struct MusicOut {
     clock: Option<ClockHandle>,
+    /// 0: not set (1).
+    speed: f32,
+    /// The song that plays, or the one that waits for its beat to take over.
+    song: SongOut,
+    /// While a change of the song waits: the one still heard.
+    waiting: Option<Waiting>,
+    clock_paused: bool,
+}
+
+/// A song on the mixer. The default is silence: no layers and no grid.
+#[derive(Clone, Default)]
+struct SongOut {
     /// The song's beat is the clock's ticks plus this.
     offset: f64,
     bpm: f32,
     beats_per_bar: u32,
-    /// 0: not set (1).
-    speed: f32,
     volume: f32,
     bus: AudioBus,
-    /// The playing song's layers, by voice id.
+    /// Its layers, by voice id.
     layers: Vec<u64>,
-    clock_paused: bool,
+}
+
+/// A new song or a stop that waits for its beat.
+struct Waiting {
+    at: ClockTime,
+    /// The song that plays until then.
+    heard: SongOut,
+    /// The music's speed was changed meanwhile, which took the place of the
+    /// clock's planned change to the new song's tempo.
+    tempo_due: bool,
 }
 
 impl MusicOut {
     fn speed(&self) -> f32 {
         if self.speed > 0.0 { self.speed } else { 1.0 }
     }
-    fn ticks_per_minute(&self) -> ClockSpeed {
-        ClockSpeed::TicksPerMinute(f64::from(self.bpm * self.speed()))
+    fn ticks_per_minute(&self, song: &SongOut) -> ClockSpeed {
+        ClockSpeed::TicksPerMinute(f64::from(song.bpm * self.speed()))
     }
-    /// When `at` comes on the song's grid: a clock time, or now.
+    /// The song that is heard now.
+    fn heard(&self) -> &SongOut {
+        self.waiting.as_ref().map_or(&self.song, |w| &w.heard)
+    }
+    /// When `at` comes on the grid of the song that is heard: a clock time,
+    /// or now.
     fn when(&self, at: Quantize) -> StartTime {
+        let song = self.heard();
         let Some(clock) = &self.clock else {
             return StartTime::Immediate;
         };
-        if at == Quantize::Now || self.bpm <= 0.0 {
+        if at == Quantize::Now || song.bpm <= 0.0 {
             return StartTime::Immediate;
         }
         let t = clock.time();
-        let beat = t.ticks as f64 + t.fraction + self.offset;
-        let target = boundary(beat, at, self.beats_per_bar, self.bpm) - self.offset;
+        let beat = t.ticks as f64 + t.fraction + song.offset;
+        let target = boundary(beat, at, song.beats_per_bar, song.bpm) - song.offset;
         StartTime::ClockTime(ClockTime::from_ticks_f64(clock.id(), target.max(0.0)))
+    }
+    /// Lets go of a change whose beat has come.
+    fn settle(&mut self) {
+        let now = self.clock.as_ref().map(ClockHandle::time);
+        let come = |w: &Waiting| now.is_none_or(|now| now >= w.at);
+        let Some(w) = self.waiting.take_if(|w| come(w)) else {
+            return;
+        };
+        if w.tempo_due && self.song.bpm > 0.0 {
+            let ticks = self.ticks_per_minute(&self.song);
+            if let Some(clock) = &mut self.clock {
+                clock.set_speed(ticks, tween(StartTime::Immediate, 0.0));
+            }
+        }
     }
 }
 
@@ -131,17 +170,22 @@ impl Audio {
         fade: f32,
         at: Quantize,
     ) -> Vec<u64> {
+        self.call_off_change();
         let when = self.music.when(at);
         // The old grid's beats per second, to time the tempo change.
-        let old_rate = f64::from(self.music.bpm * self.music.speed()) / 60.0;
+        let old_rate = f64::from(self.music.song.bpm * self.music.speed()) / 60.0;
         self.music_out(when, fade);
         // The new song's grid starts where it does.
-        self.music.bpm = bpm;
-        self.music.beats_per_bar = beats_per_bar.max(1);
-        self.music.volume = volume;
-        self.music.bus = bus;
+        self.music.song = SongOut {
+            offset: 0.0,
+            bpm,
+            beats_per_bar: beats_per_bar.max(1),
+            volume,
+            bus,
+            layers: Vec::new(),
+        };
         let mut start = when;
-        let ticks = self.music.ticks_per_minute();
+        let ticks = self.music.ticks_per_minute(&self.music.song);
         if bpm > 0.0 {
             if self.music.clock.is_none() {
                 self.new_music_clock(0.0);
@@ -169,7 +213,7 @@ impl Audio {
                     ..Default::default()
                 };
                 clock.set_speed(ticks, change);
-                self.music.offset = -at_tick;
+                self.music.song.offset = -at_tick;
             }
         }
         let speed = self.music.speed();
@@ -194,13 +238,43 @@ impl Audio {
             self.realize(id);
             ids.push(id);
         }
-        self.music.layers.clone_from(&ids);
+        self.music.song.layers.clone_from(&ids);
         ids
     }
 
-    /// Fades the playing song's layers out from `when` and lets them go.
+    /// Takes back a new song or a stop that waits for its beat: what was
+    /// queued is never heard, and the song that is goes on as the playing one.
+    fn call_off_change(&mut self) {
+        self.music.settle();
+        let Some(w) = self.music.waiting.take() else { return };
+        let queued = std::mem::replace(&mut self.music.song, w.heard);
+        self.fade_layers(&queued.layers, StartTime::Immediate, 0.0);
+        if self.music.song.bpm > 0.0 {
+            let ticks = self.music.ticks_per_minute(&self.music.song);
+            if let Some(clock) = &mut self.music.clock {
+                // In place of the change to the queued song's tempo.
+                clock.set_speed(ticks, tween(StartTime::Immediate, 0.0));
+            }
+        }
+    }
+
+    /// Fades the playing song out from `when`, which leaves silence: until
+    /// then its grid goes on.
     fn music_out(&mut self, when: StartTime, fade: f32) {
-        for id in std::mem::take(&mut self.music.layers) {
+        let heard = std::mem::take(&mut self.music.song);
+        self.fade_layers(&heard.layers, when, fade);
+        if let StartTime::ClockTime(at) = when {
+            self.music.waiting = Some(Waiting {
+                at,
+                heard,
+                tempo_due: false,
+            });
+        }
+    }
+
+    /// Fades `layers` out from `when` and lets them go.
+    fn fade_layers(&mut self, layers: &[u64], when: StartTime, fade: f32) {
+        for &id in layers {
             let Some(v) = self.playing.get_mut(&id) else {
                 continue;
             };
@@ -220,16 +294,21 @@ impl Audio {
     }
 
     pub fn music_stop(&mut self, fade: f32, at: Quantize) {
+        self.call_off_change();
         let when = self.music.when(at);
         self.music_out(when, fade);
     }
 
     pub fn music_layer(&mut self, layer: usize, volume: f32, fade: f32, at: Quantize) {
+        self.music.settle();
         let when = self.music.when(at);
-        let Some(&id) = self.music.layers.get(layer) else {
+        // The song that is heard then.
+        let queued = matches!((&self.music.waiting, when), (Some(w), StartTime::ClockTime(at)) if at >= w.at);
+        let song = if queued { &self.music.song } else { self.music.heard() };
+        let Some(&id) = song.layers.get(layer) else {
             return;
         };
-        let song_volume = self.music.volume;
+        let song_volume = song.volume;
         if let Some(v) = self.playing.get_mut(&id) {
             let from = v
                 .level
@@ -241,6 +320,7 @@ impl Audio {
     }
 
     pub fn music_stinger(&mut self, sound: u32, bus: AudioBus, at: Quantize) -> u64 {
+        self.music.settle();
         let when = self.music.when(at);
         self.next += 1;
         let id = self.next;
@@ -260,18 +340,23 @@ impl Audio {
     pub fn music_speed(&mut self, speed: f32, fade: f32) {
         self.music.speed = speed;
         let t = tween(StartTime::Immediate, fade);
-        for &id in &self.music.layers {
-            if let Some(v) = self.playing.get_mut(&id) {
+        self.music.settle();
+        let heard = self.music.waiting.iter().flat_map(|w| &w.heard.layers);
+        for id in self.music.song.layers.iter().chain(heard) {
+            if let Some(v) = self.playing.get_mut(id) {
                 v.params.speed = speed;
                 if let Some(real) = &mut v.real {
                     real.handle.set_speed(speed, t);
                 }
             }
         }
-        if self.music.bpm > 0.0 {
-            let ticks = self.music.ticks_per_minute();
+        if self.music.heard().bpm > 0.0 {
+            let ticks = self.music.ticks_per_minute(self.music.heard());
             if let Some(clock) = &mut self.music.clock {
                 clock.set_speed(ticks, t);
+            }
+            if let Some(w) = &mut self.music.waiting {
+                w.tempo_due = true;
             }
         }
     }
@@ -283,14 +368,14 @@ impl Audio {
 
     /// A clock for the music, started at `beat` of the song.
     fn new_music_clock(&mut self, beat: f64) {
-        let speed = self.music.ticks_per_minute();
+        let speed = self.music.ticks_per_minute(&self.music.song);
         let Some(manager) = self.manager() else {
             return;
         };
         if let Ok(mut clock) = manager.add_clock(speed) {
             clock.start();
             self.music.clock = Some(clock);
-            self.music.offset = beat;
+            self.music.song.offset = beat;
             self.music.clock_paused = false;
         }
     }
@@ -298,20 +383,22 @@ impl Audio {
     /// The output is going away: its clock goes with it.
     pub(super) fn drop_music_clock(&mut self) {
         self.music.clock = None;
+        // What waited for it happens at once (see `forget_clock`).
+        self.music.waiting = None;
     }
 
     /// The output was opened again: a new clock, at the beat the first
     /// layer had reached.
     pub(super) fn restart_music_clock(&mut self, position: f64) {
         self.music.clock = None;
-        if self.music.bpm > 0.0 && !self.music.layers.is_empty() {
-            self.new_music_clock(position * f64::from(self.music.bpm) / 60.0);
+        if self.music.song.bpm > 0.0 && !self.music.song.layers.is_empty() {
+            self.new_music_clock(position * f64::from(self.music.song.bpm) / 60.0);
         }
     }
 
     /// The first layer's place in its sound, for opening the output again.
     pub(super) fn music_position(&self) -> Option<f64> {
-        let id = self.music.layers.first()?;
+        let id = self.music.song.layers.first()?;
         let v = self.playing.get(id)?;
         Some(v.real.as_ref().map_or(v.position, |r| r.handle.position()))
     }
@@ -319,7 +406,8 @@ impl Audio {
     /// Holds the clock while the music's bus is paused, so the grid stays
     /// on the music.
     pub(super) fn update_music(&mut self) {
-        let paused = self.buses.paused(self.music.bus);
+        self.music.settle();
+        let paused = self.buses.paused(self.music.heard().bus);
         if let Some(clock) = &mut self.music.clock
             && paused != self.music.clock_paused
         {
@@ -335,13 +423,13 @@ impl Audio {
     /// For tests: layer `i`'s voice id.
     #[cfg(test)]
     pub(crate) fn music_layer_id(&self, i: usize) -> Option<u64> {
-        self.music.layers.get(i).copied()
+        self.music.song.layers.get(i).copied()
     }
 
     /// For tests: the clock's song beat.
     #[cfg(test)]
     pub(crate) fn music_clock_beat(&self) -> Option<f64> {
         let t = self.music.clock.as_ref()?.time();
-        Some(t.ticks as f64 + t.fraction + self.music.offset)
+        Some(t.ticks as f64 + t.fraction + self.music.heard().offset)
     }
 }
