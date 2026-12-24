@@ -4177,6 +4177,7 @@ impl Game {
                 self.run_headless_frame(&mut ctx);
                 // As before a drawn frame, so a test finds them in the UI.
                 crate::interact::show_prompts(&mut ctx);
+                crate::ui::follow_world(&mut ctx, true);
             } else {
                 self.begin_timings(&mut ctx);
                 ctx.set_in_sim(true);

@@ -108,6 +108,7 @@ pub struct Editor {
     /// The name of the level in front.
     active: Option<String>,
     pub runner: Runner,
+    pub running: crate::running::Running,
     pub log: Log,
     pub thumbnails: Thumbnails,
     pub toasts: Vec<Toast>,
@@ -187,6 +188,7 @@ impl Editor {
             materials: 0,
             active: None,
             runner: Runner::new(ctx),
+            running: crate::running::Running::default(),
             log: Log::default(),
             thumbnails: Thumbnails::default(),
             toasts: Vec::new(),
@@ -250,6 +252,7 @@ impl Editor {
             || self.files.asking.is_some()
             || self.new_component.is_some()
             || self.code_wanted.is_some()
+            || self.running.left.is_some()
     }
 
     /// The Files panel has the keys in this frame.
@@ -662,6 +665,7 @@ impl Editor {
         for event in self.runner.poll() {
             self.take_played(event);
         }
+        self.update_running();
         // Not in the middle of a drag, which it would hold up.
         let dragging = self.ctx.input(|i| i.pointer.any_down());
         if self.kept.elapsed().as_secs() >= u64::from(self.settings.keep_every()) && !dragging {

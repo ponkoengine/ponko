@@ -226,6 +226,31 @@ fn ldtk_entities_show_their_whole_picture() {
 }
 
 #[test]
+fn ldtk_entities_repeat_and_cut_their_picture() {
+    let project = r#"{"jsonVersion": "1.5.3", "defs": {
+        "entities": [{"uid": 1, "tileRenderMode": "Repeat"},
+            {"uid": 2, "tileRenderMode": "NineSlice", "nineSliceBorders": [8, 16, 8, 8]}],
+        "tilesets": [{"identifier": "T", "uid": 1, "relPath": "tiles.png", "tileGridSize": 8, "__cWid": 4, "__cHei": 3}]},
+        "levels": [{"identifier": "L", "iid": "l", "layerInstances": [{"__identifier": "Entities", "__type": "Entities",
+        "__cWid": 7, "__cHei": 6, "__gridSize": 8, "entityInstances": [
+            {"__identifier": "Fence", "iid": "a", "defUid": 1, "px": [56, 8], "__pivot": [1, 1], "width": 56, "height": 8,
+                "__tile": {"tilesetUid": 1, "x": 0, "y": 0, "w": 24, "h": 8}},
+            {"__identifier": "Platform", "iid": "b", "defUid": 2, "px": [0, 16], "__pivot": [0, 0], "width": 48, "height": 32,
+                "__tile": {"tilesetUid": 1, "x": 0, "y": 0, "w": 32, "h": 24}}]}]}]}"#;
+    let files = MemorySource::new("maps")
+        .with("tiles.png", image(&["RGBY", "BYWR", "WRGB"]))
+        .with("map.ldtk", project);
+    let shown = draw((7, 6), files, |ctx| {
+        ctx.spawn_level("map.ldtk", Vec2::ZERO).unwrap();
+    });
+    // The borders keep their size (16 pixels on the right); the rest repeats.
+    assert_picture(
+        &shown,
+        &["RGBRGBR", ".......", "RGGGBY.", "BYYYWR.", "BYYYWR.", "WRRRGB."],
+    );
+}
+
+#[test]
 fn every_2d_camera_draws_the_tiles_it_sees() {
     // A row of 1000 tiles with every 8th one red, and one behind it that
     // moves half as fast, seen from two places far apart.
