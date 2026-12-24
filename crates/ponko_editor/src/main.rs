@@ -94,7 +94,7 @@ mod turntable;
 mod view;
 mod widgets;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
@@ -181,20 +181,25 @@ fn main() -> ExitCode {
 }
 
 /// eframe's side of the window.
-struct Window(App);
+struct Window {
+    app: App,
+    /// Set when the window is gone.
+    over: Rc<Cell<bool>>,
+}
 
 impl eframe::App for Window {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        self.0.editor.game.router.borrow_mut().in_window(frame.winit_window());
-        self.0.frame(ui);
+        self.app.editor.game.router.borrow_mut().in_window(frame.winit_window());
+        self.app.frame(ui);
     }
 
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
-        app::clear_color(&self.0.editor.ctx)
+        app::clear_color(&self.app.editor.ctx)
     }
 
     fn on_exit(&mut self) {
-        self.0.remember();
+        self.app.remember();
+        self.over.set(true);
     }
 }
 
@@ -218,6 +223,8 @@ fn window(project: Option<PathBuf>, open: Option<String>) -> eframe::Result {
     }
     let router: Rc<RefCell<Option<Rc<RefCell<Router>>>>> = Rc::default();
     let made = router.clone();
+    let over = Rc::new(Cell::new(false));
+    let gone = over.clone();
     let make =
         move |cc: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
             let state = cc.wgpu_render_state.as_ref().ok_or("no graphics card to draw with")?;
@@ -237,17 +244,18 @@ fn window(project: Option<PathBuf>, open: Option<String>) -> eframe::Result {
             if let Some(open) = open {
                 app.editor.request(Request::Open(open));
             }
-            Ok(Box::new(Window(app)))
+            Ok(Box::new(Window { app, over: gone }))
         };
     let events = EventLoop::with_user_event().build()?;
     let app = eframe::create_native("Ponko", options, Box::new(make), &events);
-    events.run_app(&mut First { router, app })?;
+    events.run_app(&mut First { router, over, app })?;
     Ok(())
 }
 
 /// The window's events, which a game that is shown in it may have for itself.
 struct First<'a> {
     router: Rc<RefCell<Option<Rc<RefCell<Router>>>>>,
+    over: Rc<Cell<bool>>,
     app: eframe::EframeWinitApplication<'a>,
 }
 
@@ -293,6 +301,11 @@ impl ApplicationHandler<UserEvent> for First<'_> {
 
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
         self.app.about_to_wait(events);
+        // eframe ends with the next event after the window's last, and there
+        // may be none.
+        if self.over.get() {
+            events.exit();
+        }
     }
 
     fn suspended(&mut self, events: &ActiveEventLoop) {
