@@ -872,6 +872,7 @@ fn before_tick(ctx: &mut Ctx, tick: u64) {
     let time = ctx.net.replication.level_time();
     let time = time.unwrap_or_else(|| tick as f64 * f64::from(dt));
     crate::moving_platform::before_tick(&mut ctx.world, time, dt);
+    crate::path::before_tick(ctx, dt);
 }
 
 /// Predicted steps are about to run: the level they ask is what the last

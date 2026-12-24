@@ -189,6 +189,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::options` | **experimental** | [Options page](options-page.md) |
 | `ponko::origin` | **tested** | its own rustdoc |
 | `ponko::particles` | **tested** | [Drawing](drawing.md) |
+| `ponko::path` | **tested** | [Paths: things that go along a line](paths.md) |
 | `ponko::perf` | **tested** | [Performance and profiling](profiling.md) |
 | `ponko::planet` | **tested** | its own rustdoc |
 | `ponko::pointer` | **tested** | [Click and drag things](pointer.md) |

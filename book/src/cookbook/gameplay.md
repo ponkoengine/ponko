@@ -166,7 +166,7 @@ Step towards the player every tick, and stop at arm's length so the enemy does n
 
 ## A guard that patrols and gives chase
 
-A component can be an enum: the state is its value, and the AI is one `match` on it. The guard walks between two points, chases when the player comes near, and starts a new route from where it stands when they leave.
+The guard goes along a [path](../paths.md), chases when the player comes near, and finds the shortest way back to its path when they leave. The path is an entity of its own, drawn in the editor or made in code, and several guards can share it. In C++, which has no paths yet, the guard walks between two points.
 
 <div class="lang-pair">
 <div>

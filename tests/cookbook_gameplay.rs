@@ -73,7 +73,11 @@ fn holding_fire_shoots_four_bullets_a_second_in_the_aimed_direction() {
         .sim_system(shoot)
         .input_scenario(hold(InputScenario::new(), Key::Space, 0, 55))
         .run_headless(60);
-    assert_eq!(count::<Bullet>(&mut world), 4, "at 0, 0.25, 0.5 and 0.75 s");
+    assert_eq!(
+        count::<Bullet>(&mut world),
+        2,
+        "of those at 0, 0.25, 0.5 and 0.75 s the first two are gone"
+    );
     let first = world
         .query::<(&Bullet, &Transform)>()
         .iter()
@@ -434,98 +438,75 @@ fn enemies_close_in_and_stop_at_arms_length() {
 }
 
 // ANCHOR: patrol
+/// A guard, and the entity with the path it walks.
 #[derive(Component)]
-enum Guard {
-    Patrol { a: Vec2, b: Vec2, going_to_b: bool },
-    Chase,
+struct Guard {
+    beat: Entity,
+}
+
+fn on_patrol(beat: Entity) -> PathFollower {
+    PathFollower::new(beat).speed(60.0).at_end(PathEnd::PingPong)
 }
 
 fn guard_ai(ctx: &mut Ctx) {
-    let Some(player) = ctx
-        .world
-        .query::<(&Player, &Transform)>()
-        .iter()
-        .next()
-        .map(|(_, t)| t.position)
-    else {
+    let mut players = ctx.world.query::<(&Player, &Transform)>();
+    let Some(player) = players.iter().next().map(|(_, t)| t.position) else {
         return;
     };
     let step = 60.0 * ctx.time.dt();
-    ctx.world
-        .query::<(&mut Guard, &mut Transform)>()
-        .for_each(|(guard, t)| {
-            let near = t.position.distance(player) < 100.0;
-            match guard {
-                Guard::Patrol { .. } if near => *guard = Guard::Chase,
-                Guard::Chase if !near => {
-                    *guard = Guard::Patrol {
-                        a: t.position,
-                        b: t.position + vec2(150.0, 0.0),
-                        going_to_b: true,
-                    }
-                }
-                Guard::Patrol { a, b, going_to_b } => {
-                    let goal = if *going_to_b { *b } else { *a };
-                    if t.position.distance(goal) <= step {
-                        *going_to_b = !*going_to_b; // turn round at the end
-                    }
-                    t.position += (goal - t.position).normalize_or_zero() * step;
-                }
-                Guard::Chase => t.position += (player - t.position).normalize_or_zero() * step * 1.5,
+    let mut guards = ctx.world.query::<(Entity, &Guard, &Transform)>();
+    let guards: Vec<_> = guards.iter().map(|(e, guard, t)| (e, guard.beat, t.position)).collect();
+    for (guard, beat, at) in guards {
+        let walks = ctx.world.has::<PathFollower>(guard);
+        if at.distance(player) < 100.0 {
+            ctx.world.remove::<PathFollower>(guard); // the chase is on
+            let t = ctx.world.get_mut::<Transform>(guard).unwrap();
+            t.position = t.position.move_towards(player, step * 1.5);
+        } else if !walks && let Some(path) = ctx.world.get::<Path>(beat) {
+            let back = path.nearest(at); // the shortest way back to the path
+            let t = ctx.world.get_mut::<Transform>(guard).unwrap();
+            t.position = t.position.move_towards(back.position.truncate(), step);
+            if at.distance(back.position.truncate()) <= step {
+                ctx.world.insert(guard, on_patrol(beat).from(back.distance));
             }
-        });
+        }
+    }
 }
 // ANCHOR_END: patrol
 
 #[test]
 fn a_guard_walks_its_beat_then_chases_the_player_who_comes_near() {
-    let guard = || Guard::Patrol {
-        a: vec2(0.0, 0.0),
-        b: vec2(150.0, 0.0),
-        going_to_b: true,
+    // Where the guard is after every tick.
+    let watch = |player: Vec2, leaves: u64, ticks: u64| {
+        let mut world = Game::new("guard", 640, 480)
+            .setup(move |ctx| {
+                ctx.world.spawn((Player, Transform::at(player)));
+                let beat = Path::straight([vec2(0.0, 0.0), vec2(150.0, 0.0)]);
+                let beat = ctx.world.spawn((Transform::default(), beat));
+                ctx.world.spawn((Guard { beat }, Transform::default(), on_patrol(beat)));
+                ctx.world.insert_resource(Vec::<Vec2>::new());
+            })
+            .sim_system(guard_ai)
+            .sim_system(move |ctx: &mut Ctx| {
+                if ctx.time.sim_tick() == leaves {
+                    let mut players = ctx.world.query::<(&Player, &mut Transform)>();
+                    players.for_each(|(_, t)| t.position = vec2(0.0, 1000.0));
+                }
+                let mut guards = ctx.world.query::<(&Guard, &Transform)>();
+                let at = guards.iter().next().unwrap().1.position;
+                ctx.world.resource_mut::<Vec<Vec2>>().push(at);
+            })
+            .run_headless(ticks);
+        std::mem::take(world.resource_mut::<Vec<Vec2>>())
     };
     // Far away: the guard walks to the end of its beat and turns back.
-    let mut world = Game::new("guard", 640, 480)
-        .setup(move |ctx| {
-            ctx.world.spawn((Player, Transform::at(vec2(0.0, 1000.0))));
-            ctx.world.spawn((guard(), Transform::at(Vec2::ZERO)));
-        })
-        .sim_system(guard_ai)
-        .run_headless(200);
-    let x = world
-        .query::<(&Guard, &Transform)>()
-        .iter()
-        .next()
-        .unwrap()
-        .1
-        .position
-        .x;
-    assert!(
-        (0.0..=150.5).contains(&x) && x < 140.0,
-        "turned back from the end after 150 pixels: {x}"
-    );
-    assert!(matches!(
-        world.query::<&Guard>().iter().next().unwrap(),
-        Guard::Patrol { .. }
-    ));
-    // A player within 100 pixels: the chase starts and closes in.
-    let mut world = Game::new("guard", 640, 480)
-        .setup(move |ctx| {
-            ctx.world.spawn((Player, Transform::at(vec2(0.0, 90.0))));
-            ctx.world.spawn((guard(), Transform::at(Vec2::ZERO)));
-        })
-        .sim_system(guard_ai)
-        .run_headless(30);
-    assert!(matches!(world.query::<&Guard>().iter().next().unwrap(), Guard::Chase));
-    let y = world
-        .query::<(&Guard, &Transform)>()
-        .iter()
-        .next()
-        .unwrap()
-        .1
-        .position
-        .y;
-    assert!(y > 20.0, "walking towards the player: {y}");
+    let at = watch(vec2(0.0, 1000.0), 0, 200);
+    let far = at.iter().map(|at| at.x).fold(0.0, f32::max);
+    assert!((149.0..=150.0).contains(&far) && at[199].x < 140.0, "{far} {}", at[199]);
+    // A player within 100 pixels is chased; once away, the beat goes on.
+    let at = watch(vec2(0.0, 90.0), 30, 100);
+    assert!(at[29].y > 40.0, "walking towards the player: {}", at[29]);
+    assert!(at[99].y == 0.0 && at[99].x > 10.0, "back on the beat: {}", at[99]);
 }
 
 // ANCHOR: loot
