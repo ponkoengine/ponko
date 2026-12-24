@@ -533,11 +533,7 @@ impl Ctx {
             }
         };
         let ui = &mut self.ui;
-        let root = ui
-            .root()
-            .layout(UiLayout::fill())
-            .name("touch.controls")
-            .id();
+        let root = ui.root().layout(UiLayout::fill()).name("touch.controls").id();
         let disc = |color: Color, image: Option<Texture>| UiPaint {
             background: Color::TRANSPARENT,
             hover: Color::TRANSPARENT,

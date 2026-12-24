@@ -105,14 +105,17 @@ impl Kind {
     /// Every file that isn't a picture or a sound.
     #[cfg(test)]
     pub fn texts(self) -> impl Iterator<Item = (&'static str, &'static str)> {
-        self.files().iter().filter_map(|(name, content)| Some((*name, text(content)?)))
+        self.files()
+            .iter()
+            .filter_map(|(name, content)| Some((*name, text(content)?)))
     }
 
     /// The text of one file.
     #[cfg(test)]
     pub fn text(self, name: &str) -> &'static str {
         let file = self.texts().find(|(n, _)| *n == name);
-        file.unwrap_or_else(|| panic!("templates/{} has no {name}", self.folder())).1
+        file.unwrap_or_else(|| panic!("templates/{} has no {name}", self.folder()))
+            .1
     }
 }
 

@@ -44,7 +44,11 @@ fn main() {
     for (kit, base) in KITS {
         let mut found = BTreeMap::new();
         for name in FROM_TEMPLATE {
-            let made = if name == "Cargo.toml.liquid" { "Cargo.toml" } else { name };
+            let made = if name == "Cargo.toml.liquid" {
+                "Cargo.toml"
+            } else {
+                name
+            };
             found.insert(made.to_string(), templates.join(base).join(name));
         }
         for folder in ["common", kit] {

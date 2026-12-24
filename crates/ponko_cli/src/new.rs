@@ -564,7 +564,11 @@ mod tests {
         let e = parse(&["a", "--kit=chess"]).unwrap_err();
         assert!(e.contains("no kit `chess`") && e.contains("platformer"), "{e}");
         assert!(parse(&["a", "--kit"]).unwrap_err().starts_with("--kit needs a value"));
-        assert!(parse(&["a", "--kit", "platformer", "--3d"]).unwrap_err().contains("--kit"));
+        assert!(
+            parse(&["a", "--kit", "platformer", "--3d"])
+                .unwrap_err()
+                .contains("--kit")
+        );
     }
 
     #[test]
@@ -676,7 +680,10 @@ mod tests {
                 "src/main.rs"
             };
             let main = std::fs::read_to_string(dir.join(entry)).unwrap();
-            assert!(main.contains(&format!("my_{}::", kind.folder().replace('-', "_"))), "{main}");
+            assert!(
+                main.contains(&format!("my_{}::", kind.folder().replace('-', "_"))),
+                "{main}"
+            );
             assert!(!dir.join("cargo-generate.toml").exists());
         }
     }
