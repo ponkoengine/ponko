@@ -193,5 +193,5 @@ let replication = Replication::new()
 
 `ctx.fog_start` takes the walls and the levels as arrays with a byte for each
 cell. `fog_set_sight`, `fog_hide` and `fog_remember` are the components,
-`fog_at` answers for a place, `fog_show` is the picture. Tile maps that aren't
+`fog_at` answers for a place, `hidden_in_fog` for an enemy, `fog_show` is the picture. Tile maps that aren't
 square, and `seen_by`, are Rust only.

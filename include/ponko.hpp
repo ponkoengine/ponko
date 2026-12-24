@@ -11855,6 +11855,10 @@ public:
         detail::check(ponko_ctx_fog_at(raw_, team, at, &known.visible, &known.explored));
         return known;
     }
+    /// Whether the fog on this screen hides `e`: ask before drawing something of your own over an enemy.
+    bool hidden_in_fog(entity e) const {
+        bool hidden = false; detail::check(ponko_ctx_hidden_in_fog(raw_, e, &hidden)); return hidden;
+    }
     /// `team` has seen everything within `radius` of `at` from now on: a map that fills in.
     void fog_reveal(std::uint32_t team, vec2 at, float radius) {
         detail::check(ponko_ctx_fog_reveal(raw_, team, at, radius));

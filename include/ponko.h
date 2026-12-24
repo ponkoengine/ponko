@@ -7424,6 +7424,10 @@ enum PonkoStatus ponko_ctx_fog_at(struct PonkoCtx *ctx,
                                   bool *out_visible,
                                   bool *out_explored);
 
+enum PonkoStatus ponko_ctx_hidden_in_fog(struct PonkoCtx *ctx,
+                                         uint64_t entity_bits,
+                                         bool *out_hidden);
+
 enum PonkoStatus ponko_ctx_fog_reveal(struct PonkoCtx *ctx,
                                       uint32_t of_team,
                                       struct PonkoVec2 at,

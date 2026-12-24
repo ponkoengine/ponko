@@ -324,6 +324,29 @@ pub unsafe extern "C" fn ponko_ctx_fog_at(
     })
 }
 
+/// Whether the fog on this machine's screen hides `entity`, or what it hangs
+/// off (Rust `Ctx::hidden_in_fog`): for what a game draws itself, such as a
+/// bar over an enemy.
+/// # Safety
+/// `ctx` null or live; `out_hidden` writable.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_hidden_in_fog(std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_hidden_in_fog(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    out_hidden: *mut bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let e = entity(c, entity_bits)?;
+            out(out_hidden, c.hidden_in_fog(e))
+        })
+    })
+}
+
 /// Team `of_team` has seen everything within `radius` of `at` from now on,
 /// without looking there (Rust `FogOfWar::reveal`): a map that fills in.
 /// # Safety

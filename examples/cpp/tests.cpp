@@ -3027,6 +3027,7 @@ static void fog_of_war() {
             ctx.fog_set_sight(eyes, sees);
             const auto enemy = ctx.world().spawn(ponko::transform_at({14, 4}));
             ctx.fog_hide(enemy, 2);
+            CHECK(ctx.hidden_in_fog(enemy) && !ctx.hidden_in_fog(eyes));
             ctx.fog_remember(enemy, 2, 1.5f);
             ctx.fog_reveal(3, {2, 2}, 1);
             CHECK(ctx.fog_at(3, {2, 2}).explored && !ctx.fog_at(3, {2, 2}).visible);

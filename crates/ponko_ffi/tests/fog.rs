@@ -88,6 +88,9 @@ fn eyes_see_up_to_walls_and_through_an_open_door() {
             let wrong = PonkoSight { team: 32, ..EYES };
             assert_eq!(ponko_ctx_fog_set_sight(ctx, e, &wrong), PONKO_INVALID_ARGUMENT);
             assert_eq!(ponko_ctx_fog_hide(ctx, e, 1, true), PONKO_OK);
+            let mut hidden = false;
+            assert_eq!(ponko_ctx_hidden_in_fog(ctx, e, &mut hidden), PONKO_OK);
+            assert!(hidden, "team 0 is on the screen, and sees nothing");
             assert_eq!(ponko_ctx_fog_remember(ctx, e, 1, 2.0), PONKO_OK);
             assert_eq!(ponko_ctx_fog_hide(ctx, e, 1, false), PONKO_OK);
             assert_eq!(ponko_ctx_fog_remember(ctx, e, 1, -1.0), PONKO_OK);
