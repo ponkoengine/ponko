@@ -289,23 +289,41 @@ unsafe extern "C" fn build_walls(ctx: *mut PonkoCtx, user: *mut c_void) {
     unsafe {
         let walls = &mut *user.cast::<Walls>();
         let w = ponko_ctx_world(ctx);
-        let (mut at3, mut shape3, mut at2, mut shape2, mut surface) = (0, 0, 0, 0, 0);
+        let (mut at3, mut body3, mut shape3) = (0, 0, 0);
+        let (mut at2, mut body2, mut shape2, mut surface) = (0, 0, 0, 0);
         assert_eq!(ponko_transform3d_component(w, &mut at3), PONKO_OK);
+        assert_eq!(ponko_rigid_body3d_component(w, &mut body3), PONKO_OK);
         assert_eq!(ponko_collider3d_component(w, &mut shape3), PONKO_OK);
         assert_eq!(ponko_transform_component(w, &mut at2), PONKO_OK);
+        assert_eq!(ponko_rigid_body_component(w, &mut body2), PONKO_OK);
         assert_eq!(ponko_collider_component(w, &mut shape2), PONKO_OK);
         assert_eq!(ponko_surface_component(w, &mut surface), PONKO_OK);
         let (wood, stone) = (ponko_surface(c"wood".as_ptr()), ponko_surface(c"stone".as_ptr()));
         let cube = ponko_collider3d_box(v3(1.0, 1.0, 1.0));
+        let fixed = ponko_rigid_body3d(PONKO_BODY_FIXED as u32);
         for (x, made_of) in [(9.0, stone), (5.0, wood)] {
             let at = ponko_transform3d_at(v3(x, 0.0, 0.0));
-            let parts = [value(at3, &at), value(shape3, &cube), value(surface, &made_of)];
-            assert_eq!(ponko_spawn(w, parts.as_ptr(), 3, &mut walls.front), PONKO_OK);
+            let parts = [
+                value(at3, &at),
+                value(body3, &fixed),
+                value(shape3, &cube),
+                value(surface, &made_of),
+            ];
+            assert_eq!(ponko_spawn(w, parts.as_ptr(), 4, &mut walls.front), PONKO_OK);
         }
-        let at = ponko_transform_at(PonkoVec2 { x: 50.0, y: 0.0 });
+        let at = PonkoTransform2D {
+            position: PonkoVec2 { x: 50.0, y: 0.0 },
+            ..Default::default()
+        };
         let square = ponko_collider_rect(PonkoVec2 { x: 10.0, y: 10.0 });
-        let parts = [value(at2, &at), value(shape2, &square), value(surface, &stone)];
-        assert_eq!(ponko_spawn(w, parts.as_ptr(), 3, null_mut()), PONKO_OK);
+        let fixed = ponko_rigid_body(PONKO_BODY_FIXED as u32);
+        let parts = [
+            value(at2, &at),
+            value(body2, &fixed),
+            value(shape2, &square),
+            value(surface, &stone),
+        ];
+        assert_eq!(ponko_spawn(w, parts.as_ptr(), 4, &mut 0), PONKO_OK);
     }
 }
 
@@ -319,14 +337,20 @@ unsafe extern "C" fn shoot_at_walls(ctx: *mut PonkoCtx, user: *mut c_void) {
         let mut filter = query_filter();
         let ahead = v3(1.0, 0.0, 0.0);
         for found in [&raw mut walls.first, &raw mut walls.second] {
-            let hit = one(|f, h| ponko_ctx_cast_ray3d_ex(ctx, v3(0.0, 0.0, 0.0), ahead, 20.0, filter, f, h));
+            let hit = one(|f, h| ponko_ctx_cast_ray3d_ex(ctx, v3(0.0, 0.0, 0.0), ahead, 20.0, &filter, f, h));
             assert_eq!(ponko_ctx_surface3d(ctx, &hit.expect("a wall"), found), PONKO_OK);
             assert_eq!(ponko_excluded_add(&mut filter.exclude, walls.front, true), PONKO_OK);
         }
-        assert_eq!(ponko_ctx_surface3d(ctx, std::ptr::null(), &mut 0), PONKO_INVALID_ARGUMENT);
+        assert_eq!(
+            ponko_ctx_surface3d(ctx, std::ptr::null(), &mut 0),
+            PONKO_INVALID_ARGUMENT
+        );
         let (mut found, mut hit) = (false, PonkoRayHit::default());
         let (from, right) = (PonkoVec2 { x: 0.0, y: 0.0 }, PonkoVec2 { x: 1.0, y: 0.0 });
-        assert_eq!(ponko_ctx_cast_ray(ctx, from, right, 100.0, &mut found, &mut hit), PONKO_OK);
+        assert_eq!(
+            ponko_ctx_cast_ray(ctx, from, right, 100.0, &mut found, &mut hit),
+            PONKO_OK
+        );
         assert!(found);
         assert_eq!(ponko_ctx_surface(ctx, &hit, &mut walls.flat), PONKO_OK);
     }
@@ -342,8 +366,14 @@ fn c_learns_what_a_hit_is_made_of() {
         let g = ponko_game_new(c"walls".as_ptr(), 1, 1);
         assert_eq!(ponko_game_physics(g, PonkoVec2 { x: 0.0, y: 0.0 }), PONKO_OK);
         assert_eq!(ponko_game_physics3d(g, v3(0.0, 0.0, 0.0)), PONKO_OK);
-        assert_eq!(ponko_game_sim_system(g, c"shoot".as_ptr(), 5, Some(shoot_at_walls), user), PONKO_OK);
-        assert_eq!(ponko_game_run_headless(g, 2, Some(build_walls), user, &mut world), PONKO_OK);
+        assert_eq!(
+            ponko_game_sim_system(g, c"shoot".as_ptr(), 5, Some(shoot_at_walls), user),
+            PONKO_OK
+        );
+        assert_eq!(
+            ponko_game_run_headless(g, 2, Some(build_walls), user, &mut world),
+            PONKO_OK
+        );
         ponko_world_free(world);
         let name = |id| std::ffi::CStr::from_ptr(ponko_surface_name(id));
         assert_eq!(name(walls.first), c"wood");
