@@ -35,6 +35,8 @@ pub struct Terrains {
     last: Option<egui::Pos2>,
     /// What was painted in the field.
     tried: HashMap<IVec2, u8>,
+    /// The terrain that was tried last.
+    trying: Option<Ground>,
     /// The name of a new one is to be typed.
     named: bool,
     /// What is missing in a state of a tileset's set.
@@ -219,15 +221,16 @@ impl Terrains {
     /// Makes a terrain of the tiles that were chosen, or of all.
     fn add(&mut self, editor: &mut Editor, set: &Set, chosen: &[u32]) {
         let sets = terrain::of(set);
-        let name = terrain::free_name(&sets, "terrain");
         let seen = see(set, chosen);
+        let first = seen.as_ref().and_then(|seen| seen.names.first());
+        let name = terrain::free_name(&sets, first.unwrap_or(&"Terrain"));
         let at = sets.len();
         edit(editor, set, "New Terrain", None, |json| {
             let kind = seen.as_ref().map_or(TerrainKind::Both, |seen| seen.kind);
             let at = terrain::add(json, &name, kind);
             if let Some(seen) = &seen {
-                if seen.terrains > 1 {
-                    terrain::add_terrain(json, at, &format!("{name} below"));
+                for name in seen.names.iter().skip(1) {
+                    terrain::add_terrain(json, at, &terrain::free_name(&sets, name));
                 }
                 terrain::set_marks(json, at, &seen.marks);
             }
@@ -290,7 +293,7 @@ impl Terrains {
             }
             let hint = "Another ground that this one goes over into, like sand beside grass";
             if widgets::icon_button(ui, icons::PLUS, false, hint).clicked() {
-                let name = terrain::free_name(&all, "terrain");
+                let name = terrain::free_name(&all, "Terrain");
                 edit(editor, set, "New Terrain", None, |json| {
                     terrain::add_terrain(json, ground.set, &name);
                 });
@@ -303,6 +306,9 @@ impl Terrains {
         });
         sections::hint(ui, MARKING);
         ui.add_space(6.0);
+        if self.trying.replace(ground) != Some(ground) {
+            self.tried.clear();
+        }
         self.field(ui, sets, set, of, ground.terrain);
         self.lacks(ui, set, of, ground.set);
         row(ui, "Joins At", |ui| {
@@ -315,39 +321,6 @@ impl Terrains {
                 edit(editor, set, "Change Terrain", None, |json| {
                     terrain::set_kind(json, ground.set, terrain::KINDS[at].0);
                 });
-            }
-        });
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let hint = "Compares the borders of the tiles. Choose some first to have only these looked at";
-            if widgets::button(ui, icons::MAGIC_WAND, "Guess from the Picture")
-                .on_hover_text(hint)
-                .clicked()
-            {
-                let seen = see(set, chosen);
-                self.said = Some(said(seen.as_ref()));
-                if let Some(seen) = seen {
-                    self.put(editor, set, ground, &seen.marks, seen.kind, seen.terrains);
-                }
-            }
-            let usual = terrain::usual(chosen.len());
-            if !usual.is_empty() {
-                let more = widgets::icon_button(ui, icons::GRID_FOUR, false, "The chosen tiles are in a usual order");
-                egui::Popup::menu(&more).show(|ui| {
-                    for (name, kind, marks) in usual {
-                        if widgets::menu_item(ui, icons::GRID_FOUR, name, None, true).clicked() {
-                            let mut chosen = chosen.to_vec();
-                            chosen.sort_unstable();
-                            let marks = chosen.into_iter().zip(marks).collect();
-                            self.put(editor, set, ground, &marks, kind, 1);
-                        }
-                    }
-                });
-            }
-            if widgets::button(ui, icons::CHECK, "Done").clicked() {
-                self.editing = None;
-                self.said = None;
             }
         });
         let mut goes_on = of.goes_on;
@@ -363,6 +336,39 @@ impl Terrains {
                 });
             }
         });
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let hint = "Compares the borders of the tiles. Choose some first to have only these looked at";
+            if widgets::button(ui, icons::MAGIC_WAND, "Guess from the Picture")
+                .on_hover_text(hint)
+                .clicked()
+            {
+                let seen = see(set, chosen);
+                self.said = Some(said(seen.as_ref()));
+                if let Some(seen) = seen {
+                    self.put(editor, set, ground, &seen.marks, seen.kind, &seen.names);
+                }
+            }
+            let usual = terrain::usual(chosen.len());
+            if !usual.is_empty() {
+                let more = widgets::icon_button(ui, icons::GRID_FOUR, false, "The chosen tiles are in a usual order");
+                egui::Popup::menu(&more).show(|ui| {
+                    for (name, kind, marks) in usual {
+                        if widgets::menu_item(ui, icons::GRID_FOUR, name, None, true).clicked() {
+                            let mut chosen = chosen.to_vec();
+                            chosen.sort_unstable();
+                            let marks = chosen.into_iter().zip(marks).collect();
+                            self.put(editor, set, ground, &marks, kind, &[]);
+                        }
+                    }
+                });
+            }
+            if widgets::button(ui, icons::CHECK, "Done").clicked() {
+                self.editing = None;
+                self.said = None;
+            }
+        });
     }
 
     fn put(
@@ -372,20 +378,16 @@ impl Terrains {
         ground: Ground,
         new: &BTreeMap<u32, TerrainMarks>,
         kind: TerrainKind,
-        terrains: usize,
+        names: &[&str],
     ) {
         edit(editor, set, "Mark Tiles", None, |json| {
             let count = json["wangsets"][ground.set]["colors"].as_array().map_or(0, Vec::len);
-            let other = (1..=count as u8).find(|n| *n != ground.terrain);
-            let other = match other {
-                None if terrains > 1 => terrain::add_terrain(json, ground.set, "below"),
-                other => other.unwrap_or(0),
-            };
-            let to = |mark: u8| match mark {
-                1 => ground.terrain,
-                2 => other,
-                mark => mark,
-            };
+            let mut own = vec![0, ground.terrain];
+            own.extend((1..=count as u8).filter(|n| *n != ground.terrain));
+            while own.len() <= names.len() {
+                own.push(terrain::add_terrain(json, ground.set, names[own.len() - 1]));
+            }
+            let to = |mark: u8| own.get(usize::from(mark)).copied().unwrap_or(0);
             let mut marks = terrain::marks(json, ground.set);
             for (id, own) in new {
                 let (middle, around) = (to(own.middle), own.around.map(to));

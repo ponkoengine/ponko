@@ -13,9 +13,10 @@ use super::sets::Set;
 #[derive(Debug)]
 pub struct Seen {
     pub kind: TerrainKind,
-    /// The first terrain is 1; 2 is what its corners blend into.
+    /// The first terrain is 1; the others are what its corners blend into.
     pub marks: BTreeMap<u32, TerrainMarks>,
-    pub terrains: usize,
+    /// What color each terrain has, in a word.
+    pub names: Vec<&'static str>,
 }
 
 /// How a tile looks at its eight places and in the middle, as premultiplied
@@ -83,6 +84,90 @@ fn split(values: &mut [f32]) -> Option<(f32, f32)> {
     best.map(|(_, at, apart)| (at, apart))
 }
 
+/// The word for a color.
+fn word(color: Vec4) -> &'static str {
+    let [r, g, b] = (color.truncate() / color.w.max(0.01)).to_array();
+    let (high, low) = (r.max(g).max(b), r.min(g).min(b));
+    let strong = (high - low) / high.max(0.01);
+    if strong < 0.15 || high < 0.1 {
+        return match high {
+            high if high < 0.2 => "Black",
+            high if high < 0.8 => "Grey",
+            _ => "White",
+        };
+    }
+    let turn = if high == r {
+        ((g - b) / (high - low)).rem_euclid(6.0)
+    } else if high == g {
+        (b - r) / (high - low) + 2.0
+    } else {
+        (r - g) / (high - low) + 4.0
+    };
+    match turn * 60.0 {
+        turn if (15.0..68.0).contains(&turn) && high > 0.7 && strong < 0.6 => "Sand",
+        turn if (10.0..50.0).contains(&turn) && high < 0.75 => "Brown",
+        turn if (15.0..45.0).contains(&turn) => "Orange",
+        turn if (45.0..68.0).contains(&turn) => "Yellow",
+        turn if (68.0..165.0).contains(&turn) => "Green",
+        turn if (165.0..255.0).contains(&turn) => "Blue",
+        turn if (255.0..335.0).contains(&turn) => "Purple",
+        _ => "Red",
+    }
+}
+
+/// The grounds that have a tile of their own, one that looks the same all
+/// over, and what each corner belongs to. Nothing if there are less than two.
+fn grounds(looks: &[Look]) -> Option<Seen> {
+    let even = |look: &&Look| {
+        look.middle.w > 0.5
+            && look
+                .around
+                .iter()
+                .flatten()
+                .all(|color| color.distance(look.middle) < 0.12)
+    };
+    let mut colors: Vec<Vec4> = Vec::new();
+    for look in looks.iter().filter(even) {
+        if colors.iter().all(|color| color.distance(look.middle) > 0.16) {
+            colors.push(look.middle);
+        }
+    }
+    if !(2..=8).contains(&colors.len()) {
+        return None;
+    }
+    let nearest = |to: Vec4| {
+        let far = colors.iter().map(|color| color.distance(to));
+        let near = far.enumerate().min_by(|a, b| a.1.total_cmp(&b.1))?;
+        Some((near.0 as u8 + 1, near.1))
+    };
+    let mut off = 0;
+    let marks: BTreeMap<u32, TerrainMarks> = looks
+        .iter()
+        .map(|look| {
+            let around = std::array::from_fn(|i| {
+                if i % 2 == 0 {
+                    return 0;
+                }
+                let (mark, far) = nearest(look.around[i][0]).unwrap_or((0, 0.0));
+                off += usize::from(far > 0.16);
+                mark
+            });
+            let middle = TerrainKind::Corners.middle(&around);
+            (look.id, TerrainMarks { middle, around })
+        })
+        .collect();
+    let mut names: Vec<&str> = Vec::new();
+    for color in &colors {
+        names.push(word(*color));
+    }
+    // Corners of something else: this is no sheet of such grounds alone.
+    (off * 8 <= looks.len() * 4).then_some(Seen {
+        kind: TerrainKind::Corners,
+        marks,
+        names,
+    })
+}
+
 /// Finds out how `ids` join up; nothing if they don't seem to.
 pub fn guess(picture: &RgbaImage, set: &Set, ids: &[u32]) -> Option<Seen> {
     let looks: Vec<Look> = ids.iter().filter_map(|&id| look(picture, set, id)).take(256).collect();
@@ -100,17 +185,27 @@ pub fn guess(picture: &RgbaImage, set: &Set, ids: &[u32]) -> Option<Seen> {
         // Where all look the same nothing ends.
         let limit = |found: Option<(f32, f32)>| found.filter(|(_, apart)| *apart > 0.06);
         let (side, corner) = (limit(split(&mut sides)), limit(split(&mut corners)));
-        let halves = |look: &Look, i: usize| {
-            let limit = if i % 2 == 0 { side } else { corner };
-            far(look, i).map(|far| limit.is_none_or(|(at, _)| far < at))
-        };
-        let goes_on = |look: &Look, i: usize| halves(look, i) == [true; 2];
+        let halves = |look: &Look, i: usize| far(look, i).map(|far| side.is_none_or(|(at, _)| far < at));
         // Where grounds blend, a border runs through the middle of sides.
         let torn = looks
             .iter()
             .flat_map(|look| (0..8).step_by(2).map(move |i| halves(look, i)))
             .filter(|[a, b]| a != b)
             .count();
+        let blends = corner.is_some() && torn > looks.len();
+        // Otherwise only a corner between two sides that go on says something:
+        // the outer ones are often cut away, and further off than all inner.
+        let mut inner = Vec::new();
+        for look in &looks {
+            let on: [bool; 4] = std::array::from_fn(|i| halves(look, i * 2) == [true; 2]);
+            let between = (0..4).filter(|&i| on[i] && on[(i + 1) % 4]);
+            inner.extend(between.map(|i| far(look, i * 2 + 1)[0]));
+        }
+        let corner = if blends { corner } else { limit(split(&mut inner)) };
+        let goes_on = |look: &Look, i: usize| match i % 2 {
+            0 => halves(look, i) == [true; 2],
+            _ => corner.is_none_or(|(at, _)| far(look, i)[0] < at),
+        };
         let seen: Vec<(&Look, [bool; 8])> = looks
             .iter()
             .map(|look| (look, std::array::from_fn(|i| goes_on(look, i))))
@@ -123,7 +218,6 @@ pub fn guess(picture: &RgbaImage, set: &Set, ids: &[u32]) -> Option<Seen> {
         let corners_of = |on: &[bool; 8]| std::array::from_fn(|i| i % 2 == 1 && on[i]);
         let blob = |on: &[bool; 8]| std::array::from_fn(|i| on[i] && (i % 2 == 0 || on[i - 1] && on[(i + 1) % 8]));
         let (by_side, by_corner, by_both) = (patterns(&sides_of), patterns(&corners_of), patterns(&blob));
-        let blends = corner.is_some() && torn > looks.len();
         let (kind, count, apart) = if blends {
             (TerrainKind::Corners, by_corner, corner)
         } else if by_both > by_side && corner.is_some() {
@@ -169,11 +263,21 @@ pub fn guess(picture: &RgbaImage, set: &Set, ids: &[u32]) -> Option<Seen> {
         let seen = Seen {
             kind,
             marks: marks.filter(|(_, marks)| *marks != TerrainMarks::default()).collect(),
-            terrains: 1 + usize::from(two),
+            names: if two {
+                vec![word(full.middle), "Other"]
+            } else {
+                vec![word(full.middle)]
+            },
         };
         best = Some((score, seen));
     }
-    best.map(|(_, seen)| seen)
+    let (_, seen) = best?;
+    if seen.kind == TerrainKind::Corners
+        && let Some(all) = grounds(&looks)
+    {
+        return Some(all);
+    }
+    Some(seen)
 }
 
 #[cfg(test)]
@@ -262,6 +366,33 @@ mod tests {
     }
 
     #[test]
+    fn small_inner_corners_are_seen_beside_outer_ones_that_are_cut_away() {
+        let both = |mask: u8| std::array::from_fn(|i| mask >> i & 1);
+        let all = mix(ponko::tilemap::AutoTile::BLOB_MASKS
+            .iter()
+            .map(|mask| both(*mask))
+            .collect());
+        let (picture, set) = sheet(&all, |marks: &[u8; 8], x, y| {
+            let corner = [
+                x > 0.8 && y < -0.8,
+                x > 0.8 && y > 0.8,
+                x < -0.8 && y > 0.8,
+                x < -0.8 && y < -0.8,
+            ];
+            let cut = (0..4).any(|i| corner[i] && marks[i * 2] == 0 && marks[(i * 2 + 2) % 8] == 0);
+            if cut {
+                [0, 0, 0, 0]
+            } else if ends(marks, x, y, 0.1) {
+                [44, 30, 30, 255]
+            } else {
+                [140, 96, 64, 255]
+            }
+        });
+        let ids: Vec<u32> = (0..47).collect();
+        check(&all, &guess(&picture, &set, &ids).unwrap(), TerrainKind::Both);
+    }
+
+    #[test]
     fn roads_are_seen_by_their_sides() {
         let sides = |mask: u8| std::array::from_fn(|i| if i % 2 == 0 { mask >> (i / 2) & 1 } else { 0 });
         let all = mix((0..16).map(sides).collect());
@@ -295,11 +426,43 @@ mod tests {
         });
         let ids: Vec<u32> = (0..16).collect();
         let seen = guess(&picture, &set, &ids).unwrap();
-        assert_eq!((seen.kind, seen.terrains), (TerrainKind::Corners, 2));
+        assert_eq!((seen.kind, seen.names.len()), (TerrainKind::Corners, 2));
         // Which of the two is the first is all the same.
         let swap = seen.marks[&0].around != all[0];
         for (id, marks) in all.iter().enumerate() {
             let marks = marks.map(|mark| if swap && mark > 0 { 3 - mark } else { mark });
+            assert_eq!(seen.marks[&(id as u32)].around, marks, "tile {id}");
+        }
+    }
+
+    #[test]
+    fn three_grounds_in_one_sheet_are_told_apart() {
+        let pair = |a: u8, b: u8| {
+            (0..16).map(move |mask: u8| -> [u8; 8] {
+                std::array::from_fn(|i| match i % 2 {
+                    0 => 0,
+                    _ if mask >> (i / 2) & 1 == 0 => a,
+                    _ => b,
+                })
+            })
+        };
+        let all = mix(pair(1, 2).chain(pair(2, 3).skip(1)).collect());
+        let (picture, set) = sheet(&all, |marks, x, y| {
+            let part = |x: f32, y: f32| (1.0 + x) * (1.0 + y) / 4.0;
+            let near = [part(x, -y), part(x, y), part(-x, y), part(-x, -y)];
+            let much = |of: u8| -> f32 { (0..4).filter(|i| marks[i * 2 + 1] == of).map(|i| near[i]).sum() };
+            let most = (1..=3).max_by(|a, b| much(*a).total_cmp(&much(*b)));
+            [[70, 150, 60, 255], [220, 200, 130, 255], [50, 110, 200, 255]][usize::from(most.unwrap_or(1)) - 1]
+        });
+        let ids: Vec<u32> = (0..all.len() as u32).collect();
+        let seen = guess(&picture, &set, &ids).unwrap();
+        let mut names = seen.names.clone();
+        names.sort_unstable();
+        assert_eq!(names, ["Blue", "Green", "Sand"]);
+        let own = |name| 1 + seen.names.iter().position(|n| *n == name).unwrap() as u8;
+        let own = [0, own("Green"), own("Sand"), own("Blue")];
+        for (id, marks) in all.iter().enumerate() {
+            let marks = marks.map(|mark| own[usize::from(mark)]);
             assert_eq!(seen.marks[&(id as u32)].around, marks, "tile {id}");
         }
     }

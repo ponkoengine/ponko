@@ -346,6 +346,8 @@ impl TerrainSet {
         if usize::from(terrain) > self.terrains.len() {
             return Vec::new();
         }
+        // Without a border to nothing, a hole is just a hole.
+        let alone = alone || terrain == 0 && !self.pairs.iter().any(|&(a, b)| a != 0 && b == 0);
         let mut painting = Painting {
             set: self,
             at,

@@ -9,8 +9,23 @@ use std::sync::Arc;
 use ponko::tilemap::{TerrainKind, TerrainMarks, TerrainSet};
 use serde_json::{Value, json};
 
+use super::set_property;
 use super::sets::Set;
-use super::{property, set_property};
+
+/// The colors of terrains that are called after what they look like.
+const WORDS: &[(&str, &str)] = &[
+    ("Green", "#3ddc5a"),
+    ("Blue", "#3aa0ff"),
+    ("Sand", "#ffb020"),
+    ("Yellow", "#ffd52e"),
+    ("Brown", "#ff8a3c"),
+    ("Orange", "#ff7a1a"),
+    ("Red", "#ff4d4d"),
+    ("Purple", "#b06cff"),
+    ("Grey", "#7fd6e8"),
+    ("White", "#f05ad0"),
+    ("Black", "#8f9bff"),
+];
 
 /// The colors of new terrains.
 const COLORS: [&str; 8] = [
@@ -77,7 +92,11 @@ pub fn add(tileset: &mut Value, name: &str, kind: TerrainKind) -> usize {
 /// Adds a terrain to set `set`; its number, counted from 1.
 pub fn add_terrain(tileset: &mut Value, set: usize, name: &str) -> u8 {
     let colors = list(&mut tileset["wangsets"][set], "colors");
-    let color = COLORS[colors.len() % COLORS.len()];
+    // One that goes with a name like "Sand", else the next that is free.
+    let named = |word: &&(&str, &str)| name.starts_with(word.0);
+    let free = |color: &&&str| colors.iter().all(|other| other["color"] != **color);
+    let color = WORDS.iter().find(named).map(|word| word.1).filter(|color| free(&color));
+    let color = color.or_else(|| COLORS.iter().find(free).copied()).unwrap_or(COLORS[0]);
     colors.push(json!({ "name": name, "color": color, "probability": 1, "tile": -1 }));
     colors.len().min(254) as u8
 }
@@ -188,11 +207,6 @@ fn write(set: &mut Value, marks: &BTreeMap<u32, TerrainMarks>) {
             .filter_map(|(id, marks)| Some((whole(marks)?, std::cmp::Reverse(*id))));
         color["tile"] = best.max().map_or(json!(-1), |(_, id)| json!(id.0));
     }
-}
-
-/// Whether there is something in a set's file that `goes_on` stands for.
-pub fn goes_on(tileset: &Value, set: usize) -> bool {
-    property(&tileset["wangsets"][set], "edge_is_empty") != Some(&Value::Bool(true))
 }
 
 /// What a tile with `marks` is, in words: for one that is missing.
