@@ -205,6 +205,9 @@ pub(super) struct Pins {
     /// Arrows, and whether they show.
     arrows: HashMap<UiId, bool>,
     each: Vec<Each>,
+    /// Counts the worlds that were loaded: an entity of the one before is
+    /// another now.
+    world: u32,
     /// The layer's children, and the same from far to near.
     children: Vec<UiId>,
     order: Vec<UiId>,
@@ -357,6 +360,16 @@ impl Ui {
         }
     }
 
+    /// The world was replaced: what was pinned goes with its entity, whose
+    /// id may be something else's in the new one.
+    pub(crate) fn forget_pins(&mut self) {
+        let pins = self.pins.quiet();
+        pins.world = pins.world.wrapping_add(1);
+        for id in std::mem::take(&mut pins.nodes).into_keys() {
+            self.remove(id);
+        }
+    }
+
     /// Where the layout puts node `id` of this size.
     pub(super) fn world_spot(&self, id: UiId, size: Vec2) -> Spot {
         if self.pins.nodes.is_empty() {
@@ -450,8 +463,13 @@ impl<C: Component> Drop for PinEach<'_, C> {
         let mut tags: HashMap<Entity, (UiId, u32)> = HashMap::new();
         let mut round = 0_u32;
         let mut seen: Option<Tick> = None;
+        let mut of_world = self.ui.pins.world;
         self.ui.pins.each.push(Box::new(move |ui, world| {
             round = round.wrapping_add(1);
+            if of_world != ui.pins.world {
+                of_world = ui.pins.world;
+                tags.clear(); // `forget_pins` removed them
+            }
             if seen.is_none() {
                 world.track_changes::<C>();
             }

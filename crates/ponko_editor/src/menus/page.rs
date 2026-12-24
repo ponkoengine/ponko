@@ -8,11 +8,13 @@ use eframe::egui::{
 use serde_json::{Value, json};
 
 use super::canvas::{self, Canvas, Map};
-use super::preview::{Look, Preview};
-use super::{change, context_menu, kinds, state, tree};
+use super::frames::{self, Frame, Screen, View};
+use super::preview::{Amount, Look, Preview, WAYS};
+use super::route::Walk;
+use super::{change, checks, context_menu, kinds, state, tree};
 use crate::editor::{Editor, Request};
-use crate::editors::{AssetEditor, EditorDef};
-use crate::project::{AssetKind, Project};
+use crate::editors::{AssetEditor, EditorDef, said};
+use crate::project::AssetKind;
 use crate::theme::{self, size, space, theme};
 use crate::{icons, overlay, widgets};
 
@@ -23,50 +25,6 @@ inventory::submit! {
     }
 }
 
-/// A window a game may have.
-pub struct Screen {
-    pub name: &'static str,
-    /// Its size in points, 0 for that of the game's own window.
-    pub size: [f32; 2],
-    pub touch: bool,
-    /// What its corners and camera cover: top, right, bottom, left.
-    pub insets: [f32; 4],
-}
-
-const fn screen(name: &'static str, w: f32, h: f32) -> Screen {
-    Screen {
-        name,
-        size: [w, h],
-        touch: false,
-        insets: [0.0; 4],
-    }
-}
-
-pub const SCREENS: [Screen; 7] = [
-    screen("The Game's Window", 0.0, 0.0),
-    Screen {
-        name: "Phone",
-        size: [844.0, 390.0],
-        touch: true,
-        insets: [0.0, 47.0, 21.0, 47.0],
-    },
-    Screen {
-        name: "Phone, Upright",
-        size: [390.0, 844.0],
-        touch: true,
-        insets: [47.0, 0.0, 34.0, 0.0],
-    },
-    Screen {
-        name: "Tablet",
-        size: [1180.0, 820.0],
-        touch: true,
-        insets: [24.0, 0.0, 20.0, 0.0],
-    },
-    screen("Steam Deck", 1280.0, 800.0),
-    screen("Full HD", 1920.0, 1080.0),
-    screen("Wide Screen", 2560.0, 1080.0),
-];
-
 /// Behind the menu, as the game may be.
 const BEHIND: [(&str, Color32); 3] = [
     ("Dark Game", Color32::from_rgb(0x2b, 0x30, 0x3a)),
@@ -74,15 +32,32 @@ const BEHIND: [(&str, Color32); 3] = [
     ("Grey", Color32::from_rgb(0x80, 0x80, 0x80)),
 ];
 
+/// Menus in which several things are chosen.
+const STAYS: egui::PopupCloseBehavior = egui::PopupCloseBehavior::CloseOnClickOutside;
+
 struct Page {
     name: String,
     canvas: Canvas,
-    preview: Option<Result<Preview, String>>,
-    screen: usize,
+    walk: Walk,
+    view: View,
+    /// The pictures of the view, and the one that the mouse is in.
+    frames: Vec<Frame>,
+    active: usize,
+    /// The one whose picture is brought up to date next.
+    turn: usize,
+    /// The one screen of a view that has one.
+    screen: &'static str,
     behind: usize,
+    /// How large the player wants the text.
+    text: f32,
+    amount: Amount,
     /// How large the picture is drawn; as it fits without one.
     zoom: Option<f32>,
     pan: Vec2,
+    /// With several pictures: how much larger they are than fits, and how
+    /// far they are scrolled.
+    larger: f32,
+    scrolled: f32,
     adder: Option<Adder>,
 }
 
@@ -94,32 +69,24 @@ struct Adder {
     new: bool,
 }
 
-/// The size of a screen, for a project whose window has `own`.
-pub fn size_of(screen: &Screen, project: Option<&Project>) -> [f32; 2] {
-    if screen.size[0] > 0.0 {
-        return screen.size;
-    }
-    project.and_then(|p| p.window).unwrap_or([1280.0, 720.0])
-}
-
-/// The theme file that the game's code loads, else the only one there is.
-pub fn theme_of(project: &Project) -> Option<String> {
-    let all = project.of_kind(AssetKind::Theme);
-    let in_code = |name: &&String| project.index.uses(name).iter().any(|u| u.file.ends_with(".rs"));
-    let used = all.iter().find(in_code).cloned();
-    used.or_else(|| all.into_iter().next())
-}
-
 impl Page {
     fn new(name: String) -> Self {
         Self {
             name,
             canvas: Canvas::default(),
-            preview: None,
-            screen: 0,
+            walk: Walk::default(),
+            view: View::Edit,
+            frames: Vec::new(),
+            active: 0,
+            turn: 0,
+            screen: "Game's Window",
             behind: 0,
+            text: 1.0,
+            amount: Amount::Set,
             zoom: None,
             pan: Vec2::ZERO,
+            larger: 1.0,
+            scrolled: 0.0,
             adder: None,
         }
     }
@@ -143,38 +110,17 @@ impl Page {
             widgets::command_button(ui, editor, "edit.undo", false);
             widgets::command_button(ui, editor, "edit.redo", false);
             ui.separator();
-            let own = size_of(&SCREENS[0], editor.project.as_ref());
-            let size = |i: usize| if i == 0 { own } else { SCREENS[i].size };
-            let [w, h] = size(self.screen);
-            let button = ui.button(format!("{}  {w} \u{d7} {h}  {}", icons::MONITOR, icons::CARET_DOWN));
-            let button = button.on_hover_text("How large the game's window is");
-            egui::Popup::menu(&button).show(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                for (i, screen) in SCREENS.iter().enumerate() {
-                    let [w, h] = size(i);
-                    let icon = match (i == self.screen, screen.touch) {
-                        (true, _) => icons::CHECK,
-                        (false, true) => icons::DEVICE_MOBILE,
-                        (false, false) => icons::MONITOR,
-                    };
-                    if widgets::menu_item(ui, icon, &format!("{}  {w} \u{d7} {h}", screen.name), None, true).clicked() {
-                        (self.screen, self.zoom, self.pan) = (i, None, Vec2::ZERO);
-                        ui.close();
-                    }
-                }
-            });
-            language_button(ui, editor);
-            let button = widgets::icon_button(ui, icons::IMAGE, false, "What is behind the menu");
-            egui::Popup::menu(&button).show(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                for (i, (name, _)) in BEHIND.iter().enumerate() {
-                    let icon = if i == self.behind { icons::CHECK } else { icons::SQUARE };
-                    if widgets::menu_item(ui, icon, name, None, true).clicked() {
-                        self.behind = i;
-                        ui.close();
-                    }
-                }
-            });
+            self.views(ui);
+            ui.separator();
+            if self.view == View::Sizes {
+                self.sizes_button(ui, editor);
+            } else {
+                self.screen_button(ui, editor);
+            }
+            if self.view != View::Languages {
+                language_button(ui, editor);
+            }
+            self.look_button(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let (icon, text) = if tried {
                     (icons::STOP, "Back to Editing")
@@ -189,40 +135,201 @@ impl Page {
                 {
                     self.try_it(editor, !tried);
                 }
-                let zoom = self
-                    .zoom
-                    .map_or_else(|| "Fit".to_string(), |z| format!("{:.0} %", z * 100.0));
-                let button = ui
-                    .button(RichText::new(zoom).size(size::SMALL))
-                    .on_hover_text("How large it is drawn");
-                egui::Popup::menu(&button).show(|ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    for (name, zoom) in [
-                        ("Fit", None),
-                        ("50 %", Some(0.5)),
-                        ("100 %", Some(1.0)),
-                        ("200 %", Some(2.0)),
-                    ] {
-                        let icon = if self.zoom == zoom {
-                            icons::CHECK
-                        } else {
-                            icons::MAGNIFYING_GLASS
-                        };
-                        if widgets::menu_item(ui, icon, name, None, true).clicked() {
-                            (self.zoom, self.pan) = (zoom, Vec2::ZERO);
-                            ui.close();
-                        }
-                    }
-                });
+                self.zoom_button(ui);
             });
         });
+    }
+
+    /// The ways to look at the menu.
+    fn views(&mut self, ui: &mut Ui) {
+        let all = [
+            (View::Edit, icons::PENCIL_SIMPLE, "Edit", "One picture of the menu"),
+            (
+                View::Sizes,
+                icons::SQUARES_FOUR,
+                "Sizes",
+                "On several screens side by side. Each can be edited",
+            ),
+            (
+                View::Languages,
+                icons::TRANSLATE,
+                "Languages",
+                "In every language, with longer texts and from right to left",
+            ),
+            (
+                View::Controller,
+                icons::GAME_CONTROLLER,
+                "Controller",
+                "Where the arrow keys and a controller lead",
+            ),
+        ];
+        // Words where there is room for them.
+        let words = ui.available_width() > 760.0;
+        for (view, icon, name, help) in all {
+            let on = self.view == view;
+            let picked = if words {
+                let button = ui.selectable_label(on, format!("{icon}  {name}"));
+                button.on_hover_text(help).clicked()
+            } else {
+                widgets::icon_button(ui, icon, on, &format!("{name}: {help}")).clicked()
+            };
+            if picked && !on {
+                (self.view, self.active, self.scrolled, self.larger) = (view, 0, 0.0, 1.0);
+                (self.zoom, self.pan) = (None, Vec2::ZERO);
+            }
+        }
+    }
+
+    /// Which screen the menu is on, in a view with one.
+    fn screen_button(&mut self, ui: &mut Ui, editor: &mut Editor) {
+        let all = frames::screens(editor);
+        let now = self.screen(&all);
+        let [w, h] = now.size;
+        let button = ui.button(format!("{}  {w} \u{d7} {h}  {}", icons::MONITOR, icons::CARET_DOWN));
+        let button = button.on_hover_text(format!("{}: how large the game's window is", now.name));
+        egui::Popup::menu(&button).close_behavior(STAYS).show(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for screen in &all {
+                let icon = match (screen.name == self.screen, screen.touch) {
+                    (true, _) => icons::CHECK,
+                    (false, true) => icons::DEVICE_MOBILE,
+                    (false, false) => icons::MONITOR,
+                };
+                if widgets::menu_item(ui, icon, &titled(screen), None, true).clicked() {
+                    (self.screen, self.zoom, self.pan) = (screen.name, None, Vec2::ZERO);
+                    ui.close();
+                }
+            }
+            if own_size(ui, editor) {
+                self.screen = frames::OWN;
+            }
+        });
+    }
+
+    /// Which screens are shown side by side.
+    fn sizes_button(&mut self, ui: &mut Ui, editor: &mut Editor) {
+        let all = frames::screens(editor);
+        let shown = &editor.settings.screens.shown;
+        let count = all.iter().filter(|s| shown.iter().any(|name| name == s.name)).count();
+        let what = if count == 1 { "Screen" } else { "Screens" };
+        let button = ui.button(format!("{}  {count} {what}  {}", icons::MONITOR, icons::CARET_DOWN));
+        let button = button.on_hover_text("Which screens are shown side by side");
+        egui::Popup::menu(&button).close_behavior(STAYS).show(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for screen in &all {
+                let shown = &mut editor.settings.screens.shown;
+                let at = shown.iter().position(|name| name == screen.name);
+                let icon = if at.is_some() { icons::CHECK } else { "" };
+                // One of them stays.
+                let free = at.is_none() || count > 1;
+                if widgets::menu_item(ui, icon, &titled(screen), None, free).clicked() {
+                    match at {
+                        Some(at) => drop(shown.remove(at)),
+                        None => shown.push(screen.name.to_string()),
+                    }
+                    editor.settings.save();
+                }
+            }
+            if own_size(ui, editor) {
+                let shown = &mut editor.settings.screens.shown;
+                if !shown.iter().any(|name| name == frames::OWN) {
+                    shown.push(frames::OWN.to_string());
+                }
+            }
+        });
+    }
+
+    /// What is behind the menu, how large its text is and what it is filled
+    /// with.
+    fn look_button(&mut self, ui: &mut Ui) {
+        let usual = self.text == 1.0 && self.amount == Amount::Set;
+        let hint = "What it is shown with: the text's size, the values, what is behind it";
+        let button = widgets::icon_button(ui, icons::EYE, !usual, hint);
+        egui::Popup::menu(&button).close_behavior(STAYS).show(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let group = |ui: &mut Ui, title: &str, names: &[&str], now: Option<usize>, help: &str| {
+                ui.add_space(space::S);
+                ui.label(RichText::new(title).size(size::SMALL).color(theme(ui).text_dim));
+                ui.add_space(2.0);
+                ui.set_width(270.0);
+                let picked = ui.scope(|ui| said::segments(ui, names, now));
+                picked.response.on_hover_text(help);
+                ui.add_space(space::S);
+                picked.inner
+            };
+            let sizes = [1.0, 1.25, 1.5, 2.0];
+            let now = sizes.iter().position(|size| *size == self.text);
+            let help = "As a player chooses it who can't read small letters";
+            let names = ["100 %", "125 %", "150 %", "200 %"];
+            if let Some(i) = group(ui, "Size of the Text", &names, now, help) {
+                self.text = sizes[i];
+            }
+            let amounts = [Amount::Least, Amount::Set, Amount::Most];
+            let now = amounts.iter().position(|amount| *amount == self.amount);
+            let help = "The values of the game: 0, no name and no rows; the examples; or 9,999,999, long names \
+                        and 500 rows";
+            if let Some(i) = group(ui, "Values", &["Nothing", "Examples", "The Most"], now, help) {
+                self.amount = amounts[i];
+            }
+            let names = BEHIND.map(|(name, _)| name);
+            if let Some(i) = group(ui, "Behind It", &names, Some(self.behind), "What is seen of the game") {
+                self.behind = i;
+            }
+        });
+    }
+
+    fn zoom_button(&mut self, ui: &mut Ui) {
+        let single = self.is_single();
+        let now = if single {
+            self.zoom
+        } else {
+            Some(self.larger).filter(|n| *n != 1.0)
+        };
+        let title = now.map_or_else(|| "Fit".to_string(), |z| format!("{:.0} %", z * 100.0));
+        let button = ui
+            .button(RichText::new(title).size(size::SMALL))
+            .on_hover_text("How large it is drawn");
+        if !single {
+            // All of them, as they fit.
+            if button.clicked() {
+                (self.larger, self.scrolled) = (1.0, 0.0);
+            }
+            return;
+        }
+        egui::Popup::menu(&button).show(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (name, zoom) in [
+                ("Fit", None),
+                ("50 %", Some(0.5)),
+                ("100 %", Some(1.0)),
+                ("200 %", Some(2.0)),
+            ] {
+                let icon = if self.zoom == zoom {
+                    icons::CHECK
+                } else {
+                    icons::MAGNIFYING_GLASS
+                };
+                if widgets::menu_item(ui, icon, name, None, true).clicked() {
+                    (self.zoom, self.pan) = (zoom, Vec2::ZERO);
+                    ui.close();
+                }
+            }
+        });
+    }
+
+    fn is_single(&self) -> bool {
+        matches!(self.view, View::Edit | View::Controller)
+    }
+
+    fn screen(&self, all: &[Screen]) -> Screen {
+        *all.iter().find(|s| s.name == self.screen).unwrap_or(&all[0])
     }
 
     fn try_it(&mut self, editor: &mut Editor, on: bool) {
         let state = state(editor, &self.name);
         state.tried = on;
         state.pose = None;
-        if let Some(Ok(preview)) = &mut self.preview {
+        if let Some(Some(Ok(preview))) = self.frames.get_mut(self.active).map(|f| &mut f.preview) {
             preview.try_it(on);
         }
     }
@@ -240,7 +347,7 @@ impl Page {
             self.try_it(editor, !tried);
             return;
         }
-        if tried || self.canvas.is_busy() {
+        if tried || self.canvas.is_busy() || self.walk.is_busy() {
             return;
         }
         // Out of a part, once nothing in it is picked.
@@ -259,6 +366,20 @@ impl Page {
         {
             state(editor, &self.name).writing = Some(path);
         }
+        if self.view == View::Controller {
+            let route = self.frames.first().and_then(|f| Some(f.ready()?.route.clone()));
+            for (key, way) in [Key::ArrowUp, Key::ArrowDown, Key::ArrowLeft, Key::ArrowRight]
+                .into_iter()
+                .zip(WAYS)
+            {
+                if ui.input_mut(|i| i.consume_key(Modifiers::NONE, key))
+                    && let Some(route) = &route
+                {
+                    Walk::step(editor, &self.name, route, way);
+                }
+            }
+            return;
+        }
         for (key, by) in [
             (Key::ArrowLeft, vec2(-1.0, 0.0)),
             (Key::ArrowRight, vec2(1.0, 0.0)),
@@ -273,75 +394,171 @@ impl Page {
         }
     }
 
-    /// The picture and everything over it.
+    /// Makes `frames` those of the view, and puts them into `room`. How large
+    /// a point of the screen is in the one that is worked in.
+    fn arrange(&mut self, ui: &Ui, editor: &mut Editor, whole: Rect) {
+        let screens = frames::screens(editor);
+        let mut wanted = frames::wanted(editor, self.view, &self.screen(&screens));
+        for frame in &mut wanted {
+            if let Some(old) = self.frames.iter_mut().find(|old| old.is(frame)) {
+                frame.preview = old.preview.take();
+            }
+        }
+        self.frames = wanted;
+        self.active = self.active.min(self.frames.len().saturating_sub(1));
+        let ppp = ui.ctx().pixels_per_point();
+        if self.is_single() {
+            let size = self.frames[0].screen.size;
+            let room = whole.shrink2(vec2(28.0, 26.0));
+            let fit = (room.width() / size[0]).min(room.height() / size[1]).clamp(0.05, 2.0);
+            self.move_view(ui, whole, fit, size);
+            self.frame(editor, whole, fit, size);
+            let zoom = self.zoom.unwrap_or(fit);
+            let rect = Rect::from_center_size(whole.center() + self.pan, vec2(size[0], size[1]) * zoom);
+            self.frames[0].rect = frames::sharp(rect, ppp);
+            return;
+        }
+        let sizes: Vec<[f32; 2]> = self.frames.iter().map(|f| f.screen.size).collect();
+        let room = whole.shrink2(vec2(18.0, 10.0));
+        if ui.rect_contains_pointer(whole) && !ui.ctx().any_popup_open() {
+            let (zoom, scroll) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta().y));
+            self.larger = (self.larger * zoom).clamp(0.3, 4.0);
+            self.scrolled -= scroll;
+        }
+        let (rects, tall) = frames::side_by_side(&sizes, room.size(), self.larger);
+        if std::mem::take(&mut state(editor, &self.name).framing).is_some() {
+            // The one that is worked in, wherever it is.
+            let rect = rects[self.active];
+            self.scrolled = self
+                .scrolled
+                .clamp(rect.bottom() - room.height(), (rect.top() - 30.0).max(0.0));
+        }
+        self.scrolled = self.scrolled.clamp(0.0, (tall - room.height()).max(0.0));
+        for (frame, rect) in self.frames.iter_mut().zip(rects) {
+            let rect = rect.translate(room.min.to_vec2() - vec2(0.0, self.scrolled));
+            frame.rect = frames::sharp(rect, ppp);
+        }
+        let tried = state(editor, &self.name).tried;
+        let free = !self.canvas.is_busy() && state(editor, &self.name).writing.is_none() && !tried;
+        if free
+            && ui.rect_contains_pointer(whole)
+            && !ui.ctx().any_popup_open()
+            && let Some(at) = ui.input(|i| i.pointer.latest_pos())
+            && let Some(over) = self.frames.iter().position(|f| f.rect.expand(8.0).contains(at))
+        {
+            self.active = over;
+        }
+    }
+
+    /// The pictures and everything over them.
     fn picture(&mut self, ui: &mut Ui, editor: &mut Editor, json: &Value) {
         let t = theme(ui);
-        let whole = ui.available_rect_before_wrap();
+        let mut whole = ui.available_rect_before_wrap();
         ui.allocate_rect(whole, Sense::hover());
-        ui.set_clip_rect(whole.intersect(ui.clip_rect()));
+        let below = whole.split_top_bottom_at_y(whole.bottom() - checks::HIGH).1;
+        whole.max.y = below.top();
+        let clip = ui.clip_rect();
+        ui.set_clip_rect(whole.intersect(clip));
         ui.painter().rect_filled(whole, 0.0, t.view_2d);
-        let screen = &SCREENS[self.screen];
-        let size = size_of(screen, editor.project.as_ref());
-        let room = whole.shrink2(vec2(28.0, 26.0));
-        let fit = (room.width() / size[0]).min(room.height() / size[1]).clamp(0.05, 2.0);
         let response = canvas::sense(ui, &self.name, whole);
-        self.move_view(ui, whole, fit, size);
-        self.frame(editor, whole, fit, size);
-        let zoom = self.zoom.unwrap_or(fit);
-        let window = Rect::from_center_size(whole.center() + self.pan, vec2(size[0], size[1]) * zoom);
-        // On whole pixels it is as sharp as in the game.
-        let ppp = ui.ctx().pixels_per_point();
-        let window = Rect::from_min_size(
-            pos2((window.left() * ppp).round() / ppp, (window.top() * ppp).round() / ppp),
-            window.size(),
-        );
-        let old = match &self.preview {
-            Some(Ok(preview)) => preview.is_old(editor),
-            Some(Err(_)) => false,
-            None => true,
-        };
+        self.arrange(ui, editor, whole);
         let tried = state(editor, &self.name).tried;
         let pose = {
             let state = state(editor, &self.name);
             state.pose.and_then(|pose| Some((state.primary()?.clone(), pose)))
         };
-        let look = Look {
-            scale: zoom * ppp,
-            theme: editor.project.as_ref().and_then(theme_of),
-            language: editor.texts.language().to_string(),
-            pose,
-            behind: BEHIND[self.behind].1,
-            touch: screen.touch,
-            insets: screen.insets,
-            ..Look::new(&self.name, size)
-        };
-        if old {
-            self.preview = Some(Preview::new(editor, look.clone()));
-        }
+        let ppp = ui.ctx().pixels_per_point();
+        let active = self.active;
+        let zoom = self.frames[active].rect.width() / self.frames[active].screen.size[0];
         let map = Map {
-            origin: window.min,
+            origin: self.frames[active].rect.min,
             zoom,
         };
-        let preview = match &mut self.preview {
-            Some(Ok(preview)) => preview,
-            Some(Err(why)) => {
-                let why = why.clone();
-                widgets::empty(ui, icons::WARNING, "It can't be shown", &why, |_| {});
-                return;
-            }
-            None => return,
-        };
-        if tried {
+        let window = self.frames[active].rect;
+        if tried && let Some(Ok(preview)) = &mut self.frames[active].preview {
             let at = ui.input(|i| i.pointer.latest_pos()).filter(|at| window.contains(*at));
             preview.feed(ui, at.map(|at| map.back(at)));
         }
-        let texture = preview.show(editor, look);
-        editor.menus.busy |= preview.is_busy() && !preview.tried;
+        let theme_file = editor.project.as_ref().and_then(frames::theme_of);
+        let (name, behind, text) = (self.name.clone(), BEHIND[self.behind].1, self.text);
+        let (amount, route) = (self.amount, self.view == View::Controller);
+        let look = |frame: &Frame| Look {
+            scale: frame.rect.width() / frame.screen.size[0] * ppp,
+            theme: theme_file.clone(),
+            language: frame.language.clone(),
+            pose: pose.clone(),
+            behind,
+            touch: frame.screen.touch,
+            insets: frame.screen.insets,
+            text,
+            amount,
+            route,
+            ..Look::new(&name, frame.screen.size)
+        };
+        let late = frames::show(editor, &mut self.frames, active, &mut self.turn, whole, &look);
+        if let Some(Err(why)) = &self.frames[active].preview {
+            let why = why.clone();
+            widgets::empty(ui, icons::WARNING, "It can't be shown", &why, |_| {});
+            return;
+        }
+        let Some(preview) = self.frames[active].ready() else {
+            return;
+        };
+        editor.menus.busy |= (late || self.frames.iter().filter_map(Frame::ready).any(Preview::is_busy)) && !tried;
+        let size = self.frames[active].screen.size;
         let state = state(editor, &self.name);
         state.placed.clone_from(&preview.placed);
         state.problems.clone_from(&preview.problems);
         state.colors.clone_from(&preview.colors);
         state.window = Some(Rect::from_min_size(Pos2::ZERO, vec2(size[0], size[1])));
+        let picked = state.picked.clone();
+        for i in 0..self.frames.len() {
+            if self.frames[i].rect.expand(30.0).intersects(whole) {
+                self.one(ui, i, &picked, tried);
+            }
+        }
+        if tried {
+            let said = self.frames[active].ready().and_then(|p| p.said.clone());
+            let text = said.unwrap_or_else(|| "Use it as a player does. Escape goes back.".into());
+            let at = pos2(whole.center().x, whole.bottom() - 16.0);
+            canvas::label(ui.painter(), &t, at, &text, t.accent);
+        } else if self.view == View::Controller {
+            let route = self.frames[active].ready().map(|p| p.route.clone()).unwrap_or_default();
+            self.walk
+                .ui(ui, editor, &self.name, json, whole, map, &route, &response);
+        } else {
+            if is_blank(json)
+                && self.is_single()
+                && ui.ctx().dragged_id().is_none()
+                && egui::DragAndDrop::payload::<super::Adding>(ui.ctx()).is_none()
+            {
+                self.begin(ui, editor, window.intersect(whole));
+            }
+            let room = if self.is_single() {
+                whole
+            } else {
+                window.expand(10.0).intersect(whole)
+            };
+            self.canvas
+                .ui(ui, editor, &self.name, json, room, window, map, &response);
+            let name = self.name.clone();
+            response.context_menu(|ui| context_menu(ui, editor, &name));
+        }
+        self.adding(ui, editor, whole);
+        ui.set_clip_rect(clip);
+        let lines = checks::gather(&self.frames, json, self.view);
+        if let Some(to) = checks::bar(ui, editor, &self.name, json, below, &self.frames, &lines) {
+            self.active = to;
+            super::state(editor, &self.name).framing = Some(true);
+        }
+    }
+
+    /// Frame `i` with its name.
+    fn one(&self, ui: &Ui, i: usize, picked: &[tree::Path], tried: bool) {
+        let t = theme(ui);
+        let frame = &self.frames[i];
+        let (window, on) = (frame.rect, i == self.active);
+        let [w, h] = frame.screen.size;
         let shade = egui::Shadow {
             offset: [0, 4],
             blur: 18,
@@ -349,41 +566,64 @@ impl Page {
             color: Color32::from_black_alpha(70),
         };
         ui.painter().add(shade.as_shape(window, CornerRadius::ZERO));
-        if let Some(texture) = texture {
-            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            ui.painter().image(texture, window, uv, Color32::WHITE);
+        match frame.ready().and_then(Preview::texture) {
+            Some(texture) => {
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                ui.painter().image(texture, window, uv, Color32::WHITE);
+            }
+            None => drop(ui.painter().rect_filled(window, 0.0, BEHIND[self.behind].1)),
         }
-        let line = Stroke::new(1.0, t.line);
-        ui.painter().rect_stroke(window, 0.0, line, StrokeKind::Outside);
-        covered(ui, screen, map, size);
-        let [w, h] = size;
-        let text = format!("{}  {w} \u{d7} {h}", screen.name);
-        let at = window.right_top() - vec2(0.0, 5.0);
-        ui.painter().text(
-            at,
-            Align2::RIGHT_BOTTOM,
-            text,
-            theme::regular(size::SMALL),
-            t.text_faint,
-        );
-        if tried {
-            let said = preview.said.clone();
-            let text = said.unwrap_or_else(|| "Use it as a player does. Escape goes back.".into());
-            let at = pos2(whole.center().x, whole.bottom() - 16.0);
-            canvas::label(ui.painter(), &t, at, &text, t.accent);
+        let single = self.is_single();
+        let line = if on && !single { t.accent } else { t.line };
+        ui.painter()
+            .rect_stroke(window, 0.0, Stroke::new(1.0, line), StrokeKind::Outside);
+        let map = Map {
+            origin: window.min,
+            zoom: window.width() / w,
+        };
+        covered(ui, &frame.screen, map, frame.screen.size);
+        if !on && !tried {
+            // The same thing here.
+            for placed in frame.ready().into_iter().flat_map(|p| &p.placed) {
+                if picked.contains(&placed.path) {
+                    let line = Stroke::new(1.0, t.accent.gamma_multiply(0.75));
+                    let rect = map.rect(placed.rect).intersect(window);
+                    ui.painter().rect_stroke(rect, 0.0, line, StrokeKind::Outside);
+                }
+            }
+        }
+        let font = theme::regular(size::SMALL);
+        let y = window.top() - 5.0;
+        if single {
+            let text = format!("{}  {w} \u{d7} {h}", frame.title);
+            ui.painter()
+                .text(pos2(window.right(), y), Align2::RIGHT_BOTTOM, text, font, t.text_faint);
             return;
         }
-        if is_blank(json)
-            && ui.ctx().dragged_id().is_none()
-            && egui::DragAndDrop::payload::<super::Adding>(ui.ctx()).is_none()
-        {
-            self.begin(ui, editor, window.intersect(whole));
+        let color = if on { t.text } else { t.text_dim };
+        let name = pos2(window.left(), y);
+        let name = ui.painter().text(
+            name,
+            Align2::LEFT_BOTTOM,
+            &frame.title,
+            theme::medium(size::SMALL),
+            color,
+        );
+        let mut left = name.right() + 8.0;
+        let flaws = frame.ready().map_or(0, |p| p.flaws.len());
+        if flaws > 0 && !tried {
+            let text = format!("{} {flaws}", icons::WARNING);
+            let shown = ui
+                .painter()
+                .text(pos2(left, y), Align2::LEFT_BOTTOM, text, font.clone(), t.warn);
+            left = shown.right() + 8.0;
         }
-        self.canvas
-            .ui(ui, editor, &self.name, json, whole, window, map, &response);
-        let name = self.name.clone();
-        response.context_menu(|ui| context_menu(ui, editor, &name));
-        self.adding(ui, editor, whole);
+        let text = format!("{w} \u{d7} {h}");
+        let galley = ui.painter().layout_no_wrap(text, font, t.text_faint);
+        if self.view == View::Sizes && left + galley.size().x < window.right() {
+            let at = pos2(window.right() - galley.size().x, y - galley.size().y);
+            ui.painter().galley(at, galley, t.text_faint);
+        }
     }
 
     /// Moves and zooms the view with the mouse.
@@ -626,6 +866,40 @@ impl Page {
             self.adder = None;
         }
     }
+}
+
+fn titled(screen: &Screen) -> String {
+    let [w, h] = screen.size;
+    format!("{}  {w} \u{d7} {h}", screen.name)
+}
+
+/// Asks for the size of the screen that is the person's own; whether it was
+/// changed.
+fn own_size(ui: &mut Ui, editor: &mut Editor) -> bool {
+    let mut size = editor.settings.screens.own;
+    let mut done = false;
+    let changed = ui.horizontal(|ui| {
+        ui.add_space(30.0);
+        ui.spacing_mut().item_spacing.x = space::S;
+        let mut changed = false;
+        for (i, n) in size.iter_mut().enumerate() {
+            if i == 1 {
+                ui.label("\u{d7}");
+            }
+            let field = egui::DragValue::new(n).range(100.0..=8000.0).max_decimals(0).speed(4.0);
+            let field = ui.add(field).on_hover_text("Type or drag a size of your own");
+            changed |= field.changed();
+            done |= field.drag_stopped() || field.lost_focus();
+        }
+        changed
+    });
+    if changed.inner {
+        editor.settings.screens.own = size;
+    }
+    if done {
+        editor.settings.save();
+    }
+    changed.inner
 }
 
 /// The language that menus and levels are shown in.

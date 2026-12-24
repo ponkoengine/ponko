@@ -482,7 +482,7 @@ let options = LevelOptions::default()
   `without_colliders()` spawns no colliders.
 - `ctx.despawn_level(root)` removes everything a level spawned.
 - `without_saved_objects()` spawns none of the prefab objects, for
-  [loading a save](#levels-and-saves).
+  [loading a save](#saves-of-a-level-that-doesnt-remember).
 - `ctx.assets.load_level(path, &options)` reads a level without spawning it,
   for tools or your own spawning: its tilesets, layers, objects and
   properties as plain data (`Level`).
@@ -609,14 +609,59 @@ components as in [C and C++](c-cpp.md). Hot reload applies changes to
 the level's placement and mapped fields. A failed parse or component
 conversion leaves the previous level running.
 
-### Levels and saves
+### Levels that remember
 
-The level file can rebuild its tiles, colliders and plain objects, so world
-saves leave them out: `spawn_level` marks everything it spawns with
-`NotSaved` (`ponko::reflect::NotSaved`; give it to your own entities too),
-except the objects it spawns as prefabs. Those are the game's state, a
-chest opened or a coin collected, and the save holds them. To load, load the
-save, then spawn the level around it without the prefab objects:
+`enter_level` spawns a level like `spawn_level_with`, and `leave_level` takes
+it away and remembers how it was: entered again, the taken coin is gone, the
+chest is open and the crate stands where it was pushed. World saves hold what
+every level remembers and which ones are open, and `load_world` opens those
+again. The [cookbook](cookbook/world.md#two-rooms-and-a-door) has two rooms
+with a door between them.
+
+```rust
+# use ponko::prelude::*;
+# use ponko::tilemap::LevelOptions;
+# fn f(ctx: &mut Ctx, hero_at: Vec2) -> Result<(), Error> {
+let options = LevelOptions::default()
+    .prefab("Chest", "prefabs/chest.json")
+    .forgets("Bat") // there again each time
+    .remembers_only_gone("Coin"); // taken or not, nothing else: a smaller save
+let room = ctx.enter_level("rooms/crypt.tmx", Vec2::ZERO, options)?;
+ctx.world.spawn((d2::Transform::at(hero_at), BelongsToLevel(room))); // dropped loot stays in the room
+
+ctx.leave_level(room);
+ctx.level_memory().forget("rooms/crypt.tmx"); // it starts over; forget_all() for a new game
+# Ok(()) }
+```
+
+| Remembered | Not remembered |
+|---|---|
+| objects that are gone, by the id the file gives them | what the file has and nobody changed: change the level in its editor and players see it |
+| reflected components that aren't as the file made them | components without `Serialize` and `Deserialize` |
+| tiles changed with `set_level_tile` | tiles written into the `TileMap` directly |
+| what has `BelongsToLevel(room)`, also in an LDtk or glTF level | what else the game spawned: it stays in the world when the room goes |
+
+Take `BelongsToLevel` off an object to carry it out: it is gone in its room
+and lives on. In Tiled an object is known by its id, in LDtk by its `iid`, in
+a [glTF file](blender.md) by its node's path. A level's name is its path,
+with `#` and the level for an LDtk project. To have one file as several
+places, name each with `enter_level_as`. `despawn_level` on an entered level
+forgets what happened since it was entered.
+
+C++: `ponko::enter_level`, `leave_level`, `entered_level`, `forget_level` and
+`world.set_level(e, room)`, with `forgets` and `remembers_only_gone` in
+`level_options`. C: `ponko_ctx_enter_level` (and `ponko_ctx_enter_level3d` for
+a glTF file) with `PonkoLevelOptionsEx`, `ponko_ctx_leave_level`,
+`ponko_ctx_entered_level`, `ponko_ctx_forget_level` and
+`ponko_world_set_level`.
+
+### Saves of a level that doesn't remember
+
+A level spawned with `spawn_level` is left out of world saves, as its file can
+rebuild its tiles, colliders and plain objects (they have `NotSaved`,
+`ponko::reflect::NotSaved`; give it to your own entities too). The objects it
+spawns as prefabs are saved. After a load, spawn the level around them without
+those objects:
 
 <div class="lang-pair">
 <div>
@@ -695,7 +740,34 @@ if let Some(cell) = ctx.level_cell_at(level, ground, at) {
 
 `set_level_tiles` changes many cells at once. `level_tile_info` gives the
 class and properties of a tile, for how hard it is to dig, say. The file
-stays as it is, so a saved game has to remember the changes itself.
+stays as it is; a level that was [entered](#levels-that-remember) remembers
+the changes, also in saves.
+
+### Terrains
+
+A terrain is ground whose borders are chosen by themselves. Make them in
+[the editor](new-editor.md#ground-whose-borders-come-by-themselves), or in
+Tiled as a terrain set. A game can paint with them too: the cells get the
+terrain, and those around them the borders and corners that belong there.
+`None` takes away what is there, as when a wall is dug through.
+
+```rust
+# use ponko::prelude::*;
+# fn dig(ctx: &mut Ctx, level: Entity) {
+let ground = ctx.level_layer(level, "Ground").expect("a layer called Ground");
+ctx.paint_level_terrain(level, ground, &[ivec2(4, 7), ivec2(5, 7)], Some("grass"));
+ctx.paint_level_terrain(level, ground, &[ivec2(9, 7)], None);
+if ctx.level_terrain(level, ground, ivec2(4, 7)).as_deref() == Some("grass") {
+    // soft steps
+}
+# }
+```
+
+Which tile a cell gets depends only on what is around it, never on the order
+things were painted in. Where several tiles fit, the place of the cell and
+their weights decide. Decorations of the editor, flowers on grass, follow the
+change. `Tileset::terrains` has the sets, and `TerrainSet::paint` works on any
+grid of your own. Terrains aren't in the C API yet.
 
 ### A map in a level file
 

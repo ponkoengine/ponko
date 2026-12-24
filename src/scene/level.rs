@@ -311,14 +311,14 @@ fn difference(name: &str, from: &Value, to: &Value) -> Value {
 
 /// What an entity has beyond, or without, what its prefab gives it.
 #[derive(Default)]
-struct Changes {
-    components: Components,
-    remove: Vec<String>,
+pub(crate) struct Changes {
+    pub(crate) components: Components,
+    pub(crate) remove: Vec<String>,
 }
 
 /// The changes that turn `from` into `to`. Where `before` (a file's changes
 /// that gave `gave`) still says what `to` has, it is kept as it is written.
-fn changes(
+pub(crate) fn changes(
     world: &World,
     from: &Components,
     to: &Components,
@@ -527,7 +527,7 @@ fn tell_dropped(world: &World, path: &str, e: Entity, inside: &HashSet<Entity>) 
 }
 
 /// The transform of `e` that its parent works out every tick, if it has one.
-fn placed_by_parent(world: &World, e: Entity) -> Option<&'static str> {
+pub(crate) fn placed_by_parent(world: &World, e: Entity) -> Option<&'static str> {
     if world.has::<crate::attach::Attached>(e) {
         return Some("Transform2D");
     }
@@ -541,7 +541,7 @@ fn placed_by_parent(world: &World, e: Entity) -> Option<&'static str> {
 /// Takes out of `components` what a parent works out for them
 /// ([`placed_by_parent`]): moving the parent mustn't change its children's
 /// lines.
-fn leave_out_placed(placed: Option<&str>, components: &mut Components) {
+pub(crate) fn leave_out_placed(placed: Option<&str>, components: &mut Components) {
     if let Some(name) = placed
         && let Some(Value::Object(t)) = components.get_mut(name)
     {

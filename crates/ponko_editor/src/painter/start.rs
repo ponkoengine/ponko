@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use ponko::prelude::*;
+use ponko::tilemap::TerrainKind;
 use serde_json::json;
 
 use super::{TILES, Target, file_of};
@@ -13,7 +14,7 @@ use crate::editor::Editor;
 use crate::log::Level as Weight;
 use crate::maps::guess::{self, Cuts};
 use crate::maps::sets::{self, Set};
-use crate::maps::{self, Change, Map};
+use crate::maps::{self, Change, Map, block, look, terrain};
 use crate::project::{AssetKind, Project};
 use crate::{live, manifest, settings, thumbnails};
 
@@ -159,6 +160,51 @@ pub fn add_tiles(editor: &mut Editor, target: &Target, name: &str) {
     if let Some(project) = &mut editor.project {
         project.rescan();
     }
+}
+
+/// Puts together all 47 tiles of the block of RPG Maker's at tile `from` of
+/// `set`, in a picture beside its own, and adds them to the map with their
+/// terrain. Says what became of it.
+pub fn add_block(editor: &mut Editor, target: &Target, set: &Set, from: u32) -> Result<(), String> {
+    let project = editor.project.as_ref().ok_or("no project is open")?;
+    let file = set.image().ok_or("it has no picture")?;
+    let bytes = live::read(&file).map_err(|e| e.to_string())?;
+    let picture = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.to_rgba8();
+    let (all, marks) = block::tiles(&picture, set.pixel(from), set.tile());
+    let name = look::color_word(&all, set.tile());
+    let own = file
+        .strip_prefix(project.assets_folder())
+        .map_err(|_| "its picture is outside the project")?
+        .to_string_lossy()
+        .replace('\\', "/");
+    let (parent, stem) = own.rsplit_once('/').unwrap_or(("", &own));
+    let stem = stem.rsplit_once('.').map_or(stem, |(stem, _)| stem);
+    let title = format!("{stem}-{}", name.to_ascii_lowercase());
+    let called = project.free_name(parent, &title, ".png");
+    let mut png = std::io::Cursor::new(Vec::new());
+    all.write_to(&mut png, image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
+    let to = project.file(&called);
+    settings::write_bytes(&to, png.get_ref()).map_err(|e| e.to_string())?;
+    let stem = called.rsplit_once('.').map_or(called.as_str(), |(stem, _)| stem);
+    let title = stem.rsplit('/').next().unwrap_or(stem);
+    let size = ivec2(all.width() as i32, all.height() as i32);
+    let by = Cuts {
+        tile: set.tile(),
+        margin: 0,
+        spacing: 0,
+    };
+    let mut json = sets::cut(title, &format!("{title}.png"), size, by);
+    let at = terrain::add(&mut json, name, TerrainKind::Both);
+    terrain::set_marks(&mut json, at, &marks);
+    let tiles = format!("{stem}.tsj");
+    settings::write_file(&project.file(&tiles), &crate::json::write(&json)).map_err(|e| e.to_string())?;
+    if let Some(project) = &mut editor.project {
+        project.rescan();
+    }
+    add_tiles(editor, target, &tiles);
+    keep_sharp(editor, &called, set.tile());
+    Ok(())
 }
 
 /// Cuts the tiles of a set anew. A map with no other ones gets cells of
