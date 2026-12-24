@@ -6,6 +6,8 @@
 use glam::Vec2;
 #[cfg(feature = "physics3d")]
 use glam::Vec3;
+#[cfg(feature = "physics3d")]
+use ponko_ecs::Entity;
 #[cfg(any(feature = "physics", feature = "physics3d"))]
 use ponko_ecs::World;
 
@@ -141,11 +143,17 @@ impl LevelView<'_> {
         let mut c = d3::Character {
             velocity: mover.velocity,
             grounded: mover.grounded,
+            ground_velocity: mover.ground_velocity,
             ..*character
         };
-        mover.position = self.grounds.solid.walk(&mut c, mover.position, self.dt);
-        mover.velocity = c.velocity;
-        mover.grounded = c.grounded;
+        let nobody = Entity::from_bits(u64::MAX);
+        let physics = &self.grounds.solid.physics;
+        *mover = Mover3D {
+            position: physics.move_character(nobody, &mut c, mover.position, self.dt),
+            velocity: c.velocity,
+            grounded: c.grounded,
+            ground_velocity: c.ground_velocity,
+        };
     }
 }
 
@@ -247,10 +255,13 @@ impl Replicate for Mover2D {
 pub struct Mover3D {
     /// Where its feet are, in meters.
     pub position: Vec3,
-    /// Meters per second. Set `x` and `z` to walk, and `y` to jump.
+    /// Meters per second, relative to what it stands on. Set `x` and `z` to
+    /// walk, and `y` to jump.
     pub velocity: Vec3,
     /// It stands on something.
     pub grounded: bool,
+    /// How fast what it stands on moves.
+    pub ground_velocity: Vec3,
 }
 
 #[cfg(feature = "physics3d")]
@@ -270,6 +281,7 @@ impl Replicate for Mover3D {
     fn fields(&mut self, f: &mut Fields<'_>) {
         f.vec3("position", &mut self.position, Quantize::Exact);
         f.vec3("velocity", &mut self.velocity, Quantize::Exact);
+        f.vec3("ground_velocity", &mut self.ground_velocity, Quantize::Exact);
         f.bool("grounded", &mut self.grounded);
     }
 }

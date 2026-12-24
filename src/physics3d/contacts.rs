@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 /// - [`one_way`](Self::one_way): things pass through from every side but
 ///   one, like a platform you jump up through and then stand on.
 /// - [`surface_velocity`](Self::surface_velocity): the surface moves what
-///   touches it without moving itself, like a conveyor belt or an escalator.
+///   touches it, characters too, without moving itself, like a conveyor belt
+///   or an escalator.
 /// - [`hook`](Self::hook): its contacts go to the
 ///   [`Physics3D::set_contact_hook`] closure.
 ///
@@ -289,6 +290,18 @@ fn one_way_and_conveyor(
         for c in rigid.solver_contacts.iter_mut() {
             c.tangent_velocity = tangent;
         }
+    }
+}
+
+impl Physics3D {
+    /// How fast the surface of `e`'s `collider` moves what touches it with
+    /// this `normal`: a conveyor belt's speed, along the surface.
+    pub(super) fn surface_velocity(&self, e: Entity, collider: &rp::Collider, normal: Vec3) -> Vec3 {
+        let slot = self.contact_table.get(e.index() as usize).copied().flatten();
+        let Some((_, m)) = slot.filter(|(owner, m)| *owner == e && m.surface_velocity != Vec3::ZERO) else {
+            return Vec3::ZERO;
+        };
+        (rot_from_rp(collider.position().rotation) * m.surface_velocity).reject_from_normalized(normal)
     }
 }
 
