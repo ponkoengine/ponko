@@ -94,8 +94,8 @@ for done in ctx.events.read::<SequenceDone>() {
 ```
 
 **Skipping** leaves the world as if everything had played: tweens and walks jump to
-their end, every `call` and `signal` runs, and waits, conditions and sounds are left
-out. So put what must be true after the scene into its steps, and one `skip` is
+their end, every `call` and `signal` runs, and waits, conditions, sounds and the
+[captions](captions.md) of its `call`s are left out. So put what must be true after the scene into its steps, and one `skip` is
 enough, at any moment.
 
 In C++ the steps have the same names, and `ctx.play_sequence`,
