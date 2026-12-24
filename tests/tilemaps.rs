@@ -1157,3 +1157,29 @@ fn ldtk_external_level_files_hot_reload_without_replacing_the_root() {
     );
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn a_solid_tiled_group_makes_its_layers_solid() {
+    let layer = |name: &str, own: &str| {
+        format!(r#"<layer name="{name}" width="1" height="1">{own}<data encoding="csv">1</data></layer>"#)
+    };
+    let solid = |is: bool| format!(r#"<properties><property name="solid" type="bool" value="{is}"/></properties>"#);
+    let map = format!(
+        r#"<map orientation="orthogonal" width="1" height="1" tilewidth="8" tileheight="8">
+        <tileset firstgid="1" name="t" tilewidth="8" tileheight="8" tilecount="1" columns="1"><image source="t.png" width="8" height="8"/></tileset>
+        <group name="Walls">{}<group name="Inner">{}</group>{}</group>{}</map>"#,
+        solid(true),
+        layer("Deep", ""),
+        layer("Soft", &solid(false)),
+        layer("Beside", ""),
+    );
+    Game::new("groups", 1, 1).run_headless_with(0, |ctx| {
+        ctx.assets
+            .add_source(ponko::assets::MemorySource::new("maps").with("map.tmx", map));
+        let level = ctx.assets.load_level("map.tmx", &Default::default()).unwrap();
+        let solid: Vec<_> = level.layers.iter().map(|l| l.properties.bool("solid")).collect();
+        assert_eq!(solid, [Some(true), Some(false), None]);
+        let rects = level.solid_rects(&ponko::tilemap::LevelOptions::default());
+        assert_eq!(rects, [Rect::new(0.0, 0.0, 8.0, 8.0)]);
+    });
+}
