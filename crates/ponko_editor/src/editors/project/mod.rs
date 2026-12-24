@@ -106,6 +106,12 @@ const SECTIONS: [Section; 10] = [
                 "In a larger window",
                 "stretch aspect ratio keep expand scaling letterbox shape viewport",
             ),
+            row(
+                "window",
+                "bars",
+                "Bars around it",
+                "letterbox pillarbox black borders keep aspect ratio",
+            ),
             row("window", "resizable", "Can be resized", "resize edges fixed size"),
             row("window", "fullscreen", "Full screen", "fullscreen borderless mode"),
             row(
@@ -579,7 +585,7 @@ impl Page {
                     continue;
                 }
                 // Of use in 2D only.
-                let flat = matches!(row.key, "pixel_art" | "fit" | "z_layers");
+                let flat = matches!(row.key, "pixel_art" | "fit" | "bars" | "z_layers");
                 let unsaid = on.values.said(row.part, row.key).is_null();
                 if flat && on.values.is_solid() && unsaid && search.is_empty() {
                     if row.key == "z_layers" {
@@ -630,7 +636,7 @@ impl Page {
                 match row.key {
                     "icon" => icon_note(ui, on),
                     "id" => id_note(ui, on),
-                    "fit" => window::sketch(ui, on.values),
+                    "bars" => window::sketch(ui, on.values),
                     "input" if on.values.said["input"].is_null() => {
                         hint(
                             ui,
