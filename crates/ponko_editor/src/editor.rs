@@ -104,6 +104,8 @@ pub struct Editor {
     pub sheets: Sheets,
     /// How the open menus are looked at.
     pub menus: crate::menus::Menus,
+    /// How the open animation graphs are looked at.
+    pub graphs: crate::graphs::Graphs,
     /// Goes up when an image, a model or a shader changed: what shows them
     /// is drawn anew.
     pub drawn: u64,
@@ -187,6 +189,8 @@ pub struct Editor {
     pub tool: &'static str,
     /// Whether that tool is in the middle of something: keys are for it.
     pub tool_busy: bool,
+    /// Whether a page that is shown still loads what it draws, for tests.
+    pub page_loads: bool,
     /// Whether a project is built before anybody presses Play, for its
     /// components and so that Play starts at once.
     pub builds_ahead: bool,
@@ -215,6 +219,7 @@ impl Editor {
             levels: Vec::new(),
             sheets: Sheets::default(),
             menus: crate::menus::Menus::default(),
+            graphs: crate::graphs::Graphs::default(),
             drawn: 0,
             materials: 0,
             active: None,
@@ -259,6 +264,7 @@ impl Editor {
             closes: false,
             tool: "move",
             tool_busy: false,
+            page_loads: false,
             builds_ahead: true,
             quit: false,
             done: None,
@@ -282,7 +288,7 @@ impl Editor {
     /// Runs command `id` now, if it can run.
     pub fn run(&mut self, id: &str) {
         if let Some(command) = commands::find(id).filter(|c| c.can(self)) {
-            if !crate::menus::run(self, id) {
+            if !crate::menus::run(self, id) && !crate::graphs::run(self, id) {
                 (command.run)(self);
             }
             self.write_files();

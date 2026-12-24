@@ -46,6 +46,7 @@ pub const CARET_UP: &str = "\u{e13c}";
 pub const CHAT_TEXT: &str = "\u{e17c}";
 pub const CHECK: &str = "\u{e182}";
 pub const CHECK_CIRCLE: &str = "\u{e184}";
+pub const CHECK_SQUARE: &str = "\u{e186}";
 pub const CIRCLE: &str = "\u{e18a}";
 pub const CIRCLES_THREE: &str = "\u{e192}";
 pub const CIRCLE_DASHED: &str = "\u{e602}";

@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 pub(crate) mod character;
+pub(crate) mod graph_file;
 
 /// An overlay of an [`Animator`], as [`Animator::add_layer`] returns it:
 /// overlays are numbered from 0 in the order they were added (the base
@@ -163,6 +164,14 @@ pub struct AnimationState {
     pub looping: bool,
     /// Events, reported in time order (ties retain definition order).
     pub events: Vec<AnimationEvent>,
+    /// The clips of a blend go in step: each is as far through as the others,
+    /// however long it is, so a walk and a run put the same foot down at the
+    /// same time. [`Animator::normalized_time`] then counts those steps. Off,
+    /// every clip runs at its own speed.
+    pub in_step: bool,
+    /// It has no clip: the character stays as it was, and a layer shows what
+    /// is below it.
+    pub(crate) empty: bool,
 }
 impl AnimationState {
     /// A motion at normal speed. A clip loops unless [it
@@ -185,6 +194,8 @@ impl AnimationState {
             speed_parameter: None,
             looping,
             events,
+            in_step: false,
+            empty: false,
         }
     }
 
@@ -214,6 +225,9 @@ impl AnimationState {
         looping: bool => with_looping;
         /// Replaces [`events`](Self::events).
         events: Vec<AnimationEvent> => with_events;
+        /// Sets [`in_step`](Self::in_step), whether the clips of a blend are
+        /// all as far through as each other.
+        in_step: bool => with_in_step;
     }
 }
 
@@ -346,6 +360,61 @@ impl AnimationGraph {
         }))
     }
 }
+impl AnimationState {
+    /// What of its clock is one time through: seconds, or 1 for a blend whose
+    /// clips go in step.
+    pub(super) fn length(&self) -> f32 {
+        let seconds = self.motion.duration();
+        if self.in_step && seconds > 0. { 1. } else { seconds }
+    }
+
+    /// What its clock makes of a second.
+    fn pace(&self, p: &[AnimationParameter]) -> f64 {
+        if !self.in_step {
+            return 1.;
+        }
+        let seconds = self.motion.length_of_blend(p);
+        if seconds > 0. { 1. / f64::from(seconds) } else { 1. }
+    }
+
+    pub(super) fn clock(&self, time: f64) -> Clock {
+        Clock {
+            time,
+            looping: self.looping,
+            in_step: self.in_step,
+        }
+    }
+}
+
+/// How far a motion is.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Clock {
+    pub time: f64,
+    pub looping: bool,
+    /// `time` counts times through instead of seconds.
+    pub in_step: bool,
+}
+
+impl Clock {
+    /// The same for a child that runs `scale` times as fast.
+    fn scaled(self, scale: f32) -> Self {
+        let scale = if self.in_step { 1. } else { f64::from(scale) };
+        Self {
+            time: self.time * scale,
+            ..self
+        }
+    }
+
+    /// In seconds of a clip that takes `duration`, whole loops counted.
+    fn seconds(self, duration: f32) -> f64 {
+        if self.in_step {
+            self.time * f64::from(duration)
+        } else {
+            self.time
+        }
+    }
+}
+
 impl Motion {
     fn validate(&self, p: &[AnimationParameter], state: StateId) -> Result<(), AnimationGraphError> {
         match self {
@@ -388,11 +457,62 @@ impl Motion {
                 .fold(0., f32::max),
         }
     }
+    /// How long the blend takes now: the clips that show count, each as
+    /// much as it shows.
+    fn length_of_blend(&self, p: &[AnimationParameter]) -> f32 {
+        if let Self::Clip(c) = self {
+            return c.duration();
+        }
+        let (mut sum, mut total) = (0., 0.);
+        self.each(p, &mut |c, w| {
+            sum += c.motion.length_of_blend(p) / c.time_scale * w;
+            total += w;
+        });
+        if total > 0. { sum / total } else { 0. }
+    }
+
+    /// The children of a blend that show for the parameters `p`, and how
+    /// much each.
+    fn each(&self, p: &[AnimationParameter], with: &mut dyn FnMut(&MotionChild, f32)) {
+        match self {
+            Self::Clip(_) => {}
+            Self::Blend1D { parameter, children } => {
+                let v = float_parameter(p, *parameter);
+                let hi = children.partition_point(|(t, _)| *t <= v);
+                if hi == 0 {
+                    with(&children[0].1, 1.);
+                } else if hi == children.len() {
+                    with(&children[hi - 1].1, 1.);
+                } else {
+                    let f = (v - children[hi - 1].0) / (children[hi].0 - children[hi - 1].0);
+                    with(&children[hi - 1].1, 1. - f);
+                    with(&children[hi].1, f);
+                }
+            }
+            Self::Blend2D { x, y, children } => {
+                let v = Vec2::new(float_parameter(p, *x), float_parameter(p, *y));
+                if let Some((_, c)) = children.iter().find(|(point, _)| *point == v) {
+                    with(c, 1.);
+                    return;
+                }
+                // f64 avoids overflow near points and at large finite parameters.
+                let distance = |point: Vec2| {
+                    let dx = f64::from(point.x) - f64::from(v.x);
+                    let dy = f64::from(point.y) - f64::from(v.y);
+                    dx * dx + dy * dy
+                };
+                let sum: f64 = children.iter().map(|(point, _)| 1. / distance(*point)).sum();
+                for (point, c) in children {
+                    with(c, ((1. / distance(*point)) / sum) as f32);
+                }
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn sample(
         &self,
-        time: f64,
-        looping: bool,
+        clock: Clock,
         weight: f32,
         p: &[AnimationParameter],
         of: (&Joints, Want),
@@ -403,93 +523,47 @@ impl Motion {
         if weight <= 0. {
             return;
         }
-        match self {
-            Self::Clip(c) => {
-                scratch.reset(of.0, of.1);
-                // Within one loop before narrowing: the clock counts whole
-                // loops in f64, so the pose stays exact however long it runs.
-                let t = if looping && c.duration() > 0. {
-                    time.rem_euclid(f64::from(c.duration()))
-                } else {
-                    time
-                };
-                c.sample_into(t as f32, of.0, of.1, scratch);
-                *total += weight;
-                output.mix(scratch, weight / *total, of.1);
-            }
-            Self::Blend1D { parameter, children } => {
-                let v = float_parameter(p, *parameter);
-                let hi = children.partition_point(|(t, _)| *t <= v);
-                if hi == 0 {
-                    children[0]
-                        .1
-                        .sample(time, looping, weight, p, of, output, scratch, total);
-                } else if hi == children.len() {
-                    children[hi - 1]
-                        .1
-                        .sample(time, looping, weight, p, of, output, scratch, total);
-                } else {
-                    let f = (v - children[hi - 1].0) / (children[hi].0 - children[hi - 1].0);
-                    children[hi - 1]
-                        .1
-                        .sample(time, looping, weight * (1. - f), p, of, output, scratch, total);
-                    children[hi]
-                        .1
-                        .sample(time, looping, weight * f, p, of, output, scratch, total);
-                }
-            }
-            Self::Blend2D { x, y, children } => {
-                let v = Vec2::new(float_parameter(p, *x), float_parameter(p, *y));
-                if let Some((_, c)) = children.iter().find(|(point, _)| *point == v) {
-                    c.sample(time, looping, weight, p, of, output, scratch, total);
-                } else {
-                    // f64 avoids overflow near points and at large finite parameters.
-                    let distance = |point: Vec2| {
-                        let dx = f64::from(point.x) - f64::from(v.x);
-                        let dy = f64::from(point.y) - f64::from(v.y);
-                        dx * dx + dy * dy
-                    };
-                    let sum: f64 = children.iter().map(|(point, _)| 1. / distance(*point)).sum();
-                    for (point, c) in children {
-                        c.sample(
-                            time,
-                            looping,
-                            weight * ((1. / distance(*point)) / sum) as f32,
-                            p,
-                            of,
-                            output,
-                            scratch,
-                            total,
-                        );
-                    }
-                }
-            }
-        }
+        let Self::Clip(c) = self else {
+            self.each(p, &mut |child, w| {
+                let clock = clock.scaled(child.time_scale);
+                child.motion.sample(clock, weight * w, p, of, output, scratch, total);
+            });
+            return;
+        };
+        scratch.reset(of.0, of.1);
+        // Within one loop before narrowing: the clock counts whole loops in
+        // f64, so the pose stays exact however long it runs.
+        let seconds = clock.seconds(c.duration());
+        let t = if clock.looping && c.duration() > 0. {
+            seconds.rem_euclid(f64::from(c.duration()))
+        } else {
+            seconds
+        };
+        c.sample_into(t as f32, of.0, of.1, scratch);
+        *total += weight;
+        output.mix(scratch, weight / *total, of.1);
     }
 }
 impl Motion {
     /// Horizontal root translation and yaw between two unwrapped clock times,
     /// counting whole loops, blended with the same weights as the pose. The
     /// translation is relative to the way the root faced at `from`.
-    pub(crate) fn root_delta(
+    pub(super) fn root_delta(
         &self,
-        from: f64,
+        clock: Clock,
         to: f64,
-        looping: bool,
         p: &[AnimationParameter],
         joints: &Joints,
         root: usize,
     ) -> (Vec3, f32) {
         let mut sum = (Vec3::ZERO, 0.);
-        self.add_root_delta(from, to, looping, 1., p, joints, root, &mut sum);
+        let to = Clock { time: to, ..clock };
+        self.add_root_delta([clock, to], 1., p, joints, root, &mut sum);
         sum
     }
-    #[allow(clippy::too_many_arguments)]
     fn add_root_delta(
         &self,
-        from: f64,
-        to: f64,
-        looping: bool,
+        clocks: [Clock; 2],
         weight: f32,
         p: &[AnimationParameter],
         joints: &Joints,
@@ -499,18 +573,7 @@ impl Motion {
         if weight <= 0. {
             return;
         }
-        let child = |c: &MotionChild, w: f32, sum: &mut (Vec3, f32)| {
-            c.motion.add_root_delta(
-                from * f64::from(c.time_scale),
-                to * f64::from(c.time_scale),
-                looping,
-                w,
-                p,
-                joints,
-                root,
-                sum,
-            );
-        };
+        let looping = clocks[0].looping;
         match self {
             Self::Clip(c) => {
                 let Some(rest) = joints.get(root).map(|j| j.rest.rotation) else {
@@ -531,6 +594,7 @@ impl Motion {
                     }
                 };
                 let d = c.duration();
+                let [from, to] = clocks.map(|c| c.seconds(d));
                 let step = if looping && d > 0. {
                     let d64 = f64::from(d);
                     let loops = ((to / d64).floor() - (from / d64).floor()).max(0.) as u64;
@@ -549,35 +613,10 @@ impl Motion {
                 sum.0 += step.position * weight;
                 sum.1 += step.angle * weight;
             }
-            Self::Blend1D { parameter, children } => {
-                let v = float_parameter(p, *parameter);
-                let hi = children.partition_point(|(t, _)| *t <= v);
-                if hi == 0 {
-                    child(&children[0].1, weight, sum);
-                } else if hi == children.len() {
-                    child(&children[hi - 1].1, weight, sum);
-                } else {
-                    let f = (v - children[hi - 1].0) / (children[hi].0 - children[hi - 1].0);
-                    child(&children[hi - 1].1, weight * (1. - f), sum);
-                    child(&children[hi].1, weight * f, sum);
-                }
-            }
-            Self::Blend2D { x, y, children } => {
-                let v = Vec2::new(float_parameter(p, *x), float_parameter(p, *y));
-                if let Some((_, c)) = children.iter().find(|(point, _)| *point == v) {
-                    child(c, weight, sum);
-                } else {
-                    let distance = |point: Vec2| {
-                        let dx = f64::from(point.x) - f64::from(v.x);
-                        let dy = f64::from(point.y) - f64::from(v.y);
-                        dx * dx + dy * dy
-                    };
-                    let total: f64 = children.iter().map(|(point, _)| 1. / distance(*point)).sum();
-                    for (point, c) in children {
-                        child(c, weight * ((1. / distance(*point)) / total) as f32, sum);
-                    }
-                }
-            }
+            Self::Blend1D { .. } | Self::Blend2D { .. } => self.each(p, &mut |c, w| {
+                let clocks = clocks.map(|clock| clock.scaled(c.time_scale));
+                c.motion.add_root_delta(clocks, weight * w, p, joints, root, sum);
+            }),
         }
     }
 }
@@ -598,30 +637,10 @@ impl MotionChild {
         }
         self.motion.validate(p, state)
     }
-    #[allow(clippy::too_many_arguments)]
-    fn sample(
-        &self,
-        time: f64,
-        looping: bool,
-        weight: f32,
-        p: &[AnimationParameter],
-        of: (&Joints, Want),
-        output: &mut Sampled,
-        scratch: &mut Sampled,
-        total: &mut f32,
-    ) {
-        self.motion.sample(
-            time * f64::from(self.time_scale),
-            looping,
-            weight,
-            p,
-            of,
-            output,
-            scratch,
-            total,
-        );
-    }
 }
+/// Seconds of a fade that has no length but a pose to keep.
+const STILL: f32 = 1e-4;
+
 #[derive(Debug, Clone)]
 struct Fade {
     source: Outgoing,
@@ -740,7 +759,7 @@ impl AnimationLayer {
         let weight = if self.weight.is_nan() {
             0.
         } else {
-            self.weight.clamp(0., 1.)
+            self.weight.clamp(0., 1.) * self.animator.covers()
         };
         if weight == 0. {
             ops.truncate(first);
@@ -876,6 +895,13 @@ pub struct Animator {
     playing: Option<Arc<Playing>>,
     events: Vec<Arc<str>>,
     layers: Vec<AnimationLayer>,
+    /// The state it came from last.
+    before: usize,
+    /// It is a layer of a graph file: a state without a clip shows what is
+    /// below it.
+    pub(super) over: bool,
+    /// How much of what is below it hid as its fade began.
+    cover: f32,
     root_delta: RootMotion,
     /// Extract base-layer horizontal translation and yaw instead of posing them.
     pub extract_root_motion: bool,
@@ -900,6 +926,9 @@ impl Animator {
         Self {
             parameters: graph.parameters.clone(),
             state: graph.initial,
+            before: graph.initial,
+            over: false,
+            cover: 1.,
             graph,
             time: 0.,
             entered: Some(0.),
@@ -1161,7 +1190,7 @@ impl Animator {
     /// assert_eq!(loops, 0.0);
     /// ```
     pub fn normalized_time_f64(&self) -> f64 {
-        let d = self.graph.states[self.state].motion.duration();
+        let d = self.graph.states[self.state].length();
         if d > 0. { self.time / f64::from(d) } else { 0. }
     }
     /// Destination weight; one when no crossfade is active.
@@ -1286,11 +1315,11 @@ impl Animator {
         let speed = s.speed
             * s.speed_parameter
                 .map_or(1., |p| float_parameter(&self.parameters, p).max(0.));
-        let next = (time + f64::from(dt * speed)).min(f64::from(f32::MAX));
+        let next = (time + f64::from(dt * speed) * s.pace(&self.parameters)).min(f64::from(f32::MAX));
         if s.looping {
             next
         } else {
-            next.min(f64::from(s.motion.duration()))
+            next.min(f64::from(s.length()))
         }
     }
     /// Advance by nonnegative finite seconds and sample into the skeleton.
@@ -1332,8 +1361,9 @@ impl Animator {
         let command = self.pending.take();
         let selected = if command.is_none() {
             select_transition(&self.graph.transitions, &self.parameters, self.state, |exit| {
-                let d = self.graph.states[self.state].motion.duration();
-                d > 0. && self.advance(self.state, self.time, dt) / f64::from(d) >= f64::from(exit)
+                let state = &self.graph.states[self.state];
+                let d = state.length();
+                state.empty || d > 0. && self.advance(self.state, self.time, dt) / f64::from(d) >= f64::from(exit)
             })
         } else {
             None
@@ -1352,6 +1382,10 @@ impl Animator {
             })
         });
         if let Some((state, duration, offset)) = command {
+            // A state without a clip goes on with the pose before.
+            let stays = self.graph.states[state].empty && !self.over;
+            let duration = if stays { duration.max(STILL) } else { duration };
+            self.cover = self.covers();
             let source = match (&self.fade, &self.playing) {
                 // The last base pose, not the finished one: layers, and what
                 // the game does to the pose after them, are put on top of
@@ -1368,11 +1402,11 @@ impl Animator {
             } else {
                 None
             };
-            self.state = state;
+            self.before = std::mem::replace(&mut self.state, state);
             let s = &self.graph.states[state];
-            self.time = f64::from(offset * s.motion.duration());
+            self.time = f64::from(offset * s.length());
             if !s.looping {
-                self.time = self.time.min(f64::from(s.motion.duration()));
+                self.time = self.time.min(f64::from(s.length()));
             }
             let offset = f64::from(offset);
             self.entered = Some(if s.looping { offset } else { offset.min(1.) });
@@ -1390,7 +1424,7 @@ impl Animator {
             let mut delta =
                 state
                     .motion
-                    .root_delta(old, self.time, state.looping, &self.parameters, joints, self.root_joint);
+                    .root_delta(state.clock(old), self.time, &self.parameters, joints, self.root_joint);
             if let Some(fade) = &self.fade {
                 let w = ((fade.elapsed + dt) / fade.duration).min(1.);
                 let source = match fade.source {
@@ -1398,9 +1432,8 @@ impl Animator {
                     Outgoing::State(i, time) => {
                         let s = &self.graph.states[i];
                         s.motion.root_delta(
-                            time,
+                            s.clock(time),
                             self.advance(i, time, dt),
-                            s.looping,
                             &self.parameters,
                             joints,
                             self.root_joint,
@@ -1414,7 +1447,8 @@ impl Animator {
                 rotation: Quat::from_rotation_y(delta.1),
             };
         }
-        if let Some(mut fade) = self.fade.take() {
+        let stays = self.graph.states[self.state].empty && !self.over;
+        if let Some(mut fade) = self.fade.take_if(|_| !stays) {
             fade.elapsed = (fade.elapsed + dt).min(fade.duration);
             if let Outgoing::State(state, time) = fade.source {
                 fade.source = Outgoing::State(state, self.advance(state, time, dt));
@@ -1425,13 +1459,53 @@ impl Animator {
         }
         self.note_playing();
     }
+    /// How much of what is below it a layer hides: nothing in a state without
+    /// a clip.
+    fn covers(&self) -> f32 {
+        let to = if self.over && self.graph.states[self.state].empty {
+            0.
+        } else {
+            1.
+        };
+        match &self.fade {
+            Some(f) if self.over => self.cover + (to - self.cover) * (f.elapsed / f.duration).min(1.),
+            _ => to,
+        }
+    }
+
+    /// In `state` from the start, `time` along its clock.
+    pub(super) fn start_at(&mut self, state: StateId, time: f64) {
+        self.state = state.0;
+        self.time = if time.is_finite() { time.max(0.) } else { 0. };
+        if self.time > 0. {
+            self.entered = None; // its start was reported
+        }
+    }
+
+    /// Goes to `state`, unless it is there or on its way.
+    pub(super) fn go(&mut self, state: StateId, fade: f32) {
+        if self.pending.map_or(self.state, |(to, ..)| to) != state.0 {
+            self.pending = Some((state.0, fade, 0.));
+        }
+    }
+
+    /// The state it fades out of and how much of the new one shows.
+    pub(super) fn fades_from(&self) -> Option<(usize, f32)> {
+        let shown = |f: &Fade| (self.before, (f.elapsed / f.duration).min(1.));
+        let stays = self.graph.states[self.state].empty && !self.over;
+        self.fade.as_ref().filter(|_| !stays).map(shown)
+    }
+
     /// Writes down what plays now, into the last note unless a skeleton
     /// still holds it.
     fn note_playing(&mut self) {
-        let fade = self
-            .fade
-            .as_ref()
-            .map(|f| (f.source.clone(), 1. - f.elapsed / f.duration));
+        let left = |f: &Fade| match (self.over, self.graph.states[self.state].empty) {
+            // How much of a layer shows says its weight, not its pose.
+            (true, true) => Some(1.),
+            (true, false) if self.cover <= 0. => None,
+            _ => Some(1. - f.elapsed / f.duration),
+        };
+        let fade = self.fade.as_ref().and_then(|f| Some((f.source.clone(), left(f)?)));
         if let Some(p) = self.playing.as_mut().and_then(Arc::get_mut) {
             if !Arc::ptr_eq(&p.graph, &self.graph) {
                 p.graph = self.graph.clone();
@@ -1457,7 +1531,7 @@ impl Animator {
         if dt <= 0. || state.events.is_empty() {
             return;
         }
-        let d = f64::from(state.motion.duration());
+        let d = f64::from(state.length());
         let normalized = |time: f64| if d > 0. { time / d } else { 0. };
         let from = self.entered.unwrap_or_else(|| normalized(self.time));
         let to = exit.map_or(normalized(new), |exit| normalized(new).min(exit));
