@@ -153,8 +153,7 @@ impl From<Vec2> for Transform2D {
 ///
 /// For an entity attached to another
 /// (`Attached3D`),
-/// `systems::follow_attachments`, when the game
-/// runs it, writes its world pose here from the parent's transform and the
+/// the game (`systems::follow_attachments`) writes its world pose here from the parent's transform and the
 /// offset.
 ///
 /// ```

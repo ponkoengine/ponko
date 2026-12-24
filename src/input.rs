@@ -717,6 +717,8 @@ pub struct Input {
     /// Everything was let go this frame, not by the player: the window lost
     /// the focus.
     dropped_all: bool,
+    /// The bindings the game set since the player's were laid over them.
+    pub(crate) game_bindings: GameBindings,
     /// Where the wheel is between two steps.
     wheel_rest: WheelRest,
     /// Game time at the start of the frame, in seconds.
@@ -733,12 +735,8 @@ pub struct Input {
     /// Connected pads, sorted by slot.
     connected: Vec<Gamepad>,
     pub(crate) actions: crate::actions::ActionMap,
-    /// The game's own bindings, without what the player changed.
-    defaults: crate::actions::ActionMap,
     /// What the file of actions said when it was last read.
-    actions_file: Option<crate::actions::ActionMap>,
-    /// A frame is over: what is bound from now on is the player's choice.
-    started: bool,
+    pub(crate) actions_file: Option<crate::actions::ActionMap>,
     /// How the player likes to look around, for the camera rigs'
     /// `look_input`: speeds and inversion, for an options page.
     pub look: LookSettings,
@@ -827,6 +825,27 @@ impl WheelRest {
     }
 }
 
+/// Which actions the game bound anew, for the player's own keys
+/// ([`Settings`](crate::settings::Settings)) to be laid over.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct GameBindings {
+    all: bool,
+    names: Vec<String>,
+}
+
+impl GameBindings {
+    #[inline]
+    pub(crate) fn is_set(&self) -> bool {
+        self.all || !self.names.is_empty()
+    }
+
+    /// `Some(None)`: all of them.
+    pub(crate) fn take(&mut self) -> Option<Option<Vec<String>>> {
+        let was = std::mem::take(self);
+        was.is_set().then_some((!was.all).then_some(was.names))
+    }
+}
+
 /// How much of a step of the wheel a line scrolled by a trackpad is.
 const FINE_WHEEL: f32 = 0.25;
 
@@ -850,6 +869,7 @@ impl Input {
             mouse_pos: Vec2::ZERO,
             pointer_inside: false,
             dropped_all: false,
+            game_bindings: Default::default(),
             wheel_rest: Default::default(),
             now: 0.0,
             moved: Default::default(),
@@ -860,9 +880,7 @@ impl Input {
             pads: [const { PadState::new() }; MAX_GAMEPADS],
             connected: Vec::with_capacity(MAX_GAMEPADS),
             actions: crate::actions::ActionMap::default(),
-            defaults: crate::actions::ActionMap::default(),
             actions_file: None,
-            started: false,
             look: LookSettings::default(),
             capture: Default::default(),
             steps: (0.0, 0.0),
@@ -932,6 +950,19 @@ impl Input {
             return;
         }
         self.typed_text.both(|typed| typed.push_str(text));
+    }
+
+    /// Types `text`, as [`feed`](Self::feed) presses keys: for a program
+    /// around the game, and for tests.
+    /// ```
+    /// use ponko::prelude::*;
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
+    ///     ctx.input.feed_text("Ada");
+    ///     assert_eq!(ctx.input.typed_text(), "Ada");
+    /// });
+    /// ```
+    pub fn feed_text(&mut self, text: &str) {
+        self.add_text(text);
     }
 
     /// Committed Unicode typed this frame, also readable when UI has focus.
@@ -1158,7 +1189,6 @@ impl Input {
     /// Frame systems have seen this frame's input. Called after the game's
     /// update for the frame.
     pub(crate) fn end_frame(&mut self) {
-        self.started = true;
         self.actions.end_frame();
         self.dropped_all = false;
         self.keys.end_frame();
@@ -1813,90 +1843,12 @@ impl Input {
     /// });
     /// ```
     pub fn set_actions(&mut self, actions: crate::actions::ActionMap) {
-        self.defaults = actions.clone();
         self.install_actions(actions);
+        self.game_bindings.all = true;
     }
 
-    /// Lays bindings the player chose, from [`changed_actions`](Self::changed_actions)
-    /// or a whole saved map, over the game's own. Actions they didn't change
-    /// keep the game's, also those that an update added; one they left
-    /// without a key stays without. Returns the names it had no use for:
-    /// actions the game doesn't have any more. An empty map puts everything
-    /// back as the game has it.
-    ///
-    /// The game's own bindings are those of the project's file, of
-    /// [`set_actions`](Self::set_actions), and of
-    /// [`set_action`](Self::set_action) before the first frame. Call this
-    /// after them.
-    /// ```
-    /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     let mut map = ActionMap::default();
-    ///     map.button("jump", Key::Space);
-    ///     map.button("dash", Key::X); // an update added it
-    ///     ctx.input.set_actions(map);
-    ///     let saved = r#"{"bindings":{"jump":{"Button":[{"Key":"K"}]}}}"#; // from before
-    ///     ctx.input.change_actions(&ActionMap::from_json(saved).unwrap());
-    ///     assert_eq!(ctx.input.actions().get("jump"), Some(&Action::button(Key::K)));
-    ///     assert_eq!(ctx.input.actions().get("dash"), Some(&Action::button(Key::X)));
-    /// });
-    /// ```
-    pub fn change_actions(&mut self, changes: &crate::actions::ActionMap) -> Vec<String> {
-        let mut actions = self.defaults.clone();
-        let unused = actions.apply_saved(changes);
-        self.install_actions(actions);
-        unused
-    }
-
-    /// What the player bound otherwise than the game does: what to save, as
-    /// [JSON](crate::actions::ActionMap::to_json), and to lay over the game's
-    /// bindings again with [`change_actions`](Self::change_actions).
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn example(ctx: &mut Ctx) -> Result<(), ponko::error::Error> {
-    /// ctx.storage.write_json("controls.json", &ctx.input.changed_actions())?;
-    /// # Ok(()) }
-    /// ```
-    #[must_use]
-    pub fn changed_actions(&self) -> crate::actions::ActionMap {
-        self.actions.changes_from(&self.defaults)
-    }
-
-    /// The game's own bindings, without what the player changed: for a
-    /// button "as it was" beside an action.
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn example(ctx: &mut Ctx) {
-    /// if let Some(jump) = ctx.input.default_actions().get("jump").cloned() {
-    ///     ctx.input.set_action("jump", jump);
-    /// }
-    /// # }
-    /// ```
-    pub fn default_actions(&self) -> &crate::actions::ActionMap {
-        &self.defaults
-    }
-
-    /// The file of actions says `file`, for the first time or again: what the
-    /// code bound since, and what the player changed, stays.
-    pub(crate) fn set_actions_of_file(&mut self, file: crate::actions::ActionMap) {
-        let Some(before) = self.actions_file.replace(file.clone()) else {
-            return self.set_actions(file);
-        };
-        let changes = self.changed_actions();
-        let code = self.defaults.new_since(&before);
-        let old = std::mem::replace(&mut self.defaults, file);
-        self.defaults.overlay(&code);
-        for name in self.change_actions(&changes) {
-            // One that the code made up later is in neither.
-            let is_own = old.get(&name).is_none() && self.defaults.get(&name).is_none();
-            if let Some(action) = changes.get(&name).filter(|_| is_own) {
-                self.actions.set(name, action.clone());
-            }
-        }
-        self.refresh_actions();
-    }
-
-    fn install_actions(&mut self, mut actions: crate::actions::ActionMap) {
+    /// [`set_actions`](Self::set_actions) with the player's own keys in it.
+    pub(crate) fn install_actions(&mut self, mut actions: crate::actions::ActionMap) {
         actions.prepare_after(&self.actions);
         self.actions = actions;
         self.refresh_actions();
@@ -1922,12 +1874,10 @@ impl Input {
     /// ```
     pub fn set_action(&mut self, name: impl Into<String>, action: crate::actions::Action) {
         let name = name.into();
-        if !self.started {
-            self.defaults.set(name.clone(), action.clone());
-        }
         self.actions.set(name.clone(), action);
         self.refresh_actions();
         self.actions.clear_edges(&name);
+        self.game_bindings.names.push(name);
     }
 
     /// [`set_action`](Self::set_action) for one player (from 0) only: the
@@ -1941,12 +1891,10 @@ impl Input {
     /// ```
     pub fn set_player_action(&mut self, player: usize, name: impl Into<String>, action: crate::actions::Action) {
         let name = name.into();
-        if !self.started {
-            self.defaults.for_player(player).set(name.clone(), action.clone());
-        }
         self.actions.for_player(player).set(name.clone(), action);
         self.refresh_actions();
         self.actions.clear_edges(&name);
+        self.game_bindings.all = true;
     }
 
     /// Feed input by hand for tests/replay; live input uses the same state.

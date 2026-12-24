@@ -347,6 +347,48 @@ saved by itself, and **Undo** takes a change back.
 Drag a material onto something in the view to put it there; with **Shift**, onto
 all its parts.
 
+## Menus
+
+A title screen, a pause menu or a HUD is a [file](ui-files.md), and the editor
+puts one together without typing it. **New > Menu** in the **Files** panel makes
+one, and double-clicking any menu opens it. An empty one offers whole screens to
+begin with: title, pause, options, HUD, dialogue, list.
+
+![A title screen in the making](images/new-editor-menus.jpg)
+
+The picture is drawn by the engine, in a window of the size chosen above it.
+While it is in front, the hierarchy shows what is in the menu, with everything
+that can be put in under **Add**, and the inspector the settings of what is
+picked.
+
+- **Add** something by dragging it in, or press **A** and type what it is. Images
+  and other menus can be dragged in from the files.
+- **Drag** things to put them in another order or into another box: a line shows
+  where they land. **Alt** drags a copy.
+- **P** pins the picked thing to a corner, side or the middle of its box, or
+  puts it back among the others. Dragging a pinned one offers the nearest place.
+- **Drag an edge** for the size and double-click it to leave the size to what is
+  inside. **Drag the space between** two things to make it larger. A number typed
+  while you drag counts instead.
+- **Double-click a text** to write in it. A new button is named after what it says,
+  which is what the code asks for.
+- A click picks what is in front, and another one the box around it.
+  **Command+G** puts a row or a column around what is picked, and
+  **Shift+Command+G** takes it away. **Alt** shows how far it is to the
+  sides.
+- Double-click another menu that is part of this one, or a list, to go into its
+  file. **Escape** leads back.
+- **Try It** (**F6**) lets you press, type and scroll as a player does, until
+  **Escape**.
+
+Hover, focus, pressed and disabled can be shown for what is picked, at the top of
+the inspector. Without a selection it shows the settings of the menu, the example
+values it is drawn with, and **For the Code**: the names that the game sets and
+listens to, to copy.
+
+The file stays as somebody wrote it: only what you changed is written anew, and
+what the editor doesn't know is kept.
+
 ## Project settings
 
 **File > Project Settings…** (**Ctrl+Alt+,**, on a Mac **⌥⌘,**) shows what counts for

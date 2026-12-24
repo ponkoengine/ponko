@@ -241,7 +241,8 @@ fn a_change_of_the_keys_counts_at_once_and_leaves_what_the_code_and_the_player_b
         })
         .system(move |ctx: &mut Ctx| {
             if ctx.time.sim_tick() == 2 {
-                ctx.input.set_action("duck", Action::button(Key::V));
+                ctx.settings.rebind("duck", Key::V).unwrap();
+                ctx.input.set_action("boost", Action::button(Key::B));
                 common::reload::rewrite(&edited, &map(Key::J, "zoom"));
             }
             log.borrow_mut().push(ctx.input.actions().clone());
@@ -254,6 +255,7 @@ fn a_change_of_the_keys_counts_at_once_and_leaves_what_the_code_and_the_player_b
     assert_eq!(last.get("jump"), Some(&Action::button(Key::J)));
     assert_eq!(last.get("duck"), Some(&Action::button(Key::V)), "the player's");
     assert_eq!(last.get("cheat"), Some(&Action::button(Key::P)), "the code's");
+    assert_eq!(last.get("boost"), Some(&Action::button(Key::B)), "and a later one");
     assert!(last.get("map").is_none() && last.get("zoom").is_some());
 }
 

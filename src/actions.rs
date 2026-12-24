@@ -265,6 +265,16 @@ impl ButtonBinding {
         }
     }
 
+    /// [`pressed`](Self::pressed), to put another in its place.
+    pub(crate) fn pressed_mut(&mut self) -> &mut ButtonBinding {
+        match self {
+            Self::Together { press: next, .. } | Self::Hold { button: next, .. } | Self::DoubleTap(next) => {
+                next.pressed_mut()
+            }
+            _ => self,
+        }
+    }
+
     /// Whether it, or what it is made of, is one that `is` tells.
     fn any(&self, is: &impl Fn(&Self) -> bool) -> bool {
         is(self)

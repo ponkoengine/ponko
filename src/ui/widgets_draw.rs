@@ -73,7 +73,7 @@ impl Ui {
     /// the focus has a ring.
     pub(super) fn edge(&self, n: &super::retained::Node) -> (f32, Color) {
         let state = self.paint_state(n.id);
-        if self.focus == Some(n.id) || self.is_capturing(n.id) {
+        if self.looks_focused(n.id) || self.is_capturing(n.id) {
             let ring = self.styles.look(n.look).state(State::Focused);
             return (
                 ring.width.unwrap_or(n.paint.border_width.max(2.0)),
@@ -112,7 +112,9 @@ impl Ui {
         let Some(n) = self.node(id) else {
             return PaintState::Idle;
         };
-        let state = if !n.enabled {
+        let state = if let Some(posed) = self.posed_as(id) {
+            return posed;
+        } else if !n.enabled {
             PaintState::Disabled
         } else if self.pressed == Some(id) {
             PaintState::Pressed
@@ -323,7 +325,7 @@ impl Ctx {
         }
         let scale = ui.scale();
         let faint = |c: Color, share: f32| c.with_alpha(c.a * share);
-        let accent = faint(n.paint.accent, if n.enabled { 1.0 } else { DISABLED_INK });
+        let accent = faint(n.paint.accent, if ui.looks_enabled(n) { 1.0 } else { DISABLED_INK });
         let gfx = &mut self.gfx;
         // The box of a toggle and the circle of a radio button, centred on
         // the row.
@@ -357,7 +359,7 @@ impl Ctx {
                     gfx.ui_fill_rounded(mark, accent, z + 0.4, radius);
                     // The tick.
                     let on = crate::color::contrast_of(n.paint.accent);
-                    let on = faint(on, if n.enabled { 1.0 } else { DISABLED_INK });
+                    let on = faint(on, if ui.looks_enabled(n) { 1.0 } else { DISABLED_INK });
                     let at = |x: f32, y: f32| mark.min + vec2(x, y) * side;
                     let (a, b, c) = (at(0.26, 0.53), at(0.43, 0.70), at(0.75, 0.32));
                     let thick = side * 0.12;

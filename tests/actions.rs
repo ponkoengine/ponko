@@ -456,38 +456,6 @@ fn a_key_can_be_held_tapped_twice_or_pressed_with_another() {
 }
 
 #[test]
-fn what_a_player_changed_survives_an_update_and_what_they_unbound_stays_so() {
-    let mut old = ActionMap::default();
-    old.button("jump", Key::Space);
-    old.button("wave", Key::V);
-    old.axis("walk", [Key::A, Key::D]);
-    let mut tester = tester(old);
-    tester.input().set_action("jump", Action::button(Key::K));
-    tester.input().set_action("wave", Action::Button(vec![]));
-    let saved = tester.input().changed_actions();
-    assert_eq!(saved.len(), 2, "only the difference");
-    // The update: a new action, one more key for jumping, and walking is a stick's now.
-    let mut new = ActionMap::default();
-    new.button("jump", (Key::Space, GamepadButton::South));
-    new.button("wave", Key::B);
-    new.button("dash", Key::X);
-    new.axis2("walk", GamepadStick::Left);
-    let input = tester.input();
-    input.set_actions(new.clone());
-    let mut whole = saved;
-    whole.button("fly", Key::F);
-    whole.axis("walk", [Key::A, Key::D]);
-    assert_eq!(input.change_actions(&whole), ["fly", "walk"]);
-    assert_eq!(input.actions().get("jump"), Some(&Action::button(Key::K)));
-    assert_eq!(input.actions().get("wave"), Some(&Action::Button(vec![])));
-    assert_eq!(input.actions().get("dash"), new.get("dash"));
-    assert_eq!(input.actions().get("walk"), new.get("walk"));
-    assert_eq!(input.changed_actions().len(), 2);
-    input.change_actions(&ActionMap::default());
-    assert_eq!(*input.actions(), new, "all as it was");
-}
-
-#[test]
 fn a_shared_key_is_one_of_the_same_group() {
     let mut map = ActionMap::default();
     map.axis2("move", (GamepadStick::Left, [Key::A, Key::D, Key::W, Key::S]));

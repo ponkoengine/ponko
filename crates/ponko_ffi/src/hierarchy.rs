@@ -340,7 +340,7 @@ pub unsafe extern "C" fn ponko_ctx_despawn_recursive_later(ctx: *mut PonkoCtx, e
 
 /// Brings the hierarchy up to date now: children lists, despawns under
 /// despawned parents, and the transforms of every subtree whose root moved
-/// or whose links changed (what `ponko_game_follow_attachments`' system
+/// or whose links changed (what the game
 /// does once per tick).
 /// # Safety
 /// `world` must be null or a live handle.

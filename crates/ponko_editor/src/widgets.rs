@@ -52,7 +52,7 @@ pub fn command_button(ui: &mut Ui, editor: &mut Editor, id: &str, on: bool) -> R
     let Some(command) = commands::find(id) else {
         return ui.label(id);
     };
-    let enabled = (command.enabled)(editor);
+    let enabled = command.can(editor);
     let hint = hint(ui.ctx(), command);
     let response = ui
         .add_enabled_ui(enabled, |ui| icon_button(ui, command.icon, on, &hint))
@@ -74,7 +74,7 @@ pub fn hint(ctx: &egui::Context, command: &Command) -> String {
 /// A line of a menu that runs a command.
 pub fn command_item(ui: &mut Ui, editor: &mut Editor, id: &str) {
     let Some(command) = commands::find(id) else { return };
-    let enabled = (command.enabled)(editor);
+    let enabled = command.can(editor);
     let name = commands::says(editor, command);
     if menu_item(ui, command.icon, &name, command.shortcut().as_ref(), enabled).clicked() {
         editor.request(Request::Command(command.id));
@@ -146,7 +146,7 @@ pub fn toolbar(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     let frame = egui::Frame::new()
         .fill(t.panel)
         .inner_margin(egui::Margin::symmetric(8, 4));
-    frame.show(ui, |ui| {
+    let bar = frame.show(ui, |ui| {
         ui.allocate_ui_with_layout(
             Vec2::new(ui.available_width(), space::TOOLBAR - 8.0),
             Layout::left_to_right(Align::Center),
@@ -157,7 +157,7 @@ pub fn toolbar(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
             },
         );
     });
-    let line = ui.min_rect().bottom();
+    let line = bar.response.rect.bottom();
     ui.painter()
         .hline(ui.max_rect().x_range(), line, Stroke::new(1.0, t.line));
 }

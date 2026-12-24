@@ -108,7 +108,7 @@ them to a file, `assets/input.json`. A game that starts with
 `project.json` names before its setup; any other game calls
 `ctx.load_actions("input.json")`. While the game runs in a debug build, a
 change of the file counts at once. What the code binds after the file was
-loaded, and what the player changed, stays on top.
+loaded, and [what the player changed](player-settings.md), stays on top.
 
 ### Held, twice, together
 
@@ -512,27 +512,6 @@ update works for everybody. One the player unbound (`map.button("taunt", ())`)
 stays unbound. One the game no longer has, or that is of another kind now, is
 left out. Installing a loaded map alone instead of laying it over the defaults
 would leave every new action without a key.
-
-If the actions are in a file, or you would rather not keep the defaults at
-hand, the input service does both: `ctx.input.changed_actions()` is what the
-player bound otherwise than the game does, and
-`ctx.input.change_actions(&saved)` lays it over the game's own bindings.
-The game's own are those of the file, of `set_actions`, and of `set_action`
-before the first frame. `ctx.input.default_actions()` has them for a button
-"as it was", and `change_actions` with an empty map puts all of them back.
-
-```rust
-# use ponko::prelude::*;
-fn load(ctx: &mut Ctx) {
-    if let Ok(saved) = ctx.storage.read_json::<ActionMap>("bindings.json") {
-        ctx.input.change_actions(&saved);
-    }
-}
-
-fn save(ctx: &mut Ctx) -> Result<(), Error> {
-    ctx.storage.write_json("bindings.json", &ctx.input.changed_actions())
-}
-```
 
 `map.actions_using(Key::K)` names the actions a key belongs to, also as part of
 a movement action: ask it before a rebinding page gives the key away.

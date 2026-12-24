@@ -337,7 +337,7 @@ impl Ctx {
     /// Loads the file of actions `path` in the assets folder, as the editor's
     /// page of controls writes it, and reads it again when it changes while
     /// the game runs. What the code binds after this, and what the player
-    /// changed ([`Input::change_actions`](crate::input::Input::change_actions)),
+    /// changed ([`Settings::rebind`](crate::settings::Settings::rebind)),
     /// stays on top.
     ///
     /// A game made with [`Game::from_project`](crate::Game::from_project)
@@ -359,8 +359,15 @@ impl Ctx {
             self.assets.watcher.watch(path, file, crate::hot_reload::Asset::Project);
         }
         let text = found.into_text(path)?;
-        let actions = crate::actions::ActionMap::from_json(&text).map_err(|e| e.with_path(path))?;
-        self.input.set_actions_of_file(actions);
+        let mut actions = crate::actions::ActionMap::from_json(&text).map_err(|e| e.with_path(path))?;
+        // What the code bound until now is among the game's own bindings.
+        self.follow_settings();
+        if let Some(before) = self.input.actions_file.replace(actions.clone()) {
+            let code = self.settings.game_bindings().new_since(&before);
+            actions.overlay(&code);
+        }
+        self.input.set_actions(actions);
+        self.follow_settings();
         Ok(())
     }
 

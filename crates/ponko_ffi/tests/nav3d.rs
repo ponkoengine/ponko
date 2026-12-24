@@ -302,7 +302,6 @@ fn run(wall: bool) -> [PonkoVec3; 4] {
     unsafe {
         let g = ponko_game_new(c"nav3d".as_ptr(), 1, 1);
         assert_eq!(ponko_game_fixed_hz(g, 60), OK);
-        assert_eq!(ponko_game_navmesh3d(g), OK);
         let mut world = null_mut();
         let user = (&raw mut run).cast();
         assert_eq!(ponko_game_run_headless(g, 360, Some(setup), user, &mut world), OK);
@@ -412,18 +411,13 @@ fn agents_say_how_they_are_getting_on() {
     unsafe {
         let g = ponko_game_new(c"nav states".as_ptr(), 1, 1);
         assert_eq!(ponko_game_fixed_hz(g, 60), OK);
-        assert_eq!(ponko_game_navmesh3d(g), OK);
+        // Before the system that reads what it did.
+        let after = PonkoPhase::PONKO_PHASE_AFTER_PHYSICS as u32;
+        assert_eq!(ponko_game_add_builtin(g, after, PONKO_SYSTEM_STEP_NAVMESH3D), OK);
         let user = (&raw mut ids).cast();
         assert_eq!(ponko_game_sim_system(g, c"check".as_ptr(), 1, Some(check), user), OK);
         let mut world = null_mut();
         assert_eq!(ponko_game_run_headless(g, 310, Some(setup), user, &mut world), OK);
         ponko_world_free(world);
-    }
-}
-
-#[test]
-fn a_null_game_cannot_get_the_agent_system() {
-    unsafe {
-        assert_eq!(ponko_game_navmesh3d(null_mut()), BAD);
     }
 }
