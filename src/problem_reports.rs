@@ -5,8 +5,8 @@
 //!
 //! See [Problem reports](https://ponko.dev/guide/problem-reports.html) in the guide.
 //!
-//! **Maturity: experimental**, from the guide chapter `problem-reports.md`. Game: `ember_hop` (F8). Tests:
-//! `tests/problem_reports.rs`. Platforms: macOS, headless and drawn without a window, and
+//! **Maturity: experimental**, from the guide chapter `problem-reports.md`. Game: `ember_hop` (F8).
+//! Tests: `tests/problem_reports.rs`. Platforms: macOS, headless and drawn without a window, and
 //! Chromium (runs by hand). Graphics: Metal, WebGL2. Missing: runs on Windows and Linux, and in
 //! other browsers.
 //!
