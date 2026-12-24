@@ -46,13 +46,20 @@ fn find(ctx: &mut Ctx) {
             ways.player = cell;
             ways.to_player.compute(grid, &[at]);
         }
-        for (t, enemy) in world.query::<(&d2::Transform, &mut Enemy)>().iter() {
-            // Straight on, unless a wall is in between.
-            let to = at - t.position;
+        for (t, collider, enemy) in world.query::<(&d2::Transform, &d2::Collider, &mut Enemy)>().iter() {
+            // Straight on, unless a wall is in between. As wide as an enemy
+            // is, or it would get caught on the corner of a wall it sees past.
+            let from = t.position + collider.offset;
+            let to = at - from;
             let walls = d2::QueryFilter::default().layers(["default"]);
-            let sees = physics.cast_ray(t.position, to, to.length(), walls).is_none();
-            let round = ways.to_player.direction_at(t.position);
-            enemy.way = if sees || round == Vec2::ZERO { to.normalize_or_zero() } else { round };
+            let free = physics.cast_circle(from, RADIUS, to, to.length(), walls).is_none();
+            let round = ways.to_player.direction_at(from);
+            enemy.way = match grid.cell_at(from) {
+                // To the middle of the next cell, clear of the ends of walls.
+                Some(cell) if !free && round != Vec2::ZERO => grid.center_of(cell) + round * CELL - from,
+                _ => to,
+            }
+            .normalize_or_zero();
         }
     });
 }

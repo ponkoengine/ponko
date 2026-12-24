@@ -6,7 +6,8 @@
 //! checks that every file of a template folder is listed here.
 //!
 //! The starter kits (`templates/kits`) share files with each other and with
-//! the 2D and 3D templates; `build.rs` puts them together.
+//! the 2D and 3D templates; `build.rs` puts them together. Only `ponko new`
+//! makes them, so they may have a `{{title}}`, too.
 
 /// Which template.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -250,6 +251,11 @@ mod tests {
         for kind in Kind::ALL {
             for (name, text) in kind.texts() {
                 let rest = text.replace("{{project-name}}", "").replace("{{crate_name}}", "");
+                let rest = if matches!(kind, Kind::Kit(_)) {
+                    rest.replace("{{title}}", "")
+                } else {
+                    rest
+                };
                 assert!(
                     !rest.contains("{{") && !rest.contains("{%"),
                     "templates/{}/{name} has a Liquid tag `ponko new` would leave as it is",
