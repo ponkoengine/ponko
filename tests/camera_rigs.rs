@@ -604,6 +604,51 @@ mod three {
 
     #[cfg(feature = "physics3d")]
     #[test]
+    fn with_its_back_to_a_wall_the_hero_is_looked_at_from_above() {
+        use ponko::d3::{Character, Collider, RigidBody, Transform};
+        // (over_head, shoulder, height of the ceiling) to where the camera ends up.
+        let camera_at = |over_head: f32, shoulder: f32, ceiling: f32| {
+            let mut rig = ThirdPersonCamera::default();
+            (rig.over_head, rig.shoulder) = (over_head, shoulder);
+            let seen = Rc::new(RefCell::new(None));
+            let out = seen.clone();
+            Game::new("cave", 800, 600)
+                .physics3d(Vec3::ZERO)
+                .headless_frames(true)
+                .add(Phase::Late, move |ctx: &mut Ctx| {
+                    *out.borrow_mut() = Some(ctx.scene3d.camera)
+                })
+                .run_headless_with(60, move |ctx| {
+                    ctx.world.insert_resource(rig);
+                    ctx.world
+                        .spawn((Transform::default(), Character::new(1.8, 0.35), CameraTarget));
+                    // Its near face 0.4 behind the hero.
+                    let wall = Transform::at(vec3(0.0, 0.0, 0.9));
+                    ctx.world
+                        .spawn((wall, RigidBody::fixed(), Collider::cuboid(vec3(20.0, 20.0, 1.0))));
+                    let above = Transform::at(vec3(0.0, ceiling + 0.5, 0.0));
+                    ctx.world
+                        .spawn((above, RigidBody::fixed(), Collider::cuboid(vec3(20.0, 1.0, 20.0))));
+                });
+            seen.borrow().unwrap()
+        };
+        let camera = camera_at(1.2, 0.0, 5.0);
+        let at = camera.position;
+        assert!(
+            at.y > 2.3 && at.z > 0.0 && at.z < 0.21,
+            "over the head, before the wall: {at}"
+        );
+        assert!(camera.forward().y < -0.5, "looks down: {}", camera.forward());
+        let low = camera_at(1.2, 0.0, 2.2).position;
+        assert!(low.y > 1.8 && low.y < 2.01, "below the ceiling: {low}");
+        for (over_head, shoulder) in [(0.0, 0.0), (1.2, 0.5)] {
+            let at = camera_at(over_head, shoulder, 5.0).position;
+            assert!(at.y < 1.65, "stays: {at}");
+        }
+    }
+
+    #[cfg(feature = "physics3d")]
+    #[test]
     fn a_fed_third_person_camera_stays_in_front_of_walls_but_not_its_targets_own_collider() {
         use ponko::d3::{Character, Collider, RigidBody, Transform};
         let seen = Rc::new(RefCell::new(None));

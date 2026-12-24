@@ -981,10 +981,13 @@ ctx.world.resource_mut::<Score>().0 += 1;
 </div>
 </div>
 
-C++ resources are plain structs, copied in and out: `resource<T>()` (throws
-if the world has none), `try_resource<T>()`, `set_resource(value)` and
-`remove_resource<T>()`. Read them before an `each` loop, not inside it (the
-world is borrowed while the loop runs). In C: `ponko_resource_set`,
+C++ resources are plain structs, copied in and out. `ctx.edit<T>(fn)` changes
+one: `fn` gets a `T&`, and what it leaves there replaces the resource.
+`resource<T>()` is a copy to read; both throw if the world has none, and
+`try_edit<T>` and `world().try_resource<T>()` tell instead. `set_resource(value)`
+puts one there, `world().remove_resource<T>()` takes it out. Use them before or
+after an `each` loop, not inside it (the world is borrowed while the loop runs).
+`ctx.edit<Health>(enemy, fn)` does the same for a component of one entity. In C: `ponko_resource_set`,
 `ponko_resource_get` and `ponko_resource_remove`, by name.
 
 ## Borrowing several things at once

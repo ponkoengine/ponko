@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use super::level::{LayerKind, Level, LevelLayer, MAX_LAYER_CELLS, TilesOf, over, sheet_of};
 use super::{
-    Decoration, LevelOptions, LevelRoot, Parallax, PlacedTile, TerrainCell, TerrainMarks, TerrainSet, TileInfo, TileMap,
+    Decoration, LevelOptions, LevelRoot, Parallax, PlacedTile, TerrainCell, TerrainMarks, TerrainSet, TileInfo,
+    TileMap, TileShape,
 };
 use crate::ctx::Ctx;
 use crate::ecs::Transform2D;
@@ -274,6 +275,9 @@ impl Cells {
         let (from, sizes) = ([origin, min], [size, now]);
         grid.tiles = grown(&grid.tiles, from, sizes, LevelTile::NONE);
         let by = (origin - min).as_uvec2();
+        let (shape, cell) = (self.level.shape, tiles.cell_size);
+        // Blocks are even: in moved rows and columns, all stays where it is.
+        let moved = shape.corner(origin, cell) - shape.corner(min, cell);
         for under in &mut grid.under {
             under.cell += by;
         }
@@ -286,10 +290,10 @@ impl Cells {
                 map.size = now;
             }
             if let Some(t) = ctx.world.get_mut::<Transform2D>(e) {
-                t.position -= by.as_vec2() * tiles.cell_size;
+                t.position -= moved;
             }
         }
-        of.offset += (min - tiles.origin).as_vec2() * tiles.cell_size;
+        of.offset += shape.corner(min, cell) - shape.corner(tiles.origin, cell);
         (tiles.origin, tiles.size) = (min, now);
     }
 
@@ -351,6 +355,7 @@ impl Cells {
             return false;
         };
         let (infinite, tiles) = (self.level.infinite, &self.grids[&layer].tiles);
+        let shape = self.level.shape;
         let holds = |cell: IVec2| match index(cell, of.origin, of.size) {
             Some(i) => Some(tiles[i])
                 .filter(|t| *t != LevelTile::NONE)
@@ -359,14 +364,16 @@ impl Cells {
             None => Err(TerrainCell::Outside),
         };
         let paint = |tileset: u16, set: &TerrainSet, cells: &[IVec2], terrain: u8| {
-            let changes = set.paint(cells, terrain, false, |cell| match holds(cell) {
+            // Terrains have straight rows, also where those of the map aren't.
+            let cells: Vec<IVec2> = cells.iter().map(|cell| shape.straight(*cell)).collect();
+            let changes = set.paint(&cells, terrain, false, |cell| match holds(shape.bent(cell)) {
                 Ok(tile) if tile.tileset == tileset => TerrainCell::Tile(tile.id, tile.flip),
                 Ok(_) => TerrainCell::Other,
                 Err(cell) => cell,
             });
             changes.into_iter().map(move |change| {
                 let tile = change.tile.map(|(id, flip)| LevelTile { tileset, id, flip });
-                (change.cell, tile)
+                (shape.bent(change.cell), tile)
             })
         };
         let sets = || {
@@ -414,8 +421,10 @@ impl Cells {
         let tilesets = &self.level.tilesets;
         let rules = || tilesets.iter().flat_map(|tileset| &tileset.decorations);
         let tiles = &self.grids[&layer].tiles;
+        let shape = self.level.shape;
         let shown = |cell: IVec2| {
-            let tile = Some(tiles[index(cell, of.origin, of.size)?]).filter(|tile| *tile != LevelTile::NONE)?;
+            let tile =
+                Some(tiles[index(shape.bent(cell), of.origin, of.size)?]).filter(|tile| *tile != LevelTile::NONE)?;
             let mut sets = tilesets.get(usize::from(tile.tileset))?.terrains.iter();
             sets.find_map(|set| Some((set, set.tiles.get(&tile.id)?.flipped(tile.flip))))
         };
@@ -429,7 +438,9 @@ impl Cells {
         };
         let known: HashSet<LevelTile> = rules().flat_map(|rule| &rule.tiles).filter_map(numbered).collect();
         let around = TerrainMarks::PLACES.into_iter().chain([IVec2::ZERO]);
-        let cells: HashSet<IVec2> = cells.flat_map(|cell| around.clone().map(move |by| cell + by)).collect();
+        let cells: HashSet<IVec2> = cells
+            .flat_map(|cell| around.clone().map(move |by| shape.bent(shape.straight(cell) + by)))
+            .collect();
         let mut changes = Vec::new();
         for cell in cells {
             let now = self.held(to, cell);
@@ -437,7 +448,7 @@ impl Cells {
             if now.is_some_and(|now| !known.contains(&now)) {
                 continue;
             }
-            let tile = Decoration::pick(rules(), cell, shown).and_then(numbered);
+            let tile = Decoration::pick(rules(), shape.straight(cell), shown).and_then(numbered);
             if tile != now {
                 changes.push((cell, tile));
             }
@@ -496,7 +507,10 @@ impl Cells {
                 all = false;
                 continue;
             }
-            let tile = tile.map(|t| LevelTile { flip: t.flip & 7, ..t });
+            let tile = tile.map(|t| LevelTile {
+                flip: t.flip & TileMap::FLIPS,
+                ..t
+            });
             grid.tiles[i] = tile.unwrap_or(LevelTile::NONE);
             if let Some(changed) = &mut self.changed {
                 changed.insert((layer, cell), tile);
@@ -555,12 +569,36 @@ impl Ctx {
     #[must_use]
     pub fn level_cell_at(&self, root: Entity, layer: usize, at: Vec2) -> Option<IVec2> {
         let origin = self.world.get::<Transform2D>(root)?.position;
-        let layer = self.level_cells(root)?.level.layers.get(layer)?;
+        let level = &self.level_cells(root)?.level;
+        let layer = level.layers.get(layer)?;
         let LayerKind::Tiles(tiles) = &layer.kind else {
             return None;
         };
-        let cell = ((at - origin - layer.offset) / tiles.cell_size).floor();
-        Some(cell.as_ivec2() + tiles.origin)
+        let cell = level.shape.cell_at(at - origin - layer.offset, tiles.cell_size);
+        Some(cell + tiles.origin)
+    }
+
+    /// The middle of `cell` of tile layer `layer` of the spawned level at
+    /// `root`, in the world: where a unit on it stands.
+    /// [`level_cell_at`](Self::level_cell_at) gives the cell back.
+    #[must_use]
+    pub fn level_cell_center(&self, root: Entity, layer: usize, cell: IVec2) -> Option<Vec2> {
+        let origin = self.world.get::<Transform2D>(root)?.position;
+        let level = &self.level_cells(root)?.level;
+        let layer = level.layers.get(layer)?;
+        let LayerKind::Tiles(tiles) = &layer.kind else {
+            return None;
+        };
+        let at = level.shape.center(cell - tiles.origin, tiles.cell_size);
+        Some(origin + layer.offset + at)
+    }
+
+    /// How the cells of the spawned level at `root` lie, to ask for the
+    /// [neighbours](TileShape::neighbours) of one or the
+    /// [steps](TileShape::distance) between two.
+    #[must_use]
+    pub fn level_shape(&self, root: Entity) -> Option<TileShape> {
+        Some(self.level_cells(root)?.level.shape)
     }
 
     /// The tile in `cell` of layer `layer` of the spawned level at `root`;

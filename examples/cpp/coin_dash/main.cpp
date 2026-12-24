@@ -36,35 +36,46 @@ constexpr std::uint64_t MAX_TICKS = 10 * std::uint64_t(ROUND_SECONDS) * 60;
 
 enum class Step { open_settings, close_settings, start, play, leave, done };
 
-/// The walk-through's progress and what it saw.
-struct Smoke {
-    std::string mode, report_path;
-    Step step = Step::open_settings;
-    std::uint64_t since = 0;
-    std::vector<std::string> screens;
-    std::string progress_at_start, settings_at_start, storage_dir;
-    std::uint32_t asset_size[2] = {0, 0};
+/// What the walk-through saw: the report, as JSON. A resource.
+struct Report {
+    char mode[16] = "";
+    /// The screens it was on, in order.
+    char screens[256] = "";
+    std::uint32_t rounds_played = 0, rounds_won = 0;
+    /// The best time in seconds, 0 without a won round.
+    float best_time = 0;
+    char progress_at_start[16] = "", settings_at_start[16] = "", storage_dir[1024] = "";
+    std::uint32_t coin_width = 0, coin_height = 0;
     std::uint64_t frames = 0, ticks = 0;
     bool finished = false;
 };
 
+/// Where the walk-through is.
+struct Smoke {
+    std::string report_path, screens;
+    Step step = Step::open_settings;
+    std::uint64_t since = 0;
+    /// The screen of the last tick.
+    std::string on;
+    bool finished = false;
+};
+
+const char* name_of(ponko::stored s) {
+    return s == ponko::stored::missing ? "missing" : s == ponko::stored::loaded ? "loaded" : "recovered";
+}
+
 void finish(ponko::ctx& c, Smoke& smoke, std::uint64_t tick, bool completed) {
-    const Progress progress = res<Progress>(c);
-    smoke.ticks = tick;
+    const auto progress = c.resource<Progress>();
+    c.edit<Report>([&](Report& r) {
+        ponko::set_text(r.screens, smoke.screens);
+        r.rounds_played = progress.rounds_played;
+        r.rounds_won = progress.rounds_won;
+        r.best_time = progress.has_best_time ? progress.best_time : 0;
+        r.ticks = tick;
+        r.finished = completed;
+    });
     smoke.finished = completed;
-    std::string screens;
-    for (const auto& s : smoke.screens) screens += (screens.empty() ? "" : ", ") + json::quoted(s);
-    const std::string report =
-        "{\n  \"mode\": " + json::quoted(smoke.mode) + ",\n  \"screens\": [" + screens +
-        "],\n  \"rounds_played\": " + std::to_string(progress.rounds_played) +
-        ",\n  \"rounds_won\": " + std::to_string(progress.rounds_won) +
-        ",\n  \"best_time\": " + (progress.has_best_time ? json::number(progress.best_time) : std::string("null")) +
-        ",\n  \"progress_at_start\": " + json::quoted(smoke.progress_at_start) +
-        ",\n  \"storage_dir\": " + (smoke.storage_dir.empty() ? std::string("null") : json::quoted(smoke.storage_dir)) +
-        ",\n  \"settings_at_start\": " + json::quoted(smoke.settings_at_start) +
-        ",\n  \"asset\": " + json::quoted(COIN_ASSET) + ",\n  \"asset_size\": [" + std::to_string(smoke.asset_size[0]) +
-        ", " + std::to_string(smoke.asset_size[1]) + "],\n  \"frames\": " + std::to_string(smoke.frames) +
-        ",\n  \"ticks\": " + std::to_string(smoke.ticks) + ",\n  \"finished\": " + (completed ? "true" : "false") + "\n}\n";
+    const std::string report = c.world().resource_json<Report>() + "\n";
     if (smoke.report_path.empty()) {
         std::cout << report;
     } else if (!(std::ofstream(smoke.report_path) << report)) {
@@ -77,8 +88,10 @@ void finish(ponko::ctx& c, Smoke& smoke, std::uint64_t tick, bool completed) {
 void autoplay(ponko::ctx& c, Smoke& smoke) {
     const std::uint64_t tick = c.sim_tick();
     const Screen on = screen(c);
-    const std::string name = screen_name(on);
-    if (smoke.screens.empty() || smoke.screens.back() != name) smoke.screens.push_back(name);
+    if (smoke.on != screen_name(on)) {
+        smoke.on = screen_name(on);
+        smoke.screens += (smoke.screens.empty() ? "" : ", ") + smoke.on;
+    }
     const bool waited = tick - smoke.since >= DWELL;
     Step next = smoke.step;
     switch (smoke.step) {
@@ -111,18 +124,27 @@ void autoplay(ponko::ctx& c, Smoke& smoke) {
 
 int smoke(const std::string& mode, const std::string& report_path) {
     auto state = std::make_shared<Smoke>();
-    state->mode = mode;
     state->report_path = report_path;
     ponko::game g(TITLE, std::uint32_t(ARENA.x), std::uint32_t(ARENA.y));
     g.seed(SEED).app_id(APP_ID).sim_system([state](ponko::ctx& c) { autoplay(c, *state); }, "coin_dash::autoplay");
-    g.plugin(CoinDash{}).system([state](ponko::ctx&) { state->frames += 1; }, "coin_dash::count_frames");
-    auto setup = [state](ponko::ctx& c) {
-        const Art art = res<Art>(c);
-        state->asset_size[0] = art.coin.width;
-        state->asset_size[1] = art.coin.height;
-        state->progress_at_start = load_name(res<SaveFile>(c).load);
-        state->settings_at_start = load_name(res<SettingsFile>(c).load);
-        state->storage_dir = c.storage_dir();
+    g.plugin(CoinDash{}).system([](ponko::ctx& c) { c.edit<Report>([](Report& r) { r.frames += 1; }); }, "coin_dash::count_frames");
+    auto setup = [mode](ponko::ctx& c) {
+        c.world().reflect_resource<Report>(
+            {ponko::field("mode", &Report::mode), ponko::field("screens", &Report::screens),
+             ponko::field("rounds_played", &Report::rounds_played), ponko::field("rounds_won", &Report::rounds_won),
+             ponko::field("best_time", &Report::best_time), ponko::field("progress_at_start", &Report::progress_at_start),
+             ponko::field("settings_at_start", &Report::settings_at_start), ponko::field("storage_dir", &Report::storage_dir),
+             ponko::field("coin_width", &Report::coin_width), ponko::field("coin_height", &Report::coin_height),
+             ponko::field("frames", &Report::frames), ponko::field("ticks", &Report::ticks), ponko::field("finished", &Report::finished)});
+        Report report;
+        ponko::set_text(report.mode, mode);
+        ponko::set_text(report.progress_at_start, name_of(c.resource<SaveFile>().load));
+        ponko::set_text(report.settings_at_start, name_of(c.resource<SettingsFile>().load));
+        ponko::set_text(report.storage_dir, c.storage_dir());
+        const Art art = c.resource<Art>();
+        report.coin_width = art.coin.width;
+        report.coin_height = art.coin.height;
+        c.set_resource(report);
     };
     if (mode == "window") {
         g.run(setup);

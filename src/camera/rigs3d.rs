@@ -823,11 +823,18 @@ pub struct ThirdPersonCamera {
     /// [`damp`](crate::camera::damp)). 0 sticks to it. Default 0.05.
     pub follow_smoothing: f32,
     /// The camera's size against walls, in world units: it stays this far
-    /// from them. Default 0.2.
+    /// from them. Default 0.2. Keep it below the target's own radius, or a
+    /// target that touches a wall leaves it no room.
     pub collision_radius: f32,
     /// Half-life of moving back out once a wall is gone, in seconds (it
     /// comes in at once). Default 0.2.
     pub recover_smoothing: f32,
+    /// With the target's back to a wall there is no room behind it: the
+    /// camera rises this far instead, in world units, and looks down over
+    /// the target's head. It starts when a wall is a quarter more than this
+    /// away. Default 1.2; 0 stays at the pivot, inside the head. Not with a
+    /// [`shoulder`](Self::shoulder), whose crosshair has to hold still.
+    pub over_head: f32,
     /// The collision layers that stop the camera while the engine updates
     /// it (see [`CameraTarget`](crate::camera::CameraTarget)): all of them
     /// by default. Name them to let it through the others, such as leaves
@@ -853,6 +860,8 @@ pub struct ThirdPersonCamera {
     /// State: how much closer to the head than
     /// [`shoulder`](Self::shoulder) the camera is now, for a wall.
     pub shoulder_in: f32,
+    /// State: how far the camera has risen now ([`over_head`](Self::over_head)).
+    pub raised: f32,
     /// State: whether the camera has been placed yet.
     pub started: bool,
 }
@@ -875,6 +884,7 @@ impl Default for ThirdPersonCamera {
             follow_smoothing: 0.05,
             collision_radius: 0.2,
             recover_smoothing: 0.2,
+            over_head: 1.2,
             #[cfg(feature = "physics3d")]
             walls: crate::collision::SeenLayers::ALL,
             #[cfg(feature = "physics3d")]
@@ -883,10 +893,16 @@ impl Default for ThirdPersonCamera {
             current_distance: 0.0,
             last_pivot: Vec3::ZERO,
             shoulder_in: 0.0,
+            raised: 0.0,
             started: false,
         }
     }
 }
+
+/// How steeply it looks down over the head of its target, with a wall behind.
+const OVER_HEAD_PITCH: f32 = -0.75;
+/// Half-life of rising there and coming down.
+const RAISE_SMOOTHING: f32 = 0.06;
 
 impl ThirdPersonCamera {
     /// Moves the points it holds by `-delta` (see `origin::shift`, which
@@ -1082,8 +1098,45 @@ impl ThirdPersonCamera {
             self.current_distance = super::damp::damp(self.current_distance, free, self.recover_smoothing, dt);
         }
         self.started = true;
-        camera.rotation = rotation;
-        camera.position = pivot + back * self.current_distance;
+        self.raise(pivot, back, first, dt, &mut obstacle);
+        if self.raised < 1e-3 {
+            camera.rotation = rotation;
+            camera.position = pivot + back * self.current_distance;
+            return;
+        }
+        let pivot = pivot + Vec3::Y * self.raised;
+        let room = self.current_distance;
+        let room = obstacle(pivot, back, room).map_or(room, |d| d.clamp(0.0, room));
+        // Down over the head, unless it looks down more steeply anyway.
+        let down = OVER_HEAD_PITCH.min(self.pitch) - self.pitch;
+        camera.rotation = look_rotation(self.yaw, self.pitch + down * self.raised / self.over_head);
+        camera.position = pivot + back * room;
+    }
+
+    /// Goes up for a wall right behind the target, and down again.
+    fn raise(
+        &mut self,
+        pivot: Vec3,
+        back: Vec3,
+        first: bool,
+        dt: f32,
+        obstacle: &mut impl FnMut(Vec3, Vec3, f32) -> Option<f32>,
+    ) {
+        let near = self.over_head * 1.25;
+        let cramped = near > 0.0 && self.shoulder == 0.0 && self.current_distance < near.min(self.distance);
+        // The floor doesn't count, under a camera that looks up.
+        let flat = Vec3::new(back.x, 0.0, back.z).normalize_or_zero();
+        let mut want = 0.0;
+        if cramped && obstacle(pivot, flat, near).is_some() {
+            want = self.over_head * (1.0 - self.current_distance / near);
+            // Below the ceiling.
+            want = obstacle(pivot, Vec3::Y, want).map_or(want, |d| d.clamp(0.0, want));
+        }
+        self.raised = if first || !self.raised.is_finite() {
+            want
+        } else {
+            super::damp::damp(self.raised, want, RAISE_SMOOTHING, dt)
+        };
     }
 
     /// Looks along `yaw` now, from right behind the target: after a door, a

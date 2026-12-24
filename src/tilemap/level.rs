@@ -8,8 +8,11 @@ use glam::{IVec2, UVec2, Vec2};
 use ponko_ecs::{Component, Entity};
 use serde_json::Value;
 
+use super::colliders::{Area, merge_shaped};
 use super::placed::LevelCells;
-use super::{AnimatedTile, Decoration, LdtkLevel, LdtkWorld, Parallax, TerrainSet, TileAnimation, TileMap, TileOrder};
+use super::{
+    AnimatedTile, Decoration, LdtkLevel, LdtkWorld, Parallax, TerrainSet, TileAnimation, TileMap, TileOrder, TileShape,
+};
 use crate::assets::{Assets, Origin};
 use crate::camera::Rect;
 use crate::color::Color;
@@ -407,8 +410,8 @@ impl Layer {
 ///
 /// Read from:
 ///
-/// - **Tiled** maps, `.tmx` (XML) and `.tmj` / `.json`: orthogonal maps with
-///   tile, object, image (repeating too) and group layers; embedded and external tilesets
+/// - **Tiled** maps, `.tmx` (XML) and `.tmj` / `.json`: orthogonal, isometric,
+///   staggered and hexagonal maps with tile, object, image (repeating too) and group layers; embedded and external tilesets
 ///   (`.tsx`, `.tsj`); CSV, base64, zlib and gzip tile data; infinite maps;
 ///   flipped and animated tiles; tile collision shapes; object templates
 ///   (`.tx`); custom properties everywhere.
@@ -416,8 +419,7 @@ impl Layer {
 ///   IntGrid, auto-layer, tile and entity layers; tilesets; flipped tiles;
 ///   entity fields; tile custom data and enum tags; parallax.
 ///
-/// Not read: Tiled's isometric and hexagonal maps, image-collection
-/// tilesets, zstd-compressed tile data and text objects; LDtk's level
+/// Not read: image-collection tilesets, zstd-compressed tile data and text objects; LDtk's level
 /// background images.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -433,6 +435,8 @@ pub struct Level {
     pub infinite: bool,
     /// The grid's cell size in pixels.
     pub cell_size: Vec2,
+    /// How its cells lie: Tiled's map orientation.
+    pub shape: TileShape,
     /// The background color, if the editor sets one.
     pub background: Option<Color>,
     /// Where parallax layers line up, in level pixels.
@@ -977,6 +981,7 @@ impl Level {
         let mut map = TileMap::new(sheet, tiles.size.x, tiles.size.y);
         let cell = tiles.cell_size;
         map.tile_size = cell;
+        map.shape = self.shape;
         let image = self.tile_place(set, tiles);
         let set = &self.tilesets[usize::from(set)];
         // Turned tiles don't fill cells that aren't square.
@@ -1004,7 +1009,9 @@ impl Level {
     /// Whether a tile's image is exactly its cell, for each tileset.
     fn cell_sized(&self, tiles: &TileLayer) -> Vec<bool> {
         let (min, max) = (Vec2::ZERO, tiles.cell_size);
-        let on_cell = |set: &Tileset| set.image_rect(max, tiles.tile_pivot) == Rect { min, max };
+        // A picture is never a diamond or a hexagon.
+        let on_cell =
+            |set: &Tileset| self.shape.is_square() && set.image_rect(max, tiles.tile_pivot) == Rect { min, max };
         self.tilesets.iter().map(on_cell).collect()
     }
 
@@ -1244,11 +1251,13 @@ impl Level {
     /// here, and so is what isn't an upright rectangle on a solid object
     /// layer; spawned levels give such shapes their own colliders. One-way
     /// tiles are in [`one_way_rects`](Self::one_way_rects).
+    ///
+    /// Of an isometric or hexagonal map they are the boxes around the cells.
     #[must_use]
     pub fn solid_rects(&self, options: &LevelOptions) -> Vec<Rect> {
-        self.cell_rects(options, false, None)
+        self.solid_areas(options, false, None)
             .into_iter()
-            .map(|(r, ..)| r)
+            .map(|(area, ..)| area.rect)
             .collect()
     }
 
@@ -1257,20 +1266,20 @@ impl Level {
     /// rectangle for each run of such tiles in a row.
     #[must_use]
     pub fn one_way_rects(&self, options: &LevelOptions) -> Vec<Rect> {
-        self.cell_rects(options, true, None)
+        self.solid_areas(options, true, None)
             .into_iter()
-            .map(|(r, ..)| r)
+            .map(|(area, ..)| area.rect)
             .collect()
     }
 
-    /// The rectangles with the collision layer of each and the index of the
+    /// The solid areas with the collision layer of each and the index of the
     /// layer it is from; of layer `only`, or of all.
-    fn cell_rects<'a>(
+    fn solid_areas<'a>(
         &'a self,
         options: &'a LevelOptions,
         one_way: bool,
         only: Option<usize>,
-    ) -> Vec<(Rect, Option<&'a str>, usize)> {
+    ) -> Vec<(Area, Option<&'a str>, usize)> {
         let mut out = Vec::new();
         for (index, layer) in self.layers.iter().enumerate() {
             if only.is_some_and(|only| only != index) {
@@ -1281,7 +1290,15 @@ impl Level {
                 if let Some(Rect { min, max }) = self.upright_rect(o) {
                     let (min, max) = (min + layer.offset, max + layer.offset);
                     let name = o.properties.str(COLLISION_LAYER).or(layer_as);
-                    out.push((Rect { min, max }, name, index));
+                    let corners = Vec::new();
+                    out.push((
+                        Area {
+                            rect: Rect { min, max },
+                            corners,
+                        },
+                        name,
+                        index,
+                    ));
                 }
             }
             let LayerKind::Tiles(tiles) = &layer.kind else {
@@ -1289,6 +1306,7 @@ impl Level {
             };
             let mut does = Does::new(self, layer, tiles, options);
             let (w, h) = (tiles.size.x, tiles.size.y);
+            let area = |cells| Area::new(self.shape, cells, tiles.cell_size).moved(layer.offset);
             // The collision layers met, and for each cell the number of its
             // own, from 1; 0 for nothing there.
             let mut kinds: Vec<Option<&str>> = Vec::new();
@@ -1308,9 +1326,8 @@ impl Level {
                     }
                     let name = self.tile_collides_as(t, options).or(layer_as);
                     if t.offset != IVec2::ZERO {
-                        let min = layer.offset + t.cell.as_vec2() * tiles.cell_size + t.offset.as_vec2();
-                        let max = min + tiles.cell_size;
-                        out.push((Rect { min, max }, name, index));
+                        let cell = area([t.cell.x, t.cell.y, 1, 1]);
+                        out.push((cell.moved(t.offset.as_vec2()), name, index));
                         continue;
                     }
                     picked[(t.cell.y * w + t.cell.x) as usize] = kind(name);
@@ -1330,16 +1347,8 @@ impl Level {
             }
             for (k, &name) in kinds.iter().enumerate() {
                 let picked = |x, y| picked[(y * w + x) as usize] == k as u32 + 1;
-                let rects = if one_way {
-                    super::colliders::merge_rows(w, h, picked)
-                } else {
-                    super::colliders::merge_cells(w, h, picked)
-                };
-                for [x, y, cw, ch] in rects {
-                    let min = layer.offset + Vec2::new(x as f32, y as f32) * tiles.cell_size;
-                    let max = min + Vec2::new(cw as f32, ch as f32) * tiles.cell_size;
-                    out.push((Rect { min, max }, name, index));
-                }
+                let all = merge_shaped(self.shape, [w, h], one_way, picked);
+                out.extend(all.into_iter().map(|cells| (area(cells), name, index)));
             }
         }
         out
@@ -1902,7 +1911,8 @@ impl Ctx {
             let LayerKind::Tiles(tiles) = &layer.kind else { continue };
             let unseen = level.unseen_shadows(layer, options);
             if unseen.contains(&true) {
-                let around = crate::light2d::around_cells(tiles.size, tiles.cell_size, |cell| unseen[cell]);
+                let around =
+                    crate::light2d::around_cells(level.shape, tiles.size, tiles.cell_size, |cell| unseen[cell]);
                 let at = Transform2D::at(at + layer.offset);
                 spawned.push(self.world.spawn((at, around, NotSaved)));
             }
@@ -2110,8 +2120,8 @@ impl Ctx {
         let mut bodies = Vec::new();
         let on = |name: Option<&str>| name.map_or_else(CollisionLayer::default, CollisionLayer::from);
         for one_way in [false, true] {
-            for (r, name, layer) in level.cell_rects(options, one_way, only) {
-                let (transform, _, collider) = super::colliders::rect_body(at, r);
+            for (area, name, layer) in level.solid_areas(options, one_way, only) {
+                let (transform, _, collider) = area.body(at);
                 let collider = Collider {
                     one_way: one_way.then_some(Vec2::NEG_Y),
                     ..collider.layer(on(name))
@@ -2167,7 +2177,7 @@ impl Ctx {
                             let size = level.tilesets[usize::from(set)].tile_size.as_vec2().max(Vec2::ONE);
                             to = to
                                 * Affine2::from_angle_translation(o.rotation, o.position)
-                                * super::image_to_cell(size, Rect { min, max }, flip);
+                                * super::image_to_cell(size, Rect { min, max }, flip, TileShape::Square);
                         }
                     }
                     if pieces.is_empty() {
@@ -2207,8 +2217,9 @@ impl Ctx {
                 let set = &level.tilesets[usize::from(t.tileset)];
                 let image = set.image_rect(tiles.cell_size, tiles.tile_pivot);
                 let size = set.tile_size.as_vec2().max(Vec2::ONE);
-                let cell = layer.offset + t.cell.as_vec2() * tiles.cell_size + t.offset.as_vec2();
-                let to = Affine2::from_translation(at + cell) * super::image_to_cell(size, image, t.flip);
+                let corner = level.shape.corner(t.cell.as_ivec2(), tiles.cell_size);
+                let cell = layer.offset + corner + t.offset.as_vec2();
+                let to = Affine2::from_translation(at + cell) * super::image_to_cell(size, image, t.flip, level.shape);
                 let name = level.tile_collides_as(t, options).or(layer_as);
                 for piece in cut_tile(&mut self.level_classes, t.tileset, t.id).iter() {
                     piece.place(&to, &mut placed);

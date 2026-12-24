@@ -8,7 +8,9 @@
 //! `ctx.load_scene("town/Town.json")`), the meshes in `town/meshes/` and
 //! their textures in `town/meshes/textures/`, then says what it left out.
 //! Scenes with the same file name are told apart by their folders.
-//! `ONE=name.json` puts every scene's entities into that one scene instead.
+//! `ONE=name.json` puts every scene's entities into that one scene instead,
+//! with the first scene's sun. `COLLIDERS=1` brings the colliders too (the
+//! game then needs 3D physics), `EMPTY=0` leaves out objects that draw nothing.
 
 use std::path::Path;
 use std::time::Instant;
@@ -51,8 +53,12 @@ fn main() {
     let start = Instant::now();
     let project = Project::open(project).unwrap_or_else(|e| panic!("{e}"));
     let mut import = Importer::new(&project, out, prefix);
+    let set = |name: &str| std::env::var(name).ok();
+    import.colliders(set("COLLIDERS").is_some_and(|v| v != "0"));
+    import.empty_objects(set("EMPTY").is_none_or(|v| v != "0"));
     std::fs::create_dir_all(out).unwrap();
     let mut merged: Vec<serde_json::Value> = Vec::new();
+    let mut resources = serde_json::json!({});
     for scene in scenes {
         let file = UnityFile::read(project.root().join(scene)).unwrap_or_else(|e| panic!("{scene}: {e}"));
         let hierarchy = Hierarchy::build(&file, &project).unwrap_or_else(|e| panic!("{scene}: {e}"));
@@ -62,6 +68,9 @@ fn main() {
             for mut e in world["entities"].as_array_mut().map(std::mem::take).unwrap_or_default() {
                 e["entity"] = merged.len().into();
                 merged.push(e);
+            }
+            if resources.as_object().is_some_and(serde_json::Map::is_empty) {
+                resources = world["resources"].take();
             }
             continue;
         }
@@ -79,15 +88,16 @@ fn main() {
             "format": "ponko-world",
             "version": 1,
             "entities": merged,
-            "resources": {},
+            "resources": resources,
         });
         std::fs::write(&at, serde_json::to_string(&world).unwrap()).unwrap();
         println!("{} scenes -> {}", scenes.len(), at.display());
     }
     let report = import.finish().unwrap_or_else(|e| panic!("{e}"));
     println!(
-        "{} entities, {} meshes, {} textures in {:.1} s",
+        "{} entities, {} lights, {} meshes, {} textures in {:.1} s",
         report.entities,
+        report.lights,
         report.meshes,
         report.textures,
         start.elapsed().as_secs_f32()

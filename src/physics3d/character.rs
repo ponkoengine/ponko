@@ -375,6 +375,12 @@ impl Physics3D {
     }
 }
 
+/// How much free room a step must leave ahead, in radii. A whole radius is
+/// more than the tread of an ordinary stair (28 cm) gives: the next step is in
+/// the way. Much less than this, and the round foot of the capsule touches the
+/// step's edge so far down its side that it counts as a steep slope.
+const TREAD: f32 = 0.6;
+
 /// `c`'s move from `feet`, against the world as it stands, looking through
 /// `body` (its own) if it has one. `hits` gets every collider it walked into.
 fn plan_from(
@@ -395,7 +401,7 @@ fn plan_from(
         slide: true,
         autostep: (c.step_height > 0.0).then_some(CharacterAutostep {
             max_height: CharacterLength::Absolute(c.step_height),
-            min_width: CharacterLength::Absolute(capsule.radius),
+            min_width: CharacterLength::Absolute(capsule.radius * TREAD),
             include_dynamic_bodies: false,
         }),
         max_slope_climb_angle: c.max_slope + ROUNDING,

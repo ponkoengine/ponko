@@ -3,14 +3,16 @@
 
 use std::collections::HashMap;
 
-use eframe::egui::{self, Color32, CornerRadius, CursorIcon, Event, Key, Rect, Shape, Stroke, StrokeKind, Ui, pos2};
+use eframe::egui::{self, Color32, CursorIcon, Event, Key, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, pos2};
 use ponko::prelude::*;
+use ponko::tilemap::TileShape;
 
 use super::sheet::Tiles as Drawn;
 use super::{Mode, Painter, TILES, Target, areas, painted};
 use crate::editor::Editor;
 use crate::maps::cells::{self, Stamp};
 use crate::maps::sets::Set;
+use crate::maps::shape::Lay;
 use crate::maps::{self, Layer, Map};
 use crate::tools::{Tool, ToolDef, View};
 use crate::{icons, overlay, placing, widgets};
@@ -78,7 +80,7 @@ enum How {
 /// Where the painted layer is in the view.
 struct Lie {
     origin: Vec2,
-    tile: Vec2,
+    lay: Lay,
 }
 
 impl Lie {
@@ -89,35 +91,173 @@ impl Lie {
             let from = target.at + vec2(num("parallaxoriginx"), num("parallaxoriginy"));
             origin += layer.offset + (view.camera.center - from) * (Vec2::ONE - layer.parallax);
         }
-        Self {
-            origin,
-            tile: map.tile(),
-        }
+        Self { origin, lay: map.lay() }
+    }
+
+    fn is_square(&self) -> bool {
+        self.lay.shape.is_square()
     }
 
     fn cell(&self, view: &View, at: Vec2) -> IVec2 {
-        ((view.world_2d(at) - self.origin) / self.tile).floor().as_ivec2()
+        self.lay.cell_at(view.world_2d(at) - self.origin)
     }
 
-    /// The cells from `lo` to `hi` on the screen.
+    /// A place in the map on the screen.
+    fn on(&self, view: &View, at: Vec2) -> Pos2 {
+        view.on_screen(view.camera.to_view(self.origin + at, view.size()))
+    }
+
+    /// The box around the cells from `lo` to `hi` on the screen.
     fn rect(&self, view: &View, lo: IVec2, hi: IVec2) -> Rect {
-        let on = |cell: IVec2| {
-            let at = view
-                .camera
-                .to_view(self.origin + cell.as_vec2() * self.tile, view.size());
-            view.on_screen(at)
-        };
-        Rect::from_min_max(on(lo), on(hi + 1))
+        let [min, max] = self.lay.bounds(lo, hi);
+        Rect::from_min_max(self.on(view, min), self.on(view, max))
     }
 
-    /// The cells that are in sight.
+    fn outline(&self, view: &View, cell: IVec2) -> Vec<Pos2> {
+        self.lay.outline(cell).map(|at| self.on(view, at)).collect()
+    }
+
+    /// The first and the last of the cells that may be in sight.
     fn seen(&self, view: &View) -> [IVec2; 2] {
-        [self.cell(view, Vec2::ZERO), self.cell(view, view.size())]
+        let size = view.size();
+        if self.is_square() {
+            return [self.cell(view, Vec2::ZERO), self.cell(view, size)];
+        }
+        let corners = [Vec2::ZERO, vec2(size.x, 0.0), size, vec2(0.0, size.y)].map(|at| self.cell(view, at));
+        let lo = corners.into_iter().fold(IVec2::MAX, IVec2::min);
+        let hi = corners.into_iter().fold(IVec2::MIN, IVec2::max);
+        [lo - 1, hi + 1]
     }
 
     /// How wide a cell is on the screen.
     fn width(&self, view: &View) -> f32 {
         self.rect(view, IVec2::ZERO, IVec2::ZERO).width()
+    }
+
+    /// Where the picture of tile `gid` is in `cell`: it stands on the lower
+    /// edge if it is larger.
+    fn picture(&self, view: &View, sets: &[Set], cell: IVec2, gid: u32) -> Rect {
+        let set = sets.iter().rfind(|set| set.first <= cells::tile(gid));
+        let (corner, size) = (self.lay.corner(cell), self.lay.cell);
+        let (min, max) = match set {
+            Some(set) if set.json["tilerendersize"] != "grid" => {
+                let num = |key: &str| set.json["tileoffset"][key].as_f64().unwrap_or(0.0) as f32;
+                let mut tile = set.tile().as_vec2();
+                if gid & cells::FLIP_D != 0 && !self.lay.hexagons() {
+                    tile = vec2(tile.y, tile.x);
+                }
+                let min = corner + vec2(num("x"), size.y - tile.y + num("y"));
+                (min, min + tile)
+            }
+            _ => (corner, corner + size),
+        };
+        Rect::from_min_max(self.on(view, min), self.on(view, max))
+    }
+
+    /// Fills the cells that `is` picks of `cells`, and draws a line around
+    /// them.
+    fn mark(
+        &self,
+        view: &View,
+        cells: impl Iterator<Item = IVec2>,
+        is: impl Fn(IVec2) -> bool,
+        fill: Color32,
+        line: Stroke,
+    ) {
+        let painter = view.painter();
+        let mut mesh = egui::Mesh::default();
+        let mut lines = Vec::new();
+        for cell in cells {
+            let corners = self.outline(view, cell);
+            if fill != Color32::TRANSPARENT {
+                let start = mesh.vertices.len() as u32;
+                corners.iter().for_each(|at| mesh.colored_vertex(*at, fill));
+                for i in 2..corners.len() as u32 {
+                    mesh.add_triangle(start, start + i - 1, start + i);
+                }
+            }
+            for (side, a) in corners.iter().enumerate() {
+                if !is(self.lay.over(cell, side)) {
+                    lines.push(Shape::line_segment([*a, corners[(side + 1) % corners.len()]], line));
+                }
+            }
+        }
+        painter.add(Shape::mesh(mesh));
+        painter.extend(lines);
+    }
+
+    /// The same for all the cells from `lo` to `hi`.
+    fn mark_area(&self, view: &View, [lo, hi]: [IVec2; 2], fill: Color32, line: Stroke) {
+        if self.is_square() {
+            let rect = self.rect(view, lo, hi);
+            view.painter().rect(rect, 0.0, fill, line, StrokeKind::Inside);
+            return;
+        }
+        let inside = |cell: IVec2| cell.cmpge(lo).all() && cell.cmple(hi).all();
+        let count = (hi - lo + 1).as_i64vec2().element_product();
+        if count <= GHOSTS as i64 {
+            self.mark(view, cells::area(lo, hi), inside, fill, line);
+            return;
+        }
+        // Of a large one the edge is enough.
+        let edge = |cell: &IVec2| cell.cmpeq(lo).any() || cell.cmpeq(hi).any();
+        let rows = [lo.y, hi.y]
+            .into_iter()
+            .flat_map(|y| (lo.x..=hi.x).map(move |x| ivec2(x, y)));
+        let columns = [lo.x, hi.x]
+            .into_iter()
+            .flat_map(|x| (lo.y + 1..hi.y).map(move |y| ivec2(x, y)));
+        self.mark(
+            view,
+            rows.chain(columns).filter(edge),
+            inside,
+            Color32::TRANSPARENT,
+            line,
+        );
+    }
+
+    /// The lines between the cells.
+    fn grid(&self, view: &View, line: Stroke) {
+        let (painter, [lo, hi]) = (view.painter(), self.seen(view));
+        let width = self.width(view);
+        match self.lay.shape {
+            TileShape::Square if width >= 7.0 => {
+                for x in lo.x..=hi.x + 1 {
+                    let x = self.rect(view, ivec2(x, lo.y), ivec2(x, lo.y)).left();
+                    painter.vline(x, view.rect.y_range(), line);
+                }
+                for y in lo.y..=hi.y + 1 {
+                    let y = self.rect(view, ivec2(lo.x, y), ivec2(lo.x, y)).top();
+                    painter.hline(view.rect.x_range(), y, line);
+                }
+            }
+            TileShape::Hexagon { .. } if width >= 12.0 => {
+                for cell in cells::area(lo, hi) {
+                    // The other three are of those before it.
+                    painter.add(Shape::line(self.outline(view, cell)[..4].to_vec(), line));
+                }
+            }
+            TileShape::Isometric | TileShape::Staggered { .. } if width >= 10.0 => {
+                // Straight lines both ways, wherever the cells begin.
+                let shape = self.lay.shape;
+                let size = view.size();
+                let corners = [Vec2::ZERO, vec2(size.x, 0.0), size, vec2(0.0, size.y)];
+                let corners = corners.map(|at| shape.straight(self.cell(view, at)));
+                let lo = corners.into_iter().fold(IVec2::MAX, IVec2::min) - 1;
+                let hi = corners.into_iter().fold(IVec2::MIN, IVec2::max) + 2;
+                let top = |x: i32, y: i32| {
+                    let corner = self.lay.corner(shape.bent(ivec2(x, y)));
+                    self.on(view, corner + vec2(self.lay.cell.x * 0.5, 0.0))
+                };
+                for x in lo.x..=hi.x {
+                    painter.line_segment([top(x, lo.y), top(x, hi.y)], line);
+                }
+                for y in lo.y..=hi.y {
+                    painter.line_segment([top(lo.x, y), top(hi.x, y)], line);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -192,6 +332,14 @@ impl Tool for Paint {
 
 /// Flips or turns the tiles in hand.
 fn turn(p: &mut Painter, key: Key, back: bool) {
+    if p.hexagons {
+        p.stamp = match key {
+            Key::X => p.stamp.hexagons_flipped(cells::FLIP_X),
+            Key::Y => p.stamp.hexagons_flipped(cells::FLIP_Y),
+            _ => p.stamp.hexagons_turned(!back),
+        };
+        return;
+    }
     p.stamp = match key {
         Key::X => p.stamp.flipped_x(),
         Key::Y => p.stamp.flipped_y(),
@@ -231,6 +379,7 @@ impl Paint {
         view.stage.focus_on(Some(p.focus(&target, &map)));
         let layer = p.layer(&target.file, &map);
         let lie = Lie::of(view, &target, &map, layer.as_ref());
+        p.hexagons = lie.lay.hexagons();
         let cell = view.pointer().map(|at| lie.cell(view, at));
         let here = view.response.contains_pointer() || self.drag.is_some() || self.right.is_some();
         p.over = cell.filter(|_| here);
@@ -292,7 +441,7 @@ impl Paint {
             && last != cell
             && let Some(layer) = at.layer.as_ref().map(|layer| layer.id)
         {
-            let way = cells::line(last, cell).into_iter().skip(1);
+            let way = at.lie.lay.line(last, cell).into_iter().skip(1);
             self.stroke(view, p, at, layer, way.collect(), from, erase);
             self.drag = Some(Drag::Stroke {
                 from,
@@ -332,6 +481,13 @@ impl Paint {
             );
             return;
         }
+        if p.terrain.is_some() && at.lie.lay.hexagons() {
+            p.say(
+                at.now,
+                "Terrains choose tiles with four sides. Hexagons are painted one by one",
+            );
+            return;
+        }
         let shape = |line| {
             Some(Drag::Shape {
                 from: cell,
@@ -348,7 +504,7 @@ impl Paint {
         } else {
             let from = p.last.filter(|_| held.shift).unwrap_or(cell);
             let origin = if from == cell { cell } else { from };
-            self.stroke(view, p, at, layer, cells::line(from, cell), origin, erase);
+            self.stroke(view, p, at, layer, at.lie.lay.line(from, cell), origin, erase);
             self.drag = Some(Drag::Stroke {
                 from: origin,
                 last: cell,
@@ -362,10 +518,11 @@ impl Paint {
     #[allow(clippy::too_many_arguments)]
     fn stroke(&self, view: &mut View, p: &mut Painter, at: &At, layer: u32, way: Vec<IVec2>, from: IVec2, erase: bool) {
         let size = if p.dice || erase { IVec2::ONE } else { p.stamp.size };
-        let corner = from - size / 2;
+        let first = |cell: IVec2| first_of(&at.lie.lay, cell, size);
+        let corner = first(from);
         let under = way
             .iter()
-            .flat_map(|&cell| cells::area(cell - size / 2, cell - size / 2 + size - 1));
+            .flat_map(|&cell| cells::area(first(cell), first(cell) + size - 1));
         self.put(view, p, at, layer, under, corner, erase, true);
         p.last = way.last().copied().or(p.last);
     }
@@ -446,13 +603,14 @@ impl Paint {
                         p,
                         at,
                         layer,
-                        cells::line(from, cell).into_iter(),
+                        at.lie.lay.line(from, cell).into_iter(),
                         from,
                         erase,
                         false,
                     );
                 } else {
                     let [lo, _] = cells::corners(from, cell);
+                    let lo = at.lie.lay.even(lo);
                     self.put(view, p, at, layer, areas::between(from, cell), lo, erase, false);
                 }
                 p.last = Some(cell);
@@ -467,7 +625,7 @@ impl Paint {
             }
             Drag::Move { from } => {
                 if let Some(layer) = Self::open(p, at).filter(|_| from != cell) {
-                    p.move_chosen(view.doc, at.target, layer, cell - from, held.alt);
+                    p.move_chosen(view.doc, at.target, layer, [from, cell], held.alt);
                     view.ui.ctx().request_repaint();
                 }
             }
@@ -480,7 +638,10 @@ impl Paint {
         } else {
             equal(view, p, at, cell)
         };
-        let corner = cells.iter().copied().reduce(IVec2::min).unwrap_or(cell);
+        let corner = at
+            .lie
+            .lay
+            .even(cells.iter().copied().reduce(IVec2::min).unwrap_or(cell));
         self.put(view, p, at, layer, cells.into_iter(), corner, false, false);
         if open {
             p.say(
@@ -517,7 +678,20 @@ impl Paint {
             Stamp::one(if own == 0 { other().unwrap_or(0) } else { own })
         } else {
             let [lo, hi] = cells::corners(from, cell);
-            own.map(|grid| grid.part(lo, hi)).unwrap_or_default()
+            let even = at.lie.lay.even(lo);
+            own.map(|grid| {
+                let mut part = grid.part(even, hi);
+                // What wasn't picked, only added for the rows to fit.
+                let wide = part.size.x;
+                for (i, gid) in part.cells.iter_mut().enumerate() {
+                    let cell = even + ivec2(i as i32 % wide, i as i32 / wide);
+                    if cell.cmplt(lo).any() {
+                        *gid = 0;
+                    }
+                }
+                part
+            })
+            .unwrap_or_default()
         };
         if stamp.is_empty() {
             p.say(at.now, "There is no tile here to pick");
@@ -662,28 +836,19 @@ impl Paint {
         let (t, lie, painter) = (view.theme, &at.lie, view.painter());
         let [lo, hi] = lie.seen(view);
         if !map.is_infinite() {
-            let edge = lie.rect(view, IVec2::ZERO, map.size() - 1);
-            painter.rect_stroke(
-                edge,
-                0.0,
-                Stroke::new(1.5, t.accent.gamma_multiply(0.7)),
-                StrokeKind::Outside,
-            );
-        }
-        if lie.width(view) >= 7.0 {
-            let line = Stroke::new(1.0, t.grid.gamma_multiply(0.3));
-            for x in lo.x..=hi.x + 1 {
-                let x = lie.rect(view, ivec2(x, lo.y), ivec2(x, lo.y)).left();
-                painter.vline(x, view.rect.y_range(), line);
-            }
-            for y in lo.y..=hi.y + 1 {
-                let y = lie.rect(view, ivec2(lo.x, y), ivec2(lo.x, y)).top();
-                painter.hline(view.rect.x_range(), y, line);
+            let line = Stroke::new(1.5, t.accent.gamma_multiply(0.7));
+            if lie.is_square() || lie.width(view) < 3.0 {
+                let edge = lie.rect(view, IVec2::ZERO, map.size() - 1);
+                painter.rect_stroke(edge, 0.0, line, StrokeKind::Outside);
+            } else {
+                let all = [IVec2::ZERO, map.size() - 1];
+                lie.mark_area(view, all, Color32::TRANSPARENT, line);
             }
         }
+        lie.grid(view, Stroke::new(1.0, t.grid.gamma_multiply(0.3)));
         let by = match self.drag {
-            Some(Drag::Move { from }) => at.cell.map_or(IVec2::ZERO, |cell| cell - from),
-            _ => IVec2::ZERO,
+            Some(Drag::Move { from }) => [from, at.cell.unwrap_or(from)],
+            _ => [IVec2::ZERO; 2],
         };
         self.draw_chosen(view, p, lie, by, [lo, hi]);
         let sets = maps::sets(&map, &at.target.file);
@@ -702,11 +867,13 @@ impl Paint {
         }
     }
 
-    /// The selected cells, `by` cells from where they are.
-    fn draw_chosen(&self, view: &View, p: &Painter, lie: &Lie, by: IVec2, [lo, hi]: [IVec2; 2]) {
+    /// The selected cells, as far from where they are as it is from the first
+    /// cell of `by` to the other.
+    fn draw_chosen(&self, view: &View, p: &Painter, lie: &Lie, by: [IVec2; 2], [lo, hi]: [IVec2; 2]) {
         let (t, painter) = (view.theme, view.painter());
+        let to = |cell: IVec2| lie.lay.moved(cell, by);
         let mut list: Vec<IVec2> = p.chosen.iter().copied().collect();
-        list.retain(|&cell| (cell + by).cmpge(lo).all() && (cell + by).cmple(hi).all());
+        list.retain(|&cell| to(cell).cmpge(lo).all() && to(cell).cmple(hi).all());
         if list.is_empty() {
             return;
         }
@@ -717,10 +884,22 @@ impl Paint {
                 list.iter().copied().reduce(IVec2::min),
                 list.iter().copied().reduce(IVec2::max),
             ];
-            let rect = lie.rect(view, a.unwrap_or(lo) + by, b.unwrap_or(hi) + by);
+            let rect = lie.rect(view, to(a.unwrap_or(lo)), to(b.unwrap_or(hi)));
             painter.rect(rect, 0.0, t.accent.gamma_multiply(0.14), line, StrokeKind::Inside);
             return;
         }
+        if !lie.is_square() {
+            if by[0] != by[1] && !copies {
+                // They won't be here any more.
+                let gone = t.view_2d.gamma_multiply(0.75);
+                lie.mark(view, list.iter().copied(), |_| true, gone, line);
+            }
+            let back = [by[1], by[0]];
+            let is = |cell| p.chosen.contains(&lie.lay.moved(cell, back));
+            lie.mark(view, list.into_iter().map(to), is, t.accent.gamma_multiply(0.16), line);
+            return;
+        }
+        let by = by[1] - by[0];
         let mut fill = egui::Mesh::default();
         for cell in list {
             let rect = lie.rect(view, cell + by, cell + by);
@@ -758,19 +937,21 @@ impl Paint {
             .filter(|cell| cell.cmpge(lo).all() && cell.cmple(hi).all())
             .take(GHOSTS)
         {
-            super::terrain::unfit(&painter, &view.theme, at.lie.rect(view, *cell, *cell));
+            let mut rect = at.lie.rect(view, *cell, *cell);
+            if !at.lie.is_square() {
+                // Inside of the cell, not in a corner of its box.
+                rect = Rect::from_center_size(rect.center(), rect.size() * 0.5);
+            }
+            super::terrain::unfit(&painter, &view.theme, rect);
         }
     }
 
     /// The tiles that a click would leave.
-    fn draw_ghost(&self, view: &View, p: &Painter, at: &At, map: &Map, sets: &[Set], by: IVec2) {
+    fn draw_ghost(&self, view: &View, p: &Painter, at: &At, map: &Map, sets: &[Set], by: [IVec2; 2]) {
         let Some(cell) = at.cell else { return };
         let (t, painter, lie) = (view.theme, view.painter(), &at.lie);
         let mut tiles: HashMap<IVec2, u32> = HashMap::new();
-        let box_of = |a: IVec2, b: IVec2| {
-            let [lo, hi] = cells::corners(a, b);
-            (lie.rect(view, lo, hi), hi - lo + 1)
-        };
+        let box_of = cells::corners;
         let mut around = None;
         let mut color = t.accent;
         if let Some(from) = self.right {
@@ -780,8 +961,9 @@ impl Paint {
             match self.drag {
                 Some(Drag::Shape { from, line, erase }) => {
                     let [lo, _] = cells::corners(from, cell);
+                    let lo = lie.lay.even(lo);
                     if line {
-                        for cell in cells::line(from, cell) {
+                        for cell in lie.lay.line(from, cell) {
                             let gid = if erase {
                                 0
                             } else {
@@ -803,13 +985,13 @@ impl Paint {
                     let layer = at.layer.as_ref().and_then(|layer| map.grids.get(&layer.id));
                     if let Some(grid) = layer {
                         let chosen = p.chosen.iter().take(GHOSTS);
-                        tiles.extend(chosen.map(|&cell| (cell + by, grid.get(cell))));
+                        tiles.extend(chosen.map(|&cell| (lie.lay.moved(cell, by), grid.get(cell))));
                     }
                 }
                 Some(Drag::Stroke { .. }) | None => match p.mode {
                     Mode::Select => {}
                     Mode::Eraser => {
-                        around = Some((lie.rect(view, cell, cell), IVec2::ONE));
+                        around = Some([cell, cell]);
                         color = t.error;
                     }
                     Mode::Fill | Mode::Brush | Mode::Rectangle | Mode::Line => {
@@ -819,7 +1001,7 @@ impl Paint {
                         } else {
                             p.stamp.size.max(IVec2::ONE)
                         };
-                        let lo = cell - size / 2;
+                        let lo = first_of(&lie.lay, cell, size);
                         // While painting, what is painted is there already.
                         if self.drag.is_none() {
                             let under = cells::area(lo, lo + size - 1).take(GHOSTS);
@@ -830,7 +1012,7 @@ impl Paint {
                             };
                             tiles.extend(under.map(|cell| (cell, tile(cell))));
                         }
-                        around = Some((lie.rect(view, lo, lo + size - 1), size));
+                        around = Some([lo, lo + size - 1]);
                     }
                 },
             }
@@ -848,19 +1030,18 @@ impl Paint {
             }
         }
         let mut drawn = Drawn::new(view.ui.ctx(), sets);
+        // Those further down cover what is behind them.
+        let mut tiles: Vec<(IVec2, u32)> = tiles.into_iter().filter(|(_, gid)| *gid != 0).collect();
+        let place = |cell: IVec2| (lie.lay.corner(cell).y, cell.x);
+        tiles.sort_by(|a, b| place(a.0).partial_cmp(&place(b.0)).unwrap_or(std::cmp::Ordering::Equal));
         for (cell, gid) in tiles {
-            drawn.add(gid, lie.rect(view, cell, cell), Color32::from_white_alpha(190));
+            let at = lie.picture(view, sets, cell, gid);
+            drawn.add_lying(gid, at, Color32::from_white_alpha(190), lie.lay.hexagons());
         }
         drawn.paint(&painter);
-        if let Some((rect, size)) = around {
-            let line = Stroke::new(1.5, color);
-            painter.rect(
-                rect,
-                CornerRadius::ZERO,
-                color.gamma_multiply(0.1),
-                line,
-                StrokeKind::Inside,
-            );
+        if let Some([lo, hi]) = around {
+            let (rect, size) = (lie.rect(view, lo, hi), hi - lo + 1);
+            lie.mark_area(view, [lo, hi], color.gamma_multiply(0.1), Stroke::new(1.5, color));
             if size != IVec2::ONE && (self.drag.is_some() || self.right.is_some()) {
                 let text = format!("{} × {}", size.x, size.y);
                 let place = view.local(pos2(rect.right(), rect.bottom()));
@@ -868,6 +1049,12 @@ impl Paint {
             }
         }
     }
+}
+
+/// The first of `size` cells around `cell`.
+fn first_of(lay: &Lay, cell: IVec2, size: IVec2) -> IVec2 {
+    let first = cell - size / 2;
+    if size == IVec2::ONE { first } else { lay.even(first) }
 }
 
 /// The number key `key` is.
@@ -915,6 +1102,6 @@ fn equal(view: &View, _p: &Painter, at: &At, cell: IVec2) -> (Vec<IVec2>, bool) 
         (IVec2::ZERO, map.size() - 1)
     };
     let gid = grid.get(cell);
-    let (cells, reached) = cells::joined(cell, lo, hi, |cell| grid.get(cell) == gid);
+    let (cells, reached) = cells::joined(at.lie.lay.shape, cell, [lo, hi], |cell| grid.get(cell) == gid);
     (cells, reached && map.is_infinite() && gid == 0)
 }

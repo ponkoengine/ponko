@@ -221,6 +221,44 @@ fn the_ground_follows_and_is_its_own_again() {
     }
 }
 
+/// A road that runs down to a river and over it: at the bridge's ends the
+/// bank under the road must not come through the deck, which goes on down.
+#[test]
+fn no_ground_comes_through_a_bridge() {
+    struct Valley(f32);
+    impl RoadGround for Valley {
+        fn height(&self, at: Vec2) -> f32 {
+            let bed = 1.0 - ((at.x.abs() - 14.0) / 30.0).clamp(0.0, 1.0);
+            let bank = 3.0 + at.x.abs() * self.0;
+            bank + (-5.0 - bank) * bed
+        }
+        fn water(&self, _: Vec2) -> Option<f32> {
+            Some(0.0)
+        }
+    }
+    for slope in [0.0, 0.03, 0.06] {
+        let valley = Valley(slope);
+        let mut roads = RoadNetwork::new(RoadKind::country());
+        let shore = |x: f32| vec3(x, valley.height(vec2(x, 0.0)) + 0.15, 0.0);
+        let plan = roads.plan(&valley, shore(-160.0), shore(160.0), Bend::Straight);
+        assert_eq!(plan.problem, None);
+        assert!(plan.bridge_length > 10.0, "{}", plan.bridge_length);
+        roads.build(&plan).expect("the plan has no problem");
+        let (_, piece) = roads.pieces().next().expect("one road");
+        for step in 0..piece.length() as usize * 2 {
+            let deck = piece.at(step as f32 * 0.5);
+            for side in [-3.0, 0.0, 3.0] {
+                let place = deck.beside(side).position;
+                let ground = roads.shape(vec2(place.x, place.z), valley.height(vec2(place.x, place.z)));
+                assert!(
+                    ground <= place.y + 1e-3,
+                    "{ground} over {place} with a slope of {slope}"
+                );
+            }
+        }
+    }
+}
+
 /// A block of streets with a dead end.
 fn town() -> RoadNetwork {
     let mut roads = RoadNetwork::new(RoadKind::street());
