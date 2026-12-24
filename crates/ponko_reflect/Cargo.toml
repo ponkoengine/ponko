@@ -1,0 +1,30 @@
+[package]
+name = "ponko_reflect"
+version = "0.2.0"
+description = "The core of the Ponko engine's reflection: components by name, saves, schemas and hashes. Use it through `ponko`."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/ponko_reflect/"
+
+[lib]
+# The examples in the docs are for games: `scripts/check-render-docs.py` runs them.
+doctest = false
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(ponko_web_thread_heaps)"] }
+
+[dependencies]
+ponko_base = { path = "../ponko_base", version = "0.2.0" }
+ponko_ecs = { path = "../ponko_ecs", version = "0.2.0", default-features = false, features = ["derive", "serde"] }
+# The engine's parts put what they add to saves on a list.
+inventory = "0.3.27"
+rayon = "1.12.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+# Binary saves are MessagePack, packed.
+rmp-serde = "1.3.1"
+lz4_flex = "0.13.1"

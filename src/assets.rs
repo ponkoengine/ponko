@@ -2742,6 +2742,13 @@ impl Assets {
         )
     }
 
+    /// The JSON file `path`, read once: for the C functions that read lists.
+    #[doc(hidden)]
+    pub fn read_json_value(&self, path: &str) -> Result<serde_json::Value, crate::error::Error> {
+        let (_, text) = self.read_text(path)?;
+        serde_json::from_str(&text).map_err(|e| crate::error::json_syntax(&text, &e).context(path).with_path(path))
+    }
+
     /// Reads `path`, hands it to `apply`, and does so again when it changes.
     pub(crate) fn load_data(
         &mut self,

@@ -86,6 +86,7 @@ fn a_tapped_scenario_presses_the_action_bound_to_taps() {
                 third: 0,
                 fourth: 0,
                 deadzone: 0.0,
+                ..Default::default()
             }];
             assert_eq!(
                 ponko_action_map_set(map, c"fire".as_ptr(), 0, tap.as_ptr(), 1),

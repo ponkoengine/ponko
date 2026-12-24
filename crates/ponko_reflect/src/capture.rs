@@ -32,7 +32,7 @@ use super::{
 /// [`hash_parts`](Self::hash_parts) what [`WorldHashParts::of`] gave and
 /// [`save_arrangement`](Self::save_arrangement) what
 /// [`World::save_arrangement`] gave, however the world changed since.
-/// [`Ctx::save_world_in_background`](crate::ctx::Ctx::save_world_in_background)
+/// `Ctx::save_world_in_background`
 /// and lockstep joins capture this way.
 ///
 /// Keep one and capture into it again: it reuses its memory, which is
@@ -254,7 +254,8 @@ pub(super) fn copy_context(world: &World, copy: &mut WorldCopy) {
 /// An empty world beside `world` that reads and writes its components the
 /// same way (its registrations, and the names its assets have), to put
 /// entities together in before the game's world changes.
-pub(crate) fn scratch(world: &World) -> World {
+#[doc(hidden)]
+pub fn scratch(world: &World) -> World {
     let mut copy = world.empty_copy();
     copy_context(world, &mut copy);
     copy.into_world()

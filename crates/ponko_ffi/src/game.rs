@@ -243,6 +243,18 @@ pub unsafe extern "C" fn ponko_game_fullscreen(game: *mut PonkoGame, on: bool) -
     // SAFETY: forwarded caller contract.
     unsafe { build(game, |g| ok(g.fullscreen(on))) }
 }
+/// Whether the player can change the window's size by its edges (default
+/// on). The web page and a phone size it themselves.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_game_resizable(std::ptr::null_mut(), false) } as u32, 1);
+/// ```
+/// # Safety
+/// `game` must be null or a live game.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_game_resizable(game: *mut PonkoGame, on: bool) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { build(game, |g| ok(g.resizable(on))) }
+}
 /// Turns on the built-in spatial grid with cells of `cell_size`, rebuilt
 /// from every `d2::Transform` at the start of each tick (`ponko_ctx_spatial_*`).
 /// ```

@@ -92,6 +92,23 @@ fn load_vehicles(ctx: &mut Ctx) {
 
 Call it in setup, after mounting the mods.
 
+## Lists
+
+Waves, items and prices are lists in a file. In Rust a list is a
+`Vec` in the type that is loaded. In C++ `load_list` reads one into a
+`std::vector` of a plain struct, with the fields described as for a resource:
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:load_list}}
+```
+
+The last argument names the list in the file; without it the file itself is the
+list. What an entry leaves out keeps the value a new struct has, and an entry
+that doesn't fit is an error that names it. A list of single values needs no
+fields: `ctx.load_list<float>("shop.json", "prices")`. `ponko::read_list` does
+the same with JSON text. In C, `ponko_ctx_load_list` and `ponko_read_list` fill
+an array: call them with room for 0 entries to learn how many there are.
+
 ## Loader failure policy
 
 Every `load_*` follows one of two rules, so you can tell from the name what a

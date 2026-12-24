@@ -103,6 +103,7 @@ fn ids_stay_valid_when_bindings_change() {
             third: 0,
             fourth: 0,
             deadzone: 0.0,
+            ..Default::default()
         }];
         assert_eq!(
             ponko_action_map_set(map, c"jump".as_ptr(), 0, enter.as_ptr(), 1),

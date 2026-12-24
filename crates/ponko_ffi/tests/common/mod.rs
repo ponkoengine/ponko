@@ -88,6 +88,7 @@ pub fn action_map() -> *mut PonkoActionMap {
             third: keys[2] as u32,
             fourth: keys[3] as u32,
             deadzone: 0.0,
+            ..Default::default()
         }
     }
     use PonkoKey::*;

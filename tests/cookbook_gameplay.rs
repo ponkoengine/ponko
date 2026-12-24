@@ -332,6 +332,69 @@ fn a_hit_protects_for_a_second_the_sprite_blinks_and_the_next_hit_lands_after() 
     assert!(seen.alpha[70] == 1.0, "back to normal when it ends");
 }
 
+// ANCHOR: damage_numbers
+const NUMBER_SECS: f32 = 0.8; // how long a number is seen
+const NUMBER_RISE: f32 = 40.0; // how far it floats up in that time
+
+/// A number over everything that is hit: it floats up, fades and is gone.
+fn damage_numbers(ctx: &mut Ctx) {
+    for hit in ctx.events.read::<Damage>() {
+        let Some(at) = ctx.world.get::<Transform>(hit.target).copied() else {
+            continue; // the target is already gone
+        };
+        let text = d2::Text::new(hit.amount.to_string())
+            .with_size(28.0)
+            .with_color(Color::hex(0xffe066))
+            .with_outline(Color::BLACK, 2.0)
+            .with_z(100.0); // in front of the sprites
+        let number = ctx.world.spawn((Transform::at(at.position), text));
+
+        let rise = Tween::move_by(vec2(0.0, -NUMBER_RISE)).seconds(NUMBER_SECS);
+        let fade = Tween::alpha(0.0).seconds(NUMBER_SECS).ease(Ease::IN); // late, so that it can be read
+        ctx.world.tween(number, rise.with(fade).then_despawn());
+    }
+}
+// ANCHOR_END: damage_numbers
+
+#[test]
+fn every_hit_shows_its_number_which_rises_fades_and_goes() {
+    /// Per tick: each number's text, height and how much of it is seen.
+    #[derive(Default)]
+    struct Seen(Vec<Vec<(String, f32, f32)>>);
+    let world = Game::new("damage numbers", 640, 480)
+        .setup(|ctx| {
+            ctx.world.insert_resource(Seen::default());
+            let target = ctx
+                .world
+                .spawn((Health { hp: 20, max: 20 }, Transform::at(vec2(320.0, 200.0))));
+            ctx.events.send(Damage { target, amount: 4 });
+            ctx.events.send(Damage { target, amount: 7 });
+        })
+        .sim_system(apply_damage)
+        .sim_system(damage_numbers)
+        .sim_system(|ctx: &mut Ctx| {
+            let mut now = Vec::new();
+            ctx.world.query::<(&Transform, &d2::Text)>().for_each(|(t, text)| {
+                now.push((text.text.clone(), t.position.y, text.color.a));
+            });
+            ctx.world.resource_mut::<Seen>().0.push(now);
+        })
+        .run_headless(60);
+    let seen = &world.resource::<Seen>().0;
+    let texts = |tick: usize| seen[tick].iter().map(|n| n.0.as_str()).collect::<Vec<_>>();
+    assert_eq!(texts(1), ["4", "7"], "a number for each hit");
+    let (early, late) = (&seen[2][0], &seen[40][0]);
+    assert!(
+        early.1 < 200.0 && late.1 < early.1 - 10.0,
+        "it floats up: {} then {}",
+        early.1,
+        late.1
+    );
+    assert!(early.2 > 0.9 && late.2 < 0.7, "it fades: {} then {}", early.2, late.2);
+    let ticks = (NUMBER_SECS * 60.0) as usize;
+    assert!(seen[ticks + 3].is_empty(), "none is left after its time");
+}
+
 // ANCHOR: health_bar
 /// The empty bar and the full part of it, above a unit at `at`.
 fn bar_rects(at: Vec2, health: &Health) -> (Rect, Rect) {
