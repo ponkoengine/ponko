@@ -11,6 +11,7 @@ mod font;
 mod image;
 mod material;
 mod model;
+pub mod project;
 pub mod said;
 mod sheet;
 mod sound;

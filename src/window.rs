@@ -135,6 +135,12 @@ pub struct WindowSettings {
     /// backing resolution. Defaults to false.
     #[serde(default)]
     pub cap_3d_to_native_pixels: bool,
+    /// Whether the player can change the window's size by its edges.
+    #[serde(default = "yes")]
+    pub resizable: bool,
+}
+const fn yes() -> bool {
+    true
 }
 impl Default for WindowSettings {
     fn default() -> Self {
@@ -149,6 +155,7 @@ impl Default for WindowSettings {
             decorations: true,
             maximized: false,
             cap_3d_to_native_pixels: false,
+            resizable: true,
         }
     }
 }
@@ -221,6 +228,22 @@ impl WindowImage {
                 == Some(self.rgba.len())
     }
 }
+/// How the 2D world fills a window of another size or shape than the game was
+/// made for ([`Game::window_fit`](crate::Game::window_fit)).
+#[derive(ponko_macros::Describe, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum WindowFit {
+    /// Things stay as big as they are: a larger window shows more of the
+    /// world around them, a smaller one less.
+    #[default]
+    ShowMore,
+    /// Things grow and shrink with the window, so that all of the game's own
+    /// size is always seen. A window of another shape shows a little more at
+    /// two sides.
+    Scale,
+}
+
 /// Whether the cursor may leave the window. To look around with the mouse,
 /// use [`Input::capture_mouse`](crate::input::Input::capture_mouse).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -419,6 +442,8 @@ pub enum WindowRequest {
     AlwaysOnTop(bool),
     /// Set desktop decorations.
     Decorations(bool),
+    /// Whether the player can change the size by the window's edges.
+    Resizable(bool),
     /// Apply all preferences after validation.
     Settings(WindowSettings),
     /// Set a window icon; None restores the default.
@@ -766,6 +791,7 @@ impl WindowService {
             }
             WindowRequest::AlwaysOnTop(v) => self.settings.always_on_top = v,
             WindowRequest::Decorations(v) => self.settings.decorations = v,
+            WindowRequest::Resizable(v) => self.settings.resizable = v,
             _ => {}
         }
         Ok(())
@@ -1038,6 +1064,11 @@ impl WindowService {
     pub fn set_physical_position(&mut self, position: IVec2) -> Result<(), Error> {
         self.request(WindowRequest::Position(position))
     }
+    /// Whether the player can change the window's size by its edges.
+    /// Unsupported on web, where the page sizes the canvas.
+    pub fn set_resizable(&mut self, on: bool) -> Result<(), Error> {
+        self.request(WindowRequest::Resizable(on))
+    }
     /// Set positive logical resize limits; None removes a limit. Unsupported on web.
     pub fn set_resize_limits(&mut self, min: Option<Vec2>, max: Option<Vec2>) -> Result<(), Error> {
         self.request(WindowRequest::ResizeLimits(min, max))
@@ -1168,7 +1199,9 @@ pub(crate) fn startup_settings(
         eprintln!("ponko: opening the window with its default settings: {SETTINGS_FILE}: {e}");
         return defaults;
     }
+    // These are the game's to say, not the player's.
     s.title = defaults.title;
+    s.resizable = defaults.resizable;
     if let Some(reason) = unavailable_mode(&s.mode, monitors) {
         eprintln!("ponko: restoring window settings in windowed mode: {reason}");
         s.mode = WindowMode::Windowed;
@@ -1302,6 +1335,7 @@ pub(crate) fn validate_web(request: &WindowRequest) -> Result<(), Error> {
         | WindowRequest::ResizeLimits(..)
         | WindowRequest::AlwaysOnTop(_)
         | WindowRequest::Decorations(_)
+        | WindowRequest::Resizable(_)
         | WindowRequest::Icon(_) => Err(unsupported(
             "cannot change desktop position, resize limits, topmost level, decorations or icon on web; configure the page/canvas instead",
         )),

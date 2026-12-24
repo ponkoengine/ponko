@@ -161,7 +161,7 @@ impl Asking {
             }
             let typed = search.trim().to_string();
             // "pol" is Polish, not a code of its own.
-            if is_code(&typed) && !is_there(&typed) && rows.is_empty() {
+            if names::is_code(&typed) && !is_there(&typed) && rows.is_empty() {
                 rows.push((&typed, "By its code".into()));
             }
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -363,15 +363,6 @@ fn change(ui: &mut Ui, book: &Book, at: usize, key: &str, text: Option<&texts::T
     } else {
         format!("{old}\n→\n{new}")
     });
-}
-
-/// `de`, `pt-BR`, `zh-Hans`.
-fn is_code(text: &str) -> bool {
-    let mut parts = text.split('-');
-    let language = parts.next().unwrap_or("");
-    (2..=3).contains(&language.len())
-        && language.chars().all(|c| c.is_ascii_lowercase())
-        && parts.all(|part| (2..=8).contains(&part.len()) && part.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
 /// The text of a table: spreadsheets write UTF-8, and UTF-16 when it is

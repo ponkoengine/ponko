@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::error::{Error, ErrorKind};
+use crate::window::WindowFit;
 
 /// What a file says first, to be known as a project.
 pub(crate) const FORMAT: &str = "ponko-project";
@@ -53,6 +54,11 @@ part! {
         /// scaled by whole steps, so that every pixel stays square.
         #[field(unit = "px")]
         pixel_art: UVec2,
+        /// How the 2D world fills a window of another size: a larger one shows
+        /// more of it, or shows it larger. Pixel art has a way of its own.
+        fit: WindowFit,
+        /// Whether the player can change the window's size by its edges.
+        resizable: bool,
         /// Whether the game starts in full screen.
         fullscreen: bool,
         /// Whether frames wait for the screen, so that none is torn.
@@ -230,6 +236,10 @@ pub struct ProjectFile {
     /// draws by `z` alone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub z_layers: Option<std::collections::BTreeMap<String, f32>>,
+    /// The game's own settings, which its code asks for with
+    /// [`Game::project_settings`](crate::Game::project_settings).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game: Option<Map<String, Value>>,
     /// What `ponko package` puts in the download.
     #[serde(skip_serializing_if = "unsaid")]
     pub package: ProjectPackage,
@@ -245,9 +255,9 @@ fn unsaid<T: Default + PartialEq>(part: &T) -> bool {
 }
 
 /// The keys that hold others.
-const PARTS: [&str; 4] = ["window", "physics", "quality", "package"];
+const PARTS: [&str; 5] = ["window", "physics", "quality", "game", "package"];
 /// The order in the file.
-const ORDER: [&str; 12] = [
+const ORDER: [&str; 13] = [
     "title",
     "id",
     "icon",
@@ -259,6 +269,7 @@ const ORDER: [&str; 12] = [
     "sound",
     "quality",
     "z_layers",
+    "game",
     "package",
 ];
 
@@ -410,28 +421,40 @@ impl ProjectFile {
                 _ => {}
             }
         }
-        let rank = |key: &str| ORDER.iter().position(|k| *k == key).unwrap_or(ORDER.len());
-        let mut list: Vec<(String, Value)> = keys.into_iter().collect();
-        list.sort_by(|(a, _), (b, _)| (rank(a), a).cmp(&(rank(b), b)));
-        let mut lines = vec![
-            format!("  \"format\": \"{FORMAT}\""),
-            format!("  \"version\": {VERSION}"),
-        ];
-        for (key, value) in list {
-            let text = match value {
-                Value::Object(inner) if PARTS.contains(&key.as_str()) => {
-                    let inner: Vec<String> = inner
-                        .iter()
-                        .map(|(k, v)| format!("    {}: {}", Value::from(k.as_str()), spaced(v)))
-                        .collect();
-                    format!("{{\n{}\n  }}", inner.join(",\n"))
-                }
-                value => spaced(&value),
-            };
-            lines.push(format!("  {}: {text}", Value::from(key)));
-        }
-        format!("{{\n{}\n}}\n", lines.join(",\n"))
+        file_text(&keys)
     }
+}
+
+/// The text of a project file with these keys, in the usual order and with a
+/// setting on each line; `format` and `version` are written by themselves.
+/// For tools that change a file and keep what they don't know:
+/// [`ProjectFile::to_text`] is for a whole [`ProjectFile`].
+#[must_use]
+pub fn file_text(keys: &Map<String, Value>) -> String {
+    let rank = |key: &str| ORDER.iter().position(|k| *k == key).unwrap_or(ORDER.len());
+    let mut list: Vec<(&String, &Value)> = keys
+        .iter()
+        .filter(|(key, _)| *key != "format" && *key != "version")
+        .collect();
+    list.sort_by_key(|(key, _)| (rank(key), *key));
+    let mut lines = vec![
+        format!("  \"format\": \"{FORMAT}\""),
+        format!("  \"version\": {VERSION}"),
+    ];
+    for (key, value) in list {
+        let text = match value {
+            Value::Object(inner) if PARTS.contains(&key.as_str()) && !inner.is_empty() => {
+                let inner: Vec<String> = inner
+                    .iter()
+                    .map(|(k, v)| format!("    {}: {}", Value::from(k.as_str()), spaced(v)))
+                    .collect();
+                format!("{{\n{}\n  }}", inner.join(",\n"))
+            }
+            value => spaced(value),
+        };
+        lines.push(format!("  {}: {text}", Value::from(key.as_str())));
+    }
+    format!("{{\n{}\n}}\n", lines.join(",\n"))
 }
 
 /// `value` on one line, with spaces, and whole numbers as a person writes them.
