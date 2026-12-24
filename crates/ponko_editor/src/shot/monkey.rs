@@ -104,6 +104,8 @@ struct Known {
     first: String,
     /// It got a name or a file from outside: undo isn't the way back.
     moved: bool,
+    /// Another program wrote its file, so that it may be anything.
+    touched: bool,
 }
 
 pub fn run(studio: &mut Studio, with: &str) -> Result<(), String> {
@@ -113,7 +115,7 @@ pub fn run(studio: &mut Studio, with: &str) -> Result<(), String> {
     let mut dice = Dice(seed);
     let mut known = BTreeMap::new();
     studio.app.editor.runner.extra_env.push(("HEADLESS".into(), "1".into()));
-    look(studio, &mut known, false)?;
+    look(studio, &mut known, false, None)?;
     for i in 0..steps {
         let what = step(studio, &mut dice)?;
         eprintln!("monkey {seed} {i}: {what}");
@@ -124,7 +126,8 @@ pub fn run(studio: &mut Studio, with: &str) -> Result<(), String> {
         if i % 16 == 15 {
             studio.settle()?;
         }
-        look(studio, &mut known, what.starts_with("outside") || what.contains("F2"))?;
+        let touched = what.starts_with("outside").then_some(what.as_str());
+        look(studio, &mut known, touched.is_some() || what.contains("F2"), touched)?;
     }
     // Nothing in the middle any more, and everything back.
     studio.modifiers = Modifiers::NONE;
@@ -146,8 +149,13 @@ pub fn run(studio: &mut Studio, with: &str) -> Result<(), String> {
     studio.settle()
 }
 
-/// Checks every open level.
-fn look(studio: &mut Studio, known: &mut BTreeMap<String, Known>, outside: bool) -> Result<(), String> {
+/// Checks every open level; `touched` says what another program did to a file.
+fn look(
+    studio: &mut Studio,
+    known: &mut BTreeMap<String, Known>,
+    outside: bool,
+    touched: Option<&str>,
+) -> Result<(), String> {
     let editor = &studio.app.editor;
     known.retain(|name, _| editor.level_named(name).is_some());
     for level in editor.levels() {
@@ -155,7 +163,9 @@ fn look(studio: &mut Studio, known: &mut BTreeMap<String, Known>, outside: bool)
         let known = known.entry(level.name.clone()).or_insert_with(|| Known {
             first: text.clone(),
             moved: level.doc.steps() > 0,
+            touched: false,
         });
+        known.touched |= touched.is_some_and(|what| what.ends_with(&level.name));
         known.moved |= outside;
         if outside && level.doc.steps() == 0 && !level.doc.is_dirty() {
             known.first.clone_from(&text);
@@ -164,7 +174,7 @@ fn look(studio: &mut Studio, known: &mut BTreeMap<String, Known>, outside: bool)
         let again = Document::parse(&text).map_err(|e| format!("{}: what it would save is broken: {e}", level.name))?;
         same(&format!("{}: saved and opened", level.name), &text, &again.text())?;
         // What counts as saved is what the file has.
-        if !level.doc.is_dirty() && level.outside.is_none() && !outside && !known.moved {
+        if !level.doc.is_dirty() && level.outside.is_none() && !known.moved && !known.touched {
             let file = std::fs::read_to_string(&level.path).map_err(|e| format!("{}: {e}", level.name))?;
             let file = Document::parse(&file).map_err(|e| format!("{}: its file is broken: {e}", level.name))?;
             same(&format!("{}: called saved, the file", level.name), &text, &file.text())?;
@@ -389,5 +399,5 @@ fn outside(studio: &mut Studio, dice: &mut Dice) -> String {
         }
     };
     std::thread::sleep(Duration::from_millis(60));
-    format!("outside {what} {name}{}", if done.is_ok() { "" } else { ", in vain" })
+    format!("outside {}{what} {name}", if done.is_ok() { "" } else { "in vain " })
 }

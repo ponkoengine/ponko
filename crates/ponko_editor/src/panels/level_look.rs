@@ -601,7 +601,7 @@ fn part_ui(
         return (change, cancel);
     }
     body(ui, |ui| {
-        let window = editor.project.as_ref().and_then(|p| p.window);
+        let window = editor.project.as_ref().and_then(|p| p.sizes.world());
         match part {
             "sun" => change = sun_ui(ui, page).or(change.take()),
             "camera" | "camera_2d" => camera_ui(ui, editor, level, page, part),

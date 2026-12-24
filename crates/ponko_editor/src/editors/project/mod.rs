@@ -1065,8 +1065,13 @@ pub fn make(editor: &mut Editor) -> bool {
     if !file.exists() {
         let mut keys = Map::new();
         keys.insert("title".into(), words(&project.name).into());
-        if let Some([w, h]) = project.window {
-            keys.insert("window".into(), json!({ "size": [w, h] }));
+        let whole = |size: Option<[f32; 2]>| size.map(|size| json!(size.map(|x| x as u32)));
+        let mut window = Map::new();
+        for (key, size) in [("size", project.sizes.window), ("pixel_art", project.sizes.art)] {
+            window.extend(whole(size).map(|size| (key.to_string(), size)));
+        }
+        if !window.is_empty() {
+            keys.insert("window".into(), window.into());
         }
         if let Err(error) = settings::write_file(&file, &ponko::project::file_text(&keys)) {
             editor.toast(Weight::Error, format!("assets/{PROJECT} can't be written: {error}"));

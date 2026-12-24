@@ -659,7 +659,8 @@ writes the [string tables](localization.md) in `assets/lang/`.
 - A key gets another name with a double click. Levels, prefabs and menus follow,
   lines of code are listed.
 
-In the inspector, the globe beside a text makes a key of it. **Language** in the
+In the inspector, the globe beside a text makes a key of it, and **Translate** in
+the settings of a menu does that for all its texts at once. **Language** in the
 view shows the level in any language, and the running game with it. **Longer
 Texts (Test)** and **Right to Left (Test)** show what won't fit before a
 translation is there.

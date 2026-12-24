@@ -177,6 +177,7 @@ impl TextsPanel {
             self.only = Only::All;
             self.grid.go(&key, language + 1);
         }
+        self.grid.fit(book);
         self.rows.look(book, &editor.texts.uses, &self.search, &self.only);
         self.tools(ui, editor, book);
         let whole = ui.available_rect_before_wrap();

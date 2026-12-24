@@ -21,6 +21,7 @@ use crate::fields::{self, Ask, Env, Field, color, pick};
 use crate::log::Level as Weight;
 use crate::panels::sections::{self, Part, body, hint, note};
 use crate::project::AssetKind;
+use crate::texts::{self, Texts};
 use crate::theme::{self, size, space, theme};
 use crate::{icons, widgets};
 
@@ -142,6 +143,10 @@ const SECTIONS: [Section; 5] = [
     },
 ];
 
+/// What a player reads, or hears: it stands in the menu, or in the languages
+/// of the project under the key that `text_key` and so on name.
+const READ: [&str; 5] = ["text", "placeholder", "tooltip", "empty", "accessible_name"];
+
 /// Keys that have a place of their own in the panel.
 const ELSEWHERE: [&str; 5] = ["kind", "name", "layout", "children", "set"];
 
@@ -207,9 +212,15 @@ fn label(key: &str) -> String {
     name.to_string()
 }
 
+/// The name of the setting that says `key` in all languages.
+fn by_key(key: &str) -> String {
+    format!("{key}_key")
+}
+
 /// What the panel draws with.
 struct Panel<'p, 'e> {
     env: Env<'e>,
+    texts: &'e Texts,
     node: &'p Value,
     /// The file that it is in.
     name: &'p str,
@@ -283,6 +294,7 @@ fn node_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value, pat
     let mut kept = std::mem::take(&mut editor.workspace.fields);
     let mut panel = Panel {
         env: Env::new(None, editor.project.as_ref(), &mut editor.thumbnails, &mut kept),
+        texts: &editor.texts,
         node,
         name,
         schema: properties,
@@ -311,10 +323,12 @@ fn node_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value, pat
         section_of(ui, &mut panel, section);
     }
     others(ui, &mut panel);
-    let (edit, asks, cancel) = (panel.edit.take(), std::mem::take(&mut panel.env.asks), panel.env.cancel);
+    let (mut edit, asks, cancel) = (panel.edit.take(), std::mem::take(&mut panel.env.asks), panel.env.cancel);
     drop(panel);
     editor.workspace.fields = kept;
-    answer(editor, asks);
+    if let Some(translated) = answer(editor, name, node, asks) {
+        edit = Some(translated);
+    }
     if cancel {
         if let Ok(sheet) = editor.sheet(name) {
             sheet.cancel();
@@ -349,7 +363,9 @@ fn node_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value, pat
     }
 }
 
-fn answer(editor: &mut Editor, asks: Vec<Ask>) {
+/// Does what the fields asked for; what is to change in the menu for it.
+fn answer(editor: &mut Editor, name: &str, node: &Value, asks: Vec<Ask>) -> Option<Edit> {
+    let mut edit = None;
     for ask in asks {
         match ask {
             Ask::Show(name) => {
@@ -357,9 +373,83 @@ fn answer(editor: &mut Editor, asks: Vec<Ask>) {
                 editor.request(Request::Panel("files"));
             }
             Ask::Say(text) => editor.toast(Weight::Info, text),
+            Ask::Text(key) => {
+                editor.texts.go = Some((key, 0));
+                editor.request(Request::Panel("texts"));
+            }
+            Ask::Translate(_, of, text) => {
+                let Some(key) = texts::translate(editor, &text, &wish(name, node, &of, &text)) else {
+                    continue;
+                };
+                editor.texts.go = Some((key.clone(), 1));
+                let said = format!("The text is {key} in the translations now");
+                editor.toast_with(Weight::Info, said, Some(("Show", "texts.open")));
+                let named = by_key(&of);
+                let set = vec![(of.as_str(), None), (named.as_str(), Some(json!(key)))];
+                edit = Some(Edit::once("Translate", set));
+            }
             _ => {}
         }
     }
+    edit
+}
+
+/// What the text of a node would be called among the translations:
+/// `pause.go_on`, the menu and the name it has there, or how it begins.
+fn wish(menu: &str, node: &Value, of: &str, text: &str) -> String {
+    let file = menu.rsplit('/').next().unwrap_or(menu);
+    let own = node["name"].as_str().map(texts::part).filter(|name| !name.is_empty());
+    let own = own.unwrap_or_else(|| {
+        let words: Vec<&str> = text.split_whitespace().take(4).collect();
+        texts::part(&words.join(" "))
+    });
+    let more = if of == "text" { "" } else { of };
+    let last = [own.as_str(), more].into_iter().filter(|part| !part.is_empty());
+    let last = last.collect::<Vec<_>>().join("_");
+    let menu = texts::part(file.trim_end_matches(".json"));
+    let parts = [menu, last].into_iter().filter(|part| !part.is_empty());
+    parts.collect::<Vec<_>>().join(".")
+}
+
+/// The texts of a menu that are in one language only: where they are, the
+/// setting, and what they say.
+fn untranslated(json: &Value) -> Vec<(Path, &'static str, String)> {
+    let mut found = Vec::new();
+    tree::each(json, &mut |path, node| {
+        for key in READ {
+            let text = node[key].as_str().unwrap_or("");
+            if fields::text::has_words(text) && node[by_key(key).as_str()].is_null() {
+                found.push((path.to_vec(), key, text.to_string()));
+            }
+        }
+    });
+    found
+}
+
+/// Gives all texts of a menu keys, so that they can be said in all languages.
+fn translate_all(editor: &mut Editor, name: &str, json: &Value) {
+    let found = untranslated(json);
+    let wishes: Vec<(String, String)> = found
+        .iter()
+        .filter_map(|(path, of, text)| Some((text.clone(), wish(name, tree::node(json, path)?, of, text))))
+        .collect();
+    let Some(keys) = texts::translate_all(editor, &wishes) else {
+        return;
+    };
+    editor.texts.go = keys.first().map(|key| (key.clone(), 1));
+    let picked = state(editor, name).picked.clone();
+    change(editor, name, "Translate the Menu", None, |json| {
+        for ((path, of, _), key) in found.iter().zip(&keys) {
+            tree::set(json, path, of, None);
+            tree::set(json, path, &by_key(of), Some(json!(key)));
+        }
+        Some(picked)
+    });
+    let said = match keys.as_slice() {
+        [key] => format!("The text is {key} in the translations now"),
+        _ => format!("{} texts are in the translations now", keys.len()),
+    };
+    editor.toast_with(Weight::Info, said, Some(("Show", "texts.open")));
 }
 
 /// What it is and what code calls it, and the states it can be seen in.
@@ -839,8 +929,15 @@ fn more(ui: &mut Ui, panel: &mut Panel, section: &str, rare: &[&str]) {
     let id = format!("menu/{section}/more");
     let open = panel.env.kept.open.get(&id).copied().unwrap_or(false);
     let mut hidden = 0;
-    for key in rare {
-        if open || tree::get(panel.node, key).is_some() {
+    let is_said = |key: &str| tree::get(panel.node, key).is_some();
+    let rare: Vec<(&str, bool)> = rare
+        .iter()
+        // The key of a text stands where the text would.
+        .filter(|key| !(is_said(key) && READ.iter().any(|read| by_key(read) == **key)))
+        .map(|key| (*key, is_said(key) || is_said(&by_key(key))))
+        .collect();
+    for (key, said) in rare {
+        if open || said {
             key_row(ui, panel, key);
         } else {
             hidden += 1;
@@ -997,6 +1094,11 @@ fn plain_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: Value) {
         return;
     }
     let kind = tree::kind(panel.node);
+    let read = READ.contains(&key);
+    let value = match &panel.node[by_key(key).as_str()] {
+        Value::String(key) if read => json!(key),
+        _ => value,
+    };
     let own = schema_for(panel, key);
     let help = own["description"].clone();
     let base = usual(kind, key);
@@ -1073,10 +1175,12 @@ fn plain_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: Value) {
             ui.set_max_width(whole.width() - 26.0);
         }
         panel.env.line_up(ui);
+        panel.env.texts = read.then_some(panel.texts);
         let mut field = Field::new(super::FORMAT, &schema, Some(&mark), &mut panel.env);
         field.path = key.to_string();
         field.label = Some(label(key));
         changed = fields::show(ui, &mut field, &mut now);
+        panel.env.texts = None;
     });
     if splits {
         let button = Rect::from_min_size(pos2(whole.right() - 22.0, whole.top()), Vec2::splat(space::ROW));
@@ -1096,12 +1200,19 @@ fn plain_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: Value) {
     if changed {
         let nothing = now.is_null() || (now == "" && key != "text") || now == json!([]);
         let usual = !base.is_null() && !fields::differs(&base, &now);
+        // A key of the translations was typed, or taken out.
+        let is_key = read && now.as_str().is_some_and(|text| panel.texts.said(text).is_some());
         let value = match now {
             _ if nothing || usual => None,
             Value::Number(n) => Some(n.as_f64().map_or(json!(n), |n| tree::number(n as f32))),
             other => Some(other),
         };
-        panel.edit = Some(Edit::live(key, value));
+        let (text, named) = if is_key { (None, value) } else { (value, None) };
+        let mut edit = Edit::live(key, text);
+        if read {
+            edit.set.push((by_key(key), named));
+        }
+        panel.edit = Some(edit);
     }
 }
 
@@ -1506,6 +1617,7 @@ fn menu_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value) {
     };
     // What each change is of: a key of the file.
     let mut set: Option<(String, bool, String, Option<Value>)> = None;
+    let mut translate = false;
     let names = names(json);
     if open(ui, &mut kept, "file", icons::SLIDERS_HORIZONTAL, "This Menu") {
         body(ui, |ui| {
@@ -1540,6 +1652,20 @@ fn menu_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value) {
             });
             if ticked {
                 set = Some(("Change Safe Area".into(), false, "safe_area".into(), Some(json!(safe))));
+            }
+            let left = untranslated(json).len();
+            if left > 0 && !editor.texts.book.tables.is_empty() {
+                let help = "Texts that stand in the menu itself are the same in every language";
+                translate = row(ui, "Languages", false, help, |ui| {
+                    let texts = if left == 1 {
+                        "1 Text".into()
+                    } else {
+                        format!("{left} Texts")
+                    };
+                    widgets::small_button(ui, &format!("Translate {texts}"))
+                        .on_hover_text("Puts them among the translations, each under a key")
+                        .clicked()
+                });
             }
         });
     }
@@ -1610,6 +1736,9 @@ fn menu_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value) {
         body(ui, |ui| code(ui, editor, name, &names));
     }
     editor.workspace.fields = kept;
+    if translate {
+        translate_all(editor, name, json);
+    }
     if let Some((label, live, key, value)) = set {
         let mut hasher = DefaultHasher::new();
         key.hash(&mut hasher);
@@ -1745,6 +1874,24 @@ mod tests {
                 assert!(shown || elsewhere, "{} of {}", key, node["properties"]["kind"]);
             }
         }
+    }
+
+    #[test]
+    fn the_words_of_a_menu_are_found_and_named_for_translating() {
+        let json = json!({ "root": { "kind": "column", "children": [
+            { "kind": "title", "text": "Firefly Pond: a game" },
+            { "kind": "button", "name": "go on", "text": "Continue", "tooltip": "Back" },
+            { "kind": "label", "text": "{caught}/{all}" },
+            { "kind": "label", "text_key": "pause.help" } ] } });
+        let found = untranslated(&json);
+        let wishes: Vec<String> = found
+            .iter()
+            .map(|(path, of, text)| wish("ui/pause.json", tree::node(&json, path).unwrap(), of, text))
+            .collect();
+        assert_eq!(
+            wishes,
+            ["pause.firefly_pond_a_game", "pause.go_on", "pause.go_on_tooltip"]
+        );
     }
 
     #[test]
