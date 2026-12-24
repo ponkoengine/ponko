@@ -4,16 +4,22 @@
 
 mod brush;
 mod field;
+mod form;
+mod fresh;
+mod looks;
 mod new;
 mod panel;
+mod stand;
 pub mod store;
 mod tool;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ponko::terrain::TerrainMap;
 
+use self::form::{Heights, Press};
 use crate::commands::Command;
 use crate::document::{Document, Id};
 use crate::editor::{Editor, Request};
@@ -30,25 +36,39 @@ pub enum Mode {
     #[default]
     Raise,
     Flatten,
-    Smooth,
     Ramp,
+    Smooth,
+    Rough,
+    Stamp,
     Paint,
+    Holes,
 }
 
 impl Mode {
-    pub const ALL: [(Self, &'static str, &'static str); 5] = [
+    pub const ALL: [(Self, &'static str, &'static str); 8] = [
         (Self::Raise, icons::ARROW_LINE_UP, "Raise, with Shift lower"),
         (Self::Flatten, icons::ALIGN_BOTTOM, "Flatten to one height"),
-        (Self::Smooth, icons::WAVES, "Smooth"),
         (
             Self::Ramp,
             icons::TRIANGLE,
             "Ramp, from one point up or down to another",
         ),
+        (Self::Smooth, icons::WAVES, "Smooth"),
+        (Self::Rough, icons::SCRIBBLE, "Roughen, with Shift smooth"),
+        (
+            Self::Stamp,
+            icons::STAMP,
+            "Stamp a mountain, a crater or a picture, with Shift into the ground",
+        ),
         (
             Self::Paint,
             icons::PAINT_BRUSH,
             "Paint a layer, with Shift take paint away",
+        ),
+        (
+            Self::Holes,
+            icons::CIRCLE_DASHED,
+            "Holes, for caves and cellars, with Shift close them",
         ),
     ];
 }
@@ -84,6 +104,16 @@ pub struct Land {
     pub level: Option<f32>,
     /// How wide a ramp is, in metres.
     pub width: f32,
+    /// What a stamp presses in, how far it is turned in degrees, and how
+    /// high it is in metres.
+    pub press: Press,
+    pub picture: Option<(String, Arc<Heights>)>,
+    pub turn: f32,
+    pub height: f32,
+    /// What stands on the ground goes with it.
+    pub carries: bool,
+    /// Ground wanted beside that of an entity, and on which side.
+    pub wanted: Option<(Id, glam::Vec3)>,
     /// How high the ground under the pointer is.
     pub over: Option<f32>,
     pub stopped: Option<Stopped>,
@@ -106,6 +136,12 @@ impl Default for Land {
             },
             level: None,
             width: 6.0,
+            press: Press::Mountain,
+            picture: None,
+            turn: 0.0,
+            height: 12.0,
+            carries: true,
+            wanted: None,
             over: None,
             stopped: None,
             last: None,
@@ -199,5 +235,10 @@ pub fn watch(editor: &mut Editor) {
     }
     if was && !on {
         with(|land| (land.over, land.stopped) = (None, None));
+    }
+    if let Some((id, side)) = with(|land| land.wanted.take())
+        && let Err(why) = new::beside(editor, id, side)
+    {
+        editor.toast(Weight::Error, why);
     }
 }

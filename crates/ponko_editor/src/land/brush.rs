@@ -12,6 +12,7 @@ use glam::{DVec2, IVec2, dvec2, ivec2};
 use ponko::terrain::{GridRect, TerrainMap, TerrainPatch};
 
 use super::field::{Area, Field};
+use super::form::{Heights, Press};
 use super::store::{self, Change};
 use super::{Brush, Mode};
 use crate::document::{Document, Tx};
@@ -122,7 +123,7 @@ pub fn soft(v: f32) -> f32 {
 }
 
 /// A number from -1 to 1 for each corner of a grid.
-fn chance(p: IVec2, seed: u32) -> f32 {
+pub fn chance(p: IVec2, seed: u32) -> f32 {
     let mut h = (p.x as u32)
         .wrapping_mul(0x9E37_79B1)
         .wrapping_add((p.y as u32).wrapping_mul(0x85EB_CA77))
@@ -166,6 +167,17 @@ pub fn fall(brush: &Brush, far: f32) -> f32 {
     } else {
         soft((brush.radius - far) / (brush.radius - inner))
     }
+}
+
+/// Where a stamp is pressed in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stamp<'h> {
+    pub press: Press,
+    pub picture: Option<&'h Heights>,
+    pub at: glam::Vec3,
+    /// In degrees, and how high the highest of it is in metres.
+    pub turn: f32,
+    pub height: f32,
 }
 
 /// Where a ramp goes: from the ground at one point to that at another.
@@ -242,9 +254,14 @@ impl Stroke {
             1.0
         };
         let area = self.field.round(at, brush.radius * reach);
+        let nothing = Area { max: area.min, ..area };
         if self.mode == Mode::Paint {
             self.paint(brush, at, seconds);
-            return Area { max: area.min, ..area };
+            return nothing;
+        }
+        if self.mode == Mode::Holes {
+            self.holes(brush, at);
+            return nothing;
         }
         let spacing = self.field.spacing;
         let force = brush.strength;
@@ -282,7 +299,17 @@ impl Stroke {
                         }
                 });
             }
-            Mode::Ramp | Mode::Paint => {}
+            Mode::Rough => {
+                let speed = brush.radius.min(40.0) * force * force * 0.9;
+                let size = f64::from(brush.radius).min(60.0);
+                self.change(area, |p, height| {
+                    let here = world(p);
+                    let bumps = fractal(here / (size * 0.42), 31, 5);
+                    let ridges = 0.4 - fractal(here / (size * 0.6), 37, 3).abs() * 1.6;
+                    height + speed * seconds * fall(brush, far(p)) * (bumps + 0.5 * ridges)
+                });
+            }
+            Mode::Ramp | Mode::Stamp | Mode::Paint | Mode::Holes => {}
         }
         area
     }
@@ -306,6 +333,74 @@ impl Stroke {
             height + (on - height) * soft((reach - away as f32) / sides)
         });
         self.write(all);
+    }
+
+    /// Presses a stamp in, in place of the one pressed last.
+    pub fn stamp(&mut self, brush: &Brush, stamp: &Stamp) {
+        let middle = self.field.grid(stamp.at);
+        let area = self.field.round(middle, brush.radius);
+        let all = self.drawn.replace(area).map_or(area, |last| last.union(area));
+        let scale = self.field.spacing / brush.radius;
+        let turn = glam::Vec2::from_angle(-stamp.turn.to_radians());
+        let high = stamp.height * if self.back { -1.0 } else { 1.0 };
+        self.over_start(all, |p, height| {
+            let by = (p.as_dvec2() - middle).as_vec2() * scale;
+            let far = by.length();
+            if far >= 1.0 {
+                return height;
+            }
+            let by = turn.rotate(by);
+            let part = match stamp.picture.filter(|_| stamp.press == Press::Picture) {
+                // The whole picture is in the ring, its corners cut off.
+                Some(picture) => {
+                    let value = picture.at((by.as_dvec2() + 1.0) / 2.0);
+                    value * soft((1.0 - far) / brush.edge.max(0.05))
+                }
+                None => stamp.press.height(by),
+            };
+            height + high * part
+        });
+        self.write(all);
+    }
+
+    /// Cuts the ground away under the brush, or closes it again.
+    fn holes(&mut self, brush: &Brush, at: DVec2) {
+        let area = self.field.round(at, brush.radius);
+        for i in 0..self.field.tiles.len() {
+            let tile = self.field.tiles[i].clone();
+            let ground = tile.own(area);
+            if ground.is_empty() {
+                continue;
+            }
+            self.keep(i, ground, GridRect::default());
+            let (open, reach) = (!self.back, f64::from(brush.radius / self.field.spacing));
+            store::edit(&tile.file, |map| {
+                for (x, z) in ground.points() {
+                    let p = tile.first + ivec2(x as i32, z as i32);
+                    if p.as_dvec2().distance(at) <= reach {
+                        map.set_hole(x, z, open);
+                    }
+                }
+                (ground, GridRect::default(), ())
+            });
+        }
+    }
+
+    /// What it is called as a step to undo.
+    pub fn label(&self) -> &'static str {
+        match (self.mode, self.back) {
+            (Mode::Raise, false) => "Raise the Ground",
+            (Mode::Raise, true) => "Lower the Ground",
+            (Mode::Flatten, _) => "Flatten the Ground",
+            (Mode::Smooth, _) => "Smooth the Ground",
+            (Mode::Rough, _) => "Roughen the Ground",
+            (Mode::Stamp, _) => "Stamp the Ground",
+            (Mode::Ramp, _) => "Lay a Ramp",
+            (Mode::Paint, false) => "Paint the Ground",
+            (Mode::Paint, true) => "Take Paint Away",
+            (Mode::Holes, false) => "Cut a Hole",
+            (Mode::Holes, true) => "Close a Hole",
+        }
     }
 
     /// How high the ground was at a place before the stroke, in the world.
@@ -558,7 +653,9 @@ impl Stroke {
     }
 
     /// Ends it: everything it changed is one step to undo.
-    pub fn end(self, doc: &mut Document) {
+    /// Steps with the key `joins` go into the same one.
+    pub fn end(self, doc: &mut Document, joins: Option<u64>) {
+        let label = self.label();
         let mut changes: Vec<(usize, Vec<(TerrainPatch, TerrainPatch)>)> = Vec::new();
         for (i, before) in self.before {
             let file = &self.field.tiles[i].file;
@@ -580,22 +677,17 @@ impl Stroke {
         if changes.is_empty() {
             return;
         }
-        let label = match (self.mode, self.back) {
-            (Mode::Raise, false) => "Raise the Ground",
-            (Mode::Raise, true) => "Lower the Ground",
-            (Mode::Flatten, _) => "Flatten the Ground",
-            (Mode::Smooth, _) => "Smooth the Ground",
-            (Mode::Ramp, _) => "Lay a Ramp",
-            (Mode::Paint, false) => "Paint the Ground",
-            (Mode::Paint, true) => "Take Paint Away",
-        };
-        doc.edit(label, |tx: &mut Tx| {
+        let edit = |tx: &mut Tx| {
             for (i, pieces) in changes {
                 let change = Change::Pieces(Arc::new(pieces));
                 let file = self.field.tiles[i].file.clone();
                 tx.map(maps::Change::Ground { file, change });
             }
-        });
+        };
+        match joins {
+            Some(key) => doc.edit_merged(label, key, edit),
+            None => doc.edit(label, edit),
+        }
     }
 
     /// Puts everything back.
@@ -803,7 +895,7 @@ mod tests {
                 let part = i as f32 / frames as f32;
                 stroke.go(&brush(), vec3(20.0 + 20.0 * part, 0.0, 32.0), 2.0 / frames as f32);
             }
-            stroke.end(&mut Document::new_3d());
+            stroke.end(&mut Document::new_3d(), None);
             let heights: Vec<f32> = (0..65).map(|x| height(&field, 0, x, 32)).collect();
             std::fs::remove_dir_all(folder).unwrap();
             heights
@@ -824,7 +916,7 @@ mod tests {
         for x in 55..75 {
             stroke.go(&brush(), Vec3::new(x as f32, 0.0, 30.0), 0.05);
         }
-        stroke.end(&mut doc);
+        stroke.end(&mut doc, None);
         assert!(height(&field, 0, 64, 30) > 0.5);
         for z in 0..65 {
             assert_eq!(height(&field, 0, 64, z), height(&field, 1, 0, z), "at {z}");
