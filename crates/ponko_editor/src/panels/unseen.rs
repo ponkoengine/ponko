@@ -31,7 +31,7 @@ pub fn line(ui: &mut Ui, editor: &mut Editor, level: &mut Level, id: Id) {
     let t = theme(ui);
     let mut wanted = None;
     for (text, fix) in reasons {
-        ui.horizontal(|ui| {
+        ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = space::S;
             ui.label(widgets::icon(icons::EYE_SLASH).color(t.warn));
             let word = match fix {
@@ -46,7 +46,7 @@ pub fn line(ui: &mut Ui, editor: &mut Editor, level: &mut Level, id: Id) {
             let text = RichText::new(text).size(size::SMALL).color(t.text_dim);
             ui.allocate_ui_with_layout(
                 egui::vec2(room, 0.0),
-                egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
+                egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true),
                 |ui| {
                     ui.set_min_width(room);
                     ui.add(egui::Label::new(text).wrap());
