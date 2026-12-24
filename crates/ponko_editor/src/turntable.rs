@@ -2,10 +2,10 @@
 //! the file in the large preview, the shape on a material's page.
 
 use eframe::egui::{self, Color32, PointerButton, Pos2, Rect, Sense, Ui, Vec2};
-use ponko::prelude::{Color, Vec2 as Point};
+use ponko::prelude::Vec2 as Point;
 
 use crate::document::Document;
-use crate::options::Options;
+use crate::preview::look;
 use crate::stage::{Look, Stage};
 use crate::studio;
 use crate::theme::theme;
@@ -30,12 +30,20 @@ impl Turntable {
         self.stage.is_busy() || !self.framed
     }
 
+    /// [`show`](Self::show) with nothing but `back` around it.
+    ///
+    /// # Errors
+    /// Says why nothing can be seen.
+    pub fn ui(&mut self, ui: &mut Ui, back: Color32, seconds: f32) -> Result<(), String> {
+        self.show(ui, &look(back), seconds)
+    }
+
     /// Draws it in all of `ui`, and turns it with the pointer. `seconds` is
     /// how long what moves on it goes on.
     ///
     /// # Errors
     /// Says why nothing can be seen.
-    pub fn ui(&mut self, ui: &mut Ui, back: Color32, seconds: f32) -> Result<(), String> {
+    pub fn show(&mut self, ui: &mut Ui, look: &Look, seconds: f32) -> Result<(), String> {
         let t = theme(ui);
         let rect = ui.available_rect_before_wrap();
         let scale = ui.ctx().pixels_per_point();
@@ -46,7 +54,7 @@ impl Turntable {
         let size = Point::new(rect.width(), rect.height());
         let response = ui.allocate_rect(rect, Sense::click_and_drag());
         self.steer(ui, &response, rect);
-        self.stage.sync(&mut self.doc, &std::collections::HashSet::new());
+        self.stage.sync(&mut self.doc, &crate::ids::Ids::default());
         if !self.framed && self.stage.progress().is_none() {
             self.framed = true;
             let seen = match self.map {
@@ -54,7 +62,7 @@ impl Turntable {
                     studio::fit_flat(&mut self.camera, Point::ZERO, map, size);
                     true
                 }
-                None => studio::fit(&mut self.camera, &self.stage, &self.doc, size),
+                None => studio::fit(&mut self.camera, &self.stage, self.doc.ids(), size),
             };
             if !seen {
                 let why = self.stage.problems().next().map(|(_, _, why)| why.to_string());
@@ -74,18 +82,7 @@ impl Turntable {
             self.stage.go_on(seconds);
             ui.ctx().request_repaint();
         }
-        let [r, g, b, _] = back.to_array().map(|c| f32::from(c) / 255.0);
-        let look = Look {
-            background: Color::rgb(r, g, b),
-            options: Options {
-                grid: false,
-                ..Options::default()
-            },
-            line: Color::WHITE,
-            axes: [Color::WHITE; 3],
-            inset: None,
-        };
-        let picture = self.stage.draw(&self.camera, pixels, scale, &look, Vec::new());
+        let picture = self.stage.draw(&self.camera, pixels, scale, look, Vec::new());
         if self.stage.is_busy() {
             ui.ctx().request_repaint();
         }

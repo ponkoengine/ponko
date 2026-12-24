@@ -14,7 +14,7 @@ use ponko_cli::new::{Engine, Options, generate};
 use ponko_cli::templates::Kind;
 
 use crate::index::{self, Index};
-use crate::{icons, manifest};
+use crate::{icons, manifest, pieces};
 
 /// What a file is, from its name, and of JSON files from their format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -107,6 +107,7 @@ impl AssetKind {
 
 /// The kind of asset `name`: by its ending, and built-in ones by their list.
 pub fn kind_of(name: &str) -> AssetKind {
+    let name = pieces::file(name);
     if BUILT_IN_TEXTURES.contains(&name) {
         return AssetKind::Image;
     }
@@ -183,7 +184,8 @@ pub struct Project {
     pub revision: u64,
     /// Whether the game uses the engine's 3D, for the view of new levels.
     pub solid: bool,
-    /// The size of the game's window, for the frame drawn in 2D levels.
+    /// How much of the world the game's window shows, for the frame drawn in
+    /// 2D levels.
     pub window: Option<[f32; 2]>,
     /// The features of the engine it is built with, if its manifest says.
     pub engine_features: Option<BTreeSet<String>>,
@@ -259,6 +261,7 @@ impl Project {
 
     /// The asset called `name`.
     pub fn asset(&self, name: &str) -> Option<&Asset> {
+        let name = pieces::file(name);
         let at = self.assets.binary_search_by(|a| a.name.as_str().cmp(name)).ok()?;
         Some(&self.assets[at])
     }
@@ -533,16 +536,29 @@ pub fn project_file(assets: &Path) -> Option<(ProjectFile, bool)> {
     Some((project, problems.is_empty()))
 }
 
-/// The window's size in the project file of the folder `assets`.
+/// How much of the world the game's window shows, in the project file of the
+/// folder `assets`: the window's size, or the size of the art for pixel art.
 fn project_window(assets: &Path) -> Option<[f32; 2]> {
     let (project, _) = project_file(assets)?;
-    Some(project.window.size?.as_vec2().to_array())
+    let window = project.window;
+    Some(window.pixel_art.or(window.size)?.as_vec2().to_array())
 }
 
-/// The size in `Game::new("...", 800, 600)` of a game without a project file,
-/// also from a constant.
+/// The same of a game without a project file: the size in
+/// `.pixel_art(320, 180)` or `Game::new("...", 800, 600)`, also from a
+/// constant.
 fn window_size(source: &str) -> Option<[f32; 2]> {
-    let call = &source[source.find("Game::new(")? + "Game::new(".len()..];
+    size_in(source, ".pixel_art(").or_else(|| size_in(source, "Game::new("))
+}
+
+/// The last two arguments of the first `call` that isn't in a comment.
+fn size_in(source: &str, call: &str) -> Option<[f32; 2]> {
+    let is_code = |&(at, _): &(usize, &str)| {
+        let line = source[..at].rfind('\n').map_or(0, |end| end + 1);
+        !source[line..at].contains("//")
+    };
+    let (at, _) = source.match_indices(call).find(is_code)?;
+    let call = &source[at + call.len()..];
     let call = &call[..call.find(')')?];
     let mut parts = call.rsplit(',').map(str::trim).filter(|p| !p.is_empty());
     let (height, width) = (parts.next()?, parts.next()?);
@@ -596,6 +612,11 @@ mod tests {
             "pub const ARENA: Vec2 = Vec2::new(800.0, 600.0);\nGame::new(TITLE, ARENA.x as u32, ARENA.y as u32)";
         assert_eq!(window_size(template), Some([800.0, 600.0]));
         assert_eq!(window_size("fn main() {}"), None);
+        // Pixel art: that much of the world, however large the window is.
+        let art = "const VIEW: Vec2 = vec2(320.0, 180.0);\nGame::new(\"A\", 1280, 720)\n    .pixel_art(VIEW.x as u32, VIEW.y as u32)";
+        assert_eq!(window_size(art), Some([320.0, 180.0]));
+        let comment = "// Pixel art? Add `.pixel_art(320, 180)`\nGame::new(\"A\", 800, 600)";
+        assert_eq!(window_size(comment), Some([800.0, 600.0]));
     }
 
     #[test]
@@ -606,6 +627,9 @@ mod tests {
         let text = r#"{ "format": "ponko-project", "version": 1, "window": { "size": [960, 540] } }"#;
         std::fs::write(assets.join("project.json"), text).unwrap();
         assert_eq!(project_window(&assets), Some([960.0, 540.0]));
+        let text = text.replace("[960, 540]", "[960, 540], \"pixel_art\": [320, 180]");
+        std::fs::write(assets.join("project.json"), text).unwrap();
+        assert_eq!(project_window(&assets), Some([320.0, 180.0]));
         std::fs::remove_dir_all(&assets).unwrap();
     }
 

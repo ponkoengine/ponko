@@ -137,6 +137,22 @@ struct sprite_flips {
     bool x = false;
     bool y = false;
 };
+/// The built-in `SpriteSlice` component (Rust `d2::SpriteSlice`): an entity's sprite is `size` big, its corners as
+/// drawn and what is between them stretched or repeated; see slice_of. Same layout as Rust, so it is a query column.
+using sprite_slice = PonkoSpriteSlice;
+/// A sprite slice of this size (in pixels of the picture) with a border `border` pixels wide; `tiled` repeats what is
+/// between the corners instead of stretching it.
+inline sprite_slice slice_of(vec2 size, float border = 0.0f, bool tiled = false) {
+    return {size, border, border, border, border, tiled};
+}
+/// The built-in `Parallax` component (Rust `tilemap::Parallax`): an entity's sprite follows only `factor` of the
+/// camera's movement ({1, 1}: moves with the world, {0, 0}: stays on the screen). Same layout as Rust, so it is a
+/// query column.
+using parallax = PonkoParallax;
+/// A parallax of `factor`; at the camera center `origin` the sprite is drawn at its own position.
+inline parallax parallax_of(vec2 factor, vec2 origin = {0.0f, 0.0f}) { return {factor, origin}; }
+/// One frame of an animated tile: the frame of the sheet, and how many seconds it stays.
+using tile_frame = PonkoTileFrame;
 // ---- 2D lights (Rust `d2::PointLight`, `d2::SpotLight`, `d2::DirectionalLight`, `d2::Occluder`).
 /// The built-in `PointLight2D` component: light from the entity's 2D transform, fading to nothing at
 /// `range` pixels; `shadows` makes occluders in reach cast shadows. Start from point_light2d_default().
@@ -166,6 +182,51 @@ enum class sprite_blend : std::uint32_t {
     multiply = PONKO_BLEND_MULTIPLY,
     /// Like alpha, for colors already multiplied by their alpha.
     premultiplied = PONKO_BLEND_PREMULTIPLIED,
+};
+/// A full-screen effect for 2D: WGSL with a `fn effect(p: Pixel) -> vec4<f32>` hook (ctx::load_effect2d,
+/// ctx::create_effect2d). A handle; free it with ctx::free.
+using effect2d = PonkoEffect2D;
+/// One effect of a post2d with its settings, from screen_effect2d_of.
+using screen_effect2d = PonkoScreenEffect2D;
+/// `effect` with every setting zero.
+inline screen_effect2d screen_effect2d_of(effect2d effect) { return ponko_screen_effect2d(effect); }
+/// Sets `material.params[index]` (0 to 3) of `e`; throws std::out_of_range for a bigger index.
+inline screen_effect2d& set_param(screen_effect2d& e, std::size_t index, float x, float y, float z, float w) {
+    if (index > 3) throw std::out_of_range("a screen effect has params 0 to 3");
+    float* p = e.params + index * 4;
+    p[0] = x; p[1] = y; p[2] = z; p[3] = w;
+    return e;
+}
+/// Sets image `index` (0 or 1, `material_sample0`/`1` in the shader) of `e`; throws std::out_of_range for a
+/// bigger index.
+inline screen_effect2d& set_texture(screen_effect2d& e, std::size_t index, PonkoTexture t) {
+    if (index > 1) throw std::out_of_range("a screen effect has textures 0 and 1");
+    e.has_textures[index] = true;
+    e.textures[index] = t;
+    return e;
+}
+/// How the finished 2D world is shown (Rust `d2::Post`): bloom, a vignette, a color table, an old television
+/// and the game's own effects. Hand it to ctx::set_post2d.
+struct post2d {
+    /// Everything but `effects`, with the defaults that change nothing.
+    PonkoPost2D look = ponko_post2d_default();
+    /// The game's own effects, run in this order before the looks.
+    std::vector<screen_effect2d> effects;
+
+    /// How strongly bright places glow: 0 is off, 0.5 a soft glow.
+    post2d& bloom(float strength, float threshold = 0.7f) { look.bloom = strength; look.bloom_threshold = threshold; return *this; }
+    /// How dark the corners get, 0 to 1.
+    post2d& vignette(float amount) { look.vignette = amount; return *this; }
+    /// 1 as drawn, 0 gray, above 1 more colorful.
+    post2d& saturation(float amount) { look.saturation = amount; return *this; }
+    /// A color table: a strip of `n` squares of `n` x `n` pixels.
+    post2d& lut(PonkoTexture table) { look.has_lut = true; look.lut = table; return *this; }
+    /// An old television; its settings are in `look.crt`.
+    post2d& crt(bool on = true) { look.has_crt = on; return *this; }
+    /// The UI gets the look too.
+    post2d& include_ui(bool on = true) { look.include_ui = on; return *this; }
+    /// Runs `e` after the effects added before.
+    post2d& effect(const screen_effect2d& e) { effects.push_back(e); return *this; }
 };
 /// A sprite shader: WGSL with a `fn fragment(p: SpritePixel) -> vec4<f32>` hook (ctx::load_sprite_shader,
 /// ctx::create_sprite_shader). A handle; free it with ctx::free.
@@ -1881,6 +1942,7 @@ template<> struct handle_kind<PonkoEffect> { static constexpr std::uint32_t valu
 template<> struct handle_kind<PonkoGpuBuffer> { static constexpr std::uint32_t value = PONKO_HANDLE_GPU_BUFFER; };
 template<> struct handle_kind<PonkoInstanceBatch> { static constexpr std::uint32_t value = PONKO_HANDLE_INSTANCE_BATCH; };
 template<> struct handle_kind<PonkoTextureArray> { static constexpr std::uint32_t value = PONKO_HANDLE_TEXTURE_ARRAY; };
+template<> struct handle_kind<PonkoEffect2D> { static constexpr std::uint32_t value = PONKO_HANDLE_EFFECT2D; };
 template<> struct handle_kind<PonkoSpriteShader> { static constexpr std::uint32_t value = PONKO_HANDLE_SPRITE_SHADER; };
 template<> struct handle_kind<PonkoSpriteMaterial> { static constexpr std::uint32_t value = PONKO_HANDLE_SPRITE_MATERIAL; };
 template<> struct handle_kind<ponko::render_target> { static constexpr std::uint32_t value = PONKO_HANDLE_RENDER_TARGET; };
@@ -2483,6 +2545,8 @@ protected:
         PonkoStatus status;
         if constexpr (std::is_same<T, transform2d>::value) status = ponko_transform_component(world, &id);
         else if constexpr (std::is_same<T, sprite>::value) status = ponko_sprite_component(world, &id);
+        else if constexpr (std::is_same<T, sprite_slice>::value) status = ponko_sprite_slice_component(world, &id);
+        else if constexpr (std::is_same<T, parallax>::value) status = ponko_parallax_component(world, &id);
         else if constexpr (std::is_same<T, sprite_blend>::value) status = ponko_blend_mode_component(world, &id);
         else if constexpr (std::is_same<T, sprite_material>::value) status = ponko_sprite_material_component(world, &id);
         else if constexpr (std::is_same<T, attached>::value) status = ponko_attached_component(world, &id);
@@ -2802,6 +2866,12 @@ public:
     /// Whether `e` is drawn between two ticks (see set_smooth_motion).
     /// Throws ponko::error (PONKO_NOT_FOUND) for a dead entity.
     bool smooth_motion(entity e) const { valid(); bool result = false; detail::check(ponko_world_is_smooth_motion(raw_, e, &result)); return result; }
+    /// Lets `e`'s animation, particles, trail and 3D sound go on in real time while the game is paused or slowed
+    /// down (Rust `RealTime`): the character in a pause menu. Its children aren't meant. Saves and scene files keep
+    /// it. Throws ponko::error (PONKO_NOT_FOUND) for a dead entity.
+    void set_real_time(entity e, bool on = true) { valid(); detail::check(ponko_world_set_real_time(raw_, e, on)); }
+    /// Whether `e` goes on in real time (see set_real_time). Throws ponko::error (PONKO_NOT_FOUND) for a dead entity.
+    bool real_time(entity e) const { valid(); bool result = false; detail::check(ponko_world_is_real_time(raw_, e, &result)); return result; }
     /// Puts `e` (a 3D model or a 2D sprite) on render layers `layers` (Rust `RenderLayers`, bits): a camera draws
     /// it if its layers share one; a 3D model a camera leaves out still casts its shadow there.
     /// render_layers_default takes the component off. Throws if `e` is dead.
@@ -5147,6 +5217,8 @@ public:
     paint& align(text_align a) { c_.align = static_cast<std::uint32_t>(a); return *this; }
     /// An image or background texture; with `slice` > 0 it is drawn as nine patches with this many pixels of border.
     paint& image(ponko::texture t, float slice = 0.0f) { c_.has_texture = true; c_.texture = t; c_.slice = slice; return *this; }
+    /// Its image repeats instead of being stretched: all of it, or with a slice what is between the corners.
+    paint& tiled(bool on = true) { c_.tiled = on; return *this; }
     /// The C paint.
     PonkoUiPaint raw() const { return c_; }
 };
@@ -5307,6 +5379,11 @@ enum class focus_direction : std::uint32_t {
 /// `preedit_cursor` and `composing`): a preedit string, its caret, and
 /// whether a composition went on this frame.
 using composition = PonkoUiComposition;
+
+/// How a node stays over an entity (Rust `UiWorldPin`): `ui::over(e, offset)`, set what you need, `tree::pin_to`.
+using world_pin = PonkoUiWorldPin;
+/// Over `e`, `offset` from its position.
+inline world_pin over(entity e, vec3 offset) { return ponko_ui_world_pin(e, offset); }
 
 /// Whether a node's changes are announced while something else has focus.
 enum class live : std::uint32_t { off = 0, polite = 1, assertive = 2 };
@@ -5898,6 +5975,14 @@ public:
     void show_hud(id root) { detail::check(ponko_ctx_ui_show_hud(raw_, target_, root)); }
     /// Takes a HUD off the screen; its nodes stay.
     void hide_hud(id root) { detail::check(ponko_ctx_ui_hide_hud(raw_, target_, root)); }
+    /// The parent for nodes pinned to things in the world (Rust `Ui::world_layer`): under the HUD and every screen, and it takes no clicks. Only in the screen's tree.
+    id world_layer() { id n = none; detail::check(ponko_ctx_ui_world_layer(raw_, &n)); return n; }
+    /// Keeps `node`, a child of `world_layer()`, over `e`, `offset` from its position (y up in 3D, down in 2D): a name, a health bar. It is removed with the entity.
+    void pin_to(id node, entity e, vec3 offset) { pin_to(node, ponko_ui_world_pin(e, offset)); }
+    /// The same in 2D.
+    void pin_to(id node, entity e, vec2 offset) { pin_to(node, e, vec3{offset.x, offset.y, 0}); }
+    /// The same with every option (`ui::over(e, offset)`, then set what you need).
+    void pin_to(id node, const world_pin& pin) { detail::check(ponko_ctx_ui_pin_to(raw_, node, &pin)); }
     /// Whether `node` is a HUD's root.
     bool is_hud(id node) const { bool b = false; detail::check(ponko_ctx_ui_is_hud(raw_, target_, node, &b)); return b; }
     /// The topmost node under `point` (window points), as of the last layout.
@@ -8061,6 +8146,9 @@ public:
     // Clock (safe from query_par callbacks).
     /// Seconds this system covers: the fixed step in sim systems, the frame time otherwise.
     float dt() const noexcept { return ponko_ctx_dt(raw_); }
+    /// Seconds the game's clock went on in this frame: the frame's time at the simulation's speed, 0 while it is
+    /// paused. For what a frame system moves in the world. In a simulation system it is the fixed step.
+    float game_dt() const { float result = 0; detail::check(ponko_ctx_game_dt(raw_, &result)); return result; }
     /// Simulation ticks completed so far.
     std::uint64_t sim_tick() const noexcept { return ponko_ctx_sim_tick(raw_); }
     /// Simulated seconds so far (exact: ticks × fixed step).
@@ -9597,6 +9685,26 @@ public:
     /// load_sprite_shader that returns the error instead of throwing.
     result<ponko::sprite_shader> try_load_sprite_shader(const char* path) {
         ponko::sprite_shader x{}; const PonkoStatus status = ponko_ctx_load_sprite_shader(raw_, path, &x); return detail::attempt(status, x);
+    }
+    /// Sets how the finished 2D world is shown (Rust `ctx.gfx.post2d = ...`), from the next frame drawn.
+    void set_post2d(const ponko::post2d& p) {
+        PonkoPost2D look = p.look;
+        look.effects = p.effects.data(); look.effect_count = p.effects.size();
+        detail::check(ponko_ctx_set_post2d(raw_, &look));
+    }
+    /// How the 2D world is shown now, without the game's own effects.
+    ponko::post2d post2d() { ponko::post2d p; detail::check(ponko_ctx_post2d(raw_, &p.look)); return p; }
+    /// Loads a full-screen effect for 2D from a WGSL file; with hot reload on, saving it changes the running game.
+    ponko::effect2d load_effect2d(const char* path) { return try_load_effect2d(path).value(); }
+    /// load_effect2d that returns the error instead of throwing.
+    result<ponko::effect2d> try_load_effect2d(const char* path) {
+        ponko::effect2d x{}; const PonkoStatus status = ponko_ctx_load_effect2d(raw_, path, &x); return detail::attempt(status, x);
+    }
+    /// Makes a full-screen effect for 2D from WGSL source; `name` is for error messages.
+    ponko::effect2d create_effect2d(const char* name, const char* source) { return try_create_effect2d(name, source).value(); }
+    /// create_effect2d that returns the error instead of throwing.
+    result<ponko::effect2d> try_create_effect2d(const char* name, const char* source) {
+        ponko::effect2d x{}; const PonkoStatus status = ponko_ctx_create_effect2d(raw_, name, source, &x); return detail::attempt(status, x);
     }
     /// Makes a sprite shader from WGSL source; `name` is for error messages.
     ponko::sprite_shader create_sprite_shader(const char* name, const char* source) {
@@ -14379,6 +14487,20 @@ inline sprite aseprite_frame(ctx& c, const char* path, std::uint32_t frame,
     sprite s{};
     detail::check(ponko_ctx_aseprite_frame(c.raw(), path, split_layers, frame, layer, &s));
     return s;
+}
+/// What the slice `name` of an Aseprite file holds, as a sprite, and the border drawn in Aseprite. The sprite slice
+/// starts as big as it was drawn: set its `size`.
+inline std::pair<sprite, sprite_slice> aseprite_slice(ctx& c, const char* path, const char* name,
+                                                      std::uint32_t frame = 0, const char* layer = nullptr,
+                                                      bool split_layers = false) {
+    std::pair<sprite, sprite_slice> r{};
+    detail::check(ponko_ctx_aseprite_slice(c.raw(), path, split_layers, name, frame, layer, &r.first, &r.second));
+    return r;
+}
+/// The entity's sprite plays these frames of `sheet` in a loop, in step with every other tile that does (Rust
+/// `AnimatedTile`). With no frames it stops.
+inline void animate_tile(ctx& c, entity e, const sprite_sheet& sheet, const std::vector<tile_frame>& frames) {
+    detail::check(ponko_ctx_animate_tile(c.raw(), e, sheet, frames.data(), frames.size()));
 }
 /// Plays a named clip of a sprite: of an image that the `import.json` beside
 /// it cuts into clips, or a tag of an Aseprite file ("" is all of it). Call it

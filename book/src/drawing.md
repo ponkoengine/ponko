@@ -76,6 +76,68 @@ C programs call `ponko_sprite_set_flip` and `ponko_sprite_flip`: the
 back with `ponko_set` keeps the flips the entity's sprite already has, and a
 new sprite starts unflipped.
 
+## Sprites of any size
+
+A platform of any length, a speech bubble, a selection frame, a rope: add a
+`SpriteSlice` and the sprite is as big as you say, whatever the size of its
+picture. Its border cuts the picture into nine parts. The corners stay as
+drawn; the edges and the middle fill what is between them, stretched, or
+repeated with `repeat()`:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# let (platform, rope) = (ctx.gfx.load_texture("platform.png"), ctx.gfx.load_texture("rope.png"));
+// 480 by 32 pixels, with corners of 8 pixels.
+ctx.world.spawn((
+    ponko::d2::Transform::at(vec2(0.0, 300.0)),
+    Sprite::new(platform),
+    ponko::d2::SpriteSlice::new(vec2(480.0, 32.0)).border(8.0).repeat(),
+));
+// Without a border, the whole picture again and again.
+ctx.world.spawn((
+    ponko::d2::Transform::at(vec2(90.0, 0.0)),
+    Sprite::new(rope).with_pivot(vec2(0.5, 0.0)),
+    ponko::d2::SpriteSlice::new(vec2(8.0, 240.0)).repeat(),
+));
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:sprite_slices}}
+```
+
+</div>
+</div>
+
+Change `size` to make it longer. The transform's `scale` still scales all of
+it, corners too, so pixel art drawn three times as large takes a scale of 3
+and a size in its own pixels. `borders` gives each side a width of its own,
+and with a `region` the sprite shows one tile of a sheet. The pivot, flips,
+tint, [blend modes and materials](shaders.md) work as for any sprite. Only the
+repeats a camera sees are drawn.
+
+If you mark the nine parts in Aseprite ("9-slices" in a slice's properties),
+no number has to be typed:
+
+```rust
+# fn stone(ctx: &mut Ctx) -> Option<()> {
+let tiles = ctx.gfx.load_aseprite("platforms.json", false);
+let (sprite, slice) = tiles.nine_slice("Stone", 0, None)?;
+ctx.world.spawn((
+    ponko::d2::Transform::at(vec2(0.0, 300.0)),
+    sprite,
+    slice.with_size(vec2(480.0, 32.0)).repeat(),
+));
+# Some(()) }
+```
+
+LDtk's "Nine-slice" and "Repeat" pictures become slices too, and
+[UI images](ui.md) have the same with `.texture(wood, 6.0).tiled()`.
+
 ## Immediate drawing
 
 For UI, effects and quick prototypes, draw directly every frame:
@@ -237,9 +299,10 @@ it does in Aseprite. Forward, reverse and both ping-pong directions and repeat c
 are read from the export. Use an empty tag to loop the whole timeline.
 `atlas.sprite(0, None)` selects a static frame. A named slice's bounds,
 pivot and nine-slice center are available from `atlas.slice("Hitbox", frame)`
-in source canvas coordinates. The C API exposes `ponko_ctx_aseprite_frame`
-and `ponko_ctx_play_sprite`. Slice metadata is available through the Rust
-atlas API.
+in source canvas coordinates; `atlas.nine_slice` makes a
+[sprite of any size](#sprites-of-any-size) of one. The C API has
+`ponko_ctx_aseprite_frame`, `ponko_ctx_aseprite_slice` and
+`ponko_ctx_play_sprite`; the rest of a slice's metadata is there in Rust.
 
 When [hot reload](#hot-reload) is on, edits to either disk file repack the
 atlas and refresh existing playback. An invalid edit keeps the last good
@@ -412,6 +475,79 @@ Sprites are batched by texture, blend mode and material together, so many
 sprites with one material cost one draw call, and sprites without a blend
 mode or material draw as before. Each different material or blend mode in a
 row is its own draw call.
+
+## Full-screen looks
+
+`ctx.gfx.post2d` changes the finished picture of the 2D world: a glow around
+bright things, darker corners, other colors, an old television. Set a field
+and the next frame has it:
+
+<div class="lang-pair">
+
+```rust,no_run
+# use ponko::prelude::*;
+# fn f(ctx: &mut Ctx, night: Texture) {
+let look = &mut ctx.gfx.post2d;
+look.bloom = 0.6;                     // bright things glow
+look.vignette = 0.3;                  // dark corners
+look.saturation = 0.0;                // gray, on death
+look.lut = Some(night);               // a color table
+look.crt = Some(d2::Crt::default());  // scanlines, a bulging screen
+# }
+```
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:post2d}}
+```
+
+</div>
+
+The UI is drawn on top of it, sharp and in its own colors; `include_ui` puts
+it under the look too. Each camera of a [split screen](split-screen.md) gets
+the look for its own part. A frame without a look is drawn as if none of this
+existed; one with a look draws the world into an image as large as the window
+first and takes one full-screen pass over it, bloom about ten small ones more.
+The `looks2d` example switches each of them on and off.
+
+What glows is what is brighter than `bloom_threshold` (0.7). Sprites with
+`BlendMode::Additive` add up past white, so sparks and lasers drawn with it glow
+the most.
+
+A color table is a strip of squares: `d2::Post::neutral_lut(16)` makes one that
+changes nothing. Put it into a corner of a screenshot, grade the whole picture in
+a paint program, cut the strip out again and load it as a texture.
+
+### Effects of your own
+
+An effect is WGSL with one function, called for every pixel:
+
+```wgsl
+// A shock wave: params[0] is where it is in the world, how large, how strong.
+fn effect(p: Pixel) -> vec4<f32> {
+    let wave = material.params[0];
+    let away = p.world - wave.xy;
+    let ring = 1.0 - smoothstep(0.0, 30.0, abs(length(away) - wave.z));
+    return screen_color(world_to_uv(p.world - normalize(away + 0.001) * ring * wave.w));
+}
+```
+
+```rust,no_run
+# use ponko::prelude::*;
+# fn f(ctx: &mut Ctx, at: Vec2, radius: f32) {
+let shock = ctx.gfx.load_effect2d("shaders/shock.wgsl");
+ctx.gfx.post2d.effects = vec![d2::ScreenEffect::new(shock).with_param(0, [at.x, at.y, radius, 12.0])];
+# }
+```
+
+`p.color` is the picture so far, `p.uv` goes from 0 to 1 over the camera's part
+of the screen, `p.world` is the place in the world, `p.screen` and `p.size` count
+pixels and `p.time` is in seconds. `screen_color(uv)` reads the picture anywhere,
+`world_to_uv` and `uv_to_world` go between the two. The four `material.params`
+and `material_sample0(uv)` and `material_sample1(uv)` read what the
+`d2::ScreenEffect` brings. Colors are linear, with 1 as white and more where it
+will glow. Several effects run in the order of the list, before the looks above.
+Like sprite shaders, an effect reloads when its file is saved, and an error says
+the line.
 
 ## Particles
 

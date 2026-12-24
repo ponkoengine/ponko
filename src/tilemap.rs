@@ -56,6 +56,7 @@ use crate::ecs::Transform2D;
 use crate::render::batch::{SpriteInstance, uv_region};
 use crate::sheet::SpriteSheet;
 use crate::texture::{Texture, inside};
+use crate::time::RealTime;
 use ponko_ecs::Component;
 
 /// A grid of tiles, each a frame of `sheet` or empty. Put it on an entity
@@ -194,6 +195,28 @@ pub struct AnimatedTile {
     pub animation: TileAnimation,
 }
 
+impl AnimatedTile {
+    /// The sprite of its entity plays `animation` with the frames of `sheet`.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::tilemap::{AnimatedTile, TileAnimation};
+    /// # fn f(ctx: &mut Ctx, tiles: Texture) {
+    /// let sheet = SpriteSheet::new(tiles, 16, 16);
+    /// let torch = TileAnimation { tile: 8, frames: vec![(8, 0.1), (9, 0.1), (10, 0.2)] };
+    /// ctx.world.spawn((
+    ///     d2::Transform::at(vec2(40.0, 40.0)),
+    ///     sheet.sprite(8),
+    ///     AnimatedTile::new(sheet, torch),
+    /// ));
+    /// # }
+    /// ```
+    #[must_use]
+    pub const fn new(sheet: SpriteSheet, animation: TileAnimation) -> Self {
+        Self { sheet, animation }
+    }
+}
+
 /// On an entity with a [`Sprite`](crate::d2::Sprite): the sprite follows only
 /// part of the camera's movement, as a map with [`TileMap::parallax`] does.
 /// Levels put it on the tiles placed on an object layer with parallax. Only
@@ -207,13 +230,25 @@ pub struct AnimatedTile {
 /// ctx.world.spawn((d2::Transform::at(vec2(80.0, 40.0)), d2::Sprite::new(cloud), far));
 /// # }
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Component)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, Component)]
+#[serde(default, deny_unknown_fields)]
+#[repr(C)] // shared with C/C++ (`PonkoParallax`)
 pub struct Parallax {
     /// How much of the camera's movement it follows: `(1, 1)` moves with the
     /// world, `(0, 0)` stays on the screen.
     pub factor: Vec2,
     /// The camera center at which it is drawn at its own position.
     pub origin: Vec2,
+}
+
+impl Default for Parallax {
+    /// Moves with the world.
+    fn default() -> Self {
+        Self {
+            factor: Vec2::ONE,
+            origin: Vec2::ZERO,
+        }
+    }
 }
 
 impl Parallax {
@@ -226,10 +261,11 @@ impl Parallax {
 
 /// Shows the current frame of every [`AnimatedTile`].
 pub(crate) fn animate_tile_objects(ctx: &mut Ctx) {
-    let time = ctx.time.elapsed();
+    let (time, real) = (ctx.time.game_time(), ctx.time.elapsed());
     ctx.world
-        .query::<(&AnimatedTile, &mut crate::ecs::Sprite)>()
-        .for_each(|(tile, sprite)| {
+        .query::<(&AnimatedTile, &mut crate::ecs::Sprite, Option<&RealTime>)>()
+        .for_each(|(tile, sprite, always)| {
+            let time = if always.is_some() { real } else { time };
             let frame = tile.sheet.frame(u32::from(tile.animation.frame_at(time)));
             if sprite.region != Some(frame) {
                 sprite.region = Some(frame);
@@ -455,7 +491,7 @@ pub(crate) fn draw_tilemaps(ctx: &mut Ctx) {
 /// Draws the tiles inside `view`, what a camera sees.
 fn draw_tilemaps_in(ctx: &mut Ctx, view: Rect) {
     let center = (view.min + view.max) * 0.5;
-    let time = ctx.time.elapsed();
+    let time = ctx.time.game_time();
     let (list, resized) = (&mut ctx.gfx.draw_list, &ctx.gfx.resized);
     ctx.world
         .query::<(&Transform2D, &TileMap)>()

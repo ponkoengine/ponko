@@ -165,6 +165,7 @@ const STYLE_KEYS: &[Key] = {
         "text_halo" Flag, "Whether its text has a soft edge where it lies over the game.";
         "texture" File("image"), "A picture as its background.";
         "slice" Positive, "How many pixels of the picture's edge keep their size when it is stretched.";
+        "tiled" Flag, "The picture, or what is between its edges, repeats instead of being stretched.";
         "padding" Sides, "Room between its edge and what is in it: one number, `[across, down]` or `[left, top, right, bottom]`.";
         "sound" File("sound"), "What is heard when it is used, instead of the sound of `sounds`.";
         "silent" Flag, "Whether it, and what is in it, makes no sound.";
@@ -485,6 +486,9 @@ impl Styles {
         }
         if let Some(slice) = number(keys, "slice") {
             p.slice = slice;
+        }
+        if let Some(tiled) = keys.get("tiled").and_then(Value::as_bool) {
+            p.tiled = tiled;
         }
         if let Some(fill) = color(keys, "background") {
             p.background = fill;

@@ -96,6 +96,17 @@ The search above the list takes words from names and components, and:
 
 **Command+A** (Ctrl+A) with the pointer over the list selects everything found.
 
+## Going back
+
+**Undo** and **Redo** in the Edit menu say what they will do: *Undo Move Crab*.
+**History** in the View menu opens a panel with every step made in the level,
+the newest at the bottom. A click on one goes there, back or forwards; steps
+that were undone are grey. The step that is in the file has a disk beside it,
+and what a step changed lights up in the view while the pointer is on it.
+
+Changing something else drops the grey steps. **Keep as a Copy**, on a grey
+step or in the menu of any, first makes a level of its own of how it was then.
+
 ## The inspector
 
 The panel on the right shows what the selection is made of. A dot marks what
@@ -290,11 +301,47 @@ saved by itself, and **Undo** takes a change back.
 Drag a material onto something in the view to put it there; with **Shift**, onto
 all its parts.
 
+## Looking into the running game
+
+While a game started with **Play** runs, the hierarchy has two pages: **Level**
+and **Running**. Running lists what is in the game now, first what the level
+has, then what the game made, equal things together (`Bullet × 300`). The
+inspector shows the values of what you click there. As long as the two show the
+game and not the level, they have an orange frame.
+
+![The running game in the hierarchy and the inspector](images/new-editor-running.jpg)
+
+- **Pick** something in the game's window: hold **Alt** (Option on a Mac) and
+  click it, or press the crosshair and click. The game pauses, and the inspector
+  shows it.
+- **Change** a value, and the game has it at once. Below it stand what it was
+  and what it is, with **Keep in the level**, or in its prefab, which writes it
+  there as a step you can undo, and **Undo**. When the game ends, a list shows
+  everything you changed and haven't kept, to keep it or let it go.
+- **Watch**, in the menu of a number, draws it over the last ten seconds.
+- With nothing selected, the inspector shows the frames a second and which
+  systems take the time, and switches on what the engine can draw over the
+  game: colliders, paths, lights, bounds and links.
+- Pause, one tick on, and slower or faster are above the list. With several
+  players, so is whose game it is.
+
+What you change in the level also goes into the game at once, as far as the
+thing is still there: move a platform and it moves in the game. The chain above
+the list switches that off. Things added to the level or deleted from it are in
+the game from the next Play.
+
+In a [lockstep](lockstep.md) game nothing can be changed: it would drive the
+players apart. A client can't change what the server says; look into the
+server's game for that. Games that the editor didn't start aren't shown.
+
 ## Files
 
 The **Files** panel shows the project's `assets/`. Drag a file into the view
 or onto a field to use it, drop files from outside to copy them in, and press
 **Space** for a large preview.
+
+An image from the clipboard is pasted with **Ctrl+V**: into the folder under
+the pointer, or into the view.
 
 **F2** renames a file or folder, and dragging it onto a folder moves it.
 Levels, prefabs, materials, maps, sprite sheets and `cook.json` name files by
@@ -316,6 +363,30 @@ to change:
 
 If a file was renamed outside of the editor, it is recognised by its content
 and a bar offers to follow it. Nothing changes until you say so.
+
+### What a file is meant to be
+
+Select files and the inspector shows their settings: sharp or smooth, how
+large, what bodies touch, how loud, and in a fold how they are packed. With
+several selected a change is for all of them, and **Use for this folder** makes
+it a rule for the files that come later. The files themselves are never
+changed: the settings are in [`import.json`](import.md) beside them, which the
+game reads too.
+
+A double click opens a file in a tab:
+
+- **An image**, with the point it hangs from to be dragged. As a **Sprite
+  sheet** it is cut into frames; the wand guesses their size. Drag over the
+  frames of a movement, type its name and press Enter, and it plays below.
+  Drag the frames there into another order, set the speed, and click under one
+  to say what the game is told at that moment.
+- **A model**, beside a person of 1.8 m. Its clips play below: drag over a part
+  of one to make a clip of it, and add events with the flag. Its objects,
+  materials, clips and joints are listed in the inspector, each to be dragged
+  into the view.
+- **A sound**, with the marks of its loop and its ends.
+- **A font**, with a sample in every language of the project and the letters it
+  lacks.
 
 **Check Project** in the File menu lists what is missing, broken or unused,
 names that only work on some systems because of their capitals, and files that

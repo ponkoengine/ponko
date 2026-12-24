@@ -21,8 +21,9 @@ use std::io;
 use std::net::{Ipv6Addr, SocketAddr, SocketAddrV6};
 use std::time::Duration;
 
+use super::super::lockstep::{Role, Session, Transport};
 use super::super::messages::PacketTransport;
-use super::super::{Lane, Lockstep, MAX_PLAYERS, NetMessages, Role, Session, Transport};
+use super::super::{Lane, Lockstep, MAX_PLAYERS, NetMessages};
 use super::{LobbyClient, MemberId};
 use crate::error::{Error, ErrorKind};
 use crate::perf::Instant;

@@ -585,6 +585,14 @@ static void count_neighbors(ponko::ctx& ctx) {
     // ANCHOR_END: pixels
 }
 
+// ANCHOR: post2d
+static void neon_look(ponko::ctx& ctx, ponko::effect2d wave, float strength) {
+    auto shaken = ponko::screen_effect2d_of(wave);
+    ponko::set_param(shaken, 0, strength, 0, 0, 0);
+    ctx.set_post2d(ponko::post2d().bloom(0.6f).vignette(0.3f).effect(shaken));
+}
+// ANCHOR_END: post2d
+
 // ANCHOR: sprite_materials
 /// Burns a sprite away where its noise texture is below `material.params[0].x`.
 static const char* dissolve_shader = R"(
@@ -623,6 +631,7 @@ static void sprite_looks_run() {
     ponko::game("sprite material guide", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         std::uint8_t white[4] = {255, 255, 255, 255};
         const auto pixel = ctx.create_texture(1, 1, white, sizeof white);
+        neon_look(ctx, ctx.create_effect2d("wave.wgsl", "fn effect(p: Pixel) -> vec4<f32> { return screen_color(p.uv + material.params[0].xy); }"), 0.01f);
         const auto dissolve = sprite_looks(ctx, pixel, pixel);
         burn(ctx, dissolve, 0.5f);
         const auto desc = ctx.sprite_material_desc_of(dissolve);
@@ -713,6 +722,28 @@ static void paint(ponko::ctx& ctx, ponko::entity map) {
     return hero;
 }
 // ANCHOR_END: aseprite_import
+
+// ANCHOR: sprite_slices
+[[maybe_unused]] static void spawn_platform(ponko::ctx& ctx, ponko::texture platform) {
+    // 480 by 32 pixels, with corners of 8 pixels; the rest repeats.
+    ctx.world().spawn(ponko::transform_at({0, 300}), ponko::sprite_of(platform),
+                      ponko::slice_of({480, 32}, 8, true));
+    // The slice "Stone" of an Aseprite file, with the border drawn there.
+    auto [stone, slice] = ponko::aseprite_slice(ctx, "platforms.json", "Stone");
+    slice.size = {240, 32};
+    ctx.world().spawn(ponko::transform_at({0, 400}), stone, slice);
+}
+// ANCHOR_END: sprite_slices
+
+// ANCHOR: sprite_layers
+[[maybe_unused]] static void spawn_scenery(ponko::ctx& ctx, ponko::texture cloud, ponko::sprite_sheet tiles) {
+    // Follows a third of the camera's movement: far away.
+    ctx.world().spawn(ponko::transform_at({80, 40}), ponko::sprite_of(cloud), ponko::parallax_of({0.3f, 1.0f}));
+    // Three frames of a tileset, in step with every other torch.
+    auto torch = ctx.world().spawn(ponko::transform_at({40, 40}), ponko::sprite_of(tiles.texture));
+    ponko::animate_tile(ctx, torch, tiles, {{8, 0.1f}, {9, 0.1f}, {10, 0.2f}});
+}
+// ANCHOR_END: sprite_layers
 
 // ANCHOR: ldtk_world_import
 [[maybe_unused]] static ponko::entity spawn_cavern(ponko::ctx& ctx) {
@@ -1155,7 +1186,7 @@ static bool physics3d_snippets() {
         // ANCHOR_END: physics3d_setup
         .sim_system([&](ponko::ctx& ctx) {
             if (ctx.sim_tick() == 1) {
-                saw_ground = look(ctx, {0, 10, 0}, {0, -1, 0}).has_value();
+                saw_ground = ::look(ctx, {0, 10, 0}, {0, -1, 0}).has_value();
                 // Dropped from 10 m up, a crate lands on the ground (at most
                 // 3.2 m high here), and the ground is within 5 m of it.
                 const auto stop = crate_stop(ctx, {0, 10, 0}, {0, -1, 0}, ponko::quat_identity());
@@ -1450,6 +1481,12 @@ static void think(ponko::ctx& ctx) {
 }
 // ANCHOR_END: turns
 
+// ANCHOR: real_time
+static void wave_in_the_menu(ponko::ctx& ctx, ponko::entity crab) {
+    ctx.world().set_real_time(crab); // its animation goes on while the game is paused
+}
+// ANCHOR_END: real_time
+
 // ANCHOR: smooth_motion
 struct Lift { float speed; };
 
@@ -1465,6 +1502,8 @@ static void smooth_motion_runs() {
         ponko::entity lift = 0;
         ctx.world().each([&](ponko::entity e, Lift&) { lift = e; });
         if (!ctx.world().smooth_motion(lift)) std::abort();
+        wave_in_the_menu(ctx, lift);
+        if (!ctx.world().real_time(lift)) std::abort();
     });
 }
 
@@ -4438,6 +4477,17 @@ static void panel_guide(ponko::ctx& ctx) {
     ctx.clear_ui_pointer_ray();
 }
 
+static void pin_snippet() {
+    ponko::game("Pins", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        auto player = ctx.world().spawn(ponko::transform3d_at({0, 0, 0}));
+        // ANCHOR: pin_to
+        auto ui = ctx.ui_retained();
+        auto name = ui.add_label(ui.world_layer(), "Mia");
+        ui.pin_to(name, player, ponko::vec3{0, 2.1f, 0});
+        // ANCHOR_END: pin_to
+    });
+}
+
 // ANCHOR: text3d
 static void world_text_snippet() {
     ponko::game("World text", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
@@ -6270,6 +6320,7 @@ int main() {
         draw_crab(ctx);
         if (ctx.asset_state(ponko::residency_kind::texture, "crab.png") != ponko::asset_state::resident) std::abort();
     });
+    pin_snippet();
     world_text_snippet();
     localized_text_snippet();
     action_map_snippet();

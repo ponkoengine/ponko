@@ -141,7 +141,7 @@ impl Renderer {
     pub fn update_texture(&mut self, _id: u32, _width: u32, _height: u32, _rgba: &[u8]) {
         match *self {}
     }
-    pub fn set_filter(&mut self, _id: u32, _nearest: bool) {
+    pub fn set_sampling(&mut self, _id: u32, _nearest: bool, _repeat: bool) {
         match *self {}
     }
     pub fn update_texture_region(&mut self, _id: u32, _at: [u32; 2], _size: [u32; 2], _rgba: &[u8]) {
@@ -161,6 +161,14 @@ impl Renderer {
     ) -> Result<(), Box<crate::render::ShaderDiagnostic>> {
         match *self {}
     }
+    pub fn set_effect2d(&mut self, _id: u32, _name: &str, _composed: &str) -> Result<(), Box<super::ShaderDiagnostic>> {
+        match *self {}
+    }
+
+    pub fn free_effect2d(&mut self, _id: u32) {
+        match *self {}
+    }
+
     pub fn free_sprite_shader(&mut self, _id: u32) {
         match *self {}
     }
@@ -451,6 +459,7 @@ impl Renderer {
         _capture: bool,
         _lights: &crate::light2d::Lighting2D,
         _cameras2d: &[crate::camera::views::Camera2DFrame],
+        _post2d: (&crate::post2d::Post2D, f32),
     ) -> FrameStatus {
         match *self {}
     }

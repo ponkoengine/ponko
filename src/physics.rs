@@ -1788,6 +1788,7 @@ mod tests {
                 seconds: 0.01,
                 fixed_steps: 0,
                 alpha,
+                game: 0.01,
             });
             Drawn2D::undraw(&mut ctx.world);
             interpolate_physics(ctx);

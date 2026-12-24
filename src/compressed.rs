@@ -148,6 +148,17 @@ impl CompressedImage {
         self.levels.iter().map(|l| l.len() as u64).sum()
     }
 
+    /// The first level with no side above `limit` that a GPU texture can
+    /// start at, or the smallest there is; `None` for the whole image.
+    pub(crate) fn first_within(&self, limit: Option<u32>) -> Option<usize> {
+        let halvings = crate::import::halvings(self.width, self.height, limit) as usize;
+        let last = halvings.min(self.levels.len().saturating_sub(1));
+        (1..=last).rev().find(|&level| {
+            let (w, h) = self.level_size(level);
+            block_aligned(w, h)
+        })
+    }
+
     /// The same texture from mip level `first` down: a smaller resolution
     /// for streaming, with its own mipmaps.
     pub(crate) fn starting_at_level(&self, first: usize) -> CompressedImage {

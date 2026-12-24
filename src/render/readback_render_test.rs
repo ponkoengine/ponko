@@ -36,6 +36,7 @@ fn wait(ctx: &mut Ctx, read: Readback) -> (Result<Vec<Vec4>, ErrorKind>, u32) {
             seconds: 1.0 / 60.0,
             fixed_steps: 0,
             alpha: 0.0,
+            game: 1.0 / 60.0,
         });
         if let Some(answer) = ctx.gfx.readback(read) {
             return (answer.map(<[Vec4]>::to_vec).map_err(|e| e.kind()), frames);
@@ -86,6 +87,7 @@ fn a_buffer_reads_back_what_its_compute_pass_wrote() {
         seconds: 1.0 / 60.0,
         fixed_steps: 0,
         alpha: 0.0,
+        game: 1.0 / 60.0,
     });
     let used = ctx.gfx.readback(read).expect("answered").unwrap_err();
     assert_eq!(used.kind(), ErrorKind::BadHandle);

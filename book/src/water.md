@@ -282,8 +282,8 @@ frame: pass it to ask about what the player sees. Every kind of wave is
 drawn on the simulation's clock, `ctx.time.sim_time()` plus `fixed_alpha()`
 of a fixed step, which buoyancy uses too. So boats keep riding the waves on
 screen after a pause, a change of speed, a slow frame that dropped steps
-or a loaded save, and a paused game's sea stands still. (Its small detail,
-the foam and the underwater caustics move on the frame's clock.) A GPU
+or a loaded save, and a paused game's sea stands still, with its small detail,
+its foam and the caustics under water. A GPU
 test reads the drawn surface back and compares
 it with `height_at`: they agree to within 1 cm (5.8 mm worst over the
 probes on the test machine).
@@ -369,8 +369,7 @@ Where it is worked out:
   gets it in full precision, taken within `SPECTRUM_PERIOD`). Until the
   game first pauses or changes speed this is the frame's clock to a
   microsecond, so nothing looks different. A paused game's sea stands
-  still (the surface's small detail and the underwater caustics stay on
-  the frame's clock and keep moving), and it works out and uploads
+  still, and it works out and uploads
   nothing while paused; at another simulation speed the waves run at that
   speed. After a pause the drawn waves are the ones floating bodies ride,
   where the frame's clock would leave them off by as much as the waves
@@ -378,7 +377,8 @@ Where it is worked out:
   speed: the field drawn is the CPU's at the drawn time to 6 mm with the
   GPU's FFT and 0.5 mm uploaded on WebGL2, and 0.6 to 1.7 m off the
   frame clock's waves; `a_paused_or_sped_up_sea_is_drawn_on_the_simulations_clock`).
-  `frame.time.x` in a shader is still the frame's clock: a game shader
+  `frame.time.x` in a shader pauses with them, but isn't the simulation's
+  time to the tick after a loaded save or a slow frame: a game shader
   that draws something in step with the waves should take the drawn time
   in a material value instead. Waves from the wave table are worked out in
   their shader, which gets the drawn time the same way: a write of a few

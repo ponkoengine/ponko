@@ -259,6 +259,7 @@ impl Ui {
             self.styles.changes,
             self.pickers.changes,
             self.rich_assets.changes,
+            self.pins.changes,
         ];
         Stamp {
             changes: changes.iter().sum(),
@@ -269,13 +270,13 @@ impl Ui {
     }
 
     /// Whether the last layout changed nothing and nothing changed since.
-    fn laid_out(&self) -> bool {
+    fn is_laid_out(&self) -> bool {
         self.still.layout.is_some_and(|last| last == self.stamp())
     }
 
     /// Runs `layout` unless it would change nothing.
     pub(super) fn lay_out_changes(&mut self, layout: impl FnOnce(&mut Self)) {
-        let still = self.laid_out();
+        let still = self.is_laid_out();
         if still && !CHECKED {
             return;
         }
@@ -313,7 +314,7 @@ impl Ui {
         let pointer = [input.pointer.x.to_bits(), input.pointer.y.to_bits()];
         let idle = input.is_idle() && self.access_actions.is_empty();
         let before = self.stamp();
-        let still = idle && self.still.frame == Some((before, pointer)) && self.laid_out();
+        let still = idle && self.still.frame == Some((before, pointer)) && self.is_laid_out();
         if still && !CHECKED {
             self.rest_frame(input.dt);
             return;

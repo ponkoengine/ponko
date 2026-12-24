@@ -1472,6 +1472,17 @@ impl Ui {
     /// `rect` (window units).
     pub(super) fn node_xf(&self, id: UiId, parent: Xf, rect: Rect) -> Xf {
         let Some(n) = self.node(id) else { return parent };
+        let parent = match self.world_look(id, rect) {
+            Some((scale, pivot, opacity)) => {
+                let look = Look {
+                    opacity,
+                    scale,
+                    ..Look::REST
+                };
+                parent.then(&look, 1.0, pivot, self.scale)
+            }
+            None => parent,
+        };
         let look = n.motion.look;
         let state_scale = if self.theme.press_scale == 1.0 && !self.styles.scales {
             1.0

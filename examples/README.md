@@ -21,6 +21,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [window](window.rs) | The smallest game: a window, the game loop and input | – |
 | [move_sprite](move_sprite/) | One sprite sliding left and right, ported from Bevy's `move_sprite` ([Coming from Bevy](../book/src/from-bevy.md)) | – |
 | [sprites](sprites.rs) | Sprites: position, rotation, scale, tint, draw order and pivot | – |
+| [looks2d](looks2d.rs) | Full-screen looks in 2D: bloom, vignette, colors, an old television, an effect of its own | – |
 | [sprite_effects](sprite_effects.rs) | Blend modes and sprite shaders: a glow, an outline and a dissolve | – |
 | [particles2d](particles2d.rs) | 2D particles: a campfire, sparks, a trail behind the mouse | – |
 | [lights2d](lights2d.rs) | 2D lights with shadows and normal-mapped sprites in a dungeon | – |

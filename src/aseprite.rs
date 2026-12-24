@@ -14,7 +14,7 @@ use crate::error::OrPanic as _;
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock, RwLockReadGuard};
 
-use glam::IVec2;
+use glam::{IVec2, Vec2};
 
 use crate::assets::{Image, Origin};
 use crate::camera::Rect;
@@ -23,6 +23,7 @@ use crate::error::{Error, ErrorKind};
 use crate::gfx::Graphics;
 use crate::hot_reload::Asset;
 use crate::sheet::{Clip, SpriteSheet};
+use crate::sprite_slice::SpriteSlice;
 use crate::texture::Texture;
 
 mod export;
@@ -122,6 +123,46 @@ impl Aseprite {
         keys.get(i.checked_sub(1)?).copied()
     }
 
+    /// What the slice `name` holds at `frame`, as a sprite of any size: with
+    /// "9-slices" on in Aseprite's slice properties its corners keep their
+    /// size, and its pivot is the sprite's. Give it a size with
+    /// [`with_size`](crate::sprite_slice::SpriteSlice::with_size); it starts
+    /// as big as it was drawn. `layer` as in [`sprite`](Self::sprite); `None`
+    /// for an unknown slice, frame or layer.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn setup(ctx: &mut Ctx) -> Option<()> {
+    /// let tiles = ctx.gfx.load_aseprite("platforms.json", false);
+    /// let (sprite, slice) = tiles.nine_slice("Stone", 0, None)?;
+    /// ctx.world.spawn((
+    ///     d2::Transform::at(vec2(0.0, 300.0)),
+    ///     sprite,
+    ///     slice.with_size(vec2(480.0, 32.0)).repeat(),
+    /// ));
+    /// # Some(()) }
+    /// ```
+    #[must_use]
+    pub fn nine_slice(&self, name: &str, frame: u32, layer: Option<&str>) -> Option<(Sprite, SpriteSlice)> {
+        let key = self.slice(name, frame)?;
+        let mut sprite = self.sprite(frame, layer)?;
+        let size = key.bounds.size();
+        let canvas = sprite.region.map_or(Vec2::ZERO, |r| r.min);
+        sprite.region = Some(Rect {
+            min: canvas + key.bounds.min,
+            max: canvas + key.bounds.max,
+        });
+        if let Some(pivot) = key.pivot {
+            sprite.pivot = pivot.as_vec2() / size.max(Vec2::ONE);
+        }
+        let mut slice = SpriteSlice::new(size);
+        if let Some(center) = key.center {
+            let after = size - center.max;
+            slice = slice.borders(center.min.x, center.min.y, after.x, after.y);
+        }
+        Some((sprite, slice))
+    }
+
     /// The file it was loaded from.
     pub(crate) fn path(&self) -> String {
         self.atlas().path.clone()
@@ -197,6 +238,7 @@ impl Graphics {
         } else {
             self.renderer().max_texture_size()
         };
+        let settings = self.image_settings(path)?;
         let (export, image, origins) = self.read_aseprite_data(path, split_layers, max)?;
         let packed = export
             .pack(&image, split_layers, max)
@@ -211,6 +253,7 @@ impl Graphics {
             }
             None => self.create_texture(w, h, &packed.rgba),
         };
+        self.dress_texture(texture, &settings);
         let kind = Asset::Aseprite(split_layers);
         self.watcher.forget_named(path, kind);
         for origin in origins {

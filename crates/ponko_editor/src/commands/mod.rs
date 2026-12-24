@@ -15,7 +15,7 @@ mod view;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 
 use crate::editor::Editor;
-use crate::keys;
+use crate::{keys, rearrange};
 
 /// The menus at the top of the window, in their order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -111,6 +111,19 @@ pub fn find(id: &str) -> Option<&'static Command> {
     all().find(|c| c.id == id)
 }
 
+/// The name of `command` with what it would do now: Undo Move Crab.
+pub fn says(editor: &Editor, command: &Command) -> String {
+    let redo = command.id == "edit.redo";
+    let what = match command.id {
+        "edit.undo" | "edit.redo" => rearrange::last_label(editor, redo).or_else(|| {
+            let doc = &editor.level()?.doc;
+            if redo { doc.redo_label() } else { doc.undo_label() }
+        }),
+        _ => None,
+    };
+    what.map_or_else(|| command.name.to_string(), |what| format!("{} {what}", command.name))
+}
+
 /// The commands of `menu` in their order.
 pub fn of_menu(menu: Menu) -> Vec<(i32, &'static Command)> {
     let mut list: Vec<_> = all()
@@ -136,7 +149,15 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
     // Then files are selected, duplicated and deleted, not entities.
     let files = editor.panel_has_keys();
     let mut pressed: Vec<&Command> = Vec::new();
+    let asks = |event: &egui::Event| {
+        use egui::Event;
+        let key = matches!(event, Event::Key { pressed: true, .. });
+        key || matches!(event, Event::Copy | Event::Cut | Event::Paste(_))
+    };
     ctx.input_mut(|input| {
+        if !input.events.iter().any(asks) {
+            return;
+        }
         // While the right button flies the camera, W, E and the like steer.
         // And a tool in the middle of something has the keys for itself.
         let flying = input.pointer.secondary_down() || editor.tool_busy;

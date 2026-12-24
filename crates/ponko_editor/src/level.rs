@@ -10,6 +10,7 @@ use serde_json::json;
 
 use crate::document::{Document, Id};
 use crate::folders::{FolderId, Item};
+use crate::ids::Ids;
 use crate::inside::Within;
 use crate::marks::Marks;
 use crate::placing;
@@ -25,7 +26,7 @@ use crate::view::{Camera, Kind};
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Selection {
     list: Vec<Id>,
-    set: HashSet<Id>,
+    set: Ids,
     /// The folder whose contents these are, picked by its row.
     folder: Option<FolderId>,
 }
@@ -115,8 +116,8 @@ pub struct Parts<'l> {
     pub doc: &'l mut Document,
     pub selection: &'l mut Selection,
     pub stage: Option<&'l mut Stage>,
-    pub hidden: &'l HashSet<Id>,
-    pub locked: &'l HashSet<Id>,
+    pub hidden: &'l Ids,
+    pub locked: &'l Ids,
     pub hover: &'l mut Option<Id>,
     pub caught: &'l mut Option<(Vec2, f64)>,
     pub copied: &'l mut Option<Vec<Id>>,
@@ -147,13 +148,16 @@ pub struct Level {
     pub selection: Selection,
     /// Entities that aren't shown, and those a click goes through. Neither
     /// is part of the level: see [`LevelView`].
-    pub hidden: HashSet<Id>,
-    pub locked: HashSet<Id>,
+    pub hidden: Ids,
+    pub locked: Ids,
     /// Rows of the hierarchy whose contents aren't listed.
     pub closed: HashSet<Item>,
     pub marks: Marks,
     /// What the pointer is over.
     pub hover: Option<Id>,
+    /// What the step under the pointer in the History changed, and the
+    /// frame that was in.
+    pub lit: (u64, Vec<Id>),
     /// What is under the pointer, back to front, listed in a menu.
     pub listed: Vec<Id>,
     /// Where the right button was clicked in the view: new things go there.
@@ -228,11 +232,12 @@ impl Level {
             path: path.to_path_buf(),
             doc,
             selection: Selection::default(),
-            hidden: HashSet::new(),
-            locked: HashSet::new(),
+            hidden: Ids::default(),
+            locked: Ids::default(),
             closed: HashSet::new(),
             marks: Marks::default(),
             hover: None,
+            lit: (0, Vec::new()),
             listed: Vec::new(),
             clicked: None,
             copied: None,
@@ -521,9 +526,9 @@ impl Level {
     /// Shows only `ids` with what is under them; everything, if that is so
     /// already.
     pub fn show_only(&mut self, ids: &[Id]) {
-        let shown: HashSet<Id> = self.with_descendants(ids).into_iter().collect();
+        let shown: Ids = self.with_descendants(ids).into_iter().collect();
         let others = self.doc.ids().iter().copied().filter(|id| !shown.contains(id));
-        let others: HashSet<Id> = others.collect();
+        let others: Ids = others.collect();
         if self.hidden == others {
             self.show_everything();
         } else {

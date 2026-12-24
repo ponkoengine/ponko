@@ -277,12 +277,20 @@ pub struct UiPaint {
     /// let _ = ponko::ui::UiPaint::default().texture;
     /// ```
     pub texture: Option<Texture>,
-    /// Source border size for nine-slice drawing; zero stretches the image.
+    /// Source border size for nine-slice drawing; zero stretches the image,
+    /// except for the `corners` that its [import settings](crate::import) say.
     /// ```
     /// use ponko::prelude::*;
     /// let _ = ponko::ui::UiPaint::default().slice;
     /// ```
     pub slice: f32,
+    /// The image, or with a [`slice`](Self::slice) what is between its
+    /// corners, repeats instead of being stretched.
+    /// ```
+    /// use ponko::prelude::*;
+    /// assert!(!ponko::ui::UiPaint::default().tiled);
+    /// ```
+    pub tiled: bool,
     /// How round its corners are, in logical units; `None` takes the
     /// theme's ([`UiTheme::radius`](super::UiTheme::radius); a label and a
     /// picture are square).
@@ -329,6 +337,7 @@ impl Default for UiPaint {
             align: crate::text::TextAlign::Start,
             texture: None,
             slice: 0.0,
+            tiled: false,
             radius: None,
             text_outline: crate::text::TextOutline::NONE,
             text_shadow: crate::text::TextShadow::NONE,
@@ -929,6 +938,8 @@ pub struct Ui {
     pub(super) screens: Marked<Vec<Screen>>,
     /// The screens that belong to one player.
     pub(super) screen_players: Vec<(UiId, usize)>,
+    /// What stays over something in the world.
+    pub(super) pins: Marked<super::pin::Pins>,
     /// The HUD roots ([`Ui::show_hud`]), drawn below every screen, bottom first.
     pub(super) huds: Marked<Vec<UiId>>,
     /// Short messages, over every screen ([`Ui::toast`]).
@@ -1069,6 +1080,7 @@ impl Default for Ui {
             free_ids: Vec::new(),
             screens: Default::default(),
             screen_players: Vec::new(),
+            pins: Default::default(),
             huds: Default::default(),
             toasts: Default::default(),
             visible: Vec::new(),
@@ -1242,6 +1254,7 @@ impl Ui {
     /// let child = ui.add_child(root, ponko::ui::UiWidget::Label, ponko::ui::UiLayout::auto());
     /// ```
     pub fn add_child(&mut self, parent: UiId, widget: UiWidget, layout: UiLayout) -> UiId {
+        let parent = self.made_parent(parent);
         let p = self
             .node(parent)
             .expect("UI parent is freed or absent; add a live parent in this UI first")
@@ -2718,6 +2731,14 @@ impl Ui {
             return;
         }
         let size = vec2(layout.size.width, layout.size.height) * scale;
+        let (pos, clip, shown) = match self.world_spot(id, size) {
+            super::pin::Spot::Flow => (pos, clip, shown),
+            super::pin::Spot::At(at, view) => (at, intersect(clip, view), (shown.0, intersect(shown.1, view))),
+            super::pin::Spot::Hidden => {
+                self.place_hidden(id, pos);
+                return;
+            }
+        };
         let rect = Rect {
             min: pos,
             max: pos + size,
@@ -2760,7 +2781,10 @@ impl Ui {
         };
         let count = self.node(id).unwrap().children.len();
         for i in 0..count {
-            let child = self.node(id).unwrap().children[i];
+            let child = match self.world_order(id) {
+                Some(order) => order[i],
+                None => self.node(id).unwrap().children[i],
+            };
             let mut from = pos - scroll;
             if let Some(n) = self.node(child).filter(|n| n.fit.is_some())
                 && let Ok(own) = self.tree.layout(n.layout)

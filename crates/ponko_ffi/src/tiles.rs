@@ -69,7 +69,7 @@ fn sheet_to_c(s: SpriteSheet) -> PonkoSpriteSheet {
     // SAFETY: same layout (checked above); every field is plain data.
     unsafe { std::mem::transmute(s) }
 }
-fn sheet_from_c(s: PonkoSpriteSheet) -> SpriteSheet {
+pub(crate) fn sheet_from_c(s: PonkoSpriteSheet) -> SpriteSheet {
     // SAFETY: as above. Made-up texture ids draw nothing; they are not UB.
     unsafe { std::mem::transmute(s) }
 }

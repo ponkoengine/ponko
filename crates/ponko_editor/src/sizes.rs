@@ -1,17 +1,17 @@
 //! How large things are in the world, in pixels or metres, and making them
 //! as large as somebody says.
 
-use std::collections::HashMap;
-
 use ponko::prelude::*;
 use ponko::{d2, d3};
+use serde_json::{Value, json};
 
 use crate::components;
 use crate::document::{Document, Id};
 use crate::entities;
 use crate::fields::number::short;
+use crate::ids::ById;
 use crate::level::Level;
-use crate::places::Spot;
+use crate::places::{self, Spot};
 use crate::schema::Catalog;
 use crate::stage::Stage;
 use crate::transform;
@@ -136,12 +136,12 @@ pub fn of_all(stage: &Stage, ids: &[Id]) -> Option<(Vec3, bool)> {
 #[derive(Default)]
 pub struct Began {
     of: u64,
-    sizes: HashMap<Id, Size>,
+    sizes: ById<Size>,
 }
 
 impl Began {
     /// The sizes of `ids` as they were when `change` began.
-    pub fn at(&mut self, change: u64, stage: &Stage, ids: &[Id]) -> &HashMap<Id, Size> {
+    pub fn at(&mut self, change: u64, stage: &Stage, ids: &[Id]) -> &ById<Size> {
         if self.of != change || self.sizes.is_empty() {
             self.of = change;
             self.sizes = ids.iter().filter_map(|&id| Some((id, Size::of(stage, id)?))).collect();
@@ -151,10 +151,15 @@ impl Began {
 }
 
 /// Scales every entity so that its sides are as long as `to` says; `None`
-/// leaves a side as it is, as does one that has no length.
+/// leaves a side as it is, as does one that has no length. A sprite of any
+/// size (`SpriteSlice`) gets longer and keeps its scale.
 pub fn resize(level: &mut Level, catalog: &Catalog, key: u64, label: String, to: &[(Id, Size, [Option<f32>; 3])]) {
     level.doc.edit_merged(label, key, |tx| {
         for (id, size, to) in to {
+            if let Some(slice) = longer(tx.doc(), *id, to) {
+                components::write(tx, *id, "SpriteSlice", slice, false);
+                continue;
+            }
             let Some(by) = factors(tx.doc(), *id, size, to) else {
                 continue;
             };
@@ -171,6 +176,20 @@ pub fn resize(level: &mut Level, catalog: &Catalog, key: u64, label: String, to:
             components::write(tx, *id, name, value, false);
         }
     });
+}
+
+/// The slice of `id`, if it has one, with sides as long in the world.
+fn longer(doc: &Document, id: Id, to: &[Option<f32>; 3]) -> Option<Value> {
+    let mut slice = doc.component(id, "SpriteSlice")?.clone();
+    let scale = transform::world_2d(doc, id)?.scale.abs().to_array();
+    let mut size = places::slice_size(&slice).to_array();
+    for i in 0..2 {
+        if let Some(to) = to[i].filter(|_| scale[i] > 1e-6) {
+            size[i] = neat(f64::from(to / scale[i]));
+        }
+    }
+    slice["size"] = json!(size);
+    Some(slice)
 }
 
 /// `v` with six digits, so that the scale reads 3.75 and not 3.7500002.
@@ -213,7 +232,6 @@ pub fn make_tall(level: &mut Level, catalog: &Catalog, ids: &[Id]) {
 mod tests {
     use super::*;
     use crate::document::Entity;
-    use serde_json::json;
 
     #[test]
     fn a_platform_gets_exactly_as_wide_as_was_typed() {
@@ -237,6 +255,14 @@ mod tests {
             factors(&doc, id, &flat, &[Some(1.0); 3]),
             Some([None; 3]),
             "nothing to scale"
+        );
+        // A slice gets longer, and its corners stay as large.
+        let slice =
+            json!({ "Transform2D": { "scale": [-2.0, 2.0] }, "SpriteSlice": { "size": [40.0, 16.0], "left": 5.0 } });
+        let id = doc.edit("Add", |tx| tx.spawn(Entity::new(slice)));
+        assert_eq!(
+            longer(&doc, id, &[Some(300.0), None, None]),
+            Some(json!({ "size": [150.0, 16.0], "left": 5.0 }))
         );
         assert_eq!(text(vec3(2.0, 0.3, 4.0), true), "2 × 0.3 × 4 m");
     }

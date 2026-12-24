@@ -275,6 +275,7 @@ pub(super) const NODE_KEYS: &[Key] = {
         "texture" File("image"), true, boxed, "The picture it shows, or that is its background.";
         "slice" Positive, false, boxed,
             "How many pixels of the picture's edge keep their size when it is stretched.";
+        "tiled" Flag, false, boxed, "The picture, or what is between its edges, repeats instead of being stretched.";
         "layout" Layout, false, placed, "Where it is and how large, and how its children are laid out.";
         "color" Color, true, |k| texts(k) || k == Kind::Image || k == Kind::Spinner,
             "The colour of its text or of what tints its picture.";
