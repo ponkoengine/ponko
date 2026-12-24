@@ -28,6 +28,7 @@ use crate::{ctx::Ctx, reflect::WorldReflect};
 mod debug;
 #[cfg(any(feature = "physics", feature = "physics3d"))]
 mod layers;
+mod messages;
 mod net;
 mod tree;
 mod view;
@@ -57,7 +58,7 @@ fn key_clash(console: &Console, console_key: Key) -> Option<String> {
 pub(crate) fn warn_key_clash(console: &Console, console_key: Key) {
     static TOLD: std::sync::Once = std::sync::Once::new();
     if let Some(message) = key_clash(console, console_key) {
-        TOLD.call_once(|| eprintln!("{message}"));
+        TOLD.call_once(|| ponko_base::messages::say_plain(ponko_base::messages::Level::Warn, None, &message));
     }
 }
 
@@ -186,6 +187,7 @@ impl Panels {
                         self.entity(ui, ctx, e);
                         ui.separator();
                     }
+                    messages::panel(ui);
                     CollapsingHeader::new("Hierarchy")
                         .default_open(ctx.world.len() <= tree::OPEN_UP_TO)
                         .show(ui, |ui| self.tree(ui, ctx));

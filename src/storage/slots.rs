@@ -398,7 +398,7 @@ impl Storage {
             let png = match png {
                 Ok(png) => png,
                 Err(e) => {
-                    eprintln!("ponko: the picture of a save: {e}");
+                    ponko_base::say!(Warn, "the picture of a save: {e}");
                     return;
                 }
             };

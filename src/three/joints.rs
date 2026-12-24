@@ -88,8 +88,9 @@ fn attach(world: &mut World, scratch: &mut Scratch) {
     if let Some(e) = looped
         && !std::mem::replace(warned_loop, true)
     {
-        eprintln!(
-            "ponko: entity {e:?} is attached to a joint of something that is attached to it in turn \
+        ponko_base::say!(
+            Warn,
+            "entity {e:?} is attached to a joint of something that is attached to it in turn \
              (AttachToJoint): what hangs in such a loop stays where it is"
         );
     }

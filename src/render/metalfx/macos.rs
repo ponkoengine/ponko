@@ -327,7 +327,10 @@ impl PlatformUpscale {
                 }
                 Err(reason) => {
                     if self.failed != Some(reason) {
-                        eprintln!("ponko: MetalFX upscaling is off, the frame is stretched instead: {reason}");
+                        ponko_base::say!(
+                            Warn,
+                            "MetalFX upscaling is off, the frame is stretched instead: {reason}"
+                        );
                         self.failed = Some(reason);
                     }
                     return false;
@@ -600,7 +603,7 @@ impl PlatformUpscale {
                 Ok(fx) => self.interpolator = Some(Interpolator { fx, key }),
                 Err(reason) => {
                     if self.failed != Some(reason) {
-                        eprintln!("ponko: frame generation is off: {reason}");
+                        ponko_base::say!(Warn, "frame generation is off: {reason}");
                         self.failed = Some(reason);
                     }
                     return None;
