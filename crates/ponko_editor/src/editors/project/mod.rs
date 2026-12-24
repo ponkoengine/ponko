@@ -106,6 +106,12 @@ const SECTIONS: [Section; 10] = [
                 "In a larger window",
                 "stretch aspect ratio keep expand scaling letterbox shape viewport",
             ),
+            row(
+                "window",
+                "bars",
+                "Bars around it",
+                "letterbox pillarbox black borders keep aspect ratio",
+            ),
             row("window", "resizable", "Can be resized", "resize edges fixed size"),
             row("window", "fullscreen", "Full screen", "fullscreen borderless mode"),
             row(
@@ -428,7 +434,7 @@ fn short(number: f64) -> String {
 
 /// A row with a name and something of its own beside it, lined up with the
 /// fields.
-pub(super) fn beside(ui: &mut Ui, label: &str, changed: bool, help: &str, add: impl FnOnce(&mut Ui)) {
+pub fn beside(ui: &mut Ui, label: &str, changed: bool, help: &str, add: impl FnOnce(&mut Ui)) {
     let t = theme(ui);
     let rect = ui.available_rect_before_wrap();
     let column = 14.0 + (rect.width() * 0.36).clamp(70.0, 170.0);
@@ -579,7 +585,7 @@ impl Page {
                     continue;
                 }
                 // Of use in 2D only.
-                let flat = matches!(row.key, "pixel_art" | "fit" | "z_layers");
+                let flat = matches!(row.key, "pixel_art" | "fit" | "bars" | "z_layers");
                 let unsaid = on.values.said(row.part, row.key).is_null();
                 if flat && on.values.is_solid() && unsaid && search.is_empty() {
                     if row.key == "z_layers" {
@@ -619,10 +625,18 @@ impl Page {
             }
             _ => {
                 let change = field(ui, row.part, row.key, row.label, on);
+                if row.key == "input" {
+                    ui.horizontal(|ui| {
+                        ui.add_space(14.0);
+                        if widgets::button(ui, icons::KEYBOARD, "Open the Controls").clicked() {
+                            super::controls::open(on.editor);
+                        }
+                    });
+                }
                 match row.key {
                     "icon" => icon_note(ui, on),
                     "id" => id_note(ui, on),
-                    "fit" => window::sketch(ui, on.values),
+                    "bars" => window::sketch(ui, on.values),
                     "input" if on.values.said["input"].is_null() => {
                         hint(
                             ui,
@@ -713,12 +727,21 @@ fn has(search: &[String], text: &str) -> bool {
 fn field(ui: &mut Ui, part: &str, key: &str, label: &str, on: &mut On) -> Option<Change> {
     let base = on.values.base(part, key);
     let schema = schema_of(on.schema, part, key);
-    let schema = if base.is_null() {
+    let is_color = (part, key) == ("window", "bars");
+    let schema = if is_color {
+        // As text, `#rrggbb`: so people write it in this file.
+        let text = json!({ "type": "string", "format": "color" });
+        json!({ "description": schema["description"], "anyOf": [text, { "type": "null" }] })
+    } else if base.is_null() {
         schema.clone()
     } else {
         schema::always(schema)
     };
     let mut value = on.values.get(part, key, &schema);
+    let said = on.values.said(part, key);
+    if is_color && said.is_object() {
+        value = fields::color::hex(fields::color::read(said)).into();
+    }
     let way = way(part, key);
     if !one(ui, &way, label, &schema, base, &mut value, on) {
         return None;
@@ -726,6 +749,10 @@ fn field(ui: &mut Ui, part: &str, key: &str, label: &str, on: &mut On) -> Option
     // A picture of nothing would only be an error to start from.
     if (part, key) == ("window", "pixel_art") && value == json!([0, 0]) {
         value = json!([320, 180]);
+    }
+    // Bars are black, until somebody says otherwise.
+    if is_color && said.is_null() && value.is_string() {
+        value = "#000000".into();
     }
     Some(Change {
         label: format!("Change {label}"),
@@ -1023,7 +1050,17 @@ fn set_version(editor: &mut Editor, version: &str) {
 
 /// Opens the page, with a file for it if the project has none.
 pub fn open(editor: &mut Editor) {
-    let Some(project) = &mut editor.project else { return };
+    if make(editor) {
+        editor.find_setting = true;
+        editor.request(Request::Open(PROJECT.into()));
+    }
+}
+
+/// Writes a project file if there is none; whether there is one now.
+pub fn make(editor: &mut Editor) -> bool {
+    let Some(project) = &mut editor.project else {
+        return false;
+    };
     let file = project.file(PROJECT);
     if !file.exists() {
         let mut keys = Map::new();
@@ -1033,13 +1070,12 @@ pub fn open(editor: &mut Editor) {
         }
         if let Err(error) = settings::write_file(&file, &ponko::project::file_text(&keys)) {
             editor.toast(Weight::Error, format!("assets/{PROJECT} can't be written: {error}"));
-            return;
+            return false;
         }
         project.rescan();
         editor.toast(Weight::Info, format!("Made assets/{PROJECT} for the settings"));
     }
-    editor.find_setting = true;
-    editor.request(Request::Open(PROJECT.into()));
+    true
 }
 
 impl AssetEditor for Page {

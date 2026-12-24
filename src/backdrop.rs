@@ -34,7 +34,7 @@ use crate::texture::Resized;
 /// # }
 /// ```
 ///
-/// In a [`pixel_art`](crate::Game::pixel_art) game it is drawn from whole
+/// In a [`pixel_art`](crate::game::Game::pixel_art) game it is drawn from whole
 /// pixels of the display, so its art stays even and its repeats join without
 /// a seam. The sprite's `z`, tint and region, the entity's scale, blend modes
 /// and materials work as for any sprite.

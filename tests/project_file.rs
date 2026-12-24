@@ -112,7 +112,9 @@ fn the_first_level_is_loaded_after_the_setups() {
         .run_headless_with(0, |ctx| assert_eq!(shells(ctx), [2]));
 
     let lost = files(start(), &levels)
-        .setup(|ctx| drop(ctx.world.spawn((Shell(5),))))
+        .setup(|ctx| {
+            ctx.world.spawn((Shell(5),));
+        })
         .try_run_headless(1)
         .err()
         .unwrap();
@@ -211,6 +213,52 @@ fn the_file_on_the_disk_counts_and_its_changes_do_while_it_runs() {
     let seen = seen.borrow();
     assert_eq!(seen[0], ("On the disk".to_string(), 100.0, false));
     assert_eq!(seen[4], ("Changed".to_string(), -50.0, true));
+}
+
+#[test]
+fn a_change_of_the_keys_counts_at_once_and_leaves_what_the_code_and_the_player_bound() {
+    use ponko::actions::{Action, ActionMap};
+    use ponko::input::Key;
+
+    let file = std::env::temp_dir().join(format!("ponko-actions-test-{}.json", std::process::id()));
+    let map = |jump: Key, more: &str| {
+        let mut map = ActionMap::default();
+        map.button("jump", jump);
+        map.button("duck", Key::C);
+        map.button(more, Key::M);
+        map.to_json().unwrap()
+    };
+    std::fs::write(&file, map(Key::Space, "map")).unwrap();
+    let name = file.to_str().unwrap().to_string();
+    let edited = file.clone();
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = seen.clone();
+    Game::new("Keys", 1, 1)
+        .hot_reload(true)
+        .headless_frames(true)
+        .headless_frame_duration(common::reload::FRAME)
+        .setup(move |ctx: &mut Ctx| {
+            ctx.load_actions(&name).unwrap();
+            ctx.input.set_action("cheat", Action::button(Key::P));
+        })
+        .system(move |ctx: &mut Ctx| {
+            if ctx.time.sim_tick() == 2 {
+                ctx.settings.rebind("duck", Key::V).unwrap();
+                ctx.input.set_action("boost", Action::button(Key::B));
+                common::reload::rewrite(&edited, &map(Key::J, "zoom"));
+            }
+            log.borrow_mut().push(ctx.input.actions().clone());
+        })
+        .run_headless(6);
+    let _ = std::fs::remove_file(&file);
+    let seen = seen.borrow();
+    let last = seen.last().unwrap();
+    assert_eq!(seen[0].get("jump"), Some(&Action::button(Key::Space)));
+    assert_eq!(last.get("jump"), Some(&Action::button(Key::J)));
+    assert_eq!(last.get("duck"), Some(&Action::button(Key::V)), "the player's");
+    assert_eq!(last.get("cheat"), Some(&Action::button(Key::P)), "the code's");
+    assert_eq!(last.get("boost"), Some(&Action::button(Key::B)), "and a later one");
+    assert!(last.get("map").is_none() && last.get("zoom").is_some());
 }
 
 /// How hard the game is.

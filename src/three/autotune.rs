@@ -433,6 +433,7 @@ impl SceneSettings {
     }
 }
 
+/// # Automatic quality
 impl crate::ctx::Ctx {
     /// Automatic quality's policy, its current choices and its last
     /// decisions, or `None` while it is off (see

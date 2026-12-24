@@ -87,6 +87,7 @@ pub const FLAG_BANNER: &str = "\u{e622}";
 pub const FLIP_HORIZONTAL: &str = "\u{ed6a}";
 pub const FLIP_VERTICAL: &str = "\u{ed6c}";
 pub const FLOPPY_DISK: &str = "\u{e248}";
+pub const FLOWER: &str = "\u{e75e}";
 pub const FOLDER: &str = "\u{e24a}";
 pub const FOLDER_OPEN: &str = "\u{e256}";
 pub const FOLDER_PLUS: &str = "\u{e258}";

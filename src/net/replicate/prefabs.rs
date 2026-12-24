@@ -137,6 +137,7 @@ impl Replication {
     }
 }
 
+/// # Playing over the network
 impl Ctx {
     /// Server: spawns a declared [`prefab`](Replication::prefab) for every
     /// player, those who join later included, and returns its root here. A

@@ -11,7 +11,7 @@
 //!   "physics": { "gravity": [0, 980], "layers": ["player", "enemy", "wall"] } }
 //! ```
 //!
-//! A game starts from it with [`Game::from_project`](crate::Game::from_project)
+//! A game starts from it with [`Game::from_project`](crate::game::Game::from_project)
 //! and [`project!`](crate::project!); what code sets after that counts.
 //!
 //! **Maturity: tested**, from the guide chapter `project.md`. Game: Coin Dash and Ember Hop take
@@ -241,7 +241,7 @@ pub struct ProjectFile {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub z_layers: Option<std::collections::BTreeMap<String, f32>>,
     /// The game's own settings, which its code asks for with
-    /// [`Game::project_settings`](crate::Game::project_settings).
+    /// [`Game::project_settings`](crate::game::Game::project_settings).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub game: Option<Map<String, Value>>,
     /// What `ponko package` puts in the download.
@@ -583,12 +583,12 @@ pub struct RunningProject {
     /// they weren't there.
     pub problems: Vec<String>,
     /// Settings that code gave another value after
-    /// [`Game::from_project`](crate::Game::from_project), such as
+    /// [`Game::from_project`](crate::game::Game::from_project), such as
     /// `("physics.gravity", [0.0, 100.0])`.
     pub set_in_code: Vec<(String, Value)>,
 }
 
-/// A game's project file, for [`Game::from_project`](crate::Game::from_project):
+/// A game's project file, for [`Game::from_project`](crate::game::Game::from_project):
 /// made by [`project!`](crate::project!), or read when the game starts with
 /// [`Project::read`].
 #[derive(Debug, Clone)]
@@ -693,7 +693,7 @@ fn on_disk(_: &str) -> Option<String> {
 }
 
 /// The game's project file, `assets/project.json`, for
-/// [`Game::from_project`](crate::Game::from_project). Another one goes by its
+/// [`Game::from_project`](crate::game::Game::from_project). Another one goes by its
 /// path from `Cargo.toml`: `project!("assets/demo/project.json")`.
 ///
 /// The program has the file inside, for the web and in case it is lost. One

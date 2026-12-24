@@ -26,6 +26,8 @@ pub enum AssetKind {
     Look,
     /// The project file: the settings of the whole game.
     Project,
+    /// The actions of the game and their keys.
+    Controls,
     Terrain,
     Tilemap,
     /// A menu or a HUD.
@@ -43,12 +45,13 @@ pub enum AssetKind {
 }
 
 impl AssetKind {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Level,
         Self::Prefab,
         Self::Material,
         Self::Look,
         Self::Project,
+        Self::Controls,
         Self::Terrain,
         Self::Tilemap,
         Self::Menu,
@@ -70,6 +73,7 @@ impl AssetKind {
             Self::Material => icons::PALETTE,
             Self::Look => icons::SUN,
             Self::Project => icons::GEAR,
+            Self::Controls => icons::KEYBOARD,
             Self::Terrain => icons::MOUNTAINS,
             Self::Tilemap => icons::GRID_NINE,
             Self::Menu => icons::LAYOUT,
@@ -92,6 +96,7 @@ impl AssetKind {
             Self::Material => "Material",
             Self::Look => "Look",
             Self::Project => "Project Settings",
+            Self::Controls => "Controls",
             Self::Terrain => "Terrain",
             Self::Tilemap => "Tilemap",
             Self::Menu => "Menu",
@@ -116,6 +121,7 @@ impl AssetKind {
             "ponko-look" => Self::Look,
             "ponko-project" => Self::Project,
             "ponko-terrain" => Self::Terrain,
+            ACTIONS => Self::Controls,
             "ponko-ui" => Self::Menu,
             "ponko-ui-theme" => Self::Theme,
             _ => return None,
@@ -428,14 +434,18 @@ pub fn read_ground(file: &Path) -> Option<ponko::terrain::Heightfield> {
     Some(ponko::terrain::Heightfield::new(&heights.collect::<Vec<_>>(), size))
 }
 
+/// What a file of actions counts as: it has no format, but `bindings`.
+const ACTIONS: &str = "bindings";
+
 /// The text called `format` at the top of a JSON file, wherever it stands
-/// there. Reads no further than that, and keeps nothing else of the file.
+/// there, or [`ACTIONS`]. Reads no further than that, and keeps nothing else of the file.
 fn format_of(file: impl std::io::BufRead) -> Option<String> {
     let mut depth = 0;
     // The text being read, and whether a backslash was before this byte.
     let mut text: Option<(Vec<u8>, bool)> = None;
     let mut last = Vec::new();
     let mut is_format = false;
+    let mut binds = false;
     for byte in file.bytes() {
         let byte = byte.ok()?;
         if let Some((read, escaped)) = &mut text {
@@ -461,12 +471,15 @@ fn format_of(file: impl std::io::BufRead) -> Option<String> {
             b'"' => text = Some((Vec::new(), false)),
             b'{' | b'[' => depth += 1,
             b'}' | b']' => depth -= 1,
-            b':' if depth == 1 => is_format = last == b"format",
+            b':' if depth == 1 => {
+                is_format = last == b"format";
+                binds |= last == ACTIONS.as_bytes();
+            }
             b',' if depth == 1 => is_format = false,
             _ => {}
         }
     }
-    None
+    binds.then(|| ACTIONS.to_string())
 }
 
 /// Looks at the project in `root` about every second and sends what is
@@ -672,6 +685,11 @@ mod tests {
         assert_eq!(format(first).as_deref(), Some("ponko-prefab"));
         assert_eq!(format(r#"{ "name": "format", "a": "ponko-world" }"#.into()), None);
         assert_eq!(format(r#"{ "in": { "format": "ponko-world" } }"#.into()), None);
+        let actions = format(r#"{ "groups": [], "bindings": { "jump": 1 } }"#.into());
+        assert_eq!(
+            actions.as_deref().and_then(AssetKind::of_format),
+            Some(AssetKind::Controls)
+        );
     }
 
     #[test]

@@ -468,7 +468,7 @@ impl Ui {
     }
 
     /// Makes the nodes of a file without showing them, for you to push, show
-    /// as a HUD or give to [`Game::state_screen`](crate::Game::state_screen).
+    /// as a HUD or give to [`Game::state_screen`](crate::game::Game::state_screen).
     /// They stay when the screen is closed, until you [`remove`](Self::remove)
     /// them.
     /// ```no_run
@@ -571,7 +571,7 @@ impl Ui {
     /// The screen, HUD or part of one made from file `path`, if there is one;
     /// of several the one opened last. For the systems that drive a screen
     /// that others open, such as
-    /// [`Game::state_screen_file`](crate::Game::state_screen_file).
+    /// [`Game::state_screen_file`](crate::game::Game::state_screen_file).
     ///
     /// A screen that was just closed is still given for half a second, so that
     /// its last [action](Self::action) can be asked for;

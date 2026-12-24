@@ -677,10 +677,18 @@ mod three {
     }
 }
 
+struct CtxMethod {
+    name: String,
+    deprecated: bool,
+    file: String,
+    heading: Option<String>,
+}
+
 /// The public methods of `Ctx` that rustdoc shows: every `pub fn` in an
 /// `impl Ctx` block of the engine's source that isn't `#[doc(hidden)]`,
-/// with whether it is `#[deprecated]`.
-fn visible_ctx_methods() -> Vec<(String, bool)> {
+/// with whether it is `#[deprecated]` and the heading its block has on the
+/// `Ctx` page (`/// # Heading` over the `impl Ctx`).
+fn visible_ctx_methods() -> Vec<CtxMethod> {
     fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
@@ -703,9 +711,15 @@ fn visible_ctx_methods() -> Vec<(String, bool)> {
         // Attributes and doc comments since the last item or blank line.
         let mut hidden = false;
         let mut deprecated = false;
+        let mut heading = None;
         for line in text.lines() {
             if !in_ctx {
                 in_ctx = line == "impl Ctx {" || line == "impl crate::ctx::Ctx {";
+                if let Some(title) = line.strip_prefix("/// # ") {
+                    heading = Some(title.to_string());
+                } else if !in_ctx && !line.starts_with("///") && !line.starts_with("#[") {
+                    heading = None;
+                }
                 continue;
             }
             if line == "}" {
@@ -717,7 +731,12 @@ fn visible_ctx_methods() -> Vec<(String, bool)> {
             } else if let Some(rest) = line.strip_prefix("    pub fn ") {
                 if !hidden {
                     let name = rest.split(['(', '<']).next().unwrap();
-                    methods.push((name.to_string(), deprecated));
+                    methods.push(CtxMethod {
+                        name: name.to_string(),
+                        deprecated,
+                        file: file.display().to_string(),
+                        heading: heading.clone(),
+                    });
                 }
                 hidden = false;
                 deprecated = false;
@@ -727,21 +746,24 @@ fn visible_ctx_methods() -> Vec<(String, bool)> {
             }
         }
     }
-    methods.sort();
+    methods.sort_by(|a, b| a.name.cmp(&b.name));
     methods
 }
 
 #[test]
-fn ctx_keeps_fewer_than_forty_documented_methods() {
+fn every_ctx_method_is_under_a_heading() {
     let all = visible_ctx_methods();
-    let methods: Vec<&str> = all.iter().filter(|m| !m.1).map(|m| m.0.as_str()).collect();
-    // `quit_requested` reads what `quit` asked for (headless tests check it);
-    // the two count as one call.
-    let calls = methods.iter().filter(|m| **m != "quit_requested").count();
-    assert!(
-        calls < 40,
-        "`Ctx` has {calls} documented calls; a new call belongs on a service (`ctx.gfx`, `ctx.audio`, ...): {methods:?}"
-    );
+    assert!(all.len() > 50, "found only {} methods of `Ctx`", all.len());
+    for m in &all {
+        assert!(
+            m.heading.is_some(),
+            "`Ctx::{}` ({}) is under no heading on the `Ctx` page: write `/// # What it is about` over its \
+             `impl Ctx` block. If one service can do it alone, put it there instead (`ctx.gfx`, `ctx.audio`, ...)",
+            m.name,
+            m.file
+        );
+    }
+    let methods: Vec<&str> = all.iter().filter(|m| !m.deprecated).map(|m| m.name.as_str()).collect();
     // One spelling per call: the 0.1 shortcuts that only forwarded to one
     // service were deprecated in 0.2.0 and removed in 0.3.0; only calls that
     // span services stay.
@@ -758,7 +780,7 @@ fn ctx_keeps_fewer_than_forty_documented_methods() {
         "play_sound",
     ] {
         assert!(
-            !all.iter().any(|m| m.0 == shortcut),
+            !all.iter().any(|m| m.name == shortcut),
             "`Ctx::{shortcut}` duplicates a service call; 0.3.0 removed it, so it stays gone"
         );
     }

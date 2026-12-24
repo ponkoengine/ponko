@@ -2,9 +2,11 @@
 //! what the two share. The maps themselves are in [`crate::maps`].
 
 mod areas;
+mod decor;
 mod panel;
 mod sheet;
 pub mod start;
+mod terrain;
 mod tile;
 mod tool;
 
@@ -14,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::Key;
 use ponko::prelude::*;
+use ponko::tilemap::{TerrainCell, TileMap};
 
 use crate::document::{Document, Id};
 use crate::editor::{Editor, Request};
@@ -54,6 +57,15 @@ impl Mode {
 /// Tiles by the files of their tilesets, so they mean the same in any map.
 pub type Clip = (IVec2, Vec<(IVec2, Option<PathBuf>, u32)>);
 
+/// A terrain: the place of its tileset in the map, that of its set there,
+/// and its number in the set, counted from 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ground {
+    pub tileset: usize,
+    pub set: usize,
+    pub terrain: u8,
+}
+
 /// What the tool and the panel know.
 #[derive(Default)]
 pub struct Painter {
@@ -67,8 +79,15 @@ pub struct Painter {
     pub locked: HashMap<PathBuf, HashSet<u32>>,
     /// The tiles in hand, by their numbers in the map.
     pub stamp: Stamp,
+    /// The terrain in hand instead of them.
+    pub terrain: Option<Ground>,
+    /// The one that was in hand last.
+    pub had: Option<Ground>,
+    /// Cells of a map's layer for which there was no tile that fits, and the
+    /// one they got.
+    unfit: HashMap<(PathBuf, u32), HashMap<IVec2, u32>>,
     /// Those of the number keys.
-    pub kept: BTreeMap<u8, Stamp>,
+    pub kept: BTreeMap<u8, (Stamp, Option<Ground>)>,
     /// Paints one of the tiles in hand at a time, whichever comes.
     pub dice: bool,
     /// The layers that aren't painted are seen as clearly as the one that is.
@@ -162,9 +181,10 @@ impl Painter {
         let (old, new) = (maps::sets(&from_map, from), maps::sets(&to_map, to));
         let clip = |stamp: &Stamp| named(stamp, &old);
         self.stamp = numbered(&clip(&self.stamp), &new).unwrap_or_default();
+        (self.terrain, self.had) = (None, None);
         let kept = std::mem::take(&mut self.kept).into_iter();
         self.kept = kept
-            .filter_map(|(key, stamp)| Some((key, numbered(&clip(&stamp), &new)?)))
+            .filter_map(|(key, (stamp, _))| Some((key, (numbered(&clip(&stamp), &new)?, None))))
             .collect();
     }
 
@@ -174,7 +194,9 @@ impl Painter {
         let tiles = |layer: &&Layer| layer.kind == Kind::Tiles;
         let chosen = self.layers.get(file);
         let chosen = layers.iter().filter(tiles).find(|layer| Some(&layer.id) == chosen);
-        chosen.or_else(|| layers.iter().rfind(tiles)).cloned()
+        // What comes by itself is hardly painted.
+        let own = || layers.iter().filter(tiles).rfind(|layer| layer.decorates.is_none());
+        chosen.or_else(own).or_else(|| layers.iter().rfind(tiles)).cloned()
     }
 
     pub fn choose_layer(&mut self, file: &Path, id: u32) {
@@ -227,9 +249,50 @@ impl Painter {
     /// Takes tiles in hand, to paint with them.
     pub fn take(&mut self, stamp: Stamp) {
         self.stamp = stamp;
+        self.terrain = None;
         if matches!(self.mode, Mode::Eraser | Mode::Select) {
             self.mode = Mode::Brush;
         }
+    }
+
+    /// Takes a terrain in hand; `stamp` is the tile that stands for it.
+    pub fn take_ground(&mut self, ground: Ground, stamp: Stamp) {
+        self.take(stamp);
+        self.dice = false;
+        self.terrain = Some(ground);
+        self.had = Some(ground);
+    }
+
+    /// What `cells` and those around them get when the terrain in hand is
+    /// painted there, or taken away: their tiles and whether these fit.
+    fn grounded(
+        &self,
+        map: &Map,
+        sets: &[Set],
+        layer: u32,
+        cells: &[IVec2],
+        erase: bool,
+        alone: bool,
+    ) -> Option<Vec<(IVec2, u32, bool)>> {
+        let ground = self.terrain?;
+        let set = sets.iter().find(|set| set.index == ground.tileset)?;
+        let terrains = maps::terrain::of(set);
+        let terrains = terrains.get(ground.set)?;
+        let grid = map.grids.get(&layer)?;
+        let ends = !map.is_infinite();
+        let changes = terrains.paint(cells, if erase { 0 } else { ground.terrain }, alone, |cell| {
+            if ends && !grid.contains(cell) {
+                return TerrainCell::Outside;
+            }
+            match grid.get(cell) {
+                0 => TerrainCell::Empty,
+                gid if set.has(gid) => TerrainCell::Tile(cells::tile(gid) - set.first, stage_flips(gid)),
+                _ => TerrainCell::Other,
+            }
+        });
+        let gid = |(id, flip): (u32, u8)| (set.first + id) | map_flips(flip);
+        let list = changes.into_iter();
+        Some(list.map(|c| (c.cell, c.tile.map_or(0, gid), c.fits)).collect())
     }
 
     /// What cell `cell` gets of the tiles in hand, in an area painted from
@@ -256,6 +319,21 @@ impl Painter {
         }
         last
     }
+}
+
+/// The flips of a number in a map, as the engine has them.
+pub fn stage_flips(gid: u32) -> u8 {
+    let one = |on: u32, flip: u8| if gid & on == 0 { 0 } else { flip };
+    one(cells::FLIP_X, TileMap::FLIP_X)
+        | one(cells::FLIP_Y, TileMap::FLIP_Y)
+        | one(cells::FLIP_D, TileMap::FLIP_DIAGONAL)
+}
+
+fn map_flips(flip: u8) -> u32 {
+    let one = |on: u8, bit: u32| if flip & on == 0 { 0 } else { bit };
+    one(TileMap::FLIP_X, cells::FLIP_X)
+        | one(TileMap::FLIP_Y, cells::FLIP_Y)
+        | one(TileMap::FLIP_DIAGONAL, cells::FLIP_D)
 }
 
 /// A number from 0 to 1 that is always the same for a cell and a `seed`.
@@ -325,6 +403,22 @@ pub fn can_start(editor: &Editor) -> bool {
                     .primary()
                     .is_some_and(|id| file_of(&level.doc, id).is_some()))
     })
+}
+
+/// Does a change of a layer's cells, and has the decorations on it follow.
+fn put(tx: &mut crate::document::Tx, change: Change) {
+    let around = match &change {
+        Change::Cells { map, layer, cells } => Some((
+            map.clone(),
+            *layer,
+            cells.iter().map(|(cell, ..)| *cell).collect::<Vec<_>>(),
+        )),
+        _ => None,
+    };
+    tx.map(change);
+    if let Some((file, layer, cells)) = around {
+        maps::decor::refresh(tx, &file, layer, &cells);
+    }
 }
 
 /// The cells of `layer` that become other ones, as a change; what is
@@ -454,5 +548,66 @@ mod tests {
         drop(map);
         doc.undo();
         assert_eq!(maps::sets(&maps::get(&two.file).unwrap(), &two.file).len(), 1);
+    }
+    #[test]
+    fn painted_ground_brings_its_borders_and_decorations_in_one_step() {
+        use maps::terrain;
+        use ponko::tilemap::{Decoration, Near, TerrainKind};
+        let project = project("terrain");
+        let target = map_of(&project, "maps/one.tmj", "art/ground_16x16.png");
+        let sets = || maps::sets(&maps::get(&target.file).unwrap(), &target.file);
+        // Tiles 0 to 3 say what is left and right; 5 is a flower.
+        let marks = |id: u32| {
+            let mut marks = ponko::tilemap::TerrainMarks {
+                middle: 1,
+                around: [0; 8],
+            };
+            (marks.around[2], marks.around[6]) = ((id & 1) as u8, (id >> 1) as u8);
+            (id, marks)
+        };
+        let mut doc = Document::new();
+        let made = sets()[0].change(|json| {
+            let at = terrain::add(json, "Grass", TerrainKind::Edges);
+            terrain::set_marks(json, at, &(0..4).map(marks).collect());
+        });
+        doc.edit("New Terrain", |tx| tx.map(made.unwrap()));
+        assert_eq!(terrain::of(&sets()[0])[0].tiles, (0..4).map(marks).collect());
+        let mut rule = Decoration {
+            tiles: vec![(sets()[0].name(), 5)],
+            chance: 1.0,
+            ..Decoration::default()
+        };
+        rule.near[4] = Near::Is("Grass".into());
+        doc.edit("New Decoration", |tx| {
+            maps::decor::change(tx, &sets()[0], &target.file, &[rule])
+        });
+
+        let painter = Painter {
+            terrain: Some(Ground {
+                tileset: 0,
+                set: 0,
+                terrain: 1,
+            }),
+            ..Painter::default()
+        };
+        let map = maps::get(&target.file).unwrap();
+        let layer = map.layers()[0].id;
+        let cells: Vec<IVec2> = (0..3).map(|x| ivec2(x, 0)).collect();
+        let list = painter.grounded(&map, &sets(), layer, &cells, false, false).unwrap();
+        let list = list.into_iter().map(|(cell, gid, _)| (cell, gid));
+        let (change, _) = painted(&map, &target.file, layer, list);
+        drop(map);
+        doc.edit("Paint Tiles", |tx| put(tx, change.unwrap()));
+        assert_eq!(tiles(&target), [(cells[0], 2), (cells[1], 4), (cells[2], 3)]);
+        let map = maps::get(&target.file).unwrap();
+        let over = map.layers()[1].clone();
+        assert_eq!(over.decorates, Some(layer));
+        let mut flowers: Vec<_> = map.grids[&over.id].tiles().collect();
+        flowers.sort_by_key(|(cell, _)| cell.x);
+        assert_eq!(flowers, cells.iter().map(|cell| (*cell, 6)).collect::<Vec<_>>());
+        drop(map);
+        doc.undo();
+        assert_eq!(tiles(&target), []);
+        assert_eq!(maps::get(&target.file).unwrap().layers().len(), 1);
     }
 }

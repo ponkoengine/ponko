@@ -734,6 +734,7 @@ fn entity_op(op: &Op, c: &mut JsonMap) -> Result<(), String> {
     Ok(())
 }
 
+/// # Old saves
 impl crate::ctx::Ctx {
     /// Loads every world save (`*.json`, and binary `*.save`
     /// ([`SaveFormat`](super::SaveFormat))) in `folder` the way

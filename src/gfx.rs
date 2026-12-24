@@ -1713,7 +1713,7 @@ impl Graphics {
 
     /// Saves the next frame as a PNG at `path`, once it has been drawn.
     /// Does nothing in headless runs, which draw nothing, unless they
-    /// [draw without a window](crate::Game::draw_offscreen). Errors are printed.
+    /// [draw without a window](crate::game::Game::draw_offscreen). Errors are printed.
     ///
     /// ```
     /// # use ponko::prelude::*;

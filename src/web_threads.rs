@@ -288,7 +288,7 @@ pub fn worker_failed() {
 /// Starts the workers when the page allows it, before setup: returns once
 /// they all run (then parallel work and jobs use them), or once it is clear
 /// they won't (then the game stays on the page's thread, and the console
-/// says why). `requested`: [`Game::web_threads`](crate::Game::web_threads).
+/// says why). `requested`: [`Game::web_threads`](crate::game::Game::web_threads).
 pub(crate) async fn start(requested: Option<usize>) {
     match start_workers(requested).await {
         Ok(0) => {}

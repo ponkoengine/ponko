@@ -9,7 +9,7 @@ use ponko_ecs::{Component, Entity};
 use serde_json::Value;
 
 use super::placed::LevelCells;
-use super::{AnimatedTile, LdtkLevel, LdtkWorld, Parallax, TileAnimation, TileMap, TileOrder};
+use super::{AnimatedTile, Decoration, LdtkLevel, LdtkWorld, Parallax, TerrainSet, TileAnimation, TileMap, TileOrder};
 use crate::assets::{Assets, Origin};
 use crate::camera::Rect;
 use crate::color::Color;
@@ -132,6 +132,11 @@ pub struct Tileset {
     /// What the editor says about single tiles (only tiles it says
     /// something about), by tile id.
     pub tiles: BTreeMap<u32, TileInfo>,
+    /// Its terrains, whose borders are chosen by themselves (Tiled's terrain
+    /// sets).
+    pub terrains: Vec<TerrainSet>,
+    /// What comes on them by itself.
+    pub decorations: Vec<Decoration>,
 }
 
 impl TileInfo {
@@ -319,6 +324,9 @@ pub enum LayerKind {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Layer {
+    /// Its number in a Tiled map, which stays the same whatever becomes of
+    /// the others; 0 in other maps.
+    pub id: u32,
     /// Its name.
     pub name: String,
     /// Its class (Tiled) or empty.
@@ -789,13 +797,13 @@ impl Reader<'_> {
 
 /// A file a level was read from: its asset name and, when it is a file on
 /// disk, its path (for hot reload).
-type ReadFile = (String, Option<PathBuf>);
+pub(crate) type ReadFile = (String, Option<PathBuf>);
 
 impl Level {
     /// Reads `path`, telling the format by its extension: `.tmx` and `.tmj`
     /// (or other `.json`) are Tiled maps, `.ldtk` LDtk projects. Also
     /// returns the files read and where they are on disk.
-    fn read(assets: &Assets, path: &str, options: &LevelOptions) -> Result<(Level, Vec<ReadFile>), Error> {
+    pub(crate) fn read(assets: &Assets, path: &str, options: &LevelOptions) -> Result<(Level, Vec<ReadFile>), Error> {
         let mut reader = Reader {
             assets,
             files: Vec::new(),
@@ -1528,7 +1536,7 @@ struct ObjectLook {
 
 /// A tileset's frames as a sheet: the image as it is, or, for images with
 /// a margin or spacing, its tiles copied next to each other.
-pub(super) fn sheet_of(ctx: &mut Ctx, set: &Tileset) -> Result<SpriteSheet, Error> {
+pub(crate) fn sheet_of(ctx: &mut Ctx, set: &Tileset) -> Result<SpriteSheet, Error> {
     let (tw, th) = (set.tile_size.x, set.tile_size.y);
     if tw == 0 || th == 0 {
         return Err(decode_error(format!("tileset {} has empty tiles", set.name)));
@@ -1550,6 +1558,7 @@ pub(super) fn sheet_of(ctx: &mut Ctx, set: &Tileset) -> Result<SpriteSheet, Erro
     Ok(SpriteSheet::new(texture, tw, th))
 }
 
+/// # Tile levels
 impl Ctx {
     /// Spawns the level at `path` (a Tiled `.tmx` / `.tmj` map or an LDtk
     /// `.ldtk` project) with its top-left corner at `at`, as
@@ -1612,7 +1621,7 @@ impl Ctx {
     ///
     /// As [`spawn_level`](Self::spawn_level).
     pub fn spawn_level_with(&mut self, path: &str, at: Vec2, options: LevelOptions) -> Result<Entity, Error> {
-        let (level, files) = Level::read(&self.assets, path, &options)?;
+        let (level, files) = self.read_map(path, &options)?;
         let ldtk_offset = ldtk_offset(&level, &options);
         let at = at + ldtk_offset;
         let entities = self
@@ -1658,7 +1667,7 @@ impl Ctx {
         path: &str,
         options: LevelOptions,
     ) -> Result<(), Error> {
-        let (level, files) = Level::read(&self.assets, path, &options)?;
+        let (level, files) = self.read_map(path, &options)?;
         let entities = self
             .spawn_level_parts(&level, at, &options)
             .map_err(|e| e.with_path(path))?;
@@ -1666,7 +1675,8 @@ impl Ctx {
         Ok(())
     }
 
-    /// Despawns a level spawned with [`spawn_level`](Self::spawn_level) or
+    /// Despawns a level spawned with [`spawn_level`](Self::spawn_level),
+    /// [`spawn_scene`](Self::spawn_scene) or
     /// [`enter_level`](Self::enter_level): its root and everything spawned
     /// for it, with prefabs' parts and children, and what
     /// [belongs to it](crate::prelude::BelongsToLevel). `false` if `root`
@@ -1675,7 +1685,7 @@ impl Ctx {
     /// A level that was entered doesn't remember what happened since:
     /// [`leave_level`](Self::leave_level) does.
     pub fn despawn_level(&mut self, root: Entity) -> bool {
-        if !self.world.has::<LevelRoot>(root) && !self.world.has::<crate::level_memory::Entered>(root) {
+        if !self.is_level(root) {
             return false;
         }
         self.despawn_with_all(root);

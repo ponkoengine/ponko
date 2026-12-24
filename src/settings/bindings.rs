@@ -63,7 +63,7 @@ pub enum BindingDevice {
 impl BindingDevice {
     /// Whether `binding` is on it.
     fn has(self, binding: &ButtonBinding) -> bool {
-        match binding {
+        match binding.pressed() {
             ButtonBinding::Key(_) | ButtonBinding::Mouse(_) | ButtonBinding::Wheel(_) => self == Self::Keyboard,
             ButtonBinding::Gamepad { .. } => self == Self::Controller,
             _ => false,
@@ -135,6 +135,10 @@ pub(super) struct Bindings {
 }
 
 impl Bindings {
+    pub(super) fn defaults(&self) -> &ActionMap {
+        &self.defaults
+    }
+
     pub(super) fn now(&self) -> &ActionMap {
         &self.now
     }
@@ -267,7 +271,8 @@ fn put(action: &mut Action, part: BindingPart, input: &ButtonBinding) -> bool {
                 BindingDevice::Keyboard
             };
             match list.iter_mut().find(|b| device.has(b)) {
-                Some(there) => *there = input.clone(),
+                // One that is held for a while stays so, with the new key.
+                Some(there) => *there.pressed_mut() = input.clone(),
                 // In front: the first is the one a prompt shows.
                 None if device == BindingDevice::Keyboard => list.insert(0, input.clone()),
                 None => list.push(input.clone()),
@@ -341,8 +346,8 @@ fn swap_in<T>(part: BindingPart, negative: &mut T, positive: &mut T, new: T) -> 
 /// Takes `input` out of `action`, with `instead` in its place if there is one.
 fn take_out(action: &mut Action, input: &ButtonBinding, instead: Option<&ButtonBinding>) {
     if let Action::Button(list) = action {
-        match (list.iter().position(|b| b == input), instead) {
-            (Some(at), Some(instead)) => list[at] = instead.clone(),
+        match (list.iter().position(|b| b.pressed() == input), instead) {
+            (Some(at), Some(instead)) => *list[at].pressed_mut() = instead.clone(),
             (Some(at), None) => {
                 list.remove(at);
             }
@@ -433,8 +438,9 @@ impl Settings {
     /// It takes the place of the one the action had on the same device; its
     /// other sources stay.
     ///
-    /// A key that another action has is refused, unless it is the game's own
-    /// default for this one. [`rebind_and_swap`](Self::rebind_and_swap) gives
+    /// A key that another action of the same
+    /// [group](crate::actions::ActionMap::group) has is refused, unless it is
+    /// the game's own default for this one. [`rebind_and_swap`](Self::rebind_and_swap) gives
     /// the other action this one's old key.
     /// ```
     /// use ponko::prelude::*;
@@ -523,11 +529,16 @@ impl Settings {
             return Ok(());
         }
         let default = self.bindings.defaults.get(name);
-        let usual = default.and_then(|d| bound(d, part, device)) == Some(input.clone().into());
+        let usual = default.and_then(|d| bound(d, part, device));
+        let usual = usual
+            .as_ref()
+            .and_then(PressedInput::button)
+            .map(ButtonBinding::pressed)
+            == Some(&input);
         if !usual && self.bindings.reserved.contains(&input) {
             return Err(RebindError::Reserved(input));
         }
-        let old = old.and_then(|o| o.button().cloned());
+        let old = old.and_then(|o| o.button().map(|b| b.pressed().clone()));
         // Two directions of one movement change places.
         if !matches!(action, Action::Button(_)) && action.inputs().contains(&input.clone().into()) {
             take_out(&mut action, &input, old.as_ref());
@@ -535,8 +546,10 @@ impl Settings {
         if !put(&mut action, part, &input) {
             return Err(RebindError::WrongKind(input));
         }
-        let others = self.bindings.now.actions_using(input.clone());
-        let by: Vec<String> = others.into_iter().filter(|&a| a != name).map(String::from).collect();
+        let now = &self.bindings.now;
+        let others = now.actions_using(input.clone()).into_iter();
+        let others = others.filter(|&a| a != name && now.group_of(a) == now.group_of(name));
+        let by: Vec<String> = others.map(String::from).collect();
         if !by.is_empty() && !usual && !swap {
             return Err(RebindError::Taken { input, by });
         }

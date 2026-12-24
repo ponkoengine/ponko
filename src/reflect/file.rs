@@ -7,11 +7,12 @@ use serde_json::{Value, json};
 use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
 
+/// # The schema of the game's files
 impl Ctx {
     /// What this game reflects, for a tool that has its files but not its
     /// code: [`component_list`](super::component_list) with the events
     /// ([`Events::reflect`](crate::events::Events::reflect)), the game's
-    /// [own settings](crate::Game::project_settings) (`"game_settings"`), the
+    /// [own settings](crate::game::Game::project_settings) (`"game_settings"`), the
     /// project's that code set (`"set_in_code"`) and, with the
     /// `3d` feature, the `ponko:` properties of glTF files (`"gltf"`).
     #[must_use]

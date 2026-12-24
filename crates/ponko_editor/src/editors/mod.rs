@@ -7,6 +7,7 @@
 //! below.
 
 mod contents;
+pub mod controls;
 mod font;
 mod image;
 mod material;
