@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+use ponko_base::plural::PluralCategory;
 use serde_json::Value;
 
 /// One `"key": value` of an object.
@@ -89,7 +90,7 @@ fn place(key: &str, keys: &[&str], _: &Value) -> Option<usize> {
 
 /// The plural forms in the order the Unicode CLDR lists them.
 fn place_form(form: &str, keys: &[&str], _: &Value) -> Option<usize> {
-    let rank = |form: &str| super::FORMS.iter().position(|f| f.name() == form);
+    let rank = |form: &str| PluralCategory::ALL.iter().position(|f| f.name() == form);
     let own = rank(form)?;
     Some(keys.iter().take_while(|k| rank(k).is_some_and(|r| r < own)).count())
 }
@@ -198,7 +199,7 @@ fn one_line(value: &Value) -> String {
         return value.to_string();
     };
     let mut all: Vec<(&String, &Value)> = map.iter().collect();
-    all.sort_by_key(|(key, _)| super::FORMS.iter().position(|f| f.name() == *key));
+    all.sort_by_key(|(key, _)| PluralCategory::ALL.iter().position(|f| f.name() == *key));
     let all: Vec<String> = all
         .iter()
         .map(|(k, v)| format!("{}: {}", Value::from(k.as_str()), one_line(v)))

@@ -3,5 +3,6 @@
 //! API.
 
 pub mod hot;
+pub mod json_patch;
 pub mod new;
 pub mod templates;

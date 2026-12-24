@@ -24,6 +24,16 @@ pub fn check(files: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, String> {
             texts.get_or_insert_default().extend(strings.keys().cloned());
         }
     }
+    // All languages in one table: its first column has the keys.
+    for (_, bytes) in files.iter().filter(|(name, _)| name.ends_with(".csv")) {
+        let text = ponko_base::csv::decode(bytes).unwrap_or_default();
+        let rows = ponko_base::csv::rows(&text, ponko_base::csv::separator(&text)).unwrap_or_default();
+        if rows.first().is_some_and(|head| head.cells[0].text.trim() == "key") {
+            let keys = rows[1..].iter().map(|row| row.cells[0].text.trim());
+            let keys = keys.map(|key| key.split_once('#').map_or(key, |(key, _)| key).to_string());
+            texts.get_or_insert_default().extend(keys);
+        }
+    }
     let mut found = BTreeMap::new();
     for (name, bytes) in files
         .iter()
