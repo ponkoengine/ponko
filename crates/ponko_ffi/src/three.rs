@@ -3311,6 +3311,16 @@ fn quality_from_c(q: &PonkoGraphicsQuality, settings: &mut SceneSettings) -> Res
     p.msaa = q.msaa;
     p.anisotropic_filtering = q.anisotropic_filtering;
     p.cloud_quality = cloud_quality;
+    // The one setting of a preset the struct has no field for: a struct that
+    // is a preset brings the preset's, any other leaves it alone.
+    let asked = settings.post.upscaler;
+    for quality in GraphicsQuality::ALL {
+        settings.post.upscaler = quality.preset().upscaler;
+        if settings.quality() == Some(quality) {
+            return Ok(());
+        }
+    }
+    settings.post.upscaler = asked;
     Ok(())
 }
 
@@ -3404,7 +3414,9 @@ pub unsafe extern "C" fn ponko_ctx_graphics_quality(
 /// settings and pins render scale and sun shadow resolution against
 /// automatic quality; the next frame draws at the new resolution and
 /// shadow map sizes. From then on the engine doesn't choose the quality
-/// itself (`ponko_ctx_set_auto_graphics_quality`). Fields outside their ranges (see
+/// itself (`ponko_ctx_set_auto_graphics_quality`). A `quality` that is a
+/// preset also sets the preset's upscaler (`PonkoPostEx::upscaler`); any
+/// other leaves it. Fields outside their ranges (see
 /// `PonkoGraphicsQuality`) are `PONKO_INVALID_ARGUMENT` and change nothing.
 /// # Safety
 /// `ctx` null or live; `quality` valid.

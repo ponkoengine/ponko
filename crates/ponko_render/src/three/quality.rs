@@ -29,7 +29,7 @@ use super::{
 /// | | `Minimal` | `Low` | `Medium` | `High` | `Ultra` |
 /// |---|---|---|---|---|---|
 /// | `post.render_scale` | 0.5 | 0.67 | 1 | 1 | 1 |
-/// | `post.upscaler` | `Bilinear` | `Temporal` | `Temporal` | `Temporal` | `Temporal` |
+/// | `post.upscaler` | `Bilinear` | `Bilinear` | `Temporal` | `Temporal` | `Temporal` |
 /// | `post.sharpen` | 0.5 | 0.5 | 0 | 0 | 0 |
 /// | `post.msaa` | 1 | 1 | 1 | 4 | 4 |
 /// | `post.anti_aliasing` | FXAA | FXAA | FXAA | none | SMAA |
@@ -70,10 +70,11 @@ pub enum GraphicsQuality {
     /// shadow map reaches 20 units, the clouds are a flat layer.
     Minimal,
     /// For weak GPUs: the scene is drawn at two thirds of the window's size
-    /// and rebuilt over several frames ([`Upscaler::Temporal`]; stretched
-    /// and sharpened on WebGL2), two 1024² shadow cascades reach 30 units
-    /// (the far one redrawn every fourth frame), point and spot lights cast
-    /// no shadows, no AO, FXAA instead of multisampling.
+    /// and stretched and sharpened ([`Upscaler::Temporal`] looks better,
+    /// but in a light scene costs more than drawing at full size), two
+    /// 1024² shadow cascades reach 30 units (the far one redrawn every
+    /// fourth frame), point and spot lights cast no shadows, no AO, FXAA
+    /// instead of multisampling.
     Low,
     /// Full resolution, three 2048² cascades reaching 50 units, four
     /// views of up to 512² for point and spot lights in a 2048² atlas, FXAA
@@ -143,7 +144,7 @@ impl GraphicsQuality {
     pub fn preset(self) -> Preset {
         let low = Preset {
             render_scale: 0.67,
-            upscaler: Upscaler::Temporal,
+            upscaler: Upscaler::Bilinear,
             sharpen: 0.5,
             msaa: 1,
             anti_aliasing: AntiAliasing::Fxaa,
@@ -169,6 +170,7 @@ impl GraphicsQuality {
         };
         let high = Preset {
             render_scale: 1.0,
+            upscaler: Upscaler::Temporal,
             sharpen: 0.0,
             msaa: 4,
             anti_aliasing: AntiAliasing::None,
@@ -190,7 +192,6 @@ impl GraphicsQuality {
         match self {
             Self::Minimal => Preset {
                 render_scale: 0.5,
-                upscaler: Upscaler::Bilinear,
                 anisotropic_filtering: 2,
                 shadow_distance: 20.0,
                 shadow_cascades: 1,
@@ -200,6 +201,7 @@ impl GraphicsQuality {
             Self::Low => low,
             Self::Medium => Preset {
                 render_scale: 1.0,
+                upscaler: Upscaler::Temporal,
                 sharpen: 0.0,
                 anisotropic_filtering: 8,
                 shadow_distance: 50.0,

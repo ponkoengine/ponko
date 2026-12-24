@@ -1933,14 +1933,14 @@ fn a_render_scale_below_one_is_rebuilt_over_frames_unless_asked_otherwise() {
         ctx.scene3d.post.render_scale = 0.67;
         // ANCHOR_END: upscaler
         assert_eq!(ctx.scene3d.post.upscaler, Upscaler::Temporal);
-        ctx.scene3d.set_quality(GraphicsQuality::Low);
-        assert_eq!(ctx.scene3d.post.upscaler, Upscaler::Temporal);
-        ctx.scene3d.set_quality(GraphicsQuality::Minimal);
-        assert_eq!(
-            ctx.scene3d.post.upscaler,
-            Upscaler::Bilinear,
-            "the cheapest on the weakest"
-        );
+        for weak in [GraphicsQuality::Minimal, GraphicsQuality::Low] {
+            ctx.scene3d.set_quality(weak);
+            assert_eq!(
+                ctx.scene3d.post.upscaler,
+                Upscaler::Bilinear,
+                "the cheapest on the weakest"
+            );
+        }
         let back = ponko::d3::Post::lerp(&ctx.scene3d.post, &ponko::d3::Post::default(), 0.25);
         assert_eq!(back.upscaler, Upscaler::Bilinear, "a choice switches halfway");
     });
