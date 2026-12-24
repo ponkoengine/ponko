@@ -39,3 +39,7 @@ ponko_ctx_overlap_ball       # ctx::overlap_ball (2D) calls ponko_ctx_overlap_ci
 # The longer form of the same call.
 ponko_ctx_navmesh_find_path  # ctx::navmesh_find_path calls ponko_ctx_navmesh_find_path_ex, which also says why there is no path
 ponko_nav_view_find_path     # nav_view::find_path calls ponko_nav_view_find_path_ex, which also says why there is no path
+ponko_ctx_spawn_level        # ctx::spawn_level calls ponko_ctx_spawn_level_ex, which has every option
+ponko_ctx_spawn_level_without_saved_objects  # the same: an option there
+ponko_ctx_spawn_ldtk_level   # the same
+ponko_ui_sounds_default      # ponko::ui::sounds has the same defaults as member initializers

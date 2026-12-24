@@ -186,8 +186,8 @@ dark until lit.
 - The glass has two meshes from the same `MeshData`, one with a dull
   material and one with an `emissive` color, which shines without any light
   on it. `set_lit` swaps the `Model` and turns the light up or down.
-- The post is a 1 m cube scaled into a pole: a `Transform`'s `scale`
-  changes how a model is drawn.
+- The post is one line: `ctx.gfx.shape` gives a `Model` of a simple shape in
+  one color.
 
 Add `.plugin(Lanterns)`. The lanterns stand dark around the yard; the next
 step lights them.

@@ -11,15 +11,14 @@ scripts/settings-fields.txt has
   - a field of the same name in one of its C structs, or
   - a line in settings-fields.txt that names its counterpart (a C field with
     another name, or a C function that sets it) with the reason, or
-  - `-` there, and a line on scripts/rust-only.txt (`<Name>::<field>`, with
-    its row in the "Still Rust-only" table of book/src/c-cpp.md, which
-    check-ffi-coverage.py keeps), or `rust-only:<entry>` for a field that an
-    existing entry covers (`rust-only:SkyShader`).
+  - `-` there, and a row in the "Still Rust-only" table of
+    book/src/c-cpp.md (`<Name>::<field>`), or `rust-only:<entry>` for a field
+    that an existing row covers (`rust-only:SkyShader`).
 
 The check also fails when a line is stale: the Rust field or the C field or
 function it names no longer exists, it is no longer needed (the field has a
-counterpart of the same name now), its Rust-only line is missing, or a
-Rust-only line names a field of a listed struct that has a counterpart.
+counterpart of the same name now), its Rust-only row is missing, or a
+Rust-only row names a field of a listed struct that has a counterpart.
 
     python3 scripts/check-settings-fields.py
 """
@@ -29,7 +28,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / 'scripts' / 'settings-fields.txt'
-RUST_ONLY = ROOT / 'scripts' / 'rust-only.txt'
+GUIDE = ROOT / 'book' / 'src' / 'c-cpp.md'
 HEADER = ROOT / 'include' / 'ponko.h'
 FFI_SRC = ROOT / 'crates' / 'ponko_ffi' / 'src'
 
@@ -97,11 +96,9 @@ def read_config():
 
 
 def rust_only_names():
-    names = set()
-    for line in RUST_ONLY.read_text(encoding='utf-8').splitlines():
-        if line.strip() and not line.lstrip().startswith('#'):
-            names.add(line.partition('#')[0].split()[0])
-    return names
+    section = GUIDE.read_text(encoding='utf-8').split('## Still Rust-only', 1)[1].split('\n## ', 1)[0]
+    rows = [line.strip().strip('|').split('|')[0] for line in section.splitlines() if line.startswith('|')]
+    return {name for row in rows for name in re.findall(r'`([^`]+)`', row)}
 
 
 def problems_found():
@@ -136,23 +133,23 @@ def problems_found():
                     problems.append(
                         f'{public}.{field}: none of {", ".join(c_names)} has a field `{field}`. Add it to the '
                         f'versioned descriptor, or add a line to scripts/{CONFIG.name} (its C counterpart, or `-` '
-                        f'with a line `{public}::{field}` on scripts/{RUST_ONLY.name}).')
+                        f'with a row `{public}::{field}` in the Rust-only table of {GUIDE.name}).')
                 if only:
-                    problems.append(f'{public}.{field}: on scripts/{RUST_ONLY.name} but C has a field of that name now; '
-                                    f'remove the entry and its table row.')
+                    problems.append(f'{public}.{field}: in the Rust-only table of {GUIDE.name} but C has a field of that name now; '
+                                    f'remove the row.')
                 continue
             target, number = mapped
             if target == '-' or target.startswith('rust-only:'):
                 entry = target.removeprefix('rust-only:') if target != '-' else f'{public}::{field}'
                 if entry not in rust_only:
                     problems.append(f'{CONFIG.name}:{number}: {public}.{field} is Rust-only but `{entry}` is not '
-                                    f'on scripts/{RUST_ONLY.name}.')
+                                    f'in the Rust-only table of {GUIDE.name}.')
             elif target.startswith('ponko_'):
                 if not re.search(rf'\b{target}\(', header):
                     problems.append(f'{CONFIG.name}:{number}: {target} is not declared in include/ponko.h.')
                 if only:
                     problems.append(f'{public}.{field}: set by {target}, so it is not Rust-only; remove it from '
-                                    f'scripts/{RUST_ONLY.name}.')
+                                    f'the table of {GUIDE.name}.')
             else:
                 if target not in every_c_field:
                     problems.append(f'{CONFIG.name}:{number}: {target} is not a field of {", ".join(c_names)}.')
@@ -161,7 +158,7 @@ def problems_found():
                                     f'remove the line.')
                 if only:
                     problems.append(f'{public}.{field}: has the C field {target}, so it is not Rust-only; remove it '
-                                    f'from scripts/{RUST_ONLY.name}.')
+                                    f'from the table of {GUIDE.name}.')
         for (name, field), (target, number) in mappings.items():
             if name == public and field not in rust_fields:
                 problems.append(f'{CONFIG.name}:{number}: {public} has no public field `{field}` in {path}; '

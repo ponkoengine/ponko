@@ -51,7 +51,7 @@ Three crabs from one file, each turned its own way. Components in files must be 
 
 ## Attach one thing to another
 
-An `Attached` entity follows its parent at an offset and goes when the parent goes. `follow_attachments` runs after the systems that move things.
+An `Attached` entity follows its parent at an offset and goes when the parent goes. You add no system for it.
 
 <div class="lang-pair">
 <div>
