@@ -52,8 +52,10 @@ The game saves when a level starts, and the hearts are full again.
    game when the guards are seen from far away.
 4. **A sleeping guard.** Take a guard's `round` away: it stands where it is.
    Set `sees` to 3, and it only hears.
-5. **Something else to throw.** Copy `assets/prefabs/bottle.json`, give it
-   another model from `assets/models`, and make `throw_heard` smaller.
+5. **Something else to throw.** Copy `assets/prefabs/bottle.json` as
+   `chair.json`, give it the model `models/chair.glb`, and put two chairs into
+   the cellar. In `assets/player.json`, `throw_heard` says how far a throw is
+   heard.
 
 `AGENTS.md` in the project has the steps for a new enemy, a new level and a
 new menu entry.
