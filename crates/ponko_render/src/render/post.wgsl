@@ -20,7 +20,7 @@ struct Post {
     adapt: vec4<f32>,   // auto exposure: most stops to brighten, to darken this frame; neutral band, correction
     auto_mode: vec4<u32>, // auto exposure: on, jump to the target this frame, proportional speed
     motion: mat4x4<f32>,  // motion blur: this frame's clip space to the last frame's
-    blur: vec4<f32>,      // motion blur: share of the motion smeared (0 off), longest smear (share of the height)
+    blur: vec4<f32>,      // motion blur: share of the motion smeared (0 off), longest smear (share of the height), depth from which on something is held in the hand (0 nothing is)
     grain: vec4<f32>,     // film grain: intensity (0 off), response, this frame's seed
     background: vec4<f32>, // the clear color the frame was cleared to (linear, as the frame holds it)
 };
