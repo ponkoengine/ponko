@@ -39,7 +39,7 @@ impl Plugin for Levels {
 /// the title.
 pub fn first_screen(ctx: &mut Ctx) -> Result<(), Error> {
     ctx.load_start_level()?;
-    if ctx.world.query::<&Player>().iter().next().is_some() {
+    if player(ctx).is_some() {
         ctx.set_state(Screen::Playing);
     }
     Ok(())
@@ -123,7 +123,7 @@ fn change(ctx: &mut Ctx, work: impl FnOnce(&mut Ctx) -> Result<(), Error> + 'sta
 }
 
 fn player(ctx: &mut Ctx) -> Option<Entity> {
-    ctx.world.query::<(Entity, &Player)>().iter().next().map(|(e, _)| e)
+    ctx.world.query::<Entity>().filter::<With<Player>>().single().ok()
 }
 
 fn problem(ctx: &mut Ctx, e: &Error) {

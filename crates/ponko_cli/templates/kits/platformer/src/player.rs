@@ -2,7 +2,7 @@
 //! in `assets/player.json`; save the file and the running game has them.
 
 use ponko::attach::Attached;
-use ponko::camera::CameraShake;
+use ponko::math::FloatExt;
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -182,7 +182,8 @@ fn control(ctx: &mut Ctx) {
 /// the level.
 fn land(ctx: &mut Ctx) {
     ctx.world.resource_mut::<Run>().seconds += ctx.time.dt();
-    let bottom = ctx.level_look().camera_2d.bounds.map_or(f32::MAX, |b| b.max.y);
+    let level = ctx.world.get_resource::<LevelLook>().and_then(|look| look.camera_2d.bounds);
+    let bottom = level.map_or(f32::MAX, |b| b.max.y);
     let mut jumped = Vec::new();
     let mut landed = Vec::new();
     let mut fell = Vec::new();
@@ -242,7 +243,7 @@ pub fn hurt(ctx: &mut Ctx, e: Entity, from: Vec2) {
 
     effects::blink(ctx, e, safe_seconds);
     effects::sparkle(ctx, at, Color::hex(0xff6a6a), 12);
-    ctx.world.resource_mut::<CameraShake>().add_trauma(0.5);
+    ctx.shake_camera(0.5);
     let sounds = *ctx.world.resource::<Sounds>();
     ctx.audio.play(sounds.hurt);
     let run = ctx.world.resource_mut::<Run>();
@@ -256,16 +257,12 @@ pub fn hurt(ctx: &mut Ctx, e: Entity, from: Vec2) {
 /// Which clip its picture plays, and which way it looks. The picture is an
 /// entity of its own, so squashing it doesn't change the body.
 fn pose(ctx: &mut Ctx) {
-    let mut pictures = ctx.world.query::<(&Attached, &mut d2::Sprite, &mut SpriteAnimator)>();
-    for (to, sprite, animator) in pictures.iter() {
-        let Some(player) = ctx.world.get::<Player>(to.to) else { continue };
-        let Some(body) = ctx.world.get::<d2::Character>(to.to) else { continue };
-        sprite.flip_x = player.facing < 0.0;
-        animator.play(if player.pushed_off.within(&ctx.time, 0.1) && player.on_wall.within(&ctx.time, 1.0) {
-            "jump"
-        } else if player.dashed.within(&ctx.time, 0.16) {
+    let time = &ctx.time;
+    let mut poses = Vec::new();
+    for (e, player, body) in ctx.world.query::<(Entity, &Player, &d2::Character)>().iter() {
+        let clip = if player.dashed.within(time, 0.16) {
             "dash"
-        } else if player.on_wall.within(&ctx.time, 0.05) {
+        } else if player.on_wall.within(time, 0.05) {
             "slide"
         } else if !body.grounded {
             if body.velocity.y < 0.0 { "jump" } else { "fall" }
@@ -273,6 +270,14 @@ fn pose(ctx: &mut Ctx) {
             "run"
         } else {
             "idle"
-        });
+        };
+        poses.push((e, player.facing < 0.0, clip));
+    }
+    let mut pictures = ctx.world.query::<(&Attached, &mut d2::Sprite, &mut SpriteAnimator)>();
+    for (hangs, sprite, animator) in pictures.iter() {
+        if let Some((_, left, clip)) = poses.iter().find(|(e, ..)| *e == hangs.to) {
+            sprite.flip_x = *left;
+            animator.play(clip);
+        }
     }
 }

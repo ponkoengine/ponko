@@ -3,7 +3,6 @@
 //! and what the compiler then asks about.
 
 use ponko::attach::Attached;
-use ponko::camera::CameraShake;
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -62,8 +61,11 @@ impl Plugin for Bosses {
 }
 
 fn think(ctx: &mut Ctx) {
-    let player = ctx.world.query::<(&d2::Transform, &Player)>().iter().next().map(|(t, _)| t.position);
-    let Some(player) = player.filter(|_| !ctx.wipe_covers()) else { return };
+    let player = ctx.world.query::<&d2::Transform>().filter::<With<Player>>().single();
+    let Ok(player) = player.map(|t| t.position) else { return };
+    if ctx.wipe_covers() {
+        return;
+    }
     let dt = ctx.time.dt();
     let mut landed = Vec::new();
     let mut hopped = Vec::new();
@@ -105,7 +107,7 @@ fn think(ctx: &mut Ctx) {
     for (e, at) in landed {
         effects::squash(ctx, e, vec2(1.25, 0.75));
         effects::dust(ctx, at + vec2(0.0, 20.0), 14);
-        ctx.world.resource_mut::<CameraShake>().add_trauma(0.4);
+        ctx.shake_camera(0.4);
         let sound = ctx.world.resource::<Sounds>().stomp;
         ctx.audio.play(sound);
     }
@@ -157,7 +159,7 @@ pub fn hit(ctx: &mut Ctx, e: Entity) {
     effects::squash(ctx, e, vec2(1.4, 0.6));
     effects::blink(ctx, e, 0.5);
     effects::sparkle(ctx, at + vec2(0.0, -14.0), Color::hex(0x9ad06a), 20);
-    ctx.world.resource_mut::<CameraShake>().add_trauma(0.5);
+    ctx.shake_camera(0.5);
     let sounds = *ctx.world.resource::<Sounds>();
     ctx.audio.play(sounds.stomp);
     if beaten {
@@ -171,18 +173,24 @@ pub fn hit(ctx: &mut Ctx, e: Entity) {
 }
 
 fn pose(ctx: &mut Ctx) {
-    let player = ctx.world.query::<(&d2::Transform, &Player)>().iter().next().map(|(t, _)| t.position.x);
-    let mut pictures = ctx.world.query::<(&Attached, &mut d2::Sprite, &mut SpriteAnimator)>();
-    for (to, sprite, animator) in pictures.iter() {
-        let Some(toad) = ctx.world.get::<Toad>(to.to) else { continue };
-        let Some(at) = ctx.world.get::<d2::Transform>(to.to) else { continue };
-        sprite.flip_x = player.is_some_and(|x| x > at.position.x);
-        animator.play(match toad.mood {
+    let player = ctx.world.query::<&d2::Transform>().filter::<With<Player>>().single();
+    let player = player.map_or(0.0, |t| t.position.x);
+    let mut poses = Vec::new();
+    for (e, t, toad) in ctx.world.query::<(Entity, &d2::Transform, &Toad)>().iter() {
+        let clip = match toad.mood {
             Mood::Ready => "squash",
             Mood::Spitting => "spit",
             Mood::Asleep | Mood::Tired => "tired",
             Mood::Hopping => "sit",
-        });
+        };
+        poses.push((e, player > t.position.x, clip));
+    }
+    let mut pictures = ctx.world.query::<(&Attached, &mut d2::Sprite, &mut SpriteAnimator)>();
+    for (hangs, sprite, animator) in pictures.iter() {
+        if let Some((_, right, clip)) = poses.iter().find(|(e, ..)| *e == hangs.to) {
+            sprite.flip_x = *right;
+            animator.play(clip);
+        }
     }
 }
 

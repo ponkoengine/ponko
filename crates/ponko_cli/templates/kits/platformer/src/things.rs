@@ -174,7 +174,8 @@ fn checkpoint(ctx: &mut Ctx, player: Entity, flag: Entity, at: Vec2) {
 /// The text of the sign the player stands at, at the bottom of the HUD.
 fn show_hint(ctx: &mut Ctx) {
     let Some(hud) = ctx.ui.file_screen("ui/hud.json") else { return };
-    let player = ctx.world.query::<(Entity, &d2::Transform, &Player)>().iter().next().map(|(e, t, _)| (e, t.position));
+    let player = ctx.world.query::<(Entity, &d2::Transform)>().filter::<With<Player>>().single();
+    let player = player.ok().map(|(e, t)| (e, t.position));
     let mut text = String::new();
     if let Some((player, at)) = player {
         let sign = near(ctx, player, at).into_iter().find_map(|e| ctx.world.get::<Hint>(e).cloned());

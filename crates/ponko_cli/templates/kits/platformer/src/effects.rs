@@ -1,8 +1,7 @@
 //! What makes it feel good and changes no rule: particles, squashing,
-//! blinking, the shaking camera, and all sounds.
+//! blinking, and all sounds.
 
 use ponko::attach::Attached;
-use ponko::camera::CameraShake;
 use ponko::particles::{ParticleCurve, ParticleGradient};
 use ponko::prelude::*;
 
@@ -27,7 +26,7 @@ pub struct Effects;
 
 impl Plugin for Effects {
     fn build(&self, game: Game) -> Game {
-        game.add(Phase::Late, shake)
+        game
     }
 
     fn setup(&self, ctx: &mut Ctx) {
@@ -101,11 +100,4 @@ pub fn blink(ctx: &mut Ctx, body: Entity, seconds: f32) {
         let off = Tween::alpha(0.2).seconds(0.07).then(Tween::alpha(1.0).seconds(0.07));
         ctx.world.tween(picture, off.times((seconds / 0.14) as u32).named("blink"));
     }
-}
-
-fn shake(ctx: &mut Ctx) {
-    let dt = ctx.time.game_dt();
-    let shake = ctx.world.resource_mut::<CameraShake>();
-    shake.update(dt);
-    shake.apply_2d(&mut ctx.camera);
 }

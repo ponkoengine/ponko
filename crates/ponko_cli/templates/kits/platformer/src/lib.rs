@@ -2,8 +2,8 @@
 //! toad on top of the tower. The levels, prefabs, menus and numbers are files
 //! in `assets`; `ponko editor` opens them.
 
-use ponko::camera::CameraShake;
 use ponko::prelude::*;
+use ponko::ui::touch::TouchControls;
 use ponko::ui::{Ui, UiId};
 use serde::{Deserialize, Serialize};
 
@@ -69,6 +69,7 @@ impl Run {
 /// Title, window, gravity and layers are in `assets/project.json`.
 pub fn game() -> Game {
     Game::from_project(ponko::project!())
+        .player_settings::<()>()
         .state(Screen::Title)
         .plugin(level::Levels)
         .plugin(menus::Menus)
@@ -87,11 +88,10 @@ fn setup(ctx: &mut Ctx) -> Result<(), Error> {
             .stick("move")
             .button("jump", "Jump")
             .button("dash", "Dash")
-            .button("pause", "II"),
+            .corner_button("pause", "II"),
     );
     ctx.world.insert_resource(Run::default());
     ctx.world.reflect_resource::<Run>();
-    ctx.world.insert_resource(CameraShake::default());
     ctx.world.insert_resource(
         d2::FollowCamera::default()
             .with_look_ahead(vec2(26.0, 0.0))

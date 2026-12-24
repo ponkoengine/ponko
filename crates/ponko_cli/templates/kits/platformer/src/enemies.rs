@@ -2,7 +2,6 @@
 //! prefab in `assets/prefabs`. To make another, copy the slug: the component,
 //! its system, the line in `build`, the name in `is_enemy` and the prefab.
 
-use ponko::camera::CameraShake;
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -90,7 +89,8 @@ fn slugs(ctx: &mut Ctx) {
 
 fn bats(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
-    let player = ctx.world.query::<(&d2::Transform, &Player)>().iter().next().map(|(t, _)| t.position);
+    let player = ctx.world.query::<&d2::Transform>().filter::<With<Player>>().single();
+    let player = player.ok().map(|t| t.position);
     let mut bats = ctx.world.query::<(&d2::Transform, &mut d2::Velocity, &mut d2::Sprite, &mut Bat)>();
     for (t, velocity, sprite, bat) in bats.iter() {
         let home = *bat.home.get_or_insert(t.position);
@@ -109,7 +109,7 @@ pub fn defeat(ctx: &mut Ctx, e: Entity) {
     let at = ctx.world.get::<d2::Transform>(e).map_or(Vec2::ZERO, |t| t.position);
     ctx.world.despawn(e);
     effects::sparkle(ctx, at, Color::hex(0xc89cf2), 18);
-    ctx.world.resource_mut::<CameraShake>().add_trauma(0.25);
+    ctx.shake_camera(0.25);
     let sound = ctx.world.resource::<Sounds>().stomp;
     ctx.audio.play(sound);
 }
