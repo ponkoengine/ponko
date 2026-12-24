@@ -344,7 +344,7 @@
 
 #define PONKO_QUERY_FILTER_EX_VERSION 1
 
-#define PONKO_MATERIAL_DESC_EX_VERSION 6
+#define PONKO_MATERIAL_DESC_EX_VERSION 7
 
 #define PONKO_TEXTURE_MAP_COUNT 21
 
@@ -4493,6 +4493,8 @@ typedef struct PonkoMaterialDescEx {
   struct PonkoTextureTransformOverrides texture_transform_overrides;
   bool has_custom_inputs;
   struct PonkoMaterialInputs custom_inputs;
+  float tile_size;
+  bool tile_follows_model;
 } PonkoMaterialDescEx;
 
 typedef struct PonkoNavBakeSettingsEx {

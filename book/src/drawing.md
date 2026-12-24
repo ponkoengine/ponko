@@ -156,7 +156,7 @@ Change `size` to make it longer. The transform's `scale` still scales all of
 it, corners too, so pixel art drawn three times as large takes a scale of 3
 and a size in its own pixels. `borders` gives each side a width of its own,
 and with a `region` the sprite shows one tile of a sheet. The pivot, flips,
-tint, [blend modes and materials](shaders.md) work as for any sprite. Only the
+tint, [blend modes and materials](materials.md) work as for any sprite. Only the
 repeats a camera sees are drawn.
 
 If you mark the nine parts in Aseprite ("9-slices" in a slice's properties),
@@ -586,7 +586,7 @@ look.crt = Some(d2::Crt::default());  // scanlines, a bulging screen
 </div>
 
 The UI is drawn on top of it, sharp and in its own colors; `include_ui` puts
-it under the look too. Each camera of a [split screen](split-screen.md) gets
+it under the look too. Each camera of a [split screen](viewports.md) gets
 the look for its own part. A frame without a look is drawn as if none of this
 existed; one with a look draws the world into an image as large as the window
 first and takes one full-screen pass over it, bloom about ten small ones more.

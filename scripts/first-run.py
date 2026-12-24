@@ -35,27 +35,17 @@ import tempfile
 import zlib
 
 TEMPLATES = ("2d", "3d", "headless", "server", "plugin")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEMVER = re.compile(r"^\d+\.\d+\.\d+(-rc\.[1-9]\d*)?$")
 
-# The guide's first program (book/src/getting-started.md, "Your first game"),
-# with the texture it loads made by the script.
-FIRST_GAME = """\
-use ponko::prelude::*;
 
-fn main() {
-    Game::new("My Game", 800, 600).run(|ctx| {
-        let crab = ctx.gfx.load_texture("crab.png");
-        let mut pos = vec2(400.0, 300.0);
 
-        move |ctx: &mut Ctx| {
-            if ctx.input.key_down(Key::Right) { pos.x += 200.0 * ctx.time.dt(); }
-            if ctx.input.key_down(Key::Left)  { pos.x -= 200.0 * ctx.time.dt(); }
-            if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
-            ctx.gfx.draw(crab, pos);
-        }
-    });
-}
-"""
+def first_game():
+    """The guide's first program: the first whole one of getting-started.md."""
+    with open(os.path.join(ROOT, "book", "src", "getting-started.md"), encoding="utf-8") as f:
+        programs = re.findall(r"(?s)```rust\n(use ponko::prelude::\*;\n\nfn main\(\).*?)```", f.read())
+    return next(p for p in programs if 'load_texture("crab.png")' in p)
+
 
 def pixel_png():
     """A 1x1 opaque PNG, so the first program finds its texture."""
@@ -146,7 +136,7 @@ def first_run(version, root, templates, window, dry_run):
     print(f"# write the guide's first program to {game}/src/main.rs and assets/crab.png")
     if not dry_run:
         with open(os.path.join(game, "src", "main.rs"), "w", encoding="utf-8") as f:
-            f.write(FIRST_GAME)
+            f.write(first_game())
         os.makedirs(os.path.join(game, "assets"), exist_ok=True)
         with open(os.path.join(game, "assets", "crab.png"), "wb") as f:
             f.write(pixel_png())
@@ -177,10 +167,7 @@ def selftest():
         kinds.append(kind)
         i += 12 + n
     assert kinds == [b"IHDR", b"IDAT", b"IEND"], kinds
-    # The first program is the guide's, word for word.
-    here = os.path.dirname(os.path.abspath(__file__))
-    with open(os.path.join(here, "..", "book", "src", "getting-started.md"), encoding="utf-8") as f:
-        assert FIRST_GAME in f.read(), "FIRST_GAME differs from getting-started.md's first program"
+    assert first_game().endswith("}\n")
     print("first-run.py selftest: ok")
 
 

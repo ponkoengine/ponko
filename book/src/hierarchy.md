@@ -219,7 +219,7 @@ group. In C++ the calls are `world.set_hidden(e, true)`,
 `world.is_disabled(e)`.
 
 Neither switch is sent to clients by itself; register `Hidden` or
-`Disabled` as a [replicated component](networking.md) to send it. A disabled
+`Disabled` as a [replicated component](replication.md) to send it. A disabled
 entity stays replicated.
 
 ## Cost
