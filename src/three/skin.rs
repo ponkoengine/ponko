@@ -7,10 +7,11 @@ use glam::{Mat4, Vec3};
 
 use super::AnimatedProperty;
 use super::collect::Instance3D;
+use super::pose::{SkeletonPose, Viewers};
 use super::{Assets3D, LodGroup, LodShadow, MeshData, Model, ModelMaterial, ModelMaterials, Transform3D, linear};
 use crate::attach::Attached3D;
 use crate::hierarchy::{Disabled, Hidden};
-use ponko_ecs::{Component, Entity, Without, World};
+use ponko_ecs::{Component, Entity, Or, With, Without, World};
 
 /// One joint of a [`Skeleton`]: its name, the joint it hangs from, and
 /// where it sits relative to that joint when nothing moves it (its rest
@@ -99,10 +100,10 @@ impl SkeletonJoint {
 #[derive(Debug, Clone, Component)]
 pub struct Skeleton {
     joints: Arc<[SkeletonJoint]>,
-    pub(crate) morphs: MorphPose,
     /// Where each joint sits relative to its parent, as the next frame
     /// draws it; starts at the rest pose. Joints past its end stay at rest.
-    pub pose: Vec<Transform3D>,
+    /// An animated pose is worked out when it is read, or drawn.
+    pub pose: SkeletonPose,
     /// Each joint's matrix in the entity's space, worked out from `pose`
     /// just before drawing (zero for a hidden joint and what hangs from it).
     matrices: Vec<Mat4>,
@@ -171,11 +172,10 @@ impl Skeleton {
     }
 
     pub(crate) fn from_shared(joints: Arc<[SkeletonJoint]>) -> Self {
-        let pose = joints.iter().map(|j| j.rest).collect();
+        let pose = SkeletonPose::rest(joints.clone());
         let rest_hidden = joints.iter().any(|j| !j.visible);
         let mut s = Self {
             joints,
-            morphs: MorphPose::default(),
             pose,
             matrices: Vec::new(),
             rest_hidden,
@@ -204,7 +204,11 @@ impl Skeleton {
                 *pose = new.rest;
             }
         }
+        let (pose, morphs) = (self.pose.clone(), self.pose.morphs().clone());
         self.joints = Arc::clone(&new.joints);
+        self.reset_pose();
+        self.pose.clone_from_slice(&pose);
+        *self.pose.morphs_mut() = morphs;
         self.rest_hidden = new.rest_hidden;
         self.update();
         true
@@ -245,9 +249,13 @@ impl Skeleton {
     /// assert_eq!(s.pose[0], ponko::d3::Transform::default());
     /// ```
     pub fn reset_pose(&mut self) {
-        self.morphs.clear();
-        self.pose.clear();
-        self.pose.extend(self.joints.iter().map(|j| j.rest));
+        // Nothing plays: at rest.
+        self.pose.start(&self.joints);
+    }
+
+    /// Forgets the pose for another: `ops` say how to work it out.
+    pub(super) fn start_pose(&mut self) -> (&Arc<[SkeletonJoint]>, &mut Vec<super::pose::Op>) {
+        (&self.joints, self.pose.start(&self.joints))
     }
 
     /// Writes sampled morph channels by name, preserving all unrelated weights.
@@ -261,7 +269,7 @@ impl Skeleton {
     /// assert_eq!(weights.get(0), 0.5);
     /// ```
     pub fn write_morph_weights(&self, names: &[String], weights: &mut MorphWeights) {
-        self.morphs.write(names, weights);
+        self.pose.morphs().write(names, weights);
     }
 
     /// Joint `joint`'s matrix in the entity's own space, from `pose` as it
@@ -327,7 +335,7 @@ impl Skeleton {
     /// ```
     #[must_use]
     pub fn property(&self, target: AnimatedProperty) -> Option<glam::Vec4> {
-        self.morphs.property(target).map(|(v, c)| v / c)
+        self.pose.morphs().property(target).map(|(v, c)| v / c)
     }
 
     /// Sets `target` to `value` for this frame, as a clip sampled at full
@@ -344,7 +352,7 @@ impl Skeleton {
     /// assert!(!s.joint_visible(0));
     /// ```
     pub fn set_property(&mut self, target: AnimatedProperty, value: glam::Vec4) {
-        self.morphs.set_property(target, value, 1.0);
+        self.pose.morphs_mut().set_property(target, value, 1.0);
     }
 
     /// Whether joint `joint` itself shows this frame: its rest visibility
@@ -359,21 +367,14 @@ impl Skeleton {
     /// ```
     #[must_use]
     pub fn joint_visible(&self, joint: usize) -> bool {
-        let Some(j) = self.joints.get(joint) else {
-            return true;
-        };
-        let rest = if j.visible { 1.0 } else { 0.0 };
-        match self.morphs.property(AnimatedProperty::JointVisible(joint)) {
-            Some((v, c)) => v.x + (1.0 - c) * rest >= 0.5,
-            None => j.visible,
-        }
+        joint >= self.joints.len() || !super::pose::hides(&self.joints, self.pose.morphs(), joint)
     }
 
     /// Works out every joint's matrix from the pose, for drawing. A hidden
     /// joint's matrix is zero, and so are those of the joints under it.
     pub(crate) fn update(&mut self) {
         self.matrices.clear();
-        let hides = self.rest_hidden || self.morphs.keys_visibility();
+        let hides = self.rest_hidden || self.pose.morphs().keys_visibility();
         for (i, j) in self.joints.iter().enumerate() {
             let local = self.pose.get(i).unwrap_or(&j.rest).matrix();
             let m = match j.parent {
@@ -385,6 +386,18 @@ impl Skeleton {
                 self.matrices[i] = Mat4::ZERO;
             }
         }
+    }
+
+    /// Joint `joint`'s matrix as [`update`](Self::update) would work it out,
+    /// without posing the rest of a skeleton that isn't posed yet.
+    fn drawn_matrix(&self, joint: usize) -> Option<Mat4> {
+        if !self.pose.is_pending() {
+            return self.matrices.get(joint).copied();
+        }
+        let morphs = self.pose.morphs();
+        let hides = self.rest_hidden || morphs.keys_visibility();
+        self.pose
+            .chain_matrix(joint, |j| hides && super::pose::hides(&self.joints, morphs, j))
     }
 
     /// The joint matrices as of the last [`update`](Self::update).
@@ -770,6 +783,14 @@ pub(crate) struct SkinFrame {
     warned_loop: bool,
     links: JointLinks,
     shared: Vec<(Model, Entity, Entity)>,
+    /// Who sees what: set before [`collect`](Self::collect), and everything
+    /// is posed when it isn't.
+    pub viewers: Viewers,
+    /// The meshes worn with a [`SkinOf`]: the skeleton's entity (sorted by
+    /// it), the mesh and its [`morph_reach`].
+    worn: Vec<(Entity, u32, f32)>,
+    /// How many animated skeletons nobody saw, so that they weren't posed.
+    pub unposed: usize,
 }
 
 impl SkinFrame {
@@ -784,10 +805,21 @@ impl SkinFrame {
         self.links.forget_unused();
         {
             crate::profile_scope!("render/collect/skins/pose");
-            world.query::<&mut Skeleton>().par_for_each(Skeleton::update);
+            self.worn.clear();
+            let worn = &mut self.worn;
+            let mut parts = world
+                .query::<(&Model, &SkinOf, Option<&MorphWeights>)>()
+                .filter::<Without<Hidden>>();
+            parts.for_each(|(m, of, w)| worn.push((of.0, m.mesh.id, morph_reach(assets, m.mesh.id, w))));
+            worn.sort_unstable_by_key(|w| w.0.to_bits());
+            // What hangs from something has its place only after `attach`;
+            // that works out the joints it needs by itself.
+            type Free = (Without<AttachToJoint>, Without<Attached3D>);
+            type Hanging = Or<(With<AttachToJoint>, With<Attached3D>)>;
+            let free = self.pose_seen::<Free>(world, assets);
+            self.attach(world);
+            self.unposed = free + self.pose_seen::<Hanging>(world, assets);
         }
-
-        self.attach(world);
 
         let out = &mut Out {
             draws: &mut self.draws,
@@ -940,6 +972,63 @@ impl SkinFrame {
         self.remember();
     }
 
+    /// Works out the joints of every skeleton that somebody can see (all
+    /// cores), and returns how many are left as they are: their draws are
+    /// empty this frame.
+    fn pose_seen<F: ponko_ecs::QueryFilter>(&self, world: &mut World, assets: &Assets3D) -> usize {
+        let (viewers, worn) = (&self.viewers, &self.worn);
+        let left = std::sync::atomic::AtomicUsize::new(0);
+        world
+            .query::<(
+                Entity,
+                &mut Skeleton,
+                Option<&Transform3D>,
+                Option<&Model>,
+                Option<&LodGroup>,
+                Option<&MorphWeights>,
+            )>()
+            .filter::<F>()
+            .par_for_each(|(e, s, t, model, group, weights)| {
+                if s.pose.is_pending() && viewers.on {
+                    let parts = &worn[worn.partition_point(|w| w.0.to_bits() < e.to_bits())..];
+                    let parts = parts.iter().take_while(|w| w.0 == e).map(|w| (w.1, w.2));
+                    let own = model.map(|m| (m.mesh.id, morph_reach(assets, m.mesh.id, weights)));
+                    let levels = group.into_iter().flat_map(|g| &g.levels).flat_map(|l| {
+                        let casters = match &l.shadow {
+                            LodShadow::Casters(casters) => &casters[..],
+                            LodShadow::Same => &[],
+                        };
+                        l.renderers.iter().chain(casters)
+                    });
+                    let seen = |at: Mat4, scale: f32, (mesh, morphed): (u32, f32), s: &mut Skeleton| {
+                        let slot = (mesh & super::SLOT_MASK) as usize;
+                        let Some(skin) = assets.skins.get(slot).and_then(Option::as_ref) else {
+                            return false; // not posed by it
+                        };
+                        let Some((far, stretch)) = s.pose.reach(skin) else {
+                            return true;
+                        };
+                        viewers.see(at.w_axis.truncate(), (far + stretch * morphed) * scale)
+                    };
+                    let shown = t.is_some_and(|t| {
+                        let (at, scale) = placed(t);
+                        own.into_iter().chain(parts).any(|mesh| seen(at, scale, mesh, s))
+                            || levels.into_iter().any(|r| {
+                                let scale = scale * r.offset.scale.abs().max_element();
+                                let mesh = (r.mesh.id, morph_reach(assets, r.mesh.id, weights));
+                                seen(at * r.offset.matrix(), scale, mesh, s)
+                            })
+                    });
+                    if !shown {
+                        left.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        return;
+                    }
+                }
+                s.update();
+            });
+        left.into_inner()
+    }
+
     /// Moves what is attached to joints: first what hangs from a skeleton that
     /// is attached to nothing, then what hangs from those, and so on, so a
     /// whole chain is in this frame's place. Children of what moved
@@ -985,13 +1074,13 @@ impl SkinFrame {
             let (Some(s), Some(t)) = (world.get::<Skeleton>(a.skeleton), world.get::<Transform3D>(a.skeleton)) else {
                 continue;
             };
-            let Some(joint) = s.matrices().get(a.joint) else {
+            let Some(joint) = s.drawn_matrix(a.joint) else {
                 continue;
             };
             // On a hidden joint, or a model hidden so itself: no size (and a
             // light no light) until it shows again.
-            let hidden = *joint == Mat4::ZERO || t.scale == Vec3::ZERO;
-            let at = t.matrix() * a.holder(s, *joint) * a.offset.matrix();
+            let hidden = joint == Mat4::ZERO || t.scale == Vec3::ZERO;
+            let at = t.matrix() * a.holder(s, joint) * a.offset.matrix();
             let Some(mine) = world.get_mut::<Transform3D>(*e) else {
                 continue;
             };
@@ -1110,6 +1199,18 @@ impl PoseHistory {
     }
 }
 
+/// How far `mesh`'s morph targets can move its corners with these weights;
+/// infinite for in-between shapes, which say so only once expanded.
+fn morph_reach(assets: &Assets3D, mesh: u32, weights: Option<&MorphWeights>) -> f32 {
+    assets.morph(mesh).map_or(0.0, |m| {
+        if !m.frames.is_empty() {
+            return f32::INFINITY;
+        }
+        let weights = weights.map_or(&m.defaults[..], |w| &w.0[..]);
+        m.reach * weights.iter().fold(0.0f32, |a, v| a.max(v.abs()))
+    })
+}
+
 /// A model's matrix and largest scale, from its transform.
 fn placed(t: &Transform3D) -> (Mat4, f32) {
     (t.matrix(), t.scale.abs().max_element())
@@ -1145,7 +1246,9 @@ fn add(
         return;
     };
     let first = out.matrices.len() as u32;
-    let morph = assets.morph(m.mesh.id);
+    // Nobody sees it: it keeps its number among the draws, and no more.
+    let unseen = s.is_some_and(|s| s.pose.is_pending());
+    let morph = assets.morph(m.mesh.id).filter(|_| !unseen);
     // How far the shape can move corners this frame.
     let (morph_first, morph_count, reach) = match morph {
         Some(morph) => {
@@ -1162,6 +1265,7 @@ fn add(
     };
     let mut matrix = matrix;
     let bounds = match (assets.skin(m.mesh.id), s) {
+        (Some(_), Some(_)) if unseen => (Vec3::ZERO, -1.0),
         (Some(skin), Some(s)) => {
             let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
             let mut spheres = 0;
@@ -1243,7 +1347,7 @@ fn add(
 }
 
 /// The longest of a matrix's three axes.
-fn max_scale(m: Mat4) -> f32 {
+pub(super) fn max_scale(m: Mat4) -> f32 {
     m.x_axis
         .truncate()
         .length()
@@ -1755,162 +1859,115 @@ mod tests {
 /// Morph weights by name, and the clips' other values
 /// ([`AnimatedProperty`]), blended the same way.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct MorphPose(
-    Vec<(Arc<str>, f32, f32, bool)>,
-    Vec<(AnimatedProperty, glam::Vec4, f32, bool)>,
-);
+pub(crate) struct MorphPose(Vec<(Arc<str>, f32, f32)>, Vec<(AnimatedProperty, glam::Vec4, f32)>);
 impl MorphPose {
+    pub const fn new() -> Self {
+        Self(Vec::new(), Vec::new())
+    }
     pub fn clear(&mut self) {
-        for (_, v, coverage, active) in &mut self.0 {
-            *v = 0.;
-            *coverage = 0.;
-            *active = false;
-        }
-        for (_, v, coverage, active) in &mut self.1 {
-            *v = glam::Vec4::ZERO;
-            *coverage = 0.;
-            *active = false;
-        }
+        self.0.clear();
+        self.1.clear();
     }
+    /// Blends `target` towards `value`, a clip's sample or a game's own.
     pub fn set_property(&mut self, target: AnimatedProperty, value: glam::Vec4, weight: f32) {
-        if let Some((_, v, c, active)) = self.1.iter_mut().find(|(t, _, _, _)| *t == target) {
+        if let Some((_, v, c)) = self.1.iter_mut().find(|(t, ..)| *t == target) {
             *v += (value - *v) * weight;
             *c += (1. - *c) * weight;
-            *active = true;
         } else {
-            self.1.push((target, value * weight, weight, true));
+            self.1.push((target, value * weight, weight));
         }
     }
-    /// `target`'s value sum and coverage, when a clip keyed it.
+    /// `target`'s weighted sum and coverage, when a clip keyed it.
     pub fn property(&self, target: AnimatedProperty) -> Option<(glam::Vec4, f32)> {
-        self.1
-            .iter()
-            .find(|(t, _, c, active)| *active && *c > 0. && *t == target)
-            .map(|&(_, v, c, _)| (v, c))
+        self.properties().find(|(t, ..)| *t == target).map(|(_, v, c)| (v, c))
     }
-    /// The keyed properties: target, value sum and coverage.
+    /// Every property keyed this frame, with its weighted sum and coverage.
     pub fn properties(&self) -> impl Iterator<Item = (AnimatedProperty, glam::Vec4, f32)> + '_ {
-        self.1
-            .iter()
-            .filter(|(_, _, c, active)| *active && *c > 0.)
-            .map(|&(t, v, c, _)| (t, v, c))
+        self.1.iter().filter(|(_, _, c)| *c > 0.).copied()
     }
-    /// Whether a clip keyed a joint's visibility.
+    /// Whether a joint's visibility is keyed.
     pub fn keys_visibility(&self) -> bool {
-        self.1
-            .iter()
-            .any(|(t, _, _, active)| *active && matches!(t, AnimatedProperty::JointVisible(_)))
+        (self.1.iter()).any(|(t, ..)| matches!(t, AnimatedProperty::JointVisible(_)))
     }
-    /// Whether a clip keyed a material.
+    /// Whether a material's value is keyed.
     pub fn keys_materials(&self) -> bool {
-        self.1
-            .iter()
-            .any(|(t, _, _, active)| *active && matches!(t, AnimatedProperty::Material(..)))
+        (self.1.iter()).any(|(t, ..)| matches!(t, AnimatedProperty::Material(..)))
     }
-    pub fn set(&mut self, name: &str, value: f32, weight: f32) {
-        if let Some((_, v, c, active)) = self.0.iter_mut().find(|(n, _, _, _)| &**n == name) {
+    pub fn set(&mut self, name: &Arc<str>, value: f32, weight: f32) {
+        if let Some((_, v, c)) = self.0.iter_mut().find(|(n, ..)| n == name) {
             *v += (value - *v) * weight;
             *c += (1. - *c) * weight;
-            *active = true;
         } else {
-            self.0.push((Arc::from(name), value * weight, weight, true));
+            self.0.push((name.clone(), value * weight, weight));
         }
     }
     pub fn mix(&mut self, source: &Self, weight: f32) {
-        for (_, v, c, active) in &mut self.1 {
-            if *active {
-                *v *= 1. - weight;
-                *c *= 1. - weight;
-            }
+        for (_, v, c) in &mut self.1 {
+            *v *= 1. - weight;
+            *c *= 1. - weight;
         }
-        for &(target, value, coverage, active) in &source.1 {
-            if !active {
-                continue;
-            }
-            if let Some((_, v, c, a)) = self.1.iter_mut().find(|(t, _, _, _)| *t == target) {
+        for &(target, value, coverage) in &source.1 {
+            if let Some((_, v, c)) = self.1.iter_mut().find(|(t, ..)| *t == target) {
                 *v += value * weight;
                 *c += coverage * weight;
-                *a = true;
             } else {
-                self.1.push((target, value * weight, coverage * weight, true));
+                self.1.push((target, value * weight, coverage * weight));
             }
         }
-        for (_, v, c, active) in &mut self.0 {
-            if *active {
-                *v *= 1. - weight;
-                *c *= 1. - weight;
-            }
+        for (_, v, c) in &mut self.0 {
+            *v *= 1. - weight;
+            *c *= 1. - weight;
         }
-        for (name, value, coverage, active) in &source.0 {
-            if !active {
-                continue;
-            }
-            if let Some((_, v, c, a)) = self.0.iter_mut().find(|(n, _, _, _)| n == name) {
+        for (name, value, coverage) in &source.0 {
+            if let Some((_, v, c)) = self.0.iter_mut().find(|(n, ..)| n == name) {
                 *v += value * weight;
                 *c += coverage * weight;
-                *a = true;
             } else {
-                self.0.push((name.clone(), value * weight, coverage * weight, true));
+                self.0.push((name.clone(), value * weight, coverage * weight));
             }
         }
     }
     pub fn layer(&mut self, source: &Self, weight: f32, additive: bool) {
-        for &(target, value, coverage, active) in &source.1 {
-            if !active {
-                continue;
-            }
-            if let Some((_, v, c, a)) = self.1.iter_mut().find(|(t, _, _, _)| *t == target) {
+        for &(target, value, coverage) in &source.1 {
+            if let Some((_, v, c)) = self.1.iter_mut().find(|(t, ..)| *t == target) {
                 if additive {
                     *v += value * weight;
                 } else {
                     *v = *v * (1. - coverage * weight) + value * weight;
                     *c += (1. - *c) * coverage * weight;
                 }
-                *a = true;
             } else {
-                self.1.push((
-                    target,
-                    value * weight,
-                    if additive { 0. } else { coverage * weight },
-                    true,
-                ));
+                let coverage = if additive { 0. } else { coverage * weight };
+                self.1.push((target, value * weight, coverage));
             }
         }
-        for (name, value, coverage, active) in &source.0 {
-            if !active {
-                continue;
-            }
-            if let Some((_, v, c, a)) = self.0.iter_mut().find(|(n, _, _, _)| n == name) {
+        for (name, value, coverage) in &source.0 {
+            if let Some((_, v, c)) = self.0.iter_mut().find(|(n, ..)| n == name) {
                 if additive {
                     *v += value * weight;
                 } else {
                     *v = *v * (1. - coverage * weight) + value * weight;
                     *c += (1. - *c) * coverage * weight;
                 }
-                *a = true;
             } else {
-                self.0.push((
-                    name.clone(),
-                    value * weight,
-                    if additive { 0. } else { coverage * weight },
-                    true,
-                ));
+                let coverage = if additive { 0. } else { coverage * weight };
+                self.0.push((name.clone(), value * weight, coverage));
             }
         }
     }
     pub fn is_empty(&self) -> bool {
-        !self.0.iter().any(|(_, _, _, active)| *active)
+        self.0.is_empty()
     }
     pub fn write_base(&self, names: &[String], base: &MorphWeights, weights: &mut MorphWeights) {
-        for (name, value, coverage, active) in &self.0 {
-            if *active && let Some(i) = names.iter().position(|n| n == &**name) {
+        for (name, value, coverage) in &self.0 {
+            if let Some(i) = names.iter().position(|n| n == &**name) {
                 weights.set(i, value + base.get(i) * (1. - coverage));
             }
         }
     }
     pub fn write(&self, names: &[String], weights: &mut MorphWeights) {
-        for (name, value, coverage, active) in &self.0 {
-            if *active && let Some(i) = names.iter().position(|n| n == &**name) {
+        for (name, value, coverage) in &self.0 {
+            if let Some(i) = names.iter().position(|n| n == &**name) {
                 weights.set(i, value + weights.get(i) * (1. - coverage));
             }
         }

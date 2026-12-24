@@ -131,6 +131,7 @@ not measured again.
 | `storage.md` | — | | | | |
 | `player-settings.md` | — | | | | |
 | `options-page.md` | — | | | | |
+| `captions.md` | — | | | | |
 | `reflection.md` | — | | | | |
 | `determinism.md` | 0.2.1 | `9ea329d7` | an agent | `Rng::unit_vec2` integer disk sampling, `world_hash` order-free sum match the sources; the 0.45 ms hash figure is dated, not re-measured |  |
 | `spatial.md` | — | | | | |

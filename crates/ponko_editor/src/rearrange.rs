@@ -677,8 +677,12 @@ pub fn window(ctx: &egui::Context, editor: &mut Editor) {
                 };
             });
     });
-    ctx.move_to_top(shown.response.layer_id);
-    let keys = !egui::Popup::is_any_open(ctx) && !ctx.text_edit_focused();
+    // Nothing but a list of its own is over it.
+    let list = egui::Popup::is_any_open(ctx);
+    if !list {
+        ctx.move_to_top(shown.response.layer_id);
+    }
+    let keys = !list && !ctx.text_edit_focused();
     if keys && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
         answer = Some(Answer::Cancel);
     }

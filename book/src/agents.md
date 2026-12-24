@@ -359,7 +359,7 @@ correctness or a performance improvement.
 
 ### Validation bundles
 
-`cargo run --example validation_bundle -- --out DIR --variant buggy|fixed`
+`cargo run -p ponko_mcp --example validation_bundle -- --out DIR --variant buggy|fixed`
 writes one self-contained directory for a run: build identity, scenario and
 seed, the commands and MCP calls made, each check's outcome with the failing
 tick, logs, performance reports, screenshots of a windowed run, and the hash

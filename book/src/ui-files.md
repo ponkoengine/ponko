@@ -154,6 +154,7 @@ if ctx.ui.action(page, "volume")
 | `ctx.ui.open_hud(path)` | A HUD: under every menu, without the input. |
 | `ctx.ui.close(screen)` | Closes either, wherever in the stack it is. |
 | `Game::state_screen_file(state, path, mode)` | Up as long as the game is in a [state](states.md). |
+| `Game::state_hud(state, path)` | A HUD, up as long as the game is in a state, also under its pause menu. |
 | `ctx.ui.file_screen(path)` | The one that is open, for a system that didn't open it. |
 | `ctx.ui.add_file(parent, path)` | Part of a screen made in code. |
 | `ctx.ui.load(path)` | Only makes the nodes, for you to push. They stay until you remove them. |

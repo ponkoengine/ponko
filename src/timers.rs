@@ -476,6 +476,7 @@ pub(crate) fn clock_loaded(world: &mut World, save: &serde_json::Value) {
     }
 }
 
+/// # Holding timers
 impl Ctx {
     /// Stops the clock of the [`timers`](crate::timers) (every
     /// [`Cooldown`], [`Repeat`], [`Recent`] and [`Lifetime`]) or lets it go

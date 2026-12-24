@@ -1,7 +1,7 @@
 //! The `coin_dash` reference game's menus, played headlessly with frames
 //! (`Game::headless_frames`): the real input mapping, the
 //! retained-UI settings screen and the HUD all run, with no window or GPU.
-//! An input scenario presses keys and clicks the settings screen's buttons
+//! An input scenario presses keys and clicks a button of the options page
 //! by name, and checks the UI tree at every step: title, settings, back to
 //! the title, a round, the pause screen, the title again, and the settings
 //! closed with Escape.
@@ -13,7 +13,7 @@ use game::*;
 use ponko::actions::InputEvent;
 use ponko::prelude::*;
 use ponko::scenario::{InputScenario, ScenarioCheck};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// A key tapped: down on `tick`, up on the next.
@@ -55,45 +55,30 @@ fn same_as_file(scenario: &InputScenario, name: &str) {
 #[test]
 fn coin_dash_menus_lead_into_play_and_back_with_the_ui_checked_at_each_step() {
     // ANCHOR: menus
-    let settings = || ScenarioCheck::ui("settings");
+    // The options page is the engine's; its button "Done" is named `done`.
+    let done = || ScenarioCheck::ui("done");
     let mut scenario = InputScenario::new()
-        // Title: the settings screen is not built yet.
-        .expect(5, settings().exists(false));
-    // O opens the settings: the rules change the screen in tick 10, and the
-    // settings are up when the next tick starts.
-    scenario = tap(scenario, 10, Key::O)
-        .expect(11, settings().shown(true))
-        .expect(
-            11,
-            ScenarioCheck::ui("settings.back")
-                .shown(true)
-                .text("Back")
-                .focused(false),
-        )
-        .expect(11, ScenarioCheck::ui("settings.scale").text("100%"));
-    // Tab twice: past "-" to "+".
-    scenario = tap(scenario, 14, Key::Tab);
-    scenario = tap(scenario, 16, Key::Tab).expect(16, ScenarioCheck::ui("settings.scale_up").focused(true));
-    // Click "+": the UI scale goes up a step.
+        // Title: the options are not there yet.
+        .expect(5, done().exists(false));
+    // O opens the options: the rules change the screen in tick 10, and the
+    // page is up when the next tick starts.
+    scenario = tap(scenario, 10, Key::O).expect(11, done().shown(true).text("Done").focused(false));
+    // The first row is the loudness of everything: a step quieter.
+    scenario = tap(scenario, 14, Key::Left);
+    // "Done" (clicked in frame 25) closes the page, and the game leaves the
+    // screen in the next tick.
     scenario = scenario
-        .click(20, "settings.scale_up")
-        .expect(20, ScenarioCheck::ui("settings.scale").text("125%"))
-        // "Back" (clicked in frame 25) leaves in tick 26.
-        .click(25, "settings.back")
-        .expect(25, settings().shown(true))
-        .expect(26, settings().exists(true).shown(false));
+        .expect(24, done().shown(true))
+        .click(25, "done")
+        .expect(26, done().shown(false));
     // Enter starts a round; Escape pauses it; Q goes back to the title.
-    scenario = tap(scenario, 30, Key::Enter).expect(31, settings().shown(false));
-    scenario = tap(scenario, 40, Key::Escape).expect(41, settings().shown(false));
+    scenario = tap(scenario, 30, Key::Enter).expect(31, done().shown(false));
+    scenario = tap(scenario, 40, Key::Escape).expect(41, done().shown(false));
     scenario = tap(scenario, 45, Key::Q);
-    // The settings again, kept as they were; Escape closes them (the UI
-    // pops the screen, the game leaves it).
-    scenario = tap(scenario, 50, Key::O)
-        .expect(51, settings().shown(true))
-        .expect(51, ScenarioCheck::ui("settings.scale").text("125%"));
+    // The options again; Escape closes them.
+    scenario = tap(scenario, 50, Key::O).expect(51, done().shown(true));
     scenario = tap(scenario, 55, Key::Escape)
-        .expect(55, settings().shown(false))
-        .expect(56, settings().shown(false))
+        .expect(56, done().shown(false))
         .duration(60)
         .named("coin dash menus");
     // ANCHOR_END: menus
@@ -102,6 +87,8 @@ fn coin_dash_menus_lead_into_play_and_back_with_the_ui_checked_at_each_step() {
     // Every frame, what was shown, for the screens the scenario can't name.
     let seen = Rc::new(RefCell::new(Vec::<(u64, Shown)>::new()));
     let log = seen.clone();
+    let quieter = Rc::new(Cell::new(false));
+    let heard = quieter.clone();
     let game = Game::new("coin dash menus", ARENA.x as u32, ARENA.y as u32)
         .seed(SEED)
         .headless_frames(true)
@@ -109,8 +96,9 @@ fn coin_dash_menus_lead_into_play_and_back_with_the_ui_checked_at_each_step() {
         .system(move |ctx: &mut Ctx| {
             let shown = Shown {
                 screen: screen(&ctx.world),
-                settings_ui: ctx.ui.find("settings").is_some_and(|id| ctx.ui.is_shown(id)),
+                settings_ui: ctx.options_open(),
             };
+            heard.set(ctx.settings.volume("master") < 1.0);
             log.borrow_mut().push((ctx.time.sim_tick() - 1, shown));
         });
     let (world, report) = game.run_headless_scenario(scenario);
@@ -120,12 +108,12 @@ fn coin_dash_menus_lead_into_play_and_back_with_the_ui_checked_at_each_step() {
     let shown = |screen, settings_ui| Shown { screen, settings_ui };
     assert_eq!(at(5), shown(Screen::Title, false));
     assert_eq!(at(11), shown(Screen::Settings, true));
-    assert_eq!(at(26), shown(Screen::Title, false));
+    assert_eq!(at(27), shown(Screen::Title, false));
     assert_eq!(at(31), shown(Screen::Playing, false));
     assert_eq!(at(41), shown(Screen::Paused, false));
     assert_eq!(at(46), shown(Screen::Title, false));
     assert_eq!(at(51), shown(Screen::Settings, true));
-    assert_eq!(at(56), shown(Screen::Title, false));
+    assert_eq!(at(57), shown(Screen::Title, false));
     // The screens in order, each once: nothing in between.
     let mut order: Vec<Screen> = Vec::new();
     for (_, s) in seen.borrow().iter() {
@@ -135,20 +123,20 @@ fn coin_dash_menus_lead_into_play_and_back_with_the_ui_checked_at_each_step() {
     }
     use Screen::*;
     assert_eq!(order, [Title, Settings, Title, Playing, Paused, Title, Settings, Title]);
-    // The click on "+" changed the setting, and a round was started.
-    assert_eq!(world.resource::<settings::Settings>().ui_scale, 1.25);
+    // Left made it quieter, and a round was started.
+    assert!(quieter.get(), "the options changed the volume");
     assert_eq!(world.resource::<Round>().number, 1);
 }
 
 #[test]
 fn coin_dash_menus_fade_in_on_the_ui_clock() {
-    // O opens the settings in frame 26, Escape closes them in frame 40.
+    // O opens the options in frame 26, Escape closes them in frame 40.
     let scenario = tap(tap(InputScenario::new(), 25, Key::O), 40, Key::Escape)
         .duration(70)
         .named("coin dash menu motion");
-    // Every frame: the screen, how far its text has come in, and the
-    // settings screen's opacity and whether it takes input.
-    let seen = Rc::new(RefCell::new(Vec::<(Screen, f32, f32, bool)>::new()));
+    // Every frame: the screen, how far its text has come in, and whether the
+    // options are open.
+    let seen = Rc::new(RefCell::new(Vec::<(Screen, f32, bool)>::new()));
     let log = seen.clone();
     let game = Game::new("coin dash menu motion", ARENA.x as u32, ARENA.y as u32)
         .seed(SEED)
@@ -156,13 +144,7 @@ fn coin_dash_menus_fade_in_on_the_ui_clock() {
         .plugin(CoinDash)
         .system(move |ctx: &mut Ctx| {
             let text = ctx.world.resource::<MenuFade>().shown;
-            // Laid out as the frame's drawing lays it out, after the
-            // systems that pushed or popped a screen.
-            ctx.ui.layout(ARENA);
-            let settings = ctx.ui.find("settings");
-            let opacity = settings.and_then(|id| ctx.ui.drawn(id)).map_or(0.0, |d| d.opacity);
-            let up = settings.is_some_and(|id| ctx.ui.is_shown(id));
-            log.borrow_mut().push((screen(&ctx.world), text, opacity, up));
+            log.borrow_mut().push((screen(&ctx.world), text, ctx.options_open()));
         });
     let (_, report) = game.run_headless_scenario(scenario);
     report.assert_passed();
@@ -175,21 +157,11 @@ fn coin_dash_menus_fade_in_on_the_ui_clock() {
     // The title's text fades and rises in.
     let title: Vec<f32> = seen.iter().take_while(|s| s.0 == Screen::Title).map(|s| s.1).collect();
     assert!(fades_in(&title), "the title text fades in: {title:?}");
-    // The settings screen fades in while it already takes input...
-    let open: Vec<f32> = (seen.iter())
-        .skip_while(|s| s.0 != Screen::Settings)
-        .take_while(|s| s.0 == Screen::Settings)
-        .map(|s| s.2)
-        .collect();
-    assert!(fades_in(&open), "the settings screen fades in: {open:?}");
-    // ...and fades out without input under the title's text coming back.
+    // The options are open, and the title's text comes in again after them.
+    assert!(seen.iter().any(|s| s.0 == Screen::Settings && s.2), "the options open");
     let back = seen.iter().rposition(|s| s.0 == Screen::Settings).unwrap() + 1;
     let after = &seen[back..];
-    assert!(after.iter().all(|s| s.0 == Screen::Title && !s.3));
-    assert!(
-        after.iter().any(|s| s.2 > 0.0 && s.2 < 1.0),
-        "the settings fade out: {after:?}"
-    );
+    assert!(after.iter().all(|s| s.0 == Screen::Title && !s.2));
     let title_again: Vec<f32> = after.iter().map(|s| s.1).collect();
     assert!(fades_in(&title_again), "the title text fades in again: {title_again:?}");
 }

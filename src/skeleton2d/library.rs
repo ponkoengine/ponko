@@ -70,6 +70,7 @@ impl SkeletonLibrary {
     }
 }
 
+/// # 2D skeletons
 impl Ctx {
     /// Loads a skeleton file (Ponko's format or a Spine JSON export, see
     /// [`SkeletonData::from_json`]) and the images it names, found next to

@@ -264,7 +264,7 @@ pub struct Ctx {
     pub(crate) wipes: crate::wipe::Wipes,
     /// The shake that is laid over the cameras until the next frame.
     pub(crate) shaken: Option<crate::camera::shake::Shaken>,
-    /// The screens of [`Game::state_screen`](crate::Game::state_screen) that are up.
+    /// The screens of [`Game::state_screen`](crate::game::Game::state_screen) that are up.
     pub(crate) screens_up: crate::state::ScreensUp,
     /// Where the control endpoint listens, if it's on.
     pub(crate) control_addr: Option<std::net::SocketAddr>,
@@ -475,10 +475,12 @@ pub struct Ctx {
     /// # }
     /// ```
     pub settings: crate::settings::Settings,
+    pub(crate) captions: crate::captions::Captions,
     /// The options page, while it is open.
     pub(crate) options: Option<Box<crate::options::Open>>,
 }
 
+/// # The game, its window and its chance
 impl Ctx {
     /// [`Ctx::new`] on the heap, for the game loops: a `Ctx` is tens of
     /// kilobytes, and a debug build copies it from frame to frame while it
@@ -689,6 +691,7 @@ impl Ctx {
             debug: crate::debug::DebugDraw::default(),
             storage: crate::storage::Storage::default(),
             settings: Default::default(),
+            captions: Default::default(),
             options: None,
         };
         ctx.gfx.ui_files.lend(&mut ctx.ui);
@@ -730,7 +733,7 @@ impl Ctx {
     }
 
     /// Whether frames are drawn: in a window, or without one
-    /// ([`Game::draw_offscreen`](crate::Game::draw_offscreen)).
+    /// ([`Game::draw_offscreen`](crate::game::Game::draw_offscreen)).
     pub(crate) fn draws_frames(&self) -> bool {
         !self.headless || self.gfx.renderer.is_some()
     }
@@ -1557,7 +1560,7 @@ impl Ctx {
         self.stand_with_roots::<StyledSprite>(first);
     }
 
-    /// The GPU a [`Game::draw_offscreen`](crate::Game::draw_offscreen) run
+    /// The GPU a [`Game::draw_offscreen`](crate::game::Game::draw_offscreen) run
     /// draws on (name and backend), or `None` without a renderer. Unstable
     /// (`bench-internals`).
     #[doc(hidden)]

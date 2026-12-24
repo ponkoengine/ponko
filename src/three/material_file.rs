@@ -39,6 +39,7 @@ struct Mixed {
     images: Vec<String>,
 }
 
+/// # Material files
 impl Ctx {
     /// Loads a material file: what a surface looks like, in a file of its
     /// own that many things can use, like `materials/stone.json`:
@@ -49,7 +50,7 @@ impl Ctx {
     ///   "roughness": 0.35, "normal_texture": "stone_n.png", "tiling": [2, 2] }
     /// ```
     ///
-    /// Give what it returns to an entity with a [`Model`](crate::d3::Model).
+    /// Give what it returns to an entity with a [`Model`](crate::render::Model).
     /// Loading the same file again gives the same material, and while the
     /// game runs a changed file changes it everywhere (hot reload).
     /// [`MaterialFile`] has every key; levels name one with

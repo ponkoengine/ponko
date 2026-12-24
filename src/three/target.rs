@@ -223,6 +223,13 @@ pub struct TargetCamera {
 }
 
 impl TargetCamera {
+    /// Its camera, as wide as its target.
+    pub(crate) fn eye(&self) -> Camera3D {
+        let mut eye = self.camera;
+        eye.set_viewport(glam::Vec2::new(self.target.width() as f32, self.target.height() as f32));
+        eye
+    }
+
     /// `camera` drawing into `target`, with no clip plane.
     ///
     /// ```no_run

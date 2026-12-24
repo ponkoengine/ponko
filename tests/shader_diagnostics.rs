@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 #[cfg(feature = "3d")]
 use ponko::d3::{Effect, ScreenEffect};
 use ponko::prelude::*;
-use ponko::render::{Compute, ComputePass, Material, MaterialDesc, Shader, ShaderKind, ShaderOutcome, ShaderStatus};
+use ponko::render::{ComputePass, MaterialDesc, ShaderKind, ShaderOutcome, ShaderStatus};
 
 /// A minimal invalid material shader: line 3 returns a number, not a `Surface`.
 const BROKEN: &str = "// tints everything red\nfn surface(s: Surface) -> Surface {\n    return 1.0;\n}\n";
