@@ -14,7 +14,7 @@ pub(crate) struct TextKey {
     /// The node's font when the key was set: used by a language with no font.
     own_font: Font,
     /// An argument changed since its text was made.
-    stale: bool,
+    pub(super) stale: bool,
 }
 
 /// Which tables the keyed nodes show.

@@ -401,6 +401,7 @@ impl Ctx {
             panel.pointer = pointer;
             ui.navigation = self.ui.navigation;
             ui.set_binding_names(&self.ui_state.names);
+            ui.show_actions(&self.input, &mut self.gfx);
             ui.events.clock = Some(self.events.clock());
             ui.sounds.lent = self.ui.sounds();
             ui.frame_with_text(viewport, &input, &mut self.gfx.text);

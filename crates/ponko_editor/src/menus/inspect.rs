@@ -1352,6 +1352,7 @@ fn fine(ui: &mut Ui, panel: &mut Panel, value: &Value) {
                     "letters" => "Small Letters",
                     "unreachable" => "Not Reached",
                     "target" => "Small for a Finger",
+                    "action" => "Unknown Action",
                     other => other,
                 };
                 let button = widgets::small_button(ui, &format!("{title}  {}", icons::X));
