@@ -2,8 +2,6 @@
 //! can do. The maths is in `gizmo.rs`, `drag.rs`, `motion.rs`, `guides.rs`
 //! and `typed.rs`; how it looks in `handles.rs`.
 
-use std::collections::HashSet;
-
 use eframe::egui::{CursorIcon, Event, Key, PointerButton, Ui};
 use ponko::prelude::*;
 use serde_json::{Value, json};
@@ -16,6 +14,7 @@ use super::select::Select;
 use super::{Tool, ToolDef, View, handles, motion, pick, typed};
 use crate::document::Id;
 use crate::editor::Editor;
+use crate::ids::{ById, Ids};
 use crate::sizes::{self, Size};
 use crate::{entities, icons, keys, overlay, places};
 
@@ -73,12 +72,12 @@ struct Held {
     /// that hang off another one left out.
     starts: Vec<(Id, Pose)>,
     /// Everything that goes along.
-    along: HashSet<Id>,
+    along: Ids,
 }
 
 impl Held {
     fn learn(&mut self, view: &View) {
-        let of = Some((view.doc.outline(), view.locked.len(), view.is_solid()));
+        let of = Some((view.doc.placed(), view.locked.len(), view.is_solid()));
         if self.of == of && self.ids == view.selection.ids() {
             return;
         }
@@ -128,7 +127,7 @@ struct Going {
     /// What was selected before.
     before: Vec<Id>,
     copied: bool,
-    along: HashSet<Id>,
+    along: Ids,
     label: String,
     /// In 2D, around what moves, and around what it can line up with.
     area: Option<Area>,
@@ -142,7 +141,7 @@ struct Going {
     written: Option<(Motion, Option<Motion>)>,
     /// The scale and the slice of sprites of any size, as they were: the
     /// scale tool changes how big the slice is.
-    slices: Vec<(Id, Vec2, Value)>,
+    slices: ById<(Vec2, Value)>,
 }
 
 impl Transform {
@@ -289,7 +288,7 @@ impl Transform {
         }
         let slices = self.held.starts.iter().filter_map(|(id, start)| match start {
             Pose::Flat(at) if mode == Mode::Scale => {
-                Some((*id, at.scale, view.doc.component(*id, "SpriteSlice")?.clone()))
+                Some((*id, (at.scale, view.doc.component(*id, "SpriteSlice")?.clone())))
             }
             _ => None,
         });
@@ -428,8 +427,8 @@ impl Going {
         self.written = Some(now);
         view.doc.edit_merged(self.label.clone(), DRAG, |tx| {
             for (id, mut pose) in self.drag.poses() {
-                let slice = self.slices.iter().find(|(of, ..)| *of == id);
-                if let (Pose::Flat(at), Some((_, scale, slice))) = (&mut pose, slice) {
+                let slice = self.slices.get(&id);
+                if let (Pose::Flat(at), Some((scale, slice))) = (&mut pose, slice) {
                     // Longer, not stretched: its corners stay as they are.
                     let mut slice = slice.clone();
                     let size = places::slice_size(&slice) * (at.scale / *scale).abs();

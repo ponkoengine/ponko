@@ -18,6 +18,8 @@ use crate::transform;
 pub struct Quad {
     /// Around it, from the top left of the image.
     pub corners: [Vec2; 4],
+    /// The same before it is turned and scaled, seen from where it is.
+    pub covers: Rect,
     /// What is higher is drawn over what is lower.
     pub z: f32,
     /// The part of the image it shows, in pixels.
@@ -29,6 +31,11 @@ pub struct Quad {
 impl Quad {
     pub fn bounds(&self) -> [Vec2; 2] {
         bounds(&self.corners)
+    }
+
+    /// Has the same lie at `at`.
+    pub fn shift(&mut self, at: &d2::Transform) {
+        self.corners = corners(at, self.covers);
     }
 
     /// Lines around what can be seen of it, in the world.
@@ -127,13 +134,19 @@ pub fn slice_size(slice: &Value) -> Vec2 {
     pair(slice, "size").unwrap_or(d2::SpriteSlice::default().size)
 }
 
+/// Where the corners of `covers`, seen from `at`, are in the world.
+fn corners(at: &d2::Transform, covers: Rect) -> [Vec2; 4] {
+    let (turn, [min, max]) = (Vec2::from_angle(at.rotation), [covers.min, covers.max]);
+    let corners = [min, vec2(max.x, min.y), max, vec2(min.x, max.y)];
+    corners.map(|c| at.position + turn.rotate(c * at.scale))
+}
+
 /// The sprite of an entity at `at` that shows `region` of `image`, over
 /// `covers` around where it is.
 pub fn quad(at: &d2::Transform, covers: Rect, z: f32, region: Rect, image: String) -> Quad {
-    let (turn, [min, max]) = (Vec2::from_angle(at.rotation), [covers.min, covers.max]);
-    let corners = [min, vec2(max.x, min.y), max, vec2(min.x, max.y)];
     Quad {
-        corners: corners.map(|c| at.position + turn.rotate(c * at.scale)),
+        corners: corners(at, covers),
+        covers,
         z,
         region: [region.min, region.max],
         image,

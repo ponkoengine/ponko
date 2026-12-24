@@ -135,7 +135,7 @@ impl Studio {
                 Err(_) => None,
             };
         }
-        stage.sync(&mut self.doc, &std::collections::HashSet::new());
+        stage.sync(&mut self.doc, &crate::ids::Ids::default());
         let look = Look {
             inset: None,
             background: job.ask.background,
@@ -187,7 +187,7 @@ impl Studio {
         }
         let ids = self.doc.ids().to_vec();
         self.doc.edit("Clear", |tx| tx.despawn(&ids));
-        stage.sync(&mut self.doc, &std::collections::HashSet::new());
+        stage.sync(&mut self.doc, &crate::ids::Ids::default());
     }
 }
 

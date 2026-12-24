@@ -79,10 +79,14 @@ pub enum PonkoHandleKind {
     /// `RenderTarget`): live only while it is a live render target, and
     /// freeing a texture that isn't one is an invalid argument.
     PONKO_HANDLE_RENDER_TARGET = 13,
+    /// `PonkoEffect2D`.
+    PONKO_HANDLE_EFFECT2D = 14,
 }
 
 /// The value of `PonkoHandleKind::PONKO_HANDLE_RENDER_TARGET`, for matching on a `uint32_t`.
 const RENDER_TARGET: u32 = PonkoHandleKind::PONKO_HANDLE_RENDER_TARGET as u32;
+/// The value of `PonkoHandleKind::PONKO_HANDLE_EFFECT2D`.
+const EFFECT2D: u32 = PonkoHandleKind::PONKO_HANDLE_EFFECT2D as u32;
 
 /// How many handles of each kind are live (Rust `LiveCounts`), from
 /// `ponko_ctx_live_counts_ex`.
@@ -191,6 +195,10 @@ macro_rules! with_handle {
             }
             12 => {
                 let $h = __ffi::from_id::<SpriteMaterial>($id);
+                Ok($body)
+            }
+            EFFECT2D => {
+                let $h = __ffi::from_id::<ponko::d2::Effect>($id);
                 Ok($body)
             }
             RENDER_TARGET => {

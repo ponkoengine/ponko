@@ -9,6 +9,7 @@ use super::View;
 use super::gizmo::{self, Ray};
 use super::guides::Area;
 use crate::document::{Document, Id};
+use crate::ids::Ids;
 use crate::marks::{Mark, RADIUS};
 use crate::places::{Spot, bounds};
 use crate::shapes::Hit;
@@ -251,7 +252,7 @@ fn on_line(ray: &Ray, solid: bool, a: Vec3, b: Vec3) -> Vec3 {
 }
 
 /// How low what is seen of `ids` in 3D reaches.
-pub fn lowest(stage: &Stage, ids: &HashSet<Id>) -> Option<f32> {
+pub fn lowest(stage: &Stage, ids: &Ids) -> Option<f32> {
     let corners = stage.shown(ids.iter().copied()).flat_map(|spot| corners_of(spot, true));
     corners.map(|corner| corner.y).reduce(f32::min)
 }

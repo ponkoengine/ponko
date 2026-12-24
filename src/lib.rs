@@ -339,6 +339,7 @@ mod platform;
 // Windows beside each other and a folder of edits: not in a browser.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod played;
+mod post2d;
 mod profiler;
 pub mod project;
 #[cfg(any(all(target_arch = "wasm32", feature = "window"), test))]

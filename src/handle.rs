@@ -233,6 +233,8 @@ pub struct LiveCounts {
     pub collision_meshes: usize,
     /// Sprite shaders.
     pub sprite_shaders: usize,
+    /// Full-screen effects for 2D.
+    pub effects2d: usize,
     /// Sprite materials.
     pub sprite_materials: usize,
     /// Sky shaders.
@@ -385,6 +387,7 @@ impl Graphics {
             textures: self.textures_live.len(),
             fonts: self.text.loaded_fonts(),
             sprite_shaders: self.sprites.shaders_live.len(),
+            effects2d: self.effects2d.live.len(),
             sprite_materials: self.sprites.materials_live.len(),
             ..LiveCounts::default()
         };
@@ -848,6 +851,11 @@ id_handle!(
     crate::sprite_material::SpriteShader,
     |g: &Graphics, h: crate::sprite_material::SpriteShader| g.sprites.shaders_live.contains(h.id),
     |g: &mut Graphics, h: crate::sprite_material::SpriteShader| g.free_sprite_shader_id(h.id)
+);
+id_handle!(
+    crate::post2d::Effect2D,
+    |g: &Graphics, h: crate::post2d::Effect2D| g.effects2d.live.contains(h.id),
+    |g: &mut Graphics, h: crate::post2d::Effect2D| g.free_effect2d_id(h.id)
 );
 id_handle!(
     crate::sprite_material::SpriteMaterial,
