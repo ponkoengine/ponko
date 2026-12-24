@@ -8,7 +8,8 @@
 `ponko_unity` reads a Unity project and turns its scenes and prefabs into
 Ponko [scenes](scenes.md): every drawn mesh becomes a `.glb` with its
 materials, its textures become PNGs, and the scene is a `ponko-world`
-file of `d3::Transform` and `Model` entities that `load_scene` loads. It
+file of entities with their names, places, models and lights that
+`load_scene` loads. It
 runs once, as a tool, and writes into your game's `assets/`.
 
 ```sh
@@ -21,7 +22,8 @@ That writes `my_game/assets/town/Town.json` (load it with
 textures in `town/meshes/textures/`, then says what it left out and which
 shaders the materials used. Give it several scenes or prefabs at once and
 they share their meshes and textures; `ONE=all.json` puts all their
-entities in one scene.
+entities in one scene. `COLLIDERS=1` brings the colliders too, and `EMPTY=0`
+leaves out the objects that draw nothing.
 
 To look around what came out:
 
@@ -66,6 +68,17 @@ space.
   report with the reason; so is a change to something the model no longer
   has. Lights, cameras and far levels of detail (`Rock_LOD1` beside
   `Rock_LOD0`) inside a model file are left out and counted.
+- **Names**: every entity has its Unity object's name as
+  `EntityName`, so a query for `(&EntityName, &d3::Transform)` finds the
+  door.
+- **Lights**: point and spot lights as `d3::PointLight` and `d3::SpotLight`,
+  and the brightest directional light as the sun of the level's
+  [look](looks.md). Their intensities are Unity's times π, which gives the
+  same picture on a matte surface.
+- **Objects that draw nothing**, such as a spawn point, a sound source or a
+  trigger, as an entity with a name and a place. Folders that only hold
+  other objects, bones and UI are left out;
+  `importer.empty_objects(false)` leaves out all of them.
 - **Colliders**, if you ask (`importer.colliders(true)`): box, sphere,
   capsule and mesh colliders become entities with a fixed `d3::RigidBody`
   and a `d3::Collider` ([3D physics](physics3d.md)), the object's scale
@@ -124,6 +137,24 @@ use unnamed bind-pose joints). Characters whose bones stand alike share one
 file. Left out, and counted in the report: skinned renderers in far levels of detail, inactive objects and disabled renderers, the built-in
 Sphere, Capsule and Cylinder, compressed meshes, and meshes or textures
 it can't find or read.
+
+### What never comes over
+
+The report counts each of these by its type (`Rigidbody component`,
+`script PlayerController`); the object itself still comes over with its name
+and place:
+
+- scripts, and the values set on them;
+- cameras, audio sources and listeners, particle systems, trails and lines;
+- rigidbodies, joints, character controllers, cloth and nav mesh agents;
+- UI (canvases and everything in them) and 3D text;
+- Animator controllers (clips come along when you
+  [name them](#model-animation)), Timelines;
+- area lights, further directional lights, light cookies, light probes,
+  reflection probes, baked lightmaps, skyboxes and post-processing volumes;
+- the `Terrain` component: read its data [by hand](#terrain);
+- the hierarchy itself: entities are placed in the world, not attached to
+  each other.
 
 ## Your own shaders for imported materials
 

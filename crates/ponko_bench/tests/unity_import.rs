@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use ponko::assets::MemorySource;
+use ponko::hierarchy::EntityName;
 use ponko::prelude::*;
 use ponko_unity::{Hierarchy, Importer, Project, Report, UnityFile};
 
@@ -127,5 +128,31 @@ fn a_level_with_a_broken_texture_loads() {
     );
     load(&fixture, |ctx| {
         assert_eq!(ctx.world.query::<&Model>().count(), 2, "both cubes are there");
+    });
+}
+
+#[test]
+fn a_level_keeps_its_names_and_lights() {
+    let light =
+        |kind: u32| format!("  m_Enabled: 1\n  m_Type: {kind}\n  m_Intensity: 1\n  m_Range: 5\n  m_SpotAngle: 40\n");
+    let (spot, sun, point) = (light(0), light(1), light(2));
+    let scene = object(10, "SpawnPoint", 4.0, &[])
+        + &object(20, "Lamp", 1.0, &[(108, "Light", &point)])
+        + &object(30, "Torch", 2.0, &[(108, "Light", &spot)])
+        + &object(40, "Sun", 0.0, &[(108, "Light", &sun)]);
+    let (fixture, report) = import("names", &[], &scene);
+    assert_eq!(report.lights, 3);
+    load(&fixture, |ctx| {
+        let spawn = ctx
+            .world
+            .query::<(&EntityName, &d3::Transform)>()
+            .iter()
+            .find(|(name, _)| name.0 == "SpawnPoint")
+            .map(|(_, at)| at.position);
+        assert_eq!(spawn, Some(vec3(4.0, 0.0, 0.0)));
+        assert_eq!(ctx.world.query::<&d3::PointLight>().count(), 1);
+        assert_eq!(ctx.world.query::<&d3::SpotLight>().count(), 1);
+        let look = ctx.world.get_resource::<LevelLook>().expect("the level's look");
+        assert_eq!(look.sun.height, Some(0.0), "it shines level, as an unturned light does");
     });
 }
