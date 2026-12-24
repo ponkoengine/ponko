@@ -247,7 +247,8 @@ on a desk closes the focused window and never pops the desk.
 
 The built-in words ("Close", "Collapse", "Expand", the names screen
 readers read for the title bar's buttons) come from the string table when
-it has `ui.window.close`, `ui.window.collapse` and `ui.window.expand`. A
+it has `ui.window.close`, `ui.window.collapse` and `ui.window.expand`, else from
+[the engine's own](options-page.md#its-words). A
 title in a right-to-left script puts the buttons on the left (with the
 `text-shaping` feature, which knows the script's direction). There is no
 modal window: a modal screen is `push_modal`.

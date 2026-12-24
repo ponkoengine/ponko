@@ -203,6 +203,10 @@ assert!(report.is_empty(), "the string tables have gaps:\n{report}");
 Coin Dash's `tests/coin_dash_languages.rs` does that, and also checks that
 every key its source asks for is in the English table.
 
+The engine's own words, as on the options page, are there in [thirteen
+languages](options-page.md#its-words); a game's table only needs the keys it wants
+to word differently.
+
 ## The pseudo-locale
 
 `strings.set_language(Strings::PSEUDO)` (`"en-XA"`) shows the reference
