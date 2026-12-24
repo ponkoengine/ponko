@@ -614,7 +614,7 @@ pub struct LevelRoot {
 
 /// On each collider of a spawned level: the layer it is from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Component)]
-#[cfg_attr(not(feature = "physics"), expect(dead_code))]
+#[cfg_attr(not(feature = "physics"), allow(dead_code))]
 pub(super) struct BodyOf(pub usize);
 
 /// On each layer entity of a spawned level: the layer's name and custom
