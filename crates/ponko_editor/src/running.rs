@@ -339,7 +339,7 @@ impl Running {
             if (self.watches.iter()).any(|w| w.entity == entity && w.component == component && w.path == path) {
                 continue;
             }
-            let mut parts: Vec<String> = path.split('.').filter(|p| !p.is_empty()).map(|p| words(p)).collect();
+            let mut parts: Vec<String> = path.split('.').filter(|p| !p.is_empty()).map(words).collect();
             if let Some(last) = parts.last_mut()
                 && let Ok(n) = last.parse::<usize>()
                 && let Some(axis) = ["X", "Y", "Z", "W"].get(n.wrapping_sub(1))

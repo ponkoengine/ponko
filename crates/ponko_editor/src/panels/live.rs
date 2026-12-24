@@ -579,7 +579,7 @@ fn home_hint(home: &Home) -> String {
 
 /// A value in a few letters.
 fn short(value: &Value) -> String {
-    let number = |v: &Value| v.as_f64().map(|n| fields::number::short(n));
+    let number = |v: &Value| v.as_f64().map(fields::number::short);
     match value {
         Value::Number(_) => number(value).unwrap_or_default(),
         Value::Bool(on) => if *on { "on" } else { "off" }.into(),
