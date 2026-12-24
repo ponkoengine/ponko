@@ -76,10 +76,12 @@ fn a_slice_of_a_sheet_repeats_without_seams_at_whole_zooms() {
                 let stripe = if (px.wrapping_sub(2)) % 12 < 6 { GREEN } else { BLUE };
                 let wanted = if border { RED } else { stripe };
                 if smooth {
-                    // Colours run into each other inside the picture; what is
-                    // beside it, and a gap, would bring in white and black.
-                    let sum: u32 = got[..3].iter().map(|&c| u32::from(c)).sum();
-                    assert!((250..=260).contains(&sum), "({x}, {y}): {got:?}");
+                    // Colours run into each other inside the picture, as
+                    // light: together always as much. What is beside it, and
+                    // a gap, would bring in white and black.
+                    let light = |c: u8| (f32::from(c) / 255.0).powf(2.2);
+                    let sum: f32 = got[..3].iter().map(|&c| light(c)).sum();
+                    assert!((0.95..=1.05).contains(&sum), "({x}, {y}): {got:?}");
                 } else {
                     assert_eq!(got, wanted, "({x}, {y})");
                 }
