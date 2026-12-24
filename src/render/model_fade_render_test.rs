@@ -12,11 +12,11 @@ use crate::render::{MaterialDesc, MeshData, Model, ModelFade};
 
 /// A material that glows `color` in the dark.
 fn glow(color: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::BLACK,
         emissive: color,
         ..Default::default()
-    }
+    })
 }
 
 /// The middle of the picture, well inside both squares.

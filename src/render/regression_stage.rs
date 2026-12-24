@@ -530,14 +530,14 @@ pub(super) const PANE_SPOTS: [(&[usize], (f32, f32)); 7] = [
 /// camera), tinted red (near), green and blue (far) and lit evenly from
 /// everywhere on black, spawned in `order` (indices into [`PANES`]).
 pub(super) fn panes(stage: &mut Stage, order: [usize; 3]) {
-    let glass = MaterialDesc {
+    let glass = literal!(MaterialDesc {
         color: Color::rgba(1.0, 1.0, 1.0, PANE_ALPHA),
         roughness: 1.0,
         blend: Blend::Transparent,
         // One face each way: a double-sided box would blend twice.
         double_sided: false,
         ..Default::default()
-    };
+    });
     let pane = stage.mesh(&MeshData::cube(1.0), glass);
     stage.ctx.scene3d.lighting.sun_intensity = 0.0;
     stage.ctx.scene3d.lighting.ambient_intensity = 1.0;
@@ -587,13 +587,13 @@ pub(super) fn cutout(stage: &mut Stage, source: &str) -> (u32, [Vec3; 4]) {
     let (shader, id) = stage.shader("holes.wgsl", source);
     let sheet = stage.mesh(
         &MeshData::plane(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::rgb(0.9, 0.8, 0.1),
             blend: Blend::Cutout,
             shader: Some(shader),
             double_sided: true,
             ..Default::default()
-        },
+        }),
     );
     // 3 x 3 on the ground plane, 1 up: its uv cells are 1 x 1.
     stage.ctx.world.spawn((
@@ -687,20 +687,20 @@ pub(super) fn bend(stage: &mut Stage, bar: Entity, angle: f32) {
 pub(super) fn mirror(stage: &mut Stage) -> (Vec3, Vec3) {
     let floor = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             roughness: 0.0,
             metallic: 1.0,
             ..Default::default()
-        },
+        }),
     );
     let glow = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::rgb(4.0, 0.0, 0.0),
             ..Default::default()
-        },
+        }),
     );
     stage.block(floor, vec3(-10.0, -1.0, -10.0), vec3(10.0, 0.0, 10.0));
     stage.block(glow, vec3(-0.5, 0.5, -0.5), vec3(0.5, 1.5, 0.5));
@@ -778,23 +778,23 @@ pub(super) fn bars(stage: &mut Stage) -> ([Vec3; 3], Vec3) {
     let glows = [Color::rgb(0.25, 0.25, 0.25), Color::WHITE, Color::rgb(6.0, 3.0, 0.6)];
     let wall = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             roughness: 1.0,
             ..Default::default()
-        },
+        }),
     );
     stage.block(wall, vec3(-8.0, -8.0, -1.2), vec3(8.0, 8.0, -1.0));
     let mut at = [Vec3::ZERO; 3];
     for (i, glow) in glows.into_iter().enumerate() {
         let mesh = stage.mesh(
             &MeshData::cube(1.0),
-            MaterialDesc {
+            literal!(MaterialDesc {
                 color: Color::BLACK,
                 emissive: glow,
                 roughness: 1.0,
                 ..Default::default()
-            },
+            }),
         );
         let x = i as f32 * 2.0 - 2.0;
         stage.block(mesh, vec3(x - 0.5, -1.5, -0.1), vec3(x + 0.5, 1.5, 0.1));
@@ -810,12 +810,12 @@ pub(super) fn bars(stage: &mut Stage) -> ([Vec3; 3], Vec3) {
 pub(super) fn edge(stage: &mut Stage) {
     let glow = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::WHITE,
             roughness: 1.0,
             ..Default::default()
-        },
+        }),
     );
     stage.ctx.scene3d.lighting.sun_intensity = 0.0;
     stage.ctx.scene3d.lighting.ambient_intensity = 0.0;

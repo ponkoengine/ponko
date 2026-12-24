@@ -260,7 +260,8 @@ What it doesn't do:
 - **No pixels.** Draw calls are dropped, so text a system draws with
   `draw_text` (coin_dash's title and HUD) can't be checked: check the state
   it is drawn from, or take a [picture without a window](#pictures-without-a-window).
-- **One tick per frame**, at a fixed size. A window runs as many ticks per
+- **One tick per frame**, unless you ask for [the frames of a faster or slower
+  screen](sim-clock.md#does-it-shake-on-a-faster-screen), and at a fixed size. A window runs as many ticks per
   frame as its clock says (one while a scenario runs), and can be resized.
 - **UI steps need frames.** In a window, a UI step lands in the frame after
   its tick (the frame's UI input was taken before the tick); a plain
@@ -332,6 +333,15 @@ for a `screenshot`, also while it is paused:
 ```sh
 PONKO_OFFSCREEN=1 PONKO_CONTROL=1 PONKO_START_PAUSED=1 cargo run
 ```
+
+`PONKO_OFFSCREEN_FPS=144` does the same with the frames of a 144 Hz screen: more
+than one per tick, with [what moves drawn between
+ticks](sim-clock.md#does-it-shake-on-a-faster-screen). Without it, there is one
+frame per tick.
+
+It can be measured too: `PONKO_OFFSCREEN=1 PONKO_BENCH=600` prints a
+[benchmark's report](performance.md#benchmark-runs) and quits, and the tools'
+`perf.get` has the times of the frames drawn.
 
 In code it is `draw_offscreen`, which also turns on
 [headless frames](#menus-and-the-ui-headless-frames):

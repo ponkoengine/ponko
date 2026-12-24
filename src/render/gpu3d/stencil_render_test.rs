@@ -267,12 +267,12 @@ impl Rig {
 
 /// A material that shows `color` whatever the light.
 fn glowing(color: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::rgb(0.0, 0.0, 0.0),
         emissive: color,
         roughness: 1.0,
         ..Default::default()
-    }
+    })
 }
 
 /// Two see-through strips crossing in a plus, and the pixels where only the
@@ -282,13 +282,13 @@ fn crossing_strips(samples: u32, stencil: Option<Stencil>) -> Option<([u8; 3], [
 }
 
 fn strips_in(rig: &mut Rig, stencil: Option<Stencil>) -> Option<([u8; 3], [u8; 3])> {
-    let glass = MaterialDesc {
+    let glass = literal!(MaterialDesc {
         color: Color::rgba(0.0, 0.0, 0.0, 0.5),
         emissive: Color::rgb(0.6, 0.0, 0.0),
         blend: Blend::Transparent,
         stencil,
         ..Default::default()
-    };
+    });
     let strip = rig.cube(glass);
     rig.spawn(strip, Vec3::ZERO, vec3(5.0, 0.8, 0.05));
     rig.spawn(strip, vec3(0.0, 0.0, 0.5), vec3(0.8, 5.0, 0.05));
@@ -333,10 +333,10 @@ fn overlapping_transparent_strips_with_a_stencil_blend_once() {
 fn outlined_cube(samples: u32, outline: Option<Stencil>) -> Option<([u8; 3], [u8; 3], [u8; 3])> {
     let mut rig = Rig::new(samples)?;
     // The rim's mesh first, so without stencil orders it would draw first.
-    let rim = rig.cube(MaterialDesc {
+    let rim = rig.cube(literal!(MaterialDesc {
         stencil: outline,
         ..glowing(Color::rgb(1.0, 1.0, 0.0))
-    });
+    }));
     let body = rig.cube(glowing(Color::rgb(0.0, 0.0, 1.0)).with_stencil(Stencil::mark(1)));
     rig.spawn(body, Vec3::ZERO, Vec3::splat(2.0));
     rig.spawn(rim, Vec3::ZERO, Vec3::splat(2.6));
@@ -489,20 +489,20 @@ fn transparent_stencil_materials_draw_beside_a_scene_reading_one() {
         // pass off; a stencil writer still draws there.
         let shader = rig.ctx.gfx.create_shader("reader", SCENE_READER);
         rig.renderer.create_shader(&rig.device, "reader", SCENE_READER).unwrap();
-        let lake = rig.cube(MaterialDesc {
+        let lake = rig.cube(literal!(MaterialDesc {
             color: Color::rgba(0.0, 0.0, 0.0, 0.5),
             blend: Blend::Transparent,
             shader: Some(shader),
             ..Default::default()
-        });
+        }));
         rig.spawn(lake, vec3(-2.5, 2.5, 0.0), Vec3::ONE);
-        let glass = rig.cube(MaterialDesc {
+        let glass = rig.cube(literal!(MaterialDesc {
             color: Color::rgba(0.0, 0.0, 0.0, 0.5),
             emissive: Color::rgb(0.6, 0.0, 0.0),
             blend: Blend::Transparent,
             stencil: Some(Stencil::once(1)),
             ..Default::default()
-        });
+        }));
         rig.spawn(glass, Vec3::ZERO, vec3(5.0, 0.8, 0.05));
         let pixels = rig.draw();
         assert!(rig.renderer.splits_transparent(), "the transparent pass was split off");
@@ -520,12 +520,12 @@ fn crossing_stencil_strips_blend_once_beside_a_scene_reader() {
         };
         let shader = rig.ctx.gfx.create_shader("reader", SCENE_READER);
         rig.renderer.create_shader(&rig.device, "reader", SCENE_READER).unwrap();
-        let lake = rig.cube(MaterialDesc {
+        let lake = rig.cube(literal!(MaterialDesc {
             color: Color::rgba(0.0, 0.0, 0.0, 0.5),
             blend: Blend::Transparent,
             shader: Some(shader),
             ..Default::default()
-        });
+        }));
         rig.spawn(lake, vec3(-2.5, 2.5, 0.0), Vec3::ONE);
         // The depth copy comes with the targets of the frame after the
         // first one that needs it.
@@ -574,12 +574,12 @@ fn stencil_materials_draw_on_the_webgl2_path() {
     let mut rig = Rig::webgl2().unwrap();
     let shader = rig.ctx.gfx.create_shader("reader", SCENE_READER);
     rig.renderer.create_shader(&rig.device, "reader", SCENE_READER).unwrap();
-    let lake = rig.cube(MaterialDesc {
+    let lake = rig.cube(literal!(MaterialDesc {
         color: Color::rgba(0.0, 0.0, 0.0, 0.5),
         blend: Blend::Transparent,
         shader: Some(shader),
         ..Default::default()
-    });
+    }));
     rig.spawn(lake, vec3(-2.5, 2.5, 0.0), Vec3::ONE);
     let (single, _) = strips_in(&mut rig, Some(Stencil::once(1))).unwrap();
     assert_eq!(rig.renderer.shaders.depth_format(), stencil::STENCIL_FORMAT);

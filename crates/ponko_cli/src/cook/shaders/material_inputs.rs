@@ -5,7 +5,8 @@ pub(crate) const MATERIAL_USER_MARKER: &str = "\n// ---- the game's shader ----\
 
 /// The optional layout explicitly declared by a material shader.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum MaterialInputMode {
+#[doc(hidden)]
+pub enum MaterialInputMode {
     #[default]
     Legacy,
     Uniforms,
@@ -14,7 +15,8 @@ pub(crate) enum MaterialInputMode {
 
 impl MaterialInputMode {
     /// Read the directive on the shader's first nonempty line.
-    pub(crate) fn of(source: &str) -> Self {
+    #[doc(hidden)]
+    pub fn of(source: &str) -> Self {
         let line = source.lines().map(str::trim).find(|line| !line.is_empty());
         [Self::Uniforms, Self::Textures]
             .into_iter()
@@ -31,7 +33,8 @@ impl MaterialInputMode {
     }
 
     /// The uniforms above the game's code in an opt-in material shader.
-    pub(crate) fn uniforms(self) -> &'static str {
+    #[doc(hidden)]
+    pub fn uniforms(self) -> &'static str {
         match self {
             Self::Legacy => "",
             Self::Uniforms | Self::Textures => concat!(
@@ -42,7 +45,8 @@ impl MaterialInputMode {
     }
 
     /// The additional image bindings in a material shader.
-    pub(crate) fn textures(self) -> &'static str {
+    #[doc(hidden)]
+    pub fn textures(self) -> &'static str {
         match self {
             Self::Legacy | Self::Uniforms => "",
             Self::Textures => concat!(

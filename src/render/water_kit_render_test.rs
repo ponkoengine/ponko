@@ -321,12 +321,12 @@ fn the_drawn_spectrum_waves_are_where_the_cpu_height_query_says() {
             shaders::VERTEX
         );
         let shader = ctx.gfx.create_shader("water probe", &source);
-        let probe = ctx.gfx.create_material(MaterialDesc {
+        let probe = ctx.gfx.create_material(literal!(MaterialDesc {
             shader: Some(shader),
             double_sided: true,
             texture: Some(field.texture()),
             ..Default::default()
-        });
+        }));
         let mesh = ctx.gfx.create_mesh(&water_mesh(&desc), probe);
         ctx.world.spawn((Transform3D::default(), Model::new(mesh)));
         let target = ctx.gfx.create_render_target(96, 96);
@@ -402,12 +402,12 @@ fn waves_of_the_table_are_drawn_on_the_simulations_clock() {
         shaders::VERTEX
     );
     let shader = ctx.gfx.create_shader("water probe", &source);
-    let mut material = MaterialDesc {
+    let mut material = literal!(MaterialDesc {
         shader: Some(shader),
         double_sided: true,
         custom_inputs: ctx.world.get::<Water>(e).unwrap().surface_inputs(),
         ..Default::default()
-    };
+    });
     let probe = ctx.gfx.create_material(material);
     let mesh = ctx.gfx.create_mesh(&water_mesh(&desc), probe);
     ctx.world.spawn((Transform3D::default(), Model::new(mesh)));

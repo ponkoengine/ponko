@@ -5,6 +5,7 @@ use glam::Vec2;
 use ponko_ecs::{Changed, Component, Entity, Or, Tick, With, World};
 
 use super::Occluder2D;
+use crate::ecs::Transform2D;
 use crate::tilemap::{TileMap, TileShape};
 
 /// On an entity with a [`TileMap`]: which of its tiles block 2D light. Lights
@@ -82,15 +83,25 @@ impl TileShadows {
 /// one that takes its place is looked at whole.
 struct Seen(Tick);
 
+/// Hands `add` the outline of every map that is shown and where it is, for
+/// [`LightFrame2D::collect`](super::LightFrame2D::collect).
+pub(crate) fn gather(world: &mut World, add: &mut dyn FnMut(Vec2, &Occluder2D)) {
+    follow(world);
+    world
+        .query::<(&Transform2D, &TileShadows)>()
+        .filter::<super::Shown>()
+        .for_each(|(t, tiles)| add(t.position, &tiles.around));
+}
+
 /// Outlines again the maps that changed.
-pub(super) fn follow(world: &mut World) {
+fn follow(world: &mut World) {
     if world.query::<Entity>().filter::<With<TileShadows>>().count() == 0 {
         return;
     }
     let outline = |(map, shadows): (&TileMap, &mut TileShadows)| {
         let mut around = std::mem::take(&mut shadows.around);
         let shown = &*shadows;
-        around.outline_cells(map.shape, map.size, map.tile_size, |cell| {
+        outline_cells(&mut around, map.shape, map.size, map.tile_size, |cell| {
             let tile = map.tiles.get(cell).copied().unwrap_or(TileMap::EMPTY);
             tile != TileMap::EMPTY && shown.blocks(cell, tile)
         });
@@ -116,10 +127,49 @@ pub(super) fn follow(world: &mut World) {
     }
 }
 
+/// Makes `out` the outline of the cells of a map `size` big that `picked`
+/// picks by their number, row by row, without the sides between two of them.
+/// `cell` is the size of one.
+fn outline_cells(
+    out: &mut Occluder2D,
+    shape: TileShape,
+    size: glam::UVec2,
+    cell: Vec2,
+    picked: impl Fn(usize) -> bool,
+) {
+    match shape {
+        TileShape::Square => out.outline_cells(size, |at| at * cell, picked),
+        TileShape::Isometric => {
+            let at = |at: Vec2| Vec2::new((at.x - at.y + 1.0) * 0.5, (at.x + at.y) * 0.5) * cell;
+            out.outline_cells(size, at, picked);
+        }
+        TileShape::Staggered { .. } | TileShape::Hexagon { .. } => {
+            let is = |at: glam::IVec2| {
+                at.min_element() >= 0
+                    && at.as_uvec2().cmplt(size).all()
+                    && picked((at.y as u32 * size.x + at.x as u32) as usize)
+            };
+            let corners: Vec<Vec2> = shape.outline(cell).collect();
+            let (corners, is) = (&corners, &is);
+            let cells = (0..size.y as i32).flat_map(|y| (0..size.x as i32).map(move |x| glam::ivec2(x, y)));
+            out.set_edges(cells.filter(|at| is(*at)).flat_map(|at| {
+                let corner = shape.corner(at, cell);
+                let sides = (0..corners.len()).map(|i| [corners[i], corners[(i + 1) % corners.len()]]);
+                sides.filter_map(move |[a, b]| {
+                    // A little over the side is the next one.
+                    let over = cell * 0.5 + ((a + b) * 0.5 - cell * 0.5) * 1.1;
+                    let open = a != b && !is(shape.cell_at(corner + over, cell));
+                    open.then_some([corner + a, corner + b])
+                })
+            }));
+        }
+    }
+}
+
 /// The outline of the cells of a grid of `shape`, `size` big, that `is` picks,
 /// with `cell` as the size of one.
 pub(crate) fn around_cells(shape: TileShape, size: glam::UVec2, cell: Vec2, is: impl Fn(usize) -> bool) -> Occluder2D {
     let mut out = Occluder2D::default();
-    out.outline_cells(shape, size, cell, is);
+    outline_cells(&mut out, shape, size, cell, is);
     out
 }

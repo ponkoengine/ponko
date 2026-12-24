@@ -9,6 +9,8 @@ extern crate self as ponko_base;
 pub mod alloc_count;
 pub mod clock;
 pub mod color;
+#[doc(hidden)]
+pub mod curve;
 pub mod ease;
 pub mod error;
 #[doc(hidden)]
@@ -26,6 +28,8 @@ mod noise;
 pub mod notes;
 #[doc(hidden)]
 pub mod panics;
+#[doc(hidden)]
+pub mod particle_noise;
 #[doc(hidden)]
 pub mod particles;
 #[doc(hidden)]

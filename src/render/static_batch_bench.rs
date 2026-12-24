@@ -94,10 +94,10 @@ fn run(scenario: &Scenario, path: BatchPath, compute: bool) -> Option<Row> {
     let triangles = data.indices.len() as u32 / 3;
     let mesh = rig.mesh(
         &data,
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     let side = (scenario.batches as f32).sqrt().ceil() as usize;
     let row = (scenario.per_batch as f32).sqrt().ceil() as usize;
@@ -126,11 +126,11 @@ fn run(scenario: &Scenario, path: BatchPath, compute: bool) -> Option<Row> {
                 Mat4::from_translation(origin + vec3((i % row) as f32 * spacing, 0.0, -((i / row) as f32) * spacing))
             })
             .collect();
-        let options = InstanceBatchOptions {
+        let options = literal!(InstanceBatchOptions {
             cell_size: scenario.cell,
             max_distance: reach,
             ..Default::default()
-        };
+        });
         if scenario.levels {
             let bands = [
                 (0.0, extent * 0.2),

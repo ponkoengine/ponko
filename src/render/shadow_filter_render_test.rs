@@ -67,10 +67,10 @@ fn plate(stage: &mut Stage, filter: ShadowFilter) {
     let (shader, _) = stage.shader("sun_mask.wgsl", MASK);
     let floor = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             shader: Some(shader),
             ..MaterialDesc::color(Color::WHITE)
-        },
+        }),
     );
     stage.block(floor, vec3(-10.0, -1.0, -10.0), vec3(10.0, 0.0, 10.0));
     let white = stage.cube(Color::WHITE);
@@ -250,10 +250,10 @@ fn switching_to_a_tent_and_back_draws_each_filter() {
     // off the frame with the shader sets (see `shaders/parts.rs`).
     let stenciled = stage.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             stencil: Some(crate::render::Stencil::once(1)),
             ..MaterialDesc::color(Color::WHITE)
-        },
+        }),
     );
     stage.block(stenciled, vec3(5.0, 0.0, 2.0), vec3(6.0, 1.0, 3.0));
     let soft = measure(&mut stage);

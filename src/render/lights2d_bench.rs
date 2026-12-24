@@ -200,8 +200,11 @@ impl Lights2DBench {
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        let shader =
-            crate::render::shader_code::ShaderCode::new(&device, Some("sprite.wgsl"), include_str!("sprite.wgsl"));
+        let shader = crate::render::shader_code::ShaderCode::new(
+            &device,
+            Some("sprite.wgsl"),
+            include_str!("../../crates/ponko_render/src/render/sprite.wgsl"),
+        );
         let pipeline = sprite_pipeline(&device, &layout, &shader, FORMAT);
         let looks = SpritePipelines::new(&device, &queue, &shader, &layout, &camera_layout, &texture_layout);
         let lights = Lights2D::new(&device, &queue, FORMAT, &camera_layout, &texture_layout);
@@ -351,7 +354,8 @@ impl Lights2DBench {
         let ambient = self.scene.lit.then_some(Color::rgb(0.1, 0.1, 0.15));
         // Unlit: what the engine does every frame for a game without
         // lights (finds none and turns nothing on).
-        self.frame.collect(&mut self.world, [view], ambient);
+        self.frame
+            .collect(&mut self.world, [view], ambient, crate::light2d::map_shadows);
         let collect = collect_start.elapsed();
         if self.frame.on {
             self.lights.prepare(

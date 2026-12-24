@@ -64,7 +64,7 @@ fn run(effects: bool) -> Option<Row> {
             let shade = 0.3 + 0.7 * (i as f32 / MESHES as f32);
             rig.mesh(
                 &data,
-                MaterialDesc {
+                literal!(MaterialDesc {
                     color: Color::rgba(
                         shade,
                         1.0 - shade * 0.5,
@@ -73,7 +73,7 @@ fn run(effects: bool) -> Option<Row> {
                     ),
                     blend,
                     ..Default::default()
-                },
+                }),
             )
         })
         .collect();

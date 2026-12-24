@@ -85,12 +85,12 @@ impl Rig {
     /// A box 0.4 wide and 2 tall standing on the origin, glowing white,
     /// drawn with `shader` (`None`: the default one).
     fn mesh(&mut self, shader: Option<&str>) -> Mesh {
-        let glow = MaterialDesc {
+        let glow = literal!(MaterialDesc {
             color: Color::BLACK,
             roughness: 1.0,
             emissive: Color::WHITE,
             ..Default::default()
-        };
+        });
         // Numbered alike on both sides: the context has no default material.
         let material = self.ctx.gfx.create_material(glow);
         // The renderer's shader id (the context here has no built-in one).
@@ -99,7 +99,7 @@ impl Rig {
         });
         self.renderer.create_material(
             &self.device,
-            &GpuMaterialDesc::new(&MaterialDesc { shader, ..glow }),
+            &GpuMaterialDesc::new(&literal!(MaterialDesc { shader, ..glow })),
             &self.textures,
         );
         let cube = MeshData::cube(1.0);
@@ -142,14 +142,14 @@ impl Rig {
     /// A static batch of `mesh` at `places`, culled on the GPU or the CPU.
     fn batch(&mut self, mesh: Mesh, places: &[Vec3], gpu: bool) {
         let transforms: Vec<Mat4> = places.iter().map(|&p| Mat4::from_translation(p)).collect();
-        let options = InstanceBatchOptions {
+        let options = literal!(InstanceBatchOptions {
             culling: if gpu {
                 BatchCulling::PreferGpu
             } else {
                 BatchCulling::PreferCpu
             },
             ..Default::default()
-        };
+        });
         let batch = self.ctx.gfx.create_instance_batch(mesh, &transforms, options);
         self.renderer.set_instance_batch(
             &self.device,

@@ -107,7 +107,7 @@ nothing is reported.
 
 ## 2. What today's GI and SSR cannot see
 
-### Screen-space reflections (`src/render/ssr.rs`, `ssr.wgsl`)
+### Screen-space reflections (`crates/ponko_render/src/render/ssr.rs`, `ssr.wgsl`)
 
 From the shader: each half-resolution pixel marches its reflected ray in 32
 steps (then 6 halvings) across this frame's depth buffer and takes the
@@ -142,7 +142,7 @@ The tests assert the box's eight corners project above the screen in the
 first case, and the prototype's `the_wall_hides_the_box_from_the_camera`
 checks that no pixel shows the box in the second.
 
-### Global illumination (`src/render/gi.rs`, `gi.wgsl`, `gi_update.wgsl`, `three/gi.rs`)
+### Global illumination (`crates/ponko_render/src/render/gi.rs`, `gi.wgsl`, `gi_update.wgsl`, `three/gi.rs`)
 
 From the code: a grid of probes around the camera (default 32 x 16 x 32
 units, one every 2 units: 17 x 9 x 17 = 2,601 probes) each draws six 16x16
@@ -301,7 +301,7 @@ optional layer above today's, never a requirement.
   `EXPERIMENTAL_RAY_QUERY`, would the engine request it, with the
   acceleration-structure limits and the experimental acknowledgement.
 - **Capabilities.** One more `GpuFeature` entry (for example ray-traced
-  reflections) in `src/render/capabilities.rs`, with the fallback named
+  reflections) in `crates/ponko_render/src/render/capabilities.rs`, with the fallback named
   ("screen-space reflections") and the reason ("the adapter reports no ray
   queries" or "not enabled"). The `GpuTier`s (`webgl2`, `baseline`,
   `desktop`) stay floors and don't gain a ray tracing tier: the feature is

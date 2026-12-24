@@ -8,7 +8,7 @@ https://github.com/ponkoengine/ponko
 Third-party code
 ----------------
 
-The `ponko` crate contains the SMAA anti-aliasing shader and its lookup
+The `ponko_render` crate contains the SMAA anti-aliasing shader and its lookup
 tables (src/render/smaa/), adapted from the smaa-rs crate:
 
   SMAA: Copyright (C) 2013 Jorge Jimenez, Jose I. Echevarria, Belen Masia,
@@ -18,7 +18,7 @@ tables (src/render/smaa/), adapted from the smaa-rs crate:
   smaa-rs: Copyright (c) 2018 Jonathan Behrens. MIT license; see
   src/render/smaa/LICENSE.
 
-The `ponko` crate contains a WGSL port of the shaders of AMD FidelityFX
+The `ponko_render` crate contains a WGSL port of the shaders of AMD FidelityFX
 Super Resolution 3.1 (src/render/fsr/), the FSR 3.1.6 upscaler of AMD's
 FSR SDK 2.4.0 (https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK):
 
@@ -28,7 +28,7 @@ FSR SDK 2.4.0 (https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK):
   full notice is in the header of src/render/fsr/common.wgsl. No AMD
   library or binary is included, linked or loaded.
 
-The `ponko` crate also contains a WGSL port of the frame generation shaders
+The `ponko_render` crate also contains a WGSL port of the frame generation shaders
 of AMD's FSR SDK 2.4.0 (src/render/fsr_fg/): the FSR 3.1.6 optical flow,
 frame interpolation and single-pass downsampler shaders:
 

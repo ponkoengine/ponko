@@ -232,10 +232,10 @@ impl LodBench {
 
     /// A lit mesh of `data`, on the CPU and the GPU.
     fn mesh(&mut self, data: &MeshData, color: crate::color::Color) -> Mesh {
-        let desc = MaterialDesc {
+        let desc = literal!(MaterialDesc {
             color,
             ..Default::default()
-        };
+        });
         let material = self.ctx.gfx.create_material(desc);
         let mesh = self.ctx.gfx.create_mesh(data, material);
         self.renderer
@@ -310,10 +310,10 @@ impl LodBench {
                     &levels,
                     &matrices,
                     &[],
-                    InstanceBatchOptions {
+                    literal!(InstanceBatchOptions {
                         culling,
                         ..Default::default()
-                    },
+                    }),
                 );
                 let data = self.ctx.gfx.assets3d.instance_batches[batch.id as usize].as_ref();
                 if let Some(b) = data {

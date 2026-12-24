@@ -90,7 +90,7 @@ export const HIDDEN_CHOICE_MS = 1500;
 export const WEBGL2_REFUSAL = "webgpu-fallback: the runner refused this WebGL2 context once";
 
 /**
- * Words the startup error of canvas-taken must hold (src/render/browser_gpu.rs):
+ * Words the startup error of canvas-taken must hold (crates/ponko_render/src/render/browser_gpu.rs):
  * it names the game's canvas and getContext(), in Chromium's case with the
  * browser's own words, in WebKit's (which gives none) as one of two causes.
  */
@@ -99,7 +99,7 @@ export const TAKEN_ERROR = ['<canvas id="ponko">', "getContext()"];
 /** The message a faked requestDevice() rejects with (device-fails). */
 export const REFUSAL = "webgpu-fallback: requestDevice refused by the runner";
 
-/** The console line prefix of a fallback (src/render/browser_gpu.rs). */
+/** The console line prefix of a fallback (crates/ponko_render/src/render/browser_gpu.rs). */
 export const FALLBACK_LINE = "ponko: falling back to WebGL2: ";
 export const WEBGPU_LINE = "ponko: drawing with WebGPU";
 

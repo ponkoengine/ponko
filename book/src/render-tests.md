@@ -11,7 +11,7 @@ the tests, how to read a failure on your hardware, and how a reference image
 is changed.
 
 The suites are the `src/render/*_render_test.rs` files. Their shared helpers
-are in `src/render/render_test_support.rs`; the scenes of the regression
+are in `crates/ponko_render/src/render/render_test_support.rs`; the scenes of the regression
 suites are in `src/render/regression_stage.rs`.
 
 These tests are in Rust only; C and C++ games draw with the same renderer, so
@@ -122,7 +122,7 @@ process exited with no message at all. The cause is too many tests holding
 the GPU at once, not a bug in the tests. Run fewer at a time:
 
 ```sh
-cargo test -p ponko --lib render:: -- --test-threads=4
+cargo test -p ponko -p ponko_render --lib render:: -- --test-threads=4
 ```
 
 Lower the number on a smaller card (`--test-threads=2`, then `1`). It
