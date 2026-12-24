@@ -7,6 +7,7 @@
 //! step to undo like everything else in a level; it is written when the
 //! level is saved.
 
+pub mod block;
 pub mod cells;
 pub mod guess;
 pub mod look;

@@ -115,6 +115,19 @@ fn word(color: Vec4) -> &'static str {
     }
 }
 
+/// The word for what is in the middle of the tiles of a picture.
+pub fn color_word(picture: &RgbaImage, tile: IVec2) -> &'static str {
+    let mut sum = Vec4::ZERO;
+    for (x, y, pixel) in picture.enumerate_pixels() {
+        let at = ivec2(x as i32, y as i32) % tile.max(IVec2::ONE);
+        if (at - tile / 2).abs().cmple(tile / 6).all() {
+            let [r, g, b, a] = pixel.0.map(f32::from);
+            sum += vec4(r * a, g * a, b * a, a * 255.0);
+        }
+    }
+    word(sum / sum.w.max(1.0))
+}
+
 /// The grounds that have a tile of their own, one that looks the same all
 /// over, and what each corner belongs to. Nothing if there are less than two.
 fn grounds(looks: &[Look]) -> Option<Seen> {

@@ -11,11 +11,11 @@ use ponko::tilemap::{TerrainCell, TerrainKind, TerrainMarks, TerrainSet};
 use serde_json::Value;
 
 use super::sheet::Tiles as Drawn;
-use super::{Ground, tile::row};
+use super::{Ground, panel, start, tile::row};
 use crate::editor::Editor;
 use crate::maps::cells::Stamp;
 use crate::maps::sets::Set;
-use crate::maps::{look, terrain};
+use crate::maps::{block, look, terrain};
 use crate::panels::sections;
 use crate::theme::{self, size, space, theme};
 use crate::{icons, live, widgets};
@@ -213,6 +213,18 @@ impl Terrains {
                 if widgets::button(ui, icons::PLUS, "New Terrain").on_hover_text(hint).clicked() {
                     self.add(editor, set, chosen);
                 }
+                let places: Vec<IVec2> = chosen.iter().map(|&id| set.at(id)).collect();
+                if let Some(from) = block::is_one(&places).and_then(|at| set.id_at(at))
+                    && set.spacing() == 0
+                {
+                    let hint = "Makes a picture with all 47 tiles of these two by three, as RPG Maker does while it paints";
+                    if widgets::button(ui, icons::PLUS, "From an RPG Maker Block")
+                        .on_hover_text(hint)
+                        .clicked()
+                    {
+                        self.block(editor, set, from);
+                    }
+                }
             }
         });
         ui.add_space(6.0);
@@ -245,6 +257,24 @@ impl Terrains {
         self.named = true;
         self.tried.clear();
         take(&set.now(), ground);
+    }
+
+    /// Makes one of a block of RPG Maker's.
+    fn block(&mut self, editor: &mut Editor, set: &Set, from: u32) {
+        let Some(target) = panel::target(editor) else { return };
+        if let Err(why) = start::add_block(editor, &target, set, from) {
+            editor.toast(crate::log::Level::Warn, format!("No terrain was made: {why}"));
+            return;
+        }
+        let sets = crate::maps::get(&target.file).map(|map| crate::maps::sets(&map, &target.file));
+        if let Some(set) = sets.ok().and_then(|mut sets| sets.pop()) {
+            let ground = Ground {
+                tileset: set.index,
+                set: 0,
+                terrain: 1,
+            };
+            take(&set, ground);
+        }
     }
 
     /// The page of the terrain that is marked.
