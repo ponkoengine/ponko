@@ -33,6 +33,7 @@ mod level;
 mod placed;
 #[cfg(feature = "physics")]
 mod shapes;
+mod terrain;
 mod tiled;
 mod xml;
 
@@ -47,6 +48,7 @@ pub use level::{
 pub(crate) use level::{TilePacking, repack};
 pub use placed::{LevelTile, TileMapFile};
 pub(crate) use placed::{PlacedMaps, follow_maps, forget_maps};
+pub use terrain::{Terrain, TerrainCell, TerrainChange, TerrainKind, TerrainMarks, TerrainSet};
 pub use tiled::tiled_json;
 
 use std::cell::RefCell;
