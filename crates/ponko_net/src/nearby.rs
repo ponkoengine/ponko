@@ -200,8 +200,10 @@ impl Host {
             return false;
         }
         let answers = self.answered.entry(ip).or_default();
-        *answers += 1;
-        *answers <= PER_ADDRESS
+        // Only answers count, or one address could use up what the others get.
+        let may = *answers < PER_ADDRESS;
+        *answers += u32::from(may);
+        may
     }
 }
 

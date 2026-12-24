@@ -399,7 +399,7 @@ fn join_screen(ctx: &mut Ctx) {
   [code](#a-code-instead-of-an-address) is found only with `nearby(true)`:
   whoever is on the network can join it then without the code.
 - **Only this game** is listed: hosts are told apart by
-  [`Game::app_id`](files.md), or the title of a game without one. One with other
+  [`Game::app_id`](player-settings.md), or the title of a game without one. One with other
   replicated components, events or prefabs is another version:
   `same_version` is false and joining it would be refused.
 - **What others hear**: everybody on the network can see the host's name, how many
