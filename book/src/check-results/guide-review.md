@@ -120,6 +120,7 @@ not measured again.
 | `project.md` | — | | | | |
 | `looks.md` | — | | | | |
 | `physics3d.md` | — | | | | |
+| `blocks.md` | — | | | | |
 | `navigation3d.md` | 0.2.1 | `9ea329d7` | an agent | defaults, tile limits (16,384 tiles, 8..=255 cells, 0.8/6.5 km), query caps (8192, 1M samples), endpoint tolerance, crowd (1.3 radius margin, 60 Hz/64 substeps, 16383 agents, 2.5 s horizon), carving detail every 6 cells, 16-gon cylinder, file magic/version message all match; bench numbers not re-measured |  |
 | `crowds.md` | — | | | | |
 | `water.md` | — | | | | |

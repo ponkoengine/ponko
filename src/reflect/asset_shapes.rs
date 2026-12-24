@@ -357,6 +357,11 @@ pub(in crate::reflect) mod tests {
                 crate::three::held_item::HeldLayers,
                 crate::three::held_item::HeldLayers::default()
             );
+            check!(crate::blocks::BlockMap, {
+                let mut map = crate::blocks::BlockMap::default().with_set("kits/castle.glb");
+                map.set(glam::IVec3::ONE, Some(crate::blocks::Block::new("wall").turned(1)));
+                map
+            });
             check!(
                 crate::three::TerrainFile,
                 crate::three::TerrainFile::new("terrain/hill.json")

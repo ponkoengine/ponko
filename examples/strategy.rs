@@ -1,15 +1,18 @@
-//! The camera of a strategy game, over a hilly map with 200 units.
+//! A strategy game's camera and orders, over a hilly map with 200 units.
 //!
-//!   `cargo run --release --example strategy --features 3d`
+//!   `cargo run --release --example strategy --features navmesh`
 //!
 //! WASD, the arrow keys or the edges of the screen move over the map, the
 //! wheel zooms to the pointer, Q and E turn, and the middle button holds the
 //! map. On a trackpad scroll or pinch; on a touch screen drag with one
 //! finger, and pinch and turn with two. A click or a box drawn with the left
-//! button chooses units, the right button sends them, Space flies to them,
-//! Escape quits.
+//! button chooses units, the right button sends them: each gets a place of its
+//! own, and they walk around the rocks and each other. Space flies to them, Escape
+//! quits.
 
 use ponko::d3::*;
+use ponko::flow::Formation;
+use ponko::nav::{NavBakeSettings, NavSource};
 use ponko::prelude::*;
 use ponko::render::{MaterialDesc, MeshData};
 use ponko::terrain::{TerrainMaterialDesc, TextureKind};
@@ -20,18 +23,16 @@ const SIZE: f32 = 256.0;
 const N: usize = 129;
 /// Units in a row, and rows.
 const ROWS: (usize, usize) = (20, 10);
-/// Metres per second.
-const MARCH: f32 = 6.0;
+/// A unit is this wide, in metres.
+const WIDTH: f32 = 1.0;
 
 /// How high the ground is at (x, z).
 fn height(at: Vec2) -> f32 {
     (at.x * 0.045).sin() * 3.0 + (at.y * 0.06).cos() * 2.5 + (at.x * 0.013 + at.y * 0.021).sin() * 6.0
 }
 
-/// A unit on its way to `goal`.
 #[derive(Component)]
 struct Unit {
-    goal: Vec2,
     chosen: bool,
 }
 
@@ -67,24 +68,56 @@ fn build_map(ctx: &mut Ctx) {
     let tile = ctx.gfx.create_terrain_tile(&heights, SIZE, look);
     ctx.world.spawn((Transform::at(vec3(corner.x, 0.0, corner.y)), tile));
 
-    let paint = ctx.gfx.create_material(MaterialDesc::color(Color::WHITE));
-    let body = Model::new(ctx.gfx.create_mesh(&MeshData::sphere(0.5, 12), paint));
-    for i in 0..ROWS.0 * ROWS.1 {
-        let goal = place_in_line(i, Vec2::ZERO);
-        let at = Transform {
-            scale: vec3(1.0, 2.2, 1.0),
-            ..Transform::at(vec3(goal.x, height(goal), goal.y))
-        };
-        let unit = Unit { goal, chosen: false };
-        ctx.world.spawn((at, body, unit, Clickable::default()));
-    }
-}
+    let mut ground = vec![NavSource::from_mesh(
+        &MeshData::heightfield(&heights, SIZE, 1),
+        Transform::at(vec3(corner.x, 0.0, corner.y)),
+    )];
 
-/// Where the `i`-th unit stands when they are sent to `goal`.
-fn place_in_line(i: usize, goal: Vec2) -> Vec2 {
-    let (across, back) = ((i % ROWS.0) as f32, (i / ROWS.0) as f32);
+    // Rocks to walk around.
+    let stone = ctx
+        .gfx
+        .create_material(MaterialDesc::color(Color::hex(0x8A8478)).with_roughness(0.9));
+    let rock = MeshData::sphere(1.0, 10);
+    let rock_look = Model::new(ctx.gfx.create_mesh(&rock, stone));
+    for i in 0..60 {
+        let turn = i as f32 * 2.4; // around the middle, further out each time
+        let at = Vec2::from_angle(turn) * (24.0 + i as f32 * 1.6);
+        let wide = 2.0 + (i * 7 % 5) as f32 * 0.8;
+        let at = Transform {
+            scale: vec3(wide, wide * 0.9, wide * 1.3),
+            rotation: Quat::from_rotation_y(turn),
+            ..Transform::at(vec3(at.x, height(at), at.y))
+        };
+        ground.push(NavSource::from_mesh(&rock, at));
+        ctx.world.spawn((at, rock_look));
+    }
+    let settings = NavBakeSettings::default()
+        .with_agent_radius(WIDTH / 2.0)
+        .with_step_height(0.6)
+        .with_cell_size(0.4)
+        .with_cell_height(0.2);
+    let mesh = NavMesh::bake(&ground, settings).expect("a map to walk on");
+    ctx.world.insert_resource(mesh);
+
+    let paint = ctx.gfx.create_material(MaterialDesc::color(Color::WHITE));
+    let mut body = MeshData::capsule(2.2, WIDTH / 2.0);
+    for at in &mut body.positions {
+        at.y += 1.1; // an agent's position is at its feet
+    }
+    let body = Model::new(ctx.gfx.create_mesh(&body, paint));
     let middle = vec2(ROWS.0 as f32 - 1.0, ROWS.1 as f32 - 1.0) / 2.0;
-    goal + (vec2(across, back) - middle) * 1.6
+    for i in 0..ROWS.0 * ROWS.1 {
+        let at = (vec2((i % ROWS.0) as f32, (i / ROWS.0) as f32) - middle) * 1.6;
+        let walks = NavAgent {
+            speed: 6.0,
+            acceleration: 20.0,
+            radius: WIDTH / 2.0,
+            ..Default::default()
+        };
+        let at = Transform::at(vec3(at.x, height(at), at.y));
+        ctx.world
+            .spawn((at, body, walks, Unit { chosen: false }, Clickable::default()));
+    }
 }
 
 // ANCHOR: choose_units
@@ -125,14 +158,9 @@ fn orders(ctx: &mut Ctx) {
         && !ctx.ui.wants_pointer()
         && let Some(goal) = map.ground_under(ctx.input.mouse_pos())
     {
-        let mut i = 0;
-        ctx.world.query::<&mut Unit>().for_each(|unit| {
-            if !unit.chosen {
-                return;
-            }
-            unit.goal = place_in_line(i, vec2(goal.x, goal.z));
-            i += 1;
-        });
+        let mut units = ctx.world.query::<(Entity, &Unit)>();
+        let chosen: Vec<Entity> = units.iter().filter(|(_, unit)| unit.chosen).map(|(e, _)| e).collect();
+        ctx.order_move(&chosen, goal, Formation::Loose); // `None` for a click on a rock
     }
     if ctx.input.key_pressed(Key::Space)
         && let Some(unit) = ctx
@@ -150,18 +178,8 @@ fn orders(ctx: &mut Ctx) {
 }
 // ANCHOR_END: map_orders
 
-/// A simulation system: the units walk over the ground to their goals.
-fn march(ctx: &mut Ctx) {
-    let step = MARCH * ctx.time.dt();
-    ctx.world.query::<(&mut Transform, &Unit)>().for_each(|(t, unit)| {
-        let at = vec2(t.position.x, t.position.z).move_towards(unit.goal, step);
-        t.position = vec3(at.x, height(at) + 1.0, at.y);
-    });
-}
-
 fn main() {
-    Game::new("Ponko: strategy camera", 1280, 720)
-        .sim_system(march)
+    Game::new("Ponko: strategy", 1280, 720)
         .system(choose)
         .system(orders)
         .system(show_chosen)

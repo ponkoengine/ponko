@@ -699,11 +699,12 @@ fn go_on(world: &mut World, entity: Entity, dt: f32) -> Option<PathDone> {
             let rotation = (turn && ahead != Vec3::ZERO).then(|| ponko_base::transform::look_rotation(ahead));
             (position, rotation, ahead.normalize_or_zero())
         };
-        let (now, next) = (place(&from), place(&to));
+        let next = place(&to);
         #[cfg(feature = "physics3d")]
         if dt > 0.0
             && let Some(velocity) = world.get_mut::<crate::d3::Velocity>(entity)
         {
+            let now = place(&from);
             velocity.linear = if jumped { now.2 * speed } else { (next.0 - now.0) / dt };
             if let (Some(a), Some(b), false) = (now.1, next.1, jumped) {
                 let by: glam::Quat = b * a.inverse();
