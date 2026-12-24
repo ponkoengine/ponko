@@ -121,225 +121,9 @@ struct Act {
     ponko::action_id movement, confirm, restart, pause, back, settings;
 };
 
-// ---- Small helpers ------------------------------------------------------------
-
-inline ponko::color hex(std::uint32_t rgb) {
-    return ponko::rgb(float((rgb >> 16) & 0xff) / 255.0f, float((rgb >> 8) & 0xff) / 255.0f, float(rgb & 0xff) / 255.0f);
-}
-inline float distance(vec2 a, vec2 b) { return ponko::length(a - b); }
-inline vec2 clamp(vec2 v, vec2 lo, vec2 hi) { return {std::clamp(v.x, lo.x, hi.x), std::clamp(v.y, lo.y, hi.y)}; }
-inline vec2 clamp_length_max(vec2 v, float max) {
-    const float l = ponko::length(v);
-    return l > max ? v * (max / l) : v;
-}
-/// A copy of the world's resource T.
-template<class T> T res(ponko::ctx& c) { return c.world().resource<T>(); }
-/// Replaces the world's resource T.
-template<class T> void put(ponko::ctx& c, const T& value) { c.world().set_resource(value); }
-/// Changes the world's resource T with `fn(T&)`.
-template<class T, class F> void edit(ponko::ctx& c, F fn) {
-    T value = res<T>(c);
-    fn(value);
-    put(c, value);
-}
 inline Screen screen(ponko::ctx& c) { return c.state<Screen>(); }
 
-// ---- A small JSON reader and writer for the two saved files ----------------
-//
-// Both files are flat objects of numbers, strings, booleans and nulls. Values
-// of other shapes (an older file's nested data) are checked and skipped.
-
-namespace json {
-struct Value {
-    enum Kind { null, boolean, number, string, nested } kind = null;
-    bool flag = false;
-    double number_value = 0;
-    std::string text;
-};
-using Object = std::map<std::string, Value>;
-
-class Reader {
-    const std::string& s_;
-    std::size_t at_ = 0;
-    void space() { while (at_ < s_.size() && std::strchr(" \t\r\n", s_[at_])) ++at_; }
-    bool eat(char c) { space(); if (at_ < s_.size() && s_[at_] == c) { ++at_; return true; } return false; }
-    bool word(const char* w) {
-        const std::size_t n = std::strlen(w);
-        if (s_.compare(at_, n, w) != 0) return false;
-        at_ += n;
-        return true;
-    }
-    std::optional<std::string> string() {
-        if (!eat('"')) return std::nullopt;
-        std::string out;
-        while (at_ < s_.size()) {
-            const char c = s_[at_++];
-            if (c == '"') return out;
-            if (static_cast<unsigned char>(c) < 0x20) return std::nullopt;
-            if (c != '\\') { out += c; continue; }
-            if (at_ >= s_.size()) return std::nullopt;
-            const char e = s_[at_++];
-            switch (e) {
-            case '"': case '\\': case '/': out += e; break;
-            case 'n': out += '\n'; break;
-            case 't': out += '\t'; break;
-            case 'r': out += '\r'; break;
-            case 'b': out += '\b'; break;
-            case 'f': out += '\f'; break;
-            case 'u': {
-                if (at_ + 4 > s_.size()) return std::nullopt;
-                const unsigned long code = std::strtoul(s_.substr(at_, 4).c_str(), nullptr, 16);
-                at_ += 4;
-                // Enough for the codes the game writes (ASCII); others become '?'.
-                out += code < 0x80 ? char(code) : '?';
-                break;
-            }
-            default: return std::nullopt;
-            }
-        }
-        return std::nullopt;
-    }
-    std::optional<Value> value(int depth) {
-        if (depth > 32) return std::nullopt;
-        space();
-        if (at_ >= s_.size()) return std::nullopt;
-        Value v;
-        const char c = s_[at_];
-        if (c == '"') {
-            auto text = string();
-            if (!text) return std::nullopt;
-            v.kind = Value::string;
-            v.text = std::move(*text);
-        } else if (word("null")) {
-            v.kind = Value::null;
-        } else if (word("true") || word("false")) {
-            v.kind = Value::boolean;
-            v.flag = s_[at_ - 1] == 'e' && s_.compare(at_ - 4, 4, "true") == 0;
-        } else if (c == '{' || c == '[') {
-            const char close = c == '{' ? '}' : ']';
-            ++at_;
-            v.kind = Value::nested;
-            if (eat(close)) return v;
-            do {
-                if (c == '{' && (!string() || !eat(':'))) return std::nullopt;
-                if (!value(depth + 1)) return std::nullopt;
-            } while (eat(','));
-            if (!eat(close)) return std::nullopt;
-        } else {
-            const char* begin = s_.c_str() + at_;
-            char* end = nullptr;
-            v.kind = Value::number;
-            v.number_value = std::strtod(begin, &end);
-            if (end == begin || !std::isfinite(v.number_value)) return std::nullopt;
-            at_ += std::size_t(end - begin);
-        }
-        return v;
-    }
-
-public:
-    explicit Reader(const std::string& s) : s_(s) {}
-    /// The fields of the one object `s` holds, or nothing if it isn't one.
-    std::optional<Object> object() {
-        Object out;
-        if (!eat('{')) return std::nullopt;
-        if (!eat('}')) {
-            do {
-                auto key = string();
-                if (!key || !eat(':')) return std::nullopt;
-                auto v = value(0);
-                if (!v) return std::nullopt;
-                out[*key] = std::move(*v);
-            } while (eat(','));
-            if (!eat('}')) return std::nullopt;
-        }
-        space();
-        if (at_ != s_.size()) return std::nullopt;
-        return out;
-    }
-};
-
-/// A float the shortest way that reads back as the same float.
-inline std::string number(float f) {
-    char buffer[32];
-    for (int digits = 1; digits <= 9; ++digits) {
-        std::snprintf(buffer, sizeof buffer, "%.*g", digits, double(f));
-        if (std::strtof(buffer, nullptr) == f) break;
-    }
-    std::string out = buffer;
-    if (out.find_first_of(".e") == std::string::npos) out += ".0";
-    return out;
-}
-inline std::string quoted(const std::string& s) {
-    std::string out = "\"";
-    for (char c : s) {
-        if (c == '"' || c == '\\') { out += '\\'; out += c; }
-        else if (c == '\n') out += "\\n";
-        else out += c;
-    }
-    return out + "\"";
-}
-
-/// Reads field `name` into `out` when it is there; false when it has another type.
-inline bool read(const Object& o, const char* name, double& out, bool allow_null = false, bool* is_null = nullptr) {
-    auto it = o.find(name);
-    if (it == o.end()) return true;
-    if (allow_null && it->second.kind == Value::null) { if (is_null) *is_null = true; return true; }
-    if (it->second.kind != Value::number) return false;
-    out = it->second.number_value;
-    if (is_null) *is_null = false;
-    return true;
-}
-inline bool read_text(const Object& o, const char* name, std::string& out) {
-    auto it = o.find(name);
-    if (it == o.end()) return true;
-    if (it->second.kind != Value::string) return false;
-    out = it->second.text;
-    return true;
-}
-}  // namespace json
-
 // ---- Saved files --------------------------------------------------------------
-
-/// How a saved file was found at startup.
-enum class LoadStatus : std::uint32_t {
-    /// There was no file (first run), or saving is off (no app id).
-    fresh,
-    /// The file was read.
-    loaded,
-    /// The file was damaged or from another version: the game started from
-    /// zero and kept the old file next to it as `<name>.bad`.
-    recovered,
-};
-
-inline const char* load_name(LoadStatus s) {
-    switch (s) {
-    case LoadStatus::fresh: return "Fresh";
-    case LoadStatus::loaded: return "Loaded";
-    case LoadStatus::recovered: return "Recovered";
-    }
-    return "?";
-}
-
-/// The bytes of stored file `name`: nothing for a first run (no file, or no
-/// storage), or `recovered` set when it couldn't be read.
-inline std::optional<std::string> read_stored(ponko::ctx& c, const char* name, LoadStatus& status) {
-    status = LoadStatus::fresh;
-    if (!c.storage_is_available()) return std::nullopt;
-    try {
-        return c.storage_read_text(name);
-    } catch (const ponko::error&) {
-        status = LoadStatus::recovered;
-        return std::nullopt;
-    }
-}
-
-/// Keeps a damaged file's bytes as `<name>.bad` for inspection (best effort).
-inline void keep_bad(ponko::ctx& c, const char* name, const std::string& bytes) {
-    try {
-        c.storage_write((std::string(name) + ".bad").c_str(), bytes);
-    } catch (const ponko::error&) {
-    }
-}
 
 /// Layout version of the progress file; another version is recovered from.
 constexpr std::uint32_t SAVE_VERSION = 1;
@@ -385,58 +169,20 @@ struct Progress {
         return new_best;
     }
 
-    std::string to_json() const {
-        return "{\n  \"version\": " + std::to_string(SAVE_VERSION) +
-               ",\n  \"best_time\": " + (has_best_time ? json::number(best_time) : std::string("null")) +
-               ",\n  \"best_coins\": " + std::to_string(best_coins) +
-               ",\n  \"rounds_played\": " + std::to_string(rounds_played) +
-               ",\n  \"rounds_won\": " + std::to_string(rounds_won) + "\n}";
-    }
-
-    /// Reads a progress file; nothing if it doesn't parse. Missing fields keep
-    /// their defaults (a missing version is 0, so such a file is invalid).
-    static std::optional<Progress> from_json(const std::string& text) {
-        auto o = json::Reader(text).object();
-        if (!o) return std::nullopt;
-        double version = 0, best_time = 0, best_coins = 0, played = 0, won = 0;
-        bool no_time = true;
-        if (!json::read(*o, "version", version) || !json::read(*o, "best_time", best_time, true, &no_time) ||
-            !json::read(*o, "best_coins", best_coins) || !json::read(*o, "rounds_played", played) ||
-            !json::read(*o, "rounds_won", won))
-            return std::nullopt;
-        for (double n : {version, best_coins, played, won})
-            if (n < 0 || n > 4294967295.0 || n != std::floor(n)) return std::nullopt;
-        Progress p;
-        p.version = std::uint32_t(version);
-        p.has_best_time = o->count("best_time") && !no_time;
-        p.best_time = float(best_time);
-        p.best_coins = std::uint32_t(best_coins);
-        p.rounds_played = std::uint32_t(played);
-        p.rounds_won = std::uint32_t(won);
-        return p;
-    }
-
-    /// Reads PROGRESS_FILE. A missing file is a first run; a file that can't
-    /// be read, doesn't parse or holds impossible numbers is recovered from:
-    /// zeroed progress, and the old bytes copied to progress.json.bad.
-    static std::pair<Progress, LoadStatus> load(ponko::ctx& c) {
-        LoadStatus status;
-        auto text = read_stored(c, PROGRESS_FILE, status);
-        if (!text) return {Progress{}, status};
-        auto p = from_json(*text);
-        if (p && p->is_valid()) return {*p, LoadStatus::loaded};
-        keep_bad(c, PROGRESS_FILE, *text);
-        return {Progress{}, LoadStatus::recovered};
+    /// Puts PROGRESS_FILE into the world's Progress. A missing file is a first run; a file that can't be read, or
+    /// holds impossible numbers, is kept as progress.json.bad, and the game starts from zero.
+    static ponko::stored load(ponko::ctx& c) {
+        return c.storage_load<Progress>(PROGRESS_FILE, [](const Progress& p) { return p.is_valid(); });
     }
 
     /// Writes PROGRESS_FILE. The engine writes safely: a crash in the middle
     /// leaves the old file, not half a new one.
-    void save(ponko::ctx& c) const { c.storage_write(PROGRESS_FILE, to_json()); }
+    static void save(ponko::ctx& c) { c.storage_write_json<Progress>(PROGRESS_FILE); }
 };
 
 /// What happened to the progress file. A resource.
 struct SaveFile {
-    LoadStatus load = LoadStatus::fresh;
+    ponko::stored load = ponko::stored::missing;
     /// The last attempt to write failed (a read-only disk, say). The game goes on.
     bool save_failed = false;
 };
@@ -648,87 +394,32 @@ struct Settings {
     /// The language's code ("en", "ar"); one the game has no table for leaves it in English.
     char language[16] = "en";
 
-    std::string language_code() const { return std::string(language, strnlen(language, sizeof language)); }
-    void set_language(const std::string& code) {
-        std::memset(language, 0, sizeof language);
-        std::memcpy(language, code.data(), std::min(code.size(), sizeof language - 1));
-    }
-
     bool is_valid() const {
         return version == SETTINGS_VERSION && std::find(SCALES.begin(), SCALES.end(), ui_scale) != SCALES.end() &&
                std::isfinite(volume) && volume >= 0 && volume <= 1 && controls.is_valid() && language[0] != 0;
     }
 
-    std::string to_json() const {
-        return "{\n  \"version\": " + std::to_string(version) + ",\n  \"ui_scale\": " + json::number(ui_scale) +
-               ",\n  \"volume\": " + json::number(volume) + ",\n  \"language\": " + json::quoted(language_code()) + "\n}";
-    }
-
-    /// Reads settings.json over the defaults (missing fields keep them);
-    /// nothing if it doesn't parse or a field has the wrong type.
-    static std::optional<Settings> from_json(const std::string& text) {
-        auto o = json::Reader(text).object();
-        if (!o) return std::nullopt;
-        Settings s;
-        double version = s.version, scale = s.ui_scale, volume = s.volume;
-        std::string language = s.language_code();
-        if (!json::read(*o, "version", version) || !json::read(*o, "ui_scale", scale) ||
-            !json::read(*o, "volume", volume) || !json::read_text(*o, "language", language))
-            return std::nullopt;
-        if (version < 0 || version > 4294967295.0 || version != std::floor(version) || language.size() >= sizeof s.language)
-            return std::nullopt;
-        s.version = std::uint32_t(version);
-        s.ui_scale = float(scale);
-        s.volume = float(volume);
-        s.set_language(language);
-        return s;
-    }
-
-    /// Reads settings.json and controls.json: like the progress file, a missing
-    /// file is a first run and a damaged or impossible one is replaced by the
-    /// defaults (and kept as .bad).
-    static std::pair<Settings, LoadStatus> load(ponko::ctx& c) {
-        Settings settings;
-        LoadStatus settings_status;
-        if (auto text = read_stored(c, SETTINGS_FILE, settings_status)) {
-            auto read = from_json(*text);
-            if (read && read->is_valid()) {
-                settings = *read;
-                settings_status = LoadStatus::loaded;
-            } else {
-                keep_bad(c, SETTINGS_FILE, *text);
-                settings_status = LoadStatus::recovered;
-            }
-        }
-        LoadStatus controls_status;
-        if (auto text = read_stored(c, CONTROLS_FILE, controls_status)) {
-            try {
-                const Controls read = Controls::from_bindings(ponko::action_map::from_json(*text));
-                Settings check = settings;
-                check.controls = read;
-                if (!check.controls.is_valid()) throw std::runtime_error("impossible controls");
-                settings.controls = read;
-                controls_status = LoadStatus::loaded;
-            } catch (const std::exception&) {
-                keep_bad(c, CONTROLS_FILE, *text);
-                controls_status = LoadStatus::recovered;
-            }
-        }
-        if (settings_status == LoadStatus::recovered || controls_status == LoadStatus::recovered)
-            return {Settings{}, LoadStatus::recovered};
-        const bool any = settings_status == LoadStatus::loaded || controls_status == LoadStatus::loaded;
-        return {settings, any ? LoadStatus::loaded : LoadStatus::fresh};
+    /// Puts settings.json and controls.json into the world's Settings: like the progress file, a missing file is
+    /// a first run, and a damaged or impossible one is replaced by the defaults (and kept as .bad).
+    static ponko::stored load(ponko::ctx& c) {
+        const auto settings = c.storage_load<Settings>(SETTINGS_FILE, [](const Settings& s) { return s.is_valid(); });
+        const auto controls = c.storage_load(CONTROLS_FILE, [&](const std::string& text) {
+            const Controls read = Controls::from_bindings(ponko::action_map::from_json(text));
+            if (!read.is_valid()) throw std::runtime_error("a key twice, or one that can't be chosen");
+            c.edit<Settings>([&](Settings& s) { s.controls = read; });
+        });
+        return (std::max)(settings, controls); // the worse of the two
     }
 
     void save(ponko::ctx& c) const {
-        c.storage_write(SETTINGS_FILE, to_json());
+        c.storage_write_json<Settings>(SETTINGS_FILE);
         c.storage_write(CONTROLS_FILE, bindings_for(controls).to_json());
     }
 };
 
 /// What happened to the settings files. A resource.
 struct SettingsFile {
-    LoadStatus load = LoadStatus::fresh;
+    ponko::stored load = ponko::stored::missing;
     bool save_failed = false;
 };
 
@@ -802,7 +493,7 @@ inline SettingsUi build_settings_ui(ponko::ctx& c, const Settings& settings) {
     auto t = c.ui_retained();
     SettingsUi s{};
     s.root = t.add_panel(ui::none, ui::fill().padding(16).gap(6));
-    detail::restyle(t, s.root, [](PonkoUiPaint& p) { p.background = hex(0x14181f); });
+    detail::restyle(t, s.root, [](PonkoUiPaint& p) { p.background = ponko::hex(0x14181f); });
     t.set_name(s.root, "settings");
     const ui::id title = detail::keyed_label(t, s.root, "settings.title", ui::row(40));
     detail::restyle(t, title, [](PonkoUiPaint& p) { p.font_size = 28; });
@@ -849,7 +540,7 @@ inline SettingsUi build_settings_ui(ponko::ctx& c, const Settings& settings) {
     // The prompt: a modal screen with nothing to focus, so no key can press a
     // button behind it; Escape and East pop it (the engine does that).
     s.prompt = t.add_panel(ui::none, ui::centered(460, 110).padding(16).gap(8));
-    detail::restyle(t, s.prompt, [](PonkoUiPaint& p) { p.background = hex(0x2b3240); });
+    detail::restyle(t, s.prompt, [](PonkoUiPaint& p) { p.background = ponko::hex(0x2b3240); });
     s.prompt_text = t.add_label(s.prompt, "", ui::fixed(420, 78));
     detail::restyle(t, s.prompt_text, [](PonkoUiPaint& p) { p.wrap = true; });
     // The screen fades in and out; the prompt grows into place.
@@ -904,7 +595,7 @@ inline void apply(ponko::ctx& c, const Settings& settings) {
 
 /// Writes the settings and returns to the title screen. Called by rules.
 inline void leave_settings(ponko::ctx& c) {
-    const Settings settings = res<Settings>(c);
+    const Settings settings = c.resource<Settings>();
     bool failed = false;
     if (c.storage_is_available()) {
         try {
@@ -913,7 +604,7 @@ inline void leave_settings(ponko::ctx& c) {
             failed = true;
         }
     }
-    edit<SettingsFile>(c, [&](SettingsFile& f) { f.save_failed = failed; });
+    c.edit<SettingsFile>([&](SettingsFile& f) { f.save_failed = failed; });
     c.set_state(Screen::title);
 }
 
@@ -937,24 +628,24 @@ inline void click(ponko::ctx& c, SettingsUi& s, ui::id id) {
     if (id == s.back) {
         c.send(CloseSettings{});
     } else if (id == s.scale_down || id == s.scale_up) {
-        Settings settings = res<Settings>(c);
+        Settings settings = c.resource<Settings>();
         settings.ui_scale = step_scale(settings.ui_scale, id == s.scale_up ? 1 : -1);
-        put(c, settings);
+        c.set_resource(settings);
         t.set_scale(settings.ui_scale);
         refresh(c, s, settings);
     } else if (id == s.language) {
-        Settings settings = res<Settings>(c);
-        settings.set_language(next_language(c, settings.language_code()));
-        put(c, settings);
+        Settings settings = c.resource<Settings>();
+        ponko::set_text(settings.language, next_language(c, settings.language));
+        c.set_resource(settings);
         apply_language(c, settings);
         refresh(c, s, settings);
     } else if (id == s.reset) {
         // The language is not a control: Reset keeps it.
         Settings settings;
-        settings.set_language(res<Settings>(c).language_code());
+        ponko::set_text(settings.language, c.resource<Settings>().language);
         apply(c, settings);
         refresh(c, s, settings);
-        put(c, settings);
+        c.set_resource(settings);
         t.set_text_key(s.status, "settings.restored");
     } else {
         for (Control control : ALL_CONTROLS) {
@@ -1002,10 +693,10 @@ inline void capture_press(ponko::ctx& c, SettingsUi& s) {
         if (!action) action = "move";
         c.set_action(action, *bindings_for(controls).get(action));
         // The saved copy is read back from the map, too.
-        Settings settings = res<Settings>(c);
+        Settings settings = c.resource<Settings>();
         settings.controls = Controls::from_bindings(c.actions());
         refresh(c, s, settings);
-        put(c, settings);
+        c.set_resource(settings);
         const std::string control = c.format(control_key(s.capture_control));
         t.set_text_key(s.status, "settings.bound", {ponko::arg("control", control.c_str()), ponko::arg("key", name.c_str())});
         t.pop_screen();   // the prompt
@@ -1027,7 +718,7 @@ inline void settings_ui(ponko::ctx& c) {
     auto existing = c.world().try_resource<SettingsUi>();
     if (!existing) {
         if (!on_screen) return;
-        existing = build_settings_ui(c, res<Settings>(c));
+        existing = build_settings_ui(c, c.resource<Settings>());
     }
     SettingsUi s = *existing;
     auto t = c.ui_retained();
@@ -1038,11 +729,11 @@ inline void settings_ui(ponko::ctx& c) {
             s.open = false;
             s.capturing = false;
         }
-        put(c, s);
+        c.set_resource(s);
         return;
     }
     if (!s.open) {
-        refresh(c, s, res<Settings>(c));
+        refresh(c, s, c.resource<Settings>());
         t.set_text(s.status, "");
         t.push_modeless(s.root);
         s.open = true;
@@ -1053,7 +744,7 @@ inline void settings_ui(ponko::ctx& c) {
             click(c, s, event->node);
         } else if (event->kind == ui::event_kind::changed && event->node == s.volume) {
             const float volume = std::clamp(t.value(s.volume), 0.0f, 1.0f);
-            edit<Settings>(c, [&](Settings& settings) { settings.volume = volume; });
+            c.edit<Settings>([&](Settings& settings) { settings.volume = volume; });
         } else if (event->kind == ui::event_kind::screen_popped && event->node == s.prompt) {
             s.capturing = false;
         } else if (event->kind == ui::event_kind::screen_popped && event->node == s.root) {
@@ -1064,16 +755,16 @@ inline void settings_ui(ponko::ctx& c) {
     }
     if (s.capturing) capture_press(c, s);
     // A table reloaded while the screen is up: the spoken names follow.
-    if (s.revision != c.strings_revision()) refresh(c, s, res<Settings>(c));
-    put(c, s);
+    if (s.revision != c.strings_revision()) refresh(c, s, c.resource<Settings>());
+    c.set_resource(s);
 }
 
 // ---- Rules ------------------------------------------------------------------------
 
 /// Plays one of the sound effects at the saved volume.
 inline void sfx(ponko::ctx& c, ponko::sound Sounds::*pick) {
-    const Sounds sounds = res<Sounds>(c);
-    const float volume = res<Settings>(c).volume;
+    const Sounds sounds = c.resource<Sounds>();
+    const float volume = c.resource<Settings>().volume;
     if (volume > 0) {
         auto params = ponko::sound_defaults();
         params.volume = volume;
@@ -1093,7 +784,7 @@ inline void new_round(ponko::ctx& c) {
     ponko::rng rng = c.random().stream(number);
     // The disc and the coin picture are 16 units in radius.
     w.spawn(ponko::transform_at(ARENA / 2.0f, 0, {PLAYER_RADIUS / 16, PLAYER_RADIUS / 16}),
-            ponko::sprite_of(art.disc, hex(0x3a86ff)), Player{});
+            ponko::sprite_of(art.disc, ponko::hex(0x3a86ff)), Player{});
     for (std::uint32_t i = 0; i < COINS; ++i) {
         const vec2 at = rng.in_rect({{40, 40}, ARENA - vec2{40, 40}});
         w.spawn(ponko::transform_at(at, 0, {COIN_RADIUS / 16, COIN_RADIUS / 16}), ponko::sprite_of(art.coin), Coin{});
@@ -1104,20 +795,20 @@ inline void new_round(ponko::ctx& c) {
 /// Ends the round: records the result in the saved progress (and the file)
 /// and shows the result screen.
 inline void finish_round(ponko::ctx& c, Outcome outcome) {
-    Round round = res<Round>(c);
-    Progress progress = res<Progress>(c);
+    Round round = c.resource<Round>();
+    Progress progress = c.resource<Progress>();
     round.new_best = progress.record(outcome, round.collected, ROUND_SECONDS - round.time_left);
-    put(c, progress);
-    put(c, round);
+    c.set_resource(progress);
+    c.set_resource(round);
     bool failed = false;
     if (c.storage_is_available()) {
         try {
-            progress.save(c);
+            Progress::save(c);
         } catch (const ponko::error&) {
             failed = true;
         }
     }
-    edit<SaveFile>(c, [&](SaveFile& f) { f.save_failed = failed; });
+    c.edit<SaveFile>([&](SaveFile& f) { f.save_failed = failed; });
     sfx(c, outcome == Outcome::won ? &Sounds::win : &Sounds::lose);
     c.set_state(outcome == Outcome::won ? Screen::result_won : Screen::result_lost);
 }
@@ -1127,25 +818,25 @@ inline void finish_round(ponko::ctx& c, Outcome outcome) {
 inline void play(ponko::ctx& c, vec2 direction) {
     auto w = c.world();
     // Move, clamped to the arena. A diagonal is not faster than a straight line.
-    const vec2 step = clamp_length_max(direction, 1.0f) * (SPEED * c.dt());
+    const vec2 step = ponko::clamp_length(direction, 1.0f) * (SPEED * c.dt());
     vec2 player{0, 0};
     w.each<ponko::with<Player>>([&](ponko::transform2d& t) {
-        t.position = clamp(t.position + step, {0, 0}, ARENA);
+        t.position = ponko::clamp(t.position + step, {0, 0}, ARENA);
         player = t.position;
     });
     // Pick up the coins the player touches.
     const float reach = PLAYER_RADIUS + COIN_RADIUS;
     std::vector<ponko::entity> touched;
     w.each<ponko::with<Coin>>([&](ponko::entity e, const ponko::transform2d& t) {
-        if (distance(t.position, player) <= reach) touched.push_back(e);
+        if (ponko::distance(t.position, player) <= reach) touched.push_back(e);
     });
     for (auto e : touched) w.despawn(e);
     if (!touched.empty()) sfx(c, &Sounds::pickup);
 
-    Round round = res<Round>(c);
+    Round round = c.resource<Round>();
     round.collected += std::uint32_t(touched.size());
     round.time_left = std::max(round.time_left - c.dt(), 0.0f);
-    put(c, round);
+    c.set_resource(round);
     if (round.collected >= COINS) finish_round(c, Outcome::won);
     else if (round.time_left <= 0) finish_round(c, Outcome::lost);
 }
@@ -1166,7 +857,7 @@ inline void play(ponko::ctx& c, vec2 direction) {
 /// only CloseSettings (its Back button or Escape) leaves it, see settings_ui.
 inline void rules(ponko::ctx& c) {
     // A press is true in exactly one tick, however many frames are drawn.
-    const Act act = res<Act>(c);
+    const Act act = c.resource<Act>();
     const bool confirm = c.action_pressed(act.confirm), restart = c.action_pressed(act.restart);
     const bool pause = c.action_pressed(act.pause), back = c.action_pressed(act.back);
     const bool settings = c.action_pressed(act.settings);
@@ -1228,7 +919,7 @@ inline void chase_nearest_coin(ponko::ctx& c) {
     w.each<ponko::with<Player>>([&](const ponko::transform2d& t) { player = t.position; });
     std::optional<vec2> nearest;
     w.each<ponko::with<Coin>>([&](const ponko::transform2d& t) {
-        if (!nearest || distance(t.position, player) < distance(*nearest, player)) nearest = t.position;
+        if (!nearest || ponko::distance(t.position, player) < ponko::distance(*nearest, player)) nearest = t.position;
     });
     steer(c, nearest ? ponko::normalize_or(*nearest - player, {0, 0}) : vec2{0, 0});
 }
@@ -1236,7 +927,7 @@ inline void chase_nearest_coin(ponko::ctx& c) {
 /// Frame system: shows the on-screen buttons that do something on this screen.
 inline void show_touch_controls(ponko::ctx& c) {
     const Screen on = screen(c);
-    const Act act = res<Act>(c);
+    const Act act = c.resource<Act>();
     c.set_touch_control_shown(act.pause, on == Screen::playing);
     c.set_touch_control_shown(act.settings, on == Screen::title);
 }
@@ -1266,7 +957,7 @@ inline ponko::texture disc(ponko::ctx& c) {
     rgba.reserve(SIZE * SIZE * 4);
     for (std::uint32_t y = 0; y < SIZE; ++y) {
         for (std::uint32_t x = 0; x < SIZE; ++x) {
-            const float d = distance({float(x) + 0.5f, float(y) + 0.5f}, {SIZE / 2.0f, SIZE / 2.0f});
+            const float d = ponko::length(vec2{float(x) + 0.5f - SIZE / 2.0f, float(y) + 0.5f - SIZE / 2.0f});
             const float alpha = std::clamp(SIZE / 2.0f - d, 0.0f, 1.0f);   // soft 1 px edge
             for (std::uint8_t v : {std::uint8_t(255), std::uint8_t(255), std::uint8_t(255), std::uint8_t(alpha * 255.0f)})
                 rgba.push_back(v);
@@ -1285,10 +976,10 @@ struct Line {
 /// The text of the current screen, top to bottom, in the current language.
 /// Changes nothing, so a test can check what the player would read.
 inline std::vector<Line> screen_lines(ponko::ctx& c) {
-    const ponko::color gold = hex(0xffbe0b), green = hex(0x8ac926), red = hex(0xff595e), white = ponko::colors::white;
-    const Progress progress = res<Progress>(c);
-    const SaveFile save = res<SaveFile>(c);
-    const Settings settings = res<Settings>(c);
+    const ponko::color gold = ponko::hex(0xffbe0b), green = ponko::hex(0x8ac926), red = ponko::hex(0xff595e), white = ponko::colors::white;
+    const Progress progress = c.resource<Progress>();
+    const SaveFile save = c.resource<SaveFile>();
+    const Settings settings = c.resource<Settings>();
     auto key = [&](Control control) { return key_name(c, settings.controls.key(control)); };
     using ponko::arg;
     std::string best;
@@ -1314,8 +1005,8 @@ inline std::vector<Line> screen_lines(ponko::ctx& c) {
         lines.push_back({c.format("title.name"), 56, gold});
         lines.push_back({c.format("title.goal", {arg("count", int(COINS)), arg("seconds", int(ROUND_SECONDS))}), 20, white});
         lines.push_back({best, 20, white});
-        if (save.load == LoadStatus::recovered) lines.push_back({c.format("title.progress_reset"), 20, red});
-        if (res<SettingsFile>(c).load == LoadStatus::recovered) lines.push_back({c.format("title.settings_reset"), 20, red});
+        if (save.load == ponko::stored::recovered) lines.push_back({c.format("title.progress_reset"), 20, red});
+        if (c.resource<SettingsFile>().load == ponko::stored::recovered) lines.push_back({c.format("title.settings_reset"), 20, red});
         const std::string confirm = key(Control::confirm), open = key(Control::settings), pause = key(Control::pause);
         lines.push_back({c.format("title.keys_quit", {arg("confirm", confirm.c_str()), arg("settings", open.c_str()),
                                                       arg("pause", pause.c_str())}),
@@ -1324,7 +1015,7 @@ inline std::vector<Line> screen_lines(ponko::ctx& c) {
     }
     case Screen::result_won:
     case Screen::result_lost: {
-        const Round round = res<Round>(c);
+        const Round round = c.resource<Round>();
         if (on == Screen::result_won) {
             lines.push_back({c.format("result.won"), 48, green});
             lines.push_back({c.format("result.time", {arg("seconds", double(ROUND_SECONDS - round.time_left))}), 24, white});
@@ -1363,14 +1054,14 @@ inline float menu_fade(ponko::ctx& c) {
     auto t = c.ui_retained();
     const double now = t.clock();
     const Screen current = screen(c);
-    MenuFade fade = res<MenuFade>(c);
+    MenuFade fade = c.resource<MenuFade>();
     if (!fade.has_screen || fade.screen != current) {
         fade.has_screen = true;
         fade.screen = current;
         fade.since = now;
     }
     fade.shown = t.reduced_motion() ? 1.0f : ui::progress(menu_in(), float(now - fade.since));
-    put(c, fade);
+    c.set_resource(fade);
     return fade.shown;
 }
 
@@ -1378,7 +1069,7 @@ inline float menu_fade(ponko::ctx& c) {
 /// with the current language's font (the built-in one for English).
 inline void hud(ponko::ctx& c) {
     const float shown = menu_fade(c);
-    const float scale = res<Settings>(c).ui_scale;
+    const float scale = c.resource<Settings>().ui_scale;
     const ponko::font font = c.language_font().value_or(ponko::font{});
     auto params = [&](float size, ponko::color color) {
         auto p = ponko::text_defaults();
@@ -1388,7 +1079,7 @@ inline void hud(ponko::ctx& c) {
         return p;
     };
     if (c.in_state_stack(Screen::playing)) {
-        const Round round = res<Round>(c);
+        const Round round = c.resource<Round>();
         const std::string status = c.format("hud.status", {ponko::arg("round", int(round.number)),
                                                            ponko::arg("count", int(round.collected)),
                                                            ponko::arg("total", int(COINS)),
@@ -1421,7 +1112,7 @@ struct PlayerInput {
     void setup(ponko::ctx& c) {
         // The default controls; the ids stay valid when the settings (or a rebinding) replace them.
         c.set_actions(bindings());
-        put(c, Act{c.action_id("move"), c.action_id("confirm"), c.action_id("restart"), c.action_id("pause"),
+        c.set_resource(Act{c.action_id("move"), c.action_id("confirm"), c.action_id("restart"), c.action_id("pause"),
                    c.action_id("back"), c.action_id("settings")});
         c.set_touch_controls(touch_controls());
     }
@@ -1433,7 +1124,10 @@ struct SettingsScreen {
     void build(ponko::game& g) { g.add(ponko::phase::frame, settings_ui, "coin_dash::settings_ui"); }
     void setup(ponko::ctx& c) {
         for (const char* table : LANGUAGES) c.load_strings(table);
-        const auto [loaded, load] = Settings::load(c);
+        c.world().reflect_resource<Settings>({ponko::field("version", &Settings::version), ponko::field("ui_scale", &Settings::ui_scale),
+                                              ponko::field("volume", &Settings::volume), ponko::field("language", &Settings::language)});
+        const ponko::stored load = Settings::load(c);
+        const auto loaded = c.resource<Settings>();
         c.set_actions(bindings_for(loaded.controls));
         auto t = c.ui_retained();
         t.set_scale(loaded.ui_scale);
@@ -1443,8 +1137,7 @@ struct SettingsScreen {
         theme.press_scale = 0.97f;
         t.set_theme(theme);
         apply_language(c, loaded);
-        put(c, loaded);
-        put(c, SettingsFile{load, false});
+        c.set_resource(SettingsFile{load, false});
     }
 };
 
@@ -1463,15 +1156,14 @@ struct Rules {
         auto w = c.world();
         w.reflect_resource<Round>({ponko::field("collected", &Round::collected), ponko::field("time_left", &Round::time_left),
                                    ponko::field("number", &Round::number), ponko::field("new_best", &Round::new_best)});
-        w.reflect_resource<Progress>({ponko::field("best_time", &Progress::best_time),
+        w.reflect_resource<Progress>({ponko::field("version", &Progress::version),
+                                      ponko::field("best_time", &Progress::best_time),
                                       ponko::field("has_best_time", &Progress::has_best_time),
                                       ponko::field("best_coins", &Progress::best_coins),
                                       ponko::field("rounds_played", &Progress::rounds_played),
                                       ponko::field("rounds_won", &Progress::rounds_won)});
-        put(c, Round{});
-        const auto [progress, load] = Progress::load(c);
-        put(c, progress);
-        put(c, SaveFile{load, false});
+        c.set_resource(Round{});
+        c.set_resource(SaveFile{Progress::load(c), false});
     }
 };
 // ANCHOR_END: rules_plugin
@@ -1481,10 +1173,10 @@ struct Rules {
 struct Drawing {
     void build(ponko::game& g) { g.add(ponko::phase::frame, hud, "coin_dash::hud"); }
     void setup(ponko::ctx& c) {
-        put(c, MenuFade{});
-        c.clear(hex(0x14181f));
-        put(c, Art{disc(c), c.load_texture(COIN_ASSET)});
-        put(c, Sounds{tone(c, 880, 1320, 0.10f), tone(c, 523, 1047, 0.45f), tone(c, 330, 140, 0.45f),
+        c.set_resource(MenuFade{});
+        c.clear(ponko::hex(0x14181f));
+        c.set_resource(Art{disc(c), c.load_texture(COIN_ASSET)});
+        c.set_resource(Sounds{tone(c, 880, 1320, 0.10f), tone(c, 523, 1047, 0.45f), tone(c, 330, 140, 0.45f),
                       tone(c, 660, 660, 0.05f)});
     }
 };
