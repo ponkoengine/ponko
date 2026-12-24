@@ -27,6 +27,7 @@
 //! | `interpolate_physics3d` (feature `physics3d`) | `INTERPOLATE_PHYSICS3D` | `Game::physics3d` | `Frame` |
 //! | [`play_sequences`] | `PLAY_SEQUENCES` | always | end of `BeforePhysics` |
 //! | [`play_tweens`] | `PLAY_TWEENS` | always | end of `BeforePhysics` |
+//! | [`float_bodies`](crate::water::float_bodies) (feature `physics3d`) | `FLOAT_BODIES` | always | end of `BeforePhysics` |
 //! | [`step_nav2d`] | `STEP_NAV2D` | always | end of `AfterPhysics` |
 //! | `step_navmesh3d` (feature `navmesh`) | `STEP_NAVMESH3D` | always | end of `AfterPhysics` |
 //! | [`follow_attachments`] | `FOLLOW_ATTACHMENTS` | always | end of `SimLast` |
@@ -37,6 +38,8 @@
 //! | [`update_skeletons2d`] | `UPDATE_SKELETONS2D` | always | end of `Animate` |
 //! | [`update_particles`] | `UPDATE_PARTICLES` | always | end of `Animate` |
 //! | [`update_camera_rigs`] | `UPDATE_CAMERA_RIGS` | always | end of `Animate` |
+//! | [`update_water`](crate::water::update_water) | `UPDATE_WATER` | always (`3d`) | end of `Late` |
+//! | [`aim_mirrors`](crate::water::aim_mirrors) | `AIM_WATER_MIRRORS` | always (`3d`) | end of `Draw` |
 //! | [`update_audio2d`] | `UPDATE_AUDIO2D` | always | end of `Draw` |
 //! | `update_audio3d` | `UPDATE_AUDIO3D` | always (`3d`) | end of `Draw` |
 //! | [`animate_sprites`] | `ANIMATE_SPRITES` | always | `Draw` |

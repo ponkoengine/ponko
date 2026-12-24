@@ -884,3 +884,33 @@ fn the_mirror_follows_a_camera_shaken_after_the_water_was_updated() {
         .run_headless(3);
     assert!(world.get_resource::<Aimed>().is_some(), "frames ran");
 }
+
+#[test]
+fn water_in_a_level_is_drawn_where_its_entity_is_without_code() {
+    type Seen = Vec<(Vec2, f32, Option<ponko::render::Mesh>)>;
+    let mut world = Game::new("level", 320, 180)
+        .headless_frames(true)
+        .setup(|ctx| {
+            let lake = ctx.world.spawn((ponko::d3::Transform::at(vec3(5.0, 2.0, 3.0)),));
+            let desc = WaterDesc::lake(Vec2::ZERO, Vec2::splat(20.0), 0.0);
+            let water = serde_json::to_value(Water::new(desc)).unwrap();
+            ctx.world.set_json(lake, "Water", water).unwrap();
+            ctx.world.insert_resource(Seen::new());
+        })
+        .system(|ctx: &mut Ctx| {
+            let mut waters = ctx.world.query::<(Entity, &Water)>();
+            let (lake, water) = waters.iter().next().unwrap();
+            let seen = (water.desc().center, water.desc().level, water.mesh());
+            drop(waters);
+            ctx.world.resource_mut::<Seen>().push(seen);
+            if ctx.world.resource::<Seen>().len() == 2 {
+                ctx.world.get_mut::<ponko::d3::Transform>(lake).unwrap().position = vec3(-4.0, 1.0, 0.0);
+            }
+        })
+        .run_headless(3);
+    let seen = world.resource_mut::<Seen>();
+    assert_eq!((seen[1].0, seen[1].1), (vec2(5.0, 3.0), 2.0));
+    assert!(seen[1].2.is_some(), "it is drawn");
+    assert_eq!((seen[2].0, seen[2].1), (vec2(-4.0, 0.0), 1.0));
+    assert_eq!(seen[2].2, seen[1].2, "moving it makes nothing anew");
+}

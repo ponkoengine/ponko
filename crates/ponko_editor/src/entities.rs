@@ -905,6 +905,8 @@ pub fn icon(entity: &Entity) -> (&'static str, Look) {
         (i::MOUNTAINS, Look::Solid)
     } else if has("ScatterFile") {
         (i::TREE, Look::Solid)
+    } else if has("Water") {
+        (i::WAVES, Look::Solid)
     } else if has("Grass") {
         (i::FLOWER, Look::Solid)
     } else if particles {
@@ -958,6 +960,27 @@ impl Look {
             Self::Group => t.kind_group,
         }
     }
+}
+
+/// The component of new water that is as `desc` says.
+pub fn water(desc: ponko::water::WaterDesc) -> Value {
+    serde_json::to_value(ponko::water::Water::new(desc)).unwrap_or_default()
+}
+
+/// A sea with waves that suit a small coast, whose bottom is out of sight
+/// `deep` metres down.
+pub fn sea(deep: f32) -> Value {
+    let sea = ponko::water::WaterDesc::sea(0.0, Vec2::new(0.8, 0.5), 0.5);
+    water(sea.with_bottom_shows(deep))
+}
+
+fn still(river: bool) -> Value {
+    use ponko::water::WaterDesc;
+    water(if river {
+        WaterDesc::river(Vec2::ZERO, Vec2::new(8.0, 60.0), 0.0, Vec2::new(0.0, 1.5))
+    } else {
+        WaterDesc::lake(Vec2::ZERO, Vec2::splat(30.0), 0.0)
+    })
 }
 
 macro_rules! part {
@@ -1050,6 +1073,9 @@ presets! {
         "ParticleEmitter3D": crate::effects::gallery::spray(true),
     };
     31 "Effects" "Grass" FLOWER Some(Kind::Solid) => { "Grass": {} };
+    32 "Effects" "Sea" WAVES Some(Kind::Solid) => { "Water": sea(10.0) };
+    33 "Effects" "Lake" WAVES Some(Kind::Solid) => { "Water": still(false) };
+    34 "Effects" "River" WAVES Some(Kind::Solid) => { "Water": still(true) };
     35 "Text and sound" "Text" TEXT_T Some(Kind::Flat) => { "Text2D": { "text": "Text", "size": 48.0 } };
     35 "Text and sound" "Text" TEXT_T Some(Kind::Solid) => { "Text3D": { "text": "Text" } };
     36 "Text and sound" "Sound" SPEAKER_HIGH Some(Kind::Flat) => { "AudioSource2D": { "looping": true } };

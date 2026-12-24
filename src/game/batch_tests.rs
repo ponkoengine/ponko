@@ -46,6 +46,11 @@ fn bare() -> Game {
         .remove(Systems::STEP_NAVMESH3D)
         .remove(Systems::PLAY_SEQUENCES)
         .remove(Systems::PLAY_REAL_TIME_TWEENS)
+        .remove(Systems::STEP_NAV2D)
+        .remove(Systems::STEP_FOG)
+        .remove(Systems::UPDATE_WATER)
+        .remove(Systems::AIM_WATER_MIRRORS)
+        .remove(Systems::FLOAT_BODIES)
 }
 
 fn bump_a(sys: &mut SystemView) {

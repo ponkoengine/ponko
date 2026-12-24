@@ -200,7 +200,7 @@ pub fn setup(ctx: &mut Ctx, view: &str, hour: f32) -> Terrain {
 }
 
 /// One frame: the arrows turn, WASD, Q and E fly, U switches the
-/// underwater view. (`WaterPlugin` keeps the lake's mirror and underwater
+/// underwater view. (The game keeps the lake's mirror and underwater
 /// view up to date.)
 pub fn update(ctx: &mut Ctx, t: &mut Terrain) {
     let dt = ctx.time.dt();

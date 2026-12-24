@@ -446,7 +446,8 @@ fn type_in(
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     child.set_clip_rect(rect.intersect(ui.clip_rect()));
     let response = child.add(edit);
-    if select {
+    // A word of it would be the digits alone, without the minus.
+    if select || response.double_clicked() {
         let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
         let all = egui::text::CCursorRange::select_all_str(&typing.text);
         state.cursor.set_char_range(Some(all));

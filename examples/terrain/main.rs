@@ -16,7 +16,6 @@
 mod scene;
 
 use ponko::prelude::*;
-use ponko::water::WaterPlugin;
 
 fn main() {
     let view = std::env::var("VIEW").unwrap_or_default();
@@ -25,7 +24,6 @@ fn main() {
     Game::new("Ponko: terrain", 1280, 720)
         .vsync(!bench)
         .fullscreen(bench)
-        .plugin(WaterPlugin)
         .setup(move |ctx| {
             let terrain = scene::setup(ctx, &view, hour);
             ctx.world.insert_resource(terrain);

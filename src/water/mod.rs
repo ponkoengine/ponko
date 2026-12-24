@@ -11,8 +11,8 @@
 //! A [`Water`] is one body of water: a mesh with a ready-made material on
 //! the engine's custom shader hooks, and the passes it asks for. Make one
 //! with [`Water::spawn`] from a [`WaterDesc`] ([`WaterDesc::lake`],
-//! [`WaterDesc::river`], [`WaterDesc::sea`]) and add [`WaterPlugin`], which
-//! keeps it up to date each frame (and, with `physics3d`, floats
+//! [`WaterDesc::river`], [`WaterDesc::sea`]); the
+//! game keeps it up to date each frame (and, with `physics3d`, floats
 //! `Buoyancy` bodies on it).
 //!
 //! What the material does, all in its own shader:
@@ -577,7 +577,9 @@ impl LowSunGlint {
 pub struct WaterDesc {
     /// The rest height of the surface, in metres.
     pub level: f32,
-    /// The middle of the water's area on the ground (x, z).
+    /// The middle of the water's area on the ground (x, z). On an entity
+    /// with a [`d3::Transform`](crate::d3::Transform) this and the level
+    /// are the position of that.
     pub center: Vec2,
     /// How far the area reaches along x and z, in metres. The mesh covers
     /// it; shores hide its edges.
@@ -607,6 +609,10 @@ pub struct WaterDesc {
     pub foam: f32,
     /// How far from the shore foam reaches, as depth in metres.
     pub shore_foam: f32,
+    /// How deep the bottom can be seen from above, in metres: it fades into
+    /// the water's own colour on the way down there. Hides where the ground
+    /// under a sea ends. 0, the default, is as deep as `absorption` lets it.
+    pub bottom_shows: f32,
     /// How strongly the surface bends what is under it (0: not at all).
     pub refraction: f32,
     /// What the surface reflects.
@@ -649,6 +655,7 @@ impl WaterDesc {
             scatter: Color::rgb(0.02, 0.16, 0.14),
             foam: 1.0,
             shore_foam: 0.25,
+            bottom_shows: 0.0,
             refraction: 1.0,
             reflection: WaterReflection::ScreenSpace,
             quality: WaterQuality::Medium,
@@ -690,6 +697,7 @@ impl WaterDesc {
             scatter: Color::rgb(0.0, 0.06, 0.12),
             foam: 1.0,
             shore_foam: 0.5,
+            bottom_shows: 0.0,
             refraction: 1.0,
             reflection: WaterReflection::ScreenSpace,
             quality: WaterQuality::Medium,
@@ -722,6 +730,16 @@ impl WaterDesc {
     pub fn with_flow_map(self, flow_map: FlowMap) -> Self {
         Self {
             flow_map: Some(flow_map),
+            ..self
+        }
+    }
+
+    /// The same water, whose bottom can be seen `metres` deep from above
+    /// (see [`bottom_shows`](Self::bottom_shows)).
+    #[must_use]
+    pub fn with_bottom_shows(self, metres: f32) -> Self {
+        Self {
+            bottom_shows: metres,
             ..self
         }
     }
@@ -783,6 +801,7 @@ impl WaterDesc {
             scatter: _,
             foam: _,
             shore_foam: _,
+            bottom_shows: _,
             refraction,
             reflection: _,
             quality: _,
@@ -867,9 +886,13 @@ const MAX_WAITING_CONTACTS: usize = 64;
 /// clock, which `float_bodies` runs on too, so what floats rides the waves
 /// on screen, and a pause freezes both.
 ///
+/// On an entity with a [`d3::Transform`](crate::d3::Transform) it is where
+/// that is: its position is the middle of the area and the level. That is
+/// how water in a level is placed.
+///
 /// It says what the water is, and that is what a world's saves, scenes and
 /// hashes hold. What draws it (its mesh, textures and passes) belongs to
-/// each game that runs: [`WaterPlugin`] makes it when it is missing, after
+/// each game that runs: [`update_water`] makes it when it is missing, after
 /// a load or for a player who joined, and draws it with an entity of its
 /// own ([`World::spawn_derived`](ponko_ecs::World::spawn_derived)).
 #[derive(Debug, Clone, Component, Serialize, Deserialize)]
@@ -999,12 +1022,12 @@ pub(crate) struct Drawn {
 
 impl Water {
     /// Makes a body of water and spawns it: its mesh, material, shader and
-    /// the passes it needs. Add [`WaterPlugin`] to keep it up to date.
+    /// the passes it needs. The game keeps it up to date.
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// use ponko::water::{Water, WaterDesc, WaterPlugin};
-    /// Game::new("pond", 320, 180).plugin(WaterPlugin).run_headless_with(2, |ctx| {
+    /// use ponko::water::{Water, WaterDesc};
+    /// Game::new("pond", 320, 180).run_headless_with(2, |ctx| {
     ///     let pond = Water::spawn(ctx, WaterDesc::lake(Vec2::ZERO, vec2(20.0, 20.0), 0.0));
     ///     let water = ctx.world.get::<Water>(pond).unwrap();
     ///     assert_eq!(water.height_at(vec2(1.0, 2.0), 0.0).round(), 0.0);
@@ -1068,13 +1091,13 @@ impl Water {
     }
 
     /// Water as `desc` says, to spawn as a component where there is no
-    /// [`Ctx`], such as in a command buffer or a prefab. [`WaterPlugin`]
+    /// [`Ctx`], such as in a command buffer or a prefab. [`update_water`]
     /// makes what draws it.
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// use ponko::water::{Water, WaterDesc, WaterPlugin};
-    /// Game::new("pond", 320, 180).plugin(WaterPlugin).run_headless_with(1, |ctx| {
+    /// use ponko::water::{Water, WaterDesc};
+    /// Game::new("pond", 320, 180).run_headless_with(1, |ctx| {
     ///     let pond = Water::new(WaterDesc::lake(Vec2::ZERO, vec2(20.0, 20.0), 1.5));
     ///     assert_eq!(pond.desc().level, 1.5);
     ///     ctx.world.spawn((pond,));
@@ -1107,6 +1130,17 @@ impl Water {
             c.y -= d.z;
         }
         self.ripple_center -= Vec2::new(d.x, d.z);
+    }
+
+    /// Goes to `position`, its entity's: the middle of the area, and the level.
+    pub(crate) fn go_to(&mut self, position: Vec3) {
+        let center = Vec2::new(position.x, position.z);
+        if (self.desc.center, self.desc.level) == (center, position.y) || !position.is_finite() {
+            return;
+        }
+        self.ripple_center += center - self.desc.center;
+        let desc = Arc::make_mut(&mut self.desc);
+        (desc.center, desc.level) = (center, position.y);
     }
 
     /// What it is drawn with, if that was made.
@@ -1183,15 +1217,15 @@ impl Water {
     /// Changes the water's colour on running water: `scatter` its own
     /// colour, `absorption` how fast it swallows each channel per metre (as
     /// [`WaterDesc::with_color`]). The next frame's update by
-    /// [`WaterPlugin`] gives the surface and the underwater view their new
+    /// [`update_water`] gives the surface and the underwater view their new
     /// values: a write of a few bytes to the GPU, nothing rebuilt, so it
     /// can change every frame (a sea going from a midday blue to a dusk
     /// teal). [`desc`](Self::desc) has the new values at once.
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// use ponko::water::{Water, WaterDesc, WaterPlugin};
-    /// Game::new("sea", 320, 180).plugin(WaterPlugin).run_headless_with(1, |ctx| {
+    /// use ponko::water::{Water, WaterDesc};
+    /// Game::new("sea", 320, 180).run_headless_with(1, |ctx| {
     ///     let sea = Water::spawn(ctx, WaterDesc::sea(0.0, vec2(1.0, 0.0), 1.2));
     ///     let dusk = Color::rgb(0.02, 0.1, 0.09);
     ///     ctx.world.get_mut::<Water>(sea).unwrap().set_color(dusk, vec3(0.4, 0.08, 0.06));
@@ -1229,7 +1263,7 @@ impl Water {
     /// its look with [`set_color`](Self::set_color),
     /// [`set_foam`](Self::set_foam) and [`set_glint`](Self::set_glint):
     /// the water's update gives the material its values again after those.
-    /// `None` until [`WaterPlugin`] made what draws the water: a frame after
+    /// `None` until [`update_water`] made what draws the water: a frame after
     /// a load, and always where nothing is updated.
     #[must_use]
     pub fn material(&self) -> Option<Material> {
@@ -1521,6 +1555,9 @@ impl Drawn {
             self.follow_origin(&mut ctx.gfx, origin - self.origin);
             self.origin = origin;
         }
+        if (self.desc.center, self.desc.level) != (desc.center, desc.level) {
+            self.go_to(&mut ctx.gfx, desc.center, desc.level);
+        }
         if !self.desc.same_shape(desc) {
             return false;
         }
@@ -1531,10 +1568,11 @@ impl Drawn {
                 return false;
             }
         }
-        let look = |d: &WaterDesc| (d.scatter, d.absorption, d.foam, d.shore_foam);
+        let look = |d: &WaterDesc| (d.scatter, d.absorption, d.foam, d.shore_foam, d.bottom_shows);
         if look(&self.desc) != look(desc) || self.glint != glint {
             (self.desc.scatter, self.desc.absorption) = (desc.scatter, desc.absorption);
             (self.desc.foam, self.desc.shore_foam) = (desc.foam, desc.shore_foam);
+            self.desc.bottom_shows = desc.bottom_shows;
             self.glint = glint;
             self.look_changed = true;
         }
@@ -1703,6 +1741,21 @@ impl Drawn {
         self.ripple_center -= Vec2::new(d.x, d.z);
         set_place(&mut self.surface, &self.desc);
         self.surface.custom[3] -= Vec4::new(d.x, d.z, 0.0, 0.0);
+        gfx.update_material(self.parts.material, self.surface);
+        if let Some((_, material)) = self.parts.underwater {
+            gfx.update_material(material, self.underwater_desc());
+        }
+    }
+
+    /// Moves the area and the level, over waves that stay where they are.
+    fn go_to(&mut self, gfx: &mut crate::gfx::Graphics, center: Vec2, level: f32) {
+        let by = center - self.desc.center;
+        (self.desc.center, self.desc.level) = (center, level);
+        set_place(&mut self.surface, &self.desc);
+        if !self.desc.follow_camera {
+            self.ripple_center += by;
+            self.surface.custom[3] += Vec4::new(by.x, by.y, 0.0, 0.0);
+        }
         gfx.update_material(self.parts.material, self.surface);
         if let Some((_, material)) = self.parts.underwater {
             gfx.update_material(material, self.underwater_desc());
@@ -2188,7 +2241,13 @@ fn show_surface(
 /// left the world without [`despawn_water`] (a scene load, a plain despawn)
 /// leaves the frame's passes, and what it made is freed. Added by
 /// [`WaterPlugin`] in [`Phase::Late`](crate::game::Phase::Late).
+///
+/// Every game runs it at the end of [`Phase::Late`](crate::game::Phase::Late)
+/// ([`Systems::UPDATE_WATER`](crate::game::Systems::UPDATE_WATER)).
 pub fn update_water(ctx: &mut Ctx) {
+    if ctx.gfx.files3d.water_parts.is_empty() && !has_water(&mut ctx.world) {
+        return;
+    }
     let mut scratch = ctx
         .world
         .get_resource_mut::<WaterScratch>()
@@ -2207,7 +2266,11 @@ pub fn update_water(ctx: &mut Ctx) {
         ripple_step: ripple_step(&ctx.time),
     };
     #[cfg(feature = "physics3d")]
-    let floating = ctx.world.query::<&Buoyancy>().iter().next().is_some();
+    let floating = {
+        let mut any = false;
+        ctx.world.query::<&Buoyancy>().for_each(|_| any = true);
+        any
+    };
     #[cfg(not(feature = "physics3d"))]
     let floating = false;
     let origin = ctx.gfx.world_origin().position();
@@ -2219,10 +2282,14 @@ pub fn update_water(ctx: &mut Ctx) {
             .get::<crate::camera::RenderLayers>(e)
             .copied()
             .unwrap_or_default();
+        let at = ctx.world.get::<Transform3D>(e).map(|t| t.position);
         let Some(water) = ctx.world.get_mut::<Water>(e) else {
             continue;
         };
         water.follow_origin(origin);
+        if let Some(at) = at {
+            water.go_to(at);
+        }
         let of = water.drawing.get().drawn.as_ref().and_then(|d| d.body);
         if of.is_some_and(|body| body != e) {
             // A copy of another water: it is drawn by itself.
@@ -2263,7 +2330,26 @@ pub fn update_water(ctx: &mut Ctx) {
         ctx.world.despawn(surface);
     }
     kept::free_unused(&mut ctx.gfx);
-    ctx.world.insert_resource(scratch);
+    // In place: a new resource would be a new box each frame.
+    match ctx.world.get_resource_mut::<WaterScratch>() {
+        Some(kept) => *kept = scratch,
+        None => ctx.world.insert_resource(scratch),
+    }
+}
+
+/// Whether there is any water, disabled or not.
+pub(crate) fn has_water(world: &mut World) -> bool {
+    let mut any = false;
+    world.query::<&Water>().include_disabled().for_each(|_| any = true);
+    any
+}
+
+/// Water with a [`d3::Transform`](crate::d3::Transform) is where that says.
+#[cfg(feature = "physics3d")]
+pub(crate) fn go_with_entities(world: &mut World) {
+    world
+        .query::<(&mut Water, &Transform3D)>()
+        .for_each(|(water, at)| water.go_to(at.position));
 }
 
 /// What draws water body `body` as `desc` and `glint` say, made if there is
@@ -2365,7 +2451,9 @@ struct WaterScratch {
 
 /// The water kit's systems: [`update_water`] each frame and, with
 /// `physics3d`, `float_bodies` before each
-/// physics step. A game without water bodies pays nothing for it.
+/// physics step. Every game has these at the end of their phases, so water
+/// needs no plugin: add it to have them run where it is added, among the
+/// game's own systems.
 ///
 /// ```
 /// use ponko::prelude::*;
@@ -2389,7 +2477,10 @@ impl crate::game::Plugin for WaterPlugin {
 
 /// Aims the planar reflections from where the camera is now: systems after
 /// [`update_water`] in its phase, such as a camera shake, may have moved it.
-fn aim_mirrors(ctx: &mut Ctx) {
+///
+/// Every game runs it at the end of [`Phase::Draw`](crate::game::Phase::Draw)
+/// ([`Systems::AIM_WATER_MIRRORS`](crate::game::Systems::AIM_WATER_MIRRORS)).
+pub fn aim_mirrors(ctx: &mut Ctx) {
     let camera = ctx.scene3d.camera;
     let cameras = &mut ctx.scene3d.passes.target_cameras;
     ctx.world.query::<&Water>().for_each(|water| {
@@ -2555,7 +2646,7 @@ fn set_place(m: &mut MaterialDesc, desc: &WaterDesc) {
     inputs.values[2] = Vec4::new(times.x, times.y, detail.x, detail.y);
     inputs.values[3] = first;
     inputs.values[4] = second;
-    inputs.values[5] = corner.extend(0.0).extend(0.0);
+    inputs.values[5] = Vec4::new(corner.x, corner.y, desc.bottom_shows.max(0.0), 0.0);
 }
 
 /// Writes the surface's look that can change on running water into its
@@ -2571,6 +2662,7 @@ fn set_look(m: &mut MaterialDesc, desc: &WaterDesc, glint: WaterGlint) {
     let mut values = m.custom_inputs.map_or([Vec4::ZERO; 12], |inputs| inputs.values);
     values[0] = high;
     values[1] = low;
+    values[5].z = desc.bottom_shows.max(0.0);
     m.custom_inputs = Some(crate::render::MaterialInputs::default().with_values(values));
 }
 
