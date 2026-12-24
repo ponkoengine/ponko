@@ -115,6 +115,8 @@ pub use crate::three::{HeldItem, VIEW_MODEL_LAYER, ViewModel};
 pub use crate::audio::spatial::{
     AudioListener3D as AudioListener, AudioSettings3D as AudioSettings, AudioSource3D as AudioSource,
 };
+#[cfg(feature = "physics3d")]
+pub use crate::collision::{JointDrive, JointMotion};
 #[cfg(feature = "navmesh")]
 #[doc(inline)]
 pub use crate::nav3d::{
@@ -126,10 +128,10 @@ pub use crate::nav3d::{
 pub use crate::physics3d_impl::{
     Character3D as Character, Collider3D as Collider, ColliderFocus, CollisionMesh, CollisionMeshData,
     CollisionMeshOptions, ContactModifier3D as ContactModifier, ContactPair3D as ContactPair, FrictionCurve,
-    Hit3D as Hit, Joint3D as Joint, JointAxis3D as JointAxis, JointDrive3D as JointDrive, JointMotion3D as JointMotion,
-    Penetration3D as Penetration, Physics3D as Physics, Physics3DState as PhysicsState, PointHit3D as PointHit,
-    QueryFilter3D as QueryFilter, Ragdoll3D as Ragdoll, RagdollBone, RigidBody3D as RigidBody, Shape3D as Shape,
-    SquareColliderFocus, TerrainCollider, Vehicle3D as Vehicle, Velocity3D as Velocity, Wheel3D as Wheel,
+    Hit3D as Hit, Joint3D as Joint, JointAxis3D as JointAxis, Penetration3D as Penetration, Physics3D as Physics,
+    Physics3DState as PhysicsState, PointHit3D as PointHit, QueryFilter3D as QueryFilter, Ragdoll3D as Ragdoll,
+    RagdollBone, RigidBody3D as RigidBody, Shape3D as Shape, SquareColliderFocus, TerrainCollider,
+    Vehicle3D as Vehicle, Velocity3D as Velocity, Wheel3D as Wheel,
 };
 #[doc(inline)]
 pub use crate::ui::panel3d::UiPanel3D as UiPanel;
