@@ -1440,6 +1440,10 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
         "record the next frames as a Chrome/Perfetto trace (systems, render, display wait, GPU passes; windowed games only); params: path? (a new .json file relative to the game's folder; default: a temp file), frames? (120). Returns the path; it's written when the frames are done",
     ),
     (
+        "perf.slow_frames",
+        "the last 32 frames that took more than twice as long as the frames before them, oldest first: frame, ms, usual_ms, causes (kind: loading, system, shaders, drawing, engine, gpu or waiting; name of the file, system, shader or pass; ms, usual_ms, text) and advice. Watched in debug builds of games that draw, and with Game::report_slow_frames(true)",
+    ),
+    (
         "perf.hud",
         "show or hide the on-screen performance overlay; params: on (bool)",
     ),
@@ -2298,6 +2302,12 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             ctx.perf.record_claimed_trace(claimed, frames)?;
             json!({ "path": path, "frames": frames, "written_after_frame": ctx.time.frame() + frames as u64 })
         }
+        "perf.slow_frames" => Value::Array(
+            ctx.perf
+                .slow_frames()
+                .map(|slow| serde_json::to_value(slow).unwrap_or_default())
+                .collect(),
+        ),
         "perf.hud" => {
             let on = param(params, "on")?.as_bool().ok_or("`on` must be true or false")?;
             ctx.perf.set_hud(on);
