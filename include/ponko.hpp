@@ -167,6 +167,16 @@ inline masked_by outside_mask(std::uint64_t mask) {
 using parallax = PonkoParallax;
 /// A parallax of `factor`; at the camera center `origin` the sprite is drawn at its own position.
 inline parallax parallax_of(vec2 factor, vec2 origin = {0.0f, 0.0f}) { return {factor, origin}; }
+/// The built-in `Backdrop` component (Rust `d2::Backdrop`): an entity's sprite scrolls slower than the camera, repeats
+/// and leaves no gap in a window of any shape; see backdrop_of. Same layout as Rust, so it is a query column.
+using backdrop = PonkoBackdrop;
+/// A backdrop that follows `parallax` of the camera's movement, repeated sideways, and moves by `drift` a second by
+/// itself.
+inline backdrop backdrop_of(float parallax, vec2 drift = {0.0f, 0.0f}) {
+    auto b = ponko_backdrop(parallax);
+    b.drift = drift;
+    return b;
+}
 /// One frame of an animated tile: the frame of the sheet, and how many seconds it stays.
 using tile_frame = PonkoTileFrame;
 // ---- 2D lights (Rust `d2::PointLight`, `d2::SpotLight`, `d2::DirectionalLight`, `d2::Occluder`).
@@ -2928,6 +2938,7 @@ protected:
         else if constexpr (std::is_same<T, sprite_mask>::value) status = ponko_sprite_mask_component(world, &id);
         else if constexpr (std::is_same<T, masked_by>::value) status = ponko_masked_by_component(world, &id);
         else if constexpr (std::is_same<T, parallax>::value) status = ponko_parallax_component(world, &id);
+        else if constexpr (std::is_same<T, backdrop>::value) status = ponko_backdrop_component(world, &id);
         else if constexpr (std::is_same<T, sprite_blend>::value) status = ponko_blend_mode_component(world, &id);
         else if constexpr (std::is_same<T, sprite_material>::value) status = ponko_sprite_material_component(world, &id);
         else if constexpr (std::is_same<T, attached>::value) status = ponko_attached_component(world, &id);
@@ -10197,6 +10208,9 @@ public:
     /// mark off: the engine moves each rig kept with its keep() to it every frame. Throws ponko::error
     /// for a dead entity.
     void set_camera_target(entity e, bool on = true) { detail::check(ponko_ctx_set_camera_target(raw_, e, on)); }
+    /// Shakes the main camera, 2D and 3D: 0.2 for a bump, 0.5 for a hit, 1 for an explosion. It adds up and
+    /// wears off by itself, and the camera stays where the game or a rig puts it.
+    void shake_camera(float trauma) { detail::check(ponko_ctx_shake_camera(raw_, trauma)); }
     /// The entity the kept rigs follow (the first marked one), if any.
     std::optional<entity> camera_target() const {
         entity e = 0; bool found = false;

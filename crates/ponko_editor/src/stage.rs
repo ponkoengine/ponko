@@ -867,6 +867,7 @@ impl Stage {
             let lost = self.missing.contains_key(&id);
             let slice = ctx.world.get::<d2::SpriteSlice>(Entity::from_bits(id)).copied();
             let slice = slice.filter(|_| !lost);
+            spot.backdrop = ctx.world.get::<d2::Backdrop>(Entity::from_bits(id)).copied();
             let covers = ctx.gfx.sprite_box(&sprite, slice.as_ref());
             let region = sprite.region.unwrap_or(Rect {
                 min: Vec2::ZERO,
@@ -940,6 +941,21 @@ impl Stage {
             }
         }
         self.frames = self.frames.max(2);
+    }
+
+    /// Hides backdrops, or has those of `selected` stand at their place, where
+    /// they are moved.
+    pub fn show_backdrops(&mut self, on: bool, selected: &[Id]) {
+        let shown = self.spots.iter().filter(|(_, spot)| spot.backdrop.is_some());
+        let mut in_place: Vec<Entity> = shown
+            .filter(|(id, _)| selected.contains(id))
+            .map(|(id, _)| Entity::from_bits(*id))
+            .collect();
+        in_place.sort_unstable();
+        let how = ponko::gfx::BackdropView { hidden: !on, in_place };
+        if self.game.ctx().gfx.show_backdrops(how) {
+            self.frames = self.frames.max(1);
+        }
     }
 
     /// Where `id` is, and what it shows there.
@@ -1044,6 +1060,7 @@ impl Stage {
             [
                 "Sprite",
                 "SpriteSlice",
+                "Backdrop",
                 "SpriteAnimator",
                 "Model",
                 "TerrainFile",

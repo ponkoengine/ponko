@@ -1846,6 +1846,25 @@ pub unsafe extern "C" fn ponko_ctx_set_camera_target(ctx: *mut PonkoCtx, entity:
     })
 }
 
+/// Shakes the main camera, 2D and 3D (Rust `Ctx::shake_camera`): 0.2 for a
+/// bump, 0.5 for a hit, 1 for an explosion. It adds up and wears off by
+/// itself, and the camera stays where the game or a rig puts it.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_shake_camera(std::ptr::null_mut(), 0.5) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_shake_camera(ctx: *mut PonkoCtx, trauma: f32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            c.shake_camera(trauma);
+            Ok(())
+        })
+    })
+}
+
 /// The entity the rigs follow: the first one marked with
 /// `ponko_ctx_set_camera_target`. `*out_found` says whether there is one;
 /// `*out_entity` is written only then.

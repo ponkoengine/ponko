@@ -153,8 +153,9 @@ pub fn update_particles(ctx: &mut Ctx) {
 /// ([`Systems::UPDATE_CAMERA_RIGS`](crate::game::Systems::UPDATE_CAMERA_RIGS)),
 /// so the rigs see where everything ended up this frame and
 /// [`Phase::Late`](crate::game::Phase::Late) systems see the placed camera.
-/// Then, with `3d`, it puts every `d3::HeldItem` in front of the camera.
-/// Without a rig resource or a held item it does nothing.
+/// Then it lays the [camera's shake](crate::ctx::Ctx::shake_camera) over it
+/// and, with `3d`, puts every `d3::HeldItem` in front of the camera.
+/// Without a rig resource, a shake or a held item it does nothing.
 ///
 /// ```
 /// use ponko::prelude::*;
