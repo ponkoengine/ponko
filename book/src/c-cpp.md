@@ -751,7 +751,6 @@ bound nor listed here:
 | `Game::player_settings`, `Settings::set_volume`, `Settings::rebind` | [Player settings](player-settings.md) | Not bound yet: write the settings to `ponko_ctx_storage_write` yourself and apply them before the first frame |
 | `Ctx::caption`, `Caption` | [Captions](captions.md) | Not bound yet: a text of your own in a menu, for as long as the sound plays |
 | `Settings::set_press_once` | [Player settings](player-settings.md) | Not bound yet: keep whether the action goes on, and change it at each press |
-| `Ctx::save_slot`, `Storage::slots` | [Saves and settings](storage.md#a-load-menu) | Not bound yet: `world_slots` lists the names |
 | `Ctx::open_options`, `Ctx::close_options`, `Ctx::options_open`, `OptionsPage` | [Options page](options-page.md) | Not bound yet: a page of your own, from a [menu file](ui-files.md) or widgets |
 | `Ctx::level_layer`, `Ctx::level_shape`, `Ctx::level_cell_at`, `Ctx::level_cell_center`, `Ctx::level_tile`, `Ctx::level_tile_info`, `Ctx::set_level_tile`, `Ctx::set_level_tiles` | [Maps](tiles.md#tiles-that-change-while-the-game-runs) | Not bound yet: change the `TileMap` itself (`ponko_tilemap_paint_autotile`, `world.tilemap`); the level doesn't remember that |
 | `Ctx::level_terrain`, `Ctx::paint_level_terrain` | [Maps](tiles.md#terrains) | Not bound yet: keep which tile is what ground yourself |
@@ -776,7 +775,6 @@ bound nor listed here:
 | `GltfScene::nav_source` | [From Blender to the game](blender.md#navigation-meshes) | Read the nodes and their places with `ponko_ctx_load_gltf_scene`, and bake from mesh data of your own (`ponko_nav_sources_add_mesh`, `ponko_ctx_bake_navmesh_ex`) |
 | `Graphics::set_camera_relative` | [Camera-relative rendering](3d.md#camera-relative-rendering) | Not bound yet: C and C++ games draw from zero; shift the origin (`ponko_ctx_keep_origin_near`) to stay precise |
 | `WaterGlint::low_sun` | [Water](water.md#a-low-sun) | Not bound yet: C and C++ glints are the same at every sun height (the default) |
-| `WindowSettings::resizable` | [The project file](project.md) | Not bound yet: set `window.resizable` in `ponko.toml`, or give the window equal smallest and largest sizes |
 | `TargetCamera::cull_rect` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras cull with their whole view (the default) |
 | `TargetCamera::mesh_swaps` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw every model with its own mesh (the default) |
 | `TargetCamera::layer_reach` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw models out to their far plane (the default) |

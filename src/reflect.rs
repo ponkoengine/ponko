@@ -1040,20 +1040,42 @@ impl FieldLayout {
             // SAFETY: `p` is a live value of this component, `size` bytes.
             unsafe { std::ptr::copy_nonoverlapping(p, bytes.as_mut_ptr(), self.size) };
         }
-        for (key, v) in map {
-            let Some(f) = self.fields.iter().find(|f| f.name == *key) else {
-                let known: Vec<&str> = self.fields.iter().map(|f| f.name.as_str()).collect();
-                return Err(format!(
-                    "`{}` has no field `{key}` (fields: {})",
-                    self.component,
-                    known.join(", ")
-                ));
-            };
-            let at = &mut bytes[f.offset..f.offset + f.ty.size()];
-            write_field(f, v, at).map_err(|e| format!("field `{key}`: {e}"))?;
-        }
+        write_fields(&self.component, &self.fields, map, &mut bytes)?;
         Ok(bytes)
     }
+}
+
+/// Writes the fields in `map` into `bytes`, a `what`.
+fn write_fields(
+    what: &str,
+    fields: &[Field],
+    map: &serde_json::Map<String, Value>,
+    bytes: &mut [u8],
+) -> Result<(), String> {
+    for (key, v) in map {
+        let Some(f) = fields.iter().find(|f| f.name == *key) else {
+            let known: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+            return Err(format!("`{what}` has no field `{key}` (fields: {})", known.join(", ")));
+        };
+        let at = &mut bytes[f.offset..f.offset + f.ty.size()];
+        write_field(f, v, at).map_err(|e| format!("field `{key}`: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Reads entry `index` of a file's list into `bytes`, a plain C struct with
+/// these `fields`: those the entry leaves out stay as they are. A single
+/// field without a name is the entry itself, for a list of numbers.
+#[doc(hidden)]
+pub fn read_entry(index: usize, entry: &Value, fields: &[Field], bytes: &mut [u8]) -> Result<(), String> {
+    let result = match (fields, entry) {
+        ([only], _) if only.name.is_empty() => {
+            write_field(only, entry, &mut bytes[only.offset..only.offset + only.ty.size()])
+        }
+        (_, Value::Object(map)) => write_fields("entry", fields, map, bytes),
+        _ => Err("expected an object".to_string()),
+    };
+    result.map_err(|e| format!("entry {index}: {e}"))
 }
 
 fn write_field(f: &Field, v: &Value, at: &mut [u8]) -> Result<(), String> {

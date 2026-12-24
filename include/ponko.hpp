@@ -2349,6 +2349,45 @@ inline result<color> parse_color(std::string_view text) {
     return digits.size() == 8 ? hex_rgba(n) : hex(n);
 }
 
+class ctx;
+/// A save slot as a load menu shows it (Rust `SaveSlot`), from ctx::save_slots.
+class save_slot_info {
+public:
+    /// The slot, for load_world and delete_world.
+    std::string name;
+    /// The line of text it was saved with; empty for none.
+    std::string text;
+    /// When it was saved, in milliseconds since 1970 (UTC); empty if that isn't known.
+    std::optional<std::int64_t> saved_at_ms;
+    /// How long ago that was, in seconds; empty if that isn't known.
+    std::optional<double> seconds_ago;
+    /// How long it was played, in seconds; empty if that isn't known.
+    std::optional<double> playtime;
+    /// A newer version of the game made it: this one can't load it.
+    bool from_newer_version = false;
+    /// The save is damaged: it can only be deleted.
+    bool broken = false;
+    /// Whether load_world can load it: neither of the two.
+    bool loads() const { return !broken && !from_newer_version; }
+    /// The picture it was saved with, if there is one: a texture of its own at each call, so call it once, when the
+    /// menu opens, and give the texture back with ctx::free when it closes.
+    std::optional<texture> picture(ctx& c) const;
+private:
+    friend class ctx;
+    save_slot_info(std::shared_ptr<PonkoSaveSlots> list, std::size_t index) : list_(std::move(list)), index_(index) {
+        PonkoSaveSlot s{};
+        detail::check(ponko_save_slots_get(list_.get(), index, &s));
+        name = s.name;
+        text = s.text;
+        if (s.saved_at_ms >= 0) saved_at_ms = s.saved_at_ms;
+        if (s.seconds_ago >= 0) seconds_ago = s.seconds_ago;
+        if (s.playtime >= 0) playtime = s.playtime;
+        from_newer_version = s.from_newer_version;
+        broken = s.broken;
+    }
+    std::shared_ptr<PonkoSaveSlots> list_;
+    std::size_t index_;
+};
 /// What ctx::storage_load found.
 enum class stored {
     /// There is no such file, as on the first start (or the game keeps no files: no game::app_id).
@@ -2598,6 +2637,39 @@ template<class T> field_info<T> entity_field(const char* name, entity T::*m) {
     field_info<T> info = field(name, m);
     info.raw.kind = PONKO_FIELD_ENTITY;
     return info;
+}
+namespace detail {
+template<class T, class Read> std::vector<T> read_list(const std::vector<PonkoField>& fields, Read read) {
+    std::size_t count = 0;
+    check(read(fields.data(), fields.size(), sizeof(T), nullptr, std::size_t(0), &count));
+    std::vector<T> list(count);
+    if (count) check(read(fields.data(), fields.size(), sizeof(T), list.data(), list.size(), &count));
+    return list;
+}
+template<class T> std::vector<PonkoField> list_fields(std::initializer_list<field_info<T>> fields) {
+    std::vector<PonkoField> raw;
+    raw.reserve(fields.size());
+    for (const auto& f : fields) raw.push_back(f.raw);
+    return raw;
+}
+template<class T> std::vector<PonkoField> list_of_values() {
+    static_assert(!std::is_same<T, bool>::value, "std::vector<bool> has no array to read into: read a list of std::uint8_t or of structs");
+    return {{"", std::uint32_t(field_type<T>::value), 0}};
+}
+}
+/// Reads a list of plain structs from JSON text: `fields` describe `T`, as for world_view::reflect. What an entry
+/// leaves out keeps the value a new `T` has. `at` names the list inside the file ("waves", or "easy.waves" for one
+/// inside another object); null if the file is the list. Throws, naming the entry and the field, if one doesn't fit.
+template<class T> std::vector<T> read_list(const std::string& json, std::initializer_list<field_info<T>> fields, const char* at = nullptr) {
+    return detail::read_list<T>(detail::list_fields(fields), [&](const PonkoField* f, std::size_t n, std::size_t size, void* out, std::size_t room, std::size_t* count) {
+        return ponko_read_list(json.c_str(), at, f, n, size, out, room, count);
+    });
+}
+/// read_list for a list of single values: numbers, vec2 or color.
+template<class T> std::vector<T> read_list(const std::string& json, const char* at = nullptr) {
+    return detail::read_list<T>(detail::list_of_values<T>(), [&](const PonkoField* f, std::size_t n, std::size_t size, void* out, std::size_t room, std::size_t* count) {
+        return ponko_read_list(json.c_str(), at, f, n, size, out, room, count);
+    });
 }
 /// Where a game's time and allocations went: frame times, systems, your
 /// profile scopes, allocations, the slowest frames and warnings with advice.
@@ -7501,36 +7573,62 @@ struct action_binding {
     action_binding(ponko::wheel_axis a) : action_binding(wheel_axis(a)) {}
     ///@}
     /// Key `k` (a button, or 1 for an axis).
-    static action_binding key(ponko::key k) { return {{PONKO_ACTION_KEY, 0, static_cast<std::uint32_t>(k), 0, 0, 0, 0}}; }
+    static action_binding key(ponko::key k) { return of(PONKO_ACTION_KEY, 0, static_cast<std::uint32_t>(k), 0, 0, 0, 0); }
     /// Mouse button `b`.
-    static action_binding mouse(ponko::mouse b) { return {{PONKO_ACTION_MOUSE, 0, static_cast<std::uint32_t>(b), 0, 0, 0, 0}}; }
+    static action_binding mouse(ponko::mouse b) { return of(PONKO_ACTION_MOUSE, 0, static_cast<std::uint32_t>(b), 0, 0, 0, 0); }
     /// Button `b` of gamepad `p`.
-    static action_binding button(gamepad p, gamepad_button b) { return {{PONKO_ACTION_GAMEPAD_BUTTON, p.slot, static_cast<std::uint32_t>(b), 0, 0, 0, 0}}; }
+    static action_binding button(gamepad p, gamepad_button b) { return of(PONKO_ACTION_GAMEPAD_BUTTON, p.slot, static_cast<std::uint32_t>(b), 0, 0, 0, 0); }
     /// Two keys as an axis: `negative` -1, `positive` +1, both 0.
-    static action_binding keys(ponko::key negative, ponko::key positive) { return {{PONKO_ACTION_KEYS, 0, static_cast<std::uint32_t>(negative), static_cast<std::uint32_t>(positive), 0, 0, 0}}; }
+    static action_binding keys(ponko::key negative, ponko::key positive) { return of(PONKO_ACTION_KEYS, 0, static_cast<std::uint32_t>(negative), static_cast<std::uint32_t>(positive), 0, 0, 0); }
     /// Axis `a` of gamepad `p`; values within `deadzone` of 0 read 0.
-    static action_binding axis(gamepad p, gamepad_axis a, float deadzone = 0.15f) { return {{PONKO_ACTION_GAMEPAD_AXIS, p.slot, static_cast<std::uint32_t>(a), 0, 0, 0, deadzone}}; }
+    static action_binding axis(gamepad p, gamepad_axis a, float deadzone = 0.15f) { return of(PONKO_ACTION_GAMEPAD_AXIS, p.slot, static_cast<std::uint32_t>(a), 0, 0, 0, deadzone); }
     /// Four keys as a vector axis (WASD style): left, right, up, down.
-    static action_binding keys2(ponko::key left, ponko::key right, ponko::key up, ponko::key down) { return {{PONKO_ACTION_KEYS2, 0, static_cast<std::uint32_t>(left), static_cast<std::uint32_t>(right), static_cast<std::uint32_t>(up), static_cast<std::uint32_t>(down), 0}}; }
+    static action_binding keys2(ponko::key left, ponko::key right, ponko::key up, ponko::key down) { return of(PONKO_ACTION_KEYS2, 0, static_cast<std::uint32_t>(left), static_cast<std::uint32_t>(right), static_cast<std::uint32_t>(up), static_cast<std::uint32_t>(down), 0); }
     /// Stick `s` of gamepad `p` as a vector axis, with a radial `deadzone`.
-    static action_binding stick(gamepad p, ponko::stick s, float deadzone = 0.15f) { return {{PONKO_ACTION_GAMEPAD_STICK, p.slot, s == ponko::stick::left ? 0u : 1u, 0, 0, 0, deadzone}}; }
+    static action_binding stick(gamepad p, ponko::stick s, float deadzone = 0.15f) { return of(PONKO_ACTION_GAMEPAD_STICK, p.slot, s == ponko::stick::left ? 0u : 1u, 0, 0, 0, deadzone); }
     /// Two buttons of gamepad `p` as an axis: `negative` -1, `positive` +1, both 0.
-    static action_binding buttons(gamepad p, gamepad_button negative, gamepad_button positive) { return {{PONKO_ACTION_GAMEPAD_BUTTONS, p.slot, static_cast<std::uint32_t>(negative), static_cast<std::uint32_t>(positive), 0, 0, 0}}; }
+    static action_binding buttons(gamepad p, gamepad_button negative, gamepad_button positive) { return of(PONKO_ACTION_GAMEPAD_BUTTONS, p.slot, static_cast<std::uint32_t>(negative), static_cast<std::uint32_t>(positive), 0, 0, 0); }
     /// The d-pad of gamepad `p` as a vector axis.
-    static action_binding dpad(gamepad p) { return {{PONKO_ACTION_GAMEPAD_BUTTONS2, p.slot, PONKO_GAMEPAD_DPAD_LEFT, PONKO_GAMEPAD_DPAD_RIGHT, PONKO_GAMEPAD_DPAD_UP, PONKO_GAMEPAD_DPAD_DOWN, 0}}; }
+    static action_binding dpad(gamepad p) { return of(PONKO_ACTION_GAMEPAD_BUTTONS2, p.slot, PONKO_GAMEPAD_DPAD_LEFT, PONKO_GAMEPAD_DPAD_RIGHT, PONKO_GAMEPAD_DPAD_UP, PONKO_GAMEPAD_DPAD_DOWN, 0); }
     /// Touch gesture `g` as a button: a tap or a swipe for one frame, a long press, drag, pinch or
     /// rotation while it lasts.
-    static action_binding gesture(ponko::gesture g) { return {{PONKO_ACTION_GESTURE, 0, static_cast<std::uint32_t>(g), 0, 0, 0, 0}}; }
+    static action_binding gesture(ponko::gesture g) { return of(PONKO_ACTION_GESTURE, 0, static_cast<std::uint32_t>(g), 0, 0, 0, 0); }
     /// A gesture's amount this frame as a scalar axis, times `scale`.
-    static action_binding gesture_axis(ponko::gesture_axis a, float scale = 1.0f) { return {{PONKO_ACTION_GESTURE_AXIS, 0, static_cast<std::uint32_t>(a), 0, 0, 0, scale}}; }
+    static action_binding gesture_axis(ponko::gesture_axis a, float scale = 1.0f) { return of(PONKO_ACTION_GESTURE_AXIS, 0, static_cast<std::uint32_t>(a), 0, 0, 0, scale); }
     /// Digital step of the mouse's wheel.
-    static action_binding wheel(ponko::wheel_step w) { return {{PONKO_ACTION_WHEEL, 0, static_cast<std::uint32_t>(w), 0, 0, 0, 0}}; }
+    static action_binding wheel(ponko::wheel_step w) { return of(PONKO_ACTION_WHEEL, 0, static_cast<std::uint32_t>(w), 0, 0, 0, 0); }
     /// Scalar steps the wheel turned this frame, times `scale` (negative turns it round).
-    static action_binding wheel_axis(ponko::wheel_axis a, float scale = 1.0f) { return {{PONKO_ACTION_WHEEL_AXIS, 0, static_cast<std::uint32_t>(a), 0, 0, 0, scale}}; }
+    static action_binding wheel_axis(ponko::wheel_axis a, float scale = 1.0f) { return of(PONKO_ACTION_WHEEL_AXIS, 0, static_cast<std::uint32_t>(a), 0, 0, 0, scale); }
     /// Vector mouse movement as a speed, like a stick's: 1 at 1000 units a second, times `scale`. Multiply it by ctx::dt.
-    static action_binding mouse_motion(float scale = 1.0f, bool invert_x = false, bool invert_y = false) { return {{PONKO_ACTION_MOUSE_MOTION, 0, invert_x ? 1u : 0u, invert_y ? 1u : 0u, 0, 0, scale}}; }
+    static action_binding mouse_motion(float scale = 1.0f, bool invert_x = false, bool invert_y = false) { return of(PONKO_ACTION_MOUSE_MOTION, 0, invert_x ? 1u : 0u, invert_y ? 1u : 0u, 0, 0, scale); }
     /// Vector one-finger drag in window pixels, times `scale`.
-    static action_binding drag(float scale = 1.0f) { return {{PONKO_ACTION_DRAG, 0, 0, 0, 0, 0, scale}}; }
+    static action_binding drag(float scale = 1.0f) { return of(PONKO_ACTION_DRAG, 0, 0, 0, 0, 0, scale); }
+    /// Only once it has been down for `seconds`, until it is let go (Rust `ButtonBinding::Hold`). For buttons.
+    action_binding held(float seconds) const { action_binding b = *this; b.raw.press = PONKO_PRESS_HELD; b.raw.press_seconds = seconds; return b; }
+    /// Only the second of two quick presses (Rust `ButtonBinding::DoubleTap`). For buttons.
+    action_binding twice() const { action_binding b = *this; b.raw.press = PONKO_PRESS_TWICE; b.raw.press_seconds = 0; return b; }
+    /// Only while the button `other` is down: `action_binding::key(PONKO_KEY_S).with(PONKO_KEY_LEFT_CTRL)` (Rust
+    /// `ButtonBinding::Together`). For buttons; `other` is a plain one.
+    action_binding with(action_binding other) const {
+        action_binding b = *this;
+        b.raw.together = true;
+        b.raw.with_kind = other.raw.kind;
+        b.raw.with_pad = other.raw.pad;
+        b.raw.with_first = other.raw.first;
+        return b;
+    }
+private:
+    static action_binding of(PonkoActionSource kind, std::uint32_t pad, std::uint32_t first, std::uint32_t second, std::uint32_t third, std::uint32_t fourth, float scale) {
+        action_binding b;
+        b.raw.kind = kind;
+        b.raw.pad = pad;
+        b.raw.first = first;
+        b.raw.second = second;
+        b.raw.third = third;
+        b.raw.fourth = fourth;
+        b.raw.deadzone = scale;
+        return b;
+    }
 };
 
 /// A button, scalar axis, or vector axis with several alternative sources.
@@ -7554,9 +7652,11 @@ struct action {
     /// `Action::for_pad`). Write the bindings once, then install a copy per player.
     action for_pad(gamepad p) const {
         action a = *this;
-        for (auto& b : a.bindings)
+        for (auto& b : a.bindings) {
             if (b.kind == PONKO_ACTION_GAMEPAD_BUTTON || b.kind == PONKO_ACTION_GAMEPAD_AXIS || b.kind == PONKO_ACTION_GAMEPAD_STICK
                 || b.kind == PONKO_ACTION_GAMEPAD_BUTTONS || b.kind == PONKO_ACTION_GAMEPAD_BUTTONS2) b.pad = p.slot;
+            if (b.together && b.with_kind == PONKO_ACTION_GAMEPAD_BUTTON) b.with_pad = p.slot;
+        }
         return a;
     }
 private:
@@ -10178,6 +10278,19 @@ public:
     template<class T> result<void> try_load_json(const char* path, entity e) {
         return detail::attempt(ponko_ctx_load_json(raw_, path, e, id<T>()));
     }
+    /// Reads a list of plain structs from a JSON file in assets/ (waves, items, prices): ponko::read_list for a file.
+    /// Read it again when was_reloaded(path) says that the file changed.
+    template<class T> std::vector<T> load_list(const char* path, std::initializer_list<field_info<T>> fields, const char* at = nullptr) {
+        return detail::read_list<T>(detail::list_fields(fields), [&](const PonkoField* f, std::size_t n, std::size_t size, void* out, std::size_t room, std::size_t* count) {
+            return ponko_ctx_load_list(raw_, path, at, f, n, size, out, room, count);
+        });
+    }
+    /// load_list for a list of single values: numbers, vec2 or color.
+    template<class T> std::vector<T> load_list(const char* path, const char* at = nullptr) {
+        return detail::read_list<T>(detail::list_of_values<T>(), [&](const PonkoField* f, std::size_t n, std::size_t size, void* out, std::size_t room, std::size_t* count) {
+            return ponko_ctx_load_list(raw_, path, at, f, n, size, out, room, count);
+        });
+    }
     // Scenes and prefabs: worlds and entities kept as JSON under assets/.
     /// Replaces the world with the scene in assets/`path`; ids are kept.
     /// In a lockstep session call it from a sim system or setup, which every
@@ -10315,6 +10428,29 @@ public:
     void save_world(const char* slot) { detail::check(ponko_ctx_save_world(raw_, slot)); }
     /// Replaces the world with save slot `slot` (as load_scene does).
     void load_world(const char* slot) { detail::check(ponko_ctx_load_world(raw_, slot)); }
+    /// save_world with a line of text for the load menu and, with `picture`, a small picture of the world as the next
+    /// frame shows it, without the UI (Rust `Ctx::save_slot`). save_slots lists what was saved.
+    void save_slot(const char* slot, const char* text, bool picture = false) { detail::check(ponko_ctx_save_slot(raw_, slot, text, picture)); }
+    /// What every save_world from now on says about itself, as save_slot does for one (Rust `Storage::set_save_note`):
+    /// set it where the player gets to a new place, and an autosave has it too.
+    void set_save_note(const char* text, bool picture = false) { detail::check(ponko_ctx_set_save_note(raw_, text, picture)); }
+    /// The saves, the newest first, without reading a world (Rust `Storage::slots`).
+    std::vector<save_slot_info> save_slots() {
+        PonkoSaveSlots* list = nullptr;
+        detail::check(ponko_ctx_save_slots(raw_, &list));
+        const std::shared_ptr<PonkoSaveSlots> owner(list, ponko_save_slots_free);
+        std::vector<save_slot_info> slots;
+        const std::size_t count = ponko_save_slots_count(list);
+        slots.reserve(count);
+        for (std::size_t i = 0; i < count; ++i) slots.push_back(save_slot_info(owner, i));
+        return slots;
+    }
+    /// The newest save that can be loaded, for "Continue" (Rust `Storage::latest_slot`); empty if there is none.
+    std::optional<std::string> latest_save_slot() {
+        std::string name = detail::read_text([&](char* b, std::size_t c, std::size_t* n) { return ponko_ctx_latest_save_slot(raw_, b, c, n); });
+        if (name.empty()) return std::nullopt;
+        return name;
+    }
     /// Loads every old save (`*.json`) in the folder `folder` through the
     /// game's migrations, saves and loads each again, and returns how many
     /// loaded (Rust `Ctx::check_old_saves`). Throws naming every file that failed.
@@ -12860,6 +12996,12 @@ public:
     /// The size in pixels draw_text would cover with font `f` at `size`. Throws ponko::error for an unknown
     /// or freed font.
     vec2 measure_text(const char* text, font f, float size) { vec2 v{}; detail::check(ponko_ctx_measure_text_ex(raw_, text, f, size, &v)); return v; }
+    /// Where the place before byte `index` of the one-line `text` is, in pixels from its left edge: the caret of a text
+    /// field that the game draws itself (Rust `Graphics::text_caret`).
+    float text_caret(const char* text, font f, float size, std::size_t index) { float x = 0; detail::check(ponko_ctx_text_caret(raw_, text, f, size, index, &x)); return x; }
+    /// The byte index of the place between two characters nearest to `x` pixels from the left edge of the one-line
+    /// `text`: where a click puts the caret (Rust `Graphics::text_index_at`).
+    std::size_t text_index_at(const char* text, font f, float size, float x) { std::size_t index = 0; detail::check(ponko_ctx_text_index_at(raw_, text, f, size, x, &index)); return index; }
     /// Sets the fonts tried, in order, for characters `f` has no glyph for (Rust `set_font_fallbacks`); an
     /// empty list turns fallback off. Throws ponko::error for a font this game didn't load.
     void set_font_fallbacks(font f, const std::vector<font>& fallbacks) { detail::check(ponko_ctx_set_font_fallbacks(raw_, f, fallbacks.data(), fallbacks.size())); }
@@ -15134,6 +15276,8 @@ public:
     game& msaa(std::uint32_t samples) { return check(ponko_game_msaa(raw_, samples)); }
     /// Fill the screen instead of opening a window.
     game& fullscreen(bool on) { return check(ponko_game_fullscreen(raw_, on)); }
+    /// Whether the player can change the window's size by its edges (default on).
+    game& resizable(bool on) { return check(ponko_game_resizable(raw_, on)); }
     /// Turns on the built-in spatial grid with cells `cell_size` wide, rebuilt from every transform2d at the
     /// start of each tick (ctx::spatial_*).
     game& spatial_grid(float cell_size) { return check(ponko_game_spatial_grid(raw_, cell_size)); }
@@ -15852,6 +15996,30 @@ inline entity spawn_scene_transform2d(ctx& c, const char* path, transform2d at) 
 }
 /// spawn_scene_transform2d at the position `at`.
 inline entity spawn_scene(ctx& c, const char* path, vec2 at) { return spawn_scene_transform2d(c, path, transform_at(at)); }
+inline std::optional<texture> save_slot_info::picture(ctx& c) const {
+    texture t{};
+    bool found = false;
+    detail::check(ponko_save_slots_picture(list_.get(), index_, c.raw(), &t, &found));
+    if (!found) return std::nullopt;
+    return t;
+}
+/// The entity that has the id `id` in the file of the level `root`, which spawn_scene or enter_level returned (Rust
+/// `SceneRoot::entity`); empty if the file has none, or it is gone by now. Throws if `root` is no level.
+inline std::optional<entity> scene_entity(ctx& c, entity root, std::uint64_t id) {
+    entity e = 0;
+    bool found = false;
+    detail::check(ponko_ctx_scene_entity(c.raw(), root, id, &e, &found));
+    if (!found) return std::nullopt;
+    return e;
+}
+/// The entities that came with the level `root` and are still there, in the file's order (Rust `SceneRoot::entities`).
+inline std::vector<entity> scene_entities(ctx& c, entity root) {
+    std::size_t count = 0;
+    detail::check(ponko_ctx_scene_entities(c.raw(), root, nullptr, 0, &count));
+    std::vector<entity> out(count);
+    if (count) detail::check(ponko_ctx_scene_entities(c.raw(), root, out.data(), out.size(), &count));
+    return out;
+}
 /// spawn_scene for a 3D level: `at` moves what is 3D in it.
 inline entity spawn_scene3d(ctx& c, const char* path, transform3d at) {
     entity root = 0;
