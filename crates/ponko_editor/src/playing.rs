@@ -32,6 +32,8 @@ pub struct Options {
     pub link: Option<String>,
     /// Builds when the code changes, not only at Play.
     pub background: bool,
+    /// Changed code goes into the running game, which keeps its state.
+    pub changes_code: bool,
     /// The game has a window of its own, not one in the editor's.
     pub own_window: bool,
     /// The size of its screen in here.
@@ -52,6 +54,7 @@ impl Default for Options {
             program: None,
             link: None,
             background: true,
+            changes_code: false,
             own_window: false,
             size: Size::default(),
             true_pixels: false,
@@ -65,9 +68,10 @@ impl Default for Options {
 const MOST: usize = 4;
 
 /// Where a game starts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum From {
     /// In the level that is in front.
+    #[default]
     Level,
     /// In that level, with the player where the view looks.
     Here,
@@ -85,6 +89,8 @@ impl Editor {
         }
         if let Some(plan) = self.plan(from) {
             self.runner.program.clone_from(&self.workspace.play.program);
+            self.runner.changes_code = self.workspace.play.changes_code && plan.players.len() == 1;
+            self.played_from = from;
             self.note_levels();
             self.runner.play(plan);
             self.log.crash = None;
@@ -221,6 +227,24 @@ impl Editor {
                 self.log.say(Weight::Error, &text);
                 self.toast(Weight::Error, text);
             }
+            Event::WantsHelper => {
+                self.game_view_ended(None);
+                self.helper = Helper::Asked;
+            }
+            Event::Patched(took, ran_already) => {
+                self.log.say(Weight::Info, &format!("New code runs in the game ({took} ms after saving)"));
+                if let Some(name) = ran_already.first() {
+                    let text = format!("{name} ran when the game started: Restart to see that change");
+                    self.log.say(Weight::Warn, &text);
+                    self.toast(Weight::Warn, text);
+                }
+            }
+            Event::NeedsRestart(why) => {
+                let text = format!("The game starts again once this is built: {why}");
+                self.log.say(Weight::Info, &text);
+                self.toast(Weight::Info, text);
+            }
+            Event::CanRestart => self.play(self.played_from),
             Event::CodeChanged => {
                 if self.workspace.play.background && self.builds_ahead {
                     self.runner.build_ahead();
@@ -315,6 +339,80 @@ impl Editor {
                 self.settings.save();
             }
         });
+    }
+}
+
+/// The helper that makes the patches for a running game, which has to be
+/// fetched once.
+#[derive(Debug, Default)]
+pub enum Helper {
+    #[default]
+    Unasked,
+    Asked,
+    /// On its way; what comes of it.
+    Coming(std::sync::mpsc::Receiver<Result<PathBuf, String>>),
+    Failed(String),
+}
+
+/// Asks whether to fetch the helper for changing code in a running game.
+pub fn helper_question(ctx: &egui::Context, editor: &mut Editor) {
+    if let Helper::Coming(done) = &editor.helper {
+        match done.try_recv() {
+            Ok(Ok(_)) => {
+                editor.helper = Helper::Unasked;
+                editor.play(editor.played_from);
+                return;
+            }
+            Ok(Err(why)) => editor.helper = Helper::Failed(why),
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                editor.helper = Helper::Failed("the download stopped".into());
+            }
+        }
+    }
+    if matches!(editor.helper, Helper::Unasked) {
+        return;
+    }
+    let t = theme::of(ctx);
+    let (mut get, mut without) = (false, false);
+    let closed = widgets::modal(ctx, "helper question", 460.0, |ui| {
+        ui.label(RichText::new("Change code while the game runs").font(theme::medium(size::TITLE)));
+        ui.add_space(space::S);
+        ui.label(RichText::new(ponko_cli::hot::QUESTION).color(t.text_dim));
+        ui.add_space(space::M);
+        match &editor.helper {
+            Helper::Coming(_) => {
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new().size(14.0).color(t.accent));
+                    ui.label("Fetching it…");
+                });
+            }
+            now => {
+                if let Helper::Failed(why) = now {
+                    ui.label(RichText::new(why).color(t.error));
+                    ui.add_space(space::S);
+                }
+                ui.horizontal(|ui| {
+                    get = widgets::main_button(ui, icons::DOWNLOAD_SIMPLE, "Get it and play").clicked();
+                    without = widgets::button(ui, icons::PLAY, "Play without").clicked();
+                });
+            }
+        }
+    });
+    if get {
+        let (send, done) = std::sync::mpsc::channel();
+        let ctx = ctx.clone();
+        crate::runner::spawn("helper", move || {
+            let _ = send.send(ponko_cli::hot::install());
+            ctx.request_repaint();
+        });
+        editor.helper = Helper::Coming(done);
+    } else if without {
+        editor.helper = Helper::Unasked;
+        editor.workspace.play.changes_code = false;
+        editor.play(editor.played_from);
+    } else if closed {
+        editor.helper = Helper::Unasked;
     }
 }
 
@@ -439,6 +537,9 @@ pub fn buttons(ui: &mut Ui, editor: &mut Editor) {
     ui.spacing_mut().item_spacing.x = 1.0;
     more(ui, editor);
     ui.spacing_mut().item_spacing.x = space::S;
+    if editor.project.is_some() {
+        widgets::command_button(ui, editor, "play.change_code", editor.workspace.play.changes_code);
+    }
     if editor.runner.is_playing() {
         if editor.runner.attached().is_some() {
             if widgets::icon_button(ui, icons::LINK_BREAK, false, "Let go of the game, which goes on").clicked() {
@@ -543,6 +644,11 @@ fn more(ui: &mut Ui, editor: &mut Editor) {
             });
             ui.checkbox(&mut play.background, "Build when the code changes")
                 .on_hover_text("So that Play starts at once. Not on battery.");
+            ui.add_enabled_ui(play.players == 1, |ui| {
+                ui.checkbox(&mut play.changes_code, "Change code while it runs")
+                    .on_hover_text("Saved code runs in the game from the next frame on, which goes on where it is.")
+                    .on_disabled_hover_text("With one player");
+            });
             if play != editor.workspace.play {
                 editor.runner.program.clone_from(&play.program);
                 editor.workspace.play = play;
@@ -642,7 +748,12 @@ pub fn status(ui: &mut Ui, editor: &Editor) -> bool {
         };
         let whose = editor.runner.attached();
         let whose = whose.map_or_else(String::new, |name| format!("{name}, started elsewhere  ·  "));
-        ui.label(small(format!("{old}{whose}{players}{text}")));
+        let code = if editor.runner.takes_code() {
+            "  ·  Takes changed code"
+        } else {
+            ""
+        };
+        ui.label(small(format!("{old}{whose}{players}{text}{code}")));
     }
     if let Some(now) = editor.runner.building() {
         any = true;

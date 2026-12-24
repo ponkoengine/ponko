@@ -112,6 +112,7 @@ pub const KEYBOARD: &str = "\u{e2d8}";
 pub const LAYOUT: &str = "\u{e6d6}";
 pub const LIGHTBULB: &str = "\u{e2dc}";
 pub const LIGHTBULB_FILAMENT: &str = "\u{e63c}";
+pub const LIGHTNING: &str = "\u{e2de}";
 pub const LINE_SEGMENT: &str = "\u{e6d2}";
 pub const LINK: &str = "\u{e2e2}";
 pub const LINK_BREAK: &str = "\u{e2e4}";

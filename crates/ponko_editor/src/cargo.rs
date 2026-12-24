@@ -20,7 +20,7 @@ pub struct Program {
     pub name: String,
     pub package: String,
     pub example: bool,
-    features: Vec<String>,
+    pub features: Vec<String>,
 }
 
 /// What cargo knows about a project without building it.

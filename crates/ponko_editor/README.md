@@ -259,7 +259,14 @@ JSON and become `Problem`s with a place and maybe a safe change
 has changed since, and else when the build is done. A game that runs goes on
 until the new one can start. Nothing is saved for Play: levels with unsaved
 changes are written to `target/ponko-editor/edits`, where the game looks
-first. The game gets:
+first.
+
+With **Change Code While It Runs** on, the program is another one: `ponko_cli::hot`
+builds it with `dx`, and gives it the patches while it runs (`Changing` in
+`runner.rs`). Cargo builds as usual only when a change doesn't compile, for its
+Problems.
+
+The game gets:
 
 | Variable | What for |
 |---|---|
@@ -270,6 +277,7 @@ first. The game gets:
 | `PONKO_PLAY_KEYS=1` | F7, F8 and F10 work while the game has the keyboard, and Alt with a click picks |
 | `PONKO_END_WITH_STDIN=1` | The game ends with the editor, which holds the other end of its standard input |
 | `PONKO_SHOWN_BY` | The game has no window: it sends its pictures to the Game tab |
+| `PONKO_HOT` | Where a game that takes changed code gets it |
 | `PONKO_WINDOW_PLACE`, `PONKO_DATA_DIR`, `PONKO_NET_LINK` | For several players: windows side by side, saves of their own, a bad connection |
 
 `runner.rs` has a thread for the build and one for each game; the editor takes

@@ -34,6 +34,9 @@ src/render/batch.rs | impl Send for Slots | src/render/batch.rs::extend_fills_fr
 src/render/batch.rs | impl Sync for Slots | src/render/batch.rs::extend_fills_from_many_threads | miri
 src/skeleton2d/draw.rs | merge | src/skeleton2d/draw.rs::many_skeletons_drawn_in_chunks_match_drawing_them_one_by_one | miri
 
+# New code for the systems of a running game (feature `hotpatch`).
+src/hot.rs | apply | src/hot.rs::a_patch_that_cannot_be_loaded_is_refused_and_nothing_changes | os
+
 # Components registered at run time (from C), read and written as bytes.
 src/events.rs | Events::collect_feed | src/events.rs::feeds_collect_reflected_rust_and_c_events | miri
 src/reflect.rs | raw_json | src/events.rs::feeds_collect_reflected_rust_and_c_events | miri

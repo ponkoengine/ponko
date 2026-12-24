@@ -61,8 +61,8 @@ long a bake took and reads and writes a `.nav` file with `std::fs`, which a
 browser doesn't have; `audio3d` and `audio_mixer` are sounds with an empty
 scene; `window` draws nothing), those that need
 something a gallery page doesn't give them (`lockstep`: a second player over
-the network; `net_arena`: a server; `net_webrtc`: a peer; `hotpatch`: a
-running `dx`; `scene_viewer`: a scene file named in the environment;
+the network; `net_arena`: a server; `net_webrtc`: a peer; `hotpatch`: what
+`ponko run --hot` does; `scene_viewer`: a scene file named in the environment;
 `video_player`: a video file named on the command line; `bake_lighting`: a
 file of baked light it writes first; `gamepad`: a controller, which the
 headless check can't plug in; `joystick`: a steering wheel or flight stick,
