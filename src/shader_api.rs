@@ -107,7 +107,7 @@ impl HasShaderValues for crate::three::Material {
     }
 }
 
-/// The material that a [`d3::ModelMaterial`](crate::d3::ModelMaterial) names,
+/// The material that a [`d3::ModelMaterial`](crate::render::ModelMaterial) names,
 /// for all that have it.
 #[cfg(feature = "3d")]
 impl HasShaderValues for crate::three::ModelMaterial {
@@ -169,7 +169,7 @@ impl Graphics {
     }
 
     /// Sets a value that `material`'s shader declares: a number, `true` or
-    /// `false`, a vector or a [`Color`]. Cheap enough to do every frame.
+    /// `false`, a vector or a [`Color`](crate::color::Color). Cheap enough to do every frame.
     ///
     /// A name the shader doesn't have is told once in the console and
     /// changes nothing, so a renamed value never stops a game.

@@ -327,9 +327,8 @@ fn a_joint_rests_while_a_body_it_holds_is_disabled() {
             match ctx.time.sim_tick() {
                 5 => assert!(ctx.world.set_disabled(lamp, true)),
                 10 => {
-                    let mut rope = Joint3D::fixed(hook, lamp);
-                    rope.frame_b.position = Vec3::Y * 2.0;
-                    ctx.world.spawn((rope,));
+                    ctx.world
+                        .spawn((Joint3D::fixed(hook, lamp).anchors(Vec3::ZERO, Vec3::Y * 2.0),));
                 }
                 30 => {
                     assert_eq!(ctx.physics3d.joint_count(), 0, "out of the step with its body");

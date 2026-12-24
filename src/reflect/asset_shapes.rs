@@ -170,6 +170,7 @@ pub(in crate::reflect) mod tests {
             }
             Noted(shape, _) => validate(shape, value),
             Opaque => panic!("the engine's own types describe every field: {value}"),
+            other => panic!("a shape this check doesn't know: {other:?}"),
         }
     }
 
