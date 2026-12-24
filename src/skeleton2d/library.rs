@@ -120,7 +120,7 @@ impl Ctx {
         }
         // A Spine export reads the atlas next to it, if there is one.
         let (_, text) = self.assets.read_text(path)?;
-        let spine = serde_json::from_str::<serde_json::Value>(&text).is_ok_and(|v| super::json::is_spine(&v));
+        let spine = serde_json::from_str::<serde_json::Value>(&text).is_ok_and(|v| ponko_anim::internal::is_spine(&v));
         let mut atlas = None;
         if spine {
             let name = atlas_name(path);

@@ -1,0 +1,18 @@
+[package]
+name = "ponko_anim"
+version = "0.2.0"
+description = "Animation of the Ponko engine that doesn't draw: 2D skeletons and the state machine's parts. Use it through `ponko`."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/ponko_anim/"
+
+[dependencies]
+ponko_base = { path = "../ponko_base", version = "0.2.0" }
+ponko_ecs = { path = "../ponko_ecs", version = "0.2.0", default-features = false, features = ["derive", "serde"] }
+glam = { version = "0.34.2", features = ["serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"

@@ -15,6 +15,8 @@ pub mod math;
 mod noise;
 #[doc(hidden)]
 pub mod notes;
+#[doc(hidden)]
+pub mod path;
 pub mod random;
 pub mod rect;
 #[doc(hidden)]

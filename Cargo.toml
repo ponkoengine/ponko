@@ -49,6 +49,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 ponko_base = { path = "crates/ponko_base", version = "0.2.0" }
+ponko_anim = { path = "crates/ponko_anim", version = "0.2.0" }
 ponko_net = { path = "crates/ponko_net", version = "0.2.0" }
 # Player keys (src/net/player_key.rs): a keyed hash, as `ponko_net` uses.
 siphasher = "1.0.4"
@@ -750,7 +751,7 @@ name = "web_video"
 required-features = ["video"]
 
 [workspace]
-members = [".", "crates/ponko_base", "crates/ponko_net", "crates/ponko_image_diff", "crates/ponko_ecs", "crates/ponko_macros", "crates/ponko_bench", "crates/ponko_mcp", "crates/ponko_ffi", "crates/ponko_unity", "crates/ponko_cli", "crates/ponko_aseprite", "crates/ponko_lobby", "crates/ponko_editor"]
+members = [".", "crates/ponko_base", "crates/ponko_anim", "crates/ponko_net", "crates/ponko_image_diff", "crates/ponko_ecs", "crates/ponko_macros", "crates/ponko_bench", "crates/ponko_mcp", "crates/ponko_ffi", "crates/ponko_unity", "crates/ponko_cli", "crates/ponko_aseprite", "crates/ponko_lobby", "crates/ponko_editor"]
 
 [workspace.package]
 edition = "2024"

@@ -1211,3 +1211,88 @@ mod guide {
         assert!(counts[1] > 2 && counts[1] == counts[5], "only the level: {counts:?}");
     }
 }
+
+/// What a pause must hold: ticks of a sim system, a falling body's height, a
+/// cooldown and an animation.
+fn world_that_moves() -> Game {
+    #[derive(Component)]
+    struct Gun(Cooldown);
+    Game::new("pause", 1, 1)
+        .state(Screen::Title)
+        .pause_in(Screen::Paused)
+        .setup(|ctx: &mut Ctx| {
+            let sheet = SpriteSheet::new(ctx.gfx.create_texture(4, 1, &[255; 16]), 1, 1);
+            let film = ponko::sheet::Animation::new(sheet, 0..4, 0.01);
+            let mut gun = Cooldown::new(100.0);
+            assert!(gun.try_use(&ctx.time));
+            ctx.world
+                .spawn((d2::Transform::default(), sheet.sprite(0), film, Gun(gun)));
+            ctx.world.insert_resource(Moved::default());
+        })
+        .sim_system(|ctx: &mut Ctx| ctx.world.resource_mut::<Moved>().ticks += 1)
+        .add(Phase::Late, |ctx: &mut Ctx| {
+            let seen = ctx
+                .world
+                .query::<(&Gun, &ponko::sheet::Animation)>()
+                .iter()
+                .next()
+                .map(|(g, a)| (g.0.left(&ctx.time), a.time));
+            let (left, film) = seen.expect("spawned in setup");
+            let moved = ctx.world.resource_mut::<Moved>();
+            moved.gun = 100.0 - left;
+            moved.film = film;
+            moved.frames += 1;
+        })
+}
+
+#[derive(Default)]
+struct Moved {
+    ticks: u32,
+    frames: u32,
+    gun: f32,
+    film: f32,
+}
+
+#[test]
+fn a_state_that_pauses_holds_the_world_until_it_is_left() {
+    // Ten ticks, twenty under the pause and an options page over it, ten more.
+    let world = world_that_moves()
+        .headless_frames(true)
+        .system(|ctx: &mut Ctx| {
+            let frame = ctx.world.resource::<Moved>().frames;
+            match frame {
+                9 => ctx.push_state(Screen::Paused),
+                14 => ctx.push_state(Screen::Options),
+                24 => ctx.pop_state::<Screen>(),
+                29 => ctx.pop_state::<Screen>(),
+                _ => {}
+            }
+            let paused = (10..30).contains(&frame);
+            assert_eq!(ctx.time.is_paused(), paused, "frame {frame}");
+        })
+        .run_headless(40);
+    let moved = world.resource::<Moved>();
+    assert_eq!((moved.frames, moved.ticks), (40, 20));
+    let seconds = 20.0 / 60.0;
+    assert!((moved.gun - seconds).abs() < 0.03, "the cooldown: {}", moved.gun);
+    assert!((moved.film - seconds).abs() < 0.03, "the animation: {}", moved.film);
+}
+
+#[test]
+fn a_wipe_goes_on_under_a_pause_and_can_end_it() {
+    let world = world_that_moves()
+        .headless_frames(true)
+        .system(|ctx: &mut Ctx| match ctx.world.resource::<Moved>().frames {
+            4 => ctx.push_state(Screen::Paused),
+            8 => {
+                assert!(ctx.time.is_paused());
+                ctx.wipe(ScreenWipe::fade(0.0), |ctx| {
+                    ctx.set_state(Screen::Title);
+                });
+            }
+            16 => assert!(!ctx.time.is_paused()),
+            _ => {}
+        })
+        .run_headless(20);
+    assert!(world.resource::<Moved>().ticks > 8);
+}

@@ -265,7 +265,7 @@ impl Camera2DFrame {
     pub(crate) fn of(camera: &crate::camera2d::Camera2D, clear: Option<Color>) -> Self {
         Self {
             view_proj: camera.view_proj(),
-            rect: camera.rect,
+            rect: camera.window_part(),
             layers: camera.layers.0,
             clear,
         }

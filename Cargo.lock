@@ -4146,6 +4146,7 @@ dependencies = [
  "orx-parallel-wasm-allocator",
  "png",
  "pollster",
+ "ponko_anim",
  "ponko_aseprite",
  "ponko_base",
  "ponko_ecs",
@@ -4195,6 +4196,17 @@ dependencies = [
  "xkeysym",
  "xxhash-rust",
  "zbus",
+]
+
+[[package]]
+name = "ponko_anim"
+version = "0.2.0"
+dependencies = [
+ "glam 0.34.2",
+ "ponko_base",
+ "ponko_ecs",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

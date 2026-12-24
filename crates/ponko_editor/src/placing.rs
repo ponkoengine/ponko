@@ -828,7 +828,9 @@ fn first_clip(project: &Project, name: &str) -> Option<String> {
     let said = ponko::import::settings_of(name, read).ok()?;
     let clips = said.get("sheet")?.get("clips")?.as_object()?;
     let idle = clips.keys().find(|name| name.to_lowercase().contains("idle"));
-    idle.or(clips.keys().next()).cloned()
+    // Else the one the picture begins with, not the first by its name.
+    let begins = |name: &&String| clips[*name]["frames"][0].as_u64().unwrap_or(u64::MAX);
+    idle.or_else(|| clips.keys().min_by_key(begins)).cloned()
 }
 
 /// Names it after its file.
