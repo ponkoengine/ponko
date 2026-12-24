@@ -52,6 +52,9 @@ pub fn game() -> Game {
     // Title, window, gravity and first level are in assets/project.json. A
     // game seen from above wants "gravity": [0, 0]; pixel art, "pixel_art":
     // [320, 180] in "window". What is called here counts more than the file.
+    // The editor's Play begins in the level that is open there. Once the game
+    // has a title menu, .state(Screen::Title).play_from(Screen::Playing) goes
+    // past it: https://ponko.dev/guide/states.html
     Game::from_project(ponko::project!())
         .sim_system(movement)
         .sim_system(collect)

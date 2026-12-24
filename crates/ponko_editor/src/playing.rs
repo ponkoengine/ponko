@@ -198,6 +198,7 @@ impl Editor {
             }
             Event::Attached(name) => self.attached(&name),
             Event::Looked(player, answer) => self.take_look(player, answer),
+            Event::MenuValues(answer) => crate::menus::take_values(self, &answer),
             Event::Times(player, times) => self.take_times(player, &times),
             Event::Refused(why) => self.toast(Weight::Warn, why),
             Event::GameLine(player, line) => self.log.print(player, &line),

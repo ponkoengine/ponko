@@ -781,11 +781,33 @@ pub(crate) struct SkinFrame {
     /// The meshes worn with a [`SkinOf`]: the skeleton's entity (sorted by
     /// it), the mesh and its [`morph_reach`].
     worn: Vec<(Entity, u32, f32)>,
+    /// The material overrides of the models, for every frame collected with
+    /// these skins.
+    overrides: std::sync::Mutex<super::collect::OverrideKeeper>,
     /// How many animated skeletons nobody saw, so that they weren't posed.
     pub unposed: usize,
 }
 
 impl SkinFrame {
+    /// The material overrides, brought up to date (see
+    /// [`OverrideKeeper`](super::collect::OverrideKeeper)).
+    pub fn follow_overrides(
+        &self,
+        world: &mut World,
+        assets: &Assets3D,
+        ids: u32,
+        track: bool,
+    ) -> Arc<super::collect::Overrides> {
+        let mut keeper = self.overrides.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        keeper.follow(world, assets, ids, track)
+    }
+
+    /// The change tick up to which the overrides have read `world`'s removals.
+    pub fn overrides_seen(&self, world: &World) -> Option<ponko_ecs::Tick> {
+        let keeper = self.overrides.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        keeper.changes_seen(world)
+    }
+
     /// Lists the skinned models, posed as their skeletons are now (see
     /// [`pose_skeletons`](super::joints::pose_skeletons)).
     pub fn collect(&mut self, world: &mut World, assets: &Assets3D) {

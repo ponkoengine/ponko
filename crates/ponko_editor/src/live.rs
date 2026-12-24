@@ -28,6 +28,11 @@ pub fn set(path: &Path, text: Option<String>) -> bool {
     }
 }
 
+/// Whether a text stands for file `path`, which need not be there yet.
+pub fn has(path: &Path) -> bool {
+    texts().as_ref().is_some_and(|texts| texts.contains_key(path))
+}
+
 /// What file `path` has, or is about to have.
 pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     if let Some(text) = texts().as_ref().and_then(|texts| texts.get(path)) {

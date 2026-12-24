@@ -238,6 +238,21 @@ pub(super) struct Opened {
     gone: u32,
 }
 
+impl Opened {
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    pub fn is_row(&self) -> bool {
+        self.row.is_some()
+    }
+
+    /// The values that the game gave it.
+    pub fn values(&self) -> impl Iterator<Item = (&str, &UiVar<'static>)> {
+        self.values.iter().map(|held| (held.name.as_str(), &held.var))
+    }
+}
+
 /// What a file that isn't a whole screen by itself stands in: a button alone,
 /// or the row of a list.
 fn in_a_box(mut node: FileNode, row: bool, alone: bool) -> FileNode {
@@ -272,6 +287,8 @@ pub(super) struct UiFiles {
     pub parts: HashMap<String, Result<Arc<ReadFile>, String>>,
     /// The last of each of them that could be read.
     pub right: HashMap<String, Arc<ReadFile>>,
+    /// Texts that an editor has stand for files while they are changed there.
+    pub given: HashMap<String, String>,
     /// The lists the game filled.
     pub fills: Vec<Filled>,
     /// The pictures that values name by their file.
@@ -362,6 +379,9 @@ impl UiFiles {
 
     /// The text of file `path`; a game is also told when it changes.
     pub(super) fn read(&self, path: &str) -> Result<String, Error> {
+        if let Some(text) = self.given.get(path) {
+            return Ok(text.clone());
+        }
         let found = HOMES.with_borrow(|homes| match homes.iter().find(|h| Some(h.id) == self.home) {
             Some(home) => {
                 if let Some(place) = crate::assets::place_of(&home.sources, path) {

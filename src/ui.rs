@@ -222,7 +222,7 @@ pub use check::{UiFlaw, UiFlawKind, UiLimits};
 pub use color_picker::{UiColorPickerOptions, UiColorPickerParts};
 pub use file::{UiFile, UiFileNames};
 pub use file_rows::UiRow;
-pub use file_tools::{UiFileNode, UiPose, patched_text};
+pub use file_tools::{UiFileNode, UiPose, UiShown, patched_text};
 pub use file_tree::UiVar;
 pub(crate) use file_tree::{UiFilesHome, load_ui_files};
 pub use immediate::{UiImmediate, UiImmediateFrame};
