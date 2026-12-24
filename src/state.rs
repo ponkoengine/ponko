@@ -443,15 +443,21 @@ type TransitionWork<S> = (S, Box<dyn FnMut(&mut Ctx)>);
 pub(crate) struct Transitions<S> {
     pub(crate) enter: Vec<TransitionWork<S>>,
     pub(crate) exit: Vec<TransitionWork<S>>,
+    /// The states the game's clock stands still in.
+    pub(crate) pauses: Vec<S>,
+    /// Which of the game's state machines it is.
+    index: usize,
 }
 
 pub(crate) type Shared<S> = Rc<RefCell<Transitions<S>>>;
 
 /// A new, empty set of transitions.
-pub(crate) fn transitions<S>() -> Shared<S> {
+pub(crate) fn transitions<S>(index: usize) -> Shared<S> {
     Rc::new(RefCell::new(Transitions {
         enter: Vec::new(),
         exit: Vec::new(),
+        pauses: Vec::new(),
+        index,
     }))
 }
 
@@ -479,6 +485,13 @@ pub(crate) fn apply_state<S: States>(ctx: &mut Ctx, transitions: &Shared<S>, sta
         sweep_exit_works::<S>(ctx);
     }
     apply_change(ctx, transitions);
+    let t = transitions.borrow();
+    if !t.pauses.is_empty() {
+        let state = ctx.world.get_resource::<State<S>>();
+        let pauses = state.is_some_and(|state| t.pauses.iter().any(|p| state.in_stack(p)));
+        // The others in a session play on, so its clock does too.
+        ctx.time.pause_by_state(t.index, pauses && ctx.plays_alone());
+    }
     if start && let Some(state) = ctx.world.get_resource_mut::<State<S>>() {
         state.ticks += 1;
     }
@@ -492,7 +505,7 @@ fn apply_change<S: States>(ctx: &mut Ctx, transitions: &Shared<S>) {
     let next = state.next.take();
     let current = first.then(|| state.current.clone());
     let mut t = transitions.borrow_mut();
-    let Transitions { enter, exit } = &mut *t;
+    let Transitions { enter, exit, .. } = &mut *t;
     if let Some(current) = current {
         run(enter, &current, ctx);
     }

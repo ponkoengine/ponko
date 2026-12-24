@@ -228,6 +228,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         Vec::new()
     };
     editor.texts.speak(stage);
+    stage.show_backdrops(options.backdrops, parts.selection.ids());
     let picture = stage.draw(&camera, pixels, scale, &look, lines);
     if let Some(picture) = picture {
         let whole = Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0));
@@ -765,16 +766,19 @@ fn outlines(view: &mut View, around: &[(Id, Color32)]) {
     // Along the pixels while they are few; else around the whole image.
     let fine = around.len() < 200;
     for &(id, color) in around {
-        let Some(quad) = view.stage.spot(id).and_then(|s| s.quad.as_ref()) else {
-            continue;
-        };
+        let Some(spot) = view.stage.spot(id) else { continue };
+        let Some(quad) = &spot.quad else { continue };
+        let mut quad = quad.clone();
+        if !view.selection.contains(id) {
+            let moved = spot.moved(view.camera.center);
+            quad.corners.iter_mut().for_each(|corner| *corner += moved);
+        }
         let [min, max] = quad.bounds().map(|at| view.camera.to_view(at, view.size()));
         let size = view.size();
         if max.x < 0.0 || max.y < 0.0 || min.x > size.x || min.y > size.y || (max - min).max_element() < 2.0 {
             continue;
         }
         let loops = if fine {
-            let quad = quad.clone();
             view.stage.outline_2d(&quad)
         } else {
             vec![quad.corners.to_vec()]

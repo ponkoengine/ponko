@@ -1,0 +1,30 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": { "label": "Graphics", "chosen": 0 },
+  "root": {
+    "kind": "row",
+    "layout": { "gap": [16, 6], "align": "center", "wrap": true },
+    "children": [
+      {
+        "kind": "label",
+        "text": "{label}",
+        "wrap": true,
+        "layout": { "width": "40%", "min_width": 170, "grow": 1 }
+      },
+      {
+        "kind": "row",
+        "layout": { "width": "50%", "min_width": 230, "grow": 1, "gap": 12, "align": "center" },
+        "children": [
+          {
+            "kind": "dropdown",
+            "name": "control",
+            "action": "change",
+            "selected": "{chosen}",
+            "layout": { "width": 0, "grow": 1 }
+          }
+        ]
+      }
+    ]
+  }
+}

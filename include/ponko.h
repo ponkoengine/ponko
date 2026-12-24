@@ -3517,6 +3517,14 @@ typedef struct PonkoSpriteMaterialDesc {
   struct PonkoTexture textures[2];
 } PonkoSpriteMaterialDesc;
 
+typedef struct PonkoBackdrop {
+  struct PonkoVec2 parallax;
+  struct PonkoVec2 drift;
+  bool repeat_x;
+  bool repeat_y;
+  bool extend;
+} PonkoBackdrop;
+
 typedef struct PonkoSprite {
   struct PonkoTexture texture;
   struct PonkoColor color;
@@ -8437,6 +8445,8 @@ enum PonkoStatus ponko_game_on_exit(struct PonkoGame *game,
                                     PonkoSystemFn system_fn,
                                     void *user);
 
+enum PonkoStatus ponko_game_pause_in(struct PonkoGame *game, uint32_t state);
+
 enum PonkoStatus ponko_game_state_screen(struct PonkoGame *game,
                                          uint32_t state,
                                          uint32_t mode,
@@ -9646,9 +9656,13 @@ enum PonkoStatus ponko_blend_mode_component(struct PonkoWorld *world, uint32_t *
 
 enum PonkoStatus ponko_sprite_material_component(struct PonkoWorld *world, uint32_t *out_id);
 
+struct PonkoBackdrop ponko_backdrop(float parallax);
+
 enum PonkoStatus ponko_sprite_slice_component(struct PonkoWorld *world, uint32_t *out_id);
 
 enum PonkoStatus ponko_parallax_component(struct PonkoWorld *world, uint32_t *out_id);
+
+enum PonkoStatus ponko_backdrop_component(struct PonkoWorld *world, uint32_t *out_id);
 
 enum PonkoStatus ponko_ctx_aseprite_slice(struct PonkoCtx *ctx,
                                           const char *path,
@@ -12707,6 +12721,8 @@ enum PonkoStatus ponko_ctx_held_item(struct PonkoCtx *ctx,
                                      struct PonkoTransform3D *out_offset);
 
 enum PonkoStatus ponko_ctx_set_camera_target(struct PonkoCtx *ctx, uint64_t entity, bool on);
+
+enum PonkoStatus ponko_ctx_shake_camera(struct PonkoCtx *ctx, float trauma);
 
 enum PonkoStatus ponko_ctx_camera_target(struct PonkoCtx *ctx,
                                          uint64_t *out_entity,

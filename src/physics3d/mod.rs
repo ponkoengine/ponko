@@ -1023,7 +1023,8 @@ impl Physics3D {
     /// While paused, [`step_physics3d`] does nothing: bodies keep their
     /// [`d3::Transform`](crate::d3::Transform) and [`Velocity3D`],
     /// characters and vehicles don't move (a [`Character3D`]'s velocity is
-    /// kept, so a jump goes on where it stopped), joints and ragdolls hold,
+    /// kept, so a jump goes on where it stopped), navigation agents stand
+    /// (unless a system of yours moves them), joints and ragdolls hold,
     /// no [`CollisionStarted`] or [`CollisionStopped`] events are sent and no
     /// contact hook runs, and ray, shape and overlap queries see the bodies
     /// where the last step left them. Bodies spawned, changed or despawned

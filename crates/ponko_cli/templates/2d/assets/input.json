@@ -8,6 +8,7 @@
         { "Buttons": { "pad": "any", "left": "DPadLeft", "right": "DPadRight", "up": "DPadUp", "down": "DPadDown" } }
       ]
     },
+    "options": { "Button": [{ "Key": "O" }, { "Gamepad": { "pad": "any", "button": "Start" } }] },
     "quit": { "Button": [{ "Key": "Escape" }] }
   }
 }

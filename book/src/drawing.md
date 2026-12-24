@@ -177,6 +177,60 @@ ctx.world.spawn((
 LDtk's "Nine-slice" and "Repeat" pictures become slices too, and
 [UI images](ui.md) have the same with `.texture(wood, 6.0).tiled()`.
 
+## Backdrops
+
+Hills behind a level, a skyline, clouds: with a `Backdrop` a sprite scrolls
+slower than the camera, repeats, and leaves no gap in a window of any shape.
+
+<div class="lang-pair">
+<div>
+
+```rust
+# let (hills, clouds) = (ctx.gfx.load_texture("hills.png"), ctx.gfx.load_texture("clouds.png"));
+let middle = vec2(160.0, 90.0); // of the first screen
+ctx.world.spawn((
+    ponko::d2::Transform::at(middle),
+    Sprite::new(hills).with_z(-8.0),
+    ponko::d2::Backdrop::new(0.35),
+));
+ctx.world.spawn((
+    ponko::d2::Transform::at(middle),
+    Sprite::new(clouds).with_z(-9.0),
+    ponko::d2::Backdrop::new(0.1).drifting(vec2(-6.0, 0.0)),
+));
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:backdrops}}
+```
+
+</div>
+</div>
+
+Place it as if it were part of the level: where the camera is centered on it, it
+is exactly there. From there it follows only `parallax` of the camera's
+movement, sideways and up and down: 0 stays on the screen, 1 moves with the
+level, 1.5 is a branch in front of it. It repeats sideways; `repeating(true,
+true)` fills everything with stars. Where it doesn't repeat, the pixels at its
+edge go on, so a sky ends in the color of its top row and hills stand on the
+color of their bottom row (`extend: false` stops that).
+
+In a level file, from the editor or by hand, it needs no code:
+
+```json
+"Transform2D": { "position": [160, 90] },
+"Sprite": { "texture": "art/hills_far.png", "z": -8 },
+"Backdrop": { "parallax": [0.15, 0.15], "repeat_x": true }
+```
+
+In the [editor](new-editor.md), drop the picture into the level and add
+*Backdrop* in the inspector. The view shows it as the game does. While it is
+selected it stands at its place, to be moved like anything else, and *Show >
+Backdrops* hides them all while you place other things.
+
 ## Showing only part of a picture
 
 A flashlight's circle, a portrait in a frame, water that is seen only inside

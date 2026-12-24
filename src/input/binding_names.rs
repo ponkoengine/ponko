@@ -3,7 +3,7 @@
 
 use super::glyphs::Glyph;
 use super::key_labels::{KeyLabels, is_layout_key};
-use super::{ControllerFamily, Input, InputDevice, MAX_GAMEPADS, MAX_PLAYERS};
+use super::{ControllerFamily, GamepadAxis, GamepadStick, Input, InputDevice, MAX_GAMEPADS, MAX_PLAYERS};
 use crate::actions::{AxisBinding, ButtonBinding, GamepadSelector, PressedInput};
 use crate::locale::Strings;
 use std::collections::BTreeMap;
@@ -158,6 +158,19 @@ impl BindingNames {
         }
     }
 
+    /// The stick that `input` is one axis of: what a player moves.
+    fn stick(&self, input: &PressedInput) -> Option<String> {
+        let PressedInput::Axis(AxisBinding::Gamepad { pad, axis, .. }) = input else {
+            return None;
+        };
+        let stick = match axis {
+            GamepadAxis::LeftStickX | GamepadAxis::LeftStickY => GamepadStick::Left,
+            GamepadAxis::RightStickX | GamepadAxis::RightStickY => GamepadStick::Right,
+            GamepadAxis::LeftTrigger | GamepadAxis::RightTrigger => return None,
+        };
+        Some(self.glyph(Glyph::Stick(self.family(*pad), stick)))
+    }
+
     /// What `input` is called.
     pub(crate) fn input(&self, input: &PressedInput) -> String {
         let two = |a: ButtonBinding, b: ButtonBinding| format!("{}/{}", self.button(&a), self.button(&b));
@@ -232,5 +245,14 @@ impl crate::ctx::Ctx {
             Some(names) => names.input(&input),
             None => self.ui_state.names.input(&input),
         }
+    }
+
+    /// [`binding_label`](Self::binding_label), but a stick as a whole and not
+    /// one axis of it.
+    pub(crate) fn stick_label(&self, input: PressedInput) -> String {
+        let strings = self.world.get_resource::<Strings>();
+        let now = self.ui_state.names.follow(&self.input, strings);
+        let stick = now.as_ref().unwrap_or(&self.ui_state.names).stick(&input);
+        stick.unwrap_or_else(|| self.binding_label(input))
     }
 }

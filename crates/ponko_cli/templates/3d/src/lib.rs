@@ -5,6 +5,7 @@
 //! the game through `ponko-mcp`) can run it without a window or GPU.
 
 use ponko::d3::*;
+use ponko::options::OptionsPage;
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +31,9 @@ pub fn game() -> Game {
     Game::from_project(ponko::project!())
         .sim_system(spin)
         .system(controls)
+        // Volume, language, graphics and keys as the player left them. Put a
+        // type of your own in place of () for settings of the game's.
+        .player_settings::<()>()
         // Another window, a controller without battery, a phone call.
         .pause_when_away(PauseWhenAway::default())
         .setup(setup)
@@ -51,12 +55,19 @@ pub fn spin(ctx: &mut Ctx) {
         .for_each(|(t, _)| t.rotation = turn * t.rotation);
 }
 
-/// Frame system: Space (or Start) pauses the simulation, Escape quits, but
-/// not in a browser, where it leaves fullscreen.
+/// Frame system: Space (or Start) pauses the simulation, O (or Select) opens
+/// the engine's options page. Escape closes that, and quits the game, but not
+/// in a browser, where it leaves fullscreen.
 fn controls(ctx: &mut Ctx) {
     if ctx.paused_because().is_some() {
         ctx.gfx
             .draw_text("Paused: press any key", vec2(16.0, 16.0), 28.0, Color::WHITE);
+    }
+    if ctx.ui.wants_keyboard() {
+        return; // the options page has the keys
+    }
+    if ctx.input.action_pressed("options") {
+        ctx.open_options(OptionsPage::default());
     }
     if ctx.input.action_pressed("pause") {
         if ctx.time.is_paused() {

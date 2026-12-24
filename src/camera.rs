@@ -30,7 +30,7 @@ pub(crate) mod map;
 pub(crate) mod rigs3d;
 #[cfg(feature = "3d")]
 mod screen3d;
-mod shake;
+pub(crate) mod shake;
 pub(crate) mod views;
 #[cfg(feature = "3d")]
 pub(crate) mod views3d;

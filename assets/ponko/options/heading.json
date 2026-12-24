@@ -1,0 +1,37 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": { "label": "Keys", "first": "Keyboard", "second": "Controller" },
+  "root": {
+    "kind": "row",
+    "layout": { "gap": [16, 6], "align": "center", "wrap": true },
+    "children": [
+      {
+        "kind": "label",
+        "text": "{label}",
+        "color": "title",
+        "layout": { "width": "40%", "min_width": 170, "grow": 1 }
+      },
+      {
+        "kind": "row",
+        "layout": { "width": "50%", "min_width": 230, "grow": 1, "gap": 12 },
+        "children": [
+          {
+            "kind": "label",
+            "text": "{first}",
+            "text_align": "center",
+            "fit": 10,
+            "layout": { "width": 0, "grow": 1 }
+          },
+          {
+            "kind": "label",
+            "text": "{second}",
+            "text_align": "center",
+            "fit": 10,
+            "layout": { "width": 0, "grow": 1 }
+          }
+        ]
+      }
+    ]
+  }
+}

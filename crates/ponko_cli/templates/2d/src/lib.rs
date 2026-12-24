@@ -5,6 +5,7 @@
 //! (or an agent driving the game through `ponko-mcp`) can press the same keys
 //! and play the game without a window.
 
+use ponko::options::OptionsPage;
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -54,8 +55,11 @@ pub fn game() -> Game {
     Game::from_project(ponko::project!())
         .sim_system(movement)
         .sim_system(collect)
-        .system(quit)
+        .system(menus)
         .system(draw)
+        // Volume, language, text size and keys as the player left them. Put
+        // a type of your own in place of () for settings of the game's.
+        .player_settings::<()>()
         // Another window, a controller without battery, a phone call.
         .pause_when_away(PauseWhenAway::default())
         .setup(setup)
@@ -73,6 +77,9 @@ fn setup(ctx: &mut Ctx) {
 
 /// Sim system: the `move` action moves the player, inside the arena.
 pub fn movement(ctx: &mut Ctx) {
+    if ctx.options_open() {
+        return; // the arrow keys are for the page
+    }
     let step = ctx.input.action_axis2("move").clamp_length_max(1.0)
         * ctx.world.resource::<Settings>().speed
         * ctx.time.dt();
@@ -108,9 +115,15 @@ pub fn collect(ctx: &mut Ctx) {
     }
 }
 
-/// Frame system: Escape quits, but not in a browser, where it leaves
-/// fullscreen.
-fn quit(ctx: &mut Ctx) {
+/// Frame system: O (or Start) opens the engine's options page. Escape closes
+/// it, and quits the game, but not in a browser, where it leaves fullscreen.
+fn menus(ctx: &mut Ctx) {
+    if ctx.ui.wants_keyboard() {
+        return; // the page has the keys
+    }
+    if ctx.input.action_pressed("options") {
+        ctx.open_options(OptionsPage::default());
+    }
     if cfg!(not(target_arch = "wasm32")) && ctx.input.action_pressed("quit") {
         ctx.quit();
     }
@@ -126,9 +139,9 @@ fn draw(ctx: &mut Ctx) {
     let score = format!("Coins: {}", ctx.world.resource::<Score>().0);
     ctx.gfx.draw_text(&score, corner + vec2(0.0, 28.0), 28.0, Color::WHITE);
     let hint = if cfg!(target_arch = "wasm32") {
-        "Arrow keys, WASD or a controller to move"
+        "Arrow keys, WASD or a controller to move, O for options"
     } else {
-        "Arrow keys, WASD or a controller to move, Escape to quit"
+        "Arrow keys, WASD or a controller to move, O for options, Escape to quit"
     };
     // Smaller where the window is too narrow for it.
     let width = ctx.gfx.measure_text(hint, 20.0).x;

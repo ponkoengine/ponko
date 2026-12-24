@@ -109,7 +109,7 @@ fn main() {
             ctx.scene3d.lighting.sun_direction = vec3(0.25, -0.35, 1.0).normalize();
             ctx.scene3d.lighting.shadows = true;
             let sky = &mut ctx.scene3d.sky;
-            sky.fog_density = 0.04;
+            sky.fog_density = 0.015;
             sky.fog_height = 1.0;
             sky.fog_falloff = 12.0;
             sky.fog_sun_glow = 0.12;

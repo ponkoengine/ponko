@@ -8,6 +8,7 @@
 #![cfg_attr(not(feature = "3d"), allow(dead_code))]
 
 use glam::Vec2;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use super::since::Reader;
 use super::{GamepadAxis, Input, InputDevice, PadState};
@@ -83,6 +84,17 @@ pub(crate) struct Looked {
     pub(crate) gyro: Vec2,
     /// Seconds.
     pub(crate) dt: f32,
+}
+
+/// Whether the game has ever asked how far the player looked, so an options
+/// page knows if there is something to set.
+#[derive(Debug, Default)]
+pub(crate) struct Asked(AtomicBool);
+
+impl Clone for Asked {
+    fn clone(&self) -> Self {
+        Self(AtomicBool::new(self.0.load(Relaxed)))
+    }
 }
 
 /// Whether the mouse is the game's.
@@ -186,9 +198,15 @@ impl Input {
         }
     }
 
+    /// Whether this is a game in which the player looks around.
+    pub(crate) fn looks_around(&self) -> bool {
+        self.look_asked.0.load(Relaxed)
+    }
+
     /// What `player`'s devices, or everybody's, turn the view by now.
     /// Nothing while a menu is open.
     pub(crate) fn looked(&self, player: Option<usize>) -> Looked {
+        self.look_asked.0.store(true, Relaxed);
         let dt = match self.reader {
             Reader::Frame => self.steps.0,
             // A tick run again has nothing new to look at: see `mouse_motion`.

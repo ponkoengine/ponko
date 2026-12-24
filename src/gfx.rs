@@ -234,6 +234,7 @@ pub struct Graphics {
     pub(crate) masked: Vec<ponko_ecs::Entity>,
     /// 2D lighting: the ambient light, normal maps and this frame's lights.
     pub(crate) lights2d: crate::light2d::Lighting2D,
+    pub(crate) backdrops: BackdropView,
     /// The latest compile of each of the game's shaders (`Graphics::shader_status`).
     pub(crate) shader_statuses: Vec<crate::render::ShaderStatus>,
     pub(crate) screenshots: Vec<ScreenshotRequest>,
@@ -318,7 +319,25 @@ pub struct PresentSupport {
 /// # Everyday drawing
 ///
 /// Sprites, text and shapes, queued for this frame: call these every frame.
+/// How a tool shows the [backdrops](crate::d2::Backdrop) of a level.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[doc(hidden)]
+pub struct BackdropView {
+    pub hidden: bool,
+    /// These are where their transform says, wherever the camera is.
+    pub in_place: Vec<ponko_ecs::Entity>,
+}
+
 impl Graphics {
+    /// For editors: hides backdrops, or shows some at their place to move
+    /// them there. True if that changes something.
+    #[doc(hidden)]
+    pub fn show_backdrops(&mut self, how: BackdropView) -> bool {
+        let new = self.backdrops != how;
+        self.backdrops = how;
+        new
+    }
+
     /// Draws `texture` centered at `pos`, in world units (window pixels until
     /// you move or zoom [`camera`](crate::ctx::Ctx::camera)).
     ///
@@ -1784,6 +1803,7 @@ impl Graphics {
             masks: Default::default(),
             masked: Vec::new(),
             lights2d: Default::default(),
+            backdrops: Default::default(),
             shader_statuses: Vec::new(),
             screenshots: Vec::new(),
             #[cfg(feature = "3d")]

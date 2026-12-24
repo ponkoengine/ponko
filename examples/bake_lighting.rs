@@ -51,10 +51,10 @@ fn room_box(i: usize) -> (MeshData, Vec3, MaterialDesc) {
 fn light(lighting: &mut Lighting, sky: &mut Sky) {
     lighting.sun_direction = vec3(-1.0, -1.4, 0.3);
     lighting.sun_intensity = 5.0;
-    lighting.ambient_intensity = 0.6;
+    lighting.ambient_intensity = 0.5;
     sky.atmosphere = false;
-    sky.sky_color = Color::rgb(0.45, 0.6, 0.9);
-    sky.ground_color = Color::rgb(0.35, 0.3, 0.25);
+    sky.sky_color = Color::rgb(0.74, 0.8, 0.9);
+    sky.ground_color = Color::rgb(0.45, 0.42, 0.38);
 }
 
 /// Bakes the room's light into `path`. No window, no GPU.
@@ -104,6 +104,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Game::new("Ponko: baked lighting", 1280, 720)
         .setup(move |ctx| {
             light(&mut ctx.scene3d.lighting, &mut ctx.scene3d.sky);
+            if baked.is_some() {
+                ctx.scene3d.post.exposure = 2.0; // a dim room, as eyes used to it see it
+            }
             for i in 0..BOXES.len() {
                 let (data, at, desc) = room_box(i);
                 let material = ctx.gfx.create_material(desc);
