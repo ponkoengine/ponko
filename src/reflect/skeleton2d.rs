@@ -11,12 +11,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-use super::floats::{from_json, read_json, to_json};
 use super::hash::{self, Words};
 use super::{ByFile, Registry, add_by_file};
 use crate::anim::AnimationParameter;
 use crate::color::Color;
 use crate::skeleton2d::{Skeleton, SkeletonLibrary};
+use ponko_base::floats::{from_json, read_json, to_json};
 
 /// The reflected name.
 pub(crate) const NAME: &str = "Skeleton2D";

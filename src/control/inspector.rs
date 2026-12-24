@@ -990,7 +990,7 @@ mod tests {
         s.post.sharpen = f32::NAN;
         s.lighting.light_shadow_atlas = 5000;
         let q = quality_json(&s);
-        assert_eq!(q["render_scale"], crate::render::Post::MAX_RENDER_SCALE);
+        assert_eq!(q["render_scale"], crate::d3::Post::MAX_RENDER_SCALE);
         assert_eq!(q["sharpen"], 0.0);
         assert_eq!(q["upscaler"], "bilinear");
         assert_eq!(q["light_shadow_atlas"], 4096);

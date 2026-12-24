@@ -795,6 +795,9 @@ pub struct Physics3D {
     step: u64,
     /// From `pause`: the built-in step does nothing while set.
     paused: bool,
+    /// Paused since the last step: bodies are drawn where it left them until
+    /// the next, also in the frames between `resume` and that step.
+    rested: bool,
     /// The world's load count when `links` were made (see `forget_bodies`).
     world_loads: u64,
     collector: Collector,
@@ -950,6 +953,7 @@ impl Physics3D {
             fixed_changes: 0,
             step: 0,
             paused: false,
+            rested: false,
             world_loads: 0,
             collector: Collector::default(),
             events: Vec::new(),
@@ -2103,6 +2107,7 @@ pub(crate) fn warn_if_off(ctx: &mut Ctx, path: &str) {
 /// Does nothing while [`ctx.physics3d.pause()`](Physics3D::pause)
 /// holds it.
 pub fn step_physics3d(ctx: &mut Ctx) {
+    ctx.physics3d.rested = ctx.physics3d.paused;
     if ctx.physics3d.paused {
         return;
     }
@@ -2287,7 +2292,8 @@ pub fn interpolate_physics3d(ctx: &mut Ctx) {
     let world = &mut ctx.world;
     let alpha = ctx.time.fixed_alpha();
     let physics = &mut ctx.physics3d;
-    if physics.paused || !(0.0..1.0).contains(&alpha) || physics.links.is_empty() {
+    physics.rested |= physics.paused;
+    if physics.rested || !(0.0..1.0).contains(&alpha) || physics.links.is_empty() {
         return;
     }
     if world.get_resource::<Drawn3D>().is_none() {

@@ -4,8 +4,9 @@
 //! negative control: the same scene without the setting. Skips without a
 //! GPU.
 use super::render_test_support::{Image, keep_image, offscreen_ctx};
+use crate::d3::ScreenEffect;
 use crate::prelude::*;
-use crate::render::{MaterialDesc, MeshData, Model, RenderTarget, ScreenEffect, TargetCamera};
+use crate::render::{MaterialDesc, MeshData, Model, RenderTarget, TargetCamera};
 
 /// The window and the render target.
 const SIZE: (u32, u32) = (64, 64);

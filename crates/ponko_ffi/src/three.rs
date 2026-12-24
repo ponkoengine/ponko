@@ -6,8 +6,10 @@ use std::ffi::c_char;
 use ponko::__ffi;
 use ponko::d3::Camera as Camera3D;
 use ponko::d3::Decal as Decal3D;
+use ponko::d3::Effect;
 use ponko::d3::PointLight as PointLight3D;
 use ponko::d3::ReflectionProbe as ReflectionProbe3D;
+use ponko::d3::ScreenEffect;
 use ponko::d3::SpotLight as SpotLight3D;
 use ponko::d3::Transform as Transform3D;
 use ponko::prelude::{Color, Quat, Vec2, Vec3, Vec4};
@@ -16,7 +18,6 @@ use ponko::render::AntiAliasing;
 use ponko::render::Blend;
 use ponko::render::Compute;
 use ponko::render::ComputePass;
-use ponko::render::Effect;
 use ponko::render::GlobalIllumination;
 use ponko::render::GpuBuffer;
 use ponko::render::GraphicsQuality;
@@ -33,7 +34,6 @@ use ponko::render::Model;
 use ponko::render::ReceivesDecals;
 use ponko::render::RenderTarget;
 use ponko::render::SceneSettings;
-use ponko::render::ScreenEffect;
 use ponko::render::Shader;
 use ponko::render::ShadowFilter;
 use ponko::render::ShadowOnly;
@@ -2935,7 +2935,7 @@ pub unsafe extern "C" fn ponko_ctx_set_sky(ctx: *mut PonkoCtx, sky: *const Ponko
 }
 
 /// The C view of Rust post settings (every field `PonkoPost` has).
-pub(crate) fn post_to_c(p: &ponko::render::Post) -> PonkoPost {
+pub(crate) fn post_to_c(p: &ponko::d3::Post) -> PonkoPost {
     PonkoPost {
         render_scale: p.render_scale,
         sharpen: p.sharpen,
@@ -2975,7 +2975,7 @@ pub(crate) fn post_to_c(p: &ponko::render::Post) -> PonkoPost {
 /// Checks C post settings and writes them over `post`: every field of
 /// `PonkoPost`, so the rest (the sample count, split toning, depth of field)
 /// stays as it was. Nothing is written when a value is refused.
-pub(crate) fn post_from_c(post: &mut ponko::render::Post, p: &PonkoPost) -> Result<(), crate::Failure> {
+pub(crate) fn post_from_c(post: &mut ponko::d3::Post, p: &PonkoPost) -> Result<(), crate::Failure> {
     let anti_aliasing = match p.anti_aliasing {
         0 => AntiAliasing::None,
         1 => AntiAliasing::Fxaa,
@@ -3012,7 +3012,7 @@ pub(crate) fn post_from_c(post: &mut ponko::render::Post, p: &PonkoPost) -> Resu
             "chromatic_aberration must be 0 to 1, lens_distortion -1 to 1 and lens_scale above zero",
         ));
     }
-    if !(ponko::render::Post::MIN_RENDER_SCALE..=ponko::render::Post::MAX_RENDER_SCALE).contains(&p.render_scale)
+    if !(ponko::d3::Post::MIN_RENDER_SCALE..=ponko::d3::Post::MAX_RENDER_SCALE).contains(&p.render_scale)
         || !(0.0..=1.0).contains(&p.sharpen)
     {
         return Err(invalid("render_scale must be 0.25 to 2 and sharpen 0 to 1"));
@@ -3221,7 +3221,7 @@ fn quality_from_c(q: &PonkoGraphicsQuality, settings: &mut SceneSettings) -> Res
         3 => AntiAliasing::Taa,
         _ => return Err(invalid("anti_aliasing must be 0 to 3")),
     };
-    if !(ponko::render::Post::MIN_RENDER_SCALE..=ponko::render::Post::MAX_RENDER_SCALE).contains(&q.render_scale)
+    if !(ponko::d3::Post::MIN_RENDER_SCALE..=ponko::d3::Post::MAX_RENDER_SCALE).contains(&q.render_scale)
         || !(0.0..=1.0).contains(&q.sharpen)
     {
         return Err(invalid("render_scale must be 0.25 to 2 and sharpen 0 to 1"));
