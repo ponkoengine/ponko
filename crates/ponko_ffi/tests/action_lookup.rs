@@ -17,6 +17,7 @@ fn binding(kind: PonkoActionSource, first: u32) -> PonkoActionBinding {
         third: 0,
         fourth: 0,
         deadzone: 0.0,
+        ..Default::default()
     }
 }
 
@@ -287,6 +288,64 @@ fn the_wheel_and_the_mouses_movement_go_in_and_out() {
         assert_ne!(
             ponko_action_map_set(map, c"next".as_ptr(), 0, unknown.as_ptr(), 1),
             PONKO_OK
+        );
+        ponko_action_map_free(map);
+    }
+}
+
+#[test]
+fn held_twice_and_together_go_in_and_out() {
+    use PonkoActionSource::*;
+    let key = |k: PonkoKey| binding(PONKO_ACTION_KEY, k as u32);
+    let sources = [
+        PonkoActionBinding {
+            press: PonkoPress::PONKO_PRESS_HELD as u32,
+            press_seconds: 0.5,
+            ..key(PonkoKey::PONKO_KEY_E)
+        },
+        PonkoActionBinding {
+            press: PonkoPress::PONKO_PRESS_TWICE as u32,
+            ..binding(PONKO_ACTION_GAMEPAD_BUTTON, 1)
+        },
+        PonkoActionBinding {
+            together: true,
+            with_kind: PONKO_ACTION_KEY as u32,
+            with_first: PonkoKey::PONKO_KEY_LEFT_CTRL as u32,
+            ..key(PonkoKey::PONKO_KEY_S)
+        },
+    ];
+    unsafe {
+        let map = ponko_action_map_new();
+        assert_eq!(
+            ponko_action_map_set(map, c"act".as_ptr(), 0, sources.as_ptr(), 3),
+            PONKO_OK
+        );
+        let (_, got) = get(map, c"act");
+        assert_eq!(format!("{got:?}"), format!("{sources:?}"));
+        // Not on an axis, and no unknown words.
+        let refused = |kind, source| {
+            assert_ne!(ponko_action_map_set(map, c"act".as_ptr(), kind, &source, 1), PONKO_OK);
+        };
+        refused(
+            0,
+            PonkoActionBinding {
+                press: 3,
+                ..key(PonkoKey::PONKO_KEY_E)
+            },
+        );
+        refused(
+            0,
+            PonkoActionBinding {
+                press_seconds: f32::NAN,
+                ..sources[0]
+            },
+        );
+        refused(
+            1,
+            PonkoActionBinding {
+                together: true,
+                ..binding(PONKO_ACTION_GAMEPAD_AXIS, 0)
+            },
         );
         ponko_action_map_free(map);
     }

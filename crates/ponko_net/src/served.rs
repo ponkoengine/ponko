@@ -61,7 +61,8 @@
 //!
 //! A tick's body is a list of entries: player `u16`, length `u16`, bytes;
 //! length `0xFFFF` means the player joined in this tick, `0xFFFE` that they
-//! left, and `0xFFFD` introduces a `u32` input length. An input or a tick
+//! left, `0xFFFD` introduces a `u32` input length, and `0xFFFC` (of player 0)
+//! that every peer [starts over](Lockstep::starts_over) after the tick. An input or a tick
 //! body larger than its packet goes in `ORDER_PART` or `TICK_PART` chunks,
 //! acknowledged with `PART_ACK` like state chunks, one at a time in each
 //! direction; `ORDERS` and `TICKS` skip it, and their cumulative
@@ -124,6 +125,7 @@ const ENTRY: usize = 4;
 const JOINED: u16 = u16::MAX;
 const LEFT: u16 = u16::MAX - 1;
 const LARGE: u16 = u16::MAX - 2;
+const START_OVER: u16 = u16::MAX - 3;
 // Ordinary inputs and roster changes fit their respective packet formats.
 const _: () = assert!(ENTRY + MAX_INPUT_BYTES <= TICK_BUDGET);
 const _: () = assert!(ENTRY * MAX_SERVED_PLAYERS <= TICK_BUDGET);
@@ -585,6 +587,7 @@ impl Roster {
 enum Entry<'a> {
     Joined,
     Left,
+    StartOver,
     Input(&'a [u8]),
 }
 
@@ -599,6 +602,7 @@ fn read_entry<'a>(r: &mut Reader<'a>) -> Option<(usize, Entry<'a>)> {
     let entry = match r.u16()? {
         JOINED => Entry::Joined,
         LEFT => Entry::Left,
+        START_OVER => Entry::StartOver,
         LARGE => {
             let len = r.u32()? as usize;
             Entry::Input(r.take(len)?)
@@ -613,6 +617,7 @@ fn valid_body(body: &[u8], players: usize, input_limit: usize) -> bool {
     let mut inputs = Roster::default();
     let mut joined = Roster::default();
     let mut left = Roster::default();
+    let mut start_over = Roster::default();
     while !r.0.is_empty() {
         let Some((player, entry)) = read_entry(&mut r) else {
             return false;
@@ -625,6 +630,8 @@ fn valid_body(body: &[u8], players: usize, input_limit: usize) -> bool {
             Entry::Input(_) => &mut inputs,
             Entry::Joined => &mut joined,
             Entry::Left => &mut left,
+            Entry::StartOver if player != 0 => return false,
+            Entry::StartOver => &mut start_over,
         };
         if seen.get(player) {
             return false;
@@ -649,7 +656,9 @@ struct TickView<'a> {
     changes: &'a mut Vec<PlayerChange>,
 }
 
-fn apply(body: &[u8], view: TickView) {
+/// Fills `view`; returns whether every peer starts over after the tick.
+fn apply(body: &[u8], view: TickView) -> bool {
+    let mut start_over = false;
     for p in view.filled.drain(..) {
         if let Some(c) = view.current.get_mut(p) {
             c.clear();
@@ -669,6 +678,7 @@ fn apply(body: &[u8], view: TickView) {
                 view.present.set(player, false);
                 view.changes.push(PlayerChange::Left(player));
             }
+            Entry::StartOver => start_over = true,
             Entry::Input(data) => {
                 let c = &mut view.current[player];
                 c.clear();
@@ -677,6 +687,7 @@ fn apply(body: &[u8], view: TickView) {
             }
         }
     }
+    start_over
 }
 
 /// A server-ordered session: the server, or a client of one.
@@ -991,6 +1002,10 @@ pub(super) struct Server {
     rotate: usize,
     joins: u32,
     capture_wanted: bool,
+    /// A capture needs a tick after which every peer starts over; this one
+    /// is.
+    waits_for_start_over: bool,
+    start_over: bool,
     capturing: Option<join::Capture>,
     /// The capture joiners and resyncs share now, if any.
     share: Option<Shared>,
@@ -1027,6 +1042,9 @@ struct Shared {
 
 /// What the server's tick needs of the `Lockstep` around it.
 struct ServerTurn<'a> {
+    /// The game has bodies.
+    start_over_for_joins: bool,
+    starting_over: &'a mut bool,
     current: &'a mut [Vec<u8>],
     changes: &'a mut Vec<PlayerChange>,
     pending: &'a mut Vec<u8>,
@@ -1064,6 +1082,8 @@ impl Server {
             rotate: 0,
             joins: 0,
             capture_wanted: false,
+            waits_for_start_over: false,
+            start_over: false,
             capturing: None,
             share: None,
             finished_capture: None,
@@ -1549,9 +1569,12 @@ impl Server {
             self.host.push_back(Queued { tick, data });
             turn.pending.clear();
         }
+        self.waits_for_start_over = turn.start_over_for_joins;
+        self.start_over =
+            turn.start_over_for_joins && self.capture_wanted && self.share.is_none() && self.capturing.is_none();
         self.build(tick);
         if let Some(body) = self.ticks.back() {
-            apply(
+            *turn.starting_over = apply(
                 body,
                 TickView {
                     current: turn.current,
@@ -1627,6 +1650,9 @@ impl Server {
         }
         self.left.clear();
         self.joined.clear();
+        if self.start_over {
+            push_entry(&mut body, 0, START_OVER);
+        }
         let host = usize::from(!self.options.dedicated);
         let n = self.remotes.len() + host;
         // A tick too large for one packet only once every client has the
@@ -1937,7 +1963,8 @@ impl Server {
     /// After tick `tick` ran: gives clients waiting to join or resync a
     /// capture (they are present from the next tick), and compares checks.
     fn end_tick(&mut self, world: &World, tick: u64, mut end: EndTurn) {
-        if self.capture_wanted && (self.share.is_some() || self.capturing.is_none()) {
+        let agreed = !self.waits_for_start_over || self.start_over || self.share.is_some();
+        if self.capture_wanted && agreed && (self.share.is_some() || self.capturing.is_none()) {
             self.capture_wanted = false;
             if self.share.is_none() {
                 self.joins += 1;
@@ -3021,6 +3048,8 @@ impl Lockstep {
             arrival,
             join_stats,
             waits,
+            start_over_for_joins,
+            starting_over,
             ..
         } = self;
         let Some(served) = served.as_mut() else { return false };
@@ -3030,6 +3059,8 @@ impl Lockstep {
                     tick,
                     now,
                     ServerTurn {
+                        start_over_for_joins: *start_over_for_joins,
+                        starting_over,
                         current,
                         changes,
                         pending,
@@ -3047,7 +3078,17 @@ impl Lockstep {
                 Ok(ran)
             }
             Served::Client(client) => client_ready(
-                client, tick, now, current, changes, pending, *timeout, log, arrival, join_stats,
+                client,
+                tick,
+                now,
+                current,
+                changes,
+                pending,
+                starting_over,
+                *timeout,
+                log,
+                arrival,
+                join_stats,
             ),
         };
         match result {
@@ -3235,6 +3276,7 @@ fn client_ready(
     current: &mut [Vec<u8>],
     changes: &mut Vec<PlayerChange>,
     pending: &mut Vec<u8>,
+    starting_over: &mut bool,
     timeout: Duration,
     log: &mut DesyncLog,
     arrival: &mut Option<join::Arrival>,
@@ -3275,7 +3317,7 @@ fn client_ready(
     let Some(body) = c.ticks.pop_front().flatten() else {
         return Ok(false);
     };
-    apply(
+    *starting_over = apply(
         &body,
         TickView {
             current,

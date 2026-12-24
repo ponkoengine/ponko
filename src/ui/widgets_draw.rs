@@ -119,6 +119,9 @@ impl Ui {
             return posed;
         } else if !n.enabled {
             PaintState::Disabled
+        } else if let Some(landing) = self.landing_state(id) {
+            // A panel too: it is a place to be used now.
+            return landing;
         } else if self.pressed == Some(id) {
             PaintState::Pressed
         } else if self.hovered == Some(id) {
@@ -223,6 +226,14 @@ pub(super) fn framed(widget: UiWidget) -> bool {
         widget,
         Button | TextInput | Toggle | Dropdown | Radio | NumberField | KeyBinding | Tab | ListItem | MenuItem
     )
+}
+
+impl Ui {
+    /// Whether `n` is a cell of a grid: a list with several columns.
+    pub(super) fn is_grid_cell(&self, n: &super::retained::Node) -> bool {
+        let list = n.extra.as_ref().and_then(|e| self.extra(e.owner?));
+        n.widget == UiWidget::ListItem && list.is_some_and(|e| e.list.columns > 1)
+    }
 }
 
 /// How much of its text's color a disabled control keeps.
@@ -729,6 +740,71 @@ mod tests {
         }
         ui.layout(vec2(640.0, 480.0));
         ui
+    }
+
+    #[test]
+    fn a_panel_lights_up_while_an_item_would_land_on_it() {
+        use crate::ui::UiInput;
+        let mut ui = Ui::default();
+        ui.set_theme(UiTheme {
+            transition: crate::ui::UiTransition::NONE,
+            ..UiTheme::dark()
+        });
+        let root = ui.root().layout(UiLayout::fill().gap(8.0)).id();
+        let gem = ui
+            .button(root, "Gem")
+            .layout(UiLayout::fixed(64.0, 40.0))
+            .draggable()
+            .id();
+        let chest = ui.panel(root).layout(UiLayout::fixed(114.0, 72.0)).drop_target().id();
+        // What is in the chest doesn't hide it.
+        let inside = ui.button(chest, "Key").layout(UiLayout::fixed(60.0, 30.0)).id();
+        let plain = ui.panel(root).layout(UiLayout::fixed(114.0, 72.0)).id();
+        ui.push_modeless(root);
+        let size = vec2(640.0, 480.0);
+        let at = |pointer: Vec2, held: bool| UiInput {
+            pointer,
+            held,
+            ..Default::default()
+        };
+        ui.frame(size, &at(Vec2::ZERO, false));
+        let [from, to, over_plain] = [gem, inside, plain].map(|id| ui.rect(id).unwrap().center());
+        let hover = ui.paint(chest).unwrap().hover;
+        let lit = |ui: &Ui, id| ui.shown_fill(id) == Some(hover);
+
+        ui.frame(size, &at(ui.rect(chest).unwrap().max - Vec2::splat(4.0), false));
+        assert!(!lit(&ui, chest), "nothing is dragged");
+        ui.frame(
+            size,
+            &UiInput {
+                pressed: true,
+                ..at(from, true)
+            },
+        );
+        ui.frame(size, &at(to, true));
+        assert_eq!(ui.dragging(), Some(gem));
+        assert!(lit(&ui, chest), "the gem would land in the chest");
+        ui.frame(size, &at(over_plain, true));
+        assert!(!lit(&ui, chest) && !lit(&ui, plain), "it would land nowhere");
+        ui.frame(
+            size,
+            &UiInput {
+                released: true,
+                ..at(over_plain, false)
+            },
+        );
+
+        // Carried with the keys: where the focus is.
+        ui.set_focus(gem);
+        let confirm = UiInput {
+            confirm: true,
+            ..at(Vec2::ZERO, false)
+        };
+        ui.frame(size, &confirm);
+        assert_eq!(ui.dragging(), Some(gem), "carried");
+        assert!(!lit(&ui, chest));
+        ui.set_focus(chest);
+        assert!(lit(&ui, chest));
     }
 
     #[test]

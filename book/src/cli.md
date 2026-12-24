@@ -24,6 +24,7 @@ accept one it lists.
 | [`ponko new`](#ponko-new) | Makes a game project from a template |
 | [`ponko editor`](#ponko-editor) | Makes and edits games: projects, levels, assets, play |
 | [`ponko run`](#ponko-run) | Starts the game; with `--hot`, changes its code while it runs |
+| [`ponko open-report`](problem-reports.md#opening-one) | Starts the game at the moment a player's problem report was made |
 | [`ponko package`](#ponko-package) | Builds a game and packages it for players |
 | [`ponko notices`](#ponko-notices) | Writes `THIRD-PARTY-NOTICES.txt` for a library |
 | [`ponko pack`](#ponko-pack) | Packs a folder of assets into one asset pack |

@@ -261,9 +261,9 @@ impl Tween {
         Self::to(Change::Scale, scale)
     }
 
-    /// Tints it `color`: a sprite, a model, a light, a tile map, a 2D
-    /// skeleton, a 3D text, line or decal. How see-through it is stays: that
-    /// is [`alpha`](Self::alpha).
+    /// Tints it `color`: a sprite, a model, a light, a text, a tile map, a 2D
+    /// skeleton, a 3D line or decal. How see-through it is stays: that is
+    /// [`alpha`](Self::alpha).
     #[must_use]
     pub fn color(color: crate::color::Color) -> Self {
         Self::to(Change::Color, color)

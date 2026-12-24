@@ -170,6 +170,12 @@ An autosave gets the same from `ctx.storage.set_save_note(note)`: every save
 from then on has it, also those made [in the background](#large-worlds) and [by
 region](#saving-by-region). Set it where the player gets to a new place.
 
+C++ has the same list:
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:save_slots}}
+```
+
 The whole menu of the [`save_slots`](https://github.com/ponkoengine/ponko/blob/main/examples/save_slots.rs)
 example, whose rows are [UI files](ui-files.md):
 
@@ -642,6 +648,8 @@ that the settings come back from the browser's storage.
 | `ponko_ctx_storage_dir` (empty on the web) | `storage_dir()` |
 | `ponko_ctx_save_world`, `ponko_ctx_load_world` | `save_world(slot)`, `load_world(slot)` |
 | `ponko_ctx_storage_world_slots` (slots, one per line), `ponko_ctx_delete_world` | `storage_world_slots()`, `delete_world(slot)` |
+| `ponko_ctx_save_slot`, `ponko_ctx_set_save_note` | `save_slot(slot, text, picture)`, `set_save_note(text, picture)` |
+| `ponko_ctx_save_slots` with `ponko_save_slots_count`, `_get`, `_picture` and `_free`; `ponko_ctx_latest_save_slot` | `save_slots()`, `latest_save_slot()` |
 | `ponko_ctx_storage_is_persistent`, `ponko_ctx_storage_is_saving` | `storage_is_persistent()`, `storage_is_saving()` |
 | `ponko_ctx_storage_take_write_errors` (one `<file>: <reason>` per line) | `storage_take_write_errors()` |
 | `ponko_resource_json`, `ponko_resource_set_json` with `ponko_ctx_storage_write` and `_read` | `storage_write_json<T>(name)`, `storage_load<T>(name)`, `storage_read_json<T>(name)`; `world_view::resource_json<T>()`, `set_resource_json<T>(text)` |

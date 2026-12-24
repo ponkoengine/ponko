@@ -9,7 +9,8 @@ use std::sync::Arc;
 /// One table is shared by the world (a resource: saving and loading read
 /// it) and the graphics service (which fills it in as files load, without
 /// borrowing the world).
-pub(crate) struct Names<H>(Arc<std::sync::Mutex<NameTable<H>>>);
+#[doc(hidden)]
+pub struct Names<H>(Arc<std::sync::Mutex<NameTable<H>>>);
 
 struct NameTable<H> {
     by_id: HashMap<u32, String>,
@@ -38,38 +39,44 @@ impl<H: Copy> Names<H> {
     }
 
     /// The file name handle `id` was loaded from.
-    pub(crate) fn name(&self, id: u32) -> Option<String> {
+    #[doc(hidden)]
+    pub fn name(&self, id: u32) -> Option<String> {
         self.table().by_id.get(&id).cloned()
     }
 
     /// The handle loaded from file `name`.
-    pub(crate) fn get(&self, name: &str) -> Option<H> {
+    #[doc(hidden)]
+    pub fn get(&self, name: &str) -> Option<H> {
         self.table().by_name.get(name).copied()
     }
 
     /// Names handle `id` after file `name`, unless either is taken.
-    pub(crate) fn add(&self, id: u32, name: &str, handle: H) {
+    #[doc(hidden)]
+    pub fn add(&self, id: u32, name: &str, handle: H) {
         let mut table = self.table();
         table.by_id.entry(id).or_insert_with(|| name.to_string());
         table.by_name.entry(name.to_string()).or_insert(handle);
     }
 
     /// Names handle `id` after file `name`, over what was there.
-    pub(crate) fn set(&self, id: u32, name: &str, handle: H) {
+    #[doc(hidden)]
+    pub fn set(&self, id: u32, name: &str, handle: H) {
         let mut table = self.table();
         table.by_id.insert(id, name.to_string());
         table.by_name.insert(name.to_string(), handle);
     }
 
     /// Puts `handle` in place of every named handle that `is` it.
-    pub(crate) fn replace(&self, is: impl Fn(&H) -> bool, handle: H) {
+    #[doc(hidden)]
+    pub fn replace(&self, is: impl Fn(&H) -> bool, handle: H) {
         for named in self.table().by_name.values_mut().filter(|h| is(h)) {
             *named = handle;
         }
     }
 
     /// Forgets handle `id` (it was freed).
-    pub(crate) fn remove(&self, id: u32) {
+    #[doc(hidden)]
+    pub fn remove(&self, id: u32) {
         let mut table = self.table();
         if let Some(name) = table.by_id.remove(&id) {
             table.by_name.remove(&name);

@@ -2534,7 +2534,7 @@ static void native_setup(PonkoCtx* ctx, void* user) {
     Pak* pak = user;
     /* Action ids: resolved once, then queried without the name. */
     PonkoActionMap* map = ponko_action_map_new();
-    PonkoActionBinding space = {PONKO_ACTION_KEY, 0, PONKO_KEY_SPACE, 0, 0, 0, 0};
+    PonkoActionBinding space = {.kind = PONKO_ACTION_KEY, .first = PONKO_KEY_SPACE};
     CHECK(ponko_action_map_set(map, "jump", 0, &space, 1) == PONKO_OK);
     CHECK(ponko_ctx_set_actions(ctx, map) == PONKO_OK);
     ponko_action_map_free(map);
@@ -2652,7 +2652,7 @@ static void add_points(PonkoWorld* world, void* value, void* user) {
 static void scenario_setup(PonkoCtx* ctx, void* user) {
     (void)user;
     PonkoActionMap* map = ponko_action_map_new();
-    PonkoActionBinding space = {PONKO_ACTION_KEY, 0, PONKO_KEY_SPACE, 0, 0, 0, 0};
+    PonkoActionBinding space = {.kind = PONKO_ACTION_KEY, .first = PONKO_KEY_SPACE};
     CHECK(ponko_action_map_set(map, "jump", 0, &space, 1) == PONKO_OK);
     CHECK(ponko_ctx_set_actions(ctx, map) == PONKO_OK);
     ponko_action_map_free(map);

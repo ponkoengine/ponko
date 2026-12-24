@@ -1,4 +1,4 @@
-# {{project-name}}
+# {{title}}
 
 A shooter seen from above, made with [Ponko](https://ponko.dev/), from its
 top-down kit: two levels with waves of enemies, a boss, and everything round

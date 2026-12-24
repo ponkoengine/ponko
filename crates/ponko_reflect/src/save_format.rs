@@ -29,10 +29,10 @@ const fn most_unpacked(packed: usize) -> usize {
 /// kept as bytes. Both hold the same save: the same entities, components,
 /// resources, versions and [`SaveMigrations`](super::SaveMigrations), so a
 /// save converts between them without loss, and every load
-/// ([`decode`](Self::decode), [`Ctx::load_world`](crate::ctx::Ctx::load_world))
+/// ([`decode`](Self::decode), `Ctx::load_world`)
 /// reads either, telling them apart by their first bytes.
 ///
-/// [`Storage::set_save_format`](crate::storage::Storage::set_save_format)
+/// `Storage::set_save_format`
 /// picks the one save slots are written in.
 ///
 /// ```

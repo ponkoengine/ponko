@@ -12,6 +12,7 @@ fn binding(kind: u32, first: u32) -> PonkoActionBinding {
         third: 0,
         fourth: 0,
         deadzone: 0.2,
+        ..Default::default()
     }
 }
 unsafe fn save(map: *mut PonkoActionMap) -> String {

@@ -89,7 +89,7 @@ before using the list to evaluate API changes.
 | `ponko::prelude::Ctx::load_sound` | `src/ctx.rs:1436` | unexecuted |
 | `ponko::prelude::Ctx::load_texture` | `src/ctx.rs:1417` | unexecuted |
 | `ponko::prelude::Turns::dt` | `src/time.rs:634` | unexecuted |
-| `ponko::reflect::Migration::is_empty` | `src/reflect/migrate.rs:309` | unexecuted |
+| `ponko::reflect::Migration::is_empty` | `crates/ponko_reflect/src/migrate.rs:309` | unexecuted |
 | `ponko::render::PipelineManifest::is_empty` | `crates/ponko_render/src/render/pipeline_stats.rs:163` | unexecuted |
 | `ponko::render::PipelineManifest::merge` | `crates/ponko_render/src/render/pipeline_stats.rs:168` | unexecuted |
 | `ponko::render::PipelineWarmup::done` | `crates/ponko_render/src/render/pipeline_stats.rs:103` | unexecuted |

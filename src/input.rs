@@ -751,6 +751,10 @@ pub struct Input {
     steps: (f32, f32),
     /// Running input scenario and whether tools may start one.
     pub(crate) scenarios: crate::scenario::Scenarios,
+    /// A key the engine follows after the frame's systems, when a window's
+    /// frame has forgotten its presses, and whether it was pressed.
+    pub(crate) followed: Option<Key>,
+    pub(crate) followed_pressed: bool,
     /// IME composition and the requests for the window system.
     pub(crate) ime: ime::ImeState,
     /// Controller identity, rumble, motion, last used device, players.
@@ -891,6 +895,8 @@ impl Input {
             look_asked: Default::default(),
             steps: (0.0, 0.0),
             scenarios: Default::default(),
+            followed: None,
+            followed_pressed: false,
             ime: Default::default(),
             controllers: Default::default(),
             joysticks: Default::default(),
@@ -1234,6 +1240,7 @@ impl Input {
     /// Frame systems have seen this frame's input. Called after the game's
     /// update for the frame.
     pub(crate) fn end_frame(&mut self) {
+        self.followed_pressed |= self.followed.is_some_and(|key| self.key_pressed(key));
         self.actions.end_frame();
         self.dropped_all = false;
         self.keys.end_frame();

@@ -103,6 +103,7 @@ fn main() {
             scene(ctx);
             let evening = evening(ctx);
             let shock = ctx.gfx.load_effect2d("shaders/shock.wgsl");
+            let values = ctx.gfx.shader_values(shock).clone();
             ctx.gfx.post2d.bloom = 0.7;
             let mut wave: Option<(Vec2, f32)> = None;
             move |ctx: &mut Ctx| {
@@ -135,8 +136,13 @@ fn main() {
                 if let Some((at, age)) = &mut wave {
                     *age += ctx.time.frame_dt();
                     let strength = 24.0 * (1.0 - *age / 0.8);
-                    look.effects
-                        .push(d2::ScreenEffect::new(shock).with_param(0, [at.x, at.y, *age * 700.0, strength]));
+                    let mut effect = d2::ScreenEffect::new(shock);
+                    effect.params = values.numbers(&[
+                        ("center", (*at).into()),
+                        ("radius", (*age * 700.0).into()),
+                        ("push", strength.into()),
+                    ]);
+                    look.effects.push(effect);
                     if *age > 0.8 {
                         wave = None;
                         look.effects.clear();

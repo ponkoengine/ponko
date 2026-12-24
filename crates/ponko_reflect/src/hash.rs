@@ -20,7 +20,8 @@ use super::{FieldLayout, FieldType, Reflected, Registry, registry};
 
 /// Hashes every value of one component (or a resource) with the seed of
 /// its name; returns the sum of the per-entity hashes.
-pub(super) type HashFn = Arc<dyn Fn(&World, u64) -> u64 + Send + Sync>;
+#[doc(hidden)]
+pub type HashFn = Arc<dyn Fn(&World, u64) -> u64 + Send + Sync>;
 
 const K: u64 = 0x9E37_79B9_7F4A_7C15;
 
@@ -38,16 +39,19 @@ fn mix(mut z: u64) -> u64 {
 /// same on every platform: words are built from little-endian bytes and
 /// float bits.
 #[derive(Clone, Copy)]
-pub(super) struct Words(u64);
+#[doc(hidden)]
+pub struct Words(u64);
 
 impl Words {
     #[inline(always)]
-    pub(super) fn new(seed: u64) -> Self {
+    #[doc(hidden)]
+    pub fn new(seed: u64) -> Self {
         Words(mix(seed))
     }
 
     #[inline(always)]
-    pub(super) fn word(&mut self, w: u64) {
+    #[doc(hidden)]
+    pub fn word(&mut self, w: u64) {
         let h = (self.0 ^ w).wrapping_mul(K);
         self.0 = h ^ (h >> 32);
     }
@@ -66,13 +70,15 @@ impl Words {
     }
 
     #[inline(always)]
-    pub(super) fn finish(self) -> u64 {
+    #[doc(hidden)]
+    pub fn finish(self) -> u64 {
         mix(self.0)
     }
 
     /// Feeds `value` through its `Serialize`. A value that refuses to be
     /// serialized leaves a marker word.
-    pub(super) fn value<T: Serialize + ?Sized>(&mut self, value: &T) {
+    #[doc(hidden)]
+    pub fn value<T: Serialize + ?Sized>(&mut self, value: &T) {
         if value.serialize(&mut *self).is_err() {
             self.word(u64::MAX);
         }
@@ -88,12 +94,14 @@ pub(super) fn name_seed(name: &str) -> u64 {
 
 /// The start of one entity's value of one component.
 #[inline(always)]
-pub(super) fn entity_words(seed: u64, e: Entity) -> Words {
+#[doc(hidden)]
+pub fn entity_words(seed: u64, e: Entity) -> Words {
     Words::new(seed ^ e.to_bits().wrapping_mul(K))
 }
 
 /// [`HashFn`] of a Rust component, through its `Serialize`.
-pub(super) fn of<T: ponko_ecs::Component + Serialize>() -> HashFn {
+#[doc(hidden)]
+pub fn of<T: ponko_ecs::Component + Serialize>() -> HashFn {
     Arc::new(|world: &World, seed: u64| {
         let mut sum = 0u64;
         world
@@ -125,7 +133,8 @@ pub(super) fn of_resource<R: Send + Sync + 'static + Serialize>() -> HashFn {
 /// [`HashFn`] of a component whose [`Reflected`] goes through JSON, with
 /// `words` instead: for one that frames advance by their own time, which no
 /// two machines have alike. `words` leaves out what frames write.
-pub(super) fn of_played<T: ponko_ecs::Component>(words: fn(&T, &mut Words)) -> HashFn {
+#[doc(hidden)]
+pub fn of_played<T: ponko_ecs::Component>(words: fn(&T, &mut Words)) -> HashFn {
     Arc::new(move |world: &World, seed: u64| {
         let mut sum = 0u64;
         world
@@ -271,10 +280,10 @@ impl FieldLayout {
 /// the surface of water.
 ///
 /// How far something is that frames play is left out: the `time` of an
-/// [`Animation`](crate::sheet::Animation) and the image and region it gives
+/// `Animation` and the image and region it gives
 /// its sprite, the same for an
-/// [`SpriteAnimator`](crate::sheet::SpriteAnimator), and the time and
-/// the graph's state of a 2D [`Skeleton`](crate::skeleton2d::Skeleton) that
+/// `SpriteAnimator`, and the time and
+/// the graph's state of a 2D `Skeleton` that
 /// isn't `manual`. No two machines draw at the same times, and a server
 /// doesn't draw at all. What they play is in.
 ///
@@ -293,7 +302,7 @@ pub fn world_hash(world: &World) -> u64 {
 /// of each reflected component and resource, so a check that finds two
 /// worlds differ can say what differs ([`differing`](Self::differing)).
 /// Lockstep sessions compare these to name the components in a
-/// [`Desync`](crate::net::Desync).
+/// `Desync`.
 ///
 /// ```
 /// use ponko::prelude::*;
@@ -468,7 +477,8 @@ fn component_sum(world: &World, reg: &Registry, c: &Reflected, seed: u64) -> u64
 
 /// A value that couldn't be serialized.
 #[derive(Debug)]
-pub(super) struct Refused;
+#[doc(hidden)]
+pub struct Refused;
 
 impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -617,7 +627,8 @@ impl<'a> ser::Serializer for &'a mut Words {
 }
 
 /// A sequence: its elements, then its length.
-pub(super) struct Seq<'a> {
+#[doc(hidden)]
+pub struct Seq<'a> {
     words: &'a mut Words,
     len: u64,
 }
@@ -637,7 +648,8 @@ impl ser::SerializeSeq for Seq<'_> {
 
 /// A map: each entry hashed on its own and the results added up, so the
 /// order a `HashMap` lists its entries in doesn't matter.
-pub(super) struct Map<'a> {
+#[doc(hidden)]
+pub struct Map<'a> {
     words: &'a mut Words,
     sum: u64,
     len: u64,

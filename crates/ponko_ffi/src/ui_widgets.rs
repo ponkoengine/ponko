@@ -107,15 +107,10 @@ fn of_kind(ui: &Ui, id: u64, widget: UiWidget, what: &str) -> Result<UiId, Failu
 /// A key, mouse button or gamepad button binding from C (kinds
 /// `PONKO_ACTION_KEY`, `PONKO_ACTION_MOUSE`, `PONKO_ACTION_GAMEPAD_BUTTON`).
 pub(crate) fn binding_from_c(b: &PonkoActionBinding) -> Result<ButtonBinding, Failure> {
-    Ok(match b.kind {
-        0 => ButtonBinding::Key(crate::actions::key(b.first)?),
-        1 => ButtonBinding::Mouse(crate::actions::mouse(b.first)?),
-        2 => ButtonBinding::Gamepad {
-            pad: crate::actions::pads(b.pad)?,
-            button: crate::actions::button(b.first)?,
-        },
-        _ => return Err(invalid("a key binding is a key, a mouse button or a gamepad button")),
-    })
+    if b.kind > 2 {
+        return Err(invalid("a key binding is a key, a mouse button or a gamepad button"));
+    }
+    crate::actions::binding_button(b)
 }
 
 fn binding_to_c(b: &ButtonBinding) -> Option<PonkoActionBinding> {
@@ -173,16 +168,16 @@ unsafe fn build(
         return Err(invalid("output is null"));
     }
     // SAFETY: forwarded caller contract.
-    let style = unsafe { layout.as_ref() }
+    let layout = unsafe { layout.as_ref() }
         // SAFETY: as above.
-        .map(|_| unsafe { crate::ui_retained::style_or_default(layout) })
+        .map(|_| unsafe { crate::ui_retained::layout_or_default(layout) })
         .transpose()?;
     // SAFETY: as above.
     unsafe {
         with_ui(ctx, target, |ui| {
             let id = make(ui)?;
-            if let Some(style) = style {
-                ui.set_layout(id, ponko::ui::UiLayout::unstable_custom(style));
+            if let Some(layout) = layout {
+                ui.set_layout(id, layout);
             }
             out(out_id, id.bits())
         })
@@ -836,7 +831,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_scroll_to_item(
 /// Writes a key-binding field's binding to `out_binding` and whether it
 /// has one to `out_bound`.
 /// ```
-/// let mut b = ponko_ffi::PonkoActionBinding { kind: 0, pad: 0, first: 0, second: 0, third: 0, fourth: 0, deadzone: 0.0 };
+/// let mut b = ponko_ffi::PonkoActionBinding::default();
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_binding(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, &mut b, &mut false) } as u32, 1);
 /// ```
 /// # Safety
@@ -1256,7 +1251,8 @@ pub struct PonkoUiEventEx {
     /// The drop target of `PONKO_UI_EVENT_DROPPED`; `PONKO_UI_NONE` for the
     /// other kinds.
     pub other: u64,
-    /// The chosen entry of `PONKO_UI_EVENT_CHOSEN`; 0 for the other kinds.
+    /// The chosen entry of `PONKO_UI_EVENT_CHOSEN` or the clicked link of
+    /// `PONKO_UI_EVENT_LINK_CLICKED`; 0 for the other kinds.
     pub index: u64,
 }
 const _: () = assert!(offset_of!(PonkoUiEventEx, struct_size) == 0 && offset_of!(PonkoUiEventEx, version) == 4);
@@ -1306,6 +1302,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_next_event_ex(
                     UiEvent::Dropped(item, onto) => (PONKO_UI_EVENT_DROPPED, item, Some(onto), 0),
                     UiEvent::RowsShown(id) => (PONKO_UI_EVENT_ROWS_SHOWN, id, None, 0),
                     UiEvent::AnimationDone(id) => (PONKO_UI_EVENT_ANIMATION_DONE, id, None, 0),
+                    UiEvent::LinkClicked(id, link) => (PONKO_UI_EVENT_LINK_CLICKED, id, None, u64::from(link)),
                     _ => continue,
                 };
             };
@@ -1565,15 +1562,7 @@ fn input_ex_default() -> PonkoUiInputEx {
         secondary: false,
         menu: false,
         has_captured: false,
-        captured: PonkoActionBinding {
-            kind: 0,
-            pad: 0,
-            first: 0,
-            second: 0,
-            third: 0,
-            fourth: 0,
-            deadzone: 0.0,
-        },
+        captured: PonkoActionBinding::default(),
         held_direction: PonkoVec2::default(),
         held_stick: PonkoVec2::default(),
         held_backspace: false,

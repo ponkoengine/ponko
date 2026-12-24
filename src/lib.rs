@@ -111,6 +111,7 @@
 // `#[derive(Component)]` names the trait `::ponko::prelude::Component`, in
 // this crate too; tests also include example files as they are.
 extern crate self as ponko;
+pub(crate) use ponko_reflect::schema;
 #[cfg(feature = "3d")]
 #[macro_use(with_fields)]
 extern crate ponko_render;
@@ -343,6 +344,7 @@ mod nav2d;
 #[cfg(feature = "navmesh")]
 mod nav3d;
 pub mod net;
+mod shader_api;
 /// Entry points for the fuzz targets in `fuzz/` that reach internals (built
 /// with `--cfg fuzzing`, as `cargo fuzz` does). Not part of the API.
 #[cfg(fuzzing)]
@@ -379,6 +381,7 @@ mod backdrop;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod played;
 mod post2d;
+pub mod problem_reports;
 mod profiler;
 pub mod project;
 #[cfg(any(all(target_arch = "wasm32", feature = "window"), test))]
@@ -390,7 +393,6 @@ mod residency;
 pub mod scenario;
 mod scene;
 pub mod schedule;
-mod schema;
 pub mod sequence;
 pub mod server;
 pub mod settings;
@@ -412,6 +414,9 @@ pub mod steam;
 pub mod storage;
 pub mod streaming;
 mod suggest;
+/// For the editor.
+#[doc(hidden)]
+pub use suggest::suggestions;
 pub mod system_view;
 pub mod systems;
 pub mod text;

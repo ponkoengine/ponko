@@ -36,9 +36,9 @@ pub(crate) use names::perf;
 pub(crate) use names::profiler;
 #[cfg(feature = "3d")]
 pub(crate) use names::{anim, d3};
-pub(crate) use ponko_base::{color, error, hierarchy, texture};
+pub(crate) use ponko_base::{color, error, hierarchy, suggest, texture};
 #[cfg(feature = "3d")]
-pub(crate) use ponko_base::{frame_pool, particles, profile_scope, random, suggest};
+pub(crate) use ponko_base::{frame_pool, particles, profile_scope, random};
 
 /// The engine's names for what the renderer uses, so that code moves between
 /// the two crates as it is.
