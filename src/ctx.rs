@@ -560,6 +560,8 @@ impl Ctx {
         crate::reflect::reflect_sprite_material(&mut world);
         crate::reflect::WorldReflect::reflect_resource::<crate::look::LevelLook>(&mut world);
         crate::reflect::reflect_skeleton2d(&mut world);
+        crate::reflect::reflect_audio_source2d(&mut world);
+        crate::reflect::reflect_text2d(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::ai::Brain>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::ai::Blackboard>(&mut world);
         #[cfg(feature = "3d")]
@@ -600,12 +602,11 @@ impl Ctx {
             world.resource::<crate::reflect::TextureNames>().clone(),
             world.resource::<crate::reflect::SpriteMaterialNames>().clone(),
             world.resource::<crate::import::ClipFiles>().clone(),
-            #[cfg(feature = "3d")]
-            world.resource::<crate::reflect::MeshNames>().clone(),
+            world.resource::<crate::reflect::FontNames>().clone(),
             #[cfg(feature = "3d")]
             (
+                world.resource::<crate::reflect::MeshNames>().clone(),
                 world.resource::<crate::reflect::MaterialNames>().clone(),
-                world.resource::<crate::reflect::FontNames>().clone(),
             ),
         );
         #[allow(unused_mut, clippy::let_and_return)]
@@ -616,7 +617,6 @@ impl Ctx {
                 imports: gfx.imports.clone(),
                 asset_sources: asset_sources.clone(),
                 watcher: watcher.clone(),
-                #[cfg(feature = "3d")]
                 names: world.resource::<crate::reflect::SoundNames>().clone(),
                 ..Default::default()
             },

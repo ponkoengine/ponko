@@ -1,0 +1,11 @@
+{
+  "format": "ponko-prefab",
+  "version": 1,
+  "components": {
+    "Transform2D": {},
+    "Hurts": {},
+    "Sprite": {"texture": "art/spikes.png", "region": {"min": [0, 0], "max": [16, 16]}, "z": 0.1},
+    "RigidBody": {"kind": "Fixed"},
+    "Collider": {"shape": {"Rect": {"size": [12, 8]}}, "sensor": true, "offset": [0, 4]}
+  }
+}

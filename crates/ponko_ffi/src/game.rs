@@ -754,6 +754,8 @@ pub const PONKO_SYSTEM_PLAY_REAL_TIME_TWEENS: u32 = 19;
 /// Sequences (`ponko_ctx_play_sequence`), at the end of
 /// `PONKO_PHASE_BEFORE_PHYSICS`, before the tweens.
 pub const PONKO_SYSTEM_PLAY_SEQUENCES: u32 = 20;
+/// Sounds with a place in the 2D world, at the end of `PONKO_PHASE_DRAW`.
+pub const PONKO_SYSTEM_UPDATE_AUDIO2D: u32 = 21;
 
 /// Removes systems by id (Rust's `Game::remove`): an id from
 /// `ponko_game_add_system_id`, or a `PONKO_SYSTEM_*` constant for a

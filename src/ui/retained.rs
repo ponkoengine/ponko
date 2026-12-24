@@ -1944,13 +1944,13 @@ impl Ui {
     /// order they were shown; showing one again changes nothing.
     ///
     /// A HUD lies over the game, so a HUD root laid out to fill the window
-    /// ([`UiLayout::fill`], padding allowed) draws no background of its own
-    /// unless one was given to it: with the builder's
+    /// ([`UiLayout::fill`], padding allowed) draws no background and no
+    /// edge of its own unless a background was given to it: with the builder's
     /// [`background`](super::UiBuilder::background) (any color, the theme's
     /// [`panel`](super::UiTheme::panel) included), [`set_paint`](Self::set_paint)
-    /// or a background tween. Its children, border and texture draw as
-    /// usual. A smaller HUD root (a box in a corner) and every screen keep
-    /// the theme's panel.
+    /// or a background tween. Its children and texture draw as usual. A
+    /// smaller HUD root (a box in a corner) and every screen keep the theme's
+    /// panel.
     ///
     /// # Panics
     ///

@@ -1,0 +1,39 @@
+{
+  "format": "ponko-world",
+  "version": 1,
+  "resources": {
+    "LevelLook": {"background": "#4a8a6c", "camera_2d": {"bounds": {"min": [0, 0], "max": [2176, 320]}, "center": [190.0, 184.0]}}
+  },
+  "entities": [
+    {"entity": 0, "components": {"EntityName": "Level", "Level": {"title": "", "music": "music/meadow.ogg"}}},
+    {"entity": 1, "components": {"EntityName": "Map", "Transform2D": {"position": [0, 0]}, "TileMapFile": {"path": "maps/meadow.tmj", "z": 0.0}}},
+    {"entity": 2, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 1", "Transform2D": {"position": [136, 232]}}},
+    {"entity": 3, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 2", "Transform2D": {"position": [152, 216]}}},
+    {"entity": 4, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 3", "Transform2D": {"position": [168, 200]}}},
+    {"entity": 5, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 4", "Transform2D": {"position": [184, 200]}}},
+    {"entity": 6, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 5", "Transform2D": {"position": [200, 216]}}},
+    {"entity": 7, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 6", "Transform2D": {"position": [216, 232]}}},
+    {"entity": 8, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 7", "Transform2D": {"position": [408, 184]}}},
+    {"entity": 9, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 8", "Transform2D": {"position": [424, 168]}}},
+    {"entity": 10, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 9", "Transform2D": {"position": [440, 168]}}},
+    {"entity": 11, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 10", "Transform2D": {"position": [456, 184]}}},
+    {"entity": 12, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 11", "Transform2D": {"position": [552, 168]}}},
+    {"entity": 13, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 12", "Transform2D": {"position": [568, 168]}}},
+    {"entity": 14, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 13", "Transform2D": {"position": [584, 168]}}},
+    {"entity": 15, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 14", "Transform2D": {"position": [648, 136]}}},
+    {"entity": 16, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 15", "Transform2D": {"position": [664, 136]}}},
+    {"entity": 17, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 16", "Transform2D": {"position": [680, 136]}}},
+    {"entity": 18, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 17", "Transform2D": {"position": [776, 136]}}},
+    {"entity": 19, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 18", "Transform2D": {"position": [792, 120]}}},
+    {"entity": 20, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 19", "Transform2D": {"position": [808, 136]}}},
+    {"entity": 21, "prefab": "prefabs/slug.json", "components": {"EntityName": "Slug 1", "Transform2D": {"position": [328, 200]}, "Slug": {"reach": 40.0}}},
+    {"entity": 22, "prefab": "prefabs/slug.json", "components": {"EntityName": "Slug 2", "Transform2D": {"position": [600, 216]}, "Slug": {"reach": 60.0}}},
+    {"entity": 23, "prefab": "prefabs/spring.json", "components": {"EntityName": "Spring", "Transform2D": {"position": [888, 232]}}},
+    {"entity": 24, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 1", "Transform2D": {"position": [200, 200]}}},
+    {"entity": 25, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 2", "Transform2D": {"position": [664, 184]}}},
+    {"entity": 26, "prefab": "prefabs/bush.json", "components": {"EntityName": "Bush 1", "Transform2D": {"position": [120, 232]}}},
+    {"entity": 27, "prefab": "prefabs/bush.json", "components": {"EntityName": "Bush 2", "Transform2D": {"position": [296, 200]}}},
+    {"entity": 28, "prefab": "prefabs/bush.json", "components": {"EntityName": "Bush 3", "Transform2D": {"position": [520, 216]}}},
+    {"entity": 29, "prefab": "prefabs/spikes.json", "components": {"EntityName": "Spikes", "Transform2D": {"position": [792, 232]}, "Collider": {"shape": {"Rect": {"size": [44.0, 8.0]}}}, "Sprite": {"region": {"min": [0.0, 0.0], "max": [48.0, 16.0]}}}}
+  ]
+}

@@ -281,6 +281,7 @@ The functions are in `ponko::systems`; the ids in `Systems` name them for
 | `play_real_time_tweens` | `Systems::PLAY_REAL_TIME_TWEENS` | always | end of `Animate` |
 | `update_animators` | `Systems::UPDATE_ANIMATORS` | always, with `3d` | end of `Animate` |
 | `update_particles` | `Systems::UPDATE_PARTICLES` | always | end of `Animate` |
+| `update_audio2d` | `Systems::UPDATE_AUDIO2D` | always | end of `Draw` |
 | `update_audio3d` | `Systems::UPDATE_AUDIO3D` | always, with `3d` | end of `Draw` |
 | `animate_sprites` | `Systems::ANIMATE_SPRITES` | always | `Draw` |
 | `draw_tilemaps` | `Systems::DRAW_TILEMAPS` | always | `Draw` |
