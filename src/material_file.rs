@@ -109,6 +109,16 @@ pub struct MaterialFile {
     #[field(range = 0.0..=20.0)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tiling: Option<Vec2>,
+    /// How large one repeat of the images is in the world, in metres: the
+    /// same on every side of every box, however large the box. 0: by the
+    /// model's own texture coordinates.
+    #[field(range = 0.0..=20.0)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tile_size: Option<f32>,
+    /// With a tile size, for things that move: the images are measured from
+    /// the thing, not from the world, and stay where they are on it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tile_follows_model: Option<bool>,
     /// How far the images are moved, in images.
     #[field(range = -1.0..=1.0)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -326,6 +336,8 @@ impl MaterialFile {
             emissive: self.emissive.or(color(&self.emissive_texture, Color::BLACK)),
             emissive_strength: self.emissive_strength.or(Some(1.0)),
             tiling: self.tiling.or(Some(Vec2::ONE)),
+            tile_size: self.tile_size.or(Some(0.0)),
+            tile_follows_model: self.tile_follows_model.or(Some(false)),
             offset: self.offset.or(Some(Vec2::ZERO)),
             rotation: self.rotation.or(Some(0.0)),
             blend: self.blend.or(Some(MaterialBlend::Opaque)),
@@ -495,7 +507,7 @@ fn own_keys(path: &str, text: &str, problems: &mut Vec<String>) -> Result<Map<St
 }
 
 /// Every key of a material but its format and version.
-const KEYS: [&str; 32] = [
+const KEYS: [&str; 34] = [
     "based_on",
     "base_color",
     "base_color_texture",
@@ -512,6 +524,8 @@ const KEYS: [&str; 32] = [
     "emissive_texture",
     "emissive_strength",
     "tiling",
+    "tile_size",
+    "tile_follows_model",
     "offset",
     "rotation",
     "blend",
