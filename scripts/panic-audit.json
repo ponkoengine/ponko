@@ -1,4 +1,10 @@
 {
+  "crates/ponko_base/src/error.rs:16bf0b0883320c84": {
+    "classification": "forwarded-error",
+    "construction": "panic!(\"{e}\")",
+    "reason": "OrPanic::or_panic, the panicking twin of a try_* call: re-raises the Error's own message at the caller (track_caller).",
+    "site": "crates/ponko_base/src/error.rs:351"
+  },
   "crates/ponko_ecs/src/arrangement.rs:45c3f2052e3773fd": {
     "classification": "invariant",
     "construction": "debug_assert_eq!(perm.len(), arch.len())",
@@ -815,12 +821,6 @@
     "reason": "Fuzz-only code (cfg(any(test, fuzzing))), never in a game build: the fuzz target's oracle, a line without the token must never be trusted.",
     "site": "src/control.rs:2209"
   },
-  "src/error.rs:16bf0b0883320c84": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "OrPanic::or_panic, the panicking twin of a try_* call: re-raises the Error's own message at the caller (track_caller).",
-    "site": "src/error.rs:281"
-  },
   "src/events.rs:472cc3c8006f3318": {
     "classification": "invariant",
     "construction": ".expect(\"outbox type\")",
@@ -1030,36 +1030,6 @@
     "construction": "debug_assert_eq!(k as usize, i)",
     "reason": "Debug check: Key::ALL lists every key in the order of its number.",
     "site": "src/input/ui_seen.rs:176"
-  },
-  "src/inspector_author_harness.rs:0e4508aacc1fa7f3": {
-    "classification": "invariant",
-    "construction": "panic!(\"nothing was drawn under {id:?}\")",
-    "reason": "Test-only harness: the module is compiled only under cfg(test); a failed lookup is a failed test.",
-    "site": "src/inspector_author_harness.rs:149"
-  },
-  "src/inspector_author_harness.rs:2690cab06ba9acfe": {
-    "classification": "invariant",
-    "construction": "panic!(\"{label:?} is drawn\")",
-    "reason": "Test-only harness: the module is compiled only under cfg(test); a failed lookup is a failed test.",
-    "site": "src/inspector_author_harness.rs:216"
-  },
-  "src/inspector_author_harness.rs:4e53f8a89954620c": {
-    "classification": "invariant",
-    "construction": ".expect(\"the text is drawn\")",
-    "reason": "Test-only harness: the module is compiled only under cfg(test); a failed lookup is a failed test.",
-    "site": "src/inspector_author_harness.rs:168"
-  },
-  "src/inspector_author_harness.rs:57a00dd4e80fbde8": {
-    "classification": "invariant",
-    "construction": "panic!(\"a field right of {label:?}\")",
-    "reason": "Test-only harness: the module is compiled only under cfg(test); a failed lookup is a failed test.",
-    "site": "src/inspector_author_harness.rs:222"
-  },
-  "src/inspector_author_harness.rs:9558d624e86464ac": {
-    "classification": "invariant",
-    "construction": ".expect(\"the text is drawn\")",
-    "reason": "Test-only harness: the module is compiled only under cfg(test); a failed lookup is a failed test.",
-    "site": "src/inspector_author_harness.rs:174"
   },
   "src/jobs.rs:c4a249f5175b1666": {
     "classification": "caller-contract",
@@ -3754,12 +3724,6 @@
     "construction": ".unwrap()",
     "reason": "Internal invariant: }     fn reveal_focus(&mut self) {         let Some(id) = self.focus else { return };         let mut rect = self.node(id).unwrap().rect;",
     "site": "src/ui/retained.rs:1731"
-  },
-  "src/ui/retained.rs:5737b3fc18502abd": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: .expect(\"UI parent is freed or absent; add a live parent in this UI first\")             .layout;         let id = self.add(widget, layout);         let node = self.node_mut(id).unwrap();",
-    "site": "src/ui/retained.rs:727"
   },
   "src/ui/retained.rs:58446d599b61e07b": {
     "classification": "invariant",

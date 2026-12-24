@@ -193,7 +193,7 @@ impl ViewPipelines {
         pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
         pass.set_scissor_rect(x, y, w, h);
         pass.set_pipeline(&self.fill);
-        pass.set_blend_constant(color.to_linear_wgpu());
+        pass.set_blend_constant(crate::color::linear_wgpu(color));
         pass.draw(0..3, 0..1);
     }
 }
@@ -293,7 +293,7 @@ impl WindowViews {
                 lut: lut(scene.post),
                 size,
             };
-            let clear = clear.to_linear_wgpu();
+            let clear = crate::color::linear_wgpu(clear);
             three.set_background(clear);
             let buffers = if k == 0 {
                 three.prepare(device, queue, &input);
@@ -337,7 +337,7 @@ impl WindowViews {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(clear.to_linear_wgpu()),
+                    load: wgpu::LoadOp::Clear(crate::color::linear_wgpu(clear)),
                     store: wgpu::StoreOp::Store,
                 },
             })],

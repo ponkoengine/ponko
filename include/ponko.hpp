@@ -7960,6 +7960,27 @@ struct net_status_info {
     std::string why;
 };
 
+/// The ready-made looks, for ctx.show_look(ponko::look::evening) (Rust `Look`): sun, sky, fog and picture
+/// with values that fit each other.
+namespace look {
+/// A clear day with a high sun.
+inline constexpr const char* sunny_day = R"({"based_on": "look:sunny_day"})";
+/// A low sun in thin mist.
+inline constexpr const char* morning = R"({"based_on": "look:morning"})";
+/// Warm light just above the horizon and long shadows.
+inline constexpr const char* evening = R"({"based_on": "look:evening"})";
+/// Dark blue under stars, light enough to play in.
+inline constexpr const char* night = R"({"based_on": "look:night"})";
+/// Clouds everywhere and soft grey light.
+inline constexpr const char* overcast = R"({"based_on": "look:overcast"})";
+/// No sun, for rooms that lamps light.
+inline constexpr const char* indoors = R"({"based_on": "look:indoors"})";
+/// Even light in front of a plain grey wall.
+inline constexpr const char* studio = R"({"based_on": "look:studio"})";
+/// Every color exactly as it was chosen.
+inline constexpr const char* flat = R"({"based_on": "look:flat"})";
+} // namespace look
+
 /// What ctx::load_scene does with the look of a level (its `LevelLook`: light, sky, fog, weather, picture).
 struct look_change {
     /// How long it takes; below 0 nothing changes.

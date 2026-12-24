@@ -16,6 +16,20 @@ fn has_level(editor: &Editor) -> bool {
 }
 
 inventory::submit! {
+    Command::new("settings.open", "Settings…", icons::GEAR, |editor| editor.request(Request::Panel("settings")))
+        .menu(Menu::Edit, 100)
+        .keys(Modifiers::COMMAND, Key::Comma)
+        .when(|editor| editor.project.is_some())
+}
+
+inventory::submit! {
+    Command::new("help.keys", "Keys of This Tool", icons::KEYBOARD, |editor| editor.shows_keys = !editor.shows_keys)
+        .menu(Menu::Help, 2)
+        .keys(Modifiers::NONE, Key::Questionmark)
+        .when(|editor| editor.level().is_some())
+}
+
+inventory::submit! {
     Command::new("project.new", "New Project…", icons::FOLDER_PLUS, |editor| {
         editor.leave(Leaving::NewProject);
     })

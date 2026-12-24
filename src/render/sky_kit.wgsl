@@ -168,10 +168,14 @@ fn kit_overcast() -> f32 {
     return smoothstep(0.6, 1.0, k[1].x) * clamp(k[2].z, 0.0, 1.0) * 0.7;
 }
 
-// The light of the air alone in direction `dir`: the atmosphere (shaded by
-// an overcast) and the night's glow.
+// The light of the air alone in direction `dir`: the atmosphere and the
+// night's glow. Under an overcast it is shaded, and grey as the clouds that
+// light it: a strip of blue under them would look like a hole.
 fn kit_air(dir: vec3<f32>) -> vec3<f32> {
-    return ponko_air_and_land(dir, kit_sun_dir(), kit_sun_light(), 1.0 - kit_overcast());
+    let grey = kit_overcast();
+    let light = ponko_air_and_land(dir, kit_sun_dir(), kit_sun_light(), 1.0 - grey * 0.7);
+    if dir.y < -0.02 { return light; }
+    return mix(light, vec3<f32>(dot(light, vec3<f32>(0.2126, 0.7152, 0.0722))), grey);
 }
 
 // Where the air's lookup texture is in the IBL atlas (`sky_texture`): 256 x

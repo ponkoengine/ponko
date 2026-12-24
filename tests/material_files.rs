@@ -255,3 +255,27 @@ fn a_change_is_seen_on_everything_that_uses_the_file() {
             ctx.load_material(&wet).unwrap();
         });
 }
+
+#[test]
+fn a_tool_has_a_material_read_again_where_it_is_used() {
+    let folder = Folder::new("again");
+    let stone = folder.write("stone.json", material(r#""roughness": 0.9"#));
+    let wet = folder.write("wet.json", material(r#""based_on": "stone.json", "metallic": 1"#));
+    let sprite = folder.write("glow.json", material(r#""params": [{ "name": "speed", "value": 2 }]"#));
+    Game::new("materials", 1, 1)
+        .hot_reload(false)
+        .run_headless_with(0, |ctx| {
+            let made = ctx.load_material(&wet).unwrap().0;
+            let glow = ctx.load_sprite_material(&sprite).unwrap();
+            folder.write("stone.json", material(r#""roughness": 0.1"#));
+            ctx.reload_material(&stone).unwrap();
+            let desc = ctx.gfx.material_desc(made).unwrap();
+            assert_eq!((desc.roughness, desc.metallic), (0.1, 1.0), "what is based on it too");
+            folder.write("stone.json", "{ half a fi");
+            assert!(ctx.reload_material(&stone).is_err());
+            assert_eq!(ctx.gfx.material_desc(made).unwrap().roughness, 0.1, "as it was");
+            folder.write("glow.json", material(r#""params": [{ "name": "speed", "value": 5 }]"#));
+            ctx.reload_material(&sprite).unwrap();
+            assert_eq!(ctx.gfx.sprite_material_desc(glow).unwrap().params[0].x, 5.0);
+        });
+}

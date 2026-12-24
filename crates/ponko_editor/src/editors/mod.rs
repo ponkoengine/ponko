@@ -7,6 +7,7 @@
 //! below.
 
 mod image;
+mod material;
 
 pub use self::image::squares;
 

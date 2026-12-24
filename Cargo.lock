@@ -4079,6 +4079,7 @@ dependencies = [
  "png",
  "pollster",
  "ponko_aseprite",
+ "ponko_base",
  "ponko_ecs",
  "ponko_image_diff",
  "ponko_macros",
@@ -4138,6 +4139,17 @@ dependencies = [
  "aseprite-loader",
  "flate2",
  "serde_json",
+]
+
+[[package]]
+name = "ponko_base"
+version = "0.2.0"
+dependencies = [
+ "glam 0.34.2",
+ "ponko_ecs",
+ "serde",
+ "serde_json",
+ "web-time",
 ]
 
 [[package]]
