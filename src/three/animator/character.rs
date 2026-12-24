@@ -395,7 +395,7 @@ impl Library {
 /// "no clip "wlak" (did you mean "walk"?); it has: idle, walk".
 fn unknown(what: &str, name: &str, known: &[String]) -> String {
     let known: Vec<&str> = known.iter().map(|n| plain(n)).collect();
-    let near = match crate::suggest::suggestions(name, &known).first() {
+    let near = match ponko_base::suggest::suggestions(name, &known).first() {
         Some(near) => format!(" (did you mean \"{near}\"?)"),
         None => String::new(),
     };

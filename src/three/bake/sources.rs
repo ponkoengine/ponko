@@ -207,6 +207,21 @@ impl GltfBake {
     }
 }
 
+/// Where [`LightBakeScene::add_world`] finds the meshes of a world's models:
+/// the engine's `Graphics`.
+#[doc(hidden)]
+pub trait BakeMeshes {
+    /// Adds what `world` draws and lights to `scene`.
+    fn add_world_to(&self, scene: &mut LightBakeScene, world: &mut World) -> Result<WorldBake, Error>;
+}
+
+/// Where [`LightBakeScene::add_gltf`] reads its files: the engine's `Ctx`.
+#[doc(hidden)]
+pub trait BakeFiles {
+    /// Adds the glTF file at `path` to `scene`.
+    fn add_gltf_to(&self, scene: &mut LightBakeScene, path: &str, transform: Mat4) -> Result<GltfBake, Error>;
+}
+
 impl LightBakeScene {
     /// Adds what `world` draws and lights, as it stands: every
     /// [`Model`](crate::render::Model) (with its
@@ -244,14 +259,47 @@ impl LightBakeScene {
     ///
     /// [`ErrorKind::Invalid`] when `gfx` keeps no mesh data
     /// ([`Graphics::keep_bake_sources`] is off).
-    pub fn add_world(&mut self, world: &mut World, gfx: &Graphics) -> Result<WorldBake, Error> {
-        let Some(sources) = gfx.files3d.bake_sources.as_ref() else {
+    pub fn add_world(&mut self, world: &mut World, gfx: &impl BakeMeshes) -> Result<WorldBake, Error> {
+        gfx.add_world_to(self, world)
+    }
+
+    /// Adds the glTF file at `path` placed by `transform` (the scene's
+    /// root transform, as spawned): every node with a mesh that stays put
+    /// (not a spawn point, prefab, hidden node, moving body or sensor; of a
+    /// level of detail group, its first level), with its materials, and the
+    /// file's point and spot lights. Meshes with a second UV set
+    /// (`TEXCOORD_1`) get lightmaps; the others only block and bounce
+    /// light. After the bake, put the lightmaps on the spawned scene with
+    /// [`GltfBake::insert_lightmaps`].
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) -> Result<(), Error> {
+    /// let mut scene = ponko::render::LightBakeScene::new(&ctx.scene3d.lighting, &ctx.scene3d.sky);
+    /// let added = scene.add_gltf(ctx, "levels/yard.glb", Mat4::IDENTITY)?;
+    /// let baked = ponko::render::bake_lighting(&scene, &ponko::render::LightBakeSettings::default())?;
+    /// let root = ctx.spawn_prefab("levels/yard.glb", vec3(0.0, 0.0, 0.0))?;
+    /// added.insert_lightmaps(&baked, &mut ctx.world, root);
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`GltfScene::load`](crate::d3::GltfScene::load).
+    pub fn add_gltf(&mut self, ctx: &impl BakeFiles, path: &str, transform: Mat4) -> Result<GltfBake, Error> {
+        ctx.add_gltf_to(self, path, transform)
+    }
+}
+
+impl BakeMeshes for Graphics {
+    fn add_world_to(&self, scene: &mut LightBakeScene, world: &mut World) -> Result<WorldBake, Error> {
+        let Some(sources) = self.files3d.bake_sources.as_ref() else {
             return Err(Error::new(
                 ErrorKind::Invalid,
                 "add_world: no mesh data was kept; call ctx.gfx.keep_bake_sources(true) before making or loading the level's meshes",
             ));
         };
-        let assets = &gfx.assets3d;
+        let assets = &self.assets3d;
         let mut out = WorldBake::default();
         let models: Vec<_> = world
             .query::<(
@@ -283,7 +331,7 @@ impl LightBakeScene {
             ) {
                 Some(m) => {
                     let lightmapped = m.lightmapped;
-                    let index = self.add(m);
+                    let index = scene.add(m);
                     if lightmapped {
                         out.entries.push((entity, index));
                     }
@@ -328,7 +376,7 @@ impl LightBakeScene {
                     BakeModel::new(&MeshData::default(), Mat4::IDENTITY).with_lightmapped(false)
                 });
                 any_lightmap |= model.lightmapped;
-                let index = self.add(model);
+                let index = scene.add(model);
                 first.get_or_insert(index);
             }
             if let Some(first) = first
@@ -353,60 +401,39 @@ impl LightBakeScene {
                 matrix.w_axis.w = 1.0;
                 let tint = batch.options.tint;
                 if let Some(model) = sources.model(level.mesh.id, matrix, (tint, emissive), None, None, &[]) {
-                    self.add(model.with_lightmapped(false));
+                    scene.add(model.with_lightmapped(false));
                 }
             }
         }
-        self.add_lights_from(world);
+        scene.add_lights_from(world);
         Ok(out)
     }
+}
 
-    /// Adds the glTF file at `path` placed by `transform` (the scene's
-    /// root transform, as spawned): every node with a mesh that stays put
-    /// (not a spawn point, prefab, hidden node, moving body or sensor; of a
-    /// level of detail group, its first level), with its materials, and the
-    /// file's point and spot lights. Meshes with a second UV set
-    /// (`TEXCOORD_1`) get lightmaps; the others only block and bounce
-    /// light. After the bake, put the lightmaps on the spawned scene with
-    /// [`GltfBake::insert_lightmaps`].
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) -> Result<(), Error> {
-    /// let mut scene = ponko::render::LightBakeScene::new(&ctx.scene3d.lighting, &ctx.scene3d.sky);
-    /// let added = scene.add_gltf(ctx, "levels/yard.glb", Mat4::IDENTITY)?;
-    /// let baked = ponko::render::bake_lighting(&scene, &ponko::render::LightBakeSettings::default())?;
-    /// let root = ctx.spawn_prefab("levels/yard.glb", vec3(0.0, 0.0, 0.0))?;
-    /// added.insert_lightmaps(&baked, &mut ctx.world, root);
-    /// # Ok(()) }
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// As [`GltfScene::load`](crate::d3::GltfScene::load).
-    pub fn add_gltf(&mut self, ctx: &crate::ctx::Ctx, path: &str, transform: Mat4) -> Result<GltfBake, Error> {
+impl BakeFiles for crate::ctx::Ctx {
+    fn add_gltf_to(&self, bake: &mut LightBakeScene, path: &str, transform: Mat4) -> Result<GltfBake, Error> {
         use crate::three::gltf;
-        let scene = crate::d3::GltfScene::load(ctx, path)?;
+        let scene = crate::d3::GltfScene::load(self, path)?;
         // Read again with the materials, which the scene doesn't keep.
-        let bytes = ctx
+        let bytes = self
             .assets
             .asset_sources
             .find(path)?
             .into_bytes()
             .map_err(|e| e.with_path(path))?;
-        let sources = &ctx.assets.asset_sources;
+        let sources = &self.assets.asset_sources;
         let loaded = gltf::load_nodes(
             path,
             &bytes,
             &mut |name| sources.read(name),
             &|_| false,
             gltf::GpuFormats::default(),
-            &ctx.gfx.model_settings(path)?,
+            &self.gfx.model_settings(path)?,
         )
         .map_err(|e| Error::decode(path, e))?;
         let nodes = &scene.nodes;
         let mut out = GltfBake::default();
-        let add_node = |this: &mut Self, i: usize| -> Option<usize> {
+        let add_node = |this: &mut LightBakeScene, i: usize| -> Option<usize> {
             let node = &nodes[i];
             let mesh = node.mesh.as_ref()?;
             let found = loaded.nodes.get(i)?;
@@ -452,7 +479,7 @@ impl LightBakeScene {
                     i,
                 );
                 if let Some(&first) = levels.first()
-                    && let Some(index) = add_node(self, first)
+                    && let Some(index) = add_node(bake, first)
                 {
                     out.nodes.push((nodes[i].path.clone(), index));
                 }
@@ -461,7 +488,7 @@ impl LightBakeScene {
             if p.hidden || in_group(i) || nodes[i].part_of.is_some() {
                 continue;
             }
-            if let Some(index) = add_node(self, i) {
+            if let Some(index) = add_node(bake, i) {
                 out.nodes.push((nodes[i].path.clone(), index));
             }
         }
@@ -470,10 +497,10 @@ impl LightBakeScene {
             let at = transform * node.world.matrix() * light.transform.matrix();
             let position = at.transform_point3(glam::Vec3::ZERO);
             match &light.kind {
-                crate::three::ModelLightKind::Point(l) => self.add_point_light(position, l),
+                crate::three::ModelLightKind::Point(l) => bake.add_point_light(position, l),
                 crate::three::ModelLightKind::Spot(l) => {
                     let forward = at.transform_vector3(glam::Vec3::NEG_Z);
-                    self.add_spot_light(position, forward, l);
+                    bake.add_spot_light(position, forward, l);
                 }
                 // The sun is the scene's Lighting, which the bake was made with.
                 crate::three::ModelLightKind::Sun { .. } => {}

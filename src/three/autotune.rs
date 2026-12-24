@@ -409,30 +409,6 @@ impl SceneSettings {
     }
 }
 
-impl SceneSettings {
-    /// The engine side of [`Ctx::quality_autotune_status`](crate::ctx::Ctx::quality_autotune_status).
-    #[must_use]
-    pub(crate) fn quality_autotune_status(&self, gfx: &crate::gfx::Graphics) -> Option<QualityAutotuneStatus> {
-        let (policy, token) = self.autotune.policy?;
-        let mut status = match &gfx.autotune {
-            Some(c) if c.token == token => c.status(),
-            // Turned on (or restored) since the last frame: as it will start.
-            _ => self.new_controller(policy, token).status(),
-        };
-        let a = &self.autotune;
-        status.render_scale_pinned |= a.scale_pinned || self.post.render_scale != status.render_scale;
-        status.shadow_resolution_pinned |=
-            a.shadow_pinned || self.lighting.shadow_resolution != status.shadow_resolution;
-        status.render_scale = self.post.render_scale;
-        status.shadow_resolution = self.lighting.shadow_resolution;
-        status.frozen = a.frozen;
-        if gfx.headless || a.frozen || !gfx.screenshots.is_empty() {
-            status.reason = Reason::Frozen;
-        }
-        Some(status)
-    }
-}
-
 /// # Automatic quality
 impl crate::ctx::Ctx {
     /// Automatic quality's policy, its current choices and its last
@@ -453,7 +429,24 @@ impl crate::ctx::Ctx {
     /// ```
     #[must_use]
     pub fn quality_autotune_status(&self) -> Option<QualityAutotuneStatus> {
-        self.scene3d.quality_autotune_status(&self.gfx)
+        let (settings, gfx) = (&self.scene3d, &self.gfx);
+        let (policy, token) = settings.autotune.policy?;
+        let mut status = match &gfx.autotune {
+            Some(c) if c.token == token => c.status(),
+            // Turned on (or restored) since the last frame: as it will start.
+            _ => settings.new_controller(policy, token).status(),
+        };
+        let a = &settings.autotune;
+        status.render_scale_pinned |= a.scale_pinned || settings.post.render_scale != status.render_scale;
+        status.shadow_resolution_pinned |=
+            a.shadow_pinned || settings.lighting.shadow_resolution != status.shadow_resolution;
+        status.render_scale = settings.post.render_scale;
+        status.shadow_resolution = settings.lighting.shadow_resolution;
+        status.frozen = a.frozen;
+        if gfx.headless || a.frozen || !gfx.screenshots.is_empty() {
+            status.reason = Reason::Frozen;
+        }
+        Some(status)
     }
 
     /// Runs automatic quality for this frame: follows the policy in

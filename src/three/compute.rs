@@ -111,7 +111,7 @@ impl ComputePass {
     pub fn for_buffer(compute: Compute, buffer: GpuBuffer) -> Self {
         Self {
             compute,
-            target: <RenderTarget as crate::handle::Handle>::NONE,
+            target: RenderTarget::from_texture(crate::texture::Texture::new(u32::MAX, 0, 0)),
             buffer: Some(buffer),
             material: None,
         }
