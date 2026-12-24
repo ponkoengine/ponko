@@ -62,7 +62,7 @@ pub fn set_sharing(sharing: Sharing) {
 }
 
 /// Whether a pass shares its work out: `by_threshold`, the pass's own
-/// decision, unless a benchmark forced it ([`set_sharing`]).
+/// decision, unless a benchmark forced it (`set_sharing`).
 #[inline]
 pub fn share(by_threshold: impl FnOnce() -> bool) -> bool {
     #[cfg(feature = "bench-internals")]
