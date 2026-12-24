@@ -7,7 +7,7 @@ use eframe::egui::{
     self, CornerRadius, DragAndDrop, Id, LayerId, Order, Rect, RichText, Stroke, StrokeKind, Ui, Vec2, WidgetText,
 };
 use egui_dock::tab_viewer::OnCloseResponse;
-use egui_dock::{DockState, Node, NodeIndex, Split, SurfaceIndex, TabViewer};
+use egui_dock::{DockState, Node, NodeIndex, NodePath, Split, SurfaceIndex, TabViewer};
 use serde::{Deserialize, Serialize};
 
 use crate::editor::{Editor, Leaving, Request};
@@ -493,12 +493,20 @@ pub fn tidy(editor: &Editor, dock: &mut DockState<Tab>, open: &mut Open) {
 /// Takes away the tabs that are `gone`, and the small windows that had only
 /// such: one without tabs can't be drawn.
 fn take_out(dock: &mut DockState<Tab>, gone: impl Fn(&Tab) -> bool) {
+    let windows_before = dock.iter_surfaces().count();
     dock.retain_tabs(|tab| !gone(tab));
     let windows = dock.iter_surfaces().enumerate().skip(1);
     let empty = windows.filter(|(_, window)| window.node_tree().is_some_and(|tree| tree.num_tabs() == 0));
     let empty: Vec<usize> = empty.map(|(at, _)| at).collect();
     for at in empty.into_iter().rev() {
         dock.remove_surface(SurfaceIndex(at));
+    }
+    // The dock names the window with the keys by its number, also when that
+    // one is gone; drawing it panics then.
+    if dock.iter_surfaces().count() < windows_before {
+        let node = dock.main_surface().focused_leaf().unwrap_or(NodeIndex::root());
+        let surface = SurfaceIndex::main();
+        dock.set_focused_node_and_surface(NodePath { surface, node });
     }
 }
 
@@ -517,5 +525,18 @@ mod tests {
         assert_eq!(left, [&Tab::Welcome, &file("b.png")]);
         let windows = dock.iter_surfaces().filter(|window| !window.is_empty()).count();
         assert_eq!(windows, 2, "the page in the middle and one window");
+    }
+
+    #[test]
+    fn no_window_that_is_gone_has_the_keys() {
+        let mut dock = DockState::new(vec![Tab::Welcome]);
+        let file = Tab::Asset("a.png".into());
+        let window = dock.add_window(vec![file.clone()]);
+        dock.set_focused_node_and_surface(NodePath {
+            surface: window,
+            node: NodeIndex::root(),
+        });
+        take_out(&mut dock, |tab| *tab == file);
+        assert_eq!(dock.focused_leaf(), Some(NodePath::MAIN_ROOT));
     }
 }
