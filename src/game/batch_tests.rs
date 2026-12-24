@@ -39,6 +39,10 @@ fn bare() -> Game {
         .remove(Systems::UPDATE_SKELETONS2D)
         .remove(Systems::UPDATE_CAMERA_RIGS)
         .remove(Systems::UPDATE_AUDIO3D)
+        .remove(Systems::EXPIRE_LIFETIMES)
+        .remove(Systems::PLAY_TWEENS)
+        .remove(Systems::PLAY_SEQUENCES)
+        .remove(Systems::PLAY_REAL_TIME_TWEENS)
 }
 
 fn bump_a(sys: &mut SystemView) {
