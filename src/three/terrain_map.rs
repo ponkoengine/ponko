@@ -791,7 +791,10 @@ impl TerrainMap {
             h.iter().copied().fold(f64::MAX, f64::min),
             h.iter().copied().fold(f64::MIN, f64::max),
         );
-        if y0.min(y1) > high + 1e-6 || y0.max(y1) < low - 1e-6 {
+        // Rays come in f32: one that ends on the ground, or meets it on the
+        // map's edge, may be off by that much.
+        let near = 1e-6 * (1.0 + o.y.abs());
+        if y0.min(y1) > high + near || y0.max(y1) < low - near {
             return None;
         }
         // Above the plane of a triangle, along the ray: a line in `t`.
@@ -811,7 +814,7 @@ impl TerrainMap {
                 continue;
             }
             let t = -above / slope;
-            let slack = 1e-9 * (1.0 + t.abs());
+            let slack = 1e-6 * (1.0 + t.abs());
             let over = u0 + du * t + v0 + dv * t;
             let here = if upper { over >= 1.0 - 1e-7 } else { over <= 1.0 + 1e-7 };
             if here && t >= enter - slack && t <= leave + slack && found.is_none_or(|f| t < f) {
@@ -1622,7 +1625,8 @@ mod tests {
     #[test]
     fn slopes_run_on_into_the_neighbour() {
         let mut map = TerrainMap::flat(5, 4.0, 0.0..=10.0, 1.0);
-        assert_eq!(map.reach(-1, 2), 1.0);
+        // Heights are kept in 16 bits: 10 m in steps of 0.15 mm.
+        assert!((map.reach(-1, 2) - 1.0).abs() < 1e-3);
         map.set_beside(Side::West, vec![3.0; 5]);
         assert!((map.reach(-1, 2) - 3.0).abs() < 1e-3);
         assert!((map.slope(0.0, 2.0) - 45.0).abs() < 0.1, "from 3 down to 1 over 2");

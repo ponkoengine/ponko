@@ -2320,17 +2320,15 @@ mod tests {
 
     #[test]
     fn skirts_reach_below_the_gap_to_a_coarser_neighbour() {
-        // A spike in the middle of an edge: a neighbour with every 2nd
-        // height runs straight past it, 4 below.
+        // A spike in the middle of an edge. A neighbour with every 4th height
+        // runs straight past it, 4 below; one with every 2nd has it too, and
+        // its slopes lie 2 above the heights beside it.
         let r = region(0, 2.0, 4 + 3);
         let fine = filled(&r, |x, z| if x == 4.0 && z == 0.0 { 4.0 } else { 0.0 });
         let built = build_from(&fine, r.count, &shape(true));
         let gaps: Vec<f32> = (0..16).map(|k| gap_at(&built.heights, 5, k, 2.0)).collect();
-        assert_eq!(gaps[2], 4.0);
-        assert!(
-            gaps.iter().enumerate().all(|(k, gap)| k == 2 || *gap == 0.0),
-            "{gaps:?}"
-        );
+        assert_eq!(gaps[..5], [0.0, 2.0, 4.0, 2.0, 0.0]);
+        assert!(gaps[5..].iter().all(|gap| *gap == 0.0), "{gaps:?}");
         let walls = &built.mesh.positions[25..];
         assert!(walls[2].y < 0.0, "the skirt hangs below the gap ({})", walls[2].y);
         assert!(walls.iter().all(|p| p.y >= -4.0), "and no deeper than it has to");
