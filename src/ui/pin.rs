@@ -24,6 +24,7 @@ const FADE: f32 = 0.2;
 const FULL_SIZE_UP_TO: f32 = 8.0;
 const SMALLEST: f32 = 0.4;
 /// How many rays look for walls in a frame; the pins take turns.
+#[cfg(feature = "physics3d")]
 const RAYS: usize = 10;
 /// How opaque a tag behind a wall is with [`BehindWalls::Fade`].
 const BEHIND: f32 = 0.35;
@@ -204,6 +205,7 @@ pub(super) struct Pins {
     children: Vec<UiId>,
     order: Vec<UiId>,
     /// Whose turn it is to look for walls.
+    #[cfg(feature = "physics3d")]
     turn: usize,
 }
 
