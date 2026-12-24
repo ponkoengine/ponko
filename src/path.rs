@@ -28,7 +28,8 @@ pub enum PathCurve {
     #[default]
     Smooth,
     /// As the handles of the points say (a Bézier curve): it leaves a point
-    /// towards the second one and comes to it from the first.
+    /// towards the second one and comes to it from the first. Without
+    /// handles, a point is a corner.
     Handles,
 }
 
@@ -71,6 +72,8 @@ struct Line {
     directions: Vec<Vec3>,
     /// How far along each is.
     distances: Vec<f32>,
+    /// Which of them each point of the path is.
+    own: Vec<usize>,
 }
 
 /// A line or a curve through points, in 2D or 3D: a patrol, a lane, a
@@ -101,7 +104,8 @@ pub struct Path {
     /// How it goes from one to the next.
     curve: PathCurve,
     /// For [`PathCurve::Handles`], two for each point, relative to it:
-    /// towards the point before, and towards the next.
+    /// towards the point before, and towards the next. A point past the end
+    /// of this list has some that make it smooth.
     handles: Vec<[Vec3; 2]>,
     /// Whether it goes on from the last point to the first.
     closed: bool,
@@ -174,6 +178,28 @@ impl Path {
         self.line = OnceLock::new();
     }
 
+    /// The handles of point `i`, relative to it: towards the point before and
+    /// towards the next. Those of a path that was made without are what
+    /// would make it smooth.
+    #[must_use]
+    pub fn handles(&self, i: usize) -> [Vec3; 2] {
+        if let Some(&handles) = self.handles.get(i) {
+            return handles;
+        }
+        let Some(&here) = self.points.get(i) else {
+            return [Vec3::ZERO; 2];
+        };
+        let n = self.points.len();
+        let next = |by: usize| {
+            let open = if by == 1 { i + 1 < n } else { i > 0 };
+            (self.closed || open).then(|| self.points[(i + by) % n])
+        };
+        let (before, after) = (next(n - 1), next(1));
+        let along = (after.unwrap_or(here) - before.unwrap_or(here)).normalize_or_zero();
+        let far = |to: Option<Vec3>| to.map_or(0.0, |to| to.distance(here) / 3.0);
+        [-along * far(before), along * far(after)]
+    }
+
     /// How it goes from one point to the next.
     #[must_use]
     pub fn curve(&self) -> PathCurve {
@@ -184,6 +210,21 @@ impl Path {
     #[must_use]
     pub fn length(&self) -> f32 {
         self.walked().distances.last().copied().unwrap_or(0.0)
+    }
+
+    /// How far along it its point number `i` is: a station of a train line,
+    /// a camera's stop. `None` if there is no such point.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let line = Path::straight([vec2(0.0, 0.0), vec2(30.0, 0.0), vec2(30.0, 80.0)]);
+    /// assert_eq!(line.distance_of(1), Some(30.0));
+    /// assert_eq!(line.distance_of(3), None);
+    /// ```
+    #[must_use]
+    pub fn distance_of(&self, i: usize) -> Option<f32> {
+        let line = self.walked();
+        line.distances.get(*line.own.get(i)?).copied()
     }
 
     /// The place `distance` along it. Before its start and past its end a
@@ -289,49 +330,56 @@ impl Path {
 
     fn walk(&self) -> Line {
         let mut own: Vec<(Vec3, [Vec3; 2])> = Vec::with_capacity(self.points.len() + 1);
-        for (i, &point) in self.points.iter().enumerate().filter(|(_, p)| p.is_finite()) {
-            let handles = self.handles.get(i).copied().unwrap_or_default();
-            // Twice the same point has no direction, unless a handle has it.
-            if own.last().is_none_or(|last| last.0 != point) {
+        // Which of these each point is: twice the same place has no
+        // direction, and one that is nowhere is passed by.
+        let mut which = Vec::with_capacity(self.points.len());
+        for (i, &point) in self.points.iter().enumerate() {
+            let handles = self.handles(i);
+            let new = own.last().is_none_or(|last: &(Vec3, _)| last.0 != point);
+            if point.is_finite() && new {
                 own.push((point, handles));
             }
+            which.push(own.len().saturating_sub(1));
         }
         if self.closed && own.len() > 2 && own[0].0 == own[own.len() - 1].0 {
             own.pop();
         }
-        let mut points: Vec<Vec3> = match self.curve {
-            PathCurve::Smooth if own.len() > 2 => {
-                let through: Vec<Vec3> = own.iter().map(|(point, _)| *point).collect();
-                smooth_line(&through, self.closed, PIECES)
-            }
-            PathCurve::Handles if own.len() > 1 => {
-                let mut out = Vec::new();
-                let spans = if self.closed { own.len() } else { own.len() - 1 };
-                for i in 0..spans {
-                    let ((a, [_, after]), (b, [before, _])) = (own[i], own[(i + 1) % own.len()]);
-                    let (h, k) = (a + after, b + before);
-                    let pieces = if after == Vec3::ZERO && before == Vec3::ZERO {
-                        1
-                    } else {
-                        PIECES
-                    };
-                    for n in 0..pieces {
-                        let t = n as f32 / pieces as f32;
-                        let u = 1.0 - t;
-                        out.push(a * (u * u * u) + h * (3.0 * u * u * t) + k * (3.0 * u * t * t) + b * (t * t * t));
-                    }
-                }
-                out.push(own[spans % own.len()].0);
-                out
-            }
-            _ => {
-                let back = self.closed && own.len() > 1;
-                let mut out: Vec<Vec3> = own.iter().map(|(point, _)| *point).collect();
-                out.extend(back.then(|| own[0].0));
-                out
-            }
+        let spans = if own.len() < 2 {
+            0
+        } else {
+            own.len() - usize::from(!self.closed)
         };
-        points.dedup();
+        let mut points: Vec<Vec3> = Vec::new();
+        let mut starts = Vec::with_capacity(own.len() + 1);
+        let smooth = if self.curve == PathCurve::Smooth && own.len() > 2 {
+            let through: Vec<Vec3> = own.iter().map(|(point, _)| *point).collect();
+            smooth_line(&through, self.closed, PIECES)
+        } else {
+            Vec::new()
+        };
+        for i in 0..spans {
+            let ((a, [_, after]), (b, [before, _])) = (own[i], own[(i + 1) % own.len()]);
+            starts.push(points.len());
+            points.push(a);
+            let straight = after == Vec3::ZERO && before == Vec3::ZERO;
+            for n in 1..PIECES as usize {
+                let next = match self.curve {
+                    PathCurve::Smooth if !smooth.is_empty() => smooth[i * PIECES as usize + n],
+                    PathCurve::Handles if !straight => bezier([a, a + after, b + before, b], n as f32 / PIECES as f32),
+                    _ => break,
+                };
+                if points.last() != Some(&next) {
+                    points.push(next);
+                }
+            }
+        }
+        starts.push(points.len());
+        points.extend(
+            own.get(if self.closed { 0 } else { own.len().saturating_sub(1) })
+                .map(|(p, _)| *p),
+        );
+        // Around and around, the last point is the first again.
+        let own = which.iter().map(|&i| starts[i.min(starts.len() - 1)]).collect();
         let mut distances = vec![0.0; points.len()];
         for i in 1..points.len() {
             distances[i] = distances[i - 1] + points[i].distance(points[i - 1]);
@@ -352,8 +400,15 @@ impl Path {
             points,
             directions,
             distances,
+            own,
         }
     }
+}
+
+/// The place `t` of the way along a Bézier curve.
+fn bezier([a, b, c, d]: [Vec3; 4], t: f32) -> Vec3 {
+    let u = 1.0 - t;
+    a * (u * u * u) + b * (3.0 * u * u * t) + c * (3.0 * u * t * t) + d * (t * t * t)
 }
 
 /// A centripetal Catmull-Rom spline through `points` (more than two),

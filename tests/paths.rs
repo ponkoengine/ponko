@@ -107,6 +107,18 @@ fn asking_a_path_by_distance_and_for_the_nearest_place() {
     .closed();
     assert!((circle.length() - TAU * 100.0).abs() < 1.0, "{}", circle.length());
 
+    // Its own points are on it, however it bends between them.
+    for path in [
+        ring,
+        circle,
+        Path::smooth([vec2(0.0, 0.0), vec2(50.0, 80.0), vec2(90.0, 0.0)]),
+    ] {
+        for (i, point) in path.points().iter().enumerate() {
+            let there = path.at(path.distance_of(i).unwrap()).position;
+            assert!(there.distance(*point) < 1e-3, "{i}: {there} {point}");
+        }
+    }
+
     // Nothing to go along is no reason to fail.
     let none = Path::straight(Vec::<Vec2>::new());
     assert_eq!((none.length(), none.at(5.0).position), (0.0, Vec3::ZERO));

@@ -91,7 +91,8 @@ the time, so nobody has to send it.
 let spot = path.at(120.0); // 120 units along: position, direction, distance
 let near = path.nearest(player); // the place on the path nearest to the player
 let part = near.distance / path.length(); // how much of the race is behind them
-# assert!(spot.distance == 120.0 && part > 0.0);
+let corner = path.distance_of(1); // how far along the second point is
+# assert!(spot.distance == 120.0 && part > 0.0 && corner.is_some());
 ```
 
 These are in the path's own space. For a path whose entity isn't at the origin,
