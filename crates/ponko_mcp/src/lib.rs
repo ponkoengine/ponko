@@ -1062,7 +1062,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "drag_gizmo",
-            description: "Drag a handle of the editor's 3D gizmo from one window point to another, exactly as the mouse does in the inspector, as one undo step: an axis (x, y, z), a plane (xy, xz, yz) or the center (move in the view plane, or scale evenly). Use it to check what a person dragging would get.",
+            description: "Drag a handle of a 3D move, turn or scale gizmo from one window point to another, as a mouse would, as one undo step: an axis (x, y, z), a plane (xy, xz, yz) or the center (move in the view plane, or scale evenly). Use it to check what a person dragging would get.",
             writes: true,
             params: || {
                 json!({

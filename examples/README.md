@@ -164,7 +164,7 @@ build and drive; each file's first comment says how to build it.
 | [web_spectrum](web_spectrum.rs) | The sea's wave spectrum in the browser, as a benchmark | `3d` |
 | [web_threads](web_threads.rs) / [web_threads_warning](web_threads_warning.rs) | Web builds with threads, and their warning self-test | – |
 | [web_video](web_video.rs) | Video in the browser | `video` |
-| [web_editor_save](web_editor_save.rs) / [web_editor_unloaded](web_editor_unloaded.rs) | Saving from the editor in a browser, and its panel of scenes that didn't load | `editor` / `editor`, `3d` |
+
 
 ## C and C++
 

@@ -39,7 +39,7 @@ pub(super) fn is_3d(ctx: &Ctx) -> bool {
 /// The entity under window point `at`: the top sprite there (by `z`), else
 /// the entity with a `Transform2D` closest to it, within [`PICK_RADIUS`]
 /// pixels. Sprites are hit by their unrotated rectangle.
-fn pick2d(ctx: &mut Ctx, at: Vec2) -> Option<Entity> {
+pub(super) fn pick2d(ctx: &mut Ctx, at: Vec2) -> Option<Entity> {
     let camera = *crate::d2::View::camera_at(&ctx.camera, &ctx.views2d, at);
     let world_at = camera.screen_to_world(at);
     let mut top: Option<(f32, Entity)> = None;

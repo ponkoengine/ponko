@@ -1312,48 +1312,10 @@ pub(crate) fn write(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Files in folder `dir` of `assets/` ending in `.{extension}`, as asset
-/// names (`"prefabs/palm.json"`), sorted, from every assets folder found.
-#[cfg(all(not(target_arch = "wasm32"), feature = "inspector"))]
-pub(crate) fn list(dir: &str, extension: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    for root in asset_roots() {
-        let Ok(entries) = std::fs::read_dir(root.join(dir)) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_file()
-                && path.extension().is_some_and(|e| e == extension)
-                && let Some(file) = path.file_name().and_then(|f| f.to_str())
-            {
-                names.push(format!("{dir}/{file}"));
-            }
-        }
-    }
-    names.sort();
-    names.dedup();
-    names
-}
-
-/// Web builds list their file manifest (see [`web_manifest`]).
-#[cfg(all(target_arch = "wasm32", feature = "inspector"))]
-pub(crate) fn list(dir: &str, extension: &str) -> Vec<String> {
-    let prefix = format!("{dir}/");
-    let suffix = format!(".{extension}");
-    let mut names: Vec<String> = web_manifest()
-        .into_iter()
-        .filter(|n| n.starts_with(&prefix) && !n[prefix.len()..].contains('/') && n.ends_with(&suffix))
-        .collect();
-    names.sort();
-    names
-}
-
 /// The web build's file manifest: the files fetched from the names in
 /// `assets/index.json` (with the files the editor saved in the browser),
 /// and the files in the page's asset pack. Sorted, each once.
 #[cfg(target_arch = "wasm32")]
-#[cfg_attr(not(feature = "inspector"), allow(dead_code))]
 pub(crate) fn web_manifest() -> Vec<String> {
     let mut names: Vec<String> = web_files::with(|files| files.keys().cloned().collect());
     for pack in pack::default_packs() {
@@ -1367,7 +1329,6 @@ pub(crate) fn web_manifest() -> Vec<String> {
 /// The bytes of `name` in the web build's file manifest (a fetched or
 /// saved file, else the page's asset pack).
 #[cfg(target_arch = "wasm32")]
-#[cfg_attr(not(feature = "inspector"), allow(dead_code))]
 pub(crate) fn read_web_asset(name: &str) -> Option<Vec<u8>> {
     if let Some(bytes) = web_files::with(|files| files.get(name).map(|b| b.to_vec())) {
         return Some(bytes);
@@ -1376,7 +1337,7 @@ pub(crate) fn read_web_asset(name: &str) -> Option<Vec<u8>> {
     pack.read(name).ok()
 }
 
-/// Web builds without the editor can't write files.
+/// Web builds can't write files.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn write(name: &str, _: &[u8]) -> Result<PathBuf, String> {
     Err(format!("can't save \"{name}\": web builds have no files"))
@@ -1384,19 +1345,17 @@ pub(crate) fn write(name: &str, _: &[u8]) -> Result<PathBuf, String> {
 
 /// [`write`] for the public save calls: a failure is
 /// [`ErrorKind::Io`](crate::error::ErrorKind::Io) naming `name`, or
-/// [`Unsupported`](crate::error::ErrorKind::Unsupported) in web builds without
-/// the editor, which have no files.
+/// [`Unsupported`](crate::error::ErrorKind::Unsupported) in web builds, which
+/// have no files.
 pub(crate) fn write_asset(name: &str, bytes: &[u8]) -> Result<(), crate::error::Error> {
-    let kind = if cfg!(all(target_arch = "wasm32", not(feature = "editor"))) {
+    let kind = if cfg!(target_arch = "wasm32") {
         crate::error::ErrorKind::Unsupported
     } else {
         crate::error::ErrorKind::Io
     };
     write(name, bytes)
         .map(|_| ())
-        .map_err(|e| crate::error::Error::new(kind, e).with_path(name))?;
-    // The first save of a web build asks to keep the browser's storage.
-    Ok(())
+        .map_err(|e| crate::error::Error::new(kind, e).with_path(name))
 }
 
 /// Reads an asset file found by [`resolve`] as UTF-8 text.
@@ -1489,10 +1448,7 @@ pub(crate) fn insert_web_file(name: String, bytes: Vec<u8>) {
 }
 
 #[cfg(target_arch = "wasm32")]
-#[cfg_attr(
-    not(feature = "editor"),
-    allow(dead_code, reason = "some features ask for paths in a browser")
-)]
+#[allow(dead_code, reason = "some features ask for paths in a browser")]
 pub(crate) fn resolve(name: &str) -> Result<PathBuf, String> {
     find_file(name).map_err(|wrong| missing_message(name, wrong.as_deref(), &[]))
 }
@@ -2540,67 +2496,6 @@ impl Assets {
             self.watcher.watch(path, file, Asset::Data(self.data_loaders.len() - 1));
         }
         Ok(())
-    }
-
-    /// The files the editor saved in this browser for this page, by asset
-    /// name, sorted: in web builds with the `editor` feature, where
-    /// [`save_scene`](crate::ctx::Ctx::save_scene) and [`save_prefab`](crate::ctx::Ctx::save_prefab)
-    /// keep files in the page's `localStorage`. Empty in other builds.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     // Desktop builds save to `assets/`, not to a browser.
-    ///     assert!(ctx.assets.browser_saves().is_empty());
-    /// });
-    /// ```
-    pub fn browser_saves(&self) -> Vec<String> {
-        Vec::new()
-    }
-
-    /// Whether the browser keeps the editor's saves (see
-    /// [`browser_saves`](Self::browser_saves)) when it runs low on space:
-    /// in web builds with the `editor` feature the page looks before setup
-    /// whether its storage is persistent, and the first save on the page
-    /// asks the browser for that. `Some(true)` when it is (granted now or
-    /// on an earlier visit), `Some(false)` when it isn't (not asked yet, as
-    /// nothing was saved on this page, or refused: the saves may be
-    /// cleared, and the editor says so), `None` until the browser answers,
-    /// and always in other builds.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     assert_eq!(ctx.assets.browser_saves_persistent(), None); // no browser
-    /// });
-    /// ```
-    #[must_use]
-    pub fn browser_saves_persistent(&self) -> Option<bool> {
-        None
-    }
-
-    /// Drops the copy of `path` saved in this browser (see
-    /// [`browser_saves`](Self::browser_saves)): from now on, and after the
-    /// page is loaded again, `path` is the build's own file, or no file if
-    /// the build has none. Returns whether a copy was saved; always `false`
-    /// outside web builds with the `editor` feature.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     assert_eq!(ctx.assets.revert_browser_save("levels/one.json"), Ok(false));
-    /// });
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::Io`](crate::error::ErrorKind::Io) if the browser's
-    /// storage can't be reached or refuses the removal.
-    pub fn revert_browser_save(&self, path: &str) -> Result<bool, crate::error::Error> {
-        {
-            let _ = path;
-            Ok(false)
-        }
     }
 
     /// Names of the files (as you loaded them) that changed and were

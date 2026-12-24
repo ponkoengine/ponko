@@ -282,64 +282,6 @@ impl Drag {
 /// The gizmo's size on screen, in pixels from its center to an axis tip
 /// (and the ring's radius).
 pub(crate) const GIZMO_PIXELS: f32 = 70.0;
-/// How close (pixels) the mouse must be to a handle to grab it.
-#[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-pub(crate) const GRAB_PIXELS: f32 = 8.0;
-
-/// Where the 2D gizmo's parts are on screen.
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-pub(crate) struct Layout {
-    pub center: Vec2,
-    /// Each axis' tip.
-    pub tips: [Vec2; 2],
-    /// The ring's radius (rotating).
-    pub radius: f32,
-}
-
-/// Lays the gizmo out around window point `center` with `axes`.
-#[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-pub(crate) fn layout(center: Vec2, axes: [Vec2; 2]) -> Layout {
-    Layout {
-        center,
-        tips: [center + axes[0] * GIZMO_PIXELS, center + axes[1] * GIZMO_PIXELS],
-        radius: GIZMO_PIXELS,
-    }
-}
-
-/// The handle under window point `mouse`, if any: rotating, the ring;
-/// else the center first, then the nearest axis.
-#[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-pub(crate) fn hit(layout: &Layout, mode: Mode, mouse: Vec2) -> Option<Handle> {
-    if mode == Mode::Rotate {
-        let off = (mouse.distance(layout.center) - layout.radius).abs();
-        return (off <= GRAB_PIXELS).then_some(Handle::Ring);
-    }
-    if mouse.distance(layout.center) <= GRAB_PIXELS {
-        return Some(Handle::Center);
-    }
-    let mut best: Option<(f32, usize)> = None;
-    for (i, &tip) in layout.tips.iter().enumerate() {
-        let d = to_segment(mouse, layout.center, tip);
-        if d <= GRAB_PIXELS && best.is_none_or(|(b, _)| d < b) {
-            best = Some((d, i));
-        }
-    }
-    best.map(|(_, i)| Handle::Axis(i))
-}
-
-/// Distance from `p` to the segment `a`–`b`.
-#[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-fn to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
-    let ab = b - a;
-    let t = if ab.length_squared() < 1e-6 {
-        0.0
-    } else {
-        ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
-    };
-    p.distance(a + ab * t)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -483,17 +425,6 @@ mod tests {
         let d = 70.0 * std::f32::consts::FRAC_1_SQRT_2;
         let moved = drag.update(vec2(d, d), Snap::pixels());
         assert!(close(moved[0].1.scale, vec2(2.0, 2.0)), "{:?}", moved[0].1.scale);
-    }
-
-    #[test]
-    fn hits_find_the_center_then_the_nearest_axis_and_the_ring_when_turning() {
-        let l = layout(vec2(100.0, 100.0), axes(Space::World, 0.0));
-        assert_eq!(hit(&l, Mode::Translate, vec2(102.0, 101.0)), Some(Handle::Center));
-        assert_eq!(hit(&l, Mode::Translate, vec2(150.0, 103.0)), Some(Handle::Axis(0)));
-        assert_eq!(hit(&l, Mode::Scale, vec2(98.0, 160.0)), Some(Handle::Axis(1)));
-        assert_eq!(hit(&l, Mode::Translate, vec2(150.0, 150.0)), None);
-        assert_eq!(hit(&l, Mode::Rotate, vec2(100.0, 100.0)), None);
-        assert_eq!(hit(&l, Mode::Rotate, vec2(100.0, 33.0)), Some(Handle::Ring));
     }
 
     #[test]

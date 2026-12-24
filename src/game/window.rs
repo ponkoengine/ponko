@@ -665,8 +665,6 @@ impl App {
         self.ctx
             .window
             .feed_platform_safe_insets(crate::window::web_safe_insets(&window));
-        // Edit mode (`ponko editor`): the inspector's panels are the window.
-        crate::game::warn_without_editor();
         #[cfg(feature = "inspector")]
         {
             let (on, open) = crate::inspector::enabled(self.config.inspector);

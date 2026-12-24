@@ -20,8 +20,6 @@ use glam::Vec2;
 mod document;
 
 pub(crate) use document::Kind as DocKind;
-#[cfg(feature = "inspector")]
-pub(crate) use document::Unloaded;
 
 /// Undo steps kept; older ones are dropped.
 const MAX_UNDO: usize = 200;
@@ -355,23 +353,6 @@ impl Editor {
         write_resource(ctx, name, value, &now)?;
         self.state = self.new_state();
         Ok(())
-    }
-
-    /// Names `e` (its [`EntityName`](crate::hierarchy::EntityName), shown in the
-    /// hierarchy and saved with the scene), with undo. An empty name takes
-    /// the name away.
-    pub fn rename(&mut self, ctx: &mut Ctx, e: Entity, name: &str) -> Result<(), crate::error::Error> {
-        let name = name.trim();
-        if name.is_empty() {
-            if ctx.world.get::<crate::hierarchy::EntityName>(e).is_some() {
-                return self.remove(ctx, e, "EntityName");
-            }
-            return Ok(());
-        }
-        if ctx.world.get::<crate::hierarchy::EntityName>(e).map(|n| n.0.as_str()) == Some(name) {
-            return Ok(());
-        }
-        self.set(ctx, e, "EntityName", json!(name))
     }
 
     /// Adds component `name` to `e` with its default fields (types whose
@@ -880,8 +861,7 @@ fn browse_folders() -> AssetList {
 /// in the browser. `read` gives a file's bytes, for the `"format"` of a
 /// JSON file. Names that are folders' own (hidden files, `index.json`
 /// itself) are left out.
-// Natively only the web editor's tests use it.
-#[cfg_attr(not(any(all(test, feature = "editor"), target_arch = "wasm32")), allow(dead_code))]
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn browse_names<'a>(
     names: impl IntoIterator<Item = &'a str>,
     read: impl Fn(&str) -> Option<Vec<u8>>,
