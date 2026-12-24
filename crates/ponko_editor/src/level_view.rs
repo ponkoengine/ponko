@@ -225,6 +225,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         inset: inset.map(|(_, inset)| inset),
         background: color(back.view_2d),
         night,
+        lamp: false,
         options,
         line: color(back.grid),
         axes: back.axes.map(color),
@@ -266,6 +267,10 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         },
         sees: &|min, max| camera.sees(min, max, size),
     };
+    // Building with blocks has its own way to see inside.
+    let inside = options.inside && camera.kind == Kind::Solid && !builds;
+    let moves = ui.input(|i| i.pointer.primary_down());
+    stage.see_inside(inside.then(|| camera.eye()), parts.selection.ids(), moves);
     let away = play.work(stage, &around_it);
     let picture = stage.draw(&camera, pixels, scale, &look, lines);
     away.back(stage);
