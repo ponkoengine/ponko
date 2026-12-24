@@ -13,6 +13,7 @@ use serde::de::IgnoredAny;
 use serde_json::Value;
 
 use crate::literals::{Lang, literals};
+use crate::pieces;
 use crate::project::{Asset, AssetKind, kind_of};
 
 /// The settings of `ponko cook`, in the assets folder.
@@ -43,6 +44,8 @@ pub struct Facts {
     pub solid: bool,
     /// Of a level or a prefab.
     pub entities: usize,
+    /// It has the texts of a language.
+    pub language: bool,
     /// Why it can't be used.
     pub broken: Option<String>,
     /// Tells files apart by what is in them; 0 for one that can't be read.
@@ -247,6 +250,11 @@ pub fn build(root: &Path, assets: &[Asset], code: &[Asset], before: &Index) -> I
     index
 }
 
+/// Whether `path` is an `import.json`, which says how files are used.
+pub fn is_settings(path: &str) -> bool {
+    path.rsplit('/').next() == Some(ponko::import::FILE)
+}
+
 /// What a text in a file means.
 #[derive(Debug, PartialEq)]
 pub enum Named {
@@ -324,6 +332,8 @@ pub fn to_address(name: &str) -> String {
 /// What `text` means in file `from` (its path in the project), given the
 /// names of all assets. `outside`: it names them [`from_itself`].
 pub fn resolve(text: &str, from: &str, outside: bool, names: &HashSet<&str>) -> Named {
+    // An object of a model is in its file.
+    let text = pieces::file(text);
     let in_assets = from.strip_prefix("assets/");
     let direct = in_code(text);
     let ending = from.rsplit('.').next().unwrap_or("");
@@ -521,6 +531,13 @@ fn read(path: &Path, file: &Asset) -> Facts {
     {
         facts.broken = Some(format!("Its JSON is wrong: {error}"));
     }
+    if file.kind == AssetKind::Text && file.name.ends_with(".json") {
+        facts.language = is_language(&text);
+    }
+    // What is said of a file is no use of it.
+    if is_settings(&file.name) {
+        return facts;
+    }
     let mut seen: HashMap<String, usize> = HashMap::new();
     let gltf = is_gltf(&file.name);
     let holds_entities = matches!(file.kind, AssetKind::Level | AssetKind::Prefab);
@@ -546,6 +563,18 @@ fn read(path: &Path, file: &Asset) -> Facts {
     facts
 }
 
+/// Whether a JSON file is a table of texts: it names its language.
+fn is_language(text: &[u8]) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Table {
+        #[serde(rename = "language")]
+        _language: String,
+        #[serde(rename = "strings")]
+        _strings: HashMap<String, IgnoredAny>,
+    }
+    serde_json::from_slice::<Table>(text).is_ok()
+}
+
 /// How a file begins, and a number for its size, its beginning and its end.
 fn both_ends(path: &Path, size: u64) -> std::io::Result<(Vec<u8>, u64)> {
     const PART: u64 = 4096;
@@ -565,6 +594,7 @@ fn both_ends(path: &Path, size: u64) -> std::io::Result<(Vec<u8>, u64)> {
 
 /// Whether a text looks like a file's name: it has an ending.
 pub fn could_name(text: &str) -> bool {
+    let text = pieces::file(text);
     let file = text.rsplit('/').next().unwrap_or(text);
     let Some((stem, ending)) = file.rsplit_once('.') else {
         return false;

@@ -10,18 +10,19 @@ use eframe::egui::{
     Rect, RichText, ScrollArea, Sense, Stroke, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2,
 };
 use ponko::prelude::Color;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::document::Document;
 use crate::editor::{Editor, Request};
 use crate::options::Options;
 use crate::panels::files::bytes;
+use crate::pieces::Contents;
 use crate::project::{AssetKind, Project};
 use crate::stage::{Look, Stage};
 use crate::theme::{self, size, space};
 use crate::turntable::Turntable;
 use crate::view::Camera;
-use crate::{files, icons, index, studio, thumbnails, widgets};
+use crate::{files, icons, studio, thumbnails, widgets};
 
 /// The most of a text that is shown.
 const LONGEST: usize = 200_000;
@@ -54,12 +55,14 @@ enum Read {
     Text(String),
 }
 
-struct Scene {
-    table: Turntable,
+/// A file on a stage, to be looked at from all sides.
+pub struct Scene {
+    pub table: Turntable,
     clips: Vec<String>,
     /// The clip that plays.
-    clip: Option<String>,
-    plays: bool,
+    pub clip: Option<String>,
+    pub plays: bool,
+    again: bool,
 }
 
 struct Sound {
@@ -259,14 +262,15 @@ fn read_text(file: &Path, _: &str) -> Result<Read, String> {
 }
 
 impl Scene {
-    fn new(editor: &Editor, project: &Project, name: &str, kind: AssetKind) -> Result<Self, String> {
+    pub fn new(editor: &Editor, project: &Project, name: &str, kind: AssetKind) -> Result<Self, String> {
         let gpu = editor.gpu.as_ref().ok_or("There is no graphics card to draw it")?;
         let assets = project.assets_folder();
         let mut stage = Stage::new(gpu, Some(&assets))?;
         let mut doc = Document::new();
         let map = studio::put_on(&mut stage, &assets, name, kind, &mut doc)?;
         let clips = if kind == AssetKind::Model {
-            clips(&project.file(name))
+            let contents = Contents::read(&project.file(name)).unwrap_or_default();
+            contents.clips.into_iter().map(|(name, _)| name).collect()
         } else {
             Vec::new()
         };
@@ -282,6 +286,7 @@ impl Scene {
             clips,
             clip: None,
             plays: true,
+            again: false,
         };
         // Standing still says most of a figure.
         let idle = scene.clips.iter().find(|clip| clip.to_lowercase().contains("idle"));
@@ -292,7 +297,7 @@ impl Scene {
     }
 
     /// Plays `clip` of model `name`, or has it stand still.
-    fn play(&mut self, name: &str, clip: Option<String>) {
+    pub fn play(&mut self, name: &str, clip: Option<String>) {
         let doc = &mut self.table.doc;
         let Some(&id) = doc.ids().first() else { return };
         doc.edit("Play", |tx| match &clip {
@@ -303,17 +308,46 @@ impl Scene {
         self.plays = true;
     }
 
+    /// Has the clip that plays go on from `time`.
+    pub fn seek(&mut self, name: &str, time: f32) {
+        let (Some(&id), Some(clip)) = (self.table.doc.ids().first(), self.clip.clone()) else {
+            return;
+        };
+        // The same time once more would be no change.
+        self.again = !self.again;
+        let time = if self.again { time + 1e-5 } else { time };
+        let value = json!({ "file": name, "play": clip, "time": time, "fade": 0.0 });
+        self.table.doc.amend(id, |entity| {
+            entity.components.insert("CharacterAnimator".into(), value);
+        });
+        self.table.stage.go_on(0.0);
+    }
+
+    /// Goes on loading; whether all of it is there.
+    pub fn is_loaded(&mut self) -> bool {
+        let table = &mut self.table;
+        table.stage.sync(&mut table.doc, &std::collections::HashSet::new());
+        let look = look(Color32::BLACK);
+        table.stage.draw(&table.camera, [8, 8], 1.0, &look, Vec::new());
+        table.stage.progress().is_none()
+    }
+
     fn ui(&mut self, ui: &mut Ui, name: &str, back: Color32) -> Result<(), String> {
         if !self.clips.is_empty() {
             self.clips(ui, name);
         }
+        self.view(ui, &look(back))
+    }
+
+    /// Draws it over the rest of `ui`, and lets it be turned.
+    pub fn view(&mut self, ui: &mut Ui, look: &Look) -> Result<(), String> {
         let plays = self.clip.is_some() && self.plays;
         let seconds = if plays {
             ui.input(|i| i.stable_dt).min(0.05)
         } else {
             0.0
         };
-        self.table.ui(ui, back, seconds)
+        self.table.show(ui, look, seconds)
     }
 
     /// The bar with the clips.
@@ -349,18 +383,23 @@ impl Scene {
     }
 }
 
-/// The names of the clips in a glTF file.
-fn clips(file: &Path) -> Vec<String> {
-    let binary = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("glb"));
-    let json = if binary {
-        index::glb_json(file)
-    } else {
-        std::fs::read(file).ok()
-    };
-    let json: Option<Value> = json.and_then(|j| serde_json::from_slice(&j).ok());
-    let list = json.as_ref().and_then(|j| j["animations"].as_array());
-    let names = list.into_iter().flatten().filter_map(|a| a["name"].as_str());
-    names.map(str::to_string).collect()
+/// Only the file, on `back`.
+pub fn look(back: Color32) -> Look {
+    Look {
+        inset: None,
+        background: color(back),
+        options: Options {
+            grid: false,
+            ..Options::default()
+        },
+        line: Color::WHITE,
+        axes: [Color::WHITE; 3],
+    }
+}
+
+pub fn color(color: Color32) -> Color {
+    let [r, g, b, _] = color.to_array().map(|c| f32::from(c) / 255.0);
+    Color::rgb(r, g, b)
 }
 
 impl Sound {
