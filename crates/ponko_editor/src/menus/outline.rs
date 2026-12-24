@@ -74,12 +74,12 @@ fn rows(json: &Value, closed: &std::collections::BTreeSet<Path>) -> Vec<Row> {
     rows
 }
 
-/// What is odd about a node, for a mark beside it.
 /// Whether the game has it away, as the example values say.
 fn is_away(state: &super::State, path: &[usize], node: &Value) -> bool {
     node["shown"].is_string() && state.placed(path).is_some_and(|p| p.rect.width() <= 0.0)
 }
 
+/// What is odd about a node, for a mark beside it.
 fn trouble(json: &Value, state: &super::State, path: &[usize], node: &Value) -> Option<String> {
     if let Some(name) = node["name"].as_str() {
         let same = tree::names(json).iter().filter(|n| *n == name).count();
@@ -174,7 +174,15 @@ fn draw(ui: &mut Ui, list: Id, editor: &mut Editor, name: &str, json: &Value, ro
         return;
     };
     let kind = tree::kind(node);
-    let label = tree::title(node);
+    // What it says, in the language that is shown.
+    let key = node["text_key"].as_str();
+    let said = key.map(|key| editor.texts.said(key).unwrap_or(key.into()));
+    let said = said.or(node["text"].as_str().map(Into::into));
+    let said = said.map(|said| said.lines().next().unwrap_or("").to_string());
+    let label = match &said {
+        Some(said) if key.is_some() && !node["name"].is_string() => said.clone(),
+        _ => tree::title(node),
+    };
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
     let response = ui.interact(rect, list.with(&row.path), Sense::click_and_drag());
     let on = state(editor, name).is_picked(&row.path);
@@ -281,10 +289,7 @@ fn draw(ui: &mut Ui, list: Id, editor: &mut Editor, name: &str, json: &Value, ro
     painter.galley(shown.min, galley, color);
     if named || tree::title(node) != kinds::name(kind) {
         // What it is, or what it says, after its name.
-        let about = match node["text"].as_str().filter(|_| named) {
-            Some(words) => words.lines().next().unwrap_or("").to_string(),
-            None => kinds::name(kind).to_string(),
-        };
+        let about = said.filter(|_| named).unwrap_or_else(|| kinds::name(kind).to_string());
         if about.to_lowercase() != label.to_lowercase() {
             let small = theme::regular(size::SMALL);
             painter.text(

@@ -177,6 +177,7 @@ impl TextsPanel {
             self.only = Only::All;
             self.grid.go(&key, language + 1);
         }
+        self.grid.fit(book);
         self.rows.look(book, &editor.texts.uses, &self.search, &self.only);
         self.tools(ui, editor, book);
         let whole = ui.available_rect_before_wrap();
@@ -292,7 +293,7 @@ impl TextsPanel {
             }
             self.only = only;
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                self.asking.table_button(ui, book);
+                self.asking.table_button(ui, book, editor.opens_programs);
                 let add = if narrow {
                     widgets::icon_button(ui, icons::PLUS, false, "Add a language")
                 } else {
