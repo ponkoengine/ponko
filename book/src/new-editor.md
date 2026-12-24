@@ -96,6 +96,17 @@ The search above the list takes words from names and components, and:
 
 **Command+A** (Ctrl+A) with the pointer over the list selects everything found.
 
+## Going back
+
+**Undo** and **Redo** in the Edit menu say what they will do: *Undo Move Crab*.
+**History** in the View menu opens a panel with every step made in the level,
+the newest at the bottom. A click on one goes there, back or forwards; steps
+that were undone are grey. The step that is in the file has a disk beside it,
+and what a step changed lights up in the view while the pointer is on it.
+
+Changing something else drops the grey steps. **Keep as a Copy**, on a grey
+step or in the menu of any, first makes a level of its own of how it was then.
+
 ## The inspector
 
 The panel on the right shows what the selection is made of. A dot marks what
