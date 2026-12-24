@@ -917,6 +917,8 @@ fn ground_says_what_is_wrong_with_its_layers() {
     assert!(said.as_ref().is_some_and(|why| why.contains("gone.png")), "{said:?}");
     (bump["layers"], bump["weights"]) = (json!([]), json!([]));
     write(&bump);
+    // As the editor does when a file changed.
+    crate::maps::look_at(&assets.join("ground.json"));
     stage.file_changed(&mut doc, "ground.json");
     settle(&mut stage, &mut doc, &none).unwrap();
     assert_eq!(stage.problem(id, "TerrainFile"), None);
