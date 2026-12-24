@@ -288,8 +288,7 @@ entity is. The first save that leaves one out names most of them in the log.
 | `TileMap`, `LevelRoot`, `LevelLayer`, `LevelObject` | They come with a level file: load it again. |
 | `TerrainTile`, and the entities of streamed ground, a water's surface and played effects | The terrain, the water and the effect make them ([derived entities](ecs.md#derived-entities)). |
 | A `SpriteAnimator` whose clips, and a `SpriteMaterial` that code made | They refer to a sheet or a shader by a handle that holds for one run. A sprite material from [a file](materials.md#sprites) is saved. |
-| `Text3D`, `Line3D`, `Trail3D`, `ModelEmissive`, `ModelFade` | Looks that code sets, often every frame: saved, they would count in the lockstep checksum. |
-| `AudioSource3D` | A sound that plays, on this machine. |
+| `Line3D`, `Trail3D`, `ModelEmissive`, `ModelFade` | Looks that code sets, often every frame: saved, they would count in the lockstep checksum. |
 | `Replicated`, `Replica`, `NetPose` | A network session's. |
 
 ### Loading scenes in lockstep

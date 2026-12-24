@@ -132,6 +132,8 @@ pub struct Editor {
     pub files: rearrange::Files,
     /// The files that say how assets are used, as they were read.
     pub asset_settings: asset_settings::Texts,
+    /// The languages of the project.
+    pub texts: crate::texts::Texts,
     /// What is dragged over a level's view.
     pub placer: Placer,
     /// The frame in which the Files panel last had the keys.
@@ -158,6 +160,11 @@ pub struct Editor {
     /// The last entities copied, and text the system just pasted.
     pub copied: Option<String>,
     pub paste_text: Option<String>,
+    /// What was asked for while something was typed: the field, and the
+    /// commands, which run once it has taken over what it shows.
+    pub after_typing: Option<(egui::Id, Vec<&'static str>)>,
+    /// The window was to be closed then.
+    pub closes: bool,
     /// The id of the view tool in use.
     pub tool: &'static str,
     /// Whether that tool is in the middle of something: keys are for it.
@@ -208,6 +215,7 @@ impl Editor {
             import: Import::default(),
             files: rearrange::Files::default(),
             asset_settings: asset_settings::Texts::default(),
+            texts: crate::texts::Texts::default(),
             placer: Placer::default(),
             keys_at: None,
             captures: None,
@@ -221,6 +229,8 @@ impl Editor {
             finding: false,
             copied: None,
             paste_text: None,
+            after_typing: None,
+            closes: false,
             tool: "move",
             tool_busy: false,
             builds_ahead: true,
@@ -604,6 +614,7 @@ impl Editor {
                 self.runner.program.clone_from(&self.workspace.play.program);
                 self.layers.read(&project.root);
                 self.layers.chosen.clone_from(&self.workspace.layer);
+                self.texts = crate::texts::Texts::default();
                 self.project = Some(project);
                 rearrange::opened(self);
             }
@@ -669,6 +680,7 @@ impl Editor {
         asset_settings::settle(self, false);
         if let Some(project) = &self.project {
             self.thumbnails.work(&self.ctx, self.gpu.as_ref(), project);
+            self.texts.look(project);
         }
         self.write_files();
         self.go_on_with_sheets();

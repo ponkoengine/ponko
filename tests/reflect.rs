@@ -343,6 +343,7 @@ fn games_reflect_the_builtin_components_by_default() {
             "HeldLayers",
             "ParticleEmitter3D",
             "TerrainFile",
+            "Text3D",
             "Water",
         ]);
     }

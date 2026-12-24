@@ -546,6 +546,7 @@ impl Ctx {
         #[cfg(feature = "3d")]
         {
             crate::reflect::reflect_audio_source3d(&mut world);
+            crate::reflect::reflect_text3d(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionProbe>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionRefresh>(&mut world);
         }
@@ -583,7 +584,10 @@ impl Ctx {
             #[cfg(feature = "3d")]
             world.resource::<crate::reflect::MeshNames>().clone(),
             #[cfg(feature = "3d")]
-            world.resource::<crate::reflect::MaterialNames>().clone(),
+            (
+                world.resource::<crate::reflect::MaterialNames>().clone(),
+                world.resource::<crate::reflect::FontNames>().clone(),
+            ),
         );
         #[allow(unused_mut, clippy::let_and_return)]
         let mut ctx = Self {
@@ -1597,8 +1601,12 @@ impl Ctx {
                 self.gfx.named_material(&name);
             }
             crate::reflect::asset_names(json, "AudioSource3D", "sound", &mut names);
-            for name in names {
+            for name in names.drain(..) {
                 self.load_named(Named::Sound, &name, missing)?;
+            }
+            crate::reflect::asset_names(json, "Text3D", "font", &mut names);
+            for name in names {
+                self.load_named(Named::Font, &name, missing)?;
             }
         }
         #[cfg(feature = "physics3d")]

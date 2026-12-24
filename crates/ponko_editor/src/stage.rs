@@ -2,7 +2,8 @@
 //! the editor's textures. The stage follows the document, never the other
 //! way round, and applies only what changed.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -13,6 +14,8 @@ use ponko::anim::Skeleton;
 use ponko::assets::{AssetGroup, AssetSource, GroupId, GroupState};
 use ponko::debug::DebugView;
 use ponko::embed::{self, Embedded};
+use ponko::gfx::Graphics;
+use ponko::locale::Strings;
 use ponko::prelude::*;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
@@ -254,9 +257,12 @@ pub struct Stage {
     frames: u32,
     /// Seconds that pass with the next frame drawn; in a level, none.
     passing: f32,
-    /// The font that is shown, and what is written with it.
-    written: Option<(String, Font)>,
+    /// What is written over everything.
     words: Vec<Words>,
+    /// The fonts it is written in, by their files.
+    fonts: HashMap<String, Result<Font, String>>,
+    /// Which texts it was given: their version and the language.
+    pub speaks: Option<(u64, String)>,
     /// The triangles and names of the parts of models, once asked for.
     parts: HashMap<String, Vec<(std::ops::Range<u32>, String)>>,
     /// The sound that plays, and its file.
@@ -312,8 +318,9 @@ impl Stage {
             drawn: None,
             frames: 0,
             passing: 0.0,
-            written: None,
             words: Vec::new(),
+            fonts: HashMap::new(),
+            speaks: None,
             parts: HashMap::new(),
             heard: None,
             around: None,
@@ -855,7 +862,46 @@ impl Stage {
             // The engine only moves it.
             spot.body = Some(Body::new(d3::Transform::at(at.position), shape));
         }
+        if let Some(at) = spot.solid.filter(|_| entity.has("Text3D")) {
+            spot.body = self.plate(id).map(|shape| Body::new(at, Arc::new(shape)));
+        }
         self.spots.insert(id, spot);
+    }
+
+    /// As much room as the letters of `id` take, to be clicked.
+    fn plate(&mut self, id: Id) -> Option<Shape> {
+        let ctx = self.game.ctx();
+        let text = ctx.world.get::<d3::Text>(Entity::from_bits(id))?;
+        let (mut said, mut font, high) = (text.text.clone(), text.font, text.size);
+        if let Some(strings) = ctx.world.get_resource::<Strings>().filter(|s| s.contains(&said)) {
+            said = strings.get(&said).into_owned();
+            font = strings.font().unwrap_or(font);
+        }
+        const SHARP: f32 = 32.0;
+        let size = ctx.gfx.measure_text_ex(&said, font, SHARP) * (high / SHARP);
+        let mut plate = ponko::render::MeshData::cube(1.0);
+        for point in &mut plate.positions {
+            *point *= size.extend(high * 0.05);
+        }
+        Shape::new(&plate)
+    }
+
+    /// The languages that signs are written in, and the file of the font
+    /// they have in the current one.
+    pub fn speak(&mut self, mut strings: Strings, font: Option<&str>) {
+        if let Some(Ok(font)) = font.map(|name| self.font(Some(name))) {
+            let language = strings.language().to_string();
+            strings.set_font(&language, font);
+        }
+        self.game.ctx().world.insert_resource(strings);
+        let signs = self.applied.iter().filter(|(_, entity)| entity.has("Text3D"));
+        let signs: Vec<Id> = signs.map(|(id, _)| *id).collect();
+        for id in signs {
+            if let Some(spot) = self.spots.get(&id).cloned() {
+                self.place(id, spot);
+            }
+        }
+        self.frames = self.frames.max(2);
     }
 
     /// Where `id` is, and what it shows there.
@@ -957,7 +1003,15 @@ impl Stage {
         let before = before.unwrap_or_default();
         let is_place = |name: &String| PLACES.contains(&name.as_str());
         let shows = |name: &String| {
-            ["Sprite", "SpriteSlice", "SpriteAnimator", "Model", "TerrainFile"].contains(&name.as_str())
+            [
+                "Sprite",
+                "SpriteSlice",
+                "SpriteAnimator",
+                "Model",
+                "TerrainFile",
+                "Text3D",
+            ]
+            .contains(&name.as_str())
         };
         let seen = |name: &String| is_place(name) || shows(name);
         let empty = Arc::default();
@@ -1260,20 +1314,23 @@ impl Stage {
             }
             None => {}
         }
-        if let Some((_, font)) = &self.written {
-            let font = *font;
-            for words in &self.words {
-                let params = TextParams::default()
-                    .with_font(font)
-                    .with_size(words.size)
-                    .with_halo(false)
-                    .with_color(words.color);
-                let mut at = words.at;
-                if words.from_right {
-                    at.x -= ctx.gfx.measure_text_ex(&words.text, font, words.size).x;
-                }
-                ctx.gfx.draw_text_ex(&words.text, at, params);
+        for words in &self.words {
+            let font = words.font.as_ref().and_then(|name| self.fonts.get(name)?.clone().ok());
+            let font = font.unwrap_or(Font::DEFAULT);
+            let params = TextParams::default()
+                .with_font(font)
+                .with_size(words.size)
+                .with_halo(false)
+                .with_color(words.color);
+            let text = match words.width {
+                Some(width) => cut(&mut ctx.gfx, &words.text, font, words.size, width),
+                None => words.text.as_str().into(),
+            };
+            let mut at = words.at;
+            if words.from_right {
+                at.x -= ctx.gfx.measure_text_ex(&text, font, words.size).x;
             }
+            ctx.gfx.draw_text_ex(&text, at, params);
         }
         self.game.frame(std::mem::take(&mut self.passing));
         Mood::after(self.game.ctx(), usual);
@@ -1287,19 +1344,37 @@ impl Stage {
         self.texture
     }
 
-    /// Has all pictures from now on show `words` in font `name`.
-    pub fn write(&mut self, name: &str, words: Vec<Words>) -> Result<(), String> {
-        if self.written.as_ref().is_none_or(|(now, _)| now != name) {
-            let font = self.game.ctx().gfx.try_load_font(name).map_err(|e| e.to_string())?;
-            self.written = Some((name.to_string(), font));
-            self.words.clear();
+    /// The font in the file `name`, loaded once.
+    fn font(&mut self, name: Option<&str>) -> Result<Font, String> {
+        let Some(name) = name else { return Ok(Font::DEFAULT) };
+        if let Some(known) = self.fonts.get(name) {
+            return known.clone();
         }
+        let font = self.game.ctx().gfx.try_load_font(name).map_err(|e| e.to_string());
+        self.fonts.insert(name.to_string(), font.clone());
+        font
+    }
+
+    /// Measures texts in the font of the file `name`, or in the engine's own.
+    pub fn measured<T>(&mut self, name: Option<&str>, measure: impl FnOnce(&mut Graphics, Font) -> T) -> T {
+        let font = self.font(name).unwrap_or(Font::DEFAULT);
+        measure(&mut self.game.ctx().gfx, font)
+    }
+
+    /// Has all pictures from now on show `words`; what no font is there for
+    /// in the engine's own.
+    ///
+    /// # Errors
+    /// Says why a font can't be read.
+    pub fn write(&mut self, words: Vec<Words>) -> Result<(), String> {
+        let fonts: BTreeSet<&str> = words.iter().filter_map(|w| w.font.as_deref()).collect();
+        let read = fonts.into_iter().try_for_each(|name| self.font(Some(name)).map(drop));
         if self.words != words {
             self.words = words;
             // Letters that are new may come a frame later.
             self.frames = self.frames.max(2);
         }
-        Ok(())
+        read
     }
 
     /// Plays the sound of file `name`, or stops it if it is what plays.
@@ -1591,6 +1666,29 @@ pub struct Words {
     pub color: Color,
     /// It ends at `at` instead: what is read from the right.
     pub from_right: bool,
+    /// The file of its font; the engine's own without one.
+    pub font: Option<String>,
+    /// It is cut where it gets wider.
+    pub width: Option<f32>,
+}
+
+/// `text` as far as it fits into `width`, with three dots where it goes on.
+fn cut<'t>(gfx: &mut Graphics, text: &'t str, font: Font, size: f32, width: f32) -> Cow<'t, str> {
+    if gfx.measure_text_ex(text, font, size).x <= width {
+        return text.into();
+    }
+    let ends: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+    let part = |count: usize| format!("{}…", text[..ends[count]].trim_end());
+    let (mut fits, mut wide) = (0, ends.len());
+    while wide - fits > 1 {
+        let middle = usize::midpoint(fits, wide);
+        if gfx.measure_text_ex(&part(middle), font, size).x <= width {
+            fits = middle;
+        } else {
+            wide = middle;
+        }
+    }
+    part(fits).into()
 }
 
 /// The size of a square of the ground grid: the step things move by, or
