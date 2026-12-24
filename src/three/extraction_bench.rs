@@ -67,11 +67,24 @@ impl ExtractionBench {
         (stats.incremental, stats.visits)
     }
 
+    /// Another mesh, as one that a streamed tile brings.
+    pub fn add_mesh(&mut self) -> Mesh {
+        self.assets.bounds.push((Vec3::ZERO, 1.0));
+        let id = self.assets.bounds.len() as u32 - 1;
+        Mesh { id }
+    }
+
     /// The handle of mesh `id`, for [`Model::new`](super::Model::new).
     #[must_use]
     pub fn mesh(&self, id: u32) -> Mesh {
         assert!((id as usize) < self.assets.bounds.len(), "no mesh {id}");
         Mesh { id }
+    }
+
+    /// The handle of material `id`: collecting reads no more of it.
+    #[must_use]
+    pub fn material(id: u32) -> super::Material {
+        super::Material { id }
     }
 
     /// A camera for a `width` x `height` view, as a new game's is.

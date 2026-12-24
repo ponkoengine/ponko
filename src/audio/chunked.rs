@@ -299,7 +299,6 @@ impl ChunkedHandle {
     }
 
     /// -1 (left) to 1 (right), smoothed.
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
     pub fn set_panning(&mut self, panning: f32) {
         self.shared.panning.store(pan(panning).to_bits(), Relaxed);
     }

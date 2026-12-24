@@ -138,7 +138,7 @@ With [hot reload](data-files.md) on, an edited table is applied while the
 game runs and keyed labels change at once; a table that doesn't parse keeps
 the old one and prints why.
 
-A sign in a level can hold a key too: `d3::Text` shows the text of the
+A sign in a level can hold a key too: `d2::Text` and `d3::Text` show the text of the
 current language if its `text` is a key, in the language's font.
 
 ## Keeping translations complete

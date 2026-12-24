@@ -7,16 +7,19 @@
 
 mod canvas;
 mod checks;
-mod frames;
+pub mod frames;
+mod ink;
 mod inspect;
-mod kinds;
+pub mod kinds;
 mod outline;
 mod page;
-mod preview;
+pub mod preview;
 mod route;
-mod tree;
+pub mod styles;
+pub mod tree;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use ponko::ui::{UiFile, UiPose};
 use serde_json::{Value, json};
@@ -25,6 +28,7 @@ pub use self::frames::Screens;
 pub use self::inspect::inspect;
 pub use self::outline::outline;
 pub use self::page::blank;
+use self::page::broken;
 use self::preview::Placed;
 use self::tree::{Flow, Path};
 use crate::editor::Editor;
@@ -44,6 +48,7 @@ pub struct Menus {
     copied: Option<Vec<Value>>,
     /// Pictures that are still being drawn, for tests.
     pub busy: bool,
+    pub styles: styles::Styles,
 }
 
 /// How one menu is looked at.
@@ -72,6 +77,8 @@ pub struct State {
     /// Where everything is, as it was drawn last, and what is wrong.
     pub placed: Vec<Placed>,
     pub problems: Vec<String>,
+    /// What the nodes are drawn with.
+    pub seen: Arc<BTreeMap<Path, preview::Seen>>,
     /// The colours that the theme names.
     pub colors: Vec<(String, eframe::egui::Color32)>,
     /// The game's window, in its points.
@@ -125,6 +132,12 @@ pub fn front(editor: &Editor) -> Option<String> {
 }
 
 /// Menu `name` as it is now.
+/// Whether the hierarchy and the inspector show what is in front, and not
+/// the level.
+pub fn has_panels(editor: &Editor) -> bool {
+    front(editor).is_some() || styles::front(editor).is_some()
+}
+
 pub fn json(editor: &mut Editor, name: &str) -> Value {
     editor
         .sheet(name)
@@ -161,6 +174,39 @@ pub fn change(
     state(editor, name).picked = picked;
     editor.ctx.request_repaint();
     true
+}
+
+/// Makes the values that the running game shows the examples of the menu in
+/// front: `answer` is that of `ui.values`.
+pub fn take_values(editor: &mut Editor, answer: &Value) {
+    let Some(name) = front(editor) else { return };
+    let shown = answer.as_array().into_iter().flatten();
+    let Some(shown) = shown.into_iter().find(|one| one["file"] == *name) else {
+        editor.toast(Weight::Info, "This menu isn't on the screen in the game now");
+        return;
+    };
+    let given = shown["values"].as_object().cloned().unwrap_or_default();
+    let json = json(editor, &name);
+    let mut known: Vec<String> = preview::wanted(&json).into_iter().map(|(name, _)| name).collect();
+    known.extend(tree::names(&json));
+    let given: Vec<_> = given.into_iter().filter(|(name, _)| known.contains(name)).collect();
+    if given.is_empty() {
+        editor.toast(Weight::Info, "The game gave this menu no values");
+        return;
+    }
+    let count = given.len();
+    let picked = state(editor, &name).picked.clone();
+    change(editor, &name, "Take Values from the Game", None, |json| {
+        if !json["examples"].is_object() {
+            json["examples"] = json!({});
+        }
+        for (name, value) in given {
+            json["examples"][name] = value;
+        }
+        Some(picked)
+    });
+    let values = if count == 1 { "value" } else { "values" };
+    editor.toast(Weight::Info, format!("Took {count} {values} from the game"));
 }
 
 /// Forgets what is picked and isn't there any more, as after an undo.
@@ -296,6 +342,10 @@ pub fn can(editor: &Editor, id: &str) -> Option<bool> {
         "view.theme" | "view.larger" | "view.smaller" | "view.usual_size" | "view.layout" | "view.new_inspector"
     ) {
         return None;
+    }
+    // A theme has nothing of a level in it, and keys of its own.
+    if styles::front(editor).is_some() {
+        return Some(false);
     }
     let name = front(editor)?;
     let state = editor.menus.open.get(&name);

@@ -1,0 +1,11 @@
+{
+  "format": "ponko-prefab",
+  "version": 1,
+  "components": {
+    "Transform2D": {},
+    "Checkpoint": {},
+    "Sprite": {"texture": "art/flag.png", "region": {"min": [0, 0], "max": [16, 16]}, "z": -0.1},
+    "RigidBody": {"kind": "Fixed"},
+    "Collider": {"shape": {"Rect": {"size": [12, 16]}}, "sensor": true, "offset": [0, 0]}
+  }
+}

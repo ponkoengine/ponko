@@ -218,7 +218,7 @@ impl Ctx {
                 if let Some((image, texture)) = a.attachment.texture_mut()
                     && !image.is_empty()
                 {
-                    self.load_named(Named::Texture, image, missing)?;
+                    self.load_named(Named::Texture, image, &serde_json::Value::Null, missing)?;
                     *texture = self.gfx.texture_names.get(image).expect("just loaded");
                 }
             }

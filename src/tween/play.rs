@@ -347,15 +347,16 @@ pub(crate) fn draw_smoothly(world: &mut World, e: Entity) {
 /// Whether physics draws `e` smoothly.
 fn is_body(world: &World, e: Entity) -> bool {
     let _ = (world, e);
+    let mut body = false;
     #[cfg(feature = "physics")]
-    if world.has::<crate::d2::RigidBody>(e) {
-        return true;
+    {
+        body |= world.has::<crate::d2::RigidBody>(e);
     }
     #[cfg(feature = "physics3d")]
-    if world.has::<crate::d3::RigidBody>(e) {
-        return true;
+    {
+        body |= world.has::<crate::d3::RigidBody>(e);
     }
-    false
+    body
 }
 
 /// One tick of the tweens that follow the game's clock.
