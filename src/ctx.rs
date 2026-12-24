@@ -246,6 +246,8 @@ pub struct Ctx {
     pub(crate) placed_maps: crate::tilemap::PlacedMaps,
     /// What [`on_exit`](Self::on_exit) runs when the game leaves a state.
     pub(crate) exit_works: crate::state::ExitWorks,
+    /// The screens of [`Game::state_screen`](crate::Game::state_screen) that are up.
+    pub(crate) screens_up: crate::state::ScreensUp,
     /// Where the control endpoint listens, if it's on.
     pub(crate) control_addr: Option<std::net::SocketAddr>,
     /// The control methods the game and its plugins added, and the
@@ -610,6 +612,7 @@ impl Ctx {
             level_classes: Default::default(),
             placed_maps: Default::default(),
             exit_works: Default::default(),
+            screens_up: Default::default(),
             control_addr: None,
             extensions: crate::control::GameExtensions::default(),
             console: crate::console::Console::default(),
