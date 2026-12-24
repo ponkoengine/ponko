@@ -169,9 +169,11 @@ enum Loading {
 }
 
 /// Components that name an asset, with the field.
-const ASSET_FIELDS: [(&str, &str, AssetKind); 6] = [
+const ASSET_FIELDS: [(&str, &str, AssetKind); 8] = [
     ("Sprite", "texture", AssetKind::Texture),
     ("ParticleEmitter2D", "texture", AssetKind::Texture),
+    ("ParticleEmitter3D", "texture", AssetKind::Texture),
+    ("ParticleEmitter3D", "mesh", AssetKind::Mesh),
     ("Animation", "texture", AssetKind::Texture),
     ("ModelMaterial", "texture", AssetKind::Texture),
     ("Model", "mesh", AssetKind::Mesh),
@@ -1359,7 +1361,7 @@ impl Stage {
         let ctx = self.game.ctx();
         self.mood.show(ctx, look.background);
         camera.apply(ctx);
-        let usual = self.mood.before(ctx, options, solid);
+        let usual = self.mood.before(ctx, options, solid, look.night);
         let mut lights: Vec<Entity> = Vec::new();
         lights.extend(ctx.world.query::<(Entity, &d3::PointLight)>().iter().map(|(e, _)| e));
         lights.extend(ctx.world.query::<(Entity, &d3::SpotLight)>().iter().map(|(e, _)| e));
@@ -1585,6 +1587,11 @@ impl Stage {
         self.game.ctx()
     }
 
+    /// The entities, for what only looks or says itself what is to be drawn.
+    pub fn world(&mut self) -> &mut World {
+        &mut self.game.ctx().world
+    }
+
     /// The picture last drawn, to copy it.
     pub fn picture_drawn(&self) -> Option<&wgpu::Texture> {
         self.game.texture()
@@ -1744,6 +1751,8 @@ pub struct Look {
     /// What the game's camera sees when it starts, small in a corner.
     pub inset: Option<Inset>,
     pub background: Color,
+    /// Without the sky and the fog of a level that has no look of its own.
+    pub night: bool,
     pub options: Options,
     pub line: Color,
     pub axes: [Color; 3],

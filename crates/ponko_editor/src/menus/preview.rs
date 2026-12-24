@@ -14,7 +14,7 @@ use ponko::embed::Embedded;
 use ponko::input::{Key, MouseButton};
 use ponko::locale::{StringTable, Strings};
 use ponko::prelude::{Color, Game};
-use ponko::ui::{ScreenMode, UiDirection, UiFile, UiFlawKind, UiId, UiLimits, UiPose, UiVar};
+use ponko::ui::{ScreenMode, UiDevice, UiDirection, UiFile, UiFlawKind, UiId, UiLimits, UiPose, UiVar};
 use ponko::window::SafeInsets;
 use serde_json::Value;
 
@@ -60,6 +60,8 @@ pub struct Look {
     /// A phone or tablet, and what its corners and camera cover: top, right,
     /// bottom, left.
     pub touch: bool,
+    /// Whether it is used with a controller.
+    pub controller: bool,
     pub insets: [f32; 4],
     /// How large the player wants the text.
     pub text: f32,
@@ -81,6 +83,7 @@ impl Look {
             seen: false,
             behind: Color32::from_rgb(0x2b, 0x30, 0x3a),
             touch: false,
+            controller: false,
             insets: [0.0; 4],
             text: 1.0,
             amount: Amount::Set,
@@ -295,6 +298,11 @@ impl Preview {
         }
         let ctx = self.game.ctx();
         ctx.input.set_touch_device(look.touch);
+        ctx.ui.set_device(match look {
+            _ if look.controller => UiDevice::Controller,
+            _ if look.touch => UiDevice::Touch,
+            _ => UiDevice::Pointer,
+        });
         let [top, right, bottom, left] = look.insets;
         ctx.window.feed_safe_insets(SafeInsets::new(top, right, bottom, left));
         ctx.ui.set_scale(look.text);
@@ -507,6 +515,8 @@ impl Preview {
         }
         self.placed = nodes
             .into_iter()
+            // What isn't shown has no place to point at.
+            .filter(|(_, id)| ui.is_shown(*id))
             .map(|(path, id)| Placed {
                 rect: place(ui.rect(id)),
                 room: place(ui.inner_rect(id)),

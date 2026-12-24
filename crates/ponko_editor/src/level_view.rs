@@ -22,7 +22,7 @@ use crate::tools::dots::Dots;
 use crate::tools::gizmo::Ray;
 use crate::tools::{self, Tool, View, nudge, pick, transform};
 use crate::view::{Camera, Kind};
-use crate::{dots, entities, icons, keys, marks, overlay, painter, placing};
+use crate::{dots, effects, entities, icons, keys, marks, overlay, painter, placing};
 
 thread_local! {
     /// The tools with their state, made when they are first needed. Only
@@ -211,12 +211,16 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     let inset = sees
         .then(|| start_camera(&level.doc, rect, window_size, camera.kind))
         .flatten();
+    // Fire and sparks add their light, which only shows on something dark.
+    let night = effects::is_effect(&level.doc);
+    let back = if night { theme::Theme::DARK } else { t };
     let look = Look {
         inset: inset.map(|(_, inset)| inset),
-        background: color(t.view_2d),
+        background: color(back.view_2d),
+        night,
         options,
-        line: color(t.grid),
-        axes: t.axes.map(color),
+        line: color(back.grid),
+        axes: back.axes.map(color),
     };
     if placing {
         // A line would hide much of what is put down.
@@ -226,6 +230,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     let around = around(level, &t);
     let paths = level.paths.update(&level.doc, &level.hidden, camera.kind);
     let mut icons = std::mem::take(&mut level.marks);
+    let mut play = std::mem::take(&mut level.effects);
     let mut parts = level.at_hand();
     let stage = parts.stage.as_deref_mut()?;
     let lines = if camera.kind == Kind::Solid {
@@ -235,7 +240,28 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     };
     editor.texts.speak(stage);
     stage.show_backdrops(options.backdrops, parts.selection.ids());
+    let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|at| rect.contains(*at));
+    let pointer = pointer.map(|at| vec2(at.x - rect.left(), at.y - rect.top()));
+    let eye = *stage.lens();
+    let seconds = ui.input(|i| if i.focused { i.stable_dt.min(0.1) } else { 0.0 });
+    let around_it = effects::player::Around {
+        doc: parts.doc,
+        selected: parts.selection.ids(),
+        seconds,
+        pointer: &|stands| match camera.kind {
+            Kind::Flat => Some(camera.to_world(pointer?, size).extend(0.0)),
+            Kind::Solid => {
+                // On the wall through it that faces the camera.
+                let ray = Ray::from_screen(&eye, pointer?);
+                let toward = ray.dir.dot(camera.forward());
+                Some(ray.at((stands - ray.from).dot(camera.forward()) / toward))
+            }
+        },
+        sees: &|min, max| camera.sees(min, max, size),
+    };
+    let away = play.work(stage, &around_it);
     let picture = stage.draw(&camera, pixels, scale, &look, lines);
+    away.back(stage);
     if let Some(picture) = picture {
         let whole = Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0));
         ui.painter().image(picture, rect, whole, Color32::WHITE);
@@ -308,7 +334,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         }
     }
     missing(&view);
-    marks::draw(&view, paints);
+    marks::draw(&view, paints, night);
     tools::path::draw_all(&view);
     let picks = crate::fields::picking(view.ui.ctx());
     let listed = if let Some(what) = &picks {
@@ -336,6 +362,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         view.ui.ctx().request_repaint();
     }
     level.marks = icons;
+    level.effects = play;
     if with_tool(editor.tool, |tool| tool.wants_copy()).unwrap_or(false) {
         // The drag that goes on with the copies is part of the same step.
         let before = level.selection.ids().to_vec();

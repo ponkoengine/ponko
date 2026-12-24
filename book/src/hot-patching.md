@@ -1,96 +1,91 @@
 # Changing code while the game runs
 
-> **Maturity: [experimental](maturity.md).** Game: none. Tests: the `hotpatch`
-> feature's run of the headless, determinism and events tests through
-> subsecond's jump table, with no patch applied. Platforms: Linux, macOS and
-> Windows, headless (the workspace tests in the list of checks). Graphics: not
-> involved. Missing: a patch applied by `dx` in the list of checks.
+> **Maturity: [experimental](maturity.md).** Game: none. Tests: which changes
+> are patched and which restart the game, and the engine's headless,
+> determinism and events tests through the jump table. By hand, with
+> `ponko run --hot` on a game from `ponko new`, on macOS (Apple silicon) only:
+> changed systems, a mistake and its repair, a changed `setup` and a changed
+> component.
+> Platforms: macOS; Windows and Linux are written for, and nobody has tried
+> them. Graphics: not involved. Missing: a patch applied in the list of checks.
 
-Edit a system, save, and the running game uses the new code from the next
-frame on. Nothing restarts: every entity, resource, the camera and the
-tick count stay where they were. With a battle half fought, you can retune
-how units pick targets and watch the same fight continue.
-
-This uses [subsecond](https://crates.io/crates/subsecond), the hot-patching
-engine from the Dioxus project, run by Dioxus's CLI `dx`.
-
-## Setup
-
-Install the CLI once:
+Change a number in a system, save, and the running game uses the new code from
+the next frame on. Nothing starts over: every entity, resource, the camera and
+the tick count stay as they are. With a battle half fought, you can change how
+units pick targets and watch the same fight go on.
 
 ```sh
-cargo install dioxus-cli@0.7.10
+ponko run --hot
 ```
 
-(`dx` is also the name of a Deno tool; if that one comes first on your
-`PATH`, call this one as `~/.cargo/bin/dx`.)
+In the [editor](new-editor.md) it is the flash beside Play. Neither needs a
+change in your project.
 
-Give your game a `hotpatch` feature that turns on the engine's:
-
-```toml
-[dependencies]
-ponko = "0.2"
-
-[features]
-hotpatch = ["ponko/hotpatch"]
-```
-
-Then start the game through `dx` instead of `cargo run`:
-
-```sh
-dx serve --hot-patch --features hotpatch
-```
-
-Edit any system in your game's crate and save. The console says
-`Hot-patching: src/main.rs took 349ms`, then `ponko: code patched`,
-and the system runs its new code.
-
-## Try it
-
-`examples/hotpatch.rs` spins a few crabs and prints the first one's
-rotation every second:
-
-```rust
-{{#include ../../examples/hotpatch.rs:spin}}
-```
-
-Change `+= 1.5` to `-= 3.0` and save. The printed rotation turns around
-from wherever it had got to:
+The first time it asks to fetch a helper, `dx` of the
+[Dioxus project](https://dioxuslabs.com), which builds the patches (30 MB, kept
+in a folder of Ponko's own; its usage reports are turned off). Then the game is
+built once more in a way that can be patched, which takes as long as the first
+`cargo run` did: several minutes. Later starts take about ten seconds, and a
+change is in the game within a second or two.
 
 ```text
-tick  4200  rotation   66.40
-tick  4260  rotation   63.40
-tick  4320  rotation   60.40
+ponko: the game runs; save a file of its code to change it
+ponko: new code runs (979 ms after saving)
+ponko: the game starts again: the fields of `Crab` changed
 ```
+
+A mistake in the code doesn't stop the game: it goes on with the code it has,
+and the compiler says what is wrong.
 
 ## What can change
 
-| Change | Patched live? |
+| Change | What happens |
 |---|---|
-| A system's body, and any function it calls | yes |
-| Constants and literals in them (speeds, colors, ranges) | yes |
-| New helper functions called from a system | yes |
-| Adding or removing systems (`.sim_system(...)` in `main`) | no: `main` already ran; restart |
-| A component's or resource's fields (its size or layout) | no: restart (the old values in memory have the old layout) |
-| Code outside your game's crate (the engine, other crates in a workspace) | no: only the crate with `main` is patched |
+| A system, and any function it calls | runs from the next frame on |
+| Constants and numbers in them (speeds, colors, ranges) | the same |
+| New functions and new types | the same |
+| A function given to `setup` | goes in, and you are told that it has already run: start the game again to see it |
+| The fields of a component, a resource or any other type | the game starts again |
+| `main`, and every function that takes or returns a `Game` (adding a system, a window size) | the game starts again |
+| A `static`, a macro, `Cargo.toml`, a crate outside the project | the game starts again |
+| Anything, in a project with a `static` that holds something (an atomic, a `Mutex`, `thread_local!`) | the game starts again |
 
-Code that changes a type's layout and runs anyway can crash, so restart after
-changing struct fields. For tuning numbers without code at all, see
-[data files](data-files.md); for looking at and editing the running world,
-the [inspector](inspector.md).
+When the game has to start again, it is because the change doesn't fit what it
+has in memory: a crab that was spawned with one field can't suddenly have two.
+Ponko compares the code before and after each save, says which part it was, and
+starts the new version as soon as it is built.
 
-## Cost
+New code brings its own copy of every `static`, so one that counts or remembers
+something would silently begin anew. That is why a project with such a static
+always starts again. Keep what the game remembers in resources, which stay.
 
-Without the `hotpatch` feature, systems are plain calls, as before. With
-it, each system call looks itself up in a table, which is negligible (one
-lookup per system per frame, not per entity), and only in debug builds;
-release builds call directly even with the feature on.
+Systems written as closures inside `main` or `game()` are part of that
+function, so changing one starts the game again. Give a system a function of its
+own to change it while the game runs.
 
-The engine's own systems (`draw_sprites`, `camera_controls`, ...) can't be
-patched, since they're outside your crate.
+For numbers without any code, see [data files](data-files.md); for looking at
+and changing the running world, the [inspector](inspector.md).
 
-## C and C++
+## How fast it is
 
-Not available: hot patching works on Rust code compiled by `dx`. C and C++
-games can keep their game data in [data files](data-files.md), which
-reload when saved.
+The helper compiles only your own crates and links a small library with the
+changed functions. In a game made with `ponko new`, a change was in the running
+game 1 to 2.4 seconds after saving (five changes in a row, Apple silicon, with
+other builds keeping every core busy). A restart for a changed component took 11
+seconds, most of it linking the whole game; the game that runs stays open until
+the new one is ready.
+
+The game itself is as fast as any debug build: a system looks itself up in a
+table once each time it runs, and functions it calls are called directly.
+Release builds have none of this.
+
+## When it doesn't work
+
+- **`dx` can't be fetched**: `cargo install dioxus-cli@0.7.10` builds it from
+  source, and Ponko finds it on your `PATH`. `PONKO_DX` names one somewhere else.
+- **Several players** in the editor: patches are made for one running program,
+  so the switch is for one player.
+- **The engine's own systems** (`draw_sprites`, `camera_controls`, ...) aren't
+  part of your project, and a change of the engine starts the game again.
+- **The web, phones and C++**: not possible. C and C++ games can keep their
+  numbers in [data files](data-files.md), which are read again when saved.

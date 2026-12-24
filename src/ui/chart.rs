@@ -954,6 +954,7 @@ impl Ui {
     /// their labels again.
     pub(super) fn numbers_changed(&mut self) {
         self.file_numbers_changed();
+        self.mirror_all();
         for n in self.nodes.iter_mut() {
             if let Some(c) = n.extra.as_deref_mut().and_then(|e| e.chart.as_deref_mut()) {
                 c.dirty = true;
