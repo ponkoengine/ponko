@@ -58,7 +58,7 @@ pub fn drop_from(ctx: &mut Ctx, enemy: Entity, at: Vec2, gems: u32) {
         let to = at + random.unit_vec2() * random.range(4.0, 18.0);
         match ctx.spawn_prefab(prefab, at) {
             Ok(e) => ctx.world.tween(e, Tween::move_to(to).seconds(0.3).ease(Ease::BACK_OUT)),
-            Err(e) => eprintln!("{e}"),
+            Err(e) => ponko::error!("{e}"),
         }
     }
 }

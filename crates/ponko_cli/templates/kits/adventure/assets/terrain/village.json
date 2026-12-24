@@ -1,0 +1,15 @@
+{
+  "format": "ponko-terrain",
+  "version": 1,
+  "size": 96.0,
+  "heights": "village-heights.png",
+  "low": -4.0,
+  "high": 12.0,
+  "layers": [
+    { "texture": "grass.png", "size": 7.0 },
+    { "texture": "path.png", "size": 6.0 },
+    { "texture": "rock.png", "size": 6.0 }
+  ],
+  "weights": ["village-weights.png"],
+  "roughness": 1.0
+}

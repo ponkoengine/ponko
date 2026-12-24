@@ -130,6 +130,6 @@ fn player(ctx: &mut Ctx) -> Option<Entity> {
 
 /// Tells the player that something didn't work.
 pub fn problem(ctx: &mut Ctx, e: &Error) {
-    eprintln!("{e}");
+    ponko::error!("{e}");
     ctx.ui.toast(e.to_string()).kind(ToastKind::Error);
 }

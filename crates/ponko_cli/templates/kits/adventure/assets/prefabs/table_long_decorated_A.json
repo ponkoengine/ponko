@@ -1,0 +1,12 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform3D": {"position": [0.0, 0.0, 0.0]},
+      "Model": {"mesh": "models/table_long_decorated_A.glb"},
+      "RigidBody3D": {"kind": "Fixed"},
+      "Collider3D": {"shape": {"Cuboid": {"size": [2.1, 1, 4]}}, "offset": [0, 0.5, 0]}
+    } }
+  ]
+}

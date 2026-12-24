@@ -126,7 +126,7 @@ fn spit(ctx: &mut Ctx, at: Vec2, speed: Vec2) {
             let sound = ctx.world.resource::<Sounds>().spit;
             ctx.audio.play(sound);
         }
-        Err(e) => eprintln!("{e}"),
+        Err(e) => ponko::error!("{e}"),
     }
 }
 

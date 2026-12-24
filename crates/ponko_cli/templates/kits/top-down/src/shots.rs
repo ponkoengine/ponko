@@ -32,7 +32,7 @@ pub fn shoot(ctx: &mut Ctx, prefab: &str, at: Vec2, speed: Vec2, damage: u32) {
             }
             ctx.world.insert(e, Lifetime::seconds(3.0));
         }
-        Err(e) => eprintln!("{e}"),
+        Err(e) => ponko::error!("{e}"),
     }
 }
 

@@ -109,7 +109,7 @@ pub fn arrive(ctx: &mut Ctx, prefab: &str, at: Vec2) {
             let grow = Tween::scale(Vec2::ONE).from(Vec2::splat(0.1)).seconds(0.8);
             ctx.world.tween(ring, grow);
         }
-        Err(e) => eprintln!("{e}"),
+        Err(e) => ponko::error!("{e}"),
     }
 }
 
@@ -126,7 +126,7 @@ fn arrive_now(ctx: &mut Ctx) {
         ctx.world.despawn(ring);
         effects::dust(ctx, at, 8);
         if let Err(e) = ctx.spawn_prefab(&prefab, at) {
-            eprintln!("{e}");
+            ponko::error!("{e}");
         }
     }
 }

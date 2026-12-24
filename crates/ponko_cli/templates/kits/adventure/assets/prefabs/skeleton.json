@@ -1,0 +1,14 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform3D": {"position": [0.0, 0.0, 0.0]},
+      "Skeleton": {},
+      "Enemy": {"health": 3, "coins": 2, "pushed": 6.0, "size": 0.6},
+      "CharacterAnimator": {"file": "models/minion.glb", "play": "idle"},
+      "Model": {"mesh": "models/minion.glb"},
+      "NavAgent3D": {"speed": 3.0, "radius": 0.45, "acceleration": 14.0, "avoidance": true}
+    } }
+  ]
+}

@@ -24,7 +24,7 @@ pub struct Start {
 }
 
 /// The templates offered, with what they are for.
-const TEMPLATES: [(Kind, &str, &str, &str); 5] = [
+const TEMPLATES: [(Kind, &str, &str, &str); 6] = [
     (
         Kind::Kit(Kit::Platformer),
         "Platformer",
@@ -36,6 +36,12 @@ const TEMPLATES: [(Kind, &str, &str, &str); 5] = [
         "Top-down",
         "A small finished game to change: aim, dash and waves of enemies",
         icons::CROSSHAIR,
+    ),
+    (
+        Kind::Kit(Kit::Adventure),
+        "Adventure",
+        "A small finished 3D game to change: a village, a crypt and a boss",
+        icons::FLAG_BANNER,
     ),
     (
         Kind::TwoD,

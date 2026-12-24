@@ -28,6 +28,8 @@ saving, sound, levels made in the editor; keyboard, gamepad and touch):
                      a boss (2D, pixel art)
   --kit top-down     Aim, shoot and dash through waves of enemies to a
                      boss (2D, pixel art)
+  --kit adventure    Third person: talk, fight, find keys and chests in a
+                     village and a crypt (3D)
 
 The engine dependency (the released version from crates.io by default):
   --path <engine>  An engine checkout on this machine
