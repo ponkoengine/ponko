@@ -1123,13 +1123,14 @@ fn tab_shift_tab_and_arrows_reach_every_control_in_a_sensible_order() {
             }
             order.push(now);
         }
-        // Scale, volume, language, then each control's key and gamepad button, then the footer.
+        // Scale, volume, frame rate, language, then each control's key and gamepad button, then the footer.
         assert_eq!(
-            order[..5],
+            order[..6],
             [
                 "Smaller UI",
                 "Larger UI",
                 "Volume",
+                "Frame rate: No limit",
                 "Language: English",
                 "Move up key: W"
             ]
@@ -1140,8 +1141,8 @@ fn tab_shift_tab_and_arrows_reach_every_control_in_a_sensible_order() {
         );
         assert!(order.contains(&"Settings key: O".to_string()), "{order:?}");
         assert_eq!(order[order.len() - 2..], ["Reset to defaults", "Back"]);
-        // 2 scale buttons, the slider, the language, 9 keys, 5 gamepad buttons, 2 footer buttons.
-        assert_eq!(order.len(), 2 + 1 + 1 + 9 + 5 + 2, "{order:?}");
+        // 2 scale buttons, the slider, the frame rate, the language, 9 keys, 5 gamepad buttons, 2 footer buttons.
+        assert_eq!(order.len(), 2 + 1 + 1 + 1 + 9 + 5 + 2, "{order:?}");
 
         // Shift-Tab goes back, and the arrows move between neighbours.
         tab_to(ctx, "Larger UI");

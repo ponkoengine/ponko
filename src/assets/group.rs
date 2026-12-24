@@ -2007,13 +2007,15 @@ impl crate::game::Game {
         let (on_exit, check) = (started.clone(), started.clone());
         self.on_enter(loading.clone(), move |ctx: &mut Ctx| {
             let declared = group(ctx);
-            started.set(Some(ctx.assets.start_group(declared)));
+            let id = ctx.assets.start_group(declared);
+            ctx.wipes.loading_started(id);
+            started.set(Some(id));
         })
         .on_exit(loading.clone(), move |ctx: &mut Ctx| {
+            let Some(id) = on_exit.take() else { return };
+            ctx.wipes.loading_left(id);
             // Left early: nothing will use what it did load.
-            if let Some(id) = on_exit.take()
-                && ctx.assets.group_state(id) != GroupState::Ready
-            {
+            if ctx.assets.group_state(id) != GroupState::Ready {
                 ctx.assets.free_group(id);
             }
         })

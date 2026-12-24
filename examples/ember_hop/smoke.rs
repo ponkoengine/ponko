@@ -89,7 +89,6 @@ pub fn screen_name(screen: Screen) -> &'static str {
         Screen::Playing => "Playing",
         Screen::Paused => "Paused",
         Screen::Dying => "Dying",
-        Screen::Transition { .. } => "Transition",
         Screen::Finished => "Finished",
     }
 }

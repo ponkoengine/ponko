@@ -1093,6 +1093,34 @@ constexpr color white{1, 1, 1, 1}, black{0, 0, 0, 1}, gray{.5f, .5f, .5f, 1}, re
 inline attached attach_to(entity to, vec2 offset = {0, 0}, float rotation = 0) { return {entity_of(to), offset, rotation}; }
 /// Gone after `seconds`, by itself; its sprite fades out over the last `fade` of them.
 inline lifetime lifetime_seconds(float seconds, float fade = 0) { return {seconds, fade, 0}; }
+/// How the screen is covered and shown again around a change (Rust `ScreenWipe`): made by the functions in
+/// `ponko::wipe`; set `color` and `softness` as you like.
+using screen_wipe = PonkoScreenWipe;
+namespace wipe {
+/// The whole screen turns black in `seconds`, and clears in as many.
+inline screen_wipe fade(float seconds) { return ponko_screen_wipe(PONKO_WIPE_FADE, seconds); }
+/// A round hole closes and opens in the middle of the window.
+inline screen_wipe circle(float seconds) { return ponko_screen_wipe(PONKO_WIPE_CIRCLE, seconds); }
+/// A round hole closes around `center`.
+inline screen_wipe circle(float seconds, std::uint64_t center) {
+    auto w = circle(seconds);
+    w.has_center = true;
+    w.center = center;
+    return w;
+}
+/// An edge moves across the window in `direction`.
+inline screen_wipe side(vec2 direction, float seconds) {
+    auto w = ponko_screen_wipe(PONKO_WIPE_SIDE, seconds);
+    w.direction = direction;
+    return w;
+}
+/// In the order of a picture's brightness, its dark parts first.
+inline screen_wipe image(PonkoTexture picture, float seconds) {
+    auto w = ponko_screen_wipe(PONKO_WIPE_IMAGE, seconds);
+    w.image = picture;
+    return w;
+}
+} // namespace wipe
 /// A transform at `position`, no rotation, scale 1.
 inline transform2d transform_at(vec2 position, float rotation = 0, vec2 scale = {1, 1}) { return {position, rotation, scale}; }
 /// A sprite showing all of `t`, centered, white, z 0.
@@ -12759,6 +12787,35 @@ public:
     }
     /// Asks to leave every state on the stack and enter `s`.
     template<class S> void set_state(S s) { detail::check(ponko_ctx_set_state(raw_, static_cast<std::uint32_t>(s))); }
+    /// Covers the screen with `wipe`, enters `s` while nothing can be seen, and shows the screen again once
+    /// it is ready (Rust `Ctx::set_state_with`): `ctx.set_state_with(screen::playing, ponko::wipe::fade(0.4f))`.
+    template<class S> void set_state_with(S s, const screen_wipe& wipe) {
+        detail::check(ponko_ctx_set_state_with(raw_, static_cast<std::uint32_t>(s), &wipe));
+    }
+    /// Covers the screen with `wipe`, calls `fn(ctx&)` once while nothing can be seen, and shows the screen
+    /// again (Rust `Ctx::wipe`): for a change that isn't a state. Called again before the screen is covered, the
+    /// new `fn` takes the place of the one before.
+    template<class F> void wipe(const screen_wipe& wipe, F fn) {
+        struct holder { F fn; std::shared_ptr<detail::identity> owner; };
+        auto h = std::make_unique<holder>(holder{std::move(fn), owner_});
+        auto call = [](PonkoCtx* raw, void* user) noexcept {
+            auto& self = *static_cast<holder*>(user);
+            if (self.owner->hook_error.set.load()) return;
+            try { ctx c(raw, self.owner); self.fn(c); c.run_after_system(); }
+            catch (...) { self.owner->hook_error.capture(); }
+        };
+        auto free = [](void* user) noexcept { delete static_cast<holder*>(user); };
+        detail::check(ponko_ctx_wipe(raw_, &wipe, call, h.get(), free));
+        h.release();
+    }
+    /// Whether a wipe closes or covers the screen: the game gets no input meanwhile.
+    bool wipe_covers() {
+        bool covers = false;
+        detail::check(ponko_ctx_wipe_covers(raw_, &covers));
+        return covers;
+    }
+    /// Opens the running wipe's circle around `e`, the player in the new level.
+    void center_wipe(entity e) { detail::check(ponko_ctx_center_wipe(raw_, e)); }
     /// Asks to enter `s` over the current state, which stays without being left.
     template<class S> void push_state(S s) { detail::check(ponko_ctx_push_state(raw_, static_cast<std::uint32_t>(s))); }
     /// Asks to leave the current state for the one it was pushed over.

@@ -230,6 +230,14 @@
 
 #define PONKO_GPU_UNTIMED_DEVICE_LOST 6
 
+#define PONKO_WIPE_FADE 0
+
+#define PONKO_WIPE_CIRCLE 1
+
+#define PONKO_WIPE_SIDE 2
+
+#define PONKO_WIPE_IMAGE 3
+
 #define PONKO_PLAYER_NAME_BYTES 128
 
 #define PONKO_PRESS_THRESHOLD 0.5
@@ -3058,6 +3066,17 @@ typedef uint64_t (*PonkoUiBuildFn)(struct PonkoCtx *ctx, void *user);
 typedef bool (*PonkoConditionFn)(struct PonkoCtx *ctx, void *user);
 
 typedef void (*PonkoFreeUserFn)(void*);
+
+typedef struct PonkoScreenWipe {
+  uint32_t shape;
+  float seconds;
+  struct PonkoColor color;
+  float softness;
+  struct PonkoVec2 direction;
+  struct PonkoTexture image;
+  bool has_center;
+  uint64_t center;
+} PonkoScreenWipe;
 
 typedef struct PonkoHostOptions {
   const char *name;
@@ -8458,6 +8477,22 @@ enum PonkoStatus ponko_ctx_on_exit(struct PonkoCtx *ctx,
                                    PonkoSystemFn system_fn,
                                    void *user,
                                    PonkoFreeUserFn free_user);
+
+struct PonkoScreenWipe ponko_screen_wipe(uint32_t shape, float seconds);
+
+enum PonkoStatus ponko_ctx_set_state_with(struct PonkoCtx *ctx,
+                                          uint32_t state,
+                                          const struct PonkoScreenWipe *wipe);
+
+enum PonkoStatus ponko_ctx_wipe(struct PonkoCtx *ctx,
+                                const struct PonkoScreenWipe *wipe,
+                                PonkoSystemFn work,
+                                void *user,
+                                PonkoFreeUserFn free_user);
+
+enum PonkoStatus ponko_ctx_wipe_covers(struct PonkoCtx *ctx, bool *out_covers);
+
+enum PonkoStatus ponko_ctx_center_wipe(struct PonkoCtx *ctx, uint64_t entity);
 
 enum PonkoStatus ponko_ctx_load_collision_mesh(struct PonkoCtx *ctx,
                                                const char *path,

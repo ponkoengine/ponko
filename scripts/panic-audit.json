@@ -677,6 +677,360 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. fn push_info(&mut self, info: ComponentInfo) -> ComponentId {         let id = ComponentId(             u32::try_from(self.infos.len())                 .expect(\"too many component types; reuse registered types instead of registering more\"),",
     "site": "crates/ponko_ecs/src/world.rs:1285"
   },
+  "crates/ponko_net/src/interest.rs:517c6d9849c8b54c": {
+    "classification": "forwarded-error",
+    "construction": "panic!(\"{message}\")",
+    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// ```     pub fn new(config: InterestConfig) -> Self {         if let Err(message) = config.validate() {             panic!(\"{message}\");",
+    "site": "crates/ponko_net/src/interest.rs:258"
+  },
+  "crates/ponko_net/src/link.rs:f1db41b6067982c3": {
+    "classification": "caller-contract",
+    "construction": "assert!((0.0..=1.0).contains(&share), \"loss must be a share from 0.0 to 1.0\")",
+    "reason": "LinkQuality::loss outside 0.0 to 1.0; documented under Panics.",
+    "site": "crates/ponko_net/src/link.rs:86"
+  },
+  "crates/ponko_net/src/lockstep.rs:0a89b43feecc9db4": {
+    "classification": "invariant",
+    "construction": ".expect(\"address\")",
+    "reason": "A constant address that parses.",
+    "site": "crates/ponko_net/src/lockstep.rs:554"
+  },
+  "crates/ponko_net/src/lockstep.rs:10707e515ae44b9c": {
+    "classification": "invariant",
+    "construction": ".expect(\"bound socket\")",
+    "reason": "Internal invariant: self.recv_udp(buf)     }     fn local_addr(&self) -> SocketAddr {         self.socket.local_addr().expect(\"bound socket\")",
+    "site": "crates/ponko_net/src/lockstep.rs:1446"
+  },
+  "crates/ponko_net/src/lockstep.rs:43cb93e458c51593": {
+    "classification": "caller-contract",
+    "construction": "assert!(input.len() <= limit, \"{}\", too_large(input.len(), limit))",
+    "reason": "The message names the input's size, the limit (Lockstep::input_limit) and the fix: a smaller input or a larger ServeOptions::max_input_bytes; try_set_input_bytes returns it as an error.",
+    "site": "crates/ponko_net/src/lockstep.rs:994"
+  },
+  "crates/ponko_net/src/lockstep.rs:55dedcacfeef3dc8": {
+    "classification": "invariant",
+    "construction": "assert!(INPUTS_HEADER + BLOCK_HEADER + MAX_INPUT_BYTES <= PACKET)",
+    "reason": "Compile-time check of packet layout constants: the largest ordinary input fits an INPUTS packet.",
+    "site": "crates/ponko_net/src/lockstep.rs:222"
+  },
+  "crates/ponko_net/src/lockstep.rs:759b22bf8a14a1b0": {
+    "classification": "invariant",
+    "construction": ".expect(\"8 bytes\")",
+    "reason": "take(8) returned exactly eight bytes.",
+    "site": "crates/ponko_net/src/lockstep.rs:2876"
+  },
+  "crates/ponko_net/src/lockstep.rs:798fba5842287cab": {
+    "classification": "invariant",
+    "construction": ".expect(\"address\")",
+    "reason": "Internal invariant: let any: SocketAddr = if host.is_ipv4() {             \"0.0.0.0:0\".parse().expect(\"address\")         } else {             \"[::]:0\".parse().expect(\"address\")",
+    "site": "crates/ponko_net/src/lockstep.rs:341"
+  },
+  "crates/ponko_net/src/lockstep.rs:81f078881549c64d": {
+    "classification": "caller-contract",
+    "construction": "panic!(\"{}\", too_large(len, limit))",
+    "reason": "The message names the input's size, the limit (Lockstep::input_limit) and the fix: a smaller input or a larger ServeOptions::max_input_bytes; try_set_input_bytes returns it as an error.",
+    "site": "crates/ponko_net/src/lockstep.rs:976"
+  },
+  "crates/ponko_net/src/lockstep.rs:8672134a6d157a79": {
+    "classification": "caller-contract",
+    "construction": ".expect(\"start_with is a host's setting; call it on Lockstep::host\")",
+    "reason": "Lockstep::start_with on a session that is not a host; documented under Panics.",
+    "site": "crates/ponko_net/src/lockstep.rs:836"
+  },
+  "crates/ponko_net/src/lockstep.rs:a0f4a9a05e0b4e64": {
+    "classification": "caller-contract",
+    "construction": "assert!(ticks <= MAX_DELAY, \"input delay is at most {MAX_DELAY} ticks\")",
+    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// If `ticks` is over 64.     #[must_use]     pub fn input_delay(mut self, ticks: u32) -> Self {         assert!(ticks <= MAX_DELAY, \"input delay is at most {MAX_DELAY} ticks\");",
+    "site": "crates/ponko_net/src/lockstep.rs:486"
+  },
+  "crates/ponko_net/src/lockstep.rs:a1672409f9a2b6d2": {
+    "classification": "invariant",
+    "construction": ".expect(\"online\")",
+    "reason": "Internal invariant: fn waited(&mut self, now: Instant) -> bool {         if self.state == LockstepState::Connecting {             // Connecting has its own patience: the other side may still be starting.             let s = self.session.as_deref_mut().expect(\"online\");",
+    "site": "crates/ponko_net/src/lockstep.rs:747"
+  },
+  "crates/ponko_net/src/lockstep.rs:ba962dc318450573": {
+    "classification": "invariant",
+    "construction": ".expect(\"2 bytes\")",
+    "reason": "take(2) returned exactly two bytes.",
+    "site": "crates/ponko_net/src/lockstep.rs:2870"
+  },
+  "crates/ponko_net/src/lockstep.rs:c9a3fed58c80ef0f": {
+    "classification": "invariant",
+    "construction": ".expect(\"4 bytes\")",
+    "reason": "take(4) returned exactly four bytes.",
+    "site": "crates/ponko_net/src/lockstep.rs:2873"
+  },
+  "crates/ponko_net/src/lockstep.rs:de513003eef79254": {
+    "classification": "caller-contract",
+    "construction": "assert!( (2..=MAX_PLAYERS).contains(&players), \"Lockstep: expected 2 to 8 players; pass a player count in that range\" )",
+    "reason": "Lockstep::loopback with a player count outside 2 to 8; the message names the range.",
+    "site": "crates/ponko_net/src/lockstep.rs:637"
+  },
+  "crates/ponko_net/src/lockstep.rs:e648831952c4e009": {
+    "classification": "caller-contract",
+    "construction": "assert!( (1..=self.players.max(1)).contains(&players), \"start_with: expected 1 to {} players (the host counts), got {players}\", self.players )",
+    "reason": "Lockstep::start_with: the message names the accepted range (1 to the host's players) and the value given; documented under Panics.",
+    "site": "crates/ponko_net/src/lockstep.rs:697"
+  },
+  "crates/ponko_net/src/lockstep.rs:f513eccbcafd52c0": {
+    "classification": "caller-contract",
+    "construction": ".expect(\"Lockstep::set_input: input serialization failed; fix the input type serializer\")",
+    "reason": "Lockstep::set_input with a type whose serializer fails; documented under Panics.",
+    "site": "crates/ponko_net/src/lockstep.rs:1037"
+  },
+  "crates/ponko_net/src/messages.rs:196cba739fc4328e": {
+    "classification": "invariant",
+    "construction": ".expect(\"loopback inbox\")",
+    "reason": "Internal invariant: the loopback inbox lock is only held for a push or a pop, nothing panics while holding it, so it is never poisoned.",
+    "site": "crates/ponko_net/src/messages.rs:472"
+  },
+  "crates/ponko_net/src/messages.rs:26af48c2452f30a6": {
+    "classification": "caller-contract",
+    "construction": "assert!(!timeout.is_zero(), \"timeout must be positive\")",
+    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. ///     .timeout(std::time::Duration::from_secs(3));     /// ```     pub fn timeout(mut self, timeout: Duration) -> Self {         assert!(!timeout.is_zero(), \"timeout must be positive\");",
+    "site": "crates/ponko_net/src/messages.rs:549"
+  },
+  "crates/ponko_net/src/messages.rs:65085d06fb1f653d": {
+    "classification": "invariant",
+    "construction": "assert!( HEADER + COOKIE <= HELLO_BYTES, \"a challenge is never larger than its hello\" )",
+    "reason": "Compile-time check in a const item: a challenge (HEADER + COOKIE) fits in a padded hello; it fails the build, never a run.",
+    "site": "crates/ponko_net/src/messages.rs:76"
+  },
+  "crates/ponko_net/src/messages.rs:718a446af5fe0475": {
+    "classification": "invariant",
+    "construction": "assert!( TIMED_OUT.len() <= super::quality::HEARTBEAT_BYTES, \"the goodbye is never larger than the heartbeat it answers\" )",
+    "reason": "Compile-time check in a const item: the goodbye fits in the heartbeat it answers; it fails the build, never a run.",
+    "site": "crates/ponko_net/src/messages.rs:142"
+  },
+  "crates/ponko_net/src/messages.rs:75542fd00d2f8549": {
+    "classification": "caller-contract",
+    "construction": "assert!((2..=1025).contains(&players), \"players must be 2..=1025\")",
+    "reason": "NetMessages::loopback_link with a player count outside 2..=1025; documented under Panics.",
+    "site": "crates/ponko_net/src/messages.rs:970"
+  },
+  "crates/ponko_net/src/messages.rs:875e6f045ece053e": {
+    "classification": "invariant",
+    "construction": ".expect(\"nonce\")",
+    "reason": "Internal invariant: }         let kind = data[4];         let cn = u64::from_le_bytes(data[5..13].try_into().expect(\"nonce\"));         let sn = u64::from_le_bytes(data[13..21].try_into().expect(\"nonce\"));",
+    "site": "crates/ponko_net/src/messages.rs:846"
+  },
+  "crates/ponko_net/src/messages.rs:eee1159e439f80a2": {
+    "classification": "invariant",
+    "construction": ".expect(\"sequence\")",
+    "reason": "the slice is the 8 bytes taken just above",
+    "site": "crates/ponko_net/src/messages.rs:1438"
+  },
+  "crates/ponko_net/src/messages.rs:f0887c298608d635": {
+    "classification": "invariant",
+    "construction": ".expect(\"nonce\")",
+    "reason": "data is at least HEADER bytes, checked at the top",
+    "site": "crates/ponko_net/src/messages.rs:1605"
+  },
+  "crates/ponko_net/src/prediction.rs:233709b9d75182b7": {
+    "classification": "caller-contract",
+    "construction": "assert!( (1..=32768).contains(&capacity), \"Prediction: capacity must be 1..=32768\" )",
+    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// assert_eq!(p.unacked().len(), 0);     /// ```     pub fn with_capacity(state: S, capacity: usize) -> Self {         assert!(",
+    "site": "crates/ponko_net/src/prediction.rs:166"
+  },
+  "crates/ponko_net/src/prediction.rs:26b1b024958b791d": {
+    "classification": "caller-contract",
+    "construction": "assert!( (1..=32768).contains(&capacity), \"InputQueue: capacity must be 1..=32768\" )",
+    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// assert_eq!(q.stats().skipped, 1);     /// ```     pub fn with_capacity(capacity: usize) -> Self {         assert!(",
+    "site": "crates/ponko_net/src/prediction.rs:446"
+  },
+  "crates/ponko_net/src/prediction.rs:66bb3e44a66d1d6e": {
+    "classification": "invariant",
+    "construction": ".expect(\"over capacity\")",
+    "reason": "Internal invariant: self.queued.insert(at, (seq, input));         self.stats.received += 1;         if self.queued.len() > self.capacity {             let (dropped, input) = self.queued.pop_front().expect(\"over capacity\");",
+    "site": "crates/ponko_net/src/prediction.rs:482"
+  },
+  "crates/ponko_net/src/prediction.rs:7a7deb3163473b41": {
+    "classification": "invariant",
+    "construction": ".expect(\"front exists\")",
+    "reason": "Internal invariant: if seq_diff(p.seq, ack) > 0 {                 break;             }             let p = self.pending.pop_front().expect(\"front exists\");",
+    "site": "crates/ponko_net/src/prediction.rs:246"
+  },
+  "crates/ponko_net/src/rollback.rs:08e3ef4c00d1bbfd": {
+    "classification": "invariant",
+    "construction": "debug_assert_eq!(self.states[i].0, Some(from), \"rollbacks stay within the saved states\")",
+    "reason": "Internal invariant: && from < self.frame         {             let i = self.state_slot(from);             debug_assert_eq!(self.states[i].0, Some(from), \"rollbacks stay within the saved states\");",
+    "site": "crates/ponko_net/src/rollback.rs:444"
+  },
+  "crates/ponko_net/src/rollback.rs:137a684fae7e5933": {
+    "classification": "caller-contract",
+    "construction": "assert!( (1..=MAX_PREDICTION).contains(&ticks), \"max prediction is 1 to {MAX_PREDICTION} ticks\" )",
+    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// Unless `ticks` is 1 to 32, or if the session already ran a tick.     #[must_use]     pub fn max_prediction(mut self, ticks: u32) -> Self {         assert!(",
+    "site": "crates/ponko_net/src/rollback.rs:360"
+  },
+  "crates/ponko_net/src/rollback.rs:1e439f5aa525a051": {
+    "classification": "caller-contract",
+    "construction": "assert_eq!(self.frame, 0, \"set the input delay before the first tick\")",
+    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. #[must_use]     pub fn input_delay(mut self, ticks: u32) -> Self {         assert!(ticks <= MAX_DELAY, \"input delay is at most {MAX_DELAY} ticks\");         assert_eq!(self.frame, 0, \"set the input delay before the first tick\");",
+    "site": "crates/ponko_net/src/rollback.rs:345"
+  },
+  "crates/ponko_net/src/rollback.rs:7aa41397c1f9b273": {
+    "classification": "caller-contract",
+    "construction": "assert!(ticks <= MAX_DELAY, \"input delay is at most {MAX_DELAY} ticks\")",
+    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// If `ticks` is over 16, or the session already ran a tick.     #[must_use]     pub fn input_delay(mut self, ticks: u32) -> Self {         assert!(ticks <= MAX_DELAY, \"input delay is at most {MAX_DELAY} ticks\");",
+    "site": "crates/ponko_net/src/rollback.rs:344"
+  },
+  "crates/ponko_net/src/rollback.rs:80a336a9dcd49e03": {
+    "classification": "invariant",
+    "construction": "debug_assert!(HEADER <= out.len() && out.len() <= PACKET)",
+    "reason": "Internal invariant: count += 1;         }         out[count_at..count_at + 2].copy_from_slice(&count.to_le_bytes());         debug_assert!(HEADER <= out.len() && out.len() <= PACKET);",
+    "site": "crates/ponko_net/src/rollback.rs:611"
+  },
+  "crates/ponko_net/src/rollback.rs:8726ec10495e1939": {
+    "classification": "caller-contract",
+    "construction": "assert!( player < players, \"Rollback: player {player} of {players}; pass a zero-based player index below the count\" )",
+    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. (2..=crate::net::MAX_PLAYERS).contains(&players),             \"Rollback: expected 2 to 8 players; pass a player count in that range\"         );         assert!(",
+    "site": "crates/ponko_net/src/rollback.rs:300"
+  },
+  "crates/ponko_net/src/rollback.rs:904ccd657bd917f1": {
+    "classification": "caller-contract",
+    "construction": "assert!( self.scratch.len() <= crate::MAX_INPUT_BYTES, \"input is over {} bytes; send a smaller input type\", crate::MAX_INPUT_BYTES )",
+    "reason": "An input over MAX_INPUT_BYTES; the message names the limit and the fix (a smaller input type).",
+    "site": "crates/ponko_net/src/rollback.rs:616"
+  },
+  "crates/ponko_net/src/rollback.rs:9e3efa8d1cc1a27c": {
+    "classification": "caller-contract",
+    "construction": "assert_eq!(self.frame, 0, \"set the prediction window before the first tick\")",
+    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. (1..=MAX_PREDICTION).contains(&ticks),             \"max prediction is 1 to {MAX_PREDICTION} ticks\"         );         assert_eq!(self.frame, 0, \"set the prediction window before the first tick\");",
+    "site": "crates/ponko_net/src/rollback.rs:364"
+  },
+  "crates/ponko_net/src/rollback.rs:aa30788318f955d7": {
+    "classification": "caller-contract",
+    "construction": ".expect(\"Rollback: input serialization failed; fix the input type serializer\")",
+    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. for tick in first..self.have[me] {             self.scratch.clear();             serde_json::to_writer(&mut self.scratch, &self.inputs[me][slot(tick)])                 .expect(\"Rollback: input serialization failed; fix the input type serializer\");",
+    "site": "crates/ponko_net/src/rollback.rs:597"
+  },
+  "crates/ponko_net/src/rollback.rs:ab75a580f0c2c171": {
+    "classification": "caller-contract",
+    "construction": "assert!( (2..=crate::MAX_PLAYERS).contains(&players), \"Rollback: expected 2 to 8 players; pass a player count in that range\" )",
+    "reason": "Rollback with a player count outside 2 to 8; the message names the range.",
+    "site": "crates/ponko_net/src/rollback.rs:302"
+  },
+  "crates/ponko_net/src/rollback.rs:c025df1779bb24c2": {
+    "classification": "invariant",
+    "construction": ".expect(\"8 bytes\")",
+    "reason": "Internal invariant: self.take(2).map(|b| u16::from_le_bytes([b[0], b[1]]))     }     fn u64(&mut self) -> Option<u64> {         self.take(8).map(|b| u64::from_le_bytes(b.try_into().expect(\"8 bytes\")))",
+    "site": "crates/ponko_net/src/rollback.rs:703"
+  },
+  "crates/ponko_net/src/served.rs:07b4938278861bdb": {
+    "classification": "invariant",
+    "construction": "assert!(ENTRY * MAX_SERVED_PLAYERS <= TICK_BUDGET)",
+    "reason": "Compile-time check of packet layout constants: every slot joining or leaving at once fits a packet-sized tick.",
+    "site": "crates/ponko_net/src/served.rs:124"
+  },
+  "crates/ponko_net/src/served.rs:7d1dc38ab4edb7c8": {
+    "classification": "caller-contract",
+    "construction": "panic!(\"{problem}\")",
+    "reason": "Lockstep::serve_loopback with options out of range; documented under Panics, ServeOptions::problem says which.",
+    "site": "crates/ponko_net/src/served.rs:2828"
+  },
+  "crates/ponko_net/src/served.rs:86954d90c2fc6c94": {
+    "classification": "invariant",
+    "construction": "assert!(ENTRY + MAX_INPUT_BYTES <= TICK_BUDGET)",
+    "reason": "Compile-time check of packet layout constants: the largest ordinary input fits a packet-sized tick.",
+    "site": "crates/ponko_net/src/served.rs:123"
+  },
+  "crates/ponko_net/src/served.rs:93bf555b6bd49e56": {
+    "classification": "caller-contract",
+    "construction": "assert!( (1..=4096).contains(&clients), \"Lockstep::serve_loopback: expected 1 to 4096 clients, got {clients}\" )",
+    "reason": "Lockstep::serve_loopback with a client count outside 1 to 4096; documented under Panics.",
+    "site": "crates/ponko_net/src/served.rs:2830"
+  },
+  "crates/ponko_net/src/served.rs:a7e9f5b1e634d2a4": {
+    "classification": "invariant",
+    "construction": "assert!(ORDERS_HEADER + ORDER_HEADER + MAX_INPUT_BYTES <= PACKET)",
+    "reason": "Compile-time check in a const item: the largest input fits an ORDERS packet; it fails the build, never a run.",
+    "site": "crates/ponko_net/src/served.rs:89"
+  },
+  "crates/ponko_net/src/snapshots.rs:1effd9b7ae76b480": {
+    "classification": "forwarded-error",
+    "construction": "panic!(\"{message}\")",
+    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// ```     pub fn with_config(config: SnapshotConfig) -> Self {         if let Err(message) = config.validate() {             panic!(\"{message}\");",
+    "site": "crates/ponko_net/src/snapshots.rs:348"
+  },
+  "crates/ponko_net/src/snapshots.rs:ec501705190d309e": {
+    "classification": "caller-contract",
+    "construction": "assert!( delay.is_finite() && delay >= 0.0, \"SnapshotStream::set_delay: delay must be a finite number of seconds, 0 or more\" )",
+    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// assert_eq!(s.buffer().config().delay, 0.2);     /// ```     pub fn set_delay(&mut self, delay: f64) {         assert!(",
+    "site": "crates/ponko_net/src/snapshots.rs:778"
+  },
+  "crates/ponko_net/src/steam_messages.rs:524466a81d4459ba": {
+    "classification": "invariant",
+    "construction": ".expect(\"lobby result\")",
+    "reason": "Nothing panics while the lock is held: the callbacks only store the result.",
+    "site": "crates/ponko_net/src/steam_messages.rs:535"
+  },
+  "crates/ponko_net/src/steam_messages.rs:65cd028a8ace4fda": {
+    "classification": "invariant",
+    "construction": ".expect(\"lobby result\")",
+    "reason": "Internal invariant: }         self.pending             .lock()             .expect(\"lobby result\")",
+    "site": "crates/ponko_net/src/steam_messages.rs:232"
+  },
+  "crates/ponko_net/src/steam_messages.rs:d5d4e654cd2a458b": {
+    "classification": "invariant",
+    "construction": ".expect(\"lobby result\")",
+    "reason": "Internal invariant: the lobby-result mutex is only held for short field updates; poisoned only after a panic inside one. Unchanged, the result now holds a SteamLobbyId.",
+    "site": "crates/ponko_net/src/steam_messages.rs:25"
+  },
+  "crates/ponko_net/src/steam_messages.rs:ee3bd9eadc087773": {
+    "classification": "invariant",
+    "construction": ".expect(\"lobby result\")",
+    "reason": "Internal invariant: } impl Drop for SteamLobby {     fn drop(&mut self) {         let mut pending = self.pending.lock().expect(\"lobby result\");",
+    "site": "crates/ponko_net/src/steam_messages.rs:322"
+  },
+  "crates/ponko_net/src/steam_transport.rs:0b81f6d08c2ab748": {
+    "classification": "caller-contract",
+    "construction": "assert!( (2..=super::MAX_PLAYERS).contains(&players), \"Steam: expected 2 to 8 players; pass a player count in that range\" )",
+    "reason": "Lockstep::steam_host with a player count outside 2 to 8; documented under Panics.",
+    "site": "crates/ponko_net/src/steam_transport.rs:189"
+  },
+  "crates/ponko_net/src/steam_transport.rs:104ea6e556f4063e": {
+    "classification": "invariant",
+    "construction": ".expect(\"lobby\")",
+    "reason": "Internal invariant: }      fn lobby(&self) -> Option<LobbyId> {         self.lobby.lock().expect(\"lobby\").id",
+    "site": "crates/ponko_net/src/steam_transport.rs:92"
+  },
+  "crates/ponko_net/src/steam_transport.rs:1d1400fe494479ad": {
+    "classification": "invariant",
+    "construction": ".expect(\"lobby\")",
+    "reason": "Internal invariant: the lobby mutex is only held for a field write; it is poisoned only if one of these closures panicked. Unchanged, the join now takes a SteamLobbyId.",
+    "site": "crates/ponko_net/src/steam_transport.rs:229"
+  },
+  "crates/ponko_net/src/steam_transport.rs:414976b1a33eb14e": {
+    "classification": "invariant",
+    "construction": ".expect(\"lobby\")",
+    "reason": "Internal invariant: client             .matchmaking()             .create_lobby(LobbyType::FriendsOnly, players as u32, move |result| {                 let mut l = lobby.lock().expect(\"lobby\");",
+    "site": "crates/ponko_net/src/steam_transport.rs:191"
+  },
+  "crates/ponko_net/src/steam_transport.rs:7d03df5bd9c030f5": {
+    "classification": "invariant",
+    "construction": ".expect(\"invite\")",
+    "reason": "Internal invariant: the invite mutex is only held for a field write in the callback; poisoned only after a panic there. Unchanged, the callback now runs on SteamClient's inner client.",
+    "site": "crates/ponko_net/src/steam_transport.rs:292"
+  },
+  "crates/ponko_net/src/steam_transport.rs:824b70ee858cf6fa": {
+    "classification": "invariant",
+    "construction": ".expect(\"lobby\")",
+    "reason": "Internal invariant: if self.reported {             return None;         }         let e = self.lobby.lock().expect(\"lobby\").error.take();",
+    "site": "crates/ponko_net/src/steam_transport.rs:142"
+  },
+  "crates/ponko_net/src/steam_transport.rs:c637f8c8ca52d60b": {
+    "classification": "invariant",
+    "construction": ".expect(\"invite\")",
+    "reason": "Internal invariant: let start = crate::perf::Instant::now();     while start.elapsed() < timeout {         client.run_callbacks();         if let Some(lobby) = *accepted.lock().expect(\"invite\") {",
+    "site": "crates/ponko_net/src/steam_transport.rs:281"
+  },
+  "crates/ponko_net/src/websocket.rs:fe190064674efb66": {
+    "classification": "invariant",
+    "construction": ".expect(\"found\")",
+    "reason": "Internal invariant: break;                 };                 next = id + 1;                 let ws = self.conns.get_mut(&id).expect(\"found\");",
+    "site": "crates/ponko_net/src/websocket.rs:269"
+  },
   "src/access.rs:3afa485d5dfdd981": {
     "classification": "caller-contract",
     "construction": "panic!( \"system `{system}` went beyond its declared access: it {}. Declare it in its SystemAccess, \\ or register the system without one (exclusive).\", problems.join(\", it \") )",
@@ -1091,179 +1445,11 @@
     "reason": "Internal invariant: .any(|f| poly.max.y >= f.bottom - clearance && poly.min.y <= f.top && f.overlaps_rect(lo, hi));             self.mesh                 .set_poly_flags(poly.reference, u16::from(!blocked))                 .expect(\"cached polygon reference\");",
     "site": "src/nav3d/mod.rs:603"
   },
-  "src/net.rs:0a89b43feecc9db4": {
-    "classification": "invariant",
-    "construction": ".expect(\"address\")",
-    "reason": "A constant address that parses.",
-    "site": "src/net.rs:554"
-  },
-  "src/net.rs:10707e515ae44b9c": {
-    "classification": "invariant",
-    "construction": ".expect(\"bound socket\")",
-    "reason": "Internal invariant: self.recv_udp(buf)     }     fn local_addr(&self) -> SocketAddr {         self.socket.local_addr().expect(\"bound socket\")",
-    "site": "src/net.rs:1446"
-  },
-  "src/net.rs:43cb93e458c51593": {
-    "classification": "caller-contract",
-    "construction": "assert!(input.len() <= limit, \"{}\", too_large(input.len(), limit))",
-    "reason": "The message names the input's size, the limit (Lockstep::input_limit) and the fix: a smaller input or a larger ServeOptions::max_input_bytes; try_set_input_bytes returns it as an error.",
-    "site": "src/net.rs:994"
-  },
-  "src/net.rs:55dedcacfeef3dc8": {
-    "classification": "invariant",
-    "construction": "assert!(INPUTS_HEADER + BLOCK_HEADER + MAX_INPUT_BYTES <= PACKET)",
-    "reason": "Compile-time check of packet layout constants: the largest ordinary input fits an INPUTS packet.",
-    "site": "src/net.rs:222"
-  },
-  "src/net.rs:798fba5842287cab": {
-    "classification": "invariant",
-    "construction": ".expect(\"address\")",
-    "reason": "Internal invariant: let any: SocketAddr = if host.is_ipv4() {             \"0.0.0.0:0\".parse().expect(\"address\")         } else {             \"[::]:0\".parse().expect(\"address\")",
-    "site": "src/net.rs:341"
-  },
-  "src/net.rs:7dfde9fbc38e1d9c": {
-    "classification": "invariant",
-    "construction": ".expect(\"2 bytes\")",
-    "reason": "Internal invariant: self.take(1).map(|b| b[0])     }     fn u16(&mut self) -> Option<u16> {         self.take(2).map(|b| u16::from_le_bytes(b.try_into().expect(\"2 bytes\")))",
-    "site": "src/net.rs:1347"
-  },
-  "src/net.rs:81f078881549c64d": {
-    "classification": "caller-contract",
-    "construction": "panic!(\"{}\", too_large(len, limit))",
-    "reason": "The message names the input's size, the limit (Lockstep::input_limit) and the fix: a smaller input or a larger ServeOptions::max_input_bytes; try_set_input_bytes returns it as an error.",
-    "site": "src/net.rs:976"
-  },
-  "src/net.rs:8672134a6d157a79": {
-    "classification": "caller-contract",
-    "construction": ".expect(\"start_with is a host's setting; call it on Lockstep::host\")",
-    "reason": "Lockstep::start_with on a session that is not a host; documented under Panics.",
-    "site": "src/net.rs:836"
-  },
-  "src/net.rs:a0f4a9a05e0b4e64": {
-    "classification": "caller-contract",
-    "construction": "assert!(ticks <= MAX_DELAY, \"input delay is at most {MAX_DELAY} ticks\")",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// If `ticks` is over 64.     #[must_use]     pub fn input_delay(mut self, ticks: u32) -> Self {         assert!(ticks <= MAX_DELAY, \"input delay is at most {MAX_DELAY} ticks\");",
-    "site": "src/net.rs:486"
-  },
-  "src/net.rs:a1672409f9a2b6d2": {
-    "classification": "invariant",
-    "construction": ".expect(\"online\")",
-    "reason": "Internal invariant: fn waited(&mut self, now: Instant) -> bool {         if self.state == LockstepState::Connecting {             // Connecting has its own patience: the other side may still be starting.             let s = self.session.as_deref_mut().expect(\"online\");",
-    "site": "src/net.rs:747"
-  },
-  "src/net.rs:c025df1779bb24c2": {
-    "classification": "invariant",
-    "construction": ".expect(\"8 bytes\")",
-    "reason": "Internal invariant: self.take(4).map(|b| u32::from_le_bytes(b.try_into().expect(\"4 bytes\")))     }     fn u64(&mut self) -> Option<u64> {         self.take(8).map(|b| u64::from_le_bytes(b.try_into().expect(\"8 bytes\")))",
-    "site": "src/net.rs:1353"
-  },
-  "src/net.rs:de513003eef79254": {
-    "classification": "caller-contract",
-    "construction": "assert!( (2..=MAX_PLAYERS).contains(&players), \"Lockstep: expected 2 to 8 players; pass a player count in that range\" )",
-    "reason": "Lockstep::loopback with a player count outside 2 to 8; the message names the range.",
-    "site": "src/net.rs:637"
-  },
-  "src/net.rs:e44779f19de8832b": {
-    "classification": "invariant",
-    "construction": ".expect(\"4 bytes\")",
-    "reason": "Internal invariant: self.take(2).map(|b| u16::from_le_bytes(b.try_into().expect(\"2 bytes\")))     }     fn u32(&mut self) -> Option<u32> {         self.take(4).map(|b| u32::from_le_bytes(b.try_into().expect(\"4 bytes\")))",
-    "site": "src/net.rs:1350"
-  },
-  "src/net.rs:e648831952c4e009": {
-    "classification": "caller-contract",
-    "construction": "assert!( (1..=self.players.max(1)).contains(&players), \"start_with: expected 1 to {} players (the host counts), got {players}\", self.players )",
-    "reason": "Lockstep::start_with: the message names the accepted range (1 to the host's players) and the value given; documented under Panics.",
-    "site": "src/net.rs:697"
-  },
-  "src/net.rs:f513eccbcafd52c0": {
-    "classification": "caller-contract",
-    "construction": ".expect(\"Lockstep::set_input: input serialization failed; fix the input type serializer\")",
-    "reason": "Lockstep::set_input with a type whose serializer fails; documented under Panics.",
-    "site": "src/net.rs:1037"
-  },
   "src/net/game_rollback.rs:99a80dce085bc613": {
     "classification": "invariant",
     "construction": ".expect(\"rollback inputs type\")",
     "reason": "start_rollback sets the inputs to the session's own Vec<I>, and can't run while a tick runs through the session (not_advancing).",
     "site": "src/net/game_rollback.rs:301"
-  },
-  "src/net/interest.rs:517c6d9849c8b54c": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{message}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// ```     pub fn new(config: InterestConfig) -> Self {         if let Err(message) = config.validate() {             panic!(\"{message}\");",
-    "site": "src/net/interest.rs:258"
-  },
-  "src/net/link.rs:f1db41b6067982c3": {
-    "classification": "caller-contract",
-    "construction": "assert!((0.0..=1.0).contains(&share), \"loss must be a share from 0.0 to 1.0\")",
-    "reason": "LinkQuality::loss outside 0.0 to 1.0; documented under Panics.",
-    "site": "src/net/link.rs:86"
-  },
-  "src/net/messages.rs:196cba739fc4328e": {
-    "classification": "invariant",
-    "construction": ".expect(\"loopback inbox\")",
-    "reason": "Internal invariant: the loopback inbox lock is only held for a push or a pop, nothing panics while holding it, so it is never poisoned.",
-    "site": "src/net/messages.rs:472"
-  },
-  "src/net/messages.rs:26af48c2452f30a6": {
-    "classification": "caller-contract",
-    "construction": "assert!(!timeout.is_zero(), \"timeout must be positive\")",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. ///     .timeout(std::time::Duration::from_secs(3));     /// ```     pub fn timeout(mut self, timeout: Duration) -> Self {         assert!(!timeout.is_zero(), \"timeout must be positive\");",
-    "site": "src/net/messages.rs:549"
-  },
-  "src/net/messages.rs:75542fd00d2f8549": {
-    "classification": "caller-contract",
-    "construction": "assert!((2..=1025).contains(&players), \"players must be 2..=1025\")",
-    "reason": "NetMessages::loopback_link with a player count outside 2..=1025; documented under Panics.",
-    "site": "src/net/messages.rs:970"
-  },
-  "src/net/messages.rs:875e6f045ece053e": {
-    "classification": "invariant",
-    "construction": ".expect(\"nonce\")",
-    "reason": "Internal invariant: }         let kind = data[4];         let cn = u64::from_le_bytes(data[5..13].try_into().expect(\"nonce\"));         let sn = u64::from_le_bytes(data[13..21].try_into().expect(\"nonce\"));",
-    "site": "src/net/messages.rs:846"
-  },
-  "src/net/messages.rs:eee1159e439f80a2": {
-    "classification": "invariant",
-    "construction": ".expect(\"sequence\")",
-    "reason": "the slice is the 8 bytes taken just above",
-    "site": "src/net/messages.rs:1438"
-  },
-  "src/net/messages.rs:f0887c298608d635": {
-    "classification": "invariant",
-    "construction": ".expect(\"nonce\")",
-    "reason": "data is at least HEADER bytes, checked at the top",
-    "site": "src/net/messages.rs:1605"
-  },
-  "src/net/messages.rs:ff0194de9ba88434": {
-    "classification": "invariant",
-    "construction": "assert!( HEADER + COOKIE <= HELLO_BYTES, \"a challenge is never larger than its hello\" )",
-    "reason": "Compile-time check in a const item: a challenge (HEADER + COOKIE) fits in a padded hello; it fails the build, never a run.",
-    "site": "src/net/messages.rs:47"
-  },
-  "src/net/prediction.rs:233709b9d75182b7": {
-    "classification": "caller-contract",
-    "construction": "assert!( (1..=32768).contains(&capacity), \"Prediction: capacity must be 1..=32768\" )",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// assert_eq!(p.unacked().len(), 0);     /// ```     pub fn with_capacity(state: S, capacity: usize) -> Self {         assert!(",
-    "site": "src/net/prediction.rs:166"
-  },
-  "src/net/prediction.rs:26b1b024958b791d": {
-    "classification": "caller-contract",
-    "construction": "assert!( (1..=32768).contains(&capacity), \"InputQueue: capacity must be 1..=32768\" )",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// assert_eq!(q.stats().skipped, 1);     /// ```     pub fn with_capacity(capacity: usize) -> Self {         assert!(",
-    "site": "src/net/prediction.rs:446"
-  },
-  "src/net/prediction.rs:66bb3e44a66d1d6e": {
-    "classification": "invariant",
-    "construction": ".expect(\"over capacity\")",
-    "reason": "Internal invariant: self.queued.insert(at, (seq, input));         self.stats.received += 1;         if self.queued.len() > self.capacity {             let (dropped, input) = self.queued.pop_front().expect(\"over capacity\");",
-    "site": "src/net/prediction.rs:482"
-  },
-  "src/net/prediction.rs:7a7deb3163473b41": {
-    "classification": "invariant",
-    "construction": ".expect(\"front exists\")",
-    "reason": "Internal invariant: if seq_diff(p.seq, ack) > 0 {                 break;             }             let p = self.pending.pop_front().expect(\"front exists\");",
-    "site": "src/net/prediction.rs:246"
   },
   "src/net/replicate.rs:0d2d9e753477f92b": {
     "classification": "caller-contract",
@@ -1499,102 +1685,6 @@
     "reason": "Debug check: begin_level stores one stride of words for each of the shared entities.",
     "site": "src/net/replicate/server.rs:532"
   },
-  "src/net/rollback.rs:08e3ef4c00d1bbfd": {
-    "classification": "invariant",
-    "construction": "debug_assert_eq!(self.states[i].0, Some(from), \"rollbacks stay within the saved states\")",
-    "reason": "Internal invariant: && from < self.frame         {             let i = self.state_slot(from);             debug_assert_eq!(self.states[i].0, Some(from), \"rollbacks stay within the saved states\");",
-    "site": "src/net/rollback.rs:444"
-  },
-  "src/net/rollback.rs:137a684fae7e5933": {
-    "classification": "caller-contract",
-    "construction": "assert!( (1..=MAX_PREDICTION).contains(&ticks), \"max prediction is 1 to {MAX_PREDICTION} ticks\" )",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// Unless `ticks` is 1 to 32, or if the session already ran a tick.     #[must_use]     pub fn max_prediction(mut self, ticks: u32) -> Self {         assert!(",
-    "site": "src/net/rollback.rs:360"
-  },
-  "src/net/rollback.rs:1e439f5aa525a051": {
-    "classification": "caller-contract",
-    "construction": "assert_eq!(self.frame, 0, \"set the input delay before the first tick\")",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. #[must_use]     pub fn input_delay(mut self, ticks: u32) -> Self {         assert!(ticks <= MAX_DELAY, \"input delay is at most {MAX_DELAY} ticks\");         assert_eq!(self.frame, 0, \"set the input delay before the first tick\");",
-    "site": "src/net/rollback.rs:345"
-  },
-  "src/net/rollback.rs:2ff219422ec68839": {
-    "classification": "caller-contract",
-    "construction": "assert!( self.scratch.len() <= crate::net::MAX_INPUT_BYTES, \"input is over {} bytes; send a smaller input type\", crate::net::MAX_INPUT_BYTES )",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. self.scratch.clear();             serde_json::to_writer(&mut self.scratch, &self.inputs[me][slot(tick)])                 .expect(\"Rollback: input serialization failed; fix the input type serializer\");             assert!(",
-    "site": "src/net/rollback.rs:598"
-  },
-  "src/net/rollback.rs:7aa41397c1f9b273": {
-    "classification": "caller-contract",
-    "construction": "assert!(ticks <= MAX_DELAY, \"input delay is at most {MAX_DELAY} ticks\")",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// If `ticks` is over 16, or the session already ran a tick.     #[must_use]     pub fn input_delay(mut self, ticks: u32) -> Self {         assert!(ticks <= MAX_DELAY, \"input delay is at most {MAX_DELAY} ticks\");",
-    "site": "src/net/rollback.rs:344"
-  },
-  "src/net/rollback.rs:80a336a9dcd49e03": {
-    "classification": "invariant",
-    "construction": "debug_assert!(HEADER <= out.len() && out.len() <= PACKET)",
-    "reason": "Internal invariant: count += 1;         }         out[count_at..count_at + 2].copy_from_slice(&count.to_le_bytes());         debug_assert!(HEADER <= out.len() && out.len() <= PACKET);",
-    "site": "src/net/rollback.rs:611"
-  },
-  "src/net/rollback.rs:8726ec10495e1939": {
-    "classification": "caller-contract",
-    "construction": "assert!( player < players, \"Rollback: player {player} of {players}; pass a zero-based player index below the count\" )",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. (2..=crate::net::MAX_PLAYERS).contains(&players),             \"Rollback: expected 2 to 8 players; pass a player count in that range\"         );         assert!(",
-    "site": "src/net/rollback.rs:300"
-  },
-  "src/net/rollback.rs:9e3efa8d1cc1a27c": {
-    "classification": "caller-contract",
-    "construction": "assert_eq!(self.frame, 0, \"set the prediction window before the first tick\")",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. (1..=MAX_PREDICTION).contains(&ticks),             \"max prediction is 1 to {MAX_PREDICTION} ticks\"         );         assert_eq!(self.frame, 0, \"set the prediction window before the first tick\");",
-    "site": "src/net/rollback.rs:364"
-  },
-  "src/net/rollback.rs:aa30788318f955d7": {
-    "classification": "caller-contract",
-    "construction": ".expect(\"Rollback: input serialization failed; fix the input type serializer\")",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. for tick in first..self.have[me] {             self.scratch.clear();             serde_json::to_writer(&mut self.scratch, &self.inputs[me][slot(tick)])                 .expect(\"Rollback: input serialization failed; fix the input type serializer\");",
-    "site": "src/net/rollback.rs:597"
-  },
-  "src/net/rollback.rs:c025df1779bb24c2": {
-    "classification": "invariant",
-    "construction": ".expect(\"8 bytes\")",
-    "reason": "Internal invariant: self.take(2).map(|b| u16::from_le_bytes([b[0], b[1]]))     }     fn u64(&mut self) -> Option<u64> {         self.take(8).map(|b| u64::from_le_bytes(b.try_into().expect(\"8 bytes\")))",
-    "site": "src/net/rollback.rs:703"
-  },
-  "src/net/rollback.rs:ebe9ce8e8247f250": {
-    "classification": "caller-contract",
-    "construction": "assert!( (2..=crate::net::MAX_PLAYERS).contains(&players), \"Rollback: expected 2 to 8 players; pass a player count in that range\" )",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// Unless `players` is 2 to 8 and `player` below it.     #[must_use]     pub fn new(players: usize, player: usize) -> Self {         assert!(",
-    "site": "src/net/rollback.rs:296"
-  },
-  "src/net/served.rs:07b4938278861bdb": {
-    "classification": "invariant",
-    "construction": "assert!(ENTRY * MAX_SERVED_PLAYERS <= TICK_BUDGET)",
-    "reason": "Compile-time check of packet layout constants: every slot joining or leaving at once fits a packet-sized tick.",
-    "site": "src/net/served.rs:124"
-  },
-  "src/net/served.rs:7d1dc38ab4edb7c8": {
-    "classification": "caller-contract",
-    "construction": "panic!(\"{problem}\")",
-    "reason": "Lockstep::serve_loopback with options out of range; documented under Panics, ServeOptions::problem says which.",
-    "site": "src/net/served.rs:2828"
-  },
-  "src/net/served.rs:86954d90c2fc6c94": {
-    "classification": "invariant",
-    "construction": "assert!(ENTRY + MAX_INPUT_BYTES <= TICK_BUDGET)",
-    "reason": "Compile-time check of packet layout constants: the largest ordinary input fits a packet-sized tick.",
-    "site": "src/net/served.rs:123"
-  },
-  "src/net/served.rs:93bf555b6bd49e56": {
-    "classification": "caller-contract",
-    "construction": "assert!( (1..=4096).contains(&clients), \"Lockstep::serve_loopback: expected 1 to 4096 clients, got {clients}\" )",
-    "reason": "Lockstep::serve_loopback with a client count outside 1 to 4096; documented under Panics.",
-    "site": "src/net/served.rs:2830"
-  },
-  "src/net/served.rs:a7e9f5b1e634d2a4": {
-    "classification": "invariant",
-    "construction": "assert!(ORDERS_HEADER + ORDER_HEADER + MAX_INPUT_BYTES <= PACKET)",
-    "reason": "Compile-time check in a const item: the largest input fits an ORDERS packet; it fails the build, never a run.",
-    "site": "src/net/served.rs:89"
-  },
   "src/net/service.rs:887f6791caaee9e6": {
     "classification": "caller-contract",
     "construction": "assert!( !self.advancing, \"ctx.net.{call} in a simulation system that a rollback session runs; \\ start and stop sessions in setup or frame systems\" )",
@@ -1606,90 +1696,6 @@
     "construction": ".expect(\"a rollback session has inputs\")",
     "reason": "Only called while a session advances, and start/stop_rollback (the only writers) can't run then.",
     "site": "src/net/service.rs:227"
-  },
-  "src/net/snapshots.rs:1effd9b7ae76b480": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{message}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// ```     pub fn with_config(config: SnapshotConfig) -> Self {         if let Err(message) = config.validate() {             panic!(\"{message}\");",
-    "site": "src/net/snapshots.rs:348"
-  },
-  "src/net/snapshots.rs:ec501705190d309e": {
-    "classification": "caller-contract",
-    "construction": "assert!( delay.is_finite() && delay >= 0.0, \"SnapshotStream::set_delay: delay must be a finite number of seconds, 0 or more\" )",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// assert_eq!(s.buffer().config().delay, 0.2);     /// ```     pub fn set_delay(&mut self, delay: f64) {         assert!(",
-    "site": "src/net/snapshots.rs:778"
-  },
-  "src/net/steam.rs:0b81f6d08c2ab748": {
-    "classification": "caller-contract",
-    "construction": "assert!( (2..=super::MAX_PLAYERS).contains(&players), \"Steam: expected 2 to 8 players; pass a player count in that range\" )",
-    "reason": "Lockstep::steam_host with a player count outside 2 to 8; documented under Panics.",
-    "site": "src/net/steam.rs:189"
-  },
-  "src/net/steam.rs:104ea6e556f4063e": {
-    "classification": "invariant",
-    "construction": ".expect(\"lobby\")",
-    "reason": "Internal invariant: }      fn lobby(&self) -> Option<LobbyId> {         self.lobby.lock().expect(\"lobby\").id",
-    "site": "src/net/steam.rs:92"
-  },
-  "src/net/steam.rs:1d1400fe494479ad": {
-    "classification": "invariant",
-    "construction": ".expect(\"lobby\")",
-    "reason": "Internal invariant: the lobby mutex is only held for a field write; it is poisoned only if one of these closures panicked. Unchanged, the join now takes a SteamLobbyId.",
-    "site": "src/net/steam.rs:229"
-  },
-  "src/net/steam.rs:414976b1a33eb14e": {
-    "classification": "invariant",
-    "construction": ".expect(\"lobby\")",
-    "reason": "Internal invariant: client             .matchmaking()             .create_lobby(LobbyType::FriendsOnly, players as u32, move |result| {                 let mut l = lobby.lock().expect(\"lobby\");",
-    "site": "src/net/steam.rs:191"
-  },
-  "src/net/steam.rs:7d03df5bd9c030f5": {
-    "classification": "invariant",
-    "construction": ".expect(\"invite\")",
-    "reason": "Internal invariant: the invite mutex is only held for a field write in the callback; poisoned only after a panic there. Unchanged, the callback now runs on SteamClient's inner client.",
-    "site": "src/net/steam.rs:292"
-  },
-  "src/net/steam.rs:824b70ee858cf6fa": {
-    "classification": "invariant",
-    "construction": ".expect(\"lobby\")",
-    "reason": "Internal invariant: if self.reported {             return None;         }         let e = self.lobby.lock().expect(\"lobby\").error.take();",
-    "site": "src/net/steam.rs:142"
-  },
-  "src/net/steam.rs:c637f8c8ca52d60b": {
-    "classification": "invariant",
-    "construction": ".expect(\"invite\")",
-    "reason": "Internal invariant: let start = crate::perf::Instant::now();     while start.elapsed() < timeout {         client.run_callbacks();         if let Some(lobby) = *accepted.lock().expect(\"invite\") {",
-    "site": "src/net/steam.rs:281"
-  },
-  "src/net/steam_messages.rs:524466a81d4459ba": {
-    "classification": "invariant",
-    "construction": ".expect(\"lobby result\")",
-    "reason": "Nothing panics while the lock is held: the callbacks only store the result.",
-    "site": "src/net/steam_messages.rs:535"
-  },
-  "src/net/steam_messages.rs:65cd028a8ace4fda": {
-    "classification": "invariant",
-    "construction": ".expect(\"lobby result\")",
-    "reason": "Internal invariant: }         self.pending             .lock()             .expect(\"lobby result\")",
-    "site": "src/net/steam_messages.rs:232"
-  },
-  "src/net/steam_messages.rs:d5d4e654cd2a458b": {
-    "classification": "invariant",
-    "construction": ".expect(\"lobby result\")",
-    "reason": "Internal invariant: the lobby-result mutex is only held for short field updates; poisoned only after a panic inside one. Unchanged, the result now holds a SteamLobbyId.",
-    "site": "src/net/steam_messages.rs:25"
-  },
-  "src/net/steam_messages.rs:ee3bd9eadc087773": {
-    "classification": "invariant",
-    "construction": ".expect(\"lobby result\")",
-    "reason": "Internal invariant: } impl Drop for SteamLobby {     fn drop(&mut self) {         let mut pending = self.pending.lock().expect(\"lobby result\");",
-    "site": "src/net/steam_messages.rs:322"
-  },
-  "src/net/websocket.rs:fe190064674efb66": {
-    "classification": "invariant",
-    "construction": ".expect(\"found\")",
-    "reason": "Internal invariant: break;                 };                 next = id + 1;                 let ws = self.conns.get_mut(&id).expect(\"found\");",
-    "site": "src/net/websocket.rs:269"
   },
   "src/perf_report.rs:d2e642f9a7463b19": {
     "classification": "forwarded-error",
@@ -1859,12 +1865,6 @@
     "reason": "Internal invariant: /// threads may write the same `i`.     #[inline]     pub unsafe fn write(&self, i: usize, texture: u32, z: f32, instance: SpriteInstance) {         debug_assert!(i < self.n);",
     "site": "src/render/batch.rs:196"
   },
-  "src/render/gpu.rs:04d9e9c35c348859": {
-    "classification": "invariant",
-    "construction": ".expect(\"live\")",
-    "reason": "Internal invariant: checked live by the let-else just above.",
-    "site": "src/render/gpu.rs:1695"
-  },
   "src/render/gpu.rs:0898592573a448f9": {
     "classification": "invariant",
     "construction": "debug_assert_eq!(rgba.len(), (width * height * 4) as usize)",
@@ -1883,18 +1883,6 @@
     "reason": "Internal invariant: self.material_mips(desc);         let device = self.device.clone();         self.three();         let three = self.three.as_mut().expect(\"just made\");",
     "site": "src/render/gpu.rs:834"
   },
-  "src/render/gpu.rs:7a04fec5b3def5f1": {
-    "classification": "invariant",
-    "construction": ".expect(\"live\")",
-    "reason": "Internal invariant: the texture was looked up live above in the same call, with no free in between.",
-    "site": "src/render/gpu.rs:1406"
-  },
-  "src/render/gpu.rs:9b621c50f52f8200": {
-    "classification": "invariant",
-    "construction": ".expect(\"still live\")",
-    "reason": "Internal invariant: the texture was looked up live above in the same call, with no free in between.",
-    "site": "src/render/gpu.rs:1613"
-  },
   "src/render/gpu.rs:c16d6516135a0bb4": {
     "classification": "invariant",
     "construction": "debug_assert_eq!(rgba.len(), (size[0] * size[1] * 4) as usize)",
@@ -1912,12 +1900,6 @@
     "construction": ".expect(\"a live panel target\")",
     "reason": "Internal invariant: panels whose target texture is freed are filtered out when the frame is collected.",
     "site": "src/render/gpu.rs:2891"
-  },
-  "src/render/gpu.rs:ee7d86c88907e389": {
-    "classification": "invariant",
-    "construction": ".expect(\"live\")",
-    "reason": "Internal invariant: the texture was looked up live above in the same call, with no free in between.",
-    "site": "src/render/gpu.rs:1368"
   },
   "src/render/gpu3d/crowds.rs:9938224edfd4907d": {
     "classification": "invariant",
@@ -3701,12 +3683,6 @@
     "reason": "the child ids come from the live node's children list just read",
     "site": "src/ui/retained.rs:2127"
   },
-  "src/ui/retained.rs:4307037e9cf5f2e5": {
-    "classification": "caller-contract",
-    "construction": ".expect(\"UI parent is freed or absent; add a live parent in this UI first\")",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. pub fn add_child(&mut self, parent: UiId, widget: UiWidget, layout: UiLayout) -> UiId {         let p = self             .node(parent)             .expect(\"UI parent is freed or absent; add a live parent in this UI first\")",
-    "site": "src/ui/retained.rs:724"
-  },
   "src/ui/retained.rs:4727205abcb0f865": {
     "classification": "caller-contract",
     "construction": "assert!( !self.huds.contains(&root), \"UI screen is shown as a HUD; hide the HUD before pushing it\" )",
@@ -3755,24 +3731,6 @@
     "reason": "Internal invariant: n.caret = lo;                 changed = true;             } else if backspace && n.caret > 0 {                 let prev = n.text[..n.caret].char_indices().next_back().unwrap().0;",
     "site": "src/ui/retained.rs:1873"
   },
-  "src/ui/retained.rs:88d384c31ab42925": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: let n = self.node(id).unwrap();                 if n.widget == UiWidget::TextInput {                     let caret = self.caret_at(id, input.pointer);                     let n = self.node_mut(id).unwrap();",
-    "site": "src/ui/retained.rs:1613"
-  },
-  "src/ui/retained.rs:926c590876b762a0": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: };         let count = self.node(id).unwrap().children.len();         for i in 0..count {             let child = self.node(id).unwrap().children[i];",
-    "site": "src/ui/retained.rs:1571"
-  },
-  "src/ui/retained.rs:98348d92827d9ed0": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "hovered comes from this frame's hit test over live nodes, and raising windows removes none",
-    "site": "src/ui/retained.rs:2480"
-  },
   "src/ui/retained.rs:9f17f6e6e89425c0": {
     "classification": "invariant",
     "construction": ".unwrap()",
@@ -3784,12 +3742,6 @@
     "construction": "assert!( self.node(root).is_some_and(|n| n.parent.is_none()), \"UI HUD must be a detached root; add a root node or detach it first\" )",
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// assert!(ui.is_shown(coins), \"Escape leaves a HUD up\");     /// ```     pub fn show_hud(&mut self, root: UiId) {         assert!(",
     "site": "src/ui/retained.rs:1120"
-  },
-  "src/ui/retained.rs:b9b01831c8f59645": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: if !self.interactive(id) {             return;         }         match self.node(id).unwrap().widget {",
-    "site": "src/ui/retained.rs:1794"
   },
   "src/ui/retained.rs:c3dbf7b74d6b2dfb": {
     "classification": "invariant",
@@ -3826,18 +3778,6 @@
     "construction": ".unwrap()",
     "reason": "Internal invariant: fn reveal_focus(&mut self) {         let Some(id) = self.focus else { return };         let mut rect = self.node(id).unwrap().rect;         let mut at = self.node(id).unwrap().parent;",
     "site": "src/ui/retained.rs:1732"
-  },
-  "src/ui/retained.rs:e494d03e5b072eab": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: }                     }                     Drag::Bar(id, start, offset) => {                         let n = self.node(id).unwrap();",
-    "site": "src/ui/retained.rs:1661"
-  },
-  "src/ui/retained.rs:e61b4eb46337a31e": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: .min(h);                         let track = (h - thumb).max(1.0);                         let value = offset + (input.pointer.y - start) / track * n.max_scroll.y;                         self.node_mut(id).unwrap().scroll.y = value;",
-    "site": "src/ui/retained.rs:1668"
   },
   "src/ui/retained.rs:f11a1f1c8d0edc42": {
     "classification": "invariant",
