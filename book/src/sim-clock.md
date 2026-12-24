@@ -113,11 +113,17 @@ fn swing(ctx: &mut Ctx) {
 }
 ```
 
+### A pause menu
+
+If the pause is a [state of the game](states.md#a-stack-pause-over-play), as a menu is,
+`Game::pause_in(Screen::Paused)` pauses the clock as long as that state is on the stack,
+and there is nothing to resume by hand. It also holds in headless runs, whose ticks are
+counted on.
+
 ### Pausing only physics
 
-`ctx.time.pause()` stops every sim system, including the one that would
-read the "resume" press. A pause screen that keeps its rules in sim systems
-holds only the physics step instead, with `ctx.physics.pause()`:
+`ctx.physics.pause()` holds the physics step alone, for a scene in which the
+rules go on:
 
 <div class="lang-pair">
 <div>

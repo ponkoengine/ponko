@@ -3844,6 +3844,15 @@ static ponko::game& pause_menu_sound(ponko::game& game) {
 }
 // ANCHOR_END: audio_pause
 
+static ponko::game& pausing_states(ponko::game& game) {
+    enum class screen : std::uint32_t { playing, paused, lost };
+    // ANCHOR: pause_in
+    game.state(screen::playing);
+    game.pause_in(screen::paused).pause_in(screen::lost);
+    // ANCHOR_END: pause_in
+    return game;
+}
+
 // ANCHOR: audio_voices
 static void voice_limits(ponko::ctx& ctx, ponko::sound line) {
     ctx.set_audio_voice_limit(48);
@@ -6281,6 +6290,11 @@ int main() {
                 if (!ctx.sound_is_playing(talk.speaking)) std::abort();
             });
         if (!talk.lines.empty()) std::abort(); // all of them were said
+    }
+    {
+        ponko::game game("pausing states guide", 1, 1);
+        pausing_states(game);
+        game.run_headless(1);
     }
     {
         ponko::game game("pause guide", 1, 1);

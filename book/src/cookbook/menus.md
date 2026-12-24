@@ -9,7 +9,7 @@ A pause menu, a title screen, game over, a heads-up display, a volume slider and
 
 ## A pause menu
 
-Escape pushes the `Paused` state, which stops the simulation systems that run only while playing. `state_screen` ties a UI screen to the state: the menu is built each time the game enters `Paused` and taken down when it leaves. Closing the screen leaves the state too: Escape closes it, and so does Resume, a button marked `closes_screen`. So the only code of the game's own is the key that pauses.
+Escape pushes the `Paused` state, and `pause_in` holds the world as long as it lasts. `state_screen` ties a UI screen to the state: the menu is built each time the game enters `Paused` and taken down when it leaves. Closing the screen leaves the state too: Escape closes it, and so does Resume, a button marked `closes_screen`. So the only code of the game's own is the key that pauses.
 
 <div class="lang-pair">
 <div>

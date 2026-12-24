@@ -14679,6 +14679,9 @@ public:
         const auto from = static_cast<std::uint32_t>(playing), to = static_cast<std::uint32_t>(paused);
         return check(ponko_game_pause_when_away(raw_, &from, &to, flags));
     }
+    /// Stops the game's clock as long as state `s` is on the stack, as ctx::pause does: all a pause menu needs
+    /// (Rust `Game::pause_in`). Call state() first.
+    template<class S> game& pause_in(S s) { return check(ponko_game_pause_in(raw_, static_cast<std::uint32_t>(s))); }
     /// Pauses the `buses` named (made if missing) while state `s` is on the stack (Rust
     /// `Game::pause_audio_in`): a pause menu pushed over play pauses the world's sound. Call state() first.
     template<class S> game& pause_audio_in(S s, const std::vector<const char*>& buses) {
