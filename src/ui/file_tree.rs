@@ -1502,6 +1502,8 @@ impl Ui {
         }
         if let Some([left, top, right, bottom]) = look.and_then(|l| self.styles.look(l).padding) {
             l = l.paddings(left, top, right, bottom);
+            // The style's, which another theme changes; not the file's own.
+            l.fit.bare = false;
         }
         if root && detached {
             // A menu is in the middle; a screen with nothing drawn is the

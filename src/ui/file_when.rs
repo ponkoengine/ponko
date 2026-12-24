@@ -343,7 +343,7 @@ impl Ui {
     /// Has the rules of UI files (`"touch"` and `"controller"` in `"when"`) go
     /// by this device, whatever the player uses: a setting for a game that is
     /// played on a television. `None` goes by the player again, as
-    /// [`ctx.ui`](crate::context::Ctx::ui) does by itself, a moment after the
+    /// [`ctx.ui`](crate::ctx::Ctx::ui) does by itself, a moment after the
     /// other device is taken.
     /// ```
     /// use ponko::ui::{Ui, UiDevice};

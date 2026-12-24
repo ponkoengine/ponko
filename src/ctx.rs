@@ -240,6 +240,8 @@ pub struct Ctx {
     pub(crate) seed: u64,
     /// Index of the running system, so systems get different random streams.
     pub(crate) system_index: usize,
+    /// The device the game is played as (`crate::device`).
+    pub(crate) played_as: Option<crate::device::PlayedAs>,
     /// No window or GPU (`Game::run_headless`): textures are size-only handles.
     pub(crate) headless: bool,
     /// A headless run whose frames come at a rate of their own
@@ -656,6 +658,7 @@ impl Ctx {
             spare_tweening: Vec::new(),
             seed: crate::random::DEFAULT_SEED,
             system_index: 0,
+            played_as: None,
             headless: false,
             own_frame_rate: false,
             crash: None,
@@ -1060,6 +1063,7 @@ impl Ctx {
         // What a system feeds from now on reaches the UI between systems.
         self.input.mark_ui_seen();
         self.update_touch_controls();
+        self.check_device(self.time.frame_dt());
         // After the UI, which goes first.
         self.update_pointer();
     }
@@ -1137,12 +1141,12 @@ impl Ctx {
     /// ```
     /// use ponko::prelude::*;
     /// let world = Game::new("t", 1, 1)
-    ///     .sim_system(|ctx| {
+    ///     .sim_system(|ctx: &mut Ctx| {
     ///         if ctx.time.sim_tick() == 3 {
     ///             ctx.quit();
     ///         }
     ///     })
-    ///     .sim_system(|ctx| {
+    ///     .sim_system(|ctx: &mut Ctx| {
     ///         let quit = ctx.quit_requested();
     ///         ctx.world.resource_mut::<Vec<bool>>().push(quit);
     ///     })

@@ -212,7 +212,6 @@ impl LodLevel {
 /// longer, and while a crossfade runs both levels are drawn, each with a
 /// dither pattern. Turning `crossfade` off draws one level at a time.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct LodSettings {
     /// Multiplies every group's screen height before it is compared with
     /// the levels' thresholds, so 2 keeps detailed levels up to twice as
@@ -297,7 +296,7 @@ pub struct LodHysteresis(#[field(range = 0.0..=1.0)] pub f32);
 /// fade.
 ///
 /// Each camera (the main one, and each render target's) fades on its own
-/// clock, the frame time ([`Time::frame_dt`](crate::time::Time::frame_dt)).
+/// clock, the frame time (`Time::frame_dt`).
 /// Views collected without one (light probe captures) switch at once.
 ///
 /// In scene files it's `"LodFadeTime": 0.5`.

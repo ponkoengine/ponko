@@ -480,7 +480,6 @@ pub struct Level {
 /// ```
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
-#[non_exhaustive]
 pub struct LevelOptions {
     /// Prefabs by object class (or name): `(class, prefab path)`.
     pub prefabs: Vec<(String, String)>,

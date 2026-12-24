@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 const MIB: f64 = 1024.0 * 1024.0;
 
 /// The GPU memory the engine holds, in bytes, by what it is for: part of a
-/// windowed game's [`PerfReport`] ([`PerfReport::gpu_memory`]), its budget
-/// ([`Budget::gpu_memory_mb`]), the profiling overlay and the control
+/// windowed game's `PerfReport` (`PerfReport::gpu_memory`), its budget
+/// (`Budget::gpu_memory_mb`), the profiling overlay and the control
 /// endpoint's `perf.get`.
 ///
 /// Counted from the textures and buffers the renderer holds, each once
@@ -154,7 +154,7 @@ impl fmt::Display for GpuMemory {
 }
 
 /// Why the profiler has no usable GPU time for the latest frame
-/// ([`Perf::gpu_untimed`](crate::perf::Perf::gpu_untimed)): `gpu_ms` is
+/// (`Perf::gpu_untimed`): `gpu_ms` is
 /// `None`, or the GPU times shown are from an earlier frame.
 ///
 /// More reasons may be added; match with a `_` arm.
@@ -176,7 +176,7 @@ pub enum GpuUntimed {
     /// holds as many as the engine takes on this backend (Metal allows 32
     /// per process). Dropping another device's renderer frees one.
     QuerySetBudget,
-    /// GPU timing is off ([`GpuTiming::Off`](crate::perf::GpuTiming::Off))
+    /// GPU timing is off (`GpuTiming::Off`)
     /// and nothing else reads GPU times.
     Off,
     /// No timed frame's timestamps have come back yet: the first ones are
@@ -225,7 +225,7 @@ impl fmt::Display for GpuUntimed {
     }
 }
 
-/// One GPU pass of a frame, from [`Perf::gpu_passes`](crate::perf::Perf::gpu_passes).
+/// One GPU pass of a frame, from `Perf::gpu_passes`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GpuPass {
     /// What the pass draws ("shadows 0", "opaque", "bloom", ...). Passes
@@ -250,7 +250,7 @@ pub struct PassSpan {
 /// stays behind shows up here. `None` in headless runs, which have no GPU.
 /// The game's assets only: all the GPU memory the engine holds, frame
 /// targets, shadow maps and skinning included, is in
-/// [`PerfReport::gpu_memory`](crate::perf::PerfReport::gpu_memory).
+/// `PerfReport::gpu_memory`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
 pub struct GpuResidency {
@@ -275,7 +275,7 @@ pub struct GpuResidency {
 }
 
 /// The CPU memory the renderer keeps about textures' alpha, from
-/// [`AssetInventory::texture_alpha`]. Every texture uploaded from pixels
+/// `AssetInventory::texture_alpha`. Every texture uploaded from pixels
 /// keeps a small summary (size, fully opaque, a hash) so uploads that leave
 /// alpha alone keep cached cutout shadows; only a texture a cutout material
 /// reads as its base map also keeps a mask, one byte per texel, and only

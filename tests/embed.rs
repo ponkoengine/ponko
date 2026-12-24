@@ -3,7 +3,6 @@
 #![cfg(all(feature = "embed", feature = "3d"))]
 
 use ponko::actions::InputEvent;
-use ponko::embed::Gpu;
 use ponko::prelude::*;
 use ponko::ui::{UiLayout, UiWindowOptions};
 

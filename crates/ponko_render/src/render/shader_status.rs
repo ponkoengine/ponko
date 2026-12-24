@@ -8,7 +8,7 @@
 pub enum ShaderKind {
     #[cfg_attr(
         feature = "3d",
-        doc = " A material shader ([`Graphics::create_shader`](crate::gfx::Graphics::create_shader), [`Graphics::load_shader`](crate::gfx::Graphics::load_shader))."
+        doc = " A material shader (`Graphics::create_shader`, `Graphics::load_shader`)."
     )]
     #[cfg_attr(
         not(feature = "3d"),
@@ -17,7 +17,7 @@ pub enum ShaderKind {
     Material,
     #[cfg_attr(
         feature = "3d",
-        doc = " A screen effect ([`Graphics::create_effect`](crate::gfx::Graphics::create_effect), [`Graphics::load_effect`](crate::gfx::Graphics::load_effect))."
+        doc = " A screen effect (`Graphics::create_effect`, `Graphics::load_effect`)."
     )]
     #[cfg_attr(
         not(feature = "3d"),
@@ -26,7 +26,7 @@ pub enum ShaderKind {
     Effect,
     #[cfg_attr(
         feature = "3d",
-        doc = " A compute pass ([`Graphics::create_compute`](crate::gfx::Graphics::create_compute), [`Graphics::load_compute`](crate::gfx::Graphics::load_compute))."
+        doc = " A compute pass (`Graphics::create_compute`, `Graphics::load_compute`)."
     )]
     #[cfg_attr(
         not(feature = "3d"),
@@ -39,7 +39,7 @@ pub enum ShaderKind {
     Effect2D,
     #[cfg_attr(
         feature = "3d",
-        doc = " A sky shader ([`Graphics::create_sky_shader`](crate::gfx::Graphics::create_sky_shader), [`Graphics::load_sky_shader`](crate::gfx::Graphics::load_sky_shader))."
+        doc = " A sky shader (`Graphics::create_sky_shader`, `Graphics::load_sky_shader`)."
     )]
     #[cfg_attr(
         not(feature = "3d"),
@@ -156,7 +156,7 @@ pub struct ShaderStatus {
     pub outcome: ShaderOutcome,
     /// How many times an edit of its file was reloaded successfully.
     pub reloads: u32,
-    /// The frame ([`Time::frame`](crate::time::Time::frame)) this happened in.
+    /// The frame (`Time::frame`) this happened in.
     pub frame: u64,
     /// The errors of the last compile; empty when it worked.
     pub diagnostics: Vec<ShaderDiagnostic>,

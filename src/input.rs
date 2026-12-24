@@ -505,6 +505,10 @@ pub const MAX_GAMEPADS: usize = 8;
 /// [`Input::last_device`]: a nudged desk doesn't flip the prompts.
 const MOUSE_USE_DISTANCE: f32 = 4.0;
 
+/// The finger that a click is where a game is played as on a phone
+/// ([`Input::pretend`]): a number that no screen gives.
+const FINGER_OF_THE_MOUSE: u64 = u64::MAX;
+
 /// One gamepad's buttons and axes.
 #[derive(Debug, Clone)]
 pub(super) struct PadState {
@@ -912,7 +916,39 @@ impl Input {
         self.refresh_actions();
     }
 
+    /// Plays as with other controls: with a controller, prompts show its
+    /// buttons whatever is pressed; with fingers, the mouse is one.
+    pub(crate) fn pretend(&mut self, device: crate::ui::UiDevice) {
+        use crate::ui::UiDevice;
+        self.controllers.pretend = Some(device);
+        match device {
+            UiDevice::Controller => {
+                let first = Gamepad::from_slot(0).expect("there are gamepad slots");
+                self.controllers.used(InputDevice::Gamepad(first));
+                self.touch.platform = Some(false);
+            }
+            UiDevice::Touch => self.touch.platform = Some(true),
+            UiDevice::Pointer => self.touch.platform = Some(false),
+        }
+    }
+
+    /// Whether the mouse is a finger here.
+    fn mouse_is_a_finger(&self) -> bool {
+        self.controllers.pretend == Some(crate::ui::UiDevice::Touch)
+    }
+
     pub(crate) fn set_mouse_button(&mut self, button: MouseButton, is_down: bool) {
+        if self.mouse_is_a_finger() {
+            let phase = if is_down {
+                TouchPhase::Started
+            } else {
+                TouchPhase::Ended
+            };
+            if button == MouseButton::Left {
+                self.feed_touch(FINGER_OF_THE_MOUSE, phase, self.mouse_pos);
+            }
+            return;
+        }
         // A press the system made up for a finger is not the mouse's (nor
         // is the release of a button not held: the made-up press's).
         if button == MouseButton::Left
@@ -934,6 +970,13 @@ impl Input {
     }
 
     pub(crate) fn set_mouse_pos(&mut self, pos: Vec2) {
+        if self.mouse_is_a_finger() {
+            self.mouse_pos = pos;
+            if self.touches().iter().any(|t| t.id() == FINGER_OF_THE_MOUSE) {
+                self.feed_touch(FINGER_OF_THE_MOUSE, TouchPhase::Moved, pos);
+            }
+            return;
+        }
         // The system moves the cursor with a finger: that's no mouse use.
         let mouse = self.touch_mouse_moved(pos);
         if pos != self.mouse_pos && mouse {

@@ -36,7 +36,7 @@ fn main() {
     let sim_ticks = ticks.clone();
     Game::new("Ponko: web smoke", 800, 600)
         .fixed_hz(60)
-        .sim_system(move |_ctx| sim_ticks.set(sim_ticks.get() + 1))
+        .sim_system(move |_ctx: &mut Ctx| sim_ticks.set(sim_ticks.get() + 1))
         .system(frame(ticks))
         .try_setup(|ctx| {
             let smoke = smoke::Smoke::new("web_smoke");

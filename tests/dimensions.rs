@@ -14,7 +14,7 @@ fn filtered_2d_queries_exclude_entities_and_sensors() {
     let checked = ran.clone();
     Game::new("queries", 1, 1)
         .physics(Vec2::ZERO)
-        .sim_system(move |ctx| {
+        .sim_system(move |ctx: &mut Ctx| {
             let solid = ctx.world.resource::<Entity>();
             let hit: Hit = ctx
                 .physics
@@ -97,7 +97,7 @@ fn filtered_3d_queries_use_the_same_spelling_and_hit_fields() {
     let checked = ran.clone();
     Game::new("queries", 1, 1)
         .physics3d(Vec3::ZERO)
-        .sim_system(move |ctx| {
+        .sim_system(move |ctx: &mut Ctx| {
             let solid = *ctx.world.resource::<Entity>();
             let hit: Hit = ctx
                 .physics3d

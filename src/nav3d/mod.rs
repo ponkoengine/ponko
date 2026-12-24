@@ -31,6 +31,7 @@ pub use link::{NavCrossing, NavLink, NavLinkKind};
 use navmesh_rs::{Limits, Workspace, bake, crowd, detour, recast, tilecache};
 use ponko_ecs::Component;
 use ponko_ecs::{Entity, World};
+use rebake::Level;
 use serde::{Deserialize, Serialize};
 use shape::Footprint;
 pub use shape::{NavConvexPolygon, NavObstacleShape};
@@ -42,6 +43,7 @@ mod carve;
 mod changes;
 mod link;
 mod order;
+mod rebake;
 mod save;
 mod shape;
 
@@ -107,6 +109,13 @@ impl NavSource {
         Self::from_triangles(triangles)
     }
 
+    /// Every collider in the world that stands still, as
+    /// [`NavMesh::bake_level`](NavMesh3D::bake_level) takes them.
+    #[cfg(feature = "physics3d")]
+    pub fn from_level(ctx: &mut Ctx) -> Vec<Self> {
+        crate::physics3d_impl::nav::level_sources(ctx)
+    }
+
     fn from_triangles(triangles: Vec<[Vec3; 3]>) -> Self {
         Self {
             triangles,
@@ -139,7 +148,6 @@ impl NavSource {
 /// assert!(settings.agent_height > 1.0);
 /// ```
 #[derive(Clone, Copy, Debug)]
-#[non_exhaustive]
 pub struct NavBakeSettings {
     /// Horizontal clearance; defaults to 0.3.
     /// ```
@@ -559,6 +567,8 @@ struct NavState {
     /// keeps its own coordinates; positions are turned at every way in and
     /// out (queries, agents, obstacles), so nothing is baked again.
     offset: Vec3,
+    /// How many tiles the bake had along x and z.
+    grid: [i32; 2],
 }
 
 /// The grid a bake's own zero snaps to, in metres (see `NavState::origin`):
@@ -626,8 +636,10 @@ impl NavMesh3D {
     /// a [`RigidBody::fixed`](crate::d3::RigidBody::fixed)) and every
     /// [`d3::TerrainCollider`](crate::d3::TerrainCollider). What foes should
     /// walk around needs a collider, as it does to stop the player; sensors,
-    /// characters and moving bodies are left out. Call it after the level was
-    /// loaded or changed:
+    /// characters and moving bodies are left out (a [`NavArea`] on an entity
+    /// makes its collider that kind of ground, and its sensor a zone). Call it
+    /// after the level was loaded; [`NavSource::from_level`] is its first half,
+    /// for a bake on another thread or of a [part](Self::rebake):
     ///
     /// ```no_run
     /// use ponko::prelude::*;
@@ -647,8 +659,7 @@ impl NavMesh3D {
     /// triangles.
     #[cfg(feature = "physics3d")]
     pub fn bake_level(ctx: &mut Ctx, settings: NavBakeSettings) -> Result<Self, NavBakeError> {
-        let sources = crate::physics3d_impl::nav::level_sources(ctx);
-        Self::bake(&sources, settings)
+        Self::bake(&NavSource::from_level(ctx), settings)
     }
     /// Calls `f` with both ends of every polygon edge (shared edges once per
     /// polygon), for debug drawing's navmesh view.
@@ -870,36 +881,8 @@ impl NavState {
     fn bake_from(sources: &[NavSource], settings: NavBakeSettings, origin: Option<Vec3>) -> Result<Self, NavBakeError> {
         let s = settings;
         check_settings(&s)?;
-        let mut verts = Vec::new();
-        let mut tris = Vec::new();
-        let mut areas = Vec::new();
-        for source in sources {
-            areas.resize(areas.len() + source.triangles.len(), source.area.code());
-            for triangle in &source.triangles {
-                for p in triangle {
-                    if !p.is_finite() {
-                        return Err(error("nonfinite source triangle"));
-                    }
-                    tris.push(i32::try_from(verts.len() / 3).map_err(error)?);
-                    verts.extend(p.to_array());
-                }
-            }
-        }
-        if tris.is_empty() {
-            return Err(error("no source triangles"));
-        }
-        let (low, high) = verts
-            .iter()
-            .skip(1)
-            .step_by(3)
-            .fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), &y| (a.min(y), b.max(y)));
-        if (high - low) / s.cell_height > MAX_HEIGHT_CELLS {
-            return Err(error(format!(
-                "the level is {} high, more than {MAX_HEIGHT_CELLS} cells of NavBakeSettings::cell_height (now {}): raise it",
-                high - low,
-                s.cell_height
-            )));
-        }
+        let level = Level::gather(sources, &s, origin)?;
+        let heights = level.heights(None, &s)?;
         if s.step_height > 0.0 && step_cells(&s) == 0 {
             ponko_base::say!(
                 Warn,
@@ -909,65 +892,16 @@ impl NavState {
                 s.step_height
             );
         }
-        // Baked from the middle of the sources, so far from zero the
-        // mesh's numbers stay small (a whole grid step less is exact).
-        let origin = origin.unwrap_or_else(|| bake_origin(&verts));
-        if origin != Vec3::ZERO {
-            for p in verts.as_chunks_mut::<3>().0 {
-                *p = (Vec3::from_array(*p) - origin).to_array();
-            }
-        }
-        let zones: Vec<_> = sources.iter().flat_map(|s| &s.zones).collect();
-        let corner = |p: &Vec2| [p.x - origin.x, 0.0, p.y - origin.z];
-        let outlines: Vec<Vec<f32>> = zones
-            .iter()
-            .map(|z| z.points.iter().flat_map(corner).collect())
-            .collect();
-        let volumes: Vec<_> = zones
-            .iter()
-            .zip(&outlines)
-            .map(|(zone, verts)| {
-                let mut volume = bake::AreaVolume::default();
-                volume.verts = verts;
-                // The heights of a floor are rounded to cells.
-                volume.hmin = zone.bottom - s.cell_height;
-                volume.hmax = zone.top + s.cell_height;
-                volume.area = zone.area.code();
-                volume
-            })
-            .collect();
-        let mut input = bake::Input::new(&verts, &tris);
-        input.areas = Some(&areas);
-        input.volumes = &volumes;
-        let mut config = bake::BakeConfig::default();
-        config.spare_links_per_tile = link::LINKS_PER_TILE;
-        config.recast.cs = s.cell_size;
-        config.recast.ch = s.cell_height;
-        config.recast.walkable_height = (s.agent_height / s.cell_height).ceil() as i32;
-        config.recast.walkable_radius = (s.agent_radius / s.cell_size).ceil() as i32;
-        config.recast.walkable_climb = step_cells(&s);
-        config.recast.walkable_slope_angle = s.max_slope.to_degrees();
-        config.recast.min_region_area = 0;
-        config.recast.merge_region_area = 0;
-        config.recast.detail_sample_dist = s.cell_size * 6.0;
-        config.recast.detail_sample_max_error = s.cell_height;
-        config.walkable_height = s.agent_height;
-        config.walkable_radius = s.agent_radius;
-        config.walkable_climb = s.step_height;
-        config.strict_triangulation = true;
-        let grid = carve::TileGrid::new(&verts, &s)?;
-        config.recast.tile_size = grid.tile_size as i32;
-        config.tile_limits.max_bytes = TILE_WORKING_BYTES;
-        config.tile_limits.max_work = TILE_WORK;
-        config.tile_limits.max_tile_bytes = grid.max_tile_bytes();
-        // The backend charges every tile's byte cap up front, so the total grows
-        // with the tile count instead of capping the level size.
-        config.max_total_bytes = SETUP_BYTES + grid.count * config.tile_limits.max_tile_bytes;
+        let grid = carve::TileGrid::new(&level.verts, &s)?;
+        let config = rebake::config(&s, &grid);
+        let volumes = level.volumes();
+        let input = level.input(&volumes);
         let (mesh, cache) = if s.carving {
-            let (mesh, cache) = carve::bake_layers(&input, &s, &config, grid.layout())?;
+            let (mesh, cache) = carve::bake_layers(&input, &s, &config, &grid, heights)?;
             (mesh, Some(cache))
         } else {
-            let mut baked = bake::tiles(&input, &config, &mut Workspace::new()).map_err(|e| bake_error(&e, &s))?;
+            let mut baked =
+                bake::tiles_parallel(&input, &config, &mut Workspace::new()).map_err(|e| bake_error(&e, &s))?;
             baked.params.max_tiles = slots(baked.params.max_tiles, false);
             (
                 baked.into_navmesh(Limits::default()).map_err(|e| bake_error(&e, &s))?,
@@ -979,7 +913,8 @@ impl NavState {
             settings,
             cache,
             NavMesh3D::hash_inputs(sources, &settings),
-            origin,
+            level.origin,
+            grid.tiles,
         ))
     }
 
@@ -992,6 +927,7 @@ impl NavState {
         cache: Option<carve::LayerCache>,
         input_hash: u64,
         origin: Vec3,
+        grid: [i32; 2],
     ) -> Self {
         let mut polygons = Vec::new();
         collect_polygon_bounds(&mesh, &mut polygons);
@@ -1024,6 +960,7 @@ impl NavState {
             carve_failed: false,
             origin,
             offset: -origin,
+            grid,
         }
     }
 

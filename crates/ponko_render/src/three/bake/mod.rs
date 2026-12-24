@@ -54,7 +54,6 @@ use trace::{Lamp, Rng, SkyLight, Surface, TraceScene};
 /// New fields may be added in any release: build one with [`Default`] and
 /// the `with_*` methods.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct LightBakeSettings {
     /// Lightmap texels per world unit along a surface: 4 is a texel every
     /// 25 cm in a world of meters. Each model's lightmap gets as many as
@@ -1260,7 +1259,9 @@ struct Gathered {
 /// # use ponko::prelude::*;
 /// let mut lighting = ponko::render::Lighting::default();
 /// lighting.sun_intensity = 0.0;
+/// lighting.ambient_intensity = 1.0;
 /// let mut sky = ponko::render::Sky::default();
+/// sky.atmosphere = false; // the colors below, not the air's
 /// sky.sky_color = Color::rgb(0.5, 0.5, 0.5);
 /// sky.ground_color = Color::rgb(0.5, 0.5, 0.5);
 /// let mut scene = ponko::render::LightBakeScene::new(&lighting, &sky);

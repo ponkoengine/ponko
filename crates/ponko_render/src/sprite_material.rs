@@ -12,7 +12,7 @@ use ponko_ecs::Component;
 /// How a sprite's pixels combine with what is already drawn behind them.
 ///
 /// Add it to an entity next to its `Sprite`, or pass
-/// it with [`DrawParams::with_blend`](crate::texture::DrawParams::with_blend)
+/// it with `DrawParams::with_blend`
 /// for an immediate draw. Sprites without one blend by their alpha.
 ///
 /// ```
@@ -106,7 +106,7 @@ pub struct SpriteShader {
 /// `Graphics::update_sprite_material`.
 ///
 /// Add it to an entity next to its `Sprite`, or pass
-/// it with [`DrawParams::with_material`](crate::texture::DrawParams::with_material).
+/// it with `DrawParams::with_material`.
 /// Sprites with the same material, texture and [`BlendMode`] in a row are
 /// drawn together; each material is its own batch.
 ///
@@ -155,7 +155,6 @@ pub struct SpriteMaterial {
 /// consecutive ones with the same material (and texture and blend mode) are
 /// one draw call, each change of material starts another.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct SpriteMaterialDesc {
     /// The shader. `None` (default): the built-in look, texture × tint.
     pub shader: Option<SpriteShader>,

@@ -75,10 +75,9 @@ pub struct SystemConfig {
 /// # let _ = game;
 /// ```
 ///
-/// A closure passed to `add` names its parameter type
-/// (`|ctx: &mut Ctx| ...`), which is how Rust tells the two kinds apart;
-/// [`Game::sim_system`](super::Game::sim_system) and
-/// [`Game::system`](super::Game::system) take `Ctx` closures as they are.
+/// A closure names its parameter type (`|ctx: &mut Ctx| ...`), which is
+/// how Rust tells the two kinds apart. [`Game::sim_system`](super::Game::sim_system)
+/// and [`Game::system`](super::Game::system) take the same as `add`.
 ///
 /// `Takes` only keeps the implementations apart, and Rust infers it: what
 /// the function takes ([`Ctx`] or [`SystemView`]), or `()` for a

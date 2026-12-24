@@ -116,7 +116,6 @@ pub struct Playing(pub(crate) u64);
 /// # }
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct SoundParams {
     /// 0 is silent, 1 (default) is as recorded.
     pub volume: f32,
@@ -2424,13 +2423,13 @@ impl Audio {
     ///         ctx.world.insert_resource(beep);
     ///         ctx.world.insert_resource(0u32);
     ///     })
-    ///     .sim_system(|ctx| {
+    ///     .sim_system(|ctx: &mut Ctx| {
     ///         if ctx.time.sim_tick() == 2 {
     ///             let beep = *ctx.world.resource::<Sound>();
     ///             ctx.audio.play(beep);
     ///         }
     ///     })
-    ///     .sim_system(|ctx| {
+    ///     .sim_system(|ctx: &mut Ctx| {
     ///         let heard = ctx.audio.started().len() as u32;
     ///         *ctx.world.resource_mut::<u32>() += heard * (1 + ctx.time.sim_tick() as u32);
     ///     })

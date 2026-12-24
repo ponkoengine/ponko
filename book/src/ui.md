@@ -109,6 +109,19 @@ paint, and end with `.id()` when you need the id again. `ui.root()` makes a
 detached panel to push as a screen. The builders are shorthand for `add_child`
 plus the setters, which keep working.
 
+An image takes no clicks. For a map the player clicks on, put the image in a
+button, and work out the place from the mouse:
+
+```rust
+# use ponko::prelude::*;
+/// The place on the map under a click, from 0 to 1 both ways.
+fn clicked_place(ctx: &mut Ctx, map: UiId) -> Option<Vec2> {
+    let rect = ctx.ui.clicked(map).then(|| ctx.ui.rect(map))??;
+    Some((ctx.input.mouse_pos() - rect.min) / rect.size())
+}
+# let _ = clicked_place;
+```
+
 `UiLayout` has the words for where things go, so no screen needs its own
 layout helpers:
 
@@ -459,10 +472,11 @@ press Tab or an arrow key before Enter does anything. Mark the node it
 should open on with `.focused()` (or `ui.set_initial_focus(id, true)`): every
 push of that screen focuses it, so the menu is ready for Enter at
 once, and opens on it again the next time it is pushed. `ui.set_focus(id)`
-moves the focus from code at any time (it returns `false`, and leaves the
-focus alone, for a node that can't take it: not a button, text input, toggle
-or slider, disabled, hidden or not on the top screen), and `ui.clear_focus()`
-takes it away.
+moves the focus from code at any time, and `ui.clear_focus()` takes it away.
+Given a row or a whole [UI file](ui-files.md), `set_focus` finds the button in it:
+the one marked to start on, or else the first. It returns `false`, and leaves the
+focus alone, if there is nothing that can take it: no button, text input, toggle or
+slider, or only ones that are disabled, hidden or not on the top screen.
 
 ```rust
 # use ponko::prelude::*;
@@ -478,8 +492,8 @@ ctx.ui.set_focus(quit); // now Quit has it
 
 C++: `tree.set_initial_focus(id)`, `tree.set_focus(id)` and
 `tree.clear_focus()`; C: `ponko_ctx_ui_set_initial_focus`,
-`ponko_ctx_ui_set_focus` (`PONKO_INVALID_ARGUMENT` for a node that can't take
-the focus) and `ponko_ctx_ui_clear_focus`.
+`ponko_ctx_ui_set_focus` (`PONKO_INVALID_ARGUMENT` if nothing in the node can
+take the focus) and `ponko_ctx_ui_clear_focus`.
 
 ### HUDs
 
@@ -493,6 +507,11 @@ above it as usual. `ui.hide_hud(root)` takes it down (its nodes stay) and
 `ui.is_hud(root)` tells whether it is up; assistive technology reads it,
 inert, under the screens. Anything the player clicks belongs on a screen, or
 on a desk when the game goes on beside it, such as a tool bar.
+
+A panel that fills the screen to hold others takes the clicks meant for the
+world under it, on a desk too. `.pointer_events(false)` on it lets them
+through; the buttons in it still work.
+
 Floating windows that sit beside the game, the player moving them about
 while still playing, go on a desk (`ui.desk()`, see [Floating
 windows](ui-widgets.md#floating-windows)): a screen whose bare background

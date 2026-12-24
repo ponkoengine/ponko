@@ -1,4 +1,4 @@
-//! Material values that clips animate ([`AnimatedProperty::Material`]),
+//! Material values that clips animate (`AnimatedProperty::Material`),
 //! put on the materials just before a frame is drawn.
 //!
 //! Each animated material keeps the description the game or file gave it

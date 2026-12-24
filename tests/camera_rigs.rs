@@ -168,8 +168,10 @@ fn run_behind(hz: u32, seconds: u32, wish: Vec2) -> (f32, f32) {
     use ponko::d3::{Behind, ThirdPersonCamera, Transform};
     let out = Rc::new(RefCell::new((0.0, 0.0f32)));
     let seen = out.clone();
-    let mut rig = ThirdPersonCamera::default();
-    rig.behind = Some(Behind::default());
+    let mut rig = ThirdPersonCamera {
+        behind: Some(Behind::default()),
+        ..default()
+    };
     let mut hero = Transform::default();
     Game::new("behind", 640, 360)
         .fixed_hz(hz)
@@ -206,8 +208,10 @@ fn a_vehicle_has_its_camera_behind_it_and_the_player_can_look_around() {
     use ponko::d3::{Behind, ThirdPersonCamera, Transform};
     Game::new("car", 640, 360).run_headless_with(0, |ctx| {
         let camera = &mut ctx.scene3d.camera;
-        let mut rig = ThirdPersonCamera::default();
-        rig.behind = Some(Behind::vehicle());
+        let mut rig = ThirdPersonCamera {
+            behind: Some(Behind::vehicle()),
+            ..default()
+        };
         let mut car = Transform {
             rotation: Quat::from_rotation_y(1.0),
             ..Transform::default()
@@ -395,8 +399,10 @@ mod three {
     fn chase_at(hz: u32) -> (Vec3, Quat) {
         let out = Rc::new(RefCell::new((Vec3::ZERO, Quat::IDENTITY)));
         let seen = out.clone();
-        let mut rig = ThirdPersonCamera::default();
-        rig.follow_smoothing = 0.1;
+        let mut rig = ThirdPersonCamera {
+            follow_smoothing: 0.1,
+            ..default()
+        };
         let mut orbit = OrbitCamera::new(Vec3::ZERO, 8.0);
         orbit.smoothing = 0.1;
         let mut frames = 0u32;
@@ -456,9 +462,11 @@ mod three {
         assert!((orbit.target.x - 2.0).abs() < 1e-5, "{}", orbit.target);
         assert!((vec2(orbit.target.y, orbit.target.z).length() - 1.0).abs() < 1e-5 && orbit.target.y > 0.0);
         // A game without 3D physics: the room's back wall, at z = 2, is the only obstacle.
-        let mut rig = ThirdPersonCamera::default();
-        rig.pitch = 0.0;
-        rig.follow_smoothing = 0.0;
+        let mut rig = ThirdPersonCamera {
+            pitch: 0.0,
+            follow_smoothing: 0.0,
+            ..default()
+        };
         Game::new("room", 800, 600).run_headless_with(0, move |ctx| {
             let camera = &mut ctx.scene3d.camera;
             for _ in 0..240 {
@@ -480,8 +488,10 @@ mod three {
         use ponko::d3::{Character, Collider, QueryFilter, RigidBody, Transform};
         let log = Rc::new(RefCell::new(Vec::new()));
         let seen = log.clone();
-        let mut rig = ThirdPersonCamera::default();
-        rig.pitch = 0.0;
+        let mut rig = ThirdPersonCamera {
+            pitch: 0.0,
+            ..default()
+        };
         Game::new("cave", 800, 600)
             .physics3d(Vec3::ZERO)
             .headless_frames(true)
@@ -539,8 +549,10 @@ mod three {
         use ponko::d3::{FirstPersonCamera, Transform};
         let at = vec3(4.0, 0.0, -2.0);
         // Third person, sticking to the target: where the rig puts the camera itself.
-        let mut rig = ThirdPersonCamera::default();
-        rig.follow_smoothing = 0.0;
+        let rig = ThirdPersonCamera {
+            follow_smoothing: 0.0,
+            ..default()
+        };
         let seen = Rc::new(RefCell::new(None));
         let out = seen.clone();
         Game::new("chase", 800, 600)
@@ -573,8 +585,7 @@ mod three {
                 *out.borrow_mut() = Some(ctx.scene3d.camera)
             })
             .run_headless_with(2, move |ctx| {
-                let mut eyes = FirstPersonCamera::default();
-                eyes.yaw = 0.5;
+                let eyes = FirstPersonCamera { yaw: 0.5, ..default() };
                 ctx.world.insert_resource(eyes);
                 ctx.world.spawn((Transform::at(at), CameraTarget));
             });
@@ -642,8 +653,10 @@ mod three {
         use ponko::d3::{Character, Collider, RigidBody, Transform};
         let seen = Rc::new(RefCell::new(None));
         let out = seen.clone();
-        let mut rig = ThirdPersonCamera::default();
-        rig.pitch = 0.0;
+        let rig = ThirdPersonCamera {
+            pitch: 0.0,
+            ..default()
+        };
         Game::new("cave", 800, 600)
             .physics3d(Vec3::ZERO)
             .headless_frames(true)
@@ -695,8 +708,10 @@ mod three {
     #[cfg(feature = "physics3d")]
     #[test]
     fn only_walls_move_a_fed_third_person_camera_and_the_rig_says_what_they_are() {
-        let mut rig = ThirdPersonCamera::default();
-        rig.pitch = 0.0;
+        let mut rig = ThirdPersonCamera {
+            pitch: 0.0,
+            ..default()
+        };
         let far = |z: f32| (z - 5.0).abs() < 1e-3;
         let near = |z: f32| z < 2.0;
         let solid = || Collider::cuboid(vec3(4.0, 4.0, 0.4));
