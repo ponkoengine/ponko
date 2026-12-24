@@ -258,7 +258,7 @@ the names with `input.` and the name of the picture that goes with them:
 | Key in the string table | English |
 |---|---|
 | `ui.key_binding.listening` | Press a key |
-| `input.key.space`, `input.key.enter`, `input.key.shift_left` | the keys without a letter |
+| `input.key.space`, `input.key.enter`, `input.key.left_shift` | the keys without a letter |
 | `input.mouse.left`, `input.mouse.right` | Left Mouse, Right Mouse |
 | `input.pad.playstation.south`, `input.pad.xbox.south` | Cross, A |
 | `input.gesture.swipe_up` | Swipe Up |
