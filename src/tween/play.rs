@@ -33,6 +33,7 @@ use crate::time::RealTime;
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Component)]
 pub struct Tweens {
+    /// The tweens on their way, each with how far it is.
     playing: Vec<Playing>,
 }
 

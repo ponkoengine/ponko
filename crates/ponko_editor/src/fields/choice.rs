@@ -239,7 +239,14 @@ fn maybe(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         field_text(ui, rect, not_set(field), t.text_faint);
         return changed;
     }
-    changed |= show_value(ui, &mut field.with(schema), value);
+    // What the numbers are in is said of the field, not of the value it has.
+    let unit = &field.schema["x-ponko-unit"];
+    let mut said = None;
+    if !unit.is_null() && schema["x-ponko-unit"].is_null() {
+        let schema = said.insert(schema.clone());
+        schema["x-ponko-unit"] = unit.clone();
+    }
+    changed |= show_value(ui, &mut field.with(said.as_ref().unwrap_or(schema)), value);
     changed
 }
 

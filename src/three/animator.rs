@@ -1609,13 +1609,10 @@ mod tests {
         let states = [0., 1., 2.]
             .map(|x| AnimationState::new(Motion::Clip(clip(&s, x))))
             .to_vec();
-        let transition = |from, to, condition| AnimationTransition {
-            from: Some(StateId(from)),
-            to: StateId(to),
-            conditions: vec![condition],
-            duration: 0.12,
-            exit_time: None,
-            offset: 0.,
+        let transition = |from, to, condition| {
+            AnimationTransition::new(StateId(from), StateId(to))
+                .with_condition(condition)
+                .with_duration(0.12)
         };
         let g = graph(
             vec![AnimationParameter::Float(0.)],
@@ -1725,14 +1722,10 @@ mod tests {
         near(s.pose[0].position.x, 1.5);
     }
     fn transition(from: Option<usize>, to: usize, conditions: Vec<AnimationCondition>) -> AnimationTransition {
-        AnimationTransition {
-            from: from.map(StateId),
-            to: StateId(to),
-            conditions,
-            exit_time: None,
-            duration: 0.,
-            offset: 0.,
-        }
+        let mut t = AnimationTransition::from_any(StateId(to));
+        t.from = from.map(StateId);
+        t.conditions = conditions;
+        t
     }
     #[test]
     fn selected_transition_consumes_triggers_but_failed_conditions_do_not() {

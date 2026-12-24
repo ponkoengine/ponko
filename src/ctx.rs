@@ -735,6 +735,7 @@ impl Ctx {
         crate::interact::show_prompts(self);
         crate::ui::follow_world(self, false);
         self.draw_retained_ui();
+        self.cover_the_rest();
         self.draw_wipe();
         let capture = !self.gfx.screenshots.is_empty();
         #[cfg(feature = "3d")]
@@ -913,11 +914,40 @@ impl Ctx {
         use crate::camera::views::Camera2DFrame;
         let cameras = &mut self.gfx.cameras2d;
         cameras.clear();
-        if self.views2d.is_empty() && self.camera.rect.is_full() && self.camera.layers == RenderLayers::ALL {
+        if self.views2d.is_empty() && self.camera.window_part().is_full() && self.camera.layers == RenderLayers::ALL {
             return;
         }
         cameras.push(Camera2DFrame::of(&self.camera, None));
         cameras.extend(self.views2d.iter().map(|v| Camera2DFrame::of(&v.camera, v.clear)));
+    }
+
+    /// Bars over what isn't the picture of a game that has them: over the world
+    /// and under the UI.
+    fn cover_the_rest(&mut self) {
+        let (Some(color), Some(picture)) = (self.camera.bars, self.camera.picture()) else {
+            return;
+        };
+        let (window, white) = (self.window_size, self.gfx.white_texture().id);
+        let (min, max) = (picture.min, picture.max);
+        let list = &mut self.gfx.ui_list;
+        list.set_clip(None);
+        for bar in [
+            Rect::new(0.0, 0.0, window.x, min.y),
+            Rect::new(0.0, max.y, window.x, window.y - max.y),
+            Rect::new(0.0, min.y, min.x, max.y - min.y),
+            Rect::new(max.x, min.y, window.x - max.x, max.y - min.y),
+        ] {
+            if bar.size().min_element() > 0.0 {
+                let quad = crate::render::batch::SpriteInstance::new(
+                    bar.min.into(),
+                    bar.size().into(),
+                    [0.0; 2],
+                    0.0,
+                    color.to_rgba8(),
+                );
+                list.push(white, f32::MIN, quad);
+            }
+        }
     }
 
     /// The 2D camera `index` (0 is the main one), and what to push sprites
@@ -943,6 +973,7 @@ impl Ctx {
         let density = self.gfx.scale_factor;
         self.camera.place(window, density);
         for view in &mut self.views2d {
+            view.camera.bars = self.camera.bars;
             view.camera.place(window, density);
         }
         #[cfg(feature = "3d")]
@@ -972,7 +1003,7 @@ impl Ctx {
     /// Sounds stop with the game's pause. A headless run has no pause: its
     /// ticks go on.
     fn hold_sounds(&mut self) {
-        let paused = self.time.is_paused() && !self.headless;
+        let paused = self.time.paused_by_state() || (self.time.is_paused() && !self.headless);
         let world = &mut self.world;
         self.audio.follow_pause(paused, || {
             #[cfg(feature = "3d")]

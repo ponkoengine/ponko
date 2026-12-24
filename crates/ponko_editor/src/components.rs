@@ -91,6 +91,22 @@ pub fn base(catalog: &Catalog, doc: &Document, id: Id, name: &str) -> Option<Val
     }
 }
 
+/// The same for one that shows `drawn`: what the engine made of a field that
+/// nobody wrote, such as the part of a sheet its animation is at, isn't a
+/// change.
+pub fn base_of(catalog: &Catalog, doc: &Document, id: Id, name: &str, drawn: &Value) -> Option<Value> {
+    let mut base = base(catalog, doc, id, name)?;
+    let saved = transform::whole(doc, id, name);
+    if let (Value::Object(base), Value::Object(drawn)) = (&mut base, drawn) {
+        for (key, value) in drawn {
+            if saved.as_ref().is_none_or(|saved| saved.get(key).is_none()) {
+                base.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    Some(base)
+}
+
 /// `top` over `base`, field by field.
 pub fn over(mut base: Value, top: &Value) -> Value {
     match (&mut base, top) {

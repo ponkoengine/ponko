@@ -270,6 +270,13 @@ impl Game {
     }
 }
 
+impl Ctx {
+    /// Whether there is no session with other players.
+    pub(crate) fn plays_alone(&self) -> bool {
+        matches!(self.net.status(), NetStatus::Offline | NetStatus::Failed(_))
+    }
+}
+
 /// At the end of a frame: whether the player left, or is back. After the
 /// game's systems, so a key the game itself goes on with isn't taken twice.
 fn watch(ctx: &mut Ctx, off: bool) {
@@ -285,8 +292,7 @@ fn watch(ctx: &mut Ctx, off: bool) {
         || ctx.control_addr.is_some()
         || ctx.perf.profiler.benchmarking()
         || ctx.world.get_resource::<crate::scenario::ScenarioReport>().is_some();
-    let online = !matches!(ctx.net.status(), NetStatus::Offline | NetStatus::Failed(_));
-    if quiet || (online && !settings.online) {
+    if quiet || (!ctx.plays_alone() && !settings.online) {
         return;
     }
     if let Some(why) = left.filter(|why| *why != PlayerAway::Focus || !settings.ignores_focus) {
