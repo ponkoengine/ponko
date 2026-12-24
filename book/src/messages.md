@@ -74,6 +74,9 @@ iterator (it borrows the endpoint); `next_event()` takes one at a time and
 lets you send in between. Events include connections, complete
 messages, and disconnections with diagnostic reasons. The default silence
 and connection timeout is ten seconds; configure it with `.timeout(duration)`.
+A client the host gave up while it stood still (a laptop that slept) hears
+"peer timed out" as soon as it runs again, and so does one whose host was
+started again.
 The clock starts when you first poll the endpoint, so startup work before
 that call uses none of the timeout. The joining endpoint attempts its first
 hello immediately. After that, each poll advances protocol time by at most
