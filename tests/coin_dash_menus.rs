@@ -31,10 +31,9 @@ struct Shown {
     settings_ui: bool,
 }
 
-/// The scenario file `name` in `examples/coin_dash/scenarios`, which the C++
-/// port (`examples/cpp/coin_dash/scenarios.cpp`) runs: it must hold exactly
-/// `scenario`, so both builds pass the same test. `PONKO_UPDATE_SCENARIOS=1`
-/// rewrites it.
+/// The scenario file `name` in `examples/coin_dash/scenarios`: it must hold
+/// exactly `scenario`. `PONKO_UPDATE_SCENARIOS=1` rewrites it. (The C++ port
+/// has a settings screen of its own, and its own file for it.)
 fn same_as_file(scenario: &InputScenario, name: &str) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("examples/coin_dash/scenarios")

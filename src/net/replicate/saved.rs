@@ -1,7 +1,7 @@
 //! A game that is played together goes on from a save: beside the world, a
 //! save slot says whose each thing is and which shared level it was made in.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ponko_ecs::{Entity, World};
 use serde::{Deserialize, Serialize};
@@ -31,14 +31,16 @@ struct Thing {
     stays: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     prefab: Option<String>,
+    /// Its owner's character.
+    #[serde(default)]
+    character: bool,
     /// Switched off until its player is back.
     #[serde(default)]
     asleep: bool,
 }
 
 impl Thing {
-    /// Whether it is a player's character, or another thing that is in the
-    /// game only while they are.
+    /// Whether it is in the game only while its player is.
     fn is_with_its_player(&self) -> bool {
         self.owner.is_some() && self.owner == self.made_for && !self.stays
     }
@@ -56,18 +58,38 @@ struct Saved {
     things: Vec<Thing>,
 }
 
-/// Things of a save whose player isn't in the game, and the players who got
-/// a character from it.
+/// Everybody's character, and the things of a save whose player isn't in
+/// the game.
 #[derive(Default)]
 pub(super) struct Returning {
     waiting: Vec<Thing>,
-    there: BTreeSet<PeerId>,
+    /// Also of players who left, if it stayed.
+    characters: BTreeMap<PeerId, Entity>,
 }
 
 impl Returning {
-    /// `peer` left, and their character with them.
-    pub(super) fn left(&mut self, peer: PeerId) {
-        self.there.remove(&peer);
+    /// Of the things `new` in the world, the first one made for a player who
+    /// has no character is that.
+    pub(super) fn follow(&mut self, new: &[Entity], world: &World) {
+        for &e in new {
+            let Some(mark) = world.get::<Replicated>(e) else {
+                continue;
+            };
+            let Some(peer) = mark.made_for.filter(|_| mark.owner == mark.made_for) else {
+                continue;
+            };
+            let earlier = |(&other, r): (&Entity, &Replicated)| !new.contains(&other) || r.made.0 <= mark.made.0;
+            if !self.character(peer, world).is_some_and(earlier) {
+                self.characters.insert(peer, e);
+            }
+        }
+    }
+
+    /// `peer`'s character, while it is in the world and theirs.
+    fn character<'a>(&'a self, peer: PeerId, world: &'a World) -> Option<(&'a Entity, &'a Replicated)> {
+        let e = self.characters.get(&peer)?;
+        let mark = world.get::<Replicated>(*e)?;
+        (mark.owner == Some(peer) && mark.made_for == Some(peer)).then_some((e, mark))
     }
 }
 
@@ -164,8 +186,10 @@ impl Inner {
                     return;
                 }
                 let prefab = usize::from(r.prefab).checked_sub(1);
+                let character = r.owner.and_then(|o| self.returning.characters.get(&o));
                 things.push(Thing {
                     entity: e.to_bits(),
+                    character: character == Some(&e),
                     owner: r.owner.and_then(who),
                     made_for: r.made_for.and_then(who),
                     priority: r.priority,
@@ -237,8 +261,8 @@ impl Inner {
             // As if they had left: it goes back.
             owner = made_for;
         }
-        if let Some(peer) = owner.filter(|_| thing.is_with_its_player()) {
-            self.returning.there.insert(peer);
+        if let Some(peer) = owner.filter(|_| thing.character) {
+            self.returning.characters.insert(peer, e);
         }
         let prefab = thing.prefab.as_ref().map_or(0, |path| {
             let at = self.looks.prefabs.iter().position(|p| p == path);
@@ -252,6 +276,7 @@ impl Inner {
             Replicated {
                 owner,
                 made_for,
+                made: super::Made(0),
                 priority: thing.priority,
                 global: thing.global,
                 stays: thing.stays,
@@ -283,12 +308,13 @@ impl Replication {
     }
 
     /// Server: `player` (who, their key and name) begins in this level: they
-    /// get what a save kept for them. Whether that includes a character.
+    /// get what a save kept for them. Whether they have a character then: of
+    /// the save, or one that stayed when they left.
     pub(crate) fn welcome_back(&mut self, player: (PeerId, Option<&str>, &str), world: &mut World) -> bool {
         let Some(inner) = &mut self.inner else {
             return false;
         };
-        if inner.returning.there.contains(&player.0) {
+        if inner.returning.character(player.0, world).is_some() {
             return true;
         }
         let waiting = std::mem::take(&mut inner.returning.waiting);
@@ -301,6 +327,6 @@ impl Replication {
                 inner.returning.waiting.push(thing);
             }
         }
-        inner.returning.there.contains(&player.0)
+        inner.returning.character(player.0, world).is_some()
     }
 }

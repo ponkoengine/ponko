@@ -256,6 +256,9 @@ impl Systems {
     /// Moves the navigation agents, after physics
     /// (`systems::step_navmesh3d`, with the `navmesh` feature).
     pub const STEP_NAVMESH3D: SystemId = SystemId(9);
+    /// Moves the [`d2::NavAgent`](crate::d2::NavAgent)s, after physics
+    /// ([`systems::step_nav2d`](crate::systems::step_nav2d)).
+    pub const STEP_NAV2D: SystemId = SystemId(22);
     #[cfg_attr(
         feature = "3d",
         doc = " Advances every [`Animator`](crate::anim::Animator) and poses its skeleton"
@@ -348,6 +351,7 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
         (builtin!(play_sequences), Systems::PLAY_SEQUENCES),
         (builtin!(play_real_time_tweens), Systems::PLAY_REAL_TIME_TWEENS),
         (builtin!(update_skeletons2d), Systems::UPDATE_SKELETONS2D),
+        (builtin!(step_nav2d), Systems::STEP_NAV2D),
         (builtin!(update_camera_rigs), Systems::UPDATE_CAMERA_RIGS),
         (builtin!(spatial::rebuild_spatial_grid), Systems::REBUILD_SPATIAL_GRID),
         (builtin!(attach::follow_attachments), Systems::FOLLOW_ATTACHMENTS),
@@ -883,6 +887,8 @@ fn before_tick(ctx: &mut Ctx, tick: u64) {
     let time = time.unwrap_or_else(|| tick as f64 * f64::from(dt));
     crate::moving_platform::before_tick(&mut ctx.world, time, dt);
     crate::path::before_tick(ctx, dt);
+    #[cfg(feature = "3d")]
+    crate::blocks::follow(ctx);
 }
 
 /// Predicted steps are about to run: the level they ask is what the last
@@ -1236,6 +1242,7 @@ impl Game {
         };
         game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_sequences));
         game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_tweens));
+        game.insert_system(Phase::AfterPhysics, System::last(crate::systems::step_nav2d));
         #[cfg(feature = "navmesh")]
         game.insert_system(Phase::AfterPhysics, {
             let mut step = System::last(crate::nav3d::step_unless_the_game_did);

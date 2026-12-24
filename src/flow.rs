@@ -11,8 +11,11 @@
 //! over the whole map; after that, each of a million agents asks
 //! [`FlowField::direction_at`], a lookup, from inside `par_for_each`.
 
+pub use crate::formation::{Arrangement, Facing, Formation};
+pub use crate::orders::{GroupOrder, OrderId};
 use glam::{IVec2, UVec2, Vec2};
 use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
 
 /// A grid of walking costs: how hard each cell is to enter.
 ///
@@ -28,13 +31,34 @@ use rayon::prelude::*;
 /// assert_eq!(nav.cost(10, 3), Some(ponko::flow::NavGrid::WALL));
 /// assert_eq!(nav.cell_at(vec2(170.0, 50.0)), Some(uvec2(10, 3)));
 /// ```
-#[derive(Debug, Clone, PartialEq)]
+///
+/// As a resource of the world it is what the [`d2::NavAgent`](crate::d2::NavAgent)s
+/// walk on.
+#[derive(Debug, Clone)]
 pub struct NavGrid {
     size: UVec2,
     cell_size: f32,
     /// World position of cell (0, 0)'s top-left corner. Default (0, 0).
     pub origin: Vec2,
     costs: Vec<u8>,
+    /// Another number after every change of the costs, for whoever keeps
+    /// something that was worked out from them.
+    stamp: u64,
+}
+
+impl PartialEq for NavGrid {
+    fn eq(&self, other: &Self) -> bool {
+        self.size == other.size
+            && self.cell_size == other.cell_size
+            && self.origin == other.origin
+            && self.costs == other.costs
+    }
+}
+
+/// A number no grid had before. Never 0.
+fn next_stamp() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl NavGrid {
@@ -63,7 +87,23 @@ impl NavGrid {
             cell_size,
             origin: Vec2::ZERO,
             costs: vec![1; width as usize * height as usize],
+            stamp: next_stamp(),
         }
+    }
+
+    /// Stands in for a grid that is out of the world for a moment.
+    pub(crate) fn nothing() -> Self {
+        Self {
+            size: UVec2::ZERO,
+            cell_size: 1.0,
+            origin: Vec2::ZERO,
+            costs: Vec::new(),
+            stamp: 0,
+        }
+    }
+
+    pub(crate) fn stamp(&self) -> u64 {
+        self.stamp
     }
 
     /// Width and height in cells.
@@ -82,6 +122,7 @@ impl NavGrid {
     pub fn set_cost(&mut self, x: u32, y: u32, cost: u8) {
         if x < self.size.x && y < self.size.y {
             self.costs[(y * self.size.x + x) as usize] = cost;
+            self.stamp = next_stamp();
         }
     }
 
@@ -100,6 +141,7 @@ impl NavGrid {
     /// assert_eq!(nav.cost(2, 0), Some(ponko::flow::NavGrid::WALL));
     /// ```
     pub fn costs_mut(&mut self) -> &mut [u8] {
+        self.stamp = next_stamp();
         &mut self.costs
     }
 
@@ -143,6 +185,66 @@ impl NavGrid {
     #[must_use]
     pub fn center_of(&self, cell: UVec2) -> Vec2 {
         self.origin + (cell.as_vec2() + 0.5) * self.cell_size
+    }
+
+    /// The cell a point would be in if the grid had no end.
+    pub(crate) fn cell_around(&self, world: Vec2) -> IVec2 {
+        ((world - self.origin) / self.cell_size).floor().as_ivec2()
+    }
+
+    /// The world position of the center of such a cell.
+    pub(crate) fn middle_of(&self, cell: IVec2) -> Vec2 {
+        self.origin + (cell.as_vec2() + 0.5) * self.cell_size
+    }
+
+    /// Whether the straight way between two points leads over no wall, and no
+    /// ground that is slower than where it starts.
+    pub(crate) fn sees(&self, from: Vec2, to: Vec2) -> bool {
+        let (Some(start), Some(end)) = (self.cell_at(from), self.cell_at(to)) else {
+            return false;
+        };
+        let slowest = self.costs[self.index(start)];
+        if slowest == Self::WALL {
+            return false;
+        }
+        let (mut cell, end) = (start.as_ivec2(), end.as_ivec2());
+        let way = to - from;
+        let step = IVec2::new(if way.x > 0.0 { 1 } else { -1 }, if way.y > 0.0 { 1 } else { -1 });
+        // How much of the way it is to the next cell, and from one to another.
+        let within = (from - self.origin) / self.cell_size - cell.as_vec2();
+        let first = |within: f32, way: f32| {
+            let edge = if way > 0.0 { 1.0 - within } else { within };
+            if way == 0.0 {
+                f32::INFINITY
+            } else {
+                edge * self.cell_size / way.abs()
+            }
+        };
+        let mut next = Vec2::new(first(within.x, way.x), first(within.y, way.y));
+        let each = Vec2::splat(self.cell_size) / way.abs();
+        // Never more steps than cells between them, whatever the rounding.
+        let most = (end - cell).abs().element_sum();
+        for _ in 0..=most {
+            let cost = self.costs[self.index(cell.as_uvec2())];
+            if cost == Self::WALL || cost > slowest {
+                return false;
+            }
+            if cell == end {
+                return true;
+            }
+            let across = cell.y == end.y || (cell.x != end.x && next.x < next.y);
+            if across {
+                cell.x += step.x;
+                next.x += each.x;
+            } else {
+                cell.y += step.y;
+                next.y += each.y;
+            }
+            if cell.cmplt(IVec2::ZERO).any() || cell.cmpge(self.size.as_ivec2()).any() {
+                return false;
+            }
+        }
+        false
     }
 
     fn index(&self, cell: UVec2) -> usize {
@@ -218,7 +320,7 @@ pub struct FlowField {
 }
 
 /// How a unit stands to its goal, from [`FlowField::status_at`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FlowStatus {
     /// No way leads on from here: outside the grid, or the field has no goal
     /// (or, with [`compute_exact`](FlowField::compute_exact), none that can
@@ -692,6 +794,34 @@ impl FlowField {
             _ if self.dir[i] != NONE => FlowStatus::Moving,
             _ => FlowStatus::NoWay,
         }
+    }
+
+    /// Whether this field lies over the grid where it is now.
+    pub(crate) fn is_over(&self, nav: &NavGrid) -> bool {
+        self.size == nav.size && self.origin == nav.origin && self.cell_size == nav.cell_size
+    }
+
+    /// Whether the way from `world` leads to a goal, and not only near one.
+    pub(crate) fn leads_to_goal(&self, world: Vec2) -> bool {
+        self.cell(world)
+            .is_some_and(|i| self.dist[i] != UNREACHED && self.near.get(i) != Some(&true))
+    }
+
+    /// The cell in which the way from `world` ends.
+    pub(crate) fn end_of_way(&self, world: Vec2) -> Option<UVec2> {
+        let inside = self.origin + self.size.as_vec2() * self.cell_size * 0.999_999;
+        let mut i = self.cell(world.clamp(self.origin, inside))?;
+        let (off, _) = steps(self.stride);
+        // Every step is nearer to the end; the bound is for a field of a grid
+        // that is all wall.
+        for _ in 0..self.dir.len() {
+            match self.dir[i] {
+                NONE => break,
+                k => i = (i as isize + off[k as usize]) as usize,
+            }
+        }
+        let cell = UVec2::new((i % self.stride) as u32, (i / self.stride) as u32) - 1;
+        (self.costs[i] != NavGrid::WALL).then_some(cell)
     }
 
     /// Length of the shortest way from `world` to a goal, or the nearest place

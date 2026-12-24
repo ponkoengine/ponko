@@ -206,6 +206,7 @@ headless game waits for requests and runs only the ticks you step.
 | `entities.list` | `with?`, `where?`, `limit?` (100), `offset?` | entities with reflected components as JSON, names of the others; `left_out` ([below](#questions-about-many-entities)) |
 | `entities.stats` | `fields?`, `with?`, `where?` | `{entities, fields: {path: {count, min, max, mean} or {count, values}}}` (see below) |
 | `entity.get` | `entity` | `{component: value}` |
+| `entity.why_not_visible` | `entity` | `visible`, the `reasons` it isn't on the screen (`why`, `text`, `entity`), and where it is (`on_screen`), with a `note` of what may cover it |
 | `entity.spawn` | `components` | `{entity}` |
 | `entity.despawn` | `entity` | `true` if it existed |
 | `component.set` | `entity`, `component`, `value` | the new value (object fields merge) |
@@ -333,7 +334,7 @@ with `Game::console_variable`. Commands receive the running `Ctx` and a slice
 of checked arguments. They return output text or an engine error. Each entry
 has a help line and a unique name. Names use lowercase ASCII letters, digits,
 underscores and dot-separated segments, such as `paths.show`. The name
-`help` is reserved. See the [developer console recipe](cookbook/menus.md#add-a-developer-console).
+`help` and `why` are reserved: `why Crab` or `why 1234` says [why an entity can't be seen](troubleshooting.md#i-spawned-it-and-i-cant-see-it). See the [developer console recipe](cookbook/menus.md#add-a-developer-console).
 
 Press **F8** (**Fn+F8** on many laptops) to open or close the console, or pick
 another physical key with `Game::console_key`. Backquote belongs to the

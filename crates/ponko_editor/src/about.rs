@@ -73,7 +73,6 @@ pub const ALL: &[About] = &[
     about("MaskedBy", "Look", Flat, "Only seen inside of a mask, or outside of it", &["Sprite"]),
     about("Backdrop", "Look", Flat, "Scrolls slower than the camera and fills the view: a sky, hills", &["Sprite"]),
     about("Parallax", "Look", Flat, "Moves slower or faster than the camera, as if far away or near", &[]),
-    about("TileMapFile", "Look", Flat, "Shows a map made with Tiled or LDtk", &[]),
     about("SpriteAnimator", "Look", Flat, "Plays the clips of a sprite by name: idle, run, jump", &[]),
     about("SpriteMaterial", "Look", Flat, "Draws the picture with a shader: glowing, dissolving", &["Sprite"]),
     about("Skeleton2D", "Look", Flat, "Moves pictures with bones", &[]),
@@ -89,6 +88,7 @@ pub const ALL: &[About] = &[
     about("SkinOf", "Look", Solid, "Moves with the skeleton of another entity: clothes, hair", &["Model"]),
     about("TileMapFile", "Look", Flat, "Shows a map of tiles, which Tab paints in the view", &[]),
     about("TerrainFile", "Look", Solid, "Shows the ground of a terrain file", &[]),
+    about("BlockMap", "Look", Solid, "Rooms, walls and ramps of blocks, solid too; Tab builds them in the view", &[]),
     about("Water", "Look", Solid, "A lake, a river or the sea, with waves", &[]),
     about("RenderLayers", "Look", Any, "Which cameras see it", &[]),
     about("PointLight2D", "Light", Flat, "Shines to all sides: a lamp, a fire", &[]),
@@ -184,6 +184,7 @@ pub fn icon(name: &str, from_game: bool) -> &'static str {
         "Model" => icons::CUBE,
         "Text2D" | "Text3D" => icons::TEXT_T,
         "Path" | "PathFollower" => icons::PATH,
+        "BlockMap" => icons::WALL,
         _ if from_game => icons::GAME_CONTROLLER,
         _ if has("Light") => icons::LIGHTBULB,
         _ if has("Particle") => icons::SPARKLE,
@@ -225,7 +226,11 @@ mod tests {
         let names: Vec<&str> = names.map(|c| c["name"].as_str().unwrap()).collect();
         let internal = |name: &str| crate::schema::INTERNAL.contains(&name);
         let lost: Vec<_> = names.iter().filter(|n| !internal(n) && of(n).is_none()).collect();
-        assert!(lost.is_empty(), "say what these are for: {lost:?}");
+        assert!(
+            lost.is_empty(),
+            "new engine components {lost:?}: add a line for each to ALL in about.rs, or its name to INTERNAL in \
+             schema.rs if the inspector shouldn't show it"
+        );
         for about in ALL {
             assert!(names.contains(&about.name), "{} is gone", about.name);
             assert!(GROUPS.contains(&about.group), "{} has no group", about.name);

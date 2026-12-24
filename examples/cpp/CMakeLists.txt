@@ -120,10 +120,11 @@ add_test(NAME cpp_window_headless COMMAND ponko_cpp_window)
 add_test(NAME cpp_first_game_smoke COMMAND ponko_cpp_first_game)
 set_tests_properties(cpp_first_game_smoke PROPERTIES ENVIRONMENT "PONKO_SMOKE=600" PASS_REGULAR_EXPRESSION "smoke run passed: 600 ticks")
 # Coin Dash, the complete reference game (examples/coin_dash) ported to C++.
-# Its scenario test runs the same input scenarios as the Rust game's tests,
-# from the files they check against; the smoke run plays it through once.
+# Its scenario test plays the Rust game's round and this game's own menus;
+# the smoke run plays it through once.
 ponko_native(ponko_cpp_coin_dash coin_dash/main.cpp)
 ponko_native(ponko_cpp_coin_dash_scenarios coin_dash/scenarios.cpp)
-add_test(NAME cpp_coin_dash_scenarios COMMAND ponko_cpp_coin_dash_scenarios "${CMAKE_CURRENT_LIST_DIR}/../coin_dash/scenarios")
+add_test(NAME cpp_coin_dash_scenarios COMMAND ponko_cpp_coin_dash_scenarios
+  "${CMAKE_CURRENT_LIST_DIR}/coin_dash/scenarios/menus.json" "${CMAKE_CURRENT_LIST_DIR}/../coin_dash/scenarios/session.json")
 add_test(NAME cpp_coin_dash_smoke COMMAND ponko_cpp_coin_dash --smoke headless)
 set_tests_properties(cpp_coin_dash_smoke PROPERTIES ENVIRONMENT "PONKO_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/coin-dash-data")

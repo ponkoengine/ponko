@@ -154,6 +154,11 @@ impl Ctx {
     /// tables name are loaded first, falling back to the built-in font.
     /// What open UI files name is loaded, too.
     pub(crate) fn localize_ui(&mut self) {
+        self.localize_texts();
+        self.ui.show_actions(&self.input, &mut self.gfx);
+    }
+
+    fn localize_texts(&mut self) {
         super::load_ui_files(&mut self.gfx, &mut self.audio, &mut self.ui);
         self.name_bindings();
         let Some(strings) = self.world.get_resource_mut::<crate::locale::Strings>() else {

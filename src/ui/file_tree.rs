@@ -518,7 +518,13 @@ impl Ui {
     /// Makes the nodes of file `path` in row `row` of the list named `list`.
     pub(super) fn row_from_file(&mut self, row: UiId, path: &str, list: &str, quiet: bool) -> UiId {
         let root = self.add_child(row, UiWidget::Panel, UiLayout::auto());
-        self.fill_with_file(root, path, Some((list, quiet)));
+        // In the row of another list: `days/quests`.
+        let around = std::iter::successors(self.parent(row), |&at| self.parent(at));
+        let outer = around.filter_map(|at| self.files.open.iter().find(|open| open.root == at)?.row.as_deref());
+        let name = outer
+            .take(1)
+            .fold(list.to_string(), |list, outer| format!("{outer}/{list}"));
+        self.fill_with_file(root, path, Some((&name, quiet)));
         root
     }
 
@@ -1286,10 +1292,28 @@ impl Ui {
         }
         let mut text = std::mem::take(&mut self.files.scratch);
         let file = &self.files.open[at];
-        let template = file.built[index].node.text("text").unwrap_or_default();
+        let node = &file.built[index].node;
+        let template = node.text("text").unwrap_or_default();
+        // As with string tables: what is put into rich text shows as it is.
+        // A text that is only a value is the game's own, with its marks.
+        let mut plain: Vec<(String, Arg)> = Vec::new();
+        if node.flag("rich") == Some(true) && bound_name(template).is_none() {
+            node.values(&mut |name| {
+                if let Some(Arg::Text(value)) = file.value(name).map(|v| &v.arg)
+                    && value.contains('[')
+                {
+                    let mut escaped = String::new();
+                    super::rich::escape_into(value, &mut escaped);
+                    plain.push((name.to_string(), Arg::Text(escaped)));
+                }
+            });
+        }
         self.locale.numbers.fill(
             template,
-            |name| Some(file.value(name).map_or(UNSET, |v| &v.arg)),
+            |name| {
+                let own = plain.iter().find(|(n, _)| n == name).map(|(_, arg)| arg);
+                Some(own.unwrap_or_else(|| file.value(name).map_or(UNSET, |v| &v.arg)))
+            },
             &mut text,
         );
         if self.text(id) != Some(text.as_str()) || self.text_key(id).is_some() {

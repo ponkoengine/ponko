@@ -549,3 +549,70 @@ fn mistakes_with_parts_are_told() {
         );
     }
 }
+
+/// A day with its quests, each of which can be claimed.
+const DAY: &str = r#"{ "kind": "column", "layout": { "height": 150 }, "children": [
+  { "kind": "label", "name": "day", "text": "{day}" },
+  { "kind": "list", "name": "quests", "row": "./quest.json", "empty": "A day off", "layout": { "height": 100 } } ] }"#;
+const QUEST: &str = r#"{ "kind": "row", "layout": { "height": 30 }, "children": [
+  { "kind": "label", "name": "title", "text": "{title}" },
+  { "kind": "button", "name": "claim", "text": "Claim", "action": "claim" } ] }"#;
+
+#[test]
+fn a_list_in_a_row_is_filled_and_knows_both_its_rows() {
+    type Days<'a> = &'a [(&'a str, &'a [&'a str])];
+    let folder = Folder::new("inner");
+    folder.file("quest.json", QUEST);
+    folder.file("day.json", DAY);
+    let log = r#"{ "kind": "column", "children": [
+        { "kind": "list", "name": "days", "row": "./day.json", "layout": { "height": 320 } } ] }"#;
+    let mut ui = Ui::default();
+    let log = ui.open(&folder.file("log.json", log), ScreenMode::Modal);
+    let fill = |ui: &mut Ui, days: Days| {
+        ui.fill(log, "days", days, |(day, quests), row| {
+            row.key(day);
+            row.set("day", *day);
+            row.fill("quests", *quests, |quest, row| {
+                row.set("title", *quest);
+            });
+        });
+        for _ in 0..2 {
+            frame(ui, UiInput::default());
+        }
+    };
+    // What is seen of a day: its name, and its quests.
+    let shown = |ui: &mut Ui, day: usize| {
+        let days = ui.find_in(log, "days").unwrap();
+        let (row, _) = ui.list_rows(days).find(|r| r.1 == day).unwrap();
+        let texts = inside(ui, row).into_iter().filter_map(|id| ui.text(id));
+        let texts = texts.filter(|text| *text != "Claim" && !text.is_empty());
+        texts.map(str::to_string).collect::<Vec<_>>()
+    };
+    let monday: (&str, &[&str]) = ("Monday", &["Fish", "Sweep"]);
+    let sunday: (&str, &[&str]) = ("Sunday", &[]);
+    let friday: (&str, &[&str]) = ("Friday", &["Rest", "Cook", "Sing"]);
+    fill(&mut ui, &[monday, sunday, friday]);
+    assert_eq!(shown(&mut ui, 0), ["Monday", "Fish", "Sweep"]);
+    assert_eq!(shown(&mut ui, 1), ["Sunday", "A day off"]);
+
+    // The arrows go through the quests, on to the next day that has some,
+    // though it isn't on the screen yet.
+    let mut visited = Vec::new();
+    for _ in 0..8 {
+        let confirm = UiInput {
+            confirm: true,
+            ..Default::default()
+        };
+        frame(&mut ui, confirm);
+        visited.extend(ui.action_rows(log, "days/quests/claim"));
+        arrow(&mut ui, 0.0, 1.0);
+        frame(&mut ui, UiInput::default());
+    }
+    visited.dedup();
+    assert_eq!(visited, [vec![0, 0], vec![0, 1], vec![2, 0], vec![2, 1], vec![2, 2]]);
+
+    // Other quests, and another order.
+    fill(&mut ui, &[("Friday", &["Cook"]), monday]);
+    assert_eq!(shown(&mut ui, 0), ["Friday", "Cook"]);
+    assert_eq!(shown(&mut ui, 1), ["Monday", "Fish", "Sweep"]);
+}

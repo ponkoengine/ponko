@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use ponko::prelude::*;
+use ponko::visibility::Visibility;
 use serde_json::json;
 
 use crate::document::{Document, Id};
@@ -524,6 +525,11 @@ impl Level {
 
     pub fn stage_now(&self) -> Option<&Stage> {
         self.stage.as_ref()
+    }
+
+    /// Why this view doesn't show an entity, once the level is drawn.
+    pub fn why_not_visible(&mut self, id: Id) -> Option<Visibility> {
+        self.stage.as_mut().map(|stage| stage.why_not_visible(id))
     }
 
     /// How the level is looked at now, to be remembered.

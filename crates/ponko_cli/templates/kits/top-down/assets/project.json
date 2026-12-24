@@ -1,0 +1,17 @@
+{
+  "format": "ponko-project",
+  "version": 1,
+  "title": "{{project-name}}",
+  "id": "{{project-name}}",
+  "start": "levels/title.json",
+  "window": {
+    "size": [1280, 720],
+    "pixel_art": [320, 180]
+  },
+  "physics": {
+    "gravity": [0, 0],
+    "layers": ["player", "enemy"],
+    "apart": [["player", "enemy"]]
+  },
+  "input": "input.json"
+}

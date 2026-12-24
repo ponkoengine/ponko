@@ -1252,6 +1252,10 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
         "count, min, max, mean of reflected fields (per axis for vectors; value counts for names and enums); params: fields (like [\"Health.current\", \"Team\"]), with?, where?",
     ),
     ("entity.get", "one entity's reflected components; params: entity"),
+    (
+        "entity.why_not_visible",
+        "why an entity isn't on the screen, with what to do; params: entity",
+    ),
     ("entity.spawn", "spawn from {component: value}; params: components"),
     ("entity.despawn", "params: entity"),
     (
@@ -2003,6 +2007,20 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             answer
         }
         "entity.get" => ctx.world.entity_json(entity_param(params)?).map_err(err)?,
+        "entity.why_not_visible" => {
+            let seen = ctx.why_not_visible(entity_param(params)?);
+            let reasons = seen
+                .reasons
+                .iter()
+                .map(|r| json!({ "why": r.why, "text": r.text, "entity": r.entity.to_bits() }));
+            json!({
+                "visible": seen.is_visible(),
+                "text": seen.to_string(),
+                "reasons": reasons.collect::<Vec<_>>(),
+                "on_screen": seen.on_screen.map(|r| json!({ "min": r.min, "max": r.max })),
+                "note": seen.note,
+            })
+        }
         "entity.spawn" => {
             let components = param(params, "components")?.clone();
             ctx.load_scene_assets(&components)?;

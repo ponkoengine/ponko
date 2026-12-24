@@ -5,12 +5,12 @@ use std::collections::BTreeMap;
 
 use ponko_ecs::World;
 
-use super::player_key::{self, Key};
+use super::player_key::{self, Key, Me};
 use super::{NetMessages, NetStatus, PeerId, Replication};
 use crate::error::{Error, ErrorKind};
 use crate::events::Events;
 use crate::storage::Storage;
-use ponko_net::internal::one_line;
+use ponko_net::internal::{self, one_line};
 
 /// The UDP port games host on unless [`HostOptions::port`] says otherwise.
 pub const DEFAULT_PORT: u16 = 7777;
@@ -46,8 +46,10 @@ const PING_EVERY: f64 = 1.0;
 #[non_exhaustive]
 pub struct NetPlayer {
     /// Who it is: what [`Replicated::owned_by`](super::Replicated::owned_by)
-    /// takes, the same on every machine. A player who comes back after a
-    /// lost connection has the id they had.
+    /// takes, the same on every machine. A player who comes back while the
+    /// game runs has the id they had, also after a crash or a restart of
+    /// their own program, whatever they call themselves. So what a game
+    /// keeps for each player (a score, a color) it keeps by this id.
     pub id: PeerId,
     /// What they are called, different for everyone.
     pub name: String,
@@ -65,7 +67,9 @@ pub struct NetPlayer {
 /// Event, on the server only: this player needs a character. It comes when
 /// they are in the game, for the host and for a player alone too, and again
 /// for everybody when a [level](crate::ctx::Ctx::load_shared_level) begins, so
-/// a game spawns its characters here and nowhere else.
+/// a game spawns its characters here and nowhere else. A player who comes back
+/// to a character that [stayed](super::Replicated::stays) gets that one, and
+/// no event.
 ///
 /// ```
 /// use ponko::net::{Replicated, SpawnPlayer};
@@ -213,7 +217,7 @@ enum Change {
     Left(PeerId, String),
 }
 
-/// To a client: the number of the world it plays in.
+/// To a client: the number of the world it plays in from now on.
 const WORLD: u8 = 0x42;
 /// To the server: what the player shows that world ([`player_key`]).
 const KEY: u8 = 0x43;
@@ -225,7 +229,7 @@ pub(crate) struct Owner {
     /// The player at the server's own machine.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     host: bool,
-    /// Tells players apart; what a player's [key](player_key) turns into.
+    /// Tells players apart: their [key](player_key) in this world.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     key: Option<String>,
     /// What they were called, to tell two games on one machine apart.
@@ -282,11 +286,8 @@ struct Room {
 pub(crate) struct Session {
     /// This player's name, as given.
     name: String,
-    /// The same for every session of this run of the game, so that the host
-    /// knows a player who comes back.
-    identity: Option<ponko_net::internal::Identity>,
-    /// This player's secret, once it was needed.
-    secret: Option<Key>,
+    /// Who this player is, once it was needed.
+    me: Option<Me>,
     players: Vec<NetPlayer>,
     /// What everyone who was in this game was called last.
     names: BTreeMap<PeerId, String>,
@@ -400,8 +401,7 @@ impl Session {
     pub(crate) fn clear(&mut self) {
         *self = Self {
             name: std::mem::take(&mut self.name),
-            identity: self.identity,
-            secret: self.secret,
+            me: self.me.take(),
             dedicated: self.dedicated,
             lobby_addr: self.lobby_addr.take(),
             ..Self::default()
@@ -451,7 +451,7 @@ impl Session {
         }
         if to.starts_with("ws://") || to.starts_with("wss://") {
             let net = NetMessages::join_web(to).map_err(|_| cant_find(to))?;
-            return Ok(Some(self.introduce(net)));
+            return Ok(Some(net));
         }
         if to.contains(['.', ':']) || to.eq_ignore_ascii_case("localhost") {
             let has_port = to.rsplit_once(':').is_some_and(|(host, port)| {
@@ -470,22 +470,22 @@ impl Session {
                 NetMessages::join_web(&format!("ws://{to}:{DEFAULT_WEB_PORT}"))
             };
             let net = net.map_err(|_| cant_find(to))?;
-            return Ok(Some(self.introduce(net)));
+            return Ok(Some(net));
         }
         let code: String = to.chars().filter(|c| c.is_alphanumeric()).collect();
         self.open_room(None, &code.to_uppercase())?;
         Ok(None)
     }
 
-    /// Gives a joining endpoint this run's identity.
-    fn introduce(&mut self, net: NetMessages) -> NetMessages {
-        match self.identity {
-            Some(identity) => net.with_identity(identity),
-            None => {
-                self.identity = Some(net.identity());
-                net
-            }
+    /// Before a client's endpoint is polled: it knows who this player is.
+    pub(crate) fn introduce(&mut self, net: &mut NetMessages, storage: &mut Storage) {
+        if !net.is_host() {
+            net.identify(|| self.my_secret(storage));
         }
+    }
+
+    fn my_secret(&mut self, storage: &mut Storage) -> Key {
+        self.me.get_or_insert_with(|| Me::new(storage)).secret
     }
 
     #[cfg(not(feature = "lobby"))]
@@ -562,7 +562,7 @@ impl Session {
             match net {
                 Ok(net) => {
                     self.code = Some(code);
-                    return Some(if room.host.is_some() { net } else { self.introduce(net) });
+                    return Some(net);
                 }
                 Err(e) => failed = Some(format!("The game server can't carry this game: {e}.")),
             }
@@ -636,7 +636,6 @@ impl Session {
         replication: &Replication,
         now: f64,
         events: &mut Events,
-        storage: &mut Storage,
     ) {
         let replicated = replication.is_active();
         match messages {
@@ -644,7 +643,7 @@ impl Session {
                 let ready = |peer| !replicated || replication.is_ready(peer);
                 self.update_host(m, ready, |peer| replication.place_of(peer), now);
             }
-            Some(m) => self.update_client(m, storage),
+            Some(m) => self.update_client(m),
             // A game played alone has its one player.
             None if replicated && !self.is_away() && !self.dedicated => _ = self.add_me(),
             None => {}
@@ -700,10 +699,10 @@ impl Session {
 
     /// Server: the number of this world, to keep in its saves.
     pub(crate) fn world(&mut self, storage: &mut Storage) -> String {
-        let world = *self.world.get_or_insert_with(ponko_net::internal::secret);
+        let world = *self.world.get_or_insert_with(internal::secret);
         if !self.dedicated && !self.keys.contains_key(&PeerId::HOST) {
-            let mine = player_key::shown(&player_key::secret(storage), &world);
-            self.keys.insert(PeerId::HOST, player_key::kept(&mine));
+            let mine = internal::player_key(&self.my_secret(storage), &world);
+            self.keys.insert(PeerId::HOST, player_key::to_text(&mine));
         }
         player_key::to_text(&world)
     }
@@ -758,6 +757,8 @@ impl Session {
         place: impl Fn(PeerId) -> (bool, Option<u32>),
         now: f64,
     ) {
+        let world = *self.world.get_or_insert_with(|| m.world());
+        m.set_world(world);
         let mut changed = !self.dedicated && self.add_me();
         // Gone, or back on a new link before anyone noticed.
         let gone: Vec<PeerId> = self
@@ -779,18 +780,19 @@ impl Session {
             {
                 self.links.insert(peer, link);
                 self.waiting.insert(peer, clean(&String::from_utf8_lossy(&bytes[1..])));
-            } else if bytes.first() == Some(&KEY)
-                && let Some(key) = self.key_for_this_world(&bytes[1..])
-            {
-                self.keys.entry(peer).or_insert(key);
+            } else if bytes.first() == Some(&KEY) {
+                m.take_key(peer, &bytes[1..]);
             }
         }
         for (&peer, &link) in &self.links {
+            if let Some(key) = m.who(peer) {
+                self.keys.entry(peer).or_insert_with(|| player_key::to_text(&key));
+                continue;
+            }
             if self.told_world.get(&peer) == Some(&link) {
                 continue;
             }
-            let mut bytes = vec![WORLD];
-            bytes.extend_from_slice(self.world.get_or_insert_with(ponko_net::internal::secret));
+            let bytes = [&[WORLD], world.as_slice()].concat();
             if m.send_internal(peer, true, bytes).is_ok() {
                 self.told_world.insert(peer, link);
             }
@@ -815,14 +817,6 @@ impl Session {
         }
     }
 
-    /// A `KEY` message's key, as a save keeps it: the world's number, so that
-    /// one shown to the world before this one doesn't count, then the key.
-    fn key_for_this_world(&self, message: &[u8]) -> Option<String> {
-        let (world, key) = message.split_at_checked(16)?;
-        (self.world.as_ref()? == world).then_some(())?;
-        Some(player_key::kept(key.try_into().ok()?))
-    }
-
     fn send_list(&self, m: &mut NetMessages) {
         let mut list = List {
             you: PeerId::HOST,
@@ -841,7 +835,7 @@ impl Session {
         }
     }
 
-    fn update_client(&mut self, m: &mut NetMessages, storage: &mut Storage) {
+    fn update_client(&mut self, m: &mut NetMessages) {
         let link = m.link_of(PeerId::HOST);
         if link.is_some() && link != self.greeted {
             let mut bytes = vec![NAME];
@@ -858,11 +852,9 @@ impl Session {
             if let Some((&WORLD, world)) = bytes.split_first()
                 && let Ok(world) = Key::try_from(world)
             {
-                let secret = *self.secret.get_or_insert_with(|| player_key::secret(storage));
-                let mut bytes = vec![KEY];
-                bytes.extend_from_slice(&world);
-                bytes.extend_from_slice(&player_key::shown(&secret, &world));
-                let _ = m.send_internal(PeerId::HOST, true, bytes);
+                if let Some(key) = m.show_key(&world) {
+                    let _ = m.send_internal(PeerId::HOST, true, [&[KEY], key.as_slice()].concat());
+                }
                 continue;
             }
             let Some((&PLAYERS, list)) = bytes.split_first() else {

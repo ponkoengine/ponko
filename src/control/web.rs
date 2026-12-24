@@ -159,6 +159,7 @@ fn available(method: &str) -> bool {
             | "entities.list"
             | "entities.stats"
             | "entity.get"
+            | "entity.why_not_visible"
             | "resources.list"
             | "resource.get"
             | "systems.timings"

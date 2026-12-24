@@ -32,7 +32,7 @@
 //! - [`game`]: [`Game`](game::Game), the builder that sets up and runs a
 //!   game, its systems and phases; `Ctx`, the per-frame context, is in the prelude.
 //! - [`d2`] and `d3` (feature `3d`): 2D and 3D drawing, cameras, scenes and
-//!   models; `terrain` (feature `3d`) and [`tilemap`] for worlds.
+//!   models; `terrain` and `roads` (feature `3d`) and [`tilemap`] for worlds.
 //! - The ECS: entities, components, queries and resources live on the
 //!   game's world (`ctx.world`), with systems added on [`Game`](game::Game);
 //!   [`events`] carries messages between systems, [`systems`] holds the
@@ -123,6 +123,8 @@ pub use ponko_base::profile_scope;
 pub(crate) use ponko_base::{alloc_count, frame_pool, scope};
 
 pub mod anim;
+#[cfg(feature = "3d")]
+pub mod blocks;
 pub mod d2;
 #[cfg(feature = "3d")]
 pub mod d3;
@@ -132,6 +134,8 @@ pub mod origin;
 #[cfg(feature = "3d")]
 pub mod planet;
 pub mod prelude;
+#[cfg(feature = "3d")]
+pub mod roads;
 #[cfg(feature = "3d")]
 pub mod terrain;
 #[cfg(feature = "3d")]
@@ -171,6 +175,7 @@ pub mod embed;
 pub mod error;
 pub mod events;
 pub mod flow;
+mod formation;
 /// Forces the engine's passes with a size threshold to share their work out
 /// or not, for threshold sweeps. Unstable (`bench-internals`).
 #[doc(hidden)]
@@ -314,6 +319,7 @@ mod light2d;
 mod logs;
 mod material_file;
 mod material_load;
+mod nav2d;
 #[cfg(feature = "navmesh")]
 mod nav3d;
 pub mod net;
@@ -332,6 +338,7 @@ pub mod __fuzz {
     pub use crate::nav3d::fuzz_navmesh as navmesh;
     pub use crate::net::fuzz::{lockstep_packets, message_packets, replication_packets};
 }
+mod orders;
 mod particle_noise;
 pub mod particles;
 mod particles2d;
@@ -398,6 +405,7 @@ pub mod tween;
 pub mod ui;
 #[cfg(feature = "video")]
 pub mod video;
+pub mod visibility;
 #[cfg(all(target_arch = "wasm32", feature = "window"))]
 pub mod web;
 // Worker threads for web builds compiled with atomics (the guide's

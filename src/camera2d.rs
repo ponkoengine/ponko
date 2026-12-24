@@ -396,6 +396,9 @@ impl Camera2D {
     }
 }
 
+mod seen;
+pub(crate) use seen::{Seen2D, View2D};
+
 #[cfg(test)]
 mod pixel_art_tests;
 

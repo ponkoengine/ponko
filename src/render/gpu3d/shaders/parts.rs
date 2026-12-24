@@ -436,6 +436,16 @@ impl ShaderPipelines {
                     pipeline
                 });
             }
+            for (always, slot) in self.in_front[at].iter().enumerate() {
+                if old.in_front[at][always].get().is_some() {
+                    slot.get_or_init(|| {
+                        let start = crate::perf::Instant::now();
+                        let pipeline = self.builder.build_in_front(variant, always == 1);
+                        self.counters.built(start.elapsed());
+                        pipeline
+                    });
+                }
+            }
             for (cutout, slot) in self.prepass_normals[at].iter().enumerate() {
                 if old.prepass_normals[at][cutout].get().is_some() {
                     slot.get_or_init(|| {
