@@ -45,13 +45,15 @@ pub enum AssetKind {
     Sound,
     Shader,
     Font,
+    /// Rows of data from a spreadsheet.
+    Table,
     Text,
     Code,
     Other,
 }
 
 impl AssetKind {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Level,
         Self::Prefab,
         Self::Effect,
@@ -70,6 +72,7 @@ impl AssetKind {
         Self::Sound,
         Self::Shader,
         Self::Font,
+        Self::Table,
         Self::Text,
         Self::Code,
         Self::Other,
@@ -95,6 +98,7 @@ impl AssetKind {
             Self::Sound => icons::MUSIC_NOTES,
             Self::Shader => icons::SPARKLE,
             Self::Font => icons::TEXT_AA,
+            Self::Table => icons::TABLE,
             Self::Text => icons::FILE_TEXT,
             Self::Code => icons::FILE_CODE,
             Self::Other => icons::FILE,
@@ -121,6 +125,7 @@ impl AssetKind {
             Self::Sound => "Sound",
             Self::Shader => "Shader",
             Self::Font => "Font",
+            Self::Table => "Table",
             Self::Text => "Text",
             Self::Code => "Code",
             Self::Other => "File",
@@ -173,7 +178,8 @@ pub fn kind_of(name: &str) -> AssetKind {
         "wgsl" => AssetKind::Shader,
         "ttf" | "otf" => AssetKind::Font,
         "tmx" | "tmj" | "tsx" | "tsj" | "ldtk" => AssetKind::Tilemap,
-        "json" | "txt" | "md" | "toml" | "ron" | "csv" | "yaml" | "yml" | "xml" => AssetKind::Text,
+        "json" | "txt" | "md" | "toml" | "ron" | "yaml" | "yml" | "xml" => AssetKind::Text,
+        "csv" | "tsv" => AssetKind::Table,
         "rs" => AssetKind::Code,
         _ => AssetKind::Other,
     }

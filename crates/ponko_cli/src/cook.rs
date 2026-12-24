@@ -20,6 +20,8 @@
 //! - Aseprite files: the JSON Array sheet and PNG Aseprite's export makes,
 //!   beside them (`hero.aseprite` -> `hero.json`, `hero.png`; [`aseprite`]),
 //!   the PNG then cooked as any image;
+//! - tables (CSV, TSV): checked for rows without a name and names that are
+//!   there twice, written as they are;
 //! - anything else: copied.
 //!
 //! The engine finds a texture's, model's and sound's format from its first
@@ -72,6 +74,7 @@ cooked files with the same calls (`load_texture(\"bricks.png\")`):
                       validated as the engine compiles it; kept as it is
   Aseprite            hero.aseprite -> hero.json and hero.png, the JSON
                       Array sheet load_aseprite reads (no export step)
+  CSV, TSV            checked: every row has a name of its own; kept as it is
   lang/notes.json     left out: it is for translators, the game never reads it
   anything else       copied
 Results are cached by content (--cache, default target/cook-cache): a second
@@ -964,8 +967,62 @@ fn cook_one(
             #[cfg(not(feature = "shaders"))]
             Ok(Err(Some("this ponko was built without the `shaders` feature".into())))
         }
+        Kind::Other if name.ends_with(".csv") || name.ends_with(".tsv") => match table(bytes) {
+            Ok(()) => Ok(Err(None)),
+            Err(e) => Err(format!(
+                "{name}: {e} (\"{name}\": \"keep\" in {CONFIG} copies it unchecked)"
+            )),
+        },
         Kind::Other => Ok(Err(None)),
     }
+}
+
+/// Whether a table can be loaded: the engine finds its rows by the names in
+/// their first column. One without names, a grid of numbers, is let through.
+fn table(bytes: &[u8]) -> Result<(), String> {
+    use ponko_base::csv;
+    let text = csv::decode(bytes)?;
+    let rows = csv::rows(&text, csv::separator(&text))?;
+    let Some((head, body)) = rows.split_first() else {
+        return Ok(());
+    };
+    let is_name = |cell: &csv::Cell| {
+        cell.text
+            .trim()
+            .starts_with(|c: char| c.is_alphabetic() || c == '#' || c == '_')
+    };
+    if !head
+        .cells
+        .iter()
+        .all(|cell| cell.text.trim().is_empty() || is_name(cell))
+    {
+        return Ok(());
+    }
+    let names = csv::names(head)?;
+    let Some(key) = names.iter().position(Option::is_some) else {
+        return Ok(());
+    };
+    let mut seen = BTreeMap::new();
+    for row in body {
+        let id = row.cells.get(key).map_or("", |cell| cell.text.trim());
+        if id.starts_with('#') || row.cells[0].text.trim_start().starts_with('#') {
+            continue;
+        }
+        let column = names[key].unwrap_or("");
+        if id.is_empty() {
+            return Err(format!(
+                "row {}, {column}: it is empty, and it names the row",
+                row.number
+            ));
+        }
+        if let Some(before) = seen.insert(id, row.number) {
+            return Err(format!(
+                "row {}, {column}: \"{id}\" is the name of row {before} too",
+                row.number
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// How a model's own images are compressed: as images are (`"texture":
