@@ -1154,7 +1154,8 @@ mod tests {
                     mesh: false,
                     texture: 1,
                     start: 0,
-                    end: 101
+                    end: 101,
+                    mask: 0,
                 },
                 Batch {
                     clip: None,
@@ -1165,7 +1166,8 @@ mod tests {
                     mesh: false,
                     texture: 2,
                     start: 101,
-                    end: n as u32 + 1
+                    end: n as u32 + 1,
+                    mask: 0,
                 },
             ]
         );
@@ -1333,7 +1335,8 @@ mod tests {
                     mesh: false,
                     texture: 1,
                     start: 0,
-                    end: 2
+                    end: 2,
+                    mask: 0,
                 },
                 Batch {
                     clip: None,
@@ -1344,7 +1347,8 @@ mod tests {
                     mesh: false,
                     texture: 2,
                     start: 2,
-                    end: 4
+                    end: 4,
+                    mask: 0,
                 },
             ]
         );
@@ -1373,7 +1377,8 @@ mod tests {
                 mesh: false,
                 texture: 7,
                 start: 0,
-                end: 1000
+                end: 1000,
+                mask: 0,
             }]
         );
     }
@@ -1399,7 +1404,8 @@ mod tests {
                     mesh: false,
                     texture: 1,
                     start: 0,
-                    end: 2
+                    end: 2,
+                    mask: 0,
                 },
                 Batch {
                     clip: None,
@@ -1410,7 +1416,8 @@ mod tests {
                     mesh: false,
                     texture: 2,
                     start: 2,
-                    end: 3
+                    end: 3,
+                    mask: 0,
                 },
                 Batch {
                     clip: None,
@@ -1421,7 +1428,8 @@ mod tests {
                     mesh: false,
                     texture: 1,
                     start: 3,
-                    end: 4
+                    end: 4,
+                    mask: 0,
                 },
             ]
         );
@@ -1449,7 +1457,8 @@ mod tests {
                     mesh: false,
                     texture: 1,
                     start: 0,
-                    end: 4
+                    end: 4,
+                    mask: 0,
                 },
                 Batch {
                     clip: None,
@@ -1460,7 +1469,8 @@ mod tests {
                     mesh: false,
                     texture: 2,
                     start: 4,
-                    end: 5
+                    end: 5,
+                    mask: 0,
                 },
             ]
         );
@@ -1487,7 +1497,8 @@ mod tests {
                 mesh: false,
                 texture: 3,
                 start: 0,
-                end: 1
+                end: 1,
+                mask: 0,
             }]
         );
     }
