@@ -2,6 +2,7 @@
 //! them the character that moves by it, what is picked, and the values.
 
 use eframe::egui::{self, CornerRadius, Popup, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use ponko::prelude::{Quat, Vec3};
 use serde_json::{Value, json};
 
 use super::canvas::{Act, Canvas};
@@ -377,14 +378,44 @@ impl Page {
     }
 }
 
-/// The character of the running game that is looked at, if it moves by graph
-/// `name`.
-fn in_game<'e>(editor: &'e Editor, name: &str) -> Option<&'e Value> {
+/// The animator of the character of the running game that is looked at, if
+/// it moves by graph `name`, with all the values of `graph`.
+fn in_game(editor: &Editor, name: &str, graph: &Value) -> Option<Value> {
     if !editor.running.shown || !editor.running.is_live() {
         return None;
     }
-    let animator = editor.running.values.get("CharacterAnimator")?;
-    (animator["graph"] == name).then_some(animator)
+    let all = &editor.running.values;
+    let animator = all.get("CharacterAnimator").filter(|a| a["graph"] == name)?;
+    let mut animator = animator.clone();
+    let Some(character) = all.get("Character") else {
+        return Some(animator);
+    };
+    // The game doesn't tell those that follow how it moves: they are what
+    // its body does.
+    let three = |v: &Value| Vec3::from_array(std::array::from_fn(|i| v[i].as_f64().unwrap_or(0.0) as f32));
+    let velocity = three(&character["velocity"]);
+    let turn = all.get("Transform3D").map(|at| &at["rotation"]);
+    let w = turn.and_then(|turn| turn[3].as_f64()).unwrap_or(1.0) as f32;
+    let facing = Quat::from_vec4(turn.map_or(Vec3::ZERO, three).extend(w));
+    let along = |axis: Vec3| velocity.dot((facing * axis).with_y(0.0).normalize_or_zero());
+    for value in file::list(graph, "parameters") {
+        let Some(name) = value["name"]
+            .as_str()
+            .filter(|name| animator["values"][*name].is_null())
+        else {
+            continue;
+        };
+        let now = match value["from"].as_str() {
+            Some("speed") => velocity.with_y(0.0).length().into(),
+            Some("forward") => along(Vec3::Z).into(),
+            Some("sideways") => along(Vec3::NEG_X).into(),
+            Some("rising") => velocity.y.into(),
+            Some("on_floor") => character["grounded"].clone(),
+            _ => continue,
+        };
+        animator["values"][name] = now;
+    }
+    Some(animator)
 }
 
 impl AssetEditor for Page {
@@ -442,7 +473,8 @@ impl AssetEditor for Page {
             .layer
             .filter(|i| *i < file::list(graph, "layers").len());
         let machine = file::machine(graph, layer);
-        let game = in_game(editor, &self.name).cloned();
+        let game = in_game(editor, &self.name, graph);
+        self.preview.mirror(game.as_ref().filter(|_| layer.is_none()));
         let game_now = game.as_ref().filter(|_| layer.is_none()).map(|game| Now {
             state: game["play"].as_str().unwrap_or("").to_string(),
             ..Now::default()

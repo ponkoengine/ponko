@@ -75,6 +75,8 @@ pub struct Preview {
     drawn: u64,
     /// What was tried: the rest is as the file says.
     pub values: BTreeMap<String, GraphValue>,
+    /// What they are in the running game, while it is followed.
+    in_game: Option<BTreeMap<String, GraphValue>>,
     pub say: Vec<Say>,
     pub paused: bool,
     pub now: Option<Now>,
@@ -166,10 +168,8 @@ impl Preview {
             .filter(|v| file::kind(v) != "trigger")
             .filter_map(|v| {
                 let name = v["name"].as_str()?;
-                Some((
-                    name.to_string(),
-                    self.values.get(name).copied().unwrap_or_else(|| start(v)),
-                ))
+                let values = self.in_game.as_ref().unwrap_or(&self.values);
+                Some((name.to_string(), values.get(name).copied().unwrap_or_else(|| start(v))))
             })
             .collect();
         let say = std::mem::take(&mut self.say);
@@ -194,8 +194,8 @@ impl Preview {
                     from: n.from.map(|(from, share)| (from.to_string(), share)),
                     came_by: None,
                 });
-            } else if let Some(mut skeleton) = world.get_mut::<Skeleton>(entity) {
-                now = tell_flat(&mut skeleton, &values, &say);
+            } else if let Some(skeleton) = world.get_mut::<Skeleton>(entity) {
+                now = tell_flat(skeleton, &values, &say);
             }
         }
         let before = self.now.take();
@@ -210,6 +210,28 @@ impl Preview {
             self.table = Some(Err(why.clone()));
         }
         shown
+    }
+
+    /// Has the character do what `game`, the one of the running game, does;
+    /// or what is tried here.
+    pub fn mirror(&mut self, game: Option<&Value>) {
+        self.in_game = game.map(|game| {
+            let all = game["values"].as_object().into_iter().flatten();
+            let all = all.filter_map(|(name, now)| {
+                let now = match now {
+                    Value::Bool(on) => GraphValue::Flag(*on),
+                    now => GraphValue::Number(now.as_f64()? as f32),
+                };
+                Some((name.clone(), now))
+            });
+            all.collect()
+        });
+        let state = game.and_then(|game| game["play"].as_str());
+        if let (Some(state), Some(now)) = (state, &self.now)
+            && now.state != state
+        {
+            self.say.push(Say::Go(state.to_string()));
+        }
     }
 
     /// Whether what it shows is still being loaded.

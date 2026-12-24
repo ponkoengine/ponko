@@ -87,7 +87,7 @@ pub struct Arrangement {
     pub roles: &'static [Role],
     /// Whether 2D skeletons can have it too.
     pub flat: bool,
-    build: fn(&mut Value, &dyn Fn(&str) -> Option<String>),
+    build: fn(&mut Value, Clip),
 }
 
 pub const ALL: [Arrangement; 5] = [
