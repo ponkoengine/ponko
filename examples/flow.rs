@@ -59,7 +59,7 @@ fn make_map(seed: u64) -> NavGrid {
     let mut nav = NavGrid::new(MAP.x, MAP.y, CELL);
     let mut rng = Rng::new(seed);
     let mut blob = |nav: &mut NavGrid, cost: u8, r: f32| {
-        let c = vec2(rng.range(0.0, MAP.x as f32), rng.range(0.0, MAP.y as f32));
+        let c = rng.in_rect(Rect::new(0.0, 0.0, MAP.x as f32, MAP.y as f32));
         for y in (c.y - r).max(0.0) as u32..((c.y + r) as u32).min(MAP.y) {
             for x in (c.x - r).max(0.0) as u32..((c.x + r) as u32).min(MAP.x) {
                 if vec2(x as f32, y as f32).distance(c) < r {
@@ -88,7 +88,7 @@ fn make_map(seed: u64) -> NavGrid {
 /// A random walkable point.
 fn walkable_point(nav: &NavGrid, rng: &mut Rng) -> Vec2 {
     loop {
-        let p = vec2(rng.range(0.0, MAP.x as f32), rng.range(0.0, MAP.y as f32)) * CELL;
+        let p = rng.in_rect(Rect::new(0.0, 0.0, MAP.x as f32, MAP.y as f32)) * CELL;
         if nav.walkable(p) {
             return p;
         }

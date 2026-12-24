@@ -118,6 +118,7 @@ pub(crate) mod projected;
 pub use projected::{Decal3D, ReceivesDecals};
 pub(crate) mod probe;
 pub use probe::{ProbeRefresh, ReflectionProbe3D, ReflectionRefresh3D};
+mod auto_quality;
 pub(crate) mod autotune;
 #[cfg(test)]
 mod extraction_test;
@@ -197,6 +198,7 @@ pub use clip::{
     PropertyAnimation,
 };
 pub(crate) mod motion;
+pub(crate) use auto_quality::AutoQuality;
 pub use autotune::{QualityAutotune, QualityAutotuneReason, QualityAutotuneStatus, QualityChange};
 #[cfg(feature = "window")]
 pub(crate) use collect::{
@@ -251,271 +253,13 @@ pub(crate) use terrain_file::{
 pub use terrain_height::TerrainHeightMapDesc;
 pub use texture_array::{TextureArray, TextureKind};
 
-use glam::{Mat3, Mat4, Quat, Vec2, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 
 use crate::{color::Color, texture::Texture};
 use ponko_ecs::Component;
 
-/// Position, rotation and scale of a 3D entity. The position is in world
-/// units.
-///
-/// For an entity attached to another
-/// ([`Attached3D`](crate::attach::Attached3D)),
-/// [`follow_attachments`](crate::systems::follow_attachments), when the game
-/// runs it, writes its world pose here from the parent's transform and the
-/// offset.
-///
-/// ```
-/// # use ponko::prelude::*;
-/// let crate_box = ponko::d3::Transform::at(vec3(0.0, 0.5, -3.0)).rotated(Quat::from_rotation_y(0.3));
-/// assert_eq!(crate_box.position, vec3(0.0, 0.5, -3.0));
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, Component)]
-#[serde(default)]
-#[repr(C, align(16))] // shared with C/C++ (`PonkoTransform3D`): 48 bytes everywhere
-pub struct Transform3D {
-    /// Which way it faces. The identity faces -Z with +Y up;
-    /// [`forward`](Self::forward) is the turned -Z axis.
-    pub rotation: Quat,
-    /// Where it is, in world units.
-    #[field(unit = "m")]
-    pub position: Vec3,
-    /// Size along its own axes. Default `(1, 1, 1)`.
-    pub scale: Vec3,
-}
-
-impl Default for Transform3D {
-    fn default() -> Self {
-        Self {
-            position: Vec3::ZERO,
-            rotation: Quat::IDENTITY,
-            scale: Vec3::ONE,
-        }
-    }
-}
-
-impl From<Vec3> for Transform3D {
-    /// [`Transform3D::at`].
-    fn from(position: Vec3) -> Self {
-        Self::at(position)
-    }
-}
-
-impl Transform3D {
-    /// Places the entity at `position` with identity rotation and unit scale.
-    /// The position is in 3D world units.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// let t = ponko::d3::Transform::at(vec3(1.0, 2.0, 3.0));
-    /// assert_eq!(t.scale, Vec3::ONE);
-    /// ```
-    #[must_use]
-    pub fn at(position: Vec3) -> Self {
-        Self {
-            position,
-            ..Self::default()
-        }
-    }
-
-    /// The same, rotated by `rotation`.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// let t = ponko::d3::Transform::default().rotated(Quat::from_rotation_y(1.0));
-    /// # let _ = t;
-    /// ```
-    #[must_use]
-    pub fn rotated(self, rotation: Quat) -> Self {
-        Self { rotation, ..self }
-    }
-
-    /// The same, scaled by `scale` on every axis.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// assert_eq!(ponko::d3::Transform::default().scaled(2.0).scale, Vec3::splat(2.0));
-    /// ```
-    #[must_use]
-    pub fn scaled(self, scale: f32) -> Self {
-        self.stretched(Vec3::splat(scale))
-    }
-
-    /// The same, with its own `scale` along each axis; a negative one mirrors
-    /// it.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// let plank = ponko::d3::Transform::default().stretched(vec3(4.0, 0.2, 1.0));
-    /// assert_eq!(plank.scale.x, 4.0);
-    /// ```
-    #[must_use]
-    pub fn stretched(self, scale: Vec3) -> Self {
-        Self { scale, ..self }
-    }
-
-    /// `local`, given as seen from this transform, in the world: turned,
-    /// stretched and (by a negative scale) mirrored with it.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// let cart = ponko::d3::Transform::at(vec3(10.0, 0.0, 0.0)).scaled(2.0);
-    /// let lamp = cart.to_world(&ponko::d3::Transform::at(vec3(0.0, 1.0, 0.0)));
-    /// assert_eq!((lamp.position, lamp.scale), (vec3(10.0, 2.0, 0.0), Vec3::splat(2.0)));
-    /// ```
-    #[must_use]
-    pub fn to_world(&self, local: &Self) -> Self {
-        crate::attach::compose3d(self, local)
-    }
-
-    /// `world` as seen from this transform: undoes
-    /// [`to_world`](Self::to_world), exactly unless a scale is zero, or
-    /// uneven and turned.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// let cart = ponko::d3::Transform::at(vec3(10.0, 0.0, 0.0)).scaled(2.0);
-    /// let local = cart.to_local(&ponko::d3::Transform::at(vec3(10.0, 2.0, 0.0)));
-    /// assert_eq!((local.position, local.scale), (vec3(0.0, 1.0, 0.0), Vec3::splat(0.5)));
-    /// ```
-    #[must_use]
-    pub fn to_local(&self, world: &Self) -> Self {
-        crate::attach::relative3d(self, world)
-    }
-
-    /// For a glTF character use [`face`](Self::face): a model's front is its
-    /// +Z, and this turns -Z, the way cameras and lights look, to `target`
-    /// (with +Y as up).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// let t = ponko::d3::Transform::at(vec3(0.0, 0.0, 5.0)).looking_at(Vec3::ZERO);
-    /// assert!((t.forward() - vec3(0.0, 0.0, -1.0)).length() < 1e-5);
-    /// ```
-    #[must_use]
-    pub fn looking_at(self, target: Vec3) -> Self {
-        Self {
-            rotation: look_rotation(target - self.position),
-            ..self
-        }
-    }
-
-    /// Its -Z axis: the way a camera or a light looks. A glTF character looks
-    /// the other way: [`model_forward`](Self::model_forward).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// assert_eq!(ponko::d3::Transform::default().forward(), vec3(0.0, 0.0, -1.0));
-    /// ```
-    #[must_use]
-    pub fn forward(&self) -> Vec3 {
-        self.rotation * Vec3::NEG_Z
-    }
-
-    /// The way a glTF model looks: its +Z axis, as the glTF format has it and
-    /// Blender exports it.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// assert_eq!(ponko::d3::Transform::default().model_forward(), Vec3::Z);
-    /// ```
-    #[must_use]
-    pub fn model_forward(&self) -> Vec3 {
-        self.rotation * Vec3::Z
-    }
-
-    /// Turns a character to look at `target`, at once: its
-    /// [front](Self::model_forward) points there, and it stands upright, so
-    /// a target above or below doesn't tip it over. Right above, or where it
-    /// stands, there is nowhere to turn, and it stays as it is.
-    ///
-    /// It turns the transform itself, like [`looking_at`](Self::looking_at):
-    /// for an entity attached to another, that is the turn in the world.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// let mut enemy = ponko::d3::Transform::at(vec3(0.0, 0.0, 5.0));
-    /// let player = vec3(3.0, 1.0, 5.0);
-    /// enemy.face(player);
-    /// assert!((enemy.model_forward() - Vec3::X).length() < 1e-5);
-    /// ```
-    pub fn face(&mut self, target: Vec3) {
-        self.turn_towards(target - self.position, std::f32::consts::PI);
-    }
-
-    /// Turns a character's [front](Self::model_forward) towards `direction`
-    /// by at most `max_radians`, the shorter way round and upright. Call it
-    /// every tick with the way it walks and `speed * dt` radians: 10 a second
-    /// is brisk. Without a direction (the stick is let go) it stays as it is.
-    /// To something exactly behind it turns left.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// let mut t = ponko::d3::Transform::default(); // looks along +Z
-    /// t.turn_towards(Vec3::X, 0.5);
-    /// assert!((t.model_forward().angle_between(Vec3::Z) - 0.5).abs() < 1e-3);
-    /// t.turn_towards(Vec3::X, 10.0); // no further than asked
-    /// assert!((t.model_forward() - Vec3::X).length() < 1e-5);
-    /// ```
-    pub fn turn_towards(&mut self, direction: Vec3, max_radians: f32) {
-        use std::f32::consts::{PI, TAU};
-        let flat = Vec2::new(direction.x, direction.z);
-        if !direction.is_finite() || flat.length_squared() < 1e-8 {
-            return;
-        }
-        let wanted = flat.x.atan2(flat.y);
-        let front = self.model_forward();
-        let now = front.x.atan2(front.z);
-        // Within half a turn; just short of half a turn right is behind.
-        let mut turn = (wanted - now + PI).rem_euclid(TAU) - PI;
-        if turn < 1e-3 - PI {
-            turn += TAU;
-        }
-        let yaw = if turn.abs() <= max_radians {
-            wanted
-        } else {
-            now + turn.signum() * max_radians.max(0.0)
-        };
-        self.rotation = Quat::from_rotation_y(yaw);
-    }
-
-    /// The matrix from its local space to the world.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// let m = ponko::d3::Transform::at(vec3(1.0, 0.0, 0.0)).matrix();
-    /// assert_eq!(m.transform_point3(Vec3::ZERO), vec3(1.0, 0.0, 0.0));
-    /// ```
-    #[must_use]
-    pub fn matrix(&self) -> Mat4 {
-        Mat4::from_scale_rotation_translation(self.scale, self.rotation, self.position)
-    }
-}
-
-/// The distance between two places on the ground: without the height. For
-/// "is it close enough" with characters, whose feet and heads are at
-/// different heights.
-///
-/// ```
-/// use ponko::prelude::*;
-/// use ponko::d3::flat_distance;
-///
-/// assert_eq!(flat_distance(vec3(0.0, 9.0, 0.0), vec3(3.0, 0.0, 4.0)), 5.0);
-/// ```
-#[must_use]
-pub fn flat_distance(a: Vec3, b: Vec3) -> f32 {
-    Vec2::new(a.x - b.x, a.z - b.z).length()
-}
-
-/// The rotation that turns -Z towards `direction`, keeping +Y up (or +Z up
-/// when looking straight up or down).
-pub(crate) fn look_rotation(direction: Vec3) -> Quat {
-    let forward = direction.try_normalize().unwrap_or(Vec3::NEG_Z);
-    let up = if forward.y.abs() > 0.999 { Vec3::Z } else { Vec3::Y };
-    let right = forward.cross(up).normalize();
-    let up = right.cross(forward);
-    Quat::from_mat3(&Mat3::from_cols(right, up, -forward))
-}
+pub(crate) use ponko_base::transform::look_rotation;
+pub use ponko_base::transform::{Transform3D, flat_distance};
 
 /// A mesh on the GPU: triangles, split into parts that each have a
 /// [`Material`]. Made with [`Graphics::create_mesh`](crate::gfx::Graphics::create_mesh) or
@@ -1332,8 +1076,8 @@ pub struct ModelMaterial(pub Material);
 /// A part is called what the artist called its material (`"Glass"`), so it is
 /// still the glass after the next export. A part without a name, or one of
 /// several with the same, goes by its number, from 0: a loaded file's
-/// materials in the order they first appear, one part for
-/// [`Graphics::create_mesh`](crate::gfx::Graphics::create_mesh).
+/// materials in the order its nodes use them (a node, then its children, top
+/// to bottom), one part for [`Graphics::create_mesh`](crate::gfx::Graphics::create_mesh).
 /// [`Graphics::mesh_parts`](crate::gfx::Graphics::mesh_parts) lists them.
 ///
 /// Parts that aren't listed keep the [`ModelMaterial`] if the entity has
@@ -1935,7 +1679,7 @@ pub struct Lighting {
     /// How soft the sun's shadow edges are: how many lookups each lit pixel
     /// takes in the shadow map, or [`ShadowFilter::ContactHardening`] for
     /// edges sharp where a shadow touches its caster and softer further
-    /// away. Default [`ShadowFilter::Softest`].
+    /// away, which is the default ([`ShadowFilter::Softest`] on WebGL2).
     pub shadow_filter: ShadowFilter,
     /// How large the sun is for its shadows' soft edges, in degrees across
     /// (0 to 10): with [`ShadowFilter::ContactHardening`], a shadow's edge
@@ -1994,7 +1738,7 @@ impl Default for Lighting {
             shadow_refresh: 2,
             shadow_lag: false,
             shadow_sun_step: 0.0,
-            shadow_filter: ShadowFilter::Softest,
+            shadow_filter: ShadowFilter::ContactHardening,
             shadow_sun_size_degrees: DEFAULT_SHADOW_SUN_SIZE,
             shadow_strength: 1.0,
             light_shadow_views: 12,

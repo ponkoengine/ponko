@@ -9,6 +9,7 @@ use super::{Place, SLOTS};
 
 /// The game draws this, and the host reads the same bytes as they are.
 pub(crate) const DRAWN: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+#[cfg(feature = "embed")]
 pub(crate) const READ: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// `PONKO_SHOWN_COPY=1`: through the computer's memory on macOS too, to try
@@ -149,12 +150,14 @@ fn layout(row: u32, height: u32) -> wgpu::TexelCopyBufferLayout {
 }
 
 /// The host's side: what it shows.
+#[cfg(feature = "embed")]
 pub(crate) struct Gallery {
     pub textures: Vec<wgpu::Texture>,
     size: (u32, u32),
     copy: Option<(Shared, u32)>,
 }
 
+#[cfg(feature = "embed")]
 impl Gallery {
     pub(crate) fn open(device: &wgpu::Device, size: (u32, u32), place: &Place) -> Result<Self, String> {
         match place {
@@ -234,6 +237,7 @@ impl Shared {
         Self::map(path, &file, length)
     }
 
+    #[cfg(feature = "embed")]
     fn open(path: &Path, length: usize) -> std::io::Result<Self> {
         let file = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
         if file.metadata()?.len() < length as u64 {
@@ -285,7 +289,9 @@ mod mac {
     };
     use objc2_metal::{MTLDevice, MTLTexture, MTLTextureDescriptor, MTLTextureType, MTLTextureUsage};
 
-    use super::{DRAWN, READ, SLOTS, descriptor};
+    #[cfg(feature = "embed")]
+    use super::READ;
+    use super::{DRAWN, SLOTS, descriptor};
 
     type Metal = wgpu::hal::api::Metal;
 
@@ -303,6 +309,7 @@ mod mac {
     }
 
     /// The same pictures in the process that shows them.
+    #[cfg(feature = "embed")]
     pub(super) fn gallery(device: &wgpu::Device, size: (u32, u32), ids: &[u32]) -> Option<Vec<wgpu::Texture>> {
         let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
         let one = |&id: &u32| {

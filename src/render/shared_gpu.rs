@@ -45,6 +45,7 @@ impl Gpu {
     }
 
     /// Whether the device was lost: nothing can be drawn on it any more.
+    #[cfg(feature = "embed")]
     #[must_use]
     pub fn is_lost(&self) -> bool {
         self.loss.is_lost()

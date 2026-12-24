@@ -184,9 +184,19 @@ pub fn open_asset(editor: &mut Editor, dock: &mut DockState<Tab>, name: &str) {
         AssetKind::Model | AssetKind::Terrain => {
             editor.request(Request::Preview(name.to_string()));
         }
+        _ if is_language(editor, name) => {
+            editor.texts.choose(crate::texts::folder_of(name).to_string());
+            editor.request(Request::Panel("texts"));
+        }
         // What the system has for it.
         _ => files::open_outside(editor, &format!("assets/{name}")),
     }
+}
+
+/// Whether asset `name` has the texts of one language.
+fn is_language(editor: &Editor, name: &str) -> bool {
+    let facts = editor.project.as_ref().and_then(|p| p.index.facts(name));
+    facts.is_some_and(|facts| facts.language)
 }
 
 /// The kind of asset `name`, by what is in it.
@@ -280,8 +290,12 @@ impl TabViewer for Tabs<'_> {
                 (icon, title, changed)
             }
             Tab::Asset(name) => {
-                let file = name.rsplit('/').next().unwrap_or(name).to_string();
-                (kind(self.editor, name).icon(), file, false)
+                let kind = kind(self.editor, name);
+                let title = match kind {
+                    AssetKind::Project => kind.name(),
+                    _ => name.rsplit('/').next().unwrap_or(name),
+                };
+                (kind.icon(), title.to_string(), false)
             }
             Tab::Welcome => (icons::MAP_TRIFOLD, "Levels".to_string(), false),
         };

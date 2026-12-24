@@ -254,7 +254,11 @@ impl Editor {
     pub fn await_games(&mut self, players: usize) -> Vec<String> {
         self.game.coming.clear();
         let play = &self.workspace.play;
-        let Some(gpu) = self.gpu.as_ref().filter(|_| !play.own_window && self.game.cant.is_none()) else {
+        let Some(gpu) = self
+            .gpu
+            .as_ref()
+            .filter(|_| !play.own_window && self.game.cant.is_none())
+        else {
             return Vec::new();
         };
         for _ in 0..players {
@@ -351,7 +355,8 @@ impl Editor {
         for (player, at) in picked {
             self.running.player = player;
             self.running.picking = false;
-            self.runner.call(player, "live.look", json!({ "pick_at": [at.x, at.y] }));
+            self.runner
+                .call(player, "live.look", json!({ "pick_at": [at.x, at.y] }));
         }
         if self.game.is_seen(&ctx) && self.game.is_live() {
             for shown in &self.game.games {

@@ -18,12 +18,14 @@ homepage.workspace = true
 
 [dependencies]
 # Its public API only. `embed` draws levels into the editor's window.
-ponko = { path = "../..", version = "0.2.0", default-features = false, features = ["window", "embed", "3d", "physics", "physics3d", "audio", "gamepad", "image-jpeg", "image-webp", "text-shaping"] }
+ponko = { path = "../..", version = "0.2.0", default-features = false, features = ["window", "embed", "3d", "physics", "physics3d", "audio", "gamepad", "image-jpeg", "image-webp", "text-shaping", "system-fonts"] }
 # The project templates of `ponko new`.
 ponko_cli = { path = "../ponko_cli", version = "0.2.0", default-features = false }
 # Changes one line of a project's Cargo.toml and leaves the rest as it is.
 toml_edit = "0.25"
-eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "wayland", "x11", "wgpu_no_default_features"] }
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "system_fonts", "wayland", "x11", "wgpu_no_default_features"] }
+# The letters of any language, as eframe looks for them.
+egui_system_font_provider = "0.37"
 egui-wgpu = { version = "0.37", default-features = false }
 egui_dock = { version = "0.22", features = ["serde"] }
 rfd = "0.18"
@@ -34,6 +36,8 @@ inventory = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
+# The layers of tile maps are packed with it; the engine reads them so too.
+flate2 = "1.1.10"
 fontdue = "0.9.5"
 pollster = "1.0"
 

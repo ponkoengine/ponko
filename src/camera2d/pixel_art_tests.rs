@@ -156,3 +156,25 @@ fn a_running_hero_stands_still_on_the_screen() {
         .fold((f32::MAX, f32::MIN), |(a, b), &x| (a.min(x), b.max(x)));
     assert!(max - min <= 1.05, "it shakes by {} window pixels", max - min);
 }
+
+#[test]
+fn a_game_that_scales_is_seen_whole_in_a_window_of_any_shape() {
+    let mut c = Camera2D::new(Vec2::new(800.0, 600.0));
+    c.set_drawn_for(Vec2::new(800.0, 600.0));
+    assert_eq!((c.zoom, c.position), (1.0, Vec2::ZERO));
+    let all = Rect::new(0.0, 0.0, 800.0, 600.0);
+    for (w, h) in [(1600.0, 1200.0), (400.0, 900.0), (1900.0, 700.0)] {
+        c.place(Vec2::new(w, h), 1.5);
+        let seen = c.visible_rect();
+        assert!(
+            (seen.min - all.min).max_element() < 0.01 && (all.max - seen.max).max_element() < 0.01,
+            "{seen:?}"
+        );
+        assert!(c.center().abs_diff_eq(all.center(), 0.01));
+        let size = seen.size();
+        assert!(
+            (size.x - 800.0).abs() < 0.01 || (size.y - 600.0).abs() < 0.01,
+            "as large as it fits"
+        );
+    }
+}

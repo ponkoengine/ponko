@@ -54,6 +54,8 @@ pub fn game() -> Game {
         .sim_system(collect)
         .system(quit)
         .system(draw)
+        // Another window, a controller without battery, a phone call.
+        .pause_when_away(PauseWhenAway::default())
         .setup(setup)
 }
 
@@ -139,4 +141,8 @@ fn draw(ctx: &mut Ctx) {
     let width = ctx.gfx.measure_text(hint, 20.0).x;
     let size = 20.0 * ((room.size().x - 32.0) / width).clamp(0.0, 1.0);
     ctx.gfx.draw_text(hint, corner, size, Color::WHITE);
+    if ctx.paused_because().is_some() {
+        ctx.gfx
+            .draw_text("Paused: press any key", corner + vec2(0.0, 72.0), 28.0, Color::WHITE);
+    }
 }

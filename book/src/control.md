@@ -61,6 +61,7 @@ the game it starts. Your own tools can use the same variables:
 | `PONKO_PLAY_KEYS=1` | F8 ends the game, F7 pauses it, F10 goes one tick on; with Shift the keys are the game's. Alt and a click picks what is there, for `live.look`, and pauses |
 | `PONKO_END_WITH_STDIN=1` | The game ends when its standard input does: give it a pipe, and it doesn't outlive the tool that started it, even one that was killed |
 | `PONKO_WINDOW_PLACE=2/3` | The second of three windows side by side |
+| `PONKO_SHOWN_BY=<address>/<token>` | The game has no window, and is [shown by the tool](viewports.md#a-game-that-runs-on-its-own) that listens there |
 
 ## Controlling a browser tab
 
@@ -208,6 +209,7 @@ headless game waits for requests and runs only the ticks you step.
 | `entity.spawn` | `components` | `{entity}` |
 | `entity.despawn` | `entity` | `true` if it existed |
 | `component.set` | `entity`, `component`, `value` | the new value (object fields merge) |
+| `level.set_tiles` | `entity` (the level's), `layer` (its number), `cells`: `[x, y, tileset, tile, flip]` or `[x, y]` for none | how many cells were given |
 | `component.remove` | `entity`, `component` | `true` if it had it |
 | `resources.list` | | `{resource: value}` for every reflected resource (`null` if it's not in the world) |
 | `resource.get` | `resource` | its value |
@@ -223,6 +225,7 @@ headless game waits for requests and runs only the ticks you step.
 | `sim.pause` / `sim.resume` | | |
 | `sim.step` | `ticks?` (1) | ticks queued |
 | `sim.speed` | `speed` | |
+| `texts.language` | `language?` | The language the game shows, and those it has. With `language` it shows that one from the next frame on: a code, `en-XA` for the original in longer words or `ar-XB` for it from right to left. |
 | `input.scenario.load` | `scenario`, `bind_connection?`, `keep_input_when_done?`, `max_ticks?`, `queue_ticks?` | starts a tick-indexed [input scenario](actions.md#input-scenarios) on the next tick, replacing a running one; refused unless the game allows input injection (`Game::input_injection(true)` or `PONKO_INPUT_INJECTION=1`). The keys it holds are released when it ends unless `keep_input_when_done`. With `bind_connection`, it is cancelled when this connection closes. `max_ticks` and an empty scenario are refused before anything running is touched; `queue_ticks` (paused games) queues the scenario's own ticks as steps. Returns `{report, bound_to_connection}` |
 | `input.scenario.status` | | the latest scenario's report (`status`, `ticks_run`, `checks_passed`, `released`, `still_held`, and for a failed check its `step`, `tick`, `expected` and `actual`), or `null` |
 | `input.scenario.cancel` | `reason?` | ends the running scenario, or releases what a finished one kept held, and releases the input; returns `{cancelled, report}`. A failed check or a cancel takes back only the steps the scenario queued itself (`queue_ticks`), not ticks queued with `sim.step` |

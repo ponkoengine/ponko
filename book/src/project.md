@@ -49,15 +49,17 @@ fn main() {
 | `start` | The level the game begins with |
 | `window.size` | Width and height; 1280 x 720 if nothing is said |
 | `window.pixel_art` | The size the art is drawn for, such as `[320, 180]`: see [`Game::pixel_art`](https://docs.rs/ponko/latest/ponko/struct.Game.html#method.pixel_art) |
-| `window.fullscreen`, `window.vsync` | `true` or `false` |
+| `window.fit` | How the 2D world fills a larger window: `"show_more"` of it, as it is by default, or `"scale"`, so that all of `size` is always seen and grows with the window |
+| `window.resizable`, `window.fullscreen`, `window.vsync` | `true` or `false` |
 | `physics.gravity` | Two numbers turn on 2D physics (`[0, 980]`, down is +y), three turn on 3D physics (`[0, -9.81, 0]`) |
 | `physics.ticks` | How often a second the rules run; 60, or 50 with 3D physics |
 | `physics.layers`, `physics.apart` | The [collision layers](physics.md#collision-layers) by name, and the pairs that pass through each other: `[["enemy", "coin"]]` |
 | `input` | A file with the keys and buttons, an [action map](actions.md) |
 | [`languages`](localization.md) | `"de"` reads `lang/de.json`; the first is the one the game starts in |
 | `sound` | A [mixer](audio.md) file |
-| `quality.desktop`, `.web`, `.phone` | The [picture quality](3d.md#graphics-quality) to start with: `"low"`, `"medium"`, `"high"` or `"ultra"` |
+| `quality.desktop`, `.web`, `.phone` | The [picture quality](3d.md#graphics-quality) to start with: `"minimal"`, `"low"`, `"medium"`, `"high"` or `"ultra"`. Without it the engine chooses one the graphics card can draw |
 | `z_layers` | Names for ranges of `z` in 2D: `{ "Background": -200, "Things": 0 }`. A sprite is in the layer whose number is nearest. The [editor](new-editor.md) lists what is in front of what under them; the game draws by `z` alone |
+| `game` | The game's [own settings](#settings-of-your-own) |
 | `package` | What [`ponko package`](packaging.md) puts in the download |
 
 The version of the game stays in `Cargo.toml`, and passwords and signing keys
@@ -81,6 +83,42 @@ Game::from_project(project)
 
 `ctx.project()` has the file, what is wrong in it and what code changed, for a
 settings page or a test. Tools read the same from `capabilities`.
+
+## Settings of your own
+
+How many lives there are, how fast the night comes: give them a type, and they
+are changed in the same file, or in the editor, without a build:
+
+```rust,no_run
+# extern crate ponko;
+use ponko::prelude::*;
+use ponko::reflect::Describe;
+
+#[derive(Describe, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Rules {
+    /// How often a crab may be hit.
+    #[field(range = 1..=9)]
+    lives: u32,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self { lives: 3 }
+    }
+}
+
+# fn main() {
+# let project = ponko::project!("assets/coin_dash/project.json");
+Game::from_project(project)
+    .project_settings::<Rules>()
+    .setup(|ctx| println!("{} lives", ctx.world.resource::<Rules>().lives))
+    .run();
+# }
+```
+
+`"game": { "lives": 5 }` in the file is what it gets, and its `Default` where
+the file says nothing. The help and the range are what the editor shows.
 
 ## The first level
 
@@ -107,8 +145,9 @@ The editor's Play starts in the level that is open there.
 
 ## Changing it
 
-- While the game runs in a debug build, a new title, gravity or layers count as
-  soon as the file is saved. The rest counts at the next start.
+- While the game runs in a debug build, nearly all counts as soon as the file is
+  saved. What can only count at the next start is the first level, the ticks a
+  second, the languages, and turning pixel art, 2D or 3D physics on.
 - A wrong value is printed with its line, and the game goes on as if it weren't
   there. A key that isn't known is printed too, and stays in the file when a
   tool saves it.

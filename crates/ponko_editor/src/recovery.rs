@@ -18,6 +18,12 @@ pub struct Offer {
 }
 
 impl Offer {
+    /// One of a text that isn't kept in a file of its own.
+    pub const fn of(text: String, when: u64) -> Self {
+        let file = PathBuf::new();
+        Self { text, when, file }
+    }
+
     /// Deletes it: it was taken and is kept anew, or isn't wanted.
     pub fn forget(self) {
         let _ = std::fs::remove_file(self.file);

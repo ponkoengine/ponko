@@ -56,7 +56,12 @@ pub fn full(ui: &mut Ui, editor: &mut Editor) {
         let keys = commands::find("play.full").and_then(commands::Command::shortcut);
         let keys = keys.map_or_else(String::new, |keys| commands::keys_text(ui.ctx(), &keys));
         let at = room.center_top() + Vec2::new(0.0, 28.0);
-        pill(ui, at, Align2::CENTER_CENTER, &format!("{keys}  goes back to the editor"));
+        pill(
+            ui,
+            at,
+            Align2::CENTER_CENTER,
+            &format!("{keys}  goes back to the editor"),
+        );
         ui.ctx().request_repaint_after(SAID - since);
     }
 }
@@ -150,7 +155,12 @@ fn where_it_plays(ui: &mut Ui, editor: &mut Editor) {
     ui.spacing_mut().item_spacing.x = 1.0;
     let choices = [
         (false, icons::SQUARE_HALF, "In here", "The game plays in this tab"),
-        (true, icons::APP_WINDOW, "Own window", "The game plays in a window of its own"),
+        (
+            true,
+            icons::APP_WINDOW,
+            "Own window",
+            "The game plays in a window of its own",
+        ),
     ];
     for (to, icon, name, hint) in choices {
         let button = Button::selectable(own == to, format!("{icon}  {name}")).min_size(Vec2::new(0.0, space::ROW));
@@ -171,7 +181,11 @@ fn sizes(ui: &mut Ui, editor: &mut Editor) {
     let now = editor.workspace.play.size;
     let pixels = editor.game.games.first().and_then(|shown| shown.size());
     let pixels = pixels.map_or_else(String::new, |(w, h)| format!("  {w} × {h}"));
-    let icon = if now.is_phone() { icons::DEVICE_MOBILE } else { icons::MONITOR };
+    let icon = if now.is_phone() {
+        icons::DEVICE_MOBILE
+    } else {
+        icons::MONITOR
+    };
     let text = format!("{icon}  {}{pixels}  {}", now.name(), icons::CARET_DOWN);
     let button = ui
         .add(Button::new(text).min_size(Vec2::new(0.0, space::ROW)))
@@ -195,12 +209,16 @@ fn sizes(ui: &mut Ui, editor: &mut Editor) {
             }
             let color = if on { t.accent } else { t.text };
             let left = rect.left_center() + Vec2::new(8.0, 0.0);
-            ui.painter()
-                .text(left, Align2::LEFT_CENTER, choice.name(), theme::regular(size::BODY), color);
+            ui.painter().text(
+                left,
+                Align2::LEFT_CENTER,
+                choice.name(),
+                theme::regular(size::BODY),
+                color,
+            );
             let right = rect.right_center() - Vec2::new(8.0, 0.0);
             let font = theme::regular(size::SMALL);
-            ui.painter()
-                .text(right, Align2::RIGHT_CENTER, hint, font, t.text_faint);
+            ui.painter().text(right, Align2::RIGHT_CENTER, hint, font, t.text_faint);
             if response.clicked() {
                 editor.workspace.play.size = choice;
                 ui.close();
@@ -217,7 +235,8 @@ fn sizes(ui: &mut Ui, editor: &mut Editor) {
         "The picture is as large as the tab"
     };
     let name = if exact { "Pixels" } else { "Fit" };
-    let button = Button::selectable(false, format!("{}  {name}", icons::ARROWS_OUT)).min_size(Vec2::new(0.0, space::ROW));
+    let button =
+        Button::selectable(false, format!("{}  {name}", icons::ARROWS_OUT)).min_size(Vec2::new(0.0, space::ROW));
     if ui.add(button).on_hover_text(hint).clicked() {
         editor.workspace.play.true_pixels = !exact;
     }
@@ -316,12 +335,17 @@ fn game(ui: &mut Ui, editor: &mut Editor, player: usize, cell: Rect, exact: bool
     let there = shown.size().is_some();
     let ended = shown.ended();
     let stuck = shown.connected() && there && shown.silent_for() > SILENT;
-    let round = if chosen.is_phone() { 0.12 * rect.width().min(rect.height()) } else { 0.0 };
+    let round = if chosen.is_phone() {
+        0.12 * rect.width().min(rect.height())
+    } else {
+        0.0
+    };
     if let Some(gpu) = editor.gpu.as_ref().filter(|_| there) {
         let light = if ended || stuck { 0.4 } else { 1.0 };
         game_view::paint(ui, gpu, &shown, Look { rect, light, round });
     } else {
-        ui.painter().rect_filled(rect, CornerRadius::same(round as u8), t.view_2d);
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(round as u8), t.view_2d);
     }
     if chosen.is_phone() && there {
         notch(ui, rect, rect.width() / screen.points().x);
@@ -349,8 +373,13 @@ fn game(ui: &mut Ui, editor: &mut Editor, player: usize, cell: Rect, exact: bool
             egui::Spinner::new().size(18.0).color(t.accent),
         );
         let at = rect.center() + Vec2::new(0.0, 14.0);
-        ui.painter()
-            .text(at, Align2::CENTER_CENTER, "Starting", theme::regular(size::BODY), t.text_dim);
+        ui.painter().text(
+            at,
+            Align2::CENTER_CENTER,
+            "Starting",
+            theme::regular(size::BODY),
+            t.text_dim,
+        );
         Rect::NOTHING
     };
     let seat = Seat {
@@ -370,9 +399,15 @@ fn notch(ui: &Ui, rect: Rect, scale: f32) {
     let (long, thick, away) = (126.0 * scale, 37.0 * scale, 11.0 * scale);
     let upright = rect.height() > rect.width();
     let (at, size) = if upright {
-        (rect.center_top() + Vec2::new(0.0, away + thick / 2.0), Vec2::new(long, thick))
+        (
+            rect.center_top() + Vec2::new(0.0, away + thick / 2.0),
+            Vec2::new(long, thick),
+        )
     } else {
-        (rect.left_center() + Vec2::new(away + thick / 2.0, 0.0), Vec2::new(thick, long))
+        (
+            rect.left_center() + Vec2::new(away + thick / 2.0, 0.0),
+            Vec2::new(thick, long),
+        )
     };
     let hole = Rect::from_center_size(at, size);
     ui.painter()
@@ -396,21 +431,33 @@ fn over_ended(ui: &mut Ui, editor: &mut Editor, player: usize, rect: Rect) -> Re
     let crashed = editor.game.crashed.clone().filter(|c| c.player == player);
     let Some(crashed) = crashed else {
         // One of several has left; the others go on.
-        pill(ui, rect.center(), Align2::CENTER_CENTER, &format!("Player {} has left", player + 1));
+        pill(
+            ui,
+            rect.center(),
+            Align2::CENTER_CENTER,
+            &format!("Player {} has left", player + 1),
+        );
         return Rect::NOTHING;
     };
     let color = theme(ui).error;
-    card(ui, rect, (icons::WARNING_CIRCLE, color), "The game crashed", &crashed.text, |ui| {
-        if widgets::main_button(ui, icons::PLAY, "Play again").clicked() {
-            editor.request(Request::Command("play.start"));
-        }
-        if widgets::button(ui, icons::LIST_BULLETS, "What happened").clicked() {
-            editor.request(Request::Panel("log"));
-        }
-        if ui.button("Close").clicked() {
-            editor.stop_playing();
-        }
-    })
+    card(
+        ui,
+        rect,
+        (icons::WARNING_CIRCLE, color),
+        "The game crashed",
+        &crashed.text,
+        |ui| {
+            if widgets::main_button(ui, icons::PLAY, "Play again").clicked() {
+                editor.request(Request::Command("play.start"));
+            }
+            if widgets::button(ui, icons::LIST_BULLETS, "What happened").clicked() {
+                editor.request(Request::Panel("log"));
+            }
+            if ui.button("Close").clicked() {
+                editor.stop_playing();
+            }
+        },
+    )
 }
 
 fn over_stuck(ui: &mut Ui, editor: &mut Editor, rect: Rect, silent: Duration) -> Rect {
@@ -419,11 +466,18 @@ fn over_stuck(ui: &mut Ui, editor: &mut Editor, rect: Rect, silent: Duration) ->
         silent.as_secs()
     );
     let color = theme(ui).warn;
-    card(ui, rect, (icons::CLOCK, color), "The game doesn't answer", &text, |ui| {
-        if widgets::button(ui, icons::STOP, "Stop").clicked() {
-            editor.request(Request::Command("play.stop"));
-        }
-    })
+    card(
+        ui,
+        rect,
+        (icons::CLOCK, color),
+        "The game doesn't answer",
+        &text,
+        |ui| {
+            if widgets::button(ui, icons::STOP, "Stop").clicked() {
+                editor.request(Request::Command("play.stop"));
+            }
+        },
+    )
 }
 
 /// A card in the middle of `rect`; where it is.

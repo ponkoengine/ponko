@@ -450,9 +450,10 @@ impl Router {
         let under = self.at.and_then(|at| self.seat_at(at));
         if self.picks && under.is_some() {
             ctx.set_cursor_icon(CursorIcon::Crosshair);
-        } else if let Some(seat) = self.seat().filter(|seat| {
-            caught || under.is_some_and(|under| under.player == seat.player)
-        }) {
+        } else if let Some(seat) = self
+            .seat()
+            .filter(|seat| caught || under.is_some_and(|under| under.player == seat.player))
+        {
             let wishes = seat.shown.wishes();
             let hidden = caught || wishes.cursor_hidden;
             ctx.set_cursor_icon(if hidden { CursorIcon::None } else { icon(&wishes.cursor) });

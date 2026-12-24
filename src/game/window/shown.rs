@@ -243,10 +243,7 @@ impl Loop {
             }
             // The host waits for its turn then, and isn't hidden.
             let until = early.filter(|_| slot.is_some()).unwrap_or(self.due);
-            match self
-                .says
-                .recv_timeout(until.saturating_duration_since(Instant::now()))
-            {
+            match self.says.recv_timeout(until.saturating_duration_since(Instant::now())) {
                 Ok(message) => self.hear(app, message),
                 Err(RecvTimeoutError::Timeout) if slot.is_some() && early.is_some() => {}
                 Err(RecvTimeoutError::Timeout) => break None,

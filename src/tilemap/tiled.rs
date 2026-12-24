@@ -8,12 +8,12 @@ use std::io::Read as _;
 use glam::{IVec2, UVec2, Vec2};
 use serde_json::{Map, Value, json};
 
-use super::TileMap;
 use super::level::{
     Layer, LayerKind, Level, LevelObject, MAX_LAYER_CELLS, MAX_TILESETS, ObjectShape, PlacedTile, Properties, Reader,
     TileInfo, TileLayer, Tileset, decode_error, flag, num, num_or, parse_color, resolve, text,
 };
 use super::xml::{self, Element};
+use super::{TileMap, TileOrder};
 use crate::color::Color;
 use crate::error::{Error, ErrorKind};
 
@@ -133,7 +133,104 @@ fn tileset_json(el: &Element) -> Value {
         })
         .collect();
     t.insert("tiles".into(), Value::Array(tiles));
+    if let Some(sets) = el.child("wangsets") {
+        t.insert("wangsets".into(), wangsets_json(sets));
+    }
     Value::Object(t)
+}
+
+/// `<wangsets>` as Tiled's JSON writes them.
+fn wangsets_json(el: &Element) -> Value {
+    let set = |set: &Element| {
+        let mut out = attrs(set);
+        out.insert("properties".into(), props_json(set));
+        let colors = set.all("wangcolor").map(|c| Value::Object(attrs(c))).collect();
+        out.insert("colors".into(), Value::Array(colors));
+        let tile = |tile: &Element| {
+            let id = tile.attr("wangid").unwrap_or("").split(',');
+            let id: Vec<Value> = id
+                .filter_map(|n| n.trim().parse::<u8>().ok())
+                .map(Value::from)
+                .collect();
+            json!({ "tileid": tile.attr("tileid").unwrap_or("0"), "wangid": id })
+        };
+        out.insert(
+            "wangtiles".into(),
+            Value::Array(set.all("wangtile").map(tile).collect()),
+        );
+        Value::Object(out)
+    };
+    Value::Array(el.all("wangset").map(set).collect())
+}
+
+/// Turns the numbers and switches of what was read from XML, all text there,
+/// into those of JSON.
+fn with_numbers(value: &mut Value, key: &str) {
+    const TEXTS: [&str; 20] = [
+        "name",
+        "class",
+        "type",
+        "source",
+        "image",
+        "value",
+        "encoding",
+        "compression",
+        "orientation",
+        "renderorder",
+        "version",
+        "tiledversion",
+        "draworder",
+        "template",
+        "text",
+        "objectalignment",
+        "tilerendersize",
+        "fillmode",
+        "data",
+        "color",
+    ];
+    match value {
+        Value::Object(map) => map.iter_mut().for_each(|(key, value)| with_numbers(value, key)),
+        // The values of properties have their types.
+        Value::Array(_) if key == "properties" => {}
+        Value::Array(list) => list.iter_mut().for_each(|value| with_numbers(value, key)),
+        Value::String(text) if !TEXTS.contains(&key) && !key.ends_with("color") => {
+            if matches!(key, "infinite" | "visible" | "locked" | "repeatx" | "repeaty") {
+                *value = Value::Bool(matches!(text.as_str(), "1" | "true"));
+            } else if let Ok(n) = text.parse::<i64>() {
+                *value = Value::from(n);
+            } else if let Some(n) = text.parse::<f64>().ok().filter(|n| n.is_finite()) {
+                *value = Value::from(n);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The text of a Tiled map or tileset, `name` with its ending, as the JSON
+/// that Tiled saves: `.tmx` and `.tsx` files too, so a tool has to know one
+/// format only. Tilesets with a file of their own stay named by it.
+///
+/// # Errors
+/// If the text is neither, or is damaged.
+///
+/// ```
+/// let tsx = r#"<tileset name="grass" tilewidth="16" tileheight="16" tilecount="4" columns="2"/>"#;
+/// let set = ponko::tilemap::tiled_json("grass.tsx", tsx)?;
+/// assert_eq!(set["tilewidth"], 16);
+/// # Ok::<(), ponko::error::Error>(())
+/// ```
+pub fn tiled_json(name: &str, text: &str) -> Result<Value, Error> {
+    let lower = name.to_ascii_lowercase();
+    let (mut value, kind) = if lower.ends_with(".tmx") {
+        (map_json(&parse_xml(text, name, "map")?), "map")
+    } else if lower.ends_with(".tsx") {
+        (tileset_json(&parse_xml(text, name, "tileset")?), "tileset")
+    } else {
+        return serde_json::from_str(text).map_err(|e| Error::from(e).context(name));
+    };
+    with_numbers(&mut value, "");
+    value["type"] = kind.into();
+    Ok(value)
 }
 
 /// `<data>`'s tiles: a CSV or XML list as numbers, base64 as its string.
@@ -507,15 +604,20 @@ pub(crate) fn gids(layer: &Value, data: &Value, path: &str) -> Result<Vec<u32>, 
     }
 }
 
-/// Inherited from groups: offset, parallax, opacity, tint, visibility.
-#[derive(Clone, Copy)]
+/// Inherited from groups: offset, parallax, opacity, tint, visibility and
+/// what says how it collides.
+#[derive(Clone)]
 struct Inherited {
     offset: Vec2,
     parallax: Vec2,
     opacity: f32,
     tint: Color,
     visible: bool,
+    collides: Properties,
 }
+
+/// The properties of a layer that its group may set for it.
+const COLLIDES: [&str; 4] = ["solid", "collides", "one_way", "collision_layer"];
 
 struct MapReader<'r, 'a> {
     path: String,
@@ -526,8 +628,12 @@ struct MapReader<'r, 'a> {
 }
 
 impl MapReader<'_, '_> {
-    fn layers(&mut self, list: &[Value], parent: Inherited) -> Result<(), Error> {
+    fn layers(&mut self, list: &[Value], parent: &Inherited) -> Result<(), Error> {
         for l in list {
+            let mut properties = props_of(l);
+            for (name, value) in &parent.collides.0 {
+                properties.0.entry(name.clone()).or_insert_with(|| value.clone());
+            }
             let tint = l
                 .get("tintcolor")
                 .and_then(Value::as_str)
@@ -545,13 +651,19 @@ impl MapReader<'_, '_> {
                     parent.tint.a * tint.a,
                 ),
                 visible: parent.visible && flag(l, "visible", true),
+                collides: Properties(
+                    COLLIDES
+                        .into_iter()
+                        .filter_map(|name| Some((name.to_string(), properties.0.get(name)?.clone())))
+                        .collect(),
+                ),
             };
             let name = text(l, "name").to_string();
             let mut offset = here.offset;
             let kind = match text(l, "type") {
                 "group" => {
                     let sub = l.get("layers").and_then(Value::as_array).cloned().unwrap_or_default();
-                    self.layers(&sub, here)?;
+                    self.layers(&sub, &here)?;
                     continue;
                 }
                 "tilelayer" => {
@@ -586,7 +698,7 @@ impl MapReader<'_, '_> {
                 opacity: here.opacity,
                 tint: here.tint,
                 visible: here.visible,
-                properties: props_of(l),
+                properties,
                 kind,
             });
         }
@@ -665,6 +777,7 @@ impl MapReader<'_, '_> {
                     tileset,
                     id,
                     flip,
+                    offset: IVec2::ZERO,
                 });
             }
         }
@@ -868,12 +981,13 @@ fn read_map(map: &Value, path: &str, reader: &mut Reader) -> Result<Level, Error
     let list = map.get("layers").and_then(Value::as_array).cloned().unwrap_or_default();
     r.layers(
         &list,
-        Inherited {
+        &Inherited {
             offset: Vec2::ZERO,
             parallax: Vec2::ONE,
             opacity: 1.0,
             tint: Color::WHITE,
             visible: true,
+            collides: Properties::default(),
         },
     )?;
     let (layers, tilesets) = (r.layers, r.sets.tilesets);
@@ -889,6 +1003,12 @@ fn read_map(map: &Value, path: &str, reader: &mut Reader) -> Result<Level, Error
             num_or(map, "parallaxoriginx", 0.0) as f32,
             num_or(map, "parallaxoriginy", 0.0) as f32,
         ),
+        tile_order: match text(map, "renderorder") {
+            "right-up" => TileOrder::RightUp,
+            "left-down" => TileOrder::LeftDown,
+            "left-up" => TileOrder::LeftUp,
+            _ => TileOrder::RightDown,
+        },
         properties: props_of(map),
         tilesets,
         layers,

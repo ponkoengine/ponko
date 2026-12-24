@@ -68,6 +68,28 @@ static void action_map_snippet() {
 }
 // ANCHOR_END: action_map
 
+// ANCHOR: saved_bindings
+ponko::action_map default_bindings() {
+    ponko::action_map map;
+    map.move2d("move");
+    map.button("jump", {PONKO_KEY_SPACE, PONKO_GAMEPAD_SOUTH});
+    map.button("dash", {PONKO_KEY_K}); // new in this update: everyone has it
+    return map;
+}
+
+void load_bindings(ponko::ctx& ctx, const std::string& saved_json) {
+    ponko::action_map map = default_bindings();
+    if (!saved_json.empty()) map.apply_saved(ponko::action_map::from_json(saved_json));
+    ctx.set_actions(map);
+}
+
+std::string bindings_to_save(ponko::ctx& ctx) {
+    ponko::action_map changes = ctx.actions();
+    changes.keep_changes(default_bindings());
+    return changes.to_json();
+}
+// ANCHOR_END: saved_bindings
+
 // ANCHOR: pressed_this_frame
 // A rebinding prompt: bind whatever button-like input the player presses next.
 static bool rebind_jump(ponko::ctx& ctx) {
@@ -418,18 +440,18 @@ static void controls(ponko::ctx& ctx) {
 
 // ANCHOR: physics_pause
 [[maybe_unused]] static void pause_menu(ponko::ctx& ctx) {
-    if (ctx.key_pressed(PONKO_KEY_ESCAPE))
-        if (ctx.is_physics_paused()) ctx.resume_physics();
-        else ctx.pause_physics(); // the step only
+    if (!ctx.key_pressed(PONKO_KEY_ESCAPE)) return;
+    if (ctx.is_physics_paused()) ctx.resume_physics();
+    else ctx.pause_physics(); // the step only
 }
 // ponko::game("Platformer", 1280, 720).physics({0, 980}).sim_system(pause_menu);
 // ANCHOR_END: physics_pause
 
 // ANCHOR: physics3d_pause
 [[maybe_unused]] static void pause_menu3d(ponko::ctx& ctx) {
-    if (ctx.key_pressed(PONKO_KEY_ESCAPE))
-        if (ctx.is_physics3d_paused()) ctx.resume_physics3d();
-        else ctx.pause_physics3d(); // the 3D step only
+    if (!ctx.key_pressed(PONKO_KEY_ESCAPE)) return;
+    if (ctx.is_physics3d_paused()) ctx.resume_physics3d();
+    else ctx.pause_physics3d(); // the 3D step only
 }
 // ponko::game("Explorer", 1280, 720).physics3d({0, -9.81f, 0}).sim_system(pause_menu3d);
 // ANCHOR_END: physics3d_pause
@@ -719,7 +741,7 @@ static void sprite_looks_run() {
                      ctx.world().get<ponko::sprite_blend>(e) == ponko::sprite_blend::additive;
         ctx.world().each([&](const ponko::sprite_material& m) { burning += m.id == dissolve.id; });
         const auto status = ctx.shader_status();
-        if (glows != 1 || burning != 1 || status.size() != 1 || status[0].info.kind != PONKO_SHADER_SPRITE) {
+        if (glows != 1 || burning != 1 || status.size() != 2 || std::none_of(status.begin(), status.end(), [](const auto& s) { return s.info.kind == PONKO_SHADER_SPRITE; })) {
             std::fprintf(stderr, "sprite material guide: components or status\n");
             std::abort();
         }
@@ -1662,6 +1684,20 @@ static void wander(ponko::ctx& ctx) {
     });
 }
 // ANCHOR_END: random
+
+enum class Loot { Gold, Gem, Sword };
+
+[[maybe_unused]] static void random_helpers(ponko::ctx& ctx, ponko::entity e, std::vector<int>& deck, ponko::vec3 aim) {
+    // ANCHOR: random_helpers
+    ponko::rng rng = ctx.random().of(e);
+    const std::vector<std::pair<Loot, float>> table{{Loot::Gold, 60.0f}, {Loot::Gem, 9.0f}, {Loot::Sword, 1.0f}};
+    const Loot* loot = rng.weighted(table); // points into the table
+    rng.shuffle(deck);
+    std::array<ponko::vec3, 8> pellets;
+    for (ponko::vec3& p : pellets) p = rng.in_cone(aim, 0.08f);
+    // ANCHOR_END: random_helpers
+    (void)loot;
+}
 
 // ---- Pathfinding with flow fields --------------------------------------------------
 // ANCHOR: flow_map

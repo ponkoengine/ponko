@@ -23,7 +23,8 @@ tabs, or out as windows. **Command+P** (Ctrl+P on Windows and Linux)
 finds files, entities and every command by name, and shows its shortcut.
 
 The game isn't running while you edit. **Play** builds and starts it as a
-program of its own, with the level as it is on the screen, saved or not.
+program of its own, with the level as it is on the screen, saved or not. It is
+shown in the **Game** tab, beside the level.
 
 Nothing is lost when something goes wrong: unsaved levels are kept every few
 seconds, and offered when you open them again.
@@ -263,6 +264,52 @@ name for a range of z: hide or lock all in it with the eye and the padlock,
 and click it to have new things go there. The names are kept in
 [`project.json`](project.md), for all levels.
 
+## Painting tiles
+
+**Add > Tilemap** asks for a picture with tiles, and you paint right away.
+The size of the tiles is seen in the picture; if it is wrong, change it with
+the scissors above the tiles. Dropping a picture onto the empty **Tiles**
+panel does the same. Select a map later and press **Tab**, or double click it;
+**Esc** ends painting.
+
+![Painting a level](images/new-editor-tiles.jpg)
+
+| Key | |
+|---|---|
+| **B** **R** **L** **F** **E** | brush, rectangle, line, fill, eraser |
+| **S** | select cells: drag what is selected, with **Alt** a copy of it; copy, cut and paste also into other layers and maps; **W** takes equal tiles that touch |
+| right click | picks the tile under the pointer, a drag picks several as a stamp |
+| **Shift** click | a line from the last tile |
+| **Ctrl+Shift** drag | a rectangle, with any tool |
+| **X** **Y** **Z** | flip and turn |
+| **D** | paints any of the chosen tiles, by chance |
+| **Ctrl+1** to **9** | keep what you paint with, **1** to **9** take it again |
+| **Alt** wheel | the next layer; **H** shows the others as clear as this one |
+
+(**Cmd** instead of **Ctrl** on a Mac.) From press to release is one step for
+**Undo**.
+
+A new map has no edge: it grows where you paint. If a map should have one,
+set it in the menu above the layers. A fill that nothing stops ends at what is
+painted and what you see.
+
+Select tiles in the panel to say what they are: **Solid**, **One-Way** (to
+jump through from below), a slope or a shape you draw, how often chance takes
+them, an animation, a class and properties for your code. It holds for every
+such tile in every map, and in a running game at once, as does what you paint
+([lockstep](lockstep.md) games aside).
+
+When a picture gets more rows, its new tiles are taken in and what is painted
+stays. In the menu for the steps of moving, **As Large as a Tile** has things
+move from tile to tile; hold **V** to put a corner on the corner of a tile.
+
+Maps are files of [Tiled](https://www.mapeditor.org), `.tmj` and `.tsj`, and
+can be changed there too. What the editor doesn't know in them stays as it
+is. A map in Tiled's older `.tmx` can be shown, and painted after a click on
+**Make a Copy to Paint**. LDtk maps are shown and changed in LDtk.
+[Levels from Tiled and LDtk](tiles.md#levels-from-tiled-and-ldtk) says what
+the engine makes of a map.
+
 ## Light and sky
 
 With nothing selected, the inspector shows the level itself. In 3D, pick a
@@ -301,6 +348,55 @@ saved by itself, and **Undo** takes a change back.
 Drag a material onto something in the view to put it there; with **Shift**, onto
 all its parts.
 
+## Project settings
+
+**File > Project Settings…** (**Ctrl+Alt+,**, on a Mac **⌥⌘,**) shows what counts for
+the whole game: its title and icon, the first level, the window, physics,
+languages, sound and what is in the download. Type a word to find a setting; it
+may be the word of another engine, such as "vertical sync" or "main scene".
+
+- What you change is written to [`assets/project.json`](project.md), and a
+  running game takes on nearly all of it at once. What only counts at the next
+  start says so.
+- **Collision layers** are kinds of things, such as player, enemy and coin. Tick
+  which of them touch. Give one another name there and it changes at every
+  collider that is on it, after showing you where.
+- **In a larger window** says whether a big screen shows more of the world or
+  shows it larger. The sketch under it has three screens.
+- **Your Own** has the settings of your game's own type, with their help and
+  ranges: [Settings of your own](project.md#settings-of-your-own).
+- If the game's code sets one of them, the page says to what: code has the last
+  word.
+
+## The Game tab
+
+![A game that runs in the Game tab](images/new-editor-game.jpg)
+
+The game is another program than the editor, although you see it in there: a
+crash or a game that hangs leaves the last picture with what happened, and the
+editor goes on.
+
+- A click into the picture gives the game the keyboard, the mouse and the
+  controllers; an orange line around it says so. **Shift+Escape**, or a click
+  beside it, takes them back. That also frees a mouse that the game caught.
+- **F7** pauses, **F10** goes one tick on and **F8** stops, whoever has the
+  keyboard. Stop brings back the level.
+- **As the tab** is the size of the game's screen: it can also be 1080p, 720p, a
+  Steam Deck, a phone upright or across with what is cut out of its screen,
+  4:3 or ultra wide. **Fit** shows all of it; **Pixels** shows each pixel as
+  one of yours.
+- **F9** fills the window with the game, and brings the editor back.
+- The loudspeaker silences the game. The camera puts a picture of it into
+  `screenshots/` of the project.
+- With several players, their games are side by side, and the one you clicked
+  into gets the keys.
+- **Own window** has it in a window of its own, for a second screen. The project
+  remembers it.
+
+The number at the right is how many pictures come a second; with the pointer
+over it, how long the game needs for one and how old what you see is: one
+frame of the editor. To measure a game, use its own window.
+
 ## Looking into the running game
 
 While a game started with **Play** runs, the hierarchy has two pages: **Level**
@@ -311,7 +407,7 @@ game and not the level, they have an orange frame.
 
 ![The running game in the hierarchy and the inspector](images/new-editor-running.jpg)
 
-- **Pick** something in the game's window: hold **Alt** (Option on a Mac) and
+- **Pick** something in the game: hold **Alt** (Option on a Mac) and
   click it, or press the crosshair and click. The game pauses, and the inspector
   shows it.
 - **Change** a value, and the game has it at once. Below it stand what it was
@@ -387,6 +483,40 @@ A double click opens a file in a tab:
 - **A sound**, with the marks of its loop and its ends.
 - **A font**, with a sample in every language of the project and the letters it
   lacks.
+
+### Translations
+
+**Translations…** in the View menu is a table of what the player reads: a line
+for each text, a column for each language, the original first. It reads and
+writes the [string tables](localization.md) in `assets/lang/`.
+
+![The texts of a game in four languages](images/new-editor-texts.jpg)
+
+- Click and type. **Enter** goes down, **Tab** to the right, **Shift+Enter**
+  starts a line. A column copied from a spreadsheet is pasted where the
+  selection is. Text from right to left is typed that way too.
+- **To do** shows only what is missing, wrong or older than the original. A
+  text is wrong if it lacks a `{name}` of the original or has one the original
+  hasn't, if it lacks a plural form, or if no font has its letters.
+- When an original changes, its translations are marked until someone changes
+  them too or says **Still Right**.
+- A text with a number in it has one line for each form the language uses, with
+  numbers that take it: `2, 3, 4 …`. A right click turns that on.
+- Under the table stands where the text is used, and a note and a picture for
+  the translator. A key that code puts together (`"item." + name`) counts as
+  used by how it begins.
+- **CSV** writes a table for translators and reads it back. It shows first what
+  would change.
+- A key gets another name with a double click. Levels, prefabs and menus follow,
+  lines of code are listed.
+
+In the inspector, the globe beside a text makes a key of it. **Language** in the
+view shows the level in any language, and the running game with it. **Longer
+Texts (Test)** and **Right to Left (Test)** show what won't fit before a
+translation is there.
+
+Notes, and what is out of date, are kept in `lang/notes.json`. The game never
+reads it and `ponko package` leaves it out.
 
 **Check Project** in the File menu lists what is missing, broken or unused,
 names that only work on some systems because of their capitals, and files that

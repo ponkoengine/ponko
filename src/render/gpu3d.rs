@@ -1263,6 +1263,7 @@ impl Renderer3D {
                 mesh_arena: Default::default(),
                 materials: Vec::new(),
                 refractors: 0,
+                glossy: None,
                 material_ids: Default::default(),
                 material_layout,
                 input_material_layouts,
@@ -2110,6 +2111,7 @@ impl Renderer3D {
             self.shaders
                 .material_pipelines(device, name, user, Some(id), self.defer_checks())?;
         self.height_slot_used(device, pipelines.height_slot);
+        self.resources.glossy = None;
         let old = std::mem::replace(&mut self.shaders.sets[id as usize], pipelines.clone());
         let old_traits = std::mem::replace(
             &mut self.shadow_cache.shaders[id as usize],
@@ -2158,6 +2160,7 @@ impl Renderer3D {
         if id == 0 {
             return;
         }
+        self.resources.glossy = None;
         let vertex = self.shadow_cache.shaders.get(id as usize).is_none_or(|s| s.vertex);
         for (index, material) in self.resources.materials.iter_mut().enumerate() {
             if material.shader == id {
@@ -2704,6 +2707,13 @@ impl Renderer3D {
     /// frames prepared from now on; `None` tone maps for SDR.
     pub(crate) fn set_hdr_headroom(&mut self, headroom: Option<f32>) {
         self.post.hdr_headroom = headroom;
+    }
+
+    /// Whether the game asks for multisampling this GPU doesn't have
+    /// (WebGL2) or that starts with the next run: a frame without
+    /// antialiasing of its own then gets FXAA instead of jagged edges.
+    pub(crate) fn set_missing_multisampling(&mut self, missing: bool) {
+        self.post.missing_multisampling = missing;
     }
 
     /// The color (linear) [`draw`](Self::draw) clears the frames prepared

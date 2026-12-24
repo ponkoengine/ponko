@@ -757,6 +757,8 @@ impl App {
         if let Some(window) = &window {
             self.follow_window(window);
         }
+        #[cfg(feature = "3d")]
+        self.ctx.begin_auto_quality();
 
         // The built-in controllers, unless the game brought its own backend
         // (setup can still replace them with `set_gamepad_backend`): SDL's

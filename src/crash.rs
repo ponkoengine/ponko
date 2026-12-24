@@ -621,6 +621,7 @@ struct Settings {
 #[derive(Clone, Copy, PartialEq)]
 struct Settings3d {
     preset: Option<crate::render::GraphicsQuality>,
+    auto_quality: bool,
     render_scale: f32,
     msaa: u32,
     shadows: bool,
@@ -656,7 +657,8 @@ impl Settings {
         #[cfg(feature = "3d")]
         if let Some(s) = &self.three {
             let preset = s.preset.map_or_else(|| "custom".to_string(), |q| format!("{q:?}"));
-            lines.push(("quality preset".into(), preset));
+            let by = if s.auto_quality { " (chosen by the engine)" } else { "" };
+            lines.push(("quality preset".into(), preset + by));
             lines.push(("render scale".into(), format!("{}", s.render_scale)));
             lines.push(("multisampling".into(), format!("{}x", s.msaa)));
             let shadows = if s.shadows {
@@ -993,6 +995,7 @@ pub(crate) fn note_frame(ctx: &mut Ctx) {
             let s = &ctx.scene3d;
             Settings3d {
                 preset: s.quality(),
+                auto_quality: s.is_auto_quality(),
                 render_scale: s.post.render_scale,
                 msaa: s.post.msaa,
                 shadows: s.lighting.shadows,

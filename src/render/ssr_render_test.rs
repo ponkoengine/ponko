@@ -1311,6 +1311,7 @@ fn the_coarse_depth_pass_gets_its_own_gpu_time() {
         &MeshData::cube(1.0),
         MaterialDesc {
             metallic: 1.0,
+            roughness: 0.1,
             ..Default::default()
         },
     );

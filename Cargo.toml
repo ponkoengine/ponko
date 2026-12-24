@@ -774,6 +774,17 @@ lto = "off"
 # those: `CARGO_PROFILE_DEV_DEBUG=full cargo test ...`.
 debug = "line-tables-only"
 
+# The derive macros run again after every edit, over all the types of the
+# crate, and cargo builds macros without optimization otherwise. With it a
+# check of the engine after an edit takes 4.5 s of CPU time instead of 5.8;
+# building them costs 5.5 s more, once.
+[profile.dev.package]
+syn.opt-level = 1
+quote.opt-level = 1
+proc-macro2.opt-level = 1
+serde_derive.opt-level = 1
+ponko_macros.opt-level = 1
+
 [[example]]
 name = "lights"
 required-features = ["3d"]
