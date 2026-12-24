@@ -7191,6 +7191,24 @@ public:
         detail::check(ponko_action_map_get(raw_, name, &a.kind, a.bindings.data(), a.bindings.size(), &n));
         return a;
     }
+    /// Lays the bindings a player saved over these, the game's defaults: actions the save doesn't have keep
+    /// their default, one the player unbound stays unbound. Returns how many saved actions the game no longer has.
+    std::size_t apply_saved(const action_map& saved) {
+        std::size_t left_out = 0; detail::check(ponko_action_map_apply_saved(raw_, saved.raw_, &left_out)); return left_out;
+    }
+    /// Keeps only what differs from `defaults`: what to save for a player, read back with apply_saved.
+    void keep_changes(const action_map& defaults) { detail::check(ponko_action_map_keep_changes(raw_, defaults.raw_)); }
+    /// The actions that use a key, a button or a gamepad axis: ask before giving it to another one.
+    std::vector<std::string> actions_using(const action_binding& source) const {
+        std::vector<std::string> list;
+        for (std::size_t n = 0;; ) {
+            const PonkoStatus status = ponko_action_map_using(raw_, &source.raw, list.size(), nullptr, 0, &n);
+            if (status == PONKO_NOT_FOUND) return list;
+            detail::check(status);
+            const std::size_t i = list.size();
+            list.push_back(detail::read_text([&](char* b, std::size_t c, std::size_t* l) { return ponko_action_map_using(raw_, &source.raw, i, b, c, l); }));
+        }
+    }
     /// The bindings in the versioned JSON format Rust and tools read (Rust `ActionMap::to_json`).
     std::string to_json() const {
         std::size_t len = 0;

@@ -36,6 +36,7 @@ use glam::Vec2;
 use winit::keyboard::KeyCode;
 
 pub(crate) mod backend;
+pub(crate) mod binding_names;
 pub(crate) mod controller;
 pub(crate) mod gamepad_extras;
 pub(crate) mod glyphs;

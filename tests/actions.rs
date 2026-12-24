@@ -388,3 +388,46 @@ fn short_bindings_read_any_controller_and_save_like_the_long_ones() {
         assert_eq!(feed(InputEvent::Key(Key::Left, true)), Vec2::NEG_X);
     });
 }
+
+#[test]
+fn saved_bindings_lie_over_the_defaults_and_new_actions_keep_theirs() {
+    let mut defaults = ActionMap::default();
+    defaults.button("jump", (Key::Space, GamepadButton::South));
+    defaults.button("taunt", Key::T);
+    defaults.move2d("move");
+    let mut map = defaults.clone();
+    map.button("jump", Key::K);
+    map.button("taunt", ());
+    map.for_player(1).button("jump", GamepadButton::East);
+    let saved = map.changes_from(&defaults).to_json().unwrap();
+    let names = |map: &ActionMap| map.iter().map(|(name, _)| name.to_string()).collect::<Vec<_>>();
+    let mut saved = ActionMap::from_json(&saved).unwrap();
+    assert_eq!(names(&saved), ["jump", "taunt"], "`move` is as it was");
+
+    // The update: a new action, on the key the player chose for another.
+    saved.axis("fly", [Key::Q, Key::E]);
+    saved.axis("dash", [Key::Q, Key::E]);
+    defaults.button("dash", (Key::K, GamepadButton::RightTrigger));
+    defaults.axis("throttle", GamepadAxis::RightTrigger);
+    assert_eq!(defaults.apply_saved(&saved), ["dash", "fly"], "another kind, and gone");
+    assert_eq!(defaults.get("jump"), Some(&Action::button(Key::K)));
+    assert_eq!(
+        defaults.player_action(1, "jump"),
+        Some(&Action::button(GamepadButton::East))
+    );
+    assert_eq!(
+        defaults.get("taunt"),
+        Some(&Action::button(())),
+        "unbound stays unbound"
+    );
+    assert_eq!(defaults.get("dash").unwrap().buttons().len(), 2);
+
+    let shared = defaults.shared_bindings();
+    let shared: Vec<_> = shared.iter().map(|s| (&s.input, s.actions.join(" "))).collect();
+    let trigger = PressedInput::from(GamepadButton::RightTrigger);
+    assert_eq!(
+        shared,
+        [(&Key::K.into(), "dash jump".into()), (&trigger, "dash throttle".into())]
+    );
+    assert_eq!(defaults.actions_using(Key::Up), ["move"]);
+}

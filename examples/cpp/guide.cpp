@@ -68,6 +68,28 @@ static void action_map_snippet() {
 }
 // ANCHOR_END: action_map
 
+// ANCHOR: saved_bindings
+ponko::action_map default_bindings() {
+    ponko::action_map map;
+    map.move2d("move");
+    map.button("jump", {PONKO_KEY_SPACE, PONKO_GAMEPAD_SOUTH});
+    map.button("dash", {PONKO_KEY_K}); // new in this update: everyone has it
+    return map;
+}
+
+void load_bindings(ponko::ctx& ctx, const std::string& saved_json) {
+    ponko::action_map map = default_bindings();
+    if (!saved_json.empty()) map.apply_saved(ponko::action_map::from_json(saved_json));
+    ctx.set_actions(map);
+}
+
+std::string bindings_to_save(ponko::ctx& ctx) {
+    ponko::action_map changes = ctx.actions();
+    changes.keep_changes(default_bindings());
+    return changes.to_json();
+}
+// ANCHOR_END: saved_bindings
+
 // ANCHOR: pressed_this_frame
 // A rebinding prompt: bind whatever button-like input the player presses next.
 static bool rebind_jump(ponko::ctx& ctx) {
