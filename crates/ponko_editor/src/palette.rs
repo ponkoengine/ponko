@@ -13,7 +13,7 @@ use crate::project::AssetKind;
 use crate::stage::Place;
 use crate::theme::{self, size, space};
 use crate::view::Kind;
-use crate::{about, commands, components, entities, files, icons, overrides, panels, schema};
+use crate::{about, commands, components, entities, files, icons, keys, overrides, panels, schema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Of {
@@ -213,7 +213,7 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
     if of(&[Of::Everything, Of::Commands]) {
         for command in commands::all().filter(|c| (c.enabled)(editor) && c.menu.is_some()) {
             let menu = command.menu.map_or("", |(menu, _)| menu.name());
-            let keys = command.keys.map_or_else(String::new, |k| commands::keys_text(ctx, &k));
+            let keys = keys::text(ctx, command.id);
             add(
                 command.icon,
                 None,
@@ -223,7 +223,7 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
                 Do::Command(command.id),
             );
         }
-        for panel in panels::all() {
+        for panel in panels::all().into_iter().filter(|p| p.place != panels::Place::Middle) {
             add(
                 panel.icon,
                 None,

@@ -32,11 +32,29 @@ seconds, and offered when you open them again.
 
 | | 2D | 3D |
 |---|---|---|
-| Mouse | Drag with the middle or right button, or hold Space and drag, to move; the wheel zooms at the pointer | Drag with the right button to look around, and fly with W A S D, Q and E meanwhile; Alt and the left button to go around; the middle button to slide; the wheel to go closer |
+| Mouse | Drag with the middle or right button, or hold Space and drag, to move; the wheel zooms at the pointer | Drag with the right button to look around, and fly with W A S D, Q and E meanwhile; Alt and the left button to go around; the middle button to slide, with Shift to go around; the wheel to go closer |
 | Trackpad | Two fingers to move, pinch to zoom | Two fingers to go around, with Shift to slide, pinch to go closer |
 
 **F** shows the selection, **Shift+F** follows it, **Home** shows everything.
 A click on an axis of the cross in the corner looks along it.
+
+## Settings and keys
+
+**Command+,** (Ctrl+,) opens the settings: they are yours, for all your games.
+
+- **Keys** lists every key the editor reacts to. Find one by what it does, or
+  press **By key** and then the key itself. A click on a key has the next one
+  you press take its place. If two things have the same key, both say so, and
+  **Only here** takes it from the other.
+- **Keys like** has sets that move the view and the tools as Godot, Unity or
+  Blender do. Keys you changed yourself stay as you made them.
+- **Code** is the program that errors and components open in.
+- **Mouse and trackpad** has the speed of flying, scrolling the other way
+  round, and whether the middle button slides or turns the view in 3D.
+- **General** has the theme, the size of everything, and how often unsaved
+  work is put aside.
+
+**?** in a level shows the keys of the tool in use.
 
 ## Selecting
 

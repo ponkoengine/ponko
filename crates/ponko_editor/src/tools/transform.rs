@@ -16,7 +16,7 @@ use super::{Tool, ToolDef, View, handles, motion, pick, typed};
 use crate::document::Id;
 use crate::editor::Editor;
 use crate::sizes::{self, Size};
-use crate::{entities, icons, overlay};
+use crate::{entities, icons, keys, overlay};
 
 macro_rules! tool {
     ($id:literal $name:literal $icon:ident $key:ident $order:literal $mode:ident) => {
@@ -186,7 +186,7 @@ impl Transform {
     /// What a press at `at` takes hold of.
     fn grip(&self, view: &mut View, handles: Option<&Handles>, at: Vec2) -> Option<Grip> {
         if self.mode == Mode::Move
-            && view.ui.input(|i| i.key_down(Key::V))
+            && view.ui.input(|i| keys::is_down(i, "move.corner"))
             && let Some(corner) = pick::corner(view, at, f32::INFINITY, |id| self.held.along.contains(&id))
         {
             return Some(Grip::Corner(corner));
@@ -379,7 +379,9 @@ impl Going {
                     modifiers,
                     ..
                 } if !modifiers.command => {
-                    let axis = [Key::X, Key::Y, Key::Z].iter().position(|k| *k == key);
+                    let axis = ["drag.x", "drag.y", "drag.z"]
+                        .iter()
+                        .position(|id| keys::of(id).is_some_and(|k| k.logical_key == key));
                     match (axis, key) {
                         (Some(axis), _) if !repeat => self.drag.press_axis(axis, modifiers.shift),
                         (_, Key::Backspace) => drop(self.drag.typed.pop()),

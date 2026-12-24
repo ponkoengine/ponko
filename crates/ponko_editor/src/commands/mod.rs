@@ -15,6 +15,7 @@ mod view;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 
 use crate::editor::Editor;
+use crate::keys;
 
 /// The menus at the top of the window, in their order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -50,6 +51,7 @@ pub struct Command {
     /// Its menu, and its place there: a gap in the numbers of ten or more
     /// draws a line between two commands.
     pub menu: Option<(Menu, i32)>,
+    /// The shortcut it starts with; what counts is [`Command::shortcut`].
     pub keys: Option<KeyboardShortcut>,
     pub enabled: fn(&Editor) -> bool,
     pub run: fn(&mut Editor),
@@ -85,6 +87,11 @@ impl Command {
         self.enabled = enabled;
         self
     }
+
+    /// Its shortcut, which people can change.
+    pub fn shortcut(&self) -> Option<KeyboardShortcut> {
+        keys::of(self.id)
+    }
 }
 
 /// Command and Shift.
@@ -118,12 +125,11 @@ pub fn keys_text(ctx: &egui::Context, keys: &KeyboardShortcut) -> String {
     ctx.format_shortcut(keys)
 }
 
-/// Commands that share a shortcut, as only one of them can run at a time.
-#[cfg(test)]
-const APART: [[&str; 2]; 1] = [["edit.select_none", "prefab.back"]];
-
 /// Runs the commands whose shortcuts were pressed.
 pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
+    if editor.asks_for_key() {
+        return;
+    }
     let typing = ctx.text_edit_focused();
     // Escape closes a menu and ends a drag before it means anything else.
     let busy = egui::Popup::is_any_open(ctx) || ctx.input(|i| i.pointer.any_down());
@@ -134,7 +140,7 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
         // While the right button flies the camera, W, E and the like steer.
         // And a tool in the middle of something has the keys for itself.
         let flying = input.pointer.secondary_down() || editor.tool_busy;
-        let mut list: Vec<_> = all().filter_map(|c| Some((c, c.keys?))).collect();
+        let mut list: Vec<_> = all().filter_map(|c| Some((c, c.shortcut()?))).collect();
         // Those with more keys first: Shift+Command+Z is not Command+Z.
         list.sort_by_key(|(_, k)| std::cmp::Reverse(u8::from(k.modifiers.shift) + u8::from(k.modifiers.alt)));
         for (command, keys) in list {
@@ -187,22 +193,14 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashSet;
 
     #[test]
-    fn no_two_commands_share_a_name_or_a_shortcut() {
-        let (mut ids, mut keys) = (HashSet::new(), HashMap::new());
+    fn no_two_commands_share_a_name() {
+        // That no two share a shortcut is looked after in `keys.rs`.
+        let mut ids = HashSet::new();
         for command in all() {
             assert!(ids.insert(command.id), "{} is there twice", command.id);
-            if let Some(shortcut) = command.keys {
-                let text = format!("{shortcut:?}");
-                if let Some(other) = keys.insert(text, command.id) {
-                    let apart = APART
-                        .iter()
-                        .any(|two| two.contains(&other) && two.contains(&command.id));
-                    assert!(apart, "{} has the shortcut of {other}", command.id);
-                }
-            }
         }
         assert!(ids.len() > 30, "they registered themselves");
     }

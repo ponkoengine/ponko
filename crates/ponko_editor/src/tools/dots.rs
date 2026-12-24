@@ -138,7 +138,7 @@ impl Dots {
         // In 2D the scale tool has its own handles on the same sides.
         let primary = view.selection.primary();
         let locked = primary.is_some_and(|id| view.locked.contains(&id));
-        let looking = view.ui.input(|i| i.key_down(Key::Space));
+        let looking = view.ui.input(|i| crate::keys::is_down(i, "view.hand"));
         if locked || looking {
             self.hot = None;
             return false;

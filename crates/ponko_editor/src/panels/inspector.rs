@@ -521,7 +521,8 @@ impl Inspector {
                     editor.palette = Some(Palette::prefabs().to(vec![id]));
                 }
             } else {
-                if here && widgets::icon_button(ui, icons::PENCIL_SIMPLE, false, "Edit the prefab here   P").clicked() {
+                let hint = format!("Edit the prefab here   {}", crate::keys::text(ui.ctx(), "prefab.edit"));
+                if here && widgets::icon_button(ui, icons::PENCIL_SIMPLE, false, hint.trim_end()).clicked() {
                     editor.request(Request::Command("prefab.edit"));
                 }
                 let all = &self.shown.differences;
