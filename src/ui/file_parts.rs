@@ -357,9 +357,9 @@ impl Names<'_> {
         while let Some(open) = rest.find('{') {
             let (before, after) = rest.split_at(open);
             out.push_str(before);
-            if after.starts_with("{{") {
+            if let Some(after) = after.strip_prefix("{{") {
                 out.push_str("{{");
-                rest = &after[2..];
+                rest = after;
                 continue;
             }
             let Some(close) = after.find('}') else {
