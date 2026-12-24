@@ -5,8 +5,9 @@
 //! WASD, the arrow keys or the edges of the screen move over the map, the
 //! wheel zooms to the pointer, Q and E turn, and the middle button holds the
 //! map. On a trackpad scroll or pinch; on a touch screen drag with one
-//! finger, and pinch and turn with two. The right button sends the units,
-//! Space flies to them, Escape quits.
+//! finger, and pinch and turn with two. A click or a box drawn with the left
+//! button chooses units, the right button sends them, Space flies to them,
+//! Escape quits.
 
 use ponko::d3::*;
 use ponko::prelude::*;
@@ -31,6 +32,7 @@ fn height(at: Vec2) -> f32 {
 #[derive(Component)]
 struct Unit {
     goal: Vec2,
+    chosen: bool,
 }
 
 // ANCHOR: map_camera
@@ -65,15 +67,16 @@ fn build_map(ctx: &mut Ctx) {
     let tile = ctx.gfx.create_terrain_tile(&heights, SIZE, look);
     ctx.world.spawn((Transform::at(vec3(corner.x, 0.0, corner.y)), tile));
 
-    let blue = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x3B6FB5)));
-    let body = Model::new(ctx.gfx.create_mesh(&MeshData::sphere(0.5, 12), blue));
+    let paint = ctx.gfx.create_material(MaterialDesc::color(Color::WHITE));
+    let body = Model::new(ctx.gfx.create_mesh(&MeshData::sphere(0.5, 12), paint));
     for i in 0..ROWS.0 * ROWS.1 {
         let goal = place_in_line(i, Vec2::ZERO);
         let at = Transform {
             scale: vec3(1.0, 2.2, 1.0),
             ..Transform::at(vec3(goal.x, height(goal), goal.y))
         };
-        ctx.world.spawn((at, body, Unit { goal }));
+        let unit = Unit { goal, chosen: false };
+        ctx.world.spawn((at, body, unit, Clickable::default()));
     }
 }
 
@@ -84,8 +87,38 @@ fn place_in_line(i: usize, goal: Vec2) -> Vec2 {
     goal + (vec2(across, back) - middle) * 1.6
 }
 
+// ANCHOR: choose_units
+/// A click chooses one unit, a box all in it, and empty ground none.
+fn choose(ctx: &mut Ctx) {
+    let mut chosen = ctx.pointer.clicked::<Unit>();
+    if let Some(b) = ctx.pointer.selection_box(MouseButton::Left) {
+        b.draw(&mut ctx.gfx, Color::WHITE);
+        if !b.done {
+            return;
+        }
+        chosen = ctx.inside_box::<Unit>(b.rect);
+    } else if chosen.is_empty() {
+        return;
+    }
+    ctx.world
+        .query::<(Entity, &mut Unit)>()
+        .for_each(|(e, unit)| unit.chosen = chosen.contains(&e));
+}
+// ANCHOR_END: choose_units
+
+/// The chosen units are bright.
+fn show_chosen(ctx: &mut Ctx) {
+    ctx.world.query::<(&mut Model, &Unit)>().for_each(|(model, unit)| {
+        model.color = if unit.chosen {
+            Color::WHITE
+        } else {
+            Color::hex(0x3B6FB5)
+        };
+    });
+}
+
 // ANCHOR: map_orders
-/// The right button sends the units, Space flies to them.
+/// The right button sends the chosen units, Space flies to them.
 fn orders(ctx: &mut Ctx) {
     let map = ctx.world.resource_mut::<MapCamera>();
     if ctx.input.mouse_pressed(MouseButton::Right)
@@ -94,6 +127,9 @@ fn orders(ctx: &mut Ctx) {
     {
         let mut i = 0;
         ctx.world.query::<&mut Unit>().for_each(|unit| {
+            if !unit.chosen {
+                return;
+            }
             unit.goal = place_in_line(i, vec2(goal.x, goal.z));
             i += 1;
         });
@@ -103,7 +139,7 @@ fn orders(ctx: &mut Ctx) {
             .world
             .query::<(&Transform, &Unit)>()
             .iter()
-            .next()
+            .find(|(_, unit)| unit.chosen)
             .map(|(t, _)| t.position)
     {
         ctx.world.resource_mut::<MapCamera>().go_to(unit, 0.6);
@@ -126,7 +162,9 @@ fn march(ctx: &mut Ctx) {
 fn main() {
     Game::new("Ponko: strategy camera", 1280, 720)
         .sim_system(march)
+        .system(choose)
         .system(orders)
+        .system(show_chosen)
         .setup(|ctx| {
             build_map(ctx);
             add_camera(ctx);

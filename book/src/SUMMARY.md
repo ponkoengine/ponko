@@ -45,6 +45,7 @@
 - [Named input actions](actions.md)
 - [Controllers: rumble, prompts, motion, players](controllers.md)
 - [Touch: gestures and on-screen controls](touch.md)
+- [Click and drag things](pointer.md)
 - [Camera, text and UI](camera-ui.md)
 - [Retained game UI](ui.md)
   - [Menus as files](ui-files.md)

@@ -280,6 +280,9 @@ pub struct Ctx {
     /// # }
     /// ```
     pub input: Input,
+    /// What is under the mouse in the world, what was clicked and what was
+    /// dragged: see [`pointer`](crate::pointer).
+    pub pointer: crate::pointer::Pointer,
     /// The frame and simulation clocks: see [`Time`].
     ///
     /// ```
@@ -491,6 +494,8 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::storage::SaveRegion>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::interact::Usable>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::interact::Uses>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::pointer::Clickable>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::pointer::Draggable>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::timers::Lifetime>(&mut world);
         crate::reflect::reflect_sprite(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::PointLight2D>(&mut world);
@@ -598,6 +603,7 @@ impl Ctx {
             look: Default::default(),
             editor: crate::editor::Editor::default(),
             input: Input::new(),
+            pointer: Default::default(),
             gamepad_driver: Default::default(),
             time: Time::new(fixed_dt),
             window_size,
@@ -884,6 +890,8 @@ impl Ctx {
         // What a system feeds from now on reaches the UI between systems.
         self.input.mark_ui_seen();
         self.update_touch_controls();
+        // After the UI, which goes first.
+        self.update_pointer();
     }
 
     /// Engine side: the mouse is free while something on the screen is there
@@ -1074,16 +1082,19 @@ impl Ctx {
     pub(crate) fn end_tick_input(&mut self, tick: u64) {
         self.input.recording_tick_ends(tick);
         self.input.end_tick();
+        self.pointer.end_tick();
     }
 
     pub(crate) fn set_in_sim(&mut self, in_sim: bool) {
         self.time.set_in_sim(in_sim);
         self.debug.set_in_sim(in_sim);
-        self.input.set_reader(match in_sim {
+        let reader = match in_sim {
             false => crate::input::since::Reader::Frame,
             true if self.net.is_resimulating() => crate::input::since::Reader::Again,
             true => crate::input::since::Reader::Tick,
-        });
+        };
+        self.input.set_reader(reader);
+        self.pointer.set_reader(reader);
     }
 
     /// Random numbers for this system and tick: `ctx.random().of(entity)`

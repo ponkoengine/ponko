@@ -1696,3 +1696,62 @@ fn move_character_rides_as_the_step_does() {
             ctx.world.spawn((Transform3D::at(vec3(1.0, 0.11, 0.0)), walks));
         });
 }
+
+#[test]
+fn a_character_stands_up_only_where_there_is_room() {
+    let slab = |ctx: &mut Ctx, at: Vec3| {
+        ctx.world
+            .spawn((Transform3D::at(at), Collider3D::cuboid(vec3(6.0, 1.0, 6.0))))
+    };
+    let log = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = log.clone();
+    Game::new("t", 1, 1)
+        .physics3d(GRAVITY)
+        .sim_system(move |ctx: &mut Ctx| {
+            let tick = ctx.time.sim_tick();
+            ctx.world
+                .query::<(&Transform3D, &mut Character3D)>()
+                .for_each(|(t, c)| {
+                    seen.borrow_mut().push((t.position, c.cramped, c.stuck));
+                    if tick == 20 {
+                        c.height = 1.8;
+                    }
+                    c.velocity.x = if tick < 40 { 0.0 } else { 3.0 };
+                });
+        })
+        .run_headless_with(160, |ctx| {
+            for x in [0.0, 6.0, 12.0] {
+                slab(ctx, vec3(x, -0.5, 0.0));
+            }
+            slab(ctx, vec3(0.0, 1.8, 0.0)); // its underside at 1.3
+            ctx.world
+                .spawn((Transform3D::at(vec3(0.0, 0.02, 0.0)), Character3D::new(1.2, 0.3)));
+        });
+    let log = log.borrow();
+    assert!(!log[19].1 && log[30].1, "it says that there is no room");
+    for (at, cramped, stuck) in log.iter() {
+        assert!(at.y.abs() < 0.05 && !stuck, "{at}");
+        assert!(*cramped || at.x > 3.0 || at.x == 0.0, "it stands up outside: {at}");
+    }
+    let (at, cramped, _) = log[159];
+    assert!(at.x > 5.0 && !cramped, "it walked out and stood up: {at}");
+}
+
+#[test]
+fn a_character_inside_a_rock_says_that_it_is_stuck() {
+    let stuck = |feet: f32| {
+        let mut world = Game::new("t", 1, 1)
+            .physics3d(GRAVITY)
+            .run_headless_with(10, move |ctx| {
+                let rock = Collider3D::cuboid(vec3(8.0, 4.0, 8.0));
+                ctx.world.spawn((Transform3D::at(vec3(0.0, -2.0, 0.0)), rock));
+                ctx.world
+                    .spawn((Transform3D::at(vec3(0.0, feet, 0.0)), Character3D::new(1.8, 0.3)));
+            });
+        let mut stuck = None;
+        world.query::<&Character3D>().for_each(|c| stuck = Some(c.stuck));
+        stuck.unwrap()
+    };
+    assert!(stuck(-3.0));
+    assert!(!stuck(0.02), "on top of it");
+}

@@ -19,6 +19,7 @@ pub mod nudge;
 pub mod pick;
 mod ruler;
 mod select;
+mod sun;
 pub mod transform;
 mod typed;
 
@@ -199,6 +200,13 @@ pub struct ToolDef {
 }
 
 inventory::collect!(ToolDef);
+
+impl ToolDef {
+    /// Whether there is something for it to do in views of this kind.
+    pub fn fits(&self, kind: Kind) -> bool {
+        kind == Kind::Solid || self.id != "sun"
+    }
+}
 
 pub fn all() -> Vec<&'static ToolDef> {
     let mut list: Vec<_> = inventory::iter::<ToolDef>.into_iter().collect();

@@ -105,5 +105,8 @@ A 2D level uses the last three:
 }
 ```
 
+A tool that shows looks lists the ready ones with `LevelLook::ready()`, and
+`ctx.fill_look(&look)` says what each key a look leaves out comes to.
+
 What else the engine can do with light and sky, code does:
 [Sky, fog and light shafts](3d.md#sky-and-fog).

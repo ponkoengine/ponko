@@ -30,6 +30,28 @@ inventory::submit! {
     }
 }
 
+// As text, `#rrggbb`: the settings of files.
+inventory::submit! {
+    FieldDef {
+        priority: 10,
+        fits: |field, value| field.schema["format"] == "color" && value.is_string(),
+        own: false,
+        show: |ui, field, value| {
+            let mixed = field.mixed();
+            let before = value.as_str().and_then(parse).unwrap_or([1.0; 4]);
+            let mut color = Value::Null;
+            write(&mut color, before);
+            field.env.dull = true;
+            let changed = show(ui, field.env, &mut color, mixed);
+            field.env.dull = false;
+            if changed {
+                *value = hex(read(&color)).into();
+            }
+            changed
+        },
+    }
+}
+
 /// Red, green, blue and alpha; 1 is as bright as a screen gets.
 pub type Rgba = [f32; 4];
 
@@ -308,6 +330,7 @@ pub fn editor(ui: &mut Ui, env: &mut Env, color: &mut Rgba, pipette: Option<&mut
     ui.spacing_mut().item_spacing = Vec2::new(space::S, 6.0);
     let width = ui.available_width();
     let before = *color;
+    let dull = env.dull;
     let id = ui.scope_id().with("hsv");
     let Taken {
         mut hsv,
@@ -369,7 +392,7 @@ pub fn editor(ui: &mut Ui, env: &mut Env, color: &mut Rgba, pipette: Option<&mut
             *pipette = widgets::icon_button(ui, icons::EYEDROPPER, false, "Take a colour from the window").clicked();
         }
     });
-    ui.horizontal(|ui| {
+    let bright = |ui: &mut Ui| {
         ui.add_sized(
             Vec2::new(72.0, space::ROW),
             egui::Label::new(RichText::new("Brightness").size(size::SMALL).color(t.text_dim)).halign(egui::Align::Min),
@@ -385,7 +408,10 @@ pub fn editor(ui: &mut Ui, env: &mut Env, color: &mut Rgba, pipette: Option<&mut
         if number::edit(ui, 10, width, &number, env, &mut x) {
             brightness = x as f32;
         }
-    });
+    };
+    if !dull {
+        ui.horizontal(bright);
+    }
     if !env.kept.colors.is_empty() {
         ui.label(RichText::new("Used last").size(size::SMALL).color(t.text_faint));
         ui.spacing_mut().item_spacing = Vec2::splat(4.0);
@@ -417,7 +443,7 @@ fn pointed(response: &Response) -> Option<Pos2> {
 }
 
 /// Lets the arrow keys move something that has the focus.
-fn by_keys(ui: &Ui, response: &Response, mut go: impl FnMut(f32, f32)) -> bool {
+pub fn by_keys(ui: &Ui, response: &Response, mut go: impl FnMut(f32, f32)) -> bool {
     if !response.has_focus() {
         return false;
     }
