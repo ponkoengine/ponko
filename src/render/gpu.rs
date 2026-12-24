@@ -365,6 +365,7 @@ pub(crate) struct Renderer {
     display_wait_ms: f32,
     /// The last captured frame, waiting to be picked up.
     screenshot: Option<Screenshot>,
+    picture: Picture,
     /// Several cameras in the window: each 3D view's picture and where it
     /// goes, and the 2D views (see `views.rs`).
     views: super::views::WindowViews,
@@ -477,6 +478,16 @@ pub(super) struct Lighting<'a> {
     pub(super) normal_maps: &'a crate::light2d::NormalMaps,
 }
 
+/// The world without the UI, for a save's place in a menu: read back while
+/// the game goes on.
+#[derive(Default)]
+struct Picture {
+    wanted: bool,
+    recorded: bool,
+    /// The copy, and whether the GPU is done with it.
+    coming: Option<(Capture, std::sync::Arc<std::sync::atomic::AtomicBool>)>,
+}
+
 /// An offscreen copy of one frame on its way back to the CPU.
 struct Capture {
     texture: wgpu::Texture,
@@ -547,6 +558,11 @@ impl Capture {
     fn read(self, device: &wgpu::Device) -> Screenshot {
         self.buffer.map_async(wgpu::MapMode::Read, .., |_| {});
         super::gpu_loss::poll(device, wgpu::PollType::wait_indefinitely());
+        self.pixels()
+    }
+
+    /// The pixels, once the buffer is mapped.
+    fn pixels(self) -> Screenshot {
         let mut rgba = Vec::with_capacity((self.width * self.height * 4) as usize);
         if let Ok(view) = self.buffer.get_mapped_range(..) {
             for row in view.chunks_exact(self.padded_row as usize) {
@@ -787,6 +803,32 @@ impl Renderer {
     /// The latest GPU frame's passes and how many frames the timer has read.
     pub fn gpu_frame(&self) -> Option<(&[crate::profiler::PassSpan], u64)> {
         self.timer.as_ref().map(|t| (&t.last_frame[..], t.frames_read))
+    }
+
+    /// Draws the next frame's world once more, for [`take_picture`](Self::take_picture).
+    pub(crate) fn want_picture(&mut self, wanted: bool) {
+        self.picture.wanted = wanted && self.picture.coming.is_none();
+    }
+
+    /// Whether the last frame had it.
+    pub(crate) fn picture_recorded(&mut self) -> bool {
+        std::mem::take(&mut self.picture.recorded)
+    }
+
+    /// The picture, once the GPU is done with it; with `wait`, at once.
+    pub(crate) fn take_picture(&mut self, wait: bool) -> Option<Screenshot> {
+        let (_, done) = self.picture.coming.as_ref()?;
+        let how = if wait {
+            wgpu::PollType::wait_indefinitely()
+        } else {
+            wgpu::PollType::Poll
+        };
+        super::gpu_loss::poll(&self.device, how);
+        // A browser's GPU can't be waited for.
+        if !done.load(std::sync::atomic::Ordering::Acquire) {
+            return None;
+        }
+        Some(self.picture.coming.take()?.0.pixels())
     }
 
     /// The last captured frame, if one is waiting.
@@ -1634,6 +1676,7 @@ impl Renderer {
             #[cfg(feature = "3d")]
             last_prepare_3d_ms: 0.0,
             screenshot: None,
+            picture: Picture::default(),
             views: Default::default(),
             #[cfg(feature = "inspector")]
             overlay: None,
@@ -4575,6 +4618,40 @@ impl Renderer {
             target.copy(&mut encoder);
             target
         });
+        let picture = (self.picture.wanted && view.is_some()).then(|| {
+            let target = Capture::new(&self.device, self.config.width, self.config.height, self.view_format);
+            let target_view = target.texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let world = SpritePass {
+                layers: &layers[..1],
+                ..pass
+            };
+            if looks {
+                self.draw_with_looks(
+                    &mut buffers_3d,
+                    &mut encoder,
+                    &target_view,
+                    clear,
+                    None,
+                    &world,
+                    lighting.as_ref(),
+                    views2d,
+                );
+            } else {
+                let sprite_clear = self.draw_3d_views(&mut buffers_3d, &mut encoder, &target_view, clear, None);
+                Self::sprites_in_views(
+                    &mut encoder,
+                    &target_view,
+                    sprite_clear,
+                    None,
+                    &world,
+                    Some((&self.sprite_pipelines, self.view_format)),
+                    lighting.as_ref(),
+                    views2d,
+                );
+            }
+            target.copy(&mut encoder);
+            target
+        });
         // The inspector goes on the window only, not into screenshots.
         #[cfg(feature = "inspector")]
         let overlay_commands = match &view {
@@ -4738,6 +4815,15 @@ impl Renderer {
             self.frame_gen.generated_last = generated;
         }
         let _ = generated;
+        if let Some(picture) = picture {
+            let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let tell = done.clone();
+            picture.buffer.map_async(wgpu::MapMode::Read, .., move |_| {
+                tell.store(true, std::sync::atomic::Ordering::Release);
+            });
+            self.picture.recorded = true;
+            self.picture.coming = Some((picture, done));
+        }
         if let Some(capture) = capture {
             self.screenshot = Some(capture.read(&self.device));
         }
