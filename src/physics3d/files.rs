@@ -265,14 +265,9 @@ impl Ctx {
         Ok(true)
     }
 
-    /// Makes the collision meshes `json` (a scene, a prefab or components)
-    /// names by file, so its colliders can be spawned.
-    pub(crate) fn load_collider_files(&mut self, json: &Value, missing: Missing) -> Result<(), Error> {
-        let mut files = Vec::new();
-        collect(json, &mut files);
-        for file in files {
-            self.collision_mesh_of(file, missing)?;
-        }
-        Ok(())
+    /// Makes the collision mesh that `file`, one of [`collect`], describes,
+    /// so that colliders of it can be spawned.
+    pub(crate) fn load_collider_file(&mut self, file: &Value, missing: Missing) -> Result<(), Error> {
+        self.collision_mesh_of(file, missing).map(drop)
     }
 }

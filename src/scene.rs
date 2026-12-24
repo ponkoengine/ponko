@@ -17,8 +17,12 @@ use crate::{ctx::Ctx, reflect::WorldReflect};
 use glam::Vec2;
 use ponko_ecs::{Component, Entity};
 
+mod beside;
+pub use beside::SceneRoot;
 mod level;
 pub(crate) use level::{came_back, changes, leave_out_placed, placed_by_parent};
+mod needs;
+pub(crate) use needs::{Found, Need, Prepared};
 mod prefab;
 mod text;
 pub(crate) use prefab::{PrefabEntry, PrefabFile, PrefabFiles};
@@ -201,6 +205,7 @@ impl Ctx {
     /// stays then.
     pub fn save_scene(&mut self, path: &str) -> Result<(), crate::error::Error> {
         let level = self.level_json(path)?;
+        self.assets.prepared.forget(path);
         crate::assets::write_asset(path, text::write(&level).as_bytes())
     }
 
@@ -242,9 +247,7 @@ impl Ctx {
     }
 
     fn read_and_replace(&mut self, path: &str, look: LookChange) -> Result<(), crate::error::Error> {
-        let (_, text) = self.assets.read_text(path)?;
-        let scene: Value = serde_json::from_str(&text)
-            .map_err(|e| crate::error::json_syntax(&text, &e).context(path).with_path(path))?;
+        let scene = self.read_scene_json(path)?;
         let in_scene = |e: Error| e.context(path).with_path(path);
         let level = self.expand_level(&scene).map_err(in_scene)?;
         self.replace_world_and_look(&level.world, look, Show::LookAndCamera)
@@ -587,7 +590,7 @@ impl Ctx {
         let mut todo = vec![root];
         while let Some(e) = todo.pop() {
             todo.extend(self.world.children(e));
-            if self.world.has::<crate::tilemap::LevelRoot>(e) || self.world.has::<crate::level_memory::Entered>(e) {
+            if self.is_level(e) {
                 let belong = self.world.query_ref::<(Entity, &crate::level_memory::BelongsToLevel)>();
                 todo.extend(belong.iter().filter(|(_, of)| of.0 == e).map(|(e, _)| e));
             }
@@ -610,6 +613,13 @@ impl Ctx {
             }
             self.world.despawn(e);
         }
+    }
+
+    /// Whether `root` is the root of a level spawned into the world.
+    pub(crate) fn is_level(&self, root: Entity) -> bool {
+        self.world.has::<crate::tilemap::LevelRoot>(root)
+            || self.world.has::<SceneRoot>(root)
+            || self.world.has::<crate::level_memory::Entered>(root)
     }
 
     /// A glTF file spawned as a prefab: a scene with default options.
@@ -911,27 +921,23 @@ impl crate::assets::Assets {
 }
 
 impl Ctx {
-    /// Loads the assets that fields registered with
-    /// [`scene_asset_field`](crate::assets::Assets::scene_asset_field) name anywhere in `json`.
-    pub(crate) fn load_scene_asset_fields(
-        &mut self,
-        json: &Value,
-        missing: Missing,
-    ) -> Result<(), crate::error::Error> {
-        for i in 0..self.assets.scene_asset_fields.len() {
-            let f = &self.assets.scene_asset_fields[i];
-            let (component, field, load) = (f.component.clone(), f.field.clone(), f.load.clone());
-            let mut names = Vec::new();
-            field_names(json, &component, &field, &mut names);
-            names.sort_unstable();
-            names.dedup();
-            for name in names {
-                let Err(e) = load(self, &name) else { continue };
-                let e = e.context(format!("{component}.{field} \"{name}\""));
-                if missing == Missing::Fails || !self.stand_in_for(&name, &e) {
-                    return Err(e);
-                }
-            }
+    /// The names in `json` under asset field number `i` of those registered
+    /// with [`scene_asset_field`](crate::assets::Assets::scene_asset_field).
+    fn scene_asset_names(&self, i: usize, json: &Value) -> Vec<String> {
+        let f = &self.assets.scene_asset_fields[i];
+        let mut names = Vec::new();
+        field_names(json, &f.component, &f.field, &mut names);
+        names
+    }
+
+    /// Loads `name`, which asset field number `i` has.
+    fn load_scene_asset_field(&mut self, i: usize, name: &str, missing: Missing) -> Result<(), crate::error::Error> {
+        let load = self.assets.scene_asset_fields[i].load.clone();
+        let Err(e) = load(self, name) else { return Ok(()) };
+        let f = &self.assets.scene_asset_fields[i];
+        let e = e.context(format!("{}.{} \"{name}\"", f.component, f.field));
+        if missing == Missing::Fails || !self.stand_in_for(name, &e) {
+            return Err(e);
         }
         Ok(())
     }

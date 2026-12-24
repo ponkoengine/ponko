@@ -246,9 +246,38 @@ Both are JSON of a world, for different things:
 A save is a full snapshot on purpose: a player's half-broken cart must
 come back half-broken, whatever the next update does to `cart.json`.
 
-Rooms the player goes back to, from Tiled, LDtk or glTF files, are easiest
+Rooms the player goes back to, from level files, Tiled, LDtk or glTF, are easiest
 with `enter_level`: each [remembers what happened in it](tiles.md#levels-that-remember),
 also in saves.
+
+## A level beside the one that is running
+
+`load_scene` replaces the world. `spawn_scene` adds a level file to it: the
+next part of a long level, a dungeon beside the town, a room that is thrown
+away afterwards.
+
+```rust
+# use ponko::prelude::*;
+# fn f(ctx: &mut Ctx, hero: Entity) -> Result<(), Error> {
+let cave = ctx.spawn_scene("levels/cave.json", vec2(2000.0, 0.0))?;
+let crab = ctx.world.get::<SceneRoot>(cave).and_then(|level| level.entity(0)); // by its id in the file
+
+ctx.despawn_level(cave); // all of it goes again
+# Ok(()) }
+```
+
+Every entity is a new one, so the same file can be there twice, and what names
+another entity of the file names its new one. All of them have
+`BelongsToLevel(cave)`; one it is taken off stays when the level goes. The
+level's resources and its look (light, sky, camera) don't come along: the
+running world keeps its own. Load it ahead with
+[`AssetGroup::scene`](loading.md#levels-with-everything-in-them), and use
+`enter_level` for one that remembers what happened in it.
+
+C++: `ponko::spawn_scene(ctx, path, at)` (`spawn_scene3d` with a
+`transform3d`) and `ponko::despawn_level`. C: `ponko_ctx_spawn_scene`,
+`ponko_ctx_spawn_scene3d` and `ponko_ctx_despawn_level`; finding an entity by
+its id in the file is only in Rust so far.
 
 ## What a load replaces and what it keeps
 

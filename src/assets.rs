@@ -2030,6 +2030,8 @@ pub struct Assets {
     pub(crate) data_loaders: Vec<DataLoader>,
     /// Parsed prefab files, by name (`Ctx::spawn_prefab`).
     pub(crate) prefabs: crate::scene::PrefabFiles,
+    /// Levels and maps read ahead, for one load each.
+    pub(crate) prepared: crate::scene::Prepared,
     /// Changes to parts a prefab doesn't have that were said already.
     pub(crate) reported_parts: std::collections::HashSet<String>,
     /// Fields of reflected components that name assets, and how to load
