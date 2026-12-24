@@ -414,6 +414,9 @@ fn a_saved_file_changes_the_screen_and_keeps_what_the_player_did() {
                         )
                         .replace(",\n  { \"kind\": \"button\", \"text\": \"Go\" }", "");
                     assert_ne!(changed, FORM);
+                    // Another one of the file, removed in the same moment.
+                    let spare = ui.load(&path);
+                    ui.remove(spare);
                     common::reload::rewrite(&on_disk, file(&changed));
                 }
                 4 => {

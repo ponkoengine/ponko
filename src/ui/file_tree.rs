@@ -1940,7 +1940,9 @@ impl Ui {
             let mut at = 0;
             while at < self.files.open.len() {
                 let file = &self.files.open[at];
-                if file.path == name && file.row.is_some() == row {
+                // One the game removed is forgotten when the frame starts.
+                let there = self.node(file.root).is_some();
+                if there && file.path == name && file.row.is_some() == row {
                     self.show_file(at, &read);
                 }
                 at += 1;
