@@ -69,6 +69,7 @@ The rest of this page is for people who work on it.
 | `runner.rs` | The build and the running games, each with a thread of its own |
 | `cargo.rs`, `problems.rs` | Running cargo; what the compiler and a panic say, with the place in the code |
 | `remote.rs` | The connection to a running game |
+| `running.rs`, `panels/live.rs` | Looking into the running game: what is known of it, what was changed there by hand and where that can be kept; how the hierarchy and the inspector show it |
 | `code.rs` | Where a type is written; opening a line in the person's code editor |
 | `new_component.rs`, `new_code.rs` | The form for a new component of the game; the code it writes |
 | `dock.rs`, `settings.rs`, `recovery.rs` | Tabs and layout; what is remembered; unsaved work after a crash |
@@ -250,7 +251,7 @@ first. The game gets:
 | `PONKO_EDITS` | The folder with the levels that aren't saved |
 | `PONKO_CONTROL=1` | Opens the engine's control endpoint |
 | `PONKO_INSTANCES_DIR` | Where the endpoint writes its address and token |
-| `PONKO_PLAY_KEYS=1` | F7, F8 and F10 work while the game has the keyboard |
+| `PONKO_PLAY_KEYS=1` | F7, F8 and F10 work while the game has the keyboard, and Alt with a click picks |
 | `PONKO_END_WITH_STDIN=1` | The game ends with the editor, which holds the other end of its standard input |
 | `PONKO_WINDOW_PLACE`, `PONKO_DATA_DIR`, `PONKO_NET_LINK` | For several players: windows side by side, saves of their own, a bad connection |
 
@@ -261,6 +262,15 @@ guide](https://ponko.dev/guide/control.html) lists the requests). It is
 another process: when it crashes, the Log panel shows the panic with the line
 in the project, and nothing it does changes the level. One that doesn't end
 when it is asked is ended after two seconds.
+
+While the Running page is shown, the game's thread asks `live.look` ten times a
+second, only for the rows in sight, the entity in the inspector and the watched
+numbers (`Sight`). Values changed there go to the game alone. `Running::changes`
+has each with what it was, until `Editor::keep` writes it into the level or
+prefab it is from, or `left` has shown it after the game. The other way,
+`level_into_game` compares the level with what the game was last told
+whenever its revision changes, and sends the values that are different. An
+entity in the level has the same id in the game.
 
 ## Looking at a change
 

@@ -370,7 +370,9 @@ fn thing(ui: &mut Ui, editor: &mut Editor, live: bool) {
             note(ui, icons::GLOBE, t.warn, text);
             ui.add_space(space::M);
         }
-        let mut names: Vec<String> = editor.running.values.keys().cloned().collect();
+        // The name is at the top.
+        let shown = |name: &&String| name.as_str() != "EntityName";
+        let mut names: Vec<String> = editor.running.values.keys().filter(shown).cloned().collect();
         names.sort_by_key(|name| rank(&editor.catalog, name));
         let words = search_words(&editor.running.fields);
         for name in names {
@@ -790,9 +792,9 @@ pub fn left(ctx: &egui::Context, editor: &mut Editor) {
         ui.horizontal(|ui| {
             let count = left.iter().filter(|(_, on)| *on).count();
             ui.add_enabled_ui(count > 0, |ui| {
-                keep = widgets::main_button(ui, "", "Keep the ticked ones").clicked();
+                keep = widgets::main_button(ui, icons::CHECK, "Keep the ticked ones").clicked();
             });
-            close = widgets::button(ui, "", "Let them all go").clicked();
+            close = widgets::button(ui, icons::X, "Let them all go").clicked();
             let homes = left.iter().any(|(c, on)| !*on && !c.from.homes().is_empty());
             if homes && widgets::small_button(ui, "Tick all").clicked() {
                 for (change, on) in &mut left {

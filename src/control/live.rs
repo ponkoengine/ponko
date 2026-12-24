@@ -150,8 +150,8 @@ fn tree(ctx: &Ctx, rows: &mut Rows) {
         // All in an archetype have the same components.
         let hangs = !owners.is_empty() || crate::editor::parent_of(world, some, &owners).is_some();
         let named = world.has::<EntityName>(some);
-        let kind: Cow<str> = kind(world, archetype.component_ids()).into();
-        let mut last: Option<usize> = None;
+        // Those without a name are all in one group, looked up once.
+        let mut unnamed: Option<usize> = None;
         for &e in archetype.entities() {
             if hangs
                 && let Some((parent, _)) = crate::editor::parent_of(world, e, &owners)
@@ -165,23 +165,24 @@ fn tree(ctx: &Ctx, rows: &mut Rows) {
                 level.push(e);
                 continue;
             }
-            let name = match world.get::<EntityName>(e) {
-                Some(name) if named && !name.as_str().is_empty() => Cow::Borrowed(name.as_str()),
-                _ => kind.clone(),
-            };
-            // Mostly the same as the one before.
-            let i = match last.filter(|&i| groups[i].name == name) {
-                Some(i) => i,
-                None => *known.entry(name.clone()).or_insert_with(|| {
-                    groups.push(Group {
-                        name,
-                        members: Vec::new(),
-                    });
+            let own = named
+                .then(|| world.get::<EntityName>(e))
+                .flatten()
+                .map(EntityName::as_str);
+            let own = own.filter(|name| !name.is_empty());
+            let i = own.is_none().then_some(unnamed).flatten().unwrap_or_else(|| {
+                let name: Cow<str> = own.map_or_else(|| kind(world, archetype.component_ids()).into(), Cow::Borrowed);
+                let i = *known.entry(name).or_insert_with_key(|name| {
+                    let (name, members) = (name.clone(), Vec::new());
+                    groups.push(Group { name, members });
                     groups.len() - 1
-                }),
-            };
+                });
+                if own.is_none() {
+                    unnamed = Some(i);
+                }
+                i
+            });
             groups[i].members.push(e);
-            last = Some(i);
         }
     }
     level.sort_unstable();

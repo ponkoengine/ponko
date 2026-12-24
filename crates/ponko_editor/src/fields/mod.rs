@@ -819,13 +819,6 @@ fn menu(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let copied = Id::unique("copied value");
     let mut changed = false;
     let picked = field.env.picked.len();
-    let item = |ui: &mut Ui, icon: &str, name: &str, on: bool| {
-        let clicked = widgets::menu_item(ui, icon, name, None, on).clicked();
-        if clicked {
-            ui.close();
-        }
-        clicked
-    };
     ui.spacing_mut().item_spacing.y = 0.0;
     if item(ui, icons::COPY, "Copy Value", true) {
         let text = value.as_str().map_or_else(|| crate::json::write(value), str::to_string);
@@ -870,6 +863,30 @@ fn menu(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         let ask = Ask::Watch(field.component.to_string(), field.path.clone());
         field.env.asks.push(ask);
     }
+    if !field.env.running {
+        pin(ui, field);
+    }
+    ui.separator();
+    if item(ui, icons::CODE, "Copy Path for Code", true) {
+        ui.ctx().copy_text(code_path(field));
+    }
+    if item(ui, icons::FILE_CODE, "Open the Code", field.env.code) {
+        field.env.asks.push(Ask::Code(field.component.to_string()));
+    }
+    changed
+}
+
+/// An item of the menu; whether it was clicked.
+fn item(ui: &mut Ui, icon: &str, name: &str, on: bool) -> bool {
+    let clicked = widgets::menu_item(ui, icon, name, None, on).clicked();
+    if clicked {
+        ui.close();
+    }
+    clicked
+}
+
+/// The item that keeps a field in sight at the top of the inspector.
+fn pin(ui: &mut Ui, field: &mut Field) {
     ui.separator();
     // Rows of a list have no name to be found by later.
     let lasting = !field.path.is_empty() && field.path.split('.').all(|part| part.parse::<usize>().is_err());
@@ -887,14 +904,6 @@ fn menu(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
             field.env.kept.pinned.push(pin);
         }
     }
-    ui.separator();
-    if item(ui, icons::CODE, "Copy Path for Code", true) {
-        ui.ctx().copy_text(code_path(field));
-    }
-    if item(ui, icons::FILE_CODE, "Open the Code", field.env.code) {
-        field.env.asks.push(Ask::Code(field.component.to_string()));
-    }
-    changed
 }
 
 /// Rows that belong to the one above, a step to the right.

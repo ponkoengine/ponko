@@ -473,6 +473,7 @@ impl Editor {
 
     /// A new game runs. What was open and watched stays.
     pub fn running_began(&mut self) {
+        self.let_go();
         let old = std::mem::take(&mut self.running);
         self.running = Running {
             shown: old.shown,
@@ -497,9 +498,15 @@ impl Editor {
             return;
         }
         self.running.heard = None;
+        self.let_go();
+    }
+
+    /// Asks what to keep of the changes, whose game is gone.
+    fn let_go(&mut self) {
         let changes = std::mem::take(&mut self.running.changes);
         if !changes.is_empty() {
-            self.running.left = Some(changes.into_iter().map(|change| (change, false)).collect());
+            let left = self.running.left.get_or_insert_default();
+            left.extend(changes.into_iter().map(|change| (change, false)));
         }
     }
 

@@ -1031,6 +1031,8 @@ impl Worker {
         // A game that is ending answers no more.
         if let Some(remote) = remote
             && let Err(Silence::Refused(why)) = remote.call(method, params)
+            // What is gone from the game is seen there.
+            && !why.contains("does not exist")
         {
             self.tell(Report::Refused(self.id, why));
         }
