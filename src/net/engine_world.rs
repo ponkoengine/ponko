@@ -63,7 +63,10 @@ pub(crate) fn load(
                                                  JoinState (Lockstep::join_state): give every peer the same one"
             .into()),
         (Payload::World { save, arrangement }, None) => {
-            let save = SaveFormat::decode(save).map_err(|e| format!("the host's world save doesn't load: {e}"))?;
+            #[allow(unused_mut)]
+            let mut save = SaveFormat::decode(save).map_err(|e| format!("the host's world save doesn't load: {e}"))?;
+            #[cfg(feature = "3d")]
+            crate::camera::rigs3d::leave_out(&mut save);
             ctx.replace_world_now(&save).map_err(|e| e.to_string())?;
             let arranged = arrange(&mut ctx.world, arrangement)
                 .map_err(|e| format!("the loaded world can't take the host's arrangement: {e}"));

@@ -31,7 +31,11 @@ use ponko_ecs::{Component, Entity, With};
 /// - A rig that isn't a resource (a field of your own, a second camera)
 ///   is yours to update, as before.
 ///
-/// It is saved with the world and kept by prefabs, like `Transform`.
+/// It is saved with the world and kept by prefabs, like `Transform`. The 3D
+/// rigs are saved as well, without what is in motion: after a load the player
+/// looks where they looked. Give a rig its `yaw` after the load to turn it
+/// yourself. In a game that is played together a loaded world leaves each
+/// player's rig alone.
 ///
 /// ```
 /// use ponko::prelude::*;
