@@ -886,12 +886,13 @@ mod tests {
             dangling: Vec::new(),
         };
         assert!(!inventory.to_string().contains("texture alpha"));
-        inventory.texture_alpha = Some(TextureAlphaMemory {
+        inventory.texture_alpha = Some(literal!(TextureAlphaMemory {
             summaries: 300,
             masks: 2,
             mask_bytes: 2 * 1024 * 1024,
             bytes: 2 * 1024 * 1024 + 300 * 40,
-        });
+            ..Default::default()
+        }));
         assert!(
             inventory
                 .to_string()

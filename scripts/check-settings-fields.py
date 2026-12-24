@@ -53,13 +53,16 @@ def struct_body(text, name):
 
 
 def fields(body):
-    """Public fields at the top level of a struct body."""
-    names, depth = [], 0
+    """Public fields at the top level of a struct body, but for those hidden
+    from the docs (what the engine alone reads)."""
+    names, depth, hidden = [], 0, False
     for line in body:
         if depth == 0:
             found = re.match(r'\s*pub\s+([a-z_][a-z0-9_]*)\s*:', line)
-            if found:
+            if found and not hidden:
                 names.append(found.group(1))
+            if line.strip():
+                hidden = line.strip().startswith('#') and (hidden or 'doc(hidden)' in line)
         depth += sum(line.count(c) for c in '{(<[') - sum(line.count(c) for c in '})>]')
     return names
 

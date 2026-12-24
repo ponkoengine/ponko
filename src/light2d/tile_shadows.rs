@@ -5,6 +5,7 @@ use glam::Vec2;
 use ponko_ecs::{Changed, Component, Entity, Or, Tick, With, World};
 
 use super::Occluder2D;
+use crate::ecs::Transform2D;
 use crate::tilemap::TileMap;
 
 /// On an entity with a [`TileMap`]: which of its tiles block 2D light. Lights
@@ -82,8 +83,18 @@ impl TileShadows {
 /// one that takes its place is looked at whole.
 struct Seen(Tick);
 
+/// Hands `add` the outline of every map that is shown and where it is, for
+/// [`LightFrame2D::collect`](super::LightFrame2D::collect).
+pub(crate) fn gather(world: &mut World, add: &mut dyn FnMut(Vec2, &Occluder2D)) {
+    follow(world);
+    world
+        .query::<(&Transform2D, &TileShadows)>()
+        .filter::<super::Shown>()
+        .for_each(|(t, tiles)| add(t.position, &tiles.around));
+}
+
 /// Outlines again the maps that changed.
-pub(super) fn follow(world: &mut World) {
+fn follow(world: &mut World) {
     if world.query::<Entity>().filter::<With<TileShadows>>().count() == 0 {
         return;
     }

@@ -306,11 +306,11 @@ fn builtin_animation_and_particles_run_between_frame_and_late_systems() {
     let rig = ctx.world.spawn((skeleton, animator));
     let emitter = ctx.world.spawn((
         Transform3D::default(),
-        ParticleEmitter3D::new(ParticleSettings3D {
+        ParticleEmitter3D::new(literal!(ParticleSettings3D {
             rate: 0.0,
             gravity: Vec3::ZERO,
             ..Default::default()
-        }),
+        })),
     ));
     let mut game = bare(Game::new("t", 1, 1))
         .system(move |ctx: &mut Ctx| {

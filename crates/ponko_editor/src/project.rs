@@ -36,6 +36,10 @@ pub enum AssetKind {
     Menu,
     /// The colours and styles of menus.
     Theme,
+    /// Which clip of a character plays when.
+    Graph,
+    /// A 2D character of bones, with its clips and its graph.
+    Skeleton,
     Image,
     Model,
     Sound,
@@ -47,7 +51,7 @@ pub enum AssetKind {
 }
 
 impl AssetKind {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 21] = [
         Self::Level,
         Self::Prefab,
         Self::Effect,
@@ -59,6 +63,8 @@ impl AssetKind {
         Self::Tilemap,
         Self::Menu,
         Self::Theme,
+        Self::Graph,
+        Self::Skeleton,
         Self::Image,
         Self::Model,
         Self::Sound,
@@ -82,6 +88,8 @@ impl AssetKind {
             Self::Tilemap => icons::GRID_NINE,
             Self::Menu => icons::LAYOUT,
             Self::Theme => icons::PAINT_BRUSH,
+            Self::Graph => icons::GRAPH,
+            Self::Skeleton => icons::PERSON,
             Self::Image => icons::IMAGE,
             Self::Model => icons::CUBE,
             Self::Sound => icons::MUSIC_NOTES,
@@ -106,6 +114,8 @@ impl AssetKind {
             Self::Tilemap => "Tilemap",
             Self::Menu => "Menu",
             Self::Theme => "Menu Theme",
+            Self::Graph => "Animation Graph",
+            Self::Skeleton => "Skeleton",
             Self::Image => "Image",
             Self::Model => "Model",
             Self::Sound => "Sound",
@@ -139,6 +149,8 @@ impl AssetKind {
             ACTIONS => Self::Controls,
             "ponko-ui" => Self::Menu,
             "ponko-ui-theme" => Self::Theme,
+            crate::graphs::FORMAT => Self::Graph,
+            "ponko-skeleton2d" => Self::Skeleton,
             _ => return None,
         })
     }

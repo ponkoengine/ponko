@@ -21,6 +21,7 @@ mod track;
 mod uses_of_clips;
 
 pub use self::image::squares;
+pub use self::model::clips;
 pub use self::said::is_aseprite;
 
 use eframe::egui::Ui;

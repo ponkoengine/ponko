@@ -69,10 +69,10 @@ fn run(path: BatchPath, as_cells: bool) -> Option<Measured> {
     rig.renderer.batching.path = path;
     let mesh = rig.mesh(
         &MeshData::cube(0.3),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.scene3d.lighting.shadows = true;
     rig.ctx.scene3d.lighting.shadow_distance = 80.0;
@@ -186,10 +186,10 @@ fn draw_run(path: BatchPath, cells: usize, columns: usize, separate: bool) -> Op
     rig.renderer.batching.separate_cells = separate;
     let mesh = rig.mesh(
         &MeshData::cube(0.3),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.scene3d.lighting.shadows = true;
     rig.ctx.scene3d.lighting.shadow_distance = 120.0;
@@ -345,10 +345,10 @@ fn burst_run(path: BatchPath, in_place: bool) -> Option<Burst> {
                 .map(|(size, min_distance, max_distance)| InstanceLevel {
                     mesh: rig.mesh(
                         &MeshData::cube(size),
-                        MaterialDesc {
+                        literal!(MaterialDesc {
                             color: Color::rgb(0.3 + 0.15 * b as f32, 0.6, 0.4),
                             ..Default::default()
-                        },
+                        }),
                     ),
                     min_distance,
                     max_distance,
@@ -479,10 +479,10 @@ fn shift_run(path: BatchPath, on_gpu: bool) -> Option<Shifted> {
         .map(|b| {
             let mesh = rig.mesh(
                 &MeshData::cube(0.3),
-                MaterialDesc {
+                literal!(MaterialDesc {
                     color: Color::rgb(0.3 + 0.15 * b as f32, 0.6, 0.4),
                     ..Default::default()
-                },
+                }),
             );
             let batch = rig.ctx.gfx.create_instance_batch(mesh, &[], Default::default());
             sync(&mut rig, batch.id);

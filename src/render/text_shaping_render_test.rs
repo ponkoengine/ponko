@@ -60,7 +60,8 @@ impl Rig {
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("sprite.wgsl"));
+        let shader =
+            device.create_shader_module(wgpu::include_wgsl!("../../crates/ponko_render/src/render/sprite.wgsl"));
         // The glyph atlas, texture 1 as in the window.
         let side = Text::ATLAS_SIZE;
         let atlas = device.create_texture(&wgpu::TextureDescriptor {

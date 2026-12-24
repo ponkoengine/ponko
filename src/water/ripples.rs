@@ -53,11 +53,11 @@ impl Step {
     /// The compute pass's values.
     pub fn material(&self) -> MaterialDesc {
         let [a, b, c] = self.contacts;
-        MaterialDesc {
+        literal!(MaterialDesc {
             custom: [self.region, a, b, c],
             texture_transform: crate::render::TextureTransform::IDENTITY.with_offset(self.shift.as_vec2()),
             ..Default::default()
-        }
+        })
     }
 }
 

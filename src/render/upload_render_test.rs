@@ -21,10 +21,10 @@ fn scene(n: i32) -> Option<(Rig, Vec<Entity>)> {
     let mut rig = Rig::new()?;
     let mesh = rig.mesh(
         &MeshData::cube(0.4),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     let mut cubes = Vec::new();
     for x in 0..n {
@@ -278,15 +278,15 @@ fn flight(ball: bool) -> Option<(Rig, Vec<Entity>, Mesh, Material)> {
     };
     let other = rig.mesh(
         &data,
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::rgb(0.2, 0.5, 1.0),
             ..Default::default()
-        },
+        }),
     );
-    let red = rig.ctx.gfx.create_material(MaterialDesc {
+    let red = rig.ctx.gfx.create_material(literal!(MaterialDesc {
         color: Color::RED,
         ..Default::default()
-    });
+    }));
     // Every cascade is drawn every frame, as in a renderer's first frame.
     rig.ctx.scene3d.lighting.shadow_refresh = 1;
     rig.ctx.scene3d.camera.far = 40.0;
@@ -413,11 +413,11 @@ fn panes(reversed: bool) -> Option<Rig> {
     let mut rig = Rig::new()?;
     let pane = rig.mesh(
         &MeshData::cube(0.5),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::rgba(1.0, 1.0, 1.0, 0.5),
             blend: Blend::Transparent,
             ..Default::default()
-        },
+        }),
     );
     for i in 0..9 {
         let at = vec3(-0.8 - i as f32 * 0.65, 0.5, 0.5);
@@ -501,13 +501,13 @@ fn overlapping_see_through_models_blend_the_same_while_others_leave_the_view() {
 #[test]
 fn still_particles_and_lines_are_not_uploaded_again() {
     let Some((mut rig, _)) = scene(4) else { return };
-    let settings = ParticleSettings3D {
+    let settings = literal!(ParticleSettings3D {
         rate: 0.0,
         burst: 200,
         max_particles: 400,
         lifetime: (100.0, 100.0),
         ..Default::default()
-    };
+    });
     let mut emitter = ParticleEmitter3D::new(settings);
     let at = Transform3D::at(vec3(0.0, 1.0, 0.0));
     emitter.update(1.0 / 60.0, &at);
@@ -678,13 +678,13 @@ fn a_streamed_world_under_load_draws_what_a_fresh_renderer_draws() {
             }
             row.push(w.rig.ctx.world.spawn((Transform3D::at(at), model)));
         }
-        let fire = ParticleEmitter3D::new(ParticleSettings3D {
+        let fire = ParticleEmitter3D::new(literal!(ParticleSettings3D {
             rate: 0.0,
             burst: 30,
             seed: z as u64,
             lifetime: (100.0, 100.0),
             ..Default::default()
-        });
+        }));
         let at = Transform3D::at(vec3(0.0, 0.5, -(z as f32) * 0.8));
         let mut fire = fire;
         fire.update(1.0 / 60.0, &at);
@@ -693,10 +693,10 @@ fn a_streamed_world_under_load_draws_what_a_fresh_renderer_draws() {
     }
     fn world() -> Option<World> {
         let mut rig = Rig::new()?;
-        let white = MaterialDesc {
+        let white = literal!(MaterialDesc {
             color: Color::WHITE,
             ..Default::default()
-        };
+        });
         let cube = rig.mesh(&MeshData::cube(0.3), white);
         // Another cube, not a ball: balls a few pixels wide drawn in another
         // order differ at a few edge samples (see
@@ -769,14 +769,14 @@ fn outgrown_particle_buffers_draw_what_buffers_made_that_size_draw() {
     // nothing still refers to the old one, nor to what it held.
     let fire = |rig: &mut Rig| {
         let at = Transform3D::at(vec3(0.0, 0.5, 0.0));
-        let mut e = ParticleEmitter3D::new(ParticleSettings3D {
+        let mut e = ParticleEmitter3D::new(literal!(ParticleSettings3D {
             rate: 0.0,
             burst: 20,
             max_particles: 4000,
             lifetime: (100.0, 100.0),
             shape: ParticleShape3D::Sphere { radius: 2.0 },
             ..Default::default()
-        });
+        }));
         e.update(1.0 / 60.0, &at);
         rig.ctx.world.spawn((at, e))
     };
@@ -853,10 +853,10 @@ fn buffers_stop_at_the_device_limit_and_report_what_does_not_fit() {
     };
     let mesh = rig.mesh(
         &MeshData::cube(0.4),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     for x in 0..4 {
         rig.ctx
@@ -886,13 +886,13 @@ fn buffers_stop_at_the_device_limit_and_report_what_does_not_fit() {
     assert_eq!(rig.draw(), few);
     // And particles past the limit: the ones that fit are drawn.
     let at = Transform3D::at(vec3(0.0, 1.0, 0.0));
-    let mut e = ParticleEmitter3D::new(ParticleSettings3D {
+    let mut e = ParticleEmitter3D::new(literal!(ParticleSettings3D {
         rate: 0.0,
         burst: 8000,
         max_particles: 8000,
         lifetime: (1e4, 1e4),
         ..Default::default()
-    });
+    }));
     e.update(1.0 / 60.0, &at);
     rig.ctx.world.spawn((at, e));
     for _ in 0..3 {

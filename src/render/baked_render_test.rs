@@ -791,18 +791,18 @@ fn baked_room_close_up() {
 /// The room's bake scene with the sun shining along `sun`, lit as
 /// [`set_up`] lights it (no GPU needed).
 fn room_scene_lit_from(sun: Vec3, texels_per_unit: f32) -> LightBakeScene {
-    let lighting = crate::render::Lighting {
+    let lighting = literal!(crate::render::Lighting {
         sun_direction: sun,
         sun_color: Color::WHITE,
         sun_intensity: 4.0,
         ambient_intensity: 0.3,
         ..Default::default()
-    };
-    let sky = crate::render::Sky {
+    });
+    let sky = literal!(crate::render::Sky {
         sky_color: Color::rgb(0.5, 0.5, 0.5),
         ground_color: Color::rgb(0.5, 0.5, 0.5),
         ..Default::default()
-    };
+    });
     let mut scene = LightBakeScene::new(&lighting, &sky);
     for (red, lo, hi) in room() {
         let data = box_mesh(lo, hi, texels_per_unit);
@@ -1265,10 +1265,10 @@ fn lightmap_compression_cost() {
     // The town of `town_cost`: 900 buildings on a ground.
     let mut cube = MeshData::cube(1.0);
     cube.generate_lightmap_uvs(16.0);
-    let lighting = crate::render::Lighting {
+    let lighting = literal!(crate::render::Lighting {
         sun_direction: vec3(-0.4, -1.0, -0.3),
         ..Default::default()
-    };
+    });
     let mut scene = LightBakeScene::new(&lighting, &crate::render::Sky::default());
     let transform =
         |lo: Vec3, hi: Vec3| Mat4::from_scale_rotation_translation(hi - lo, Quat::IDENTITY, (lo + hi) * 0.5);

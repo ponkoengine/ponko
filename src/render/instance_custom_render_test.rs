@@ -59,10 +59,10 @@ fn shaded_cube(rig: &mut BatchRig, name: &str, code: &str) -> Mesh {
         .expect("compiles");
     rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             shader: Some(shader),
             ..lamp_material()
-        },
+        }),
     )
 }
 
@@ -536,12 +536,12 @@ fn see_through_copies_sorted_far_to_near_keep_their_custom_colours() {
         .expect("compiles");
     let glass = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             shader: Some(shader),
             color: Color::rgba(1.0, 1.0, 1.0, 0.6),
             blend: crate::render::Blend::Transparent,
             ..lamp_material()
-        },
+        }),
     );
     // Three copies, the middle one far behind: sorting reorders them.
     let back = vec3(0.0, 0.0, -8.0);

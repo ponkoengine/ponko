@@ -229,11 +229,11 @@ fn draw_with(profile: &Profile, size: (u32, u32), setup: impl Fn(&mut Ctx)) -> O
     // As `Ctx` does from the renderer's answers.
     ctx.gfx.assets3d.decals_supported = report.available(GpuFeature::Decals);
     ctx.gfx.assets3d.gi_supported = report.available(GpuFeature::GlobalIllumination);
-    let matte = MaterialDesc {
+    let matte = literal!(MaterialDesc {
         color: Color::rgb(0.8, 0.5, 0.2),
         roughness: 0.3,
         ..Default::default()
-    };
+    });
     let material = ctx.gfx.create_material(matte);
     let mut renderer = Renderer3D::new(&device, &layout, output.format(), 0, &white, 4, true);
     renderer.create_material(&device, &GpuMaterialDesc::new(&matte), &textures);

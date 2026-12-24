@@ -6,6 +6,9 @@
 use std::fmt;
 use std::sync::Arc;
 
+#[doc(hidden)]
+pub mod file;
+
 /// A state of an animation graph (the 3D `AnimationGraph`, or the 2D
 /// [`SkeletonGraph`](crate::skeleton2d::SkeletonGraph)): its position in the
 /// graph's state list, from 0.

@@ -1466,6 +1466,7 @@ impl Assets {
     /// Ponko doesn't read, [`Decode`](ErrorKind::Decode) for a broken file.
     /// The error's path is `path`.
     pub fn load_level(&self, path: &str, options: &LevelOptions) -> Result<Level, Error> {
+        let _loading = crate::slow_frames::loading("load_level", path);
         Level::read(self, path, options).map(|(level, _)| level)
     }
 }
@@ -1659,6 +1660,7 @@ impl Ctx {
     ///
     /// As [`spawn_level`](Self::spawn_level).
     pub fn spawn_level_with(&mut self, path: &str, at: Vec2, options: LevelOptions) -> Result<Entity, Error> {
+        let _loading = crate::slow_frames::loading("spawn_level", path);
         let (level, files) = self.read_map(path, &options)?;
         let ldtk_offset = ldtk_offset(&level, &options);
         let at = at + ldtk_offset;

@@ -178,7 +178,9 @@ impl Rig {
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("area lights"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("area_lights_eval.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                include_str!("../../crates/ponko_render/src/render/area_lights_eval.wgsl").into(),
+            ),
         });
         let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
