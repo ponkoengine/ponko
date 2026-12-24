@@ -67,6 +67,7 @@ pub(super) fn frame(ctx: &mut Ctx) {
         seconds: 1.0 / 60.0,
         fixed_steps: 1,
         alpha: 0.0,
+        game: 1.0 / 60.0,
     });
     ctx.time.advance_tick();
     crate::water::update_water(ctx);

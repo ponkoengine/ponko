@@ -3,6 +3,7 @@
 use eframe::egui::{Key, Modifiers};
 
 use super::{Command, Menu};
+use crate::editor::Request;
 use crate::icons;
 use crate::playing::From;
 
@@ -61,6 +62,23 @@ inventory::submit! {
         .menu(Menu::Play, 22)
         .keys(Modifiers::NONE, Key::F10)
         .when(|editor| editor.runner.game().is_some_and(|g| g.paused))
+}
+
+inventory::submit! {
+    Command::new("play.running", "Look into the Game", icons::MAGNIFYING_GLASS, |editor| {
+        editor.running.shown = !editor.running.shown;
+        editor.request(Request::Panel("hierarchy"));
+    })
+    .menu(Menu::Play, 23)
+    .when(|editor| editor.running.is_live() || editor.running.shown)
+}
+
+inventory::submit! {
+    Command::new("play.pick", "Pick in the Game", icons::CROSSHAIR, |editor| {
+        editor.running.picking = !editor.running.picking;
+    })
+    .menu(Menu::Play, 24)
+    .when(|editor| editor.running.is_live())
 }
 
 inventory::submit! {

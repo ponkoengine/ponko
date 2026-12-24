@@ -359,12 +359,51 @@ mod backend {
         set: Option<(f64, Option<f64>)>,
         /// The ones the file carries, for when the game set none.
         file: Option<LoopPoints>,
+        /// What is said of it.
+        tune: Tune,
+    }
+    /// What `import.json` says of a sound.
+    #[derive(Clone, Copy, Default, PartialEq)]
+    struct Tune {
+        volume: Option<f32>,
+        vary: f32,
+        /// In seconds of the file, as `trim` is.
+        loops: Option<(f64, f64)>,
+        /// The part that is used.
+        trim: Option<(f64, f64)>,
+    }
+    impl Tune {
+        /// The volume and the speed of one playback, given where in the
+        /// range each is (0 to 1).
+        fn of_voice(&self, volume: f32, speed: f32) -> (f32, f32) {
+            (
+                self.volume.unwrap_or(1.0) * (1.0 - self.vary * volume),
+                1.0 + self.vary * (2.0 * speed - 1.0),
+            )
+        }
+        /// The part used of a file of `seconds` (0: not known); `None` for
+        /// all of it.
+        fn part(&self, seconds: f64) -> Option<(f64, f64)> {
+            let (start, end) = self.trim?;
+            let end = if seconds > 0.0 { end.min(seconds) } else { end };
+            (start < end).then_some((start, end))
+        }
     }
     impl Meta {
-        /// The loop points asked for: the game's, or else the file's.
+        /// The loop points asked for: the game's, or else those said of the
+        /// file, or else the file's.
         fn points(&self) -> (f64, Option<f64>) {
-            let file = || self.file.map(|points| points.seconds(self.rate));
-            self.set.or_else(file).unwrap_or_default()
+            if let Some(set) = self.set {
+                return set;
+            }
+            let of_file = match self.tune.loops {
+                Some((start, end)) => Some((start, Some(end))),
+                None => self.file.map(|points| points.seconds(self.rate)),
+            };
+            let (start, end) = of_file.unwrap_or_default();
+            // They count from the start of the file.
+            let cut = self.tune.part(0.0).map_or(0.0, |(start, _)| start);
+            ((start - cut).max(0.0), end.map(|end| end - cut))
         }
         /// The loop points to play with: the ones asked for, or the whole sound
         /// if they make no loop (the end at or before the start, or the
@@ -437,6 +476,8 @@ mod backend {
         bus: AudioBus,
         effects: AudioEffects,
         params: SoundParams,
+        /// What its file's settings make of its volume and speed.
+        tuned: (f32, f32),
         /// The last positional volume, pan and speed, and how much of the
         /// pan is the place's (the rest is its own).
         #[cfg(feature = "3d")]
@@ -457,6 +498,8 @@ mod backend {
         stopping: bool,
         /// Held where it is, silent (its entity is disabled).
         held: bool,
+        /// Held as well, by the game's pause.
+        waits: bool,
         /// Music: what the mixer was asked to do on the beat or over a
         /// time (come in, go out, move to its layer's new volume from the
         /// one given), kept until done so that a voice whose bus is
@@ -473,6 +516,7 @@ mod backend {
                 bus,
                 effects,
                 params,
+                tuned: (1.0, 1.0),
                 #[cfg(feature = "3d")]
                 spatial: None,
                 send_gain: 1.0,
@@ -484,6 +528,7 @@ mod backend {
                 position: 0.0,
                 stopping: false,
                 held: false,
+                waits: false,
                 start: None,
                 end: None,
                 level: None,
@@ -507,7 +552,7 @@ mod backend {
                 && let Some(real) = &mut self.real
             {
                 real.handle
-                    .set_volume(self.params.volume * self.gain.value, plan.rest());
+                    .set_volume(self.params.volume * self.tuned.0 * self.gain.value, plan.rest());
             }
         }
         /// Whether its playback came to its end.
@@ -518,20 +563,17 @@ mod backend {
         }
         /// The volume, pan and speed to play at now.
         fn heard(&self) -> (f32, f32, f32) {
+            let (gain, rate) = (self.gain.value * self.tuned.0, self.rate.value * self.tuned.1);
             #[cfg(feature = "3d")]
             if let Some([volume, pan, speed, blend]) = self.spatial {
                 let pan = super::spatial::mix(self.pan.value, pan, blend);
-                return (volume * self.gain.value, pan, speed * self.rate.value);
+                return (volume * gain, pan, speed * rate);
             }
             let volume = match &self.level {
                 Some((plan, from)) => plan.fraction_db(*from, self.params.volume),
                 None => self.params.volume,
             };
-            (
-                volume * self.gain.value,
-                self.pan.value,
-                finite(self.params.speed, 1.0) * self.rate.value,
-            )
+            (volume * gain, self.pan.value, finite(self.params.speed, 1.0) * rate)
         }
     }
     impl Handle {
@@ -657,6 +699,8 @@ mod backend {
         meta: Vec<Meta>,
         ids: crate::handle::SlotIds,
         playing: HashMap<u64, Voice>,
+        /// Where [`chance`](Self::chance) is.
+        chances: u64,
         /// The voices that ended since the frame last sent their events.
         pub(crate) ended: Vec<SoundEnded>,
         /// No window: no device opens, and voices run as if heard.
@@ -826,11 +870,63 @@ mod backend {
                     meta.seconds = seconds;
                     meta.rate = rate;
                     meta.file = file;
+                    let said = meta.tune;
+                    self.cut(id, said);
                     // A shorter file may end before the loop does.
-                    meta.check_loop(name);
+                    self.check_loop(id, name);
                 }
             }
             Ok(())
+        }
+        /// Has sound `id` be what is said of it from now on, also where it is
+        /// playing. Its length then, in seconds.
+        pub fn tune(&mut self, id: u32, said: &crate::import::SoundSettings) -> f32 {
+            let pair = |[start, end]: [f64; 2]| (start, end);
+            let tune = Tune {
+                volume: said.volume,
+                vary: said.vary.unwrap_or(0.0),
+                loops: said.loops.map(pair),
+                trim: said.trim.map(pair),
+            };
+            if tune == Tune::default() && self.meta(id).tune == tune {
+                return self.meta(id).seconds as f32;
+            }
+            self.cut(id, tune);
+            for voice in self.playing.values_mut().filter(|v| v.sound == id) {
+                voice.tuned.0 = tune.volume.unwrap_or(1.0);
+            }
+            self.meta(id).seconds as f32
+        }
+        /// Notes what is said of sound `id`, and its length without the ends
+        /// that are cut off.
+        fn cut(&mut self, id: u32, tune: Tune) {
+            let mut whole = self.whole(id);
+            if let Some(Clip::Static(data)) = self.clip_mut(id) {
+                data.slice = None;
+                if let Some((start, end)) = tune.part(whole) {
+                    **data = data.slice(start..end);
+                }
+            }
+            if let Some((start, end)) = tune.part(whole) {
+                whole = end - start;
+            }
+            if let Some(meta) = self.ids.slot(id).and_then(|s| self.meta.get_mut(s)) {
+                meta.tune = tune;
+                meta.seconds = whole;
+            }
+        }
+        /// The length of sound `id`'s file, in seconds; 0 if it isn't known.
+        fn whole(&self, id: u32) -> f64 {
+            match self.clip(id) {
+                Some(Clip::Static(data)) => data.frames.len() as f64 / f64::from(data.sample_rate.max(1)),
+                #[cfg(not(target_arch = "wasm32"))]
+                Some(Clip::Stream(from)) => from.open().map_or(0.0, |data| stream_length(&data).0),
+                #[cfg(target_arch = "wasm32")]
+                Some(Clip::Stream(StreamFrom::Memory(bytes))) => {
+                    super::chunked::header(bytes).map_or(0.0, |header| header.seconds())
+                }
+                _ => self.meta(id).seconds,
+            }
         }
         /// Drops sound `id`'s data and stops its voices.
         pub fn free(&mut self, id: u32) {
@@ -927,6 +1023,7 @@ mod backend {
                 rate,
                 set: None,
                 file: None,
+                tune: Tune::default(),
             };
             match self.sounds.get_mut(slot) {
                 Some(s) => {
@@ -1015,6 +1112,10 @@ mod backend {
             // footstep heard seconds late would be out of place.
             if p.looping || !self.gate.is_locked() {
                 let mut voice = Voice::new(sound, p, bus, effects);
+                let tune = self.meta(sound).tune;
+                if tune != Tune::default() {
+                    voice.tuned = tune.of_voice(self.chance(), self.chance());
+                }
                 if from.is_finite() && from > 0.0 {
                     voice.position = from;
                 }
@@ -1024,6 +1125,15 @@ mod backend {
                 self.note_end(id, sound, true);
             }
             id
+        }
+        /// A number from 0 to 1. The game's own are left alone: a sound is
+        /// never part of what must come out the same.
+        fn chance(&mut self) -> f32 {
+            self.chances = self
+                .chances
+                .wrapping_mul(0x5851_f42d_4c95_7f2d)
+                .wrapping_add(0x1405_7b7e_f767_814f);
+            (self.chances >> 40) as f32 / (1u32 << 24) as f32
         }
         /// Makes voice `id` heard from where it is, now or when its plan
         /// says. Whether it is real afterwards.
@@ -1102,6 +1212,11 @@ mod backend {
                     let Ok(data) = stream.open() else {
                         return false;
                     };
+                    let whole = data.unsliced_duration().as_secs_f64();
+                    let data = match meta.tune.part(whole) {
+                        Some((start, end)) => data.slice(start..end),
+                        None => data,
+                    };
                     let mut data = data
                         .volume(volume_db)
                         .playback_rate(rate)
@@ -1144,6 +1259,7 @@ mod backend {
                             .start_time(when)
                             .start_position(from)
                             .loop_points(start, end)
+                            .part(meta.tune.part(0.0))
                             .fade_in(fade_in),
                     )
                     .ok()
@@ -1311,6 +1427,28 @@ mod backend {
             if held {
                 self.virtualize(id);
             }
+        }
+        /// The game is paused: the voices up to `newest` wait where they are,
+        /// but those of `kept` and those on the bus `music`. Or it goes on,
+        /// and they do.
+        pub(super) fn wait(&mut self, paused: bool, newest: u64, kept: &[Playing], music: Option<AudioBus>) {
+            let mut held = Vec::new();
+            for (&id, v) in &mut self.playing {
+                let goes_on = v.exempt
+                    || kept.contains(&Playing(id))
+                    || music.is_some_and(|music| self.buses.descends(v.bus, music));
+                let waits = paused && id <= newest && !goes_on;
+                if std::mem::replace(&mut v.waits, waits) != waits && waits {
+                    held.push(id);
+                }
+            }
+            for id in held {
+                self.virtualize(id);
+            }
+        }
+        /// The last voice that was started.
+        pub(super) fn newest(&self) -> u64 {
+            self.next
         }
         pub fn stop(&mut self, id: u64) {
             if let Some(v) = self.end(id, true)
@@ -1556,6 +1694,8 @@ mod backend {
         fade_out: Option<f32>,
         /// Held where it is (its entity is disabled).
         held: bool,
+        /// Held as well, by the game's pause.
+        waits: bool,
     }
     /// Nothing is decoded without the `audio` feature.
     /// A sound decoded on a worker: nothing without the `audio` feature.
@@ -1598,6 +1738,7 @@ mod backend {
                 bus,
                 fade_out: None,
                 held: false,
+                waits: false,
             };
             self.playing.insert(self.next, voice);
             self.next
@@ -1648,6 +1789,10 @@ mod backend {
             (0.0, None)
         }
         pub fn check_loop(&self, _id: u32, _name: &str) {}
+        /// The file isn't read, so its length stays unknown.
+        pub fn tune(&mut self, id: u32, _said: &crate::import::SoundSettings) -> f32 {
+            self.lengths.get(&id).copied().unwrap_or(0.0)
+        }
         /// Slots given out, live, freed or retired.
         #[cfg(test)]
         pub fn slots(&self) -> usize {
@@ -1735,6 +1880,21 @@ mod backend {
                 v.held = held;
             }
         }
+        /// The game is paused: the voices up to `newest` wait where they are,
+        /// but those of `kept` and those on the bus `music`. Or it goes on,
+        /// and they do.
+        pub(super) fn wait(&mut self, paused: bool, newest: u64, kept: &[Playing], music: Option<AudioBus>) {
+            for (&id, v) in &mut self.playing {
+                let goes_on = self.layers.contains(&id)
+                    || kept.contains(&Playing(id))
+                    || music.is_some_and(|music| self.buses.descends(v.bus, music));
+                v.waits = paused && id <= newest && !goes_on;
+            }
+        }
+        /// The last voice that was started.
+        pub(super) fn newest(&self) -> u64 {
+            self.next
+        }
         pub fn stop(&mut self, id: u64) {
             self.end(id, true);
         }
@@ -1759,7 +1919,7 @@ mod backend {
         pub fn update(&mut self, dt: f32) {
             let mut over = Vec::new();
             for (&id, v) in &mut self.playing {
-                if v.held || self.buses.paused(v.bus) {
+                if v.held || v.waits || self.buses.paused(v.bus) {
                     continue;
                 }
                 if let Some(left) = &mut v.fade_out {
@@ -1904,8 +2064,11 @@ pub struct Audio {
     pub(crate) names: crate::reflect::SoundNames,
     /// Where named assets come from, shared with the other loading services.
     pub(crate) asset_sources: crate::assets::SharedSources,
+    pub(crate) imports: crate::import::Imports,
     /// Hot reload: which files sounds came from.
     pub(crate) watcher: crate::hot_reload::SharedWatcher,
+    /// The game's pause, as the sounds follow it.
+    pub(crate) game_pause: pause::GamePause,
     /// No window: nothing is played.
     pub(crate) headless: bool,
     /// How many handles were given out for sounds that are dropped.
@@ -2088,13 +2251,18 @@ impl Audio {
             crate::assets::Lookup::Cached(_, sound) => return Ok(sound),
             crate::assets::Lookup::Found(found) => found,
         };
+        let said = self.settings(path)?;
+        if said.stream == Some(true) {
+            return self.open_stream(path, found, &said);
+        }
         let origin = found.origin.clone();
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
         let sniff = crate::assets::sniff::Sniff::of(&bytes);
-        let (id, seconds) = self
+        let (id, _) = self
             .backend
             .load(bytes)
             .map_err(|e| sound_error(path, &origin, &sniff, &e))?;
+        let seconds = self.backend.tune(id, &said);
         self.backend.check_loop(id, path);
         let sound = Sound { id, seconds };
         self.sounds_live.insert(id);
@@ -2140,11 +2308,13 @@ impl Audio {
         path: &str,
         origin: crate::assets::Origin,
         data: DecodedSound,
-    ) -> Option<Sound> {
+    ) -> Result<Option<Sound>, crate::error::Error> {
         if self.has_loaded(&origin) {
-            return None;
+            return Ok(None);
         }
-        let (id, seconds) = self.backend.load_decoded(data);
+        let said = self.settings(path)?;
+        let (id, _) = self.backend.load_decoded(data);
+        let seconds = self.backend.tune(id, &said);
         self.backend.check_loop(id, path);
         let sound = Sound { id, seconds };
         self.sounds_live.insert(id);
@@ -2156,7 +2326,27 @@ impl Audio {
         if let crate::assets::Origin::File(file) = origin {
             self.watcher.watch(path, file, crate::hot_reload::Asset::Sound(id));
         }
-        Some(sound)
+        Ok(Some(sound))
+    }
+
+    /// What is said of the sound `path`.
+    pub(crate) fn settings(&self, path: &str) -> Result<crate::import::SoundSettings, crate::error::Error> {
+        self.imports.sound(&self.asset_sources, &self.watcher, path)
+    }
+
+    /// Hot reload of the file of sound `id`, or of what is said of it.
+    pub(crate) fn reload_sound(&mut self, id: u32, file: &std::path::Path, name: &str) -> Result<(), String> {
+        self.tune(id, name).map_err(String::from)?;
+        let bytes = crate::assets::read(file).map_err(|e| e.to_string())?;
+        self.backend.replace(id, bytes, name)
+    }
+
+    /// Has sound `id` be what is said of its file `name`.
+    pub(crate) fn tune(&mut self, id: u32, name: &str) -> Result<(), crate::error::Error> {
+        let said = self.settings(name)?;
+        self.backend.tune(id, &said);
+        self.backend.check_loop(id, name);
+        Ok(())
     }
 
     /// Makes a sound from mono samples in -1..1 at `sample_rate` Hz, for
@@ -2312,8 +2502,9 @@ impl Audio {
             use crate::asset_cache::AssetKind::{Sound, Stream};
             self.loaded.release(&[Sound, Stream], |s| s.id == id);
         }
-        self.watcher
-            .forget(|a| matches!(a, crate::hot_reload::Asset::Sound(s) if *s == id));
+        self.watcher.forget(
+            |a| matches!(a, crate::hot_reload::Asset::Sound(s) | crate::hot_reload::Asset::Stream(s) if *s == id),
+        );
         self.backend.free(id);
     }
 

@@ -217,6 +217,9 @@ struct Push {
 /// ripples. Added by [`WaterPlugin`](super::WaterPlugin) before the
 /// physics step; deterministic on the fixed step.
 pub fn float_bodies(ctx: &mut Ctx) {
+    if ctx.physics3d.is_paused() {
+        return; // held bodies start no rings
+    }
     let t = ctx.time.sim_time() as f32;
     let dt = ctx.time.dt();
     let gravity = -ctx.physics3d.gravity().y;

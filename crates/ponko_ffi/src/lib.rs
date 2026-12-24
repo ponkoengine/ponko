@@ -113,6 +113,7 @@ mod skin;
 mod sounds_ended;
 mod sounds_started;
 mod sprite_material;
+mod sprite_slice;
 mod steam;
 mod steam_lobby;
 mod steam_services;
@@ -141,6 +142,7 @@ pub use ui_files::*;
 mod ui_focus_hud;
 mod ui_navigation;
 mod ui_panel3d;
+mod ui_pins;
 mod ui_retained;
 mod ui_widgets;
 pub use ui_widgets::*;
@@ -326,6 +328,7 @@ pub use skin::*;
 pub use sounds_ended::*;
 pub use sounds_started::*;
 pub use sprite_material::*;
+pub use sprite_slice::*;
 pub use steam::*;
 pub use steam_lobby::*;
 pub use steam_services::*;
@@ -349,6 +352,7 @@ pub use ui_focus_hud::*;
 pub use ui_immediate::*;
 pub use ui_navigation::*;
 pub use ui_panel3d::*;
+pub use ui_pins::*;
 pub use ui_retained::*;
 pub use vehicle3d::*;
 pub use viewports::*;
@@ -814,6 +818,10 @@ pub(crate) fn component(world: &World, id: u32) -> Result<(ComponentId, Kind), F
         Some(t) if t == TypeId::of::<ponko::attach::Attached3D>() => Kind::Plain,
         // repr(C), layout checked against PonkoAnimation; `looping` must be 0 or 1.
         Some(t) if t == TypeId::of::<ponko::sheet::Animation>() => Kind::Plain,
+        // repr(C), layouts checked against PonkoSpriteSlice (`tiled` must be 0
+        // or 1) and PonkoParallax.
+        Some(t) if t == TypeId::of::<ponko::d2::SpriteSlice>() => Kind::Plain,
+        Some(t) if t == TypeId::of::<ponko::tilemap::Parallax>() => Kind::Plain,
         Some(t) if t == TypeId::of::<Sprite>() => Kind::Mirror(&SPRITE),
         // repr(C), layout checked against PonkoTransform3D / PonkoModel;
         // any bits are a valid value (unknown meshes draw nothing).

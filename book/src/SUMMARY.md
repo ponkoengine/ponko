@@ -84,6 +84,7 @@
 - [Loading screens: asset groups with progress](loading.md)
 - [Streaming: memory budgets and loading without waiting](streaming.md)
 - [Data files: tune without restarting](data-files.md)
+- [Import settings: what an asset is meant to be](import.md)
 - [Asset sources: assets that don't live in `assets/`](asset-sources.md)
   - [Mods: what players can add and change](mods.md)
 - [Scenes and prefabs](scenes.md)

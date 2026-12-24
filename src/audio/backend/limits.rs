@@ -236,7 +236,7 @@ impl Audio {
                 ended.push((id, true));
                 continue;
             }
-            let paused = v.held || self.buses.paused(v.bus);
+            let paused = v.held || v.waits || self.buses.paused(v.bus);
             // What waits for the browser stays where it is, but its fades
             // go on. A video's soundtrack follows the picture.
             if locked && v.params.looping {
@@ -304,7 +304,7 @@ impl Audio {
                 exempt_virtual |= v.real.is_none();
                 continue;
             }
-            if v.stopping || v.held {
+            if v.stopping || v.held || v.waits {
                 continue;
             }
             if let Some(c) = self.candidate(id) {

@@ -13,6 +13,7 @@ use super::level::{
 use crate::camera::Rect;
 use crate::color::Color;
 use crate::error::{Error, ErrorKind};
+use crate::sprite_slice::SpriteSlice;
 
 fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
     v.get(key).and_then(Value::as_array).map_or(&[], Vec::as_slice)
@@ -38,8 +39,9 @@ fn rect(min: Vec2, size: Vec2) -> Rect {
 }
 
 /// How LDtk draws `region` of a tileset on an entity of `size` in the entity's
-/// tile render mode.
-fn tile_picture(mut region: Rect, size: Vec2, pivot: Vec2, mode: &str) -> ObjectPicture {
+/// tile render mode. `border` is what a "NineSlice" keeps of the region's
+/// top, right, bottom and left.
+fn tile_picture(mut region: Rect, size: Vec2, pivot: Vec2, mode: &str, border: [f32; 4]) -> ObjectPicture {
     let part = region.max - region.min;
     let ratio = size / part;
     let (shown, drawn) = match mode {
@@ -47,12 +49,17 @@ fn tile_picture(mut region: Rect, size: Vec2, pivot: Vec2, mode: &str) -> Object
         "Cover" => (size / ratio.max_element(), size),
         "FullSizeCropped" => (part.min(size), part.min(size)),
         "FullSizeUncropped" => (part, part),
-        // Also for "Repeat" and "NineSlice": one sprite can't draw them.
         _ => (part, size),
+    };
+    let [top, right, bottom, left] = border;
+    let slice = match mode {
+        "Repeat" => Some(SpriteSlice::new(size).repeat()),
+        "NineSlice" => Some(SpriteSlice::new(size).borders(left, top, right, bottom).repeat()),
+        _ => None,
     };
     region = rect(region.min + (part - shown) * pivot, shown);
     let place = rect((size - drawn) * pivot - size * 0.5, drawn);
-    ObjectPicture { region, place }
+    ObjectPicture { region, place, slice }
 }
 
 /// The project's tilesets that have an image, and their uids.
@@ -408,13 +415,16 @@ fn entity(
         if part.x > 0.0 && part.y > 0.0 {
             let region = rect(pixels("x", "y"), part);
             let mode = def.map_or("Stretch", |d| text(d, "tileRenderMode"));
-            let shown = tile_picture(region, size, pivot, mode);
+            let borders = def.map_or(&[][..], |d| list(d, "nineSliceBorders"));
+            let border = std::array::from_fn(|i| borders.get(i).and_then(Value::as_f64).unwrap_or(0.0) as f32);
+            let shown = tile_picture(region, size, pivot, mode, border);
             // The tile over the whole entity is what it shows anyway.
             let whole = rect(size * -0.5, size);
             if shown
                 != (ObjectPicture {
                     region: first,
                     place: whole,
+                    slice: None,
                 })
             {
                 picture = Some(shown);

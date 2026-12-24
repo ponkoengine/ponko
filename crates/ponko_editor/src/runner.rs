@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui;
@@ -23,6 +23,7 @@ use crate::cargo::{self, About, Built, Handle, Missing, Outcome, Program, Said, 
 use crate::manifest;
 use crate::problems::{Panics, Problem};
 use crate::remote::{PATIENCE, Remote, Silence};
+use crate::running::Sight;
 
 /// How a game is started.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -79,6 +80,12 @@ pub enum Event {
     Components(Value),
     GameStarted,
     GameLine(usize, String),
+    /// What `live.look` answered to a player's [`Sight`].
+    Looked(usize, Value),
+    /// The game's systems with their times in ms.
+    Times(usize, Value),
+    /// A change of the running game that it refused, and why.
+    Refused(String),
     /// A game is over; why, unless it went well.
     Ended(Option<Crash>),
     /// Something the editor needed couldn't be done.
@@ -103,6 +110,9 @@ enum Report {
     Components(Value),
     Line(u64, String),
     Info(u64, Game),
+    Looked(u64, Value),
+    Times(u64, Value),
+    Refused(u64, String),
     Ended(u64, Option<Crash>),
     CodeChanged,
 }
@@ -122,6 +132,7 @@ struct Running {
     id: u64,
     game: Game,
     orders: Sender<Order>,
+    sight: Arc<Mutex<Option<Sight>>>,
     handle: Handle,
     /// It was asked to end.
     leaving: bool,
@@ -374,6 +385,27 @@ impl Runner {
         }
     }
 
+    /// Has the game of `player` say what `sight` is for, over and over, and
+    /// that of nobody else.
+    pub fn watch_game(&self, player: usize, sight: &Sight) {
+        for running in &self.games {
+            let wanted = (running.game.player == player).then_some(sight);
+            let mut now = running.sight.lock().unwrap_or_else(PoisonError::into_inner);
+            if now.as_ref() != wanted {
+                *now = wanted.cloned();
+            }
+        }
+    }
+
+    /// Asks something of the game of `player`; what it refuses comes back as
+    /// an [`Event`].
+    pub fn call(&self, player: usize, method: &'static str, params: Value) {
+        if let Some(running) = self.games.iter().find(|r| r.game.player == player) {
+            // The game may have ended this moment.
+            let _ = running.orders.send(Order::Call(method, params));
+        }
+    }
+
     // How --------------------------------------------------------------
 
     fn current(&self) -> Option<&Built> {
@@ -501,7 +533,9 @@ impl Runner {
             command.envs(self.extra_env.iter().map(|(k, v)| (k, v)));
             let (id, handle) = (id(), Handle::default());
             let (orders, inbox) = channel();
+            let sight = Arc::default();
             let worker = Worker {
+                sight: Arc::clone(&sight),
                 id,
                 player,
                 root: root.clone(),
@@ -518,6 +552,7 @@ impl Runner {
                     ..Game::default()
                 },
                 orders,
+                sight,
                 handle,
                 leaving: false,
             });
@@ -641,6 +676,17 @@ impl Runner {
                     running.game = game;
                 }
             }
+            Report::Looked(id, answer) => {
+                self.events
+                    .extend(self.player_of(id).map(|player| Event::Looked(player, answer)));
+            }
+            Report::Times(id, times) => {
+                self.events
+                    .extend(self.player_of(id).map(|player| Event::Times(player, times)));
+            }
+            Report::Refused(id, why) => {
+                self.events.extend(self.player_of(id).map(|_| Event::Refused(why)));
+            }
             Report::Ended(id, crash) => {
                 let Some(i) = self.games.iter().position(|r| r.id == id) else {
                     return;
@@ -661,6 +707,11 @@ impl Runner {
                 self.ask();
             }
         }
+    }
+
+    fn player_of(&self, id: u64) -> Option<usize> {
+        let running = self.games.iter().find(|r| r.id == id && !r.leaving);
+        running.map(|r| r.game.player)
     }
 
     fn done(&mut self, outcome: Result<Outcome, String>, took: Duration) {
@@ -805,6 +856,7 @@ struct Worker {
     send: Sender<Report>,
     ctx: egui::Context,
     handle: Handle,
+    sight: Arc<Mutex<Option<Sight>>>,
 }
 
 impl Worker {
@@ -884,6 +936,7 @@ impl Worker {
         };
         let started = Instant::now();
         let mut leave: Option<Instant> = None;
+        let mut asked = Asked::default();
         loop {
             if let Some(status) = self.handle.ended() {
                 return status;
@@ -896,22 +949,33 @@ impl Worker {
                 remote = Remote::find(&self.run);
             }
             let ready = remote.is_some() && leave.is_none();
-            match inbox.recv_timeout(Duration::from_millis(if ready { 250 } else { 20 })) {
+            let sight = self.sight.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            let pause = match (&sight, ready) {
+                (_, false) => 20,
+                (Some(_), true) => 100,
+                (None, true) => 250,
+            };
+            match inbox.recv_timeout(Duration::from_millis(pause)) {
                 Ok(Order::Call(method, params)) => {
-                    if let Some(remote) = &mut remote {
-                        // A game that is ending answers no more.
-                        let _ = remote.call(method, &params);
+                    // All that has come, so that a drag doesn't lag behind.
+                    self.order(&mut remote, method, &params);
+                    let mut quit = false;
+                    for order in inbox.try_iter() {
+                        match order {
+                            Order::Call(method, params) => self.order(&mut remote, method, &params),
+                            Order::Quit => quit = true,
+                        }
+                    }
+                    asked = Asked::default();
+                    if quit {
+                        leave = Some(Instant::now());
+                        self.ask_to_quit(&mut remote);
+                        continue;
                     }
                 }
                 Ok(Order::Quit) | Err(RecvTimeoutError::Disconnected) if leave.is_none() => {
                     leave = Some(Instant::now());
-                    match &mut remote {
-                        Some(remote) => {
-                            let _ = remote.call("game.quit", &json!({}));
-                        }
-                        // It can't be asked yet.
-                        None => self.handle.stop(),
-                    }
+                    self.ask_to_quit(&mut remote);
                     continue;
                 }
                 // Nothing waits then, and this loop mustn't spin.
@@ -919,6 +983,20 @@ impl Worker {
                 Ok(Order::Quit) | Err(RecvTimeoutError::Timeout) => {}
             }
             if leave.is_some() {
+                continue;
+            }
+            if let (Some(sight), Some(remote)) = (&sight, &mut remote) {
+                if let Ok(answer) = remote.call("live.look", &sight.look) {
+                    self.tell(Report::Looked(self.id, answer));
+                }
+                if sight.times
+                    && asked.is_due(1, 1000)
+                    && let Ok(times) = remote.call("systems.timings", &json!({}))
+                {
+                    self.tell(Report::Times(self.id, times));
+                }
+            }
+            if !asked.is_due(0, 240) {
                 continue;
             }
             match remote.as_mut().map(|remote| remote.call("info", &json!({}))) {
@@ -944,9 +1022,46 @@ impl Worker {
                     last.silent = Some(started);
                     self.tell(Report::Info(self.id, last.clone()));
                 }
-                Some(Err(Silence::Refused)) | None => {}
+                Some(Err(Silence::Refused(_))) | None => {}
             }
         }
+    }
+
+    fn order(&self, remote: &mut Option<Remote>, method: &str, params: &Value) {
+        // A game that is ending answers no more.
+        if let Some(remote) = remote
+            && let Err(Silence::Refused(why)) = remote.call(method, params)
+            // What is gone from the game is seen there.
+            && !why.contains("does not exist")
+        {
+            self.tell(Report::Refused(self.id, why));
+        }
+    }
+
+    fn ask_to_quit(&self, remote: &mut Option<Remote>) {
+        match remote {
+            Some(remote) => {
+                let _ = remote.call("game.quit", &json!({}));
+            }
+            // It can't be asked yet.
+            None => self.handle.stop(),
+        }
+    }
+}
+
+/// When questions that come back were asked last.
+#[derive(Default)]
+struct Asked([Option<Instant>; 2]);
+
+impl Asked {
+    /// Whether question `i` is to be asked again after `ms`; from now on it
+    /// counts as asked.
+    fn is_due(&mut self, i: usize, ms: u64) -> bool {
+        let due = self.0[i].is_none_or(|at| at.elapsed() >= Duration::from_millis(ms));
+        if due {
+            self.0[i] = Some(Instant::now());
+        }
+        due
     }
 }
 

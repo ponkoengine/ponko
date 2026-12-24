@@ -52,6 +52,8 @@ impl Game {
             // The host runs whole ticks: the picture is of the last one, not
             // of a moment before it.
             alpha: 1.0,
+            // Also without a tick: an editor shows a level's particles.
+            game: f64::from(dt) * ctx.effective_sim_speed(),
         });
         ctx.frame_prepare_services(start);
         #[cfg(feature = "3d")]

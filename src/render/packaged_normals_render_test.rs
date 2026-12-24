@@ -172,6 +172,7 @@ fn draw(ctx: &mut Ctx, reader: Reader, path: Option<&str>) -> Option<Image> {
         seconds: 1.0 / 60.0,
         fixed_steps: 1,
         alpha: 0.0,
+        game: 1.0 / 60.0,
     });
     if tiles {
         crate::systems::draw_tilemaps(ctx);

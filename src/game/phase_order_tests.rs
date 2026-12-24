@@ -48,6 +48,7 @@ fn frame(game: &mut Game, ctx: &mut Ctx, ticks: u32) {
         seconds: 1.0 / 60.0,
         fixed_steps: ticks,
         alpha: 0.0,
+        game: 1.0 / 60.0,
     });
     game.run_systems(ctx, ticks);
     ctx.input.end_frame();

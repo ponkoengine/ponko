@@ -516,6 +516,8 @@ pub(crate) struct StreamedTexture {
     /// Its handle: the full size, whatever resolution is on the GPU. `None`
     /// until the stand-in is uploaded.
     pub texture: Option<Texture>,
+    /// The size of its image, which can be kept smaller (`import.json`).
+    full: (u32, u32),
     origin: Option<Origin>,
     /// The resolutions still to upload (all of them while streaming up).
     levels: Pyramid,
@@ -1135,6 +1137,11 @@ impl crate::gfx::Graphics {
             let decoded = self.take_stream_decode(&mut job);
             let t = self.streaming.textures.get_mut(name).expect("still there");
             t.job = job;
+            let decoded = decoded.map(|decoded| {
+                let settings = self.image_settings(name)?;
+                decoded.map(|(origin, levels)| (origin, levels, settings.limit()))
+            });
+            let t = self.streaming.textures.get_mut(name).expect("still there");
             match decoded {
                 None => return Step::NotReady,
                 Some(Err(e)) => {
@@ -1143,8 +1150,13 @@ impl crate::gfx::Graphics {
                     self.streaming.fail(ResidencyKind::Texture, name, e);
                     return Step::Dropped;
                 }
-                Some(Ok((origin, levels))) => {
+                Some(Ok((origin, mut levels, limit))) => {
                     t.origin = Some(origin);
+                    t.full = levels.first().map_or((0, 0), |l| (l.width, l.height));
+                    // The largest ones are left out that are over its limit.
+                    let within = |l: &Level| limit.is_none_or(|limit| l.width.max(l.height) <= limit);
+                    let first = levels.iter().position(within).unwrap_or(levels.len().saturating_sub(1));
+                    levels.drain(..first);
                     t.levels = levels;
                     // Coming back (evicted, or held by the budget): carry on
                     // from the resolution on the GPU.
@@ -1235,7 +1247,7 @@ impl crate::gfx::Graphics {
             t.stand_in = Some(small.duplicate());
         }
         // The size the game sees: the file's (or the largest the GPU holds).
-        let full = (levels[0].width, levels[0].height);
+        let full = t.full;
         let level = &levels[index];
         let (w, h) = (level.width, level.height);
         let bytes = level.bytes();
@@ -1293,6 +1305,10 @@ impl crate::gfx::Graphics {
         };
         self.streaming.texture_names.insert(texture.id, name.to_string());
         self.texture_names.add(texture.id, name, texture);
+        // One that can't be read failed the image before it got here.
+        if let Ok(settings) = self.image_settings(name) {
+            self.dress_texture(texture, &settings);
+        }
         self.asset_ledger
             .own(crate::inventory::AssetClass::Texture, texture.id, name);
         if let Some(file) = file {
@@ -1395,6 +1411,7 @@ impl crate::gfx::Graphics {
             .entry(name.to_string())
             .or_insert_with(|| StreamedTexture {
                 texture: None,
+                full: (0, 0),
                 origin: None,
                 levels: Vec::new(),
                 at: 0,

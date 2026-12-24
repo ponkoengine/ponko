@@ -44,6 +44,7 @@ use crate::ecs::{Sprite, Transform2D};
 use crate::hierarchy::{Disabled, Hidden};
 use crate::input::since::{Reader, Since};
 use crate::input::{Gesture, MouseButton};
+use crate::sprite_slice::{SpriteSlice, sprite_box};
 use crate::window::CursorIcon;
 
 /// How far the pointer moves before a press is a drag, in window pixels:
@@ -624,12 +625,17 @@ impl Ctx {
         let flat = *crate::d2::View::camera_at(&self.camera, &self.views2d, middle);
         let resized = &self.gfx.resized;
         self.world
-            .query::<(Entity, &Transform2D, Option<&Sprite>, Option<&RenderLayers>)>()
+            .query::<(
+                Entity,
+                &Transform2D,
+                Option<&Sprite>,
+                Option<&SpriteSlice>,
+                Option<&RenderLayers>,
+            )>()
             .filter::<(F, Without<Hidden>)>()
-            .for_each(|(e, t, s, layers)| {
+            .for_each(|(e, t, s, slice, layers)| {
                 let off = s.map_or(Vec2::ZERO, |s| {
-                    let size = resized.drawn_size(s.texture, s.region) * t.scale;
-                    Vec2::from_angle(t.rotation).rotate(size * (Vec2::splat(0.5) - s.pivot))
+                    Vec2::from_angle(t.rotation).rotate(sprite_box(resized, s, slice).center() * t.scale)
                 });
                 let at = flat.world_to_screen(t.position + off);
                 if rect.contains(at) && flat.layers.intersects(layers.copied().unwrap_or_default()) {
@@ -677,6 +683,7 @@ impl Ctx {
                 &Transform2D,
                 Option<&Clickable>,
                 Option<&Sprite>,
+                Option<&SpriteSlice>,
                 Option<&RenderLayers>,
                 Option<&BlendMode>,
                 Option<&SpriteMaterial>,
@@ -685,7 +692,7 @@ impl Ctx {
                 Without<Hidden>,
                 ponko_ecs::Or<(ponko_ecs::With<Clickable>, ponko_ecs::With<Sprite>)>,
             )>()
-            .for_each(|(e, t, click, sprite, layers, blend, material)| {
+            .for_each(|(e, t, click, sprite, slice, layers, blend, material)| {
                 if (click.is_none() && !all) || Some(e) == skip {
                     return;
                 }
@@ -693,7 +700,10 @@ impl Ctx {
                 let own = click.size.truncate();
                 let (size, pivot) = match sprite {
                     _ if own != Vec2::ZERO => (own, Vec2::splat(0.5)),
-                    Some(s) => (gfx.resized.drawn_size(s.texture, s.region), s.pivot),
+                    Some(s) => {
+                        let covers = sprite_box(&gfx.resized, s, slice);
+                        (covers.size(), gfx.resized.pivot(s.texture, s.pivot))
+                    }
                     None => return,
                 };
                 let class = if layers.is_some() {
@@ -710,7 +720,9 @@ impl Ctx {
                 let Some(part) = inside(t, size, pivot, point) else {
                     return;
                 };
+                // The parts of a slice aren't where they are in the image.
                 if click.pixels
+                    && slice.is_none()
                     && let Some(s) = sprite
                     && !seen(gfx, masks, s, part)
                 {
@@ -750,7 +762,7 @@ impl Ctx {
                     return;
                 };
                 let near = best.map_or(camera.far, |(t, _)| t);
-                if let Some(d) = ray_box(t, (from, dir), lo, hi)
+                if let Some(d) = ray_box(t, (from, dir), lo, hi).map(|(d, _)| d.max(0.0))
                     && d < near
                 {
                     best = Some((d, e));
@@ -1076,9 +1088,10 @@ fn seen(
     mask.seen((region.min + region.size() * part) * scale)
 }
 
-/// How far along the ray it meets the box from `lo` to `hi` of `t`.
+/// How far along the ray it goes into the box from `lo` to `hi` of `t` (below
+/// 0 from inside), and how far out of it.
 #[cfg(feature = "3d")]
-fn ray_box(t: &crate::d3::Transform, (from, dir): (Vec3, Vec3), lo: Vec3, hi: Vec3) -> Option<f32> {
+pub(crate) fn ray_box(t: &crate::d3::Transform, (from, dir): (Vec3, Vec3), lo: Vec3, hi: Vec3) -> Option<(f32, f32)> {
     // Flat things still have two sides.
     let scale = t.scale.map(|s| if s.abs() < 1e-6 { 1e-6 } else { s });
     let turn = t.rotation.inverse();
@@ -1088,5 +1101,5 @@ fn ray_box(t: &crate::d3::Transform, (from, dir): (Vec3, Vec3), lo: Vec3, hi: Ve
     let near = a.min(b).map(|v| if v.is_nan() { f32::NEG_INFINITY } else { v });
     let far = a.max(b).map(|v| if v.is_nan() { f32::INFINITY } else { v });
     let (near, far) = (near.max_element(), far.min_element());
-    (near <= far && far >= 0.0).then_some(near.max(0.0))
+    (near <= far && far >= 0.0).then_some((near, far))
 }

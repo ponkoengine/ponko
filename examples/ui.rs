@@ -14,6 +14,7 @@ use ponko::prelude::*;
 struct Scene {
     crab: Texture,
     plop: Sound,
+    orbiter: Entity,
     follow: bool,
     dropped: usize,
 }
@@ -35,12 +36,10 @@ fn scene(ctx: &mut Ctx) {
         .draw_circle(center, 180.0, Color::hex(0x3a86ff).with_alpha(0.15));
     let orbit = center + Vec2::from_angle(t * 0.6) * 180.0;
     ctx.gfx.draw_line(center, orbit, 3.0, Color::hex(0xffbe0b));
-    let crab = ctx.world.resource::<Scene>().crab;
-    ctx.gfx.draw_ex(crab, orbit, DrawParams::default().with_rotation(t));
-
-    // A label that sticks to the crab: world position -> window pixels.
-    let above = ctx.camera.world_to_screen(orbit) + vec2(-28.0, -40.0);
-    ctx.gfx.draw_text("orbiter", above, 16.0, Color::hex(0xffbe0b));
+    let &Scene { crab, orbiter, .. } = ctx.world.resource::<Scene>();
+    if let Some(at) = ctx.world.get_mut::<d2::Transform>(orbiter) {
+        (at.position, at.rotation) = (orbit, t); // its label comes along
+    }
 
     if ctx.world.resource::<Scene>().follow {
         ctx.camera.look_at(orbit);
@@ -103,9 +102,16 @@ fn main() {
         .setup(|ctx| {
             let crab = ctx.gfx.load_texture("crab.png");
             let plop = plop(ctx);
+            let orbiter = ctx.world.spawn((d2::Transform::default(), Sprite::new(crab)));
+            let ui = &mut ctx.ui;
+            ui.label(ui.world_layer(), "orbiter")
+                .size(16.0)
+                .color(Color::hex(0xffbe0b))
+                .pin_to(orbiter, vec2(0.0, -20.0));
             ctx.world.insert_resource(Scene {
                 crab,
                 plop,
+                orbiter,
                 follow: false,
                 dropped: 0,
             });

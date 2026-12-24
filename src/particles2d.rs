@@ -15,6 +15,7 @@ use crate::ecs::Transform2D;
 use crate::random::Rng;
 use crate::sprite_material::{BlendMode, SpriteMaterial};
 use crate::texture::Texture;
+use crate::time::{Passed, RealTime};
 
 // ---------------------------------------------------------------- curves
 
@@ -949,10 +950,10 @@ fn spawn_shape2d(shape: ParticleShape2D, rng: &mut Rng) -> (Vec2, Vec2) {
 
 impl crate::ctx::Ctx {
     /// Advances every 2D emitter by `dt` (on all cores when there are many).
-    pub(crate) fn update_particles2d(&mut self, dt: f32) {
+    pub(crate) fn update_particles2d(&mut self, passed: Passed) {
         self.world
-            .query::<(&mut ParticleEmitter2D, &Transform2D)>()
-            .par_for_each(|(emitter, transform)| emitter.update(dt, transform));
+            .query::<(&mut ParticleEmitter2D, &Transform2D, Option<&RealTime>)>()
+            .par_for_each(|(emitter, transform, real)| emitter.update(passed.of(real), transform));
     }
 
     /// Adds every 2D emitter's particles to this frame's sprites.
@@ -985,7 +986,7 @@ impl crate::ctx::Ctx {
     #[doc(hidden)]
     #[cfg(feature = "bench-internals")]
     pub fn bench_particle2d_frame(&mut self, dt: f32) -> (usize, usize) {
-        self.update_particles2d(dt);
+        self.update_particles2d(Passed::all(dt));
         self.draw_particles2d();
         let (sprites, batches) = self.gfx.draw_list.finish();
         let counts = (sprites.len(), batches.len());

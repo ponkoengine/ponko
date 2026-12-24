@@ -567,7 +567,12 @@ impl Ctx {
             if n.texture_state_tint || ui.styles.look(n.look).tint {
                 tint = Color::rgba(tint.r * fill.r, tint.g * fill.g, tint.b * fill.b, tint.a * fill.a);
             }
-            self.retained_image(texture, rect, n.paint.slice * scale, n.paint.slice, tint, z + 0.2);
+            // The corners it is given, else what its image says of them.
+            let slice = match n.paint.slice {
+                0.0 => self.gfx.resized.look(texture).corners,
+                slice => slice,
+            };
+            self.retained_image(texture, rect, slice, (scale, n.paint.tiled), tint, z + 0.2);
         }
         // Turned, it reaches past its own box.
         if n.turn == 0.0 {
@@ -1018,7 +1023,7 @@ impl Ctx {
                         max: self.gfx.snap_to_pixels(at + size),
                     },
                     0.0,
-                    0.0,
+                    (scale, false),
                     Color::WHITE,
                     z,
                 );
@@ -1058,42 +1063,36 @@ impl Ctx {
         let pixels = self.gfx.scale_factor;
         ((baseline * pixels).round() - (ascent * pixels).round()) / pixels
     }
+    /// Draws `texture` over `rect`, cut by a border of `slice` of its pixels
+    /// that is drawn `scale` times as wide; `tiled`: what is between the
+    /// borders repeats instead of being stretched.
     fn retained_image(
         &mut self,
         texture: crate::texture::Texture,
         rect: Rect,
-        border: f32,
-        source_border: f32,
+        slice: f32,
+        (scale, tiled): (f32, bool),
         color: Color,
         z: f32,
     ) {
+        use crate::sprite_slice::{may_repeat, pieces};
         let source = self.gfx.texture_size(texture);
-        let src = source_border.min(source.x * 0.5).min(source.y * 0.5).max(0.0);
-        let bx = border.min(rect.size().x * 0.5).max(0.0);
-        let by = border.min(rect.size().y * 0.5).max(0.0);
-        let xs = [0.0, bx, rect.size().x - bx, rect.size().x];
-        let ys = [0.0, by, rect.size().y - by, rect.size().y];
-        let us = [0.0, src / source.x, 1.0 - src / source.x, 1.0];
-        let vs = [0.0, src / source.y, 1.0 - src / source.y, 1.0];
-        for y in 0..3 {
-            for x in 0..3 {
-                let size = Vec2::new(xs[x + 1] - xs[x], ys[y + 1] - ys[y]);
-                if size.cmpgt(Vec2::ZERO).all() {
-                    self.gfx.ui_list.push(
-                        texture.id,
-                        z,
-                        SpriteInstance::new(
-                            (rect.min + Vec2::new(xs[x], ys[y])).into(),
-                            size.into(),
-                            [0.0, 0.0],
-                            0.0,
-                            color.to_rgba8(),
-                        )
-                        .with_uv(uv_region([us[x], vs[y]], [us[x + 1] - us[x], vs[y + 1] - vs[y]])),
-                    );
-                }
-            }
-        }
+        let size = rect.size();
+        // Repeats outside the clip aren't drawn.
+        let seen = intersect(self.gfx.ui_list.clip().unwrap_or(rect), rect);
+        let (lo, hi) = (seen.min - rect.min, seen.max - rect.min);
+        let tiled = tiled && may_repeat((source - Vec2::splat(2.0 * slice)) * scale, size, lo, hi);
+        let color = color.to_rgba8();
+        let list = &mut self.gfx.ui_list;
+        pieces(size.y, source.y, [slice; 2], scale, tiled, [lo.y, hi.y], |y| {
+            pieces(size.x, source.x, [slice; 2], scale, tiled, [lo.x, hi.x], |x| {
+                let at = rect.min + Vec2::new(x.from, y.from);
+                let end = rect.min + Vec2::new(x.to, y.to);
+                let uv = uv_region([x.at / source.x, y.at / source.y], [x.len / source.x, y.len / source.y]);
+                let quad = SpriteInstance::new(at.into(), (end - at).into(), [0.0, 0.0], 0.0, color);
+                list.push(texture.id, z, quad.with_uv(uv));
+            });
+        });
     }
 }
 

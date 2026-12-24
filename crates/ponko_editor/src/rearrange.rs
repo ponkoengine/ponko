@@ -314,6 +314,25 @@ fn now(editor: &Editor) -> Option<(String, u64)> {
     editor.level().map(|l| (l.name.clone(), l.doc.revision() + sheets))
 }
 
+/// Writes files of the assets, or takes them away, as something that can be
+/// undone.
+pub fn write_files(editor: &mut Editor, files: Vec<(String, Option<Vec<u8>>)>, label: String) {
+    let Some(project) = &editor.project else { return };
+    match moving::write(project, files, label) {
+        Ok(step) => {
+            go_on(editor, &step, Vec::new());
+            let at = now(editor);
+            editor.files.redo.clear();
+            editor.files.undo.push(Done {
+                step,
+                levels: Vec::new(),
+                at,
+            });
+        }
+        Err(why) => editor.toast(Weight::Error, format!("Nothing was changed. {why}")),
+    }
+}
+
 fn finished(editor: &mut Editor, step: Step, levels: Vec<(String, Vec<Renamed>)>) {
     editor.toast_with(Weight::Info, step.label.clone(), Some(("Undo", "files.undo")));
     let at = now(editor);
@@ -326,6 +345,15 @@ fn finished(editor: &mut Editor, step: Step, levels: Vec<(String, Vec<Renamed>)>
 pub fn is_last(editor: &Editor, redo: bool) -> bool {
     let list = if redo { &editor.files.redo } else { &editor.files.undo };
     list.last().is_some_and(|done| done.at == now(editor))
+}
+
+/// What was last done with files, if that is what is undone next, or done
+/// again.
+pub fn last_label(editor: &Editor, redo: bool) -> Option<&str> {
+    let list = if redo { &editor.files.redo } else { &editor.files.undo };
+    list.last()
+        .filter(|_| is_last(editor, redo))
+        .map(|done| done.step.label.as_str())
 }
 
 pub fn can_undo(editor: &Editor) -> bool {

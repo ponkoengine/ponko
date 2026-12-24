@@ -44,7 +44,8 @@ A sprite never takes color from the frames around its own, at any zoom, so
 a sheet needs no border between frames.
 
 For pixel art, turn smoothing off for the whole game with
-[`Game::pixel_art`](camera-ui.md#pixel-art), or for one texture:
+[`Game::pixel_art`](camera-ui.md#pixel-art), for some images in [a file beside
+them](import.md#images), or for one texture:
 
 <div class="lang-pair">
 <div>
@@ -298,6 +299,38 @@ map.set_flipped(3, 2, Some(7), TileMap::FLIP_X);   // a mirrored tile
 - Maps without animations or flips draw exactly as before; the others cost a
   little more per visible tile.
 
+A single sprite can do both too, with a component each. Levels put them on
+their objects; from code:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::tilemap::{AnimatedTile, Parallax, TileAnimation};
+# let cloud = ctx.gfx.load_texture("cloud.png");
+# let tiles = SpriteSheet::new(ctx.gfx.load_texture("levels/meadow.png"), 16, 16);
+// Follows a third of the camera's movement: far away.
+let far = Parallax { factor: vec2(0.3, 1.0), origin: Vec2::ZERO };
+ctx.world.spawn((ponko::d2::Transform::at(vec2(80.0, 40.0)), Sprite::new(cloud), far));
+// Three frames of a tileset, in step with every other torch.
+let torch = TileAnimation { tile: 8, frames: vec![(8, 0.1), (9, 0.1), (10, 0.2)] };
+ctx.world.spawn((
+    ponko::d2::Transform::at(vec2(40.0, 40.0)),
+    tiles.sprite(8),
+    AnimatedTile::new(tiles, torch),
+));
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:sprite_layers}}
+```
+
+</div>
+</div>
+
 ## Levels from Tiled and LDtk
 
 Levels made in [Tiled](https://www.mapeditor.org/) (`.tmx`, `.tmj`, with
@@ -341,7 +374,7 @@ one call:
   alignment of the tileset; if the tile is animated, an `AnimatedTile` plays
   it in step with the painted ones. LDtk entities show their whole picture,
   also one of several tiles, as their tile render mode says; "Repeat" and
-  "Nine-slice" pictures are stretched.
+  "Nine-slice" pictures get a [`SpriteSlice`](drawing.md#sprites-of-any-size).
 - with the `physics` feature, fixed colliders for the
   [solid tiles and ledges](#solid-tiles-and-ledges), merged into few
   rectangles, and for the collision shapes drawn on tiles.

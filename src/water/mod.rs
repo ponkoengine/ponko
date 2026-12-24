@@ -2568,6 +2568,7 @@ mod tests {
                     seconds: f64::from(seconds),
                     fixed_steps: 0,
                     alpha: 0.0,
+                    game: f64::from(seconds),
                 });
                 ctx.time.set_sim_tick(tick);
                 assert_eq!(water(&ctx), ctx.time.sim_time() as f32);

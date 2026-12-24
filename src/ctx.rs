@@ -260,6 +260,11 @@ pub struct Ctx {
     /// `load_scene`, the editor or the control endpoint), where the editor
     /// saves back to.
     pub(crate) scene_file: Option<String>,
+    /// What was there right after that scene was loaded, in order: what else
+    /// there is, the game made. For tools, and empty in shipped games.
+    pub(crate) loaded: Vec<ponko_ecs::Entity>,
+    /// What a tool asked of the window.
+    pub(crate) live: crate::control::live::Live,
     /// The reflected resources right after that scene was loaded.
     pub(crate) scene_resources: serde_json::Map<String, serde_json::Value>,
     /// From `Game::from_project`.
@@ -457,6 +462,7 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::EntityName>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::PrefabInstance>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::smooth::SmoothMotion>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::time::RealTime>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::moving_platform::MovingPlatform>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Hidden>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Disabled>(&mut world);
@@ -498,6 +504,8 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::pointer::Draggable>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::timers::Lifetime>(&mut world);
         crate::reflect::reflect_sprite(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::sprite_slice::SpriteSlice>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::tilemap::Parallax>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::PointLight2D>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::SpotLight2D>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::DirectionalLight2D>(&mut world);
@@ -559,6 +567,7 @@ impl Ctx {
             #[cfg(all(feature = "bench-internals", feature = "window", not(target_arch = "wasm32")))]
             bench_minimize: None,
             audio: Audio {
+                imports: gfx.imports.clone(),
                 asset_sources: asset_sources.clone(),
                 watcher: watcher.clone(),
                 #[cfg(feature = "3d")]
@@ -598,6 +607,8 @@ impl Ctx {
             in_setup: false,
             scene_loads: 0,
             scene_file: None,
+            loaded: Vec::new(),
+            live: Default::default(),
             scene_resources: serde_json::Map::new(),
             project: None,
             look: Default::default(),
@@ -667,6 +678,7 @@ impl Ctx {
     pub(crate) fn render_frame(&mut self) -> FrameStatus {
         crate::crash::note_frame(self);
         crate::interact::show_prompts(self);
+        crate::ui::follow_world(self, false);
         self.draw_retained_ui();
         let capture = !self.gfx.screenshots.is_empty();
         #[cfg(feature = "3d")]
@@ -789,6 +801,7 @@ impl Ctx {
         self.reload_changed_assets(now);
         self.pump_asset_groups();
         self.pump_streaming();
+        self.hold_sounds();
         self.audio.advance_mixer(self.time.frame_dt());
         for ended in self.audio.backend.ended.drain(..) {
             self.events.send(ended);
@@ -894,6 +907,26 @@ impl Ctx {
         self.update_pointer();
     }
 
+    /// Sounds stop with the game's pause. A headless run has no pause: its
+    /// ticks go on.
+    fn hold_sounds(&mut self) {
+        let paused = self.time.is_paused() && !self.headless;
+        let world = &mut self.world;
+        self.audio.follow_pause(paused, || {
+            #[cfg(feature = "3d")]
+            return world
+                .query::<(&crate::d3::AudioSource, &crate::time::RealTime)>()
+                .iter()
+                .filter_map(|(source, _)| source.playing())
+                .collect();
+            #[cfg(not(feature = "3d"))]
+            {
+                let _ = world;
+                Vec::new()
+            }
+        });
+    }
+
     /// Engine side: the mouse is free while something on the screen is there
     /// for it.
     pub(crate) fn follow_menus(&mut self) {
@@ -910,7 +943,7 @@ impl Ctx {
         // Each camera's part of the window, for this frame's conversions
         // (headless frames too).
         self.place_cameras();
-        self.fade_look(self.time.frame_dt());
+        self.fade_look(self.time.game_dt());
         self.events.begin_frame(self.time.frame(), self.time.sim_tick());
         self.gfx.frame = self.time.frame();
         #[cfg(feature = "3d")]
@@ -918,7 +951,7 @@ impl Ctx {
         // Path batches' clocks: the frame's systems read their instances
         // where this frame draws them.
         #[cfg(feature = "3d")]
-        self.gfx.advance_instance_paths(f64::from(self.time.frame_dt()));
+        self.gfx.advance_instance_paths(f64::from(self.time.game_dt()));
         self.gfx.asset_ledger.now = self.time.frame();
         self.audio.ledger.now = self.time.frame();
         self.audio.forget_started();
@@ -1168,6 +1201,7 @@ impl Ctx {
             Without<SpriteMaterial>,
             Without<RenderLayers>,
             Without<Parallax>,
+            Without<crate::sprite_slice::SpriteSlice>,
             Without<Hidden>,
         )>();
         let n = query.count();
@@ -1187,6 +1221,7 @@ impl Ctx {
         self.draw_styled_sprites();
         self.draw_layered_sprites();
         self.draw_parallax_sprites();
+        self.draw_sliced_sprites();
         crate::skeleton2d::draw_skeletons(self);
     }
 
@@ -1207,6 +1242,7 @@ impl Ctx {
             )>()
             .filter::<(
                 ponko_ecs::Without<crate::tilemap::Parallax>,
+                ponko_ecs::Without<crate::sprite_slice::SpriteSlice>,
                 ponko_ecs::Without<crate::hierarchy::Hidden>,
             )>();
         if layered.count() == 0 {
@@ -1243,7 +1279,10 @@ impl Ctx {
                     Option<&BlendMode>,
                     Option<&SpriteMaterial>,
                 )>()
-                .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>();
+                .filter::<(
+                    ponko_ecs::Without<crate::sprite_slice::SpriteSlice>,
+                    ponko_ecs::Without<crate::hierarchy::Hidden>,
+                )>();
             if query.count() == 0 {
                 return;
             }
@@ -1256,6 +1295,50 @@ impl Ctx {
                     ..*t
                 };
                 draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, &shown, s));
+            });
+            draw_list.set_layers(before);
+        }
+        self.gfx.draw_list.set_views(crate::render::batch::ALL_VIEWS);
+    }
+
+    /// The sprites with a [`SpriteSlice`](crate::sprite_slice::SpriteSlice),
+    /// with any look: for each camera the parts it sees, at their place for
+    /// it. Most games have few.
+    #[inline(never)]
+    fn draw_sliced_sprites(&mut self) {
+        use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
+        use crate::sprite_slice::SpriteSlice;
+        use crate::tilemap::Parallax;
+        let before = self.gfx.draw_list.layers();
+        let mut index = 0;
+        while let Some((views, camera)) = self.view2d(index) {
+            index += 1;
+            let seen = camera.visible_rect();
+            let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
+            let mut query = self
+                .world
+                .query::<(
+                    &Transform2D,
+                    &Sprite,
+                    &SpriteSlice,
+                    Option<&Parallax>,
+                    Option<&RenderLayers>,
+                    Option<&BlendMode>,
+                    Option<&SpriteMaterial>,
+                )>()
+                .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>();
+            if query.count() == 0 {
+                return;
+            }
+            draw_list.set_views(views);
+            query.for_each(|(t, s, slice, parallax, layers, blend, material)| {
+                draw_list.set_layers(layers.map_or(before, |l| l.0));
+                let style = style_key(blend.copied().unwrap_or_default(), material.copied());
+                let shown = Transform2D {
+                    position: t.position + parallax.map_or(Vec2::ZERO, |p| p.shift(seen.center())),
+                    ..*t
+                };
+                crate::sprite_slice::push(draw_list, resized, (&shown, s, slice), style, seen);
             });
             draw_list.set_layers(before);
         }
@@ -1277,6 +1360,7 @@ impl Ctx {
                 Or<(With<BlendMode>, With<SpriteMaterial>)>,
                 Without<crate::camera::RenderLayers>,
                 Without<crate::tilemap::Parallax>,
+                Without<crate::sprite_slice::SpriteSlice>,
                 Without<crate::hierarchy::Hidden>,
             )>();
         let n = styled.count();
@@ -1474,6 +1558,7 @@ impl Ctx {
         }
         let mut changed = std::mem::take(&mut self.assets.reload_pending);
         self.assets.watcher.changed(now, &mut changed);
+        self.reload_imports(&mut changed);
         #[cfg(feature = "3d")]
         {
             self.reload_models(&mut changed);
@@ -1501,10 +1586,13 @@ impl Ctx {
                     continue;
                 }
                 Asset::Sound(id) => {
-                    let applied = assets::read(&file)
-                        .map_err(|e| e.to_string())
-                        .and_then(|bytes| self.audio.backend.replace(id, bytes, &name));
+                    let applied = self.audio.reload_sound(id, &file, &name);
                     self.assets.report_reload(name, applied);
+                    continue;
+                }
+                Asset::Stream(id) => {
+                    let applied = self.audio.tune(id, &name);
+                    self.assets.report_reload(name, applied.map_err(String::from));
                     continue;
                 }
                 Asset::Data(i) => {
@@ -1552,11 +1640,8 @@ impl Ctx {
                     self.assets.report_reload(name, applied.map_err(String::from));
                     continue;
                 }
-                Asset::Import => {
-                    let applied = self.gfx.reload_import(&name);
-                    self.assets.report_reload(name, applied.map_err(String::from));
-                    continue;
-                }
+                // Taken out by `reload_imports`.
+                Asset::Import => continue,
                 Asset::Clips => {
                     let applied = self.gfx.reload_sprite_clips(|path| path == name);
                     self.assets.report_reload(name, applied.map_err(String::from));
@@ -1876,7 +1961,9 @@ const SPRITES_PARALLEL_MIN: usize = if cfg!(miri) { 48 } else { 20_000 };
 #[inline]
 pub(crate) fn sprite_instance(resized: &Resized, t: &Transform2D, s: &Sprite) -> SpriteInstance {
     let (size, uv) = region(resized, s.texture, s.region);
-    let (size, pivot) = flipped(size * t.scale, s.pivot, s.flip_x, s.flip_y);
+    let size = size * resized.look(s.texture).scale;
+    let pivot = resized.pivot(s.texture, s.pivot);
+    let (size, pivot) = flipped(size * t.scale, pivot, s.flip_x, s.flip_y);
     SpriteInstance::new(
         t.position.into(),
         size.into(),
@@ -1938,6 +2025,7 @@ mod tests {
             seconds: f64::from(dt),
             fixed_steps: 1,
             alpha: 0.25,
+            game: f64::from(dt),
         }
     }
 

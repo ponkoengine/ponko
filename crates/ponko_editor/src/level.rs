@@ -154,6 +154,9 @@ pub struct Level {
     pub marks: Marks,
     /// What the pointer is over.
     pub hover: Option<Id>,
+    /// What the step under the pointer in the History changed, and the
+    /// frame that was in.
+    pub lit: (u64, Vec<Id>),
     /// What is under the pointer, back to front, listed in a menu.
     pub listed: Vec<Id>,
     /// Where the right button was clicked in the view: new things go there.
@@ -233,6 +236,7 @@ impl Level {
             closed: HashSet::new(),
             marks: Marks::default(),
             hover: None,
+            lit: (0, Vec::new()),
             listed: Vec::new(),
             clicked: None,
             copied: None,

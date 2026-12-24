@@ -16,13 +16,15 @@ use eframe::egui::{
 };
 use serde::{Deserialize, Serialize};
 
-pub use self::draw::bytes;
+pub use self::draw::{bytes, ghost};
 use self::list::{Item, Query, Sort, State};
 pub use self::new::NewFile;
 use super::{Panel, PanelDef, Place};
 use crate::commands::COMMAND_SHIFT;
 use crate::editor::{Editor, Request};
+use crate::editors::said;
 use crate::import::Target;
+use crate::pieces;
 use crate::project::AssetKind;
 use crate::theme::{size, space, theme};
 use crate::{files, icons, rearrange, widgets};
@@ -135,6 +137,8 @@ pub struct Files {
     rectangle: Option<Pos2>,
     /// Whether the panel has the keys: it was clicked last.
     keys: bool,
+    /// What was selected when the inspector was last told of it.
+    told: HashSet<String>,
 }
 
 /// Where the tiles or rows go.
@@ -764,6 +768,13 @@ impl Panel for Files {
         } else {
             self.grid(ui, editor);
         }
+        let clicked = self.keys && ui.input(|i| i.pointer.any_released());
+        if self.keys && (clicked || self.told != self.picked) {
+            self.told.clone_from(&self.picked);
+            let chosen = self.chosen();
+            let some = editor.project.as_ref().is_some_and(|p| said::has_settings(p, &chosen));
+            editor.chosen_files = if some { chosen } else { Vec::new() };
+        }
         let over = editor.dropping_over();
         if let Some(Target::Folder(_)) = over {
             let t = theme(ui);
@@ -795,7 +806,8 @@ fn take_drop(ui: &Ui, editor: &mut Editor, response: &egui::Response, folder: &s
     let names = [over.2.as_slice(), over.1.as_slice()].concat();
     let project = editor.project.as_ref();
     let moves = |name: &String| {
-        let real = project.is_some_and(|p| p.asset(name).is_some());
+        // Not what is in a model.
+        let real = pieces::file(name) == name && project.is_some_and(|p| p.asset(name).is_some());
         real && parent(name) != folder && *name != folder
     };
     let names: Vec<String> = names.into_iter().filter(moves).collect();

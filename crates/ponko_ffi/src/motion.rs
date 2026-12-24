@@ -1,7 +1,7 @@
 //! Motion from C: drawing entities between two ticks (Rust `SmoothMotion`),
-//! and dropping one model's motion vectors for a frame (Rust
+//! letting them go on in real time during a pause (Rust `RealTime`), and dropping one model's motion vectors for a frame (Rust
 //! `Graphics::reset_motion`).
-use ponko::prelude::{Entity, SmoothMotion};
+use ponko::prelude::{Entity, RealTime, SmoothMotion};
 
 use crate::ctx::ctx_access;
 use crate::{PonkoCtx, PonkoStatus, PonkoWorld, access, boundary, error, invalid};
@@ -65,6 +65,71 @@ pub unsafe extern "C" fn ponko_world_is_smooth_motion(
                     return Err(error(PonkoStatus::PONKO_NOT_FOUND, "entity not found"));
                 }
                 *out_on = w.has::<SmoothMotion>(e);
+                Ok(())
+            })
+        }
+    })
+}
+
+/// Lets `entity`'s animation, particles, trail and 3D sound go on in real
+/// time while the game is paused or slowed down (Rust `RealTime`): the
+/// character in a pause menu. False has them follow the game's clock, as
+/// everything does at first. Its children aren't meant. Saves and scene
+/// files keep the setting.
+/// `PONKO_NOT_FOUND` for a dead entity.
+/// ```
+/// use ponko_ffi::*;
+/// let w = ponko_world_new();
+/// unsafe { assert_eq!(ponko_world_set_real_time(w, 42, true), PonkoStatus::PONKO_NOT_FOUND); ponko_world_free(w); }
+/// ```
+/// # Safety
+/// `world` must be null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_world_set_real_time(world: *mut PonkoWorld, entity: u64, on: bool) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        access(world, |w, _| {
+            let e = Entity::from_bits(entity);
+            if !w.is_alive(e) {
+                return Err(error(PonkoStatus::PONKO_NOT_FOUND, "entity not found"));
+            }
+            if on {
+                w.insert(e, RealTime);
+            } else {
+                w.remove::<RealTime>(e);
+            }
+            Ok(())
+        })
+    })
+}
+
+/// Writes whether `entity` goes on in real time (see
+/// `ponko_world_set_real_time`). `PONKO_NOT_FOUND` for a dead entity.
+/// ```
+/// use ponko_ffi::*;
+/// let w = ponko_world_new();
+/// unsafe { let mut on = false; assert_eq!(ponko_world_is_real_time(w, 42, &mut on), PonkoStatus::PONKO_NOT_FOUND); ponko_world_free(w); }
+/// ```
+/// # Safety
+/// `world` must be null or live; `out_on` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_world_is_real_time(
+    world: *mut PonkoWorld,
+    entity: u64,
+    out_on: *mut bool,
+) -> PonkoStatus {
+    boundary(|| {
+        if out_on.is_null() {
+            return Err(invalid("output is null"));
+        }
+        // SAFETY: forwarded caller contract; `out_on` checked non-null.
+        unsafe {
+            access(world, |w, _| {
+                let e = Entity::from_bits(entity);
+                if !w.is_alive(e) {
+                    return Err(error(PonkoStatus::PONKO_NOT_FOUND, "entity not found"));
+                }
+                *out_on = w.has::<RealTime>(e);
                 Ok(())
             })
         }
