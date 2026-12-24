@@ -2868,8 +2868,11 @@ mod tests {
         for s in sprites {
             let mut made =
                 crate::render::batch::SpriteInstance::new(s.pos, s.size, [0.0, 0.0], 0.0, s.color).with_uv(s.uv);
-            made.pivot = crate::render::batch::LETTER;
-            assert_eq!(*s, made, "as SpriteInstance::new makes it, marked as a letter");
+            // The white letters are marked for the shader, their dark halo isn't.
+            if s.color[0] == 255 {
+                made.pivot = crate::render::batch::LETTER;
+            }
+            assert_eq!(*s, made, "as SpriteInstance::new makes it");
         }
     }
 

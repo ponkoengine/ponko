@@ -99,7 +99,8 @@ fn in_frame(uv: vec2<f32>, frame: vec4<f32>) -> vec2<f32> {
 // looks light: dark letters would come out thinner than white ones. Their
 // edges cover more, the more the darker they are.
 fn letter_cover(cover: f32, ink: f32) -> f32 {
-    return mix(cover, 1.0 - pow(1.0 - cover, 2.6), ink);
+    let open = 1.0 - cover;
+    return mix(cover, 1.0 - open * open * open, ink);
 }
 
 fn sprite_color(in: VertexOut) -> vec4<f32> {

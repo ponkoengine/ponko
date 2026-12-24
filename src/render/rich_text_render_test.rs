@@ -680,7 +680,7 @@ fn dark_letters_on_a_light_button_are_as_heavy_as_light_ones_on_a_dark_one() {
         ctx.draw_retained_ui();
         // And text that the game draws itself.
         for (at, (_, ink)) in [8.0, 136.0].into_iter().zip(grounds) {
-            let look = TextParams::default().with_size(size).with_color(ink);
+            let look = TextParams::default().with_size(size).with_color(ink).with_halo(false);
             ctx.gfx.draw_text_ex("Resume", vec2(at, 66.0), look.with_z(1.0e6));
         }
         let image = rig.shot(&mut ctx);
