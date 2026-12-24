@@ -57,6 +57,25 @@ and `nav.walkable(pos)` convert between world points and cells. To fill a
 whole map at once (from a tilemap, an image, a level file), write
 `nav.costs_mut()` (C++: `nav.costs()`), one byte per cell, row by row.
 
+A level with [physics](physics.md) has its walls already.
+`NavGrid::bake_level` reads them, those of a tile map and of everything else
+that is solid and stands still:
+
+```rust
+# use ponko::prelude::*;
+# use ponko::flow::{FlowField, NavGrid};
+# fn f(ctx: &mut Ctx, player: Vec2, slime: Vec2) {
+let area = Rect::new(0.0, 0.0, 640.0, 416.0);
+let nav = NavGrid::bake_level(ctx, area, 16.0, 6.0); // cells of 16, for somebody 6 wide each way
+let mut to_player = FlowField::new();
+to_player.compute(&nav, &[player]);
+let way = to_player.direction_at(slime);
+# let _ = way; }
+```
+
+Bake it once when the level is there, and again after a door opened. (Rust
+only so far. In 3D, [`NavMesh::bake_level`](navigation3d.md) does this.)
+
 Paths move in 8 directions. Diagonal steps cost √2 times a straight one,
 and never squeeze between two walls that touch at a corner. Slow ground
 counts as longer: a unit walks around a mud pit when the way around is

@@ -221,3 +221,37 @@ fn a_field_computed_on_the_frame_pool_matches_one_computed_on_one_thread() {
     let path = walk(&nav, &shared, vec2(1.0, 1.0), 2_000);
     assert!(path.len() > 100, "it walks around both walls: {} cells", path.len());
 }
+
+#[test]
+#[cfg(feature = "physics")]
+fn a_level_bakes_what_is_solid_and_stands_still() {
+    use ponko::d2::{Collider, RigidBody};
+    Game::new("t", 1, 1).physics(Vec2::ZERO).run_headless_with(0, |ctx| {
+        let mut put = |x: f32, body: RigidBody, shape: Collider| {
+            ctx.world.spawn((Transform2D::at(vec2(x, 50.0)), body, shape));
+        };
+        let post = Collider::rect(vec2(10.0, 10.0));
+        put(15.0, RigidBody::fixed(), post);
+        put(35.0, RigidBody::fixed(), post.sensor());
+        put(55.0, RigidBody::dynamic(), post);
+        put(75.0, RigidBody::fixed(), post.one_way(Vec2::NEG_Y));
+        let area = Rect::new(0.0, 0.0, 100.0, 95.0);
+        let walls = |nav: &NavGrid| {
+            let size = nav.size();
+            let cells = (0..size.y).flat_map(move |y| (0..size.x).map(move |x| (x, y)));
+            cells
+                .filter(|&(x, y)| nav.cost(x, y) == Some(NavGrid::WALL))
+                .collect::<Vec<_>>()
+        };
+        let nav = NavGrid::bake_level(ctx, area, 10.0, 4.0);
+        assert_eq!(nav.size(), uvec2(10, 10), "the last row reaches over the edge");
+        assert_eq!(walls(&nav), [(1, 4), (1, 5)]);
+        let wide = NavGrid::bake_level(ctx, area, 10.0, 6.0);
+        assert_eq!(
+            walls(&wide).len(),
+            6,
+            "who is wider touches it from the next cell: {:?}",
+            walls(&wide)
+        );
+    });
+}
