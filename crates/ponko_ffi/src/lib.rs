@@ -135,6 +135,7 @@ mod instance_cells;
 mod crowd;
 // After `three`: it uses the mesh data and vector types it defines.
 mod far_cells;
+mod sequences;
 mod tiles;
 mod tweens;
 mod types;
@@ -329,6 +330,7 @@ pub use saves::*;
 pub use scenario::*;
 pub use scene::*;
 pub use scene_passes::*;
+pub use sequences::*;
 pub use shader_status::*;
 pub use skin::*;
 pub use sounds_ended::*;

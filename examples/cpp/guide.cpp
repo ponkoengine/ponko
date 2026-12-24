@@ -451,6 +451,45 @@ static void start_tweens(ponko::ctx& ctx, ponko::entity coin, ponko::entity plat
 }
 // ANCHOR_END: tweens
 
+// ANCHOR: sequences
+static void open_gate(ponko::ctx& ctx, ponko::entity hero, ponko::entity gate, bool& locked) {
+    using ponko::sequence;
+    using ponko::tween;
+    const auto intro = sequence()
+        .call([&locked](ponko::ctx&) { locked = true; })
+        .wait(0.5f)
+        .walk_to(hero, ponko::vec2{320, 180}, 80) // goes on when it is there
+        .together(sequence()
+            .sound("gate.ogg")
+            .tween(gate, tween::move_by(ponko::vec2{0, -64}).seconds(1.5f)))
+        .until_action("confirm")
+        .call([&locked](ponko::ctx&) { locked = false; });
+
+    ctx.play_sequence("intro", intro);
+}
+// ANCHOR_END: sequences
+
+static void sequences_run_headless() {
+    ponko::entity hero{}, gate{};
+    bool locked = false;
+    int knocks = 0;
+    auto world = ponko::game("sequences", 64, 64).run_headless(200, [&](ponko::ctx& ctx) {
+        hero = ctx.world().spawn(ponko::transform2d{ponko::vec2{300, 180}});
+        gate = ctx.world().spawn(ponko::transform2d{});
+        open_gate(ctx, hero, gate, locked);
+        ctx.play_sequence("knock", ponko::sequence()
+            .repeat(3, ponko::sequence().call([&](ponko::ctx&) { ++knocks; }).wait(0.1f))
+            .until([&](ponko::ctx&) { return knocks == 3; })
+            .call([](ponko::ctx& ctx) { ctx.skip_sequence("intro"); }));
+    });
+    const float x = world.get<ponko::transform2d>(hero).position.x;
+    const float y = world.get<ponko::transform2d>(gate).position.y;
+    if (locked || knocks != 3 || std::fabs(x - 320.0f) > 1e-2f || std::fabs(y + 64.0f) > 1e-2f) {
+        std::fprintf(stderr, "sequence guide\n");
+        std::exit(1);
+    }
+}
+
 static void tweens_run_headless() {
     ponko::entity platform{};
     auto world = ponko::game("Tweens", 1, 1).run_headless(120, [&](ponko::ctx& ctx) {
@@ -6103,6 +6142,7 @@ int main() {
     ponko::game("filter guide", 1, 1).run_headless(0, ecs_filters);
     ponko::game("query cache guide", 1, 1).run_headless(0, ecs_query_cache);
     tweens_run_headless();
+    sequences_run_headless();
     plugins_run_headless();
     declared_access_guide();
     parallel_systems_guide();

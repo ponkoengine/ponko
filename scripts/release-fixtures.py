@@ -24,7 +24,7 @@ file is written by the released code and not by the current one. It writes
                            the SHA-256 of every file above
 
 It refuses to overwrite a folder that exists: a release's fixtures are
-recorded once. `tests/release_compat.rs` and the protocol tests in `src/net` read
+recorded once. `tests/release_compat.rs` and the protocol tests in `crates/ponko_net` read
 them.
 
 `check` fails when a `v*` tag has no folder (other than the ones EXEMPT

@@ -54,7 +54,10 @@ use ponko_ecs::{Commands, Component, Entity, World};
 use serde::{Deserialize, Serialize};
 
 pub use play::{TweenDone, Tweens};
-pub(crate) use play::{advance_frame, advance_tick};
+pub(crate) use play::{
+    advance_frame, advance_tick, draw_smoothly, finish_numbered, hold_numbered, play_numbered, plays_numbered,
+    stop_numbered,
+};
 pub use ponko_base::ease::{Bezier, Ease};
 pub use property::{TweenValue, Tweened};
 
@@ -488,6 +491,12 @@ impl Tween {
     pub fn named(mut self, name: impl Into<String>) -> Self {
         self.name = name.into();
         self
+    }
+
+    /// Whether it [repeats](Self::repeat) for ever.
+    #[must_use]
+    pub fn is_endless(&self) -> bool {
+        self.times.0 == 0
     }
 
     /// How long it plays one time, in seconds (one way of a

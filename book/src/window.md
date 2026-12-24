@@ -166,6 +166,36 @@ Game::new("Play", 800, 600)
 - C turns it on with `ponko_game_restore_window_settings(game, true)` before
   the run, C++ with `game::restore_window_settings()`.
 
+## Frame rate limit
+
+A game without vsync draws as fast as it can, which means fan noise and an
+empty battery for pictures nobody sees. `ctx.gfx.set_frame_limit(Some(60.0))`
+draws at most that many frames a second; `None` (the default) doesn't limit.
+
+```rust
+# use ponko::prelude::*;
+Game::new("Play", 800, 600).run_headless_with(0, |ctx| {
+    ctx.gfx.set_frame_limit(Some(60.0));
+    // Fewer while another program is in front:
+    ctx.gfx.set_background_frame_limit(Some(15.0));
+});
+```
+
+- It holds with vsync on and off. A limit above the display's refresh rate
+  changes nothing while vsync is on.
+- The simulation keeps its own rate: nothing in the game changes speed.
+- The wait comes before the frame reads the input, so what the player presses
+  while the engine waits is in the next picture.
+- On the web the browser calls for the frames and the engine leaves out those
+  that come too early, so a rate the display's divides by (60 or 30 on a 60 Hz
+  one) is the even one.
+- On macOS in fullscreen on a variable refresh display, adaptive vsync also
+  paces frames at the limit, see [Rendering in 3D](3d.md).
+- `save_settings` doesn't hold it: keep it with the game's own settings, as the
+  settings screens of Coin Dash (`examples/coin_dash/settings.rs`) and Shard
+  Grove (`examples/shard_grove/game.rs`) do.
+- C and C++ have no call for it yet.
+
 ## Cursor
 
 `set_cursor(Cursor::System(CursorIcon::Text))` picks a system cursor: the CSS

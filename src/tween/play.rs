@@ -50,6 +50,12 @@ struct Playing {
     /// written once, so the game may change it meanwhile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shown: Option<f32>,
+    /// The number a [sequence](crate::sequence) knows it by; 0 for others.
+    #[serde(skip)]
+    number: u64,
+    /// Its sequence is paused.
+    #[serde(skip)]
+    held: bool,
 }
 
 /// A [`Tween`] came to its end: an event.
@@ -249,25 +255,7 @@ impl std::fmt::Display for Change {
 
 impl WorldTweens for World {
     fn tween(&mut self, e: Entity, tween: Tween) {
-        if !self.is_alive(e) {
-            return;
-        }
-        let moves = |s: &Step| matches!(s.change, Change::Position | Change::Rotation | Change::Scale);
-        if tween.steps.iter().any(moves) && !self.has::<RealTime>(e) && !is_body(self, e) {
-            self.insert(e, crate::smooth::SmoothMotion);
-        }
-        let mut on_it = self.remove::<Tweens>(e).unwrap_or_default();
-        on_it.playing.retain_mut(|p| p.give_way(&tween));
-        // What says where it starts is there at once, not a tick later.
-        for (i, step) in tween.steps.iter().enumerate() {
-            if let Some(from) = step.from
-                && !tween.steps[..i].iter().any(|s| s.change == step.change)
-            {
-                let _ = write(self, None, e, &step.change, from); // the first tick says why not
-            }
-        }
-        on_it.playing.push(Playing::new(tween));
-        self.insert(e, on_it);
+        play_numbered(self, e, tween, 0);
     }
 
     fn stop_tween(&mut self, e: Entity, name: &str) {
@@ -285,6 +273,73 @@ impl WorldTweens for World {
 
     fn is_tweening(&self, e: Entity) -> bool {
         self.has::<Tweens>(e)
+    }
+}
+
+/// Plays `tween` on `e` under a number.
+pub(crate) fn play_numbered(world: &mut World, e: Entity, tween: Tween, number: u64) {
+    if !world.is_alive(e) {
+        return;
+    }
+    let moves = |s: &Step| matches!(s.change, Change::Position | Change::Rotation | Change::Scale);
+    if tween.steps.iter().any(moves) {
+        draw_smoothly(world, e);
+    }
+    let mut on_it = world.remove::<Tweens>(e).unwrap_or_default();
+    on_it.playing.retain_mut(|p| p.give_way(&tween));
+    // What says where it starts is there at once, not a tick later.
+    for (i, step) in tween.steps.iter().enumerate() {
+        if let Some(from) = step.from
+            && !tween.steps[..i].iter().any(|s| s.change == step.change)
+        {
+            let _ = write(world, None, e, &step.change, from); // the first tick says why not
+        }
+    }
+    on_it.playing.push(Playing {
+        number,
+        ..Playing::new(tween)
+    });
+    world.insert(e, on_it);
+}
+
+/// Whether the tween with that number still plays on `e`.
+pub(crate) fn plays_numbered(world: &World, e: Entity, number: u64) -> bool {
+    world
+        .get::<Tweens>(e)
+        .is_some_and(|t| t.playing.iter().any(|p| p.number == number))
+}
+
+/// Stops the one with that number, where it is.
+pub(crate) fn stop_numbered(world: &mut World, e: Entity, number: u64) {
+    if let Some(on_it) = world.get_mut::<Tweens>(e) {
+        on_it.playing.retain(|p| p.number != number);
+        if on_it.playing.is_empty() {
+            world.remove::<Tweens>(e);
+        }
+    }
+}
+
+/// Holds the one with that number, or lets it go on.
+pub(crate) fn hold_numbered(world: &mut World, e: Entity, number: u64, held: bool) {
+    let on_it = world.get_mut::<Tweens>(e).into_iter().flat_map(|t| &mut t.playing);
+    for playing in on_it.filter(|p| p.number == number) {
+        playing.held = held;
+    }
+}
+
+/// Brings the one with that number to its end at once.
+pub(crate) fn finish_numbered(ctx: &mut Ctx, e: Entity, number: u64) {
+    if plays_numbered(&ctx.world, e, number) {
+        hold_numbered(&mut ctx.world, e, number, false);
+        advance(ctx, vec![e], f64::INFINITY, Some(number));
+    }
+}
+
+/// Frames draw `e` between its two last ticks, unless something else sees to
+/// that.
+pub(crate) fn draw_smoothly(world: &mut World, e: Entity) {
+    if !world.has::<crate::smooth::SmoothMotion>(e) && !world.has::<RealTime>(e) && !is_body(world, e) {
+        world.insert(e, crate::smooth::SmoothMotion);
     }
 }
 
@@ -315,7 +370,7 @@ pub(crate) fn advance_tick(ctx: &mut Ctx) {
             .iter(),
     );
     let dt = ctx.time.fixed_step();
-    advance(ctx, on, dt);
+    advance(ctx, on, dt, None);
 }
 
 /// One frame of those that go on in real time.
@@ -328,10 +383,11 @@ pub(crate) fn advance_frame(ctx: &mut Ctx) {
             .iter(),
     );
     let dt = f64::from(ctx.time.frame_dt());
-    advance(ctx, on, dt);
+    advance(ctx, on, dt, None);
 }
 
-fn advance(ctx: &mut Ctx, mut on: Vec<Entity>, dt: f64) {
+/// Moves on the tweens of `on`, all of them or only the one with a number.
+fn advance(ctx: &mut Ctx, mut on: Vec<Entity>, dt: f64, only: Option<u64>) {
     // By entity: what runs at the end must not depend on how the world
     // happens to store them.
     on.sort_unstable();
@@ -344,6 +400,9 @@ fn advance(ctx: &mut Ctx, mut on: Vec<Entity>, dt: f64) {
         let mut playing = std::mem::take(&mut on_it.playing);
         let (world, gfx) = (&mut ctx.world, &mut ctx.gfx);
         playing.retain_mut(|p| {
+            if p.held || only.is_some_and(|only| only != p.number) {
+                return true;
+            }
             let ended = p.advance(world, gfx, e, dt, &mut after);
             if ended {
                 after.push(After::End {
@@ -374,5 +433,7 @@ fn advance(ctx: &mut Ctx, mut on: Vec<Entity>, dt: f64) {
             }
         }
     }
-    ctx.spare_tweening = on;
+    if only.is_none() {
+        ctx.spare_tweening = on;
+    }
 }

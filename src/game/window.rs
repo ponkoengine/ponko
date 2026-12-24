@@ -86,6 +86,7 @@ pub(super) fn run(mut game: Game) -> Result<(), Error> {
         ctx,
         clock,
         last_frame: Instant::now(),
+        next_frame: None,
         #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
         bench_restore_at: None,
         occluded: false,
@@ -225,6 +226,9 @@ struct App {
     ctx: Box<Ctx>,
     clock: Clock,
     last_frame: Instant,
+    /// With a frame rate limit (`Graphics::set_frame_limit`): when the next
+    /// frame may start.
+    next_frame: Option<Instant>,
     #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
     bench_restore_at: Option<Instant>,
     /// Window hidden/minimized: stop drawing, poll slowly instead of spinning.
@@ -291,12 +295,38 @@ impl App {
         }
     }
 
-    /// A frame, unless the app is suspended (no drawing in the background).
+    /// A frame, unless the app is suspended (no drawing in the background)
+    /// or the frame rate limit says it isn't time yet.
     fn run_frame(&mut self, event_loop: &ActiveEventLoop) {
         if self.ctx.window.suspended() {
             return;
         }
+        let now = Instant::now();
+        if let Some(next) = self.next_frame {
+            // A browser calls at each refresh of the display, a little early
+            // or late: one that comes a moment early is the frame's.
+            let early = if cfg!(target_arch = "wasm32") { 3 } else { 0 };
+            if now + Duration::from_millis(early) < next {
+                #[cfg(target_arch = "wasm32")]
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+                return; // elsewhere `about_to_wait` asks again in time
+            }
+        }
+        let in_focus = self.window.as_ref().is_none_or(|w| w.has_focus());
+        let limit = self.ctx.gfx.frame_limit_now(in_focus);
+        self.next_frame = limit.map(|rate| next_frame(self.next_frame, now, rate));
         self.frame(event_loop);
+    }
+
+    /// Something the player must see at once, such as the window's new size:
+    /// the frame rate limit doesn't hold the next frame back.
+    fn redraw_now(&mut self) {
+        self.next_frame = None;
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
     }
 
     /// A lifecycle event from the system ([`crate::window::WindowEvent::Suspended`],
@@ -594,10 +624,30 @@ impl App {
                 self.access_gap_until = Some(until);
                 return;
             }
-            window.request_redraw();
+            // With a limit, `about_to_wait` asks when it is time.
+            if self.next_frame.is_none() || cfg!(target_arch = "wasm32") {
+                window.request_redraw();
+            }
         }
     }
 }
+
+/// When the frame after the one that starts `now` may start, at `rate` frames
+/// a second, if that one was due at `due`. Counted from when it was due, so
+/// frames that start a moment late don't slow the game down; one that comes a
+/// whole frame late starts the count again, so none are caught up on.
+fn next_frame(due: Option<Instant>, now: Instant, rate: f32) -> Instant {
+    // Below one frame an hour nothing is a frame rate any more.
+    let gap = Duration::from_secs_f64((1.0 / f64::from(rate)).min(3600.0));
+    match due {
+        Some(due) if due <= now && now < due + gap => due + gap,
+        _ => now + gap,
+    }
+}
+
+/// How long before a frame is due the event loop stops sleeping: a system's
+/// timer wakes it up to about a millisecond late.
+const FRAME_WAKE: Duration = Duration::from_micros(1500);
 
 /// How long the event loop is left idle between two vsync-paced frames
 /// while assistive technology is reading the window.
@@ -1116,7 +1166,7 @@ impl ApplicationHandler<UserEvent> for App {
                 self.follow_ios_insets(&window);
                 #[cfg(target_os = "android")]
                 self.follow_android_insets();
-                window.request_redraw();
+                self.redraw_now();
             }
 
             WindowEvent::Occluded(occluded) => {
@@ -1256,6 +1306,7 @@ impl ApplicationHandler<UserEvent> for App {
     fn new_events(&mut self, _event_loop: &ActiveEventLoop, _cause: winit::event::StartCause) {
         if self.started
             && !self.ctx.window.suspended()
+            && self.next_frame.is_none_or(|next| next <= Instant::now())
             && let Some(window) = &self.window
         {
             window.request_redraw();
@@ -1315,6 +1366,25 @@ impl ApplicationHandler<UserEvent> for App {
                 window.request_redraw();
             }
             event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + OCCLUDED_POLL));
+        } else if let Some(next) = self
+            .next_frame
+            .filter(|_| cfg!(not(target_arch = "wasm32")) && self.started)
+        {
+            // Asleep until just before the frame, then awake, so it starts in
+            // time and with what the player pressed up to that moment.
+            let now = Instant::now();
+            if now + FRAME_WAKE < next {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(next - FRAME_WAKE));
+            } else {
+                event_loop.set_control_flow(ControlFlow::Poll);
+                if now < next {
+                    std::thread::yield_now();
+                } else if self.unpaced() {
+                    self.run_frame(event_loop);
+                } else if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
         } else if self.unpaced() && self.started {
             event_loop.set_control_flow(ControlFlow::Poll);
             self.run_frame(event_loop);
@@ -1536,5 +1606,32 @@ mod caught_panic_tests {
         );
         // Resumed once: nothing is kept for a second time.
         caught.resume();
+    }
+}
+
+#[cfg(test)]
+mod frame_limit_tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_rate_limit_holds_on_average_and_catches_nothing_up() {
+        let start = Instant::now();
+        let ms = |n: f64| start + Duration::from_secs_f64(n / 1000.0);
+        let mut due = next_frame(None, start, 100.0);
+        assert_eq!(due, ms(10.0));
+        // Each frame starts a little late: the rate stays 100 a second.
+        for frame in 1..50 {
+            due = next_frame(Some(due), due + Duration::from_millis(3), 100.0);
+            assert_eq!(due, ms(f64::from(frame + 1) * 10.0));
+        }
+        // A frame that took 95 ms is followed by one, not by nine.
+        let late = due + Duration::from_millis(95);
+        assert_eq!(next_frame(Some(due), late, 100.0), late + Duration::from_millis(10));
+        // A new, lower limit counts from now on.
+        assert_eq!(
+            next_frame(None, start, 1e-30),
+            start + Duration::from_secs(3600),
+            "a rate next to 0 is a long wait, not an overflow"
+        );
     }
 }

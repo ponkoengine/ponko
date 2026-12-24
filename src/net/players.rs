@@ -10,6 +10,7 @@ use super::{NetMessages, NetStatus, PeerId, Replication};
 use crate::error::{Error, ErrorKind};
 use crate::events::Events;
 use crate::storage::Storage;
+use ponko_net::internal::one_line;
 
 /// The UDP port games host on unless [`HostOptions::port`] says otherwise.
 pub const DEFAULT_PORT: u16 = 7777;
@@ -19,10 +20,9 @@ pub const DEFAULT_PORT: u16 = 7777;
 const DEFAULT_WEB_PORT: u16 = 7778;
 /// Characters in a name.
 const NAME_LIMIT: usize = 24;
-/// First byte of this layer's messages on the internal reliable lane
-/// (replication's are lower).
-pub(crate) const FIRST_KIND: u8 = 0x40;
-/// Client to server, once: its name.
+/// Client to server, once: its name. The first of this layer's kinds on the
+/// internal reliable lane (`FIRST_KIND` in `ponko_net`); replication's are
+/// lower.
 const NAME: u8 = 0x40;
 /// Server to client: who plays, and which of them the client is.
 const PLAYERS: u8 = 0x41;
@@ -284,7 +284,7 @@ pub(crate) struct Session {
     name: String,
     /// The same for every session of this run of the game, so that the host
     /// knows a player who comes back.
-    identity: Option<super::messages::Identity>,
+    identity: Option<ponko_net::internal::Identity>,
     /// This player's secret, once it was needed.
     secret: Option<Key>,
     players: Vec<NetPlayer>,
@@ -324,28 +324,6 @@ pub(crate) struct Session {
 /// long.
 fn clean(name: &str) -> String {
     one_line(name, NAME_LIMIT)
-}
-
-/// What another player or a server wrote, as it may be shown: one line of
-/// printable characters, at most `limit`.
-pub(crate) fn one_line(text: &str, limit: usize) -> String {
-    let hidden = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
-    };
-    let shown: String = text
-        .chars()
-        .map(|c| if c.is_whitespace() { ' ' } else { c })
-        .filter(|&c| !hidden(c))
-        .collect();
-    let mut out = String::new();
-    for word in shown.split(' ').filter(|w| !w.is_empty()) {
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        out.push_str(word);
-    }
-    out.chars().take(limit).collect::<String>().trim_end().to_string()
 }
 
 /// `name`, or the first of `name 2`, `name 3`... that nobody has.
@@ -722,7 +700,7 @@ impl Session {
 
     /// Server: the number of this world, to keep in its saves.
     pub(crate) fn world(&mut self, storage: &mut Storage) -> String {
-        let world = *self.world.get_or_insert_with(super::messages::secret);
+        let world = *self.world.get_or_insert_with(ponko_net::internal::secret);
         if !self.dedicated && !self.keys.contains_key(&PeerId::HOST) {
             let mine = player_key::shown(&player_key::secret(storage), &world);
             self.keys.insert(PeerId::HOST, player_key::kept(&mine));
@@ -812,7 +790,7 @@ impl Session {
                 continue;
             }
             let mut bytes = vec![WORLD];
-            bytes.extend_from_slice(self.world.get_or_insert_with(super::messages::secret));
+            bytes.extend_from_slice(self.world.get_or_insert_with(ponko_net::internal::secret));
             if m.send_internal(peer, true, bytes).is_ok() {
                 self.told_world.insert(peer, link);
             }

@@ -333,6 +333,9 @@ pub fn bindings_for(controls: &Controls) -> ActionMap {
 }
 // ANCHOR_END: bindings_for
 
+/// The frame rate limits the settings offer.
+const FRAME_RATES: [Option<f32>; 4] = [None, Some(30.0), Some(60.0), Some(120.0)];
+
 /// What the player chose. A resource; the saved copy is `settings.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -342,6 +345,8 @@ pub struct Settings {
     pub ui_scale: f32,
     /// Sound effects, `0.0..=1.0`.
     pub volume: f32,
+    /// Frames a second at most, one of [`FRAME_RATES`]; `None` doesn't limit.
+    pub frame_rate: Option<f32>,
     pub controls: Controls,
     /// The language's code (`"en"`, `"ar"`); one the game has no table for
     /// (or can't show, see [`languages`]) leaves it in English.
@@ -354,6 +359,7 @@ impl Default for Settings {
             version: SETTINGS_VERSION,
             ui_scale: 1.0,
             volume: 0.8,
+            frame_rate: None,
             controls: Controls::default(),
             language: "en".to_string(),
         }
@@ -376,6 +382,7 @@ impl Settings {
             && SCALES.contains(&self.ui_scale)
             && self.volume.is_finite()
             && (0.0..=1.0).contains(&self.volume)
+            && FRAME_RATES.contains(&self.frame_rate)
             && self.controls.is_valid()
             && !self.language.is_empty()
     }
@@ -456,6 +463,7 @@ pub struct SettingsUi {
     scale_down: UiId,
     scale_up: UiId,
     volume: UiId,
+    frame_rate: UiId,
     reset: UiId,
     back: UiId,
     language: UiId,
@@ -507,6 +515,17 @@ impl SettingsUi {
             .slider(strip)
             .layout(UiLayout::fixed(240.0, 34.0))
             .value(settings.volume)
+            .id();
+
+        let strip = ui.panel(root).layout(UiLayout::row(34.0).gap(8.0)).id();
+        ui.label(strip, "")
+            .text_key("settings.frame_rate")
+            .layout(UiLayout::fixed(150.0, 34.0))
+            .label_vertical_center(true);
+        let frame_rate = ui
+            .button(strip, "")
+            .layout(UiLayout::fixed(160.0, 34.0))
+            .name("settings.frame_rate")
             .id();
 
         let strip = ui.panel(root).layout(UiLayout::row(34.0).gap(8.0)).id();
@@ -585,6 +604,7 @@ impl SettingsUi {
             scale_down,
             scale_up,
             volume,
+            frame_rate,
             reset,
             back,
             language,
@@ -610,6 +630,15 @@ impl SettingsUi {
         ui.set_accessible_name(self.scale_down, strings.get("settings.smaller"));
         ui.set_accessible_name(self.scale_up, strings.get("settings.larger"));
         ui.set_accessible_name(self.volume, strings.get("settings.volume"));
+        let rate = match settings.frame_rate {
+            Some(rate) => strings.number(f64::from(rate), Some(0)),
+            None => strings.get("settings.no_limit").to_string(),
+        };
+        ui.set_text(self.frame_rate, &rate);
+        ui.set_accessible_name(
+            self.frame_rate,
+            format!("{}: {rate}", strings.get("settings.frame_rate")),
+        );
         let language = strings
             .table(strings.language())
             .map_or(strings.language(), |t| t.name());
@@ -741,6 +770,13 @@ fn click(ctx: &mut Ctx, state: &mut SettingsUi, id: UiId) {
         let settings = settings.clone();
         ctx.ui.set_scale(settings.ui_scale);
         state.refresh(&mut ctx.ui, &settings, ctx.input.actions(), strings(&ctx.world));
+    } else if id == state.frame_rate {
+        let settings = ctx.world.resource_mut::<Settings>();
+        let at = FRAME_RATES.iter().position(|&r| r == settings.frame_rate).unwrap_or(0);
+        settings.frame_rate = FRAME_RATES[(at + 1) % FRAME_RATES.len()];
+        let settings = settings.clone();
+        ctx.gfx.set_frame_limit(settings.frame_rate);
+        state.refresh(&mut ctx.ui, &settings, ctx.input.actions(), strings(&ctx.world));
     } else if id == state.language {
         let next = next_language(strings(&ctx.world), &ctx.world.resource::<Settings>().language);
         ctx.world.resource_mut::<Settings>().language = next;
@@ -782,10 +818,11 @@ fn click(ctx: &mut Ctx, state: &mut SettingsUi, id: UiId) {
     }
 }
 
-/// Installs the bindings and scale of `settings`.
+/// Installs the bindings, scale, volume and frame rate limit of `settings`.
 fn apply(ctx: &mut Ctx, settings: &Settings) {
     ctx.input.set_actions(bindings_for(&settings.controls));
     ctx.ui.set_scale(settings.ui_scale);
+    ctx.gfx.set_frame_limit(settings.frame_rate);
     menu_volume(ctx, settings.volume);
 }
 
