@@ -5,6 +5,9 @@ use std::collections::BTreeMap;
 
 use ponko_ecs::World;
 
+mod next_host;
+pub(crate) use next_host::swapped;
+
 use super::player_key::{self, Key, Me};
 use super::{NetMessages, NetStatus, PeerId, Replication};
 use crate::error::{Error, ErrorKind};
@@ -215,6 +218,48 @@ impl HostOptions {
 enum Change {
     Joined(PeerId, String),
     Left(PeerId, String),
+    Host(HostChanged),
+}
+
+/// Event, on every machine: the host is gone and another player hosts now
+/// ([`Replication::when_the_host_leaves`](super::Replication::when_the_host_leaves)).
+/// On that player's machine [`is_server`](super::Networking::is_server) is
+/// true from this frame on.
+///
+/// The host is always [`PeerId::HOST`], so two players changed places: the
+/// new host got that id, and the last one has the new host's if they come
+/// back. What a game keeps by id moves along with [`id_now`](Self::id_now):
+///
+/// ```
+/// use ponko::net::{HostChanged, PeerId};
+/// use ponko::prelude::*;
+/// use std::collections::HashMap;
+///
+/// struct Scores(HashMap<PeerId, u32>);
+///
+/// fn keep_scores(ctx: &mut Ctx) {
+///     for changed in ctx.events.read::<HostChanged>().to_vec() {
+///         let scores = ctx.world.resource_mut::<Scores>();
+///         scores.0 = scores.0.drain().map(|(id, n)| (changed.id_now(id), n)).collect();
+///     }
+/// }
+/// # let _ = Game::new("t", 1, 1).sim_system(keep_scores);
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[non_exhaustive]
+pub struct HostChanged {
+    /// The id the new host had until now.
+    pub was: PeerId,
+    /// What they are called.
+    pub name: String,
+}
+
+impl HostChanged {
+    /// The id now of the player who had `id` until now.
+    #[must_use]
+    pub fn id_now(&self, id: PeerId) -> PeerId {
+        next_host::swapped(id, self.was)
+    }
 }
 
 /// To a client: the number of the world it plays in from now on.
@@ -266,6 +311,8 @@ pub(crate) fn who_is_who(owners: &[Owner], players: &[(PeerId, Option<&str>, &st
 #[derive(serde::Serialize, serde::Deserialize)]
 struct List {
     you: PeerId,
+    /// The ids new hosts had, one for each change of host.
+    hosts: Vec<PeerId>,
     players: Vec<(PeerId, String, u32, bool, bool)>,
 }
 
@@ -299,6 +346,10 @@ pub(crate) struct Session {
     keys: BTreeMap<PeerId, String>,
     /// The link of each player but the host, to notice a new one.
     links: BTreeMap<PeerId, u64>,
+    /// Server: who this player is in the world, as clients prove it.
+    my_key: Option<internal::PlayerKey>,
+    /// The hosts before and after this one.
+    hosts: next_host::Hosts,
     /// Clients that said their name and aren't let in yet.
     waiting: BTreeMap<PeerId, String>,
     changes: Vec<Change>,
@@ -594,6 +645,9 @@ impl Session {
         if let Some(why) = &self.failed {
             return NetStatus::Failed(why.clone());
         }
+        if self.is_moving() {
+            return NetStatus::Connecting;
+        }
         let Some(messages) = messages else {
             return if self.is_entering() {
                 NetStatus::Connecting
@@ -642,18 +696,23 @@ impl Session {
             Some(m) if m.is_host() => {
                 let ready = |peer| !replicated || replication.is_ready(peer);
                 self.update_host(m, ready, |peer| replication.place_of(peer), now);
+                if replication.goes_on() {
+                    self.write_will(m);
+                }
             }
-            Some(m) => self.update_client(m),
+            Some(m) => {
+                self.update_client(m);
+                self.go_on(m, now, replication.can_take_over());
+                if m.link_of(PeerId::HOST).is_none() && !self.is_moving() {
+                    // Nobody left: this player did, or the host.
+                    self.players.clear();
+                }
+            }
             // A game played alone has its one player.
             None if replicated && !self.is_away() && !self.dedicated => _ = self.add_me(),
             None => {}
         }
-        for change in self.changes.drain(..) {
-            match change {
-                Change::Joined(player, name) => events.send(PlayerJoined { player, name }),
-                Change::Left(player, name) => events.send(PlayerLeft { player, name }),
-            }
-        }
+        self.tell(events);
     }
 
     /// Server, after [`update`](Self::update): who begins in a level gets the
@@ -702,6 +761,7 @@ impl Session {
         let world = *self.world.get_or_insert_with(internal::secret);
         if !self.dedicated && !self.keys.contains_key(&PeerId::HOST) {
             let mine = internal::player_key(&self.my_secret(storage), &world);
+            self.my_key = Some(mine);
             self.keys.insert(PeerId::HOST, player_key::to_text(&mine));
         }
         player_key::to_text(&world)
@@ -800,10 +860,13 @@ impl Session {
         let admitted: Vec<PeerId> = self.waiting.keys().copied().filter(|&p| ready(p)).collect();
         for peer in admitted {
             let name = self.waiting.remove(&peer).unwrap_or_default();
-            let name = unique(&name, &self.players);
-            self.add(peer, name, false);
             changed = true;
+            if !self.is_back(peer) {
+                let name = unique(&name, &self.players);
+                self.add(peer, name, false);
+            }
         }
+        changed |= self.miss(now);
         for p in &mut self.players {
             let loading = !place(p.id).0;
             changed |= std::mem::replace(&mut p.loading, loading) != loading;
@@ -820,6 +883,7 @@ impl Session {
     fn send_list(&self, m: &mut NetMessages) {
         let mut list = List {
             you: PeerId::HOST,
+            hosts: self.hosts.swaps.clone(),
             players: self
                 .players
                 .iter()
@@ -844,10 +908,6 @@ impl Session {
                 self.greeted = link;
             }
         }
-        if link.is_none() {
-            // Nobody left: this player did, or the host.
-            self.players.clear();
-        }
         while let Some((_, bytes)) = m.next_session() {
             if let Some((&WORLD, world)) = bytes.split_first()
                 && let Ok(world) = Key::try_from(world)
@@ -858,11 +918,15 @@ impl Session {
                 continue;
             }
             let Some((&PLAYERS, list)) = bytes.split_first() else {
+                if let Some((&next_host::WILL, will)) = bytes.split_first() {
+                    self.hear_will(will);
+                }
                 continue;
             };
             let Ok(list) = rmp_serde::from_slice::<List>(list) else {
                 continue;
             };
+            self.hear_hosts(list.hosts);
             let gone: Vec<PeerId> = self
                 .players
                 .iter()

@@ -79,6 +79,17 @@ pub(crate) struct Meta {
     pub(crate) epoch: u16,
     /// Which declared prefab it is, from 1 on; 0: none.
     pub(crate) prefab: u16,
+    pub(crate) marks: Marks,
+}
+
+/// What a client needs of an entity only once it is the host.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Marks {
+    pub(crate) made_for: Option<PeerId>,
+    pub(crate) stays: bool,
+    pub(crate) global: bool,
+    /// Its player's character.
+    pub(crate) character: bool,
 }
 
 /// One entity's replicated state: which kinds it has, its meta, its words.
@@ -89,22 +100,45 @@ pub(crate) struct View<'a> {
     pub(crate) words: &'a [u32],
 }
 
-/// Owner, epoch and prefab, as variable-length numbers: 24 bits for a
+/// Owner, epoch, prefab and marks, as variable-length numbers: 24 bits for a
 /// server-owned entity that never changed hands.
 pub(crate) fn write_meta(w: &mut BitWriter, meta: Meta) {
     w.write_varint(meta.owner.map_or(0, |p| p.to_bits().saturating_add(1)));
     w.write_varint(u64::from(meta.epoch));
-    w.write_varint(u64::from(meta.prefab));
+    let marks = meta.marks;
+    let made_for = match marks.made_for {
+        None => 0,
+        other if other == meta.owner => 1,
+        Some(_) => 2,
+    };
+    let flags = u64::from(marks.stays) | u64::from(marks.global) << 1 | u64::from(marks.character) << 2 | made_for << 3;
+    w.write_varint(u64::from(meta.prefab) << 5 | flags);
+    if let (2, Some(peer)) = (made_for, marks.made_for) {
+        w.write_varint(peer.to_bits());
+    }
 }
 
 pub(crate) fn read_meta(r: &mut BitReader<'_>) -> Option<Meta> {
     let owner = r.read_varint()?;
     let epoch = u16::try_from(r.read_varint()?).ok()?;
-    let prefab = u16::try_from(r.read_varint()?).ok()?;
+    let owner = owner.checked_sub(1).map(PeerId::from_bits);
+    let rest = r.read_varint()?;
+    let made_for = match rest >> 3 & 3 {
+        0 => None,
+        1 => Some(owner?),
+        2 => Some(PeerId::from_bits(r.read_varint()?)),
+        _ => return None,
+    };
     Some(Meta {
-        owner: owner.checked_sub(1).map(PeerId::from_bits),
+        owner,
         epoch,
-        prefab,
+        prefab: u16::try_from(rest >> 5).ok()?,
+        marks: Marks {
+            made_for,
+            stays: rest & 1 != 0,
+            global: rest & 2 != 0,
+            character: rest & 4 != 0,
+        },
     })
 }
 
@@ -349,11 +383,22 @@ mod tests {
                 owner: Some(PeerId::HOST),
                 epoch: 7,
                 prefab: 0,
+                marks: Marks {
+                    made_for: Some(PeerId::HOST),
+                    character: true,
+                    ..Marks::default()
+                },
             },
             Meta {
                 owner: Some(PeerId::from_bits(900)),
                 epoch: u16::MAX,
                 prefab: u16::MAX,
+                marks: Marks {
+                    made_for: Some(PeerId::from_bits(3)),
+                    stays: true,
+                    global: true,
+                    character: false,
+                },
             },
         ] {
             let mut w = BitWriter::default();
