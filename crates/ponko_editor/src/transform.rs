@@ -245,7 +245,9 @@ pub fn local_2d(doc: &Document, id: Id) -> Option<d2::Transform> {
 /// As [`local_2d`], in 3D.
 pub fn local_3d(doc: &Document, id: Id) -> Option<d3::Transform> {
     whole(doc, id, "Transform3D")?;
-    let link = doc.component(id, "HeldItem").or_else(|| doc.component(id, "Attached3D"))?;
+    let link = doc
+        .component(id, "HeldItem")
+        .or_else(|| doc.component(id, "Attached3D"))?;
     Some(link.get("offset").map_or_else(d3::Transform::default, read_3d))
 }
 
@@ -322,7 +324,9 @@ mod tests {
         let at = world_3d(&doc, id).unwrap().position;
         // Models look along +Z, so what is before them is there too.
         assert!((at - Vec3::new(4.5, 1.1, 3.0)).length() < 1e-4, "{at}");
-        doc.edit("Move", |tx| place_3d(tx, id, &d3::Transform::at(Vec3::new(5.0, 1.6, 4.0))));
+        doc.edit("Move", |tx| {
+            place_3d(tx, id, &d3::Transform::at(Vec3::new(5.0, 1.6, 4.0)))
+        });
         let offset = local_3d(&doc, id).unwrap().position;
         assert!((offset - Vec3::new(0.0, 0.0, -2.0)).length() < 1e-3, "{offset}");
         let own = doc.component(id, "Transform3D").unwrap();
