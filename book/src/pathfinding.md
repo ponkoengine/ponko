@@ -118,6 +118,57 @@ with no call into the engine per lookup. Take a new view after every
 Moving a unit straight along the direction can clip a wall corner, so the
 example moves with `nav.slide`.
 
+## Agents that walk by themselves
+
+For enemies and units in 2D you don't have to steer at all. Put the `NavGrid`
+into the world and give each unit a `d2::NavAgent`: it walks to its
+`destination`, around walls and around the others.
+
+```rust
+# use ponko::prelude::*;
+# use ponko::flow::NavGrid;
+# #[derive(Component)]
+# struct Player;
+fn enter(ctx: &mut Ctx) {
+    let area = Rect::new(0.0, 0.0, 640.0, 416.0);
+    let nav = NavGrid::bake_level(ctx, area, 16.0, 6.0);
+    ctx.world.insert_resource(nav);
+    let slime = d2::NavAgent { speed: 60.0, radius: 6.0, ..Default::default() };
+    ctx.world.spawn((d2::Transform::at(vec2(500.0, 80.0)), slime));
+}
+
+/// A simulation system: all of them chase the player.
+fn chase(ctx: &mut Ctx) {
+    let mut players = ctx.world.query::<&d2::Transform>().filter::<With<Player>>();
+    let Some(at) = players.iter().map(|t| t.position).next() else { return };
+    ctx.world.query::<&mut d2::NavAgent>().for_each(|slime| slime.destination = Some(at));
+}
+```
+
+Agents that go to the same cell share one flow field, so a hundred slimes cost
+one search. `status()` says `Moving`, `Arrived`, `AsNearAsPossible` or `NoWay`,
+and `velocity()` is for the walk animation. They are saved and rolled back like
+any component. Change the grid with `ctx.world.resource_mut::<NavGrid>()`, for
+a door say, and they find the new way.
+
+Send a group with one order. Each unit gets a place of its own, in the open and
+not in a wall, stands still there, and nobody pushes for the same point:
+
+```rust
+# use ponko::prelude::*;
+use ponko::flow::{Formation, OrderId};
+
+fn send(ctx: &mut Ctx, squad: &[Entity], at: Vec2) -> Option<OrderId> {
+    let line = Formation::Rows { columns: 8 };
+    ctx.order_move_2d(squad, at, line).map(|order| order.id)
+}
+// later: `ctx.order_done(id)`
+```
+
+The formations and what else an order does are the same
+[as in 3D](navigation3d.md#sending-a-group). C and C++ have the flow fields but
+not these agents yet.
+
 ## Goals nobody can stand on
 
 A player who hugs a wall is often on a cell that is marked as wall, and a

@@ -697,7 +697,7 @@ static void ui_presets_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_ui_theme_ex(ctx, PONKO_UI_SCREEN, &theme) == PONKO_OK && theme.theme.title_size > theme.theme.text_size);
     theme.theme.title = (PonkoColor){1, 1, 0, 1};
     theme.theme.title_size = 30;
-    theme.theme.accent = (PonkoColor){0, 1, 0, 1};
+    theme.theme.accent = theme.theme.border = (PonkoColor){0, 1, 0, 1};
     CHECK(ponko_ctx_ui_set_theme_ex(ctx, PONKO_UI_SCREEN, &theme) == PONKO_OK);
     PonkoUiPaint paint;
     CHECK(ponko_ctx_ui_paint(ctx, PONKO_UI_SCREEN, title, &paint) == PONKO_OK);

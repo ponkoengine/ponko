@@ -149,6 +149,7 @@ fn allocations(declared: bool) -> u64 {
             let agent = NavAgent3D {
                 speed: 0.5,
                 destination: Some(vec3(8.0, 0.0, i as f32 - 2.0)),
+                avoidance: false,
                 ..Default::default()
             };
             ctx.world

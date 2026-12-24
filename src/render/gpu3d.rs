@@ -217,6 +217,8 @@ const SCENE_DEPTH_NEARER: wgpu::CompareFunction = wgpu::CompareFunction::Greater
 /// The scene depth's test for what only reads it (the sky at the far
 /// plane, particles): as near or nearer.
 const SCENE_DEPTH_NEARER_OR_EQUAL: wgpu::CompareFunction = wgpu::CompareFunction::GreaterEqual;
+/// What [`SCENE_DEPTH_NEARER`] leaves out.
+const SCENE_DEPTH_HIDDEN: wgpu::CompareFunction = wgpu::CompareFunction::LessEqual;
 /// The usage the sun's shadow map adds in tests, so they can read it back
 /// (`Renderer3D::shadow_map_bytes`); otherwise none.
 const SHADOW_READBACK: wgpu::TextureUsages = if cfg!(test) {
@@ -1263,6 +1265,7 @@ impl Renderer3D {
                 mesh_arena: Default::default(),
                 materials: Vec::new(),
                 refractors: 0,
+                in_front: 0,
                 glossy: None,
                 noted: Vec::new(),
                 buffered_meshes: false,

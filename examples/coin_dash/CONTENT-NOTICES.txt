@@ -53,8 +53,10 @@ assets/coin_dash/fonts/NotoSansArabic-UI.ttf
     Licensed under the SIL Open Font License 1.1, copied with the subset's
     description in assets/coin_dash/fonts/OFL.txt.
 
-assets/coin_dash/lang/en.json, assets/coin_dash/lang/ar.json
-    The game's text in English and Arabic, written for this example.
+assets/coin_dash/lang/en.json, assets/coin_dash/lang/ar.json,
+assets/coin_dash/lang/cpp/en.json, assets/coin_dash/lang/cpp/ar.json
+    The game's text in English and Arabic, written for this example. The
+    second pair is the C++ version's.
 assets/coin_dash/ui/pause.json, assets/coin_dash/project.json
     The pause menu and the project file, written for this example.
     Copyright (c) 2026 Leon Mamić and Ponko contributors.

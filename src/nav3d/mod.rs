@@ -13,13 +13,14 @@
 //! included.
 //! The game moves the agents every tick (`systems::step_navmesh3d`), headless servers included.
 //! Agents directly own their Transform3D: do not also attach a physics body or
-//! character controller. Crowd avoidance is opt-in. Bake for the largest
+//! character controller. Agents avoid each other unless they opt out. Bake for the largest
 //! agent radius/height; agents larger than that radius are stopped.
 
 #![deny(missing_docs)]
 
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
+use crate::orders::{Groups, Part};
 use crate::render::MeshData;
 use changes::{Area, Changes, Layout};
 use glam::{Vec2, Vec3};
@@ -34,6 +35,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 mod carve;
 mod changes;
+mod order;
 mod save;
 mod shape;
 
@@ -485,6 +487,8 @@ struct NavState {
     crowd: Option<crowd::Crowd>,
     crowd_seen: Vec<bool>,
     crowd_owners: Vec<Option<Entity>>,
+    /// The orders on their way, kept to avoid reallocating.
+    groups: Groups,
     crowd_workspace: Workspace,
     crowd_stats: NavCrowdStats,
     /// Routes planned for agents, for the tests that count them.
@@ -863,6 +867,7 @@ impl NavState {
             crowd: None,
             crowd_seen: Vec::new(),
             crowd_owners: Vec::new(),
+            groups: Groups::default(),
             crowd_workspace: Workspace::new(),
             crowd_stats: NavCrowdStats::default(),
             #[cfg(test)]
@@ -1434,11 +1439,13 @@ pub struct NavAgent3D {
     /// nothing leads to the destination, instead of going as near as possible.
     /// Default false.
     pub stay_if_unreachable: bool,
-    /// Opt into DetourCrowd. Disabled by default to preserve existing movement.
-    /// Stopped opted-in agents remain neighbours; opted-out agents are ignored.
+    /// Walk around other agents instead of through them (DetourCrowd). On by
+    /// default. Agents that stand still are walked around too; agents without
+    /// it, or with a `radius` of 0, are ignored by the others and cost less,
+    /// such as the only one in a level or a rat among many.
     /// ```
     /// # use ponko::prelude::*;
-    /// assert!(!ponko::d3::NavAgent::default().avoidance);
+    /// assert!(ponko::d3::NavAgent::default().avoidance);
     /// ```
     pub avoidance: bool,
     /// Nonnegative separation steering weight (not a right-of-way priority).
@@ -1478,7 +1485,7 @@ impl Default for NavAgent3D {
             acceleration: 10.0,
             destination: None,
             stay_if_unreachable: false,
-            avoidance: false,
+            avoidance: true,
             avoidance_weight: 2.0,
             neighbour_distance: 3.6,
             state: NavAgentState::new(),
@@ -1520,6 +1527,8 @@ pub struct NavAgentState {
     /// How the last step moved the agent, in m/s.
     velocity: Vec3,
     status: NavAgentStatus,
+    /// The order it follows, from `Ctx::order_move`.
+    order: Option<Part>,
     /// It comes from a save and hasn't been looked at since.
     loaded: bool,
 }
@@ -1541,6 +1550,7 @@ struct Progress {
     speed: f32,
     velocity: Vec3,
     status: NavAgentStatus,
+    order: Option<Part>,
 }
 
 impl From<NavAgentState> for Progress {
@@ -1558,6 +1568,7 @@ impl From<NavAgentState> for Progress {
             speed: s.speed,
             velocity: s.velocity,
             status: s.status,
+            order: s.order,
         }
     }
 }
@@ -1575,6 +1586,7 @@ impl From<Progress> for NavAgentState {
             speed: p.speed,
             velocity: p.velocity,
             status: p.status,
+            order: p.order,
             loaded: true,
             ..Self::new()
         }
@@ -1622,7 +1634,7 @@ impl NavAgent3D {
     /// let floor = ponko::nav::NavSource::from_mesh(&ponko::render::MeshData::plane(20.0), Transform::default());
     /// let mut world = Game::new("guard", 1, 1).run_headless_with(120, |ctx| {
     ///     ctx.world.insert_resource(NavMesh::bake(&[floor], Default::default()).unwrap());
-    ///     let guard = NavAgent { destination: Some(Vec3::X * 2.0), ..Default::default() };
+    ///     let guard = NavAgent { destination: Some(Vec3::X * 2.0), avoidance: false, ..Default::default() };
     ///     ctx.world.spawn((Transform::default(), guard));
     /// });
     /// let guard = world.query::<&NavAgent>().iter().next().unwrap();
@@ -1662,6 +1674,9 @@ impl NavAgent3D {
             *p -= delta;
         }
         s.expected_position -= delta;
+        if let Some(order) = &mut s.order {
+            order.shift_origin(delta);
+        }
     }
 }
 
@@ -1681,12 +1696,16 @@ impl NavAgentState {
             speed: 0.0,
             velocity: Vec3::ZERO,
             status: NavAgentStatus::Idle,
+            order: None,
             loaded: false,
         }
     }
     /// No step has seen it yet: nothing to save.
     fn is_new(&self) -> bool {
-        self.planned_destination.is_none() && self.expected_position.is_nan() && self.status == NavAgentStatus::Idle
+        self.planned_destination.is_none()
+            && self.expected_position.is_nan()
+            && self.status == NavAgentStatus::Idle
+            && self.order.is_none()
     }
     /// What it means to have come to the end of the route. One that was cut
     /// off is planned on from here in the next step.
@@ -1829,6 +1848,7 @@ fn step(nav: &mut NavState, world: &mut World, dt: f32) {
         nav.carve_failed = true;
         nav.apply_obstacles();
     }
+    order::step(world, &mut nav.groups, dt);
     step_crowd(world, nav, dt);
     follow_paths(world, nav, dt);
 }
@@ -1864,7 +1884,7 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
     let changes = &mut nav.changes;
     let mut search = Search::new(&nav.mesh, &nav.settings);
     world.query::<(&mut Transform3D, &mut NavAgent3D)>().for_each(|(t, a)| {
-        if a.avoidance {
+        if a.avoids() {
             return;
         }
         if a.state.crowd_id.take().is_some() {
@@ -1887,6 +1907,14 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
             a.state.stop(NavAgentStatus::Idle);
             return;
         };
+        let part = a.part().copied();
+        if let Some(part) = part.filter(|part| part.settled) {
+            a.state.stop(order::status(&part));
+            a.state.expected_position = t.position;
+            return;
+        }
+        let waits = part.is_some_and(|part| part.waits > 0);
+        let speed = part.map_or(a.speed, |part| part.speed(a.speed));
         let s = &mut a.state;
         if t.position != s.expected_position {
             // Teleported, or a copy of another agent: from a standstill.
@@ -1897,9 +1925,10 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
             s.layout = Some(changes.now().clone());
         }
         s.loaded = false;
-        if s.planned_destination != Some(destination)
-            || (!changes.is_now(s.layout.as_ref())
-                && path_affected(s, changes, &nav.mesh, t.position + o, destination + o))
+        if !waits
+            && (s.planned_destination != Some(destination)
+                || (!changes.is_now(s.layout.as_ref())
+                    && path_affected(s, changes, &nav.mesh, t.position + o, destination + o)))
         {
             #[cfg(test)]
             {
@@ -1931,7 +1960,7 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
             s.layout = Some(changes.now().clone());
         }
         let start = t.position;
-        s.speed = (s.speed + a.acceleration * dt).min(a.speed);
+        s.speed = (s.speed + a.acceleration * dt).min(speed);
         let reach = s.speed * dt;
         let mut left = reach;
         while let Some(&target) = s.path.get(s.corner) {
@@ -1952,7 +1981,9 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
             // keeps up with a moving target doesn't start over every tick.
             s.speed = (reach - left) / dt;
             s.remaining = 0.0;
-            s.status = if s.path.is_empty() {
+            s.status = if waits {
+                NavAgentStatus::Moving
+            } else if s.path.is_empty() {
                 NavAgentStatus::NoRoute
             } else {
                 s.at_the_end()
@@ -2057,6 +2088,15 @@ fn crowd_progress(a: &mut NavAgent3D, agent: &crowd::CrowdAgent) -> (NavAgentSta
     if a.destination.is_none() {
         return (NavAgentStatus::Idle, 0.0);
     }
+    if let Some(part) = a.part() {
+        if part.settled {
+            return (order::status(part), 0.0);
+        }
+        if part.waits > 0 {
+            let left = part.place.distance(a.state.expected_position);
+            return (NavAgentStatus::Moving, left);
+        }
+    }
     if matches!(
         agent.target_state,
         crowd::TargetState::None | crowd::TargetState::Failed
@@ -2085,7 +2125,7 @@ const AT_ONCE: f32 = 1.0e6;
 // Persistent slots preserve velocity/corridors; the crowd is only made again when
 // it is full. No entity-index scan per neighbour.
 fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
-    let count = world.query::<&NavAgent3D>().iter().filter(|a| a.avoidance).count();
+    let count = world.query::<&NavAgent3D>().iter().filter(|a| a.avoids()).count();
     if count == 0 && nav.crowd.is_none() {
         return;
     }
@@ -2117,7 +2157,7 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
     world
         .query::<(Entity, &mut Transform3D, &mut NavAgent3D)>()
         .for_each(|(entity, t, a)| {
-            if !a.avoidance {
+            if !a.avoids() {
                 return;
             }
             // Component clones and restored transforms cannot inherit another entity's slot.
@@ -2173,17 +2213,26 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                 }
                 at = ground;
             }
+            let part = a.part().copied();
+            let settled = part.is_some_and(|part| part.settled);
+            let waits = part.is_some_and(|part| part.waits > 0);
+            let speed = part.map_or(a.speed, |part| part.speed(a.speed));
             let mut p = crowd::AgentParams::default();
             p.radius = a.radius * 1.3;
             p.height = nav.settings.agent_height;
-            p.max_speed = a.speed;
+            p.max_speed = speed;
             p.max_acceleration = a.acceleration;
             p.collision_query_range = a.neighbour_distance;
             p.separation_weight = a.avoidance_weight;
+            if part.is_some_and(|part| part.is_near(t.position)) {
+                // The places have room between them already: keeping further
+                // away would hold it off its own.
+                p.separation_weight = 0.0;
+            }
             if kept.is_none() && !moved && a.state.speed > 0.0 {
                 // A new slot stands still. An agent that was walking goes on at
                 // its speed: up to there at once, and no faster this tick.
-                p.max_speed = (a.state.speed + a.acceleration * dt).min(a.speed);
+                p.max_speed = (a.state.speed + a.acceleration * dt).min(speed);
                 p.max_acceleration = AT_ONCE;
             }
             a.state.crowd_id = kept.or_else(|| c.add_agent(&mut nav.crowd_workspace, &nav.mesh, at.to_array(), p).ok());
@@ -2195,8 +2244,16 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
             nav.crowd_seen[id.0] = true;
             nav.crowd_owners[id.0] = Some(entity);
             let _ = c.update_agent_parameters(id, p);
-            let to = a.destination;
-            let asked = kept.is_none() || a.destination != a.state.planned_destination;
+            // One that has settled wants nothing more: the crowd leaves it
+            // where it stands, and it pushes nobody.
+            let to = a.destination.filter(|_| !settled);
+            if settled
+                && c.agent(id)
+                    .is_some_and(|agent| agent.target_state != crowd::TargetState::None)
+            {
+                let _ = c.reset_move_target(id);
+            }
+            let asked = !waits && (kept.is_none() || a.destination != a.state.planned_destination);
             // The crowd finishes long searches over several ticks. Asking again
             // would start over, so a change waits until the route is there.
             let searching = !asked
@@ -2209,6 +2266,7 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                 });
             let affected = asked
                 || (changed
+                    && !waits
                     && !searching
                     && to
                         .zip(c.agent(id))
@@ -2235,7 +2293,7 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                 }
                 a.state.planned_destination = a.destination;
             }
-            if changed && !searching {
+            if changed && !searching && !waits {
                 a.state.layout = Some(changes.now().clone());
             }
         });
@@ -2261,7 +2319,7 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
     world
         .query::<(Entity, &mut Transform3D, &mut NavAgent3D)>()
         .for_each(|(entity, t, a)| {
-            if a.avoidance
+            if a.avoids()
                 && let Some(agent) = a
                     .state
                     .crowd_id

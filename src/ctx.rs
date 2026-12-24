@@ -566,6 +566,7 @@ impl Ctx {
         crate::reflect::reflect_skeleton2d(&mut world);
         crate::reflect::reflect_audio_source2d(&mut world);
         crate::reflect::reflect_text2d(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::d2::NavAgent>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::ai::Brain>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::ai::Blackboard>(&mut world);
         #[cfg(feature = "3d")]
@@ -1782,6 +1783,9 @@ impl Ctx {
         self.assets.reload_began = Some(web_time::Instant::now());
         let mut changed = std::mem::take(&mut self.assets.reload_pending);
         self.assets.watcher.changed(now, &mut changed);
+        if !changed.is_empty() {
+            crate::slow_frames::reloaded();
+        }
         self.reload_imports(&mut changed);
         #[cfg(feature = "3d")]
         {
@@ -1965,7 +1969,7 @@ impl Ctx {
         }
         let gpu_frame = self.gfx.renderer.as_ref().and_then(Renderer::gpu_frame);
         self.perf.entities = self.world.len();
-        self.perf.record_frame(sample, gpu_frame)
+        self.perf.record_frame(sample, gpu_frame, self.time.fixed_steps())
     }
 
     /// Starts or stops the deeper profiling to match what's wanted.
@@ -2030,6 +2034,10 @@ impl Ctx {
         }
         let mut text = std::mem::take(self.perf.profiler.hud_text_mut());
         let base = text.len();
+        // The last slow frame is the first thing to read.
+        let slow = self.perf.slow.last_text();
+        text.insert_str(0, slow);
+        let base = base + slow.len();
         #[cfg(all(feature = "3d", feature = "window"))]
         if let Some(sizes) = self
             .gfx
@@ -2056,6 +2064,7 @@ impl Ctx {
             },
         );
         text.truncate(base);
+        text.drain(..self.perf.slow.last_text().len());
         *self.perf.profiler.hud_text_mut() = text;
     }
 
