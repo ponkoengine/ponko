@@ -26,7 +26,7 @@ flowchart TD
 | Boundary | Current responsibility and source |
 |---|---|
 | `ponko` | Public facade and integrated game services: [src/lib.rs](src/lib.rs), [src/ctx.rs](src/ctx.rs), [src/game.rs](src/game.rs). Feature flags select windowing, audio, inspector, physics, navigation and 3D. |
-| `ponko_base` | What every part shares and nothing else: `Error`. Knows nothing of the engine; `ponko` re-exports it under its own paths ([src/error.rs](src/error.rs)): [crates/ponko_base](crates/ponko_base/README.md). |
+| `ponko_base` | What every part shares and nothing else: `Error`, `Color`. Knows nothing of the engine; `ponko` re-exports each under its own path ([src/error.rs](src/error.rs)): [crates/ponko_base](crates/ponko_base/README.md). |
 | `ponko_ecs` | Entities, column storage, queries, commands and resources: [crates/ponko_ecs/src](crates/ponko_ecs/src). It does not own the window or GPU. |
 | `ponko_macros` | Derive macros (`#[derive(Component)]`) re-exported by `ponko_ecs` and `ponko`: [crates/ponko_macros](crates/ponko_macros). |
 | Rendering | Device/surface and frame coordination in [src/render/gpu.rs](src/render/gpu.rs); 3D coordination in [src/render/gpu3d.rs](src/render/gpu3d.rs); game-facing 3D types in [src/three](src/three). |
