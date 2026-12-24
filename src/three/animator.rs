@@ -1,5 +1,6 @@
 //! Shared animation graphs and per-entity playback.
-use super::{AnimationClip, Skeleton, Transform3D};
+use super::pose::{Joints, Op, Outgoing, Playing, Reference, Sampled, Want};
+use super::{AnimationClip, Skeleton, SkeletonJoint, Transform3D};
 use crate::anim::graph::{
     AnimationEvent, AnimationGraphError, AnimationParameter, AnimationTransition, MAX_EVENTS, ParamId, Played, StateId,
 };
@@ -9,7 +10,8 @@ use crate::anim::graph::{
 };
 use glam::{Quat, Vec2, Vec3};
 use ponko_ecs::Component;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 pub(crate) mod character;
 
@@ -225,11 +227,60 @@ impl AnimationState {
 #[derive(Debug)]
 pub struct AnimationGraph {
     parameters: Vec<AnimationParameter>,
-    states: Vec<AnimationState>,
+    pub(super) states: Vec<AnimationState>,
     transitions: Vec<AnimationTransition>,
     initial: usize,
+    /// No other graph of this program has it.
+    pub(super) id: u64,
+    clips: Vec<AnimationClip>,
+    /// What the clips do, looked up once (and again after a reload).
+    facts: Mutex<Facts>,
+    /// Whether a clip keys more than joints: 0 not known, else the reloads
+    /// it was found after times two, plus 2 or 3 (yes).
+    more: AtomicU64,
+}
+#[derive(Debug, Default)]
+struct Facts {
+    reloads: u64,
+    /// How far each joint of a list is moved from its parent, and scaled.
+    reach: Vec<(Weak<[SkeletonJoint]>, Arc<[(f32, f32)]>)>,
 }
 impl AnimationGraph {
+    /// Whether a clip of it keys morph weights or properties.
+    pub(super) fn keys_more_than_joints(&self) -> bool {
+        let now = (super::clip::reloads() + 1) * 2;
+        match self.more.load(Ordering::Relaxed) {
+            known if known & !1 == now => known & 1 == 1,
+            _ => {
+                let more = self.clips.iter().any(AnimationClip::keys_more_than_joints);
+                self.more.store(now | u64::from(more), Ordering::Relaxed);
+                more
+            }
+        }
+    }
+    /// Per joint of `joints`: the furthest any clip moves it from its parent,
+    /// and the most it scales it, its rest pose included.
+    pub(super) fn reach(&self, joints: &Joints) -> Arc<[(f32, f32)]> {
+        let mut facts = self.facts.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = super::clip::reloads();
+        if facts.reloads != now {
+            facts.reloads = now;
+            facts.reach.clear();
+        }
+        let known = |(of, _): &&(Weak<[SkeletonJoint]>, _)| std::ptr::addr_eq(of.as_ptr(), Arc::as_ptr(joints));
+        if let Some((_, reach)) = facts.reach.iter().find(known) {
+            return reach.clone();
+        }
+        facts.reach.retain(|(of, _)| of.strong_count() > 0);
+        let rest = |j: &SkeletonJoint| (j.rest.position.length(), j.rest.scale.abs().max_element());
+        let mut reach: Vec<(f32, f32)> = joints.iter().map(rest).collect();
+        for clip in &self.clips {
+            clip.raise_reach(joints, &mut reach);
+        }
+        let reach: Arc<[(f32, f32)]> = reach.into();
+        facts.reach.push((Arc::downgrade(joints), reach.clone()));
+        reach
+    }
     /// Checks ids, parameter kinds, finite clocks and nonempty trees, and
     /// returns the shared graph.
     ///
@@ -276,11 +327,20 @@ impl AnimationGraph {
             s.events.sort_by(|a, b| a.time.total_cmp(&b.time));
         }
         check_transitions(&parameters, &transitions, states.len())?;
+        static GRAPHS: AtomicU64 = AtomicU64::new(1);
+        let mut clips = Vec::new();
+        for s in &states {
+            s.motion.clips(&mut clips);
+        }
         Ok(Arc::new(Self {
             parameters,
             states,
             transitions,
             initial: initial.0,
+            id: GRAPHS.fetch_add(1, Ordering::Relaxed),
+            clips,
+            facts: Mutex::default(),
+            more: AtomicU64::new(0),
         }))
     }
 }
@@ -327,14 +387,15 @@ impl Motion {
         }
     }
     #[allow(clippy::too_many_arguments)]
-    fn sample(
+    pub(super) fn sample(
         &self,
         time: f64,
         looping: bool,
         weight: f32,
         p: &[AnimationParameter],
-        output: &mut Skeleton,
-        scratch: &mut Skeleton,
+        of: (&Joints, Want),
+        output: &mut Sampled,
+        scratch: &mut Sampled,
         total: &mut f32,
     ) {
         if weight <= 0. {
@@ -342,7 +403,7 @@ impl Motion {
         }
         match self {
             Self::Clip(c) => {
-                scratch.reset_pose();
+                scratch.reset(of.0, of.1);
                 // Within one loop before narrowing: the clock counts whole
                 // loops in f64, so the pose stays exact however long it runs.
                 let t = if looping && c.duration() > 0. {
@@ -350,34 +411,35 @@ impl Motion {
                 } else {
                     time
                 };
-                c.sample(t as f32, scratch);
+                c.sample_into(t as f32, of.0, of.1, scratch);
                 *total += weight;
-                mix(&mut output.pose, &scratch.pose, weight / *total);
-                output.morphs.mix(&scratch.morphs, weight / *total);
+                output.mix(scratch, weight / *total, of.1);
             }
             Self::Blend1D { parameter, children } => {
                 let v = float_parameter(p, *parameter);
                 let hi = children.partition_point(|(t, _)| *t <= v);
                 if hi == 0 {
-                    children[0].1.sample(time, looping, weight, p, output, scratch, total);
+                    children[0]
+                        .1
+                        .sample(time, looping, weight, p, of, output, scratch, total);
                 } else if hi == children.len() {
                     children[hi - 1]
                         .1
-                        .sample(time, looping, weight, p, output, scratch, total);
+                        .sample(time, looping, weight, p, of, output, scratch, total);
                 } else {
                     let f = (v - children[hi - 1].0) / (children[hi].0 - children[hi - 1].0);
                     children[hi - 1]
                         .1
-                        .sample(time, looping, weight * (1. - f), p, output, scratch, total);
+                        .sample(time, looping, weight * (1. - f), p, of, output, scratch, total);
                     children[hi]
                         .1
-                        .sample(time, looping, weight * f, p, output, scratch, total);
+                        .sample(time, looping, weight * f, p, of, output, scratch, total);
                 }
             }
             Self::Blend2D { x, y, children } => {
                 let v = Vec2::new(float_parameter(p, *x), float_parameter(p, *y));
                 if let Some((_, c)) = children.iter().find(|(point, _)| *point == v) {
-                    c.sample(time, looping, weight, p, output, scratch, total);
+                    c.sample(time, looping, weight, p, of, output, scratch, total);
                 } else {
                     // f64 avoids overflow near points and at large finite parameters.
                     let distance = |point: Vec2| {
@@ -392,6 +454,7 @@ impl Motion {
                             looping,
                             weight * ((1. / distance(*point)) / sum) as f32,
                             p,
+                            of,
                             output,
                             scratch,
                             total,
@@ -412,11 +475,11 @@ impl Motion {
         to: f64,
         looping: bool,
         p: &[AnimationParameter],
-        skeleton: &Skeleton,
+        joints: &Joints,
         root: usize,
     ) -> (Vec3, f32) {
         let mut sum = (Vec3::ZERO, 0.);
-        self.add_root_delta(from, to, looping, 1., p, skeleton, root, &mut sum);
+        self.add_root_delta(from, to, looping, 1., p, joints, root, &mut sum);
         sum
     }
     #[allow(clippy::too_many_arguments)]
@@ -427,7 +490,7 @@ impl Motion {
         looping: bool,
         weight: f32,
         p: &[AnimationParameter],
-        skeleton: &Skeleton,
+        joints: &Joints,
         root: usize,
         sum: &mut (Vec3, f32),
     ) {
@@ -441,18 +504,18 @@ impl Motion {
                 looping,
                 w,
                 p,
-                skeleton,
+                joints,
                 root,
                 sum,
             );
         };
         match self {
             Self::Clip(c) => {
-                let Some(rest) = skeleton.joints().get(root).map(|j| j.rest.rotation) else {
+                let Some(rest) = joints.get(root).map(|j| j.rest.rotation) else {
                     return;
                 };
                 let at = |t: f32| {
-                    let pose = c.sample_joint(t, skeleton, root);
+                    let pose = c.sample_joint(t, joints, root);
                     (pose.position * Vec3::new(1., 0., 1.), turn(pose.rotation, rest))
                 };
                 let between = |a: f32, b: f32| {
@@ -516,6 +579,16 @@ impl Motion {
         }
     }
 }
+impl Motion {
+    /// Adds every clip in it to `out`.
+    fn clips(&self, out: &mut Vec<AnimationClip>) {
+        match self {
+            Self::Clip(c) => out.push(c.clone()),
+            Self::Blend1D { children, .. } => children.iter().for_each(|(_, c)| c.motion.clips(out)),
+            Self::Blend2D { children, .. } => children.iter().for_each(|(_, c)| c.motion.clips(out)),
+        }
+    }
+}
 impl MotionChild {
     fn validate(&self, p: &[AnimationParameter], state: StateId) -> Result<(), AnimationGraphError> {
         if !(self.time_scale.is_finite() && self.time_scale > 0.) {
@@ -530,8 +603,9 @@ impl MotionChild {
         looping: bool,
         weight: f32,
         p: &[AnimationParameter],
-        output: &mut Skeleton,
-        scratch: &mut Skeleton,
+        of: (&Joints, Want),
+        output: &mut Sampled,
+        scratch: &mut Sampled,
         total: &mut f32,
     ) {
         self.motion.sample(
@@ -539,22 +613,16 @@ impl MotionChild {
             looping,
             weight,
             p,
+            of,
             output,
             scratch,
             total,
         );
     }
 }
-fn mix(output: &mut [Transform3D], source: &[Transform3D], weight: f32) {
-    for (a, b) in output.iter_mut().zip(source) {
-        a.position = a.position.lerp(b.position, weight);
-        a.scale = a.scale.lerp(b.scale, weight);
-        a.rotation = a.rotation.slerp(b.rotation, weight);
-    }
-}
 #[derive(Debug, Clone)]
 struct Fade {
-    source: Option<(usize, f64)>,
+    source: Outgoing,
     elapsed: f32,
     duration: f32,
 }
@@ -581,7 +649,7 @@ pub enum LayerBlend {
 /// assert!(mask.contains(2));
 /// ```
 #[derive(Debug, Clone)]
-pub struct JointMask(Vec<usize>);
+pub struct JointMask(Arc<[usize]>);
 impl JointMask {
     /// Select explicit joint indices (duplicates are removed).
     /// ```
@@ -591,7 +659,7 @@ impl JointMask {
     pub fn new(mut joints: Vec<usize>) -> Self {
         joints.sort_unstable();
         joints.dedup();
-        Self(joints)
+        Self(joints.into())
     }
     /// Select the named joint and every descendant; None if the name is absent.
     /// ```
@@ -599,14 +667,16 @@ impl JointMask {
     /// assert!(ponko::anim::JointMask::descendants(&ponko::anim::Skeleton::new(vec![]), "arm").is_none());
     /// ```
     pub fn descendants(skeleton: &Skeleton, name: &str) -> Option<Self> {
-        let root = skeleton.find(name)?;
+        Some(Self::below(skeleton.joints(), skeleton.find(name)?))
+    }
+    fn below(all: &[SkeletonJoint], root: usize) -> Self {
         let mut joints = vec![root];
-        for (i, joint) in skeleton.joints().iter().enumerate().skip(root + 1) {
+        for (i, joint) in all.iter().enumerate().skip(root + 1) {
             if joint.parent.is_some_and(|p| joints.binary_search(&p).is_ok()) {
                 joints.push(i);
             }
         }
-        Some(Self(joints))
+        Self(joints.into())
     }
     /// Whether the joint index is selected.
     /// ```
@@ -641,8 +711,7 @@ pub struct AnimationLayer {
     pub mask: Option<JointMask>,
     /// Chosen additive reference; None samples the destination motion at time zero
     /// with current parameters. Missing reference joints use the skeleton rest pose.
-    pub reference_pose: Option<Vec<Transform3D>>,
-    buffers: Option<(Skeleton, Skeleton, Skeleton)>,
+    pub reference_pose: Option<Arc<[Transform3D]>>,
 }
 impl AnimationLayer {
     /// Make a full-weight override layer, without a mask or explicit reference.
@@ -660,65 +729,32 @@ impl AnimationLayer {
             mode: LayerBlend::Override,
             mask: None,
             reference_pose: None,
-            buffers: None,
         }
     }
-    fn apply(&mut self, dt: f32, skeleton: &mut Skeleton) {
-        if self
-            .buffers
-            .as_ref()
-            .is_none_or(|(s, _, _)| !s.shares_joints(skeleton.shared_joints()))
-        {
-            self.buffers = Some((skeleton.clone(), skeleton.clone(), skeleton.clone()));
-        }
-        let (pose, reference, scratch) = self.buffers.as_mut().unwrap();
-        self.animator.update(dt, pose);
-        let w = if self.weight.is_nan() {
+    /// Advances it, and lays its pose over what `ops` made so far.
+    fn apply(&mut self, dt: f32, joints: &Joints, ops: &mut Vec<Op>) {
+        let first = ops.len();
+        self.animator.advance_all(dt, joints, ops);
+        let weight = if self.weight.is_nan() {
             0.
         } else {
             self.weight.clamp(0., 1.)
         };
-        if w == 0. {
+        if weight == 0. {
+            ops.truncate(first);
             return;
         }
-        if self.mode == LayerBlend::Additive && self.reference_pose.is_none() {
-            reference.reset_pose();
-            self.animator.graph.states[self.animator.state].motion.sample(
-                0.,
-                false,
-                1.,
-                &self.animator.parameters,
-                reference,
-                scratch,
-                &mut 0.,
-            );
-        }
-        skeleton
-            .morphs
-            .layer(&pose.morphs, w, self.mode == LayerBlend::Additive);
-        let joints = skeleton.shared_joints().clone();
-        for (i, (a, b)) in skeleton.pose.iter_mut().zip(&pose.pose).enumerate() {
-            if self.mask.as_ref().is_some_and(|m| !m.contains(i)) {
-                continue;
-            }
-            match self.mode {
-                LayerBlend::Override => {
-                    a.position = a.position.lerp(b.position, w);
-                    a.rotation = a.rotation.slerp(b.rotation, w);
-                    a.scale = a.scale.lerp(b.scale, w);
-                }
-                LayerBlend::Additive => {
-                    let r = self
-                        .reference_pose
-                        .as_ref()
-                        .map_or_else(|| reference.pose.get(i), |p| p.get(i))
-                        .unwrap_or(&joints[i].rest);
-                    a.position += (b.position - r.position) * w;
-                    a.scale += (b.scale - r.scale) * w;
-                    a.rotation = (a.rotation * Quat::IDENTITY.slerp(r.rotation.inverse() * b.rotation, w)).normalize();
-                }
-            }
-        }
+        let reference = match (&self.reference_pose, &self.animator.playing) {
+            (Some(pose), _) => Reference::Given(pose.clone()),
+            (None, Some(playing)) if self.mode == LayerBlend::Additive => Reference::Start(playing.clone()),
+            _ => Reference::Rest,
+        };
+        ops.push(Op::Layer {
+            weight,
+            mode: self.mode,
+            mask: self.mask.clone(),
+            reference,
+        });
     }
 }
 
@@ -790,7 +826,7 @@ impl Step {
 /// How far `q` is turned about the vertical axis from `rest`: the yaw left
 /// when the tilt is taken out. It doesn't depend on which way the joint's own
 /// axes point, and holds through a forward roll.
-fn turn(q: Quat, rest: Quat) -> f32 {
+pub(super) fn turn(q: Quat, rest: Quat) -> f32 {
     let from_rest = q * rest.inverse();
     2. * from_rest.y.atan2(from_rest.w)
 }
@@ -834,7 +870,8 @@ pub struct Animator {
     entered: Option<f64>,
     fade: Option<Fade>,
     pending: Option<(usize, f32, f32)>,
-    buffers: Option<(Skeleton, Skeleton, Skeleton)>,
+    /// What the last update left playing, for whoever wants the pose.
+    playing: Option<Arc<Playing>>,
     events: Vec<Arc<str>>,
     layers: Vec<AnimationLayer>,
     root_delta: RootMotion,
@@ -866,7 +903,7 @@ impl Animator {
             entered: Some(0.),
             fade: None,
             pending: None,
-            buffers: None,
+            playing: None,
             events: Vec::with_capacity(MAX_EVENTS),
             layers: Vec::new(),
             root_delta: RootMotion::default(),
@@ -1271,31 +1308,25 @@ impl Animator {
     /// a.update(0.016, &mut skeleton);
     /// ```
     pub fn update(&mut self, dt: f32, skeleton: &mut Skeleton) {
-        self.update_base(dt, skeleton);
+        let (joints, ops) = skeleton.start_pose();
+        self.advance_all(dt, joints, ops);
+    }
+    /// Advances it and its layers, and adds to `ops` how to pose `joints`.
+    fn advance_all(&mut self, dt: f32, joints: &Joints, ops: &mut Vec<Op>) {
+        self.advance_base(dt, joints);
+        ops.extend(self.playing.iter().cloned().map(Op::Play));
         for layer in &mut self.layers {
-            layer.apply(dt, skeleton);
+            layer.apply(dt, joints, ops);
         }
         if self.extract_root_motion || self.apply_root_motion {
-            let rest = skeleton.joints().get(self.root_joint).map(|j| j.rest);
-            if let (Some(rest), Some(pose)) = (rest, skeleton.pose.get_mut(self.root_joint)) {
-                pose.position.x = rest.position.x;
-                pose.position.z = rest.position.z;
-                pose.rotation = Quat::from_rotation_y(-turn(pose.rotation, rest.rotation)) * pose.rotation;
-            }
+            ops.push(Op::Root(self.root_joint));
         }
     }
-    fn update_base(&mut self, dt: f32, skeleton: &mut Skeleton) {
+    fn advance_base(&mut self, dt: f32, joints: &Joints) {
         assert!(
             dt.is_finite() && dt >= 0.,
             "Animator: dt must be finite and nonnegative"
         );
-        if self
-            .buffers
-            .as_ref()
-            .is_none_or(|(s, _, _)| !s.shares_joints(skeleton.shared_joints()))
-        {
-            self.buffers = Some((skeleton.clone(), skeleton.clone(), skeleton.clone()));
-        }
         let command = self.pending.take();
         let selected = if command.is_none() {
             select_transition(&self.graph.transitions, &self.parameters, self.state, |exit| {
@@ -1319,18 +1350,13 @@ impl Animator {
             })
         });
         if let Some((state, duration, offset)) = command {
-            let source = if self.fade.is_some() {
-                None
-            } else {
-                Some((self.state, self.time))
-            };
-            if source.is_none() {
+            let source = match (&self.fade, &self.playing) {
                 // The last base pose, not the finished one: layers, and what
                 // the game does to the pose after them, are put on top of
                 // the fade again.
-                let (base, _, snapshot) = self.buffers.as_mut().unwrap();
-                std::mem::swap(base, snapshot);
-            }
+                (Some(_), Some(last)) => Outgoing::Frozen(last.frozen(joints)),
+                _ => Outgoing::State(self.state, self.time),
+            };
             self.fade = if duration > 0. {
                 Some(Fade {
                     source,
@@ -1357,29 +1383,28 @@ impl Animator {
             self.entered = None;
         }
         self.root_delta = RootMotion::default();
-        if (self.extract_root_motion || self.apply_root_motion) && self.root_joint < skeleton.joints().len() {
+        if (self.extract_root_motion || self.apply_root_motion) && self.root_joint < joints.len() {
             let state = &self.graph.states[self.state];
-            let mut delta = state.motion.root_delta(
-                old,
-                self.time,
-                state.looping,
-                &self.parameters,
-                skeleton,
-                self.root_joint,
-            );
+            let mut delta =
+                state
+                    .motion
+                    .root_delta(old, self.time, state.looping, &self.parameters, joints, self.root_joint);
             if let Some(fade) = &self.fade {
                 let w = ((fade.elapsed + dt) / fade.duration).min(1.);
-                let source = fade.source.map_or((Vec3::ZERO, 0.), |(i, time)| {
-                    let s = &self.graph.states[i];
-                    s.motion.root_delta(
-                        time,
-                        self.advance(i, time, dt),
-                        s.looping,
-                        &self.parameters,
-                        skeleton,
-                        self.root_joint,
-                    )
-                });
+                let source = match fade.source {
+                    Outgoing::Frozen(_) => (Vec3::ZERO, 0.),
+                    Outgoing::State(i, time) => {
+                        let s = &self.graph.states[i];
+                        s.motion.root_delta(
+                            time,
+                            self.advance(i, time, dt),
+                            s.looping,
+                            &self.parameters,
+                            joints,
+                            self.root_joint,
+                        )
+                    }
+                };
                 delta = (source.0.lerp(delta.0, w), source.1 + (delta.1 - source.1) * w);
             }
             self.root_delta = RootMotion {
@@ -1389,31 +1414,39 @@ impl Animator {
         }
         if let Some(mut fade) = self.fade.take() {
             fade.elapsed = (fade.elapsed + dt).min(fade.duration);
-            if let Some((state, time)) = fade.source {
-                fade.source = Some((state, self.advance(state, time, dt)));
+            if let Outgoing::State(state, time) = fade.source {
+                fade.source = Outgoing::State(state, self.advance(state, time, dt));
             }
             if fade.elapsed < fade.duration {
                 self.fade = Some(fade);
             }
         }
-        let (output, scratch, snapshot) = self.buffers.as_mut().unwrap();
-        let state = &self.graph.states[self.state];
-        output.reset_pose();
-        state
-            .motion
-            .sample(self.time, state.looping, 1., &self.parameters, output, scratch, &mut 0.);
-        if let Some(f) = &self.fade {
-            if let Some((i, time)) = f.source {
-                let s = &self.graph.states[i];
-                snapshot.reset_pose();
-                s.motion
-                    .sample(time, s.looping, 1., &self.parameters, snapshot, scratch, &mut 0.);
+        self.note_playing();
+    }
+    /// Writes down what plays now, into the last note unless a skeleton
+    /// still holds it.
+    fn note_playing(&mut self) {
+        let fade = self
+            .fade
+            .as_ref()
+            .map(|f| (f.source.clone(), 1. - f.elapsed / f.duration));
+        if let Some(p) = self.playing.as_mut().and_then(Arc::get_mut) {
+            if !Arc::ptr_eq(&p.graph, &self.graph) {
+                p.graph = self.graph.clone();
             }
-            mix(&mut output.pose, &snapshot.pose, 1. - f.elapsed / f.duration);
-            output.morphs.mix(&snapshot.morphs, 1. - f.elapsed / f.duration);
+            p.state = self.state;
+            p.time = self.time;
+            p.parameters.clone_from(&self.parameters);
+            p.fade = fade;
+            return;
         }
-        skeleton.pose.clone_from(&output.pose);
-        skeleton.morphs.clone_from(&output.morphs);
+        self.playing = Some(Arc::new(Playing {
+            graph: self.graph.clone(),
+            state: self.state,
+            time: self.time,
+            parameters: self.parameters.clone(),
+            fade,
+        }));
     }
     /// Collects the events the state crosses from its clock now to `new`
     /// seconds in `dt`, or only up to normalized time `exit`, where it is left.
@@ -1808,7 +1841,7 @@ mod tests {
         let smile = |s: &Skeleton| {
             let mut weights = crate::anim::MorphWeights::default();
             let base = weights.clone();
-            s.morphs.write_base(&["smile".into()], &base, &mut weights);
+            s.pose.morphs().write_base(&["smile".into()], &base, &mut weights);
             weights.get(0)
         };
         let mut s = skeleton();
@@ -1819,7 +1852,7 @@ mod tests {
         let lean = AnimationState::new(Motion::Clip(morphs(clip(&s, 10.), 0.5)));
         let mut layer = AnimationLayer::new(graph(vec![], vec![lean], vec![], 0));
         layer.mode = LayerBlend::Additive;
-        layer.reference_pose = Some(vec![Transform3D::default()]);
+        layer.reference_pose = Some([Transform3D::default()].into());
         a.add_layer(layer);
         a.update(0.1, &mut s);
         near(s.pose[0].position.x, 10.);

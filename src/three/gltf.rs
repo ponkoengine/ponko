@@ -1830,7 +1830,10 @@ fn read_clips(
                             else {
                                 continue;
                             };
-                            if let Some(at) = morphs.iter().position(|t: &super::MorphAnimation| t.name == *name) {
+                            if let Some(at) = morphs
+                                .iter()
+                                .position(|t: &super::MorphAnimation| *t.name == *name.as_str())
+                            {
                                 morphs.remove(at);
                             }
                             morphs.push(super::MorphAnimation::new(name.clone(), track));
