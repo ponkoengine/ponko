@@ -13,6 +13,8 @@
 //! menu works the same with the keyboard, a gamepad and the mouse: Tab and
 //! the arrow keys move focus, Enter presses, Escape closes the dialog (and
 //! leaves the menu open).
+//!
+//! With a controller, confirming the name opens a keyboard on the screen.
 
 use ponko::prelude::*;
 use ponko::ui::{Ui, UiEvent, UiId, UiLayout, UiLive};

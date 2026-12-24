@@ -255,6 +255,7 @@ impl Ui {
             self.fade_groups.changes,
             self.widgets.changes,
             self.motion.changes,
+            self.typing.changes,
             self.windows.changes,
             self.styles.changes,
             self.pickers.changes,

@@ -138,7 +138,7 @@ impl Ui {
             PaintState::Pressed
         } else if self.hovered == Some(id) {
             PaintState::Hovered
-        } else if self.focus == Some(id) {
+        } else if self.focus == Some(id) || self.typing.field == Some(id) {
             PaintState::Focused
         } else {
             return PaintState::Idle;

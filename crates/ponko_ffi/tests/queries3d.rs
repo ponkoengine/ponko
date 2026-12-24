@@ -1,5 +1,6 @@
 //! The 3D queries 2D also has, from C: oriented box casts, point overlaps,
-//! closest points and penetrations, with the Rust rules.
+//! closest points and penetrations, with the Rust rules. And what a shot says
+//! about what it hit, and a car about how it goes.
 #![cfg(feature = "physics3d")]
 #[path = "common/short.rs"]
 mod short;
@@ -367,7 +368,7 @@ fn c_learns_what_a_hit_is_made_of() {
         assert_eq!(ponko_game_physics(g, PonkoVec2 { x: 0.0, y: 0.0 }), PONKO_OK);
         assert_eq!(ponko_game_physics3d(g, v3(0.0, 0.0, 0.0)), PONKO_OK);
         assert_eq!(
-            ponko_game_sim_system(g, c"shoot".as_ptr(), 5, Some(shoot_at_walls), user),
+            ponko_game_sim_system(g, c"shoot".as_ptr(), 1, Some(shoot_at_walls), user),
             PONKO_OK
         );
         assert_eq!(
@@ -467,7 +468,7 @@ fn a_shot_from_c_learns_which_zone_it_hit() {
         let g = ponko_game_new(c"target".as_ptr(), 1, 1);
         assert_eq!(ponko_game_physics3d(g, v3(0.0, 0.0, 0.0)), PONKO_OK);
         assert_eq!(
-            ponko_game_sim_system(g, c"shoot".as_ptr(), 5, Some(shoot_at_target), user),
+            ponko_game_sim_system(g, c"shoot".as_ptr(), 1, Some(shoot_at_target), user),
             PONKO_OK
         );
         assert_eq!(
@@ -478,4 +479,123 @@ fn a_shot_from_c_learns_which_zone_it_hit() {
     }
     // By zones, then by the collider around them, which reaches 2 m up.
     assert_eq!(target.zones, ["eye", "torso", "missed", "missed", "", ""]);
+}
+
+#[derive(Default)]
+struct Drive {
+    car: u64,
+    wheel: u64,
+    /// The components `Car` and `WheelModel`.
+    ids: (u32, u32),
+    speed: f32,
+    ticks: u32,
+    wheel_at: PonkoVec3,
+}
+
+unsafe extern "C" fn park(ctx: *mut PonkoCtx, user: *mut c_void) {
+    unsafe {
+        let drive = &mut *user.cast::<Drive>();
+        let w = ponko_ctx_world(ctx);
+        let (mut transform, mut body, mut collider, mut attached) = (0, 0, 0, 0);
+        assert_eq!(ponko_transform3d_component(w, &mut transform), PONKO_OK);
+        assert_eq!(ponko_rigid_body3d_component(w, &mut body), PONKO_OK);
+        assert_eq!(ponko_collider3d_component(w, &mut collider), PONKO_OK);
+        assert_eq!(ponko_attached3d_component(w, &mut attached), PONKO_OK);
+        assert_eq!(ponko_car_component(w, &mut drive.ids.0), PONKO_OK);
+        assert_eq!(ponko_wheel_model_component(w, &mut drive.ids.1), PONKO_OK);
+        let at = ponko_transform3d_at(v3(0.0, -5.0, 0.0));
+        let fixed = ponko_rigid_body3d(PONKO_BODY_FIXED as u32);
+        let road = ponko_collider3d_box(v3(500.0, 10.0, 500.0));
+        let parts = [value(transform, &at), value(body, &fixed), value(collider, &road)];
+        assert_eq!(ponko_spawn(w, parts.as_ptr(), 3, &mut 0), PONKO_OK);
+        let mut car = ponko_car_road(v3(1.8, 1.4, 4.2));
+        car.input.throttle = 1.0;
+        let at = ponko_transform3d_at(v3(0.0, 0.0, 0.0));
+        let parts = [value(transform, &at), value(drive.ids.0, &car)];
+        assert_eq!(ponko_spawn(w, parts.as_ptr(), 2, &mut drive.car), PONKO_OK);
+        let hangs = PonkoAttached3D {
+            to: PonkoEntity {
+                index: drive.car as u32,
+                generation: (drive.car >> 32) as u32,
+            },
+            reserved: [0; 2],
+            offset: at,
+        };
+        let draws = PonkoWheelModel {
+            wheel: 1,
+            turned: ponko_quat_identity(),
+        };
+        let parts = [
+            value(transform, &at),
+            value(attached, &hangs),
+            value(drive.ids.1, &draws),
+        ];
+        assert_eq!(ponko_spawn(w, parts.as_ptr(), 3, &mut drive.wheel), PONKO_OK);
+        car.wheel_count = 9;
+        let set = ponko_set(
+            w,
+            drive.car,
+            drive.ids.0,
+            (&raw const car).cast(),
+            size_of::<PonkoCar>(),
+        );
+        assert_eq!(set, PONKO_INVALID_ARGUMENT, "nine wheels");
+    }
+}
+
+unsafe extern "C" fn look_at_the_car(ctx: *mut PonkoCtx, user: *mut c_void) {
+    unsafe {
+        let drive = &mut *user.cast::<Drive>();
+        let w = ponko_ctx_world(ctx);
+        let mut transform = 0;
+        assert_eq!(ponko_transform3d_component(w, &mut transform), PONKO_OK);
+        let mut car = ponko_car_kart(v3(1.0, 1.0, 1.0));
+        let get = ponko_get(w, drive.car, drive.ids.0, (&raw mut car).cast(), size_of::<PonkoCar>());
+        assert_eq!(get, PONKO_OK);
+        drive.speed = car.speed;
+        let mut at = ponko_transform3d_at(v3(0.0, 0.0, 0.0));
+        let get = |e, at: &mut PonkoTransform3D| {
+            ponko_get(
+                w,
+                e,
+                transform,
+                (at as *mut PonkoTransform3D).cast(),
+                size_of::<PonkoTransform3D>(),
+            )
+        };
+        assert_eq!(get(drive.car, &mut at), PONKO_OK);
+        let car_at = at.position;
+        assert_eq!(get(drive.wheel, &mut at), PONKO_OK);
+        drive.wheel_at = v3(
+            at.position.x - car_at.x,
+            at.position.y - car_at.y,
+            at.position.z - car_at.z,
+        );
+        drive.ticks += 1;
+    }
+}
+
+#[test]
+fn a_car_from_c_drives_and_moves_its_wheels() {
+    let size = v3(1.8, 1.4, 4.2);
+    let fast = [ponko_car_sports(size), ponko_car_truck(size)].map(|car| car.top_speed);
+    assert_eq!(fast, [70.0, 25.0]);
+    let mut drive = Drive::default();
+    let user = (&raw mut drive).cast::<c_void>();
+    let mut world = null_mut();
+    unsafe {
+        let g = ponko_game_new(c"car".as_ptr(), 1, 1);
+        assert_eq!(ponko_game_physics3d(g, v3(0.0, -9.81, 0.0)), PONKO_OK);
+        assert_eq!(
+            ponko_game_sim_system(g, c"look".as_ptr(), 1, Some(look_at_the_car), user),
+            PONKO_OK
+        );
+        assert_eq!(ponko_game_run_headless(g, 100, Some(park), user, &mut world), PONKO_OK);
+        ponko_world_free(world);
+    }
+    assert_eq!(drive.ticks, 100);
+    assert!((5.0..9.0).contains(&drive.speed), "two seconds: {} m/s", drive.speed);
+    // The front right one, on the ground.
+    let at = drive.wheel_at;
+    assert!(at.x > 0.5 && at.z < -1.0 && (at.y - 0.35).abs() < 0.15, "{at:?}");
 }

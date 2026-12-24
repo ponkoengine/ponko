@@ -1714,6 +1714,8 @@ const FEATURE_COMPONENTS: [(&str, &[&str]); 4] = [
             "ColliderFocus",
             "ContactModifier3D",
             "HitZones",
+            "Car",
+            "WheelModel",
             "Joint3D",
             "RigidBody3D",
             "SquareColliderFocus",

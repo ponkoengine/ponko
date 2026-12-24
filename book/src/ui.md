@@ -737,6 +737,45 @@ Home and End move the caret. A gamepad's right stick scrolls the area or list
 the focus is on or in. A host that builds its own input gives them in
 `UiInput::keys_held` (`page`, `right_stick`) and `UiInput::home` and `end`.
 
+### Typing without a keyboard
+
+A player on the sofa has a controller and no keys. When they confirm a text or
+number field, a keyboard opens at the lower edge of the window, in the game's
+theme. It takes no code:
+
+- It has the letters of the [game's language](localization.md): QWERTZ with
+  umlauts in German, AZERTY in French, Cyrillic, Greek, Hebrew or Arabic
+  letters with a key for Latin ones. A language that is written with an input
+  method gets Latin letters.
+- A key that is held offers its other letters: `é è ê` on `e`, `ß ś š` on `s`.
+- A number field gets digits.
+- West deletes, North types a space, Start is done and East closes it; the keys
+  show these buttons as they are printed on the player's controller. What was
+  typed stays either way.
+- The field sends the same `Changed` and `Submitted` as with real keys, and the
+  screen it is on moves up while the keyboard would cover it.
+  `ctx.window.keyboard_inset()` says how much is covered.
+- A screen reader reads the keys. Their words (`ui.keyboard.shift`, `.delete`,
+  `.space`, `.done`, `.left`, `.right`) can stand in the string tables.
+
+Where the system has a keyboard of its own, that one opens: on a phone, and
+[on a Steam Deck](steam.md#steam-deck-and-big-picture-text-input). In a browser,
+the engine's keyboard opens for a finger too.
+
+```rust
+# use ponko::prelude::*;
+use ponko::ui::OnscreenKeyboard;
+
+# Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+// For every click on a field too: a kiosk with a touch screen.
+ctx.ui.set_onscreen_keyboard(OnscreenKeyboard::Always);
+# });
+```
+
+`OnscreenKeyboard::Never` leaves confirming a field to the game: it sends
+`Submitted`. From C and C++ the keyboard opens by itself as well; there is no
+call to change when yet.
+
 ### Typing with an input method (IME)
 
 Players typing Chinese, Japanese, Korean and many other scripts compose each

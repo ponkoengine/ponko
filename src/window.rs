@@ -642,6 +642,8 @@ pub struct WindowService {
     suspended: bool,
     /// How far up from the bottom the on-screen keyboard covers the window.
     keyboard_inset: f32,
+    /// How much of it the engine's own keyboard covers.
+    own_keyboard: f32,
     /// A Back press no system canceled yet ([`WindowEvent::BackRequested`]).
     back: bool,
 }
@@ -673,6 +675,7 @@ impl WindowService {
             platform_insets: None,
             suspended: false,
             keyboard_inset: 0.0,
+            own_keyboard: 0.0,
             back: false,
         }
     }
@@ -882,9 +885,12 @@ impl WindowService {
     }
     /// How far up from the window's bottom edge the on-screen keyboard
     /// covers it, in logical pixels; 0 while it is hidden, undocked or
-    /// floating, and on desktops. The keyboard opens while text input is
-    /// allowed ([`Input::set_ime_allowed`](crate::input::Input::set_ime_allowed),
-    /// which a focused text field does); keep what the player types above it.
+    /// floating. The system's keyboard opens while text input is allowed
+    /// ([`Input::set_ime_allowed`](crate::input::Input::set_ime_allowed),
+    /// which a focused text field does), the engine's own when a controller
+    /// confirms a field ([`Ui::set_onscreen_keyboard`](crate::ui::Ui::set_onscreen_keyboard)).
+    /// A screen of `ctx.ui` moves up by itself until the field shows; keep
+    /// what else the player types above it.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -896,7 +902,12 @@ impl WindowService {
     /// });
     /// ```
     pub fn keyboard_inset(&self) -> f32 {
-        self.keyboard_inset
+        self.keyboard_inset.max(self.own_keyboard)
+    }
+    /// The engine's own on-screen keyboard covers the lower `height` logical
+    /// pixels.
+    pub(crate) fn cover_with_keyboard(&mut self, height: f32) {
+        self.own_keyboard = height;
     }
     /// Feeds [`keyboard_inset`](Self::keyboard_inset), as the platform
     /// reports it (the engine does on iOS); for tests. Negative or not
