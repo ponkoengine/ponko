@@ -243,7 +243,7 @@ pub struct SettingsScreen;
 
 impl Plugin for SettingsScreen {
     fn build(&self, game: Game) -> Game {
-        game.player_settings::<()>().on_enter(Screen::Settings, settings::open)
+        game.player_settings::<()>()
     }
     fn setup(&self, ctx: &mut Ctx) {
         for table in LANGUAGES {
@@ -266,6 +266,7 @@ impl Plugin for Rules {
     fn build(&self, game: Game) -> Game {
         game.state(Screen::Title)
             .on_enter(Screen::Title, |ctx: &mut Ctx| ctx.world.clear())
+            .on_enter(Screen::Settings, settings::open)
             .on_enter(Screen::Playing, new_round)
             .state_screen_file(Screen::Paused, PAUSE_MENU, ScreenMode::Modal)
             .add(Phase::AfterPhysics, rules)

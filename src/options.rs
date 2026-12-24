@@ -106,10 +106,13 @@ enum Control {
     Button(Arc<dyn Fn(&mut Ctx) + Send + Sync>),
 }
 
+/// Puts a number into a field of the game's own settings.
+type SetField = Box<dyn Fn(&mut Settings, f32) + Send + Sync>;
+
 /// A field of the game's own settings, as a number.
 struct Field {
     get: Box<dyn Fn(&mut Settings) -> f32 + Send + Sync>,
-    set: Box<dyn Fn(&mut Settings, f32) + Send + Sync>,
+    set: SetField,
     reset: Box<dyn Fn(&mut Settings) + Send + Sync>,
 }
 

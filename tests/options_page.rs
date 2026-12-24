@@ -232,6 +232,7 @@ fn a_new_window_mode_goes_back_when_nobody_says_that_it_can_be_seen() {
                 15 => {
                     assert_ne!(ctx.window.settings().mode, WindowMode::Windowed);
                     assert!(seen(ctx).contains("Keep this picture?"), "{}", seen(ctx));
+                    assert_eq!(ctx.ui.focus(), Some(control(ctx, "Go back")));
                 }
                 700 => {
                     assert_eq!(ctx.window.settings().mode, WindowMode::Windowed);

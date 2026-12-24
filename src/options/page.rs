@@ -28,6 +28,8 @@ const TEXT_SIZES: [f32; 5] = [0.85, 1.0, 1.25, 1.5, 2.0];
 const FRAME_RATES: [f32; 5] = [30.0, 60.0, 90.0, 120.0, 144.0];
 /// How fast the view can be made to turn.
 const LOOK_SPEEDS: RangeInclusive<f32> = 0.1..=3.0;
+/// A window lower than this, in UI units, has no room for the title.
+const LOW: f32 = 400.0;
 /// How long the player has to say that they can see the new picture.
 const KEEP_SECONDS: f64 = 10.0;
 /// A phone or a browser has the window it has.
@@ -469,7 +471,7 @@ impl Open {
         let names = if path == KEYS {
             [Some("first"), Some("second")]
         } else {
-            [Some("control").filter(|_| path != HEADING), None]
+            [(path != HEADING).then_some("control"), None]
         };
         let controls = names.map(|name| ctx.ui.find_in(file, name?));
         self.rows.push(Row {
@@ -535,6 +537,9 @@ impl Open {
             ctx.ui.set(screen, name, text);
         }
         ctx.ui.set(screen, "has_message", !self.message.is_empty());
+        // With large text in a small window the rows need the room.
+        let height = ctx.window_size().y / ctx.ui.scale().max(0.1);
+        ctx.ui.set(screen, "has_title", height >= LOW);
         if let Some(tabs) = self.tabs {
             let languages = self.rows.iter().any(|row| row.what == What::Language);
             for (i, tab) in self.strip.iter().enumerate() {
@@ -1017,6 +1022,12 @@ impl Open {
             };
             let word = ctx.word(key, english);
             ctx.ui.set(screen, name, word);
+        }
+        // Someone who sees nothing may press anything.
+        if matches!(about, About::Keep { .. })
+            && let Some(no) = ctx.ui.find_in(screen, "no")
+        {
+            ctx.ui.set_focus(no);
         }
         self.ask = Some(Ask { screen, about });
         self.count_down(ctx);
