@@ -418,3 +418,25 @@ fn prefabs_follow_the_camera_as_their_layer_does() {
     // The camera's middle is 32 pixels from the origin: half of that further.
     assert_picture(&shown, &["GGGYGGGG"]);
 }
+
+#[test]
+fn layers_sorted_by_y_let_one_walk_behind_trees_and_in_front_of_them() {
+    let layers = r#"<group name="Standing"><properties><property name="y_sort" type="bool" value="true"/></properties>
+        <layer name="Trees""#;
+    let map = tiled((3, 2), ">", "0,0,0, 1,0,1")
+        .replace(r#"<layer name="Trees""#, layers)
+        .replace("</layer>", r#"</layer><objectgroup name="Things"/></group>"#);
+    let files = MemorySource::new("maps")
+        .with("tall.png", tall())
+        .with("coin.png", image(&["Y", "Y"]))
+        .with("map.tmx", map);
+    let shown = draw((6, 4), files, |ctx| {
+        ctx.spawn_level("map.tmx", Vec2::ZERO).unwrap();
+        // Both trees stand at 32; one sprite at 24, the other at 40.
+        let coin = ctx.gfx.load_texture("coin.png");
+        for at in [vec2(4.0, 16.0), vec2(36.0, 32.0)] {
+            ctx.world.spawn((d2::Transform::at(at), d2::Sprite::new(coin)));
+        }
+    });
+    assert_picture(&shown, &["RG..RG", "BY..BY", "WR..WR", "GB..YB"]);
+}

@@ -26,7 +26,7 @@ This roadmap is directional. Ordering changes with correctness evidence, measure
 | Build tooling, packaging and deployment | Partial | [Cargo manifest](Cargo.toml), [web tooling](web), [`ponko new`](book/src/getting-started.md) (#371), [`ponko package`](book/src/packaging.md#packaging-any-game-ponko-package) (#366), [release steps](RELEASING.md) with release candidates and patch branches (#358). Trusted publishing (#357) is closed, but the repository has no CI, so a maintainer publishes with a crate owner's token. The project doesn't sign or notarize its own release downloads (it ships checksums); games sign their packages with `ponko package`'s signing hook. The release steps and scripts are not proof that a complete reference game has shipped through every path. |
 | Desktop and browser portability | Requires verification | Target-specific implementation and the [list of checks](scripts/checks.yml) exist; see [platform policy](STABILITY.md#platforms). Recorded runs of the list: [macOS on Apple silicon](book/src/check-results/macos.md); on Windows (AMD) the render tests, [Shard Grove's baseline](bench/shard_grove/windows-ryzen5-3600-rx-vega/README.md) and the [scoreboard](book/src/performance.md#windows-desktop-ryzen-5-3600-radeon-rx-vega-directx-12-and-vulkan); Linux is pending (#500). Full visual/runtime parity and individual GPU feature fallbacks need adapter evidence. WebGPU on a real GPU and 3D on WebGL2 (#427, closed: the `web-gpu` job; its run is in the macOS record) and [threads on the web](book/src/web-threads.md) (#425, closed, experimental) are in. HDR output (#429, [guide](book/src/hdr.md)) is still open after a live Metal compositor capture on Liquid Retina XDR. Human panel checks and Windows and Linux display validation remain. Until a row of #484 is ticked, none of these is a validated commitment. |
 | Mobile | Partial | iOS (#476, closed) builds, handles touch, lifecycle, the keyboard inset and the audio session, and packages: [iOS chapter](book/src/ios.md), [simulator check](scripts/ios-simulator.sh) and the `ios` job of the [list of checks](scripts/checks.yml). It has run on the simulator only; a device run (touch, typing, interruptions, memory warnings) is a check for a person (#484). Android (#475, closed) builds for arm64, runs with Vulkan or OpenGL ES and packages as an `.apk` or an app bundle ([Android chapter](book/src/android.md)); it has run on the emulator only, and a phone run is a check for a person (#484). [Touch](book/src/touch.md) controls are tested headless. Mobile is not a validated platform. |
-| Debugging, profiling and automated testing | Implemented | [tests](tests), [GPU tests](src/render), [performance reports](src/perf_report.rs), including GPU memory (#393; [guide](book/src/profiling.md#gpu-memory)), [inspector](src/inspector.rs). Broader reproducible matrices and diagnostics remain below. |
+| Debugging, profiling and automated testing | Implemented | [tests](tests), [GPU tests](src/render), [performance reports](src/perf_report.rs), including GPU memory (#393; [guide](book/src/profiling.md#gpu-memory)), [inspector](src/inspector). Broader reproducible matrices and diagnostics remain below. |
 | AI development and runtime control | Partial | [MCP](crates/ponko_mcp/src/lib.rs), [control](src/control.rs), [agent guide](book/src/agents.md): state, stepping, launch, screenshots, logs and profiling exist. The [agent acceptance suite](book/src/agents.md#the-agent-acceptance-suite) (#416; [tests](crates/ponko_mcp/tests/agent_suite.rs)) replays six game-development tasks through the tools and scores them; its baseline is recorded, and a first run of a real agent (6/6 tasks, 2026-11-26) is in the [macOS record](book/src/check-results/macos.md). Reliable autonomous complete-game production is not established. |
 | End-to-end shipping reference workflow | Partial | Two packaged, smoke-tested 2D reference games. [Coin Dash](examples/coin_dash): menus, rebinding, sound and its own saves ([packaging](book/src/packaging.md)). [Ember Hop](examples/ember_hop), a platformer: Tiled levels with autotiled ground and tile colliders, 2D physics with sensors as its rules, prefabs with children, a title scene, world save slots at checkpoints, sound files and streamed music, particles, a following camera, keyboard and gamepad ([its chapter](book/src/ember-hop.md)). Both are packaged by `ponko package`, the list of checks plays each package, and both build for the web. [Shard Grove](examples/shard_grove), the 3D reference: a glTF level that is drawn, solid and baked into a navigation mesh, skinned glTF characters with animation state machines, a character controller, enemies on the navmesh, positional sound, menus, a world-space sign, quality presets and saves ([its chapter](book/src/shard-grove.md)); it packages and builds for the web; its package is played headless by the list of checks (#593), and its GPU baseline is recorded on Windows with an AMD GPU ([DirectX 12 and Vulkan](bench/shard_grove/windows-ryzen5-3600-rx-vega/README.md)); opening it in a window and a WebGPU browser on each OS, and the baselines for other GPUs, are open and need a person (#454). The web gallery that publishes the examples (#373), the 3D reference game (#375) and the gaps the platformer found (#437–#439) are closed; #440 (flipping sprites without a negative scale) is closed. |
 
@@ -43,8 +43,7 @@ That was first planned as four releases (0.2 for 2D, 0.3 for 3D and text,
 0.4 for multiplayer and platforms, and a "Later" list). On 2026-11-25 they
 were merged: **0.2.0 carried everything after 0.1.0 except the 1.0 freeze
 work.** It was released on 2026-12-07 ([tag `v0.2.0`](https://github.com/ponkoengine/ponko/releases/tag/v0.2.0),
-every crate at 0.2.0 on crates.io, [what's new](book/src/release-0.2.md),
-[migration guide](book/src/migrating-to-0.2.md)).
+every crate at 0.2.0 on crates.io).
 
 How it was cut (#787): `main` kept taking features after `v0.2.0-rc.1`, so
 0.2.0 is that candidate plus the fixes found during the candidate week,
@@ -68,7 +67,7 @@ web build without engine-level code, and releases become routine.
 | Scenes and saves | Prefabs with children #367; user data folder, atomic saves, browser storage #365; pressed-this-frame input for rebinding #369; save migrations #368; a binary save format #430 |
 | Test and ship | Headless UI and frame systems #370; `package` command #366; a second 2D reference game #374; agent acceptance suite #416; web audio #419 and #458; soak runs of the reference games #509 |
 | API | One path per type #383; `Ctx` shortcuts #384; typed handles, one type per handle kind (render targets, sprite shaders and materials included) #386; remaining C and C++ bindings #387; immediate UI scale and theme #414; third-party types in the API #385; dependency-based system batches #388 |
-| Releases | Semver checks #355; API snapshots #356; trusted publishing #357; release candidates and patch branches #358; migration notes #359; dependency audit #360; benchmark tracking #361 |
+| Releases | Trusted publishing #357; release candidates and patch branches #358; dependency audit #360; benchmark tracking #361 |
 
 ### 3D production and text
 
@@ -169,10 +168,9 @@ mesh vertices, kept shadow maps, per-material fog limits, italic text, window
 placement, large terrain with one rule for the world origin (#899), texture
 compute passes as fragment passes on WebGL2 (#698), light shafts in their own
 pass (#736), mesh sweeps (#744) and per-instance emissive (#743).
-`changelog.d/` holds the notes.
 
 **Already on `main`, breaking.** 0.3.0 is the first release that may break
-0.2 code, each break with its migration entry:
+0.2 code:
 
 - Removing what 0.2.0 deprecated (#485: the items marked
   `since = "0.2.0"`, listed in the release's breaking changes), and

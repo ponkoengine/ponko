@@ -57,7 +57,7 @@ DEAD = ("gitlab.com/ponkoengine", "ponkoengine.github.io")
 # The gallery (web/) and the release tooling (scripts/release-check.py) read
 # the project's URL from PROJECT_URL, so the check covers them. The gallery's
 # own address is GALLERY_URL (web/gallery/README.md), which `check` reads.
-EXCLUDED_PREFIXES = (".github/", "api/", "target/")
+EXCLUDED_PREFIXES = (".github/", "target/")
 EXCLUDED_FILES = {"scripts/project-url.py", "Cargo.lock"}
 DOC_SUFFIXES = (".md", ".txt", ".toml", ".liquid", ".rs", ".mjs", ".py")
 

@@ -15,7 +15,8 @@
 //! them in the right [`Phase`]. They are here for the cases where you place
 //! one yourself: take it out with [`Game::remove`] and its
 //! [`Systems`](crate::game::Systems) id, then add the function again where you
-//! want it, or add one of the opt-in systems.
+//! want it, or add one of the opt-in systems. Those that run at the end of a
+//! phase needn't be taken out: the engine's own copy goes when you add one.
 //!
 //! | Function | Id in [`Systems`](crate::game::Systems) | Added by | Phase |
 //! |---|---|---|---|
@@ -26,6 +27,8 @@
 //! | `interpolate_physics3d` (feature `physics3d`) | `INTERPOLATE_PHYSICS3D` | `Game::physics3d` | `Frame` |
 //! | [`play_sequences`] | `PLAY_SEQUENCES` | always | end of `BeforePhysics` |
 //! | [`play_tweens`] | `PLAY_TWEENS` | always | end of `BeforePhysics` |
+//! | `step_navmesh3d` (feature `navmesh`) | `STEP_NAVMESH3D` | always | end of `AfterPhysics` |
+//! | [`follow_attachments`] | `FOLLOW_ATTACHMENTS` | always | end of `SimLast` |
 //! | [`expire_lifetimes`] | `EXPIRE_LIFETIMES` | always | end of `SimLast` |
 //! | [`play_real_time_tweens`] | `PLAY_REAL_TIME_TWEENS` | always | end of `Animate` |
 //! | `update_animators` | `UPDATE_ANIMATORS` | always (`3d`) | end of `Animate` |
@@ -37,8 +40,6 @@
 //! | [`draw_tilemaps`] | `DRAW_TILEMAPS` | always | `Draw` |
 //! | [`draw_sprites`] | `DRAW_SPRITES` | always | `Draw` |
 //! | [`draw_particles`] | `DRAW_PARTICLES` | always | `Draw` |
-//! | [`follow_attachments`] | `FOLLOW_ATTACHMENTS` | you | your choice |
-//! | `step_navmesh3d` (feature `navmesh`) | `STEP_NAVMESH3D` | you | your choice |
 //! | `apply_net_poses` (feature `3d`) | | you | your choice |
 //!
 //! ```
@@ -235,8 +236,20 @@ pub fn draw_tilemaps(ctx: &mut Ctx) {
 
 /// Moves every entity with [`Attached`](crate::attach::Attached) (and, with the `3d` feature,
 /// `Attached3D`) to its place next to the entity it follows, on all cores,
-/// and despawns those whose entity is gone. Add it as a simulation system
-/// after the ones that move things.
+/// and despawns those whose entity is gone. The game runs it at the end of
+/// every tick, before the lifetimes
+/// ([`Systems::FOLLOW_ATTACHMENTS`](crate::game::Systems::FOLLOW_ATTACHMENTS)).
+/// Without attachments it does next to nothing. Add it yourself to have it
+/// earlier in the tick; the game then doesn't run its own.
+///
+/// ```
+/// use ponko::prelude::*;
+/// # fn aim(_: &mut Ctx) {}
+/// let game = Game::new("Tanks", 800, 600)
+///     .add(Phase::AfterPhysics, systems::follow_attachments)
+///     .add(Phase::AfterPhysics, aim); // sees the turrets where they are now
+/// assert_eq!(game.system_count(Systems::FOLLOW_ATTACHMENTS), 1);
+/// ```
 pub fn follow_attachments(ctx: &mut Ctx) {
     crate::attach::follow_attachments(ctx);
 }

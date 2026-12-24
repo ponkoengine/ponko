@@ -89,7 +89,8 @@ impl Ctx {
         self.ui.safe_area = Some(self.window.safe_area());
         self.ui.touch_screen = self.input.touch_device();
         self.ui.frame_with_text(self.window_size(), &input, &mut self.gfx.text);
-        self.input.take_used(self.ui.used());
+        let scrolled = self.ui.wheel_consumed();
+        self.input.take_used(self.ui.used(), scrolled);
         if let Some(sound) = self.ui.sounds.now.take() {
             sound.play(&mut self.audio);
         }
@@ -1305,10 +1306,10 @@ impl DrawKey {
             xf: n.motion.xf,
             modal: ui.modal_root(id) || ui.exiting_modal(id),
             look: ui.shown_look(id),
-            enabled: n.enabled,
+            enabled: ui.looks_enabled(n),
             edge: ui.edge(n),
             backdrop: ui.backdrop(n),
-            focused: ui.focus == Some(id),
+            focused: ui.looks_focused(id),
             capturing: ui.is_capturing(id),
             paint: n.paint,
             halo: text_edges(ui, id, n).halo,

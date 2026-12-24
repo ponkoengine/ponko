@@ -76,6 +76,9 @@ pub(super) fn unavailable(ctx: &Ctx, method: &str) -> Option<String> {
             "input injection is off: start the game with PONKO_INPUT_INJECTION=1 or call Game::input_injection(true)"
                 .into(),
         ),
+        "texts.language" if ctx.world.get_resource::<crate::locale::Strings>().is_none() => {
+            Some("this game has loaded no texts (see `Assets::load_strings`)".into())
+        }
         #[cfg(not(feature = "3d"))]
         "quality.set" => Some(super::NO_QUALITY.into()),
         #[cfg(not(feature = "3d"))]

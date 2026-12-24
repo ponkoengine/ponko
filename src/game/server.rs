@@ -81,6 +81,7 @@ impl Game {
             target_hz: hz,
             ..ServerStatus::default()
         });
+        ctx.start_settings(self.player_part.take(), self.own_folder());
         ctx.set_in_setup(true);
         let frame_fns = run_setups(std::mem::take(&mut self.setups), &mut ctx).or_panic();
         if self.headless_frames {

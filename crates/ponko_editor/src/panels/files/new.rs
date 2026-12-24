@@ -78,6 +78,18 @@ inventory::submit! {
 
 inventory::submit! {
     NewFile {
+        name: "Menu",
+        icon: icons::LAYOUT,
+        order: 24,
+        file: "menu",
+        ending: ".json",
+        opens: true,
+        make: |_, _| vec![("", crate::menus::blank())],
+    }
+}
+
+inventory::submit! {
+    NewFile {
         name: "Material",
         icon: icons::PALETTE,
         order: 22,

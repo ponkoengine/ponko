@@ -150,7 +150,7 @@ macro_rules! assert_header {
 // ---- material ---------------------------------------------------------------
 
 /// The version of `PonkoMaterialDescEx` this header describes.
-pub const PONKO_MATERIAL_DESC_EX_VERSION: u32 = 6;
+pub const PONKO_MATERIAL_DESC_EX_VERSION: u32 = 7;
 
 /// Layers over a material's surface (Rust `MaterialLayers`): clear coat,
 /// sheen, specular strength and color, index of refraction, anisotropy and
@@ -543,7 +543,8 @@ impl PonkoTextureTransformOverrides {
 /// Version 1: `desc`, `has_stencil`, `stencil`. Version 2 adds
 /// `masked_tint`, version 3 `unlit` and `layers`, version 4 `transmission`.
 /// Version 5 adds the shared texture transform and per-map overrides.
-/// Version 6 adds the optional custom shader inputs.
+/// Version 6 adds the optional custom shader inputs, version 7 `tile_size` and
+/// `tile_follows_model`.
 /// ```
 /// use ponko_ffi::*;
 /// let mut d = PonkoMaterialDescEx { struct_size: size_of::<PonkoMaterialDescEx>() as u32, version: PONKO_MATERIAL_DESC_EX_VERSION, ..unsafe { std::mem::zeroed() } };
@@ -584,6 +585,13 @@ pub struct PonkoMaterialDescEx {
     pub has_custom_inputs: bool,
     /// Version 6: extra values and images for an opt-in shader.
     pub custom_inputs: PonkoMaterialInputs,
+    /// Version 7: how large one repeat of the images is in the world, in
+    /// metres, laid on along the model's own axes instead of by the mesh's
+    /// texture coordinates (Rust `MaterialDesc::tile_size`); 0 is off.
+    pub tile_size: f32,
+    /// Version 7: with a `tile_size`, the images are measured from the
+    /// model's middle, so they stay on something that moves.
+    pub tile_follows_model: bool,
 }
 assert_header!(PonkoMaterialDescEx);
 
@@ -659,6 +667,7 @@ impl Versioned for PonkoMaterialDescEx {
             4 => Some(end_of!(Self, transmission: PonkoMaterialTransmission)),
             5 => Some(end_of!(Self, texture_transform_overrides: PonkoTextureTransformOverrides)),
             6 => Some(end_of!(Self, custom_inputs: PonkoMaterialInputs)),
+            7 => Some(end_of!(Self, tile_follows_model: bool)),
             _ => None,
         }
     }
@@ -684,6 +693,8 @@ fn material_defaults() -> PonkoMaterialDescEx {
         texture_transform_overrides: PonkoTextureTransformOverrides::NONE,
         has_custom_inputs: false,
         custom_inputs: Default::default(),
+        tile_size: 0.0,
+        tile_follows_model: false,
     }
 }
 
@@ -711,7 +722,9 @@ fn material_ex(c: &ponko::prelude::Ctx, d: &PonkoMaterialDescEx) -> Result<ponko
         .with_masked_tint(d.masked_tint)
         .with_unlit(d.unlit)
         .with_layers(layers_from_c(&d.layers).with_transmission(transmission_from_c(&d.transmission)))
-        .with_texture_transform(d.texture_transform.to_rust());
+        .with_texture_transform(d.texture_transform.to_rust())
+        .with_tile_size(d.tile_size)
+        .with_tile_follows_model(d.tile_follows_model);
     if d.has_custom_inputs {
         let inputs = &d.custom_inputs;
         desc.custom_inputs = Some(
@@ -743,8 +756,8 @@ fn material_ex(c: &ponko::prelude::Ctx, d: &PonkoMaterialDescEx) -> Result<ponko
 /// Puts a material on the GPU, from a versioned description. Roughness and
 /// metallic go from 0 to 1. It takes a stencil state with `has_stencil`,
 /// from version 2 `masked_tint`, from version 3 `unlit` and `layers`, from
-/// version 4 `transmission`, from version 5 texture transforms and from version 6
-/// custom shader inputs. Layers out of range, with a
+/// version 4 `transmission`, from version 5 texture transforms, from version 6
+/// custom shader inputs and from version 7 `tile_size`. Layers out of range, with a
 /// custom shader or reading more than two images are refused with
 /// `PONKO_INVALID_ARGUMENT`.
 /// # Safety

@@ -69,6 +69,10 @@ pub enum PonkoGlyphKind {
     PONKO_GLYPH_STICK = 3,
     /// A stick direction or trigger travel (`code` = PonkoGamepadAxis).
     PONKO_GLYPH_AXIS = 4,
+    /// A step of the mouse's wheel (`code` 0 up, 1 down, 2 left, 3 right).
+    PONKO_GLYPH_WHEEL = 5,
+    /// The mouse moved about.
+    PONKO_GLYPH_MOUSE_MOTION = 6,
 }
 
 /// One button-prompt image (Rust `Glyph`): a key, mouse button, or a
@@ -187,6 +191,8 @@ fn glyph_to_c(g: Glyph) -> PonkoGlyph {
         Glyph::Button(f, b) => (2, family_to_c(f), b as u32),
         Glyph::Stick(f, s) => (3, family_to_c(f), u32::from(s == GamepadStick::Right)),
         Glyph::Axis(f, a) => (4, family_to_c(f), a as u32),
+        Glyph::Wheel(step) => (5, 0, step as u32),
+        Glyph::MouseMotion => (6, 0, 0),
         _ => (u32::MAX, 0, 0),
     };
     PonkoGlyph { kind, family, code }
@@ -214,6 +220,8 @@ pub(crate) fn glyph_from_c(g: PonkoGlyph) -> Result<Glyph, Failure> {
             family()?,
             crate::keys::gamepad_axis_from_c(g.code).ok_or_else(|| invalid("unknown gamepad axis"))?,
         ),
+        5 => Glyph::Wheel(crate::actions::wheel_step(g.code)?),
+        6 => Glyph::MouseMotion,
         _ => return Err(invalid("unknown glyph")),
     })
 }

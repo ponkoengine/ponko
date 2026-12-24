@@ -8,7 +8,7 @@ use glam::{IVec2, UVec2, Vec2};
 use ponko_ecs::{Component, Entity};
 use serde::{Deserialize, Serialize};
 
-use super::level::{LayerKind, Level, LevelLayer, MAX_LAYER_CELLS, TilesOf, over, sheet_of, stacked_z};
+use super::level::{LayerKind, Level, LevelLayer, MAX_LAYER_CELLS, TilesOf, over, sheet_of};
 use super::{LevelOptions, LevelRoot, Parallax, PlacedTile, TileInfo, TileMap};
 use crate::ctx::Ctx;
 use crate::ecs::Transform2D;
@@ -318,11 +318,10 @@ impl Cells {
         let rises = |world: &ponko_ecs::World, e: Entity| world.get::<TileMap>(e).map_or(0.0, over);
         grid.maps
             .sort_by(|a, b| rises(world, a.1).total_cmp(&rises(world, b.1)));
-        let z = world.get::<LevelRoot>(root)?.options.clone();
-        let z = self.level.layer_z(layer, &z);
+        let options = world.get::<LevelRoot>(root)?.options.clone();
         for (i, (_, e)) in grid.maps.iter().enumerate() {
             if let Some(map) = world.get_mut::<TileMap>(*e) {
-                map.z = stacked_z(z, i);
+                map.z = self.level.map_z(layer, &options, i);
             }
         }
         world.get_mut::<LevelRoot>(root)?.entities.push(e);
