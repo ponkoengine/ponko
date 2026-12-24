@@ -1,0 +1,20 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": { "title": "Rope", "price": 12, "can_buy": true },
+  "root": {
+    "kind": "panel",
+    "layout": { "height": 104, "margin": 6, "gap": 4, "spread": "between" },
+    "children": [
+      { "kind": "label", "text": "{title}", "text_size": 22 },
+      {
+        "kind": "row",
+        "layout": { "spread": "between" },
+        "children": [
+          { "kind": "label", "text": "{price} coins", "color": "title" },
+          { "kind": "button", "text": "Buy", "action": "buy", "enabled": "{can_buy}", "layout": { "width": 88 } }
+        ]
+      }
+    ]
+  }
+}

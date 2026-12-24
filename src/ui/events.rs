@@ -15,6 +15,9 @@ struct Kept {
     event: Option<UiEvent>,
     frame: u64,
     tick: u64,
+    /// The item of the list row its node is in, once looked for: rows show
+    /// others later.
+    row: Option<Option<usize>>,
 }
 
 /// How far one reader has read.
@@ -64,6 +67,7 @@ impl UiEvents {
             event: Some(event),
             frame: self.frame,
             tick: self.clock.map_or(0, |c| c.0),
+            row: None,
         });
     }
 
@@ -169,13 +173,29 @@ impl UiEvents {
     }
 
     /// Whether `matches` one of the events since the reader's last run.
-    fn since_last_run(&mut self, mut matches: impl FnMut(UiEvent) -> bool) -> bool {
+    fn since_last_run(&mut self, matches: impl FnMut(UiEvent) -> bool) -> bool {
+        self.find_since_last_run(matches).is_some()
+    }
+
+    /// The row of the first such event, if there is one.
+    fn find_since_last_run(&mut self, mut matches: impl FnMut(UiEvent) -> bool) -> Option<Option<usize>> {
         let r = *self.reader();
         let from = r.from.max(self.base) - self.base;
         let to = r.to.max(self.base) - self.base;
         self.items
             .range(from as usize..(to as usize).max(from as usize))
-            .any(|k| k.event.is_some_and(&mut matches))
+            .find(|k| k.event.is_some_and(&mut matches))
+            .map(|k| k.row.flatten())
+    }
+
+    /// Notes for each new event in which row it was.
+    pub fn note_rows(&mut self, row_of: impl Fn(UiId) -> Option<usize>) {
+        for kept in self.items.iter_mut().rev() {
+            if kept.row.is_some() {
+                break;
+            }
+            kept.row = Some(kept.event.and_then(|e| row_of(e.node())));
+        }
     }
 }
 
@@ -302,9 +322,14 @@ impl Ui {
     /// assert!(!ui.action(shop, "sell"));
     /// ```
     pub fn action(&mut self, screen: UiId, name: &str) -> bool {
+        self.used_action(screen, name).is_some()
+    }
+
+    /// Whether the action was used, and in which list row, if in one.
+    pub(super) fn used_action(&mut self, screen: UiId, name: &str) -> Option<Option<usize>> {
         // The queue is lent out so that the nodes can be looked at.
         let mut events = std::mem::take(&mut self.events);
-        let found = events.since_last_run(|e| {
+        let found = events.find_since_last_run(|e| {
             let id = e.node();
             self.node(id).is_some_and(|n| {
                 n.action.as_deref() == Some(name)
@@ -318,6 +343,14 @@ impl Ui {
         });
         self.events = events;
         found
+    }
+
+    /// Notes in which list rows the new events happened, before the rows
+    /// show other items.
+    pub(super) fn note_event_rows(&mut self) {
+        let mut events = std::mem::take(&mut self.events);
+        events.note_rows(|id| self.row_around(id).map(|r| r.1));
+        self.events = events;
     }
 
     /// Gives a node an action, the word [`action`](Self::action) asks for;

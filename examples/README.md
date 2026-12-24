@@ -89,7 +89,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [ui_data](ui_data.rs) | The retained UI's data widgets: a sortable table of 100 000 rows, a line chart, a bar chart and a sparkline | – |
 | [menus](menus.rs) | A small game whose title menu, pause menu, options page and HUD are files: change `assets/menus/*.json` while it runs | – |
 | [ui_menu](ui_menu.rs) | A settings menu a screen reader can read (add `accessibility` for the screen reader) | – |
-| [ui_shop](ui_shop.rs) | A shop: item grid, scrolling, input and a confirmation dialog | – |
+| [ui_shop](ui_shop.rs) | A shop made of files: a grid of cards that the game fills, and a dialog that asks first | – |
 | [ui_panel](ui_panel.rs) | Retained UI on a screen in the 3D world | `3d` |
 
 ## Audio and video
