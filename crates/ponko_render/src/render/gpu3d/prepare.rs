@@ -672,7 +672,7 @@ impl Renderer3D {
             && post.ssr_max_distance.is_finite()
             && post.ssr_max_distance > 0.0
             && can_compute(device)
-            && self.anything_glossy(frame);
+            && self.anything_glossy(frame, post.ssr_transparent);
         if self.screen.ssr_on && self.screen.ssr.is_none() {
             self.screen.ssr = Some(crate::render::ssr::Ssr::new(device, self.samples));
         }
@@ -713,18 +713,23 @@ impl Renderer3D {
     /// Whether something in the game can show a screen-space reflection: a
     /// smooth material, a shader that sets the roughness, a decal or rain.
     /// Without any, the trace and all that comes with it stay off, so a
-    /// scene of rough things pays nothing for `Post::ssr`.
-    fn anything_glossy(&mut self, frame: &crate::three::collect::Frame3D) -> bool {
+    /// scene of rough things pays nothing for `Post::ssr`. Transparent
+    /// materials (water, glass) count with `transparent`
+    /// (`Post::ssr_transparent`): without it they show none.
+    fn anything_glossy(&mut self, frame: &crate::three::collect::Frame3D, transparent: bool) -> bool {
         if frame.weather[1] > 0.0 || !frame.decals.records.is_empty() {
             return true;
         }
         let shaders = &self.shaders.sets;
         let materials = &self.resources.materials;
-        *self.resources.glossy.get_or_insert_with(|| {
-            materials
-                .iter()
-                .any(|m| m.glossy || shaders[m.shader as usize].sets_roughness)
-        })
+        let [solid, see_through] = *self.resources.glossy.get_or_insert_with(|| {
+            [false, true].map(|kind| {
+                materials
+                    .iter()
+                    .any(|m| m.transparent == kind && (m.glossy || shaders[m.shader as usize].sets_roughness))
+            })
+        });
+        solid || (transparent && see_through)
     }
 
     /// Part of step 1: whether the light shafts get their own pass this

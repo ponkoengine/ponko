@@ -549,7 +549,7 @@ impl Shaders {
         pipelines.inputs = inputs;
         pipelines.height_slot = height_slot;
         pipelines.reads_scene = reads_scene(user);
-        pipelines.sets_roughness = user.contains("roughness");
+        pipelines.sets_roughness = sets_roughness(user);
         pipelines.moves_vertices = defines(user, "vertex") || defines(user, "ponko_drawn_position");
         if self.warm_variants {
             pipelines.warm();
@@ -1652,6 +1652,17 @@ pub(super) fn defines(source: &str, name: &str) -> bool {
         .any(|t| t[0].0 == "fn" && t[1].0 == name && t[2].0 == "(")
 }
 
+/// Whether a shader's code can make a surface smoother than its material
+/// says. A line that ends in `// rough while dry` promises that it only does
+/// so in the rain, which turns the reflections on by itself (see
+/// `Renderer3D::anything_glossy`): the engine's grass and terrain.
+fn sets_roughness(user: &str) -> bool {
+    user.lines().any(|line| {
+        let (code, comment) = line.split_once("//").unwrap_or((line, ""));
+        code.contains("roughness") && comment.trim() != "rough while dry"
+    })
+}
+
 /// Whether a shader reads the scene behind it.
 pub(super) fn reads_scene(user: &str) -> bool {
     ["scene_color", "scene_position", "scene_distance"]
@@ -2735,7 +2746,15 @@ fn build_at_once(_device: &wgpu::Device, _builds: Vec<&mut AtOnce<'_>>) {}
 
 #[cfg(test)]
 mod derivative_tests {
-    use super::{MESH_PRELUDE, compose_compute};
+    use super::{MESH_PRELUDE, compose_compute, sets_roughness};
+
+    #[test]
+    fn only_code_that_smooths_a_dry_surface_sets_its_roughness() {
+        assert!(sets_roughness("s.roughness = 0.1; // a mirror"));
+        assert!(!sets_roughness("s.albedo = red; // the roughness stays"));
+        // The engine's terrain turns glossy in the rain alone.
+        assert!(!sets_roughness(include_str!("../../three/terrain.wgsl")));
+    }
 
     /// The lines of `code` that take a screen derivative, directly or
     /// through an implicit-derivative sample.

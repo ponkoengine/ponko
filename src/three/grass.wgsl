@@ -147,7 +147,7 @@ fn surface(s_in: Surface) -> Surface {
     }
     let weather = ponko_weather_at(s.world);
     s.albedo *= 1.0 - 0.25 * weather.y;
-    s.roughness = mix(s.roughness, s.roughness * 0.6, weather.y);
+    s.roughness = mix(s.roughness, s.roughness * 0.6, weather.y); // rough while dry
     // Snow lies on the tips. Far away it lies as on the ground, in patches
     // that grow together (`ponko_weathered`), so the grass ends unseen there.
     let end = smoothstep(0.3, 0.9, away);

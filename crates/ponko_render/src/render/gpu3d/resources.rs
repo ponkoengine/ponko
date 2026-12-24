@@ -37,11 +37,11 @@ pub struct Resources {
     /// Live materials that show through what is before them.
     #[doc(hidden)]
     pub in_front: usize,
-    /// Whether some material can show a screen-space reflection, worked out
-    /// again after a material or shader changed (`None`; see
-    /// `Renderer3D::anything_glossy`).
+    /// Whether some solid material, and whether some transparent one, can
+    /// show a screen-space reflection, worked out again after a material or
+    /// shader changed (`None`; see `Renderer3D::anything_glossy`).
     #[doc(hidden)]
-    pub glossy: Option<bool>,
+    pub glossy: Option<[bool; 2]>,
     /// The slots of the materials made or changed since a frame last took
     /// them (see `shaders/ahead.rs`).
     pub(super) noted: Vec<u32>,
