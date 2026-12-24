@@ -146,6 +146,7 @@ switches! {
     "view.navigation" "Navigation" MAP_TRIFOLD navigation None, None;
     "view.start_camera" "Start Camera" CAMERA camera None, None;
     "view.sun" "Sun" SUN sun None, None;
+    "view.inside" "See into Rooms" CUBE_TRANSPARENT inside Some((Menu::View, 36)), None;
 }
 
 macro_rules! shadings {

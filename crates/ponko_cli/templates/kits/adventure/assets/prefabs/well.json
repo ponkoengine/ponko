@@ -1,0 +1,12 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform3D": {"position": [0.0, 0.0, 0.0], "scale": [4.5, 4.5, 4.5]},
+      "Model": {"mesh": "models/building_well_blue.glb"},
+      "RigidBody3D": {"kind": "Fixed"},
+      "Collider3D": {"shape": {"Cuboid": {"size": [0.612, 0.4, 0.612]}}, "offset": [0, 0.2, 0]}
+    } }
+  ]
+}

@@ -5,7 +5,7 @@
     "LevelLook": {"background": "#3d7040", "light_2d": "#dcd8e6", "camera_2d": {"bounds": {"min": [0, 0], "max": [640, 416]}, "center": [320.0, 192.0]}}
   },
   "entities": [
-    {"entity": 0, "components": {"EntityName": "Level", "Level": {"title": "", "music": "music/garden.ogg"}}},
+    {"entity": 0, "components": {"EntityName": "Level", "Level": {"title": "", "music": "music/forest.ogg"}}},
     {"entity": 1, "components": {"EntityName": "Map", "Transform2D": {"position": [0, 0]}, "TileMapFile": {"path": "maps/garden.tmj", "z": -0.5}}},
     {"entity": 2, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 1", "Transform2D": {"position": [72, 72]}}},
     {"entity": 3, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 2", "Transform2D": {"position": [240.0, 72]}}},

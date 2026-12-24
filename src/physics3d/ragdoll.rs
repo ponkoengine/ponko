@@ -1,11 +1,11 @@
 //! Ragdolls: a skeleton handed over to physics. Each chosen bone becomes a
-//! capsule body, joined to its parent bone's body by a limited spherical
+//! capsule body, joined to its parent bone's body by a limited ball
 //! joint; every physics step (and every drawn frame) the skeleton's pose
 //! follows the bodies. Stopping blends back to the animated pose.
 use super::*;
 use crate::anim::Skeleton;
 use crate::d3::JointAxis as JointAxis3D;
-use crate::d3::JointMotion as JointMotion3D;
+use crate::d3::JointMotion;
 use crate::reflect::NotSaved;
 use glam::Mat4;
 use ponko_ecs::Component;
@@ -311,11 +311,11 @@ impl Ctx {
                 rotation: (rotation.inverse() * frame).normalize(),
                 ..Default::default()
             };
-            let mut joint = Joint3D::spherical(made[parent].body, made[i].body)
-                .motion(JointAxis3D::AngularX, JointMotion3D::Limited(-b.1.twist, b.1.twist))
+            let mut joint = Joint3D::ball(made[parent].body, made[i].body)
+                .motion(JointAxis3D::AngularX, JointMotion::Limited(-b.1.twist, b.1.twist))
                 .swing_cone(b.1.swing);
-            joint.frame_a = in_body(a.2, a.3);
-            joint.frame_b = in_body(b.2, b.3);
+            joint.frame_a = Some(in_body(a.2, a.3));
+            joint.frame_b = Some(in_body(b.2, b.3));
             links.push(self.world.spawn((joint, NotSaved)));
         }
         let count = joints.len();

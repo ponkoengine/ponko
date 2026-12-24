@@ -329,6 +329,19 @@ impl Ctx {
         self.replace_world_now(save)
     }
 
+    /// Makes the bodies again from the components, as a load does: what a
+    /// player who joins a lockstep game does with the world they get, so
+    /// everybody does it in that tick.
+    pub(crate) fn start_physics_over(&mut self) {
+        #[cfg(feature = "physics")]
+        self.physics.start_over();
+        #[cfg(feature = "physics3d")]
+        {
+            self.physics3d.start_over();
+            self.physics3d.rebuild_terrain(&mut self.world);
+        }
+    }
+
     /// Replaces the world with `save`, as [`load_scene`](Self::load_scene)
     /// describes: its assets first, then the entities, then the services
     /// that follow entity ids.
@@ -846,6 +859,13 @@ pub(crate) fn prefab_members(world: &ponko_ecs::World, root: Entity) -> Vec<Enti
             to.extend(world.get::<crate::attach::Attached3D>(e).map(|a| a.to));
             to.extend(world.get::<crate::anim::SkinOf>(e).map(|s| s.0));
             to.extend(world.get::<crate::anim::AttachToJoint>(e).map(|a| a.skeleton));
+        }
+        #[cfg(feature = "physics")]
+        if let Some(j) = world.get::<crate::d2::Joint>(e)
+            && set.contains(&j.body_a)
+            && set.contains(&j.body_b)
+        {
+            return true;
         }
         #[cfg(feature = "physics3d")]
         if let Some(j) = world.get::<crate::d3::Joint>(e)

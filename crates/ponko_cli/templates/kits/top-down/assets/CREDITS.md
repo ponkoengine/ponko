@@ -14,5 +14,5 @@ Sounds and music are CC0 (no conditions,
 | `sounds/gem.ogg` | [RPG Audio](https://kenney.nl/assets/rpg-audio) by Kenney |
 | `sounds/wave.ogg` | [Interface Sounds](https://kenney.nl/assets/interface-sounds) by Kenney |
 | `sounds/heart.ogg`, `win.ogg`, `lose.ogg` | [Music Jingles](https://kenney.nl/assets/music-jingles) by Kenney |
-| `music/garden.ogg` | [Forest Whisper Theme](https://opengameart.org/content/forest-whisper-theme) by Cleyton Kauffman |
-| `music/ruins.ogg` | [8-Bit Cave Loop](https://opengameart.org/content/8-bit-cave-loop) by Wolfgang_ |
+| `music/forest.ogg` | [Forest Whisper Theme](https://opengameart.org/content/forest-whisper-theme) by Cleyton Kauffman |
+| `music/cave.ogg` | [8-Bit Cave Loop](https://opengameart.org/content/8-bit-cave-loop) by Wolfgang_ |

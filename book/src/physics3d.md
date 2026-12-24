@@ -777,12 +777,9 @@ the game's thread under a microsecond.
 
 ## Joints
 
-A `d3::Joint` component on a separate entity connects two body entities. Both
-endpoints need `d3::Transform`, `d3::RigidBody` and `d3::Collider`. Connections join
-at the next physics step; missing endpoints are retried. Despawning the
-connection, removing its component, or removing either endpoint's body removes
-the Rapier impulse joint on the next step. Several connections can share a body.
-Changing the component rebuilds the joint and wakes both bodies.
+A `d3::Joint` holds two bodies together: a door on its hinge, a lamp on a rope,
+a drawer in its rail. It works as [in 2D](physics.md#joints), with the same
+words, so this section only has what 3D adds.
 
 <div class="lang-pair">
 <div>
@@ -801,46 +798,26 @@ Changing the component rebuilds the joint and wakes both bodies.
 </div>
 </div>
 
-Both snippets are compiled and stepped headless (the Rust one by the
-`physics3d_joint_guide` test). In C++ the axes are `ponko::joint_axis::*`
-indices into `axes` and `drives`, and `swing_cone` is negative for none.
+- **An axis.** `.axis(Vec3::Y)` says what a hinge turns around, where a slider
+  slides and what a ball joint twists around. It is X if you don't say.
+- **`Joint::ball(a, b)`** turns every way around one point: shoulders, chain
+  links. `.swing_cone(radians)` limits how far it swings to any side, and
+  `.limits(min, max)` how far it twists.
+- **Six ways to move.** `axes` and `drives` have movement along X, Y and Z, then
+  turning around X, Y and Z: `.motion(d3::JointAxis::AngularX,
+  d3::JointMotion::Free)`. The swing cone takes the place of the limits and
+  drives of turning around Y and Z.
+- **Dominance doesn't count.** A joint pulls at both of its bodies, whatever
+  their [dominance](#one-way-pushing) is.
 
-`fixed(a, b)` locks all axes; `spherical(a, b)` locks translation;
-`revolute(a, b)` leaves only rotation around local X free;
-`prismatic(a, b)` leaves only translation along local X free.
-`generic(a, b)` starts with all six axes free. Use `.motion(axis, Free)`,
-`.motion(axis, Locked)` or `.motion(axis, Limited(min, max))` to configure
-each axis. Names are qualified by `d3::JointMotion`; axes by `d3::JointAxis`.
-Distances are meters and angles radians. Limits must be finite and ordered;
-angular ranges must span less than a full turn.
-
-`frame_a` and `frame_b` are anchor poses in each body's local space (scale
-ignored). Rotate these frames to orient a hinge or slider. The frames coincide
-at the joint's rest pose. For spherical joints, `.swing_cone(angle)` couples
-local Y/Z angular motion into a circular cone around X. Local X remains the
-independent twist axis. The cone overrides the Y/Z limits and drives; it is
-not two independent rectangular angular limits.
-
-`.drive(axis, d3::JointDrive::velocity(speed, damping))` sets a velocity motor.
-`d3::JointDrive::spring(target, stiffness, damping)` drives toward an angle or
-position. Set its `max_force` to cap force/torque. Drives use Rapier's default
-acceleration model; locked axes ignore drives. For an arbitrary target rotation,
-express the target in the joint's local angular coordinates and drive the
-unlocked angular axes, or rotate the rest anchor frame. These coordinates are
-Rapier's joint coordinates, not a general quaternion orientation servo.
-
-Joined bodies do not collide by default; set `contacts_enabled = true` to
-restore contact response. Contact dominance does not make joints one-way.
-There is no automatic break-force option: Rapier does not expose a simple
-break threshold on impulse joints. Despawn the connection to detach explicitly.
-`ctx.physics3d.joint_count()` reports live connections after the last step.
+For a car, don't join wheels to a box: [a car](#vehicles) drives better.
 
 ## Ragdolls
 
 `ctx.start_ragdoll(entity, &bones)` hands a skinned character's skeleton
 over to physics: each `RagdollBone` names a joint and gets a dynamic capsule
 running to the joint's first child (a sphere for a joint without children).
-Each capsule is held to the nearest chosen bone above it by a spherical
+Each capsule is held to the nearest chosen bone above it by a ball
 joint, limited to a cone of `.swing(radians)` (default 0.7) and a
 `.twist(radians)` either way (default 0.3). Pick the bones that matter
 (hips, spine, head, upper and lower limbs). Joints you leave out keep their

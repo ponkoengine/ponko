@@ -123,6 +123,9 @@ pub type Left = Vec<(Change, bool)>;
 pub struct Running {
     /// The Hierarchy and the Inspector show the game, not the level.
     pub shown: bool,
+    /// It was clicked there last: keys for what is selected in the level
+    /// aren't meant.
+    pub keys: bool,
     /// Whose game, of several.
     pub player: usize,
     /// What the game said last, and when; it stays after the end.

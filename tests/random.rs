@@ -829,9 +829,9 @@ mod worlds {
                 }
                 let joint = match dice.below(4) {
                     0 => d3::Joint::fixed(a.1, b.1),
-                    1 => d3::Joint::spherical(a.1, b.1),
-                    2 => d3::Joint::revolute(a.1, b.1),
-                    _ => d3::Joint::prismatic(a.1, b.1),
+                    1 => d3::Joint::ball(a.1, b.1),
+                    2 => d3::Joint::hinge(a.1, b.1),
+                    _ => d3::Joint::slider(a.1, b.1),
                 };
                 let mark = mark(ctx);
                 ctx.world.spawn((mark, joint));

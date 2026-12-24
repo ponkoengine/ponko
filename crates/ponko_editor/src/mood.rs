@@ -118,7 +118,7 @@ impl Mood {
 
     /// Makes the light of the next frame what `options` ask for; what to
     /// give back to [`after`](Self::after).
-    pub fn before(&self, ctx: &mut Ctx, options: &Options, solid: bool, night: bool) -> Usual {
+    pub fn before(&self, ctx: &mut Ctx, options: &Options, solid: bool, night: bool, lamp: bool) -> Usual {
         ctx.gfx.clear(self.background.unwrap_or(self.behind));
         // With lamps in a 2D level, what they don't reach would be black.
         let lamps = ctx.world.query::<&d2::PointLight>().count()
@@ -143,6 +143,15 @@ impl Mood {
             ctx.gfx.clear(self.behind);
         } else if !options.sun {
             scene.lighting.sun_intensity = 0.0;
+        }
+        if lamp {
+            scene.lighting.ambient_intensity = scene.lighting.ambient_intensity.max(1.2);
+            scene.lighting.ambient_saturation = 0.0;
+            scene.sky.sky_color = Color::rgb(0.75, 0.75, 0.75);
+            scene.sky.equator_color = Some(Color::rgb(0.5, 0.5, 0.5));
+            scene.sky.ground_color = Color::rgb(0.3, 0.3, 0.3);
+            scene.post.exposure = scene.post.exposure.max(0.0);
+            scene.post.auto_exposure.enabled = false;
         }
         if night && self.said.is_none() {
             scene.sky.atmosphere = false;

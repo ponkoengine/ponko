@@ -16,6 +16,8 @@ pub struct Numbers {
     pub ground_acceleration: f32,
     pub air_acceleration: f32,
     pub jump_speed: f32,
+    /// How many more jumps it has in the air.
+    pub air_jumps: u32,
     /// What is left of the way up when the jump button is let go.
     pub short_jump: f32,
     /// How much faster it falls than it rises.
@@ -42,6 +44,7 @@ pub struct Player {
     pub falling: f32,
     dash: Cooldown,
     pub dash_ready: bool,
+    air_jumps: u32,
     dashed: Recent,
     on_wall: Recent,
     wall: f32,
@@ -59,6 +62,7 @@ impl Default for Player {
             falling: 0.0,
             dash: Cooldown::new(0.4),
             dash_ready: true,
+            air_jumps: 0,
             dashed: Recent::new(),
             on_wall: Recent::new(),
             wall: 0.0,
@@ -116,6 +120,7 @@ fn control(ctx: &mut Ctx) {
         player.home.get_or_insert(at);
         if body.grounded {
             player.dash_ready = true;
+            player.air_jumps = numbers.air_jumps;
         }
 
         // The dash goes straight on, without falling.
@@ -159,6 +164,11 @@ fn control(ctx: &mut Ctx) {
             player.on_wall.clear();
             player.rising = true;
             puff = Some((at + vec2(player.wall * 5.0, 4.0), "jump"));
+        } else if jump && !body.grounded && body.coyote_left <= 0.0 && player.air_jumps > 0 {
+            player.air_jumps -= 1;
+            body.velocity.y = -numbers.jump_speed;
+            player.rising = true;
+            puff = Some((at + vec2(0.0, 7.0), "jump"));
         } else if jump {
             // Also just before it lands, and just after it left the ground.
             body.jump(numbers.jump_speed);

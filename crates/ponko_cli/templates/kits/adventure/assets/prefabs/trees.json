@@ -1,0 +1,10 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform3D": {"position": [0.0, 0.0, 0.0], "scale": [5.5, 5.5, 5.5]},
+      "Model": {"mesh": "models/trees_A_medium.glb"}
+    } }
+  ]
+}

@@ -5,7 +5,7 @@
     "LevelLook": {"background": "#4a8a6c", "camera_2d": {"bounds": {"min": [0, 0], "max": [2176, 320]}, "center": [190.0, 184.0]}}
   },
   "entities": [
-    {"entity": 0, "components": {"EntityName": "Level", "Level": {"title": "", "music": "music/meadow.ogg"}}},
+    {"entity": 0, "components": {"EntityName": "Level", "Level": {"title": "", "music": "music/forest.ogg"}}},
     {"entity": 1, "components": {"EntityName": "Map", "Transform2D": {"position": [0, 0]}, "TileMapFile": {"path": "maps/meadow.tmj", "z": 0.0}}},
     {"entity": 2, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 1", "Transform2D": {"position": [136, 232]}}},
     {"entity": 3, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 2", "Transform2D": {"position": [152, 216]}}},

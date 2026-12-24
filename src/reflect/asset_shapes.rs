@@ -334,10 +334,10 @@ pub(in crate::reflect) mod tests {
         #[cfg(feature = "physics3d")]
         {
             use crate::d3::{Joint, JointAxis, JointDrive, JointMotion};
-            check!(Joint, Joint::spherical(e(1), e(2)));
+            check!(Joint, Joint::ball(e(1), e(2)));
             check!(
                 Joint,
-                Joint::spherical(e(1), e(2))
+                Joint::ball(e(1), e(2))
                     .motion(JointAxis::AngularX, JointMotion::Limited(-0.5, 0.5))
                     .drive(JointAxis::AngularX, JointDrive::velocity(2.0, 10.0))
                     .swing_cone(0.5)
