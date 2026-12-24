@@ -207,6 +207,10 @@ impl Transform {
         }
         let under = pick::under(view, at);
         let first = *under.first()?;
+        // A tree of a forest: the whole forest isn't meant.
+        if crate::scatter::is_scatter(view.doc, first) {
+            return None;
+        }
         if !under.iter().any(|id| self.held.along.contains(id)) {
             // A background fills the view: over it one draws a rectangle.
             let quad = view.stage.spot(first).and_then(|s| s.quad.as_ref());

@@ -648,7 +648,10 @@ impl Level {
     fn extent(&self, ids: &[Id], kind: Kind) -> Option<(Vec3, Vec3)> {
         let stage = self.stage.as_ref()?;
         let mut boxes = Vec::new();
-        for spot in stage.shown(self.with_descendants(ids)) {
+        // Its pieces are elsewhere: see `Stage::scatter_box`.
+        let mut all = self.with_descendants(ids);
+        all.retain(|&id| !crate::scatter::is_scatter(&self.doc, id));
+        for spot in stage.shown(all) {
             match kind {
                 Kind::Flat => match (&spot.quad, &spot.flat) {
                     (Some(quad), _) => {
@@ -713,7 +716,15 @@ impl Level {
             Framing::Everything | Framing::Start => self.doc.ids().to_vec(),
             Framing::Selection | Framing::Reveal => self.selection.ids().to_vec(),
         };
-        let extent = self.extent(&ids, kind);
+        let mut extent = self.extent(&ids, kind);
+        let all = matches!(framing, Framing::Everything | Framing::Start);
+        // With everything the ground says it already.
+        if kind == Kind::Solid && (!all || extent.is_none()) {
+            let both = |(a, b): (Vec3, Vec3), (c, d): (Vec3, Vec3)| (a.min(c), b.max(d));
+            let stage = self.stage.as_mut();
+            let around = stage.and_then(|stage| ids.iter().filter_map(|&id| stage.scatter_box(id)).reduce(both));
+            extent = extent.into_iter().chain(around).reduce(both);
+        }
         // Particles go far from where they come from.
         let reach = self
             .stage

@@ -439,6 +439,12 @@ fn use_tool(view: &mut View, editor: &mut Editor, window: Vec2, flying: bool, ac
         .input(|i| !i.focused || (i.pointer.secondary_pressed() && i.pointer.primary_down()));
     let tool_is_busy = with_tool(editor.tool, |tool| tool.is_busy()).unwrap_or(false);
     let gizmo = editor.tool != "select";
+    if view.is_solid()
+        && let Some(at) = view.pointer()
+    {
+        let ray = view.ray(at);
+        view.stage.look_for_scatter(at, &ray);
+    }
     let own = active && basic && !tool_is_busy && !looking;
     let mut dragged = (false, false);
     if basic {
