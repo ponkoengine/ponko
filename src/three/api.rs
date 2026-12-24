@@ -2304,7 +2304,7 @@ impl Graphics {
             .flatten()
             .filter(|b| b.parent.is_none())
             .count();
-        counts.instance_cells = a.instance_cells.live();
+        counts.instance_cells = self.instance_cells.live();
         counts.crowds = a.crowds.iter().flatten().count();
         counts.texture_arrays = a.arrays_live.len();
         counts.sky_shaders = a.sky_shaders_live.len();
@@ -2319,8 +2319,8 @@ impl Graphics {
         self.assets3d.material_ids.release(id);
         self.asset_ledger.freed(crate::inventory::AssetClass::Material, id);
         self.assets3d.material_descs.remove(&id);
-        self.assets3d.animated_materials.remove(&id);
-        self.assets3d.material_factors.remove(&id);
+        self.files3d.animated_materials.remove(&id);
+        self.files3d.material_factors.remove(&id);
         if self.assets3d.default_material == Some(Material { id }) {
             self.assets3d.default_material = None;
         }
@@ -2868,7 +2868,7 @@ impl Graphics {
     ) -> Vec<AnimationClip> {
         for (m, factors) in factors {
             if let Some(material) = materials.get(*m) {
-                self.assets3d.material_factors.insert(material.id, *factors);
+                self.files3d.material_factors.insert(material.id, *factors);
             }
         }
         clips

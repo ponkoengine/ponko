@@ -86,6 +86,13 @@ pub(crate) struct Files3D {
     /// Materials loaded from glTF files, by their name in the file, with
     /// what they were made from (`Graphics::loaded_materials`).
     pub loaded_materials: HashMap<String, Vec<(Material, MaterialDesc)>>,
+    /// The materials clips animate (`AnimatedProperty::Material`), by id.
+    pub animated_materials: HashMap<u32, super::animated_material::AnimatedMaterial>,
+    /// What glTF files say of the materials their clips animate, beyond
+    /// the description (emissive strength apart from its color), by id.
+    pub material_factors: HashMap<u32, super::animated_material::MaterialFactors>,
+    /// The animated materials' new descriptions this frame (reused).
+    pub animated_writes: Vec<(Material, MaterialDesc)>,
 }
 
 impl Files3D {

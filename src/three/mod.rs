@@ -1993,13 +1993,6 @@ pub(crate) struct Assets3D {
     /// What each material was last made or updated with: what clips that
     /// animate a material start from.
     pub material_descs: std::collections::HashMap<u32, MaterialDesc>,
-    /// The materials clips animate (`AnimatedProperty::Material`), by id.
-    pub animated_materials: std::collections::HashMap<u32, animated_material::AnimatedMaterial>,
-    /// What glTF files say of the materials their clips animate, beyond
-    /// the description (emissive strength apart from its color), by id.
-    pub material_factors: std::collections::HashMap<u32, animated_material::MaterialFactors>,
-    /// The animated materials' new descriptions this frame (reused).
-    pub animated_writes: Vec<(Material, MaterialDesc)>,
     pub shader_ids: ponko_base::slots::SlotCounter,
     pub compute_ids: ponko_base::slots::SlotCounter,
     pub effect_ids: ponko_base::slots::SlotCounter,
@@ -2052,8 +2045,6 @@ pub(crate) struct Assets3D {
     pub(crate) moved_cells: Vec<u32>,
     /// Crowds (`Graphics::create_crowd`), by id; `None` once freed.
     pub crowds: Vec<Option<crowd::CrowdData>>,
-    /// Instance cells: their handles, and which rows of `instance_batches` they have.
-    pub instance_cells: instance_cells::InstanceCells,
     /// Freed GPU buffers' ids whose compute passes haven't been removed yet;
     /// they are released to `gpu_buffer_ids` then.
     pub unlinking_gpu_buffers: Vec<u32>,

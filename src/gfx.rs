@@ -268,6 +268,8 @@ pub struct Graphics {
     #[cfg(feature = "3d")]
     pub(crate) files3d: crate::three::Files3D,
     #[cfg(feature = "3d")]
+    pub(crate) instance_cells: crate::three::instance_cells::InstanceCells,
+    #[cfg(feature = "3d")]
     pub(crate) frame3d: crate::three::Frame3D,
     /// Where the game's 3D coordinates sit in a larger world (see
     /// [`ponko::origin`](crate::origin)).
@@ -1827,6 +1829,8 @@ impl Graphics {
             assets3d: Default::default(),
             #[cfg(feature = "3d")]
             files3d: Default::default(),
+            #[cfg(feature = "3d")]
+            instance_cells: Default::default(),
             // The main view's frame looks only at the models that changed:
             // the game loop keeps the removal logs it reads.
             #[cfg(feature = "3d")]

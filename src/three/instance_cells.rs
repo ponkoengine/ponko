@@ -170,7 +170,7 @@ pub(crate) struct Entry {
     state: AssetState,
 }
 
-/// Every live cell, by slot (an `Assets3D` field).
+/// Every live cell, by slot (a `Graphics` field).
 #[derive(Default)]
 pub(crate) struct InstanceCells {
     ids: SlotIds,
@@ -270,7 +270,7 @@ impl Graphics {
         let Some(cell) = self.new_instance_cell(batch) else {
             return InstanceCell::NONE;
         };
-        let cells = &mut self.assets3d.instance_cells;
+        let cells = &mut self.instance_cells;
         let slot = cells.slot(cell).expect("just made");
         let entry = cells.entries[slot].as_mut().expect("just made");
         *entry.job.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(job);
@@ -300,7 +300,7 @@ impl Graphics {
     ///
     /// As [`add_instance_cell`](Self::add_instance_cell) does.
     pub fn replace_instance_cell(&mut self, cell: InstanceCell, transforms: &[Mat4], colors: &[Color]) -> bool {
-        if self.assets3d.instance_cells.slot(cell).is_none() {
+        if self.instance_cells.slot(cell).is_none() {
             return false;
         }
         self.upload_instance_cell(cell, transforms, colors, &[], &[]);
@@ -337,7 +337,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn set_instance_cell_emissive(&mut self, cell: InstanceCell, first: usize, emissive: &[f32]) -> bool {
-        match self.assets3d.instance_cells.entry(cell).and_then(|e| e.row) {
+        match self.instance_cells.entry(cell).and_then(|e| e.row) {
             Some(row) => self.set_row_emissive(row, first, emissive),
             None => false,
         }
@@ -349,7 +349,7 @@ impl Graphics {
     /// an index past its instances.
     #[must_use]
     pub fn instance_cell_emissive(&self, cell: InstanceCell, index: usize) -> Option<f32> {
-        let row = self.assets3d.instance_cells.entry(cell)?.row?;
+        let row = self.instance_cells.entry(cell)?.row?;
         self.assets3d
             .instance_batches
             .get(row as usize)?
@@ -370,7 +370,7 @@ impl Graphics {
     /// If `first + transforms.len()` is more than the cell's instances, or a
     /// transform isn't finite and affine.
     pub fn set_instance_cell_transforms(&mut self, cell: InstanceCell, first: usize, transforms: &[Mat4]) -> bool {
-        match self.assets3d.instance_cells.entry(cell).and_then(|e| e.row) {
+        match self.instance_cells.entry(cell).and_then(|e| e.row) {
             Some(row) => self.set_row_transforms(row, first, transforms),
             None => false,
         }
@@ -381,7 +381,7 @@ impl Graphics {
     /// past its instances.
     #[must_use]
     pub fn instance_cell_transform(&self, cell: InstanceCell, index: usize) -> Option<Mat4> {
-        let row = self.assets3d.instance_cells.entry(cell)?.row?;
+        let row = self.instance_cells.entry(cell)?.row?;
         self.assets3d
             .instance_batches
             .get(row as usize)?
@@ -402,7 +402,7 @@ impl Graphics {
     /// If `first + values.len()` is more than the cell's instances, or a
     /// value is not finite.
     pub fn set_instance_cell_custom(&mut self, cell: InstanceCell, first: usize, values: &[Vec4]) -> bool {
-        match self.assets3d.instance_cells.entry(cell).and_then(|e| e.row) {
+        match self.instance_cells.entry(cell).and_then(|e| e.row) {
             Some(row) => self.set_row_custom(row, first, values),
             None => false,
         }
@@ -413,7 +413,7 @@ impl Graphics {
     /// instances.
     #[must_use]
     pub fn instance_cell_custom(&self, cell: InstanceCell, index: usize) -> Option<Vec4> {
-        let row = self.assets3d.instance_cells.entry(cell)?.row?;
+        let row = self.instance_cells.entry(cell)?.row?;
         self.assets3d
             .instance_batches
             .get(row as usize)?
@@ -425,7 +425,7 @@ impl Graphics {
     /// built), or `None` for a freed cell.
     #[must_use]
     pub fn instance_cell_len(&self, cell: InstanceCell) -> Option<usize> {
-        let entry = self.assets3d.instance_cells.entry(cell)?;
+        let entry = self.instance_cells.entry(cell)?;
         Some(entry.row.map_or(0, |row| self.cell_row(row).instances.len()))
     }
 
@@ -436,17 +436,14 @@ impl Graphics {
     /// [`Unknown`](AssetState::Unknown) once freed.
     #[must_use]
     pub fn instance_cell_state(&self, cell: InstanceCell) -> AssetState {
-        self.assets3d
-            .instance_cells
-            .entry(cell)
-            .map_or(AssetState::Unknown, |e| e.state)
+        self.instance_cells.entry(cell).map_or(AssetState::Unknown, |e| e.state)
     }
 
     /// `cell`'s row in the batch table, once uploaded (GPU tests hand rows
     /// and the scene benchmarks to their own renderer).
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn instance_cell_row(&self, cell: InstanceCell) -> Option<u32> {
-        self.assets3d.instance_cells.entry(cell)?.row
+        self.instance_cells.entry(cell)?.row
     }
 
     /// A new, empty cell of `batch`; `None` for a freed batch.
@@ -457,7 +454,7 @@ impl Graphics {
             .get_mut(batch.id as usize)?
             .as_mut()
             .filter(|b| b.parent.is_none())?;
-        let cells = &mut self.assets3d.instance_cells;
+        let cells = &mut self.instance_cells;
         let cell = InstanceCell {
             id: cells.ids.make(cells.entries.len(), "instance cell"),
         };
@@ -493,8 +490,8 @@ impl Graphics {
         custom: &[Vec4],
     ) {
         let a = &mut self.assets3d;
-        let slot = a.instance_cells.slot(cell).expect("a live cell");
-        let entry = a.instance_cells.entries[slot].as_ref().expect("a live cell");
+        let slot = self.instance_cells.slot(cell).expect("a live cell");
+        let entry = self.instance_cells.entries[slot].as_ref().expect("a live cell");
         let (parent_id, row) = (entry.parent, entry.row);
         let parent = a.instance_batches[parent_id as usize]
             .as_ref()
@@ -520,7 +517,7 @@ impl Graphics {
         // mesh in its slot, so the row waits until it is live again
         // (`validate_instance_batches` hands it back).
         data.suspended = !data.levels.iter().all(|l| a.live_bounds(l.mesh.id).is_some());
-        let row = row.unwrap_or_else(|| match a.instance_cells.free_rows.pop() {
+        let row = row.unwrap_or_else(|| match self.instance_cells.free_rows.pop() {
             Some(row) => row,
             None => {
                 a.instance_batches.push(None);
@@ -537,7 +534,7 @@ impl Graphics {
             parent.members_len = others + len;
         }
         a.instance_batch_revision = a.instance_batch_revision.wrapping_add(1);
-        let entry = a.instance_cells.entries[slot].as_mut().expect("a live cell");
+        let entry = self.instance_cells.entries[slot].as_mut().expect("a live cell");
         entry.row = Some(row);
         *entry.job.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         entry.ready = None;
@@ -547,7 +544,7 @@ impl Graphics {
 
     /// Frees `cell`: the engine side of [`Graphics::free`] with a cell.
     pub(crate) fn free_instance_cell(&mut self, cell: InstanceCell) {
-        let cells = &mut self.assets3d.instance_cells;
+        let cells = &mut self.instance_cells;
         let Some(slot) = cells.slot(cell) else { return };
         let entry = cells.entries[slot].take().expect("live");
         cells.ids.release(cell.id);
@@ -566,7 +563,7 @@ impl Graphics {
     fn free_instance_cell_row(&mut self, row: u32) {
         let a = &mut self.assets3d;
         a.instance_batches[row as usize] = None;
-        a.instance_cells.free_rows.push(row);
+        self.instance_cells.free_rows.push(row);
         a.instance_batch_revision = a.instance_batch_revision.wrapping_add(1);
         if let Some(r) = self.renderer.as_mut() {
             r.set_instance_batch(row, None);
@@ -598,7 +595,7 @@ impl Graphics {
             return;
         };
         for cell in batch.members.clone() {
-            let Some(row) = a.instance_cells.entry(cell).and_then(|e| e.row) else {
+            let Some(row) = self.instance_cells.entry(cell).and_then(|e| e.row) else {
                 continue;
             };
             let Some(data) = a.instance_batches[row as usize].as_mut() else {
@@ -618,7 +615,7 @@ impl Graphics {
     /// the frame's `first` upload).
     pub(crate) fn instance_cell_step(&mut self, id: u32, room: u64, first: bool) -> Step {
         let cell = InstanceCell { id };
-        let cells = &mut self.assets3d.instance_cells;
+        let cells = &mut self.instance_cells;
         let Some(slot) = cells.slot(cell) else {
             return Step::Dropped;
         };
@@ -631,7 +628,7 @@ impl Graphics {
             };
             let mut job = Some(job);
             let done = self.take_decoded(&mut job);
-            let entry = self.assets3d.instance_cells.entries[slot].as_mut().expect("live");
+            let entry = self.instance_cells.entries[slot].as_mut().expect("live");
             *entry.job.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner) = job;
             match done {
                 None => return Step::NotReady,
@@ -642,7 +639,7 @@ impl Graphics {
                 }
             }
         }
-        let entry = self.assets3d.instance_cells.entries[slot].as_mut().expect("live");
+        let entry = self.instance_cells.entries[slot].as_mut().expect("live");
         let bytes = upload_bytes(entry.ready.as_ref().map_or(0, InstanceCellData::len));
         if !first && bytes > room {
             return Step::NotReady;
@@ -707,7 +704,7 @@ mod tests {
                 }
             }
             assert!(ctx.gfx.assets3d.instance_batches.len() <= 10, "rows are reused");
-            assert!(ctx.gfx.assets3d.instance_cells.entries.len() <= 10, "slots are reused");
+            assert!(ctx.gfx.instance_cells.entries.len() <= 10, "slots are reused");
             assert_eq!(ctx.gfx.instance_batch_len(batch), Some(8));
             // A freed batch's id is never a cell's row, nor the other way round.
             let other = ctx.gfx.create_instance_batch(mesh, &[at(0.0)], Default::default());
@@ -732,7 +729,7 @@ mod tests {
             let batch = ctx.gfx.create_instance_batch(mesh, &[at(0.0); 3], Default::default());
             ctx.gfx.add_instance_cell(batch, &[at(1.0); 10], &[]);
             let c = ctx.gfx.add_instance_cell(batch, &[at(2.0); 5], &[]);
-            let row = ctx.gfx.assets3d.instance_cells.entry(c).unwrap().row.unwrap();
+            let row = ctx.gfx.instance_cells.entry(c).unwrap().row.unwrap();
             assert_eq!(ctx.gfx.cell_row(row).route_count, 18);
             assert!(
                 ctx.gfx
@@ -810,7 +807,7 @@ mod tests {
             ctx.gfx.free(mesh);
             ctx.gfx.assets3d.mesh_ids.keep(mesh.id);
             let cell = ctx.gfx.add_instance_cell(batch, &[Mat4::IDENTITY], &[]);
-            let row = ctx.gfx.assets3d.instance_cells.entry(cell).unwrap().row.unwrap();
+            let row = ctx.gfx.instance_cells.entry(cell).unwrap().row.unwrap();
             assert!(
                 ctx.gfx.cell_row(row).suspended,
                 "built from the batch's bounds, not drawn"
