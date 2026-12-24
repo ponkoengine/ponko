@@ -2,9 +2,9 @@
 //!
 //! See [Paths](https://ponko.dev/guide/paths.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `paths.md`. Game: none. Tests: `tests/paths.rs`.
-//! Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks).
-//! Graphics: not involved. Missing: a reference game that uses it.
+//! **Maturity: tested**, from the guide chapter `paths.md`. Game: none yet. Tests:
+//! `tests/paths.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list
+//! of checks). Graphics: not needed.
 
 #![deny(missing_docs)]
 

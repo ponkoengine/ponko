@@ -1,5 +1,9 @@
 # Paths: things that go along a line
 
+> **Maturity: [tested](maturity.md).** Game: none yet. Tests: `tests/paths.rs`.
+> Platforms: Linux, macOS and Windows, headless (the workspace tests in the list
+> of checks). Graphics: not needed.
+
 A `Path` is a line or a curve through points, in 2D or 3D: a guard's beat, the
 lane of a tower defence game, a train's track, the ride of a camera. A
 `PathFollower` has an entity go along it, always at the same speed.
