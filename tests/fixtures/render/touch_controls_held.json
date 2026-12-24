@@ -12,6 +12,6 @@
   "adapter": "Apple M4 Max",
   "backend": "Metal",
   "driver": "unknown",
-  "checksum": "f687c80992709a0c",
-  "reason": "new on-screen touch controls test"
+  "checksum": "4a443e6ce9830b70",
+  "reason": "Corner touch buttons are at least 44 points wide, and what is dragged is drawn whole, frame and all"
 }

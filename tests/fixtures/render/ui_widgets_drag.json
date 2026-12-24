@@ -12,6 +12,6 @@
   "adapter": "Apple M4 Max",
   "backend": "Metal",
   "driver": "unknown",
-  "checksum": "436f7f2ed2a404e2",
-  "reason": "The drop target lights up again, grid numbers are whole, and black text is heavier"
+  "checksum": "3629c9972c1ce9d8",
+  "reason": "Corner touch buttons are at least 44 points wide, and what is dragged is drawn whole, frame and all"
 }
