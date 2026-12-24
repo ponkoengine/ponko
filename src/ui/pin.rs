@@ -734,7 +734,7 @@ fn place_of(world: &World, entity: Entity) -> Option<(Vec3, bool)> {
 
 fn is_off(world: &World, entity: Entity) -> bool {
     use crate::hierarchy::{Disabled, Hidden};
-    world.has::<Hidden>(entity) || world.has::<Disabled>(entity)
+    world.has::<Hidden>(entity) || world.has::<Disabled>(entity) || crate::fog::hides(world, entity)
 }
 
 /// Whether something solid is between view `view`'s camera and `point`.

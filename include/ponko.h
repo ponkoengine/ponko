@@ -2516,6 +2516,21 @@ typedef struct PonkoFlowView {
   float cell_size;
 } PonkoFlowView;
 
+typedef struct PonkoFogLook {
+  struct PonkoColor unseen;
+  float remembered;
+  float saturation;
+  float fade;
+  float softness;
+} PonkoFogLook;
+
+typedef struct PonkoSight {
+  float range;
+  float cone;
+  uint32_t above;
+  uint32_t team;
+} PonkoSight;
+
 typedef void (*PonkoControlMethodFn)(struct PonkoCtx *ctx,
                                      const char *params_json,
                                      struct PonkoControlReply *reply,
@@ -7373,6 +7388,55 @@ enum PonkoStatus ponko_flow_distance(const struct PonkoFlowField *flow,
                                      float *out_distance);
 
 enum PonkoStatus ponko_flow_view(const struct PonkoFlowField *flow, struct PonkoFlowView *out_view);
+
+struct PonkoFogLook ponko_fog_look_default(void);
+
+enum PonkoStatus ponko_ctx_fog_start(struct PonkoCtx *ctx,
+                                     uint32_t width,
+                                     uint32_t height,
+                                     float cell_size,
+                                     struct PonkoVec2 origin,
+                                     bool on_ground,
+                                     const uint8_t *walls,
+                                     const uint8_t *levels);
+
+enum PonkoStatus ponko_ctx_fog_stop(struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_ctx_fog_set_wall(struct PonkoCtx *ctx, uint32_t x, uint32_t y, bool wall);
+
+enum PonkoStatus ponko_ctx_fog_set_sight(struct PonkoCtx *ctx,
+                                         uint64_t entity_bits,
+                                         const struct PonkoSight *sight);
+
+enum PonkoStatus ponko_ctx_fog_hide(struct PonkoCtx *ctx,
+                                    uint64_t entity_bits,
+                                    uint32_t of_team,
+                                    bool hidden);
+
+enum PonkoStatus ponko_ctx_fog_remember(struct PonkoCtx *ctx,
+                                        uint64_t entity_bits,
+                                        uint32_t of_team,
+                                        float radius);
+
+enum PonkoStatus ponko_ctx_fog_at(struct PonkoCtx *ctx,
+                                  uint32_t of_team,
+                                  struct PonkoVec2 at,
+                                  bool *out_visible,
+                                  bool *out_explored);
+
+enum PonkoStatus ponko_ctx_hidden_in_fog(struct PonkoCtx *ctx,
+                                         uint64_t entity_bits,
+                                         bool *out_hidden);
+
+enum PonkoStatus ponko_ctx_fog_reveal(struct PonkoCtx *ctx,
+                                      uint32_t of_team,
+                                      struct PonkoVec2 at,
+                                      float radius);
+
+enum PonkoStatus ponko_ctx_fog_show(struct PonkoCtx *ctx,
+                                    const uint32_t *teams,
+                                    size_t count,
+                                    const struct PonkoFogLook *look);
 
 struct PonkoGame *ponko_game_new(const char *title, uint32_t width, uint32_t height);
 
