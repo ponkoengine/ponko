@@ -282,6 +282,8 @@ cells, the same for squares and every other shape:
 - `map.cells_within(cell, 3)` are those up to three steps away, for a range.
 - `TileShape` has the same for cells without a map, with `distance` and
   `outline`.
+- In a spawned level, `ctx.level_shape(root)` is that shape, and
+  `ctx.level_cell_center(root, layer, cell)` the middle of a cell.
 
 For ways there is [`NavGrid::of_map`](pathfinding.md#the-map), which walks from
 cell to cell of the map's shape:

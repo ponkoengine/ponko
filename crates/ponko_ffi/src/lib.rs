@@ -153,6 +153,7 @@ mod ui_navigation;
 mod ui_panel3d;
 mod ui_pins;
 mod ui_retained;
+mod ui_rich;
 mod ui_widgets;
 pub use ui_widgets::*;
 mod vehicle3d;
@@ -170,6 +171,7 @@ mod text_shaping;
 // Bindings of 0.3.
 mod buffer_motion;
 mod motion;
+mod quality;
 // Reading GPU buffers and render targets back (#699).
 mod readback;
 // IME composition (#410).
@@ -321,6 +323,7 @@ pub use post2d::*;
 pub use prediction::*;
 pub use prefab::*;
 pub use pressed::*;
+pub use quality::*;
 pub use queries2d::*;
 pub use queries3d::*;
 pub use query_cache::*;
@@ -374,6 +377,7 @@ pub use ui_navigation::*;
 pub use ui_panel3d::*;
 pub use ui_pins::*;
 pub use ui_retained::*;
+pub use ui_rich::*;
 pub use vehicle3d::*;
 pub use viewports::*;
 pub use water::*;

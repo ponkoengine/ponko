@@ -41,7 +41,7 @@ macro_rules! assert_header {
 // ---- post-processing --------------------------------------------------------
 
 /// The version of `PonkoPostEx` this header describes.
-pub const PONKO_POST_EX_VERSION: u32 = 6;
+pub const PONKO_POST_EX_VERSION: u32 = 7;
 
 /// What happens to the lit 3D frame on its way to the screen, in a layout
 /// that can grow (Rust `ctx.scene3d.post`): `PonkoPost` plus the fields it
@@ -60,7 +60,9 @@ pub const PONKO_POST_EX_VERSION: u32 = 6;
 /// on). Version 5 adds `ssr_transparent`; an older caller leaves it as it is.
 /// Version 6 adds `auto_exposure_neutral_band`, `auto_exposure_correction`
 /// and `auto_exposure_proportional` (Rust `Post::auto_exposure_response`); an
-/// older caller leaves them as they are.
+/// older caller leaves them as they are. Version 7 adds `motion_blur`,
+/// `film_grain` and `film_grain_response`; an older caller leaves them as
+/// they are.
 /// ```
 /// use ponko_ffi::*;
 /// let mut p: PonkoPostEx = unsafe { std::mem::zeroed() };
@@ -74,6 +76,7 @@ pub const PONKO_POST_EX_VERSION: u32 = 6;
 /// assert!(!p.ssr_transparent);
 /// assert_eq!((p.auto_exposure_neutral_band, p.auto_exposure_correction), (0.0, 1.0));
 /// assert!(!p.auto_exposure_proportional);
+/// assert_eq!((p.motion_blur, p.film_grain, p.film_grain_response), (0.0, 0.0, 0.8));
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -177,6 +180,17 @@ pub struct PonkoPostEx {
     /// stop it still has to go, fast after a big change and slow as it
     /// settles. Default false: a steady speed.
     pub auto_exposure_proportional: bool,
+    /// Version 7. Camera motion blur, 0 (the default, off) to 1: the share
+    /// of the frame a camera's shutter is open (Rust `Post::motion_blur`;
+    /// 0.5 is a typical shutter). One full-screen pass while it is on.
+    pub motion_blur: f32,
+    /// Version 7. Film grain, animated noise over the picture, 0 (the
+    /// default, off) to 1 (Rust `Post::film_grain`).
+    pub film_grain: f32,
+    /// Version 7. How much less grain the bright parts get, 0 (as much as
+    /// the dark ones) to 1 (none on white) (Rust
+    /// `Post::film_grain_response`). Default 0.8.
+    pub film_grain_response: f32,
 }
 assert_header!(PonkoPostEx);
 
@@ -237,6 +251,7 @@ impl Versioned for PonkoPostEx {
             4 => Some(end_of!(Self, auto_exposure_mask: PonkoTexture)),
             5 => Some(end_of!(Self, ssr_transparent: bool)),
             6 => Some(end_of!(Self, auto_exposure_proportional: bool)),
+            7 => Some(end_of!(Self, film_grain_response: f32)),
             _ => None,
         }
     }
@@ -275,6 +290,9 @@ fn post_ex_of(p: &Post) -> PonkoPostEx {
         auto_exposure_neutral_band: p.auto_exposure_response.neutral_band,
         auto_exposure_correction: p.auto_exposure_response.correction,
         auto_exposure_proportional: p.auto_exposure_response.proportional,
+        motion_blur: p.motion_blur,
+        film_grain: p.film_grain,
+        film_grain_response: p.film_grain_response,
     }
 }
 
@@ -347,6 +365,15 @@ fn post_of_ex(base: Post, ex: &PonkoPostEx) -> Result<Post, Failure> {
         post.auto_exposure_response.correction = ex.auto_exposure_correction;
         post.auto_exposure_response.proportional = ex.auto_exposure_proportional;
     }
+    let share = |v: f32| (0.0..=1.0).contains(&v);
+    if !share(ex.motion_blur) || !share(ex.film_grain) || !share(ex.film_grain_response) {
+        return Err(invalid(
+            "motion_blur, film_grain and film_grain_response must be 0 to 1",
+        ));
+    }
+    post.motion_blur = ex.motion_blur;
+    post.film_grain = ex.film_grain;
+    post.film_grain_response = ex.film_grain_response;
     post.split_toning = SplitToning {
         shadows,
         highlights,
@@ -401,7 +428,8 @@ pub unsafe extern "C" fn ponko_ctx_post_ex(ctx: *mut PonkoCtx, out_post: *mut Po
 /// `dof_blur` 0 to 0.05, `msaa` 2 or 4, `upscaler` a `PonkoUpscaler`, and
 /// auto exposure's min finite and not above its max, its compensation
 /// finite, its speeds 0 or more, its center weight and correction 0 to 1,
-/// and its neutral band finite and non-negative. Fields newer than the
+/// its neutral band finite and non-negative, and `motion_blur`, `film_grain`
+/// and `film_grain_response` 0 to 1. Fields newer than the
 /// caller's version keep their current values. Nothing changes when it fails.
 /// # Safety
 /// `ctx` null or live; `post` null or a readable descriptor.
@@ -1361,7 +1389,11 @@ mod tests {
             PonkoPostEx::len_of(6),
             Some(offset_of!(PonkoPostEx, auto_exposure_proportional) + 1)
         );
-        assert_eq!(PonkoPostEx::len_of(7), None);
+        assert_eq!(
+            PonkoPostEx::len_of(7),
+            Some(offset_of!(PonkoPostEx, film_grain_response) + 4)
+        );
+        assert_eq!(PonkoPostEx::len_of(8), None);
     }
 
     /// A descriptor with its header set for version 1.

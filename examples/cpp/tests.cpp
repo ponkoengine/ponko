@@ -4630,6 +4630,133 @@ static void scene_lighting() {
     });
 }
 
+// What a glTF file places besides its meshes: lights and cameras, by name.
+static void model_lights_and_cameras() {
+    const std::string stage = R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1,2,3]}],
+        "extensionsUsed":["KHR_lights_punctual"],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],
+        "buffers":[{"byteLength":60,"uri":"data:application/octet-stream;base64,AAAAwAAAAAAAAABAAAAAQAAAAAAAAABAAAAAQAAAAAAAAADAAAAAwAAAAAAAAADAAAABAAIAAAACAAMA"}],
+        "bufferViews":[{"buffer":0,"byteLength":48},{"buffer":0,"byteOffset":48,"byteLength":12}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-2,0,-2],"max":[2,0,2]},
+            {"bufferView":1,"componentType":5123,"count":6,"type":"SCALAR"}],
+        "extensions":{"KHR_lights_punctual":{"lights":[{"type":"point","intensity":683},{"type":"directional","intensity":4}]}},
+        "cameras":[{"type":"perspective","perspective":{"yfov":0.5,"znear":0.2,"zfar":80}}],
+        "nodes":[{"name":"Lantern","translation":[1,2,3],"extensions":{"KHR_lights_punctual":{"light":0}}},
+                 {"name":"Sun","extensions":{"KHR_lights_punctual":{"light":1}}},
+                 {"name":"Shot","translation":[0,1,5],"camera":0},
+                 {"name":"Floor","mesh":0}]})";
+    ponko::game("c++ model lights", 1, 1).run_headless(0, [&](ponko::ctx& ctx) {
+        ctx.add_asset_source(ponko::memory_source("stage").with("stage.gltf", stage));
+        const ponko::transform3d at = ponko::transform3d_at({10, 0, 0});
+        const std::vector<ponko::model_light> lights = ctx.load_lights("stage.gltf");
+        CHECK(lights.size() == 2 && std::string(lights[0].name) == "Lantern" && std::string(lights[1].name) == "Sun");
+        CHECK(lights[0].kind == PONKO_MODEL_LIGHT_POINT && lights[1].kind == PONKO_MODEL_LIGHT_SUN);
+        CHECK(lights[1].sun_intensity == 4 && lights[0].joint == -1);
+        const auto lantern = ctx.spawn_light(lights[0], at);
+        CHECK(lantern && std::fabs(ctx.world().get<ponko::point_light3d>(*lantern).intensity - 1) < 1e-4f);
+        CHECK(std::fabs(ctx.world().get<ponko::transform3d>(*lantern).position.x - 11) < 1e-4f);
+        CHECK(!ctx.spawn_light(lights[1], at)); // a sun is the scene's
+
+        const std::vector<ponko::model_camera> shots = ctx.load_cameras("stage.gltf");
+        CHECK(shots.size() == 1 && std::string(shots[0].name) == "Shot" && !shots[0].orthographic && shots[0].aspect == 0);
+        const ponko::camera3d view = ponko::model_camera_view(shots[0], ctx.camera3d(), at);
+        CHECK(view.fov_y == 0.5f && std::fabs(view.position.x - 10) < 1e-4f && std::fabs(view.position.z - 5) < 1e-4f);
+        CHECK(ctx.load_cameras("levels/courtyard.gltf").empty() && ctx.load_lights("levels/courtyard.gltf").size() == 1);
+        throws_kind([&] { (void)ctx.load_lights("nowhere.gltf"); }, PONKO_ERROR_NOT_FOUND);
+    });
+}
+
+// Automatic quality leaves alone what the game chose, and headless runs never tune.
+static void quality_autotune() {
+    ponko::game("c++ quality autotune", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        CHECK(!ctx.quality_autotune_status()); // off by default
+        ponko::quality_autotune policy = ponko::quality_autotune_default();
+        policy.min_render_scale = 0.6f;
+        ctx.set_quality_autotune(policy);
+        ctx.pin_shadow_resolution(1024);
+        ctx.freeze_quality_autotune();
+        const auto status = ctx.quality_autotune_status();
+        CHECK(status && status->frozen && status->shadow_resolution_pinned && !status->render_scale_pinned);
+        CHECK(status->shadow_resolution == 1024 && status->policy.min_render_scale == 0.6f && status->changes == 0);
+        ctx.pin_render_scale(0.75f);
+        CHECK(ctx.quality_autotune_status()->render_scale_pinned && ctx.graphics_quality().render_scale == 0.75f);
+        throws_kind([&] { ctx.pin_render_scale(9); }, PONKO_ERROR_INVALID);
+        throws_kind([&] { ctx.pin_shadow_resolution(1); }, PONKO_ERROR_INVALID);
+        policy.target_gpu_ms = 0;
+        throws_kind([&] { ctx.set_quality_autotune(policy); }, PONKO_ERROR_INVALID);
+        ctx.clear_quality_autotune();
+        CHECK(!ctx.quality_autotune_status());
+    });
+}
+
+// The newest fields of the sun, the picture and a material reach the engine and come back.
+static void newest_look_fields() {
+    ponko::game("c++ newest look fields", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        ponko::post_ex post = ctx.post_ex();
+        CHECK(post.motion_blur == 0 && post.film_grain == 0);
+        post.motion_blur = 0.5f;
+        post.film_grain = 0.25f;
+        post.film_grain_response = 0.75f;
+        ctx.set_post(post);
+        CHECK(ctx.post_ex().motion_blur == 0.5f && ctx.post_ex().film_grain == 0.25f && ctx.post_ex().film_grain_response == 0.75f);
+
+        ponko::lighting_ex light = ctx.lighting_ex();
+        CHECK(light.shadow_splits[0] == 0 && !light.shadow_lag);
+        light.shadow_splits[0] = 0.1f;
+        light.shadow_splits[1] = 0.3f;
+        light.shadow_splits[2] = 0.6f;
+        light.shadow_lag = true;
+        ctx.set_lighting(light);
+        CHECK(ctx.lighting_ex().shadow_splits[1] == 0.3f && ctx.lighting_ex().shadow_lag);
+
+        ponko::sky sky = ctx.sky();
+        CHECK(sky.fog_distance_glow == 1 && sky.fog_sun_tint.g == 1 && sky.fog_away_tint.g == 1);
+        sky.fog_distance_glow = 0.8f;
+        sky.fog_sun_tint = ponko::rgb(1, 0.5f, 0.25f);
+        ctx.set_sky(sky);
+        CHECK(ctx.sky().fog_distance_glow == 0.8f && ctx.sky().fog_sun_tint.g == 0.5f);
+    });
+}
+
+// One text with a colored name, a picture and two links; a click on a link says which.
+static void rich_text() {
+    ponko::game("c++ rich text", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        namespace u = ponko::ui;
+        u::tree ui = ctx.ui_retained();
+        const std::uint8_t dot[4] = {255, 255, 255, 255};
+        ui.set_inline_image("coin", ctx.create_texture(1, 1, dot, sizeof dot));
+        ui.set_inline_font("shout", ponko::font{});
+        const u::id root = ui.add_panel(u::none, u::layout().column().size(u::percent(1), u::percent(1)).align_items(u::align::start));
+        const u::id text = ui.add_label(root, "See [link=rules]the rules[/link] or [link=map]the map[/link].");
+        ui.set_rich(text);
+        ui.set_italic(text);
+        ui.push_modeless(root);
+        ui.layout_for({640, 200});
+        CHECK(ui.link(text, 0) == "rules" && ui.link(text, 1) == "map");
+        std::size_t length = 0;
+        CHECK(ponko_ctx_ui_link(ctx.raw(), PONKO_UI_SCREEN, text, 0, nullptr, 0, &length) == PONKO_OK && length == 5);
+        throws_kind([&] { (void)ui.link(text, 2); }, PONKO_ERROR_NOT_FOUND);
+
+        const ponko::rect box = ui.rect(text);
+        auto click = [&](float x) {
+            auto input = u::default_input();
+            input.pointer = {x, (box.min.y + box.max.y) / 2};
+            input.pressed = input.held = true;
+            ui.frame({640, 200}, input);
+            input.pressed = input.held = false;
+            input.released = true;
+            ui.frame({640, 200}, input);
+            return ui.events();
+        };
+        CHECK(click(box.min.x + 3).empty()); // "See " is no link
+        const auto events = click(box.max.x - 12);
+        CHECK(events.size() == 1 && events[0].kind == u::event_kind::link_clicked && events[0].node == text && events[0].index == 1);
+        ui.set_rich(text, false);
+        throws_kind([&] { (void)ui.link(text, 0); }, PONKO_ERROR_NOT_FOUND); // plain text again
+        throws_kind([&] { ui.set_inline_image("gone", ponko::texture{}); }, PONKO_ERROR_INVALID);
+    });
+}
+
 // A terrain file (assets/terrain/bump.json) spawned as a tile with its corner where asked.
 static void terrain_files() {
     ponko::game("c++ terrain files", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
@@ -6844,6 +6971,10 @@ int main() {
     levels_and_tilemaps();
     gltf_scenes();
     scene_lighting();
+    model_lights_and_cameras();
+    quality_autotune();
+    newest_look_fields();
+    rich_text();
     terrain_files();
     abi_version_is_checked();
     declared_access();
