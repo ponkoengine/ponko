@@ -23,8 +23,9 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use super::lockstep::{Local, MAGIC, Settings, VERSION};
 use super::messages::{MessageEvent, NetMessages};
-use super::{Local, Lockstep, LockstepState, MAGIC, Settings, VERSION};
+use super::{Lockstep, LockstepState};
 use crate::perf::Instant;
 use ponko_ecs::World;
 
@@ -58,7 +59,7 @@ fn lockstep(data: &[u8]) -> Vec<Lockstep> {
     for net in &mut nets {
         // Dropping a started session waits for its peers on the wall clock.
         net.linger = false;
-        net.begin(7);
+        net.begin(7, &super::engine::NoEngine);
     }
     let world = World::new();
     let mut ticks = [0u64; 2];
@@ -320,7 +321,7 @@ mod tests {
     #[test]
     fn a_joiner_starts_near_the_running_game_or_not_at_all() {
         let start_at = |tick: u64| {
-            let mut activate = vec![super::super::ACTIVATE];
+            let mut activate = vec![super::super::lockstep::ACTIVATE];
             activate.extend_from_slice(&tick.to_le_bytes());
             let nets = lockstep(&record(0b1111, &activate));
             nets[1].error().map(str::to_string)
@@ -334,7 +335,7 @@ mod tests {
     fn lockstep_inputs_past_the_last_tick_are_ignored() {
         // INPUTS from the joiner: no acks, one stream (the joiner's), first
         // tick u64::MAX with two ticks: `first + t` must not overflow.
-        let mut inputs = vec![super::super::INPUTS, 0, 1, 1];
+        let mut inputs = vec![super::super::lockstep::INPUTS, 0, 1, 1];
         inputs.extend_from_slice(&u64::MAX.to_le_bytes());
         inputs.push(2);
         for _ in 0..2 {
