@@ -656,7 +656,7 @@ impl Renderer3D {
             planes,
             self.resources.white,
             self.screen.taa_supported,
-            (scene.time.1, frame.motion.reset),
+            (frame.lod_dt.unwrap_or(scene.time.1), frame.motion.reset),
             (
                 frame.view_proj,
                 self.history
@@ -847,7 +847,7 @@ impl Renderer3D {
             ao_on,
             contact,
             planes,
-            delta_time: scene.time.1,
+            delta_time: frame.lod_dt.unwrap_or(scene.time.1),
         }
     }
 

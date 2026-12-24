@@ -18,6 +18,7 @@ use crate::document::{Entity, Id, words};
 use crate::editor::{Editor, Request};
 use crate::log::Level as Weight;
 use crate::panels::files::DraggedFile;
+use crate::pieces::{self, Piece};
 use crate::project::{AssetKind, Project};
 use crate::stage::{Place, Stage};
 use crate::theme::{self, size, space};
@@ -153,6 +154,21 @@ impl Placer {
         };
         let pointer = view.local(pointer);
         held.wheel(view);
+        if let Some((id, text)) = held.take_part(view, pointer) {
+            *view.hover = Some(id);
+            view.ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+            note(view, &text, true);
+            if dropped {
+                view.doc.seal();
+                view.response.request_focus();
+                editor.set_active(level);
+                editor.drawer = false;
+                view.selection.set([held.id.unwrap_or(id)]);
+                return;
+            }
+            self.held.insert(level.to_string(), held);
+            return;
+        }
         match &held.thing {
             Ok(thing) if thing.kind == AssetKind::Level => {
                 note(view, &format!("Let go to open {}", title(&held.name)), true);
@@ -359,6 +375,19 @@ impl Placer {
     }
 }
 
+/// The entity under the pointer that shows model `file`.
+fn shows(view: &mut View, file: &str, pointer: Vec2, not: Option<Id>) -> Option<Id> {
+    if !view.is_solid() {
+        return None;
+    }
+    let ray = view.ray(pointer);
+    let locked = view.locked;
+    let may = |id| !locked.contains(&id) && Some(id) != not;
+    let (id, _) = pick::hit(view.doc, view.stage, &ray, may)?;
+    let model = value_of(view, id, "Model")?;
+    (pieces::file(model["mesh"].as_str()?) == file).then_some(id)
+}
+
 /// Has what is under the pointer show material `file`: the part of a model,
 /// or with Shift all of it. Joined into one edit until the drop. What it was
 /// put on, and what to say.
@@ -429,7 +458,7 @@ fn put_material(view: &mut View, file: &str, to: &Painted) {
             "SpriteMaterial"
         };
         view.doc.edit_merged(label, DRAG, |tx| {
-            tx.set(id, component, json!({ "file": file }));
+            tx.set(id, component, material(file));
             // The materials of its parts would still be seen.
             if to.all && parts.is_some() {
                 tx.remove(id, "ModelMaterials");
@@ -439,7 +468,8 @@ fn put_material(view: &mut View, file: &str, to: &Painted) {
     };
     let mut materials = parts.unwrap_or_else(|| json!({ "parts": [] }));
     if let Some(parts) = materials["parts"].as_array_mut() {
-        let new = json!({ "part": part, "file": file });
+        let mut new = material(file);
+        new["part"] = part.clone();
         match parts.iter_mut().find(|p| p["part"] == *part) {
             Some(old) => *old = new,
             None => parts.push(new),
@@ -447,6 +477,14 @@ fn put_material(view: &mut View, file: &str, to: &Painted) {
     }
     view.doc
         .edit_merged(label, DRAG, |tx| tx.set(id, "ModelMaterials", materials));
+}
+
+/// How a level names material `name`: a file, or one in a model.
+fn material(name: &str) -> Value {
+    match pieces::split(name) {
+        (file, Some(Piece::Material(material))) => json!({ "mesh": file, "material": material }),
+        _ => json!({ "file": name }),
+    }
 }
 
 /// How far apart several files are put down, in points.
@@ -457,6 +495,58 @@ fn egui_vec(x: f32) -> eframe::egui::Vec2 {
 }
 
 impl Held {
+    /// Has the entity under the pointer play the clip that is held, or makes
+    /// one that follows the joint, if it shows their model. That one, and
+    /// what to say.
+    fn take_part(&mut self, view: &mut View, pointer: Vec2) -> Option<(Id, String)> {
+        let name = self.name.clone();
+        let (file, Some(piece @ (Piece::Clip(_) | Piece::Joint(_)))) = pieces::split(&name) else {
+            return None;
+        };
+        let on = shows(view, file, pointer, self.id);
+        let before = self.painted.as_ref().map(|p| p.id);
+        if on != before {
+            view.doc.take_back(DRAG);
+            self.id = None;
+            self.painted = on.map(|id| Painted {
+                id,
+                part: None,
+                all: false,
+            });
+        }
+        let id = on?;
+        let label = view.doc.label(id);
+        let text = match piece {
+            Piece::Clip(clip) => format!("Have {label} play {clip}"),
+            _ => format!("Add something that follows {} of {label}", title(&name)),
+        };
+        if on == before {
+            return Some((id, text));
+        }
+        match piece {
+            Piece::Clip(clip) => {
+                let old = value_of(view, id, "CharacterAnimator").filter(|a| a["file"] == file);
+                let mut value = old.unwrap_or_else(|| json!({ "file": file }));
+                value["play"] = json!(clip);
+                view.doc
+                    .edit_merged(text.clone(), DRAG, |tx| tx.set(id, "CharacterAnimator", value));
+            }
+            Piece::Joint(joint) => {
+                let skeleton = view.stage.engine().gfx.try_load_skeleton(file);
+                let index = skeleton.ok().and_then(|s| s.find(joint))?;
+                let mut entity = Entity::new(json!({
+                    "EntityName": words(&joint.replace(['-', ' ', '.', ':'], "_")),
+                    "Transform3D": {},
+                    "AttachToJoint": { "skeleton": id, "joint": index },
+                }));
+                entities::Names::of(view.doc).give(&mut entity);
+                self.id = Some(view.doc.edit_merged(text.clone(), DRAG, |tx| tx.spawn(entity)));
+            }
+            _ => {}
+        }
+        Some((id, text))
+    }
+
     /// Has it stand at the pointer; on what.
     fn show(&mut self, view: &mut View, editor: &Editor, pointer: Vec2) -> On {
         let label = self.thing.as_ref().map(|t| format!("Add {}", t.entity.label()));
@@ -610,7 +700,11 @@ fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> R
     if let Some(why) = facts.and_then(|f| f.broken.as_ref()) {
         return Err(format!("{title} can't be read: {why}"));
     }
-    let kind = project.kind(name);
+    let (file, piece) = pieces::split(name);
+    let kind = match piece {
+        Some(Piece::Material(_)) => AssetKind::Material,
+        _ => project.kind(name),
+    };
     let only_3d = |what: &str| Err(format!("{what} needs a 3D view"));
     let mut base = d3::Transform::default();
     let mut middle = Vec3::ZERO;
@@ -624,8 +718,26 @@ fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> R
             base.rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(quarter);
             json!({ "Model": { "mesh": "shape:plane" }, "ModelMaterial": { "texture": name } })
         }
-        AssetKind::Image => json!({ "Sprite": { "texture": name } }),
-        AssetKind::Model if solid => json!({ "Model": { "mesh": name } }),
+        AssetKind::Image => match first_clip(project, name) {
+            Some(clip) => json!({
+                "Sprite": { "texture": name },
+                "SpriteAnimator": { "file": name, "clip": clip },
+            }),
+            None => json!({ "Sprite": { "texture": name } }),
+        },
+        AssetKind::Other if !solid && crate::editors::is_aseprite(name) => {
+            json!({ "SpriteAnimator": { "file": name } })
+        }
+        AssetKind::Model if solid => match piece {
+            Some(Piece::Clip(clip)) => json!({
+                "Model": { "mesh": file },
+                "CharacterAnimator": { "file": file, "play": clip },
+            }),
+            Some(Piece::Joint(_)) => {
+                return Err(format!("Drop {title} onto something that shows {}", short(file)));
+            }
+            _ => json!({ "Model": { "mesh": name } }),
+        },
         AssetKind::Model => return only_3d("A model"),
         AssetKind::Sound if solid => json!({ "AudioSource3D": { "sound": name } }),
         AssetKind::Sound => return Err("A sound has a place only in 3D: here, play it from the code".into()),
@@ -657,7 +769,7 @@ fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> R
         }
         AssetKind::Level => json!({}),
         AssetKind::Material => {
-            let flat = crate::studio::is_for_sprites(&project.file(name));
+            let flat = piece.is_none() && crate::studio::is_for_sprites(&project.file(name));
             if flat && solid {
                 return Err(format!("{title} is a material for sprites: it needs a 2D view"));
             } else if !flat && !solid {
@@ -681,6 +793,9 @@ fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> R
 /// # Errors
 /// Says why it can't be one.
 pub fn entity(stage: &mut Stage, camera: &Camera, project: &Project, name: &str, at: Place) -> Result<Entity, String> {
+    if let (_, Some(Piece::Material(_))) = pieces::split(name) {
+        return Err(format!("Drag {} onto something in the view", title(name)));
+    }
     match project.kind(name) {
         AssetKind::Level => return Err(format!("{} is a level: open it instead", title(name))),
         AssetKind::Material => return Err(format!("Drag {} onto something in the view", title(name))),
@@ -702,8 +817,22 @@ pub fn entity(stage: &mut Stage, camera: &Camera, project: &Project, name: &str,
     Ok(entity)
 }
 
+/// The clip a sheet begins with: how it stands, else the first.
+fn first_clip(project: &Project, name: &str) -> Option<String> {
+    let read = |file: &str| std::fs::read_to_string(project.file(file)).ok();
+    let said = ponko::import::settings_of(name, read).ok()?;
+    let clips = said.get("sheet")?.get("clips")?.as_object()?;
+    let idle = clips.keys().find(|name| name.to_lowercase().contains("idle"));
+    idle.or(clips.keys().next()).cloned()
+}
+
 /// Names it after its file.
 fn named(mut entity: Entity, name: &str) -> Entity {
+    let name = match pieces::split(name) {
+        // Who plays it is the model.
+        (file, Some(Piece::Clip(_))) => file,
+        _ => name,
+    };
     let title = title(name).rsplit(':').next().unwrap_or_default();
     let stem = title.split('.').next().unwrap_or_default();
     let name = words(&stem.replace(['-', ' ', '.'], "_"));
@@ -713,7 +842,15 @@ fn named(mut entity: Entity, name: &str) -> Entity {
     entity
 }
 
+/// What a file is called, or something in a model.
 fn title(name: &str) -> &str {
+    match pieces::split(name).1 {
+        Some(Piece::Object(name) | Piece::Material(name) | Piece::Clip(name) | Piece::Joint(name)) => name,
+        None => short(name),
+    }
+}
+
+fn short(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name)
 }
 

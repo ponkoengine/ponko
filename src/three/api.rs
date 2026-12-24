@@ -37,6 +37,7 @@ impl LevelData {
     }
 }
 use crate::hot_reload::Asset;
+use crate::time::{Passed, RealTime};
 use crate::{assets, ctx::Ctx};
 use ponko_ecs::World;
 
@@ -957,7 +958,7 @@ impl Graphics {
     /// Game::new("t", 1, 1).run_headless_with(0, |ctx| assert!(wall(ctx).is_err()));
     /// ```
     pub fn try_load_mesh_data(&self, path: &str) -> Result<MeshData, crate::error::Error> {
-        self.read_mesh_data(path).map(|(data, ..)| data)
+        self.read_gltf(path).map(|(loaded, _)| loaded.data)
     }
 
     /// The parts of the model in `path`: which of the indices of its
@@ -989,16 +990,6 @@ impl Graphics {
             .collect())
     }
 
-    /// [`try_load_mesh_data`](Self::try_load_mesh_data), where the file was
-    /// found, and the files its buffers came from.
-    pub(crate) fn read_mesh_data(
-        &self,
-        path: &str,
-    ) -> Result<(MeshData, assets::Origin, Vec<String>), crate::error::Error> {
-        let (loaded, origin) = self.read_gltf(path)?;
-        Ok((loaded.data, origin, loaded.files))
-    }
-
     /// [`try_load_mesh_data`](Self::try_load_mesh_data) of a skinned model
     /// with its corners and normals where `skeleton`'s pose puts them, in
     /// the entity's own space: to find what a click hits on a figure as it
@@ -1025,25 +1016,33 @@ impl Graphics {
         let (loaded, _) = self.read_gltf(path)?;
         let mut data = loaded.data;
         if let Some(skin) = &loaded.skin {
-            let there = skeleton.joints().len();
-            let slot = |(joint, bind): (&u16, &glam::Mat4)| match usize::from(*joint) {
-                joint if joint < there => skeleton.joint_matrix(joint) * *bind,
-                _ => glam::Mat4::IDENTITY, // no such joint: as modelled
-            };
-            let slots: Vec<glam::Mat4> = skin.slots.iter().zip(&skin.inverse_binds).map(slot).collect();
-            for (i, (joints, weights)) in data.joints.iter().zip(&data.weights).enumerate() {
-                let by = super::skin::blend(&slots, *joints, super::skin::normalized(*weights));
-                if let Some(at) = data.positions.get_mut(i) {
-                    *at = by.transform_point3(*at);
-                }
-                if let Some(normal) = data.normals.get_mut(i) {
-                    *normal = by.transform_vector3(*normal).normalize_or(*normal);
-                }
-            }
-            data.joints.clear();
-            data.weights.clear();
+            pose(&mut data, skin, skeleton);
         }
         Ok(data)
+    }
+
+    /// The shape of a model for physics, a figure as it stands at rest: its
+    /// corners as they are stored may be in any space. With where the file
+    /// was found and the files its buffers came from.
+    #[cfg(feature = "physics3d")]
+    pub(crate) fn read_solid_data(
+        &self,
+        path: &str,
+    ) -> Result<(MeshData, assets::Origin, Vec<String>), crate::error::Error> {
+        let (loaded, origin) = self.read_gltf(path)?;
+        let mut data = loaded.data;
+        if let Some(skin) = &loaded.skin {
+            pose(&mut data, skin, &Skeleton::from_shared(skin.joints.clone()));
+        }
+        Ok((data, origin, loaded.files))
+    }
+
+    /// What is said of the model `path`.
+    pub(crate) fn model_settings(
+        &self,
+        path: &str,
+    ) -> Result<std::sync::Arc<crate::import::ModelSettings>, crate::error::Error> {
+        self.imports.model(&self.asset_sources, &self.watcher, path)
     }
 
     /// Reads and checks a glTF file, making nothing of it on the GPU.
@@ -1051,11 +1050,14 @@ impl Graphics {
         let found = self.asset_sources.find(path)?;
         let origin = found.origin.clone();
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
+        let settings = self.model_settings(path)?;
         let sources = &self.asset_sources;
         let loaded = sources
             .image_limits()
             .scope(&origin, || {
-                gltf::load(path, &bytes, &mut |name| sources.read(name), &|_| true)
+                let mut read = |name: &str| sources.read(name);
+                let gpu = gltf::GpuFormats::default();
+                gltf::load_for(path, &bytes, &mut read, &|_| true, gpu, &settings)
             })
             .map_err(|e| crate::error::Error::decode(path, e))?;
         Ok((loaded, origin))
@@ -2485,6 +2487,7 @@ impl Graphics {
                 .clone()
         };
         let gpu = self.model_formats();
+        let settings = self.model_settings(path)?;
         // The model's pictures follow the image limits of the source it came from.
         let in_source = |f: &mut dyn FnMut() -> Result<gltf::Loaded, String>| match sources.locate(path) {
             Some(origin) => sources.image_limits().scope(&origin, f),
@@ -2497,6 +2500,7 @@ impl Graphics {
                 &mut |name| sources.read(name),
                 &|source| key_of(source).is_some_and(|key| self.shared_image(&key, refresh).is_some()),
                 gpu,
+                &settings,
             )
         })
         .map_err(|e| crate::error::Error::decode(path, e))?;
@@ -2534,6 +2538,7 @@ impl Graphics {
             assets::Origin::Source { .. } => None,
         };
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
+        let settings = self.model_settings(path)?;
         let reuse = reuse.filter(|meshes| !refresh && meshes.iter().flatten().all(|&m| self.is_live(m)));
         let sources = &self.asset_sources;
         // Every mesh is there and the file is as it was read: nothing to parse.
@@ -2542,7 +2547,7 @@ impl Graphics {
         };
         if let (Some(meshes), Some(read)) = (reuse, read)
             && fits(meshes, &read.nodes)
-            && read.unchanged(&bytes, &mut |name| sources.read(name))
+            && read.unchanged(&bytes, &mut |name| sources.read(name), &settings)
         {
             return Ok((std::sync::Arc::clone(read), meshes.to_vec(), on_disk));
         }
@@ -2561,13 +2566,14 @@ impl Graphics {
                                 .is_some_and(|key| self.shared_image(&key, refresh).is_some())
                     },
                     gpu,
+                    &settings,
                 )
             })
             .map_err(|e| crate::error::Error::decode(path, e))?;
         if let Some(meshes) = reuse
             && fits(meshes, &loaded.nodes)
         {
-            let read = gltf::ReadNodes::keep(loaded, &bytes);
+            let read = gltf::ReadNodes::keep(loaded, &bytes, settings);
             return Ok((std::sync::Arc::new(read), meshes.to_vec(), on_disk));
         }
         if reuse.is_some() {
@@ -2604,7 +2610,7 @@ impl Graphics {
             };
             meshes.push(mesh);
         }
-        let read = gltf::ReadNodes::keep(loaded, &bytes);
+        let read = gltf::ReadNodes::keep(loaded, &bytes, settings);
         Ok((std::sync::Arc::new(read), meshes, on_disk))
     }
 
@@ -3125,6 +3131,28 @@ impl Graphics {
     }
 }
 
+/// Puts the corners and normals of a skinned model where `skeleton`'s pose
+/// has them, in the entity's own space.
+fn pose(data: &mut MeshData, skin: &gltf::LoadedSkin, skeleton: &Skeleton) {
+    let there = skeleton.joints().len();
+    let slot = |(joint, bind): (&u16, &glam::Mat4)| match usize::from(*joint) {
+        joint if joint < there => skeleton.joint_matrix(joint) * *bind,
+        _ => glam::Mat4::IDENTITY, // no such joint: as modelled
+    };
+    let slots: Vec<glam::Mat4> = skin.slots.iter().zip(&skin.inverse_binds).map(slot).collect();
+    for (i, (joints, weights)) in data.joints.iter().zip(&data.weights).enumerate() {
+        let by = super::skin::blend(&slots, *joints, super::skin::normalized(*weights));
+        if let Some(at) = data.positions.get_mut(i) {
+            *at = by.transform_point3(*at);
+        }
+        if let Some(normal) = data.normals.get_mut(i) {
+            *normal = by.transform_vector3(*normal).normalize_or(*normal);
+        }
+    }
+    data.joints.clear();
+    data.weights.clear();
+}
+
 impl Ctx {
     /// Engine side, before drawing: collect the visible models and hand
     /// them, the camera and the light to the renderer.
@@ -3284,25 +3312,28 @@ impl Ctx {
 
     /// Advances visual particle pools after frame systems.
     pub(crate) fn update_particles(&mut self) {
-        let dt = self.time.dt();
+        let passed = self.time.passed();
         let scene = &mut self.scene3d;
-        scene.weather.advance(scene.precipitation.as_ref(), dt);
-        let any = self.advance_particles3d(dt) || self.world.query::<&super::Line3D>().count() > 0;
+        scene.weather.advance(scene.precipitation.as_ref(), passed.game);
+        let any = self.advance_particles3d(passed) || self.world.query::<&super::Line3D>().count() > 0;
         if any && !self.headless && self.gfx.renderer.is_some() {
             self.gfx.default_material(); // also initializes a particle-only 3D renderer
         }
     }
 
-    /// Plays every 3D emitter and trail for `dt` seconds; whether there is one.
-    pub(crate) fn advance_particles3d(&mut self, dt: f32) -> bool {
+    /// Plays every 3D emitter and trail for the time that passed; whether
+    /// there is one.
+    pub(crate) fn advance_particles3d(&mut self, passed: Passed) -> bool {
         let mut emitters = self
             .world
-            .query::<(&mut super::ParticleEmitter3D, &super::Transform3D)>();
+            .query::<(&mut super::ParticleEmitter3D, &super::Transform3D, Option<&RealTime>)>();
         let mut any = emitters.count() > 0;
-        emitters.par_for_each(|(emitter, transform)| emitter.update(dt, transform));
-        let mut trails = self.world.query::<(&mut super::Trail3D, &super::Transform3D)>();
+        emitters.par_for_each(|(emitter, transform, real)| emitter.update(passed.of(real), transform));
+        let mut trails = self
+            .world
+            .query::<(&mut super::Trail3D, &super::Transform3D, Option<&RealTime>)>();
         any |= trails.count() > 0;
-        trails.for_each(|(trail, transform)| trail.update(dt, transform.position));
+        trails.for_each(|(trail, transform, real)| trail.update(passed.of(real), transform.position));
         any
     }
 
@@ -3322,7 +3353,7 @@ impl Ctx {
         live
     }
 
-    /// Advances every animator not in manual mode by this frame's time. The
+    /// Advances every animator not in manual mode by the game's clock. The
     /// game runs it after the frame systems, so draw systems (and the
     /// renderer) see this frame's pose.
     pub(crate) fn update_animators(&mut self) {
@@ -3337,15 +3368,15 @@ impl Ctx {
                     "ponko: {e:?} has an Animator and a CharacterAnimator, and both pose its skeleton: remove the Animator to play clips by name, or the CharacterAnimator to use the graph"
                 ));
             });
-        self.advance_animators(self.time.dt());
+        self.advance_animators(self.time.passed());
         super::gltf_motion::frame(self);
         self.gfx.write_animated_morphs(&mut self.world);
     }
 
     /// Plays every [`Animator`](super::Animator) that isn't manual and every
-    /// [`CharacterAnimator`](super::CharacterAnimator) for `dt` seconds and
-    /// poses their skeletons.
-    pub(crate) fn advance_animators(&mut self, dt: f32) {
+    /// [`CharacterAnimator`](super::CharacterAnimator) for the time that
+    /// passed and poses their skeletons.
+    pub(crate) fn advance_animators(&mut self, passed: Passed) {
         self.load_characters();
         #[cfg(feature = "physics3d")]
         let mut finished: Vec<ponko_ecs::Entity> = Vec::new();
@@ -3360,8 +3391,10 @@ impl Ctx {
                     &mut super::Animator,
                     &mut Skeleton,
                     &mut crate::d3::Ragdoll,
+                    Option<&RealTime>,
                 )>()
-                .for_each(|(e, animator, skeleton, ragdoll)| {
+                .for_each(|(e, animator, skeleton, ragdoll, real)| {
+                    let dt = passed.of(real);
                     if ragdoll.is_blending() {
                         if !animator.manual {
                             animator.update(dt, skeleton);
@@ -3377,9 +3410,11 @@ impl Ctx {
                     Option<&mut super::CharacterAnimator>,
                     &mut Skeleton,
                     &mut crate::d3::Ragdoll,
+                    Option<&RealTime>,
                 )>()
                 .filter::<ponko_ecs::Without<super::Animator>>()
-                .for_each(|(e, animator, skeleton, ragdoll)| {
+                .for_each(|(e, animator, skeleton, ragdoll, real)| {
+                    let dt = passed.of(real);
                     if ragdoll.is_blending() {
                         if let Some(animator) = animator {
                             animator.update(dt, skeleton);
@@ -3394,16 +3429,19 @@ impl Ctx {
             }
         }
         #[allow(unused_mut)]
-        let mut animated = self
-            .world
-            .query::<(&mut super::Animator, &mut Skeleton, Option<&mut super::Transform3D>)>();
+        let mut animated = self.world.query::<(
+            &mut super::Animator,
+            &mut Skeleton,
+            Option<&mut super::Transform3D>,
+            Option<&RealTime>,
+        )>();
         #[cfg(feature = "physics3d")]
         let mut animated = animated.filter::<ponko_ecs::Without<crate::d3::Ragdoll>>();
-        animated.for_each(|(animator, skeleton, transform)| {
+        animated.for_each(|(animator, skeleton, transform, real)| {
             if animator.manual {
                 return;
             }
-            animator.update(dt, skeleton);
+            animator.update(passed.of(real), skeleton);
             if let (true, Some(t)) = (animator.apply_root_motion, transform) {
                 animator.root_motion().apply(t);
             }
@@ -3413,11 +3451,12 @@ impl Ctx {
             &mut super::CharacterAnimator,
             &mut Skeleton,
             Option<&mut super::Transform3D>,
+            Option<&RealTime>,
         )>();
         #[cfg(feature = "physics3d")]
         let mut characters = characters.filter::<ponko_ecs::Without<crate::d3::Ragdoll>>();
-        characters.for_each(|(animator, skeleton, transform)| {
-            animator.update(dt, skeleton);
+        characters.for_each(|(animator, skeleton, transform, real)| {
+            animator.update(passed.of(real), skeleton);
             if let (true, Some(t)) = (animator.moves(), transform) {
                 animator.root_motion().apply(t);
             }
@@ -3544,7 +3583,7 @@ impl Ctx {
             return;
         }
         self.gfx.apply_animated_materials(&mut self.world);
-        let time = (self.time.elapsed(), self.time.dt());
+        let time = (self.time.game_time(), self.time.game_dt());
         self.gfx.assets3d.decals_supported = self.gfx.supports_decals();
         self.gfx.assets3d.gi_supported = self.gfx.renderer.as_ref().is_some_and(|r| r.supports_gi());
         if self.gfx.assets3d.baked_upload.is_some() {

@@ -6697,6 +6697,8 @@ enum PonkoStatus ponko_ctx_step(struct PonkoCtx *ctx);
 
 enum PonkoStatus ponko_ctx_set_sim_speed(struct PonkoCtx *ctx, float speed);
 
+enum PonkoStatus ponko_ctx_game_dt(struct PonkoCtx *ctx, float *out_seconds);
+
 enum PonkoStatus ponko_ctx_sim_speed(struct PonkoCtx *ctx, float *out_speed);
 
 enum PonkoStatus ponko_ctx_is_paused(struct PonkoCtx *ctx, bool *out_paused);
@@ -11495,6 +11497,10 @@ enum PonkoStatus ponko_world_set_smooth_motion(struct PonkoWorld *world, uint64_
 enum PonkoStatus ponko_world_is_smooth_motion(struct PonkoWorld *world,
                                               uint64_t entity,
                                               bool *out_on);
+
+enum PonkoStatus ponko_world_set_real_time(struct PonkoWorld *world, uint64_t entity, bool on);
+
+enum PonkoStatus ponko_world_is_real_time(struct PonkoWorld *world, uint64_t entity, bool *out_on);
 
 enum PonkoStatus ponko_ctx_reset_motion(struct PonkoCtx *ctx, uint64_t entity);
 

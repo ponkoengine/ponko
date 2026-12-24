@@ -42,6 +42,7 @@ fn frame(ctx: &mut Ctx, draw: fn(&mut Ctx)) {
         seconds: 1.0 / 60.0,
         fixed_steps: 0,
         alpha: 0.0,
+        game: 1.0 / 60.0,
     });
     crate::systems::update_particles(ctx);
     crate::systems::update_animators(ctx);

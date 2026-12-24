@@ -462,6 +462,7 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::EntityName>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::PrefabInstance>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::smooth::SmoothMotion>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::time::RealTime>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::moving_platform::MovingPlatform>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Hidden>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Disabled>(&mut world);
@@ -566,6 +567,7 @@ impl Ctx {
             #[cfg(all(feature = "bench-internals", feature = "window", not(target_arch = "wasm32")))]
             bench_minimize: None,
             audio: Audio {
+                imports: gfx.imports.clone(),
                 asset_sources: asset_sources.clone(),
                 watcher: watcher.clone(),
                 #[cfg(feature = "3d")]
@@ -801,6 +803,7 @@ impl Ctx {
         self.reload_changed_assets(now);
         self.pump_asset_groups();
         self.pump_streaming();
+        self.hold_sounds();
         self.audio.advance_mixer(self.time.frame_dt());
         for ended in self.audio.backend.ended.drain(..) {
             self.events.send(ended);
@@ -906,6 +909,26 @@ impl Ctx {
         self.update_pointer();
     }
 
+    /// Sounds stop with the game's pause. A headless run has no pause: its
+    /// ticks go on.
+    fn hold_sounds(&mut self) {
+        let paused = self.time.is_paused() && !self.headless;
+        let world = &mut self.world;
+        self.audio.follow_pause(paused, || {
+            #[cfg(feature = "3d")]
+            return world
+                .query::<(&crate::d3::AudioSource, &crate::time::RealTime)>()
+                .iter()
+                .filter_map(|(source, _)| source.playing())
+                .collect();
+            #[cfg(not(feature = "3d"))]
+            {
+                let _ = world;
+                Vec::new()
+            }
+        });
+    }
+
     /// Engine side: the mouse is free while something on the screen is there
     /// for it.
     pub(crate) fn follow_menus(&mut self) {
@@ -922,7 +945,7 @@ impl Ctx {
         // Each camera's part of the window, for this frame's conversions
         // (headless frames too).
         self.place_cameras();
-        self.fade_look(self.time.frame_dt());
+        self.fade_look(self.time.game_dt());
         self.events.begin_frame(self.time.frame(), self.time.sim_tick());
         self.gfx.frame = self.time.frame();
         #[cfg(feature = "3d")]
@@ -930,7 +953,7 @@ impl Ctx {
         // Path batches' clocks: the frame's systems read their instances
         // where this frame draws them.
         #[cfg(feature = "3d")]
-        self.gfx.advance_instance_paths(f64::from(self.time.frame_dt()));
+        self.gfx.advance_instance_paths(f64::from(self.time.game_dt()));
         self.gfx.asset_ledger.now = self.time.frame();
         self.audio.ledger.now = self.time.frame();
         self.audio.forget_started();
@@ -1537,6 +1560,7 @@ impl Ctx {
         }
         let mut changed = std::mem::take(&mut self.assets.reload_pending);
         self.assets.watcher.changed(now, &mut changed);
+        self.reload_imports(&mut changed);
         #[cfg(feature = "3d")]
         {
             self.reload_models(&mut changed);
@@ -1564,10 +1588,13 @@ impl Ctx {
                     continue;
                 }
                 Asset::Sound(id) => {
-                    let applied = assets::read(&file)
-                        .map_err(|e| e.to_string())
-                        .and_then(|bytes| self.audio.backend.replace(id, bytes, &name));
+                    let applied = self.audio.reload_sound(id, &file, &name);
                     self.assets.report_reload(name, applied);
+                    continue;
+                }
+                Asset::Stream(id) => {
+                    let applied = self.audio.tune(id, &name);
+                    self.assets.report_reload(name, applied.map_err(String::from));
                     continue;
                 }
                 Asset::Data(i) => {
@@ -1615,11 +1642,8 @@ impl Ctx {
                     self.assets.report_reload(name, applied.map_err(String::from));
                     continue;
                 }
-                Asset::Import => {
-                    let applied = self.gfx.reload_import(&name);
-                    self.assets.report_reload(name, applied.map_err(String::from));
-                    continue;
-                }
+                // Taken out by `reload_imports`.
+                Asset::Import => continue,
                 Asset::Clips => {
                     let applied = self.gfx.reload_sprite_clips(|path| path == name);
                     self.assets.report_reload(name, applied.map_err(String::from));
@@ -1939,7 +1963,9 @@ const SPRITES_PARALLEL_MIN: usize = if cfg!(miri) { 48 } else { 20_000 };
 #[inline]
 pub(crate) fn sprite_instance(resized: &Resized, t: &Transform2D, s: &Sprite) -> SpriteInstance {
     let (size, uv) = region(resized, s.texture, s.region);
-    let (size, pivot) = flipped(size * t.scale, s.pivot, s.flip_x, s.flip_y);
+    let size = size * resized.look(s.texture).scale;
+    let pivot = resized.pivot(s.texture, s.pivot);
+    let (size, pivot) = flipped(size * t.scale, pivot, s.flip_x, s.flip_y);
     SpriteInstance::new(
         t.position.into(),
         size.into(),
@@ -2001,6 +2027,7 @@ mod tests {
             seconds: f64::from(dt),
             fixed_steps: 1,
             alpha: 0.25,
+            game: f64::from(dt),
         }
     }
 

@@ -59,6 +59,7 @@ pub use extraction_bench::{ExtractionBench, ExtractionSample};
 pub(crate) mod gi;
 pub(crate) mod gltf;
 mod gltf_ext;
+mod gltf_import;
 pub(crate) mod gltf_levels;
 pub(crate) mod gltf_motion;
 mod gltf_parts;
@@ -2158,7 +2159,7 @@ pub(crate) struct Scene3D<'a> {
     pub light: SkyLight,
     pub camera: Vec3,
     pub post: &'a Post,
-    /// Seconds since the game started, and since the last frame.
+    /// Seconds on the game's clock, and how many since the last frame.
     pub time: (f64, f32),
     /// Whether to make the depth grid occlusion culling reads.
     pub occlusion: bool,

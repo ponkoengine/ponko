@@ -291,6 +291,7 @@ fn falling_rain_allocates_nothing_per_frame() {
                 seconds: 1.0 / 60.0,
                 fixed_steps: 0,
                 alpha: 0.0,
+                game: 1.0 / 60.0,
             });
             let t = n as f32 / 60.0;
             let height = 2.0 + 200.0 * (t * 0.7).sin().max(0.0);

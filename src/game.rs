@@ -41,7 +41,7 @@ use crate::control::{self, Control};
 use crate::ctx::Ctx;
 use crate::perf::SystemTiming;
 use crate::systems::{animate_sprites, draw_particles, draw_sprites, draw_tilemaps, rebuild_spatial_grid};
-use crate::time::{Clock, DEFAULT_FIXED_HZ, FrameTiming, run_due};
+use crate::time::{Clock, DEFAULT_FIXED_HZ, FrameTiming, Passed, run_due};
 
 /// Trackpads report scrolling in pixels; this many logical pixels count as one
 /// wheel "notch" so `mouse_wheel()` means roughly the same on every device.
@@ -650,18 +650,18 @@ impl Played {
         }
         #[cfg(feature = "3d")]
         if self.animators {
-            ctx.advance_animators(dt);
+            ctx.advance_animators(Passed::all(dt));
         }
         if self.skeletons2d {
-            ctx.advance_skeletons2d(dt);
+            ctx.advance_skeletons2d(Passed::all(dt));
         }
         if self.particles {
-            ctx.update_particles2d(dt);
+            ctx.update_particles2d(Passed::all(dt));
             #[cfg(feature = "3d")]
-            ctx.advance_particles3d(dt);
+            ctx.advance_particles3d(Passed::all(dt));
         }
         if self.sprites {
-            crate::sheet::advance_sprites(ctx, dt);
+            crate::sheet::advance_sprites(ctx, Passed::all(dt));
         }
     }
 }
@@ -773,6 +773,8 @@ impl crate::net::Runner for RollbackRunner<'_> {
         before_tick(ctx, tick);
         #[cfg(feature = "3d")]
         crate::three::gltf_motion::before_tick(ctx);
+        #[cfg(feature = "physics3d")]
+        crate::physics3d_impl::of_models::solid_models(ctx);
         crate::interact::choose(ctx);
         self.exec.run_list(self.systems, 0, ctx, 0, Some(tick));
         #[cfg(feature = "3d")]
@@ -822,6 +824,7 @@ fn frame_timing(clock: &mut Clock, ctx: &mut Ctx, frame_dt: f64) -> FrameTiming 
     let asked = ctx.take_pending_steps();
     if ctx.input.scenarios.run.is_none() {
         timing.fixed_steps += asked;
+        timing.game += f64::from(asked) * ctx.time.fixed_step();
         ctx.time.set_asked_steps(asked);
         return timing;
     }
@@ -835,6 +838,7 @@ fn frame_timing(clock: &mut Clock, ctx: &mut Ctx, frame_dt: f64) -> FrameTiming 
         timing.fixed_steps = 1;
         ctx.time.queue_steps(u64::from(asked - 1));
     }
+    timing.game = f64::from(timing.fixed_steps) * ctx.time.fixed_step();
     timing
 }
 
@@ -864,6 +868,10 @@ fn end_timings(ctx: &mut Ctx) {
     }
 }
 
+fn in_lockstep(ctx: &Ctx) -> bool {
+    ctx.net.lockstep.state() != crate::net::LockstepState::Offline
+}
+
 /// Drops the removals of tracked components that every one of `systems` has
 /// already been shown (those logged before the oldest of their last runs),
 /// and replication's server has read, so the logs don't grow. A system that hasn't run in this world yet keeps
@@ -871,10 +879,10 @@ fn end_timings(ctx: &mut Ctx) {
 /// removal logs of tracked components grow with every removal.
 fn forget_seen_removals<'a>(ctx: &mut Ctx, systems: impl Iterator<Item = &'a System>) {
     // Also once per frame or tick: slots set aside for deferred spawns
-    // that no buffer took go back to the world. A rollback session does it
-    // after every tick it runs instead, so the ids commands get don't
-    // depend on how many ticks a frame ran.
-    if ctx.net.rollback.is_none() {
+    // that no buffer took go back to the world. A lockstep or rollback
+    // session does it after every tick it runs instead, so the ids commands
+    // get don't depend on how many ticks a frame ran.
+    if ctx.net.rollback.is_none() && !in_lockstep(ctx) {
         ctx.world.return_idle_ids();
     }
     let systems = systems.map(|s| s.changes_seen.in_world(&ctx.world)).min();
@@ -3661,11 +3669,16 @@ impl Game {
             before_tick(ctx, tick);
             #[cfg(feature = "3d")]
             crate::three::gltf_motion::before_tick(ctx);
+            #[cfg(feature = "physics3d")]
+            crate::physics3d_impl::of_models::solid_models(ctx);
             crate::interact::choose(ctx);
             self.exec.run_list(&mut self.sim_systems, 0, ctx, 0, Some(tick));
             #[cfg(feature = "3d")]
             crate::three::gltf_motion::after_tick(ctx);
             ctx.set_sim_steps(1);
+            if in_lockstep(ctx) {
+                ctx.world.return_idle_ids();
+            }
             return false;
         };
         ctx.events.hold_ticks = session.hold_ticks();
@@ -4150,6 +4163,7 @@ impl Game {
             seconds: frame_seconds,
             fixed_steps: 1,
             alpha: 0.0,
+            game: frame_seconds,
         };
         if warmup.is_some() {
             ctx.perf.state.collector = crate::perf_report::Collector::new(crate::perf_report::HEADLESS_HISTORY);
@@ -4179,6 +4193,7 @@ impl Game {
                         // A picture of the world as it stands: a frame without a tick.
                         ctx.begin_frame(FrameTiming {
                             fixed_steps: 0,
+                            game: 0.0,
                             ..timing
                         });
                         ctx.frame_prepare_services(frame_clock.unwrap_or_else(Instant::now));
@@ -5020,6 +5035,8 @@ mod barrier_tests;
 mod batch_tests;
 #[cfg(test)]
 mod input_edge_tests;
+#[cfg(test)]
+mod pause_tests;
 #[cfg(test)]
 mod phase_order_tests;
 #[cfg(test)]

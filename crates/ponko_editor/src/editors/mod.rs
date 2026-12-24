@@ -6,10 +6,20 @@
 //! and an `inventory::submit! { EditorDef { .. } }`, and name the file
 //! below.
 
+mod contents;
+mod font;
 mod image;
 mod material;
+mod model;
+pub mod said;
+mod sheet;
+mod sound;
+mod sprite_clips;
+mod track;
+mod uses_of_clips;
 
 pub use self::image::squares;
+pub use self::said::is_aseprite;
 
 use eframe::egui::Ui;
 
