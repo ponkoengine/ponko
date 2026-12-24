@@ -753,6 +753,7 @@ bound nor listed here:
 | `Settings::set_press_once` | [Player settings](player-settings.md) | Not bound yet: keep whether the action goes on, and change it at each press |
 | `Ctx::open_options`, `Ctx::close_options`, `Ctx::options_open`, `OptionsPage` | [Options page](options-page.md) | Not bound yet: a page of your own, from a [menu file](ui-files.md) or widgets |
 | `Ctx::level_layer`, `Ctx::level_shape`, `Ctx::level_cell_at`, `Ctx::level_cell_center`, `Ctx::level_tile`, `Ctx::level_tile_info`, `Ctx::set_level_tile`, `Ctx::set_level_tiles` | [Maps](tiles.md#tiles-that-change-while-the-game-runs) | Not bound yet: change the `TileMap` itself (`ponko_tilemap_paint_autotile`, `world.tilemap`); the level doesn't remember that |
+| `Ctx::edit_terrain`, `Ctx::reload_terrain` | [Ground from terrain files](3d.md#ground-from-terrain-files) | Not bound yet: `ponko_ctx_terrain_tile_spawn_from_file` shows such ground as it is in its file |
 | `Ctx::level_terrain`, `Ctx::paint_level_terrain` | [Maps](tiles.md#terrains) | Not bound yet: keep which tile is what ground yourself |
 | `Ctx::go_to_level` | [Scenes](scenes.md#levels-and-saves) | Not bound yet: `ponko_ctx_leave_level` and `ponko_ctx_enter_level` (`leave_level`, `enter_level`) keep what each level remembers |
 | `Ctx::level_to_play` | [States](states.md) | Not bound yet: the editor's Play starts a C or C++ game at its own first level |

@@ -1,8 +1,9 @@
-//! Light shafts: low sun through a forest in morning mist, over a lake,
-//! seen through three glass panes the camera carries. Every pixel has
-//! fog with shafts behind up to four see-through layers, which makes it
-//! the scene the shafts' cost is measured on (`book/src/3d.md`, "Light
-//! shafts").
+//! Light shafts: low sun through a forest in morning mist, by a lake.
+//!
+//! As a benchmark, or with `GLASS=1`, the mist is thicker and the camera
+//! carries three glass panes: every pixel then has fog with shafts behind up
+//! to four see-through layers, which makes it the scene the shafts' cost is
+//! measured on (`book/src/3d.md`, "Light shafts").
 //!
 //!   `cargo run --release --example light_shafts --features 3d`
 //!
@@ -108,8 +109,11 @@ fn main() {
             // Low morning sun, ahead of the camera: the mist glows toward it.
             ctx.scene3d.lighting.sun_direction = vec3(0.25, -0.35, 1.0).normalize();
             ctx.scene3d.lighting.shadows = true;
+            let measured = ["PONKO_BENCH", "GLASS"]
+                .iter()
+                .any(|name| std::env::var_os(name).is_some());
             let sky = &mut ctx.scene3d.sky;
-            sky.fog_density = 0.015;
+            sky.fog_density = if measured { 0.015 } else { 0.004 };
             sky.fog_height = 1.0;
             sky.fog_falloff = 12.0;
             sky.fog_sun_glow = 0.12;
@@ -185,6 +189,9 @@ fn main() {
                 ));
             }
             // Three panes of glass in front of the camera, covering the view.
+            if !measured {
+                return;
+            }
             let pane = ctx.gfx.create_mesh(&cube, glass);
             for distance in [1.5, 2.0, 2.5] {
                 ctx.world.spawn((

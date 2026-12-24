@@ -443,10 +443,7 @@ impl Ui {
             strip
         });
         let field_row = |ui: &mut Self, rows: &mut Vec<UiId>| {
-            let row = ui.add_child(picker, UiWidget::Panel, UiLayout::row(line).horizontal().gap(4.0));
-            if let Some(p) = ui.paint_mut(row) {
-                p.background = Color::TRANSPARENT;
-            }
+            let row = ui.add_bare(picker, UiLayout::row(line).horizontal().gap(4.0));
             rows.push(row);
             row
         };
@@ -491,11 +488,7 @@ impl Ui {
         let swatch_row = |ui: &mut Self| {
             let mut style = UiLayout::auto().horizontal().gap(4.0).into_unstable_style();
             style.flex_wrap = FlexWrap::Wrap;
-            let row = ui.add_child(picker, UiWidget::Panel, UiLayout::unstable_custom(style));
-            if let Some(p) = ui.paint_mut(row) {
-                p.background = Color::TRANSPARENT;
-            }
-            row
+            ui.add_bare(picker, UiLayout::unstable_custom(style))
         };
         let palette = swatch_row(self);
         let recent = options.recent.then(|| {

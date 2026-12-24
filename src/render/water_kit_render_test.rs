@@ -667,6 +667,70 @@ fn the_suns_glint_follows_its_strength_and_its_width() {
     );
 }
 
+/// A wide lake seen from `up` metres, straight at where it mirrors the sun,
+/// with the glint at `strength`.
+fn lake_from_above(up: f32, strength: f32) -> Option<Image> {
+    let mut ctx = offscreen((160, 160), None, false)?;
+    ctx.scene3d.lighting.sun_direction = vec3(0.0, -1.0, -0.5);
+    ctx.scene3d.camera.far = 5000.0;
+    ctx.scene3d.camera.position = vec3(0.0, up, 0.0);
+    ctx.scene3d.camera.look_at(vec3(0.0, 0.0, up * 0.5));
+    let lake = WaterDesc {
+        ripples: false,
+        underwater: false,
+        ..WaterDesc::lake(Vec2::ZERO, Vec2::splat(6000.0), 0.0).with_reflection(WaterReflection::Sky)
+    };
+    Water::spawn_with_glint(&mut ctx, lake, WaterGlint::new(strength, 600.0));
+    for _ in 0..2 {
+        frame(&mut ctx);
+    }
+    Some(image(&mut ctx, &format!("lake from {up} m, glint {strength}")))
+}
+
+/// From high up the waves are too small for the pixels: flattened out, the
+/// water was a mirror with one burning patch.
+#[test]
+fn from_high_up_the_suns_glint_is_a_sheen_and_not_a_patch() {
+    let light = |up: f32| Some(glint_light(&lake_from_above(up, 1.0)?, &lake_from_above(up, 0.0)?));
+    let (Some(near), Some(far)) = (light(4.0), light(800.0)) else {
+        return;
+    };
+    eprintln!("glint light (total, peak, pixels over 12): from 4 m {near:?}, from 800 m {far:?}");
+    assert!(near.1 > 120.0, "near by, points of the sun sparkle: {near:?}");
+    assert!(far.1 < 90.0, "from high up nothing burns: {far:?}");
+    assert!(far.0 > 1000.0, "but the sun still lies on the water: {far:?}");
+}
+
+#[test]
+fn a_sea_goes_on_to_the_horizon() {
+    let sea = |level: f32| {
+        let mut ctx = offscreen((160, 160), None, false)?;
+        ctx.scene3d.camera.far = 20_000.0;
+        ctx.scene3d.camera.position = vec3(0.0, 100.0, 0.0);
+        ctx.scene3d.camera.look_at(vec3(0.0, 100.0, -100.0));
+        let sea = WaterDesc {
+            ripples: false,
+            underwater: false,
+            ..WaterDesc::sea(level, Vec2::X, 1.0).with_reflection(WaterReflection::Sky)
+        };
+        Water::spawn(&mut ctx, sea);
+        for _ in 0..2 {
+            frame(&mut ctx);
+        }
+        Some(image(&mut ctx, &format!("sea at {level} m")))
+    };
+    // The control: a sea far over the camera leaves the lower half empty.
+    let (Some(sea), Some(empty)) = (sea(0.0), sea(1.0e6)) else {
+        return;
+    };
+    // Five pixels under the horizon is 1.5 km and more away.
+    let covered = (0..160)
+        .filter(|&x| (luma(mean_color(&sea, x, 84, 0)) - luma(mean_color(&empty, x, 84, 0))).abs() > 4.0)
+        .count();
+    eprintln!("covered {covered} of 160");
+    assert!(covered > 150, "the sea ends before the horizon: {covered} of 160");
+}
+
 /// A lake with ripples, on a device with `tier`'s limits; touched in the
 /// middle on the second frame, then drawn for `frames` more. Its ripple
 /// field and whether a compute pass ran it.

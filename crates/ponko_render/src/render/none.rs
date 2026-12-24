@@ -277,6 +277,11 @@ impl Renderer {
     }
 
     #[cfg(feature = "3d")]
+    pub fn update_texture_array(&mut self, _: u32, _: [u32; 2], _: [u32; 2], _: &[&[u8]]) {
+        match *self {}
+    }
+
+    #[cfg(feature = "3d")]
     pub fn create_gpu_buffer(&mut self, _: u32, _: u32, _: &[glam::Vec4]) {}
     #[cfg(feature = "3d")]
     pub fn free_gpu_buffer(&mut self, _: u32) {}

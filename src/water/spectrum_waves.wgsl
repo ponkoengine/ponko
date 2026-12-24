@@ -58,6 +58,13 @@ fn water_wave_seen(p: vec2<f32>, t: f32, footprint: f32) -> WaterWave {
     return water_wave_over(p, max(WATER_TILE / f32(WATER_CELLS), footprint * 1.5));
 }
 
+// How far the slopes spread (their mean square) of the waves that
+// `water_wave_seen` flattens out where a pixel covers `footprint` metres:
+// wind waves have about as much slope in every octave of length.
+fn water_hidden_slopes(footprint: f32) -> f32 {
+    return 0.006 * log2(max(footprint * 1.5 * f32(WATER_CELLS) / WATER_TILE, 1.0));
+}
+
 // The rest point whose water is over `at` at time `t` (four fixed-point steps).
 fn water_rest_point(at: vec2<f32>, t: f32) -> vec2<f32> {
     var p = at;

@@ -86,7 +86,7 @@ fn uri_bytes(uri: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Vec<u8
     }
 }
 
-fn from_base64(text: &str) -> Option<Vec<u8>> {
+pub fn from_base64(text: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(text.len() * 3 / 4);
     let (mut bits, mut count) = (0u32, 0);
     for c in text.bytes().filter(|c| *c != b'=') {

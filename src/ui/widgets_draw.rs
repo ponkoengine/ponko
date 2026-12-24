@@ -498,14 +498,13 @@ impl Ctx {
         }
     }
 
-    /// What goes over the whole tree at `z`: the item being dragged (and
-    /// where it would land), the item carried with the keyboard, the tooltip.
+    /// What goes over the whole tree at `z`: where the item being dragged
+    /// would land, the item carried with the keyboard, the tooltip.
     ///
-    /// Their text is laid out once and kept in `kept` while it, its font and
-    /// size, and the draw cache's `epoch` (what every node's drawing depends
-    /// on) hold; `None`: laid out each time. A tooltip following the
-    /// pointer, or an item dragged, places its glyphs again without laying
-    /// its text out.
+    /// The tooltip's text is laid out once and kept in `kept` while it, its
+    /// font and size, and the draw cache's `epoch` (what every node's drawing
+    /// depends on) hold; `None`: laid out each time. One that follows the
+    /// pointer places its glyphs again without laying its text out.
     pub(super) fn draw_widget_overlays(&mut self, ui: &Ui, z: f32, kept: &mut OverlayText, epoch: Option<u64>) {
         let scale = ui.scale();
         let theme = *ui.theme();
@@ -521,54 +520,11 @@ impl Ctx {
                 outline(&mut self.gfx, r, ring, theme.accent, z);
             }
         }
-        if let (Some(item), Some(Drag::Item(_, start))) = (ui.widgets.dragging, ui.drag)
-            && let Some(n) = ui.node(item)
+        if let (Some(item), Some(Drag::Item(..))) = (ui.widgets.dragging, ui.drag)
+            && let Some(target) = ui.drop_target_at(item, ui.pointer)
+            && let Some(r) = ui.rect(target)
         {
-            let pointer = ui.pointer;
-            if let Some(target) = ui.drop_target_at(item, pointer)
-                && let Some(r) = ui.rect(target)
-            {
-                outline(&mut self.gfx, r, ring, theme.accent, z);
-            }
-            // The item follows the pointer, a little see-through.
-            let offset = pointer - start;
-            let ghost = Rect {
-                min: n.rect.min + offset,
-                max: n.rect.max + offset,
-            };
-            let mut fill = n.paint.background;
-            if fill.a < 0.1 {
-                fill = theme.control;
-            }
-            fill.a *= 0.8;
-            self.gfx.ui_fill_rounded(ghost, fill, z + 0.1, ui.corners(item));
-            if let Some(texture) = n.paint.texture {
-                self.gfx.ui_list.push(
-                    texture.id,
-                    z + 0.2,
-                    crate::render::batch::SpriteInstance::new(
-                        ghost.min.into(),
-                        ghost.size().into(),
-                        [0.0, 0.0],
-                        0.0,
-                        n.paint.color.to_rgba8(),
-                    ),
-                );
-            }
-            let params = TextParams {
-                font: n.paint.font,
-                size: n.paint.font_size * scale,
-                color: n.paint.color,
-                z: z + 0.3,
-                italic: false,
-                halo: false,
-                ..Default::default()
-            };
-            // Its text in the middle, as on the item.
-            let drag = kept.slot(epoch, |k| &mut k.drag);
-            let size = drag.lay_out(&mut self.gfx, epoch, &n.text, params);
-            self.gfx
-                .push_glyphs(&drag.quads, ghost.center() - size * 0.5, params, TextPart::All);
+            outline(&mut self.gfx, r, ring, theme.accent, z);
         }
         if let Some((id, rect)) = ui.shown_tooltip()
             && let Some(text) = ui.tooltip(id)
@@ -605,7 +561,6 @@ impl Ctx {
 #[derive(Default)]
 pub(super) struct OverlayText {
     tooltip: KeptText,
-    drag: KeptText,
     /// Text laid out with nothing kept, leaving the others as they were.
     scratch: KeptText,
 }

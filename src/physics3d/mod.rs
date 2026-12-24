@@ -1466,6 +1466,13 @@ impl Physics3D {
         }
     }
 
+    /// Says anew what live `mesh` is made of.
+    pub(crate) fn set_surfaces(&mut self, mesh: CollisionMesh, surfaces: Surfaces) {
+        if let Some(slot) = self.mesh_ids.slot(mesh.id).filter(|_| self.is_live(mesh)) {
+            self.meshes[slot].surfaces = surfaces;
+        }
+    }
+
     /// Whether `mesh` is a live mesh of this world, as
     /// [`Ctx::is_live`](crate::ctx::Ctx::is_live) tells. False for
     /// [`Handle::NONE`](crate::handle::Handle::NONE).

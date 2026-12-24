@@ -169,15 +169,25 @@ The session's settings, packets, stalls and stats are `Rollback`'s
   `World::register_clone`. A tick panics with the component's name
   otherwise. C and C++ components are copied as bytes unless they have a
   destructor. **Resources** are saved only if registered with
-  `World::snapshot_resource`; others (a score shown in the UI, a sound
-  handle) keep their values through a rollback. The engine registers its
-  own: the state machines of `Game::state` and the clock of the timers.
+  `World::snapshot_resource`, or with `World::snapshot_resource_part` when
+  only a little of a large one changes; others (a score shown in the UI, a
+  sound handle) keep their values through a rollback. The engine registers
+  its own: the state machines of `Game::state`, the clock of the timers and
+  what changes on a [navmesh](#navmeshes).
 - **[States](states.md)** come back with their stack, tick counts and
   waiting change. On-enter and on-exit work runs again with its tick; a
   state screen follows the state the frame shows.
 - **The [hierarchy](hierarchy.md)** comes back too: what hangs off an entity
   that died goes in the same tick as without a rollback, and children keep
   their order.
+- <a id="navmeshes"></a>**[Navmeshes](navigation3d.md):** the crowd goes back
+  with the routes it follows, and the tiles that moving obstacles carved go
+  back to what they were, so agents walk on exactly as they did. The ground
+  isn't copied: a snapshot costs as much on a small level as on a large one.
+  Two things can still make an agent plan its route again where it didn't
+  the first time: a link that was added, moved or removed in the ticks that
+  run again, and baking a part of the ground during a session. Open and close
+  links with `NavLink::open` instead, and bake before the session starts.
 - **Streamed ground** (`LargeTerrain`, `Planet`, `FarTerrain`) is made by the
   frames. When a rollback goes back to before it last changed, its next
   update puts its entities back, from the data it holds, without building
