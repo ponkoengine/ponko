@@ -438,7 +438,7 @@ pub(crate) struct TouchState {
     now: f64,
     pub(crate) settings: GestureSettings,
     /// The platform says it has a touch screen.
-    platform: Option<bool>,
+    pub(super) platform: Option<bool>,
     /// A touch was seen.
     seen: bool,
     /// Which kind of system reads now ([`Input::set_reader`]).

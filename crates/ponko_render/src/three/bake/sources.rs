@@ -182,7 +182,7 @@ impl PartialEq for FindNode {
 }
 
 impl GltfBake {
-    /// Each node added (by its path, see [`GltfNode::path`](crate::d3::GltfNode::path)),
+    /// Each node added (by its path, see `GltfNode::path`),
     /// with its index in the bake. A level of detail group's entry is its
     /// first level's mesh.
     #[must_use]
@@ -193,7 +193,7 @@ impl GltfBake {
     /// Puts the [`Lightmapped`](super::Lightmapped) component of `baked` on
     /// the entities of the scene spawned at `root` (with
     /// `Ctx::spawn_prefab` or
-    /// [`GltfRoot::spawn`](crate::d3::GltfRoot::spawn), where it was baked)
+    /// `GltfRoot::spawn`, where it was baked)
     /// that have a lightmap in it; returns how many.
     pub fn insert_lightmaps(&self, baked: &BakedLighting, world: &mut World, root: Entity) -> usize {
         let Some(find) = self.find.0 else {
@@ -262,7 +262,7 @@ impl LightBakeScene {
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::Invalid`] when `gfx` keeps no mesh data
+    /// `ErrorKind::Invalid` when `gfx` keeps no mesh data
     /// (`Graphics::keep_bake_sources` is off).
     pub fn add_world(&mut self, world: &mut World, gfx: &impl BakeMeshes) -> Result<WorldBake, Error> {
         gfx.add_world_to(self, world)
@@ -290,7 +290,7 @@ impl LightBakeScene {
     ///
     /// # Errors
     ///
-    /// As [`GltfScene::load`](crate::d3::GltfScene::load).
+    /// As `GltfScene::load`.
     pub fn add_gltf(&mut self, ctx: &impl BakeFiles, path: &str, transform: Mat4) -> Result<GltfBake, Error> {
         ctx.add_gltf_to(self, path, transform)
     }

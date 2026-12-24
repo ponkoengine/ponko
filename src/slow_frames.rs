@@ -390,6 +390,7 @@ impl SlowFrames {
     }
 
     /// The frame that runs now.
+    #[cfg(feature = "inspector")]
     pub fn frame(&self) -> u64 {
         self.frame
     }

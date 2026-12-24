@@ -1259,7 +1259,9 @@ struct Gathered {
 /// # use ponko::prelude::*;
 /// let mut lighting = ponko::render::Lighting::default();
 /// lighting.sun_intensity = 0.0;
+/// lighting.ambient_intensity = 1.0;
 /// let mut sky = ponko::render::Sky::default();
+/// sky.atmosphere = false; // the colors below, not the air's
 /// sky.sky_color = Color::rgb(0.5, 0.5, 0.5);
 /// sky.ground_color = Color::rgb(0.5, 0.5, 0.5);
 /// let mut scene = ponko::render::LightBakeScene::new(&lighting, &sky);
