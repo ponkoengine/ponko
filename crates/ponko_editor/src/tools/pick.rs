@@ -168,7 +168,13 @@ pub fn corner(view: &View, at: Vec2, reach: f32, may: impl Fn(Id) -> bool) -> Op
                 continue;
             }
         }
-        for corner in corners_of(spot, solid) {
+        let of_tile = if solid {
+            None
+        } else {
+            view.stage.tile_corner(id, view.world_2d(at))
+        };
+        let of_tile = of_tile.map(|corner| corner.extend(0.0));
+        for corner in corners_of(spot, solid).into_iter().chain(of_tile) {
             let Some(there) = view.project_point(corner) else {
                 continue;
             };

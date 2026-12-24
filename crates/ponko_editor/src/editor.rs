@@ -3,7 +3,7 @@
 //! Editor`. What must wait until nobody is drawing (opening a tab, running
 //! another command) is asked for with [`Editor::request`].
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
@@ -21,7 +21,7 @@ use crate::palette::Palette;
 use crate::placing::Placer;
 use crate::preview::Preview;
 use crate::problems::Place;
-use crate::project::{AssetKind, Project};
+use crate::project::{AssetKind, PROJECT, Project};
 use crate::rearrange;
 use crate::runner::Runner;
 use crate::schema::Catalog;
@@ -32,7 +32,7 @@ use crate::start::Start;
 use crate::theme::size;
 use crate::thumbnails::Thumbnails;
 use crate::view::Kind;
-use crate::{asset_settings, commands, inside, live, recovery};
+use crate::{asset_settings, commands, inside, live, maps, painter, recovery};
 
 /// Something to do once the current frame is drawn.
 pub enum Request {
@@ -157,6 +157,8 @@ pub struct Editor {
     pub found: Option<Vec<Id>>,
     /// The search of the hierarchy is to have the keys.
     pub finding: bool,
+    /// The search of the settings is to have the keys.
+    pub find_setting: bool,
     /// The last entities copied, and text the system just pasted.
     pub copied: Option<String>,
     pub paste_text: Option<String>,
@@ -227,6 +229,7 @@ impl Editor {
             renaming: None,
             found: None,
             finding: false,
+            find_setting: false,
             copied: None,
             paste_text: None,
             after_typing: None,
@@ -433,6 +436,9 @@ impl Editor {
                 if level.home.is_none() {
                     self.workspace.views.insert(level.name.clone(), level.view());
                 }
+                let others = self.levels.iter().flat_map(|l| l.doc.maps());
+                let others: BTreeSet<_> = others.cloned().collect();
+                maps::forget(&level.doc.maps().difference(&others).cloned().collect());
                 // Offers nobody answered stay for the next time.
                 recovery::forget(&level.path);
                 if live::set(&level.path, None) {
@@ -470,6 +476,7 @@ impl Editor {
         if let Some(name) = self.active.as_deref().and_then(new_name) {
             self.active = Some(name);
         }
+        maps::renamed(&project.file(from), &project.file(to));
         self.sheets.renamed(new_name, |name| project.file(name));
         let views = std::mem::take(&mut self.workspace.views);
         let moved = views
@@ -616,10 +623,28 @@ impl Editor {
                 self.layers.chosen.clone_from(&self.workspace.layer);
                 self.texts = crate::texts::Texts::default();
                 self.project = Some(project);
+                self.know_project();
                 rearrange::opened(self);
             }
             Err(error) => self.toast(Weight::Error, error),
         }
+    }
+
+    /// Learns what the project file says, as it is on its page.
+    pub fn know_project(&mut self) {
+        let Some(project) = &mut self.project else { return };
+        let text = live::read(&project.file(PROJECT)).ok();
+        let text = text.and_then(|bytes| String::from_utf8(bytes).ok());
+        let Some((file, _)) = text.and_then(|text| ponko::project::ProjectFile::parse(&text).ok()) else {
+            return;
+        };
+        project.solid |= matches!(file.physics.gravity, Some(ponko::project::Gravity::Solid(_)));
+        if let Some(size) = file.window.size {
+            project.window = Some(size.as_vec2().to_array());
+        }
+        let list = |of: &Option<Vec<String>>| of.clone().unwrap_or_default();
+        self.catalog
+            .take_layers(&list(&file.physics.layers), &file.physics.apart.unwrap_or_default());
     }
 
     fn close_project(&mut self) {
@@ -631,10 +656,12 @@ impl Editor {
             if level.home.is_none() {
                 self.workspace.views.insert(level.name.clone(), level.view());
             }
+            maps::forget(level.doc.maps());
             recovery::forget(&level.path);
             live::set(&level.path, None);
         }
         if let Some(project) = self.project.take() {
+            maps::close(&project.assets_folder());
             self.workspace.save(&project.root);
         }
         self.active = None;
@@ -682,6 +709,7 @@ impl Editor {
             self.thumbnails.work(&self.ctx, self.gpu.as_ref(), project);
             self.texts.look(project);
         }
+        painter::watch(self);
         self.write_files();
         self.go_on_with_sheets();
         self.share_prefabs();
@@ -711,14 +739,18 @@ impl Editor {
             let about = said.flat_map(|file| asset_settings::assets_of(project, file).cloned());
             let about: Vec<String> = about.collect();
             touched.extend(about);
-            if touched.iter().any(|name| name == "project.json") {
+            if touched.iter().any(|name| name == PROJECT) {
                 self.layers.read(&project.root);
             }
+        }
+        if touched.iter().any(|name| name == PROJECT) {
+            self.know_project();
         }
         if let Some(project) = self.project.as_ref().filter(|_| !touched.is_empty()) {
             self.thumbnails.forget(&project.index.affected(&touched));
         }
         self.sheets.look_at(&touched);
+        self.look_at_maps(&touched);
         for level in &mut self.levels {
             for name in &touched {
                 if level.name != *name {
@@ -751,6 +783,17 @@ impl Editor {
             for name in &materials {
                 self.material_shown(name);
             }
+        }
+    }
+
+    /// Looks at tile maps and tilesets that something else may have written.
+    fn look_at_maps(&mut self, names: &[String]) {
+        let Some(project) = &self.project else { return };
+        let mine = names.iter().filter(|name| maps::look_at(&project.file(name)));
+        let mine: Vec<String> = mine.cloned().collect();
+        for name in mine {
+            let text = format!("Another program changed {name}. What is painted here stays, and is written on saving.");
+            self.toast(Weight::Warn, text);
         }
     }
 

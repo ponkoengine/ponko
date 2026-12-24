@@ -706,6 +706,7 @@ fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> R
         _ => project.kind(name),
     };
     let only_3d = |what: &str| Err(format!("{what} needs a 3D view"));
+    let only_2d = |what: &str| Err(format!("{what} needs a 2D view"));
     let mut base = d3::Transform::default();
     let mut middle = Vec3::ZERO;
     let components = match kind {
@@ -777,7 +778,11 @@ fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> R
             }
             json!({})
         }
-        AssetKind::Tilemap => return Err(format!("A map is loaded by the code: ctx.spawn_level(\"{name}\", …)")),
+        AssetKind::Tilemap if solid => return only_2d("A tilemap"),
+        AssetKind::Tilemap if [".tsj", ".tsx"].iter().any(|ending| name.ends_with(ending)) => {
+            return Err(format!("{title} is a set of tiles: drop it on the Tiles panel"));
+        }
+        AssetKind::Tilemap => json!({ "TileMapFile": { "path": name } }),
         _ => return Err(format!("{title} can't be in a level")),
     };
     Ok(Thing {

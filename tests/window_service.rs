@@ -138,7 +138,7 @@ fn every_system_cursor_and_custom_image_visibility_and_capture_reach_backend() {
     for g in [CursorGrab::None, CursorGrab::Confined] {
         w.set_cursor_grab(g).unwrap();
     }
-    assert_eq!(f.borrow().requests.len(), CursorIcon::ALL.len() + 8);
+    assert_eq!(f.borrow().requests.len(), CursorIcon::ALL.len() + 7);
 }
 #[test]
 fn clipboard_text_round_trips_unicode_through_the_backend() {

@@ -5,6 +5,7 @@ use eframe::egui::{Key, Modifiers};
 use super::{COMMAND_SHIFT, Command, Menu, prefab};
 use crate::editor::{Editor, Request};
 use crate::log::Level as Weight;
+use crate::painter::takes;
 use crate::tools::arrange;
 use crate::{entities, icons, overrides, rearrange, similar};
 
@@ -66,6 +67,9 @@ fn paste(editor: &mut Editor, text: Option<String>, parent: Option<u64>) {
 
 inventory::submit! {
     Command::new("edit.cut", "Cut", icons::SCISSORS, |editor| {
+        if takes(editor, Key::X) {
+            return;
+        }
         copy(editor);
         delete(editor);
     })
@@ -84,6 +88,9 @@ inventory::submit! {
 inventory::submit! {
     Command::new("edit.paste", "Paste", icons::CLIPBOARD, |editor| {
         let text = editor.paste_text.take().or_else(|| editor.copied.clone());
+        if takes(editor, Key::V) {
+            return;
+        }
         paste(editor, text, None);
     })
     .menu(Menu::Edit, 22)
@@ -139,6 +146,9 @@ inventory::submit! {
 
 inventory::submit! {
     Command::new("edit.select_all", "Select All", icons::SELECTION, |editor| {
+        if takes(editor, Key::A) {
+            return;
+        }
         // Over the hierarchy, all that is found there.
         let found = editor.found.clone();
         if let Some(level) = editor.level_mut() {
@@ -180,6 +190,9 @@ inventory::submit! {
 }
 
 fn delete(editor: &mut Editor) {
+    if takes(editor, Key::Delete) {
+        return;
+    }
     // The point of a polygon that was clicked, not what it is of.
     if crate::level_view::remove_point(editor) {
         return;
@@ -191,6 +204,9 @@ fn delete(editor: &mut Editor) {
 }
 
 fn copy(editor: &mut Editor) {
+    if takes(editor, Key::C) {
+        return;
+    }
     if let Some(text) = editor.level().and_then(entities::copy) {
         editor.ctx.copy_text(text.clone());
         editor.copied = Some(text);
