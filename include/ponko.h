@@ -1809,6 +1809,7 @@ typedef enum PonkoNavAgentStatus {
   PONKO_NAV_AGENT_ARRIVED = 2,
   PONKO_NAV_AGENT_NO_ROUTE = 3,
   PONKO_NAV_AGENT_INVALID_SETTINGS = 4,
+  PONKO_NAV_AGENT_AS_NEAR_AS_POSSIBLE = 5,
 } PonkoNavAgentStatus;
 
 typedef enum PonkoNavPathResult {
