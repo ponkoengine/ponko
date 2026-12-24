@@ -1,0 +1,622 @@
+//! Lists whose rows are a UI file: [`Ui::fill`] keeps what every item shows,
+//! and the rows on screen, each a copy of the file, show it.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use super::file::Kind;
+use super::file_tree::UiVar;
+use super::retained::*;
+use super::{UiDirection, UiLayout, UiPin};
+
+/// One value of every item.
+struct Column {
+    name: String,
+    cells: Vec<Option<UiVar<'static>>>,
+    /// The last row that set it, plus one.
+    set: usize,
+}
+
+/// A list filled from the game.
+pub(super) struct Filled {
+    pub list: UiId,
+    /// Where it is found again when its screen's file made it anew.
+    screen: UiId,
+    name: String,
+    /// The file of a row.
+    file: String,
+    columns: Vec<Column>,
+    /// Which item each row is, if the game said: its place otherwise.
+    keys: Vec<u64>,
+    /// The keys before the last `fill`, while the rows still show them.
+    old_keys: Option<Vec<u64>>,
+    len: usize,
+    changed: bool,
+    /// What the rows were given last: the first item and how many.
+    shown: (usize, usize),
+    hosts: Vec<Host>,
+    /// Says that there is nothing.
+    empty: Option<UiId>,
+    /// Where the focus goes once that row is there.
+    go: Option<Go>,
+}
+
+#[derive(Clone, Copy)]
+struct Go {
+    item: usize,
+    /// Which node of the row.
+    control: usize,
+    /// How far on to look if nothing in that row can be used.
+    step: isize,
+}
+
+/// The copy of the file in one row.
+#[derive(Clone, Copy)]
+struct Host {
+    row: UiId,
+    root: UiId,
+    /// The item it shows.
+    who: Option<u64>,
+}
+
+/// One row of a list while [`Ui::fill`] fills it: gives the row's file its
+/// values.
+/// ```no_run
+/// # use ponko::prelude::*;
+/// # struct Item { id: u32, title: String, price: u32 }
+/// # fn f(ctx: &mut Ctx, shop: ponko::ui::UiId, stock: &[Item]) {
+/// ctx.ui.fill(shop, "goods", stock, |item, row| {
+///     row.key(item.id);
+///     row.set("title", &item.title);
+///     row.set("price", item.price);
+/// });
+/// # }
+/// ```
+pub struct UiRow<'a> {
+    list: &'a mut Filled,
+    row: usize,
+}
+
+impl UiRow<'_> {
+    /// Gives the row's file a value, as [`Ui::set`] does a screen's.
+    pub fn set<'v>(&mut self, name: &str, value: impl Into<UiVar<'v>>) -> &mut Self {
+        let value = value.into();
+        let list = &mut *self.list;
+        let column = match list.columns.iter().position(|c| c.name == name) {
+            Some(at) => &mut list.columns[at],
+            None => {
+                list.columns.push(Column {
+                    name: name.to_string(),
+                    cells: Vec::new(),
+                    set: 0,
+                });
+                list.columns.last_mut().expect("invariant: one was just pushed")
+            }
+        };
+        if column.cells.len() <= self.row {
+            column.cells.resize(self.row + 1, None);
+        }
+        column.set = self.row + 1;
+        let cell = &mut column.cells[self.row];
+        if cell.as_ref() != Some(&value) {
+            *cell = Some(value.kept());
+            list.changed = true;
+        }
+        self
+    }
+
+    /// Says which item this is, by an id or a name that no other row has.
+    /// When the items change their places, the focus and what moves go with
+    /// them. Without one, a row is its place in the list.
+    pub fn key(&mut self, key: impl Hash) -> &mut Self {
+        let mut hasher = DefaultHasher::new();
+        key.hash(&mut hasher);
+        if self.list.keys.len() == self.row {
+            self.list.keys.push(hasher.finish());
+        }
+        self
+    }
+}
+
+impl Filled {
+    fn who(&self, item: usize) -> u64 {
+        self.keys.get(item).copied().unwrap_or(item as u64)
+    }
+}
+
+/// # Lists from files
+impl Ui {
+    /// Fills list `name` of a screen from a file: a row for each of `items`,
+    /// drawn by the file that the list's `row` names. `row` is called for
+    /// every item and gives that file its values, as [`set`](Self::set) does
+    /// a screen's.
+    ///
+    /// Call it when the items change; with the same ones again nothing
+    /// happens. Only the rows on screen are nodes, so ten thousand items
+    /// cost no more to draw than ten. [`action_row`](Self::action_row) says
+    /// in which row the player pressed something.
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # struct Item { title: String, price: u32 }
+    /// # fn f(ctx: &mut Ctx, shop: ponko::ui::UiId, stock: &mut Vec<Item>) {
+    /// ctx.ui.fill(shop, "goods", &*stock, |item, row| {
+    ///     row.set("title", &item.title);
+    ///     row.set("price", item.price);
+    /// });
+    /// if let Some(i) = ctx.ui.action_row(shop, "goods/buy") {
+    ///     stock.remove(i);
+    /// }
+    /// # }
+    /// ```
+    pub fn fill<T>(
+        &mut self,
+        screen: UiId,
+        name: &str,
+        items: impl IntoIterator<Item = T>,
+        mut row: impl FnMut(T, &mut UiRow<'_>),
+    ) {
+        let known = |f: &Filled| f.screen == screen && f.name == name;
+        let at = match self.files.fills.iter().position(known) {
+            Some(at) => at,
+            None => {
+                let Some((list, file)) = self.list_with_rows(screen, name) else {
+                    return;
+                };
+                self.files.fills.push(Filled {
+                    list,
+                    screen,
+                    name: name.to_string(),
+                    file,
+                    columns: Vec::new(),
+                    keys: Vec::new(),
+                    old_keys: None,
+                    len: 0,
+                    changed: true,
+                    shown: (0, 0),
+                    hosts: Vec::new(),
+                    empty: None,
+                    go: None,
+                });
+                self.files.fills.len() - 1
+            }
+        };
+        let filled = &mut self.files.fills[at];
+        let old_keys = std::mem::take(&mut filled.keys);
+        let old_len = filled.len;
+        filled.keys.reserve(old_keys.len());
+        let mut len = 0;
+        for item in items {
+            for column in &mut filled.columns {
+                column.set = 0;
+            }
+            row(item, &mut UiRow { list: filled, row: len });
+            // What this row doesn't say is not what it said before.
+            for column in &mut filled.columns {
+                if column.set != len + 1
+                    && let Some(cell) = column.cells.get_mut(len)
+                    && cell.take().is_some()
+                {
+                    filled.changed = true;
+                }
+            }
+            len += 1;
+        }
+        for column in &mut filled.columns {
+            column.cells.truncate(len);
+        }
+        if filled.keys.len() != len {
+            // Some rows said who they are and others didn't.
+            filled.keys.clear();
+        }
+        filled.len = len;
+        filled.changed |= len != old_len;
+        let list = filled.list;
+        let moved = !old_keys.is_empty() && old_keys != filled.keys;
+        if moved {
+            filled.changed = true;
+            self.rows_moved(at, old_keys);
+        }
+        self.set_list_len(list, len);
+        if moved && let Some(e) = self.extra_mut(list) {
+            e.list.shown = usize::MAX;
+        }
+        self.show_empty(at);
+    }
+
+    /// In which row of a list the player used something with the action
+    /// `name` since this system last ran, and `None` if they didn't: which of
+    /// the items was bought. The action in the row's file is `buy`, and
+    /// `goods/buy` from outside, by the name of the list.
+    ///
+    /// It is the row's place when the player pressed it, also if the list was
+    /// filled anew since.
+    /// ```no_run
+    /// # fn f(ui: &mut ponko::ui::Ui, shop: ponko::ui::UiId, stock: &[&str]) {
+    /// if let Some(i) = ui.action_row(shop, "goods/buy") {
+    ///     println!("sold: {}", stock[i]);
+    /// }
+    /// # }
+    /// ```
+    pub fn action_row(&mut self, screen: UiId, name: &str) -> Option<usize> {
+        self.used_action(screen, name)?
+    }
+
+    /// The list `name` and the file of its rows; says why there is none.
+    fn list_with_rows(&mut self, screen: UiId, name: &str) -> Option<(UiId, String)> {
+        let list = self.find_in(screen, name)?;
+        let row = self.row_file(screen, name);
+        if row.is_none() {
+            let what = format!(
+                "\"{name}\" can't be filled: that takes a list with the file of its rows, {{ \"kind\": \"list\", \"row\": \"ui/row.json\" }}"
+            );
+            self.tell_once(screen, what);
+        }
+        Some((list, row?))
+    }
+
+    /// Items changed their places: the choice, the focus and what is seen go
+    /// along.
+    fn rows_moved(&mut self, at: usize, old_keys: Vec<u64>) {
+        let filled = &self.files.fills[at];
+        let list = filled.list;
+        let now = |old: usize| {
+            let key = *old_keys.get(old)?;
+            filled.keys.iter().position(|&k| k == key)
+        };
+        let chosen = self.selected(list);
+        let choice = chosen.and_then(now);
+        let focused = self.focus.and_then(|f| self.row_around(f)).filter(|r| r.0 == list);
+        let focused = focused.and_then(|(_, item)| now(item));
+        if self.files.fills[at].old_keys.is_none() {
+            self.files.fills[at].old_keys = Some(old_keys);
+        }
+        if choice != chosen
+            && let Some(e) = self.extra_mut(list)
+        {
+            e.selected = choice;
+        }
+        if let Some(item) = focused {
+            // It is among the rows on screen before they are given out.
+            if let Some(e) = self.extra_mut(list) {
+                e.list.len = e.list.len.max(item + 1);
+            }
+            self.scroll_to_item(list, item);
+        }
+    }
+
+    /// Gives the rows of `list` to the items that go to these places: a row
+    /// whose item is still seen goes with it.
+    pub(super) fn follow_keys(&mut self, list: UiId, rows: &mut [UiId], item_at: impl Fn(usize) -> usize) -> bool {
+        let Some(filled) = self.files.fills.iter_mut().find(|f| f.list == list) else {
+            return false;
+        };
+        if filled.old_keys.take().is_none() {
+            return false;
+        }
+        for slot in 0..rows.len() {
+            let item = item_at(slot);
+            if item >= filled.len {
+                continue;
+            }
+            let who = filled.who(item);
+            let host = filled.hosts.iter().find(|h| h.who == Some(who));
+            let Some(row) = host.map(|h| h.row) else { continue };
+            if let Some(from) = rows.iter().position(|&r| r == row)
+                && from != slot
+            {
+                rows.swap(slot, from);
+            }
+        }
+        true
+    }
+
+    /// The list row that `id` is in, or is, and the item it shows.
+    pub(super) fn row_around(&self, id: UiId) -> Option<(UiId, usize)> {
+        let mut at = Some(id);
+        while let Some(id) = at {
+            if let Some(item) = self.list_item(id) {
+                return Some((self.extra(id)?.owner?, item));
+            }
+            at = self.parent(id);
+        }
+        None
+    }
+
+    /// Whether list `list` is drawn by a file with something to press in it:
+    /// the focus goes to that, and not to the list.
+    pub(super) fn rows_act(&self, list: UiId) -> bool {
+        let filled = self.files.fills.iter().find(|f| f.list == list);
+        filled.is_some_and(|f| f.hosts.first().is_some_and(|h| self.acts_inside(h.root)))
+    }
+
+    /// Gives the rows of `list` on screen what their items show. True if it
+    /// made nodes, which want a layout.
+    pub(super) fn show_rows(&mut self, list: UiId) -> bool {
+        let mut made = self.show_rows_once(list);
+        // The focus went to a row with nothing to use in it: on to the next.
+        while let Some(at) = self.files.fills.iter().position(|f| f.list == list)
+            && let Some(go) = self.files.fills[at].go
+        {
+            self.scroll_to_item(list, go.item);
+            self.sync_list(list);
+            self.show_rows_once(list);
+            made = true;
+        }
+        made
+    }
+
+    fn show_rows_once(&mut self, list: UiId) -> bool {
+        let Some(at) = self.files.fills.iter().position(|f| f.list == list) else {
+            return false;
+        };
+        let Some(e) = self.extra(list).filter(|e| e.list.shown != usize::MAX) else {
+            return false;
+        };
+        let now = (e.list.first, e.list.shown);
+        let filled = &mut self.files.fills[at];
+        if now == filled.shown && !filled.changed && filled.go.is_none() {
+            return false;
+        }
+        filled.shown = now;
+        filled.changed = false;
+        let rows: Vec<(UiId, usize)> = self.list_rows(list).collect();
+        let focus = self.focus.and_then(|id| self.control_in_row(at, id));
+        let mut made = false;
+        // Lent out, for the values in it to be read while the nodes change.
+        let mut filled = self.files.fills.swap_remove(at);
+        for &(row, item) in &rows {
+            if item >= filled.len {
+                continue;
+            }
+            let who = filled.who(item);
+            let h = match filled.hosts.iter().position(|h| h.row == row) {
+                Some(h) => h,
+                None => {
+                    made = true;
+                    let quiet = !filled.hosts.is_empty();
+                    let root = self.row_from_file(row, &filled.file, &filled.name, quiet);
+                    filled.hosts.push(Host { row, root, who: None });
+                    filled.hosts.len() - 1
+                }
+            };
+            let host = &mut filled.hosts[h];
+            if host.who != Some(who) {
+                if host.who.is_some() {
+                    self.forget_player(host.root);
+                }
+                host.who = Some(who);
+            }
+            let root = host.root;
+            for column in &filled.columns {
+                match column.cells.get(item).and_then(Option::as_ref) {
+                    Some(value) => self.set(root, &column.name, value.lent()),
+                    None => self.unset(root, &column.name),
+                }
+            }
+        }
+        // A row that is hidden shows no item.
+        for host in &mut filled.hosts {
+            if !rows.iter().any(|r| r.0 == host.row) {
+                host.who = None;
+            }
+        }
+        let go = filled.go.take();
+        let mut on = None;
+        let host_of = |item: usize| filled.hosts.iter().find(|h| h.who == Some(filled.who(item)));
+        let control = |ui: &Self, item: usize, control: usize| {
+            let controls = ui.controls_in(host_of(item)?.root);
+            let same = controls.iter().find(|c| c.0 == control);
+            Some(same.or(controls.first())?.1)
+        };
+        if let Some(go) = go {
+            match control(self, go.item, go.control) {
+                Some(id) => self.focus = Some(id),
+                None => {
+                    let next = go.item.checked_add_signed(go.step).filter(|&i| i < filled.len);
+                    on = next.map(|item| Go { item, ..go });
+                }
+            }
+        } else if let Some(((item, who), place)) = focus
+            && !filled.hosts.iter().any(|h| h.who == Some(who))
+        {
+            // The focus stays on its item, or on the nearest one that is
+            // seen.
+            let last = (now.0 + now.1).min(filled.len).saturating_sub(1);
+            if let Some(id) = control(self, item.clamp(now.0.min(last), last), place) {
+                self.focus = Some(id);
+            }
+        }
+        filled.go = on;
+        self.files.fills.push(filled);
+        made
+    }
+
+    /// The item of filled list `at` that `id` is in, who it is, and which
+    /// control of its row `id` is.
+    fn control_in_row(&self, at: usize, id: UiId) -> Option<((usize, u64), usize)> {
+        let filled = &self.files.fills[at];
+        let host = filled.hosts.iter().find(|h| self.is_inside(id, h.root))?;
+        let item = self.list_item(host.row)?;
+        Some(((item, host.who?), self.place_in_file(host.root, id)?))
+    }
+
+    /// Moves the focus one row on, `way` the arrow says, when the list has
+    /// one there and nothing in the row it is in is further that way. `to`
+    /// is where the focus would go otherwise.
+    pub(super) fn step_rows(&mut self, way: UiDirection, to: Option<UiId>) -> bool {
+        let Some(focus) = self.focus else { return false };
+        let Some((list, item)) = self.row_around(focus) else {
+            return false;
+        };
+        let Some(at) = self.files.fills.iter().position(|f| f.list == list) else {
+            return false;
+        };
+        let Some((_, control)) = self.control_in_row(at, focus) else {
+            return false;
+        };
+        let to = to.and_then(|id| self.row_around(id)).filter(|r| r.0 == list);
+        if to.is_some_and(|r| r.1 == item) {
+            return false;
+        }
+        let Some(e) = self.extra(list) else { return false };
+        let (len, columns) = (e.list.len, e.list.columns.max(1));
+        let next = match way {
+            // The last row may be a short one.
+            UiDirection::Down => {
+                let last_row = (len.max(1) - 1) / columns;
+                (item / columns < last_row).then(|| (item + columns).min(len - 1))
+            }
+            UiDirection::Up => item.checked_sub(columns),
+            UiDirection::Right => (item % columns + 1 < columns && item + 1 < len).then_some(item + 1),
+            UiDirection::Left => (item % columns > 0).then(|| item.saturating_sub(1)),
+        };
+        let Some(next) = next else { return false };
+        self.scroll_to_item(list, next);
+        self.files.fills[at].go = Some(Go {
+            item: next,
+            control,
+            step: next as isize - item as isize,
+        });
+        true
+    }
+
+    /// Tab through the rows of a list: the controls of a row, then the next
+    /// row, which may not be on screen yet.
+    pub(super) fn tab_rows(&mut self, back: bool) -> bool {
+        let Some(focus) = self.focus else { return false };
+        let Some((list, item)) = self.row_around(focus) else {
+            return false;
+        };
+        let Some(at) = self.files.fills.iter().position(|f| f.list == list) else {
+            return false;
+        };
+        let Some((_, control)) = self.control_in_row(at, focus) else {
+            return false;
+        };
+        let filled = &self.files.fills[at];
+        let Some(host) = filled.hosts.iter().find(|h| h.who == Some(filled.who(item))) else {
+            return false;
+        };
+        let controls = self.controls_in(host.root);
+        let step = if back { -1 } else { 1 };
+        let here = controls.iter().position(|c| c.0 == control);
+        if let Some(&(_, id)) = here.and_then(|i| controls.get(i.checked_add_signed(step)?)) {
+            self.focus = Some(id);
+            return true;
+        }
+        let Some(next) = item.checked_add_signed(step).filter(|&i| i < filled.len) else {
+            return self.tab_out(list, back);
+        };
+        let end = if back { controls.last() } else { controls.first() };
+        let control = end.map_or(0, |c| c.0);
+        self.scroll_to_item(list, next);
+        self.files.fills[at].go = Some(Go {
+            item: next,
+            control,
+            step,
+        });
+        true
+    }
+
+    /// Past the last row, or before the first: the next control that is not
+    /// in the list. Its rows are nodes in another order than their items.
+    fn tab_out(&mut self, list: UiId, back: bool) -> bool {
+        let outside = |id: &UiId| !self.is_inside(*id, list) && self.focusable(*id);
+        let Some(at) = self.visible.iter().position(|&id| id == list) else {
+            return false;
+        };
+        let (before, after) = self.visible.split_at(at);
+        let next = if back {
+            before.iter().rev().chain(after.iter().rev()).copied().find(outside)
+        } else {
+            after.iter().chain(before).copied().find(outside)
+        };
+        if next.is_some() {
+            self.focus = next;
+        }
+        next.is_some()
+    }
+
+    /// Says that an empty list is empty.
+    fn show_empty(&mut self, at: usize) {
+        let filled = &self.files.fills[at];
+        let (list, was, none) = (filled.list, filled.empty, filled.len == 0);
+        let text = none.then(|| self.empty_text(filled.screen, &filled.name)).flatten();
+        let id = match (was.filter(|&id| self.node(id).is_some()), text.is_some()) {
+            (Some(id), true) => Some(id),
+            (None, true) => {
+                let color = self.paint(list).map(|p| p.color);
+                let label = self.label(list, "").wrap().id();
+                self.set_layout(label, UiLayout::auto().pin(UiPin::Center));
+                if let (Some(color), Some(mut paint)) = (color, self.paint(label)) {
+                    paint.color = color.with_alpha(color.a * 0.7);
+                    self.set_paint(label, paint);
+                }
+                Some(label)
+            }
+            (Some(id), false) => {
+                self.remove(id);
+                None
+            }
+            (None, false) => None,
+        };
+        self.files.fills[at].empty = id;
+        match (id, text) {
+            (Some(id), Some((text, true))) => {
+                if self.text_key(id) != Some(text.as_str()) {
+                    self.set_text_key(id, &text, &[]);
+                }
+            }
+            (Some(id), Some((text, false))) => self.set_text(id, &text),
+            _ => {}
+        }
+    }
+
+    /// A screen was made anew from its file: its lists are filled again.
+    pub(super) fn refill(&mut self, screen: UiId) {
+        for at in 0..self.files.fills.len() {
+            if self.files.fills[at].screen != screen {
+                continue;
+            }
+            let name = self.files.fills[at].name.clone();
+            let Some(list) = self.named_in(screen, &name) else {
+                continue;
+            };
+            let file = self.row_file(screen, &name);
+            let filled = &mut self.files.fills[at];
+            let other = file.as_ref().is_some_and(|f| *f != filled.file);
+            if let Some(file) = file {
+                filled.file = file;
+            }
+            filled.changed = true;
+            if filled.list != list || other {
+                filled.list = list;
+                filled.shown = (0, 0);
+                for host in std::mem::take(&mut filled.hosts) {
+                    self.remove(host.root);
+                }
+                let filled = &mut self.files.fills[at];
+                filled.empty = filled.empty.filter(|_| other);
+                let len = filled.len;
+                self.set_list_len(list, len);
+                if let Some(e) = self.extra_mut(list) {
+                    e.list.shown = usize::MAX;
+                }
+            }
+            self.show_empty(at);
+        }
+    }
+
+    /// Lists that are gone need nothing any more.
+    pub(super) fn drop_fills(&mut self) {
+        if !self.files.fills.is_empty() {
+            let mut fills = std::mem::take(&mut self.files.fills);
+            fills.retain(|f| self.node(f.screen).is_some());
+            self.files.fills = fills;
+        }
+    }
+
+    /// Whether something in a file's nodes can be pressed.
+    fn acts_inside(&self, root: UiId) -> bool {
+        self.kinds_in(root).any(Kind::acts)
+    }
+}

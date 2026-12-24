@@ -164,6 +164,24 @@ fn it_is_used_with_the_keyboard_and_closes_as_any_screen() {
 }
 
 #[test]
+fn it_opens_on_the_first_button_there_is() {
+    const TITLE: &str = r#"{ "kind": "panel", "children": [
+        { "kind": "button", "name": "buy", "text": "Continue", "shown": "{saved}" },
+        { "kind": "button", "name": "new", "text": "New game" } ] }"#;
+    let folder = Folder::new("first");
+    let path = folder.write("title.json", TITLE);
+    for (saved, name) in [(true, "buy"), (false, "new")] {
+        let mut ui = Ui::default();
+        let title = ui.open(&path, ScreenMode::Modeless);
+        for _ in 0..3 {
+            ui.set(title, "saved", saved);
+            still(&mut ui);
+        }
+        assert_eq!(ui.focus(), ui.find_in(title, name), "saved: {saved}");
+    }
+}
+
+#[test]
 fn two_copies_of_a_file_have_their_own_names_and_values() {
     let folder = Folder::new("copies");
     let path = folder.write("shop.json", SHOP);
@@ -193,12 +211,12 @@ fn a_hud_shows_values_and_takes_no_input() {
     );
     let mut ui = Ui::default();
     let hud = ui.open_hud(&path);
-    ui.set(hud, "seconds", 3.14159);
+    ui.set(hud, "seconds", 4.12345);
     ui.set(hud, "score", "9 {not a value}");
     still(&mut ui);
     let [score, time] = ["score", "time"].map(|n| ui.find_in(hud, n).unwrap());
     assert_eq!(ui.text(score), Some("9 {not a value}"));
-    assert_eq!(ui.text(time), Some("3.1 s"));
+    assert_eq!(ui.text(time), Some("4.1 s"));
     assert!(ui.is_hud(hud) && !ui.wants_keyboard());
     let corner = ui.rect(time).unwrap().max;
     assert!(corner.x > 750.0 && corner.y > 550.0, "{corner}");

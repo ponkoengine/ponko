@@ -1,6 +1,7 @@
 //! Menus and HUDs from files (Rust's `Ui::open`, `Ui::open_hud`,
 //! `Ui::add_file`, `Ui::close`, `Ui::set` and `Ui::find_in`), theme files and
-//! named styles (`Ui::load_theme`, `Ui::set_style`).
+//! named styles (`Ui::load_theme`, `Ui::set_style`), and lists that the game
+//! fills (`Ui::fill`, `Ui::action_row`).
 
 use std::ffi::c_char;
 
@@ -353,6 +354,162 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_style(
             let node = existing(ui, node)?;
             ui.set_style(node, style);
             Ok(())
+        })
+    })
+}
+
+/// What a `PonkoUiCell` holds. Passed as a `uint32_t`: another value fails
+/// with `PONKO_INVALID_ARGUMENT`. More kinds may be added.
+/// ```
+/// assert_eq!(ponko_ffi::PonkoUiCellKind::PONKO_UI_CELL_TEXT as u32, 1);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(non_camel_case_types)]
+pub enum PonkoUiCellKind {
+    /// Nothing: the row doesn't say this value.
+    PONKO_UI_CELL_NONE,
+    /// `text`.
+    PONKO_UI_CELL_TEXT,
+    /// `whole`.
+    PONKO_UI_CELL_WHOLE,
+    /// `number`.
+    PONKO_UI_CELL_NUMBER,
+    /// Yes or no: `whole` is not 0.
+    PONKO_UI_CELL_FLAG,
+    /// `color`.
+    PONKO_UI_CELL_COLOR,
+    /// `texture`.
+    PONKO_UI_CELL_TEXTURE,
+}
+
+/// One value of one row of `ponko_ctx_ui_fill`: the field that `kind` says.
+/// ```
+/// assert_eq!(std::mem::offset_of!(ponko_ffi::PonkoUiCell, text), 8);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PonkoUiCell {
+    /// A `PonkoUiCellKind`.
+    pub kind: u32,
+    /// NUL-terminated; read during the call only.
+    pub text: *const c_char,
+    /// A whole number, or yes or no.
+    pub whole: i64,
+    /// A number.
+    pub number: f64,
+    /// A colour.
+    pub color: PonkoColor,
+    /// A picture.
+    pub texture: PonkoTexture,
+}
+
+/// Fills list `name` of a screen from a file, whose `row` names the file that
+/// draws one row. `columns` are the names of that file's values, and `cells`
+/// has one cell for each of them, row after row. `keys` may be null, or have
+/// one id for each row: the focus then stays on its item when the order
+/// changes. Call it when the items change; with the same ones nothing happens
+/// (Rust `Ui::fill`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_fill(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, c"goods".as_ptr(), std::ptr::null(), 0, std::ptr::null(), std::ptr::null(), 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `name` and every text NUL-terminated; `columns` has
+/// `column_count` names, `cells` `column_count * row_count` cells, and `keys`
+/// is null or has `row_count` ids.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn ponko_ctx_ui_fill(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    screen: u64,
+    name: *const c_char,
+    columns: *const *const c_char,
+    column_count: usize,
+    cells: *const PonkoUiCell,
+    keys: *const u64,
+    row_count: usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let name = text(name)?;
+        let count = column_count
+            .checked_mul(row_count)
+            .ok_or_else(|| invalid("too many cells"))?;
+        if (columns.is_null() && column_count > 0) || (cells.is_null() && count > 0) {
+            return Err(invalid("columns and cells must not be null"));
+        }
+        let mut names = Vec::with_capacity(column_count);
+        for i in 0..column_count {
+            names.push(text(*columns.add(i))?);
+        }
+        // Read first: a cell that is wrong changes nothing.
+        let mut values = Vec::with_capacity(count);
+        for i in 0..count {
+            values.push(cell(&*cells.add(i))?);
+        }
+        with_ui(ctx, target, |ui| {
+            let Ok(screen) = existing(ui, screen) else {
+                return Ok(());
+            };
+            ui.fill(screen, name, 0..row_count, |i, row| {
+                if !keys.is_null() {
+                    row.key(*keys.add(i));
+                }
+                for (name, value) in names.iter().zip(&values[i * column_count..]) {
+                    if let Some(value) = value {
+                        row.set(name, value.clone());
+                    }
+                }
+            });
+            Ok(())
+        })
+    })
+}
+
+/// The value of a cell; `None` for an empty one.
+///
+/// # Safety
+/// A text is NUL-terminated and outlives `'a`.
+unsafe fn cell<'a>(c: &PonkoUiCell) -> Result<Option<UiVar<'a>>, crate::Failure> {
+    use PonkoUiCellKind::*;
+    Ok(Some(match c.kind {
+        k if k == PONKO_UI_CELL_NONE as u32 => return Ok(None),
+        // SAFETY: forwarded caller contract.
+        k if k == PONKO_UI_CELL_TEXT as u32 => unsafe { text(c.text)? }.into(),
+        k if k == PONKO_UI_CELL_WHOLE as u32 => c.whole.into(),
+        k if k == PONKO_UI_CELL_NUMBER as u32 => c.number.into(),
+        k if k == PONKO_UI_CELL_FLAG as u32 => (c.whole != 0).into(),
+        k if k == PONKO_UI_CELL_COLOR as u32 => {
+            ponko::prelude::Color::rgba(c.color.r, c.color.g, c.color.b, c.color.a).into()
+        }
+        k if k == PONKO_UI_CELL_TEXTURE as u32 => texture_from_c(c.texture).into(),
+        _ => return Err(invalid("unknown PonkoUiCellKind")),
+    }))
+}
+
+/// In which row of a list the player used something with the action `name`,
+/// such as `goods/buy`, since this system last ran: writes its place to
+/// `out_row`, or -1 (Rust `Ui::action_row`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_action_row(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, c"goods/buy".as_ptr(), &mut 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `name` NUL-terminated; `out_row` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_action_row(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    screen: u64,
+    name: *const c_char,
+    out_row: *mut i64,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let name = text(name)?;
+        with_ui(ctx, target, |ui| {
+            let row = existing(ui, screen).ok().and_then(|screen| ui.action_row(screen, name));
+            out(out_row, row.map_or(-1, |row| row as i64))
         })
     })
 }
