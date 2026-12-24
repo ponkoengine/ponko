@@ -257,6 +257,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 - [Platformer](kit-platformer.md): One of the starter kits; "Starter kits" has their level.
 - [Top-down](kit-top-down.md): One of the starter kits; "Starter kits" has their level.
 - [Adventure](kit-adventure.md): One of the starter kits; "Starter kits" has their level.
+- [First person](kit-first-person.md): One of the starter kits; "Starter kits" has their level.
 - [A game of building](builder-games.md): It puts parts together that have pages of their own, each with its level.
 - [Cookbook: small recipes](cookbook/index.md): An index of recipes; each recipe page carries its level.
 - [Troubleshooting](troubleshooting.md): The first problems people hit and their fixes; the features involved carry their own levels.

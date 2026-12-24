@@ -1,0 +1,16 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "focus": "title",
+  "examples": { "gems": 6, "time": "4:07" },
+  "root": {
+    "kind": "panel",
+    "layout": { "width": 340 },
+    "children": [
+      { "kind": "title", "text": "Out, and nobody saw it!" },
+      { "kind": "label", "text": "Gems: {gems}" },
+      { "kind": "label", "text": "Time: {time}" },
+      { "kind": "button", "name": "title", "text": "Title screen", "action": "title", "style": "primary" }
+    ]
+  }
+}
