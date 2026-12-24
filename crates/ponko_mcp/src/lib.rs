@@ -686,6 +686,13 @@ fn tools() -> Vec<Tool> {
             required: &["on"],
         },
         Tool {
+            name: "why_not_visible",
+            description: "Why an entity of a running game isn't on the screen, 2D or 3D, in words, with what to do: every reason there is (hidden or disabled, itself or by a parent; nothing on it can be drawn; no transform or the wrong one; a scale of 0; see-through; no camera shows its layer; how far outside the view and to which side; smaller than a pixel). Start here when something was spawned and a screenshot doesn't show it. When it is on the screen, it says where.",
+            writes: false,
+            params: || json!({ "entity": { "type": "integer", "description": "Entity id from list_entities" } }),
+            required: &["entity"],
+        },
+        Tool {
             name: "why_no_contact",
             description: "Why two colliders of a running game don't touch, 2D or 3D, in words: one sentence for each thing that keeps them apart (collision layers that pass through each other, a layer name the game doesn't declare, two bodies that never move, a sensor, a missing component, how far apart their colliders are). Start here when a bullet flies through an enemy or a trigger doesn't fire. When they do touch, it says so.",
             writes: false,
@@ -1249,6 +1256,7 @@ fn tool_methods(name: &str) -> Option<&'static [&'static str]> {
         "record_trace" => &["perf.trace"],
         "slow_frames" => &["perf.slow_frames"],
         "perf_hud" => &["perf.hud"],
+        "why_not_visible" => &["entity.why_not_visible"],
         "why_no_contact" => &["physics.why_no_contact"],
         "debug_draw" => &["debug.draw"],
         "console_help" => &["debug.console.help"],
@@ -1545,6 +1553,7 @@ impl Server {
             "record_trace" => self.instance(args)?.call("perf.trace", pass(&["frames", "path"])),
             "slow_frames" => self.instance(args)?.call("perf.slow_frames", json!({})),
             "perf_hud" => self.instance(args)?.call("perf.hud", pass(&["on"])),
+            "why_not_visible" => self.instance(args)?.call("entity.why_not_visible", pass(&["entity"])),
             "why_no_contact" => self.instance(args)?.call("physics.why_no_contact", pass(&["a", "b"])),
             "debug_draw" => self
                 .instance(args)?

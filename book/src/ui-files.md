@@ -337,7 +337,7 @@ word or a name, the menu follows when the theme changes.
 | `border`, `border_width`, `radius` | Its edge, and how round its corners are: one number, or four clockwise from the top left. |
 | `accent` | What a slider, a bar or a toggle fills, and the ring of the focus. |
 | `texture`, `slice`, `tiled` | A picture as the background, how many pixels of its edge keep their size when it is stretched, and whether the rest repeats instead. |
-| `color`, `text_size`, `font`, `text_align`, `wrap`, `fit`, `italic`, `rich` | The text. `fit` makes one that is too long smaller, down to this size; `rich` reads [marks in it](ui.md#rich-text). |
+| `color`, `text_size`, `font`, `text_align`, `wrap`, `fit`, `italic`, `rich` | The text. `fit` makes one that is too long smaller, down to this size; `rich` reads [marks in it](ui.md#rich-text), `[action=jump]` too. A value in it is shown as it is; only a text that is nothing but a value, `"{hint}"`, has its marks read. |
 | `turn`, `clip`, `pointer_events` | Drawn turned, in degrees; what sticks out is cut off; `false` lets the pointer through. |
 | `sound`, `silent` | What is heard when it is used instead of [the sound of all](ui-themes.md#sounds), or `true` for none. |
 | `tooltip`, `accessible_name`, `accessible_description`, `live` | What is said about it, to everyone and to a screen reader. |
@@ -376,7 +376,7 @@ assert!(flaws.is_empty(), "{flaws:?}");
 
 What is meant to be so is said on the node, or on the box around it:
 `"fine": ["letters"]`. The words are `cut`, `outside`, `covered`, `letters`,
-`unreachable` and `target`. [The editor](new-editor.md#on-every-screen) shows
+`unreachable`, `target` and `action`. [The editor](new-editor.md#on-every-screen) shows
 the same while a menu is made.
 
 ## For tools

@@ -377,7 +377,6 @@ pub(crate) struct Interact {
     #[cfg(feature = "physics3d")]
     hits3d: Vec<crate::d3::Hit>,
     prompts: Vec<Prompt>,
-    glyphs: Option<crate::input::GlyphAtlas>,
 }
 
 /// How a user stands and looks.
@@ -637,7 +636,7 @@ struct Prompt {
     bar: UiId,
     /// What it shows, so nothing is done again while that stays.
     thing: Option<Entity>,
-    glyphs: String,
+    action: String,
     said: String,
     at: Vec2,
     held: f32,
@@ -688,8 +687,6 @@ fn show_prompt(ctx: &mut Ctx, state: &mut Interact, user: Entity) {
     };
     let Some(thing) = uses.target else { return };
     let (player, held) = (uses.player, uses.held);
-    let device = ctx.input.player_device(player).unwrap_or(ctx.input.last_device());
-    let glyphs = ctx.input.action_glyphs_for(&uses.action, device);
     let Some(usable) = ctx.world.get::<Usable>(thing) else {
         return;
     };
@@ -713,15 +710,12 @@ fn show_prompt(ctx: &mut Ctx, state: &mut Interact, user: Entity) {
         return;
     };
 
-    // The keys: pictures, made when first shown.
-    let atlas = state.glyphs.get_or_insert_with(|| crate::input::GlyphAtlas::new(48));
-    let mut keys = String::new();
-    for glyph in glyphs.iter() {
-        keys += &atlas.inline_image(&mut ctx.gfx, &mut ctx.ui, glyph);
-    }
-    if keys != prompt.glyphs {
-        ctx.ui.set_text(prompt.keys, &keys);
-        prompt.glyphs = keys;
+    let Some(uses) = ctx.world.get::<Uses>(user) else {
+        return;
+    };
+    if uses.action != prompt.action {
+        ctx.ui.set_text(prompt.keys, format!("[action=\"{}\"]", uses.action));
+        prompt.action.clone_from(&uses.action);
     }
     let Some(usable) = ctx.world.get::<Usable>(thing) else {
         return;
@@ -815,6 +809,7 @@ fn new_prompt(ui: &mut crate::ui::Ui, user: Entity, player: usize) -> Prompt {
         .live_region(UiLive::Polite)
         .id();
     let bar = ui.progress_bar(card).layout(UiLayout::row(4.0).hidden()).id();
+    ui.set_screen_player(root, player);
     Prompt {
         user,
         root,
@@ -823,7 +818,7 @@ fn new_prompt(ui: &mut crate::ui::Ui, user: Entity, player: usize) -> Prompt {
         text,
         bar,
         thing: None,
-        glyphs: String::new(),
+        action: String::new(),
         said: String::new(),
         at: Vec2::ZERO,
         held: 0.0,

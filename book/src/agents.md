@@ -75,6 +75,7 @@ struct Health(f32);
 | `record_trace` | | the next N frames as a Perfetto trace, to find hitches |
 | `slow_frames` | | why the game hung for a moment: the last [slow frames](profiling.md#when-the-game-hangs-for-a-moment), each with its cause |
 | `perf_hud` | | show the performance overlay, e.g. before a screenshot |
+| `why_not_visible` | | why an entity isn't on the screen, in words: [every reason](troubleshooting.md#i-spawned-it-and-i-cant-see-it), or where it is |
 | `why_no_contact` | | why two colliders don't touch, in words: their [layers](physics.md#collision-layers) pass through each other, neither can move, one is a sensor, how far apart they are |
 | `debug_draw` | | turn [debug drawing](debug-draw.md), the engine's debug views (colliders, navmesh, bounds, lights, hierarchy) and the game's own toggles on or off, e.g. before a screenshot |
 | `call_game_method` | ✓ | call a method the game or a plugin added to its control endpoint ([plugins](plugins.md#control-methods)); `instance_capabilities` lists them, marked `added` |

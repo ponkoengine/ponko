@@ -3,7 +3,7 @@
   "version": 1,
   "examples": {
     "heart0": "art/heart.png", "heart1": "art/heart.png", "heart2": "art/heart.png", "heart3": "art/heart_empty.png",
-    "coins": 7, "has_hint": true, "hint": "Space to jump", "boss": true, "boss_health": 0.6
+    "coins": 7, "has_hint": true, "hint": "[action=jump] to jump", "boss": true, "boss_health": 0.6
   },
   "root": {
     "kind": "column",
@@ -33,7 +33,7 @@
         "children": [
           {
             "kind": "panel", "style": "hint", "shown": "{has_hint}",
-            "children": [{ "kind": "label", "text": "{hint}", "live": "polite" }]
+            "children": [{ "kind": "label", "text": "{hint}", "rich": true, "live": "polite" }]
           },
           { "kind": "progress", "value": "{boss_health}", "accent": "danger", "shown": "{boss}", "layout": { "width": 420, "height": 18 } }
         ]
