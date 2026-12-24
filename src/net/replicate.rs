@@ -40,6 +40,7 @@
 
 use std::any::TypeId;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::Vec3;
 use ponko_ecs::{Component, Entity, World};
@@ -144,12 +145,31 @@ pub struct Replicated {
     /// Whom it was made for: it goes when they do, and comes back to them
     /// from whoever it was handed to.
     made_for: Option<PeerId>,
+    made: Made,
     priority: f32,
     global: bool,
     stays: bool,
     id: Option<u32>,
     /// The declared prefab it is, from 1 on; 0: none.
     prefab: u16,
+}
+
+/// Which of a player's things was made first. It makes no difference
+/// between two marks.
+#[derive(Clone, Copy, Debug)]
+struct Made(u64);
+
+impl PartialEq for Made {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Made {
+    fn now() -> Self {
+        static COUNT: AtomicU64 = AtomicU64::new(1);
+        Self(COUNT.fetch_add(1, Ordering::Relaxed))
+    }
 }
 
 impl Default for Replicated {
@@ -165,6 +185,7 @@ impl Replicated {
         Self {
             owner: None,
             made_for: None,
+            made: Made(0),
             priority: 1.0,
             global: false,
             stays: false,
@@ -180,10 +201,11 @@ impl Replicated {
     /// When the player leaves it goes too, unless it [`stays`](Self::stays).
     /// What they were only handed ([`set_owner`](Self::set_owner)) doesn't.
     #[must_use]
-    pub const fn owned_by(peer: PeerId) -> Self {
+    pub fn owned_by(peer: PeerId) -> Self {
         Self {
             owner: Some(peer),
             made_for: Some(peer),
+            made: Made::now(),
             ..Self::new()
         }
     }
@@ -206,7 +228,11 @@ impl Replicated {
     }
 
     /// Keeps the entity when the player who owns it leaves (a house, a car
-    /// left running). It is theirs again when they come back.
+    /// left running). It is theirs again when they come back, also after a
+    /// crash or a restart of their game. Their character waits like that too:
+    /// it is the first thing made for them ([`owned_by`](Self::owned_by)) after
+    /// [`SpawnPlayer`](crate::net::SpawnPlayer), or after the one before it
+    /// was despawned. No new `SpawnPlayer` comes while it is there.
     #[must_use]
     pub const fn stays(mut self) -> Self {
         self.stays = true;
@@ -946,7 +972,6 @@ impl Inner {
                 .map(|(&p, _)| p)
                 .collect();
             for &peer in &gone {
-                self.returning.left(peer);
                 self.server.remove_client(peer);
                 if let Some(i) = &mut self.inputs {
                     i.forget(peer);
@@ -1085,6 +1110,7 @@ impl Inner {
         }
         self.let_go(world);
         self.server.refresh(world, &mut self.looks.arrived);
+        self.returning.follow(self.server.found(), world);
         if let Some(inputs) = &mut self.inputs {
             inputs.server_tick(world, self.server.owned(), self.time, self.hz.max(1.0));
         }

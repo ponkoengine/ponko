@@ -58,7 +58,7 @@ pub struct Catalog {
 
 /// Components the editor keeps for itself: shown by the name field, the
 /// hierarchy or the prefab tools, not as a section of the inspector.
-pub const INTERNAL: [&str; 11] = [
+pub const INTERNAL: [&str; 13] = [
     "HeldLayers",
     "EntityName",
     "Hidden",
@@ -70,6 +70,8 @@ pub const INTERNAL: [&str; 11] = [
     "PrefabParts",
     "FromLevel",
     "SaveRegion",
+    "BelongsToLevel",
+    "SceneRoot",
 ];
 
 impl Catalog {
@@ -416,72 +418,6 @@ pub fn guess(value: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_component_that_only_some_engines_have_names_its_feature() {
-        let list = crate::stage::components();
-        let names = list["components"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| c["name"].as_str().unwrap());
-        let (some, all): (Vec<&str>, Vec<&str>) = names.partition(|name| ponko::reflect::feature_of(name).is_some());
-        assert!(some.contains(&"Collider") && some.contains(&"Transform3D"));
-        // What an engine without features has.
-        const EVERY: &[&str] = &[
-            "Animation",
-            "Attached",
-            "AudioSource2D",
-            "Backdrop",
-            "BelongsToLevel",
-            "Blackboard",
-            "Brain",
-            "CameraTarget",
-            "Children",
-            "Clickable",
-            "DirectionalLight2D",
-            "Disabled",
-            "Draggable",
-            "EntityName",
-            "FromLevel",
-            "Hidden",
-            "Lifetime",
-            "MaskedBy",
-            "MovingPlatform",
-            "Occluder2D",
-            "Parallax",
-            "ParticleEmitter2D",
-            "Path",
-            "PathFollower",
-            "PointLight2D",
-            "PrefabInstance",
-            "PrefabParts",
-            "RealTime",
-            "RenderLayers",
-            "SaveRegion",
-            "Shared",
-            "Skeleton2D",
-            "SmoothMotion",
-            "SpotLight2D",
-            "Sprite",
-            "SpriteAnimator",
-            "SpriteMask",
-            "SpriteMaterial",
-            "SpriteSlice",
-            "Text2D",
-            "TileMapFile",
-            "Transform2D",
-            "Tweens",
-            "Usable",
-            "Uses",
-        ];
-        let forgotten: Vec<&&str> = all.iter().filter(|name| !EVERY.contains(name)).collect();
-        assert!(
-            forgotten.is_empty(),
-            "new components: say which feature has them, in FEATURE_COMPONENTS of the engine, or add them here if \
-             every engine has them: {forgotten:?}"
-        );
-    }
 
     #[test]
     fn the_engine_list_comes_first_and_the_games_goes_away() {

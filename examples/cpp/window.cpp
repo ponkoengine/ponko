@@ -50,7 +50,7 @@ void wrapper_calls(ponko::ctx& ctx) {
     assert(!ctx.clipboard_read());
     ctx.window_set_mode(ponko::window_mode::windowed());
     ctx.window_set_cursor_visible(false);
-    ctx.window_set_cursor_grab(ponko::cursor_grab::locked);
+    ctx.window_set_cursor_grab(ponko::cursor_grab::confined);
     ctx.window_set_cursor(ponko::cursor_icon::default_);
     ctx.window_set_physical_position(-100, 20);
     ctx.window_set_resize_limits(ponko::vec2{320, 200}, ponko::vec2{1920, 1080});

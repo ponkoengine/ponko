@@ -159,6 +159,7 @@ impl Video {
     /// [`ErrorKind::NotFound`] or [`Io`](ErrorKind::Io) if it can't be
     /// read, and the errors of [`from_bytes`](Self::from_bytes).
     pub fn load(ctx: &mut Ctx, path: &str) -> Result<Self, Error> {
+        let _loading = crate::slow_frames::loading("Video::load", path);
         let bytes = ctx.assets.load_with(path, |bytes| Ok(bytes.to_vec()))?;
         Self::from_bytes(ctx, bytes).map_err(|e| e.with_path(path))
     }

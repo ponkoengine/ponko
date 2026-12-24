@@ -382,6 +382,7 @@ pub mod shown;
 #[cfg(all(feature = "window", not(feature = "embed"), not(target_arch = "wasm32")))]
 mod shown;
 pub mod skeleton2d;
+mod slow_frames;
 pub mod spatial;
 mod sprite_mask;
 mod sprite_material;

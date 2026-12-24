@@ -299,7 +299,7 @@ fn set_of<'a>(ctx: &Ctx, all: &'a mut BlockMaps, file: &str, size: Vec3) -> &'a 
     all.sets.entry(which).or_insert_with(|| {
         let (set, error) = Set::new(ctx, file, size);
         if let Some(e) = error {
-            eprintln!("ponko: error: {e}");
+            ponko_base::say!(Error, "error: {e}");
         }
         set
     })

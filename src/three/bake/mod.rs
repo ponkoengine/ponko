@@ -1292,6 +1292,7 @@ impl crate::gfx::Graphics {
     /// be read, [`Decode`](ErrorKind::Decode) when it isn't baked lighting,
     /// each with the path.
     pub fn try_load_baked_lighting(&self, path: &str) -> Result<BakedLighting, Error> {
+        let _loading = crate::slow_frames::loading("load_baked_lighting", path);
         let bytes = self
             .asset_sources
             .find(path)?

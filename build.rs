@@ -12,6 +12,9 @@ fn main() {
     if std::env::var_os("CARGO_FEATURE_DLSS").is_some() {
         dlss::generate();
     }
+    // How well this build is optimized, for what a slow game says.
+    let optimized = std::env::var("OPT_LEVEL").unwrap_or_default();
+    println!("cargo:rustc-env=PONKO_OPT_LEVEL={optimized}");
     // `cargo fuzz` builds with `--cfg fuzzing` (the `fuzz/` targets).
     println!("cargo::rustc-check-cfg=cfg(fuzzing)");
 }

@@ -328,13 +328,14 @@ fn reflected_resources_are_read_and_written_over_tcp() {
         serde_json::from_str(&std::fs::read_to_string(registry_file(addr)).unwrap()).unwrap();
     let mut c = Client::connect(addr, info["token"].as_str().unwrap().to_string());
 
-    assert_eq!(
-        c.call("resources.list", json!({})).unwrap(),
-        json!({ "LevelLook": null, "Score": { "red": 0, "blue": 0 }, "Weather": null }),
-        "missing resources are listed as null"
-    );
+    // The engine has some of its own, more with each feature.
+    let listed = c.call("resources.list", json!({})).unwrap();
+    assert_eq!(listed["Score"], json!({ "red": 0, "blue": 0 }));
+    assert_eq!(listed.get("Weather"), Some(&json!(null)), "a missing one is null");
     let summary = c.call("world.summary", json!({})).unwrap();
-    assert_eq!(summary["reflected_resources"], json!(["LevelLook", "Score", "Weather"]));
+    let names = summary["reflected_resources"].as_array().unwrap();
+    assert_eq!(names.len(), listed.as_object().unwrap().len());
+    assert!(names.contains(&json!("Score")) && names.contains(&json!("Weather")));
 
     // Partial objects merge; the game sees the change on its next tick.
     let score = c
@@ -574,9 +575,18 @@ fn output_printed_right_before_exit_still_reaches_the_terminal() {
 
 #[test]
 fn a_tool_sees_what_the_game_gave_its_menus() {
+    let size = TempAsset::with_contents(
+        "values-size.json",
+        r#"{ "format": "ponko-ui", "version": 1, "root": { "kind": "label", "text": "{size}" } }"#,
+    );
     let row = TempAsset::with_contents(
         "values-row.json",
-        r#"{ "format": "ponko-ui", "version": 1, "root": { "kind": "label", "text": "{title}" } }"#,
+        &format!(
+            r#"{{ "format": "ponko-ui", "version": 1, "root": {{ "kind": "column", "children": [
+                {{ "kind": "label", "text": "{{title}}" }},
+                {{ "kind": "list", "name": "sizes", "row": "{}" }} ] }} }}"#,
+            size.name()
+        ),
     );
     let menu = TempAsset::with_contents(
         "values.json",
@@ -599,6 +609,9 @@ fn a_tool_sees_what_the_game_gave_its_menus() {
                 ctx.ui.set(hud, "name", "Sandy");
                 ctx.ui.fill(hud, "goods", ["Rope", "Lamp"], |title, row| {
                     row.set("title", title);
+                    row.fill("sizes", 0..usize::from(title == "Rope"), |size, row| {
+                        row.set("size", size as i64);
+                    });
                 });
                 addr_tx.send(ctx.control_addr().unwrap()).unwrap();
             })
@@ -606,7 +619,7 @@ fn a_tool_sees_what_the_game_gave_its_menus() {
     let mut c = connect(addr_rx.recv_timeout(Duration::from_secs(10)).unwrap());
     let shown = c.call("ui.values", json!({})).unwrap();
     assert_eq!(shown[0]["file"], menu.name());
-    let goods = json!([{ "title": "Rope" }, { "title": "Lamp" }]);
+    let goods = json!([{ "title": "Rope", "sizes": [{ "size": 0 }] }, { "title": "Lamp", "sizes": [] }]);
     assert_eq!(
         shown[0]["values"],
         json!({ "coins": 12, "name": "Sandy", "goods": goods })

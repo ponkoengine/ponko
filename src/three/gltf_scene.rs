@@ -904,6 +904,7 @@ impl GltfScene {
     /// As [`GltfRoot::spawn`], except for component
     /// values and prefabs, which are only checked when spawned.
     pub fn load(ctx: &Ctx, path: &str) -> Result<GltfScene, Error> {
+        let _loading = crate::slow_frames::loading("GltfScene::load", path);
         let found = ctx.assets.asset_sources.find(path)?;
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
         let sources = &ctx.assets.asset_sources;

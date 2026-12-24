@@ -73,7 +73,6 @@ pub const ALL: &[About] = &[
     about("MaskedBy", "Look", Flat, "Only seen inside of a mask, or outside of it", &["Sprite"]),
     about("Backdrop", "Look", Flat, "Scrolls slower than the camera and fills the view: a sky, hills", &["Sprite"]),
     about("Parallax", "Look", Flat, "Moves slower or faster than the camera, as if far away or near", &[]),
-    about("TileMapFile", "Look", Flat, "Shows a map made with Tiled or LDtk", &[]),
     about("SpriteAnimator", "Look", Flat, "Plays the clips of a sprite by name: idle, run, jump", &[]),
     about("SpriteMaterial", "Look", Flat, "Draws the picture with a shader: glowing, dissolving", &["Sprite"]),
     about("Skeleton2D", "Look", Flat, "Moves pictures with bones", &[]),
@@ -227,7 +226,11 @@ mod tests {
         let names: Vec<&str> = names.map(|c| c["name"].as_str().unwrap()).collect();
         let internal = |name: &str| crate::schema::INTERNAL.contains(&name);
         let lost: Vec<_> = names.iter().filter(|n| !internal(n) && of(n).is_none()).collect();
-        assert!(lost.is_empty(), "say what these are for: {lost:?}");
+        assert!(
+            lost.is_empty(),
+            "new engine components {lost:?}: add a line for each to ALL in about.rs, or its name to INTERNAL in \
+             schema.rs if the inspector shouldn't show it"
+        );
         for about in ALL {
             assert!(names.contains(&about.name), "{} is gone", about.name);
             assert!(GROUPS.contains(&about.group), "{} has no group", about.name);

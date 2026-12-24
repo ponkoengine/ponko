@@ -161,6 +161,7 @@ impl Ctx {
     ///
     /// Those of [`load_scene`](Self::load_scene).
     pub fn load_scene_with(&mut self, path: &str, look: LookChange) -> Result<(), crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_scene", path);
         let starting = self.scene_file.is_none() || self.time.sim_tick() == 0;
         let path = &*crate::played::level(starting, path);
         self.check_session_load().map_err(|e| {
@@ -464,6 +465,7 @@ impl Ctx {
     /// or without the `3d` feature. The error's path is `path`; nothing is
     /// spawned then.
     pub fn spawn_prefab(&mut self, path: &str, at: impl Into<Placement>) -> Result<Entity, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("spawn_prefab", path);
         if is_gltf(path) {
             return self.spawn_gltf_prefab(path, at.into());
         }

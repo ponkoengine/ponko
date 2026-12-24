@@ -73,6 +73,7 @@ struct Health(f32);
 | `set_graphics_quality` | ✓ | switch a 3D game's quality preset (`low` ... `ultra`, `recommended`) to measure what it costs between two `perf_report` calls ([example](performance.md#measuring-what-a-quality-level-costs)); changes only the picture (and pins render scale and shadow resolution against automatic tuning until the game restarts), but a read-only server doesn't offer it |
 | `shader_status` | | did a shader edit take effect? Each custom shader's last compile or hot reload result, and its errors with line and column in your `.wgsl` file ([details](3d.md)) |
 | `record_trace` | | the next N frames as a Perfetto trace, to find hitches |
+| `slow_frames` | | why the game hung for a moment: the last [slow frames](profiling.md#when-the-game-hangs-for-a-moment), each with its cause |
 | `perf_hud` | | show the performance overlay, e.g. before a screenshot |
 | `why_not_visible` | | why an entity isn't on the screen, in words: [every reason](troubleshooting.md#i-spawned-it-and-i-cant-see-it), or where it is |
 | `why_no_contact` | | why two colliders don't touch, in words: their [layers](physics.md#collision-layers) pass through each other, neither can move, one is a sensor, how far apart they are |
