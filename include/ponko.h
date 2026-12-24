@@ -396,7 +396,7 @@
 
 #define PONKO_TOUCH_CONTROLS_DESC_VERSION 1
 
-#define PONKO_WATER_DESC_VERSION 3
+#define PONKO_WATER_DESC_VERSION 4
 
 #define PONKO_WATER_MAX_WAVES 8
 
@@ -5279,6 +5279,7 @@ typedef struct PonkoWaterDesc {
   struct PonkoWaveSpectrum spectrum;
   float glint;
   float glint_sharpness;
+  float wind_ripple_strength;
 } PonkoWaterDesc;
 
 typedef struct PonkoWaterSample {

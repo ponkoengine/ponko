@@ -512,6 +512,7 @@ to it. The full rule is in
 | `PonkoCrowdDesc`, `PonkoNavCrowdStats` | `ponko_ctx_create_crowd_ex`, `ponko_ctx_navmesh_crowd_stats` | new in this release: a crowd with [crossfading levels](crowds.md#c-and-c), the [navmesh crowd's counts](navigation3d.md#counting-the-crowds-work) |
 | `PonkoWaterDesc` version 2 | `ponko_ctx_spawn_water` | `has_spectrum` and `spectrum`: a [sea from a wave spectrum](water.md#from-c-and-c) |
 | `PonkoWaterDesc` version 3 | `ponko_ctx_spawn_water` | (not in 0.2.0: on `main`, for 0.3.0) `glint` and `glint_sharpness`: the [sun's glint](water.md#the-suns-glint) of the surface |
+| `PonkoWaterDesc` version 4 | `ponko_ctx_spawn_water` | (not in 0.2.0: on `main`, for 0.3.0) `wind_ripple_strength`: how strong the [fine wind ripples](water.md#from-c-and-c) are |
 | `PonkoLoopbackLink` | `ponko_loopback_link_defaults`, `ponko_net_messages_loopback_link` | new in this release: an in-memory link that [loses and delays datagrams](replication.md#test-it), for native tests |
 | `PonkoBuoyancyDesc` | `ponko_buoyancy_desc_box`, `_sphere`, `_points`, `ponko_ctx_set_buoyancy`, `ponko_ctx_buoyancy` | new in this release: a [floating body's](water.md#from-c-and-c) sample points, the water's density, drag and the ripple switch |
 | `PonkoSweepOptions` | `ponko_mesh_sweep_defaults`, `ponko_mesh_data_sweep` | (not in 0.2.0: on `main`, for 0.3.0) the [mesh sweep's](3d.md#sweep-a-road-over-terrain) options (C++: `sweep_options`, which sets its own header) |

@@ -14723,7 +14723,7 @@ struct wave_spectrum : PonkoWaveSpectrum {
 
 /// Everything about one body of water (Rust water::WaterDesc): start from lake, river or sea,
 /// change any field (from version 3, glint and glint_sharpness: the sun's glint's strength, 1 by default, and
-/// its exponent, 600 by default; Rust WaterGlint), then ctx::spawn_water.
+/// its exponent, 600 by default; Rust WaterGlint; from version 4, wind_ripple_strength: 1 by default, 0 none), then ctx::spawn_water.
 struct water_desc : PonkoWaterDesc {
     /// A still lake over `size` metres around `center` (x, z) at height `level`.
     static water_desc lake(vec2 center, vec2 size, float level) {
