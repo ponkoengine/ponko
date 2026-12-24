@@ -88,6 +88,10 @@ without Steam. `steam.sync_cloud(&mut ctx.storage, &["saves/", "settings.json"])
 keeps Steam Cloud in step with it for the files named (a name ending in `/`
 covers a folder):
 
+[Player settings](player-settings.md#the-files) are in two files for this: give
+it `settings.json`, and leave `device.json`, the window and the graphics of one
+computer, out.
+
 - A file on one side only is copied to the other.
 - A file that differs is copied from the side written last, so the newest
   copy wins: a save made on another computer comes down, and one made while
