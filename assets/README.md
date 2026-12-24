@@ -26,6 +26,7 @@ crate; `branding/` does not.
 | `levels/beach.json`, `prefabs/*.json` | A scene and prefabs for the scenes chapter | Written for the engine (#50) |
 | `levels/meadow.tmx`, `levels/meadow.tsx`, `levels/meadow.png` | A Tiled map, its tileset and the tileset's image, for the `level` example and the tilemaps chapter | Written for the engine (#381); the image drawn by a script |
 | `tutorial_2d/cove.tmx`, `tutorial_2d/cove.tsx`, `tutorial_2d/tiles.png`, `tutorial_2d/crab.png` | The level, tileset and crab of the 2D tutorial (`tutorial_2d` example) | Made for the engine (#372); the images drawn and the level laid out by a script |
+| `rooms/hall.tmx`, `rooms/crypt.tmx` | Two rooms with a door between them, for the cookbook; they use the 2D tutorial's tileset | Laid out by a script for the engine (#1502) |
 | `tutorial_2d/coin.wav`, `tutorial_2d/flag.wav` | The 2D tutorial's two sound effects | Made for the engine (#372): square and sine tones synthesized by a script |
 | `levels/courtyard.gltf` | A small glTF scene for the "From Blender to the game" chapter: one cube mesh placed as ground, a crate, a pillar and a door that slides open (clip `open`), a spawn point and a lantern, with the engine's custom properties in the nodes' extras | Written by hand for the engine (#41); the cube's buffer is embedded as base64 |
 | `tutorial_3d/yard.glb` | The glTF scene of the 3D tutorial (`tutorial_3d` example): ground, walls, a platform with a ramp, stairs and a pillar | Made for the engine (#372): boxes and a wedge written by a script |

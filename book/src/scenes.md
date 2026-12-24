@@ -48,7 +48,7 @@ agents and your own code write them like any other file.
   frame.
 - Entities with `NotSaved` (`ponko::reflect::NotSaved`) are left out of
   scenes and saves: what the game rebuilds from its own files, such as a
-  [level's tiles and colliders](tiles.md#levels-and-saves).
+  [level's tiles and colliders](tiles.md#saves-of-a-level-that-doesnt-remember).
   With 3D on, `d3::Transform` (saved as `"Transform3D"`) and `Model` are reflected too: a model names
   its mesh's glTF file (`"mesh": "tree.glb"`), loaded the same way. Scenes
   can also come from Unity ([Importing from Unity](unity.md)).
@@ -245,6 +245,10 @@ Both are JSON of a world, for different things:
 
 A save is a full snapshot on purpose: a player's half-broken cart must
 come back half-broken, whatever the next update does to `cart.json`.
+
+Rooms the player goes back to, from Tiled, LDtk or glTF files, are easiest
+with `enter_level`: each [remembers what happened in it](tiles.md#levels-that-remember),
+also in saves.
 
 ## What a load replaces and what it keeps
 

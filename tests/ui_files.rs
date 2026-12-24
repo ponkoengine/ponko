@@ -568,3 +568,108 @@ fn a_change_leaves_the_rest_of_the_text_alone() {
         "{text}"
     );
 }
+
+/// What a check of a screen finds, by the names of the nodes.
+fn found(ui: &mut Ui, menu: UiId, limits: &ponko::ui::UiLimits) -> Vec<(String, &'static str)> {
+    let flaws = ui.check(menu, limits).into_iter();
+    flaws
+        .map(|f| (ui.name(f.id).unwrap_or_default().to_string(), f.kind.word()))
+        .collect()
+}
+
+#[test]
+fn a_check_finds_what_a_player_would_stumble_over() {
+    use ponko::ui::UiLimits;
+    let folder = Folder::new("check");
+    let path = folder.write(
+        "menu.json",
+        r#"{ "kind": "column", "layout": { "width": 500, "height": 400 }, "children": [
+          { "kind": "button", "name": "fits", "text": "Play" },
+          { "kind": "button", "name": "long", "text": "Alles auf einmal verkaufen", "layout": { "width": 80, "align_self": "start" } },
+          { "kind": "label", "name": "small", "text": "Tiny", "text_size": 8 },
+          { "kind": "label", "name": "meant", "text": "Tiny too", "text_size": 8, "fine": ["letters"] },
+          { "kind": "row", "layout": { "width": 90, "align_self": "start" }, "children": [
+            { "kind": "label", "name": "out", "text": "Much too long for a row" } ] },
+          { "kind": "label", "name": "wraps", "wrap": true, "text": "Two lines have room here",
+            "layout": { "width": 120, "align_self": "start" } },
+          { "kind": "label", "name": "flat", "wrap": true, "text": "Two lines have no room here",
+            "layout": { "width": 120, "height": 20, "align_self": "start" } } ] }"#,
+    );
+    let mut ui = Ui::default();
+    let menu = ui.open(&path, ScreenMode::Modal);
+    still(&mut ui);
+    let all = found(&mut ui, menu, &UiLimits::default());
+    let all: Vec<_> = all.iter().map(|(name, word)| (name.as_str(), *word)).collect();
+    assert_eq!(
+        all,
+        [
+            ("long", "cut"),
+            ("small", "letters"),
+            ("out", "outside"),
+            ("flat", "cut")
+        ]
+    );
+    // A finger wants more than a mouse.
+    let touch = found(&mut ui, menu, &UiLimits::touch());
+    assert!(touch.contains(&("fits".into(), "target")), "{touch:?}");
+
+    // Under the camera of a phone.
+    let path = folder.write(
+        "hud.json",
+        r#"{ "kind": "panel", "layout": { "width": "fill", "height": "fill" }, "children": [
+          { "kind": "label", "name": "coins", "text": "60", "layout": { "pin": "top" } } ] }"#,
+    );
+    let hud = ui.open_hud(&path);
+    ui.set_safe_area(Some(Rect {
+        min: vec2(0.0, 47.0),
+        max: VIEW,
+    }));
+    still(&mut ui);
+    assert_eq!(
+        found(&mut ui, hud, &UiLimits::default()),
+        [("coins".to_string(), "covered")]
+    );
+}
+
+#[test]
+fn the_focus_goes_the_ways_that_the_file_names() {
+    use ponko::ui::{UiDirection, UiLimits};
+    let folder = Folder::new("ways");
+    let menu = |ways: &str| {
+        format!(
+            r#"{{ "kind": "column", "layout": {{ "width": 400 }}, "children": [
+              {{ "kind": "button", "name": "a", "text": "A"{ways} }},
+              {{ "kind": "button", "name": "b", "text": "B" }},
+              {{ "kind": "button", "name": "c", "text": "C" }} ] }}"#
+        )
+    };
+    let path = folder.write("menu.json", &menu(r#", "neighbors": { "up": "c", "down": "c" }"#));
+    let mut ui = Ui::default();
+    let screen = ui.open(&path, ScreenMode::Modal);
+    still(&mut ui);
+    let [a, b, c] = ["a", "b", "c"].map(|name| ui.find_in(screen, name).unwrap());
+    assert_eq!(ui.focus_after(a, UiDirection::Up), Some(c));
+    assert_eq!(ui.focus_after(a, UiDirection::Down), Some(c));
+    assert_eq!(ui.focus_after(b, UiDirection::Up), Some(a));
+    assert_eq!(ui.focus_after(c, UiDirection::Down), None);
+    assert!(ui.check(screen, &UiLimits::default()).is_empty());
+    // Only up leads out of C, and always past B.
+    let only = menu(r#", "neighbors": { "down": "c" }"#).replace(r#""C""#, r#""C", "neighbors": { "up": "a" }"#);
+    folder.write("menu.json", &only);
+    ui.read_file_again(&path).unwrap();
+    still(&mut ui);
+    assert_eq!(
+        found(&mut ui, screen, &UiLimits::default()),
+        [("b".to_string(), "unreachable")]
+    );
+    // Back to where they lie.
+    folder.write("menu.json", &menu(""));
+    ui.read_file_again(&path).unwrap();
+    still(&mut ui);
+    assert_eq!(ui.focus_after(a, UiDirection::Up), None);
+    assert_eq!(ui.focus_after(a, UiDirection::Down), Some(b));
+    folder.write("menu.json", &menu(r#", "neighbors": { "down": "d" }"#));
+    ui.read_file_again(&path).unwrap();
+    let problems = ui.file_problems(&path).join("\n");
+    assert!(problems.contains("no node is named \"d\""), "{problems}");
+}
