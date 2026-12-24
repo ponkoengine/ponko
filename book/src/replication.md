@@ -358,7 +358,7 @@ fn menu(ctx: &mut Ctx) {
 |---|---|
 | `ctx.net.host(options)` | This machine is the server, and its player plays too. A game played alone until then goes on, open to others |
 | `ctx.net.join(to, name)` | Enters the game at an address, a `ws://` URL or a room's code |
-| `ctx.net.leave()` | Back to the menu. The others hear of it at once and everything replicated goes. When the host leaves, the game ends for everyone |
+| `ctx.net.leave()` | Back to the menu. The others hear of it at once and everything replicated goes. When the host leaves, the game ends for everyone, unless [another player hosts then](#when-the-host-leaves) |
 | `ctx.net.play_offline()` | After a `leave`: play alone |
 | `ctx.net.is_server()` | Whether this machine decides what happens: true for the host and for a game played alone |
 
@@ -506,6 +506,77 @@ let game = Game::new("Reef", 800, 600)
     .sim_system(put_down);
 # let _ = game;
 ```
+
+### When the host leaves
+
+The player who hosts goes to bed, or their battery is empty. Unless told
+otherwise the game is over then. One line lets another player's machine be the
+server from there on:
+
+```rust
+use ponko::net::{HostLeft, Replication};
+
+let replication = Replication::new()
+    // your components, prefabs and inputs
+    .when_the_host_leaves(HostLeft::NextPlayerHosts);
+# let _ = replication;
+```
+
+The others are in the same level, each with the character they had, and nobody
+gets a `SpawnPlayer`. What the leaving host's player had is treated as when any
+[player leaves](#when-a-player-leaves).
+
+| | |
+|---|---|
+| **Kept** | everything replicated: components, whose each thing is, the level, shared resources and states. With a code, also the code: a friend can still join, and so can the last host |
+| **As in its file again** | what isn't replicated, on every machine: the level is loaded once more and the replicated things are put back into it. A crab from a prefab has its body and its brain (`server_only`) as in the file |
+| **Gone** | what only the server knew in code: timers, a wave that was coming, `with_priority`. With [interest](#interest-and-the-budget) also what was too far from the new host to be sent to it |
+
+**The gap.** A host who leaves hands over at once, and it takes about as long as
+loading the level. A host whose machine is lost is missed after ten seconds. In
+between all stays on the screen as it was, `ctx.net.status()` is `Connecting`,
+and no rules run. A player who doesn't find the new host in twenty seconds has
+left.
+
+**What the new host has to do** is up to your game. Every machine gets the event
+`HostChanged`, and on the new host `ctx.net.is_server()` is true from then on:
+
+```rust
+use ponko::net::HostChanged;
+use std::collections::HashMap;
+# use ponko::net::PeerId;
+# struct Coins(HashMap<PeerId, u32>);
+# struct NextWave(f32);
+
+fn new_host(ctx: &mut Ctx) {
+    for changed in ctx.events.read::<HostChanged>().to_vec() {
+        println!("{} hosts now", changed.name);
+        // The host's id is always the same, so two players changed places.
+        let coins = ctx.world.resource_mut::<Coins>();
+        coins.0 = coins.0.drain().map(|(id, n)| (changed.id_now(id), n)).collect();
+        if ctx.net.is_server() {
+            // Only the last host knew when the next one was due.
+            ctx.world.insert_resource(NextWave(20.0));
+        }
+    }
+}
+# let _ = Game::new("t", 1, 1).sim_system(new_host);
+```
+
+What the next host must know, such as those coins, has to be replicated or kept
+on every machine; a component on the player's character does it.
+
+**Who can go on.** With a [code](#a-code-instead-of-an-address) everybody can:
+the lobby server says who hosts next, and nobody learns anybody's address. By
+address it works for players on one local network (or one computer). The host
+tells them each other's addresses there, which are of no use anywhere else.
+For somebody who came by address over the internet the game is over when the
+host leaves: the engine doesn't hand their address to other players. Use a code
+for those games.
+
+A player whose own connection breaks can't tell that from a host who is gone:
+on a local network they may find themselves hosting a game alone. They join the
+others again as usual.
 
 ### An endpoint of your own
 

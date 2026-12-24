@@ -206,6 +206,7 @@ impl Ctx {
     /// Client: loads the level the server announced. Called at the start of
     /// a frame, so a frame that says "loading" was shown before.
     pub(crate) fn enter_shared_level(&mut self) {
+        self.follow_host();
         let Some(inner) = &mut self.net.replication.inner else {
             return;
         };
@@ -265,7 +266,7 @@ impl Ctx {
 
 impl Inner {
     /// Server: the world is the level `path` now, with `things` shared.
-    fn begin_level(&mut self, path: &str, hash: u64, things: &[Entity], world: &mut World) {
+    pub(super) fn begin_level(&mut self, path: &str, hash: u64, things: &[Entity], world: &mut World) {
         self.new_level(path, hash);
         for (id, &e) in things.iter().enumerate() {
             let mark = Replicated {
@@ -401,6 +402,12 @@ impl Inner {
     /// is about things that aren't here yet.
     pub(super) fn is_between_levels(&self) -> bool {
         self.level.pending
+    }
+
+    /// Client: the level it plays, whose things are all here.
+    pub(super) fn level_here(&self) -> Option<&str> {
+        let there = self.client.joined && !self.level.pending && !self.level.loading;
+        there.then_some(&self.level.path)
     }
 }
 

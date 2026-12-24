@@ -64,7 +64,7 @@ struct Saved {
 pub(super) struct Returning {
     waiting: Vec<Thing>,
     /// Also of players who left, if it stayed.
-    characters: BTreeMap<PeerId, Entity>,
+    pub(super) characters: BTreeMap<PeerId, Entity>,
 }
 
 impl Returning {
