@@ -322,7 +322,8 @@ impl Running {
         let typing = ctx.ui.is_typing();
         ctx.input.keep_recent(u64::from(INPUT_SECONDS) * rate, typing);
         let Some(config) = &self.config else { return };
-        let asked = std::mem::take(&mut self.asked) || config.key.is_some_and(|key| ctx.input.key_pressed(key));
+        ctx.input.followed = config.key;
+        let asked = std::mem::take(&mut self.asked) | std::mem::take(&mut ctx.input.followed_pressed);
         self.stage = match std::mem::replace(&mut self.stage, Stage::Quiet) {
             Stage::Quiet if asked => Stage::Picture(Box::new(self.moment(ctx)), 0),
             Stage::Quiet => Stage::Quiet,
