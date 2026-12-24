@@ -10,7 +10,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
-use super::Transport;
+use super::lockstep::Transport;
 use super::messages::PacketTransport;
 
 /// Largest datagram the protocol emits and the transports accept.
