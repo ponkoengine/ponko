@@ -370,7 +370,7 @@ pub struct PonkoFieldNotes {
     /// What is counted: `"m/s"`, `"kg"`, `"px"`.
     pub unit: *const c_char,
     /// The kind of file it names: `"image"`, `"model"`, `"sound"`,
-    /// `"prefab"`, `"level"`, `"material"`, `"look"`, `"terrain"`, `"skeleton"`, `"font"`, `"shader"`,
+    /// `"prefab"`, `"level"`, `"material"`, `"look"`, `"terrain"`, `"scatter"`, `"skeleton"`, `"font"`, `"shader"`,
     /// `"text"` or `"tilemap"`.
     pub asset: *const c_char,
     /// What an editor draws in the level to drag it by: `"radius"`,
