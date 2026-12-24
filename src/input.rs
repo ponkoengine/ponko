@@ -47,6 +47,7 @@ pub(crate) mod look;
 mod mute;
 mod player;
 pub(crate) mod since;
+mod tester;
 pub use backend::{DeviceKey, FakeGamepads, GamepadBackend, GamepadEvents};
 pub use controller::{
     ControllerFamily, GamepadCapabilities, GamepadInfo, GamepadMotion, InputDevice, MAX_PLAYERS, MotorLevels, Rumble,
@@ -62,6 +63,7 @@ pub use key_labels::KeyLabels;
 pub use look::LookSettings;
 pub(crate) use player::warn_player;
 pub use player::{KeyboardHalf, PlayerInput};
+pub use tester::InputTester;
 pub(crate) mod touch;
 mod touch_desktop;
 mod ui_seen;
@@ -581,6 +583,10 @@ pub(super) struct ButtonStates<const N: usize> {
     /// Which were down, for ticks, when the last tick ended.
     down_at_tick: [bool; N],
     edges: Since<Edges<N>>,
+    /// The time, in seconds, of what is set now.
+    now: f64,
+    /// When each was last pressed, and when the time before.
+    pressed_at: [(f64, f64); N],
 }
 
 impl<const N: usize> ButtonStates<N> {
@@ -590,12 +596,17 @@ impl<const N: usize> ButtonStates<N> {
             taken: [false; N],
             down_at_tick: [false; N],
             edges: Since::new(Edges::NONE),
+            now: 0.0,
+            pressed_at: [(f64::NEG_INFINITY, f64::NEG_INFINITY); N],
         }
     }
 
     fn set(&mut self, i: usize, is_down: bool) {
         match (self.down[i], is_down) {
-            (false, true) => self.edges.both(|e| e.pressed[i] = true),
+            (false, true) => {
+                self.edges.both(|e| e.pressed[i] = true);
+                self.pressed_at[i] = (self.now, self.pressed_at[i].0);
+            }
             (true, false) if self.taken[i] => self.edges.frame.released[i] = true,
             (true, false) => self.edges.both(|e| e.released[i] = true),
             _ => {}
@@ -608,6 +619,11 @@ impl<const N: usize> ButtonStates<N> {
     fn hold(&mut self, i: usize) {
         self.down[i] = true;
         self.down_at_tick[i] = true;
+    }
+
+    /// When button `i` was last pressed, and when the time before, in seconds.
+    pub(super) fn pressed_at(&self, i: usize) -> (f64, f64) {
+        self.pressed_at[i]
     }
 
     /// Whether button `i` is down for `reader`.
@@ -719,6 +735,8 @@ pub struct Input {
     /// Connected pads, sorted by slot.
     connected: Vec<Gamepad>,
     pub(crate) actions: crate::actions::ActionMap,
+    /// What the file of actions said when it was last read.
+    pub(crate) actions_file: Option<crate::actions::ActionMap>,
     /// How the player likes to look around, for the camera rigs'
     /// `look_input`: speeds and inversion, for an options page.
     pub look: LookSettings,
@@ -863,6 +881,7 @@ impl Input {
             pads: [const { PadState::new() }; MAX_GAMEPADS],
             connected: Vec::with_capacity(MAX_GAMEPADS),
             actions: crate::actions::ActionMap::default(),
+            actions_file: None,
             look: LookSettings::default(),
             capture: Default::default(),
             look_asked: Default::default(),
@@ -1108,7 +1127,12 @@ impl Input {
     /// long enough become long presses.
     pub(crate) fn begin_frame(&mut self, now: f64) {
         self.now = now;
-        if self.touch.begin_frame(now) {
+        self.keys.now = now;
+        self.mouse.now = now;
+        for pad in &mut self.pads {
+            pad.buttons.now = now;
+        }
+        if self.touch.begin_frame(now) || self.actions.reads_time() {
             self.refresh_actions();
         }
     }
@@ -1275,6 +1299,7 @@ impl Input {
             // The wheel's own x counts to the left.
             turned: self.moved.of(self.reader).steps * Vec2::new(-1.0, 1.0),
             mouse_speed: self.mouse_speed(),
+            now: self.now,
         };
         self.actions.refresh(&devices, new_players);
     }

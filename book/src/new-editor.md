@@ -437,6 +437,37 @@ may be the word of another engine, such as "vertical sync" or "main scene".
 - If the game's code sets one of them, the page says to what: code has the last
   word.
 
+## Controls
+
+**File > Controls…** shows what the player can do and what is pressed for it.
+It is written to `assets/input.json`, which the project settings name; code
+asks for the [actions](actions.md) by name.
+
+- **+ Action** asks for a name, such as "jump", and then listens: press the
+  key, a button of a controller, or in the box a mouse button or the wheel.
+  Press more to bind them all, and Esc to end. An action that goes two ways or
+  all ways asks for each of them, or takes a stick.
+- **Usual Sets** has what many games need, for the keyboard, a controller and
+  fingers at once.
+- **Try it on the page:** everything you hold lights up beside its action, and
+  a stick shows where it is and how large its dead zone is. The game needn't
+  run; one that does takes on each change at once.
+- The **…** of a key has it held for a while, pressed twice or together with
+  another. The numbers beside a stick, the mouse and the wheel are the dead
+  zone and the sensitivity.
+- Without a controller at hand, **Controller** shows a picture of one to choose
+  a button from. Escape is in the list of **Keyboard**.
+- A key that does two things in one group is marked at both. In different
+  groups, such as "On foot" and "Menu", it is fine.
+- Names that the code asks for and the file doesn't have are listed with their
+  line, and an action that no line of the code names has a mark. That is a
+  guess from the text of the code. After you rename an action, the page shows
+  the lines with its old name.
+- **… > Copy the Names as Code** gives a constant for each action.
+
+Keys are bound by their place and shown as they are printed on your keyboard:
+W A S D is Z Q S D on a French one.
+
 ## The Game tab
 
 ![A game that runs in the Game tab](images/new-editor-game.jpg)

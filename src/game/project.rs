@@ -223,7 +223,7 @@ pub(super) fn before_setups(ctx: &mut Ctx) {
         tell(&format!("game.{key}"), Err(Error::new(ErrorKind::Json, why)));
     }
     if let Some(input) = &file.input {
-        tell("input", ctx.load_project_input(input));
+        tell("input", ctx.load_actions(input));
     }
     for language in file.languages.iter().flatten() {
         let path = format!("lang/{language}.json");
@@ -338,15 +338,40 @@ impl Ctx {
         self.load_scene(&level)
     }
 
-    fn load_project_input(&mut self, path: &str) -> Result<(), Error> {
+    /// Loads the file of actions `path` in the assets folder, as the editor's
+    /// page of controls writes it, and reads it again when it changes while
+    /// the game runs. What the code binds after this, and what the player
+    /// changed ([`Settings::rebind`](crate::settings::Settings::rebind)),
+    /// stays on top.
+    ///
+    /// A game made with [`Game::from_project`](crate::Game::from_project)
+    /// has loaded the one its project names as `"input"` before its setup.
+    ///
+    /// # Errors
+    /// The file isn't there, or says something that is no action.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn setup(ctx: &mut Ctx) -> Result<(), ponko::error::Error> {
+    /// ctx.load_actions("input.json")?;
+    /// # Ok(()) }
+    /// ```
+    pub fn load_actions(&mut self, path: &str) -> Result<(), Error> {
         let found = self.gfx.asset_sources.find(path)?;
         if let crate::assets::Origin::File(file) = &found.origin {
             let file = file.clone();
             self.assets.watcher.watch(path, file, crate::hot_reload::Asset::Project);
         }
         let text = found.into_text(path)?;
-        let actions = crate::actions::ActionMap::from_json(&text).map_err(|e| e.with_path(path))?;
+        let mut actions = crate::actions::ActionMap::from_json(&text).map_err(|e| e.with_path(path))?;
+        // What the code bound until now is among the game's own bindings.
+        self.follow_settings();
+        if let Some(before) = self.input.actions_file.replace(actions.clone()) {
+            let code = self.settings.game_bindings().new_since(&before);
+            actions.overlay(&code);
+        }
         self.input.set_actions(actions);
+        self.follow_settings();
         Ok(())
     }
 
@@ -362,14 +387,14 @@ impl Ctx {
 
     /// The project file, or its file of keys, changed while the game runs.
     pub(crate) fn reload_project(&mut self, name: &str, path: &Path) -> Result<(), String> {
+        if self.project.as_ref().is_none_or(|project| project.name != name) {
+            return self.load_actions(name).map_err(|e| e.to_string());
+        }
         let Some(mut project) = self.project.take() else {
             return Ok(());
         };
-        let done = if name == project.name {
-            crate::assets::read_to_string(path).and_then(|text| self.apply_project(&mut project, &text))
-        } else {
-            self.load_project_input(name).map_err(|e| e.to_string())
-        };
+        let read = crate::assets::read_to_string(path);
+        let done = read.and_then(|text| self.apply_project(&mut project, &text));
         self.project = Some(project);
         done
     }
@@ -407,7 +432,7 @@ impl Ctx {
             problems.push(crate::project::at(text, &["icon"], &e.to_string()));
         }
         if let Some(input) = file.input.as_ref().filter(|_| file.input != project.file.input)
-            && let Err(e) = self.load_project_input(input)
+            && let Err(e) = self.load_actions(input)
         {
             problems.push(crate::project::at(text, &["input"], &e.to_string()));
         }
