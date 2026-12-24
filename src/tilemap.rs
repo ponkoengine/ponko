@@ -49,7 +49,7 @@ pub use level::{
     Properties, TileInfo, TileLayer, Tileset,
 };
 pub use placed::{LevelTile, TileMapFile};
-pub(crate) use placed::{PlacedMaps, follow_maps, forget_maps};
+pub(crate) use placed::{PlacedMaps, comes_with_its_map, follow_maps, forget_maps};
 pub use terrain::{Terrain, TerrainCell, TerrainChange, TerrainKind, TerrainMarks, TerrainSet};
 pub use tiled::tiled_json;
 
