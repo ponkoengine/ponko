@@ -3173,7 +3173,14 @@ impl Ctx {
             self.gfx.default_material(); // also initializes a particle-only 3D renderer
         }
         if self.gfx.renderer.is_some() {
-            self.effects.models.follow(&self.world, &mut self.gfx);
+            // With a view model, what only its camera draws is left to it. The
+            // others share one batch, whatever layers each of them is on.
+            let everything = super::Camera3D {
+                layers: crate::camera::RenderLayers::ALL,
+                ..self.scene3d.camera
+            };
+            let camera = super::view_model::without_view_model(&everything, self.scene3d.view_model.as_ref());
+            self.effects.models.follow(&self.world, &mut self.gfx, &camera);
         }
     }
 

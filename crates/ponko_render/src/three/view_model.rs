@@ -177,6 +177,7 @@ pub fn collect_view_model(
     frame.motion.enabled = enabled;
     frame.motion.reset = reset;
     frame.motion.every = true;
+    frame.model_particles = settings.camera.particles;
     frame.motion.forget.extend_from_slice(forgotten);
     frame.collect(world, assets, skins, &eye, &lighting);
     // Particles, ribbons and lines on what is held, measured from where the

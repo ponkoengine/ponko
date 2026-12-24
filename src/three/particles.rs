@@ -1,6 +1,7 @@
 //! What `src/three/particles.rs` in `crates/ponko_render` leaves to the engine.
 
-use super::Transform3D;
+use super::{Camera3D, Transform3D};
+use crate::camera::RenderLayers;
 use crate::color::Color;
 use crate::render::{InstanceBatch, InstanceBatchOptions, Mesh};
 use glam::Mat4;
@@ -22,15 +23,21 @@ struct ModelBatch {
 pub(crate) struct ModelParticles(Vec<ModelBatch>);
 
 impl ModelParticles {
-    /// Puts the models of every emitter where its particles are.
-    pub fn follow(&mut self, world: &World, gfx: &mut crate::gfx::Graphics) {
+    /// Puts the models of every emitter where its particles are. Those on
+    /// none of the layers of `camera`, the world's, are on a held item: the
+    /// view model draws them (`Frame3D::model_particles`).
+    pub fn follow(&mut self, world: &World, gfx: &mut crate::gfx::Graphics, camera: &Camera3D) {
         for of in &mut self.0 {
             of.transforms.clear();
             of.colors.clear();
         }
-        let emitters = world.query_ref::<(&ParticleEmitter3D, &Transform3D)>();
-        for (emitter, t) in emitters.filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>().iter() {
-            let Some(mesh) = emitter.settings.mesh.filter(|_| !emitter.particles.is_empty()) else {
+        let emitters = world.query_ref::<(&ParticleEmitter3D, &Transform3D, Option<&RenderLayers>)>();
+        for (emitter, t, layers) in emitters.filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>().iter() {
+            let Some(mesh) = emitter
+                .settings
+                .mesh
+                .filter(|_| !emitter.particles.is_empty() && camera.draws(layers))
+            else {
                 continue;
             };
             let at = self.0.iter().position(|of| of.mesh == mesh).unwrap_or_else(|| {

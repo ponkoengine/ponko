@@ -13,8 +13,9 @@ mod picture;
 
 /// How many pixels are mostly red, green and blue, with a dark box held half
 /// a metre ahead and the nose 0.3 m from a grey wall: a red ball of
-/// particles, a green text and a blue line are attached to the box.
-fn colors(view_model: Option<ViewModel>) -> Option<[usize; 3]> {
+/// particles (`models`: a red cube), a green text and a blue line are attached
+/// to the box.
+fn colors(view_model: Option<ViewModel>, models: bool) -> Option<[usize; 3]> {
     let (device, queue, gpu) = picture::gpu()?;
     let mut game = Game::new("Held", 1, 1).embed(&gpu, 160, 160).unwrap();
     let ctx = game.ctx();
@@ -32,6 +33,8 @@ fn colors(view_model: Option<ViewModel>) -> Option<[usize; 3]> {
     block(4.0, 0.4, vec3(0.0, 0.0, -2.3));
     let held = block(0.1, 0.1, Vec3::ZERO);
     ctx.world.insert(held, HeldItem::at(vec3(0.0, 0.0, -0.5)));
+    let red = ctx.gfx.create_material(MaterialDesc::color(Color::RED));
+    let cube = models.then(|| ctx.gfx.create_mesh(&MeshData::cube(1.0), red));
     let text = d3::Text {
         size: 0.09,
         color: Color::GREEN,
@@ -45,6 +48,7 @@ fn colors(view_model: Option<ViewModel>) -> Option<[usize; 3]> {
         lifetime: (100.0, 100.0),
         size: (0.05, 0.05),
         color_over_life: ponko::particles::ParticleGradient::new(vec![(0.0, Color::RED)]),
+        mesh: cube,
         space: ponko::particles::ParticleSpace::Local,
         ..Default::default()
     };
@@ -72,14 +76,23 @@ fn colors(view_model: Option<ViewModel>) -> Option<[usize; 3]> {
 
 #[test]
 fn what_is_on_a_held_item_is_drawn_with_it_over_a_wall() {
-    // Without a view model all of it is inside the wall.
-    let Some(hidden) = colors(None) else { return };
-    assert_eq!(hidden, [0; 3]);
-    let shown = colors(Some(ViewModel::default())).unwrap();
-    assert!(shown.iter().all(|&n| n > 60), "red, green, blue: {shown:?}");
-    // It is the view model's lens that shows them.
-    let near = colors(Some(ViewModel::default().with_fov(28f32.to_radians()))).unwrap();
-    for (near, shown) in near.iter().zip(shown) {
-        assert!(*near > shown * 2, "{near} from closer, {shown} before");
+    // Particles, then particles that are models.
+    for models in [false, true] {
+        // Without a view model all of it is inside the wall.
+        let Some(hidden) = colors(None, models) else { return };
+        assert_eq!(hidden, [0; 3]);
+        let shown = colors(Some(ViewModel::default()), models).unwrap();
+        assert!(
+            shown.iter().all(|&n| n > 60),
+            "models: {models}; red, green, blue: {shown:?}"
+        );
+        // It is the view model's lens that shows them.
+        let near = colors(Some(ViewModel::default().with_fov(28f32.to_radians())), models).unwrap();
+        for (near, shown) in near.iter().zip(shown) {
+            assert!(
+                *near > shown * 2,
+                "models: {models}; {near} from closer, {shown} before"
+            );
+        }
     }
 }

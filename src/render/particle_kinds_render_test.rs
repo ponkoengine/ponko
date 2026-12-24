@@ -36,7 +36,8 @@ fn picture(
     emitter.update(seconds, &Transform3D::default());
     let e = rig.ctx.world.spawn((Transform3D::default(), emitter));
     let ctx = &mut rig.ctx;
-    ctx.effects.models.follow(&ctx.world, &mut ctx.gfx);
+    let camera = ctx.scene3d.camera;
+    ctx.effects.models.follow(&ctx.world, &mut ctx.gfx, &camera);
     // What a game's `Graphics` does by itself when it has a renderer.
     for (id, batch) in ctx.gfx.assets3d.instance_batches.iter().enumerate() {
         let (device, queue) = (&rig.gpu.device, &rig.gpu.queue);
