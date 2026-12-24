@@ -529,27 +529,25 @@ The reference game's settings screen is built on it (see
 [Packaging a game](packaging.md)), and `tests/pressed_this_frame.rs` drives the
 query with an input scenario, tick by tick.
 
-## Matching bindings in a rebinding screen
+## What a binding is called
 
-`Action`, `ButtonBinding`, `AxisBinding`, `Axis2Binding` and `InputEvent` are
-non-exhaustive: include a `_` arm so future input sources can be added.
-For example, a rebinding screen can label the sources it understands:
+`ctx.binding_label` gives the name a player knows: the letter their keyboard
+has on the key (Z for `Key::W` on a French one), the button's name on the
+controller they use ("Cross" or "A"), and the rest in their language. The
+engine's [key-binding field](ui-widgets.md#key-binding-fields) shows the same names.
 
 ```rust
 # use ponko::prelude::*;
-fn label(binding: &ButtonBinding) -> String {
-    match binding {
-        ButtonBinding::Key(key) => format!("Key {key:?}"),
-        ButtonBinding::Mouse(button) => format!("Mouse {button:?}"),
-        ButtonBinding::Gamepad { pad, button } => match pad {
-            GamepadSelector::Player(player) => format!("Player {} {button:?}", player + 1),
-            GamepadSelector::Slot(pad) => format!("Pad {} {button:?}", pad.slot()),
-            _ => format!("Pad {button:?}"),
-        },
-        _ => "Other input".into(),
-    }
+# fn example(ctx: &mut Ctx) {
+if let Some(jump) = ctx.input.actions().get("jump").and_then(|a| a.buttons().first()) {
+    println!("Press {} to jump", ctx.binding_label(jump.clone()));
 }
+# }
 ```
+
+`Action`, `ButtonBinding`, `AxisBinding`, `Axis2Binding` and `InputEvent` are
+non-exhaustive: a `match` on one needs a `_` arm, so that input sources can be
+added.
 
 `ActionMap` equality compares binding configuration only, ignoring cached
 edges and context-local action ids. This lets a settings screen compare a
