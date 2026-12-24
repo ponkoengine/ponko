@@ -158,6 +158,9 @@ pub(crate) struct Batch {
     pub texture: u32,
     pub start: u32,
     pub end: u32,
+    /// What masks it: a 1-based index into the frame's `MaskTable`, 0 for
+    /// nothing.
+    pub mask: u32,
 }
 
 impl Batch {
@@ -223,6 +226,8 @@ pub(crate) struct DrawList {
     /// The render layers and views sprites are pushed for; `None`: the
     /// default layer in every view.
     layers: Option<(u32, u32)>,
+    /// What masks the sprites pushed now ([`Batch::mask`]).
+    mask: u32,
     /// True once a sprite was pushed deeper than the one before it this
     /// frame: the list must be sorted by depth to draw.
     needs_sort: bool,
@@ -305,8 +310,8 @@ impl Slots {
 }
 
 /// A sprite state that is not one style key: its clip, style key, render
-/// layers and views.
-type Clipped = (Option<crate::camera::Rect>, u32, u32, u32);
+/// layers, views and mask.
+type Clipped = (Option<crate::camera::Rect>, u32, u32, u32, u32);
 
 /// A [`Clipped`] state by its bits, to look it up in a map: the same
 /// rectangle, style, layers and views give the same key.
@@ -316,15 +321,17 @@ struct ClipKey {
     style: u32,
     layers: u32,
     views: u32,
+    mask: u32,
 }
 
 impl ClipKey {
-    fn of((clip, style, layers, views): Clipped) -> Self {
+    fn of((clip, style, layers, views, mask): Clipped) -> Self {
         Self {
             clip: clip.map(|c| [c.min.x, c.min.y, c.max.x, c.max.y].map(f32::to_bits)),
             style,
             layers,
             views,
+            mask,
         }
     }
 }
@@ -424,6 +431,12 @@ impl DrawList {
         self.clip = clip;
     }
 
+    /// What masks the sprites pushed from now on ([`Batch::mask`]), until
+    /// [`clear`](Self::clear); 0 for nothing.
+    pub fn set_mask(&mut self, mask: u32) {
+        self.mask = mask;
+    }
+
     /// The clip sprites are pushed with now.
     pub fn clip(&self) -> Option<crate::camera::Rect> {
         self.clip
@@ -468,11 +481,11 @@ impl DrawList {
         {
             self.needs_sort = true;
         }
-        let state = if self.clip.is_none() && self.layers.is_none() {
+        let state = if self.clip.is_none() && self.layers.is_none() && self.mask == 0 {
             style
         } else {
             let (layers, views) = self.layers.unwrap_or((DEFAULT_LAYERS, ALL_VIEWS));
-            self.clipped_state((self.clip, style, layers, views))
+            self.clipped_state((self.clip, style, layers, views, self.mask))
         };
         self.states.push(state);
         self.instances.push(instance);
@@ -513,8 +526,8 @@ impl DrawList {
     /// The batch of sprites `start..end` with `state` and `texture`.
     #[inline]
     fn batch(clipped: &[Clipped], state: u32, texture: u32, start: usize, end: usize) -> Batch {
-        let (clip, style, layers, views) = if state & CLIPPED == 0 {
-            (None, state, DEFAULT_LAYERS, ALL_VIEWS)
+        let (clip, style, layers, views, mask) = if state & CLIPPED == 0 {
+            (None, state, DEFAULT_LAYERS, ALL_VIEWS, 0)
         } else {
             clipped[(state & !CLIPPED) as usize]
         };
@@ -527,15 +540,16 @@ impl DrawList {
             texture,
             start: start as u32,
             end: end as u32,
+            mask,
         }
     }
 
     /// Whether any sprite this frame has a blend mode or material other
-    /// than the plain one, or is a mesh (the renderer then prepares their
+    /// than the plain one, or is masked or a mesh (the renderer then prepares their
     /// pipelines).
     #[cfg_attr(not(feature = "window"), allow(dead_code))]
     pub fn batches_styled(batches: &[Batch]) -> bool {
-        batches.iter().any(|b| b.material != 0 || b.mesh)
+        batches.iter().any(|b| b.material != 0 || b.mesh || b.mask != 0)
     }
 
     /// Appends `n` sprites that `fill` writes through [`Slots::write`],
@@ -602,7 +616,7 @@ impl DrawList {
     /// Pushes `sprites` (from [`record_from`](Self::record_from)) as they
     /// were pushed, `dz` further along in depth, on the render layers
     /// sprites are pushed on now. The list ends up as if they had been
-    /// drawn again `dz` deeper; the clip set for the sprites pushed next
+    /// drawn again `dz` deeper, masked as sprites are now; the clip set for the sprites pushed next
     /// stays as it was.
     pub fn replay(&mut self, sprites: &[Recorded], dz: f32) {
         let clip = self.clip;
@@ -653,11 +667,11 @@ impl DrawList {
             return;
         }
         for i in start..self.instances.len() {
-            if let Some((_, style, layers, views)) = clipped_inner(self.states[i], &self.clipped) {
-                self.states[i] = if outer.is_none() && (layers, views) == (DEFAULT_LAYERS, ALL_VIEWS) {
+            if let Some((_, style, layers, views, mask)) = clipped_inner(self.states[i], &self.clipped) {
+                self.states[i] = if outer.is_none() && (layers, views, mask) == (DEFAULT_LAYERS, ALL_VIEWS, 0) {
                     style
                 } else {
-                    self.clipped_state((outer, style, layers, views))
+                    self.clipped_state((outer, style, layers, views, mask))
                 };
             }
         }
@@ -768,6 +782,7 @@ impl DrawList {
         self.clipped_at.clear();
         self.clip = None;
         self.layers = None;
+        self.mask = 0;
         self.needs_sort = false;
         self.batches.clear();
         // The lists keep their memory, emptied when used again.

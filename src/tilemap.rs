@@ -475,6 +475,7 @@ pub(crate) fn image_resized(world: &mut ponko_ecs::World, was: Texture, now: Tex
 /// The system behind [`systems::draw_tilemaps`](crate::systems::draw_tilemaps); it keeps
 /// this path for its name (`ponko::tilemap::draw_tilemaps`).
 pub(crate) fn draw_tilemaps(ctx: &mut Ctx) {
+    ctx.follow_masks();
     // Every camera gets the tiles it sees, at the place parallax gives
     // them for it.
     let mut index = 0;
@@ -485,6 +486,7 @@ pub(crate) fn draw_tilemaps(ctx: &mut Ctx) {
             draw_tilemaps_in(ctx, camera.visible_rect());
         }
     }
+    ctx.gfx.draw_list.set_mask(0);
     ctx.gfx.draw_list.set_views(crate::render::batch::ALL_VIEWS);
 }
 
@@ -494,9 +496,10 @@ fn draw_tilemaps_in(ctx: &mut Ctx, view: Rect) {
     let time = ctx.time.game_time();
     let (list, resized) = (&mut ctx.gfx.draw_list, &ctx.gfx.resized);
     ctx.world
-        .query::<(&Transform2D, &TileMap)>()
+        .query::<(&Transform2D, &TileMap, Option<&crate::sprite_mask::Masked>)>()
         .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
-        .for_each(|(t, map)| {
+        .for_each(|(t, map, masked)| {
+            list.set_mask(masked.map_or(0, |m| m.chain));
             let origin = if map.parallax == Vec2::ONE {
                 t.position
             } else {

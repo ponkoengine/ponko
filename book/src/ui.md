@@ -271,7 +271,9 @@ middle of their height, at least ¾ of the theme's `spacing` in from their
 sides; buttons centre it across too (`align` is `Center` in their default
 paint, `Start` for the rest). Set `texture` for an image or textured panel, and `slice` to the source border
 size in texture pixels for nine-slice backgrounds; with `tiled` the edges and the
-middle repeat instead of being stretched. `UiWidget::Toggle` uses
+middle repeat instead of being stretched. `mask` shows the node, and everything in
+it, only inside a picture laid over it: a round portrait, a minimap in a frame.
+`UiWidget::Toggle` uses
 zero/one values; `Slider` uses normalized 0..1 values. Read them with `value`
 after a `Changed` event. Changes made with setters do not emit user events.
 

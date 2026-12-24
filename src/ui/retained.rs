@@ -290,6 +290,15 @@ pub struct UiPaint {
     /// assert!(!ponko::ui::UiPaint::default().tiled);
     /// ```
     pub tiled: bool,
+    /// The node, and everything in it, shows only inside this picture, laid
+    /// over the whole node: a round portrait, a minimap in a frame. Where the
+    /// picture is see-through, so is the node. A node inside a masked one
+    /// that has a mask itself shows where both let it.
+    /// ```
+    /// use ponko::prelude::*;
+    /// assert_eq!(ponko::ui::UiPaint::default().mask, None);
+    /// ```
+    pub mask: Option<Texture>,
     /// How round its corners are, in logical units; `None` takes the
     /// theme's ([`UiTheme::radius`](super::UiTheme::radius); a label and a
     /// picture are square).
@@ -337,6 +346,7 @@ impl Default for UiPaint {
             texture: None,
             slice: 0.0,
             tiled: false,
+            mask: None,
             radius: None,
             text_outline: crate::text::TextOutline::NONE,
             text_shadow: crate::text::TextShadow::NONE,

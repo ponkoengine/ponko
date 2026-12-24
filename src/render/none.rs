@@ -460,6 +460,7 @@ impl Renderer {
         _lights: &crate::light2d::Lighting2D,
         _cameras2d: &[crate::camera::views::Camera2DFrame],
         _post2d: (&crate::post2d::Post2D, f32),
+        _masks: &crate::sprite_mask::MaskTable,
     ) -> FrameStatus {
         match *self {}
     }

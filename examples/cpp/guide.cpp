@@ -735,6 +735,14 @@ static void paint(ponko::ctx& ctx, ponko::entity map) {
 }
 // ANCHOR_END: sprite_slices
 
+// ANCHOR: sprite_masks
+[[maybe_unused]] static void spawn_spotlight(ponko::ctx& ctx, ponko::texture circle, ponko::texture night) {
+    // Night everywhere but in a circle.
+    auto hole = ctx.world().spawn(ponko::transform_at({400, 300}), ponko::sprite_of(circle), ponko::sprite_mask{});
+    ctx.world().spawn(ponko::transform_at({400, 300}), ponko::sprite_of(night), ponko::outside_mask(hole));
+}
+// ANCHOR_END: sprite_masks
+
 // ANCHOR: sprite_layers
 [[maybe_unused]] static void spawn_scenery(ponko::ctx& ctx, ponko::texture cloud, ponko::sprite_sheet tiles) {
     // Follows a third of the camera's movement: far away.
