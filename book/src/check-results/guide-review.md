@@ -67,6 +67,7 @@ not measured again.
 | `kit-platformer.md` | — | | | | |
 | `kit-top-down.md` | — | | | | |
 | `kit-adventure.md` | — | | | | |
+| `kit-first-person.md` | — | | | | |
 | `builder-games.md` | — | | | | |
 | `cookbook/index.md` | — | | | | |
 | `cookbook/moving.md` | — | | | | |

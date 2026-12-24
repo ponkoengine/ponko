@@ -1,0 +1,10 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform3D": {"position": [0.0, 0.0, 0.0]},
+      "Model": {"mesh": "shape:cube", "color": {"r": 0.17, "g": 0.15, "b": 0.14, "a": 1.0}}
+    } }
+  ]
+}

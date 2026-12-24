@@ -55,6 +55,7 @@ fn every_template_generates_a_project_that_builds_against_this_engine() {
         ("--kit platformer", "e2e-platformer"),
         ("--kit top-down", "e2e-top-down"),
         ("--kit adventure", "e2e-adventure"),
+        ("--kit first-person", "e2e-first-person"),
     ] {
         let made = Command::new(env!("CARGO_BIN_EXE_ponko"))
             .current_dir(&projects)

@@ -7,7 +7,7 @@ use ponko::tilemap::LevelOptions;
 use ponko::ui::ToastKind;
 use serde::{Deserialize, Serialize};
 
-use crate::{FIRST_LEVEL, Player, Run, Screen, saves};
+use crate::{FIRST_LEVEL, HEARTS, Player, Run, Screen, saves};
 
 const TITLE_LEVEL: &str = "levels/title.json";
 
@@ -74,8 +74,10 @@ pub fn enter(ctx: &mut Ctx, level: &str) {
     change(ctx, move |ctx| go(ctx, &level));
 }
 
-/// A level the player was in before is as they left it.
+/// A level the player was in before is as they left it. It begins with all
+/// hearts, and so does another try after losing.
 fn go(ctx: &mut Ctx, level: &str) -> Result<(), Error> {
+    ctx.world.resource_mut::<Run>().hearts = HEARTS;
     ctx.go_to_level(level, LevelOptions::default())?;
     ctx.set_state(Screen::Playing);
     saves::save(ctx);
