@@ -23,6 +23,7 @@
 | `src/boss.rs` | The big slime |
 | `src/waves.rs` | Who comes when, and what happens after the last wave |
 | `src/things.rs` | Gems, hearts and books, what enemies drop, gates |
+| `src/ways.rs` | The way round walls to the player, for every enemy (`Enemy::way`) |
 | `src/map.rs` | The little map in the corner |
 | `src/level.rs` | Going to a level and back to a save |
 | `src/saves.rs` | The saved games and their list |

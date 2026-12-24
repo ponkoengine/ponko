@@ -63,6 +63,9 @@ not measured again.
 | `conventions.md` | — | | | | |
 | `tutorial-2d.md` | — | | | | |
 | `tutorial-3d.md` | — | | | | |
+| `kits.md` | — | | | | |
+| `kit-platformer.md` | — | | | | |
+| `kit-top-down.md` | — | | | | |
 | `cookbook/index.md` | — | | | | |
 | `cookbook/moving.md` | — | | | | |
 | `cookbook/gameplay.md` | — | | | | |

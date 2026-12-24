@@ -1,5 +1,10 @@
 # Kit: platformer
 
+> **Maturity: [experimental](maturity.md).** Game: the kit itself. Tests: its
+> own `tests/game.rs`, which `scripts/checks.yml` runs in a new project.
+> Platforms: macOS, headless. Graphics: drawn on Metal and looked at. Missing:
+> a recorded run with a real gamepad, on a phone, in a browser and on Windows.
+
 ```sh
 ponko new my-game --kit platformer
 ```

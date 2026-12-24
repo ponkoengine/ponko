@@ -32,8 +32,10 @@ fn show(ctx: &mut Ctx) {
     };
     let window = ctx.camera.screen_rect().size();
     let height = WIDTH * level.size().y / level.size().x * window.x / window.y;
+    // Below the pause button on a phone, where thumbs need the lower corner.
+    let top = if ctx.input.touch_controls_shown() { 0.18 } else { 0.97 - height };
     let mut camera = ctx.camera;
-    camera.rect = Viewport::new(0.985 - WIDTH, 0.97 - height, WIDTH, height);
+    camera.rect = Viewport::new(0.985 - WIDTH, top, WIDTH, height);
     camera.zoom = camera.viewport().x / level.size().x;
     camera.look_at(level.center());
     camera.layers = RenderLayers::ALL;

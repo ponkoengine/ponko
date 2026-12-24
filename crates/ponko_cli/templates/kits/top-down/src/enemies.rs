@@ -18,6 +18,9 @@ pub struct Enemy {
     pub gems: u32,
     /// How far a hit pushes it.
     pub pushed: f32,
+    /// Which way leads to the player, round the walls: `src/ways.rs` keeps
+    /// it up to date.
+    pub way: Vec2,
 }
 
 impl Default for Enemy {
@@ -26,6 +29,7 @@ impl Default for Enemy {
             health: 3,
             gems: 1,
             pushed: 60.0,
+            way: Vec2::ZERO,
         }
     }
 }
@@ -99,17 +103,16 @@ impl Plugin for Enemies {
 }
 
 fn slimes(ctx: &mut Ctx) {
-    let Some((_, target)) = player::find(ctx) else { return };
     let dt = ctx.time.dt();
     let mut hopped = Vec::new();
-    for (e, t, velocity, slime) in ctx
+    for (e, enemy, velocity, slime) in ctx
         .world
-        .query::<(Entity, &d2::Transform, &mut d2::Velocity, &mut Slime)>()
+        .query::<(Entity, &Enemy, &mut d2::Velocity, &mut Slime)>()
         .iter()
     {
         slime.clock -= dt;
         if slime.clock <= 0.0 && slime.clock + dt > 0.0 {
-            velocity.linear = (target - t.position).normalize_or_zero() * slime.speed;
+            velocity.linear = enemy.way * slime.speed;
             hopped.push(e);
         } else if slime.clock < -0.4 {
             slime.clock = slime.rest;
@@ -123,13 +126,11 @@ fn slimes(ctx: &mut Ctx) {
 }
 
 fn wasps(ctx: &mut Ctx) {
-    let Some((_, target)) = player::find(ctx) else { return };
     let dt = ctx.time.dt();
-    for (t, velocity, wasp) in ctx.world.query::<(&d2::Transform, &mut d2::Velocity, &mut Wasp)>().iter() {
+    for (enemy, velocity, wasp) in ctx.world.query::<(&Enemy, &mut d2::Velocity, &mut Wasp)>().iter() {
         wasp.clock += dt;
-        let way = (target - t.position).normalize_or_zero();
-        let curve = way.perp() * (wasp.clock * 4.0).sin() * 0.8;
-        let wish = (way + curve).normalize_or_zero() * wasp.speed;
+        let curve = enemy.way.perp() * (wasp.clock * 4.0).sin() * 0.8;
+        let wish = (enemy.way + curve).normalize_or_zero() * wasp.speed;
         velocity.linear = velocity.linear.move_towards(wish, 260.0 * dt);
     }
 }

@@ -18,10 +18,12 @@ mod saves;
 mod shots;
 mod things;
 mod waves;
+mod ways;
 
 pub use enemies::Enemy;
 pub use level::Level;
 pub use player::Player;
+pub use things::Pickup;
 pub use waves::Waves;
 
 /// Where a new run starts.
@@ -86,6 +88,7 @@ pub fn game() -> Game {
         .plugin(menus::Menus)
         .plugin(saves::Saves)
         .plugin(player::Players)
+        .plugin(ways::WaysPlugin)
         .plugin(shots::Shots)
         .plugin(enemies::Enemies)
         .plugin(boss::Bosses)

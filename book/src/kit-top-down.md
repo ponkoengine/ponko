@@ -1,5 +1,10 @@
 # Kit: top-down
 
+> **Maturity: [experimental](maturity.md).** Game: the kit itself. Tests: its
+> own `tests/game.rs`, which `scripts/checks.yml` runs in a new project.
+> Platforms: macOS, headless. Graphics: drawn on Metal and looked at. Missing:
+> a recorded run with a real gamepad, on a phone, in a browser and on Windows.
+
 ```sh
 ponko new my-game --kit top-down
 ```
@@ -64,6 +69,10 @@ new menu entry.
 `Velocity` before the physics step and the step keeps it out of walls. The
 layers `player` and `enemy` in `project.json` pass through each other, so
 touching an enemy hurts and doesn't block.
+
+The slimes and wasps find their way round the hedges with a
+[flow field](pathfinding.md): `src/ways.rs` bakes a grid from the walls of the
+level and writes into every `Enemy` which way leads to the player.
 
 A spark is no body. Each tick it looks along the way it is about to fly
 (`cast_ray`), so even a fast one hits what is in between.

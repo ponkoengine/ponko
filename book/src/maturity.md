@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 97 tested, 13 experimental.
+Chapters: 0 proven, 97 tested, 16 experimental.
 
 ## Chapters
 
@@ -37,6 +37,9 @@ Chapters: 0 proven, 97 tested, 13 experimental.
 |---|---|---|---|
 | [Tutorial: a first 2D game](tutorial-2d.md) | **tested** | none (the tutorial's own game) | a reference game that uses it |
 | [Tutorial: a first 3D game](tutorial-3d.md) | **tested** | none (the tutorial's own game) | a reference game that uses it |
+| [Starter kits](kits.md) | **experimental** | the kits themselves | recorded runs with a real gamepad, on a phone, in a browser and on Windows |
+| [Platformer](kit-platformer.md) | **experimental** | the kit itself | a recorded run with a real gamepad, on a phone, in a browser and on Windows |
+| [Top-down](kit-top-down.md) | **experimental** | the kit itself | a recorded run with a real gamepad, on a phone, in a browser and on Windows |
 | [Moving things](cookbook/moving.md) | **tested** | none | — |
 | [Fighting and collecting](cookbook/gameplay.md) | **tested** | none | — |
 | [Time and timers](cookbook/time.md) | **tested** | none | — |
@@ -128,7 +131,7 @@ Chapters: 0 proven, 97 tested, 13 experimental.
 | [The inspector: look inside a running game](inspector.md) | **tested** | none | a recorded run of the overlay in a window |
 | [The editor](new-editor.md) | **experimental** | none | a game built with it, and recorded runs on Linux, macOS and Windows |
 | [Debug drawing](debug-draw.md) | **tested** | none | a reference game that uses it |
-| [Changing code while the game runs](hot-patching.md) | **experimental** | none | a patch applied in the list of checks; tried by hand on macOS only |
+| [Changing code while the game runs](hot-patching.md) | **experimental** | none | a patch applied in the list of checks |
 | [Performance and profiling](profiling.md) | **tested** | none | a reference game that uses it |
 | [Tools and agents: the control endpoint](control.md) | **tested** | none | a reference game that uses it |
 | [Working with AI agents (MCP)](agents.md) | **tested** | none | a complete game produced with the tools |
