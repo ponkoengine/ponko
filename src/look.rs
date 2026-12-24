@@ -317,6 +317,40 @@ part! {
         colors: String,
     }
 
+    /// A drawn or an old-fashioned style for the 3D picture of a
+    /// [`LevelLook`], instead of a realistic one.
+    StyleLook {
+        /// Light in this many steps, as in a drawn film: 2 or 3. 0 is smooth
+        /// light, as in reality.
+        #[field(limit = 0.0..=8.0)]
+        light_steps: u32,
+        /// How bright the rim is that lights things from behind. Only with
+        /// `light_steps`.
+        #[field(limit = 0.0..=1.0)]
+        rim: f32,
+        /// How wide the lines round everything are; 2 for a comic, 0 for
+        /// none.
+        #[field(range = 0.0..=8.0, unit = "px")]
+        outline: f32,
+        /// Their colour.
+        #[serde(with = "hex")]
+        outline_color: Color,
+        /// The picture in large pixels, about this many lines of them: 240
+        /// as on a console of the nineties. 0 is as sharp as the window.
+        #[field(range = 0.0..=720.0)]
+        pixel_lines: u32,
+        /// With `pixel_lines`: how many shades of red, green and blue there
+        /// are each; 32 as in those days, 256 for all.
+        #[field(limit = 2.0..=256.0)]
+        pixel_colors: u32,
+        /// With `pixel_lines`: whether a pattern of dots stands for the
+        /// shades between them.
+        dither: bool,
+        /// With `pixel_lines`: whether corners jump from pixel to pixel as
+        /// things move.
+        wobble: bool,
+    }
+
     /// Where the camera of a 3D level starts. From there on it is the game's.
     CameraLook {
         /// Where it stands.
@@ -447,6 +481,9 @@ pub struct LevelLook {
     /// What happens to the image last.
     #[serde(skip_serializing_if = "unsaid")]
     pub picture: PictureLook,
+    /// Drawn light, outlines and large pixels.
+    #[serde(skip_serializing_if = "unsaid")]
+    pub style: StyleLook,
     /// Where the camera starts in 3D.
     #[serde(skip_serializing_if = "unsaid")]
     pub camera: CameraLook,
@@ -531,6 +568,7 @@ impl LevelLook {
             fog: self.fog.over(base.fog),
             weather: self.weather.over(base.weather),
             picture: self.picture.over(base.picture),
+            style: self.style.over(base.style),
             camera: self.camera.over(base.camera),
             background: self.background.or(base.background),
             light_2d: self.light_2d.or(base.light_2d),

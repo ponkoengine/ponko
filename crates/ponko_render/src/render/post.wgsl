@@ -9,6 +9,7 @@ struct Post {
     balance: vec4<f32>, // white balance in LMS; w: vignette
     mode: vec4<u32>,    // tone map, lookup table size (0 none), bloom on, HDR output on
     bloom: vec4<f32>,   // threshold, soft knee
+    retro: vec4<f32>,   // large pixels: how many of the output's one is wide (0 off), steps of each color, dithered
     output: vec4<f32>,  // scaling: one output pixel in uv, sharpness, scene size / output size
     lens: vec4<f32>,    // distortion: theta (1/theta pinching), sigma, 1/scale, 1 barrel -1 pinch 0 off
     fringe: vec4<f32>,  // x: chromatic aberration amount (0 off)
@@ -566,8 +567,31 @@ fn scaled_tap(uv: vec2<f32>) -> vec3<f32> {
     return textureSampleLevel(source, linear_clamp, uv, 0.0).rgb;
 }
 
+// Bayer's pattern of 4 x 4 thresholds, from -0.5 to 0.5.
+fn retro_threshold(at: vec2<u32>) -> f32 {
+    let x = at.x & 3u;
+    let y = at.y & 3u;
+    let a = ((x ^ y) & 1u) * 2u + (y & 1u);
+    let b = (((x ^ y) >> 1u) & 1u) * 2u + ((y >> 1u) & 1u);
+    return (f32(a * 4u + b) + 0.5) / 16.0 - 0.5;
+}
+
+// Large pixels (`Post::retro`): each a square of the output's, in a few
+// shades, the ones between them as a pattern of dots.
+fn retro_pixel(at: vec2<f32>) -> vec3<f32> {
+    let texel = vec2<u32>(at / post.retro.x);
+    let last = textureDimensions(source) - 1u;
+    let c = to_srgb(max(textureLoad(source, vec2<i32>(min(texel, last)), 0).rgb, vec3<f32>(0.0)));
+    let steps = post.retro.y;
+    let shift = post.retro.z * retro_threshold(texel);
+    return from_srgb(clamp(floor(c * steps + 0.5 + shift) / steps, vec3<f32>(0.0), max(c, vec3<f32>(1.0))));
+}
+
 @fragment
 fn fs_upscale(in: Full) -> @location(0) vec4<f32> {
+    if post.retro.x > 0.0 {
+        return vec4<f32>(retro_pixel(in.at.xy), 1.0);
+    }
     let px = post.output.xy;
     let uv = in.uv;
     var e: vec3<f32>;

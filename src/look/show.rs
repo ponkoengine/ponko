@@ -10,12 +10,12 @@ use glam::Vec2;
 use glam::{Quat, Vec3};
 
 #[cfg(feature = "3d")]
-use super::{FogLook, PictureCurve, PictureLook, SkyKind, SkyLook, SunLook, WeatherKind, WeatherLook};
+use super::{FogLook, PictureCurve, PictureLook, SkyKind, SkyLook, StyleLook, SunLook, WeatherKind, WeatherLook};
 use super::{LevelLook, WholeLook};
 use crate::color::Color;
 use crate::ctx::Ctx;
 #[cfg(feature = "3d")]
-use crate::render::{Precipitation, PrecipitationKind, SceneSettings, SkyKit, Tonemap, Wind};
+use crate::render::{Outline, Precipitation, PrecipitationKind, Retro, SceneSettings, SkyKit, Tonemap, Toon, Wind};
 #[cfg(feature = "3d")]
 use crate::texture::Texture;
 
@@ -192,6 +192,12 @@ shown! { c, v;
     #[cfg(feature = "3d")]
     grain: f32 { c.scene3d.post.film_grain } { c.scene3d.post.film_grain = v }
     #[cfg(feature = "3d")]
+    toon: AtOnce<Option<Toon>> { AtOnce(c.scene3d.lighting.toon) } { c.scene3d.lighting.toon = v.0 }
+    #[cfg(feature = "3d")]
+    outline: Option<Outline> { c.scene3d.post.outline } { c.scene3d.post.outline = v }
+    #[cfg(feature = "3d")]
+    retro: AtOnce<Option<Retro>> { AtOnce(c.scene3d.post.retro) } { c.scene3d.post.retro = v.0 }
+    #[cfg(feature = "3d")]
     colors: AtOnce<Option<Texture>> { AtOnce(c.scene3d.post.lut) } { c.scene3d.post.lut = v.0 }
 }
 
@@ -215,6 +221,13 @@ impl Blend for bool {
 impl Blend for Color {
     fn blend(a: Color, b: Color, t: f32) -> Color {
         a.lerp(b, t)
+    }
+}
+
+#[cfg(feature = "3d")]
+impl Blend for Option<Outline> {
+    fn blend(a: Self, b: Self, t: f32) -> Self {
+        Outline::between(a, b, t)
     }
 }
 
@@ -614,6 +627,19 @@ impl Shown {
             grain: Some(self.grain),
             colors: look.picture.colors.take(),
         };
+        let toon = self.toon.0.unwrap_or(Toon::OFF);
+        let line = self.outline.unwrap_or(Outline::new(Outline::default().color, 0.0));
+        let retro = self.retro.0.unwrap_or(Retro::lines(0));
+        look.style = StyleLook {
+            light_steps: Some(toon.steps),
+            rim: look.style.rim.or(Some(toon.rim)),
+            outline: Some(line.width),
+            outline_color: look.style.outline_color.or(Some(line.color)),
+            pixel_lines: Some(retro.lines),
+            pixel_colors: look.style.pixel_colors.or(Some(retro.colors)),
+            dither: look.style.dither.or(Some(retro.dither)),
+            wobble: look.style.wobble.or(Some(retro.wobble)),
+        };
     }
 
     #[cfg(feature = "3d")]
@@ -629,6 +655,7 @@ impl Shown {
             fog,
             weather,
             picture,
+            style,
             camera,
             ..
         } = look;
@@ -704,6 +731,38 @@ impl Shown {
                 PictureCurve::HuePreserving => Tonemap::HuePreserving,
                 PictureCurve::None => Tonemap::None,
             };
+        }
+        if let Some(steps) = style.light_steps {
+            self.toon.0 = (steps > 1).then(|| {
+                let mut toon = self.toon.0.unwrap_or_default();
+                toon.steps = steps;
+                toon
+            });
+        }
+        if let Some(toon) = &mut self.toon.0 {
+            set(&mut toon.rim, style.rim);
+        }
+        if let Some(width) = style.outline {
+            self.outline = (width > 0.0).then(|| {
+                let mut line = self.outline.unwrap_or_default();
+                line.width = width;
+                line
+            });
+        }
+        if let Some(line) = &mut self.outline {
+            set(&mut line.color, style.outline_color);
+        }
+        if let Some(lines) = style.pixel_lines {
+            self.retro.0 = (lines > 0).then(|| {
+                let mut retro = self.retro.0.unwrap_or_default();
+                retro.lines = lines;
+                retro
+            });
+        }
+        if let Some(retro) = &mut self.retro.0 {
+            set(&mut retro.colors, style.pixel_colors);
+            set(&mut retro.dither, style.dither);
+            set(&mut retro.wobble, style.wobble);
         }
         if let Some(name) = &picture.colors {
             match c.gfx.try_load_texture(name) {

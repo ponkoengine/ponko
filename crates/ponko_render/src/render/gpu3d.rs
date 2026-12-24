@@ -91,6 +91,8 @@ pub mod material_input_rules;
 mod material_inputs;
 mod mesh_arena;
 #[doc(hidden)]
+pub mod outline;
+#[doc(hidden)]
 pub mod passes;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
@@ -383,6 +385,9 @@ pub struct Renderer3D {
     /// The light shafts' own pass (`LightShaftMode::Half` and `Quarter`),
     /// made the first frame one is on (see `shafts.rs`).
     shaft_pass: Option<shafts::ShaftPass>,
+    /// The outlines' pass, and whether this frame has any (`outline.rs`).
+    outline_pass: Option<outline::OutlinePass>,
+    outlines: bool,
     no_decal_view: wgpu::TextureView,
     /// The physical sky: made into `sky_view` each frame, then drawn behind
     /// everything. Only with an atmosphere.
@@ -1390,6 +1395,8 @@ impl Renderer3D {
             no_spread,
             no_shafts,
             shaft_pass: None,
+            outline_pass: None,
+            outlines: false,
             frame_buffer,
             sky_view,
             sky_texture,

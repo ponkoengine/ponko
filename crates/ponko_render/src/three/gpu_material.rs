@@ -26,7 +26,9 @@ pub struct MaterialUniform {
     /// which are on ([`super::layer_bits`]), each map's slot (two bits per
     /// [`super::MapKind`]), which of the two slots are bound (bits 0 and 1)
     /// and how much shows where it is hidden (bits 8 to 15, of 255; read
-    /// with or without layers, see [`InFront::Faint`]),
+    /// with or without layers, see [`InFront::Faint`]), the material's own
+    /// light in steps (bits 16 to 30, see [`super::Toon`]) and whether it has
+    /// no outlines (bit 31),
     /// and alpha coverage for the transparent transmission pass.
     pub layer_info: [u32; 4],
     /// Clear coat (amount, roughness, normal map strength), how often the
@@ -198,6 +200,8 @@ impl GpuMaterialDesc {
         if let InFront::Faint(share) = desc.in_front {
             gpu.uniform.layer_info[2] |= ((share.clamp(0.0, 1.0) * 255.0).round() as u32) << 8;
         }
+        // `mesh.wgsl`'s `ponko_toon` and `mesh_main.wgsl`'s `opaque_color`.
+        gpu.uniform.layer_info[2] |= super::Toon::of_material(desc.toon) | u32::from(!desc.outlined) << 31;
         gpu.set_uvs(desc, live);
         // `mesh.wgsl`'s `fog`: what the fog always leaves of the surface.
         gpu.uniform.uv_transform[0][3] = 1.0 - desc.fog_limit.clamp(0.0, 1.0);

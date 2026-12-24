@@ -151,6 +151,10 @@ pub struct MaterialFile {
     #[field(limit = 0.0..=1.0)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub weathering: Option<f32>,
+    /// Whether it has the outlines of the level's style. Off for what would
+    /// be all lines: leaves, hair, wires.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outlined: Option<bool>,
 
     /// A layer of varnish: car paint, a wet floor.
     #[field(limit = 0.0..=1.0)]
@@ -297,6 +301,7 @@ impl MaterialFile {
             double_sided: self.double_sided.or(Some(false)),
             unlit: self.unlit.or(Some(false)),
             weathering: self.weathering.or(Some(0.0)),
+            outlined: self.outlined.or(Some(true)),
             clearcoat: self.clearcoat.or(Some(0.0)),
             clearcoat_roughness: self.clearcoat_roughness.or(Some(0.1)),
             sheen_roughness: self.sheen_roughness.or(Some(0.5)),
@@ -459,7 +464,7 @@ fn own_keys(path: &str, text: &str, problems: &mut Vec<String>) -> Result<Map<St
 }
 
 /// Every key of a material but its format and version.
-const KEYS: [&str; 34] = [
+const KEYS: [&str; 35] = [
     "based_on",
     "base_color",
     "base_color_texture",
@@ -485,6 +490,7 @@ const KEYS: [&str; 34] = [
     "double_sided",
     "unlit",
     "weathering",
+    "outlined",
     "clearcoat",
     "clearcoat_roughness",
     "sheen",

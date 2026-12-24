@@ -598,6 +598,12 @@ features! {
     /// prepass (`LightShaftMode::Half` and `Quarter`), whose image every
     /// lit surface reads.
     LIGHT_SHAFTS = 58, "light shafts";
+    /// Lines round everything solid (`Post::outline`), drawn over the
+    /// opaque frame from its depth: the transparent pass runs for them.
+    OUTLINES = 59, "outlines";
+    /// Transparent surfaces read the scene: they get a copy of it with the
+    /// outlines on it.
+    OUTLINED_COPY = 60, "outlined scene copy";
 }
 
 impl Features {
@@ -633,6 +639,8 @@ impl Features {
         (Features::MOTION_KEPT, Features::VELOCITY),
         (Features::PLATFORM_UPSCALE, Features::UPSCALE),
         (Features::REACTIVE_MASK, Features::SPLIT),
+        (Features::OUTLINES, Features::SPLIT),
+        (Features::OUTLINED_COPY, Features::OUTLINES),
         (Features::REACTIVE_MASK, Features::PLATFORM_UPSCALE),
     ];
 
@@ -1483,14 +1491,37 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
                 ],
             ),
             step(
-                "refraction mips",
-                on(F::REFRACTION_MIPS),
-                &[u(SceneCopy, A::Sample), u(RefractionMips, A::Color)],
-            ),
-            step(
                 "depth copy",
                 on(F::DEPTH_COPY),
                 &[u(SceneDepth, A::SampleMs), u(SceneDepthCopy, A::Depth)],
+            ),
+            step(
+                "outlines",
+                on(F::OUTLINES),
+                &[
+                    u(SceneCopy, A::Sample),
+                    u(SceneDepth, A::SampleMs).off(F::DEPTH_COPY),
+                    u(SceneDepthCopy, A::SampleMs).on(F::DEPTH_COPY),
+                    u(SceneColor, A::ColorLoad).on(F::MSAA),
+                    u(TaaInput, A::Resolve).on(F::MSAA.with(F::TAA)),
+                    u(Hdr, A::Resolve).on(F::MSAA).off(F::TAA),
+                    u(TaaInput, A::ColorLoad).on(F::TAA).off(F::MSAA),
+                    u(Hdr, A::ColorLoad).off(F::MSAA.with(F::TAA)),
+                ],
+            ),
+            step(
+                "outlined scene copy",
+                on(F::OUTLINED_COPY),
+                &[
+                    u(TaaInput, A::CopyFrom).on(F::TAA),
+                    u(Hdr, A::CopyFrom).off(F::TAA),
+                    u(SceneCopy, A::CopyTo),
+                ],
+            ),
+            step(
+                "refraction mips",
+                on(F::REFRACTION_MIPS),
+                &[u(SceneCopy, A::Sample), u(RefractionMips, A::Color)],
             ),
             step(
                 "color",

@@ -312,6 +312,8 @@ impl Renderer3D {
                 .only_if(self.screen.ssr.is_some() && targets.ssr.as_ref().is_some_and(|s| s.coarse_depth().is_some())),
             Features::REFRACTION_MIPS.only_if(targets.refraction().is_some()),
             Features::SPLIT.only_if(has(|p| matches!(p, Part::Transparent))),
+            Features::OUTLINES.only_if(self.outlines_on()),
+            Features::OUTLINED_COPY.only_if(self.outlines_on() && self.reads_scene_copy()),
             Features::VIEW_MODEL_SEE_THROUGH.only_if(self.view_model_see_through_pass()),
             Features::DEPTH_COPY.only_if(targets.depth_copy.is_some()),
             Features::TAA.only_if(self.screen.taa_on && self.screen.taa.is_some() && targets.taa.is_some()),

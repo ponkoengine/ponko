@@ -133,6 +133,25 @@ impl Renderer3D {
         } else {
             scene
         };
+        // Large pixels: nothing that blends them with their neighbours or
+        // with the last frame.
+        let retro_post;
+        let retro_scene;
+        let scene = if scene.post.retro.is_some() {
+            retro_post = crate::d3::Post {
+                upscaler: crate::render::Upscaler::Bilinear,
+                anti_aliasing: crate::render::AntiAliasing::None,
+                sharpen: 0.0,
+                ..*scene.post
+            };
+            retro_scene = Scene3D {
+                post: &retro_post,
+                ..*scene
+            };
+            &retro_scene
+        } else {
+            scene
+        };
         let &Scene3D { frame, camera, .. } = scene;
         let view = {
             crate::profile_scope!("render/prepare/view");
@@ -629,14 +648,19 @@ impl Renderer3D {
             ..
         } = scene;
         self.prepare_shaft_pass(device, sky);
+        self.prepare_outlines(device, post);
         // The scene is drawn at `size` and scaled to the window's `window`.
-        let size = scaled_size_with_cap(
-            window,
-            post.render_scale,
-            device.limits().max_texture_dimension_2d,
-            self.window_render_scale_cap,
-        );
-        let upscaled = size != window;
+        let size = match post.retro {
+            Some(retro) => retro.size(window),
+            None => scaled_size_with_cap(
+                window,
+                post.render_scale,
+                device.limits().max_texture_dimension_2d,
+                self.window_render_scale_cap,
+            ),
+        };
+        // The scaling pass also takes away colors (`Retro::colors`).
+        let upscaled = size != window || post.retro.is_some();
         let (near, far) = frame.camera_planes;
         self.generation_camera = crate::render::metalfx::CameraInput {
             near: if near > 0.0 { near } else { 0.1 },
@@ -1873,6 +1897,12 @@ impl Renderer3D {
             weather_amounts: frame.weather_map.amounts,
             baked_probes: self.baked_probes.extend(0.0).to_array(),
             land: scaled(sky.land_color, 1.0),
+            toon: {
+                let mut toon = crate::three::Toon::of_world(lighting.toon);
+                toon[3] = f32::from(u8::from(post.retro.is_some_and(|r| r.wobble)));
+                toon
+            },
+            outline: crate::three::Outline::uniform(post.outline, size.1, post.retro.is_some()),
         };
         if self.screen.ssr_transparent {
             // Reflections on transparent surfaces: their strength and reach.

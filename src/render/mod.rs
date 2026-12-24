@@ -428,6 +428,8 @@ pub use crate::three::{
 };
 #[cfg(feature = "3d")]
 pub use crate::three::{MaterialLayers, Transmission};
+#[cfg(feature = "3d")]
+pub use crate::three::{Outline, Retro, Toon};
 #[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
 pub use crate::three::{SimplifiedMesh, SimplifyOptions};
 

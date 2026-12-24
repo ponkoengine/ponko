@@ -107,6 +107,10 @@ impl Page {
         &self.whole[part][name]
     }
 
+    fn number(&self, part: &str, name: &str) -> f64 {
+        self.get(part, name).as_f64().unwrap_or_default()
+    }
+
     /// Whether the setting changes anything with the others as they are.
     fn counts(&self, part: &str, name: &str) -> bool {
         let sky = self.get("sky", "kind").as_str().unwrap_or("");
@@ -116,6 +120,9 @@ impl Page {
             ("sky", "haze" | "sun_size_degrees" | "stars" | "night_light" | "land" | "light_tint") => sky != "flat",
             ("fog", "color") => sky == "flat",
             ("weather", "strength") => self.get("weather", "kind") != "dry",
+            ("style", "rim") => self.number("style", "light_steps") > 1.0,
+            ("style", "outline_color") => self.number("style", "outline") > 0.0,
+            ("style", "pixel_colors" | "dither" | "wobble") => self.number("style", "pixel_lines") > 0.0,
             _ => true,
         }
     }
@@ -178,6 +185,11 @@ fn label(part: &str, name: &str) -> Option<&'static str> {
         ("picture", "temperature") => "Warmth",
         ("picture", "vignette") => "Dark corners",
         ("picture", "colors") => "Color table",
+        ("style", "light_steps") => "Light steps",
+        ("style", "rim") => "Rim light",
+        ("style", "outline") => "Outlines",
+        ("style", "pixel_lines") => "Pixel lines",
+        ("style", "pixel_colors") => "Pixel colors",
         ("camera", "position") => "Stands at",
         ("camera", "look_at") => "Looks at",
         ("camera", "view") => "Sees",
@@ -270,7 +282,7 @@ impl LightAndSky {
             }
         });
         let parts: &[&str] = if solid {
-            &["sun", "sky", "fog", "weather", "picture", "baked", "camera"]
+            &["sun", "sky", "fog", "weather", "picture", "style", "baked", "camera"]
         } else {
             &["", "camera_2d"]
         };
@@ -567,6 +579,7 @@ fn part_ui(
         "fog" => (icons::CLOUD_FOG, "Fog"),
         "weather" => (icons::CLOUD_RAIN, "Weather"),
         "picture" => (icons::IMAGE, "Picture"),
+        "style" => (icons::PAINT_BRUSH, "Style"),
         "" => (icons::PALETTE, "Background"),
         _ => (icons::VIDEO_CAMERA, "Camera at Start"),
     };
@@ -588,7 +601,7 @@ fn part_ui(
         title,
         about: &about,
         reset: own.then_some(back.as_str()),
-        open: !matches!(part, "picture"),
+        open: !matches!(part, "picture" | "style"),
     };
     let head = sections::head(ui, &mut kept.open, &head);
     let mut change = None;

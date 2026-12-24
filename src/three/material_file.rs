@@ -226,6 +226,7 @@ impl Graphics {
             double_sided: file.double_sided.unwrap_or_default(),
             unlit: file.unlit.unwrap_or_default(),
             weathering: unit("weathering", file.weathering, look),
+            outlined: file.outlined.unwrap_or(true),
             layers: layers(file, look),
             texture_transform: literal!(TextureTransform {
                 offset: file.offset.unwrap_or_default(),
