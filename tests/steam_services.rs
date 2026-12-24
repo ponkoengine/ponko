@@ -139,7 +139,7 @@ fn a_game_pauses_while_the_overlay_is_open() {
     let (steam, fake) = Steam::fake();
     let world = Game::new("steam", 64, 64)
         .headless_frames(true)
-        .system(move |ctx| {
+        .system(move |ctx: &mut Ctx| {
             match ctx.time.frame() {
                 3 => fake.set_overlay(true),
                 6 => fake.set_overlay(false),
@@ -336,7 +336,7 @@ fn the_guide_game_syncs_saves_tracks_the_overlay_and_unlocks() {
             // Another computer may have played since: the newest copy wins.
             let _ = at_launch.sync_cloud(&mut ctx.storage, &["saves/"]);
         })
-        .system(move |ctx| {
+        .system(move |ctx: &mut Ctx| {
             steam.update(); // once a frame: the overlay's state, the text input
             if steam.overlay_open() {
                 ctx.time.pause();

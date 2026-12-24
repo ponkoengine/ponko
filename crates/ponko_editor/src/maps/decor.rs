@@ -90,11 +90,14 @@ fn wanted(
         .collect();
     let terrains: Vec<_> = sets.iter().map(terrain::of).collect();
     let mut shows: HashMap<u32, Option<(&TerrainSet, TerrainMarks)>> = HashMap::new();
+    // Rules have straight rows, also where those of the map aren't.
+    let shape = map.lay().shape;
+    let next = |cell: IVec2, by: IVec2| shape.bent(shape.straight(cell) + by);
     let near = TerrainMarks::PLACES.into_iter().chain([IVec2::ZERO]);
     let cells: HashSet<IVec2> = match around {
         Some(cells) => cells
             .iter()
-            .flat_map(|cell| near.clone().map(move |by| *cell + by))
+            .flat_map(|cell| near.clone().map(move |by| next(*cell, by)))
             .collect(),
         None => cells::area(grid.origin - 1, grid.origin + grid.size).collect(),
     };
@@ -109,7 +112,7 @@ fn wanted(
     }
     for cell in around.iter().flat_map(|_| &cells) {
         for by in near.clone() {
-            shows.entry(grid.get(*cell + by)).or_default();
+            shows.entry(grid.get(next(*cell, by))).or_default();
         }
     }
     for (gid, shown) in &mut shows {
@@ -131,8 +134,10 @@ fn wanted(
         if was != 0 && !known.contains(&was) {
             continue;
         }
-        let shown = |at: IVec2| shows.get(&grid.get(at)).copied().flatten();
-        let now = Decoration::pick(&rules, cell, shown).and_then(numbered).unwrap_or(0);
+        let shown = |at: IVec2| shows.get(&grid.get(shape.bent(at))).copied().flatten();
+        let now = Decoration::pick(&rules, shape.straight(cell), shown)
+            .and_then(numbered)
+            .unwrap_or(0);
         if was != now {
             out.push((cell, was, now));
         }

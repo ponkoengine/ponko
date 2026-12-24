@@ -1387,7 +1387,7 @@ fn flow_benches(b: &mut Bench) {
                     prelude::{Game, vec2},
                 };
                 let world = Game::new("bench", 1, 1)
-                    .sim_system(|ctx| {
+                    .sim_system(|ctx: &mut Ctx| {
                         ctx.world
                             .query::<&mut Transform2D>()
                             .par_for_each(|t| t.position.x += 1.0);
@@ -1617,13 +1617,13 @@ fn flow_benches(b: &mut Bench) {
         || (),
         |_| {
             let world = ponko::prelude::Game::new("bench", 1, 1)
-                .sim_system(|ctx| {
+                .sim_system(|ctx: &mut Ctx| {
                     for i in 0..100_000u32 {
                         ctx.events
                             .send(Hit(ponko::prelude::Entity::from_bits(u64::from(i)), i as f32));
                     }
                 })
-                .sim_system(|ctx| {
+                .sim_system(|ctx: &mut Ctx| {
                     let total: f32 = ctx.events.read::<Hit>().iter().map(|h| h.1).sum();
                     black_box(total);
                 })
@@ -1638,7 +1638,7 @@ fn flow_benches(b: &mut Bench) {
         || (),
         |_| {
             let world = ponko::prelude::Game::new("bench", 1, 1)
-                .sim_system(|ctx| {
+                .sim_system(|ctx: &mut Ctx| {
                     black_box(ctx.time.sim_tick());
                 })
                 .run_headless(10_000);
@@ -1654,7 +1654,7 @@ fn flow_benches(b: &mut Bench) {
         |_| {
             let world = ponko::prelude::Game::new("bench", 1, 1)
                 .headless_frames(true)
-                .sim_system(|ctx| {
+                .sim_system(|ctx: &mut Ctx| {
                     black_box(ctx.time.sim_tick());
                 })
                 .run_headless(10_000);

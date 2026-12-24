@@ -56,7 +56,6 @@ use crate::render::Lighting;
 /// (measured times per preset are in [`CloudQuality`]). On a WebGL2-class
 /// GPU the clouds are always the flat layer.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct SkyKit {
     /// The clouds: how many, what kind, the wind.
     pub clouds: Clouds,
@@ -178,7 +177,6 @@ impl SkyKit {
 /// assert!(storm.coverage > Clouds::default().coverage);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct Clouds {
     /// How much of the sky is clouded, 0 (clear) to 1 (overcast). Default
     /// 0.5.

@@ -459,10 +459,11 @@ press Tab or an arrow key before Enter does anything. Mark the node it
 should open on with `.focused()` (or `ui.set_initial_focus(id, true)`): every
 push of that screen focuses it, so the menu is ready for Enter at
 once, and opens on it again the next time it is pushed. `ui.set_focus(id)`
-moves the focus from code at any time (it returns `false`, and leaves the
-focus alone, for a node that can't take it: not a button, text input, toggle
-or slider, disabled, hidden or not on the top screen), and `ui.clear_focus()`
-takes it away.
+moves the focus from code at any time, and `ui.clear_focus()` takes it away.
+Given a row or a whole [UI file](ui-files.md), `set_focus` finds the button in it:
+the one marked to start on, or else the first. It returns `false`, and leaves the
+focus alone, if there is nothing that can take it: no button, text input, toggle or
+slider, or only ones that are disabled, hidden or not on the top screen.
 
 ```rust
 # use ponko::prelude::*;
@@ -478,8 +479,8 @@ ctx.ui.set_focus(quit); // now Quit has it
 
 C++: `tree.set_initial_focus(id)`, `tree.set_focus(id)` and
 `tree.clear_focus()`; C: `ponko_ctx_ui_set_initial_focus`,
-`ponko_ctx_ui_set_focus` (`PONKO_INVALID_ARGUMENT` for a node that can't take
-the focus) and `ponko_ctx_ui_clear_focus`.
+`ponko_ctx_ui_set_focus` (`PONKO_INVALID_ARGUMENT` if nothing in the node can
+take the focus) and `ponko_ctx_ui_clear_focus`.
 
 ### HUDs
 

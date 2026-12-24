@@ -92,7 +92,7 @@ fn whoever_shows_a_map_hears_what_was_painted_and_undone() {
     apply(&change, false);
     assert!(matches!(since(&file, painted), Since::Painted(_)));
     assert_eq!(get(&file).unwrap().grids, map.grids);
-    let change = Change::map(&file, |map| drop(map.add_layer("New", Some(3)))).unwrap();
+    let change = Change::map(&file, |map| _ = map.add_layer("New", Some(3))).unwrap();
     apply(&change, true);
     assert!(matches!(since(&file, painted), Since::More));
     apply(&change, false);

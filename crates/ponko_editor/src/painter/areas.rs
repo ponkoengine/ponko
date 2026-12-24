@@ -22,7 +22,12 @@ impl Painter {
     /// The tiles in the selected cells, and where the first of them is.
     pub fn chosen_tiles(&self, map: &Map, layer: u32) -> Option<(IVec2, Stamp)> {
         let grid = map.grids.get(&layer)?;
-        let cells: Vec<_> = self.chosen.iter().map(|&cell| (cell, grid.get(cell))).collect();
+        let mut cells: Vec<_> = self.chosen.iter().map(|&cell| (cell, grid.get(cell))).collect();
+        let first = cells.iter().map(|c| c.0).reduce(IVec2::min)?;
+        let even = map.lay().even(first);
+        if even != first {
+            cells.push((even, 0));
+        }
         Stamp::of(&cells).filter(|(_, stamp)| !stamp.is_empty())
     }
 
@@ -74,15 +79,17 @@ impl Painter {
         true
     }
 
-    /// Has the selected tiles lie `by` cells further, or a copy of them.
-    pub fn move_chosen(&mut self, doc: &mut Document, target: &Target, layer: u32, by: IVec2, copy: bool) {
+    /// Has the selected tiles, or a copy of them, lie as much further as it is
+    /// from the first cell of `way` to the other.
+    pub fn move_chosen(&mut self, doc: &mut Document, target: &Target, layer: u32, way: [IVec2; 2], copy: bool) {
         let Ok(map) = maps::get(&target.file) else { return };
         let Some(grid) = map.grids.get(&layer) else { return };
+        let lay = map.lay();
         let mut new: HashMap<IVec2, u32> = HashMap::new();
         if !copy {
             new.extend(self.chosen.iter().map(|&cell| (cell, 0)));
         }
-        let tiles = self.chosen.iter().map(|&cell| (cell + by, grid.get(cell)));
+        let tiles = self.chosen.iter().map(|&cell| (lay.moved(cell, way), grid.get(cell)));
         new.extend(tiles.filter(|(_, gid)| *gid != 0));
         let (change, _) = painted(&map, &target.file, layer, new);
         drop(map);
@@ -90,7 +97,7 @@ impl Painter {
             let label = if copy { "Copy Tiles" } else { "Move Tiles" };
             doc.edit(label, |tx| super::put(tx, change));
         }
-        self.chosen = self.chosen.iter().map(|&cell| cell + by).collect();
+        self.chosen = self.chosen.iter().map(|&cell| lay.moved(cell, way)).collect();
     }
 }
 

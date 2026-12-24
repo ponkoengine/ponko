@@ -90,7 +90,6 @@ pub enum ParticleDirection3D {
 /// assert_eq!(settings.turbulence.strength, 0.5);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct ParticleTurbulence3D {
     /// The fastest the field moves a particle, in units per second along
     /// each axis. 0 (the default) switches turbulence off. Not negative.
@@ -215,7 +214,6 @@ pub enum ParticleBlend3D {
 /// New fields may be added in any release: start from [`Default`] and use
 /// the `with_*` methods, or set the public fields of a `mut` value.
 #[derive(Debug, Clone)]
-#[non_exhaustive]
 pub struct ParticleSettings3D {
     /// Continuous particles per second. Zero emits only bursts.
     pub rate: f32,

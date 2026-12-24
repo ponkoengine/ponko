@@ -1138,8 +1138,8 @@ impl Ui {
             return;
         }
         let Some(mut layout) = self.node_layout(id) else { return };
-        // One that the node was given stays.
-        if layout.style.padding == room(from.unwrap_or_default()) {
+        // One that the node was given stays, also none.
+        if !layout.fit.bare && layout.style.padding == room(from.unwrap_or_default()) {
             layout.style.padding = room(to.unwrap_or_default());
             self.set_layout(id, layout);
         }

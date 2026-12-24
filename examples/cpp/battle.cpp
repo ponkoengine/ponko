@@ -314,7 +314,7 @@ static void reinforce(ponko::ctx& ctx, Battle& b) {
 
 /// Blue's general: attack red's base, or defend when outnumbered 2 to 1.
 static void blue_ai(ponko::ctx& ctx, Battle& b) {
-    const Score s = ctx.world().resource<Score>();
+    const Score s = ctx.resource<Score>();
     const vec2 goal = s.blue_alive * 2 < s.red_alive ? b.bases[BLUE] : b.bases[RED];
     if (b.rally[BLUE].x != goal.x || b.rally[BLUE].y != goal.y) b.set_rally(BLUE, goal);
 }
@@ -459,7 +459,7 @@ int main() {
         ponko::game game("battle", 1, 1);
         game.seed(seed);
         battle_systems(game, battle).sim_system([&](ponko::ctx& ctx) {
-            const Score s = ctx.world().resource<Score>();
+            const Score s = ctx.resource<Score>();
             if (s.winner != 0) start_round(ctx, battle);   // headless rounds restart on their own
             if (ctx.sim_tick() % 120 == 0)
                 std::printf("tick %llu: red %u blue %u, rounds %u-%u\n", (unsigned long long)ctx.sim_tick(),

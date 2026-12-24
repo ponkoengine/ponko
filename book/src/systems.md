@@ -140,11 +140,11 @@ let game = Game::new("Options", 1280, 720)
 - `access(declaration)` says what it reads and writes
   ([Declared system access](system-access.md)).
 
-A closure passed to `add` writes out its parameter type
-(`|ctx: &mut Ctx| ...`), because `add` also takes
+`sim_system` and `system` take the same options: `.system(menu.run_if(..))`,
+`.sim_system(grow.every(30))`. A closure writes out its parameter type
+(`|ctx: &mut Ctx| ...`), because there are also
 [view systems](system-access.md), whose parameter is a `SystemView`.
-`sim_system` and `system` only take `Ctx` systems, so their closures need
-no type. In C++ the same options are arguments of `game::add`.
+In C++ the options are arguments of `game::add`.
 
 ## One frame, in order
 
@@ -576,8 +576,7 @@ they read and write, and view systems (which take `&mut SystemView`) get only wh
 declared; see [Declared system access](system-access.md). With
 `Game::parallel_systems(true)`, view systems that don't conflict run at the
 same time; see [Parallel systems](parallel-systems.md) for the rules and
-for when it pays off. Existing unannotated `sim_system`
-callbacks remain usable and exclusive.
+for when it pays off.
 See [the architecture](../../ARCHITECTURE.md)
 for current subsystem boundaries.
 
@@ -636,7 +635,7 @@ fn main() -> Result<(), Error> {
             Ok(())
         })
         .fixed_hz(60)
-        .sim_system(|_ctx| {})
+        .sim_system(|_ctx: &mut Ctx| {})
         .try_run()?;
     Ok(())
 }

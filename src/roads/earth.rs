@@ -14,7 +14,8 @@ impl RoadNetwork {
     /// The height of the ground at a place (x and z) with the roads in it,
     /// from its height without them: flat under a road, and beside it a bank
     /// as steep as its kind says, up or down to where the ground is its own
-    /// again. Bridges leave the ground alone.
+    /// again. Under a bridge the ground is its own, except where it would
+    /// come through the deck.
     ///
     /// Use it wherever the game asks for the ground: under houses, for the
     /// camera, for the terrain. For a terrain that builds on worker threads
@@ -25,7 +26,7 @@ impl RoadNetwork {
         // the road is that says so.
         let (mut low, mut high) = ((f32::MIN, 0.0f32), (f32::MAX, 0.0f32));
         let mut under = f32::MAX;
-        self.each_near(at, |road, y, far| {
+        self.each_near(at, |road, y, far, bridge| {
             let kind = &self.kinds[road];
             if !kind.earthworks {
                 return;
@@ -34,6 +35,9 @@ impl RoadNetwork {
             let out = far - kind.half() - kind.verge;
             if out <= 0.0 {
                 under = under.min(y);
+            }
+            if bridge {
+                return;
             }
             let out = out.max(0.0);
             let room = REACH - kind.half() - kind.verge - 1.0;
@@ -66,8 +70,10 @@ impl RoadNetwork {
     #[must_use]
     pub fn beside(&self, at: Vec2) -> f32 {
         let mut best = f32::INFINITY;
-        self.each_near(at, |kind, _, far| {
-            best = best.min((far - self.kinds[kind].half()).max(0.0));
+        self.each_near(at, |kind, _, far, bridge| {
+            if !bridge {
+                best = best.min((far - self.kinds[kind].half()).max(0.0));
+            }
         });
         best
     }
@@ -82,26 +88,27 @@ impl RoadNetwork {
         }
     }
 
-    /// Each piece near a place: its kind, how high it lies there, how far
-    /// away it is.
-    fn each_near(&self, at: Vec2, mut each: impl FnMut(usize, f32, f32)) {
+    /// Each piece near a place, on the ground and as a bridge apart: its
+    /// kind, how high it lies there, how far away it is, whether that is the
+    /// bridge.
+    fn each_near(&self, at: Vec2, mut each: impl FnMut(usize, f32, f32, bool)) {
         for (id, from, end) in self.cells_near(at) {
             let piece = &self.pieces[id];
-            let (mut far, mut height) = (REACH * REACH, None);
+            let mut nearest = [(REACH * REACH, None); 2];
             for i in *from as usize..*end as usize {
-                if piece.bridge[i] {
-                    continue;
-                }
                 let (a, b) = (piece.points[i], piece.points[i + 1]);
                 let line = flat(b) - flat(a);
                 let part = ((at - flat(a)).dot(line) / line.length_squared().max(1e-6)).clamp(0.0, 1.0);
                 let d = at.distance_squared(flat(a) + line * part);
-                if d < far {
-                    (far, height) = (d, Some(a.y + (b.y - a.y) * part));
+                let best = &mut nearest[usize::from(piece.bridge[i])];
+                if d < best.0 {
+                    *best = (d, Some(a.y + (b.y - a.y) * part));
                 }
             }
-            if let Some(height) = height {
-                each(piece.kind.min(self.kinds.len() - 1), height, far.sqrt());
+            for (bridge, (far, height)) in [false, true].into_iter().zip(nearest) {
+                if let Some(height) = height {
+                    each(piece.kind.min(self.kinds.len() - 1), height, far.sqrt(), bridge);
+                }
             }
         }
     }

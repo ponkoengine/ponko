@@ -292,7 +292,8 @@ every pair.
 ## A walking character
 
 `d3::Character` is a kinematic capsule that walks: it slides along walls,
-climbs slopes up to `max_slope`, steps up ledges up to `step_height`, stays
+climbs slopes up to `max_slope`, steps up ledges up to `step_height` and
+stairs whose treads are nearly as deep as its radius (25 cm for 0.3), stays
 on the ground going downhill (`snap_distance`), pushes light dynamic bodies
 (as if it weighed `push_mass`) and sets off sensors. Its `d3::Transform`
 position is at its **feet**. Set `velocity` (x and z to walk, y to jump)

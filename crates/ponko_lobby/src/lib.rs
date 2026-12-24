@@ -100,7 +100,6 @@ pub enum AddressKey {
 /// limits.idle_timeout = Duration::from_secs(30);
 /// ```
 #[derive(Clone, Debug)]
-#[non_exhaustive]
 pub struct LobbyLimits {
     /// What counts as one address (default [`AddressKey::Ip`]).
     pub address_key: AddressKey,

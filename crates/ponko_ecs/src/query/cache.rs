@@ -83,7 +83,6 @@ pub enum QueryCache {
 /// assert_eq!(world.query_cache_policy().min_archetypes, 256);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct QueryCachePolicy {
     /// Fewest archetypes in the world for any query to use the index,
     /// hinted or not. `usize::MAX` turns the index off.
