@@ -1042,7 +1042,7 @@ impl Ctx {
         // holds them.
         let mut fresh: Option<FileShare> = None;
         let mut result = Ok(());
-        for root in roots {
+        for root in roots.iter().copied() {
             let reuse = fresh.as_ref().map(|f| f.meshes.as_slice());
             let read = fresh.as_ref().and_then(|f| f.read.as_ref());
             let loaded = self.gfx.load_node_meshes(path, fresh.is_none(), reuse, read);
@@ -1069,6 +1069,9 @@ impl Ctx {
             && let Some(old) = self.gltf_shared().0.insert(path.to_string(), fresh)
         {
             self.release_gltf(path, old.held(), None);
+        }
+        for root in roots {
+            self.watch_objects(root);
         }
         result
     }
@@ -1219,9 +1222,8 @@ impl Ctx {
     /// adopts no instances: a save's record of it goes.
     pub(crate) fn expect_gltf(&mut self, path: &str, at: Transform3D, plays: &Value) {
         let spare = self.world.spawn((NotSaved,));
-        let adopted = self.claim_saved_scene(path, at, spare);
+        self.claim_saved_scene(path, at, spare);
         self.world.despawn(spare);
-        let _ = adopted;
         if let Some(saves) = self.world.get_resource_mut::<GltfSceneSaves>()
             && let Some(scene) = saves.scenes.iter_mut().find(|s| s.root == Some(spare))
         {

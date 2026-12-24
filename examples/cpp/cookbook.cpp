@@ -747,31 +747,149 @@ static void a_wall_blocks_the_view() {
 // ANCHOR: load_level
 struct Hero {};
 
-// Builds the level from a Tiled map and turns its objects into game entities:
-// the "Spawn" object is where the hero starts, each "Coin" object becomes a coin.
+// Says what the objects of a Tiled map become, by their class: the "Spawn"
+// object is where the hero starts, each "Coin" object is a coin.
+static void level_objects(ponko::game& game) {
+    game.level_class("Spawn", [](ponko::ctx& ctx, ponko::entity e, const ponko::class_object&) {
+            ctx.world().set(e, Hero{});
+        })
+        .level_class("Coin", [](ponko::ctx& ctx, ponko::entity e, const ponko::class_object&) {
+            ctx.world().set(e, Coin{});
+        });
+}
+
 static ponko::entity load_level(ponko::ctx& ctx) {
-    const ponko::entity level = ponko::spawn_level(ctx, "tutorial_2d/cove.tmx", {0, 0});
-    for (ponko::entity e : ponko::level_entities(ctx, level)) {
-        if (!ctx.world().try_get<ponko::transform2d>(e)) continue;
-        try {
-            const std::string kind = ponko::level_object_class(ctx, e);
-            const ponko::vec2 at = ponko::level_object_of(ctx, e).position;
-            if (kind == "Spawn") ctx.world().spawn(Hero{}, ponko::transform_at(at));
-            if (kind == "Coin") ctx.world().spawn(Coin{}, ponko::transform_at(at));
-        } catch (const ponko::error&) {} // a layer or a collider, not an object
-    }
-    return level; // keep it: ponko::despawn_level(ctx, level) removes it all again
+    // Tiles, colliders and objects. Keep the entity:
+    // ponko::despawn_level(ctx, level) removes it all again.
+    return ponko::spawn_level(ctx, "tutorial_2d/cove.tmx", {0, 0});
 }
 // ANCHOR_END: load_level
 
 static void the_level_places_the_hero_and_the_coins() {
-    auto world = ponko::game("level", 800, 600).run_headless(1, [](ponko::ctx& ctx) { load_level(ctx); });
+    ponko::game game("level", 800, 600);
+    level_objects(game);
+    // Twice, as a restart does: the first one takes its hero and coins along.
+    auto world = game.run_headless(1, [](ponko::ctx& ctx) {
+        ponko::despawn_level(ctx, load_level(ctx));
+        load_level(ctx);
+    });
     std::size_t heroes = 0, coins = 0;
     ponko::vec2 hero_at{};
     world.each([&](const Hero&, const ponko::transform2d& t) { ++heroes; hero_at = t.position; });
     world.each([&](const Coin&) { ++coins; });
     check(heroes == 1 && hero_at.x == 40 && hero_at.y == 180, "load_level: the hero is at the Spawn object");
     check(coins == 12, "load_level: one coin for each Coin object");
+}
+
+// ANCHOR: rooms
+struct Doorway { char to[32]; }; // the room it leads to: its property "to"
+struct Crate { bool open; };
+struct Room { ponko::entity root; };  // where the hero is: part of saves
+
+// Leaves the room as it is, and comes into the other as it was left.
+static void go_to(ponko::ctx& ctx, const std::string& path) {
+    if (auto here = ctx.world().try_resource<Room>()) ponko::leave_level(ctx, here->root);
+    ponko::level_options options;
+    options.forgets = {"Bat"}; // the bats are back each time
+    ctx.world().set_resource(Room{ponko::enter_level(ctx, path.c_str(), {0, 0}, options)});
+}
+
+// E at a door goes through it. The hero comes out of the door that leads back.
+static void use_doors(ponko::ctx& ctx) {
+    if (!ctx.key_pressed(PONKO_KEY_E)) return;
+    const std::string from = ponko::level_name(ctx, ctx.world().resource<Room>().root);
+    ponko::vec2 hero{};
+    ctx.world().each([&](const Hero&, const ponko::transform2d& t) { hero = t.position; });
+    std::string to;
+    ctx.world().each([&](const Doorway& door, const ponko::transform2d& t) {
+        if (ponko::length(t.position - hero) < 24) to = door.to;
+    });
+    if (to.empty()) return;
+    go_to(ctx, to);
+    ctx.world().each([&](const Doorway& door, const ponko::transform2d& t) { if (door.to == from) hero = t.position; });
+    ctx.world().each([&](const Hero&, ponko::transform2d& t) { t.position = hero; });
+}
+
+static void rooms(ponko::game& game) {
+    level_objects(game); // the coins of the recipe above
+    game.level_class("Door", [](ponko::ctx& ctx, ponko::entity e, const ponko::class_object& object) {
+            Doorway door{};
+            object.text("to").copy(door.to, sizeof door.to - 1);
+            ctx.world().set(e, door);
+        })
+        .level_class("Chest", [](ponko::ctx& ctx, ponko::entity e, const ponko::class_object&) {
+            ctx.world().set(e, Crate{false});
+        })
+        .sim_system(use_doors, "use_doors");
+}
+
+static void first_room(ponko::ctx& ctx) {
+    ctx.world().reflect<Hero>({}); // what is reflected is remembered and saved
+    ctx.world().reflect<Crate>({ponko::field("open", &Crate::open)});
+    ctx.world().reflect_resource<Room>({ponko::entity_field("root", &Room::root)});
+    ctx.world().spawn(Hero{}, ponko::transform_at({48, 96}));
+    go_to(ctx, "rooms/hall.tmx");
+}
+// ANCHOR_END: rooms
+
+static void rooms_are_as_they_were_left_also_in_a_save() {
+    const temp_folder dir("rooms");
+    ponko::game game("rooms", 640, 480);
+    rooms(game);
+    const auto chest_is_open = [](ponko::ctx& ctx) {
+        int chests = 0, open = 0;
+        ctx.world().each([&](const Crate& c) { ++chests; open += c.open; });
+        check(chests == 1, "rooms: one chest, of one room");
+        return open == 1;
+    };
+    const auto in = [](ponko::ctx& ctx, const char* path) {
+        const Room room = ctx.world().resource<Room>();
+        return ponko::level_name(ctx, room.root) == path && ponko::entered_level(ctx, path) == room.root;
+    };
+    const auto to_the_door = [](ponko::ctx& ctx) {
+        ponko::vec2 at{};
+        ctx.world().each([&](const Doorway&, const ponko::transform2d& t) { at = t.position; });
+        ctx.world().each([&](const Hero&, ponko::transform2d& t) { t.position = at; });
+    };
+    game.data_dir(dir.str().c_str())
+        .sim_system([&, now = 0](ponko::ctx& ctx) mutable {
+            auto w = ctx.world();
+            for (int tick : {5, 15}) {
+                if (now == tick) ctx.feed_input(ponko::input_event::key(PONKO_KEY_E, true));
+                if (now == tick + 1) ctx.feed_input(ponko::input_event::key(PONKO_KEY_E, false));
+            }
+            if (now == 2) {
+                check(in(ctx, "rooms/hall.tmx") && w.count<Coin>() == 2, "rooms: the hall first");
+                ponko::entity coin = 0;
+                w.each([&](ponko::entity e, const Coin&) { coin = e; });
+                w.despawn(coin);
+                w.each([](Crate& c) { c.open = true; });
+                // Dropped loot stays in the room it was dropped in.
+                w.set_level(w.spawn(Coin{}, ponko::transform_at({64, 64})), w.resource<Room>().root);
+                w.set_level(w.spawn(Coin{}, ponko::transform_at({80, 64})), w.resource<Room>().root);
+                to_the_door(ctx);
+            }
+            if (now == 10) {
+                check(in(ctx, "rooms/crypt.tmx") && !chest_is_open(ctx) && w.count<Coin>() == 0, "rooms: the crypt");
+                check(ponko::remembers_level(ctx, "rooms/hall.tmx"), "rooms: the hall is remembered");
+                ctx.save_world("quick");
+                w.each([](Crate& c) { c.open = true; });
+            }
+            if (now == 12) {
+                ctx.load_world("quick");
+                check(in(ctx, "rooms/crypt.tmx") && !chest_is_open(ctx), "rooms: a load opens the room of the save");
+            }
+            if (now == 20) {
+                check(in(ctx, "rooms/hall.tmx") && chest_is_open(ctx) && w.count<Coin>() == 3, "rooms: the hall as it was left");
+                ponko::forget_level(ctx, "rooms/crypt.tmx");
+                ponko::forget_levels(ctx);
+                check(!ponko::remembers_level(ctx, "rooms/crypt.tmx"), "rooms: forgotten");
+                const ponko::entity twin = ponko::enter_level_as(ctx, "twin", "rooms/hall.tmx", {400, 0});
+                check(w.count<Coin>() == 5 && ponko::leave_level(ctx, twin) && !ponko::leave_level(ctx, twin), "rooms: twice at once");
+            }
+            now++;
+        }, "script")
+        .run_headless(25, first_room);
 }
 
 // ANCHOR: attach
@@ -2048,6 +2166,7 @@ int main() {
     knockback_sends_the_body_away_from_the_blow();
     a_wall_blocks_the_view();
     the_level_places_the_hero_and_the_coins();
+    rooms_are_as_they_were_left_also_in_a_save();
     the_sword_follows_the_hero();
     f5_saves_and_f9_restores();
     a_setting_is_kept_between_runs();

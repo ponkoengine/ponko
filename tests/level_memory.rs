@@ -124,7 +124,10 @@ fn check(ctx: &mut Ctx, room: Entity) {
     let chest = object(ctx, 3).unwrap();
     let c = ctx.world.get::<Chest>(chest).unwrap().clone();
     assert!(c.open && c.holds == "key");
-    assert!(ctx.world.is_alive(c.by.unwrap()), "the hero is outside the level and stays");
+    assert!(
+        ctx.world.is_alive(c.by.unwrap()),
+        "the hero is outside the level and stays"
+    );
     let mut bats: Vec<i32> = ctx.world.query::<&Bat>().iter().map(|b| b.hp).collect();
     bats.sort_unstable();
     assert_eq!(bats, [1, 9], "the one that was hit, and the one that was dropped");
@@ -237,7 +240,12 @@ fn an_ldtk_level_remembers_too() {
     game().run_headless_with(0, |ctx| {
         let level = |ctx: &mut Ctx| ctx.enter_level("world.ldtk", Vec2::ZERO, LevelOptions::default());
         let root = level(ctx).unwrap();
-        let mut all: Vec<Entity> = ctx.world.query::<(Entity, &LevelObject)>().iter().map(|(e, _)| e).collect();
+        let mut all: Vec<Entity> = ctx
+            .world
+            .query::<(Entity, &LevelObject)>()
+            .iter()
+            .map(|(e, _)| e)
+            .collect();
         all.sort_unstable_by_key(|e| e.to_bits());
         let (first, last) = (all[0], *all.last().unwrap());
         assert_ne!(first, last);
@@ -267,7 +275,9 @@ fn a_gltf_level_remembers_too() {
     const CRATE: &str = r#"{ "format": "ponko-prefab", "version": 1, "components": { "Bat": { "hp": 5 } } }"#;
     let dir = std::env::temp_dir().join(format!("ponko-test-level-memory-3d-{}", std::process::id()));
     let game = || {
-        let files = MemorySource::new("yard").with("yard.gltf", YARD).with("crate.json", CRATE);
+        let files = MemorySource::new("yard")
+            .with("yard.gltf", YARD)
+            .with("crate.json", CRATE);
         game().data_dir(&dir).setup(move |ctx| {
             ctx.assets.add_source(files.clone());
             ctx.world.reflect::<Bat>();
@@ -282,10 +292,16 @@ fn a_gltf_level_remembers_too() {
         assert!(ctx.world.get::<Chest>(chest).unwrap().open);
         let crate_ = node(ctx, root, "Crate").unwrap();
         assert_eq!(ctx.world.get::<Bat>(crate_), Some(&Bat { hp: 2 }));
-        assert_eq!(ctx.world.get::<d3::Transform>(crate_).unwrap().position, vec3(2.0, 0.0, 7.0));
+        assert_eq!(
+            ctx.world.get::<d3::Transform>(crate_).unwrap().position,
+            vec3(2.0, 0.0, 7.0)
+        );
         assert_eq!(ctx.world.query::<&Bat>().count(), 1);
     };
-    let enter = |ctx: &mut Ctx| ctx.enter_level("yard.gltf", Vec3::ZERO, LevelOptions::default()).unwrap();
+    let enter = |ctx: &mut Ctx| {
+        ctx.enter_level("yard.gltf", Vec3::ZERO, LevelOptions::default())
+            .unwrap()
+    };
     game().run_headless_with(0, |ctx| {
         let root = enter(ctx);
         let [coin, chest, crate_] = ["Coin", "Chest", "Crate"].map(|n| node(ctx, root, n).unwrap());

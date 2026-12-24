@@ -524,7 +524,10 @@ impl Ctx {
     pub(crate) fn bring_level_tiles(&mut self, root: Entity, tiles: &[(String, [i32; 2], Option<LevelTile>)]) {
         for layer in tiles.chunk_by(|a, b| a.0 == b.0) {
             if let Some(index) = self.level_layer(root, &layer[0].0) {
-                let cells: Vec<_> = layer.iter().map(|(_, cell, t)| (IVec2::from_array(*cell), *t)).collect();
+                let cells: Vec<_> = layer
+                    .iter()
+                    .map(|(_, cell, t)| (IVec2::from_array(*cell), *t))
+                    .collect();
                 self.set_level_tiles(root, index, &cells);
             }
         }

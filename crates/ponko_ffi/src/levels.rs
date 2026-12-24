@@ -4,12 +4,13 @@
 use std::ffi::{c_char, c_void};
 use std::mem::{offset_of, size_of};
 
-use ponko::prelude::Vec2;
+use ponko::prelude::{BelongsToLevel, Vec2};
 use ponko::tilemap::{AutoTile, LevelLayer, LevelObject, LevelOptions, LevelRoot, ObjectShape, TileMap};
 use ponko_ecs::Entity;
 
 use crate::ctx::{PonkoCtx, ctx_access, ctx_access_calling_back, out, text};
 use crate::descriptors::{Versioned, read_desc};
+use crate::three::PonkoTransform3D;
 use crate::types::{PonkoRect, PonkoVec2};
 use crate::{Failure, PonkoStatus, PonkoWorld, access, boundary, engine_error, error, invalid, write_text};
 
@@ -40,7 +41,7 @@ pub struct PonkoLevelOptions {
 }
 
 /// The version of `PonkoLevelOptionsEx` this header describes.
-pub const PONKO_LEVEL_OPTIONS_EX_VERSION: u32 = 1;
+pub const PONKO_LEVEL_OPTIONS_EX_VERSION: u32 = 2;
 
 /// Everything `ponko_ctx_spawn_level_ex` can be told about a level, in a
 /// layout that can grow: `PonkoLevelOptions` plus one-way ledges, saved
@@ -54,7 +55,8 @@ pub const PONKO_LEVEL_OPTIONS_EX_VERSION: u32 = 1;
 /// ponko_ctx_spawn_level_ex(ctx, "levels/cave.tmx", (PonkoVec2){0, 0}, &o, &root);
 /// ```
 ///
-/// Version 1: every field up to `mapping_count`.
+/// Version 1: every field up to `mapping_count`. Version 2 adds `forgets` and
+/// `only_gone`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct PonkoLevelOptionsEx {
@@ -80,6 +82,16 @@ pub struct PonkoLevelOptionsEx {
     pub components: *const *const c_char,
     /// How many classes and components.
     pub mapping_count: usize,
+    /// `ponko_ctx_enter_level`: classes (or names) of objects that are as in
+    /// the file each time the level is entered, like enemies that come back.
+    pub forgets: *const *const c_char,
+    /// How many of them.
+    pub forgets_count: usize,
+    /// `ponko_ctx_enter_level`: classes (or names) of which only what is
+    /// gone is remembered, for smaller saves.
+    pub only_gone: *const *const c_char,
+    /// How many of them.
+    pub only_gone_count: usize,
 }
 const _: () =
     assert!(offset_of!(PonkoLevelOptionsEx, struct_size) == 0 && offset_of!(PonkoLevelOptionsEx, version) == 4);
@@ -90,6 +102,7 @@ impl Versioned for PonkoLevelOptionsEx {
     fn len_of(version: u32) -> Option<usize> {
         match version {
             1 => Some(offset_of!(Self, mapping_count) + size_of::<usize>()),
+            2 => Some(offset_of!(Self, only_gone_count) + size_of::<usize>()),
             _ => None,
         }
     }
@@ -247,6 +260,62 @@ pub unsafe extern "C" fn ponko_ctx_spawn_level(
     })
 }
 
+/// Every option of a level at `path`; the defaults for null.
+unsafe fn options_ex(path: &str, options: *const PonkoLevelOptionsEx) -> Result<LevelOptions, Failure> {
+    if options.is_null() {
+        return Ok(LevelOptions::default());
+    }
+    let null = std::ptr::null();
+    let defaults = PonkoLevelOptionsEx {
+        struct_size: size_of::<PonkoLevelOptionsEx>() as u32,
+        version: PONKO_LEVEL_OPTIONS_EX_VERSION,
+        level: std::ptr::null(),
+        one_way: null,
+        one_way_count: 0,
+        without_saved_objects: false,
+        at_world_position: false,
+        classes: null,
+        components: null,
+        mapping_count: 0,
+        forgets: null,
+        forgets_count: 0,
+        only_gone: null,
+        only_gone_count: 0,
+    };
+    // SAFETY: forwarded caller contract for the descriptor, its arrays and strings.
+    unsafe {
+        let o = read_desc(options, defaults)?;
+        let ldtk = path
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("ldtk"));
+        if !ldtk && (o.at_world_position || o.mapping_count > 0) {
+            return Err(invalid("at_world_position and class mappings need an .ldtk project"));
+        }
+        let mut level = self::options(o.level)?;
+        for name in strings(o.one_way, o.one_way_count)? {
+            level = level.one_way(name);
+        }
+        if o.without_saved_objects {
+            level = level.without_saved_objects();
+        }
+        if o.at_world_position {
+            level = level.at_ldtk_position();
+        }
+        let classes = strings(o.classes, o.mapping_count)?;
+        let components = strings(o.components, o.mapping_count)?;
+        for (class, component) in classes.into_iter().zip(components) {
+            level = level.reflect_entity(class, component);
+        }
+        for class in strings(o.forgets, o.forgets_count)? {
+            level = level.forgets(class);
+        }
+        for class in strings(o.only_gone, o.only_gone_count)? {
+            level = level.remembers_only_gone(class);
+        }
+        Ok(level)
+    }
+}
+
 /// `ponko_ctx_spawn_level` with every option there is, for Tiled and LDtk
 /// levels alike (what the C++ `spawn_level` and `spawn_ldtk_level` call).
 /// `at_world_position` and the class mappings need an `.ldtk` project.
@@ -271,46 +340,7 @@ pub unsafe extern "C" fn ponko_ctx_spawn_level_ex(
         // SAFETY: forwarded caller contract.
         unsafe {
             let path = text(path)?;
-            let mut level = LevelOptions::default();
-            if !options.is_null() {
-                let null = std::ptr::null();
-                let o = read_desc(
-                    options,
-                    PonkoLevelOptionsEx {
-                        struct_size: size_of::<PonkoLevelOptionsEx>() as u32,
-                        version: PONKO_LEVEL_OPTIONS_EX_VERSION,
-                        level: std::ptr::null(),
-                        one_way: null,
-                        one_way_count: 0,
-                        without_saved_objects: false,
-                        at_world_position: false,
-                        classes: null,
-                        components: null,
-                        mapping_count: 0,
-                    },
-                )?;
-                let ldtk = path
-                    .rsplit_once('.')
-                    .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("ldtk"));
-                if !ldtk && (o.at_world_position || o.mapping_count > 0) {
-                    return Err(invalid("at_world_position and class mappings need an .ldtk project"));
-                }
-                level = self::options(o.level)?;
-                for name in strings(o.one_way, o.one_way_count)? {
-                    level = level.one_way(name);
-                }
-                if o.without_saved_objects {
-                    level = level.without_saved_objects();
-                }
-                if o.at_world_position {
-                    level = level.at_ldtk_position();
-                }
-                let classes = strings(o.classes, o.mapping_count)?;
-                let components = strings(o.components, o.mapping_count)?;
-                for (class, component) in classes.into_iter().zip(components) {
-                    level = level.reflect_entity(class, component);
-                }
-            }
+            let level = options_ex(path, options)?;
             ctx_access_calling_back(ctx, |c| {
                 let root = c.spawn_level_with(path, vec(at), level).map_err(engine_error)?;
                 out(out_root, root.to_bits())
@@ -473,6 +503,241 @@ pub unsafe extern "C" fn ponko_ctx_despawn_level(ctx: *mut PonkoCtx, root: u64) 
             } else {
                 Err(error(PonkoStatus::PONKO_NOT_FOUND, "not the root of a spawned level"))
             }
+        })
+    })
+}
+
+unsafe fn enter(
+    ctx: *mut PonkoCtx,
+    name: *const c_char,
+    path: *const c_char,
+    at: ponko::prelude::Placement,
+    options: *const PonkoLevelOptionsEx,
+    out_root: *mut u64,
+) -> PonkoStatus {
+    boundary(|| {
+        if out_root.is_null() {
+            return Err(invalid("output is null"));
+        }
+        // SAFETY: forwarded caller contract.
+        unsafe {
+            let path = text(path)?;
+            let level = options_ex(path, options)?;
+            let name = if name.is_null() { None } else { Some(text(name)?) };
+            ctx_access_calling_back(ctx, |c| {
+                let root = match name {
+                    Some(name) => c.enter_level_as(name, path, at, level),
+                    None => c.enter_level(path, at, level),
+                };
+                out(out_root, root.map_err(engine_error)?.to_bits())
+            })
+        }
+    })
+}
+
+/// Spawns a Tiled or LDtk level that remembers what happens in it: the first
+/// time as `ponko_ctx_spawn_level_ex` does, after `ponko_ctx_leave_level` as
+/// it was left. World saves hold what every level remembers and which are
+/// open, and loading one opens those again. `name` is what the level is
+/// known by; null for its path (`path#level` for an LDtk project with a
+/// level named). A level that is open already gives the root it has.
+/// ```
+/// use ponko_ffi::*;
+/// let (ctx, null) = (std::ptr::null_mut(), std::ptr::null());
+/// assert_eq!(unsafe { ponko_ctx_enter_level(ctx, null, c"a.tmx".as_ptr(), Default::default(), std::ptr::null(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// As `ponko_ctx_spawn_level_ex`; `name` null or NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_enter_level(
+    ctx: *mut PonkoCtx,
+    name: *const c_char,
+    path: *const c_char,
+    at: PonkoVec2,
+    options: *const PonkoLevelOptionsEx,
+    out_root: *mut u64,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { enter(ctx, name, path, vec(at).into(), options, out_root) }
+}
+
+/// `ponko_ctx_enter_level` for a level that is a `.glb` or `.gltf` file, at a
+/// place in 3D. Of the options it reads `forgets` and `only_gone`, which name
+/// nodes or their prefab files.
+/// ```
+/// use ponko_ffi::*;
+/// let (ctx, null) = (std::ptr::null_mut(), std::ptr::null());
+/// assert_eq!(unsafe { ponko_ctx_enter_level3d(ctx, null, c"a.glb".as_ptr(), ponko_transform3d_at(Default::default()), std::ptr::null(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// As `ponko_ctx_enter_level`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_enter_level3d(
+    ctx: *mut PonkoCtx,
+    name: *const c_char,
+    path: *const c_char,
+    at: PonkoTransform3D,
+    options: *const PonkoLevelOptionsEx,
+    out_root: *mut u64,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        enter(
+            ctx,
+            name,
+            path,
+            crate::three::transform_from_c(at).into(),
+            options,
+            out_root,
+        )
+    }
+}
+
+/// Takes a level that was entered with `ponko_ctx_enter_level` out of the
+/// world and remembers how it is. `PONKO_NOT_FOUND` if `root` isn't such a
+/// level's root. `ponko_ctx_despawn_level` takes one away and forgets what
+/// happened since it was entered.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_leave_level(std::ptr::null_mut(), 0) } as u32, 1);
+/// ```
+/// # Safety
+/// Live ctx.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_leave_level(ctx: *mut PonkoCtx, root: u64) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            if c.leave_level(Entity::from_bits(root)) {
+                Ok(())
+            } else {
+                Err(error(
+                    PonkoStatus::PONKO_NOT_FOUND,
+                    "not the root of a level that was entered",
+                ))
+            }
+        })
+    })
+}
+
+/// Writes the root of the entered level called `name` (its path, or the name
+/// it was entered with). `PONKO_NOT_FOUND` if it isn't open: after loading a
+/// save, this finds the level the save was made in.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_entered_level(std::ptr::null_mut(), c"a.tmx".as_ptr(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// Live ctx; `name` NUL-terminated; `out_root` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_entered_level(
+    ctx: *mut PonkoCtx,
+    name: *const c_char,
+    out_root: *mut u64,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let name = text(name)?;
+        ctx_access(ctx, |c| match c.entered_level(name) {
+            Some(root) => out(out_root, root.to_bits()),
+            None => Err(error(PonkoStatus::PONKO_NOT_FOUND, "no such level is open")),
+        })
+    })
+}
+
+/// Reads what the entered level at `root` is called: its path, or the name it
+/// was entered with. `PONKO_NOT_FOUND` if `root` isn't such a level's root.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_level_name(std::ptr::null_mut(), 0, std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// Live ctx; `buffer` holds `capacity` bytes (or is null with 0); `out_len` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_level_name(
+    ctx: *mut PonkoCtx,
+    root: u64,
+    buffer: *mut c_char,
+    capacity: usize,
+    out_len: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| match c.level_name(Entity::from_bits(root)) {
+            Some(name) => write_text(buffer, capacity, out_len, name),
+            None => Err(error(
+                PonkoStatus::PONKO_NOT_FOUND,
+                "not the root of a level that was entered",
+            )),
+        })
+    })
+}
+
+/// Writes whether the level `name` was left before, so that entering it
+/// brings it back as it was then.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_remembers_level(std::ptr::null_mut(), c"a.tmx".as_ptr(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// Live ctx; `name` NUL-terminated; `out_remembers` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_remembers_level(
+    ctx: *mut PonkoCtx,
+    name: *const c_char,
+    out_remembers: *mut bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let name = text(name)?;
+        ctx_access(ctx, |c| out(out_remembers, c.level_memory().remembers(name)))
+    })
+}
+
+/// The level `name` starts over the next time it is entered; null for every
+/// level, for a new game. A level nobody left is no error.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_forget_level(std::ptr::null_mut(), std::ptr::null()) } as u32, 1);
+/// ```
+/// # Safety
+/// Live ctx; `name` null or NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_forget_level(ctx: *mut PonkoCtx, name: *const c_char) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let name = if name.is_null() { None } else { Some(text(name)?) };
+        ctx_access(ctx, |c| {
+            match name {
+                Some(name) => drop(c.level_memory().forget(name)),
+                None => c.level_memory().forget_all(),
+            }
+            Ok(())
+        })
+    })
+}
+
+/// `entity` belongs to the level whose root is `level` (Rust
+/// `BelongsToLevel`): it goes with it, and an entered level remembers it. 0
+/// takes it out of its level, for an object that is carried along.
+/// `PONKO_NOT_FOUND` for a dead entity.
+/// ```
+/// use ponko_ffi::*;
+/// let w = ponko_world_new();
+/// unsafe { assert_eq!(ponko_world_set_level(w, 42, 0), PonkoStatus::PONKO_NOT_FOUND); ponko_world_free(w); }
+/// ```
+/// # Safety
+/// `world` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_world_set_level(world: *mut PonkoWorld, entity: u64, level: u64) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        access(world, |w, _| {
+            let e = Entity::from_bits(entity);
+            if !w.is_alive(e) {
+                return Err(error(PonkoStatus::PONKO_NOT_FOUND, "entity not found"));
+            }
+            if level == 0 {
+                w.remove::<BelongsToLevel>(e);
+            } else {
+                w.insert(e, BelongsToLevel(Entity::from_bits(level)));
+            }
+            Ok(())
         })
     })
 }

@@ -2,6 +2,15 @@
 //! [`Ctx::enter_level`](crate::ctx::Ctx::enter_level),
 //! [`Ctx::leave_level`](crate::ctx::Ctx::leave_level) and [`LevelMemory`].
 //!
+//! **Maturity: tested**, from the guide chapter `tiles.md`. Game: Ember Hop's Tiled levels,
+//! autotiled ground and tile colliders, packaged and played by the list of checks (recorded on
+//! macOS). Tests: `tests/tilemaps.rs`, `tests/tiles.rs`, `tests/tilemap_physics.rs`. Platforms:
+//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: the
+//! packaged games run in a window on Linux (software Vulkan under Xvfb), macOS and Windows (DirectX
+//! 12, WARP when there is no GPU); Coin Dash also runs in headless Chromium and WebKit on WebGL2.
+//! Missing: a run on Linux and Windows recorded under `check-results/` for this release (#500,
+//! #528); the level is tested until it lands (#474).
+//!
 //! An object is known by its level's name and by what the file calls it
 //! (Tiled's object id, LDtk's `iid`, a glTF node's path). What a level
 //! remembers of it is how it differs from the file, in the form saves use:
@@ -377,7 +386,17 @@ impl Ctx {
     /// it is open.
     #[must_use]
     pub fn entered_level(&self, name: &str) -> Option<Entity> {
-        self.entered_levels().into_iter().find(|(_, n)| n == name).map(|(e, _)| e)
+        self.entered_levels()
+            .into_iter()
+            .find(|(_, n)| n == name)
+            .map(|(e, _)| e)
+    }
+
+    /// What the [entered](Self::enter_level) level at `root` is called: its
+    /// path, or the name [`enter_level_as`](Self::enter_level_as) gave it.
+    #[must_use]
+    pub fn level_name(&self, root: Entity) -> Option<&str> {
+        self.world.get::<Entered>(root).map(|level| level.name.as_str())
     }
 
     /// What the game's levels remember, to
@@ -433,11 +452,9 @@ impl Ctx {
                 Placement::D2(at) => at.position,
                 #[cfg(feature = "3d")]
                 _ => {
-                    return Err(Error::new(
-                        ErrorKind::Unsupported,
-                        "a map is a 2D level: place it with a Vec2",
-                    )
-                    .with_path(path));
+                    return Err(
+                        Error::new(ErrorKind::Unsupported, "a map is a 2D level: place it with a Vec2").with_path(path),
+                    );
                 }
             };
             self.spawn_level_with(path, at, options.clone())?
@@ -554,7 +571,8 @@ impl Ctx {
                         map.insert(name.to_string(), value);
                     }
                 }
-                self.level_classes.say_once(format!("a level doesn't remember it: {error}"));
+                self.level_classes
+                    .say_once(format!("a level doesn't remember it: {error}"));
                 map
             }
         };
@@ -621,9 +639,13 @@ impl Ctx {
             let first = o.members[0].0;
             if !here(&self.world, first) {
                 if self.world.is_alive(first) {
-                    // Carried out of the level: the world's from now on.
-                    for (e, _) in &o.members {
-                        self.world.remove::<NotSaved>(*e);
+                    // Carried out of the level: the world's from now on, or
+                    // that of the level it was put into, which saves it.
+                    let level = self.world.get::<BelongsToLevel>(first).map(|l| l.0);
+                    if !level.is_some_and(|l| self.world.has::<Entered>(l)) {
+                        for (e, _) in &o.members {
+                            self.world.remove::<NotSaved>(*e);
+                        }
                     }
                     self.let_go_of_object(root, first);
                 }
@@ -703,7 +725,10 @@ impl Ctx {
             return Spot::D3(*t);
         }
         let t = self.world.get::<T2>(root).copied().unwrap_or_default();
-        let offset = self.world.get::<LevelRoot>(root).map_or(glam::Vec2::ZERO, |l| l.ldtk_offset);
+        let offset = self
+            .world
+            .get::<LevelRoot>(root)
+            .map_or(glam::Vec2::ZERO, |l| l.ldtk_offset);
         Spot::D2(T2::at(t.position - offset))
     }
 
@@ -802,6 +827,7 @@ impl Ctx {
             self.despawn_with_all(e);
         }
         self.bring_level_tiles(root, &memory.tiles);
+        crate::hierarchy::settle(&mut self.world);
         entities.retain(|_, e| self.world.is_alive(*e));
         entities
     }

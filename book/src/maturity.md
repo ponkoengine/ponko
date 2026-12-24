@@ -177,6 +177,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::input` | **tested** | [Input: keyboard, mouse, gamepads](input.md) |
 | `ponko::interact` | **tested** | its own rustdoc |
 | `ponko::inventory` | **tested** | [Handles: freeing what you made](handles.md) |
+| `ponko::level_memory` | **tested** | [Sprite sheets, animation, tilemaps](tiles.md) |
 | `ponko::locale` | **tested** | [Localization](localization.md) |
 | `ponko::look` | **tested** | [The look of a level](looks.md) |
 | `ponko::math` | **tested** | its own rustdoc |

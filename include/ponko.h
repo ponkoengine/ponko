@@ -184,7 +184,7 @@
 
 #define PONKO_MAX_GAMEPADS 8
 
-#define PONKO_LEVEL_OPTIONS_EX_VERSION 1
+#define PONKO_LEVEL_OPTIONS_EX_VERSION 2
 
 #define PONKO_LEVEL_SHAPE_RECT 0
 
@@ -2592,6 +2592,10 @@ typedef struct PonkoLevelOptionsEx {
   const char *const *classes;
   const char *const *components;
   size_t mapping_count;
+  const char *const *forgets;
+  size_t forgets_count;
+  const char *const *only_gone;
+  size_t only_gone_count;
 } PonkoLevelOptionsEx;
 
 typedef struct PonkoLdtkOptions {
@@ -7445,6 +7449,40 @@ enum PonkoStatus ponko_ctx_visit_ldtk_levels(struct PonkoCtx *ctx,
                                              void *user);
 
 enum PonkoStatus ponko_ctx_despawn_level(struct PonkoCtx *ctx, uint64_t root);
+
+enum PonkoStatus ponko_ctx_enter_level(struct PonkoCtx *ctx,
+                                       const char *name,
+                                       const char *path,
+                                       struct PonkoVec2 at,
+                                       const struct PonkoLevelOptionsEx *options,
+                                       uint64_t *out_root);
+
+enum PonkoStatus ponko_ctx_enter_level3d(struct PonkoCtx *ctx,
+                                         const char *name,
+                                         const char *path,
+                                         struct PonkoTransform3D at,
+                                         const struct PonkoLevelOptionsEx *options,
+                                         uint64_t *out_root);
+
+enum PonkoStatus ponko_ctx_leave_level(struct PonkoCtx *ctx, uint64_t root);
+
+enum PonkoStatus ponko_ctx_entered_level(struct PonkoCtx *ctx,
+                                         const char *name,
+                                         uint64_t *out_root);
+
+enum PonkoStatus ponko_ctx_level_name(struct PonkoCtx *ctx,
+                                      uint64_t root,
+                                      char *buffer,
+                                      size_t capacity,
+                                      size_t *out_len);
+
+enum PonkoStatus ponko_ctx_remembers_level(struct PonkoCtx *ctx,
+                                           const char *name,
+                                           bool *out_remembers);
+
+enum PonkoStatus ponko_ctx_forget_level(struct PonkoCtx *ctx, const char *name);
+
+enum PonkoStatus ponko_world_set_level(struct PonkoWorld *world, uint64_t entity, uint64_t level);
 
 enum PonkoStatus ponko_level_entities(struct PonkoWorld *world,
                                       uint64_t root,
