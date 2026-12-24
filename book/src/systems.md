@@ -276,6 +276,7 @@ The functions are in `ponko::systems`; the ids in `Systems` name them for
 | `step_navmesh3d` | `Systems::STEP_NAVMESH3D` | always, with `navmesh` | end of `AfterPhysics` |
 | `step_nav2d` | `Systems::STEP_NAV2D` | always | end of `AfterPhysics` |
 | `follow_attachments` | `Systems::FOLLOW_ATTACHMENTS` | always | end of `SimLast` |
+| `step_fog` | `Systems::STEP_FOG` | always | end of `SimLast` |
 | `expire_lifetimes` | `Systems::EXPIRE_LIFETIMES` | always | end of `SimLast` |
 | `interpolate_physics` | `Systems::INTERPOLATE_PHYSICS` | `Game::physics` | `Frame` |
 | `interpolate_physics3d` | `Systems::INTERPOLATE_PHYSICS3D` | `Game::physics3d` | `Frame` |

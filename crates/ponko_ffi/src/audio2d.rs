@@ -34,6 +34,9 @@ pub struct PonkoAudioSource2D {
     pub random_start: bool,
     /// How important it is against the voice limits. Default 128.
     pub priority: u8,
+    /// How much walls, shut doors and the room change it; 0 not at all.
+    /// Default 1.
+    pub walls: f32,
 }
 
 /// The defaults: played once, at full volume within 100 pixels, silent from
@@ -51,6 +54,7 @@ pub extern "C" fn ponko_audio_source2d_default() -> PonkoAudioSource2D {
         far_distance: 800.0,
         random_start: false,
         priority: ponko::audio::DEFAULT_PRIORITY,
+        walls: 1.0,
     }
 }
 
@@ -89,6 +93,7 @@ pub unsafe extern "C" fn ponko_ctx_set_audio_source2d(
             source.effects = effects_from_c(&v.effects);
             source.random_start = v.random_start;
             source.priority = v.priority;
+            source.walls = v.walls;
             c.world.insert(e, source);
             Ok(())
         })

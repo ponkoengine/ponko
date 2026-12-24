@@ -30,6 +30,7 @@ mod nav;
 mod one_way;
 mod query;
 mod state;
+mod walls;
 pub use character::{Character2D, Ground2D};
 pub use joints::{Joint2D, JointAxis2D};
 pub use query::{Penetration, PointHit, QueryFilter, RayHit};

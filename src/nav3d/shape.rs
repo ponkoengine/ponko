@@ -91,7 +91,7 @@ impl NavConvexPolygon {
         for i in 0..n {
             let (a, b, c) = (points[i], points[(i + 1) % n], points[(i + 2) % n]);
             let (u, v) = ((b - a).as_dvec2(), (c - b).as_dvec2());
-            angle += u.perp_dot(v).atan2(u.dot(v)).abs();
+            angle += ponko_base::same_maths::atan2_f64(u.perp_dot(v), u.dot(v)).abs();
         }
         if angle > std::f64::consts::TAU + 1e-3 {
             return None;

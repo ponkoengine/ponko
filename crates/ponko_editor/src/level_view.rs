@@ -882,11 +882,10 @@ fn place_at(view: &View, pointer: Vec2) -> Place {
     }
 }
 
-/// Whether nothing is left to load or draw of `level`. One in a tab behind
-/// another waits until it is shown.
-pub fn is_settled(ctx: &egui::Context, level: &Level) -> bool {
-    let shown = level.seen + 1 >= ctx.cumulative_frame_nr();
-    !shown || level.stage_now().is_none_or(|stage| !stage.is_busy())
+/// Whether `level` is on the screen. In a tab behind another it loads and
+/// draws nothing until it is shown again.
+pub fn is_shown(ctx: &egui::Context, level: &Level) -> bool {
+    level.seen + 1 >= ctx.cumulative_frame_nr()
 }
 
 #[cfg(test)]

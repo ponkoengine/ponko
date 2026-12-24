@@ -113,7 +113,7 @@ impl Preview {
             AssetKind::Image if !ktx => read_image,
             AssetKind::Sound => read_sound,
             AssetKind::Font => read_font,
-            AssetKind::Text | AssetKind::Shader | AssetKind::Code => read_text,
+            AssetKind::Text | AssetKind::Table | AssetKind::Shader | AssetKind::Code => read_text,
             AssetKind::Other => {
                 self.show = Show::Not("There is no preview of files like this".into());
                 return;

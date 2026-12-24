@@ -13,6 +13,7 @@ use self::asking::Asking;
 use self::detail::Detail;
 pub use self::grid::plain;
 use self::grid::{Act, Grid, Shown};
+pub use self::typed::text_box;
 use super::{Panel, PanelDef, Place};
 use crate::editor::{Editor, Request};
 use crate::log::Level as Weight;

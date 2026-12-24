@@ -49,6 +49,48 @@ its settings screen has a language button.
   `digits` (ten characters for 0 to 9, such as `"٠١٢٣٤٥٦٧٨٩"`) and `font`
   (a font file the engine loads for this language's UI text).
 
+## One table for all languages
+
+Translators and spreadsheets work with one table: a row for each text, a column
+for each language. The game loads such a CSV file as it is:
+
+```csv
+key,en,de,hr,#where it is
+@name,English,Deutsch,Hrvatski,
+menu.play,Play,Spielen,Igraj,the first button
+hud.coins#one,{count} coin,{count} Münze,{count} novčić,
+hud.coins#few,,,{count} novčića,
+hud.coins#other,{count} coins,{count} Münzen,{count} novčića,
+```
+
+```rust
+# use ponko::prelude::*;
+# fn setup(ctx: &mut Ctx) {
+ctx.assets.load_strings(&mut ctx.world, "lang/texts.csv");
+# }
+```
+
+- The first language is the reference. An empty cell isn't translated yet and
+  shows the reference's text.
+- Each plural form is a row: `hud.coins#one`.
+- Rows with `@` say what a JSON file has beside its texts: `@name`, `@font`,
+  `@direction`, `@plural`, `@decimal`, `@group`, `@digits`.
+- Columns and rows that begin with `#` are for people.
+- A game with a [project file](project.md) loads `lang/texts.csv` by itself,
+  if it is there, instead of a file for each of its `languages`.
+
+To keep a file for each language and still hand out one table, use the command
+line:
+
+```sh
+ponko strings export                # writes texts.csv from assets/lang/*.json
+ponko strings import texts.csv      # and back, once it is translated
+ponko strings check                 # only the list
+```
+
+Each lists the texts and plural forms a language lacks, those that no file of the
+project asks for, and texts that are there twice.
+
 The editor shows all tables side by side and says what is missing or wrong in
 each: see [Translations](new-editor.md#translations).
 

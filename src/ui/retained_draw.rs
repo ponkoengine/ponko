@@ -634,18 +634,24 @@ impl Ctx {
         let (width, line) = ui.edge(n);
         let width = width * scale;
         let radius = ui.corners(id);
-        if width > 0.0 && fill.a >= 0.999 {
+        let backdrop = ui.backdrop(n);
+        // The fill tints the picture then: a box of it would show where the
+        // picture is see-through, at its cut corners.
+        let tints = backdrop.is_some() && (n.texture_state_tint || ui.styles.look(n.look).tint);
+        if width > 0.0 && fill.a >= 0.999 && !tints {
             self.gfx.ui_fill_rounded(n.rect, line, z, radius);
         } else if width > 0.0 {
             // A see-through fill would show a solid border under it.
             self.gfx.ui_ring(n.rect, line, z, radius, width);
         }
         let rect = n.rect.expand(-width);
-        self.gfx
-            .ui_fill_rounded(rect, fill, z + 0.1, radius.map(|r| (r - width).max(0.0)));
-        if let Some(texture) = ui.backdrop(n) {
-            let mut tint = n.paint.color;
-            if n.texture_state_tint || ui.styles.look(n.look).tint {
+        if !tints {
+            self.gfx
+                .ui_fill_rounded(rect, fill, z + 0.1, radius.map(|r| (r - width).max(0.0)));
+        }
+        if let Some(texture) = backdrop {
+            let mut tint = ui.picture_tint(n);
+            if tints {
                 tint = Color::rgba(tint.r * fill.r, tint.g * fill.g, tint.b * fill.b, tint.a * fill.a);
             }
             // The corners it is given, else what its image says of them.
@@ -1230,7 +1236,7 @@ fn on_fill(ui: &crate::ui::Ui, id: UiId) -> bool {
     while let Some(id) = at {
         if let Some(n) = ui.node(id)
             && ((n.paint.background.a >= 0.5 && !ui.clear_hud_backdrop(n))
-                || (n.paint.texture.is_some() && n.paint.color.a >= 0.5))
+                || (ui.backdrop(n).is_some() && ui.picture_tint(n).a >= 0.5))
         {
             return true;
         }
@@ -1298,6 +1304,7 @@ pub(super) struct DrawKey {
     focused: bool,
     capturing: bool,
     paint: crate::ui::UiPaint,
+    picture_tint: Color,
     /// Its text gets a halo: it stands straight on the game's picture.
     halo: bool,
     texture_state_tint: bool,
@@ -1344,6 +1351,7 @@ impl DrawKey {
             focused: ui.looks_focused(id),
             capturing: ui.is_capturing(id),
             paint: n.paint,
+            picture_tint: ui.picture_tint(n),
             halo: text_edges(ui, id, n).halo,
             texture_state_tint: n.texture_state_tint || ui.styles.look(n.look).tint,
             label_fit: n.label_fit,

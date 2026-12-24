@@ -203,6 +203,8 @@ button, so a card with a picture and a price in it is one button. For a
 picture or a label that lies over other things and is not part of them, use
 `.pointer_events(false)`.
 
+Pictures are drawn with the colors they have, whatever the theme's text color
+is. `.color(..)` tints a picture, as `color` in a menu file does for an `image`.
 For a Rust
 textured button whose image should show hover or pressed colors, enable
 `.texture_state_tint(true)`. The state color multiplies the texture's

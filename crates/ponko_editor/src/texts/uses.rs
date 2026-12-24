@@ -5,9 +5,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 
+use ponko_cli::json_patch::{self as patch, Way};
 use serde_json::Value;
 
-use super::patch::{self, Way};
 use super::{Book, Files, folder_of};
 use crate::document::{Entity, Id};
 use crate::editor::Editor;

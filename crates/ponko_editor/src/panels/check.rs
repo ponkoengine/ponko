@@ -61,7 +61,7 @@ fn unused(project: &Project) -> Vec<(String, u64)> {
     let index = &project.index;
     let files = project.assets.iter().filter(|a| !a.folder);
     let mut list: Vec<(String, u64)> = files
-        .filter(|a| index.is_unused(&a.name, a.kind) && !matches!(a.kind, AssetKind::Text))
+        .filter(|a| index.is_unused(&a.name, a.kind) && !matches!(a.kind, AssetKind::Text | AssetKind::Table))
         .map(|a| (a.name.clone(), a.size))
         .collect();
     list.sort_by_key(|(_, size)| std::cmp::Reverse(*size));

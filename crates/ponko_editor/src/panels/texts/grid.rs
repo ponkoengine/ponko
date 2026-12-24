@@ -788,7 +788,7 @@ impl Grid {
                 "Click a cell of a language first: keys aren't pasted over".into(),
             ));
         }
-        let lines = match crate::texts::csv::lines(text.trim_end_matches(['\r', '\n']), '\t') {
+        let lines = match ponko::csv::rows(text.trim_end_matches(['\r', '\n']), '\t') {
             Ok(lines) => lines,
             Err(why) => return acts.push(Act::Say(why)),
         };
@@ -811,17 +811,17 @@ impl Grid {
             }
         };
         match lines.as_slice() {
-            [(_, one)] if one.len() == 1 => {
+            [one] if one.cells.len() == 1 => {
                 for row in from.0..=to.0 {
                     for column in from.1..=to.1 {
-                        put(row, column, &one[0]);
+                        put(row, column, &one.cells[0].text);
                     }
                 }
             }
             lines => {
-                for (n, (_, cells)) in lines.iter().enumerate() {
-                    for (m, cell) in cells.iter().enumerate() {
-                        put(from.0 + n, from.1 + m, cell);
+                for (n, line) in lines.iter().enumerate() {
+                    for (m, cell) in line.cells.iter().enumerate() {
+                        put(from.0 + n, from.1 + m, &cell.text);
                     }
                 }
             }
