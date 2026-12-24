@@ -558,6 +558,12 @@ impl Clips {
             .frame(Frame::new().inner_margin(Margin::symmetric(0, 2)))
             .show_separator_line(false)
             .show(ui, |ui| {
+                let text = format!("{}  Animation Graph", icons::GRAPH);
+                let hint = "Say when each clip plays: standing, walking, running, jumping";
+                if widgets::small_button(ui, &text).on_hover_text(hint).clicked() {
+                    crate::graphs::for_character(editor, name);
+                }
+                ui.add_space(3.0);
                 ui.horizontal(|ui| {
                     let picked = self.picked.is_some();
                     let hint = if picked {

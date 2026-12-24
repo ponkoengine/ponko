@@ -50,6 +50,8 @@ pub(crate) trait SharedResource: Send + Sync {
     /// Another game begins: as it was in the first. `followed`: this machine
     /// was a client in the one that is over.
     fn restart(&mut self, world: &mut World, followed: bool);
+    /// This client is the server now, and has the last one's value.
+    fn take_over(&mut self, world: &mut World);
 }
 
 pub(crate) struct ResourceOf<T> {
@@ -166,6 +168,15 @@ impl<T: Replicate> SharedResource for ResourceOf<T> {
             world.insert_resource(initial.clone());
         }
     }
+
+    fn take_over(&mut self, world: &mut World) {
+        // The server's own carrier comes with the first tick.
+        if let Some(e) = self.carrier(world) {
+            world.despawn(e);
+        }
+        self.carrier = None;
+        self.taken.clear();
+    }
 }
 
 /// A state machine whose lowest state the server decides.
@@ -181,6 +192,8 @@ pub(crate) trait SharedState: Send + Sync {
     /// Another game begins: as it was in the first. `followed`: this machine
     /// was a client in the one that is over.
     fn restart(&mut self, world: &mut World, followed: bool);
+    /// This client is the server now.
+    fn take_over(&mut self);
 }
 
 pub(crate) struct StateOf<S> {
@@ -249,6 +262,10 @@ impl<S: States> SharedState for StateOf<S> {
         };
         let server = server.clone();
         world.resource_mut::<State<S>>().set(server);
+    }
+
+    fn take_over(&mut self) {
+        self.server = None;
     }
 
     fn restart(&mut self, world: &mut World, followed: bool) {

@@ -340,7 +340,7 @@ impl Playing {
         let source = (joints, want);
         state
             .motion
-            .sample(time, state.looping, 1., &self.parameters, source, out, scratch, &mut 0.);
+            .sample(state.clock(time), 1., &self.parameters, source, out, scratch, &mut 0.);
     }
 
     pub fn sample(&self, joints: &Joints, want: Want, [out, scratch, from]: &mut [Sampled; 3]) {
@@ -401,7 +401,7 @@ fn evaluate(ops: &[Op], joints: &Joints, want: Want, read: impl FnOnce(&Sampled)
                     let source = (joints, want);
                     state
                         .motion
-                        .sample(0., false, 1., &p.parameters, source, start, scratch, &mut 0.);
+                        .sample(state.clock(0.), 1., &p.parameters, source, start, scratch, &mut 0.);
                 }
                 if want.morphs() {
                     below.morphs.layer(&over.morphs, *weight, *mode == LayerBlend::Additive);

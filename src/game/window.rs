@@ -112,7 +112,7 @@ fn start_profiler() -> Option<puffin_http::Server> {
 
 /// The end of a benchmark report: the meshes that cost the most triangles.
 #[cfg(feature = "3d")]
-fn print_mesh_costs(ctx: &Ctx) {
+pub(super) fn print_mesh_costs(ctx: &Ctx) {
     let costs = ctx.gfx.mesh_costs();
     if costs.is_empty() {
         return;

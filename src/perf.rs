@@ -667,7 +667,7 @@ impl Perf {
     }
 
     /// Says why the frame before this one was slow, if it was.
-    pub(crate) fn watch_frame(&mut self, sample: &crate::profiler::FrameSample, ticks: u32) {
+    fn watch_frame(&mut self, sample: &crate::profiler::FrameSample, ticks: u32) {
         let stats = &self.last_render_stats;
         let frame = crate::slow_frames::Frame {
             timings: &self.timings,
@@ -723,6 +723,7 @@ impl Perf {
         if self.profiler.warmup_ends_now() {
             // A benchmark's report covers the measured frames only.
             self.state.collector.clear();
+            self.profiler.forget_frames();
         }
         if quit {
             let report = self.report();
