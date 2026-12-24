@@ -38,6 +38,8 @@ pub struct Open {
     assets: HashMap<String, Box<dyn AssetEditor>>,
     /// Assets whose tabs go away after this frame.
     closed: Vec<String>,
+    /// The tab that was in front before the running game.
+    before_game: Option<Tab>,
 }
 
 /// The arrangement a project starts with: the hierarchy left, the
@@ -108,6 +110,31 @@ pub fn show(dock: &mut DockState<Tab>, tab: Tab) {
         }
     }
     dock.push_to_first_leaf(tab);
+}
+
+fn game() -> Tab {
+    Tab::Panel("game".into())
+}
+
+/// Brings the running game to the front, among the levels or where somebody
+/// moved it.
+pub fn show_game(dock: &mut DockState<Tab>, open: &mut Open) {
+    let beside = dock
+        .find_tab(&game())
+        .or_else(|| dock.find_tab_from(|open| !matches!(open, Tab::Panel(_))));
+    let leaf = beside.and_then(|at| dock.leaf(at.node_path()).ok());
+    let front = leaf.and_then(|leaf| leaf.tabs.get(leaf.active.0)).cloned();
+    if front != Some(game()) {
+        open.before_game = front;
+    }
+    show(dock, game());
+}
+
+/// Whether the game's tab stays without a game: where it has a place of its
+/// own, not among the levels.
+fn game_has_place(dock: &DockState<Tab>) -> bool {
+    let leaf = dock.find_tab(&game()).and_then(|at| dock.leaf(at.node_path()).ok());
+    leaf.is_some_and(|leaf| leaf.tabs.iter().all(|tab| matches!(tab, Tab::Panel(_))))
 }
 
 /// Opens one more panel `id`, below the first.
@@ -370,6 +397,7 @@ impl TabViewer for Tabs<'_> {
                     self.editor.sheets.front = None;
                 }
             }
+            Tab::Panel(id) if id == "game" && self.editor.game.open => self.editor.stop_playing(),
             Tab::Panel(id) => {
                 self.open.panels.remove(id.as_str());
                 return OnCloseResponse::Close;
@@ -424,7 +452,9 @@ pub fn tidy(editor: &Editor, dock: &mut DockState<Tab>, open: &mut Open) {
     for name in &closed {
         open.assets.remove(name);
     }
+    let game_stays = editor.game.open || game_has_place(dock);
     let stays = |tab: &Tab| match tab {
+        Tab::Panel(id) if id == "game" => game_stays,
         // A prefab that is edited in a level is shown in that one's tab.
         Tab::Level(name) => editor.level_named(name).is_some_and(|l| l.home.is_none()),
         Tab::Panel(id) => panels::find(id).is_some(),
@@ -434,11 +464,24 @@ pub fn tidy(editor: &Editor, dock: &mut DockState<Tab>, open: &mut Open) {
     if dock.iter_all_tabs().all(|(_, tab)| stays(tab)) {
         return;
     }
+    // Where the game was in front, what was there before it is again.
+    let front = |leaf: &egui_dock::LeafNode<Tab>| leaf.tabs.get(leaf.active.0) == Some(&game());
+    let game_goes = !game_stays && dock.iter_leaves().any(|(_, leaf)| front(leaf));
     let middle = |tab: &Tab| !matches!(tab, Tab::Panel(_));
     if !dock.iter_all_tabs().any(|(_, tab)| middle(tab) && stays(tab))
         && let Some((_, last)) = dock.iter_all_tabs_mut().find(|(_, tab)| middle(tab))
     {
         *last = Tab::Welcome;
     }
+    // The tab in front stays there, or else the one that takes its place.
+    for (_, leaf) in dock.iter_leaves_mut() {
+        let gone = leaf.tabs.iter().take(leaf.active.0).filter(|tab| !stays(tab)).count();
+        let left = leaf.tabs.iter().filter(|tab| stays(tab)).count();
+        leaf.active.0 = (leaf.active.0 - gone).min(left.saturating_sub(1));
+    }
     dock.retain_tabs(|tab| stays(tab));
+    let before = open.before_game.take_if(|_| !game_stays).filter(|_| game_goes);
+    if let Some(at) = before.and_then(|tab| dock.find_tab(&tab)) {
+        let _ = dock.set_active_tab(at);
+    }
 }

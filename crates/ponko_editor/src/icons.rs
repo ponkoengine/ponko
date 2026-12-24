@@ -162,6 +162,7 @@ pub const SKIP_FORWARD: &str = "\u{e5a6}";
 pub const SLIDERS_HORIZONTAL: &str = "\u{e434}";
 pub const SPARKLE: &str = "\u{e6a2}";
 pub const SPEAKER_HIGH: &str = "\u{e44a}";
+pub const SPEAKER_SLASH: &str = "\u{e45a}";
 pub const SPHERE: &str = "\u{ee66}";
 pub const SPINNER_GAP: &str = "\u{e66c}";
 pub const SQUARE: &str = "\u{e45e}";

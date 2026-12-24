@@ -23,7 +23,8 @@ tabs, or out as windows. **Command+P** (Ctrl+P on Windows and Linux)
 finds files, entities and every command by name, and shows its shortcut.
 
 The game isn't running while you edit. **Play** builds and starts it as a
-program of its own, with the level as it is on the screen, saved or not.
+program of its own, with the level as it is on the screen, saved or not. It is
+shown in the **Game** tab, beside the level.
 
 Nothing is lost when something goes wrong: unsaved levels are kept every few
 seconds, and offered when you open them again.
@@ -440,6 +441,35 @@ asks for the [actions](actions.md) by name.
 Keys are bound by their place and shown as they are printed on your keyboard:
 W A S D is Z Q S D on a French one.
 
+## The Game tab
+
+![A game that runs in the Game tab](images/new-editor-game.jpg)
+
+The game is another program than the editor, although you see it in there: a
+crash or a game that hangs leaves the last picture with what happened, and the
+editor goes on.
+
+- A click into the picture gives the game the keyboard, the mouse and the
+  controllers; an orange line around it says so. **Shift+Escape**, or a click
+  beside it, takes them back. That also frees a mouse that the game caught.
+- **F7** pauses, **F10** goes one tick on and **F8** stops, whoever has the
+  keyboard. Stop brings back the level.
+- **As the tab** is the size of the game's screen: it can also be 1080p, 720p, a
+  Steam Deck, a phone upright or across with what is cut out of its screen,
+  4:3 or ultra wide. **Fit** shows all of it; **Pixels** shows each pixel as
+  one of yours.
+- **F9** fills the window with the game, and brings the editor back.
+- The loudspeaker silences the game. The camera puts a picture of it into
+  `screenshots/` of the project.
+- With several players, their games are side by side, and the one you clicked
+  into gets the keys.
+- **Own window** has it in a window of its own, for a second screen. The project
+  remembers it.
+
+The number at the right is how many pictures come a second; with the pointer
+over it, how long the game needs for one and how old what you see is: one
+frame of the editor. To measure a game, use its own window.
+
 ## Looking into the running game
 
 While a game started with **Play** runs, the hierarchy has two pages: **Level**
@@ -450,7 +480,7 @@ game and not the level, they have an orange frame.
 
 ![The running game in the hierarchy and the inspector](images/new-editor-running.jpg)
 
-- **Pick** something in the game's window: hold **Alt** (Option on a Mac) and
+- **Pick** something in the game: hold **Alt** (Option on a Mac) and
   click it, or press the crosshair and click. The game pauses, and the inspector
   shows it.
 - **Change** a value, and the game has it at once. Below it stand what it was

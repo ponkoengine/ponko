@@ -613,6 +613,10 @@ impl AssetSource for PackSource {
         self.entry(name).map(|e| e.size)
     }
 
+    fn names(&self) -> Vec<String> {
+        PackSource::names(self).map(str::to_string).collect()
+    }
+
     fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
         let Some(entry) = self.entry(name) else {
             return Err(Error::new(
