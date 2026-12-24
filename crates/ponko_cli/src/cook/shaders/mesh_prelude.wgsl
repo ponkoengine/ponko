@@ -79,6 +79,10 @@ struct Frame {
     // [0] first point x, z, 1 / spacing, 1 with a map; [1] points along x and z.
     weather_map: array<vec4<f32>, 2>,
     weather_amounts: array<vec4<f32>, 64>, // 16 to a row
+    // The roofs surfaces are dry under (see ponko_open_sky): [0] corner x, z,
+    // 1 / cell (0: none), cells it ends over; [1] columns, rows, added to the
+    // heights, first word in the light lists.
+    weather_shelter: array<vec4<f32>, 2>,
     baked_probes: vec4<f32>, // xyz: baked lighting's lowest probe (see baked.wgsl); w: 0
     land: vec4<f32>,       // rgb: the land past the end of the level (`Sky::land_color`), linear; w: 0
     toon: vec4<f32>,       // light in steps (see ponko_toon): steps (0: smooth), softness, rim; w: 1 when corners snap to pixels
@@ -306,11 +310,61 @@ fn ponko_weather_amount(xz: vec2<f32>) -> f32 {
     return mix(top, bottom, f.y);
 }
 
-// `ponko_weather()` at `world` (as `world` is measured): x, y and z times
-// the map's amount there, w the amount.
-fn ponko_weather_at(world: vec3<f32>) -> vec4<f32> {
+// Whether cell `at` of the grid of roofs is under open sky at height `y`: 1
+// or 0; all outside the grid is.
+fn ponko_open_cell(at: vec2<f32>, y: f32) -> f32 {
+    let grid = frame.weather_shelter[1];
+    if any(at < vec2<f32>(0.0)) || any(at >= grid.xy) {
+        return 1.0;
+    }
+    let word = u32(grid.w) + u32(at.y) * u32(grid.x) + u32(at.x);
+    return select(0.0, 1.0, bitcast<f32>(cluster_word(word)) + grid.z <= y);
+}
+
+// `ponko_open_sky` at `xz`, for what is up to `slack` lower than a roof's
+// top and is that roof still.
+fn ponko_open_above(xz: vec2<f32>, y: f32, slack: f32) -> f32 {
+    let grid = frame.weather_shelter[0];
+    let at = (xz - grid.xy) * grid.z - 0.5;
+    let i = floor(at);
+    let f = at - i;
+    let top = y + slack;
+    let open = mix(
+        mix(ponko_open_cell(i, top), ponko_open_cell(i + vec2<f32>(1.0, 0.0), top), f.x),
+        mix(ponko_open_cell(i + vec2<f32>(0.0, 1.0), top), ponko_open_cell(i + 1.0, top), f.x),
+        f.y,
+    );
+    // The engine's grid goes along with the camera: it ends softly.
+    let inside = min(at, frame.weather_shelter[1].xy - 1.0 - at);
+    let ends = saturate(1.0 - min(inside.x, inside.y) / max(grid.w, 1e-3));
+    return mix(open, 1.0, select(0.0, ends, grid.w > 0.0));
+}
+
+// How much of the sky a surface at `world` (as `world` is measured) that
+// faces `normal` is under: 1 outdoors, 0 under a roof. What the game's own
+// `PrecipitationCover` says, else what is solid around the camera.
+fn ponko_open_sky(world: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let scale = frame.weather_shelter[0].z;
+    if scale == 0.0 {
+        return 1.0;
+    }
+    // A wall is as wet as it is in front of it, and a slope as down it. A
+    // cell has one height, which a slope isn't.
+    let cell = 1.0 / scale;
+    let slack = 0.02 + max(0.3, 1.2 * cell) * smoothstep(0.1, 0.4, normal.y);
+    return ponko_open_above(world.xz + normal.xz * 1.25 * cell, world.y, slack);
+}
+
+// `ponko_weather()` on a surface at `world` that faces `normal`: x, y and z
+// times the map's amount there, and none of it under a roof; w the amount.
+fn ponko_weather_on(world: vec3<f32>, normal: vec3<f32>) -> vec4<f32> {
     let amount = ponko_weather_amount(world.xz);
-    return vec4<f32>(frame.weather.xyz * amount, amount);
+    return vec4<f32>(frame.weather.xyz * (amount * ponko_open_sky(world, normal)), amount);
+}
+
+// The same where no normal is known: `ponko_weather_on` the ground.
+fn ponko_weather_at(world: vec3<f32>) -> vec4<f32> {
+    return ponko_weather_on(world, vec3<f32>(0.0, 1.0, 0.0));
 }
 
 // This model's own emissive strength: a `ModelEmissive` on its entity, or

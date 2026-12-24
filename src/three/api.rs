@@ -3546,6 +3546,8 @@ impl Ctx {
         self.gfx.frame3d.precipitation = precipitation_seen_by(falling, roofs, weather, &self.scene3d.camera, origin);
         self.gfx.frame3d.weather = weather.shader_values();
         self.gfx.frame3d.weather_map = super::MapWindow::around(falling, self.scene3d.camera.position);
+        let shelters = &self.scene3d.shelters[..];
+        self.gfx.frame3d.shelter = super::Shelter::around(falling, shelters, weather, self.scene3d.camera.position);
         // Each target camera's own, from where it looks (not into a probe's
         // capture or an icon's world of its own).
         let rain_from = |camera: &super::Camera3D| precipitation_seen_by(falling, roofs, weather, camera, origin);
@@ -3554,6 +3556,8 @@ impl Ctx {
             let eye = view.eye.filter(|_| drawn);
             view.frame.precipitation = eye.as_ref().and_then(rain_from);
             view.frame.weather_map = super::MapWindow::around(falling, view.camera);
+            view.frame.shelter =
+                super::Shelter::around(falling, shelters, weather, view.camera).filter(|_| !view.isolated);
         }
         super::view_model::collect_view_model(
             &mut self.world,
@@ -3586,6 +3590,12 @@ impl Ctx {
                 origin,
             );
             frame.weather_map = super::MapWindow::around(self.scene3d.precipitation.as_ref(), view.camera.position);
+            frame.shelter = super::Shelter::around(
+                self.scene3d.precipitation.as_ref(),
+                &self.scene3d.shelters,
+                &self.scene3d.weather,
+                view.camera.position,
+            );
         }
         // Hidden from the window's camera, the lines are still drawn by
         // target cameras that show them.

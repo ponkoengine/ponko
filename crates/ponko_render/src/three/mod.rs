@@ -251,7 +251,7 @@ pub use precipitation::{
     MAX_PRECIPITATION_COUNT, Precipitation, PrecipitationCover, PrecipitationKind, PrecipitationMap, Weather,
 };
 #[doc(hidden)]
-pub use precipitation::{MapWindow, PrecipitationDraw};
+pub use precipitation::{MapWindow, PrecipitationDraw, Shelter};
 pub use quality::GraphicsQuality;
 pub use readback::Readback;
 pub use settings::{RenderPasses, SceneSettings};
@@ -674,13 +674,14 @@ pub struct MaterialDesc {
     /// on its upward faces with [`Weather::snow_cover`] (in patches while
     /// it is thin, all over once it is deep), each scaled by the
     /// precipitation's [`map`](Precipitation::map) where the surface is.
-    /// Default 0: none, as a material indoors or a screen wants. Give it to
+    /// Default 0: none, as a screen or a lamp wants. Give it to
     /// the ground, roads, roofs and walls. It works on the built-in shader
     /// and after a custom shader's `surface` (the terrain's too), on every
-    /// model, instance batch and terrain tile drawn with the material; a
-    /// roof's [`PrecipitationCover`] doesn't keep it off what is under the
-    /// roof, so leave it 0 on floors indoors. Costs a few instructions per
-    /// pixel while the weather has wetness or snow, nothing otherwise.
+    /// model, instance batch and terrain tile drawn with the material.
+    /// What is under a roof stays dry: under what is solid with air under
+    /// it, around the cameras (about 20 m), or under the precipitation's
+    /// own [`PrecipitationCover`]. Costs a few instructions per pixel while
+    /// the weather has wetness or snow, nothing otherwise.
     pub weathering: f32,
     /// Light in steps on this material alone ([`Toon`]), or smooth light
     /// with [`Toon::OFF`] in a world of steps. Default none: as

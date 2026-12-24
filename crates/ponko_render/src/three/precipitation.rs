@@ -475,6 +475,49 @@ impl PrecipitationCover {
     }
 }
 
+/// The grid one view's surfaces are dry and free of snow under.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(not(feature = "window"), allow(dead_code))]
+#[doc(hidden)]
+pub struct Shelter {
+    pub cover: PrecipitationCover,
+    /// Whether the game made it. The engine's own goes along with the
+    /// camera, so it ends softly.
+    pub by_hand: bool,
+}
+
+#[cfg_attr(not(feature = "window"), allow(dead_code))]
+impl Shelter {
+    /// The game's own cover, or the one of `found` nearest to `camera`;
+    /// `None` while nothing falls or lies.
+    #[doc(hidden)]
+    pub fn around(
+        p: Option<&Precipitation>,
+        found: &[PrecipitationCover],
+        weather: &Weather,
+        camera: Vec3,
+    ) -> Option<Self> {
+        if weather.shader_values() == [0.0; 4] {
+            return None;
+        }
+        let own = p.and_then(|p| p.cover.as_ref());
+        let cover = own.or_else(|| nearest(found, Vec2::new(camera.x, camera.z)))?;
+        cover.usable().then(|| Self {
+            cover: cover.clone(),
+            by_hand: own.is_some(),
+        })
+    }
+}
+
+/// Of the grids the engine found, the one found around `camera`.
+fn nearest(found: &[PrecipitationCover], camera: Vec2) -> Option<&PrecipitationCover> {
+    let off = |c: &PrecipitationCover| {
+        let size = Vec2::new(c.columns as f32, c.rows() as f32) * c.cell;
+        (c.corner + size * 0.5).distance_squared(camera)
+    };
+    found.iter().min_by(|a, b| off(a).total_cmp(&off(b)))
+}
+
 /// How hard rain or snow falls from place to place
 /// ([`Precipitation::map`]): amounts from 0 (none) to 1 (the full
 /// [`intensity`](Precipitation::intensity)) at points `spacing` metres apart
@@ -901,16 +944,10 @@ impl PrecipitationDraw {
             PrecipitationLayer::default()
         };
         let xz = Vec2::new(camera.x, camera.z);
-        // Of the roofs the engine found, those found around this camera.
-        let off = |c: &&PrecipitationCover| {
-            let size = Vec2::new(c.columns as f32, c.rows() as f32) * c.cell;
-            (c.corner + size * 0.5).distance_squared(xz)
-        };
-        let nearest = || roofs.iter().min_by(|a, b| off(a).total_cmp(&off(b)));
         let cover = p
             .cover
             .as_ref()
-            .or_else(nearest)
+            .or_else(|| nearest(roofs, xz))
             .filter(|c| c.usable())
             .map(|c| (c.clone(), c.corner - xz, c.base - camera.y));
         Some(Self {

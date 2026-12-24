@@ -147,7 +147,7 @@ impl Renderer3D {
                 soft.saturation = 1.0;
                 soft.night = [0.0; 3];
             }
-            self.prepare_gi(device, queue, gi_frame, soft, view.origin);
+            self.prepare_gi(device, queue, gi_frame, frame.shelter.as_ref(), soft, view.origin);
         }
         // A reload changes every view's shading: each window view drops
         // its history too, the next time it draws.
@@ -238,10 +238,12 @@ impl Renderer3D {
         self.prepare_crowds(device, queue, frame, scene.time, (false, scene.camera));
         self.decide_motion_pass();
         let rebind = self.bind_decal_array(frame.decal_array);
-        if self
-            .lights
-            .upload(device, queue, &frame.lights, &frame.decals, frame.render_origin)
-            || rebind
+        if self.lights.upload(
+            device,
+            queue,
+            (&frame.lights, &frame.decals, frame.shelter.as_ref()),
+            frame.render_origin,
+        ) || rebind
         {
             self.frame_bind_group = self.frame_sources.bind_group(device, &self.frame_buffer, &self.lights);
             self.rebind_view_model(device);
@@ -785,6 +787,7 @@ impl Renderer3D {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         gi_frame: Option<&crate::three::gi::GiFrame>,
+        shelter: Option<&crate::three::Shelter>,
         soft: crate::render::environment::SoftSky,
         origin: Vec3,
     ) {
@@ -810,7 +813,7 @@ impl Renderer3D {
             let mut remade = gi.prepare(device, queue, g, soft) || gi.face_groups.is_empty();
             remade |= gi
                 .lights
-                .upload(device, queue, &g.capture.lights, &g.capture.decals, origin);
+                .upload(device, queue, (&g.capture.lights, &g.capture.decals, shelter), origin);
             if remade {
                 self.frame_sources.gi_view = gi.atlas_view.clone();
                 self.rebind_frames(device);
@@ -1554,10 +1557,12 @@ impl Renderer3D {
         self.plan_shadows(frame, camera);
         self.finish_static(device, queue);
         let rebind = self.bind_decal_array(frame.decal_array);
-        if self
-            .lights
-            .upload(device, queue, &frame.lights, &frame.decals, frame.render_origin)
-            || rebind
+        if self.lights.upload(
+            device,
+            queue,
+            (&frame.lights, &frame.decals, frame.shelter.as_ref()),
+            frame.render_origin,
+        ) || rebind
         {
             self.frame_bind_group = self.frame_sources.bind_group(device, &self.frame_buffer, &self.lights);
             self.rebind_view_model(device);
@@ -1747,6 +1752,7 @@ impl Renderer3D {
             weather: frame.weather,
             weather_map: frame.weather_map.area,
             weather_amounts: frame.weather_map.amounts,
+            weather_shelter: self.lights.shelter,
             baked_probes: self.baked_probes.extend(0.0).to_array(),
             land: scaled(sky.land_color, 1.0),
             toon: {
@@ -1890,10 +1896,12 @@ impl Renderer3D {
             // Camera-relative rendering: measured from the view's own
             // render origin (zero with it off, and for an icon).
             let origin = view.frame.render_origin;
-            if target_lights
-                .lights
-                .upload(device, queue, &view.frame.lights, &view.frame.decals, origin)
-            {
+            if target_lights.lights.upload(
+                device,
+                queue,
+                (&view.frame.lights, &view.frame.decals, view.frame.shelter.as_ref()),
+                origin,
+            ) {
                 target_lights.frame_bind_group =
                     self.frame_sources
                         .bind_group(device, &target_lights.frame_buffer, &target_lights.lights);
@@ -1937,6 +1945,7 @@ impl Renderer3D {
             // The weather map round the target camera's own place.
             theirs.weather_map = view.frame.weather_map.area;
             theirs.weather_amounts = view.frame.weather_map.amounts;
+            theirs.weather_shelter = self.render_targets.views[target].1.lights.shelter;
             // The sky kit's cloud passes are the main view's: target cameras
             // draw the flat cloud layer.
             theirs.sky_kit[5][0] = 0.0;
@@ -1964,6 +1973,7 @@ impl Renderer3D {
         if let (Some(g), Some(gi)) = (gi_frame, &mut self.gi) {
             let mut theirs = uniform;
             theirs.cluster_depth = cluster_depth(&g.capture);
+            theirs.weather_shelter = gi.lights.shelter;
             theirs.cluster_view_proj = g.capture_view_proj.to_cols_array_2d();
             theirs.jitter = [0.0; 4];
             let size = crate::render::gi::VIEW_SIZE as f32;
@@ -2014,6 +2024,8 @@ impl Renderer3D {
         for view in [&mut uniform, &mut casters] {
             view.camera[3] = 0.0;
             // Shadow maps keep their own resolution: no mip bias.
+            // And they have no light lists, where the roofs are.
+            view.weather_shelter = [[0.0; 4]; 2];
             view.jitter[2] = 0.0;
         }
         for i in 0..frame.cascades.max(1) {

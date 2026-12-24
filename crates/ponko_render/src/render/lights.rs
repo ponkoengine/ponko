@@ -1,6 +1,7 @@
 //! Camera-local light textures, grown only when a new high-water mark is reached.
 
 use crate::render::traffic::{Counted, Upload};
+use crate::three::Shelter;
 use crate::three::lights::{LIST_WIDTH, LightGrid};
 use crate::three::projected::{DECAL_TEXELS, DecalGrid};
 
@@ -13,6 +14,12 @@ pub struct LightTextures {
     /// What the four writes (lights, decals; light lists, decal lists)
     /// last put where, to skip those that would write the same again.
     written: [Written; 4],
+    /// Where the roofs' heights are (see [`shelter_rows`]) and what they are.
+    roofs: Option<(u32, std::sync::Arc<[f32]>)>,
+    roof_words: Vec<f32>,
+    /// The roofs as the frame uniform says where they are
+    /// (`FrameUniform::weather_shelter`), from the world's zero.
+    pub shelter: [[f32; 4]; 2],
     /// The lights and decals measured from a render origin (camera-relative
     /// rendering), kept so a frame allocates nothing once warm.
     moved_lights: Vec<crate::three::lights::GpuLight>,
@@ -50,20 +57,23 @@ impl LightTextures {
             records_view,
             indices_view,
             written: Default::default(),
+            roofs: None,
+            roof_words: Vec::new(),
+            shelter: [[0.0; 4]; 2],
             moved_lights: Vec::new(),
             moved_decals: Vec::new(),
         }
     }
     /// True when bindings must be rebuilt (growth only). Lights come first
-    /// in both textures, then the decals' rows. `origin`: camera-relative
+    /// in both textures, then the decals' rows, and in the lists the heights
+    /// of the roofs that surfaces are dry under. `origin`: camera-relative
     /// rendering's render origin (zero with it off), which the lights'
     /// positions and the decals' boxes are measured from.
     pub fn upload(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        grid: &LightGrid,
-        decals: &DecalGrid,
+        (grid, decals, shelter): (&LightGrid, &DecalGrid, Option<&Shelter>),
         origin: glam::Vec3,
     ) -> bool {
         let (lights_data, decal_data): (&[u8], &[u8]) = if origin == glam::Vec3::ZERO {
@@ -100,6 +110,12 @@ impl LightTextures {
         };
         let light_rows = grid.lights.len() as u32;
         let list_rows = (grid.lists.len() / LIST_WIDTH) as u32;
+        let lists_end = list_rows + (decals.lists.len() / LIST_WIDTH) as u32;
+        let shelter = shelter.and_then(|shelter| {
+            let rows = shelter_rows(lists_end, shelter);
+            // A grid too large for this GPU keeps nothing dry.
+            (rows.end <= device.limits().max_texture_dimension_2d).then_some((shelter, rows))
+        });
         let mut changed = false;
         for (target, view, height) in [
             (
@@ -110,7 +126,7 @@ impl LightTextures {
             (
                 &mut self.indices,
                 &mut self.indices_view,
-                (list_rows + (decals.lists.len() / LIST_WIDTH) as u32).max(1),
+                shelter.as_ref().map_or(lists_end, |(_, rows)| rows.end).max(1),
             ),
         ] {
             if height > target.height() {
@@ -130,6 +146,7 @@ impl LightTextures {
             for w in &mut self.written {
                 w.mirror.forget();
             }
+            self.roofs = None;
         }
         let [lights, decal_records, lists, decal_lists] = &mut self.written;
         write(queue, lights, &self.records, 0, 4, lights_data, light_rows, 64);
@@ -163,8 +180,75 @@ impl LightTextures {
             (decals.lists.len() / LIST_WIDTH) as u32,
             LIST_WIDTH as u32 * 4,
         );
+        self.write_shelter(queue, shelter);
         changed
     }
+
+    /// Writes the roofs' heights into their rows of the light lists, unless
+    /// they are there, and says where they are.
+    fn write_shelter(&mut self, queue: &wgpu::Queue, shelter: Option<(&Shelter, std::ops::Range<u32>)>) {
+        /// The engine's own grid ends over this many cells.
+        const END: f32 = 8.0;
+        let Some((Shelter { cover, by_hand }, rows)) = shelter else {
+            self.shelter = [[0.0; 4]; 2];
+            return;
+        };
+        self.shelter = [
+            [
+                cover.corner.x,
+                cover.corner.y,
+                1.0 / cover.cell,
+                if *by_hand { 0.0 } else { END },
+            ],
+            [
+                cover.columns as f32,
+                cover.rows() as f32,
+                cover.base,
+                (rows.start as usize * LIST_WIDTH) as f32,
+            ],
+        ];
+        let there = |(row, heights): &(u32, std::sync::Arc<[f32]>)| {
+            *row == rows.start && std::sync::Arc::ptr_eq(heights, &cover.heights)
+        };
+        if self.roofs.as_ref().is_some_and(there) {
+            return;
+        }
+        // Endless heights would be up to each GPU's arithmetic.
+        let bounded = |h: &f32| if h.is_nan() { -1e9 } else { h.clamp(-1e9, 1e9) };
+        self.roof_words.clear();
+        self.roof_words.extend(cover.heights.iter().map(bounded));
+        self.roof_words.resize(rows.len() * LIST_WIDTH, -1e9);
+        queue.uploading(Upload::Lights).write_texture(
+            wgpu::TexelCopyTextureInfo {
+                origin: wgpu::Origin3d {
+                    x: 0,
+                    y: rows.start,
+                    z: 0,
+                },
+                ..self.indices.as_image_copy()
+            },
+            bytemuck::cast_slice(&self.roof_words),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(LIST_WIDTH as u32 * 4),
+                rows_per_image: None,
+            },
+            wgpu::Extent3d {
+                width: LIST_WIDTH as u32,
+                height: rows.len() as u32,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.roofs = Some((rows.start, cover.heights.clone()));
+    }
+}
+
+/// The rows of the light lists the roofs' heights are in, after the lists
+/// that end at `lists_end`: a little farther, so a lamp more or less rarely
+/// moves them.
+fn shelter_rows(lists_end: u32, shelter: &Shelter) -> std::ops::Range<u32> {
+    let first = lists_end.next_multiple_of(32);
+    first..first.saturating_add(shelter.cover.heights.len().div_ceil(LIST_WIDTH) as u32)
 }
 fn texture(device: &wgpu::Device, label: &str, width: u32, height: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {

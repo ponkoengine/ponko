@@ -903,7 +903,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo test -p ponko --features embed,3d --test embed --test level_texts --test shown --test builtin_shapes --test level_pictures --test sprite_slices --test post2d --test sprite_masks --test draw_order_2d --test level_shadows --test pixel_art_bars --test backdrops --test held_effects
       - name: Tests, embed with 3D physics
-        run: cargo test -p ponko --features embed,3d,physics3d --test grass_floors
+        if: ${{ !cancelled() }}
+        run: cargo test -p ponko --features embed,3d,physics3d --test grass_floors --test roofs_snow
       # `.aseprite` source files loaded without an export beside them.
       - name: Tests, aseprite-source
         if: ${{ !cancelled() }}

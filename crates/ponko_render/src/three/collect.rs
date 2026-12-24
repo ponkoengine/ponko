@@ -234,6 +234,8 @@ pub struct Frame3D {
     /// The part of the precipitation's map round this frame's camera
     /// (`ponko_weather_amount` in material shaders).
     pub weather_map: super::MapWindow,
+    /// What keeps wetness and snow off the surfaces round this frame's camera.
+    pub shelter: Option<super::Shelter>,
     pub lights: super::lights::LightGrid,
     /// Projected decals, in the lights' grid.
     pub decals: super::projected::DecalGrid,

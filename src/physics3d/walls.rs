@@ -45,6 +45,46 @@ impl Physics3D {
         Some(from.y - far)
     }
 
+    /// Whether what is solid at `top`, its highest point there, is over open
+    /// air, no more than `reach` down, with something under that: a roof is,
+    /// a wall, a rock or the ground isn't.
+    pub(crate) fn is_roof(&self, top: Vec3, reach: f32) -> bool {
+        /// Lower than this, nobody is under it.
+        const AIR: f32 = 0.5;
+        const SKIN: f32 = 0.01;
+        let stops = |_: rp::ColliderHandle, collider: &rp::Collider| {
+            let body = collider.parent().and_then(|body| self.world.bodies.get(body));
+            let fixed = body.is_none_or(|body| body.is_fixed());
+            !collider.is_sensor() && (fixed || self.stops_sound(collider, Seen::default()))
+        };
+        let bottom = top.y - reach;
+        let mut at = top - Vec3::Y * SKIN;
+        // Down through the layers of a roof.
+        for _ in 0..6 {
+            let ray = rp::Ray::new(to(at), to(Vec3::NEG_Y));
+            let left = at.y - bottom;
+            let filter = rp::QueryFilter::default().predicate(&stops);
+            let Some((hit, air)) = self.world.cast_ray(&ray, left, true, filter) else {
+                return false;
+            };
+            if air >= AIR {
+                return true;
+            }
+            let mut down = air;
+            if air <= 0.0 {
+                // Inside it: out at its lower side.
+                let only = |handle: rp::ColliderHandle, _: &rp::Collider| handle == hit;
+                let filter = rp::QueryFilter::default().predicate(&only);
+                match self.world.cast_ray(&ray, left, false, filter) {
+                    Some((_, thick)) => down = thick,
+                    None => return false,
+                }
+            }
+            at.y -= down + SKIN;
+        }
+        false
+    }
+
     /// The boxes around what stands still over or under the ground from
     /// `min` to `max` (x and z), but for the ground itself: the colliders of
     /// `ground` and fields of heights.
