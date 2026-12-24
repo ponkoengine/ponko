@@ -87,7 +87,7 @@ impl AssetSource for Folder {
 
     fn contains(&self, name: &str) -> bool {
         self.path(name)
-            .is_ok_and(|path| path.is_file() || crate::maps::read(&path).is_some())
+            .is_ok_and(|path| path.is_file() || live::has(&path) || crate::maps::read(&path).is_some())
     }
 
     fn size(&self, name: &str) -> Option<u64> {
@@ -184,12 +184,13 @@ const ASSET_FIELDS: [(&str, &str, AssetKind); 8] = [
 const PLAY: [&str; 2] = ["Animation", "SpriteAnimator"];
 
 /// Components that change nothing in the drawn world.
-const NOT_DRAWN: [&str; 6] = [
+const NOT_DRAWN: [&str; 7] = [
     "Children",
     "PrefabInstance",
     "PrefabParts",
     "EntityName",
-    // It would play.
+    // They would play.
+    "AudioSource2D",
     "AudioSource3D",
     // A picture that goes along with the view is never where a click, its
     // outline and its handles are.
@@ -886,6 +887,19 @@ impl Stage {
         if let (Some(at), Some(file)) = (&spot.flat, entity.get("TileMapFile")) {
             spot.quad = self.map_quad(id, at, file);
         }
+        if let Some(at) = spot.flat.filter(|_| entity.has("Text2D") && spot.quad.is_none())
+            && let Some((size, z)) = self.sign(id)
+        {
+            let covers = Rect {
+                min: -size / 2.0,
+                max: size / 2.0,
+            };
+            let region = Rect {
+                min: Vec2::ZERO,
+                max: size,
+            };
+            spot.quad = Some(places::quad(&at, covers, z, region, String::new()));
+        }
         if let (Some(at), Some(model)) = (&spot.solid, entity.get("Model")) {
             let shape = if self.missing.contains_key(&id) {
                 self.shape("shape:cube")
@@ -909,17 +923,30 @@ impl Stage {
         self.spots.insert(id, spot);
     }
 
-    /// As much room as the letters of `id` take, to be clicked.
-    fn plate(&mut self, id: Id) -> Option<Shape> {
+    /// How large the letters of `id` are in a 2D world, and at which depth.
+    fn sign(&mut self, id: Id) -> Option<(Vec2, f32)> {
+        let text = self.game.ctx().world.get::<d2::Text>(Entity::from_bits(id))?;
+        let (said, font, size, z) = (text.text.clone(), text.font, text.size, text.z);
+        Some((self.letters(said, font, size), z))
+    }
+
+    /// How large `said`, or the text with that key, is in lines `high`.
+    fn letters(&mut self, mut said: String, mut font: Font, high: f32) -> Vec2 {
         let ctx = self.game.ctx();
-        let text = ctx.world.get::<d3::Text>(Entity::from_bits(id))?;
-        let (mut said, mut font, high) = (text.text.clone(), text.font, text.size);
         if let Some(strings) = ctx.world.get_resource::<Strings>().filter(|s| s.contains(&said)) {
             said = strings.get(&said).into_owned();
             font = strings.font().unwrap_or(font);
         }
         const SHARP: f32 = 32.0;
-        let size = ctx.gfx.measure_text_ex(&said, font, SHARP) * (high / SHARP);
+        ctx.gfx.measure_text_ex(&said, font, SHARP) * (high / SHARP)
+    }
+
+    /// As much room as the letters of `id` take, to be clicked.
+    fn plate(&mut self, id: Id) -> Option<Shape> {
+        let ctx = self.game.ctx();
+        let text = ctx.world.get::<d3::Text>(Entity::from_bits(id))?;
+        let (said, font, high) = (text.text.clone(), text.font, text.size);
+        let size = self.letters(said, font, high);
         let mut plate = ponko::render::MeshData::cube(1.0);
         for point in &mut plate.positions {
             *point *= size.extend(high * 0.05);
@@ -935,7 +962,10 @@ impl Stage {
             strings.set_font(&language, font);
         }
         self.game.ctx().world.insert_resource(strings);
-        let signs = self.applied.iter().filter(|(_, entity)| entity.has("Text3D"));
+        let signs = self
+            .applied
+            .iter()
+            .filter(|(_, entity)| entity.has("Text2D") || entity.has("Text3D"));
         let signs: Vec<Id> = signs.map(|(id, _)| *id).collect();
         for id in signs {
             if let Some(spot) = self.spots.get(&id).cloned() {
@@ -1067,6 +1097,7 @@ impl Stage {
                 "Model",
                 "TerrainFile",
                 "TileMapFile",
+                "Text2D",
                 "Text3D",
             ]
             .contains(&name.as_str())

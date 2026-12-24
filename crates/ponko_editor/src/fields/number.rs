@@ -622,7 +622,10 @@ fn paint(ui: &Ui, rect: Rect, number: &Number, shown: f64, refused: Option<&Typi
     let (text, color) = match refused {
         Some(typing) => (typing.text.clone(), t.error),
         None if number.mixed => (super::DIFFER.into(), t.text_dim),
-        None if ui.is_enabled() && !nothing => (whole.clone(), t.text),
+        None if ui.is_enabled() && !nothing => {
+            // Grey where somebody else says it.
+            (whole.clone(), ui.visuals().override_text_color.unwrap_or(t.text))
+        }
         None => (whole.clone(), t.text_dim),
     };
     let mut galley = line(text, theme::regular(size::BODY), color);

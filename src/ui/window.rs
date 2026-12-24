@@ -1398,7 +1398,10 @@ impl Ui {
             } else {
                 FlexDirection::Row
             };
-            self.restyle_window(bar_id, |s| s.flex_direction = direction);
+            self.restyle_window(bar_id, |s| {
+                s.flex_direction = direction;
+                s.direction = taffy::Direction::Ltr;
+            });
             // The front window's frame and title bar stand out.
             let (border, fill) = if front {
                 (theme.accent, theme.hover)

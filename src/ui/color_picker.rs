@@ -256,7 +256,7 @@ pub(crate) struct Pickers {
 }
 
 /// `color` as `#rrggbb`, or `#rrggbbaa` with `alpha`.
-fn hex_of(color: Color, alpha: bool) -> String {
+pub(super) fn hex_of(color: Color, alpha: bool) -> String {
     let mut out = String::with_capacity(9);
     write_hex(&mut out, color, alpha);
     out
@@ -1174,7 +1174,10 @@ impl Ui {
         };
         for k in 0..self.pickers.list[i].rows.len() {
             let row = self.pickers.list[i].rows[k];
-            self.restyle_picker(row, |s| s.flex_direction = direction);
+            self.restyle_picker(row, |s| {
+                s.flex_direction = direction;
+                s.direction = taffy::Direction::Ltr;
+            });
         }
     }
 

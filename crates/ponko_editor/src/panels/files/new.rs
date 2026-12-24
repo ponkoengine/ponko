@@ -106,6 +106,18 @@ inventory::submit! {
 
 inventory::submit! {
     NewFile {
+        name: "Menu Theme",
+        icon: icons::PAINT_BRUSH,
+        order: 25,
+        file: "theme",
+        ending: ".json",
+        opens: true,
+        make: |_, _| vec![("", crate::json::write(&crate::menus::styles::look::blank()).into_bytes())],
+    }
+}
+
+inventory::submit! {
+    NewFile {
         name: "Material",
         icon: icons::PALETTE,
         order: 22,

@@ -19,7 +19,8 @@
 //! [`ctx.gfx.world_origin()`](crate::gfx::Graphics::world_origin), so a
 //! game that shifts the origin ([`origin::shift`](crate::origin::shift))
 //! keeps every emitter where it was, with nothing to move.
-use super::spatial::{Motion, blend, doppler, gain, mix, pan};
+use super::spatial::{Motion, blend, doppler, gain, pan};
+use super::spatial2d::mix;
 use super::{Audio, AudioSettings3D, Playing, Sound};
 use glam::{DVec3, Quat, Vec3};
 use std::collections::HashMap;

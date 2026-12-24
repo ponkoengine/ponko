@@ -385,6 +385,7 @@ mod suggest;
 pub mod system_view;
 pub mod systems;
 pub mod text;
+mod text2d;
 pub mod texture;
 pub mod tilemap;
 mod time;

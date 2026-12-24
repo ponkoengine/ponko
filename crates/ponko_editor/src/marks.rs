@@ -96,7 +96,10 @@ fn wanted(level: &mut crate::level::Parts, kind: Kind, options: &Options) -> Vec
     let Some(stage) = level.stage.as_deref() else {
         return Vec::new();
     };
-    let picture = if kind == Kind::Flat { "Sprite" } else { "Model" };
+    let (picture, text) = match kind {
+        Kind::Flat => ("Sprite", "Text2D"),
+        Kind::Solid => ("Model", "Text3D"),
+    };
     let mut ids = Vec::new();
     for &id in doc.ids() {
         let Some(entity) = doc.entity(id) else { continue };
@@ -106,7 +109,7 @@ fn wanted(level: &mut crate::level::Parts, kind: Kind, options: &Options) -> Vec
         });
         if !there
             || stage.has_picture(id, entity, picture)
-            || (kind == Kind::Solid && stage.has_picture(id, entity, "Text3D"))
+            || stage.has_picture(id, entity, text)
             || level.hidden.contains(&id)
         {
             continue;

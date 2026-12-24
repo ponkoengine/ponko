@@ -122,11 +122,14 @@ layout helpers:
 | space | `.gap(8.0)` between children, `.padding(16.0)` inside the edge, `.margins(l, t, r, b)` outside it; `.gaps(x, y)` and `.paddings(l, t, r, b)` for each side |
 | children in the middle, at the end | `.align(UiAlign::Center)` across the flow, `.spread(UiSpread::Between)` along it, `.align_self(..)` for one child |
 | the space that is left | `.grow(1.0)` |
+| the edges of the window, under a notch too | `.bleed(true)` |
+| left and right the same in every language | `.mirrored(false)` |
 
 `fill()`, `row(height)`, `column(width)`, `centered(w, h)` and
 `anchored(x, y, w, h)` (in fractions of the parent, of the window for a screen
 root) are shapes to start from. A pinned node is out of the flow: it takes no
-room from its siblings.
+room from its siblings. [One menu for every screen](ui-layout.md) has more on
+flow and pins, with pictures.
 
 ```rust
 use ponko::ui::{UiLayout, UiPin, UiSpread};

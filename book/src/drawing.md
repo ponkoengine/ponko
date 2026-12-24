@@ -275,6 +275,46 @@ In the UI, `.mask(picture)` on any node does the same with the picture laid
 over the node: a round portrait, a minimap in a frame. See
 [User interface](ui.md).
 
+## Texts in the world
+
+A sign over a shop, a name over a player, a number that pops up: `d2::Text` is
+drawn where its entity is, among the sprites by its `z`. It moves, turns and
+scales with the `d2::Transform`, whose place is the text's middle:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# let door = vec2(200.0, 120.0);
+ctx.world.spawn((
+    ponko::d2::Transform::at(door),
+    ponko::d2::Text::new("Shop").with_size(32.0).with_color(Color::hex(0xFFE9A8)).with_z(5.0),
+));
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:text2d}}
+```
+
+</div>
+</div>
+
+`with_outline`, `with_shadow` and `with_font` work as for
+[text on the screen](ui.md), and `align` says how lines of different lengths
+stand. The letters stay sharp when the camera zooms, and a text that doesn't
+change isn't laid out again. In level files, prefabs and the editor it is
+`Text2D`, the font by its file:
+
+```json
+"Text2D": { "text": "Shop", "size": 32.0, "color": "#ffe9a8", "font": "fonts/sign.ttf", "z": 5.0 }
+```
+
+If `text` is a key of the [string tables](localization.md), it shows the text of
+the current language.
+
 ## Immediate drawing
 
 For UI, effects and quick prototypes, draw directly every frame:

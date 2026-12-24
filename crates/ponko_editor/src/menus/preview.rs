@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Rect, pos2};
 use egui_wgpu::wgpu;
@@ -13,7 +14,7 @@ use ponko::embed::Embedded;
 use ponko::input::{Key, MouseButton};
 use ponko::locale::{StringTable, Strings};
 use ponko::prelude::{Color, Game};
-use ponko::ui::{ScreenMode, UiDirection, UiFile, UiFlawKind, UiId, UiLimits, UiPose, UiVar};
+use ponko::ui::{ScreenMode, UiDevice, UiDirection, UiFile, UiFlawKind, UiId, UiLimits, UiPose, UiVar};
 use ponko::window::SafeInsets;
 use serde_json::Value;
 
@@ -28,6 +29,14 @@ use crate::{live, manifest};
 const SETTLES: u32 = 6;
 /// No side of the picture has more pixels than this.
 const LARGEST: f32 = 4096.0;
+/// How the parts of a widget are shown, one after the other.
+const POSES: [Option<UiPose>; 5] = [
+    None,
+    Some(UiPose::Hovered),
+    Some(UiPose::Pressed),
+    Some(UiPose::Focused),
+    Some(UiPose::Disabled),
+];
 
 /// What is shown, and how.
 #[derive(Debug, Clone, PartialEq)]
@@ -39,13 +48,20 @@ pub struct Look {
     pub theme: Option<String>,
     /// The code of a language, or of a test, such as `Strings::PSEUDO`.
     pub language: String,
-    /// One node as if the pointer were over it, and the like.
-    pub pose: Option<(Path, UiPose)>,
+    /// Nodes as if the pointer were over them, and the like.
+    pub poses: Vec<(Path, UiPose)>,
+    /// The parts of the first widget, such as the rows of a list, each as in
+    /// another state: as usual, then as the poses are, then chosen.
+    pub parts: bool,
+    /// Whether it is wanted what the nodes are drawn with.
+    pub seen: bool,
     /// What is behind the menu.
     pub behind: Color32,
     /// A phone or tablet, and what its corners and camera cover: top, right,
     /// bottom, left.
     pub touch: bool,
+    /// Whether it is used with a controller.
+    pub controller: bool,
     pub insets: [f32; 4],
     /// How large the player wants the text.
     pub text: f32,
@@ -62,9 +78,12 @@ impl Look {
             scale: 1.0,
             theme: None,
             language: String::new(),
-            pose: None,
+            poses: Vec::new(),
+            parts: false,
+            seen: false,
             behind: Color32::from_rgb(0x2b, 0x30, 0x3a),
             touch: false,
+            controller: false,
             insets: [0.0; 4],
             text: 1.0,
             amount: Amount::Set,
@@ -134,6 +153,19 @@ pub struct Placed {
     pub room: Rect,
 }
 
+/// What a node is drawn with, in the state it is shown in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Seen {
+    pub background: Color32,
+    pub color: Color32,
+    pub border: Color32,
+    pub border_width: f32,
+    pub accent: Color32,
+    pub text_size: f32,
+    /// The styles that are asked for a value, one after the other.
+    pub order: Vec<String>,
+}
+
 pub struct Preview {
     game: Embedded,
     gpu: Gpu,
@@ -145,7 +177,7 @@ pub struct Preview {
     /// All files that were ever a part of it, and what was in them.
     texts: BTreeMap<String, u64>,
     /// The changes of the editor's files and the project's it has seen.
-    seen: (u64, u64),
+    known: (u64, u64),
     /// The texts and the language it has.
     speaks: (u64, String),
     /// Of images and the like.
@@ -154,6 +186,9 @@ pub struct Preview {
     frames: u32,
     /// The nodes, those around others first.
     pub placed: Vec<Placed>,
+    pub seen: Arc<BTreeMap<Path, Seen>>,
+    /// The same of the parts of the first widget, and where they are.
+    pub parts: Vec<(Rect, Seen)>,
     pub problems: Vec<String>,
     pub flaws: Vec<Flaw>,
     pub route: Route,
@@ -197,11 +232,13 @@ impl Preview {
             screen: None,
             mode: None,
             texts: BTreeMap::new(),
-            seen: (editor.sheets.changes, project.revision),
+            known: (editor.sheets.changes, project.revision),
             speaks: (u64::MAX, String::new()),
             drawn: editor.drawn,
             frames: 0,
             placed: Vec::new(),
+            seen: Arc::default(),
+            parts: Vec::new(),
             problems: Vec::new(),
             flaws: Vec::new(),
             route: Route::default(),
@@ -261,6 +298,11 @@ impl Preview {
         }
         let ctx = self.game.ctx();
         ctx.input.set_touch_device(look.touch);
+        ctx.ui.set_device(match look {
+            _ if look.controller => UiDevice::Controller,
+            _ if look.touch => UiDevice::Touch,
+            _ => UiDevice::Pointer,
+        });
         let [top, right, bottom, left] = look.insets;
         ctx.window.feed_safe_insets(SafeInsets::new(top, right, bottom, left));
         ctx.ui.set_scale(look.text);
@@ -341,12 +383,30 @@ impl Preview {
 
     fn pose(&mut self) {
         let ids: Vec<(Path, UiId)> = self.nodes();
-        let pose = self.look.pose.clone();
+        let poses = self.look.poses.clone();
         let ui = &mut self.game.ctx().ui;
         for (path, id) in ids {
-            let state = pose.as_ref().filter(|(of, _)| *of == path).map(|(_, state)| *state);
+            let state = poses.iter().find(|(of, _)| *of == path).map(|(_, state)| *state);
             ui.show_state(id, state);
         }
+        self.pose_parts();
+    }
+
+    /// The parts of the first widget: what is chosen from is opened, once it
+    /// has its place.
+    fn pose_parts(&mut self) -> Vec<UiId> {
+        if !self.look.parts {
+            return Vec::new();
+        }
+        let first = self.nodes().into_iter().find(|(path, _)| *path == [0, 0]);
+        let Some((_, first)) = first else { return Vec::new() };
+        let ui = &mut self.game.ctx().ui;
+        ui.open_dropdown(first);
+        let parts = ui.parts(first);
+        for (i, part) in parts.iter().enumerate() {
+            ui.show_state(*part, POSES.get(i).copied().flatten());
+        }
+        parts
     }
 
     fn nodes(&mut self) -> Vec<(Path, UiId)> {
@@ -360,10 +420,10 @@ impl Preview {
     /// Reads the files anew that changed.
     fn follow(&mut self, editor: &Editor, project: &Project) {
         let now = (editor.sheets.changes, project.revision);
-        if now == self.seen {
+        if now == self.known {
             return;
         }
-        self.seen = now;
+        self.known = now;
         let mut changed = false;
         for (file, was) in &mut self.texts {
             let text = read(project, file);
@@ -420,6 +480,7 @@ impl Preview {
         ctx.gfx.clear(color(back));
         self.game.frame(seconds);
         let nodes = self.nodes();
+        let parts = self.pose_parts();
         let ui = &self.game.ctx().ui;
         let named = self.names.iter().filter_map(|name| {
             let color = ui.theme_color(name)?;
@@ -430,8 +491,32 @@ impl Preview {
             let rect = rect.unwrap_or_default();
             Rect::from_min_max(pos2(rect.min.x, rect.min.y), pos2(rect.max.x, rect.max.y))
         };
+        if self.look.seen {
+            let seen_as = |id: UiId| {
+                let (shown, paint) = (ui.shown_as(id)?, ui.paint(id)?);
+                Some(Seen {
+                    background: egui_color(shown.background),
+                    color: egui_color(shown.color),
+                    border: egui_color(shown.border),
+                    border_width: shown.border_width,
+                    accent: egui_color(paint.accent),
+                    text_size: paint.font_size,
+                    order: ui.style_order(id).into_iter().map(str::to_string).collect(),
+                })
+            };
+            let seen = nodes
+                .iter()
+                .filter_map(|(path, id)| Some((path.clone(), seen_as(*id)?)));
+            self.seen = Arc::new(seen.collect());
+            let parts = parts
+                .into_iter()
+                .filter_map(|id| Some((place(ui.rect(id)), seen_as(id)?)));
+            self.parts = parts.collect();
+        }
         self.placed = nodes
             .into_iter()
+            // What isn't shown has no place to point at.
+            .filter(|(_, id)| ui.is_shown(*id))
             .map(|(path, id)| Placed {
                 rect: place(ui.rect(id)),
                 room: place(ui.inner_rect(id)),
@@ -672,7 +757,7 @@ pub const WAYS: [UiDirection; 4] = [
 ];
 
 /// The colours that every theme has.
-const WORDS: [&str; 9] = [
+pub const WORDS: [&str; 9] = [
     "panel", "control", "hover", "pressed", "disabled", "accent", "border", "text", "title",
 ];
 

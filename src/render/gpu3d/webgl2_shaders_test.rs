@@ -118,6 +118,11 @@ pub(super) fn translate(name: &str, source: &str, version: glsl::Version) -> Res
     let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
         .validate(&module)
         .map_err(|e| e.emit_to_string_with_path(source, name))?;
+    if version == WEBGL2 {
+        integer_vector_select(&module, &info).map_err(|function| {
+            format!("{name}, {function}: `select` between vectors of integers with a vector condition: choose each component")
+        })?;
+    }
     let options = glsl::Options {
         version,
         writer_flags: glsl::WriterFlags::ADJUST_COORDINATE_SPACE | glsl::WriterFlags::FORCE_POINT_SIZE,
@@ -144,6 +149,32 @@ pub(super) fn translate(name: &str, source: &str, version: glsl::Version) -> Res
     }
     assert!(!written.is_empty(), "{name} has no vertex or fragment entry points");
     Ok(written)
+}
+
+/// The function that chooses between vectors of integers or booleans component
+/// by component, if any. naga writes that as `mix`, which GLSL ES 3.0 has for
+/// floats only: the browser refuses the shader, and the game stops.
+fn integer_vector_select(module: &naga::Module, info: &naga::valid::ModuleInfo) -> Result<(), String> {
+    let vector_of = |function: &naga::valid::FunctionInfo, value: naga::Handle<naga::Expression>| match function[value]
+        .ty
+        .inner_with(&module.types)
+    {
+        naga::TypeInner::Vector { scalar, .. } => Some(scalar.kind),
+        _ => None,
+    };
+    let functions = module.functions.iter().map(|(handle, f)| (f, &info[handle]));
+    let entries = module.entry_points.iter().enumerate();
+    for (function, types) in functions.chain(entries.map(|(n, e)| (&e.function, info.get_entry_point(n)))) {
+        for (_, expression) in function.expressions.iter() {
+            if let naga::Expression::Select { condition, accept, .. } = *expression
+                && vector_of(types, condition).is_some()
+                && vector_of(types, accept) != Some(naga::ScalarKind::Float)
+            {
+                return Err(function.name.clone().unwrap_or_default());
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(super) const WEBGL2: glsl::Version = glsl::Version::Embedded {
@@ -225,6 +256,18 @@ fn webgl2_shaders_translate_to_glsl_es_300() {
             panic!("{name} can't run on WebGL2:\n{e}");
         }
     }
+}
+
+/// The negative control: the noise once chose between two `vec2<u32>`, which
+/// stopped every scene with water on WebGL2.
+#[test]
+fn a_choice_between_integer_vectors_is_refused() {
+    let shader = "@fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+    let bits = select(bitcast<vec2<u32>>(p.xy), vec2<u32>(0u), p.xy == vec2<f32>(0.0));
+    return vec4<f32>(vec2<f32>(bits), 0.0, 1.0);
+}";
+    let e = translate("noise", shader, WEBGL2).expect_err("WebGL2 has no such mix");
+    assert!(e.contains("vectors of integers"), "{e}");
 }
 
 /// The negative control: with the depth binding, as before, the shaders
