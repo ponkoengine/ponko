@@ -91,6 +91,8 @@ js-sys = "0.3.107"
 web-sys = { version = "0.3.107", features = ["Navigator", "Window", "Document", "HtmlCanvasElement", "OffscreenCanvas", "console", "Event", "EventTarget"] }
 
 [dev-dependencies]
+# Another decoder of BC6H, to compare the baked light's blocks with.
+texture2ddecoder = "0.1.2"
 ponko_image_diff = { path = "../ponko_image_diff", version = "0.2.0" }
 # The tests translate the shaders to GLSL ES 3.0, as wgpu does for WebGL2
 # (src/render/gpu3d/webgl2_shaders_test.rs). The naga wgpu already uses.

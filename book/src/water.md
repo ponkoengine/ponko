@@ -41,6 +41,10 @@ A `WaterDesc` is plain data. Its presets:
 | `WaterDesc::river(center, size, level, flow)` | a current of `flow` m/s; `with_flow_map` for one that bends |
 | `WaterDesc::sea(level, wind, height)` | six Gerstner waves around `wind`, about `height` metres trough to crest; its mesh follows the camera to the horizon |
 
+Water shows what is under it, so a sea needs a bottom. Where the terrain ends
+under it, a straight line shows in the water: let a large dull plane go on just
+below the lowest ground, as far as the camera sees.
+
 <div class="lang-pair">
 <div>
 

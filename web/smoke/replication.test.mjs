@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MIN_MOVE, checkReplication, parseArgs, parseServing } from "./replication.mjs";
+import { MIN_MOVE, checkReplication, parseArgs, parseCode, parseServing } from "./replication.mjs";
 
 const state = (extra = {}) => ({
   fixture: "net_arena",
@@ -44,6 +44,12 @@ test("the server's address line is found among its log lines", () => {
   assert.deepEqual(parseServing(lines), { udp: "127.0.0.1:4100", web: "ws://127.0.0.1:4101" });
   assert.equal(parseServing(["nothing yet"]), null);
   assert.equal(parseServing(undefined), null);
+});
+
+test("the game's code is found among the server's log lines", () => {
+  assert.equal(parseCode(['{"level":"info","msg":"starting"}', "join with KQ7X2M"]), "KQ7X2M");
+  assert.equal(parseCode(["join with"]), null);
+  assert.equal(parseArgs(["--code"]).code, true);
 });
 
 test("arguments: defaults, values and mistakes", () => {

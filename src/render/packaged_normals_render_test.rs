@@ -138,7 +138,7 @@ fn draw(ctx: &mut Ctx, reader: Reader, path: Option<&str>) -> Option<Image> {
             ctx.world.spawn((
                 crate::d2::Transform::at(vec2(10.0, 20.0)),
                 crate::light2d::PointLight2D {
-                    radius: 200.0,
+                    range: 200.0,
                     height: 30.0,
                     ..Default::default()
                 },

@@ -1,0 +1,10 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform3D": {"position": [0.0, 0.0, 0.0], "scale": [11.0, 11.0, 11.0]},
+      "Model": {"mesh": "models/mountain_A_grass_trees.glb", "color": {"r": 0.55, "g": 0.78, "b": 0.72, "a": 1.0}}
+    } }
+  ]
+}

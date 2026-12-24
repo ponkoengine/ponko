@@ -737,7 +737,7 @@ fn a_3d_prefabs_joints_join_its_new_bodies() {
         .run_headless_with(0, |ctx| {
             let door = ctx.world.spawn((T3::default(), RigidBody::dynamic()));
             let frame = ctx.world.spawn((T3::at(vec3(1.0, 0.0, 0.0)), RigidBody::fixed()));
-            let hinge = ctx.world.spawn((Joint::spherical(frame, door),));
+            let hinge = ctx.world.spawn((Joint::ball(frame, door),));
             ctx.world.insert(door, PrefabParts(vec![frame]));
             ctx.save_prefab(door, file.name()).unwrap();
             for e in [door, frame, hinge] {
@@ -835,7 +835,7 @@ fn the_prefab_examples_carts_come_back_on_the_left() {
 #[test]
 fn a_joint_drive_without_a_force_limit_reads_back_unlimited() {
     use ponko::d3::{Joint, JointAxis, JointDrive};
-    let joint = Joint::spherical(Entity::from_bits(1), Entity::from_bits(2))
+    let joint = Joint::ball(Entity::from_bits(1), Entity::from_bits(2))
         .drive(JointAxis::AngularX, JointDrive::velocity(2.0, 10.0));
     let json = serde_json::to_value(joint).unwrap();
     assert_eq!(json["drives"][3]["max_force"], serde_json::Value::Null);

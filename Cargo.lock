@@ -4341,6 +4341,7 @@ dependencies = [
  "serde",
  "serde_json",
  "smallvec",
+ "texture2ddecoder",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

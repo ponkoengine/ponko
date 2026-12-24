@@ -342,6 +342,21 @@ fn a_number_field_steps_with_the_arrows_and_stops_at_its_ends() {
 }
 
 #[test]
+fn a_number_field_that_starts_at_nothing_steps_too() {
+    let (mut ui, root) = screen();
+    let field = ui
+        .number_field(root, 0.0)
+        .layout(UiLayout::fixed(100.0, 30.0))
+        .focused()
+        .id();
+    assert_eq!(ui.number(field), Some(0.0));
+    assert_eq!(ui.number_range(field), Some((0.0, 100.0, 1.0)));
+    ui.set_focus(field);
+    assert_eq!(step(&mut ui, arrow(1.0, 0.0)), [UiEvent::Changed(field)]);
+    assert_eq!((ui.number(field), ui.text(field)), (Some(1.0), Some("1")));
+}
+
+#[test]
 fn a_number_fields_ends_step_it_with_the_pointer() {
     let (mut ui, field) = amount();
     let r = ui.rect(field).unwrap();

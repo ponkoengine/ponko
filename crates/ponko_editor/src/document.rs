@@ -211,6 +211,7 @@ pub enum Format {
 /// What a level has beside its entities.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Rest {
+    format: Format,
     resources: Map<String, Value>,
     /// Top-level keys that aren't the engine's, kept. The editor's own are
     /// under `"editor"`.
@@ -262,7 +263,6 @@ pub struct Given {
 /// An open level.
 #[derive(Debug, Default)]
 pub struct Document {
-    format: Format,
     entities: ById<Arc<Entity>>,
     order: Arc<Vec<Id>>,
     rest: Rest,
@@ -322,7 +322,7 @@ impl Document {
     pub fn new_prefab(entities: Vec<(Id, Entity)>) -> Self {
         let mut doc = Self::new();
         let order: Vec<Id> = entities.iter().map(|(id, _)| *id).collect();
-        doc.format = Format::Prefab {
+        doc.rest.format = Format::Prefab {
             root: order.first().copied().unwrap_or(0),
             short: false,
         };
@@ -338,7 +338,7 @@ impl Document {
 
     /// The entity a prefab's others belong to; `None` in a level.
     pub fn root(&self) -> Option<Id> {
-        let Format::Prefab { root, .. } = self.format else {
+        let Format::Prefab { root, .. } = self.rest.format else {
             return None;
         };
         // Once that is deleted, the next one takes its place.
@@ -347,7 +347,7 @@ impl Document {
     }
 
     pub fn is_prefab(&self) -> bool {
-        self.format != Format::Level
+        self.rest.format != Format::Level
     }
 
     /// Reads a level file (`ponko-world`) or a prefab (`ponko-prefab`).
@@ -415,7 +415,7 @@ impl Document {
         }
         if prefab {
             let root = *order.first().ok_or("it has no entities")?;
-            doc.format = Format::Prefab { root, short };
+            doc.rest.format = Format::Prefab { root, short };
         }
         doc.next_id = order.iter().map(|id| (id & 0xffff_ffff) + 1).max().unwrap_or(0);
         doc.dirty = order.iter().copied().collect();
@@ -459,7 +459,7 @@ impl Document {
     pub fn text(&self) -> String {
         let mut top = self.rest.extra.clone();
         let root = self.root();
-        if let (Format::Prefab { short: true, .. }, [only]) = (self.format, &**self.order)
+        if let (Format::Prefab { short: true, .. }, [only]) = (self.rest.format, &**self.order)
             && let Some(entity) = self.entities.get(only).filter(|e| e.extra.is_empty())
         {
             top.insert("format".into(), json!("ponko-prefab"));
@@ -668,7 +668,6 @@ impl Document {
     /// same in both are left alone.
     pub fn replace(&mut self, label: impl Into<String>, other: Self) {
         self.next_id = self.next_id.max(other.next_id);
-        self.format = other.format;
         self.edit(label, |tx| {
             let gone: Vec<Id> = tx.doc.order.iter().copied().collect();
             for id in gone.into_iter().filter(|id| !other.entities.contains_key(id)) {
@@ -1466,6 +1465,24 @@ mod tests {
         doc.undo();
         doc.undo();
         assert_eq!(written(&doc), short);
+    }
+
+    #[test]
+    fn undoing_what_another_file_gave_also_gives_back_how_it_is_written() {
+        let short = json!({ "format": "ponko-prefab", "version": 1, "components": { "Crab": {} } });
+        let mut doc = Document::parse(&short.to_string()).unwrap();
+        let first = doc.text();
+        let long = json!({ "format": "ponko-prefab", "version": 2, "entities": [
+            { "entity": 7, "components": { "Crab": {} } },
+            { "entity": 3, "components": { "Hat": {} } }] });
+        let other = Document::parse(&long.to_string()).unwrap();
+        let second = other.text();
+        doc.replace("Take", other);
+        assert_eq!(doc.text(), second);
+        doc.undo();
+        assert_eq!(doc.text(), first);
+        doc.redo();
+        assert_eq!((doc.text(), doc.root()), (second, Some(7)));
     }
 
     #[test]

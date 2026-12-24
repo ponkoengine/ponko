@@ -12,6 +12,8 @@
 - [Starter kits](kits.md)
   - [Platformer](kit-platformer.md)
   - [Top-down](kit-top-down.md)
+  - [Adventure](kit-adventure.md)
+- [A game of building](builder-games.md)
 - [Cookbook: small recipes](cookbook/index.md)
   - [Moving things](cookbook/moving.md)
   - [Fighting and collecting](cookbook/gameplay.md)

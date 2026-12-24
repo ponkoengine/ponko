@@ -3,7 +3,7 @@
 //! A material shader (the engine's prelude, the game's `vertex`/`surface`
 //! hooks and the engine's entry points, see `mesh.wgsl`) is compiled once
 //! into one module. From that module the renderer builds a fixed set of
-//! render pipelines: one [`PipelineSet`] per [`ShaderVariant`], and in each
+//! render pipelines: one `PipelineSet` per [`ShaderVariant`], and in each
 //! set one pipeline per [`PipelineRole`]. These enums are the whole list: the
 //! builder, the draw loop's lookup and the offscreen tests all go through them,
 //! so a new variant or role is added here first.

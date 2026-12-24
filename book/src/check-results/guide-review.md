@@ -66,6 +66,8 @@ not measured again.
 | `kits.md` | — | | | | |
 | `kit-platformer.md` | — | | | | |
 | `kit-top-down.md` | — | | | | |
+| `kit-adventure.md` | — | | | | |
+| `builder-games.md` | — | | | | |
 | `cookbook/index.md` | — | | | | |
 | `cookbook/moving.md` | — | | | | |
 | `cookbook/gameplay.md` | — | | | | |
@@ -170,6 +172,7 @@ not measured again.
 | `agents.md` | 0.2.1 | `9ea329d7` | an agent | `dependencies` capped at 1000, screenshot `max_size` 1024, image diff `edge` 0 to 16 and eight regions match; `cargo test -p ponko_mcp --test agent_suite` run (see PR) |  |
 | `packaging.md` | — | | | | |
 | `steam.md` | — | | | | |
+| `devices.md` | — | | | | |
 | `crash-reports.md` | — | | | | |
 | `web.md` | — | | | | |
 | `web-threads.md` | — | | | | |

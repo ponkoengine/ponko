@@ -24,12 +24,14 @@ use glam::Vec2;
 use ponko_ecs::{Component, Entity, With, World};
 
 mod character;
+mod joints;
 pub(crate) mod level;
 mod nav;
 mod one_way;
 mod query;
 mod state;
 pub use character::Character2D;
+pub use joints::{Joint2D, JointAxis2D};
 pub use query::{Penetration, PointHit, QueryFilter, RayHit};
 pub use state::PhysicsState;
 
@@ -603,6 +605,7 @@ pub struct Physics {
     /// By entity, packed: its memory follows the live bodies, not the
     /// highest entity index ever used.
     links: LinkTable<Link>,
+    joints: Vec<joints::Link>,
     /// Entity indices to remove, sorted (reused).
     gone: Vec<u32>,
     /// The kinematic bodies whose transform the game set, and where they are
@@ -678,6 +681,7 @@ impl Physics {
         Self {
             world,
             links: LinkTable::default(),
+            joints: Vec::new(),
             gone: Vec::new(),
             moves: Vec::new(),
             dropped: Vec::new(),
@@ -1054,6 +1058,7 @@ impl Physics {
     /// the components; until then queries find nothing.
     pub(crate) fn forget_bodies(&mut self) {
         self.remove_where(|_| true);
+        self.joints.clear();
         // Their ids mean nothing now: nobody hears of the collisions they were in.
         self.dropped.clear();
         self.dropping.clear();
@@ -1064,6 +1069,13 @@ impl Physics {
             integration_parameters: self.world.integration_parameters,
             ..rp::PhysicsWorld::new()
         };
+    }
+
+    /// Makes every body again at the next step, from the components, as on a
+    /// machine that just loaded the world.
+    pub(crate) fn start_over(&mut self) {
+        self.forget_bodies();
+        self.world_loads = u64::MAX;
     }
 }
 
@@ -1229,6 +1241,7 @@ pub(crate) fn reflect(world: &mut World) {
     world.reflect::<Collider>();
     world.reflect::<Velocity>();
     world.reflect::<Character2D>();
+    world.reflect::<Joint2D>();
 }
 
 /// Sets up `ctx.physics` for a game that uses physics.
@@ -1272,7 +1285,8 @@ pub fn step_physics(ctx: &mut Ctx) {
 /// service ([`Service::Physics`](crate::access::Service::Physics)), reads
 /// the timestep ([`Service::Time`](crate::access::Service::Time)), reads
 /// [`RigidBody`], [`Collider`] and the count of world loads (a load drops
-/// every body), writes [`d2::Transform`](crate::d2::Transform) and [`Velocity`], and sends
+/// every body), writes [`d2::Transform`](crate::d2::Transform), [`Velocity`], [`Character2D`]
+/// and [`Joint2D`] (where a new joint holds), and sends
 /// [`CollisionStarted`] and [`CollisionStopped`]. Nothing else: no other
 /// resources, commands, drawing or input.
 ///
@@ -1309,6 +1323,7 @@ pub fn step_physics_access() -> crate::access::SystemAccess {
         .read::<Collider>()
         .read_resource::<CollisionLayers>()
         .write::<Character2D>()
+        .write::<Joint2D>()
         .write::<Velocity>()
         .read::<Disabled>()
         .read_resource::<crate::reflect::WorldLoads>()
@@ -1325,6 +1340,7 @@ fn step(physics: &mut Physics, world: &mut World, events: &mut Events, dt: f32) 
     physics.step += 1;
     physics.world.integration_parameters.dt = dt;
     sync_into(physics, world);
+    joints::sync(physics, world);
     character::move_characters(physics, world, dt);
     physics.world.gravity = to_rp(physics.gravity);
     let hooks = one_way::Hooks {

@@ -12,7 +12,7 @@ pub const TERRAIN_LAYERS: usize = 8;
 
 /// What a terrain material is made from: ground layers (grass, dirt, rock,
 /// ...) and a weight map saying how much of each shows where. Made into a
-/// [`Material`] with `Graphics::create_terrain_material` and used for
+/// `Material` with `Graphics::create_terrain_material` and used for
 /// `Graphics::create_terrain_tile`.
 ///
 /// The layers' textures are lined up with the world, not with each tile,
@@ -71,7 +71,7 @@ pub struct TerrainMaterialDesc {
     /// 0 is mirror-smooth, 1 fully rough. Default 0.9.
     pub roughness: f32,
     /// How much wetness and settled snow show on the ground
-    /// ([`MaterialDesc::weathering`]), 0 to 1. Default 0.
+    /// (`MaterialDesc::weathering`), 0 to 1. Default 0.
     pub weathering: f32,
 }
 

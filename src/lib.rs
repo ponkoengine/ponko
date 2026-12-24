@@ -188,6 +188,7 @@ mod ecs;
 mod edit2d;
 #[cfg(feature = "3d")]
 mod edit3d;
+#[cfg_attr(not(feature = "inspector"), allow(dead_code))] // the tools' ways in are the inspector's
 mod editor;
 #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
 pub mod embed;
@@ -342,6 +343,7 @@ mod nav2d;
 #[cfg(feature = "navmesh")]
 mod nav3d;
 pub mod net;
+mod shader_api;
 /// Entry points for the fuzz targets in `fuzz/` that reach internals (built
 /// with `--cfg fuzzing`, as `cargo fuzz` does). Not part of the API.
 #[cfg(fuzzing)]
@@ -412,6 +414,9 @@ pub mod steam;
 pub mod storage;
 pub mod streaming;
 mod suggest;
+/// For the editor.
+#[doc(hidden)]
+pub use suggest::suggestions;
 pub mod system_view;
 pub mod systems;
 pub mod text;

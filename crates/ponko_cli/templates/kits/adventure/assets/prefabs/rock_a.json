@@ -1,0 +1,12 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform3D": {"position": [0.0, 0.0, 0.0], "scale": [6.0, 6.0, 6.0]},
+      "Model": {"mesh": "models/rock_single_A.glb"},
+      "RigidBody3D": {"kind": "Fixed"},
+      "Collider3D": {"shape": {"Cuboid": {"size": [0.3, 0.16, 0.26]}}, "offset": [0, 0.08, 0]}
+    } }
+  ]
+}

@@ -594,6 +594,10 @@ name = "physics"
 required-features = ["physics"]
 
 [[example]]
+name = "joints2d"
+required-features = ["physics"]
+
+[[example]]
 name = "level"
 required-features = ["physics"]
 
@@ -647,6 +651,10 @@ required-features = ["3d"]
 
 [[example]]
 name = "terrain"
+required-features = ["3d"]
+
+[[example]]
+name = "builder"
 required-features = ["3d"]
 
 [[example]]

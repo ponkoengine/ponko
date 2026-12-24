@@ -458,6 +458,16 @@ impl Level {
         }
     }
 
+    /// The file of shader `name` changed.
+    pub fn shader_changed(&mut self, name: &str) {
+        if let Some(stage) = &mut self.stage
+            && !stage.shader_changed(name)
+        {
+            // It couldn't be loaded before, and may be now.
+            self.redraw();
+        }
+    }
+
     /// Material `name` changed: whatever has it shows it so.
     pub fn material_changed(&mut self, name: &str) {
         if let Some(stage) = &mut self.stage {
@@ -822,6 +832,7 @@ mod tests {
     fn a_level_never_shown_is_framed_when_it_is() {
         let mut level = Level::open(&file("never_shown"), "main.json").unwrap();
         level.lock(&level.doc.ids().to_vec(), true);
+        level.hide(&level.doc.ids().to_vec(), true);
         let seen = level.view();
         level.set_view(&seen);
         assert_eq!(
@@ -836,6 +847,8 @@ mod tests {
         again.set_view(&seen);
         assert_eq!((again.framing, again.camera), (None, level.camera));
         assert_eq!(again.locked, level.locked);
+        assert!(!again.hidden.is_empty(), "what the eye hid stays hidden");
+        assert_eq!(again.hidden, level.hidden);
     }
 
     /// A level file with one entity, in a folder of its own.

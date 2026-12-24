@@ -49,9 +49,9 @@ Nothing hurts during a dash. The game saves when a level starts.
    add an entry to its `Waves` and press Play.
 3. **Your own wizard.** Paint over `assets/art/wizard.png` in any pixel
    editor. Each frame is 16 by 16 pixels.
-4. **Sparks that go through.** In `fly` in `src/shots.rs`, leave a spark that
-   hit an enemy in the world: give `Shot` a field `goes_through: bool` and set
-   it in `prefabs/spark.json`.
+4. **Sparks that go through.** Open `prefabs/spark.json` in the editor and
+   switch on `goes_through` in its `Shot`: one spark hits everybody in a row.
+   `fly` in `src/shots.rs` has the rule.
 5. **Something to buy.** `Run` in `src/lib.rs` counts the gems. Copy the
    heart's prefab, give `Pickup` a field `price: u32` and take a pickup only
    when the player has as many gems.

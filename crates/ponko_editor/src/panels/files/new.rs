@@ -1,17 +1,22 @@
 //! What the panel's New menu makes. Other files can add their own kinds of
 //! files with an `inventory::submit! { NewFile { .. } }`.
 
+use std::collections::BTreeMap;
+
 use eframe::egui::{self, Ui};
 
 use super::Files;
 use crate::editor::{Editor, Request};
 use crate::log::Level as Weight;
+use crate::project::{AssetKind, Project};
 use crate::theme::space;
 use crate::{files, icons, widgets};
 
 /// A kind of file that can be made from nothing.
 pub struct NewFile {
     pub name: &'static str,
+    /// What it is once it is there, to put it where the others are.
+    pub kind: Option<AssetKind>,
     pub icon: &'static str,
     pub order: i32,
     /// Its name until another is typed, and its ending.
@@ -33,6 +38,7 @@ inventory::collect!(NewFile);
 inventory::submit! {
     NewFile {
         name: "Folder",
+        kind: None,
         icon: icons::FOLDER_PLUS,
         order: 0,
         file: "folder",
@@ -45,18 +51,20 @@ inventory::submit! {
 inventory::submit! {
     NewFile {
         name: "Level",
+        kind: Some(AssetKind::Level),
         icon: icons::MAP_TRIFOLD,
         order: 20,
         file: "level",
         ending: ".json",
         opens: true,
-        make: |_, _| vec![("", crate::document::Document::new().text().into_bytes())],
+        make: |_, editor| vec![("", editor.blank_level().text().into_bytes())],
     }
 }
 
 inventory::submit! {
     NewFile {
         name: "Prefab",
+        kind: Some(AssetKind::Prefab),
         icon: icons::PACKAGE,
         order: 21,
         file: "prefab",
@@ -79,6 +87,7 @@ inventory::submit! {
 inventory::submit! {
     NewFile {
         name: "Effect",
+        kind: Some(AssetKind::Effect),
         icon: icons::FIRE,
         order: 23,
         file: "effect",
@@ -95,6 +104,7 @@ inventory::submit! {
 inventory::submit! {
     NewFile {
         name: "Animation Graph",
+        kind: Some(AssetKind::Graph),
         icon: icons::GRAPH,
         order: 24,
         file: "moves",
@@ -110,6 +120,7 @@ inventory::submit! {
 inventory::submit! {
     NewFile {
         name: "Menu",
+        kind: Some(AssetKind::Menu),
         icon: icons::LAYOUT,
         order: 25,
         file: "menu",
@@ -122,6 +133,7 @@ inventory::submit! {
 inventory::submit! {
     NewFile {
         name: "Menu Theme",
+        kind: Some(AssetKind::Theme),
         icon: icons::PAINT_BRUSH,
         order: 25,
         file: "theme",
@@ -134,6 +146,7 @@ inventory::submit! {
 inventory::submit! {
     NewFile {
         name: "Material",
+        kind: Some(AssetKind::Material),
         icon: icons::PALETTE,
         order: 22,
         file: "material",
@@ -152,6 +165,7 @@ inventory::submit! {
 inventory::submit! {
     NewFile {
         name: "Terrain",
+        kind: Some(AssetKind::Terrain),
         icon: icons::MOUNTAINS,
         order: 40,
         file: "terrain",
@@ -178,6 +192,7 @@ inventory::submit! {
 inventory::submit! {
     NewFile {
         name: "Tilemap",
+        kind: Some(AssetKind::Tilemap),
         icon: icons::GRID_NINE,
         order: 41,
         file: "map",
@@ -194,6 +209,32 @@ fn all() -> Vec<&'static NewFile> {
     let mut list: Vec<_> = inventory::iter::<NewFile>.into_iter().collect();
     list.sort_by_key(|n| (n.order, n.name));
     list
+}
+
+/// Where a new file of `kind` goes while `shown` is open, if not there: into
+/// the folder that has most of its kind. It stays in one that is empty, or
+/// has one already.
+fn home(project: &Project, kind: AssetKind, shown: &str) -> Option<String> {
+    let parent = |name: &str| {
+        name.rsplit_once('/')
+            .map_or(String::new(), |(folder, _)| folder.to_string())
+    };
+    let mut here = project
+        .assets
+        .iter()
+        .filter(|a| !a.folder && parent(&a.name) == shown)
+        .peekable();
+    if (here.peek().is_none() && !shown.is_empty()) || here.any(|a| a.kind == kind) {
+        return None;
+    }
+    let mut folders: BTreeMap<String, usize> = BTreeMap::new();
+    for name in project.of_kind(kind) {
+        *folders.entry(parent(&name)).or_default() += 1;
+    }
+    let most = folders
+        .iter()
+        .max_by_key(|(name, count)| (**count, std::cmp::Reverse(name.len())))?;
+    Some(most.0.clone())
 }
 
 impl Files {
@@ -226,6 +267,9 @@ impl Files {
         self.search.clear();
         if self.folder.ends_with(':') {
             self.folder.clear();
+        }
+        if let Some(home) = new.kind.and_then(|kind| home(project, kind, self.real_folder())) {
+            self.folder = home;
         }
         let name = project.free_name(self.real_folder(), new.file, new.ending);
         let title = name.rsplit('/').next().unwrap_or(&name).to_string();

@@ -1101,6 +1101,7 @@ impl ShaderPipelines {
     }
 
     /// Builds what [`prepass_normals`](Self::prepass_normals) gives a frame.
+    #[cfg(not(target_arch = "wasm32"))]
     fn build_normals(&self, variant: ShaderVariant, cutout: bool) {
         let role = if cutout {
             PipelineRole::PrepassCutout
@@ -1728,7 +1729,7 @@ pub(super) fn compose_material(user: &str, decals: bool, gi: bool) -> String {
     if reads_instance_custom(user) {
         source = with_instance_custom(source);
     }
-    source
+    crate::render::with_image_names(source)
 }
 
 /// The material shader a device with or without instance storage draws
@@ -1761,7 +1762,7 @@ pub fn compose_effect(user: &str) -> String {
     source.push_str(user);
     source.push_str("\n// ---- the engine's entry points ----\n");
     source.push_str(EFFECT_MAIN);
-    source
+    crate::render::with_image_names(source)
 }
 
 /// A whole compute pass shader from the game's part: the mesh prelude

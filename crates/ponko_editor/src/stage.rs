@@ -3,6 +3,7 @@
 //! way round, and applies only what changed.
 
 pub mod maps;
+mod rooms;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -307,6 +308,8 @@ pub struct Stage {
     maps: maps::Maps,
     /// The block map that isn't shown over a level.
     cut: Option<(Id, i32)>,
+    /// The rooms that are seen into.
+    open: rooms::Open,
 }
 
 impl Stage {
@@ -328,6 +331,9 @@ impl Stage {
             ctx.assets.add_background_source(Folder(assets.to_path_buf()));
         }
         ctx.assets.set_group_frame_budget(6.0);
+        // A loop without an end in somebody's shader would take the editor
+        // along with the graphics card.
+        ctx.gfx.guard_shaders(true);
         let far = Entity::from_bits(Id::from(SPAWNED));
         if ctx.world.spawn_at(far, (OnStage,)) {
             ctx.world.despawn(far);
@@ -370,6 +376,7 @@ impl Stage {
             mood: Mood::default(),
             maps: maps::Maps::default(),
             cut: None,
+            open: rooms::Open::default(),
         })
     }
 
@@ -540,6 +547,7 @@ impl Stage {
             self.surround_again();
         }
         self.frames = self.frames.max(2);
+        self.open.stale = true;
         // All of them first: they may refer to each other.
         let ctx = self.game.ctx();
         for &id in &ids {
@@ -785,7 +793,8 @@ impl Stage {
         let all = ids
             .into_iter()
             .flat_map(|id| std::iter::once(id).chain(self.parts(id).iter().copied()));
-        all.filter_map(|id| self.spots.get(&id))
+        all.filter(|&id| !self.is_left_out(id))
+            .filter_map(|id| self.spots.get(&id))
     }
 
     /// Reads material `name` again, for all that have it. One that is
@@ -795,6 +804,17 @@ impl Stage {
             eprintln!("{name}: {why}");
         }
         self.frames = self.frames.max(2);
+    }
+
+    /// Reads shader `name` again, for all that have it. One that is broken
+    /// for a moment stays as it was. False if something has to be drawn anew
+    /// to have it.
+    pub fn shader_changed(&mut self, name: &str) -> bool {
+        self.frames = self.frames.max(2);
+        match self.game.ctx().reload_shader(name) {
+            Ok(there) => there || self.problems.is_empty(),
+            Err(_) => true,
+        }
     }
 
     /// File `name` of the project changed: looks at the prefabs that have
@@ -1426,7 +1446,8 @@ impl Stage {
         let ctx = self.game.ctx();
         self.mood.show(ctx, look.background);
         camera.apply(ctx);
-        let usual = self.mood.before(ctx, options, solid, look.night);
+        ctx.scene3d.camera.layers = rooms::OPEN;
+        let usual = self.mood.before(ctx, options, solid, look.night, look.lamp);
         let mut lights: Vec<Entity> = Vec::new();
         lights.extend(ctx.world.query::<(Entity, &d3::PointLight)>().iter().map(|(e, _)| e));
         lights.extend(ctx.world.query::<(Entity, &d3::SpotLight)>().iter().map(|(e, _)| e));
@@ -1466,6 +1487,7 @@ impl Stage {
                 eye.rect = rect;
                 (eye.position, eye.rotation, eye.fov_y) = (position, turn, view.to_radians());
                 eye.near = 0.05;
+                eye.layers = rooms::CLOSED;
                 // As the game shows it: without the grid and other lines.
                 eye.debug_draw = Some(false);
                 ctx.scene3d.views.push(d3::View::new(eye));
@@ -1843,6 +1865,8 @@ pub struct Look {
     pub background: Color,
     /// Without the sky and the fog of a level that has no look of its own.
     pub night: bool,
+    /// With a light that gets everywhere, beside those of the level.
+    pub lamp: bool,
     pub options: Options,
     pub line: Color,
     pub axes: [Color; 3],

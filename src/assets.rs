@@ -748,12 +748,12 @@ fn search<'a>(
             };
         }
     }
-    let mut message = missing_message(name, wrong.as_deref(), packs);
+    let ids = ids();
+    let mut message = missing_message(name, wrong.as_deref(), packs, !ids.is_empty());
     if !packs.is_empty() {
         let ids: Vec<&str> = packs.iter().map(|p| p.id()).collect();
         message.push_str(&format!("\nAsset packs searched after them: {}", ids.join(", ")));
     }
-    let ids = ids();
     if !ids.is_empty() {
         message.push_str(&format!("\nAsset sources searched first: {}", ids.join(", ")));
     }
@@ -1006,7 +1006,7 @@ fn bundle_resources(exe_dir: &Path) -> Option<PathBuf> {
 /// Resolves `name` (relative to `assets/`) to an existing file.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn resolve(name: &str) -> Result<PathBuf, String> {
-    find_file(name).map_err(|wrong| missing_message(name, wrong.as_deref(), &[]))
+    find_file(name).map_err(|wrong| missing_message(name, wrong.as_deref(), &[], false))
 }
 
 /// `name` with its accents composed: `é`, not `e` and a mark. The two look the
@@ -1169,9 +1169,10 @@ fn spelled(folder: &Path, name: &str) -> String {
 }
 
 /// The error for `name`, which no loose file and none of `packs` has;
-/// `wrong`: the name a file has that [`find_file`] found under `name`.
+/// `wrong`: the name a file has that [`find_file`] found under `name`;
+/// `sourced`: whether the game added sources of its own.
 #[cfg(not(target_arch = "wasm32"))]
-fn missing_message(name: &str, wrong: Option<&str>, packs: &[PackSource]) -> String {
+fn missing_message(name: &str, wrong: Option<&str>, packs: &[PackSource], sourced: bool) -> String {
     if let Some(real) = wrong {
         return format!(
             "\"{name}\" not found in assets/: the file there is called \"{real}\", so write that name. \
@@ -1180,13 +1181,18 @@ fn missing_message(name: &str, wrong: Option<&str>, packs: &[PackSource]) -> Str
     }
     let labelled = labelled_asset_roots();
     let existing: Vec<bool> = labelled.iter().map(|root| root.path.is_dir()).collect();
+    // Everything comes from the sources, as in the editor: no folder is
+    // meant, so none is missing.
+    if sourced && packs.is_empty() && !existing.contains(&true) {
+        return format!("\"{name}\" not found.");
+    }
     let working_dir = std::env::current_dir().ok();
     not_found_message(name, &labelled, &existing, working_dir.as_deref(), packs)
 }
 
 /// The error for `name`, which neither the fetched files nor `packs` have.
 #[cfg(target_arch = "wasm32")]
-fn missing_message(name: &str, _wrong: Option<&str>, packs: &[PackSource]) -> String {
+fn missing_message(name: &str, _wrong: Option<&str>, packs: &[PackSource], _sourced: bool) -> String {
     let mut known: Vec<String> = web_files::with(|files| files.keys().cloned().collect());
     known.extend(packs.iter().flat_map(PackSource::names).map(str::to_string));
     let known: Vec<&str> = known.iter().map(String::as_str).collect();
@@ -1534,7 +1540,7 @@ pub(crate) fn insert_web_file(name: String, bytes: Vec<u8>) {
 #[cfg(target_arch = "wasm32")]
 #[allow(dead_code, reason = "some features ask for paths in a browser")]
 pub(crate) fn resolve(name: &str) -> Result<PathBuf, String> {
-    find_file(name).map_err(|wrong| missing_message(name, wrong.as_deref(), &[]))
+    find_file(name).map_err(|wrong| missing_message(name, wrong.as_deref(), &[], false))
 }
 
 /// Web builds: the fetched files, whose names are compared byte for byte.

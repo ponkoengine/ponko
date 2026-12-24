@@ -39,6 +39,13 @@ seconds, and offered when you open them again.
 **F** shows the selection, **Shift+F** follows it, **Home** shows everything.
 A click on an axis of the cross in the corner looks along it.
 
+In 3D the cube beside **Look** opens the rooms: the ceilings and walls between
+you and a room aren't drawn, and a click goes through them. The light stays as
+it is with them. Fly into a room and it closes around you; what is selected is
+always there. A thing is left out whole, so a house that is one model keeps its
+roof. The pictures of levels in **Files** are taken like this too, with more
+light if a level is dark.
+
 ## Settings and keys
 
 **Command+,** (Ctrl+,) opens the settings: they are yours, for all your games.
@@ -537,6 +544,39 @@ moves by it: drag **speed** up and it walks, then runs; press **jump** and it ju
 file into the view does the same. The graph inside the file of a
 [2D skeleton](skeleton2d.md#blending-and-the-state-machine) opens in the same page.
 For the code, see [Its graph](3d.md#its-graph).
+
+## Shaders
+
+A shader is a small program that says how a surface, a sprite or the whole picture
+looks: water, a crate that dissolves, a flag in the wind. Choose **New ▸ Shader** in
+the **Files** panel and take one of the ready ones. It does something at once, and its
+code says line by line how.
+
+![A shader that dissolves a crate, with its values](images/new-editor-shader.jpg)
+
+- The picture follows a moment after the last key. What it is shown on is chosen
+  above it: a ball, a box, water with a shore, a cloth, an image or a model of the
+  project.
+- **Errors** stand under their line, in words. Until they are put right, the picture
+  stays as it was, with a red corner.
+- **Values** are the numbers, colors and images that each material can set for itself.
+  **+ Value** writes the line that declares one:
+  `var<private> amount: f32 = 0.5; // value 0 to 1`. The slider under the picture
+  changes the default in the code. See [Values with names](3d.md#values-with-names).
+- **Show as a Color**, for the word at the cursor, paints that value on the model,
+  for a number from black to white. It is how one looks for a mistake.
+- While you type, the functions and inputs of the engine are offered with what they
+  do. The line below the code explains the word at the cursor.
+- A loop that never ends is stopped, and where that happened the picture is pink. The
+  editor and what you haven't saved stay.
+- What a browser or a phone can't do is said beside the values.
+
+**Make a Material** makes a material file with the shader. Its page shows the values
+under their names. When a value was renamed in the shader, the material keeps what it
+had, marked as unused, and offers to have the new name take it over.
+
+To write in another program, choose **Open in My Code Editor** in the menu with the
+three dots; what is saved there is shown here.
 
 ## Menus
 
