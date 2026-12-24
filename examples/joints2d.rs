@@ -57,10 +57,8 @@ fn wall(ctx: &mut Ctx, at: Vec2, size: Vec2) -> Entity {
 
 fn build(ctx: &mut Ctx) {
     ctx.gfx.clear(Color::hex(0x1d2330));
-    ctx.world.insert_resource(FollowCamera {
-        bounds: Some(Rect::new(-100.0, 0.0, 1600.0, 700.0)),
-        ..Default::default()
-    });
+    ctx.world
+        .insert_resource(FollowCamera::default().with_bounds(Rect::new(-100.0, 0.0, 1600.0, 700.0)));
     let left = wall(ctx, vec2(150.0, 600.0), vec2(500.0, 200.0));
     let right = wall(ctx, vec2(1150.0, 600.0), vec2(700.0, 200.0));
     bridge(ctx, left, right);
@@ -106,7 +104,7 @@ fn cart(ctx: &mut Ctx, at: Vec2) {
 }
 
 fn drive(ctx: &mut Ctx) {
-    let way = f32::from(ctx.input.key_down(Key::KeyD)) - f32::from(ctx.input.key_down(Key::KeyA));
+    let way = f32::from(ctx.input.key_down(Key::D)) - f32::from(ctx.input.key_down(Key::A));
     for (joint, _) in ctx.world.query::<(&mut Joint, &Motor)>().iter() {
         *joint = joint.motor(way * 20.0); // radians a second
     }
@@ -157,7 +155,7 @@ fn lift(ctx: &mut Ctx, ground: Entity) {
 // ANCHOR: ropes
 /// A joint knows where it holds its bodies: draw the ropes there.
 fn draw_ropes(ctx: &mut Ctx) {
-    for (joint, _) in ctx.world.query::<(&Joint, &Rope)>().iter() {
+    for (joint, _) in ctx.world.query_ref::<(&Joint, &Rope)>().iter() {
         if let Some([from, to]) = joint.ends(&ctx.world) {
             ctx.gfx.draw_line(from, to, 3.0, ROPE);
         }
@@ -169,7 +167,7 @@ fn keys(ctx: &mut Ctx) {
     if ctx.input.key_pressed(Key::Escape) {
         ctx.quit();
     }
-    if ctx.input.key_pressed(Key::KeyR) {
+    if ctx.input.key_pressed(Key::R) {
         let all: Vec<Entity> = ctx.world.query::<Entity>().iter().collect();
         for e in all {
             ctx.world.despawn(e);

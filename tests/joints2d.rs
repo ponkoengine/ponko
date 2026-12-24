@@ -156,7 +156,7 @@ fn the_example_cart_crosses_the_bridge() {
         .sim_system(move |ctx: &mut Ctx| {
             let tick = ctx.time.sim_tick();
             if tick == 60 {
-                ctx.input.feed(ponko::actions::InputEvent::Key(Key::KeyD, true));
+                ctx.input.feed(ponko::actions::InputEvent::Key(Key::D, true));
             }
             if drawn && tick % 60 == 30 {
                 ctx.gfx.save_screenshot(format!("{folder}/joints2d-{tick:03}.png"));
