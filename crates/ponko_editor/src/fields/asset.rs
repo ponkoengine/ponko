@@ -43,7 +43,8 @@ fn kind(field: &Field) -> Option<AssetKind> {
             "prefab" => AssetKind::Prefab,
             "material" => AssetKind::Material,
             "look" => AssetKind::Look,
-            "ui" => AssetKind::Menu,
+            "menu" => AssetKind::Menu,
+            "theme" => AssetKind::Theme,
             "text" => AssetKind::Text,
             _ => AssetKind::Other,
         });

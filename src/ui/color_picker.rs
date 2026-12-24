@@ -256,7 +256,7 @@ pub(crate) struct Pickers {
 }
 
 /// `color` as `#rrggbb`, or `#rrggbbaa` with `alpha`.
-fn hex_of(color: Color, alpha: bool) -> String {
+pub(super) fn hex_of(color: Color, alpha: bool) -> String {
     let mut out = String::with_capacity(9);
     write_hex(&mut out, color, alpha);
     out
