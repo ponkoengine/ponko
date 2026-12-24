@@ -325,6 +325,13 @@ and read `grounded`; the step adds gravity while it's in the air:
 | `gravity_scale` | 1 | 0: floats |
 | `layer` | `"default"` | what it is: [its layer](physics.md#collision-layers) decides what it walks on and bumps into |
 
+It **rides what it stands on**: a platform or a lift, a turning disc, a crate, a
+[conveyor belt](#contact-modification). `ground` is the entity under it and
+`ground_velocity` how fast that takes it along; `velocity` is relative to it. When
+the character leaves the ground, that speed is added to `velocity`, so a jump
+off a platform keeps it, until your code sets `velocity.x` and `z` again. The
+character doesn't turn with a disc: which way it faces is yours.
+
 To **crouch**, make `height` smaller. Before the character stands up again,
 ask whether there is room: `fits` says so for its feet at a place, looking
 through the character itself.

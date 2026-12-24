@@ -108,6 +108,84 @@ fn a_shake_can_drive_a_camera_of_the_games_own() {
     assert_eq!((shake.offset_2d(), shake.angles()), (Vec2::ZERO, Vec3::ZERO));
 }
 
+/// Runs a third-person camera with [`Behind`] for `seconds` at `hz`, for a
+/// character that runs `wish` as its player sees it, and gives the camera's
+/// yaw and how far it turned in all.
+#[cfg(feature = "3d")]
+fn run_behind(hz: u32, seconds: u32, wish: Vec2) -> (f32, f32) {
+    use ponko::d3::{Behind, ThirdPersonCamera, Transform};
+    let out = Rc::new(RefCell::new((0.0, 0.0f32)));
+    let seen = out.clone();
+    let mut rig = ThirdPersonCamera::default();
+    rig.behind = Some(Behind::default());
+    let mut hero = Transform::default();
+    Game::new("behind", 640, 360)
+        .fixed_hz(hz)
+        .headless_frames(true)
+        .system(move |ctx: &mut Ctx| {
+            let dt = ctx.time.frame_dt();
+            let velocity = rig.walk_direction(wish) * 5.0;
+            hero.position += velocity * dt;
+            let before = rig.yaw;
+            rig.follow(&mut ctx.scene3d.camera, &hero, velocity, dt);
+            let (yaw, turned) = &mut *seen.borrow_mut();
+            (*yaw, *turned) = (rig.yaw, *turned + (rig.yaw - before).abs());
+        })
+        .run_headless(u64::from(hz * seconds));
+    out.take()
+}
+
+#[cfg(feature = "3d")]
+#[test]
+fn the_third_person_camera_comes_round_but_never_spins() {
+    // Forward and "back", straight or nearly: nothing to come round to.
+    for back in [vec2(0.0, -1.0), vec2(0.0, 1.0), vec2(0.5, 1.0), vec2(-0.5, 1.0)] {
+        assert_eq!(run_behind(60, 10, back), (0.0, 0.0), "{back}");
+    }
+    // To the side it goes round, as far at every frame rate.
+    let ends = [30, 60, 144].map(|hz| run_behind(hz, 3, vec2(-1.0, 0.0)).0);
+    assert!(ends[0] > 0.5, "to the left: {ends:?}");
+    assert!(ends.iter().all(|e| (e - ends[2]).abs() < 0.06), "{ends:?}");
+}
+
+#[cfg(feature = "3d")]
+#[test]
+fn a_vehicle_has_its_camera_behind_it_and_the_player_can_look_around() {
+    use ponko::d3::{Behind, ThirdPersonCamera, Transform};
+    Game::new("car", 640, 360).run_headless_with(0, |ctx| {
+        let camera = &mut ctx.scene3d.camera;
+        let mut rig = ThirdPersonCamera::default();
+        rig.behind = Some(Behind::vehicle());
+        let mut car = Transform {
+            rotation: Quat::from_rotation_y(1.0),
+            ..Transform::default()
+        };
+        let mut drive = |rig: &mut ThirdPersonCamera, speed: f32, seconds: u32| {
+            for _ in 0..seconds * 60 {
+                let velocity = car.forward() * speed;
+                car.position += velocity / 60.0;
+                rig.follow(camera, &car, velocity, 1.0 / 60.0);
+            }
+            camera.fov_y
+        };
+        let still = drive(&mut rig, 0.0, 2);
+        assert_eq!(rig.yaw, 0.0, "a parked car turns nothing");
+        let fast = drive(&mut rig, 30.0, 4);
+        assert!((rig.yaw - 1.0).abs() < 1e-2, "behind the car: {}", rig.yaw);
+        assert!((rig.pitch + 0.25).abs() < 1e-2);
+        assert!((fast - still - 8f32.to_radians()).abs() < 1e-3, "wider at speed");
+        assert!((drive(&mut rig, 0.0, 4) - still).abs() < 1e-4, "and back");
+        rig.look(vec2(400.0, 0.0));
+        rig.kick(0.1, 0.1);
+        assert!((rig.yaw - 0.0).abs() < 1e-2);
+        drive(&mut rig, 30.0, 5);
+        assert!((rig.yaw - 1.0).abs() < 1e-2, "back after a while: {}", rig.yaw);
+        drive(&mut rig, -6.0, 5);
+        let back = rig.flat_forward().dot(Quat::from_rotation_y(1.0) * Vec3::Z);
+        assert!(back > 0.999, "backing up it looks back: {back}");
+    });
+}
+
 /// The hero: moved 2 units right every tick.
 #[derive(Clone, Copy, Component)]
 struct Runner;

@@ -9,6 +9,7 @@ pub mod files;
 pub mod hierarchy;
 mod inspector;
 pub mod live;
+mod layers;
 mod log;
 mod uses;
 

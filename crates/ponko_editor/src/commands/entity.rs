@@ -10,6 +10,7 @@ use crate::entities;
 use crate::folders::Item;
 use crate::icons;
 use crate::new_component::Form;
+use crate::order;
 use crate::palette::Palette;
 use crate::tools::arrange::{self as line_up, Line};
 use crate::view::Kind;
@@ -179,6 +180,34 @@ macro_rules! distribute {
 distribute! {
     "arrange.gaps_x" "Equal Gaps Across" ARROWS_OUT_LINE_HORIZONTAL 0;
     "arrange.gaps_y" "Equal Gaps Down" ARROWS_OUT_LINE_VERTICAL 1;
+}
+
+macro_rules! bring {
+    ($($id:literal $name:literal $icon:ident $way:ident $end:literal $keys:expr, $place:literal;)*) => {
+        $(inventory::submit! {
+            Command::new($id, $name, icons::$icon, |editor| {
+                let (Some(level), catalog, _) = editor.level_and_layers() else { return };
+                if let Err(why) = order::bring(level, catalog, order::Way::$way, $end) {
+                    editor.done(why);
+                }
+            })
+            .menu(Menu::Entity, $place)
+            .keys($keys, if matches!(order::Way::$way, order::Way::Front) { Key::PageUp } else { Key::PageDown })
+            .when(is_flat)
+        })*
+    };
+}
+
+bring! {
+    "order.forward" "Bring Forward" ARROW_UP Front false Modifiers::NONE, 30;
+    "order.back" "Send Back" ARROW_DOWN Back false Modifiers::NONE, 31;
+    "order.front" "Bring to Front" ARROW_LINE_UP Front true Modifiers::SHIFT, 32;
+    "order.last" "Send to Back" ARROW_LINE_DOWN Back true Modifiers::SHIFT, 33;
+}
+
+/// Whether something is selected in 2D, where `z` says what is in front.
+fn is_flat(editor: &Editor) -> bool {
+    has_selection(editor) && editor.level().is_some_and(|l| l.camera.kind == Kind::Flat)
 }
 
 inventory::submit! {

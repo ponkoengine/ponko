@@ -25,8 +25,10 @@ fn fs_sky_original(in: FullScreen) -> @location(0) vec4<f32> {
     let sun = dot(dir, frame.sun_dir.xyz);
     let edge = 1.0 - frame.atmosphere.z;
     let disk = smoothstep(frame.atmosphere.z - edge * 0.2, frame.atmosphere.z + edge * 0.2, sun);
-    light += frame.sun_color.rgb * disk * 40.0 * step(-0.02, dir.y);
-    return vec4<f32>(fog_along(light, frame.camera.xyz + dir * 20000.0, false), 1.0);
+    light += frame.sun_color.rgb * disk * 40.0 * smoothstep(-0.012, 0.0, dir.y);
+    let land = dir.y < 0.0;
+    let reach = select(20000.0, min(max(frame.camera.y - frame.fog.y, 1.5) / -dir.y, 20000.0), land);
+    return vec4<f32>(fog_along(light, frame.camera.xyz + dir * reach, land), 1.0);
 }
 ";
 

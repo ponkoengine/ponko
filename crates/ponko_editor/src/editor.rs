@@ -14,6 +14,7 @@ use serde_json::Value;
 use crate::document::Id;
 use crate::folders::Item;
 use crate::import::{Import, Target};
+use crate::layers::Layers;
 use crate::level::Level;
 use crate::log::{Level as Weight, Log};
 use crate::palette::Palette;
@@ -93,6 +94,8 @@ pub struct Editor {
     pub project: Option<Project>,
     pub workspace: Workspace,
     pub catalog: Catalog,
+    /// The names for ranges of `z`, from the project file.
+    pub layers: Layers,
     pub(crate) levels: Vec<Level>,
     /// The name of the level in front.
     active: Option<String>,
@@ -166,6 +169,7 @@ impl Editor {
             project: None,
             workspace: Workspace::default(),
             catalog,
+            layers: Layers::default(),
             levels: Vec::new(),
             active: None,
             runner: Runner::new(ctx),
@@ -271,6 +275,12 @@ impl Editor {
         let name = self.active.as_deref();
         let level = self.levels.iter_mut().find(|l| Some(l.name.as_str()) == name);
         (level, &self.catalog)
+    }
+
+    /// The level in front, and what says where new things go in it.
+    pub fn level_and_layers(&mut self) -> (Option<&mut Level>, &Catalog, &Layers) {
+        let level = self.levels.iter_mut().find(|l| Some(&l.name) == self.active.as_ref());
+        (level, &self.catalog, &self.layers)
     }
 
     pub fn level_and_project(&mut self) -> (Option<&mut Level>, Option<&Project>) {
@@ -550,6 +560,8 @@ impl Editor {
                 }
                 self.runner.open(&project.root, self.builds_ahead);
                 self.runner.program.clone_from(&self.workspace.play.program);
+                self.layers.read(&project.root);
+                self.layers.chosen.clone_from(&self.workspace.layer);
                 self.project = Some(project);
                 rearrange::opened(self);
             }
@@ -634,6 +646,11 @@ impl Editor {
 
     pub fn assets_changed(&mut self, written: &[String], gone: &[String]) {
         let touched = [written, gone].concat();
+        if let Some(project) = &self.project
+            && touched.iter().any(|name| name == "project.json")
+        {
+            self.layers.read(&project.root);
+        }
         if let Some(project) = self.project.as_ref().filter(|_| !touched.is_empty()) {
             self.thumbnails.forget(&project.index.affected(&touched));
         }

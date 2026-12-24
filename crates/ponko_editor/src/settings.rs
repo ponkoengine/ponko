@@ -47,6 +47,8 @@ pub struct Workspace {
     /// How each level was looked at.
     pub views: BTreeMap<String, LevelView>,
     pub fields: crate::fields::Kept,
+    /// The layer new things go into in 2D.
+    pub layer: Option<String>,
     pub play: crate::playing::Options,
     /// How the Files panel looks.
     pub files: crate::panels::files::Looks,

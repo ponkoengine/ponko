@@ -219,7 +219,7 @@ impl App {
                     .map(|(_, tab)| tab.clone())
                     .filter(|tab| matches!(tab, Tab::Level(_) | Tab::Asset(_)))
                     .collect();
-                self.dock = dock::first_layout(self.size);
+                self.dock = dock::first_layout(self.size, self.editor.project.as_ref().is_some_and(|p| p.solid));
                 for tab in kept {
                     dock::show(&mut self.dock, tab);
                 }
@@ -246,7 +246,7 @@ impl App {
         self.open = Open::default();
         self.dock = match self.editor.workspace.dock.take() {
             Some(dock) => dock,
-            None => dock::first_layout(self.size),
+            None => dock::first_layout(self.size, self.editor.project.as_ref().is_some_and(|p| p.solid)),
         };
         // The levels that were open, else the only one or the main one.
         let open: Vec<String> = self

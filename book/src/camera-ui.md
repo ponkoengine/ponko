@@ -102,9 +102,42 @@ nothing changes.
 | Rig | For |
 |---|---|
 | [`d2::FollowCamera`](https://docs.rs/ponko/latest/ponko/d2/struct.FollowCamera.html) | following a hero: dead zone, look-ahead, offset, level bounds |
+| [`d2::MapCamera`](https://docs.rs/ponko/latest/ponko/d2/struct.MapCamera.html) | a map larger than the window, [steered by the player](#steering-over-a-map); `d3::MapCamera` is the same in 3D |
 | [`d2::PixelPerfect`](https://docs.rs/ponko/latest/ponko/d2/struct.PixelPerfect.html) | pixel art: a whole-number zoom, a camera on the pixel grid |
 | [`camera::CameraShake`](https://docs.rs/ponko/latest/ponko/camera/struct.CameraShake.html) | shake that grows with "trauma", in 2D and 3D |
 | `d3::OrbitCamera`, `d3::FirstPersonCamera`, `d3::ThirdPersonCamera` | 3D: see [Camera rigs in 3D](3d.md#camera-rigs) |
+
+### Steering over a map
+
+Strategy games, tower defence, city builders and tactics have a map the player
+moves over. One resource does it, and the engine runs it:
+
+```rust
+use ponko::d2::MapCamera;
+let level = Rect::new(0.0, 0.0, 4000.0, 3000.0);
+ctx.world.insert_resource(MapCamera::new(vec2(500.0, 400.0)).with_bounds(level));
+```
+
+In 3D it is `d3::MapCamera`, with hills if you say how high the ground is:
+
+```rust
+{{#include ../../examples/strategy.rs:map_camera}}
+```
+
+| The player | uses |
+|---|---|
+| moves | WASD, the arrow keys, the edges of the screen, a drag with the middle button or one finger |
+| zooms | the wheel, a trackpad, two fingers; what is under the pointer stays there |
+| turns (3D) | Q and E, two fingers |
+
+The map is crossed in the same time far out and close in. The camera goes on
+while the game is paused, and leaves the keys and the mouse to an open menu. An
+action called `map_move`, `map_turn` or `map_zoom` takes the place of its keys, so
+the player can choose their own. `go_to(point, seconds)` flies to a place,
+`ground_under(ctx.input.mouse_pos())` is the spot to send units to in 3D, and
+`edge = 0.0` turns the screen's edges off. The speeds, limits and tilt are fields.
+The [strategy example](https://github.com/ponkoengine/ponko/blob/main/examples/strategy.rs)
+has 200 units on hills. C and C++ don't have this camera yet.
 
 ### Following something
 
