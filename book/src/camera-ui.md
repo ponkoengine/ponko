@@ -329,25 +329,20 @@ let art = pixels.screen_rect(ctx.camera.viewport());
 
 ### Shake
 
-`CameraShake` follows trauma: hits add some, it wears off over a second,
-and the camera shakes with its square, so small bumps barely move it.
-The shake follows smooth noise, in window pixels in 2D and as small turns
-in 3D (a turning camera never shakes into a wall). Apply it after the
-camera is placed for the frame:
+One call shakes the main camera, in 2D and 3D: 0.2 for a bump, 0.5 for a hit,
+1 for an explosion. Hits add up, the shake wears off over a second, and the
+camera shakes with its square, so small bumps barely move it. It follows smooth
+noise, in window pixels in 2D and as small turns in 3D (a turning camera never
+shakes into a wall). With reduced motion nothing shakes.
 
 <div class="lang-pair">
 <div>
 
 ```rust
-use ponko::camera::CameraShake;
-# let mut shake = CameraShake::default();
 # let hit = true;
-
 if hit {
-    shake.add_trauma(0.5);
+    ctx.shake_camera(0.5);
 }
-shake.update(ctx.time.frame_dt());
-shake.apply_2d(&mut ctx.camera); // or apply_3d(&mut ctx.scene3d.camera)
 ```
 
 </div>
@@ -359,6 +354,11 @@ shake.apply_2d(&mut ctx.camera); // or apply_3d(&mut ctx.scene3d.camera)
 
 </div>
 </div>
+
+To shake further or longer, insert a `CameraShake` with other numbers as a
+resource. A camera of your own, a second player's, has its own `CameraShake`:
+`add_trauma`, `update` once a frame, then `apply_2d` or `apply_3d` after that
+camera was placed.
 
 For your own smoothing, the rigs' helpers are in `ponko::camera`:
 `smooth_damp` (a critically damped spring that eases in and settles

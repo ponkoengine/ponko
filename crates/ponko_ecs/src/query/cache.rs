@@ -29,7 +29,7 @@ use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use super::{Archetypes, Filters, MAX_OR, MAX_OR_TERMS, MAX_WITH, QueryData};
+use super::{Archetypes, Filters, MAX_OR, MAX_OR_TERMS, MAX_WITH, MAX_WITHOUT, QueryData};
 use crate::storage::{Archetype, ComponentId};
 use crate::world::World;
 
@@ -181,7 +181,7 @@ const MAX_WANTED: usize = 16;
 /// Most components a signature must have: 32 fetched, 8 `with`, and one per
 /// `Or` clause that came down to a single component.
 const MAX_HAS: usize = 32 + MAX_WITH + MAX_OR;
-const MAX_NOT: usize = MAX_WITH + MAX_OR;
+const MAX_NOT: usize = MAX_WITHOUT + MAX_OR;
 
 /// A query signature in normal form: equal keys match exactly the same
 /// archetypes, and filters that say the same thing in the ways below get

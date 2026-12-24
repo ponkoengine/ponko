@@ -5,7 +5,7 @@
 use std::ffi::c_char;
 use std::mem::offset_of;
 
-use ponko::d2::SpriteSlice;
+use ponko::d2::{Backdrop, SpriteSlice};
 use ponko::tilemap::{AnimatedTile, Parallax, TileAnimation};
 use ponko_ecs::Entity;
 
@@ -56,6 +56,47 @@ pub struct PonkoParallax {
     pub origin: PonkoVec2,
 }
 
+/// On an entity with a sprite: the sprite is a backdrop that scrolls slower
+/// than the camera, repeats and leaves no gap in a window of any shape (Rust
+/// `d2::Backdrop`). Start from `ponko_backdrop`. The same layout as in Rust,
+/// so it works as a query column; the switches must be true or false.
+/// ```
+/// assert_eq!(std::mem::size_of::<ponko_ffi::PonkoBackdrop>(), 20);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PonkoBackdrop {
+    /// How much of the camera's movement it follows: (0, 0) stays on the
+    /// screen, (1, 1) moves with the level.
+    pub parallax: PonkoVec2,
+    /// How far it moves by itself in a second, in world units.
+    pub drift: PonkoVec2,
+    /// It repeats sideways.
+    pub repeat_x: bool,
+    /// It repeats up and down.
+    pub repeat_y: bool,
+    /// Where it doesn't repeat, the pixels at its edge go on.
+    pub extend: bool,
+}
+
+/// A backdrop that follows `parallax` of the camera's movement both ways and
+/// repeats sideways (Rust `Backdrop::new`).
+/// ```
+/// assert!(ponko_ffi::ponko_backdrop(0.3).repeat_x);
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_backdrop(parallax: f32) -> PonkoBackdrop {
+    let b = Backdrop::new(parallax);
+    let vec = |v: ponko::prelude::Vec2| PonkoVec2 { x: v.x, y: v.y };
+    PonkoBackdrop {
+        parallax: vec(b.parallax),
+        drift: vec(b.drift),
+        repeat_x: b.repeat_x,
+        repeat_y: b.repeat_y,
+        extend: b.extend,
+    }
+}
+
 /// One frame of an animated tile.
 /// ```
 /// assert_eq!(std::mem::size_of::<ponko_ffi::PonkoTileFrame>(), 8);
@@ -80,6 +121,7 @@ macro_rules! same_layout {
 }
 same_layout!(PonkoSpriteSlice, SpriteSlice, size, left, top, right, bottom, tiled);
 same_layout!(PonkoParallax, Parallax, factor, origin);
+same_layout!(PonkoBackdrop, Backdrop, parallax, drift, repeat_x, repeat_y, extend);
 
 /// The id of the built-in sprite slice component (`PonkoSpriteSlice`).
 /// ```
@@ -107,6 +149,20 @@ pub unsafe extern "C" fn ponko_sprite_slice_component(world: *mut PonkoWorld, ou
 pub unsafe extern "C" fn ponko_parallax_component(world: *mut PonkoWorld, out_id: *mut u32) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     unsafe { builtin::<Parallax>(world, out_id) }
+}
+
+/// The id of the built-in backdrop component (`PonkoBackdrop`).
+/// ```
+/// use ponko_ffi::*;
+/// let w = ponko_world_new();
+/// unsafe { let mut id = 0; assert_eq!(ponko_backdrop_component(w, &mut id), PonkoStatus::PONKO_OK); ponko_world_free(w); }
+/// ```
+/// # Safety
+/// `world` must be null or live; `out_id` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_backdrop_component(world: *mut PonkoWorld, out_id: *mut u32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { builtin::<Backdrop>(world, out_id) }
 }
 
 /// What the slice `name` of an Aseprite file holds at a timeline frame, as a

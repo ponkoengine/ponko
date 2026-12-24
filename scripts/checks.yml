@@ -899,7 +899,7 @@ jobs:
       # shows (skipped without a GPU).
       - name: Tests, embed
         if: ${{ !cancelled() }}
-        run: cargo test -p ponko --features embed,3d --test embed --test shown --test builtin_shapes --test level_pictures --test sprite_slices --test post2d --test sprite_masks --test draw_order_2d --test level_shadows --test pixel_art_bars
+        run: cargo test -p ponko --features embed,3d --test embed --test shown --test builtin_shapes --test level_pictures --test sprite_slices --test post2d --test sprite_masks --test draw_order_2d --test level_shadows --test pixel_art_bars --test backdrops
       # `.aseprite` source files loaded without an export beside them.
       - name: Tests, aseprite-source
         if: ${{ !cancelled() }}
