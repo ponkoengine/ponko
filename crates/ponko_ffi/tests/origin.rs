@@ -138,3 +138,21 @@ fn far_terrain_with_an_origin_is_built_where_its_corner_is_now() {
     });
     unsafe { ponko_world_free(world) };
 }
+
+#[test]
+fn camera_relative_rendering_is_off_until_it_is_set() {
+    let world = common::run_game(common::new_game(), 0, |ctx| unsafe {
+        let mut on = true;
+        assert_eq!(ponko_ctx_camera_relative(ctx, &mut on), PONKO_OK);
+        assert!(!on, "off by default");
+        assert_eq!(ponko_ctx_set_camera_relative(ctx, true), PONKO_OK);
+        assert_eq!(ponko_ctx_camera_relative(ctx, &mut on), PONKO_OK);
+        assert!(on);
+        assert_eq!(ponko_ctx_set_camera_relative(ctx, false), PONKO_OK);
+        assert_eq!(ponko_ctx_camera_relative(ctx, &mut on), PONKO_OK);
+        assert!(!on);
+        assert_eq!(ponko_ctx_camera_relative(ctx, null_mut()), PONKO_INVALID_ARGUMENT);
+        assert_eq!(ponko_ctx_set_camera_relative(null_mut(), true), PONKO_INVALID_ARGUMENT);
+    });
+    unsafe { ponko_world_free(world) };
+}

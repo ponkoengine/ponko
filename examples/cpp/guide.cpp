@@ -2797,6 +2797,10 @@ static void transparent_reflections(ponko::ctx& ctx) {
 }
 // ANCHOR_END: ssr_transparent
 
+// ANCHOR: camera_relative
+static void far_from_zero(ponko::ctx& ctx) { ctx.set_camera_relative(true); }
+// ANCHOR_END: camera_relative
+
 // ANCHOR: upscaler
 /// Two thirds of the pixels across, rebuilt to the window's resolution over frames.
 static void temporal_upscaling(ponko::ctx& ctx) {
@@ -3288,6 +3292,9 @@ static void the_village_has_five_spinning_houses() {
         if (!ctx.post_ex().ssr_thin_objects || ctx.post().ssr != 1.0f) { std::fprintf(stderr, "ssr thin\n"); std::abort(); }
         transparent_reflections(ctx);
         if (!ctx.post_ex().ssr_transparent) { std::fprintf(stderr, "ssr transparent\n"); std::abort(); }
+        far_from_zero(ctx);
+        if (!ctx.camera_relative()) { std::fprintf(stderr, "camera relative\n"); std::abort(); }
+        ctx.set_camera_relative(false);
         temporal_upscaling(ctx);
         if (ctx.post_ex().upscaler != uint32_t(ponko::upscaler::temporal) || ctx.post().render_scale != 0.67f) { std::fprintf(stderr, "upscaler\n"); std::abort(); }
         eye_adaptation(ctx);

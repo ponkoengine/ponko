@@ -12781,6 +12781,11 @@ public:
         if (shift.x == 0.0f && shift.y == 0.0f && shift.z == 0.0f) return std::nullopt;
         return shift;
     }
+    /// Draws every view from a render origin near its camera instead of from zero, so a scene hundreds of
+    /// kilometres out looks as steady as at zero (off by default; game coordinates don't change).
+    void set_camera_relative(bool on) { detail::check(ponko_ctx_set_camera_relative(raw_, on)); }
+    /// Whether views are drawn camera-relative (see set_camera_relative).
+    bool camera_relative() const { bool on = false; detail::check(ponko_ctx_camera_relative(raw_, &on)); return on; }
     /// Skip models hidden behind what was drawn a frame or two before (off by default).
     void set_occlusion_culling(bool on) { detail::check(ponko_ctx_set_occlusion_culling(raw_, on)); }
     /// Whether occlusion culling is on (see set_occlusion_culling).
