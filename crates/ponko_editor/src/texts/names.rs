@@ -66,3 +66,12 @@ pub fn own(code: &str) -> Option<&'static str> {
         .find(|(c, ..)| c.eq_ignore_ascii_case(code))
         .map(|(_, name, _)| *name)
 }
+
+/// `de`, `pt-BR`, `zh-Hans`.
+pub fn is_code(text: &str) -> bool {
+    let mut parts = text.split('-');
+    let language = parts.next().unwrap_or("");
+    (2..=3).contains(&language.len())
+        && language.chars().all(|c| c.is_ascii_lowercase())
+        && parts.all(|part| (2..=8).contains(&part.len()) && part.chars().all(|c| c.is_ascii_alphanumeric()))
+}

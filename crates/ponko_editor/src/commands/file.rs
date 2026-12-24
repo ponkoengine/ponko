@@ -45,6 +45,13 @@ inventory::submit! {
 }
 
 inventory::submit! {
+    Command::new("project.settings", "Project Settings…", icons::GEAR, crate::editors::project::open)
+        .menu(Menu::File, 30)
+        .keys(Modifiers::COMMAND.plus(Modifiers::ALT), Key::Comma)
+        .when(has_project)
+}
+
+inventory::submit! {
     Command::new("project.close", "Close Project", icons::HOUSE, |editor| editor.leave(Leaving::Project))
         .menu(Menu::File, 2)
         .when(has_project)

@@ -10,7 +10,17 @@ use serde_json::Value;
 
 use crate::editor::Editor;
 use crate::log::Level as Weight;
+use crate::project::PROJECT;
 use crate::{json, live, settings};
+
+/// `value` as it is written: the project file with a setting per line and in
+/// its own order.
+fn text_of(value: &Value) -> String {
+    match value.as_object() {
+        Some(keys) if keys.get("format").is_some_and(|f| f == "ponko-project") => ponko::project::file_text(keys),
+        _ => json::write(value),
+    }
+}
 
 /// One step to undo.
 struct Step {
@@ -283,7 +293,7 @@ impl Editor {
         let mut said = Vec::new();
         for (name, sheet) in &mut self.sheets.open {
             if std::mem::take(&mut sheet.unshown) {
-                live::set(&sheet.path, Some(json::write(&sheet.now)));
+                live::set(&sheet.path, Some(text_of(&sheet.now)));
                 shown.push(name.clone());
             }
             if !sheet.unsaved || sheet.open.is_some() {
@@ -299,7 +309,7 @@ impl Editor {
             }
             // It is written now, and so shown.
             sheet.unshown = false;
-            let text = json::write(&sheet.now);
+            let text = text_of(&sheet.now);
             match settings::write_file(&sheet.path, &text) {
                 Ok(()) => {
                     sheet.disk = text;
@@ -316,7 +326,11 @@ impl Editor {
             self.toast(Weight::Warn, news);
         }
         for name in shown.iter().filter(|name| !written.contains(name)) {
-            self.material_shown(name);
+            if name == PROJECT {
+                self.know_project();
+            } else {
+                self.material_shown(name);
+            }
         }
         if !written.is_empty() {
             if let Some(project) = &mut self.project {

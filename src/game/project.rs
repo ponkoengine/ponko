@@ -49,6 +49,12 @@ impl Game {
         if let Some(size) = file.window.pixel_art {
             game = game.pixel_art(size.x, size.y);
         }
+        if let Some(fit) = file.window.fit {
+            game = game.window_fit(fit);
+        }
+        if let Some(on) = file.window.resizable {
+            game = game.resizable(on);
+        }
         if let Some(on) = file.window.fullscreen {
             game = game.fullscreen(on);
         }
@@ -134,6 +140,8 @@ impl Game {
                 "window.pixel_art",
                 json!(self.pixel_art.map(|p| p.resolution.to_array())),
             ),
+            ("window.fit", json!(self.window_fit)),
+            ("window.resizable", json!(self.resizable)),
             ("window.fullscreen", json!(self.fullscreen)),
             ("window.vsync", json!(self.vsync)),
             ("physics.ticks", json!(self.fixed_hz)),
@@ -159,6 +167,7 @@ impl Game {
 
     /// Hands the project to the game that starts, with what code changed.
     pub(super) fn start_project(&mut self, ctx: &mut Ctx) {
+        ctx.own_settings = self.own_settings.take();
         let Some(project) = self.project.take() else { return };
         let (mut project, made) = *project;
         let now = self.settings();
@@ -188,7 +197,10 @@ fn layers(file: &ProjectFile, text: &str, problems: &mut Vec<String>) -> crate::
 
 /// Before the game's setups: what they may want to use or change.
 pub(super) fn before_setups(ctx: &mut Ctx) {
-    let Some(mut project) = ctx.project.take() else { return };
+    let Some(mut project) = ctx.project.take() else {
+        ctx.read_own_settings(None);
+        return;
+    };
     let file = &project.file;
     let mut wrong = Vec::new();
     let mut tell = |key: &str, done: Result<(), Error>| {
@@ -202,6 +214,9 @@ pub(super) fn before_setups(ctx: &mut Ctx) {
         ctx.assets
             .watcher
             .watch(&project.name, path, crate::hot_reload::Asset::Project);
+    }
+    for (key, why) in ctx.read_own_settings(file.game.as_ref()) {
+        tell(&format!("game.{key}"), Err(Error::new(ErrorKind::Json, why)));
     }
     if let Some(input) = &file.input {
         tell("input", ctx.load_project_input(input));
@@ -252,6 +267,10 @@ pub(super) fn after_setups(ctx: &mut Ctx, there: usize) -> Result<(), Error> {
         ctx.load_start_level()?;
         ctx.apply_commands();
         ctx.follow_msaa();
+    }
+    let set = ctx.own_settings_from_code();
+    if let Some(project) = &mut ctx.project {
+        project.set_in_code.extend(set);
     }
     Ok(())
 }
@@ -369,6 +388,36 @@ impl Ctx {
                 _ => {}
             }
         }
+        if file.game != project.file.game {
+            for (key, why) in self.read_own_settings(file.game.as_ref()) {
+                problems.push(crate::project::at(text, &["game", &key], &why));
+            }
+        }
+        self.apply_window(&project.file, &file, &code);
+        if let Some(icon) = &file.icon
+            && file.icon != project.file.icon
+            && !self.headless
+            && !cfg!(target_arch = "wasm32")
+            && let Err(e) = self.show_project_icon(icon)
+        {
+            problems.push(crate::project::at(text, &["icon"], &e.to_string()));
+        }
+        if let Some(input) = file.input.as_ref().filter(|_| file.input != project.file.input)
+            && let Err(e) = self.load_project_input(input)
+        {
+            problems.push(crate::project::at(text, &["input"], &e.to_string()));
+        }
+        if let Some(mixer) = file.sound.as_ref().filter(|_| file.sound != project.file.sound)
+            && let Err(e) = self.audio.try_load_mixer(mixer)
+        {
+            problems.push(crate::project::at(text, &["sound"], &e.to_string()));
+        }
+        #[cfg(feature = "3d")]
+        if let Some(quality) = file.quality.here()
+            && project.file.quality.here() != Some(quality)
+        {
+            self.scene3d.set_quality(quality.into());
+        }
         #[cfg(any(feature = "physics", feature = "physics3d"))]
         if !code("physics.layers") && !code("physics.apart") {
             let layers = layers(&file, text, &mut problems);
@@ -381,6 +430,17 @@ impl Ctx {
         let later = |of: &ProjectFile| {
             let mut of = of.clone();
             of.title = None;
+            of.icon = None;
+            of.input = None;
+            of.sound = None;
+            of.game = None;
+            of.quality = Default::default();
+            // These two are chosen when the textures are loaded.
+            let sort = (of.window.pixel_art.is_some(), of.window.fit);
+            of.window = Default::default();
+            of.window.pixel_art = sort.0.then_some(glam::UVec2::ONE);
+            of.window.fit = sort.1;
+            of.z_layers = None;
             of.physics.layers = None;
             of.physics.apart = None;
             of.physics.gravity = of.physics.gravity.map(|g| match g {
@@ -391,12 +451,51 @@ impl Ctx {
         };
         if later(&file) != later(&project.file) {
             eprintln!(
-                "ponko: assets/{}: title, gravity and layers count now, the rest when the game starts next",
+                "ponko: assets/{}: some of what changed counts when the game starts next",
                 project.name
             );
         }
         project.file = file;
         project.problems = problems;
         Ok(())
+    }
+
+    /// The window as `new` has it where that isn't as in `old`: what the
+    /// player did to it stays otherwise.
+    fn apply_window(&mut self, old: &ProjectFile, new: &ProjectFile, code: &dyn Fn(&str) -> bool) {
+        let (old, new) = (&old.window, &new.window);
+        let size = |of: &crate::project::ProjectWindow| of.size.unwrap_or(UVec2::new(1280, 720)).as_vec2();
+        let mut done = Vec::new();
+        if size(old) != size(new) && !code("window.size") {
+            if self.headless {
+                self.set_window_size(size(new));
+            }
+            done.push(self.window.set_size(size(new)));
+            if old.pixel_art.is_none() && new.pixel_art.is_none() {
+                self.camera.change_drawn_for(size(new));
+            }
+        }
+        if let (Some(before), Some(art)) = (old.pixel_art, new.pixel_art)
+            && before != art
+            && !code("window.pixel_art")
+        {
+            self.camera.change_drawn_for(art.as_vec2());
+        }
+        if old.resizable != new.resizable && !code("window.resizable") {
+            done.push(self.window.set_resizable(new.resizable.unwrap_or(true)));
+        }
+        if old.fullscreen != new.fullscreen && !code("window.fullscreen") {
+            let mode = match new.fullscreen {
+                Some(true) => crate::window::WindowMode::Borderless(None),
+                _ => crate::window::WindowMode::Windowed,
+            };
+            done.push(self.window.set_mode(mode));
+        }
+        if old.vsync != new.vsync && !code("window.vsync") {
+            self.gfx.set_vsync(new.vsync.unwrap_or(true));
+        }
+        for error in done.into_iter().filter_map(Result::err) {
+            eprintln!("ponko: {error}");
+        }
     }
 }

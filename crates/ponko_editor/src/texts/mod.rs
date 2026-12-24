@@ -749,7 +749,7 @@ impl Texts {
 }
 
 /// The start of a language file.
-fn new_file(code: &str) -> String {
+pub fn new_file(code: &str) -> String {
     let name = names::own(code).unwrap_or(code);
     format!(
         "{{\n  \"language\": {},\n  \"name\": {},\n  \"strings\": {{}}\n}}\n",
