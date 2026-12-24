@@ -776,6 +776,7 @@ impl WaterDesc {
             size,
             follow_camera,
             waves,
+            wind_ripple_strength,
             flow,
             flow_map,
             absorption: _,
@@ -793,7 +794,8 @@ impl WaterDesc {
             (*level, *center, *size, *follow_camera) == (other.level, other.center, other.size, other.follow_camera);
         let kit = (*refraction, *ripples, *ripple_area, *underwater)
             == (other.refraction, other.ripples, other.ripple_area, other.underwater);
-        place && kit && *flow == other.flow && *flow_map == other.flow_map && *waves == other.waves
+        let wind = *wind_ripple_strength == other.wind_ripple_strength;
+        place && kit && wind && *flow == other.flow && *flow_map == other.flow_map && *waves == other.waves
     }
 
     /// The ripple square around `center`: its -x, -z corner, its side, and

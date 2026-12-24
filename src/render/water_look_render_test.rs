@@ -83,6 +83,45 @@ fn a_colour_set_on_running_water_shows_the_next_frame() {
     );
 }
 
+/// A lake with its gentle waves under a low sun, its wind ripples at
+/// `strength`.
+fn windy_lake(strength: f32) -> Option<Image> {
+    let mut ctx = offscreen((128, 128), None, false)?;
+    ctx.scene3d.lighting.sun_direction = vec3(0.0, -0.4, -0.9);
+    ctx.scene3d.camera.position = vec3(0.0, 2.0, 0.0);
+    ctx.scene3d.camera.look_at(vec3(0.0, 0.0, 5.0));
+    let lake = WaterDesc {
+        ripples: false,
+        underwater: false,
+        wind_ripple_strength: strength,
+        ..WaterDesc::lake(vec2(0.0, 20.0), vec2(80.0, 80.0), 0.0).with_reflection(WaterReflection::Sky)
+    };
+    Water::spawn(&mut ctx, lake);
+    frame(&mut ctx);
+    Some(image(&mut ctx, &format!("wind ripples {strength}")))
+}
+
+/// How much neighbouring pixels along the rows of the water differ.
+fn grain(image: &Image) -> f32 {
+    (80..120)
+        .flat_map(|y| (8..119).map(move |x| (x, y)))
+        .map(|(x, y)| (luma(mean_color(image, x + 1, y, 0)) - luma(mean_color(image, x, y, 0))).abs())
+        .sum()
+}
+
+#[test]
+fn wind_ripples_at_zero_leave_the_water_smooth() {
+    let (Some(usual), Some(none), Some(broken)) = (windy_lake(1.0), windy_lake(0.0), windy_lake(f32::NAN)) else {
+        return;
+    };
+    let (rough, smooth) = (grain(&usual), grain(&none));
+    eprintln!("wind ripples: grain {rough} at 1, {smooth} at 0");
+    assert!(rough > 100.0, "the usual water has ripples: {rough}");
+    // What is left is the sun's soft reflection on the waves.
+    assert!(smooth < rough * 0.3, "none at 0: {smooth} against {rough}");
+    assert!(max_difference(&broken, &none) == 0, "not a number counts as none");
+}
+
 /// A lake under a sun `elevation` degrees up, ahead of the camera, which
 /// looks at the point where the sun's mirror image is on the water; the
 /// glint set on the running body after a frame (`None`: left as spawned).
