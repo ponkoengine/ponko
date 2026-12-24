@@ -1585,7 +1585,7 @@ public:
     }
     /// `count` of `items`, none of them twice, in random order; all of them if there are fewer.
     template <class T> std::vector<T> pick_many(std::vector<T> items, std::size_t count) {
-        count = std::min(count, items.size());
+        count = (std::min)(count, items.size());
         for (std::size_t i = 0; i < count; ++i) std::swap(items[i], items[i + below(std::uint32_t(items.size() - i))]);
         items.erase(items.begin() + std::ptrdiff_t(count), items.end());
         return items;
@@ -1623,7 +1623,7 @@ public:
     /// A point in a ball around zero, even over its volume.
     vec3 in_sphere(float radius) {
         const float a = f32(), b = f32(), c = f32();
-        const float distance = std::max(std::max(a, b), c) * radius;
+        const float distance = (std::max)((std::max)(a, b), c) * radius;
         const vec3 v = unit_vec3();
         return {v.x * distance, v.y * distance, v.z * distance};
     }
@@ -1641,8 +1641,8 @@ public:
     }
     /// `c` with red, green and blue each at most `spread` away, and the same alpha.
     color color_near(color c, float spread) {
-        const auto near = [&](float v) { return std::min(std::max(around(v, spread), 0.0f), 1.0f); };
-        const float r = near(c.r), g = near(c.g), b = near(c.b);
+        const auto close = [&](float v) { return (std::min)((std::max)(around(v, spread), 0.0f), 1.0f); };
+        const float r = close(c.r), g = close(c.g), b = close(c.b);
         return {r, g, b, c.a};
     }
 
@@ -1661,7 +1661,7 @@ private:
     static float dot(vec3 a, vec3 b) { return times(a.x, b.x) + times(a.y, b.y) + times(a.z, b.z); }
     vec3 cap(float lowest) {
         const float z = range(lowest, 1.0f);
-        const float across = std::sqrt(std::max(1.0f - times(z, z), 0.0f));
+        const float across = std::sqrt((std::max)(1.0f - times(z, z), 0.0f));
         const vec2 v = direction();
         return {v.x * across, v.y * across, z};
     }
@@ -1683,7 +1683,7 @@ private:
         return sum;
     }
     static double cosine(double angle) {
-        const double half = sine(std::min(std::max(angle, 0.0), 3.14159265358979323846) * 0.5);
+        const double half = sine((std::min)((std::max)(angle, 0.0), 3.14159265358979323846) * 0.5);
         return 1.0 - times(2.0 * half, half);
     }
 };
