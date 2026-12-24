@@ -967,12 +967,6 @@ fn cook_one(
             #[cfg(not(feature = "shaders"))]
             Ok(Err(Some("this ponko was built without the `shaders` feature".into())))
         }
-        Kind::Other if name.ends_with(".csv") || name.ends_with(".tsv") => match table(bytes) {
-            Ok(()) => Ok(Err(None)),
-            Err(e) => Err(format!(
-                "{name}: {e} (\"{name}\": \"keep\" in {CONFIG} copies it unchecked)"
-            )),
-        },
         Kind::Other => Ok(Err(None)),
     }
 }
@@ -1586,6 +1580,11 @@ fn run_job(
     }
     let kind = Kind::of(job.name);
     if kind == Kind::Other {
+        let name = job.name;
+        if name.ends_with(".csv") || name.ends_with(".tsv") {
+            table(job.bytes)
+                .map_err(|e| format!("{name}: {e} (\"{name}\": \"keep\" in {CONFIG} copies it unchecked)"))?;
+        }
         return Ok((Outcome::Kept(None), None));
     }
     // A model's key covers the buffers and images it reads; an image's,

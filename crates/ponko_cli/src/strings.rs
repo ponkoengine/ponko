@@ -53,6 +53,8 @@ struct Language {
 struct Book {
     keys: Vec<String>,
     languages: Vec<Language>,
+    /// The columns of a table that only people read, `#where`: by key.
+    notes: Vec<(String, BTreeMap<String, String>)>,
 }
 
 pub(crate) fn run(args: &[String], cwd: &Path) -> Result<String, String> {
@@ -77,7 +79,7 @@ pub(crate) fn run(args: &[String], cwd: &Path) -> Result<String, String> {
             let book = Book::of(&folder)?;
             let out = cwd.join(out.as_deref().unwrap_or("texts.csv"));
             std::fs::write(&out, book.table()).map_err(|e| format!("can't write {}: {e}", out.display()))?;
-            let (texts, codes) = (book.keys.len(), book.codes().join(", "));
+            let (texts, codes) = (book.count(), book.codes().join(", "));
             let report = book.report(&folder);
             Ok(format!("{}: {texts} texts in {codes}\n{report}", out.display()))
         }
@@ -180,6 +182,7 @@ impl Book {
         Ok(Self {
             keys: order,
             languages: all.into_iter().map(|(language, _)| language).collect(),
+            notes: Vec::new(),
         })
     }
 
@@ -210,7 +213,13 @@ impl Book {
                     ..Language::default()
                 })
                 .collect(),
+            notes: Vec::new(),
         };
+        let titles = head.cells.iter().enumerate();
+        let notes = titles.filter(|(at, cell)| names[*at].is_none() && cell.text.trim().starts_with('#'));
+        let notes: Vec<(usize, &str)> = notes.map(|(at, cell)| (at, cell.text.trim())).collect();
+        book.notes
+            .extend(notes.iter().map(|(_, title)| ((*title).to_string(), BTreeMap::new())));
         let mut seen: BTreeMap<String, usize> = BTreeMap::new();
         for row in body {
             let key = row.cells.get(keys).map_or("", |cell| cell.text.trim());
@@ -225,6 +234,11 @@ impl Book {
             }
             if !key.starts_with('@') {
                 book.keys.push(key.to_string());
+            }
+            for ((_, of), (at, _)) in book.notes.iter_mut().zip(&notes) {
+                if let Some(note) = row.cells.get(*at).filter(|c| !c.text.is_empty()) {
+                    of.insert(key.to_string(), note.text.clone());
+                }
             }
             for (language, (at, _)) in book.languages.iter_mut().zip(&columns) {
                 let Some(text) = row.cells.get(*at).map(|c| &c.text).filter(|t| !t.is_empty()) else {
@@ -243,12 +257,21 @@ impl Book {
         self.languages.iter().map(|l| l.code.as_str()).collect()
     }
 
+    /// How many texts there are, one with plural forms once.
+    fn count(&self) -> usize {
+        let whole = |key: &String| key.split('#').next().unwrap_or(key).to_string();
+        self.keys.iter().map(whole).collect::<HashSet<_>>().len()
+    }
+
     /// The table with everything, as spreadsheets read it.
     fn table(&self) -> String {
         // The mark says that it is UTF-8, which Excel doesn't guess.
         let mut out = String::from("\u{feff}key");
         for code in self.codes() {
             let _ = write!(out, ",{}", csv::cell(code));
+        }
+        for (title, _) in &self.notes {
+            let _ = write!(out, ",{}", csv::cell(title));
         }
         let mut facts: Vec<&str> = Vec::new();
         for (fact, _) in self.languages.iter().flat_map(|l| &l.facts) {
@@ -262,6 +285,7 @@ impl Book {
                 let own = language.facts.iter().find(|(name, _)| name == fact);
                 let _ = write!(out, ",{}", csv::cell(own.map_or("", |(_, text)| text)));
             }
+            self.write_notes(&mut out, &format!("@{fact}"));
         }
         // A text that has forms in one language has them in all.
         let formed: HashSet<&str> = self
@@ -279,8 +303,16 @@ impl Book {
                 let text = language.texts.get(key).or_else(|| language.texts.get(other?));
                 let _ = write!(out, ",{}", csv::cell(text.map_or("", String::as_str)));
             }
+            self.write_notes(&mut out, key);
         }
         out + "\r\n"
+    }
+
+    fn write_notes(&self, out: &mut String, key: &str) {
+        for (_, notes) in &self.notes {
+            let note = notes.get(key).map_or("", String::as_str);
+            let _ = write!(out, ",{}", csv::cell(note));
+        }
     }
 
     /// Writes the texts into the languages' files; says into which.
@@ -517,6 +549,10 @@ mod tests {
             "key,en,pl\n@name,English,\nmenu.play,Play,Graj\nhud.coins#one,a coin,moneta\n\
              hud.coins#other,{count} coins,monet\nitem.bow,\"Bow, short\",\nold,Play,\n"
         );
+        // What a table says for translators stays in it.
+        let noted = "key,en,#where\r\na#one,A,the bag\r\na#other,As,\r\n";
+        let book = Book::from_table(noted.as_bytes()).unwrap();
+        assert_eq!((book.count(), book.table().trim_start_matches('\u{feff}')), (1, noted));
         // What nobody changed stays as it is, to the byte.
         assert!(ask(&["import", "texts.csv"]).unwrap().contains("all of it already"));
         write("texts.csv", "key;pl;hr\nhud.coins#few;monety;\nitem.bow;Łuk;Luk\n");

@@ -76,6 +76,16 @@ impl Page {
         }
         editor.ctx.request_repaint();
     }
+
+    /// A file that is no table (yet): why, and the way to where it is repaired.
+    fn unreadable(&self, ui: &mut Ui, editor: &mut Editor, why: &str) {
+        widgets::empty(ui, icons::WARNING, "This table can't be read", why, |ui| {
+            let open = format!("{}  Open in the Spreadsheet Program", icons::ARROW_SQUARE_OUT);
+            if ui.button(open).clicked() {
+                files::open_outside(editor, &format!("assets/{}", self.name));
+            }
+        });
+    }
 }
 
 impl AssetEditor for Page {
@@ -88,13 +98,13 @@ impl AssetEditor for Page {
                 } else {
                     why
                 };
-                return widgets::empty(ui, icons::WARNING, "This table can't be read", &why, |_| {});
+                return self.unreadable(ui, editor, &why);
             }
         };
         if self.table.text != text || self.table.rows.is_empty() {
             match Table::read(&text) {
                 Ok(table) => self.table = table,
-                Err(why) => return widgets::empty(ui, icons::WARNING, "This table can't be read", &why, |_| {}),
+                Err(why) => return self.unreadable(ui, editor, &why),
             }
         }
         ui.spacing_mut().item_spacing.y = 0.0;

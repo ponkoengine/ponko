@@ -38,10 +38,10 @@ pub fn write(book: &Book, of: &[usize]) -> String {
             forms.into_iter().map(Some).collect()
         };
         for form in lines {
-            out.push_str(&match form {
-                Some(form) => cell(&format!("{key}#{}", form.name())),
-                None => cell(key),
-            });
+            match form {
+                Some(form) => out.push_str(&cell(&format!("{key}#{}", form.name()))),
+                None => out.push_str(&cell(key)),
+            }
             if notes {
                 let note = book.note(key).map_or("", |n| n.text.as_str());
                 let _ = write!(out, ",{}", cell(note));
