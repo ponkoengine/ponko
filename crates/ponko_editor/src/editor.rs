@@ -34,7 +34,7 @@ use crate::start::Start;
 use crate::theme::size;
 use crate::thumbnails::Thumbnails;
 use crate::view::Kind;
-use crate::{asset_settings, commands, inside, live, maps, painter, recovery};
+use crate::{asset_settings, commands, inside, land, live, maps, painter, recovery};
 
 /// Something to do once the current frame is drawn.
 pub enum Request {
@@ -858,10 +858,11 @@ impl Editor {
     fn look_at_maps(&mut self, names: &[String]) {
         let Some(project) = &self.project else { return };
         let mine = names.iter().filter(|name| maps::look_at(&project.file(name)));
-        let mine: Vec<String> = mine.cloned().collect();
-        for name in mine {
+        let ground = |name: &String| land::store::is_theirs(&project.file(name));
+        let mine: Vec<(String, bool)> = mine.map(|name| (name.clone(), ground(name))).collect();
+        for (name, ground) in mine {
             let text = format!("Another program changed {name}. What is painted here stays, and is written on saving.");
-            self.toast(Weight::Warn, text);
+            self.toast_with(Weight::Warn, text, ground.then_some(("Take Theirs", land::THEIRS)));
         }
     }
 

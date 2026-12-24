@@ -70,6 +70,8 @@ const NO_PARTS: Parts = Parts {
 struct Store {
     open: BTreeMap<PathBuf, Open>,
     now: u64,
+    /// The one that another program wrote while there were changes here.
+    theirs: Option<PathBuf>,
 }
 
 static STORE: Mutex<Option<Store>> = Mutex::new(None);
@@ -110,7 +112,7 @@ fn read_from(file: &Path) -> Result<(TerrainMap, HashMap<PathBuf, u64>), String>
     let text = String::from_utf8(text).map_err(|_| "it isn't text")?;
     let mut beside = |name: &str| {
         let bytes = read(path_of(name));
-        bytes.map_err(|e| ponko::error::Error::from(e).with_path(&title(Path::new(name))))
+        bytes.map_err(|e| ponko::error::Error::from(e).with_path(title(Path::new(name))))
     };
     let map = TerrainMap::read(&name_of(file), &text, &mut beside).map_err(|e| e.to_string())?;
     Ok((map, known))
@@ -364,18 +366,41 @@ pub fn look_at(file: &Path) -> Option<bool> {
             // One that will be written on saving.
             None => return Some(false),
         };
-        if same || open.dirty {
-            return Some(!same);
+        if same {
+            return Some(false);
+        }
+        if open.dirty {
+            store.theirs = Some(of);
+            return Some(true);
         }
         store.reread(&of);
         Some(false)
     })
 }
 
-/// Has the terrain in `file` as another program wrote it, whatever was
-/// changed here.
-pub fn take_theirs(file: &Path) {
-    store(|store| store.reread(file));
+/// The terrain that another program changed too, if one did.
+pub fn theirs() -> Option<PathBuf> {
+    store(|store| store.theirs.clone().filter(|file| store.open.contains_key(file)))
+}
+
+/// Whether `file` is that terrain, or one of its pictures.
+pub fn is_theirs(file: &Path) -> bool {
+    store(|store| store.theirs.is_some() && store.theirs == store.owner(file))
+}
+
+/// That terrain as the other program wrote it.
+///
+/// # Errors
+/// Says why it can't be read.
+pub fn take_theirs(file: &Path) -> Result<TerrainMap, String> {
+    let (map, known) = read_from(file)?;
+    store(|store| {
+        store.theirs = None;
+        if let Some(open) = store.open.get_mut(file) {
+            open.known = known;
+        }
+    });
+    Ok(map)
 }
 
 /// Files go by other names now, by `moved_to`.

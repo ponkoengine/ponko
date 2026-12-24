@@ -534,8 +534,10 @@ fn said(layer: &TerrainLayer, i: usize) -> String {
 }
 
 /// A list of the project's pictures under `response`; the one picked.
-fn images(ui: &Ui, editor: &Editor, response: &egui::Response) -> Option<String> {
+fn images(ui: &Ui, editor: &mut Editor, response: &egui::Response) -> Option<String> {
     let mut names = editor.project.as_ref()?.of_kind(AssetKind::Image);
+    let own = |name: &String| name.starts_with("shape:") || name.ends_with("-heights.png");
+    names.retain(|name| !own(name));
     // Those that sound like ground first.
     let words = [
         "ground", "grass", "rock", "sand", "snow", "dirt", "terrain", "cliff", "path", "mud",
@@ -544,6 +546,12 @@ fn images(ui: &Ui, editor: &Editor, response: &egui::Response) -> Option<String>
         let name = name.to_lowercase();
         !words.iter().any(|word| name.contains(word))
     });
+    let (project, thumbnails) = (editor.project.as_ref()?, &mut editor.thumbnails);
+    let mut picture = |ui: &Ui, i: usize, room: Rect| {
+        if let Some(picture) = thumbnails.get(ui.ctx(), project, &names[i]) {
+            picture.paint(ui.painter(), room, theme(ui).text_dim);
+        }
+    };
     let picked = pick::list(
         ui,
         response,
@@ -556,14 +564,14 @@ fn images(ui: &Ui, editor: &Editor, response: &egui::Response) -> Option<String>
                     .rsplit_once('/')
                     .map_or_else(String::new, |(folder, _)| folder.to_string())
             },
-            icon: None,
+            icon: Some(&mut picture),
         },
     );
     picked.map(|i| names[i].clone())
 }
 
 /// The field for the normal map; what was picked in it.
-fn normal_row(ui: &mut Ui, editor: &Editor, tile: &Tile, layer: &TerrainLayer) -> Option<Option<String>> {
+fn normal_row(ui: &mut Ui, editor: &mut Editor, tile: &Tile, layer: &TerrainLayer) -> Option<Option<String>> {
     let hint = "A picture of its bumps, for the light: a normal map. It can stay empty";
     row(ui, "Bumps", hint, |ui| {
         let title = layer

@@ -229,6 +229,14 @@ impl Shape {
     /// between a side that faces the eye and one that doesn't.
     pub fn outline(&self, at: &d3::Transform, eye: Vec3, mut line: impl FnMut(Vec3, Vec3)) {
         let matrix = at.matrix();
+        if let Some(file) = &self.ground {
+            // Its hills would be lines all over it: only its sides.
+            let border = crate::land::store::with(file, ground_border).unwrap_or_default();
+            for ends in border.windows(2) {
+                line(matrix.transform_point3(ends[0]), matrix.transform_point3(ends[1]));
+            }
+            return;
+        }
         let eye = matrix.inverse().transform_point3(eye);
         let facing: Vec<bool> = self.planes.iter().map(|(n, d)| n.dot(eye) > *d).collect();
         for edge in &self.edges {
@@ -239,6 +247,19 @@ impl Shape {
             }
         }
     }
+}
+
+/// The line along the four sides of a terrain, on its ground.
+fn ground_border(map: &TerrainMap) -> Vec<Vec3> {
+    let last = map.points() - 1;
+    let count = last.min(256);
+    let step = map.size() / last as f32;
+    let at = |x: usize, z: usize| Vec3::new(x as f32 * step, map.height(x, z), z as f32 * step);
+    let along = |i: usize| i * last / count;
+    let sides = (0..count).map(|i| at(along(i), 0));
+    let sides = sides.chain((0..count).map(|i| at(last, along(i))));
+    let sides = sides.chain((0..count).map(|i| at(last - along(i), last)));
+    sides.chain((0..=count).map(|i| at(0, last - along(i)))).collect()
 }
 
 /// The part of the ray in the box between two corners.
@@ -419,7 +440,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_ray_meets_a_terrain_at_its_full_detail() {
+    fn a_ray_meets_the_ground_at_its_full_detail() {
         // 101 heights a side, far finer than what is drawn around: one peak.
         let mut map = TerrainMap::flat(101, 100.0, 0.0..=10.0, 1.0);
         map.set_height(51, 50, 9.0);

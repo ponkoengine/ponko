@@ -689,7 +689,7 @@ impl TerrainMap {
             to = to.min(a.max(b));
         }
         // Also for a ray that isn't made of numbers.
-        if !(from <= to) {
+        if from.is_nan() || to.is_nan() || from > to {
             return None;
         }
         let s = size / (self.n - 1) as f64;

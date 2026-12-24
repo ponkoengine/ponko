@@ -2,7 +2,7 @@
 //! the brushes change since then is put into what it spawned.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ponko::prelude::*;
@@ -10,6 +10,7 @@ use ponko::prelude::*;
 use super::Stage;
 use crate::document::Id;
 use crate::land::store::{self, Since};
+use crate::maps;
 use crate::shapes::Shape;
 
 /// A terrain that an entity shows.
@@ -39,7 +40,20 @@ impl Stage {
     /// Says what is wrong with it.
     pub(super) fn can_be_ground(&self, name: &str) -> Result<(), String> {
         let file = self.file_of(name).ok_or("it isn't in the assets folder")?;
-        store::with(&file, |_| ())
+        let layers = store::with(&file, |map| map.layers().to_vec())?;
+        let pictures = layers
+            .iter()
+            .flat_map(|layer| [Some(&layer.texture), layer.normal.as_ref()]);
+        for picture in pictures.flatten() {
+            let asset = maps::beside(Path::new(name), picture);
+            let there = self.file_of(&asset.to_string_lossy()).filter(|file| file.is_file());
+            let there = there.ok_or_else(|| format!("the picture {picture:?} of a layer isn't there"))?;
+            let is_png = there.extension().is_some_and(|end| end.eq_ignore_ascii_case("png"));
+            if is_png {
+                image::image_dimensions(&there).map_err(|e| format!("the picture {picture:?} of a layer: {e}"))?;
+            }
+        }
+        Ok(())
     }
 
     /// The shape of terrain file `name`, which entity `id` shows.

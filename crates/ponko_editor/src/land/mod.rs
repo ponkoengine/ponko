@@ -14,9 +14,11 @@ use std::path::{Path, PathBuf};
 
 use ponko::terrain::TerrainMap;
 
+use crate::commands::Command;
 use crate::document::{Document, Id};
 use crate::editor::{Editor, Request};
 use crate::icons;
+use crate::log::Level as Weight;
 use crate::maps::Change;
 
 /// The tool and the panel have the same name.
@@ -126,6 +128,27 @@ pub fn with<R>(with: impl FnOnce(&mut Land) -> R) -> R {
 pub fn is_land(doc: &Document, id: Id) -> bool {
     doc.component(id, "TerrainFile").is_some()
 }
+
+inventory::submit! {
+    Command::new(THEIRS, "Take the Ground of the Other Program", icons::MOUNTAINS, |editor| {
+        let Some(file) = store::theirs() else { return };
+        let Some(level) = editor.level_mut() else { return };
+        let label = "Take the Changed Terrain";
+        let taken = store::take_theirs(&file).and_then(|theirs| {
+            change(&mut level.doc, &file, label, None, |map| {
+                *map = theirs;
+                Ok(())
+            })
+        });
+        if let Err(why) = taken {
+            editor.toast(Weight::Error, why);
+        }
+    })
+    .when(|editor| editor.level().is_some() && store::theirs().is_some())
+}
+
+/// The command that takes what another program wrote.
+pub const THEIRS: &str = "terrain.theirs";
 
 /// Has `with` change all of the terrain in `file`, as one step to undo;
 /// those with the same `merge` join.

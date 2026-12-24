@@ -298,7 +298,7 @@ impl Stroke {
         let spacing = f64::from(self.field.spacing);
         let along = b - a;
         let long = along.length_squared().max(1e-6);
-        self.from_start(all, |p, height| {
+        self.over_start(all, |p, height| {
             let by = p.as_dvec2() - a;
             let t = (by.dot(along) / long).clamp(0.0, 1.0);
             let away = (by - along * t).length() * spacing;
@@ -350,7 +350,7 @@ impl Stroke {
         self.each(area, |p, _, now| to(p, now));
     }
 
-    fn from_start(&mut self, area: Area, to: impl Fn(IVec2, f32) -> f32) {
+    fn over_start(&mut self, area: Area, to: impl Fn(IVec2, f32) -> f32) {
         self.each(area, |p, before, _| to(p, before));
     }
 
@@ -436,7 +436,11 @@ impl Stroke {
             let weights = store::with(&tile.file, |map| {
                 let rules = map.layers().iter().any(|layer| layer.rule.is_some());
                 let around = ground.grown(2).within(map.points());
-                rules.then(|| map.weights_over(around)).unwrap_or_default()
+                if rules {
+                    map.weights_over(around)
+                } else {
+                    GridRect::default()
+                }
             });
             let weights = weights.unwrap_or_default();
             self.keep(i, ground, GridRect::default());
@@ -514,7 +518,7 @@ impl Stroke {
 
     /// Paints the layer in hand, or takes paint away.
     fn paint(&mut self, brush: &Brush, at: DVec2, seconds: f32) {
-        let part = 1.0 - (-(0.5 + 14.0 * brush.strength * brush.strength) * seconds).exp();
+        let part = 1.0 - (-(0.5 + 40.0 * brush.strength * brush.strength) * seconds).exp();
         let middle = self.field.world(at);
         for i in 0..self.field.tiles.len() {
             let tile = self.field.tiles[i].clone();
@@ -741,4 +745,95 @@ fn share_at(shares: &HashMap<(usize, IVec2), Shares>, i: usize, x: usize, z: usi
 
 fn coded(shares: [f32; LAYERS]) -> [u8; LAYERS] {
     shares.map(|w| (w * 255.0).round().clamp(0.0, 255.0) as u8)
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::{Vec3, vec3};
+
+    use super::super::field::Tile;
+    use super::*;
+
+    /// Flat terrains of 64 m side by side along X, in a folder of their own.
+    fn lands(of: &str, count: usize) -> (Field, std::path::PathBuf) {
+        let folder = std::env::temp_dir().join(format!("ponko_land_{of}_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let tile = |i: usize| {
+            let name = format!("land{i}.json");
+            let map = TerrainMap::flat(65, 64.0, -20.0..=80.0, 0.0);
+            for (name, bytes) in map.files(&name) {
+                std::fs::write(folder.join(name), bytes).unwrap();
+            }
+            Tile {
+                id: i as u64,
+                file: folder.join(&name),
+                name,
+                corner: vec3(64.0 * i as f32, 0.0, 0.0),
+                size: 64.0,
+                points: 65,
+                side: map.weight_side(),
+                spacing: 1.0,
+                first: IVec2::ZERO,
+            }
+        };
+        let tiles: Vec<Tile> = (0..count).map(tile).collect();
+        (Field::around(&tiles, 0).unwrap(), folder)
+    }
+
+    fn brush() -> Brush {
+        Brush {
+            radius: 10.0,
+            strength: 0.5,
+            edge: 0.7,
+            natural: 0.5,
+            layer: 0,
+        }
+    }
+
+    fn height(field: &Field, i: usize, x: usize, z: usize) -> f32 {
+        store::with(&field.tiles[i].file, |map| map.height(x, z)).unwrap()
+    }
+
+    #[test]
+    fn the_ground_rises_as_much_on_a_slow_computer_as_on_a_fast_one() {
+        let hill = |frames: u32| {
+            let (field, folder) = lands(&format!("speed{frames}"), 1);
+            let mut stroke = Stroke::new(field.clone(), Mode::Raise, false, 0.0);
+            for i in 0..=frames {
+                let part = i as f32 / frames as f32;
+                stroke.go(&brush(), vec3(20.0 + 20.0 * part, 0.0, 32.0), 2.0 / frames as f32);
+            }
+            stroke.end(&mut Document::new_3d());
+            let heights: Vec<f32> = (0..65).map(|x| height(&field, 0, x, 32)).collect();
+            std::fs::remove_dir_all(folder).unwrap();
+            heights
+        };
+        let (slow, fast) = (hill(20), hill(240));
+        let top = fast.iter().copied().fold(0.0, f32::max);
+        assert!(top > 2.0, "{top}");
+        for (x, (slow, fast)) in slow.iter().zip(&fast).enumerate() {
+            assert!((slow - fast).abs() < top * 0.06, "at {x}: {slow} and {fast}");
+        }
+    }
+
+    #[test]
+    fn a_stroke_over_the_edge_leaves_the_ground_without_a_seam_and_is_one_step() {
+        let (field, folder) = lands("seam", 2);
+        let mut doc = Document::new_3d();
+        let mut stroke = Stroke::new(field.clone(), Mode::Raise, false, 0.0);
+        for x in 55..75 {
+            stroke.go(&brush(), Vec3::new(x as f32, 0.0, 30.0), 0.05);
+        }
+        stroke.end(&mut doc);
+        assert!(height(&field, 0, 64, 30) > 0.5);
+        for z in 0..65 {
+            assert_eq!(height(&field, 0, 64, z), height(&field, 1, 0, z), "at {z}");
+        }
+        assert_eq!(doc.undo_label(), Some("Raise the Ground"));
+        doc.undo().unwrap();
+        for (i, x) in [(0, 60), (0, 64), (1, 0), (1, 8)] {
+            assert_eq!(height(&field, i, x, 30), height(&field, i, 40, 5), "{i} at {x}");
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }

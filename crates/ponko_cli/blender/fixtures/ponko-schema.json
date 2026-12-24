@@ -1026,7 +1026,7 @@
       "name": "TerrainFile",
       "schema": {
         "additionalProperties": false,
-        "description": "The terrain file an entity's TerrainTile is made from (\"format\": \"ponko-terrain\", see TerrainTile::spawn_from_file, which adds it).",
+        "description": "Ground from a terrain file (\"format\": \"ponko-terrain\"): its corner is where the entity's Transform3D is.",
         "properties": {
           "path": {
             "description": "The terrain file, an asset name.",
