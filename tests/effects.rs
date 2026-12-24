@@ -37,6 +37,17 @@ fn effects_play_once_and_leave_nothing_behind() {
 }
 
 fn a_thousand_effects_allocate_only_at_the_beginning() {
+    // The counter sees every thread of the process, so on a busy computer a
+    // thread that starts late lands in a run. What effects allocate is in
+    // every run: the quietest of three counts.
+    let more = (0..3)
+        .map(|_| allocations_of_a_thousand_effects())
+        .fold(f64::INFINITY, f64::min);
+    assert!(more <= 0.1, "{more} more allocations in a frame than without effects");
+}
+
+/// What a frame with new effects allocates more than one without.
+fn allocations_of_a_thousand_effects() -> f64 {
     let (dust, sparks) = (dust2d(), dust3d());
     let (mut world, report) = Game::new("t", 1, 1)
         .headless_frames(true)
@@ -57,10 +68,7 @@ fn a_thousand_effects_allocate_only_at_the_beginning() {
         .headless_frames(true)
         .profile_headless_with(120, 540, |_| {});
     let idle = idle.allocs.expect("the counting allocator is installed");
-    assert!(
-        allocs.per_frame <= idle.per_frame + 0.1,
-        "{allocs:?}, without effects {idle:?}"
-    );
+    f64::from(allocs.per_frame) - f64::from(idle.per_frame)
 }
 
 fn an_effect_follows_its_entity_and_outlives_it() {

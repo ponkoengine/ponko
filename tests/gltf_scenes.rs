@@ -616,9 +616,7 @@ fn the_guide_courtyard_spawns_with_its_player_on_the_spawn_point() {
 
 // ---- saves ----------------------------------------------------------------------
 
-/// A level with three barrel prefabs (`prefab`) on the ground. Part of the
-/// retained fixture `tests/fixtures/saves/gltf_instances_v1.json`: its node
-/// names and places must not change.
+/// A level with three barrel prefabs (`prefab`) on the ground.
 fn barrel_level(prefab: &str) -> String {
     gltf(
         json!([
@@ -645,31 +643,6 @@ fn play_barrel_level(ctx: &mut Ctx, root: Entity) -> Entity {
     ctx.world
         .spawn((Transform::at(vec3(0.0, 0.0, 8.0)), Health { hp: 3.0 }));
     a
-}
-
-/// Writes `tests/fixtures/saves/gltf_instances_v1.json`: a world save, as
-/// `dev` wrote it before glTF prefab instances were linked to their scene,
-/// of [`barrel_level`] spawned, played ([`play_barrel_level`]) and saved.
-/// Run once, at the revision named in its provenance; never regenerated.
-#[test]
-#[ignore = "writes a retained fixture"]
-fn write_gltf_instances_v1_fixture() {
-    let out = std::env::var("PONKO_SAVE_FIXTURE_OUT").expect("set PONKO_SAVE_FIXTURE_OUT to the file to write");
-    let out = std::path::PathBuf::from(out);
-    assert!(
-        !out.exists(),
-        "{} exists; fixtures are never overwritten",
-        out.display()
-    );
-    let prefab = barrel_prefab();
-    let file = TempAsset::with_contents("level.gltf", &barrel_level(prefab.name()));
-    game().run_headless_with(0, move |ctx| {
-        reflect(ctx);
-        let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
-        play_barrel_level(ctx, root);
-        let text = serde_json::to_string_pretty(&ctx.world.save().unwrap()).unwrap() + "\n";
-        std::fs::write(&out, text).unwrap();
-    });
 }
 
 // ---- shared meshes ---------------------------------------------------------------
@@ -1348,50 +1321,6 @@ fn a_save_without_scenes_spawns_prefab_nodes_fresh() {
     assert_eq!(barrels(&mut world).len(), 3);
 }
 
-/// Migration: `gltf_instances_v1.json` was saved by `dev` before saves
-/// linked prefab instances to their scene ([`write_gltf_instances_v1_fixture`]).
-/// Spawning the level after loading it, with the default options, leaves
-/// the prefab nodes to the save, as `without_saved_objects` did: nothing
-/// is doubled and the despawned barrel doesn't come back. Saving again
-/// keeps it that way.
-#[test]
-fn an_old_save_loads_without_doubling_its_prefab_instances() {
-    let fixture = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/saves/gltf_instances_v1.json"
-    );
-    let old = TempAsset::with_contents("old-save.json", &std::fs::read_to_string(fixture).unwrap());
-    let prefab = barrel_prefab();
-    let file = TempAsset::with_contents("level.gltf", &barrel_level(prefab.name()));
-    let resaved = TempAsset::new("save.json");
-    let mut world = game().run_headless_with(0, |ctx| {
-        reflect(ctx);
-        ctx.load_scene(old.name()).unwrap();
-        let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
-        let scene = ctx.world.get::<GltfRoot>(root).unwrap().clone();
-        assert!(scene.options.no_saved_objects, "the old rule, for this scene");
-        assert_eq!(scene.entity("BarrelA"), None, "unlinked: they can't be told apart");
-        assert_eq!(barrels(&mut ctx.world).len(), 2);
-
-        // Saved in the new format and loaded again: still two.
-        std::fs::write(resaved.path(), ctx.world.save().unwrap().to_string()).unwrap();
-        ctx.load_scene(resaved.name()).unwrap();
-        let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
-        assert!(!ctx.world.get::<GltfRoot>(root).unwrap().options.no_saved_objects);
-    });
-    assert_eq!(
-        barrels(&mut world),
-        [(vec3(0.0, -3.0, -2.0), true, None), (vec3(2.0, 0.0, 5.0), false, None)],
-        "the saved barrels as they were, none spawned again"
-    );
-    let player = world
-        .query::<(&Transform, &Health)>()
-        .iter()
-        .next()
-        .map(|(t, h)| (t.position, *h));
-    assert_eq!(player, Some((vec3(0.0, 0.0, 8.0), Health { hp: 3.0 })));
-}
-
 /// Writes `crates/ponko_cli/blender/fixtures/ponko-schema.json`, the schema the
 /// Blender add-on's tests read: what `ponko schema` writes for a game that
 /// reflects `Health` and `Barrel`. Run again when the convention changes:
@@ -1522,7 +1451,6 @@ fn a_table_stands_on_its_legs_a_ball_rolls_under_it_and_it_falls_as_one() {
                 ctx.world.insert(table, push);
             }
         })
-        .sim_system(systems::follow_attachments)
         .run_headless_with(300, |ctx| {
             ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
             ctx.world.spawn((

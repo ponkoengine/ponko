@@ -348,6 +348,7 @@ pub unsafe extern "C" fn ponko_ctx_net_code(
 /// The players who came into the game since this system last ran (Rust
 /// `PlayerJoined`), this one and the host included. `id`, `name` and `is_host` are set. The array lives until
 /// the callback returns.
+/// Ownership: `out_players` receives a borrowed array, valid until the callback returns.
 /// # Safety
 /// Live ctx; writable outputs.
 /// ```
@@ -373,6 +374,7 @@ pub unsafe extern "C" fn ponko_ctx_net_joined(
 
 /// The players who left the game or lost the connection since this system
 /// last ran (Rust `PlayerLeft`), as `ponko_ctx_net_joined`.
+/// Ownership: `out_players` receives a borrowed array, valid until the callback returns.
 /// # Safety
 /// Live ctx; writable outputs.
 /// ```
@@ -399,6 +401,7 @@ pub unsafe extern "C" fn ponko_ctx_net_left(
 /// Server: the players who need a character since this system last ran (Rust
 /// `SpawnPlayer`): when they are in the game, the host and a player alone
 /// too. Always empty on a client. As `ponko_ctx_net_joined`.
+/// Ownership: `out_players` receives a borrowed array, valid until the callback returns.
 /// # Safety
 /// Live ctx; writable outputs.
 /// ```

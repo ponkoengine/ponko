@@ -90,6 +90,17 @@ std::string bindings_to_save(ponko::ctx& ctx) {
 }
 // ANCHOR_END: saved_bindings
 
+// ANCHOR: wheel_and_mouse
+static ponko::action_map wheel_and_mouse() {
+    ponko::action_map map;
+    map.button("next_weapon", {ponko::wheel_step::up, PONKO_KEY_E});
+    map.axis("zoom", {ponko::wheel_axis::vertical, ponko::action_binding::keys(PONKO_KEY_MINUS, PONKO_KEY_EQUAL)});
+    // The player's sensitivity, and the mouse turned round up and down.
+    map.axis2("aim", {ponko::action_binding::mouse_motion(1.5f, false, true), ponko::stick::right});
+    return map;
+}
+// ANCHOR_END: wheel_and_mouse
+
 // ANCHOR: pressed_this_frame
 // A rebinding prompt: bind whatever button-like input the player presses next.
 static bool rebind_jump(ponko::ctx& ctx) {
@@ -661,6 +672,9 @@ static void count_neighbors(ponko::ctx& ctx) {
     bool facing_left = world.sprite_flip(hero).x;
     // ANCHOR_END: sprite_flip
     (void)facing_left;
+    // ANCHOR: y_sort
+    ctx.set_y_sort(0);
+    // ANCHOR_END: y_sort
     // ANCHOR: immediate
     ctx.clear(ponko::rgb(0.125f, 0.19f, 0.25f));
     ctx.draw(crab, {100, 100});
@@ -1946,7 +1960,6 @@ static void turrets_ride_on_tanks() {
         .sim_system([](ponko::ctx& ctx) {
             ctx.world().each([](ponko::transform2d& t, const Tank& tank) { t.position.x += tank.speed; });
         }, "drive")
-        .follow_attachments() // after the systems that move things
         .run_headless(10, [&](ponko::ctx& ctx) {
             auto w = ctx.world();
             const auto tank = w.spawn(ponko::transform_at({0, 0}), Tank{1});
@@ -1969,7 +1982,7 @@ static void a_body_with_an_arm_and_a_hand() {
     auto t = w.get<ponko::transform2d>(body);
     t.position.y = 5;
     w.set(body, t);
-    w.update_hierarchy();      // game::follow_attachments() does this each tick
+    w.update_hierarchy();      // the game does this every tick
     const auto at = w.get<ponko::transform2d>(hand).position;
     if (at != ponko::vec2{14, 5} || w.descendants(body) != std::vector<ponko::entity>{arm, hand}) std::abort();
     if (w.despawn_recursive(body) != 3) std::abort();
@@ -4137,7 +4150,6 @@ static void navigation_guide() {
     auto world = ponko::game("Navigation server", 1, 1)
         .fixed_hz(60)
         // ANCHOR: nav_agents
-        .navmesh3d() // moves agents every simulation tick
         .run_headless(600, [&](ponko::ctx& ctx) {
             // ANCHOR_END: nav_agents
             // ANCHOR: nav_bake_for

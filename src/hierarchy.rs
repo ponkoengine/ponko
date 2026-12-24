@@ -36,9 +36,9 @@
 //! [`despawn_recursive`](CommandsHierarchy::despawn_recursive) there, which
 //! despawns the subtree as it is when the commands are applied.
 //!
-//! [`systems::follow_attachments`](crate::systems::follow_attachments) runs
-//! `update_hierarchy` once per tick. It looks only at what changed since
-//! its last run: a parent whose transform moved, an attachment added or
+//! The game runs `update_hierarchy` at the end of every tick
+//! ([`systems::follow_attachments`](crate::systems::follow_attachments)).
+//! It looks only at what changed since its last run: a parent whose transform moved, an attachment added or
 //! edited. A subtree whose root stayed put and whose links didn't change
 //! gets no traversal and no transform writes: what remains is the scan
 //! for changed attachments, which skips 64 entities at a time where
@@ -61,7 +61,7 @@
 //! world.set_parent(hand, arm).unwrap();
 //!
 //! world.get_mut::<d2::Transform>(body).unwrap().position.y = 5.0;
-//! world.update_hierarchy(); // what `systems::follow_attachments` does each tick
+//! world.update_hierarchy(); // the game does this every tick
 //! assert_eq!(world.get::<d2::Transform>(hand).unwrap().position, vec2(14.0, 5.0));
 //! assert_eq!(world.descendants(body).collect::<Vec<_>>(), [arm, hand]);
 //! assert_eq!(world.ancestors(hand).collect::<Vec<_>>(), [arm, body]);
@@ -584,46 +584,6 @@ impl WorldHierarchy for World {
     }
 }
 
-/// Attached entities that aren't where their attachment puts them, with where
-/// each stood and where it should have, when [`left_behind`] last looked.
-#[cfg(debug_assertions)] // only a debug build asks
-pub(crate) type Astray = std::collections::HashMap<Entity, (glam::Vec3, glam::Vec3)>;
-
-/// An entity that stood still since the last look while what it is attached
-/// to moved on, in a world whose hierarchy no tick has updated yet: nothing
-/// takes it along. One that walks by itself, such as an enemy of a level, is
-/// where its game wants it.
-#[cfg(debug_assertions)]
-pub(crate) fn left_behind(world: &World, seen: &mut Astray) -> Option<Entity> {
-    if world.get_resource::<State>().is_some_and(|s| s.ticked) {
-        return None;
-    }
-    let mut left = None;
-    let mut look = |e: Entity, at: glam::Vec3, due: glam::Vec3| {
-        if due.distance_squared(at) > 1e-2
-            && let Some((was, was_due)) = seen.insert(e, (at, due))
-            && was == at
-            && was_due != due
-        {
-            left = left.or(Some(e));
-        }
-    };
-    for (e, a, t) in world.query_ref::<(Entity, &Attached, &T2)>().iter() {
-        let parent = world.get::<T2>(a.to).filter(|_| world.get::<Attached>(a.to).is_none());
-        if let Some(parent) = parent {
-            let due = a.place(parent, t.scale).position;
-            look(e, t.position.extend(0.0), due.extend(0.0));
-        }
-    }
-    #[cfg(feature = "3d")]
-    for (e, a, t) in world.query_ref::<(Entity, &Attached3D, &T3)>().iter() {
-        if let Some(due) = crate::attach::place3d(world, *a) {
-            look(e, t.position, due.position);
-        }
-    }
-    left
-}
-
 /// The hierarchy's edits on [`Commands`], for systems that can't change the
 /// world directly: a system iterating a query, a view system
 /// (`sys.commands`), the threads of a parallel query (one buffer behind a
@@ -898,8 +858,6 @@ struct State {
     stale: Vec<Entity>,
     /// The number of this update, for [`Children::moved`].
     update: u64,
-    /// A tick's update ran: the game has the system, or does it by hand.
-    ticked: bool,
     /// [`place_flat`]'s scratch: each root's children if it moved, else 0;
     /// the attached entities in query order and where they go.
     moved_kids: Vec<u32>,
@@ -1025,7 +983,6 @@ fn update_with(world: &mut World, s: &mut State, mode: Mode) {
             world.despawn_recursive(broken);
         }
         s.links.seen = world.advance_change_tick();
-        s.ticked = true;
     }
 }
 

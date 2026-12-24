@@ -14,9 +14,7 @@ fn move_right(ctx: &mut Ctx) {
 }
 
 fn game() -> Game {
-    Game::new("attach", 1, 1)
-        .sim_system(move_right)
-        .sim_system(systems::follow_attachments)
+    Game::new("attach", 1, 1).sim_system(move_right)
 }
 
 fn position(world: &World, e: Entity) -> Vec2 {
@@ -76,7 +74,6 @@ fn attachments_go_when_their_entity_goes_down_the_whole_chain() {
                 ctx.world.despawn(doomed);
             }
         })
-        .sim_system(systems::follow_attachments)
         .run_headless_with(3, |ctx| {
             let unit = ctx.world.spawn((Transform2D::default(),));
             let ring = ctx
@@ -140,7 +137,6 @@ fn turrets_ride_on_tanks() {
     let mut turret = None;
     let world = Game::new("tanks", 800, 600)
         .sim_system(drive)
-        .sim_system(systems::follow_attachments) // after the systems that move things
         .run_headless_with(10, |ctx| {
             let tank = ctx.world.spawn((Transform2D::at(vec2(0.0, 0.0)), Tank { speed: 1.0 }));
             let on_top = ponko::attach::Attached::to(tank).offset(vec2(0.0, -4.0));
@@ -163,4 +159,43 @@ fn attachments_are_reflected_for_tools_and_saves() {
     let json = world.get_json(bar.unwrap(), "Attached").unwrap();
     assert_eq!(json["offset"], serde_json::json!([0.0, -3.0]));
     assert!(json.get("to").is_some(), "{json}");
+}
+
+/// Where the bar is, as `watch` sees it in the ticks: x of the bar.
+#[derive(Default)]
+struct Seen(Vec<f32>);
+
+fn watch(ctx: &mut Ctx) {
+    let x = ctx
+        .world
+        .query::<(&Transform2D, &ponko::attach::Attached)>()
+        .iter()
+        .map(|(t, _)| t.position.x)
+        .next();
+    ctx.world.resource_mut::<Seen>().0.extend(x);
+}
+
+fn seen_by_watch(game: Game) -> Vec<f32> {
+    let game = game.sim_system(watch);
+    let world = game.run_headless_with(3, |ctx| {
+        ctx.world.insert_resource(Seen::default());
+        let tank = ctx.world.spawn((Transform2D::default(), Mover));
+        ctx.world
+            .spawn((Transform2D::default(), ponko::attach::Attached::to(tank)));
+    });
+    world.resource::<Seen>().0.clone()
+}
+
+#[test]
+fn the_engines_own_step_makes_room_for_the_games() {
+    // At the end of the tick, by itself: a system of the tick sees the last one's.
+    assert_eq!(game().system_count(Systems::FOLLOW_ATTACHMENTS), 1);
+    assert_eq!(seen_by_watch(game()), [0.0, 1.0, 2.0]);
+    // Where the game adds it, and only there.
+    let earlier = game().sim_system(systems::follow_attachments);
+    assert_eq!(earlier.system_count(Systems::FOLLOW_ATTACHMENTS), 1);
+    assert_eq!(seen_by_watch(earlier), [1.0, 2.0, 3.0]);
+    // Not at all.
+    let never = game().remove(Systems::FOLLOW_ATTACHMENTS);
+    assert_eq!(seen_by_watch(never), [0.0, 0.0, 0.0]);
 }

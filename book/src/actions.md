@@ -36,9 +36,9 @@ Several sources go in a tuple (C++: in braces):
 
 | Method | What a source is |
 | --- | --- |
-| `button` | a `Key`, `MouseButton`, `GamepadButton` or `Gesture` |
-| `axis` | `[negative, positive]` keys or gamepad buttons, or a `GamepadAxis` |
-| `axis2` | `[left, right, up, down]` keys or gamepad buttons, or a `GamepadStick` |
+| `button` | a `Key`, `MouseButton`, `WheelStep`, `GamepadButton` or `Gesture` |
+| `axis` | `[negative, positive]` keys or gamepad buttons, a `GamepadAxis` or a `WheelAxis` |
+| `axis2` | `[left, right, up, down]` keys or gamepad buttons, a `GamepadStick` or `MouseMotion` |
 | `move2d` | nothing to give: WASD, the arrow keys, the left stick and the d-pad |
 
 A gamepad source reads whichever controller the player uses, with a dead zone
@@ -51,6 +51,51 @@ let mut map = ActionMap::default();
 let aim = Axis2Binding::Gamepad { pad: GamepadSelector::Any, stick: GamepadStick::Right, deadzone: 0.3 };
 map.axis2("aim", (aim, [Key::J, Key::L, Key::I, Key::K]));
 ```
+
+### The wheel and the mouse's movement
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+# fn wheel_and_mouse() -> ActionMap {
+let mut map = ActionMap::default();
+map.button("next_weapon", (WheelStep::Up, Key::E));
+map.axis("zoom", (WheelAxis::Vertical, [Key::Minus, Key::Equal]));
+// The player's sensitivity, and the mouse turned round up and down.
+let mouse = Axis2Binding::Mouse { scale: 1.5, invert_x: false, invert_y: true };
+map.axis2("aim", (mouse, GamepadStick::Right));
+# map
+# }
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:wheel_and_mouse}}
+```
+
+</div>
+</div>
+
+| Source | What it reads | Use it |
+| --- | --- | --- |
+| `WheelStep` in a `button` | pressed in the frame the wheel turns a step; two steps in one frame are one press | `action_pressed` |
+| `WheelAxis` in an `axis` | the steps turned this frame, up or right positive: 0, 1, 2, or parts of a step from a trackpad | as an amount, without the frame's time |
+| `MouseMotion` in an `axis2` | a speed: 1 at 1000 mouse units a second, more when the hand is faster | like a stick, times `ctx.time.dt()` |
+
+The mouse's movement is a speed so that `value * speed * ctx.time.dt()` turns a
+camera with the mouse and with a stick, and by the same angle at every frame
+rate. `scale` is the player's sensitivity. Keep each player's in the binding
+(`invert_x` and `invert_y` too), or for a camera use the
+[look settings](input.md), which have them for every device. An action named
+`look` works with those: the mouse in it adds its scale and inversion.
+
+While a menu is open over a game that captures the mouse, the movement reads
+zero. A wheel step that scrolled a list, or that a key-binding field took, is no
+press for simulation systems.
 
 To bind one action without a map, `ctx.input.set_action("jump",
 Action::button(Key::Space))`; `Action::axis`, `axis2` and `move2d` go with it.
@@ -498,7 +543,7 @@ if *waiting_for_jump {
   and back within one frame still counts. A simulation system sees each
   press in one tick, also when a frame runs several.
 - **What comes back.** `PressedInput::Button` holds a `ButtonBinding` (key,
-  mouse button or gamepad button) for `Action::button`;
+  mouse button, wheel step or gamepad button) for `Action::button`;
   `PressedInput::Axis` holds an `AxisBinding::Gamepad` for `Action::axis`,
   with a deadzone of `DEFAULT_DEADZONE` (0.15). `p.button()` and `p.axis()`
   pick one kind. To bind a stick to a vector action, wrap the axis's stick in
@@ -507,7 +552,7 @@ if *waiting_for_jump {
   player.
 - **Axis threshold.** `PRESS_THRESHOLD` is 0.5; `pressed_this_frame_with_threshold(t)`
   takes another.
-- **Order.** Keys, then mouse buttons, then each gamepad slot's buttons, then
+- **Order.** Keys, then mouse buttons and steps of the wheel, then each gamepad slot's buttons, then
   its axes, each in the order of its enum: the same every run, so "the first
   press" is a stable answer, and a scenario can assert the whole list.
 - **No allocation.** It scans fixed arrays. In Rust, collect the first
@@ -519,7 +564,7 @@ if *waiting_for_jump {
 
 Native code: C's `ponko_ctx_pressed_this_frame(ctx, axis_threshold, out,
 capacity, &count)` fills `PonkoActionBinding` descriptions (kinds
-`PONKO_ACTION_KEY`, `_MOUSE`, `_GAMEPAD_BUTTON` and `_GAMEPAD_AXIS`) that go
+`PONKO_ACTION_KEY`, `_MOUSE`, `_WHEEL`, `_GAMEPAD_BUTTON` and `_GAMEPAD_AXIS`) that go
 straight into `ponko_action_map_set`; `count` is the full number, so a call
 with a null buffer and capacity 0 sizes it. A threshold of 0 means
 `PONKO_PRESS_THRESHOLD`. C++ returns `std::vector<ponko::pressed_input>`,
@@ -529,27 +574,25 @@ The reference game's settings screen is built on it (see
 [Packaging a game](packaging.md)), and `tests/pressed_this_frame.rs` drives the
 query with an input scenario, tick by tick.
 
-## Matching bindings in a rebinding screen
+## What a binding is called
 
-`Action`, `ButtonBinding`, `AxisBinding`, `Axis2Binding` and `InputEvent` are
-non-exhaustive: include a `_` arm so future input sources can be added.
-For example, a rebinding screen can label the sources it understands:
+`ctx.binding_label` gives the name a player knows: the letter their keyboard
+has on the key (Z for `Key::W` on a French one), the button's name on the
+controller they use ("Cross" or "A"), and the rest in their language. The
+engine's [key-binding field](ui-widgets.md#key-binding-fields) shows the same names.
 
 ```rust
 # use ponko::prelude::*;
-fn label(binding: &ButtonBinding) -> String {
-    match binding {
-        ButtonBinding::Key(key) => format!("Key {key:?}"),
-        ButtonBinding::Mouse(button) => format!("Mouse {button:?}"),
-        ButtonBinding::Gamepad { pad, button } => match pad {
-            GamepadSelector::Player(player) => format!("Player {} {button:?}", player + 1),
-            GamepadSelector::Slot(pad) => format!("Pad {} {button:?}", pad.slot()),
-            _ => format!("Pad {button:?}"),
-        },
-        _ => "Other input".into(),
-    }
+# fn example(ctx: &mut Ctx) {
+if let Some(jump) = ctx.input.actions().get("jump").and_then(|a| a.buttons().first()) {
+    println!("Press {} to jump", ctx.binding_label(jump.clone()));
 }
+# }
 ```
+
+`Action`, `ButtonBinding`, `AxisBinding`, `Axis2Binding` and `InputEvent` are
+non-exhaustive: a `match` on one needs a `_` arm, so that input sources can be
+added.
 
 `ActionMap` equality compares binding configuration only, ignoring cached
 edges and context-local action ids. This lets a settings screen compare a
