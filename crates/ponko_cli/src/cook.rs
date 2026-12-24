@@ -292,8 +292,10 @@ pub enum ShaderKind {
     Sprite,
     /// A sky shader (`sky` hook).
     Sky,
-    /// A screen effect (`effect` hook).
+    /// A screen effect (`effect` hook that gives a `vec3f`).
     Effect,
+    /// A screen effect of a 2D game (`effect` hook that gives a `vec4f`).
+    Effect2d,
     /// A compute pass (`compute` or `update` hook).
     Compute,
     /// A whole module with its own entry points.
@@ -309,12 +311,13 @@ impl ShaderKind {
             "sprite" => ShaderKind::Sprite,
             "sky" => ShaderKind::Sky,
             "effect" => ShaderKind::Effect,
+            "effect2d" => ShaderKind::Effect2d,
             "compute" => ShaderKind::Compute,
             "module" => ShaderKind::Module,
             "keep" => ShaderKind::Keep,
             other => {
                 return Err(format!(
-                    "unknown shader kind \"{other}\" (use material, sprite, sky, effect, compute, module or keep)"
+                    "unknown shader kind \"{other}\" (use material, sprite, sky, effect, effect2d, compute, module or keep)"
                 ));
             }
         })
@@ -328,6 +331,7 @@ impl ShaderKind {
             ShaderKind::Sprite => "sprite",
             ShaderKind::Sky => "sky",
             ShaderKind::Effect => "effect",
+            ShaderKind::Effect2d => "effect2d",
             ShaderKind::Compute => "compute",
             ShaderKind::Module => "module",
             ShaderKind::Keep => "keep",

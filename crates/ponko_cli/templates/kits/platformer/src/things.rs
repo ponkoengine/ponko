@@ -126,7 +126,7 @@ fn touch(ctx: &mut Ctx) {
                 }
             } else if ctx.world.has::<boss::Toad>(thing) {
                 if falling > 30.0 && at.y < there.y - 12.0 {
-                    boss::hit(ctx, thing);
+                    boss::hit(ctx, thing, at);
                     bounce(ctx, player, 300.0);
                 } else {
                     player::hurt(ctx, player, there);

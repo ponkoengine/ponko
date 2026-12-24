@@ -31,6 +31,8 @@ pub struct Toad {
     /// Seconds until the mood changes.
     left: f32,
     hops: u32,
+    /// How much health it began with, for the bar.
+    full: u32,
 }
 
 impl Default for Toad {
@@ -41,6 +43,7 @@ impl Default for Toad {
             mood: Mood::Asleep,
             left: 0.0,
             hops: 0,
+            full: 0,
         }
     }
 }
@@ -74,6 +77,7 @@ fn think(ctx: &mut Ctx) {
     for (e, t, body, toad) in toads.iter() {
         let at = t.position;
         let way = player.x - at.x;
+        toad.full = toad.full.max(toad.health);
         toad.left -= dt;
         let over = toad.left <= 0.0;
         let (mood, seconds) = match toad.mood {
@@ -148,13 +152,16 @@ fn seeds(ctx: &mut Ctx) {
     }
 }
 
-/// Somebody jumped on it.
-pub fn hit(ctx: &mut Ctx, e: Entity) {
-    let Some(toad) = ctx.world.get_mut::<Toad>(e) else { return };
+/// Somebody jumped on it, from `from`: it leaps away, so nobody can stay up
+/// there.
+pub fn hit(ctx: &mut Ctx, e: Entity, from: Vec2) {
+    let mut toads = ctx.world.query::<(&mut Toad, &mut d2::Character, &d2::Transform)>();
+    let Some((toad, body, t)) = toads.get(e) else { return };
+    let at = t.position;
     toad.health = toad.health.saturating_sub(1);
-    (toad.mood, toad.left, toad.hops) = (Mood::Ready, 0.8, 0);
+    (toad.mood, toad.left, toad.hops) = (Mood::Hopping, 0.2, 0);
+    body.velocity = vec2(if from.x < at.x { 170.0 } else { -170.0 }, -200.0);
     let beaten = toad.health == 0;
-    let at = ctx.world.get::<d2::Transform>(e).map_or(Vec2::ZERO, |t| t.position);
     effects::squash(ctx, e, vec2(1.4, 0.6));
     effects::blink(ctx, e, 0.5);
     effects::sparkle(ctx, at + vec2(0.0, -14.0), Color::hex(0x9ad06a), 20);
@@ -196,7 +203,9 @@ fn pose(ctx: &mut Ctx) {
 /// The bar at the bottom of the HUD, once it is awake.
 fn show_health(ctx: &mut Ctx) {
     let Some(hud) = ctx.ui.file_screen("ui/hud.json") else { return };
-    let awake = ctx.world.query::<&Toad>().iter().find(|t| t.mood != Mood::Asleep).map(|t| t.health);
-    ctx.ui.set(hud, "boss", awake.is_some());
-    ctx.ui.set(hud, "boss_health", awake.unwrap_or(0) as f32 / Toad::default().health as f32);
+    let mut toads = ctx.world.query::<&Toad>();
+    let awake = toads.iter().find(|t| t.mood != Mood::Asleep);
+    let left = awake.map(|toad| toad.health as f32 / toad.full.max(1) as f32);
+    ctx.ui.set(hud, "boss", left.is_some());
+    ctx.ui.set(hud, "boss_health", left.unwrap_or(0.0));
 }

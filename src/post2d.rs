@@ -14,6 +14,13 @@ pub(crate) struct EffectAssets {
     loaded: std::collections::HashMap<crate::assets::Origin, Effect2D>,
 }
 
+impl EffectAssets {
+    /// The effect that was loaded from a file.
+    pub(crate) fn loaded(&self, origin: &crate::assets::Origin) -> Option<Effect2D> {
+        self.loaded.get(origin).copied()
+    }
+}
+
 /// What an effect file that doesn't compile draws until fixed.
 const STAND_IN: &str = "fn effect(p: Pixel) -> vec4<f32> { return p.color; }";
 
@@ -131,16 +138,19 @@ impl Graphics {
         source: &str,
         replace: Option<u32>,
     ) -> Result<(), Box<crate::render::ShaderDiagnostic>> {
-        let composed = compose(source);
+        let kind = crate::render::ShaderKind::Effect2D;
+        let read = crate::shader_api::read_shader(name, kind, source)?;
         #[cfg(feature = "window")]
-        crate::render::diagnose(name, crate::render::ShaderKind::Effect2D, VARIANT, &composed)?;
+        crate::render::diagnose(name, kind, VARIANT, &compose(&read.source))?;
+        let composed = compose(&self.guarded_shader(read.source, kind));
         let id = replace.unwrap_or(self.effects2d.made);
         if let Some(renderer) = self.renderer.as_mut()
             && !self.headless
         {
             renderer.set_effect2d(id, name, &composed)?;
         }
-        let _ = (name, composed, id);
+        let _ = composed;
+        self.declare((kind, id), read.values);
         Ok(())
     }
 
@@ -149,6 +159,7 @@ impl Graphics {
         if !self.effects2d.live.remove(id) {
             return;
         }
+        self.undeclare((crate::render::ShaderKind::Effect2D, id));
         self.effects2d.loaded.retain(|_, e| e.id != id);
         self.watcher
             .forget(|a| matches!(a, crate::hot_reload::Asset::Effect2D(e) if *e == id));

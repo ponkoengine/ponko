@@ -1028,10 +1028,14 @@ impl Ui {
     /// assert_eq!(ui.number(count), Some(3.0));
     /// ```
     pub fn number(&self, id: UiId) -> Option<f64> {
-        let e = self
-            .extra(id)
-            .filter(|_| self.widget(id) == Some(UiWidget::NumberField))?;
-        Some(e.number.value)
+        Some(self.number_of(id)?.value)
+    }
+
+    /// What number field `id` knows; one that shows 0 between the usual
+    /// bounds has nothing extra for it.
+    fn number_of(&self, id: UiId) -> Option<Number> {
+        let field = self.widget(id) == Some(UiWidget::NumberField);
+        field.then(|| self.extra(id).map(|e| e.number).unwrap_or_default())
     }
 
     /// Set a number field's number, kept in its range. Queues no event.
@@ -1104,18 +1108,13 @@ impl Ui {
     /// assert_eq!(ui.number_range(count), Some((0.0, 100.0, 1.0)));
     /// ```
     pub fn number_range(&self, id: UiId) -> Option<(f64, f64, f64)> {
-        let n = self
-            .extra(id)
-            .filter(|_| self.widget(id) == Some(UiWidget::NumberField))?
-            .number;
+        let n = self.number_of(id)?;
         Some((n.min, n.max, n.step))
     }
 
     /// Steps a number field `steps` steps; queues `Changed` if it moved.
     fn step_number(&mut self, id: UiId, steps: f64) {
-        let Some(n) = self.extra(id).map(|e| e.number) else {
-            return;
-        };
+        let Some(n) = self.number_of(id) else { return };
         self.set_number_by_player(id, n.value + steps * n.step);
     }
 

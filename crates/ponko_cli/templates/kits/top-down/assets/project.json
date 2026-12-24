@@ -1,7 +1,7 @@
 {
   "format": "ponko-project",
   "version": 1,
-  "title": "{{project-name}}",
+  "title": "{{title}}",
   "id": "{{project-name}}",
   "start": "levels/title.json",
   "window": {

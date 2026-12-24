@@ -1939,7 +1939,8 @@ pub(crate) fn step_unless_the_game_did(ctx: &mut Ctx) {
 /// What [`step_navmesh3d`] uses, as a declaration: it writes the
 /// [`NavMesh3D`] resource (obstacles, carving and the crowd live in it),
 /// reads the timestep ([`Service::Time`](crate::access::Service::Time)),
-/// reads [`NavObstacle3D`] and writes [`d3::Transform`](crate::d3::Transform) and [`NavAgent3D`].
+/// reads [`NavObstacle3D`] and [`NavLink`], and writes [`d3::Transform`](crate::d3::Transform) and
+/// [`NavAgent3D`].
 /// Nothing else: no events, commands, physics or drawing.
 ///
 /// Add the step with it to have
@@ -1969,6 +1970,7 @@ pub fn step_navmesh3d_access() -> crate::access::SystemAccess {
         .read_service(Service::Time)
         .write_resource::<NavMesh3D>()
         .read::<NavObstacle3D>()
+        .read::<NavLink>()
         .write::<Transform3D>()
         .write::<NavAgent3D>()
 }

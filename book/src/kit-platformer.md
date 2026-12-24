@@ -49,10 +49,9 @@ dash through it. A flag saves the game.
    Each frame is 16 by 16 pixels.
 4. **A faster slug.** Click a slug in the editor and change its `speed` and
    `reach`. To make all of them faster, change `prefabs/slug.json`.
-5. **A second jump in the air.** In `src/player.rs`, give `Player` a field
-   `air_jump: bool`, make it true where `dash_ready` becomes true, and in
-   `control` jump when `jump && !body.grounded && player.air_jump`, then make
-   it false.
+5. **A second jump in the air.** Make `air_jumps` 1 in `assets/player.json`.
+   Search for `air_jumps` in `src/player.rs` to see how such a rule is
+   written.
 
 `AGENTS.md` in the project has the steps for a new enemy, a new level and a
 new menu entry.

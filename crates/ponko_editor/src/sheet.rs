@@ -1,5 +1,5 @@
 //! Files that a page edits, such as a material or the project's settings:
-//! JSON with undo and redo of its own. There is no button to save: what is
+//! JSON, or a shader's text, with undo and redo of its own. There is no button to save: what is
 //! changed is written when the drag or the typing ends, and what shows the
 //! file reads it from `live.rs` until then.
 
@@ -20,6 +20,14 @@ fn text_of(value: &Value) -> String {
         Some(keys) if keys.get("format").is_some_and(|f| f == "ponko-project") => ponko::project::file_text(keys),
         _ => json::write(value),
     }
+}
+
+/// What `text` in file `path` comes to: a shader is only text.
+fn read(path: &std::path::Path, text: &str) -> Result<Value, String> {
+    if path.extension().is_some_and(|ending| ending == "wgsl") {
+        return Ok(Value::String(text.to_string()));
+    }
+    serde_json::from_str(text).map_err(|error| error.to_string())
 }
 
 /// One step to undo.
@@ -70,12 +78,12 @@ impl Sheet {
 
     /// Goes on from `text`, which something else wrote.
     fn take(&mut self, text: String) {
-        match serde_json::from_str(&text) {
+        match read(&self.path, &text) {
             Ok(value) => {
                 self.now = value;
                 self.broken = None;
             }
-            Err(error) => self.broken = Some(error.to_string()),
+            Err(error) => self.broken = Some(error),
         }
         self.disk = text;
         self.undone = None;
@@ -97,6 +105,9 @@ impl Sheet {
     /// What is to be written. What people write by hand keeps its order, its
     /// lines and its spaces where nothing changed.
     fn new_text(&self) -> String {
+        if let Some(text) = self.now.as_str() {
+            return text.to_string();
+        }
         let by_hand = self.now["format"].as_str().is_some_and(|f| f.starts_with("ponko-ui"));
         let from = self.undone.as_ref().unwrap_or(&self.disk);
         let kept = by_hand.then(|| ponko::ui::patched_text(from, &self.now).ok());
@@ -112,7 +123,7 @@ impl Sheet {
         if there == self.disk {
             return None;
         }
-        let was = serde_json::from_str(&self.disk).unwrap_or_default();
+        let was = read(&self.path, &self.disk).unwrap_or_default();
         let mine = std::mem::take(&mut self.now);
         let text = there.clone();
         let label = self
