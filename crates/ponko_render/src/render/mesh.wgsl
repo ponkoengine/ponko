@@ -861,7 +861,7 @@ fn cube_uv(d: vec3<f32>) -> vec3<f32> {
 // Where `uv` (from `cube_uv`) is in a slot's maps for a level of roughness.
 // But for the first, sharp level, a face's outer texels lie on the cube's
 // edges, so neighbouring faces agree there and no seam shows.
-fn environment_pixel(uv: vec3<f32>, level: f32) -> vec2<f32> {
+fn ponko_environment_pixel(uv: vec3<f32>, level: f32) -> vec2<f32> {
     if level < 0.5 {
         return vec2<f32>(uv.z * 128.0, 0.0) + clamp(uv.xy * 128.0, vec2<f32>(0.5), vec2<f32>(127.5));
     }
@@ -879,8 +879,8 @@ fn environment_sample(slot: f32, direction: vec3<f32>, roughness: f32, diffuse: 
     }
     let level = clamp(roughness, 0.0, 1.0) * 7.0;
     let low = floor(level);
-    let lo = row + environment_pixel(uv, low);
-    let hi = row + environment_pixel(uv, min(low + 1.0, 7.0));
+    let lo = row + ponko_environment_pixel(uv, low);
+    let hi = row + ponko_environment_pixel(uv, min(low + 1.0, 7.0));
     return mix(textureSampleLevel(sky_texture, sky_sampler, lo / vec2<f32>(1024.0, 1536.0), 0.0).rgb,
         textureSampleLevel(sky_texture, sky_sampler, hi / vec2<f32>(1024.0, 1536.0), 0.0).rgb, fract(level));
 }
@@ -1119,11 +1119,15 @@ fn ponko_cascade_reach() -> f32 {
 // depth texture, so it replaces this part, line for line, with a
 // `contact_light` that filters as `Softest` (see `without_contact_shadows`).
 
-// Point `k` of 16 on a spiral filling the unit disc evenly (a Vogel disc),
-// turned by `turn` radians.
-fn contact_disc(k: i32, turn: f32) -> vec2<f32> {
-    let a = f32(k) * 2.39996323 + turn;
-    return vec2<f32>(cos(a), sin(a)) * sqrt((f32(k) + 0.5) / 16.0);
+// How far out point `k` of 16 lies on a spiral filling the unit disc evenly
+// (a Vogel disc). Each point's direction is the last one's turned by the
+// golden angle (`ponko_contact_next`): the turn's own sine and cosine are the only
+// ones worked out, not 32 a pixel.
+fn ponko_contact_out(k: i32) -> f32 {
+    return sqrt((f32(k) + 0.5) / 16.0);
+}
+fn ponko_contact_next(d: vec2<f32>) -> vec2<f32> {
+    return vec2<f32>(d.x * -0.73736888 - d.y * 0.67549029, d.x * 0.67549029 + d.y * -0.73736888);
 }
 
 // How much light cascade `i` lets through at `c` (from `cascade_coords`),
@@ -1152,8 +1156,11 @@ fn contact_light(i: i32, c: vec4<f32>, n: vec3<f32>, turn: f32) -> f32 {
     let size = vec2<i32>(textureDimensions(shadow_map));
     var blockers = 0.0;
     var gap = 0.0;
+    let first = vec2<f32>(cos(turn), sin(turn));
+    var way = first;
     for (var k = 0; k < 16; k++) {
-        let o = contact_disc(k, turn) * search;
+        let o = way * ponko_contact_out(k) * search;
+        way = ponko_contact_next(way);
         let at = clamp(vec2<i32>((c.xy + o * to_uv) * vec2<f32>(size)), vec2<i32>(0), size - 1);
         let depth = textureLoad(shadow_map, at, i, 0);
         let surface = c.z + dot(slope, o) - bias;
@@ -1174,8 +1181,10 @@ fn contact_light(i: i32, c: vec4<f32>, n: vec3<f32>, turn: f32) -> f32 {
     let distance = gap / blockers / scale.z;
     let radius = clamp(0.5 * frame.sun_dir.w * distance, 1.5 * texel, search);
     var lit = 0.0;
+    way = first;
     for (var k = 0; k < 16; k++) {
-        let o = contact_disc(k, turn) * radius;
+        let o = way * ponko_contact_out(k) * radius;
+        way = ponko_contact_next(way);
         lit += textureSampleCompareLevel(shadow_map, shadow_sampler, c.xy + o * to_uv, i, c.z + dot(slope, o) - bias);
     }
     return lit / 16.0;

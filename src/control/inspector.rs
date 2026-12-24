@@ -997,7 +997,7 @@ mod tests {
         let q = quality_json(&s);
         assert_eq!(q["render_scale"], crate::d3::Post::MAX_RENDER_SCALE);
         assert_eq!(q["sharpen"], 0.0);
-        assert_eq!(q["upscaler"], "bilinear");
+        assert_eq!(q["upscaler"], "temporal");
         assert_eq!(q["light_shadow_atlas"], 4096);
     }
 }

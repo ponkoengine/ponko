@@ -112,7 +112,7 @@ fn edge_dir(face: u32, p: vec2<f32>, size: f32) -> vec3<f32> {
     return cube_dir(face, (p - 0.5) / (size - 1.0));
 }
 // The levels of roughness, 128 texels a face down to 8: the last four are all
-// 8 and lie beside each other (`environment_pixel` in mesh.wgsl).
+// 8 and lie beside each other (`ponko_environment_pixel` in mesh.wgsl).
 @fragment fn prefilter(in: Out) -> @location(0) vec4<f32> {
     var p = in.position.xy - vec2<f32>(0.0, maps_row());
     var size = 128.0; var mip = 0.0;

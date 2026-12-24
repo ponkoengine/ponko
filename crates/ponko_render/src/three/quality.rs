@@ -38,7 +38,7 @@ use super::{
 /// | `lighting.shadow_cascades` | 1 | 2 | 3 | 4 | 4 |
 /// | `lighting.shadow_resolution` | 1024 | 1024 | 2048 | 2048 | 4096 |
 /// | `lighting.shadow_refresh` | 4 | 4 | 2 | 2 | 1 |
-/// | `lighting.shadow_filter` | `Sharp` | `Sharp` | `Soft` | `ContactHardening` | `ContactHardening` |
+/// | `lighting.shadow_filter` | `Sharp` | `Sharp` | `Soft` | `Softest` | `ContactHardening` |
 /// | `lighting.light_shadow_views` | 0 | 0 | 4 | 12 | 24 |
 /// | `lighting.light_shadow_resolution` | 512 | 512 | 512 | 1024 | 2048 |
 /// | `lighting.light_shadow_atlas` | 1024 | 1024 | 2048 | 4096 | 8192 |
@@ -81,7 +81,7 @@ pub enum GraphicsQuality {
     Medium,
     /// What the settings are when nothing else is said
     /// (`SceneSettings::default()`): 4x multisampling, four 2048² cascades
-    /// reaching 60 units with contact-hardening edges, twelve views of up to
+    /// reaching 60 units, twelve views of up to
     /// 1024² for point and spot lights in a 4096² atlas, light AO (2 slices,
     /// 4 steps) and, where something is smooth enough to show them,
     /// screen-space reflections. It leaves the thin-objects reflection trace
@@ -177,7 +177,7 @@ impl GraphicsQuality {
             shadow_cascades: 4,
             shadow_resolution: 2048,
             shadow_refresh: 2,
-            shadow_filter: ShadowFilter::ContactHardening,
+            shadow_filter: ShadowFilter::Softest,
             light_shadow_views: 12,
             light_shadow_resolution: 1024,
             light_shadow_atlas: 4096,
@@ -217,6 +217,7 @@ impl GraphicsQuality {
                 anti_aliasing: AntiAliasing::Smaa,
                 anisotropic_filtering: 16,
                 shadow_distance: 120.0,
+                shadow_filter: ShadowFilter::ContactHardening,
                 shadow_resolution: 4096,
                 shadow_refresh: 1,
                 light_shadow_views: MAX_LIGHT_SHADOW_VIEWS as u32,
@@ -643,7 +644,7 @@ mod tests {
         assert_eq!((low.ambient_occlusion, low.anti_aliasing), (false, AntiAliasing::Fxaa));
         assert_eq!(
             (low.shadow_filter, medium.shadow_filter, high.shadow_filter),
-            (ShadowFilter::Sharp, ShadowFilter::Soft, ShadowFilter::ContactHardening)
+            (ShadowFilter::Sharp, ShadowFilter::Soft, ShadowFilter::Softest)
         );
         assert_eq!(ultra.shadow_filter, ShadowFilter::ContactHardening);
         assert_eq!(
@@ -829,10 +830,10 @@ mod tests {
     }
 
     #[test]
-    fn contact_hardening_shadows_are_on_in_high_and_ultra() {
+    fn contact_hardening_shadows_are_on_in_ultra_alone() {
         for q in GraphicsQuality::ALL {
             let on = q.preset().shadow_filter == ShadowFilter::ContactHardening;
-            assert_eq!(on, matches!(q, GraphicsQuality::High | GraphicsQuality::Ultra), "{q:?}");
+            assert_eq!(on, q == GraphicsQuality::Ultra, "{q:?}");
         }
     }
 
@@ -841,7 +842,7 @@ mod tests {
         use crate::render::GpuTier;
         let fitted = |caps: &crate::render::GpuCapabilities| {
             let mut s = SceneSettings::default();
-            s.set_quality(GraphicsQuality::High);
+            s.set_quality(GraphicsQuality::Ultra);
             s.fit_quality_to(caps);
             s.lighting.shadow_filter
         };

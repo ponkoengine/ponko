@@ -3147,7 +3147,7 @@ pub struct PonkoGraphicsQuality {
     pub shadow_refresh: u32,
     /// How soft the sun's shadow edges are, one of the
     /// `PONKO_SHADOW_FILTER_` values: 1 (one lookup) to 3 (nine), 4
-    /// (contact-hardening; the high and ultra presets), 5 (5x5 tent) or 6
+    /// (contact-hardening; the ultra preset), 5 (5x5 tent) or 6
     /// (7x7 tent).
     pub shadow_filter: u32,
     /// Screen-space reflections' strength, 0 (off) to 1.
@@ -3228,9 +3228,9 @@ fn shadow_filter_from_c(filter: u32) -> Result<ShadowFilter, crate::Failure> {
 pub const PONKO_SHADOW_FILTER_SHARP: u32 = 1;
 /// Four lookups (`ShadowFilter::Soft`).
 pub const PONKO_SHADOW_FILTER_SOFT: u32 = 2;
-/// Nine lookups a texel apart (`ShadowFilter::Softest`).
+/// Nine lookups a texel apart (`ShadowFilter::Softest`), the default.
 pub const PONKO_SHADOW_FILTER_SOFTEST: u32 = 3;
-/// Contact-hardening (`ShadowFilter::ContactHardening`), the default: sharp
+/// Contact-hardening (`ShadowFilter::ContactHardening`): sharp
 /// where a shadow meets its caster, softer further from it.
 pub const PONKO_SHADOW_FILTER_CONTACT_HARDENING: u32 = 4;
 /// A 5x5 tent in nine lookups (`ShadowFilter::Tent5`): an edge 2.8 texels
