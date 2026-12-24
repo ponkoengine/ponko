@@ -954,6 +954,8 @@ pub struct Ui {
     pub(super) key_repeat: super::navigation::KeyRepeat,
     /// The floating windows and their desks.
     pub(super) windows: super::window::Windows,
+    /// What it sounds like, and the sound to play now.
+    pub(super) sounds: super::sounds::SoundState,
     /// The screens made from files.
     pub(super) files: super::file_tree::UiFiles,
     /// The colour pickers and colour buttons, and the recent colours.
@@ -1072,6 +1074,7 @@ impl Default for Ui {
             pressed: None,
             drag: None,
             widgets: Default::default(),
+            sounds: Default::default(),
             motion: Default::default(),
             navigation: Default::default(),
             key_repeat: Default::default(),
@@ -2799,6 +2802,11 @@ impl Ui {
             self.consumed = false;
             self.files_frame();
         }
+        let before = self.before_sounds();
+        self.frame_pass(viewport, input, again);
+        self.after_sounds(before, input, if again { 0.0 } else { self.widgets.dt });
+    }
+    fn frame_pass(&mut self, viewport: Vec2, input: &UiInput, again: bool) {
         self.pointer = input.pointer;
         self.widgets.advance(if again { 0.0 } else { input.dt });
         self.advance_motion(self.widgets.dt);
@@ -3052,6 +3060,7 @@ impl Ui {
         if !self.interactive(id) {
             return;
         }
+        self.sound_used(id);
         match self.node(id).unwrap().widget {
             UiWidget::Button => {
                 self.events.push(UiEvent::Clicked(id));

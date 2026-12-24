@@ -5322,6 +5322,28 @@ enum class role : std::uint32_t {
 enum class access_action_kind : std::uint32_t { focus = 0, activate = 1, set_value = 2, increment = 3, decrement = 4, set_text = 5 };
 class access;
 
+/// The sounds of every menu, for tree::set_sounds (Rust `UiSounds`). One that is left out is silent.
+struct sounds {
+    /// The focus moved, or the mouse came over something that can be used.
+    std::optional<PonkoSound> focus{};
+    /// Something was pressed, chosen or dropped.
+    std::optional<PonkoSound> confirm{};
+    /// A slider moved, or a value changed with the arrows; without, `focus`.
+    std::optional<PonkoSound> change{};
+    /// A screen, a window or a pop-up was closed; without, `confirm`.
+    std::optional<PonkoSound> back{};
+    /// Something that is disabled was pressed.
+    std::optional<PonkoSound> refused{};
+    /// The bus they play on; the one of sound effects if none is said.
+    PonkoAudioBus bus{};
+    /// 1 is as recorded.
+    float volume = 1.0f;
+    /// How far each one's pitch is off, up or down.
+    float pitch = 0.04f;
+    /// The least seconds between two of them.
+    float gap = 0.06f;
+};
+
 /// One row of a list while tree::fill fills it: gives the row's file its values.
 class list_row {
 public:
@@ -5789,6 +5811,16 @@ public:
     void load_theme(const std::string& path) { detail::check(ponko_ctx_ui_load_theme(raw_, target_, path.c_str())); }
     /// Gives a node the look of a named style of the theme, or of `primary` or `title`; an empty name takes it back.
     void set_style(id node, const std::string& style) { detail::check(ponko_ctx_ui_set_style(raw_, target_, node, style.c_str())); }
+    /// Gives every widget its sounds: `tree.set_sounds({.focus = tick, .confirm = click});`. The engine plays them for what the player does, not for what code does.
+    void set_sounds(const ui::sounds& s) {
+        const auto one = [](const std::optional<PonkoSound>& s) { return s ? &*s : nullptr; };
+        const PonkoUiSounds c{one(s.focus), one(s.confirm), one(s.change), one(s.back), one(s.refused), s.bus, s.volume, s.pitch, s.gap};
+        detail::check(ponko_ctx_ui_set_sounds(raw_, target_, &c));
+    }
+    /// Gives a widget a sound of its own for when it is used; without one, that of all again.
+    void set_sound(id node, const std::optional<PonkoSound>& sound) { detail::check(ponko_ctx_ui_set_sound(raw_, target_, node, sound ? &*sound : nullptr)); }
+    /// Whether a widget, and what is in it, makes no sound.
+    void set_silent(id node, bool silent = true) { detail::check(ponko_ctx_ui_set_silent(raw_, target_, node, silent)); }
     /// Shows the tree under `root` as the top screen, in `mode` (`screen_mode::modal` blocks the pointer outside it too).
     void push_screen(id root, screen_mode mode = screen_mode::modeless) {
         detail::check(ponko_ctx_ui_push_screen_with_mode(raw_, target_, root, static_cast<std::uint32_t>(mode)));
