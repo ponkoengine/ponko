@@ -149,7 +149,15 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
     // Then files are selected, duplicated and deleted, not entities.
     let files = editor.panel_has_keys();
     let mut pressed: Vec<&Command> = Vec::new();
+    let asks = |event: &egui::Event| {
+        use egui::Event;
+        let key = matches!(event, Event::Key { pressed: true, .. });
+        key || matches!(event, Event::Copy | Event::Cut | Event::Paste(_))
+    };
     ctx.input_mut(|input| {
+        if !input.events.iter().any(asks) {
+            return;
+        }
         // While the right button flies the camera, W, E and the like steer.
         // And a tool in the middle of something has the keys for itself.
         let flying = input.pointer.secondary_down() || editor.tool_busy;

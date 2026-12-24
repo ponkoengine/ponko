@@ -737,6 +737,10 @@ fn outlines(view: &mut View, around: &[(Id, Color32)]) {
             // One by one: where a line turns back on itself, a joined one
             // would have a long thorn.
             let line = Stroke::new(1.5, color);
+            if !fine {
+                painter.add(egui::Shape::closed_line(points, line));
+                continue;
+            }
             for (i, &from) in points.iter().enumerate() {
                 painter.line_segment([from, points[(i + 1) % points.len()]], line);
             }

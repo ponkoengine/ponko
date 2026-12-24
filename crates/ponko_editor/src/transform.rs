@@ -132,40 +132,40 @@ const DEPTH: usize = 256;
 
 /// Where `id` is in the 2D world, if it is there.
 pub fn world_2d(doc: &Document, id: Id) -> Option<d2::Transform> {
-    fn at(doc: &Document, id: Id, depth: usize) -> Option<d2::Transform> {
+    fn at(doc: &Document, id: Id, own: Option<d2::Transform>, depth: usize) -> Option<d2::Transform> {
         let entity = doc.entity(id)?;
-        let own = whole(doc, id, "Transform2D").map(|own| read_2d(&own));
+        let own = own.or_else(|| Some(read_2d(&*whole(doc, id, "Transform2D")?)));
         let Some(link) = entity.get("Attached") else {
             return own;
         };
         let parent = link.get("to").and_then(Value::as_u64).filter(|_| depth < DEPTH);
-        let Some(parent) = parent.and_then(|parent| at(doc, parent, depth + 1)) else {
+        let Some(parent) = parent.and_then(|parent| at(doc, parent, None, depth + 1)) else {
             return own;
         };
         // One without a transform hands on where it would be.
         Some(hang_2d(&parent, link, &own.unwrap_or_default()))
     }
-    whole(doc, id, "Transform2D")?;
-    at(doc, id, 0)
+    let own = read_2d(&*whole(doc, id, "Transform2D")?);
+    at(doc, id, Some(own), 0)
 }
 
 /// Where `id` is in the 3D world, if it is there.
 pub fn world_3d(doc: &Document, id: Id) -> Option<d3::Transform> {
-    fn at(doc: &Document, id: Id, depth: usize) -> Option<d3::Transform> {
+    fn at(doc: &Document, id: Id, own: Option<d3::Transform>, depth: usize) -> Option<d3::Transform> {
         let entity = doc.entity(id)?;
-        let own = whole(doc, id, "Transform3D").map(|own| read_3d(&own));
+        let own = own.or_else(|| Some(read_3d(&*whole(doc, id, "Transform3D")?)));
         let Some(link) = entity.get("Attached3D") else {
             return own;
         };
         let parent = link.get("to").and_then(Value::as_u64).filter(|_| depth < DEPTH);
-        let Some(parent) = parent.and_then(|parent| at(doc, parent, depth + 1)) else {
+        let Some(parent) = parent.and_then(|parent| at(doc, parent, None, depth + 1)) else {
             return own;
         };
         // One without a transform hands on where it would be.
         Some(hang_3d(&parent, link))
     }
-    whole(doc, id, "Transform3D")?;
-    at(doc, id, 0)
+    let own = read_3d(&*whole(doc, id, "Transform3D")?);
+    at(doc, id, Some(own), 0)
 }
 
 /// A thousandth is finer than a hand on the mouse, and shorter to read.

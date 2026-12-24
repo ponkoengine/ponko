@@ -725,6 +725,7 @@ impl Ctx {
                 capture,
                 &self.gfx.lights2d,
                 &self.gfx.cameras2d,
+                (&self.gfx.post2d, self.time.elapsed() as f32),
             ),
             None => FrameStatus::Skipped,
         };
@@ -1611,6 +1612,12 @@ impl Ctx {
                 Asset::SpriteShader(id) => {
                     let applied =
                         assets::read_to_string(&file).and_then(|text| self.gfx.reload_sprite_shader(id, &name, &text));
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
+                Asset::Effect2D(id) => {
+                    let applied =
+                        assets::read_to_string(&file).and_then(|text| self.gfx.reload_effect2d(id, &name, &text));
                     self.assets.report_reload(name, applied);
                     continue;
                 }

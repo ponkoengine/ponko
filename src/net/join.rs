@@ -18,12 +18,12 @@
 //! | 1 | the players present at tick `C - 1` (bit per slot) |
 //! | 8 | `C` |
 //! | 8 | checksum of everything after it |
-//! | ... | the hash at `C` ([`WorldHashParts`], with the game's [`StateHash`](super::StateHash) sections first): total, part count, then name length, name, hash per part |
+//! | ... | the hash at `C` ([`HashParts`], with the game's [`StateHash`](super::StateHash) sections first): total, part count, then name length, name, hash per part |
 //! | 8 | the world's own hash at `C`, without the game's sections |
 //! | ... | the payload |
 //!
 //! The engine's world as payload: the length of the world save, the save
-//! in [`SaveFormat::Binary`](crate::reflect::SaveFormat::Binary), then the
+//! in `SaveFormat::Binary`, then the
 //! world's arrangement ([`World::save_arrangement`]) LZ4-compressed after
 //! its length. A game's [`JoinState`]: its bytes.
 
@@ -32,16 +32,16 @@ use std::time::Duration;
 use ponko_ecs::World;
 
 use crate::error::Error;
-use crate::jobs::Job;
 use crate::perf::Instant;
-use crate::reflect::{SaveFormat, WorldCapture, WorldHashParts};
+
+use super::engine::{Engine, HashParts, Pending};
 
 /// A simulation's state for players who join a running lockstep session,
 /// for a game whose simulation isn't (only) in the ECS world: give it with
 /// [`Lockstep::join_state`](super::Lockstep::join_state) on every peer.
 ///
 /// Without one, the engine sends its own: the world's reflected components
-/// and resources ([`WorldReflect::save`](crate::reflect::WorldReflect::save)) and its arrangement (the order
+/// and resources (`WorldReflect::save`) and its arrangement (the order
 /// queries visit entities in and the ids the next spawns get,
 /// [`World::save_arrangement`]).
 ///
@@ -139,8 +139,8 @@ pub(super) fn checksum(bytes: &[u8]) -> u64 {
 
 /// Where a capture's encoding runs.
 enum Encoding {
-    /// On a job: the game thread only copies.
-    Job(Job<Vec<u8>>),
+    /// Off the game thread, which only copies.
+    Elsewhere(Pending),
     /// Done on the game thread (scripted tests, whose steps must not
     /// depend on when a thread finishes).
     Done(Option<Vec<u8>>),
@@ -172,6 +172,7 @@ impl Capture {
         present: u8,
         game: Option<&mut dyn JoinState>,
         inline: bool,
+        engine: &dyn Engine,
         sections: Vec<(&'static str, u64)>,
         game_only: bool,
     ) -> Capture {
@@ -180,14 +181,14 @@ impl Capture {
             if inline {
                 Encoding::Done(Some(work()))
             } else {
-                Encoding::Job(Job::spawn(work))
+                Encoding::Elsewhere(engine.spawn(work))
             }
         };
         let job = match game {
             Some(game) => {
                 // The game writes its state straight after the blob's
                 // header: one copy of it, sealed on the job.
-                let world_parts = super::desync::world_parts(world, game_only);
+                let world_parts = super::desync::world_parts(engine, world, game_only);
                 let (ecs, hash) = super::desync::with_sections(world_parts, &sections);
                 let mut out = header(KIND_GAME, present, tick, (ecs, &hash));
                 game.capture(world, &mut out);
@@ -195,26 +196,22 @@ impl Capture {
             }
             None => {
                 // Only a copy here; the hash, the save and the arrangement
-                // are made from it on the job (`WorldCapture`).
-                let mut capture = WorldCapture::new();
-                capture.capture(world);
+                // are made from it on the job.
+                let copy = engine.copy(world);
                 spawn(Box::new(move || {
-                    let (ecs, hash) = super::desync::with_sections(capture.hash_parts(), &sections);
-                    let save = match capture.save() {
-                        Ok(save) => save,
+                    let copy = copy();
+                    let (ecs, hash) = super::desync::with_sections(copy.hash, &sections);
+                    let (save, arrangement) = match copy.state {
+                        Ok(state) => state,
                         // The joiner gets the reason instead of a world
                         // that lacks something.
                         Err(e) => {
                             eprintln!("ponko lockstep: a player can't join: {e}");
                             let mut out = header(KIND_REFUSED, present, tick, (ecs, &hash));
-                            out.extend_from_slice(e.to_string().as_bytes());
+                            out.extend_from_slice(e.as_bytes());
                             return seal(out);
                         }
                     };
-                    let mut arrangement = Vec::new();
-                    capture.save_arrangement(&mut arrangement);
-                    drop(capture);
-                    let save = SaveFormat::Binary.encode(&save);
                     let arrangement = lz4_flex::compress_prepend_size(&arrangement);
                     let mut out = header(KIND_WORLD, present, tick, (ecs, &hash));
                     out.reserve(8 + save.len() + arrangement.len());
@@ -238,7 +235,7 @@ impl Capture {
     pub(super) fn poll(&mut self) -> Option<(Vec<u8>, Duration)> {
         let encode = self.started.elapsed().saturating_sub(self.capture);
         match &mut self.job {
-            Encoding::Job(job) => job.is_done().then(|| job.take()).flatten().map(|b| (b, encode)),
+            Encoding::Elsewhere(done) => done().map(|b| (b, encode)),
             Encoding::Done(bytes) => bytes.take().map(|b| (b, encode)),
         }
     }
@@ -250,7 +247,7 @@ const BODY_AT: usize = SUM_AT + 8;
 
 /// A blob's header up to the payload, with room for the checksum
 /// ([`seal`] writes it once the payload follows).
-fn header(kind: u8, present: u8, tick: u64, (ecs, hash): (u64, &WorldHashParts)) -> Vec<u8> {
+fn header(kind: u8, present: u8, tick: u64, (ecs, hash): (u64, &HashParts)) -> Vec<u8> {
     let mut out = Vec::with_capacity(BODY_AT + 18 + hash.parts.len() * 24);
     out.extend_from_slice(MAGIC);
     out.extend([LAYOUT, kind, present]);
@@ -276,7 +273,7 @@ fn seal(mut out: Vec<u8>) -> Vec<u8> {
 }
 
 #[cfg(test)]
-fn blob(kind: u8, present: u8, tick: u64, hash: (u64, &WorldHashParts), payload: &[u8]) -> Vec<u8> {
+fn blob(kind: u8, present: u8, tick: u64, hash: (u64, &HashParts), payload: &[u8]) -> Vec<u8> {
     let mut out = header(kind, present, tick, hash);
     out.extend_from_slice(payload);
     seal(out)
@@ -288,7 +285,7 @@ pub(crate) struct Arrival {
     pub(crate) tick: u64,
     /// The players present in the tick before.
     pub(super) present: u8,
-    pub(super) hash: WorldHashParts,
+    pub(super) hash: HashParts,
     /// The world's own hash, without the game's sections.
     pub(super) world: u64,
     pub(crate) payload: Payload,
@@ -307,7 +304,7 @@ impl Arrival {
     /// game's own state stays in the blob's memory (no second copy).
     pub(super) fn open(mut blob: Vec<u8>, tick: u64) -> Result<Arrival, String> {
         let damaged = |what: &str| format!("the state from the host arrived damaged ({what}); join again");
-        let mut r = super::Reader(&blob);
+        let mut r = super::lockstep::Reader(&blob);
         if r.take(4) != Some(&MAGIC[..]) || r.u8() != Some(LAYOUT) {
             return Err(damaged("not a lockstep state of this version"));
         }
@@ -329,7 +326,7 @@ impl Arrival {
                 let name = String::from_utf8_lossy(r.take(usize::from(len))?).into_owned();
                 parts.push((name, r.u64()?));
             }
-            Some(WorldHashParts { total, parts })
+            Some(HashParts { total, parts })
         })()
         .ok_or_else(|| damaged("cut off"))?;
         let world = r.u64().ok_or_else(|| damaged("cut off"))?;
@@ -363,53 +360,6 @@ impl Arrival {
             world,
             payload,
         })
-    }
-}
-
-/// Loads `arrival` into the game: the engine's world as a scene load
-/// replaces it (its table in `Ctx::load_scene` says what is replaced and
-/// what is kept), then arranged as the host's; or the game's own state
-/// through its `JoinState`.
-pub(crate) fn load(
-    ctx: &mut crate::ctx::Ctx,
-    arrival: &Arrival,
-    game: Option<&mut dyn JoinState>,
-) -> Result<(), String> {
-    match (&arrival.payload, game) {
-        (Payload::Game(bytes), Some(game)) => Ok(game.restore(&mut ctx.world, bytes)?),
-        (Payload::Game(_), None) => Err("the host sent a game's own state (Lockstep::join_state), \
-                                         but this peer has no JoinState: give every peer the same one"
-            .into()),
-        (Payload::World { .. }, Some(_)) => Err("the host sent the engine's world, but this peer has a \
-                                                 JoinState (Lockstep::join_state): give every peer the same one"
-            .into()),
-        (Payload::World { save, arrangement }, None) => {
-            let save = SaveFormat::decode(save).map_err(|e| format!("the host's world save doesn't load: {e}"))?;
-            ctx.replace_world_now(&save).map_err(|e| e.to_string())?;
-            let arranged = ctx
-                .world
-                .restore_arrangement(arrangement)
-                .map_err(|e| format!("the loaded world can't take the host's arrangement: {e}"));
-            // Commands recorded before the arrangement can't spawn after it.
-            ctx.commands = ctx.world.commands();
-            arranged
-        }
-    }
-}
-
-/// [`load`] without a game around the world: for the conformance tests,
-/// whose peers are a bare `World` each.
-#[cfg(test)]
-pub(super) fn load_world(world: &mut World, arrival: &Arrival, game: Option<&mut dyn JoinState>) -> Result<(), String> {
-    match (&arrival.payload, game) {
-        (Payload::Game(bytes), Some(game)) => Ok(game.restore(world, bytes)?),
-        (Payload::World { save, arrangement }, None) => {
-            use crate::reflect::WorldReflect;
-            let save = SaveFormat::decode(save).map_err(|e| e.to_string())?;
-            world.load(&save).map_err(|e| e.to_string())?;
-            world.restore_arrangement(arrangement).map_err(|e| e.to_string())
-        }
-        _ => Err("another kind of state than this peer takes".into()),
     }
 }
 
@@ -487,7 +437,7 @@ impl Download {
 
 /// Chunks a transfer keeps track of at once: those in flight from the first
 /// unacknowledged one, so its bookkeeping stays this size for any state.
-const SPAN: usize = super::WINDOW;
+const SPAN: usize = super::lockstep::WINDOW;
 
 /// The host's side of a transfer to one joiner.
 pub(super) struct Transfer {
@@ -622,7 +572,7 @@ mod tests {
 
     #[test]
     fn a_blob_opens_to_what_was_captured_and_damage_is_found() {
-        let hash = WorldHashParts {
+        let hash = HashParts {
             total: 9,
             parts: vec![("Pos".into(), 4), ("resource:Score".into(), 5)],
         };

@@ -1684,6 +1684,7 @@ pub(crate) fn shader_status_json(gfx: &crate::gfx::Graphics) -> Value {
                 ShaderKind::Material => "material",
                 ShaderKind::Effect => "effect",
                 ShaderKind::Sprite => "sprite",
+                ShaderKind::Effect2D => "effect2d",
                 ShaderKind::Sky => "sky",
                 _ => "compute",
             };
