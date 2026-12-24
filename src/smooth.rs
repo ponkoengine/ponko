@@ -1,8 +1,9 @@
 //! Drawing what a game moves itself between two ticks: [`SmoothMotion`].
 //!
 //! **Maturity: experimental**, no guide chapter. Game: none. Tests: `tests/reflect.rs`, which saves
-//! and loads it. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of
-//! checks). Graphics: not covered by an image test. Missing: a test of the drawn motion.
+//! and loads it, and `tests/headless_frame_rate.rs`, which measures the drawn motion. Platforms:
+//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not
+//! covered by an image test.
 
 #![deny(missing_docs)]
 
@@ -149,6 +150,11 @@ pub(crate) fn draw(world: &mut World, alpha: f32) {
     if (0.0..1.0).contains(&alpha) {
         each_kind!(draw_between(world, alpha));
     }
+}
+
+/// Puts back what the last frame drew between two ticks.
+pub(crate) fn take_back(world: &mut World) {
+    each_kind!(undraw(world));
 }
 
 /// Moves the notes with the world, for [`origin::shift`](crate::origin::shift).

@@ -1369,7 +1369,8 @@ type Drawn2D = hierarchy::DrawnPoses<Transform2D>;
 /// ([`BodyKind::Kinematic`]). A rotation you set is drawn as you set it, and the body
 /// still moves smoothly. While [`pause`](Physics::pause) holds the
 /// step, bodies are drawn where the last step left them. Does nothing in
-/// headless runs, where frames and ticks line up.
+/// headless runs, where frames and ticks line up, but for those with a
+/// [`headless_frame_rate`](crate::game::Game::headless_frame_rate).
 ///
 /// To draw 2D bodies at their last step instead, take it out:
 ///
@@ -1381,7 +1382,7 @@ type Drawn2D = hierarchy::DrawnPoses<Transform2D>;
 /// # let _ = game;
 /// ```
 pub fn interpolate_physics(ctx: &mut Ctx) {
-    if ctx.headless {
+    if !ctx.draws_between_ticks() {
         return;
     }
     let world = &mut ctx.world;

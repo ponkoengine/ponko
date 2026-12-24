@@ -242,6 +242,9 @@ pub struct Ctx {
     pub(crate) system_index: usize,
     /// No window or GPU (`Game::run_headless`): textures are size-only handles.
     pub(crate) headless: bool,
+    /// A headless run whose frames come at a rate of their own
+    /// (`Game::headless_frame_rate`), not one per tick.
+    pub(crate) own_frame_rate: bool,
     /// Crash reports for this run, when they are on (`Game::crash_reports`).
     pub(crate) crash: Option<crate::crash::Running>,
     /// What level objects become, by class (`Game::level_class`).
@@ -646,6 +649,7 @@ impl Ctx {
             seed: crate::random::DEFAULT_SEED,
             system_index: 0,
             headless: false,
+            own_frame_rate: false,
             crash: None,
             level_classes: Default::default(),
             placed_maps: Default::default(),
@@ -1943,6 +1947,12 @@ impl Ctx {
         self.perf.headless = headless;
         self.gfx.headless = headless;
         self.audio.set_headless(headless);
+    }
+
+    /// Whether frames fall between ticks, so what ticks move is drawn on its
+    /// way: always in a window, headless only with a frame rate of its own.
+    pub(crate) fn draws_between_ticks(&self) -> bool {
+        !self.headless || self.own_frame_rate
     }
 
     /// Queues the HUD's drawing for this frame (the game loop calls it
