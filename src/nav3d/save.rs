@@ -41,7 +41,7 @@ const VERSION: u32 = 5;
 /// Counted into [`NavMesh3D::hash_inputs`]: raise it when a change to the baker
 /// changes what a bake of the same inputs makes, so files baked before it
 /// no longer match.
-const BAKE_REVISION: u32 = 3;
+const BAKE_REVISION: u32 = 4;
 /// Bytes of the checksum that ends a file.
 const CHECKSUM: usize = 32;
 /// Most polygons one tile of the layout may hold (the backend's 64-bit
@@ -187,6 +187,10 @@ impl NavMesh3D {
         h.word(u32::from(settings.carving));
         let mut triangles = 0u64;
         for source in sources {
+            // One closed shape is solid, two in one source aren't.
+            if !source.triangles.is_empty() {
+                h.word(source.triangles.len() as u32);
+            }
             for triangle in &source.triangles {
                 triangles += 1;
                 for p in triangle {
