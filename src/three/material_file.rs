@@ -20,9 +20,6 @@ use crate::material_file::{MaterialBlend, MaterialFile, ReadMaterial};
 use crate::material_load::{COLOR, Look, squares_of};
 use crate::texture::Texture;
 
-/// What a material without a colour is: visible in any light.
-const GREY: Color = Color::rgb(0.5, 0.5, 0.5);
-
 /// The materials that came from files.
 #[derive(Default)]
 pub(crate) struct MaterialFiles {
@@ -115,6 +112,10 @@ impl Graphics {
         Ok(self.make_file_material(path, read))
     }
 
+    pub(crate) fn has_file_material(&self, path: &str) -> bool {
+        self.assets3d.material_files.made.contains_key(path)
+    }
+
     /// The material a level or prefab names: a file that is missing or no
     /// material is told, and drawn as grey squares, so that the level loads
     /// and still names it when it is saved.
@@ -167,6 +168,8 @@ impl Graphics {
     }
 
     fn file_material_desc(&mut self, file: &MaterialFile, look: &mut Look) -> MaterialDesc {
+        // Every number is there, as it counts.
+        let file = &file.filled();
         let texture = self.material_image("base_color_texture", file.base_color_texture.as_deref(), COLOR, look);
         let emissive_map = self.material_image("emissive_texture", file.emissive_texture.as_deref(), COLOR, look);
         let normal_map = if file.normal_directx == Some(true) {
@@ -176,23 +179,18 @@ impl Graphics {
         };
         let orm_map = self.orm(file, look);
 
-        // An image says it all unless the number says otherwise.
-        let has = |own: &Option<String>| orm_map.is_some() && (own.is_some() || file.orm_texture.is_some());
-        let rough = if has(&file.roughness_texture) { 1.0 } else { 0.5 };
-        let metal = if has(&file.metallic_texture) { 1.0 } else { 0.0 };
-        let white = |image: Option<Texture>, without| if image.is_some() { Color::WHITE } else { without };
         let mut desc = MaterialDesc {
-            color: file.base_color.unwrap_or(white(texture, GREY)),
+            color: file.base_color.unwrap_or_default(),
             texture,
-            roughness: unit("roughness", file.roughness, rough, look),
-            metallic: unit("metallic", file.metallic, metal, look),
+            roughness: unit("roughness", file.roughness, look),
+            metallic: unit("metallic", file.metallic, look),
             emissive: brighter(
-                file.emissive.unwrap_or(white(emissive_map, Color::BLACK)),
-                file.emissive_strength.unwrap_or(1.0),
+                file.emissive.unwrap_or_default(),
+                file.emissive_strength.unwrap_or_default(),
             ),
             emissive_map,
             normal_map,
-            normal_strength: file.normal_strength.unwrap_or(1.0),
+            normal_strength: file.normal_strength.unwrap_or_default(),
             orm_map,
             blend: match file.blend.unwrap_or_default() {
                 MaterialBlend::Opaque => Blend::Opaque,
@@ -200,15 +198,15 @@ impl Graphics {
                 MaterialBlend::Cutout => Blend::Cutout,
                 MaterialBlend::Additive => Blend::Additive,
             },
-            alpha_cutoff: unit("alpha_cutoff", file.alpha_cutoff, 0.5, look),
-            double_sided: file.double_sided.unwrap_or(false),
-            unlit: file.unlit.unwrap_or(false),
-            weathering: unit("weathering", file.weathering, 0.0, look),
+            alpha_cutoff: unit("alpha_cutoff", file.alpha_cutoff, look),
+            double_sided: file.double_sided.unwrap_or_default(),
+            unlit: file.unlit.unwrap_or_default(),
+            weathering: unit("weathering", file.weathering, look),
             layers: layers(file, look),
             texture_transform: TextureTransform {
                 offset: file.offset.unwrap_or_default(),
-                rotation: file.rotation.unwrap_or(0.0),
-                scale: file.tiling.unwrap_or(glam::Vec2::ONE),
+                rotation: file.rotation.unwrap_or_default(),
+                scale: file.tiling.unwrap_or_default(),
             },
             ..MaterialDesc::default()
         };
@@ -388,12 +386,12 @@ fn texel(image: &Image, x: u32, y: u32, of: (u32, u32)) -> [u8; 4] {
 }
 
 /// A number from 0 to 1; one that isn't is told, and the nearest counts.
-fn unit(key: &str, value: Option<f32>, default: f32, look: &mut Look) -> f32 {
-    within(key, value, default, (0.0, 1.0), look)
+fn unit(key: &str, value: Option<f32>, look: &mut Look) -> f32 {
+    within(key, value, (0.0, 1.0), look)
 }
 
-fn within(key: &str, value: Option<f32>, default: f32, (from, to): (f32, f32), look: &mut Look) -> f32 {
-    let Some(value) = value else { return default };
+fn within(key: &str, value: Option<f32>, (from, to): (f32, f32), look: &mut Look) -> f32 {
+    let value = value.unwrap_or(from);
     if !(from..=to).contains(&value) {
         let what = format!("\"{key}\": it goes from {from} to {to}, not {value}");
         look.problems.push(what);
@@ -403,13 +401,13 @@ fn within(key: &str, value: Option<f32>, default: f32, (from, to): (f32, f32), l
 
 fn layers(file: &MaterialFile, look: &mut Look) -> MaterialLayers {
     let mut layers = MaterialLayers::NONE;
-    layers.clearcoat = unit("clearcoat", file.clearcoat, 0.0, look);
-    layers.clearcoat_roughness = unit("clearcoat_roughness", file.clearcoat_roughness, 0.1, look);
+    layers.clearcoat = unit("clearcoat", file.clearcoat, look);
+    layers.clearcoat_roughness = unit("clearcoat_roughness", file.clearcoat_roughness, look);
     if let Some(sheen) = file.sheen {
-        layers = layers.with_sheen(sheen, unit("sheen_roughness", file.sheen_roughness, 0.5, look));
+        layers = layers.with_sheen(sheen, unit("sheen_roughness", file.sheen_roughness, look));
     }
-    layers.transmission.factor = unit("transmission", file.transmission, 0.0, look);
-    layers.ior = within("ior", file.ior, layers.ior, (1.0, 3.0), look);
+    layers.transmission.factor = unit("transmission", file.transmission, look);
+    layers.ior = within("ior", file.ior, (1.0, 3.0), look);
     layers
 }
 
