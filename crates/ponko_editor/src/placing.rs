@@ -60,6 +60,8 @@ struct Painted {
     id: Id,
     part: Option<Value>,
     all: bool,
+    /// The rest of the selection, if it is one of that.
+    along: Vec<Id>,
 }
 
 /// A file as an entity.
@@ -192,7 +194,10 @@ impl Placer {
                             editor.drawer = false;
                             held.more = alt;
                             if !alt {
-                                view.selection.set([id]);
+                                // Several that were painted stay selected.
+                                if !view.selection.ids().contains(&id) {
+                                    view.selection.set([id]);
+                                }
                                 return;
                             }
                         }
@@ -438,7 +443,19 @@ fn paintable(view: &mut View, file: &str, pointer: Vec2) -> Result<(Painted, Str
         Some(part) => format!("Paint part {part} of {name} with {title}. Shift: all of it"),
         None => format!("Paint {name} with {title}"),
     };
-    Ok((Painted { id, part, all }, text))
+    let shows = if solid { "Model" } else { "Sprite" };
+    let along: Vec<Id> = match view.selection.ids() {
+        ids if part.is_none() && ids.contains(&id) => {
+            let others = ids.iter().copied().filter(|other| *other != id);
+            others.filter(|&other| value_of(view, other, shows).is_some()).collect()
+        }
+        _ => Vec::new(),
+    };
+    let text = match along.len() {
+        0 => text,
+        more => format!("Paint all {} that are selected with {title}", more + 1),
+    };
+    Ok((Painted { id, part, all, along }, text))
 }
 
 /// A component of an entity, or what its prefab gives it.
@@ -449,23 +466,29 @@ fn value_of(view: &View, id: Id, component: &str) -> Option<Value> {
 
 fn put_material(view: &mut View, file: &str, to: &Painted) {
     let id = to.id;
-    let label = format!("Paint {}", view.doc.label(id));
-    let parts = value_of(view, id, "ModelMaterials");
     let Some(part) = &to.part else {
         let component = if view.is_solid() {
             "ModelMaterial"
         } else {
             "SpriteMaterial"
         };
+        let ids: Vec<Id> = std::iter::once(id).chain(to.along.iter().copied()).collect();
+        let in_parts = |id: &Id| value_of(view, *id, "ModelMaterials").is_some();
+        let in_parts: Vec<bool> = ids.iter().map(in_parts).collect();
+        let label = format!("Paint {}", entities::describe(view.doc, &ids));
         view.doc.edit_merged(label, DRAG, |tx| {
-            tx.set(id, component, material(file));
-            // The materials of its parts would still be seen.
-            if to.all && parts.is_some() {
-                tx.remove(id, "ModelMaterials");
+            for (id, in_parts) in ids.into_iter().zip(in_parts) {
+                tx.set(id, component, material(file));
+                // The materials of its parts would still be seen.
+                if to.all && in_parts {
+                    tx.remove(id, "ModelMaterials");
+                }
             }
         });
         return;
     };
+    let label = format!("Paint {}", view.doc.label(id));
+    let parts = value_of(view, id, "ModelMaterials");
     let mut materials = parts.unwrap_or_else(|| json!({ "parts": [] }));
     if let Some(parts) = materials["parts"].as_array_mut() {
         let mut new = material(file);
@@ -512,6 +535,7 @@ impl Held {
                 id,
                 part: None,
                 all: false,
+                along: Vec::new(),
             });
         }
         let id = on?;
@@ -601,6 +625,8 @@ impl Held {
         if let Some(corners) = corners(view, id) {
             place.position += out_of(&corners, normal);
         }
+        // The corners come with the noise of floats: 0.50000006 m.
+        place.position = place.position.map(|v| round_to(v, 0.0001));
         let value = transform::write_3d(&place);
         view.doc
             .edit_merged(label, DRAG, |tx| transform::set(tx, id, "Transform3D", value));
@@ -747,10 +773,10 @@ fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> R
             let about: Value = serde_json::from_slice(&about).unwrap_or_default();
             let half = about["size"].as_f64().unwrap_or(0.0) as f32 / 2.0;
             middle = vec3(half, 0.0, half);
-            json!({ "TerrainFile": { "path": name } })
+            json!({ "TerrainFile": { "path": name }, "TerrainCollider": {} })
         }
         AssetKind::Terrain => return only_3d("A terrain"),
-        AssetKind::Prefab => {
+        AssetKind::Prefab | AssetKind::Effect => {
             let (own, other) = (Place::Solid(Vec3::ZERO), Place::Flat(Vec2::ZERO));
             let (own, other) = if solid { (own, other) } else { (other, own) };
             let entity = match stage.link_for(name, own) {

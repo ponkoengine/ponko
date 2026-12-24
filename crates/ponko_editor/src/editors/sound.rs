@@ -172,6 +172,7 @@ impl Sound {
         }
         // The mixer goes on with the engine's frames.
         let look = Look {
+            night: false,
             inset: None,
             background: Color::BLACK,
             options: Options::default(),

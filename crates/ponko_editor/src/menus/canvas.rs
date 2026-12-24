@@ -339,9 +339,12 @@ impl Canvas {
             ui.ctx().set_cursor_icon(icon);
         }
         if !self.is_busy() {
-            state(editor, name).over = hit
-                .clone()
-                .or_else(|| state(editor, name).over.take().filter(|_| over.is_none()));
+            let state = state(editor, name);
+            match &hit {
+                Some(path) => state.points_at(ui, path.clone()),
+                None if over.is_some() => state.over = None,
+                None => state.points_no_more(ui),
+            }
         }
         if response.double_clicked() {
             match (edge, &alone, hit) {
@@ -1341,11 +1344,13 @@ fn tag(painter: &Painter, t: &Theme, json: &Value, own: &Placed, rect: Rect, win
     let text = format!("{}  {}", kinds::icon(tree::kind(node)), tree::title(node));
     let galley = painter.layout_no_wrap(text, theme::medium(size::SMALL), t.on_accent);
     let high = galley.size().y + 4.0;
-    // Under its upper edge if there is no room above.
-    let top = if rect.top() - high < window.top().min(painter.clip_rect().top() + 4.0) {
+    // Under it if there is no room above, and in it if there is none there.
+    let top = if rect.top() - high >= window.top().min(painter.clip_rect().top() + 4.0) {
+        rect.top() - high - 1.0
+    } else if rect.bottom() + high + 1.0 <= painter.clip_rect().bottom() {
         rect.bottom() + 1.0
     } else {
-        rect.top() - high - 1.0
+        rect.top()
     };
     let place = Rect::from_min_size(pos2(rect.left() - 1.0, top), galley.size() + vec2(12.0, 4.0));
     painter.rect_filled(place, 3.0, t.accent);

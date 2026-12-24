@@ -364,6 +364,7 @@ impl Font {
         stage.write(words)?;
         let t = theme(ui);
         let look = Look {
+            night: false,
             inset: None,
             background: color(t.field),
             options: Options {

@@ -98,6 +98,16 @@ pub enum View {
     Controller,
 }
 
+impl View {
+    /// Whether the menu is used with fingers, and with a controller, when
+    /// `rule` is shown.
+    pub fn device(self, rule: Option<&Value>, screen: &Screen) -> (bool, bool) {
+        let said = |key: &str| rule.and_then(|rule| rule[key].as_bool());
+        let controller = said("controller").unwrap_or(self == Self::Controller && said("touch") != Some(true));
+        (said("touch").unwrap_or(screen.touch) && !controller, controller)
+    }
+}
+
 /// One picture of the menu.
 pub struct Frame {
     pub title: String,

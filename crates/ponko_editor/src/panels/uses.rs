@@ -79,7 +79,7 @@ impl Uses {
             let name = change.file.strip_prefix("assets/").unwrap_or(&change.file).to_string();
             let text = unsaved.get(&name).cloned();
             let text = text.or_else(|| std::fs::read_to_string(project.file(&name)).ok());
-            let holds_entities = matches!(change.kind, AssetKind::Level | AssetKind::Prefab);
+            let holds_entities = change.kind.has_entities();
             let json = text
                 .filter(|_| holds_entities)
                 .and_then(|t| serde_json::from_str::<Value>(&t).ok());

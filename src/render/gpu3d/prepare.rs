@@ -57,6 +57,7 @@ impl Renderer3D {
     /// `traffic::WriteBatch`), whose copies [`draw`](Self::draw) puts first.
     pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, input: &Prepare3D<'_>) {
         crate::profile_scope!("render/prepare");
+        let _frame = crate::render::shader_code::InFrame::enter();
         self.batch_writes(device, queue, |r| r.prepare_frame(device, queue, input));
     }
 
@@ -163,6 +164,9 @@ impl Renderer3D {
             crate::profile_scope!("render/prepare/lists");
             self.prepare_lists(device, queue, scene, &frame.skins, gi_frame)
         };
+        let mut needs = frame.needs;
+        needs.add(frame.view_model.as_ref().map(|held| held.needs).unwrap_or_default());
+        self.note_drawable(needs, frame.view_model.is_some());
         let uploaded = {
             crate::profile_scope!("render/prepare/instances");
             self.upload_instances(device, queue, frame, gi_frame, total)

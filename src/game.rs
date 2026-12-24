@@ -1129,18 +1129,11 @@ where
     })
 }
 
-/// With the `hotpatch` feature: connects to `dx serve --hotpatch` (when the
-/// game was started by it) so patches are applied as they arrive.
+/// With the `hotpatch` feature: takes patches from `ponko run --hot` or the
+/// editor, whichever started the game.
 fn connect_hotpatch() {
-    #[cfg(feature = "hotpatch")]
-    {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| {
-            // stdout: `dx` shows stderr lines as errors.
-            subsecond::register_handler(std::sync::Arc::new(|| println!("ponko: code patched")));
-            dioxus_devtools::connect_subsecond();
-        });
-    }
+    #[cfg(all(feature = "hotpatch", not(target_arch = "wasm32")))]
+    crate::hot::connect();
 }
 
 /// What a [`Game::setup`] closure may return: nothing, or a closure to run every frame.
