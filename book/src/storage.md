@@ -82,7 +82,8 @@ Errors are `ponko::prelude::Error`s with the file's name as their path. A
 missing file is a first run, not a failure: start from the defaults. A file
 that doesn't parse, or holds values your game can't have produced, may be
 damaged: start from the defaults, tell the player, and keep the bytes (the
-reference game copies them to `<name>.bad`). A write that fails (a read-only
+reference game copies them to `<name>.bad`; in C++ `ctx.storage_load<T>` does
+all of that). A write that fails (a read-only
 or full disk) shouldn't stop the game either; say that it couldn't save.
 Some writes fail only [after their call returned](#when-a-save-fails-later).
 
@@ -643,18 +644,20 @@ that the settings come back from the browser's storage.
 | `ponko_ctx_storage_world_slots` (slots, one per line), `ponko_ctx_delete_world` | `storage_world_slots()`, `delete_world(slot)` |
 | `ponko_ctx_storage_is_persistent`, `ponko_ctx_storage_is_saving` | `storage_is_persistent()`, `storage_is_saving()` |
 | `ponko_ctx_storage_take_write_errors` (one `<file>: <reason>` per line) | `storage_take_write_errors()` |
-| `ponko_resource_json`, `ponko_resource_set_json` with `ponko_ctx_storage_write` and `_read` | `storage_write_json<T>(name)`, `storage_read_json<T>(name)`; `world_view::resource_json<T>()`, `set_resource_json<T>(text)` |
+| `ponko_resource_json`, `ponko_resource_set_json` with `ponko_ctx_storage_write` and `_read` | `storage_write_json<T>(name)`, `storage_load<T>(name)`, `storage_read_json<T>(name)`; `world_view::resource_json<T>()`, `set_resource_json<T>(text)` |
 
 `Storage::write_json` and `read_json` are generic over serde types, so they
 are Rust's (see [Still Rust-only](c-cpp.md#still-rust-only)). C and C++ save a
 **resource** as JSON instead: describe its fields once with
 `reflect_resource` (C `ponko_resource_reflect`), then
 `storage_write_json<T>(name)` writes the world's `T` and
-`storage_read_json<T>(name)` reads the file back into it. A missing file
-returns `false` (a first run); a damaged one throws a `ponko::error` of kind
-`PONKO_ERROR_JSON` and leaves the resource as it was; the file's fields merge
-into the resource, so a file saved before a field existed loads with that
-field's current value. C composes the same from `ponko_resource_json` (the
+`storage_load<T>(name)` reads the file back into it at the start of the game. It
+says whether the file was `missing` (a first run), `loaded`, or damaged and
+`recovered` from: then the resource stays as it was and the file is kept as
+`<name>.bad`. The file's fields merge into the resource, so a file saved before
+a field existed loads with that field's current value. A second argument can
+refuse values the game can't have written. (`storage_read_json<T>` throws for a
+damaged file instead.) C composes the same from `ponko_resource_json` (the
 resource as JSON text) and `ponko_resource_set_json` with the byte calls.
 
 ```cpp

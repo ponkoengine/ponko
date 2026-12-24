@@ -8,28 +8,23 @@
 //! top-down v.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use glam::{Mat4, Quat, Vec3};
 use serde_json::{Value as Json, json};
 
 use crate::fbx::{ModelFile, ModelMaterial};
 use crate::glb::{self, Primitive, Vertices};
-use crate::hierarchy::GameObject;
+use crate::hierarchy::{
+    ANIMATOR, GameObject, MESH_COLLIDER, MESH_FILTER, MESH_RENDERER, MODEL_FILES, SKINNED_MESH_RENDERER,
+};
 use crate::material::{Surface, UnityMaterial};
 use crate::{Error, ErrorKind, Hierarchy, ObjRef, Project, UnityFile, UnityMesh, UnityTexture, Value};
 
-const MESH_FILTER: i32 = 33;
-const MESH_RENDERER: i32 = 23;
-const SKINNED_MESH_RENDERER: i32 = 137;
 const LOD_GROUP: i32 = 205;
 const BOX_COLLIDER: i32 = 65;
 const SPHERE_COLLIDER: i32 = 135;
 const CAPSULE_COLLIDER: i32 = 136;
-const MESH_COLLIDER: i32 = 64;
-/// Model files read with ufbx, by lowercase extension.
-const MODEL_FILES: [&str; 2] = ["fbx", "obj"];
-const ANIMATOR: i32 = 95;
 const ANIMATION: i32 = 111;
 /// The GUID Unity's built-in resources (Cube, Sphere, Default-Material) share.
 const BUILTIN: &str = "0000000000000000e000000000000000";
@@ -73,8 +68,9 @@ enum Source {
 /// An image to write once the scenes are read, from source images.
 #[derive(Debug, Clone, PartialEq)]
 enum Job {
-    /// A texture as it is (made at most `max` texels on a side).
-    Copy { from: Source, max: u32 },
+    /// A texture as it is (made at most `max` texels on a side); `normal`
+    /// says it's a normal map.
+    Copy { from: Source, max: u32, normal: bool },
     /// glTF's occlusion (red), roughness (green) and metalness (blue) from
     /// Unity's maps: metalness in red and smoothness in alpha of `metal`,
     /// or smoothness in `gloss`'s alpha; occlusion in `occlusion`'s green.
@@ -111,11 +107,16 @@ pub struct Importer<'p> {
     prefix: String,
     /// Mesh files written, by mesh and materials: their asset names.
     models: HashMap<(ObjRef, Vec<ObjRef>), Option<String>>,
+    /// Skinned ones, by mesh, materials and how their bones stand
+    /// (`pose_key`).
+    skins: HashMap<(ObjRef, Vec<ObjRef>, String), Option<String>>,
     materials: HashMap<ObjRef, Option<UnityMaterial>>,
     /// Model files (FBX, OBJ) read so far, by GUID.
     model_files: HashMap<String, Result<ModelFile, Error>>,
     /// Images to write, by file name under `meshes/textures/`.
     jobs: BTreeMap<String, Job>,
+    /// Texture files that can't be read, already in the report, by GUID.
+    unreadable: HashSet<String>,
     used_names: HashSet<String>,
     /// Shaders the game draws with its own (`custom_shader`), by asset path.
     custom_shaders: HashSet<String>,
@@ -194,9 +195,11 @@ impl<'p> Importer<'p> {
             out: out.into(),
             prefix,
             models: HashMap::new(),
+            skins: HashMap::new(),
             materials: HashMap::new(),
             model_files: HashMap::new(),
             jobs: BTreeMap::new(),
+            unreadable: HashSet::new(),
             used_names: HashSet::new(),
             custom_shaders: HashSet::new(),
             custom_materials: BTreeMap::new(),
@@ -365,8 +368,12 @@ impl<'p> Importer<'p> {
 
         let mut entities = Vec::new();
         for (i, o) in objects.iter().enumerate() {
-            if o.model.is_some() {
-                self.report.skip("an instance of a model file (FBX, OBJ, ...)");
+            for why in &o.left_out {
+                self.report.skip(why.as_str());
+            }
+            for (_, path, _) in &o.model_overrides {
+                self.report
+                    .skip(format!("a change to something a model doesn't have: {path}"));
             }
             let (filter, renderer) = if let Some(renderer) = o.component(SKINNED_MESH_RENDERER) {
                 (renderer, renderer)
@@ -411,10 +418,10 @@ impl<'p> Importer<'p> {
             let Some(name) = (if bones.is_empty() {
                 self.model(&mesh, &materials)?
             } else {
-                self.write_model(
+                self.skinned_model(
                     &mesh,
                     &materials,
-                    Some((scene, &world, i, bones, &renderer.body["m_RootBone"])),
+                    (scene, &world, i, bones, &renderer.body["m_RootBone"]),
                 )?
             }) else {
                 continue;
@@ -665,6 +672,23 @@ impl<'p> Importer<'p> {
         Ok(name)
     }
 
+    /// [`model`](Self::model) for a skinned mesh: characters whose bones
+    /// stand alike share a file.
+    fn skinned_model(
+        &mut self,
+        mesh: &ObjRef,
+        materials: &[ObjRef],
+        skeleton: SceneSkeleton<'_>,
+    ) -> Result<Option<String>, Error> {
+        let key = (mesh.clone(), materials.to_vec(), pose_key(skeleton));
+        if let Some(name) = self.skins.get(&key) {
+            return Ok(name.clone());
+        }
+        let name = self.write_model(mesh, materials, Some(skeleton))?;
+        self.skins.insert(key, name.clone());
+        Ok(name)
+    }
+
     fn write_model(
         &mut self,
         mesh: &ObjRef,
@@ -735,7 +759,7 @@ impl<'p> Importer<'p> {
             .unwrap_or("")
             .to_ascii_lowercase();
         let unity = if ext == "asset" {
-            let file = match UnityFile::read(self.project.root().join(path)) {
+            let file = match UnityFile::read(path) {
                 Ok(f) => f,
                 Err(e) => {
                     self.report.skip(format!("an unreadable mesh file: {e}"));
@@ -795,7 +819,7 @@ impl<'p> Importer<'p> {
             let path = project
                 .path_of(guid)
                 .ok_or_else(|| Error::invalid(format!("no asset has GUID {guid}")))?;
-            ModelFile::open(&project.root().join(path))
+            ModelFile::open(path)
         })
     }
 
@@ -851,7 +875,7 @@ impl<'p> Importer<'p> {
     fn describe(&mut self, m: &UnityMaterial) {
         let mut textures = serde_json::Map::new();
         for (prop, t) in &m.textures {
-            if let Some((name, job)) = self.copy_job(&t.texture) {
+            if let Some((name, job)) = self.copy_job(&t.texture, prop == "_BumpMap") {
                 self.jobs.entry(name.clone()).or_insert(job);
                 textures.insert(
                     prop.clone(),
@@ -878,6 +902,9 @@ impl<'p> Importer<'p> {
     }
 
     fn shader_name(&self, m: &UnityMaterial) -> String {
+        if let Some(name) = crate::material::builtin_shader(m.shader.as_deref(), m.shader_file_id) {
+            return name;
+        }
         match m.shader.as_deref() {
             Some(BUILTIN) | None => format!("built-in shader {}", m.shader_file_id),
             Some(g) => self.project.path_of(g).map_or_else(
@@ -1042,14 +1069,14 @@ impl<'p> Importer<'p> {
             return json!({ "name": "plain" });
         };
         let unlit = self.shader_name(m).ends_with("Unlit.shader");
-        let mut texture = |importer: &mut Self, r: &Option<ObjRef>| -> Option<usize> {
-            let (name, job) = importer.copy_job(r.as_ref()?)?;
+        let mut texture = |importer: &mut Self, r: &Option<ObjRef>, normal: bool| -> Option<usize> {
+            let (name, job) = importer.copy_job(r.as_ref()?, normal)?;
             importer.jobs.entry(name.clone()).or_insert(job);
             Some(index_of(textures, format!("textures/{name}")))
         };
-        let base = texture(self, &m.base_map);
-        let normal = texture(self, &m.normal_map);
-        let emission = texture(self, &m.emission_map);
+        let base = texture(self, &m.base_map, false);
+        let normal = texture(self, &m.normal_map, true);
+        let emission = texture(self, &m.emission_map, false);
         let color = linear(m.color);
         let mut pbr = json!({
             "baseColorFactor": color,
@@ -1104,7 +1131,8 @@ impl<'p> Importer<'p> {
     }
 
     /// The source image of texture `r`, with the size limit its import
-    /// settings give; `None` when it isn't a file this can read.
+    /// settings give; `None` when it isn't a file this can read, which
+    /// leaves its material without the map.
     fn source(&mut self, r: &ObjRef) -> Option<(Source, u32)> {
         let guid = r.guid.as_deref()?;
         let Some(path) = self.project.path_of(guid) else {
@@ -1118,13 +1146,21 @@ impl<'p> Importer<'p> {
             .to_ascii_lowercase();
         if ext == "asset" {
             // Generated textures are as big as they were made.
-            return Some((Source::Asset(self.project.root().join(path), r.file_id), u32::MAX));
+            return Some((Source::Asset(path.to_path_buf(), r.file_id), u32::MAX));
         }
         if !["png", "jpg", "jpeg", "tga", "tif", "tiff", "bmp"].contains(&ext.as_str()) {
             self.report.skip(format!("a .{ext} texture"));
             return None;
         }
-        let file = self.project.root().join(path);
+        let file = path.to_path_buf();
+        if self.unreadable.contains(guid) {
+            return None;
+        }
+        if let Err(why) = image_header(&file) {
+            self.unreadable.insert(guid.to_owned());
+            self.report.skip(unreadable(self.project, &file, &why));
+            return None;
+        }
         let mut meta = file.clone().into_os_string();
         meta.push(".meta");
         let max = std::fs::read_to_string(meta)
@@ -1138,13 +1174,13 @@ impl<'p> Importer<'p> {
         Some((Source::File(file), max))
     }
 
-    fn copy_job(&mut self, r: &ObjRef) -> Option<(String, Job)> {
+    fn copy_job(&mut self, r: &ObjRef, normal: bool) -> Option<(String, Job)> {
         let (from, max) = self.source(r)?;
         let name = match &from {
             Source::Asset(_, id) if *id != 2_800_000 => format!("{}_{id}.png", r.guid.as_deref()?),
             _ => format!("{}.png", r.guid.as_deref()?),
         };
-        Some((name, Job::Copy { from, max }))
+        Some((name, Job::Copy { from, max, normal }))
     }
 
     /// The ORM image `m` needs, if any map feeds it.
@@ -1217,27 +1253,26 @@ impl<'p> Importer<'p> {
     ///
     /// # Errors
     ///
-    /// If an image can't be written. Images that can't be read are left
-    /// out (and counted in the report).
+    /// If an image can't be written. One that turns out not to be readable
+    /// is written plain (white, or flat for a normal map), so the scene
+    /// loads, and named in the report with the reason.
     pub fn finish(mut self) -> Result<Report, Error> {
         use rayon::prelude::*;
         let dir = self.out.join("meshes").join("textures");
         std::fs::create_dir_all(&dir).map_err(|e| Error::io(&dir, e))?;
         let jobs: Vec<(String, Job)> = std::mem::take(&mut self.jobs).into_iter().collect();
-        let results: Vec<Result<bool, Error>> = jobs
+        let results: Vec<Result<Vec<Unread>, Error>> = jobs
             .par_iter()
             .map(|(name, job)| {
                 let at = dir.join(name);
-                let Some(image) = run(job) else {
-                    return Ok(false);
-                };
+                let (image, unread) = run(job);
                 image
                     .save_with_format(&at, image::ImageFormat::Png)
                     .map_err(|e| match e {
                         image::ImageError::IoError(e) => Error::io(&at, e),
                         e => Error::new(ErrorKind::Other, e.to_string()).at_path(&at),
                     })?;
-                Ok(true)
+                Ok(unread)
             })
             .collect();
         if !self.custom_materials.is_empty() {
@@ -1246,10 +1281,9 @@ impl<'p> Importer<'p> {
             std::fs::write(&at, text).map_err(|e| Error::io(&at, e))?;
         }
         for r in results {
-            if r? {
-                self.report.textures += 1;
-            } else {
-                self.report.skip("a texture that can't be decoded");
+            self.report.textures += 1;
+            for (file, why) in r? {
+                self.report.skip(unreadable(self.project, &file, &why));
             }
         }
         Ok(self.report)
@@ -1271,24 +1305,76 @@ fn mirror(m: Mat4) -> Mat4 {
     s * m * s
 }
 
-/// Makes one image of `job`; `None` if a source can't be read.
-fn run(job: &Job) -> Option<image::RgbaImage> {
-    let open = |source: &Source, max: u32| -> Option<image::RgbaImage> {
-        let image = match source {
-            Source::File(p) => image::open(p).ok()?,
-            Source::Asset(p, id) => {
-                let file = UnityFile::read(p).ok()?;
-                let t = UnityTexture::from_object(file.get(*id)?).ok()?;
-                // An array's first layer.
-                let one = t.width as usize * t.height as usize * 4;
-                let rgba = image::RgbaImage::from_raw(t.width, t.height, t.rgba[..one].to_vec())?;
-                image::DynamicImage::ImageRgba8(rgba)
-            }
-        };
-        Some(fit(image, max).to_rgba8())
+/// An image file's reader, by what the file holds rather than its name.
+fn image_reader(file: &Path) -> Result<image::ImageReader<std::io::BufReader<std::fs::File>>, String> {
+    if crate::project::is_lfs_pointer(file) {
+        return Err(crate::project::LFS_POINTER.to_owned());
+    }
+    image::ImageReader::open(file)
+        .and_then(image::ImageReader::with_guessed_format)
+        .map_err(|e| e.to_string())
+}
+
+/// Whether an image file looks readable: all but its pixels.
+fn image_header(file: &Path) -> Result<(), String> {
+    image_reader(file)?
+        .into_dimensions()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// The report's line for a texture `file` that can't be read.
+fn unreadable(project: &Project, file: &Path, why: &str) -> String {
+    let file = file.strip_prefix(project.root()).unwrap_or(file);
+    format!("a texture that can't be read: {}: {why}", file.display())
+}
+
+/// A source image that couldn't be read, and why.
+type Unread = (PathBuf, String);
+
+/// The image in `source`, made at most `max` texels on a side.
+fn read_image(source: &Source, max: u32) -> Result<image::RgbaImage, Unread> {
+    let (path, image) = match source {
+        Source::File(p) => (p, image_reader(p).and_then(|r| r.decode().map_err(|e| e.to_string()))),
+        Source::Asset(p, id) => (p, texture_asset(p, *id)),
     };
-    match job {
-        Job::Copy { from, max } => open(from, *max),
+    match image {
+        Ok(image) => Ok(fit(image, max).to_rgba8()),
+        Err(why) => Err((path.clone(), why)),
+    }
+}
+
+/// The texture asset with this id in the file at `path`.
+fn texture_asset(path: &Path, id: i64) -> Result<image::DynamicImage, String> {
+    let file = UnityFile::read(path).map_err(|e| e.message().to_owned())?;
+    let object = file.get(id).ok_or("no such texture in the file")?;
+    let t = UnityTexture::from_object(object).map_err(|e| e.message().to_owned())?;
+    // An array's first layer.
+    let one = t.width as usize * t.height as usize * 4;
+    t.rgba
+        .get(..one)
+        .and_then(|rgba| image::RgbaImage::from_raw(t.width, t.height, rgba.to_vec()))
+        .map(image::DynamicImage::ImageRgba8)
+        .ok_or_else(|| "less data than its size says".to_owned())
+}
+
+/// Makes one image of `job`, and says which sources couldn't be read: the
+/// image is made without them, plain when none is left.
+fn run(job: &Job) -> (image::RgbaImage, Vec<Unread>) {
+    let mut unread = Vec::new();
+    let mut open = |source: &Source, max: u32| match read_image(source, max) {
+        Ok(image) => Some(image),
+        Err(e) => {
+            unread.push(e);
+            None
+        }
+    };
+    let plain = |color: [u8; 4]| image::RgbaImage::from_pixel(1, 1, image::Rgba(color));
+    let image = match job {
+        Job::Copy { from, max, normal } => open(from, *max).unwrap_or_else(|| {
+            let color = if *normal { [128, 128, 255, 255] } else { [255; 4] };
+            plain(color)
+        }),
         Job::Orm {
             metal,
             gloss,
@@ -1297,18 +1383,18 @@ fn run(job: &Job) -> Option<image::RgbaImage> {
             occlusion_strength,
             max,
         } => {
-            let metal = metal.as_ref().map(|p| open(p, *max)).map(Option::unwrap_or_default);
-            let gloss = gloss.as_ref().map(|p| open(p, *max)).map(Option::unwrap_or_default);
-            let occlusion = occlusion.as_ref().map(|p| open(p, *max)).map(Option::unwrap_or_default);
-            let (w, h) = [&metal, &gloss, &occlusion]
+            let mut open = |source: &Option<Source>| source.as_ref().and_then(|s| open(s, *max));
+            let (metal, gloss, occlusion) = (open(metal), open(gloss), open(occlusion));
+            let Some((w, h)) = [&metal, &gloss, &occlusion]
                 .iter()
                 .filter_map(|i| i.as_ref().map(image::RgbaImage::dimensions))
-                .max()?;
-            if w == 0 || h == 0 {
-                return None;
-            }
+                .max()
+            else {
+                // Neither shaded, shiny nor metal.
+                return (plain([255, 255, 0, 255]), unread);
+            };
             let sized = |i: Option<image::RgbaImage>| {
-                i.filter(|i| i.width() > 0).map(|i| {
+                i.map(|i| {
                     if i.dimensions() == (w, h) {
                         i
                     } else {
@@ -1333,9 +1419,10 @@ fn run(job: &Job) -> Option<image::RgbaImage> {
                     255,
                 ]);
             }
-            Some(out)
+            out
         }
-    }
+    };
+    (image, unread)
 }
 
 /// `image` made at most `max` texels on its longer side.
@@ -1435,19 +1522,18 @@ fn animated_object(scene: &Hierarchy, renderer: usize) -> Option<usize> {
 /// standing upright: the animated one, or without an Animator the nearest
 /// above the renderer and all its bones that isn't tilted in its parent (an
 /// armature from Blender lies on its back).
-fn model_object(scene: &Hierarchy, world: &[Mat4], renderer: usize, bones: &[Value]) -> usize {
+fn model_object(scene: &Hierarchy, world: &[Mat4], renderer: usize, bones: &[Option<usize>]) -> usize {
     if let Some(animator) = animated_object(scene, renderer) {
         return animator;
     }
     let up = |from: usize| std::iter::successors(Some(from), |&i| scene.objects[i].parent);
-    let bones: Vec<usize> = bones.iter().filter_map(|b| resolve_bone(scene, b)).collect();
     let tilted = |i: usize| {
         let parent = scene.objects[i].parent.map_or(Mat4::IDENTITY, |p| world[p]);
         let (_, rotation, _) = (parent.inverse() * world[i]).to_scale_rotation_translation();
         (rotation * glam::Vec3::Y).y < 0.99
     };
     up(renderer)
-        .filter(|&i| bones.iter().all(|&b| up(b).any(|above| above == i)))
+        .filter(|&i| bones.iter().flatten().all(|&b| up(b).any(|above| above == i)))
         .find(|&i| !tilted(i))
         .or_else(|| up(renderer).last())
         .unwrap_or(renderer)
@@ -1471,6 +1557,51 @@ fn animator_avatar(scene: &Hierarchy, renderer: usize) -> Option<String> {
 // taking the rest pose and names from the flattened, overridden scene.
 type SceneSkeleton<'a> = (&'a Hierarchy, &'a [Mat4], usize, &'a [Value], &'a Value);
 
+/// What a skinned renderer's file depends on in the scene, wherever the
+/// character stands: its bones' names, tree and places relative to each
+/// other, and the object that animates it.
+fn pose_key((scene, world, renderer, bones, root): SceneSkeleton<'_>) -> String {
+    use std::fmt::Write;
+    let objects = &scene.objects;
+    let up = |from: usize| std::iter::successors(Some(from), |&i| objects[i].parent);
+    let bones: Vec<Option<usize>> = bones.iter().map(|b| resolve_bone(scene, b)).collect();
+    let root = resolve_bone(scene, root);
+    let model = model_object(scene, world, renderer, &bones);
+    // The nearest object above all of them: it and what is above it only
+    // say where the character stands.
+    let ends: Vec<usize> = bones
+        .iter()
+        .copied()
+        .flatten()
+        .chain(root)
+        .chain([renderer, model])
+        .collect();
+    let mut above: HashMap<usize, usize> = HashMap::new();
+    for i in ends.iter().flat_map(|&end| up(end)) {
+        *above.entry(i).or_default() += 1;
+    }
+    // Parents come first, so the last object above all is the nearest.
+    let top = above.iter().filter(|(_, n)| **n == ends.len()).map(|(&i, _)| i).max();
+    let below: std::collections::BTreeSet<usize> = ends
+        .iter()
+        .flat_map(|&end| up(end).take_while(|&i| Some(i) != top))
+        .collect();
+    let place = |i: Option<usize>| i.map(|i| below.range(..i).count() + usize::from(Some(i) != top));
+    let mut key = String::new();
+    for &i in &below {
+        let o = &objects[i];
+        let (at, turn, scale) = (o.local_position(), o.local_rotation(), o.local_scale());
+        let _ = write!(key, "{:?} {:?} {at:?}{turn:?}{scale:?};", o.name, place(o.parent));
+    }
+    let ends: Vec<_> = bones
+        .iter()
+        .chain([&root, &Some(renderer), &Some(model)])
+        .map(|&i| place(i))
+        .collect();
+    let _ = write!(key, "{ends:?}{:?}", animator_avatar(scene, renderer));
+    key
+}
+
 fn apply_scene_bones(
     skin: &mut crate::mesh::MeshSkin,
     scene: &Hierarchy,
@@ -1484,7 +1615,7 @@ fn apply_scene_bones(
     let resolved: Vec<_> = bones.iter().map(resolve).collect();
     // Without any of its bones here, the skeleton stays the model file's.
     if resolved.iter().any(Option::is_some) {
-        let model = model_object(scene, world, renderer, bones);
+        let model = model_object(scene, world, renderer, &resolved);
         skin.to_model = Some((world[model].inverse() * world[renderer]).to_cols_array());
     }
     let joints: Option<Vec<_>> = resolved.iter().copied().collect();

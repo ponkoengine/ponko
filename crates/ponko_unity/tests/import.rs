@@ -572,6 +572,86 @@ fn meshes_are_mirrored_and_their_materials_converted() {
     assert_eq!(bark.width(), 4, "made as small as its settings say");
 }
 
+/// The built-in pipeline's Standard shader keeps its Rendering Mode in
+/// `_Mode`; one converted to URP keeps the old number beside URP's own.
+#[test]
+fn standard_materials_keep_their_rendering_mode() {
+    let standard = "{fileID: 46, guid: 0000000000000000f000000000000000, type: 0}";
+    let lit = "{fileID: 4800000, guid: lit00000, type: 3}";
+    let written = |name: &str, shader: &str, floats: &str, keywords: &str| {
+        let (fixture, _) = fixture(name);
+        let material = format!(
+            "%YAML 1.1\n--- !u!21 &2100000\nMaterial:\n  m_Name: Glass\n  m_Shader: {shader}\n  m_ShaderKeywords: {keywords}\n  m_SavedProperties:\n    m_Floats:\n{floats}    m_Colors:\n    - _Color: {{r: 1, g: 1, b: 1, a: 0.3}}\n"
+        );
+        std::fs::write(fixture.dir.join("Assets/Bark.mat"), material).unwrap();
+        let project = Project::open(&fixture.dir).unwrap();
+        let out = fixture.dir.join("out");
+        let hierarchy = Hierarchy::load(&project, "tree0000").unwrap();
+        let mut importer = Importer::new(&project, &out, "trees");
+        importer.lod_groups(false);
+        let scene = importer.scene(&hierarchy).unwrap();
+        let report = importer.finish().unwrap();
+        let mesh = scene["entities"][0]["components"]["Model"]["mesh"].as_str().unwrap();
+        let glb = std::fs::read(out.join(mesh.strip_prefix("trees/").unwrap())).unwrap();
+        (glb_json(&glb)["materials"][0].clone(), report)
+    };
+    for (mode, alpha) in [(0, None), (1, Some("MASK")), (2, Some("BLEND")), (3, Some("BLEND"))] {
+        let floats = format!("    - _Mode: {mode}\n    - _Cutoff: 0.25\n    - _Glossiness: 0.9\n");
+        let (m, report) = written(&format!("standard{mode}"), standard, &floats, "");
+        assert_eq!(m["alphaMode"].as_str(), alpha, "_Mode {mode}");
+        assert_eq!(m["alphaCutoff"].as_f64(), (mode == 1).then_some(0.25));
+        assert!(report.shaders.contains_key("Standard"), "{:?}", report.shaders);
+    }
+    let (m, _) = written(
+        "standard_words",
+        standard,
+        "    - _Glossiness: 0.9\n",
+        "_ALPHAPREMULTIPLY_ON",
+    );
+    assert_eq!(m["alphaMode"], "BLEND", "older files say it in a keyword");
+    let (m, _) = written("standard_urp", lit, "    - _Mode: 3\n    - _Surface: 0\n", "");
+    assert_eq!(m["alphaMode"], Json::Null, "URP's own setting counts");
+}
+
+/// A clone without `git lfs pull` holds small text files in place of the
+/// textures: the material comes over without them.
+#[test]
+fn a_texture_that_cannot_be_read_leaves_its_material_without_it() {
+    let (fixture, _) = fixture("lfs");
+    let assets = fixture.dir.join("Assets");
+    std::fs::write(
+        assets.join("Bark.png"),
+        "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 9\n",
+    )
+    .unwrap();
+    std::fs::write(assets.join("Gloss.png"), "not a picture").unwrap();
+    let project = Project::open(&fixture.dir).unwrap();
+    let out = fixture.dir.join("out");
+    let hierarchy = Hierarchy::load(&project, "tree0000").unwrap();
+    let mut importer = Importer::new(&project, &out, "trees");
+    let scene = importer.scene(&hierarchy).unwrap();
+    let report = importer.finish().unwrap();
+    let mesh = scene["entities"][1]["components"]["LodGroup"]["levels"][0]["renderers"][0]["mesh"]
+        .as_str()
+        .unwrap();
+    let glb = glb_json(&std::fs::read(out.join(mesh.strip_prefix("trees/").unwrap())).unwrap());
+    assert!(glb["images"].as_array().is_none_or(Vec::is_empty), "{}", glb["images"]);
+    let m = &glb["materials"][0];
+    assert_eq!(m["name"], "Bark");
+    assert!(m["pbrMetallicRoughness"]["baseColorTexture"].is_null());
+    assert_eq!(m["alphaMode"], "MASK", "the rest of the material is there");
+    let why: Vec<_> = report.skipped.keys().filter(|k| k.contains("texture")).collect();
+    assert_eq!(why.len(), 2, "each named once: {why:?}");
+    assert!(
+        why[0].starts_with("a texture that can't be read: Assets/Bark.png: ") && why[0].contains("git lfs pull"),
+        "{why:?}"
+    );
+    assert!(
+        why[1].starts_with("a texture that can't be read: Assets/Gloss.png: "),
+        "{why:?}"
+    );
+}
+
 #[test]
 fn shared_meshes_and_materials_are_written_once() {
     let (fixture, project) = fixture("shared");

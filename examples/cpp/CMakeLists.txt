@@ -6,24 +6,11 @@ set(CMAKE_C_EXTENSIONS OFF)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-set(PONKO_LIBRARY_DIR "${CMAKE_CURRENT_LIST_DIR}/../../target/release" CACHE PATH "Directory containing the Rust cdylib")
-set(PONKO_INCLUDE_DIR "${CMAKE_CURRENT_LIST_DIR}/../../include" CACHE PATH "Directory containing ponko.h and ponko.hpp")
-# Use only the shared library: linking Rust staticlibs requires platform-specific dependencies.
-if(WIN32)
-    find_library(PONKO_LIBRARY NAMES ponko_ffi.dll.lib ponko_ffi PATHS "${PONKO_LIBRARY_DIR}" NO_DEFAULT_PATH REQUIRED)
-elseif(APPLE)
-    find_file(PONKO_LIBRARY NAMES libponko_ffi.dylib PATHS "${PONKO_LIBRARY_DIR}" NO_DEFAULT_PATH REQUIRED)
-else()
-    find_file(PONKO_LIBRARY NAMES libponko_ffi.so PATHS "${PONKO_LIBRARY_DIR}" NO_DEFAULT_PATH REQUIRED)
-endif()
-add_library(ponko_ffi INTERFACE)
-target_include_directories(ponko_ffi INTERFACE "${PONKO_INCLUDE_DIR}")
-target_link_libraries(ponko_ffi INTERFACE "${PONKO_LIBRARY}")
-# glibc before 2.34 keeps pthread_create in libpthread: programs that start
-# threads (the guide's, the tests) must link it.
-find_package(Threads REQUIRED)
-target_link_libraries(ponko_ffi INTERFACE Threads::Threads)
-set(CMAKE_BUILD_RPATH "${PONKO_LIBRARY_DIR}")
+# The package a release archive holds in lib/cmake/ponko. From this source tree
+# it takes the library cargo built, from PONKO_LIBRARY_DIR.
+set(ponko_DIR "${CMAKE_CURRENT_LIST_DIR}/../../crates/ponko_ffi/cmake" CACHE PATH "Folder of ponko-config.cmake")
+set(PONKO_LIBRARY_DIR "" CACHE PATH "Folder of the ponko_ffi library, if not the archive's or target/release")
+find_package(ponko REQUIRED)
 # AddressSanitizer and UndefinedBehaviorSanitizer on the C and C++ programs
 # (Clang or GCC): -DPONKO_SANITIZE=ON. Every heap block the library hands out
 # comes from the C allocator, so ASan also checks the Rust side's frees and
@@ -36,18 +23,14 @@ if(PONKO_SANITIZE AND NOT MSVC)
 endif()
 function(ponko_native target source)
     add_executable(${target} ${source})
-    target_link_libraries(${target} PRIVATE ponko_ffi)
+    target_link_libraries(${target} PRIVATE ponko::ponko)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4)
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
     endif()
-    if(WIN32)
-        add_custom_command(TARGET ${target} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PONKO_LIBRARY_DIR}/ponko_ffi.dll" "$<TARGET_FILE_DIR:${target}>")
-    endif()
-    # Games find textures in an assets/ folder next to the executable. All targets share
-    # that folder, so the copy takes a lock (parallel builds raced on copy_directory).
-    add_custom_command(TARGET ${target} POST_BUILD COMMAND ${CMAKE_COMMAND} "-DSRC=${CMAKE_CURRENT_LIST_DIR}/../../assets" "-DDST=$<TARGET_FILE_DIR:${target}>/assets" -P "${CMAKE_CURRENT_LIST_DIR}/copy-assets.cmake")
+    # Games find textures in an assets/ folder next to the executable.
+    ponko_bundle(${target} ASSETS "${CMAKE_CURRENT_LIST_DIR}/../../assets")
 endfunction()
 ponko_native(ponko_c_example main.c)
 ponko_native(ponko_cpp_example main.cpp)
@@ -87,17 +70,12 @@ ponko_native(ponko_c_capability_schema capability_schema.c)
 ponko_native(ponko_cpp_capability_schema capability_schema.cpp)
 add_test(NAME c_capability_schema COMMAND ponko_c_capability_schema)
 add_test(NAME cpp_capability_schema COMMAND ponko_cpp_capability_schema)
-# A shipped game: a program with a relative rpath loads the library next to it,
-# not the one in the build folder it was linked against.
+# A shipped game: ponko_bundle gives it the library next to it, and it loads
+# that one, not the one in the build folder it was linked against.
 if(UNIX)
     ponko_native(ponko_c_shipped shipped.c)
     target_link_libraries(ponko_c_shipped PRIVATE ${CMAKE_DL_LIBS})
-    set(PONKO_SHIPPED_DIR "${CMAKE_CURRENT_BINARY_DIR}/shipped")
-    set_target_properties(ponko_c_shipped PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${PONKO_SHIPPED_DIR}"
-        BUILD_WITH_INSTALL_RPATH ON
-        INSTALL_RPATH "$<IF:$<PLATFORM_ID:Darwin>,@executable_path,$ORIGIN>")
-    add_custom_command(TARGET ponko_c_shipped POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PONKO_LIBRARY}" "${PONKO_SHIPPED_DIR}")
+    set_target_properties(ponko_c_shipped PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/shipped")
     add_test(NAME c_shipped COMMAND ponko_c_shipped)
 endif()
 ponko_native(ponko_c_dimensions dimensions.c)
