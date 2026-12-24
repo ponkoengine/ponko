@@ -337,6 +337,7 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
                     .unwrap_or_default();
                 LayerKind::Tiles(TileLayer {
                     size,
+                    origin: glam::IVec2::ZERO,
                     cell_size: Vec2::splat(grid),
                     tile_pivot: Vec2::new(factor("tilePivotX"), factor("tilePivotY")),
                     tiles,
@@ -368,6 +369,7 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
         name: placement.identifier.clone(),
         ldtk: Some(placement.clone()),
         size: (px / cell).ceil().as_uvec2(),
+        infinite: false,
         cell_size: Vec2::splat(cell),
         background: level
             .get("__bgColor")

@@ -180,6 +180,7 @@ pub(crate) fn draw_skeletons(ctx: &mut Ctx) {
 
 /// [`draw_skeletons`], spread as `spread` says.
 pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
+    use crate::sprite_mask::Masked;
     use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
     let style = |s: &Skeleton, b: Option<&BlendMode>, m: Option<&SpriteMaterial>| {
         let blend = b.copied().unwrap_or(if s.data().premultiplied {
@@ -225,7 +226,7 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
                 Option<&BlendMode>,
                 Option<&SpriteMaterial>,
             )>()
-            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
+            .filter::<(ponko_ecs::Without<crate::hierarchy::Hidden>, ponko_ecs::Without<Masked>)>()
             .for_each(|(e, t, s, b, m)| items.push((e, *t, style(s, b, m))));
         let used = n.div_ceil(per);
         if d.chunks.len() < used {
@@ -256,13 +257,38 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
                 });
             merge(list, &chunks[..used], starts);
         });
+        // The masked ones, few, one after the other.
+        let scratch = &mut d.serial.scratch;
+        ctx.world
+            .query::<(
+                &Transform2D,
+                &Skeleton,
+                Option<&BlendMode>,
+                Option<&SpriteMaterial>,
+                &Masked,
+            )>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
+            .for_each(|(t, s, b, m, masked)| {
+                list.set_mask(masked.chain);
+                draw(list, scratch, resized, t, s, style(s, b, m));
+            });
     } else {
         let scratch = &mut d.serial.scratch;
         ctx.world
-            .query::<(&Transform2D, &Skeleton, Option<&BlendMode>, Option<&SpriteMaterial>)>()
+            .query::<(
+                &Transform2D,
+                &Skeleton,
+                Option<&BlendMode>,
+                Option<&SpriteMaterial>,
+                Option<&Masked>,
+            )>()
             .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
-            .for_each(|(t, s, b, m)| draw(list, scratch, resized, t, s, style(s, b, m)));
+            .for_each(|(t, s, b, m, masked)| {
+                list.set_mask(masked.map_or(0, |masked| masked.chain));
+                draw(list, scratch, resized, t, s, style(s, b, m));
+            });
     }
+    list.set_mask(0);
     *ctx.world.resource_mut::<DrawChunks>() = d;
 }
 

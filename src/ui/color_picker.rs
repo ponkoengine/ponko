@@ -562,12 +562,12 @@ impl Ui {
             p.pressed = color;
             p.border_width = border;
         }
-        let mut hex = std::mem::take(&mut self.pickers.hex);
+        let mut hex = std::mem::take(&mut self.pickers.quiet().hex);
         write_hex(&mut hex, color, color.a < 1.0);
         if let Some(n) = self.node_mut(button) {
             n.access_description.clone_from(&hex);
         }
-        self.pickers.hex = hex;
+        self.pickers.quiet().hex = hex;
     }
 
     // ---- reading and changing ------------------------------------------------
@@ -931,7 +931,7 @@ impl Ui {
         if self.pickers.list.is_empty() && self.pickers.buttons.is_empty() {
             return;
         }
-        let mut sent = std::mem::take(&mut self.pickers.sent);
+        let mut sent = std::mem::take(&mut self.pickers.quiet().sent);
         sent.clear();
         let (pickers, nodes) = (&self.pickers, &self.nodes);
         self.events.rewrite(|e| match pickers.sent(nodes, &e) {
@@ -963,12 +963,12 @@ impl Ui {
                 Sent::Hex(hex) => self.read_hex(hex),
             }
         }
-        self.pickers.sent = sent;
+        self.pickers.quiet().sent = sent;
         // A hex field the focus left keeps what was typed.
         for i in 0..self.pickers.list.len() {
             let hex = self.pickers.list[i].parts.hex;
             let focused = self.focus == Some(hex);
-            if std::mem::replace(&mut self.pickers.list[i].hex_focused, focused) && !focused {
+            if std::mem::replace(&mut self.pickers.quiet().list[i].hex_focused, focused) && !focused {
                 self.read_hex(hex);
             }
         }
@@ -1118,7 +1118,7 @@ impl Ui {
             pt.background = color;
             pt.hover = color;
         }
-        let mut hex = std::mem::take(&mut self.pickers.hex);
+        let mut hex = std::mem::take(&mut self.pickers.quiet().hex);
         write_hex(&mut hex, color, alpha);
         if let Some(n) = self.node_mut(parts.area) {
             n.access_description.clone_from(&hex);
@@ -1126,7 +1126,7 @@ impl Ui {
         if self.focus != Some(parts.hex) && self.text(parts.hex) != Some(hex.as_str()) {
             self.set_text(parts.hex, &hex);
         }
-        self.pickers.hex = hex;
+        self.pickers.quiet().hex = hex;
         let [r, g, b, _] = color.to_rgba8();
         let mut numbers = [None; 7];
         if let Some(rgb) = parts.rgb {

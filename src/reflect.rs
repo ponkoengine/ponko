@@ -53,7 +53,8 @@ pub(crate) use capture::scratch;
 #[doc(hidden)]
 pub use derived::__derive_reflect;
 pub(crate) use derived::{default_name, name_of, reflect_derived, report_clashes};
-use floats::{f32_json, f64_json, from_json, json_f32, json_f64, read_json};
+pub(crate) use floats::{f32_json, json_f32};
+use floats::{f64_json, from_json, json_f64, read_json};
 pub(crate) use floats::{to_json, with_short_floats};
 pub use hash::{WorldHashParts, world_hash};
 pub(crate) use migrate::{GAME_VERSION, game_version, migrate as migrate_save};

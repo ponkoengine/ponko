@@ -291,7 +291,9 @@ fn a_sound_starts_part_way_and_seeks_loaded_or_streamed() {
     for sound in loaded_and_streamed(&mut audio) {
         let voice = audio.play_ex(sound, LOOP.with_start(1.0));
         let late = run(&mut audio, &out, 0.1);
-        assert!(amplitude(&late, 400.0) < 0.01, "not from the beginning");
+        // A stream's decoder may come in during this part: a tone that
+        // begins in the middle has a little of every other one.
+        assert!(amplitude(&late, 400.0) < 0.05, "not from the beginning");
         assert!(heard(&mut audio, &out, 600.0), "from the second tone");
         audio.seek(voice, 0.1);
         run(&mut audio, &out, 0.05);
@@ -559,6 +561,58 @@ fn a_song_change_crossfades_on_the_bar_line() {
         "the game side agrees: {}",
         audio.music_beat()
     );
+}
+
+#[test]
+fn a_stop_or_a_new_song_now_ends_everything_while_another_song_waits() {
+    for boss_comes in [false, true] {
+        let (mut audio, out) = mixer();
+        let (calm, _) = song(&mut audio);
+        let battle = sine(&mut audio, 440.0, 0.3, 8.0);
+        let boss = sine(&mut audio, 1100.0, 0.3, 8.0);
+        audio.play_music(calm, 0.0, Quantize::Now);
+        run(&mut audio, &out, 0.5);
+        audio.play_music(Song::new(battle).tempo(60.0, 4), 0.0, Quantize::Bar);
+        run(&mut audio, &out, 0.2);
+        if boss_comes {
+            audio.play_music(Song::new(boss).tempo(180.0, 4), 0.0, Quantize::Now);
+        } else {
+            audio.stop_music(0.0, Quantize::Now);
+        }
+        run(&mut audio, &out, 0.05);
+        // Past the bar line at 2 s that the battle song waited for.
+        for _ in 0..2 {
+            let heard = run(&mut audio, &out, 0.9);
+            assert!(amplitude(&heard, 200.0) < 0.01, "the old song ended");
+            assert!(amplitude(&heard, 440.0) < 0.01, "the queued one never plays");
+            assert_eq!(amplitude(&heard, 1100.0) > 0.25, boss_comes);
+        }
+        assert_eq!(audio.music().map(Song::bpm), boss_comes.then_some(180.0));
+        if boss_comes {
+            let beat = audio.backend.music_clock_beat().unwrap();
+            assert!((beat - 1.85 * 3.0).abs() < 0.1, "{beat}");
+            assert!((audio.music_beat() - beat).abs() < 0.1, "{}", audio.music_beat());
+        }
+    }
+}
+
+#[test]
+fn after_the_music_stopped_a_song_or_stinger_starts_at_once() {
+    let (mut audio, out) = mixer();
+    let (calm, _) = song(&mut audio);
+    let next = sine(&mut audio, 440.0, 0.3, 8.0);
+    let fanfare = sine(&mut audio, 1100.0, 0.3, 0.3);
+    audio.play_music(calm, 0.0, Quantize::Now);
+    run(&mut audio, &out, 0.6);
+    audio.stop_music(0.0, Quantize::Now);
+    run(&mut audio, &out, 0.1);
+    audio.play_stinger(fanfare, Quantize::Beat);
+    assert!(amplitude(&run(&mut audio, &out, 0.2), 1100.0) > 0.25, "the stinger");
+    audio.play_music(Song::new(next).tempo(60.0, 4), 0.0, Quantize::Bar);
+    assert!(amplitude(&run(&mut audio, &out, 0.5), 440.0) > 0.25, "the song");
+    let beat = audio.backend.music_clock_beat().unwrap();
+    assert!((beat - 0.5).abs() < 0.05, "{beat}");
+    assert!((audio.music_beat() - beat).abs() < 0.05, "{}", audio.music_beat());
 }
 
 /// A bus whose effects change is built again.

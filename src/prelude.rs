@@ -62,7 +62,7 @@ pub use crate::input::{Gamepad, GamepadAxis, GamepadButton, GamepadStick, Gestur
 pub use crate::interact::{Usable, Used, Uses};
 pub use crate::look::{LevelLook, Look};
 pub use crate::math::Mat4;
-pub use crate::math::{Quat, UVec2, Vec2, Vec3, Vec4, uvec2, vec2, vec3, vec4};
+pub use crate::math::{IVec2, IVec3, Quat, UVec2, Vec2, Vec3, Vec4, ivec2, ivec3, uvec2, vec2, vec3, vec4};
 pub use crate::moving_platform::MovingPlatform;
 pub use crate::pointer::{Clickable, Draggable};
 pub use crate::profile_scope;
@@ -76,6 +76,7 @@ pub use crate::text::{Font, TextParams, TextShaping};
 pub use crate::texture::{DrawParams, Texture, TextureFilter};
 pub use crate::time::{RealTime, Time, Turns};
 pub use crate::timers::{Cooldown, Lifetime, Recent, Repeat};
+pub use crate::tween::{CommandsTweens, Ease, Tween, TweenDone, WorldTweens};
 pub use crate::{d2, systems};
 pub use ponko_ecs::{Added, Changed, Commands, Component, Entity, HookWorld, Or, Query, Tick, With, Without, World};
 pub use serde_json::json;

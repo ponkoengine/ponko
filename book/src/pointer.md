@@ -18,10 +18,10 @@ struct Tower;
 
 fn towers(ctx: &mut Ctx) {
     for tower in ctx.pointer.clicked::<Tower>() {
-        println!("upgrade {tower}");
+        println!("upgrade {tower:?}");
     }
     if let Some(thing) = ctx.pointer.hovered() {
-        println!("{thing} is under the mouse");
+        println!("{thing:?} is under the mouse");
     }
 }
 # fn setup(ctx: &mut Ctx, picture: Texture) {

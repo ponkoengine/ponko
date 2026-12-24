@@ -165,12 +165,17 @@ impl Ui {
         if let Some(id) = target
             && !self.ime.interrupted
         {
-            let n = self.node_mut(id).unwrap();
-            n.preedit.clone_from(&input.preedit);
-            n.preedit_cursor = input.preedit_cursor.filter(|&(a, b)| {
-                a <= b && b <= n.preedit.len() && n.preedit.is_char_boundary(a) && n.preedit.is_char_boundary(b)
-            });
-            if !n.preedit.is_empty() {
+            let shown = &input.preedit;
+            let cursor = input
+                .preedit_cursor
+                .filter(|&(a, b)| a <= b && b <= shown.len() && shown.is_char_boundary(a) && shown.is_char_boundary(b));
+            self.nodes.set(id, |n| &mut n.preedit_cursor, cursor);
+            if self.node(id).is_some_and(|n| n.preedit != *shown)
+                && let Some(n) = self.node_mut(id)
+            {
+                n.preedit.clone_from(shown);
+            }
+            if !shown.is_empty() {
                 self.ime.composing = Some(id);
             }
         }

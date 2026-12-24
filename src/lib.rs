@@ -357,6 +357,7 @@ pub mod server;
 pub mod sheet;
 pub mod skeleton2d;
 pub mod spatial;
+mod sprite_mask;
 mod sprite_material;
 mod sprite_slice;
 mod stand_in;
@@ -373,6 +374,7 @@ pub mod texture;
 pub mod tilemap;
 mod time;
 pub mod timers;
+pub mod tween;
 pub mod ui;
 #[cfg(feature = "video")]
 pub mod video;

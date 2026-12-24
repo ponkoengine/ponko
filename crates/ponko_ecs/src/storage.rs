@@ -882,22 +882,53 @@ impl Archetype {
         }
     }
 
-    /// Removes `row` by moving the last row into it, dropping the removed
-    /// values. Returns the entity that moved into `row`, if any. Moves no
+    /// Removes `row` by moving the last row into it. Returns the entity that moved into `row`, if any. Moves no
     /// change stamps: in a tracked archetype the caller has moved them
     /// first ([`despawn_stamps`](Self::despawn_stamps), through
     /// [`Changes::log_despawn`](crate::change::Changes::log_despawn)), so an
     /// untracked despawn runs no stamp code at all.
-    pub(crate) unsafe fn swap_remove_drop(&mut self, row: usize) -> Option<Entity> {
+    ///
+    /// Runs no destructor: the values that have one go to the first spare row
+    /// ([`len`](Self::len) now), and the caller drops them there with
+    /// [`drop_removed`](Self::drop_removed) once the world no longer knows
+    /// the row, so that a destructor that panics leaves nothing to drop
+    /// twice. `true` if there are any.
+    pub(crate) unsafe fn swap_remove_row(&mut self, row: usize) -> (Option<Entity>, bool) {
         let last = self.len() - 1;
+        let mut drops = false;
         for c in self.columns.iter_mut() {
-            if let Some(d) = c.drop {
-                unsafe { d(c.ptr(row)) }
+            if c.drop.is_some() {
+                drops = true;
+                // SAFETY: both rows are live, so the values are either the
+                // same one or apart.
+                unsafe {
+                    if row != last {
+                        std::ptr::swap_nonoverlapping(c.ptr(last), c.ptr(row), c.size);
+                    }
+                }
+            } else {
+                unsafe { c.swap_remove_forget(row, last) }
             }
-            unsafe { c.swap_remove_forget(row, last) }
         }
         self.entities.swap_remove(row);
-        (row != last).then(|| self.entities[row])
+        ((row != last).then(|| self.entities[row]), drops)
+    }
+
+    /// Drops the values [`swap_remove_row`](Self::swap_remove_row) left in
+    /// the first spare row. If a destructor panics, those after it leak.
+    ///
+    /// # Safety
+    /// `swap_remove_row` just returned `true`: nothing was pushed since.
+    #[inline(never)]
+    pub(crate) unsafe fn drop_removed(&mut self) {
+        let row = self.entities.len();
+        for c in self.columns.iter() {
+            if let Some(d) = c.drop {
+                // SAFETY: the caller's contract: an initialized value that no
+                // live row holds.
+                unsafe { d(c.ptr(row)) }
+            }
+        }
     }
 
     // ---- change stamps (tracked components only) ---------------------------
@@ -1013,7 +1044,7 @@ impl Archetype {
     }
 
     /// The stamp half of despawning `row`, before its values are
-    /// swap-removed ([`swap_remove_drop`](Self::swap_remove_drop)): calls
+    /// swap-removed ([`swap_remove_row`](Self::swap_remove_row)): calls
     /// `removed` with each tracked component, and moves the last row's
     /// stamps into `row` as [`swap_remove_stamps`](Self::swap_remove_stamps)
     /// does, in the same pass. `now` is the current tick's low 32 bits.

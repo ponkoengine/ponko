@@ -960,23 +960,25 @@ impl crate::ctx::Ctx {
     pub(crate) fn draw_particles2d(&mut self) {
         let mut emitters = self
             .world
-            .query::<(&ParticleEmitter2D, &Transform2D)>()
+            .query::<(&ParticleEmitter2D, &Transform2D, Option<&crate::sprite_mask::Masked>)>()
             .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>();
         if emitters.count() == 0 {
             return;
         }
         let white = self.gfx.white_texture();
         let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
-        emitters.for_each(|(emitter, transform)| {
+        emitters.for_each(|(emitter, transform, masked)| {
             if emitter.particles.is_empty() {
                 return;
             }
+            draw_list.set_mask(masked.map_or(0, |m| m.chain));
             let (texture, style) = emitter.look(white);
             let z = emitter.settings.z;
             emitter.for_each_sprite(resized, transform, |sprite| {
                 draw_list.push_styled(texture.id, style, z, sprite);
             });
         });
+        draw_list.set_mask(0);
     }
 
     /// One frame of 2D particles without a GPU, for `ponko_bench`: advances

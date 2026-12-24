@@ -341,7 +341,7 @@ until then `cramped` is true, for the animation:
 use ponko::d3::Character;
 
 fn crouch(ctx: &mut Ctx) {
-    let down = ctx.input.key_down(Key::KeyC);
+    let down = ctx.input.key_down(Key::C);
     ctx.world.query::<&mut Character>().for_each(|hero| {
         hero.height = if down { 1.0 } else { 1.8 };
         let crouches = down || hero.cramped;
