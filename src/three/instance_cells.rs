@@ -17,9 +17,10 @@
 use super::instances::{Batch, InstanceBatch};
 use crate::color::Color;
 use crate::gfx::Graphics;
-use crate::handle::{Handle, SlotIds};
+use crate::handle::Handle;
 use crate::streaming::{AssetState, Job, Step};
 use glam::{Mat4, Vec4};
+use ponko_base::slots::SlotIds;
 
 /// One cell of an [`InstanceBatch`]: instances an open world adds, replaces
 /// and removes on their own, without uploading the batch's other instances
@@ -460,7 +461,7 @@ impl Graphics {
         let cell = InstanceCell {
             id: cells.ids.make(cells.entries.len(), "instance cell"),
         };
-        let slot = (cell.id & crate::handle::INDEX_MASK) as usize;
+        let slot = (cell.id & ponko_base::slots::INDEX_MASK) as usize;
         if slot == cells.entries.len() {
             cells.entries.push(None);
         }

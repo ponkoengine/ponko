@@ -92,9 +92,14 @@ inventory::submit! {
     }
 }
 
-/// Whether `text` could be for people to read.
-fn has_words(text: &str) -> bool {
-    text.chars().any(char::is_alphabetic)
+/// Whether `text` could be for people to read: `{caught}/{all}` is what the
+/// game says while it runs.
+pub fn has_words(text: &str) -> bool {
+    let mut inside = false;
+    text.chars().any(|c| {
+        inside = (inside || c == '{') && c != '}';
+        !inside && c.is_alphabetic()
+    })
 }
 
 /// The globe at the end of a text: this can be said in other languages.

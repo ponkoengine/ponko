@@ -645,7 +645,7 @@ impl Frame3D {
         }
         self.decals.records.clear();
         self.decals.lists.clear();
-        self.decal_array = assets.decal_array.map(|a| a.id & crate::handle::INDEX_MASK);
+        self.decal_array = assets.decal_array.map(|a| a.id & ponko_base::slots::INDEX_MASK);
         if assets.decals_supported && !self.models_only {
             self.decals.collect(
                 world,
@@ -1971,7 +1971,7 @@ pub(crate) fn sphere_touches_box(center: Vec3, radius: f32, min: Vec3, max: Vec3
 /// all of `planes` at once (normals toward the inside, unit length): the
 /// segment is clipped plane by plane, each moved out by the radius. Tighter
 /// than [`capsule_visible`], which asks each plane alone.
-fn capsule_crosses<'a>(planes: impl IntoIterator<Item = &'a Vec4>, a: Vec3, b: Vec3, radius: f32) -> bool {
+pub(super) fn capsule_crosses<'a>(planes: impl IntoIterator<Item = &'a Vec4>, a: Vec3, b: Vec3, radius: f32) -> bool {
     let (mut from, mut to) = (0.0f32, 1.0f32);
     for p in planes {
         let at_a = p.truncate().dot(a) + p.w + radius;

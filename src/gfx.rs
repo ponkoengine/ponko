@@ -165,9 +165,9 @@ pub struct Graphics {
     /// The frame being built (for shader status reports).
     pub(crate) frame: u64,
     /// Texture ids handed out while headless (no GPU to allocate them).
-    pub(crate) headless_textures: crate::handle::SlotCounter,
+    pub(crate) headless_textures: ponko_base::slots::SlotCounter,
     /// The textures the game made and hasn't freed.
-    pub(crate) textures_live: crate::handle::SlotLiveSet,
+    pub(crate) textures_live: ponko_base::slots::SlotLiveSet,
     /// How the game's textures are sampled from when they are made.
     pub(crate) default_filter: TextureFilter,
     /// The textures sampled with [`TextureFilter::Nearest`].
@@ -1766,7 +1766,7 @@ impl Graphics {
             sim_tick: 0,
             headless: false,
             frame: 0,
-            headless_textures: crate::handle::SlotCounter::starting_at(1),
+            headless_textures: ponko_base::slots::SlotCounter::starting_at(1),
             textures_live: Default::default(),
             default_filter: TextureFilter::default(),
             nearest: Default::default(),

@@ -5,12 +5,18 @@
 // The derives of `ponko_macros` name this crate, here and in its examples.
 extern crate self as ponko_base;
 
+#[doc(hidden)]
+pub mod alloc_count;
 pub mod clock;
 pub mod color;
 pub mod ease;
 pub mod error;
 #[doc(hidden)]
 pub mod floats;
+#[doc(hidden)]
+pub mod frame_pool;
+#[doc(hidden)]
+pub mod log;
 pub mod math;
 mod noise;
 #[doc(hidden)]
@@ -19,6 +25,10 @@ pub mod notes;
 pub mod path;
 pub mod random;
 pub mod rect;
+#[doc(hidden)]
+pub mod scope;
+#[doc(hidden)]
+pub mod slots;
 #[doc(hidden)]
 pub mod suggest;
 pub mod texture;
@@ -32,10 +42,21 @@ pub mod prelude {
     pub use crate::ease::Ease;
     pub use crate::error::{Error, ErrorKind};
     pub use crate::math::*;
+    pub use crate::profile_scope;
     pub use crate::random::{Random, Rng};
     pub use crate::rect::Rect;
     pub use crate::texture::Texture;
-    pub use ponko_ecs::{Component, Entity};
+    pub use ponko_ecs::{Component, Entity, World};
+}
+
+/// As `ponko::perf`: for the examples, and what `profile_scope!` names.
+#[doc(hidden)]
+pub mod perf {
+    pub use crate::alloc_count::{
+        AllocCounts, CountingAllocator, alloc_counts, net_alloc_bytes, note_allocation, note_deallocation,
+        thread_alloc_counts, thread_net_alloc_bytes,
+    };
+    pub use crate::scope::{ProfileScope, ScopeGuard, ScopeTiming, scope_named};
 }
 
 /// As `ponko::d2`, for the examples.

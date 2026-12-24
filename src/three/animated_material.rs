@@ -170,10 +170,10 @@ impl Graphics {
         let factors_of = &assets.material_factors;
         let animated = &mut assets.animated_materials;
         world.query::<&Skeleton>().for_each(|skeleton| {
-            if !skeleton.morphs.keys_materials() {
+            if !skeleton.pose.morphs().keys_materials() {
                 return;
             }
-            for (target, sum, coverage) in skeleton.morphs.properties() {
+            for (target, sum, coverage) in skeleton.pose.morphs().properties() {
                 let AnimatedProperty::Material(material, property) = target else {
                     continue;
                 };

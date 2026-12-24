@@ -18,11 +18,11 @@
 # ---- The engine --------------------------------------------------------------
 
 # The allocator that counts allocations for profiling.
-src/alloc_count.rs | impl GlobalAlloc for CountingAllocator | src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
-src/alloc_count.rs | CountingAllocator::alloc | src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
-src/alloc_count.rs | CountingAllocator::alloc_zeroed | src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
-src/alloc_count.rs | CountingAllocator::dealloc | src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
-src/alloc_count.rs | CountingAllocator::realloc | src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
+crates/ponko_base/src/alloc_count.rs | impl GlobalAlloc for CountingAllocator | crates/ponko_base/src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
+crates/ponko_base/src/alloc_count.rs | CountingAllocator::alloc | crates/ponko_base/src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
+crates/ponko_base/src/alloc_count.rs | CountingAllocator::alloc_zeroed | crates/ponko_base/src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
+crates/ponko_base/src/alloc_count.rs | CountingAllocator::dealloc | crates/ponko_base/src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
+crates/ponko_base/src/alloc_count.rs | CountingAllocator::realloc | crates/ponko_base/src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
 
 # Sprites written into the draw list from many threads.
 src/ctx.rs | Ctx::draw_world_sprites | src/ctx.rs::many_sprites_are_queued_once_each_from_many_threads | miri
@@ -423,6 +423,7 @@ src/platform/ios.rs | set_pasteboard_text | scripts/ios-simulator.sh | ios
 src/platform/ios.rs | watch_keyboard | src/platform/ios.rs::the_keyboard_frame_follows_its_notifications_and_hiding_keeps_only_its_top | ios
 src/platform/ios.rs | keyboard_end_frame | src/platform/ios.rs::the_keyboard_frame_follows_its_notifications_and_hiding_keeps_only_its_top | ios
 src/platform/ios.rs | set_audio_category | src/platform/ios.rs::every_audio_session_category_is_accepted_by_the_system | ios
+src/platform/motion.rs | less_motion | src/platform/motion.rs::the_system_says_whether_it_reduces_motion | os
 src/platform/android.rs | run_main | scripts/android-emulator.sh | android
 src/platform/android.rs | with_activity_of | scripts/android-emulator.sh | android
 src/platform/android.rs | send_output_to_logcat | scripts/android-emulator.sh | android

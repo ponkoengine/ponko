@@ -1060,7 +1060,7 @@ impl Renderer3D {
     ) {
         list.clear();
         for (index, &(compute, target, material)) in wanted.iter().enumerate() {
-            let compute = compute & crate::handle::INDEX_MASK;
+            let compute = compute & ponko_base::slots::INDEX_MASK;
             let Some(material) = self.resources.material_slot(material) else {
                 continue;
             };
@@ -1157,7 +1157,7 @@ impl Renderer3D {
         target.clear = clear.map(crate::color::linear_wgpu);
         target.effects.clear();
         for &(effect, material) in effects {
-            let effect = effect & crate::handle::INDEX_MASK;
+            let effect = effect & ponko_base::slots::INDEX_MASK;
             // Only an effect whose screen pipeline stands (not one the GPU
             // turned down).
             let (Some(Some(_)), Some(Some(module))) = (
@@ -1269,7 +1269,7 @@ impl Renderer3D {
         self.effects
             .frame
             .extend(frame.effects.iter().filter_map(|&(effect, material)| {
-                let effect = effect & crate::handle::INDEX_MASK;
+                let effect = effect & ponko_base::slots::INDEX_MASK;
                 pipelines.get(effect as usize)?.as_ref()?;
                 Some((effect, self.resources.material_slot(material)?))
             }));

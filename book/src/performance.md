@@ -755,7 +755,9 @@ and what it was collected from. A frame then pays for what changed:
 
 `LodGroup` renderers, terrain tiles, skinned models and shadow-only casters
 are still worked out every frame (what they draw depends on the camera or
-a pose), but keep their places in the lists as well.
+a pose), but keep their places in the lists as well. A skinned model that
+nobody sees isn't posed ([what characters
+cost](3d.md#what-many-characters-cost)).
 
 While more than half the models change every frame, comparing them costs
 more than it saves. The frame then works every model out from its

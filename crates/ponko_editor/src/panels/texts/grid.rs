@@ -95,6 +95,16 @@ impl Grid {
         self.edit = Edit::of(book, key, 1, None);
     }
 
+    /// Leaves the columns of languages that aren't there: there may be only
+    /// one, or a file was deleted.
+    pub fn fit(&mut self, book: &Book) {
+        let last = book.tables.len();
+        for (_, column) in self.at.iter_mut().chain(&mut self.end) {
+            *column = (*column).min(last);
+        }
+        self.edit.take_if(|edit| edit.column > last);
+    }
+
     fn width(&self, code: &str, usual: f32) -> f32 {
         self.widths.get(code).copied().unwrap_or(usual)
     }
@@ -1020,4 +1030,19 @@ fn line_with(
         rect.left()
     };
     painter.galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, color);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_language_that_is_gone_is_left() {
+        let mut grid = Grid::default();
+        grid.go("title.play", 2);
+        grid.end = Some(("title.quit".into(), 2));
+        grid.fit(&Book::default());
+        assert_eq!(grid.place(), Some(("title.play", None)));
+        assert_eq!(grid.end, Some(("title.quit".into(), 0)));
+    }
 }

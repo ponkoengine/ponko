@@ -186,7 +186,7 @@ impl<'a> Rows<'a> {
             if !hint.is_empty() {
                 label.on_hover_text(hint);
             }
-            let room = ui.available_width() - 24.0;
+            let room = (ui.available_width() - 24.0).max(0.0);
             let done = ui
                 .allocate_ui_with_layout(
                     Vec2::new(room, space::ROW),

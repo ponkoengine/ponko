@@ -33,7 +33,7 @@ use crate::ctx::Ctx;
 use crate::d2::Transform as T2;
 #[cfg(feature = "3d")]
 use crate::d3::Transform as T3;
-use crate::error::{Error, ErrorKind};
+use crate::error::Error;
 use crate::hierarchy::DrawnPoses;
 use crate::reflect::{self, JsonMap, NotSaved, WorldReflect};
 use crate::scene::{Placement, PrefabParts, SceneRoot, changes, leave_out_placed, placed_by_parent};
@@ -465,9 +465,11 @@ impl Ctx {
                 Placement::D2(at) => at.position,
                 #[cfg(feature = "3d")]
                 _ => {
-                    return Err(
-                        Error::new(ErrorKind::Unsupported, "a map is a 2D level: place it with a Vec2").with_path(path),
-                    );
+                    return Err(Error::new(
+                        crate::error::ErrorKind::Unsupported,
+                        "a map is a 2D level: place it with a Vec2",
+                    )
+                    .with_path(path));
                 }
             };
             self.spawn_level_with(path, at, options.clone())?

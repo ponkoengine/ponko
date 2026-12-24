@@ -861,6 +861,7 @@ jobs:
         run: |
           cargo test -p ponko --no-fail-fast --features image-formats --test image_formats
           cargo test -p ponko --no-fail-fast --features image-formats --lib assets::
+          cargo test -p ponko --no-fail-fast --features 3d,image-exr --test reflection_probes
       # KTX2 and DDS textures: loading, streaming, arrays and hot reload,
       # and transcoding Basis Universal UASTC (without the feature, a KTX2
       # file's error names it: the no-default-features run above).

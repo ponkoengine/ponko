@@ -159,10 +159,10 @@ impl WorldCapture {
     #[cold]
     fn capture_whole(&mut self, world: &World, component: String) {
         if !WARNED.swap(true, Ordering::Relaxed) {
-            eprintln!(
+            ponko_base::log::error(&format!(
                 "ponko: component `{component}` isn't Clone, so world captures (background saves, lockstep \
                  joins) make the whole save on the game thread; derive Clone for it to keep the game running"
-            );
+            ));
         }
         let mut arrangement = Vec::new();
         world.save_arrangement(&mut arrangement);

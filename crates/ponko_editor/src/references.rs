@@ -143,7 +143,8 @@ impl Reader<'_> {
             let mut all = Vec::new();
             ways(text, self.layers, &mut |literal, way| all.push((literal, way)));
             let format = [Step::Key("format".into())];
-            let format = all.iter().find(|(_, way)| *way == format);
+            // The key itself is in the list too, before what it says.
+            let format = all.iter().rfind(|(_, way)| *way == format);
             let format = format.map(|(literal, _)| literal.text.clone()).unwrap_or_default();
             for (literal, way) in all {
                 look(literal, way, &format);
@@ -516,6 +517,20 @@ mod tests {
             .replace("prefabs/crab.json", "things/crab.json");
         assert_eq!(new, expected);
         assert_eq!(sure, [Sure::Maybe, Sure::Yes, Sure::Yes, Sure::Yes, Sure::Maybe]);
+    }
+
+    #[test]
+    fn a_menu_and_the_project_surely_name_files() {
+        let menu = r#"{ "format": "ponko-ui", "root": { "kind": "image", "texture": "crab.png" } }"#;
+        let project = r#"{ "format": "ponko-project", "version": 1, "icon": "crab.png" }"#;
+        for (file, text) in [("assets/ui/hud.json", menu), ("assets/project.json", project)] {
+            let (new, sure) = renamed(&[("crab.png", "a.png")], file, AssetKind::Text, text);
+            assert_eq!(
+                (new, sure),
+                (text.replace("crab.png", "a.png"), vec![Sure::Yes]),
+                "{file}"
+            );
+        }
     }
 
     #[test]

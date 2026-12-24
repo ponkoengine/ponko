@@ -140,6 +140,10 @@ mod sliced_mesh;
 mod streamed;
 pub(crate) use streamed::LoadedFile;
 pub use streamed::StreamedLod;
+mod pose;
+#[cfg(test)]
+mod pose_test;
+pub use pose::SkeletonPose;
 mod skin;
 pub(crate) mod strips;
 pub use strips::{Line3D, Trail3D};
@@ -298,7 +302,7 @@ impl Mesh {
     pub const NONE: Mesh = Mesh { id: u32::MAX };
 
     /// Its slot in the engine's mesh tables and the renderer: the id
-    /// without its generation (see [`SlotIds`](crate::handle::SlotIds)).
+    /// without its generation (see [`SlotIds`](ponko_base::slots::SlotIds)).
     #[inline]
     pub(crate) fn slot(self) -> u32 {
         self.id & SLOT_MASK
@@ -306,8 +310,8 @@ impl Mesh {
 }
 
 /// The slot bits of a [`Mesh`] or [`GpuBuffer`] id (see
-/// [`SlotIds`](crate::handle::SlotIds)).
-pub(crate) const SLOT_MASK: u32 = crate::handle::INDEX_MASK;
+/// [`SlotIds`](ponko_base::slots::SlotIds)).
+pub(crate) const SLOT_MASK: u32 = ponko_base::slots::INDEX_MASK;
 
 /// What one mesh cost to draw in the last frame, from
 /// [`Graphics::mesh_costs`](crate::gfx::Graphics::mesh_costs).
@@ -1951,7 +1955,7 @@ pub(crate) struct Assets3D {
     pub half_sizes: Vec<Vec3>,
     /// The id each mesh slot was last given out as, and the freed ones
     /// the next meshes take (under a new generation).
-    pub mesh_ids: crate::handle::SlotIds,
+    pub mesh_ids: ponko_base::slots::SlotIds,
     /// The id the next mesh made takes instead (a resident mesh reloaded
     /// after eviction; see `three::resident`).
     pub reuse_mesh_id: Option<u32>,
@@ -2009,7 +2013,7 @@ pub(crate) struct Assets3D {
     /// (`MaterialLayers`), once a material had layers.
     pub layered_shader: Option<u32>,
     pub multi_uv_shaders: [Option<u32>; 2],
-    pub material_ids: crate::handle::SlotCounter,
+    pub material_ids: ponko_base::slots::SlotCounter,
     /// What each material was last made or updated with: what clips that
     /// animate a material start from.
     pub material_descs: std::collections::HashMap<u32, MaterialDesc>,
@@ -2020,19 +2024,19 @@ pub(crate) struct Assets3D {
     pub material_factors: std::collections::HashMap<u32, animated_material::MaterialFactors>,
     /// The animated materials' new descriptions this frame (reused).
     pub animated_writes: Vec<(Material, MaterialDesc)>,
-    pub shader_ids: crate::handle::SlotCounter,
-    pub compute_ids: crate::handle::SlotCounter,
-    pub effect_ids: crate::handle::SlotCounter,
-    pub array_ids: crate::handle::SlotCounter,
+    pub shader_ids: ponko_base::slots::SlotCounter,
+    pub compute_ids: ponko_base::slots::SlotCounter,
+    pub effect_ids: ponko_base::slots::SlotCounter,
+    pub array_ids: ponko_base::slots::SlotCounter,
     /// Names whose status stays visible while a shader, effect or compute is live.
     pub shader_names: std::collections::HashMap<(ShaderKind, u32), String>,
     /// Which materials, shaders, compute passes, effects and texture
     /// arrays are live (made and not freed), by id.
-    pub materials_live: crate::handle::SlotLiveSet,
-    pub shaders_live: crate::handle::SlotLiveSet,
-    pub computes_live: crate::handle::SlotLiveSet,
-    pub effects_live: crate::handle::SlotLiveSet,
-    pub arrays_live: crate::handle::SlotLiveSet,
+    pub materials_live: ponko_base::slots::SlotLiveSet,
+    pub shaders_live: ponko_base::slots::SlotLiveSet,
+    pub computes_live: ponko_base::slots::SlotLiveSet,
+    pub effects_live: ponko_base::slots::SlotLiveSet,
+    pub arrays_live: ponko_base::slots::SlotLiveSet,
     /// Texture arrays made so far, by id.
     pub arrays: Vec<TextureArray>,
     /// Whether each was made as `TextureKind::Data`, by id.
@@ -2063,7 +2067,7 @@ pub(crate) struct Assets3D {
     pub gpu_buffers: Vec<u32>,
     /// The id each GPU buffer slot was last given out as, and the freed
     /// ones the next buffers take.
-    pub gpu_buffer_ids: crate::handle::SlotIds,
+    pub gpu_buffer_ids: ponko_base::slots::SlotIds,
     /// Reads of GPU buffers and render targets back to the CPU
     /// (`Graphics::read_gpu_buffer`).
     pub(crate) readbacks: readback::Readbacks,
@@ -2093,7 +2097,7 @@ pub(crate) struct Assets3D {
     /// Sky shaders made so far (ids are never reused).
     pub sky_shaders: u32,
     /// The sky shaders not freed.
-    pub sky_shaders_live: crate::handle::LiveSet,
+    pub sky_shaders_live: ponko_base::slots::LiveSet,
     /// Sky shaders loaded from files, by where they were found.
     pub loaded_sky_shaders: std::collections::HashMap<crate::assets::Origin, SkyShader>,
     /// Effects loaded from files, by where they were found (file or asset source).
@@ -2184,7 +2188,7 @@ impl Assets3D {
         self.arrays_live.was_made(array.id)
             && self
                 .arrays
-                .get((array.id & crate::handle::INDEX_MASK) as usize)
+                .get((array.id & ponko_base::slots::INDEX_MASK) as usize)
                 .is_some_and(|current| current.id != array.id || *current == array)
     }
 
@@ -2193,7 +2197,7 @@ impl Assets3D {
     pub(crate) fn records(
         &self,
         class: crate::inventory::AssetClass,
-        textures_live: &crate::handle::SlotLiveSet,
+        textures_live: &ponko_base::slots::SlotLiveSet,
         mut f: impl FnMut(u32, u64),
     ) {
         use crate::inventory::{AssetClass, mip_chain_bytes};
@@ -2232,7 +2236,10 @@ impl Assets3D {
     /// whether each handle is live (`Ctx::asset_inventory`).
     /// Freed ones aren't counted; `textures_live` says which render
     /// targets are.
-    pub(crate) fn inventory(&self, textures_live: &crate::handle::SlotLiveSet) -> [crate::inventory::AssetCount; 8] {
+    pub(crate) fn inventory(
+        &self,
+        textures_live: &ponko_base::slots::SlotLiveSet,
+    ) -> [crate::inventory::AssetCount; 8] {
         use crate::inventory::{AssetClass, mip_chain_bytes};
         let count = |class, live: usize, bytes: u64| crate::inventory::AssetCount { class, live, bytes };
         // Render targets are linear HDR: 8 bytes a pixel.
