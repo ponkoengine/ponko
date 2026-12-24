@@ -15,20 +15,20 @@ use serde_json::{Error, Map, Value};
 const KEY: &str = "$float";
 
 /// `value` as JSON, or why it can't be written.
-pub(crate) fn to_json<T: Serialize + ?Sized>(value: &T) -> Result<Value, String> {
+pub fn to_json<T: Serialize + ?Sized>(value: &T) -> Result<Value, String> {
     value
         .serialize(Floats(serde_json::value::Serializer))
         .map_err(|err| err.to_string())
 }
 
 /// The value `json` holds, from [`to_json`] or a file made by hand.
-pub(crate) fn from_json<T: DeserializeOwned>(json: Value) -> Result<T, String> {
+pub fn from_json<T: DeserializeOwned>(json: Value) -> Result<T, String> {
     read_json(&json)
 }
 
 /// [`from_json`] from a value to keep. The error starts with the field that
 /// doesn't fit, if one can be told.
-pub(crate) fn read_json<T: DeserializeOwned>(json: &Value) -> Result<T, String> {
+pub fn read_json<T: DeserializeOwned>(json: &Value) -> Result<T, String> {
     read(json).map_err(|why| match misfit::<T>(json, &why) {
         Some(field) => format!("`{field}`: {why}"),
         None => why,
@@ -80,7 +80,7 @@ fn misfit<T: DeserializeOwned>(json: &Value, why: &str) -> Option<String> {
     (!named && !names.is_empty()).then(|| names.join("."))
 }
 
-pub(crate) fn f32_json(v: f32) -> Value {
+pub fn f32_json(v: f32) -> Value {
     special_f32(v).map_or_else(|| short(v).map_or_else(|| v.into(), Value::from), marked)
 }
 
@@ -91,7 +91,7 @@ thread_local! {
 
 /// Runs `f` with 32-bit floats written with the digits they need: `0.1`, not
 /// `0.10000000149011612`. For files people read; both read back the same.
-pub(crate) fn with_short_floats<R>(f: impl FnOnce() -> R) -> R {
+pub fn with_short_floats<R>(f: impl FnOnce() -> R) -> R {
     /// Puts the old setting back, also when `f` panics.
     struct Back(bool);
     impl Drop for Back {
@@ -108,17 +108,17 @@ fn short(v: f32) -> Option<f64> {
     SHORT.get().then(|| v.to_string().parse().ok()).flatten()
 }
 
-pub(crate) fn f64_json(v: f64) -> Value {
+pub fn f64_json(v: f64) -> Value {
     special_f64(v).map_or_else(|| v.into(), marked)
 }
 
 /// The number `json` is, infinity and NaN included.
-pub(crate) fn json_f64(json: &Value) -> Option<f64> {
+pub fn json_f64(json: &Value) -> Option<f64> {
     json.as_f64().or_else(|| special(json).map(Special::wide))
 }
 
 /// [`json_f64`] for a 32-bit float, whose NaN bits are its own.
-pub(crate) fn json_f32(json: &Value) -> Option<f32> {
+pub fn json_f32(json: &Value) -> Option<f32> {
     json.as_f64()
         .map(|v| v as f32)
         .or_else(|| special(json).map(Special::narrow))

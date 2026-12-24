@@ -31,7 +31,6 @@ mod audio3d;
 mod capture;
 mod derived;
 mod file;
-pub(crate) mod floats;
 mod hash;
 mod migrate;
 mod notes;
@@ -53,15 +52,15 @@ pub(crate) use capture::scratch;
 #[doc(hidden)]
 pub use derived::__derive_reflect;
 pub(crate) use derived::{default_name, name_of, reflect_derived, report_clashes};
-pub(crate) use floats::{f32_json, from_json, json_f32};
-use floats::{f64_json, json_f64, read_json};
-pub(crate) use floats::{to_json, with_short_floats};
 pub use hash::{WorldHashParts, world_hash};
 pub(crate) use migrate::{GAME_VERSION, game_version, migrate as migrate_save};
 pub use migrate::{Migration, SaveMigrations};
 pub(crate) use particles::reflect_particle_emitter2d;
 #[cfg(feature = "3d")]
 pub(crate) use particles3d::reflect_particle_emitter3d;
+pub(crate) use ponko_base::floats::{f32_json, from_json, json_f32};
+use ponko_base::floats::{f64_json, json_f64, read_json};
+pub(crate) use ponko_base::floats::{to_json, with_short_floats};
 pub use save_format::SaveFormat;
 pub(crate) use skeleton2d::reflect_skeleton2d;
 #[cfg(feature = "3d")]
