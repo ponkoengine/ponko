@@ -39,6 +39,9 @@ Rust has the same merging forms for reflected types, with the name taken from
 the type: `ctx.assets.load_reflected_resource_json::<T>(&mut ctx.world, path)` and
 `ctx.assets.load_reflected_component_json::<T>(&mut ctx.world, path, entity)`.
 
+- A `Color` is written `"#ff8800"` (`"#ff880080"` half see-through), or as its
+  four parts, `{ "r": 1.0, "g": 0.53, "b": 0.0, "a": 1.0 }`: also in the
+  components of a scene. (A C++ `ponko::color` takes the four parts.)
 - Loading fails with a clear message: a missing file lists the folders
   searched, and bad JSON says the line and column.
 - A file that doesn't parse while the game runs (often one caught halfway
