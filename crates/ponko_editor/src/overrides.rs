@@ -285,6 +285,24 @@ impl<'e> Changes<'e> {
     }
 }
 
+/// Has field `field` of a part of instance `id` be `value`; what the prefab
+/// says with `None`.
+pub fn set_in_part(tx: &mut Tx, id: Id, part: &str, component: &str, field: &str, value: Option<Value>) {
+    tx.update(id, |entity| {
+        let mut own = Changes::of(entity, Some(part.to_string()));
+        own.change(|all| match value {
+            Some(value) => {
+                if !all[component].is_object() {
+                    all[component] = json!({});
+                }
+                all[component][field] = value;
+            }
+            None => many::take_out(all, &format!("{component}.{field}")),
+        });
+        own.tidy();
+    });
+}
+
 /// `3 changes`, `a change`.
 fn how_many(differences: &[Difference]) -> String {
     match differences.len() {

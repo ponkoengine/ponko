@@ -57,6 +57,7 @@ fn main() {
 | [`languages`](localization.md) | `"de"` reads `lang/de.json`; the first is the one the game starts in |
 | `sound` | A [mixer](audio.md) file |
 | `quality.desktop`, `.web`, `.phone` | The [picture quality](3d.md#graphics-quality) to start with: `"low"`, `"medium"`, `"high"` or `"ultra"` |
+| `z_layers` | Names for ranges of `z` in 2D: `{ "Background": -200, "Things": 0 }`. A sprite is in the layer whose number is nearest. The [editor](new-editor.md) lists what is in front of what under them; the game draws by `z` alone |
 | `package` | What [`ponko package`](packaging.md) puts in the download |
 
 The version of the game stays in `Cargo.toml`, and passwords and signing keys

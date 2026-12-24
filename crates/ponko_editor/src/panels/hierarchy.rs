@@ -20,7 +20,8 @@ use crate::folders::{self, FolderId, Item, Shelves};
 use crate::level::{Framing, Level};
 use crate::palette::Palette;
 use crate::theme::{self, Theme, size, space, theme};
-use crate::{commands, entities, icons, level_view, overrides, similar, stage, widgets};
+use crate::view::Kind;
+use crate::{commands, entities, icons, level_view, order, overrides, similar, stage, widgets};
 
 inventory::submit! {
     PanelDef {
@@ -863,7 +864,25 @@ impl Hierarchy {
             self.rename(ui, editor, level, item, at);
             return response;
         }
-        let right = rect.right() - if hot || look.hidden || look.locked { 46.0 } else { 8.0 };
+        let mut right = rect.right() - if hot || look.hidden || look.locked { 46.0 } else { 8.0 };
+        if let Item::Entity(id) = item
+            && !hot
+            && !look.hidden
+            && !look.locked
+            && level.camera.kind == Kind::Flat
+            && let Some(z) = order::of(&level.doc, id).filter(|z| *z != 0.0)
+        {
+            // How far in front it is in 2D.
+            let small = theme::regular(size::SMALL);
+            let text = ui.painter().text(
+                egui::pos2(right - 2.0, y),
+                Align2::RIGHT_CENTER,
+                super::layers::number(z),
+                small,
+                t.text_faint,
+            );
+            right = text.left() - 6.0;
+        }
         self.texts(
             ui,
             level,
@@ -904,13 +923,7 @@ impl Hierarchy {
             if ui.input(|i| i.modifiers.alt) {
                 text.push_str(", with the numbers of its place");
             }
-            let at = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center());
-            let layer = egui::LayerId::new(egui::Order::Tooltip, list.with("dragged"));
-            let painter = ui.ctx().layer_painter(layer);
-            let text = painter.layout_no_wrap(text, theme::medium(size::BODY), t.text);
-            let around = Rect::from_min_size(at + Vec2::new(14.0, 4.0), text.size() + Vec2::new(12.0, 6.0));
-            painter.rect(around, round, t.raised, Stroke::new(1.0, t.line), StrokeKind::Inside);
-            painter.galley(around.min + Vec2::new(6.0, 3.0), text, t.text);
+            beside_pointer(ui, rect, text);
         }
         response
     }
@@ -1213,6 +1226,19 @@ fn may_differ(entity: &Entity) -> bool {
         && (entity.components.keys().any(|name| !place.contains(&name.as_str()))
             || entity.extra.contains_key("remove")
             || entity.extra.contains_key("parts"))
+}
+
+/// Says beside the pointer what is dragged out of the row at `rect`.
+pub fn beside_pointer(ui: &Ui, rect: Rect, text: String) {
+    let t = theme(ui);
+    let at = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center());
+    let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("dragged"));
+    let painter = ui.ctx().layer_painter(layer);
+    let text = painter.layout_no_wrap(text, theme::medium(size::BODY), t.text);
+    let around = Rect::from_min_size(at + Vec2::new(14.0, 4.0), text.size() + Vec2::new(12.0, 6.0));
+    let round = CornerRadius::same(space::ROUND);
+    painter.rect(around, round, t.raised, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    painter.galley(around.min + Vec2::new(6.0, 3.0), text, t.text);
 }
 
 fn sign(ui: &Ui, at: Pos2, icon: &str, size: f32, color: Color32) {
