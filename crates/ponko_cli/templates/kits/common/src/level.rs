@@ -3,6 +3,7 @@
 
 use ponko::audio::{Quantize, Song};
 use ponko::prelude::*;
+use ponko::tilemap::LevelOptions;
 use ponko::ui::ToastKind;
 use serde::{Deserialize, Serialize};
 
@@ -59,20 +60,26 @@ fn welcome(ctx: &mut Ctx) {
 
 /// Starts from the beginning.
 pub fn new_run(ctx: &mut Ctx) {
-    ctx.world.insert_resource(Run::default());
-    saves::begin(ctx);
-    enter(ctx, FIRST_LEVEL);
+    change(ctx, |ctx| {
+        ctx.world.insert_resource(Run::default());
+        saves::begin(ctx);
+        ctx.forget_levels();
+        go(ctx, FIRST_LEVEL)
+    });
 }
 
 /// Goes to another level and saves there.
 pub fn enter(ctx: &mut Ctx, level: &str) {
     let level = level.to_string();
-    change(ctx, move |ctx| {
-        ctx.load_scene(&level)?;
-        ctx.set_state(Screen::Playing);
-        saves::save(ctx);
-        Ok(())
-    });
+    change(ctx, move |ctx| go(ctx, &level));
+}
+
+/// A level the player was in before is as they left it.
+fn go(ctx: &mut Ctx, level: &str) -> Result<(), Error> {
+    ctx.go_to_level(level, LevelOptions::default())?;
+    ctx.set_state(Screen::Playing);
+    saves::save(ctx);
+    Ok(())
 }
 
 /// Goes on with the run that was played last.
