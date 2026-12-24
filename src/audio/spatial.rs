@@ -682,6 +682,7 @@ mod tests {
             seconds: 1.0 / f64::from(fps),
             fixed_steps: 1,
             alpha: 0.0,
+            game: 1.0 / f64::from(fps),
         });
         update_audio3d(ctx);
     }

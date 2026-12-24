@@ -1,15 +1,39 @@
-//! Pause groups: a paused bus holds every sound on it and on the buses
+//! The game's pause: `ctx.time.pause()` holds the sounds that play, but not the
+//! music. Pause groups: a paused bus holds every sound on it and on the buses
 //! under it where they are, and they carry on from there when it resumes.
 //! Sounds started on a paused bus wait for it too. Put gameplay sound on a
 //! bus of its own and the menu's on another, and a pause menu pauses one
 //! and plays the other; [`Game::pause_audio_in`] ties that to a game state.
 
-use super::{Audio, AudioBus};
+use super::{Audio, AudioBus, Playing};
 use crate::ctx::Ctx;
 use crate::game::Game;
 use crate::state::States;
 
+/// The game's pause ([`Time::pause`](crate::time::Time::pause)), as the
+/// sounds follow it.
+#[derive(Default)]
+pub(crate) struct GamePause {
+    on: bool,
+    /// The newest voice when the last frame began.
+    newest: u64,
+}
+
 impl Audio {
+    /// A frame begins, and the game is `paused` or not. As a pause begins,
+    /// the sounds that play wait where they are, until it ends. Music goes
+    /// on, and so do those of `kept` and those started in the frame of the
+    /// pause: the pause menu's own.
+    pub(crate) fn follow_pause(&mut self, paused: bool, kept: impl FnOnce() -> Vec<Playing>) {
+        let last = std::mem::replace(&mut self.game_pause.newest, self.backend.newest());
+        if std::mem::replace(&mut self.game_pause.on, paused) == paused {
+            return;
+        }
+        let kept = if paused { kept() } else { Vec::new() };
+        let music = self.music.bus.or_else(|| self.backend.buses.find("music"));
+        self.backend.wait(paused, last, &kept, music);
+    }
+
     /// Pauses `bus` (and the buses under it), or resumes it. A bus also
     /// stays paused while a game state that pauses it is on the stack
     /// ([`Game::pause_audio_in`]).

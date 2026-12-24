@@ -215,6 +215,7 @@ fn later(ctx: &mut crate::ctx::Ctx, seconds: f64) {
         seconds,
         fixed_steps: 0,
         alpha: 0.0,
+        game: seconds,
     });
 }
 

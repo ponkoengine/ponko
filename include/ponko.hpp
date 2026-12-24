@@ -2866,6 +2866,12 @@ public:
     /// Whether `e` is drawn between two ticks (see set_smooth_motion).
     /// Throws ponko::error (PONKO_NOT_FOUND) for a dead entity.
     bool smooth_motion(entity e) const { valid(); bool result = false; detail::check(ponko_world_is_smooth_motion(raw_, e, &result)); return result; }
+    /// Lets `e`'s animation, particles, trail and 3D sound go on in real time while the game is paused or slowed
+    /// down (Rust `RealTime`): the character in a pause menu. Its children aren't meant. Saves and scene files keep
+    /// it. Throws ponko::error (PONKO_NOT_FOUND) for a dead entity.
+    void set_real_time(entity e, bool on = true) { valid(); detail::check(ponko_world_set_real_time(raw_, e, on)); }
+    /// Whether `e` goes on in real time (see set_real_time). Throws ponko::error (PONKO_NOT_FOUND) for a dead entity.
+    bool real_time(entity e) const { valid(); bool result = false; detail::check(ponko_world_is_real_time(raw_, e, &result)); return result; }
     /// Puts `e` (a 3D model or a 2D sprite) on render layers `layers` (Rust `RenderLayers`, bits): a camera draws
     /// it if its layers share one; a 3D model a camera leaves out still casts its shadow there.
     /// render_layers_default takes the component off. Throws if `e` is dead.
@@ -8140,6 +8146,9 @@ public:
     // Clock (safe from query_par callbacks).
     /// Seconds this system covers: the fixed step in sim systems, the frame time otherwise.
     float dt() const noexcept { return ponko_ctx_dt(raw_); }
+    /// Seconds the game's clock went on in this frame: the frame's time at the simulation's speed, 0 while it is
+    /// paused. For what a frame system moves in the world. In a simulation system it is the fixed step.
+    float game_dt() const { float result = 0; detail::check(ponko_ctx_game_dt(raw_, &result)); return result; }
     /// Simulation ticks completed so far.
     std::uint64_t sim_tick() const noexcept { return ponko_ctx_sim_tick(raw_); }
     /// Simulated seconds so far (exact: ticks × fixed step).

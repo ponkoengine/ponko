@@ -9,6 +9,7 @@ use super::SpriteSheet;
 use crate::aseprite::Aseprite;
 use crate::ctx::Ctx;
 use crate::ecs::Sprite;
+use crate::time::{Passed, RealTime};
 
 /// The shortest a frame can show, in milliseconds: a clip whose frames take
 /// no time would never get through one.
@@ -653,12 +654,12 @@ pub(crate) fn dress(world: &mut HookWorld, e: Entity) {
 }
 
 /// Plays every [`SpriteAnimator`] for `dt` seconds and sends its events.
-pub(super) fn play(ctx: &mut Ctx, dt: f32) {
+pub(super) fn play(ctx: &mut Ctx, passed: Passed) {
     let events = Mutex::new(std::mem::take(&mut ctx.gfx.sprite_events));
     ctx.world
-        .query::<(Entity, &mut SpriteAnimator, &mut Sprite)>()
-        .par_for_each(|(entity, animator, sprite)| {
-            animator.advance(dt, sprite, &mut |clip, name| {
+        .query::<(Entity, &mut SpriteAnimator, &mut Sprite, Option<&RealTime>)>()
+        .par_for_each(|(entity, animator, sprite, real)| {
+            animator.advance(passed.of(real), sprite, &mut |clip, name| {
                 let event = SpriteEvent {
                     entity,
                     clip: clip.clone(),

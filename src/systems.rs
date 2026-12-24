@@ -68,7 +68,7 @@ pub use crate::physics3d_impl::{
 
 /// Advances every [`CharacterAnimator`](crate::anim::CharacterAnimator) and
 /// every [`Animator`](crate::anim::Animator) that isn't in manual mode
-/// by this frame's time and poses its [`Skeleton`](crate::anim::Skeleton); with
+/// by the game's clock ([`Time::game_dt`](crate::time::Time::game_dt)) and poses its [`Skeleton`](crate::anim::Skeleton); with
 /// `physics3d`, ragdolls pose theirs first. The game runs it at the end of
 /// [`Phase::Animate`](crate::game::Phase::Animate)
 /// ([`Systems::UPDATE_ANIMATORS`](crate::game::Systems::UPDATE_ANIMATORS)), so late
@@ -79,7 +79,7 @@ pub fn update_animators(ctx: &mut Ctx) {
 }
 
 /// Advances every 2D [`Skeleton`](crate::skeleton2d::Skeleton) that isn't
-/// manual by this frame's time (after applying hot reloads of skeleton
+/// manual by the game's clock ([`Time::game_dt`](crate::time::Time::game_dt)) (after applying hot reloads of skeleton
 /// files) and poses it. The game runs it at the end of
 /// [`Phase::Animate`](crate::game::Phase::Animate)
 /// ([`Systems::UPDATE_SKELETONS2D`](crate::game::Systems::UPDATE_SKELETONS2D)),
@@ -104,14 +104,14 @@ pub fn expire_lifetimes(ctx: &mut Ctx) {
 }
 
 /// Advances every 2D [`ParticleEmitter`](crate::d2::ParticleEmitter) and,
-/// with `3d`, every 3D particle emitter and trail by this frame's time.
+/// with `3d`, every 3D particle emitter and trail by the game's clock ([`Time::game_dt`](crate::time::Time::game_dt)).
 /// The game runs it at the end of [`Phase::Animate`](crate::game::Phase::Animate),
 /// after the animators
 /// ([`Systems::UPDATE_PARTICLES`](crate::game::Systems::UPDATE_PARTICLES)).
 pub fn update_particles(ctx: &mut Ctx) {
-    let dt = ctx.time.dt();
+    let passed = ctx.time.passed();
     crate::particles::move_effects(ctx);
-    ctx.update_particles2d(dt);
+    ctx.update_particles2d(passed);
     #[cfg(feature = "3d")]
     ctx.update_particles();
 }
@@ -185,13 +185,13 @@ pub fn animate_sprites(ctx: &mut Ctx) {
 /// Game::new("t", 800, 600)
 ///     .remove(Systems::ANIMATE_SPRITES)
 ///     .add(Phase::Animate, |ctx: &mut Ctx| {
-///         let dt = ctx.time.dt() * 0.5;
+///         let dt = ctx.time.game_dt() * 0.5;
 ///         ponko::systems::advance_sprites(ctx, dt);
 ///     })
 ///     .run();
 /// ```
 pub fn advance_sprites(ctx: &mut Ctx, dt: f32) {
-    crate::sheet::advance_sprites(ctx, dt);
+    crate::sheet::advance_sprites(ctx, crate::time::Passed::all(dt));
 }
 
 /// Built-in system: draws the visible tiles of every [`TileMap`](crate::tilemap::TileMap).
