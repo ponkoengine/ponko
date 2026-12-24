@@ -284,7 +284,7 @@ fn through_door(ctx: &mut Ctx, player: Entity) {
         }
     });
 }
-# Game::new("t", 1, 1).state(Screen::Title).sim_system(title.run_if(in_state(Screen::Title))).run_headless(1);
+# Game::new("t", 1, 1).state(Screen::Title).add(Phase::AfterPhysics, title.run_if(in_state(Screen::Title))).run_headless(1);
 ```
 
 </div>
