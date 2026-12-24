@@ -11,7 +11,8 @@ use steamworks::networking_messages::NetworkingMessages;
 use steamworks::networking_types::{NetworkingIdentity, SendFlags};
 use steamworks::{LobbyId, LobbyType, SteamId};
 
-use super::{Lockstep, Role, Session, SteamClient, SteamLobbyId, SteamUserId, Transport};
+use super::lockstep::{Role, Session, Transport};
+use super::{Lockstep, SteamClient, SteamLobbyId, SteamUserId};
 
 /// Steam ids travel inside the session as addresses in a private IPv6 range,
 /// so the lockstep code is the same for UDP and Steam.

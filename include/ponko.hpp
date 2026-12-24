@@ -184,6 +184,51 @@ enum class sprite_blend : std::uint32_t {
     /// Like alpha, for colors already multiplied by their alpha.
     premultiplied = PONKO_BLEND_PREMULTIPLIED,
 };
+/// A full-screen effect for 2D: WGSL with a `fn effect(p: Pixel) -> vec4<f32>` hook (ctx::load_effect2d,
+/// ctx::create_effect2d). A handle; free it with ctx::free.
+using effect2d = PonkoEffect2D;
+/// One effect of a post2d with its settings, from screen_effect2d_of.
+using screen_effect2d = PonkoScreenEffect2D;
+/// `effect` with every setting zero.
+inline screen_effect2d screen_effect2d_of(effect2d effect) { return ponko_screen_effect2d(effect); }
+/// Sets `material.params[index]` (0 to 3) of `e`; throws std::out_of_range for a bigger index.
+inline screen_effect2d& set_param(screen_effect2d& e, std::size_t index, float x, float y, float z, float w) {
+    if (index > 3) throw std::out_of_range("a screen effect has params 0 to 3");
+    float* p = e.params + index * 4;
+    p[0] = x; p[1] = y; p[2] = z; p[3] = w;
+    return e;
+}
+/// Sets image `index` (0 or 1, `material_sample0`/`1` in the shader) of `e`; throws std::out_of_range for a
+/// bigger index.
+inline screen_effect2d& set_texture(screen_effect2d& e, std::size_t index, PonkoTexture t) {
+    if (index > 1) throw std::out_of_range("a screen effect has textures 0 and 1");
+    e.has_textures[index] = true;
+    e.textures[index] = t;
+    return e;
+}
+/// How the finished 2D world is shown (Rust `d2::Post`): bloom, a vignette, a color table, an old television
+/// and the game's own effects. Hand it to ctx::set_post2d.
+struct post2d {
+    /// Everything but `effects`, with the defaults that change nothing.
+    PonkoPost2D look = ponko_post2d_default();
+    /// The game's own effects, run in this order before the looks.
+    std::vector<screen_effect2d> effects;
+
+    /// How strongly bright places glow: 0 is off, 0.5 a soft glow.
+    post2d& bloom(float strength, float threshold = 0.7f) { look.bloom = strength; look.bloom_threshold = threshold; return *this; }
+    /// How dark the corners get, 0 to 1.
+    post2d& vignette(float amount) { look.vignette = amount; return *this; }
+    /// 1 as drawn, 0 gray, above 1 more colorful.
+    post2d& saturation(float amount) { look.saturation = amount; return *this; }
+    /// A color table: a strip of `n` squares of `n` x `n` pixels.
+    post2d& lut(PonkoTexture table) { look.has_lut = true; look.lut = table; return *this; }
+    /// An old television; its settings are in `look.crt`.
+    post2d& crt(bool on = true) { look.has_crt = on; return *this; }
+    /// The UI gets the look too.
+    post2d& include_ui(bool on = true) { look.include_ui = on; return *this; }
+    /// Runs `e` after the effects added before.
+    post2d& effect(const screen_effect2d& e) { effects.push_back(e); return *this; }
+};
 /// A sprite shader: WGSL with a `fn fragment(p: SpritePixel) -> vec4<f32>` hook (ctx::load_sprite_shader,
 /// ctx::create_sprite_shader). A handle; free it with ctx::free.
 using sprite_shader = PonkoSpriteShader;
@@ -1902,6 +1947,7 @@ template<> struct handle_kind<PonkoEffect> { static constexpr std::uint32_t valu
 template<> struct handle_kind<PonkoGpuBuffer> { static constexpr std::uint32_t value = PONKO_HANDLE_GPU_BUFFER; };
 template<> struct handle_kind<PonkoInstanceBatch> { static constexpr std::uint32_t value = PONKO_HANDLE_INSTANCE_BATCH; };
 template<> struct handle_kind<PonkoTextureArray> { static constexpr std::uint32_t value = PONKO_HANDLE_TEXTURE_ARRAY; };
+template<> struct handle_kind<PonkoEffect2D> { static constexpr std::uint32_t value = PONKO_HANDLE_EFFECT2D; };
 template<> struct handle_kind<PonkoSpriteShader> { static constexpr std::uint32_t value = PONKO_HANDLE_SPRITE_SHADER; };
 template<> struct handle_kind<PonkoSpriteMaterial> { static constexpr std::uint32_t value = PONKO_HANDLE_SPRITE_MATERIAL; };
 template<> struct handle_kind<ponko::render_target> { static constexpr std::uint32_t value = PONKO_HANDLE_RENDER_TARGET; };
@@ -9777,6 +9823,26 @@ public:
     /// load_sprite_shader that returns the error instead of throwing.
     result<ponko::sprite_shader> try_load_sprite_shader(const char* path) {
         ponko::sprite_shader x{}; const PonkoStatus status = ponko_ctx_load_sprite_shader(raw_, path, &x); return detail::attempt(status, x);
+    }
+    /// Sets how the finished 2D world is shown (Rust `ctx.gfx.post2d = ...`), from the next frame drawn.
+    void set_post2d(const ponko::post2d& p) {
+        PonkoPost2D look = p.look;
+        look.effects = p.effects.data(); look.effect_count = p.effects.size();
+        detail::check(ponko_ctx_set_post2d(raw_, &look));
+    }
+    /// How the 2D world is shown now, without the game's own effects.
+    ponko::post2d post2d() { ponko::post2d p; detail::check(ponko_ctx_post2d(raw_, &p.look)); return p; }
+    /// Loads a full-screen effect for 2D from a WGSL file; with hot reload on, saving it changes the running game.
+    ponko::effect2d load_effect2d(const char* path) { return try_load_effect2d(path).value(); }
+    /// load_effect2d that returns the error instead of throwing.
+    result<ponko::effect2d> try_load_effect2d(const char* path) {
+        ponko::effect2d x{}; const PonkoStatus status = ponko_ctx_load_effect2d(raw_, path, &x); return detail::attempt(status, x);
+    }
+    /// Makes a full-screen effect for 2D from WGSL source; `name` is for error messages.
+    ponko::effect2d create_effect2d(const char* name, const char* source) { return try_create_effect2d(name, source).value(); }
+    /// create_effect2d that returns the error instead of throwing.
+    result<ponko::effect2d> try_create_effect2d(const char* name, const char* source) {
+        ponko::effect2d x{}; const PonkoStatus status = ponko_ctx_create_effect2d(raw_, name, source, &x); return detail::attempt(status, x);
     }
     /// Makes a sprite shader from WGSL source; `name` is for error messages.
     ponko::sprite_shader create_sprite_shader(const char* name, const char* source) {

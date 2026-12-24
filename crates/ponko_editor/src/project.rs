@@ -14,7 +14,7 @@ use ponko_cli::new::{Engine, Options, generate};
 use ponko_cli::templates::Kind;
 
 use crate::index::{self, Index};
-use crate::{icons, manifest};
+use crate::{icons, manifest, pieces};
 
 /// What a file is, from its name, and of JSON files from their format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -107,6 +107,7 @@ impl AssetKind {
 
 /// The kind of asset `name`: by its ending, and built-in ones by their list.
 pub fn kind_of(name: &str) -> AssetKind {
+    let name = pieces::file(name);
     if BUILT_IN_TEXTURES.contains(&name) {
         return AssetKind::Image;
     }
@@ -260,6 +261,7 @@ impl Project {
 
     /// The asset called `name`.
     pub fn asset(&self, name: &str) -> Option<&Asset> {
+        let name = pieces::file(name);
         let at = self.assets.binary_search_by(|a| a.name.as_str().cmp(name)).ok()?;
         Some(&self.assets[at])
     }

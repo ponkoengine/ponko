@@ -779,6 +779,8 @@ impl crate::net::Runner for RollbackRunner<'_> {
         before_tick(ctx, tick);
         #[cfg(feature = "3d")]
         crate::three::gltf_motion::before_tick(ctx);
+        #[cfg(feature = "physics3d")]
+        crate::physics3d_impl::of_models::solid_models(ctx);
         crate::interact::choose(ctx);
         self.exec.run_list(self.systems, 0, ctx, 0, Some(tick));
         #[cfg(feature = "3d")]
@@ -872,6 +874,10 @@ fn end_timings(ctx: &mut Ctx) {
     }
 }
 
+fn in_lockstep(ctx: &Ctx) -> bool {
+    ctx.net.lockstep.state() != crate::net::LockstepState::Offline
+}
+
 /// Drops the removals of tracked components that every one of `systems` has
 /// already been shown (those logged before the oldest of their last runs),
 /// and replication's server has read, so the logs don't grow. A system that hasn't run in this world yet keeps
@@ -879,10 +885,10 @@ fn end_timings(ctx: &mut Ctx) {
 /// removal logs of tracked components grow with every removal.
 fn forget_seen_removals<'a>(ctx: &mut Ctx, systems: impl Iterator<Item = &'a System>) {
     // Also once per frame or tick: slots set aside for deferred spawns
-    // that no buffer took go back to the world. A rollback session does it
-    // after every tick it runs instead, so the ids commands get don't
-    // depend on how many ticks a frame ran.
-    if ctx.net.rollback.is_none() {
+    // that no buffer took go back to the world. A lockstep or rollback
+    // session does it after every tick it runs instead, so the ids commands
+    // get don't depend on how many ticks a frame ran.
+    if ctx.net.rollback.is_none() && !in_lockstep(ctx) {
         ctx.world.return_idle_ids();
     }
     let systems = systems.map(|s| s.changes_seen.in_world(&ctx.world)).min();
@@ -2339,7 +2345,7 @@ impl Game {
             ctx.net.replication = replication;
             ctx.net.replication.prepare(&mut ctx.world);
         }
-        ctx.net.lockstep.begin(ctx.seed);
+        ctx.net.lockstep.begin(ctx.seed, &crate::net::EngineWorld);
         ctx.net.lockstep.pace(self.fixed_hz);
     }
 
@@ -3641,11 +3647,16 @@ impl Game {
             before_tick(ctx, tick);
             #[cfg(feature = "3d")]
             crate::three::gltf_motion::before_tick(ctx);
+            #[cfg(feature = "physics3d")]
+            crate::physics3d_impl::of_models::solid_models(ctx);
             crate::interact::choose(ctx);
             self.exec.run_list(&mut self.sim_systems, 0, ctx, 0, Some(tick));
             #[cfg(feature = "3d")]
             crate::three::gltf_motion::after_tick(ctx);
             ctx.set_sim_steps(1);
+            if in_lockstep(ctx) {
+                ctx.world.return_idle_ids();
+            }
             return false;
         };
         ctx.events.hold_ticks = session.hold_ticks();

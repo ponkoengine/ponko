@@ -17,7 +17,8 @@ use crate::texture::Resized;
 /// The picture (or the sprite's [`region`](crate::d2::Sprite::region) of it)
 /// is cut by its border into nine parts: the corners keep their size, the
 /// edges and the middle fill what is between them, stretched or, with
-/// [`tiled`](Self::tiled), repeated. Without a border it is all middle.
+/// [`tiled`](Self::tiled), repeated. Without a border it takes the `corners` that are
+/// [said of its picture](crate::import), and without those it is all middle.
 ///
 /// ```
 /// # use ponko::prelude::*;
@@ -44,7 +45,8 @@ use crate::texture::Resized;
 #[serde(default, deny_unknown_fields)]
 #[repr(C)] // shared with C/C++ (`PonkoSpriteSlice`)
 pub struct SpriteSlice {
-    /// How big it is, in pixels of the picture (world units at a scale of 1).
+    /// How big it is, in world units at a scale of 1: pixels of the picture,
+    /// unless something else is [said of that](crate::import).
     #[field(unit = "px")]
     pub size: Vec2,
     /// How much of the picture's left side keeps its width, in its pixels.
@@ -208,7 +210,8 @@ pub(crate) fn push(
     // From the slice's own pixels to the world. Mirrored in place, it runs
     // the other way from its other side.
     let mirror = Vec2::new(if s.flip_x { -1.0 } else { 1.0 }, if s.flip_y { -1.0 } else { 1.0 });
-    let pivot = Vec2::select(mirror.cmplt(Vec2::ZERO), Vec2::ONE - s.pivot, s.pivot) * size;
+    let pivot = resized.pivot(s.texture, s.pivot);
+    let pivot = Vec2::select(mirror.cmplt(Vec2::ZERO), Vec2::ONE - pivot, pivot) * size;
     let scale = t.scale * mirror;
     let turn = Vec2::from_angle(t.rotation);
     let place = |p: Vec2| t.position + turn.rotate((p - pivot) * scale);
@@ -228,11 +231,14 @@ pub(crate) fn push(
     }
     let image = texture.size().max(Vec2::ONE);
     let color = s.color.to_rgba8();
-    let (left_right, top_bottom) = ([slice.left, slice.right], [slice.top, slice.bottom]);
-    let middle = source - Vec2::new(slice.left + slice.right, slice.top + slice.bottom);
+    let look = resized.look(s.texture);
+    let own = [slice.left, slice.right, slice.top, slice.bottom];
+    let [left, right, top, bottom] = if own == [0.0; 4] { [look.corners; 4] } else { own };
+    let (left_right, top_bottom) = ([left, right], [top, bottom]);
+    let middle = (source - Vec2::new(left + right, top + bottom)) * look.scale;
     let tiled = slice.tiled && may_repeat(middle, size, lo, hi);
-    pieces(size.y, source.y, top_bottom, 1.0, tiled, [lo.y, hi.y], |y| {
-        pieces(size.x, source.x, left_right, 1.0, tiled, [lo.x, hi.x], |x| {
+    pieces(size.y, source.y, top_bottom, look.scale, tiled, [lo.y, hi.y], |y| {
+        pieces(size.x, source.x, left_right, look.scale, tiled, [lo.x, hi.x], |x| {
             let at = place(Vec2::new(x.from, y.from));
             let drawn = Vec2::new(x.to - x.from, y.to - y.from) * scale;
             let uv = uv_region(
@@ -245,10 +251,12 @@ pub(crate) fn push(
     });
 }
 
-/// How big sprite `s` is drawn at a scale of 1: its slice's size, or its
-/// picture's.
-pub(crate) fn sprite_size(resized: &Resized, s: &Sprite, slice: Option<&SpriteSlice>) -> Vec2 {
-    slice.map_or_else(|| resized.drawn_size(s.texture, s.region), |slice| slice.size)
+/// What sprite `s` covers around its entity, at a scale of 1: as much as its
+/// slice says, or its picture.
+pub(crate) fn sprite_box(resized: &Resized, s: &Sprite, slice: Option<&SpriteSlice>) -> Rect {
+    let size = slice.map_or_else(|| resized.drawn_size(s.texture, s.region), |slice| slice.size);
+    let min = -size * resized.pivot(s.texture, s.pivot);
+    Rect { min, max: min + size }
 }
 
 #[cfg(test)]

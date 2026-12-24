@@ -469,11 +469,16 @@ impl Of {
 
 /// The forms of component `name` of `id`.
 pub fn of(catalog: &Catalog, doc: &Document, id: Id, name: &str, solid: bool) -> Vec<Form> {
+    let row = table::ROWS.iter().find(|row| row.0 == name);
+    // Most have none, and are asked in every frame.
+    if row.is_none() && !catalog.get(name).is_some_and(|c| c.handles) {
+        return Vec::new();
+    }
     let of = Of::Entity(id, name.to_string());
     let Some(value) = of.value(catalog, doc) else {
         return Vec::new();
     };
-    if let Some((_, forms)) = table::ROWS.iter().find(|row| row.0 == name) {
+    if let Some((_, forms)) = row {
         let value = &value;
         return forms(&table::Asked { doc, id, value, solid }).unwrap_or_default();
     }

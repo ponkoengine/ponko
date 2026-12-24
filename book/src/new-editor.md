@@ -340,6 +340,9 @@ The **Files** panel shows the project's `assets/`. Drag a file into the view
 or onto a field to use it, drop files from outside to copy them in, and press
 **Space** for a large preview.
 
+An image from the clipboard is pasted with **Ctrl+V**: into the folder under
+the pointer, or into the view.
+
 **F2** renames a file or folder, and dragging it onto a folder moves it.
 Levels, prefabs, materials, maps, sprite sheets and `cook.json` name files by
 their path, so the editor changes those too. It first shows what it is going
@@ -360,6 +363,30 @@ to change:
 
 If a file was renamed outside of the editor, it is recognised by its content
 and a bar offers to follow it. Nothing changes until you say so.
+
+### What a file is meant to be
+
+Select files and the inspector shows their settings: sharp or smooth, how
+large, what bodies touch, how loud, and in a fold how they are packed. With
+several selected a change is for all of them, and **Use for this folder** makes
+it a rule for the files that come later. The files themselves are never
+changed: the settings are in [`import.json`](import.md) beside them, which the
+game reads too.
+
+A double click opens a file in a tab:
+
+- **An image**, with the point it hangs from to be dragged. As a **Sprite
+  sheet** it is cut into frames; the wand guesses their size. Drag over the
+  frames of a movement, type its name and press Enter, and it plays below.
+  Drag the frames there into another order, set the speed, and click under one
+  to say what the game is told at that moment.
+- **A model**, beside a person of 1.8 m. Its clips play below: drag over a part
+  of one to make a clip of it, and add events with the flag. Its objects,
+  materials, clips and joints are listed in the inspector, each to be dragged
+  into the view.
+- **A sound**, with the marks of its loop and its ends.
+- **A font**, with a sample in every language of the project and the letters it
+  lacks.
 
 **Check Project** in the File menu lists what is missing, broken or unused,
 names that only work on some systems because of their capitals, and files that
