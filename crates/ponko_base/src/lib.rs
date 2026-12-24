@@ -5,6 +5,7 @@
 pub mod color;
 pub mod error;
 pub mod math;
+pub mod random;
 
 /// What the examples in this crate's documentation name, as `ponko::prelude`
 /// has it.
@@ -13,4 +14,6 @@ pub mod prelude {
     pub use crate::color::Color;
     pub use crate::error::{Error, ErrorKind};
     pub use crate::math::*;
+    pub use crate::random::{Random, Rng};
+    pub use ponko_ecs::{Component, Entity};
 }
