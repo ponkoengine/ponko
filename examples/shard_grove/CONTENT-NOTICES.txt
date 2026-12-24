@@ -19,7 +19,7 @@ shard_grove/grove.glb
     platform and its ramp, the gate's arch. Geometry made for this game.
     Its textures (base color, normal and ambient occlusion / roughness /
     metalness maps) are from Poly Haven, https://polyhaven.com, CC0:
-      the ground   "Forest Ground 01" by Rob Tuytel
+      the ground   "Forest Ground 01" by Rob Tuytel (made greener)
                    https://polyhaven.com/a/forrest_ground_01
       the walls    "Castle Wall Slates" by Rob Tuytel
                    https://polyhaven.com/a/castle_wall_slates
