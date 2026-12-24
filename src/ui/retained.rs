@@ -292,6 +292,24 @@ pub struct UiPaint {
     /// assert_eq!(tab.radius.unwrap().bottom_left, 0.0);
     /// ```
     pub radius: Option<super::UiCorners>,
+    /// A line around the letters of its text ([`TextOutline`](crate::text::TextOutline)).
+    /// ```
+    /// use ponko::{text::TextOutline, ui::UiPaint};
+    /// assert_eq!(UiPaint::default().text_outline, TextOutline::NONE);
+    /// ```
+    pub text_outline: crate::text::TextOutline,
+    /// A shadow behind the letters of its text ([`TextShadow`](crate::text::TextShadow)).
+    /// ```
+    /// use ponko::{text::TextShadow, ui::UiPaint};
+    /// assert_eq!(UiPaint::default().text_shadow, TextShadow::NONE);
+    /// ```
+    pub text_shadow: crate::text::TextShadow,
+    /// Its text gets a thin soft edge where it stands straight on the game's
+    /// picture ([`UiTheme::text_halo`](super::UiTheme::text_halo)).
+    /// ```
+    /// assert!(ponko::ui::UiPaint::default().text_halo);
+    /// ```
+    pub text_halo: bool,
 }
 impl Default for UiPaint {
     fn default() -> Self {
@@ -311,6 +329,9 @@ impl Default for UiPaint {
             texture: None,
             slice: 0.0,
             radius: None,
+            text_outline: crate::text::TextOutline::NONE,
+            text_shadow: crate::text::TextShadow::NONE,
+            text_halo: true,
         }
     }
 }
