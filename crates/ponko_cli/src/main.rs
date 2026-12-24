@@ -10,7 +10,8 @@
 //! asset pack ([`pack`]); `ponko textures` compresses a folder's images
 //! into KTX2 textures ([`textures`], feature `textures`); `ponko cook`
 //! turns source assets into runtime-ready ones ([`cook`]); `ponko editor`
-//! starts the editor ([`editor`]). Arguments are parsed by hand.
+//! starts the editor ([`editor`]); `ponko run` starts the game, and with
+//! `--hot` changes its code while it runs ([`run`]). Arguments are parsed by hand.
 
 #![deny(missing_docs)]
 
@@ -20,6 +21,7 @@ mod editor;
 mod image_diff;
 mod pack;
 mod package;
+mod run;
 mod schema;
 #[cfg(feature = "textures")]
 mod textures;
@@ -33,6 +35,7 @@ ponko: the command-line tool for Ponko games
 Usage:
   ponko new <path> [--2d | --3d | --headless | --server | --plugin] [--path <engine> | --git <url>]
   ponko editor [<project>] [--open <file>]
+  ponko run [<project>] [--hot] [-- <arguments>]
   ponko package [--bin <name> | --example <name>] [--web [--threads]] [--format <list>] [...]
   ponko notices --out <file> [-p <package>] [...]
   ponko pack [<folder>] [--out <file>] [--exclude <pattern>]... [--textures] [--cook] [...]
@@ -48,6 +51,7 @@ Usage:
 Commands:
   new      Make a new game project from a template
   editor   Make and edit games: projects, levels, assets, play
+  run      Start the game; with --hot, change its code while it runs
   package  Build the game and package it for players (zip, app, dmg, tar.gz, web)
   notices  Write THIRD-PARTY-NOTICES.txt for a crate
   pack     Pack a folder of assets into one asset pack (what games ship)
@@ -69,10 +73,16 @@ const WITHOUT_TEXTURES: &str = "this ponko was built without `ponko textures`: i
                                 features (`cargo install ponko_cli`)";
 
 fn main() -> ExitCode {
+    // `ponko run --hot` has this program stand in for the compiler.
+    if let Some(done) = ponko_cli::hot::stands_in() {
+        return done;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     match run(&args) {
         Ok(out) => {
-            println!("{out}");
+            if !out.is_empty() {
+                println!("{out}");
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -118,6 +128,10 @@ fn run(args: &[String]) -> Result<String, String> {
         "editor" => {
             let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
             editor::run(rest, &dir)
+        }
+        "run" => {
+            let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
+            run::run(rest, &dir)
         }
         "pack" => {
             if rest.iter().any(|a| a == "-h" || a == "--help") {
@@ -169,6 +183,7 @@ fn run(args: &[String]) -> Result<String, String> {
             Some("image-diff") => Ok(image_diff::USAGE.to_string()),
             Some("new") => Ok(new::USAGE.to_string()),
             Some("editor") => Ok(editor::USAGE.to_string()),
+            Some("run") => Ok(run::USAGE.to_string()),
             Some("package") => Ok(package::USAGE.to_string()),
             Some("notices") => Ok(package::NOTICES_USAGE.to_string()),
             Some("pack") => Ok(pack::USAGE.to_string()),

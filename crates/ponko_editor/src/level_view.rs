@@ -78,7 +78,11 @@ pub fn middle(level: &Level) -> Place {
             let ground = ray.ground(0.0, camera.distance);
             let near = ground.distance(camera.position) < camera.distance * 3.0;
             let at = if near { ground } else { camera.pivot() };
-            Place::Solid((at * 2.0).round() / 2.0)
+            let at = (at * 2.0).round() / 2.0;
+            let height = level
+                .stage_now()
+                .and_then(|stage| pick::terrain(&level.doc, stage, at, |_| true));
+            Place::Solid(height.map_or(at, |y| at.with_y((y * 1000.0).round() / 1000.0)))
         }
     }
 }

@@ -409,6 +409,8 @@ saved by itself, and **Undo** takes a change back.
 
 Drag a material onto something in the view to put it there; with **Shift**, onto
 all its parts.
+With several things selected, a drop on one of them paints them all: the walls of
+a whole room at once.
 
 ## Effects
 
@@ -687,6 +689,20 @@ editor goes on.
 The number at the right is how many pictures come a second; with the pointer
 over it, how long the game needs for one and how old what you see is: one
 frame of the editor. To measure a game, use its own window.
+
+## Changing the code while it runs
+
+The flash beside **Play** takes the code you save into the running game: change
+a speed, save, and the game goes on where it was with the new one. The Log says
+which files went in. When a change doesn't fit what the game has in memory, such
+as a new field of a component, the game starts again by itself, and the Log says
+why. A mistake in the code is a Problem as always, and the game keeps the code it
+has.
+
+The first time, the editor asks to fetch a helper, and then builds the game once
+more in a way that can be changed. It works for one player, and is as new as
+`ponko run --hot`: [Changing code while the game runs](hot-patching.md) says what
+can change, and that nobody has tried it on Windows and Linux.
 
 ## Looking into the running game
 

@@ -111,6 +111,7 @@ impl App {
         new_component::ui(&ctx, &mut self.editor);
         crate::effects::gallery::ui(&ctx, &mut self.editor);
         playing::code_question(&ctx, &mut self.editor);
+        playing::helper_question(&ctx, &mut self.editor);
         panels::live::left(&ctx, &mut self.editor);
         toasts(&ctx, &mut self.editor);
         self.editor.after_game();

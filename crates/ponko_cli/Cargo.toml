@@ -64,6 +64,11 @@ sha2 = "0.10.9"
 unicode-normalization = "0.1.25"
 meshopt = { version = "0.7.0", optional = true }
 naga = { version = "30.0.1", default-features = false, features = ["wgsl-in"], optional = true }
+# `ponko run --hot`: which parts of the code a save changed. What derive
+# macros are made with, so every game builds them anyway.
+proc-macro2 = "1.0"
+quote = "1.0"
+syn = { version = "2.0.119", features = ["full", "visit"] }
 # Same source decoding as the engine's opt-in development loader.
 ponko_aseprite = { path = "../ponko_aseprite", version = "0.2.0", optional = true }
 

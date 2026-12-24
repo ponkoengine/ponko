@@ -1,7 +1,7 @@
 //! Flow fields from C: `PonkoNavGrid` (walking costs) and `PonkoFlowField`
 //! (the way to the nearest goal from every cell).
-use ponko::flow::FlowField;
 use ponko::flow::NavGrid;
+use ponko::flow::{FlowField, FlowStatus};
 use ponko::prelude::Vec2;
 
 use crate::ctx::out;
@@ -180,27 +180,12 @@ pub unsafe extern "C" fn ponko_flow_free(flow: *mut PonkoFlowField) {
     }
 }
 
-/// Recomputes `flow` for `count` goals (world points; ones outside the grid
-/// or on walls are skipped). Reuses its memory. Views taken before expire.
-/// ```
-/// use ponko_ffi::*;
-/// let (nav, flow) = (ponko_nav_new(8, 8, 1.0), ponko_flow_new());
-/// let goal = PonkoVec2 { x: 7.5, y: 0.5 };
-/// unsafe {
-///     assert_eq!(ponko_flow_compute(flow, nav, &goal, 1), PonkoStatus::PONKO_OK);
-///     assert_eq!(ponko_flow_direction(flow, PonkoVec2 { x: 0.5, y: 0.5 }), PonkoVec2 { x: 1.0, y: 0.0 });
-///     ponko_flow_free(flow);
-///     ponko_nav_free(nav);
-/// }
-/// ```
-/// # Safety
-/// Live handles, `flow` not read meanwhile; `goals` holds `count` points.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_flow_compute(
+unsafe fn compute(
     flow: *mut PonkoFlowField,
     nav: *const PonkoNavGrid,
     goals: *const PonkoVec2,
     count: usize,
+    run: fn(&mut FlowField, &NavGrid, &[Vec2]),
 ) -> PonkoStatus {
     boundary(|| {
         if goals.is_null() && count > 0 {
@@ -216,14 +201,102 @@ pub unsafe extern "C" fn ponko_flow_compute(
                 // PonkoVec2 and Vec2 have the same layout (checked in types.rs).
                 std::slice::from_raw_parts(goals.cast::<Vec2>(), count)
             };
-            flow.0.compute(&nav.0, goals);
+            run(&mut flow.0, &nav.0, goals);
         }
         Ok(())
     })
 }
 
-/// Unit direction toward the nearest goal from `pos`, or zero (at a goal,
-/// on a wall, outside, unreachable, or for a null field).
+/// Recomputes `flow` for `count` goals (world points). Every cell gets a way:
+/// a goal on a wall, outside the grid or that walls close off means the
+/// nearest place to it, and a wall leads out to the nearest open cell.
+/// `ponko_flow_status` tells a goal from the nearest place to one. Reuses its
+/// memory. Views taken before expire.
+/// ```
+/// use ponko_ffi::*;
+/// let (nav, flow) = (ponko_nav_new(8, 8, 1.0), ponko_flow_new());
+/// let goal = PonkoVec2 { x: 7.5, y: 0.5 };
+/// unsafe {
+///     assert_eq!(ponko_flow_compute(flow, nav, &goal, 1), PonkoStatus::PONKO_OK);
+///     assert_eq!(ponko_flow_direction(flow, PonkoVec2 { x: 0.5, y: 0.5 }), PonkoVec2 { x: 1.0, y: 0.0 });
+///     assert_eq!(ponko_flow_status(flow, goal), PonkoFlowStatus::PONKO_FLOW_ARRIVED);
+///     ponko_flow_free(flow);
+///     ponko_nav_free(nav);
+/// }
+/// ```
+/// # Safety
+/// Live handles, `flow` not read meanwhile; `goals` holds `count` points.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_flow_compute(
+    flow: *mut PonkoFlowField,
+    nav: *const PonkoNavGrid,
+    goals: *const PonkoVec2,
+    count: usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { compute(flow, nav, goals, count, FlowField::compute) }
+}
+
+/// `ponko_flow_compute` for the goals as they are: ones on walls or outside
+/// the grid are skipped, and a wall, or a cell from which no goal can be
+/// reached, has no direction and no distance. For asking whether there is a
+/// way at all.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_flow_compute_exact(std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), 0) } as u32, 1);
+/// ```
+/// # Safety
+/// Live handles, `flow` not read meanwhile; `goals` holds `count` points.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_flow_compute_exact(
+    flow: *mut PonkoFlowField,
+    nav: *const PonkoNavGrid,
+    goals: *const PonkoVec2,
+    count: usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { compute(flow, nav, goals, count, FlowField::compute_exact) }
+}
+
+/// How a unit stands to its goal, from `ponko_flow_status`.
+/// ```
+/// assert_eq!(ponko_ffi::PonkoFlowStatus::PONKO_FLOW_NO_WAY as u32, 0);
+/// ```
+#[repr(C)]
+#[allow(non_camel_case_types)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PonkoFlowStatus {
+    /// No way leads on from here (outside the grid, or no goal).
+    PONKO_FLOW_NO_WAY = 0,
+    /// On its way, or on a wall it is led out of.
+    PONKO_FLOW_MOVING = 1,
+    /// In a goal's cell.
+    PONKO_FLOW_ARRIVED = 2,
+    /// In the cell nearest to a goal: that one is on a wall, outside the
+    /// grid or behind walls.
+    PONKO_FLOW_AS_NEAR_AS_POSSIBLE = 3,
+}
+
+/// How a unit at `pos` stands to its goal (`PONKO_FLOW_NO_WAY` for a null
+/// field).
+/// ```
+/// let s = unsafe { ponko_ffi::ponko_flow_status(std::ptr::null(), Default::default()) };
+/// assert_eq!(s, ponko_ffi::PonkoFlowStatus::PONKO_FLOW_NO_WAY);
+/// ```
+/// # Safety
+/// `flow` must be null or live, and not being computed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_flow_status(flow: *const PonkoFlowField, pos: PonkoVec2) -> PonkoFlowStatus {
+    // SAFETY: forwarded caller contract.
+    match unsafe { flow.as_ref() }.map(|f| f.0.status_at(to_c(pos))) {
+        None | Some(FlowStatus::NoWay) => PonkoFlowStatus::PONKO_FLOW_NO_WAY,
+        Some(FlowStatus::Moving) => PonkoFlowStatus::PONKO_FLOW_MOVING,
+        Some(FlowStatus::Arrived) => PonkoFlowStatus::PONKO_FLOW_ARRIVED,
+        Some(FlowStatus::AsNearAsPossible) => PonkoFlowStatus::PONKO_FLOW_AS_NEAR_AS_POSSIBLE,
+    }
+}
+
+/// Unit direction toward the nearest goal from `pos` or out of a wall, or
+/// zero (there, as near as possible, outside, or for a null field).
 /// ```
 /// let d = unsafe { ponko_ffi::ponko_flow_direction(std::ptr::null(), Default::default()) };
 /// assert_eq!(d, Default::default());
@@ -239,8 +312,9 @@ pub unsafe extern "C" fn ponko_flow_direction(flow: *const PonkoFlowField, pos: 
     }
 }
 
-/// Length of the shortest way from `pos` to a goal in world units (slow
-/// ground counts as longer). `PONKO_NOT_FOUND` if no goal can be reached.
+/// Length of the shortest way from `pos` to a goal, or the nearest place to
+/// it, in world units (slow ground counts as longer). `PONKO_NOT_FOUND` on a
+/// wall and outside the grid.
 /// ```
 /// let mut d = 0.0;
 /// assert_eq!(unsafe { ponko_ffi::ponko_flow_distance(std::ptr::null(), Default::default(), &mut d) } as u32, 1);
@@ -259,7 +333,7 @@ pub unsafe extern "C" fn ponko_flow_distance(
         match f.0.distance_at(to_c(pos)) {
             // SAFETY: forwarded caller contract.
             Some(d) => unsafe { out(out_distance, d) },
-            None => Err(error(PonkoStatus::PONKO_NOT_FOUND, "no goal can be reached from here")),
+            None => Err(error(PonkoStatus::PONKO_NOT_FOUND, "no way leads from here to a goal")),
         }
     })
 }
