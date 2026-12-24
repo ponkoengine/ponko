@@ -1095,7 +1095,7 @@ pub unsafe extern "C" fn ponko_ctx_create_texture_array(
     })
 }
 
-/// Loads `count` images from assets/, all the same size, into a texture
+/// Loads `count` images from assets/ (smaller ones are scaled up) into a texture
 /// array, one layer each (Rust `Graphics::load_texture_array`). `kind` is
 /// `PONKO_TEXTURE_COLOR` or `PONKO_TEXTURE_DATA`.
 /// # Safety
