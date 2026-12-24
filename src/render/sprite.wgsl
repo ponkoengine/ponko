@@ -105,7 +105,7 @@ fn letter_cover(cover: f32, ink: f32) -> f32 {
 
 fn sprite_color(in: VertexOut) -> vec4<f32> {
     let texel = textureSample(sprite_texture, sprite_sampler, in_frame(in.uv, in.frame));
-    return vec4<f32>(texel.rgb, letter_cover(clamp(texel.a, 0.0, 1.0), in.ink));
+    return vec4<f32>(texel.rgb, letter_cover(texel.a, in.ink));
 }
 
 @fragment
