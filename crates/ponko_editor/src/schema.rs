@@ -36,6 +36,11 @@ pub struct Catalog {
     files: BTreeMap<String, Value>,
     /// The game's collision layers that touch no other.
     alone: BTreeSet<String>,
+    /// Settings of the project that the game's code sets to something else, by
+    /// their keys, such as `window.size`.
+    set_in_code: Map<String, Value>,
+    /// The type of the game's own settings in the project file.
+    game_settings: Option<Component>,
     /// Goes up with every change.
     version: usize,
 }
@@ -65,6 +70,17 @@ impl Catalog {
         if let Some(layers) = list["collision_layers"].as_object().filter(|_| from_game) {
             let alone = layers.iter().filter(|(_, touched)| **touched == json!([]));
             self.alone = alone.map(|(name, _)| name.clone()).collect();
+        }
+        if from_game {
+            self.set_in_code = list["set_in_code"].as_object().cloned().unwrap_or_default();
+            let own = &list["game_settings"];
+            let known = |value: &Value| (!value.is_null()).then(|| value.clone());
+            self.game_settings = own["name"].as_str().map(|name| Component {
+                name: name.to_string(),
+                schema: known(&own["schema"]),
+                default: known(&own["default"]),
+                from_game,
+            });
         }
         let of = |kind: &str| list[kind].as_array().cloned().unwrap_or_default();
         for item in of("files") {
@@ -106,8 +122,42 @@ impl Catalog {
         self.list.retain(|_, c| !c.from_game);
         self.in_game.clear();
         self.alone.clear();
+        self.set_in_code.clear();
+        self.game_settings = None;
         self.resources.retain(|_, c| !c.from_game);
         self.version += 1;
+    }
+
+    /// Takes the collision layers from the project file, so that they are
+    /// known before the game ran. Where code sets them, the game knows better.
+    pub fn take_layers(&mut self, names: &[String], apart: &[[String; 2]]) {
+        let in_code = |key: &str| self.set_in_code.contains_key(key);
+        if in_code("physics.layers") || in_code("physics.apart") {
+            return;
+        }
+        let mut all: Vec<&str> = names.iter().map(String::as_str).collect();
+        if !all.contains(&"default") {
+            all.push("default");
+        }
+        let touch = |a: &str, b: &str| !apart.iter().any(|[x, y]| (x == a && y == b) || (x == b && y == a));
+        let alone = all.iter().filter(|a| all.iter().all(|b| !touch(a, b)));
+        self.alone = alone.map(ToString::to_string).collect();
+        let names = json!(all);
+        for component in self.list.values_mut().chain(self.resources.values_mut()) {
+            if let Some(schema) = &mut component.schema {
+                name_layers(schema, &names);
+            }
+        }
+        self.version += 1;
+    }
+
+    /// What code sets the project's setting `key` to.
+    pub fn set_in_code(&self, key: &str) -> Option<&Value> {
+        self.set_in_code.get(key)
+    }
+
+    pub fn game_settings(&self) -> Option<&Component> {
+        self.game_settings.as_ref()
     }
 
     /// Whether the game said that it has component `name`.
@@ -185,6 +235,21 @@ impl Catalog {
     /// out filled in from the default.
     pub fn filled(&self, name: &str, value: &Value) -> Value {
         self.get(name).map_or_else(|| value.clone(), |c| c.filled(value))
+    }
+}
+
+/// Gives the collision layers in a schema these names.
+fn name_layers(schema: &mut Value, names: &Value) {
+    match schema {
+        Value::Object(map) => {
+            if map.get("format").is_some_and(|format| format == "collision-layer") {
+                map.insert("enum".into(), names.clone());
+            } else {
+                map.values_mut().for_each(|inner| name_layers(inner, names));
+            }
+        }
+        Value::Array(list) => list.iter_mut().for_each(|inner| name_layers(inner, names)),
+        _ => {}
     }
 }
 

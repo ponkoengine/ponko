@@ -30,7 +30,7 @@ mod transform;
 pub mod vector;
 
 pub use asset::title as asset_title;
-pub use choice::fit;
+pub use choice::{fit, one_of};
 pub use color::by_keys;
 pub use entity::{picked, picking};
 pub use object::rows;
@@ -137,6 +137,8 @@ pub struct Env<'e> {
     /// Whether a colour can't be brighter than the screen's white, as where
     /// it is a code.
     pub dull: bool,
+    /// What the numbers of a list are called: "X", "Y".
+    pub letters: [&'static str; 4],
     /// Set by a field for the change that is going on to be taken back.
     pub cancel: bool,
     pub asks: Vec<Ask>,
@@ -173,6 +175,7 @@ impl<'e> Env<'e> {
             heard: None,
             code: false,
             dull: false,
+            letters: vector::LETTERS,
             cancel: false,
             asks: Vec::new(),
             left: 0.0,

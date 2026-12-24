@@ -264,6 +264,8 @@ pub struct Ctx {
     pub(crate) scene_resources: serde_json::Map<String, serde_json::Value>,
     /// From `Game::from_project`.
     pub(crate) project: Option<Box<crate::project::RunningProject>>,
+    /// From `Game::project_settings`.
+    pub(crate) own_settings: Option<crate::game::OwnSettings>,
     /// The look of the level that is on the screen.
     pub(crate) look: crate::look::show::ShownLook,
     /// The editor's undo and redo history and Play snapshot, shared by the
@@ -600,6 +602,7 @@ impl Ctx {
             scene_file: None,
             scene_resources: serde_json::Map::new(),
             project: None,
+            own_settings: None,
             look: Default::default(),
             editor: crate::editor::Editor::default(),
             input: Input::new(),

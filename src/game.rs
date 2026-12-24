@@ -22,8 +22,10 @@ use ponko_ecs::World;
 mod batch;
 #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
 mod embed;
+mod own_settings;
 mod plugin;
 mod project;
+pub(crate) use own_settings::OwnSettings;
 #[cfg(feature = "window")]
 pub(crate) mod refresh_range;
 mod server;
@@ -475,6 +477,8 @@ pub struct Game {
     /// Reload asset and data files when they change (`PONKO_HOT_RELOAD` overrides).
     hot_reload: bool,
     pixel_art: Option<crate::d2::PixelPerfect>,
+    window_fit: crate::window::WindowFit,
+    resizable: bool,
     default_filter: crate::texture::TextureFilter,
     level_classes: crate::tilemap::classes::LevelClasses,
     /// From `image_limits`: `None` leaves the process's limits as they are.
@@ -526,6 +530,7 @@ pub struct Game {
     crash: crate::crash::CrashReports,
     /// From `from_project`, with what the builder held then.
     project: Option<Box<project::Made>>,
+    own_settings: Option<OwnSettings>,
 }
 
 #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
@@ -1155,6 +1160,8 @@ impl Game {
             control: control::env_control(),
             hot_reload: cfg!(debug_assertions),
             pixel_art: None,
+            window_fit: Default::default(),
+            resizable: true,
             default_filter: Default::default(),
             level_classes: Default::default(),
             image_limits: None,
@@ -1184,6 +1191,7 @@ impl Game {
             gamepad_backend: None,
             crash: crate::crash::CrashReports::default(),
             project: None,
+            own_settings: None,
         };
         game.insert_system(Phase::SimLast, System::last(crate::systems::expire_lifetimes));
         #[cfg(feature = "3d")]
@@ -2877,6 +2885,38 @@ impl Game {
         self
     }
 
+    /// How the 2D world fills a window that isn't as big as the game was made
+    /// for: a larger one shows more of the world (as it is by default) or shows
+    /// it larger. [`pixel_art`](Self::pixel_art) has a way of its own, by whole
+    /// steps. In 3D the picture always grows with the window, and what is drawn
+    /// on the screen keeps its size
+    /// ([`Ui::set_scale`](crate::ui::Ui::set_scale) changes that).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::window::WindowFit;
+    /// Game::new("Crabs", 800, 600).window_fit(WindowFit::Scale).run_headless_with(0, |ctx| {
+    ///     assert_eq!(ctx.camera.visible_rect().size(), vec2(800.0, 600.0));
+    /// });
+    /// ```
+    pub fn window_fit(mut self, fit: crate::window::WindowFit) -> Self {
+        self.window_fit = fit;
+        self
+    }
+
+    /// Whether the player can change the window's size by its edges; on by
+    /// default. The web page and a phone size it themselves.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let game = Game::new("Cards", 800, 600).resizable(false);
+    /// # game.run_headless(1);
+    /// ```
+    pub fn resizable(mut self, on: bool) -> Self {
+        self.resizable = on;
+        self
+    }
+
     /// How textures are sampled in 2D unless
     /// [`set_texture_filter`](crate::gfx::Graphics::set_texture_filter)
     /// says otherwise: smooth by default.
@@ -3052,6 +3092,9 @@ impl Game {
         ctx.gfx.default_filter = self.default_filter;
         if let Some(pixels) = self.pixel_art {
             ctx.camera.set_pixel_art(pixels);
+        } else if self.window_fit == crate::window::WindowFit::Scale {
+            ctx.camera
+                .set_drawn_for(Vec2::new(self.width as f32, self.height as f32));
         }
         if headless {
             ctx.set_headless(true);
@@ -3409,6 +3452,7 @@ impl Game {
             } else {
                 crate::window::WindowMode::Windowed
             },
+            resizable: self.resizable,
             ..Default::default()
         }
     }

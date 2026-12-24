@@ -272,6 +272,26 @@ saved by itself, and **Undo** takes a change back.
 Drag a material onto something in the view to put it there; with **Shift**, onto
 all its parts.
 
+## Settings
+
+**File > Project Settings…** (**Ctrl+,**, on a Mac **⌘,**) shows what counts for
+the whole game: its title and icon, the first level, the window, physics,
+languages, sound and what is in the download. Type a word to find a setting; it
+may be the word of another engine, such as "vertical sync" or "main scene".
+
+- What you change is written to [`assets/project.json`](project.md), and a
+  running game takes on nearly all of it at once. What only counts at the next
+  start says so.
+- **Collision layers** are kinds of things, such as player, enemy and coin. Tick
+  which of them touch. Give one another name there and it changes at every
+  collider that is on it, after showing you where.
+- **In a larger window** says whether a big screen shows more of the world or
+  shows it larger. The sketch under it has three screens.
+- **Your Own** has the settings of your game's own type, with their help and
+  ranges: [Settings of your own](project.md#settings-of-your-own).
+- If the game's code sets one of them, the page says to what: code has the last
+  word.
+
 ## Files
 
 The **Files** panel shows the project's `assets/`. Drag a file into the view

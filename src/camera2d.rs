@@ -44,8 +44,27 @@ pub struct Camera2D {
     window: Vec2,
     /// Physical pixels per logical pixel of the window.
     density: f32,
-    /// The size the game's art is drawn for (`Game::pixel_art`).
-    pixel_art: Option<PixelPerfect2D>,
+    /// The size the game is made for, if it is shown larger in a larger
+    /// window.
+    made_for: Option<MadeFor>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum MadeFor {
+    /// By whole steps (`Game::pixel_art`).
+    Pixels(PixelPerfect2D),
+    /// By any (`WindowFit::Scale`).
+    Size(Vec2),
+}
+
+impl MadeFor {
+    /// The zoom that shows all of it in a window.
+    fn zoom(self, window: Vec2, density: f32) -> f32 {
+        match self {
+            Self::Pixels(pixels) => pixels.zoom_at_density(window, density),
+            Self::Size(size) => (window / size.max(Vec2::ONE)).min_element().max(1e-3),
+        }
+    }
 }
 
 impl Camera2D {
@@ -60,7 +79,7 @@ impl Camera2D {
             layers: RenderLayers::ALL,
             window: viewport,
             density: 1.0,
-            pixel_art: None,
+            made_for: None,
         }
     }
 
@@ -70,7 +89,7 @@ impl Camera2D {
         if self.window == window && self.density == density {
             return;
         }
-        let Some(pixels) = self.pixel_art else {
+        let Some(made_for) = self.made_for else {
             self.window = window;
             self.density = density;
             return;
@@ -78,33 +97,61 @@ impl Camera2D {
         // The same world point stays in the middle, and what the game
         // zoomed in by stays too.
         let center = self.center();
-        let zoomed = self.zoom / pixels.zoom_at_density(self.window, self.density);
+        let zoomed = self.zoom / made_for.zoom(self.window, self.density);
         self.window = window;
         self.density = density;
-        self.zoom = pixels.zoom_at_density(window, density) * zoomed;
+        self.zoom = made_for.zoom(window, density) * zoomed;
         self.look_at(center);
     }
 
     /// Shows the world in whole window pixels per art pixel from now on
     /// (`Game::pixel_art`), with the art's first screen in the middle.
     pub(crate) fn set_pixel_art(&mut self, pixels: PixelPerfect2D) {
-        self.pixel_art = Some(pixels);
-        self.zoom = pixels.zoom_at_density(self.window, self.density);
+        self.made_for = Some(MadeFor::Pixels(pixels));
+        self.zoom = self.whole_zoom();
         self.look_at(pixels.resolution / 2.0);
     }
 
-    /// The zoom that shows the world at its own size: 1, or the whole number
-    /// of pixels per art pixel of `Game::pixel_art`.
+    /// Shows the world larger in a window larger than `size`, which it is
+    /// made for (`WindowFit::Scale`), with its first screen in the middle.
+    pub(crate) fn set_drawn_for(&mut self, size: Vec2) {
+        self.made_for = Some(MadeFor::Size(size));
+        self.zoom = self.whole_zoom();
+        self.look_at(size / 2.0);
+    }
+
+    /// Has what it shows made for another size, in the same way: the middle
+    /// and what the game zoomed in by stay.
+    pub(crate) fn change_drawn_for(&mut self, size: Vec2) {
+        let made_for = match self.made_for {
+            None => return,
+            Some(MadeFor::Pixels(pixels)) => MadeFor::Pixels(PixelPerfect2D {
+                resolution: size,
+                ..pixels
+            }),
+            Some(MadeFor::Size(_)) => MadeFor::Size(size),
+        };
+        let center = self.center();
+        let zoomed = self.zoom / self.whole_zoom();
+        self.made_for = Some(made_for);
+        self.zoom = self.whole_zoom() * zoomed;
+        self.look_at(center);
+    }
+
+    /// The zoom that shows the world at its own size: 1, or what
+    /// `Game::pixel_art` and `Game::window_fit` make of the window.
     pub(crate) fn whole_zoom(&self) -> f32 {
-        self.pixel_art
-            .map_or(1.0, |pixels| pixels.zoom_at_density(self.window, self.density))
+        self.made_for
+            .map_or(1.0, |made_for| made_for.zoom(self.window, self.density))
     }
 
     /// Where the world is drawn from: the art pixel nearest to `position`,
     /// so nothing shimmers while the camera moves by less than one.
     fn drawn_position(&self) -> Vec2 {
-        self.pixel_art
-            .map_or(self.position, |p| p.snap_point(self.position, self.zoom))
+        match self.made_for {
+            Some(MadeFor::Pixels(pixels)) => pixels.snap_point(self.position, self.zoom),
+            _ => self.position,
+        }
     }
 
     /// Physical pixels per logical pixel of the window.

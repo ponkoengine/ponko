@@ -8,6 +8,7 @@
 
 mod image;
 mod material;
+pub mod project;
 
 pub use self::image::squares;
 

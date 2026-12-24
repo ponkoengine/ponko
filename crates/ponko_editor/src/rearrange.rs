@@ -134,6 +134,24 @@ pub fn rename(editor: &mut Editor, from: &str, to: &str) {
     start(editor, Renames(vec![(from.into(), to.into())]), question, label, true);
 }
 
+/// Gives collision layer `from` the name `to` in the project file and
+/// wherever something is on it, asking first if that is more than the file.
+pub fn rename_layer(editor: &mut Editor, from: &str, to: &str) {
+    // What was just changed on the page goes into the file first.
+    editor.sheets.seal();
+    editor.go_on_with_sheets();
+    let Some(plan) = plan(editor, What::Layer, Renames(vec![(from.into(), to.into())])) else {
+        return;
+    };
+    let label = format!("Layer {from} is {to} now");
+    let only = plan.code.is_empty() && plan.changes.iter().all(|c| c.file == "assets/project.json");
+    if only {
+        carry_out(editor, &plan, &BTreeSet::new(), label, false);
+    } else {
+        ask(editor, plan, format!("Rename layer {from} to {to}"), label, false);
+    }
+}
+
 fn start(editor: &mut Editor, renames: Renames, title: String, label: String, show: bool) {
     let Some(plan) = plan(editor, What::Move, renames) else {
         return;
@@ -263,6 +281,7 @@ fn rename_in_levels(
         catalog: &editor.catalog,
         renames,
         stays: what == What::Replace,
+        layers: what == What::Layer,
     };
     let mut changed = Vec::new();
     for level in &mut editor.levels {
@@ -283,11 +302,7 @@ fn rename_in_levels(
 /// Has everything open go on after `step`: tabs under their new names, and
 /// levels knowing what is in their files. Gives `levels` those names, too.
 fn go_on(editor: &mut Editor, step: &Step, levels: Vec<(String, Vec<Renamed>)>) -> Vec<(String, Vec<Renamed>)> {
-    let renames = if step.what == What::Replace {
-        &[][..]
-    } else {
-        &step.renames.0
-    };
+    let renames = if step.what.moves() { &step.renames.0 } else { &[][..] };
     for (from, to) in renames {
         editor.workspace.files.renamed(from, to);
         editor.renamed(from, to);
@@ -301,9 +316,7 @@ fn go_on(editor: &mut Editor, step: &Step, levels: Vec<(String, Vec<Renamed>)>) 
         project.rescan();
     }
     let new_name = |name: String| {
-        let new = (step.what != What::Replace)
-            .then(|| step.renames.new_name(&name))
-            .flatten();
+        let new = (step.what.moves()).then(|| step.renames.new_name(&name)).flatten();
         new.unwrap_or(name)
     };
     levels.into_iter().map(|(name, done)| (new_name(name), done)).collect()
@@ -811,7 +824,10 @@ fn ask_move(ui: &mut Ui, editor: &mut Editor, asking: &mut Asking, room: f32) ->
             }
             if !maybes.is_empty() {
                 ui.add_space(space::M);
-                let text = "The game may mean the file here. Tick what is to be changed, too:";
+                let text = match plan.what {
+                    What::Layer => "The layer may be meant here. Tick what is to be changed, too:",
+                    _ => "The game may mean the file here. Tick what is to be changed, too:",
+                };
                 ui.add(Label::new(RichText::new(text).color(t.text_dim)).wrap());
                 for (maybe, (text, times)) in &maybes {
                     let mut on = ticked.contains(maybe);
@@ -843,6 +859,7 @@ fn ask_move(ui: &mut Ui, editor: &mut Editor, asking: &mut Asking, room: f32) ->
             What::Replace => "Use it",
             What::Follow => "Use them",
             What::Move if words.starts_with("Rename") => "Rename",
+            What::Layer => "Rename",
             What::Move => "Move",
         };
         if plan.over.is_empty() {
@@ -1140,5 +1157,63 @@ mod tests {
         assert_eq!(editor.level().unwrap().name, "levels/two.json");
         assert!(editor.save("levels/two.json"));
         assert!(!to.with_file_name("sea").exists() && !after.contains_key("levels/one.json"));
+    }
+
+    #[test]
+    fn a_collision_layer_is_renamed_wherever_something_is_on_it() {
+        let root = settings::folder().unwrap().join("renamed_layer");
+        let _ = std::fs::remove_dir_all(&root);
+        let write = |file: &str, text: &str| write_file(&root.join(file), text).unwrap();
+        write("Cargo.toml", "[package]\nname = \"reef\"\n");
+        let code = "fn main() {\n    say(\"crab\");\n    let near = QueryFilter::default().layers([\"crab\"]);\n}\n";
+        write("src/main.rs", code);
+        let project = json!({
+            "title": "crab", "physics": { "layers": ["crab", "wall"], "apart": [["crab", "wall"]] },
+        });
+        write(
+            "assets/project.json",
+            &ponko::project::file_text(project.as_object().unwrap()),
+        );
+        let on = |layer: &str| {
+            json!({ "entity": 1, "components": {
+                "Name": "crab", "Collider": { "shape": { "Ball": { "radius": 4.0 } }, "layer": layer },
+            } })
+        };
+        let level = |layer: &str| json!({ "format": "ponko-world", "version": 1, "entities": [on(layer)] });
+        write("assets/levels/one.json", &level("crab").to_string());
+        let mut editor = Editor::new(&egui::Context::default(), None, Settings::default());
+        editor.builds_ahead = false;
+        editor.open_project(&root);
+        // The names are known without the game having run.
+        let schema = editor
+            .catalog
+            .get("Collider")
+            .unwrap()
+            .schema
+            .clone()
+            .unwrap()
+            .to_string();
+        assert!(schema.contains(r#"["crab","wall","default"]"#), "{schema}");
+        assert!(editor.catalog.touches_nothing(&json!("wall")).is_none());
+
+        let before = files_of(&editor);
+        rename_layer(&mut editor, "crab", "enemy");
+        let Some(Asking::Move { plan, .. }) = &editor.files.asking else {
+            panic!("no question")
+        };
+        assert_eq!((plan.code.len(), plan.code[0].line), (1, 3), "the line about layers");
+        answer(&mut editor, Answer::Do);
+        let after = files_of(&editor);
+        let now: Value = serde_json::from_str(&after["project.json"]).unwrap();
+        assert_eq!(
+            now["physics"],
+            json!({ "layers": ["enemy", "wall"], "apart": [["enemy", "wall"]] })
+        );
+        assert_eq!(now["title"], "crab");
+        let one: Value = serde_json::from_str(&after["levels/one.json"]).unwrap();
+        assert_eq!(one, level("enemy"));
+        assert_eq!(std::fs::read_to_string(root.join("src/main.rs")).unwrap(), code);
+        undo(&mut editor, false);
+        assert_eq!(files_of(&editor), before);
     }
 }

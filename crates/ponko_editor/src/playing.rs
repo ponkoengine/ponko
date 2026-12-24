@@ -162,6 +162,7 @@ impl Editor {
             Event::Components(list) => {
                 self.catalog.forget_game();
                 self.catalog.add(&list, true);
+                self.know_project();
             }
             Event::GameStarted => {
                 self.log.game_started();
