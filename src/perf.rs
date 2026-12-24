@@ -715,7 +715,7 @@ pub use crate::profile_scope;
 /// field.compute(&nav, &[vec2(40.0, 40.0)]);
 /// println!("flow field in {:.2} ms", start.elapsed().as_secs_f64() * 1000.0);
 /// ```
-pub use web_time::Instant;
+pub use ponko_base::clock::Instant;
 
 #[cfg(test)]
 mod render_history_tests {
