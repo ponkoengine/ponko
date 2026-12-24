@@ -188,7 +188,10 @@ fn a_click_picks_what_is_there_and_stops_the_game() {
     assert_eq!(picked["entity"]["name"], "Player");
     let corner = |i: usize| -> Vec2 { serde_json::from_value(picked["entity"]["corners"][i].clone()).unwrap() };
     let at = vec2(104.0, 97.0);
-    assert!(corner(0).cmple(at).all() && corner(2).cmpge(at).all(), "around the click");
+    assert!(
+        corner(0).cmple(at).all() && corner(2).cmpge(at).all(),
+        "around the click"
+    );
     let miss = game.look(json!({ "pick_at": [790, 10] }));
     assert_eq!((&miss["picks"], &miss["picked"]), (&json!(2), &Value::Null));
 }
@@ -247,5 +250,8 @@ fn in_3d_a_ground_is_picked_only_where_nothing_stands_on_it() {
     assert_eq!(corners.len(), 8);
     let min = corners.iter().fold(Vec2::MAX, |min, at| min.min(*at));
     let max = corners.iter().fold(Vec2::MIN, |max, at| max.max(*at));
-    assert!(min.cmple(vec2(400.0, 300.0)).all() && max.cmpge(vec2(400.0, 300.0)).all(), "{min} {max}");
+    assert!(
+        min.cmple(vec2(400.0, 300.0)).all() && max.cmpge(vec2(400.0, 300.0)).all(),
+        "{min} {max}"
+    );
 }

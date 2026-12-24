@@ -373,8 +373,10 @@ fn corners(ctx: &Ctx, e: Entity) -> Value {
         return json!(around.map(|corner| ctx.camera.world_to_screen(place(corner)).to_array()));
     }
     #[cfg(feature = "3d")]
-    if let (Some(t), Some(model)) = (world.get::<crate::d3::Transform>(e), world.get::<crate::render::Model>(e))
-        && let Some((min, max)) = ctx.gfx.assets3d.live_box(model.mesh.id)
+    if let (Some(t), Some(model)) = (
+        world.get::<crate::d3::Transform>(e),
+        world.get::<crate::render::Model>(e),
+    ) && let Some((min, max)) = ctx.gfx.assets3d.live_box(model.mesh.id)
     {
         let matrix = t.matrix();
         let corner = |i: usize| {
