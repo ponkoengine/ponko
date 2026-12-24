@@ -100,6 +100,9 @@ pub struct Editor {
     pub preview_among: Vec<String>,
     /// What the Files panel is to show next: an asset, or `uses:` and one.
     pub show_in_files: Option<String>,
+    /// The files selected in the Files panel last, if nothing in a level
+    /// was selected since: the inspector shows how they are used.
+    pub chosen_files: Vec<String>,
     /// Whether the files are shown over the view for one drag.
     pub drawer: bool,
     /// Files on their way in from the system's file manager.
@@ -168,6 +171,7 @@ impl Editor {
             preview: None,
             preview_among: Vec::new(),
             show_in_files: None,
+            chosen_files: Vec::new(),
             drawer: false,
             import: Import::default(),
             files: rearrange::Files::default(),

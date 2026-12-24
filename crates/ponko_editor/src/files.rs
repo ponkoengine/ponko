@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::code;
+use crate::{asset_settings, code};
 use crate::editor::{Editor, Request};
 use crate::index::COOK;
 use crate::log::Level as Weight;
@@ -200,7 +200,7 @@ pub fn duplicate(editor: &mut Editor, names: &[String]) -> Vec<String> {
     let Some(project) = &mut editor.project else {
         return Vec::new();
     };
-    let mut copies = Vec::new();
+    let (mut copies, mut pairs) = (Vec::new(), Vec::new());
     let mut failed = None;
     for name in names {
         let folder = project.asset(name).is_some_and(|a| a.folder);
@@ -211,11 +211,17 @@ pub fn duplicate(editor: &mut Editor, names: &[String]) -> Vec<String> {
             .filter(|(base, n)| !base.is_empty() && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
         let copy = project.free_name(parent(name), base.map_or(stem, |(base, _)| base), ending);
         match copy_all(&project.file(name), &project.file(&copy)) {
-            Ok(()) => copies.push(copy),
+            Ok(()) => {
+                if !folder {
+                    pairs.push((name.clone(), copy.clone()));
+                }
+                copies.push(copy);
+            }
             Err(error) => failed = Some(format!("Can't copy {}: {error}", title(name))),
         }
     }
     project.rescan();
+    asset_settings::copy(editor, &pairs);
     if let Some(text) = failed {
         editor.toast(Weight::Error, text);
     }

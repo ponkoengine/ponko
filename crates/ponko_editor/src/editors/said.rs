@@ -131,7 +131,7 @@ impl<'a> Rows<'a> {
     }
 
     /// A value that is written once the typing or dragging ends.
-    fn typed(&mut self, ui: &Ui, response: &egui::Response, of: In, path: &[&str], value: Value, label: &str) {
+    pub fn typed(&mut self, ui: &Ui, response: &egui::Response, of: In, path: &[&str], value: Value, label: &str) {
         let ours = |t: &Typing| t.of == of && t.path == path && t.names == self.names;
         if response.changed() {
             let typing = Typing {
@@ -439,7 +439,7 @@ fn kind(project: &Project, name: &str) -> Option<AssetKind> {
     matches!(kind, AssetKind::Image | AssetKind::Sound | AssetKind::Model).then_some(kind)
 }
 
-fn is_aseprite(name: &str) -> bool {
+pub fn is_aseprite(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     name.ends_with(".aseprite") || name.ends_with(".ase")
 }

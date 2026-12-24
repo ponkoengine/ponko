@@ -22,6 +22,7 @@ pub use self::new::NewFile;
 use super::{Panel, PanelDef, Place};
 use crate::commands::COMMAND_SHIFT;
 use crate::editor::{Editor, Request};
+use crate::editors::said;
 use crate::import::Target;
 use crate::theme::{size, space, theme};
 use crate::{files, icons, rearrange, widgets};
@@ -123,6 +124,8 @@ pub struct Files {
     rectangle: Option<Pos2>,
     /// Whether the panel has the keys: it was clicked last.
     keys: bool,
+    /// What was selected when the inspector was last told of it.
+    told: HashSet<String>,
 }
 
 /// Where the tiles or rows go.
@@ -751,6 +754,13 @@ impl Panel for Files {
             self.nothing(ui, editor);
         } else {
             self.grid(ui, editor);
+        }
+        let clicked = self.keys && ui.input(|i| i.pointer.any_released());
+        if self.keys && (clicked || self.told != self.picked) {
+            self.told.clone_from(&self.picked);
+            let chosen = self.chosen();
+            let some = editor.project.as_ref().is_some_and(|p| said::has_settings(p, &chosen));
+            editor.chosen_files = if some { chosen } else { Vec::new() };
         }
         let over = editor.dropping_over();
         if let Some(Target::Folder(_)) = over {

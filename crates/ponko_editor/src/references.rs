@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::index::{self, COOK, Named, path_beside, resolve};
 use crate::literals::{Lang, Literal, literals};
+use crate::pieces;
 use crate::project::AssetKind;
 use crate::schema::Catalog;
 
@@ -176,6 +177,9 @@ impl Reader<'_> {
         } else {
             text.to_string()
         };
+        // Of `kit.glb#Wall`, the object stays.
+        let object = plain[pieces::file(&plain).len()..].to_string();
+        let plain = pieces::file(&plain).to_string();
         let outside = index::from_itself(path, Some(&kind))
             || matches!(
                 format,
@@ -188,7 +192,7 @@ impl Reader<'_> {
         let all = self.renames.0.is_empty();
         let Some(asset) = asset else {
             let named = files.into_iter().find(|f| all || self.renames.new_name(f).is_some())?;
-            let new = self.renames.after(&named);
+            let new = self.renames.after(&named) + &object;
             return Some((named, new, Sure::Code));
         };
         let [names] = files.as_slice() else { return None };
@@ -220,7 +224,7 @@ impl Reader<'_> {
         if !all && new == plain {
             return None;
         }
-        let new = if quoted { index::to_address(&new) } else { new };
+        let new = if quoted { index::to_address(&new) } else { new + &object };
         let sure = self.sure(path, kind, way, format);
         Some((names.clone(), new, sure))
     }

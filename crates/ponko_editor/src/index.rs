@@ -13,6 +13,7 @@ use serde::de::IgnoredAny;
 use serde_json::Value;
 
 use crate::literals::{Lang, literals};
+use crate::pieces;
 use crate::project::{Asset, AssetKind, kind_of};
 
 /// The settings of `ponko cook`, in the assets folder.
@@ -329,6 +330,8 @@ pub fn to_address(name: &str) -> String {
 /// What `text` means in file `from` (its path in the project), given the
 /// names of all assets. `outside`: it names them [`from_itself`].
 pub fn resolve(text: &str, from: &str, outside: bool, names: &HashSet<&str>) -> Named {
+    // An object of a model is in its file.
+    let text = pieces::file(text);
     let in_assets = from.strip_prefix("assets/");
     let direct = in_code(text);
     let ending = from.rsplit('.').next().unwrap_or("");
@@ -574,6 +577,7 @@ fn both_ends(path: &Path, size: u64) -> std::io::Result<(Vec<u8>, u64)> {
 
 /// Whether a text looks like a file's name: it has an ending.
 pub fn could_name(text: &str) -> bool {
+    let text = pieces::file(text);
     let file = text.rsplit('/').next().unwrap_or(text);
     let Some((stem, ending)) = file.rsplit_once('.') else {
         return false;

@@ -268,6 +268,18 @@ fn texts(files: BTreeMap<String, Value>) -> Vec<(String, Option<Vec<u8>>)> {
 /// Changes what is said of `names`, as one step to undo. `sets` gives the
 /// values of each.
 pub fn change<'a>(editor: &mut Editor, of: In, names: &[String], label: String, sets: &dyn Fn(&str) -> Vec<Set<'a>>) {
+    change_with(editor, of, names, label, sets, Vec::new());
+}
+
+/// [`change`] that writes some more files in the same step.
+pub fn change_with<'a>(
+    editor: &mut Editor,
+    of: In,
+    names: &[String],
+    label: String,
+    sets: &dyn Fn(&str) -> Vec<Set<'a>>,
+    more: Vec<(String, Option<Vec<u8>>)>,
+) {
     let Some(project) = &editor.project else { return };
     let mut change = Change {
         project,
@@ -294,8 +306,30 @@ pub fn change<'a>(editor: &mut Editor, of: In, names: &[String], label: String, 
     let filled = fill();
     let files = change.files;
     match filled {
-        Ok(()) => write(editor, of, files, names, label),
+        Ok(()) => write(editor, of, files, names, label, more),
         Err(why) => editor.toast(Weight::Error, format!("Nothing was changed. {why}")),
+    }
+}
+
+/// Says of the second of each pair what is said of the first alone.
+pub fn copy(editor: &mut Editor, pairs: &[(String, String)]) {
+    for of in [In::Use, In::Pack] {
+        let Some(project) = &editor.project else { return };
+        let own = |(from, to): &(String, String)| {
+            let own = said(project, &editor.asset_settings, of, from).ok()?.own;
+            (!own.is_empty()).then(|| (to.clone(), own))
+        };
+        let all: HashMap<String, Map<String, Value>> = pairs.iter().filter_map(own).collect();
+        let names: Vec<String> = all.keys().cloned().collect();
+        if names.is_empty() {
+            continue;
+        }
+        let keys: BTreeSet<&str> = all.values().flat_map(|own| own.keys().map(String::as_str)).collect();
+        let paths: Vec<[&str; 1]> = keys.into_iter().map(|key| [key]).collect();
+        change(editor, of, &names, "Settings of the copy".into(), &|name| {
+            let value = |path: &[&str; 1]| all[name].get(path[0]).cloned();
+            paths.iter().map(|path| (&path[..], value(path))).collect()
+        });
     }
 }
 
@@ -355,16 +389,23 @@ pub fn use_for_folder(editor: &mut Editor, names: &[String], not: &[&[&str]]) {
         Ok(()) => {
             let folders = told.into_iter().collect::<Vec<_>>().join(", ");
             let label = format!("Use for all in {folders}");
-            write(editor, In::Use, files, names, label.clone());
+            write(editor, In::Use, files, names, label.clone(), Vec::new());
             editor.toast_with(Weight::Info, label, Some(("Undo", "files.undo")));
         }
         Err(why) => editor.toast(Weight::Error, format!("Nothing was changed. {why}")),
     }
 }
 
-fn write(editor: &mut Editor, of: In, files: BTreeMap<String, Value>, names: &[String], label: String) {
+fn write(
+    editor: &mut Editor,
+    of: In,
+    files: BTreeMap<String, Value>,
+    names: &[String],
+    label: String,
+    more: Vec<(String, Option<Vec<u8>>)>,
+) {
     let Some(project) = &editor.project else { return };
-    let texts = texts(files);
+    let mut texts = texts(files);
     if of == In::Use {
         // What the engine would refuse isn't written.
         let after = |file: &str| match texts.iter().find(|(f, _)| f == file) {
@@ -381,6 +422,7 @@ fn write(editor: &mut Editor, of: In, files: BTreeMap<String, Value>, names: &[S
             }
         }
     }
+    texts.extend(more);
     rearrange::write_files(editor, texts, label);
 }
 

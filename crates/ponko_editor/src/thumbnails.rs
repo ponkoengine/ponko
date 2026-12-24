@@ -279,6 +279,11 @@ impl Thumbnails {
             if !matches!(self.list.get(name), Some(Entry::Making)) {
                 self.list.remove(name);
             }
+            if crate::index::is_gltf(name) {
+                let of_it = |entry: &str| entry != name && crate::pieces::file(entry) == name;
+                self.list
+                    .retain(|entry, now| !of_it(entry) || matches!(now, Entry::Making));
+            }
         }
         if any {
             self.studio.start_over();

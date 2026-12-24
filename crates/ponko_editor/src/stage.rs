@@ -561,17 +561,17 @@ impl Stage {
             self.spots.insert(id, spot);
             return;
         };
-        if let (Some(at), Some(sprite)) = (&spot.flat, entity.get("Sprite")) {
-            let stand_in = json!({ "texture": STAND_IN });
-            let lost = self.missing.contains_key(&id);
-            if let Some(region) = self.region(if lost { &stand_in } else { sprite }) {
-                let mut quad = places::quad(sprite, at, region);
-                if lost {
-                    quad.image = STAND_IN.to_string();
-                }
-                quad.picture = self.picture(&quad.image);
-                spot.quad = Some(quad);
-            }
+        if let Some(at) = &spot.flat
+            && let Some((sprite, image)) = self.sprite(id, &entity)
+        {
+            let covers = self.game.ctx().gfx.sprite_box(&sprite);
+            let region = sprite.region.unwrap_or(Rect {
+                min: Vec2::ZERO,
+                max: sprite.texture.size(),
+            });
+            let mut quad = places::quad(at, covers, sprite.z, region, image);
+            quad.picture = self.picture(&quad.image);
+            spot.quad = Some(quad);
         }
         if let (Some(at), Some(model)) = (&spot.solid, entity.get("Model")) {
             let shape = if self.missing.contains_key(&id) {
@@ -936,6 +936,11 @@ impl Stage {
 
     /// Plays the sound of file `name`, or stops it if it is what plays.
     pub fn hear(&mut self, name: &str) -> Result<(), String> {
+        self.hear_as(name, false)
+    }
+
+    /// The same, around and around between its loop points if it `loops`.
+    pub fn hear_as(&mut self, name: &str, loops: bool) -> Result<(), String> {
         let ctx = self.game.ctx();
         if let Some((before, sound, playing)) = self.heard.take() {
             let on = ctx.audio.is_playing(playing);
@@ -949,7 +954,8 @@ impl Stage {
         self.game.open_audio();
         let audio = &mut self.game.ctx().audio;
         let sound = audio.try_load_stream(name).map_err(|e| e.to_string())?;
-        let playing = audio.play(sound);
+        let params = SoundParams::default().with_looping(loops);
+        let playing = audio.play_ex(sound, params);
         self.heard = Some((name.to_string(), sound, playing));
         Ok(())
     }
@@ -1054,18 +1060,32 @@ impl Stage {
         self.outlines.of(quad)
     }
 
-    /// The part of its image a sprite shows, once that is loaded.
-    fn region(&mut self, sprite: &Value) -> Option<[Vec2; 2]> {
-        let name = sprite.get("texture")?.as_str()?;
+    /// The sprite `id` shows and the name of its image, once that is loaded:
+    /// of clips, the first frame.
+    fn sprite(&mut self, id: Id, entity: &document::Entity) -> Option<(Sprite, String)> {
+        let word = |component: &str, field: &str| entity.get(component)?.get(field)?.as_str();
+        let ctx = self.game.ctx();
+        let own = ctx.world.get::<Sprite>(Entity::from_bits(id)).map(|s| *s);
+        if let Some(file) = word("SpriteAnimator", "file")
+            && !self.missing.contains_key(&id)
+            && let Ok(clips) = ctx.gfx.try_load_sprite_clips(file)
+        {
+            let first = clips.names().into_iter().next();
+            let clip = word("SpriteAnimator", "clip").map(str::to_string).or(first)?;
+            let now = clips.sprite_at(&clip, 0.0)?;
+            let (texture, region) = (now.texture, now.region);
+            let sprite = Sprite {
+                texture,
+                region,
+                ..own.unwrap_or(now)
+            };
+            return Some((sprite, file.to_string()));
+        }
+        let name = word("Sprite", "texture")?;
+        let name = if self.missing.contains_key(&id) { STAND_IN } else { name };
         let key = (AssetKind::Texture, name.to_string());
-        if name != STAND_IN && !matches!(self.loading.get(&key), Some(Loading::Done)) {
-            return None;
-        }
-        if let Some(region) = places::region(sprite) {
-            return Some(region);
-        }
-        let texture = self.game.ctx().gfx.try_load_texture(name).ok()?;
-        Some([Vec2::ZERO, vec2(texture.width() as f32, texture.height() as f32)])
+        let there = name == STAND_IN || matches!(self.loading.get(&key), Some(Loading::Done));
+        Some((own.filter(|_| there)?, name.to_string()))
     }
 
     /// The shape of terrain file `name`.

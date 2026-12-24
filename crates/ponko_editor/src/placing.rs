@@ -631,7 +631,16 @@ fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> R
             base.rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(quarter);
             json!({ "Model": { "mesh": "shape:plane" }, "ModelMaterial": { "texture": name } })
         }
-        AssetKind::Image => json!({ "Sprite": { "texture": name } }),
+        AssetKind::Image => match first_clip(project, name) {
+            Some(clip) => json!({
+                "Sprite": { "texture": name },
+                "SpriteAnimator": { "file": name, "clip": clip },
+            }),
+            None => json!({ "Sprite": { "texture": name } }),
+        },
+        AssetKind::Other if !solid && crate::editors::is_aseprite(name) => {
+            json!({ "SpriteAnimator": { "file": name } })
+        }
         AssetKind::Model if solid => json!({ "Model": { "mesh": name } }),
         AssetKind::Model => return only_3d("A model"),
         AssetKind::Sound if solid => json!({ "AudioSource3D": { "sound": name } }),
@@ -707,6 +716,15 @@ pub fn entity(stage: &mut Stage, camera: &Camera, project: &Project, name: &str,
     };
     entity.components.insert(component.into(), place);
     Ok(entity)
+}
+
+/// The clip a sheet begins with: how it stands, else the first.
+fn first_clip(project: &Project, name: &str) -> Option<String> {
+    let read = |file: &str| std::fs::read_to_string(project.file(file)).ok();
+    let said = ponko::import::settings_of(name, read).ok()?;
+    let clips = said.get("sheet")?.get("clips")?.as_object()?;
+    let idle = clips.keys().find(|name| name.to_lowercase().contains("idle"));
+    idle.or(clips.keys().next()).cloned()
 }
 
 /// Names it after its file.

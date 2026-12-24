@@ -36,6 +36,7 @@ mod overlay;
 mod palette;
 mod panels;
 mod physics;
+mod pieces;
 mod places;
 mod placing;
 mod playing;

@@ -191,6 +191,22 @@ impl TabViewer for Tabs<'_> {
     }
 
     fn ui(&mut self, ui: &mut Ui, tab: &mut Tab) {
+        if matches!(tab, Tab::Level(_)) || *tab == Tab::Panel("hierarchy".into()) {
+            // The inspector goes back from files to entities.
+            let at = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
+            let inside = at.is_some_and(|at| ui.max_rect().contains(at));
+            if inside && at.and_then(|at| ui.ctx().layer_id_at(at)) == Some(ui.layer_id()) {
+                self.editor.chosen_files.clear();
+            }
+        }
+        if let Tab::Asset(name) = tab {
+            // Its settings are in the inspector.
+            let clicked = ui.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten());
+            let inside = clicked.is_some_and(|at| ui.max_rect().contains(at));
+            if inside || !self.open.assets.contains_key(name) {
+                self.editor.chosen_files = vec![name.clone()];
+            }
+        }
         match tab {
             Tab::Panel(id) => {
                 let Some(def) = panels::find(id) else {
@@ -232,10 +248,16 @@ impl TabViewer for Tabs<'_> {
     }
 
     fn on_tab_button(&mut self, tab: &mut Tab, response: &egui::Response) {
-        if let Tab::Level(name) = tab
-            && response.clicked()
-        {
-            self.editor.set_active(name);
+        if !response.clicked() {
+            return;
+        }
+        match tab {
+            Tab::Level(name) => {
+                self.editor.set_active(name);
+                self.editor.chosen_files.clear();
+            }
+            Tab::Asset(name) => self.editor.chosen_files = vec![name.clone()],
+            Tab::Panel(_) | Tab::Welcome => {}
         }
     }
 

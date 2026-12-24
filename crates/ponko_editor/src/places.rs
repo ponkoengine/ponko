@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use ponko::prelude::*;
 use ponko::{d2, d3};
-use serde_json::Value;
 
 use crate::document::{Document, Id};
 use crate::shapes::{Loops, Picture, Shape};
@@ -105,32 +104,16 @@ impl Spot {
     }
 }
 
-/// The part of an image a sprite shows, if the component names one.
-pub fn region(sprite: &Value) -> Option<[Vec2; 2]> {
-    let region = sprite.get("region").filter(|r| r.is_object())?;
-    let corner = |name: &str| {
-        let list = region.get(name)?.as_array()?;
-        Some(vec2(list.first()?.as_f64()? as f32, list.get(1)?.as_f64()? as f32))
-    };
-    Some([corner("min")?, corner("max")?])
-}
-
-/// The sprite of an entity at `at` showing `region` of its image.
-pub fn quad(sprite: &Value, at: &d2::Transform, region: [Vec2; 2]) -> Quad {
-    let pivot = sprite.get("pivot").and_then(Value::as_array);
-    let pivot = |i: usize| pivot.and_then(|p| p.get(i)?.as_f64()).unwrap_or(0.5) as f32;
-    let pivot = vec2(pivot(0), pivot(1));
-    let (turn, size) = (Vec2::from_angle(at.rotation), region[1] - region[0]);
-    let corners = [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y];
+/// The sprite of an entity at `at` that shows `region` of `image`, over
+/// `covers` around where it is.
+pub fn quad(at: &d2::Transform, covers: Rect, z: f32, region: Rect, image: String) -> Quad {
+    let (turn, [min, max]) = (Vec2::from_angle(at.rotation), [covers.min, covers.max]);
+    let corners = [min, vec2(max.x, min.y), max, vec2(min.x, max.y)];
     Quad {
-        corners: corners.map(|c| at.position + turn.rotate((c - pivot) * size * at.scale)),
-        z: sprite.get("z").and_then(Value::as_f64).unwrap_or(0.0) as f32,
-        region,
-        image: sprite
-            .get("texture")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string(),
+        corners: corners.map(|c| at.position + turn.rotate(c * at.scale)),
+        z,
+        region: [region.min, region.max],
+        image,
         picture: None,
     }
 }
@@ -162,7 +145,6 @@ impl Outlines {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn a_turned_and_mirrored_sprite_is_hit_where_its_pixels_are() {
@@ -173,7 +155,9 @@ mod tests {
             rotation: std::f32::consts::FRAC_PI_2,
             scale: vec2(-2.0, 2.0),
         };
-        let mut quad = quad(&json!({ "texture": "a.png" }), &at, [Vec2::ZERO, Vec2::splat(10.0)]);
+        let (covers, region) = (Vec2::splat(5.0), Vec2::splat(10.0));
+        let [covers, region] = [(-covers, covers), (Vec2::ZERO, region)].map(|(min, max)| Rect { min, max });
+        let mut quad = quad(&at, covers, 0.0, region, "a.png".into());
         // Mirrored the seen half is right, and turned that is down.
         assert!(quad.hit(vec2(100.0, 43.0)), "all of it before the image is read");
         quad.picture = Some(Arc::new(Picture::new(&image)));
