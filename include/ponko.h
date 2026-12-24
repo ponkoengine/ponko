@@ -802,6 +802,12 @@ typedef enum PonkoZoneShape {
   PONKO_ZONE_CUBOID = 2,
 } PonkoZoneShape;
 
+typedef enum PonkoDrivenWheels {
+  PONKO_DRIVEN_FRONT = 0,
+  PONKO_DRIVEN_BACK = 1,
+  PONKO_DRIVEN_ALL = 2,
+} PonkoDrivenWheels;
+
 enum PonkoJoystickKind
 #ifdef __cplusplus
   : uint32_t
@@ -4490,6 +4496,32 @@ typedef struct PonkoUiInputEx {
   float held_page;
 } PonkoUiInputEx;
 
+typedef struct PonkoCarInput {
+  float throttle;
+  float steer;
+  bool handbrake;
+} PonkoCarInput;
+
+typedef struct PonkoCar {
+  struct PonkoCarInput input;
+  struct PonkoVec3 size;
+  float mass;
+  float top_speed;
+  float acceleration;
+  float braking;
+  float steering;
+  float grip;
+  uint32_t driven;
+  float wheel_radius;
+  uint32_t wheel_count;
+  struct PonkoVec3 wheels[8];
+  float speed;
+  float drifting;
+  float steer;
+  float fallen;
+  bool righting;
+} PonkoCar;
+
 typedef struct PonkoFrictionCurve {
   float extremum_slip;
   float extremum_value;
@@ -5635,6 +5667,11 @@ typedef struct PonkoWindowEventEx {
   bool value;
   float scale_factor;
 } PonkoWindowEventEx;
+
+typedef struct PonkoWheelModel {
+  uint32_t wheel;
+  struct PonkoQuat turned;
+} PonkoWheelModel;
 
 typedef struct PonkoAnimation {
   struct PonkoSpriteSheet sheet;
@@ -12132,6 +12169,18 @@ enum PonkoStatus ponko_ctx_ui_slider(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_ui_progress_bar(struct PonkoCtx *ctx,
                                            struct PonkoRect rect,
                                            float value);
+
+struct PonkoCar ponko_car_road(struct PonkoVec3 size);
+
+struct PonkoCar ponko_car_sports(struct PonkoVec3 size);
+
+struct PonkoCar ponko_car_kart(struct PonkoVec3 size);
+
+struct PonkoCar ponko_car_truck(struct PonkoVec3 size);
+
+enum PonkoStatus ponko_car_component(struct PonkoWorld *world, uint32_t *out_id);
+
+enum PonkoStatus ponko_wheel_model_component(struct PonkoWorld *world, uint32_t *out_id);
 
 struct PonkoFrictionCurve ponko_friction_curve_forward(void);
 

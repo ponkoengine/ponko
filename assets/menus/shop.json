@@ -2,8 +2,14 @@
   "format": "ponko-ui",
   "version": 1,
   "examples": { "coins": 60 },
+  "when": [
+    { "narrower_than": 900, "change": { "shop": { "layout": { "padding": [24, 16] } }, "goods": { "columns": 2 } } },
+    { "narrower_than": 560, "change": { "goods": { "columns": 1 } } },
+    { "touch": true, "change": { "goods": { "row_height": 132 } } }
+  ],
   "root": {
     "kind": "column",
+    "name": "shop",
     "layout": { "padding": [80, 48], "gap": 16 },
     "children": [
       {

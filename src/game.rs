@@ -4058,6 +4058,8 @@ impl Game {
         crate::crash::carried_on(ctx);
         self.ensure_schedule();
         crate::smooth::begin_tick(&mut ctx.world);
+        #[cfg(feature = "physics3d")]
+        crate::physics3d_impl::find_wheels(&mut ctx.physics3d, &mut ctx.world);
         let tick = ctx.time.sim_tick();
         self.install_input_scenario(ctx);
         ctx.scenario_begin_tick();

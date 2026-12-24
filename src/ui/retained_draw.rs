@@ -15,6 +15,7 @@ pub(crate) struct ScriptedClick {
 impl Ctx {
     pub(crate) fn update_retained_ui(&mut self) {
         self.localize_ui();
+        self.follow_typing_device();
         let text = std::mem::take(&mut self.ui_state.retained_input_text);
         let mut input = self.retained_input(&self.ui, text);
         if let Some(click) = self.ui_state.scripted.take() {
@@ -565,8 +566,8 @@ impl Ctx {
             // Its text and parts are clipped to it inside its clip: what
             // fits in it needs only the clip, and then batches with the
             // nodes around it.
-            if let Some(n) = ui.node(id).filter(|n| n.turn == 0.0) {
-                let reach = edge_reach(ui, id, n) * n.motion.xf.scale;
+            if let Some(n) = ui.node(id).filter(|n| !n.motion.xf.is_turned()) {
+                let reach = edge_reach(ui, id, n) * n.motion.xf.scale();
                 let inner = intersect(n.motion.shown_clip, n.motion.xf.map_rect(n.rect).expand(reach));
                 self.gfx
                     .ui_list
@@ -638,7 +639,9 @@ impl Ctx {
             }
         }
         let by = ui.pointer - start;
-        self.gfx.ui_list.transform_from(from, 1.0, by.into(), 0.8);
+        self.gfx
+            .ui_list
+            .map_from(from, [[1.0, 0.0], [0.0, 1.0]], by.into(), 0.8);
         // It leaves the list it was picked up in.
         self.gfx.ui_list.unclip_from(from);
         self.gfx.ui_list.set_clip(None);
@@ -685,21 +688,26 @@ impl Ctx {
             self.gfx
                 .ui_fill_rounded(rect, fill, z + 0.1, radius.map(|r| (r - width).max(0.0)));
         }
-        if let Some(texture) = backdrop {
+        if let Some(image) = backdrop {
             let mut tint = ui.picture_tint(n);
             if tints {
                 tint = Color::rgba(tint.r * fill.r, tint.g * fill.g, tint.b * fill.b, tint.a * fill.a);
             }
             // The corners it is given, else what its image says of them.
             let slice = match n.paint.slice {
-                0.0 => self.gfx.resized.look(texture).corners,
+                0.0 => self.gfx.resized.look(image.texture).corners,
                 slice => slice,
             };
-            self.retained_image(texture, rect, slice, (scale, n.paint.tiled), tint, z + 0.2);
+            let straight = match xf.is_identity() {
+                true => self.gfx.ui_list.clip(),
+                // Its clip is where it is drawn, not where it is laid out.
+                false => None,
+            };
+            self.retained_image(image, (rect, straight), slice, (scale, n.paint.tiled), tint, z + 0.2);
         }
         // Turned, it reaches past its own box.
-        if n.turn == 0.0 {
-            let inner = xf.map_rect(n.rect).expand(edge_reach(ui, id, n) * xf.scale);
+        if !xf.is_turned() {
+            let inner = xf.map_rect(n.rect).expand(edge_reach(ui, id, n) * xf.scale());
             self.gfx.ui_list.set_clip(Some(intersect(n.motion.shown_clip, inner)));
         }
         // Every node in the tree has a Taffy node.
@@ -787,7 +795,7 @@ impl Ctx {
         // text field measures its caret and selection each time it is
         // drawn.
         let cache = &ui.draw_cache;
-        let focused = at.is_some() && ui.focus == Some(id);
+        let focused = at.is_some() && ui.typed_into() == Some(id);
         let width = text_rect.size().x - lean;
         // Text is aligned in its width as it is placed, and wrapped text
         // keeps the range of widths that break its lines the same way: a
@@ -873,13 +881,10 @@ impl Ctx {
         self.ui_state.glyphs = fresh;
         self.ui_state.shown_scratch = shown;
         self.draw_scroll_thumb(n, scale, z);
-        if n.turn != 0.0 {
-            self.gfx.ui_list.turn_from(sprites, n.rect.center().into(), n.turn);
-        }
         if !xf.is_identity() {
             self.gfx
                 .ui_list
-                .transform_from(sprites, xf.scale, xf.shift.into(), xf.opacity);
+                .map_from(sprites, xf.axes.to_cols_array_2d(), xf.shift.into(), xf.opacity);
         }
     }
 
@@ -1151,17 +1156,11 @@ impl Ctx {
                 // Images keep their own colors, and their edges go on
                 // physical pixels like the text around them.
                 let size = Vec2::new(item.width, item.image_height);
-                self.retained_image(
-                    image,
-                    Rect {
-                        min: self.gfx.snap_to_pixels(at),
-                        max: self.gfx.snap_to_pixels(at + size),
-                    },
-                    0.0,
-                    (scale, false),
-                    Color::WHITE,
-                    z,
-                );
+                let on_pixels = Rect {
+                    min: self.gfx.snap_to_pixels(at),
+                    max: self.gfx.snap_to_pixels(at + size),
+                };
+                self.retained_image(image.into(), (on_pixels, None), 0.0, (scale, false), Color::WHITE, z);
             } else {
                 let params = TextParams {
                     font,
@@ -1198,23 +1197,39 @@ impl Ctx {
         let pixels = self.gfx.scale_factor;
         ((baseline * pixels).round() - (ascent * pixels).round()) / pixels
     }
-    /// Draws `texture` over `rect`, cut by a border of `slice` of its pixels
+    /// Draws `image` over `rect` (of which only `seen` can be seen), cut by a border of `slice` of its pixels
     /// that is drawn `scale` times as wide; `tiled`: what is between the
     /// borders repeats instead of being stretched.
     fn retained_image(
         &mut self,
-        texture: crate::texture::Texture,
-        rect: Rect,
+        image: crate::ui::UiImage,
+        (rect, seen): (Rect, Option<Rect>),
         slice: f32,
         (scale, tiled): (f32, bool),
         color: Color,
         z: f32,
     ) {
         use crate::sprite_slice::{may_repeat, pieces};
-        let source = self.gfx.texture_size(texture);
+        let texture = image.texture;
+        let whole = self.gfx.texture_size(texture);
+        let part = image.region.unwrap_or(Rect {
+            min: Vec2::ZERO,
+            max: whole,
+        });
+        let source = part.size();
         let size = rect.size();
+        // Between the pixels of a part and those around it there is a mix of
+        // both: it is drawn from half a pixel inside, unless each of its
+        // pixels is one of the screen.
+        let exact = seen.is_some() && (size * self.gfx.scale_factor - source).abs().max_element() < 0.01;
+        let inset = if image.region.is_some() && !exact {
+            source.min(Vec2::ONE) * 0.5
+        } else {
+            Vec2::ZERO
+        };
+        let (from, to) = (part.min + inset, part.max - inset);
         // Repeats outside the clip aren't drawn.
-        let seen = intersect(self.gfx.ui_list.clip().unwrap_or(rect), rect);
+        let seen = intersect(seen.unwrap_or(rect), rect);
         let (lo, hi) = (seen.min - rect.min, seen.max - rect.min);
         let tiled = tiled && may_repeat((source - Vec2::splat(2.0 * slice)) * scale, size, lo, hi);
         let color = color.to_rgba8();
@@ -1223,7 +1238,9 @@ impl Ctx {
             pieces(size.x, source.x, [slice; 2], scale, tiled, [lo.x, hi.x], |x| {
                 let at = rect.min + Vec2::new(x.from, y.from);
                 let end = rect.min + Vec2::new(x.to, y.to);
-                let uv = uv_region([x.at / source.x, y.at / source.y], [x.len / source.x, y.len / source.y]);
+                let first = (part.min + Vec2::new(x.at, y.at)).max(from);
+                let last = (part.min + Vec2::new(x.at + x.len, y.at + y.len)).min(to);
+                let uv = uv_region((first / whole).into(), ((last - first).max(Vec2::ZERO) / whole).into());
                 let quad = SpriteInstance::new(at.into(), (end - at).into(), [0.0, 0.0], 0.0, color);
                 list.push(texture.id, z, quad.with_uv(uv));
             });
@@ -1336,7 +1353,7 @@ pub(super) struct DrawKey {
     enabled: bool,
     /// Its edge and its picture, as its style has them in its state.
     edge: (f32, Color),
-    backdrop: Option<crate::texture::Texture>,
+    backdrop: Option<crate::ui::UiImage>,
     focused: bool,
     capturing: bool,
     paint: crate::ui::UiPaint,
@@ -1363,7 +1380,6 @@ pub(super) struct DrawKey {
     /// What a chart or a column header draws besides its text and paint
     /// ([`crate::ui::Ui::drawn_content`]).
     content: u64,
-    turn: f32,
     /// It shows its placeholder, not its text.
     placeholder: bool,
 }
@@ -1404,7 +1420,6 @@ impl DrawKey {
             preedit_cursor: n.preedit_cursor,
             rich: n.rich.as_deref().map(|r| r.parsed),
             content: ui.drawn_content(n),
-            turn: n.turn,
             placeholder: n.shown_placeholder().is_some(),
         }
     }
@@ -1668,7 +1683,13 @@ fn masks_of(ui: &crate::ui::Ui, id: UiId, resized: &crate::texture::Resized) -> 
     let mut at = Some(id);
     while let Some(n) = at.and_then(|id| ui.node(id)) {
         if let Some(mask) = n.paint.mask {
-            let (texture, shape) = crate::sprite_mask::ui_mask(resized.now(mask), n.motion.xf.map_rect(n.rect), n.turn);
+            let pose = n.motion.xf.pose(n.rect);
+            let size = pose.size.unwrap_or_default();
+            let over = Rect {
+                min: pose.center - size * 0.5,
+                max: pose.center + size * 0.5,
+            };
+            let (texture, shape) = crate::sprite_mask::ui_mask(resized.now(mask), over, pose.angle);
             chain = chain.with(texture, shape);
         }
         at = n.parent;

@@ -995,7 +995,7 @@ jobs:
         run: |
           cargo test -p ponko_net --no-fail-fast --features steam --lib
           cargo test -p ponko --no-fail-fast --features steam --lib steam::tests
-          cargo test -p ponko --no-fail-fast --features steam --test steam_services
+          cargo test -p ponko --no-fail-fast --features steam --test steam_services --test onscreen_keyboard
           cargo test -p ponko_ffi --no-fail-fast --features steam --test steam_messages --test steam_services
       # Experimental DLSS: off Windows it builds without the SDK and answers
       # "Windows only". On Windows it needs PONKO_DLSS_SDK (the developer's
@@ -2256,7 +2256,7 @@ jobs:
             "$CARGO_TARGET_DIR/debug/ponko" new "game-$kind" "--$kind" --path "$GITHUB_WORKSPACE"
             (cd "game-$kind" && cargo test)
           done
-          for kit in platformer top-down adventure; do
+          for kit in platformer top-down adventure first-person; do
             "$CARGO_TARGET_DIR/debug/ponko" new "kit-$kit" --kit "$kit" --path "$GITHUB_WORKSPACE"
             (cd "kit-$kit" && cargo test)
           done

@@ -277,7 +277,7 @@ pub struct UiPaint {
     /// use ponko::prelude::*;
     /// let _ = ponko::ui::UiPaint::default().texture;
     /// ```
-    pub texture: Option<Texture>,
+    pub texture: Option<super::UiImage>,
     /// Source border size for nine-slice drawing; zero stretches the image,
     /// except for the `corners` that its [import settings](crate::import) say.
     /// ```
@@ -821,9 +821,32 @@ pub(super) struct Node {
     pub drawn: super::retained_draw::Drawn,
     /// Its layout as it was set, when part of it depends on the parent.
     pub fit: Option<Box<UiLayout>>,
-    /// How far it is drawn turned about its middle, clockwise, in radians
+    /// How far it is turned around its pivot, clockwise, in radians
     /// ([`Ui::set_rotation`]).
     pub turn: f32,
+    /// What it is turned and scaled around, in shares of its box.
+    pub pivot: Vec2,
+    /// How long its children take to a new place ([`Ui::set_glides`]).
+    pub glides: f32,
+}
+impl Node {
+    /// Its pivot where it is laid out at `rect`.
+    pub(super) fn pivot_in(&self, rect: Rect) -> Vec2 {
+        if self.pivot == Vec2::splat(0.5) {
+            return rect.center();
+        }
+        rect.min + rect.size() * self.pivot
+    }
+}
+/// How a node is drawn, for what is in it.
+#[derive(Clone, Copy)]
+struct Turned {
+    /// Its map to the screen.
+    xf: Xf,
+    /// Its turns alone, for input.
+    hit: Xf,
+    /// Its clip on the screen.
+    clip: Rect,
 }
 /// Where a node's pinned children go: its box without its padding, in UI
 /// units from its corner.
@@ -894,6 +917,8 @@ pub(crate) struct UiUsed {
     pub(crate) menu: bool,
     pub(crate) pointer: bool,
     pub(crate) secondary: bool,
+    /// The on-screen keyboard is open: the controller's buttons are its own.
+    pub(crate) typing: bool,
     /// What a listening key-binding field took.
     pub(crate) captured: Option<crate::actions::ButtonBinding>,
     /// Which gamepad buttons confirm, cancel and open menus.
@@ -902,7 +927,13 @@ pub(crate) struct UiUsed {
 
 impl UiUsed {
     pub(crate) fn any(&self) -> bool {
-        self.confirm || self.cancel || self.menu || self.pointer || self.secondary || self.captured.is_some()
+        self.confirm
+            || self.cancel
+            || self.menu
+            || self.pointer
+            || self.secondary
+            || self.typing
+            || self.captured.is_some()
     }
 }
 
@@ -980,6 +1011,8 @@ pub struct Ui {
     pub(super) widgets: Marked<super::widgets::WidgetState>,
     /// The animations: the UI clock, playing tracks, screens going off.
     pub(super) motion: Marked<super::anim::Motion>,
+    /// The on-screen keyboard.
+    pub(super) typing: Marked<super::keyboard::Typing>,
     /// How keys and gamepads drive it ([`Ui::set_navigation`]).
     pub(super) navigation: super::UiNavigation,
     /// The keys held, and when they repeat.
@@ -1120,6 +1153,7 @@ impl Default for Ui {
             drag: None,
             widgets: Default::default(),
             sounds: Default::default(),
+            typing: Default::default(),
             motion: Default::default(),
             navigation: Default::default(),
             key_repeat: Default::default(),
@@ -1259,6 +1293,8 @@ impl Ui {
             enabled: true,
             clip_children: false,
             turn: 0.0,
+            pivot: Vec2::splat(0.5),
+            glides: 0.0,
             pointer_events: true,
             texture_state_tint: false,
             label_fit: None,
@@ -1398,6 +1434,9 @@ impl Ui {
         self.window_removed(id);
         self.picker_removed(id);
         self.motion_removed(id);
+        if self.typing.field == Some(id) {
+            self.typing.field = None;
+        }
     }
     /// Replace the node's layout (flex, grid, absolute positioning and
     /// constraints). [`Ui::node_layout`] reads it back.
@@ -1495,11 +1534,14 @@ impl Ui {
         self.nodes.set(id, |n| &mut n.clip_children, clip);
     }
 
-    /// Draws the node turned about its middle by `angle` radians, clockwise:
-    /// a name along a road on a map, a dial's hand, a stamp. Its text,
-    /// background and picture turn; its place in the layout, where it is
-    /// clicked, and its children stay as they are. Turned, it draws past its
-    /// own box, but not past the panel or scroll area it is in.
+    /// Turns the node, and everything in it, around its
+    /// [`pivot`](Self::set_pivot) by `angle` radians, clockwise: a card in a
+    /// hand, a name along a road on a map, a dial's hand. It is clicked where
+    /// it is drawn; its place in the layout stays, so what is around it makes
+    /// no room. Turned, it draws past its own box, but not past the scroll
+    /// area it is in. What a turned node clips is cut at the upright box
+    /// around it. [`UiTween::rotation`](super::UiTween::rotation) turns it
+    /// slowly.
     /// ```
     /// use ponko::ui::Ui;
     /// let mut ui = Ui::default();
@@ -1523,6 +1565,46 @@ impl Ui {
     #[must_use]
     pub fn rotation(&self, id: UiId) -> f32 {
         self.node(id).map_or(0.0, |n| n.turn)
+    }
+
+    /// What the node is turned and scaled around, from `(0, 0)` at its top
+    /// left to `(1, 1)` at its bottom right: its middle, `(0.5, 0.5)`, by
+    /// default. It can be outside: `(0.5, 1.2)` is a card held below its
+    /// edge.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let card = ui.root().id();
+    /// assert_eq!(ui.pivot(card), vec2(0.5, 0.5));
+    /// ui.set_pivot(card, vec2(0.5, 1.2));
+    /// ```
+    pub fn set_pivot(&mut self, id: UiId, pivot: Vec2) {
+        let pivot = if pivot.is_finite() { pivot } else { Vec2::splat(0.5) };
+        self.nodes.set(id, |n| &mut n.pivot, pivot);
+    }
+
+    /// What the node is turned and scaled around ([`Ui::set_pivot`]).
+    /// ```
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let card = ui.root().id();
+    /// assert_eq!(ui.pivot(card), ponko::prelude::vec2(0.5, 0.5));
+    /// ```
+    #[must_use]
+    pub fn pivot(&self, id: UiId) -> Vec2 {
+        self.node(id).map_or(Vec2::splat(0.5), |n| n.pivot)
+    }
+
+    /// Shows another picture on an image, or behind any other node: the front
+    /// of a card, a frame of a sheet.
+    /// ```
+    /// use ponko::prelude::*;
+    /// # fn f(ui: &mut ponko::ui::Ui, card: ponko::ui::UiId, cards: SpriteSheet) {
+    /// ui.set_image(card, cards.image(7));
+    /// # }
+    /// ```
+    pub fn set_image(&mut self, id: UiId, image: impl Into<super::UiImage>) {
+        let image = Some(image.into());
+        self.nodes.set(id, |n| &mut n.paint.texture, image);
     }
 
     /// Set whether this node participates in pointer hit tests. Its children
@@ -2137,6 +2219,18 @@ impl Ui {
     pub fn parent(&self, id: UiId) -> Option<UiId> {
         self.node(id)?.parent
     }
+    /// What is in the node, in the order it is laid out; nothing for stale
+    /// IDs.
+    /// ```
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let bag = ui.root().id();
+    /// let gem = ui.label(bag, "Gem").id();
+    /// assert_eq!(ui.children(bag), [gem]);
+    /// ```
+    #[must_use]
+    pub fn children(&self, id: UiId) -> &[UiId] {
+        self.node(id).map_or(&[], |n| &n.children)
+    }
     /// Whether `id` is on the screen stack right now.
     /// ```
     /// use ponko::prelude::*;
@@ -2247,6 +2341,26 @@ impl Ui {
     /// ```
     pub fn focus(&self) -> Option<UiId> {
         self.focus
+    }
+    /// What the pointer is over: the topmost control, or another node that
+    /// stops the pointer. Of a button or something draggable it is that, not
+    /// the label or the picture in it. `None` while a finger or a controller
+    /// is all there is.
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::ui::{Ui, UiInput};
+    /// let mut ui = Ui::default();
+    /// let root = ui.root().layout(UiLayout::fill()).id();
+    /// let play = ui.button(root, "Play").layout(UiLayout::fixed(200.0, 40.0)).id();
+    /// ui.push_modeless(root);
+    /// ui.frame(vec2(320.0, 240.0), &UiInput::default());
+    /// let pointer = ui.rect(play).unwrap().center();
+    /// ui.frame(vec2(320.0, 240.0), &UiInput { pointer, ..Default::default() });
+    /// assert_eq!(ui.hovered(), Some(play));
+    /// ```
+    #[must_use]
+    pub fn hovered(&self) -> Option<UiId> {
+        self.hovered
     }
     /// The pointer belongs to the UI this frame: check it before reacting
     /// to the pointer in the world, so clicking a button doesn't also
@@ -2477,11 +2591,15 @@ impl Ui {
                 && self.node(id).is_some_and(|n| {
                     n.pointer_events
                         && n.rect.size().cmpgt(Vec2::ZERO).all()
-                        && n.rect.contains(point)
+                        && n.rect.contains(n.motion.hit.back(point))
                         && n.clip.contains(point)
                         && n.clip.size().cmpgt(Vec2::ZERO).all()
                 })
         })
+    }
+    /// `point` where node `id` is laid out, which may be turned.
+    fn pointer_in(&self, id: UiId, point: Vec2) -> Vec2 {
+        self.node(id).map_or(point, |n| n.motion.hit.back(point))
     }
     /// The node a press at `point` goes to: the topmost one, or the button,
     /// tab or list row it is a part of, when it is a label, a picture or a
@@ -2492,6 +2610,8 @@ impl Ui {
         loop {
             let n = self.node(at)?;
             let part = match n.widget {
+                // What is in something that is dragged is a part of it.
+                _ if at != hit && self.is_draggable(at) => return Some(at),
                 UiWidget::Button | UiWidget::Toggle | UiWidget::Radio | UiWidget::Tab => return Some(at),
                 UiWidget::ListItem | UiWidget::MenuItem => return Some(at),
                 UiWidget::Label | UiWidget::Image | UiWidget::Panel | UiWidget::Progress | UiWidget::Spinner => {
@@ -2796,7 +2916,7 @@ impl Ui {
         for i in 0..self.huds.len() {
             let root = self.huds[i];
             let origin = self.root_origin(root, viewport);
-            self.place(root, origin, window, (Xf::IDENTITY, window));
+            self.place_root(root, origin, window);
         }
         let screens = self.screens.len();
         for depth in 0..=screens {
@@ -2805,19 +2925,40 @@ impl Ui {
                 if going.depth.min(screens) == depth {
                     let root = going.root;
                     let origin = self.root_origin(root, viewport);
-                    self.place(root, origin, window, (Xf::IDENTITY, window));
+                    self.place_root(root, origin, window);
                 }
             }
             if depth < screens {
                 let root = self.screens[depth].root;
                 let origin = self.root_origin(root, viewport);
-                self.place(root, origin, window, (Xf::IDENTITY, window));
+                self.place_root(root, origin, window);
             }
         }
         if let Some(root) = self.toasts.root() {
             let origin = self.root_origin(root, viewport);
-            self.place(root, origin, window, (Xf::IDENTITY, window));
+            self.place_root(root, origin, window);
         }
+        self.motion.quiet().window = Some((self.viewport, self.scale));
+    }
+    /// Places a screen, and over the rest of it what flies in it.
+    fn place_root(&mut self, root: UiId, origin: Vec2, window: Rect) {
+        let upright = Turned {
+            xf: Xf::IDENTITY,
+            hit: Xf::IDENTITY,
+            clip: window,
+        };
+        self.place(root, origin, window, upright);
+        let mut next = 0;
+        while let Some(&above) = self.motion.above.get(next) {
+            let shown = Turned {
+                xf: above.xf,
+                hit: above.hit,
+                clip: window,
+            };
+            self.place(above.node, above.origin, above.clip, shown);
+            next += 1;
+        }
+        self.motion.quiet().above.clear();
     }
     /// Where root `root`'s top left goes: the corner of the area it is
     /// laid out in (`root_area`), moved by its `auto` margins.
@@ -2827,14 +2968,17 @@ impl Ui {
             min: Vec2::ZERO,
             size: area.size() / self.scale,
         };
+        // Above the on-screen keyboard.
+        let up = self.typing.lifted.filter(|l| l.0 == root).map_or(0.0, |l| l.1);
+        let corner = area.min - vec2(0.0, up);
         let layout = self.node(root).and_then(|n| self.tree.layout(n.layout).ok());
         if let Some(own) = layout
             && let Some(at) = self.pinned_at(root, own, whole, whole.size)
         {
             // `place` adds where the layout library put it.
-            return area.min + (at - vec2(own.location.x, own.location.y)) * self.scale;
+            return corner + (at - vec2(own.location.x, own.location.y)) * self.scale;
         }
-        area.min + self.root_offset(root, area.size())
+        corner + self.root_offset(root, area.size())
     }
     /// Where a screen root's `auto` margins move it: they take its area's
     /// free space, as they do for a child of a flex container (both sides
@@ -2867,8 +3011,8 @@ impl Ui {
         ) * self.scale
     }
     /// Places node `id` at `origin` inside `clip`, and its subtree;
-    /// `shown` is its parent's map to the screen and its clip there.
-    fn place(&mut self, id: UiId, origin: Vec2, clip: Rect, shown: (Xf, Rect)) {
+    /// `shown` is how its parent is drawn.
+    fn place(&mut self, id: UiId, origin: Vec2, clip: Rect, shown: Turned) {
         let layout = *self.tree.layout(self.node(id).unwrap().layout).unwrap();
         let scale = self.scale;
         let pos = origin + vec2(layout.location.x, layout.location.y) * scale;
@@ -2886,7 +3030,10 @@ impl Ui {
         let size = vec2(layout.size.width, layout.size.height) * scale;
         let (pos, clip, shown) = match self.world_spot(id, size) {
             super::pin::Spot::Flow => (pos, clip, shown),
-            super::pin::Spot::At(at, view) => (at, intersect(clip, view), (shown.0, intersect(shown.1, view))),
+            super::pin::Spot::At(at, view) => {
+                let clipped = intersect(shown.clip, view);
+                (at, intersect(clip, view), Turned { clip: clipped, ..shown })
+            }
             super::pin::Spot::Hidden => {
                 self.place_hidden(id, pos);
                 return;
@@ -2896,7 +3043,7 @@ impl Ui {
             min: pos,
             max: pos + size,
         };
-        let xf = self.node_xf(id, shown.0, rect);
+        let xf = self.on_the_way(id, self.node_xf(id, shown.xf, rect), rect);
         let placed = self.layout_cache.placed;
         let n = self.node_quiet(id).unwrap();
         if n.motion.placed + 1 < placed {
@@ -2908,7 +3055,12 @@ impl Ui {
         n.rect = rect;
         n.clip = clip;
         n.motion.xf = xf;
-        n.motion.shown_clip = shown.1;
+        let hit = match n.turn {
+            0.0 => shown.hit,
+            turn => shown.hit.turned(turn, n.pivot_in(rect)),
+        };
+        n.motion.hit = hit;
+        n.motion.shown_clip = shown.clip;
         let scrollable = super::widgets::scrolls(n.widget);
         n.max_scroll = if super::widgets::scrolls_nodes(n.widget) {
             vec2(layout.scroll_width(), layout.scroll_height())
@@ -2928,10 +3080,15 @@ impl Ui {
             if has_scrollbar {
                 inner.max.x = (inner.max.x - super::widgets::SCROLLBAR * scale).max(inner.min.x);
             }
-            (intersect(clip, inner), intersect(shown.1, xf.map_rect(inner)))
+            (
+                intersect(clip, hit.map_rect(inner)),
+                intersect(shown.clip, xf.map_rect(inner)),
+            )
         } else {
-            (clip, shown.1)
+            (clip, shown.clip)
         };
+        let glides = self.node(id).is_some_and(|n| n.glides > 0.0);
+        let room_changed = glides && self.room_changed(id, size / scale);
         let count = self.node(id).unwrap().children.len();
         for i in 0..count {
             let child = match self.world_order(id) {
@@ -2952,7 +3109,27 @@ impl Ui {
                     from += (at - vec2(own.location.x, own.location.y)) * scale;
                 }
             }
-            self.place(child, from, child_clip, (xf, child_shown));
+            if glides && let Some(own) = self.node(child).and_then(|n| self.tree.layout(n.layout).ok()) {
+                let at = (from - (pos - scroll)) / scale + vec2(own.location.x, own.location.y);
+                let size = vec2(own.size.width, own.size.height);
+                self.glide_child(child, id, (at, size), room_changed);
+            }
+            if self.flies(child) {
+                self.motion.quiet().above.push(super::fly::Above {
+                    node: child,
+                    origin: from,
+                    clip: child_clip,
+                    xf,
+                    hit,
+                });
+                continue;
+            }
+            let shown = Turned {
+                xf,
+                hit,
+                clip: child_shown,
+            };
+            self.place(child, from, child_clip, shown);
         }
     }
     /// A hidden node and everything inside it: an empty rectangle at `pos`.
@@ -2977,6 +3154,7 @@ impl Ui {
     pub fn frame(&mut self, viewport: Vec2, input: &UiInput) {
         self.used = UiUsed {
             buttons: self.navigation,
+            typing: self.typing.field.is_some(),
             ..Default::default()
         };
         // A second pass in a frame (input a system fed) keeps the first's
@@ -3010,6 +3188,7 @@ impl Ui {
         self.owner = PointerOwner::Nobody;
     }
     fn frame_pass(&mut self, viewport: Vec2, input: &UiInput, again: bool) {
+        self.motion.quiet().let_go = None;
         self.pointer = input.pointer;
         self.widgets.quiet().advance(if again { 0.0 } else { input.dt });
         self.advance_motion(self.widgets.dt);
@@ -3069,7 +3248,7 @@ impl Ui {
                 self.focus = takes.then_some(id);
                 let n = self.node(id).unwrap();
                 if n.widget == UiWidget::TextInput {
-                    let caret = self.caret_at(id, input.pointer);
+                    let caret = self.caret_at(id, self.pointer_in(id, input.pointer));
                     let n = self.node_mut(id).unwrap();
                     n.caret = caret;
                     if !input.shift {
@@ -3126,11 +3305,11 @@ impl Ui {
                         self.pressed = None;
                     }
                     Drag::Text(id) => {
-                        self.drag_text(id, input.pointer);
+                        self.drag_text(id, self.pointer_in(id, input.pointer));
                     }
-                    Drag::Split(id) => self.drag_split(id, input.pointer),
+                    Drag::Split(id) => self.drag_split(id, self.pointer_in(id, input.pointer)),
                     Drag::Window(id, grab) => self.drag_window(id, grab, input.pointer),
-                    Drag::Color(id) => self.drag_color(id, input.pointer),
+                    Drag::Color(id) => self.drag_color(id, self.pointer_in(id, input.pointer)),
                     Drag::Column(table, column, start, width) => {
                         // A column's edge resizes it: letting go doesn't sort.
                         self.drag_column(table, column, input.pointer.x - start, width);
@@ -3152,7 +3331,8 @@ impl Ui {
                 .filter(|&id| self.node(id).is_some_and(|n| n.widget == UiWidget::Slider))
             {
                 let (start, length) = self.slider_span(id);
-                let value = ((input.pointer.x - start) / length).clamp(0.0, 1.0);
+                let at = self.pointer_in(id, input.pointer);
+                let value = ((at.x - start) / length).clamp(0.0, 1.0);
                 self.change_value(id, value);
             }
         }
@@ -3168,11 +3348,11 @@ impl Ui {
             if let Some((id, link)) = link {
                 self.events.push(UiEvent::LinkClicked(id, link));
             } else if let Some(id) = released {
-                self.release_on(id, input.pointer);
+                self.release_on(id, self.pointer_in(id, input.pointer));
             }
             match self.drag {
                 Some(Drag::Window(id, grab)) => self.release_window(id, grab),
-                Some(Drag::Color(id)) => self.release_color(id, input.pointer),
+                Some(Drag::Color(id)) => self.release_color(id, self.pointer_in(id, input.pointer)),
                 _ => {}
             }
             self.drag = None;
@@ -3182,9 +3362,10 @@ impl Ui {
                 || self.owner == PointerOwner::Immediate;
         }
         let focused = self.focus.and_then(|id| Some((id, self.node(id)?.widget)));
-        let editing = focused.is_some_and(|(_, w)| w == UiWidget::TextInput);
-        if editing && direction.y == 0.0 {
-            self.edit(input, steps, ime_keys);
+        if let Some((id, UiWidget::TextInput)) = focused
+            && direction.y == 0.0
+        {
+            self.edit(id, input, steps, ime_keys);
         } else if let Some((id, UiWidget::NumberField)) = focused
             && !ime_keys
             && self.type_number(id, input, steps.backspace)
@@ -3287,7 +3468,11 @@ impl Ui {
                 let v = 1.0 - self.value(id).unwrap();
                 self.change_value(id, v);
             }
-            UiWidget::TextInput => self.events.push(UiEvent::Submitted(id)),
+            UiWidget::TextInput => {
+                if !self.asks_for_keyboard(id, false) {
+                    self.events.push(UiEvent::Submitted(id));
+                }
+            }
             _ => self.activate_widget(id),
         }
     }
@@ -3384,7 +3569,9 @@ impl Ui {
     /// the focus shows its start. While the pointer drags in it, only
     /// `drag_text` scrolls it: the text stands still under a still pointer.
     fn scroll_text_fields(&mut self) {
-        let focus = self.focus.filter(|&id| self.widget(id) == Some(UiWidget::TextInput));
+        let focus = self
+            .typed_into()
+            .filter(|&id| self.widget(id) == Some(UiWidget::TextInput));
         if self.scrolled_field != focus
             && let Some(n) = std::mem::replace(&mut self.scrolled_field, focus).and_then(|id| self.node_mut(id))
         {
@@ -3438,15 +3625,14 @@ impl Ui {
         let from = |id: Option<UiId>| id.and_then(|id| self.scroll(id)).unwrap_or_default();
         (x.is_some() || y.is_some()).then(|| Drag::Scroll([x, y], pointer, vec2(from(x).x, from(y).y)))
     }
-    /// Applies this frame's editing to the focused text input. With
+    /// Applies this frame's editing to text input `id`. With
     /// `ime_keys`, a composition owns the keys: only committed text goes in.
-    fn edit(&mut self, input: &UiInput, steps: super::navigation::KeySteps, ime_keys: bool) {
-        let id = self.focus.unwrap();
+    pub(super) fn edit(&mut self, id: UiId, input: &UiInput, steps: super::navigation::KeySteps, ime_keys: bool) {
         let moves = input.select_all || input.home || input.end || steps.direction.x != 0.0;
         if !(moves || steps.backspace || steps.delete) && input.text.is_empty() {
             return;
         }
-        let n = self.node_mut(id).unwrap();
+        let Some(n) = self.node_mut(id) else { return };
         let mut changed = false;
         let keys = !ime_keys;
         let (backspace, delete) = (steps.backspace, steps.delete);

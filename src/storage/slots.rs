@@ -197,21 +197,44 @@ fn game_version(save: &Value) -> Option<u32> {
 /// The pictures that are still to come.
 #[derive(Debug, Default)]
 pub(super) struct Pictures {
-    /// Slots that wait for a frame to be drawn.
-    wanted: Vec<String>,
-    /// Slots whose frame is on its way back from the GPU.
-    taken: Vec<String>,
+    /// Those that wait for a frame to be drawn.
+    wanted: Vec<Picture>,
+    /// Those whose frame is on its way back from the GPU.
+    taken: Vec<Picture>,
+}
+
+/// A save that has asked for its picture.
+#[derive(Debug)]
+struct Picture {
+    slot: String,
+    /// [`About::saved_at`] of the save.
+    saved_at: u64,
+}
+
+#[cfg(any(feature = "window", test))]
+impl Picture {
+    /// Writes it beside its save, or not at all when that save failed: what is
+    /// in the slot then is an older one, with a picture of its own.
+    fn write(&self, backend: &Backend, png: &[u8]) -> Result<(), Error> {
+        let about = backend.read(&about_file(&self.slot)).ok();
+        let about = about.and_then(|bytes| serde_json::from_slice::<About>(&bytes).ok());
+        if about.is_none_or(|about| about.saved_at != self.saved_at) {
+            return Ok(());
+        }
+        backend.write(&picture_file(&self.slot), png, Crash::Never)
+    }
 }
 
 impl Pictures {
-    /// Slot `slot` was saved or deleted: a picture still on its way is of
-    /// the save before.
-    pub(super) fn slot_changed(&mut self, slot: &str, wanted: bool) {
-        self.wanted.retain(|s| s != slot);
-        self.taken.retain(|s| s != slot);
-        if wanted {
-            self.wanted.push(slot.to_string());
-        }
+    /// Slot `slot` is saved or was deleted: a picture still on its way is of
+    /// the save before. `wanted`: the new save, if it gets one.
+    pub(super) fn slot_changed(&mut self, slot: &str, wanted: Option<&About>) {
+        self.wanted.retain(|p| p.slot != slot);
+        self.taken.retain(|p| p.slot != slot);
+        self.wanted.extend(wanted.map(|about| Picture {
+            slot: slot.to_string(),
+            saved_at: about.saved_at,
+        }));
     }
 }
 
@@ -386,12 +409,13 @@ impl Storage {
     /// The pixels came: they are scaled and written beside the game.
     #[cfg(feature = "window")]
     pub(crate) fn keep_picture(&mut self, shot: crate::render::Screenshot) {
-        let slots = std::mem::take(&mut self.pictures.taken);
-        if slots.is_empty() {
+        let pictures = std::mem::take(&mut self.pictures.taken);
+        if pictures.is_empty() {
             return;
         }
-        let files: Vec<String> = slots.iter().map(|slot| picture_file(slot)).collect();
-        let ticket = self.queue.ticket(files.clone());
+        let ticket = self
+            .queue
+            .ticket(pictures.iter().map(|p| picture_file(&p.slot)).collect());
         let backend = self.backend.clone();
         drop(Job::spawn_on_web_page(move || {
             let png = crate::ctx::small_png(shot, PICTURE);
@@ -403,9 +427,36 @@ impl Storage {
                     return;
                 }
             };
-            for file in files {
-                let _ = ticket.report(backend.write(&file, &png, Crash::Never));
+            for picture in pictures {
+                let _ = ticket.report(picture.write(&backend, &png));
             }
         }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_picture_of_a_save_that_failed_is_not_put_beside_the_older_one() {
+        let dir = std::env::temp_dir().join(format!("ponko-save-pictures-{}", std::process::id()));
+        let mut storage = Storage::in_folder(&dir);
+        storage.set_save_note(SaveNote::text("Forest").with_picture());
+        let mut save = |arrives: bool, png: &[u8]| {
+            let mut about = storage.about("a");
+            // A while before the next.
+            about.saved_at -= u64::from(arrives) * 1000;
+            storage.pictures.slot_changed("a", Some(&about));
+            if arrives {
+                about.write(&storage.backend, "a", b"{}").unwrap();
+            }
+            let picture = storage.pictures.wanted.pop().unwrap();
+            picture.write(&storage.backend, png).unwrap();
+            storage.backend.read("saves/a.png").unwrap()
+        };
+        assert_eq!(save(true, b"the forest"), b"the forest");
+        assert_eq!(save(false, b"the cave"), b"the forest");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -179,7 +179,8 @@ impl Input {
             _ => false,
         };
         let pad = |b| {
-            (used.confirm && b == buttons.confirm)
+            used.typing
+                || (used.confirm && b == buttons.confirm)
                 || (used.cancel && b == buttons.cancel)
                 || (used.menu && b == buttons.menu)
         };

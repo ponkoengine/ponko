@@ -226,15 +226,16 @@ fn the_inputs_hash_changes_with_any_geometry_or_setting_and_with_nothing_else() 
     let hash = |sources: &[NavSource], settings: &NavBakeSettings| NavMesh::hash_inputs(sources, settings);
     let base = hash(&sources, &settings);
 
-    // The same triangles in other sources: the same bake, the same hash.
-    let (first, rest) = sources.split_at(1);
-    let (head, tail) = rest.split_at(2);
+    // Sources without triangles bake the same.
+    let padded = [vec![NavSource::default()], sources.clone()].concat();
+    assert_eq!(base, hash(&padded, &settings));
+    // Two houses in one source aren't: the floor inside is open then.
     let merged = NavSource {
-        triangles: first.iter().chain(head).flat_map(|s| s.triangles.clone()).collect(),
+        triangles: sources[..3].iter().flat_map(|s| s.triangles.clone()).collect(),
         ..Default::default()
     };
-    let regrouped = [vec![merged], tail.to_vec()].concat();
-    assert_eq!(base, hash(&regrouped, &settings));
+    let regrouped = [vec![merged], sources[3..].to_vec()].concat();
+    assert_ne!(base, hash(&regrouped, &settings));
 
     // One vertex moved by one bit.
     let mut moved = sources.clone();

@@ -79,7 +79,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [physics](physics.rs) | 2D bodies that fall, stack, bounce and slide | `physics` |
 | [joints2d](joints2d.rs) | A rope bridge, a flap door, a swing, a lift and a cart with motors in its wheels | `physics` |
 | [physics3d](physics3d.rs) | A first-person walk over hilly terrain, pushing crates | `physics3d` |
-| [vehicle](vehicle.rs) | A box car on raycast wheels | `physics3d` |
+| [vehicle](vehicle.rs) | A road car, a sports car, a kart and a truck to drive | `physics3d` |
 | [water](water/) | A lake, a river and a sea, with crates floating on them | `physics3d` |
 | [navmesh3d](navmesh3d.rs) | Paths on a 3D navigation mesh, without a window | `navmesh` |
 | [navmesh3d_bake](navmesh3d_bake.rs) | A navigation mesh baked ahead of time into a file, loaded at start-up (baked again when the file is stale), without a window | `navmesh` |
@@ -95,6 +95,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [menus](menus.rs) | A small game whose title menu, pause menu, options page and HUD are files: change `assets/menus/*.json` while it runs | – |
 | [ui_menu](ui_menu.rs) | A settings menu a screen reader can read (add `accessibility` for the screen reader) | – |
 | [ui_shop](ui_shop.rs) | A shop made of files: a grid of cards that the game fills, and a dialog that asks first | – |
+| [ui_cards](ui_cards.rs) | A hand of cards that fans out: cards are cut from one picture, lift, are dragged onto a table, turn over and fly to a pile | – |
 | [ui_panel](ui_panel.rs) | Retained UI on a screen in the 3D world | `3d` |
 
 ## Audio and video
