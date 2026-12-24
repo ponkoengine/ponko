@@ -297,6 +297,7 @@ pub fn as_code(name: &str, kind: AssetKind, solid: bool) -> String {
         AssetKind::Sound => format!("ctx.audio.load_sound({name:?})"),
         AssetKind::Font => format!("ctx.gfx.load_font({name:?})"),
         AssetKind::Prefab => format!("ctx.spawn_prefab({name:?}, {at})?"),
+        AssetKind::Effect => format!("ctx.play_effect({name:?}, {at})"),
         AssetKind::Level => format!("ctx.load_scene({name:?})?"),
         AssetKind::Tilemap => format!("ctx.spawn_level({name:?}, Vec2::ZERO)?"),
         _ => format!("{name:?}"),

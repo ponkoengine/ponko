@@ -148,7 +148,7 @@ impl Number {
     }
 
     /// The ends of the slider, as shown.
-    fn slider(&self) -> Option<(f64, f64)> {
+    pub fn slider(&self) -> Option<(f64, f64)> {
         self.range.map(|(from, to)| (self.out(from), self.out(to)))
     }
 
@@ -173,6 +173,13 @@ impl Number {
     pub fn within(&self, shown: f64) -> f64 {
         let shown = if self.whole { shown.round() } else { shown };
         shown.clamp(self.out(self.least), self.out(self.most))
+    }
+
+    /// The number nearest to `shown` that a hand can mean on a line `width`
+    /// points wide.
+    pub fn on_line(&self, shown: f64, width: f32) -> f64 {
+        let (from, to) = self.slider().unwrap_or((0.0, 1.0));
+        self.within(tidy(shown, (to - from) / f64::from(width.max(1.0)) / 4.0))
     }
 
     /// How much an arrow key changes it.

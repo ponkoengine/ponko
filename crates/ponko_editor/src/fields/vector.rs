@@ -1,7 +1,7 @@
 //! Lists of two to four numbers: positions, sizes, directions, and pairs
 //! that go from one number to another.
 
-use eframe::egui::{Align2, Color32, Sense, Ui, Vec2};
+use eframe::egui::{Align2, Color32, Rect, Sense, Stroke, Ui, Vec2, pos2};
 use serde_json::Value;
 
 use super::number::{self, Number};
@@ -122,13 +122,103 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     changed
 }
 
+/// From this width on there is room for the line between two numbers.
+const BETWEEN: f32 = 150.0;
+
+/// The lower and the upper number with a line between them that has a
+/// handle for each; what is between the two moves both.
+fn between(ui: &mut Ui, field: &mut Field, numbers: &dyn Fn(usize) -> Number, values: &mut [f64], width: f32) -> bool {
+    let t = theme(ui);
+    let each = 50.0;
+    ui.spacing_mut().item_spacing.x = space::S;
+    // Without the bar in them: the line says it.
+    let plain = |i: usize| Number {
+        range: None,
+        ..numbers(i)
+    };
+    let mut changed = number::edit(ui, 0, each, &plain(0), field.env, &mut values[0]);
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(width - (each + space::S) * 2.0, space::ROW),
+        Sense::click_and_drag(),
+    );
+    let number = numbers(0);
+    let (least, most) = number.slider().unwrap_or((0.0, 1.0));
+    let line = rect.shrink2(Vec2::new(6.0, rect.height() / 2.0 - 1.5));
+    // Small numbers are the usual ones: they get more of the line.
+    let bent = least >= 0.0 && most > 4.0;
+    let part = |value: f64| {
+        let part = ((value - least) / (most - least)).clamp(0.0, 1.0) as f32;
+        if bent { part.sqrt() } else { part }
+    };
+    let value = |x: f32| {
+        let part = ((x - line.left()) / line.width()).clamp(0.0, 1.0);
+        let part = f64::from(if bent { part * part } else { part });
+        number.on_line(least + part * (most - least), line.width())
+    };
+    let (low, high) = (number.out(values[0]), number.out(values[1]));
+    let at = |shown: f64| line.left() + part(shown) * line.width();
+    let id = response.id.with("held");
+    // Which of them is dragged, and for both from where.
+    let mut held = ui.data(|d| d.get_temp::<(usize, f32, f64, f64)>(id));
+    if response.drag_started() || (response.clicked() && held.is_none()) {
+        let press = ui.input(|i| i.pointer.press_origin()).map_or(line.left(), |p| p.x);
+        let (to_low, to_high) = ((press - at(low)).abs(), (press - at(high)).abs());
+        let inside = press > at(low) + 7.0 && press < at(high) - 7.0;
+        let which = match to_low.total_cmp(&to_high) {
+            _ if inside => 2,
+            std::cmp::Ordering::Less => 0,
+            // On top of each other, the way it is pulled decides.
+            std::cmp::Ordering::Equal if press < at(low) => 0,
+            _ => 1,
+        };
+        held = Some((which, press, low, high));
+    }
+    if let (Some((which, press, from, to)), Some(now)) = (held, response.interact_pointer_pos()) {
+        let (mut a, mut b) = (low, high);
+        match which {
+            0 => a = value(now.x).min(high),
+            1 => b = value(now.x).max(low),
+            _ => {
+                let by = now.x - press;
+                (a, b) = (value(at(from) + by), value(at(to) + by));
+            }
+        }
+        if (a, b) != (low, high) {
+            (values[0], values[1]) = (number.back(a), number.back(b));
+            changed = true;
+        }
+    }
+    let down = response.is_pointer_button_down_on();
+    ui.data_mut(|d| match held.filter(|_| down) {
+        Some(held) => drop(d.insert_temp(id, held)),
+        None => d.remove::<(usize, f32, f64, f64)>(id),
+    });
+    let painter = ui.painter();
+    painter.rect_filled(line, 1.5, t.active);
+    let (a, b) = (at(number.out(values[0])), at(number.out(values[1])));
+    let own = Rect::from_x_y_ranges(a..=b, line.y_range());
+    painter.rect_filled(own, 1.5, t.accent);
+    for x in [a, b] {
+        let hot = response.hovered() || down;
+        let ring = Stroke::new(1.5, t.accent);
+        painter.circle(pos2(x, line.center().y), if hot { 5.0 } else { 4.0 }, t.panel, ring);
+    }
+    response.on_hover_text("From – to: drag an end, or what is between them");
+    changed |= number::edit(ui, 1, each, &plain(1), field.env, &mut values[1]);
+    changed
+}
+
 /// `2 – 5`, or `4 × 2` for the columns and rows of a picture.
 fn pair(ui: &mut Ui, field: &mut Field, numbers: &dyn Fn(usize) -> Number, values: &mut [f64], width: f32) -> bool {
     let t = theme(ui);
+    let grid = matches!(field.name(), "sheet" | "grid" | "cells");
+    let same = !numbers(0).mixed && !numbers(1).mixed;
+    if !grid && same && width >= BETWEEN && numbers(0).slider().is_some() {
+        return between(ui, field, numbers, values, width);
+    }
     let between = 12.0;
     let each = ((width - between) / 2.0).max(24.0);
     ui.spacing_mut().item_spacing.x = 0.0;
-    let grid = matches!(field.name(), "sheet" | "grid" | "cells");
     let mut changed = number::edit(ui, 0, each, &numbers(0), field.env, &mut values[0]);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(between, space::ROW), Sense::hover());
     let (sign, hint) = if grid {

@@ -22,7 +22,7 @@ const AT_ONCE: usize = 4;
 /// The most pictures kept on the graphics card.
 const KEPT: usize = 700;
 /// Counts up when the pictures of old files must be made again.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 /// A picture as shown.
 #[derive(Clone)]
@@ -113,6 +113,7 @@ pub fn has_picture(kind: AssetKind) -> bool {
         kind,
         AssetKind::Level
             | AssetKind::Prefab
+            | AssetKind::Effect
             | AssetKind::Terrain
             | AssetKind::Material
             | AssetKind::Tilemap
@@ -127,7 +128,12 @@ pub fn has_picture(kind: AssetKind) -> bool {
 fn is_drawn(name: &str, kind: AssetKind) -> bool {
     matches!(
         kind,
-        AssetKind::Level | AssetKind::Prefab | AssetKind::Tilemap | AssetKind::Model | AssetKind::Material
+        AssetKind::Level
+            | AssetKind::Prefab
+            | AssetKind::Effect
+            | AssetKind::Tilemap
+            | AssetKind::Model
+            | AssetKind::Material
     ) || name.to_ascii_lowercase().ends_with(".ktx2")
 }
 

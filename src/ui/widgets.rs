@@ -2252,6 +2252,8 @@ impl Ui {
             let row = axis == UiAxis::Horizontal;
             self.restyle_node(layout, |s| {
                 s.flex_direction = if row { FlexDirection::Row } else { FlexDirection::Column };
+                // Its divider is where the pointer is.
+                s.direction = taffy::Direction::Ltr;
             });
             // The panes share what the divider leaves, `value` and
             // `1 - value` of it: grow weights that add up to one over a zero

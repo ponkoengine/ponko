@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 
 use super::file::{FileNode, Kind, LAYOUT_KEYS, NODE_KEYS, ReadFile, UiFile, bound_name, fits, near};
 use super::file_tree::{UiFiles, file_beside};
+use super::file_when::{Rule, of_change, settle};
 use crate::locale::placeholders;
 
 impl UiFiles {
@@ -20,6 +21,7 @@ impl UiFiles {
         let file = UiFile::parse(&text).map_err(|e| e.message().to_string())?;
         let mut read = ReadFile::of(&text, file.json());
         name_files(&mut read.root, path);
+        let own = std::mem::take(&mut read.rules);
         chain.push(path.to_string());
         let root = std::mem::replace(&mut read.root, FileNode::new(Kind::Panel, "root".into()));
         let mut joining = Joining {
@@ -33,6 +35,13 @@ impl UiFiles {
         chain.pop();
         read.root = root.unwrap_or_else(|| FileNode::new(Kind::Panel, "root".into()));
         read.find_focus();
+        // Those of its parts are there; its own say the last word.
+        let first = read.rules.len();
+        read.rules.extend(own);
+        settle(&mut read.rules[first..], &read.root, true, &mut read.problems);
+        for node in read.rules[first..].iter_mut().flat_map(Rule::nodes_mut) {
+            name_files(node, path);
+        }
         Ok(read)
     }
 
@@ -215,6 +224,18 @@ impl Joining<'_> {
         for (target, keys) in change {
             self.change(&node, &mut root, &path, &prefix, target, keys);
         }
+        let own = inner.root.text("name");
+        for rule in &inner.rules {
+            let mut rule = rule.clone();
+            for change in rule.nodes_mut() {
+                let of_root = own.is_some() && change.text("name") == own;
+                names.put_in(change, &node.place);
+                if of_root && named {
+                    change.keys.insert("name".into(), name.as_str().into());
+                }
+            }
+            self.read.rules.push(rule);
+        }
         // What is said where the part stands.
         for (key, value) in &node.layout {
             match fits(LAYOUT_KEYS, root.kind, key, value) {
@@ -249,10 +270,12 @@ impl Joining<'_> {
     fn unknown_values(&mut self, node: &FileNode, set: &Map<String, Value>, inner: &ReadFile, path: &str) {
         let mut shown: Vec<String> = inner.given.iter().map(|g| g.0.clone()).collect();
         let mut tables = false;
-        inner.root.each(&mut |n| {
+        let mut look = |n: &FileNode| {
             n.values(&mut |name| shown.push(name.to_string()));
             tables |= n.keys.contains_key("text_key");
-        });
+        };
+        inner.root.each(&mut look);
+        inner.rules.iter().flat_map(Rule::nodes).for_each(look);
         // A text of the string tables can have any.
         if tables {
             return;
@@ -278,44 +301,11 @@ impl Joining<'_> {
             );
             return;
         };
-        for (key, value) in keys.as_object().into_iter().flatten() {
-            if matches!(key.as_str(), "kind" | "name" | "children" | "file" | "row") {
-                self.say(
-                    node,
-                    format!("\"change\": {target}: \"{key}\" can't be changed from outside"),
-                );
-                continue;
-            }
-            if value.is_null() {
-                found.keys.remove(key);
-                continue;
-            }
-            if let Err(what) = fits(NODE_KEYS, found.kind, key, value) {
-                self.say(node, format!("\"change\": {target}: {what}"));
-                continue;
-            }
-            match (key.as_str(), value) {
-                ("layout", Value::Object(layout)) => {
-                    for (key, value) in layout {
-                        if value.is_null() {
-                            found.layout.remove(key);
-                        } else if let Err(what) = fits(LAYOUT_KEYS, found.kind, key, value) {
-                            self.say(node, format!("\"change\": {target} > layout: {what}"));
-                        } else {
-                            found.layout.insert(key.clone(), value.clone());
-                        }
-                    }
-                    continue;
-                }
-                ("text", _) => drop(found.keys.remove("text_key")),
-                ("text_key", _) => {
-                    // Its values are those of the file that says it.
-                    found.keys.remove("text");
-                    (found.prefix, found.args) = (String::new(), Vec::new());
-                }
-                _ => {}
-            }
-            found.keys.insert(key.clone(), value.clone());
+        let none = Map::new();
+        let (change, wrong) = of_change(found.kind, target, keys.as_object().unwrap_or(&none));
+        found.lay_over(&change);
+        for what in wrong {
+            self.say(node, format!("\"change\": {target}{what}"));
         }
     }
 }
@@ -449,7 +439,7 @@ impl Names<'_> {
 }
 
 /// The node with this name in `root`.
-fn find<'a>(root: &'a mut FileNode, name: &str) -> Option<&'a mut FileNode> {
+pub(super) fn find<'a>(root: &'a mut FileNode, name: &str) -> Option<&'a mut FileNode> {
     if root.text("name") == Some(name) {
         return Some(root);
     }

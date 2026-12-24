@@ -3130,6 +3130,9 @@ impl Ctx {
         if any && self.gfx.renderer.is_some() {
             self.gfx.default_material(); // also initializes a particle-only 3D renderer
         }
+        if self.gfx.renderer.is_some() {
+            self.effects.models.follow(&self.world, &mut self.gfx);
+        }
     }
 
     /// Plays every 3D emitter and trail for the time that passed; whether

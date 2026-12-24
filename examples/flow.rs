@@ -110,15 +110,8 @@ fn steer(ctx: &mut Ctx) {
             let slow = cell.and_then(|c| paths.nav.cost(c.x, c.y)).unwrap_or(1).max(1) as f32;
             let want = paths.flow.direction_at(t.position) * (SPEED / slow);
             a.vel = a.vel.lerp(want, 0.15) + rng.unit_vec2() * 3.0;
-            // Slide along walls instead of walking into them.
-            let next = t.position + a.vel * dt;
-            if paths.nav.walkable(next) {
-                t.position = next;
-            } else if paths.nav.walkable(vec2(next.x, t.position.y)) {
-                t.position.x = next.x;
-            } else if paths.nav.walkable(vec2(t.position.x, next.y)) {
-                t.position.y = next.y;
-            }
+            // Along walls instead of into them.
+            t.position = paths.nav.slide(t.position, t.position + a.vel * dt);
         });
     ctx.world.insert_resource(paths);
 }
@@ -228,10 +221,8 @@ fn draw_map(ctx: &mut Ctx) {
 fn click_to_move_goal(ctx: &mut Ctx) {
     if ctx.input.mouse_pressed(MouseButton::Left) && !ctx.ui.wants_pointer() {
         let at = ctx.mouse_world();
-        let paths = ctx.world.resource_mut::<Paths>();
-        if paths.nav.walkable(at) {
-            paths.set_goal(at);
-        }
+        // A click on a wall sends them as near as they can get.
+        ctx.world.resource_mut::<Paths>().set_goal(at);
     }
     if ctx.input.key_pressed(Key::Space) {
         if ctx.time.is_paused() {
