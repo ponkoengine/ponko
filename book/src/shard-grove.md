@@ -154,10 +154,9 @@ counting the shards and saying when the gate is open.
 
 ## Quality presets and settings
 
-The settings menu cycles through the four `GraphicsQuality` presets
+The settings menu cycles through "Auto", the five `GraphicsQuality` presets
 ([Graphics quality](3d.md#graphics-quality)) and the volume, and keeps both in
-`settings.json`. Until the player picks a preset, the game asks for the one
-recommended for the GPU, `Low` on the web:
+`settings.json`. "Auto" is what the engine finds the GPU can draw:
 
 ```rust
 {{#include ../../examples/shard_grove/game.rs:settings}}

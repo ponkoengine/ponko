@@ -1,7 +1,7 @@
 //! The engine's side of lockstep sessions: the world hash peers compare,
 //! the world a joining player gets, and loading it there.
 
-use ponko_ecs::World;
+use ponko_ecs::{ArrangementError, World};
 
 use super::JoinState;
 use crate::jobs::Job;
@@ -67,13 +67,27 @@ pub(crate) fn load(
         (Payload::World { save, arrangement }, None) => {
             let save = SaveFormat::decode(save).map_err(|e| format!("the host's world save doesn't load: {e}"))?;
             ctx.replace_world_now(&save).map_err(|e| e.to_string())?;
-            let arranged = ctx
-                .world
-                .restore_arrangement(arrangement)
+            let arranged = arrange(&mut ctx.world, arrangement)
                 .map_err(|e| format!("the loaded world can't take the host's arrangement: {e}"));
             // Commands recorded before the arrangement can't spawn after it.
             ctx.commands = ctx.world.commands();
             arranged
+        }
+    }
+}
+
+/// Puts the host's arrangement onto the loaded world. The host's world knows
+/// every component it ever held, also those no entity has right now (a
+/// bullet's `Lifetime` between two shots); this one gets to know them here.
+fn arrange(world: &mut World, arrangement: &[u8]) -> Result<(), ArrangementError> {
+    let mut last = None;
+    loop {
+        match world.restore_arrangement(arrangement) {
+            Err(ArrangementError::UnknownComponent { name }) if last.as_ref() != Some(&name) => {
+                crate::reflect::register_by_type_name(world, &name);
+                last = Some(name);
+            }
+            done => return done,
         }
     }
 }

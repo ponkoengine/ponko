@@ -1754,7 +1754,7 @@ mod reference_workflow {
             "opens the window's GPU on a Vulkan instance with the extensions NGX asks for (made from wgpu-hal);              without NGX, which is the usual case, it steps aside and says so",
         ),
         (
-            "tests/embed.rs",
+            "tests/common/picture.rs",
             "a host with its own device, outside the crate: the helpers aren't within its reach",
         ),
     ];

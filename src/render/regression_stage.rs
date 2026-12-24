@@ -135,6 +135,9 @@ impl Stage {
         lighting.ambient_intensity = 0.05;
         lighting.shadows = false;
         lighting.shadow_distance = 30.0;
+        // Plain edges and no reflections: scenes about those turn them on.
+        lighting.shadow_filter = crate::three::ShadowFilter::Softest;
+        ctx.scene3d.post.ssr = 0.0;
         ctx.scene3d.camera.position = vec3(0.0, 2.4, 5.0);
         ctx.scene3d.camera.look_at(vec3(0.0, 0.6, 0.0));
         Some(Self {

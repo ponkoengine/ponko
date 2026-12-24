@@ -83,7 +83,13 @@ fn main() {
     }
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         // Everything, startup included, is in the game's plugins.
-        [] => game::build().run(),
+        [] => {
+            use game::Screen;
+            use ponko::prelude::PauseWhenAway;
+            // The pause menu opens by itself when the player is away.
+            let away = PauseWhenAway::default().state(Screen::Playing, Screen::Paused);
+            game::build().pause_when_away(away).run();
+        }
         ["--smoke", mode, rest @ ..] if matches!(*mode, "headless" | "window") => {
             let report = match rest {
                 [] => None,

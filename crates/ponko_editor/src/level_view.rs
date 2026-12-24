@@ -227,6 +227,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     } else {
         Vec::new()
     };
+    editor.texts.speak(stage);
     let picture = stage.draw(&camera, pixels, scale, &look, lines);
     if let Some(picture) = picture {
         let whole = Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0));

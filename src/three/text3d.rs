@@ -6,6 +6,7 @@
 use glam::{Vec2, Vec3};
 
 use super::{Camera3D, Transform3D, linear};
+use crate::locale::Strings;
 use crate::text::{SDF_PX, SDF_SPREAD, Text, TextAlign};
 use crate::{color::Color, ctx::Ctx, text::Font, texture::Texture};
 use ponko_ecs::Component;
@@ -37,7 +38,9 @@ use ponko_ecs::Component;
 /// ```
 #[derive(Debug, Clone, PartialEq, Component)]
 pub struct Text3D {
-    /// What it says; `\n` starts a new line.
+    /// What it says; `\n` starts a new line. Also a key of the string tables
+    /// ([`Strings`](crate::locale::Strings)): it shows the text of the
+    /// current language, in that language's font if it has one.
     pub text: String,
     /// Default [`Font::DEFAULT`].
     pub font: Font,
@@ -123,8 +126,19 @@ pub(crate) struct TextFrame {
 impl TextFrame {
     /// Adds `t`'s glyph quads placed by `at`, laid out in `text` (whose
     /// SDF atlas its texture coordinates are in).
-    pub(crate) fn push(&mut self, t: &Text3D, at: &Transform3D, camera: &Camera3D, text: &mut Text) {
-        self.push_str(&t.text, t, at, camera, text, false);
+    pub(crate) fn push(
+        &mut self,
+        t: &Text3D,
+        at: &Transform3D,
+        camera: &Camera3D,
+        text: &mut Text,
+        strings: Option<&Strings>,
+    ) {
+        let Some(strings) = strings.filter(|s| s.contains(&t.text)) else {
+            return self.push_str(&t.text, (t, t.font), at, camera, text, false);
+        };
+        let font = strings.font().unwrap_or(t.font);
+        self.push_str(&strings.get(&t.text), (t, font), at, camera, text, false);
     }
 
     /// A depth-tested debug label (`ctx.debug.text(..).depth_tested()`):
@@ -155,22 +169,29 @@ impl TextFrame {
             billboard: true,
             ..Text3D::new(String::new())
         };
-        self.push_str(string, &style, &Transform3D::at(at), camera, text, true);
+        self.push_str(
+            string,
+            (&style, Font::DEFAULT),
+            &Transform3D::at(at),
+            camera,
+            text,
+            true,
+        );
     }
 
-    /// `string` placed and styled by `t` (its own text unused); with
+    /// `string` placed and styled by `t` (its own text and font unused); with
     /// `top_left` the block's top-left corner is at the transform's
     /// position instead of its center.
     fn push_str(
         &mut self,
         string: &str,
-        t: &Text3D,
+        (t, font): (&Text3D, Font),
         at: &Transform3D,
         camera: &Camera3D,
         text: &mut Text,
         top_left: bool,
     ) {
-        let block = text.layout_sdf(string, t.font);
+        let block = text.layout_sdf(string, font);
         let side = text.sdf.side() as f32;
         let meters = t.size.max(0.0) / SDF_PX;
         let widths = text.line_widths();
@@ -360,11 +381,12 @@ impl TextFrame {
                 }
             });
         order.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let strings = world.get_resource::<Strings>();
         for &(_, e) in &order {
             let (Some(t), Some(at)) = (world.get::<Text3D>(e), world.get::<Transform3D>(e)) else {
                 continue;
             };
-            self.push(t, &super::collect::transform_from(at, origin), camera, text);
+            self.push(t, &super::collect::transform_from(at, origin), camera, text, strings);
         }
         self.order = order;
         if let Some(lines) = labels {
@@ -394,7 +416,7 @@ mod tests {
         let mut camera = Camera3D::new(Vec2::new(800.0, 600.0));
         // Level, looking down -Z.
         camera.rotation = Quat::IDENTITY;
-        frame.push(t, at, &camera, &mut Text::new());
+        frame.push(t, at, &camera, &mut Text::new(), None);
         frame.vertices
     }
 

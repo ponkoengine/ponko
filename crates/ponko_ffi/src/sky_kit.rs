@@ -23,20 +23,23 @@ macro_rules! end_of {
 /// How finely the sky kit draws its clouds (`PonkoSkyKit::quality`, Rust
 /// `CloudQuality`); measured costs per preset are in the guide's "The sky kit".
 /// ```
-/// assert_eq!(ponko_ffi::PonkoCloudQuality::PONKO_CLOUDS_MEDIUM as u32, 2);
+/// assert_eq!(ponko_ffi::PonkoCloudQuality::PONKO_CLOUDS_MEDIUM as u32, 3);
 /// ```
 #[repr(C)]
 #[allow(non_camel_case_types)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PonkoCloudQuality {
+    /// As the graphics quality says (`PonkoGraphicsQuality::cloud_quality`),
+    /// the default.
+    PONKO_CLOUDS_AUTO = 0,
     /// A flat 2D cloud layer in the sky shader (what WebGL2 always draws).
-    PONKO_CLOUDS_FLAT = 0,
+    PONKO_CLOUDS_FLAT = 1,
     /// Volumetric, 24 steps per ray.
-    PONKO_CLOUDS_LOW = 1,
-    /// Volumetric, 48 steps per ray (the default).
-    PONKO_CLOUDS_MEDIUM = 2,
+    PONKO_CLOUDS_LOW = 2,
+    /// Volumetric, 48 steps per ray.
+    PONKO_CLOUDS_MEDIUM = 3,
     /// Volumetric, 96 steps per ray.
-    PONKO_CLOUDS_HIGH = 3,
+    PONKO_CLOUDS_HIGH = 4,
 }
 
 /// The version of `PonkoSkyKit` this header describes.
@@ -64,7 +67,7 @@ pub struct PonkoSkyKit {
     /// Whether the kit is on (`ponko_ctx_sky_kit`), or should be
     /// (`ponko_ctx_set_sky_kit`: false turns it off and keeps nothing).
     pub enabled: bool,
-    /// A `PonkoCloudQuality`. Default `PONKO_CLOUDS_MEDIUM`.
+    /// A `PonkoCloudQuality`. Default `PONKO_CLOUDS_AUTO`.
     pub quality: u32,
     /// How much of the sky is clouded, 0 (clear) to 1 (overcast). Default 0.5.
     pub coverage: f32,
@@ -114,13 +117,22 @@ impl Versioned for PonkoSkyKit {
     }
 }
 
-fn quality_to_c(q: CloudQuality) -> u32 {
-    match q {
-        CloudQuality::Flat => 0,
-        CloudQuality::Low => 1,
-        CloudQuality::High => 3,
-        _ => 2,
-    }
+/// The qualities, by their C number.
+const QUALITIES: [CloudQuality; 5] = [
+    CloudQuality::Auto,
+    CloudQuality::Flat,
+    CloudQuality::Low,
+    CloudQuality::Medium,
+    CloudQuality::High,
+];
+
+pub(crate) fn quality_to_c(q: CloudQuality) -> u32 {
+    QUALITIES.iter().position(|&other| other == q).unwrap_or(0) as u32
+}
+
+pub(crate) fn quality_from_c(q: u32) -> Result<CloudQuality, crate::Failure> {
+    let quality = QUALITIES.get(q as usize).copied();
+    quality.ok_or_else(|| invalid("the cloud quality is not a PonkoCloudQuality"))
 }
 
 fn glam_neg_y() -> ponko::prelude::Vec3 {
@@ -159,13 +171,7 @@ fn kit_from_c(k: &PonkoSkyKit) -> Result<Option<SkyKit>, crate::Failure> {
     if !k.enabled {
         return Ok(None);
     }
-    let quality = match k.quality {
-        0 => CloudQuality::Flat,
-        1 => CloudQuality::Low,
-        2 => CloudQuality::Medium,
-        3 => CloudQuality::High,
-        _ => return Err(invalid("PonkoSkyKit: quality is not a PonkoCloudQuality")),
-    };
+    let quality = quality_from_c(k.quality)?;
     let finite = [
         k.coverage,
         k.kind,

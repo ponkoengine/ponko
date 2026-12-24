@@ -294,9 +294,9 @@ fn main() {
             let at = vec3((x - side as f32 / 2.0) * 1.6, 0.3, -6.0 - z * 1.6);
             let tint = Color::rgb(rng.range(0.3, 1.0), rng.range(0.3, 1.0), rng.range(0.3, 1.0));
             ctx.world.spawn((
-                Transform::at(at).rotated(Quat::from_rotation_y(rng.range(0.0, 6.3))),
+                Transform::at(at).rotated(Quat::from_rotation_y(rng.angle())),
                 Model::new(cube).with_color(tint),
-                Spin(rng.range(-2.0, 2.0)),
+                Spin(rng.around(0.0, 2.0)),
             ));
         }
     })

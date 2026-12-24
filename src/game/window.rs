@@ -711,6 +711,8 @@ impl App {
         // The scale first: placing the cameras for the size uses it.
         self.ctx.set_scale_factor(window.scale_factor() as f32);
         self.ctx.set_window_size(Self::logical_window_size(&window));
+        #[cfg(feature = "3d")]
+        self.ctx.begin_auto_quality();
         #[cfg(target_arch = "wasm32")]
         self.ctx
             .window

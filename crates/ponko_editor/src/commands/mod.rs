@@ -138,8 +138,26 @@ pub fn keys_text(ctx: &egui::Context, keys: &KeyboardShortcut) -> String {
     ctx.format_shortcut(keys)
 }
 
+/// The commands that count what is still being typed.
+const TAKES_ALL: [&str; 7] = [
+    "level.save",
+    "level.save_all",
+    "level.close",
+    "project.close",
+    "play.start",
+    "play.here",
+    "play.beginning",
+];
+
 /// Runs the commands whose shortcuts were pressed.
 pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
+    if let Some((field, asked)) = editor.after_typing.take() {
+        for id in asked {
+            editor.run(id);
+        }
+        // Whoever was typing goes on.
+        ctx.memory_mut(|m| m.request_focus(field));
+    }
     if editor.asks_for_key() {
         return;
     }
@@ -208,6 +226,15 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
             }
         }
     });
+    // Many fields only take over what is typed once they lose the keys:
+    // saving would miss it.
+    let field = ctx.memory(egui::Memory::focused).filter(|_| typing);
+    if let Some(field) = field.filter(|_| pressed.iter().any(|c| TAKES_ALL.contains(&c.id))) {
+        ctx.memory_mut(|m| m.surrender_focus(field));
+        editor.after_typing = Some((field, pressed.iter().map(|c| c.id).collect()));
+        ctx.request_repaint();
+        pressed.clear();
+    }
     for command in pressed {
         editor.run(command.id);
     }

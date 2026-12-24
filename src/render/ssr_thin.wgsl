@@ -182,7 +182,7 @@ const TURNS: i32 = 320;
     normal *= select(-1.0, 1.0, dot(normal, view) >= 0.0);
     let surface = surface_normal(p, normal);
     // Too rough for the opaque pass to show a reflection
-    // (`environment_light` in mesh.wgsl fades them out by 0.7): no ray.
+    // (`environment_light` in mesh.wgsl fades them out by 0.6): no ray.
     if surface.w > 0.5 { return missed; }
     let ray = reflected(view, normal, surface.xyz);
     // Off the surface a little, so the ray doesn't find where it starts; the

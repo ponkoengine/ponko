@@ -110,6 +110,7 @@ fn tools(ui: &mut Ui, editor: &mut Editor, live: bool) {
             widgets::command_button(ui, editor, "play.pause", paused);
             widgets::command_button(ui, editor, "play.step", false);
             speed(ui, editor);
+            language(ui, editor);
             let on = !editor.running.apart;
             let hint = if on {
                 "Changes in the level go into the game at once"
@@ -141,6 +142,18 @@ fn speed(ui: &mut Ui, editor: &mut Editor) {
                 ui.close();
             }
         }
+    });
+}
+
+/// The language of the game, which it may have started in another than the
+/// levels are shown in.
+fn language(ui: &mut Ui, editor: &mut Editor) {
+    if editor.texts.book.tables.len() < 2 {
+        return;
+    }
+    let button = widgets::icon_button(ui, icons::TRANSLATE, false, "Show the game in another language");
+    egui::Popup::menu(&button).show(|ui| {
+        crate::overlay::languages(ui, editor);
     });
 }
 
@@ -454,7 +467,7 @@ fn section(ui: &mut Ui, editor: &mut Editor, name: &str, fixed: bool, search: &[
                 editor.show_in_files = Some(name);
                 editor.request(Request::Panel("files"));
             }
-            Ask::Hear(_) | Ask::Copy | Ask::Give(..) => {}
+            Ask::Hear(_) | Ask::Copy | Ask::Give(..) | Ask::Translate(..) | Ask::Text(_) => {}
         }
     }
 }

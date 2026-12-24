@@ -31,6 +31,10 @@ pub(super) struct Resources {
     pub(super) materials: Vec<GpuMaterial>,
     /// Live materials which need opaque HDR color.
     pub(super) refractors: usize,
+    /// Whether some material can show a screen-space reflection, worked out
+    /// again after a material or shader changed (`None`; see
+    /// `Renderer3D::anything_glossy`).
+    pub(super) glossy: Option<bool>,
     pub(super) material_ids: crate::handle::SlotLiveSet,
     pub(super) material_layout: wgpu::BindGroupLayout,
     pub(super) input_material_layouts: [Option<wgpu::BindGroupLayout>; 2],
@@ -742,6 +746,7 @@ impl Resources {
         shader: (u32, MaterialInputMode),
     ) {
         self.refractors += usize::from(desc.refracts);
+        self.glossy = None;
         let material = self.build_material(device, desc, textures, shader);
         write_slot(&mut self.materials, id & INDEX_MASK, material);
         self.material_ids.insert(id);
@@ -771,6 +776,7 @@ impl Resources {
             shader,
             transparent: desc.transparent,
             refracts: desc.refracts,
+            glossy: desc.glossy(),
             cutout: desc.cutout,
             double_sided: desc.double_sided,
         }
@@ -817,6 +823,7 @@ impl Resources {
         let new_extra = (old_mode != mode).then(|| self.extra_material(device, mode, desc.inputs.as_ref(), textures));
         let material = &self.materials[slot];
         self.refractors = self.refractors + usize::from(desc.refracts) - usize::from(material.refracts);
+        self.glossy = None;
         let changed_blend = material.transparent != desc.transparent;
         let new_buffer = desc.with_uniform_bytes(|bytes| {
             if material.buffer.size() == bytes.len() as u64 {
@@ -872,6 +879,7 @@ impl Resources {
         material.shader = shader;
         material.transparent = desc.transparent;
         material.refracts = desc.refracts;
+        material.glossy = desc.glossy();
         material.cutout = desc.cutout;
         material.double_sided = desc.double_sided;
         changed_blend
@@ -883,6 +891,7 @@ impl Resources {
         if !self.material_ids.remove(id) {
             return;
         }
+        self.glossy = None;
         self.refractors -= usize::from(self.materials[(id & INDEX_MASK) as usize].refracts);
         if self.freed_material.is_none() {
             let default = GpuMaterialDesc::new(&crate::three::MaterialDesc::default());
@@ -1307,6 +1316,9 @@ pub(super) struct GpuMaterial {
     pub(super) shader: u32,
     pub(super) transparent: bool,
     pub(super) refracts: bool,
+    /// Whether its own values can make it smooth enough to show what is on
+    /// screen in it (its shader may too: `ShaderPipelines::sets_roughness`).
+    pub(super) glossy: bool,
     /// Whether its depth passes cut out pixels by alpha ([`Blend::Cutout`]).
     pub(super) cutout: bool,
     pub(super) double_sided: bool,

@@ -86,7 +86,7 @@ fn setup(ctx: &mut Ctx) {
     let (crate_texture, crate_normals) = crate_box(ctx);
     let mut rng = Rng::new(7);
     for _ in 0..10 {
-        let at = vec2(rng.range(60.0, 740.0), rng.range(60.0, 540.0));
+        let at = rng.in_rect(Rect::new(60.0, 60.0, 680.0, 480.0));
         let mut t = Transform::at(at);
         t.rotation = rng.range(0.0, 1.5);
         let sprite = Sprite::new(crate_texture).with_z(1.0);
@@ -185,7 +185,7 @@ fn controls(ctx: &mut Ctx) {
                     intensity: 0.8,
                     ..Default::default()
                 };
-                let center = vec2(rng.range(20.0, 780.0), rng.range(20.0, 580.0));
+                let center = rng.in_rect(Rect::new(20.0, 20.0, 760.0, 560.0));
                 let wander = Wander {
                     center,
                     radius: rng.range(10.0, 40.0),
@@ -254,7 +254,7 @@ fn bevelled(w: u32, h: u32, cell: u32, bevel: u32, color: impl Fn(u32, u32) -> [
 /// Floor tiles (stone slabs) and wall tiles (bricks), with normal maps.
 fn tileset(ctx: &mut Ctx) -> (Texture, Texture) {
     let mut rng = Rng::new(11);
-    let noise: Vec<f32> = (0..TILE * 2 * TILE).map(|_| 0.9 + rng.f32() * 0.2).collect();
+    let noise: Vec<f32> = (0..TILE * 2 * TILE).map(|_| rng.around(1.0, 0.1)).collect();
     let (rgba, normals) = bevelled(TILE * 2, TILE, TILE, 2, |x, y| {
         let n = noise[(y * TILE * 2 + x) as usize];
         let base = if x < TILE {

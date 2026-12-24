@@ -200,7 +200,7 @@ pub struct Save {
 #[serde(default)]
 pub struct Settings {
     /// An index into [`GraphicsQuality::ALL`]; `None` until the player picks
-    /// one: the preset recommended for the GPU (on the web, `Low`).
+    /// one: the engine chooses what the GPU can draw.
     pub quality: Option<usize>,
     /// 0 to 1, for every sound.
     pub volume: f32,
@@ -670,8 +670,9 @@ pub fn choose(ctx: &mut Ctx, screen: Screen, menu: Menu) {
         (Screen::Paused, Menu::ToTitle) => to_title(ctx),
         (Screen::Settings { .. }, Menu::CycleQuality) => {
             let settings = ctx.world.resource_mut::<Settings>();
-            let current = settings.quality.unwrap_or(0);
-            settings.quality = Some((current + 1) % GraphicsQuality::ALL.len());
+            // Auto, then every preset from the lightest up, and Auto again.
+            let next = settings.quality.map_or(0, |q| q + 1);
+            settings.quality = (next < GraphicsQuality::ALL.len()).then_some(next);
             apply_settings(ctx);
             write_settings(ctx);
         }
@@ -1136,17 +1137,14 @@ fn write_settings(ctx: &mut Ctx) {
 
 // ANCHOR: settings
 /// The settings to the renderer and the mixer: the chosen preset, or the
-/// one recommended for this GPU (`Low` on the web, `Medium` without a GPU),
-/// and the frame rate limit.
+/// engine's own choice for this GPU, and the frame rate limit.
 pub fn apply_settings(ctx: &mut Ctx) {
     let settings = *ctx.world.resource::<Settings>();
     match settings.quality {
         Some(q) => ctx.scene3d.set_quality(GraphicsQuality::ALL[q]),
-        None if cfg!(target_arch = "wasm32") => ctx.scene3d.set_quality(GraphicsQuality::Low),
-        None => match ctx.gfx.gpu_capabilities() {
-            Some(caps) => ctx.scene3d.set_recommended_quality(caps),
-            None => ctx.scene3d.set_quality(GraphicsQuality::Medium),
-        },
+        // Every game starts with it: only after a choice is there something to do.
+        None if ctx.scene3d.is_auto_quality() => {}
+        None => ctx.scene3d.set_auto_quality(),
     }
     ctx.gfx.set_frame_limit(settings.frame_rate);
     let buses = *ctx.world.resource::<Buses>();
@@ -1157,13 +1155,14 @@ pub fn apply_settings(ctx: &mut Ctx) {
 
 /// The preset's name for the settings menu.
 pub fn quality_name(ctx: &Ctx) -> &'static str {
-    const NAMES: [&str; 4] = ["Low", "Medium", "High", "Ultra"];
     match ctx.scene3d.quality() {
-        Some(q) => GraphicsQuality::ALL
-            .iter()
-            .position(|&p| p == q)
-            .map_or("Custom", |i| NAMES[i]),
-        None => "Recommended",
+        _ if ctx.scene3d.is_auto_quality() => "Auto",
+        Some(GraphicsQuality::Minimal) => "Minimal",
+        Some(GraphicsQuality::Low) => "Low",
+        Some(GraphicsQuality::Medium) => "Medium",
+        Some(GraphicsQuality::High) => "High",
+        Some(GraphicsQuality::Ultra) => "Ultra",
+        _ => "Custom",
     }
 }
 

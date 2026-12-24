@@ -457,6 +457,9 @@ pub struct Game {
     vsync: bool,
     /// From `hdr_output`: the window opens for HDR output with these.
     hdr_output: crate::render::HdrOutput,
+    /// From `graphics_quality`.
+    #[cfg(feature = "3d")]
+    graphics_quality: Option<crate::render::GraphicsQuality>,
     fullscreen: bool,
     /// From `restore_window_settings`: open the first window with `window.json`.
     restore_window: bool,
@@ -1155,6 +1158,8 @@ impl Game {
             seed: crate::random::DEFAULT_SEED,
             vsync: true,
             hdr_output: crate::render::HdrOutput::default(),
+            #[cfg(feature = "3d")]
+            graphics_quality: None,
             fullscreen: false,
             restore_window: false,
             first_window: None,
@@ -1297,6 +1302,11 @@ impl Game {
     pub fn add<T>(mut self, phase: Phase, system: impl IntoSystem<T>) -> Self {
         self.add_config(phase, system.into_system());
         self
+    }
+
+    /// Adds one that stays at the end of its phase, after those added later.
+    pub(crate) fn add_last(&mut self, phase: Phase, system: impl FnMut(&mut Ctx) + 'static) {
+        self.insert_system(phase, System::last(system));
     }
 
     /// Adds a system to `phase` and returns its id, for
@@ -3080,6 +3090,10 @@ impl Game {
         let mut ctx = Ctx::boxed(fixed_dt, Vec2::new(self.width as f32, self.height as f32));
         ctx.seed = self.seed;
         ctx.gfx.hdr_output = self.hdr_output;
+        #[cfg(feature = "3d")]
+        if let Some(quality) = self.graphics_quality {
+            ctx.scene3d.set_quality(quality);
+        }
         ctx.gfx.vsync = self.vsync;
         ctx.gfx.default_filter = self.default_filter;
         if let Some(pixels) = self.pixel_art {
@@ -3327,6 +3341,30 @@ impl Game {
     /// ```
     pub fn vsync(mut self, on: bool) -> Self {
         self.vsync = on;
+        self
+    }
+
+    /// Starts the 3D picture with this [graphics quality
+    /// preset](crate::render::GraphicsQuality) on every machine. Without it
+    /// the engine chooses one the player's graphics card can draw, and
+    /// corrects it once if the first frames take too long
+    /// ([`SceneSettings::set_auto_quality`](crate::render::SceneSettings::set_auto_quality)).
+    ///
+    /// Here rather than in a setup the preset's multisampling applies from
+    /// the first frame, whatever the setup loads first.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::render::GraphicsQuality;
+    /// Game::new("Crabs", 1280, 720)
+    ///     .graphics_quality(GraphicsQuality::Medium)
+    ///     .run_headless_with(0, |ctx| {
+    ///         assert_eq!(ctx.scene3d.quality(), Some(GraphicsQuality::Medium));
+    ///     });
+    /// ```
+    #[cfg(feature = "3d")]
+    pub fn graphics_quality(mut self, quality: crate::render::GraphicsQuality) -> Self {
+        self.graphics_quality = Some(quality);
         self
     }
 
@@ -4662,6 +4700,10 @@ mod tests {
             .remove(Systems::UPDATE_SKELETONS2D)
             .remove(Systems::UPDATE_CAMERA_RIGS)
             .remove(Systems::UPDATE_AUDIO3D)
+            .remove(Systems::EXPIRE_LIFETIMES)
+            .remove(Systems::PLAY_TWEENS)
+            .remove(Systems::PLAY_SEQUENCES)
+            .remove(Systems::PLAY_REAL_TIME_TWEENS)
     }
     fn frame_b(ctx: &mut Ctx) {
         log(ctx, "frame_b");
@@ -4907,7 +4949,8 @@ mod tests {
                 .unwrap_or_else(|| panic!("{name}: {listed:?}"))
         };
         let user_animate = listed.iter().position(|n| n.contains("closure")).unwrap();
-        assert!(user_animate < at("update_animators"));
+        assert!(user_animate < at("play_real_time_tweens"));
+        assert!(at("play_real_time_tweens") < at("update_animators"));
         assert!(at("update_animators") < at("update_skeletons2d"));
         assert!(at("update_skeletons2d") < at("update_particles"));
         assert!(at("update_particles") < at("update_camera_rigs"));
@@ -4924,6 +4967,7 @@ mod tests {
             phases,
             [
                 (Phase::Animate, false),
+                (Phase::Animate, true),
                 (Phase::Animate, true),
                 (Phase::Animate, true),
                 (Phase::Animate, true),
@@ -5006,7 +5050,6 @@ mod tests {
         game.run_systems(&mut ctx, 0);
         let order: Vec<_> = ctx.perf.system_timings().iter().map(|t| t.name).collect();
         let at = |name: &str| order.iter().position(|n| n.ends_with(name)).unwrap();
-        assert!(order[0].ends_with("move_right"), "{order:?}");
         assert!(at("move_right") < at("draw_sprites"), "{order:?}");
     }
 

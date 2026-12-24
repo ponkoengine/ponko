@@ -212,6 +212,9 @@ pub struct Graphics {
     /// The materials of loaded mesh files, the same way.
     #[cfg(feature = "3d")]
     pub(crate) material_names: crate::reflect::MaterialNames,
+    /// Those of fonts, so a text in a level can name its own.
+    #[cfg(feature = "3d")]
+    pub(crate) font_names: crate::reflect::FontNames,
     pub(crate) renderer: Option<Renderer>,
     /// Why the renderer's GPU is lost, once the game was told: the run ends
     /// after the frame that hears of it (`Ctx::notice_gpu_loss`).
@@ -277,6 +280,10 @@ pub struct Graphics {
     /// `Ctx::scene3d` (`Ctx::update_quality_autotune`).
     #[cfg(feature = "3d")]
     pub(crate) autotune: Option<crate::three::autotune::Controller>,
+    /// The engine's own choice of the graphics quality, in a game's window
+    /// (`three/auto_quality.rs`).
+    #[cfg(feature = "3d")]
+    pub(crate) auto_quality: Option<crate::three::AutoQuality>,
     /// The textures in a block-compressed format on the GPU.
     #[cfg(feature = "compressed-textures")]
     pub(crate) compressed: std::collections::HashSet<u32>,
@@ -284,9 +291,6 @@ pub struct Graphics {
     /// drop (`set_texture_mip_limit`).
     #[cfg(feature = "3d")]
     pub(crate) texture_mip_limit: u32,
-    /// The 3D materials' anisotropic filtering (`set_anisotropic_filtering`).
-    #[cfg(feature = "3d")]
-    pub(crate) anisotropy: u16,
     /// Whether frames are presented with vsync (`set_vsync`).
     pub(crate) vsync: bool,
     /// Whether vsync gives way to tearing for a late frame
@@ -453,6 +457,44 @@ impl Graphics {
     pub fn measure_text_ex(&mut self, text: &str, font: Font, size: f32) -> Vec2 {
         let scale = self.scale_factor;
         self.text.layout(text, font, size * scale, false) / scale
+    }
+
+    /// Where a caret stands in the one-line `text` drawn at `size`: how far
+    /// from its left edge, before the byte `index` (`text.len()`: after the
+    /// last character). In text that is read from the right it moves left
+    /// as `index` goes up. For a text field that a game draws itself;
+    /// [`text_index_at`](Self::text_index_at) is the way back.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let name = "Coral";
+    ///     let end = ctx.gfx.text_caret(name, Font::DEFAULT, 20.0, name.len());
+    ///     assert_eq!(end, ctx.gfx.measure_text(name, 20.0).x);
+    ///     assert_eq!(ctx.gfx.text_index_at(name, Font::DEFAULT, 20.0, end), name.len());
+    ///     assert_eq!(ctx.gfx.text_index_at(name, Font::DEFAULT, 20.0, 0.0), 0);
+    /// });
+    /// ```
+    pub fn text_caret(&mut self, text: &str, font: Font, size: f32, index: usize) -> f32 {
+        let scale = self.scale_factor;
+        let index = text.floor_char_boundary(index);
+        self.text.caret_x(text, font, size * scale, index) / scale
+    }
+
+    /// The place between two characters of the one-line `text` that is
+    /// nearest to `x`, measured from its left edge: where a click puts the
+    /// caret (see [`text_caret`](Self::text_caret)).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn clicked(ctx: &mut Ctx, name: &str, left: f32) -> usize {
+    /// let x = ctx.input.mouse_position().x - left;
+    /// ctx.gfx.text_index_at(name, Font::DEFAULT, 20.0, x)
+    /// # }
+    /// ```
+    pub fn text_index_at(&mut self, text: &str, font: Font, size: f32, x: f32) -> usize {
+        let scale = self.scale_factor;
+        self.text.hit(text, font, size * scale, x * scale)
     }
 
     /// Fills `rect` (world units) with `color`, at draw order `z = 0`.
@@ -765,6 +807,8 @@ impl Graphics {
             crate::error::Error::decode(path, format!("{what}: {}", e.message()))
         })?;
         self.loaded_fonts.insert(origin.clone(), AssetKind::Font, font);
+        #[cfg(feature = "3d")]
+        self.font_names.set(font.0, path, font);
         if let assets::Origin::File(file) = origin {
             self.watcher.watch(path, file, Asset::Font(font.0));
         }
@@ -1329,44 +1373,6 @@ impl Graphics {
         self.texture_mip_limit
     }
 
-    /// How sharp 3D textures stay when seen at a slant (a road or a floor
-    /// toward the horizon): anisotropic filtering with up to `level` samples
-    /// per pixel, as a graphics settings screen offers it: 1 (off: plain
-    /// trilinear filtering, blurry at grazing angles), 2, 4, 8 (the
-    /// default) or 16 (the sharpest). Any other value takes the nearest of
-    /// these below it (0 counts as 1, above 16 as 16). It applies to every
-    /// material's images, terrain's included, from the next frame: the
-    /// materials are bound to a new sampler, nothing is loaded again. Higher
-    /// levels cost more texture reads at slanted surfaces only; 16 over 8
-    /// costs little on desktop GPUs. GPUs without anisotropic filtering
-    /// (some WebGL2 and older mobile ones) filter plainly at any level.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     assert_eq!(ctx.gfx.anisotropic_filtering(), 8);
-    ///     ctx.gfx.set_anisotropic_filtering(16);
-    ///     assert_eq!(ctx.gfx.anisotropic_filtering(), 16);
-    ///     ctx.gfx.set_anisotropic_filtering(12); // the nearest level below
-    ///     assert_eq!(ctx.gfx.anisotropic_filtering(), 8);
-    /// });
-    /// ```
-    #[cfg(feature = "3d")]
-    pub fn set_anisotropic_filtering(&mut self, level: u32) {
-        self.anisotropy = anisotropy_level(level);
-        #[cfg(feature = "window")]
-        if let Some(renderer) = &mut self.renderer {
-            renderer.follow_anisotropy(self.anisotropy);
-        }
-    }
-
-    /// The level [`set_anisotropic_filtering`](Self::set_anisotropic_filtering)
-    /// set: 1, 2, 4, 8 (the default) or 16.
-    #[cfg(feature = "3d")]
-    pub fn anisotropic_filtering(&self) -> u32 {
-        u32::from(self.anisotropy)
-    }
-
     /// Draws at most `rate` frames a second, the setting players look for
     /// against fan noise and battery use; `None` (the default) doesn't limit.
     /// It holds with vsync on and off. The simulation keeps its own rate, so
@@ -1705,7 +1711,7 @@ impl Graphics {
         sprite_material_names: crate::reflect::SpriteMaterialNames,
         clip_files: crate::import::ClipFiles,
         #[cfg(feature = "3d")] mesh_names: crate::reflect::MeshNames,
-        #[cfg(feature = "3d")] material_names: crate::reflect::MaterialNames,
+        #[cfg(feature = "3d")] (material_names, font_names): (crate::reflect::MaterialNames, crate::reflect::FontNames),
     ) -> Self {
         Self {
             residency: Default::default(),
@@ -1738,6 +1744,8 @@ impl Graphics {
             mesh_names,
             #[cfg(feature = "3d")]
             material_names,
+            #[cfg(feature = "3d")]
+            font_names,
             renderer: None,
             gpu_lost: None,
             material_files: Default::default(),
@@ -1783,12 +1791,12 @@ impl Graphics {
             icons: Vec::new(),
             #[cfg(feature = "3d")]
             autotune: None,
+            #[cfg(feature = "3d")]
+            auto_quality: None,
             #[cfg(feature = "compressed-textures")]
             compressed: Default::default(),
             #[cfg(feature = "3d")]
             texture_mip_limit: 0,
-            #[cfg(feature = "3d")]
-            anisotropy: crate::render::DEFAULT_ANISOTROPY,
             vsync: true,
             adaptive_vsync: false,
             frame_limit: None,
@@ -1960,13 +1968,6 @@ impl Graphics {
         if self.default_filter == TextureFilter::Nearest {
             self.set_texture_filter(texture, TextureFilter::Nearest);
         }
-    }
-
-    /// The caret's x in window pixels before byte `index` of the one-line
-    /// `text` drawn at `size` (see [`Text::caret_x`]).
-    pub(crate) fn caret_x(&mut self, text: &str, font: Font, size: f32, index: usize) -> f32 {
-        let scale = self.scale_factor;
-        self.text.caret_x(text, font, size * scale, index) / scale
     }
 
     /// The window-pixel spans that show bytes `lo..hi` of `text` selected
@@ -2289,6 +2290,8 @@ impl Graphics {
             return;
         }
         self.loaded_fonts.release(&[AssetKind::Font], |f| f.0 == id);
+        #[cfg(feature = "3d")]
+        self.font_names.remove(id);
         self.watcher.forget(|a| matches!(a, Asset::Font(f) if *f == id));
     }
 
@@ -2865,25 +2868,5 @@ mod tests {
                 );
             }
         }
-    }
-}
-
-/// The anisotropic filtering level for a request of `level` samples: 1, 2,
-/// 4, 8 or 16, the nearest of these at or below it (0 counts as 1).
-#[cfg(feature = "3d")]
-fn anisotropy_level(level: u32) -> u16 {
-    let level = level.clamp(1, 16);
-    (1u32 << (31 - level.leading_zeros())) as u16
-}
-
-#[cfg(all(test, feature = "3d"))]
-mod anisotropy_tests {
-    #[test]
-    fn anisotropy_levels_round_down_to_a_power_of_two_up_to_16() {
-        let levels: Vec<u16> = [0, 1, 2, 3, 4, 7, 8, 15, 16, 17, 1000]
-            .into_iter()
-            .map(super::anisotropy_level)
-            .collect();
-        assert_eq!(levels, [1, 1, 2, 2, 4, 4, 8, 8, 16, 16, 16]);
     }
 }

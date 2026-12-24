@@ -4,6 +4,7 @@
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, Frame, Margin, Pos2, Rect, Response, RichText, Sense, Stroke, Ui,
 };
+use ponko::locale::Strings;
 use ponko::prelude::*;
 
 use crate::commands;
@@ -11,10 +12,10 @@ use crate::editor::{Editor, Request};
 use crate::level::Level;
 use crate::log::Level as Weight;
 use crate::options::{Options, Shading};
-use crate::panels::hierarchy;
+use crate::panels::{self, hierarchy};
 use crate::theme::{self, size, space, theme};
 use crate::view::{Camera, Kind};
-use crate::{entities, icons, keys, level_view, overrides, painter, settings, stage, tools, widgets};
+use crate::{entities, icons, keys, level_view, overrides, painter, settings, stage, texts, tools, widgets};
 
 /// A group of buttons that floats over the view.
 fn island(ui: &mut Ui, at: Rect, right: bool, add: impl FnOnce(&mut Ui)) -> Rect {
@@ -103,6 +104,7 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str, response: &Response, rec
             if kind == Kind::Solid {
                 look_menu(ui, editor);
             }
+            language_menu(ui, editor);
             line(ui);
             for (of, name) in [(Kind::Solid, "3D"), (Kind::Flat, "2D")] {
                 if word_button(ui, name, kind == of).clicked() {
@@ -288,6 +290,47 @@ fn look_menu(ui: &mut Ui, editor: &mut Editor) {
         ui.separator();
         switch(ui, editor, "view.sun", sun);
     });
+}
+
+/// Which language the levels are shown in, and the running game.
+fn language_menu(ui: &mut Ui, editor: &mut Editor) {
+    if editor.texts.book.tables.is_empty() {
+        return;
+    }
+    let now = editor.texts.language();
+    let first = editor.texts.book.tables[0].code == now;
+    // Which one it is only says something once it isn't the usual one.
+    let short = match now {
+        _ if first => "Language".to_string(),
+        Strings::PSEUDO => "Longer".into(),
+        Strings::PSEUDO_RTL => "Right to left".into(),
+        code => texts::names::english(code).unwrap_or(code).to_string(),
+    };
+    menu_button(ui, &short, |ui| languages(ui, editor));
+}
+
+/// The languages to choose from, in a menu.
+pub fn languages(ui: &mut Ui, editor: &mut Editor) {
+    let now = editor.texts.language().to_string();
+    let mut chosen = None;
+    let mut item = |ui: &mut Ui, code: &str, name: &str| {
+        let icon = if code == now { icons::CHECK } else { "" };
+        if widgets::menu_item(ui, icon, name, None, true).clicked() {
+            chosen = Some(code.to_string());
+        }
+    };
+    for table in &editor.texts.book.tables {
+        let name = panels::texts::plain(&table.title, &table.code);
+        item(ui, &table.code, &name);
+    }
+    ui.separator();
+    item(ui, Strings::PSEUDO, "Longer Texts (Test)");
+    item(ui, Strings::PSEUDO_RTL, "Right to Left (Test)");
+    ui.separator();
+    widgets::command_item(ui, editor, "texts.open");
+    if let Some(code) = chosen {
+        texts::Texts::show(editor, &code);
+    }
 }
 
 fn show_menu(ui: &mut Ui, editor: &mut Editor, kind: Kind) {

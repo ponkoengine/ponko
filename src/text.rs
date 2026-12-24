@@ -1617,9 +1617,22 @@ mod tests {
         assert!(t.uploads.is_empty(), "cached");
     }
 
-    /// 600 different characters.
+    /// 600 letters and digits with a picture each: shaped text shares one for
+    /// all characters a font doesn't have.
     fn six_hundred() -> String {
-        ('\u{4e00}'..).take(600).collect()
+        let mut t = Text::new();
+        let font = t.font(Font::DEFAULT);
+        let mut pictures = std::collections::HashSet::new();
+        let text: String = ('0'..)
+            .filter(|c| c.is_alphanumeric())
+            .filter(|&c| {
+                let glyph = font.lookup_glyph_index(c);
+                glyph != 0 && pictures.insert(glyph)
+            })
+            .take(600)
+            .collect();
+        assert_eq!(text.chars().count(), 600, "the default font has this many");
+        text
     }
 
     #[test]

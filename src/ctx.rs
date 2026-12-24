@@ -241,6 +241,8 @@ pub struct Ctx {
     /// # }
     /// ```
     pub sequences: crate::sequence::Sequences,
+    /// Whether the player is there, for `Game::pause_when_away`.
+    pub(crate) away: crate::away::Away,
     /// List for the entities with tweens.
     pub(crate) spare_tweening: Vec<ponko_ecs::Entity>,
     /// Seed for `random()`.
@@ -546,6 +548,7 @@ impl Ctx {
         #[cfg(feature = "3d")]
         {
             crate::reflect::reflect_audio_source3d(&mut world);
+            crate::reflect::reflect_text3d(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionProbe>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionRefresh>(&mut world);
         }
@@ -583,7 +586,10 @@ impl Ctx {
             #[cfg(feature = "3d")]
             world.resource::<crate::reflect::MeshNames>().clone(),
             #[cfg(feature = "3d")]
-            world.resource::<crate::reflect::MaterialNames>().clone(),
+            (
+                world.resource::<crate::reflect::MaterialNames>().clone(),
+                world.resource::<crate::reflect::FontNames>().clone(),
+            ),
         );
         #[allow(unused_mut, clippy::let_and_return)]
         let mut ctx = Self {
@@ -618,6 +624,7 @@ impl Ctx {
             interact: Default::default(),
             spare_expired: Vec::new(),
             sequences: Default::default(),
+            away: Default::default(),
             spare_tweening: Vec::new(),
             seed: crate::random::DEFAULT_SEED,
             system_index: 0,
@@ -671,7 +678,7 @@ impl Ctx {
     /// [`Perf::gpu_timing_every`](crate::perf::Perf::gpu_timing_every)).
     pub(crate) fn gpu_timing_every(&self) -> u32 {
         #[cfg(feature = "3d")]
-        let autotune = self.scene3d.autotune.policy.is_some();
+        let autotune = self.scene3d.autotune.policy.is_some() || self.times_auto_quality();
         #[cfg(not(feature = "3d"))]
         let autotune = false;
         self.perf.gpu_timing_every(autotune)
@@ -710,6 +717,8 @@ impl Ctx {
         self.draw_retained_ui();
         self.draw_wipe();
         let capture = !self.gfx.screenshots.is_empty();
+        #[cfg(feature = "3d")]
+        self.follow_auto_quality();
         #[cfg(feature = "3d")]
         if self.scene3d.autotune.policy.is_some() || self.gfx.autotune.is_some() {
             let sample = self.gfx.renderer.as_ref().and_then(Renderer::quality_sample);
@@ -845,7 +854,7 @@ impl Ctx {
     }
 
     /// The 3D frame takes the sample count in `scene3d.post.msaa`, when the
-    /// GPU can (see `Renderer::follow_msaa`), the anisotropic filtering and
+    /// GPU can (see `Renderer::follow_msaa`), the anisotropic filtering there and
     /// the vsync the game set (in setup, before the window had a renderer). Runs after each setup callback,
     /// so a count set there applies before a later one builds 3D state and
     /// before the first frame, and at every frame.
@@ -853,7 +862,7 @@ impl Ctx {
         #[cfg(all(feature = "3d", feature = "window"))]
         if let Some(renderer) = self.gfx.renderer.as_mut() {
             renderer.follow_msaa(self.scene3d.post.msaa);
-            renderer.follow_anisotropy(self.gfx.anisotropy);
+            renderer.follow_anisotropy(self.scene3d.post.anisotropy_level() as u16);
         }
         #[cfg(feature = "window")]
         if let Some(renderer) = self.gfx.renderer.as_mut() {
@@ -1597,8 +1606,12 @@ impl Ctx {
                 self.gfx.named_material(&name);
             }
             crate::reflect::asset_names(json, "AudioSource3D", "sound", &mut names);
-            for name in names {
+            for name in names.drain(..) {
                 self.load_named(Named::Sound, &name, missing)?;
+            }
+            crate::reflect::asset_names(json, "Text3D", "font", &mut names);
+            for name in names {
+                self.load_named(Named::Font, &name, missing)?;
             }
         }
         #[cfg(feature = "physics3d")]

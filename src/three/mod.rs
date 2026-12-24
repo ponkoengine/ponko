@@ -118,6 +118,7 @@ pub(crate) mod projected;
 pub use projected::{Decal3D, ReceivesDecals};
 pub(crate) mod probe;
 pub use probe::{ProbeRefresh, ReflectionProbe3D, ReflectionRefresh3D};
+mod auto_quality;
 pub(crate) mod autotune;
 #[cfg(test)]
 mod extraction_test;
@@ -197,6 +198,7 @@ pub use clip::{
     PropertyAnimation,
 };
 pub(crate) mod motion;
+pub(crate) use auto_quality::AutoQuality;
 pub use autotune::{QualityAutotune, QualityAutotuneReason, QualityAutotuneStatus, QualityChange};
 #[cfg(feature = "window")]
 pub(crate) use collect::{
@@ -1332,8 +1334,8 @@ pub struct ModelMaterial(pub Material);
 /// A part is called what the artist called its material (`"Glass"`), so it is
 /// still the glass after the next export. A part without a name, or one of
 /// several with the same, goes by its number, from 0: a loaded file's
-/// materials in the order they first appear, one part for
-/// [`Graphics::create_mesh`](crate::gfx::Graphics::create_mesh).
+/// materials in the order its nodes use them (a node, then its children, top
+/// to bottom), one part for [`Graphics::create_mesh`](crate::gfx::Graphics::create_mesh).
 /// [`Graphics::mesh_parts`](crate::gfx::Graphics::mesh_parts) lists them.
 ///
 /// Parts that aren't listed keep the [`ModelMaterial`] if the entity has
@@ -1935,7 +1937,7 @@ pub struct Lighting {
     /// How soft the sun's shadow edges are: how many lookups each lit pixel
     /// takes in the shadow map, or [`ShadowFilter::ContactHardening`] for
     /// edges sharp where a shadow touches its caster and softer further
-    /// away. Default [`ShadowFilter::Softest`].
+    /// away, which is the default ([`ShadowFilter::Softest`] on WebGL2).
     pub shadow_filter: ShadowFilter,
     /// How large the sun is for its shadows' soft edges, in degrees across
     /// (0 to 10): with [`ShadowFilter::ContactHardening`], a shadow's edge
@@ -1994,7 +1996,7 @@ impl Default for Lighting {
             shadow_refresh: 2,
             shadow_lag: false,
             shadow_sun_step: 0.0,
-            shadow_filter: ShadowFilter::Softest,
+            shadow_filter: ShadowFilter::ContactHardening,
             shadow_sun_size_degrees: DEFAULT_SHADOW_SUN_SIZE,
             shadow_strength: 1.0,
             light_shadow_views: 12,
