@@ -1,0 +1,10 @@
+{
+  "format": "ponko-prefab",
+  "version": 1,
+  "components": {
+    "Transform2D": {},
+    "Shot": {},
+    "Sprite": {"texture": "art/spark.png", "region": {"min": [0, 0], "max": [8, 8]}, "z": 0.3},
+    "PointLight2D": {"color": {"r": 0.5, "g": 0.85, "b": 1.0, "a": 1.0}, "range": 34.0, "intensity": 0.8, "falloff": 2.0}
+  }
+}

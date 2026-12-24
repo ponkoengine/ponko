@@ -19,6 +19,7 @@ cargo run
 | Kit | What it is |
 |---|---|
 | [`platformer`](kit-platformer.md) | Run, jump, climb walls and dash through three levels to a boss. 2D, pixel art |
+| [`top-down`](kit-top-down.md) | Aim, shoot and dash through waves of enemies in two levels to a boss. 2D, pixel art |
 
 Want to start from nearly nothing? `ponko new my-game` alone makes a window
 with a player and coins. The plain templates are in

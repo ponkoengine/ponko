@@ -30,6 +30,7 @@
       "text_shadow_offset": [0, 7]
     },
     "hud": { "text_size": 34, "color": "#fff6e0", "text_outline": "#241d38", "text_outline_width": 3 },
+    "number": { "text_size": 26, "color": "#fff1a8", "text_outline": "#241d38", "text_outline_width": 3 },
     "hint": { "background": "#241d38d8", "radius": 10, "padding": [18, 10] }
   }
 }
