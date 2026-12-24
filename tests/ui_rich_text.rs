@@ -6,7 +6,7 @@ use ponko::actions::{Action, Axis2Binding, ButtonBinding, GamepadSelector};
 use ponko::input::{FakeGamepads, GamepadInfo, InputDevice};
 use ponko::locale::{Arg, StringTable, Strings};
 use ponko::prelude::*;
-use ponko::ui::{Ui, UiDevice, UiEvent, UiId, UiInput, UiLayout, UiWidget};
+use ponko::ui::{Ui, UiDevice, UiEvent, UiFlawKind, UiId, UiInput, UiLayout, UiLimits, UiWidget};
 
 const VIEW: Vec2 = Vec2::new(400.0, 300.0);
 
@@ -476,5 +476,49 @@ fn a_players_screen_shows_that_players_buttons() {
         ctx.ui.set_device(UiDevice::Controller);
         ctx.ui.follow_input(&ctx.input, &mut ctx.gfx);
         assert_eq!(ctx.ui.accessible_name(one), Some("South"));
+    });
+}
+
+#[test]
+fn a_check_names_the_action_that_isnt_there() {
+    Game::new("typo", 640, 480).run_headless_with(1, |ctx| {
+        ctx.input.set_actions(controls());
+        let root = ctx.ui.root().layout(root_layout()).id();
+        ctx.ui.label(root, "Press [action=jump] to jump").rich();
+        let typo = ctx.ui.label(root, "Press [action=jmp] to jump").rich().id();
+        ctx.ui.push_modeless(root);
+        ctx.ui.follow_input(&ctx.input, &mut ctx.gfx);
+        ctx.ui.layout(VIEW);
+        let flaws = ctx.ui.check(root, &UiLimits::default());
+        let flaws: Vec<_> = flaws.iter().filter(|f| f.kind == UiFlawKind::Action).collect();
+        assert_eq!(flaws.len(), 1);
+        assert_eq!(flaws[0].id, typo);
+        assert!(
+            flaws[0].what.ends_with("\"jmp\"; did you mean \"jump\"?"),
+            "{}",
+            flaws[0].what
+        );
+    });
+}
+
+#[test]
+fn a_long_key_has_a_long_picture() {
+    Game::new("keys", 640, 480).run_headless_with(1, |ctx| {
+        let mut map = ActionMap::default();
+        map.button("jump", Key::Space);
+        map.button("use", Key::E);
+        map.button("back", Key::Left);
+        ctx.input.set_actions(map);
+        let root = ctx.ui.root().layout(root_layout()).id();
+        let hints = ["jump", "use", "back"].map(|action| {
+            let text = format!("[action={action}]");
+            ctx.ui.label(root, &text).rich().id()
+        });
+        ctx.ui.push_modeless(root);
+        ctx.ui.follow_input(&ctx.input, &mut ctx.gfx);
+        ctx.ui.layout(VIEW);
+        let [space, e, left] = hints.map(|id| ctx.ui.rect(id).unwrap().size().x);
+        assert!(space > 1.8 * e, "{space} for Space, {e} for E");
+        assert_eq!(left, e);
     });
 }

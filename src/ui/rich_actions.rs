@@ -28,8 +28,9 @@ pub(crate) struct ActionShown {
     /// Its buttons, each with what a screen reader reads. With none, its
     /// name shows.
     pub parts: Vec<(Texture, String)>,
-    /// That there is no such action was told.
-    told: bool,
+    /// There is no such action: the one that was probably meant, as
+    /// `; did you mean "jump"?`.
+    pub wrong: Option<String>,
 }
 
 /// The actions that rich text has asked for.
@@ -56,18 +57,17 @@ impl ActionsShown {
                     player,
                     glyphs: Glyphs::default(),
                     parts: Vec::new(),
-                    told: false,
+                    wrong: None,
                 });
             }
         }
     }
 }
 
-/// What to say about an action that isn't there.
-fn unknown(name: &str, actions: &ActionMap) -> String {
+/// The action that `name`, which isn't there, was probably meant to be.
+fn meant(name: &str, actions: &ActionMap) -> String {
     let words: Vec<&str> = actions.iter().map(|(name, _)| name).collect();
-    let near = super::file::near(name, &words);
-    format!("ponko: [action={name}] in a text: no action is called \"{name}\"{near}")
+    super::file::near(name, &words)
 }
 
 /// What `action` is bound to on the device `player` uses, else on another one.
@@ -141,12 +141,13 @@ impl Ui {
             let map = input.actions();
             if map.slot_of(&shown.name).is_none() {
                 // None at all: the game hasn't set them yet.
-                if !shown.told && map.iter().len() > 0 {
-                    shown.told = true;
-                    eprintln!("{}", unknown(&shown.name, map));
+                if shown.wrong.is_none() && map.iter().len() > 0 {
+                    let (name, near) = (&shown.name, meant(&shown.name, map));
+                    eprintln!("ponko: [action={name}] in a text: no action is called \"{name}\"{near}");
+                    shown.wrong = Some(near);
                 }
             } else {
-                shown.told = false;
+                shown.wrong = None;
             }
             let now = glyphs(input, &shown.name, shown.player, said);
             if now == shown.glyphs && !renamed {
@@ -165,6 +166,21 @@ impl Ui {
             self.rich_assets.mark();
             self.parse_rich();
         }
+    }
+
+    /// What rich text `text` asks for that isn't an action, and what was
+    /// probably meant.
+    pub(super) fn wrong_action(&self, text: &str) -> Option<(&str, &str)> {
+        let all = self.rich_assets.actions.all.iter();
+        let mut wrong = all.filter_map(|shown| Some((shown.name.as_str(), shown.wrong.as_deref()?)));
+        wrong.find(|(name, _)| {
+            let mut tags = text.split("[action=").skip(1);
+            tags.any(|rest| {
+                rest.trim_start_matches('"')
+                    .strip_prefix(name)
+                    .is_some_and(|r| r.starts_with(['"', ']']))
+            })
+        })
     }
 
     /// Whose screen node `id` is on.
@@ -186,13 +202,10 @@ mod tests {
     use crate::input::Key;
 
     #[test]
-    fn an_unknown_action_is_told_with_the_closest_one() {
+    fn the_action_that_was_meant_is_found() {
         let mut map = ActionMap::default();
         map.button("jump", Key::Space);
         map.button("dash", Key::X);
-        assert_eq!(
-            unknown("jmp", &map),
-            "ponko: [action=jmp] in a text: no action is called \"jmp\"; did you mean \"jump\"?"
-        );
+        assert_eq!(meant("jmp", &map), "; did you mean \"jump\"?");
     }
 }

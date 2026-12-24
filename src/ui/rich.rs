@@ -939,9 +939,11 @@ impl Ui {
         }
         let Some(n) = self.node_mut(id) else { return };
         n.rich = on.then(Box::default);
-        if on && n.key.is_some() {
-            // Its arguments are escaped from now on.
-            self.locale.dirty = true;
+        // The arguments of its key are escaped from now on, or no more.
+        if let Some(key) = &mut n.key
+            && !std::mem::replace(&mut key.stale, true)
+        {
+            self.locale.due.push(id);
         }
         self.parse_rich_node(id);
     }
@@ -1047,10 +1049,11 @@ impl Ui {
                 .and_then(|n| n.as_ref())
                 .filter(is_rich)
                 .map(|n| n.id);
-            let player = id.and_then(|id| self.player_of(id));
-            if let Some(n) = self.nodes.quiet(slot)
+            let Some(id) = id else { continue };
+            let player = self.player_of(id);
+            // Lent out, as it may be larger now.
+            if let Some(n) = self.nodes.get_mut(slot)
                 && let Some(rich) = n.rich.as_deref_mut()
-                && rich.parsed != assets.revision
             {
                 rich.player = player;
                 rich.parse(&n.text, assets);
