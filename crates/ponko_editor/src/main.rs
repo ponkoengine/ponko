@@ -25,6 +25,7 @@ mod fit;
 mod folders;
 mod from_model;
 mod game_view;
+mod graphs;
 mod icons;
 mod ids;
 mod import;

@@ -104,6 +104,8 @@ pub struct Editor {
     pub sheets: Sheets,
     /// How the open menus are looked at.
     pub menus: crate::menus::Menus,
+    /// How the open animation graphs are looked at.
+    pub graphs: crate::graphs::Graphs,
     /// Goes up when an image, a model or a shader changed: what shows them
     /// is drawn anew.
     pub drawn: u64,
@@ -210,6 +212,7 @@ impl Editor {
             levels: Vec::new(),
             sheets: Sheets::default(),
             menus: crate::menus::Menus::default(),
+            graphs: crate::graphs::Graphs::default(),
             drawn: 0,
             materials: 0,
             active: None,
@@ -275,7 +278,7 @@ impl Editor {
     /// Runs command `id` now, if it can run.
     pub fn run(&mut self, id: &str) {
         if let Some(command) = commands::find(id).filter(|c| c.can(self)) {
-            if !crate::menus::run(self, id) {
+            if !crate::menus::run(self, id) && !crate::graphs::run(self, id) {
                 (command.run)(self);
             }
             self.write_files();

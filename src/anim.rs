@@ -27,6 +27,7 @@ pub use crate::three::{
     PropertyAnimation, RetargetError, Retargeter, RootMotion, Skeleton, SkeletonJoint, SkeletonPose, SkinOf,
     look_at_joint, two_bone_ik,
 };
+pub use graph::file::GraphFile;
 pub use graph::{
     AnimationCondition, AnimationEvent, AnimationGraphError, AnimationParameter, AnimationTransition, ParamId, StateId,
 };
