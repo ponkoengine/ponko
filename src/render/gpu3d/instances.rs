@@ -245,6 +245,8 @@ pub(crate) struct Batching {
     /// changed, or which meshes cast shadows), and the rows set since.
     pub(super) hot_stale: bool,
     hot_rows: Vec<u32>,
+    /// The batches set since a frame last took them (see `shaders/ahead.rs`).
+    pub(super) noted: Vec<u32>,
     /// By row: whether last frame's views drew it (or might have: a row
     /// set since). A row that no view sees this frame and none saw last
     /// frame has nothing to clear and is skipped whole.
@@ -1015,8 +1017,12 @@ impl DistanceQuad {
 impl StaticBatch {
     /// Whether level `level` draws instances that mirror the mesh, and
     /// whether the batch also has others, which it must leave out.
-    fn level_facing(&self, level: usize) -> (bool, bool) {
+    pub(super) fn level_facing(&self, level: usize) -> (bool, bool) {
         self.facing.of_level(level, self.levels.len())
+    }
+    /// Whether the CPU path draws it with a custom value per instance.
+    pub(super) fn has_custom_vertices(&self) -> bool {
+        self.custom_vertices.is_some()
     }
     /// Bytes of one of its records in its pool.
     fn record_bytes(&self) -> u64 {
@@ -1881,6 +1887,7 @@ impl Renderer3D {
         // Its row of the per-frame view test is worked out again before the
         // next frame (see `refresh_hot`).
         self.batching.hot_rows.push(id);
+        self.batching.noted.push(id);
         while self.static_batches.len() <= id as usize {
             self.static_batches.push(None);
         }

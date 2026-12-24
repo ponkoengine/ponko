@@ -409,6 +409,8 @@ saved by itself, and **Undo** takes a change back.
 
 Drag a material onto something in the view to put it there; with **Shift**, onto
 all its parts.
+With several things selected, a drop on one of them paints them all: the walls of
+a whole room at once.
 
 ## Effects
 

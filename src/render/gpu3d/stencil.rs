@@ -24,6 +24,7 @@
 use std::sync::{Arc, OnceLock, Weak};
 
 use super::shaders::{ShaderPipelines, Shaders};
+use super::variants::Pass;
 use super::{Instancing, PipelineRole, ShaderVariant, Sides};
 use crate::render::{Stencil, StencilCompare, StencilFace, StencilOp};
 
@@ -286,6 +287,55 @@ impl StencilPipelines {
         (built, total)
     }
 
+    /// Adds what is not built yet of the pipelines frames draw the stencil
+    /// materials with to `jobs`. `blend`: whether a material is cut out,
+    /// see-through; `want`: whether something draws the shader in a slot as
+    /// a variant; whether the frame multisamples, has a full depth prepass.
+    pub(super) fn unbuilt(
+        &self,
+        jobs: &mut Vec<super::shaders::AheadJob>,
+        blend: impl Fn(u32) -> (bool, bool),
+        want: impl Fn(u32, ShaderVariant) -> bool,
+        (coverage, full_prepass): (bool, bool),
+    ) {
+        for &id in &self.ids {
+            let Some(set) = self.by_material[id as usize].as_ref() else {
+                continue;
+            };
+            let (cutout, transparent) = blend(id);
+            let pass = if transparent { Pass::Transparent } else { Pass::Opaque };
+            // Solid ones write their own depth (see `draw_role`).
+            let full = full_prepass && (cutout || transparent);
+            let Some(role) = PipelineRole::for_pass(pass, cutout, transparent, coverage, full) else {
+                continue;
+            };
+            let Some(r) = ROLES.iter().position(|&x| x == role) else {
+                continue;
+            };
+            for variant in ShaderVariant::ALL {
+                if variant.sides != set.sides || !want(set.slot, variant) || !set.shader.has_own_set(variant) {
+                    continue;
+                }
+                let Some(n) = INSTANCING.iter().position(|&x| x == variant.instancing) else {
+                    continue;
+                };
+                // A see-through one also without writing the stencil.
+                for read_only in 0..1 + usize::from(transparent) {
+                    let slot = facing(variant) + (n * ROLES.len() + r) * 2 + read_only;
+                    if set.pipelines[slot].get().is_none() {
+                        jobs.push(super::shaders::AheadJob::Stencil(StencilJob {
+                            shader: set.shader.clone(),
+                            sides: set.sides,
+                            state: set.state.clone(),
+                            pipelines: set.pipelines.clone(),
+                            slot,
+                        }));
+                    }
+                }
+            }
+        }
+    }
+
     /// Material `id`'s pipeline of `role` for a draw of `variant`, built
     /// now if needed; `read_only`: its stencil writes off. `None` when it has no
     /// stencil or `role` no stencil pipeline (the caller then uses the
@@ -301,9 +351,7 @@ impl StencilPipelines {
         let r = ROLES.iter().position(|&x| x == role)?;
         let n = INSTANCING.iter().position(|&x| x == variant.instancing)?;
         let slot = facing(variant) + (n * ROLES.len() + r) * 2 + usize::from(read_only);
-        set.pipelines[slot]
-            .get_or_init(|| build_slot(&set.shader, set.sides, &set.state, slot))
-            .as_ref()
+        drawn(set, slot)
     }
 
     /// Material `id`'s view-model cut-out pipeline for `variant` (see
@@ -313,9 +361,7 @@ impl StencilPipelines {
         let set = self.by_material.get(id as usize)?.as_ref()?;
         let n = INSTANCING.iter().position(|&x| x == variant.instancing)?;
         let slot = facing(variant) + ROLE_SLOTS + n;
-        set.pipelines[slot]
-            .get_or_init(|| build_slot(&set.shader, set.sides, &set.state, slot))
-            .as_ref()
+        drawn(set, slot)
     }
 
     /// The stencil pipeline sets drawn now and which of their pipelines are
@@ -415,6 +461,32 @@ impl StencilParts {
     }
 }
 
+/// A stencil pipeline to build ahead of the frame that draws with it.
+pub(super) struct StencilJob {
+    shader: Arc<ShaderPipelines>,
+    sides: Sides,
+    state: wgpu::StencilState,
+    pipelines: Pipelines,
+    slot: usize,
+}
+
+impl StencilJob {
+    pub(super) fn run(&self) {
+        self.pipelines[self.slot].get_or_init(|| build_slot(&self.shader, self.sides, &self.state, self.slot));
+    }
+}
+
+/// Pipeline `slot` of `set` for a frame, built now if it isn't yet.
+fn drawn(set: &StencilSet, slot: usize) -> Option<&wgpu::RenderPipeline> {
+    let pipeline = &set.pipelines[slot];
+    if pipeline.get().is_none() {
+        set.shader.counters.missed();
+    }
+    pipeline
+        .get_or_init(|| build_slot(&set.shader, set.sides, &set.state, slot))
+        .as_ref()
+}
+
 /// Where the slots for `variant`'s facing start.
 fn facing(variant: ShaderVariant) -> usize {
     if variant.mirrored { FACING_SLOTS } else { 0 }
@@ -430,24 +502,26 @@ fn build_slot(
 ) -> Option<wgpu::RenderPipeline> {
     let start = crate::perf::Instant::now();
     let (mirrored, slot) = (slot >= FACING_SLOTS, slot % FACING_SLOTS);
-    let built = if slot < ROLE_SLOTS {
-        let instancing = INSTANCING[slot / (ROLES.len() * 2)];
-        let role = ROLES[(slot / 2) % ROLES.len()];
-        let mut state = state.clone();
-        if slot % 2 == 1 {
-            state.write_mask = 0;
-        }
-        shader
-            .builder
-            .build_stencil(ShaderVariant::new(sides, instancing).facing(mirrored), role, state)
-    } else {
-        let instancing = INSTANCING[slot - ROLE_SLOTS];
-        Some(
+    let built = crate::render::shader_code::apart(|| {
+        if slot < ROLE_SLOTS {
+            let instancing = INSTANCING[slot / (ROLES.len() * 2)];
+            let role = ROLES[(slot / 2) % ROLES.len()];
+            let mut state = state.clone();
+            if slot % 2 == 1 {
+                state.write_mask = 0;
+            }
             shader
                 .builder
-                .build_view_model_cutout(ShaderVariant::new(sides, instancing).facing(mirrored), state.clone()),
-        )
-    };
+                .build_stencil(ShaderVariant::new(sides, instancing).facing(mirrored), role, state)
+        } else {
+            let instancing = INSTANCING[slot - ROLE_SLOTS];
+            Some(
+                shader
+                    .builder
+                    .build_view_model_cutout(ShaderVariant::new(sides, instancing).facing(mirrored), state.clone()),
+            )
+        }
+    });
     shader.counters.built(start.elapsed());
     built
 }

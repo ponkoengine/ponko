@@ -903,6 +903,7 @@ fn derive(source: Source<'_>, assets: &Assets3D, overrides: &Overrides) -> Deriv
     let mesh = mesh & SLOT_MASK;
     let caster = caster.map(|c| c & SLOT_MASK);
     let t = source.transform;
+    assets.draw_needs.note(t.scale, source.fade);
     let widest = t.scale.abs().max_element();
     let matrix = t.matrix();
     let world = |(center, radius): (Vec3, f32)| matrix.transform_point3(center).extend(radius * widest).to_array();
