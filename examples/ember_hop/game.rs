@@ -358,6 +358,8 @@ impl Plugin for Controls {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Hints {
     pub touch: bool,
+    /// The player holds a controller.
+    pub pad: bool,
 }
 
 // ANCHOR: touch
@@ -378,7 +380,9 @@ pub fn show_touch_controls(ctx: &mut Ctx) {
     let in_run = matches!(screen(&ctx.world), Screen::Playing | Screen::Paused);
     let pause = ctx.world.resource::<Act>().pause;
     ctx.input.set_touch_control_shown(pause, in_run);
-    ctx.world.resource_mut::<Hints>().touch = ctx.input.touch_controls_shown();
+    let touch = ctx.input.touch_controls_shown();
+    let pad = ctx.input.last_device().gamepad().is_some();
+    *ctx.world.resource_mut::<Hints>() = Hints { touch, pad };
 }
 
 /// Layer 2: the rules, the levels and the physics step (held while paused).
@@ -1165,7 +1169,9 @@ pub fn screen_lines(world: &World, storage: &Storage) -> Vec<Line> {
     let text = Color::hex(0xe8dcc8);
     let dim = Color::hex(0x9a8fb0);
     let progress = world.resource::<Progress>();
-    let touch = world.get_resource::<Hints>().is_some_and(|h| h.touch);
+    let hints = world.get_resource::<Hints>();
+    let touch = hints.is_some_and(|h| h.touch);
+    let pad = hints.is_some_and(|h| h.pad);
     match screen(world) {
         Screen::Title => {
             let mut lines = vec![
@@ -1175,8 +1181,10 @@ pub fn screen_lines(world: &World, storage: &Storage) -> Vec<Line> {
                 line(
                     if touch {
                         "Tap: new run"
+                    } else if pad {
+                        "A: new run"
                     } else {
-                        "Enter / Space / A: new run"
+                        "Enter / Space: new run"
                     },
                     22.0,
                     text,
@@ -1185,13 +1193,15 @@ pub fn screen_lines(world: &World, storage: &Storage) -> Vec<Line> {
             if has_saved_run(storage) {
                 let hint = if touch {
                     "Hold: continue the saved run"
+                } else if pad {
+                    "Y: continue the saved run"
                 } else {
-                    "C / Y: continue the saved run"
+                    "C: continue the saved run"
                 };
                 lines.push(line(hint, 22.0, text));
             }
             // A phone's system closes apps: no quit there.
-            if !touch {
+            if !touch && !pad {
                 lines.push(line("Esc: quit", 18.0, dim));
             }
             if let Some(best) = progress.best_time {
@@ -1211,8 +1221,10 @@ pub fn screen_lines(world: &World, storage: &Storage) -> Vec<Line> {
             line(
                 if touch {
                     "Tap or II: resume"
+                } else if pad {
+                    "Start: resume    B: to the title (the run is saved)"
                 } else {
-                    "Esc / Start: resume    Q / B: to the title (the run is saved)"
+                    "Esc: resume    Q: to the title (the run is saved)"
                 },
                 20.0,
                 text,
@@ -1239,6 +1251,8 @@ pub fn screen_lines(world: &World, storage: &Storage) -> Vec<Line> {
             }
             let hint = if touch {
                 "Tap to go on"
+            } else if pad {
+                "Press any button"
             } else {
                 "Press any key or button"
             };
@@ -1327,9 +1341,14 @@ pub fn hud_text(ctx: &mut Ctx) -> Vec<fit2d::Placed> {
         let at = room.min + vec2(14.0, 10.0);
         fitted_line(ctx, status, at, 22.0, right - at.x - 14.0, Color::hex(0xe8dcc8));
         if !touch {
+            let keys = if ctx.world.resource::<Hints>().pad {
+                "Move: stick   Jump: A   Flare: X   Pause: Start"
+            } else {
+                "Move: arrows / A D   Jump: Space   Flare: X / Shift   Pause: Esc"
+            };
             fitted_line(
                 ctx,
-                "Move: arrows / A D / stick   Jump: Space / A   Flare: X / Shift / X button   Pause: Esc".into(),
+                keys.into(),
                 vec2(room.min.x + 14.0, room.max.y - 26.0),
                 14.0,
                 room.size().x - 28.0,

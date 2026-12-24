@@ -262,6 +262,8 @@ pub struct Graphics {
     pub(crate) selection_scratch: Vec<[f32; 2]>,
     /// Reused for the glyphs `draw_text_ex` lays out.
     glyph_scratch: Vec<GlyphQuad>,
+    /// Texts too small for the device the game is played as.
+    pub(crate) letters: crate::device::SmallLetters,
     /// The glyph atlas's pages (`Text::atlas_pages`), made as they are drawn from.
     pub(crate) font_pages: Vec<Texture>,
     pub(crate) scale_factor: f32,
@@ -441,6 +443,7 @@ impl Graphics {
     /// # }
     /// ```
     pub fn draw_text_ex(&mut self, text: &str, pos: Vec2, params: TextParams) {
+        self.letters.drawn(text, params.size);
         if self.headless || text.is_empty() {
             return;
         }
@@ -1817,6 +1820,7 @@ impl Graphics {
             text: Text::new(),
             selection_scratch: Vec::new(),
             glyph_scratch: Vec::new(),
+            letters: Default::default(),
             font_pages: Vec::new(),
             scale_factor: 1.0,
             white: None,
