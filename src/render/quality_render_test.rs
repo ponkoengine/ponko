@@ -647,3 +647,115 @@ fn quality_autotune_uses_live_gpu_samples_and_resets_scaled_history() {
         }
     }
 }
+
+/// The GPU time of a whole frame at each preset, and what single settings
+/// cost at the defaults, at 1920 x 1080 (`PONKO_QUALITY_SIZE=1280x720` for
+/// another): the numbers in [`GraphicsQuality`]'s docs and the guide. A
+/// field of 400 rough boxes in the sun, a smooth one among them and two
+/// lamps with shadows. Run by hand:
+/// `cargo test -p ponko --lib --features gpu-tests --release quality_presets_gpu_time -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement: run by hand (the command above); it asserts nothing"]
+fn quality_presets_gpu_time() {
+    use super::regression_stage::{Setup, Stage};
+    use crate::render::ShadowFilter;
+    let size = std::env::var("PONKO_QUALITY_SIZE")
+        .ok()
+        .and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
+        .unwrap_or((1920, 1080));
+    let setup = |samples| Setup {
+        size,
+        samples,
+        timestamps: true,
+        ..Setup::default()
+    };
+    let field = |samples: u32, smooth: bool| -> Option<(Stage, super::timer::GpuTimer)> {
+        let mut stage = Stage::with(setup(samples))?;
+        let timer = super::timer::GpuTimer::new(&stage.device, &stage.queue)?;
+        let ground = stage.cube(Color::rgb(0.45, 0.55, 0.35));
+        stage.block(ground, vec3(-150.0, -1.0, -150.0), vec3(150.0, 0.0, 150.0));
+        let rough = stage.cube(Color::rgb(0.7, 0.6, 0.5));
+        let shiny = stage.mesh(
+            &MeshData::sphere(0.5, 24),
+            MaterialDesc::default().with_metallic(1.0).with_roughness(0.1),
+        );
+        for i in 0..400 {
+            let at = vec3((i % 20) as f32 * 3.0 - 30.0, 0.0, (i / 20) as f32 * -3.0);
+            let high = 0.6 + (i * 7 % 11) as f32 * 0.25;
+            let what = if smooth && i % 9 == 4 { shiny } else { rough };
+            stage.block(what, at - vec3(0.5, 0.0, 0.5), at + vec3(0.5, high, 0.5));
+        }
+        for x in [-6.0, 6.0] {
+            stage.ctx.world.spawn((
+                Transform3D::at(vec3(x, 3.0, -4.5)),
+                crate::d3::PointLight {
+                    intensity: 8.0,
+                    range: 14.0,
+                    shadows: true,
+                    ..Default::default()
+                },
+            ));
+        }
+        stage.ctx.scene3d.camera.position = vec3(0.0, 3.5, 8.0);
+        stage.ctx.scene3d.camera.look_at(vec3(0.0, 0.5, -8.0));
+        stage.ctx.scene3d.camera.far = 400.0;
+        Some((stage, timer))
+    };
+    type Change = fn(&mut crate::render::SceneSettings);
+    let variants: [(&str, Change); 9] = [
+        ("defaults", |_| {}),
+        ("no ao", |s| s.post.ambient_occlusion.enabled = false),
+        ("ao temporal", |s| s.post.ao_temporal = true),
+        ("ssr", |s| s.post.ssr = 1.0),
+        ("no bloom", |s| s.post.bloom = 0.0),
+        ("contact hardening", |s| {
+            s.lighting.shadow_filter = ShadowFilter::ContactHardening
+        }),
+        ("soft", |s| s.lighting.shadow_filter = ShadowFilter::Soft),
+        ("smaa", |s| s.post.anti_aliasing = AntiAliasing::Smaa),
+        ("fxaa", |s| s.post.anti_aliasing = AntiAliasing::Fxaa),
+    ];
+    let presets = GraphicsQuality::ALL.map(|q| (format!("{q:?}"), Some(q), None));
+    let singles = variants.map(|(name, change)| (name.to_string(), None, Some(change)));
+    for smooth in [false, true] {
+        for samples in [4, 1] {
+            let Some((mut stage, mut timer)) = field(samples, smooth) else { return };
+            let start = stage.ctx.scene3d.clone();
+            for (name, preset, change) in presets.iter().chain(&singles) {
+                stage.ctx.scene3d = start.clone();
+                if let Some(q) = preset {
+                    stage.ctx.scene3d.set_quality(*q);
+                }
+                if let Some(change) = change {
+                    change(&mut stage.ctx.scene3d);
+                }
+                let mut frames: Vec<Vec<(&str, f32)>> = Vec::new();
+                for frame in 0..34 {
+                    timer.last_frame.clear();
+                    stage.render_timed(Some(&mut timer));
+                    let _ = stage.device.poll(wgpu::PollType::wait_indefinitely());
+                    timer.collect(&stage.device);
+                    if frame >= 10 && !timer.last_frame.is_empty() {
+                        frames.push(timer.last_frame.iter().map(|p| (p.name, p.ms)).collect());
+                    }
+                }
+                frames.sort_by(|a, b| {
+                    let sum = |f: &[(&str, f32)]| f.iter().map(|p| p.1).sum::<f32>();
+                    sum(a).total_cmp(&sum(b))
+                });
+                let Some(median) = frames.get(frames.len() / 2) else { continue };
+                let total: f32 = median.iter().map(|p| p.1).sum();
+                let mut passes = median.clone();
+                passes.sort_by(|a, b| b.1.total_cmp(&a.1));
+                let passes: Vec<String> = passes.iter().take(7).map(|(n, ms)| format!("{n} {ms:.2}")).collect();
+                eprintln!(
+                    "{}x{} msaa {samples} {}: {name}: {total:.2} ms ({})",
+                    size.0,
+                    size.1,
+                    if smooth { "smooth things" } else { "all rough" },
+                    passes.join(", ")
+                );
+            }
+        }
+    }
+}
