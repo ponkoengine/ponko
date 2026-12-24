@@ -140,16 +140,18 @@ fn light_fires(ctx: &mut Ctx) {
     let new: Vec<Entity> = ctx.world.query::<Entity>().filter::<Added<Fire>>().iter().collect();
     for fire in new {
         let colors = ParticleGradient::new(vec![
-            (0.0, Color::rgba(1.0, 0.8, 0.4, 0.9)),
-            (0.4, Color::rgba(1.0, 0.42, 0.1, 0.8)),
-            (1.0, Color::rgba(0.4, 0.08, 0.02, 0.0)),
+            (0.0, Color::rgba(1.0, 0.75, 0.3, 1.0)),
+            (0.4, Color::rgba(1.0, 0.35, 0.06, 0.9)),
+            (1.0, Color::rgba(0.5, 0.06, 0.01, 0.0)),
         ]);
         let flames = ParticleSettings::default()
-            .with_rate(24.0)
-            .with_lifetime(0.3, 0.7)
-            .with_speed(0.4, 1.0)
+            .with_rate(30.0)
+            .with_lifetime(0.35, 0.75)
+            .with_speed(0.2, 0.6)
+            // Fire rises.
+            .with_gravity(Vec3::Y * 1.6)
             .with_shape(ParticleShape::Cone { angle: 0.25 })
-            .with_size(0.18, 0.36)
+            .with_size(0.28, 0.5)
             .with_size_over_life(ParticleCurve::new(vec![(0.0, 1.0), (1.0, 0.1)]))
             .with_color_over_life(colors)
             .with_texture(Some(ctx.gfx.load_texture("shape:glow")))

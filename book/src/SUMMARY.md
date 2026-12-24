@@ -13,6 +13,7 @@
   - [Platformer](kit-platformer.md)
   - [Top-down](kit-top-down.md)
   - [Adventure](kit-adventure.md)
+  - [First person](kit-first-person.md)
 - [A game of building](builder-games.md)
 - [Cookbook: small recipes](cookbook/index.md)
   - [Moving things](cookbook/moving.md)

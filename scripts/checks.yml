@@ -2254,7 +2254,7 @@ jobs:
             "$CARGO_TARGET_DIR/debug/ponko" new "game-$kind" "--$kind" --path "$GITHUB_WORKSPACE"
             (cd "game-$kind" && cargo test)
           done
-          for kit in platformer top-down adventure; do
+          for kit in platformer top-down adventure first-person; do
             "$CARGO_TARGET_DIR/debug/ponko" new "kit-$kit" --kit "$kit" --path "$GITHUB_WORKSPACE"
             (cd "kit-$kit" && cargo test)
           done

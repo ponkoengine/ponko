@@ -30,6 +30,8 @@ saving, sound, levels made in the editor; keyboard, gamepad and touch):
                      boss (2D, pixel art)
   --kit adventure    Third person: talk, fight, find keys and chests in a
                      village and a crypt (3D)
+  --kit first-person Sneak past guards with a torch, find gems and keys
+                     (3D)
 
 The engine dependency (the released version from crates.io by default):
   --path <engine>  An engine checkout on this machine

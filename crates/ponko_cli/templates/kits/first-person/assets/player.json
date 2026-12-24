@@ -1,0 +1,14 @@
+{
+  "walk_speed": 3.8,
+  "crouch_speed": 1.7,
+  "acceleration": 30.0,
+  "jump_speed": 4.8,
+  "height": 1.8,
+  "crouch_height": 0.8,
+  "step_length": 1.7,
+  "step_heard": 7.0,
+  "crouch_step_heard": 1.5,
+  "throw_speed": 12.0,
+  "throw_heard": 14.0,
+  "safe_seconds": 2.0
+}
