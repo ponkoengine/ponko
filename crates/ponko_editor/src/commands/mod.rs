@@ -175,7 +175,8 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
     // Escape closes a menu and ends a drag before it means anything else.
     let busy = egui::Popup::is_any_open(ctx) || ctx.input(|i| i.pointer.any_down());
     // Then files are selected, duplicated and deleted, not entities.
-    let files = editor.panel_has_keys();
+    let files = editor.panel_has_keys() && !editor.page_has_keys();
+    let page = editor.page_has_keys();
     // Or they are a tool's: letters, and copying what it has selected.
     let tool = !files && level_view::with_tool(editor.tool, |tool| tool.has_keys()).unwrap_or(false);
     let mut pressed: Vec<&Command> = Vec::new();
@@ -201,11 +202,12 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
                 keys.logical_key,
                 Key::A | Key::C | Key::V | Key::X | Key::Z | Key::Y | Key::Backspace
             );
+            let page = page && crate::editors::controls::is_plain(keys.logical_key, keys.modifiers);
             let ends = busy && keys.logical_key == Key::Escape;
             let files = files && (plain || edits || keys.logical_key == Key::D);
             let undoes = matches!(keys.logical_key, Key::Z | Key::Y);
             let tool = tool && edits && !undoes;
-            if (typing && (plain || edits)) || (flying && plain) || ends || files || tool {
+            if (typing && (plain || edits)) || (flying && plain) || ends || files || tool || page {
                 continue;
             }
             if command.can(editor) && input.consume_shortcut(&keys) {

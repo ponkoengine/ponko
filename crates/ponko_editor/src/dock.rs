@@ -294,7 +294,7 @@ impl TabViewer for Tabs<'_> {
             Tab::Asset(name) => {
                 let kind = kind(self.editor, name);
                 let title = match kind {
-                    AssetKind::Project => kind.name(),
+                    AssetKind::Project | AssetKind::Controls => kind.name(),
                     _ => name.rsplit('/').next().unwrap_or(name),
                 };
                 (kind.icon(), title.to_string(), false)

@@ -112,7 +112,7 @@ impl Ctx {
     /// | Positional sounds | A sound playing from an entity stops at the next audio update unless that entity still has the same playing source; other sounds and music keep playing. |
     /// | Light, sky, fog, weather, picture | The level's [`LevelLook`], if it has one; the look of the level before goes. What neither says is kept. |
     /// | Camera | Goes to the start the level's look gives, else kept. |
-    /// | Retained UI, input, time, random seed | Kept: they belong to the game, not the scene. |
+    /// | Retained UI, input, time, random seed | Kept: they belong to the game, not the scene. What is [pinned](crate::ui::UiBuilder::pin_to) to an entity goes with it; [`pin_each`](crate::ui::Ui::pin_each) makes tags for the new ones. |
     /// | 3D UI panels (`UiPanel3D`, with the `3d` feature) | Components: gone with their entities. Which panel had the keyboard is forgotten, so a new panel with the old one's id doesn't get it without a click. |
     /// | Temporal history (TAA, temporal AO, reflections) | Reset, as by `reset_temporal_history` (`3d` feature): the new scene's models have no motion from the old one's. |
     /// | Lockstep networking ([`net`](Self::net)) | Not synchronized: a load changes only this peer. In a session, load from a simulation system (every peer runs it at the same tick) or in setup (every peer runs it before the first tick). Loads from frame, late and draw systems, and tools' loads (the editor's Stop, the control endpoint), are refused while a session is connecting or running. After a session is lost, loads are local again. |
@@ -359,6 +359,7 @@ impl Ctx {
         }
         self.commands = self.world.commands();
         self.scene_loads += 1;
+        self.ui.forget_pins();
         // The camera rigs cut to the hero of the new world, who may have the
         // id of the old one.
         self.world.remove_resource::<crate::camera::feed::FedTarget>();
