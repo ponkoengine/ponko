@@ -22,6 +22,8 @@ mod noise;
 #[doc(hidden)]
 pub mod notes;
 #[doc(hidden)]
+pub mod panics;
+#[doc(hidden)]
 pub mod path;
 pub mod random;
 pub mod rect;

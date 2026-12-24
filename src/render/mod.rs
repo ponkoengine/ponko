@@ -39,6 +39,8 @@ pub(crate) mod dlss;
 pub(crate) mod dx12_compiler;
 #[cfg(all(feature = "window", windows))]
 pub(crate) mod dx12_shaders;
+#[cfg(feature = "inspector")]
+pub(crate) mod egui_overlay;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod frame_gen;
 #[cfg(all(feature = "window", feature = "3d"))]
@@ -85,6 +87,7 @@ mod paced_present;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod particles;
 mod pipeline_stats;
+mod pixels;
 #[cfg(feature = "window")]
 mod post2d;
 #[cfg(all(feature = "window", feature = "3d"))]
@@ -93,6 +96,9 @@ mod precipitation;
 mod query_sets;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod readback;
+#[cfg(feature = "window")]
+pub(crate) mod refresh_range;
+pub(crate) mod report;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod screen;
 #[cfg(feature = "window")]
@@ -148,6 +154,9 @@ pub(crate) use gpu3d::{
     COMPUTE_VARIANT, EFFECT_VARIANT, FULL_MATERIAL_VARIANT, SKY_VARIANT, compose_compute, compose_effect,
     compose_shader, compose_sky,
 };
+pub(crate) use pixels::screen_projection;
+#[cfg(feature = "window")]
+pub(crate) use pixels::surface_size;
 #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
 pub use shared_gpu::Gpu;
 #[cfg(all(feature = "window", not(feature = "embed"), not(target_arch = "wasm32")))]
@@ -485,7 +494,7 @@ pub(crate) struct RenderDetail {
     /// first came back.
     pub gpu_latest: Option<(f32, u64)>,
     /// Why the latest frame has no usable GPU time, if it has none.
-    pub gpu_untimed: Option<crate::perf::GpuUntimed>,
+    pub gpu_untimed: Option<super::report::GpuUntimed>,
     /// Shadow maps the frame drew: sun cascades and point and spot light
     /// views whose maps couldn't be kept from an earlier frame. A still
     /// scene draws none.

@@ -177,7 +177,7 @@ impl Rig {
         for &(texture, style, sprite) in sprites {
             list.push_styled(texture, style, 0.0, sprite);
         }
-        let screen = crate::ctx::screen_projection(Vec2::new(size.0 as f32, size.1 as f32));
+        let screen = crate::render::screen_projection(Vec2::new(size.0 as f32, size.1 as f32));
         self.render_list(size, &mut list, screen)
     }
 

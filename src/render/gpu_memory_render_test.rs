@@ -6,7 +6,7 @@ use std::process::Command;
 
 use super::memory::{AllocationKind, BufferUsage, GpuAllocation, MemoryClass as C, MemoryTally, adapter_bytes};
 use super::quality_render_test::Fixture;
-use crate::perf::GpuMemory;
+use super::report::GpuMemory;
 use crate::render::GraphicsQuality;
 
 /// A 720p window: frame targets of a realistic size next to the shadow maps.

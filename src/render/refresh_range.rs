@@ -18,7 +18,33 @@
 //!
 //! [`Monitor::variable_refresh`]: crate::window::Monitor::variable_refresh
 
-use crate::window::RefreshRange;
+use serde::{Deserialize, Serialize};
+
+/// A display's variable refresh range ([`Monitor::variable_refresh`](crate::window::Monitor::variable_refresh)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RefreshRange {
+    /// The lowest refresh rate, in millihertz.
+    pub min_millihertz: u32,
+    /// The highest refresh rate, in millihertz.
+    pub max_millihertz: u32,
+}
+
+impl RefreshRange {
+    /// A frame cap that keeps frames inside the range with vsync on: a
+    /// little under the highest rate (`3600 max / (3600 + max)`: 138 at
+    /// 144 Hz, 116 at 120 Hz, 59 at 60 Hz), so a frame never
+    /// waits for the next refresh as it would at the top of the range.
+    ///
+    /// ```
+    /// # use ponko::window::RefreshRange;
+    /// let range = RefreshRange { min_millihertz: 48_000, max_millihertz: 144_000 };
+    /// assert_eq!(range.frame_cap_hz().round(), 138.0);
+    /// ```
+    pub fn frame_cap_hz(&self) -> f32 {
+        let max = self.max_millihertz as f32 / 1000.0;
+        3600.0 * max / (3600.0 + max)
+    }
+}
 
 /// The variable refresh range of the display behind a winit monitor, if it
 /// reports one.
@@ -215,7 +241,7 @@ mod macos {
     use objc2_06::runtime::{AnyObject, Sel};
     use objc2_06::sel;
 
-    use crate::window::RefreshRange;
+    use super::RefreshRange;
 
     /// The refresh range of an `NSScreen` that varies its refresh.
     pub(super) fn screen_range(screen: *mut c_void) -> Option<RefreshRange> {

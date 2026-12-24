@@ -112,7 +112,7 @@ impl Painter {
                 clear: c.clear,
             })
             .collect();
-        let (_, ui_camera) = self.camera(crate::ctx::screen_projection(vec2(WINDOW.0 as f32, WINDOW.1 as f32)));
+        let (_, ui_camera) = self.camera(crate::render::screen_projection(vec2(WINDOW.0 as f32, WINDOW.1 as f32)));
         let frame = &ctx.gfx.lights2d.frame;
         let normal_maps = crate::light2d::NormalMaps::new();
         if frame.on {

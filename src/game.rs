@@ -26,8 +26,6 @@ mod own_settings;
 mod plugin;
 mod project;
 pub(crate) use own_settings::OwnSettings;
-#[cfg(feature = "window")]
-pub(crate) mod refresh_range;
 mod server;
 #[cfg(test)]
 mod startup_stack_tests;

@@ -25,18 +25,6 @@ use crate::ui::UiState;
 use serde_json::Value;
 use std::path::Path;
 
-/// Maps window pixels ((0, 0) top-left, y down) to wgpu clip space
-/// (x right, y up, both -1..1).
-pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
-    let size = size.max(Vec2::ONE);
-    Mat4::from_cols(
-        glam::vec4(2.0 / size.x, 0.0, 0.0, 0.0),
-        glam::vec4(0.0, -2.0 / size.y, 0.0, 0.0),
-        glam::vec4(0.0, 0.0, 1.0, 0.0),
-        glam::vec4(-1.0, 1.0, 0.0, 1.0),
-    )
-}
-
 /// What every system gets: the world and the engine's services. Systems are
 /// `fn(&mut Ctx)`.
 ///
@@ -767,7 +755,7 @@ impl Ctx {
         if let Some(renderer) = self.gfx.renderer.as_mut() {
             renderer.set_gpu_timing_every(every);
             #[cfg(all(feature = "3d", feature = "window"))]
-            renderer.follow_window_render_scale(&self.window);
+            renderer.follow_window_render_scale(|backing| self.window.render_scale_cap(backing));
         }
         self.follow_msaa();
         #[cfg(feature = "3d")]
@@ -795,7 +783,7 @@ impl Ctx {
                 panels,
                 self.gfx.clear_color,
                 self.camera.view_proj(),
-                screen_projection(self.window_size),
+                crate::render::screen_projection(self.window_size),
                 capture,
                 &self.gfx.lights2d,
                 &self.gfx.cameras2d,
@@ -823,7 +811,10 @@ impl Ctx {
         if status.drew()
             && let Some(renderer) = &mut self.gfx.renderer
         {
-            renderer.log_window_render_sizes(&self.window);
+            renderer.log_window_render_sizes(
+                self.window.render_monitor_native_size(),
+                self.window.settings().cap_3d_to_native_pixels,
+            );
         }
         if self.gfx.renderer.is_some() && status.drew() {
             self.perf.push_render_frame(self.time.frame());
@@ -1976,7 +1967,7 @@ impl Ctx {
             .gfx
             .renderer
             .as_ref()
-            .and_then(|r| r.window_render_sizes(&self.window))
+            .and_then(|r| r.window_render_sizes(self.window.render_monitor_native_size()))
         {
             use std::fmt::Write as _;
             let _ = write!(text, "\n{sizes}");
@@ -2420,15 +2411,6 @@ mod tests {
         assert!((ctx.time.fps() - 60.0).abs() < 0.01);
         ctx.begin_frame(timing(1.0 / 30.0));
         assert!(ctx.time.fps() > 30.0 && ctx.time.fps() < 60.0);
-    }
-
-    #[test]
-    fn screen_projection_maps_corners() {
-        let p = screen_projection(Vec2::new(800.0, 600.0));
-        let clip = |x: f32, y: f32| p.project_point3(glam::vec3(x, y, 0.0)).truncate();
-        assert!(clip(0.0, 0.0).abs_diff_eq(Vec2::new(-1.0, 1.0), 1e-6));
-        assert!(clip(800.0, 600.0).abs_diff_eq(Vec2::new(1.0, -1.0), 1e-6));
-        assert!(clip(400.0, 300.0).abs_diff_eq(Vec2::ZERO, 1e-6));
     }
 
     #[test]

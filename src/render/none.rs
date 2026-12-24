@@ -60,7 +60,7 @@ impl Renderer {
     pub fn detail(&self) -> super::RenderDetail {
         match *self {}
     }
-    pub fn gpu_passes(&self) -> &[crate::profiler::GpuPass] {
+    pub fn gpu_passes(&self) -> &[super::report::GpuPass] {
         match *self {}
     }
     pub fn gpu_passes_not_timed(&self) -> &[&'static str] {
@@ -69,13 +69,13 @@ impl Renderer {
     pub fn gpu_pass_room(&self) -> (u32, u32) {
         match *self {}
     }
-    pub fn gpu_untimed(&self) -> Option<crate::perf::GpuUntimed> {
+    pub fn gpu_untimed(&self) -> Option<super::report::GpuUntimed> {
         match *self {}
     }
     pub(crate) fn set_gpu_timing_every(&mut self, _n: u32) {
         match *self {}
     }
-    pub fn gpu_frame(&self) -> Option<(&[crate::profiler::PassSpan], u64)> {
+    pub fn gpu_frame(&self) -> Option<(&[super::report::PassSpan], u64)> {
         match *self {}
     }
     pub fn capabilities(&self) -> &super::GpuCapabilities {
@@ -90,16 +90,16 @@ impl Renderer {
     pub fn max_texture_size(&self) -> u32 {
         match *self {}
     }
-    pub fn residency(&self) -> Option<crate::inventory::GpuResidency> {
+    pub fn residency(&self) -> Option<super::report::GpuResidency> {
         match *self {}
     }
-    pub fn gpu_memory(&self) -> Option<crate::perf::GpuMemory> {
+    pub fn gpu_memory(&self) -> Option<super::report::GpuMemory> {
         match *self {}
     }
-    pub fn video_memory(&self) -> Option<crate::perf::VideoMemory> {
+    pub fn video_memory(&self) -> Option<super::report::VideoMemory> {
         match *self {}
     }
-    pub fn texture_alpha_memory(&self) -> Option<crate::inventory::TextureAlphaMemory> {
+    pub fn texture_alpha_memory(&self) -> Option<super::report::TextureAlphaMemory> {
         match *self {}
     }
     pub fn create_texture(&mut self, _width: u32, _height: u32, _rgba: &[u8]) -> u32 {

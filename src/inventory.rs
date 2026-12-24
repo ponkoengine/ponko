@@ -22,6 +22,7 @@ use std::fmt;
 use serde::Serialize;
 
 use crate::ctx::Ctx;
+pub use crate::render::report::{GpuResidency, TextureAlphaMemory};
 
 /// A class of asset handle in an [`AssetInventory`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -165,54 +166,6 @@ pub struct AssetGrowth {
     pub live: i64,
     /// More estimated bytes than before (negative: fewer).
     pub bytes: i64,
-}
-
-/// What the renderer actually holds on the GPU, counted from its own
-/// tables rather than from handles: a handle freed while its GPU memory
-/// stays behind shows up here. `None` in headless runs, which have no GPU.
-/// The game's assets only: all the GPU memory the engine holds, frame
-/// targets, shadow maps and skinning included, is in
-/// [`PerfReport::gpu_memory`](crate::perf::PerfReport::gpu_memory).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
-#[non_exhaustive]
-pub struct GpuResidency {
-    /// 2D textures, render targets included, and the renderer's own
-    /// (such as its 1x1 white texture).
-    pub textures: usize,
-    /// Their bytes, mipmaps included.
-    pub texture_bytes: u64,
-    /// 3D meshes with vertex and index buffers.
-    pub meshes: usize,
-    /// Those buffers' bytes (skinning buffers not counted).
-    pub mesh_bytes: u64,
-    /// CPU memory the renderer holds for those meshes: geometry made since
-    /// the last frame, waiting for its upload, and on WebGL2 a copy of the
-    /// shared index buffer (which it can't copy on the GPU when it grows).
-    /// Elsewhere it drops to (nearly) zero once a frame has drawn.
-    pub mesh_cpu_bytes: u64,
-    /// 3D GPU buffers.
-    pub gpu_buffers: usize,
-    /// Their bytes.
-    pub gpu_buffer_bytes: u64,
-}
-
-/// The CPU memory the renderer keeps about textures' alpha, from
-/// [`AssetInventory::texture_alpha`]. Every texture uploaded from pixels
-/// keeps a small summary (size, fully opaque, a hash) so uploads that leave
-/// alpha alone keep cached cutout shadows; only a texture a cutout material
-/// reads as its base map also keeps a mask, one byte per texel, and only
-/// once a region upload to it needs one.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
-#[non_exhaustive]
-pub struct TextureAlphaMemory {
-    /// Textures with an alpha summary.
-    pub summaries: usize,
-    /// Textures that also keep a full alpha mask.
-    pub masks: usize,
-    /// The masks' bytes.
-    pub mask_bytes: u64,
-    /// Everything together: masks and summaries.
-    pub bytes: u64,
 }
 
 /// A component that still names a freed handle, from
@@ -643,9 +596,9 @@ impl crate::gfx::Graphics {
             }
             AssetClass::Sound => {}
             #[cfg(feature = "3d")]
-            _ => self
-                .assets3d
-                .records(class, &self.textures_live, |id, bytes| visit(id, bytes, false)),
+            _ => crate::inventory::records3d(&self.assets3d, class, &self.textures_live, |id, bytes| {
+                visit(id, bytes, false)
+            }),
             #[cfg(not(feature = "3d"))]
             _ => {}
         }
@@ -715,7 +668,7 @@ impl Ctx {
             bytes: self.gfx.asset_ledger.textures.values().sum(),
         }];
         #[cfg(feature = "3d")]
-        classes.extend(self.gfx.assets3d.inventory(&self.gfx.textures_live));
+        classes.extend(counts3d(&self.gfx.assets3d, &self.gfx.textures_live));
         let (sounds, sound_bytes) = self.audio.backend.inventory();
         classes.push(AssetCount {
             class: AssetClass::Sound,
@@ -804,6 +757,80 @@ impl DanglingHandle {
             id,
         }
     }
+}
+
+/// Calls `f` with the id and estimated bytes of every live handle of
+/// `class` (`Graphics::asset_handles`); bytes as [`counts3d`] has them.
+#[cfg(feature = "3d")]
+pub(crate) fn records3d(
+    assets: &crate::three::Assets3D,
+    class: AssetClass,
+    textures_live: &ponko_base::slots::SlotLiveSet,
+    mut f: impl FnMut(u32, u64),
+) {
+    match class {
+        AssetClass::RenderTarget => {
+            for t in assets.render_targets.iter().filter(|t| textures_live.contains(t.id)) {
+                f(t.id, u64::from(t.width()) * u64::from(t.height()) * 8);
+            }
+        }
+        AssetClass::TextureArray => {
+            for a in assets.arrays.iter().filter(|a| assets.arrays_live.contains(a.id)) {
+                f(a.id, mip_chain_bytes(a.width, a.height, 4) * u64::from(a.layers));
+            }
+        }
+        AssetClass::Mesh => {
+            for (slot, _) in assets.bounds.iter().enumerate().filter(|(_, b)| b.1 >= 0.0) {
+                let id = assets.mesh_ids.id_in(slot);
+                f(id, assets.mesh_bytes.get(slot).copied().unwrap_or(0));
+            }
+        }
+        AssetClass::GpuBuffer => {
+            for (slot, &len) in assets.gpu_buffers.iter().enumerate().filter(|(_, l)| **l > 0) {
+                let id = assets.gpu_buffer_ids.id_in(slot);
+                f(id, u64::from(len) * 16);
+            }
+        }
+        AssetClass::Material => assets.materials_live.ids().for_each(|id| f(id, 0)),
+        AssetClass::Shader => assets.shaders_live.ids().for_each(|id| f(id, 0)),
+        AssetClass::Effect => assets.effects_live.ids().for_each(|id| f(id, 0)),
+        AssetClass::Compute => assets.computes_live.ids().for_each(|id| f(id, 0)),
+        AssetClass::Texture | AssetClass::Sound => {}
+    }
+}
+
+/// Live 3D handles by class, counted from the tables that decide
+/// whether each handle is live (`Ctx::asset_inventory`).
+/// Freed ones aren't counted; `textures_live` says which render
+/// targets are.
+#[cfg(feature = "3d")]
+fn counts3d(assets: &crate::three::Assets3D, textures_live: &ponko_base::slots::SlotLiveSet) -> [AssetCount; 8] {
+    let count = |class, live: usize, bytes: u64| AssetCount { class, live, bytes };
+    // Render targets are linear HDR: 8 bytes a pixel.
+    let live_targets = assets.render_targets.iter().filter(|t| textures_live.contains(t.id));
+    let targets: u64 = live_targets
+        .clone()
+        .map(|t| u64::from(t.width()) * u64::from(t.height()) * 8)
+        .sum();
+    let arrays: u64 = assets
+        .arrays
+        .iter()
+        .filter(|a| assets.arrays_live.contains(a.id))
+        .map(|a| mip_chain_bytes(a.width, a.height, 4) * u64::from(a.layers))
+        .sum();
+    let meshes = assets.bounds.iter().filter(|&&(_, r)| r >= 0.0).count();
+    let buffers = assets.gpu_buffers.iter().filter(|&&len| len > 0).count();
+    let buffer_bytes: u64 = assets.gpu_buffers.iter().map(|&len| u64::from(len) * 16).sum();
+    [
+        count(AssetClass::RenderTarget, live_targets.count(), targets),
+        count(AssetClass::TextureArray, assets.arrays_live.len(), arrays),
+        count(AssetClass::Material, assets.materials_live.len(), 0),
+        count(AssetClass::Shader, assets.shaders_live.len(), 0),
+        count(AssetClass::Mesh, meshes, assets.mesh_bytes.iter().sum()),
+        count(AssetClass::GpuBuffer, buffers, buffer_bytes),
+        count(AssetClass::Effect, assets.effects_live.len(), 0),
+        count(AssetClass::Compute, assets.computes_live.len(), 0),
+    ]
 }
 
 #[cfg(test)]

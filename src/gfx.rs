@@ -70,6 +70,7 @@ use crate::ctx::region;
 use crate::hot_reload::Asset;
 use crate::render::Renderer;
 use crate::render::batch::{DrawList, SpriteInstance, uv_region};
+pub use crate::render::report::PresentSupport;
 use crate::text::{Font, Text, TextParams, TextShaping};
 use crate::texture::{DrawParams, Texture, TextureFilter};
 
@@ -305,19 +306,6 @@ pub struct Graphics {
     /// isn't in focus (`set_background_frame_limit`).
     pub(crate) frame_limit: Option<f32>,
     background_frame_limit: Option<f32>,
-}
-
-/// Which presentation modes the window's surface offers
-/// ([`Graphics::present_support`]).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct PresentSupport {
-    /// Adaptive vsync (relaxed FIFO): see [`Graphics::set_adaptive_vsync`].
-    pub adaptive: bool,
-    /// Frames shown at once, tearing (immediate): what vsync off uses.
-    pub immediate: bool,
-    /// The newest frame replaces a waiting one without tearing (mailbox).
-    pub mailbox: bool,
 }
 
 /// # Everyday drawing
