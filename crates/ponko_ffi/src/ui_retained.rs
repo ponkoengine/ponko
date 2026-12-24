@@ -1259,7 +1259,7 @@ fn paint_to_c(p: &UiPaint) -> PonkoUiPaint {
         };
         (t.is_some(), t.map_or(none, texture_to_c))
     };
-    let (has_texture, texture) = texture_or_none(p.texture);
+    let (has_texture, texture) = texture_or_none(p.texture.map(|image| image.texture));
     let (has_mask, mask) = texture_or_none(p.mask);
     PonkoUiPaint {
         background: to_c(p.background),
@@ -1306,7 +1306,7 @@ fn paint_from_c(p: &PonkoUiPaint) -> Result<UiPaint, Failure> {
         font_size,
         wrap: p.wrap,
         align: pick(&TEXT_ALIGNS, p.align, "unknown UI text alignment")?,
-        texture: p.has_texture.then(|| texture_from_c(p.texture)),
+        texture: p.has_texture.then(|| texture_from_c(p.texture).into()),
         slice,
         tiled: p.tiled,
         mask: p.has_mask.then(|| texture_from_c(p.mask)),
@@ -1927,7 +1927,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_paint(
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
-        let paint = match paint.as_ref() {
+        let mut paint = match paint.as_ref() {
             Some(paint) => paint_from_c(paint)?,
             None => UiPaint::default(),
         };
@@ -1935,6 +1935,14 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_paint(
             check_font(c, paint.font)?;
             let ui = ui_of(c, target)?;
             let id = existing(ui, id)?;
+            // The C paint doesn't say which part of the picture is shown: the
+            // same picture stays cut as it is.
+            let now = ui.paint(id).and_then(|now| now.texture);
+            if let (Some(now), Some(new)) = (now, &mut paint.texture)
+                && now.texture == new.texture
+            {
+                *new = now;
+            }
             ui.set_paint(id, paint);
             Ok(())
         })
