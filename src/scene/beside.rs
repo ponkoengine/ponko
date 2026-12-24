@@ -97,6 +97,7 @@ impl Ctx {
     /// Those of [`load_scene`](Self::load_scene) for the file. Nothing is
     /// spawned then.
     pub fn spawn_scene(&mut self, path: &str, at: impl Into<Placement>) -> Result<Entity, Error> {
+        let _loading = crate::slow_frames::loading("spawn_scene", path);
         let scene = self.read_scene_json(path)?;
         self.spawn_scene_json(path, &scene, at.into())
     }

@@ -279,6 +279,7 @@ impl Graphics {
     /// [`Io`](crate::error::ErrorKind::Io), [`Decode`](crate::error::ErrorKind::Decode)
     /// or [`Shader`](crate::error::ErrorKind::Shader) (with the compiler's log).
     pub fn try_load_effect2d(&mut self, path: &str) -> Result<Effect2D, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_effect2d", path);
         let found = match self
             .asset_sources
             .lookup(path, |origin| self.effects2d.loaded.get(origin).copied())?
@@ -335,6 +336,7 @@ impl Graphics {
     /// [`ErrorKind::Shader`](crate::error::ErrorKind::Shader) with the
     /// compiler's log; [`shader_status`](Self::shader_status) has it as data.
     pub fn try_create_effect2d(&mut self, name: &str, source: &str) -> Result<Effect2D, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("create_effect2d", name);
         let compiled = self.compile_effect2d(name, source, None);
         self.record_shader(name, crate::render::ShaderKind::Effect2D, false, compiled)?;
         Ok(self.new_effect2d())

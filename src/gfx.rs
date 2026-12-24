@@ -715,6 +715,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_texture(&mut self, path: &str) -> Result<Texture, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_texture", path);
         let texture = match self
             .loaded_textures
             .lookup(&self.asset_sources, path, AssetKind::Texture)?
@@ -842,6 +843,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_font(&mut self, path: &str) -> Result<Font, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_font", path);
         let found = match self.loaded_fonts.lookup(&self.asset_sources, path, AssetKind::Font)? {
             assets::Lookup::Cached(_, font) => return Ok(font),
             assets::Lookup::Found(found) => found,
@@ -938,6 +940,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_system_font(&mut self, family: &str) -> Result<Font, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_system_font", family);
         self.text.system_font(family)
     }
 

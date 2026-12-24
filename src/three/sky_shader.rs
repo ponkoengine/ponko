@@ -56,6 +56,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_sky_shader(&mut self, path: &str) -> Result<SkyShader, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_sky_shader", path);
         let found = match self
             .asset_sources
             .lookup(path, |origin| self.files3d.loaded_sky_shaders.get(origin).copied())?
@@ -122,6 +123,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_create_sky_shader(&mut self, name: &str, source: &str) -> Result<SkyShader, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("create_sky_shader", name);
         let compiled = self.compile_sky_shader(name, source, None);
         self.record_shader(name, crate::render::ShaderKind::Sky, false, compiled)?;
         Ok(self.next_sky_shader())

@@ -462,6 +462,8 @@ pub struct Game {
     fixed_hz_set: bool,
     seed: u64,
     vsync: bool,
+    /// Say which frames were slow, and why.
+    report_slow_frames: bool,
     /// From `hdr_output`: the window opens for HDR output with these.
     hdr_output: crate::render::HdrOutput,
     /// From `graphics_quality`.
@@ -976,6 +978,7 @@ fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
     let allocs_before = ctx.perf.state.on.then(crate::perf::thread_alloc_counts);
     let start = Instant::now();
     ctx.system_index = timing_index;
+    crate::slow_frames::in_system(Some((timing_index, s.name)));
     ctx.events.enter(s.id);
     // Change filters in this system report what happened since it last ran.
     ctx.world.set_changes_since(s.changes_seen.in_world(&ctx.world));
@@ -1007,6 +1010,7 @@ fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
         tick: ctx.world.advance_change_tick(),
     };
     ctx.world.set_changes_since(ponko_ecs::Tick::default());
+    crate::slow_frames::in_system(None);
     ctx.perf.timings[timing_index].last_ms += start.elapsed().as_secs_f32() * 1000.0;
     if let Some(before) = allocs_before {
         let made = crate::perf::thread_alloc_counts().count.saturating_sub(before.count);
@@ -1188,6 +1192,7 @@ impl Game {
             fixed_hz_set: false,
             seed: crate::random::DEFAULT_SEED,
             vsync: true,
+            report_slow_frames: cfg!(debug_assertions),
             hdr_output: crate::render::HdrOutput::default(),
             #[cfg(feature = "3d")]
             graphics_quality: None,
@@ -3624,6 +3629,23 @@ impl Game {
         self
     }
 
+    /// Whether the game says it when a frame took more than twice as long as
+    /// the ones before it, and what it was: "31 ms loading
+    /// "models/boss.glb" (load_mesh, called in `spawn_boss`)". On in debug
+    /// builds, off in release builds; turn it on there for a playtest. The
+    /// last ones are in [`Perf::slow_frames`](crate::perf::Perf::slow_frames).
+    /// Benchmarks and headless runs never say it, except a game that draws
+    /// without a window for a tool (`PONKO_CONTROL`).
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// Game::new("Playtest", 800, 600).report_slow_frames(true).run();
+    /// ```
+    pub fn report_slow_frames(mut self, on: bool) -> Self {
+        self.report_slow_frames = on;
+        self
+    }
+
     /// Turns vsync on (default) or off. With vsync the game runs at the
     /// display's refresh rate with no tearing; turn it off to measure how fast
     /// the game *could* run.
@@ -4539,6 +4561,13 @@ impl Game {
         let total = ticks + warmup.unwrap_or(0);
         let mut warming = warmup.filter(|w| *w > 0);
         let mut ran = 0;
+        // Tests say nothing about their speed; a game a tool plays does.
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        let watched = self.draw_offscreen && self.report_slow_frames && control.is_some();
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        ctx.perf.slow.watch(watched);
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        let mut frame_ms = 0.0;
         // Lists the systems before the first tick, for tools asking a paused game.
         self.begin_timings(&mut ctx);
         while ran < total && !ctx.quit_requested() {
@@ -4651,10 +4680,27 @@ impl Game {
                     crate::crash::report_error(&error);
                     return Err(error);
                 }
+                // Saving a picture takes time that isn't the game's.
+                if ctx.gfx.screenshot_waits() {
+                    ctx.perf.slow.rest();
+                }
+                let render_start_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
                 ctx.render_frame();
                 ctx.notice_gpu_loss();
+                let drawn_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
                 if let Some(renderer) = &ctx.gfx.renderer {
                     renderer.wait_for_gpu();
+                }
+                if watched {
+                    let sample = crate::profiler::FrameSample {
+                        frame_ms,
+                        render_start_ms,
+                        render_ms: drawn_ms - render_start_ms,
+                        ..Default::default()
+                    };
+                    let ticks = ctx.time.fixed_steps();
+                    ctx.perf.watch_frame(&sample, ticks);
+                    frame_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
                 }
             }
             ctx.gfx.discard_draws();
