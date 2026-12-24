@@ -160,6 +160,13 @@ const TAKES_ALL: [&str; 7] = [
     "play.beginning",
 ];
 
+/// Whether `command` does something to what is selected in the level.
+fn is_for_level(command: &Command) -> bool {
+    let menu = command.menu.map(|(menu, _)| menu);
+    let undoes = matches!(command.id, "edit.undo" | "edit.redo");
+    command.id == "edit.delete_back" || (matches!(menu, Some(Menu::Edit | Menu::Entity)) && !undoes)
+}
+
 /// Runs the commands whose shortcuts were pressed.
 pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
     if let Some((field, asked)) = editor.after_typing.take() {
@@ -178,6 +185,12 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
     // Then files are selected, duplicated and deleted, not entities.
     let files = editor.panel_has_keys() && !editor.page_has_keys();
     let page = editor.page_has_keys();
+    // A press anywhere takes them from the list of the running game; the
+    // list takes them again when it was there.
+    let game = editor.running.keys && editor.running.shown;
+    if ctx.input(|i| i.pointer.any_pressed()) {
+        editor.running.keys = false;
+    }
     // Or they are a tool's: letters, and copying what it has selected.
     let tool = !files && level_view::with_tool(editor.tool, |tool| tool.has_keys()).unwrap_or(false);
     let mut pressed: Vec<&Command> = Vec::new();
@@ -208,7 +221,9 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
             let files = files && (plain || edits || keys.logical_key == Key::D);
             let undoes = matches!(keys.logical_key, Key::Z | Key::Y);
             let tool = tool && edits && !undoes;
-            if (typing && (plain || edits)) || (flying && plain) || ends || files || tool || page {
+            // What is selected in the level isn't on show then.
+            let game = game && is_for_level(command);
+            if (typing && (plain || edits)) || (flying && plain) || ends || files || tool || page || game {
                 continue;
             }
             if command.can(editor) && input.consume_shortcut(&keys) {
@@ -216,7 +231,7 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
             }
         }
         // The system turns these three into events of their own.
-        if !typing && !files && !tool {
+        if !typing && !files && !tool && !game {
             let mut paste = None;
             input.events.retain(|event| match event {
                 egui::Event::Copy => {
