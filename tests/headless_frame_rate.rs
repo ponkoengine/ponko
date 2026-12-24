@@ -28,7 +28,14 @@ fn shake(game: Game) -> f32 {
             }
         })
         .add(Phase::Draw, |ctx: &mut Ctx| {
-            let at = ctx.world.query::<(&d2::Transform, &Hero)>().iter().next().unwrap().0.position;
+            let at = ctx
+                .world
+                .query::<(&d2::Transform, &Hero)>()
+                .iter()
+                .next()
+                .unwrap()
+                .0
+                .position;
             let on_screen = ctx.camera.world_to_screen(at).x;
             ctx.world.resource_mut::<Seen>().0.push(on_screen);
         })
@@ -38,7 +45,14 @@ fn shake(game: Game) -> f32 {
 }
 
 fn follow(ctx: &mut Ctx) {
-    let hero = ctx.world.query::<(&d2::Transform, &Hero)>().iter().next().unwrap().0.position;
+    let hero = ctx
+        .world
+        .query::<(&d2::Transform, &Hero)>()
+        .iter()
+        .next()
+        .unwrap()
+        .0
+        .position;
     ctx.camera.look_at(hero);
 }
 
@@ -75,7 +89,7 @@ fn slide(rate: Option<f64>) -> Run {
     if let Some(rate) = rate {
         game = game.headless_frame_rate(rate);
     }
-    let world = game
+    let mut world = game
         .setup(|ctx: &mut Ctx| {
             ctx.world.insert_resource(Seen::default());
             ctx.world.insert_resource(Ticks(0));
@@ -88,12 +102,27 @@ fn slide(rate: Option<f64>) -> Run {
             }
         })
         .system(|ctx: &mut Ctx| {
-            let x = ctx.world.query::<(&d2::Transform, &Hero)>().iter().next().unwrap().0.position.x;
+            let x = ctx
+                .world
+                .query::<(&d2::Transform, &Hero)>()
+                .iter()
+                .next()
+                .unwrap()
+                .0
+                .position
+                .x;
             ctx.world.resource_mut::<Seen>().0.push(x);
         })
         .run_headless(120);
+    let end = world
+        .query::<(&d2::Transform, &Hero)>()
+        .iter()
+        .next()
+        .unwrap()
+        .0
+        .position
+        .x;
     let seen = &world.resource::<Seen>().0;
-    let end = world.query::<(&d2::Transform, &Hero)>().iter().next().unwrap().0.position.x;
     Run {
         frames: seen.len(),
         steps: seen.windows(2).map(|w| w[1] - w[0]).collect(),
@@ -117,7 +146,10 @@ fn what_moves_in_ticks_is_drawn_evenly_between_them() {
     let run = slide(Some(144.0));
     let even = 4.0 * 60.0 / 144.0;
     for (frame, step) in run.steps.iter().enumerate().skip(10) {
-        assert!((step - even).abs() < 0.01, "frame {frame} moved it by {step}, not {even}");
+        assert!(
+            (step - even).abs() < 0.01,
+            "frame {frame} moved it by {step}, not {even}"
+        );
     }
 }
 
@@ -126,7 +158,11 @@ fn the_simulation_ends_the_same_at_every_rate() {
     let plain = slide(None);
     for rate in [7.0, 30.0, 59.94, 60.0, 144.0, 1000.0] {
         let run = slide(Some(rate));
-        assert_eq!((run.end, run.ticks), (plain.end, plain.ticks), "at {rate} frames a second");
+        assert_eq!(
+            (run.end, run.ticks),
+            (plain.end, plain.ticks),
+            "at {rate} frames a second"
+        );
     }
 }
 
@@ -156,13 +192,21 @@ fn a_body_is_drawn_between_its_steps() {
             ctx.world.spawn((
                 Hero,
                 d2::Transform::default(),
-                RigidBody::dynamic(),
-                Collider::circle(8.0),
-                Velocity::linear(vec2(240.0, 0.0)),
+                d2::RigidBody::dynamic(),
+                d2::Collider::circle(8.0),
+                d2::Velocity::linear(vec2(240.0, 0.0)),
             ));
         })
         .add(Phase::Draw, |ctx: &mut Ctx| {
-            let x = ctx.world.query::<(&d2::Transform, &Hero)>().iter().next().unwrap().0.position.x;
+            let x = ctx
+                .world
+                .query::<(&d2::Transform, &Hero)>()
+                .iter()
+                .next()
+                .unwrap()
+                .0
+                .position
+                .x;
             ctx.world.resource_mut::<Seen>().0.push(x);
         })
         .run_headless(60);
@@ -170,6 +214,9 @@ fn a_body_is_drawn_between_its_steps() {
     let even = 240.0 / 144.0;
     for (frame, w) in seen.windows(2).enumerate().skip(10) {
         let step = w[1] - w[0];
-        assert!((step - even).abs() < 0.05, "frame {frame} moved it by {step}, not {even}");
+        assert!(
+            (step - even).abs() < 0.05,
+            "frame {frame} moved it by {step}, not {even}"
+        );
     }
 }
