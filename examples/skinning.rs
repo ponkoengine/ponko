@@ -221,10 +221,9 @@ fn main() {
             ctx.scene3d.camera.look_at(vec3(0.0, 1.7, 0.0));
             let green = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x398F79)));
             let gold = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0xF2BD50)));
-            ctx.scene3d.sky.land_color = Color::hex(0xE0E0E0); // the floor goes on to the horizon
-            let white = ctx.gfx.default_material();
-            let ground = ctx.gfx.create_mesh(&MeshData::plane(20.0), white);
-            ctx.world.spawn((Transform::default(), Model::new(ground)));
+            ctx.scene3d.sky.land_color = Color::hex(0x8A9A78); // the floor goes on to the horizon
+            let ground = ctx.gfx.shape(MeshData::plane(20.0), Color::hex(0x8A9A78));
+            ctx.world.spawn((Transform::default(), ground));
             // ANCHOR: skin_create
             let skeleton = chain();
             let mesh = ctx.gfx.create_skinned_mesh(&tube(0.0, 3.5, 0.22), green, &skeleton);

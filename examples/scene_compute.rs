@@ -16,11 +16,12 @@
 //!
 //! `SHOT=path.png` saves frame 60 and quits.
 
+use ponko::d3::ScreenEffect;
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
 use ponko::d3::*;
 use ponko::prelude::*;
-use ponko::render::{ComputePass, MaterialDesc, MeshData, ScreenEffect, Sky};
+use ponko::render::{ComputePass, MaterialDesc, MeshData, Sky};
 
 /// The light meter: the average brightness of 16 x 9 points of the frame,
 /// blended into what the texel held (`c.value`, the last frames' average)

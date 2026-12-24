@@ -138,6 +138,9 @@ impl Clock {
 struct SimClock {
     speed: f32,
     paused: bool,
+    /// The state machines (a bit each) that are in a state of
+    /// `Game::pause_in`.
+    states: u64,
     pending_steps: u32,
     tick: u64,
     /// How many of this frame's steps were asked for with `step`.
@@ -284,6 +287,7 @@ impl Time {
             sim: SimClock {
                 speed: 1.0,
                 paused: false,
+                states: 0,
                 pending_steps: 0,
                 asked: 0,
                 tick: 0,
@@ -341,7 +345,7 @@ impl Time {
 
     /// Engine side: speed to feed the clock this frame (0 while paused).
     pub(crate) fn effective_sim_speed(&self) -> f64 {
-        if self.sim.paused {
+        if self.is_paused() {
             0.0
         } else {
             f64::from(self.sim.speed)
@@ -697,7 +701,9 @@ impl Time {
         self.sim.paused = true;
     }
 
-    /// Lets simulation systems run again after [`pause`](Self::pause).
+    /// Lets simulation systems run again after [`pause`](Self::pause). A
+    /// state of [`Game::pause_in`](crate::game::Game::pause_in) pauses on
+    /// until it is left.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -723,7 +729,27 @@ impl Time {
     /// ```
     #[must_use]
     pub fn is_paused(&self) -> bool {
+        self.sim.paused || self.paused_by_state()
+    }
+
+    /// Whether [`pause`](Self::pause) pauses, by the game or a tool.
+    pub(crate) fn paused_by_hand(&self) -> bool {
         self.sim.paused
+    }
+
+    /// Whether a state of [`Game::pause_in`](crate::game::Game::pause_in) pauses.
+    pub(crate) fn paused_by_state(&self) -> bool {
+        self.sim.states != 0
+    }
+
+    /// Engine side: state machine number `index` pauses, or doesn't.
+    pub(crate) fn pause_by_state(&mut self, index: usize, on: bool) {
+        let bit = 1 << index.min(63);
+        if on {
+            self.sim.states |= bit;
+        } else {
+            self.sim.states &= !bit;
+        }
     }
 
     /// Runs exactly one extra simulation tick next frame. Meant for stepping

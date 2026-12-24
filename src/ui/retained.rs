@@ -1001,6 +1001,9 @@ pub struct Ui {
     /// The part of the viewport roots inside the safe area are laid out
     /// in ([`Ui::set_safe_area`]); `None`: the whole viewport.
     pub(super) safe_area: Option<Rect>,
+    /// The part of the viewport a pixel-art game with bars shows its picture
+    /// in: every root is laid out inside. `None`: the whole viewport.
+    pub(super) picture: Option<Rect>,
     pub(super) pointer: Vec2,
     /// The player has a touch screen: controls are a finger high.
     pub(super) touch_screen: bool,
@@ -1123,6 +1126,7 @@ impl Default for Ui {
             pixels: 1.0,
             viewport: Vec2::ZERO,
             safe_area: None,
+            picture: None,
             pointer: Vec2::ZERO,
             touch_screen: false,
             measure: crate::text::Text::new(),
@@ -1154,6 +1158,24 @@ impl Default for Ui {
         }
     }
 }
+/// Where a root is laid out: in the picture of a game with bars, else in the
+/// whole viewport, and there in the safe area if it has to be.
+fn area_of(picture: Option<Rect>, safe: Option<Rect>, viewport: Vec2) -> Rect {
+    let whole = Rect {
+        min: Vec2::ZERO,
+        max: viewport,
+    };
+    let inside = |area: Rect, part: Rect| {
+        let min = part.min.clamp(area.min, area.max);
+        Rect {
+            min,
+            max: part.max.clamp(min, area.max),
+        }
+    };
+    let area = picture.map_or(whole, |picture| inside(whole, picture));
+    safe.map_or(area, |safe| inside(area, safe))
+}
+
 impl Ui {
     pub(super) fn node(&self, id: UiId) -> Option<&Node> {
         self.nodes.get(id.slot())?.as_ref().filter(|n| n.id == id)
@@ -1881,15 +1903,8 @@ impl Ui {
     /// The part of the viewport root `root` is laid out in: the safe area
     /// (inside the viewport) for a root inside it, else the viewport.
     fn root_area(&self, root: UiId, viewport: Vec2) -> Rect {
-        let window = Rect::new(0.0, 0.0, viewport.x, viewport.y);
-        match self.safe_area {
-            Some(safe) if self.inside_safe_area(root) => {
-                let min = safe.min.clamp(Vec2::ZERO, window.max);
-                let max = safe.max.clamp(min, window.max);
-                Rect { min, max }
-            }
-            _ => window,
-        }
+        let safe = self.safe_area.filter(|_| self.inside_safe_area(root));
+        area_of(self.picture, safe, viewport)
     }
     /// Whether `id` may take the focus now, before layout gives it a size.
     pub(super) fn can_focus(&self, id: UiId) -> bool {
@@ -2565,20 +2580,14 @@ impl Ui {
             .iter()
             .chain(self.screens.iter().map(|s| &s.root))
             .chain(over.iter());
-        let window = Rect::new(0.0, 0.0, viewport.x, viewport.y);
         for root in roots {
             let layout = nodes[root.slot()].as_ref().unwrap().layout;
             if !self.tree.dirty(layout).unwrap_or(true) {
                 continue;
             }
             // As `root_area`, which borrows all of `self`.
-            let area = match self.safe_area {
-                Some(safe) if nodes[root.slot()].as_ref().is_some_and(|n| n.inside_safe_area) => {
-                    let min = safe.min.clamp(Vec2::ZERO, window.max);
-                    safe.max.clamp(min, window.max) - min
-                }
-                _ => viewport,
-            };
+            let inside = nodes[root.slot()].as_ref().is_some_and(|n| n.inside_safe_area);
+            let area = area_of(self.picture, self.safe_area.filter(|_| inside), viewport).size();
             let _ = self.tree.compute_layout_with_measure(
                 layout,
                 Size {

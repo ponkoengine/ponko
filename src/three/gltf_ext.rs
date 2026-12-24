@@ -1696,7 +1696,7 @@ impl ModelLight {
     ///
     /// Exposure is baked into the light's intensity when placed. Use the
     /// same EV100 for all imported lights in a scene. For a camera-wide
-    /// brightness adjustment after placement, use [`Post::exposure`](crate::render::Post::exposure).
+    /// brightness adjustment after placement, use [`Post::exposure`](crate::d3::Post::exposure).
     /// A non-finite EV100 uses 0, and finite values are limited to ±32.
     pub fn place_exposed(
         &self,

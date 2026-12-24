@@ -891,6 +891,38 @@ fn what_is_undone_leaves_nothing_in_the_view() {
     let _ = std::fs::remove_dir_all(assets);
 }
 
+/// What the engine spawned for a map isn't taken for an entity that is
+/// added later.
+#[test]
+fn a_map_stays_where_it_is_when_something_is_added() {
+    let Ok(gpu) = gpu() else { return };
+    let assets = assets("map");
+    let set = json!({ "firstgid": 1, "name": "crab", "image": "crab.png", "imagewidth": 8, "imageheight": 4,
+        "tilewidth": 4, "tileheight": 4, "tilecount": 2, "columns": 2 });
+    let layer = json!({ "id": 1, "name": "Ground", "type": "tilelayer", "width": 2, "height": 1,
+        "data": [1, 2], "x": 0, "y": 0, "opacity": 1, "visible": true });
+    let map = json!({ "type": "map", "version": "1.10", "orientation": "orthogonal", "renderorder": "right-down",
+        "infinite": false, "width": 2, "height": 1, "tilewidth": 4, "tileheight": 4,
+        "tilesets": [set], "layers": [layer] });
+    std::fs::write(assets.join("map.tmj"), map.to_string()).unwrap();
+    let mut doc = Document::new();
+    let level = json!({ "Transform2D": {}, "TileMapFile": { "path": "map.tmj" } });
+    doc.edit("Add", |tx| tx.spawn(Entity::new(level)));
+    let mut stage = Stage::new(gpu, Some(&assets)).unwrap();
+    let none = Ids::default();
+    settle(&mut stage, &mut doc, &none).unwrap();
+    for x in 1..4 {
+        let sprite = json!({ "Transform2D": { "position": [100.0 * f64::from(x), 90.0] }, "Sprite": {} });
+        doc.edit("Add", |tx| tx.spawn(Entity::new(sprite)));
+        settle(&mut stage, &mut doc, &none).unwrap();
+    }
+    let world = &mut stage.engine().world;
+    let mut layers = world.query::<(&ponko::d2::Transform, &ponko::tilemap::TileMap)>();
+    let at: Vec<_> = layers.iter().map(|(t, _)| t.position).collect();
+    assert_eq!(at, [ponko::prelude::Vec2::ZERO]);
+    let _ = std::fs::remove_dir_all(assets);
+}
+
 /// Ground whose file is wrong is there as soon as the file is right.
 #[test]
 fn ground_comes_when_its_file_is_repaired() {

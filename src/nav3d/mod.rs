@@ -1516,7 +1516,8 @@ impl NavAgentState {
 /// ([`Systems::STEP_NAVMESH3D`](crate::game::Systems::STEP_NAVMESH3D)), so a
 /// destination set by a simulation system counts in the same tick. Add it
 /// where you want it instead, or call it from a system of yours in every
-/// tick, and the game doesn't run its own.
+/// tick, and the game doesn't run its own. The game's own step holds while
+/// the 3D physics is paused (`ctx.physics3d.pause()`).
 ///
 /// No resource means no-op. Each tick gathers the obstacle components, plans
 /// for the agents that need it, then moves them all. An agent plans when its
@@ -1540,12 +1541,16 @@ pub fn step_navmesh3d(ctx: &mut Ctx) {
 }
 
 /// The engine's own step: not in a tick in which one of the game's systems
-/// called [`step_navmesh3d`].
+/// called [`step_navmesh3d`], and not while the 3D physics is paused.
 pub(crate) fn step_unless_the_game_did(ctx: &mut Ctx) {
+    #[cfg(feature = "physics3d")]
+    let held = ctx.physics3d.is_paused();
+    #[cfg(not(feature = "physics3d"))]
+    let held = false;
     let Some(nav) = ctx.world.get_resource_mut::<NavMesh3D>() else {
         return;
     };
-    if !std::mem::take(&mut nav.stepped) {
+    if !std::mem::take(&mut nav.stepped) && !held {
         let dt = ctx.time.dt();
         step_world(&mut ctx.world, dt);
     }

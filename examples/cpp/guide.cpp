@@ -842,6 +842,17 @@ static void paint(ponko::ctx& ctx, ponko::entity map) {
 }
 // ANCHOR_END: sprite_slices
 
+// ANCHOR: backdrops
+[[maybe_unused]] static void backdrops(ponko::ctx& ctx) {
+    const ponko::vec2 middle{160, 90}; // of the first screen
+    auto hills = ctx.load_texture("hills.png");
+    auto clouds = ctx.load_texture("clouds.png");
+    ctx.world().spawn(ponko::transform_at(middle), ponko::sprite_of(hills, ponko::colors::white, -8), ponko::backdrop_of(0.35f));
+    ctx.world().spawn(ponko::transform_at(middle), ponko::sprite_of(clouds, ponko::colors::white, -9),
+                      ponko::backdrop_of(0.1f, {-6, 0}));
+}
+// ANCHOR_END: backdrops
+
 // ANCHOR: sprite_masks
 [[maybe_unused]] static void spawn_spotlight(ponko::ctx& ctx, ponko::texture circle, ponko::texture night) {
     // Night everywhere but in a circle.
@@ -3844,6 +3855,15 @@ static ponko::game& pause_menu_sound(ponko::game& game) {
 }
 // ANCHOR_END: audio_pause
 
+static ponko::game& pausing_states(ponko::game& game) {
+    enum class screen : std::uint32_t { playing, paused, lost };
+    // ANCHOR: pause_in
+    game.state(screen::playing);
+    game.pause_in(screen::paused).pause_in(screen::lost);
+    // ANCHOR_END: pause_in
+    return game;
+}
+
 // ANCHOR: audio_voices
 static void voice_limits(ponko::ctx& ctx, ponko::sound line) {
     ctx.set_audio_voice_limit(48);
@@ -4090,7 +4110,7 @@ static void lights2d(ponko::ctx& ctx) {
     lantern.outer_angle = 0.4f;
     ctx.world().spawn(ponko::transform_at({60, 60}), lantern);
     // The walls (tile 1) of the map cast shadows; so does a crate.
-    ctx.set_tilemap_occluder(room, {WALL});
+    ctx.set_tile_shadows(room, {WALL});
     const auto box = ctx.world().spawn(ponko::transform_at({220, 150}), ponko::sprite_of(crate));
     ctx.set_occluder2d_rect(box, {16, 16});
     // Bumpy tiles: light shades their bevels.
@@ -6014,17 +6034,17 @@ static void camera_rigs_guide() {
         ponko::game retro("Crab Quest", 1280, 720);
         retro.pixel_art(320, 180); // the world is 320 x 180 art pixels, whatever the window
         // ANCHOR_END: pixel_art
+        // ANCHOR: pixel_art_bars
+        ponko::game rooms("Crab Quest", 1280, 720);
+        rooms.pixel_art(320, 180).with_bars(ponko::colors::black); // never more than the picture
+        // ANCHOR_END: pixel_art_bars
         // ANCHOR: pixel_perfect
         ponko::pixel_perfect pixels(320, 180);
         pixels.apply(ctx); // after the camera is placed: a whole zoom, whole pixels
         ponko::rect art = pixels.screen_rect(ctx); // bars go around this
         // ANCHOR_END: pixel_perfect
         // ANCHOR: camera_shake
-        ponko::camera_shake shake;
-        shake.add_trauma(0.5f); // a hit
-        // Every frame, after the camera is placed:
-        shake.update(ctx.dt());
-        shake.apply2d(ctx); // or apply3d
+        ctx.shake_camera(0.5f); // a hit
         // ANCHOR_END: camera_shake
         // ANCHOR: screen_world
         ponko::vec2 label = ctx.world_to_screen(hero);
@@ -6277,6 +6297,11 @@ int main() {
                 if (!ctx.sound_is_playing(talk.speaking)) std::abort();
             });
         if (!talk.lines.empty()) std::abort(); // all of them were said
+    }
+    {
+        ponko::game game("pausing states guide", 1, 1);
+        pausing_states(game);
+        game.run_headless(1);
     }
     {
         ponko::game game("pause guide", 1, 1);

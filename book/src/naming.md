@@ -133,6 +133,9 @@ recommends together, the prelude with `d2::*` or `d3::*` and a topic module
   joint.
 - Text alignment has one enum, `text::TextAlign`, with one path: UI
   labels and 3D text both take it.
+- The settings of the finished picture and the effects drawn over it exist in
+  2D and 3D: `d2::Post`, `d2::Effect` and `d2::ScreenEffect`, and the same
+  three in `d3`. The `render` module has neither.
 
 Some pairs stay, because they are rarely glob-imported together and each
 name reads best in its own module:

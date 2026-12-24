@@ -167,6 +167,16 @@ inline masked_by outside_mask(std::uint64_t mask) {
 using parallax = PonkoParallax;
 /// A parallax of `factor`; at the camera center `origin` the sprite is drawn at its own position.
 inline parallax parallax_of(vec2 factor, vec2 origin = {0.0f, 0.0f}) { return {factor, origin}; }
+/// The built-in `Backdrop` component (Rust `d2::Backdrop`): an entity's sprite scrolls slower than the camera, repeats
+/// and leaves no gap in a window of any shape; see backdrop_of. Same layout as Rust, so it is a query column.
+using backdrop = PonkoBackdrop;
+/// A backdrop that follows `parallax` of the camera's movement, repeated sideways, and moves by `drift` a second by
+/// itself.
+inline backdrop backdrop_of(float parallax, vec2 drift = {0.0f, 0.0f}) {
+    auto b = ponko_backdrop(parallax);
+    b.drift = drift;
+    return b;
+}
 /// One frame of an animated tile: the frame of the sheet, and how many seconds it stays.
 using tile_frame = PonkoTileFrame;
 // ---- 2D lights (Rust `d2::PointLight`, `d2::SpotLight`, `d2::DirectionalLight`, `d2::Occluder`).
@@ -2928,6 +2938,7 @@ protected:
         else if constexpr (std::is_same<T, sprite_mask>::value) status = ponko_sprite_mask_component(world, &id);
         else if constexpr (std::is_same<T, masked_by>::value) status = ponko_masked_by_component(world, &id);
         else if constexpr (std::is_same<T, parallax>::value) status = ponko_parallax_component(world, &id);
+        else if constexpr (std::is_same<T, backdrop>::value) status = ponko_backdrop_component(world, &id);
         else if constexpr (std::is_same<T, sprite_blend>::value) status = ponko_blend_mode_component(world, &id);
         else if constexpr (std::is_same<T, sprite_material>::value) status = ponko_sprite_material_component(world, &id);
         else if constexpr (std::is_same<T, attached>::value) status = ponko_attached_component(world, &id);
@@ -10197,6 +10208,9 @@ public:
     /// mark off: the engine moves each rig kept with its keep() to it every frame. Throws ponko::error
     /// for a dead entity.
     void set_camera_target(entity e, bool on = true) { detail::check(ponko_ctx_set_camera_target(raw_, e, on)); }
+    /// Shakes the main camera, 2D and 3D: 0.2 for a bump, 0.5 for a hit, 1 for an explosion. It adds up and
+    /// wears off by itself, and the camera stays where the game or a rig puts it.
+    void shake_camera(float trauma) { detail::check(ponko_ctx_shake_camera(raw_, trauma)); }
     /// The entity the kept rigs follow (the first marked one), if any.
     std::optional<entity> camera_target() const {
         entity e = 0; bool found = false;
@@ -11202,10 +11216,10 @@ public:
     }
     /// Gives `e` a thin wall from `a` to `b` as its occluder (shadows on both sides), replacing any old one.
     void set_occluder2d_line(entity e, vec2 a, vec2 b) { detail::check(ponko_ctx_set_occluder2d_line(raw_, e, a, b)); }
-    /// Gives tile map `map` an occluder outlining its cells that show one of `solid` tiles (Rust
-    /// `TileMap::occluder`), replacing any old one. Call it again after the walls change.
-    void set_tilemap_occluder(entity map, const std::vector<std::uint16_t>& solid) {
-        detail::check(ponko_ctx_set_tilemap_occluder(raw_, map, solid.data(), solid.size()));
+    /// The tiles `tiles` of `map` block 2D light (Rust `d2::TileShadows`), and follow the map: a wall that breaks
+    /// lets the light through. With no tiles none does.
+    void set_tile_shadows(entity map, const std::vector<std::uint16_t>& tiles) {
+        detail::check(ponko_ctx_set_tile_shadows(raw_, map, tiles.data(), tiles.size()));
     }
     /// Takes `e`'s occluder off (fine if it has none).
     void remove_occluder2d(entity e) { detail::check(ponko_ctx_remove_occluder2d(raw_, e)); }
@@ -14543,6 +14557,9 @@ public:
     /// Pixel art drawn for `width` x `height` art pixels (Rust `Game::pixel_art`): textures are sharp, and the main
     /// 2D camera shows every art pixel as the same whole number of the display's pixels.
     game& pixel_art(std::uint32_t width, std::uint32_t height) { return check(ponko_game_pixel_art(raw_, width, height)); }
+    /// Never shows more of the 2D world than the picture that pixel_art, or else the game's own size, says, with
+    /// bars of `color` around it in a window of another shape (Rust `Game::with_bars`). The UI is laid out in the picture.
+    game& with_bars(color color) { return check(ponko_game_bars(raw_, color)); }
     /// How textures are sampled in 2D unless ctx::set_texture_filter says otherwise (Rust
     /// `Game::default_texture_filter`): smooth by default. pixel_art sets it and the camera.
     game& default_texture_filter(texture_filter f) {
@@ -14676,6 +14693,9 @@ public:
         const auto from = static_cast<std::uint32_t>(playing), to = static_cast<std::uint32_t>(paused);
         return check(ponko_game_pause_when_away(raw_, &from, &to, flags));
     }
+    /// Stops the game's clock as long as state `s` is on the stack, as ctx::pause does: all a pause menu needs
+    /// (Rust `Game::pause_in`). Call state() first.
+    template<class S> game& pause_in(S s) { return check(ponko_game_pause_in(raw_, static_cast<std::uint32_t>(s))); }
     /// Pauses the `buses` named (made if missing) while state `s` is on the stack (Rust
     /// `Game::pause_audio_in`): a pause menu pushed over play pauses the world's sound. Call state() first.
     template<class S> game& pause_audio_in(S s, const std::vector<const char*>& buses) {
@@ -15062,6 +15082,8 @@ struct level_options {
     std::vector<std::string> solid;
     /// Ledges by name, as `solid`: things jump up through them and stand on them.
     std::vector<std::string> one_way;
+    /// What blocks 2D light, by the names `solid` takes.
+    std::vector<std::string> shadows;
     /// For an LDtk project: the level (identifier or iid); empty for the first.
     std::string level;
     /// Spawn no colliders.
@@ -15078,13 +15100,14 @@ using level_object = PonkoLevelObject;
 namespace detail {
 inline entity spawn_level(ctx& c, const char* path, vec2 at, const level_options& options, bool at_world_position,
                           const std::vector<std::pair<std::string, std::string>>& reflection) {
-    std::vector<const char*> prefab_classes, prefab_paths, solid, one_way, classes, components;
+    std::vector<const char*> prefab_classes, prefab_paths, solid, one_way, shadows, classes, components;
     for (const auto& p : options.prefabs) {
         prefab_classes.push_back(p.first.c_str());
         prefab_paths.push_back(p.second.c_str());
     }
     for (const auto& s : options.solid) solid.push_back(s.c_str());
     for (const auto& s : options.one_way) one_way.push_back(s.c_str());
+    for (const auto& s : options.shadows) shadows.push_back(s.c_str());
     for (const auto& m : reflection) {
         classes.push_back(m.first.c_str());
         components.push_back(m.second.c_str());
@@ -15099,6 +15122,8 @@ inline entity spawn_level(ctx& c, const char* path, vec2 at, const level_options
     o.level = &level;
     o.one_way = one_way.data();
     o.one_way_count = one_way.size();
+    o.shadows = shadows.data();
+    o.shadows_count = shadows.size();
     o.without_saved_objects = options.without_saved_objects;
     o.at_world_position = at_world_position;
     o.classes = classes.data();

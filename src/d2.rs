@@ -82,6 +82,8 @@
 
 #![deny(missing_docs)]
 #[doc(inline)]
+pub use crate::backdrop::Backdrop;
+#[doc(inline)]
 pub use crate::camera::follow2d::{FollowCamera2D as FollowCamera, PixelPerfect2D as PixelPerfect};
 pub use crate::camera::map::MapCamera2D as MapCamera;
 /// Another 2D camera in the window: split screen, a minimap (see [`Ctx::views2d`](crate::ctx::Ctx::views2d)).
@@ -93,7 +95,7 @@ pub use crate::ecs::{Sprite, Transform2D as Transform};
 #[doc(inline)]
 pub use crate::light2d::{
     DirectionalLight2D as DirectionalLight, Occluder2D as Occluder, PointLight2D as PointLight,
-    SpotLight2D as SpotLight,
+    SpotLight2D as SpotLight, TileShadows,
 };
 #[doc(inline)]
 pub use crate::particles2d::{

@@ -273,6 +273,7 @@ fn set_sky(ctx: &mut Ctx, space: bool) {
     sky.fog_height = 3000.0;
     sky.fog_falloff = 3000.0;
     if space {
+        ctx.gfx.clear(Color::BLACK);
         sky.sky_color = Color::BLACK;
         sky.ground_color = Color::BLACK;
         sky.equator_color = Some(Color::BLACK);

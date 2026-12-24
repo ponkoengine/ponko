@@ -328,7 +328,7 @@ impl Renderer3D {
     pub(super) fn targets_stale(
         &self,
         size: (u32, u32),
-        post: &crate::render::Post,
+        post: &crate::d3::Post,
         ao_on: bool,
         (upscaled, window): (bool, (u32, u32)),
     ) -> bool {

@@ -28,6 +28,7 @@ pub(super) struct Measured {
 pub(super) struct LayoutKey {
     pub viewport: Vec2,
     pub safe_area: Option<crate::camera::Rect>,
+    pub picture: Option<crate::camera::Rect>,
     pub scale: f32,
     pub pixels: f32,
     pub external_fonts: bool,
@@ -188,6 +189,7 @@ impl Ui {
         LayoutKey {
             viewport,
             safe_area: self.safe_area,
+            picture: self.picture,
             scale: self.scale,
             pixels: self.pixels,
             external_fonts: self.external_fonts,

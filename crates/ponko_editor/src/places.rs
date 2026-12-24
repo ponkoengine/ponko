@@ -110,6 +110,8 @@ pub struct Spot {
     pub solid: Option<d3::Transform>,
     pub quad: Option<Quad>,
     pub body: Option<Body>,
+    /// It is drawn beside its place, by where the camera is.
+    pub backdrop: Option<d2::Backdrop>,
 }
 
 impl Spot {
@@ -119,7 +121,36 @@ impl Spot {
             solid: transform::world_3d(doc, id),
             quad: None,
             body: None,
+            backdrop: None,
         }
+    }
+
+    /// How far beside its place it is drawn for a camera centered at `center`.
+    pub fn moved(&self, center: Vec2) -> Vec2 {
+        match (&self.backdrop, &self.flat) {
+            (Some(b), Some(at)) => (center - at.position) * (Vec2::ONE - b.parallax),
+            _ => Vec2::ZERO,
+        }
+    }
+
+    /// The point of its picture, where its place is, that `point` of the
+    /// world shows for a camera centered at `center`: of a backdrop, the
+    /// same one of each repeat.
+    pub fn unmoved(&self, point: Vec2, center: Vec2) -> Vec2 {
+        let mut point = point - self.moved(center);
+        if let (Some(b), Some(quad), Some(at)) = (&self.backdrop, &self.quad, &self.flat)
+            && at.rotation == 0.0
+        {
+            let [min, max] = quad.bounds();
+            let size = max - min;
+            if b.repeat_x && size.x > 0.0 {
+                point.x = min.x + (point.x - min.x).rem_euclid(size.x);
+            }
+            if b.repeat_y && size.y > 0.0 {
+                point.y = min.y + (point.y - min.y).rem_euclid(size.y);
+            }
+        }
+        point
     }
 }
 

@@ -18,15 +18,15 @@ Cooldowns, fuses, repeating work, easing, a clock for the day and slow motion. E
 
 The first three are plain values: fields of your own components. Nothing has to be counted down, so nothing can be forgotten: they hold the time at which something happens and compare it with the clock you pass. All of them come in with the prelude.
 
-They stop with `ctx.time.pause()` and stretch in slow motion. If your pause menu is a [state](../states.md) of the game, the simulation runs on under it, so hold them there too:
+They stop in a pause, by `ctx.time.pause()` or a [state that pauses](../states.md#a-stack-pause-over-play), and stretch in slow motion. In a state of the game under which the simulation goes on, such as a shop between two waves, hold them if they should wait:
 
 ```rust
 # #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-# enum Screen { Playing, Paused }
-Game::new("Pause", 800, 600)
-    .state(Screen::Playing)
-    .on_enter(Screen::Paused, |ctx| ctx.hold_timers(true))
-    .on_exit(Screen::Paused, |ctx| ctx.hold_timers(false));
+# enum Screen { Wave, Shop }
+Game::new("Waves", 800, 600)
+    .state(Screen::Wave)
+    .on_enter(Screen::Shop, |ctx| ctx.hold_timers(true))
+    .on_exit(Screen::Shop, |ctx| ctx.hold_timers(false));
 ```
 
 A [world save](../storage.md) has the clock in it, so a cooldown goes on where it was. In a save file of your own, write `left` and not the cooldown.

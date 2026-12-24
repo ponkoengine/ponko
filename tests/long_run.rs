@@ -345,9 +345,10 @@ impl Churn {
 /// every tick.
 #[cfg(feature = "3d")]
 mod three {
+    use ponko::d3::Effect;
     use ponko::inventory::AssetClass;
     use ponko::prelude::*;
-    use ponko::render::{Compute, Effect, InstanceBatch, InstanceCell, Material, MaterialDesc, Mesh, MeshData, Shader};
+    use ponko::render::{Compute, InstanceBatch, InstanceCell, Material, MaterialDesc, Mesh, MeshData, Shader};
     use ponko::terrain::{TextureArray, TextureKind};
 
     #[derive(Default)]

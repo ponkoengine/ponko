@@ -430,7 +430,7 @@ impl SceneSettings {
     ///     ctx.scene3d.post.render_scale = 9.0;
     ///     ctx.scene3d.post.sharpen = f32::NAN;
     ///     ctx.scene3d.clamp_quality();
-    ///     assert_eq!(ctx.scene3d.post.render_scale, ponko::render::Post::MAX_RENDER_SCALE);
+    ///     assert_eq!(ctx.scene3d.post.render_scale, ponko::d3::Post::MAX_RENDER_SCALE);
     ///     assert_eq!(ctx.scene3d.post.sharpen, 0.0);
     /// });
     /// ```

@@ -290,7 +290,7 @@ fn streaming(game: Game, bench: bool, shot: Option<String>, soak: Option<TileCou
             ctx.scene3d.lighting.shadow_distance = 500.0;
             ctx.scene3d.camera.far = LOAD + TILE;
             // Fog thick enough that tiles appear behind it, not at an edge.
-            ctx.scene3d.sky.fog_density = 0.0007;
+            ctx.scene3d.sky.fog_density = 0.0003;
             ctx.scene3d.sky.fog_height = 40.0;
             ctx.scene3d.sky.fog_falloff = 90.0;
             ctx.scene3d.camera.position = vec3(0.0, height(0.0, 0.0) + 60.0, 0.0);

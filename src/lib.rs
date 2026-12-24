@@ -295,6 +295,7 @@ pub mod math;
 #[cfg_attr(not(feature = "3d"), allow(dead_code))] // the game's limit is for 3D textures
 mod mip_limit;
 pub mod mods;
+pub mod options;
 pub mod pointer;
 
 pub mod import;
@@ -338,6 +339,7 @@ mod physics3d_impl;
 mod physics_links;
 mod platform;
 // Windows beside each other and a folder of edits: not in a browser.
+mod backdrop;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod played;
 mod post2d;
