@@ -24,6 +24,7 @@
 //! | `step_physics3d` (feature `physics3d`) | `PHYSICS3D` | `Game::physics3d` | `Physics` |
 //! | `interpolate_physics` (feature `physics`) | `INTERPOLATE_PHYSICS` | `Game::physics` | `Frame` |
 //! | `interpolate_physics3d` (feature `physics3d`) | `INTERPOLATE_PHYSICS3D` | `Game::physics3d` | `Frame` |
+//! | [`play_sequences`] | `PLAY_SEQUENCES` | always | end of `BeforePhysics` |
 //! | [`play_tweens`] | `PLAY_TWEENS` | always | end of `BeforePhysics` |
 //! | [`expire_lifetimes`] | `EXPIRE_LIFETIMES` | always | end of `SimLast` |
 //! | [`play_real_time_tweens`] | `PLAY_REAL_TIME_TWEENS` | always | end of `Animate` |
@@ -103,6 +104,14 @@ pub fn expire_lifetimes(ctx: &mut Ctx) {
     ctx.world
         .query::<&mut crate::anim::CharacterAnimator>()
         .for_each(|a| a.tick_ran());
+}
+
+/// Moves on the [sequences](crate::sequence). The game runs it before the
+/// tweens and the physics step, after your systems there
+/// ([`Systems::PLAY_SEQUENCES`](crate::game::Systems::PLAY_SEQUENCES)): a
+/// sequence that walks somebody wins over the player's controls.
+pub fn play_sequences(ctx: &mut Ctx) {
+    crate::sequence::advance(ctx);
 }
 
 /// Moves on the [tweens](crate::tween) of a tick. The game runs it before

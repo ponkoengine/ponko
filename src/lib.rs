@@ -353,6 +353,7 @@ mod scene;
 pub mod schedule;
 mod schema;
 mod scope;
+pub mod sequence;
 pub mod server;
 pub mod sheet;
 pub mod skeleton2d;
