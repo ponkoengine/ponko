@@ -7,12 +7,12 @@ use ponko_ecs::{Entity, World, WorldCopy};
 use serde_json::Value;
 
 /// One thing a part of the engine adds.
-pub(crate) enum Part {
+#[doc(hidden)]
+pub enum Part {
     /// A kind of file of the engine's, as [`schema_item`](super::schema_item)
     /// has it: listed under `"files"` in the schema.
     File(fn() -> Value),
     /// The game's collision layers, for the fields that name one.
-    #[cfg(any(feature = "physics", feature = "physics3d"))]
     Layers(fn(&World) -> Option<Vec<Layer>>),
     /// A resource that the components' JSON is made with (the names of
     /// loaded files), for a copy of the world: usually [`share`].
@@ -24,7 +24,6 @@ pub(crate) enum Part {
     /// where the last step put it.
     Stepped(Stepped),
     /// A component that isn't saved because the one beside it makes it again.
-    #[cfg(feature = "3d")]
     MadeAgain {
         component: fn(&World) -> Option<ponko_ecs::ComponentId>,
         by: fn(&World) -> Option<ponko_ecs::ComponentId>,
@@ -34,33 +33,41 @@ pub(crate) enum Part {
 ::inventory::collect!(Part);
 
 /// All of them, in no order.
-pub(super) fn all() -> impl Iterator<Item = &'static Part> {
+#[doc(hidden)]
+pub fn all() -> impl Iterator<Item = &'static Part> {
     ::inventory::iter::<Part>.into_iter()
 }
 
 /// [`Part::Layers`]' one.
-#[cfg(any(feature = "physics", feature = "physics3d"))]
-pub(crate) struct Layer {
-    pub(crate) name: String,
+#[doc(hidden)]
+pub struct Layer {
+    #[doc(hidden)]
+    pub name: String,
     /// The names of those it touches.
-    pub(crate) touches: Vec<String>,
+    #[doc(hidden)]
+    pub touches: Vec<String>,
 }
 
 /// [`Part::Stepped`]'s component.
-pub(crate) struct Stepped {
+#[doc(hidden)]
+pub struct Stepped {
     /// Its name in saves.
-    pub(crate) component: &'static str,
+    #[doc(hidden)]
+    pub component: &'static str,
     /// Where the last step put the entities that are drawn elsewhere.
-    pub(crate) at: fn(&World) -> SteppedAt,
+    #[doc(hidden)]
+    pub at: fn(&World) -> SteppedAt,
     /// Drops what is known of them: a load replaced them.
-    pub(crate) forget: fn(&mut World),
+    #[doc(hidden)]
+    pub forget: fn(&mut World),
 }
 
 /// An entity's value of the last step as JSON; `None` if it is drawn there.
 pub(crate) type SteppedAt = Box<dyn Fn(Entity) -> Option<Value> + Send + Sync>;
 
 /// Gives `copy` the resource `R` of `world`, or none if that has none.
-pub(crate) fn share<R: Clone + Send + Sync + 'static>(world: &World, copy: &mut WorldCopy) {
+#[doc(hidden)]
+pub fn share<R: Clone + Send + Sync + 'static>(world: &World, copy: &mut WorldCopy) {
     match world.get_resource::<R>() {
         Some(r) => copy.insert_resource(r.clone()),
         None => drop(copy.remove_resource::<R>()),
