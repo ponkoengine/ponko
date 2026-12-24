@@ -47,6 +47,8 @@ pub fn under_that(view: &View, at: Vec2, may: impl Fn(Id) -> bool) -> Vec<Id> {
         let there = mark.ids.iter().copied().filter(|&id| may(id));
         hits.extend(there.enumerate().map(|(i, id)| (f32::NEG_INFINITY, i, id)));
     }
+    let lines = super::path::under(view, at).filter(|&id| may(id));
+    hits.extend(lines.enumerate().map(|(i, id)| (f32::MIN, i, id)));
     let ids = view.doc.ids();
     if view.is_solid() {
         let ray = view.ray(at);

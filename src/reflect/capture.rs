@@ -16,6 +16,7 @@ use ponko_ecs::{SnapshotError, World, WorldCopy};
 use serde_json::Value;
 
 use super::hash::{Parts, part_sums};
+use super::parts::{self, Part};
 use super::{
     JsonValue, NotSaved, ReflectError, Registry, SaveOn, WorldHashParts, migrate, registry, resources_json, save_of,
 };
@@ -159,10 +160,10 @@ impl WorldCapture {
     #[cold]
     fn capture_whole(&mut self, world: &World, component: String) {
         if !WARNED.swap(true, Ordering::Relaxed) {
-            eprintln!(
+            ponko_base::log::error(&format!(
                 "ponko: component `{component}` isn't Clone, so world captures (background saves, lockstep \
                  joins) make the whole save on the game thread; derive Clone for it to keep the game running"
-            );
+            ));
         }
         let mut arrangement = Vec::new();
         world.save_arrangement(&mut arrangement);
@@ -243,31 +244,10 @@ pub(super) fn copy_context(world: &World, copy: &mut WorldCopy) {
         Some(reg) => copy.insert_resource::<Registry>(reg.clone()),
         None => drop(copy.remove_resource::<Registry>()),
     }
-    share::<super::TextureNames>(world, copy);
-    share::<super::SpriteMaterialNames>(world, copy);
-    share::<crate::import::ClipFiles>(world, copy);
-    match world.get_resource::<crate::skeleton2d::SkeletonLibrary>() {
-        Some(library) => copy.insert_resource(library.beside()),
-        None => drop(copy.remove_resource::<crate::skeleton2d::SkeletonLibrary>()),
-    }
-    share::<crate::hierarchy::DrawnPoses<crate::d2::Transform>>(world, copy);
-    #[cfg(feature = "3d")]
-    share::<crate::hierarchy::DrawnPoses<crate::d3::Transform>>(world, copy);
-    #[cfg(feature = "3d")]
-    {
-        share::<super::MeshNames>(world, copy);
-        share::<super::MaterialNames>(world, copy);
-        share::<super::SoundNames>(world, copy);
-        share::<super::FontNames>(world, copy);
-    }
-    #[cfg(feature = "physics3d")]
-    share::<super::ColliderFiles>(world, copy);
-}
-
-fn share<R: Clone + Send + Sync + 'static>(world: &World, copy: &mut WorldCopy) {
-    match world.get_resource::<R>() {
-        Some(r) => copy.insert_resource(r.clone()),
-        None => drop(copy.remove_resource::<R>()),
+    for part in parts::all() {
+        if let Part::Shared(share) = part {
+            share(world, copy);
+        }
     }
 }
 

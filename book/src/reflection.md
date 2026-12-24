@@ -78,7 +78,9 @@ first: `world.reflect<Unit>("Soldier", {...})`.
 
 Fields can be `float`, `double`, the fixed-width integers, `bool`,
 `ponko::prelude::vec2` (`[x, y]` in JSON) and `ponko::color` (`{"r", "g", "b", "a"}`).
-Entities are `uint64_t`, which is how Rust saves an `Entity` too. Fields you
+Entities are `uint64_t`, which is how Rust saves an `Entity` too. A `char name[24]`
+is a string, UTF-8 and up to 23 bytes long (in C the kind is
+`PONKO_FIELD_TEXT + sizeof(name)`). Fields you
 leave out keep what `T{}` gives them in values made from JSON, and editing a
 field leaves them alone.
 

@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use ponko_ecs::World;
 use serde_json::Value;
 
+use super::parts::{Part, share};
 use super::{ByFile, add_by_file, asset_shapes, check, from_json, to_json};
 
 /// Collision meshes made from mesh files by loading scenes, with the
@@ -18,6 +19,8 @@ pub(crate) struct ColliderFiles {
     /// Those of files that aren't there: cubes.
     pub(crate) stand_ins: std::collections::HashSet<crate::physics3d_impl::CollisionMesh>,
 }
+
+::inventory::submit! { Part::Shared(share::<ColliderFiles>) }
 
 /// A collider's mesh description as a lookup key: the same for every way
 /// to write it (`scale` and `convex` left out or given as their defaults),

@@ -216,7 +216,7 @@ fn head(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     true
 }
 
-fn list(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
+pub fn list(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let count = value.as_array().map_or(0, Vec::len);
     let open = field.is_open(count <= 8) && count > 0;
     let head = line(ui, field, value, Some(open), head);

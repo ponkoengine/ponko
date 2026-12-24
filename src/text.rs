@@ -475,9 +475,9 @@ pub(crate) struct Text {
     /// Fonts by slot; a freed font's slot goes to the next one loaded,
     /// under a new id (`ids`).
     fonts: Vec<Option<fontdue::Font>>,
-    ids: crate::handle::SlotIds,
+    ids: ponko_base::slots::SlotIds,
     /// Which fonts are live (the built-in one always is).
-    live: crate::handle::SlotLiveSet,
+    live: ponko_base::slots::SlotLiveSet,
     glyphs: HashMap<(u32, char, u32), Glyph>,
     /// The shapes under outlined and shadowed glyphs, by the glyph (as in
     /// `glyphs`) and the edge.
@@ -586,12 +586,12 @@ impl Text {
         Self {
             fonts: vec![None],
             ids: {
-                let mut ids = crate::handle::SlotIds::default();
+                let mut ids = ponko_base::slots::SlotIds::default();
                 assert_eq!(ids.make(0, "font"), Font::DEFAULT.0);
                 ids
             },
             live: {
-                let mut live = crate::handle::SlotLiveSet::default();
+                let mut live = ponko_base::slots::SlotLiveSet::default();
                 live.insert(Font::DEFAULT.0);
                 live
             },
@@ -700,7 +700,7 @@ impl Text {
     pub fn add_font_at(&mut self, bytes: &[u8], index: u32) -> Result<Font, crate::error::Error> {
         let font = decode_font_at(bytes, index)?;
         let id = self.ids.make(self.fonts.len(), "font");
-        let slot = (id & crate::handle::INDEX_MASK) as usize;
+        let slot = (id & ponko_base::slots::INDEX_MASK) as usize;
         if slot == self.fonts.len() {
             self.fonts.push(None);
         }
@@ -722,7 +722,7 @@ impl Text {
         if !self.has_font(font) {
             return;
         }
-        let i = (font.0 & crate::handle::INDEX_MASK) as usize;
+        let i = (font.0 & ponko_base::slots::INDEX_MASK) as usize;
         if self.fallbacks.len() <= i {
             self.fallbacks.resize_with(i + 1, Vec::new);
         }
@@ -797,7 +797,7 @@ impl Text {
         if font == Font::DEFAULT || !self.live.remove(font.0) {
             return false;
         }
-        let slot = (font.0 & crate::handle::INDEX_MASK) as usize;
+        let slot = (font.0 & ponko_base::slots::INDEX_MASK) as usize;
         self.fonts[slot] = None;
         if let Some(chain) = self.fallbacks.get_mut(slot) {
             chain.clear();
@@ -829,7 +829,7 @@ impl Text {
         if !self.has_font(font) {
             return Ok(());
         }
-        self.fonts[(font.0 & crate::handle::INDEX_MASK) as usize] = Some(new);
+        self.fonts[(font.0 & ponko_base::slots::INDEX_MASK) as usize] = Some(new);
         self.revision += 1;
         self.glyphs.retain(|k, _| k.0 != font.0);
         self.edges.retain(|k, _| k.0 != font.0);

@@ -60,7 +60,7 @@ impl Renderer {
     pub fn detail(&self) -> super::RenderDetail {
         match *self {}
     }
-    pub fn gpu_passes(&self) -> &[crate::profiler::GpuPass] {
+    pub fn gpu_passes(&self) -> &[super::report::GpuPass] {
         match *self {}
     }
     pub fn gpu_passes_not_timed(&self) -> &[&'static str] {
@@ -69,13 +69,13 @@ impl Renderer {
     pub fn gpu_pass_room(&self) -> (u32, u32) {
         match *self {}
     }
-    pub fn gpu_untimed(&self) -> Option<crate::perf::GpuUntimed> {
+    pub fn gpu_untimed(&self) -> Option<super::report::GpuUntimed> {
         match *self {}
     }
     pub(crate) fn set_gpu_timing_every(&mut self, _n: u32) {
         match *self {}
     }
-    pub fn gpu_frame(&self) -> Option<(&[crate::profiler::PassSpan], u64)> {
+    pub fn gpu_frame(&self) -> Option<(&[super::report::PassSpan], u64)> {
         match *self {}
     }
     pub fn capabilities(&self) -> &super::GpuCapabilities {
@@ -90,16 +90,16 @@ impl Renderer {
     pub fn max_texture_size(&self) -> u32 {
         match *self {}
     }
-    pub fn residency(&self) -> Option<crate::inventory::GpuResidency> {
+    pub fn residency(&self) -> Option<super::report::GpuResidency> {
         match *self {}
     }
-    pub fn gpu_memory(&self) -> Option<crate::perf::GpuMemory> {
+    pub fn gpu_memory(&self) -> Option<super::report::GpuMemory> {
         match *self {}
     }
-    pub fn video_memory(&self) -> Option<crate::perf::VideoMemory> {
+    pub fn video_memory(&self) -> Option<super::report::VideoMemory> {
         match *self {}
     }
-    pub fn texture_alpha_memory(&self) -> Option<crate::inventory::TextureAlphaMemory> {
+    pub fn texture_alpha_memory(&self) -> Option<super::report::TextureAlphaMemory> {
         match *self {}
     }
     pub fn create_texture(&mut self, _width: u32, _height: u32, _rgba: &[u8]) -> u32 {
@@ -110,19 +110,19 @@ impl Renderer {
         match *self {}
     }
     #[cfg(feature = "compressed-textures")]
-    pub fn compressed_formats(&self) -> crate::compressed::GpuFormats {
+    pub fn compressed_formats(&self) -> super::block_format::GpuFormats {
         match *self {}
     }
     #[cfg(feature = "compressed-textures")]
-    pub fn create_compressed_texture(&mut self, _image: &crate::compressed::CompressedImage) -> u32 {
+    pub fn create_compressed_texture(&mut self, _image: &super::block_format::CompressedImage) -> u32 {
         match *self {}
     }
     #[cfg(feature = "compressed-textures")]
-    pub fn replace_compressed_texture(&mut self, _id: u32, _image: &crate::compressed::CompressedImage) {
+    pub fn replace_compressed_texture(&mut self, _id: u32, _image: &super::block_format::CompressedImage) {
         match *self {}
     }
     #[cfg(all(feature = "3d", feature = "compressed-textures"))]
-    pub fn create_compressed_texture_array(&mut self, _id: u32, _layers: &[&crate::compressed::CompressedImage]) {}
+    pub fn create_compressed_texture_array(&mut self, _id: u32, _layers: &[&super::block_format::CompressedImage]) {}
     pub fn ui_layer_texture(&mut self, _i: usize) -> u32 {
         match *self {}
     }
@@ -437,8 +437,18 @@ impl Renderer {
     #[cfg(feature = "3d")]
     pub fn prepare_3d_views<'a>(
         &mut self,
-        _main: (&crate::three::Scene3D<'a>, crate::camera::Viewport, crate::color::Color),
-        _views: impl ExactSizeIterator<Item = (crate::three::Scene3D<'a>, crate::camera::Viewport, crate::color::Color)>,
+        _main: (
+            &crate::three::Scene3D<'a>,
+            super::viewport::Viewport,
+            crate::color::Color,
+        ),
+        _views: impl ExactSizeIterator<
+            Item = (
+                crate::three::Scene3D<'a>,
+                super::viewport::Viewport,
+                crate::color::Color,
+            ),
+        >,
         _collect_ms: f32,
     ) -> bool {
         match *self {}
@@ -458,9 +468,9 @@ impl Renderer {
         _ui_view: Mat4,
         _capture: bool,
         _lights: &crate::light2d::Lighting2D,
-        _cameras2d: &[crate::camera::views::Camera2DFrame],
+        _cameras2d: &[super::viewport::Camera2DFrame],
         _post2d: (&crate::post2d::Post2D, f32),
-        _masks: &crate::sprite_mask::MaskTable,
+        _masks: &super::masks::MaskTable,
     ) -> FrameStatus {
         match *self {}
     }

@@ -15,7 +15,8 @@ use super::sounds::OwnSound;
 use super::{UiPaint, UiSounds, UiTransition};
 use crate::audio::{AudioBus, Sound};
 use crate::color::{Color, contrast_of};
-use crate::reflect::ValueSchema;
+use crate::reflect::parts::Part;
+use crate::reflect::{ValueSchema, schema_item};
 use crate::schema::FieldNotes;
 use crate::text::{Font, TextAlign, TextOutline, TextShadow};
 use crate::texture::Texture;
@@ -24,6 +25,8 @@ use glam::Vec2;
 /// What a file says first, to be known as a theme.
 pub(crate) const FORMAT: &str = "ponko-ui-theme";
 pub(crate) const VERSION: u64 = 1;
+
+::inventory::submit! { Part::File(|| schema_item(FORMAT, Some(&schema()), None)) }
 
 /// What kind of file is asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

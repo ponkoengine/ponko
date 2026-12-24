@@ -73,6 +73,7 @@ not measured again.
 | `cookbook/three-d.md` | — | | | | |
 | `cookbook/world.md` | — | | | | |
 | `cookbook/sound-and-saves.md` | — | | | | |
+| `cookbook/systems.md` | — | | | | |
 | `troubleshooting.md` | — | | | | |
 | `from-bevy.md` | — | | | | |
 | `comparison.md` | — | | | | |
@@ -85,6 +86,7 @@ not measured again.
 | `sim-clock.md` | — | | | | |
 | `tweens.md` | — | | | | |
 | `sequences.md` | — | | | | |
+| `paths.md` | — | | | | |
 | `hierarchy.md` | — | | | | |
 | `attachments.md` | — | | | | |
 | `handles.md` | — | | | | |

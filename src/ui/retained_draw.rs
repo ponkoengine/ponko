@@ -1602,8 +1602,8 @@ pub(super) struct DrawCache {
 }
 
 /// The masks over node `id`: its own and its parents'.
-fn masks_of(ui: &crate::ui::Ui, id: UiId, resized: &crate::texture::Resized) -> crate::sprite_mask::Chain {
-    let mut chain = crate::sprite_mask::Chain::default();
+fn masks_of(ui: &crate::ui::Ui, id: UiId, resized: &crate::texture::Resized) -> crate::render::masks::Chain {
+    let mut chain = crate::render::masks::Chain::default();
     let mut at = Some(id);
     while let Some(n) = at.and_then(|id| ui.node(id)) {
         if let Some(mask) = n.paint.mask {

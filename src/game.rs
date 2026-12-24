@@ -26,8 +26,6 @@ mod own_settings;
 mod plugin;
 mod project;
 pub(crate) use own_settings::OwnSettings;
-#[cfg(feature = "window")]
-pub(crate) mod refresh_range;
 mod server;
 #[cfg(test)]
 mod startup_stack_tests;
@@ -570,6 +568,7 @@ fn run_setups(setups: Vec<SetupFn>, ctx: &mut Ctx) -> Result<Vec<SystemFn>, crat
     project::before_setups(ctx);
     let there = ctx.world.len();
     for setup in setups {
+        ctx.follow_save_version();
         frame_fns.extend(setup(ctx)?);
         ctx.apply_commands();
         ctx.follow_settings();
@@ -872,6 +871,7 @@ fn before_tick(ctx: &mut Ctx, tick: u64) {
     let time = ctx.net.replication.level_time();
     let time = time.unwrap_or_else(|| tick as f64 * f64::from(dt));
     crate::moving_platform::before_tick(&mut ctx.world, time, dt);
+    crate::path::before_tick(ctx, dt);
 }
 
 /// Predicted steps are about to run: the level they ask is what the last
@@ -2171,7 +2171,7 @@ impl Game {
         let index = self.states.len();
         let shared = crate::state::transitions::<S>(index);
         self.states.push((id, Box::new(shared.clone())));
-        let paused = shared.clone();
+        let (paused, begun) = (shared.clone(), shared.clone());
         self.state_changes.push(Box::new(move |ctx: &mut Ctx| {
             crate::state::apply_state(ctx, &paused, false)
         }));
@@ -2184,7 +2184,9 @@ impl Game {
                 ctx.world.reflect::<crate::state::DespawnOnExit<S>>();
                 // A rollback brings it back.
                 ctx.world.snapshot_resource::<crate::state::State<S>>();
-                ctx.world.insert_resource(crate::state::State::new(initial));
+                let begins = begun.borrow_mut().begins.take();
+                ctx.world
+                    .insert_resource(crate::state::State::new(begins.unwrap_or(initial)));
                 Ok(None)
             }),
         );
@@ -2309,6 +2311,40 @@ impl Game {
     #[track_caller]
     pub fn pause_in<S: crate::state::States>(self, state: S) -> Self {
         self.transitions::<S>("pause_in").borrow_mut().pauses.push(state);
+        self
+    }
+
+    /// Begins in `state` when the editor's Play starts the game with the level
+    /// that is open there: a game with a title menu then goes straight to
+    /// that level. For players, who start it any other way, nothing changes,
+    /// and **Play > From the Beginning** in the editor shows the title too.
+    ///
+    /// `state` is the one whose [`on_enter`](Self::on_enter) work loads a
+    /// level. Whatever level it names, the open one is loaded in its place
+    /// ([`Ctx::load_scene`]). To know which that is, ask
+    /// [`Ctx::level_to_play`].
+    ///
+    /// ```no_run
+    /// use ponko::prelude::*;
+    /// # #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    /// # enum Screen { Title, Playing }
+    /// Game::from_project(ponko::project!("assets/coin_dash/project.json"))
+    ///     .state(Screen::Title)
+    ///     .play_from(Screen::Playing)
+    ///     .on_enter(Screen::Playing, |ctx: &mut Ctx| {
+    ///         ctx.load_scene("levels/one.json").expect("the first level");
+    ///     })
+    ///     .run();
+    /// ```
+    ///
+    /// # Panics
+    /// If the game has no state of type `S` yet: call [`state`](Self::state) first.
+    #[track_caller]
+    pub fn play_from<S: crate::state::States>(self, state: S) -> Self {
+        let transitions = self.transitions::<S>("play_from");
+        if crate::played::asked(crate::played::LEVEL).is_some() {
+            transitions.borrow_mut().begins = Some(state);
+        }
         self
     }
 
@@ -4512,7 +4548,7 @@ impl Game {
                 observe(&mut ctx, tick_start.elapsed());
             }
         }
-        ctx.save_settings();
+        ctx.before_leaving();
         let report = warmup.map(|_| ctx.perf.report());
         Ok((std::mem::take(&mut ctx.world), report))
     }

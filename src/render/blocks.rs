@@ -1,7 +1,7 @@
 //! Block-compressed textures on the GPU (feature `compressed-textures`):
 //! which formats the device samples, and uploading a
-//! [`CompressedImage`](crate::compressed::CompressedImage) with its mipmaps.
-use crate::compressed::{BlockFormat, CompressedImage, GpuFormats};
+//! [`CompressedImage`](super::block_format::CompressedImage) with its mipmaps.
+use super::block_format::{BLOCK, BlockFormat, CompressedImage, GpuFormats};
 use crate::render::traffic::{Counted, Upload};
 
 /// The device features that sample block formats, asked for where the
@@ -60,7 +60,7 @@ pub(crate) fn wgpu_format(format: BlockFormat, srgb: bool) -> wgpu::TextureForma
 /// map stored as a color: the blocks are the same).
 ///
 /// The caller has checked the device samples the format and the size is
-/// whole blocks (`compressed::block_aligned`).
+/// whole blocks (`block_format::block_aligned`).
 pub(crate) fn upload(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -94,10 +94,7 @@ pub(crate) fn upload(
     for level in 0..levels {
         let (w, h) = first.level_size(level);
         // A level smaller than a block still takes a whole block.
-        let (blocks_x, blocks_y) = (
-            w.div_ceil(crate::compressed::BLOCK),
-            h.div_ceil(crate::compressed::BLOCK),
-        );
+        let (blocks_x, blocks_y) = (w.div_ceil(BLOCK), h.div_ceil(BLOCK));
         for (z, layer) in layers.iter().enumerate() {
             queue.uploading(Upload::Textures).write_texture(
                 wgpu::TexelCopyTextureInfo {
@@ -117,8 +114,8 @@ pub(crate) fn upload(
                     rows_per_image: Some(blocks_y),
                 },
                 wgpu::Extent3d {
-                    width: blocks_x * crate::compressed::BLOCK,
-                    height: blocks_y * crate::compressed::BLOCK,
+                    width: blocks_x * BLOCK,
+                    height: blocks_y * BLOCK,
                     depth_or_array_layers: 1,
                 },
             );

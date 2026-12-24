@@ -166,7 +166,7 @@ impl Rig {
         let size = vec2(SIZE.0 as f32, SIZE.1 as f32);
         let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
-            contents: bytemuck::cast_slice(&crate::ctx::screen_projection(size).to_cols_array()),
+            contents: bytemuck::cast_slice(&crate::render::screen_projection(size).to_cols_array()),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let camera = device.create_bind_group(&wgpu::BindGroupDescriptor {

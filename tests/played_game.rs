@@ -1,4 +1,5 @@
-//! A game started by a tool, like the editor's Play, doesn't outlive it.
+//! A game started by a tool, like the editor's Play: it begins in the level
+//! that is open there, and doesn't outlive the tool.
 
 use ponko::prelude::*;
 use ponko::server::ServerConfig;
@@ -74,4 +75,63 @@ fn a_game_that_hangs_ends_too() {
         return;
     }
     said_without_its_tool(play("a_game_that_hangs_ends_too"));
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+enum Screen {
+    Title,
+    Playing,
+}
+
+#[derive(Component, Clone, Copy, serde::Serialize, serde::Deserialize)]
+struct Shell(u32);
+
+/// A game with a title over its first level, which goes into another one when
+/// it is played. What it shows after some ticks.
+fn a_game_with_a_title() -> String {
+    let level = |shells: u32| {
+        format!(
+            r#"{{ "format": "ponko-world", "version": 1, "resources": {{}},
+                "entities": [{{ "entity": 0, "components": {{ "Shell": {shells} }} }}] }}"#
+        )
+    };
+    let files = ponko::assets::MemorySource::new("test")
+        .with("levels/title.json", level(0).as_bytes())
+        .with("levels/one.json", level(1).as_bytes())
+        .with("levels/three.json", level(3).as_bytes());
+    let mut world = Game::new("played", 1, 1)
+        .state(Screen::Title)
+        .play_from(Screen::Playing)
+        .on_enter(Screen::Playing, |ctx: &mut Ctx| {
+            ctx.load_scene("levels/one.json").unwrap()
+        })
+        .run_headless_with(3, move |ctx| {
+            ctx.assets.add_source(files);
+            ctx.load_scene("levels/title.json").unwrap();
+            let wanted = ctx.level_to_play();
+            ctx.world.insert_resource(wanted);
+        });
+    let shells: Vec<u32> = world.query::<&Shell>().iter().map(|s| s.0).collect();
+    let screen = *world.resource::<ponko::state::State<Screen>>().get();
+    format!("{screen:?} {shells:?} {:?}", world.resource::<Option<String>>())
+}
+
+#[test]
+fn play_goes_past_the_title_to_the_open_level() {
+    if std::env::var_os(CHILD).is_some() {
+        println!("shows {}", a_game_with_a_title());
+        return;
+    }
+    assert_eq!(a_game_with_a_title(), "Title [0] None", "as a player starts it");
+    let played = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "play_goes_past_the_title_to_the_open_level", "--nocapture"])
+        .env(CHILD, "1")
+        .env("PONKO_LEVEL", "levels/three.json")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&played.stdout);
+    assert!(
+        said.contains(r#"shows Playing [3] Some("levels/three.json")"#),
+        "{said}"
+    );
 }

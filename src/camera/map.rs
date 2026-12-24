@@ -65,6 +65,8 @@ fn steer(input: &Input, ui: &Ui, view: Rect, edge: f32, held: Option<Hold>) -> S
         pointer,
         ..Steer::default()
     };
+    // A panel under the pointer doesn't end a drag, a menu over the game does.
+    let held = held.filter(|_| !ui.is_modal());
     let has = |name: &str| input.actions().get(name).is_some();
     if !ui.wants_keyboard() {
         let axis = |minus: &[Key], plus: &[Key]| {

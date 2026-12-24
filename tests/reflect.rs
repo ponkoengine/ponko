@@ -282,6 +282,7 @@ fn games_reflect_the_builtin_components_by_default() {
         "RealTime",
         "RenderLayers",
         "SaveRegion",
+        "SceneRoot",
         "Shared",
         "Skeleton2D",
         "SmoothMotion",
@@ -292,6 +293,8 @@ fn games_reflect_the_builtin_components_by_default() {
         "SpriteMaterial",
         "SpriteSlice",
         "Backdrop",
+        "BelongsToLevel",
+        "FromLevel",
         "TileMapFile",
         "Transform2D",
         "Tweens",
@@ -794,6 +797,58 @@ fn described_components_read_as_json_objects() {
         })
     );
     assert!(world.reflected_components().contains(&"CUnit"));
+}
+
+#[test]
+fn a_described_text_is_a_string_that_ends_at_its_zero() {
+    use ponko::reflect::{Field, FieldType, world_hash};
+    /// A C `struct { char name[8]; uint32_t count; }`.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Stack {
+        name: [u8; 8],
+        count: u32,
+    }
+    let mut world = World::new();
+    // SAFETY: plain bytes, no drop.
+    let id = unsafe {
+        world
+            .raw()
+            .register_component("Stack", size_of::<Stack>(), align_of::<Stack>(), None)
+    };
+    let fields = [
+        Field::new("name", FieldType::Text(8), 0),
+        Field::new("count", FieldType::U32, std::mem::offset_of!(Stack, count)),
+    ];
+    // SAFETY: every field value makes a valid Stack.
+    unsafe { world.reflect_fields(id, &fields) };
+    let mut spawn = |name: [u8; 8]| {
+        let stack = Stack { name, count: 2 };
+        // SAFETY: a valid Stack.
+        unsafe { world.raw().spawn_dynamic(&[(id, (&stack as *const Stack).cast())]) }
+    };
+    let (key, full) = (spawn(*b"key\0\xffold"), spawn(*b"8 bytes!"));
+    assert_eq!(
+        world.get_json(key, "Stack").unwrap(),
+        serde_json::json!({ "name": "key", "count": 2 }),
+        "what is behind the zero is no part of it"
+    );
+    assert_eq!(world.get_json(full, "Stack").unwrap()["name"], "8 bytes!");
+    let before = world_hash(&world);
+    let name = |name: &str| serde_json::json!({ "name": name });
+    world.set_json(key, "Stack", name("key")).unwrap();
+    assert_eq!(world_hash(&world), before, "the same text, the same world");
+    world.set_json(key, "Stack", name("schlüs")).unwrap();
+    assert_eq!(world.get_json(key, "Stack").unwrap()["name"], "schlüs");
+    assert_ne!(world_hash(&world), before);
+    // SAFETY: `id` is Stack's id.
+    let stack = unsafe { *world.raw_ref().get_dynamic(key, id).unwrap().cast::<Stack>() };
+    assert_eq!((stack.name, stack.count), (*b"schl\xc3\xbcs\0", 2));
+    // Longer ones change nothing.
+    let error = world.set_json(key, "Stack", name("eight by")).unwrap_err().to_string();
+    assert!(error.contains("room for 7 bytes"), "{error}");
+    assert!(world.set_json(key, "Stack", serde_json::json!({ "name": 3 })).is_err());
+    assert_eq!(world.get_json(key, "Stack").unwrap()["name"], "schlüs");
 }
 
 #[test]
