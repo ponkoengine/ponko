@@ -4618,6 +4618,26 @@ static void brain_values_ripples_and_ui_area() {
         CHECK(ctx.water_waiting_contacts(lake) == 1 && ctx.water_started_contacts(lake) == 1);
     });
 
+    // A name pinned over an entity goes with it.
+    {
+        ponko::entity hero{};
+        ponko::ui::id name = ponko::ui::none;
+        ponko::game("c++ pins", 1, 1).run_headless(0, [&](ponko::ctx& ctx) {
+            hero = ctx.world().spawn(ponko::transform_at({10, 10}));
+            auto ui = ctx.ui_retained();
+            CHECK(ui.world_layer() == ui.world_layer());
+            name = ui.add_label(ui.world_layer(), "Mia");
+            ui.pin_to(name, hero, ponko::vec2{0, -24});
+            auto pin = ponko::ui::over(hero, {0, 2, 0});
+            pin.at_edges = 12;
+            pin.behind_walls = PONKO_UI_BEHIND_WALLS_HIDE;
+            ui.pin_to(name, pin);
+            pin.behind_walls = 9;
+            throws([&] { ui.pin_to(name, pin); });
+            throws([&] { ui.pin_to(ponko::ui::none, ponko::ui::over(hero, {0, 2, 0})); });
+        });
+    }
+
     // A panel's own safe area.
     ponko::game("c++ panel area", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         namespace u = ponko::ui;

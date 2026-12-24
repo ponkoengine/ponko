@@ -76,6 +76,68 @@ C programs call `ponko_sprite_set_flip` and `ponko_sprite_flip`: the
 back with `ponko_set` keeps the flips the entity's sprite already has, and a
 new sprite starts unflipped.
 
+## Sprites of any size
+
+A platform of any length, a speech bubble, a selection frame, a rope: add a
+`SpriteSlice` and the sprite is as big as you say, whatever the size of its
+picture. Its border cuts the picture into nine parts. The corners stay as
+drawn; the edges and the middle fill what is between them, stretched, or
+repeated with `repeat()`:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# let (platform, rope) = (ctx.gfx.load_texture("platform.png"), ctx.gfx.load_texture("rope.png"));
+// 480 by 32 pixels, with corners of 8 pixels.
+ctx.world.spawn((
+    ponko::d2::Transform::at(vec2(0.0, 300.0)),
+    Sprite::new(platform),
+    ponko::d2::SpriteSlice::new(vec2(480.0, 32.0)).border(8.0).repeat(),
+));
+// Without a border, the whole picture again and again.
+ctx.world.spawn((
+    ponko::d2::Transform::at(vec2(90.0, 0.0)),
+    Sprite::new(rope).with_pivot(vec2(0.5, 0.0)),
+    ponko::d2::SpriteSlice::new(vec2(8.0, 240.0)).repeat(),
+));
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:sprite_slices}}
+```
+
+</div>
+</div>
+
+Change `size` to make it longer. The transform's `scale` still scales all of
+it, corners too, so pixel art drawn three times as large takes a scale of 3
+and a size in its own pixels. `borders` gives each side a width of its own,
+and with a `region` the sprite shows one tile of a sheet. The pivot, flips,
+tint, [blend modes and materials](shaders.md) work as for any sprite. Only the
+repeats a camera sees are drawn.
+
+If you mark the nine parts in Aseprite ("9-slices" in a slice's properties),
+no number has to be typed:
+
+```rust
+# fn stone(ctx: &mut Ctx) -> Option<()> {
+let tiles = ctx.gfx.load_aseprite("platforms.json", false);
+let (sprite, slice) = tiles.nine_slice("Stone", 0, None)?;
+ctx.world.spawn((
+    ponko::d2::Transform::at(vec2(0.0, 300.0)),
+    sprite,
+    slice.with_size(vec2(480.0, 32.0)).repeat(),
+));
+# Some(()) }
+```
+
+LDtk's "Nine-slice" and "Repeat" pictures become slices too, and
+[UI images](ui.md) have the same with `.texture(wood, 6.0).tiled()`.
+
 ## Immediate drawing
 
 For UI, effects and quick prototypes, draw directly every frame:
@@ -237,9 +299,10 @@ it does in Aseprite. Forward, reverse and both ping-pong directions and repeat c
 are read from the export. Use an empty tag to loop the whole timeline.
 `atlas.sprite(0, None)` selects a static frame. A named slice's bounds,
 pivot and nine-slice center are available from `atlas.slice("Hitbox", frame)`
-in source canvas coordinates. The C API exposes `ponko_ctx_aseprite_frame`
-and `ponko_ctx_play_sprite`. Slice metadata is available through the Rust
-atlas API.
+in source canvas coordinates; `atlas.nine_slice` makes a
+[sprite of any size](#sprites-of-any-size) of one. The C API has
+`ponko_ctx_aseprite_frame`, `ponko_ctx_aseprite_slice` and
+`ponko_ctx_play_sprite`; the rest of a slice's metadata is there in Rust.
 
 When [hot reload](#hot-reload) is on, edits to either disk file repack the
 atlas and refresh existing playback. An invalid edit keeps the last good

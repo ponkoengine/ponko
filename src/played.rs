@@ -18,7 +18,8 @@ pub(crate) const LEVEL: &str = "PONKO_LEVEL";
 pub(crate) const EDITS: &str = "PONKO_EDITS";
 /// `2/3`: the second of three windows side by side.
 const PLACE: &str = "PONKO_WINDOW_PLACE";
-/// `1`: F8 ends the game, F7 pauses it, F10 goes one tick on.
+/// `1`: F8 ends the game, F7 pauses it, F10 goes one tick on, and a click
+/// with Alt picks something for the editor to show.
 const KEYS: &str = "PONKO_PLAY_KEYS";
 /// `1`: the game ends once its standard input does. Whoever started it holds
 /// the other end, and the system closes that when they are gone, killed too.
@@ -111,11 +112,21 @@ fn side_by_side(settings: WindowSettings, monitor: &Monitor, n: u32, of: u32) ->
     }
 }
 
-/// Does what a key asks for that the editor has too. Whether it was one.
+/// Does what a key or a click asks for that is the editor's. Whether it was one.
 #[cfg(feature = "window")]
 pub(crate) fn key(ctx: &mut crate::ctx::Ctx, event: &winit::event::WindowEvent) -> bool {
+    use winit::event::{MouseButton, WindowEvent};
     use winit::keyboard::{KeyCode, PhysicalKey};
-    let winit::event::WindowEvent::KeyboardInput { event, .. } = event else {
+    if let WindowEvent::MouseInput { state, button, .. } = event {
+        let alt = ctx.input.key_down(crate::input::Key::LeftAlt) || ctx.input.key_down(crate::input::Key::RightAlt);
+        let picks = ctx.live.picking || (alt && asked(KEYS).is_some());
+        if !picks || *button != MouseButton::Left || !state.is_pressed() {
+            return false;
+        }
+        crate::control::live::Live::pick(ctx, ctx.input.mouse_pos());
+        return true;
+    }
+    let WindowEvent::KeyboardInput { event, .. } = event else {
         return false;
     };
     // With Shift they are the game's: F8 opens its console.

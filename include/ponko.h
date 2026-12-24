@@ -1370,6 +1370,12 @@ typedef enum PonkoUiAccessActionKind {
   PONKO_UI_ACCESS_ACTION_SET_TEXT,
 } PonkoUiAccessActionKind;
 
+typedef enum PonkoUiBehindWalls {
+  PONKO_UI_BEHIND_WALLS_SHOW = 0,
+  PONKO_UI_BEHIND_WALLS_FADE = 1,
+  PONKO_UI_BEHIND_WALLS_HIDE = 2,
+} PonkoUiBehindWalls;
+
 typedef enum PonkoGpuTier {
   PONKO_GPU_TIER_WEBGL2 = 0,
   PONKO_GPU_TIER_BASELINE = 1,
@@ -3405,6 +3411,36 @@ typedef struct PonkoSpriteMaterialDesc {
   struct PonkoTexture textures[2];
 } PonkoSpriteMaterialDesc;
 
+typedef struct PonkoSprite {
+  struct PonkoTexture texture;
+  struct PonkoColor color;
+  float z;
+  struct PonkoVec2 pivot;
+  bool has_region;
+  struct PonkoRect region;
+} PonkoSprite;
+
+typedef struct PonkoSpriteSlice {
+  struct PonkoVec2 size;
+  float left;
+  float top;
+  float right;
+  float bottom;
+  bool tiled;
+} PonkoSpriteSlice;
+
+typedef struct PonkoSpriteSheet {
+  struct PonkoTexture texture;
+  struct PonkoVec2 frame_size;
+  uint32_t columns;
+  uint32_t len;
+} PonkoSpriteSheet;
+
+typedef struct PonkoTileFrame {
+  uint16_t tile;
+  float seconds;
+} PonkoTileFrame;
+
 typedef struct PonkoStencilFace {
   uint32_t compare;
   uint32_t fail;
@@ -3762,13 +3798,6 @@ typedef struct PonkoCrowd {
   uint32_t id;
 } PonkoCrowd;
 
-typedef struct PonkoSpriteSheet {
-  struct PonkoTexture texture;
-  struct PonkoVec2 frame_size;
-  uint32_t columns;
-  uint32_t len;
-} PonkoSpriteSheet;
-
 typedef struct PonkoTileMap {
   struct PonkoSpriteSheet sheet;
   uint32_t width;
@@ -3894,6 +3923,21 @@ typedef struct PonkoUiNavigation {
   bool left_stick;
 } PonkoUiNavigation;
 
+typedef struct PonkoUiWorldPin {
+  uint64_t entity;
+  struct PonkoVec3 offset;
+  struct PonkoVec2 anchor;
+  uint32_t view;
+  float max_distance;
+  uint32_t behind_walls;
+  bool scale_with_distance;
+  bool keep_apart;
+  float at_edges;
+  uint64_t arrow;
+  float keep;
+  float seconds;
+} PonkoUiWorldPin;
+
 typedef struct PonkoUiLength {
   uint32_t kind;
   float value;
@@ -3997,6 +4041,7 @@ typedef struct PonkoUiPaint {
   bool has_texture;
   struct PonkoTexture texture;
   float slice;
+  bool tiled;
   float radius[4];
   struct PonkoTextEdges edges;
 } PonkoUiPaint;
@@ -4513,15 +4558,6 @@ typedef struct PonkoPredictionStats {
   uint64_t replayed;
   uint64_t dropped;
 } PonkoPredictionStats;
-
-typedef struct PonkoSprite {
-  struct PonkoTexture texture;
-  struct PonkoColor color;
-  float z;
-  struct PonkoVec2 pivot;
-  bool has_region;
-  struct PonkoRect region;
-} PonkoSprite;
 
 typedef struct PonkoCameraShake {
   uint32_t struct_size;
@@ -5226,6 +5262,11 @@ typedef struct PonkoVelocity3D {
   struct PonkoVec3 linear;
   struct PonkoVec3 angular;
 } PonkoVelocity3D;
+
+typedef struct PonkoParallax {
+  struct PonkoVec2 factor;
+  struct PonkoVec2 origin;
+} PonkoParallax;
 
 #ifdef __cplusplus
 extern "C" {
@@ -9434,6 +9475,25 @@ enum PonkoStatus ponko_blend_mode_component(struct PonkoWorld *world, uint32_t *
 
 enum PonkoStatus ponko_sprite_material_component(struct PonkoWorld *world, uint32_t *out_id);
 
+enum PonkoStatus ponko_sprite_slice_component(struct PonkoWorld *world, uint32_t *out_id);
+
+enum PonkoStatus ponko_parallax_component(struct PonkoWorld *world, uint32_t *out_id);
+
+enum PonkoStatus ponko_ctx_aseprite_slice(struct PonkoCtx *ctx,
+                                          const char *path,
+                                          bool split_layers,
+                                          const char *name,
+                                          uint32_t frame,
+                                          const char *layer,
+                                          struct PonkoSprite *out_sprite,
+                                          struct PonkoSpriteSlice *out_slice);
+
+enum PonkoStatus ponko_ctx_animate_tile(struct PonkoCtx *ctx,
+                                        uint64_t entity,
+                                        struct PonkoSpriteSheet sheet,
+                                        const struct PonkoTileFrame *frames,
+                                        size_t count);
+
 enum PonkoStatus ponko_game_lockstep_steam_host(struct PonkoGame *game,
                                                 uint32_t app_id,
                                                 uint32_t players,
@@ -10737,6 +10797,14 @@ enum PonkoStatus ponko_ctx_set_ui_pointer_ray(struct PonkoCtx *ctx,
                                               struct PonkoVec3 direction);
 
 enum PonkoStatus ponko_ctx_clear_ui_pointer_ray(struct PonkoCtx *ctx);
+
+struct PonkoUiWorldPin ponko_ui_world_pin(uint64_t entity, struct PonkoVec3 offset);
+
+enum PonkoStatus ponko_ctx_ui_world_layer(struct PonkoCtx *ctx, uint64_t *out_id);
+
+enum PonkoStatus ponko_ctx_ui_pin_to(struct PonkoCtx *ctx,
+                                     uint64_t id,
+                                     const struct PonkoUiWorldPin *pin);
 
 struct PonkoUiLayout ponko_ui_layout_default(void);
 

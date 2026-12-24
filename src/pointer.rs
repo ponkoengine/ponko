@@ -750,7 +750,7 @@ impl Ctx {
                     return;
                 };
                 let near = best.map_or(camera.far, |(t, _)| t);
-                if let Some(d) = ray_box(t, (from, dir), lo, hi)
+                if let Some(d) = ray_box(t, (from, dir), lo, hi).map(|(d, _)| d.max(0.0))
                     && d < near
                 {
                     best = Some((d, e));
@@ -1076,9 +1076,10 @@ fn seen(
     mask.seen((region.min + region.size() * part) * scale)
 }
 
-/// How far along the ray it meets the box from `lo` to `hi` of `t`.
+/// How far along the ray it goes into the box from `lo` to `hi` of `t` (below
+/// 0 from inside), and how far out of it.
 #[cfg(feature = "3d")]
-fn ray_box(t: &crate::d3::Transform, (from, dir): (Vec3, Vec3), lo: Vec3, hi: Vec3) -> Option<f32> {
+pub(crate) fn ray_box(t: &crate::d3::Transform, (from, dir): (Vec3, Vec3), lo: Vec3, hi: Vec3) -> Option<(f32, f32)> {
     // Flat things still have two sides.
     let scale = t.scale.map(|s| if s.abs() < 1e-6 { 1e-6 } else { s });
     let turn = t.rotation.inverse();
@@ -1088,5 +1089,5 @@ fn ray_box(t: &crate::d3::Transform, (from, dir): (Vec3, Vec3), lo: Vec3, hi: Ve
     let near = a.min(b).map(|v| if v.is_nan() { f32::NEG_INFINITY } else { v });
     let far = a.max(b).map(|v| if v.is_nan() { f32::INFINITY } else { v });
     let (near, far) = (near.max_element(), far.min_element());
-    (near <= far && far >= 0.0).then_some(near.max(0.0))
+    (near <= far && far >= 0.0).then_some((near, far))
 }

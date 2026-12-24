@@ -1093,6 +1093,7 @@ impl Ui {
         if node.keys.contains_key("texture") {
             p.texture = texture;
             p.slice = node.number("slice").unwrap_or(0.0);
+            p.tiled = node.flag("tiled").unwrap_or(false);
             if kind == Kind::Button {
                 // The picture is the button: its colours are the states'.
                 p.background = Color::WHITE;

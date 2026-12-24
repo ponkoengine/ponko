@@ -15,7 +15,7 @@ mod view;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 
 use crate::editor::Editor;
-use crate::keys;
+use crate::{keys, rearrange};
 
 /// The menus at the top of the window, in their order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -109,6 +109,19 @@ pub fn all() -> impl Iterator<Item = &'static Command> {
 
 pub fn find(id: &str) -> Option<&'static Command> {
     all().find(|c| c.id == id)
+}
+
+/// The name of `command` with what it would do now: Undo Move Crab.
+pub fn says(editor: &Editor, command: &Command) -> String {
+    let redo = command.id == "edit.redo";
+    let what = match command.id {
+        "edit.undo" | "edit.redo" => rearrange::last_label(editor, redo).or_else(|| {
+            let doc = &editor.level()?.doc;
+            if redo { doc.redo_label() } else { doc.undo_label() }
+        }),
+        _ => None,
+    };
+    what.map_or_else(|| command.name.to_string(), |what| format!("{} {what}", command.name))
 }
 
 /// The commands of `menu` in their order.

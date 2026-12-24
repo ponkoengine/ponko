@@ -772,11 +772,16 @@ impl Stage {
             let stand_in = json!({ "texture": STAND_IN });
             let lost = self.missing.contains_key(&id);
             if let Some(region) = self.region(if lost { &stand_in } else { sprite }) {
-                let mut quad = places::quad(sprite, at, region);
+                let size = entity.get("SpriteSlice").filter(|_| !lost).map(places::slice_size);
+                let mut quad = places::quad(sprite, at, region, size);
                 if lost {
                     quad.image = STAND_IN.to_string();
                 }
-                quad.picture = self.picture(&quad.image);
+                // The parts of a slice aren't where they are in the image: it
+                // counts as a whole box.
+                if size.is_none() {
+                    quad.picture = self.picture(&quad.image);
+                }
                 spot.quad = Some(quad);
             }
         }

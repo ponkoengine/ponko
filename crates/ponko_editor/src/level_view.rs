@@ -566,6 +566,12 @@ fn around(level: &Level, t: &theme::Theme) -> Vec<(Id, Color32)> {
     if let Some(id) = level.hover.filter(|id| !level.selection.contains(*id)) {
         add(id, t.text.gamma_multiply(0.5));
     }
+    // What the step under the pointer in the History changed.
+    if level.lit.0 + 1 >= level.seen {
+        for &id in &level.lit.1 {
+            add(id, t.guide);
+        }
+    }
     let primary = level.selection.primary();
     let others = level.selection.ids().iter().filter(|id| Some(**id) != primary);
     for &id in others.take(LINED) {

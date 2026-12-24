@@ -851,6 +851,75 @@ impl Document {
         Some(touched)
     }
 
+    /// How many steps there are, with those that were taken back.
+    pub fn all_steps(&self) -> usize {
+        self.undo.len() + self.redo.len()
+    }
+
+    /// The step that led to state `i`, counted from 1; 0 is how the level was
+    /// opened.
+    fn step(&self, i: usize) -> Option<&Step> {
+        let i = i.checked_sub(1)?;
+        // Those to redo have the next one last.
+        self.undo
+            .get(i)
+            .or_else(|| self.redo.iter().rev().nth(i - self.undo.len()))
+    }
+
+    /// What the step that led to state `i` is called.
+    pub fn step_label(&self, i: usize) -> Option<&str> {
+        Some(self.step(i)?.label.as_str())
+    }
+
+    /// Whether the file has state `i`.
+    pub fn is_saved_at(&self, i: usize) -> bool {
+        self.saved == Some(self.step(i).map_or(0, |step| step.serial))
+    }
+
+    /// The entities that the step that led to state `i` changed.
+    pub fn touched(&self, i: usize) -> Vec<Id> {
+        let entities = self.step(i).map_or(&[][..], |step| &step.entities);
+        entities.iter().map(|(id, ..)| *id).collect()
+    }
+
+    /// What entity `id` went by in the step that led to state `i`.
+    pub fn name_at(&self, i: usize, id: Id) -> String {
+        if self.entities.contains_key(&id) {
+            return self.label(id);
+        }
+        let mut entities = self.step(i).into_iter().flat_map(|step| &step.entities);
+        let change = entities.find(|change| change.0 == id);
+        let there = change.and_then(|(_, before, after)| after.as_ref().or(before.as_ref()));
+        there.map_or_else(|| self.label(id), |entity| entity.label())
+    }
+
+    /// Goes to state `i`, back or forwards; returns the entities that
+    /// changed on the way and are there now.
+    pub fn go_to(&mut self, i: usize) -> Vec<Id> {
+        let mut touched = Vec::new();
+        while self.undo.len() != i {
+            let back = self.undo.len() > i;
+            match if back { self.undo() } else { self.redo() } {
+                Some(ids) => touched.extend(ids),
+                None => break,
+            }
+        }
+        let mut seen = HashSet::new();
+        touched.retain(|id| self.entities.contains_key(id) && seen.insert(*id));
+        touched
+    }
+
+    /// The file as it was in state `i`.
+    pub fn text_at(&mut self, i: usize) -> String {
+        let (now, files) = (self.undo.len(), std::mem::take(&mut self.to_write));
+        self.go_to(i);
+        let text = self.text();
+        self.go_to(now);
+        // Nothing was written for a look.
+        self.to_write = files;
+        text
+    }
+
     fn apply(&mut self, step: &Step, forwards: bool) -> Vec<Id> {
         for (id, before, after) in &step.entities {
             match if forwards { after } else { before } {
@@ -1356,6 +1425,26 @@ mod tests {
         assert_eq!((back[0].before.as_deref(), back[0].after.as_deref()), (Some("2"), None));
         doc.redo();
         assert_eq!(doc.take_files()[0].after.as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn any_earlier_state_is_a_step_away_and_so_is_the_way_back() {
+        let mut doc = Document::new();
+        let crab = doc.edit("Add", |tx| tx.spawn(sprite(0.0)));
+        move_to(&mut doc, crab, 1.0, None);
+        doc.mark_saved();
+        move_to(&mut doc, crab, 2.0, None);
+        assert_eq!((doc.steps(), doc.all_steps()), (3, 3));
+        let old = doc.text_at(1);
+        assert!(old.contains("0.0") && doc.steps() == 3 && x(&doc, crab) == 2.0);
+        let name = doc.label(crab);
+        assert!(doc.go_to(0).is_empty() && doc.is_empty());
+        assert_eq!(doc.name_at(1, crab), name, "though it is not there now");
+        assert_eq!((0..=3).filter(|&i| doc.is_saved_at(i)).collect::<Vec<_>>(), [2]);
+        assert_eq!((doc.step_label(1), doc.step_label(0)), (Some("Add"), None));
+        assert_eq!(doc.touched(3), [crab]);
+        assert_eq!(doc.go_to(2), [crab]);
+        assert!(!doc.is_dirty() && x(&doc, crab) == 1.0 && doc.all_steps() == 3);
     }
 
     #[test]

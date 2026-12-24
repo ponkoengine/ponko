@@ -1,6 +1,7 @@
 //! Split screen: up to four players move a box each across a field, each seen
 //! by their own camera in their part of the window, with a minimap in the top
-//! middle that shows only icons the players' cameras leave out. A label in
+//! middle that shows only icons the players' cameras leave out. A name over
+//! each box, held at the edge of the view, leads to the others. A label in
 //! each part shows that player's own keys or buttons, and a click names the
 //! part it hit and the ground point under it.
 //!
@@ -32,6 +33,8 @@ const MOST: usize = 4;
 struct Players {
     boxes: Vec<Entity>,
     icons: Vec<Entity>,
+    /// The names over the boxes, one for each view.
+    names: Vec<ponko::ui::UiId>,
     /// How fast each one goes up.
     rising: [f32; MOST],
     /// How many parts the window has: two, or one for each player.
@@ -133,6 +136,18 @@ fn layout(ctx: &mut Ctx) {
         let camera = chase(base, at(ctx, i), Viewport::split(count, i as u32));
         ctx.scene3d.views.push(d3::View::new(camera));
     }
+    let ui = &mut ctx.ui;
+    let old = std::mem::take(&mut ctx.world.resource_mut::<Players>().names);
+    old.into_iter().for_each(|name| ui.remove(name));
+    let mut names = Vec::new();
+    for view in 0..count as usize {
+        for i in (0..count as usize).filter(|&i| i != view) {
+            let name = ui.label(ui.world_layer(), format!("Player {}", i + 1));
+            let name = name.pin_to(boxes[i], Vec3::Y).in_view(view).at_edges(12.0);
+            names.push(name.id());
+        }
+    }
+    ctx.world.resource_mut::<Players>().names = names;
     ctx.scene3d.views.push(minimap(base));
 }
 
@@ -214,6 +229,7 @@ fn setup(ctx: &mut Ctx) {
     ctx.world.insert_resource(Players {
         boxes,
         icons,
+        names: Vec::new(),
         rising: [0.0; MOST],
         parts: 2,
         clicked: None,
