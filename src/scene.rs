@@ -107,6 +107,7 @@ impl Ctx {
     )]
     /// | [`PrefabParts`] | Reflected: the scene's prefab trees keep their parts, for [`despawn_prefab`](Self::despawn_prefab). |
     /// | Ground from files (`TerrainFile`, with the `3d` feature) | Saved as the file and the transform's position: loading makes the ground from its file, or keeps what is live of the same file. What the game changed with `Ctx::edit_terrain` isn't saved. A tile made in code, with no file, isn't saved. |
+    /// | Forests, rocks and grass (`ScatterFile`, with the `3d` feature) | Saved as the file, the transform's position and the pieces the game took away with `Ctx::remove_scatter`: loading makes the pieces from the file. What the game changed with `Ctx::edit_scatter` isn't saved. |
     /// | Streamed ground (`LargeTerrain`, `Planet`, `FarTerrain`, with the `3d` feature) | The game keeps these, not the world: their tiles, patches, atmosphere and colliders are [derived](ponko_ecs::World::spawn_derived) and aren't saved. The load takes those in the world away; the ground's next `update` puts them back from what it had built, and never touches an entity of the scene. |
     /// | Water (`Water`, with the `3d` feature) | Reflected: the scene's, with the look, waves and current it was saved with. `WaterPlugin` makes its surface and its passes (the underwater effect, the mirror camera, the ripples) at its next update, and takes those of the old scene's water out and frees them. |
     /// | glTF scenes (`GltfRoot`, with the `3d` feature) | Their roots and nodes aren't saved: gone, and the meshes, materials and textures made for them freed. Their prefab instances are saved, with a record of each scene: spawning the file again adopts them (see `GltfRoot::spawn`). |
@@ -256,6 +257,11 @@ impl Ctx {
             .map_err(in_scene)?;
         // Attached entities have no place of their own in a level.
         crate::hierarchy::settle(&mut self.world);
+        #[cfg(feature = "3d")]
+        {
+            self.follow_bake();
+            self.check_bake(path, &scene);
+        }
         if crate::control::ENV_CONTROL_HONORED {
             self.loaded = crate::control::live::all(&self.world);
         }
@@ -361,7 +367,13 @@ impl Ctx {
         crate::timers::before_world_load(&mut self.world, save);
         self.levels_before_world_load(save);
         // Migrated first, so the assets are found under the current names.
-        let save = crate::reflect::migrate_save(&self.world, save)?;
+        #[allow(unused_mut)]
+        let mut save = crate::reflect::migrate_save(&self.world, save)?;
+        // Played together, every player looks where they look.
+        #[cfg(feature = "3d")]
+        if self.session_active() {
+            crate::camera::rigs3d::leave_out(save.to_mut());
+        }
         self.load_assets_named(&save, Missing::StandsIn)?;
         #[cfg(feature = "3d")]
         let terrain = crate::three::prepare_scene_terrain(self, &save)?;
@@ -381,6 +393,8 @@ impl Ctx {
         // The camera rigs cut to the hero of the new world, who may have the
         // id of the old one.
         self.world.remove_resource::<crate::camera::feed::FedTarget>();
+        #[cfg(feature = "3d")]
+        crate::camera::rigs3d::after_load(&mut self.world, &save);
         #[cfg(feature = "3d")]
         self.gltf_after_world_load(&save);
         // Characters are whole when this returns: the game hangs a sword in

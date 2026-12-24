@@ -16,10 +16,16 @@ use crate::camera::Rect;
 use crate::color::Color;
 use crate::error::{Error, ErrorKind};
 use crate::material_file::hex;
+use crate::project::QualityLevel;
 use crate::reflect::parts::Part;
 use crate::reflect::{Form, schema_item};
 
+#[cfg(feature = "3d")]
+pub(crate) mod baked;
 pub(crate) mod show;
+#[cfg(feature = "3d")]
+#[doc(hidden)]
+pub use baked::{bake_file, light_mark};
 pub use show::LookChange;
 
 /// What a file says first, to be known as a look.
@@ -453,6 +459,15 @@ pub struct LevelLook {
     /// Where the camera starts in 2D, and the frame it stays in.
     #[serde(skip_serializing_if = "unsaid")]
     pub camera_2d: Camera2DLook,
+    /// The baked light of the level: the file that `ponko bake` or the
+    /// editor's "Bake the light" wrote.
+    #[field(asset = "light")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub baked: Option<String>,
+    /// The best graphics quality that shows the baked light; above it the
+    /// game's own light is the better one. Not said, every quality shows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub baked_on: Option<QualityLevel>,
 }
 
 fn unsaid<T: Default + PartialEq>(part: &T) -> bool {
@@ -520,6 +535,8 @@ impl LevelLook {
             background: self.background.or(base.background),
             light_2d: self.light_2d.or(base.light_2d),
             camera_2d: self.camera_2d.over(base.camera_2d),
+            baked: self.baked.or(base.baked),
+            baked_on: self.baked_on.or(base.baked_on),
         }
     }
 }
@@ -683,7 +700,8 @@ fn parse(path: &str, text: &str, problems: &mut Vec<String>) -> Result<LevelLook
             Err(e) => problems.push(format!("{path}: \"{key}\": {e}")),
         }
     }
-    for name in [&mut look.based_on, &mut look.picture.colors].into_iter().flatten() {
+    let names = [&mut look.based_on, &mut look.picture.colors, &mut look.baked];
+    for name in names.into_iter().flatten() {
         if !name.starts_with("look:") {
             *name = crate::tilemap::resolve_relative_asset(path, name);
         }

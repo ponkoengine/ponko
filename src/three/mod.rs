@@ -81,6 +81,8 @@ mod sky_shader;
 mod target;
 pub(crate) use icon::PendingIcon;
 pub use icon::{Icon, IconPart};
+mod scatter;
+mod scatter_map;
 mod terrain;
 pub(crate) mod terrain_file;
 mod terrain_height;
@@ -98,6 +100,11 @@ pub use gltf_ext::{ModelCamera, ModelProjection};
 pub use gltf_motion::GltfAnimation;
 pub use gltf_props::{NodeBody, NodeCollider, NodeProperties, gltf_properties_schema};
 pub use gltf_scene::{GltfNode, GltfOptions, GltfRoot, GltfScene, GltfSceneNode, SpawnPoint};
+#[cfg(feature = "physics3d")]
+pub(crate) use scatter::near_somebody as solid_scatters;
+pub use scatter::{ScatterFile, ScatterPiece};
+pub(crate) use scatter::{draw_files as draw_scatters, follow_files as follow_scatters};
+pub use scatter_map::{ScatterId, ScatterItem, ScatterMap, ScatterPlaced, ScatterRules};
 pub use terrain_file::TerrainFile;
 pub(crate) use terrain_file::{
     draw_files as draw_terrain_files, follow_files as follow_terrain_files, give_tiles as give_terrain_tiles,

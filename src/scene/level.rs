@@ -983,7 +983,8 @@ fn order_siblings(world: &World, order: &mut [Entity]) {
 
 /// The resources a level is saved with: as the file has them where they
 /// didn't change, without those it doesn't have that are as they were when
-/// it was loaded (`loaded`).
+/// it was loaded (`loaded`). How the player looks around now isn't the
+/// level's: a camera rig stays only where the file has one.
 fn level_resources(
     world: &World,
     scratch: &mut Scratch,
@@ -992,8 +993,10 @@ fn level_resources(
     loaded: &Components,
 ) -> Result<Components, Error> {
     let mut out = reflect::with_short_floats(|| Entity::with_names(names, || reflect::resources_json(world)))?;
+    let typed = base.and_then(|base| base.level.get("resources").and_then(Value::as_object));
+    #[cfg(feature = "3d")]
+    out.retain(|name, _| !crate::camera::rigs3d::is_rig(name) || typed.is_some_and(|t| t.contains_key(name)));
     let Some(base) = base else { return Ok(out) };
-    let typed = base.level.get("resources").and_then(Value::as_object);
     out.retain(|name, value| {
         let Some(typed) = typed.and_then(|r| r.get(name)) else {
             return loaded.get(name) != world.resource_json(name).ok().as_ref();

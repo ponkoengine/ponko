@@ -54,6 +54,9 @@ a floor made of boxes.
 | `picture` | A picture with a transparent background instead of a blade: flowers, ferns |
 | `shadows` | Whether it casts shadows (off; it always takes them) |
 
+For single tufts, bushes and trees that stand by rules, or that somebody paints
+one by one, use a [scatter file](3d.md#forests-rocks-and-grass).
+
 An entity has one kind of grass. For flowers in it, or a second kind, hang
 another entity off the terrain. This is how the `meadow` example makes a
 natural and a drawn look:

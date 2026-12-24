@@ -16,7 +16,8 @@
 pub use crate::three::LargeTerrainColliders;
 pub use crate::three::{
     FarTerrain, Grass, GrassField, GrassPoint, GridRect, Heightfield, LARGE_TERRAIN_MAX_LEVELS, LargeTerrain,
-    LargeTerrainDesc, LargeTerrainStats, LargeTerrainTile, Parts, PushesGrass, TerrainFile, TerrainHeightMapDesc,
-    TerrainHit, TerrainLayer, TerrainMap, TerrainMaterialDesc, TerrainPatch, TerrainRegion, TerrainRule, TerrainSample,
-    TerrainTile, TerrainTileData, TextureArray, TextureKind,
+    LargeTerrainDesc, LargeTerrainStats, LargeTerrainTile, Parts, PushesGrass, ScatterFile, ScatterId, ScatterItem,
+    ScatterMap, ScatterPiece, ScatterPlaced, ScatterRules, TerrainFile, TerrainHeightMapDesc, TerrainHit, TerrainLayer,
+    TerrainMap, TerrainMaterialDesc, TerrainPatch, TerrainRegion, TerrainRule, TerrainSample, TerrainTile,
+    TerrainTileData, TextureArray, TextureKind,
 };

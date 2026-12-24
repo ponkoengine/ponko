@@ -3,11 +3,53 @@
 //! [`d3::ThirdPersonCamera`](crate::d3::ThirdPersonCamera).
 
 use glam::{EulerRot, Quat, Vec2, Vec3};
+use serde::{Deserialize, Serialize};
 
 use super::damp::damp_moving;
 use crate::input::Input;
 use crate::input::look::Looked;
+use crate::reflect::parts::Part;
 use crate::three::Camera3D;
+
+// Saved with the world, but where a player looks is each player's own.
+::inventory::submit! { Part::Unhashed(std::any::type_name::<OrbitCamera>) }
+::inventory::submit! { Part::Unhashed(std::any::type_name::<FirstPersonCamera>) }
+::inventory::submit! { Part::Unhashed(std::any::type_name::<ThirdPersonCamera>) }
+
+/// The rigs as a save names them.
+const RIGS: [&str; 3] = ["OrbitCamera", "FirstPersonCamera", "ThirdPersonCamera"];
+
+/// Whether the reflected resource `name` is a rig.
+pub(crate) fn is_rig(name: &str) -> bool {
+    RIGS.contains(&name)
+}
+
+/// Takes the rigs out of a save: where it was made, somebody else looked
+/// around with them.
+pub(crate) fn leave_out(save: &mut serde_json::Value) {
+    if let Some(resources) = save.get_mut("resources").and_then(serde_json::Value::as_object_mut) {
+        resources.retain(|name, _| !is_rig(name));
+    }
+}
+
+/// After `save` was loaded into `world`: the rigs in it are all there are. A
+/// save without any leaves them alone.
+pub(crate) fn after_load(world: &mut ponko_ecs::World, save: &serde_json::Value) {
+    let has = |name| save["resources"].get(name).is_some();
+    let [orbit, first, third] = RIGS.map(has);
+    if !(orbit || first || third) {
+        return;
+    }
+    if !orbit {
+        world.remove_resource::<OrbitCamera>();
+    }
+    if !first {
+        world.remove_resource::<FirstPersonCamera>();
+    }
+    if !third {
+        world.remove_resource::<ThirdPersonCamera>();
+    }
+}
 
 /// The default lowest and highest pitch: a little short of straight down
 /// and up, where yaw would lose its meaning.
@@ -254,7 +296,8 @@ looks!(ThirdPersonCamera);
 ///     assert!(cam.forward().dot(-cam.position.normalize()) > 0.9999); // looks at the target
 /// });
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct OrbitCamera {
     /// The point it circles and looks at.
     pub target: Vec3,
@@ -281,14 +324,19 @@ pub struct OrbitCamera {
     /// [`damp`](crate::camera::damp)). 0 moves at once. Default 0.05.
     pub smoothing: f32,
     /// State: the target the camera is at now.
+    #[serde(skip)]
     pub current_target: Vec3,
     /// State: the yaw, pitch and distance the camera is at now.
+    #[serde(skip)]
     pub current: Vec3,
     /// State: the target at the last update.
+    #[serde(skip)]
     pub last_target: Vec3,
     /// State: the yaw, pitch and distance wanted at the last update.
+    #[serde(skip)]
     pub last_goal: Vec3,
     /// State: whether the camera has been placed yet.
+    #[serde(skip)]
     pub started: bool,
 }
 
@@ -496,7 +544,8 @@ impl OrbitCamera {
 ///     assert_eq!(ctx.scene3d.camera.position, vec3(0.0, 1.7, 0.0));
 /// });
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FirstPersonCamera {
     /// Turn about +Y, in radians: 0 looks along -Z, positive turns left.
     pub yaw: f32,
@@ -522,12 +571,16 @@ pub struct FirstPersonCamera {
     /// [`update`](Self::update) takes the eye itself.
     pub height: f32,
     /// State: the stick's and a kick's.
+    #[serde(skip)]
     pub look_state: LookState,
     /// State: the yaw and pitch the camera is at now.
+    #[serde(skip)]
     pub current: Vec2,
     /// State: the yaw and pitch wanted at the last update.
+    #[serde(skip)]
     pub last_goal: Vec2,
     /// State: whether the camera has been placed yet.
+    #[serde(skip)]
     pub started: bool,
 }
 
@@ -644,7 +697,8 @@ impl FirstPersonCamera {
 /// let mut rig = ThirdPersonCamera::default();
 /// rig.behind = Some(Behind::default());
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Behind {
     /// Half-life of the turn, in seconds. Default 0.6; a vehicle's 0.25.
     pub half_life: f32,
@@ -788,7 +842,8 @@ fn yaw_of(v: Vec3) -> f32 {
 ///     assert!((ctx.scene3d.camera.position.distance(rig.pivot()) - 2.0).abs() < 1e-4);
 /// });
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ThirdPersonCamera {
     /// Turn about +Y, in radians: 0 looks along -Z (the camera behind a
     /// character facing -Z), positive turns left.
@@ -847,22 +902,30 @@ pub struct ThirdPersonCamera {
     #[cfg(feature = "physics3d")]
     pub stopped_by_bodies: bool,
     /// State: the stick's and a kick's.
+    #[serde(skip)]
     pub look_state: LookState,
     /// State: of coming round.
+    #[serde(skip)]
     pub behind_state: BehindState,
     /// State: the pivot the camera turns around now.
+    #[serde(skip)]
     pub current_pivot: Vec3,
     /// State: how far from the pivot the camera is now (less than
     /// `distance` near walls).
+    #[serde(skip)]
     pub current_distance: f32,
     /// State: the pivot wanted at the last update.
+    #[serde(skip)]
     pub last_pivot: Vec3,
     /// State: how much closer to the head than
     /// [`shoulder`](Self::shoulder) the camera is now, for a wall.
+    #[serde(skip)]
     pub shoulder_in: f32,
     /// State: how far the camera has risen now ([`over_head`](Self::over_head)).
+    #[serde(skip)]
     pub raised: f32,
     /// State: whether the camera has been placed yet.
+    #[serde(skip)]
     pub started: bool,
 }
 

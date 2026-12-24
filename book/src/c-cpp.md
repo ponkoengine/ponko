@@ -754,6 +754,7 @@ bound nor listed here:
 | `Ctx::open_options`, `Ctx::close_options`, `Ctx::options_open`, `OptionsPage` | [Options page](options-page.md) | Not bound yet: a page of your own, from a [menu file](ui-files.md) or widgets |
 | `Ctx::level_layer`, `Ctx::level_shape`, `Ctx::level_cell_at`, `Ctx::level_cell_center`, `Ctx::level_tile`, `Ctx::level_tile_info`, `Ctx::set_level_tile`, `Ctx::set_level_tiles` | [Maps](tiles.md#tiles-that-change-while-the-game-runs) | Not bound yet: change the `TileMap` itself (`ponko_tilemap_paint_autotile`, `world.tilemap`); the level doesn't remember that |
 | `Ctx::edit_terrain`, `Ctx::reload_terrain` | [Ground from terrain files](3d.md#ground-from-terrain-files) | Not bound yet: `ponko_ctx_terrain_tile_spawn_from_file` shows such ground as it is in its file |
+| `Ctx::scatter`, `Ctx::scatter_near`, `Ctx::scatter_piece`, `Ctx::scatter_hit`, `Ctx::scatter_count`, `Ctx::remove_scatter`, `Ctx::edit_scatter`, `Ctx::reload_scatter` | [Forests, rocks and grass](3d.md#forests-rocks-and-grass) | Not bound yet: a scene or prefab with a `ScatterFile` shows its pieces, and they are solid; an id added to its `removed` takes one away |
 | `Ctx::level_terrain`, `Ctx::paint_level_terrain` | [Maps](tiles.md#terrains) | Not bound yet: keep which tile is what ground yourself |
 | `Ctx::go_to_level` | [Scenes](scenes.md#levels-and-saves) | Not bound yet: `ponko_ctx_leave_level` and `ponko_ctx_enter_level` (`leave_level`, `enter_level`) keep what each level remembers |
 | `Ctx::level_to_play` | [States](states.md) | Not bound yet: the editor's Play starts a C or C++ game at its own first level |
@@ -784,6 +785,7 @@ bound nor listed here:
 | `Icon::parts` | [3D](3d.md#item-icons) | Not bound yet: C and C++ icons draw one mesh with its part materials |
 | `LightBakeScene::add_world`, `LightBakeScene::add_gltf`, `Graphics::keep_bake_sources`, `Unbaked` | [Baked lighting](3d.md#baked-lighting) | C and C++ components can't be listed by mesh: add each model with `ponko_light_bake_scene_add` (`light_bake_scene::add`), and leave out the ones that shouldn't bake |
 | `Graphics::set_texture_mip_limit`, `Graphics::texture_mip_limit`, `Graphics::video_memory`, `Graphics::gpu_memory` | [3D](3d.md#video-memory-on-small-gpus) | No call limits mip levels or asks the system for the card's memory; the performance report's JSON has the engine's own count (`"gpu_memory"`), and a game can ship smaller textures for small GPUs |
+| `Ctx::bake_level` | [Bake a level](3d.md#bake-a-level) | The editor bakes the light of a level with a button; a level that names its baked light shows it in C and C++ games too |
 | `BakeTexture` | [Baked lighting](3d.md#baked-lighting) | Not bound yet: give a textured model its texture's average color as its albedo |
 | `AnimationClip::with_property_tracks` | [Animated visibility and materials](3d.md#animated-visibility-and-materials) | Not bound yet: clips loaded from files play their visibility and material tracks from C, but C can't build or read them |
 | `bake_lighting_gpu` | [Baked lighting](3d.md#baked-lighting) | Not bound yet: `ponko_bake_lighting` bakes the same light on the CPU |

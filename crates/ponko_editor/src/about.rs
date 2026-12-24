@@ -100,6 +100,7 @@ pub const ALL: &[About] = &[
     about("PointLight3D", "Light", Solid, "Shines to all sides: a lamp, a fire", &[]),
     about("SpotLight3D", "Light", Solid, "Shines in a cone: a torch, a headlight", &[]),
     about("ShadowMesh", "Light", Solid, "Casts the shadow of another, simpler model, or none", &["Model"]),
+    about("Unbaked", "Light", Solid, "Moves: isn't in the level's baked light", &["Model"]),
     about("ShadowOnly", "Light", Solid, "Can't be seen, but casts its shadow", &["Model"]),
     about("ReflectionProbe3D", "Light", Solid, "What shiny things around it mirror", &[]),
     about("ReflectionRefresh3D", "Light", Solid, "Keeps the mirrored picture up to date", &["ReflectionProbe3D"]),

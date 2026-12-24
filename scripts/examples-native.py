@@ -141,6 +141,7 @@ EXAMPLES = {
     "tutorial_3d": {"keys": ["W", "Q", "Space"]},
     "ui": {"keys": []},
     "menus": {"keys": ["Enter", "Right", "Escape", "Down", "Enter"]},
+    "tunnel_walk": {"keys": ["Num1", "Num2", "Num3", "Num4", "Num5", "Num5"]},
     "ui_menu": {"keys": ["Tab", "Down", "Enter", "Escape"]},
     "ui_cards": {"keys": ["Right", "Right", "Enter", "Up", "Enter"]},
     "ui_panel": {"keys": []},

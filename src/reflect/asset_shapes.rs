@@ -372,6 +372,10 @@ pub(in crate::reflect) mod tests {
                 crate::three::Grass::default().on_layer("grass").picture("flowers.png")
             );
             check!(crate::three::PushesGrass, crate::three::PushesGrass::default());
+            check!(
+                crate::three::ScatterFile,
+                crate::three::ScatterFile::new("scatter/forest.json")
+            );
         }
         check!(crate::camera::RenderLayers, crate::camera::RenderLayers::layer(1));
         check!(crate::camera::CameraTarget, crate::camera::CameraTarget);

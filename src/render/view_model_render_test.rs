@@ -308,6 +308,40 @@ fn cut_out_card_with(samples: u32) -> Option<(Stage, Image)> {
 }
 
 #[test]
+fn motion_blur_smears_the_world_and_leaves_a_held_item_sharp() {
+    let Some(mut stage) = Stage::new() else { return };
+    nose_to_the_wall(&mut stage);
+    // Something in the world that shows the smear, above the box.
+    let blue = stage.cube(Color::rgb(0.05, 0.1, 0.9));
+    stage.block(blue, vec3(-0.04, 1.66, -0.35), vec3(0.04, 1.74, -0.29));
+    stage.ctx.scene3d.view_model = Some(ViewModel::default().with_fov(50f32.to_radians()));
+    // The frame of an eye that has just turned a little.
+    let turned = |stage: &mut Stage, blur: f32| {
+        stage.ctx.scene3d.post.motion_blur = blur;
+        stage.ctx.scene3d.camera.rotation = Quat::IDENTITY;
+        stage.settled(2);
+        stage.ctx.scene3d.camera.rotation = Quat::from_rotation_y(0.05);
+        stage.image()
+    };
+    let (sharp, blurred) = (turned(&mut stage, 0.0), turned(&mut stage, 1.0));
+    let (mut held, mut touched, mut world) = (0, 0, 0);
+    for y in 0..stage.size.1 {
+        for x in 0..stage.size.0 {
+            let (a, b) = (sharp.pixel(x, y), blurred.pixel(x, y));
+            let changed = (0..3).any(|c| a[c].abs_diff(b[c]) > 12);
+            let red = a[0] > 120 && a[1] < 60 && a[2] < 60;
+            held += u32::from(red);
+            touched += u32::from(red && changed);
+            world += u32::from(!red && changed);
+        }
+    }
+    assert!(held > 100, "the box is seen: {held} pixels");
+    assert!(world > 20, "the world smears: {world} pixels");
+    // An edge shares its pixels with the wall behind it.
+    assert!(touched * 20 < held, "{touched} of {held} pixels of the box smear");
+}
+
+#[test]
 fn a_cut_out_held_item_cuts_its_holes_over_the_wall_with_and_without_multisampling() {
     let Some((stage, shown)) = cut_out_card_with(4) else {
         return;
