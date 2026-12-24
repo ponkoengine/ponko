@@ -495,8 +495,9 @@ A stroke that begins on a model paints on models: moss on a rock, a garden on a
 roof. It keeps the heights that the model has then, so paint again after you move it.
 
 The pieces are no entities: a forest is one line in the hierarchy, however many
-trees it has. [The game](3d.md#forests-rocks-and-grass) can ask for the pieces
-near a place and fell a tree, and a save remembers that.
+trees it has. A click on one of them selects it, and `F` shows all of it.
+[The game](3d.md#forests-rocks-and-grass) can ask for the pieces near a place and
+fell a tree, and a save remembers that.
 
 ## Light and sky
 

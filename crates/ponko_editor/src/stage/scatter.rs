@@ -22,6 +22,8 @@ struct Shown {
 #[derive(Default)]
 pub(super) struct Scatters {
     shown: BTreeMap<Id, Shown>,
+    /// What is under the pointer: where that is, how far away, and whose.
+    under: Option<(Vec2, f32, Id)>,
 }
 
 impl Stage {
@@ -45,6 +47,32 @@ impl Stage {
     /// The first scattered piece that `ray` meets, and how far away.
     pub fn scatter_hit(&mut self, ray: &Ray) -> Option<(f32, ScatterPiece)> {
         self.game.ctx().scatter_hit(ray.from, ray.dir)
+    }
+
+    /// The box around the places of all pieces of entity `id`.
+    pub fn scatter_box(&mut self, id: Id) -> Option<(Vec3, Vec3)> {
+        if !self.scatters.shown.contains_key(&id) {
+            return None;
+        }
+        let all = self.game.ctx().scatter_near(Vec3::ZERO, 1e6);
+        let own = all.iter().filter(|piece| piece.scatter.to_bits() == id);
+        let places = own.map(|piece| (piece.transform.position - 1.0, piece.transform.position + 2.0));
+        places.reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
+    }
+
+    /// Looks which scatter has a piece at point `at` of the view, for
+    /// [`Self::scatter_at`].
+    pub fn look_for_scatter(&mut self, at: Vec2, ray: &Ray) {
+        let any = !self.scatters.shown.is_empty();
+        let hit = if any { self.scatter_hit(ray) } else { None };
+        self.scatters.under = hit.map(|(far, piece)| (at, far, piece.scatter.to_bits()));
+    }
+
+    /// The scatter with a piece at point `at` of the view, where the pointer
+    /// is, and how far away the piece is.
+    pub fn scatter_at(&self, at: Vec2) -> Option<(f32, Id)> {
+        let (place, far, id) = self.scatters.under?;
+        (place == at).then_some((far, id))
     }
 
     /// Puts what was painted since the last time into the scatters.

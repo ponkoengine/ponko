@@ -62,6 +62,8 @@ pub fn under_that(view: &View, at: Vec2, may: impl Fn(Id) -> bool) -> Vec<Id> {
                 hits.push((hit.distance, i, id));
             }
         }
+        let scattered = view.stage.scatter_at(at).filter(|&(_, id)| may(id));
+        hits.extend(scattered.map(|(far, id)| (far, 0, id)));
     } else {
         let world = view.world_2d(at);
         let room = BESIDE / view.camera.zoom;
