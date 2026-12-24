@@ -24,7 +24,7 @@ const MOST_TOLD: usize = 64;
 /// characters need; [`Animator`] and its graph are for the hero with twelve
 /// moves.
 ///
-/// Spawn what [`load_character`](Graphics::load_character) returns: the
+/// Spawn what `load_character` returns: the
 /// entity gets the [`Model`] and the [`Skeleton`] of the file too, if it has
 /// none of its own.
 ///

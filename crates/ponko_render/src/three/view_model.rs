@@ -1,5 +1,5 @@
 //! The first-person view model ([`ViewModel`], `ctx.scene3d.view_model`):
-//! what draws the held items ([`HeldItem`](super::HeldItem)).
+//! what draws the held items (`HeldItem`).
 //!
 //! The pass is a small addition at the end of the frame's color pass (see
 //! `render/gpu3d/view_model.rs`): the held items' models, collected for a
@@ -20,7 +20,7 @@ pub const VIEW_MODEL_LAYER: u32 = 31;
 /// drawn with a camera of their own, over the world, so they never clip
 /// into a wall the player stands against. Set
 /// [`SceneSettings::view_model`](crate::render::SceneSettings::view_model)
-/// and give each held item a [`HeldItem`](super::HeldItem).
+/// and give each held item a `HeldItem`.
 ///
 /// The view-model camera stands where the main camera stands and looks the
 /// same way, with its own [`fov_y`](Self::fov_y), [`near`](Self::near) and
@@ -81,7 +81,7 @@ pub struct ViewModel {
     pub far: f32,
     /// The [`RenderLayers`] the held items are on: the main camera and the
     /// window views leave them out while the view model is on. Each
-    /// [`HeldItem`](super::HeldItem) is put on them, with what is attached to it. Default layer [`VIEW_MODEL_LAYER`].
+    /// `HeldItem` is put on them, with what is attached to it. Default layer [`VIEW_MODEL_LAYER`].
     pub layers: RenderLayers,
 }
 

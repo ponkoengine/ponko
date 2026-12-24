@@ -297,7 +297,7 @@ pub struct LodHysteresis(#[field(range = 0.0..=1.0)] pub f32);
 /// fade.
 ///
 /// Each camera (the main one, and each render target's) fades on its own
-/// clock, the frame time ([`Time::frame_dt`](crate::time::Time::frame_dt)).
+/// clock, the frame time (`Time::frame_dt`).
 /// Views collected without one (light probe captures) switch at once.
 ///
 /// In scene files it's `"LodFadeTime": 0.5`.

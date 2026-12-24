@@ -1781,7 +1781,7 @@ pub struct Lighting {
     /// shadows ignore it.
     pub shadow_strength: f32,
     /// How many shadow views point and spot lights may share, 0 to
-    /// [`PointLight::MAX_SHADOW_VIEWS`](crate::d3::PointLight::MAX_SHADOW_VIEWS): a shadowed spot light takes one, a
+    /// `PointLight::MAX_SHADOW_VIEWS`: a shadowed spot light takes one, a
     /// shadowed point light six. 0 turns point and spot light shadows off.
     /// Default 12.
     pub light_shadow_views: u32,
@@ -1789,14 +1789,14 @@ pub struct Lighting {
     /// texels: 128 to 2048, rounded down to a power of two. A light whose
     /// reach fills the view gets this; one twice as far away half of it,
     /// down to 64 (see [`PointLight3D::shadow_resolution`] to pick a
-    /// light's own). Default [`PointLight::SHADOW_SIZE`](crate::d3::PointLight::SHADOW_SIZE).
+    /// light's own). Default `PointLight::SHADOW_SIZE`.
     pub light_shadow_resolution: u32,
     /// Width and height of the depth atlas all point and spot light shadow
     /// views are packed into, in texels: 1024 to 8192, rounded down to a
     /// power of two (and no more than the GPU allows). It takes
     /// `4 * light_shadow_atlas²` bytes once a light casts shadows; when
     /// the views don't fit, the largest shrink. Changing it at run time
-    /// makes a new atlas. Default [`PointLight::SHADOW_ATLAS_SIZE`](crate::d3::PointLight::SHADOW_ATLAS_SIZE).
+    /// makes a new atlas. Default `PointLight::SHADOW_ATLAS_SIZE`.
     pub light_shadow_atlas: u32,
     /// Light bounced off the world's surfaces (global illumination). Off
     /// by default; see [`GlobalIllumination`].
@@ -1930,11 +1930,12 @@ pub(crate) const MAX_SHADOW_SUN_SIZE: f32 = 10.0;
 /// Choose the filter once (a setting), not from frame to frame.
 /// ```
 /// use ponko::render::{Lighting, ShadowFilter};
-/// assert_eq!(Lighting::default().shadow_filter, ShadowFilter::Softest);
 /// // Shadows sharp at their caster's foot and soft further away:
 /// let mut lighting = Lighting::default();
-/// lighting.shadow_filter = ShadowFilter::ContactHardening;
+/// assert_eq!(lighting.shadow_filter, ShadowFilter::ContactHardening);
 /// lighting.shadow_sun_size_degrees = 1.0; // degrees: a larger sun, softer edges
+/// // One width everywhere, with fewer lookups:
+/// lighting.shadow_filter = ShadowFilter::Softest;
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]

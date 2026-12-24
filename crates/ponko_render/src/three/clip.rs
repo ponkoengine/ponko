@@ -336,7 +336,7 @@ impl JointAnimation {
 /// use ponko::prelude::*;
 /// use ponko::anim::{AnimationTrack, Interpolation, MorphAnimation};
 /// let channel = MorphAnimation::new("smile", AnimationTrack::new(vec![0.0], vec![Vec4::ONE], Interpolation::Step));
-/// assert_eq!(channel.name, "smile");
+/// assert_eq!(&*channel.name, "smile");
 /// ```
 #[derive(Debug, Clone)]
 #[non_exhaustive]

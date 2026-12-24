@@ -15,6 +15,7 @@ use crate::assets::ImageLimits;
 use crate::error::Error;
 use crate::gfx::Graphics;
 use crate::reflect::SaveFormat;
+#[cfg(feature = "window")]
 use crate::streaming::Job;
 use crate::texture::Texture;
 
