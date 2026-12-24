@@ -776,13 +776,16 @@ impl Ctx {
                     }
                     place.is_none()
                 });
-                for (transform, collider, of) in bodies {
-                    let same = |e: &Entity| ctx.world.get::<Collider>(*e) == Some(&collider);
-                    let kept = old.get_mut(&at_place(&transform)).and_then(|there| {
+                for body in bodies {
+                    let same = |e: &Entity| {
+                        let made_of = ctx.world.get::<crate::collision::Surface>(*e).map(|s| s.name);
+                        ctx.world.get::<Collider>(*e) == Some(&body.1) && made_of.unwrap_or_default() == body.2
+                    };
+                    let kept = old.get_mut(&at_place(&body.0)).and_then(|there| {
                         let i = there.iter().position(same)?;
                         Some(there.swap_remove(i))
                     });
-                    entities.push(kept.unwrap_or_else(|| ctx.spawn_level_body(transform, collider, of)));
+                    entities.push(kept.unwrap_or_else(|| ctx.spawn_level_body(body)));
                 }
                 for e in old.into_values().flatten() {
                     ctx.world.despawn(e);

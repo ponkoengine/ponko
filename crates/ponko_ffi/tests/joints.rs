@@ -550,8 +550,7 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         assert!(inside, "sensors count when the filter says so");
         // The wall can be looked through.
         let mut skip_wall = filter;
-        skip_wall.exclude = true;
-        skip_wall.exclude_entity = q.wall;
+        skip_wall.exclude = PonkoExcluded::one(q.wall);
         let mut through = true;
         assert_eq!(
             ponko_ctx_cast_capsule3d_ex(
