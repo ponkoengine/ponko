@@ -475,9 +475,14 @@ impl Ui {
             layout
         };
         let color = t.kind.color(theme.accent);
-        self.panel(card)
-            .layout(rigid(UiLayout::fixed(3.0, theme.text_size)))
-            .background(color);
+        let bar = UiPaint {
+            background: color,
+            border_width: 0.0,
+            ..theme.paint(UiWidget::Panel)
+        };
+        let bar = self.panel(card).paint(bar).id();
+        // Without the room that the theme's own panels leave round their edge.
+        self.fit_layout(bar, rigid(UiLayout::fixed(3.0, theme.text_size)));
         if let Some(icon) = t.icon {
             let side = theme.text_size * 1.5;
             self.image(card, icon).layout(rigid(UiLayout::fixed(side, side)));

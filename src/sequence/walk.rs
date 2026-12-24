@@ -160,10 +160,9 @@ impl Walk {
             }
             return;
         }
-        let world = &mut ctx.world;
-        if let Some(t) = world.get_mut::<d2::Transform>(self.who) {
+        if let Some(t) = ctx.world.get_mut::<d2::Transform>(self.who) {
             t.position += way.truncate();
-            crate::tween::draw_smoothly(world, self.who);
+            crate::tween::draw_smoothly(&mut ctx.world, self.who);
         }
         let _ = dt;
     }

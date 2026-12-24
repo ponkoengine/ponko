@@ -78,7 +78,9 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 # The PNG decoder `image` uses, row by row: asset groups decode a large PNG
 # in slices across frames where there are no worker threads (the web).
 png = "0.18.1"
-wgpu ={ version = "30.0.1", optional = true, features = ["glsl"] }
+# `glsl` (naga's GLSL reader and `pp-rs`, about a second of the first build)
+# is for SMAA, whose published shader is a GLSL file (src/render/smaa/shader.rs).
+wgpu = { version = "30.0.1", optional = true, features = ["glsl"] }
 winit = { version = "0.30.13", optional = true }
 puffin = { version = "0.20.0", optional = true }
 puffin_http = { version = "0.17.0", optional = true }
@@ -335,12 +337,10 @@ web-sys = { version = "0.3.107", features = ["Navigator", "Clipboard", "MediaQue
 [target.'cfg(all(target_arch = "wasm32", target_feature = "atomics", ponko_web_thread_heaps))'.dependencies]
 orx-parallel-wasm-allocator = "0.2.1"
 
-# The validation bundle example drives a launched game through the MCP
-# server's tools, in-process. Path only (no version): the MCP crate's tests
-# depend on the engine, and a published cycle between the two can't resolve.
+# Every test build pays for these, whatever it tests: what takes long to
+# compile and few tests need belongs in a crate of its own.
 [dev-dependencies]
 ponko_image_diff = { path = "crates/ponko_image_diff", version = "0.2.0" }
-ponko_mcp = { path = "crates/ponko_mcp" }
 # The renderer's tests translate its shaders to GLSL ES 3.0, as wgpu does for
 # WebGL2 (src/render/gpu3d/webgl2_shaders_test.rs). The naga wgpu already uses.
 naga = { version = "30.0.1", features = ["wgsl-in", "glsl-out"] }
@@ -348,8 +348,6 @@ naga = { version = "30.0.1", features = ["wgsl-in", "glsl-out"] }
 # holds (`Device::get_internal_counters`), which wgpu only counts with this
 # feature (src/render/query_sets.rs). The wgpu the engine already uses.
 wgpu = { version = "30.0.1", features = ["counters"] }
-# The code mods' tests write their WebAssembly modules as text.
-wat = "=1.228.0"
 # The Direct3D 12 shader cache's test compares its HLSL with the HLSL
 # wgpu-hal logs (src/render/dx12_shaders_render_test.rs). The `log` wgpu
 # already uses.
@@ -498,7 +496,7 @@ webrtc = ["ponko_net/webrtc"]
 # 3D: meshes, materials, glTF models, a perspective camera and sun light,
 # drawn under the 2D layer (`Transform3D`, `Model`, `ctx.scene3d`).
 # Off: no 3D pass, no glTF loader in the build.
-3d = ["dep:gltf", "dep:half", "dep:rustfft", "image-jpeg", "image-hdr", "image-exr"]
+3d = ["dep:gltf", "dep:half", "dep:rustfft", "image-jpeg", "image-hdr"]
 # WASM SIMD for the water kit's CPU wave spectrum (with `3d`): rustfft's
 # simd128 FFT in web builds, for a WebGL2 sea and buoyancy in the browser
 # (book/src/water.md, "Waves from a spectrum", has the measured gain). A web
@@ -548,7 +546,9 @@ image-pnm = ["image/pnm"]
 image-dds = ["image/dds"]
 # Radiance HDR; loaded as 8-bit color. `3d` turns it on for environment maps.
 image-hdr = ["image/hdr"]
-# OpenEXR; loaded as 8-bit color. `3d` turns it on for environment maps.
+# OpenEXR; loaded as 8-bit color, and as it is for environment maps. `3d`
+# leaves it off, because it takes about 4 s of CPU time to compile and `.hdr`
+# files hold the same skies.
 image-exr = ["image/exr"]
 # Every format above.
 image-formats = [

@@ -2365,7 +2365,7 @@ impl Game {
         mode: crate::ui::ScreenMode,
         build: impl FnMut(&mut Ctx) -> crate::ui::UiId + 'static,
     ) -> Self {
-        let work = crate::state::state_screen(state.clone(), mode, build);
+        let work = crate::state::state_screen(state.clone(), Some(mode), build);
         self.on_enter(state.clone(), work.enter)
             .on_exit(state, work.exit)
             .system(work.frame)
@@ -2394,6 +2394,34 @@ impl Game {
     pub fn state_screen_file<S: crate::state::States>(self, state: S, path: &str, mode: crate::ui::ScreenMode) -> Self {
         let path = path.to_string();
         self.state_screen(state, mode, move |ctx| ctx.ui.load(&path))
+    }
+
+    /// A HUD from a UI file ([`Ui::open_hud`](crate::ui::Ui::open_hud)): up
+    /// as long as the game is in `state`, also under a pause menu that was
+    /// pushed over it. It takes no input, so Escape and the arrow keys are the
+    /// game's. [`Ui::file_screen`](crate::ui::Ui::file_screen) gives it to the
+    /// system that puts its values in.
+    ///
+    /// ```no_run
+    /// use ponko::prelude::*;
+    /// # #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    /// # enum Screen { Title, Playing }
+    /// Game::new("t", 800, 600)
+    ///     .state(Screen::Title)
+    ///     .state_hud(Screen::Playing, "ui/hud.json")
+    ///     .run();
+    /// ```
+    ///
+    /// # Panics
+    /// If the game has no state of type `S` yet: call [`state`](Self::state)
+    /// first.
+    #[track_caller]
+    pub fn state_hud<S: crate::state::States>(self, state: S, path: &str) -> Self {
+        let path = path.to_string();
+        let work = crate::state::state_screen(state.clone(), None, move |ctx| ctx.ui.load(&path));
+        self.on_enter(state.clone(), work.enter)
+            .on_exit(state, work.exit)
+            .system(work.frame)
     }
 
     /// Whether [`state`](Self::state) gave the game a state of type `S`:
