@@ -30,9 +30,10 @@ Settings, from the environment:
                               X-Forwarded-For header is believed, so limits
                               count per browser; empty: none (default)
   LOBBY_MAX_CLIENTS=1024      clients the UDP endpoint takes (1..=1024)
-  LOBBY_RELAY_KIB=1280        KiB a second one address may send through the relay,
-                              and twice that at once. A host sends each client up to
-                              64 KiB a second (replication's default budget)
+  LOBBY_RELAY_KIB=256         KiB a second one address may send through the relay,
+                              and twice that at once. A replication host shares it
+                              between its clients; 1024 gives 15 of them their
+                              whole default budget of 64
   LOBBY_ADDRESS_CONNECTIONS=16
                               connections one address may hold: players behind the
                               same router count together
@@ -89,7 +90,7 @@ fn open() -> Result<(LobbyServer, Option<StunResponder>, u32, Duration), String>
     let report: u64 = number("LOBBY_REPORT_SECS", "10")?;
     let room_idle = at_least("LOBBY_ROOM_IDLE_MINS", "720", 1, "would close every room at once")?;
     let idle = at_least("LOBBY_IDLE_SECS", "60", 1, "would close every connection at once")?;
-    let relay_kib = at_least("LOBBY_RELAY_KIB", "1280", 16, "is too little for one player")?;
+    let relay_kib = at_least("LOBBY_RELAY_KIB", "256", 16, "is too little for one player")?;
     let connections = at_least("LOBBY_ADDRESS_CONNECTIONS", "16", 1, "would refuse everyone")?;
     let room_size = at_least("LOBBY_ROOM_SIZE", "16", 2, "leaves no room for a second player")?;
     if room_size > 1024 {
