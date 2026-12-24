@@ -51,6 +51,11 @@ impl LiveSet {
     pub fn len(&self) -> usize {
         self.live
     }
+
+    /// Whether none is live.
+    pub fn is_empty(&self) -> bool {
+        self.live == 0
+    }
 }
 
 /// Which ids of a kind that reuses freed slots ([`SlotIds`]: textures and
@@ -113,6 +118,11 @@ impl SlotLiveSet {
     /// How many are live.
     pub fn len(&self) -> usize {
         self.live
+    }
+
+    /// Whether none is live.
+    pub fn is_empty(&self) -> bool {
+        self.live == 0
     }
 
     /// The live ids, in slot order.
