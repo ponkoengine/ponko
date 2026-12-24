@@ -16,7 +16,6 @@ use super::memory::{MemoryClass as C, MemoryTally};
 use super::render_test_support as support;
 use crate::d3::Transform as Transform3D;
 use crate::d3::{Effect, ScreenEffect};
-use crate::handle::INDEX_MASK;
 use crate::perf::GpuMemory;
 use crate::prelude::*;
 use crate::render::{
@@ -25,6 +24,7 @@ use crate::render::{
 };
 use crate::terrain::{TextureArray, TextureKind};
 use crate::three::{Frame3D, Scene3D, SkinFrame, SkyLight};
+use ponko_base::slots::INDEX_MASK;
 
 const SIZE: (u32, u32) = (128, 128);
 /// Frames of churn, and how many frames' worth of things are live at once.

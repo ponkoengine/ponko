@@ -286,7 +286,7 @@ pub mod __ffi {
     /// The slot bits of a mesh's, GPU buffer's or collision mesh's id: the
     /// bits above count how often the slot was given out. Unstable.
     #[cfg(feature = "3d")]
-    pub const SLOT_MASK: u32 = crate::handle::INDEX_MASK;
+    pub const SLOT_MASK: u32 = ponko_base::slots::INDEX_MASK;
 }
 pub mod captions;
 mod hot_reload;

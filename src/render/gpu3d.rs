@@ -155,7 +155,6 @@ mod vertex_motion;
 mod view_model;
 mod views;
 use super::capabilities::GpuLimits;
-use crate::handle::{INDEX_MASK, write_slot};
 use crate::render::gpu3d::material_input_rules::MaterialInputMode;
 use crate::render::traffic::{self, Counted, MAX_WRITES, MIRRORED, Mirror, NewBuffer, Synced, Upload};
 #[cfg(test)]
@@ -173,6 +172,7 @@ pub(crate) use instances::{BatchPath, Route};
 use instances::{Batching, Culling, StaticBatch};
 use lists::FrameLists;
 use pipeline_cache::Features;
+use ponko_base::slots::{INDEX_MASK, write_slot};
 use post::{PostChain, PostTargets};
 use record::*;
 use resources::*;
