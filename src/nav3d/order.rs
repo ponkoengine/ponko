@@ -1,7 +1,7 @@
 //! `Ctx::order_move`: a place on the mesh for each agent of a group. The
 //! order itself is in [`crate::orders`].
 
-use super::{NavAgent3D, NavAgentStatus, NavMesh3D, NavState, Reach, Search, Transform3D, detour};
+use super::{NavAgent3D, NavAgentStatus, NavMesh3D, NavRules, NavState, Reach, Search, Transform3D, detour};
 use crate::ctx::Ctx;
 use crate::formation::{self, Arrangement, Unit};
 use crate::orders::{self, GroupOrder, Groups, Part, Walking};
@@ -110,6 +110,8 @@ fn give(
     who.dedup();
     let mut group = Vec::with_capacity(who.len());
     let mut slowest = f32::INFINITY;
+    // A place is good for everyone in the group.
+    let mut rules = NavRules::default();
     who.retain(|&entity| {
         let (Some(t), Some(a)) = (world.get::<Transform3D>(entity), world.get::<NavAgent3D>(entity)) else {
             return false;
@@ -118,6 +120,7 @@ fn give(
             return false;
         }
         slowest = slowest.min(a.speed);
+        rules = rules.both(a.rules);
         group.push(Unit {
             entity,
             at: flat(t.position + o),
@@ -127,6 +130,7 @@ fn give(
     });
     let to = target + o;
     let mut search = Search::new(&nav.mesh, &nav.settings);
+    search.filter = nav.filters.of(&rules);
     let near = |place: &super::Place| Vec3::from_array(place.1).distance(to) <= OFF_MESH;
     let mut middle = search
         .on_surface(to)
@@ -146,6 +150,8 @@ fn give(
     }
     let biggest = group.iter().map(|u| u.radius).fold(0.0, f32::max);
     let apart = (biggest * orders::APART).max(nav.settings.cell_size);
+    // Together, not one up a ladder.
+    search.filter = nav.filters.of(&rules.without_links());
     let mut ground = Ground::new(&mut search, middle, formation::reach(group.len(), apart));
     let places = formation::places(&group, flat(Vec3::from_array(middle.1)), apart, arrangement, |spot| {
         ground.stand(spot)
@@ -190,8 +196,8 @@ struct Ground<'s, 'a> {
 impl<'s, 'a> Ground<'s, 'a> {
     fn new(search: &'s mut Search<'a>, middle: super::Place, around: f32) -> Self {
         let mut found = Vec::new();
+        let filter = search.filter.clone();
         if let Ok(query) = search.query() {
-            let filter = detour::DefaultFilter::default();
             // Without it only spots in a straight line are good: fewer places.
             let _ = query.find_polys_around_circle(
                 middle.0,
@@ -216,7 +222,7 @@ impl<'s, 'a> Ground<'s, 'a> {
     /// around something in the way for at most twice the distance.
     fn stand(&mut self, spot: Vec2) -> Option<(Vec2, Vec3)> {
         let (cell, step) = (self.search.settings.cell_size, self.search.settings.step_height);
-        let filter = detour::DefaultFilter::default();
+        let filter = self.search.filter.clone();
         let middle = Vec3::from_array(self.middle.1);
         let aim = Vec3::new(spot.x, middle.y, spot.y);
         let straight = flat(middle).distance(spot);
