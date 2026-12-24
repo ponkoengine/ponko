@@ -649,6 +649,12 @@ with `#` and the level for an LDtk project. To have one file as several
 places, name each with `enter_level_as`. `despawn_level` on an entered level
 forgets what happened since it was entered.
 
+A game that shows one level file at a time goes from one to the other with
+`ctx.go_to_level("levels/crypt.json", LevelOptions::default())`: the world
+becomes that level, with its look and its camera, as `load_scene` makes it,
+and each level is as it was when the player left it. For a new game,
+`ctx.forget_levels()` comes first. (Both are Rust only so far.)
+
 C++: `ponko::enter_level`, `leave_level`, `entered_level`, `forget_level` and
 `world.set_level(e, room)`, with `forgets` and `remembers_only_gone` in
 `level_options`. C: `ponko_ctx_enter_level` (and `ponko_ctx_enter_level3d` for

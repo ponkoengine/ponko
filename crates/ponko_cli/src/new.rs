@@ -1,13 +1,14 @@
 //! `ponko new`: a new game project from a template.
 
-use crate::templates::Kind;
+use crate::templates::{Kind, Kit, text};
 use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "\
 ponko new: make a new game project from a template
 
 Usage:
-  ponko new <path> [--2d | --3d | --headless | --server | --plugin] [--path <engine> | --git <url>]
+  ponko new <path> [--2d | --3d | --headless | --server | --plugin | --kit <name>]
+                   [--path <engine> | --git <url>]
 
 The project goes in the folder <path> (it must not exist, or be empty); its
 name is the folder's name.
@@ -20,6 +21,11 @@ Templates:
   --server    A dedicated game server: headless, a bot client, a Dockerfile
   --plugin    A plugin crate for other people's games: a library with a
               Plugin, its tests, the engine without default features
+
+Starter kits, small finished games to change into your own (title, pause,
+saving, sound, levels made in the editor; keyboard, gamepad and touch):
+  --kit platformer   Run, jump, climb walls and dash through three levels to
+                     a boss (2D, pixel art)
 
 The engine dependency (the released version from crates.io by default):
   --path <engine>  An engine checkout on this machine
@@ -73,6 +79,14 @@ impl Options {
                 "--headless" => Some(Kind::Headless),
                 "--server" => Some(Kind::Server),
                 "--plugin" => Some(Kind::Plugin),
+                "--kit" => {
+                    let name = value(flag)?;
+                    let kit = Kit::named(&name).ok_or_else(|| {
+                        let names = Kit::ALL.map(Kit::name).join(", ");
+                        format!("there is no kit `{name}`; the kits are: {names}")
+                    })?;
+                    Some(Kind::Kit(kit))
+                }
                 "--path" | "--git" => {
                     if engine != Engine::Released {
                         return Err("give --path or --git once".into());
@@ -96,7 +110,7 @@ impl Options {
             };
             if let Some(k) = picked {
                 if kind.is_some_and(|old| old != k) {
-                    return Err("pick one of --2d, --3d, --headless, --server and --plugin".into());
+                    return Err("pick one of --2d, --3d, --headless, --server, --plugin and --kit".into());
                 }
                 kind = Some(k);
             }
@@ -401,16 +415,20 @@ pub fn generate(options: &Options, cwd: &Path) -> Result<String, String> {
         }
     }
     let write_all = || -> Result<(), String> {
-        for (name, text) in options.kind.files() {
-            let mut text = fill(text, &project, &krate);
-            if *name == "Cargo.toml" {
-                text = set_engine(&text, &engine)?;
+        for (name, content) in options.kind.files() {
+            let mut content = content.to_vec();
+            if let Some(text) = text(&content) {
+                let mut text = fill(text, &project, &krate);
+                if *name == "Cargo.toml" {
+                    text = set_engine(&text, &engine)?;
+                }
+                content = text.into_bytes();
             }
             let path = dir.join(name);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| format!("can't create `{}`: {e}", parent.display()))?;
             }
-            std::fs::write(&path, text).map_err(|e| format!("can't write `{}`: {e}", path.display()))?;
+            std::fs::write(&path, content).map_err(|e| format!("can't write `{}`: {e}", path.display()))?;
         }
         Ok(())
     };
@@ -431,6 +449,7 @@ pub fn generate(options: &Options, cwd: &Path) -> Result<String, String> {
         Kind::Headless => "headless simulation",
         Kind::Server => "dedicated server",
         Kind::Plugin => "plugin crate",
+        Kind::Kit(kit) => &format!("{} game", kit.name()),
     };
     let from = match &engine {
         Engine::Released => "the released engine from crates.io".to_string(),
@@ -449,6 +468,7 @@ pub fn generate(options: &Options, cwd: &Path) -> Result<String, String> {
     let run = match options.kind {
         Kind::Headless => "cargo run",
         Kind::Server => "cargo run      # the server; `cargo run --example client` joins it",
+        Kind::Kit(_) => "cargo run      # play it; `ponko editor` opens its levels",
         Kind::TwoD | Kind::ThreeD | Kind::Plugin => "cargo run      # opens a window",
     };
     Ok(format!(
@@ -536,6 +556,22 @@ mod tests {
     }
 
     #[test]
+    fn a_kit_is_picked_by_its_name() {
+        for kit in Kit::ALL {
+            assert_eq!(parse(&["a", "--kit", kit.name()]).unwrap().kind, Kind::Kit(kit));
+            assert!(USAGE.contains(&format!("--kit {}", kit.name())), "{}", kit.name());
+        }
+        let e = parse(&["a", "--kit=chess"]).unwrap_err();
+        assert!(e.contains("no kit `chess`") && e.contains("platformer"), "{e}");
+        assert!(parse(&["a", "--kit"]).unwrap_err().starts_with("--kit needs a value"));
+        assert!(
+            parse(&["a", "--kit", "platformer", "--3d"])
+                .unwrap_err()
+                .contains("--kit")
+        );
+    }
+
+    #[test]
     fn conflicting_or_missing_arguments_are_errors() {
         assert!(parse(&[]).unwrap_err().starts_with("give the new project's path"));
         assert!(parse(&["a", "b"]).unwrap_err().contains("one project path only"));
@@ -604,7 +640,7 @@ mod tests {
     #[test]
     fn every_template_manifest_can_point_at_another_engine() {
         for kind in Kind::ALL {
-            let manifest = kind.files()[0].1;
+            let manifest = kind.text("Cargo.toml");
             let changed = set_engine(manifest, &Engine::Git("https://example.com/p".into())).unwrap();
             assert!(
                 changed.contains("ponko = { git = \"https://example.com/p\""),
@@ -627,7 +663,11 @@ mod tests {
             let message = generate(&options, &tmp.0).unwrap();
             assert!(message.contains(&format!("`my-{}`", kind.folder())), "{message}");
             let dir = tmp.0.join(&target);
-            for (name, _) in kind.files() {
+            for (name, content) in kind.files() {
+                assert!(dir.join(name).is_file(), "{name}");
+                if text(content).is_none() {
+                    continue;
+                }
                 let text = std::fs::read_to_string(dir.join(name)).unwrap();
                 assert!(!text.contains("{{"), "{name} still has a placeholder");
             }
@@ -640,7 +680,10 @@ mod tests {
                 "src/main.rs"
             };
             let main = std::fs::read_to_string(dir.join(entry)).unwrap();
-            assert!(main.contains(&format!("my_{}::", kind.folder())), "{main}");
+            assert!(
+                main.contains(&format!("my_{}::", kind.folder().replace('-', "_"))),
+                "{main}"
+            );
             assert!(!dir.join("cargo-generate.toml").exists());
         }
     }

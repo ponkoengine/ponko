@@ -1,0 +1,11 @@
+{
+  "format": "ponko-prefab",
+  "version": 1,
+  "components": {
+    "Transform2D": {},
+    "Spring": {"speed": 480.0},
+    "Sprite": {"texture": "art/spring.png", "region": {"min": [0, 0], "max": [16, 16]}, "z": 0.2},
+    "RigidBody": {"kind": "Fixed"},
+    "Collider": {"shape": {"Rect": {"size": [14, 8]}}, "sensor": true, "offset": [0, 4]}
+  }
+}
