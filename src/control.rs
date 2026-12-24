@@ -2385,9 +2385,11 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             }
             camera_json(ctx)
         }
-        // Windowed games answer it after the next frame (see `answer`);
-        // headless ones were refused above.
-        "screenshot" => return Err("screenshots are taken after the next frame".into()),
+        // Games that draw answer it after the next frame (see `answer`).
+        "screenshot" => {
+            let why = "there is no window to take a picture of; the game draws without one with PONKO_OFFSCREEN=1 or Game::draw_offscreen(true)";
+            return Err(why.into());
+        }
         // Not the engine's: a method the game or one of its plugins added.
         other => return game_methods::call(ctx, other, params),
     })
