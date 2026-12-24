@@ -763,8 +763,8 @@ arrive at one exact point. [Send them as a group](#sending-a-group) for a place
 each. Carving is available as described above;
 there is no predictive obstacle velocity.
 
-Slots and corridors persist across ticks. Capacity grows in powers of two up to
-16383 agents; excess agents wait. Obstacle changes make the same agents plan
+Slots and corridors persist across ticks, and through a
+[rollback](rollback.md#navmeshes). Obstacle changes make the same agents plan
 again as without avoidance, and those next to something that opened; a teleport
 recreates the agent's slot. The backend currently allocates query
 scratch during updates; avoid assuming allocation-free crowd simulation. The
