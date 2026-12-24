@@ -581,6 +581,65 @@ pub unsafe extern "C" fn ponko_ctx_measure_text_ex(
     })
 }
 
+/// How far from the left edge of the one-line `string` the place before its
+/// byte `index` is, in pixels: where a text field that the game draws itself
+/// puts its caret (Rust `Graphics::text_caret`). An index inside a character
+/// counts as its start, and one past the end as the end.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_text_caret(std::ptr::null_mut(), c"hi".as_ptr(), Default::default(), 16.0, 1, std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` must be null or live; `string` NUL-terminated; `out_x` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_text_caret(
+    ctx: *mut PonkoCtx,
+    string: *const c_char,
+    font: PonkoFont,
+    size: f32,
+    index: usize,
+    out_x: *mut f32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let string = text(string)?;
+            if !c.gfx.is_live(font_from_c(font)) {
+                return Err(invalid("unknown or freed font"));
+            }
+            out(out_x, c.gfx.text_caret(string, font_from_c(font), size, index))
+        })
+    })
+}
+
+/// The byte index of the place between two characters of the one-line
+/// `string` nearest to `x` pixels from its left edge: where a click puts the
+/// caret (Rust `Graphics::text_index_at`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_text_index_at(std::ptr::null_mut(), c"hi".as_ptr(), Default::default(), 16.0, 3.0, std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` must be null or live; `string` NUL-terminated; `out_index` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_text_index_at(
+    ctx: *mut PonkoCtx,
+    string: *const c_char,
+    font: PonkoFont,
+    size: f32,
+    x: f32,
+    out_index: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let string = text(string)?;
+            if !c.gfx.is_live(font_from_c(font)) {
+                return Err(invalid("unknown or freed font"));
+            }
+            out(out_index, c.gfx.text_index_at(string, font_from_c(font), size, x))
+        })
+    })
+}
+
 // ---- sound --------------------------------------------------------------------------
 
 /// Loads a sound (OGG Vorbis, MP3, FLAC, WAV with PCM or IMA ADPCM, AIFF) from the assets folder.

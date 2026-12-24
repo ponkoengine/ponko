@@ -794,6 +794,18 @@ impl Ctx {
             }
         }
         let glyphs = kept.unwrap_or(&fresh);
+        // Text too wide for a grid's narrow cell gets the room back that is
+        // kept free at its sides: "10" is read whole beside "9".
+        let mut width = width;
+        if !n.paint.wrap && n.rich().is_none() && ui.is_grid_cell(n) {
+            let widest = glyphs.lines.iter().fold(0.0f32, |w, line| w.max(line.size.x));
+            let kept_free = (side(layout.padding.left) - layout.padding.left)
+                .min(side(layout.padding.right) - layout.padding.right);
+            let more = ((widest - width) * 0.5).clamp(0.0, kept_free.max(0.0) * scale);
+            text_rect.min.x -= more;
+            text_rect.max.x += more;
+            width += 2.0 * more;
+        }
         if let Some(rich) = n.rich() {
             let rect = glyphs.rich_rect(text_rect, centred, n.label_vertical_center);
             let paint = crate::ui::UiPaint { color: ink, ..n.paint };

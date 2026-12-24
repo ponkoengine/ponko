@@ -583,6 +583,14 @@ pub struct PonkoSky {
     pub fog_sun_focus: f32,
     /// Light shafts: how much shadows cut the fog's sun glow, 0 (off) to 1.
     pub light_shafts: f32,
+    /// The height fog's tint looking toward the sun (alpha is ignored).
+    /// Default white: the plain color.
+    pub fog_sun_tint: PonkoColor,
+    /// The height fog's tint looking away from the sun. Default white.
+    pub fog_away_tint: PonkoColor,
+    /// How strongly the distance fog glows toward the sun, as a share of
+    /// `fog_sun_glow`. Default 1.
+    pub fog_distance_glow: f32,
 }
 
 /// Which way sunlight travels at `hour` o'clock, for a day and night cycle
@@ -2857,6 +2865,9 @@ pub unsafe extern "C" fn ponko_ctx_sky(ctx: *mut PonkoCtx, out_sky: *mut PonkoSk
                     fog_sun_glow: s.fog_sun_glow,
                     fog_sun_focus: s.fog_sun_focus,
                     light_shafts: s.light_shafts,
+                    fog_sun_tint: to_c(s.fog_sun_tint),
+                    fog_away_tint: to_c(s.fog_away_tint),
+                    fog_distance_glow: s.fog_distance_glow,
                 },
             )
         })
@@ -2864,7 +2875,7 @@ pub unsafe extern "C" fn ponko_ctx_sky(ctx: *mut PonkoCtx, out_sky: *mut PonkoSk
 }
 
 /// Changes the sky and fog. Haze, stars, fog density, the distance fog's
-/// distances and the sun glow can't be negative; the sun's size and the fog
+/// distances and glow and the sun glow can't be negative; the sun's size and the fog
 /// falloff must be above 0; the glow's focus is from 0 to under 1; light
 /// shafts are from 0 to 1.
 /// # Safety
@@ -2892,12 +2903,27 @@ pub unsafe extern "C" fn ponko_ctx_set_sky(ctx: *mut PonkoCtx, sky: *const Ponko
                 s.fog_sun_glow,
                 s.fog_sun_focus,
                 s.light_shafts,
+                s.fog_sun_tint.r,
+                s.fog_sun_tint.g,
+                s.fog_sun_tint.b,
+                s.fog_away_tint.r,
+                s.fog_away_tint.g,
+                s.fog_away_tint.b,
+                s.fog_distance_glow,
             ]
             .iter()
             .all(|v| v.is_finite());
-            let negative = [s.haze, s.stars, s.fog_density, s.fog_start, s.fog_end, s.fog_sun_glow]
-                .iter()
-                .any(|&v| v < 0.0);
+            let negative = [
+                s.haze,
+                s.stars,
+                s.fog_density,
+                s.fog_start,
+                s.fog_end,
+                s.fog_sun_glow,
+                s.fog_distance_glow,
+            ]
+            .iter()
+            .any(|&v| v < 0.0);
             if !finite || negative {
                 return Err(invalid(
                     "haze, stars, fog density, distances and glow can't be negative",
@@ -2929,6 +2955,9 @@ pub unsafe extern "C" fn ponko_ctx_set_sky(ctx: *mut PonkoCtx, sky: *const Ponko
             sky.fog_sun_glow = s.fog_sun_glow;
             sky.fog_sun_focus = s.fog_sun_focus;
             sky.light_shafts = s.light_shafts;
+            sky.fog_sun_tint = to_c(s.fog_sun_tint);
+            sky.fog_away_tint = to_c(s.fog_away_tint);
+            sky.fog_distance_glow = s.fog_distance_glow;
             Ok(())
         })
     })
@@ -5213,10 +5242,11 @@ mod tests {
     #[test]
     fn preset_levels_follow_the_c_numbering() {
         let levels = [
-            (GraphicsQuality::Low, 0),
-            (GraphicsQuality::Medium, 1),
-            (GraphicsQuality::High, 2),
-            (GraphicsQuality::Ultra, 3),
+            (GraphicsQuality::Minimal, 0),
+            (GraphicsQuality::Low, 1),
+            (GraphicsQuality::Medium, 2),
+            (GraphicsQuality::High, 3),
+            (GraphicsQuality::Ultra, 4),
         ];
         for (quality, level) in levels {
             assert_eq!(level_to_c(quality), level, "{quality:?}");

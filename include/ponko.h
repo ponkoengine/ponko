@@ -350,15 +350,15 @@
 
 #define PONKO_QUERY_FILTER_EX_VERSION 1
 
-#define PONKO_MATERIAL_DESC_EX_VERSION 7
+#define PONKO_MATERIAL_DESC_EX_VERSION 8
 
 #define PONKO_TEXTURE_MAP_COUNT 21
 
 #define PONKO_NAV_BAKE_SETTINGS_EX_VERSION 1
 
-#define PONKO_LIGHTING_EX_VERSION 2
+#define PONKO_LIGHTING_EX_VERSION 3
 
-#define PONKO_POST_EX_VERSION 6
+#define PONKO_POST_EX_VERSION 7
 
 #define PONKO_PARTICLE_SETTINGS3D_EX_VERSION 2
 
@@ -413,6 +413,8 @@
 #define PONKO_BAKE_MODEL_VERSION 1
 
 #define PONKO_BAKED_LIGHTING_INFO_VERSION 1
+
+#define PONKO_MODEL_NAME_SIZE 64
 
 #define PONKO_SKY_KIT_VERSION 1
 
@@ -751,7 +753,19 @@ typedef enum PonkoUiEventKind {
   PONKO_UI_EVENT_DROPPED,
   PONKO_UI_EVENT_ROWS_SHOWN,
   PONKO_UI_EVENT_ANIMATION_DONE,
+  PONKO_UI_EVENT_LINK_CLICKED,
 } PonkoUiEventKind;
+
+typedef enum PonkoQualityAutotuneReason {
+  PONKO_QUALITY_GPU_UNAVAILABLE = 0,
+  PONKO_QUALITY_FROZEN = 1,
+  PONKO_QUALITY_OBSERVING = 2,
+  PONKO_QUALITY_COOLDOWN = 3,
+  PONKO_QUALITY_OVER_BUDGET = 4,
+  PONKO_QUALITY_UNDER_BUDGET = 5,
+  PONKO_QUALITY_BOUNDS_OR_PINNED = 6,
+  PONKO_QUALITY_INSUFFICIENT_HEADROOM = 7,
+} PonkoQualityAutotuneReason;
 
 enum PonkoPluralCategory
 #ifdef __cplusplus
@@ -1378,6 +1392,7 @@ typedef enum PonkoUiCellKind {
   PONKO_UI_CELL_FLAG,
   PONKO_UI_CELL_COLOR,
   PONKO_UI_CELL_TEXTURE,
+  PONKO_UI_CELL_ROWS,
 } PonkoUiCellKind;
 
 typedef enum PonkoUiLengthKind {
@@ -1942,6 +1957,53 @@ typedef enum PonkoPlayerAway {
   PONKO_PLAYER_AWAY_SUSPENDED = 4,
 } PonkoPlayerAway;
 
+enum PonkoPress
+#ifdef __cplusplus
+  : uint32_t
+#endif // __cplusplus
+ {
+  PONKO_PRESS_ONCE = 0,
+  PONKO_PRESS_HELD = 1,
+  PONKO_PRESS_TWICE = 2,
+};
+#ifndef __cplusplus
+typedef uint32_t PonkoPress;
+#endif // __cplusplus
+
+enum PonkoUiPin
+#ifdef __cplusplus
+  : uint32_t
+#endif // __cplusplus
+ {
+  PONKO_UI_PIN_NONE = 0,
+  PONKO_UI_PIN_TOP_LEFT,
+  PONKO_UI_PIN_TOP,
+  PONKO_UI_PIN_TOP_RIGHT,
+  PONKO_UI_PIN_LEFT,
+  PONKO_UI_PIN_CENTER,
+  PONKO_UI_PIN_RIGHT,
+  PONKO_UI_PIN_BOTTOM_LEFT,
+  PONKO_UI_PIN_BOTTOM,
+  PONKO_UI_PIN_BOTTOM_RIGHT,
+};
+#ifndef __cplusplus
+typedef uint32_t PonkoUiPin;
+#endif // __cplusplus
+
+enum PonkoUiDevice
+#ifdef __cplusplus
+  : uint32_t
+#endif // __cplusplus
+ {
+  PONKO_UI_DEVICE_IN_USE = 0,
+  PONKO_UI_DEVICE_POINTER,
+  PONKO_UI_DEVICE_TOUCH,
+  PONKO_UI_DEVICE_CONTROLLER,
+};
+#ifndef __cplusplus
+typedef uint32_t PonkoUiDevice;
+#endif // __cplusplus
+
 typedef struct PonkoAccess PonkoAccess;
 
 typedef struct PonkoActionMap PonkoActionMap;
@@ -2036,6 +2098,8 @@ typedef struct PonkoProfileScope PonkoProfileScope;
 
 typedef struct PonkoRetargeter PonkoRetargeter;
 
+typedef struct PonkoSaveSlots PonkoSaveSlots;
+
 typedef struct PonkoSnapshotStream PonkoSnapshotStream;
 
 typedef struct PonkoSteamLobby PonkoSteamLobby;
@@ -2081,6 +2145,12 @@ typedef struct PonkoActionBinding {
   uint32_t third;
   uint32_t fourth;
   float deadzone;
+  uint32_t press;
+  float press_seconds;
+  bool together;
+  uint32_t with_kind;
+  uint32_t with_pad;
+  uint32_t with_first;
 } PonkoActionBinding;
 
 typedef struct PonkoVec2 {
@@ -3882,6 +3952,9 @@ typedef struct PonkoSky {
   float fog_sun_glow;
   float fog_sun_focus;
   float light_shafts;
+  struct PonkoColor fog_sun_tint;
+  struct PonkoColor fog_away_tint;
+  float fog_distance_glow;
 } PonkoSky;
 
 typedef struct PonkoGraphicsQuality {
@@ -4147,6 +4220,14 @@ typedef struct PonkoUiSounds {
   float gap;
 } PonkoUiSounds;
 
+typedef struct PonkoUiRows {
+  const char *const *columns;
+  size_t column_count;
+  const struct PonkoUiCell *cells;
+  const uint64_t *keys;
+  size_t row_count;
+} PonkoUiRows;
+
 typedef struct PonkoUiCell {
   uint32_t kind;
   const char *text;
@@ -4154,6 +4235,7 @@ typedef struct PonkoUiCell {
   double number;
   struct PonkoColor color;
   struct PonkoTexture texture;
+  const struct PonkoUiRows *rows;
 } PonkoUiCell;
 
 typedef struct PonkoUiNavigation {
@@ -4267,6 +4349,12 @@ typedef struct PonkoUiLayout {
   const char *const *grid_row_names;
   size_t grid_row_name_count;
   const char *grid_area;
+  uint32_t pin;
+  struct PonkoVec2 offset;
+  bool fill_width;
+  bool fill_height;
+  bool bleed;
+  bool mirrored;
 } PonkoUiLayout;
 
 typedef struct PonkoUiPaint {
@@ -4423,6 +4511,35 @@ typedef struct PonkoTargetEffect {
   bool has_material;
   struct PonkoMaterial material;
 } PonkoTargetEffect;
+
+typedef struct PonkoSaveSlot {
+  const char *name;
+  const char *text;
+  int64_t saved_at_ms;
+  double seconds_ago;
+  double playtime;
+  bool from_newer_version;
+  bool broken;
+} PonkoSaveSlot;
+
+typedef struct PonkoQualityAutotune {
+  float target_gpu_ms;
+  float min_render_scale;
+  float max_render_scale;
+  uint32_t min_shadow_resolution;
+  uint32_t max_shadow_resolution;
+} PonkoQualityAutotune;
+
+typedef struct PonkoQualityAutotuneStatus {
+  struct PonkoQualityAutotune policy;
+  float render_scale;
+  uint32_t shadow_resolution;
+  bool render_scale_pinned;
+  bool shadow_resolution_pinned;
+  bool frozen;
+  enum PonkoQualityAutotuneReason reason;
+  uint64_t changes;
+} PonkoQualityAutotuneStatus;
 
 typedef struct PonkoReadback {
   uint32_t id;
@@ -4625,6 +4742,10 @@ typedef struct PonkoMaterialDescEx {
   struct PonkoMaterialInputs custom_inputs;
   float tile_size;
   bool tile_follows_model;
+  float alpha_cutoff;
+  float weathering;
+  float fog_limit;
+  float in_front;
 } PonkoMaterialDescEx;
 
 typedef struct PonkoNavBakeSettingsEx {
@@ -4666,6 +4787,8 @@ typedef struct PonkoLightingEx {
   float shadow_sun_size_degrees;
   float shadow_sun_step;
   float shadow_strength;
+  float shadow_splits[3];
+  bool shadow_lag;
 } PonkoLightingEx;
 
 typedef struct PonkoPost {
@@ -4726,6 +4849,9 @@ typedef struct PonkoPostEx {
   float auto_exposure_neutral_band;
   float auto_exposure_correction;
   bool auto_exposure_proportional;
+  float motion_blur;
+  float film_grain;
+  float film_grain_response;
 } PonkoPostEx;
 
 typedef struct PonkoPostVolume {
@@ -5257,7 +5383,21 @@ typedef struct PonkoModelLight {
   struct PonkoSpotLight3D spot;
   struct PonkoColor sun_color;
   float sun_intensity;
+  char name[PONKO_MODEL_NAME_SIZE];
+  int32_t joint;
 } PonkoModelLight;
+
+typedef struct PonkoModelCamera {
+  char name[PONKO_MODEL_NAME_SIZE];
+  struct PonkoTransform3D transform;
+  bool orthographic;
+  float fov_y;
+  float aspect;
+  float half_width;
+  float half_height;
+  float near_plane;
+  float far_plane;
+} PonkoModelCamera;
 
 typedef struct PonkoSkyKit {
   uint32_t struct_size;
@@ -7161,6 +7301,18 @@ enum PonkoStatus ponko_ctx_spawn_scene(struct PonkoCtx *ctx,
                                        struct PonkoTransform2D at,
                                        uint64_t *out_root);
 
+enum PonkoStatus ponko_ctx_scene_entity(struct PonkoCtx *ctx,
+                                        uint64_t root,
+                                        uint64_t id,
+                                        uint64_t *out_entity,
+                                        bool *out_found);
+
+enum PonkoStatus ponko_ctx_scene_entities(struct PonkoCtx *ctx,
+                                          uint64_t root,
+                                          uint64_t *entities,
+                                          size_t capacity,
+                                          size_t *out_count);
+
 enum PonkoStatus ponko_ctx_spawn_scene3d(struct PonkoCtx *ctx,
                                          const char *path,
                                          struct PonkoTransform3D at,
@@ -7239,6 +7391,8 @@ enum PonkoStatus ponko_game_vsync(struct PonkoGame *game, bool on);
 enum PonkoStatus ponko_game_msaa(struct PonkoGame *game, uint32_t samples);
 
 enum PonkoStatus ponko_game_fullscreen(struct PonkoGame *game, bool on);
+
+enum PonkoStatus ponko_game_resizable(struct PonkoGame *game, bool on);
 
 enum PonkoStatus ponko_game_spatial_grid(struct PonkoGame *game, float cell_size);
 
@@ -7963,6 +8117,20 @@ enum PonkoStatus ponko_ctx_measure_text_ex(struct PonkoCtx *ctx,
                                            struct PonkoFont font,
                                            float size,
                                            struct PonkoVec2 *out_size);
+
+enum PonkoStatus ponko_ctx_text_caret(struct PonkoCtx *ctx,
+                                      const char *string,
+                                      struct PonkoFont font,
+                                      float size,
+                                      size_t index,
+                                      float *out_x);
+
+enum PonkoStatus ponko_ctx_text_index_at(struct PonkoCtx *ctx,
+                                         const char *string,
+                                         struct PonkoFont font,
+                                         float size,
+                                         float x,
+                                         size_t *out_index);
 
 enum PonkoStatus ponko_ctx_load_sound(struct PonkoCtx *ctx,
                                       const char *path,
@@ -11184,6 +11352,18 @@ enum PonkoStatus ponko_ctx_ui_action_row(struct PonkoCtx *ctx,
                                          const char *name,
                                          int64_t *out_row);
 
+enum PonkoStatus ponko_ctx_ui_action_rows(struct PonkoCtx *ctx,
+                                          uint64_t target,
+                                          uint64_t screen,
+                                          const char *name,
+                                          size_t *out_rows,
+                                          size_t capacity,
+                                          size_t *out_count);
+
+enum PonkoStatus ponko_ctx_ui_device(struct PonkoCtx *ctx, uint64_t target, uint32_t *out_device);
+
+enum PonkoStatus ponko_ctx_ui_set_device(struct PonkoCtx *ctx, uint64_t target, uint32_t device);
+
 enum PonkoStatus ponko_ctx_ui_dropped_row(struct PonkoCtx *ctx,
                                           uint64_t target,
                                           uint64_t screen,
@@ -11560,6 +11740,31 @@ enum PonkoStatus ponko_ctx_ui_name(struct PonkoCtx *ctx,
 
 enum PonkoStatus ponko_ctx_ui_take_click(struct PonkoCtx *ctx, uint64_t target, uint64_t *out_id);
 
+enum PonkoStatus ponko_ctx_ui_set_rich(struct PonkoCtx *ctx, uint64_t target, uint64_t id, bool on);
+
+enum PonkoStatus ponko_ctx_ui_set_italic(struct PonkoCtx *ctx,
+                                         uint64_t target,
+                                         uint64_t id,
+                                         bool on);
+
+enum PonkoStatus ponko_ctx_ui_set_inline_image(struct PonkoCtx *ctx,
+                                               uint64_t target,
+                                               const char *name,
+                                               struct PonkoTexture texture);
+
+enum PonkoStatus ponko_ctx_ui_set_inline_font(struct PonkoCtx *ctx,
+                                              uint64_t target,
+                                              const char *name,
+                                              struct PonkoFont font);
+
+enum PonkoStatus ponko_ctx_ui_link(struct PonkoCtx *ctx,
+                                   uint64_t target,
+                                   uint64_t id,
+                                   uint64_t index,
+                                   char *buffer,
+                                   size_t capacity,
+                                   size_t *out_len);
+
 enum PonkoStatus ponko_ctx_ui_add_dropdown(struct PonkoCtx *ctx,
                                            uint64_t target,
                                            uint64_t parent,
@@ -11921,6 +12126,25 @@ enum PonkoStatus ponko_ctx_ecs_diagnostics(struct PonkoCtx *ctx,
                                            size_t capacity,
                                            size_t *out_len);
 
+enum PonkoStatus ponko_read_list(const char *json,
+                                 const char *at,
+                                 const struct PonkoField *fields,
+                                 size_t field_count,
+                                 size_t size,
+                                 void *values,
+                                 size_t capacity,
+                                 size_t *out_count);
+
+enum PonkoStatus ponko_ctx_load_list(struct PonkoCtx *ctx,
+                                     const char *path,
+                                     const char *at,
+                                     const struct PonkoField *fields,
+                                     size_t field_count,
+                                     size_t size,
+                                     void *values,
+                                     size_t capacity,
+                                     size_t *out_count);
+
 enum PonkoStatus ponko_ctx_set_lod_hysteresis(struct PonkoCtx *ctx,
                                               uint64_t entity,
                                               float fraction);
@@ -11978,6 +12202,34 @@ enum PonkoStatus ponko_ctx_storage_take_write_errors(struct PonkoCtx *ctx,
                                                      size_t capacity,
                                                      size_t *out_len);
 
+enum PonkoStatus ponko_ctx_save_slot(struct PonkoCtx *ctx,
+                                     const char *slot,
+                                     const char *note,
+                                     bool picture);
+
+enum PonkoStatus ponko_ctx_set_save_note(struct PonkoCtx *ctx, const char *note, bool picture);
+
+enum PonkoStatus ponko_ctx_save_slots(struct PonkoCtx *ctx, struct PonkoSaveSlots **out_slots);
+
+size_t ponko_save_slots_count(const struct PonkoSaveSlots *slots);
+
+enum PonkoStatus ponko_save_slots_get(const struct PonkoSaveSlots *slots,
+                                      size_t index,
+                                      struct PonkoSaveSlot *out_slot);
+
+enum PonkoStatus ponko_save_slots_picture(const struct PonkoSaveSlots *slots,
+                                          size_t index,
+                                          struct PonkoCtx *ctx,
+                                          struct PonkoTexture *out_texture,
+                                          bool *out_found);
+
+void ponko_save_slots_free(struct PonkoSaveSlots *slots);
+
+enum PonkoStatus ponko_ctx_latest_save_slot(struct PonkoCtx *ctx,
+                                            char *buffer,
+                                            size_t capacity,
+                                            size_t *out_len);
+
 enum PonkoStatus ponko_ctx_ui_immediate_font(struct PonkoCtx *ctx, struct PonkoFont *out_font);
 
 enum PonkoStatus ponko_ctx_set_ui_immediate_font(struct PonkoCtx *ctx, struct PonkoFont font);
@@ -12026,6 +12278,20 @@ enum PonkoStatus ponko_world_set_real_time(struct PonkoWorld *world, uint64_t en
 enum PonkoStatus ponko_world_is_real_time(struct PonkoWorld *world, uint64_t entity, bool *out_on);
 
 enum PonkoStatus ponko_ctx_reset_motion(struct PonkoCtx *ctx, uint64_t entity);
+
+struct PonkoQualityAutotune ponko_quality_autotune_default(void);
+
+enum PonkoStatus ponko_ctx_set_quality_autotune(struct PonkoCtx *ctx,
+                                                const struct PonkoQualityAutotune *policy);
+
+enum PonkoStatus ponko_ctx_freeze_quality_autotune(struct PonkoCtx *ctx, bool frozen);
+
+enum PonkoStatus ponko_ctx_pin_render_scale(struct PonkoCtx *ctx, float scale);
+
+enum PonkoStatus ponko_ctx_pin_shadow_resolution(struct PonkoCtx *ctx, uint32_t resolution);
+
+enum PonkoStatus ponko_ctx_quality_autotune_status(struct PonkoCtx *ctx,
+                                                   struct PonkoQualityAutotuneStatus *out_status);
 
 enum PonkoStatus ponko_ctx_read_gpu_buffer(struct PonkoCtx *ctx,
                                            struct PonkoGpuBuffer buffer,
@@ -13567,6 +13833,28 @@ enum PonkoStatus ponko_input_scenario_touch_drag(struct PonkoInputScenario *scen
 enum PonkoStatus ponko_input_scenario_safe_insets(struct PonkoInputScenario *scenario,
                                                   uint64_t tick,
                                                   struct PonkoSafeInsets insets);
+
+enum PonkoStatus ponko_ctx_load_lights(struct PonkoCtx *ctx,
+                                       const char *path,
+                                       struct PonkoModelLight *out_lights,
+                                       size_t capacity,
+                                       size_t *out_count);
+
+enum PonkoStatus ponko_ctx_load_cameras(struct PonkoCtx *ctx,
+                                        const char *path,
+                                        struct PonkoModelCamera *out_cameras,
+                                        size_t capacity,
+                                        size_t *out_count);
+
+enum PonkoStatus ponko_ctx_spawn_light(struct PonkoCtx *ctx,
+                                       const struct PonkoModelLight *light,
+                                       struct PonkoTransform3D at,
+                                       uint64_t *out_entity,
+                                       bool *out_spawned);
+
+enum PonkoStatus ponko_model_camera_apply(const struct PonkoModelCamera *shot,
+                                          struct PonkoTransform3D at,
+                                          struct PonkoCamera3D *camera);
 
 struct PonkoModelLight ponko_model_light_default(void);
 

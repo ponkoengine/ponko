@@ -563,6 +563,27 @@ let game = Game::new("Reef", 800, 600)
 # let _ = game;
 ```
 
+### When somebody pauses
+
+A pause stops the ticks of one machine, not the others. Nobody loses their place
+by it, however long it takes:
+
+- **A client that pauses**, for a menu or a coffee, stands still for the others and
+  stays in the game. What the server sends goes on being shown behind the menu, so
+  right after the pause it sees what is there now. Its own systems and its own
+  player don't run.
+- **A host that pauses** stops the game for everybody: nothing moves but what each
+  client predicts for its own player, which is put back afterwards. Who joins
+  meanwhile is let in, and gets the world when it goes on.
+- **Events wait** for the first tick after the pause and come then, in order. The
+  newest 4096 of each player are kept, up to 4 MB. What a frame system sends
+  during the pause goes at once.
+
+To stop the game for everybody, let the host change a
+[shared state](#the-round-the-clock-the-score) that
+[pauses](states.md#a-stack-pause-over-play): every client goes there too, and can show why nothing moves. In a
+game that goes on without a player, open the menu without a pause.
+
 ### When the host leaves
 
 The player who hosts goes to bed, or their battery is empty. Unless told

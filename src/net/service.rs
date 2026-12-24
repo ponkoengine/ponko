@@ -693,6 +693,9 @@ impl Networking {
         // the world.
         self.replication
             .follow_session(self.messages.as_ref(), world, self.session.is_away());
+        if let Some(messages) = &mut self.messages {
+            self.replication.go_on_in_a_pause(messages, world, events);
+        }
     }
 }
 

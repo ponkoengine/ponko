@@ -17,6 +17,7 @@ use super::build::{UiBuilder, UiLayout};
 use super::navigation::KeySteps;
 use super::retained::{Drag, Screen, Ui, UiEvent, UiId, UiInput, UiWidget};
 use super::still::Sought;
+use super::widgets_draw::PaintState;
 use crate::actions::ButtonBinding;
 use crate::camera::Rect;
 use crate::input::Key;
@@ -1819,7 +1820,11 @@ impl Ui {
     /// The drop target under `pointer` that `item` can go to: not the item
     /// itself or a node under it.
     pub(super) fn drop_target_at(&self, item: UiId, pointer: Vec2) -> Option<UiId> {
-        let mut at = self.hit_test(pointer);
+        self.drop_target_around(item, self.hit_test(pointer))
+    }
+
+    /// The drop target that node `at` is or is in, and `item` can go to.
+    fn drop_target_around(&self, item: UiId, mut at: Option<UiId>) -> Option<UiId> {
         while let Some(a) = at {
             if a == item && self.is_where_taken(item) {
                 // The item itself, or under it: look past it.
@@ -1832,6 +1837,22 @@ impl Ui {
             at = self.parent(a);
         }
         None
+    }
+
+    /// How drop target `id` is drawn while the item that is dragged or
+    /// carried would land on it.
+    pub(super) fn landing_state(&self, id: UiId) -> Option<PaintState> {
+        let item = self.dragging()?;
+        if !self.is_drop_target(id) {
+            return None;
+        }
+        if self.widgets.dragging.is_some() {
+            // What the pointer is over is known already: no hit test for
+            // each slot of an inventory.
+            return (self.drop_target_around(item, self.hovered) == Some(id)).then_some(PaintState::Hovered);
+        }
+        let itself = id == item && self.is_where_taken(item);
+        (self.focus == Some(id) && !itself).then_some(PaintState::Focused)
     }
 
     /// A pointer press and release on `id`.
