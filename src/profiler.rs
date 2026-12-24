@@ -34,25 +34,8 @@ use std::path::PathBuf;
 
 use crate::perf::SystemTiming;
 use crate::render::RenderStats;
-
-/// One GPU pass of a frame, from [`Perf::gpu_passes`](crate::perf::Perf::gpu_passes).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct GpuPass {
-    /// What the pass draws ("shadows 0", "opaque", "bloom", ...). Passes
-    /// with the same name in one frame are added together.
-    pub name: &'static str,
-    /// Its GPU time in milliseconds, smoothed over recent frames.
-    pub ms: f32,
-}
-
-/// A pass in one frame's raw GPU timeline.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct PassSpan {
-    pub name: &'static str,
-    /// Start, in ms after the frame's first timestamp.
-    pub start_ms: f32,
-    pub ms: f32,
-}
+pub use crate::render::report::GpuPass;
+pub(crate) use crate::render::report::PassSpan;
 
 /// Frame-time statistics over the last few seconds, from
 /// [`Perf::frame_stats`](crate::perf::Perf::frame_stats). All times in milliseconds;

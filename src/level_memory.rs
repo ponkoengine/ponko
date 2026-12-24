@@ -387,6 +387,86 @@ impl Ctx {
         true
     }
 
+    /// Goes to a level file of the editor for good: the world becomes
+    /// `assets/<path>` as [`load_scene`](Self::load_scene) makes it, with its
+    /// look and its camera, and it is as it was when the player left it. For
+    /// a game that shows one level at a time.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # use ponko::tilemap::LevelOptions;
+    /// # fn through_the_door(ctx: &mut Ctx) -> Result<(), Error> {
+    /// ctx.go_to_level("levels/crypt.json", LevelOptions::default())?;
+    /// // Later: the chests that were opened are open, and the player stands
+    /// // at the door it went through.
+    /// ctx.go_to_level("levels/village.json", LevelOptions::default())?;
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// It [leaves](Self::leave_level) every level that is open, so they are
+    /// remembered as [`enter_level`](Self::enter_level) says, and enters this
+    /// one. What the game spawned is gone, unless it had [`BelongsToLevel`]:
+    /// that waits in its level. Resources
+    /// stay, as with `load_scene`. For a new game, call
+    /// [`forget_levels`](Self::forget_levels) first.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`load_scene`](Self::load_scene). The world and the memory
+    /// stay as they are then.
+    pub fn go_to_level(&mut self, path: &str, options: LevelOptions) -> Result<(), Error> {
+        let mut memory = self.level_memory().clone();
+        for (root, _) in self.entered_levels() {
+            if let Some((name, level)) = self.look_at_level(root, false) {
+                memory.levels.insert(name, level);
+            }
+        }
+        self.load_scene(path)?;
+        let was = memory.levels.get(path).cloned();
+        *self.level_memory() = memory;
+        // What its file has; a map's tiles and the like come with those.
+        let file = self.read_scene_json(path)?;
+        let ids = file["entities"].as_array().into_iter().flatten();
+        let ids = ids.filter_map(|item| item["entity"].as_u64());
+        let of_file: Vec<(u64, Entity)> = ids
+            .map(|id| (id, Entity::from_bits(id)))
+            .filter(|&(_, e)| self.world.is_alive(e))
+            .collect();
+        let entered = Entered {
+            name: path.to_string(),
+            path: path.to_string(),
+            options,
+            objects: Vec::new(),
+            before: JsonMap::new(),
+        };
+        let root = self.world.spawn((SceneRoot::of(path, of_file.clone()), entered));
+        for (_, e) in of_file {
+            self.world.insert(e, BelongsToLevel(root));
+        }
+        self.watch_objects(root);
+        self.recall(root, was.as_ref());
+        Ok(())
+    }
+
+    /// For a new game: takes every [entered](Self::enter_level) level out of
+    /// the world and forgets what the levels remember. The next one is as in
+    /// its file.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # use ponko::tilemap::LevelOptions;
+    /// # fn new_game(ctx: &mut Ctx) -> Result<(), Error> {
+    /// ctx.forget_levels();
+    /// ctx.go_to_level("levels/village.json", LevelOptions::default())?;
+    /// # Ok(()) }
+    /// ```
+    pub fn forget_levels(&mut self) {
+        for (root, _) in self.entered_levels() {
+            self.despawn_with_all(root);
+        }
+        self.level_memory().forget_all();
+    }
+
     /// The root of the [entered](Self::enter_level) level called `name` (its
     /// path, or the name [`enter_level_as`](Self::enter_level_as) gave it), if
     /// it is open.
@@ -495,8 +575,7 @@ impl Ctx {
         if let Some(level) = self.world.get::<LevelRoot>(root) {
             for &e in &level.entities {
                 if let Some(o) = self.world.get::<LevelObject>(e) {
-                    let key = o.properties.str("iid").map_or_else(|| o.id.to_string(), str::to_string);
-                    out.push((key, vec![o.class.clone(), o.name.clone()], e));
+                    out.push((o.key(), vec![o.class.clone(), o.name.clone()], e));
                 }
             }
         }

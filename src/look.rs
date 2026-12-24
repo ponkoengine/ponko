@@ -16,6 +16,8 @@ use crate::camera::Rect;
 use crate::color::Color;
 use crate::error::{Error, ErrorKind};
 use crate::material_file::hex;
+use crate::reflect::parts::Part;
+use crate::reflect::{Form, schema_item};
 
 pub(crate) mod show;
 pub use show::LookChange;
@@ -23,6 +25,11 @@ pub use show::LookChange;
 /// What a file says first, to be known as a look.
 pub(crate) const FORMAT: &str = "ponko-look";
 const VERSION: u64 = 1;
+
+::inventory::submit! { Part::File(|| schema_item(FORMAT, None, Some(Form::of::<LevelLook>()))) }
+// How a level looks is each player's own: one may fade to another.
+::inventory::submit! { Part::Unhashed(std::any::type_name::<LevelLook>) }
+
 /// How many looks may be based on each other in a row.
 const MAX_BASES: usize = 16;
 

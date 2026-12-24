@@ -1519,8 +1519,9 @@ pub(super) fn compose_material(user: &str, decals: bool, gi: bool) -> String {
     let mut source = String::with_capacity(
         MESH_PRELUDE.len() + decal_code.len() + gi_code.len() + baked_code.len() + user.len() + MESH_MAIN.len() + 200,
     );
-    let layered = user == crate::three::LAYERED_SHADER || user == crate::three::api::LAYERED_MULTI_UV_SHADER;
-    let multi_uv = user == crate::three::api::MULTI_UV_SHADER || user == crate::three::api::LAYERED_MULTI_UV_SHADER;
+    let layered = user == crate::three::LAYERED_SHADER || user == crate::three::gpu_material::LAYERED_MULTI_UV_SHADER;
+    let multi_uv = user == crate::three::gpu_material::MULTI_UV_SHADER
+        || user == crate::three::gpu_material::LAYERED_MULTI_UV_SHADER;
     let prelude = if layered {
         std::borrow::Cow::Owned(MESH_PRELUDE.replacen(LAYERS_OFF, LAYERS_ON, 1))
     } else {

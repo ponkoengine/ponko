@@ -1064,8 +1064,8 @@ fn skinned_models_keep_up_as_their_number_changes() {
     // On several cores, where a frame can look only at what changed.
     SERIAL.set(Some(false));
     let mut scene = Scene::new(400);
-    // Models with a material override: their mesh ids follow the skinned
-    // models', so they are numbered again whenever those change in number.
+    // Models with a material override: their mesh ids are past the skinned
+    // models', but don't move when those change in number.
     for &e in &scene.models[190..196] {
         scene.world.insert(e, ModelMaterial(Material { id: 2 }));
     }
@@ -1099,12 +1099,73 @@ fn skinned_models_keep_up_as_their_number_changes() {
             scene.camera.position.x += 3.0;
         }
         most = most.max(scene.check(&format!("step {step}: {n} skinned models")));
-        // Renumbered overrides look again at the models with one, not at all.
         let stats = scene.frame.model_stats();
         assert!(stats.incremental, "step {step}: looked only at what changed");
-        assert!(stats.visits <= 6, "step {step}: {} models looked at", stats.visits);
+        assert_eq!(stats.visits, 0, "step {step}: no model changed");
     }
     assert!(most > plain, "skinned models were drawn");
+}
+
+/// Tiles with meshes and materials of their own come and go: only their
+/// models are looked at, however many others stay, and ids nobody uses any
+/// more are given out again.
+#[test]
+fn streamed_tiles_leave_the_ids_of_the_models_that_stay() {
+    SERIAL.set(Some(false));
+    let mut scene = Scene::new(900);
+    let material = |id: usize| ModelMaterial(Material { id: id as u32 });
+    for (i, &e) in scene.models.iter().enumerate() {
+        scene.world.insert(e, material(i % 7));
+    }
+    scene.check("the models that stay");
+    let numbering = scene.frame.material_overrides.numbering;
+    let staying = scene.frame.material_overrides.list.len();
+    let ids = |scene: &Scene| scene.frame.material_overrides.list[..staying].to_vec();
+    let stay = ids(&scene);
+    let mut tiles: std::collections::VecDeque<Vec<Entity>> = Default::default();
+    for step in 0..60 {
+        // A mesh of its own, and twelve materials nobody drew before.
+        let mesh = scene.assets.bounds.len() as u32;
+        scene.assets.bounds.push((Vec3::ZERO, 1.0));
+        let tile = (0..24)
+            .map(|k| {
+                let at = Transform3D::at(Vec3::new(k as f32 - 12.0, 2.0, step as f32 % 9.0));
+                let look = material(100 + step * 12 + k % 12);
+                scene.world.spawn((at, Model::new(Mesh { id: mesh }), look))
+            })
+            .collect();
+        tiles.push_back(tile);
+        if tiles.len() > 3 {
+            for e in tiles.pop_front().unwrap() {
+                scene.world.despawn(e);
+            }
+        }
+        scene.check(&format!("tile {step}"));
+        let stats = scene.frame.model_stats();
+        let (incremental, visits) = (stats.incremental, stats.visits);
+        // The 24 that came, and the 24 that went for each part they lost.
+        assert!(incremental && visits <= 72, "tile {step}: {visits} models looked at");
+        assert_eq!(
+            scene.frame.material_overrides.numbering, numbering,
+            "tile {step}: numbered again"
+        );
+        assert!(ids(&scene) == stay, "tile {step}: the ids of the models that stay");
+    }
+    let most = scene.frame.material_overrides.list.len();
+    assert!(most < 500, "{most} ids, of which {} are in use", staying + 36);
+
+    // Of two overrides one is taken off: the other counts at once.
+    let e = scene.models[3];
+    scene
+        .world
+        .insert(e, ModelMaterials::new(&[(0usize, Material { id: 5 })]));
+    scene.check("a part list beside the material");
+    scene.world.remove::<ModelMaterial>(e);
+    scene.check("the list alone");
+    scene.world.insert(e, material(900));
+    scene.check("another material beside it");
+    scene.world.remove::<ModelMaterials>(e);
+    scene.check("the material alone");
 }
 
 fn point_and_spot_light_shadows_keep_up_with_their_lights() {
@@ -1763,7 +1824,7 @@ fn window_views_collect_without_allocating_once_warm() {
         camera.look_at(Vec3::ZERO);
         settings.views.push(crate::d3::View::new(camera));
     }
-    let line = crate::debug::LineInstance {
+    let line = crate::render::line_lists::LineInstance {
         a: [0.0; 3],
         width: 2.0,
         b: [1.0; 3],

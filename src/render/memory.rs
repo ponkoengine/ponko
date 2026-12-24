@@ -21,7 +21,7 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 
-use crate::perf::GpuMemory;
+use super::report::GpuMemory;
 
 /// A class of [`GpuMemory`], named after its field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -351,15 +351,15 @@ pub(crate) fn adapter_bytes(device: &wgpu::Device) -> (Option<u64>, &'static str
 }
 
 /// What the system says about the GPU's own memory for this process
-/// (see [`VideoMemory`](crate::perf::VideoMemory)): DXGI on Windows, for
+/// (see [`VideoMemory`](super::report::VideoMemory)): DXGI on Windows, for
 /// whichever backend wgpu runs on; Metal's working set on Apple platforms;
 /// `VK_EXT_memory_budget` on the Vulkan backend (on Windows when DXGI
 /// doesn't know the adapter); else `None`.
-pub(crate) fn video_memory(device: &wgpu::Device, info: &wgpu::AdapterInfo) -> Option<crate::perf::VideoMemory> {
+pub(crate) fn video_memory(device: &wgpu::Device, info: &wgpu::AdapterInfo) -> Option<super::report::VideoMemory> {
     let _ = (device, info);
     #[cfg(windows)]
     if let Some(memory) = dxgi_video_memory(info.vendor, info.device) {
-        return Some(crate::perf::VideoMemory {
+        return Some(super::report::VideoMemory {
             shared: shares_system_memory(info.device_type),
             ..memory
         });
@@ -386,7 +386,7 @@ fn shares_system_memory(device_type: wgpu::DeviceType) -> bool {
 /// `QueryVideoMemoryInfo` (the local segment: the GPU's own memory) of the
 /// DXGI adapter with PCI ids `vendor` and `device`, the one wgpu draws on.
 #[cfg(windows)]
-fn dxgi_video_memory(vendor: u32, device: u32) -> Option<crate::perf::VideoMemory> {
+fn dxgi_video_memory(vendor: u32, device: u32) -> Option<super::report::VideoMemory> {
     use windows::Win32::Graphics::Dxgi::{
         CreateDXGIFactory1, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter3, IDXGIFactory1,
     };
@@ -408,7 +408,7 @@ fn dxgi_video_memory(vendor: u32, device: u32) -> Option<crate::perf::VideoMemor
             adapter
                 .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info)
                 .ok()?;
-            return Some(crate::perf::VideoMemory {
+            return Some(super::report::VideoMemory {
                 total: desc.DedicatedVideoMemory as u64,
                 budget: info.Budget,
                 used: info.CurrentUsage,
@@ -447,7 +447,7 @@ struct MetalFigures {
     system_memory: Option<u64>,
 }
 
-/// [`VideoMemory`](crate::perf::VideoMemory) from a Metal device's figures.
+/// [`VideoMemory`](super::report::VideoMemory) from a Metal device's figures.
 /// The budget is the recommended working set, beyond which Metal says the
 /// device is likely overcommitted, and `used` what the device has allocated.
 /// With unified memory there is no card to measure: `total` is the
@@ -455,12 +455,12 @@ struct MetalFigures {
 /// Metal has no call for a discrete card's size, so `total` is then the
 /// working set too.
 #[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
-fn metal_video_memory_from(f: MetalFigures) -> crate::perf::VideoMemory {
+fn metal_video_memory_from(f: MetalFigures) -> super::report::VideoMemory {
     let total = match (f.unified, f.system_memory) {
         (true, Some(system)) => system.max(f.working_set),
         _ => f.working_set,
     };
-    crate::perf::VideoMemory {
+    super::report::VideoMemory {
         total,
         budget: f.working_set,
         used: f.allocated,
@@ -472,7 +472,7 @@ fn metal_video_memory_from(f: MetalFigures) -> crate::perf::VideoMemory {
 /// working set and the allocated size (the same property
 /// [`adapter_bytes`] reads), and whether the memory is unified.
 #[cfg(target_vendor = "apple")]
-fn metal_video_memory(device: &wgpu::Device) -> Option<crate::perf::VideoMemory> {
+fn metal_video_memory(device: &wgpu::Device) -> Option<super::report::VideoMemory> {
     use objc2_metal::MTLDevice as _;
     // SAFETY: only reads properties of the Metal device behind wgpu's; the
     // guard is dropped before wgpu is used again, and nothing of wgpu's
@@ -530,7 +530,7 @@ struct VulkanHeap {
     device_local: bool,
 }
 
-/// [`VideoMemory`](crate::perf::VideoMemory) from a Vulkan device's heaps:
+/// [`VideoMemory`](super::report::VideoMemory) from a Vulkan device's heaps:
 /// the largest device-local one (a driver may list a small second
 /// device-local heap that is a window onto the same memory, so adding them
 /// would count that twice). `None` when there is none, or when the budget
@@ -540,12 +540,12 @@ struct VulkanHeap {
     not(any(windows, target_os = "linux", target_os = "android", target_os = "freebsd", test)),
     allow(dead_code)
 )]
-fn vulkan_video_memory_from(heaps: &[VulkanHeap], shared: bool) -> Option<crate::perf::VideoMemory> {
+fn vulkan_video_memory_from(heaps: &[VulkanHeap], shared: bool) -> Option<super::report::VideoMemory> {
     let heap = heaps.iter().filter(|h| h.device_local).max_by_key(|h| h.size)?;
     if heap.size == 0 || heap.budget == 0 {
         return None;
     }
-    Some(crate::perf::VideoMemory {
+    Some(super::report::VideoMemory {
         total: heap.size,
         budget: heap.budget.min(heap.size),
         used: heap.usage,
@@ -558,7 +558,7 @@ fn vulkan_video_memory_from(heaps: &[VulkanHeap], shared: bool) -> Option<crate:
 /// enabled on the device (wgpu enables it where the driver has it, except
 /// where it keeps it off), because the figures are only valid then.
 #[cfg(any(windows, target_os = "linux", target_os = "android", target_os = "freebsd"))]
-fn vulkan_video_memory(device: &wgpu::Device, shared: bool) -> Option<crate::perf::VideoMemory> {
+fn vulkan_video_memory(device: &wgpu::Device, shared: bool) -> Option<super::report::VideoMemory> {
     use ash::{ext, khr, vk};
     // SAFETY: only reads the memory properties of the physical device behind
     // wgpu's, through its instance's loaded entry points (the core call on

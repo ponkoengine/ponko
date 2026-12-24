@@ -1,0 +1,26 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": { "name": "Slime jelly", "picture": "village/jelly.png", "count": 3, "full": true, "many": true },
+  "root": {
+    "kind": "panel",
+    "name": "slot",
+    "draggable": "{full}",
+    "drop_target": true,
+    "background": "control",
+    "layout": { "height": 124, "margin": 4, "padding": 6, "gap": 2, "align": "center" },
+    "children": [
+      { "kind": "image", "texture": "{picture}", "shown": "{picture}", "layout": { "width": 40, "height": 40 } },
+      { "kind": "label", "text": "{name}", "text_size": 13, "shown": "{full}" },
+      {
+        "kind": "row",
+        "shown": "{many}",
+        "layout": { "gap": 6, "align": "center", "spread": "center" },
+        "children": [
+          { "kind": "label", "text": "{count}", "color": "title" },
+          { "kind": "button", "name": "split", "text": "Split", "action": "split", "layout": { "width": 56, "height": 26 } }
+        ]
+      }
+    ]
+  }
+}

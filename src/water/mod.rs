@@ -1463,7 +1463,7 @@ impl Drawn {
             underwater,
             spectrum,
         };
-        ctx.gfx.assets3d.water_parts.push(parts);
+        ctx.gfx.files3d.water_parts.push(parts);
         let mut drawn = Self::from_parts(desc.clone(), parts, surface);
         drawn.glint = glint;
         drawn.origin = ctx.gfx.world_origin().position();
@@ -1938,7 +1938,7 @@ impl Drawn {
 
 /// Remembers `parts` as its water has them now, for [`release_gone`].
 fn keep_parts(gfx: &mut crate::gfx::Graphics, parts: WaterParts) {
-    let kept = &mut gfx.assets3d.water_parts;
+    let kept = &mut gfx.files3d.water_parts;
     if let Some(kept) = kept.iter_mut().find(|k| k.material == parts.material) {
         *kept = parts;
     }
@@ -1949,7 +1949,7 @@ fn keep_parts(gfx: &mut crate::gfx::Graphics, parts: WaterParts) {
 /// it made. `bodies` are the entities with a [`Water`].
 fn release_gone(ctx: &mut Ctx, bodies: &[Entity]) {
     let mut i = 0;
-    while let Some(&parts) = ctx.gfx.assets3d.water_parts.get(i) {
+    while let Some(&parts) = ctx.gfx.files3d.water_parts.get(i) {
         let lives = bodies
             .iter()
             .filter_map(|&e| ctx.world.get::<Water>(e))
@@ -1964,7 +1964,7 @@ fn release_gone(ctx: &mut Ctx, bodies: &[Entity]) {
 
 /// Takes a water body's `parts` out of the frame's passes and frees them.
 fn release_parts(gfx: &mut crate::gfx::Graphics, scene: &mut crate::render::SceneSettings, parts: &WaterParts) {
-    gfx.assets3d.water_parts.retain(|p| p.material != parts.material);
+    gfx.files3d.water_parts.retain(|p| p.material != parts.material);
     let passes = &mut scene.passes;
     if let Some(target) = parts.reflection {
         passes.target_cameras.retain(|c| c.target != target);
@@ -2286,7 +2286,7 @@ fn drawn_for<'a>(
     }
     if let Some(drawn) = &mut state.drawn {
         // Freed when the water was gone, before a rollback brought it back.
-        let parts = &ctx.gfx.assets3d.water_parts;
+        let parts = &ctx.gfx.files3d.water_parts;
         let freed = !parts.iter().any(|p| p.material == drawn.parts.material);
         if freed || !drawn.follow(ctx, desc, glint) {
             if !freed {

@@ -88,6 +88,8 @@ pub enum Event {
     Looked(usize, Value),
     /// The game's systems with their times in ms.
     Times(usize, Value),
+    /// What its menus were given, as `ui.values` says it.
+    MenuValues(Value),
     /// A change of the running game that it refused, and why.
     Refused(String),
     /// A game is over; why, unless it went well.
@@ -116,6 +118,7 @@ enum Report {
     Info(u64, Game),
     Looked(u64, Value),
     Times(u64, Value),
+    MenuValues(u64, Value),
     Refused(u64, String),
     Ended(u64, Option<Crash>),
     CodeChanged,
@@ -740,6 +743,10 @@ impl Runner {
                 self.events
                     .extend(self.player_of(id).map(|player| Event::Times(player, times)));
             }
+            Report::MenuValues(id, answer) => {
+                self.events
+                    .extend(self.player_of(id).map(|_| Event::MenuValues(answer)));
+            }
             Report::Refused(id, why) => {
                 self.events.extend(self.player_of(id).map(|_| Event::Refused(why)));
             }
@@ -1106,12 +1113,13 @@ impl Worker {
 
     fn order(&self, remote: &mut Option<Remote>, method: &str, params: &Value) {
         // A game that is ending answers no more.
-        if let Some(remote) = remote
-            && let Err(Silence::Refused(why)) = remote.call(method, params)
+        match remote.as_mut().map(|remote| remote.call(method, params)) {
             // What is gone from the game is seen there.
-            && !why.contains("does not exist")
-        {
-            self.tell(Report::Refused(self.id, why));
+            Some(Err(Silence::Refused(why))) if !why.contains("does not exist") => {
+                self.tell(Report::Refused(self.id, why));
+            }
+            Some(Ok(answer)) if method == "ui.values" => self.tell(Report::MenuValues(self.id, answer)),
+            _ => {}
         }
     }
 

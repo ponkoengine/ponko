@@ -1,0 +1,12 @@
+{
+  "format": "ponko-prefab",
+  "version": 1,
+  "components": {
+    "Transform2D": {},
+    "Coin": {"value": 1},
+    "Sprite": {"texture": "art/coin.png", "region": {"min": [0, 0], "max": [16, 16]}, "z": 0.2},
+    "SpriteAnimator": {"file": "art/coin.png", "clip": "spin"},
+    "RigidBody": {"kind": "Fixed"},
+    "Collider": {"shape": {"Rect": {"size": [12, 12]}}, "sensor": true, "offset": [0, 0]}
+  }
+}

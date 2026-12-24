@@ -35,6 +35,7 @@
 //! | [`update_skeletons2d`] | `UPDATE_SKELETONS2D` | always | end of `Animate` |
 //! | [`update_particles`] | `UPDATE_PARTICLES` | always | end of `Animate` |
 //! | [`update_camera_rigs`] | `UPDATE_CAMERA_RIGS` | always | end of `Animate` |
+//! | [`update_audio2d`] | `UPDATE_AUDIO2D` | always | end of `Draw` |
 //! | `update_audio3d` | `UPDATE_AUDIO3D` | always (`3d`) | end of `Draw` |
 //! | [`animate_sprites`] | `ANIMATE_SPRITES` | always | `Draw` |
 //! | [`draw_tilemaps`] | `DRAW_TILEMAPS` | always | `Draw` |
@@ -178,6 +179,14 @@ pub fn update_camera_rigs(ctx: &mut Ctx) {
 /// [`draw_sprites`] ([`Systems::DRAW_PARTICLES`](crate::game::Systems::DRAW_PARTICLES)).
 pub fn draw_particles(ctx: &mut Ctx) {
     ctx.draw_particles2d();
+}
+
+/// Moves every sound with a place in the 2D world
+/// ([`d2::AudioSource`](crate::d2::AudioSource)) to this frame's camera. The
+/// game runs it at the end of [`Phase::Draw`](crate::game::Phase::Draw), after
+/// the drawing systems.
+pub fn update_audio2d(ctx: &mut Ctx) {
+    crate::audio::update_audio2d(ctx);
 }
 
 /// Moves every positional sound ([`AudioSource3D`](crate::d3::AudioSource))

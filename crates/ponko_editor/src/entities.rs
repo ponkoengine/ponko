@@ -17,7 +17,7 @@ use crate::components;
 use crate::document::{Document, Entity, Id, LINKS, Spot, Tx, words};
 use crate::editor::Editor;
 use crate::folders::{self, Item};
-use crate::level::Level;
+use crate::level::{Level, Selection};
 use crate::level_view;
 use crate::order;
 use crate::schema::{Catalog, accepts};
@@ -110,7 +110,14 @@ pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>)
     let (Some(level), catalog, layers) = editor.level_and_layers() else {
         return;
     };
-    let map = (preset.components)().get("TileMapFile").is_some();
+    let parts = (preset.components)();
+    let (map, path) = (parts.get("TileMapFile").is_some(), parts.get("Path").is_some());
+    if path && place.is_none() {
+        // The first click says where it starts.
+        level.selection.clear();
+        editor.tool = crate::tools::path::PATH;
+        return;
+    }
     // The cells of a map begin where those of others do.
     let place = place.filter(|_| !map).unwrap_or_else(|| level_view::middle(level));
     let place = if map { Place::Flat(Vec2::ZERO) } else { place };
@@ -120,6 +127,11 @@ pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>)
     level.doc.join_since(steps);
     if map {
         editor.tool = crate::painter::TILES;
+        return;
+    }
+    if path {
+        crate::tools::path::go_on(id);
+        editor.tool = crate::tools::path::PATH;
         return;
     }
     editor.renaming = Some(Item::Entity(id));
@@ -139,7 +151,12 @@ pub fn add_prefab(editor: &mut Editor, file: &str, place: Option<Place>) {
 
 /// Adds `entity` at `place`, in the list after what is selected, and
 /// selects it.
-pub fn add(level: &mut Level, mut entity: Entity, place: Place) -> Id {
+pub fn add(level: &mut Level, entity: Entity, place: Place) -> Id {
+    add_to(&mut level.doc, &mut level.selection, entity, place)
+}
+
+/// The same, for a tool that has only these two of a level.
+pub fn add_to(doc: &mut Document, selection: &mut Selection, mut entity: Entity, place: Place) -> Id {
     if !entity.has("Transform2D") && !entity.has("Transform3D") {
         match place {
             Place::Flat(at) => {
@@ -152,16 +169,16 @@ pub fn add(level: &mut Level, mut entity: Entity, place: Place) -> Id {
             }
         }
     }
-    Names::of(&level.doc).give(&mut entity);
-    let (folder, spot) = arrange::after_selection(&level.doc, &level.selection);
+    Names::of(doc).give(&mut entity);
+    let (folder, spot) = arrange::after_selection(doc, selection);
     let label = format!("Add {}", entity.label());
-    let id = level.doc.edit(label, |tx| {
+    let id = doc.edit(label, |tx| {
         let id = tx.spawn(entity);
         folders::put(tx, id, folder);
         tx.place(&[id], spot);
         id
     });
-    level.selection.set([id]);
+    selection.set([id]);
     id
 }
 
@@ -461,6 +478,9 @@ pub fn add_component(level: &mut Level, catalog: &Catalog, ids: &[Id], name: &st
 
 /// What component `name` starts as on `id`: as large as what that shows.
 pub fn new_component(level: &Level, catalog: &Catalog, id: Id, name: &str) -> Value {
+    if name == "PathFollower" {
+        return crate::tools::path::follower(catalog, &level.doc, id);
+    }
     let mut value = catalog.new_value(name);
     if let Some(mut fitted) = crate::fit::fitted(level, id, name, &value, crate::fit::As::Best) {
         thicken(&mut fitted);
@@ -863,6 +883,10 @@ pub fn icon(entity: &Entity) -> (&'static str, Look) {
         (i::CUBE, Look::Solid)
     } else if has("Sprite") {
         (i::IMAGE, Look::Flat)
+    } else if has("Text2D") || has("Text3D") {
+        (i::TEXT_T, solid())
+    } else if has("Path") {
+        (i::PATH, Look::Group)
     } else if has("TileMapFile") {
         (i::GRID_NINE, Look::Flat)
     } else if particles {
@@ -997,12 +1021,17 @@ presets! {
         "Transform3D": { "position": [0.0, 1.0, 0.0] },
         "Collider3D": { "shape": { "Cuboid": { "size": [3.0, 2.0, 3.0] } }, "sensor": true },
     };
+    15 "Movement" "Path" PATH None => { "Path": { "points": [[0.0, 0.0, 0.0]] } };
     20 "Light" "Point Light" LIGHTBULB Some(Kind::Flat) => { "PointLight2D": {} };
     21 "Light" "Spot Light" LIGHTBULB Some(Kind::Flat) => { "SpotLight2D": {} };
     20 "Light" "Point Light" LIGHTBULB Some(Kind::Solid) => { "PointLight3D": {} };
     21 "Light" "Spot Light" LIGHTBULB Some(Kind::Solid) => { "SpotLight3D": {} };
     30 "Effects" "Particles" SPARKLE Some(Kind::Flat) => { "ParticleEmitter2D": {} };
     30 "Effects" "Particles" SPARKLE Some(Kind::Solid) => { "ParticleEmitter3D": {} };
+    35 "Text and sound" "Text" TEXT_T Some(Kind::Flat) => { "Text2D": { "text": "Text", "size": 48.0 } };
+    35 "Text and sound" "Text" TEXT_T Some(Kind::Solid) => { "Text3D": { "text": "Text" } };
+    36 "Text and sound" "Sound" SPEAKER_HIGH Some(Kind::Flat) => { "AudioSource2D": { "looping": true } };
+    36 "Text and sound" "Sound" SPEAKER_HIGH Some(Kind::Solid) => { "AudioSource3D": { "looping": true } };
     40 "Other" "Empty" CIRCLE_DASHED None => {};
 }
 

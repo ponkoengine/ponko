@@ -288,11 +288,12 @@ impl Stage {
         ctx.gfx.frame3d.lod = ctx.scene3d.lod;
         let mut skins = std::mem::take(&mut ctx.gfx.frame3d.skins);
         skins.motion = ctx.gfx.frame3d.motion.enabled;
+        crate::three::joints::pose_skeletons(&mut ctx.world, &mut skins, &ctx.gfx.assets3d);
         skins.collect(&mut ctx.world, &ctx.gfx.assets3d);
         // As the game does (`three/api.rs`): held items in front of the
         // camera, kept out of its view while a view model draws them.
         let view_model = ctx.scene3d.view_model;
-        crate::three::view_model::place_held_items(&mut ctx.world, &ctx.scene3d.camera, view_model.as_ref());
+        crate::three::held_item::place_held_items(&mut ctx.world, &ctx.scene3d.camera, view_model.as_ref());
         ctx.gfx.frame3d.collect(
             &mut ctx.world,
             &ctx.gfx.assets3d,

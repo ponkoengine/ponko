@@ -1,0 +1,14 @@
+{
+  "quests": [
+    {
+      "id": "gate",
+      "title": "The shut gate",
+      "steps": [
+        { "text": "Look for the key", "have": "key" },
+        { "text": "Talk to the smith", "flag": "met_smith" },
+        { "text": "Chase away the slimes", "kill": "slime", "count": 2 },
+        { "text": "Open the gate", "flag": "gate_open" }
+      ]
+    }
+  ]
+}

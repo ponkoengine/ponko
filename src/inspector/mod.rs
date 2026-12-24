@@ -22,6 +22,7 @@ use serde_json::Value;
 
 use crate::console::Console;
 use crate::input::Key;
+use crate::render::egui_overlay::Overlay;
 use crate::{ctx::Ctx, reflect::WorldReflect};
 
 mod debug;
@@ -96,30 +97,6 @@ pub(crate) fn enabled(game_default: bool) -> (bool, bool) {
 const HISTORY: usize = 240;
 /// Height of one row in the entity list.
 const ROW_HEIGHT: f32 = 18.0;
-
-/// What the overlay draws this frame: egui's triangles and texture changes.
-pub(crate) struct Overlay {
-    pub primitives: Vec<egui::ClippedPrimitive>,
-    pub textures: egui::TexturesDelta,
-    pub pixels_per_point: f32,
-}
-
-impl Overlay {
-    /// Adds a frame that wasn't drawn yet: its texture changes still apply.
-    pub fn merge_older(&mut self, mut older: Overlay) {
-        let mut textures = std::mem::take(&mut older.textures);
-        textures.append(std::mem::take(&mut self.textures));
-        self.textures = textures;
-    }
-}
-
-impl Drop for Overlay {
-    /// A frame that's never drawn (the game quits first) is fine to drop:
-    /// its textures die with the renderer.
-    fn drop(&mut self) {
-        self.textures.clear();
-    }
-}
 
 /// The inspector's panels and what's selected in them. Independent of the
 /// window, so it can be run (and tested) on any egui context.

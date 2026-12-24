@@ -8,8 +8,8 @@ use crate::game::{
     PONKO_SYSTEM_INTERPOLATE_PHYSICS3D, PONKO_SYSTEM_PHYSICS, PONKO_SYSTEM_PHYSICS3D,
     PONKO_SYSTEM_PLAY_REAL_TIME_TWEENS, PONKO_SYSTEM_PLAY_SEQUENCES, PONKO_SYSTEM_PLAY_TWEENS,
     PONKO_SYSTEM_REBUILD_SPATIAL_GRID, PONKO_SYSTEM_STEP_NAVMESH3D, PONKO_SYSTEM_UPDATE_ANIMATORS,
-    PONKO_SYSTEM_UPDATE_AUDIO3D, PONKO_SYSTEM_UPDATE_PARTICLES, PONKO_SYSTEM_UPDATE_SKELETONS2D, PonkoGame, build,
-    phase,
+    PONKO_SYSTEM_UPDATE_AUDIO2D, PONKO_SYSTEM_UPDATE_AUDIO3D, PONKO_SYSTEM_UPDATE_PARTICLES,
+    PONKO_SYSTEM_UPDATE_SKELETONS2D, PonkoGame, build, phase,
 };
 use crate::{Failure, PonkoStatus, boundary, invalid};
 use ponko::access::SystemAccess;
@@ -44,6 +44,7 @@ fn builtin_access(id: u32) -> Result<SystemAccess, Failure> {
         | PONKO_SYSTEM_FOLLOW_ATTACHMENTS
         | PONKO_SYSTEM_UPDATE_ANIMATORS
         | PONKO_SYSTEM_UPDATE_PARTICLES
+        | PONKO_SYSTEM_UPDATE_AUDIO2D
         | PONKO_SYSTEM_UPDATE_AUDIO3D
         | PONKO_SYSTEM_DRAW_PARTICLES
         | PONKO_SYSTEM_UPDATE_SKELETONS2D
@@ -81,6 +82,7 @@ fn add_builtin(g: Game, p: Phase, id: u32) -> (Game, Result<(), Failure>) {
         PONKO_SYSTEM_FOLLOW_ATTACHMENTS => g.add(p, systems::follow_attachments),
         PONKO_SYSTEM_UPDATE_ANIMATORS => g.add(p, systems::update_animators),
         PONKO_SYSTEM_UPDATE_PARTICLES => g.add(p, systems::update_particles),
+        PONKO_SYSTEM_UPDATE_AUDIO2D => g.add(p, systems::update_audio2d),
         PONKO_SYSTEM_UPDATE_AUDIO3D => g.add(p, systems::update_audio3d),
         PONKO_SYSTEM_DRAW_PARTICLES => g.add(p, systems::draw_particles),
         PONKO_SYSTEM_UPDATE_SKELETONS2D => g.add(p, systems::update_skeletons2d),

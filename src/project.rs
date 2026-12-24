@@ -25,11 +25,15 @@ use serde_json::{Map, Value};
 
 use crate::color::Color;
 use crate::error::{Error, ErrorKind};
+use crate::reflect::parts::Part;
+use crate::reflect::{Form, schema_item};
 use crate::window::WindowFit;
 
 /// What a file says first, to be known as a project.
 pub(crate) const FORMAT: &str = "ponko-project";
 const VERSION: u64 = 1;
+
+::inventory::submit! { Part::File(|| schema_item(FORMAT, None, Some(Form::of::<ProjectFile>()))) }
 
 /// Defines parts of the file: every key an [`Option`] that is left out when
 /// it is `None`.
@@ -231,6 +235,10 @@ pub struct ProjectFile {
     #[field(asset = "text")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sound: Option<String>,
+    /// The look of the menus: a theme file.
+    #[field(asset = "theme")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
     /// The picture quality the game starts with.
     #[serde(skip_serializing_if = "unsaid")]
     pub quality: ProjectQuality,
@@ -261,7 +269,7 @@ fn unsaid<T: Default + PartialEq>(part: &T) -> bool {
 /// The keys that hold others.
 const PARTS: [&str; 5] = ["window", "physics", "quality", "game", "package"];
 /// The order in the file.
-const ORDER: [&str; 13] = [
+const ORDER: [&str; 14] = [
     "title",
     "id",
     "icon",
@@ -271,6 +279,7 @@ const ORDER: [&str; 13] = [
     "input",
     "languages",
     "sound",
+    "theme",
     "quality",
     "z_layers",
     "game",

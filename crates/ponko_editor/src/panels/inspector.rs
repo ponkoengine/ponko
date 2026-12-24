@@ -28,6 +28,7 @@ use crate::fit::As;
 use crate::level::Level;
 use crate::log::Level as Weight;
 use crate::many::{self, Began, How, Mixed};
+use crate::menus::styles;
 use crate::overrides::{Difference, Files, What};
 use crate::palette::Palette;
 use crate::schema::{Catalog, guess};
@@ -244,7 +245,7 @@ struct DraggedSection(String);
 
 impl Panel for Inspector {
     fn ui(&mut self, ui: &mut Ui, editor: &mut Editor) {
-        if live::inspect(ui, editor) || crate::menus::inspect(ui, editor) {
+        if live::inspect(ui, editor) || crate::menus::inspect(ui, editor) || styles::inspect(ui, editor) {
             return;
         }
         // While another level is in front, that one is shown.
@@ -1435,6 +1436,14 @@ fn answer(editor: &mut Editor, level: &mut Level, asks: Vec<Ask>) -> Option<Id> 
                 }
             }
             Ask::Code(name) => editor.open_type(&name),
+            Ask::Draw => {
+                if let Some(id) = level.selection.primary()
+                    && let Some(tool) = crate::tools::made_with(&level.doc, id)
+                {
+                    crate::tools::path::go_on(id);
+                    editor.tool = tool;
+                }
+            }
             Ask::Say(text) => editor.toast(Weight::Info, text),
             Ask::Text(key) => {
                 editor.texts.go = Some((key, 0));
