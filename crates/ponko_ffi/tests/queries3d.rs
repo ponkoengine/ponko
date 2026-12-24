@@ -367,7 +367,7 @@ fn c_learns_what_a_hit_is_made_of() {
         assert_eq!(ponko_game_physics(g, PonkoVec2 { x: 0.0, y: 0.0 }), PONKO_OK);
         assert_eq!(ponko_game_physics3d(g, v3(0.0, 0.0, 0.0)), PONKO_OK);
         assert_eq!(
-            ponko_game_sim_system(g, c"shoot".as_ptr(), 5, Some(shoot_at_walls), user),
+            ponko_game_sim_system(g, c"shoot".as_ptr(), 1, Some(shoot_at_walls), user),
             PONKO_OK
         );
         assert_eq!(
@@ -467,7 +467,7 @@ fn a_shot_from_c_learns_which_zone_it_hit() {
         let g = ponko_game_new(c"target".as_ptr(), 1, 1);
         assert_eq!(ponko_game_physics3d(g, v3(0.0, 0.0, 0.0)), PONKO_OK);
         assert_eq!(
-            ponko_game_sim_system(g, c"shoot".as_ptr(), 5, Some(shoot_at_target), user),
+            ponko_game_sim_system(g, c"shoot".as_ptr(), 1, Some(shoot_at_target), user),
             PONKO_OK
         );
         assert_eq!(
