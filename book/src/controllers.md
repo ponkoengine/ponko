@@ -118,6 +118,9 @@ Other ways to use it:
 An action with no binding on the device used last gives no glyphs: bind
 both, or show the label alone.
 
+For typing, confirming a text field opens an
+[on-screen keyboard](ui.md#typing-without-a-keyboard) by itself.
+
 ### Key labels follow the keyboard layout
 
 `Key` names a key by its place on a US keyboard, so `Key::W` is the key

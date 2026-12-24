@@ -621,11 +621,18 @@ impl TerrainMap {
     /// with. `None` beside it and over a hole.
     #[must_use]
     pub fn height_at(&self, x: f32, z: f32) -> Option<f32> {
-        let (a, b, u, v) = self.square_at(x, z)?;
-        let (i, j) = (a, b);
+        let (i, j, ..) = self.square_at(x, z)?;
         if self.open_square(i, j) {
             return None;
         }
+        self.closed_height_at(x, z)
+    }
+
+    /// As [`height_at`](Self::height_at), but over a hole the height that
+    /// is there again when it is filled: for tools.
+    #[must_use]
+    pub fn closed_height_at(&self, x: f32, z: f32) -> Option<f32> {
+        let (i, j, u, v) = self.square_at(x, z)?;
         let [h00, h10, h01, h11] = [
             self.height(i, j),
             self.height(i + 1, j),
@@ -691,6 +698,17 @@ impl TerrainMap {
     /// ```
     #[must_use]
     pub fn cast_ray(&self, origin: Vec3, direction: Vec3, max: f32) -> Option<f32> {
+        self.cast(origin, direction, max, false)
+    }
+
+    /// As [`cast_ray`](Self::cast_ray), as if its holes were filled: for a
+    /// tool that fills them.
+    #[must_use]
+    pub fn cast_ray_over_holes(&self, origin: Vec3, direction: Vec3, max: f32) -> Option<f32> {
+        self.cast(origin, direction, max, true)
+    }
+
+    fn cast(&self, origin: Vec3, direction: Vec3, max: f32, closed: bool) -> Option<f32> {
         let (o, d) = (origin.as_dvec3(), direction.as_dvec3());
         let size = f64::from(self.json.size);
         let (mut from, mut to) = (0.0f64, f64::from(max));
@@ -729,7 +747,10 @@ impl TerrainMap {
         loop {
             let (next_x, next_z) = (edge(i, o.x, d.x), edge(j, o.z, d.z));
             let leave = next_x.min(next_z).min(to);
-            if let Some(t) = self.meets(i as usize, j as usize, o, d, enter, leave, s) {
+            let (a, b) = (i as usize, j as usize);
+            if (closed || !self.open_square(a, b))
+                && let Some(t) = self.meets(a, b, o, d, enter, leave, s)
+            {
                 return Some(t as f32);
             }
             if leave >= to {
@@ -763,7 +784,7 @@ impl TerrainMap {
             h.iter().copied().fold(f64::MAX, f64::min),
             h.iter().copied().fold(f64::MIN, f64::max),
         );
-        if y0.min(y1) > high + 1e-6 || y0.max(y1) < low - 1e-6 || self.open_square(i, j) {
+        if y0.min(y1) > high + 1e-6 || y0.max(y1) < low - 1e-6 {
             return None;
         }
         // Above the plane of a triangle, along the ray: a line in `t`.

@@ -60,6 +60,7 @@ impl Ctx {
             .for_each(|p| p.ui.same_frame.again = false);
         // The arrange screen's buttons take effect before the next system.
         self.update_touch_arrange();
+        self.update_onscreen_keyboard();
         self.ui.same_frame.again = false;
         // What the UI left is the world's: only what is new.
         self.update_pointer();

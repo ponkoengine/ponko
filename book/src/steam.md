@@ -126,7 +126,12 @@ the same callbacks, and calling both is fine.
 
 ### Steam Deck and Big Picture text input
 
-A Deck or a TV with a gamepad has no keyboard. Two ways to type:
+A Deck or a TV with a gamepad has no keyboard. The text fields of
+[`ctx.ui`](ui.md#typing-without-a-keyboard) need nothing: on a Deck, confirming
+or tapping one opens Steam's keyboard beside it, and where Steam has none to
+offer, the engine's own. The engine uses the `Steam` that the game started.
+
+For a text field of the game's own there are two ways to type:
 
 - `show_floating_keyboard(mode, x, y, width, height)`: the Deck's on-screen
   keyboard, placed so it doesn't cover the text field at that rectangle

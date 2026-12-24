@@ -264,7 +264,7 @@ fn a_navmesh_baked_from_a_cooked_level_matches_the_source() {
         let settings = NavBakeSettings::default();
         let bake = |path: &str| {
             let scene = GltfScene::load(ctx, path).unwrap();
-            NavMesh::bake(&[scene.nav_source()], settings).unwrap()
+            NavMesh::bake(&scene.nav_sources(), settings).unwrap()
         };
         let (source, cooked) = (bake("source/grid.glb"), bake("cooked/grid.glb"));
         let (from, to) = (Vec3::new(0.6, 0.0, 0.6), Vec3::new(3.4, 0.0, 3.4));

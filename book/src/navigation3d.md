@@ -87,6 +87,13 @@ fn enter(ctx: &mut Ctx, level: &str) -> Result<(), Error> {
 
 C and C++ have no `bake_level` yet: they pass their triangles.
 
+The ground may go on under a building or a rock: inside a closed shape without
+dents (a box, a ball, a capsule, a convex hull) nothing is walkable. For that,
+each such shape needs a `NavSource` of its own, which `bake_level` and a glTF
+scene's `nav_sources()` see to. The floor in a closed shape with dents, such
+as a house of walls and roof in one mesh, stays walkable, but no path leads
+in there.
+
 Settings use world units, and `max_slope` is in radians, as every angle
 (`45f32.to_radians()`). Recast voxelizes triangles,
 filters low ceilings and ledges, erodes for the agent radius, partitions regions,

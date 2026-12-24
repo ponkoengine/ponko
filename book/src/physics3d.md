@@ -380,10 +380,114 @@ system:
 {{#include ../../examples/physics3d.rs:look}}
 ```
 
+## Cars
+
+A car that drives is one component and a size:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+use ponko::d3::{Car, CarInput, Transform};
+
+fn park(ctx: &mut Ctx, at: Vec3) -> Entity {
+    ctx.world.spawn((Transform::at(at), Car::road(vec3(1.8, 1.4, 4.2))))
+}
+
+/// Each tick, before the physics.
+fn drive(ctx: &mut Ctx) {
+    let held = |plus, minus| f32::from(ctx.input.key_down(plus)) - f32::from(ctx.input.key_down(minus));
+    let input = CarInput {
+        throttle: held(Key::W, Key::S),
+        steer: held(Key::D, Key::A),
+        handbrake: ctx.input.key_down(Key::Space),
+    };
+    for car in ctx.world.query::<&mut Car>().iter() {
+        car.input = input;
+        if car.upside_down() {
+            car.right_itself();
+        }
+    }
+}
+# let _ = (park, drive);
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:car}}
+```
+
+</div>
+</div>
+
+Register `drive` with `.add(Phase::BeforePhysics, drive)`, so the wheels act in the
+same tick. The step makes the rest: a body with its weight low down, a box around it,
+springs, an engine that gets weaker towards the top speed, brakes that take more at the
+front, and steering that turns less the faster you go. Throttle against the way it rolls
+brakes, and from standing it drives backwards. Without throttle it slows down gently, and
+once it stands it stays, also on a hill.
+
+Its `Transform` is on the ground in the middle of the car, and it faces -Z.
+
+The four kinds, and how they drive on a flat road with sizes of 1.8 × 1.45 × 4.2 m,
+1.95 × 1.15 × 4.4 m, 1.3 × 0.65 × 1.9 m and 2.5 × 3 × 8 m:
+
+| | `road` | `sports` | `kart` | `truck` |
+|---|---|---|---|---|
+| Mass | 1200 kg | 1300 kg | 180 kg | 6000 kg |
+| Driven wheels | front | back | back | back |
+| Top speed | 45 m/s | 70 m/s | 22 m/s | 25 m/s |
+| Half of that after | 6.2 s | 5.3 s | 1.9 s | 8.1 s |
+| Stops from its top speed in | 119 m | 234 m | 28 m | 55 m |
+| Leans in its tightest turn at half of it | 5° | 4° | 2° | 5° |
+| Climbs 20° at | 23 m/s | 50 m/s | 16 m/s | 12 m/s |
+
+Every number is a field to change: `car.top_speed = 60.0`. `grip` is the one for ice and
+rain. `size` is that of the car in meters whatever its transform's scale: that changes
+only the picture. In the editor and in a level file it is a component like any other:
+
+```json
+{ "Transform3D": { "position": [0, 0, 0] }, "Car": { "size": [1.8, 1.4, 4.2], "top_speed": 60 } }
+```
+
+**Wheels.** Parts of its model named `wheel_fl`, `wheel_fr`, `wheel_rl` and `wheel_rr`
+(front left to rear right; `Wheel.FL` is as good) are found and moved: they steer, roll
+and go up and down with the springs, and the car stands on them where the model has them.
+So a car out of Blender is `ctx.spawn_prefab("car.glb", at)` and a `Car` on what it gives
+back. Of a model of your own, `WheelModel::new(0)` on an entity attached to the car says
+that it is the front left one:
+
+```rust
+# use ponko::d3::*;
+# use ponko::prelude::*;
+# use ponko::render::MeshData;
+# fn dress(ctx: &mut Ctx, e: Entity, car: &Car) {
+{{#include ../../examples/vehicle.rs:wheels}}
+#     let _ = wheel;
+# }
+# }
+```
+
+Without either there is one in each corner. `Car::wheels` takes other places, up to
+eight: those in front of the middle steer.
+
+**While it drives** `car.speed()` is in m/s, negative backwards, and `car.drifting()`
+goes from 0 to 1 as the tyres slide: for smoke, marks and the sound. `car.upside_down()`
+says that it has been lying there for two seconds, and `car.right_itself()` puts it back
+on its wheels.
+
+The step puts a `RigidBody`, a `Collider`, a `Velocity` and a `Vehicle` on the car. One
+you put there yourself stays as it is: a hull from the model in place of the box, say.
+
+Try it: `cargo run --release --example vehicle --features physics3d` has one of each.
+
 ## Vehicles
 
-`d3::Vehicle` turns a body into a car (or a truck, a buggy, anything
-on up to 8 wheels) with **raycast wheels**, the classic wheel-collider
+Something else on wheels, or a car with gears of its own, is a `d3::Vehicle`: a body
+on up to 8 **raycast wheels**, the classic wheel-collider
 model: each physics step, every wheel casts a ray down from its mount,
 pushes the chassis up with a spring and a damper, spins by the torques you
 give it and the road's grip, and pushes the chassis along through its
@@ -395,7 +499,26 @@ mass, or it rolls over in turns:
 <div>
 
 ```rust
-{{#include ../../examples/vehicle.rs:car}}
+# use ponko::d3::*;
+# use ponko::prelude::*;
+/// A 1200 kg box car facing -Z, its center of mass low between the axles,
+/// front wheels first.
+fn spawn_car(ctx: &mut Ctx, at: Vec3) -> Entity {
+    let mut car = Vehicle::new();
+    for (x, z) in [(-0.8, -1.3), (0.8, -1.3), (-0.8, 1.3), (0.8, 1.3)] {
+        let mut wheel = Wheel::new(vec3(x, -0.3, z), 0.35);
+        wheel.sideways_friction.stiffness = 1.3;
+        car = car.with_wheel(wheel);
+    }
+    ctx.world.spawn((
+        Transform::at(at),
+        RigidBody::dynamic().mass(1200.0).center_of_mass(vec3(0.0, -0.35, 0.0)),
+        Collider::cuboid(vec3(1.8, 0.6, 4.2)),
+        Velocity::default(),
+        car,
+    ))
+}
+# let _ = spawn_car;
 ```
 
 </div>
@@ -408,18 +531,40 @@ mass, or it rolls over in turns:
 </div>
 </div>
 
-Everything that makes a car a particular car is **the game's**: the
+Everything that makes a car a particular car is **the game's** here: the
 engine and its gears, which wheels drive and steer, the brakes and assists.
 Set each wheel's `motor_torque` (N·m, positive forward), `brake_torque`
 and `steer_angle` (radians, positive steers right) in a simulation system
 that runs before the physics step, in the `BeforePhysics`
-[phase](systems.md#phases):
+[phase](systems.md#phases). A plain `sim_system` runs after the step, so its
+inputs would arrive one tick late:
 
 <div class="lang-pair">
 <div>
 
 ```rust
-{{#include ../../examples/vehicle.rs:drive}}
+# use ponko::d3::*;
+# use ponko::prelude::*;
+/// Before each physics step: W drives the rear wheels, S brakes all four,
+/// A and D steer the front ones.
+fn drive(ctx: &mut Ctx) {
+    let held = |key| f32::from(ctx.input.key_down(key));
+    let (throttle, brake) = (held(Key::W), held(Key::S));
+    let steer = 0.5 * (held(Key::D) - held(Key::A));
+    for vehicle in ctx.world.query::<&mut Vehicle>().iter() {
+        for (i, wheel) in vehicle.wheels_mut().iter_mut().enumerate() {
+            let front = i < 2;
+            wheel.steer_angle = if front { steer } else { 0.0 };
+            wheel.motor_torque = if front { 0.0 } else { throttle * 900.0 };
+            wheel.brake_torque = brake * 3000.0;
+        }
+    }
+}
+
+let game = Game::new("Vehicles", 1280, 720)
+    .add(Phase::BeforePhysics, drive) // sets the wheels' inputs for this tick's step
+    .physics3d(vec3(0.0, -9.81, 0.0));
+# let _ = game;
 ```
 
 </div>
@@ -427,27 +572,6 @@ that runs before the physics step, in the `BeforePhysics`
 
 ```cpp
 {{#include ../../examples/cpp/guide.cpp:vehicle3d_drive}}
-```
-
-</div>
-</div>
-
-Register it, and anything it reads (keys, an autopilot), in `BeforePhysics`
-so the wheels act in the same tick. A plain `sim_system` runs after the
-step, so its inputs would arrive one tick late:
-
-<div class="lang-pair">
-<div>
-
-```rust
-{{#include ../../examples/vehicle.rs:setup}}
-```
-
-</div>
-<div>
-
-```cpp
-{{#include ../../examples/cpp/guide.cpp:vehicle3d_setup}}
 ```
 
 </div>
@@ -483,11 +607,7 @@ After each step, every wheel says what happened: `grounded`,
 `sideways_slip` (for skid marks and tyre sounds). To draw a wheel, its
 `pose(chassis)` (C++ `ponko::wheel_pose`) is its center and turn: steer,
 spin and suspension travel. Pass the chassis's `d3::Transform` from a frame
-system and the wheels move as smoothly as the chassis:
-
-```rust
-{{#include ../../examples/vehicle.rs:wheels}}
-```
+system and the wheels move as smoothly as the chassis.
 
 A wheel its brake holds grips without slipping, up to the peak of its curve,
 so a braked car stays put on a slope its tyres can hold. Parked on still

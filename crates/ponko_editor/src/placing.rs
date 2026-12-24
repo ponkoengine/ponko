@@ -686,7 +686,7 @@ fn surface(view: &View, pointer: Vec2, ground: bool, own: Id) -> On {
 
 /// The corners of what `id` shows, from where it is; `None` until all of it
 /// is loaded.
-fn corners(view: &View, id: Id) -> Option<Vec<Vec3>> {
+pub fn corners(view: &View, id: Id) -> Option<Vec<Vec3>> {
     let at = view.stage.spot(id)?.solid?.position;
     let bodies = view.stage.shown([id]).filter_map(|spot| spot.body.as_ref());
     let corners: Vec<Vec3> = bodies
@@ -876,7 +876,7 @@ fn first_clip(project: &Project, name: &str) -> Option<String> {
 }
 
 /// Names it after its file.
-fn named(mut entity: Entity, name: &str) -> Entity {
+pub fn named(mut entity: Entity, name: &str) -> Entity {
     let name = match pieces::split(name) {
         // Who plays it is the model.
         (file, Some(Piece::Clip(_))) => file,
