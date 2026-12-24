@@ -30,12 +30,11 @@ pub struct Row {
 /// What to do about another encoding, and the line where it shows.
 pub fn decode(bytes: &[u8]) -> Result<Cow<'_, str>, String> {
     let wide = |big: bool| {
-        let units = bytes[2..].chunks_exact(2).map(|two| {
-            let two = [two[0], two[1]];
+        let units = bytes[2..].as_chunks().0.iter().map(|two| {
             if big {
-                u16::from_be_bytes(two)
+                u16::from_be_bytes(*two)
             } else {
-                u16::from_le_bytes(two)
+                u16::from_le_bytes(*two)
             }
         });
         char::decode_utf16(units)
