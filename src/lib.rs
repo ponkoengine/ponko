@@ -159,6 +159,7 @@ pub use control::features;
 pub mod crash;
 mod ctx;
 pub mod debug;
+pub mod device;
 pub mod diagnostics;
 mod draw_space;
 mod ecs;

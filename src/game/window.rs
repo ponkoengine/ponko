@@ -960,9 +960,11 @@ impl ApplicationHandler<UserEvent> for App {
             settings,
         );
         self.window = Some(window.clone());
-        self.ctx
-            .input
-            .set_platform_touch(crate::input::touch::platform_has_touch());
+        if self.ctx.played_as.is_none() {
+            self.ctx
+                .input
+                .set_platform_touch(crate::input::touch::platform_has_touch());
+        }
         #[cfg(target_os = "ios")]
         {
             crate::platform::ios::adopt_scene(&window);
