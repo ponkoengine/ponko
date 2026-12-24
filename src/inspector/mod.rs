@@ -133,6 +133,8 @@ pub(crate) struct Panels {
     /// `Ctx::scene_loads` when the panels last ran: a load since then
     /// replaced the entities, so the selection may name another one.
     scene_loads: u64,
+    /// Whether what is selected can be seen, and when that was looked up.
+    seen: Option<(Entity, std::time::Instant, crate::visibility::Visibility)>,
     /// The next frame starts with no key or modifier held (see
     /// [`Panels::input_lost`]).
     forget_held: bool,
@@ -476,6 +478,7 @@ impl Panels {
         if self.selected.is_none() {
             return;
         }
+        self.why_not_visible(ui, ctx, e);
         let ids: Vec<ComponentId> = ctx.world.components_of(e).map(<[_]>::to_vec).unwrap_or_default();
         let has: HashSet<String> = ids.iter().map(|&id| component_name(&ctx.world, id)).collect();
         for id in ids {

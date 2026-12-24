@@ -1,0 +1,9 @@
+{
+  "format": "ponko-prefab",
+  "version": 1,
+  "components": {
+    "Transform2D": {},
+    "Pickup": {"kind": "SpreadBook"},
+    "Sprite": {"texture": "art/book_spread.png", "region": {"min": [0, 0], "max": [12, 12]}, "z": -0.05}
+  }
+}

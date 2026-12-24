@@ -6,7 +6,8 @@
 //!
 //! **Maturity: tested**, from the guide chapter `roads.md`. Game: none yet. Tests:
 //! `tests/roads.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list
-//! of checks). Graphics: the example `builder` was looked at on macOS.
+//! of checks). Graphics: pictures of a small town by day and in the evening were looked at on
+//! macOS. Rust only.
 //!
 //! - [`RoadNetwork`] is the network: plain data that the simulation changes.
 //! - [`RoadKind`] is what a road is like: width, lanes, limits, prices, looks.

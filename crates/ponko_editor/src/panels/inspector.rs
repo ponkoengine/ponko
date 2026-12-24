@@ -479,6 +479,7 @@ impl Inspector {
             });
             if ids.len() == 1 {
                 self.prefab(ui, editor, level, id, todo);
+                super::unseen::line(ui, editor, level, id);
             }
             let width = ui.available_width();
             widgets::search(ui, &mut self.search, "Search fields", width);

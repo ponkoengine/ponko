@@ -9,7 +9,7 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
 /// Each kit's folder, and the template its build files are from.
-const KITS: [(&str, &str); 1] = [("platformer", "2d")];
+const KITS: [(&str, &str); 2] = [("platformer", "2d"), ("top-down", "2d")];
 
 /// What a kit has from that template, as the files are called there.
 const FROM_TEMPLATE: [&str; 6] = [
