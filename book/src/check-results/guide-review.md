@@ -144,6 +144,7 @@ not measured again.
 | `determinism.md` | 0.2.1 | `9ea329d7` | an agent | `Rng::unit_vec2` integer disk sampling, `world_hash` order-free sum match the sources; the 0.45 ms hash figure is dated, not re-measured |  |
 | `spatial.md` | — | | | | |
 | `pathfinding.md` | — | | | | |
+| `fog.md` | — | | | | |
 | `ai.md` | 0.2.1 | `9ea329d7` | an agent | node kinds, curves, parallel defaults (all/any), error path format (tests/ai.rs), two inline actions (SmallVec<[Act;2]>) match; "152 bytes plus 24 a node" had no test | #PR |
 | `system-access.md` | — | | | | |
 | `parallel-systems.md` | — | | | | |
@@ -170,6 +171,7 @@ not measured again.
 | `agents.md` | 0.2.1 | `9ea329d7` | an agent | `dependencies` capped at 1000, screenshot `max_size` 1024, image diff `edge` 0 to 16 and eight regions match; `cargo test -p ponko_mcp --test agent_suite` run (see PR) |  |
 | `packaging.md` | — | | | | |
 | `steam.md` | — | | | | |
+| `devices.md` | — | | | | |
 | `crash-reports.md` | — | | | | |
 | `web.md` | — | | | | |
 | `web-threads.md` | — | | | | |

@@ -30,6 +30,7 @@
 //! | [`step_nav2d`] | `STEP_NAV2D` | always | end of `AfterPhysics` |
 //! | `step_navmesh3d` (feature `navmesh`) | `STEP_NAVMESH3D` | always | end of `AfterPhysics` |
 //! | [`follow_attachments`] | `FOLLOW_ATTACHMENTS` | always | end of `SimLast` |
+//! | [`step_fog`] | `STEP_FOG` | always | end of `SimLast` |
 //! | [`expire_lifetimes`] | `EXPIRE_LIFETIMES` | always | end of `SimLast` |
 //! | [`play_real_time_tweens`] | `PLAY_REAL_TIME_TWEENS` | always | end of `Animate` |
 //! | `update_animators` | `UPDATE_ANIMATORS` | always (`3d`) | end of `Animate` |
@@ -61,6 +62,7 @@
 use crate::ctx::Ctx;
 
 pub use crate::ecs::draw_sprites;
+pub use crate::fog::step_fog;
 pub use crate::nav2d::step_nav2d;
 #[cfg(feature = "navmesh")]
 pub use crate::nav3d::{step_navmesh3d, step_navmesh3d_access};
@@ -142,9 +144,12 @@ pub fn play_real_time_tweens(ctx: &mut Ctx) {
 pub fn update_particles(ctx: &mut Ctx) {
     let passed = ctx.time.passed();
     crate::particles::move_effects(ctx);
+    // What the fog of war hides leaves no smoke in it.
+    crate::fog::put_away(&mut ctx.world);
     ctx.update_particles2d(passed);
     #[cfg(feature = "3d")]
     ctx.update_particles();
+    crate::fog::bring_back(&mut ctx.world);
 }
 
 /// Updates the camera rigs kept as resources

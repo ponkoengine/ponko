@@ -2985,6 +2985,39 @@ static void group_orders() {
     CHECK(done);
 }
 
+// Eyes see up to a wall, and past it once it is a door that opened.
+static void fog_of_war() {
+    int tick = 0;
+    ponko::game("fog", 1, 1)
+        .sim_system([&](ponko::ctx& ctx) {
+            const bool near = ctx.fog_at(1, {3.5f, 3.5f}).visible;
+            const auto behind = ctx.fog_at(1, {12.5f, 4.5f});
+            if (++tick == 2) {
+                CHECK(near && !behind.explored);
+                CHECK(!ctx.fog_at(0, {3.5f, 3.5f}).visible);
+                ctx.fog_set_wall(8, 4, false);
+            }
+            if (tick == 3) CHECK(behind.visible);
+        })
+        .run_headless(4, [&](ponko::ctx& ctx) {
+            CHECK(ctx.fog_at(0, {1, 1}).visible);  // no fog yet
+            std::vector<std::uint8_t> walls(16 * 8);
+            for (std::size_t y = 0; y < 8; ++y) walls[y * 16 + 8] = 1;
+            ctx.fog_start(16, 8, 1, {0, 0}, false, walls);
+            const auto eyes = ctx.world().spawn(ponko::transform_at({4.5f, 4.5f}));
+            ponko::sight sees;
+            sees.team = 1;
+            ctx.fog_set_sight(eyes, sees);
+            const auto enemy = ctx.world().spawn(ponko::transform_at({14, 4}));
+            ctx.fog_hide(enemy, 2);
+            ctx.fog_remember(enemy, 2, 1.5f);
+            ctx.fog_reveal(3, {2, 2}, 1);
+            CHECK(ctx.fog_at(3, {2, 2}).explored && !ctx.fog_at(3, {2, 2}).visible);
+            ctx.fog_show({1, 3});
+        });
+    CHECK(tick == 4);
+}
+
 // Mud is dear, a cat never goes there, a ladder is climbed and a door waits for the game.
 static void navigation_links() {
     constexpr std::uint8_t mud = 1;
@@ -6912,6 +6945,7 @@ int main() {
     navigation_carving();
     navigation_links();
     group_orders();
+    fog_of_war();
     navigation_save_load();
     particles3d();
     particles2d();

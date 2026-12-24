@@ -259,6 +259,9 @@ impl Systems {
     /// Moves the [`d2::NavAgent`](crate::d2::NavAgent)s, after physics
     /// ([`systems::step_nav2d`](crate::systems::step_nav2d)).
     pub const STEP_NAV2D: SystemId = SystemId(22);
+    /// Works out who sees what in a [`FogOfWar`](crate::fog::FogOfWar), at the
+    /// end of every tick ([`systems::step_fog`](crate::systems::step_fog)).
+    pub const STEP_FOG: SystemId = SystemId(23);
     #[cfg_attr(
         feature = "3d",
         doc = " Advances every [`Animator`](crate::anim::Animator) and poses its skeleton"
@@ -352,6 +355,7 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
         (builtin!(play_real_time_tweens), Systems::PLAY_REAL_TIME_TWEENS),
         (builtin!(update_skeletons2d), Systems::UPDATE_SKELETONS2D),
         (builtin!(step_nav2d), Systems::STEP_NAV2D),
+        (builtin!(step_fog), Systems::STEP_FOG),
         (builtin!(update_camera_rigs), Systems::UPDATE_CAMERA_RIGS),
         (builtin!(spatial::rebuild_spatial_grid), Systems::REBUILD_SPATIAL_GRID),
         (builtin!(attach::follow_attachments), Systems::FOLLOW_ATTACHMENTS),
@@ -1276,6 +1280,7 @@ impl Game {
         });
         game.insert_system(Phase::SimLast, System::last(crate::systems::follow_attachments));
         game.insert_system(Phase::SimLast, System::last(crate::systems::expire_lifetimes));
+        game.insert_system(Phase::SimLast, System::last(crate::systems::step_fog));
         game.insert_system(Phase::Animate, System::last(crate::systems::play_real_time_tweens));
         #[cfg(feature = "3d")]
         game.insert_system(Phase::Animate, System::last(crate::systems::update_animators));
@@ -3985,9 +3990,12 @@ impl Game {
         let n_sim = self.sim_systems.len();
         let n_frame = self.systems.len();
         let n_late = self.late_systems.len();
+        crate::fog::bring_back(&mut ctx.world);
         self.exec.run_list(&mut self.systems, 1, ctx, n_sim, None);
         self.exec
             .run_list(&mut self.late_systems, 2, ctx, n_sim + n_frame, None);
+        // Until the frame is drawn (`Ctx::render_frame`).
+        crate::fog::put_away(&mut ctx.world);
         self.exec
             .run_list(&mut self.draw_systems, 3, ctx, n_sim + n_frame + n_late, None);
         // Input the last system fed reaches the UI in this frame too.
@@ -4017,6 +4025,7 @@ impl Game {
     fn run_sim_tick(&mut self, ctx: &mut Ctx) {
         crate::crash::carried_on(ctx);
         self.ensure_schedule();
+        crate::fog::bring_back(&mut ctx.world);
         crate::smooth::begin_tick(&mut ctx.world);
         let tick = ctx.time.sim_tick();
         self.install_input_scenario(ctx);
@@ -4190,9 +4199,12 @@ impl Game {
         let n_sim = self.sim_systems.len();
         let n_frame = self.systems.len();
         let n_late = self.late_systems.len();
+        crate::fog::bring_back(&mut ctx.world);
         self.exec.run_list(&mut self.systems, 1, ctx, n_sim, None);
         self.exec
             .run_list(&mut self.late_systems, 2, ctx, n_sim + n_frame, None);
+        // Until the frame is drawn (`Ctx::render_frame`).
+        crate::fog::put_away(&mut ctx.world);
         self.exec
             .run_list(&mut self.draw_systems, 3, ctx, n_sim + n_frame + n_late, None);
         // Input the last system fed reaches the UI in this frame too.
@@ -4807,6 +4819,7 @@ impl Game {
             }
         }
         // The world as the last tick left it, at every rate.
+        crate::fog::bring_back(&mut ctx.world);
         crate::smooth::take_back(&mut ctx.world);
         ctx.before_leaving();
         let report = warmup.map(|_| ctx.perf.report());

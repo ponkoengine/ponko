@@ -605,6 +605,9 @@ fn check_floats<T: Replicate>(call: &str) {
 
 pub(crate) type PositionFn = Arc<dyn Fn(&World, Entity) -> Option<Vec3> + Send + Sync>;
 
+/// Whether a player may know of an entity ([`Replication::seen_by`]).
+pub(crate) type SeenFn = Arc<dyn Fn(&World, PeerId, Entity) -> bool + Send + Sync>;
+
 /// An event type declared with [`Replication::event`] or
 /// [`Replication::raw_event`].
 struct EventType {
@@ -692,6 +695,7 @@ struct Inner {
     max_client_hz: Option<f64>,
     interest: Option<InterestConfig>,
     position: PositionFn,
+    seen: Option<SeenFn>,
     hash: u64,
     /// The game's time at the last frame, seconds.
     drawn_at: f64,
@@ -776,6 +780,7 @@ impl Inner {
             max_client_hz: None,
             interest: None,
             position: Arc::new(default_position),
+            seen: None,
             hash: 0,
             drawn_at: 0.0,
             role: ReplicationRole::Off,
@@ -1145,6 +1150,7 @@ impl Inner {
         let any_ready = self.server.clients.values().any(|c| c.entered);
         if any_ready {
             self.server.extract(world, &self.kinds, self.stride, &*self.position);
+            self.server.look(world, self.seen.as_ref());
         } else {
             self.server.idle();
         }
@@ -2036,6 +2042,32 @@ impl Replication {
     pub fn position(mut self, position: impl Fn(&World, Entity) -> Option<Vec3> + Send + Sync + 'static) -> Self {
         self.declare().position = Arc::new(position);
         self.declare().placed = true;
+        self
+    }
+
+    /// Sends a client only the entities `seen` says its player may know of:
+    /// the server asks every tick, for each client and entity. What a player
+    /// may no longer know of is despawned on their machine and comes back in
+    /// full, so nothing there gives away what hides in the dark. A client's
+    /// own entities always go to it, and what is in the level's file is on
+    /// every machine anyway.
+    ///
+    /// ```
+    /// use ponko::fog::{FogOfWar, Team};
+    /// use ponko::net::{PeerId, Replication};
+    /// use ponko::prelude::*;
+    /// fn team_of(player: PeerId) -> Team {
+    ///     Team(u8::from(player != PeerId::HOST)) // the host against the rest
+    /// }
+    /// let net = Replication::new().component::<d2::Transform>().seen_by(|world, player, e| {
+    ///     let (fog, at) = (world.resource::<FogOfWar>(), world.get::<d2::Transform>(e));
+    ///     at.is_none_or(|t| fog.visible(team_of(player), t.position))
+    /// });
+    /// # let _ = net;
+    /// ```
+    #[must_use]
+    pub fn seen_by(mut self, seen: impl Fn(&World, PeerId, Entity) -> bool + Send + Sync + 'static) -> Self {
+        self.declare().seen = Some(Arc::new(seen));
         self
     }
 

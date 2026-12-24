@@ -1770,6 +1770,23 @@ static void steer(ponko::ctx& ctx, const ponko::flow_field& flow) {
 }
 // ANCHOR_END: flow_steer
 
+// ---- Fog of war -------------------------------------------------------------------------
+// ANCHOR: fog_start
+static void raid(ponko::ctx& ctx, const std::vector<std::uint8_t>& walls, ponko::sprite crab) {
+    ctx.fog_start(64, 64, 16, {0, 0}, false, walls);  // 64 x 64 cells of 16 pixels
+    const auto scout = ctx.world().spawn(ponko::transform_at({100, 100}), crab);
+    ctx.fog_set_sight(scout, ponko::sight{160});
+    const auto enemy = ctx.world().spawn(ponko::transform_at({300, 100}), crab);
+    ctx.fog_hide(enemy, 1);
+}
+// ANCHOR_END: fog_start
+
+// ANCHOR: fog_ask
+static bool may_shoot(ponko::ctx& ctx, ponko::vec2 target) {
+    return ctx.fog_at(1, target).visible;
+}
+// ANCHOR_END: fog_ask
+
 // ---- Game AI -------------------------------------------------------------------------
 // ANCHOR: ai_native
 // The guard tree from the guide; a native game keeps one brain per agent.

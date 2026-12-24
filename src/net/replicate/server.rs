@@ -183,6 +183,8 @@ pub(crate) struct Conn {
     next_seq: u64,
     views: Vec<ViewState>,
     base_words: Vec<u32>,
+    /// What its player may not know of, by id.
+    unseen: Vec<bool>,
     /// The packets sent, without gaps, from the oldest not acknowledged yet;
     /// and records to use again.
     records: VecDeque<PacketRecord>,
@@ -236,6 +238,7 @@ impl Conn {
             next_seq: 0,
             views: Vec::new(),
             base_words: Vec::new(),
+            unseen: Vec::new(),
             records: VecDeque::new(),
             spare: Vec::new(),
             forgotten: VecDeque::new(),
@@ -716,6 +719,20 @@ impl Server {
         }
     }
 
+    /// Notes what each client's player may not know of ([`Replication::seen_by`]).
+    ///
+    /// [`Replication::seen_by`]: super::Replication::seen_by
+    pub(crate) fn look(&mut self, world: &World, seen: Option<&super::SeenFn>) {
+        let Some(seen) = seen else { return };
+        for (&peer, conn) in self.clients.iter_mut().filter(|(_, c)| c.entered) {
+            conn.unseen.clear();
+            conn.unseen.extend(self.slots.iter().enumerate().map(|(id, slot)| {
+                // What came with the level's file is there already.
+                id >= self.shared && slot.alive && slot.meta.owner != Some(peer) && !seen(world, peer, slot.entity)
+            }));
+        }
+    }
+
     /// Reads one live entity's words and kinds; lists it in `changed` if
     /// they differ from what it had (or `force`).
     fn read_slot(&mut self, world: &World, kinds: &[Kind], stride: usize, id: u32, force: bool, stamp: u64) {
@@ -1014,6 +1031,11 @@ impl Server {
                     }
                 }
             }
+        }
+
+        for (view, _) in conn.views.iter_mut().zip(&conn.unseen).filter(|(_, unseen)| **unseen) {
+            view.scope = 0;
+            view.due = false;
         }
 
         // Start, keep and stop telling the client about entities.
