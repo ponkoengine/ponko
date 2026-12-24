@@ -109,7 +109,7 @@ fn a_player_makes_a_file_and_the_game_goes_to_its_moment() {
 #[test]
 #[ignore = "started by the test above"]
 fn the_game_that_opens_a_report() {
-    let world = crab_quest(&temp_dir("open")).run_headless_with(1, |ctx| {
+    let mut world = crab_quest(&temp_dir("open")).run_headless_with(1, |ctx| {
         ctx.world.reflect::<Note>();
     });
     let mut found = Vec::new();

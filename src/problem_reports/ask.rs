@@ -4,8 +4,9 @@ use glam::vec2;
 
 use super::{Moment, Parts, ProblemReport, WORDS};
 use crate::ctx::Ctx;
+use crate::text::TextAlign;
 use crate::texture::Texture;
-use crate::ui::{TextAlign, UiId, UiLayout};
+use crate::ui::{UiId, UiLayout};
 
 /// "What went wrong?"
 pub(super) struct Question {
