@@ -1,5 +1,5 @@
 //! Coin Dash: a small, complete game built only on the public `Game`/`Ctx`
-//! API. A title screen, settings (UI scale, volume, rebindable controls,
+//! API. A title screen, settings (volume, text size, rebindable controls,
 //! language), rounds (collect every coin before the clock runs out), a pause,
 //! a result screen and a saved best time, in English and Arabic. One picture
 //! (`assets/coin_dash/coin.png`), the string tables (`assets/coin_dash/lang`)

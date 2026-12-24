@@ -1,0 +1,60 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": {
+    "label": "Move up",
+    "can_first": true,
+    "hides_first": false,
+    "can_second": false,
+    "hides_second": true,
+    "no_second": "Left Stick"
+  },
+  "root": {
+    "kind": "row",
+    "layout": { "gap": [16, 6], "align": "center", "wrap": true },
+    "children": [
+      {
+        "kind": "label",
+        "text": "{label}",
+        "wrap": true,
+        "layout": { "width": "40%", "min_width": 170, "grow": 1 }
+      },
+      {
+        "kind": "row",
+        "layout": { "width": "50%", "min_width": 230, "grow": 1, "gap": 12, "align": "center" },
+        "children": [
+          {
+            "kind": "key_binding",
+            "name": "first",
+            "action": "first",
+            "shown": "{can_first}",
+            "layout": { "width": 0, "grow": 1 }
+          },
+          {
+            "kind": "label",
+            "text": "{no_first}",
+            "shown": "{hides_first}",
+            "text_align": "center",
+            "fit": 10,
+            "layout": { "width": 0, "grow": 1 }
+          },
+          {
+            "kind": "key_binding",
+            "name": "second",
+            "action": "second",
+            "shown": "{can_second}",
+            "layout": { "width": 0, "grow": 1 }
+          },
+          {
+            "kind": "label",
+            "text": "{no_second}",
+            "shown": "{hides_second}",
+            "text_align": "center",
+            "fit": 10,
+            "layout": { "width": 0, "grow": 1 }
+          }
+        ]
+      }
+    ]
+  }
+}

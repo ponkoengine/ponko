@@ -6,7 +6,6 @@
 #![allow(clippy::type_complexity)]
 
 use ponko::actions::InputEvent;
-use ponko::camera::CameraShake;
 use ponko::d2::*;
 use ponko::prelude::*;
 use ponko::scenario::InputScenario;
@@ -89,13 +88,9 @@ fn the_camera_follows_the_camera_target_with_no_system_and_stops_at_the_level_ed
 struct Hit; // an event: something the player felt
 
 fn shake_on_hits(ctx: &mut Ctx) {
-    let hits = ctx.events.read::<Hit>().len();
-    let shake = ctx.world.resource_mut::<CameraShake>();
-    if hits > 0 {
-        shake.add_trauma(0.5 * hits as f32); // trauma runs from 0 to 1 and wears off by itself
+    for _ in 0..ctx.events.read::<Hit>().len() {
+        ctx.shake_camera(0.5); // up to 1; it adds up, and wears off by itself
     }
-    shake.update(ctx.time.frame_dt());
-    shake.apply_2d(&mut ctx.camera); // after the camera was placed for this frame
 }
 // ANCHOR_END: shake
 
@@ -104,7 +99,6 @@ fn a_hit_shakes_the_camera_and_the_shaking_dies_down() {
     let world = Game::new("shake", 800, 600)
         .setup(|ctx| {
             setup_follow_camera(ctx);
-            ctx.world.insert_resource(CameraShake::default());
             ctx.world.insert_resource(Centres::default());
             spawn_player(ctx, vec2(400.0, 300.0));
         })
@@ -113,8 +107,7 @@ fn a_hit_shakes_the_camera_and_the_shaking_dies_down() {
                 ctx.events.send(Hit);
             }
         })
-        // After the engine placed the camera on the player.
-        .add(Phase::Late, shake_on_hits)
+        .system(shake_on_hits)
         .add(Phase::Late, record_camera)
         .headless_frames(true)
         .run_headless(200);

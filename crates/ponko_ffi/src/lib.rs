@@ -834,6 +834,8 @@ pub(crate) fn component(world: &World, id: u32) -> Result<(ComponentId, Kind), F
         // or 1) and PonkoParallax.
         Some(t) if t == TypeId::of::<ponko::d2::SpriteSlice>() => Kind::Plain,
         Some(t) if t == TypeId::of::<ponko::tilemap::Parallax>() => Kind::Plain,
+        // repr(C), layout checked against PonkoBackdrop; its switches must be 0 or 1.
+        Some(t) if t == TypeId::of::<ponko::d2::Backdrop>() => Kind::Plain,
         // repr(C), layouts checked against PonkoSpriteMask and PonkoMaskedBy
         // (`shown` and `outside` must be 0 or 1).
         Some(t) if t == TypeId::of::<ponko::d2::SpriteMask>() => Kind::Plain,

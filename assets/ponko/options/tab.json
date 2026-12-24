@@ -1,0 +1,16 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "root": {
+    "kind": "column",
+    "layout": { "height": "fill" },
+    "children": [
+      {
+        "kind": "scroll",
+        "background": "#00000000",
+        "layout": { "height": "fill" },
+        "children": [{"kind": "column", "name": "rows", "layout": { "gap": 10, "padding": [4, 10, 14, 10] }}]
+      }
+    ]
+  }
+}

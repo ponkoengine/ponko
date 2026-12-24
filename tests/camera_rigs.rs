@@ -33,6 +33,58 @@ fn follow_2d_at(hz: u32) -> Vec2 {
 }
 
 #[test]
+fn a_shaken_camera_stands_where_it_was_put_as_soon_as_a_frame_starts() {
+    let rest = vec2(70.0, 30.0);
+    let farthest = Rc::new(RefCell::new([0.0f32; 2]));
+    let seen = farthest.clone();
+    let run = |calm: bool| {
+        let seen = seen.clone();
+        *seen.borrow_mut() = [0.0; 2];
+        // The 3D camera looks down a little from the start.
+        #[cfg(feature = "3d")]
+        let level = Rc::new(std::cell::Cell::new(Quat::IDENTITY));
+        #[cfg(feature = "3d")]
+        let (at_start, each_frame) = (level.clone(), level.clone());
+        Game::new("shake", 640, 360)
+            .headless_frames(true)
+            .setup(move |ctx| {
+                ctx.camera.position = rest; // and nobody touches it again
+                ctx.ui.set_reduced_motion(calm);
+                #[cfg(feature = "3d")]
+                at_start.set(ctx.scene3d.camera.rotation);
+            })
+            .system(move |ctx: &mut Ctx| {
+                if ctx.time.frame() % 40 == 5 {
+                    ctx.shake_camera(0.8);
+                }
+                assert_eq!(ctx.camera.position, rest);
+                #[cfg(feature = "3d")]
+                assert_eq!(ctx.scene3d.camera.rotation, each_frame.get());
+            })
+            .add(Phase::Late, move |ctx: &mut Ctx| {
+                let mut seen = seen.borrow_mut();
+                seen[0] = seen[0].max(ctx.camera.position.distance(rest));
+                #[cfg(feature = "3d")]
+                {
+                    let turned = ctx.scene3d.camera.rotation.angle_between(level.get());
+                    seen[1] = seen[1].max(turned);
+                }
+            })
+            .run_headless(120);
+        *farthest.borrow()
+    };
+    let [moved, turned] = run(false);
+    assert!(moved > 0.5, "{moved}");
+    assert!(turned > 0.01 || cfg!(not(feature = "3d")), "{turned}");
+    // An angle is worked out to about a thousandth.
+    let [moved, turned] = run(true);
+    assert!(
+        moved == 0.0 && turned < 0.002,
+        "with reduced motion it stays still: {moved}, {turned}"
+    );
+}
+
+#[test]
 fn the_2d_follow_camera_is_where_it_was_at_30_60_and_144_hz() {
     let ends = [30, 60, 144].map(follow_2d_at);
     for e in &ends[1..] {
