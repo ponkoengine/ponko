@@ -336,8 +336,8 @@ ponko = { version = "0.2", features = ["aseprite-source"] }
 ```rust
 # fn sprites(ctx: &mut Ctx) -> Result<(), Error> {
 let atlas = ctx.gfx.try_load_aseprite("sprites/hero.aseprite", false)?;
-let walk = atlas.animation("Walk", None)?;
-# let _ = walk;
+let hero = SpriteClips::aseprite(&atlas, None);
+# let _ = hero;
 # Ok(())
 # }
 ```
