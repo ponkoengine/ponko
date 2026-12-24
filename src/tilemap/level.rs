@@ -724,6 +724,15 @@ pub struct LevelRoot {
 #[cfg_attr(not(feature = "physics"), allow(dead_code))]
 pub(super) struct BodyOf(pub usize);
 
+/// A collider of a level, where it is and what it is made of.
+#[cfg(feature = "physics")]
+pub(super) type LevelBody = (
+    Transform2D,
+    crate::physics::Collider,
+    crate::collision::SurfaceId,
+    BodyOf,
+);
+
 /// On each layer entity of a spawned level: the layer's name and custom
 /// properties. A tile layer may be several entities (one per tileset), all
 /// with the same `LevelLayer`.
@@ -1272,14 +1281,19 @@ impl Level {
             .collect()
     }
 
-    /// The solid areas with the collision layer of each and the index of the
-    /// layer it is from; of layer `only`, or of all.
+    /// What a tile is made of: its class.
+    fn tile_surface(&self, t: &PlacedTile) -> &str {
+        self.tile_info(t.tileset, t.id).map_or("", |info| &info.class)
+    }
+
+    /// The solid areas with the collision layer and the surface of each and
+    /// the index of the layer it is from; of layer `only`, or of all.
     fn solid_areas<'a>(
         &'a self,
         options: &'a LevelOptions,
         one_way: bool,
         only: Option<usize>,
-    ) -> Vec<(Area, Option<&'a str>, usize)> {
+    ) -> Vec<(Area, (Option<&'a str>, &'a str), usize)> {
         let mut out = Vec::new();
         for (index, layer) in self.layers.iter().enumerate() {
             if only.is_some_and(|only| only != index) {
@@ -1296,7 +1310,7 @@ impl Level {
                             rect: Rect { min, max },
                             corners,
                         },
-                        name,
+                        (name, o.class.as_str()),
                         index,
                     ));
                 }
@@ -1307,16 +1321,9 @@ impl Level {
             let mut does = Does::new(self, layer, tiles, options);
             let (w, h) = (tiles.size.x, tiles.size.y);
             let area = |cells| Area::new(self.shape, cells, tiles.cell_size).moved(layer.offset);
-            // The collision layers met, and for each cell the number of its
-            // own, from 1; 0 for nothing there.
-            let mut kinds: Vec<Option<&str>> = Vec::new();
-            let mut kind = |name: Option<&'a str>| {
-                let i = kinds.iter().position(|k| *k == name).unwrap_or_else(|| {
-                    kinds.push(name);
-                    kinds.len() - 1
-                });
-                i as u32 + 1
-            };
+            // The collision layers and surfaces met, and for each cell the
+            // number of its own, from 1; 0 for nothing there.
+            let mut kinds: Vec<(Option<&str>, &str)> = Vec::new();
             let mut picked = Vec::new();
             for t in &tiles.tiles {
                 let does = does.tile(t);
@@ -1324,13 +1331,13 @@ impl Level {
                     if picked.is_empty() {
                         picked = vec![0; (w * h) as usize];
                     }
-                    let name = self.tile_collides_as(t, options).or(layer_as);
+                    let name = (self.tile_collides_as(t, options).or(layer_as), self.tile_surface(t));
                     if t.offset != IVec2::ZERO {
                         let cell = area([t.cell.x, t.cell.y, 1, 1]);
                         out.push((cell.moved(t.offset.as_vec2()), name, index));
                         continue;
                     }
-                    picked[(t.cell.y * w + t.cell.x) as usize] = kind(name);
+                    picked[(t.cell.y * w + t.cell.x) as usize] = kind(&mut kinds, name);
                 }
             }
             for (i, &v) in tiles.int_grid.iter().enumerate() {
@@ -1341,8 +1348,13 @@ impl Level {
                     if picked.is_empty() {
                         picked = vec![0; (w * h) as usize];
                     }
+                    // Of the tile there, if one is solid too, else its own name.
+                    let made_of = match picked[i] as usize {
+                        0 => name.map_or("", String::as_str),
+                        there => kinds[there - 1].1,
+                    };
                     let name = name.and_then(|n| options.collision_layer_of(n));
-                    picked[i] = kind(name.or(layer_as));
+                    picked[i] = kind(&mut kinds, (name.or(layer_as), made_of));
                 }
             }
             for (k, &name) in kinds.iter().enumerate() {
@@ -2086,20 +2098,19 @@ impl Ctx {
         for problem in level.unknown_names(wanted) {
             self.level_classes.say_once(format!("level {file}: {problem}"));
         }
-        for (transform, collider, of) in self.level_bodies(level, at, options, None) {
-            spawned.push(self.spawn_level_body(transform, collider, of));
+        for body in self.level_bodies(level, at, options, None) {
+            spawned.push(self.spawn_level_body(body));
         }
     }
 
     #[cfg(feature = "physics")]
-    pub(super) fn spawn_level_body(
-        &mut self,
-        transform: Transform2D,
-        collider: crate::physics::Collider,
-        of: BodyOf,
-    ) -> Entity {
+    pub(super) fn spawn_level_body(&mut self, (transform, collider, surface, of): LevelBody) -> Entity {
         let body = crate::physics::RigidBody::fixed();
-        self.world.spawn((transform, body, collider, of, NotSaved))
+        let e = self.world.spawn((transform, body, collider, of, NotSaved));
+        if !surface.is_empty() {
+            self.world.insert(e, crate::collision::Surface::new(surface));
+        }
+        e
     }
 
     /// The colliders of layer `only` of the level, or of all of it.
@@ -2110,7 +2121,7 @@ impl Ctx {
         at: Vec2,
         options: &LevelOptions,
         only: Option<usize>,
-    ) -> Vec<(Transform2D, crate::physics::Collider, BodyOf)> {
+    ) -> Vec<LevelBody> {
         use super::classes::LevelClasses;
         use super::shapes::{self, Piece, Placed};
         use crate::collision::CollisionLayer;
@@ -2120,24 +2131,25 @@ impl Ctx {
         let mut bodies = Vec::new();
         let on = |name: Option<&str>| name.map_or_else(CollisionLayer::default, CollisionLayer::from);
         for one_way in [false, true] {
-            for (area, name, layer) in level.solid_areas(options, one_way, only) {
+            for (area, (name, made_of), layer) in level.solid_areas(options, one_way, only) {
                 let (transform, _, collider) = area.body(at);
                 let collider = Collider {
                     one_way: one_way.then_some(Vec2::NEG_Y),
                     ..collider.layer(on(name))
                 };
-                bodies.push((transform, collider, BodyOf(layer)));
+                bodies.push((transform, collider, made_of.into(), BodyOf(layer)));
             }
         }
         let file = level.files.first().unwrap_or(&level.name);
-        let mut spawn = |layer: usize, transform: Transform2D, collider: Collider, ledge: bool, name| {
-            let collider = Collider {
-                // Up in the world, whichever way the shape is turned.
-                one_way: ledge.then(|| Vec2::from_angle(-transform.rotation).rotate(Vec2::NEG_Y)),
-                ..collider.layer(on(name))
+        let mut spawn =
+            |layer: usize, transform: Transform2D, collider: Collider, ledge: bool, (name, made_of): (_, &str)| {
+                let collider = Collider {
+                    // Up in the world, whichever way the shape is turned.
+                    one_way: ledge.then(|| Vec2::from_angle(-transform.rotation).rotate(Vec2::NEG_Y)),
+                    ..collider.layer(on(name))
+                };
+                bodies.push((transform, collider, made_of.into(), BodyOf(layer)));
             };
-            bodies.push((transform, collider, BodyOf(layer)));
-        };
         // The shapes drawn on a tile, cut into colliders when it is first met.
         let mut cuts: BTreeMap<(u16, u32), Rc<[Piece]>> = BTreeMap::new();
         let mut cut_tile = |says: &mut LevelClasses, set: u16, id: u32| -> Rc<[Piece]> {
@@ -2189,7 +2201,7 @@ impl Ctx {
                             )),
                         }
                     }
-                    let name = o.properties.str(COLLISION_LAYER).or(layer_as);
+                    let name = (o.properties.str(COLLISION_LAYER).or(layer_as), o.class.as_str());
                     pieces.iter().for_each(|piece| piece.place(&to, &mut placed));
                     for (transform, collider) in placed.drain(..).map(Placed::body) {
                         spawn(index, transform, collider, ledge, name);
@@ -2202,7 +2214,7 @@ impl Ctx {
             let mut does = Does::new(level, layer, tiles, options);
             // Upright rectangles, to join the ones side by side: a body that
             // slides along doesn't catch on an edge between two tiles.
-            let mut flat: Vec<((bool, Option<&str>), Rect)> = Vec::new();
+            let mut flat: Vec<((bool, (Option<&str>, &str)), Rect)> = Vec::new();
             for t in &tiles.tiles {
                 let shapeless = level
                     .tile_info(t.tileset, t.id)
@@ -2220,7 +2232,7 @@ impl Ctx {
                 let corner = level.shape.corner(t.cell.as_ivec2(), tiles.cell_size);
                 let cell = layer.offset + corner + t.offset.as_vec2();
                 let to = Affine2::from_translation(at + cell) * super::image_to_cell(size, image, t.flip, level.shape);
-                let name = level.tile_collides_as(t, options).or(layer_as);
+                let name = (level.tile_collides_as(t, options).or(layer_as), level.tile_surface(t));
                 for piece in cut_tile(&mut self.level_classes, t.tileset, t.id).iter() {
                     piece.place(&to, &mut placed);
                 }
@@ -2292,6 +2304,15 @@ fn ldtk_offset(level: &Level, options: &LevelOptions) -> Vec2 {
     } else {
         Vec2::ZERO
     }
+}
+
+/// The number of `name` in `kinds`, from 1, added if it is new.
+fn kind<'a>(kinds: &mut Vec<(Option<&'a str>, &'a str)>, name: (Option<&'a str>, &'a str)) -> u32 {
+    let i = kinds.iter().position(|k| *k == name).unwrap_or_else(|| {
+        kinds.push(name);
+        kinds.len() - 1
+    });
+    i as u32 + 1
 }
 
 #[cfg(test)]

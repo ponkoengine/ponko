@@ -138,8 +138,7 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             ..solid
         };
         let not_wall = PonkoQueryFilterEx {
-            exclude: true,
-            exclude_entity: scene.wall,
+            exclude: PonkoExcluded::one(scene.wall),
             ..solid
         };
         let nan_turn = PonkoQuat { x: f32::NAN, ..q };

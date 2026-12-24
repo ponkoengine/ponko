@@ -15,7 +15,7 @@ use rapier2d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
 use crate::collision::{BodyKind, CollisionStarted, CollisionStopped};
-use crate::collision::{CollisionGroups, CollisionLayer, CollisionLayers, Pair, Side, capsule_half_line};
+use crate::collision::{CollisionGroups, CollisionLayer, CollisionLayers, Kin, Pair, Side, Surface, capsule_half_line};
 use crate::d2::Transform as Transform2D;
 use crate::hierarchy::{self, Disabled, Drawn};
 use crate::physics_links::LinkTable;
@@ -30,7 +30,7 @@ mod nav;
 mod one_way;
 mod query;
 mod state;
-pub use character::Character2D;
+pub use character::{Character2D, Ground2D};
 pub use joints::{Joint2D, JointAxis2D};
 pub use query::{Penetration, PointHit, QueryFilter, RayHit};
 pub use state::PhysicsState;
@@ -632,6 +632,7 @@ pub struct Physics {
     rested: bool,
     /// The world's load count when `links` were made (see `forget_bodies`).
     world_loads: u64,
+    kin: Kin,
     collisions: mpsc::Receiver<rp::CollisionEvent>,
     collector: rp::ChannelEventCollector,
     _forces: mpsc::Receiver<rp::ContactForceEvent>,
@@ -694,6 +695,7 @@ impl Physics {
             paused: false,
             rested: false,
             world_loads: 0,
+            kin: Kin::default(),
             collisions,
             collector: rp::ChannelEventCollector::new(collision_tx, force_tx, tear_tx),
             _forces: forces,
@@ -1232,6 +1234,7 @@ pub(crate) fn reflect(world: &mut World) {
     use crate::reflect::WorldReflect;
     world.reflect::<RigidBody>();
     world.reflect::<Collider>();
+    world.reflect::<Surface>();
     world.reflect::<Velocity>();
     world.reflect::<Character2D>();
     world.reflect::<Joint2D>();
@@ -1308,12 +1311,18 @@ pub fn step_physics(ctx: &mut Ctx) {
 #[must_use]
 pub fn step_physics_access() -> crate::access::SystemAccess {
     use crate::access::{Service, SystemAccess};
-    SystemAccess::new()
+    let access = SystemAccess::new();
+    // Who carries whom, for `exclude_tree`.
+    #[cfg(feature = "3d")]
+    let access = access.read::<crate::attach::Attached3D>();
+    access
         .write_service(Service::Physics)
         .read_service(Service::Time)
         .write::<Transform2D>()
         .read::<RigidBody>()
         .read::<Collider>()
+        .read::<Surface>()
+        .read::<crate::attach::Attached>()
         .read_resource::<CollisionLayers>()
         .write::<Character2D>()
         .write::<Joint2D>()
@@ -1512,6 +1521,7 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
         physics.forget_bodies();
     }
     physics.sync_layers(world);
+    physics.kin.sync(world);
     world
         .query::<(
             Entity,
@@ -1520,13 +1530,21 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
             &Collider,
             Option<&Velocity>,
             Option<&Character2D>,
+            Option<&Surface>,
         )>()
-        .for_each(|(e, t, rigid, shape, velocity, character)| {
+        .for_each(|(e, t, rigid, shape, velocity, character, surface)| {
             let character = character.is_some();
             let rigid = &if character { character::body(*rigid) } else { *rigid };
             // The character says how it moves; its `Velocity` only reports.
             let velocity = velocity.filter(|_| !character);
-            let shape = &shape.at_scale(t.scale);
+            let shape = &match surface {
+                Some(surface) => Collider {
+                    friction: surface.friction.unwrap_or(shape.friction),
+                    restitution: surface.restitution.unwrap_or(shape.restitution),
+                    ..shape.at_scale(t.scale)
+                },
+                None => shape.at_scale(t.scale),
+            };
             let Some(link) = physics.links.get_mut(e) else {
                 if let Some(old) = physics.links.remove_index(e.index()) {
                     // A recycled index: the old entity's body goes first.

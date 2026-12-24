@@ -1959,8 +1959,7 @@ static void walk_and_follow(ponko::ctx& ctx, ponko::third_person_camera& rig) {
         t.position += wish * 5.0f * dt;
         ponko::turn_towards(t, wish, 10 * dt); // the model's front, the shorter way round
         auto not_me = ponko::query_filter_ex_defaults();
-        not_me.exclude = true;
-        not_me.exclude_entity = me; // the camera looks through the hero's own collider
+        ponko_excluded_add(&not_me.exclude, me, true); // the camera looks through the hero and what they hold
         rig.update_physics(ctx, t.position, not_me, dt);
     });
 }

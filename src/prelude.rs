@@ -48,7 +48,7 @@ pub use crate::blocks::{Block, BlockMap};
 pub use crate::camera::{CameraTarget, Rect};
 #[cfg(any(feature = "physics", feature = "physics3d"))]
 #[doc(no_inline)]
-pub use crate::collision::{BodyKind, CollisionLayers, CollisionStarted, CollisionStopped};
+pub use crate::collision::{BodyKind, CollisionLayers, CollisionStarted, CollisionStopped, Surface, SurfaceId};
 pub use crate::color::Color;
 pub use crate::ctx::Ctx;
 pub use crate::d2::Sprite;
