@@ -1,0 +1,28 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "focus": "continue",
+  "examples": { "saved": true, "can_quit": true },
+  "root": {
+    "kind": "column",
+    "children": [
+      {
+        "kind": "label",
+        "text": "{{project-name}}",
+        "style": "game_title",
+        "text_align": "center",
+        "fit": 30,
+        "layout": { "width": "80%", "pin": "top", "offset": [0, 90] }
+      },
+      {
+        "kind": "column",
+        "layout": { "width": 260, "gap": 10, "pin": "bottom", "offset": [0, -70] },
+        "children": [
+          { "kind": "button", "name": "continue", "text": "Continue", "action": "continue", "shown": "{saved}", "style": "primary" },
+          { "kind": "button", "name": "new", "text": "New game", "action": "new" },
+          { "kind": "button", "name": "quit", "text": "Quit", "action": "quit", "shown": "{can_quit}" }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform2D": {},
+      "Toad": {},
+      "Character2D": {},
+      "RigidBody": {"kind": "Kinematic"},
+      "Collider": {"shape": {"Rect": {"size": [36, 28]}}, "sensor": false, "offset": [0, 6], "layer": "enemy"}
+    } },
+    { "entity": 1, "components": {
+      "Transform2D": {},
+      "EntityName": "Picture",
+      "Attached": {"to": 0, "offset": [0, 20]},
+      "Sprite": {"texture": "art/boss.png", "region": {"min": [0, 0], "max": [48, 40]}, "z": 0.4, "pivot": [0.5, 1.0]},
+      "SpriteAnimator": {"file": "art/boss.png", "clip": "sit"}
+    } }
+  ]
+}
