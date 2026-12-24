@@ -1,5 +1,7 @@
 //! The lights of a model file ([`ModelLight`]), to place in a scene.
 
+use glam::Mat4;
+
 use super::{PointLight3D, SpotLight3D, Transform3D};
 use crate::color::Color;
 
@@ -165,4 +167,13 @@ impl ModelLight {
 /// `child` placed in `parent`'s space.
 pub(super) fn compose(parent: &Transform3D, child: &Transform3D) -> Transform3D {
     transform_of(parent.matrix() * child.matrix())
+}
+
+pub(super) fn transform_of(matrix: Mat4) -> Transform3D {
+    let (scale, rotation, position) = matrix.to_scale_rotation_translation();
+    Transform3D {
+        position,
+        rotation: rotation.normalize(),
+        scale,
+    }
 }

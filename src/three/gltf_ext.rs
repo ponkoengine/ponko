@@ -19,7 +19,7 @@ use glam::{Mat4, Vec2, Vec3};
 use serde_json::Value;
 use std::sync::Arc;
 
-use super::model_light::{compose, unlimited_range};
+use super::model_light::{compose, transform_of, unlimited_range};
 use super::{MAP_KINDS, MaterialLayers, PointLight3D, SpotLight3D, Transform3D};
 use super::{ModelLight, ModelLightKind};
 use crate::color::Color;
@@ -1678,15 +1678,6 @@ impl ModelCamera {
                 camera.far = far;
             }
         }
-    }
-}
-
-fn transform_of(matrix: Mat4) -> Transform3D {
-    let (scale, rotation, position) = matrix.to_scale_rotation_translation();
-    Transform3D {
-        position,
-        rotation: rotation.normalize(),
-        scale,
     }
 }
 

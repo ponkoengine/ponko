@@ -51,6 +51,7 @@ pub(crate) mod collect;
 mod compute;
 mod day_night;
 mod effect;
+pub(crate) mod gpu_material;
 pub use day_night::DayNight;
 mod environment_map;
 #[cfg(any(test, feature = "bench-internals"))]
@@ -76,7 +77,7 @@ pub(crate) mod instances;
 mod retarget;
 #[cfg(test)]
 mod shadow_tent_test;
-pub use instances::{BatchCulling, InstanceBatch, InstanceBatchOptions, InstanceLevel};
+pub use instances::{BatchCulling, InstanceBatch, InstanceBatchOptions, InstanceCell, InstanceLevel};
 pub(crate) mod paths;
 pub use paths::{InstancePath, MAX_INSTANCE_PATHS, PathMotion};
 pub(crate) mod crowd;
@@ -84,7 +85,7 @@ pub use crowd::{
     Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS,
 };
 pub(crate) mod instance_cells;
-pub use instance_cells::{InstanceCell, InstanceCellData};
+pub use instance_cells::InstanceCellData;
 mod lod;
 pub(crate) mod occlusion;
 pub use gi::GlobalIllumination;
@@ -200,15 +201,15 @@ pub use animator::{
     AnimationGraph, AnimationLayer, AnimationState, Animator, JointMask, LayerBlend, LayerId, Motion, MotionChild,
     RootMotion,
 };
-pub(crate) use api::GpuMaterialDesc;
-#[cfg(feature = "window")]
-pub(crate) use api::GpuMaterialInputs;
-#[cfg(feature = "window")]
-pub(crate) use api::{MaterialTextures, MaterialUniform};
 pub use clip::{
     AnimatedProperty, AnimationClip, AnimationTrack, Interpolation, JointAnimation, MaterialProperty, MorphAnimation,
     PropertyAnimation,
 };
+pub(crate) use gpu_material::GpuMaterialDesc;
+#[cfg(feature = "window")]
+pub(crate) use gpu_material::GpuMaterialInputs;
+#[cfg(feature = "window")]
+pub(crate) use gpu_material::{MaterialTextures, MaterialUniform};
 pub(crate) mod motion;
 pub(crate) use auto_quality::AutoQuality;
 pub use autotune::{QualityAutotune, QualityAutotuneReason, QualityAutotuneStatus, QualityChange};

@@ -14,47 +14,13 @@
 //! batch: an [`InstanceBatch`] handle is never reused, so a freed one can't
 //! name a cell. Cell handles are slot ids (`SlotIds`): a freed cell's slot
 //! goes to the next cell under a new handle.
-use super::instances::{Batch, InstanceBatch};
+use super::instances::{Batch, InstanceBatch, InstanceCell};
 use crate::color::Color;
 use crate::gfx::Graphics;
 use crate::handle::Handle;
 use crate::streaming::{AssetState, Job, Step};
 use glam::{Mat4, Vec4};
 use ponko_base::slots::SlotIds;
-
-/// One cell of an [`InstanceBatch`]: instances an open world adds, replaces
-/// and removes on their own, without uploading the batch's other instances
-/// again. Add one with [`Graphics::add_instance_cell`] (instances at hand)
-/// or [`Graphics::stream_instance_cell`] (instances built by a
-/// [`Job`](crate::streaming::Job), uploaded within the per-frame upload
-/// budget); remove it with [`Ctx::free`](crate::ctx::Ctx::free).
-///
-/// A cell draws with its batch's levels, options and tint, in every view
-/// the batch draws in, and is culled on its own (a cell out of a view costs
-/// that view nothing). Freeing the batch frees its cells. A freed cell's
-/// handle stays dead; its slot and its GPU memory go to the next cells.
-///
-/// ```
-/// use ponko::prelude::*;
-/// use ponko::render::{InstanceBatchOptions, MaterialDesc, MeshData};
-/// Game::new("cells", 1, 1).run_headless_with(0, |ctx| {
-///     let material = ctx.gfx.create_material(MaterialDesc::default());
-///     let tree = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
-///     // An empty batch: the world's cells bring its instances.
-///     let forest = ctx.gfx.create_instance_batch(tree, &[], InstanceBatchOptions::default());
-///     let near = ctx.gfx.add_instance_cell(forest, &[Mat4::from_translation(vec3(4.0, 0.0, 0.0))], &[]);
-///     let far = ctx.gfx.add_instance_cell(forest, &[Mat4::IDENTITY; 3], &[]);
-///     assert_eq!(ctx.gfx.instance_batch_len(forest), Some(4));
-///     ctx.free(far); // only this cell's instances go
-///     assert_eq!(ctx.gfx.instance_batch_len(forest), Some(1));
-///     assert!(ctx.is_live(near) && !ctx.is_live(far));
-/// });
-/// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(C)]
-pub struct InstanceCell {
-    pub(crate) id: u32,
-}
 
 /// A cell's instances, built anywhere (a [`Job`] on a worker thread) and
 /// handed to [`Graphics::stream_instance_cell`]: column-major affine
