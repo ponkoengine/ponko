@@ -606,6 +606,42 @@ impl Ctx {
         let mut overlays = std::mem::take(&mut ui.draw_cache.overlays);
         self.draw_widget_overlays(ui, top, &mut overlays, epoch);
         ui.draw_cache.overlays = overlays;
+        self.draw_dragged(ui, epoch.is_some());
+    }
+
+    /// Draws the item being dragged at the pointer, a little see-through: as
+    /// it is in its place, with all that is in it. What the frame drew of it
+    /// is pushed again if drawings are kept (`keep`).
+    fn draw_dragged(&mut self, ui: &crate::ui::Ui, keep: bool) {
+        let (Some(item), Some(Drag::Item(_, start))) = (ui.widgets.dragging, ui.drag) else {
+            return;
+        };
+        let Some(n) = ui.node(item) else { return };
+        // Over the whole tree, and what else goes over it.
+        let above = ui.visible.len() + 3;
+        let from = self.gfx.ui_list.len();
+        if n.paint.background.a < 0.1 && ui.backdrop(n).is_none() {
+            // Words alone would be lost over what is under them.
+            let rect = n.motion.xf.map_rect(n.rect);
+            let fill = ui.theme().control;
+            self.gfx
+                .ui_fill_rounded(rect, fill, node_z(above) - 1.0, ui.corners(item));
+        }
+        let parts = ui.visible.iter().filter(|&&id| ui.is_inside(id, item));
+        for (order, &id) in (above..).zip(parts) {
+            let Some(n) = ui.node(id) else { continue };
+            if keep && !clipped_away(ui, id, n) {
+                self.gfx.ui_list.replay(&n.drawn.sprites, node_z(order) - n.drawn.z);
+            } else {
+                self.draw_ui_node(ui, id, order, ui.viewport);
+                self.ui_state.glyphs.fresh = false;
+            }
+        }
+        let by = ui.pointer - start;
+        self.gfx.ui_list.transform_from(from, 1.0, by.into(), 0.8);
+        // It leaves the list it was picked up in.
+        self.gfx.ui_list.unclip_from(from);
+        self.gfx.ui_list.set_clip(None);
     }
 
     /// Draws node `id`, the `order`th visible one, into `ui_list`.
@@ -1622,7 +1658,7 @@ pub(super) struct DrawCache {
     text: String,
     /// Tests: every node is drawn again and nothing is kept.
     off: bool,
-    /// The tooltip's and a dragged item's text, laid out.
+    /// The tooltip's text, laid out.
     overlays: super::widgets_draw::OverlayText,
 }
 
@@ -3001,6 +3037,49 @@ mod tests {
             frame(&mut ctx, &held(from + vec2(60.0, 30.0)));
             assert!(layouts(&ctx) > before, "drawn anew, the gem's text is laid out");
             ctx.ui.draw_cache.off = false;
+        }
+    }
+
+    #[test]
+    fn a_dragged_slot_takes_the_picture_in_it_along() {
+        let mut ctx = ctx();
+        let ui = &mut ctx.ui;
+        let menu = ui.root().layout(UiLayout::fill().padding(20.0)).id();
+        let list = ui.panel(menu).layout(UiLayout::fixed(80.0, 80.0)).id();
+        ui.set_clip_children(list, true);
+        let fixed = |side: f32| UiLayout::fixed(side, side);
+        let slot = ui.button(list, "").layout(fixed(64.0).padding(0.0)).draggable().id();
+        let turnip = crate::texture::Texture::new(77, 16, 16);
+        ui.image(slot, turnip).layout(fixed(48.0));
+        ui.push_modeless(menu);
+        let pictures = |ctx: &mut Ctx, input: &UiInput| {
+            let (_, sprites, batches) = frame(ctx, input);
+            let of = batches.iter().filter(|b| b.texture == turnip.id);
+            let all = of.map(|b| (sprites[b.start as usize], b.clip));
+            all.collect::<Vec<_>>()
+        };
+        let at = |pointer: Vec2, pressed: bool| UiInput {
+            pointer,
+            pressed,
+            held: true,
+            ..Default::default()
+        };
+        assert_eq!(pictures(&mut ctx, &UiInput::default()).len(), 1, "in its place");
+        let from = ctx.ui.rect(slot).unwrap().center();
+        pictures(&mut ctx, &at(from, true));
+        let by = vec2(200.0, 40.0);
+        for off in [false, true] {
+            ctx.ui.draw_cache.off = off;
+            let shown = pictures(&mut ctx, &at(from + by, false));
+            assert_eq!(ctx.ui.dragging(), Some(slot));
+            let [(there, _), (held, clip)] = shown[..] else {
+                panic!("in its place and at the pointer, not {}", shown.len());
+            };
+            let moved = Vec2::from(held.pos) - Vec2::from(there.pos);
+            assert!(moved.abs_diff_eq(by, 0.01), "{moved}");
+            assert_eq!((held.size, held.color[..3].to_vec()), (there.size, vec![255; 3]));
+            assert!(held.color[3] < there.color[3], "a little see-through");
+            assert_eq!(clip, None, "not cut by the list it came from");
         }
     }
 }
