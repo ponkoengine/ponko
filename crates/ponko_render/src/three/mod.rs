@@ -1785,9 +1785,9 @@ pub struct Lighting {
     /// once. Around 0.01 to 0.03 (half a degree to two) suits a day cycle.
     pub shadow_sun_step: f32,
     /// How soft the sun's shadow edges are: how many lookups each lit pixel
-    /// takes in the shadow map, or [`ShadowFilter::ContactHardening`] for
-    /// edges sharp where a shadow touches its caster and softer further
-    /// away, which is the default ([`ShadowFilter::Softest`] on WebGL2).
+    /// takes in the shadow map (default [`ShadowFilter::Softest`]), or
+    /// [`ShadowFilter::ContactHardening`] for edges sharp where a shadow
+    /// touches its caster and softer further away.
     pub shadow_filter: ShadowFilter,
     /// How large the sun is for its shadows' soft edges, in degrees across
     /// (0 to 10): with [`ShadowFilter::ContactHardening`], a shadow's edge
@@ -1849,7 +1849,7 @@ impl Default for Lighting {
             shadow_refresh: 2,
             shadow_lag: false,
             shadow_sun_step: 0.0,
-            shadow_filter: ShadowFilter::ContactHardening,
+            shadow_filter: ShadowFilter::Softest,
             shadow_sun_size_degrees: DEFAULT_SHADOW_SUN_SIZE,
             shadow_strength: 1.0,
             light_shadow_views: 12,
@@ -1961,12 +1961,12 @@ pub(crate) const MAX_SHADOW_SUN_SIZE: f32 = 10.0;
 /// Choose the filter once (a setting), not from frame to frame.
 /// ```
 /// use ponko::render::{Lighting, ShadowFilter};
-/// // Shadows sharp at their caster's foot and soft further away:
 /// let mut lighting = Lighting::default();
-/// assert_eq!(lighting.shadow_filter, ShadowFilter::ContactHardening);
+/// // One width everywhere:
+/// assert_eq!(lighting.shadow_filter, ShadowFilter::Softest);
+/// // Shadows sharp at their caster's foot and soft further away:
+/// lighting.shadow_filter = ShadowFilter::ContactHardening;
 /// lighting.shadow_sun_size_degrees = 1.0; // degrees: a larger sun, softer edges
-/// // One width everywhere, with fewer lookups:
-/// lighting.shadow_filter = ShadowFilter::Softest;
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
