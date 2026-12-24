@@ -3011,7 +3011,7 @@ static void navigation_links() {
             };
             ponko::nav_sources sources;
             const auto cube = ponko::mesh_data::cube(1);
-            sources.add_mesh(cube, slab({0, -0.5f, 0}, {20, 1, 20}));
+            sources.add_mesh(cube, slab({0, -0.5f, 0}, {24, 1, 20}));
             sources.add_mesh(cube, slab({16, 1, 0}, {8, 4, 20}));   // 3 m up, right behind it
             sources.add_mesh(cube, slab({26, 1, 0}, {8, 4, 20}));   // over a gap of 2 m
             sources.add_zone({0, 0, 0}, {4, 2, 14}, mud);
@@ -3117,9 +3117,9 @@ static void navigation_save_load() {
         // A house is built, and only the tiles around it are baked.
         ponko::nav_sources built;
         built.add_mesh(ponko::mesh_data::plane(20), ponko::transform3d_at({0, 0, 0}));
-        built.add_mesh(ponko::mesh_data::cube(3), ponko::transform3d_at({4, 1, 4}));
+        built.add_mesh(ponko::mesh_data::cube(3), ponko::transform3d_at({4, 0, 4}));   // too low to stand in
         CHECK(ctx.navmesh_sample_position({4, 0, 4}, 0.3f));
-        CHECK(ctx.navmesh_rebake(built, {4, 1, 4}, {3, 3, 3}) <= 9);
+        CHECK(ctx.navmesh_rebake(built, {4, 0, 4}, {3, 3, 3}) <= 9);
         CHECK(!ctx.navmesh_sample_position({4, 0, 4}, 0.3f));
         throws([&] { ctx.navmesh_rebake(built, {4, NAN, 4}, {3, 3, 3}); });
         ctx.load_navmesh(bytes);
