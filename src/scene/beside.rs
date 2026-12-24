@@ -48,6 +48,7 @@ impl SceneRoot {
     }
 }
 
+/// # Scenes and prefabs
 impl Ctx {
     /// Spawns the level file `assets/<path>` (what
     /// [`save_scene`](Self::save_scene) and the editor write) into the
