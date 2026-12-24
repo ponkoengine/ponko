@@ -197,6 +197,7 @@ pub const TRIANGLE: &str = "\u{e4b0}";
 pub const VECTOR_THREE: &str = "\u{ee62}";
 pub const VECTOR_TWO: &str = "\u{ee64}";
 pub const VIDEO_CAMERA: &str = "\u{e4da}";
+pub const WALL: &str = "\u{e688}";
 pub const WARNING: &str = "\u{e4e0}";
 pub const WARNING_CIRCLE: &str = "\u{e4e2}";
 pub const WAVEFORM: &str = "\u{e802}";

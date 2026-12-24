@@ -372,6 +372,39 @@ takes the path nearest to it; choose another one there, how fast it goes, whethe
 it turns along, and what it does at the end. [Paths](paths.md) has the rest, for
 your own code too.
 
+## Blocks
+
+Rooms to walk in, without a model: in a 3D level press `B` and build with blocks,
+or take **Add > Block Map**. The panel **Blocks** has the grey ones, which every
+project comes with: cubes, floors, ramps, stairs, walls, doors and windows.
+
+![A house of two storeys, built of grey blocks](images/new-editor-blocks.jpg)
+
+The quickest way to a house: `3` and drag a room, then pick a door and click a
+wall. The wall gives way to it. Walls between two rooms are shared, and stairs
+set against a wall leave it standing.
+
+| | |
+|---|---|
+| `1` | Brush: click, or draw a line of blocks |
+| `2` | Rectangle |
+| `3` | Room: a floor with walls around |
+| `4` | Fill, up to the walls |
+| `5` | Eraser; `⌘` (`Ctrl`) makes one of the brush, the rectangle and the fill |
+| `R` | Turns the block |
+| `E` `Q` | One level up, or down |
+| `H` | Hides what is above the level, to see inside |
+| Right click | Goes on with the block under the pointer |
+| `Shift` | Straight lines and squares; with a click, in place of the block itself |
+
+Blocks go next to or on top of what you point at. `Esc` ends building, and with
+the blocks selected `Tab` goes on.
+
+Put in a **Character** and press **Play** to walk through:
+[Block maps](blocks.md#walking-through-it) has the few lines of code for that.
+Later choose a model file of your own above the blocks: its objects take the
+places of the grey blocks with the same names, and the level stays as it is.
+
 ## Light and sky
 
 With nothing selected, the inspector shows the level itself. In 3D, pick a
