@@ -13,6 +13,7 @@ mod pad;
 mod sets;
 mod uses;
 
+pub use file::read;
 pub use hands::is_plain;
 
 use std::time::{Duration, Instant};

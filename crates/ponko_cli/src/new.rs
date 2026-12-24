@@ -26,6 +26,8 @@ Starter kits, small finished games to change into your own (title, pause,
 saving, sound, levels made in the editor; keyboard, gamepad and touch):
   --kit platformer   Run, jump, climb walls and dash through three levels to
                      a boss (2D, pixel art)
+  --kit top-down     Aim, shoot and dash through waves of enemies to a
+                     boss (2D, pixel art)
 
 The engine dependency (the released version from crates.io by default):
   --path <engine>  An engine checkout on this machine

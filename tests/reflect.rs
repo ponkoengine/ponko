@@ -253,13 +253,14 @@ fn games_reflect_the_builtin_components_by_default() {
     let world = Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.spawn((Transform2D::default(),));
     });
-    let mut names = world.reflected_components();
-    // This file's own derive serde, so they are in too.
-    names.retain(|name| !["Follows", "Shield", "Team"].contains(name));
-    names.sort();
-    let mut expected = vec![
+    // What a build without features has. What only some builds have is in
+    // `FEATURE_COMPONENTS` of src/reflect.rs.
+    const EVERY: &[&str] = &[
         "Animation",
         "Attached",
+        "AudioSource2D",
+        "Backdrop",
+        "BelongsToLevel",
         "Blackboard",
         "Brain",
         "CameraTarget",
@@ -269,13 +270,17 @@ fn games_reflect_the_builtin_components_by_default() {
         "Disabled",
         "Draggable",
         "EntityName",
+        "FromLevel",
         "Hidden",
         "Lifetime",
         "MaskedBy",
         "MovingPlatform",
+        "NavAgent2D",
         "Occluder2D",
         "Parallax",
         "ParticleEmitter2D",
+        "Path",
+        "PathFollower",
         "PointLight2D",
         "PrefabInstance",
         "PrefabParts",
@@ -284,8 +289,6 @@ fn games_reflect_the_builtin_components_by_default() {
         "SaveRegion",
         "SceneRoot",
         "Shared",
-        "AudioSource2D",
-        "Text2D",
         "Skeleton2D",
         "SmoothMotion",
         "SpotLight2D",
@@ -294,69 +297,34 @@ fn games_reflect_the_builtin_components_by_default() {
         "SpriteMask",
         "SpriteMaterial",
         "SpriteSlice",
-        "Backdrop",
-        "BelongsToLevel",
-        "FromLevel",
+        "Text2D",
         "TileMapFile",
         "Transform2D",
         "Tweens",
         "Usable",
         "Uses",
     ];
-    if cfg!(feature = "physics") {
-        expected.extend(["Character2D", "Collider", "RigidBody", "Velocity"]);
-    }
-    if cfg!(feature = "physics3d") {
-        expected.extend([
-            "Buoyancy",
-            "Character3D",
-            "Collider3D",
-            "ColliderFocus",
-            "ContactModifier3D",
-            "Joint3D",
-            "RigidBody3D",
-            "SquareColliderFocus",
-            "TerrainCollider",
-            "Vehicle3D",
-            "Velocity3D",
-        ]);
-    }
-    if cfg!(feature = "navmesh") {
-        expected.extend(["NavAgent3D", "NavObstacle3D"]);
-        expected.sort();
-    }
-    if cfg!(feature = "3d") {
-        expected.push("Transform3D");
-        expected.extend([
-            "AttachToJoint",
-            "AudioSource3D",
-            "Attached3D",
-            "CharacterAnimator",
-            "SkinOf",
-            "Decal3D",
-            "LodFadeTime",
-            "LodGroup",
-            "LodHysteresis",
-            "Model",
-            "ModelMaterial",
-            "ModelMaterials",
-            "PointLight3D",
-            "ReceivesDecals",
-            "ReflectionProbe3D",
-            "ReflectionRefresh3D",
-            "ShadowMesh",
-            "ShadowOnly",
-            "SpotLight3D",
-            "HeldItem",
-            "HeldLayers",
-            "ParticleEmitter3D",
-            "TerrainFile",
-            "Text3D",
-            "Water",
-        ]);
-    }
-    expected.sort();
-    assert_eq!(names, expected);
+    let names = world.reflected_components();
+    // This file's own derive serde, so they are in too.
+    let own = ["Follows", "Shield", "Team"];
+    let every = |name: &&str| !own.contains(name) && ponko::reflect::feature_of(name).is_none();
+    let new: Vec<_> = names
+        .iter()
+        .copied()
+        .filter(every)
+        .filter(|n| !EVERY.contains(n))
+        .collect();
+    assert!(
+        new.is_empty(),
+        "new engine components {new:?}: add each to EVERY in tests/reflect.rs, or to FEATURE_COMPONENTS in \
+         src/reflect.rs if a Cargo feature has it"
+    );
+    let gone: Vec<_> = EVERY.iter().filter(|n| !names.contains(n)).collect();
+    assert!(
+        gone.is_empty(),
+        "levels and saves can't have {gone:?} any more: reflect them in Ctx::engine_world (src/ctx.rs), or take them \
+         out of EVERY in tests/reflect.rs if the engine lost them"
+    );
 }
 
 // -------------------------------------------------------------- save/load

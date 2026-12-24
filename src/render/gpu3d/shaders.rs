@@ -869,6 +869,10 @@ pub(super) struct ShaderPipelines {
     /// [`ShaderVariant::ALL`], solid and cut-out (`[0]`, `[1]`). Built the
     /// first time one is drawn; never without screen-space reflections.
     pub(super) prepass_normals: [[std::sync::OnceLock<wgpu::RenderPipeline>; 2]; ShaderVariant::ALL.len()],
+    /// The pipelines of materials that show through what is before them
+    /// ([`ShaderPipelines::in_front`]), one pair (the hidden part, always)
+    /// per [`ShaderVariant::ALL`], built when first drawn.
+    pub(super) in_front: [[std::sync::OnceLock<wgpu::RenderPipeline>; 2]; ShaderVariant::ALL.len()],
     pub(super) builder: SideBuilder,
     /// The non-plain variants a frame drew, one bit per index in
     /// [`ShaderVariant::ALL`] (for the run's `PipelineManifest`).
@@ -1014,6 +1018,7 @@ impl ShaderPipelines {
             mirrored: Default::default(),
             view_model_cutout: Default::default(),
             prepass_normals: Default::default(),
+            in_front: Default::default(),
             drawn: std::sync::atomic::AtomicU16::new(self.drawn.load(std::sync::atomic::Ordering::Relaxed)),
             asked: std::sync::atomic::AtomicU16::new(self.asked.load(std::sync::atomic::Ordering::Relaxed)),
             undithered: Default::default(),
@@ -1085,6 +1090,21 @@ impl ShaderPipelines {
             role,
             (Some(&self.counters), true),
         )
+    }
+
+    /// The pipeline of `variant` that draws a see-through surface where
+    /// something hides it (`always` false, at the material's share) or
+    /// everywhere (`always` true), built now the first time (counted as a
+    /// build). See [`crate::three::InFront`].
+    pub(super) fn in_front(&self, variant: ShaderVariant, always: bool) -> &wgpu::RenderPipeline {
+        let variant = self.own(variant);
+        self.in_front[variant_index(variant)][usize::from(always)].get_or_init(|| {
+            self.counters.missed();
+            let start = crate::perf::Instant::now();
+            let pipeline = self.builder.build_in_front(variant, always);
+            self.counters.built(start.elapsed());
+            pipeline
+        })
     }
 
     /// Whether `variant` is built.
@@ -1904,6 +1924,7 @@ pub(super) fn build_pipelines(
         mirrored: Default::default(),
         view_model_cutout: Default::default(),
         prepass_normals: Default::default(),
+        in_front: Default::default(),
         drawn: Default::default(),
         asked: Default::default(),
         undithered: Default::default(),
@@ -2062,6 +2083,54 @@ impl SideBuilder {
             multiview_mask: None,
             cache: self.cache.as_ref(),
         }))
+    }
+
+    /// [`PipelineRole::Transparent`]'s pipeline in `variant` for a material
+    /// that shows through what is before it: drawn everywhere (`always`),
+    /// or only what is hidden, at the material's share of its strength.
+    pub(super) fn build_in_front(&self, variant: ShaderVariant, always: bool) -> wgpu::RenderPipeline {
+        let role = PipelineRole::Transparent;
+        let (compare, fragment) = match (always, variant.instancing.fades()) {
+            (true, _) => (wgpu::CompareFunction::Always, role.fragment_entry(variant.instancing)),
+            (false, false) => (super::SCENE_DEPTH_HIDDEN, Some("fs_covered")),
+            (false, true) => (super::SCENE_DEPTH_HIDDEN, Some("fs_covered_fade")),
+        };
+        let buffers = self.buffers(variant);
+        let targets = [Some(wgpu::ColorTargetState {
+            format: HDR_FORMAT,
+            blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        self.device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("3d material shown through"),
+            layout: Some(&self.layout),
+            vertex: wgpu::VertexState {
+                module: &self.module,
+                entry_point: Some(self.vertex_entry(role.vertex_entry(), variant)),
+                compilation_options: Default::default(),
+                buffers: &buffers,
+            },
+            primitive: variant.primitive(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: self.depth,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(compare),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: self.samples,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &self.module,
+                entry_point: fragment,
+                compilation_options: Default::default(),
+                targets: &targets,
+            }),
+            multiview_mask: None,
+            cache: self.cache.as_ref(),
+        })
     }
 
     /// The view model's pipeline for cut-out held items in `variant`:

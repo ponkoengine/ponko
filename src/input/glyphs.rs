@@ -481,7 +481,7 @@ impl Input {
     }
 
     /// The glyphs of `action` on `device`, as everybody or one player has it bound.
-    pub(super) fn glyphs_on(&self, action: impl ActionRef, device: InputDevice, player: Option<usize>) -> Glyphs {
+    pub(crate) fn glyphs_on(&self, action: impl ActionRef, device: InputDevice, player: Option<usize>) -> Glyphs {
         let slot = action.slot(&self.actions);
         let Some(action) = slot.and_then(|slot| self.actions.binding_at(slot, player)) else {
             return Glyphs::default();
@@ -629,6 +629,57 @@ pub struct GlyphAtlas {
     key_labels: KeyLabels,
 }
 
+/// The font on the key caps.
+fn caps_font() -> &'static fontdue::Font {
+    static FONT: std::sync::OnceLock<fontdue::Font> = std::sync::OnceLock::new();
+    FONT.get_or_init(|| {
+        fontdue::Font::from_bytes(epaint_default_fonts::HACK_REGULAR, fontdue::FontSettings::default())
+            .expect("invariant: the built-in font is valid")
+    })
+}
+
+/// How high a picture of a button in a text is drawn, in pixels.
+const PICTURE: u32 = 48;
+
+/// How large the letters of a key are, in cell units.
+const CAP_TEXT: f32 = 0.5;
+
+/// How wide the picture of a key with the name `cap` is in a text, in pixels:
+/// a long name stays as large as a short one, on a longer key.
+fn cap_width(cap: &str) -> u32 {
+    if cap.chars().count() <= 2 {
+        return PICTURE;
+    }
+    let letters = caps_font().metrics('m', CAP_TEXT * PICTURE as f32).advance_width * cap.chars().count() as f32;
+    let around = 0.32 * PICTURE as f32;
+    ((letters + around).ceil() as u32).clamp(PICTURE, 5 * PICTURE)
+}
+
+impl Gfx {
+    /// The picture of `glyph` for a text, with the keys labelled as in
+    /// `labels`; made on the first call.
+    pub(crate) fn glyph_picture(&mut self, glyph: Glyph, labels: &KeyLabels) -> Texture {
+        let cap = match glyph {
+            Glyph::Key(key) => labels.cap(key),
+            _ => "",
+        };
+        let mut made = self.glyph_pictures.iter();
+        if let Some((.., texture)) = made.find(|(of, label, _)| *of == glyph && label == cap) {
+            return *texture;
+        }
+        let wide = match glyph {
+            // They have an arrow, no name.
+            Glyph::Key(Key::Up | Key::Down | Key::Left | Key::Right) => PICTURE,
+            _ => cap_width(cap),
+        };
+        let mut canvas = Canvas::wide(PICTURE, wide);
+        paint(&mut canvas, caps_font(), glyph, labels);
+        let texture = self.create_texture(wide, PICTURE, &canvas.pixels);
+        self.glyph_pictures.push((glyph, cap.to_string(), texture));
+        texture
+    }
+}
+
 impl GlyphAtlas {
     /// Cells per row.
     pub const COLUMNS: u32 = 16;
@@ -661,13 +712,12 @@ impl GlyphAtlas {
 
     /// Draws `glyphs` into their cells.
     fn paint_cells(&mut self, glyphs: impl Iterator<Item = Glyph>) {
-        let font = fontdue::Font::from_bytes(epaint_default_fonts::HACK_REGULAR, fontdue::FontSettings::default())
-            .expect("invariant: the built-in font is valid");
+        let font = caps_font();
         let (cell, width) = (self.cell, self.width);
         let mut canvas = Canvas::new(cell);
         for glyph in glyphs {
             canvas.clear();
-            paint(&mut canvas, &font, glyph, &self.key_labels);
+            paint(&mut canvas, font, glyph, &self.key_labels);
             let i = glyph.index() as u32;
             let (x0, y0) = ((i % Self::COLUMNS) * cell, (i / Self::COLUMNS) * cell);
             for y in 0..cell {
@@ -927,7 +977,10 @@ impl GlyphAtlas {
 /// One cell being drawn: straight-alpha RGBA, coordinates in cell units
 /// (`0..1` across).
 struct Canvas {
+    /// How high it is, in pixels: one cell unit.
     side: u32,
+    /// How wide: as much, but for a key with a long name in a text.
+    wide: u32,
     pixels: Vec<u8>,
 }
 
@@ -951,10 +1004,20 @@ mod ink {
 
 impl Canvas {
     fn new(side: u32) -> Self {
+        Self::wide(side, side)
+    }
+
+    fn wide(side: u32, wide: u32) -> Self {
         Self {
             side,
-            pixels: vec![0; (side * side * 4) as usize],
+            wide,
+            pixels: vec![0; (side * wide * 4) as usize],
         }
+    }
+
+    /// The middle of it, in cell units.
+    fn middle(&self) -> Vec2 {
+        v(self.wide as f32 / self.side as f32 / 2.0, CENTER.y)
     }
 
     fn clear(&mut self) {
@@ -966,7 +1029,7 @@ impl Canvas {
     fn fill(&mut self, color: [u8; 3], sdf: impl Fn(Vec2) -> f32) {
         let side = self.side as f32;
         for y in 0..self.side {
-            for x in 0..self.side {
+            for x in 0..self.wide {
                 let p = Vec2::new((x as f32 + 0.5) / side, (y as f32 + 0.5) / side);
                 let coverage = (0.5 - sdf(p) * side).clamp(0.0, 1.0);
                 if coverage > 0.0 {
@@ -977,7 +1040,7 @@ impl Canvas {
     }
 
     fn blend(&mut self, x: u32, y: u32, color: [u8; 3], alpha: f32) {
-        let i = ((y * self.side + x) * 4) as usize;
+        let i = ((y * self.wide + x) * 4) as usize;
         let dst = &mut self.pixels[i..i + 4];
         let da = f32::from(dst[3]) / 255.0;
         let out_a = alpha + da * (1.0 - alpha);
@@ -1020,7 +1083,7 @@ impl Canvas {
                 for gx in 0..m.width {
                     let a = f32::from(bitmap[gy * m.width + gx]) / 255.0;
                     let (x, y) = (left + gx as i32, top + gy as i32);
-                    if a > 0.0 && x >= 0 && y >= 0 && (x as u32) < self.side && (y as u32) < self.side {
+                    if a > 0.0 && x >= 0 && y >= 0 && (x as u32) < self.wide && (y as u32) < self.side {
                         self.blend(x as u32, y as u32, color, a);
                     }
                 }
@@ -1126,11 +1189,12 @@ fn paint(canvas: &mut Canvas, font: &fontdue::Font, glyph: Glyph, labels: &KeyLa
 }
 
 fn paint_key(canvas: &mut Canvas, font: &fontdue::Font, k: Key, text: &str) {
-    let half = v(0.42, 0.40);
+    let middle = canvas.middle();
+    let half = v(middle.x - 0.08, 0.40);
     // The cap's lower edge, then its face and outline.
-    canvas.fill(ink::CAP_EDGE, rounded(CENTER + v(0.0, 0.04), half, 0.1));
-    canvas.fill(ink::CAP_EDGE, rounded(CENTER, half, 0.1));
-    canvas.fill(ink::CAP, rounded(CENTER - v(0.0, 0.01), half - v(0.04, 0.04), 0.07));
+    canvas.fill(ink::CAP_EDGE, rounded(middle + v(0.0, 0.04), half, 0.1));
+    canvas.fill(ink::CAP_EDGE, rounded(middle, half, 0.1));
+    canvas.fill(ink::CAP, rounded(middle - v(0.0, 0.01), half - v(0.04, 0.04), 0.07));
     let arrow = match k {
         Key::Up => Some(v(0.0, -1.0)),
         Key::Down => Some(v(0.0, 1.0)),
@@ -1143,8 +1207,16 @@ fn paint_key(canvas: &mut Canvas, font: &fontdue::Font, k: Key, text: &str) {
         canvas.fill(ink::CAP_TEXT, arrow_head(CENTER + dir * 0.06, dir, 0.14));
         return;
     }
-    let height = if text.chars().count() <= 2 { 0.5 } else { 0.34 };
-    canvas.text(font, text, CENTER - v(0.0, 0.01), height, 0.7, ink::CAP_TEXT);
+    let room = canvas.wide > canvas.side || text.chars().count() <= 2;
+    let height = if room { CAP_TEXT } else { 0.34 };
+    canvas.text(
+        font,
+        text,
+        middle - v(0.0, 0.01),
+        height,
+        2.0 * middle.x - 0.3,
+        ink::CAP_TEXT,
+    );
 }
 
 /// A mouse with one of its buttons marked.

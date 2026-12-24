@@ -144,12 +144,11 @@ a headless test that plays a minute in a fraction of a second still sees
 its resends and timeouts happen (see [testing replication](replication.md#test-it)).
 
 UDP sessions use nonblocking `std::net::UdpSocket` on the calling thread;
-there is no async runtime or worker thread. They are **unauthenticated and
-unencrypted**. Session nonces reject delayed traffic from earlier connections,
-and the address cookie proves only that a client receives at its address;
-neither authenticates users. Use a trusted network or a secure tunnel;
-public Internet authentication, encryption and admission policy belong in a
-secure transport. With feature `steam`, `NetMessages` uses Steam Networking
+there is no async runtime or worker thread. They are **not encrypted**: who can
+read the packets can read the game. Every packet carries a tag only the two ends
+can make, so nobody else can write on a connection, and a player who joins again
+is [known to the host](security.md#who-a-player-is) and has the same `PeerId`.
+There are no accounts: who may join is the game's to decide. With feature `steam`, `NetMessages` uses Steam Networking
 Messages on a separate channel from lockstep (or Networking Sockets, below). Steam sends unreliable packets without Nagle;
 renet supplies delivery, ordering and fragmentation. Each transport packet is
 at most 1,500 bytes, below Steam's message limit. `Lane::ReliableUnordered`

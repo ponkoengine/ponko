@@ -208,7 +208,9 @@ on a `NavAgent::default()` one by one works too.
 
 The follower accelerates up to its speed and follows a surface-sampled path.
 Its transform represents its feet. It has no gravity, physical collision response,
-turning inertia. Crowd avoidance is opt-in (see below). Do not also attach a physics body or character
+or turning inertia. Agents walk around each other (see
+[Crowd avoidance](#crowd-avoidance)), and a group that goes to one spot is best
+sent with [one order](#sending-a-group). Do not also attach a physics body or character
 controller that writes the same transform. Use a separate presentation offset if
 your model origin is above its feet. Bake for the largest agent radius and height;
 components with radius larger than the bake radius stop.
@@ -252,9 +254,70 @@ left along its route. In C, `ponko_ctx_nav_agent_state` fills a
 </div>
 </div>
 
-With `avoidance`, `Arrived` means within the agent's radius of the destination,
+Unless `avoidance` is off, `Arrived` means within the agent's radius of the destination,
 and the distance left goes along the next four corners and straight on from
 there: exact near the end, a little short before.
+
+### Sending a group
+
+Fifty units with the same destination want to stand on the same point: they
+push each other around it and never arrive. `ctx.order_move` gives each one a
+place of its own instead, on ground that leads to the target:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+use ponko::flow::{Formation, OrderId};
+
+fn send(ctx: &mut Ctx, squad: &[Entity], at: Vec3) -> Option<OrderId> {
+    let order = ctx.order_move(squad, at, Formation::Loose)?; // `None`: no ground there
+    for place in order.places() {
+        // a marker for each unit
+    }
+    Some(order.id)
+}
+
+fn are_they_there(ctx: &mut Ctx, order: OrderId) -> bool {
+    ctx.order_done(order)
+}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:nav_order}}
+```
+
+</div>
+</div>
+
+| Formation | They stand |
+|---|---|
+| `Formation::Loose` | around the target, close together, the big ones in the middle |
+| `Formation::Rows { columns: 5 }` | in lines across the way they come; `.facing(direction)` turns them |
+| `Formation::Keep` | as they stand now, moved |
+
+- Places are 2.75 times the radius of the biggest agent apart. No place is in a
+  wall, on the other side of one or up on a roof.
+- They take places that don't make them cross each other, and trade them on the
+  way when that is shorter. A new order starts from where they are.
+- Who stands on its place, or can't get closer because others stand in the way,
+  stays there and stops pushing. The status is `Arrived`, or `AsNearAsPossible`.
+- `.at_one_speed()` keeps the group together: all walk as fast as the slowest,
+  until the first is there.
+- The order is in the agents: it is saved, rolled back and replayed with them. A
+  `destination` you set yourself takes an agent out of it.
+- Large groups plan their ways over a few ticks, 64 agents in each.
+
+The [strategy example](https://github.com/ponkoengine/ponko/blob/main/examples/strategy.rs)
+sends its units this way. In 2D, `ctx.order_move_2d` does the same over a
+[`NavGrid`](pathfinding.md#agents-that-walk-by-themselves). C and C++ don't get
+the list of places yet.
+
+### Obstacles while they walk
 
 Dynamic obstacles **block entire overlapping polygons**, tested against the
 obstacle's real footprint grown by the agent radius, and vertically from the
@@ -266,7 +329,7 @@ index is maintained. Use geometry in the bake for permanent walls and holes.
 For manual queries without the sim system, call `set_obstacles`; when registered,
 the system owns the obstacle list and replaces it from ECS components.
 
-With avoidance disabled, no path queries or heap allocations occur in steady agent movement; replans build
+With `avoidance: false`, no path queries or heap allocations occur in steady agent movement; replans build
 paths and sample their heights.
 With 200 agents crossing a 100 m level of 100 pillars while one obstacle moves
 every tick in a corner, the median tick took 0.012 ms, and 1.1 ms with
@@ -424,10 +487,18 @@ fails leaves the navmesh the context had.
 
 ## Crowd avoidance
 
-Set `d3::NavAgent::avoidance` to opt into the backend's DetourCrowd manager.
-The default is false so existing path following and arrival behaviour stay intact.
-Only opted-in agents participate, including agents whose destination is `None`.
-Do not mix opted-out followers into a crowd and expect them to collide.
+Agents walk around each other, and around those that stand still, without a
+setting: they are in the backend's DetourCrowd. `avoidance: false` takes one out.
+It then follows its path exactly, walks through the others, and they through it.
+
+| | `avoidance: true` (default) | `avoidance: false` |
+|---|---|---|
+| Other agents | walked around | ignored |
+| Arrives | within its radius of the destination | exactly on it |
+| 200 agents, one obstacle moving | 1.1 ms a tick | 0.012 ms a tick |
+| Good for | enemies, units, townspeople | a single guard on patrol, hundreds of rats |
+
+(The numbers are from `cargo run -p ponko_bench -- nav3d/200` on an Apple M4 Max.)
 
 <div class="lang-pair">
 <div>
@@ -435,9 +506,8 @@ Do not mix opted-out followers into a crowd and expect them to collide.
 ```rust
 # use ponko::prelude::*;
 let agent = ponko::d3::NavAgent {
-    avoidance: true,
-    avoidance_weight: 2.0,
-    neighbour_distance: 3.6,
+    avoidance_weight: 1.0,   // keep a little closer together than by default
+    neighbour_distance: 2.5, // and look less far for others
     destination: Some(Vec3::X * 5.0),
     ..Default::default()
 };
@@ -473,8 +543,8 @@ progress in arbitrarily dense traffic. Large time steps, excessive speeds, initi
 overlaps, narrow passages and opposing bottlenecks can cause penetration or
 stalling. Stopped agents can be displaced by overlap correction. Several agents
 sharing one destination settle in a region around it: nonzero discs cannot all
-arrive at one exact point. Give agents distinct reachable targets when precise
-arrival is required. Carving is available as described above;
+arrive at one exact point. [Send them as a group](#sending-a-group) for a place
+each. Carving is available as described above;
 there is no predictive obstacle velocity.
 
 Slots and corridors persist across ticks. Capacity grows in powers of two up to

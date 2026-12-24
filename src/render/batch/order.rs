@@ -43,6 +43,21 @@ impl Entities {
         self.by_y.clone_from(&self.kept_by_y);
     }
 
+    /// The last `n` entities told in the open group, if there is one.
+    pub(super) fn last_of_group(&mut self, n: usize) -> Option<&mut [u32]> {
+        let (_, first) = self.open?;
+        let from = self.ids.len() - n;
+        debug_assert!(first <= from, "the group was told every sprite's entity");
+        Some(&mut self.ids[from..])
+    }
+
+    /// Forgets the last `n` entities told in the open group.
+    pub(super) fn forget_last_of_group(&mut self, n: usize) {
+        if self.open.is_some() {
+            self.ids.truncate(self.ids.len() - n);
+        }
+    }
+
     /// Whether any depth is sorted by y.
     pub(super) fn any_by_y(&self) -> bool {
         !self.by_y.is_empty()

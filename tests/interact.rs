@@ -268,11 +268,11 @@ fn the_choice_holds_still_between_two_things() {
     assert_eq!(changes.borrow().len(), 1, "{:?}", changes.borrow());
 }
 
-/// The prompt on the screen: its keys and its text.
+/// The prompt on the screen: its keys and its text, as they are read out.
 fn shown(ctx: &Ctx) -> Option<(String, String)> {
     let part = |name: &str| {
         let id = ctx.ui.find(name).filter(|&id| ctx.ui.is_shown(id))?;
-        Some(ctx.ui.text(id)?.to_string())
+        Some(ctx.ui.accessible_name(id)?.to_string())
     };
     Some((part("interact.0.keys")?, part("interact.0.text")?))
 }
@@ -307,13 +307,13 @@ fn the_prompt_names_the_key_of_the_device_in_use() {
             match ctx.time.sim_tick() {
                 5 => {
                     let (keys, text) = shown.expect("a prompt");
-                    assert!(text == "Open" && keys.contains("alt=E]"), "{keys} {text}");
+                    assert_eq!((&*keys, &*text), ("E", "Open"));
                     ctx.input
                         .feed(InputEvent::GamepadButton(pad, GamepadButton::East, true));
                 }
                 8 => {
                     let (keys, text) = shown.expect("a prompt");
-                    assert!(text == "Open" && keys.starts_with("[img=pad."), "{keys} {text}");
+                    assert_eq!((&*keys, &*text), ("West", "Open"));
                     ctx.world.get_mut::<d2::Transform>(hero).unwrap().position.x = 0.0;
                 }
                 12 => assert_eq!(shown, None, "nothing in reach"),

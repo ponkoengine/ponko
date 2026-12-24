@@ -194,7 +194,7 @@ impl Session {
 }
 
 /// The 21-byte header of the latest datagram `from` sent inside an established
-/// session (non-zero server nonce), to forge packets with.
+/// session (with a tag), to forge packets with.
 fn session_header(net: &Shared, from: SocketAddr) -> Vec<u8> {
     let n = net.lock().unwrap();
     let d = n.log.iter().rev().find(|d| d.from == from && d.bytes[13..21] != [0; 8]);
@@ -231,13 +231,13 @@ fn delivers_every_lane_through_latency() {
         let mut s = Session::via(via, 1, 1, |n| n.delay = 5);
         let delayed = s.connect();
         if via.hops() == 1 {
-            // The handshake is one round trip: two one-way delays. Without
+            // The handshake is two round trips: four one-way delays. Without
             // delay the host already polls one step after the client (poll
-            // order), hence 9.
-            assert_eq!(delayed, instant + 9, "{via:?}");
+            // order), hence 18.
+            assert_eq!(delayed, instant + 18, "{via:?}");
         } else {
             // Through the relay each way is two hops.
-            assert!(delayed >= instant + 18, "{via:?}: {delayed} vs {instant}");
+            assert!(delayed >= instant + 36, "{via:?}: {delayed} vs {instant}");
         }
         s.take(1);
         let peer = PeerId::from_bits(1);
@@ -438,6 +438,7 @@ fn hello_retries_keep_the_host_link_alive_until_welcome_arrives() {
         relay: None,
         net,
     };
+    s.step(2); // the challenge arrives
     s.script(|n| {
         n.refuse.insert(addr(0), u32::MAX);
     });
@@ -571,11 +572,8 @@ fn undecodable_session_payload_disconnects_only_that_peer() {
     s.connect();
     s.step(20);
     s.take(0);
-    let header = session_header(&s.net, addr(1));
-    let mut forged = header;
-    forged[4] = 3; // DATA with the session's nonces, but a payload renet can't decode
-    forged.extend_from_slice(&[0xff; 8]);
-    s.script(|n| n.inject(addr(1), addr(0), forged));
+    // DATA of the session, but a payload renet can't decode.
+    s.nets[0].fuzz_receive(addr(1), &[&[3], [0xff; 8].as_slice()].concat(), true);
     s.step(1);
     let got = disconnects(&s.take(0));
     assert_eq!(got.len(), 1);
@@ -761,7 +759,7 @@ fn a_failed_answer_to_a_stranger_is_only_counted() {
         let mut hello = b"CRM2".to_vec();
         hello.push(1);
         hello.extend_from_slice(&5u64.to_le_bytes());
-        hello.resize(64, 0);
+        hello.resize(169, 0);
         n.inject(addr(9), addr(0), hello.clone());
         hello[3] = b'1';
         n.inject(addr(9), addr(0), hello);
