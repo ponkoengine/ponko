@@ -157,6 +157,10 @@ pub struct SceneSettings {
     /// [`Weather`](super::Weather)). The engine advances it once a frame;
     /// material shaders read it as `ponko_weather()`.
     pub weather: super::Weather,
+    /// What keeps rain and snow off around each camera, found by the engine
+    /// in the level's solid things.
+    #[doc(hidden)]
+    pub roofs: Vec<super::PrecipitationCover>,
     /// Automatic quality's policy, freeze and pins (the running controller
     /// lives on the context).
     #[doc(hidden)]
@@ -183,6 +187,7 @@ impl SceneSettings {
             lod: LodSettings::default(),
             passes: RenderPasses::default(),
             views: Vec::new(),
+            roofs: Vec::new(),
             view_model: None,
             precipitation: None,
             weather: super::Weather::default(),
@@ -223,6 +228,36 @@ impl SceneSettings {
             .iter()
             .filter_map(|light| light.place_exposed(world, &mut self.lighting, model, ev100))
             .collect()
+    }
+
+    /// Whether the rain or snow that falls now reaches `point`: not under a
+    /// roof, and not while nothing falls. For a fire that goes out, a plant
+    /// that is watered or a footstep that splashes. Roofs are known around
+    /// the cameras (about 20 m); farther away it counts as open.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, fire: Vec3) {
+    /// if ctx.scene3d.rains_on(fire) {
+    ///     // it goes out
+    /// }
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn rains_on(&self, point: glam::Vec3) -> bool {
+        let Some(falls) = self.precipitation.as_ref() else {
+            return false;
+        };
+        if self.weather.intensity <= 0.0 || point.y > falls.top || !point.is_finite() {
+            return false;
+        }
+        let over = |cover: &super::PrecipitationCover| cover.height_at(Vec2::new(point.x, point.z));
+        let roof = match &falls.cover {
+            Some(cover) => over(cover),
+            None => self.roofs.iter().find_map(over),
+        };
+        // What lies on the ground is as high as the ground.
+        roof.is_none_or(|height| height <= point.y + 0.1)
     }
 
     /// The camera that draws the window at `screen` (logical pixels, as

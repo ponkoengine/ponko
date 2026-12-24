@@ -69,6 +69,44 @@ fn water_ripple_octaves(p: vec2<f32>, t: f32, footprint: f32) -> vec2<f32> {
     return slope;
 }
 
+// How far the slopes of the ripples spread (their mean square) that
+// `water_ripple_octaves` fades out.
+fn water_hidden_ripples(footprint: f32) -> f32 {
+    var lost = 0.0;
+    var freq = 4.5;
+    var steep = 0.026 * 4.5;
+    for (var i = 0; i < WATER_OCTAVES; i++) {
+        for (var k = 0; k < 3; k++) {
+            let f = 1.0 + 0.23 * f32(k);
+            let keep = water_keep(6.2832 / (freq * f), footprint);
+            // The half-seen ones still glint by themselves.
+            lost += 0.5 * steep * steep * f * f * (1.0 - keep) * (1.0 - keep);
+        }
+        freq *= 2.3;
+        steep *= 2.3 * 0.42;
+    }
+    return lost;
+}
+
+// The crests of a table's waves are straight lines, all as high: near by
+// that is the surface's shape, but where a pixel is as large as a part of a
+// wave it would look like corduroy. There the crests bend a little and lie
+// lower in patches, as under a real wind: how far off to read the waves at
+// `p` (x, z), and how much of their slope to keep.
+fn water_patches(p: vec2<f32>, footprint: f32) -> vec3<f32> {
+    if WATER_LONGEST_WAVE <= 0.0 {
+        return vec3<f32>(0.0, 0.0, 1.0);
+    }
+    let far = smoothstep(0.008, 0.03, footprint / WATER_LONGEST_WAVE);
+    if far <= 0.0 {
+        return vec3<f32>(0.0, 0.0, 1.0);
+    }
+    let q = p / WATER_LONGEST_WAVE;
+    let bend = vec2<f32>(noise2(q * 0.31), noise2(q.yx * 0.31 + 5.0)) - 0.5;
+    let wind = 0.6 * noise2(q * 0.17 + 9.0) + 0.4 * noise2(q * 0.53 + 3.0);
+    return vec3<f32>(bend * 0.9 * far * WATER_LONGEST_WAVE, mix(1.0, smoothstep(0.2, 0.75, wind), far));
+}
+
 // The ripples carried by a current `flow`: two layers slide downstream,
 // each restarting every two seconds while the other one shows.
 fn water_detail(xz: vec2<f32>, flow: vec2<f32>, t: f32, footprint: f32) -> vec2<f32> {
@@ -251,10 +289,12 @@ fn surface(s: Surface) -> Surface {
     // The small detail and the foam move on the frame's clock.
     let t = frame.time.x;
     let footprint = water_footprint(s.world, s.view);
-    let wave = water_wave_seen(s.uv1, water_time(), footprint);
     // Where the surface is on the ground (camera-relative rendering draws
     // from `ponko_render_origin()`): the patterns are fixed there.
     let ground = s.world.xz + ponko_render_origin().xz;
+    let patches = water_patches(ground + WATER_DETAIL_OFFSET, footprint);
+    var wave = water_wave_seen(s.uv1 + patches.xy, water_time(), footprint);
+    wave.normal = normalize(vec3<f32>(wave.normal.x * patches.z, wave.normal.y, wave.normal.z * patches.z));
     let flow = water_flow(ground);
     let slope = water_detail(ground + WATER_DETAIL_OFFSET, flow, t, footprint) + water_contact_slope(ground);
     let n = normalize(wave.normal + vec3<f32>(-slope.x, 0.0, -slope.y) * wave.normal.y);
@@ -315,7 +355,17 @@ fn surface(s: Surface) -> Surface {
 
         // The sun's glint.
         let h = normalize(view + frame.sun_dir.xyz);
-        let terms = water_glint();
+        var terms = water_glint();
+        // Waves too small for the pixels still tilt the water every way, so
+        // each pixel mirrors the sun in a part of itself: the glint gets
+        // wider and dimmer by them. Without it far water would be a flat
+        // mirror with one burning patch.
+        let spread = water_hidden_slopes(footprint) + water_hidden_ripples(footprint);
+        let wide = 1.0 / (1.0 / terms.x + 0.5 * spread);
+        // A sheen has the sun's true brightness; the peak of a glint is 2.5
+        // times that, so that its small points show.
+        let boost = mix(0.4, 1.0, wide / terms.x);
+        terms = vec2<f32>(wide, terms.y * boost * wide / terms.x);
         let glint = pow(max(dot(n, h), 0.0), terms.x) * terms.y * step(0.0, frame.sun_dir.y);
         color += frame.sun_color.rgb * glint * fresnel;
 

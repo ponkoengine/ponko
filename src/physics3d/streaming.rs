@@ -636,6 +636,7 @@ impl Physics3D {
     pub(super) fn set_active(&mut self, i: usize, active: bool) {
         let link = self.links.at_mut(i);
         link.active = active;
+        self.streamed += 1;
         if let Some(c) = self.world.colliders.get_mut(link.collider) {
             c.set_enabled(active);
         }
