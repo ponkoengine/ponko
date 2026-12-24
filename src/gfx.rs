@@ -1971,12 +1971,17 @@ impl Graphics {
                 continue;
             }
             let (color, offset) = layers[usize::from(q.layer)];
-            // `SpriteInstance::new` with a top-left pivot, whose `f16`
-            // bits are zeros.
+            // A top-left pivot. What is under the letters isn't marked as
+            // one: a shadow stays as soft as it is.
+            let pivot = if q.layer == 0 {
+                crate::render::batch::LETTER
+            } else {
+                [0; 2]
+            };
             let instance = SpriteInstance {
                 pos: ((origin + q.pos + offset) / scale).into(),
                 size: q.size,
-                pivot: [0; 2],
+                pivot,
                 rotation: 0.0,
                 color,
                 uv: q.uv,
@@ -2859,7 +2864,12 @@ mod tests {
         let (sprites, _) = ctx.gfx.ui_list.finish();
         assert!(sprites.len() >= 5, "{} glyphs", sprites.len());
         for s in sprites {
-            let made = crate::render::batch::SpriteInstance::new(s.pos, s.size, [0.0, 0.0], 0.0, s.color).with_uv(s.uv);
+            let mut made =
+                crate::render::batch::SpriteInstance::new(s.pos, s.size, [0.0, 0.0], 0.0, s.color).with_uv(s.uv);
+            // The white letters are marked for the shader, their dark halo isn't.
+            if s.color[0] == 255 {
+                made.pivot = crate::render::batch::LETTER;
+            }
             assert_eq!(*s, made, "as SpriteInstance::new makes it");
         }
     }

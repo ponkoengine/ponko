@@ -43,6 +43,10 @@ pub struct SpriteInstance {
     pub uv: [u16; 4],
 }
 
+/// The pivot of a letter's quad: 0 as far as places go, and what tells the
+/// shader (`sprite.wgsl`) that it is a letter. The smallest normal `f16`.
+pub(crate) const LETTER: [u16; 2] = [0x0400, 0];
+
 /// The whole texture, as `SpriteInstance::uv`.
 #[doc(hidden)]
 pub const FULL_UV: [u16; 4] = [0, 0, u16::MAX, u16::MAX];
