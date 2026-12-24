@@ -700,5 +700,7 @@ machine busy with other builds, where only the minimums could be read:
 drawing 10,000 went from 25.6–26.6 ms to 5.6–8.4 ms at the minimum, and
 the idle machine's 2.7 ms confirms it. The busy-machine medians (up to
 50 ms) were the wait for cores other processes held.
+Skeletons outside every camera's view are still posed, so their events and
+what hangs on their bones go on, but build no vertices.
 Posing, drawing and clipping allocate nothing per frame once warm, apart
 from rayon's job queue taking a new block now and then on all cores.
