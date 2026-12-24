@@ -8,20 +8,22 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, Key, PopupCloseBehavior, Rect, RichText, ScrollArea, Sense, Stroke,
     StrokeKind, TextEdit, Ui, Vec2, pos2,
 };
-use ponko::prelude::{IVec2, ivec2};
+use ponko::prelude::{IVec2, Vec2 as Way, ivec2};
+use ponko::tilemap::TileShape;
 
 use super::decor::Decorations;
 use super::sheet;
 use super::terrain::Terrains;
 use super::tile::{Tile, row};
 use super::{TILES, Target, start};
+use crate::document::Id;
 use crate::editor::{Editor, Request};
 use crate::import;
 use crate::level::Level;
 use crate::maps::cells::{self, Stamp};
 use crate::maps::guess::Cuts;
 use crate::maps::sets::{self, Set};
-use crate::maps::{self, Change, Kind as Holds, Layer, Map, decor, terrain};
+use crate::maps::{self, Change, Kind as Holds, Layer, Map, decor, shape, terrain};
 use crate::panels::files::DraggedFile;
 use crate::panels::{Panel, PanelDef, Place, sections};
 use crate::project::AssetKind;
@@ -963,24 +965,105 @@ fn is_empty(map: &Map, id: u32) -> bool {
     layer.is_some_and(|layer| layer["objects"].as_array().is_none_or(Vec::is_empty))
 }
 
-/// How far the map goes, and its file.
+/// Changes the map of `id` and has it be `by` further on.
+fn moved(tx: &mut crate::document::Tx, id: Id, change: Change, by: Way) {
+    tx.map(change);
+    if by == Way::ZERO {
+        return;
+    }
+    if let Some(mut at) = tx.doc().component(id, "Transform2D").map(transform::read_2d) {
+        at.position += by;
+        tx.set(id, "Transform2D", transform::write_2d(&at));
+    }
+}
+
+/// How its cells lie, and how large they are.
+fn lay_rows(ui: &mut Ui, editor: &mut Editor, target: &Target, map: &Map) {
+    let lay = map.lay();
+    let (mut shape, mut cell) = (lay.shape, lay.cell.as_ivec2());
+    let kind = |shape: &TileShape| std::mem::discriminant(shape);
+    row(ui, "Shape", |ui| {
+        let name = shape::ALL.iter().find(|(_, of)| kind(of) == kind(&shape));
+        egui::ComboBox::from_id_salt("map-shape")
+            .selected_text(name.map_or("", |(name, _)| *name))
+            .show_ui(ui, |ui| {
+                for (name, of) in shape::ALL {
+                    if ui.selectable_label(kind(&of) == kind(&shape), name).clicked() && kind(&of) != kind(&shape) {
+                        shape = of;
+                        // As the pictures are made for.
+                        if let Some(set) = maps::sets(map, &target.file).first() {
+                            cell = shape::cell_for(of, set.tile());
+                        }
+                    }
+                }
+            });
+    });
+    row(ui, "Cell Size", |ui| {
+        ui.add(egui::DragValue::new(&mut cell.x).range(1..=4096).speed(0.2));
+        ui.label("×");
+        ui.add(egui::DragValue::new(&mut cell.y).range(1..=4096).speed(0.2));
+    });
+    match &mut shape {
+        TileShape::Square | TileShape::Isometric => {}
+        TileShape::Staggered { columns, even } => {
+            row(ui, "Every Other", |ui| {
+                ui.selectable_value(columns, false, "Row");
+                ui.selectable_value(columns, true, "Column");
+            });
+            first_too(ui, even);
+        }
+        TileShape::Hexagon { pointy, even, side } => {
+            row(ui, "At the Top", |ui| {
+                ui.selectable_value(pointy, true, "Corner");
+                ui.selectable_value(pointy, false, "Side");
+            });
+            let along = if *pointy { cell.y } else { cell.x };
+            let mut length = (*side * along as f32).round() as i32;
+            row(ui, "Side Length", |ui| {
+                if ui
+                    .add(egui::DragValue::new(&mut length).range(0..=along).speed(0.2))
+                    .changed()
+                {
+                    *side = length as f32 / along as f32;
+                }
+            });
+            first_too(ui, even);
+        }
+    }
+    if (shape, cell) == (lay.shape, lay.cell.as_ivec2()) {
+        return;
+    }
+    let change = Change::map(&target.file, |map| map.set_shape(shape, cell));
+    if let (Some(change), Some(level)) = (change, editor.level_mut()) {
+        level
+            .doc
+            .edit_merged("Change the Cells of the Map", 0x6D61_705F_6C61_7900, |tx| {
+                tx.map(change)
+            });
+    }
+}
+
+/// Which rows or columns are moved.
+fn first_too(ui: &mut Ui, even: &mut bool) {
+    row(ui, "Moved", |ui| {
+        ui.selectable_value(even, false, "2nd, 4th, …");
+        ui.selectable_value(even, true, "1st, 3rd, …");
+    });
+}
+
+/// How far the map goes, how its cells lie, and its file.
 fn map_menu(ui: &mut Ui, editor: &mut Editor, target: &Target, map: &Map) {
     ui.set_width(270.0);
     let mut grows = map.is_infinite();
     let text = "Grows as You Paint";
     if ui.checkbox(&mut grows, text).changed() {
-        let mut first = IVec2::ZERO;
-        let change = Change::map(&target.file, |map| first = map.set_infinite(grows));
-        let by = first.as_vec2() * map.tile();
+        let mut by = Way::ZERO;
+        let change = Change::map(&target.file, |map| by = map.set_infinite(grows));
         if let (Some(change), Some(level)) = (change, editor.level_mut()) {
-            level.doc.edit("Change the Edge of the Map", |tx| {
-                tx.map(change);
-                // Its first cell is another one now: nothing is seen to move.
-                if let Some(mut at) = tx.doc().component(target.id, "Transform2D").map(transform::read_2d) {
-                    at.position += by;
-                    tx.set(target.id, "Transform2D", transform::write_2d(&at));
-                }
-            });
+            // Its first cell is another one now: nothing is seen to move.
+            level
+                .doc
+                .edit("Change the Edge of the Map", |tx| moved(tx, target.id, change, by));
         }
     }
     if map.is_infinite() {
@@ -992,13 +1075,16 @@ fn map_menu(ui: &mut Ui, editor: &mut Editor, target: &Target, map: &Map) {
             ui.label("×");
             let y = ui.add(egui::DragValue::new(&mut size.y).range(1..=20_000)).changed();
             if x || y {
-                let change = Change::map(&target.file, |map| map.set_size(size));
+                let mut by = Way::ZERO;
+                let change = Change::map(&target.file, |map| by = map.set_size(size));
                 if let (Some(change), Some(level)) = (change, editor.level_mut()) {
-                    level.doc.edit("Resize the Map", |tx| tx.map(change));
+                    level.doc.edit("Resize the Map", |tx| moved(tx, target.id, change, by));
                 }
             }
         });
     }
+    ui.separator();
+    lay_rows(ui, editor, target, map);
     ui.separator();
     if widgets::menu_item(ui, icons::FOLDER_OPEN, "Show the File", None, true).clicked() {
         editor.request(Request::Reveal(PathBuf::from(&target.file)));

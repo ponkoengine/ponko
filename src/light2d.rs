@@ -16,6 +16,7 @@ use crate::gfx::Graphics;
 use crate::handle::Handle as _;
 use crate::hierarchy::Hidden;
 use crate::texture::Texture;
+use crate::tilemap::TileShape;
 
 mod tile_shadows;
 pub use tile_shadows::TileShadows;
@@ -354,12 +355,40 @@ impl Occluder2D {
     /// picks by their number, row by row: one edge along every side where a
     /// picked one meets another or the grid's border, merged into long runs.
     /// `cell` is the size of one.
-    fn outline_cells(&mut self, size: glam::UVec2, cell: Vec2, picked: impl Fn(usize) -> bool) {
+    fn outline_cells(&mut self, shape: TileShape, size: glam::UVec2, cell: Vec2, picked: impl Fn(usize) -> bool) {
         let (w, h) = (i64::from(size.x), i64::from(size.y));
         let is = |x: i64, y: i64| x >= 0 && y >= 0 && x < w && y < h && picked((y * w + x) as usize);
         let edges = &mut self.edges;
         edges.clear();
-        let at = |x: i64, y: i64| Vec2::new(x as f32, y as f32) * cell;
+        if matches!(shape, TileShape::Staggered { .. } | TileShape::Hexagon { .. }) {
+            // The sides that no other one is behind.
+            let corners: Vec<Vec2> = shape.outline(cell).collect();
+            for at in (0..size.y as i32).flat_map(|y| (0..size.x as i32).map(move |x| glam::ivec2(x, y))) {
+                if !is(i64::from(at.x), i64::from(at.y)) {
+                    continue;
+                }
+                let corner = shape.corner(at, cell);
+                for (i, &a) in corners.iter().enumerate() {
+                    let b = corners[(i + 1) % corners.len()];
+                    let over = cell * 0.5 + ((a + b) * 0.5 - cell * 0.5) * 1.1;
+                    let next = shape.cell_at(corner + over, cell);
+                    if a != b && !is(i64::from(next.x), i64::from(next.y)) {
+                        edges.push([corner + a, corner + b]);
+                    }
+                }
+            }
+            self.reach = Self::reach_of(edges);
+            return;
+        }
+        // Where the lines between cells meet.
+        let at = |x: i64, y: i64| {
+            let at = Vec2::new(x as f32, y as f32);
+            if shape.is_square() {
+                at * cell
+            } else {
+                Vec2::new((at.x - at.y + 1.0) * 0.5, (at.x + at.y) * 0.5) * cell
+            }
+        };
         // Horizontal sides: tops run left to right, bottoms right to left
         // (outside on the left of each edge).
         for y in 0..=h {
@@ -1002,7 +1031,7 @@ mod tests {
     fn a_tile_room_outlines_its_walls_once_facing_out() {
         // A 2 x 1 block at (1, 1) of 4 x 3 cells: one block of walls.
         let (size, cell) = (glam::uvec2(4, 3), Vec2::splat(16.0));
-        let o = around_cells(size, cell, |i| i == 5 || i == 6);
+        let o = around_cells(TileShape::Square, size, cell, |i| i == 5 || i == 6);
         assert_eq!(o.edges().len(), 4, "{:?}", o.edges());
         // Every edge's outward normal points away from the block's center.
         let center = Vec2::new(32.0, 24.0);
@@ -1012,7 +1041,41 @@ mod tests {
         }
         let perimeter: f32 = o.edges().iter().map(|[a, b]| a.distance(*b)).sum();
         assert_eq!(perimeter, 2.0 * (32.0 + 16.0));
-        assert!(around_cells(size, cell, |_| false).edges().is_empty());
+        assert!(
+            around_cells(TileShape::Square, size, cell, |_| false)
+                .edges()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn tiles_of_other_shapes_have_no_edges_between_them() {
+        let (size, cell) = (glam::uvec2(3, 4), Vec2::new(32.0, 16.0));
+        for shape in [
+            TileShape::Isometric,
+            TileShape::staggered(),
+            TileShape::hexagon(true),
+            TileShape::hexagon(false),
+        ] {
+            let length = |o: &Occluder2D| o.edges().iter().map(|[a, b]| a.distance(*b)).sum::<f32>();
+            let one = around_cells(shape, size, cell, |i| i == 4);
+            let middle = shape.center(glam::ivec2(1, 1), cell);
+            for &[a, b] in one.edges() {
+                let d = b - a;
+                assert!(
+                    Vec2::new(d.y, -d.x).dot((a + b) * 0.5 - middle) > 0.0,
+                    "{shape:?}: faces out"
+                );
+            }
+            let corners: Vec<Vec2> = shape.outline(cell).collect();
+            let sides = |i: usize| corners[i].distance(corners[(i + 1) % corners.len()]);
+            assert!((length(&one) - (0..corners.len()).map(sides).sum::<f32>()).abs() < 0.01);
+            // With one next to it, the side between them is gone, twice.
+            let next = shape.neighbours(glam::ivec2(1, 1)).next().unwrap().as_uvec2();
+            let two = around_cells(shape, size, cell, |i| i == 4 || i == (next.y * 3 + next.x) as usize);
+            let both = length(&two) / length(&one);
+            assert!(both < 1.8 && both > 1.4, "{shape:?}: {both}");
+        }
     }
 
     #[test]

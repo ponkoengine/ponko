@@ -5,7 +5,7 @@ use glam::Vec2;
 use ponko_ecs::{Changed, Component, Entity, Or, Tick, With, World};
 
 use super::Occluder2D;
-use crate::tilemap::TileMap;
+use crate::tilemap::{TileMap, TileShape};
 
 /// On an entity with a [`TileMap`]: which of its tiles block 2D light. Lights
 /// with `shadows` on cast them from the walls these tiles make; the walls
@@ -90,7 +90,7 @@ pub(super) fn follow(world: &mut World) {
     let outline = |(map, shadows): (&TileMap, &mut TileShadows)| {
         let mut around = std::mem::take(&mut shadows.around);
         let shown = &*shadows;
-        around.outline_cells(map.size, map.tile_size, |cell| {
+        around.outline_cells(map.shape, map.size, map.tile_size, |cell| {
             let tile = map.tiles.get(cell).copied().unwrap_or(TileMap::EMPTY);
             tile != TileMap::EMPTY && shown.blocks(cell, tile)
         });
@@ -116,10 +116,10 @@ pub(super) fn follow(world: &mut World) {
     }
 }
 
-/// The outline of the cells of a grid `size` big that `is` picks, with `cell`
-/// as the size of one.
-pub(crate) fn around_cells(size: glam::UVec2, cell: Vec2, is: impl Fn(usize) -> bool) -> Occluder2D {
+/// The outline of the cells of a grid of `shape`, `size` big, that `is` picks,
+/// with `cell` as the size of one.
+pub(crate) fn around_cells(shape: TileShape, size: glam::UVec2, cell: Vec2, is: impl Fn(usize) -> bool) -> Occluder2D {
     let mut out = Occluder2D::default();
-    out.outline_cells(size, cell, is);
+    out.outline_cells(shape, size, cell, is);
     out
 }

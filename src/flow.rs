@@ -14,6 +14,8 @@
 use glam::{IVec2, UVec2, Vec2};
 use rayon::prelude::*;
 
+use crate::tilemap::{TileMap, TileShape};
+
 /// A grid of walking costs: how hard each cell is to enter.
 ///
 /// `1` is normal ground, higher is slower (mud, forest: up to 255), and
@@ -31,7 +33,8 @@ use rayon::prelude::*;
 #[derive(Debug, Clone, PartialEq)]
 pub struct NavGrid {
     size: UVec2,
-    cell_size: f32,
+    cell: Vec2,
+    shape: TileShape,
     /// World position of cell (0, 0)'s top-left corner. Default (0, 0).
     pub origin: Vec2,
     costs: Vec<u8>,
@@ -60,10 +63,72 @@ impl NavGrid {
         );
         Self {
             size: UVec2::new(width, height),
-            cell_size,
+            cell: Vec2::splat(cell_size),
+            shape: TileShape::Square,
             origin: Vec2::ZERO,
             costs: vec![1; width as usize * height as usize],
         }
+    }
+
+    /// The cells of a tile map whose top-left is at `origin`, square,
+    /// isometric or hexagonal, each as hard to enter as `cost` says for its
+    /// tile. Units step over the 6 sides of a hexagon, and else over sides and
+    /// around corners.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(map: &ponko::tilemap::TileMap, unit: Vec2, mouse: Vec2) {
+    /// use ponko::flow::{FlowField, NavGrid};
+    /// // Water can't be walked on, and forest is slow.
+    /// let nav = NavGrid::of_map(map, Vec2::ZERO, |tile| match tile {
+    ///     None | Some(3) => NavGrid::WALL,
+    ///     Some(2) => 2,
+    ///     Some(_) => 1,
+    /// });
+    /// let mut ways = FlowField::new();
+    /// ways.compute_exact(&nav, &[unit]);
+    /// let near = ways.steps_at(mouse).is_some_and(|steps| steps <= 4.0);
+    /// # }
+    /// ```
+    ///
+    /// # Panics
+    /// If the map has no cells, cells without a size, or more than 2^28 of
+    /// them (on the straight axes of [`TileShape::straight`]).
+    #[track_caller]
+    #[must_use]
+    pub fn of_map(map: &TileMap, origin: Vec2, cost: impl Fn(Option<u16>) -> u8) -> Self {
+        assert!(
+            map.tile_size.is_finite() && map.tile_size.min_element() > 0.0,
+            "NavGrid::of_map: cells must have a size, got {}",
+            map.tile_size
+        );
+        let mut nav = Self::new(map.size.x, map.size.y, map.tile_size.x);
+        (nav.cell, nav.shape, nav.origin) = (map.tile_size, map.shape, origin);
+        let (_, straight) = nav.straight_box();
+        assert!(
+            straight.element_product() <= 1 << 28,
+            "NavGrid::of_map: {} x {} cells are too many for this shape",
+            map.size.x,
+            map.size.y
+        );
+        for (to, &tile) in nav.costs.iter_mut().zip(&map.tiles) {
+            *to = cost((tile != TileMap::EMPTY).then_some(tile));
+        }
+        nav
+    }
+
+    /// The first cell on straight axes ([`TileShape::straight`]), and how many
+    /// there are each way.
+    fn straight_box(&self) -> (IVec2, glam::U64Vec2) {
+        let last = self.size.as_ivec2() - 1;
+        let (mut lo, mut hi) = (IVec2::MAX, IVec2::MIN);
+        for x in [0, 1.min(last.x), (last.x - 1).max(0), last.x] {
+            for y in [0, 1.min(last.y), (last.y - 1).max(0), last.y] {
+                let at = self.shape.straight(IVec2::new(x, y));
+                (lo, hi) = (lo.min(at), hi.max(at));
+            }
+        }
+        (lo, (hi.as_i64vec2() - lo.as_i64vec2() + 1).as_u64vec2())
     }
 
     /// Width and height in cells.
@@ -72,10 +137,11 @@ impl NavGrid {
         self.size
     }
 
-    /// Side of one cell in world units.
+    /// Side of one cell in world units; the width of its box, if it isn't
+    /// square.
     #[must_use]
     pub fn cell_size(&self) -> f32 {
-        self.cell_size
+        self.cell.x
     }
 
     /// Sets the cost of entering cell (x, y); cells outside the grid are ignored.
@@ -134,20 +200,30 @@ impl NavGrid {
     /// The cell under a world point, or `None` outside the grid.
     #[must_use]
     pub fn cell_at(&self, world: Vec2) -> Option<UVec2> {
-        let c = ((world - self.origin) / self.cell_size).floor();
-        (c.x >= 0.0 && c.y >= 0.0 && c.x < self.size.x as f32 && c.y < self.size.y as f32)
-            .then(|| UVec2::new(c.x as u32, c.y as u32))
+        cell_in(self.shape, self.size, self.cell, world - self.origin)
     }
 
     /// The world position of a cell's center.
     #[must_use]
     pub fn center_of(&self, cell: UVec2) -> Vec2 {
-        self.origin + (cell.as_vec2() + 0.5) * self.cell_size
+        self.origin + self.shape.center(cell.as_ivec2(), self.cell)
     }
 
     fn index(&self, cell: UVec2) -> usize {
         (cell.y * self.size.x + cell.x) as usize
     }
+}
+
+/// The cell of a map of `size` cells that `point` is in, from its top-left.
+#[inline]
+fn cell_in(shape: TileShape, size: UVec2, cell: Vec2, point: Vec2) -> Option<UVec2> {
+    if shape.is_square() {
+        let c = (point / cell).floor();
+        return (c.x >= 0.0 && c.y >= 0.0 && c.x < size.x as f32 && c.y < size.y as f32)
+            .then(|| UVec2::new(c.x as u32, c.y as u32));
+    }
+    let c = shape.cell_at(point, cell);
+    (c.min_element() >= 0 && c.as_uvec2().cmplt(size).all()).then(|| c.as_uvec2())
 }
 
 /// Neighbor offsets and unit directions, clockwise from east. Odd ones are diagonal.
@@ -166,6 +242,9 @@ const DIRS: [Vec2; 9] = [
 ];
 /// Direction index meaning "stay": at a goal, unreachable, or a wall.
 const NONE: u8 = 8;
+/// The steps over a side: straight ones, or on the straight axes of
+/// hexagons all but 1 and 5.
+const OVER_SIDES: [&[usize]; 2] = [&[0, 2, 4, 6], &[0, 2, 3, 4, 6, 7]];
 /// Distance units per cell: straight steps cost 10, diagonal 14 (≈ 10·√2).
 const STRAIGHT: u32 = 10;
 const DIAGONAL: u32 = 14;
@@ -191,8 +270,17 @@ const UNREACHED: u32 = u32::MAX;
 /// ```
 #[derive(Debug, Clone, Default)]
 pub struct FlowField {
+    /// Size of the arrays below, without their border: the map's, or its
+    /// cells' on the straight axes of its shape.
     size: UVec2,
-    cell_size: f32,
+    /// The map's.
+    cells: UVec2,
+    cell: Vec2,
+    shape: TileShape,
+    /// The first cell on the straight axes.
+    first: IVec2,
+    /// What the directions are on the screen.
+    directions: [Vec2; 9],
     origin: Vec2,
     /// Row length of the padded arrays: `size.x + 2` (a wall border all
     /// around, so neighbor lookups need no bounds checks).
@@ -241,6 +329,20 @@ fn steps(stride: usize) -> ([isize; 8], [(isize, isize); 8]) {
         STEPS.map(|(dx, dy)| dy as isize * s + dx as isize),
         STEPS.map(|(dx, dy)| (dx as isize, dy as isize * s)),
     )
+}
+
+/// [`DIRS`] on the screen, for cells of `size`: steps are along the straight
+/// axes of `shape`.
+fn directions(shape: TileShape, size: Vec2) -> [Vec2; 9] {
+    if shape.is_square() && size.x == size.y {
+        return DIRS;
+    }
+    let from = shape.center(shape.bent(IVec2::ZERO), size);
+    let mut all = [Vec2::ZERO; 9];
+    for (to, (x, y)) in all.iter_mut().zip(STEPS) {
+        *to = (shape.center(shape.bent(IVec2::new(x, y)), size) - from).normalize_or_zero();
+    }
+    all
 }
 
 impl FlowField {
@@ -314,23 +416,35 @@ impl FlowField {
 
     /// Takes over the grid, with nothing reached yet.
     fn begin(&mut self, nav: &NavGrid) {
-        let (w, h) = (nav.size.x as usize, nav.size.y as usize);
+        let (first, size) = nav.straight_box();
+        let size = size.as_uvec2();
+        let (w, h) = (size.x as usize, size.y as usize);
         let stride = w + 2;
         let n = stride * (h + 2);
-        let mut same = self.size == nav.size && self.costs.len() == n;
-        self.size = nav.size;
-        self.cell_size = nav.cell_size;
+        let mut same = (self.size, self.cells, self.shape) == (size, nav.size, nav.shape) && self.costs.len() == n;
+        (self.size, self.cells, self.shape, self.first) = (size, nav.size, nav.shape, first);
+        self.cell = nav.cell;
         self.origin = nav.origin;
         self.stride = stride;
+        self.directions = directions(nav.shape, nav.cell);
         self.costs.resize(n, NavGrid::WALL);
         if !same {
             self.costs.fill(NavGrid::WALL);
         }
-        for (row, src) in self.costs[stride..].chunks_mut(stride).zip(nav.costs.chunks(w)) {
-            if same && row[1..=w] != *src {
-                same = false;
+        if first == IVec2::ZERO && size == nav.size {
+            for (row, src) in self.costs[stride..].chunks_mut(stride).zip(nav.costs.chunks(w)) {
+                if same && row[1..=w] != *src {
+                    same = false;
+                }
+                row[1..=w].copy_from_slice(src);
             }
-            row[1..=w].copy_from_slice(src);
+        } else {
+            for (i, &cost) in nav.costs.iter().enumerate() {
+                let i = i as u32;
+                let at = self.padded(UVec2::new(i % nav.size.x, i / nav.size.x));
+                same &= self.costs[at] == cost;
+                self.costs[at] = cost;
+            }
         }
         if !same {
             // Both are of the walls only, so they last while those do.
@@ -369,6 +483,11 @@ impl FlowField {
     }
 
     fn padded(&self, cell: UVec2) -> usize {
+        let cell = if self.shape.is_square() {
+            cell
+        } else {
+            (self.shape.straight(cell.as_ivec2()) - self.first).as_uvec2()
+        };
         (cell.y as usize + 1) * self.stride + cell.x as usize + 1
     }
 
@@ -383,6 +502,18 @@ impl FlowField {
     /// The distances from the seeds outward. `near`: the seeds are only the
     /// nearest places to goals, which is noted for all that lead there.
     fn flood(&mut self, near: bool) {
+        if self.on_hexagons() {
+            self.flood_over::<true>(near);
+        } else {
+            self.flood_over::<false>(near);
+        }
+    }
+
+    fn on_hexagons(&self) -> bool {
+        matches!(self.shape, TileShape::Hexagon { .. })
+    }
+
+    fn flood_over<const HEXAGONS: bool>(&mut self, near: bool) {
         // Neighbor offsets in the padded arrays, and for diagonals the two
         // side cells that must be open (no corner cutting).
         let (off, sides) = steps(self.stride);
@@ -414,7 +545,12 @@ impl FlowField {
                     if cost == 0 {
                         continue;
                     }
-                    let step = if k % 2 == 1 {
+                    let step = if HEXAGONS {
+                        if k % 4 == 1 {
+                            continue;
+                        }
+                        STRAIGHT
+                    } else if k % 2 == 1 {
                         let (sx, sy) = sides[k];
                         if costs[(i as isize + sx) as usize] == 0 || costs[(i as isize + sy) as usize] == 0 {
                             continue;
@@ -446,6 +582,16 @@ impl FlowField {
         }
         let (off, _) = steps(self.stride);
         let (w, stride) = (self.size.x as usize, self.stride);
+        let (hexagons, shape) = (self.on_hexagons(), self.shape);
+        // Places on the straight axes that the map has no cell for lead
+        // nowhere.
+        let (all, first, cells) = (self.costs.len(), self.first, self.cells);
+        let full = self.size == cells;
+        let is_cell = |x: usize, y: usize| {
+            let at = || shape.bent(IVec2::new(x as i32 - 1, y as i32 - 1) + first);
+            full || (at().min_element() >= 0 && at().as_uvec2().cmplt(cells).all())
+        };
+        self.out.reserve(all);
         self.out.extend(
             self.costs
                 .iter()
@@ -455,7 +601,10 @@ impl FlowField {
         let mut pass = |i: usize, from: [usize; 4]| {
             if out[i] != 0 {
                 for k in from {
-                    let step = if k % 2 == 1 { DIAGONAL } else { STRAIGHT };
+                    if hexagons && k % 4 == 1 {
+                        continue;
+                    }
+                    let step = if k % 2 == 1 && !hexagons { DIAGONAL } else { STRAIGHT };
                     let there = out[(i as isize + off[k]) as usize].saturating_add(step);
                     out[i] = out[i].min(there);
                 }
@@ -464,12 +613,16 @@ impl FlowField {
         let rows = 1..=self.size.y as usize;
         for y in rows.clone() {
             for x in 1..=w {
-                pass(y * stride + x, [4, 5, 6, 7]);
+                if is_cell(x, y) {
+                    pass(y * stride + x, [4, 5, 6, 7]);
+                }
             }
         }
         for y in rows.rev() {
             for x in (1..=w).rev() {
-                pass(y * stride + x, [0, 1, 2, 3]);
+                if is_cell(x, y) {
+                    pass(y * stride + x, [0, 1, 2, 3]);
+                }
             }
         }
     }
@@ -480,6 +633,7 @@ impl FlowField {
         if self.region.is_empty() {
             self.region.resize(self.costs.len(), 0);
             let (off, _) = steps(self.stride);
+            let sides = OVER_SIDES[usize::from(self.on_hexagons())];
             let mut next = 0;
             let mut open = Vec::new();
             for start in 0..self.costs.len() {
@@ -491,7 +645,7 @@ impl FlowField {
                 open.push(start);
                 while let Some(i) = open.pop() {
                     // Straight steps are enough: a diagonal one needs both.
-                    for k in [0, 2, 4, 6] {
+                    for &k in sides {
                         let j = (i as isize + off[k]) as usize;
                         if self.costs[j] != NavGrid::WALL && self.region[j] == 0 {
                             self.region[j] = next;
@@ -516,7 +670,7 @@ impl FlowField {
             has_goal[region as usize] |= d == 0;
         }
         let mut best = vec![NOWHERE; regions + 1];
-        let size = self.size.as_ivec2();
+        let size = self.cells.as_ivec2();
         let mut found = Vec::new();
         for &goal in goals.iter().filter(|g| g.is_finite()) {
             if nav.walkable(goal) {
@@ -524,10 +678,10 @@ impl FlowField {
             }
             // Ring after ring around the goal, a little further than the
             // first open cell: the other side of a wall counts too.
-            let middle = ((goal - self.origin) / self.cell_size)
-                .floor()
-                .clamp(Vec2::ZERO, (size - 1).as_vec2())
-                .as_ivec2();
+            let middle = self
+                .shape
+                .cell_at(goal - self.origin, self.cell)
+                .clamp(IVec2::ZERO, size - 1);
             let mut last = size.max_element();
             let mut ring = 0;
             while ring <= last {
@@ -568,8 +722,8 @@ impl FlowField {
         if has_goal[1..].iter().all(|&has| has) {
             return;
         }
-        for y in 0..self.size.y {
-            for x in 0..self.size.x {
+        for y in 0..self.cells.y {
+            for x in 0..self.cells.x {
                 let cell = UVec2::new(x, y);
                 let i = self.padded(cell);
                 let region = self.region[i] as usize;
@@ -596,6 +750,7 @@ impl FlowField {
         let stride = self.stride;
         let (off, sides) = steps(stride);
         let (w, n) = (self.size.x as usize, self.dir.len());
+        let hexagons = self.on_hexagons();
         let costs = &self.costs;
         let dist = &self.dist;
         let out = &self.out;
@@ -616,6 +771,9 @@ impl FlowField {
                             if !out.is_empty() && out[i] != UNREACHED {
                                 let mut best = ((UNREACHED, UNREACHED), NONE);
                                 for (k, off) in off.iter().enumerate() {
+                                    if hexagons && k % 4 == 1 {
+                                        continue;
+                                    }
                                     let j = (i as isize + off) as usize;
                                     if (out[j], dist[j]) < best.0 {
                                         best = ((out[j], dist[j]), k as u8);
@@ -630,7 +788,11 @@ impl FlowField {
                         }
                         let mut best = (here, NONE);
                         for k in 0..8 {
-                            if k % 2 == 1 {
+                            if hexagons {
+                                if k % 4 == 1 {
+                                    continue;
+                                }
+                            } else if k % 2 == 1 {
                                 let (sx, sy) = sides[k];
                                 if costs[(i as isize + sx) as usize] == 0 || costs[(i as isize + sy) as usize] == 0 {
                                     continue;
@@ -653,11 +815,11 @@ impl FlowField {
     pub fn raw_view(&self) -> RawFlowView<'_> {
         RawFlowView {
             dir: &self.dir,
-            directions: &DIRS,
+            directions: &self.directions,
             size: self.size,
             stride: self.stride,
             origin: self.origin,
-            cell_size: self.cell_size,
+            cell_size: self.cell.x,
         }
     }
 
@@ -665,18 +827,18 @@ impl FlowField {
         if self.dir.is_empty() {
             return None;
         }
-        let c = ((world - self.origin) / self.cell_size).floor();
-        (c.x >= 0.0 && c.y >= 0.0 && c.x < self.size.x as f32 && c.y < self.size.y as f32)
-            .then(|| (c.y as usize + 1) * self.stride + c.x as usize + 1)
+        cell_in(self.shape, self.cells, self.cell, world - self.origin).map(|c| self.padded(c))
     }
 
-    /// Unit direction toward the nearest goal from `world` (one of 8), or out
+    /// Unit direction toward the nearest goal from `world` (one of 8, or of 6
+    /// on hexagons), or out
     /// of a wall. Zero at a goal or the nearest place to it
     /// ([`status_at`](Self::status_at) says which) and outside the grid.
     #[inline]
     #[must_use]
     pub fn direction_at(&self, world: Vec2) -> Vec2 {
-        self.cell(world).map_or(Vec2::ZERO, |i| DIRS[self.dir[i] as usize])
+        self.cell(world)
+            .map_or(Vec2::ZERO, |i| self.directions[self.dir[i] as usize])
     }
 
     /// How a unit at `world` stands to its goal: on its way, there, or as
@@ -700,8 +862,16 @@ impl FlowField {
     #[inline]
     #[must_use]
     pub fn distance_at(&self, world: Vec2) -> Option<f32> {
+        Some(self.steps_at(world)? * self.cell.x)
+    }
+
+    /// The same counted in cells: a step over a side is 1 and one around a
+    /// corner 1.4, times what the cell costs. The move points a unit needs.
+    #[inline]
+    #[must_use]
+    pub fn steps_at(&self, world: Vec2) -> Option<f32> {
         let d = self.dist[self.cell(world)?];
-        (d != UNREACHED).then_some(d as f32 / STRAIGHT as f32 * self.cell_size)
+        (d != UNREACHED).then_some(d as f32 / STRAIGHT as f32)
     }
 }
 
@@ -710,7 +880,7 @@ impl FlowField {
 #[doc(hidden)]
 pub struct RawFlowView<'a> {
     pub dir: &'a [u8],
-    pub directions: &'static [Vec2; 9],
+    pub directions: &'a [Vec2; 9],
     pub size: UVec2,
     pub stride: usize,
     pub origin: Vec2,

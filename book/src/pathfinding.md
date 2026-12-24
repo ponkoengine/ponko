@@ -59,6 +59,12 @@ instead of into it. To fill a
 whole map at once (from a tilemap, an image, a level file), write
 `nav.costs_mut()` (C++: `nav.costs()`), one byte per cell, row by row.
 
+A tile map is a grid already: `NavGrid::of_map(&map, origin, |tile| ..)` takes
+its cells, with the cost you say for each tile. On hexagons and isometric maps
+paths go from cell to cell of that shape, six ways on hexagons, and
+`field.steps_at(pos)` says how many steps are left, for the
+[range of a unit](tiles.md#isometric-maps-and-hexagons). (Rust only so far.)
+
 A level with [physics](physics.md) has its walls already.
 `NavGrid::bake_level` reads them, those of a tile map and of everything else
 that is solid and stands still:

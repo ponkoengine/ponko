@@ -13,6 +13,7 @@ pub mod decor;
 pub mod guess;
 pub mod look;
 pub mod sets;
+pub mod shape;
 mod stand_in;
 pub mod terrain;
 
@@ -21,7 +22,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use glam::{IVec2, Vec2, ivec2, vec2};
-use ponko::tilemap::Decoration;
+use ponko::tilemap::{Decoration, TileShape};
 use serde_json::{Map as Object, Value, json};
 
 use crate::{json, recovery, settings};
@@ -793,8 +794,7 @@ impl Map {
 
     /// The size of a cell.
     pub fn tile(&self) -> Vec2 {
-        let side = |key: &str| self.head[key].as_f64().unwrap_or(16.0) as f32;
-        vec2(side("tilewidth"), side("tileheight")).max(Vec2::ONE)
+        self.lay().cell
     }
 
     /// The size of one with an edge, in cells.
@@ -1010,11 +1010,14 @@ impl Map {
         }
     }
 
-    /// Gives one with an edge another size. What is outside then is gone.
-    pub fn set_size(&mut self, size: IVec2) {
+    /// Gives one with an edge another size. What is outside then is gone. How
+    /// far the map has to move for the rest to stay in place.
+    pub fn set_size(&mut self, size: IVec2) -> Vec2 {
+        let was = self.lay().first;
         let size = size.max(IVec2::ONE);
         self.write_size(size);
         self.resize(IVec2::ZERO, size);
+        was - self.lay().first
     }
 
     fn write_size(&mut self, size: IVec2) {
@@ -1032,12 +1035,13 @@ impl Map {
         });
     }
 
-    /// Has it have an edge around what is painted, or none. The cell that is
-    /// its first one then.
-    pub fn set_infinite(&mut self, infinite: bool) -> IVec2 {
+    /// Has it have an edge around what is painted, or none. Its first cell is
+    /// another one then: how far the map has to move for all to stay in place.
+    pub fn set_infinite(&mut self, infinite: bool) -> Vec2 {
         if infinite == self.is_infinite() {
-            return IVec2::ZERO;
+            return Vec2::ZERO;
         }
+        let was = self.lay();
         let used: Vec<[IVec2; 2]> = self.grids.values().filter_map(|grid| grid.used()).collect();
         let hi = used
             .iter()
@@ -1045,16 +1049,21 @@ impl Map {
             .reduce(IVec2::max)
             .unwrap_or(ivec2(40, 23));
         let lo = used.iter().map(|u| u[0]).reduce(IVec2::min).unwrap_or(IVec2::ZERO);
-        let lo = lo.min(IVec2::ZERO);
+        let lo = was.even(lo.min(IVec2::ZERO));
         let head = Arc::make_mut(&mut self.head);
         head["infinite"] = json!(infinite);
         if infinite {
-            return IVec2::ZERO;
+            return Vec2::ZERO;
         }
         // Its first cell is always 0, 0: what is before that moves.
         self.write_size(hi - lo);
         self.resize(lo, hi - lo);
-        let by = lo.as_vec2() * self.tile();
+        // Objects of isometric maps are counted along the cells.
+        let by = if was.shape == TileShape::Isometric {
+            lo.as_vec2() * was.cell.y
+        } else {
+            was.shape.corner(lo, was.cell)
+        };
         if by != Vec2::ZERO {
             each_layer(&mut Arc::make_mut(&mut self.head)["layers"], &mut |layer| {
                 for object in layer["objects"].as_array_mut().into_iter().flatten() {
@@ -1064,7 +1073,7 @@ impl Map {
                 }
             });
         }
-        lo
+        was.corner(lo) - self.lay().first
     }
 
     /// Has the cells from `lo` be all there are, `size` of them.
@@ -1120,13 +1129,13 @@ impl Map {
 
     /// The size and the place of all that is painted, in the map.
     pub fn bounds(&self) -> Option<[Vec2; 2]> {
-        let tile = self.tile();
+        let lay = self.lay();
         let mut out: Option<[Vec2; 2]> = None;
         for layer in self.layers().iter().filter(|l| l.kind == Kind::Tiles) {
             let Some([lo, hi]) = self.grids.get(&layer.id).and_then(|grid| grid.used()) else {
                 continue;
             };
-            let [lo, hi] = [lo, hi + 1].map(|cell| cell.as_vec2() * tile + layer.offset);
+            let [lo, hi] = lay.bounds(lo, hi).map(|at| at + layer.offset);
             out = Some(out.map_or([lo, hi], |[a, b]| [a.min(lo), b.max(hi)]));
         }
         out

@@ -70,6 +70,8 @@ pub struct Ground {
 #[derive(Default)]
 pub struct Painter {
     pub mode: Mode,
+    /// The map is one of hexagons: tiles turn by 60°.
+    pub hexagons: bool,
     /// The map painted last, and its file.
     map: Option<(Id, PathBuf)>,
     /// The layer that is painted, by the file of its map.
@@ -280,7 +282,11 @@ impl Painter {
         let terrains = terrains.get(ground.set)?;
         let grid = map.grids.get(&layer)?;
         let ends = !map.is_infinite();
-        let changes = terrains.paint(cells, if erase { 0 } else { ground.terrain }, alone, |cell| {
+        // Terrains have straight rows, also where those of the map aren't.
+        let shape = map.lay().shape;
+        let cells: Vec<IVec2> = cells.iter().map(|cell| shape.straight(*cell)).collect();
+        let changes = terrains.paint(&cells, if erase { 0 } else { ground.terrain }, alone, |cell| {
+            let cell = shape.bent(cell);
             if ends && !grid.contains(cell) {
                 return TerrainCell::Outside;
             }
@@ -292,7 +298,10 @@ impl Painter {
         });
         let gid = |(id, flip): (u32, u8)| (set.first + id) | map_flips(flip);
         let list = changes.into_iter();
-        Some(list.map(|c| (c.cell, c.tile.map_or(0, gid), c.fits)).collect())
+        Some(
+            list.map(|c| (shape.bent(c.cell), c.tile.map_or(0, gid), c.fits))
+                .collect(),
+        )
     }
 
     /// What cell `cell` gets of the tiles in hand, in an area painted from
@@ -327,6 +336,7 @@ pub fn stage_flips(gid: u32) -> u8 {
     one(cells::FLIP_X, TileMap::FLIP_X)
         | one(cells::FLIP_Y, TileMap::FLIP_Y)
         | one(cells::FLIP_D, TileMap::FLIP_DIAGONAL)
+        | one(cells::TURN_120, TileMap::TURN_120)
 }
 
 fn map_flips(flip: u8) -> u32 {
@@ -334,6 +344,7 @@ fn map_flips(flip: u8) -> u32 {
     one(TileMap::FLIP_X, cells::FLIP_X)
         | one(TileMap::FLIP_Y, cells::FLIP_Y)
         | one(TileMap::FLIP_DIAGONAL, cells::FLIP_D)
+        | one(TileMap::TURN_120, cells::TURN_120)
 }
 
 /// A number from 0 to 1 that is always the same for a cell and a `seed`.
