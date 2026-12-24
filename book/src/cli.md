@@ -200,7 +200,7 @@ default features has no `textures` command and says so.
 |---|---|
 | `--out <folder>` | Write the `.ktx2` files here instead, in the same subfolders |
 | `--force` | Convert every image, even those whose `.ktx2` is up to date |
-| `--check` | Convert nothing; fail if a `.ktx2` is missing or older than its image or the settings |
+| `--check` | Convert nothing; fail if a `.ktx2` is missing or was made from another image or with other settings. It compares what is in the files, not their times, so it works in a fresh clone (CI) |
 
 ## `ponko image-diff`
 

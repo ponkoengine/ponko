@@ -11,6 +11,7 @@ use basis_universal::{
     BasisTextureFormat, ColorSpace, Compressor, CompressorParams, DecodeFlags, LowLevelUastcTranscoder,
     SliceParametersUastc, TranscoderBlockFormat, UASTC_QUALITY_DEFAULT,
 };
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "\
@@ -26,8 +27,8 @@ subfolders into a .ktx2 file of the same name, in the same place or under
 
   --out <folder>  Write the .ktx2 files here instead, in the same subfolders
   --force         Convert every image, even those whose .ktx2 is up to date
-  --check         Convert nothing; fail if any .ktx2 is missing or older than
-                  its image or the settings (for CI)
+  --check         Convert nothing; fail if any .ktx2 is missing or was made
+                  from another image or with other settings (for CI)
 
 Settings: <folder>/textures.json (optional) gives each image a kind:
   {
@@ -223,12 +224,11 @@ use crate::pack::glob;
 /// The textures `ponko pack --textures` adds to a pack of `files` (name in
 /// the pack, path on disk): for each PNG or JPEG image whose kind isn't
 /// `skip`, its `.ktx2` (name, bytes), encoded now unless the files already
-/// hold that `.ktx2`, newer than the image and its settings. The settings
-/// are the `textures.json` nearest above each image, up to `root`; its
+/// hold that `.ktx2`, made from the same image and settings or by another
+/// tool. The settings are the `textures.json` nearest above each image, up to `root`; its
 /// rules name paths relative to its own folder.
 pub fn convert_for_pack(files: &[(String, PathBuf)], root: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
-    let mut settings_cache: std::collections::HashMap<PathBuf, Option<(Settings, Option<std::time::SystemTime>)>> =
-        std::collections::HashMap::new();
+    let mut settings_cache: std::collections::HashMap<PathBuf, Option<Settings>> = std::collections::HashMap::new();
     let mut out = Vec::new();
     for (name, path) in files {
         let ext = path
@@ -250,7 +250,7 @@ pub fn convert_for_pack(files: &[(String, PathBuf)], root: &Path) -> Result<Vec<
                         let text = std::fs::read_to_string(&file)
                             .map_err(|e| format!("can't read {}: {e}", file.display()))?;
                         let settings = Settings::parse(&text).map_err(|e| format!("{}: {e}", file.display()))?;
-                        Some((settings, modified(&file)))
+                        Some(settings)
                     } else {
                         None
                     };
@@ -267,7 +267,7 @@ pub fn convert_for_pack(files: &[(String, PathBuf)], root: &Path) -> Result<Vec<
             }
             dir = d.parent();
         }
-        let Some((settings_dir, (settings, settings_time))) = found else {
+        let Some((settings_dir, settings)) = found else {
             continue; // no settings: images stay as they are
         };
         let relative = path
@@ -284,17 +284,11 @@ pub fn convert_for_pack(files: &[(String, PathBuf)], root: &Path) -> Result<Vec<
             None => format!("{name}.ktx2"),
         };
         let existing = files.iter().find(|(n, _)| *n == ktx2_name).map(|(_, p)| p);
-        let up_to_date = existing
-            .and_then(|p| modified(p))
-            .is_some_and(|made| modified(path).is_some_and(|s| s <= made) && settings_time.is_none_or(|s| s <= made));
-        if up_to_date {
+        let source = Source::read(path, rule)?;
+        if existing.is_some_and(|made| source.made(made)) {
             continue;
         }
-        let image = image::open(path)
-            .map_err(|e| format!("can't read {}: {e}", path.display()))?
-            .into_rgba8();
-        let (width, height) = image.dimensions();
-        let encoded = encode(image.as_raw(), width, height, rule).map_err(|e| format!("{name}: {e}"))?;
+        let (encoded, ..) = source.encode().map_err(|e| format!("{name}: {e}"))?;
         out.push((ktx2_name, encoded.file));
     }
     Ok(out)
@@ -308,12 +302,12 @@ pub fn textures_command(options: &Options, dir: &Path) -> Result<String, String>
     }
     let out = options.out.as_ref().map_or_else(|| folder.clone(), |o| dir.join(o));
     let settings_file = folder.join("textures.json");
-    let (settings, settings_time) = if settings_file.is_file() {
+    let settings = if settings_file.is_file() {
         let text = std::fs::read_to_string(&settings_file)
             .map_err(|e| format!("can't read {}: {e}", settings_file.display()))?;
-        (Settings::parse(&text)?, modified(&settings_file))
+        Settings::parse(&text)?
     } else {
-        (Settings::default(), None)
+        Settings::default()
     };
     let mut sources = Vec::new();
     find_images(&folder, &folder, &out, &mut sources)?;
@@ -329,10 +323,8 @@ pub fn textures_command(options: &Options, dir: &Path) -> Result<String, String>
         }
         let source = folder.join(relative);
         let target = out.join(relative).with_extension("ktx2");
-        let up_to_date = match modified(&target) {
-            Some(made) => modified(&source).is_some_and(|s| s <= made) && settings_time.is_none_or(|s| s <= made),
-            None => false,
-        };
+        let source = Source::read(&source, rule)?;
+        let up_to_date = source.made(&target);
         if options.check {
             if !up_to_date {
                 stale.push(name);
@@ -342,11 +334,7 @@ pub fn textures_command(options: &Options, dir: &Path) -> Result<String, String>
         if up_to_date && !options.force {
             continue;
         }
-        let image = image::open(&source)
-            .map_err(|e| format!("can't read {}: {e}", source.display()))?
-            .into_rgba8();
-        let (width, height) = image.dimensions();
-        let encoded = encode(image.as_raw(), width, height, rule).map_err(|e| format!("{name}: {e}"))?;
+        let (encoded, width, height) = source.encode().map_err(|e| format!("{name}: {e}"))?;
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("can't make {}: {e}", parent.display()))?;
         }
@@ -390,8 +378,58 @@ pub fn textures_command(options: &Options, dir: &Path) -> Result<String, String>
     Ok(report.join("\n"))
 }
 
-fn modified(path: &Path) -> Option<std::time::SystemTime> {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+/// The KTX2 key that says what a texture was made from: [`Source::stamp`].
+const SOURCE_KEY: &str = "ponkoSource";
+
+/// An image file to convert, and how.
+struct Source {
+    bytes: Vec<u8>,
+    rule: Rule,
+}
+
+impl Source {
+    fn read(path: &Path, rule: Rule) -> Result<Source, String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
+        Ok(Source { bytes, rule })
+    }
+
+    /// The image file's bytes and its rule, as a hash. File times don't say
+    /// what a texture was made from: a clone writes every file anew.
+    fn stamp(&self) -> String {
+        let mut hash = Sha256::new();
+        hash.update(format!("{:?}\0", self.rule).as_bytes());
+        hash.update(&self.bytes);
+        format!("{:x}", hash.finalize())
+    }
+
+    /// Whether the file at `ktx2` was made from this. One another tool wrote
+    /// is taken as it is: only its maker knows what it was made from.
+    fn made(&self, ktx2: &Path) -> bool {
+        let Ok(file) = std::fs::read(ktx2) else { return false };
+        let Ok(reader) = ktx2::Reader::new(&file[..]) else {
+            return false;
+        };
+        let value = |key: &str| {
+            let (_, value) = reader.key_value_data().find(|(k, _)| *k == key)?;
+            Some(value.strip_suffix(&[0]).unwrap_or(value))
+        };
+        match value(SOURCE_KEY) {
+            Some(stamp) => stamp == self.stamp().as_bytes(),
+            None => !value("KTXwriter").is_some_and(|w| w.starts_with(b"ponko")),
+        }
+    }
+
+    /// The texture, and the image's width and height.
+    fn encode(&self) -> Result<(Encoded, u32, u32), String> {
+        let image = image::load_from_memory(&self.bytes)
+            .map_err(|e| format!("can't read the image: {e}"))?
+            .into_rgba8();
+        let (width, height) = image.dimensions();
+        let stamp = [(SOURCE_KEY, self.stamp())];
+        let stamp = stamp.each_ref().map(|(k, v)| (*k, v.as_str()));
+        let encoded = encode_with(image.as_raw(), width, height, self.rule, &stamp)?;
+        Ok((encoded, width, height))
+    }
 }
 
 fn size(bytes: u64) -> String {
@@ -1133,6 +1171,44 @@ pub(crate) mod tests {
         assert!(dir.join("assets/wall.ktx2").is_file());
         assert_eq!(textures_command(&options, &dir).unwrap(), "textures are up to date");
         assert!(textures_command(&check, &dir).is_ok());
+
+        // A clone writes the files in the order of their names, all of them new.
+        let clone = |names: &[&str]| {
+            for (i, name) in names.iter().enumerate() {
+                let time = std::time::SystemTime::now() + std::time::Duration::from_secs(i as u64);
+                let file = std::fs::File::options()
+                    .append(true)
+                    .open(dir.join("assets").join(name));
+                file.unwrap().set_modified(time).unwrap();
+            }
+        };
+        let files = [
+            "textures.json",
+            "ui/button.ktx2",
+            "ui/button.png",
+            "wall.ktx2",
+            "wall.png",
+        ];
+        clone(&files);
+        textures_command(&check, &dir).expect("the order files were written in says nothing");
+        // What changed is found whatever the times say, and nothing else is.
+        image::RgbaImage::from_pixel(32, 32, image::Rgba([9; 4]))
+            .save(dir.join("assets/wall.png"))
+            .unwrap();
+        clone(&[
+            "textures.json",
+            "ui/button.png",
+            "wall.png",
+            "ui/button.ktx2",
+            "wall.ktx2",
+        ]);
+        let stale = textures_command(&check, &dir).unwrap_err();
+        assert!(stale.contains("wall.png") && !stale.contains("button"), "{stale}");
+        textures_command(&options, &dir).unwrap();
+        std::fs::write(dir.join("assets/textures.json"), r#"{"textures": {"ui/*": "color"}}"#).unwrap();
+        clone(&files);
+        let stale = textures_command(&check, &dir).unwrap_err();
+        assert!(stale.contains("button.png") && !stale.contains("wall"), "{stale}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
