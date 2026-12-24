@@ -10,10 +10,10 @@ use super::level::{
     Layer, LayerKind, Level, LevelObject, MAX_TILESETS, ObjectPicture, ObjectShape, PlacedTile, Properties, Reader,
     TileInfo, TileLayer, Tileset, decode_error, flag, num, num_or, parse_color, resolve, text,
 };
-use crate::sprite_slice::SpriteSlice;
 use crate::camera::Rect;
 use crate::color::Color;
 use crate::error::{Error, ErrorKind};
+use crate::sprite_slice::SpriteSlice;
 
 fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
     v.get(key).and_then(Value::as_array).map_or(&[], Vec::as_slice)

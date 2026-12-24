@@ -6,6 +6,7 @@ use std::collections::HashSet;
 
 use eframe::egui::{CursorIcon, Event, Key, PointerButton, Ui};
 use ponko::prelude::*;
+use serde_json::{Value, json};
 
 use super::drag::{Drag, Grab};
 use super::gizmo::{Frame, Grip, Handles, LENGTH, Mode, Ray, point_size};
@@ -15,7 +16,7 @@ use super::select::Select;
 use super::{Tool, ToolDef, View, handles, motion, pick, typed};
 use crate::document::Id;
 use crate::editor::Editor;
-use crate::{entities, icons, overlay};
+use crate::{entities, icons, overlay, places};
 
 macro_rules! tool {
     ($id:literal $name:literal $icon:ident $key:ident $order:literal $mode:ident) => {
@@ -138,6 +139,9 @@ struct Going {
     meets: Option<Vec3>,
     /// What the document has.
     written: Option<(Motion, Option<Motion>)>,
+    /// The scale and the slice of sprites of any size, as they were: the
+    /// scale tool changes how big the slice is.
+    slices: Vec<(Id, Vec2, Value)>,
 }
 
 impl Transform {
@@ -263,6 +267,13 @@ impl Transform {
             area = Some(Area { min, max });
             others = pick::areas(view, |id| !self.held.along.contains(&id));
         }
+        let slices = self.held.starts.iter().filter_map(|(id, start)| match start {
+            Pose::Flat(at) if mode == Mode::Scale => {
+                Some((*id, at.scale, view.doc.component(*id, "SpriteSlice")?.clone()))
+            }
+            _ => None,
+        });
+        let slices = slices.collect();
         self.state = State::Drag(Box::new(Going {
             drag,
             at: from,
@@ -277,6 +288,7 @@ impl Transform {
             foot,
             meets: None,
             written: None,
+            slices,
         }));
     }
 
@@ -393,7 +405,16 @@ impl Going {
         }
         self.written = Some(now);
         view.doc.edit_merged(self.label.clone(), DRAG, |tx| {
-            for (id, pose) in self.drag.poses() {
+            for (id, mut pose) in self.drag.poses() {
+                let slice = self.slices.iter().find(|(of, ..)| *of == id);
+                if let (Pose::Flat(at), Some((_, scale, slice))) = (&mut pose, slice) {
+                    // Longer, not stretched: its corners stay as they are.
+                    let mut slice = slice.clone();
+                    let size = places::slice_size(&slice) * (at.scale / *scale).abs();
+                    slice["size"] = json!(size.round().max(Vec2::ONE).to_array());
+                    tx.set(id, "SpriteSlice", slice);
+                    at.scale = scale.abs().copysign(at.scale);
+                }
                 pose.put(tx, id);
             }
         });

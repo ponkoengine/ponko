@@ -1030,12 +1030,13 @@ impl Ctx {
         color: Color,
         z: f32,
     ) {
-        use crate::sprite_slice::pieces;
+        use crate::sprite_slice::{may_repeat, pieces};
         let source = self.gfx.texture_size(texture);
         let size = rect.size();
         // Repeats outside the clip aren't drawn.
         let seen = intersect(self.gfx.ui_list.clip().unwrap_or(rect), rect);
         let (lo, hi) = (seen.min - rect.min, seen.max - rect.min);
+        let tiled = tiled && may_repeat((source - Vec2::splat(2.0 * slice)) * scale, size, lo, hi);
         let color = color.to_rgba8();
         let list = &mut self.gfx.ui_list;
         pieces(size.y, source.y, [slice; 2], scale, tiled, [lo.y, hi.y], |y| {

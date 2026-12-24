@@ -9,7 +9,6 @@ use ponko_ecs::{Component, Entity};
 use serde_json::Value;
 
 use super::{AnimatedTile, LdtkLevel, LdtkWorld, Parallax, TileAnimation, TileMap};
-use crate::sprite_slice::SpriteSlice;
 use crate::assets::{Assets, Origin};
 use crate::camera::Rect;
 use crate::color::Color;
@@ -22,6 +21,7 @@ use crate::reflect::{NotSaved, WorldReflect};
 use crate::scene::PrefabParts;
 use crate::sheet::SpriteSheet;
 use crate::skeleton2d::Skeleton;
+use crate::sprite_slice::SpriteSlice;
 
 /// Custom properties from the editor: Tiled's custom properties, LDtk's
 /// fields. Values are JSON: numbers, strings, booleans, colors as

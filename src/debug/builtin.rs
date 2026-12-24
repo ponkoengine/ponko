@@ -269,7 +269,11 @@ fn bounds(ctx: &mut Ctx) {
     }
     let (debug, resized) = (&mut ctx.debug, &ctx.gfx.resized);
     ctx.world
-        .query::<(&crate::d2::Transform, &crate::d2::Sprite, Option<&crate::d2::SpriteSlice>)>()
+        .query::<(
+            &crate::d2::Transform,
+            &crate::d2::Sprite,
+            Option<&crate::d2::SpriteSlice>,
+        )>()
         .for_each(|(t, s, slice)| {
             let size = crate::sprite_slice::sprite_size(resized, s, slice) * t.scale.abs();
             let center = t.position + turn_2d(t.rotation, (Vec2::splat(0.5) - s.pivot) * size);

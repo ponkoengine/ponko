@@ -127,9 +127,15 @@ pub(crate) struct Piece {
     pub len: f32,
 }
 
-/// The most repeats drawn along one axis; more (a picture of one pixel over
-/// a whole level) are stretched, which looks the same.
-const MOST: f32 = 2048.0;
+/// Whether a picture may repeat every `step` over the part `lo` to `hi` of
+/// `size`: so many repeats that they are hardly pixels (one of a pixel over
+/// the whole screen) are stretched instead.
+pub(crate) fn may_repeat(step: Vec2, size: Vec2, lo: Vec2, hi: Vec2) -> bool {
+    const MOST: f32 = 262_144.0;
+    let seen = (hi.min(size) - lo.max(Vec2::ZERO)).max(Vec2::ZERO);
+    let count = (seen / step).ceil().max(Vec2::ONE);
+    count.x * count.y <= MOST
+}
 
 /// The pieces along one axis of a picture `source` pixels long drawn `length`
 /// long: the borders (`[first, last]`, in the picture; drawn `scale` times
@@ -165,16 +171,13 @@ pub(crate) fn pieces(
         let count = ((last - first) / step).ceil().max(0.0);
         let from = ((seen[0] - first) / step).floor().clamp(0.0, count);
         let to = ((seen[1] - first) / step).ceil().clamp(from, count);
-        if to - from > MOST {
-            give(first, last, cut[0], middle);
-        } else {
-            let mut i = from;
-            while i < to {
-                let at = first + i * step;
-                let end = (first + (i + 1.0) * step).min(last);
-                give(at, end, cut[0], if end < last { middle } else { (end - at) / scale }.min(middle));
-                i += 1.0;
-            }
+        let mut i = from;
+        while i < to {
+            let at = first + i * step;
+            let end = (first + (i + 1.0) * step).min(last);
+            let len = if end < last { middle } else { (end - at) / scale };
+            give(at, end, cut[0], len.min(middle));
+            i += 1.0;
         }
     } else {
         give(first, last, cut[0], middle);
@@ -211,7 +214,12 @@ pub(crate) fn push(
     let place = |p: Vec2| t.position + turn.rotate((p - pivot) * scale);
     // The view in its own pixels.
     let (mut lo, mut hi) = (Vec2::INFINITY, Vec2::NEG_INFINITY);
-    for corner in [view.min, Vec2::new(view.max.x, view.min.y), Vec2::new(view.min.x, view.max.y), view.max] {
+    for corner in [
+        view.min,
+        Vec2::new(view.max.x, view.min.y),
+        Vec2::new(view.min.x, view.max.y),
+        view.max,
+    ] {
         let p = Vec2::new(turn.x, -turn.y).rotate(corner - t.position) / scale + pivot;
         (lo, hi) = (lo.min(p), hi.max(p));
     }
@@ -221,8 +229,10 @@ pub(crate) fn push(
     let image = texture.size().max(Vec2::ONE);
     let color = s.color.to_rgba8();
     let (left_right, top_bottom) = ([slice.left, slice.right], [slice.top, slice.bottom]);
-    pieces(size.y, source.y, top_bottom, 1.0, slice.tiled, [lo.y, hi.y], |y| {
-        pieces(size.x, source.x, left_right, 1.0, slice.tiled, [lo.x, hi.x], |x| {
+    let middle = source - Vec2::new(slice.left + slice.right, slice.top + slice.bottom);
+    let tiled = slice.tiled && may_repeat(middle, size, lo, hi);
+    pieces(size.y, source.y, top_bottom, 1.0, tiled, [lo.y, hi.y], |y| {
+        pieces(size.x, source.x, left_right, 1.0, tiled, [lo.x, hi.x], |x| {
             let at = place(Vec2::new(x.from, y.from));
             let drawn = Vec2::new(x.to - x.from, y.to - y.from) * scale;
             let uv = uv_region(
@@ -247,7 +257,9 @@ mod tests {
 
     fn cut(length: f32, borders: [f32; 2], tiled: bool, seen: [f32; 2]) -> Vec<[f32; 4]> {
         let mut out = Vec::new();
-        pieces(length, 16.0, borders, 1.0, tiled, seen, |p| out.push([p.from, p.to, p.at, p.len]));
+        pieces(length, 16.0, borders, 1.0, tiled, seen, |p| {
+            out.push([p.from, p.to, p.at, p.len])
+        });
         out
     }
 
@@ -260,9 +272,15 @@ mod tests {
         );
         // Repeated: whole tiles, the last one cut.
         let tiles = cut(25.0, [4.0, 6.0], true, all);
-        assert_eq!(tiles[1..4], [[4.0, 10.0, 4.0, 6.0], [10.0, 16.0, 4.0, 6.0], [16.0, 19.0, 4.0, 3.0]]);
+        assert_eq!(
+            tiles[1..4],
+            [[4.0, 10.0, 4.0, 6.0], [10.0, 16.0, 4.0, 6.0], [16.0, 19.0, 4.0, 3.0]]
+        );
         // No room for the borders: they share it.
-        assert_eq!(cut(5.0, [4.0, 6.0], false, all), [[0.0, 2.0, 0.0, 4.0], [2.0, 5.0, 10.0, 6.0]]);
+        assert_eq!(
+            cut(5.0, [4.0, 6.0], false, all),
+            [[0.0, 2.0, 0.0, 4.0], [2.0, 5.0, 10.0, 6.0]]
+        );
     }
 
     #[test]

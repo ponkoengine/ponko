@@ -126,12 +126,22 @@ pub fn region(sprite: &Value) -> Option<[Vec2; 2]> {
     Some([corner("min")?, corner("max")?])
 }
 
-/// The sprite of an entity at `at` showing `region` of its image.
-pub fn quad(sprite: &Value, at: &d2::Transform, region: [Vec2; 2]) -> Quad {
-    let pivot = sprite.get("pivot").and_then(Value::as_array);
-    let pivot = |i: usize| pivot.and_then(|p| p.get(i)?.as_f64()).unwrap_or(0.5) as f32;
-    let pivot = vec2(pivot(0), pivot(1));
-    let (turn, size) = (Vec2::from_angle(at.rotation), region[1] - region[0]);
+/// The two numbers of a field, as it is in a level.
+fn pair(component: &Value, field: &str) -> Option<Vec2> {
+    let list = component.get(field)?.as_array()?;
+    Some(vec2(list.first()?.as_f64()? as f32, list.get(1)?.as_f64()? as f32))
+}
+
+/// How big a `SpriteSlice` makes its sprite.
+pub fn slice_size(slice: &Value) -> Vec2 {
+    pair(slice, "size").unwrap_or(d2::SpriteSlice::default().size)
+}
+
+/// The sprite of an entity at `at` showing `region` of its image, `size` big
+/// if a slice says so.
+pub fn quad(sprite: &Value, at: &d2::Transform, region: [Vec2; 2], size: Option<Vec2>) -> Quad {
+    let pivot = pair(sprite, "pivot").unwrap_or(Vec2::splat(0.5));
+    let (turn, size) = (Vec2::from_angle(at.rotation), size.unwrap_or(region[1] - region[0]));
     let corners = [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y];
     Quad {
         corners: corners.map(|c| at.position + turn.rotate((c - pivot) * size * at.scale)),
@@ -184,7 +194,7 @@ mod tests {
             rotation: std::f32::consts::FRAC_PI_2,
             scale: vec2(-2.0, 2.0),
         };
-        let mut quad = quad(&json!({ "texture": "a.png" }), &at, [Vec2::ZERO, Vec2::splat(10.0)]);
+        let mut quad = quad(&json!({ "texture": "a.png" }), &at, [Vec2::ZERO, Vec2::splat(10.0)], None);
         // Mirrored the seen half is right, and turned that is down.
         assert!(quad.hit(vec2(100.0, 43.0)), "all of it before the image is read");
         quad.picture = Some(Arc::new(Picture::new(&image)));

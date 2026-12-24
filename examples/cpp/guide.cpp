@@ -714,6 +714,28 @@ static void paint(ponko::ctx& ctx, ponko::entity map) {
 }
 // ANCHOR_END: aseprite_import
 
+// ANCHOR: sprite_slices
+[[maybe_unused]] static void spawn_platform(ponko::ctx& ctx, ponko::texture platform) {
+    // 480 by 32 pixels, with corners of 8 pixels; the rest repeats.
+    ctx.world().spawn(ponko::transform_at({0, 300}), ponko::sprite_of(platform),
+                      ponko::slice_of({480, 32}, 8, true));
+    // The slice "Stone" of an Aseprite file, with the border drawn there.
+    auto [stone, slice] = ponko::aseprite_slice(ctx, "platforms.json", "Stone");
+    slice.size = {240, 32};
+    ctx.world().spawn(ponko::transform_at({0, 400}), stone, slice);
+}
+// ANCHOR_END: sprite_slices
+
+// ANCHOR: sprite_layers
+[[maybe_unused]] static void spawn_scenery(ponko::ctx& ctx, ponko::texture cloud, ponko::sprite_sheet tiles) {
+    // Follows a third of the camera's movement: far away.
+    ctx.world().spawn(ponko::transform_at({80, 40}), ponko::sprite_of(cloud), ponko::parallax_of({0.3f, 1.0f}));
+    // Three frames of a tileset, in step with every other torch.
+    auto torch = ctx.world().spawn(ponko::transform_at({40, 40}), ponko::sprite_of(tiles.texture));
+    ponko::animate_tile(ctx, torch, tiles, {{8, 0.1f}, {9, 0.1f}, {10, 0.2f}});
+}
+// ANCHOR_END: sprite_layers
+
 // ANCHOR: ldtk_world_import
 [[maybe_unused]] static ponko::entity spawn_cavern(ponko::ctx& ctx) {
     ponko::level_options options;

@@ -203,7 +203,8 @@ pub unsafe extern "C" fn ponko_ctx_animate_tile(
                     }
                     Some(&(tile, _)) => {
                         let animation = TileAnimation { tile, frames };
-                        c.world.insert(entity, AnimatedTile::new(sheet_from_c(sheet), animation));
+                        c.world
+                            .insert(entity, AnimatedTile::new(sheet_from_c(sheet), animation));
                     }
                 }
                 Ok(())
