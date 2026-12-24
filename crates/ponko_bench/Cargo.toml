@@ -78,3 +78,8 @@ path = "src/bin/replication.rs"
 [[bin]]
 name = "render_compare"
 path = "src/bin/render_compare.rs"
+
+[dev-dependencies]
+# A test here loads what the Unity importer writes (the importer doesn't
+# depend on the engine, nor the engine on it).
+ponko_unity = { path = "../ponko_unity" }

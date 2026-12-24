@@ -52,7 +52,9 @@ space.
   same rules; the report lists the shaders used, so you know which need a
   Ponko [shader](3d.md) of their own.
 - **Textures** from image files, at most as large as their import settings
-  allow, and from texture assets saved uncompressed.
+  allow, and from texture assets saved uncompressed. One that can't be read
+  leaves its material without that map and is named in the report with the
+  reason: a file Git LFS hasn't fetched yet says to run `git lfs pull`.
 - **Prefabs** inside prefabs, with their overrides, baked into one flat
   list of entities placed in the world. An object deleted from an instance
   is left out with everything below it.

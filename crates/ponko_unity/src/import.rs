@@ -8,7 +8,7 @@
 //! top-down v.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use glam::{Mat4, Quat, Vec3};
 use serde_json::{Value as Json, json};
@@ -68,8 +68,9 @@ enum Source {
 /// An image to write once the scenes are read, from source images.
 #[derive(Debug, Clone, PartialEq)]
 enum Job {
-    /// A texture as it is (made at most `max` texels on a side).
-    Copy { from: Source, max: u32 },
+    /// A texture as it is (made at most `max` texels on a side); `normal`
+    /// says it's a normal map.
+    Copy { from: Source, max: u32, normal: bool },
     /// glTF's occlusion (red), roughness (green) and metalness (blue) from
     /// Unity's maps: metalness in red and smoothness in alpha of `metal`,
     /// or smoothness in `gloss`'s alpha; occlusion in `occlusion`'s green.
@@ -114,6 +115,8 @@ pub struct Importer<'p> {
     model_files: HashMap<String, Result<ModelFile, Error>>,
     /// Images to write, by file name under `meshes/textures/`.
     jobs: BTreeMap<String, Job>,
+    /// Texture files that can't be read, already in the report, by GUID.
+    unreadable: HashSet<String>,
     used_names: HashSet<String>,
     /// Shaders the game draws with its own (`custom_shader`), by asset path.
     custom_shaders: HashSet<String>,
@@ -196,6 +199,7 @@ impl<'p> Importer<'p> {
             materials: HashMap::new(),
             model_files: HashMap::new(),
             jobs: BTreeMap::new(),
+            unreadable: HashSet::new(),
             used_names: HashSet::new(),
             custom_shaders: HashSet::new(),
             custom_materials: BTreeMap::new(),
@@ -871,7 +875,7 @@ impl<'p> Importer<'p> {
     fn describe(&mut self, m: &UnityMaterial) {
         let mut textures = serde_json::Map::new();
         for (prop, t) in &m.textures {
-            if let Some((name, job)) = self.copy_job(&t.texture) {
+            if let Some((name, job)) = self.copy_job(&t.texture, prop == "_BumpMap") {
                 self.jobs.entry(name.clone()).or_insert(job);
                 textures.insert(
                     prop.clone(),
@@ -1065,14 +1069,14 @@ impl<'p> Importer<'p> {
             return json!({ "name": "plain" });
         };
         let unlit = self.shader_name(m).ends_with("Unlit.shader");
-        let mut texture = |importer: &mut Self, r: &Option<ObjRef>| -> Option<usize> {
-            let (name, job) = importer.copy_job(r.as_ref()?)?;
+        let mut texture = |importer: &mut Self, r: &Option<ObjRef>, normal: bool| -> Option<usize> {
+            let (name, job) = importer.copy_job(r.as_ref()?, normal)?;
             importer.jobs.entry(name.clone()).or_insert(job);
             Some(index_of(textures, format!("textures/{name}")))
         };
-        let base = texture(self, &m.base_map);
-        let normal = texture(self, &m.normal_map);
-        let emission = texture(self, &m.emission_map);
+        let base = texture(self, &m.base_map, false);
+        let normal = texture(self, &m.normal_map, true);
+        let emission = texture(self, &m.emission_map, false);
         let color = linear(m.color);
         let mut pbr = json!({
             "baseColorFactor": color,
@@ -1127,7 +1131,8 @@ impl<'p> Importer<'p> {
     }
 
     /// The source image of texture `r`, with the size limit its import
-    /// settings give; `None` when it isn't a file this can read.
+    /// settings give; `None` when it isn't a file this can read, which
+    /// leaves its material without the map.
     fn source(&mut self, r: &ObjRef) -> Option<(Source, u32)> {
         let guid = r.guid.as_deref()?;
         let Some(path) = self.project.path_of(guid) else {
@@ -1148,6 +1153,14 @@ impl<'p> Importer<'p> {
             return None;
         }
         let file = path.to_path_buf();
+        if self.unreadable.contains(guid) {
+            return None;
+        }
+        if let Err(why) = image_header(&file) {
+            self.unreadable.insert(guid.to_owned());
+            self.report.skip(unreadable(self.project, &file, &why));
+            return None;
+        }
         let mut meta = file.clone().into_os_string();
         meta.push(".meta");
         let max = std::fs::read_to_string(meta)
@@ -1161,13 +1174,13 @@ impl<'p> Importer<'p> {
         Some((Source::File(file), max))
     }
 
-    fn copy_job(&mut self, r: &ObjRef) -> Option<(String, Job)> {
+    fn copy_job(&mut self, r: &ObjRef, normal: bool) -> Option<(String, Job)> {
         let (from, max) = self.source(r)?;
         let name = match &from {
             Source::Asset(_, id) if *id != 2_800_000 => format!("{}_{id}.png", r.guid.as_deref()?),
             _ => format!("{}.png", r.guid.as_deref()?),
         };
-        Some((name, Job::Copy { from, max }))
+        Some((name, Job::Copy { from, max, normal }))
     }
 
     /// The ORM image `m` needs, if any map feeds it.
@@ -1240,27 +1253,26 @@ impl<'p> Importer<'p> {
     ///
     /// # Errors
     ///
-    /// If an image can't be written. Images that can't be read are left
-    /// out (and counted in the report).
+    /// If an image can't be written. One that turns out not to be readable
+    /// is written plain (white, or flat for a normal map), so the scene
+    /// loads, and named in the report with the reason.
     pub fn finish(mut self) -> Result<Report, Error> {
         use rayon::prelude::*;
         let dir = self.out.join("meshes").join("textures");
         std::fs::create_dir_all(&dir).map_err(|e| Error::io(&dir, e))?;
         let jobs: Vec<(String, Job)> = std::mem::take(&mut self.jobs).into_iter().collect();
-        let results: Vec<Result<bool, Error>> = jobs
+        let results: Vec<Result<Vec<Unread>, Error>> = jobs
             .par_iter()
             .map(|(name, job)| {
                 let at = dir.join(name);
-                let Some(image) = run(job) else {
-                    return Ok(false);
-                };
+                let (image, unread) = run(job);
                 image
                     .save_with_format(&at, image::ImageFormat::Png)
                     .map_err(|e| match e {
                         image::ImageError::IoError(e) => Error::io(&at, e),
                         e => Error::new(ErrorKind::Other, e.to_string()).at_path(&at),
                     })?;
-                Ok(true)
+                Ok(unread)
             })
             .collect();
         if !self.custom_materials.is_empty() {
@@ -1269,10 +1281,9 @@ impl<'p> Importer<'p> {
             std::fs::write(&at, text).map_err(|e| Error::io(&at, e))?;
         }
         for r in results {
-            if r? {
-                self.report.textures += 1;
-            } else {
-                self.report.skip("a texture that can't be decoded");
+            self.report.textures += 1;
+            for (file, why) in r? {
+                self.report.skip(unreadable(self.project, &file, &why));
             }
         }
         Ok(self.report)
@@ -1294,24 +1305,76 @@ fn mirror(m: Mat4) -> Mat4 {
     s * m * s
 }
 
-/// Makes one image of `job`; `None` if a source can't be read.
-fn run(job: &Job) -> Option<image::RgbaImage> {
-    let open = |source: &Source, max: u32| -> Option<image::RgbaImage> {
-        let image = match source {
-            Source::File(p) => image::open(p).ok()?,
-            Source::Asset(p, id) => {
-                let file = UnityFile::read(p).ok()?;
-                let t = UnityTexture::from_object(file.get(*id)?).ok()?;
-                // An array's first layer.
-                let one = t.width as usize * t.height as usize * 4;
-                let rgba = image::RgbaImage::from_raw(t.width, t.height, t.rgba[..one].to_vec())?;
-                image::DynamicImage::ImageRgba8(rgba)
-            }
-        };
-        Some(fit(image, max).to_rgba8())
+/// An image file's reader, by what the file holds rather than its name.
+fn image_reader(file: &Path) -> Result<image::ImageReader<std::io::BufReader<std::fs::File>>, String> {
+    if crate::project::is_lfs_pointer(file) {
+        return Err(crate::project::LFS_POINTER.to_owned());
+    }
+    image::ImageReader::open(file)
+        .and_then(image::ImageReader::with_guessed_format)
+        .map_err(|e| e.to_string())
+}
+
+/// Whether an image file looks readable: all but its pixels.
+fn image_header(file: &Path) -> Result<(), String> {
+    image_reader(file)?
+        .into_dimensions()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// The report's line for a texture `file` that can't be read.
+fn unreadable(project: &Project, file: &Path, why: &str) -> String {
+    let file = file.strip_prefix(project.root()).unwrap_or(file);
+    format!("a texture that can't be read: {}: {why}", file.display())
+}
+
+/// A source image that couldn't be read, and why.
+type Unread = (PathBuf, String);
+
+/// The image in `source`, made at most `max` texels on a side.
+fn read_image(source: &Source, max: u32) -> Result<image::RgbaImage, Unread> {
+    let (path, image) = match source {
+        Source::File(p) => (p, image_reader(p).and_then(|r| r.decode().map_err(|e| e.to_string()))),
+        Source::Asset(p, id) => (p, texture_asset(p, *id)),
     };
-    match job {
-        Job::Copy { from, max } => open(from, *max),
+    match image {
+        Ok(image) => Ok(fit(image, max).to_rgba8()),
+        Err(why) => Err((path.clone(), why)),
+    }
+}
+
+/// The texture asset with this id in the file at `path`.
+fn texture_asset(path: &Path, id: i64) -> Result<image::DynamicImage, String> {
+    let file = UnityFile::read(path).map_err(|e| e.message().to_owned())?;
+    let object = file.get(id).ok_or("no such texture in the file")?;
+    let t = UnityTexture::from_object(object).map_err(|e| e.message().to_owned())?;
+    // An array's first layer.
+    let one = t.width as usize * t.height as usize * 4;
+    t.rgba
+        .get(..one)
+        .and_then(|rgba| image::RgbaImage::from_raw(t.width, t.height, rgba.to_vec()))
+        .map(image::DynamicImage::ImageRgba8)
+        .ok_or_else(|| "less data than its size says".to_owned())
+}
+
+/// Makes one image of `job`, and says which sources couldn't be read: the
+/// image is made without them, plain when none is left.
+fn run(job: &Job) -> (image::RgbaImage, Vec<Unread>) {
+    let mut unread = Vec::new();
+    let mut open = |source: &Source, max: u32| match read_image(source, max) {
+        Ok(image) => Some(image),
+        Err(e) => {
+            unread.push(e);
+            None
+        }
+    };
+    let plain = |color: [u8; 4]| image::RgbaImage::from_pixel(1, 1, image::Rgba(color));
+    let image = match job {
+        Job::Copy { from, max, normal } => open(from, *max).unwrap_or_else(|| {
+            let color = if *normal { [128, 128, 255, 255] } else { [255; 4] };
+            plain(color)
+        }),
         Job::Orm {
             metal,
             gloss,
@@ -1320,18 +1383,18 @@ fn run(job: &Job) -> Option<image::RgbaImage> {
             occlusion_strength,
             max,
         } => {
-            let metal = metal.as_ref().map(|p| open(p, *max)).map(Option::unwrap_or_default);
-            let gloss = gloss.as_ref().map(|p| open(p, *max)).map(Option::unwrap_or_default);
-            let occlusion = occlusion.as_ref().map(|p| open(p, *max)).map(Option::unwrap_or_default);
-            let (w, h) = [&metal, &gloss, &occlusion]
+            let mut open = |source: &Option<Source>| source.as_ref().and_then(|s| open(s, *max));
+            let (metal, gloss, occlusion) = (open(metal), open(gloss), open(occlusion));
+            let Some((w, h)) = [&metal, &gloss, &occlusion]
                 .iter()
                 .filter_map(|i| i.as_ref().map(image::RgbaImage::dimensions))
-                .max()?;
-            if w == 0 || h == 0 {
-                return None;
-            }
+                .max()
+            else {
+                // Neither shaded, shiny nor metal.
+                return (plain([255, 255, 0, 255]), unread);
+            };
             let sized = |i: Option<image::RgbaImage>| {
-                i.filter(|i| i.width() > 0).map(|i| {
+                i.map(|i| {
                     if i.dimensions() == (w, h) {
                         i
                     } else {
@@ -1356,9 +1419,10 @@ fn run(job: &Job) -> Option<image::RgbaImage> {
                     255,
                 ]);
             }
-            Some(out)
+            out
         }
-    }
+    };
+    (image, unread)
 }
 
 /// `image` made at most `max` texels on its longer side.
