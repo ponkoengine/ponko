@@ -50,6 +50,8 @@ pub struct Run {
     pub coins: u32,
     /// Whether the elder has told what to do.
     pub asked: bool,
+    /// Whether the door with the locks is open.
+    pub opened: bool,
     pub seconds: f32,
 }
 
@@ -61,6 +63,7 @@ impl Default for Run {
             potions: 1,
             coins: 0,
             asked: false,
+            opened: false,
             seconds: 0.0,
         }
     }
@@ -73,8 +76,10 @@ impl Run {
             "Talk to the elder at the well".into()
         } else if self.keys < KEYS {
             format!("Find the keys: {} of {KEYS}", self.keys)
-        } else {
+        } else if !self.opened {
             "Open the crypt behind the village".into()
+        } else {
+            "Beat the captain in the crypt".into()
         }
     }
 

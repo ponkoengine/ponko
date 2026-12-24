@@ -132,7 +132,9 @@ fn open(ctx: &mut Ctx) {
     let sounds = *ctx.world.resource::<Sounds>();
     for thing in used {
         if let Some(door) = ctx.world.get::<Door>(thing).cloned() {
-            let keys = ctx.world.resource::<Run>().keys;
+            let run = ctx.world.resource_mut::<Run>();
+            let keys = run.keys;
+            run.opened |= door.keys > 0 && keys >= door.keys;
             if keys < door.keys {
                 ctx.ui.toast(format!("Locked. It wants {} keys, you have {keys}.", door.keys));
                 ctx.audio.play(sounds.locked);

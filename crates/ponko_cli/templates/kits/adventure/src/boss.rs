@@ -107,7 +107,7 @@ fn think(ctx: &mut Ctx) {
             (clock > CHOP_SECONDS).then_some(if tired { Mood::Spinning } else { Mood::Hunting })
         }
         Mood::Spinning => {
-            hits = clock > 0.5 && far < 2.4;
+            hits = clock > 0.5 && far < 2.2;
             (clock > SPIN_SECONDS).then_some(Mood::Tired)
         }
         Mood::Tired => (clock > 2.0).then_some(Mood::Hunting),
@@ -130,7 +130,7 @@ fn think(ctx: &mut Ctx) {
     let mood = captain.mood;
     let help = captain.calls.clone();
     agent.speed = match mood {
-        Mood::Spinning => 4.2,
+        Mood::Spinning => 3.6,
         Mood::Hunting if half => 3.4,
         _ => 2.6,
     };
