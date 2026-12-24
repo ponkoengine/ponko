@@ -885,6 +885,21 @@ impl DrawList {
         }
     }
 
+    /// Takes the clip off the sprites pushed from index `start` on.
+    pub fn unclip_from(&mut self, start: usize) {
+        for i in start..self.states.len() {
+            let state = self.states[i];
+            if state & CLIPPED != 0 {
+                let (_, style, layers, views, mask) = self.clipped[(state & !CLIPPED) as usize];
+                self.states[i] = if (layers, views, mask) == (DEFAULT_LAYERS, ALL_VIEWS, 0) {
+                    style
+                } else {
+                    self.clipped_state((None, style, layers, views, mask))
+                };
+            }
+        }
+    }
+
     /// Turns the sprites pushed from index `start` on about `center`, by
     /// `angle` radians, clockwise on a screen whose y grows down.
     pub fn turn_from(&mut self, start: usize, center: [f32; 2], angle: f32) {

@@ -7,6 +7,7 @@ use glam::{Vec2, Vec3};
 
 use super::text_frame::{TextFrame, TextVertex};
 use super::{Camera3D, Transform3D, linear};
+use crate::camera::RenderLayers;
 use crate::locale::Strings;
 use crate::text::{SDF_PX, SDF_SPREAD, Text, TextAlign};
 use crate::{color::Color, ctx::Ctx, text::Font};
@@ -237,7 +238,7 @@ impl Ctx {
     pub(crate) fn collect_text3d(&mut self) {
         let frame3d = &mut self.gfx.frame3d;
         frame3d.particles.texts.clear();
-        for frame in &mut frame3d.window_views {
+        for frame in frame3d.window_views.iter_mut().chain(frame3d.view_model.as_deref_mut()) {
             frame.particles.texts.clear();
         }
         for view in &mut frame3d.views {
@@ -255,7 +256,10 @@ impl Ctx {
         let max = self.gfx.renderer.as_ref().map_or(u32::MAX, |r| r.max_texture_size());
         let (frame3d, world) = (&mut self.gfx.frame3d, &mut self.world);
         let lines = &frame3d.debug_lines;
-        let main = &self.scene3d.camera;
+        let held = self.scene3d.view_model.as_ref();
+        // What is on a held item is drawn by the view model's camera only.
+        let world_camera = |camera: &Camera3D| super::view_model::without_view_model(camera, held);
+        let main = &world_camera(&self.scene3d.camera);
         // Each frame's text is measured from where its particles are.
         let origin = frame3d.particles.origin;
         let labels_for = |on: bool| (labels && on).then_some(lines);
@@ -269,13 +273,18 @@ impl Ctx {
                 true,
                 text,
             );
+            if let (Some(frame), Some(vm)) = (&mut frame3d.view_model, held) {
+                let texts = &mut frame.particles.texts;
+                let eye = vm.camera(&self.scene3d.camera);
+                lay_out(texts, world, (&eye, origin), (None, false), true, text);
+            }
             for (frame, view) in frame3d.window_views.iter_mut().zip(&self.scene3d.views) {
                 let labels = labels_for(view.camera.draws_debug(false));
                 let origin = frame.particles.origin;
                 lay_out(
                     &mut frame.particles.texts,
                     world,
-                    (&view.camera, origin),
+                    (&world_camera(&view.camera), origin),
                     (labels, false),
                     true,
                     text,
@@ -312,7 +321,7 @@ impl Ctx {
         };
         let frame3d = &mut self.gfx.frame3d;
         frame3d.particles.texts.atlas = Some(atlas);
-        for frame in &mut frame3d.window_views {
+        for frame in frame3d.window_views.iter_mut().chain(frame3d.view_model.as_deref_mut()) {
             frame.particles.texts.atlas = Some(atlas);
         }
         for view in &mut frame3d.views {
@@ -328,7 +337,7 @@ impl Ctx {
     }
 }
 
-/// Lays out every [`Text3D`] in `world` for `camera` (with `texts`),
+/// Lays out every [`Text3D`] in `world` on the layers of `camera` (with `texts`),
 /// farthest first, then `labels`' depth-tested labels and, with
 /// `on_top`, its labels on top last (the last [`on_top`](Self::on_top)
 /// vertices).
@@ -348,10 +357,10 @@ fn lay_out(
     order.clear();
     let (eye, forward) = (camera.position, camera.forward());
     world
-        .query::<(ponko_ecs::Entity, &Text3D, &Transform3D)>()
+        .query::<(ponko_ecs::Entity, &Text3D, &Transform3D, Option<&RenderLayers>)>()
         .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
-        .for_each(|(e, t, at)| {
-            if texts && !t.text.is_empty() && t.size > 0.0 {
+        .for_each(|(e, t, at, layers)| {
+            if texts && !t.text.is_empty() && t.size > 0.0 && camera.draws(layers) {
                 order.push(((at.position - origin - eye).dot(forward), e));
             }
         });

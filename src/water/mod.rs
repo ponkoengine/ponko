@@ -50,6 +50,7 @@
 //! texture, shader or uniform is added before that.
 
 mod buoyancy;
+mod kept;
 mod ripples;
 pub(crate) mod shaders;
 pub(crate) mod spectrum;
@@ -60,6 +61,7 @@ use crate::error::OrPanic as _;
 pub(crate) use buoyancy::Floating;
 #[cfg(feature = "physics3d")]
 pub use buoyancy::{Buoyancy, float_bodies};
+pub(crate) use kept::WaterShaders;
 pub use spectrum::{SPECTRUM_PERIOD, WaveSpectrum};
 pub use waves::{MAX_WAVES, WAVE_GRAVITY, Wave, WaveSample, Waves};
 
@@ -1399,7 +1401,7 @@ impl Drawn {
             let compute = if ctx.gfx.computes_as_fragments() {
                 None
             } else {
-                ctx.gfx.try_create_compute("water ripples", shaders::RIPPLES).ok()
+                kept::take(&mut ctx.gfx, "water ripples", shaders::RIPPLES).ok()
             };
             let target = ctx
                 .gfx
@@ -1421,7 +1423,8 @@ impl Drawn {
             None => None,
         };
         let has_ripples = ripples.is_some();
-        let shader = ctx.gfx.try_create_shader(
+        let shader = kept::take(
+            &mut ctx.gfx,
             "water surface",
             &shaders::surface(desc, reflection.is_some(), has_ripples),
         )?;
@@ -1433,9 +1436,7 @@ impl Drawn {
         let (center, radius) = mesh_bounds(desc);
         ctx.gfx.set_mesh_gpu_bounds(mesh, center, radius);
         let underwater = if desc.underwater {
-            let effect = ctx
-                .gfx
-                .try_create_effect("water underwater", &shaders::underwater(desc))?;
+            let effect = kept::take(&mut ctx.gfx, "water underwater", &shaders::underwater(desc))?;
             let mut under = underwater_material(desc);
             under.texture = spectrum.map(|s| s.field.texture());
             let material = ctx.gfx.try_create_material(under)?;
@@ -1701,8 +1702,8 @@ impl Drawn {
             self.parts.reflection.is_some(),
             self.parts.ripples.is_some(),
         );
-        if let Ok(shader) = gfx.try_create_shader("water surface", &source) {
-            gfx.free(self.parts.shader);
+        if let Ok(shader) = kept::take(gfx, "water surface", &source) {
+            kept::give_back(gfx, self.parts.shader);
             self.parts.shader = shader;
             self.surface.shader = Some(shader);
         }
@@ -1710,11 +1711,11 @@ impl Drawn {
         gfx.update_material(self.parts.material, self.surface);
         if let Some((old, material)) = self.parts.underwater {
             gfx.update_material(material, self.underwater_desc());
-            if let Ok(effect) = gfx.try_create_effect("water underwater", &shaders::underwater(&self.desc)) {
+            if let Ok(effect) = kept::take(gfx, "water underwater", &shaders::underwater(&self.desc)) {
                 for e in scene.passes.effects.iter_mut().filter(|e| e.effect == old) {
                     e.effect = effect;
                 }
-                gfx.free(old);
+                kept::give_back(gfx, old);
                 self.parts.underwater = Some((effect, material));
             }
         }
@@ -1864,7 +1865,7 @@ impl Drawn {
             _ => None,
         };
         let source = shaders::surface(&next, mirror.is_some(), old.ripples.is_some());
-        let shader = match gfx.try_create_shader("water surface", &source) {
+        let shader = match kept::take(gfx, "water surface", &source) {
             Ok(shader) => shader,
             Err(e) => {
                 undo(gfx, made);
@@ -1878,7 +1879,7 @@ impl Drawn {
                 Ok(mesh) => Some(mesh),
                 Err(e) => {
                     undo(gfx, made);
-                    gfx.free(shader);
+                    kept::give_back::<Shader>(gfx, shader);
                     return Err(e);
                 }
             }
@@ -1902,7 +1903,7 @@ impl Drawn {
             self.ripple_sent = [None; ripples::MAX_STEPS];
             self.surface.custom_textures[1] = Some(t.texture());
         }
-        gfx.free(old.shader);
+        kept::give_back(gfx, old.shader);
         self.parts.shader = shader;
         self.parts.reflection = mirror;
         self.surface.shader = Some(shader);
@@ -1960,7 +1961,8 @@ fn release_gone(ctx: &mut Ctx, bodies: &[Entity]) {
     }
 }
 
-/// Takes a water body's `parts` out of the frame's passes and frees them.
+/// Takes a water body's `parts` out of the frame's passes and frees them;
+/// its shaders go with [`kept::free_unused`].
 fn release_parts(gfx: &mut crate::gfx::Graphics, scene: &mut crate::render::SceneSettings, parts: &WaterParts) {
     gfx.files3d.water_parts.retain(|p| p.material != parts.material);
     let passes = &mut scene.passes;
@@ -1971,7 +1973,7 @@ fn release_parts(gfx: &mut crate::gfx::Graphics, scene: &mut crate::render::Scen
     if let Some(r) = parts.ripples {
         passes.compute.retain(|c| c.target != r.target);
         if let Some(compute) = r.compute {
-            gfx.free(compute);
+            kept::give_back(gfx, compute);
         }
         gfx.free(r.target);
         for m in r.materials {
@@ -1981,8 +1983,8 @@ fn release_parts(gfx: &mut crate::gfx::Graphics, scene: &mut crate::render::Scen
     if let Some(s) = parts.spectrum {
         passes.compute.retain(|c| c.target != s.field);
         if let Some(gpu) = s.gpu {
-            gfx.free(gpu.spectrum);
-            gfx.free(gpu.butterfly);
+            kept::give_back(gfx, gpu.spectrum);
+            kept::give_back(gfx, gpu.butterfly);
             gfx.free(gpu.start);
             for &m in &gpu.materials[..gpu.count] {
                 gfx.free(m);
@@ -1992,7 +1994,7 @@ fn release_parts(gfx: &mut crate::gfx::Graphics, scene: &mut crate::render::Scen
     }
     if let Some((effect, material)) = parts.underwater {
         passes.effects.retain(|e| e.effect != effect);
-        gfx.free(effect);
+        kept::give_back(gfx, effect);
         gfx.free(material);
     }
     if let Some(flow) = parts.flow {
@@ -2000,7 +2002,7 @@ fn release_parts(gfx: &mut crate::gfx::Graphics, scene: &mut crate::render::Scen
     }
     gfx.free(parts.mesh);
     gfx.free(parts.material);
-    gfx.free(parts.shader);
+    kept::give_back(gfx, parts.shader);
 }
 
 /// Makes the field of waves from a spectrum: on the GPU its start and its
@@ -2014,9 +2016,7 @@ fn spawn_spectrum(ctx: &mut Ctx, field: &spectrum::SpectrumField) -> Result<Spec
     let first = if ctx.gfx.computes_as_fragments() {
         Err(())
     } else {
-        ctx.gfx
-            .try_create_compute("water spectrum", shaders::SPECTRUM)
-            .map_err(|_| ())
+        kept::take::<Compute>(&mut ctx.gfx, "water spectrum", shaders::SPECTRUM).map_err(|_| ())
     };
     let Ok(first) = first else {
         return Ok(SpectrumParts {
@@ -2024,7 +2024,7 @@ fn spawn_spectrum(ctx: &mut Ctx, field: &spectrum::SpectrumField) -> Result<Spec
             gpu: None,
         });
     };
-    let butterfly = ctx.gfx.try_create_compute("water spectrum fft", shaders::BUTTERFLY)?;
+    let butterfly = kept::take(&mut ctx.gfx, "water spectrum fft", shaders::BUTTERFLY)?;
     let start = ctx.gfx.try_create_render_target(n, n)?;
     let mut upload = Vec::new();
     spectrum::write_half_texels(&field.start_texels(), &mut upload);
@@ -2087,6 +2087,7 @@ pub fn despawn_water(ctx: &mut Ctx, entity: Entity) -> bool {
     };
     if let Some(parts) = water.drawing.parts() {
         release_parts(&mut ctx.gfx, &mut ctx.scene3d, &parts);
+        kept::free_unused(&mut ctx.gfx);
         if let Some((surface, _)) = surface_of(&ctx.world, parts.material) {
             ctx.world.despawn(surface);
         }
@@ -2133,7 +2134,11 @@ pub fn rebuild_water(
     let drawing = water.drawing.clone();
     let mut state = drawing.get();
     if let Some(drawn) = &mut state.drawn {
-        drawn.rebuild(&mut ctx.gfx, &mut ctx.scene3d, window, quality, reflection)?;
+        let made = drawn.rebuild(&mut ctx.gfx, &mut ctx.scene3d, window, quality, reflection);
+        if made.is_err() {
+            kept::free_unused(&mut ctx.gfx);
+        }
+        made?;
     }
     if (water.desc.quality, water.desc.reflection) != (quality, reflection) {
         let desc = Arc::make_mut(&mut water.desc);
@@ -2145,6 +2150,7 @@ pub fn rebuild_water(
         let at = drawn.position(ctx);
         show_surface(&mut ctx.world, Some(surface), &drawn.parts, at, layers);
     }
+    kept::free_unused(&mut ctx.gfx);
     Ok(true)
 }
 
@@ -2267,6 +2273,7 @@ pub fn update_water(ctx: &mut Ctx) {
     for (surface, _) in surfaces.drain(..) {
         ctx.world.despawn(surface);
     }
+    kept::free_unused(&mut ctx.gfx);
     ctx.world.insert_resource(scratch);
 }
 

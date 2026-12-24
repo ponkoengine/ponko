@@ -45,6 +45,9 @@ pub struct Particles {
     camera_layout: wgpu::BindGroupLayout,
     /// The main view's.
     main: ParticleView,
+    /// What is on the held items, seen by the view model's camera; made
+    /// the first time there is something.
+    held: Option<ParticleView>,
     /// Each target camera's, by its render target's texture id.
     targets: Vec<(u32, ParticleView)>,
     /// How many of `targets` this frame draws (the rest keep their buffers
@@ -230,6 +233,7 @@ impl Particles {
             ),
             camera_layout,
             main,
+            held: None,
             targets: Vec::new(),
             target_count: 0,
         }
@@ -280,6 +284,34 @@ impl Particles {
         eye: glam::Vec3,
     ) {
         self.main.prepare(device, queue, frame, view_proj, eye, true);
+    }
+
+    /// Uploads what is on the held items: `frame` with the view model's
+    /// `view_proj`, without soft particles.
+    pub fn prepare_held(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &ParticleFrame,
+        view_proj: glam::Mat4,
+        eye: glam::Vec3,
+    ) {
+        if self.held.is_none() && frame.is_empty() {
+            return;
+        }
+        self.held
+            .get_or_insert_with(|| ParticleView::new(device, &self.camera_layout))
+            .prepare(device, queue, frame, view_proj, eye, false);
+    }
+
+    /// Without a view model: its buffers go.
+    pub fn drop_held(&mut self) {
+        self.held = None;
+    }
+
+    /// What is on the held items, if there is something to draw this frame.
+    pub fn held(&self) -> Option<&ParticleView> {
+        self.held.as_ref().filter(|v| v.has_draws())
     }
 
     /// Starts this frame's target cameras: none drawn yet.
@@ -335,7 +367,8 @@ impl Particles {
     /// See `Renderer3D::check_mirrors`.
     #[cfg(any(test, feature = "test-support"))]
     pub fn check_mirrors(&self, device: &wgpu::Device, queue: &wgpu::Queue) {
-        for view in std::iter::once(&self.main).chain(self.targets.iter().map(|(_, v)| v)) {
+        let others = self.held.iter().chain(self.targets.iter().map(|(_, v)| v));
+        for view in std::iter::once(&self.main).chain(others) {
             for buffer in [&view.camera, &view.instances, &view.strip_vertices, &view.text_vertices] {
                 buffer.check(device, queue);
             }
@@ -707,7 +740,8 @@ impl ParticleView {
     }
 
     /// How many draw calls `draw_view` makes.
-    fn draw_count(&self) -> usize {
+    #[doc(hidden)]
+    pub fn draw_count(&self) -> usize {
         self.runs.len()
             + self.strip_runs.iter().filter(|r| r.count > 0).count()
             + usize::from(self.text_count > self.text_on_top)
@@ -757,7 +791,7 @@ impl Particles {
     /// other memory (see `memory.rs`).
     pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         self.main.tally_memory(t);
-        for (_, view) in &self.targets {
+        for view in self.held.iter().chain(self.targets.iter().map(|(_, v)| v)) {
             view.tally_memory(t);
         }
     }
