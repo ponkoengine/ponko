@@ -693,6 +693,7 @@ impl Parts {
             .with_cell_size(CELL as f32)
             .with_max_distance(look.distance + 1.0)
             .with_cast_shadows(look.shadows)
+            .with_bounced_light(false) // the ground does, in the same color
             // Many small meshes at three distances: one draw each this way,
             // hundreds the other.
             .with_culling(BatchCulling::PreferGpu);

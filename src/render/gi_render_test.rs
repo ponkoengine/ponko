@@ -842,7 +842,9 @@ fn probe_views_leave_out_subpixel_instances_of_level_batches_too() {
             .gfx
             .create_instance_batch_levels(&[level(0.0, 5.0), level(5.0, f32::INFINITY)], &tiny, &[], options);
     let large = rig.ctx.gfx.create_instance_batch(cube, &big, options);
-    for batch in [one, levels, large] {
+    let left_out = options.with_bounced_light(false);
+    let left_out = rig.ctx.gfx.create_instance_batch(cube, &big, left_out);
+    for batch in [one, levels, large, left_out] {
         rig.sync_row(batch.id);
     }
     rig.ctx.scene3d.lighting.gi = GlobalIllumination {
@@ -860,6 +862,7 @@ fn probe_views_leave_out_subpixel_instances_of_level_batches_too() {
     eprintln!("instances in this frame's probe views: {one} tiny, {levels} tiny in levels, {large} big");
     // Big ones are all wider than a probe pixel: what the views hold.
     assert!(large > 1000, "positive control: the probes see the field: {large}");
+    assert_eq!(count(left_out), 0, "no probe sees a batch without bounced light");
     assert!(
         one * 4 < large,
         "most tiny ones are under a probe pixel: {one} of {large}"

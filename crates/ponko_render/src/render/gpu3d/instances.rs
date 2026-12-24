@@ -189,6 +189,8 @@ struct HotRow {
     dropped: bool,
     compute: bool,
     casts: bool,
+    /// Whether global illumination's probes see it.
+    in_probes: bool,
 }
 
 impl HotRow {
@@ -221,6 +223,7 @@ impl HotRow {
             dropped: batch.route == Route::Dropped,
             compute: batch.compute,
             casts: batch.casts(),
+            in_probes: batch.options.bounced_light,
         }
     }
 }
@@ -2216,6 +2219,7 @@ impl Renderer3D {
         let same_options = o.cell_size.to_bits() == n.cell_size.to_bits()
             && o.max_distance.to_bits() == n.max_distance.to_bits()
             && o.cast_shadows == n.cast_shadows
+            && o.bounced_light == n.bounced_light
             && o.tint == n.tint
             && o.culling == n.culling;
         if old.route != Route::Gpu
@@ -2869,7 +2873,7 @@ impl Renderer3D {
             passing.clear();
             if h.live && !h.dropped {
                 for (slot, view) in batching.slots.iter().enumerate() {
-                    if view.isolated {
+                    if view.isolated || (slot >= gi_slot && !h.in_probes) {
                         continue;
                     }
                     // The probes' sun shadow map is a shadow view too. Their

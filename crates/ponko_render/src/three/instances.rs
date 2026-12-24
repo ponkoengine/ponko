@@ -90,6 +90,11 @@ pub struct InstanceBatchOptions {
     pub max_distance: f32,
     /// Whether the batch casts sun, point-light and spot-light shadows.
     pub cast_shadows: bool,
+    /// Whether global illumination sees the batch: light bounces off it
+    /// and it keeps light from what is behind. Turn it off for small things
+    /// that cover ground of much the same color (grass, pebbles): every
+    /// probe would draw them.
+    pub bounced_light: bool,
     /// Uniform tint, in sRGB like `Model::with_color`.
     pub tint: Color,
     /// Which culling path the batch takes: the renderer's choice, or yours.
@@ -115,6 +120,13 @@ impl InstanceBatchOptions {
     #[must_use]
     pub const fn with_cast_shadows(mut self, cast_shadows: bool) -> Self {
         self.cast_shadows = cast_shadows;
+        self
+    }
+
+    /// The same, with [`bounced_light`](Self::bounced_light) set to `on`.
+    #[must_use]
+    pub const fn with_bounced_light(mut self, on: bool) -> Self {
+        self.bounced_light = on;
         self
     }
 
@@ -173,6 +185,7 @@ impl Default for InstanceBatchOptions {
             cell_size: 32.0,
             max_distance: f32::INFINITY,
             cast_shadows: true,
+            bounced_light: true,
             tint: Color::WHITE,
             culling: BatchCulling::Auto,
         }
