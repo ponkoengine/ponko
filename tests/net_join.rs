@@ -27,6 +27,10 @@ struct Rock {
     kind: u32,
 }
 
+/// On an entity that is gone long before anyone joins, and in no save.
+#[derive(Clone, Copy, Component)]
+struct Spark;
+
 /// Every peer's view of one run.
 #[derive(Default)]
 struct Seen {
@@ -50,6 +54,10 @@ fn play_along(ctx: &mut Ctx) {
 }
 
 fn walk(ctx: &mut Ctx) {
+    // Components the joiner's world never holds an entity of.
+    if ctx.time.sim_tick() == 0 {
+        ctx.world.spawn((Spark, Lifetime::seconds(0.05)));
+    }
     for p in 0..ctx.net.lockstep.players() {
         if let Some(b) = ctx.net.lockstep.input::<u8>(p)
             && b % 4 == 0
