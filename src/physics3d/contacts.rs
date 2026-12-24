@@ -3,8 +3,8 @@
 
 use rapier3d::prelude as rp;
 
-use super::{Physics3D, from_rp, rot_from_rp, to_rp};
-use glam::Vec3;
+use super::{Physics3D, from_rp, pose_to_rp, rot_from_rp, to_rp};
+use glam::{Quat, Vec3};
 use ponko_ecs::{Component, Entity, World};
 use serde::{Deserialize, Serialize};
 
@@ -236,6 +236,21 @@ const UNKNOWN: u32 = 0;
 const ALLOWED: u32 = 1;
 const FORBIDDEN: u32 = 2;
 
+/// A body whose lowest point is at most this far (meters) under the top of a
+/// one-way surface is level with it.
+const NEAR: f32 = 0.02;
+
+/// How far `other` is above the highest point of `platform`, seen along its
+/// solid side `up`.
+fn height(platform: &rp::Collider, other: &rp::Collider, up: Vec3) -> f32 {
+    // Both turned so that the solid side is +y: there the bounds are exact.
+    let turn = pose_to_rp(Vec3::ZERO, Quat::from_rotation_arc(up, Vec3::Y));
+    let to_up = turn * platform.position().inverse();
+    let top = platform.shape().compute_aabb(&(to_up * *platform.position())).maxs.y;
+    let bottom = other.shape().compute_aabb(&(to_up * *other.position())).mins.y;
+    bottom - top
+}
+
 fn one_way_and_conveyor(
     context: &mut rp::ContactModificationContext,
     m: &ContactModifier3D,
@@ -243,10 +258,20 @@ fn one_way_and_conveyor(
     own: rp::ColliderHandle,
     first: bool,
 ) {
+    let up = m.one_way.and_then(Vec3::try_normalize);
+    let other = if first { context.collider2 } else { context.collider1 };
+    // A body level with the top that touches the side slides over from the
+    // next platform: the side doesn't hold it up, nor is it sent through.
+    let level = up.is_some_and(|up| {
+        let (Some(own), Some(other)) = (colliders.get(own), colliders.get(other)) else {
+            return false;
+        };
+        height(own, other, up) >= -NEAR
+    });
     let Some(rigid) = context.rigid_mut() else {
         return;
     };
-    if let Some(up) = m.one_way.and_then(Vec3::try_normalize) {
+    if let Some(up) = up {
         // The contact direction out of this collider, in its own frame.
         let local = if first {
             rigid.manifold.local_n1
@@ -256,13 +281,6 @@ fn one_way_and_conveyor(
         let ok = from_rp(local).dot(up) >= m.one_way_angle.cos();
         match *rigid.user_data {
             UNKNOWN if ok => *rigid.user_data = ALLOWED,
-            UNKNOWN => {
-                rigid.solver_contacts.clear();
-                // A zero normal (touching at a single point) can't tell yet.
-                if local.length_squared() > 0.1 {
-                    *rigid.user_data = FORBIDDEN;
-                }
-            }
             FORBIDDEN => {
                 if ok && rigid.solver_contacts.iter().all(|c| c.dist > 0.0) {
                     *rigid.user_data = ALLOWED;
@@ -270,9 +288,17 @@ fn one_way_and_conveyor(
                     rigid.solver_contacts.clear();
                 }
             }
-            _ => {
+            _ if ok => {
                 if rigid.solver_contacts.is_empty() {
                     *rigid.user_data = UNKNOWN;
+                }
+            }
+            // From the side, also after standing on it: never held.
+            _ => {
+                rigid.solver_contacts.clear();
+                // A zero normal (touching at a single point) can't tell yet.
+                if !level && local.length_squared() > 0.1 {
+                    *rigid.user_data = FORBIDDEN;
                 }
             }
         }
