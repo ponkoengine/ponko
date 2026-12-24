@@ -3259,7 +3259,7 @@ static void retained_ui_presets() {
         // One theme for the tree and the immediate widgets.
         auto theme = ui.theme();
         CHECK(theme.title_size > theme.text_size && ui.resolved_paint(title).font_size == theme.title_size);
-        theme.accent = {0, 1, 0, 1};
+        theme.accent = theme.border = {0, 1, 0, 1};
         theme.title = {1, 1, 0, 1};
         theme.title_size = 30;
         ui.set_theme(theme);
@@ -3410,8 +3410,13 @@ static void retained_ui() {
         CHECK(ui.text(label) == "Title" && ui.value(volume) == 0.25f);
         CHECK(ui.hit_test({50, 50}) == go && !ui.hit_test({700, 500}));
 
-        // A click is a press, then a release over the same button.
+        // The list's first rows are news of their own.
         auto input = u::default_input();
+        ui.frame(window, input);
+        auto first = ui.events();
+        CHECK(first.size() == 1 && first[0].kind == u::event_kind::rows_shown && first[0].node == list);
+
+        // A click is a press, then a release over the same button.
         input.pointer = {50, 50};
         input.pressed = input.held = true;
         ui.frame(window, input);
@@ -3561,6 +3566,27 @@ static void retained_ui() {
         }
         throws([&] { ui.add_panel(root); });
         throws([&] { ui.add_panel(u::none, u::layout().display(static_cast<u::display>(99))); });
+    });
+}
+
+// Text in the 2D world comes back as it was set, and goes away.
+static void world_text2d() {
+    ponko::game("c++ 2D world text", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        const ponko::entity e = ctx.world().spawn(ponko::transform_at({0, 0}));
+        ponko::text2d sign("Shop");
+        ctx.set_text2d(e, sign);
+        const PonkoText2D standard = ponko_text2d_default();
+        CHECK(standard.size == sign.size && standard.halo == sign.halo && standard.align == std::uint32_t(sign.align));
+        const auto shown = ctx.text2d(e);
+        CHECK(shown && shown->text == "Shop" && shown->size == sign.size && shown->halo);
+        PonkoText2D look{};
+        std::size_t length = 0;
+        CHECK(ponko_ctx_text2d(ctx.raw(), e, &look) == PONKO_OK && look.size == sign.size);
+        CHECK(ponko_ctx_text2d_text(ctx.raw(), e, nullptr, 0, &length) == PONKO_OK && length == 4);
+        ctx.remove_text2d(e);
+        CHECK(!ctx.text2d(e));
+        CHECK(ponko_ctx_text2d_text(ctx.raw(), e, nullptr, 0, &length) == PONKO_NOT_FOUND);
+        ctx.remove_audio_source2d(e); // nothing to take off
     });
 }
 
@@ -6679,6 +6705,7 @@ int main() {
     mods();
     code_mods();
     world_text();
+    world_text2d();
     three_d();
     skeletons();
     crowds();
