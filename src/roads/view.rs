@@ -127,7 +127,8 @@ impl RoadView {
             return;
         }
         self.seen = Some(roads.fingerprint());
-        let mut now: BTreeMap<(i32, i32), (u64, Vec<PieceId>, Vec<JointId>)> = BTreeMap::new();
+        type Content = (u64, Vec<PieceId>, Vec<JointId>);
+        let mut now: BTreeMap<(i32, i32), Content> = BTreeMap::new();
         for (id, piece) in roads.pieces() {
             let middle = piece.at(piece.length() / 2.0).position;
             let square = now.entry(square(middle)).or_insert((SEED, Vec::new(), Vec::new()));

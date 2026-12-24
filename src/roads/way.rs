@@ -206,10 +206,9 @@ impl RoadNetwork {
     /// A point near a road becomes a place on it.
     fn on_road(&self, snap: RoadSnap) -> Option<RoadSnap> {
         match snap {
-            RoadSnap::Free(at) => match self.nearest(flat(at), 30.0) {
-                Some((id, along, _)) => Some(RoadSnap::On(id, along)),
-                None => None,
-            },
+            RoadSnap::Free(at) => self
+                .nearest(flat(at), 30.0)
+                .map(|(id, along, _)| RoadSnap::On(id, along)),
             other => Some(other),
         }
     }

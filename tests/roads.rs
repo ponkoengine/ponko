@@ -22,7 +22,7 @@ fn draw(roads: &mut RoadNetwork, from: Vec3, to: Vec3, options: impl Into<RoadOp
 
 /// Whether some triangle of the surface lies over a place, facing up.
 fn covered(mesh: &ponko::render::MeshData, p: Vec2) -> bool {
-    mesh.indices.chunks_exact(3).any(|t| {
+    mesh.indices.as_chunks::<3>().0.iter().any(|t| {
         let [a, b, c] = [t[0], t[1], t[2]].map(|i| {
             let p = mesh.positions[i as usize];
             vec2(p.x, p.z)

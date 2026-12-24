@@ -2,7 +2,8 @@
 
 > **Maturity: [tested](maturity.md).** Game: none yet. Tests: `tests/roads.rs`.
 > Platforms: Linux, macOS and Windows, headless (the workspace tests in the list
-> of checks). Graphics: the example `builder` was looked at on macOS. Rust only.
+> of checks). Graphics: pictures of a small town by day and in the evening were
+> looked at on macOS. Rust only.
 
 For a game in which the player builds roads: a town, a transport company, a
 park. A `RoadNetwork` snaps to what is there, bends, joins roads where they

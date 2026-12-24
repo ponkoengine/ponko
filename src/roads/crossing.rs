@@ -135,8 +135,8 @@ impl RoadNetwork {
     pub fn at(&self, lane: RoadLaneId, distance: f32) -> Option<RoadSpot> {
         let piece = self.pieces.get(&lane.piece)?;
         let lanes = &self.kind_of(piece).lanes;
-        let own = lanes.iter().filter(|l| l.back != lane.forward);
-        let side = own.clone().nth(lane.number.into()).or(own.last())?.side;
+        let mut own = lanes.iter().filter(|l| l.back != lane.forward);
+        let side = own.clone().nth(lane.number.into()).or(own.next_back())?.side;
         let along = if lane.forward {
             distance
         } else {
