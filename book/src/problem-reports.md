@@ -37,7 +37,7 @@ download.
 | File | What it is |
 |---|---|
 | `report.json` | The player's words, the game's and the engine's version, the system, the graphics card and settings, the level, frames per second. `missing` says what isn't there and why. |
-| `screen.png` | The moment the key was pressed. |
+| `screen.png` | The moment the key was pressed. Not in a browser. |
 | `world.json` | The world, as [`Ctx::save_world`](storage.md) saves it: what your game doesn't save isn't in it. |
 | `input.json` | The keys, buttons and mouse of the last 30 to 60 seconds, as an [input scenario](actions.md#input-scenarios). |
 | `game.log` | The last 1000 lines the game printed. Not in a browser. |

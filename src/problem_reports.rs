@@ -43,6 +43,8 @@ pub const INPUT_SECONDS: u32 = 30;
 const LOG_LINES: usize = 1000;
 /// The longer side of the picture, in pixels.
 const PICTURE: u32 = 1280;
+/// The engine can't read a frame back in a browser.
+const PICTURES: bool = cfg!(not(target_arch = "wasm32"));
 /// How many frames the picture may take.
 const PICTURE_FRAMES: u32 = 10;
 /// The most characters of the player's words.
@@ -305,7 +307,7 @@ pub(crate) fn follow(ctx: &mut Ctx) {
 impl Running {
     /// Whether the frame drawn now is to be kept.
     pub(crate) fn wants_picture(&self) -> bool {
-        matches!(&self.stage, Stage::Picture(moment, _) if moment.picture.is_none())
+        PICTURES && matches!(&self.stage, Stage::Picture(moment, _) if moment.picture.is_none())
     }
 
     pub(crate) fn picture(&mut self, shot: &Screenshot) {
@@ -328,7 +330,7 @@ impl Running {
             Stage::Quiet if asked => Stage::Picture(Box::new(self.moment(ctx)), 0),
             Stage::Quiet => Stage::Quiet,
             Stage::Picture(moment, frames) => {
-                let drawn = ctx.gfx.renderer.is_some();
+                let drawn = PICTURES && ctx.gfx.renderer.is_some();
                 if drawn && moment.picture.is_none() && frames < PICTURE_FRAMES {
                     Stage::Picture(moment, frames + 1)
                 } else {
