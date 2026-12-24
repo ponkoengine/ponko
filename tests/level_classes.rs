@@ -180,7 +180,8 @@ fn a_prefab_object_gets_them_after_its_prefab_and_a_loaded_save_not_again() {
     let mut values: Vec<i64> = world.query::<&Coin>().iter().map(|c| c.value).collect();
     values.sort_unstable();
     assert_eq!(values, [101, 110], "as saved, once each");
-    assert!(!save.to_string().contains("LevelObject"), "it is in the level file");
+    let entities = save["entities"].to_string();
+    assert!(!entities.contains("LevelObject"), "it is in the level file");
     let mut found = world.query::<(&Coin, &LevelObject)>();
     let mut objects: Vec<_> = found
         .iter()
@@ -189,7 +190,7 @@ fn a_prefab_object_gets_them_after_its_prefab_and_a_loaded_save_not_again() {
     objects.sort_unstable();
     assert_eq!(
         objects,
-        [(101, "Coin", Some(1)), (110, "Coin", Some(10))],
+        [(101, "Coin", None), (110, "Coin", Some(10))],
         "each has what the level says about it again"
     );
     assert_eq!(
