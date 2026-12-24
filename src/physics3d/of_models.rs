@@ -114,7 +114,7 @@ pub(crate) fn wanted(ctx: &mut Ctx) -> Vec<(crate::d3::Transform, Collider3D)> {
 impl Ctx {
     /// The collider the settings of the model `path` give it, if any. What
     /// is wrong with the file was said as it was loaded.
-    fn collider_said_of(&mut self, path: &str) -> Option<Collider3D> {
+    pub(crate) fn collider_said_of(&mut self, path: &str) -> Option<Collider3D> {
         let shape = self.gfx.model_settings(path).ok()?.collider?;
         let options = CollisionMeshOptions::default();
         let mesh = match shape {

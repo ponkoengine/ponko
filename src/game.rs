@@ -821,7 +821,10 @@ impl crate::net::Runner for RollbackRunner<'_> {
         #[cfg(feature = "3d")]
         crate::three::gltf_motion::before_tick(ctx);
         #[cfg(feature = "physics3d")]
-        crate::physics3d_impl::of_models::solid_models(ctx);
+        {
+            crate::physics3d_impl::of_models::solid_models(ctx);
+            crate::three::solid_scatters(ctx);
+        }
         crate::interact::choose(ctx);
         self.exec.run_list(self.systems, 0, ctx, 0, Some(tick));
         #[cfg(feature = "3d")]
@@ -4133,7 +4136,10 @@ impl Game {
             #[cfg(feature = "3d")]
             crate::three::gltf_motion::before_tick(ctx);
             #[cfg(feature = "physics3d")]
-            crate::physics3d_impl::of_models::solid_models(ctx);
+            {
+                crate::physics3d_impl::of_models::solid_models(ctx);
+                crate::three::solid_scatters(ctx);
+            }
             crate::interact::choose(ctx);
             self.exec.run_list(&mut self.sim_systems, 0, ctx, 0, Some(tick));
             #[cfg(feature = "3d")]

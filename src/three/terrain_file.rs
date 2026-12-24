@@ -208,6 +208,23 @@ fn read_map(map: &RwLock<TerrainMap>) -> RwLockReadGuard<'_, TerrainMap> {
     map.read().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The ground of every terrain file with an entity: where its corner is, and
+/// its heights and layers.
+pub(super) fn grounds(ctx: &Ctx) -> Vec<(Vec3, RwLockReadGuard<'_, TerrainMap>)> {
+    let list = &ctx.gfx.files3d.terrain_files.list;
+    let there = list.iter().filter(|g| g.entity.is_some());
+    there.map(|g| (g.place.position, read_map(&g.map))).collect()
+}
+
+/// Tells the scatters that all of `ground` is new, moved or gone.
+fn tell_all(ctx: &mut Ctx, corner: Vec3, size: f32) {
+    let min = Vec2::new(corner.x, corner.z);
+    ctx.gfx
+        .files3d
+        .scatters
+        .ground_changed(crate::camera::Rect { min, max: min + size });
+}
+
 fn write_map(map: &RwLock<TerrainMap>) -> RwLockWriteGuard<'_, TerrainMap> {
     map.write().unwrap_or_else(PoisonError::into_inner)
 }
@@ -425,6 +442,8 @@ fn give(
                 solid: Solid::default(),
             };
             paint(ctx, &mut ground).map_err(|err| (e, err))?;
+            let size = read_map(&ground.map).size();
+            tell_all(ctx, place.position, size);
             ctx.gfx.files3d.terrain_files.list.push(ground);
         }
         #[cfg(feature = "physics3d")]
@@ -440,6 +459,8 @@ fn give(
 fn clean(ctx: &mut Ctx) {
     let mut grounds = std::mem::take(&mut ctx.gfx.files3d.terrain_files.list);
     for ground in grounds.extract_if(.., |g| g.entity.is_none()) {
+        let size = read_map(&ground.map).size();
+        tell_all(ctx, ground.place.position, size);
         if let Some(mut drawn) = ground.drawn {
             drawn.clear(ctx);
         }
@@ -711,8 +732,12 @@ pub(crate) fn follow_files(ctx: &mut Ctx) {
         let mut drawn = ground.drawn.take();
         let mut look = std::mem::take(&mut ground.look);
         let (map, path) = (Arc::clone(&ground.map), ground.path.clone());
+        let was = ground.place.position;
         if let Some(place) = moved {
             ground.place = place;
+        }
+        tell_scatters(ctx, &map, &changes, was, place.map_or(was, |p| p.position));
+        if let Some(place) = moved {
             met = true;
             if let Some(drawn) = &mut drawn {
                 drawn.place_at(ctx, place);
@@ -747,6 +772,29 @@ pub(crate) fn follow_files(ctx: &mut Ctx) {
     }
     #[cfg(feature = "physics3d")]
     follow_solid(ctx);
+}
+
+/// Tells the scatters what of `map`, that was at `was` and is at `corner`,
+/// they stand on changed.
+fn tell_scatters(ctx: &mut Ctx, map: &RwLock<TerrainMap>, changes: &Changes, was: Vec3, corner: Vec3) {
+    let map = read_map(map);
+    if was != corner || changes.layers {
+        tell_all(ctx, was, map.size());
+        tell_all(ctx, corner, map.size());
+        return;
+    }
+    let min = Vec2::new(corner.x, corner.z);
+    let pixel = map.size() / map.weight_side().max(2).saturating_sub(1) as f32;
+    for (rect, spacing) in [(changes.ground, map.spacing()), (changes.weights, pixel)] {
+        if !rect.is_empty() {
+            // Slopes and the soft edges of the paint reach one point further.
+            let at = |x: usize, z: usize| Vec2::new(x as f32, z as f32) * spacing;
+            ctx.gfx.files3d.scatters.ground_changed(crate::camera::Rect {
+                min: min + at(rect.x0, rect.z0) - 2.0 * spacing,
+                max: min + at(rect.x1, rect.z1) + spacing,
+            });
+        }
+    }
 }
 
 /// Shows `changes` of `map`. Whether its edges may have changed.
