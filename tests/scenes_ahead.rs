@@ -70,7 +70,7 @@ fn cave() -> Value {
         { "entity": 3, "components": { "EntityName": "Hero", "Transform2D": { "position": [100.0, 50.0] },
             "Sprite": { "texture": "hero.png" } } },
         { "entity": 4, "components": { "EntityName": "Hat", "Transform2D": {}, "Follows": 9,
-            "Attached": { "to": 3, "offset": [0.0, -10.0] }, "Sprite": { "texture": "hat.png" } } },
+            "Attached": { "to": 3, "offset": [0.0, -10.0], "rotation": 0.0 }, "Sprite": { "texture": "hat.png" } } },
         { "entity": 9, "prefab": "lantern.json", "components": { "Transform2D": { "position": [10.0, 20.0] } } },
         { "entity": 12, "components": { "Transform2D": {}, "TileMapFile": { "path": "floor.tmx" } } },
         { "entity": 15, "components": { "EntityName": "Lever", "Transform2D": {}, "Lever": { "pulled": false } } }
@@ -82,7 +82,7 @@ fn files() -> Counted {
     let one = |c: Value| json!({ "format": "ponko-prefab", "version": 1, "components": c }).to_string();
     let lantern = json!({ "format": "ponko-prefab", "version": 2, "entities": [
         { "entity": 1, "components": sprite("lantern.png") },
-        { "entity": 2, "prefab": "flame.json", "components": { "Attached": { "to": 1, "offset": [0.0, 4.0] } } }
+        { "entity": 2, "prefab": "flame.json", "components": { "Attached": { "to": 1, "offset": [0.0, 4.0], "rotation": 0.0 } } }
     ] });
     let mut files = MemorySource::new("counted")
         .with("cave.json", cave().to_string())
