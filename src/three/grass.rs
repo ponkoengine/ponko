@@ -51,6 +51,10 @@ use crate::three::MaterialInputs;
 /// # }
 /// ```
 ///
+/// It stays away from what lies on the ground and is solid (a collider that
+/// stands still): floors, roads of boards, rocks. Under a floor on posts,
+/// higher than its blades, it grows.
+///
 /// How many blades there are follows the player's
 /// [graphics quality](crate::render::GraphicsQuality), from 24 a square
 /// metre on `Minimal` to 160 on `Ultra`, times [`density`](Self::density);
@@ -313,6 +317,13 @@ pub struct GrassField {
     cells: HashMap<IVec2, Option<InstanceCell>>,
     /// The square metres with grass in them.
     squares: usize,
+    /// The entity whose ground it is: what lies on that keeps the grass
+    /// away. `None`: ground of the game's own, which says so itself.
+    ground: Option<Entity>,
+    /// What lies on the cells, as a number that changes with it, and the
+    /// physics' count of changes when that was looked at.
+    things: HashMap<IVec2, u64>,
+    things_seen: u64,
     /// Changed ground, in the game's coordinates.
     changed: Vec<(Vec2, Vec2)>,
     /// Reused between frames.
@@ -349,6 +360,9 @@ impl GrassField {
             parts: None,
             cells: HashMap::new(),
             squares: 0,
+            ground: None,
+            things: HashMap::new(),
+            things_seen: 0,
             changed: Vec::new(),
             wanted: Vec::new(),
         }
@@ -384,6 +398,7 @@ impl GrassField {
     /// makes it again.
     pub fn clear(&mut self, ctx: &mut Ctx) {
         self.cells.clear();
+        self.things.clear();
         self.changed.clear();
         self.squares = 0;
         if let Some(parts) = self.parts.take() {
@@ -405,6 +420,7 @@ impl GrassField {
         let Some(parts) = &self.parts else { return };
         let batch = parts.batch;
         let origin = ctx.gfx.world_origin().position();
+        self.follow_things(ctx, origin);
         self.follow_changes(ctx, origin, batch, &look, &ground);
 
         let scene = &ctx.scene3d;
@@ -492,6 +508,26 @@ impl GrassField {
         }
     }
 
+    /// Has the cells grown again on which something solid was put, moved or
+    /// taken away.
+    fn follow_things(&mut self, ctx: &Ctx, origin: DVec3) {
+        let Some(on) = self.ground else { return };
+        let now = things::changes(ctx);
+        if self.things_seen == now {
+            return;
+        }
+        self.things_seen = now;
+        for &key in self.cells.keys() {
+            let min = corner(key, origin);
+            let mark = things::on(ctx, on, min, origin).mark;
+            if self.things.get(&key).copied().unwrap_or(0) != mark {
+                // Within the cell: its neighbours have marks of their own.
+                let middle = min + Vec2::splat(CELL as f32 * 0.5);
+                self.changed.push((middle, middle));
+            }
+        }
+    }
+
     /// Asks for the ground that changed again.
     fn follow_changes(
         &mut self,
@@ -530,7 +566,17 @@ impl GrassField {
         look: &Grass,
         ground: &impl Fn(Vec2) -> Option<GrassPoint>,
     ) {
-        let squares = squares(key, corner(key, origin), look, ground);
+        let min = corner(key, origin);
+        let lying = self.ground.map(|on| (on, things::on(ctx, on, min, origin)));
+        let covered = |at: Vec3| {
+            let found = lying.as_ref();
+            found.is_some_and(|(on, things)| things.cover(ctx, *on, at, look.height))
+        };
+        let squares = squares(key, min, look, ground, &covered);
+        match lying.as_ref().map_or(0, |(_, things)| things.mark) {
+            0 => self.things.remove(&key),
+            mark => self.things.insert(key, mark),
+        };
         let old = self.cells.get(&key).copied().flatten();
         self.squares -= old.and_then(|c| ctx.gfx.instance_cell_len(c)).unwrap_or(0);
         self.squares += squares.places.len();
@@ -556,12 +602,16 @@ impl GrassField {
         places.extend(ctx.scene3d.passes.target_cameras.iter().map(|t| t.eye().position));
         let gfx = &mut ctx.gfx;
         let squares = &mut self.squares;
+        let things = &mut self.things;
         self.cells.retain(|&key, cell| {
             let near = |&eye: &Vec3| away(key, DVec3::from(eye) + origin) < keep;
             let stays = places.iter().any(near);
             if !stays && let Some(cell) = cell.take() {
                 *squares -= gfx.instance_cell_len(cell).unwrap_or(0);
                 gfx.free(cell);
+            }
+            if !stays {
+                things.remove(&key);
             }
             stays
         });
@@ -588,10 +638,19 @@ fn away(key: IVec2, eye: DVec3) -> f32 {
 struct Squares {
     places: Vec<Mat4>,
     colors: Vec<Color>,
+    /// How dense the grass is at each square's corners, 0 to 0.9, and added to
+    /// that which quarters of a metre something lies on: a row of four in
+    /// each number, 1 + 2 + 4 + 8.
     dense: Vec<Vec4>,
 }
 
-fn squares(key: IVec2, corner: Vec2, look: &Grass, ground: &impl Fn(Vec2) -> Option<GrassPoint>) -> Squares {
+fn squares(
+    key: IVec2,
+    corner: Vec2,
+    look: &Grass,
+    ground: &impl Fn(Vec2) -> Option<GrassPoint>,
+    covered: &impl Fn(Vec3) -> bool,
+) -> Squares {
     // The points of the cell and one more on every side, for the slopes.
     const N: usize = CELL + 3;
     let mut points = [None; N * N];
@@ -635,6 +694,18 @@ fn squares(key: IVec2, corner: Vec2, look: &Grass, ground: &impl Fn(Vec2) -> Opt
             let middle = known.clone().map(|p| p.height).sum::<f32>() / count;
             let [a, b, c, d] = four.map(|p| p.map_or(middle, |p| p.height));
             let (along_x, along_z) = ((b + d - a - c) * 0.5, (c + d - a - b) * 0.5);
+            // What lies there, looked for at the corners of 4 x 4 pieces.
+            let mut lies = [[false; 5]; 5];
+            for (k, lies) in lies.iter_mut().flatten().enumerate() {
+                let (u, v) = ((k % 5) as f32 * 0.25, (k / 5) as f32 * 0.25);
+                let height = (a + (b - a) * u) * (1.0 - v) + (c + (d - c) * u) * v;
+                *lies = covered(Vec3::new(corner.x + x as f32 + u, height, corner.y + z as f32 + v));
+            }
+            let piece = |x: usize, z: usize| lies[z][x] || lies[z][x + 1] || lies[z + 1][x] || lies[z + 1][x + 1];
+            let rows: [u32; 4] = std::array::from_fn(|z| (0..4).map(|x| u32::from(piece(x, z)) << x).sum());
+            if rows == [15; 4] {
+                continue;
+            }
             // The same blades turned four ways, so that one doesn't see
             // them repeat.
             let quarter = scramble(key * CELL as i32 + IVec2::new(x as i32, z as i32)) % 4;
@@ -650,10 +721,85 @@ fn squares(key: IVec2, corner: Vec2, look: &Grass, ground: &impl Fn(Vec2) -> Opt
             ));
             let color = known.filter_map(|p| p.color).reduce(|a, b| a.lerp(b, 0.5));
             out.colors.push(color.unwrap_or_else(|| look.root.lerp(look.tip, 0.55)));
-            out.dense.push(Vec4::from_array(dense));
+            out.dense.push(Vec4::from_array(std::array::from_fn(|i| {
+                rows[i] as f32 + dense[i] * 0.9
+            })));
         }
     }
     out
+}
+
+/// What lies on the ground, as the physics knows it.
+#[cfg(feature = "physics3d")]
+mod things {
+    use super::{CELL, Ctx, DVec3, Entity, Vec2, Vec3};
+    use crate::audio::walls::Space as _;
+
+    /// The solid things on a cell.
+    pub(super) struct Things {
+        boxes: Vec<(Vec3, Vec3)>,
+        /// Another number for other things; 0 for none.
+        pub mark: u64,
+    }
+
+    impl Things {
+        /// Whether one lies at `at` on the ground of `on`, within grass of `height`.
+        pub fn cover(&self, ctx: &Ctx, on: Entity, at: Vec3, height: f32) -> bool {
+            let near = |(min, max): &(Vec3, Vec3)| {
+                let beside = at.x < min.x || at.x > max.x || at.z < min.z || at.z > max.z;
+                !beside && max.y >= at.y && min.y <= at.y + height
+            };
+            self.boxes.iter().any(near) && ctx.physics3d.is_covered(on, at, height)
+        }
+    }
+
+    pub(super) fn on(ctx: &Ctx, on: Entity, min: Vec2, origin: DVec3) -> Things {
+        let mut boxes = Vec::new();
+        let max = min + Vec2::splat(CELL as f32);
+        ctx.physics3d.things_on(on, min, max, &mut boxes);
+        let mut mark = 0u64;
+        for &(min, max) in &boxes {
+            // In whichever order, and wherever the origin is, to a centimetre.
+            let mut one = 0xCBF2_9CE4_8422_2325_u64;
+            for v in [min, max] {
+                for v in (v.as_dvec3() + origin).to_array() {
+                    one = (one ^ (v * 100.0).round() as i64 as u64).wrapping_mul(0x0100_0000_01B3);
+                    one ^= one >> 29;
+                }
+            }
+            mark = mark.wrapping_add(one | 1);
+        }
+        Things { boxes, mark }
+    }
+
+    /// Goes up when something that stands still changes.
+    pub(super) fn changes(ctx: &Ctx) -> u64 {
+        ctx.physics3d.fixed_changes()
+    }
+}
+
+/// Without physics nothing is known to lie anywhere.
+#[cfg(not(feature = "physics3d"))]
+mod things {
+    use super::{Ctx, DVec3, Entity, Vec2, Vec3};
+
+    pub(super) struct Things {
+        pub mark: u64,
+    }
+
+    impl Things {
+        pub fn cover(&self, _: &Ctx, _: Entity, _: Vec3, _: f32) -> bool {
+            false
+        }
+    }
+
+    pub(super) fn on(_: &Ctx, _: Entity, _: Vec2, _: DVec3) -> Things {
+        Things { mark: 0 }
+    }
+
+    pub(super) fn changes(_: &Ctx) -> u64 {
+        0
+    }
 }
 
 /// A number that looks like chance, the same for the same place.
@@ -1077,7 +1223,10 @@ pub(crate) fn draw(ctx: &mut Ctx) {
                 entity,
                 ground: on,
                 place: lasting_place,
-                field: GrassField::new(look.clone()),
+                field: GrassField {
+                    ground: Some(on),
+                    ..GrassField::new(look.clone())
+                },
                 changes: Vec::new(),
             });
             grown.len() - 1
@@ -1086,6 +1235,7 @@ pub(crate) fn draw(ctx: &mut Ctx) {
         if one.ground != on || one.place.distance(lasting_place) > 0.001 {
             one.field.clear(ctx);
             (one.ground, one.place) = (on, lasting_place);
+            one.field.ground = Some(on);
         }
         if *one.field.look() != look {
             if one.field.look().patch != look.patch {

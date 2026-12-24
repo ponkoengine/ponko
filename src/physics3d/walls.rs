@@ -2,7 +2,7 @@
 
 use super::{LinkKind, Physics3D, from_rp as from, rp, to_rp as to};
 use crate::audio::walls::{Mover, Seen, Space};
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use ponko_ecs::Entity;
 
 fn large(size: Vec3, pushed: bool) -> bool {
@@ -43,5 +43,42 @@ impl Physics3D {
         let ray = rp::Ray::new(to(from), to(Vec3::NEG_Y));
         let (_, far) = self.world.cast_ray(&ray, reach, true, filter)?;
         Some(from.y - far)
+    }
+
+    /// The boxes around what stands still over or under the ground from
+    /// `min` to `max` (x and z), but for the ground itself: the colliders of
+    /// `ground` and fields of heights.
+    pub(crate) fn things_on(&self, ground: Entity, min: Vec2, max: Vec2, out: &mut Vec<(Vec3, Vec3)>) {
+        const HIGH: f32 = 1e5;
+        let lies = |_: rp::ColliderHandle, collider: &rp::Collider| self.lies_on(ground, collider);
+        let filter = rp::QueryFilter::default().predicate(&lies);
+        let column = rp::Aabb::new(
+            to(Vec3::new(min.x, -HIGH, min.y)).into(),
+            to(Vec3::new(max.x, HIGH, max.y)).into(),
+        );
+        let pipeline = self.world.query_pipeline_with_filter(filter);
+        out.extend(pipeline.intersect_aabb_conservative(column).map(|(_, collider)| {
+            let around = collider.compute_aabb();
+            (from(around.mins), from(around.maxs))
+        }));
+    }
+
+    /// Whether one of [`those things`](Self::things_on) lies on the ground at
+    /// `at`, or less than `reach` over it. What is level with the ground
+    /// may be what the ground is.
+    pub(crate) fn is_covered(&self, ground: Entity, at: Vec3, reach: f32) -> bool {
+        const LEVEL: f32 = 0.02;
+        let lies = |_: rp::ColliderHandle, collider: &rp::Collider| self.lies_on(ground, collider);
+        let filter = rp::QueryFilter::default().predicate(&lies);
+        let ray = rp::Ray::new(to(at + Vec3::Y * reach), to(Vec3::NEG_Y));
+        self.world.cast_ray(&ray, reach - LEVEL, true, filter).is_some()
+    }
+
+    fn lies_on(&self, ground: Entity, collider: &rp::Collider) -> bool {
+        let body = collider.parent().and_then(|body| self.world.bodies.get(body));
+        body.is_none_or(|body| body.is_fixed())
+            && !collider.is_sensor()
+            && collider.user_data as u64 != ground.to_bits()
+            && collider.shape().as_heightfield().is_none()
     }
 }

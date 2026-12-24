@@ -27,6 +27,10 @@ the picture `grass.png`. A path painted on the terrain with another layer stays
 free, also when the game or the [editor](new-editor.md) paints it later. Without
 a layer grass grows everywhere that isn't too steep.
 
+It also stays away from what lies on the ground and is solid: the floor of a
+house, a bridge's boards, a rock. Anything with a collider that stands still
+counts, by itself, also when it is moved or taken away later.
+
 In a level file it is a component like any other, and in the editor you add it
 to the terrain with **Add component**:
 
@@ -144,7 +148,9 @@ up to you, so a density painted by hand works too.
 
 ## What it doesn't do
 
-- Grass grows through a floor laid on the terrain. Paint another layer under
-  houses and roads.
+- Grass stays away from floors, boards and rocks only if they have a collider
+  that stands still. Under a carpet or a model without one it grows on: paint
+  another layer there. With a `GrassField` of your own, leave out such places in
+  what you tell it of the ground.
 - Collisions and hiding in it are the game's: it is only seen.
 - Other plants, cloth and particles don't take the wind by themselves yet.
