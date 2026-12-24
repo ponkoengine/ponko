@@ -724,6 +724,10 @@ pub struct LevelRoot {
 #[cfg_attr(not(feature = "physics"), allow(dead_code))]
 pub(super) struct BodyOf(pub usize);
 
+/// What a solid thing in a level is: its collision layer, if it says one, and
+/// what it is made of.
+type SolidKind<'a> = (Option<&'a str>, &'a str);
+
 /// A collider of a level, where it is and what it is made of.
 #[cfg(feature = "physics")]
 pub(super) type LevelBody = (
@@ -1293,7 +1297,7 @@ impl Level {
         options: &'a LevelOptions,
         one_way: bool,
         only: Option<usize>,
-    ) -> Vec<(Area, (Option<&'a str>, &'a str), usize)> {
+    ) -> Vec<(Area, SolidKind<'a>, usize)> {
         let mut out = Vec::new();
         for (index, layer) in self.layers.iter().enumerate() {
             if only.is_some_and(|only| only != index) {
@@ -1323,7 +1327,7 @@ impl Level {
             let area = |cells| Area::new(self.shape, cells, tiles.cell_size).moved(layer.offset);
             // The collision layers and surfaces met, and for each cell the
             // number of its own, from 1; 0 for nothing there.
-            let mut kinds: Vec<(Option<&str>, &str)> = Vec::new();
+            let mut kinds: Vec<SolidKind> = Vec::new();
             let mut picked = Vec::new();
             for t in &tiles.tiles {
                 let does = does.tile(t);
@@ -2214,7 +2218,7 @@ impl Ctx {
             let mut does = Does::new(level, layer, tiles, options);
             // Upright rectangles, to join the ones side by side: a body that
             // slides along doesn't catch on an edge between two tiles.
-            let mut flat: Vec<((bool, (Option<&str>, &str)), Rect)> = Vec::new();
+            let mut flat: Vec<((bool, SolidKind), Rect)> = Vec::new();
             for t in &tiles.tiles {
                 let shapeless = level
                     .tile_info(t.tileset, t.id)
@@ -2307,7 +2311,7 @@ fn ldtk_offset(level: &Level, options: &LevelOptions) -> Vec2 {
 }
 
 /// The number of `name` in `kinds`, from 1, added if it is new.
-fn kind<'a>(kinds: &mut Vec<(Option<&'a str>, &'a str)>, name: (Option<&'a str>, &'a str)) -> u32 {
+fn kind<'a>(kinds: &mut Vec<SolidKind<'a>>, name: SolidKind<'a>) -> u32 {
     let i = kinds.iter().position(|k| *k == name).unwrap_or_else(|| {
         kinds.push(name);
         kinds.len() - 1
