@@ -221,7 +221,7 @@ mod tests {
                 RigidBody3D::dynamic(),
                 Collider3D::capsule(0.9, 0.15),
             ));
-            world.spawn((Joint3D::spherical(last, link),));
+            world.spawn((Joint3D::ball(last, link),));
             entities.push(link);
             last = link;
         }

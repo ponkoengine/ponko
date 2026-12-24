@@ -28,8 +28,11 @@ use ponko_ecs::{Component, DespawnWatch, Entity, World};
 
 use crate::ctx::Ctx;
 
+mod joint;
 mod layers;
 mod why;
+pub(crate) use joint::{HARD, MOTOR_DAMPING, distance_limits};
+pub use joint::{JointDrive, JointMotion};
 pub use layers::{CollisionGroups, CollisionLayer, CollisionLayers, SeenLayers};
 pub(crate) use why::{Pair, Side};
 
