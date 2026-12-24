@@ -7,6 +7,7 @@ use glam::Vec2;
 use super::data::{Bone, BonePose, SkeletonError, err};
 use crate::anim::AnimationEvent;
 use crate::color::Color;
+pub use ponko_base::ease::Bezier;
 
 /// How a key's value goes to the next key's.
 ///
@@ -57,116 +58,6 @@ impl Curve {
             Curve::Channels(bs) => bs.iter().all(Bezier::is_valid),
         }
     }
-}
-
-/// A cubic bezier from (0, 0) to (1, 1) through two handles, as CSS's
-/// `cubic-bezier()`: x is the fraction of the time between two keys
-/// (0..=1, so time only goes forward), y the fraction of the change in
-/// value (outside 0..1 overshoots).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Bezier {
-    /// The first handle's time fraction, 0..=1.
-    pub x1: f32,
-    /// The first handle's value fraction.
-    pub y1: f32,
-    /// The second handle's time fraction, 0..=1.
-    pub x2: f32,
-    /// The second handle's value fraction.
-    pub y2: f32,
-}
-
-impl Bezier {
-    /// A straight line, as a bezier.
-    pub const LINEAR: Self = Self::new(1.0 / 3.0, 1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0);
-    /// CSS's `ease`: a quick start that settles slowly.
-    /// ```
-    /// use ponko::skeleton2d::Bezier;
-    /// assert!(Bezier::EASE.ease(0.5) > 0.75);
-    /// ```
-    pub const EASE: Self = Self::new(0.25, 0.1, 0.25, 1.0);
-    /// CSS's `ease-in`: starts slowly, ends at full speed (things leaving).
-    /// ```
-    /// use ponko::skeleton2d::Bezier;
-    /// assert!(Bezier::EASE_IN.ease(0.5) < 0.5);
-    /// ```
-    pub const EASE_IN: Self = Self::new(0.42, 0.0, 1.0, 1.0);
-    /// CSS's `ease-out`: starts at full speed, settles slowly (things
-    /// arriving, and most UI changes).
-    /// ```
-    /// use ponko::skeleton2d::Bezier;
-    /// assert!(Bezier::EASE_OUT.ease(0.5) > 0.5);
-    /// ```
-    pub const EASE_OUT: Self = Self::new(0.0, 0.0, 0.58, 1.0);
-    /// CSS's `ease-in-out`: slow at both ends.
-    /// ```
-    /// use ponko::skeleton2d::Bezier;
-    /// assert!((Bezier::EASE_IN_OUT.ease(0.5) - 0.5).abs() < 1e-5);
-    /// ```
-    pub const EASE_IN_OUT: Self = Self::new(0.42, 0.0, 0.58, 1.0);
-    /// Overshoots a little past the end, then settles back: a pop.
-    /// ```
-    /// use ponko::skeleton2d::Bezier;
-    /// let most = (1..100).map(|i| Bezier::BACK_OUT.ease(i as f32 / 100.0)).fold(0.0, f32::max);
-    /// assert!(most > 1.05 && Bezier::BACK_OUT.ease(1.0) == 1.0);
-    /// ```
-    pub const BACK_OUT: Self = Self::new(0.34, 1.56, 0.64, 1.0);
-
-    /// A curve through handles (`x1`, `y1`) and (`x2`, `y2`).
-    #[must_use]
-    pub const fn new(x1: f32, y1: f32, x2: f32, y2: f32) -> Self {
-        Self { x1, y1, x2, y2 }
-    }
-
-    /// The value fraction at time fraction `t` (clamped to 0..=1): the
-    /// curve's parameter is found where its time is `t`, exactly to float
-    /// precision, then its value read there.
-    #[must_use]
-    pub fn ease(&self, t: f32) -> f32 {
-        let t = t.clamp(0.0, 1.0);
-        let s = self.parameter_at(t);
-        cubic(self.y1, self.y2, s)
-    }
-
-    /// The curve parameter where its time fraction is `t`: Newton's method
-    /// from `t`, falling back to bisection (the time is monotonic).
-    pub(crate) fn parameter_at(&self, t: f32) -> f32 {
-        let (x1, x2) = (f64::from(self.x1), f64::from(self.x2));
-        let t = f64::from(t);
-        let x = |s: f64| 3.0 * (1.0 - s) * (1.0 - s) * s * x1 + 3.0 * (1.0 - s) * s * s * x2 + s * s * s;
-        let dx = |s: f64| 3.0 * (1.0 - s) * (1.0 - s) * x1 + 6.0 * (1.0 - s) * s * (x2 - x1) + 3.0 * s * s * (1.0 - x2);
-        let mut s = t;
-        for _ in 0..8 {
-            let error = x(s) - t;
-            if error.abs() < 1e-12 {
-                return s as f32;
-            }
-            let slope = dx(s);
-            if slope.abs() < 1e-9 {
-                break;
-            }
-            s = (s - error / slope).clamp(0.0, 1.0);
-        }
-        let (mut lo, mut hi) = (0.0f64, 1.0f64);
-        for _ in 0..60 {
-            let mid = 0.5 * (lo + hi);
-            if x(mid) < t {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        (0.5 * (lo + hi)) as f32
-    }
-
-    fn is_valid(&self) -> bool {
-        (0.0..=1.0).contains(&self.x1) && (0.0..=1.0).contains(&self.x2) && self.y1.is_finite() && self.y2.is_finite()
-    }
-}
-
-/// A cubic from 0 to 1 with inner points `a` and `b`, at parameter `s`.
-fn cubic(a: f32, b: f32, s: f32) -> f32 {
-    let (a, b, s) = (f64::from(a), f64::from(b), f64::from(s));
-    (3.0 * (1.0 - s) * (1.0 - s) * s * a + 3.0 * (1.0 - s) * s * s * b + s * s * s) as f32
 }
 
 /// Values a clip interpolates, channel by channel.

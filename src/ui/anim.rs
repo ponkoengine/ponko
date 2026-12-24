@@ -15,18 +15,18 @@
 //! a node's resting rectangle, and its children move, scale and fade with
 //! it. Width and height are layout and move the nodes around them.
 
-use super::retained::{Ui, UiEvent, UiId};
-use crate::{camera::Rect, color::Color, skeleton2d::Bezier};
+use super::retained::{Node, Ui, UiEvent, UiId};
+use crate::{camera::Rect, color::Color, tween::Ease};
 use glam::Vec2;
 
 /// How long a change takes and how it eases: the theme's
 /// [`transition`](super::UiTheme::transition) for state changes, and the
-/// timing of screen transitions and tweens. The easing is a CSS-style cubic
-/// bezier ([`Bezier`], with `EASE`, `EASE_OUT`, `BACK_OUT`, ...).
+/// timing of screen transitions and tweens. The easing is an [`Ease`]
+/// (`OUT`, `IN_OUT`, `BACK_OUT`, ...), as for tweens of the world.
 /// ```
-/// use ponko::skeleton2d::Bezier;
+/// use ponko::tween::Ease;
 /// use ponko::ui::UiTransition;
-/// let quick = UiTransition::new(0.2).with_ease(Bezier::EASE_IN_OUT);
+/// let quick = UiTransition::new(0.2).with_ease(Ease::IN_OUT);
 /// assert_eq!(quick.progress(0.0), 0.0);
 /// assert!((quick.progress(0.1) - 0.5).abs() < 1e-4);
 /// assert_eq!(quick.progress(0.2), 1.0);
@@ -37,7 +37,7 @@ pub struct UiTransition {
     /// How long it takes; zero (or less) is at once.
     pub seconds: f32,
     /// How the value goes from start to end over that time.
-    pub ease: Bezier,
+    pub ease: Ease,
 }
 
 impl Default for UiTransition {
@@ -51,30 +51,30 @@ impl UiTransition {
     /// No transition: changes show at once.
     pub const NONE: Self = Self {
         seconds: 0.0,
-        ease: Bezier::LINEAR,
+        ease: Ease::LINEAR,
     };
 
-    /// Takes `seconds`, eased out ([`Bezier::EASE_OUT`]): fast at first,
+    /// Takes `seconds`, eased out ([`Ease::OUT`]): fast at first,
     /// settling at the end.
     /// ```
     /// let t = ponko::ui::UiTransition::new(0.15);
-    /// assert_eq!(t.ease, ponko::skeleton2d::Bezier::EASE_OUT);
+    /// assert_eq!(t.ease, ponko::tween::Ease::OUT);
     /// ```
     pub const fn new(seconds: f32) -> Self {
         Self {
             seconds,
-            ease: Bezier::EASE_OUT,
+            ease: Ease::OUT,
         }
     }
 
     /// The same timing with another easing.
     /// ```
-    /// use ponko::skeleton2d::Bezier;
+    /// use ponko::tween::Ease;
     /// use ponko::ui::UiTransition;
-    /// assert_eq!(UiTransition::new(0.3).with_ease(Bezier::EASE).ease, Bezier::EASE);
+    /// assert_eq!(UiTransition::new(0.3).with_ease(Ease::EASE).ease, Ease::EASE);
     /// ```
     #[must_use]
-    pub const fn with_ease(mut self, ease: Bezier) -> Self {
+    pub const fn with_ease(mut self, ease: Ease) -> Self {
         self.ease = ease;
         self
     }
@@ -103,7 +103,7 @@ impl UiTransition {
         if self.is_instant() || elapsed >= self.seconds {
             1.0
         } else if elapsed > 0.0 {
-            self.ease.ease(elapsed / self.seconds)
+            self.ease.at(elapsed / self.seconds)
         } else {
             0.0
         }
@@ -222,13 +222,13 @@ impl UiScreenTransition {
 
     /// The same, with another easing.
     /// ```
-    /// use ponko::skeleton2d::Bezier;
+    /// use ponko::tween::Ease;
     /// use ponko::ui::UiScreenTransition;
-    /// let t = UiScreenTransition::fade(0.2).with_ease(Bezier::EASE_IN);
-    /// assert_eq!(t.transition.ease, Bezier::EASE_IN);
+    /// let t = UiScreenTransition::fade(0.2).with_ease(Ease::IN);
+    /// assert_eq!(t.transition.ease, Ease::IN);
     /// ```
     #[must_use]
-    pub const fn with_ease(mut self, ease: Bezier) -> Self {
+    pub const fn with_ease(mut self, ease: Ease) -> Self {
         self.transition.ease = ease;
         self
     }
@@ -324,9 +324,9 @@ impl UiValue {
 /// timing is a quarter second, eased out.
 /// ```
 /// use ponko::prelude::*;
-/// use ponko::skeleton2d::Bezier;
+/// use ponko::tween::Ease;
 /// use ponko::ui::UiTween;
-/// let rise = UiTween::offset(Vec2::ZERO).from(vec2(0.0, 24.0)).seconds(0.3).with_ease(Bezier::BACK_OUT);
+/// let rise = UiTween::offset(Vec2::ZERO).from(vec2(0.0, 24.0)).seconds(0.3).ease(Ease::BACK_OUT);
 /// assert_eq!(rise.transition().seconds, 0.3);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -438,12 +438,12 @@ impl UiTween {
 
     /// Eases with `ease`.
     /// ```
-    /// use ponko::skeleton2d::Bezier;
+    /// use ponko::tween::Ease;
     /// use ponko::ui::UiTween;
-    /// assert_eq!(UiTween::scale(2.0).with_ease(Bezier::EASE).transition().ease, Bezier::EASE);
+    /// assert_eq!(UiTween::scale(2.0).ease(Ease::EASE).transition().ease, Ease::EASE);
     /// ```
     #[must_use]
-    pub fn with_ease(mut self, ease: Bezier) -> Self {
+    pub fn ease(mut self, ease: Ease) -> Self {
         self.transition.ease = ease;
         self
     }
@@ -743,10 +743,21 @@ pub(super) struct NodeMotion {
     fade: Fade,
     pub enter: UiScreenTransition,
     pub exit: UiScreenTransition,
+    /// The last time it was placed ([`LayoutCache::placed`]).
+    ///
+    /// [`LayoutCache::placed`]: super::retained_layout::LayoutCache::placed
+    pub placed: u64,
     /// Its map to the screen, ancestors included, as of the last layout.
     pub xf: Xf,
     /// Its clip on screen (its ancestors' drawn rectangles).
     pub shown_clip: Rect,
+}
+
+impl NodeMotion {
+    /// The state look starts again from what the state gives now.
+    pub(super) fn restart_state(&mut self) {
+        self.fade.set = false;
+    }
 }
 
 impl Default for NodeMotion {
@@ -766,6 +777,7 @@ impl Default for NodeMotion {
             },
             enter: UiScreenTransition::NONE,
             exit: UiScreenTransition::NONE,
+            placed: 0,
             xf: Xf::IDENTITY,
             shown_clip: Rect::default(),
         }
@@ -829,6 +841,15 @@ pub(crate) struct Motion {
     pub(super) exiting: Vec<Exiting>,
     next_group: u32,
     pub(super) reduced: bool,
+    /// When the last state transition that started ends.
+    fading_until: f64,
+}
+
+impl Motion {
+    /// Whether a state transition may still be on its way.
+    pub(super) fn fading(&self) -> bool {
+        self.time < self.fading_until
+    }
 }
 
 /// Where in one pass of a timeline `elapsed` seconds after it was played
@@ -871,7 +892,7 @@ fn mix(a: [f32; 4], b: [f32; 4], k: f32) -> [f32; 4] {
 impl Ui {
     /// The UI clock moves `dt` seconds: every track writes its value.
     pub(super) fn advance_motion(&mut self, dt: f32) {
-        self.motion.time += f64::from(dt);
+        self.motion.quiet().time += f64::from(dt);
         self.apply_tracks();
     }
 
@@ -968,7 +989,13 @@ impl Ui {
 
     fn write_property(&mut self, id: UiId, property: UiProperty, v: [f32; 4]) {
         let color = Color::rgba(v[0], v[1], v[2], v[3]);
-        let Some(n) = self.node_mut(id) else { return };
+        // Out of sight, it costs the others no work.
+        let seen = |n: &Node| n.motion.placed == self.layout_cache.placed;
+        let node = match self.node(id).is_some_and(seen) {
+            true => self.node_mut(id),
+            false => self.node_quiet(id),
+        };
+        let Some(n) = node else { return };
         let look = &mut n.motion.look;
         match property {
             UiProperty::Opacity => look.opacity = v[0],
@@ -1033,6 +1060,7 @@ impl Ui {
             .map(|(start, t)| start + t.transition.seconds.max(0.0))
             .fold(0.0, f32::max);
         let first = self.motion.tracks.len();
+        let played = self.motion.time;
         for (k, &(start, tween)) in steps.iter().enumerate() {
             let leads = !steps[..k].iter().any(|(_, s)| s.property == tween.property);
             self.motion.tracks.push(Track {
@@ -1045,7 +1073,7 @@ impl Ui {
                 to: tween.to,
                 start,
                 transition: tween.transition,
-                played: self.motion.time,
+                played,
                 pass,
                 repeat,
                 leads,
@@ -1342,7 +1370,7 @@ impl Ui {
     /// transition from what it showed before.
     pub(super) fn restart_state(&mut self, id: UiId) {
         if let Some(n) = self.node_mut(id) {
-            n.motion.fade.set = false;
+            n.motion.restart_state();
         }
     }
 
@@ -1383,7 +1411,7 @@ impl Ui {
         })
     }
 
-    /// Before a layout: every node whose state changed starts its
+    /// Before a layout: every shown node whose state changed starts its
     /// transition from what it shows now.
     pub(super) fn update_states(&mut self) {
         if !self.states_animate() {
@@ -1391,12 +1419,10 @@ impl Ui {
         }
         let now = self.motion.time;
         let transition = self.theme.transition;
-        for slot in 0..self.nodes.len() {
-            let Some(id) = self.nodes[slot].as_ref().map(|n| n.id) else {
-                continue;
-            };
+        for i in 0..self.visible.len() {
+            let id = self.visible[i];
             let Some(target) = self.state_target(id) else { continue };
-            let n = self.nodes[slot].as_mut().unwrap();
+            let Some(n) = self.nodes.quiet(id.slot()) else { continue };
             let fade = &mut n.motion.fade;
             if !fade.set {
                 *fade = Fade {
@@ -1413,6 +1439,8 @@ impl Ui {
                     start: now,
                     set: true,
                 };
+                let ends = now + f64::from(transition.seconds);
+                self.motion.fading_until = self.motion.fading_until.max(ends);
             }
         }
     }
@@ -1528,7 +1556,7 @@ mod tests {
         let root = ctx.ui.root().id();
         ctx.ui.push_modeless(root);
         ctx.ui
-            .animate(root, UiTween::opacity(0.0).seconds(0.5).with_ease(Bezier::LINEAR));
+            .animate(root, UiTween::opacity(0.0).seconds(0.5).ease(Ease::LINEAR));
         ctx.time.pause();
         let mut clock = crate::time::Clock::new(60);
         for _ in 0..15 {

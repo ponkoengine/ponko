@@ -43,6 +43,10 @@ pub(super) struct LayoutKey {
 pub(super) struct LayoutCache {
     pub key: Option<LayoutKey>,
     pub passes: u64,
+    /// How many times the nodes were placed.
+    pub placed: u64,
+    /// The names in rich text that every node was parsed with.
+    pub names: u64,
     /// Each node's text as measured, by slot. Kept while what it is
     /// measured from holds, so a label Taffy asks again (its row resized
     /// around it) is not measured again.
@@ -168,6 +172,19 @@ impl Ui {
         self.layout_cache.passes
     }
 
+    /// What a layout in `viewport` is computed for now.
+    pub(super) fn layout_key(&self, viewport: Vec2) -> LayoutKey {
+        LayoutKey {
+            viewport,
+            safe_area: self.safe_area,
+            scale: self.scale,
+            pixels: self.pixels,
+            external_fonts: self.external_fonts,
+            fonts: self.measure.revision(),
+            control: [self.control_height(), self.theme.spacing],
+        }
+    }
+
     /// Marks for Taffy the nodes whose text measures differently now, and
     /// every node when `key` differs from the last layout's. True if a
     /// shown root has something to lay out.
@@ -175,16 +192,18 @@ impl Ui {
         let all = self.layout_cache.key != Some(key);
         let sizes = &mut self.layout_cache.sizes;
         sizes.resize(self.nodes.len(), TextSizes::default());
-        for (slot, n) in self.nodes.iter_mut().enumerate() {
-            let Some(n) = n else {
-                sizes[slot] = TextSizes::default();
-                continue;
-            };
-            if n.measure_changed() | all {
+        // Only a node that was lent out can have another text or size.
+        let looked_at = if all { self.nodes.len() } else { self.nodes.lent().len() };
+        for i in 0..looked_at {
+            let slot = if all { i } else { self.nodes.lent()[i] };
+            if let Some(n) = self.nodes.quiet(slot)
+                && n.measure_changed() | all
+            {
                 let _ = self.tree.mark_dirty(n.layout);
                 sizes[slot] = TextSizes::default();
             }
         }
+        self.nodes.forget_lent();
         self.layout_cache.key = Some(key);
         let over = self.toasts.root();
         let roots = self

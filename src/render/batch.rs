@@ -582,7 +582,7 @@ impl DrawList {
         }
         if !self.needs_sort {
             let from = start.saturating_sub(1);
-            self.needs_sort = self.zs[from..].windows(2).any(|w| z_key(w[1]) < z_key(w[0]));
+            self.needs_sort = Self::out_of_order(&self.zs[from..]);
         }
     }
 
@@ -625,6 +625,39 @@ impl DrawList {
             self.push_styled(s.texture, s.style, shifted(s.z, dz), s.instance);
         }
         self.clip = clip;
+    }
+
+    /// Makes this the sprites that were pushed to `list` from index `start`
+    /// on, for [`append`](Self::append) to push again in later frames.
+    pub fn copy_from(&mut self, list: &Self, start: usize) {
+        self.clear();
+        self.instances.extend_from_slice(&list.instances[start..]);
+        self.textures.extend_from_slice(&list.textures[start..]);
+        self.zs.extend_from_slice(&list.zs[start..]);
+        self.states.extend_from_slice(&list.states[start..]);
+        self.clipped.extend_from_slice(&list.clipped);
+        self.needs_sort = Self::out_of_order(&self.zs);
+    }
+
+    /// Pushes everything in `list` (from [`copy_from`](Self::copy_from)) as
+    /// it was pushed there: whole columns are copied, whatever they hold.
+    pub fn append(&mut self, list: &Self) {
+        let clips = self.clipped.len() as u32;
+        let from = self.zs.len().saturating_sub(1);
+        self.instances.extend_from_slice(&list.instances);
+        self.textures.extend_from_slice(&list.textures);
+        self.zs.extend_from_slice(&list.zs);
+        let moved = |&state: &u32| if state & CLIPPED == 0 { state } else { state + clips };
+        self.states.extend(list.states.iter().map(moved));
+        self.clipped.extend_from_slice(&list.clipped);
+        // Only where the two meet is new.
+        let meet = self.zs.len().min(from + 2);
+        self.needs_sort |= list.needs_sort || Self::out_of_order(&self.zs[from..meet]);
+    }
+
+    /// Whether a sprite is deeper than the one before it.
+    fn out_of_order(zs: &[f32]) -> bool {
+        zs.windows(2).any(|w| z_key(w[1]) < z_key(w[0]))
     }
 
     /// When every sprite pushed from index `start` on that is clipped to
@@ -1010,6 +1043,44 @@ mod tests {
         let (replayed, replayed_batches) = again.finish();
         assert_eq!(replayed, &sprites[..]);
         assert_eq!(replayed_batches, &batches[..]);
+    }
+
+    #[test]
+    fn a_copied_part_of_a_list_draws_as_it_was_pushed() {
+        let clip = |x: f32| Some(crate::camera::Rect::new(x, 0.0, 9.0, 9.0));
+        let part = |list: &mut DrawList| {
+            list.set_clip(clip(1.0));
+            list.push(3, 5.0, inst(1.0));
+            list.set_clip(clip(2.0));
+            list.push_styled(3, 7, 4.0, inst(2.0));
+            list.set_clip(None);
+            list.push(4, 6.0, inst(3.0));
+        };
+        // Taken from behind other sprites, put behind others again.
+        let mut first = DrawList::default();
+        first.set_clip(clip(8.0));
+        first.push(9, 0.0, inst(9.0));
+        let start = first.len();
+        part(&mut first);
+        let mut kept = DrawList::default();
+        kept.copy_from(&first, start);
+        for front in [0.0, 4.5, 7.0] {
+            let (mut pushed, mut copied) = (DrawList::default(), DrawList::default());
+            for list in [&mut pushed, &mut copied] {
+                list.set_clip(clip(6.0));
+                list.push(1, front, inst(0.0));
+            }
+            part(&mut pushed);
+            copied.append(&kept);
+            copied.set_clip(None);
+            for list in [&mut pushed, &mut copied] {
+                list.set_clip(clip(2.0));
+                list.push(1, 9.0, inst(5.0));
+            }
+            let (sprites, batches) = pushed.finish();
+            let (sprites, batches) = (sprites.to_vec(), batches.to_vec());
+            assert_eq!(copied.finish(), (&sprites[..], &batches[..]), "after depth {front}");
+        }
     }
 
     #[test]

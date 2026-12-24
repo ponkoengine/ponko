@@ -154,6 +154,10 @@
 
 #define PONKO_SYSTEM_EXPIRE_LIFETIMES 17
 
+#define PONKO_SYSTEM_PLAY_TWEENS 18
+
+#define PONKO_SYSTEM_PLAY_REAL_TIME_TWEENS 19
+
 #define PONKO_HANDLE_NONE UINT32_MAX
 
 #define PONKO_HDR_OUTPUT_VERSION 2
@@ -1687,12 +1691,27 @@ typedef enum PonkoWaterReflection {
 } PonkoWaterReflection;
 
 typedef enum PonkoUiEaseName {
+  PONKO_UI_EASE_BEZIER,
   PONKO_UI_EASE_LINEAR,
   PONKO_UI_EASE_EASE,
   PONKO_UI_EASE_IN,
   PONKO_UI_EASE_OUT,
   PONKO_UI_EASE_IN_OUT,
+  PONKO_UI_EASE_CUBIC_IN,
+  PONKO_UI_EASE_CUBIC_OUT,
+  PONKO_UI_EASE_CUBIC_IN_OUT,
+  PONKO_UI_EASE_EXPO_IN,
+  PONKO_UI_EASE_EXPO_OUT,
+  PONKO_UI_EASE_EXPO_IN_OUT,
+  PONKO_UI_EASE_BACK_IN,
   PONKO_UI_EASE_BACK_OUT,
+  PONKO_UI_EASE_BACK_IN_OUT,
+  PONKO_UI_EASE_ELASTIC_IN,
+  PONKO_UI_EASE_ELASTIC_OUT,
+  PONKO_UI_EASE_ELASTIC_IN_OUT,
+  PONKO_UI_EASE_BOUNCE_IN,
+  PONKO_UI_EASE_BOUNCE_OUT,
+  PONKO_UI_EASE_BOUNCE_IN_OUT,
 } PonkoUiEaseName;
 
 typedef enum PonkoUiProperty {
@@ -3889,6 +3908,7 @@ typedef struct PonkoUiEase {
   float y1;
   float x2;
   float y2;
+  uint32_t name;
 } PonkoUiEase;
 
 typedef struct PonkoUiTransition {
@@ -10465,6 +10485,14 @@ enum PonkoStatus ponko_tilemap_get(struct PonkoWorld *world,
 enum PonkoStatus ponko_tilemap_update(struct PonkoWorld *world,
                                       uint64_t entity,
                                       const struct PonkoTileMap *map);
+
+enum PonkoStatus ponko_world_tween(struct PonkoWorld *world, uint64_t entity, const char *json);
+
+enum PonkoStatus ponko_world_stop_tweens(struct PonkoWorld *world,
+                                         uint64_t entity,
+                                         const char *name);
+
+enum PonkoStatus ponko_world_is_tweening(struct PonkoWorld *world, uint64_t entity, bool *out_on);
 
 uint64_t ponko_entity_bits(struct PonkoEntity entity);
 

@@ -425,6 +425,15 @@ impl Ctx {
         (self.ui.layout_passes(), self.ui.node_redraws())
     }
 
+    /// `ponko_bench` and tests: how often a layout, a frame or a drawing went
+    /// through the screen's UI so far, instead of being left out because
+    /// nothing had changed. Unstable (`bench-internals`).
+    #[doc(hidden)]
+    #[cfg(feature = "bench-internals")]
+    pub fn bench_ui_walks(&self) -> u64 {
+        self.ui.still.walks
+    }
+
     pub(crate) fn draw_retained_ui(&mut self) {
         // The language may have changed in this frame's systems.
         self.localize_ui();
@@ -445,11 +454,12 @@ impl Ctx {
     /// drawing depends on nothing that changed since its last frame
     /// ([`DrawKey`]) pushes the sprites it pushed then, moved to its depth
     /// now (nodes added or removed before it in drawing order don't draw it
-    /// again); the others are drawn again, and kept.
+    /// again); the others are drawn again, and kept. When nothing changed
+    /// at all, what the whole tree pushed is pushed again.
     pub(crate) fn draw_ui_tree(&mut self, ui: &mut crate::ui::Ui, viewport: Vec2) {
         // Mutations made by game systems (including screen pushes) show now.
         ui.pixels = self.gfx.scale_factor;
-        ui.rich_assets.follow(&self.gfx.resized);
+        ui.follow_images(&self.gfx.resized);
         ui.layout_with_text(viewport, &mut self.gfx.text);
         let frame = FrameKey {
             viewport,
@@ -467,6 +477,21 @@ impl Ctx {
             cache.epoch += 1;
         }
         let (epoch, keep) = (cache.epoch, !cache.off);
+        // While neither the tree nor what it is drawn with changes, the
+        // whole of it is as it was: copied from the second time on, for a
+        // tree that changes in every frame isn't worth the copy.
+        let now = (ui.stamp(), epoch, self.gfx.ui_list.layers());
+        let again = keep && !ui.fading() && ui.draw_cache.whole_for == Some(now);
+        if again && ui.draw_cache.copied {
+            ui.check_drawings(epoch);
+            self.gfx.ui_list.append(&ui.draw_cache.whole);
+            self.draw_over_tree(ui, keep.then_some(epoch));
+            return;
+        }
+        ui.still.walks += 1;
+        let whole_from = self.gfx.ui_list.len();
+        // A spinner's dots go round with the clock.
+        let mut turning = false;
         let mut text = std::mem::take(&mut ui.draw_cache.text);
         // Groups fading as one image draw into layers of their own.
         let layered = self.begin_fade_layers(ui, viewport);
@@ -496,7 +521,7 @@ impl Ctx {
             }
             let key = DrawKey::of(ui, n);
             shown_text(ui, n, &mut text);
-            // A spinner's dots go round with the clock.
+            turning |= n.widget == UiWidget::Spinner;
             let kept = keep && n.widget != UiWidget::Spinner && n.drawn.is_for(epoch, &key, &text);
             let z = node_z(order);
             if kept {
@@ -517,7 +542,7 @@ impl Ctx {
             }
             ui.draw_cache.redraws += 1;
             let glyphs = &mut self.ui_state.glyphs;
-            if keep && let Some(n) = ui.node_mut(id) {
+            if keep && let Some(n) = ui.node_quiet(id) {
                 self.gfx.ui_list.record_from(start, &mut n.drawn.sprites);
                 n.drawn.keep(epoch, key, &text, z);
                 if glyphs.fresh {
@@ -532,10 +557,22 @@ impl Ctx {
         }
         self.gfx.ui_list.set_mask(0);
         ui.draw_cache.text = text;
+        let still = !layered && !turning && !ui.fading();
+        let cache = &mut ui.draw_cache;
+        cache.whole_for = still.then_some(now);
+        cache.copied = still && again;
+        if cache.copied {
+            cache.whole.copy_from(&self.gfx.ui_list, whole_from);
+        }
+        self.draw_over_tree(ui, keep.then_some(epoch));
+    }
+
+    /// Draws what goes over the whole tree: a tooltip, what is dragged.
+    fn draw_over_tree(&mut self, ui: &mut crate::ui::Ui, epoch: Option<u64>) {
         self.gfx.ui_list.set_clip(None);
         let top = 100.0 + ui.visible.len() as f32 * 4.0 + 8.0;
         let mut overlays = std::mem::take(&mut ui.draw_cache.overlays);
-        self.draw_widget_overlays(ui, top, &mut overlays, keep.then_some(epoch));
+        self.draw_widget_overlays(ui, top, &mut overlays, epoch);
         ui.draw_cache.overlays = overlays;
     }
 
@@ -1526,6 +1563,12 @@ pub(super) struct DrawCache {
     epoch: u64,
     /// Nodes drawn, not taken from what they drew before.
     redraws: u64,
+    /// What the whole tree was last drawn from, when nothing in it moves by
+    /// itself: its stamp, the epoch and the render layers.
+    whole_for: Option<(super::still::Stamp, u64, u32)>,
+    /// What it pushed then, once it was drawn from the same twice.
+    whole: crate::render::batch::DrawList,
+    copied: bool,
     /// Scratch for a node's shown text.
     text: String,
     /// Tests: every node is drawn again and nothing is kept.
@@ -1560,6 +1603,31 @@ fn clipped_away(ui: &crate::ui::Ui, id: UiId, n: &Node) -> bool {
 }
 
 impl crate::ui::Ui {
+    /// Rich text shows its images as large as they are now.
+    fn follow_images(&mut self, resized: &crate::texture::Resized) {
+        if self.rich_assets.quiet().follow(resized) {
+            self.rich_assets.mark();
+        }
+    }
+
+    /// Tests: every node on screen would be drawn from what its kept drawing
+    /// was drawn from.
+    fn check_drawings(&mut self, epoch: u64) {
+        if !super::still::CHECKED {
+            return;
+        }
+        let mut text = std::mem::take(&mut self.draw_cache.text);
+        for &id in &self.visible {
+            let Some(n) = self.node(id).filter(|n| !clipped_away(self, id, n)) else {
+                continue;
+            };
+            shown_text(self, n, &mut text);
+            let kept = n.drawn.is_for(epoch, &DrawKey::of(self, n), &text);
+            assert!(kept, "ponko: a node of a still UI is to be drawn again");
+        }
+        self.draw_cache.text = text;
+    }
+
     /// How many times a node was drawn rather than repeated from its last
     /// frame: a still screen adds none.
     #[cfg(any(test, feature = "bench-internals"))]

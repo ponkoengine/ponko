@@ -105,7 +105,11 @@ pub fn collect(ctx: &mut Ctx) {
         });
     for (coin, value) in taken {
         ctx.world.resource_mut::<Score>().0 += value;
-        ctx.world.despawn(coin);
+        // No coin any more, only its picture, which rises and fades.
+        ctx.world.remove::<Coin>(coin);
+        let rise = Tween::move_by(vec2(0.0, -24.0)).seconds(0.3);
+        let fade = Tween::alpha(0.0).seconds(0.3);
+        ctx.world.tween(coin, rise.with(fade).then_despawn());
     }
 }
 

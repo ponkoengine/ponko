@@ -222,9 +222,10 @@ impl RichAssets {
     }
 
     /// Gives the images the sizes they have now.
-    pub(crate) fn follow(&mut self, resized: &crate::texture::Resized) {
+    pub(crate) fn follow(&mut self, resized: &crate::texture::Resized) -> bool {
+        let before = self.revision;
         if self.sizes_from.replace(resized.changes()) == Some(resized.changes()) {
-            return;
+            return false;
         }
         for image in self.images.values_mut() {
             let now = resized.now(*image);
@@ -233,6 +234,7 @@ impl RichAssets {
                 self.revision += 1;
             }
         }
+        self.revision != before
     }
 }
 
@@ -899,10 +901,11 @@ impl Ui {
     /// assert_eq!(ui.accessible_name(line), Some("Mira: Press A to talk."));
     /// ```
     pub fn set_rich(&mut self, id: UiId, on: bool) {
-        let Some(n) = self.node_mut(id) else { return };
-        if on == n.rich.is_some() || n.widget == UiWidget::TextInput {
+        let stays = |n: &Node| on == n.rich.is_some() || n.widget == UiWidget::TextInput;
+        if self.node(id).is_none_or(stays) {
             return;
         }
+        let Some(n) = self.node_mut(id) else { return };
         n.rich = on.then(Box::default);
         if on && n.key.is_some() {
             // Its arguments are escaped from now on.
@@ -979,10 +982,7 @@ impl Ui {
     /// Parses node `id`'s markup if its text or the names changed.
     pub(super) fn parse_rich_node(&mut self, id: UiId) {
         let assets = &self.rich_assets;
-        if let Some(Some(n)) = self
-            .nodes
-            .get_mut(id.slot())
-            .filter(|n| n.as_ref().is_some_and(|n| n.id == id))
+        if let Some(n) = self.nodes.quiet(id.slot()).filter(|n| n.id == id)
             && let Some(rich) = n.rich.as_deref_mut()
             && rich.parsed != assets.revision
         {
@@ -993,8 +993,17 @@ impl Ui {
     /// Parses the markup of rich nodes whose text or names changed.
     pub(super) fn parse_rich(&mut self) {
         let assets = &self.rich_assets;
-        for n in self.nodes.iter_mut().flatten() {
-            if let Some(rich) = n.rich.as_deref_mut()
+        let every = self.layout_cache.names != assets.revision;
+        self.layout_cache.names = assets.revision;
+        let looked_at = if every {
+            self.nodes.len()
+        } else {
+            self.nodes.lent().len()
+        };
+        for i in 0..looked_at {
+            let slot = if every { i } else { self.nodes.lent()[i] };
+            if let Some(n) = self.nodes.quiet(slot)
+                && let Some(rich) = n.rich.as_deref_mut()
                 && rich.parsed != assets.revision
             {
                 rich.parse(&n.text, assets);

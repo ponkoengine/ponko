@@ -230,6 +230,8 @@ pub struct Ctx {
     pub(crate) interact: crate::interact::Interact,
     /// List for the entities whose `Lifetime` ends in a tick.
     pub(crate) spare_expired: Vec<ponko_ecs::Entity>,
+    /// List for the entities with tweens.
+    pub(crate) spare_tweening: Vec<ponko_ecs::Entity>,
     /// Seed for `random()`.
     pub(crate) seed: u64,
     /// Index of the running system, so systems get different random streams.
@@ -465,6 +467,7 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::PrefabInstance>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::smooth::SmoothMotion>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::time::RealTime>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::tween::Tweens>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::moving_platform::MovingPlatform>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Hidden>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Disabled>(&mut world);
@@ -599,6 +602,7 @@ impl Ctx {
             effects: Default::default(),
             interact: Default::default(),
             spare_expired: Vec::new(),
+            spare_tweening: Vec::new(),
             seed: crate::random::DEFAULT_SEED,
             system_index: 0,
             headless: false,

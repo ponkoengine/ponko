@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <locale>
 #include <atomic>
 #include <climits>
 #include <cmath>
@@ -806,6 +807,10 @@ inline constexpr system_id draw_particles{PONKO_SYSTEM_DRAW_PARTICLES};
 inline constexpr system_id update_skeletons2d{PONKO_SYSTEM_UPDATE_SKELETONS2D};
 /// Despawning what a ponko::lifetime ends; stays at the end of phase::sim_last.
 inline constexpr system_id expire_lifetimes{PONKO_SYSTEM_EXPIRE_LIFETIMES};
+/// Tweens (world::tween); stays at the end of phase::before_physics.
+inline constexpr system_id play_tweens{PONKO_SYSTEM_PLAY_TWEENS};
+/// Tweens of entities in real time; stays at the end of phase::animate.
+inline constexpr system_id play_real_time_tweens{PONKO_SYSTEM_PLAY_REAL_TIME_TWEENS};
 } // namespace systems
 /// Engine services an access declaration can name (see ponko::access).
 enum class service : uint32_t {
@@ -2204,6 +2209,118 @@ public:
     ///@}
 };
 
+/// A number, a vector, a rotation or a color of a ponko::tween.
+struct tween_value {
+    tween_value(float v) : text(number(v)) {}
+    tween_value(vec2 v) : text(list({v.x, v.y})) {}
+    tween_value(vec3 v) : text(list({v.x, v.y, v.z})) {}
+    tween_value(quat v) : text(list({v.x, v.y, v.z, v.w})) {}
+    tween_value(color v) : text(list({v.r, v.g, v.b, v.a})) {}
+    /// As JSON.
+    std::string text;
+
+    static std::string number(float v) {
+        if (!std::isfinite(v)) return "0";
+        std::ostringstream out;
+        out.imbue(std::locale::classic());
+        out.precision(9);
+        out << v;
+        return out.str();
+    }
+
+private:
+    static std::string list(std::initializer_list<float> parts) {
+        std::string out = "[";
+        for (float v : parts) out += (out.size() > 1 ? "," : "") + number(v);
+        return out + "]";
+    }
+};
+
+/// Something in the world goes to a value over a time (Rust `Tween`), played with `world::tween`:
+/// `tween::scale(1.4f).seconds(0.08f).ease("back_out").then(tween::alpha(0)).then_despawn()`.
+/// Names of curves are Rust's `Ease` in small letters: "out" (the default), "in_out", "bounce_out", ...
+class tween {
+public:
+    /// Moves to a place; for what is attached to something, in its parent's space.
+    static tween move_to(tween_value place) { return {R"("position")", "to", place}; }
+    /// Moves by a way from where it is.
+    static tween move_by(tween_value way) { return {R"("position")", "by", way}; }
+    /// Turns to an angle in radians, or to a quaternion in 3D.
+    static tween rotate_to(tween_value rotation) { return {R"("rotation")", "to", rotation}; }
+    /// Turns by an angle in radians (in 3D about the up axis), or by an axis as long as the angle.
+    static tween rotate_by(tween_value turn) { return {R"("rotation")", "by", turn}; }
+    /// Scales to a number, or to a vector.
+    static tween scale(tween_value scale) { return {R"("scale")", "to", scale}; }
+    /// Tints a sprite, a model, a light, ... How see-through it is stays: that is `alpha`.
+    static tween tint(ponko::color color) { return {R"("color")", "to", color}; }
+    /// Fades to `alpha`, 0 to 1.
+    static tween alpha(float alpha) { return {R"("alpha")", "to", alpha}; }
+    /// A field of a component by its name in scene files: "PointLight.intensity".
+    static tween field(const std::string& path, tween_value to) { return {"{\"field\":\"" + path + "\"}", "to", to}; }
+    /// A value of the material the entity wears: "roughness", "emissive", ... (Rust `Tween::material`).
+    static tween material(const std::string& name, tween_value to) { return {"{\"material\":\"" + name + "\"}", "to", to}; }
+    /// Nothing, for `seconds`.
+    static tween wait(float seconds) { return tween(R"("wait")", "to", 0.0f).seconds(seconds); }
+
+    /// How long the part added last takes; a quarter of a second at first.
+    tween& seconds(float seconds) { steps_[last_].seconds = seconds < 0.0f ? 0.0f : seconds; return *this; }
+    /// How the part added last speeds up and slows down, by name.
+    tween& ease(const std::string& name) { steps_[last_].ease = "\"" + name + "\""; return *this; }
+    /// The same with the four numbers of a CSS-style bezier.
+    tween& ease(float x1, float y1, float x2, float y2) { steps_[last_].ease = tween_value(quat{x1, y1, x2, y2}).text; return *this; }
+    /// Where the part added last starts, instead of where the value is.
+    tween& from(tween_value from) { steps_[last_].from = from.text; return *this; }
+    /// `next` starts when everything so far has ended.
+    tween& then(const tween& next) { return at(length(), next); }
+    /// `other` starts together with the part added last.
+    tween& with(const tween& other) { return at(steps_[last_].at, other); }
+    /// `other` starts `seconds` after the start.
+    tween& at(float seconds, const tween& other) {
+        const std::size_t base = steps_.size();
+        for (step s : other.steps_) { s.at += seconds; steps_.push_back(std::move(s)); }
+        last_ = base + other.last_;
+        despawn_ = despawn_ || other.despawn_;
+        if (name_.empty()) name_ = other.name_;
+        return *this;
+    }
+    /// Starts again whenever it ends, until it is stopped.
+    tween& repeat() { return times(0); }
+    /// Plays `count` times; 0 is for ever.
+    tween& times(std::uint32_t count) { times_ = count; return *this; }
+    /// Plays forward and then backward, which counts as one time.
+    tween& there_and_back() { back_ = true; return *this; }
+    /// Despawns the entity at the end, with what is attached to it.
+    tween& then_despawn() { despawn_ = true; return *this; }
+    /// A name for `world::stop_tweens`.
+    tween& named(const std::string& name) { name_ = name; return *this; }
+    /// How long it plays one time, in seconds.
+    float length() const { float end = 0.0f; for (const step& s : steps_) end = (std::max)(end, s.at + s.seconds); return end; }
+    /// As a scene file holds it in `Tweens`.
+    std::string json() const {
+        std::string out = "{\"steps\":[";
+        for (const step& s : steps_) {
+            if (&s != &steps_.front()) out += ",";
+            out += "{\"change\":" + s.change + ",\"" + s.way + "\":" + s.goal + ",\"at\":" + tween_value::number(s.at) + ",\"seconds\":" + tween_value::number(s.seconds) + ",\"ease\":" + s.ease;
+            if (!s.from.empty()) out += ",\"from\":" + s.from;
+            out += "}";
+        }
+        out += "],\"times\":" + std::to_string(times_);
+        if (back_) out += ",\"there_and_back\":true";
+        if (despawn_) out += ",\"then_despawn\":true";
+        if (!name_.empty()) out += ",\"name\":\"" + name_ + "\"";
+        return out + "}";
+    }
+
+private:
+    struct step { std::string change, way, goal, from, ease = R"("out")"; float at = 0.0f, seconds = 0.25f; };
+    tween(std::string change, std::string way, const tween_value& goal) { steps_.push_back(step{std::move(change), std::move(way), goal.text, {}}); }
+    std::vector<step> steps_;
+    std::size_t last_ = 0;
+    std::uint32_t times_ = 1;
+    bool back_ = false, despawn_ = false;
+    std::string name_;
+};
+
 class world_view;
 class ctx;
 class hook_world;
@@ -2889,6 +3006,13 @@ public:
     void set_real_time(entity e, bool on = true) { valid(); detail::check(ponko_world_set_real_time(raw_, e, on)); }
     /// Whether `e` goes on in real time (see set_real_time). Throws ponko::error (PONKO_NOT_FOUND) for a dead entity.
     bool real_time(entity e) const { valid(); bool result = false; detail::check(ponko_world_is_real_time(raw_, e, &result)); return result; }
+    /// Plays `t` on `e` (Rust `WorldTweens::tween`): what it changes it takes over from another tween, from where it
+    /// is. Throws ponko::error (PONKO_NOT_FOUND) for a dead entity, and if a name in it is unknown.
+    void tween(entity e, const ponko::tween& t) { valid(); const std::string json = t.json(); detail::check(ponko_world_tween(raw_, e, json.c_str())); }
+    /// Stops the tweens called `name` on `e` where they are; without a name all of them.
+    void stop_tweens(entity e, const std::string& name = {}) { valid(); detail::check(ponko_world_stop_tweens(raw_, e, name.empty() ? nullptr : name.c_str())); }
+    /// Whether a tween plays on `e`.
+    bool is_tweening(entity e) const { valid(); bool result = false; detail::check(ponko_world_is_tweening(raw_, e, &result)); return result; }
     /// Puts `e` (a 3D model or a 2D sprite) on render layers `layers` (Rust `RenderLayers`, bits): a camera draws
     /// it if its layers share one; a 3D model a camera leaves out still casts its shadow there.
     /// render_layers_default takes the component off. Throws if `e` is dead.
@@ -5273,17 +5397,31 @@ inline theme_ex blank_theme_ex() { theme_ex t{}; t.struct_size = sizeof(theme_ex
 inline theme_ex dark_theme() { theme_ex t = blank_theme_ex(); detail::check(ponko_ui_theme_ex_dark(&t)); return t; }
 /// The light theme: light panels, white controls, dark text, a blue accent, round corners.
 inline theme_ex light_theme() { theme_ex t = blank_theme_ex(); detail::check(ponko_ui_theme_ex_light(&t)); return t; }
-/// An easing curve (Rust `Bezier`): a CSS-style cubic bezier from (0, 0) to
-/// (1, 1) through (`x1`, `y1`) and (`x2`, `y2`); `named_ease` gives the usual ones.
+/// An easing curve (Rust `Ease`): a CSS-style cubic bezier from (0, 0) to
+/// (1, 1) through (`x1`, `y1`) and (`x2`, `y2`), or a named one: `named_ease`.
 using ease = PonkoUiEase;
 /// The named easing curves.
 enum class ease_name : std::uint32_t {
-    linear = PONKO_UI_EASE_LINEAR,       ///< A straight line.
-    ease = PONKO_UI_EASE_EASE,           ///< CSS `ease`: quick start, slow settle.
-    ease_in = PONKO_UI_EASE_IN,          ///< Slow start: things leaving.
-    ease_out = PONKO_UI_EASE_OUT,        ///< Slow end: things arriving, most UI changes.
-    ease_in_out = PONKO_UI_EASE_IN_OUT,  ///< Slow at both ends.
-    back_out = PONKO_UI_EASE_BACK_OUT,   ///< Overshoots a little, then settles.
+    linear = PONKO_UI_EASE_LINEAR,  ///< The same speed all the way.
+    ease = PONKO_UI_EASE_EASE,  ///< CSS `ease`: a quick start that settles slowly.
+    ease_in = PONKO_UI_EASE_IN,  ///< CSS `ease-in`: slow start (things leaving).
+    ease_out = PONKO_UI_EASE_OUT,  ///< CSS `ease-out`: slow end (things arriving, most UI changes).
+    ease_in_out = PONKO_UI_EASE_IN_OUT,  ///< CSS `ease-in-out`: slow at both ends.
+    cubic_in = PONKO_UI_EASE_CUBIC_IN,  ///< Cubic: a stronger one, at the start.
+    cubic_out = PONKO_UI_EASE_CUBIC_OUT,  ///< Cubic: a stronger one, at the end.
+    cubic_in_out = PONKO_UI_EASE_CUBIC_IN_OUT,  ///< Cubic: a stronger one, at both ends.
+    expo_in = PONKO_UI_EASE_EXPO_IN,  ///< Expo: the strongest, at the start.
+    expo_out = PONKO_UI_EASE_EXPO_OUT,  ///< Expo: the strongest, at the end.
+    expo_in_out = PONKO_UI_EASE_EXPO_IN_OUT,  ///< Expo: the strongest, at both ends.
+    back_in = PONKO_UI_EASE_BACK_IN,  ///< Back: goes a little too far, at the start.
+    back_out = PONKO_UI_EASE_BACK_OUT,  ///< Back: goes a little too far, at the end.
+    back_in_out = PONKO_UI_EASE_BACK_IN_OUT,  ///< Back: goes a little too far, at both ends.
+    elastic_in = PONKO_UI_EASE_ELASTIC_IN,  ///< Elastic: on a spring, at the start.
+    elastic_out = PONKO_UI_EASE_ELASTIC_OUT,  ///< Elastic: on a spring, at the end.
+    elastic_in_out = PONKO_UI_EASE_ELASTIC_IN_OUT,  ///< Elastic: on a spring, at both ends.
+    bounce_in = PONKO_UI_EASE_BOUNCE_IN,  ///< Bounce: hops like a ball, at the start.
+    bounce_out = PONKO_UI_EASE_BOUNCE_OUT,  ///< Bounce: hops like a ball, at the end.
+    bounce_in_out = PONKO_UI_EASE_BOUNCE_IN_OUT,  ///< Bounce: hops like a ball, at both ends.
 };
 /// A named easing curve.
 inline ease named_ease(ease_name name) { return ponko_ui_ease(static_cast<std::uint32_t>(name)); }
