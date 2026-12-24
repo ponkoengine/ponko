@@ -196,6 +196,7 @@ mod retained_locale;
 mod rich;
 mod same_frame;
 mod sounds;
+mod still;
 mod table;
 mod text_input;
 mod theme_file;

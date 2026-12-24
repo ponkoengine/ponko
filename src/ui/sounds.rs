@@ -148,6 +148,15 @@ pub(super) struct SoundState {
     pub now: Option<UiSoundNow>,
 }
 
+impl SoundState {
+    /// `dt` seconds go by.
+    pub(super) fn rest(&mut self, dt: f32) {
+        if let Some((_, ago)) = &mut self.last {
+            *ago += dt;
+        }
+    }
+}
+
 /// What a pass found, to be compared with what it leaves.
 pub(super) struct Before {
     focus: Option<UiId>,
@@ -264,9 +273,7 @@ impl Ui {
     /// still have their own events here, or have been told
     /// ([`sound_used`](Self::sound_used)).
     pub(super) fn after_sounds(&mut self, before: Before, input: &UiInput, dt: f32) {
-        if let Some((_, ago)) = &mut self.sounds.last {
-            *ago += dt;
-        }
+        self.sounds.rest(dt);
         let over = self.hovered.filter(|_| !input.held && !input.released);
         let came = over != self.sounds.over && input.pointer != self.sounds.pointer;
         self.sounds.pointer = input.pointer;

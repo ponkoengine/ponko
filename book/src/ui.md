@@ -1062,6 +1062,23 @@ same way: it keeps a wrapped label's height for the last four ranges of
 widths it was offered, so a label in a row whose sibling resizes back and
 forth is measured once for each.
 
+And while nothing happens at all, no node is looked at. The UI counts what
+is changed in it. When nothing was since the last frame, nothing is animated
+and the player does nothing, its frame ends at once, no layout is asked for,
+and the sprites of the whole tree are copied into the frame as they were. The
+pointer may rest on a button. Writing what is already there, as a system does
+that sets its HUD's text or a bar's value in every frame, is no change either.
+A spinner on screen has its nodes drawn in every frame, and a toast or an
+animation that plays keeps the frames of the UI going until it ends.
+
+A screen that isn't shown costs nothing, however many nodes it has, whether
+the rest of the UI is still or not. Build a game's menus when it starts and
+push them when they are needed. The `ui/nodes-...` benchmarks of
+`ponko_bench` time rows of a panel with four short labels at 1920 × 1080 (the
+UI's frame, its draw list, ordering and batching; @MACHINE@):
+
+@TABLE@
+
 The `ui/draw-...` benchmarks of `ponko_bench` time the UI's frame and draw
 list for the same HUD and settings screen, with every glyph pushed as with
 a GPU. A frame of the settings screen fading went from about 0.20 ms to

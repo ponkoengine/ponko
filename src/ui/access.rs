@@ -596,7 +596,7 @@ impl Ui {
         // HUDs are under every screen: readable, never interactive, and
         // hidden like the screens below a modal one.
         if modal.is_none() {
-            for &hud in &self.huds {
+            for &hud in self.huds.iter() {
                 self.walk_access_node(visit, hud, None, 0, true, false, false);
             }
         }

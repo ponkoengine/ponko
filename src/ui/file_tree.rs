@@ -1822,8 +1822,8 @@ impl Ui {
                     file.never_set();
                 }
                 let set = file.up == 2;
-                let tables = file.built.iter().any(|b| b.node.keys.contains_key("text_key"));
-                if !file.untold.is_empty() && (!tables || file.up >= SET_BY) {
+                let tables = || file.built.iter().any(|b| b.node.keys.contains_key("text_key"));
+                if !file.untold.is_empty() && (file.up >= SET_BY || !tables()) {
                     for name in std::mem::take(&mut file.untold) {
                         file.unused(name);
                     }
@@ -2039,7 +2039,7 @@ pub(crate) fn load_ui_files(gfx: &mut Graphics, audio: &mut Audio, ui: &mut Ui) 
         }
         (loaded, why)
     };
-    let styles = std::mem::take(&mut ui.styles.wanted);
+    let styles = std::mem::take(&mut ui.styles.quiet().wanted);
     for (path, kind) in &styles {
         let owner = ui.theme_naming(path);
         let (loaded, why) = load(path, *kind, owner.as_deref());

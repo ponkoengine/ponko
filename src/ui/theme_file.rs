@@ -1068,13 +1068,14 @@ impl Ui {
 
     /// Gives a node another look: what it said itself stays.
     pub(super) fn set_which(&mut self, id: UiId, which: Which) {
-        let to = self.styles.find(which);
-        let Some(n) = self
-            .nodes
-            .get_mut(id.slot())
-            .and_then(Option::as_mut)
-            .filter(|n| n.id == id)
-        else {
+        let to = self.styles.quiet().find(which);
+        if self
+            .node(id)
+            .is_none_or(|n| n.look == to && (n.own_background || which.style == NONE))
+        {
+            return;
+        }
+        let Some(n) = self.nodes.get_mut(id.slot()).filter(|n| n.id == id) else {
             return;
         };
         let from = std::mem::replace(&mut n.look, to);
@@ -1169,7 +1170,7 @@ impl Ui {
         self.immediate_follows(&old);
         let before = self.styles.anew();
         let mut padded = Vec::new();
-        for n in self.nodes.iter_mut().flatten() {
+        for n in self.nodes.iter_mut() {
             let (from, to) = (&before[usize::from(n.look)].1, self.styles.look(n.look));
             follow_look(&mut n.paint, &from.paint, &to.paint);
             if from.padding != to.padding {
@@ -1235,9 +1236,10 @@ impl Ui {
 
     /// Tells the styles that nodes have and no theme.
     pub(super) fn check_styles(&mut self) {
-        if !std::mem::take(&mut self.styles.unsure) {
+        if !self.styles.unsure {
             return;
         }
+        self.styles.unsure = false;
         self.check_colors();
         let used = self.nodes.iter().flatten().map(|n| self.styles.which(n.look));
         let mut missing: Vec<(u8, StyleId)> = used
