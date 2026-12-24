@@ -1328,13 +1328,14 @@ impl Ui {
     /// `panel`, no background, picture, edge or padding.
     pub(super) fn add_bare(&mut self, parent: UiId, layout: UiLayout) -> UiId {
         let id = self.add_child(parent, UiWidget::Panel, layout);
+        let look = self.node(id).expect("added just above").look;
         let which = super::theme_file::Which {
             base: super::theme_file::Base::Bare,
-            ..self.styles.which(self.node(id).unwrap().look)
+            ..self.styles.which(look)
         };
         let look = self.styles.quiet().find(which);
         let paint = self.styles.look(look).paint;
-        let node = self.node_mut(id).unwrap();
+        let node = self.node_mut(id).expect("added just above");
         (node.look, node.paint) = (look, paint);
         id
     }
