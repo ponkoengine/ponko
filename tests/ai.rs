@@ -381,6 +381,80 @@ fn brains_with_a_period_think_on_staggered_ticks_and_when_woken() {
     }
 }
 
+/// The ticks at which `ai::think.every(interval)` started "go", in 140 ticks
+/// of this tree. "go" is done at once.
+fn starts(json: &str, interval: u32) -> Vec<u64> {
+    #[derive(Default)]
+    struct Starts(Vec<u64>);
+    let json = json.to_string();
+    let mut world = Game::new("t", 1, 1)
+        .add(Phase::AfterPhysics, ai::think.every(interval))
+        .add(
+            Phase::AfterPhysics,
+            (|ctx: &mut Ctx| {
+                let tick = ctx.time.sim_tick();
+                let mut started = false;
+                ctx.world.query::<&mut Brain>().for_each(|brain| {
+                    if brain.action().map(BlackboardKey::name) == Some("go") && brain.started() {
+                        brain.succeed();
+                        started = true;
+                    }
+                });
+                if started {
+                    ctx.world.resource_mut::<Starts>().0.push(tick);
+                }
+            })
+            .every(interval),
+        )
+        .run_headless_with(140, move |ctx| {
+            ctx.world.insert_resource(Starts::default());
+            load(ctx, "t", &json);
+            ctx.world.spawn((Brain::new("t"), Blackboard::new()));
+        });
+    world.remove_resource::<Starts>().unwrap().0
+}
+
+#[test]
+fn thinking_every_few_ticks_keeps_the_seconds_of_a_tree() {
+    for interval in [1, 4] {
+        let waited = starts(r#"{"root": {"sequence": [{"wait": 1}, {"do": "go"}]}}"#, interval);
+        assert!((60..=64).contains(&waited[0]), "every({interval}): {waited:?}");
+        let cooled = starts(
+            r#"{"root": {"selector": [{"cooldown": 1, "child": {"do": "go"}}, {"do": "idle"}]}}"#,
+            interval,
+        );
+        assert_eq!(cooled.len(), 3, "every({interval}): {cooled:?}");
+        for pair in cooled.windows(2) {
+            assert!(
+                (60..=68).contains(&(pair[1] - pair[0])),
+                "every({interval}): {cooled:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn brains_with_a_period_think_once_per_period_when_think_runs_less_often() {
+    for (period, interval, about) in [(8, 4, 12), (6, 4, 16), (9, 2, 10), (3, 4, 24)] {
+        let mut world = Game::new("t", 1, 1)
+            .add(Phase::AfterPhysics, ai::think.every(interval))
+            .run_headless_with(96, move |ctx| {
+                load(ctx, "ai/guard.json", GUARD);
+                for _ in 0..16 {
+                    ctx.world
+                        .spawn((Brain::new("ai/guard.json").with_period(period), Blackboard::new()));
+                }
+            });
+        for brain in world.query::<&Brain>().iter() {
+            let thinks = brain.thinks();
+            assert!(
+                (about - 2..=about + 2).contains(&thinks),
+                "period {period}, every({interval}): {thinks} thinks"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_finished_action_wakes_a_slow_brain_at_the_next_tick() {
     let mut world = Game::new("t", 1, 1)

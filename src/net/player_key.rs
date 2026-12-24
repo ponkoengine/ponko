@@ -64,7 +64,10 @@ pub(crate) fn secret(storage: &mut Storage) -> Key {
     if storage.is_available()
         && let Err(e) = storage.write(FILE, to_text(&key).as_bytes())
     {
-        eprintln!("ponko: {FILE} can't be kept, so saved games won't know this player again: {e}");
+        ponko_base::say!(
+            Warn,
+            "{FILE} can't be kept, so saved games won't know this player again: {e}"
+        );
     }
     key
 }

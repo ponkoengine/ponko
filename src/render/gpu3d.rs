@@ -1264,6 +1264,8 @@ impl Renderer3D {
                 materials: Vec::new(),
                 refractors: 0,
                 glossy: None,
+                noted: Vec::new(),
+                buffered_meshes: false,
                 material_ids: Default::default(),
                 material_layout,
                 input_material_layouts,
@@ -2238,9 +2240,11 @@ impl Renderer3D {
         self.adopt_crowd_parts();
         // Then the stencil materials' own pipelines, all at once (few).
         let (stencil_built, stencil_total) = if built >= total { self.stencil.warm() } else { (0, 0) };
-        // And the screen effects' passes built when an effect first turns
-        // on (auto exposure), which no material shader covers.
-        let (post_built, post_total) = if built >= total { self.post.warm(device) } else { (0, 1) };
+        let (post_built, post_total) = if built >= total {
+            self.warm_effects(device)
+        } else {
+            (0, 1)
+        };
         (built + stencil_built + post_built, total + stencil_total + post_total)
     }
 
@@ -2253,8 +2257,22 @@ impl Renderer3D {
     ) -> (usize, usize) {
         let (built, total) = self.shaders.warm_listed(listed, deadline);
         // The screen effects' passes too (see `warm_pipelines_until`).
-        let (post_built, post_total) = if built >= total { self.post.warm(device) } else { (0, 1) };
+        let (post_built, post_total) = if built >= total {
+            self.warm_effects(device)
+        } else {
+            (0, 1)
+        };
         (built + post_built, total + post_total)
+    }
+
+    /// Builds the passes of screen effects that are else built when the
+    /// effect first turns on (ambient occlusion and contact shadows, auto
+    /// exposure), which no material shader covers: (built, total).
+    fn warm_effects(&mut self, device: &wgpu::Device) -> (usize, usize) {
+        if self.screen.ao.is_none() && can_compute(device) {
+            self.screen.ao = Some(crate::render::screen::Ao::new(device, self.samples));
+        }
+        self.post.warm(device)
     }
 
     /// The pipeline variants built beyond the plain ones.
@@ -2348,6 +2366,7 @@ impl Renderer3D {
     /// call (each one a hitch; see [`Renderer3D::warm_pipelines`]).
     pub fn take_pipelines_built(&self) -> usize {
         self.shaders.cache.counters.frame_misses.swap(0, Ordering::Relaxed) as usize
+            + crate::render::shader_code::take_in_frame()
     }
 
     /// Variant sets built and shaders compiled since the last call, and

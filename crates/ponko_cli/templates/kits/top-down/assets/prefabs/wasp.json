@@ -27,7 +27,7 @@
       "Transform2D": {"scale": [0.2, 0.2]},
       "EntityName": "Dot on the map",
       "Attached": {"to": 0, "offset": [0, 0]},
-      "Sprite": {"texture": "shape:circle", "color": {"r": 1.0, "g": 0.3, "b": 0.25, "a": 1.0}, "z": 0.9},
+      "Sprite": {"texture": "shape:circle", "color": {"r": 1.0, "g": 0.3, "b": 0.25, "a": 1.0}, "z": -0.15},
       "RenderLayers": 2
     } }
   ]

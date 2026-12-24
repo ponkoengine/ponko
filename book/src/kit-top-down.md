@@ -1,9 +1,6 @@
 # Kit: top-down
 
-> **Maturity: [experimental](maturity.md).** Game: the kit itself. Tests: its
-> own `tests/game.rs`, which `scripts/checks.yml` runs in a new project.
-> Platforms: macOS, headless. Graphics: drawn on Metal and looked at. Missing:
-> a recorded run with a real gamepad, on a phone, in a browser and on Windows.
+<!-- Maturity: not a feature. One of the starter kits; "Starter kits" has their level. -->
 
 ```sh
 ponko new my-game --kit top-down

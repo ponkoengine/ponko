@@ -102,10 +102,7 @@ pub(super) fn warn(message: &str) {
     if !said.insert(message.to_string()) {
         return;
     }
-    #[cfg(target_arch = "wasm32")]
-    web_sys::console::warn_1(&wasm_bindgen::JsValue::from_str(&format!("ponko: {message}")));
-    #[cfg(not(target_arch = "wasm32"))]
-    eprintln!("ponko: {message}");
+    ponko_base::say!(Warn, "{message}");
 }
 
 /// A file ready to read: its document, its buffers (meshopt views

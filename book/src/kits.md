@@ -2,9 +2,8 @@
 
 > **Maturity: [experimental](maturity.md).** Game: the kits themselves.
 > Tests: each kit's `tests/game.rs`, which plays it without a window.
-> Platforms: macOS, headless. Graphics: drawn on Metal and looked at.
-> Missing: recorded runs with a real gamepad, on a phone, in a browser and on
-> Windows.
+> Platforms: macOS, headless. Graphics: a picture in each kit's chapter, none
+> compared by a test. Missing: recorded runs on a phone and on Windows.
 
 A starter kit is a small finished game that you change into your own. It has
 what every game needs and nobody likes to write first: a title, a pause menu,
