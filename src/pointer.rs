@@ -674,6 +674,10 @@ impl Ctx {
     pub(crate) fn top_sprite(&mut self, at: Vec2, all: bool, skip: Option<Entity>) -> Option<(Entity, Vec2)> {
         use crate::sprite_material::{BlendMode, SpriteMaterial};
         let camera = *crate::d2::View::camera_at(&self.camera, &self.views2d, at);
+        // Under a bar nothing shows.
+        if camera.bars.is_some() && !camera.screen_rect().contains(at) {
+            return None;
+        }
         let point = camera.screen_to_world(at);
         let mut top: Option<(Order, Entity)> = None;
         let (gfx, masks) = (&self.gfx, &mut self.pointer.masks);

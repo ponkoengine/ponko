@@ -18,7 +18,9 @@ use serde::de::{self, DeserializeOwned, DeserializeSeed, Deserializer, IntoDeser
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::notes::{FieldNote, TypeNotes, notes_of_shape, notes_of_type};
+use ponko_base::notes::{FieldNote, TypeNotes};
+
+use super::notes::{self, notes_of_shape, notes_of_type};
 use crate::schema::{FieldNotes, ValueSchema};
 
 /// What tools are told of a reflected type, asked of it when somebody wants
@@ -67,9 +69,9 @@ impl Form {
             // The fields of a component written as another type go by the
             // same names there.
             for field in notes.fields.iter().filter(|f| !f.name.is_empty()) {
-                shape.note_field(field.name, field.owned());
+                shape.note_field(field.name, notes::field(field));
             }
-            shape = shape.with(notes.whole());
+            shape = shape.with(notes::whole(notes));
         }
         known().insert(name, shape.clone());
         shape
@@ -82,7 +84,7 @@ impl Form {
     }
 
     pub(super) fn source(self) -> Option<Value> {
-        notes_of_type((self.type_name)()).map(TypeNotes::source)
+        notes_of_type((self.type_name)()).map(notes::source)
     }
 }
 
@@ -226,7 +228,7 @@ impl Node {
             Self::Optional(inner) => ValueSchema::optional(inner.into_schema(None)),
             Self::List(inner) => ValueSchema::array(inner.into_schema(None)),
             Self::Map(inner) => ValueSchema::map(inner.into_schema(None)),
-            Self::Whole(notes, inner) => inner.into_schema(None).with(notes.whole()),
+            Self::Whole(notes, inner) => inner.into_schema(None).with(notes::whole(notes)),
             Self::Tuple(name, items) => {
                 let items: Vec<_> = items.into_iter().map(|n| n.into_schema(None)).collect();
                 let numbers = items.iter().all(|i| *i == ValueSchema::Number);
@@ -254,9 +256,9 @@ impl Fields {
         // A type that reads itself through another one (`Brain`) is what it
         // says, with the fields of the other.
         let saved = notes_of_shape(self.name, &names);
-        let help = notes.and_then(TypeNotes::help);
+        let help = notes.and_then(notes::help);
         let whole = FieldNotes {
-            help: help.or_else(|| saved.and_then(TypeNotes::help)),
+            help: help.or_else(|| saved.and_then(notes::help)),
             open: self.open,
             ..FieldNotes::default()
         };
@@ -273,7 +275,7 @@ impl Fields {
             }
             let notes = FieldNotes {
                 optional: !required.contains(&name) && !(unsure && note.is_some_and(|n| !n.optional)),
-                ..note.map(FieldNote::owned).unwrap_or_default()
+                ..note.map(notes::field).unwrap_or_default()
             };
             Some((name, node.into_schema(None).with(notes)))
         });
@@ -318,7 +320,7 @@ fn enum_schema(variants: Vec<(&'static str, Node)>, notes: Option<&'static TypeN
         ValueSchema::any_of(options)
     };
     shape.with(FieldNotes {
-        help: notes.and_then(TypeNotes::help),
+        help: notes.and_then(notes::help),
         ..FieldNotes::default()
     })
 }

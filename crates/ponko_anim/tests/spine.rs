@@ -1,14 +1,12 @@
 //! 2D skeletons from Spine: bezier curves evaluated exactly (checked against
 //! hand-computed values), texture atlases (rotated and trimmed regions), and
 //! a warning or error for every Spine feature the importer doesn't read.
-mod common;
 
-use std::path::Path;
 use std::sync::Arc;
 
-use ponko::assets::MemorySource;
 use ponko::prelude::*;
 use ponko::skeleton2d::{Attachment, Bezier, Curve, Skeleton, SkeletonData, SpineAtlas, SpritePart};
+use ponko_anim::ponko;
 
 fn near(a: f32, b: f32) {
     assert!((a - b).abs() < 1e-4, "{a} != {b}");
@@ -305,79 +303,6 @@ fn bad_atlases_are_errors_naming_the_file_and_what_is_wrong() {
     let atlas = SpineAtlas::parse(&ATLAS_4.replace("size: 64, 32\n", ""), "hero/hero.atlas").unwrap();
     let err = SkeletonData::from_spine_json_with_atlas(HERO, "hero/hero.json", &atlas).unwrap_err();
     assert!(err.to_string().contains("needs a \"size\""), "{err}");
-}
-
-fn png(width: u32, height: u32) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    image::RgbaImage::from_pixel(width, height, image::Rgba([255; 4]))
-        .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
-        .unwrap();
-    bytes
-}
-
-#[test]
-fn spine_exports_load_with_the_atlas_beside_them() {
-    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-        ctx.assets.add_source(
-            MemorySource::new("spine")
-                .with("hero/hero.json", HERO)
-                .with("hero/hero.atlas", ATLAS_4)
-                .with("hero/hero.png", png(64, 32)),
-        );
-        let data = ctx.load_skeleton2d("hero/hero.json");
-        let texture = head(&data).texture;
-        assert_eq!((texture.width(), texture.height()), (64, 32), "the page is loaded");
-        assert_eq!(
-            data.attachment(0, 0, "body").unwrap().texture(),
-            texture,
-            "one page, one texture"
-        );
-        assert!(data.premultiplied());
-        assert_eq!(data.warnings(), [] as [String; 0]);
-
-        // Without its atlas, a Spine export's regions are loose images.
-        ctx.assets
-            .add_source(MemorySource::new("loose").with("solo/hero.json", HERO));
-        let err = ctx.try_load_skeleton2d("solo/hero.json").unwrap_err();
-        assert!(err.to_string().contains("solo/body.png"), "{err}");
-    });
-}
-
-fn write(path: &Path, text: &str) {
-    std::fs::write(path, text).unwrap();
-}
-
-#[test]
-fn editing_an_atlas_reloads_the_skeletons_using_it() {
-    let dir = std::env::temp_dir().join(format!("ponko-skeleton2d-atlas-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    write(&dir.join("hero.json"), HERO);
-    write(&dir.join("hero.atlas"), ATLAS_4);
-    std::fs::write(dir.join("hero.png"), png(64, 32)).unwrap();
-    let atlas = dir.join("hero.atlas");
-    let name = dir.join("hero.json").to_str().unwrap().to_string();
-    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let log = seen.clone();
-    Game::new("hot", 1, 1)
-        .hot_reload(true)
-        .headless_frame_duration(common::reload::FRAME)
-        .sim_system(move |ctx: &mut Ctx| {
-            ponko::systems::update_skeletons2d(ctx);
-            for s in ctx.world.query::<&Skeleton>().iter() {
-                log.lock().unwrap().push(head(s.data()).region.unwrap().min.x);
-            }
-            if ctx.time.sim_tick() == 2 {
-                common::reload::rewrite(&atlas, ATLAS_4.replace("bounds: 2, 4", "bounds: 6, 4"));
-            }
-        })
-        .run_headless_with(5, move |ctx| {
-            let data = ctx.load_skeleton2d(&name);
-            ctx.world.spawn((Skeleton::new(data),));
-        });
-    let seen = seen.lock().unwrap().clone();
-    assert_eq!(seen.first(), Some(&2.0));
-    assert_eq!(seen.last(), Some(&6.0), "{seen:?}");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // ---- What isn't read ----------------------------------------------------

@@ -129,6 +129,7 @@ not measured again.
 | `blender.md` | — | | | | |
 | `unity.md` | 0.2.1 | `9ea329d7` | an agent | 95 muscles, T-pose muscle values, 0.5 s LOD cross-fade, four influences above 0.001 match `ponko_unity`; the import command needs a Unity project and was not run |  |
 | `storage.md` | — | | | | |
+| `player-settings.md` | — | | | | |
 | `reflection.md` | — | | | | |
 | `determinism.md` | 0.2.1 | `9ea329d7` | an agent | `Rng::unit_vec2` integer disk sampling, `world_hash` order-free sum match the sources; the 0.45 ms hash figure is dated, not re-measured |  |
 | `spatial.md` | — | | | | |

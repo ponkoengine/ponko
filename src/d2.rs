@@ -93,7 +93,7 @@ pub use crate::ecs::{Sprite, Transform2D as Transform};
 #[doc(inline)]
 pub use crate::light2d::{
     DirectionalLight2D as DirectionalLight, Occluder2D as Occluder, PointLight2D as PointLight,
-    SpotLight2D as SpotLight,
+    SpotLight2D as SpotLight, TileShadows,
 };
 #[doc(inline)]
 pub use crate::particles2d::{

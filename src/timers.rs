@@ -376,8 +376,10 @@ impl Recent {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Component)]
 #[repr(C)] // shared with C/C++ (`PonkoLifetime`)
 pub struct Lifetime {
+    /// How long it lives.
     #[field(range = 0.0..=60.0, unit = "s")]
     seconds: f32,
+    /// How long it fades out at the end of its life.
     #[serde(default)]
     #[field(range = 0.0..=10.0, unit = "s")]
     fade: f32,

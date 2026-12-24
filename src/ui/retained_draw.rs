@@ -87,6 +87,7 @@ impl Ctx {
         self.ui.pixels = self.gfx.scale_factor;
         self.ui.events.clock = Some(self.events.clock());
         self.ui.safe_area = Some(self.window.safe_area());
+        self.ui.picture = self.camera.picture();
         self.ui.touch_screen = self.input.touch_device();
         self.ui.frame_with_text(self.window_size(), &input, &mut self.gfx.text);
         let scrolled = self.ui.wheel_consumed();
@@ -381,6 +382,7 @@ impl Ctx {
         input.dt = dt;
         self.ui.pixels = self.gfx.scale_factor;
         self.ui.safe_area = Some(self.window.safe_area());
+        self.ui.picture = self.camera.picture();
         self.ui.frame_with_text(self.window_size(), &input, &mut self.gfx.text);
         self.ui_state.retained_input_text = input.text;
     }

@@ -79,7 +79,7 @@ fn setup(ctx: &mut Ctx) {
             map.set(x, y, Some(if edge || pillar || wall { WALL } else { FLOOR }));
         }
     }
-    let shadows = map.occluder(|tile| tile == WALL);
+    let shadows = ponko::d2::TileShadows::of([WALL]);
     ctx.world.spawn((Transform::at(Vec2::ZERO), map, shadows));
 
     // Crates: sprites that cast shadows of their own.

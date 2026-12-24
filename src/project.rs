@@ -23,6 +23,7 @@ use glam::{UVec2, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::color::Color;
 use crate::error::{Error, ErrorKind};
 use crate::window::WindowFit;
 
@@ -54,6 +55,9 @@ part! {
         /// scaled by whole steps, so that every pixel stays square.
         #[field(unit = "px")]
         pixel_art: UVec2,
+        /// Never shows more of the 2D world than the picture that `pixel_art`
+        /// or `size` says, with bars of this color around it.
+        bars: Color,
         /// How the 2D world fills a window of another size: a larger one shows
         /// more of it, or shows it larger. Pixel art has a way of its own.
         fit: WindowFit,

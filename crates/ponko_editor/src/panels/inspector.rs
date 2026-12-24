@@ -777,6 +777,10 @@ impl Inspector {
                         editor.request(Request::Command("play.build"));
                     }
                 });
+                // It may well have fields: nobody knows yet.
+                if section.value.as_object().is_none_or(Map::is_empty) {
+                    return;
+                }
             }
             if section.name.starts_with("Transform") {
                 seen_from(ui, level, ids, kept);
@@ -1595,10 +1599,10 @@ impl Section {
             }
         }
         Self {
+            base: components::base_of(catalog, doc, id, &name, &value),
             before: value.clone(),
             value,
             schema,
-            base: components::base(catalog, doc, id, &name),
             mixed,
             problem: level.stage_now().and_then(|s| s.problem(id, &name)).map(str::to_string),
             known: known.is_some(),

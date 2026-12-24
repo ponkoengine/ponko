@@ -197,7 +197,7 @@ fn scale(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
             }
             ui.data_mut(|d| d.insert_temp(kept, (began, id)));
         }
-        write(value, false, &before, &values);
+        write(value, places[0].whole, &before, &values);
     } else if !ui.input(|input| input.pointer.any_down()) && !ui.ctx().text_edit_focused() {
         ui.data_mut(|d| d.remove::<(Vec<f64>, u64)>(kept));
     }
@@ -241,6 +241,13 @@ mod tests {
         write(&mut saved, false, &[], &own.to_array().map(f64::from));
         assert_eq!(turns_apart(&saved, &to), [false, true, false]);
         assert!((angles(Quat::from_array([0, 1, 2, 3].map(|i| read(&to, 4)[i] as f32)))[1] - 35.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_size_in_whole_numbers_stays_whole_when_it_keeps_its_proportions() {
+        let mut saved = serde_json::json!([1280, 720]);
+        write(&mut saved, true, &[1280.0, 720.0], &[1000.0, 562.5]);
+        assert_eq!(saved, serde_json::json!([1000, 563]));
     }
 
     #[test]

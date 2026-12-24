@@ -493,6 +493,7 @@ pub struct Game {
     /// Reload asset and data files when they change (`PONKO_HOT_RELOAD` overrides).
     hot_reload: bool,
     pixel_art: Option<crate::d2::PixelPerfect>,
+    bars: Option<crate::color::Color>,
     window_fit: crate::window::WindowFit,
     resizable: bool,
     default_filter: crate::texture::TextureFilter,
@@ -1192,6 +1193,7 @@ impl Game {
             control: control::env_control(),
             hot_reload: cfg!(debug_assertions),
             pixel_art: None,
+            bars: None,
             window_fit: Default::default(),
             resizable: true,
             default_filter: Default::default(),
@@ -2972,8 +2974,9 @@ impl Game {
     ///   ([`d2::FollowCamera`](crate::d2::FollowCamera)) stands still on the
     ///   screen. `ctx.camera.position` keeps where the game put it.
     ///
-    /// A window that isn't an exact multiple shows a little more of the
-    /// world around the edges. The engine keeps `ctx.camera.zoom` right when
+    /// A window that isn't an exact multiple shows more of the world around
+    /// the edges, up to twice as much; [`with_bars`](Self::with_bars) shows
+    /// exactly the picture instead. The engine keeps `ctx.camera.zoom` right when
     /// the window changes; multiply it by a whole number to look closer.
     ///
     /// UI and text are drawn at the display's own density and stay smooth.
@@ -2992,6 +2995,34 @@ impl Game {
         pixels.snap = false;
         self.pixel_art = Some(pixels);
         self.default_filter = crate::texture::TextureFilter::Nearest;
+        self
+    }
+
+    /// Never shows more of the 2D world than the game's picture, with bars of
+    /// `color` around it in a window of another shape. For a game whose rooms
+    /// are one picture each, or that hides something just outside it.
+    ///
+    /// The picture is what [`pixel_art`](Self::pixel_art) says, or else as
+    /// large as the game's own size and grows with the window
+    /// ([`WindowFit::Scale`](crate::window::WindowFit::Scale)). The bars cover
+    /// everything but the UI. Screens and HUDs are laid out in the picture,
+    /// [`ctx.camera.screen_rect()`](crate::d2::Camera::screen_rect) says where
+    /// it is, and split screen divides it.
+    /// [`ctx.camera.bars`](crate::d2::Camera::bars) changes them while the
+    /// game runs.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("Crab Quest", 1000, 700)
+    ///     .pixel_art(320, 180)
+    ///     .with_bars(Color::BLACK)
+    ///     .run_headless_with(0, |ctx| {
+    ///         assert_eq!(ctx.camera.visible_rect().size(), vec2(320.0, 180.0));
+    ///         assert_eq!(ctx.camera.screen_rect(), Rect::new(20.0, 80.0, 960.0, 540.0));
+    ///     });
+    /// ```
+    pub fn with_bars(mut self, color: crate::color::Color) -> Self {
+        self.bars = Some(color);
         self
     }
 
@@ -3204,9 +3235,10 @@ impl Game {
         }
         ctx.gfx.vsync = self.vsync;
         ctx.gfx.default_filter = self.default_filter;
+        ctx.camera.bars = self.bars;
         if let Some(pixels) = self.pixel_art {
             ctx.camera.set_pixel_art(pixels);
-        } else if self.window_fit == crate::window::WindowFit::Scale {
+        } else if self.window_fit == crate::window::WindowFit::Scale || self.bars.is_some() {
             ctx.camera
                 .set_drawn_for(Vec2::new(self.width as f32, self.height as f32));
         }

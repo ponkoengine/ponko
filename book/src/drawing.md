@@ -779,8 +779,7 @@ ctx.world.spawn((
     SpotLight { outer_angle: 0.4, ..Default::default() },
 ));
 // The walls (tile 1) of the map cast shadows; so does a crate.
-let walls = map.occluder(|tile| tile == WALL);
-ctx.world.spawn((Transform::at(Vec2::ZERO), map, walls));
+ctx.world.spawn((Transform::at(Vec2::ZERO), map, TileShadows::of([WALL])));
 ctx.world.spawn((
     Transform::at(vec2(220.0, 150.0)),
     Sprite::new(crate_box),
@@ -815,9 +814,11 @@ crates; L adds a hundred lights and N turns the normal maps off.
 - **Shadows**: each light with `shadows: true` is blocked by the edges of the
   occluders within its range (a directional light: within the view). The
   occluder itself stays lit; only what is behind it goes dark. Occluders
-  turn, scale and mirror with their transform, and `TileMap::occluder`
-  merges a map's walls into one outline, so a wall of a hundred tiles is a
-  few edges. Shadows are hard-edged.
+  turn, scale and mirror with their transform. `TileShadows` merges a map's
+  walls into one outline, so a wall of a hundred tiles is a few edges, and
+  follows the map: a wall that breaks lets the light through. In a level from
+  Tiled or LDtk, [name the walls once](tiles.md#walls-that-block-light).
+  Shadows are hard-edged.
 - **Normal maps**: `ctx.gfx.set_normal_map(texture, Some(normals))` gives every
   sprite and tile drawn from `texture` a normal map: an image of the same size
   in tangent space, green pointing up the image (the common "OpenGL" style).
@@ -840,7 +841,7 @@ crates; L adds a hundred lights and N turns the normal maps off.
 - **From C and C++**: the light components are plain structs
   (`ponko::point_light2d` and the others, from `point_light2d_default()`),
   and the context has `set_occluder2d_rect` (and `_circle`, `_polygon`,
-  `_line`), `set_tilemap_occluder`, `set_ambient_light2d` and
+  `_line`), `set_tile_shadows`, `set_ambient_light2d` and
   `set_normal_map`.
 
 Lights are reflected as `"PointLight2D"`, `"SpotLight2D"`,

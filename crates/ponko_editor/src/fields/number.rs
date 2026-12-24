@@ -685,9 +685,9 @@ pub fn saved(number: &Number, x: f64) -> Value {
     if !number.whole {
         num(x as f32)
     } else if x >= 0.0 {
-        json!(x as u64)
+        json!(x.round() as u64)
     } else {
-        json!(x as i64)
+        json!(x.round() as i64)
     }
 }
 
