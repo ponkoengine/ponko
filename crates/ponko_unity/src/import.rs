@@ -898,6 +898,9 @@ impl<'p> Importer<'p> {
     }
 
     fn shader_name(&self, m: &UnityMaterial) -> String {
+        if let Some(name) = crate::material::builtin_shader(m.shader.as_deref(), m.shader_file_id) {
+            return name;
+        }
         match m.shader.as_deref() {
             Some(BUILTIN) | None => format!("built-in shader {}", m.shader_file_id),
             Some(g) => self.project.path_of(g).map_or_else(
