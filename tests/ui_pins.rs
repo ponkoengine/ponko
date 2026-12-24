@@ -347,3 +347,42 @@ fn tags_kept_apart_go_up_instead_of_covering_each_other() {
         },
     );
 }
+
+#[test]
+fn a_level_load_takes_the_tags_of_the_old_level_away() {
+    // The new level's only thing gets the id of the old one's.
+    let mut level = String::new();
+    Game::new("level", 1, 1).run_headless_with(0, |ctx| {
+        ctx.world.spawn((d2::Transform::at(vec2(50.0, 60.0)),));
+        level = serde_json::to_string(&ctx.world.save().unwrap()).unwrap();
+    });
+    run(
+        6,
+        move |ctx| {
+            ctx.assets
+                .add_source(ponko::assets::MemorySource::new("mem").with("two.json", level));
+            let _ = ctx.ui.pin_each::<d2::Transform>(|ui, e, at| {
+                ui.label(ui.world_layer(), "")
+                    .name(format!("at {}", at.position.x))
+                    .pin_to(e, Vec3::ZERO)
+            });
+            let hero = ctx.world.spawn((d2::Transform::at(vec2(300.0, 200.0)),));
+            vec![tag(&mut ctx.ui, hero, Vec3::ZERO)]
+        },
+        |ctx, frame, rects| match frame {
+            3 => {
+                assert!(rects[0].is_some(), "the hero's tag shows");
+                assert!(ctx.ui.try_find("at 300").is_ok());
+                let hero = ctx.world.query::<Entity>().iter().next().unwrap();
+                ctx.load_scene("two.json").unwrap();
+                assert!(ctx.world.is_alive(hero), "the id names a thing of the new level");
+            }
+            5 => {
+                assert!(rects[0].is_none(), "the hero's tag went with the hero");
+                assert!(ctx.ui.try_find("at 300").is_err(), "so did the one of pin_each");
+                assert!(ctx.ui.try_find("at 50").is_ok(), "the new thing has its own");
+            }
+            _ => {}
+        },
+    );
+}

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" tiledversion="1.11.0" orientation="orthogonal" renderorder="right-down" width="20" height="12" tilewidth="16" tileheight="16" infinite="0" backgroundcolor="#8ec8f0" nextlayerid="3" nextobjectid="5">
+ <tileset firstgid="1" source="../tutorial_2d/cove.tsx"/>
+ <layer id="1" name="Ground" width="20" height="12">
+  <data encoding="csv">
+3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,
+3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,
+3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,
+3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,
+3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,
+3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,
+3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,
+3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,
+3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,
+3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,
+3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,
+3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3
+</data>
+ </layer>
+ <objectgroup id="2" name="Objects">
+  <object id="1" type="Door" x="288" y="96">
+   <properties>
+    <property name="to" value="rooms/crypt.tmx"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="2" type="Chest" x="96" y="64">
+   <point/>
+  </object>
+  <object id="3" type="Coin" x="128" y="128">
+   <point/>
+  </object>
+  <object id="4" type="Coin" x="160" y="128">
+   <point/>
+  </object>
+ </objectgroup>
+</map>

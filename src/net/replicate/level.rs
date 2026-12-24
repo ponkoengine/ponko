@@ -198,7 +198,7 @@ impl Ctx {
 
     /// Client: loads the level the server announced. Called at the start of
     /// a frame, so a frame that says "loading" was shown before.
-    pub(crate) fn enter_level(&mut self) {
+    pub(crate) fn enter_shared_level(&mut self) {
         let Some(inner) = &mut self.net.replication.inner else {
             return;
         };

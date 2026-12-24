@@ -2297,13 +2297,19 @@ template<class T> struct field_info {
 };
 /// Describes member `m` of component `T` for reflection: tools and agents
 /// see it as JSON under `name`, and world saves include it. Fields of type
-/// float, double, (u)int8..64_t, bool, vec2 and color; entities are uint64_t.
+/// float, double, (u)int8..64_t, bool, vec2 and color; for an entity use entity_field.
 template<class T, class M> field_info<T> field(const char* name, M T::*m) {
     static_assert(std::is_default_constructible<T>::value, "reflected components must be default-constructible");
     const T sample{};
     const auto offset = std::size_t(reinterpret_cast<const char*>(&(sample.*m)) - reinterpret_cast<const char*>(&sample));
     field_info<T> info;
     info.raw = {name, std::uint32_t(detail::field_type<typename std::remove_cv<M>::type>::value), offset};
+    return info;
+}
+/// field for a member that names an entity: after a level or a save is loaded it names the entity that one is now.
+template<class T> field_info<T> entity_field(const char* name, entity T::*m) {
+    field_info<T> info = field(name, m);
+    info.raw.kind = PONKO_FIELD_ENTITY;
     return info;
 }
 /// Where a game's time and allocations went: frame times, systems, your
@@ -3242,6 +3248,9 @@ public:
     /// saves, scenes and save slots, true puts it back. Levels mark everything
     /// but their prefab objects. Throws if `e` is dead.
     void set_saved(entity e, bool saved) { valid(); detail::check(ponko_world_set_saved(raw_, e, saved)); }
+    /// `e` belongs to the level whose root is `level` (Rust `BelongsToLevel`): it goes with it, and an entered level
+    /// remembers it. 0 takes it out of its level, to carry it along. Throws if `e` is dead.
+    void set_level(entity e, entity level) { valid(); detail::check(ponko_world_set_level(raw_, e, level)); }
     /// Whether world saves hold `e` (see set_saved). Throws if `e` is dead.
     bool saved(entity e) const { valid(); bool result = false; detail::check(ponko_world_is_saved(raw_, e, &result)); return result; }
     /// Whether only the shadow maps draw `e`'s model (Rust `ShadowOnly`):
@@ -15093,21 +15102,31 @@ struct level_options {
     /// Spawn none of the objects a world save holds (the prefab objects): for
     /// spawning the level again after load_world, which brings them back.
     bool without_saved_objects = false;
+    /// enter_level: classes (or names) of objects that are as in the file each time, like enemies that come back.
+    std::vector<std::string> forgets;
+    /// enter_level: classes (or names) of which only what is gone is remembered, for smaller saves.
+    std::vector<std::string> remembers_only_gone;
 };
 /// A spawned level object's data: where it is, its shape, its tile.
 using level_object = PonkoLevelObject;
 
 namespace detail {
-inline entity spawn_level(ctx& c, const char* path, vec2 at, const level_options& options, bool at_world_position,
-                          const std::vector<std::pair<std::string, std::string>>& reflection) {
-    std::vector<const char*> prefab_classes, prefab_paths, solid, one_way, shadows, classes, components;
+/// Runs `f` with `options` as the C struct.
+template<class F>
+entity with_level_options(const level_options& options, bool at_world_position,
+                          const std::vector<std::pair<std::string, std::string>>& reflection, F f) {
+    std::vector<const char*> prefab_classes, prefab_paths, classes, components;
+    const auto names = [](const std::vector<std::string>& list) {
+        std::vector<const char*> out;
+        for (const auto& s : list) out.push_back(s.c_str());
+        return out;
+    };
+    const auto solid = names(options.solid), one_way = names(options.one_way), shadows = names(options.shadows),
+               forgets = names(options.forgets), only_gone = names(options.remembers_only_gone);
     for (const auto& p : options.prefabs) {
         prefab_classes.push_back(p.first.c_str());
         prefab_paths.push_back(p.second.c_str());
     }
-    for (const auto& s : options.solid) solid.push_back(s.c_str());
-    for (const auto& s : options.one_way) one_way.push_back(s.c_str());
-    for (const auto& s : options.shadows) shadows.push_back(s.c_str());
     for (const auto& m : reflection) {
         classes.push_back(m.first.c_str());
         components.push_back(m.second.c_str());
@@ -15129,9 +15148,19 @@ inline entity spawn_level(ctx& c, const char* path, vec2 at, const level_options
     o.classes = classes.data();
     o.components = components.data();
     o.mapping_count = classes.size();
+    o.forgets = forgets.data();
+    o.forgets_count = forgets.size();
+    o.only_gone = only_gone.data();
+    o.only_gone_count = only_gone.size();
     entity root = 0;
-    check(ponko_ctx_spawn_level_ex(c.raw(), path, at, &o, &root));
+    check(f(&o, &root));
     return root;
+}
+inline entity spawn_level(ctx& c, const char* path, vec2 at, const level_options& options, bool at_world_position,
+                          const std::vector<std::pair<std::string, std::string>>& reflection) {
+    return with_level_options(options, at_world_position, reflection, [&](const PonkoLevelOptionsEx* o, entity* root) {
+        return ponko_ctx_spawn_level_ex(c.raw(), path, at, o, root);
+    });
 }
 } // namespace detail
 
@@ -15189,6 +15218,57 @@ inline bool despawn_level(ctx& c, entity root) {
     detail::check(s);
     return true;
 }
+/// Spawns a Tiled or LDtk level that remembers what happens in it (Rust `Ctx::enter_level`): after leave_level it
+/// comes back as it was left. World saves hold what every level remembers and which are open, and load_world opens
+/// those again. Its name is its path (`path#level` with level_options::level); one that is open gives its root.
+inline entity enter_level(ctx& c, const char* path, vec2 at, const level_options& options = {}) {
+    return detail::with_level_options(options, false, {}, [&](const PonkoLevelOptionsEx* o, entity* root) {
+        return ponko_ctx_enter_level(c.raw(), nullptr, path, at, o, root);
+    });
+}
+/// enter_level with a name of its own, for one file that is several places.
+inline entity enter_level_as(ctx& c, const char* name, const char* path, vec2 at, const level_options& options = {}) {
+    return detail::with_level_options(options, false, {}, [&](const PonkoLevelOptionsEx* o, entity* root) {
+        return ponko_ctx_enter_level(c.raw(), name, path, at, o, root);
+    });
+}
+/// enter_level for a .glb or .gltf file, at a place in 3D. `name` null: the path.
+inline entity enter_level3d(ctx& c, const char* path, transform3d at, const level_options& options = {},
+                            const char* name = nullptr) {
+    return detail::with_level_options(options, false, {}, [&](const PonkoLevelOptionsEx* o, entity* root) {
+        return ponko_ctx_enter_level3d(c.raw(), name, path, at, o, root);
+    });
+}
+/// Takes an entered level out of the world and remembers how it is; false if `root` isn't one. despawn_level takes
+/// it away and forgets what happened since it was entered.
+inline bool leave_level(ctx& c, entity root) {
+    const PonkoStatus s = ponko_ctx_leave_level(c.raw(), root);
+    if (s == PONKO_NOT_FOUND) return false;
+    detail::check(s);
+    return true;
+}
+/// The root of the entered level called `name`, nothing if it isn't open: finds the open level after load_world.
+inline std::optional<entity> entered_level(ctx& c, const char* name) {
+    entity root = 0;
+    const PonkoStatus s = ponko_ctx_entered_level(c.raw(), name, &root);
+    if (s == PONKO_NOT_FOUND) return std::nullopt;
+    detail::check(s);
+    return root;
+}
+/// What the entered level at `root` is called: its path, or the name it was entered with. Throws if it isn't one.
+inline std::string level_name(ctx& c, entity root) {
+    return detail::read_text([&](char* b, std::size_t n, std::size_t* len) { return ponko_ctx_level_name(c.raw(), root, b, n, len); });
+}
+/// Whether the level `name` was left before.
+inline bool remembers_level(ctx& c, const char* name) {
+    bool r = false;
+    detail::check(ponko_ctx_remembers_level(c.raw(), name, &r));
+    return r;
+}
+/// The level `name` starts over the next time it is entered.
+inline void forget_level(ctx& c, const char* name) { detail::check(ponko_ctx_forget_level(c.raw(), name)); }
+/// Every level starts over: for a new game.
+inline void forget_levels(ctx& c) { detail::check(ponko_ctx_forget_level(c.raw(), nullptr)); }
 /// Every entity a level spawned (layers, objects, colliders), root excluded.
 inline std::vector<entity> level_entities(ctx& c, entity root) {
     PonkoWorld* w = ponko_ctx_world(c.raw());

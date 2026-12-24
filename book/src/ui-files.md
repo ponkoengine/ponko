@@ -99,6 +99,13 @@ button, and say so at the top of the file:
 If that button is hidden, as "Continue" on a title screen without a save is,
 the menu opens on the first one that isn't.
 
+From there the arrow keys and a controller go to whatever is nearest that way.
+Where a player expects another one, the button names it:
+
+```json
+"neighbors": { "down": "quit", "right": "shop" }
+```
+
 This is the pause menu of the example:
 
 ```json
@@ -338,6 +345,30 @@ For a game in several languages, name texts by their key in the
 [string tables](localization.md) instead: `text_key`, `tooltip_key`,
 `placeholder_key`, `accessible_name_key`, `item_keys`. The values go into those
 texts, too.
+
+## What a player stumbles over
+
+`Ui::check` looks over a menu as it was laid out last and says what is wrong for
+a player: text that is cut, things outside the window or under a phone's camera,
+letters too small to read, controls that a controller doesn't reach or a finger
+doesn't hit. A test holds a menu to it, on every screen and in every language it
+is for:
+
+```rust,no_run
+# use ponko::prelude::*;
+use ponko::ui::{ScreenMode, UiInput, UiLimits};
+# fn title_screen_is_fine(ctx: &mut Ctx) {
+let title = ctx.ui.open("ui/title.json", ScreenMode::Modeless);
+ctx.ui.frame(vec2(844.0, 390.0), &UiInput::default());
+let flaws = ctx.ui.check(title, &UiLimits::touch());
+assert!(flaws.is_empty(), "{flaws:?}");
+# }
+```
+
+What is meant to be so is said on the node, or on the box around it:
+`"fine": ["letters"]`. The words are `cut`, `outside`, `covered`, `letters`,
+`unreachable` and `target`. [The editor](new-editor.md#on-every-screen) shows
+the same while a menu is made.
 
 ## For tools
 

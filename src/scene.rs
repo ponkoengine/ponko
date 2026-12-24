@@ -18,7 +18,7 @@ use glam::Vec2;
 use ponko_ecs::{Component, Entity};
 
 mod level;
-pub(crate) use level::came_back;
+pub(crate) use level::{came_back, changes, leave_out_placed, placed_by_parent};
 mod prefab;
 mod text;
 pub(crate) use prefab::{PrefabEntry, PrefabFile, PrefabFiles};
@@ -111,7 +111,7 @@ impl Ctx {
     /// | Positional sounds | A sound playing from an entity stops at the next audio update unless that entity still has the same playing source; other sounds and music keep playing. |
     /// | Light, sky, fog, weather, picture | The level's [`LevelLook`], if it has one; the look of the level before goes. What neither says is kept. |
     /// | Camera | Goes to the start the level's look gives, else kept. |
-    /// | Retained UI, input, time, random seed | Kept: they belong to the game, not the scene. |
+    /// | Retained UI, input, time, random seed | Kept: they belong to the game, not the scene. What is [pinned](crate::ui::UiBuilder::pin_to) to an entity goes with it; [`pin_each`](crate::ui::Ui::pin_each) makes tags for the new ones. |
     /// | 3D UI panels (`UiPanel3D`, with the `3d` feature) | Components: gone with their entities. Which panel had the keyboard is forgotten, so a new panel with the old one's id doesn't get it without a click. |
     /// | Temporal history (TAA, temporal AO, reflections) | Reset, as by `reset_temporal_history` (`3d` feature): the new scene's models have no motion from the old one's. |
     /// | Lockstep networking ([`net`](Self::net)) | Not synchronized: a load changes only this peer. In a session, load from a simulation system (every peer runs it at the same tick) or in setup (every peer runs it before the first tick). Loads from frame, late and draw systems, and tools' loads (the editor's Stop, the control endpoint), are refused while a session is connecting or running. After a session is lost, loads are local again. |
@@ -340,6 +340,7 @@ impl Ctx {
         #[cfg(feature = "3d")]
         self.gltf_before_world_load(save);
         crate::timers::before_world_load(&mut self.world, save);
+        self.levels_before_world_load(save);
         // Migrated first, so the assets are found under the current names.
         let save = crate::reflect::migrate_save(&self.world, save)?;
         self.load_assets_named(&save, Missing::StandsIn)?;
@@ -357,6 +358,7 @@ impl Ctx {
         }
         self.commands = self.world.commands();
         self.scene_loads += 1;
+        self.ui.forget_pins();
         // The camera rigs cut to the hero of the new world, who may have the
         // id of the old one.
         self.world.remove_resource::<crate::camera::feed::FedTarget>();
@@ -394,6 +396,7 @@ impl Ctx {
             code.follow(&self.world);
             self.world.insert_resource(code);
         }
+        self.open_saved_levels(&save);
         self.net.replication.world_replaced(&mut self.world);
         self.dress_replicas();
         match change.seconds {
@@ -583,6 +586,10 @@ impl Ctx {
         let mut todo = vec![root];
         while let Some(e) = todo.pop() {
             todo.extend(self.world.children(e));
+            if self.world.has::<crate::tilemap::LevelRoot>(e) || self.world.has::<crate::level_memory::Entered>(e) {
+                let belong = self.world.query_ref::<(Entity, &crate::level_memory::BelongsToLevel)>();
+                todo.extend(belong.iter().filter(|(_, of)| of.0 == e).map(|(e, _)| e));
+            }
             if let Some(level) = self.world.get::<crate::tilemap::LevelRoot>(e) {
                 todo.extend(&level.entities);
             }
@@ -964,7 +971,7 @@ fn field_names(json: &Value, component: &str, field: &str, out: &mut Vec<String>
 /// there's none).
 /// Whether `path` names a glTF file (`.gltf` or `.glb`), which
 /// [`Ctx::spawn_prefab`](crate::ctx::Ctx::spawn_prefab) spawns as a scene.
-fn is_gltf(path: &str) -> bool {
+pub(crate) fn is_gltf(path: &str) -> bool {
     let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str());
     ext.is_some_and(|e| e.eq_ignore_ascii_case("gltf") || e.eq_ignore_ascii_case("glb"))
 }

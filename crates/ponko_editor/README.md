@@ -80,6 +80,7 @@ The rest of this page is for people who work on it.
 | `runner.rs` | The build and the running games, each with a thread of its own |
 | `cargo.rs`, `problems.rs` | Running cargo; what the compiler and a panic say, with the place in the code |
 | `remote.rs` | The connection to a running game |
+| `elsewhere.rs` | Finding games that the editor didn't start, and looking into one |
 | `running.rs`, `panels/live.rs` | Looking into the running game: what is known of it, what was changed there by hand and where that can be kept; how the hierarchy and the inspector show it |
 | `code.rs` | Where a type is written; opening a line in the person's code editor |
 | `new_component.rs`, `new_code.rs` | The form for a new component of the game; the code it writes |
@@ -276,7 +277,9 @@ asked through the endpoint (`remote.rs`; [the
 guide](https://ponko.dev/guide/control.html) lists the requests). It is
 another process: when it crashes, the Log panel shows the panic with the line
 in the project, and nothing it does changes the level. One that doesn't end
-when it is asked is ended after two seconds.
+when it is asked is ended after two seconds. A game that was started elsewhere
+(`elsewhere.rs`) has the same thread, without a process or pictures, and is
+let go of instead of ended.
 
 A game in the Game tab talks to `ponko::shown`: it draws into one of four
 pictures (textures both programs have on macOS, else a file in memory), and
