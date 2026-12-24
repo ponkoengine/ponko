@@ -6,9 +6,9 @@
 //! assertion on purpose; `--variant fixed` passes. No window is opened
 //! unless you pass `--windowed`.
 //!
-//!   `cargo run --example validation_bundle -- --out target/bundles/buggy --variant buggy`
-//!   `cargo run --example validation_bundle -- --out target/bundles/fixed --variant fixed --launch`
-//!   `cargo run --example validation_bundle -- compare target/bundles/buggy target/bundles/fixed`
+//!   `cargo run -p ponko_mcp --example validation_bundle -- --out target/bundles/buggy --variant buggy`
+//!   `cargo run -p ponko_mcp --example validation_bundle -- --out target/bundles/fixed --variant fixed --launch`
+//!   `cargo run -p ponko_mcp --example validation_bundle -- compare target/bundles/buggy target/bundles/fixed`
 //!
 //! Making a bundle: `--out DIR` (must be empty or missing), `--variant
 //! buggy|fixed`, `--seed N`, `--step "program args"` (repeatable; run first,

@@ -670,9 +670,7 @@ impl Editor {
             return;
         };
         project.solid |= matches!(file.physics.gravity, Some(ponko::project::Gravity::Solid(_)));
-        if let Some(size) = file.window.size {
-            project.window = Some(size.as_vec2().to_array());
-        }
+        project.sizes = project.in_code.with(&file);
         let list = |of: &Option<Vec<String>>| of.clone().unwrap_or_default();
         self.catalog
             .take_layers(&list(&file.physics.layers), &file.physics.apart.unwrap_or_default());
@@ -706,6 +704,9 @@ impl Editor {
 
     /// Asks the system for a project folder; the window stays alive.
     pub fn pick_project(&mut self) {
+        if !self.opens_programs {
+            return;
+        }
         let (send, picked) = channel();
         let dialog = rfd::AsyncFileDialog::new().set_title("Open a project folder");
         let dialog = match self.settings.recent.first().and_then(|r| r.path.parent()) {

@@ -17,8 +17,8 @@ out="${2:-target/validation-bundles-native}"
 rm -rf "$out"
 mkdir -p "$out"
 
-cargo build --example validation_bundle
-tool() { cargo run --quiet --example validation_bundle -- "$@"; }
+cargo build -p ponko_mcp --example validation_bundle
+tool() { cargo run --quiet -p ponko_mcp --example validation_bundle -- "$@"; }
 run() {
   tool --out "$1" --launch-program "$game" --scenario "$2" \
     --launch-env UNITS=400 --launch-env SEED=7 --launch-env TICKS=1000000 --redact-paths

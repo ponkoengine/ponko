@@ -1,0 +1,16 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "safe_area": true,
+  "root": {
+    "kind": "column",
+    "layout": { "width": "fill", "height": "fill", "padding": [16, 16, 16, 88], "align": "center", "spread": "end" },
+    "children": [
+      {
+        "kind": "column",
+        "name": "lines",
+        "layout": { "width": "100%", "max_width": 760, "gap": 6, "align": "center" }
+      }
+    ]
+  }
+}

@@ -229,7 +229,7 @@ impl WindowImage {
     }
 }
 /// How the 2D world fills a window of another size or shape than the game was
-/// made for ([`Game::window_fit`](crate::Game::window_fit)).
+/// made for ([`Game::window_fit`](crate::game::Game::window_fit)).
 #[derive(ponko_macros::Describe, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -240,7 +240,7 @@ pub enum WindowFit {
     ShowMore,
     /// Things grow and shrink with the window, so that all of the game's own
     /// size is always seen. A window of another shape shows more at two sides,
-    /// or [bars](crate::Game::with_bars).
+    /// or [bars](crate::game::Game::with_bars).
     Scale,
 }
 

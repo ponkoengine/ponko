@@ -563,7 +563,9 @@ fn read(path: &Path, file: &Asset) -> Facts {
     facts
 }
 
-/// Whether a JSON file is a table of texts: it names its language.
+/// Whether a JSON file is a table of texts: it names its language. A damaged
+/// one still is, or it would be gone from the translations without a word,
+/// and another be written over it.
 fn is_language(text: &[u8]) -> bool {
     #[derive(serde::Deserialize)]
     struct Table {
@@ -572,7 +574,14 @@ fn is_language(text: &[u8]) -> bool {
         #[serde(rename = "strings")]
         _strings: HashMap<String, IgnoredAny>,
     }
-    serde_json::from_slice::<Table>(text).is_ok()
+    match serde_json::from_slice::<Table>(text) {
+        Ok(_) => true,
+        Err(error) if error.is_data() => false,
+        Err(_) => {
+            let has = |key: &[u8]| text.windows(key.len()).any(|part| part == key);
+            has(b"\"language\"") && has(b"\"strings\"")
+        }
+    }
 }
 
 /// How a file begins, and a number for its size, its beginning and its end.
@@ -723,6 +732,15 @@ mod tests {
         );
         assert_eq!(path_beside("maps/a.tmx", "maps/sand.png"), "sand.png");
         assert_eq!(path_beside("maps/in/a.tmx", "crab.png"), "../../crab.png");
+    }
+
+    #[test]
+    fn a_damaged_table_of_texts_is_still_one() {
+        let whole = br#"{ "language": "de", "strings": { "play": "Spielen" } }"#;
+        assert!(is_language(whole));
+        assert!(is_language(&whole[..whole.len() - 12]));
+        assert!(!is_language(br#"{ "language": 3, "strings": {} }"#));
+        assert!(!is_language(br#"{ "language": "de" "#));
     }
 
     #[test]

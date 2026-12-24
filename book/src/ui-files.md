@@ -154,6 +154,7 @@ if ctx.ui.action(page, "volume")
 | `ctx.ui.open_hud(path)` | A HUD: under every menu, without the input. |
 | `ctx.ui.close(screen)` | Closes either, wherever in the stack it is. |
 | `Game::state_screen_file(state, path, mode)` | Up as long as the game is in a [state](states.md). |
+| `Game::state_hud(state, path)` | A HUD, up as long as the game is in a state, also under its pause menu. |
 | `ctx.ui.file_screen(path)` | The one that is open, for a system that didn't open it. |
 | `ctx.ui.add_file(parent, path)` | Part of a screen made in code. |
 | `ctx.ui.load(path)` | Only makes the nodes, for you to push. They stay until you remove them. |
@@ -243,6 +244,12 @@ If the items change their order, tell which is which with `row.key(item.id)`.
 Then the focus stays on its item when the list is sorted. The arrows and the
 D-pad go from row to row and scroll. In rows with nothing to press the list
 itself has the focus, and `ctx.ui.selected(list)` is the row that was chosen.
+
+What can be dragged says so in the row's file, `"draggable": true` or a value
+of the row, `"{full}"`. What it can be let go on says `"drop_target": true`.
+With a controller confirm picks it up, the arrows choose and confirm lets go.
+`ctx.ui.dropped_row(screen, "bag", "chest")` then gives the two rows, and the
+game moves the item.
 
 In C++:
 

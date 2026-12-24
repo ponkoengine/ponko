@@ -18,10 +18,10 @@ pub(super) fn mesh_by_name(world: &World, name: &str) -> Result<crate::render::M
 /// A [`LodRenderer`](crate::render::LodRenderer) as JSON: the mesh by its file name.
 #[derive(Serialize, serde::Deserialize)]
 #[serde(rename = "LodRenderer", default, deny_unknown_fields)]
-struct LodRendererJson {
-    mesh: Option<String>,
-    offset: crate::d3::Transform,
-    color: crate::color::Color,
+pub(super) struct LodRendererJson {
+    pub(super) mesh: Option<String>,
+    pub(super) offset: crate::d3::Transform,
+    pub(super) color: crate::color::Color,
 }
 
 impl Default for LodRendererJson {
@@ -36,7 +36,7 @@ impl Default for LodRendererJson {
 
 #[derive(Serialize, serde::Deserialize, Default)]
 #[serde(rename = "LodShadow", deny_unknown_fields)]
-enum LodShadowJson {
+pub(super) enum LodShadowJson {
     #[default]
     Same,
     Casters(Vec<LodRendererJson>),
@@ -44,20 +44,20 @@ enum LodShadowJson {
 
 #[derive(Serialize, serde::Deserialize, Default)]
 #[serde(rename = "LodLevel", default, deny_unknown_fields)]
-struct LodLevelJson {
-    screen_height: f32,
-    fade_width: f32,
-    renderers: Vec<LodRendererJson>,
-    shadow: LodShadowJson,
+pub(super) struct LodLevelJson {
+    pub(super) screen_height: f32,
+    pub(super) fade_width: f32,
+    pub(super) renderers: Vec<LodRendererJson>,
+    pub(super) shadow: LodShadowJson,
 }
 
 /// A [`LodGroup`](crate::render::LodGroup) as JSON, its meshes by file name.
 #[derive(Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct LodGroupJson {
-    size: f32,
-    center: glam::Vec3,
-    levels: Vec<LodLevelJson>,
+    pub(super) size: f32,
+    pub(super) center: glam::Vec3,
+    pub(super) levels: Vec<LodLevelJson>,
 }
 
 impl Default for LodGroupJson {

@@ -215,6 +215,31 @@ fn system_service<'local>(
     .l()
 }
 
+/// Whether the player turned "Remove animations" on.
+pub(crate) fn animations_off() -> bool {
+    with_activity("asking whether animations are off", |env, activity| {
+        let resolver = env
+            .call_method(
+                activity,
+                jni_str!("getContentResolver"),
+                jni_sig!("()Landroid/content/ContentResolver;"),
+                &[],
+            )?
+            .l()?;
+        let name = env.new_string("animator_duration_scale")?;
+        let scale = env
+            .call_static_method(
+                jni_str!("android/provider/Settings$Global"),
+                jni_str!("getFloat"),
+                jni_sig!("(Landroid/content/ContentResolver;Ljava/lang/String;F)F"),
+                &[JValue::Object(&resolver), JValue::Object(&name), JValue::Float(1.0)],
+            )?
+            .f()?;
+        Ok(scale == 0.0)
+    })
+    .unwrap_or(false)
+}
+
 /// Whether the app is debuggable (`android:debuggable`, as a package
 /// signed with the debug key is).
 fn debuggable() -> bool {

@@ -1281,6 +1281,13 @@ impl Input {
         }
     }
 
+    /// Which actions a press starts and the next one stops.
+    pub(crate) fn set_press_once(&mut self, actions: &std::collections::BTreeSet<String>) {
+        if self.actions.set_press_once(actions) {
+            self.refresh_actions();
+        }
+    }
+
     pub(crate) fn refresh_actions(&mut self) {
         self.refresh_actions_for(false);
     }

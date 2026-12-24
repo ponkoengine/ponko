@@ -13,12 +13,12 @@ use crate::render::shader_code::ShaderDevice as _;
 use std::ops::Range;
 
 use super::skinning;
-use crate::handle::{INDEX_MASK, write_slot};
 use crate::render::Material;
 use crate::render::gpu_textures::TextureTable;
 use crate::render::gpu3d::material_input_rules::MaterialInputMode;
 use crate::render::traffic::{Counted, NewBuffer, Upload};
 use crate::three::{GpuMaterialDesc, GpuMaterialInputs, MaterialTextures, MeshData, linear};
+use ponko_base::slots::{INDEX_MASK, write_slot};
 
 /// Reserved by the handle allocator. Draw-state caches use u32::MAX for
 /// an unbound material, so this needs its own slot value.
@@ -35,7 +35,7 @@ pub(super) struct Resources {
     /// again after a material or shader changed (`None`; see
     /// `Renderer3D::anything_glossy`).
     pub(super) glossy: Option<bool>,
-    pub(super) material_ids: crate::handle::SlotLiveSet,
+    pub(super) material_ids: ponko_base::slots::SlotLiveSet,
     pub(super) material_layout: wgpu::BindGroupLayout,
     pub(super) input_material_layouts: [Option<wgpu::BindGroupLayout>; 2],
     /// Materials that read the terrain height map in `custom_array0`'s

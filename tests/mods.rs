@@ -631,7 +631,7 @@ fn a_game_registered_asset_field_is_checked_too() {
 #[test]
 fn a_mod_with_code_is_refused_by_a_game_built_without_code_mods() {
     let manifest = r#"{"format":"ponko-mod","version":1,"id":"coded","code":"code.wasm"}"#;
-    let wasm = wat::parse_str("(module)").unwrap();
+    let wasm = include_bytes!("code_mods/empty.wasm").to_vec();
     let pack = ModPack::from_files(
         "coded",
         [("mod.json", manifest.as_bytes().to_vec()), ("code.wasm", wasm)],

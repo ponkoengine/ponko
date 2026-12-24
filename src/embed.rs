@@ -10,7 +10,7 @@
 //! 1. Open the host's device with [`device_descriptor`], so it has the
 //!    features and limits the engine draws with, and wrap it in a [`Gpu`].
 //! 2. Turn a [`Game`](crate::Game) into an [`Embedded`] one with
-//!    [`Game::embed`](crate::Game::embed): its
+//!    [`Game::embed`](crate::game::Game::embed): its
 //!    setup runs, and it can load assets right away.
 //! 3. Change its world through [`Embedded::ctx`], draw it with
 //!    [`Embedded::frame`], and show [`Embedded::texture`].
@@ -74,7 +74,7 @@ pub fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'sta
     crate::render::device_descriptor(adapter, crate::render::GpuTier::forced())
 }
 
-/// A game drawing into a texture of its host's; made by [`Game::embed`](crate::Game::embed).
+/// A game drawing into a texture of its host's; made by [`Game::embed`](crate::game::Game::embed).
 pub struct Embedded {
     pub(crate) game: Game,
     pub(crate) ctx: Box<Ctx>,

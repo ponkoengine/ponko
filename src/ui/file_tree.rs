@@ -468,7 +468,7 @@ impl Ui {
     }
 
     /// Makes the nodes of a file without showing them, for you to push, show
-    /// as a HUD or give to [`Game::state_screen`](crate::Game::state_screen).
+    /// as a HUD or give to [`Game::state_screen`](crate::game::Game::state_screen).
     /// They stay when the screen is closed, until you [`remove`](Self::remove)
     /// them.
     /// ```no_run
@@ -571,7 +571,7 @@ impl Ui {
     /// The screen, HUD or part of one made from file `path`, if there is one;
     /// of several the one opened last. For the systems that drive a screen
     /// that others open, such as
-    /// [`Game::state_screen_file`](crate::Game::state_screen_file).
+    /// [`Game::state_screen_file`](crate::game::Game::state_screen_file).
     ///
     /// A screen that was just closed is still given for half a second, so that
     /// its last [action](Self::action) can be asked for;
@@ -1078,7 +1078,8 @@ impl Ui {
             (_, action) => self.set_action(id, action.unwrap_or_default()),
         }
         if node.keys.contains_key("draggable") || before.is_some() {
-            self.set_draggable(id, node.flag("draggable").unwrap_or(false));
+            let on = self.files.open[at].flag(&node, "draggable");
+            self.set_draggable(id, on.unwrap_or(false));
         }
         if node.keys.contains_key("drop_target") || before.is_some() {
             self.set_drop_target(id, node.flag("drop_target").unwrap_or(false));
@@ -1737,6 +1738,7 @@ impl Ui {
             ];
             let (look, place) = (look.iter().any(|k| says(k)), says("shown") || says("texture"));
             let (enabled, value, selected) = (says("enabled"), says("value"), says("selected"));
+            let draggable = says("draggable").then(|| file.flag(&b.node, "draggable")).flatten();
             let wrong = file
                 .value(name)
                 .filter(|_| !file.quiet)
@@ -1751,6 +1753,10 @@ impl Ui {
                 let id = b.id;
                 self.set_enabled(id, on);
                 self.focus_late(at, index);
+            }
+            if let Some(on) = draggable {
+                let id = self.files.open[at].built[index].id;
+                self.set_draggable(id, on);
             }
             if value {
                 self.dress_value(at, index);
@@ -2255,7 +2261,9 @@ impl Built {
                     matches!(held.var, UiVar::Texture(_) | UiVar::Text(_)),
                     "a picture, or the name of its file",
                 ),
-                "shown" | "enabled" => (!matches!(held.var, UiVar::Color(_) | UiVar::Texture(_)), "yes or no"),
+                "shown" | "enabled" | "draggable" => {
+                    (!matches!(held.var, UiVar::Color(_) | UiVar::Texture(_)), "yes or no")
+                }
                 "value" if matches!(self.node.kind, Kind::ColorPicker | Kind::ColorButton) => {
                     (matches!(held.var, UiVar::Color(_)), "a colour")
                 }

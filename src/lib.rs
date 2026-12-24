@@ -118,6 +118,10 @@ pub mod gfx;
 #[cfg(feature = "3d")]
 mod three;
 
+#[doc(hidden)]
+pub use ponko_base::profile_scope;
+pub(crate) use ponko_base::{alloc_count, frame_pool, scope};
+
 pub mod anim;
 pub mod d2;
 #[cfg(feature = "3d")]
@@ -136,7 +140,6 @@ pub mod water;
 pub mod access;
 pub mod actions;
 pub mod ai;
-mod alloc_count;
 pub mod aseprite;
 mod asset_cache;
 pub mod assets;
@@ -152,6 +155,7 @@ pub mod color;
 pub(crate) mod compressed;
 pub mod console;
 mod control;
+pub use control::features;
 pub mod crash;
 mod ctx;
 pub mod debug;
@@ -167,7 +171,6 @@ pub mod embed;
 pub mod error;
 pub mod events;
 pub mod flow;
-mod frame_pool;
 /// Forces the engine's passes with a size threshold to share their work out
 /// or not, for threshold sweeps. Unstable (`bench-internals`).
 #[doc(hidden)]
@@ -283,8 +286,9 @@ pub mod __ffi {
     /// The slot bits of a mesh's, GPU buffer's or collision mesh's id: the
     /// bits above count how often the slot was given out. Unstable.
     #[cfg(feature = "3d")]
-    pub const SLOT_MASK: u32 = crate::handle::INDEX_MASK;
+    pub const SLOT_MASK: u32 = ponko_base::slots::INDEX_MASK;
 }
+pub mod captions;
 mod hot_reload;
 pub mod input;
 pub mod interact;
@@ -357,7 +361,6 @@ pub mod scenario;
 mod scene;
 pub mod schedule;
 mod schema;
-mod scope;
 pub mod sequence;
 pub mod server;
 pub mod settings;

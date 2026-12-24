@@ -78,7 +78,9 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 # The PNG decoder `image` uses, row by row: asset groups decode a large PNG
 # in slices across frames where there are no worker threads (the web).
 png = "0.18.1"
-wgpu ={ version = "30.0.1", optional = true, features = ["glsl"] }
+# `glsl` (naga's GLSL reader and `pp-rs`, about a second of the first build)
+# is for SMAA, whose published shader is a GLSL file (src/render/smaa/shader.rs).
+wgpu = { version = "30.0.1", optional = true, features = ["glsl"] }
 winit = { version = "0.30.13", optional = true }
 puffin = { version = "0.20.0", optional = true }
 puffin_http = { version = "0.17.0", optional = true }
@@ -269,7 +271,7 @@ objc2_06 = { package = "objc2", version = "0.6.3", optional = true }
 block2 = { version = "0.6.2", optional = true }
 objc2-core-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CFCGTypes"] }
 objc2-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["std", "block2", "NSDictionary", "NSNotification", "NSOperation", "NSSet", "NSString", "NSValue"] }
-objc2-ui-kit = { version = "0.3.2", optional = true, default-features = false, features = ["std", "block2", "objc2-core-foundation", "UIApplication", "UIGeometry", "UIOrientation", "UIPasteboard", "UIResponder", "UIScene", "UIScreen", "UIView", "UIViewController", "UIWindow", "UIWindowScene", "UIWindowSceneGeometryPreferences", "UIWindowSceneGeometryPreferencesIOS"] }
+objc2-ui-kit = { version = "0.3.2", optional = true, default-features = false, features = ["std", "block2", "objc2-core-foundation", "UIAccessibility", "UIApplication", "UIGeometry", "UIOrientation", "UIPasteboard", "UIResponder", "UIScene", "UIScreen", "UIView", "UIViewController", "UIWindow", "UIWindowScene", "UIWindowSceneGeometryPreferences", "UIWindowSceneGeometryPreferencesIOS"] }
 objc2-avf-audio = { version = "0.3.2", optional = true, default-features = false, features = ["std", "AVAudioSession", "AVAudioSessionTypes"] }
 
 # Android: winit's NativeActivity backend (android-activity; no Java code,
@@ -289,7 +291,7 @@ accesskit_windows = { version = "0.35.2", optional = true }
 # the display's EDID, for its variable refresh range (`Monitor::variable_refresh`).
 # Direct3D 12 and Dxc: the Direct3D 12 shader cache's DXC calls and the
 # device's shader model (src/render/dx12_shaders), on wgpu's device.
-windows = { version = "0.62.2", optional = true, default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Direct3D_Dxc", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_Registry"] }
+windows = { version = "0.62.2", optional = true, default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Direct3D_Dxc", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging"] }
 # The Direct3D 12 shader cache (src/render/dx12_shaders): DXC loaded the way
 # wgpu loads it (libloading), modules parsed and validated as wgpu-core does
 # (wgpu-naga-bridge), 128-bit keys and checksums for its file (xxh3). All
@@ -327,7 +329,7 @@ wasm-bindgen-futures = "0.4.80"
 js-sys = "0.3.107"
 # The browser's secure random source: who a player is on the network.
 getrandom = { version = "0.4", features = ["wasm_js"] }
-web-sys = { version = "0.3.107", features = ["Navigator", "Clipboard", "Window", "Document", "VisibilityState", "Element", "HtmlCanvasElement", "OffscreenCanvas", "Location", "Request", "RequestInit", "Headers", "Response", "ReadableStream", "ReadableStreamDefaultReader", "console", "Event", "HtmlElement", "HtmlTextAreaElement", "CssStyleDeclaration", "CompositionEvent", "InputEvent", "KeyboardEvent", "EventTarget", "Node", "DomRect", "IdbFactory", "IdbDatabase", "IdbObjectStore", "IdbOpenDbRequest", "IdbRequest", "IdbTransaction", "IdbTransactionMode", "WebSocket", "BinaryType", "MessageEvent", "CloseEvent", "Worker", "WorkerOptions", "WorkerType", "ErrorEvent", "Url", "CustomEvent", "CustomEventInit", "Storage", "Blob", "BlobPropertyBag", "HtmlAnchorElement"] }
+web-sys = { version = "0.3.107", features = ["Navigator", "Clipboard", "MediaQueryList", "Window", "Document", "VisibilityState", "Element", "HtmlCanvasElement", "OffscreenCanvas", "Location", "Request", "RequestInit", "Headers", "Response", "ReadableStream", "ReadableStreamDefaultReader", "console", "Event", "HtmlElement", "HtmlTextAreaElement", "CssStyleDeclaration", "CompositionEvent", "InputEvent", "KeyboardEvent", "EventTarget", "Node", "DomRect", "IdbFactory", "IdbDatabase", "IdbObjectStore", "IdbOpenDbRequest", "IdbRequest", "IdbTransaction", "IdbTransactionMode", "WebSocket", "BinaryType", "MessageEvent", "CloseEvent", "Worker", "WorkerOptions", "WorkerType", "ErrorEvent", "Url", "CustomEvent", "CustomEventInit", "Storage", "Blob", "BlobPropertyBag", "HtmlAnchorElement"] }
 
 # Web builds with threads and `--cfg ponko_web_thread_heaps`: one heap per
 # thread (src/web_alloc.rs), instead of the standard allocator's one lock.
@@ -335,12 +337,10 @@ web-sys = { version = "0.3.107", features = ["Navigator", "Clipboard", "Window",
 [target.'cfg(all(target_arch = "wasm32", target_feature = "atomics", ponko_web_thread_heaps))'.dependencies]
 orx-parallel-wasm-allocator = "0.2.1"
 
-# The validation bundle example drives a launched game through the MCP
-# server's tools, in-process. Path only (no version): the MCP crate's tests
-# depend on the engine, and a published cycle between the two can't resolve.
+# Every test build pays for these, whatever it tests: what takes long to
+# compile and few tests need belongs in a crate of its own.
 [dev-dependencies]
 ponko_image_diff = { path = "crates/ponko_image_diff", version = "0.2.0" }
-ponko_mcp = { path = "crates/ponko_mcp" }
 # The renderer's tests translate its shaders to GLSL ES 3.0, as wgpu does for
 # WebGL2 (src/render/gpu3d/webgl2_shaders_test.rs). The naga wgpu already uses.
 naga = { version = "30.0.1", features = ["wgsl-in", "glsl-out"] }
@@ -348,8 +348,6 @@ naga = { version = "30.0.1", features = ["wgsl-in", "glsl-out"] }
 # holds (`Device::get_internal_counters`), which wgpu only counts with this
 # feature (src/render/query_sets.rs). The wgpu the engine already uses.
 wgpu = { version = "30.0.1", features = ["counters"] }
-# The code mods' tests write their WebAssembly modules as text.
-wat = "=1.228.0"
 # The Direct3D 12 shader cache's test compares its HLSL with the HLSL
 # wgpu-hal logs (src/render/dx12_shaders_render_test.rs). The `log` wgpu
 # already uses.
@@ -395,7 +393,7 @@ aseprite-source = ["dep:ponko_aseprite"]
 # Unstable benchmark drivers for `crates/ponko_bench` (`ponko::render::SceneBench`,
 # `LodBench`, `RecordBench`, `ExtractionBench`). Not part of the public API:
 # they change without notice in any release.
-bench-internals = []
+bench-internals = ["ponko_base/bench-internals"]
 # Contributors only: builds the offscreen GPU tests and the renderer's
 # benchmarks (`src/render/*_render_test.rs`, `*_bench.rs`; the guide's "GPU
 # regression tests") into the engine's unit tests. They are a sixth of the
@@ -498,7 +496,7 @@ webrtc = ["ponko_net/webrtc"]
 # 3D: meshes, materials, glTF models, a perspective camera and sun light,
 # drawn under the 2D layer (`Transform3D`, `Model`, `ctx.scene3d`).
 # Off: no 3D pass, no glTF loader in the build.
-3d = ["dep:gltf", "dep:half", "dep:rustfft", "image-jpeg", "image-hdr", "image-exr"]
+3d = ["dep:gltf", "dep:half", "dep:rustfft", "image-jpeg", "image-hdr"]
 # WASM SIMD for the water kit's CPU wave spectrum (with `3d`): rustfft's
 # simd128 FFT in web builds, for a WebGL2 sea and buoyancy in the browser
 # (book/src/water.md, "Waves from a spectrum", has the measured gain). A web
@@ -548,7 +546,9 @@ image-pnm = ["image/pnm"]
 image-dds = ["image/dds"]
 # Radiance HDR; loaded as 8-bit color. `3d` turns it on for environment maps.
 image-hdr = ["image/hdr"]
-# OpenEXR; loaded as 8-bit color. `3d` turns it on for environment maps.
+# OpenEXR; loaded as 8-bit color, and as it is for environment maps. `3d`
+# leaves it off, because it takes about 4 s of CPU time to compile and `.hdr`
+# files hold the same skies.
 image-exr = ["image/exr"]
 # Every format above.
 image-formats = [

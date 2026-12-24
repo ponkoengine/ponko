@@ -13,8 +13,8 @@
 //! Linux and macOS only where a GPU is found. Missing: a run on Linux and Windows recorded under
 //! `check-results/` for this release (#500, #528); the level is tested until it lands (#474).
 //!
-//! A [`d2::ParticleEmitter`](crate::d2::ParticleEmitter) next
-//! to a [`d2::Transform`](crate::d2::Transform) spawns small sprites at a rate or in bursts, moves
+//! A [`d2::ParticleEmitter`] next
+//! to a [`d2::Transform`] spawns small sprites at a rate or in bursts, moves
 //! them, and draws them in the sprite batch at the emitter's `z`, with the
 //! sprite [`BlendMode`](crate::render::BlendMode)s and
 //! [`SpriteMaterial`](crate::render::SpriteMaterial)s. The 3D emitter
@@ -140,8 +140,8 @@ mod sealed {
 use sealed::Sealed;
 
 /// The settings [`Ctx::play_effect`] plays:
-/// [`d2::ParticleSettings`](crate::d2::ParticleSettings) and
-/// `d3::ParticleSettings`, and the name of an effect file.
+/// [`d2::ParticleSettings`] and `d3::ParticleSettings`, and the name of an
+/// effect file.
 pub trait EffectSettings: Sealed {}
 impl EffectSettings for d2::ParticleSettings {}
 #[cfg(feature = "3d")]
@@ -279,6 +279,7 @@ pub(crate) fn end_effects(ctx: &mut Ctx) {
     Rides3D::end(ctx, dt);
 }
 
+/// # Effects
 impl Ctx {
     /// Plays a particle effect once, at a point or a transform: dust on
     /// landing, sparks on a hit. Its entity goes away by itself when the

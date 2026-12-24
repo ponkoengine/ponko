@@ -41,7 +41,7 @@ pub struct Camera2D {
     /// don't show through it.
     pub layers: RenderLayers,
     /// Show exactly the picture the game is made for, with bars of this color
-    /// around it. Set by [`Game::with_bars`](crate::Game::with_bars); a game
+    /// around it. Set by [`Game::with_bars`](crate::game::Game::with_bars); a game
     /// may offer it as a setting. The main camera's counts for every view.
     pub bars: Option<Color>,
     /// The window's size in logical pixels, kept up to date by the engine;

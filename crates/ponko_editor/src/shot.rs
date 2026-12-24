@@ -12,7 +12,11 @@
 //! `until:shown` (the game, in here), `until:building`, `until:idle`,
 //! `preview:props/barrel.glb`, `hover:/tmp/a.png,/tmp/b.ogg@800,300` (files
 //! from outside over that place) and `drop:` alike,
-//! `effect:1.5` (the particles then, standing still), `palette:words`, `new:my-game`, `theme:light`, `3d`, `2d`, `quit` (writes
+//! `effect:1.5` (the particles then, standing still),
+//! `paste` (what was copied, or `paste:text`), `monkey:17,500` (500 things at
+//! random, see `shot/monkey.rs`),
+//! `shot:other.png` (one more picture, of how it is now),
+//! `palette:words`, `new:my-game`, `theme:light`, `3d`, `2d`, `quit` (writes
 //! down what closing the window would, for the next picture).
 //!
 //! `bench:still` (or `pan`, `zoom`, `hover`, `scroll`, `type:crab`,
@@ -20,6 +24,8 @@
 //! the pictures of the running game come, `idle` whether a still
 //! window asks for frames, and `where` what undo would take back and where
 //! the selection is.
+
+mod monkey;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -75,6 +81,8 @@ struct Studio {
     /// Where the interface last heard it is.
     pointed: Option<Pos2>,
     modifiers: Modifiers,
+    /// The text that was copied last.
+    copied: String,
     /// How long the last frame took, drawing the level included.
     took: Duration,
     /// When the last frame wants to be followed by another.
@@ -116,6 +124,7 @@ pub fn take(options: &Options, project: Option<PathBuf>, open: Option<String>) -
         pointer: Pos2::ZERO,
         pointed: None,
         modifiers: Modifiers::NONE,
+        copied: String::new(),
         took: Duration::ZERO,
         again: Duration::MAX,
     };
@@ -131,12 +140,9 @@ pub fn take(options: &Options, project: Option<PathBuf>, open: Option<String>) -
         studio.step(step)?;
     }
     studio.settle()?;
-    let image = studio.frame(true)?.ok_or("nothing was drawn")?;
+    studio.write(&options.file)?;
     studio.app.editor.runner.close();
-    if let Some(folder) = options.file.parent() {
-        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    }
-    image.save(&options.file).map_err(|e| e.to_string())
+    Ok(())
 }
 
 fn point(text: &str) -> Result<Pos2, String> {
@@ -167,6 +173,15 @@ fn hovered(file: &std::path::Path) -> egui::HoveredFile {
 }
 
 impl Studio {
+    /// Writes a picture of how it is now.
+    fn write(&mut self, file: &std::path::Path) -> Result<(), String> {
+        let image = self.frame(true)?.ok_or("nothing was drawn")?;
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        }
+        image.save(file).map_err(|e| e.to_string())
+    }
+
     fn step(&mut self, step: &str) -> Result<(), String> {
         let (what, with) = step.split_once(':').unwrap_or((step, ""));
         let editor = &mut self.app.editor;
@@ -244,6 +259,7 @@ impl Studio {
                 editor.runner.extra_env.push((key.to_string(), value.to_string()));
             }
             "type" => self.events.push(Event::Text(with.to_string())),
+            "paste" if with.is_empty() => self.events.push(Event::Paste(self.copied.clone())),
             "paste" => self
                 .events
                 .push(Event::Paste(with.replace("\\t", "\t").replace("\\n", "\n"))),
@@ -366,6 +382,8 @@ impl Studio {
                 }
             }
             "bench" if with == "game" => return self.bench_game(),
+            "shot" => return self.write(std::path::Path::new(with)),
+            "monkey" => return monkey::run(self, with),
             "bench" => return self.bench(with),
             "idle" => {
                 self.settle()?;
@@ -588,6 +606,11 @@ impl Studio {
         let app = &mut self.app;
         let begun = Instant::now();
         let mut output = self.ctx.run_ui(input, |ui| app.frame(ui));
+        for command in &output.platform_output.commands {
+            if let egui::OutputCommand::CopyText(text) = command {
+                self.copied.clone_from(text);
+            }
+        }
         // The pipette asks for a picture of the window.
         let commands = output.viewport_output.values().flat_map(|v| &v.commands);
         let asked: Vec<_> = commands

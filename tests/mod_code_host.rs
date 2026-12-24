@@ -19,41 +19,7 @@ struct Health {
 
 /// A module passing the game's arguments to the host functions, with the
 /// text the tests name at fixed places in its memory.
-const HOST: &str = r#"(module
-    (import "ponko" "get_field" (func $get (param i64 i32 i32) (result f64)))
-    (import "ponko" "set_field" (func $set (param i64 i32 i32 f64) (result i32)))
-    (import "ponko" "spawn_prefab" (func $spawn (param i32 i32 f32 f32) (result i64)))
-    (import "ponko" "random" (func $random (result f32)))
-    (memory (export "memory") 1)
-    (data (i32.const 0) "Health.current")
-    (data (i32.const 32) "Health.max")
-    (data (i32.const 64) "Health.shielded")
-    (data (i32.const 96) "Transform2D.position.1")
-    (data (i32.const 128) "Health")
-    (data (i32.const 160) "Health.armor")
-    (data (i32.const 192) "Armor.value")
-    (data (i32.const 224) "prefabs/drip.json")
-    (data (i32.const 256) "prefabs/boss.json")
-    (data (i32.const 288) "prefabs/none.json")
-    (data (i32.const 320) "\ff\fe")
-    (func (export "get") (param i64 i32 i32) (result f64)
-        local.get 0 local.get 1 local.get 2 call $get)
-    (func (export "set") (param i64 i32 i32 f64) (result i32)
-        local.get 0 local.get 1 local.get 2 local.get 3 call $set)
-    (func (export "spawn") (param i32 i32 f32 f32) (result i64)
-        local.get 0 local.get 1 local.get 2 local.get 3 call $spawn)
-    (func (export "random") (result f32) call $random)
-    ;; Spawns the drip until the fuel runs out, or `n` times.
-    (func (export "flood")
-        (loop $l (drop (call $spawn (i32.const 224) (i32.const 17) (f32.const 0) (f32.const 0))) br $l))
-    (func (export "spawn_many") (param $n i32) (result i64) (local $last i64)
-        (loop $l
-            (local.set $last (call $spawn (i32.const 224) (i32.const 17) (f32.const 0) (f32.const 0)))
-            (br_if $l (local.tee $n (i32.sub (local.get $n) (i32.const 1)))))
-        local.get $last)
-    ;; Reads a field until the fuel runs out.
-    (func (export "poll") (param i64)
-        (loop $l (drop (call $get (local.get 0) (i32.const 0) (i32.const 14))) br $l)))"#;
+const HOST: &[u8] = include_bytes!("code_mods/host.wasm");
 
 /// Where each text is in [`HOST`]'s memory, and its length.
 const CURRENT: (i32, i32) = (0, 14);
@@ -75,12 +41,11 @@ const DRIP_PREFAB: &str = r#"{"format":"ponko-prefab","version":1,"components":{
 /// A mod with id `id` running [`HOST`], and a prefab of its own.
 fn host_mod(id: &str) -> ModPack {
     let manifest = format!(r#"{{"format":"ponko-mod","version":1,"id":"{id}","code":"code.wasm"}}"#);
-    let wasm = wat::parse_str(HOST).expect("valid WebAssembly text");
     ModPack::from_files(
         id,
         [
             ("mod.json".to_string(), manifest.into_bytes()),
-            ("code.wasm".to_string(), wasm),
+            ("code.wasm".to_string(), HOST.to_vec()),
             ("prefabs/drip.json".to_string(), DRIP_PREFAB.as_bytes().to_vec()),
             ("prefabs/boss.json".to_string(), DRIP_PREFAB.as_bytes().to_vec()),
         ],
@@ -381,7 +346,7 @@ fn host_calls_spend_the_callers_fuel_and_a_polling_mod_is_stopped() {
 #[test]
 fn a_module_importing_the_new_host_functions_mounts_and_an_unknown_one_is_named() {
     let manifest = r#"{"format":"ponko-mod","version":1,"id":"bad","code":"code.wasm"}"#;
-    let wasm = wat::parse_str(r#"(module (import "ponko" "despawn" (func (param i64))))"#).unwrap();
+    let wasm = include_bytes!("code_mods/import_unknown.wasm").to_vec();
     let pack = ModPack::from_files("bad", [("mod.json", manifest.as_bytes().to_vec()), ("code.wasm", wasm)]).unwrap();
     Game::new("mod host", 1, 1).run_headless_with(0, |ctx| {
         let err = ModSet::new().with(pack).mount(ctx).expect_err("refused");

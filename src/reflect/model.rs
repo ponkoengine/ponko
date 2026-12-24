@@ -20,9 +20,9 @@ pub(crate) type MeshNames = Names<crate::render::Mesh>;
 /// A [`Model`](crate::render::Model) as JSON: the mesh by its file name.
 #[derive(Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
-struct ModelJson {
-    mesh: Option<String>,
-    color: crate::color::Color,
+pub(super) struct ModelJson {
+    pub(super) mesh: Option<String>,
+    pub(super) color: crate::color::Color,
 }
 
 impl Default for ModelJson {
@@ -62,10 +62,10 @@ fn model_from_json(world: &World, value: Value) -> Result<crate::render::Model, 
 
 #[derive(Describe, Serialize, serde::Deserialize, Default)]
 #[serde(deny_unknown_fields)]
-struct ShadowMeshJson {
+pub(super) struct ShadowMeshJson {
     /// The model whose shadow it throws; none throws none.
     #[field(asset = "model")]
-    mesh: Option<String>,
+    pub(super) mesh: Option<String>,
 }
 
 fn shadow_mesh_json(world: &World, s: &crate::render::ShadowMesh) -> Option<Result<Value, String>> {

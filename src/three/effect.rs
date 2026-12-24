@@ -5,7 +5,7 @@ use super::Material;
 use super::target::RenderTarget;
 use crate::error::OrPanic as _;
 use crate::gfx::Graphics;
-use crate::handle::INDEX_MASK;
+use ponko_base::slots::INDEX_MASK;
 
 /// A screen effect shader, made with [`Graphics::load_effect`](crate::gfx::Graphics::load_effect) or
 /// [`Graphics::create_effect`](crate::gfx::Graphics::create_effect); a cheap handle. Run it by adding a

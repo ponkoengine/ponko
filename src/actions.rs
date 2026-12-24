@@ -24,7 +24,7 @@ use crate::input::{Joystick, JoystickInfo, JoystickKind};
 use crate::input::{Key, MAX_GAMEPADS, MouseButton};
 use glam::{IVec2, Vec2};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 mod groups;
 mod saved;
@@ -1043,6 +1043,9 @@ struct State {
     axis2: Vec2,
     /// `axis2` from everything but the mouse.
     without_mouse: Vec2,
+    /// For an action that a press starts and the next one stops: whether its
+    /// sources are held.
+    sources: Option<bool>,
 }
 
 /// Serializable bindings, ordered by name. Runtime state is never serialized.
@@ -1094,6 +1097,9 @@ pub struct ActionMap {
     /// An action is bound to the wheel or the mouse's movement.
     #[serde(skip)]
     reads_movement: bool,
+    /// The actions that a press starts and the next one stops.
+    #[serde(skip)]
+    press_once: BTreeSet<String>,
     /// One is bound to how long a button is held.
     #[serde(skip)]
     reads_time: bool,
@@ -1340,6 +1346,7 @@ impl ActionMap {
         self.slots = old.slots.clone();
         self.states = vec![State::default(); old.states.len()];
         self.own = Default::default();
+        self.press_once = old.press_once.clone();
         self.sync();
     }
     /// The bindings of the action in state slot `slot` (an `ActionId`), for
@@ -1349,6 +1356,14 @@ impl ActionMap {
         let (name, action) = self.bindings.iter().nth(i)?;
         let own = player.and_then(|p| self.players.get(&p)?.get(name));
         Some(own.unwrap_or(action))
+    }
+    /// Which actions a press starts and the next one stops. Whether that is new.
+    pub(crate) fn set_press_once(&mut self, actions: &BTreeSet<String>) -> bool {
+        let new = self.press_once != *actions;
+        if new {
+            self.press_once = actions.clone();
+        }
+        new
     }
     /// Clears one action's edges, so changing its bindings fires none.
     pub(crate) fn clear_edges(&mut self, name: &str) {
@@ -1389,13 +1404,13 @@ impl ActionMap {
             let own = |player: usize| self.players.get(&player).and_then(|own| own.get(name));
             let uses = |action: &Action, device| action.buttons().iter().any(|b| used(b.pressed(), device));
             if uses(action, None) || (0..MAX_PLAYERS).any(|p| own(p).is_some_and(|a| uses(a, players[p]))) {
-                self.states[slot as usize].button.taken();
+                self.states[slot as usize].taken();
             }
             for (player, states) in self.own.iter_mut().enumerate() {
                 if let Some(state) = states.get_mut(slot as usize)
                     && uses(own(player).unwrap_or(action), players[player])
                 {
-                    state.button.taken();
+                    state.taken();
                 }
             }
         }
@@ -1480,7 +1495,8 @@ impl ActionMap {
                     reading = reading.or(devices.read(action, slot, Who::Player(player, device, true)));
                 }
             }
-            self.states[slot as usize].read(reading, new_players);
+            let once = !self.press_once.is_empty() && self.press_once.contains(name);
+            self.states[slot as usize].read(reading, new_players, once);
         }
         for (player, states) in self.own.iter_mut().enumerate() {
             let device = devices.players[player];
@@ -1498,7 +1514,8 @@ impl ActionMap {
                     },
                     None => Reading::nothing(action),
                 };
-                states[slot as usize].read(reading, new_players);
+                let once = !self.press_once.is_empty() && self.press_once.contains(name);
+                states[slot as usize].read(reading, new_players, once);
             }
         }
     }
@@ -1608,10 +1625,33 @@ fn longer(a: Vec2, b: Vec2) -> Vec2 {
 }
 
 impl State {
-    fn read(&mut self, reading: Reading, new_players: bool) {
+    /// The UI used the press: one that started or stopped the action didn't.
+    fn taken(&mut self) {
+        if self.sources.is_some() {
+            self.button.undo_since_tick();
+        } else {
+            self.button.taken();
+        }
+    }
+
+    /// With `once`, a press starts the action and the next one stops it.
+    fn read(&mut self, reading: Reading, new_players: bool, once: bool) {
         match reading {
-            Reading::Button(true, _) if new_players => self.button.hold(),
-            Reading::Button(down, in_ticks) => self.button.set_both(down, in_ticks),
+            // What is held already, as the player chooses this, goes on.
+            Reading::Button(_, in_ticks) if once => {
+                let before = self.sources.replace(in_ticks).unwrap_or(in_ticks);
+                if in_ticks && !before && !new_players {
+                    self.button.set(!self.button.down());
+                }
+            }
+            Reading::Button(down, in_ticks) => {
+                self.sources = None;
+                if down && new_players {
+                    self.button.hold();
+                } else {
+                    self.button.set_both(down, in_ticks);
+                }
+            }
             Reading::Axis(v) => self.axis = v,
             Reading::Axis2(v, without_mouse) => {
                 self.axis2 = v;
