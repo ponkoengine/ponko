@@ -451,6 +451,15 @@ ctx.net.host(HostOptions::new().name("Mara").code())?;
 To try it on one machine, run `cargo run -p ponko_lobby` and start the game
 with `PONKO_LOBBY=127.0.0.1:7700`.
 
+The web build of the game uses the same codes, to join and to host, without a
+change. A page can't reach the server's UDP port, so the lobby server also has to
+listen for browsers:
+
+| The page is on | What the web build asks for `play.example.com:7700` | The server needs |
+|---|---|---|
+| `http://`, on your own machine | `ws://play.example.com:7701` | `LOBBY_WEB=0.0.0.0:7701` |
+| `https://` | `wss://play.example.com` | that, and a [proxy with a certificate](online.md#2-caddy-for-wss) |
+
 ### Who plays
 
 `ctx.net.players()` is the same list on every machine: `name`, `ping_ms`,

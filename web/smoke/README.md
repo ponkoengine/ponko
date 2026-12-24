@@ -333,9 +333,15 @@ tab:
 - saw an orb move at least 5 units: the server's changes reach the browser.
 
 ```sh
-node web/smoke/replication.mjs --build          # web/build.sh net_arena + cargo build --example net_arena
+node web/smoke/replication.mjs --build          # builds both with --features lobby, then runs
+node web/smoke/replication.mjs --build --code   # the same through a lobby server, joined with a code
 node web/smoke/replication.mjs --dir target/web/net_arena --native target/debug/examples/net_arena
 ```
+
+With `--code` a lobby server (`ponko-lobby`) runs on this machine, the game
+server (`net_arena code`) opens a room there and prints its code, and the page
+joins with it: `?lobby=127.0.0.1:<its UDP port>&code=...`, the address a desktop
+player would use.
 
 Options: `--browser`, `--out <dir>` (default `target/web-smoke/replication`:
 its `report.json` has the tab's last state, its console and the server's

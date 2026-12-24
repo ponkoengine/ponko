@@ -6,14 +6,16 @@
 //!   `net_arena`                     the menu: host, join, leave
 //!   `net_arena host`                host and play at once (UDP 7777)
 //!   `net_arena server [addr]`       a dedicated server: no window, logs only
+//!   `net_arena code`                the same, joined with the code it prints: it asks the
+//!                                   lobby server in `PONKO_LOBBY` (`--features lobby`)
 //!   `net_arena join <addr>`         join one at once, such as `127.0.0.1:7777`
 //!
 //! Add `--bot` to let a bot play instead of the keyboard (it hosts unless it
 //! is told to join). Browser clients can
 //! join a server too: it also accepts WebSocket connections on port 7778
 //! (`server [addr] --web <addr>` picks another), and the web build joins the
-//! server its page names (`?server=ws://host:port`; without it, the menu
-//! asks). The browser smoke test (`web/smoke/replication.mjs`)
+//! server its page names (`?server=ws://host:port`, or with a code
+//! `?lobby=host:port&code=ABCDEF`; without it, the menu asks). The browser smoke test (`web/smoke/replication.mjs`)
 //! runs a dedicated server on free ports and checks that a headless browser
 //! tab joins it and sees replicated orbs move.
 //!
@@ -57,26 +59,38 @@ fn main() {
         [] | ["host"] => play(build("Orb Arena"), Start::Host, bot),
         ["server"] => serve(&format!("0.0.0.0:{PORT}"), &web),
         ["server", addr] => serve(addr, &web),
+        ["code"] => serve_with_code(),
         ["join", addr] => play(build("Orb Arena"), Start::Join(addr.to_string()), bot),
-        _ => fail("usage: net_arena [host | server [addr] [--web <addr>] | join <addr>] [--bot]"),
+        _ => fail("usage: net_arena [host | server [addr] [--web <addr>] | code | join <addr>] [--bot]"),
     }
 }
 
 #[cfg(target_arch = "wasm32")]
 fn main() {
-    // A browser can't host: it joins the server its page names
-    // (`?server=ws://host:port`), or the one typed into the menu.
+    // A page can't host for others by address: it joins the server it names
+    // (`?server=ws://host:port`), the game with a code
+    // (`?lobby=host:port&code=ABCDEF`), or the one typed into the menu. With
+    // a lobby server and no code, it hosts and shows one.
     let search = web_sys::window()
         .expect("a page")
         .location()
         .search()
         .unwrap_or_default();
-    let named = search
-        .trim_start_matches('?')
-        .split('&')
-        .find_map(|pair| pair.strip_prefix("server="));
-    let start = named.map_or(Start::Menu, |server| Start::Join(server.to_string()));
-    play(build("Orb Arena").system(smoke::publish), start, false);
+    let named = |what: &str| {
+        let mut pairs = search.trim_start_matches('?').split('&');
+        pairs.find_map(|pair| pair.strip_prefix(what)?.strip_prefix('='))
+    };
+    let start = named("server").or(named("code"));
+    let start = match start {
+        Some(to) => Start::Join(to.to_string()),
+        None if named("lobby").is_some() => Start::Host,
+        None => Start::Menu,
+    };
+    let mut game = build("Orb Arena").system(smoke::publish);
+    if let Some(lobby) = named("lobby") {
+        game = game.lobby(lobby);
+    }
+    play(game, start, false);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -109,10 +123,29 @@ fn serve(addr: &str, web: &str) {
 }
 // ANCHOR_END: dedicated
 
+/// A dedicated server in a room of the lobby server, which prints its code.
+#[cfg(not(target_arch = "wasm32"))]
+fn serve_with_code() {
+    let mut said = false;
+    build("Orb Arena server")
+        .setup(|ctx: &mut Ctx| {
+            ctx.net.set_dedicated(true);
+            if let Err(e) = ctx.net.host(HostOptions::new().players(8).code()) {
+                fail(&e.to_string());
+            }
+        })
+        .sim_system(move |ctx: &mut Ctx| {
+            if let Some(code) = ctx.net.code().filter(|_| !said) {
+                println!("join with {code}");
+                said = true;
+            }
+        })
+        .run_server(ponko::server::ServerConfig::new());
+}
+
 /// What a window starts with.
 enum Start {
     Menu,
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Host,
     Join(String),
 }
@@ -133,7 +166,12 @@ fn play(game: Game, start: Start, bot: bool) {
             // The menu shows what went wrong, if anything does.
             match &start {
                 Start::Menu => ctx.net.leave(),
-                Start::Host => drop(ctx.net.host(HostOptions::new().players(8))),
+                Start::Host => {
+                    // A page can't be joined by address, only with a code.
+                    let options = HostOptions::new().players(8);
+                    let web = cfg!(target_arch = "wasm32");
+                    let _ = ctx.net.host(if web { options.code() } else { options });
+                }
                 Start::Join(addr) => drop(ctx.net.join(addr, "")),
             }
         })
@@ -244,6 +282,7 @@ mod smoke {
         ctx.world.insert_resource(first);
         let state = serde_json::json!({
             "fixture": "net_arena",
+            "code": ctx.net.code(),
             "ticks": ctx.time.sim_tick(),
             "joined": ctx.net.replication.is_joined(),
             "error": ctx.net.replication.error(),
