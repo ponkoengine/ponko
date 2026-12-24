@@ -2433,6 +2433,12 @@ impl NetMessages {
         self.hosting
     }
 
+    /// The most clients at once.
+    #[doc(hidden)]
+    pub fn max_clients(&self) -> usize {
+        self.max_clients
+    }
+
     #[doc(hidden)]
     pub fn is_connected(&self, peer: PeerId) -> bool {
         self.links.get(&peer).is_some_and(|l| l.connected)

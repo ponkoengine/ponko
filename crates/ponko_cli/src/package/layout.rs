@@ -42,6 +42,10 @@ pub fn target_alias(target: &str) -> &str {
     }
 }
 
+/// What macOS and iOS show when a game first talks to the local network
+/// (`NSLocalNetworkUsageDescription`), and ask whether it may.
+const LOCAL_NETWORK: &str = "Finds the games of other players on your network, so you can join them.";
+
 /// The oldest iOS a package runs on (`MinimumOSVersion`, and the
 /// `IPHONEOS_DEPLOYMENT_TARGET` it is built for): iOS 16 runs on every
 /// iPhone from the iPhone 8 and every iPad with an A9X or later, all with
@@ -1150,6 +1154,10 @@ pub fn info_plist(game: &Game, platform: &Platform, icon: bool) -> String {
         ),
         ("LSMinimumSystemVersion", format!("<string>{minimum}</string>")),
         ("NSHighResolutionCapable", "<true/>".to_string()),
+        (
+            "NSLocalNetworkUsageDescription",
+            format!("<string>{LOCAL_NETWORK}</string>"),
+        ),
     ];
     if icon {
         keys.push(("CFBundleIconFile", "<string>icon</string>".to_string()));
@@ -1259,6 +1267,7 @@ pub fn ios_info_plist(game: &Game, platform: &Platform, icon: bool) -> String {
         ("LSApplicationCategoryType", Plist::text("public.app-category.games")),
         ("LSRequiresIPhoneOS", Plist::Bool(true)),
         ("MinimumOSVersion", Plist::text(IOS_MINIMUM)),
+        ("NSLocalNetworkUsageDescription", Plist::text(LOCAL_NETWORK)),
         (
             "UIApplicationSceneManifest",
             Plist::Dict(vec![
@@ -1745,6 +1754,7 @@ mod tests {
             "<key>CFBundleIconFile</key>\n\t<string>icon</string>",
             "<key>CFBundlePackageType</key>\n\t<string>APPL</string>",
             "<key>NSHighResolutionCapable</key>\n\t<true/>",
+            "<key>NSLocalNetworkUsageDescription</key>",
             "<key>LSMinimumSystemVersion</key>\n\t<string>11.0</string>",
         ] {
             assert!(plist.contains(want), "{want} not in\n{plist}");
@@ -2237,6 +2247,7 @@ mod tests {
             "<key>UIApplicationSupportsMultipleScenes</key>\n\t\t<false/>",
             "<key>UIWindowSceneSessionRoleApplication</key>\n\t\t\t<array>\n\t\t\t\t<dict>\n\t\t\t\t\t<key>UISceneConfigurationName</key>",
             "<string>metal</string>",
+            "<key>NSLocalNetworkUsageDescription</key>",
             "<key>UIStatusBarHidden</key>\n\t<true/>",
             "<key>UISupportedInterfaceOrientations</key>\n\t<array>\n\t\t<string>UIInterfaceOrientationLandscapeLeft</string>\n\t\t<string>UIInterfaceOrientationLandscapeRight</string>\n\t</array>",
         ] {

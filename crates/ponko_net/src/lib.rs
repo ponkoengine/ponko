@@ -14,6 +14,7 @@ mod link;
 pub mod lobby;
 mod lockstep;
 mod messages;
+mod nearby;
 pub mod parts;
 mod prediction;
 mod quality;
@@ -97,6 +98,7 @@ pub mod internal {
     pub use crate::identity::{Identity, PROOF, PlayerKey, World, player_key};
     pub use crate::join::{Arrival, Payload};
     pub use crate::messages::{Estate, HostEnd, NextHost, is_near, one_line, secret};
+    pub use crate::nearby;
     pub use crate::snapshots::turn;
 }
 

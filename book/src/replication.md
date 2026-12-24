@@ -365,6 +365,52 @@ fn menu(ctx: &mut Ctx) {
 A game that starts in a menu calls `ctx.net.leave()` in its setup; otherwise
 it starts as a game played alone.
 
+### The games in the room
+
+Nobody likes to type `192.168.1.20`. A Join screen shows the games on the local
+network instead:
+
+```rust
+# use ponko::net::NetStatus;
+fn join_screen(ctx: &mut Ctx) {
+    let _ = ctx.net.look_for_games(true); // only while the list is shown
+    let games = ctx.net.games_nearby().to_vec();
+    for (row, game) in games.iter().enumerate() {
+        let mut line = format!("{}  {}/{}  {} ms", game.name, game.players, game.max_players, game.ping_ms);
+        if !game.same_version {
+            line += "  (another version)";
+        }
+        ctx.gfx.draw_text(&line, vec2(0.0, row as f32 * 20.0), 16.0, Color::WHITE);
+    }
+    if ctx.input.key_pressed(Key::Enter)
+        && let Some(game) = games.iter().find(|g| g.can_join())
+        && ctx.net.join(&game.address, "Jo").is_ok()
+    {
+        let _ = ctx.net.look_for_games(false);
+    }
+}
+# let _ = join_screen;
+```
+
+- **A host is found** within a second, and gone from the list three or four
+  seconds after it stopped. A game hosted with `ctx.net.host` is found by itself;
+  `HostOptions::nearby(false)` keeps it off the lists. One with a
+  [code](#a-code-instead-of-an-address) is found only with `nearby(true)`:
+  whoever is on the network can join it then without the code.
+- **Only this game** is listed: hosts are told apart by
+  [`Game::app_id`](files.md), or the title of a game without one. One with other
+  replicated components, events or prefabs is another version:
+  `same_version` is false and joining it would be refused.
+- **What others hear**: everybody on the network can see the host's name, how many
+  play, and where. Nothing goes out to the internet.
+- **Where it works**: Windows, macOS and Linux, on UDP ports 7780 to 7787, which a
+  firewall has to let in beside the game's own. Up to eight games are found on
+  one machine. Networks that keep their guests apart (hotels, schools) pass no
+  such messages: use a code there. macOS and iOS ask the player for permission
+  once; on iOS, looking also needs Apple's
+  `com.apple.developer.networking.multicast` entitlement. A browser can't look, and
+  `look_for_games` returns an error there.
+
 ### A code instead of an address
 
 Players at home usually can't reach each other's machines directly. With a
