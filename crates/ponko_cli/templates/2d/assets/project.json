@@ -9,5 +9,6 @@
   },
   "physics": {
     "gravity": [0, 980]
-  }
+  },
+  "input": "input.json"
 }

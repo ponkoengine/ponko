@@ -257,7 +257,7 @@ const WIDGETS: [UiWidget; 30] = {
 };
 
 /// The name of the style that every `widget` has.
-fn widget_style(widget: UiWidget) -> &'static str {
+pub(super) fn widget_style(widget: UiWidget) -> &'static str {
     match widget {
         UiWidget::Panel => "panel",
         UiWidget::Label => "label",

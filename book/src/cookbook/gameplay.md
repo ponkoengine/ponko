@@ -72,7 +72,7 @@ The spatial grid files every entity with a `Transform`, so "what is near the pla
 
 ## Damage and death
 
-Anything that hurts sends a `Damage` event; one system keeps the books. A second one sends `Died` and removes whatever ran out of hit points, so other systems (loot, score, sound) can listen for `Died` without knowing who killed what.
+Anything that hurts sends a `Damage` event; one system keeps the books. A second one sends `Died` and removes whatever ran out of hit points, so other systems (loot, score, sound) can listen for `Died` without knowing who killed what. `Died` carries the place: by the time they hear of it, the entity is gone.
 
 <div class="lang-pair">
 <div>
@@ -124,7 +124,7 @@ A bar is two rectangles: the empty bar and a part of it in proportion to the hea
 
 ## Waves of enemies
 
-When the field is clear, the next wave comes, with one more enemy each time. The positions come from a random stream seeded by the wave number, so every run, and every replay, has the same waves.
+When the field is clear, the next wave comes, with one more enemy each time. The positions come from a random generator seeded with the wave's number, so every run has the same waves, however long the player took. For new ones in every run, take `ctx.random()`.
 
 <div class="lang-pair">
 <div>

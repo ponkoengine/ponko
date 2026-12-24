@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -251,7 +252,7 @@ static void touching_a_coin_picks_it_up_once() {
 // ANCHOR: damage
 struct Health { int hp; int max; };
 struct Damage { ponko::entity target; int amount; };
-struct Died { ponko::entity who; };
+struct Died { ponko::entity who; ponko::vec2 at; }; // where, since the entity is gone when the others hear of it
 
 // Anything that hurts sends a Damage event; one system keeps the books.
 static void apply_damage(ponko::ctx& ctx) {
@@ -261,12 +262,15 @@ static void apply_damage(ponko::ctx& ctx) {
         Health updated = *health;
         updated.hp = std::max(0, updated.hp - hit.amount);
         ctx.world().set(hit.target, updated);
-        if (updated.hp == 0) ctx.send(Died{hit.target});
     }
 }
 
-static void remove_the_dead(ponko::ctx& ctx) {
-    for (const Died& d : ctx.read<Died>()) ctx.despawn_later(d.who);
+static void deaths(ponko::ctx& ctx) {
+    ctx.world().each([&](ponko::entity e, const Health& health, const ponko::transform2d& t) {
+        if (health.hp > 0) return;
+        ctx.send(Died{e, t.position}); // for sounds, score, loot...
+        ctx.despawn_later(e);
+    });
 }
 // ANCHOR_END: damage
 
@@ -277,8 +281,8 @@ static void damage_adds_up_and_the_last_hit_removes_the_victim() {
             if (ctx.sim_tick() < 3) ctx.send(Damage{victim, 4});
         }, "hits")
         .sim_system(apply_damage, "damage")
-        .sim_system(remove_the_dead, "the dead")
-        .run_headless(6, [&](ponko::ctx& ctx) { victim = ctx.world().spawn(Health{10, 10}); });
+        .sim_system(deaths, "deaths")
+        .run_headless(6, [&](ponko::ctx& ctx) { victim = ctx.world().spawn(Health{10, 10}, ponko::transform_at({0, 0})); });
     check(world.size() == 0, "damage: 4 + 4 + 4 is more than 10 hit points");
 }
 
@@ -310,39 +314,27 @@ static void an_enemy_closes_in_and_stops_at_arms_length() {
 }
 
 // ANCHOR: loot
-struct Drop { float chance; };
-
-// When something dies, it may leave a coin. The luck comes from the game's seed.
+// Each death may leave a coin behind: 30 per cent of the time. The luck comes from the game's seed.
 static void drop_loot(ponko::ctx& ctx) {
-    ponko::rng luck = ctx.random().stream(ctx.sim_tick());
-    for (const Died& d : ctx.read<Died>()) {
-        const auto drop = ctx.world().try_get<Drop>(d.who);
-        const auto where = ctx.world().try_get<ponko::transform2d>(d.who);
-        if (drop && where && luck.chance(drop->chance)) ctx.spawn_later(ponko::transform_at(where->position), Coin{});
-    }
+    ponko::rng luck = ctx.random().stream(0);
+    for (const Died& d : ctx.read<Died>())
+        if (luck.chance(0.3f)) ctx.spawn_later(ponko::transform_at(d.at), Coin{});
 }
 // ANCHOR_END: loot
 
-static void a_sure_drop_always_leaves_a_coin_and_no_chance_never_does() {
-    auto run = [](float chance) {
-        auto world = ponko::game("loot", 640, 480)
-            .sim_system([](ponko::ctx& ctx) {
-                if (ctx.sim_tick() == 1) {
-                    std::vector<ponko::entity> dead;
-                    ctx.world().each([&](ponko::entity e, const Drop&) { dead.push_back(e); });
-                    for (ponko::entity e : dead) ctx.send(Died{e});
-                }
-            }, "deaths")
-            .sim_system(drop_loot, "loot")
-            .run_headless(4, [chance](ponko::ctx& ctx) {
-                for (int i = 0; i < 20; ++i) ctx.world().spawn(ponko::transform_at({float(i), 0}), Drop{chance});
-            });
+static void about_three_in_ten_deaths_leave_a_coin_where_they_were_in_either_order() {
+    for (const bool loot_first : {false, true}) {
+        ponko::game game("loot", 640, 480);
+        if (loot_first) game.sim_system(drop_loot, "loot").sim_system(deaths, "deaths");
+        else game.sim_system(deaths, "deaths").sim_system(drop_loot, "loot");
+        auto world = game.run_headless(5, [](ponko::ctx& ctx) {
+            // Contact damage takes hit points below zero.
+            for (int i = 0; i < 400; ++i) ctx.world().spawn(ponko::transform_at({float(i), 50}), Health{-(i % 3), 5});
+        });
         std::size_t coins = 0;
-        world.each([&](const Coin&) { ++coins; });
-        return coins;
-    };
-    check(run(1.0f) == 20, "loot: chance 1 drops a coin every time");
-    check(run(0.0f) == 0, "loot: chance 0 never does");
+        world.each([&](const Coin&, const ponko::transform2d& t) { coins += t.position.y == 50; });
+        check(coins > 80 && coins < 160 && world.size() == coins, "loot: about 120 coins of 400, and nobody undead");
+    }
 }
 
 // ANCHOR: effect
@@ -354,10 +346,7 @@ static const ponko::particle_settings2d& puff() {
 
 // A puff of smoke where something died.
 static void puff_at_deaths(ponko::ctx& ctx) {
-    for (const Died& d : ctx.read<Died>()) {
-        const auto t = ctx.world().try_get<ponko::transform2d>(d.who);
-        if (t) ctx.play_effect(puff(), t->position); // gone by itself when it is over
-    }
+    for (const Died& d : ctx.read<Died>()) ctx.play_effect(puff(), d.at); // gone by itself when it is over
 }
 // ANCHOR_END: effect
 
@@ -366,7 +355,7 @@ static void a_puff_plays_where_something_died_and_leaves_nothing_behind() {
         return ponko::game("effect", 640, 480)
             .sim_system([](ponko::ctx& ctx) {
                 if (ctx.sim_tick() != 1) return;
-                ctx.world().each([&](ponko::entity e, const ponko::transform2d&) { ctx.send(Died{e}); });
+                ctx.world().each([&](ponko::entity e, const ponko::transform2d& t) { ctx.send(Died{e, t.position}); });
             }, "deaths")
             .sim_system(puff_at_deaths, "puffs")
             .run_headless(ticks, [](ponko::ctx& ctx) { ctx.world().spawn(ponko::transform_at({30, 40})); })
@@ -745,31 +734,190 @@ static void a_wall_blocks_the_view() {
 // ANCHOR: load_level
 struct Hero {};
 
-// Builds the level from a Tiled map and turns its objects into game entities:
-// the "Spawn" object is where the hero starts, each "Coin" object becomes a coin.
+// Says what the objects of a Tiled map become, by their class: the "Spawn"
+// object is where the hero starts, each "Coin" object is a coin.
+static void level_objects(ponko::game& game) {
+    game.level_class("Spawn", [](ponko::ctx& ctx, ponko::entity e, const ponko::class_object&) {
+            ctx.world().set(e, Hero{});
+        })
+        .level_class("Coin", [](ponko::ctx& ctx, ponko::entity e, const ponko::class_object&) {
+            ctx.world().set(e, Coin{});
+        });
+}
+
 static ponko::entity load_level(ponko::ctx& ctx) {
-    const ponko::entity level = ponko::spawn_level(ctx, "tutorial_2d/cove.tmx", {0, 0});
-    for (ponko::entity e : ponko::level_entities(ctx, level)) {
-        if (!ctx.world().try_get<ponko::transform2d>(e)) continue;
-        try {
-            const std::string kind = ponko::level_object_class(ctx, e);
-            const ponko::vec2 at = ponko::level_object_of(ctx, e).position;
-            if (kind == "Spawn") ctx.world().spawn(Hero{}, ponko::transform_at(at));
-            if (kind == "Coin") ctx.world().spawn(Coin{}, ponko::transform_at(at));
-        } catch (const ponko::error&) {} // a layer or a collider, not an object
-    }
-    return level; // keep it: ponko::despawn_level(ctx, level) removes it all again
+    // Tiles, colliders and objects. Keep the entity:
+    // ponko::despawn_level(ctx, level) removes it all again.
+    return ponko::spawn_level(ctx, "tutorial_2d/cove.tmx", {0, 0});
 }
 // ANCHOR_END: load_level
 
 static void the_level_places_the_hero_and_the_coins() {
-    auto world = ponko::game("level", 800, 600).run_headless(1, [](ponko::ctx& ctx) { load_level(ctx); });
+    ponko::game game("level", 800, 600);
+    level_objects(game);
+    // Twice, as a restart does: the first one takes its hero and coins along.
+    auto world = game.run_headless(1, [](ponko::ctx& ctx) {
+        ponko::despawn_level(ctx, load_level(ctx));
+        load_level(ctx);
+    });
     std::size_t heroes = 0, coins = 0;
     ponko::vec2 hero_at{};
     world.each([&](const Hero&, const ponko::transform2d& t) { ++heroes; hero_at = t.position; });
     world.each([&](const Coin&) { ++coins; });
     check(heroes == 1 && hero_at.x == 40 && hero_at.y == 180, "load_level: the hero is at the Spawn object");
     check(coins == 12, "load_level: one coin for each Coin object");
+}
+
+// ANCHOR: rooms
+struct Doorway { char to[32]; }; // the room it leads to: its property "to"
+struct Crate { bool open; };
+struct Room { ponko::entity root; };  // where the hero is: part of saves
+
+// Leaves the room as it is, and comes into the other as it was left.
+static void go_to(ponko::ctx& ctx, const std::string& path) {
+    if (auto here = ctx.world().try_resource<Room>()) ponko::leave_level(ctx, here->root);
+    ponko::level_options options;
+    options.forgets = {"Bat"}; // the bats are back each time
+    ctx.world().set_resource(Room{ponko::enter_level(ctx, path.c_str(), {0, 0}, options)});
+}
+
+// E at a door goes through it. The hero comes out of the door that leads back.
+static void use_doors(ponko::ctx& ctx) {
+    if (!ctx.key_pressed(PONKO_KEY_E)) return;
+    const std::string from = ponko::level_name(ctx, ctx.world().resource<Room>().root);
+    ponko::vec2 hero{};
+    ctx.world().each([&](const Hero&, const ponko::transform2d& t) { hero = t.position; });
+    std::string to;
+    ctx.world().each([&](const Doorway& door, const ponko::transform2d& t) {
+        if (ponko::length(t.position - hero) < 24) to = door.to;
+    });
+    if (to.empty()) return;
+    go_to(ctx, to);
+    ctx.world().each([&](const Doorway& door, const ponko::transform2d& t) { if (door.to == from) hero = t.position; });
+    ctx.world().each([&](const Hero&, ponko::transform2d& t) { t.position = hero; });
+}
+
+static void rooms(ponko::game& game) {
+    level_objects(game); // the coins of the recipe above
+    game.level_class("Door", [](ponko::ctx& ctx, ponko::entity e, const ponko::class_object& object) {
+            Doorway door{};
+            object.text("to").copy(door.to, sizeof door.to - 1);
+            ctx.world().set(e, door);
+        })
+        .level_class("Chest", [](ponko::ctx& ctx, ponko::entity e, const ponko::class_object&) {
+            ctx.world().set(e, Crate{false});
+        })
+        .sim_system(use_doors, "use_doors");
+}
+
+static void first_room(ponko::ctx& ctx) {
+    ctx.world().reflect<Hero>({}); // what is reflected is remembered and saved
+    ctx.world().reflect<Crate>({ponko::field("open", &Crate::open)});
+    ctx.world().reflect<Coin>({}); // so a coin dropped in a room is one when the hero is back
+    ctx.world().reflect_resource<Room>({ponko::entity_field("root", &Room::root)});
+    ctx.world().spawn(Hero{}, ponko::transform_at({48, 96}));
+    go_to(ctx, "rooms/hall.tmx");
+}
+// ANCHOR_END: rooms
+
+static void rooms_are_as_they_were_left_also_in_a_save() {
+    const temp_folder dir("rooms");
+    ponko::game game("rooms", 640, 480);
+    const auto chest_is_open = [](ponko::ctx& ctx) {
+        int chests = 0, open = 0;
+        ctx.world().each([&](const Crate& c) { ++chests; open += c.open; });
+        check(chests == 1, "rooms: one chest, of one room");
+        return open == 1;
+    };
+    const auto in = [](ponko::ctx& ctx, const char* path) {
+        const Room room = ctx.world().resource<Room>();
+        return ponko::level_name(ctx, room.root) == path && ponko::entered_level(ctx, path) == room.root;
+    };
+    const auto to_the_door = [](ponko::ctx& ctx) {
+        ponko::vec2 at{};
+        ctx.world().each([&](const Doorway&, const ponko::transform2d& t) { at = t.position; });
+        ctx.world().each([&](const Hero&, ponko::transform2d& t) { t.position = at; });
+    };
+    game.data_dir(dir.str().c_str())
+        .sim_system([&, now = 0](ponko::ctx& ctx) mutable {
+            auto w = ctx.world();
+            for (int tick : {5, 15}) {
+                if (now == tick) ctx.feed_input(ponko::input_event::key(PONKO_KEY_E, true));
+                if (now == tick + 1) ctx.feed_input(ponko::input_event::key(PONKO_KEY_E, false));
+            }
+            if (now == 2) {
+                check(in(ctx, "rooms/hall.tmx") && w.count<Coin>() == 2, "rooms: the hall first");
+                ponko::entity coin = 0;
+                w.each([&](ponko::entity e, const Coin&) { coin = e; });
+                w.despawn(coin);
+                w.each([](Crate& c) { c.open = true; });
+                // Dropped loot stays in the room it was dropped in.
+                w.set_level(w.spawn(Coin{}, ponko::transform_at({64, 64})), w.resource<Room>().root);
+                w.set_level(w.spawn(Coin{}, ponko::transform_at({80, 64})), w.resource<Room>().root);
+                to_the_door(ctx);
+            }
+            if (now == 10) {
+                check(in(ctx, "rooms/crypt.tmx") && !chest_is_open(ctx) && w.count<Coin>() == 0, "rooms: the crypt");
+                check(ponko::remembers_level(ctx, "rooms/hall.tmx"), "rooms: the hall is remembered");
+                ctx.save_world("quick");
+                w.each([](Crate& c) { c.open = true; });
+            }
+            if (now == 12) {
+                ctx.load_world("quick");
+                check(in(ctx, "rooms/crypt.tmx") && !chest_is_open(ctx), "rooms: a load opens the room of the save");
+            }
+            if (now == 20) {
+                check(in(ctx, "rooms/hall.tmx") && chest_is_open(ctx) && w.count<Coin>() == 3, "rooms: the hall as it was left");
+                ponko::forget_level(ctx, "rooms/crypt.tmx");
+                ponko::forget_levels(ctx);
+                check(!ponko::remembers_level(ctx, "rooms/crypt.tmx"), "rooms: forgotten");
+                const ponko::entity twin = ponko::enter_level_as(ctx, "twin", "rooms/hall.tmx", {400, 0});
+                check(w.count<Coin>() == 5 && ponko::leave_level(ctx, twin) && !ponko::leave_level(ctx, twin), "rooms: twice at once");
+            }
+            now++;
+        }, "script");
+    rooms(game); // after the script: it sees a key in the tick it is pressed
+    game.run_headless(25, first_room);
+}
+
+// ANCHOR: loading_screen
+enum class Stage : std::uint32_t { loading, playing };
+
+static void loading_bar(ponko::ctx& ctx) {
+    const std::uint32_t group = ctx.find_asset_group("level");
+    if (group == 0) return;
+    const float done = ctx.asset_group_progress(group).fraction;
+    ctx.draw_rect(ponko::rect_at({100, 280}, {600, 40}), ponko::rgb(0.5f, 0.5f, 0.5f));
+    ctx.draw_rect(ponko::rect_at({100, 280}, {600 * done, 40}), ponko::rgb(1, 1, 1));
+    if (auto error = ctx.asset_group_error(group)) ctx.draw_text(error->what(), {100, 340}, 20, ponko::rgb(1, 0, 0));
+}
+
+static void behind_a_loading_screen(ponko::game& game) {
+    game.state(Stage::loading)
+        // The level file and all it names: prefabs, pictures, models, sounds.
+        .loading_state(Stage::loading, "level",
+            [](ponko::ctx&, ponko::asset_group& group) { group.scene("levels/cave.json"); }, Stage::playing)
+        .add_in_state(ponko::phase::frame, Stage::loading, loading_bar)
+        // Everything is there: no file is read here.
+        .on_enter(Stage::playing, [](ponko::ctx& ctx) { ctx.load_scene("levels/cave.json"); });
+}
+// ANCHOR_END: loading_screen
+
+static void the_level_opens_once_all_of_it_is_loaded() {
+    ponko::game game("loading", 800, 600);
+    behind_a_loading_screen(game);
+    // Headless ticks take no time; this gives the workers some to read.
+    game.sim_system([](ponko::ctx& ctx) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        if (ctx.asset_group_state(ctx.find_asset_group("level")) != ponko::group_state::ready) return;
+        // Beside it, the same level again, and away with it.
+        const auto n = ctx.world().count<ponko::attached>();
+        const ponko::entity twin = ponko::spawn_scene(ctx, "levels/cave.json", {1000, 0});
+        check(ctx.world().count<ponko::attached>() == n + 1, "loading_screen: a level beside it");
+        check(ponko::despawn_level(ctx, twin) && ctx.world().count<ponko::attached>() == n, "loading_screen: gone again");
+    });
+    auto world = game.run_headless(500);
+    check(world.count<ponko::attached>() == 1, "loading_screen: the crabs of the level");
 }
 
 // ANCHOR: attach
@@ -1010,7 +1158,7 @@ static void spawn_waves(ponko::ctx& ctx) {
     const std::uint32_t number = ctx.world().resource<Wave>().number + 1;
     ctx.world().set_resource(Wave{number});
     const ponko::vec2 centre = ctx.window_size() / 2.0f;
-    ponko::rng random = ctx.random().stream(number); // the same waves in every run
+    ponko::rng random(number); // the same waves in every run
     for (std::uint32_t i = 0; i < number + 2; ++i)
         ctx.spawn_later(ponko::transform_at(centre + random.unit_vec2() * 300.0f), Enemy{60});
 }
@@ -1234,6 +1382,7 @@ static ponko::entity deal(ponko::ctx& ctx, ponko::texture picture, ponko::vec2 a
 // Dropped on a slot it goes there, anywhere else back to where it was.
 static void drop_cards(ponko::ctx& ctx) {
     for (const PonkoDrop& d : ctx.dropped()) {
+        if (!ctx.world().alive(d.entity)) continue;  // Removed as it was let go.
         if (d.onto && ctx.world().has<Slot>(d.onto))
             ctx.world().set(d.entity, ctx.world().get<ponko::transform2d>(d.onto));
         else
@@ -1242,7 +1391,7 @@ static void drop_cards(ponko::ctx& ctx) {
 }
 // ANCHOR_END: drag
 
-static void a_dragged_card_goes_to_its_slot() {
+static void drag_a_card(bool remove_it) {
     ponko::entity card = 0;
     auto world = ponko::game("drag", 640, 480)
         .headless_frames(true)
@@ -1253,6 +1402,9 @@ static void a_dragged_card_goes_to_its_slot() {
             if (t == 5) ctx.feed_input(ponko::input_event::mouse_move({310, 290}));
             if (t == 8) ctx.feed_input(ponko::input_event::mouse(PONKO_MOUSE_LEFT, false));
         }, "pointer")
+        .sim_system([&](ponko::ctx& ctx) {
+            if (remove_it && !ctx.dropped().empty()) ctx.world().despawn(card);
+        }, "remove")
         .sim_system(drop_cards, "drop_cards")
         .run_headless(14, [&](ponko::ctx& ctx) {
             const std::vector<std::uint8_t> white(40 * 40 * 4, 255);
@@ -1261,8 +1413,15 @@ static void a_dragged_card_goes_to_its_slot() {
             const ponko::entity slot = ctx.world().spawn(ponko::transform_at({300, 300}), ponko::sprite_of(picture), Slot{});
             ctx.set_clickable(slot);
         });
+    check(world.alive(card) != remove_it, "drag: the card was removed as it was let go");
+    if (remove_it) return;
     const ponko::vec2 at = world.get<ponko::transform2d>(card).position;
     check(at.x == 300 && at.y == 300, "drag: the card went to the slot it was dropped on");
+}
+
+static void a_dragged_card_goes_to_its_slot() {
+    drag_a_card(false);
+    drag_a_card(true);
 }
 
 // ANCHOR: health_bar
@@ -2022,7 +2181,7 @@ int main() {
     touching_a_coin_picks_it_up_once();
     damage_adds_up_and_the_last_hit_removes_the_victim();
     an_enemy_closes_in_and_stops_at_arms_length();
-    a_sure_drop_always_leaves_a_coin_and_no_chance_never_does();
+    about_three_in_ten_deaths_leave_a_coin_where_they_were_in_either_order();
     a_puff_plays_where_something_died_and_leaves_nothing_behind();
     messages_are_said_and_replaced();
     a_door_a_chest_and_a_villager_are_used_one_after_the_other();
@@ -2048,6 +2207,8 @@ int main() {
     knockback_sends_the_body_away_from_the_blow();
     a_wall_blocks_the_view();
     the_level_places_the_hero_and_the_coins();
+    rooms_are_as_they_were_left_also_in_a_save();
+    the_level_opens_once_all_of_it_is_loaded();
     the_sword_follows_the_hero();
     f5_saves_and_f9_restores();
     a_setting_is_kept_between_runs();

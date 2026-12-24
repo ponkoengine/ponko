@@ -1000,6 +1000,15 @@ impl Graphics {
         Ok(character)
     }
 
+    /// Reads the clips and the skeleton of the `CharacterAnimator` that
+    /// `json` is, for the level that has it. What is wrong is said when that
+    /// is loaded.
+    pub(crate) fn load_character_named(&mut self, json: &serde_json::Value) {
+        if let Ok(a) = serde_json::from_value::<CharacterAnimator>(json.clone()) {
+            let _ = self.character_library(&a.files, &a.events);
+        }
+    }
+
     /// The clips of `files` with `events` on them; the same for every
     /// character of them.
     fn character_library(&mut self, files: &[Arc<str>], events: &[ClipEvent]) -> Result<Arc<Library>, Error> {

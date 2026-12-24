@@ -128,6 +128,8 @@ left out of this one only, and can be brought back.
 What a thing does is written in Rust, in a component and a system
 ([Key concepts](key-concepts.md)). To begin one, click **Add component**, type
 a name nobody has yet, and pick **New component**. A form asks for its fields.
+A field can hold a number, a text or a color, or name a picture, a sound, a prefab
+or a level, which you pick from a list.
 **Create** then
 
 - writes `src/patrol.rs` with the component, and a system that runs for each
@@ -284,6 +286,7 @@ panel does the same. Select a map later and press **Tab**, or double click it;
 | **X** **Y** **Z** | flip and turn |
 | **D** | paints any of the chosen tiles, by chance |
 | **Ctrl+1** to **9** | keep what you paint with, **1** to **9** take it again |
+| **Ctrl** with a terrain | changes only that cell |
 | **Alt** wheel | the next layer; **H** shows the others as clear as this one |
 
 (**Cmd** instead of **Ctrl** on a Mac.) From press to release is one step for
@@ -298,6 +301,35 @@ jump through from below), a slope or a shape you draw, how often chance takes
 them, an animation, a class and properties for your code. It holds for every
 such tile in every map, and in a running game at once, as does what you paint
 ([lockstep](lockstep.md) games aside).
+
+### Ground whose borders come by themselves
+
+Press **New Terrain** above the tiles. The editor looks at the picture and
+says what it saw: sheets of 47 tiles with sides and corners, 16 tiles that
+join at their sides, or grounds that blend, such as grass, sand and water, in
+whatever order the tiles are. Choose some tiles first to have only those
+looked at. For a ground of RPG Maker choose its two by three tiles and press
+**From an RPG Maker Block**.
+
+![Grass, sand and water](images/new-editor-terrain.jpg)
+
+The small field below shows how it comes out, and you can paint in it. If
+something is wrong, paint on the tiles above where the ground is, up to the
+border it goes on over; the right button takes marks away. Tiles that are
+missing are listed.
+
+Then pick the terrain and paint with any tool. The borders around change with
+it, the same shape always gets the same tiles, and between two grounds that
+have no tile together comes the one that goes with both. **Ctrl** changes only
+the cell under the pointer. A tile you put by hand stays until something
+beside it changes. Where no tile fits, the nearest is taken and gets a mark.
+
+**Decorations** are tiles that come on a terrain by chance, as flowers do:
+choose their tiles, press **New Decoration**, and say how often they come and
+what has to be around. They are on a layer of their own and follow what you
+paint. What you put on that layer by hand stays.
+
+### Pictures and files
 
 When a picture gets more rows, its new tiles are taken in and what is painted
 stays. In the menu for the steps of moving, **As Large as a Tile** has things
@@ -390,6 +422,33 @@ listens to, to copy.
 The file stays as somebody wrote it: only what you changed is written anew, and
 what the editor doesn't know is kept.
 
+### On every screen
+
+The buttons above the picture show the menu in other ways. In all of them it can
+be edited, and all pictures follow while you drag.
+
+![A menu on three screens at once](images/new-editor-sizes.jpg)
+
+- **Sizes**: on several screens side by side. Choose which; one may have a size
+  of your own. The choice is yours and isn't in the file.
+- **Languages**: in every language of the [string tables](localization.md), in
+  longer words, and from right to left. It also says which texts are in no table.
+- **Controller**: where the arrow keys and a controller lead. Thin arrows are what
+  the game finds by itself; drag one to another control to change it, and it is
+  thick. The flag is what has the focus first and can be dragged, too. What is
+  red is never reached. The arrow keys walk the same way. **Back to Automatic**
+  is in the menu of the right button.
+
+The eye beside them shows the menu with larger text, as a player may choose it,
+and with other values: none at all, or 9,999,999 coins, very long names and 500
+rows. The examples themselves are in the inspector.
+
+The line under the pictures says what a player would stumble over: text that is
+cut, things under the camera, small letters, small buttons on a touch screen,
+controls that a controller doesn't reach. Click it for the list, and a line of
+the list to go there. **It's Fine** keeps in the file that something is
+[meant to be so](ui-files.md#what-a-player-stumbles-over).
+
 ## Project settings
 
 **File > Project Settings…** (**Ctrl+Alt+,**, on a Mac **⌥⌘,**) shows what counts for
@@ -409,6 +468,37 @@ may be the word of another engine, such as "vertical sync" or "main scene".
   ranges: [Settings of your own](project.md#settings-of-your-own).
 - If the game's code sets one of them, the page says to what: code has the last
   word.
+
+## Controls
+
+**File > Controls…** shows what the player can do and what is pressed for it.
+It is written to `assets/input.json`, which the project settings name; code
+asks for the [actions](actions.md) by name.
+
+- **+ Action** asks for a name, such as "jump", and then listens: press the
+  key, a button of a controller, or in the box a mouse button or the wheel.
+  Press more to bind them all, and Esc to end. An action that goes two ways or
+  all ways asks for each of them, or takes a stick.
+- **Usual Sets** has what many games need, for the keyboard, a controller and
+  fingers at once.
+- **Try it on the page:** everything you hold lights up beside its action, and
+  a stick shows where it is and how large its dead zone is. The game needn't
+  run; one that does takes on each change at once.
+- The **…** of a key has it held for a while, pressed twice or together with
+  another. The numbers beside a stick, the mouse and the wheel are the dead
+  zone and the sensitivity.
+- Without a controller at hand, **Controller** shows a picture of one to choose
+  a button from. Escape is in the list of **Keyboard**.
+- A key that does two things in one group is marked at both. In different
+  groups, such as "On foot" and "Menu", it is fine.
+- Names that the code asks for and the file doesn't have are listed with their
+  line, and an action that no line of the code names has a mark. That is a
+  guess from the text of the code. After you rename an action, the page shows
+  the lines with its old name.
+- **… > Copy the Names as Code** gives a constant for each action.
+
+Keys are bound by their place and shown as they are printed on your keyboard:
+W A S D is Z Q S D on a French one.
 
 ## The Game tab
 
@@ -571,7 +661,8 @@ writes the [string tables](localization.md) in `assets/lang/`.
 - A key gets another name with a double click. Levels, prefabs and menus follow,
   lines of code are listed.
 
-In the inspector, the globe beside a text makes a key of it. **Language** in the
+In the inspector, the globe beside a text makes a key of it, and **Translate** in
+the settings of a menu does that for all its texts at once. **Language** in the
 view shows the level in any language, and the running game with it. **Longer
 Texts (Test)** and **Right to Left (Test)** show what won't fit before a
 translation is there.

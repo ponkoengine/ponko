@@ -41,6 +41,8 @@ pub struct Settings {
     pub mouse: Mouse,
     /// How often unsaved work is put aside, in seconds; 0 for the usual.
     pub keep_every: u32,
+    /// The screens that menus are shown on side by side.
+    pub screens: crate::menus::Screens,
 }
 
 /// What the mouse does in the views.

@@ -766,6 +766,7 @@ impl Storage {
     }
 }
 
+/// # Saving and loading
 impl crate::ctx::Ctx {
     /// Saves the world's reflected components and resources (as
     /// [`WorldReflect::save`](crate::reflect::WorldReflect::save) and
@@ -795,7 +796,7 @@ impl crate::ctx::Ctx {
     /// had on any error.
     pub fn save_world(&mut self, slot: &str) -> Result<(), Error> {
         self.storage.beside.multiplayer = self.multiplayer_save();
-        self.storage.save_world(&self.world, slot)
+        self.with_levels_noted(|ctx| ctx.storage.save_world(&ctx.world, slot))
     }
 
     /// [`save_world`](Self::save_world), with only a copy of the world's
@@ -847,7 +848,7 @@ impl crate::ctx::Ctx {
     /// has the other errors of [`save_world`](Self::save_world).
     pub fn save_world_in_background(&mut self, slot: &str) -> Result<Job<Result<(), Error>>, Error> {
         self.storage.beside.multiplayer = self.multiplayer_save();
-        self.storage.save_world_in_background(&self.world, slot)
+        self.with_levels_noted(|ctx| ctx.storage.save_world_in_background(&ctx.world, slot))
     }
 
     /// Saves the world in the save slot `slot` region by region, in the
@@ -897,7 +898,7 @@ impl crate::ctx::Ctx {
     /// result has the other errors of [`save_world`](Self::save_world).
     pub fn save_world_by_region(&mut self, slot: &str) -> Result<Job<Result<RegionSaveStats, Error>>, Error> {
         self.storage.beside.multiplayer = self.multiplayer_save();
-        self.storage.save_world_by_region(&self.world, slot)
+        self.with_levels_noted(|ctx| ctx.storage.save_world_by_region(&ctx.world, slot))
     }
 
     /// Replaces the world with the save slot `slot` written by

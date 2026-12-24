@@ -412,6 +412,13 @@ impl Names<'_> {
         }
         let mut wrong = Vec::new();
         for (key, value) in &mut node.keys {
+            if let ("neighbors", Value::Object(ways)) = (key.as_str(), &mut *value) {
+                for name in ways.values_mut() {
+                    if let Value::String(name) = name {
+                        name.insert_str(0, self.prefix);
+                    }
+                }
+            }
             let Value::String(text) = value else { continue };
             match key.as_str() {
                 "text" => *text = self.text(text),

@@ -503,7 +503,9 @@ fn a_car_that_loses_its_wheels_falls_and_slides_like_any_body() {
     // Parked and asleep, or while it drives.
     for driven in [false, true] {
         for change in [
-            (|ctx, car| drop(ctx.world.remove::<Vehicle3D>(car))) as fn(&mut Ctx, Entity),
+            (|ctx, car| {
+                ctx.world.remove::<Vehicle3D>(car);
+            }) as fn(&mut Ctx, Entity),
             |ctx, car| ctx.world.get_mut::<Vehicle3D>(car).unwrap().wheel_count = 0,
         ] {
             let run = parked(slope(0.0, 0.0), 700, move |ctx, tick, car, _| {

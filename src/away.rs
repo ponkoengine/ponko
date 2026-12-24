@@ -187,6 +187,7 @@ pub(crate) struct Away {
     pads: Vec<Gamepad>,
 }
 
+/// # Pausing while the player is away
 impl Ctx {
     /// Why the game paused by itself ([`Game::pause_when_away`]), until it
     /// goes on: for a line on the pause screen.
