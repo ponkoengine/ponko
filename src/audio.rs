@@ -1842,7 +1842,9 @@ mod backend {
                 // A game with a window played a sound it will never hear.
                 // Said once.
                 static SAID: std::sync::Once = std::sync::Once::new();
-                SAID.call_once(|| ponko_base::messages::say_plain(ponko_base::messages::Level::Warn, None, super::AUDIO_OFF));
+                SAID.call_once(|| {
+                    ponko_base::messages::say_plain(ponko_base::messages::Level::Warn, None, super::AUDIO_OFF)
+                });
             }
             self.start(sound, p, bus, from)
         }

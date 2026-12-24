@@ -297,7 +297,8 @@ impl Ctx {
         let was = auto.level;
         let Some(ms) = auto.count(frame) else { return };
         if was != auto.level {
-            ponko_base::say!(Warn,
+            ponko_base::say!(
+                Warn,
                 "graphics quality: {} ({}, {ms:.1} ms on {})",
                 auto.level.name(),
                 auto.gpu,

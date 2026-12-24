@@ -194,7 +194,8 @@ impl Ctx {
             && !inner.kinds.iter().any(|k| k.places())
         {
             inner.looks.told = true;
-            ponko_base::say!(Warn,
+            ponko_base::say!(
+                Warn,
                 "{path} will be where its file says on the other machines, because nothing declared says \
                  where it is: add .interpolated::<Transform>() to the Replication"
             );

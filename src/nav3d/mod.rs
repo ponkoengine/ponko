@@ -780,10 +780,12 @@ impl NavState {
             )));
         }
         if s.step_height > 0.0 && step_cells(&s) == 0 {
-            ponko_base::say!(Warn,
+            ponko_base::say!(
+                Warn,
                 "warning: NavBakeSettings::cell_height ({}) is larger than step_height ({}): no path leads up a step or a slope. \
                  Use NavBakeSettings::for_character, or a smaller cell_height",
-                s.cell_height, s.step_height
+                s.cell_height,
+                s.step_height
             );
         }
         // Baked from the middle of the sources, so far from zero the

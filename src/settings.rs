@@ -227,7 +227,10 @@ impl OwnPart {
 }
 
 fn say_default(what: &str, why: &dyn std::fmt::Display) {
-    ponko_base::say!(Warn, "the saved setting `{what}` can't be used, so it is the default again: {why}");
+    ponko_base::say!(
+        Warn,
+        "the saved setting `{what}` can't be used, so it is the default again: {why}"
+    );
 }
 
 /// A file as JSON, or its backup; nothing for a first run or two broken files.

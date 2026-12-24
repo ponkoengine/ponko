@@ -5,7 +5,11 @@ use ponko_base::messages::{Level, Message, clear, with_all};
 
 pub(super) fn panel(ui: &mut Ui) {
     let bad = with_all(|all| all.iter().filter(|m| m.level >= Level::Warn).count());
-    let title = if bad == 0 { "Messages".to_string() } else { format!("Messages ({bad})") };
+    let title = if bad == 0 {
+        "Messages".to_string()
+    } else {
+        format!("Messages ({bad})")
+    };
     egui::CollapsingHeader::new(title)
         .id_salt("messages")
         .default_open(false)
@@ -32,7 +36,11 @@ fn row(ui: &mut Ui, message: &Message) {
         Level::Error => Color32::from_rgb(245, 85, 75),
     };
     let ago = message.at.elapsed().as_secs();
-    let often = if message.count > 1 { format!(" ×{}", message.count) } else { String::new() };
+    let often = if message.count > 1 {
+        format!(" ×{}", message.count)
+    } else {
+        String::new()
+    };
     ui.label(RichText::new(format!("{}{often}", message.text)).color(color))
         .on_hover_text(format!("{ago} s ago"));
     if let Some(place) = message.place()

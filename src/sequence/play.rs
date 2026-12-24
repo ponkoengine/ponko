@@ -574,7 +574,8 @@ impl Tick<'_> {
                 .min(),
         };
         if found.is_none() {
-            ponko_base::say!(Warn,
+            ponko_base::say!(
+                Warn,
                 "the sequence \"{}\" goes on without {who}: it isn't in the world",
                 self.name
             );

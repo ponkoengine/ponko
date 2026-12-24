@@ -1010,7 +1010,10 @@ impl Ctx {
                     let pairs = was.entities.iter();
                     now.extend(pairs.filter_map(|(name, old)| Some((*old, *entities.get(name)?))));
                 }
-                Err(e) => ponko_base::say!(Error, "the save has the level {name:?} open, which can't be spawned: {e}"),
+                Err(e) => ponko_base::say!(
+                    Error,
+                    "the save has the level {name:?} open, which can't be spawned: {e}"
+                ),
             }
         }
         if !now.is_empty() {

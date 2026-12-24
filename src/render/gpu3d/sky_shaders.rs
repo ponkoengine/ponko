@@ -225,7 +225,10 @@ impl Renderer3D {
                 // The engine's own shader: a failure is a bug, reported
                 // once, and the atmosphere is drawn instead.
                 Err(e) => {
-                    ponko_base::say!(Error, "the sky kit's shader failed to build, drawing the atmosphere: {e}");
+                    ponko_base::say!(
+                        Error,
+                        "the sky kit's shader failed to build, drawing the atmosphere: {e}"
+                    );
                     self.sky_shaders.kit_failed = true;
                     return false;
                 }

@@ -72,7 +72,8 @@ impl KeyboardHalf {
 pub(crate) fn warn_player(player: usize) {
     static WARNED: AtomicBool = AtomicBool::new(false);
     if !WARNED.swap(true, Ordering::Relaxed) {
-        ponko_base::say!(Warn,
+        ponko_base::say!(
+            Warn,
             "there is no player {player} on this screen: players are 0 to {}, so nothing is down for them",
             MAX_PLAYERS - 1
         );

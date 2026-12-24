@@ -185,7 +185,8 @@ impl Profiler {
                 .filter(|ms| ms.is_finite() && *ms > 0.0)
                 .map(|ms| ms / 1000.0);
             if let Some(step) = p.bench_step {
-                ponko_base::say!(Info,
+                ponko_base::say!(
+                    Info,
                     "benchmark: the clock advances {:.3} ms every frame",
                     step * 1000.0
                 );
@@ -505,7 +506,8 @@ impl Drop for Trace {
 
 impl Trace {
     fn new(path: PathBuf, skip: u64, frames: usize) -> Self {
-        ponko_base::say!(Info,
+        ponko_base::say!(
+            Info,
             "recording a {frames}-frame trace after frame {skip} into {}",
             path.display()
         );
@@ -651,7 +653,8 @@ impl Trace {
             None => std::fs::write(&self.path, doc.to_string()),
         };
         match written {
-            Ok(()) => ponko_base::say!(Info,
+            Ok(()) => ponko_base::say!(
+                Info,
                 "trace written to {} (open it in https://ui.perfetto.dev)",
                 self.path.display()
             ),
@@ -730,7 +733,10 @@ const SLOWEST: usize = 10;
 
 impl Bench {
     fn new(warmup: u64, frames: usize, out: Option<PathBuf>) -> Self {
-        ponko_base::say!(Info, "benchmark: {warmup} warm-up frames, then {frames} measured frames, vsync off");
+        ponko_base::say!(
+            Info,
+            "benchmark: {warmup} warm-up frames, then {frames} measured frames, vsync off"
+        );
         Self {
             warmup,
             frames,

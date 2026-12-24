@@ -327,7 +327,10 @@ impl PlatformUpscale {
                 }
                 Err(reason) => {
                     if self.failed != Some(reason) {
-                        ponko_base::say!(Warn, "MetalFX upscaling is off, the frame is stretched instead: {reason}");
+                        ponko_base::say!(
+                            Warn,
+                            "MetalFX upscaling is off, the frame is stretched instead: {reason}"
+                        );
                         self.failed = Some(reason);
                     }
                     return false;

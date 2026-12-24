@@ -1179,7 +1179,10 @@ pub(crate) fn startup_settings(
         }
     };
     if let Err(e) = validate_request(&WindowRequest::Settings(s.clone())) {
-        ponko_base::say!(Warn, "opening the window with its default settings: {SETTINGS_FILE}: {e}");
+        ponko_base::say!(
+            Warn,
+            "opening the window with its default settings: {SETTINGS_FILE}: {e}"
+        );
         return defaults;
     }
     // These are the game's to say, not the player's.
@@ -1240,7 +1243,8 @@ fn bring_into_view(s: &mut WindowSettings, monitors: &[Monitor]) {
     if stays {
         return;
     }
-    ponko_base::say!(Warn,
+    ponko_base::say!(
+        Warn,
         "the saved window's place ({}, {}) is out of view on the connected monitors: opening it on {}",
         at.x,
         at.y,

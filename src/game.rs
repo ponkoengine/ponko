@@ -3373,7 +3373,8 @@ impl Game {
             return None;
         }
         if cfg!(target_arch = "wasm32") {
-            ponko_base::say!(Warn,
+            ponko_base::say!(
+                Warn,
                 "the native control endpoint is unavailable in web builds; use the web-control feature with ponko-mcp --web-bridge"
             );
             return None;
@@ -3786,7 +3787,8 @@ impl Game {
                 if crate::window::valid_settings(&decided) {
                     decided
                 } else {
-                    ponko_base::say!(Warn,
+                    ponko_base::say!(
+                        Warn,
                         "first_window gave unusable settings (a size that isn't positive and finite); using the others"
                     );
                     settings
@@ -4707,7 +4709,8 @@ impl Game {
         let mut written = Ok(());
         let run = crate::crash::caught(|| self.try_run_headless_with(0, |ctx| written = ctx.write_schema(out)));
         if !matches!(run, Ok(Ok(_))) {
-            ponko_base::say!(Warn,
+            ponko_base::say!(
+                Warn,
                 "the game's setup failed, so the schema misses what it registers itself (events, and \
                  components without a derive)"
             );

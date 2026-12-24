@@ -132,10 +132,14 @@ impl Ctx {
         if let Some(file) = self.effects.files.get(path) {
             return file.clone();
         }
+        let began = web_time::Instant::now();
         let file = match self.read_effect(path) {
-            Ok(file) => Some(file),
+            Ok(file) => {
+                ponko_base::messages::repaired(path, began);
+                Some(file)
+            }
             Err(e) => {
-                eprintln!("ponko: the effect {path:?} can't be played: {e}");
+                ponko_base::say!(Error in path, "the effect {path:?} can't be played: {e}");
                 None
             }
         };
@@ -182,7 +186,7 @@ impl Sealed for str {
                     };
                     let e = format!("the effect {self:?} is {is}: play it at {needs}");
                     if ctx.effects.said.insert(self.to_string()) {
-                        eprintln!("ponko: {e}");
+                        ponko_base::say!(Warn, "{e}");
                     }
                     continue;
                 }

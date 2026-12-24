@@ -6,11 +6,11 @@ use std::time::Duration;
 use glam::Vec2;
 use web_time::Instant;
 
-use ponko_base::messages::{KEEP, Level, Message, with_all};
 use crate::camera::Rect;
 use crate::color::Color;
 use crate::gfx::Graphics;
 use crate::text::{Font, TextParams};
+use ponko_base::messages::{KEEP, Level, Message, with_all};
 
 /// The most lines at once.
 const LINES: usize = 5;
@@ -47,10 +47,7 @@ impl Shown {
             Some("1") => true,
             _ => wanted,
         };
-        Self {
-            on,
-            ..Self::default()
-        }
+        Self { on, ..Self::default() }
     }
 
     /// Takes a click at `at`: whether it was on a message, and the place in a

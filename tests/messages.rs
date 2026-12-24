@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use ponko::messages::{Level, Message, all};
 use ponko::prelude::*;
+use ponko::render::MaterialDesc;
 
 /// The messages about something named `part`, which no other test has.
 fn about(part: &str) -> Vec<Message> {
@@ -25,12 +26,17 @@ struct Tuning {
 fn a_mistake_in_a_file_is_an_error_until_the_file_loads_again() {
     let dir = std::env::temp_dir().join(format!("ponko-messages-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let mut wave = b"RIFF\x2c\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x08\0\0\0".to_vec();
+    let mut wave =
+        b"RIFF\x2c\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x08\0\0\0".to_vec();
     wave.extend([0; 8]);
     let level = json!({ "format": "ponko-world", "version": 1, "entities": [] }).to_string();
     let files = [
         ("tuning.json", b"{\"speed\": 2.0}".to_vec(), b"{\"speed\": 2.0".to_vec()),
-        ("water.wgsl", SHADER.into(), SHADER.replace("var s = in", "var s = inn").into()),
+        (
+            "water.wgsl",
+            SHADER.into(),
+            SHADER.replace("var s = in", "var s = inn").into(),
+        ),
         ("drip.wav", wave, b"RIFF".to_vec()),
         ("yard.json", level.clone().into(), level.replace("[]", "[").into()),
     ];
@@ -38,7 +44,10 @@ fn a_mistake_in_a_file_is_an_error_until_the_file_loads_again() {
     for (file, good, _) in &files {
         std::fs::write(file, good).unwrap();
     }
-    let names: Vec<String> = files.iter().map(|(file, ..)| file.to_str().unwrap().to_string()).collect();
+    let names: Vec<String> = files
+        .iter()
+        .map(|(file, ..)| file.to_str().unwrap().to_string())
+        .collect();
     let seen: Arc<Mutex<Vec<Vec<Vec<Message>>>>> = Arc::default();
     let (log, asked) = (seen.clone(), names.clone());
     Game::new("messages", 1, 1)
@@ -59,10 +68,13 @@ fn a_mistake_in_a_file_is_an_error_until_the_file_loads_again() {
             let shader = ctx.gfx.load_shader(&names[1]);
             ctx.gfx.create_material(MaterialDesc::default().with_shader(shader));
             ctx.audio.load_sound(&names[2]);
-            ctx.load_level(&names[3]).unwrap();
+            ctx.load_scene(&names[3]).unwrap();
         });
     let seen = seen.lock().unwrap();
-    for (i, name) in ["tuning.json", "water.wgsl", "drip.wav", "yard.json"].into_iter().enumerate() {
+    for (i, name) in ["tuning.json", "water.wgsl", "drip.wav", "yard.json"]
+        .into_iter()
+        .enumerate()
+    {
         let levels = |tick: usize| seen[tick][i].iter().map(|m| m.level).collect::<Vec<_>>();
         assert_eq!(levels(0), [], "{name} is all right at first");
         assert_eq!(levels(2), [Level::Error], "{name}: {:?}", seen[2][i]);

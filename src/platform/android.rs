@@ -65,7 +65,10 @@ fn finish_and_exit(app: &AndroidApp, code: c_int) -> ! {
         });
     }
     if !destroyed {
-        ponko_base::say!(Warn, "Android did not end the activity in 10 s; ending the process anyway");
+        ponko_base::say!(
+            Warn,
+            "Android did not end the activity in 10 s; ending the process anyway"
+        );
     }
     std::process::exit(code);
 }
@@ -93,7 +96,8 @@ fn run_main() -> c_int {
             libc::dlsym(library, c"main".as_ptr())
         };
         if main.is_null() {
-            ponko_base::say!(Error,
+            ponko_base::say!(
+                Error,
                 "{} has no `main`: build the game's program as a shared library with `ponko package --target android`",
                 CStr::from_ptr(info.dli_fname).to_string_lossy()
             );

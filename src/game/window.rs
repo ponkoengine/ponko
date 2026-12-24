@@ -439,7 +439,8 @@ impl App {
             let in_call = crate::platform::android::in_call();
             if in_call != self.android.in_call {
                 self.android.in_call = in_call;
-                ponko_base::say!(Info,
+                ponko_base::say!(
+                    Info,
                     "{}",
                     if in_call {
                         "a call has the audio"

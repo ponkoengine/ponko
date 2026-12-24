@@ -898,7 +898,8 @@ impl Text {
                 if side > max_side.min(SDF_MAX_SIDE) {
                     self.sdf.full_for = 1;
                     if !std::mem::replace(&mut self.sdf.warned, true) {
-                        ponko_base::say!(Warn,
+                        ponko_base::say!(
+                            Warn,
                             "the 3D text on screen has more different letters than its {0} x {0} glyph \
                              atlas holds, so some are not drawn",
                             side / 2

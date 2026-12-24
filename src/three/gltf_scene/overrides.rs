@@ -372,7 +372,8 @@ impl Ctx {
             return Some(other);
         }
         if self.world.get::<crate::reflect::NotSaved>(parent).is_some() {
-            ponko_base::say!(Warn,
+            ponko_base::say!(
+                Warn,
                 "{}: node \"{path}\" hangs off entity {now_to}, which saves leave out: that parent isn't kept",
                 scene.path
             );
@@ -461,7 +462,10 @@ impl Ctx {
                 _ => value.clone(),
             };
             if let Err(err) = self.world.set_json(e, name, value) {
-                ponko_base::say!(Warn, "{file}: node \"{path}\": its override of {name} is left out: {err}");
+                ponko_base::say!(
+                    Warn,
+                    "{file}: node \"{path}\": its override of {name} is left out: {err}"
+                );
             }
         }
         for name in remove {
@@ -571,7 +575,10 @@ impl Ctx {
             }
             link.insert("to".into(), serde_json::json!(to.to_bits()));
             if let Err(err) = self.world.set_json(e, "Attached3D", Value::Object(link)) {
-                ponko_base::say!(Warn, "{file}: node \"{path}\": the link to its parent in another scene is left out: {err}");
+                ponko_base::say!(
+                    Warn,
+                    "{file}: node \"{path}\": the link to its parent in another scene is left out: {err}"
+                );
             }
         }
     }

@@ -1105,7 +1105,8 @@ impl Renderer {
             renderer.dx12_shaders = dx12_shaders;
         }
         if encode_srgb {
-            ponko_base::say!(Info,
+            ponko_base::say!(
+                Info,
                 "this GPU's window has no sRGB format ({:?}): the frame is drawn into an sRGB image and encoded into it",
                 renderer.config.format
             );
@@ -1766,14 +1767,18 @@ impl Renderer {
             return;
         }
         match self.msaa_counts.pick(requested) {
-            None => ponko_base::say!(Warn,
+            None => ponko_base::say!(
+                Warn,
                 "post.msaa takes 1, 2, 4 or 8 samples, not {requested}; keeping {}x",
                 self.msaa
             ),
             Some(count) => {
                 let webgl = self.msaa_counts == MsaaCounts::SINGLE;
                 if count != requested && !webgl {
-                    ponko_base::say!(Warn, "this GPU can't do {requested}x multisampling here; using {count}x");
+                    ponko_base::say!(
+                        Warn,
+                        "this GPU can't do {requested}x multisampling here; using {count}x"
+                    );
                 }
                 // Off isn't possible any more once the 3D pass is made with
                 // it: the cheapest multisampling there is, until the next start.

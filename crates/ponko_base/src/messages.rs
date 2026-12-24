@@ -4,7 +4,6 @@
 use std::collections::VecDeque;
 use std::fmt::Arguments;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
 
 use serde::Serialize;
 use web_time::Instant;

@@ -714,7 +714,8 @@ impl Ui {
             // One in a part with no name has none for code.
             let names = file.built.iter().filter_map(|b| b.node.text("name"));
             let names: Vec<&str> = names.filter(|n| !n.starts_with('#')).collect();
-            ponko_base::say!(Warn,
+            ponko_base::say!(
+                Warn,
                 "{}: no node is named \"{name}\"{}",
                 file.path,
                 there_are(name, &names)
@@ -1977,9 +1978,11 @@ impl Ui {
                         continue;
                     }
                     let hint = there_are(word, &theme.colors());
-                    ponko_base::say!(Warn,
+                    ponko_base::say!(
+                        Warn,
                         "{}: {}: \"{key}\": the theme has no colour \"{word}\"{hint}",
-                        file.path, b.node.place
+                        file.path,
+                        b.node.place
                     );
                     file.told.push(word.to_string());
                 }
@@ -2262,7 +2265,8 @@ impl Opened {
             });
         }
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        ponko_base::say!(Warn,
+        ponko_base::say!(
+            Warn,
             "{}: the game sets \"{name}\", which nothing in it shows{}",
             self.path,
             there_are(&name, &names)
@@ -2285,7 +2289,8 @@ impl Opened {
         }
         if !names.is_empty() {
             let list: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
-            ponko_base::say!(Warn,
+            ponko_base::say!(
+                Warn,
                 "{}: it shows {}, which the game hasn't set: they are empty",
                 self.path,
                 list.join(", ")
