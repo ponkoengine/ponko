@@ -617,6 +617,8 @@ fn inventory(painter: &Painter, drag: bool) -> (Image, Screen, UiId, UiId) {
             },
         );
         frame(&mut screen, INVENTORY, to, true, 0.0);
+        // The colours have faded to where they go.
+        frame(&mut screen, INVENTORY, to, true, 1.0);
         assert_eq!(screen.ctx.ui.dragging(), Some(gem));
     }
     (draw(painter, &mut screen, INVENTORY), screen, chest, gem)
