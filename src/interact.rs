@@ -218,7 +218,8 @@ pub struct Uses {
     /// Seconds the button was held for the target.
     #[field(read_only, unit = "s")]
     held: f32,
-    /// Whether the button was down in the last tick; `None` before the first.
+    /// Whether the button was down in the last tick; `None` before the first
+    /// and while a wipe covers the screen.
     #[field(read_only)]
     was_down: Option<bool>,
     /// Where it stood in the last tick (2D).
@@ -460,7 +461,9 @@ fn choose_for(ctx: &mut Ctx, state: &mut Interact, user: Entity) {
     let Some(uses) = ctx.world.get_mut::<Uses>(user) else {
         return;
     };
-    uses.was_down = Some(is_down);
+    // Under a wipe the keys read as up; one held through it isn't pressed after it.
+    let hidden = uses.down.is_none() && ctx.input.is_muted();
+    uses.was_down = (!hidden).then_some(is_down);
     if pressed || !down || target != uses.target {
         uses.held = 0.0;
     }
