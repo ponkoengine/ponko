@@ -1718,11 +1718,14 @@ impl Ui {
     }
     /// Moves the keyboard and gamepad focus to `id`, as Tab or a click
     /// would: Enter (or a gamepad's South button) then activates it. Returns
-    /// whether it took. Only a button, text input, toggle or slider can
-    /// have the focus, and only while it is enabled, [shown](Self::is_shown)
-    /// and on the top screen; anything else leaves the focus as it is and
-    /// returns `false`. A node with no size after the next layout loses it
-    /// again.
+    /// whether it took. A button, text input, toggle, slider and the like can
+    /// have the focus, while it is enabled, [shown](Self::is_shown) and on
+    /// the top screen. For any other node, such as a row or what
+    /// [`add_file`](Self::add_file) made, the focus goes to the node in it that
+    /// a file or [`set_initial_focus`](Self::set_initial_focus) marks, or else
+    /// to the first that can have it. With none in it the focus stays as it is
+    /// and this returns `false`. A node with no size after the next layout
+    /// loses it again.
     ///
     /// For the node a screen should open on every time it is pushed, mark it
     /// instead ([`set_initial_focus`](Self::set_initial_focus), or the
@@ -1738,15 +1741,27 @@ impl Ui {
     /// assert!(ui.set_focus(quit));
     /// ui.frame(vec2(800.0, 600.0), &UiInput { confirm: true, ..Default::default() });
     /// assert_eq!(ui.events().filter_map(ponko::ui::UiEvent::clicked).last(), Some(quit));
-    /// assert!(!ui.set_focus(root), "a panel can't have the focus");
-    /// # let _ = play;
+    /// assert!(ui.set_focus(root));
+    /// assert_eq!(ui.focus(), Some(play), "the first in it");
     /// ```
     pub fn set_focus(&mut self, id: UiId) -> bool {
-        let ok = self.can_focus(id);
-        if ok {
-            self.focus = Some(id);
+        let to = if self.can_focus(id) {
+            Some(id)
+        } else {
+            self.initial_focus_in(id).or_else(|| self.first_focus_in(id))
+        };
+        if to.is_some() {
+            self.focus = to;
         }
-        ok
+        to.is_some()
+    }
+    /// The first node under `root`, depth-first, that can take the focus now.
+    fn first_focus_in(&self, root: UiId) -> Option<UiId> {
+        if self.can_focus(root) {
+            return Some(root);
+        }
+        let children = &self.node(root)?.children;
+        children.iter().find_map(|&child| self.first_focus_in(child))
     }
     /// Takes the focus away: no node has it until Tab, an arrow key, a click
     /// or [`set_focus`](Self::set_focus).
