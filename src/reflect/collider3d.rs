@@ -61,7 +61,7 @@ pub(crate) fn collider_file(value: &Value) -> Option<&Value> {
 /// model. A scaled mesh of a file is saved as that file's description and
 /// its own scale: `{"ScaledMesh": {"mesh": {"file": "rock.glb"}, "scale":
 /// [2, 2, 2]}}`.
-fn collider_json(world: &World, c: &crate::d3::Collider) -> Option<Result<Value, String>> {
+pub(super) fn collider_json(world: &World, c: &crate::d3::Collider) -> Option<Result<Value, String>> {
     let file = |mesh| world.get_resource::<ColliderFiles>()?.by_mesh.get(&mesh);
     let shape = match c.shape {
         crate::d3::Shape::Mesh(mesh) => Some(serde_json::json!({ "Mesh": file(mesh)? })),

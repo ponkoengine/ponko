@@ -51,7 +51,7 @@
 //! [`DirectionalLight`], an ambient light
 //! ([`Graphics::set_ambient_light2d`](crate::gfx::Graphics::set_ambient_light2d)),
 //! shadows cast by [`Occluder`] shapes and tile maps
-//! ([`TileMap::occluder`](crate::tilemap::TileMap::occluder)), and normal maps
+//! ([`TileShadows`]), and normal maps
 //! for sprites and tiles
 //! ([`Graphics::set_normal_map`](crate::gfx::Graphics::set_normal_map)).
 //!

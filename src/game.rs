@@ -2791,7 +2791,7 @@ impl Game {
     /// A headless run that also draws: whole frames
     /// ([`headless_frames`](Self::headless_frames)) go through the window's
     /// renderer into a picture of the game's size that is never shown, so
-    /// [`Graphics::save_screenshot`](crate::Graphics::save_screenshot) and the
+    /// [`Graphics::save_screenshot`](crate::gfx::Graphics::save_screenshot) and the
     /// tools' `screenshot` work without a window. Each frame waits for the
     /// GPU. Without a GPU the run fails: `run_headless` panics with the
     /// reason, `try_run_headless` returns it.

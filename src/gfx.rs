@@ -1713,7 +1713,7 @@ impl Graphics {
 
     /// Saves the next frame as a PNG at `path`, once it has been drawn.
     /// Does nothing in headless runs, which draw nothing, unless they
-    /// [draw without a window](crate::Game::draw_offscreen). Errors are printed.
+    /// [draw without a window](crate::game::Game::draw_offscreen). Errors are printed.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -1758,8 +1758,7 @@ impl Graphics {
         sprite_material_names: crate::reflect::SpriteMaterialNames,
         clip_files: crate::import::ClipFiles,
         font_names: crate::reflect::FontNames,
-        #[cfg(feature = "3d")] mesh_names: crate::reflect::MeshNames,
-        #[cfg(feature = "3d")] material_names: crate::reflect::MaterialNames,
+        #[cfg(feature = "3d")] (mesh_names, material_names): (crate::reflect::MeshNames, crate::reflect::MaterialNames),
     ) -> Self {
         Self {
             residency: Default::default(),

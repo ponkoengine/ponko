@@ -7955,6 +7955,11 @@ public:
     asset_group& sound(const char* path) { return add(PONKO_GROUP_SOUND, path); }
     /// The file's bytes, for your own decoder (`ctx::take_asset_group_bytes`).
     asset_group& bytes(const char* path) { return add(PONKO_GROUP_BYTES, path); }
+    /// A level or prefab file (`.json`) and everything it names: `ctx::load_scene`, `spawn_scene`,
+    /// `enter_level` and `ctx::spawn_prefab` of it then read no file.
+    asset_group& scene(const char* path) { return add(PONKO_GROUP_SCENE, path); }
+    /// A Tiled or LDtk map, its tilesets' images and the prefabs its objects name.
+    asset_group& level(const char* path) { return add(PONKO_GROUP_LEVEL, path); }
     /// A file of your own decoded a piece at a time (Rust `AssetGroup::with_sliced`): `start(data,
     /// len)` makes a loader `L` from the file's bytes, and its `bool step()` does the next bounded
     /// piece, true once it is all done (throw to fail the group). Without worker threads each frame
@@ -15280,6 +15285,21 @@ inline entity enter_level_as(ctx& c, const char* name, const char* path, vec2 at
     return detail::with_level_options(options, false, {}, [&](const PonkoLevelOptionsEx* o, entity* root) {
         return ponko_ctx_enter_level(c.raw(), name, path, at, o, root);
     });
+}
+/// Spawns the level file `path` (what ctx::save_scene and the editor write) beside what is in the world, with
+/// what is 2D in it moved, turned and scaled by `at`, and returns its root; despawn_level takes all of it away again.
+inline entity spawn_scene_transform2d(ctx& c, const char* path, transform2d at) {
+    entity root = 0;
+    detail::check(ponko_ctx_spawn_scene(c.raw(), path, at, &root));
+    return root;
+}
+/// spawn_scene_transform2d at the position `at`.
+inline entity spawn_scene(ctx& c, const char* path, vec2 at) { return spawn_scene_transform2d(c, path, transform_at(at)); }
+/// spawn_scene for a 3D level: `at` moves what is 3D in it.
+inline entity spawn_scene3d(ctx& c, const char* path, transform3d at) {
+    entity root = 0;
+    detail::check(ponko_ctx_spawn_scene3d(c.raw(), path, at, &root));
+    return root;
 }
 /// enter_level for a .glb or .gltf file, at a place in 3D. `name` null: the path.
 inline entity enter_level3d(ctx& c, const char* path, transform3d at, const level_options& options = {},

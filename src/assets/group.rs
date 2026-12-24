@@ -27,6 +27,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use crate::assets::{Assets, BackgroundRead, Origin, ReadPlan};
 use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
+use crate::scene::{Found, Need};
+use crate::stand_in::{Missing, Named};
 use crate::streaming::Job;
 
 /// How one declared asset is loaded, and where it ends up. Kept for a
@@ -46,12 +48,25 @@ enum Kind {
     Value(Decoder),
     /// The game's own loader, a slice at a time ([`SliceLoader`]).
     Sliced(SliceStarter),
+    /// A level or prefab file, and then everything it names.
+    Scene,
+    /// Something a level names that the game thread loads, once the files it
+    /// is made of are there.
+    Need(Need),
 }
 
 impl Kind {
     /// Whether two assets of the same path are one: the same kind of load.
     fn loads_like(&self, other: &Self) -> bool {
-        std::mem::discriminant(self) == std::mem::discriminant(other)
+        match (self, other) {
+            (Self::Need(a), Self::Need(b)) => a == b,
+            _ => std::mem::discriminant(self) == std::mem::discriminant(other),
+        }
+    }
+
+    /// Whether loading it can add more to the group.
+    fn adds(&self) -> bool {
+        matches!(self, Self::Scene | Self::Need(_))
     }
 }
 
@@ -373,6 +388,60 @@ impl AssetGroup {
         self
     }
 
+    /// Adds the level or prefab file `path` (what
+    /// [`save_scene`](Ctx::save_scene), [`save_prefab`](Ctx::save_prefab) and
+    /// the editor write) and everything it names: the prefabs it links to,
+    /// and the images, models, materials, sounds, fonts, skeletons and maps
+    /// of all their entities. Once the group is ready,
+    /// [`load_scene`](Ctx::load_scene), [`spawn_scene`](Ctx::spawn_scene),
+    /// [`enter_level`](Ctx::enter_level) or [`spawn_prefab`](Ctx::spawn_prefab)
+    /// of it reads and decodes no file.
+    ///
+    /// What the file names is only known once it is read, so
+    /// [`GroupProgress::total`] grows while it loads. An image, model or
+    /// sound that can't be loaded doesn't fail the group: it is logged and
+    /// stood in for, as `load_scene` does. A level or prefab file that can't
+    /// be read fails it.
+    ///
+    /// Not loaded ahead: glTF files that are spawned as scenes, terrain
+    /// tiles, and the look files that the level's
+    /// [look](crate::look::LevelLook) is based on.
+    ///
+    /// ```
+    /// let group = ponko::assets::AssetGroup::new("cave").scene("levels/cave.json");
+    /// assert_eq!(group.len(), 1);
+    /// ```
+    #[must_use]
+    pub fn scene(mut self, path: &str) -> Self {
+        self.assets.push((path.to_string(), Kind::Scene));
+        self
+    }
+
+    /// Adds the Tiled or LDtk map `path`, with the images of its tilesets and
+    /// the prefabs its objects become, for a later
+    /// [`spawn_level_with`](Ctx::spawn_level_with) or
+    /// [`enter_level`](Ctx::enter_level) with the same `options`. The map's
+    /// own files are read and parsed on the game thread, in one piece.
+    ///
+    /// ```
+    /// use ponko::tilemap::LevelOptions;
+    /// let options = LevelOptions::default().prefab("Coin", "prefabs/coin.json");
+    /// let group = ponko::assets::AssetGroup::new("hall").level("rooms/hall.tmx", &options);
+    /// assert_eq!(group.len(), 2);
+    /// ```
+    #[must_use]
+    pub fn level(mut self, path: &str, options: &crate::tilemap::LevelOptions) -> Self {
+        let map = Need::Map(path.to_string(), options.level.clone());
+        self.assets.push((path.to_string(), Kind::Need(map)));
+        for (_, prefab) in &options.prefabs {
+            let there = |(p, kind): &(String, Kind)| p == prefab && matches!(kind, Kind::Scene);
+            if !crate::scene::is_gltf(prefab) && !self.assets.iter().any(there) {
+                self = self.scene(prefab);
+            }
+        }
+        self
+    }
+
     /// Adds asset `path` as its bytes, a `Vec<u8>` to take with
     /// [`Assets::take_group_value`]: for files decoded on the game thread
     /// later (a C game's own formats).
@@ -490,7 +559,9 @@ pub struct GroupProgress {
     pub state: GroupState,
     /// Assets loaded (read, decoded and uploaded).
     pub loaded: usize,
-    /// Assets the group declares.
+    /// Assets the group declares, and those that its
+    /// [scenes](AssetGroup::scene) and [levels](AssetGroup::level) turned out
+    /// to need: it grows while they are read.
     pub total: usize,
     /// Bytes of the assets' files read so far.
     pub bytes_read: u64,
@@ -516,6 +587,10 @@ pub struct GroupProgress {
     /// Bytes of this group's textures uploaded to the GPU (their size on the
     /// GPU, as the upload budget counts them).
     pub bytes_uploaded: u64,
+    /// What it needs is found as it loads: the bytes say too little.
+    grows: bool,
+    /// The most [`fraction`](Self::fraction) was.
+    reached: f32,
 }
 
 impl GroupProgress {
@@ -535,10 +610,10 @@ impl GroupProgress {
         if self.state == GroupState::Ready || self.total == 0 {
             return 1.0;
         }
-        if self.bytes_known && self.bytes_total > 0 {
+        if self.bytes_known && self.bytes_total > 0 && !self.grows {
             return (self.bytes_loaded as f64 / self.bytes_total as f64) as f32;
         }
-        self.loaded as f32 / self.total as f32
+        (self.loaded as f32 / self.total as f32).max(self.reached)
     }
 }
 
@@ -601,11 +676,9 @@ pub struct GroupStats {
 /// step, in milliseconds.
 pub const DEFAULT_GROUP_FRAME_BUDGET_MS: f32 = 4.0;
 
-/// Shared with the workers of one group: cancel, and bytes read per asset.
+/// Shared with the workers of one group.
 struct Shared {
     cancelled: AtomicBool,
-    /// Each asset's file size once read; `u64::MAX` before.
-    read: Vec<AtomicU64>,
 }
 
 impl Shared {
@@ -619,6 +692,7 @@ enum Done {
     Texture(Origin, DecodedTexture),
     Sound(Origin, crate::audio::DecodedSound),
     Value(Box<dyn Any + Send>),
+    Scene(Origin, serde_json::Value),
 }
 
 /// A texture file, decoded: RGBA8 or GPU blocks.
@@ -727,11 +801,39 @@ struct Item {
     step: Step,
     /// Its size from the sizing job, if known before it is read.
     size: Option<u64>,
+    /// Its file's size once read, by whichever thread; `u64::MAX` before.
+    read: Arc<AtomicU64>,
     /// Whether it loaded.
     loaded: bool,
+    /// What a level calls it: something stands in for it if it can't be
+    /// loaded.
+    stands_in: Option<Named>,
+    /// Something the engine keeps is made of it, so it isn't freed.
+    kept: bool,
     /// What [`Assets::free_group`] frees for it: set when this group's load
     /// made the asset, not when the game or another group had it already.
     made: Option<Made>,
+}
+
+impl Item {
+    fn new(path: String, kind: Kind) -> Self {
+        Self {
+            path,
+            kind,
+            step: Step::Waiting,
+            size: None,
+            read: Arc::new(AtomicU64::new(u64::MAX)),
+            loaded: false,
+            stands_in: None,
+            kept: false,
+            made: None,
+        }
+    }
+
+    /// Whether the game thread loads it once all files are there.
+    fn is_need(&self) -> bool {
+        matches!(self.kind, Kind::Need(_))
+    }
 }
 
 /// An asset a group's load made.
@@ -743,6 +845,8 @@ enum Made {
     #[cfg(feature = "3d")]
     Mesh,
     Sound(crate::audio::Sound),
+    /// A level read ahead, or a prefab file.
+    Scene,
 }
 
 /// A started group.
@@ -768,6 +872,8 @@ struct Running {
     upload_secs: f64,
     /// Bytes of its textures uploaded.
     uploaded_bytes: u64,
+    /// The most its progress was.
+    reached: f32,
 }
 
 impl Running {
@@ -779,8 +885,8 @@ impl Running {
 
     fn progress(&self) -> GroupProgress {
         let (mut bytes_read, mut bytes_total, mut bytes_loaded, mut known) = (0, 0, 0, true);
-        for (item, read) in self.items.iter().zip(&self.shared.read) {
-            let read = read.load(Ordering::Relaxed);
+        for item in &self.items {
+            let read = item.read.load(Ordering::Relaxed);
             let size = if read == u64::MAX {
                 item.size
             } else {
@@ -807,6 +913,8 @@ impl Running {
             bytes_loaded,
             upload_ms: (self.upload_secs * 1000.0) as f32,
             bytes_uploaded: self.uploaded_bytes,
+            grows: self.items.iter().any(|item| item.kind.adds()),
+            reached: self.reached,
         }
     }
 }
@@ -937,7 +1045,6 @@ impl Assets {
         let n = group.assets.len();
         let shared = Arc::new(Shared {
             cancelled: AtomicBool::new(false),
-            read: (0..n).map(|_| AtomicU64::new(u64::MAX)).collect(),
         });
         // With every source readable by workers, plans read nothing: the
         // sizes can be found on a worker before any file is read.
@@ -966,14 +1073,7 @@ impl Assets {
             items: group
                 .assets
                 .into_iter()
-                .map(|(path, kind)| Item {
-                    path,
-                    kind,
-                    step: Step::Waiting,
-                    size: None,
-                    loaded: false,
-                    made: None,
-                })
+                .map(|(path, kind)| Item::new(path, kind))
                 .collect(),
             next: 0,
             in_flight: 0,
@@ -987,6 +1087,7 @@ impl Assets {
             restart: false,
             upload_secs: 0.0,
             uploaded_bytes: 0,
+            reached: 0.0,
         });
         id
     }
@@ -1400,7 +1501,9 @@ impl Ctx {
         }
         // Take what is ready, in order.
         for i in 0..self.assets.groups.list[index].items.len() {
-            if let Err(error) = self.advance_item(index, i, frame) {
+            if let Err(error) = self.advance_item(index, i, frame)
+                && let Err(error) = self.item_stands_in(index, i, error)
+            {
                 self.item_failed(index, i, error);
                 return;
             }
@@ -1412,25 +1515,38 @@ impl Ctx {
             while group
                 .items
                 .get(group.next)
-                .is_some_and(|item| !matches!(item.step, Step::Waiting))
+                .is_some_and(|item| !matches!(item.step, Step::Waiting) || item.is_need())
             {
                 group.next += 1;
             }
-            if group.next >= group.items.len() || group.in_flight >= limit || !frame.may_work() {
+            if group.in_flight >= limit || !frame.may_work() {
                 break;
             }
-            let i = group.next;
-            group.next += 1;
+            let i = if group.next < group.items.len() {
+                group.next += 1;
+                group.next - 1
+            } else {
+                // All files are read or being read. What is made of them
+                // comes when they are there; it may name more files.
+                let waits = |item: &Item| item.is_need() && matches!(item.step, Step::Waiting);
+                match group.items.iter().position(waits) {
+                    Some(need) if group.in_flight == 0 => need,
+                    _ => break,
+                }
+            };
             group.in_flight += 1;
             let started = self.start_item(index, i);
             frame.clock.piece();
             // A browser decodes as it starts: take it at once.
-            if let Err(error) = started.and_then(|()| self.advance_item(index, i, frame)) {
+            if let Err(error) = started.and_then(|()| self.advance_item(index, i, frame))
+                && let Err(error) = self.item_stands_in(index, i, error)
+            {
                 self.item_failed(index, i, error);
                 return;
             }
         }
         let group = &mut self.assets.groups.list[index];
+        group.reached = group.progress().fraction();
         if group.loaded == group.items.len() {
             group.state = GroupState::Ready;
             self.assets.groups.loading -= 1;
@@ -1468,22 +1584,12 @@ impl Ctx {
         group.stopped = false;
         group.next = 0;
         if group.shared.cancelled() {
-            let read = group
-                .items
-                .iter()
-                .zip(&group.shared.read)
-                .map(|(item, read)| {
-                    let size = if item.loaded {
-                        read.load(Ordering::Relaxed)
-                    } else {
-                        u64::MAX
-                    };
-                    AtomicU64::new(size)
-                })
-                .collect();
+            // Workers that were told to stop may still count what they read.
+            for item in group.items.iter_mut().filter(|item| !item.loaded) {
+                item.read = Arc::new(AtomicU64::new(u64::MAX));
+            }
             group.shared = Arc::new(Shared {
                 cancelled: AtomicBool::new(false),
-                read,
             });
         }
     }
@@ -1530,9 +1636,31 @@ impl Ctx {
             item.step = Step::Known;
             return Ok(());
         }
+        if let Kind::Need(need) = &kind {
+            // A level the game asked for must load; what one names needn't.
+            let missing = match self.assets.groups.list[index].items[i].stands_in {
+                Some(_) => Missing::StandsIn,
+                None => Missing::Fails,
+            };
+            let found = self.load_need(need, &serde_json::Value::Null, missing).map_err(|e| path_of(e, &path))?;
+            self.add_found(index, found);
+            let item = &mut self.assets.groups.list[index].items[i];
+            item.read.store(0, Ordering::Relaxed);
+            item.step = Step::Known;
+            return Ok(());
+        }
+        // A prefab that was read before: only what it names is looked at.
+        if matches!(kind, Kind::Scene)
+            && let Some(file) = self.assets.prefabs.get(&path).cloned()
+        {
+            self.add_needs_of_prefab(index, &file);
+            self.assets.groups.list[index].items[i].step = Step::Known;
+            return Ok(());
+        }
         let group = &mut self.assets.groups.list[index];
         let shared = Arc::clone(&group.shared);
-        shared.read[i].store(u64::MAX, Ordering::Relaxed);
+        let count = Arc::clone(&group.items[i].read);
+        count.store(u64::MAX, Ordering::Relaxed);
         let plan = self.assets.asset_sources.plan(&path);
         // A mesh is parsed on the worker when the files it refers to can
         // be read there too.
@@ -1541,7 +1669,7 @@ impl Ctx {
             (ReadPlan::Later(read), true) => Some(read.clone()),
             _ => None,
         };
-        let read = reader(plan, shared, i, path.clone());
+        let read = reader(plan, shared, count, path.clone());
         // A picture follows the limits of the source it is read from, which
         // the job only knows after reading: it carries every source's own.
         let limits = self.assets.asset_sources.image_limits();
@@ -1605,6 +1733,18 @@ impl Ctx {
                     .map_err(|e| Error::decode(&path, format!("{}: {e}", origin.describe(&path))))?;
                 Ok(Done::Sound(origin, sound))
             })),
+            Kind::Scene => Step::Working(Job::spawn(move || {
+                let (origin, bytes) = read()?;
+                let text = String::from_utf8(bytes)
+                    .map_err(|e| Error::decode(&path, format!("{} is not UTF-8 text: {e}", origin.describe(&path))))?;
+                let json = serde_json::from_str(&text).map_err(|e| {
+                    crate::error::json_syntax(&text, &e)
+                        .context(path.as_str())
+                        .with_path(&path)
+                })?;
+                Ok(Done::Scene(origin, json))
+            })),
+            Kind::Need(_) => unreachable!("loaded above"),
             Kind::Value(decode) => Step::Working(Job::spawn(move || {
                 let (origin, bytes) = read()?;
                 limits
@@ -1692,6 +1832,11 @@ impl Ctx {
                     Done::Value(value) => {
                         self.assets.groups.list[index].values.insert(path, value);
                     }
+                    Done::Scene(origin, json) => {
+                        self.adopt_scene(index, &path, origin, json)
+                            .map_err(|e| path_of(e, &path))?;
+                        self.assets.groups.list[index].items[i].made = Some(Made::Scene);
+                    }
                 }
                 frame.clock.piece();
                 true
@@ -1731,6 +1876,142 @@ impl Ctx {
             group.loaded += 1;
             group.in_flight -= 1;
         }
+        Ok(())
+    }
+
+    /// The level or prefab file `path` of group `index` was read: keeps it
+    /// for its load, and adds what it names to the group.
+    fn adopt_scene(&mut self, index: usize, path: &str, origin: Origin, json: serde_json::Value) -> Result<(), Error> {
+        if crate::reflect::is_world_save(&json) {
+            // Under the current names, as the load finds them.
+            let level = crate::reflect::migrate_save(&self.world, &json)?;
+            for link in level["entities"].as_array().into_iter().flatten() {
+                if let Some(prefab) = link["prefab"].as_str() {
+                    self.add_scene(index, prefab);
+                }
+            }
+            self.add_needs(index, &level);
+            // The colour table of its look.
+            if let Some(colors) = level["resources"]["LevelLook"]["picture"]["colors"].as_str() {
+                let path = colors.to_string();
+                self.add_found(index, vec![Found::Image { path, kept: true }]);
+            }
+            self.assets.prepared.keep_scene(path, origin, json);
+            return Ok(());
+        }
+        let file = crate::scene::PrefabFile::parse(&json).map_err(|e| Error::new(ErrorKind::Json, e).context(path))?;
+        let file = std::rc::Rc::new(file);
+        self.add_needs_of_prefab(index, &file);
+        if let Origin::File(disk) = origin {
+            self.assets.watcher.watch(path, disk, crate::hot_reload::Asset::Prefab);
+        }
+        self.assets.prefabs.insert(path.to_string(), file);
+        Ok(())
+    }
+
+    fn add_needs_of_prefab(&mut self, index: usize, file: &crate::scene::PrefabFile) {
+        for inner in file.includes() {
+            self.add_scene(index, inner);
+        }
+        for entry in &file.entries {
+            self.add_needs(index, &serde_json::Value::Object(entry.components.clone()));
+            for part in &entry.parts {
+                self.add_needs(index, &serde_json::Value::Object(part.components.clone()));
+            }
+        }
+    }
+
+    /// Adds level or prefab file `path` to group `index`. A glTF scene is
+    /// read when it is spawned.
+    fn add_scene(&mut self, index: usize, path: &str) {
+        if !crate::scene::is_gltf(path) {
+            self.add_item(index, Item::new(path.to_string(), Kind::Scene));
+        }
+    }
+
+    /// Adds what the components in `json` name to group `index`.
+    fn add_needs(&mut self, index: usize, json: &serde_json::Value) {
+        let mut needs = self.needs_of(json);
+        needs.extend(self.later_needs_of(json));
+        for need in needs {
+            let named = match &need {
+                Need::Named(named, _) => *named,
+                _ => Named::Texture,
+            };
+            let mut add = |path: &str, kind: Kind, kept: bool| {
+                let mut item = Item::new(path.to_string(), kind);
+                item.stands_in = Some(named);
+                item.kept = kept;
+                self.add_item(index, item);
+            };
+            match need {
+                Need::Named(Named::Texture, path) => add(&path, Kind::Texture, false),
+                Need::Named(Named::Sound, path) => add(&path, Kind::Sound, false),
+                // A mesh inside a file (`file.glb#name`) and the built-in
+                // shapes aren't files to stream.
+                #[cfg(feature = "3d")]
+                Need::Named(Named::Mesh, path) if crate::scene::is_gltf(&path) => add(&path, Kind::Mesh, false),
+                #[cfg(feature = "3d")]
+                Need::Named(Named::ModelTexture, path) => {
+                    // Its material keeps the image.
+                    add(&path, Kind::Texture, true);
+                    add(&path, Kind::Need(Need::Named(Named::ModelTexture, path.clone())), true);
+                }
+                #[cfg(feature = "3d")]
+                Need::Material(file) => {
+                    add(&file, Kind::Need(Need::ImagesOfMaterial(file.clone())), true);
+                    add(&file, Kind::Need(Need::Material(file.clone())), true);
+                }
+                need => add(&need.path(), Kind::Need(need.clone()), true),
+            }
+        }
+    }
+
+    /// Adds what loading a [`Need`] found to group `index`.
+    fn add_found(&mut self, index: usize, found: Vec<Found>) {
+        for found in found {
+            match found {
+                Found::Image { path, kept } => {
+                    let mut item = Item::new(path, Kind::Texture);
+                    item.stands_in = Some(Named::Texture);
+                    item.kept = kept;
+                    self.add_item(index, item);
+                }
+                Found::Prefab(path) => self.add_scene(index, &path),
+            }
+        }
+    }
+
+    /// Adds `item` to group `index`, unless it has it.
+    fn add_item(&mut self, index: usize, item: Item) {
+        let group = &mut self.assets.groups.list[index];
+        let same = |other: &&mut Item| other.path == item.path && other.kind.loads_like(&item.kind);
+        match group.items.iter_mut().find(same) {
+            Some(there) => there.kept |= item.kept,
+            None => group.items.push(item),
+        }
+    }
+
+    /// A level names item `i` of group `index`, which failed with `error`:
+    /// something stands in for it, as when the level is loaded without a
+    /// group. The error comes back if nothing does.
+    fn item_stands_in(&mut self, index: usize, i: usize, error: Error) -> Result<(), Error> {
+        let item = &self.assets.groups.list[index].items[i];
+        let Some(named) = item.stands_in.filter(|_| !item.is_need()) else {
+            return Err(error);
+        };
+        let path = item.path.clone();
+        self.load_named(named, &path, &serde_json::Value::Null, Missing::StandsIn)?;
+        let group = &mut self.assets.groups.list[index];
+        let item = &mut group.items[i];
+        item.step = Step::Finished;
+        item.loaded = true;
+        item.made = None;
+        if item.read.load(Ordering::Relaxed) == u64::MAX {
+            item.read.store(0, Ordering::Relaxed);
+        }
+        group.loaded += 1;
+        group.in_flight -= 1;
         Ok(())
     }
 
@@ -1774,7 +2055,9 @@ impl Ctx {
             self.assets.groups.list[index].loaded = 0;
             let items = std::mem::take(&mut self.assets.groups.list[index].items);
             for item in items {
-                let Some(made) = item.made else { continue };
+                let Some(made) = item.made.filter(|_| !item.kept) else {
+                    continue;
+                };
                 // Another group has it too: from now on it goes with that one.
                 let heir = self
                     .assets
@@ -1797,6 +2080,11 @@ impl Ctx {
             Made::Texture(texture) => self.free(texture),
             Made::Sound(sound) => self.free(sound),
             Made::Stream => self.gfx.free_streamed_texture(path),
+            // Read again when it is needed again, with what it names.
+            Made::Scene => {
+                self.assets.prepared.forget(path);
+                self.assets.prefabs.remove(path);
+            }
             #[cfg(feature = "3d")]
             Made::Mesh => {
                 // A scene of the same file draws with the file's materials.
@@ -1884,7 +2172,7 @@ fn path_of(error: Error, path: &str) -> Error {
 fn reader(
     plan: ReadPlan,
     shared: Arc<Shared>,
-    i: usize,
+    count: Arc<AtomicU64>,
     path: String,
 ) -> impl FnOnce() -> Result<(Origin, Vec<u8>), Error> + Send + 'static {
     move || {
@@ -1896,7 +2184,7 @@ fn reader(
             ReadPlan::Later(read) => read.read(),
         };
         if let Ok((_, bytes)) = &read {
-            shared.read[i].store(bytes.len() as u64, Ordering::Relaxed);
+            count.store(bytes.len() as u64, Ordering::Relaxed);
         }
         read
     }

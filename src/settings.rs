@@ -629,6 +629,7 @@ impl Settings {
     }
 }
 
+/// # Settings
 impl Ctx {
     /// Reads the player's files and applies them, before the game's setup.
     /// `own`: the game keeps settings. A headless run has the defaults and

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 /// The host's GPU device, as embedded games share it. Cheap to clone; make
 /// one per device and give it to every
-/// [`Game::embed`](crate::Game::embed).
+/// [`Game::embed`](crate::game::Game::embed).
 #[derive(Clone)]
 pub struct Gpu {
     pub(crate) adapter: wgpu::Adapter,

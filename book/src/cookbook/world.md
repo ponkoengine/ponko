@@ -5,7 +5,7 @@
 > Windows, headless (the workspace tests in the list of checks). Graphics: not
 > involved.
 
-Loading a level, two rooms and a door, spawning a prefab, attaching one entity to another and drawing debug shapes.
+Loading a level, two rooms and a door, a loading screen, spawning a prefab, attaching one entity to another and drawing debug shapes.
 
 ## Load a level from a Tiled map
 
@@ -44,6 +44,27 @@ Loading a level, two rooms and a door, spawning a prefab, attaching one entity t
 
 ```cpp
 {{#include ../../../examples/cpp/cookbook.cpp:rooms}}
+```
+
+</div>
+</div>
+
+## Load a level behind a loading screen
+
+`AssetGroup::scene` reads a level file and everything it names on worker threads, and the bar keeps moving. Once all of it is there the state changes and `load_scene` opens the level without reading a file. For a Tiled or LDtk map use `AssetGroup::level` and `spawn_level_with` or `enter_level` the same way. More about [loading screens](../loading.md).
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../../tests/cookbook_world.rs:loading_screen}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../../examples/cpp/cookbook.cpp:loading_screen}}
 ```
 
 </div>

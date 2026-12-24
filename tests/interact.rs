@@ -427,7 +427,7 @@ fn a_door_a_chest_and_a_villager_are_used_one_after_the_other() {
 /// A level file can hold them, and a save keeps them.
 #[test]
 fn a_saved_world_keeps_what_can_be_used_and_who_uses_it() {
-    let mut world = game().run_headless_with(1, |ctx| {
+    let world = game().run_headless_with(1, |ctx| {
         ctx.world.spawn((
             d2::Transform::default(),
             Usable::new("Open").within(60.0),

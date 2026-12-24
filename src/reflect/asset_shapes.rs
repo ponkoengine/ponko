@@ -206,7 +206,7 @@ pub(in crate::reflect) mod tests {
                 validate(&shape_of::<$t>(), &json_of($value));
             };
         }
-        use super::super::SpriteJson;
+        use super::super::sprite::SpriteJson;
         validate(&shape_of::<SpriteJson>(), &json_of(SpriteJson::default()));
         let filled = SpriteJson {
             texture: Some("hero.png".into()),
@@ -224,10 +224,9 @@ pub(in crate::reflect) mod tests {
         validate(&shape_of::<SpriteJson>(), &json_of(filled));
         #[cfg(feature = "3d")]
         {
-            use super::super::{
-                LodGroupJson, LodLevelJson, LodRendererJson, LodShadowJson, MaterialJson, MaterialRef, ModelJson,
-                ModelMaterialsJson, PartMaterialJson, ShadowMeshJson,
-            };
+            use super::super::lod::{LodGroupJson, LodLevelJson, LodRendererJson, LodShadowJson};
+            use super::super::material::{MaterialJson, MaterialRef, ModelMaterialsJson, PartMaterialJson};
+            use super::super::model::{ModelJson, ShadowMeshJson};
             validate(&shape_of::<ModelJson>(), &json_of(ModelJson::default()));
             let model_with_mesh = ModelJson {
                 mesh: Some("rock.glb".into()),
@@ -436,13 +435,13 @@ pub(in crate::reflect) mod tests {
             // one made in code has no file to name, so it isn't saved.
             let mut world = ponko_ecs::World::new();
             let made = Collider3D::mesh(CollisionMesh { id: 0 });
-            assert!(super::super::collider_json(&world, &made).is_none());
+            assert!(super::super::collider3d::collider_json(&world, &made).is_none());
             let mut files = super::super::ColliderFiles::default();
             let file = json!({ "file": "rock.glb", "scale": [1.0, 2.0, 1.0], "convex": true });
             files.by_mesh.insert(CollisionMesh::NONE, file.clone());
             world.insert_resource(files);
-            assert!(super::super::collider_json(&world, &made).is_none());
-            let saved = super::super::collider_json(&world, &Collider3D::mesh(CollisionMesh::NONE))
+            assert!(super::super::collider3d::collider_json(&world, &made).is_none());
+            let saved = super::super::collider3d::collider_json(&world, &Collider3D::mesh(CollisionMesh::NONE))
                 .unwrap()
                 .unwrap();
             assert_eq!(saved["shape"]["Mesh"], file);
@@ -455,14 +454,16 @@ pub(in crate::reflect) mod tests {
             // A scaled mesh of a file: the file's description and its scale.
             let scale = glam::Vec3::new(-1.0, 2.0, 1.0);
             let scaled = Collider3D::scaled_mesh(CollisionMesh::NONE, scale);
-            let saved = super::super::collider_json(&world, &scaled).unwrap().unwrap();
+            let saved = super::super::collider3d::collider_json(&world, &scaled)
+                .unwrap()
+                .unwrap();
             assert_eq!(
                 saved["shape"],
                 json!({ "ScaledMesh": { "mesh": file, "scale": [-1.0, 2.0, 1.0] } })
             );
             validate(&collider3d(), &saved);
             let made_scaled = Collider3D::scaled_mesh(CollisionMesh { id: 0 }, scale);
-            assert!(super::super::collider_json(&world, &made_scaled).is_none());
+            assert!(super::super::collider3d::collider_json(&world, &made_scaled).is_none());
             check!(crate::d3::Velocity, crate::d3::Velocity::default());
             check!(crate::d3::Character, crate::d3::Character::default());
             let vehicle = json_of(crate::d3::Vehicle::default());
