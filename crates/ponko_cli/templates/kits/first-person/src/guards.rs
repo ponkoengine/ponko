@@ -56,9 +56,9 @@ impl Default for Guard {
     fn default() -> Self {
         Self {
             round: None,
-            sees: 10.0,
+            sees: 9.0,
             walk_speed: 1.5,
-            run_speed: 3.4,
+            run_speed: 3.2,
             mood: Mood::Walking,
             noticed: 0.0,
             clock: 0.0,
@@ -167,7 +167,7 @@ fn think(ctx: &mut Ctx) {
         if sees {
             guard.unseen = 0.0;
             guard.place = feet;
-            guard.noticed += dt * (2.4 - 1.8 * far / reach);
+            guard.noticed += dt * (1.6 - 1.2 * far / reach);
         } else {
             guard.unseen += dt;
             guard.noticed -= dt * 0.35;
@@ -188,7 +188,7 @@ fn think(ctx: &mut Ctx) {
             }
             Mood::Hunting if far < REACH && sees => Some(Mood::Resting),
             Mood::Hunting => (guard.unseen > 3.0).then_some(Mood::Searching),
-            Mood::Resting => (clock > 2.2).then_some(Mood::Hunting),
+            Mood::Resting => (clock > 2.8).then_some(Mood::Hunting),
             Mood::Down => {
                 let up = clock > DOWN_SECONDS && !anim.is_playing("rise");
                 if up {

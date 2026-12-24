@@ -10,5 +10,5 @@
   "crouch_step_heard": 1.5,
   "throw_speed": 12.0,
   "throw_heard": 14.0,
-  "safe_seconds": 2.0
+  "safe_seconds": 3.0
 }
