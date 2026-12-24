@@ -42,6 +42,8 @@ mod save_format;
 pub(crate) mod shape;
 mod skeleton2d;
 #[cfg(feature = "3d")]
+mod text3d;
+#[cfg(feature = "3d")]
 pub(crate) use animation::reflect_character;
 pub(crate) use animation::{ANIMATOR, reflect_animation};
 #[cfg(feature = "3d")]
@@ -61,6 +63,8 @@ pub(crate) use particles::reflect_particle_emitter2d;
 pub(crate) use particles3d::reflect_particle_emitter3d;
 pub use save_format::SaveFormat;
 pub(crate) use skeleton2d::reflect_skeleton2d;
+#[cfg(feature = "3d")]
+pub(crate) use text3d::{FontNames, reflect_text3d};
 
 /// A JSON value, as reflection reads and writes it ([`WorldReflect::get_json`],
 /// [`WorldReflect::save`], save migrations, ...).
@@ -1658,6 +1662,7 @@ const FEATURE_COMPONENTS: [(&str, &[&str]); 4] = [
             "SkinOf",
             "SpotLight3D",
             "TerrainFile",
+            "Text3D",
             "Transform3D",
             "Water",
         ],

@@ -803,7 +803,7 @@ impl Ctx {
         }
         self.gfx.selection_scratch = spans;
         if let Some(caret_at) = at.caret {
-            let caret = self.gfx.caret_x(text, n.paint.font, font_size, caret_at);
+            let caret = self.gfx.text_caret(text, n.paint.font, font_size, caret_at);
             self.gfx.ui_fill(
                 Rect::new(origin.x + caret, origin.y, scale, font_size),
                 n.paint.color,

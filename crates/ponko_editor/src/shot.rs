@@ -234,6 +234,9 @@ impl Studio {
                 editor.runner.extra_env.push((key.to_string(), value.to_string()));
             }
             "type" => self.events.push(Event::Text(with.to_string())),
+            "paste" => self
+                .events
+                .push(Event::Paste(with.replace("\\t", "\t").replace("\\n", "\n"))),
             "move" => self.pointer = point(with)?,
             "key" => {
                 let key = egui::Key::from_name(with).ok_or_else(|| format!("no key {with}"))?;

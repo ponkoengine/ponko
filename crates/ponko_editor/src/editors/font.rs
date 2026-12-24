@@ -256,6 +256,8 @@ impl AssetEditor for Font {
                     size: self.size,
                     color: color(t.text),
                     from_right: row.rtl,
+                    font: Some(self.name.clone()),
+                    width: None,
                 });
             }
             let at = space.min + vec2(EDGE, rows.len() as f32 * high + 12.0);
@@ -359,7 +361,7 @@ impl Font {
             self.stage = Some(Stage::new(gpu, assets.as_deref())?);
         }
         let Some(stage) = &mut self.stage else { return Ok(()) };
-        stage.write(&self.name, words)?;
+        stage.write(words)?;
         let t = theme(ui);
         let look = Look {
             inset: None,

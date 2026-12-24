@@ -1265,7 +1265,7 @@ impl Strings {
             }
             None => {
                 self.tables.push(table);
-                if self.tables.len() == 1 && !self.pseudo {
+                if self.tables.len() == 1 && self.pseudo.is_none() {
                     self.current = Some(0);
                 }
             }
@@ -1469,7 +1469,11 @@ impl Strings {
     /// `TextParams::default().with_font(strings.font().unwrap_or(Font::DEFAULT))`.
     #[must_use]
     pub fn font(&self) -> Option<Font> {
-        let language = if self.pseudo.is_some() { self.reference() } else { self.language() };
+        let language = if self.pseudo.is_some() {
+            self.reference()
+        } else {
+            self.language()
+        };
         self.fonts.iter().find(|(l, _)| l == language).map(|(_, f)| *f)
     }
 

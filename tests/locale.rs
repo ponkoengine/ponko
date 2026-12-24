@@ -275,7 +275,10 @@ fn the_other_pseudo_locale_runs_from_right_to_left() {
     let shown = |text: &str| text.chars().filter(char::is_ascii).collect::<String>();
     let coins = strings.format("hud.coins", &count(21));
     assert_eq!(shown(&coins), "21 coins");
-    assert!(coins.starts_with("21 \u{200f}\u{202e}coins"), "the number isn't turned: {coins:?}");
+    assert!(
+        coins.starts_with("21 \u{200f}\u{202e}coins"),
+        "the number isn't turned: {coins:?}"
+    );
 }
 
 #[test]
@@ -480,4 +483,25 @@ fn a_table_built_in_code_has_plural_forms_by_category_name() {
     assert_eq!(coins(1), "1 moneta");
     assert_eq!(coins(3), "3 monety");
     assert_eq!(coins(5), "5 monet");
+}
+
+#[cfg(feature = "3d")]
+#[test]
+fn a_sign_in_a_level_keeps_its_key_and_the_name_of_its_font() {
+    let sign = ponko::prelude::json!({ "Text3D": {
+        "text": "shop.sign", "font": "no/such.ttf", "size": 0.5, "color": { "r": 1.0, "g": 0.5, "b": 0.0, "a": 1.0 },
+        "outline": { "r": 0.0, "g": 0.0, "b": 0.0, "a": 0.0 }, "outline_width": 0.0, "softness": 0.0,
+        "align": "center", "billboard": true,
+    } });
+    let level = ponko::prelude::json!({ "format": "ponko-world", "version": 1,
+        "entities": [{ "entity": 0, "components": sign }] });
+    ponko::prelude::Game::new("t", 1, 1).run_headless_with(1, |ctx| {
+        let files = ponko::assets::MemorySource::new("test").with("sign-level.json", level.to_string());
+        ctx.assets.add_source(files);
+        ctx.load_scene("sign-level.json").unwrap();
+        let saved = ctx.world.save().unwrap();
+        assert_eq!(saved["entities"][0]["components"], sign);
+        ctx.world.spawn((ponko::d3::Text::new("OPEN"),));
+        assert!(ctx.world.save().unwrap().to_string().contains(r#""font":null"#));
+    });
 }

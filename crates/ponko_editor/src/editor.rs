@@ -132,6 +132,8 @@ pub struct Editor {
     pub files: rearrange::Files,
     /// The files that say how assets are used, as they were read.
     pub asset_settings: asset_settings::Texts,
+    /// The languages of the project.
+    pub texts: crate::texts::Texts,
     /// What is dragged over a level's view.
     pub placer: Placer,
     /// The frame in which the Files panel last had the keys.
@@ -208,6 +210,7 @@ impl Editor {
             import: Import::default(),
             files: rearrange::Files::default(),
             asset_settings: asset_settings::Texts::default(),
+            texts: crate::texts::Texts::default(),
             placer: Placer::default(),
             keys_at: None,
             captures: None,
@@ -604,6 +607,7 @@ impl Editor {
                 self.runner.program.clone_from(&self.workspace.play.program);
                 self.layers.read(&project.root);
                 self.layers.chosen.clone_from(&self.workspace.layer);
+                self.texts = crate::texts::Texts::default();
                 self.project = Some(project);
                 rearrange::opened(self);
             }

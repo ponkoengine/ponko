@@ -78,6 +78,7 @@ mod stage;
 mod start;
 mod studio;
 mod sun;
+mod texts;
 mod texture_set;
 mod theme;
 mod thumbnails;

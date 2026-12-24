@@ -43,6 +43,12 @@ inventory::submit! {
 }
 
 inventory::submit! {
+    Command::new("texts.open", "Translations…", icons::TRANSLATE, |editor| editor.request(Request::Panel("texts")))
+        .menu(Menu::View, 2)
+        .when(|editor| editor.project.is_some())
+}
+
+inventory::submit! {
     Command::new("view.frame", "Frame Selection", icons::FRAME_CORNERS, |editor| {
         if let Some(level) = editor.level_mut() {
             level.framing = Some(Framing::Selection);
