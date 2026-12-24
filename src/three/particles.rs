@@ -1,12 +1,18 @@
 //! CPU particle pools and lifetime curves. Pools retain their storage between frames.
 use super::{Camera3D, Transform3D, linear};
+use crate::color::Color;
 use crate::error::OrPanic as _;
+use crate::particle_noise::{Field, unit_vector};
+use crate::particles2d::warm_up;
+use crate::render::{InstanceBatch, InstanceBatchOptions, Mesh};
 use crate::{random::Rng, texture::Texture};
-use glam::Vec3;
+use glam::{Mat4, Quat, Vec3};
 use ponko_base::particles::{
-    Emission, ParticleCurve, ParticleGradient, ParticleSpace as ParticleSpace3D, advance, sheet_frame, validate,
+    Emission, ParticleCurve, ParticleGradient, ParticleSpace as ParticleSpace3D, ParticleSpawn, Timing, advance,
+    sheet_frame, tint, validate,
 };
 use ponko_ecs::{Component, World};
+use std::sync::Arc;
 
 /// Emission volume in the entity's coordinates; cone directions point along +Y.
 /// ```
@@ -193,7 +199,7 @@ pub enum ParticleBlend3D {
 /// living 1 to 2 s with a speed of 1 to 2 units/s from a point, pulled down
 /// by a gravity of 9.81 units/s², 0.1 to 0.2 units wide, alpha blended, with
 /// a pool of 1024 slots and soft particles off. The pool is allocated once
-/// when the emitter is made: 40 bytes per slot, so 40 KiB at the default,
+/// when the emitter is made: 52 bytes per slot, so 52 KiB at the default,
 /// whatever the rate. Each live particle is one camera-facing quad in an
 /// instanced draw; a particle that stands still costs no upload. Alpha
 /// particles are sorted far to near together; `softness` above 0 reads the
@@ -261,6 +267,33 @@ pub struct ParticleSettings3D {
     pub direction: ParticleDirection3D,
     /// Noise that bends the particles' paths. Off by default.
     pub turbulence: ParticleTurbulence3D,
+    /// Seconds before it begins: smoke that follows a flash. Default 0.
+    pub delay: f32,
+    /// Seconds after which the burst comes again, for as long as the
+    /// emitter goes on. 0 (the default): it comes once.
+    pub burst_every: f32,
+    /// Begin a looping emitter as if it had run for a while: smoke is there
+    /// at once. Default off.
+    pub prewarm: bool,
+    /// How fast particles turn, in radians per second. Default 0.
+    pub spin: (f32, f32),
+    /// Speed multiplier over normalized lifetime.
+    pub speed_over_life: ParticleCurve,
+    /// Draws particles longer along their way, by the distance they cover
+    /// in this many seconds: sparks, rain, tracers. The top of the image
+    /// goes first. 0 (the default) is off.
+    pub stretch: f32,
+    /// Each particle takes one of these colors by chance, and
+    /// [`color_over_life`](Self::color_over_life) is multiplied by it:
+    /// confetti. Empty (the default) for white.
+    pub colors: Arc<[Color]>,
+    /// Draws every particle as this model, lit and with a shadow, instead of
+    /// a flat image: debris, shell casings, leaves. Its size is `size`,
+    /// it starts turned any way, [`spin`](Self::spin) tumbles it, and its
+    /// materials are tinted by the colors. With [`stretch`](Self::stretch)
+    /// its +Y points along its way. `texture`, `blend` and `softness` don't
+    /// count then. Not for models with a skeleton.
+    pub mesh: Option<Mesh>,
 }
 impl Default for ParticleSettings3D {
     fn default() -> Self {
@@ -291,6 +324,14 @@ impl Default for ParticleSettings3D {
                 frequency: 1.0,
                 scroll: Vec3::ZERO,
             },
+            delay: 0.0,
+            burst_every: 0.0,
+            prewarm: false,
+            spin: (0.0, 0.0),
+            speed_over_life: ParticleCurve::default(),
+            stretch: 0.0,
+            colors: Arc::default(),
+            mesh: None,
         }
     }
 }
@@ -331,6 +372,18 @@ impl ParticleSettings3D {
         direction: ParticleDirection3D => with_direction;
         /// Sets [`turbulence`](Self::turbulence), the noise that bends paths.
         turbulence: ParticleTurbulence3D => with_turbulence;
+        /// Sets [`delay`](Self::delay): seconds before it begins.
+        delay: f32 => with_delay;
+        /// Sets [`burst_every`](Self::burst_every): seconds after which the burst comes again.
+        burst_every: f32 => with_burst_every;
+        /// Sets [`prewarm`](Self::prewarm): begin as if it had run for a while.
+        prewarm: bool => with_prewarm;
+        /// Sets [`speed_over_life`](Self::speed_over_life).
+        speed_over_life: ParticleCurve => with_speed_over_life;
+        /// Sets [`stretch`](Self::stretch): seconds of their way particles are drawn along.
+        stretch: f32 => with_stretch;
+        /// Sets [`mesh`](Self::mesh): a model for every particle.
+        mesh: Option<Mesh> => with_mesh;
     }
 
     /// Sets [`lifetime`](Self::lifetime): seconds, from `min` to `max`.
@@ -397,6 +450,31 @@ impl ParticleSettings3D {
         self.sheet = (columns, rows);
         self
     }
+
+    /// Sets [`spin`](Self::spin): radians per second, from `min` to `max`.
+    #[must_use]
+    pub fn with_spin(mut self, min: f32, max: f32) -> Self {
+        self.spin = (min, max);
+        self
+    }
+
+    /// Sets [`colors`](Self::colors), of which each particle takes one.
+    #[must_use]
+    pub fn with_colors(mut self, colors: impl Into<Arc<[Color]>>) -> Self {
+        self.colors = colors.into();
+        self
+    }
+
+    pub(crate) fn timing(&self) -> Timing {
+        Timing {
+            rate: self.rate,
+            burst: self.burst,
+            burst_every: self.burst_every,
+            delay: self.delay,
+            duration: self.duration,
+            looping: self.looping,
+        }
+    }
 }
 
 type Particle = ponko_base::particles::Particle<Vec3>;
@@ -439,7 +517,7 @@ impl Default for ParticleEmitter3D {
     }
 }
 impl ParticleEmitter3D {
-    /// Allocates the entire particle pool (`max_particles` slots, 40 bytes
+    /// Allocates the entire particle pool (`max_particles` slots, 52 bytes
     /// each) up front, so emitting never allocates.
     ///
     /// # Panics
@@ -463,7 +541,7 @@ impl ParticleEmitter3D {
         Self {
             particles: Vec::with_capacity(s.max_particles),
             rng: Rng::new(s.seed),
-            emission: Emission::new(s.burst, s.max_particles),
+            emission: Emission::new(),
             clock: 0.0,
             settings,
         }
@@ -472,10 +550,10 @@ impl ParticleEmitter3D {
     /// What [`new`](Self::new) would panic about, if anything.
     pub(crate) fn check(s: &ParticleSettings3D) -> Result<(), String> {
         validate(
-            [s.lifetime, s.speed, s.size, s.rotation],
-            s.rate,
-            s.duration,
+            [s.lifetime, s.speed, s.size, s.rotation, s.spin],
+            &s.timing(),
             s.drag,
+            s.stretch,
             s.gravity.is_finite(),
             s.sheet,
         )?;
@@ -535,7 +613,7 @@ impl ParticleEmitter3D {
     #[must_use]
     pub fn is_finished(&self) -> bool {
         let s = &self.settings;
-        self.particles.is_empty() && self.emission.is_over(s.rate, s.duration, s.looping)
+        self.particles.is_empty() && self.emission.is_over(&s.timing())
     }
 
     /// Despawns the entity, with its children, once the effect is over: when
@@ -571,7 +649,7 @@ impl ParticleEmitter3D {
         Self {
             particles: pool,
             rng: Rng::new(settings.seed ^ seed),
-            emission: Emission::new(settings.burst, settings.max_particles).despawning(),
+            emission: Emission::new().despawning(),
             clock: 0.0,
             settings,
         }
@@ -585,22 +663,38 @@ impl ParticleEmitter3D {
     /// Whether the entity is to go, one simulation tick of `dt` seconds on.
     pub(crate) fn ends(&mut self, dt: f64) -> bool {
         let s = &self.settings;
-        self.emission.then_despawn && self.emission.tick(dt, s.rate, s.duration, s.looping, s.lifetime.1)
+        self.emission.then_despawn && self.emission.tick(dt, &s.timing(), s.lifetime.1)
     }
 
     /// Moves world-space particles by `-delta` (see `origin::shift`);
     /// local ones follow their entity already.
-    #[cfg(test)]
-    pub(crate) fn positions(&self) -> impl Iterator<Item = Vec3> + '_ {
-        self.particles.iter().map(|p| p.position)
-    }
-
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {
         if self.settings.space == ParticleSpace3D::World {
             for p in &mut self.particles {
                 p.position -= delta;
             }
         }
+    }
+
+    /// Where the living particles are, in the coordinates of the emitter's
+    /// [`space`](ParticleSettings3D::space).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::d3::{ParticleEmitter, ParticleSettings, Transform};
+    /// let mut e = ParticleEmitter::new(ParticleSettings::default().with_rate(0.0).with_burst(5));
+    /// e.update(0.0, &Transform::default());
+    /// assert!(e.positions().all(|at| at == Vec3::ZERO));
+    /// ```
+    pub fn positions(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.particles.iter().map(|p| p.position)
+    }
+
+    /// Seconds it has run. 0 for one that is new, and an emitter that was
+    /// put in the place of another begins at 0 again.
+    #[must_use]
+    pub fn elapsed(&self) -> f64 {
+        self.clock
     }
 
     /// Number of currently living particles.
@@ -680,22 +774,62 @@ impl ParticleEmitter3D {
         self.settings.turbulence = turbulence.sanitized();
     }
 
-    pub(crate) fn update(&mut self, dt: f32, transform: &Transform3D) {
+    /// Lets `dt` seconds pass for an emitter at `transform`. The engine does
+    /// it for every emitter of the world; call it for one you keep yourself,
+    /// or to look at a moment of an effect.
+    ///
+    /// ```
+    /// use ponko::d3::{ParticleEmitter, ParticleSettings, Transform};
+    /// let mut smoke = ParticleEmitter::new(ParticleSettings::default());
+    /// for _ in 0..60 {
+    ///     smoke.update(1.0 / 60.0, &Transform::default());
+    /// }
+    /// assert!(smoke.live_count() > 5);
+    /// ```
+    pub fn update(&mut self, dt: f32, transform: &Transform3D) {
         if !dt.is_finite() || dt < 0.0 {
             return;
         }
+        if self.settings.prewarm && self.settings.looping && self.emission.is_new() {
+            let (steps, step) = warm_up(self.settings.delay + self.settings.lifetime.1);
+            for _ in 0..steps {
+                self.step(step, transform);
+            }
+        }
+        self.step(dt, transform);
+    }
+
+    /// Adds one particle that starts as `particle` says, now; false if the
+    /// pool is full, or for one that couldn't be seen.
+    pub fn emit(&mut self, particle: ParticleSpawn<Vec3>) -> bool {
+        let finite = particle.position.is_finite() && particle.velocity.is_finite();
+        let born = particle.born(&mut self.rng, self.settings.size, finite);
+        let Some(born) = born.filter(|_| self.particles.len() < self.settings.max_particles) else {
+            return false;
+        };
+        self.emission.turns |= born.spin != 0.0;
+        self.particles.push(born);
+        // An effect that goes when it is over waits for it.
+        self.emission.emitted();
+        true
+    }
+
+    fn step(&mut self, dt: f32, transform: &Transform3D) {
         let s = &self.settings;
-        advance(&mut self.particles, dt, s.gravity, s.drag);
+        let spins = s.spin != (0.0, 0.0);
+        self.emission.turns |= spins;
+        let turns = self.emission.turns;
+        advance(&mut self.particles, dt, s.gravity, s.drag, &s.speed_over_life, turns);
         self.clock += f64::from(dt);
         if s.turbulence.strength > 0.0 {
-            let field = Field::new(s.turbulence, self.clock, s.seed);
+            let field = Field::new(s.turbulence.frequency, s.turbulence.scroll, self.clock, s.seed);
             let push = s.turbulence.strength * dt;
             for p in &mut self.particles {
                 p.position += field.sample(p.position) * push;
             }
         }
         let free = s.max_particles - self.particles.len();
-        let count = self.emission.take(dt, s.rate, s.duration, s.looping, free);
+        let count = self.emission.take(dt, &s.timing(), free);
         for _ in 0..count {
             let (position, shape_direction) = spawn_shape(s.shape, &mut self.rng);
             let direction = match s.direction {
@@ -723,119 +857,14 @@ impl ParticleEmitter3D {
                 lifetime: self.rng.range(s.lifetime.0, s.lifetime.1),
                 size: self.rng.range(s.size.0, s.size.1),
                 rotation: self.rng.range(s.rotation.0, s.rotation.1),
+                // Drawn only if asked for: the numbers after it stay the same.
+                spin: if spins { self.rng.range(s.spin.0, s.spin.1) } else { 0.0 },
+                tint: tint(&s.colors, &mut self.rng),
+                salt: if s.mesh.is_some() { self.rng.u64() as u32 } else { 0 },
             });
         }
     }
 }
-/// A direction of length 1 with the given `y` (the angle around Y random).
-fn unit_vector(rng: &mut Rng, y: f32) -> Vec3 {
-    let angle = rng.angle();
-    let r = (1.0 - y * y).max(0.0).sqrt();
-    Vec3::new(angle.cos() * r, y, angle.sin() * r)
-}
-
-/// The turbulence field of one frame: what [`ParticleTurbulence3D`]
-/// describes, as gradient noise on an integer lattice, three components out
-/// of one lattice cell.
-struct Field {
-    frequency: f32,
-    /// The scroll so far, split into whole lattice cells and the remainder
-    /// (so the field stays exact however long the emitter has run).
-    cells: [i32; 3],
-    rest: Vec3,
-    salt: u32,
-}
-impl Field {
-    fn new(t: ParticleTurbulence3D, clock: f64, seed: u64) -> Self {
-        // The pattern rides along `scroll`: its lattice position moves against it.
-        let offset = |v: f32| -f64::from(v) * f64::from(t.frequency) * clock;
-        let (x, y, z) = (offset(t.scroll.x), offset(t.scroll.y), offset(t.scroll.z));
-        let (fx, fy, fz) = (x.floor(), y.floor(), z.floor());
-        Self {
-            frequency: t.frequency,
-            cells: [fx as i64 as i32, fy as i64 as i32, fz as i64 as i32],
-            rest: Vec3::new((x - fx) as f32, (y - fy) as f32, (z - fz) as f32),
-            salt: (seed ^ seed >> 32) as u32,
-        }
-    }
-
-    /// The field at `position`: each component in -1..=1.
-    fn sample(&self, position: Vec3) -> Vec3 {
-        let q = position * self.frequency + self.rest;
-        let (i, f) = (q.floor(), q - q.floor());
-        let base = [
-            (i.x as i32).wrapping_add(self.cells[0]),
-            (i.y as i32).wrapping_add(self.cells[1]),
-            (i.z as i32).wrapping_add(self.cells[2]),
-        ];
-        let fade = |t: f32| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
-        let (u, v, w) = (fade(f.x), fade(f.y), fade(f.z));
-        let mut out = [0.0f32; 3];
-        let mut corners = [[0.0f32; 3]; 8];
-        for (n, corner) in corners.iter_mut().enumerate() {
-            let (dx, dy, dz) = ((n & 1) as i32, (n >> 1 & 1) as i32, (n >> 2 & 1) as i32);
-            let h = lattice_hash(
-                base[0].wrapping_add(dx),
-                base[1].wrapping_add(dy),
-                base[2].wrapping_add(dz),
-                self.salt,
-            );
-            let (x, y, z) = (f.x - dx as f32, f.y - dy as f32, f.z - dz as f32);
-            for (k, c) in corner.iter_mut().enumerate() {
-                *c = gradient(h >> (k * 4), x, y, z);
-            }
-        }
-        for (k, o) in out.iter_mut().enumerate() {
-            let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
-            let x0 = lerp(corners[0][k], corners[1][k], u);
-            let x1 = lerp(corners[2][k], corners[3][k], u);
-            let x2 = lerp(corners[4][k], corners[5][k], u);
-            let x3 = lerp(corners[6][k], corners[7][k], u);
-            *o = lerp(lerp(x0, x1, v), lerp(x2, x3, v), w).clamp(-1.0, 1.0);
-        }
-        Vec3::from(out)
-    }
-}
-/// A well-mixed 32-bit value for one lattice corner.
-#[inline]
-fn lattice_hash(x: i32, y: i32, z: i32, salt: u32) -> u32 {
-    let mut h = salt
-        ^ (x as u32).wrapping_mul(0x8da6_b343)
-        ^ (y as u32).wrapping_mul(0xd816_3841)
-        ^ (z as u32).wrapping_mul(0xcb1a_b31f);
-    h ^= h >> 16;
-    h = h.wrapping_mul(0x7feb_352d);
-    h ^= h >> 15;
-    h = h.wrapping_mul(0x846c_a68b);
-    h ^ h >> 16
-}
-/// Perlin's improved noise gradients: the 12 edge directions of a cube, four
-/// of them twice to fill 16 (picked by four bits of the corner's hash).
-const GRADIENTS: [[f32; 3]; 16] = [
-    [1.0, 1.0, 0.0],
-    [-1.0, 1.0, 0.0],
-    [1.0, -1.0, 0.0],
-    [-1.0, -1.0, 0.0],
-    [1.0, 0.0, 1.0],
-    [-1.0, 0.0, 1.0],
-    [1.0, 0.0, -1.0],
-    [-1.0, 0.0, -1.0],
-    [0.0, 1.0, 1.0],
-    [0.0, -1.0, 1.0],
-    [0.0, 1.0, -1.0],
-    [0.0, -1.0, -1.0],
-    [1.0, 1.0, 0.0],
-    [0.0, -1.0, 1.0],
-    [-1.0, 1.0, 0.0],
-    [0.0, -1.0, -1.0],
-];
-/// The gradient picked by the low four bits of `h`, dotted with the offset `(x, y, z)`.
-#[inline]
-fn gradient(h: u32, x: f32, y: f32, z: f32) -> f32 {
-    let g = &GRADIENTS[(h & 15) as usize];
-    g[0] * x + g[1] * y + g[2] * z
-}
-
 fn spawn_shape(shape: ParticleShape3D, rng: &mut Rng) -> (Vec3, Vec3) {
     match shape {
         ParticleShape3D::Point => (Vec3::ZERO, Vec3::Y),
@@ -861,7 +890,8 @@ pub(crate) struct ParticleInstance {
     pub position_size: [f32; 4],
     pub color: [f32; 4],
     pub rotation_sheet: [f32; 4],
-    /// x: the emitter's softness (0: none); the rest is unused.
+    /// x: the emitter's softness (0: none); yzw: how far, and which way, it
+    /// is stretched.
     pub params: [f32; 4],
 }
 #[derive(Clone, Copy)]
@@ -916,6 +946,109 @@ pub(crate) struct ParticleFrame {
     /// The sort's second buffer (see `depth_sort`).
     scratch: Vec<u64>,
 }
+/// All particles that show one model, in one batch that is filled again
+/// every frame.
+struct ModelBatch {
+    mesh: Mesh,
+    /// Made with the first particle.
+    batch: Option<InstanceBatch>,
+    transforms: Vec<Mat4>,
+    colors: Vec<Color>,
+}
+
+/// The models of the particles that are models.
+#[derive(Default)]
+pub(crate) struct ModelParticles(Vec<ModelBatch>);
+
+impl ModelParticles {
+    /// Puts the models of every emitter where its particles are.
+    pub fn follow(&mut self, world: &World, gfx: &mut crate::gfx::Graphics) {
+        for of in &mut self.0 {
+            of.transforms.clear();
+            of.colors.clear();
+        }
+        let emitters = world.query_ref::<(&ParticleEmitter3D, &Transform3D)>();
+        for (emitter, t) in emitters.filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>().iter() {
+            let Some(mesh) = emitter.settings.mesh.filter(|_| !emitter.particles.is_empty()) else {
+                continue;
+            };
+            let at = self.0.iter().position(|of| of.mesh == mesh).unwrap_or_else(|| {
+                self.0.push(ModelBatch {
+                    mesh,
+                    batch: None,
+                    transforms: Vec::new(),
+                    colors: Vec::new(),
+                });
+                self.0.len() - 1
+            });
+            let of = &mut self.0[at];
+            for p in &emitter.particles {
+                let (at, color) = emitter.model_at(p, t);
+                of.transforms.push(at);
+                of.colors.push(color);
+            }
+        }
+        self.0.retain_mut(|of| {
+            let batch = match of.batch {
+                Some(batch) => batch,
+                None if !gfx.can_be_a_particle(of.mesh) => return false,
+                None => {
+                    let options = InstanceBatchOptions::default().with_cell_size(1000.0);
+                    *of.batch.insert(gfx.create_instance_batch(of.mesh, &[], options))
+                }
+            };
+            if of.transforms.is_empty() && gfx.instance_batch_len(batch) == Some(0) {
+                return true;
+            }
+            let there = gfx.update_instance_batch_colors(batch, &of.transforms, &of.colors);
+            if !there {
+                // The game freed the model.
+                gfx.free(batch);
+            }
+            there
+        });
+    }
+}
+
+impl crate::gfx::Graphics {
+    /// Whether `mesh` is there and has no skeleton.
+    fn can_be_a_particle(&self, mesh: Mesh) -> bool {
+        let skin = self.assets3d.skins.get(mesh.slot() as usize);
+        skin.is_none_or(Option::is_none) && self.assets3d.live_bounds(mesh.id).is_some()
+    }
+}
+
+impl ParticleEmitter3D {
+    /// Where the model of particle `p` is, and its color.
+    fn model_at(&self, p: &Particle, t: &Transform3D) -> (Mat4, Color) {
+        let s = &self.settings;
+        let local = s.space == ParticleSpace3D::Local;
+        let age = p.age / p.lifetime;
+        let size = (p.size * s.size_over_life.sample(age)).max(1e-5);
+        let way = p.velocity * s.speed_over_life.sample(age);
+        let (turn, scale) = if s.stretch > 0.0 && way != Vec3::ZERO {
+            let turn = Quat::from_rotation_arc(Vec3::Y, way.normalize());
+            (turn, Vec3::new(size, size + way.length() * s.stretch, size))
+        } else {
+            let mut rng = Rng::new(u64::from(p.salt));
+            let (axis, start) = (rng.unit_vec3(), rng.angle());
+            (Quat::from_axis_angle(axis, start + p.rotation), Vec3::splat(size))
+        };
+        let at = Mat4::from_scale_rotation_translation(scale, turn, p.position);
+        let color = tinted(s.color_over_life.sample(age), p.tint);
+        (if local { t.matrix() * at } else { at }, color)
+    }
+}
+
+/// `color` with a particle's own.
+fn tinted(color: Color, by: [u8; 4]) -> Color {
+    if by == [255; 4] {
+        return color;
+    }
+    let [r, g, b, a] = by.map(|part| f32::from(part) / 255.0);
+    Color::rgba(color.r * r, color.g * g, color.b * b, color.a * a)
+}
+
 /// `depth` as bits that order like it, farthest first (negative depths,
 /// behind the camera, last).
 fn far_first(depth: f32) -> u32 {
@@ -975,7 +1108,7 @@ impl ParticleFrame {
             .query::<(&ParticleEmitter3D, &Transform3D)>()
             .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
             .for_each(|(e, t)| {
-                if e.particles.is_empty() {
+                if e.particles.is_empty() || e.settings.mesh.is_some() {
                     return;
                 }
                 let first = staged.len();
@@ -1006,16 +1139,22 @@ impl ParticleFrame {
                         items.push((index, staged.len() as u32, d));
                     }
                     let size = p.size * s.size_over_life.sample(age) * scale;
+                    let way = if s.stretch > 0.0 {
+                        let way = p.velocity * (s.speed_over_life.sample(age) * s.stretch);
+                        if local { matrix.transform_vector3(way) } else { way }
+                    } else {
+                        Vec3::ZERO
+                    };
                     staged.push(ParticleInstance {
                         position_size: position.extend(size.max(0.0)).to_array(),
-                        color: linear(s.color_over_life.sample(age)),
+                        color: linear(tinted(s.color_over_life.sample(age), p.tint)),
                         rotation_sheet: [
                             p.rotation,
                             sheet_frame(age, s.sheet) as f32,
                             s.sheet.0 as f32,
                             s.sheet.1 as f32,
                         ],
-                        params: [softness, 0.0, 0.0, 0.0],
+                        params: [softness, way.x, way.y, way.z],
                     });
                 }
                 if !alpha {
@@ -1079,7 +1218,6 @@ impl ParticleEmitter3D {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::color::Color;
 
     fn emitter() -> ParticleEmitter3D {
         ParticleEmitter3D::new(ParticleSettings3D {
@@ -1646,7 +1784,7 @@ mod tests {
 
     #[test]
     fn turbulence_field_is_smooth_bounded_and_looks_like_noise() {
-        let field = Field::new(ParticleTurbulence3D::new(1.0, 1.0), 0.0, 3);
+        let field = Field::new(1.0, Vec3::ZERO, 0.0, 3);
         let mut sum = Vec3::ZERO;
         let mut sum_sq = Vec3::ZERO;
         let mut n = 0.0;
@@ -1678,9 +1816,7 @@ mod tests {
 
     #[test]
     fn turbulence_field_scrolls_along_its_scroll_and_depends_on_the_seed() {
-        let at = |scroll: Vec3, seconds: f64, seed: u64| {
-            Field::new(ParticleTurbulence3D::new(1.0, 0.8).with_scroll(scroll), seconds, seed)
-        };
+        let at = |scroll: Vec3, seconds: f64, seed: u64| Field::new(0.8, scroll, seconds, seed);
         let scroll = Vec3::new(1.5, -0.5, 0.25);
         let p = Vec3::new(2.3, -1.7, 0.4);
         // The pattern rides the scroll: what was at `p` is at `p + scroll * t` later.

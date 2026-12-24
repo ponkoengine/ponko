@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use eframe::egui::Ui;
 use serde_json::{Map, Value};
 
-use super::{Field, FieldDef, inset, line, list, optional, show};
+use super::{Field, FieldDef, groups, inset, line, list, optional, show};
 use crate::schema::guess;
 
 inventory::submit! {
@@ -72,44 +72,47 @@ fn order(name: &str) -> usize {
 
 /// Shows the fields inside `value`; whether one changed.
 pub fn rows(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
-    let schema = field.schema;
-    let base = field.base;
     let mut empty = Value::Object(Map::new());
     let object = value.is_object();
-    let mut changed = false;
-    {
-        let shown = if object { &mut *value } else { &mut empty };
-        for name in names(schema, shown) {
-            if list::counts(schema, &name) {
-                continue; // Shown with the list it counts.
-            }
-            let missing = shown.get(&name).is_none();
-            let part = match schema["properties"].get(&name) {
-                Some(schema) => Cow::Borrowed(schema),
-                None => Cow::Owned(guess(&shown[name.as_str()])),
-            };
-            if let Some(count) = list::count_of(schema, &name) {
-                changed |= list::counted(ui, &mut field.part(&name, &part), shown, &name, &count);
-                continue;
-            }
-            let Some(map) = shown.as_object_mut() else { break };
-            let slot = map.entry(name.clone()).or_insert_with(|| {
-                let usual = base.and_then(|base| base.get(&name)).cloned();
-                usual.unwrap_or(Value::Null)
-            });
-            if show(ui, &mut field.part(&name, &part), slot) {
-                // What may be left out is, once it is empty again.
-                if slot.is_null() && missing && optional(&part).is_some() {
-                    map.remove(&name);
-                }
-                changed = true;
-            } else if missing {
-                map.remove(&name);
-            }
+    let shown = if object { &mut *value } else { &mut empty };
+    let names = names(field.schema, shown);
+    let changed = groups::rows(ui, field, shown, &names).unwrap_or_else(|| {
+        let mut changed = false;
+        for name in &names {
+            changed |= row(ui, field, shown, name);
         }
-    }
+        changed
+    });
     if changed && !object {
         *value = empty;
+    }
+    changed
+}
+
+/// Shows the field `name` of the object `shown`; whether it changed.
+pub fn row(ui: &mut Ui, field: &mut Field, shown: &mut Value, name: &str) -> bool {
+    let schema = field.schema;
+    let base = field.base;
+    if list::counts(schema, name) {
+        return false; // Shown with the list it counts.
+    }
+    let missing = shown.get(name).is_none();
+    let part = match schema["properties"].get(name) {
+        Some(schema) => Cow::Borrowed(schema),
+        None => Cow::Owned(guess(&shown[name])),
+    };
+    if let Some(count) = list::count_of(schema, name) {
+        return list::counted(ui, &mut field.part(name, &part), shown, name, &count);
+    }
+    let Some(map) = shown.as_object_mut() else { return false };
+    let slot = map.entry(name.to_string()).or_insert_with(|| {
+        let usual = base.and_then(|base| base.get(name)).cloned();
+        usual.unwrap_or(Value::Null)
+    });
+    let changed = show(ui, &mut field.part(name, &part), slot);
+    // What may be left out is, once it is empty again.
+    if missing && (!changed || (slot.is_null() && optional(&part).is_some())) {
+        map.remove(name);
     }
     changed
 }

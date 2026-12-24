@@ -122,6 +122,8 @@ pub struct Editor {
     pub toasts: Vec<Toast>,
     pub palette: Option<Palette>,
     pub new_component: Option<crate::new_component::Form>,
+    /// The ready effects, while one can be chosen.
+    pub gallery: Option<crate::effects::gallery::Gallery>,
     /// To be opened once it is known which program is for code.
     pub code_wanted: Option<Place>,
     /// Where the last game started, to start it there again.
@@ -225,6 +227,7 @@ impl Editor {
             toasts: Vec::new(),
             palette: None,
             new_component: None,
+            gallery: None,
             code_wanted: None,
             played_from: Default::default(),
             helper: Default::default(),
@@ -293,6 +296,7 @@ impl Editor {
             || self.preview.is_some()
             || self.files.asking.is_some()
             || self.new_component.is_some()
+            || self.gallery.is_some()
             || self.code_wanted.is_some()
             || !matches!(self.helper, crate::playing::Helper::Unasked)
             || self.running.left.is_some()

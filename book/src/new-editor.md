@@ -6,8 +6,8 @@
 > recorded runs on Linux, macOS and Windows.
 
 The editor is a program of its own that opens, edits and plays 2D and 3D
-levels. It is still being built: terrain, tile maps, particles, materials and
-animation graphs are written as files or in code for now.
+levels. It is still being built: terrain and animation graphs are written as
+files or in code for now.
 
 ```sh
 ponko editor                 # the start page: new projects and recent ones
@@ -410,6 +410,48 @@ saved by itself, and **Undo** takes a change back.
 Drag a material onto something in the view to put it there; with **Shift**, onto
 all its parts.
 
+## Effects
+
+Fire, smoke, sparks, rain, snow, magic, dust, an explosion, confetti: **New >
+Effect** in the **Files** panel shows them moving, and the one you click is where
+yours starts. **Add > Ready Effect** in a level puts one right there instead.
+
+![A campfire in the making](images/new-editor-effects.jpg)
+
+An effect is made of a few emitters, such as flames, sparks and smoke, that hang
+off one entity. Select an emitter to change it: what gives off particles, and how
+far and how wide, is dragged in the view, and everything else is in the
+inspector, in groups. The eye in the hierarchy hides one, and **Alt+H** shows it
+alone. Every change is seen at once.
+
+The bar under the particles plays them like a clip:
+
+- **Space** begins again. Drag the line to stop at any moment and look at it;
+  a change made there shows that same moment.
+- **1×** plays at half or a quarter of the speed, and the arrows beside it begin
+  again when it is over or every so many seconds.
+- The path moves the effect with the mouse or in a circle: that is how the trail
+  of a torch or a missile looks.
+- The dice throw other chances. Without them, every run looks the same, so that
+  you see what your change did.
+- The number says how many particles there are, of the most there can be. It turns
+  yellow when that limit leaves some out.
+
+When nothing can be seen, a line over the bar says why: no size, transparent
+colors, a file that is missing, or that it is outside of the view.
+
+An effect file is a [prefab](scenes.md) of emitters. Drag it into a level, hang it
+off a torch in another prefab, or play it once from code:
+
+```rust,no_run
+# use ponko::prelude::*;
+# fn hit(ctx: &mut Ctx, at: Vec3) {
+ctx.play_effect("effects/hit.json", at);
+# }
+```
+
+A game that runs plays it the new way as soon as it is saved.
+
 ## Menus
 
 A title screen, a pause menu or a HUD is a [file](ui-files.md), and the editor
@@ -473,6 +515,17 @@ The eye beside them shows the menu with larger text, as a player may choose it,
 and with other values: none at all, or 9,999,999 coins, very long names and 500
 rows. The examples themselves are in the inspector; while the game runs, **Take
 Them from the Game** fills them in with what it shows.
+
+**Always** beside them says where changes go: into the menu, for every screen.
+Its list has the menu's [rules](ui-layout.md#when-the-window-is-narrow) and new
+ones: for a narrow window, an upright screen, fingers, a controller. Choose one,
+and the menu is shown on a screen where it applies, with a coloured bar above it
+that says when that is. Whatever you change now, by dragging or in the inspector,
+goes into the rule and leaves the other screens alone. A line marks each value
+that a rule changes, and a click on it takes the change back. **Done** goes back
+to all screens. A rule never adds or deletes anything; do that under **Always**.
+
+![A shop on an upright phone, with a rule chosen](images/new-editor-rules.jpg)
 
 The line under the pictures says what a player would stumble over: text that is
 cut, things under the camera, small letters, small buttons on a touch screen,
