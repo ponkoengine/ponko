@@ -336,7 +336,7 @@ impl Studio {
                 loop {
                     self.frame(false)?;
                     let runner = &self.app.editor.runner;
-                    let idle = !runner.is_playing() && runner.building().is_none();
+                    let idle = !runner.is_playing() && runner.building().is_none() && !self.app.editor.elsewhere.wanted;
                     let there = match with {
                         "playing" => runner.game().is_some_and(|game| game.connected),
                         "shown" => {

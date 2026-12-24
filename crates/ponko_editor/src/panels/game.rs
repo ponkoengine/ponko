@@ -70,7 +70,10 @@ fn nothing(ui: &mut Ui, editor: &mut Editor) {
     let attached = editor.runner.attached().is_some();
     let away = editor.runner.game().is_some() && !attached;
     let (title, text) = if attached {
-        ("The game was started elsewhere", "Its picture is there. The Running page shows what is in it.")
+        (
+            "The game was started elsewhere",
+            "Its picture is there. The Running page shows what is in it.",
+        )
     } else if away {
         ("The game has a window of its own", "It can play in here as well.")
     } else {
@@ -417,10 +420,14 @@ fn outline(ui: &Ui, rect: Rect, screen: ponko::prelude::Vec2, corners: &[Option<
         _ => return,
     };
     let painter = ui.painter_at(rect.intersect(ui.clip_rect()));
-    let line = Stroke::new(1.5, theme(ui).accent);
-    for (a, b) in sides {
-        if let (Some(a), Some(b)) = (at(a), at(b)) {
-            painter.line_segment([a, b], line);
+    let sides: Vec<[Pos2; 2]> = sides.into_iter().filter_map(|(a, b)| Some([at(a)?, at(b)?])).collect();
+    // The dark one keeps it visible on what has the same colour.
+    for line in [
+        Stroke::new(3.5, Color32::from_black_alpha(150)),
+        Stroke::new(1.5, theme(ui).accent),
+    ] {
+        for side in &sides {
+            painter.line_segment(*side, line);
         }
     }
 }

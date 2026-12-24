@@ -46,7 +46,7 @@ pub struct Elsewhere {
     looked: Option<Instant>,
     coming: Option<Receiver<Vec<Found>>>,
     /// The next answer is for somebody who wants to look into one.
-    wanted: bool,
+    pub wanted: bool,
 }
 
 /// Where games write down how they are reached, unless they are told another
@@ -82,23 +82,27 @@ fn is_ours(about: &Value, root: &Path, programs: &[String]) -> bool {
 
 fn look(folder: &Path, root: &Path, programs: &[String]) -> Vec<Found> {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
-    let mut found: Vec<Found> = files
-        .map(|file| file.path())
-        .filter(|path| path.extension().is_some_and(|e| e == "json"))
-        .filter_map(|file| {
-            let about: Value = serde_json::from_slice(&std::fs::read(&file).ok()?).ok()?;
-            // What a killed game left behind leads nowhere.
-            Remote::open(&file)?.call("info", &json!({})).ok()?;
-            Some(Found {
-                name: about["name"].as_str().unwrap_or("A game").to_string(),
-                folder: about["cwd"].as_str().map(PathBuf::from),
-                ours: is_ours(&about, &root, programs),
-                started: about["started"].as_u64().unwrap_or(0),
-                file,
-            })
+    let ask = |file: PathBuf| {
+        let about: Value = serde_json::from_slice(&std::fs::read(&file).ok()?).ok()?;
+        // What a killed game left behind leads nowhere.
+        Remote::open(&file)?.call("info", &json!({})).ok()?;
+        Some(Found {
+            name: about["name"].as_str().unwrap_or("A game").to_string(),
+            folder: about["cwd"].as_str().map(PathBuf::from),
+            ours: is_ours(&about, &root, programs),
+            started: about["started"].as_u64().unwrap_or(0),
+            file,
         })
-        .collect();
+    };
+    let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let files = files
+        .map(|file| file.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "json"));
+    // All at once: a game answers between two frames, and one may hang.
+    let mut found: Vec<Found> = std::thread::scope(|scope| {
+        let asked: Vec<_> = files.map(|file| scope.spawn(|| ask(file))).collect();
+        asked.into_iter().filter_map(|asked| asked.join().ok()?).collect()
+    });
     found.sort_by_key(|found| (!found.ours, std::cmp::Reverse(found.started)));
     found
 }
@@ -192,7 +196,9 @@ mod tests {
             "built together with others"
         );
         assert!(!ours(json!({ "exe": "/games/target/debug/duck", "cwd": "/games" })));
-        assert!(!ours(json!({ "exe": "/games/duck/target/debug/crab", "cwd": "/games/duck" })));
+        assert!(!ours(
+            json!({ "exe": "/games/duck/target/debug/crab", "cwd": "/games/duck" })
+        ));
         assert!(ours(json!({ "transport": "web" })), "nobody knows, so it can be tried");
     }
 
@@ -201,7 +207,11 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("ponko-elsewhere-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         // Nobody listens there any more.
-        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
         let about = json!({ "name": "Crab", "port": port, "token": "x", "cwd": "/games/crab" });
         std::fs::write(folder.join("1.json"), about.to_string()).unwrap();
         std::fs::write(folder.join("2.json"), "{").unwrap();

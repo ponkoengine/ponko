@@ -568,7 +568,10 @@ fn started_elsewhere(ui: &mut Ui, editor: &mut Editor) {
     for found in editor.elsewhere.found.clone() {
         let text = format!("{}  {}", found.name, found.age());
         let can = found.ours && !editor.runner.is_playing();
-        let place = found.folder.as_ref().map_or_else(|| "In a browser".into(), |f| f.display().to_string());
+        let place = found
+            .folder
+            .as_ref()
+            .map_or_else(|| "In a browser".into(), |f| f.display().to_string());
         let hint = if !found.ours {
             format!("Of another project: {place}")
         } else if can {
