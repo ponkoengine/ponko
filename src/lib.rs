@@ -255,6 +255,8 @@ pub mod handle;
 pub mod hierarchy;
 pub mod moving_platform;
 pub mod path;
+#[cfg(feature = "physics3d")]
+mod roofs;
 pub mod smooth;
 // Rumble through the browser's `vibrationActuator`, for `gamepad_web`.
 #[cfg(all(feature = "gamepad", any(test, target_arch = "wasm32")))]

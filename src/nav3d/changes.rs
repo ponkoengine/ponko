@@ -110,6 +110,12 @@ impl Changes {
         &self.now
     }
 
+    /// The world went back to when this was the layout.
+    pub(super) fn go_back(&mut self, then: &Arc<Layout>) {
+        self.now = then.clone();
+        self.since = None;
+    }
+
     /// Whether an agent's layout is the one there is now.
     pub(super) fn is_now(&self, seen: Option<&Arc<Layout>>) -> bool {
         seen.is_some_and(|seen| Arc::ptr_eq(seen, &self.now))

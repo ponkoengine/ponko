@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 101 tested, 17 experimental.
+Chapters: 0 proven, 102 tested, 17 experimental.
 
 ## Chapters
 
@@ -118,6 +118,7 @@ Chapters: 0 proven, 101 tested, 17 experimental.
 | [Declared system access](system-access.md) | **tested** | none | a reference game that uses it |
 | [Parallel systems](parallel-systems.md) | **tested** | none | a reference game that uses it |
 | [Headless runs and testing](headless.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS), headless from their packages | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
+| [A small game with friends](friends.md) | **tested** | none | a reference game and a run over a real network |
 | [Multiplayer: pick a model](multiplayer.md) | **tested** | none | a reference game and a run over a real network |
 | [Replication: the server owns the world](replication.md) | **tested** | none | a reference game and a run over a real network |
 | [Levels in multiplayer](shared-levels.md) | **tested** | none | a reference game and a run over a real network |

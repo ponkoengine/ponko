@@ -123,6 +123,7 @@
 
 # Multiplayer
 
+- [A small game with friends](friends.md)
 - [Multiplayer: pick a model](multiplayer.md)
   - [Replication: the server owns the world](replication.md)
   - [Levels in multiplayer](shared-levels.md)

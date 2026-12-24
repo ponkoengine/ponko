@@ -82,6 +82,7 @@ pub use icon::{Icon, IconPart};
 mod terrain;
 pub(crate) mod terrain_file;
 mod terrain_height;
+mod terrain_map;
 pub use far_terrain::FarTerrain;
 #[cfg(feature = "physics3d")]
 pub use large_terrain::LargeTerrainColliders;
@@ -97,9 +98,10 @@ pub use gltf_props::{NodeBody, NodeCollider, NodeProperties, gltf_properties_sch
 pub use gltf_scene::{GltfNode, GltfOptions, GltfRoot, GltfScene, GltfSceneNode, SpawnPoint};
 pub use terrain_file::TerrainFile;
 pub(crate) use terrain_file::{
-    follow_files as follow_terrain_files, give_tiles as give_terrain_tiles, prepare_scene as prepare_scene_terrain,
-    restore_tiles as restore_terrain_tiles,
+    draw_files as draw_terrain_files, follow_files as follow_terrain_files, give_tiles as give_terrain_tiles,
+    prepare_scene as prepare_scene_terrain, restore_tiles as restore_terrain_tiles,
 };
+pub use terrain_map::{GridRect, Parts, TerrainLayer, TerrainMap, TerrainPatch, TerrainRule};
 
 /// What `test_alloc` counts in this crate's unit tests.
 #[cfg(test)]

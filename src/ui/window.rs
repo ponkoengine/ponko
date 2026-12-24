@@ -509,9 +509,8 @@ impl Ui {
         };
         let collapse = options.collapsible.then(|| icon(self, "-"));
         let close = options.closable.then(|| icon(self, "\u{d7}"));
-        let content = self.add_child(
+        let content = self.add_bare(
             window,
-            UiWidget::Panel,
             UiLayout::unstable_custom(Style {
                 flex_direction: FlexDirection::Column,
                 flex_grow: 1.0,
@@ -524,9 +523,6 @@ impl Ui {
             }),
         );
         self.set_clip_children(content, true);
-        if let Some(p) = self.paint_mut(content) {
-            p.background = Color::TRANSPARENT;
-        }
         let key = self.top_window_key(Some(parent)) + 1.0;
         self.windows.list.push(WindowData {
             id: window,

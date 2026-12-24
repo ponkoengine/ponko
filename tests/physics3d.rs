@@ -1624,7 +1624,7 @@ fn a_character_rides_what_it_stands_on() {
         let c = *world.get::<Character3D>(hero).unwrap();
         assert!(c.grounded && c.velocity.length() < 1e-3, "{c:?}");
         assert!((c.ground_velocity - way).length() < 1e-3, "{c:?}");
-        assert_eq!(c.ground, Some(world.resource::<Under>().0));
+        assert_eq!(c.ground.map(|g| g.entity), Some(world.resource::<Under>().0));
     }
 
     // Walking on it adds up, whichever way it goes.

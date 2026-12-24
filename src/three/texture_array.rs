@@ -109,6 +109,65 @@ impl Graphics {
         Ok(array)
     }
 
+    /// Replaces a block of `size` pixels whose top left corner is at `at`
+    /// in every layer of `array` with `layers`, one block of RGBA pixels
+    /// each, and makes the mipmaps again.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, weights: ponko::terrain::TextureArray) -> Result<(), ponko::error::Error> {
+    /// // Two pixels of the only layer.
+    /// ctx.gfx.try_update_texture_array(weights, [4, 7], [2, 1], &[&[255; 8]])
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    /// [`Invalid`](crate::error::ErrorKind::Invalid) for a block that is
+    /// empty or reaches past the array, or pixels that don't fit it, and
+    /// [`BadHandle`](crate::error::ErrorKind::BadHandle) for an array that
+    /// was freed or isn't from this game. Nothing changes then.
+    pub fn try_update_texture_array(
+        &mut self,
+        array: TextureArray,
+        at: [u32; 2],
+        size: [u32; 2],
+        layers: &[&[u8]],
+    ) -> Result<(), crate::error::Error> {
+        use crate::error::{Error, ErrorKind};
+        if !self.has_texture_array(array) {
+            return Err(Error::new(
+                ErrorKind::BadHandle,
+                "update_texture_array: that array was freed or isn't from this game",
+            ));
+        }
+        let fits = |k: usize, side: u32| size[k] > 0 && at[k].checked_add(size[k]).is_some_and(|end| end <= side);
+        let bytes = size[0] as usize * size[1] as usize * 4;
+        if !fits(0, array.width) || !fits(1, array.height) {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!(
+                    "a {} x {} block at ({}, {}) isn't inside the {} x {} texture array",
+                    size[0], size[1], at[0], at[1], array.width, array.height
+                ),
+            ));
+        }
+        if layers.len() != array.layers as usize || layers.iter().any(|l| l.len() != bytes) {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!(
+                    "a {} x {} block needs {} layers of {bytes} bytes of RGBA each",
+                    size[0], size[1], array.layers
+                ),
+            ));
+        }
+        if let Some(renderer) = self.renderer.as_mut()
+            && !self.headless
+        {
+            renderer.update_texture_array(array.id & INDEX_MASK, at, size, layers);
+        }
+        Ok(())
+    }
+
     /// Loads images (PNG, JPEG, ...) from the [added asset
     /// sources](crate::assets::Assets::add_source) or `assets/` into a
     /// [`TextureArray`], one layer each, in order. Smaller ones are scaled up
@@ -152,11 +211,30 @@ impl Graphics {
         paths: &[&str],
         kind: TextureKind,
     ) -> Result<TextureArray, crate::error::Error> {
+        let paths: Vec<Option<&str>> = paths.iter().copied().map(Some).collect();
+        self.load_array_or_flat(&paths, kind)
+    }
+
+    /// [`try_load_texture_array`](Self::try_load_texture_array) with the
+    /// normal map of a flat surface for each path left out.
+    pub(crate) fn load_array_or_flat(
+        &mut self,
+        paths: &[Option<&str>],
+        kind: TextureKind,
+    ) -> Result<TextureArray, crate::error::Error> {
         let mut images = Vec::with_capacity(paths.len());
         #[cfg(feature = "compressed-textures")]
         let mut blocks = Vec::new();
         let limits = self.asset_sources.image_limits();
         for path in paths {
+            let Some(path) = path else {
+                images.push(assets::Image {
+                    width: 1,
+                    height: 1,
+                    rgba: vec![128, 128, 255, 255],
+                });
+                continue;
+            };
             let found = self.asset_sources.find(path)?;
             let origin = found.origin.clone();
             let bytes = found.into_bytes().map_err(|e| e.with_path(*path))?;
@@ -186,7 +264,7 @@ impl Graphics {
             // layer as RGBA8.
             for (at, image) in blocks {
                 let level = crate::compressed::decode_blocks(image.format, image.width, image.height, &image.levels[0])
-                    .map_err(|e| crate::error::Error::decode(paths[at], e))?;
+                    .map_err(|e| crate::error::Error::decode(paths[at].unwrap_or_default(), e))?;
                 images.insert(at, level);
             }
         }

@@ -186,6 +186,9 @@ pub struct Ctx {
     /// [`Game::physics3d`](crate::game::Game::physics3d) (feature `physics3d`).
     #[cfg(feature = "physics3d")]
     pub physics3d: crate::d3::Physics,
+    /// What keeps rain and snow off around each camera.
+    #[cfg(feature = "physics3d")]
+    pub(crate) roofs: Vec<crate::roofs::Roofs>,
     /// Networking: replication (`ctx.net.replication`), the lockstep session
     /// (`ctx.net.lockstep`), the message endpoint (`ctx.net.messages`), and
     /// where the connection is, whichever is used
@@ -597,6 +600,7 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::d3::NavObstacle>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::d3::NavLink>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::nav::NavArea>(&mut world);
+            crate::nav3d::keep_in_snapshots(&mut world);
         }
         #[cfg(feature = "physics")]
         crate::physics::reflect(&mut world);
@@ -655,6 +659,8 @@ impl Ctx {
             physics: crate::d2::Physics::default(),
             #[cfg(feature = "physics3d")]
             physics3d: crate::d3::Physics::default(),
+            #[cfg(feature = "physics3d")]
+            roofs: Vec::new(),
             net: crate::net::Networking::default(),
             events: Events::default(),
             #[cfg(any(feature = "physics", feature = "physics3d"))]
@@ -805,6 +811,7 @@ impl Ctx {
         {
             // Spawned or moved since the frame began: drawn in place.
             crate::three::follow_terrain_files(self);
+            crate::three::draw_terrain_files(self);
             #[cfg(feature = "3d")]
             crate::blocks::follow(self);
             self.prepare_3d();

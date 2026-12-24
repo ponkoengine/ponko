@@ -93,6 +93,7 @@ mod surfaces;
 mod wipe;
 // After `physics3d`: it uses the collision mesh struct, which the header defines there.
 mod collision_files;
+mod hit_zones;
 mod players;
 mod prefab;
 mod pressed;
@@ -296,6 +297,7 @@ pub use grid::*;
 pub use handles::*;
 pub use headless_ui::*;
 pub use hierarchy::*;
+pub use hit_zones::*;
 pub use instance_cells::*;
 pub use interact::*;
 pub use joints::*;
