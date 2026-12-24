@@ -1306,7 +1306,7 @@ impl Ui {
                 "" => "no theme file is loaded (Ui::load_theme)".to_string(),
                 path => format!("{path} has no such style"),
             };
-            eprintln!("ponko: a UI node has the style \"{name}\", but {file}{hint}");
+            ponko_base::say!(Warn, "a UI node has the style \"{name}\", but {file}{hint}");
             self.styles.told.push((theme, style));
         }
     }

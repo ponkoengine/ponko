@@ -281,10 +281,7 @@ mod web_output;
 /// Says what went wrong with a sound: on stderr, or in the browser's console.
 #[cfg(feature = "audio")]
 fn warn(message: &str) {
-    #[cfg(not(target_arch = "wasm32"))]
-    eprintln!("ponko: {message}");
-    #[cfg(target_arch = "wasm32")]
-    web_sys::console::warn_1(&wasm_bindgen::JsValue::from_str(&format!("ponko: {message}")));
+    ponko_base::say!(Warn, "{message}");
 }
 
 /// Ends the sound of a web page whose game stopped (it quit or failed).
@@ -1845,7 +1842,9 @@ mod backend {
                 // A game with a window played a sound it will never hear.
                 // Said once.
                 static SAID: std::sync::Once = std::sync::Once::new();
-                SAID.call_once(|| eprintln!("{}", super::AUDIO_OFF));
+                SAID.call_once(|| {
+                    ponko_base::messages::say_plain(ponko_base::messages::Level::Warn, None, super::AUDIO_OFF)
+                });
             }
             self.start(sound, p, bus, from)
         }

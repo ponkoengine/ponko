@@ -210,7 +210,7 @@ impl Rng {
         let bits = self.u64() >> 32;
         if end <= low {
             static TOLD: std::sync::Once = std::sync::Once::new();
-            TOLD.call_once(|| eprintln!("ponko: Rng::int: no number is in {low}..{end}, so it is {low}"));
+            TOLD.call_once(|| crate::say!(Warn, "Rng::int: no number is in {low}..{end}, so it is {low}"));
             return low.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
         }
         // As in `below`, for up to 2^32 numbers.

@@ -110,7 +110,7 @@ pub(crate) fn env_control() -> bool {
 
 fn env_control_with(requested: bool, honored: bool) -> bool {
     if requested && !honored {
-        eprintln!("{ENV_CONTROL_IGNORED}");
+        ponko_base::messages::say_plain(ponko_base::messages::Level::Warn, None, ENV_CONTROL_IGNORED);
     }
     requested && honored
 }
@@ -279,7 +279,7 @@ impl Control {
             match write_registry(&dir, addr.port(), &info) {
                 Ok(path) => Some(path),
                 Err(e) => {
-                    eprintln!("ponko: control endpoint could not register in {}: {e}", dir.display());
+                    ponko_base::say!(Warn, "control endpoint could not register in {}: {e}", dir.display());
                     None
                 }
             }
@@ -295,7 +295,7 @@ impl Control {
             .spawn(move || accept_loop(listener, token, tx, stop, counted, auth_timeout))?;
         let logs = capture_logs.then(crate::logs::Capture::start).flatten();
         if capture_logs {
-            eprintln!("ponko: control endpoint on {addr}");
+            ponko_base::say!(Info, "control endpoint on {addr}");
         }
         Ok(Self {
             requests,
@@ -1232,6 +1232,10 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
         "the game's recent stdout and stderr lines (answered even mid-frame); params: lines? (100), since? (the `next` of a previous read: only newer lines)",
     ),
     (
+        "messages.list",
+        "what the engine and the game warned about: level (info, done, warn or error), the asset it is about, text, how often, and the file and line it names. An error goes once its file loads again; params: max? (50)",
+    ),
+    (
         "info",
         "name, pid, tick, sim time, paused, speed, fps, entity count, render stats (sprites, draw calls, CPU and GPU ms)",
     ),
@@ -1930,6 +1934,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             },
         }),
         "logs.get" => logs_get(params)?,
+        "messages.list" => crate::messages::list(params["max"].as_u64().map_or(50, |max| max as usize)),
         "world.summary" => {
             let world = &ctx.world;
             let archetypes: Vec<Value> = world

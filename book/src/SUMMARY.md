@@ -134,6 +134,7 @@
 - [The editor](new-editor.md)
 - [Debug drawing](debug-draw.md)
 - [Changing code while the game runs](hot-patching.md)
+- [What the game says is wrong](screen-messages.md)
 - [Performance and profiling](profiling.md)
 - [Tools and agents: the control endpoint](control.md)
 - [Working with AI agents (MCP)](agents.md)

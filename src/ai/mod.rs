@@ -801,10 +801,16 @@ impl Brain {
     /// `(tick + index)` is a multiple of its period. For code that runs
     /// brains itself ([`Brain::think`]) and wants the same spread.
     pub fn due(&self, index: u32, tick: u64) -> bool {
+        self.due_within(index, tick, 1)
+    }
+
+    /// Whether it became due in the last `ticks` ticks up to `tick`: what a
+    /// run that comes only every so many ticks has to catch up on.
+    fn due_within(&self, index: u32, tick: u64, ticks: u64) -> bool {
         self.wake
             || self.bound.is_none()
-            || self.period <= 1
-            || (self.clock_at(tick).wrapping_add(u64::from(index))).is_multiple_of(u64::from(self.period))
+            || u64::from(self.period) <= ticks
+            || self.clock_at(tick).wrapping_add(u64::from(index)) % u64::from(self.period) < ticks
     }
 
     /// The brain's own tick at sim tick `tick`: the same, unless it was
@@ -1205,11 +1211,17 @@ fn one() -> u32 {
 /// brain whose entity has no blackboard gets an empty one. A brain whose
 /// tree isn't loaded does nothing. Without any [`BehaviorTrees`] it
 /// returns at once.
+///
+/// Added with an interval (`ai::think.every(4)`), the seconds of a tree and
+/// the periods of the brains stay what they are, rounded up to its runs.
 pub fn think(ctx: &mut Ctx) {
     if ctx.world.get_resource::<BehaviorTrees>().is_none() {
         return;
     }
-    let (tick, dt, seed) = (ctx.time.sim_tick(), ctx.time.dt(), ctx.seed);
+    // Brains count in sim ticks, so a second is the same number of them
+    // however many a run of this system covers.
+    let (tick, dt, seed) = (ctx.time.sim_tick(), ctx.time.fixed_dt(), ctx.seed);
+    let ticks = u64::from(ctx.time.sim_steps());
     let signals: &[Signal] = ctx.events.read::<Signal>();
     let mut bare = Vec::new();
     ctx.world
@@ -1246,7 +1258,7 @@ pub fn think(ctx: &mut Ctx) {
                         }
                     }
                 }
-                if !brain.due(e.index(), tick) {
+                if !brain.due_within(e.index(), tick, ticks) {
                     return;
                 }
                 // Taken out and put back: no reference count traffic
