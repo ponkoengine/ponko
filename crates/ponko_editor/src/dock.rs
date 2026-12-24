@@ -175,7 +175,12 @@ pub fn open_asset(editor: &mut Editor, dock: &mut DockState<Tab>, name: &str) {
                 editor.sheets.front = None;
                 show(dock, Tab::Level(name.to_string()));
             }
-            Err(error) => editor.toast(crate::log::Level::Error, format!("Can't open {name}: {error}")),
+            Err(error) => {
+                let weight = crate::log::Level::Error;
+                editor.toast(weight, format!("Can't open {name}: {error}"));
+                // There a click leads to the line.
+                editor.log.say(weight, format!("{name}: {error}"));
+            }
         },
         kind if editors::for_kind(kind).is_some() => {
             editor.sheets.front = Some(name.to_string());
