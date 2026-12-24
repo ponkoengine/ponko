@@ -94,7 +94,7 @@ fn served_with_options(
                 Lockstep::transported(port(&net, i), Some(addr(0)), 0)
             };
             n.linger = false;
-            n.begin(SEED);
+            n.begin(SEED, &TestEngine);
             n
         })
         .collect();
@@ -226,7 +226,7 @@ fn large_commands_arrive_atomically_under_loss_during_a_join() {
             .iter()
             .all(|net| net.state() == LockstepState::Running && net.desync().is_none())
     );
-    assert!(v.s.net.lock().unwrap().largest <= crate::net::PACKET);
+    assert!(v.s.net.lock().unwrap().largest <= crate::net::lockstep::PACKET);
     v.s.assert_agree();
 }
 
@@ -565,8 +565,11 @@ fn joiners_and_a_resync_close_together_share_one_capture() {
 
 /// A component of a peer's own view (a camera, a model it draws): in every
 /// client's world, never in the server's.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, ponko_ecs::Component)]
+#[derive(Clone, Copy, Debug, PartialEq, ponko_ecs::Component)]
 struct ViewOnly(f32);
+plain!(ViewOnly, |v| [v.0.to_bits().into(), 0], |[x, _]| ViewOnly(
+    f32::from_bits(x as u32)
+));
 
 /// The outside counter as the game's whole join state: the world stays the
 /// peer's own.
@@ -598,7 +601,7 @@ fn with_views(game_only: bool, resyncs: u32) -> Served {
         v.s.nets[i] = n;
         if i > 0 {
             let world = v.s.worlds[i].as_mut().expect("a world");
-            world.reflect::<ViewOnly>();
+            world.count::<ViewOnly>();
             world.spawn_batch((0..i).map(|k| (ViewOnly(k as f32 + i as f32 * 10.0),)));
         }
     }
@@ -697,7 +700,7 @@ fn game_state_only_without_the_games_hooks_loses_the_session_and_says_which() {
         .swap_remove(0)
         .join_state(CounterOnly(Outside::default()))
         .game_state_only();
-    net.begin(SEED);
+    net.begin(SEED, &TestEngine);
     assert_eq!(net.state(), LockstepState::Lost);
     let error = net.error().unwrap();
     assert!(
@@ -708,6 +711,6 @@ fn game_state_only_without_the_games_hooks_loses_the_session_and_says_which() {
     );
     // Offline, the setting has nothing to check.
     let mut offline = Lockstep::default().game_state_only();
-    offline.begin(SEED);
+    offline.begin(SEED, &TestEngine);
     assert_eq!(offline.state(), LockstepState::Offline);
 }

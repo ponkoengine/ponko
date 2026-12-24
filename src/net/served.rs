@@ -79,11 +79,12 @@ use ponko_ecs::World;
 use serde::de::DeserializeOwned;
 
 use super::desync::{Check, DesyncLog, StateHash, StateSections};
-use super::{
-    BYE, CHECK, CHUNK_RESEND, FLUSH_PACKETS, HELLO, JoinProgress, LinkQuality, Local, Lockstep, LockstepState,
-    LockstepStats, MAGIC, MAX_DELAY, MAX_INPUT_BYTES, PACKET, PlayerChange, REJECT, RESEND, Reader, Role, SNAP_ACK,
-    Session, Transport, Udp, VERSION, WINDOW, desync, gate, join, random_secret,
+use super::lockstep::{
+    BYE, CHECK, CHUNK_RESEND, FLUSH_PACKETS, HELLO, JoinProgress, Local, Lockstep, LockstepState, LockstepStats, MAGIC,
+    MAX_DELAY, MAX_INPUT_BYTES, PACKET, PlayerChange, REJECT, RESEND, Reader, Role, SNAP_ACK, Session, Transport, Udp,
+    VERSION, WINDOW, random_secret,
 };
+use super::{LinkQuality, desync, gate, join};
 use crate::error::{Error, ErrorKind};
 use crate::perf::Instant;
 
@@ -1945,6 +1946,7 @@ impl Server {
                     0,
                     end.join_state.take(),
                     end.inline,
+                    end.sections.engine.0,
                     sections,
                     game_only,
                 );
@@ -2847,7 +2849,7 @@ impl Lockstep {
     pub(super) fn served_with(transport: Box<dyn Transport>, options: ServeOptions) -> Lockstep {
         let players = options.max_players;
         let mut net = Lockstep::default();
-        let transport = super::Slowed::over(transport);
+        let transport = super::lockstep::Slowed::over(transport);
         net.served = Some(Served::Server(Box::new(Server::new(transport, options))));
         net.player = if options.dedicated { players } else { 0 };
         net.players = players;
@@ -2977,7 +2979,7 @@ impl Lockstep {
             return;
         }
         let Some(mut session) = self.session.take() else { return };
-        let transport = std::mem::replace(&mut session.transport, Box::new(super::Gone));
+        let transport = std::mem::replace(&mut session.transport, Box::new(super::lockstep::Gone));
         self.player = player;
         self.players = players;
         self.checksum_every = every;
@@ -3177,7 +3179,7 @@ impl Lockstep {
             Some(Served::Server(s)) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 if linger {
-                    let end = Instant::now() + super::LINGER.min(timeout);
+                    let end = Instant::now() + super::lockstep::LINGER.min(timeout);
                     let mut desync = DesyncLog::default();
                     loop {
                         let now = Instant::now();
@@ -3526,7 +3528,7 @@ mod tests {
     fn a_client_ignores_unknown_and_finished_tick_fragments_and_bounds_the_next_tick() {
         let now = Instant::now();
         let host = SocketAddr::from(([127, 0, 0, 1], 1));
-        let mut c = Client::new(Box::new(super::super::Gone), host, 1, 5, 3, now);
+        let mut c = Client::new(Box::new(super::super::lockstep::Gone), host, 1, 5, 3, now);
         c.connection = 9;
         c.base = 21;
         c.have = 21;
@@ -3555,7 +3557,7 @@ mod tests {
     #[test]
     fn a_large_input_leaves_room_for_other_players_small_inputs() {
         let options = ServeOptions::default().with_max_players(3);
-        let mut s = Server::new(Box::new(super::super::Gone), options);
+        let mut s = Server::new(Box::new(super::super::lockstep::Gone), options);
         let mut remote = Remote::new(SocketAddr::from(([127, 0, 0, 1], 1)), 1, 3, s.epoch);
         remote.member = true;
         s.remotes.push(remote);
@@ -3586,7 +3588,7 @@ mod tests {
     #[test]
     fn a_dropped_client_says_why_and_how_to_come_back() {
         let host = SocketAddr::from(([127, 0, 0, 1], 1));
-        let mut c = Client::new(Box::new(super::super::Gone), host, 2, 77, 3, Instant::now());
+        let mut c = Client::new(Box::new(super::super::lockstep::Gone), host, 2, 77, 3, Instant::now());
         let mut packet = Vec::new();
         packet.extend_from_slice(&MAGIC);
         packet.extend([VERSION, REJECT]);
@@ -3617,7 +3619,7 @@ mod tests {
     #[test]
     fn each_input_asks_for_a_later_tick_than_the_one_before() {
         let host = SocketAddr::from(([127, 0, 0, 1], 1));
-        let mut c = Client::new(Box::new(super::super::Gone), host, 1, 5, 3, Instant::now());
+        let mut c = Client::new(Box::new(super::super::lockstep::Gone), host, 1, 5, 3, Instant::now());
         c.have = 11;
         // Two inputs given while no new tick came (a catch-up burst): the
         // second asks for the next tick, not to share the first one's.

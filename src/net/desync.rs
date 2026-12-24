@@ -9,7 +9,7 @@
 //! |---|---|
 //! | 8 | the tick that ran |
 //! | 8 | the total: the world's hash combined with the game's sections |
-//! | 8 | the world's hash alone ([`world_hash`](crate::reflect::world_hash)) |
+//! | 8 | the world's hash alone (the engine's `world_hash`) |
 //! | 1 | part count, at most 64 |
 //! | ... | per part: name length, name, hash. The game's sections first, as `game:<name>`, then the world's reflected components and resources |
 //! | 4 | the sender's resync count: checks from before a resync are stale |
@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use ponko_ecs::World;
 
 use super::Desync;
-use crate::reflect::WorldHashParts;
+use super::engine::{Engine, Given, HashParts};
 
 /// Parts a check message carries at most; a desync names only these.
 pub(super) const CHECK_PARTS: usize = 64;
@@ -115,6 +115,8 @@ pub struct StateSections {
     /// The session's [`Lockstep::game_state_only`](super::Lockstep::game_state_only):
     /// the world is left out of the check, the sections are all of it.
     pub(super) game_only: bool,
+    /// What hashes the world.
+    pub(super) engine: Given,
 }
 
 impl StateSections {
@@ -152,6 +154,15 @@ impl StateSections {
         self.parts.is_empty()
     }
 
+    /// None yet, of a session on a [`TestWorld`](super::test_world::TestWorld).
+    #[cfg(test)]
+    pub(super) fn tested() -> Self {
+        Self {
+            engine: Given(&super::test_world::TestEngine),
+            ..Self::default()
+        }
+    }
+
     fn clear(&mut self) {
         self.parts.clear();
     }
@@ -174,19 +185,19 @@ pub(super) fn full_hash(
     world: &World,
     game: Option<&mut dyn StateHash>,
     sections: &mut StateSections,
-) -> (u64, WorldHashParts) {
-    let hash = world_parts(world, sections.game_only);
+) -> (u64, HashParts) {
+    let hash = world_parts(sections.engine.0, world, sections.game_only);
     let sections = game_sections(world, game, sections);
     with_sections(hash, sections)
 }
 
 /// The world's hash parts for a check: none when the session checks the
 /// game's own state only ([`Lockstep::game_state_only`](super::Lockstep::game_state_only)).
-pub(super) fn world_parts(world: &World, game_only: bool) -> WorldHashParts {
+pub(super) fn world_parts(engine: &dyn Engine, world: &World, game_only: bool) -> HashParts {
     if game_only {
-        WorldHashParts::default()
+        HashParts::default()
     } else {
-        WorldHashParts::of(world)
+        engine.hash(world)
     }
 }
 
@@ -208,7 +219,7 @@ pub(super) fn game_sections<'a>(
 /// total, and the world's own total: the other half of [`full_hash`],
 /// which needs no world (a join capture runs it on its job, on the hash of
 /// its copy).
-pub(super) fn with_sections(mut hash: WorldHashParts, sections: &[(&'static str, u64)]) -> (u64, WorldHashParts) {
+pub(super) fn with_sections(mut hash: HashParts, sections: &[(&'static str, u64)]) -> (u64, HashParts) {
     let ecs = hash.total;
     if !sections.is_empty() {
         let mut total = ecs;
@@ -230,7 +241,7 @@ pub(super) struct Check {
     /// The world's hash alone.
     pub(super) world: u64,
     /// The total over everything, and the parts: the game's sections first.
-    pub(super) hash: WorldHashParts,
+    pub(super) hash: HashParts,
     /// The sender's resyncs so far.
     pub(super) epoch: u32,
     /// Our own check: the game's dump after the tick, for a report.
@@ -264,7 +275,7 @@ impl Check {
     /// The world's check alone, for tests.
     #[cfg(test)]
     pub(super) fn plain(world: &World, tick: u64) -> Check {
-        Check::of(world, tick, 0, None, &mut StateSections::default(), false)
+        Check::of(world, tick, 0, None, &mut StateSections::tested(), false)
     }
 
     /// A copy without the dump, to send again.
@@ -293,7 +304,7 @@ impl Check {
         out.extend_from_slice(&self.epoch.to_le_bytes());
     }
 
-    pub(super) fn read(r: &mut super::Reader) -> Option<Check> {
+    pub(super) fn read(r: &mut super::lockstep::Reader) -> Option<Check> {
         let tick = r.u64()?;
         let total = r.u64()?;
         let world = r.u64()?;
@@ -308,7 +319,7 @@ impl Check {
         Some(Check {
             tick,
             world,
-            hash: WorldHashParts { total, parts },
+            hash: HashParts { total, parts },
             epoch,
             dump: Vec::new(),
         })
@@ -331,9 +342,9 @@ impl Check {
 
 /// A [`Desync`] at `tick` with `player`, from both sides' hashes: (the
 /// world's alone, all of it).
-pub(super) fn desync(tick: u64, player: usize, ours: (u64, &WorldHashParts), theirs: (u64, &WorldHashParts)) -> Desync {
+pub(super) fn desync(tick: u64, player: usize, ours: (u64, &HashParts), theirs: (u64, &HashParts)) -> Desync {
     // Only the parts a message carries can be compared.
-    let cut = |h: &WorldHashParts| WorldHashParts {
+    let cut = |h: &HashParts| HashParts {
         total: h.total,
         parts: h.parts.iter().take(CHECK_PARTS).cloned().collect(),
     };
@@ -477,7 +488,7 @@ mod tests {
     #[test]
     fn sections_change_the_total_and_name_themselves() {
         let world = World::new();
-        let mut sections = StateSections::default();
+        let mut sections = StateSections::tested();
         let (ecs, plain) = full_hash(&world, None, &mut sections);
         assert_eq!(plain.total, ecs, "without sections, the world's hash alone");
         let mut a = |_: &World, s: &mut StateSections| {
@@ -497,20 +508,21 @@ mod tests {
 
     #[test]
     fn game_only_checks_leave_the_world_out_and_still_name_sections() {
-        use crate::reflect::WorldReflect;
-        #[derive(Clone, Copy, serde::Serialize, serde::Deserialize, ponko_ecs::Component)]
-        struct Camera(f32);
+        use crate::net::test_world::{TestWorld, plain};
+        #[derive(Clone, Copy, ponko_ecs::Component)]
+        struct Camera(u32);
+        plain!(Camera, |c| [c.0.into(), 0], |[c, _]| Camera(c as u32));
         // Two peers with the same game state and different views.
         let peer = |views: usize, cells: u64| {
             let mut world = World::new();
-            world.reflect::<Camera>();
-            world.spawn_batch((0..views).map(|i| (Camera(i as f32),)));
+            world.count::<Camera>();
+            world.spawn_batch((0..views).map(|i| (Camera(i as u32),)));
             let mut game = move |_: &World, s: &mut StateSections| {
                 s.hash("cells", cells);
             };
             let mut sections = StateSections {
                 game_only: true,
-                ..StateSections::default()
+                ..StateSections::tested()
             };
             let check = Check::of(&world, 7, 0, Some(&mut game), &mut sections, false);
             sections.game_only = false;
@@ -532,20 +544,21 @@ mod tests {
 
     #[test]
     fn a_check_reads_back_what_it_wrote() {
-        use crate::reflect::WorldReflect;
-        #[derive(serde::Serialize, serde::Deserialize, Default)]
+        use crate::net::test_world::{TestWorld, plain};
+        #[derive(Clone, Copy)]
         struct Score(u32);
+        plain!(Score, |s| [s.0.into(), 0], |[s, _]| Score(s as u32));
         let mut world = World::new();
-        world.reflect_resource::<Score>();
+        world.count_resource::<Score>();
         world.insert_resource(Score(5));
-        let mut sections = StateSections::default();
+        let mut sections = StateSections::tested();
         let mut game = |_: &World, s: &mut StateSections| {
             s.bytes("cells", b"abc");
         };
         let check = Check::of(&world, 41, 3, Some(&mut game), &mut sections, false);
         let mut out = Vec::new();
         check.write(&mut out);
-        let back = Check::read(&mut super::super::Reader(&out)).expect("reads");
+        let back = Check::read(&mut super::super::lockstep::Reader(&out)).expect("reads");
         assert_eq!((back.tick, back.world, back.epoch), (41, check.world, 3));
         assert_eq!(back.hash, check.hash);
         assert!(check.compare(&back, 1).is_none());
@@ -556,9 +569,10 @@ mod tests {
     #[test]
     #[ignore = "a measurement; run in release with --nocapture"]
     fn cost_of_a_ready_hash() {
-        use crate::reflect::WorldReflect;
-        #[derive(Clone, Copy, serde::Serialize, serde::Deserialize, ponko_ecs::Component)]
-        struct Pos(f32, f32);
+        use crate::net::test_world::{TestWorld, plain};
+        #[derive(Clone, Copy, ponko_ecs::Component)]
+        struct Pos(u32);
+        plain!(Pos, |p| [p.0.into(), 0], |[x, _]| Pos(x as u32));
         struct Graph {
             hash: u64,
         }
@@ -567,10 +581,10 @@ mod tests {
         };
         for entities in [0usize, 1_000, 10_000] {
             let mut world = World::new();
-            world.reflect::<Pos>();
+            world.count::<Pos>();
             world.insert_resource(Graph { hash: 0x1234 });
-            world.spawn_batch((0..entities).map(|i| (Pos(i as f32, 0.0),)));
-            let mut sections = StateSections::default();
+            world.spawn_batch((0..entities).map(|i| (Pos(i as u32),)));
+            let mut sections = StateSections::tested();
             let runs: u64 = if entities == 0 {
                 200_000
             } else {
