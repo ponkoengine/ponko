@@ -27,11 +27,11 @@ fn picture(
     particle: ParticleSpawn<Vec3>,
     seconds: f32,
 ) -> support::Image {
-    let mut emitter = ParticleEmitter3D::new(ParticleSettings3D {
+    let mut emitter = ParticleEmitter3D::new(literal!(ParticleSettings3D {
         rate: 0.0,
         gravity: Vec3::ZERO,
         ..settings
-    });
+    }));
     assert!(emitter.emit(particle), "there is room for one");
     emitter.update(seconds, &Transform3D::default());
     let e = rig.ctx.world.spawn((Transform3D::default(), emitter));
@@ -97,10 +97,10 @@ fn a_stretched_particle_is_long_along_its_way() {
 #[test]
 fn a_mesh_particle_is_drawn_as_its_mesh() {
     let Some(mut rig) = rig() else { return };
-    let desc = MaterialDesc {
+    let desc = literal!(MaterialDesc {
         emissive: Color::RED,
         ..Default::default()
-    };
+    });
     // Three times as high as wide: no quad of a particle is.
     let mesh = rig.mesh(&MeshData::cuboid(vec3(0.5, 1.5, 0.5)), desc);
     let settings = ParticleSettings3D::default().with_mesh(Some(mesh));

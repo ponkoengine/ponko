@@ -351,7 +351,7 @@ write no timestamps: Metal skips such a pass. It is then listed as not
 timed for that frame. The frame's GPU time still covers everything that
 ran. The engine's offscreen GPU test of a compute pass
 (`a_compute_pass_with_real_work_gets_a_time_within_the_frame` in
-`src/render/timer.rs`) has run on Metal; the other rows follow from what
+`crates/ponko_render/src/render/timer.rs`) has run on Metal; the other rows follow from what
 the graphics library supports there and are checked when that test runs on
 those machines.
 
@@ -390,7 +390,7 @@ asking for a 33rd loses the device that asked. (Measured on an Apple M4
 Max with wgpu 30: sets of 8, 64, 384 and 4,096 queries all fail at the
 33rd. Apple's documentation names no number; the ignored test
 `metal_allows_32_timestamp_query_sets_per_process_of_any_size` in
-`src/render/query_sets.rs` repeats the measurement.) The number of queries
+`crates/ponko_render/src/render/query_sets.rs` repeats the measurement.) The number of queries
 in a set doesn't count, so the engine keeps few sets rather than small
 ones.
 
@@ -415,7 +415,7 @@ after their timers were dropped, which the count before left out (with
 the engine's 28 taken, that passes the 32 and loses a device). Counted
 until freed, no timer was refused and no device lost
 (`a_quick_drop_and_create_cycle_never_holds_more_sets_than_it_counts` in
-`src/render/query_sets.rs`). When the budget is full, the device asking
+`crates/ponko_render/src/render/query_sets.rs`). When the budget is full, the device asking
 for a set is polled once first, which frees its own dropped sets whose
 work is done; a game never waits for one.
 
@@ -475,7 +475,7 @@ fn gpu_time(ctx: &mut Ctx) {
 
 ### Benchmark runs
 
-`PONKO_BENCH=<frames>` turns any windowed game into a benchmark: after
+`PONKO_BENCH=<frames>` turns any game into a benchmark: after
 `PONKO_BENCH_WARMUP` frames (240), it measures that many with vsync off,
 prints a report and quits. The report has the frame-time percentiles, the
 CPU split, the GPU passes, the slowest systems and the meshes drawing the
@@ -492,6 +492,18 @@ PONKO_BENCH=600 PONKO_BENCH_OUT=before.json cargo run --release
 ```
 
 Run it at a fixed camera before and after a change, and compare.
+
+On a build server, or wherever no window may open, add `PONKO_OFFSCREEN=1`. The
+report is the same, with the GPU's passes, and says that it was measured
+offscreen:
+
+```sh
+PONKO_OFFSCREEN=1 PONKO_BENCH=600 my_game
+```
+
+Every frame is one tick there, however long it takes, so each run draws the same
+frames. It needs a GPU all the same: a run that draws nothing says at the
+start that there is nothing to measure.
 
 A run that moves (a camera on a path, a vehicle driving, anything driven by
 the game's clock) goes further in its frames the slower they are, so a

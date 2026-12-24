@@ -910,6 +910,20 @@ impl Stage {
             };
             spot.quad = Some(places::quad(&at, covers, z, region, String::new()));
         }
+        if let Some(at) = spot.flat.filter(|_| entity.has("Skeleton2D") && spot.quad.is_none())
+            && let Some(figure) = self
+                .game
+                .ctx()
+                .world
+                .get::<ponko::skeleton2d::Skeleton>(Entity::from_bits(id))
+            && let Some(covers) = figure.bounds()
+        {
+            let region = Rect {
+                min: Vec2::ZERO,
+                max: covers.size(),
+            };
+            spot.quad = Some(places::quad(&at, covers, figure.z, region, String::new()));
+        }
         if let (Some(at), Some(model)) = (&spot.solid, entity.get("Model")) {
             let shape = if self.missing.contains_key(&id) {
                 self.shape("shape:cube")
@@ -1149,6 +1163,7 @@ impl Stage {
                 "TileMapFile",
                 "Text2D",
                 "Text3D",
+                "Skeleton2D",
                 crate::blocks::NAME,
             ]
             .contains(&name.as_str())

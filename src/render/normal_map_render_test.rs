@@ -160,13 +160,13 @@ fn a_normal_map_leans_the_surface_toward_u_for_red_and_up_the_image_for_green() 
         let layout = if i == 0 { LAYOUTS[0] } else { cases[i - 1].0 };
         let mesh = stage.mesh(
             &square(layout),
-            MaterialDesc {
+            literal!(MaterialDesc {
                 color: Color::WHITE,
                 roughness: 1.0,
                 metallic: 0.0,
                 normal_map: Some(normal_map),
                 ..Default::default()
-            },
+            }),
         );
         // Seven squares in a row, 1.5 apart.
         let at = vec3((i as f32 - 3.0) * 1.5, 0.0, 0.0);
@@ -393,13 +393,15 @@ fn sample_hemispheres_are_lit_as_the_real_ones(name: &str, size: usize, checksum
         "{name}: {} plates, {real} with a real hemisphere",
         plates.len()
     );
-    let desc = |normal_map| MaterialDesc {
-        color: Color::WHITE,
-        roughness: 0.6,
-        metallic: 0.0,
-        normal_map,
-        double_sided: true,
-        ..Default::default()
+    let desc = |normal_map| {
+        literal!(MaterialDesc {
+            color: Color::WHITE,
+            roughness: 0.6,
+            metallic: 0.0,
+            normal_map,
+            double_sided: true,
+            ..Default::default()
+        })
     };
     let mapped = stage.mesh(&loaded.data, desc(Some(normal_map)));
     let bare = stage.mesh(&loaded.data, desc(None));

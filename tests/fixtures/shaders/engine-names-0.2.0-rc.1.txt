@@ -5,7 +5,7 @@
 # and off; crowds; compute passes with `compute` and with `update`).
 #
 # Recorded at tag v0.2.0-rc.1 (commit a47cb1eb) with
-# the scanner in src/render/gpu3d/shader_namespace_test.rs:
+# the scanner in crates/ponko_render/src/render/gpu3d/shader_namespace_test.rs:
 #   PONKO_PRINT_SHADER_NAMES=1 cargo test --features 3d --lib \
 #     shader_namespace_test::print -- --nocapture
 #

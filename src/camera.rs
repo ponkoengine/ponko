@@ -28,12 +28,10 @@ pub(crate) mod follow2d;
 pub(crate) mod map;
 #[cfg(feature = "3d")]
 pub(crate) mod rigs3d;
-#[cfg(feature = "3d")]
-mod screen3d;
 pub(crate) mod shake;
 pub(crate) mod views;
 #[cfg(feature = "3d")]
-pub(crate) mod views3d;
+pub(crate) use ponko_render::camera::views3d;
 
 pub use crate::render::viewport::{RenderLayers, Viewport};
 pub use damp::{damp, damp_angle, smooth_damp};

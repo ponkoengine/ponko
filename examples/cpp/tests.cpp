@@ -2908,6 +2908,69 @@ static void group_orders() {
     CHECK(done);
 }
 
+// Mud is dear, a cat never goes there, a ladder is climbed and a door waits for the game.
+static void navigation_links() {
+    constexpr std::uint8_t mud = 1;
+    ponko::entity cat = 0, climber = 0, door = 0;
+    int climbing = 0, waiting = 0;
+    ponko::game("nav links", 1, 1)
+        .fixed_hz(60)
+        .sim_system([&](ponko::ctx& ctx) {
+            CHECK(std::fabs(ctx.world().get<ponko::transform3d>(cat).position.x) > 1.4f
+                  || std::fabs(ctx.world().get<ponko::transform3d>(cat).position.z) > 6);
+            const auto on = ctx.nav_crossing_of(climber);
+            CHECK(on.has_value() == (ctx.nav_state(climber)->status == PONKO_NAV_AGENT_CROSSING));
+            if (!on) return;
+            if (on->kind == PONKO_NAV_LINK_LADDER) ++climbing;
+            if (on->kind == PONKO_NAV_LINK_DOOR && ++waiting == 30) {
+                CHECK(on->link == door && on->progress == 0);
+                ctx.finish_nav_crossing(climber);
+            }
+        })
+        .run_headless(1200, [&](ponko::ctx& ctx) {
+            const auto slab = [](ponko::vec3 at, ponko::vec3 size) {
+                auto t = ponko::transform3d_at(at);
+                t.scale = size;
+                return t;
+            };
+            ponko::nav_sources sources;
+            const auto cube = ponko::mesh_data::cube(1);
+            sources.add_mesh(cube, slab({0, -0.5f, 0}, {20, 1, 20}));
+            sources.add_mesh(cube, slab({16, 1, 0}, {8, 4, 20}));   // 3 m up, right behind it
+            sources.add_mesh(cube, slab({26, 1, 0}, {8, 4, 20}));   // over a gap of 2 m
+            sources.add_zone({0, 0, 0}, {4, 2, 14}, mud);
+            throws([&] { sources.add_zone({0, 0, 0}, {0, 2, 14}, mud); });
+            throws([&] { sources.set_area(15); });
+            ctx.bake_navmesh(sources);
+            const auto length = [&] {
+                float sum = 0;
+                const auto path = ctx.navmesh_find_path({-7, 0, 0}, {7, 0, 0});
+                for (std::size_t i = 1; i < path.size(); ++i)
+                    sum += std::hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z);
+                return sum;
+            };
+            CHECK(length() < 14.5f);
+            ctx.navmesh_set_area_cost(mud, 8);
+            CHECK(length() > 18);
+            ctx.navmesh_set_area_cost(mud, 1);
+            throws([&] { ctx.navmesh_set_area_cost(mud, 0); });
+            cat = ctx.world().spawn(ponko::transform3d_at({-7, 0, 0}));
+            ctx.set_nav_agent(cat);
+            ctx.set_nav_rules(cat, ponko::nav_rules().never(mud).without_links());
+            ctx.set_nav_destination(cat, ponko::vec3{7, 0, 0});
+            ctx.set_nav_link(ctx.world().spawn(), ponko::make_nav_link(PONKO_NAV_LINK_LADDER, {12, 0, 0}, {12, 3, 0}));
+            door = ctx.world().spawn();
+            ctx.set_nav_link(door, ponko::make_nav_link(PONKO_NAV_LINK_DOOR, {20, 3, 0}, {22, 3, 0}));
+            auto bad = ponko::make_nav_link(PONKO_NAV_LINK_JUMP, {0, 0, 0}, {1, 0, 0});
+            bad.kind = 99;
+            throws([&] { ctx.set_nav_link(door, bad); });
+            climber = ctx.world().spawn(ponko::transform3d_at({8, 0, 4}));
+            ctx.set_nav_agent(climber);
+            ctx.set_nav_destination(climber, ponko::vec3{26, 3, 0});
+        });
+    CHECK(climbing > 60 && waiting >= 30);
+}
+
 static void navigation_carving() {
     ponko::entity box = 0;
     int tick = 0;
@@ -3117,6 +3180,11 @@ static void effects() {
             ctx.particle_then_despawn(looping);
             throws([&] { ctx.play_effect(ponko::particle_settings().lifetime(0, 1), {0, 0, 0}); });
             throws([&] { ctx.particle_stop(torch); });
+            // From files; one that isn't there throws when it is loaded and plays nothing.
+            throws([&] { ctx.load_effect_file("effects/missing.json"); });
+            CHECK(!ctx.world().alive(ctx.play_effect("effects/missing.json", ponko::vec2{1, 2})));
+            CHECK(!ctx.world().alive(ctx.play_effect("effects/missing.json", ponko::vec3{1, 2, 3})));
+            CHECK(!ctx.world().alive(ctx.play_effect_on(torch, "effects/missing.json", ponko::vec3{1, 2, 3})));
         });
     CHECK(alive_early == 2);
     CHECK(!world.alive(on_torch) && !world.alive(looping));
@@ -6752,6 +6820,7 @@ int main() {
     replication();
     navigation();
     navigation_carving();
+    navigation_links();
     group_orders();
     navigation_save_load();
     particles3d();

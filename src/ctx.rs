@@ -242,6 +242,9 @@ pub struct Ctx {
     pub(crate) system_index: usize,
     /// No window or GPU (`Game::run_headless`): textures are size-only handles.
     pub(crate) headless: bool,
+    /// A headless run whose frames come at a rate of their own
+    /// (`Game::headless_frame_rate`), not one per tick.
+    pub(crate) own_frame_rate: bool,
     /// Crash reports for this run, when they are on (`Game::crash_reports`).
     pub(crate) crash: Option<crate::crash::Running>,
     /// The player's problem reports, when they are on (`Game::problem_reports`).
@@ -582,6 +585,8 @@ impl Ctx {
         {
             crate::reflect::WorldReflect::reflect::<crate::d3::NavAgent>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::d3::NavObstacle>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::d3::NavLink>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::nav::NavArea>(&mut world);
         }
         #[cfg(feature = "physics")]
         crate::physics::reflect(&mut world);
@@ -654,6 +659,7 @@ impl Ctx {
             seed: crate::random::DEFAULT_SEED,
             system_index: 0,
             headless: false,
+            own_frame_rate: false,
             crash: None,
             problems: None,
             level_classes: Default::default(),
@@ -968,7 +974,9 @@ impl Ctx {
         let lights = &mut self.gfx.lights2d;
         let views =
             std::iter::once(self.camera.visible_rect()).chain(self.views2d.iter().map(|v| v.camera.visible_rect()));
-        lights.frame.collect(&mut self.world, views, lights.ambient);
+        lights
+            .frame
+            .collect(&mut self.world, views, lights.ambient, crate::light2d::map_shadows);
     }
 
     /// This frame's 2D cameras for the renderer: none while the main camera
@@ -1905,6 +1913,12 @@ impl Ctx {
                 #[cfg(feature = "physics3d")]
                 Asset::CollisionMesh => continue,
                 #[cfg(feature = "3d")]
+                Asset::Graph => {
+                    let applied = self.reload_graph(&name).map_err(|e| e.message().to_string());
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
+                #[cfg(feature = "3d")]
                 Asset::Shader(id) => {
                     let applied =
                         assets::read_to_string(&file).and_then(|text| self.gfx.reload_shader(id, &name, &text));
@@ -1969,7 +1983,7 @@ impl Ctx {
     /// Hands one frame's timings to the profiler. `true` when a benchmark
     /// run is done and the game should quit.
     pub(crate) fn record_frame(&mut self, sample: crate::profiler::FrameSample) -> bool {
-        if self.perf.state.on && !self.headless && self.perf.state.gpu_memory_due(self.perf.gpu_memory.is_some()) {
+        if self.perf.state.on && !self.perf.headless && self.perf.state.gpu_memory_due(self.perf.gpu_memory.is_some()) {
             let before = crate::perf::alloc_counts();
             self.perf.gpu_memory = self.gfx.renderer.as_ref().and_then(Renderer::gpu_memory);
             // Counting isn't the game's allocation.
@@ -2024,6 +2038,12 @@ impl Ctx {
         self.perf.headless = headless;
         self.gfx.headless = headless;
         self.audio.set_headless(headless);
+    }
+
+    /// Whether frames fall between ticks, so what ticks move is drawn on its
+    /// way: always in a window, headless only with a frame rate of its own.
+    pub(crate) fn draws_between_ticks(&self) -> bool {
+        !self.headless || self.own_frame_rate
     }
 
     /// Queues the HUD's drawing for this frame (the game loop calls it

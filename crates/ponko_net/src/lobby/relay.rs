@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use super::{LobbyClient, MemberId};
 use crate::lockstep::{Role, Session, Transport};
-use crate::messages::PacketTransport;
+use crate::messages::{NextHost, PacketTransport};
 use crate::{Lane, Lockstep, MAX_PLAYERS, NetMessages};
 use ponko_base::clock::Instant;
 use ponko_base::error::{Error, ErrorKind};
@@ -332,6 +332,19 @@ impl PacketTransport for RelayTransport {
 
     fn relay_lobby(&mut self) -> Option<&mut LobbyClient> {
         Some(&mut self.lobby)
+    }
+
+    fn moves_host(&self) -> bool {
+        true
+    }
+
+    fn next_host(&mut self) -> Option<NextHost> {
+        let host = self.lobby.room.as_ref()?.host;
+        if self.host? == host {
+            return None;
+        }
+        self.host = (host != self.me).then_some(host);
+        Some(self.host_addr().map_or(NextHost::Me, NextHost::At))
     }
 
     fn carries(&self) -> Option<u32> {

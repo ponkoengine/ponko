@@ -90,6 +90,7 @@ impl ProblemReports {
 
     /// No key: only [`Ctx::report_problem`] opens it, for a button in the
     /// pause menu, which a controller and a finger can press too.
+    ///
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::problem_reports::ProblemReports;

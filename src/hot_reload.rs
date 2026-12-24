@@ -57,6 +57,9 @@ pub(crate) enum Asset {
     /// The same for models, and images it puts together.
     #[cfg(feature = "3d")]
     Material,
+    /// An animation graph of characters.
+    #[cfg(feature = "3d")]
+    Graph,
     /// A 3D material shader id.
     #[cfg(feature = "3d")]
     Shader(u32),

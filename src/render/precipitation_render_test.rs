@@ -322,7 +322,7 @@ fn falling_rain_allocates_nothing_per_frame() {
             frame(&mut ctx);
         }
         assert!(!rain || ctx.scene3d.weather.intensity > 0.0, "it rains");
-        let ((), [all, entered, own]) = crate::three::lights::tests::count_marked_allocations(|| {
+        let ((), [all, entered, own]) = crate::three::test_alloc::count_marked_allocations(|| {
             for _ in 0..120 {
                 frame(&mut ctx);
             }

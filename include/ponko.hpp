@@ -524,6 +524,40 @@ struct arrangement {
     /// All walk as fast as the slowest until the first is there.
     bool at_one_speed = false;
 };
+/// A way that isn't walked: a jump, a ladder, a drop, a door, a teleporter (Rust `NavLink`). Start from
+/// make_nav_link, then ctx::set_nav_link.
+using nav_link = PonkoNavLink;
+/// An open link: a ladder and a door go both ways, and agents wait at a door until ctx::finish_nav_crossing.
+inline nav_link make_nav_link(PonkoNavLinkKind kind, PonkoVec3 from, PonkoVec3 to) {
+    return ponko_nav_link_default(kind, from, to);
+}
+/// An agent on its way over a link (Rust `NavCrossing`), from ctx::nav_crossing: `kind` says which
+/// animation to play.
+using nav_crossing = PonkoNavCrossing;
+/// Where one agent goes, if that differs from the others (Rust `NavRules`), for ctx::set_nav_rules.
+class nav_rules {
+    std::array<float, PONKO_NAV_AREAS> costs_{};
+    bool links_ = true;
+    nav_rules& put(std::uint8_t area, float cost) {
+        if (area >= PONKO_NAV_AREAS) throw std::invalid_argument("nav_rules: there are kinds of ground 0 to 14");
+        costs_[area] = cost;
+        return *this;
+    }
+public:
+    /// A meter on `area` counts as `cost` meters for this agent.
+    nav_rules& cost(std::uint8_t area, float cost) {
+        if (!(cost > 0)) throw std::invalid_argument("nav_rules::cost: a cost must be positive");
+        return put(area, cost);
+    }
+    /// It doesn't go onto `area`, nor over a link of that kind.
+    nav_rules& never(std::uint8_t area) { return put(area, -1); }
+    /// It only walks: no jumps, ladders or other links.
+    nav_rules& without_links() { links_ = false; return *this; }
+    /// What each kind costs: 0 as for everybody, negative for never.
+    const float* costs() const noexcept { return costs_.data(); }
+    /// Whether it takes links.
+    bool links() const noexcept { return links_; }
+};
 /// What a path search found: a path, no route, or that it gave up (Rust `NavPathError`).
 using nav_path_result = PonkoNavPathResult;
 /// Heap allocations counted while profiling was on (Rust `AllocCounts`), from thread_alloc_counts.
@@ -5112,6 +5146,16 @@ public:
     /// A mesh's triangles placed by `t`.
     nav_sources& add_mesh(const mesh_data& data, const transform3d& t) {
         detail::check(ponko_nav_sources_add_mesh(raw_, data.raw(), t));
+        return *this;
+    }
+    /// The kind of ground (0 to 14, Rust `NavArea`) of what is added after this; 0 is plain ground.
+    nav_sources& set_area(std::uint8_t area) {
+        detail::check(ponko_nav_sources_set_area(raw_, area));
+        return *this;
+    }
+    /// Paints `area` onto the ground inside a box (Rust `NavZone::cuboid`). Later zones cover earlier ones.
+    nav_sources& add_zone(vec3 center, vec3 size, std::uint8_t area) {
+        detail::check(ponko_nav_sources_add_zone(raw_, center, size, area));
         return *this;
     }
     /// A hash of what a bake is made from: these triangles in order, `settings` and the baker itself
@@ -11224,7 +11268,30 @@ public:
     void set_nav_obstacle(entity e, vec3 center, vec3 size) {
         detail::check(ponko_ctx_set_nav_obstacle(raw_, e, center, size));
     }
-    /// Takes `e`'s agent and obstacle off (whichever it has).
+    /// What a meter on `area` costs, 1 at first: with 4, agents go up to four times as far to get around it
+    /// (Rust `NavMesh::set_area_cost`). It belongs to the navmesh in use, not to its file.
+    void navmesh_set_area_cost(std::uint8_t area, float cost) {
+        detail::check(ponko_ctx_navmesh_set_area_cost(raw_, area, cost));
+    }
+    /// Gives `e`'s agent rules of its own, instead of those it had.
+    void set_nav_rules(entity e, const nav_rules& rules) {
+        detail::check(ponko_ctx_set_nav_rules(raw_, e, rules.costs(), rules.links()));
+    }
+    /// Makes `e` a link of the navmesh, or changes the one it is: agents take it when that is shorter.
+    void set_nav_link(entity e, const nav_link& link) { detail::check(ponko_ctx_set_nav_link(raw_, e, &link)); }
+    /// The link `e`'s agent is on, for its animation; std::nullopt when it is on none.
+    std::optional<nav_crossing> nav_crossing_of(entity e) const {
+        nav_crossing on{};
+        auto status = ponko_ctx_nav_crossing(raw_, e, &on);
+        if (status == PONKO_NOT_FOUND) return std::nullopt;
+        detail::check(status);
+        return on;
+    }
+    /// Lets `e`'s agent through: in the next step it is at the end of its link and walks on.
+    void finish_nav_crossing(entity e) { detail::check(ponko_ctx_end_nav_crossing(raw_, e, true)); }
+    /// Takes `e`'s agent off its link: it looks for a way from where it is. Close the link first.
+    void cancel_nav_crossing(entity e) { detail::check(ponko_ctx_end_nav_crossing(raw_, e, false)); }
+    /// Takes `e`'s agent, obstacle and link off (whichever it has).
     void remove_nav(entity e) { detail::check(ponko_ctx_remove_nav(raw_, e)); }
     /// What the navmesh's crowd has done since it was baked (Rust `NavMesh::crowd_stats`), for tests that
     /// count the crowd's cost instead of timing it. Throws ponko::error with no navmesh.
@@ -11257,6 +11324,34 @@ public:
     /// The same in 2D.
     entity play_effect_on(entity to, const particle_settings2d& settings, vec2 offset = {0, 0}) {
         return play_effect2d(settings, offset, std::nullopt, &to);
+    }
+    /// Reads the particle effect `assets/<path>` ahead, so that the first time it plays doesn't wait for its images.
+    /// Throws ponko::error for a file that is missing, broken or without an emitter.
+    void load_effect_file(const std::string& path) { detail::check(ponko_ctx_load_effect_file(raw_, path.c_str())); }
+    /// Plays the effect file `assets/<path>`, made in the editor, once at `at`; `facing` is where its +Y points. For
+    /// a file that can't be played nothing happens, and the console says once why.
+    entity play_effect(const std::string& path, vec3 at, std::optional<vec3> facing = std::nullopt) {
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect_file3d(raw_, path.c_str(), at, facing ? &*facing : nullptr, nullptr, &e));
+        return e;
+    }
+    /// The same for a 2D effect, where `facing` is where "up" points.
+    entity play_effect(const std::string& path, vec2 at, std::optional<vec2> facing = std::nullopt) {
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect_file2d(raw_, path.c_str(), at, facing ? &*facing : nullptr, nullptr, &e));
+        return e;
+    }
+    /// Plays an effect file once that follows `to`, `offset` from it in its space.
+    entity play_effect_on(entity to, const std::string& path, vec3 offset) {
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect_file3d(raw_, path.c_str(), offset, nullptr, &to, &e));
+        return e;
+    }
+    /// The same for a 2D effect.
+    entity play_effect_on(entity to, const std::string& path, vec2 offset) {
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect_file2d(raw_, path.c_str(), offset, nullptr, &to, &e));
+        return e;
     }
     /// Ends the emission of `e`'s emitter; the living particles finish.
     void particle_stop(entity e) { detail::check(ponko_ctx_particle_stop(raw_, e)); }

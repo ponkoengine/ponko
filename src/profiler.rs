@@ -1,7 +1,8 @@
 //! Frame profiling: rolling frame-time statistics, per-pass GPU times, an
 //! on-screen performance HUD, traces for Perfetto, and timed benchmark runs.
 //!
-//! Everything here is driven by the windowed game loop, once per frame, and
+//! Everything here is driven by the game loop, once per drawn frame (in a
+//! window, or without one with `PONKO_OFFSCREEN=1`), and
 //! allocates nothing per frame in steady state (a running trace or benchmark
 //! reserves its storage when it starts).
 //!
@@ -13,7 +14,8 @@
 //!   the meshes that drew the most triangles, and writes every mesh's counts
 //!   as CSV to `PONKO_BENCH_MESHES` if set. Frames are drawn offscreen, so
 //!   the display's refresh rate doesn't cap them; `PONKO_BENCH_PRESENT=1`
-//!   shows them in the window instead (where it can take them).
+//!   shows them in the window instead (where it can take them). With
+//!   `PONKO_OFFSCREEN=1` there is no window at all and the report says so.
 //! - `PONKO_BENCH_FRAMES=<path.csv>`: during a benchmark, also write every
 //!   measured frame as a CSV row (frame time, systems, render CPU and its
 //!   parts, GPU, uploads, shadow maps drawn): where a hitch is on a route
@@ -23,7 +25,8 @@
 //!   the time the frame took, so every run plays out the same way however
 //!   fast it draws: a camera or vehicle moving through a scene covers the
 //!   same path in the same number of frames. Frame times are still measured
-//!   from the real clock.
+//!   from the real clock. Without a window every frame is one tick, and this
+//!   sets how long a frame is for the systems that run once a frame.
 //! - `PONKO_TRACE=<path.json>`: after `PONKO_TRACE_SKIP` frames (default
 //!   240), record `PONKO_TRACE_FRAMES` frames (default 120) as a Chrome trace
 //!   (open it in <https://ui.perfetto.dev>).
@@ -202,6 +205,15 @@ impl Profiler {
         p
     }
 
+    /// The frames are drawn without a window: a benchmark's report says so.
+    pub(crate) fn without_window(mut self) -> Self {
+        if let Some(bench) = &mut self.bench {
+            bench.offscreen = true;
+            ponko_base::say!(Info, "benchmark: measured offscreen, without a window");
+        }
+        self
+    }
+
     /// A trace is being recorded (it shows every frame's GPU passes).
     pub(crate) fn tracing(&self) -> bool {
         self.trace.is_some()
@@ -221,6 +233,12 @@ impl Profiler {
     /// The frame just recorded was a benchmark's last warm-up frame.
     pub fn warmup_ends_now(&self) -> bool {
         self.bench.as_ref().is_some_and(|b| b.warmup == self.frame)
+    }
+
+    /// Starts the statistics again, without the frames so far.
+    pub fn forget_frames(&mut self) {
+        self.ring.clear();
+        (self.next, self.since_refresh) = (0, REFRESH);
     }
 
     pub fn stats(&self) -> FrameStats {
@@ -316,7 +334,7 @@ impl Profiler {
             quit = true;
         }
         self.since_refresh += sample.frame_ms / 1000.0;
-        if self.since_refresh >= REFRESH || self.stats.frames == 0 {
+        if self.since_refresh >= REFRESH || self.stats.frames == 0 || quit {
             self.since_refresh = 0.0;
             self.refresh(systems, gpu_passes, not_timed, render);
         }
@@ -682,6 +700,8 @@ struct Bench {
     rows: Vec<FrameRow>,
     /// Where every measured frame goes as CSV (`PONKO_BENCH_FRAMES`).
     frames_csv: Option<PathBuf>,
+    /// There is no window (`PONKO_OFFSCREEN`).
+    offscreen: bool,
 }
 
 /// One measured frame of a benchmark: where its time went and what the
@@ -748,6 +768,7 @@ impl Bench {
             gpu_frames: 0,
             rows: Vec::with_capacity(frames),
             frames_csv: None,
+            offscreen: false,
         }
     }
 
@@ -867,7 +888,16 @@ impl Bench {
         let mut passes = self.passes.clone();
         passes.sort_by(|a, b| b.1.total_cmp(&a.1));
         let mut report = String::new();
-        let _ = writeln!(report, "\n== ponko benchmark: {} frames ==", s.frames);
+        let _ = writeln!(
+            report,
+            "\n== ponko benchmark: {} frames{} ==",
+            s.frames,
+            if self.offscreen {
+                ", measured offscreen without a window"
+            } else {
+                ""
+            }
+        );
         let _ = writeln!(
             report,
             "fps {:.1}   frame avg {:.2} ms   p50 {:.2}   p95 {:.2}   p99 {:.2}   max {:.2}",
@@ -977,6 +1007,7 @@ impl Bench {
         if let Some(path) = &self.out {
             let json = serde_json::json!({
                 "frames": s.frames,
+                "offscreen": self.offscreen,
                 "fps": s.fps,
                 "frame_ms": { "avg": s.avg_ms, "p50": s.p50_ms, "p95": s.p95_ms, "p99": s.p99_ms, "max": s.max_ms },
                 "cpu_ms": { "systems": s.systems_ms, "render": s.render_cpu_ms, "display_wait": s.display_wait_ms },
@@ -1247,10 +1278,10 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         crate::scope::disable();
-        let r = RenderStats {
+        let r = literal!(RenderStats {
             pipelines_built: 3,
             ..Default::default()
-        };
+        });
         let frame = FrameSample {
             start_ns,
             ..sample(5.0)
@@ -1291,10 +1322,10 @@ mod tests {
         let out = std::env::temp_dir().join(format!("ponko-bench-slowest-{}.json", std::process::id()));
         let mut b = Bench::new(0, 4, Some(out.clone()));
         let plain = RenderStats::default();
-        let built = RenderStats {
+        let built = literal!(RenderStats {
             pipelines_built: 2,
             ..Default::default()
-        };
+        });
         assert!(!b.record(1, &sample(5.0), &[], None, (&plain, 0.5, 0, (0, 0.0))));
         // Frame 2 builds pipelines; frame 3 starts 40 ms after it did.
         assert!(!b.record(2, &sample(6.0), &[], None, (&built, 0.5, 4, (0, 0.0))));

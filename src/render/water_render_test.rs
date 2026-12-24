@@ -466,11 +466,11 @@ fn grass() -> MaterialDesc {
 }
 
 fn glow(color: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::BLACK,
         emissive: color,
         ..Default::default()
-    }
+    })
 }
 
 /// The probe's surface: the water's own vertex hook moves the mesh, and
@@ -511,11 +511,11 @@ fn the_drawn_waves_are_where_the_cpu_height_query_says() {
         shaders::VERTEX
     );
     let shader = rig.shader("water probe", &source);
-    let probe = MaterialDesc {
+    let probe = literal!(MaterialDesc {
         shader: Some(shader),
         double_sided: true,
         ..Default::default()
-    };
+    });
     let mesh = rig.mesh(&water_mesh(&desc), probe);
     rig.ctx.world.spawn((Transform3D::default(), Model::new(mesh)));
     let target = rig.render_target(96, 96);

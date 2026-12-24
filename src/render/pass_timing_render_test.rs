@@ -323,7 +323,7 @@ fn allocations_per_frame_fall_as_gpu_timing_gets_rarer() {
         for _ in 0..8 {
             frame(ctx);
         }
-        let ((), allocations) = crate::three::lights::tests::count_allocations(|| {
+        let ((), allocations) = crate::three::test_alloc::count_allocations(|| {
             for _ in 0..FRAMES {
                 frame(ctx);
             }
