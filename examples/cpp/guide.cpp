@@ -842,6 +842,17 @@ static void paint(ponko::ctx& ctx, ponko::entity map) {
 }
 // ANCHOR_END: sprite_slices
 
+// ANCHOR: backdrops
+[[maybe_unused]] static void backdrops(ponko::ctx& ctx) {
+    const ponko::vec2 middle{160, 90}; // of the first screen
+    auto hills = ctx.load_texture("hills.png");
+    auto clouds = ctx.load_texture("clouds.png");
+    ctx.world().spawn(ponko::transform_at(middle), ponko::sprite_of(hills, ponko::colors::white, -8), ponko::backdrop_of(0.35f));
+    ctx.world().spawn(ponko::transform_at(middle), ponko::sprite_of(clouds, ponko::colors::white, -9),
+                      ponko::backdrop_of(0.1f, {-6, 0}));
+}
+// ANCHOR_END: backdrops
+
 // ANCHOR: sprite_masks
 [[maybe_unused]] static void spawn_spotlight(ponko::ctx& ctx, ponko::texture circle, ponko::texture night) {
     // Night everywhere but in a circle.
