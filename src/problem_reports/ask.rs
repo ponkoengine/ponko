@@ -4,11 +4,14 @@ use glam::vec2;
 
 use super::{Moment, Parts, ProblemReport, WORDS};
 use crate::ctx::Ctx;
+use crate::texture::Texture;
 use crate::ui::{TextAlign, UiId, UiLayout};
 
 /// "What went wrong?"
 pub(super) struct Question {
     root: UiId,
+    /// The small picture above the words.
+    shown: Option<Texture>,
     words: UiId,
     picture: UiId,
     world: UiId,
@@ -42,7 +45,7 @@ impl Question {
         let shown = moment.picture.as_deref().and_then(|png| {
             let image = image::load_from_memory(png).ok()?.into_rgba8();
             Some((
-                ctx.gfx.create_texture(image.width(), image.height(), &image),
+                ctx.gfx.make_texture(image.width(), image.height(), &image),
                 image.width() as f32 / image.height() as f32,
             ))
         });
@@ -92,6 +95,7 @@ impl Question {
         ctx.ui.push_modal(root);
         Self {
             root,
+            shown: shown.map(|(texture, _)| texture),
             words,
             picture,
             world,
@@ -123,6 +127,9 @@ impl Question {
 
     pub(super) fn close(&self, ctx: &mut Ctx) {
         ctx.ui.remove(self.root);
+        if let Some(texture) = self.shown {
+            ctx.gfx.free_made_texture(texture);
+        }
     }
 }
 
