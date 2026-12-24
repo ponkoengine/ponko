@@ -9,8 +9,8 @@
 //! guide.
 //!
 //! **Maturity: tested**, from the guide chapter `screen-messages.md`. Game: none. Tests:
-//! `tests/messages.rs`. Platforms: macOS, headless and offscreen. Graphics: text over the
-//! finished picture. Missing: a run in a window on Windows and Linux.
+//! `tests/messages.rs`. Platforms: macOS, headless and offscreen. Graphics: text over the finished
+//! picture, looked at on macOS. Missing: a run in a window on Windows and Linux.
 //!
 //! ```
 //! # let level = "levels/yard.json";
