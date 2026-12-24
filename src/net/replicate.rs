@@ -58,6 +58,8 @@ mod globals;
 mod inputs;
 mod kinds;
 mod level;
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+mod near;
 mod next_host;
 mod pace;
 mod prefabs;
@@ -730,6 +732,9 @@ struct Inner {
     /// The game says where its entities are ([`Replication::position`]).
     placed: bool,
     host_left: HostLeft,
+    /// What a client simulates near its own characters.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    reaches: Vec<near::Reach>,
     /// Client: the host is gone and the next one isn't there yet: all stays
     /// as it was.
     held: bool,
@@ -798,6 +803,8 @@ impl Inner {
             broken: std::collections::HashSet::new(),
             placed: false,
             host_left: HostLeft::default(),
+            #[cfg(any(feature = "physics", feature = "physics3d"))]
+            reaches: Vec::new(),
             held: false,
         }
     }
@@ -1217,9 +1224,21 @@ impl Inner {
             self.states.iter_mut().for_each(|(_, s)| s.follow(world));
         }
         self.client.list_mine(&mut self.mine);
+        #[cfg(any(feature = "physics", feature = "physics3d"))]
+        if !self.reaches.is_empty() && self.inputs.is_some() && !self.held && !self.is_between_levels() {
+            let at = self.reaching(world);
+            let dt = (1.0 / self.hz.max(1.0)) as f32;
+            self.client.reach(world, &self.reaches, &at, dt);
+        }
         if !self.is_between_levels() {
             self.deliver(events);
         }
+    }
+
+    /// Client: where this machine's characters are.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    fn reaching(&self, world: &World) -> smallvec::SmallVec<[Vec3; 4]> {
+        self.mine.iter().filter_map(|&e| (self.position)(world, e)).collect()
     }
 
     /// Puts the replicas back after the game replaced the world.
@@ -1310,6 +1329,14 @@ impl Inner {
             if target == Target::Server {
                 send_all(m, PeerId::HOST, &event_messages(index, tick, &payload));
             }
+        }
+        #[cfg(any(feature = "physics", feature = "physics3d"))]
+        if let Some(inputs) = self.inputs.as_deref().filter(|_| !self.reaches.is_empty()) {
+            let seq = inputs.next_seq();
+            let at = self.reaching(world);
+            let time = (self.local_time, (1.0 / self.hz.max(1.0)) as f32);
+            let reaches = (&*self.reaches, &*at);
+            self.client.touched(world, reaches, &self.kinds, self.stride, seq, time);
         }
         self.client.send(m, world, self.inputs.as_deref_mut());
         self.client.sample(world, &self.kinds, self.local_time);
@@ -1726,6 +1753,59 @@ impl Replication {
             "Replication::smooth_corrections: declare `.predicted::<{}, _>(..)` before it",
             crate::reflect::short_name(std::any::type_name::<S>())
         );
+        self
+    }
+
+    /// What a player pushes and throws: a `T` within `radius` of a character
+    /// this machine owns moves here at once, with this machine's physics, and
+    /// is pulled to where the server has it, however late its news come. When
+    /// the player is done with it the server's version shows again.
+    ///
+    /// `radius` is in the unit of your positions, from middle to middle. The
+    /// thing needs its transform replicated
+    /// (`.interpolated::<d3::Transform>()`) and a body with a collider on every
+    /// machine, the character a kinematic body, which one system moves along
+    /// with the predicted character on every machine. The game has an
+    /// [`input`](Self::input).
+    ///
+    /// What your systems change of such a thing on a client stays for as long
+    /// as the server takes to answer: run what the hands do (let go, throw) on
+    /// the server for everybody and on each machine for
+    /// [its own](crate::net::Networking::is_mine) character, and the thing
+    /// leaves the hand in the tick of the button.
+    ///
+    /// ```
+    /// use ponko::d3;
+    /// use ponko::net::{Replicate, Replication};
+    /// use ponko::prelude::*;
+    ///
+    /// #[derive(Component, Replicate, Clone, Copy, Default)]
+    /// struct Barrel;
+    /// #[derive(Replicate, Clone, Copy, Default)]
+    /// struct Pad { walk: Vec2 }
+    ///
+    /// let replication = Replication::new()
+    ///     .input::<Pad>()
+    ///     .component::<Barrel>()
+    ///     .interpolated::<d3::Transform>()
+    ///     .on_spawn::<Barrel>(|ctx, e| {
+    ///         ctx.world.insert(e, d3::RigidBody::dynamic());
+    ///         ctx.world.insert(e, d3::Collider::capsule(0.9, 0.4));
+    ///     })
+    ///     .predicted_near::<Barrel>(1.5);
+    /// # let _ = replication;
+    /// ```
+    ///
+    /// # Panics
+    /// If `radius` isn't above 0.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    #[must_use]
+    pub fn predicted_near<T: Component>(mut self, radius: f32) -> Self {
+        assert!(
+            radius > 0.0 && radius.is_finite(),
+            "Replication::predicted_near: a radius of {radius} reaches nothing; give one above 0"
+        );
+        self.declare().reaches.push(near::Reach::of::<T>(radius));
         self
     }
 

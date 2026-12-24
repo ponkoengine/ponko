@@ -138,6 +138,22 @@ impl Project {
     }
 }
 
+/// What a file is that Git LFS left in place of the real one.
+pub(crate) const LFS_POINTER: &str =
+    "only a Git LFS pointer, not the file itself (run `git lfs pull` in the Unity project)";
+
+/// Whether `path` is what a clone without `git lfs pull` has instead of a
+/// large file: a few lines of text naming it.
+pub(crate) fn is_lfs_pointer(path: &Path) -> bool {
+    use std::io::Read;
+    const START: &[u8] = b"version https://git-lfs";
+    let mut start = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(START.len() as u64).read_to_end(&mut start))
+        .is_ok()
+        && start == START
+}
+
 /// The `guid:` line of a `.meta` file.
 fn meta_guid(path: &Path) -> Option<String> {
     let text = std::fs::read_to_string(path).ok()?;

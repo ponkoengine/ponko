@@ -29,7 +29,7 @@
 //!     .setup(move |ctx| {
 //!         let _ = in_game.sync_cloud(&mut ctx.storage, &["saves/"]); // newest copy wins
 //!     })
-//!     .system(move |ctx| {
+//!     .system(move |ctx: &mut Ctx| {
 //!         steam.update(); // the overlay's state and text input arrive here
 //!         if ctx.input.key_pressed(Key::Enter) {
 //!             steam.unlock_achievement("FIRST_WIN");

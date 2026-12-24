@@ -110,6 +110,36 @@ fn looking_at_the_chest_or_the_door_beside_it_picks_it() {
 }
 
 #[test]
+fn looking_somebody_in_the_face_is_enough_in_first_person() {
+    // Eyes at 1.6, a person's face 1.55 above their feet, 0.9 away: the
+    // feet are far out of view.
+    for (collider, height, offered) in [(true, None, true), (false, Some(1.8), true), (false, None, false)] {
+        let on = game().physics(Vec2::ZERO).physics3d(Vec3::ZERO);
+        let world = on.run_headless_with(5, |ctx| {
+            let mut usable = Usable::new("Talk");
+            usable.height = height;
+            let person = ctx.world.spawn((d3::Transform::at(vec3(0.0, 0.0, -0.9)), usable));
+            if collider {
+                let body = d3::Collider::capsule(1.8, 0.3).offset(Vec3::Y * 0.9);
+                ctx.world.insert(person, d3::RigidBody::fixed());
+                ctx.world.insert(person, body);
+            }
+            let me = (d3::Transform::default(), CameraTarget, Uses::on("interact"));
+            let me = ctx.world.spawn(me);
+            ctx.world.insert_resource(FirstPersonCamera::default());
+            ctx.world.insert_resource([person, me]);
+        });
+        let [person, me] = *world.resource::<[Entity; 2]>();
+        let target = world.get::<Uses>(me).unwrap().target();
+        assert_eq!(
+            target == Some(person),
+            offered,
+            "collider {collider}, height {height:?}"
+        );
+    }
+}
+
+#[test]
 fn nothing_is_offered_through_a_wall() {
     use ponko::{d2 as f, d3 as d};
     for walls in [true, false] {

@@ -47,6 +47,9 @@ egui-wgpu = { version = "0.37", default-features = false, optional = true }
 # Waits for the GPU on desktop (feature `window`); the web build awaits it.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 pollster = { version = "1.0.1", optional = true }
+# meshoptimizer's simplifier (feature `mesh-simplify`, `MeshData::simplified`):
+# the C++ library, built with the system's C++ compiler. Not on the web.
+meshopt = { version = "0.7.0", optional = true }
 
 [target.'cfg(any(unix, windows))'.dependencies]
 libc = "0.2"
@@ -104,6 +107,7 @@ inspector = ["window", "dep:egui", "dep:egui-wgpu"]
 embed = ["window"]
 dlss = ["3d", "window", "dep:ash"]
 compressed-textures = []
+mesh-simplify = ["3d", "dep:meshopt"]
 video = []
 # Unstable: what the engine's benchmarks measure.
 bench-internals = ["ponko_base/bench-internals"]

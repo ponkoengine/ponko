@@ -304,7 +304,6 @@ pub struct SnapshotSample<T> {
 /// assert_eq!((c.delay, c.max_extrapolation, c.capacity), (0.1, 0.25, 64));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[non_exhaustive]
 pub struct SnapshotConfig {
     /// How far in the past remote entities are shown, in seconds. It must
     /// cover the gap between packets plus their jitter, or the buffer runs

@@ -455,7 +455,6 @@ pub struct AutoExposure {
 /// assert!((post.auto_exposure_target(0.0225) - 1.0).abs() < 1e-5, "three stops dark: one brighter");
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct AutoExposureResponse {
     /// How far, in stops, the picture may be from the target before the
     /// exposure moves at all: within it the picture keeps its authored
@@ -621,7 +620,6 @@ pub(crate) const METER_STOPS: f32 = 16.0;
 /// a large screen. On WebGL2 the compute-based ones (TAA, ambient occlusion,
 /// contact shadows, reflections) are off.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct Post {
     /// The 3D scene is drawn at this fraction of the window's size in each
     /// direction, then scaled to the window before sprites and UI, which stay

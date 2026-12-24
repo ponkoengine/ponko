@@ -15,10 +15,10 @@ Windows), in `--out` (default `target/c-library`), holding one folder of the
 same name:
 
     include/ponko.h, include/ponko.hpp
-    lib/        the shared library and the static library of `ponko_ffi`
-                (libponko_ffi.so + .a, libponko_ffi.dylib + .a, or
-                ponko_ffi.dll + its import library ponko_ffi.dll.lib +
-                ponko_ffi.lib)
+    lib/        the shared library of `ponko_ffi` (libponko_ffi.so,
+                libponko_ffi.dylib, or ponko_ffi.dll and its import library
+                ponko_ffi.dll.lib)
+    lib/cmake/ponko/          the CMake package: find_package(ponko)
     LICENSE-MIT, LICENSE-APACHE, NOTICE
     THIRD-PARTY-NOTICES.txt   every library linked into ponko_ffi on that
                               target (`ponko notices --target`)
@@ -38,7 +38,7 @@ cross build to link against: for linux-arm64 the arm64 packages of
 libasound2, libasound2-dev, libudev1 and libudev-dev.
 
 `smoke` unpacks an archive into a fresh folder (a path with a space), builds
-`examples/cpp` against its `include/` and `lib/` with CMake, as the C/C++
+`examples/cpp` against its CMake package, as the C/C++
 chapter of the guide tells users to, and runs the C and C++ test programs with
 ctest. An Intel macOS archive on an Apple Silicon Mac builds for x86_64 and
 runs under Rosetta. `--link-only` stops after the build: for an archive whose
@@ -72,6 +72,12 @@ ROOT = Path(__file__).resolve().parent.parent
 CRATE = "ponko_ffi"
 TITLE = "the Ponko C library"
 HEADERS = ("ponko.h", "ponko.hpp")
+# The CMake package (sources in crates/ponko_ffi/cmake) and the version file
+# that `build` writes next to it.
+CMAKE_SOURCE = ROOT / "crates" / CRATE / "cmake"
+CMAKE_DIR = "lib/cmake/ponko"
+CMAKE_FILES = ("ponko-config.cmake", "ponko-bundle.cmake")
+CMAKE_VERSION_FILE = "ponko-config-version.cmake"
 LICENSE_FILES = ("LICENSE-MIT", "LICENSE-APACHE", "NOTICE")
 NOTICES = "THIRD-PARTY-NOTICES.txt"
 DEFAULT_GLIBC = "2.28"
@@ -92,9 +98,9 @@ TARGETS = {
 # Where the archive's libraries come from in target/<triple>/release; the
 # first one is the shared library, checked for the target's CPU.
 LIBRARIES = {
-    "linux": ("libponko_ffi.so", "libponko_ffi.a"),
-    "macos": ("libponko_ffi.dylib", "libponko_ffi.a"),
-    "windows": ("ponko_ffi.dll", "ponko_ffi.dll.lib", "ponko_ffi.lib"),
+    "linux": ("libponko_ffi.so",),
+    "macos": ("libponko_ffi.dylib",),
+    "windows": ("ponko_ffi.dll", "ponko_ffi.dll.lib"),
 }
 
 
@@ -235,8 +241,24 @@ def layout(triple):
     """The files of an archive, relative to its folder."""
     files = [f"include/{h}" for h in HEADERS]
     files += [f"lib/{lib}" for lib in LIBRARIES[target_os(triple)]]
+    files += [f"{CMAKE_DIR}/{f}" for f in (*CMAKE_FILES, CMAKE_VERSION_FILE)]
     files += list(LICENSE_FILES) + [NOTICES]
     return files
+
+
+def cmake_version_file(version):
+    """What answers `find_package(ponko 0.2)`: while Ponko is 0.x, releases with the same minor version fit."""
+    number = version.removeprefix("v").split("-", 1)[0]
+    major, minor = number.split(".")[:2]
+    fits = f"{major}\\\\.{minor}(\\\\.|$)" if major == "0" else f"{major}(\\\\.|$)"
+    return f"""set(PACKAGE_VERSION "{number}")
+if(PACKAGE_FIND_VERSION MATCHES "^{fits}" AND NOT PACKAGE_FIND_VERSION VERSION_GREATER PACKAGE_VERSION)
+    set(PACKAGE_VERSION_COMPATIBLE TRUE)
+    if(PACKAGE_FIND_VERSION VERSION_EQUAL PACKAGE_VERSION)
+        set(PACKAGE_VERSION_EXACT TRUE)
+    endif()
+endif()
+"""
 
 
 def run(cmd, env=None):
@@ -303,6 +325,10 @@ def cmd_build(args):
         shutil.copy2(ROOT / f, folder / f)
     for lib in libs:
         shutil.copy2(release / lib, folder / "lib" / lib)
+    (folder / CMAKE_DIR).mkdir(parents=True)
+    for f in CMAKE_FILES:
+        shutil.copy2(CMAKE_SOURCE / f, folder / CMAKE_DIR / f)
+    (folder / CMAKE_DIR / CMAKE_VERSION_FILE).write_text(cmake_version_file(version), encoding="utf-8")
     if target_os(triple) == "macos":
         check_install_name(folder / "lib" / libs[0])
     run(notices_command(triple, folder / NOTICES))
@@ -423,7 +449,7 @@ mkdir -p "$work"
 tar -xzf "/archive/$ARCHIVE" -C "$work"
 dir="$work/${ARCHIVE%.tar.gz}"
 cmake -S /src/examples/cpp -B "$work/build" -DCMAKE_BUILD_TYPE=Release \
-    "-DPONKO_INCLUDE_DIR=$dir/include" "-DPONKO_LIBRARY_DIR=$dir/lib"
+    "-Dponko_DIR=$dir/lib/cmake/ponko"
 cmake --build "$work/build" --config Release --parallel
 ctest --test-dir "$work/build" -C Release --output-on-failure
 """
@@ -499,7 +525,7 @@ def cmd_smoke(args):
             cmake_args += zig_toolchain(work, triple, args.glibc)
         build = work / "build"
         run(["cmake", "-S", str(ROOT / "examples/cpp"), "-B", str(build), "-DCMAKE_BUILD_TYPE=Release",
-             f"-DPONKO_INCLUDE_DIR={folder / 'include'}", f"-DPONKO_LIBRARY_DIR={folder / 'lib'}",
+             f"-Dponko_DIR={folder / CMAKE_DIR}",
              *cmake_args, *args.cmake_arg])
         run(["cmake", "--build", str(build), "--config", "Release", "--parallel"])
         if runs:
@@ -532,7 +558,12 @@ def selftest(_args):
     except Usage:
         pass
     expect("lib/ponko_ffi.dll.lib" in layout("aarch64-pc-windows-msvc"), "import library packed")
-    expect(layout("aarch64-unknown-linux-gnu")[2:4] == ["lib/libponko_ffi.so", "lib/libponko_ffi.a"], "Linux libs")
+    linux = layout("aarch64-unknown-linux-gnu")
+    expect([f for f in linux if f.startswith("lib/") and "cmake" not in f] == ["lib/libponko_ffi.so"], "Linux libs")
+    expect("lib/cmake/ponko/ponko-config.cmake" in linux, "CMake package packed")
+    expect(all((CMAKE_SOURCE / f).is_file() for f in CMAKE_FILES), "CMake package sources")
+    expect('PACKAGE_VERSION "0.2.0"' in cmake_version_file("v0.2.0"), "CMake version")
+    expect('"^0\\\\.2(\\\\.|$)"' in cmake_version_file("v0.2.0"), "0.x: the minor version must match")
     expect(build_command("aarch64-unknown-linux-gnu", zig=True)[-1] == "aarch64-unknown-linux-gnu.2.28", "glibc suffix")
     expect(build_command("x86_64-apple-darwin")[:2] == ["cargo", "build"], "plain cargo build")
     try:

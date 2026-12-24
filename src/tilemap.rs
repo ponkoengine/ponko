@@ -14,6 +14,8 @@
 //!
 //! - [`TileMap`]: one layer of tiles, with [animated tiles](TileMap::animate),
 //!   flipped tiles and [parallax](TileMap::parallax).
+//! - [`TileShape`]: isometric and hexagonal maps, and which cells are next to
+//!   each other in them.
 //! - [`AutoTile`]: picks each tile's frame from its neighbours (4- or
 //!   8-neighbour bitmasks), for maps built in code.
 //! - [`TileMap::solid_rects`] and (feature `physics`) `TileMap::colliders`:
@@ -29,6 +31,7 @@ mod autotile;
 pub(crate) mod classes;
 mod colliders;
 mod decoration;
+mod grid;
 mod ldtk;
 mod level;
 mod placed;
@@ -41,6 +44,7 @@ mod xml;
 pub use autotile::{AutoTile, Neighbours};
 pub use classes::{ClassObject, LevelEntity};
 pub use decoration::{Decoration, Near, Shown};
+pub use grid::TileShape;
 pub use ldtk::{LdtkLayout, LdtkLevel, LdtkWorld};
 pub(crate) use level::resolve as resolve_relative_asset;
 pub(crate) use level::{FromLevel, ReadFile, TilePacking, repack, sheet_of};
@@ -55,13 +59,13 @@ pub use tiled::tiled_json;
 
 use std::cell::RefCell;
 
-use glam::{I64Vec2, UVec2, Vec2};
+use glam::{I64Vec2, IVec2, UVec2, Vec2};
 
 use crate::camera::Rect;
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::ecs::Transform2D;
-use crate::render::batch::{SpriteInstance, uv_region};
+use crate::render::batch::{DrawList, SpriteInstance, uv_region};
 use crate::sheet::SpriteSheet;
 use crate::texture::{Texture, inside};
 use crate::time::RealTime;
@@ -119,6 +123,9 @@ pub struct TileMap {
     pub size: UVec2,
     /// Size of one cell in world units. Default: the sheet's frame size.
     pub tile_size: Vec2,
+    /// How the cells lie: in rows and columns (the default), as diamonds or
+    /// as hexagons. Set with [`with_shape`](Self::with_shape).
+    pub shape: TileShape,
     /// Where a tile's image is drawn, in world units from the top-left corner
     /// of its cell. `None` (the default): it fills the cell. For images that
     /// are bigger than a cell, a tree or a door on a small grid:
@@ -138,7 +145,8 @@ pub struct TileMap {
     pub image_rect: Option<Rect>,
     /// Which tile covers which, where pictures bigger than a cell overlap:
     /// the order they are drawn in. Default row by row from the top, each
-    /// from the left.
+    /// from the left. Isometric and hexagonal maps are always drawn from the
+    /// top of the screen down.
     pub order: TileOrder,
     /// Draw order. Default `0`: maps are drawn before sprites, so sprites
     /// with the same `z` are on top. (Keeping every `z` equal also keeps
@@ -164,7 +172,7 @@ pub struct TileMap {
     /// Draws the map again and again to the left and right, as far as the
     /// camera sees: a sky or hills as wide as the level. Default `false`.
     /// Only what is drawn repeats: [`get`](Self::get) and colliders know the
-    /// map once.
+    /// map once. For square cells only.
     pub repeat_x: bool,
     /// The same up and down.
     pub repeat_y: bool,
@@ -321,6 +329,7 @@ impl TileMap {
             sheet,
             size: UVec2::new(width, height),
             tile_size: sheet.frame_size,
+            shape: TileShape::Square,
             image_rect: None,
             order: TileOrder::RightDown,
             z: 0.0,
@@ -335,13 +344,42 @@ impl TileMap {
         }
     }
 
+    /// The same map with cells of another shape. Their size is
+    /// [`tile_size`](Self::tile_size): that of the box around one.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(tiles: SpriteSheet) {
+    /// use ponko::tilemap::{TileMap, TileShape};
+    /// // Pictures 64 x 96 large, on diamonds of 64 x 32.
+    /// let mut island = TileMap::new(tiles, 20, 20).with_shape(TileShape::Isometric);
+    /// island.tile_size = vec2(64.0, 32.0);
+    /// island.image_rect = Some(Rect::new(0.0, -64.0, 64.0, 96.0));
+    /// # }
+    /// ```
+    #[must_use]
+    pub const fn with_shape(mut self, shape: TileShape) -> Self {
+        self.shape = shape;
+        self
+    }
+
     /// Mirror the tile left to right ([`flips`](Self::flips)).
     pub const FLIP_X: u8 = 1;
     /// Mirror the tile top to bottom.
     pub const FLIP_Y: u8 = 2;
     /// Swap the tile's x and y axes (Tiled's diagonal flip), before the
-    /// other two: with `FLIP_X` it turns the tile a quarter clockwise.
+    /// other two: with `FLIP_X` it turns the tile a quarter clockwise. For
+    /// other shapes than hexagons only: there this bit is
+    /// [`TURN_60`](Self::TURN_60).
     pub const FLIP_DIAGONAL: u8 = 4;
+    /// Turn a hexagonal tile by 60° clockwise around its middle, after it is
+    /// mirrored.
+    pub const TURN_60: u8 = 4;
+    /// Turn a hexagonal tile by 120°, and by 180° together with
+    /// [`TURN_60`](Self::TURN_60).
+    pub const TURN_120: u8 = 8;
+    /// All of these.
+    pub(crate) const FLIPS: u8 = 15;
 
     /// Sets tile `(x, y)` like [`set`](Self::set), flipped by `flip`
     /// ([`FLIP_X`](Self::FLIP_X) | [`FLIP_Y`](Self::FLIP_Y) |
@@ -366,7 +404,7 @@ impl TileMap {
             self.flips = vec![0; self.tiles.len()];
         }
         if let Some(f) = self.flips.get_mut(i) {
-            *f = flip & (Self::FLIP_X | Self::FLIP_Y | Self::FLIP_DIAGONAL);
+            *f = flip & Self::FLIPS;
         }
     }
 
@@ -416,6 +454,7 @@ impl TileMap {
     /// top-left corner.
     fn image_place(&self, flip: u8) -> Rect {
         match self.image_rect {
+            Some(rect) if self.turns_by_60() => rect,
             Some(rect) => turned(rect, flip),
             None => Rect {
                 min: Vec2::ZERO,
@@ -424,16 +463,37 @@ impl TileMap {
         }
     }
 
+    /// Whether its tiles are turned by 60° and not by a quarter.
+    const fn turns_by_60(&self) -> bool {
+        matches!(self.shape, TileShape::Hexagon { .. })
+    }
+
+    /// Everywhere that images of tiles reach, from their cell's corner.
+    fn reach(&self) -> Rect {
+        let mut reach = self.image_place(0);
+        if self.flips.is_empty() {
+            return reach;
+        }
+        let turned = if self.turns_by_60() {
+            let half = Vec2::splat(reach.size().length() * 0.5);
+            let middle = reach.center();
+            Rect {
+                min: middle - half,
+                max: middle + half,
+            }
+        } else {
+            self.image_place(Self::FLIP_DIAGONAL)
+        };
+        reach.min = reach.min.min(turned.min);
+        reach.max = reach.max.max(turned.max);
+        reach
+    }
+
     /// The cells whose images reach into `view` when the map's top-left
     /// corner is at `origin`: the first and one past the last. Counted on
     /// through its copies where the map repeats.
     fn cells_in(&self, view: Rect, origin: Vec2) -> (Vec2, Vec2) {
-        let mut reach = self.image_place(0);
-        if !self.flips.is_empty() {
-            let turned = self.image_place(Self::FLIP_DIAGONAL);
-            reach.min = reach.min.min(turned.min);
-            reach.max = reach.max.max(turned.max);
-        }
+        let reach = self.reach();
         // How far images stick out of their cells.
         let (before, after) = (-reach.min, reach.max - self.tile_size);
         let mut lo = ((view.min - origin - after) / self.tile_size).floor();
@@ -493,9 +553,66 @@ impl TileMap {
     /// ```
     #[must_use]
     pub fn tile_at(&self, origin: Vec2, world: Vec2) -> Option<UVec2> {
+        if !self.shape.is_square() {
+            return self.inside(self.shape.cell_at(world - origin, self.tile_size));
+        }
         let t = ((world - origin) / self.tile_size).floor();
         (t.x >= 0.0 && t.y >= 0.0 && t.x < self.size.x as f32 && t.y < self.size.y as f32)
             .then(|| UVec2::new(t.x as u32, t.y as u32))
+    }
+
+    /// `cell` if the map has it.
+    fn inside(&self, cell: IVec2) -> Option<UVec2> {
+        let at = cell.as_uvec2();
+        (cell.min_element() >= 0 && at.cmplt(self.size).all()).then_some(at)
+    }
+
+    /// The middle of tile `cell` in the world, for a map whose top-left is at
+    /// `origin`: where a unit on it stands.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(map: &ponko::tilemap::TileMap) {
+    /// let home = map.tile_center(Vec2::ZERO, uvec2(3, 4));
+    /// assert_eq!(map.tile_at(Vec2::ZERO, home), Some(uvec2(3, 4)));
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn tile_center(&self, origin: Vec2, cell: UVec2) -> Vec2 {
+        origin + self.shape.center(cell.as_ivec2(), self.tile_size)
+    }
+
+    /// The tiles that share a side with `cell`: 4, or 6 on hexagons, and fewer
+    /// at the edge of the map.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(map: &ponko::tilemap::TileMap, unit: UVec2) {
+    /// // Tile 3 is water.
+    /// let shore = map.neighbours(unit).any(|cell| map.get(cell.x, cell.y) == Some(3));
+    /// # }
+    /// ```
+    pub fn neighbours(&self, cell: UVec2) -> impl Iterator<Item = UVec2> {
+        let near = self.shape.neighbours(cell.as_ivec2());
+        near.filter_map(|cell| self.inside(cell))
+    }
+
+    /// The tiles at most `steps` away from `cell`, over the sides, `cell`
+    /// itself included: how far a spell reaches.
+    /// [`TileShape::distance`] counts the steps between two.
+    pub fn cells_within(&self, cell: UVec2, steps: u32) -> impl Iterator<Item = UVec2> {
+        // Past the map's size there is nothing more.
+        let most = self.size.x.saturating_add(self.size.y).saturating_mul(2);
+        let near = self.shape.cells_within(cell.as_ivec2(), steps.min(most));
+        near.filter_map(|cell| self.inside(cell))
+    }
+
+    /// The box around all its cells, from its place: what to
+    /// [limit](crate::camera::Camera::bounds) a camera to. An isometric map
+    /// reaches out to the left of its place.
+    #[must_use]
+    pub fn bounds(&self) -> Rect {
+        self.shape.bounds(self.size, self.tile_size)
     }
 }
 
@@ -549,6 +666,13 @@ fn draw_tilemaps_in(ctx: &mut Ctx, view: Rect) {
             } else {
                 map.drawn_origin(t.position, center)
             };
+            if !map.shape.is_square() {
+                FRAME_OF.with_borrow_mut(|frame_of| {
+                    animation_frames(map, time, frame_of);
+                    draw_lines(list, resized.get(map.sheet.texture), map, view, origin, frame_of);
+                });
+                return;
+            }
             let ts = map.tile_size;
             let size = map.size.as_vec2();
             let (lo, hi) = map.cells_in(view, origin);
@@ -651,6 +775,70 @@ fn draw_tilemaps_in(ctx: &mut Ctx, view: Rect) {
     list.end_tags(|_| None);
 }
 
+/// Draws the tiles of a map whose cells aren't square, from the top of the
+/// screen down: a tile covers those behind it. `now` is its texture if that
+/// has another size now.
+fn draw_lines(list: &mut DrawList, now: Option<Texture>, map: &TileMap, view: Rect, origin: Vec2, frame_of: &[u16]) {
+    let (tex, cell) = (map.sheet.texture, map.tile_size);
+    let tex_size = now.unwrap_or(tex).size().max(Vec2::ONE);
+    let gone = |frame: Rect| now.is_some_and(|now| !inside(frame, now).size().cmpgt(Vec2::ZERO).all());
+    let uv_size = (map.sheet.frame_size / tex_size).into();
+    let (color, by_60) = (map.color.to_rgba8(), map.turns_by_60());
+    let by_y = list.sorts_y(map.z);
+    let seen = Rect {
+        min: view.min - origin,
+        max: view.max - origin,
+    };
+    for line in map.shape.lines(seen, cell, map.reach(), map.size.as_ivec2()) {
+        let first = list.len();
+        for i in 0..line.count {
+            let at = line.from + line.step * i;
+            let n = at.y as usize * map.size.x as usize + at.x as usize;
+            let mut tile = map.tiles[n];
+            if tile == TileMap::EMPTY {
+                continue;
+            }
+            if let Some(&shown) = frame_of.get(usize::from(tile)) {
+                tile = shown;
+            }
+            let frame = map.sheet.frame(u32::from(tile));
+            if gone(frame) {
+                continue;
+            }
+            let flip = map.flips.get(n).copied().unwrap_or(0);
+            let (corner, image) = (origin + map.shape.corner(at, cell), map.image_place(flip));
+            let (min, max) = (corner + image.min, corner + image.max);
+            let instance = if by_60 && flip != 0 {
+                let mirrored = |bit: u8| if flip & bit == 0 { 1.0 } else { -1.0 };
+                let size = (max - min) * Vec2::new(mirrored(TileMap::FLIP_X), mirrored(TileMap::FLIP_Y));
+                SpriteInstance::new(
+                    ((min + max) * 0.5).into(),
+                    size.into(),
+                    [0.5, 0.5],
+                    turn_of(flip),
+                    color,
+                )
+            } else {
+                let (corner, size, rotation) = flipped(flip, min, max);
+                SpriteInstance::new(corner.into(), size.into(), [0.0, 0.0], rotation, color)
+            };
+            let uv = uv_region((frame.min / tex_size).into(), uv_size);
+            list.push(tex.id, map.z, instance.with_uv(uv));
+        }
+        // They stand where a unit on such a cell does, in its middle.
+        if by_y {
+            let y = origin.y + map.shape.center(line.from, cell).y;
+            list.stand_at(first, list.len() - first, y);
+        }
+    }
+}
+
+/// How far `flip` turns a hexagonal tile.
+fn turn_of(flip: u8) -> f32 {
+    let by = |bit: u8, degrees: f32| if flip & bit == 0 { 0.0 } else { degrees };
+    (by(TileMap::TURN_60, 60.0) + by(TileMap::TURN_120, 120.0)).to_radians()
+}
+
 /// The most tiles drawn for one repeating map: more than any screen needs
 /// (every pixel of a 1440p one).
 const MOST_REPEATED: f32 = 4_000_000.0;
@@ -688,9 +876,16 @@ pub(crate) fn turned(rect: Rect, flip: u8) -> Rect {
 }
 
 /// From the pixels of a `size` image to where they are when it is drawn on
-/// `rect` flipped by `flip`, as [`draw_tilemaps`] draws a tile.
+/// `rect` flipped by `flip`, as [`draw_tilemaps`] draws a tile on a map of
+/// `shape`.
 #[cfg(feature = "physics")]
-pub(crate) fn image_to_cell(size: Vec2, rect: Rect, flip: u8) -> glam::Affine2 {
+pub(crate) fn image_to_cell(size: Vec2, rect: Rect, flip: u8, shape: TileShape) -> glam::Affine2 {
+    if matches!(shape, TileShape::Hexagon { .. }) {
+        let mirrored = |bit: u8| if flip & bit == 0 { 1.0 } else { -1.0 };
+        let mirror = Vec2::new(mirrored(TileMap::FLIP_X), mirrored(TileMap::FLIP_Y));
+        return glam::Affine2::from_scale_angle_translation(mirror * rect.size() / size, turn_of(flip), rect.center())
+            * glam::Affine2::from_translation(size * -0.5);
+    }
     let rect = turned(rect, flip);
     let place = |mut p: Vec2| {
         if flip & TileMap::FLIP_DIAGONAL != 0 {

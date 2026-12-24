@@ -481,7 +481,7 @@ fn check(game: Game) {
     let hier = state.clone();
     let frame = state.clone();
     let mut smoke = None;
-    game.sim_system(move |ctx| {
+    game.sim_system(move |ctx: &mut Ctx| {
         let mut s = sim.borrow_mut();
         s.ticks += 1;
         let tick = s.ticks;
@@ -545,14 +545,14 @@ fn check(game: Game) {
         }
     })
     // The hierarchy's update: the children follow the root.
-    .sim_system(move |ctx| {
+    .sim_system(move |ctx: &mut Ctx| {
         let ((), ms) = timed_call(|| ponko::systems::follow_attachments(ctx));
         let mut s = hier.borrow_mut();
         if (PROFILED_FROM..PROFILED_FROM + 20).contains(&s.ticks) {
             s.time("hierarchy/shared_level", ms);
         }
     })
-    .system(move |ctx| {
+    .system(move |ctx: &mut Ctx| {
         let mut s = frame.borrow_mut();
         if let Some(job) = &mut s.job
             && let Some(thread) = job.take()
@@ -1049,7 +1049,7 @@ fn bench(game: Game, workload: String) {
         }
         "par" => {
             let t = timings.clone();
-            game = game.sim_system(move |ctx| {
+            game = game.sim_system(move |ctx: &mut Ctx| {
                 let started = Instant::now();
                 ctx.world
                     .query::<(&mut Pos, &mut Vel)>()
@@ -1059,7 +1059,7 @@ fn bench(game: Game, workload: String) {
         }
         "jobs" => {
             let t = timings.clone();
-            game = game.system(move |_ctx| {
+            game = game.system(move |_ctx: &mut Ctx| {
                 let started = Instant::now();
                 let jobs: Vec<Job<f32>> = (0..16).map(|i| Job::spawn(move || job_work(i))).collect();
                 let sum: f32 = jobs.into_iter().map(Job::wait).sum();
@@ -1071,7 +1071,7 @@ fn bench(game: Game, workload: String) {
             // One tick of the boids example: its whole flocking system.
             let t = timings.clone();
             let mut flocking = boids::flocking(BOIDS_BOUNDS);
-            game = game.sim_system(move |ctx| {
+            game = game.sim_system(move |ctx: &mut Ctx| {
                 let started = Instant::now();
                 flocking(ctx);
                 t.borrow_mut().record(started.elapsed().as_secs_f64() * 1e3);
@@ -1082,7 +1082,7 @@ fn bench(game: Game, workload: String) {
     let frame = timings.clone();
     let mut smoke = None;
     let mut frames = 0u64;
-    game.system(move |ctx| {
+    game.system(move |ctx: &mut Ctx| {
         frames += 1;
         let t = frame.borrow();
         let done = t.runs.len() >= RUNS;
@@ -1264,7 +1264,7 @@ fn sweep(game: Game, kind: String) {
     let mut smoke = None;
     let mut ticks = 0u64;
     let allocator = kind == "allocator";
-    game.sim_system(move |ctx| {
+    game.sim_system(move |ctx: &mut Ctx| {
         ticks += 1;
         // The workers start a moment after the page; a sweep needs them
         // (at most 20 s: a page that isn't isolated sweeps without).

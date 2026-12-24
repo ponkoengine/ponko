@@ -85,7 +85,7 @@ fn the_schedule_lists_systems_in_run_order_with_phases() {
         .sim_system(moving)
         .add(Phase::Input, early)
         .add(Phase::AfterPhysics, rare.every(4))
-        .system(|_| {});
+        .system(|_: &mut Ctx| {});
     let d = diagnose(game, 3, |_| {});
     let sim: Vec<_> = d.systems.iter().filter(|s| s.sim).collect();
     let phases: Vec<_> = sim.iter().map(|s| s.phase.as_str()).collect();

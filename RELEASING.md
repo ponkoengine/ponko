@@ -165,10 +165,10 @@ release branch (`v0.1.1` on `release-0.1`, see
 `scripts/c-library.py` makes each archive from the tag's checkout. It builds
 `ponko_ffi` with its default features (`cargo build --release --locked
 --target <triple>`) and packs a folder `ponko-vX.Y.Z-<os>-<arch>` holding
-`include/ponko.h` and `include/ponko.hpp`, the shared and static libraries
-in `lib/` (`libponko_ffi.so` and `.a`, `libponko_ffi.dylib` and `.a`, or
-`ponko_ffi.dll`, its import library `ponko_ffi.dll.lib` and
-`ponko_ffi.lib`), `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`, and
+`include/ponko.h` and `include/ponko.hpp`, the shared library in `lib/`
+(`libponko_ffi.so`, `libponko_ffi.dylib`, or `ponko_ffi.dll` and its import
+library `ponko_ffi.dll.lib`), the CMake package in `lib/cmake/ponko/`
+(from `crates/ponko_ffi/cmake`), `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`, and
 `THIRD-PARTY-NOTICES.txt` for every library linked into it on that target.
 It refuses a library built for the wrong CPU and gives the macOS library the
 install name `@rpath/libponko_ffi.dylib` (the linker writes the path it was
@@ -177,7 +177,7 @@ Windows). `targets` lists the six, `--dry-run` shows the commands and the
 layout, and `--help` has the rest.
 
 `smoke <archive>` unpacks it elsewhere, builds `examples/cpp` against its
-`include/` and `lib/` the way the C/C++ chapter tells users to, and runs the
+CMake package the way the C/C++ chapter tells users to, and runs the
 C and C++ tests with ctest. Where the programs can't run on the machine it
 only builds them, and says so. Each `--target` is a whole extra release
 build: delete `target/<triple>` once its archive is uploaded.
