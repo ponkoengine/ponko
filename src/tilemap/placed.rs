@@ -128,7 +128,6 @@ struct Grid {
 /// On the root of a spawned level: what its file said, but for the tiles
 /// that its maps have.
 #[derive(Component)]
-#[component(no_reflect)]
 pub(super) struct LevelCells(Option<Box<Cells>>);
 
 struct Cells {
