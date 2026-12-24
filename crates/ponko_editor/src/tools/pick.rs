@@ -267,10 +267,11 @@ fn on_line(ray: &Ray, solid: bool, a: Vec3, b: Vec3) -> Vec3 {
     a + (b - a) * part.clamp(0.0, 1.0)
 }
 
-/// How low what is seen of `ids` in 3D reaches.
-pub fn lowest(stage: &Stage, ids: &Ids) -> Option<f32> {
+/// How low and how high what is seen of `ids` in 3D reaches.
+pub fn heights(stage: &Stage, ids: &Ids) -> Option<[f32; 2]> {
     let corners = stage.shown(ids.iter().copied()).flat_map(|spot| corners_of(spot, true));
-    corners.map(|corner| corner.y).reduce(f32::min)
+    let heights = corners.map(|corner| [corner.y; 2]);
+    heights.reduce(|[low, high], [a, b]| [low.min(a), high.max(b)])
 }
 
 /// The box around what is seen of `ids` in 2D.

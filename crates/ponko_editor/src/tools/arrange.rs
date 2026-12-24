@@ -105,8 +105,10 @@ pub fn drop(level: &mut Level) {
             continue;
         };
         let own: Ids = tree.with_descendants(id).into_iter().collect();
-        let low = pick::lowest(stage, &own).unwrap_or(at.position.y);
-        let middle = at.position.y.max(low + 0.05);
+        let [low, high] = pick::heights(stage, &own).unwrap_or([at.position.y; 2]);
+        // From its middle: a figure is where its feet are, and those may be
+        // in the ground.
+        let middle = low + ((high - low) * 0.5).max(0.05);
         let down = Ray::new(vec3(at.position.x, middle, at.position.z), Vec3::NEG_Y);
         let below = pick::surface(&level.doc, stage, &down, |id| !all.contains(&id));
         let ground = below.map_or(0.0, |(at, _)| at.y);

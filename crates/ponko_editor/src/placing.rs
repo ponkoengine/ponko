@@ -601,6 +601,8 @@ impl Held {
         if let Some(corners) = corners(view, id) {
             place.position += out_of(&corners, normal);
         }
+        // The corners come with the noise of floats: 0.50000006 m.
+        place.position = place.position.map(|v| round_to(v, 0.0001));
         let value = transform::write_3d(&place);
         view.doc
             .edit_merged(label, DRAG, |tx| transform::set(tx, id, "Transform3D", value));
@@ -747,7 +749,10 @@ fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> R
             let about: Value = serde_json::from_slice(&about).unwrap_or_default();
             let half = about["size"].as_f64().unwrap_or(0.0) as f32 / 2.0;
             middle = vec3(half, 0.0, half);
-            json!({ "TerrainFile": { "path": name } })
+            json!({
+                "TerrainFile": { "path": name },
+                "TerrainCollider": { "mesh": null, "friction": 0.5, "restitution": 0.0 },
+            })
         }
         AssetKind::Terrain => return only_3d("A terrain"),
         AssetKind::Prefab => {
