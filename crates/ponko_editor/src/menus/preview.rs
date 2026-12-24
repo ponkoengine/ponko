@@ -837,7 +837,7 @@ fn give(values: &Row, row: &mut UiRow) {
     for (name, value) in values {
         if let Value::Array(rows) = value {
             let rows = rows.iter().filter_map(Value::as_object);
-            row.fill(name, rows, |values, row| give(values, row));
+            row.fill(name, rows, give);
         } else if let Some(value) = var(value) {
             row.set(name, value);
         }
