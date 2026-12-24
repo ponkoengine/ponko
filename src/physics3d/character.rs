@@ -6,7 +6,7 @@ use rapier3d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
 use super::{Collider3D, Link, LinkKind, Physics3D, from_rp, groups_to_rp, to_rp};
-use crate::collision::{CollisionLayer, CollisionLayers};
+use crate::collision::{CollisionLayer, CollisionLayers, SurfaceId};
 use glam::{Quat, Vec3};
 use ponko_ecs::{Component, Entity, World};
 use rapier3d::parry::query::ShapeCastOptions;
@@ -78,9 +78,9 @@ pub struct Character3D {
     /// Stands on something, as of the last step.
     #[field(read_only)]
     pub grounded: bool,
-    /// What it stands on.
+    /// What it stands on, and what that is made of.
     #[serde(skip)]
-    pub ground: Option<Entity>,
+    pub ground: Option<Ground3D>,
     /// How fast what it stands on takes it along: a platform, a crate, a
     /// conveyor belt.
     #[field(read_only, unit = "m/s")]
@@ -96,6 +96,32 @@ pub struct Character3D {
     /// inside. [`fits`](Self::fits) tells before.
     #[field(read_only)]
     pub stuck: bool,
+}
+
+/// What a character stands on ([`Character3D::ground`]; `d3::Ground`).
+///
+/// ```
+/// use ponko::prelude::*;
+/// /// The sound of the player's next step.
+/// fn step_sound(world: &World, player: Entity) -> Option<&'static str> {
+///     let ground = world.get::<ponko::d3::Character>(player)?.ground?;
+///     Some(match ground.surface.as_str() {
+///         "grass" => "sounds/rustle.ogg",
+///         "metal" => "sounds/clank.ogg",
+///         _ => "sounds/step.ogg",
+///     })
+/// }
+/// # let _ = step_sound;
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ground3D {
+    /// The entity whose collider is under its feet.
+    pub entity: Entity,
+    /// The direction the ground faces there.
+    pub normal: Vec3,
+    /// What it is made of there, as [`Ctx::surface`](crate::ctx::Ctx::surface)
+    /// tells it.
+    pub surface: SurfaceId,
 }
 
 impl Default for Character3D {
@@ -317,7 +343,7 @@ pub(super) struct Plan {
     desired: Vec3,
     moved: rapier3d::control::EffectiveCharacterMovement,
     /// What it stands on after the move, and how fast that takes it along.
-    ground: Option<(Entity, Vec3)>,
+    ground: Option<(Ground3D, Vec3)>,
     /// How far it goes with it: until something is in the way.
     ride: Vec3,
     cramped: bool,
@@ -434,7 +460,8 @@ fn plan_from(
     // only on some steps, and can hold it fast when it walks there. On one, it
     // is told of no bodies: everything stands still, and the ride below is all
     // of what the ground does.
-    let rides = c.grounded && (c.ground_velocity != Vec3::ZERO || c.ground.is_some_and(|e| physics.is_kinematic(e)));
+    let rides =
+        c.grounded && (c.ground_velocity != Vec3::ZERO || c.ground.is_some_and(|g| physics.is_kinematic(g.entity)));
     if rides {
         queries.bodies = &NO_BODIES;
     }
@@ -463,8 +490,8 @@ fn plan_from(
     if moved.grounded {
         let feet = feet + from_rp(moved.translation);
         let there = rp::Pose::from_translation(to_rp(feet + up * capsule.center()));
-        if let Some((e, under, velocity)) = ground_under(physics, filter, &shape, &there, feet, dt) {
-            ground = Some((e, velocity));
+        if let Some((g, under, velocity)) = ground_under(physics, filter, &shape, &there, feet, dt) {
+            ground = Some((g, velocity));
             ride = carried(physics, filter, &shape, &there, under, velocity * dt);
         }
     }
@@ -494,7 +521,7 @@ fn ground_under(
     there: &rp::Pose,
     feet: Vec3,
     dt: f32,
-) -> Option<(Entity, Option<rp::RigidBodyHandle>, Vec3)> {
+) -> Option<(Ground3D, Option<rp::RigidBodyHandle>, Vec3)> {
     let world = &physics.world;
     let options = ShapeCastOptions {
         max_time_of_impact: SKIN * 4.0,
@@ -504,8 +531,8 @@ fn ground_under(
     };
     let down = to_rp(Vec3::NEG_Y);
     let queries = world.query_pipeline_with_filter(filter);
-    let (collider, hit) = queries.cast_shape(there, down, shape, options)?;
-    let collider = world.colliders.get(collider)?;
+    let (handle, hit) = queries.cast_shape(there, down, shape, options)?;
+    let collider = world.colliders.get(handle)?;
     let entity = Entity::from_bits(collider.user_data as u64);
     let body = collider.parent().and_then(|b| world.bodies.get(b));
     let mut velocity = physics.surface_velocity(entity, collider, from_rp(hit.normal1));
@@ -518,7 +545,13 @@ fn ground_under(
         let turn = Quat::from_scaled_axis(from_rp(body.angvel()) * dt);
         velocity += from_rp(body.linvel()) + (turn * (feet - center) - (feet - center)) / dt;
     }
-    Some((entity, collider.parent(), velocity))
+    let triangle = physics.triangle(handle, hit.subshape1);
+    let ground = Ground3D {
+        entity,
+        normal: from_rp(hit.normal1),
+        surface: physics.surface_at(entity, from_rp(hit.witness1), triangle),
+    };
+    Some((ground, collider.parent(), velocity))
 }
 
 /// How much of `ride` a character on `under` goes before something else is
@@ -556,7 +589,7 @@ impl Plan {
         let was = std::mem::take(&mut c.ground_velocity);
         c.velocity = self.velocity_after();
         c.grounded = self.moved.grounded;
-        c.ground = self.ground.map(|(e, _)| e);
+        c.ground = self.ground.map(|(g, _)| g);
         c.cramped = self.cramped;
         c.stuck = self.stuck;
         if c.grounded {

@@ -2565,6 +2565,11 @@
     "spawn": {
       "anyOf": [{ "type": "string" }, { "const": true }],
       "description": "a named spawn point; true names it after the node"
+    },
+    "surface": {
+      "description": "what it is made of, for shots and steps: \"wood\", \"metal\"",
+      "minLength": 1,
+      "type": "string"
     }
   },
   "resources": []

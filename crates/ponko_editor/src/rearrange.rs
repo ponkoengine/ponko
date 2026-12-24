@@ -229,17 +229,26 @@ fn delete_now(editor: &mut Editor, names: &[String]) {
     project.rescan();
     match done {
         Ok(step) => {
-            for name in &closed {
-                if editor.level_named(name).is_some_and(|l| !l.doc.is_dirty()) {
-                    editor.close_level(name);
-                }
-            }
+            close_gone(editor, &step);
             let looks = &mut editor.workspace.files;
             looks.recent.retain(|n| !closed.contains(n));
             looks.favourites.retain(|n| !closed.contains(n));
             finished(editor, step, Vec::new());
         }
         Err(error) => editor.toast(Weight::Error, format!("Not deleted: {error}")),
+    }
+}
+
+/// Closes the levels whose files `step` took away. One with changes that
+/// aren't saved stays: they are only there.
+fn close_gone(editor: &mut Editor, step: &Step) {
+    let gone = editor
+        .levels
+        .iter()
+        .filter(|l| !l.doc.is_dirty() && step.took_away(&l.path));
+    let gone: Vec<String> = gone.map(|l| l.name.clone()).collect();
+    for name in &gone {
+        editor.close_level(name);
     }
 }
 
@@ -425,6 +434,7 @@ pub fn undo(editor: &mut Editor, redo: bool) {
         }
     }
     let levels = go_on(editor, &step, levels);
+    close_gone(editor, &step);
     let text = if redo { "Done again" } else { "Undone" };
     editor.toast(Weight::Info, format!("{text}: {}", step.label));
     let at = now(editor);
@@ -1161,6 +1171,29 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         panic!("the index doesn't come");
+    }
+
+    #[test]
+    fn deleting_a_file_again_closes_it_again() {
+        let mut editor = reef("deleted_again");
+        editor.load_level("crab.json").unwrap();
+        delete(&mut editor, vec!["crab.json".into()]);
+        assert!(editor.level_named("crab.json").is_none(), "its file is gone");
+        undo(&mut editor, false);
+        editor.load_level("crab.json").unwrap();
+        undo(&mut editor, true);
+        assert!(
+            editor.level_named("crab.json").is_none(),
+            "nothing says saved without a file"
+        );
+
+        // What isn't saved is only here.
+        undo(&mut editor, false);
+        editor.load_level("crab.json").unwrap();
+        let level = editor.level_mut().unwrap();
+        level.doc.edit("Add", |tx| tx.spawn(Entity::new(json!({}))));
+        undo(&mut editor, true);
+        assert!(editor.level_named("crab.json").is_some());
     }
 
     #[test]

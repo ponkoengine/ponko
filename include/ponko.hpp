@@ -1076,6 +1076,17 @@ using character3d = PonkoCharacter3D;
 /// The built-in `Joint2D` component (Rust `d2::Joint`): holds two bodies together. Make one with hinge_joint2d
 /// and friends.
 using joint2d = PonkoJoint2D;
+/// The built-in `Surface` component (Rust `Surface`): what an entity and all that is attached to it is
+/// made of, for sounds, dust and bullet holes. Make one with surface_of; ctx::surface tells it of a hit.
+using surface = PonkoSurface;
+/// The number of the surface called `name`, the same as long as the program runs; 0 for "". What
+/// ctx::surface and character3d::ground_surface give.
+inline std::uint32_t surface_id(const char* name) { return ponko_surface_id(name); }
+/// The name of surface `id`, "" for 0.
+inline const char* surface_name(std::uint32_t id) { return ponko_surface_name(id); }
+/// A surface called `name`, with its collider's friction and bounciness:
+/// `world.spawn(at, collider3d_box({1, 1, 1}), surface_of("wood"))`.
+inline surface surface_of(const char* name) { return ponko_surface(name); }
 /// The built-in `Joint3D` component (Rust `d3::Joint`): holds two bodies together. Make one with hinge_joint3d
 /// and friends.
 using joint3d = PonkoJoint3D;
@@ -1107,10 +1118,8 @@ inline collision_groups collision_layer(const char* name) {
 }
 /// What a filter3d holds; build one with ponko::filter3d.
 struct query_filter3d {
-    /// Look through `exclude_entity`.
-    bool exclude = false;
-    /// The entity to look through, when `exclude`.
-    std::uint64_t exclude_entity = 0;
+    /// What it looks through (filter3d::exclude, exclude_tree).
+    PonkoExcluded exclude{};
     /// The query touches colliders as a collider with these groups would.
     collision_groups groups = ponko_collision_groups_all();
     /// Sees sensors as well.
@@ -1557,13 +1566,22 @@ inline friction_curve friction_curve_sideways() { return ponko_friction_curve_si
 inline collision_groups groups(std::uint32_t memberships, std::uint32_t filter) { return {memberships, filter}; }
 /// In every group, touching every group: what a new collider has (Rust `CollisionGroups::default()`).
 inline collision_groups collision_groups_all() { return ponko_collision_groups_all(); }
+namespace detail {
+inline void exclude(PonkoExcluded& through, entity e, bool tree) {
+    if (ponko_excluded_add(&through, e, tree) != PONKO_OK) throw std::invalid_argument(ponko_last_error());
+}
+}
 /// What a 2D query sees: every solid collider (no sensors) in every group by default (Rust `d2::QueryFilter`).
 struct filter2d {
     PonkoQueryFilter2D raw{};
     /// The groups the query touches as; the C calls take them next to `raw`.
     collision_groups raw_groups = ponko_collision_groups_all();
-    /// Ignores entity `e` (say, the one casting).
-    filter2d& exclude(entity e) { raw.exclude = true; raw.exclude_entity = e; return *this; }
+    /// Looks through `e` (say, the one casting). Each call adds one, up to eight; more throw
+    /// std::invalid_argument: put them on a collision layer of their own.
+    filter2d& exclude(entity e) { detail::exclude(raw.exclude, e, false); return *this; }
+    /// Looks through `e` and everything attached to it: the player with the gun in their hand
+    /// (Rust `QueryFilter::exclude_tree`).
+    filter2d& exclude_tree(entity e) { detail::exclude(raw.exclude, e, true); return *this; }
     /// Sees only the colliders on these layers: `.layers({"wall", "door"})` (Rust `QueryFilter::layers`).
     filter2d& layers(std::initializer_list<const char*> names) {
         raw_groups = ponko_collision_layers(names.begin(), names.size());
@@ -1578,8 +1596,12 @@ struct filter2d {
 /// What a 3D query sees: every solid collider (no sensors) by default.
 struct filter3d {
     query_filter3d raw{};
-    /// Looks through `e` (say, the one casting).
-    filter3d& exclude(entity e) { raw.exclude = true; raw.exclude_entity = e; return *this; }
+    /// Looks through `e` (say, the one casting). Each call adds one, up to eight; more throw
+    /// std::invalid_argument: put them on a collision layer of their own.
+    filter3d& exclude(entity e) { detail::exclude(raw.exclude, e, false); return *this; }
+    /// Looks through `e` and everything attached to it: the player with the gun in their hand
+    /// (Rust `QueryFilter::exclude_tree`).
+    filter3d& exclude_tree(entity e) { detail::exclude(raw.exclude, e, true); return *this; }
     /// Sees only the colliders on these layers: `.layers({"wall", "door"})` (Rust `QueryFilter::layers`).
     filter3d& layers(std::initializer_list<const char*> names) {
         raw.groups = ponko_collision_layers(names.begin(), names.size());
@@ -2131,7 +2153,6 @@ inline query_filter_ex query_filter_ex_defaults() {
 inline query_filter_ex query_filter_ex_of(const filter2d& f) {
     query_filter_ex x = query_filter_ex_defaults();
     x.exclude = f.raw.exclude;
-    x.exclude_entity = f.raw.exclude_entity;
     x.groups = f.raw_groups;
     x.sensors = f.raw.sensors;
     return x;
@@ -2140,7 +2161,6 @@ inline query_filter_ex query_filter_ex_of(const filter2d& f) {
 inline query_filter_ex query_filter_ex_of(const filter3d& f) {
     query_filter_ex x = query_filter_ex_defaults();
     x.exclude = f.raw.exclude;
-    x.exclude_entity = f.raw.exclude_entity;
     x.groups = f.raw.groups;
     x.sensors = f.raw.sensors;
     return x;
@@ -3320,6 +3340,7 @@ protected:
         else if constexpr (std::is_same<T, character3d>::value) status = ponko_character3d_component(world, &id);
         else if constexpr (std::is_same<T, joint3d>::value) status = ponko_joint3d_component(world, &id);
         else if constexpr (std::is_same<T, joint2d>::value) status = ponko_joint2d_component(world, &id);
+        else if constexpr (std::is_same<T, surface>::value) status = ponko_surface_component(world, &id);
         else if constexpr (std::is_same<T, contact_modifier3d>::value) status = ponko_contact_modifier3d_component(world, &id);
         else if constexpr (std::is_same<T, vehicle3d>::value) status = ponko_vehicle3d_component(world, &id);
         else if constexpr (std::is_same<T, terrain_collider>::value) status = ponko_terrain_collider_component(world, &id);
@@ -3440,8 +3461,9 @@ protected:
         static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, sprite>...>::value,
                       "sprite is not a query column: query transform2d (and your own components) instead");
         static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, rigid_body>..., std::is_same<detail::bare<Ts>, collider>...,
-                                        std::is_same<detail::bare<Ts>, character2d>..., std::is_same<detail::bare<Ts>, joint2d>...>::value,
-                      "rigid_body, collider, character2d and joint2d are not query columns: use get/set (velocity is fine)");
+                                        std::is_same<detail::bare<Ts>, character2d>..., std::is_same<detail::bare<Ts>, joint2d>...,
+                                        std::is_same<detail::bare<Ts>, surface>...>::value,
+                      "rigid_body, collider, character2d, joint2d and surface are not query columns: use get/set (velocity is fine)");
         static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, rigid_body3d>..., std::is_same<detail::bare<Ts>, collider3d>...,
                                         std::is_same<detail::bare<Ts>, character3d>..., std::is_same<detail::bare<Ts>, joint3d>...,
                                         std::is_same<detail::bare<Ts>, contact_modifier3d>...>::value,
@@ -14239,6 +14261,21 @@ public:
         detail::check(ponko_ctx_physics3d_clear_terrain_rebuild(raw_));
         owner_->terrain_rebuild = nullptr;
     }
+    /// The name of what a query hit is made of there, for the sound and the hole, "" if nobody said (Rust
+    /// `Ctx::surface`): the entity's surface, else the material of the triangle, the layer painted on a
+    /// terrain, or the surface of what it is attached to.
+    const char* surface(const hit3d& hit) const {
+        std::uint32_t id = 0;
+        detail::check(ponko_ctx_surface3d(raw_, &hit, &id));
+        return ponko_surface_name(id);
+    }
+    /// The name of what a 2D query hit is made of: of a level's tiles, their class.
+    const char* surface(const ray_hit& hit) const {
+        std::uint32_t id = 0;
+        detail::check(ponko_ctx_surface(raw_, &hit, &id));
+        return ponko_surface_name(id);
+    }
+
     /// The closest collider a ray hits within `max_distance`.
     std::optional<hit3d> cast_ray3d(vec3 origin, vec3 direction, float max_distance, filter3d filter = {}) {
         const query_filter_ex f = query_filter_ex_of(filter);

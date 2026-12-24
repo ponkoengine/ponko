@@ -197,7 +197,7 @@ pub unsafe fn bake_navmesh(
 /// The versioned form of a 2D filter and its groups.
 pub fn filter2d(filter: PonkoQueryFilter2D, groups: PonkoCollisionGroups) -> PonkoQueryFilterEx {
     let mut x = query_filter();
-    (x.exclude, x.exclude_entity) = (filter.exclude, filter.exclude_entity);
+    x.exclude = filter.exclude;
     (x.groups, x.sensors) = (groups, filter.sensors);
     x
 }
