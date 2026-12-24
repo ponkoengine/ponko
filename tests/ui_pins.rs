@@ -224,13 +224,13 @@ mod three {
             .run_headless_with(8, |ctx| {
                 look(ctx);
                 ctx.world.spawn((
-                    d3::Transform::at(vec3(3.0, 0.0, 5.0)),
+                    d3::Transform::at(vec3(1.5, 0.0, 5.0)),
                     RigidBody::fixed(),
                     Collider::cuboid(vec3(1.5, 3.0, 0.2)),
                 ));
                 for (x, open) in [(-3.0, 1.0), (3.0, 0.0)] {
-                    let body = (RigidBody::fixed(), Collider::ball(0.5));
-                    let e = ctx.world.spawn((d3::Transform::at(vec3(x, 0.0, 0.0)), body));
+                    let at = d3::Transform::at(vec3(x, 0.0, 0.0));
+                    let e = ctx.world.spawn((at, RigidBody::fixed(), Collider::sphere(0.5)));
                     let id = tag(&mut ctx.ui, e, Vec3::ZERO);
                     let mut pin = ctx.ui.world_pin(id).unwrap();
                     pin.behind_walls = BehindWalls::Hide;

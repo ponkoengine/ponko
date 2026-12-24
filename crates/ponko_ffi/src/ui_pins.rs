@@ -103,9 +103,8 @@ pub extern "C" fn ponko_ui_world_pin(entity: u64, offset: PonkoVec3) -> PonkoUiW
 pub unsafe extern "C" fn ponko_ctx_ui_world_layer(ctx: *mut PonkoCtx, out_id: *mut u64) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
-        let out_id = out(out_id)?;
-        *out_id = with_ui(ctx, PONKO_UI_SCREEN, |ui| Ok(ui.make_world_layer().bits()))?;
-        Ok(())
+        let id = with_ui(ctx, PONKO_UI_SCREEN, |ui| Ok(ui.make_world_layer().bits()))?;
+        out(out_id, id)
     })
 }
 
