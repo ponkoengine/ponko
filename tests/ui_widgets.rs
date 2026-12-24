@@ -1342,13 +1342,23 @@ fn a_key_binding_field_shows_the_players_own_keyboard_controller_and_language() 
             if frame == 0 {
                 ctx.world.insert_resource(std::mem::take(&mut strings));
                 let root = ctx.ui.root().layout(UiLayout::fill()).id();
-                for binding in [Key::W.into(), Key::Space.into(), GamepadButton::South.into(), Key::Semicolon.into()] {
+                for binding in [
+                    Key::W.into(),
+                    Key::Space.into(),
+                    GamepadButton::South.into(),
+                    Key::Semicolon.into(),
+                ] {
                     fields.push(ctx.ui.key_binding(root, Some(binding)).id());
                 }
                 ctx.ui.push_modeless(root);
                 ctx.ui.set_focus(fields[0]);
             }
-            names.push(fields.iter().map(|&f| ctx.ui.text(f).unwrap().to_string()).collect::<Vec<_>>());
+            names.push(
+                fields
+                    .iter()
+                    .map(|&f| ctx.ui.text(f).unwrap().to_string())
+                    .collect::<Vec<_>>(),
+            );
             match frame {
                 // Headless: a US keyboard, no controller.
                 1 => assert_eq!(names[1], ["W", "Space", "South", ";"]),
