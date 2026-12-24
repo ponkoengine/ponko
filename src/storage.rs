@@ -747,8 +747,9 @@ impl Storage {
 
     /// What a save of `slot` made now says about itself.
     fn about(&mut self, slot: &str) -> slots::About {
-        self.pictures.slot_changed(slot, self.note.picture);
-        slots::About::new(&self.note, self.beside.playtime)
+        let about = slots::About::new(&self.note, self.beside.playtime);
+        self.pictures.slot_changed(slot, self.note.picture.then_some(&about));
+        about
     }
 
     /// The names of the save slots [`save_world`](crate::ctx::Ctx::save_world) wrote (in either
@@ -790,7 +791,7 @@ impl Storage {
     pub fn delete_world(&mut self, slot: &str) -> Result<(), Error> {
         let files = self.files_of(slot)?;
         self.queue.wait_for(|n| files.iter().any(|file| n == file));
-        self.pictures.slot_changed(slot, false);
+        self.pictures.slot_changed(slot, None);
         self.backend.batch(&files[0], || {
             self.backend.delete_regions(&regions::folder(slot))?;
             let singles = files.iter().filter(|file| !file.ends_with('/'));
