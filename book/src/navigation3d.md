@@ -2,7 +2,8 @@
 
 > **Maturity: [tested](maturity.md).** Game: Shard Grove (crawlers on the
 > navmesh), headless only. Tests: `tests/navmesh3d.rs`,
-> `tests/navmesh3d_large.rs`, `tests/nav_links.rs`. Platforms: Linux, macOS and Windows, headless
+> `tests/navmesh3d_large.rs`, `tests/nav_links.rs`,
+> `tests/navmesh3d_rebake.rs`. Platforms: Linux, macOS and Windows, headless
 > (the workspace tests in the list of checks). Graphics: not involved.
 > Missing: Shard Grove's package played on each OS.
 
@@ -69,7 +70,8 @@ winding. Sources are copied: later mesh edits require another bake.
 A level made of solid things (from a [level file](scenes.md) or spawned in
 code) needs no list of meshes: with the `physics3d` feature, `bake_level` takes
 every collider that stands still, terrain included, so foes walk where the
-player can and around what stops them. Bake again after loading another level:
+player can and around what stops them. Bake again after loading another level
+(or [only the part that changed](#baking-while-the-game-runs)):
 
 ```rust
 # use ponko::prelude::*;
@@ -105,8 +107,8 @@ tiles. When a level would need more, the baker grows `tile_size` for you, up to
 square at the default cell size keeps 40-cell tiles, and the grown tiles reach
 about 5.2 km. It can be 8191 `cell_height`s high, 409 m at the
 default. Beyond that, raise `cell_size`; the error says which limit was hit
-and which setting to change. Bake time grows with the number of cells, about a
-second for a 500 m square at the defaults, so use a coarser `cell_size` and
+and which setting to change. Bake time grows with the number of cells
+([a table](#baking-while-the-game-runs)), so use a coarser `cell_size` and
 `cell_height` (for example 0.5 and 0.25) for the largest levels. Smaller tiles
 make carving cheaper, which is why the default is not larger.
 
@@ -459,8 +461,8 @@ With `avoidance: false`, no path queries or heap allocations occur in steady age
 paths and sample their heights.
 With 200 agents crossing a 100 m level of 100 pillars while one obstacle moves
 every tick in a corner, the median tick took 0.012 ms, and 1.1 ms with
-avoidance (`cargo run -p ponko_bench -- nav3d/200`, Apple M4 Max). Baking and obstacle scans are synchronous, so
-schedule large bakes outside latency-sensitive ticks. Ordered source geometry,
+avoidance (`cargo run -p ponko_bench -- nav3d/200`, Apple M4 Max). Bake large
+levels [on another thread](#baking-while-the-game-runs). Ordered source geometry,
 settings and updates are deterministic; the backend enables `libm` for consistent
 math. This does not establish cross-platform determinism for the rest of a game.
 
@@ -611,6 +613,93 @@ C and C++: `ponko_ctx_navmesh_to_bytes`, `ponko_ctx_load_navmesh_bytes`,
 `ctx.load_navmesh(bytes)` or `ctx.load_navmesh(path)`,
 `sources.hash_inputs(settings)`, `ctx.navmesh_inputs_hash()`). A load that
 fails leaves the navmesh the context had.
+
+## Baking while the game runs
+
+A bake uses all cores, and still takes longer than a frame. Do it on another
+thread, behind a loading screen or while the player is elsewhere, and put the
+finished mesh in when it is there:
+
+```rust
+# use ponko::prelude::*;
+use ponko::d3::NavMesh;
+use ponko::nav::{NavBakeError, NavBakeSettings, NavSource};
+use ponko::streaming::Job;
+
+struct Baking(Job<Result<NavMesh, NavBakeError>>);
+
+fn enter(ctx: &mut Ctx) {
+    let level = NavSource::from_level(ctx); // every solid thing that stands still
+    let settings = NavBakeSettings::default();
+    ctx.world.insert_resource(Baking(Job::spawn(move || NavMesh::bake(&level, settings))));
+}
+
+fn when_baked(ctx: &mut Ctx) {
+    let Some(baking) = ctx.world.get_resource_mut::<Baking>() else { return };
+    match baking.0.take() {
+        Some(Ok(mesh)) => ctx.world.insert_resource(mesh), // agents plan on it from now on
+        Some(Err(why)) => eprintln!("no navmesh: {why}"),
+        None => {}
+    }
+}
+```
+
+`NavSource::from_level` needs `physics3d`; without it, collect the sources as
+above. In a lockstep game, put the mesh in on the same tick on every machine:
+the bake is the same everywhere, but not when it ends.
+
+**A part again.** When a wall falls or a house is built, bake only where that
+is. `rebake` takes the whole level as it is now and a box around the change, and
+does the tiles the box touches:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+use ponko::nav::NavSource;
+
+fn wall_fell(ctx: &mut Ctx, wall: Entity, at: Vec3, size: Vec3) {
+    ctx.world.despawn(wall);
+    let level = NavSource::from_level(ctx);
+    let mesh = ctx.world.resource_mut::<d3::NavMesh>();
+    if let Err(why) = mesh.rebake(&level, at, size) {
+        eprintln!("{why}"); // it reaches past the level: bake all of it
+    }
+}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:nav_rebake}}
+```
+
+</div>
+</div>
+
+Agents walk on, and take the new way when it is shorter. Obstacles, links and
+costs stay. For something that comes and goes, such as a door, a
+[`NavObstacle`](#obstacles-while-they-walk) or a
+[link](#jumps-ladders-and-drops) costs less than baking.
+
+**How long it takes.** A floor with a house every 12 m, default settings. Apple M4
+Max (14 cores), macOS 27.2, rustc 1.100, a development build (`opt-level = 1`),
+other builds running (load average about 55); medians of 3 bakes, 15 for a part:
+
+| Level | Houses | Bake, all cores | One core | A house again |
+|---|---|---|---|---|
+| 100 m square | 64 | 51 ms | 0.45 s | 5 ms (9 tiles) |
+| 200 m | 256 | 0.21 s | 1.7 s | 7 ms (4 tiles) |
+| 400 m | 1,089 | 0.67 s | 7.2 s | 5 ms (4 tiles) |
+| 800 m | 4,356 | 2.6 s | 23 s | 14 ms (4 tiles) |
+
+With `carving` a bake took about as long, and a part 5 to 36 ms. A release build
+is much faster: on an idle machine one core baked such an 800 m level in 2.4 s.
+In a browser without threads one
+core does it all, and a `Job` runs when it is spawned: keep the mesh in a file
+there ([Baking ahead of time](#baking-ahead-of-time)).
 
 ## Crowd avoidance
 

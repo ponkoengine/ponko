@@ -3038,6 +3038,15 @@ static void navigation_save_load() {
         // It still carves: a box on the line closes it.
         ctx.set_nav_carve_obstacle(ctx.world().spawn(), {0, 1, 6}, {2, 2, 2});
 
+        // A house is built, and only the tiles around it are baked.
+        ponko::nav_sources built;
+        built.add_mesh(ponko::mesh_data::plane(20), ponko::transform3d_at({0, 0, 0}));
+        built.add_mesh(ponko::mesh_data::cube(3), ponko::transform3d_at({4, 1, 4}));
+        CHECK(ctx.navmesh_sample_position({4, 0, 4}, 0.3f));
+        CHECK(ctx.navmesh_rebake(built, {4, 1, 4}, {3, 3, 3}) <= 9);
+        CHECK(!ctx.navmesh_sample_position({4, 0, 4}, 0.3f));
+        throws([&] { ctx.navmesh_rebake(built, {4, NAN, 4}, {3, 3, 3}); });
+        ctx.load_navmesh(bytes);
         // A damaged file throws, and the navmesh stays.
         auto damaged = bytes;
         damaged[damaged.size() / 2] ^= 1;

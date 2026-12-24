@@ -11075,6 +11075,14 @@ public:
         x.settings = settings;
         bake_navmesh(sources, x);
     }
+    /// Bakes only the part of the navmesh again that the box of whole `size` around `center` touches: a wall
+    /// fell, a house was built. `sources` is the whole level as it is now. Returns how many tiles that were.
+    /// Throws, and the mesh stays, when the change reaches past the ground the mesh was baked for.
+    std::size_t navmesh_rebake(const nav_sources& sources, vec3 center, vec3 size) {
+        std::size_t tiles = 0;
+        detail::check(ponko_ctx_navmesh_rebake(raw_, sources.raw(), center, size, &tiles));
+        return tiles;
+    }
     /// The baked navmesh as bytes for a file (Rust `NavMesh::to_bytes`). It holds the bake only: obstacles
     /// and carving are not in it. Throws ponko::error with no navmesh.
     std::vector<std::uint8_t> navmesh_to_bytes() const {

@@ -8110,6 +8110,12 @@ enum PonkoStatus ponko_nav_sources_add_mesh(struct PonkoNavSources *sources_,
                                             const struct PonkoMeshData *data,
                                             struct PonkoTransform3D transform);
 
+enum PonkoStatus ponko_ctx_navmesh_rebake(struct PonkoCtx *ctx,
+                                          const struct PonkoNavSources *sources,
+                                          struct PonkoVec3 center,
+                                          struct PonkoVec3 size,
+                                          size_t *out_tiles);
+
 enum PonkoStatus ponko_ctx_navmesh_to_bytes(struct PonkoCtx *ctx,
                                             uint8_t *buffer,
                                             size_t capacity,

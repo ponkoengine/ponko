@@ -4241,6 +4241,13 @@ static void navigation_guide() {
                 ctx.bake_navmesh(sources, settings); // damaged, or from another version of Ponko
             }
             // ANCHOR_END: nav_load
+            // ANCHOR: nav_rebake
+            // The gate falls: the level as it is now, and where it changed.
+            ponko::nav_sources open;
+            open.add_mesh(ponko::mesh_data::plane(30), ponko::transform3d_at({0, 0, 0}));
+            ctx.navmesh_rebake(open, {0, 2, 0}, {4, 4, 4});
+            // ANCHOR_END: nav_rebake
+            ctx.bake_navmesh(sources, settings);
             // ANCHOR: nav_query
             start = ctx.navmesh_sample_position({-8, 1, 0}, 2).value();
             auto corners = ctx.navmesh_find_path(start, destination);
