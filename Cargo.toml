@@ -806,6 +806,10 @@ name = "audio3d"
 required-features = ["3d"]
 
 [[example]]
+name = "sound_rooms"
+required-features = ["physics3d"]
+
+[[example]]
 name = "net_messages"
 
 [[example]]

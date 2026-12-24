@@ -2476,8 +2476,11 @@ fn can_be_read(text: &str) -> Result<(), String> {
 /// A file named in UI file `base`: from the assets folder, as in code, or,
 /// starting with a dot, from the file's own.
 pub(super) fn file_beside(base: &str, name: &str) -> String {
+    use crate::assets::{beside, named::leaves_the_game};
     if name.starts_with("./") || name.starts_with("../") {
-        crate::assets::beside(base, name)
+        beside(base, name)
+    } else if leaves_the_game(name) && !leaves_the_game(base) {
+        beside("", name)
     } else {
         name.to_string()
     }

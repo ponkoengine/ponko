@@ -654,6 +654,65 @@ as that mesh stays as it is.
 In C++, `ctx.surface(hit)` is the name, and `character3d::ground_surface` a
 number for `ponko::surface_name`.
 
+### Heads, arms and legs: hit zones
+
+A character walks as a capsule. That is right for walls and wrong for bullets: a
+raised hand sticks out of it, and between the legs it is solid. `d3::HitZones`
+gives a character a head, a torso, arms and legs that move with its animation, and
+a query with `QueryFilter::shots()` hits those:
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../tests/hit_zones.rs:head_shot}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/cookbook.cpp:head_shot}}
+```
+
+</div>
+</div>
+
+`hit.entity` is the entity with the `HitZones`: the one with the skeleton, or the
+one its model is attached to. A character is hit once, at the nearest zone. All
+other queries go on seeing the capsule and no zones, so walking, doors and
+triggers stay as they were. Rays, the `cast_` queries, `overlap_sphere` and its
+like all work with `shots()`.
+
+`HitZones::humanoid()` finds the bones of a human by their names, as
+[animation retargeting](3d.md#retargeting-humanoid-animations) does, and takes the thickness from their length.
+A bone it can't find is left out and named once in the log. Other creatures get
+zones of your own, also next to the human ones:
+
+```rust
+# use ponko::prelude::*;
+# use ponko::d3::HitZones;
+# fn f(ctx: &mut Ctx, boss: Entity) {
+ctx.world.insert(boss, HitZones::new()
+    .capsule("body", "Spine", 0.4) // along the bone, 0.4 m thick each way
+    .sphere("eye", "Head", 0.12)
+    .offset(vec3(0.0, 0.1, 0.2)) // the eye: above and in front of the joint
+    .cuboid("shield", "LeftHand", vec3(0.1, 1.2, 0.8)));
+# }
+```
+
+Look at them with the [debug view](debug-draw.md) of the colliders: zones are red,
+with their names.
+
+- Zones have no bodies and cost the physics step nearly nothing. A shot looks at the
+  joints of the characters it comes near, and of those only at the bones with zones.
+- The pose is that of the simulation tick, so a shot hits the same with and without
+  a window and at every frame rate. A dedicated server needs the skeleton and the
+  clips of the model, not its meshes or textures.
+- They follow a [ragdoll](#ragdolls), and the scale of the entity. A hidden or
+  disabled character has no zones: give the dead no `HitZones` if shots should go
+  through them.
+
 ### Shape casts and the nearest surface
 
 A ray is a point moving along a line; a shape cast moves a whole sphere,

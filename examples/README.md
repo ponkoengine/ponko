@@ -104,6 +104,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 |---|---|---|
 | [audio_mixer](audio_mixer.rs) | A mixer from a data file: ducking and snapshots | – |
 | [audio3d](audio3d.rs) | Positional sound | `3d` |
+| [sound_rooms](sound_rooms.rs) | Rooms, doors and walls as they are heard: open a door, clap in a hall | `physics3d` |
 | [video_player](video_player.rs) | A WebM video drawn to a texture, with its sound (add `video` to play one) | – |
 
 ## Simulation at scale

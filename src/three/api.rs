@@ -3223,6 +3223,11 @@ impl Ctx {
                 ));
             });
         self.advance_animators(self.time.passed());
+        #[cfg(feature = "physics3d")]
+        {
+            // Frames show a moment between two ticks.
+            self.physics3d.zones.ahead = self.time.fixed_alpha() * self.time.fixed_dt();
+        }
         super::gltf_motion::frame(self);
         self.gfx.write_animated_morphs(&mut self.world);
     }
@@ -3233,6 +3238,10 @@ impl Ctx {
     pub(crate) fn advance_animators(&mut self, passed: Passed) {
         self.load_characters();
         self.follow_characters(passed);
+        #[cfg(feature = "physics3d")]
+        {
+            self.physics3d.zones.ahead += passed.game;
+        }
         #[cfg(feature = "physics3d")]
         let mut finished: Vec<ponko_ecs::Entity> = Vec::new();
         #[cfg(feature = "physics3d")]

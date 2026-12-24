@@ -76,6 +76,7 @@ use crate::hot_reload::Asset;
 use crate::reflect::WorldReflect;
 
 pub(crate) mod group;
+pub(crate) mod named;
 pub(crate) mod pack;
 pub(crate) mod parts;
 mod shapes;
@@ -684,6 +685,13 @@ fn search<'a>(
     packs: &[PackSource],
     ids: &dyn Fn() -> Vec<String>,
 ) -> Result<Found, crate::error::Error> {
+    if named::refused(name) {
+        let message = format!(
+            "\"{name}\" lies outside of the game: a world, a level or a prefab names files in assets/, and only the \
+             game's code opens others"
+        );
+        return Err(crate::error::Error::not_found(name, message));
+    }
     if let Some((file, _)) = parts::split(name) {
         // What is read of it is picked from the whole file.
         let found = search(file, sources, packs, ids)?;
@@ -1031,12 +1039,18 @@ pub(crate) fn composed(name: &str) -> std::borrow::Cow<'_, str> {
 /// slip, as nobody sees it: any way finds the file, here and there.
 #[cfg(not(target_arch = "wasm32"))]
 fn find_file(name: &str) -> Result<PathBuf, Option<String>> {
+    if named::refused(name) {
+        return Err(None);
+    }
     let mut wrong = None;
     for root in labelled_asset_roots() {
         let candidate = root.path.join(name);
         if candidate.is_file() {
             match real_name(&root.path, name) {
-                None => return Ok(candidate),
+                None => {
+                    named::opened(name);
+                    return Ok(candidate);
+                }
                 Some(real) => wrong = wrong.or(Some(real)),
             }
         } else if !name.is_ascii()
@@ -1112,7 +1126,7 @@ fn other_accents(root: &Path, name: &str) -> Option<PathBuf> {
 /// can't be packed at all and are left alone.
 #[cfg(not(target_arch = "wasm32"))]
 fn real_name(root: &Path, name: &str) -> Option<String> {
-    if Path::new(name).is_absolute() {
+    if Path::new(name).is_absolute() || climbs_out(name) {
         return None;
     }
     let clean = if cfg!(windows) || !name.contains('\\') {
@@ -1120,9 +1134,6 @@ fn real_name(root: &Path, name: &str) -> Option<String> {
     } else {
         name.to_string() // a plain character of the name here
     };
-    if clean.starts_with("..") {
-        return None;
-    }
     let mut folder = root.to_path_buf();
     let mut real = String::with_capacity(clean.len());
     for part in clean.split('/') {
@@ -1134,6 +1145,20 @@ fn real_name(root: &Path, name: &str) -> Option<String> {
         real.push_str(&part);
     }
     (composed(&real) != composed(name)).then_some(real)
+}
+
+/// Whether `name` climbs out of the folder it is in.
+#[cfg(not(target_arch = "wasm32"))]
+fn climbs_out(name: &str) -> bool {
+    let mut deep = 0_i32;
+    name.split(['/', '\\']).any(|part| {
+        deep += match part {
+            "" | "." => 0,
+            ".." => -1,
+            _ => 1,
+        };
+        deep < 0
+    })
 }
 
 /// How `name` in `folder` is spelled there. Folders are listed once and
@@ -1368,6 +1393,9 @@ pub(crate) fn read(path: &Path) -> std::io::Result<Vec<u8>> {
 /// Where asset `name` is on the disk, or would be if it were there; `None`
 /// for one in a pack.
 pub(crate) fn place_of(sources: &SharedSources, name: &str) -> Option<PathBuf> {
+    if named::refused(name) {
+        return None;
+    }
     match sources.locate(name) {
         Some(Origin::File(file)) => Some(file),
         Some(_) => None,

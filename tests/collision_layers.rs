@@ -184,13 +184,15 @@ fn files_name_the_layer() {
 
 #[test]
 fn a_tiled_property_names_the_layer_of_solid_tiles() {
-    let tiles = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tilemaps/tiles.png");
+    let tiles = TempAsset::new("tiles.png");
+    std::fs::write(tiles.path(), include_bytes!("fixtures/tilemaps/tiles.png")).unwrap();
+    let image = tiles.name();
     let map = TempAsset::with_contents(
         "layers.tmx",
         &format!(
             r#"<map version="1.10" orientation="orthogonal" width="3" height="1" tilewidth="16" tileheight="16">
  <tileset firstgid="1" name="t" tilewidth="16" tileheight="16" tilecount="4" columns="4">
-  <image source="{tiles}" width="64" height="16"/>
+  <image source="{image}" width="64" height="16"/>
   <tile id="1"><properties><property name="collision_layer" value="enemy"/></properties></tile>
  </tileset>
  <layer id="1" name="ground" width="3" height="1">

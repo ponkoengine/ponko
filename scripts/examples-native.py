@@ -126,6 +126,7 @@ EXAMPLES = {
     "skeleton2d": {"keys": ["Left", "Right", "Space"]},
     "skinning": {"keys": []},
     "sky_kit": {"keys": ["Space", "C", "Q", "Space"]},
+    "sound_rooms": {"keys": ["E", "C", "W"]},
     "split_screen": {"keys": ["W", "Up", "Tab", "Tab"]},
     "sprite_effects": {"keys": []},
     "looks2d": {"keys": []},

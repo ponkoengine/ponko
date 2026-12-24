@@ -1912,7 +1912,7 @@ impl Ctx {
     }
 
     fn add_needs_of_prefab(&mut self, index: usize, file: &crate::scene::PrefabFile) {
-        for inner in file.includes() {
+        for inner in file.includes().filter(|inner| super::named::data_may_name(inner)) {
             self.add_scene(index, inner);
         }
         for entry in &file.entries {
@@ -1979,13 +1979,19 @@ impl Ctx {
                     item.kept = kept;
                     self.add_item(index, item);
                 }
-                Found::Prefab(path) => self.add_scene(index, &path),
+                Found::Prefab(path) if super::named::data_may_name(&path) => self.add_scene(index, &path),
+                Found::Prefab(_) => {}
             }
         }
     }
 
     /// Adds `item` to group `index`, unless it has it.
     fn add_item(&mut self, index: usize, item: Item) {
+        // What a level names from outside of the game isn't read ahead;
+        // loading the level says so.
+        if item.stands_in.is_some() && !super::named::data_may_name(&item.path) {
+            return;
+        }
         let group = &mut self.assets.groups.list[index];
         let same = |other: &&mut Item| other.path == item.path && other.kind.loads_like(&item.kind);
         match group.items.iter_mut().find(same) {
