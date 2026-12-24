@@ -10,13 +10,13 @@
 //! `ponko_query` callback too (a ground check for each entity a query
 //! visits), though not in `ponko_query_par`.
 //!
-//! `PonkoQueryFilter2D` (ABI 2) has no groups field, so these calls take
-//! the groups as their own `PonkoCollisionGroups` argument: pass
-//! `ponko_collision_groups_all()` to see every group.
+//! The exported queries are in `collision_ex.rs`: they read the versioned
+//! `PonkoQueryFilterEx` and call the functions here, with the filter and its
+//! groups apart.
 use crate::types::{PonkoEntity, PonkoVec2};
 use crate::{PonkoCollider, PonkoCollisionGroups, PonkoCtx, PonkoQueryFilter2D, PonkoRayHit, PonkoStatus, PonkoWorld};
 
-/// The nearest point of a collider to a point (`ponko_ctx_closest_point2d`).
+/// The nearest point of a collider to a point (`ponko_ctx_closest_point2d_ex`).
 /// ```
 /// let h = ponko_ffi::PonkoPointHit2D::default();
 /// assert!(!h.inside);
@@ -35,7 +35,7 @@ pub struct PonkoPointHit2D {
 }
 
 /// How deep a shape sinks into one collider and the way out
-/// (`ponko_ctx_penetrations2d`).
+/// (`ponko_ctx_penetrations2d_ex`).
 /// ```
 /// let p = ponko_ffi::PonkoPenetration2D::default();
 /// assert_eq!(p.depth, 0.0);
@@ -53,10 +53,11 @@ pub struct PonkoPenetration2D {
     pub depth: f32,
 }
 
-/// Puts `entity`'s 2D collider in `groups`: it touches only colliders whose
-/// groups agree, and only queries whose groups agree see it. Setting a
-/// `PonkoCollider` with `ponko_set` gives it every group again
-/// (`PonkoCollider` has no groups field in ABI 2), so set groups after it.
+/// Puts `entity`'s 2D collider on a layer (`ponko_collision_layer("wall")`)
+/// or in groups by hand: it touches only colliders whose layer or groups
+/// agree, and only queries that look for them see it. Setting a
+/// `PonkoCollider` with `ponko_set` puts it back on `"default"`
+/// (`PonkoCollider` has no groups field), so call this after it.
 /// `PONKO_NOT_FOUND` if the entity has no 2D collider.
 /// # Safety
 /// Live world, outside query callbacks.
@@ -75,7 +76,7 @@ pub unsafe extern "C" fn ponko_set_collider_groups(
     unsafe { imp::set_groups(world, entity, groups) }
 }
 
-/// `entity`'s 2D collider groups into `*out_groups`. `PONKO_NOT_FOUND` if
+/// `entity`'s 2D collider layer or groups into `*out_groups`. `PONKO_NOT_FOUND` if
 /// it has no 2D collider.
 /// # Safety
 /// Live world, outside query callbacks; writable output.
@@ -95,22 +96,70 @@ pub unsafe extern "C" fn ponko_collider_groups(
     unsafe { imp::groups(world, entity, out_groups) }
 }
 
-/// The closest collider a ray from `origin` towards `direction` hits within
-/// `max_distance` (Rust `d2::Physics::cast_ray`), seen through `filter` and
-/// `groups`. `*out_found` says whether anything was hit; `*out_hit` is
-/// written only then.
+/// Makes `entity`'s 2D collider solid only from the side `up` points to, in
+/// the entity's own frame (y is down: `{0, -1}` is a platform to jump up
+/// through and stand on); `{0, 0}` makes it solid all round again. Setting a
+/// `PonkoCollider` with `ponko_set` does too, so call this after it.
+/// `PONKO_NOT_FOUND` if the entity has no 2D collider.
 /// # Safety
-/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`); writable outputs.
+/// Live world, outside query callbacks.
 /// ```
 /// use ponko_ffi::*;
-/// let (mut found, mut hit) = (false, PonkoRayHit::default());
-/// let s = unsafe { ponko_ctx_cast_ray2d(std::ptr::null_mut(), Default::default(), Default::default(), 1.0, Default::default(), ponko_collision_groups_all(), &mut found, &mut hit) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
+/// let s = unsafe { ponko_set_collider_one_way(std::ptr::null_mut(), 0, PonkoVec2 { x: 0.0, y: -1.0 }) };
+/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT); // no world
 /// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_ray2d_ex")]
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_set_collider_one_way(world: *mut PonkoWorld, entity: u64, up: PonkoVec2) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { imp::set_one_way(world, entity, up) }
+}
+
+/// The side `entity`'s 2D collider is solid from into `*out_up`, `{0, 0}`
+/// for all of them. `PONKO_NOT_FOUND` if it has no 2D collider.
+/// # Safety
+/// Live world, outside query callbacks; writable output.
+/// ```
+/// use ponko_ffi::*;
+/// let mut up = PonkoVec2::default();
+/// let s = unsafe { ponko_collider_one_way(std::ptr::null_mut(), 0, &mut up) };
+/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT); // no world
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_collider_one_way(
+    world: *mut PonkoWorld,
+    entity: u64,
+    out_up: *mut PonkoVec2,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { imp::one_way(world, entity, out_up) }
+}
+
+/// Lets `entity` fall through the one-way colliders it stands on (Rust
+/// `d2::Physics::drop_through`), for "down and jump". `*out_dropped` is
+/// false if it stands on none.
+/// # Safety
+/// Live ctx, outside query callbacks; writable output.
+/// ```
+/// use ponko_ffi::*;
+/// let mut dropped = false;
+/// let s = unsafe { ponko_ctx_drop_through(std::ptr::null_mut(), 0, &mut dropped) };
+/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT); // no ctx
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_drop_through(
+    ctx: *mut PonkoCtx,
+    entity: u64,
+    out_dropped: *mut bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { imp::drop_through(ctx, entity, out_dropped) }
+}
+
+/// `ponko_ctx_cast_ray2d_ex`, its descriptor read.
+/// # Safety
+/// As `ponko_ctx_cast_ray2d_ex`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ponko_ctx_cast_ray2d(
+pub(crate) unsafe fn cast_ray2d(
     ctx: *mut PonkoCtx,
     origin: PonkoVec2,
     direction: PonkoVec2,
@@ -136,22 +185,11 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray2d(
     }
 }
 
-/// Every collider a ray hits within `max_distance`, nearest first (equal
-/// distances by entity id; Rust `d2::Physics::cast_ray_all`). Writes up to
-/// `capacity` hits and sets `*out_count` to how many there are, so a
-/// too-small buffer can be grown and the call repeated.
+/// `ponko_ctx_cast_ray2d_all_ex`, its descriptor read.
 /// # Safety
-/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`); `out_hits` writable for `capacity`
-/// (may be null if 0); writable count.
-/// ```
-/// use ponko_ffi::*;
-/// let s = unsafe { ponko_ctx_cast_ray2d_all(std::ptr::null_mut(), Default::default(), Default::default(), 1.0, Default::default(), ponko_collision_groups_all(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_ray2d_all_ex")]
-#[unsafe(no_mangle)]
+/// As `ponko_ctx_cast_ray2d_all_ex`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ponko_ctx_cast_ray2d_all(
+pub(crate) unsafe fn cast_ray2d_all(
     ctx: *mut PonkoCtx,
     origin: PonkoVec2,
     direction: PonkoVec2,
@@ -178,21 +216,11 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray2d_all(
     }
 }
 
-/// Sweeps a circle from `origin` towards `direction`: the first collider it
-/// touches within `max_distance` (Rust `d2::Physics::cast_circle`). Outputs
-/// as `ponko_ctx_cast_ray2d`.
+/// `ponko_ctx_cast_circle2d_ex`, its descriptor read.
 /// # Safety
-/// As `ponko_ctx_cast_ray2d`.
-/// ```
-/// use ponko_ffi::*;
-/// let (mut found, mut hit) = (false, PonkoRayHit::default());
-/// let s = unsafe { ponko_ctx_cast_circle2d(std::ptr::null_mut(), Default::default(), 4.0, Default::default(), 1.0, Default::default(), ponko_collision_groups_all(), &mut found, &mut hit) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_circle2d_ex")]
-#[unsafe(no_mangle)]
+/// As `ponko_ctx_cast_circle2d_ex`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ponko_ctx_cast_circle2d(
+pub(crate) unsafe fn cast_circle2d(
     ctx: *mut PonkoCtx,
     origin: PonkoVec2,
     radius: f32,
@@ -219,21 +247,11 @@ pub unsafe extern "C" fn ponko_ctx_cast_circle2d(
     }
 }
 
-/// Sweeps a rectangle of `size` centered on `origin` and turned by
-/// `rotation` radians (Rust `d2::Physics::cast_box`). Outputs as
-/// `ponko_ctx_cast_ray2d`.
+/// `ponko_ctx_cast_box2d_ex`, its descriptor read.
 /// # Safety
-/// As `ponko_ctx_cast_ray2d`.
-/// ```
-/// use ponko_ffi::*;
-/// let (mut found, mut hit) = (false, PonkoRayHit::default());
-/// let s = unsafe { ponko_ctx_cast_box2d(std::ptr::null_mut(), Default::default(), Default::default(), 0.0, Default::default(), 1.0, Default::default(), ponko_collision_groups_all(), &mut found, &mut hit) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_box2d_ex")]
-#[unsafe(no_mangle)]
+/// As `ponko_ctx_cast_box2d_ex`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ponko_ctx_cast_box2d(
+pub(crate) unsafe fn cast_box2d(
     ctx: *mut PonkoCtx,
     origin: PonkoVec2,
     size: PonkoVec2,
@@ -261,21 +279,11 @@ pub unsafe extern "C" fn ponko_ctx_cast_box2d(
     }
 }
 
-/// Sweeps an upright capsule centered on `origin` (`height` between the
-/// centers of its ends; Rust `d2::Physics::cast_capsule`). Outputs as
-/// `ponko_ctx_cast_ray2d`.
+/// `ponko_ctx_cast_capsule2d_ex`, its descriptor read.
 /// # Safety
-/// As `ponko_ctx_cast_ray2d`.
-/// ```
-/// use ponko_ffi::*;
-/// let (mut found, mut hit) = (false, PonkoRayHit::default());
-/// let s = unsafe { ponko_ctx_cast_capsule2d(std::ptr::null_mut(), Default::default(), 10.0, 4.0, Default::default(), 1.0, Default::default(), ponko_collision_groups_all(), &mut found, &mut hit) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_capsule2d_ex")]
-#[unsafe(no_mangle)]
+/// As `ponko_ctx_cast_capsule2d_ex`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ponko_ctx_cast_capsule2d(
+pub(crate) unsafe fn cast_capsule2d(
     ctx: *mut PonkoCtx,
     origin: PonkoVec2,
     height: f32,
@@ -303,20 +311,10 @@ pub unsafe extern "C" fn ponko_ctx_cast_capsule2d(
     }
 }
 
-/// Entities whose collider contains `point` (Rust
-/// `d2::Physics::overlap_point`). Writes up to `capacity` of them and sets
-/// `*out_count` to how many there are in total.
+/// `ponko_ctx_overlap_point2d_ex`, its descriptor read.
 /// # Safety
-/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`); `out_entities` writable for
-/// `capacity` (may be null if 0); writable count.
-/// ```
-/// use ponko_ffi::*;
-/// let s = unsafe { ponko_ctx_overlap_point2d(std::ptr::null_mut(), Default::default(), Default::default(), ponko_collision_groups_all(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_point2d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_overlap_point2d(
+/// As `ponko_ctx_overlap_point2d_ex`.
+pub(crate) unsafe fn overlap_point2d(
     ctx: *mut PonkoCtx,
     point: PonkoVec2,
     filter: PonkoQueryFilter2D,
@@ -340,19 +338,11 @@ pub unsafe extern "C" fn ponko_ctx_overlap_point2d(
     }
 }
 
-/// Entities whose collider overlaps the circle (Rust
-/// `d2::Physics::overlap_circle`). Outputs as `ponko_ctx_overlap_point2d`.
+/// `ponko_ctx_overlap_circle2d_ex`, its descriptor read.
 /// # Safety
-/// As `ponko_ctx_overlap_point2d`.
-/// ```
-/// use ponko_ffi::*;
-/// let s = unsafe { ponko_ctx_overlap_circle2d(std::ptr::null_mut(), Default::default(), 4.0, Default::default(), ponko_collision_groups_all(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_circle2d_ex")]
-#[unsafe(no_mangle)]
+/// As `ponko_ctx_overlap_circle2d_ex`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ponko_ctx_overlap_circle2d(
+pub(crate) unsafe fn overlap_circle2d(
     ctx: *mut PonkoCtx,
     center: PonkoVec2,
     radius: f32,
@@ -377,20 +367,11 @@ pub unsafe extern "C" fn ponko_ctx_overlap_circle2d(
     }
 }
 
-/// Entities whose collider overlaps the rectangle of `size` centered on
-/// `center` and turned by `rotation` radians (Rust
-/// `d2::Physics::overlap_box`). Outputs as `ponko_ctx_overlap_point2d`.
+/// `ponko_ctx_overlap_box2d_ex`, its descriptor read.
 /// # Safety
-/// As `ponko_ctx_overlap_point2d`.
-/// ```
-/// use ponko_ffi::*;
-/// let s = unsafe { ponko_ctx_overlap_box2d(std::ptr::null_mut(), Default::default(), Default::default(), 0.0, Default::default(), ponko_collision_groups_all(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_box2d_ex")]
-#[unsafe(no_mangle)]
+/// As `ponko_ctx_overlap_box2d_ex`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ponko_ctx_overlap_box2d(
+pub(crate) unsafe fn overlap_box2d(
     ctx: *mut PonkoCtx,
     center: PonkoVec2,
     size: PonkoVec2,
@@ -416,20 +397,11 @@ pub unsafe extern "C" fn ponko_ctx_overlap_box2d(
     }
 }
 
-/// Entities whose collider overlaps the upright capsule centered on
-/// `center` (Rust `d2::Physics::overlap_capsule`). Outputs as
-/// `ponko_ctx_overlap_point2d`.
+/// `ponko_ctx_overlap_capsule2d_ex`, its descriptor read.
 /// # Safety
-/// As `ponko_ctx_overlap_point2d`.
-/// ```
-/// use ponko_ffi::*;
-/// let s = unsafe { ponko_ctx_overlap_capsule2d(std::ptr::null_mut(), Default::default(), 10.0, 4.0, Default::default(), ponko_collision_groups_all(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_capsule2d_ex")]
-#[unsafe(no_mangle)]
+/// As `ponko_ctx_overlap_capsule2d_ex`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ponko_ctx_overlap_capsule2d(
+pub(crate) unsafe fn overlap_capsule2d(
     ctx: *mut PonkoCtx,
     center: PonkoVec2,
     height: f32,
@@ -455,21 +427,10 @@ pub unsafe extern "C" fn ponko_ctx_overlap_capsule2d(
     }
 }
 
-/// The nearest collider to `point` within `max_distance` and its nearest
-/// point (Rust `d2::Physics::closest_point`); a point inside a collider is
-/// its own nearest point. `*out_found` says whether one was found;
-/// `*out_hit` is written only then.
+/// `ponko_ctx_closest_point2d_ex`, its descriptor read.
 /// # Safety
-/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`); writable outputs.
-/// ```
-/// use ponko_ffi::*;
-/// let (mut found, mut hit) = (false, PonkoPointHit2D::default());
-/// let s = unsafe { ponko_ctx_closest_point2d(std::ptr::null_mut(), Default::default(), 10.0, Default::default(), ponko_collision_groups_all(), &mut found, &mut hit) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_closest_point2d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_closest_point2d(
+/// As `ponko_ctx_closest_point2d_ex`.
+pub(crate) unsafe fn closest_point2d(
     ctx: *mut PonkoCtx,
     point: PonkoVec2,
     max_distance: f32,
@@ -482,24 +443,11 @@ pub unsafe extern "C" fn ponko_ctx_closest_point2d(
     unsafe { imp::closest_point(ctx, point, max_distance, filter, groups, out_found, out_hit) }
 }
 
-/// Every collider that `shape` (its kind and sizes; density, friction,
-/// restitution, sensor and offset are ignored), placed at `position` and
-/// turned by `rotation` radians, overlaps: how deep and which way out,
-/// deepest first (Rust `d2::Physics::penetrations`). Writes up to
-/// `capacity` and sets `*out_count` to how many there are. A polygon or an
-/// invalid shape is `PONKO_INVALID_ARGUMENT`.
+/// `ponko_ctx_penetrations2d_ex`, its descriptor read.
 /// # Safety
-/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`); `out_penetrations` writable for
-/// `capacity` (may be null if 0); writable count.
-/// ```
-/// use ponko_ffi::*;
-/// let s = unsafe { ponko_ctx_penetrations2d(std::ptr::null_mut(), ponko_collider_circle(4.0), Default::default(), 0.0, Default::default(), ponko_collision_groups_all(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_penetrations2d_ex")]
-#[unsafe(no_mangle)]
+/// As `ponko_ctx_penetrations2d_ex`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ponko_ctx_penetrations2d(
+pub(crate) unsafe fn penetrations2d(
     ctx: *mut PonkoCtx,
     shape: PonkoCollider,
     position: PonkoVec2,
@@ -530,23 +478,20 @@ pub unsafe extern "C" fn ponko_ctx_penetrations2d(
 mod imp {
     use std::cell::RefCell;
 
-    use ponko::d2::{Collider, CollisionGroups, Hit, Penetration, QueryFilter};
+    use ponko::d2::{Collider, Hit, Penetration, QueryFilter};
     use ponko::prelude::Vec2;
     use ponko_ecs::Entity;
 
     use super::*;
+    use crate::collision_layers::{layer_from_c, layer_to_c, seen_from_c};
     use crate::ctx::{collect, out, physics_read};
     use crate::types::to_c;
     use crate::{CMirror, boundary, error, invalid};
 
-    fn groups_from_c(g: PonkoCollisionGroups) -> CollisionGroups {
-        CollisionGroups::new(g.memberships, g.filter)
-    }
-
     fn filter_from_c(f: PonkoQueryFilter2D, groups: PonkoCollisionGroups) -> QueryFilter {
         QueryFilter {
-            exclude: f.exclude.then(|| Entity::from_bits(f.exclude_entity)),
-            groups: groups_from_c(groups),
+            exclude: f.exclude.to_engine(),
+            layers: seen_from_c(groups),
             sensors: f.sensors,
         }
     }
@@ -572,9 +517,58 @@ mod imp {
                     let c = w
                         .get_mut::<Collider>(Entity::from_bits(entity))
                         .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "entity or collider not found"))?;
-                    c.groups = groups_from_c(groups);
+                    c.layer = layer_from_c(groups);
                     Ok(())
                 })
+            }
+        })
+    }
+
+    pub(super) unsafe fn set_one_way(world: *mut PonkoWorld, entity: u64, up: PonkoVec2) -> PonkoStatus {
+        boundary(|| {
+            let up = vec(up);
+            if !up.is_finite() {
+                return Err(invalid("the one-way direction must be finite"));
+            }
+            // SAFETY: forwarded caller contract.
+            unsafe {
+                crate::access(world, |w, _| {
+                    let c = w
+                        .get_mut::<Collider>(Entity::from_bits(entity))
+                        .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "entity or collider not found"))?;
+                    c.one_way = (up != Vec2::ZERO).then_some(up);
+                    Ok(())
+                })
+            }
+        })
+    }
+
+    pub(super) unsafe fn one_way(world: *mut PonkoWorld, entity: u64, out_up: *mut PonkoVec2) -> PonkoStatus {
+        boundary(|| {
+            if out_up.is_null() {
+                return Err(invalid("output is null"));
+            }
+            // SAFETY: forwarded caller contract.
+            unsafe {
+                let up = crate::access(world, |w, _| {
+                    w.get::<Collider>(Entity::from_bits(entity))
+                        .map(|c| c.one_way.unwrap_or_default())
+                        .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "entity or collider not found"))
+                })?;
+                out(out_up, to_c(up))
+            }
+        })
+    }
+
+    pub(super) unsafe fn drop_through(ctx: *mut PonkoCtx, entity: u64, out_dropped: *mut bool) -> PonkoStatus {
+        boundary(|| {
+            if out_dropped.is_null() {
+                return Err(invalid("output is null"));
+            }
+            // SAFETY: forwarded caller contract.
+            unsafe {
+                let dropped = crate::ctx::ctx_access(ctx, |c| Ok(c.physics.drop_through(Entity::from_bits(entity))))?;
+                out(out_dropped, dropped)
             }
         })
     }
@@ -592,16 +586,10 @@ mod imp {
             unsafe {
                 let g = crate::access(world, |w, _| {
                     w.get::<Collider>(Entity::from_bits(entity))
-                        .map(|c| c.groups)
+                        .map(|c| c.layer)
                         .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "entity or collider not found"))
                 })?;
-                out(
-                    out_groups,
-                    PonkoCollisionGroups {
-                        memberships: g.memberships,
-                        filter: g.filter,
-                    },
-                )
+                out(out_groups, layer_to_c(g))
             }
         })
     }
@@ -837,6 +825,15 @@ mod imp {
     }
 
     pub(super) unsafe fn set_groups(_: *mut PonkoWorld, _: u64, _: PonkoCollisionGroups) -> PonkoStatus {
+        off()
+    }
+    pub(super) unsafe fn set_one_way(_: *mut PonkoWorld, _: u64, _: PonkoVec2) -> PonkoStatus {
+        off()
+    }
+    pub(super) unsafe fn one_way(_: *mut PonkoWorld, _: u64, _: *mut PonkoVec2) -> PonkoStatus {
+        off()
+    }
+    pub(super) unsafe fn drop_through(_: *mut PonkoCtx, _: u64, _: *mut bool) -> PonkoStatus {
         off()
     }
     pub(super) unsafe fn groups(_: *mut PonkoWorld, _: u64, _: *mut PonkoCollisionGroups) -> PonkoStatus {

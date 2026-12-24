@@ -26,9 +26,9 @@ use std::mem::{offset_of, size_of};
 use ponko::camera::{RenderLayers, Viewport};
 use ponko::d2::Camera as Camera2D;
 use ponko::d2::View as View2D;
+use ponko::d3::Post;
 use ponko::d3::View as View3D;
 use ponko::prelude::{Color, Ctx, Vec2};
-use ponko::render::Post;
 
 use crate::ctx::{ctx_access, out};
 use crate::descriptors::{Versioned, read_desc, write_desc};
@@ -386,6 +386,23 @@ pub unsafe extern "C" fn ponko_ctx_set_draw_layers(ctx: *mut PonkoCtx, layers: u
     })
 }
 
+/// Sorts what is at depth `z` by where it stands, what is lower on the screen
+/// in front, until it is turned off again (Rust `ctx.gfx.set_y_sort`): for
+/// games seen from above. Sprites stand on their lower edge, or on their pivot
+/// if that isn't in the middle, tiles on the lower edge of their row.
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_set_y_sort(ctx: *mut PonkoCtx, z: f32, on: bool) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            c.gfx.set_y_sort(z, on);
+            Ok(())
+        })
+    })
+}
+
 // ---- entities ---------------------------------------------------------------------
 
 /// Puts `entity` (a 3D model or a 2D sprite) on `layers` (Rust
@@ -555,7 +572,7 @@ pub unsafe extern "C" fn ponko_ctx_camera3d_view(ctx: *mut PonkoCtx, out_view: *
 
 /// Sets the main 3D camera from a view: the camera, its rectangle and
 /// layers (the clear and post are ignored: the main camera's are the
-/// game's and `ponko_ctx_set_post`'s). Checked as `ponko_ctx_set_camera3d`.
+/// game's and `ponko_ctx_set_post_ex`'s). Checked as `ponko_ctx_set_camera3d_ex`.
 /// # Safety
 /// `ctx` null or live; `view` null or a readable descriptor.
 #[unsafe(no_mangle)]
@@ -603,8 +620,8 @@ pub unsafe extern "C" fn ponko_ctx_view3d(ctx: *mut PonkoCtx, index: usize, out_
 
 /// Sets 3D view `index` from `view`; `index` equal to the count adds one
 /// at the end (past it: `PONKO_NOT_FOUND`). Views draw after the main
-/// camera, in order. Checked as `ponko_ctx_set_camera3d` and, with
-/// `has_post`, `ponko_ctx_set_post`.
+/// camera, in order. Checked as `ponko_ctx_set_camera3d_ex` and, with
+/// `has_post`, `ponko_ctx_set_post_ex`.
 /// # Safety
 /// `ctx` null or live; `view` null or a readable descriptor.
 #[unsafe(no_mangle)]

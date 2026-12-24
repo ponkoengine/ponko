@@ -52,7 +52,7 @@ pub fn run(b: &mut Bench) {
         if b.skips(name) {
             continue;
         }
-        let mut world = Game::new("ui data bench", 1280, 720).run_headless(0, move |ctx| {
+        let mut world = Game::new("ui data bench", 1280, 720).run_headless_with(0, move |ctx| {
             ctx.bench_ui_glyphs();
             let root = ctx.ui.root().layout(UiLayout::fill().padding(20.0)).id();
             ctx.ui.push_modeless(root);

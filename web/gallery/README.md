@@ -24,7 +24,7 @@ target and `wasm-bindgen-cli` at the version in `Cargo.lock`, see the guide's
 | `--pages-only` | Rewrite the pages without building (after editing `examples.json` or the page code). |
 
 The site is about 20 MB per example uncompressed (the game's `.wasm` and a
-copy of `assets/`); the 49 examples come to about 1.1 GB in 4,855 files, the
+copy of `assets/`); the 52 examples come to about 1.1 GB in 4,855 files, the
 largest a 23.2 MiB `.wasm` (`shard_grove`), on `main` in November 2026.
 
 ## Adding an example: one line
@@ -56,13 +56,13 @@ its required features, and sits on one line.
 Every example with a window that shows something on its own or with a
 mouse and keyboard is listed. Left out: those without a picture (`headless`,
 `ecs`, `action_map`, `net_messages`, `net_replication`, `net_prediction`,
-`navmesh3d`, `ffi_bench`, `validation_bundle`; `navmesh3d_bake` prints how
+`navmesh3d`, `ffi_bench`; `navmesh3d_bake` prints how
 long a bake took and reads and writes a `.nav` file with `std::fs`, which a
 browser doesn't have; `audio3d` and `audio_mixer` are sounds with an empty
 scene; `window` draws nothing), those that need
 something a gallery page doesn't give them (`lockstep`: a second player over
-the network; `net_arena`: a server; `net_webrtc`: a peer; `hotpatch`: a
-running `dx`; `scene_viewer`: a scene file named in the environment;
+the network; `net_arena`: a server; `net_webrtc`: a peer; `hotpatch`: what
+`ponko run --hot` does; `scene_viewer`: a scene file named in the environment;
 `video_player`: a video file named on the command line; `bake_lighting`: a
 file of baked light it writes first; `gamepad`: a controller, which the
 headless check can't plug in; `joystick`: a steering wheel or flight stick,
@@ -70,13 +70,11 @@ for the same reason; `hdr_display`: an HDR display and an HDR surface, which
 a browser page doesn't get, so there it would show the SDR picture only;
 `large_terrain`: a 256 km world streamed on worker threads, which has not
 been run in a browser yet; `phone`: a phone's insets and keyboard;
-`dlss_probe`: NVIDIA's DLSS, which exists on Windows with Direct3D 12 only,
-so in a browser it builds but only prints "not available" to a console the
-page doesn't show; `light_shafts`: the scene the shafts' cost is measured
+`light_shafts`: the scene the shafts' cost is measured
 on, seen through three glass panes fixed to the camera, a worst case for a
 benchmark and not a demonstration: `3d` shows the shafts), the
-smoke-test fixtures (`web_smoke`, `web_smoke_3d`, `web_editor_save`,
-`web_editor_unloaded`, `web_threads`, `web_threads_warning`, `web_spectrum`,
+smoke-test fixtures (`web_smoke`, `web_smoke_3d`,
+`web_threads`, `web_threads_warning`, `web_spectrum`,
 `web_video`) and `bunnymark` (the same picture as `bunnymark_ecs`, which is
 listed). `lockstep`, `net_arena` and the fixtures still run in a browser:
 `web/smoke` checks each (its [README](../smoke/README.md)).

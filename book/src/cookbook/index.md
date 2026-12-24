@@ -28,14 +28,18 @@ A recipe is a system or two and the components they use. Add the system with `.s
 - [Pick up coins](gameplay.md#pick-up-coins)
 - [Damage and death](gameplay.md#damage-and-death)
 - [Invincibility frames after a hit](gameplay.md#invincibility-frames-after-a-hit)
+- [Damage numbers that float up](gameplay.md#damage-numbers-that-float-up)
 - [Draw a health bar](gameplay.md#draw-a-health-bar)
 - [Waves of enemies](gameplay.md#waves-of-enemies)
 - [An enemy that chases the player](gameplay.md#an-enemy-that-chases-the-player)
 - [A guard that patrols and gives chase](gameplay.md#a-guard-that-patrols-and-gives-chase)
 - [Drop loot when something dies](gameplay.md#drop-loot-when-something-dies)
+- [Doors, chests and people](gameplay.md#doors-chests-and-people)
+- [A puff of smoke when something dies](gameplay.md#a-puff-of-smoke-when-something-dies)
 
 ## [Time and timers](time.md)
 
+- [Which timer for what](time.md#which-timer-for-what)
 - [A fuse that goes off](time.md#a-fuse-that-goes-off)
 - [Do something every few seconds](time.md#do-something-every-few-seconds)
 - [Slide something with easing](time.md#slide-something-with-easing)
@@ -48,6 +52,7 @@ A recipe is a system or two and the components they use. Add the system with `.s
 - [A title screen](menus.md#a-title-screen)
 - [Game over and play again](menus.md#game-over-and-play-again)
 - [A heads-up display](menus.md#a-heads-up-display)
+- [Say something for a moment](menus.md#say-something-for-a-moment)
 - [A volume slider](menus.md#a-volume-slider)
 - [A panel that slides in](menus.md#a-panel-that-slides-in)
 - [Add a developer console](menus.md#add-a-developer-console)
@@ -66,19 +71,23 @@ A recipe is a system or two and the components they use. Add the system with `.s
 - [Knock something back](physics.md#knock-something-back)
 - [Line of sight](physics.md#line-of-sight)
 - [Click a body to select it](physics.md#click-a-body-to-select-it)
-- [A platformer player](physics.md#a-platformer-player)
-- [Forgiving jumps: coyote time and a jump buffer](physics.md#forgiving-jumps-coyote-time-and-a-jump-buffer)
+- [A platformer player, with coyote time and a jump buffer](physics.md#a-platformer-player)
 
 ## [In 3D](three-d.md)
 
 - [Click a 3D object](three-d.md#click-a-3d-object)
 - [Walk with a third-person camera](three-d.md#walk-with-a-third-person-camera)
+- [Animate a character](three-d.md#animate-a-character)
+- [Head shots](three-d.md#head-shots)
 
 ## [Levels and objects](world.md)
 
 - [Load a level from a Tiled map](world.md#load-a-level-from-a-tiled-map)
+- [Two rooms and a door](world.md#two-rooms-and-a-door)
+- [Load a level behind a loading screen](world.md#load-a-level-behind-a-loading-screen)
 - [Spawn a prefab](world.md#spawn-a-prefab)
 - [Attach one thing to another](world.md#attach-one-thing-to-another)
+- [A map that fills in](world.md#a-map-that-fills-in)
 - [Draw what the AI is thinking](world.md#draw-what-the-ai-is-thinking)
 
 ## [Sound and saves](sound-and-saves.md)
@@ -88,3 +97,12 @@ A recipe is a system or two and the components they use. Add the system with `.s
 - [Save and load the game](sound-and-saves.md#save-and-load-the-game)
 - [Keep settings and a best score](sound-and-saves.md#keep-settings-and-a-best-score)
 - [Save and quit](sound-and-saves.md#save-and-quit)
+
+## [Bigger systems](systems.md)
+
+- [A bag with slots](systems.md#a-bag-with-slots)
+- [The bag on the screen](systems.md#the-bag-on-the-screen)
+- [Loot that doesn't fit](systems.md#loot-that-doesnt-fit)
+- [Flags for the whole game](systems.md#flags-for-the-whole-game)
+- [A quest log](systems.md#a-quest-log)
+- [All together](systems.md#all-together)

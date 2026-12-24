@@ -30,19 +30,10 @@ controls.
 # fn setup(ctx: &mut Ctx) {
 // A tap fires, a pinch zooms and a drag pans, next to the keys. On a touch
 // screen a stick walks, a round button fires and a corner button pauses.
-ctx.input.set_action(
-    "fire",
-    Action::Button(vec![ButtonBinding::Key(Key::Space), ButtonBinding::Gesture(Gesture::Tap)]),
-);
-ctx.input.set_action(
-    "zoom",
-    Action::Axis(vec![AxisBinding::Gesture { axis: GestureAxis::Pinch, scale: 1.0 }]),
-);
-ctx.input.set_action("pan", Action::Axis2(vec![Axis2Binding::Drag { scale: 1.0 }]));
-ctx.input.set_action(
-    "move",
-    Action::Axis2(vec![Axis2Binding::Keys { left: Key::A, right: Key::D, up: Key::W, down: Key::S }]),
-);
+ctx.input.set_action("fire", Action::button((Key::Space, Gesture::Tap)));
+ctx.input.set_action("zoom", Action::axis(AxisBinding::Gesture { axis: GestureAxis::Pinch, scale: 1.0 }));
+ctx.input.set_action("pan", Action::axis2(Axis2Binding::Drag { scale: 1.0 }));
+ctx.input.set_action("move", Action::move2d());
 ctx.input.set_touch_controls(TouchControls::new().stick("move").button("fire", "Fire").corner_button("pause", "II"));
 # }
 ```
@@ -396,7 +387,7 @@ ctx.ui.show_hud(hud);
 ```rust
 # use ponko::prelude::*;
 use ponko::window::SafeInsets;
-Game::new("notch", 844, 390).run_headless(1, |ctx| {
+Game::new("notch", 844, 390).run_headless_with(1, |ctx| {
     // A phone held sideways: the notch on the left, the home bar below.
     ctx.window.feed_safe_insets(SafeInsets::new(0.0, 0.0, 21.0, 47.0));
     assert_eq!(ctx.window.safe_area(), Rect::new(47.0, 0.0, 797.0, 369.0));
@@ -423,14 +414,34 @@ the phone needs no restart:
 - **Hints follow the controls.** While `ctx.input.touch_controls_shown()`,
   the screens say "Tap: play" instead of naming keys.
 
-The camera part, from `examples/common/fit2d.rs`, which both games share:
+The camera part is one call in a frame system, and a new project from
+`ponko new` has it too:
+
+<div class="lang-pair">
+<div>
 
 ```rust
-{{#include ../../examples/common/fit2d.rs:fit_camera}}
+# use ponko::prelude::*;
+fn draw(ctx: &mut Ctx) {
+    let field = Rect::new(0.0, 0.0, 800.0, 600.0);
+    ctx.camera.fit(field, ctx.window.safe_area());
+    // A background, so that the field's edge shows.
+    ctx.gfx.draw_rect(field, Color::rgb(0.13, 0.14, 0.18));
+}
 ```
 
-Called with the arena and `ctx.window.safe_area()` in a frame system, it
-keeps the arena whole as the window turns. Their tests
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:camera_fit}}
+```
+
+</div>
+</div>
+
+For pixel art, `Game::pixel_art` fits by whole numbers instead. The text part
+is in `examples/common/fit2d.rs`, which both games share. Their tests
 (`tests/coin_dash_layout.rs`, and the phone tests in `tests/ember_hop.rs`)
 play the games headlessly in a phone's window, upright and turned, with
 the insets iOS and Android report, and check that the play area and every

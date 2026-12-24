@@ -14,12 +14,17 @@
 
 use super::UiRole;
 use super::build::{UiBuilder, UiLayout};
+use super::navigation::KeySteps;
 use super::retained::{Drag, Screen, Ui, UiEvent, UiId, UiInput, UiWidget};
+use super::still::Sought;
+use super::widgets_draw::PaintState;
 use crate::actions::ButtonBinding;
 use crate::camera::Rect;
 use crate::input::Key;
+use crate::input::binding_names::BindingNames;
 use crate::text::Font;
 use glam::{Vec2, vec2};
+use std::sync::Arc;
 use taffy::prelude::*;
 
 /// Which way a [split](Ui::split) lays out its two panes.
@@ -72,8 +77,11 @@ pub(super) struct ListState {
     /// The first item shown and how many are.
     pub first: usize,
     pub shown: usize,
-    /// One cell's size, in UI units, as the rows were last placed.
+    /// One cell's share of the width and its height in UI units, as the rows
+    /// were last placed.
     pub cell: Vec2,
+    /// How many of its first rows its own height came from then.
+    pub natural: usize,
     /// The rows show other items than when a system last heard of it.
     pub rows_changed: bool,
 }
@@ -89,9 +97,16 @@ pub(crate) struct Extra {
     /// group, a pop-up entry's dropdown or menu node, a list row's list, a
     /// divider's split.
     pub owner: Option<UiId>,
+    /// What it sounds like when it is used ([`Ui::set_sound`]).
+    pub sound: Option<super::sounds::OwnSound>,
     /// Which tab, radio button or pop-up entry it is; the item a list row
     /// shows (`usize::MAX`: none).
     pub index: usize,
+    /// What a text field shows while it is empty, the string table key that
+    /// comes from, and how many characters it takes.
+    pub placeholder: String,
+    pub placeholder_key: Option<Box<str>>,
+    pub max_length: Option<usize>,
     /// A number field's number.
     pub number: Number,
     /// What it shows when the pointer rests on it.
@@ -108,6 +123,12 @@ pub(crate) struct Extra {
     pub parts: Vec<UiId>,
     /// A tab strip's pages.
     pub pages: Vec<UiId>,
+    /// Where the focus goes from it, by [`super::UiDirection`]
+    /// ([`Ui::set_neighbor`]).
+    pub neighbors: [Option<UiId>; 4],
+    /// Whether a scroll area takes the focus; unset: when nothing in it
+    /// does ([`Ui::set_scroll_focus`]).
+    pub scroll_focus: Option<bool>,
     pub axis: UiAxis,
     /// The role the node has instead of its widget's (a tab strip's bar and
     /// pages, a dropdown's options).
@@ -139,8 +160,13 @@ pub(crate) struct WidgetState {
     pub dragging: Option<UiId>,
     /// The node picked up with the keyboard or a gamepad.
     pub carrying: Option<UiId>,
+    /// The list row that one of the two was in when it was picked up: the
+    /// list may scroll or change meanwhile.
+    pub taken_from: Option<(UiId, usize)>,
     /// The key-binding field listening for the next key.
     pub capturing: Option<UiId>,
+    /// What keys and buttons are called.
+    pub names: Arc<BindingNames>,
     /// The number field being typed into.
     pub typing: Option<UiId>,
     /// The focus last moved by Tab, the arrows or the d-pad (not the pointer).
@@ -180,9 +206,18 @@ impl WidgetState {
     }
 }
 
+/// The room a scrolling widget keeps at its right for the thumb.
+pub(super) const SCROLLBAR: f32 = 12.0;
+
 /// The widgets that scroll their children.
 pub(super) fn scrolls(widget: UiWidget) -> bool {
-    matches!(widget, UiWidget::Scroll | UiWidget::List)
+    scrolls_nodes(widget) || widget == UiWidget::List
+}
+
+/// The widgets that scroll the nodes in them: a list scrolls over its items
+/// and has nodes only for the rows it shows.
+pub(super) fn scrolls_nodes(widget: UiWidget) -> bool {
+    matches!(widget, UiWidget::Scroll | UiWidget::Menu)
 }
 
 /// The widgets that keep a line's height with no text.
@@ -208,32 +243,6 @@ pub(super) fn list_max_scroll(n: &super::retained::Node, size: Vec2) -> Vec2 {
     };
     let rows = list.len.div_ceil(list.columns.max(1));
     vec2(0.0, (rows as f32 * list.row_height - size.y).max(0.0))
-}
-
-/// What a key-binding field shows for `binding`.
-/// ```
-/// use ponko::prelude::*;
-/// assert_eq!(ponko::ui::binding_label(&ButtonBinding::Key(Key::Space)), "Space");
-/// assert_eq!(ponko::ui::binding_label(&ButtonBinding::Mouse(MouseButton::Right)), "Mouse Right");
-/// ```
-pub fn binding_label(binding: &ButtonBinding) -> String {
-    match binding {
-        ButtonBinding::Key(key) => {
-            let name = format!("{key:?}");
-            // `Num1` is the 1 key.
-            match name.strip_prefix("Num") {
-                Some(digit) if digit.len() == 1 => digit.to_string(),
-                _ => name,
-            }
-        }
-        ButtonBinding::Mouse(button) => format!("Mouse {button:?}"),
-        ButtonBinding::Gamepad { button, .. } => format!("Pad {button:?}"),
-        ButtonBinding::Gesture(gesture) => format!("Gesture {gesture:?}"),
-        ButtonBinding::Joystick { button, .. } => format!("Joystick button {}", button.saturating_add(1)),
-        ButtonBinding::JoystickHat { hat, direction, .. } => {
-            format!("Joystick hat {} {direction:?}", hat.saturating_add(1))
-        }
-    }
 }
 
 /// `value` as a number field shows it: as many decimals as its step has.
@@ -267,10 +276,18 @@ fn placed(at: Vec2, size: Vec2) -> Style {
     }
 }
 
-/// A list row `size` big in its list's flow, moved `down` from its place
-/// there. Rows stay in the flow: an absolutely placed node is laid out
-/// again by every Taffy pass, an in-flow one only when it changes.
-fn row_style(down: f32, size: Vec2) -> Style {
+/// How many rows a list with an automatic height shows, if it has as many
+/// and nothing else gives it a height.
+const NATURAL_ROWS: usize = 8;
+
+/// A list row in its list's flow, `cell.x` of the list's width and `cell.y`
+/// high, moved `down` from its place there. A share, not a length: an
+/// automatic width comes from what is in the rows, never from how wide the
+/// list was. Unless it `counts`, it takes no room in the flow, so the list's
+/// automatic height doesn't come from it. Rows stay in the flow: an
+/// absolutely placed node is laid out again by every Taffy pass, an in-flow
+/// one only when it changes.
+fn row_style(down: f32, cell: Vec2, counts: bool) -> Style {
     Style {
         position: Position::Relative,
         inset: taffy::Rect {
@@ -280,8 +297,14 @@ fn row_style(down: f32, size: Vec2) -> Style {
             bottom: auto(),
         },
         size: Size {
-            width: length(size.x),
-            height: length(size.y),
+            width: percent(cell.x),
+            height: length(cell.y),
+        },
+        margin: taffy::Rect {
+            left: length(0.0),
+            right: length(0.0),
+            top: length(0.0),
+            bottom: length(if counts { 0.0 } else { -cell.y }),
         },
         flex_shrink: 0.0,
         flex_direction: FlexDirection::Column,
@@ -436,18 +459,23 @@ impl Ui {
                 | UiWidget::Tab
                 | UiWidget::Radio
                 | UiWidget::NumberField
-                | UiWidget::List
                 | UiWidget::MenuItem
                 | UiWidget::Splitter
                 | UiWidget::KeyBinding
                 | UiWidget::WindowBar
                 | UiWidget::ColorArea
                 | UiWidget::ColorSlider
-        ) || n
-            .extra
+        ) || self.drags_or_drops(n)
+            || self.chart_takes_focus(n)
+            || (n.widget == UiWidget::List && !self.rows_act(n.id))
+            || (n.widget == UiWidget::Scroll && self.scroll_takes_focus(n))
+    }
+
+    /// Whether the node takes the focus to be picked up, or to be dropped on.
+    pub(super) fn drags_or_drops(&self, n: &super::retained::Node) -> bool {
+        n.extra
             .as_ref()
             .is_some_and(|e| e.draggable || (e.drop_target && self.widgets.carrying.is_some()))
-            || self.chart_takes_focus(n)
     }
 
     // ---- building --------------------------------------------------------
@@ -496,19 +524,17 @@ impl Ui {
         let builder = self.build(parent, UiWidget::Tabs);
         let (ui, tabs) = (builder.ui, builder.id);
         let spacing = ui.theme.spacing;
-        let bar = ui.add_child(
+        let bar = ui.add_bare(
             tabs,
-            UiWidget::Panel,
             UiLayout::unstable_custom(Style {
                 flex_direction: FlexDirection::Row,
+                // More rows of tabs in a narrow window.
+                flex_wrap: FlexWrap::Wrap,
                 gap: Size::length(spacing * 0.5),
                 flex_shrink: 0.0,
                 ..Default::default()
             }),
         );
-        if let Some(p) = ui.paint_mut(bar) {
-            p.background = crate::color::Color::rgba(0.0, 0.0, 0.0, 0.0);
-        }
         ui.with_extra(bar, |e| e.role = Some(UiRole::TabList));
         UiBuilder { ui, id: tabs }
     }
@@ -673,6 +699,8 @@ impl Ui {
 
     /// Add a progress bar filled to its value, from 0 to 1 (set it with
     /// [`Ui::set_value`] or the builder's `.value(..)`). It takes no input.
+    /// The fill has the theme's accent color, or the bar's own
+    /// ([`accent`](super::UiBuilder::accent)).
     /// ```
     /// use ponko::ui::{Ui, UiLayout};
     /// let mut ui = Ui::default();
@@ -730,6 +758,10 @@ impl Ui {
     /// with its length. Clicking a row, or the arrows while it has focus,
     /// chooses an item ([`UiEvent::Changed`], [`Ui::selected`]); confirm
     /// queues [`UiEvent::Submitted`].
+    ///
+    /// Give it a height, or in a column let it take what its siblings leave
+    /// (`UiLayout::auto().grow(1.0)`). With neither it is as tall as its
+    /// first eight rows.
     /// ```
     /// use ponko::ui::{Ui, UiLayout};
     /// use ponko::prelude::*;
@@ -826,6 +858,12 @@ impl Ui {
     /// ([`UiInput::captured`]) becomes its binding and queues
     /// [`UiEvent::Changed`]; Escape stops listening and keeps the old one.
     /// [`Ui::binding`] reads it.
+    ///
+    /// It shows the letter on the player's own keyboard and the button's name
+    /// on their controller ([`Ctx::binding_label`](crate::ctx::Ctx::binding_label)),
+    /// and follows when they change. While it listens it shows "Press a key"
+    /// (`ui.key_binding.listening` in the string tables), or its
+    /// [placeholder](Self::set_placeholder).
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::ui::{Ui, UiInput, UiLayout};
@@ -972,7 +1010,7 @@ impl Ui {
     }
 
     /// The player chose `index` on `id`: chooses it and queues `Changed`.
-    fn choose(&mut self, id: UiId, index: usize) {
+    pub(super) fn choose(&mut self, id: UiId, index: usize) {
         if self.select(id, Some(index)) {
             self.push_changed(id);
         }
@@ -987,10 +1025,14 @@ impl Ui {
     /// assert_eq!(ui.number(count), Some(3.0));
     /// ```
     pub fn number(&self, id: UiId) -> Option<f64> {
-        let e = self
-            .extra(id)
-            .filter(|_| self.widget(id) == Some(UiWidget::NumberField))?;
-        Some(e.number.value)
+        Some(self.number_of(id)?.value)
+    }
+
+    /// What number field `id` knows; one that shows 0 between the usual
+    /// bounds has nothing extra for it.
+    fn number_of(&self, id: UiId) -> Option<Number> {
+        let field = self.widget(id) == Some(UiWidget::NumberField);
+        field.then(|| self.extra(id).map(|e| e.number).unwrap_or_default())
     }
 
     /// Set a number field's number, kept in its range. Queues no event.
@@ -1006,12 +1048,15 @@ impl Ui {
         if self.widget(id) != Some(UiWidget::NumberField) || !value.is_finite() {
             return;
         }
-        let Some(e) = self.extra_mut(id) else { return };
-        let n = &mut e.number;
-        n.value = value.clamp(n.min, n.max);
-        let number = *n;
+        // A new field has nothing extra yet: the usual bounds.
+        let mut number = self.extra(id).map(|e| e.number).unwrap_or_default();
+        let old = number.value;
+        number.value = value.clamp(number.min, number.max);
+        if number.value != old {
+            self.with_extra(id, |e| e.number.value = number.value);
+        }
         // Into a reused buffer: a field set every frame allocates nothing.
-        let mut text = std::mem::take(&mut self.widgets.number_text);
+        let mut text = std::mem::take(&mut self.widgets.quiet().number_text);
         format_number(&mut text, number.value, number.step);
         let span = number.max - number.min;
         let fraction = if span > 0.0 {
@@ -1022,12 +1067,9 @@ impl Ui {
         if self.widgets.typing == Some(id) {
             self.widgets.typing = None;
         }
-        if let Some(node) = self.node_mut(id) {
-            node.key = None;
-            node.put_text(&text);
-            node.value = fraction as f32;
-        }
-        self.widgets.number_text = text;
+        self.set_text(id, &text);
+        self.nodes.set(id, |n| &mut n.value, fraction as f32);
+        self.widgets.quiet().number_text = text;
     }
 
     /// Set a number field's range and step; its number is kept in the new
@@ -1063,18 +1105,13 @@ impl Ui {
     /// assert_eq!(ui.number_range(count), Some((0.0, 100.0, 1.0)));
     /// ```
     pub fn number_range(&self, id: UiId) -> Option<(f64, f64, f64)> {
-        let n = self
-            .extra(id)
-            .filter(|_| self.widget(id) == Some(UiWidget::NumberField))?
-            .number;
+        let n = self.number_of(id)?;
         Some((n.min, n.max, n.step))
     }
 
     /// Steps a number field `steps` steps; queues `Changed` if it moved.
     fn step_number(&mut self, id: UiId, steps: f64) {
-        let Some(n) = self.extra(id).map(|e| e.number) else {
-            return;
-        };
+        let Some(n) = self.number_of(id) else { return };
         self.set_number_by_player(id, n.value + steps * n.step);
     }
 
@@ -1098,6 +1135,12 @@ impl Ui {
     /// ```
     pub fn set_list_len(&mut self, id: UiId, len: usize) {
         if self.widget(id) != Some(UiWidget::List) {
+            return;
+        }
+        if self
+            .extra(id)
+            .is_none_or(|e| e.list.len == len && e.selected.is_none_or(|s| s < len))
+        {
             return;
         }
         let Some(e) = self.extra_mut(id) else { return };
@@ -1222,18 +1265,53 @@ impl Ui {
     /// let jump = ui.key_binding(root, None).id();
     /// assert_eq!(ui.text(jump), Some("-"));
     /// ui.set_binding(jump, Some(ButtonBinding::Mouse(MouseButton::Left)));
-    /// assert_eq!(ui.text(jump), Some("Mouse Left"));
+    /// assert_eq!(ui.text(jump), Some("Left Mouse"));
     /// ```
     pub fn set_binding(&mut self, id: UiId, binding: Option<ButtonBinding>) {
         if self.widget(id) != Some(UiWidget::KeyBinding) {
             return;
         }
-        let text = binding.as_ref().map_or_else(|| "-".to_string(), binding_label);
         self.with_extra(id, |e| e.binding = binding);
+        self.name_binding(id);
+    }
+
+    /// Writes what its binding is called into a key-binding field.
+    fn name_binding(&mut self, id: UiId) {
+        let text = self
+            .binding(id)
+            .map_or_else(|| "-".to_string(), |b| self.widgets.names.button(b));
         if let Some(n) = self.node_mut(id) {
             n.key = None;
             n.put_text(&text);
         }
+    }
+
+    /// Every key-binding field shows `names`, if they are other ones: the
+    /// keyboard layout, the controller or the language changed.
+    pub(crate) fn set_binding_names(&mut self, names: &Arc<BindingNames>) {
+        if Arc::ptr_eq(&self.widgets.names, names) {
+            return;
+        }
+        self.widgets.names = names.clone();
+        for slot in 0..self.nodes.len() {
+            if let Some(id) = self.nodes[slot]
+                .as_ref()
+                .filter(|n| n.widget == UiWidget::KeyBinding)
+                .map(|n| n.id)
+            {
+                self.name_binding(id);
+            }
+        }
+    }
+
+    /// What the listening key-binding field shows instead of its binding:
+    /// its [placeholder](Self::set_placeholder), or "Press a key" in the
+    /// game's language.
+    pub(super) fn listening_text(&self, id: UiId) -> Option<&str> {
+        self.is_capturing(id).then(|| match self.placeholder(id) {
+            "" => self.widgets.names.listening.as_str(),
+            words => words,
+        })
     }
 
     /// Whether a key-binding field is listening for the next key.
@@ -1267,9 +1345,13 @@ impl Ui {
     /// assert_eq!(ui.shown_tooltip().map(|(id, _)| id), Some(vsync));
     /// ```
     pub fn set_tooltip(&mut self, id: UiId, text: impl AsRef<str>) {
-        if let Some(e) = self.node(id).is_some().then(|| self.extra_mut(id)).flatten() {
+        let text = text.as_ref();
+        if self.node(id).is_none() || self.tooltip(id).unwrap_or_default() == text {
+            return;
+        }
+        if let Some(e) = self.extra_mut(id) {
             e.tooltip.clear();
-            e.tooltip.push_str(text.as_ref());
+            e.tooltip.push_str(text);
         }
     }
 
@@ -1474,6 +1556,7 @@ impl Ui {
         ) else {
             return false;
         };
+        self.note_moved(layout);
         if let Some(old) = old.and_then(|old| self.node_mut(old)) {
             old.children.retain(|&c| c != id);
             let old_layout = old.layout;
@@ -1486,6 +1569,7 @@ impl Ui {
         if let Some(n) = self.node_mut(id) {
             n.parent = Some(parent);
         }
+        self.refit(id);
         true
     }
 
@@ -1508,7 +1592,7 @@ impl Ui {
             return;
         }
         let (scale, theme) = (self.scale, self.theme);
-        let item_height = theme.text_size + theme.spacing;
+        let item_height = (theme.text_size + theme.spacing).max(self.control_height());
         let pad = theme.spacing * 0.5;
         let font = if self.external_fonts { theme.font } else { Font::DEFAULT };
         let k = self.text_pixels();
@@ -1517,8 +1601,14 @@ impl Ui {
             let w = self.measure.layout(entry, font, theme.text_size * k, false).x / k;
             width = width.max(w + 2.0 * theme.spacing + 2.0 * pad);
         }
-        let height = entries.len() as f32 * item_height + 2.0 * pad;
         let view = self.viewport / scale;
+        // Never taller than the window: the entries that don't fit scroll.
+        let mut height = entries.len() as f32 * item_height + 2.0 * pad;
+        if height > view.y {
+            height = view.y;
+            width += SCROLLBAR;
+        }
+        width = width.min(view.x);
         let mut pos = at / scale;
         if pos.y + height > view.y {
             // Above the owner when there is no room below.
@@ -1533,7 +1623,7 @@ impl Ui {
         pos.x = pos.x.min(view.x - width).max(0.0);
         let mut style = placed(pos, vec2(width, height));
         style.padding = taffy::Rect::length(pad);
-        let root = self.add(UiWidget::Menu, UiLayout::unstable_custom(style));
+        let root = self.add_for(owner, UiWidget::Menu, UiLayout::unstable_custom(style));
         if !context {
             self.with_extra(root, |e| e.role = Some(UiRole::List));
         }
@@ -1566,8 +1656,11 @@ impl Ui {
         self.focus = first;
         self.widgets.focus_by_keys = true;
         self.widgets.popup = Some(Popup { root, owner, context });
-        // Placed now, so the rest of the frame can focus and hit it.
+        // Placed now, so the rest of the frame can focus and hit it, and
+        // scrolled to the chosen entry.
         let viewport = self.viewport;
+        self.layout(viewport);
+        self.reveal_focus();
         self.layout(viewport);
     }
 
@@ -1583,7 +1676,8 @@ impl Ui {
     }
 
     /// The secondary button or the menu input: opens a context menu.
-    pub(super) fn context_input(&mut self, input: &UiInput) {
+    /// True if one opened.
+    pub(super) fn context_input(&mut self, input: &UiInput) -> bool {
         let from = if input.secondary {
             self.hit_test(input.pointer)
         } else {
@@ -1597,7 +1691,7 @@ impl Ui {
             at = self.parent(id);
         }
         let Some((id, entries)) = at.and_then(|id| Some((id, self.context_menu(id)?.to_vec()))) else {
-            return;
+            return false;
         };
         if input.secondary && self.can_focus(id) {
             self.focus = Some(id);
@@ -1609,6 +1703,7 @@ impl Ui {
             vec2(r.min.x, r.max.y)
         };
         self.open_popup(id, entries, place, 0.0, None, true);
+        true
     }
 
     // ---- input --------------------------------------------------------------
@@ -1626,7 +1721,9 @@ impl Ui {
         if escape {
             self.widgets.capturing = None;
             self.consumed = true;
+            self.used.cancel = true;
         } else if let Some(binding) = input.captured.clone() {
+            self.used.captured = Some(binding.clone());
             self.widgets.capturing = None;
             self.consumed = true;
             let changed = self.binding(id) != Some(&binding);
@@ -1699,18 +1796,35 @@ impl Ui {
     /// The dragged `item` let go at `pointer`: dropped on the drop target
     /// under it, if any.
     pub(super) fn drop_at(&mut self, item: UiId, pointer: Vec2) {
-        self.drag = None;
-        if let Some(target) = self.drop_target_at(item, pointer) {
-            self.events.push_back(UiEvent::Dropped(item, target));
+        if let Some(Drag::Item(_, start)) = self.drag.take() {
+            self.motion.quiet().let_go = Some((item, pointer - start));
         }
+        if let Some(target) = self.drop_target_at(item, pointer) {
+            self.dropped(item, target);
+        }
+    }
+
+    /// Whether the node of a picked up item still shows it: the rows of a
+    /// list that scrolled show others.
+    pub(super) fn is_where_taken(&self, item: UiId) -> bool {
+        self.widgets.taken_from == self.row_around(item)
+    }
+
+    fn dropped(&mut self, item: UiId, target: UiId) {
+        let rows = self.widgets.taken_from.take().zip(self.row_around(target));
+        self.events.push_drop(item, target, rows.map(|(from, to)| [from, to]));
     }
 
     /// The drop target under `pointer` that `item` can go to: not the item
     /// itself or a node under it.
     pub(super) fn drop_target_at(&self, item: UiId, pointer: Vec2) -> Option<UiId> {
-        let mut at = self.hit_test(pointer);
+        self.drop_target_around(item, self.hit_test(pointer))
+    }
+
+    /// The drop target that node `at` is or is in, and `item` can go to.
+    fn drop_target_around(&self, item: UiId, mut at: Option<UiId>) -> Option<UiId> {
         while let Some(a) = at {
-            if a == item {
+            if a == item && self.is_where_taken(item) {
                 // The item itself, or under it: look past it.
                 at = self.parent(a);
                 continue;
@@ -1721,6 +1835,22 @@ impl Ui {
             at = self.parent(a);
         }
         None
+    }
+
+    /// How drop target `id` is drawn while the item that is dragged or
+    /// carried would land on it.
+    pub(super) fn landing_state(&self, id: UiId) -> Option<PaintState> {
+        let item = self.dragging()?;
+        if !self.is_drop_target(id) {
+            return None;
+        }
+        if self.widgets.dragging.is_some() {
+            // What the pointer is over is known already: no hit test for
+            // each slot of an inventory.
+            return (self.drop_target_around(item, self.hovered) == Some(id)).then_some(PaintState::Hovered);
+        }
+        let itself = id == item && self.is_where_taken(item);
+        (self.focus == Some(id) && !itself).then_some(PaintState::Focused)
     }
 
     /// A pointer press and release on `id`.
@@ -1736,13 +1866,19 @@ impl Ui {
                     self.step_number(id, -1.0);
                 } else if at > 0.75 {
                     self.step_number(id, 1.0);
+                } else {
+                    self.asks_for_keyboard(id, true);
                 }
+            }
+            UiWidget::TextInput => {
+                self.asks_for_keyboard(id, true);
             }
             UiWidget::ListItem => {
                 let (Some(list), Some(item)) = (self.owner(id), self.list_item(id)) else {
                     return;
                 };
-                if !self.interactive(list) {
+                // What is in the row acts, not the row.
+                if !self.interactive(list) || self.rows_act(list) {
                     return;
                 }
                 if self.can_focus(list) {
@@ -1763,9 +1899,9 @@ impl Ui {
     }
 
     /// Typing into a focused number field; true if anything was typed.
-    pub(super) fn type_number(&mut self, id: UiId, input: &UiInput) -> bool {
+    pub(super) fn type_number(&mut self, id: UiId, input: &UiInput, backspace: bool) -> bool {
         let allowed = |c: &char| c.is_ascii_digit() || matches!(c, '.' | '-');
-        if !(input.text.chars().any(|c| allowed(&c)) || input.backspace && self.widgets.typing == Some(id)) {
+        if !(input.text.chars().any(|c| allowed(&c)) || backspace && self.widgets.typing == Some(id)) {
             return false;
         }
         let fresh = self.widgets.typing != Some(id);
@@ -1775,7 +1911,7 @@ impl Ui {
             n.text.clear();
         }
         n.text.extend(input.text.chars().filter(allowed));
-        if input.backspace {
+        if backspace {
             n.text.pop();
         }
         true
@@ -1797,7 +1933,8 @@ impl Ui {
 
     /// The arrows on a focused widget that uses them; false to move the
     /// focus instead.
-    pub(super) fn widget_direction(&mut self, id: UiId, direction: Vec2) -> bool {
+    pub(super) fn widget_direction(&mut self, id: UiId, steps: KeySteps) -> bool {
+        let direction = steps.direction;
         let Some(widget) = self.widget(id) else { return false };
         match widget {
             UiWidget::Slider if direction.x != 0.0 => {
@@ -1843,18 +1980,20 @@ impl Ui {
                 if direction.x != 0.0 {
                     let column = current % columns;
                     if (direction.x < 0.0 && column == 0) || (direction.x > 0.0 && column + 1 == columns) {
-                        return false;
+                        return steps.repeated;
                     }
                 }
                 let next = current as isize + step;
                 if next < 0 || next >= len as isize {
-                    return false;
+                    // A held key stops at the end; the next press leaves.
+                    return steps.repeated;
                 }
                 self.choose(id, next as usize);
                 self.scroll_to_item(id, next as usize);
                 true
             }
             UiWidget::Chart => self.chart_direction(id, direction),
+            UiWidget::Scroll => self.scroll_direction(id, steps),
             _ => false,
         }
     }
@@ -1866,20 +2005,23 @@ impl Ui {
             return;
         }
         if let Some(item) = self.widgets.carrying {
-            if id == item {
+            self.sound_used(id);
+            if id == item && self.is_where_taken(item) {
                 // Put it back where it was.
                 self.widgets.carrying = None;
                 return;
             }
             if self.is_drop_target(id) {
                 self.widgets.carrying = None;
-                self.events.push_back(UiEvent::Dropped(item, id));
+                self.dropped(item, id);
                 // The item may stop being focusable with its target.
                 return;
             }
         }
         if self.is_draggable(id) && self.widgets.carrying.is_none() {
+            self.sound_used(id);
             self.widgets.carrying = Some(id);
+            self.widgets.taken_from = self.row_around(id);
             return;
         }
         self.activate(id);
@@ -1912,7 +2054,7 @@ impl Ui {
                 let context = self.widgets.popup.is_some_and(|p| p.context);
                 self.close_popup();
                 if context {
-                    self.events.push_back(UiEvent::Chosen(owner, index as u32));
+                    self.events.push(UiEvent::Chosen(owner, index as u32));
                 } else {
                     self.choose(owner, index);
                 }
@@ -1920,10 +2062,14 @@ impl Ui {
             UiWidget::KeyBinding => self.widgets.capturing = Some(id),
             UiWidget::List => {
                 if self.selected(id).is_some() {
-                    self.events.push_back(UiEvent::Submitted(id));
+                    self.events.push(UiEvent::Submitted(id));
                 }
             }
-            UiWidget::NumberField => self.commit_number(id),
+            UiWidget::NumberField => {
+                if !self.asks_for_keyboard(id, false) {
+                    self.commit_number(id);
+                }
+            }
             UiWidget::WindowBar => self.window_bar_confirm(id),
             UiWidget::ColorArea | UiWidget::ColorSlider => self.color_confirm(id),
             _ => {}
@@ -1984,31 +2130,27 @@ impl Ui {
     /// the tooltip follows the pointer and the focus, lists say they show
     /// other items.
     pub(super) fn frame_widgets(&mut self) {
+        self.note_event_rows();
         // Windows and pickers take the clicks and changes of their parts.
         self.frame_windows();
         self.frame_pickers();
         if let Some(id) = self.widgets.typing
-            && self.focus != Some(id)
+            && self.typed_into() != Some(id)
         {
             self.commit_number(id);
         }
         self.update_tooltip();
-        let mut lists = std::mem::take(&mut self.widgets.scratch);
+        let mut lists = std::mem::take(&mut self.widgets.quiet().scratch);
         lists.clear();
-        lists.extend(
-            self.nodes
-                .iter()
-                .flatten()
-                .filter(|n| n.widget == UiWidget::List && n.extra.as_ref().is_some_and(|e| e.list.rows_changed))
-                .map(|n| n.id),
-        );
+        let changed = |&id: &UiId| self.extra(id).is_some_and(|e| e.list.rows_changed);
+        lists.extend(self.nodes.sought(Sought::Lists).iter().copied().filter(changed));
         for &list in &lists {
             if let Some(e) = self.extra_mut(list) {
                 e.list.rows_changed = false;
             }
-            self.events.push_back(UiEvent::RowsShown(list));
+            self.events.push(UiEvent::RowsShown(list));
         }
-        self.widgets.scratch = lists;
+        self.widgets.quiet().scratch = lists;
     }
 
     fn update_tooltip(&mut self) {
@@ -2020,10 +2162,11 @@ impl Ui {
             over = self.parent(id);
         }
         if over != self.widgets.hover {
-            self.widgets.hover = over;
-            self.widgets.hover_time = 0.0;
+            let w = self.widgets.quiet();
+            (w.hover, w.hover_time) = (over, 0.0);
         } else if over.is_some() {
-            self.widgets.hover_time += self.widgets.dt;
+            let w = self.widgets.quiet();
+            w.hover_time += w.dt;
         }
         let busy = self.pressed.is_some() || self.dragging().is_some() || self.widgets.capturing.is_some();
         let (scale, theme) = (self.scale, self.theme);
@@ -2040,12 +2183,12 @@ impl Ui {
         } else {
             None
         };
-        self.widgets.tooltip = shown.map(|(id, at)| {
+        let tooltip = shown.map(|(id, at)| {
             let font = if self.external_fonts { theme.font } else { Font::DEFAULT };
             let k = self.text_pixels();
             let px = theme.text_size * k;
             let fonts = self.measure.revision();
-            let mut tip = std::mem::take(&mut self.widgets.tip);
+            let mut tip = std::mem::take(&mut self.widgets.quiet().tip);
             let text = self.tooltip(id).unwrap_or_default();
             if tip.text != text || tip.font != font || tip.px != px || tip.fonts != fonts {
                 tip.text.clear();
@@ -2056,7 +2199,7 @@ impl Ui {
                 .size
                 .get_or_insert_with(|| self.measure.layout(&tip.text, font, px, false));
             (tip.font, tip.px, tip.fonts) = (font, px, fonts);
-            self.widgets.tip = tip;
+            self.widgets.quiet().tip = tip;
             // The theme's spacing on each side, half of it above and below.
             let size = measured / k * scale + vec2(2.0 * theme.spacing, theme.spacing) * scale;
             let at = at.min(self.viewport - size).max(Vec2::ZERO);
@@ -2068,11 +2211,19 @@ impl Ui {
                 },
             )
         });
+        // Drawn over the tree, in every frame.
+        self.widgets.quiet().tooltip = tooltip;
+    }
+
+    /// Whether a tooltip is about to show: the pointer hasn't been on its
+    /// node for long enough.
+    pub(super) fn tooltip_waits(&self) -> bool {
+        self.widgets.hover.is_some() && self.widgets.hover_time < self.theme.tooltip_delay
     }
 
     /// A node is being removed: forget it in the widget state.
     pub(super) fn widget_removed(&mut self, id: UiId) {
-        let w = &mut self.widgets;
+        let w = &mut *self.widgets;
         for slot in [
             &mut w.dragging,
             &mut w.carrying,
@@ -2097,15 +2248,9 @@ impl Ui {
     /// Before layout: a split's panes take their shares and its direction,
     /// a tab strip shows only its chosen page.
     pub(super) fn sync_splits(&mut self) {
-        let mut nodes = std::mem::take(&mut self.widgets.scratch);
+        let mut nodes = std::mem::take(&mut self.widgets.quiet().scratch);
         nodes.clear();
-        nodes.extend(
-            self.nodes
-                .iter()
-                .flatten()
-                .filter(|n| matches!(n.widget, UiWidget::Split | UiWidget::Tabs))
-                .map(|n| n.id),
-        );
+        nodes.extend_from_slice(self.nodes.sought(Sought::Splits));
         for &id in &nodes {
             let Some(n) = self.node(id) else { continue };
             let (widget, value, layout) = (n.widget, n.value, n.layout);
@@ -2121,7 +2266,7 @@ impl Ui {
                     } else {
                         Display::None
                     };
-                    self.restyle(page, |s| s.display = display);
+                    self.refit_node(page, |s| s.display = display);
                 }
                 // The bar stays at the top whatever layout the strip gets.
                 self.restyle_node(layout, |s| s.flex_direction = FlexDirection::Column);
@@ -2134,13 +2279,15 @@ impl Ui {
             let row = axis == UiAxis::Horizontal;
             self.restyle_node(layout, |s| {
                 s.flex_direction = if row { FlexDirection::Row } else { FlexDirection::Column };
+                // Its divider is where the pointer is.
+                s.direction = taffy::Direction::Ltr;
             });
             // The panes share what the divider leaves, `value` and
             // `1 - value` of it: grow weights that add up to one over a zero
             // basis hand out exactly that.
             let value = value.clamp(0.0, 1.0);
             for (pane, share) in [(first, value), (second, 1.0 - value)] {
-                self.restyle(pane, |s| {
+                self.refit_node(pane, |s| {
                     s.flex_basis = length(0.0);
                     s.flex_grow = share;
                     s.flex_shrink = 1.0;
@@ -2148,18 +2295,18 @@ impl Ui {
                     s.size = Size::auto();
                 });
             }
-            self.restyle(divider, |s| {
+            self.refit_node(divider, |s| {
                 s.flex_shrink = 0.0;
                 s.flex_grow = 0.0;
                 s.flex_basis = length(SPLIT_DIVIDER);
                 s.size = Size::auto();
             });
         }
-        self.widgets.scratch = nodes;
+        self.widgets.quiet().scratch = nodes;
     }
 
     /// Changes node `id`'s Taffy style with `f`; true if that changed it.
-    fn restyle(&mut self, id: UiId, f: impl FnOnce(&mut Style)) -> bool {
+    fn refit_node(&mut self, id: UiId, f: impl FnOnce(&mut Style)) -> bool {
         match self.node(id).map(|n| n.layout) {
             Some(layout) => self.restyle_node(layout, f),
             None => false,
@@ -2184,44 +2331,71 @@ impl Ui {
     /// (and one more), each showing the item scrolled to its place. True
     /// if a row moved or changed size, so layout runs again.
     pub(super) fn sync_lists(&mut self) -> bool {
-        let mut lists = std::mem::take(&mut self.widgets.scratch);
+        self.note_event_rows();
+        let mut lists = std::mem::take(&mut self.widgets.quiet().scratch);
         lists.clear();
-        lists.extend(
-            self.nodes
-                .iter()
-                .flatten()
-                .filter(|n| n.widget == UiWidget::List)
-                .map(|n| n.id),
-        );
+        lists.extend_from_slice(self.nodes.sought(Sought::Lists));
         let mut moved = false;
         for &list in &lists {
-            moved |= self.sync_list(list);
+            moved |= self.sync_list(list) | self.show_rows(list);
         }
-        self.widgets.scratch = lists;
+        self.widgets.quiet().scratch = lists;
         moved
     }
 
-    fn sync_list(&mut self, list: UiId) -> bool {
+    /// Whether the height of `list` comes from its rows: it has none of its
+    /// own, and doesn't grow in a column to the room its siblings leave. A
+    /// table's rows go by the table.
+    fn sized_by_rows(&self, list: UiId) -> bool {
+        let parent = |id: UiId| self.node(id).and_then(|n| n.parent);
+        let style = |id: UiId| self.node(id).and_then(|n| self.tree.style(n.layout).ok());
+        let node = match parent(list) {
+            Some(p) if self.widget(p) == Some(UiWidget::Table) => p,
+            _ => list,
+        };
+        let Some(s) = style(node) else { return false };
+        let in_column = || {
+            let above = parent(node).and_then(style);
+            above.is_some_and(|s| s.flex_direction == FlexDirection::Column)
+        };
+        s.size.height.is_auto() && !(s.flex_grow > 0.0 && in_column())
+    }
+
+    pub(super) fn sync_list(&mut self, list: UiId) -> bool {
         let scale = self.scale;
         let Some(n) = self.node(list) else { return false };
         let (view, scroll, max_scroll) = (n.rect.size() / scale, n.scroll.y, n.max_scroll.y);
         let Some(e) = n.extra.as_deref() else { return false };
         let (len, columns, row_height) = (e.list.len, e.list.columns.max(1), e.list.row_height);
-        let rows_on_screen = if view.y > 0.0 {
-            (view.y / row_height).ceil() as usize + 1
+        // The rows that the list's automatic height is made of. The others
+        // are as many as fit that height, so it mustn't come from them.
+        let natural = if self.sized_by_rows(list) {
+            len.div_ceil(columns).min(NATURAL_ROWS)
         } else {
             0
         };
+        let rows_on_screen = if view.y > 0.0 {
+            ((view.y / row_height).ceil() as usize + 1).max(natural)
+        } else {
+            natural
+        };
         let want = (rows_on_screen * columns).min(len);
         let bar = if max_scroll > 0.0 { 12.0 } else { 0.0 };
-        let cell = vec2(((view.x - bar) / columns as f32).max(0.0), row_height);
+        // A hair less than its part, or rounding puts the last one of a row
+        // in the next.
+        let share = if columns > 1 { 0.99999 / columns as f32 } else { 1.0 };
+        let cell = vec2(share, row_height);
         let first = ((scroll / row_height).floor().max(0.0) as usize * columns).min(len.saturating_sub(want));
         let (old_first, old_shown, old_cell) = (e.list.first, e.list.shown, e.list.cell);
+        let old_natural = e.list.natural;
         let have = e.parts.len();
         // The rows go top to bottom (a grid's cells wrap left to right,
         // top to bottom), whatever layout the list was given. One line of
         // rows lays out cheaper than a line per row.
-        let flow = self.restyle(list, |s| {
+        let flow = self.refit_node(list, |s| {
+            if s.display == Display::Grid {
+                s.display = Display::Flex;
+            }
             if columns > 1 {
                 s.flex_direction = FlexDirection::Row;
                 s.flex_wrap = FlexWrap::Wrap;
@@ -2233,8 +2407,9 @@ impl Ui {
             s.align_content = AlignContent::START;
             s.gap = Size::length(0.0);
             s.padding = taffy::Rect::length(0.0);
+            s.padding.right = length(bar);
         });
-        if (first, want, cell) == (old_first, old_shown, old_cell) && have >= want {
+        if (first, want, cell, natural) == (old_first, old_shown, old_cell, old_natural) && have >= want {
             return flow;
         }
         // More rows when the list grew taller; extra ones are hidden.
@@ -2247,23 +2422,32 @@ impl Ui {
             self.with_extra(list, |e| e.parts.push(row));
         }
         let Some(e) = self.extra_mut(list) else { return false };
-        let rows = std::mem::take(&mut e.parts);
+        let mut rows = std::mem::take(&mut e.parts);
         let items = std::mem::take(&mut e.items);
         let mut moved = false;
+        // The item at a row: the one of first..first + want that falls on
+        // this slot.
+        let item_at = |slot: usize| first + (slot + want - first % want) % want;
+        let seen = want.min(rows.len());
+        if self.follow_keys(list, &mut rows[..], |slot| {
+            if slot < seen { item_at(slot) } else { usize::MAX }
+        }) {
+            self.order_children(list, &rows);
+            moved = true;
+        }
         for (slot, &row) in rows.iter().enumerate() {
             if slot >= want {
-                moved |= self.restyle(row, |s| s.display = Display::None);
+                moved |= self.refit_node(row, |s| s.display = Display::None);
                 self.with_extra(row, |e| e.index = usize::MAX);
                 continue;
             }
-            // The item at this row: the one of first..first + want that
-            // falls on this slot.
-            let item = first + (slot + want - first % want) % want;
+            let item = item_at(slot);
             // `want` is whole rows, so the item is in the slot's column; it
             // moves down (or up) from the slot's row to its own.
-            let down = (item / columns) as f32 * row_height - (slot / columns) as f32 * row_height;
-            let style = row_style(down, cell);
-            moved |= self.restyle(row, |s| *s = style);
+            let row_of_slot = (slot / columns).min(natural);
+            let down = (item / columns) as f32 * row_height - row_of_slot as f32 * row_height;
+            let style = row_style(down, cell, slot / columns < natural);
+            moved |= self.refit_node(row, |s| *s = style);
             let Some(n) = self.node_mut(row) else { continue };
             if let Some(text) = items.get(item)
                 && n.text != *text
@@ -2280,10 +2464,11 @@ impl Ui {
         e.list.first = first;
         e.list.shown = want;
         e.list.cell = cell;
+        e.list.natural = natural;
         if (first, want) != (old_first, old_shown) || old_shown == usize::MAX {
             e.list.rows_changed = true;
         }
-        moved || flow || cell != old_cell
+        moved || flow
     }
 }
 

@@ -4,7 +4,7 @@
 //! of two consecutive frames (or ticks), so a frame is everything the engine
 //! does for it. The GPU workloads (feature `render`) draw every frame with
 //! the window's renderer into an offscreen 1280 x 720 target and wait for
-//! the GPU before the next ([`Game::bench_offscreen`]); the others are
+//! the GPU before the next ([`Game::draw_offscreen`]); the others are
 //! headless ticks. `bench/compare/README.md` has the method and the other
 //! engine's side; `book/src/performance.md` the results.
 //!
@@ -99,14 +99,13 @@ fn sim(b: &mut Bench) {
     let path = variant("SIM", "iter", "par");
     note_path(NAME, path);
     let mover = if path == "par" { sim_move_par } else { sim_move };
-    let mut world =
-        Game::new("sim", 1, 1)
-            .sim_system(stamp)
-            .sim_system(mover)
-            .run_headless((WARMUP + 300 + 1) as u64, |ctx| {
-                ctx.world.insert_resource(Stamps::default());
-                sim_world(ctx, 1_000_000);
-            });
+    let mut world = Game::new("sim", 1, 1)
+        .sim_system(stamp)
+        .sim_system(mover)
+        .run_headless_with((WARMUP + 300 + 1) as u64, |ctx| {
+            ctx.world.insert_resource(Stamps::default());
+            sim_world(ctx, 1_000_000);
+        });
     record(b, NAME, frame_times(&mut world));
 }
 
@@ -128,7 +127,7 @@ fn physics(b: &mut Bench) {
     let mut world = Game::new("physics", 1, 1)
         .physics(vec2(0.0, 980.0))
         .sim_system(stamp)
-        .run_headless((WARMUP + 300 + 1) as u64, move |ctx| {
+        .run_headless_with((WARMUP + 300 + 1) as u64, move |ctx| {
             ctx.world.insert_resource(Stamps::default());
             let wall = |x: f32, y: f32, w: f32, h: f32| {
                 (
@@ -245,11 +244,11 @@ mod gpu {
         let movement = variant("MOVE", "iter", "par");
         let mover = if movement == "par" { bounce_par } else { bounce };
         Game::new("sprites", SIZE.0, SIZE.1)
-            .bench_offscreen()
+            .draw_offscreen(true)
             .sim_system(stamp)
             .sim_system(note_drawn)
             .system(mover)
-            .run_headless((WARMUP + frames + 1) as u64, move |ctx| {
+            .run_headless_with((WARMUP + frames + 1) as u64, move |ctx| {
                 ctx.world.insert_resource(Stamps::default());
                 ctx.world.insert_resource(Drawn::default());
                 spawn_sprites(ctx, n, tinted);
@@ -314,13 +313,13 @@ mod gpu {
 
     pub fn ui_world(recolors: bool, frames: usize) -> World {
         let mut game = Game::new("ui", SIZE.0, SIZE.1)
-            .bench_offscreen()
+            .draw_offscreen(true)
             .sim_system(stamp)
             .sim_system(note_drawn);
         if recolors {
             game = game.system(recolor);
         }
-        game.run_headless((WARMUP + frames + 1) as u64, |ctx| {
+        game.run_headless_with((WARMUP + frames + 1) as u64, |ctx| {
             ctx.world.insert_resource(Stamps::default());
             ctx.world.insert_resource(Drawn::default());
             spawn_ui(ctx, 100);
@@ -354,7 +353,7 @@ mod tests {
 
     #[test]
     fn the_sim_workload_moves_every_entity_every_tick() {
-        let mut world = Game::new("sim", 1, 1).sim_system(sim_move).run_headless(3, |ctx| {
+        let mut world = Game::new("sim", 1, 1).sim_system(sim_move).run_headless_with(3, |ctx| {
             sim_world(ctx, 1000);
         });
         let mut moved = 0;
@@ -369,7 +368,7 @@ mod tests {
     #[test]
     fn the_parallel_sim_moves_every_entity_as_the_sequential_one_does() {
         let positions = |mover: fn(&mut Ctx)| {
-            let mut world = Game::new("sim", 1, 1).sim_system(mover).run_headless(3, |ctx| {
+            let mut world = Game::new("sim", 1, 1).sim_system(mover).run_headless_with(3, |ctx| {
                 sim_world(ctx, 5000);
             });
             let mut all = Vec::new();

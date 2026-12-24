@@ -3,6 +3,7 @@
 A 2D game made with [Ponko](https://ponko.dev/).
 
 ```sh
+ponko editor           # edit the levels, and play them
 cargo run              # in a window
 HEADLESS=1 cargo run   # without one
 cargo test             # the headless tests
@@ -10,7 +11,7 @@ ponko package          # the download for players (zip, app, tar.gz)
 ```
 
 On Windows with Direct3D 12, `ponko package` bundles `dxcompiler.dll` (DXC).
-Set `windows-dxc = false` in `[package.metadata.ponko]` to leave it out.
+Set `"package": { "windows_dxc": false }` in `assets/project.json` to leave it out.
 Development builds (`cargo run`, the tests) find DXC the same way, beside
 the executable or on `PATH`, and otherwise load it from the Windows SDK that
 the Rust MSVC tools install. Without either they use FXC, several times

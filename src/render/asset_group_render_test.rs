@@ -229,7 +229,7 @@ fn uploads_report_the_gpus_own_copy_time_where_it_has_timestamps_and_still_draw(
 /// step (`GroupStats::upload_ms`), and how much longer a frame takes to
 /// finish on the GPU when it carries a step's uploads. Run on purpose, on a
 /// quiet machine:
-/// `cargo test -p ponko --lib --features 3d group_upload_cost_on_the_gpu -- --ignored --nocapture`.
+/// `cargo test -p ponko --lib --features gpu-tests group_upload_cost_on_the_gpu -- --ignored --nocapture`.
 #[test]
 #[ignore = "a timing: run on purpose, on a quiet machine"]
 fn group_upload_cost_on_the_gpu() {

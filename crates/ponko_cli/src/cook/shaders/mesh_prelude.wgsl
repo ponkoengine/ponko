@@ -35,7 +35,7 @@ struct Frame {
     camera: vec4<f32>,     // xyz: camera position; w: 0 in shadow maps, else 1
     sun_dir: vec4<f32>,    // xyz: unit vector towards the sun; w: contact-hardening shadow edge width per unit of distance (0: off)
     sun_color: vec4<f32>,  // rgb: linear color times intensity; w: shadow strength (0 to 1)
-    sky: vec4<f32>,        // rgb: linear, times ambient intensity
+    sky: vec4<f32>,        // rgb: linear, times ambient intensity (w)
     ground: vec4<f32>,
     shadow: vec4<f32>,     // cascades (0: no shadows), texel size in uv, normal offset in texels, fade distance
     cascade_texel: vec4<f32>, // each cascade's texel size, in world units
@@ -79,6 +79,10 @@ struct Frame {
     // [0] first point x, z, 1 / spacing, 1 with a map; [1] points along x and z.
     weather_map: array<vec4<f32>, 2>,
     weather_amounts: array<vec4<f32>, 64>, // 16 to a row
+    baked_probes: vec4<f32>, // xyz: baked lighting's lowest probe (see baked.wgsl); w: 0
+    land: vec4<f32>,       // rgb: the land past the end of the level (`Sky::land_color`), linear; w: 0
+    toon: vec4<f32>,       // light in steps (see ponko_toon): steps (0: smooth), softness, rim; w: 1 when corners snap to pixels
+    outline: array<vec4<f32>, 2>, // see outline.wgsl: [0] rgb, width in pixels; [1] fold in radians, distance, large pixels (1), 0
 };
 
 struct MaterialData {
@@ -375,6 +379,18 @@ fn ponko_elapsed_time_wrapped(period_seconds: u32) -> f32 {
     return f32(frame.time_seconds[i] % max(period_seconds, 1u)) + frame.time_fraction[i];
 }
 
+// The normal (X along +u, Y up the image, Z out of the surface) in a texel
+// of a normal map. The two-channel formats (BC5, EAC RG11), which packaged
+// normal maps have, store X and Y only and read 0 in blue, which no normal
+// map with a Z has: there Z is the rest of the unit length.
+fn ponko_normal_from_map(texel: vec3<f32>) -> vec3<f32> {
+    let m = texel * 2.0 - 1.0;
+    if texel.b == 0.0 {
+        return vec3<f32>(m.xy, sqrt(max(1.0 - dot(m.xy, m.xy), 0.0)));
+    }
+    return m;
+}
+
 // The unit direction from `p` towards whoever is looking: the camera, or
 // the sun when drawing shadow maps. Billboards face it in their `vertex`
 // function, so their shadows are cast by the side the sun sees.
@@ -435,6 +451,21 @@ fn sky_radiance(dir: vec3<f32>) -> vec3<f32> {
     return sample_sky(sky_texture, sky_sampler, sky_uv(dir));
 }
 
+// How much height fog a ray of length `span` from the camera goes through
+// (its optical depth), `rise` being how many falloffs it climbs: the density
+// thins out by e every falloff above the fog height, so this is the density
+// at the ray's lower end times what is left of it on average along the ray.
+// Taken from the lower end, neither factor overflows, however high above the
+// fog the camera is. Far below the fog height (40 falloffs, where it is
+// solid) the density grows no further.
+fn ponko_height_fog(span: f32, rise: f32) -> f32 {
+    let height = (frame.camera.y - frame.fog.y) * frame.fog.z;
+    let lower = min(height, height + rise);
+    let climb = abs(rise);
+    let left = select((1.0 - exp(-climb)) / max(climb, 1e-4), 1.0, climb < 1e-4);
+    return frame.fog.x * exp(min(-lower, 40.0)) * span * left;
+}
+
 // `color` seen through the fog between the camera and `world`: height fog,
 // thickest at the fog height and thinning out above it, and distance fog,
 // none before its start and all fog past its end. Both take the sky's color
@@ -448,14 +479,9 @@ fn fog_along(color: vec3<f32>, world: vec3<f32>, distance: bool) -> vec3<f32> {
     }
     let ray = world - frame.camera.xyz;
     let span = length(ray);
-    let k = frame.fog.z;
-    // The fog along the ray: density * exp(-(height - fog height) * k),
-    // integrated from the camera to `world`.
-    let start = density * exp(-(frame.camera.y - frame.fog.y) * k);
-    let rise = ray.y * k;
-    let along = select((1.0 - exp(-rise)) / rise, 1.0, abs(rise) < 1e-4);
+    let optical = ponko_height_fog(span, ray.y * frame.fog.z);
     // What the height fog leaves, and the distance fog.
-    let seen_height = exp(-start * span * along);
+    let seen_height = exp(-optical);
     var seen_distance = 1.0;
     if far > 0.0 {
         let near = min(frame.fog_far.x, far - 1e-3);
@@ -478,7 +504,7 @@ fn fog_along(color: vec3<f32>, world: vec3<f32>, distance: bool) -> vec3<f32> {
     // sun, or through little fog), skip the march.
     let visible = max(max(frame.sun_color.r, frame.sun_color.g), frame.sun_color.b) * phase * glow * (1.0 - seen);
     if visible > SHAFT_VISIBLE && density > 0.0 && frame.fog.w > 0.0 {
-        glow *= mix(1.0, fog_in_sun(world, start * span * along), frame.fog.w);
+        glow *= mix(1.0, fog_in_sun(world, optical), frame.fog.w);
     }
     let glow_light = frame.sun_color.rgb * phase * glow;
     // The height fog (the ground mist) tinted toward the sun and away from
@@ -579,11 +605,19 @@ fn fog(color: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     return mix(fog_along(color, world, true), color, keep);
 }
 
-// A pseudo-random number in 0..1 for a 2D point.
+// A pseudo-random number in 0..1 for a 2D point: any two different points
+// give unrelated numbers, however far they are from zero. It mixes the
+// coordinates' own bits, so nothing is rounded away as a product with a
+// fraction would be.
 fn hash2(p: vec2<f32>) -> f32 {
-    let q = fract(p * vec2<f32>(123.34, 456.21));
-    let r = q + dot(q, q + 45.32);
-    return fract(r.x * r.y);
+    // -0 is the same point as 0. One number at a time: WebGL2 has no way to
+    // choose between vectors of integers.
+    let bits = vec2<u32>(select(bitcast<u32>(p.x), 0u, p.x == 0.0), select(bitcast<u32>(p.y), 0u, p.y == 0.0));
+    var h = (bits.x ^ (bits.x >> 16u)) * 0x27d4eb2du;
+    h = (h ^ (h >> 15u)) + bits.y + 0x9e3779b9u;
+    h = (h ^ (h >> 16u)) * 0x2c1b3c6du;
+    h = (h ^ (h >> 13u)) * 0x297a2d39u;
+    return f32((h ^ (h >> 16u)) >> 8u) / 16777216.0;
 }
 
 // Smooth value noise in 0..1.
@@ -611,7 +645,81 @@ fn fbm2(p: vec2<f32>) -> f32 {
     return sum / 0.96875;
 }
 
+// ---- Light in steps (`Lighting::toon`, `MaterialDesc::toon`) ----
+// This material's steps (0: smooth light), softness and rim: its own from
+// its uniform's spare bits, or the world's.
+fn ponko_toon() -> vec3<f32> {
+    let own = material.layer_info.z >> 16u;
+    let steps = own & 15u;
+    if steps == 0u { return frame.toon.xyz; }
+    if steps == 15u { return vec3<f32>(0.0); }
+    return vec3<f32>(f32(steps), f32((own >> 4u) & 15u) / 15.0, f32((own >> 8u) & 127u) / 127.0);
+}
+
+// From 0 to 1 within `soft` before 1, for a step's edge.
+fn ponko_toon_edge(x: f32, soft: f32) -> f32 {
+    return smoothstep(1.0 - clamp(soft, 0.02, 1.0), 1.0, x);
+}
+
+// `x`, 0 to 1, in steps that are wider where it is bright.
+fn ponko_toon_step(x: f32, toon: vec3<f32>) -> f32 {
+    let at = sqrt(clamp(x, 0.0, 1.0)) * toon.x;
+    let low = floor(at);
+    return min(low + ponko_toon_edge(at - low, toon.y), toon.x - 1.0) / (toon.x - 1.0);
+}
+
+// A shadow (0 dark, 1 lit) with an edge as sharp as the steps'.
+fn ponko_toon_shadow(lit: f32, toon: vec3<f32>) -> f32 {
+    let soft = clamp(toon.y, 0.02, 1.0) * 0.5;
+    return smoothstep(0.5 - soft, 0.5 + soft, lit);
+}
+
+// A lamp's light, which falls with the distance, in rings.
+fn ponko_toon_rings(light: f32, toon: vec3<f32>) -> f32 {
+    if light <= 1e-4 { return 0.0; }
+    let ring = 4.0 / toon.x;
+    let at = log2(light) / ring;
+    let low = floor(at);
+    return exp2((low + ponko_toon_edge(at - low, toon.y)) * ring);
+}
+
+// How much of its surroundings a surface mirrors in steps: nothing rough.
+fn ponko_toon_gloss(roughness: f32) -> f32 {
+    return 1.0 - smoothstep(0.3, 0.6, roughness);
+}
+
+fn ponko_toon_light(s: Surface, l: vec3<f32>, radiance: vec3<f32>, toon: vec3<f32>) -> vec3<f32> {
+    let lit = ponko_toon_step(dot(s.normal, l), toon);
+    var light = s.albedo * (1.0 - s.metallic) * lit / PI;
+    let gloss = ponko_toon_gloss(s.roughness);
+    if gloss > 0.0 && lit > 0.0 {
+        // The highlight: a round spot, larger on rougher things.
+        let h = (l + s.view) / max(length(l + s.view), 1e-6);
+        let away = acos(clamp(dot(s.normal, h), -1.0, 1.0));
+        let size = 0.05 + 0.45 * s.roughness;
+        let spot = 1.0 - smoothstep(size * (1.0 - 0.5 * clamp(toon.y, 0.05, 1.0)), size, away);
+        light += mix(vec3<f32>(0.3), s.albedo, s.metallic) * spot * gloss;
+    }
+    return light * radiance;
+}
+
+// The rim that lights a thing from behind, for the light around it. Not on
+// what faces up: seen from far, a whole field would be rim.
+fn ponko_toon_rim(s: Surface, sun: f32, toon: vec3<f32>) -> vec3<f32> {
+    if toon.x <= 0.0 || toon.z <= 0.0 { return vec3<f32>(0.0); }
+    let edge = 1.0 - max(dot(s.normal, s.view), 0.0);
+    let soft = 0.02 + 0.2 * toon.y;
+    let rim = smoothstep(0.68 - soft, 0.68 + soft, edge) * (1.0 - smoothstep(0.7, 0.95, s.normal.y));
+    if rim <= 0.0 { return vec3<f32>(0.0); }
+    let around = environment_sample(0.0, s.normal, 0.0, true) + frame.sun_color.rgb * sun * 0.3;
+    return around * mix(s.albedo, vec3<f32>(1.0), 0.35) * rim * toon.z * s.occlusion;
+}
+
 fn direct_light(s: Surface, l: vec3<f32>, radiance: vec3<f32>) -> vec3<f32> {
+    let toon = ponko_toon();
+    if toon.x > 0.0 {
+        return ponko_toon_light(s, l, radiance, toon);
+    }
     // Materials with layers (see material_layers.wgsl); a constant, so
     // the plain build has none of their code.
     if MATERIAL_LAYERS {
@@ -662,6 +770,7 @@ fn punctual_light(s: Surface) -> vec3<f32> {
     let cell = u32(found);
     let offset = cluster_word(cell * 2u);
     let count = cluster_word(cell * 2u + 1u);
+    let toon = ponko_toon();
     var sum = vec3<f32>(0.0);
     for (var i = 0u; i < count; i++) {
         let id = i32(cluster_word(offset + i));
@@ -684,14 +793,18 @@ fn punctual_light(s: Surface) -> vec3<f32> {
         }
         let window = max(1.0 - (d2 / (pr.w * pr.w)) * (d2 / (pr.w * pr.w)), 0.0);
         attenuation *= select(window * window / max(d2, 1.0), window / max(d2, 1e-4), physical);
+        let color = textureLoad(punctual_records, vec2<i32>(1, id), 0);
         if shadow_info.y >= 0.0 && attenuation > 0.0 {
             let backlight = MATERIAL_LAYERS && (transmission.diffuse > 0.0 || transmission.scatter > 0.0)
                 && dot(s.normal, l) < 0.0;
             let bias_normal = select(s.normal, -s.normal, backlight);
-            attenuation *= punctual_shadow(i32(shadow_info.y), shadow_info.z, pr.xyz, s.world, bias_normal, cone.w <= -1.0);
+            let lit = punctual_shadow(i32(shadow_info.y), shadow_info.z, pr.xyz, s.world, bias_normal, cone.w <= -1.0);
+            // Part of the shadow while it passes to or from another light.
+            var through = mix(lit, 1.0, color.w);
+            if toon.x > 0.0 { through = ponko_toon_shadow(through, toon); }
+            attenuation = select(attenuation, ponko_toon_rings(attenuation, toon), toon.x > 0.0) * through;
         }
-        let radiance = textureLoad(punctual_records, vec2<i32>(1, id), 0).rgb * attenuation;
-        sum += direct_light(s, l, radiance);
+        sum += direct_light(s, l, color.rgb * attenuation);
     }
     return sum;
 }
@@ -762,17 +875,29 @@ fn cube_uv(d: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(p * 0.5 + 0.5, f);
 }
 
+// Where `uv` (from `cube_uv`) is in a slot's maps for a level of roughness.
+// But for the first, sharp level, a face's outer texels lie on the cube's
+// edges, so neighbouring faces agree there and no seam shows.
+fn environment_pixel(uv: vec3<f32>, level: f32) -> vec2<f32> {
+    if level < 0.5 {
+        return vec2<f32>(uv.z * 128.0, 0.0) + clamp(uv.xy * 128.0, vec2<f32>(0.5), vec2<f32>(127.5));
+    }
+    let size = 128.0 / exp2(min(level, 4.0));
+    let corner = vec2<f32>(max(level - 4.0, 0.0) * 48.0 + uv.z * size, 256.0 - size * 2.0);
+    return corner + 0.5 + uv.xy * (size - 1.0);
+}
+
 fn environment_sample(slot: f32, direction: vec3<f32>, roughness: f32, diffuse: bool) -> vec3<f32> {
     let uv = cube_uv(direction);
+    let row = vec2<f32>(0.0, 128.0 + slot * 256.0);
     if diffuse {
-        let pixel = vec2<f32>(800.0 + uv.z * 16.0, 128.0 + slot * 256.0) + clamp(uv.xy * 16.0, vec2<f32>(0.5), vec2<f32>(15.5));
+        let pixel = row + vec2<f32>(800.5 + uv.z * 16.0, 0.5) + uv.xy * 15.0;
         return textureSampleLevel(sky_texture, sky_sampler, pixel / vec2<f32>(1024.0, 1536.0), 0.0).rgb;
     }
     let level = clamp(roughness, 0.0, 1.0) * 7.0;
-    let low = floor(level); let high = min(low + 1.0, 7.0);
-    let lo_size = 128.0 / exp2(low); let hi_size = 128.0 / exp2(high);
-    let lo = vec2<f32>(uv.z * lo_size, 128.0 + slot * 256.0 + 256.0 - lo_size * 2.0) + clamp(uv.xy * lo_size, vec2<f32>(0.5), vec2<f32>(lo_size - 0.5));
-    let hi = vec2<f32>(uv.z * hi_size, 128.0 + slot * 256.0 + 256.0 - hi_size * 2.0) + clamp(uv.xy * hi_size, vec2<f32>(0.5), vec2<f32>(hi_size - 0.5));
+    let low = floor(level);
+    let lo = row + environment_pixel(uv, low);
+    let hi = row + environment_pixel(uv, min(low + 1.0, 7.0));
     return mix(textureSampleLevel(sky_texture, sky_sampler, lo / vec2<f32>(1024.0, 1536.0), 0.0).rgb,
         textureSampleLevel(sky_texture, sky_sampler, hi / vec2<f32>(1024.0, 1536.0), 0.0).rgb, fract(level));
 }
@@ -804,6 +929,12 @@ fn environment_light(s: Surface, f0: vec3<f32>) -> vec3<f32> {
     if MATERIAL_LAYERS {
         ray = layered_reflection(s, ray);
     }
+    // In steps, the light from all around is nearly the same on every side.
+    let toon = ponko_toon();
+    var around = s.normal;
+    if toon.x > 0.0 {
+        around = normalize(s.normal * 0.35 + vec3<f32>(0.0, 0.65, 0.0));
+    }
     // The two smallest volumes around this pixel: a room inside a bigger one
     // comes first. Each takes its fade's share of what is left; the sky gets the rest.
     var first = 4u; var second = 4u; var size1 = 1.0e30; var size2 = 1.0e30;
@@ -824,11 +955,11 @@ fn environment_light(s: Surface, f0: vec3<f32>) -> vec3<f32> {
             let p = frame.probes[index];
             let share = remaining * probe_weight(p, s.world) * p.params.x;
             remaining *= 1.0 - probe_weight(p, s.world);
-            diffuse += environment_sample(p.center.w, s.normal, 0.0, true) * share;
+            diffuse += environment_sample(p.center.w, around, 0.0, true) * share;
             specular += environment_sample(p.center.w, probe_direction(p, s.world, ray), s.roughness, false) * share;
         }
     }
-    diffuse += environment_sample(0.0, s.normal, 0.0, true) * remaining;
+    diffuse += environment_sample(0.0, around, 0.0, true) * remaining;
     specular += environment_sample(0.0, ray, s.roughness, false) * remaining;
     // Bounced light replaces the ambient light where the probes cover this
     // point. Where it's darker (indoors), reflections of the sky darken too.
@@ -840,7 +971,10 @@ fn environment_light(s: Surface, f0: vec3<f32>) -> vec3<f32> {
     }
     // What's on screen replaces the environment where the reflected ray hit
     // it, with filtered reflections on glossy surfaces.
-    specular = mix(specular, screen_reflection.rgb, screen_reflection.a * (1.0 - smoothstep(0.4, 0.7, s.roughness)));
+    specular = mix(specular, screen_reflection.rgb, screen_reflection.a * (1.0 - smoothstep(0.35, 0.6, s.roughness)));
+    if toon.x > 0.0 {
+        specular *= ponko_toon_gloss(s.roughness);
+    }
     let nv = max(dot(s.normal, s.view), 0.0);
     let uv = (vec2<f32>(800.0, 0.0) + clamp(vec2<f32>(nv, s.roughness) * 128.0, vec2<f32>(0.5), vec2<f32>(127.5))) / vec2<f32>(1024.0, 1536.0);
     let brdf = textureSampleLevel(sky_texture, sky_sampler, uv, 0.0).rg;
@@ -1342,14 +1476,17 @@ fn fill_layers(s: Surface, uv: vec2<f32>, uv1: vec2<f32>, steps: ScreenSteps, ge
     var l: Layers;
     l.on = info.x;
     let values = material.layers;
-    let n_v = max(dot(s.normal, s.view), 1e-4);
+    // At most 1 (as every cosine here that ends in a Fresnel term): the dot
+    // product of two unit vectors can round past it, and `pow` of the
+    // negative `1 - cosine` is NaN on some GPUs (see `direct_light`).
+    let n_v = clamp(dot(s.normal, s.view), 1e-4, 1.0);
 
     // Clear coat: amount in red, roughness in green.
     l.clearcoat = values[0].x * layer_map(MAP_CLEARCOAT, vec4<f32>(1.0)).r;
     l.clearcoat_roughness = clamp(values[0].y * layer_map(MAP_CLEARCOAT_ROUGHNESS, vec4<f32>(1.0)).g, 0.03, 1.0);
     l.clearcoat_normal = geometric;
     if has_layer_map(MAP_CLEARCOAT_NORMAL) {
-        var m = layer_map(MAP_CLEARCOAT_NORMAL, vec4<f32>(0.5, 0.5, 1.0, 1.0)).xyz * 2.0 - 1.0;
+        var m = ponko_normal_from_map(layer_map(MAP_CLEARCOAT_NORMAL, vec4<f32>(0.5, 0.5, 1.0, 1.0)).xyz);
         m = vec3<f32>(m.xy * values[0].z, m.z);
         // glTF: +Y up the image, along -v (see `surface_at`).
         var coat_basis = basis;
@@ -1496,14 +1633,14 @@ fn layered_light(s: Surface, l: vec3<f32>, radiance: vec3<f32>) -> vec3<f32> {
     let n = s.normal;
     let v = s.view;
     let h = (l + v) / max(length(l + v), 1e-6);
-    let n_l = max(dot(n, l), 0.0);
-    let n_v = max(dot(n, v), 1e-4);
-    // At most 1, as in `direct_light`.
+    // At most 1, as in `direct_light`: `pow` of a negative number is NaN.
+    let n_l = clamp(dot(n, l), 0.0, 1.0);
+    let n_v = clamp(dot(n, v), 1e-4, 1.0);
     let v_h = clamp(dot(v, h), 0.0, 1.0);
     let schlick = pow(1.0 - v_h, 5.0);
     var color = vec3<f32>(0.0);
     if transmission.diffuse > 0.0 || transmission.scatter > 0.0 {
-        let exit_fresnel = pow(1.0 - clamp(n_v, 0.0, 1.0), 5.0);
+        let exit_fresnel = pow(1.0 - n_v, 5.0);
         let reflected = layers.specular * layer_max3(layers.f0 + (1.0 - layers.f0) * exit_fresnel);
         color = transmitted_light(s, l, reflected);
     }
@@ -1537,7 +1674,7 @@ fn layered_light(s: Surface, l: vec3<f32>, radiance: vec3<f32>) -> vec3<f32> {
     }
     if (layers.on & LAYER_CLEARCOAT) != 0u {
         let c = layers.clearcoat_normal;
-        let c_v = max(dot(c, v), 1e-4);
+        let c_v = clamp(dot(c, v), 1e-4, 1.0);
         let c_l = max(dot(c, l), 0.0);
         // What the coat reflects head-on (4%: an index of refraction of 1.5)
         // it takes from the light reaching the base.
@@ -1574,7 +1711,7 @@ fn layered_reflection(s: Surface, ray: vec3<f32>) -> vec3<f32> {
 // light around the normal and from the reflection, `brdf` the split-sum
 // lookup at the view.
 fn layered_ambient(s: Surface, diffuse: vec3<f32>, specular: vec3<f32>, brdf: vec2<f32>) -> vec3<f32> {
-    let n_v = max(dot(s.normal, s.view), 1e-4);
+    let n_v = clamp(dot(s.normal, s.view), 1e-4, 1.0);
     var f0 = layers.f0;
     var metal = s.albedo;
     if (layers.on & LAYER_IRIDESCENCE) != 0u {
@@ -1604,7 +1741,7 @@ fn layered_ambient(s: Surface, diffuse: vec3<f32>, specular: vec3<f32>, brdf: ve
     base *= s.occlusion;
     if (layers.on & LAYER_CLEARCOAT) != 0u {
         let c = layers.clearcoat_normal;
-        let c_v = max(dot(c, s.view), 1e-4);
+        let c_v = clamp(dot(c, s.view), 1e-4, 1.0);
         let coat_f = 0.04 + 0.96 * pow(1.0 - c_v, 5.0);
         let lookup = environment_brdf(c_v, layers.clearcoat_roughness);
         let coat = environment_reflection(s.world, reflect(-s.view, c), layers.clearcoat_roughness) * (0.04 * lookup.x + lookup.y);

@@ -30,7 +30,7 @@ cargo run --example client    # a bot that joins it (another terminal)
 
 | File | What it is |
 |---|---|
-| `src/lib.rs` | The protocol (`ClientMsg`, `ServerMsg`, JSON over the [message endpoint](networking.md)), the server's systems (joins, moves, a state broadcast at `state_hz`, goodbyes on shutdown) and the bot client |
+| `src/lib.rs` | The protocol (`ClientMsg`, `ServerMsg`, JSON over the [message endpoint](messages.md)), the server's systems (joins, moves, a state broadcast at `state_hz`, goodbyes on shutdown) and the bot client |
 | `src/main.rs` | Opens the UDP endpoint (`SERVER_ADDR`, `MAX_CLIENTS`) and calls `run_server` |
 | `examples/client.rs` | The bot client: joins, walks, leaves; exits with an error if it never got in |
 | `tests/server.rs` | A client joins and gets the world; stopping the server says goodbye to its clients |
@@ -76,7 +76,7 @@ let config = ServerConfig::new()
 let world = Game::new("my server", 1, 1)
     .fixed_hz(30)
     .sim_system(shut_down)
-    .run_server(config, |_| {});
+    .run_server(config);
 # let _ = world;
 # }
 ```
@@ -103,16 +103,16 @@ these differences:
   why the server stopped (`interrupt`, `terminate`, `requested`,
   `max_ticks` or `quit`), how many ticks ran and the last report.
 - **Lockstep.** A server can host a lockstep session as player 0
-  (`Game::lockstep(Net::host(addr, 8)?.start_with(1))`): it starts at
-  once, players [join while it runs](networking.md#joining-a-running-session),
+  (`Game::lockstep(Lockstep::host(addr, 8)?.start_with(1))`): it starts at
+  once, players [join while it runs](lockstep.md#joining-a-running-session),
   leave and rejoin with their token, and the session outlives every one
   of them. A tick waits for late inputs as on any peer; a player who goes
   quiet holds the others up for at most the session's timeout, then their
   slot is freed. Capturing the state for a joiner holds up the tick it
   follows (see the numbers there).
   For many players, serve a
-  [server-ordered session](networking.md#server-ordered-sessions) instead
-  (`Game::lockstep(Net::serve(addr, ServeOptions::default().with_dedicated(true))?)`):
+  [server-ordered session](lockstep.md#server-ordered-sessions) instead
+  (`Game::lockstep(Lockstep::serve(addr, ServeOptions::default().with_dedicated(true))?)`):
   the server plays no slot, orders every tick itself and never waits for a
   late or slow client.
 - **Smoke runs.** With `PONKO_SMOKE=<ticks>` it runs that many ticks as
@@ -132,7 +132,7 @@ The server writes one JSON object per line to standard output, which
 
 ```json
 {"ts":"2026-11-14T19:05:00.476Z","level":"info","event":"server_start","control":null,"engine":"0.2.0","hz":30,"listen":"0.0.0.0:7777","name":"my_server","pid":1,"shutdown_grace_s":3.0,"signals":true}
-{"ts":"2026-11-14T19:05:10.481Z","level":"info","event":"tick_report","entities":4,"hz":30.09,"late_ticks":0,"peak_rss_bytes":3702784,"peers":4,"rss_bytes":null,"skipped_ticks":0,"target_hz":30,"tick_ms_max":2.13,"tick_ms_mean":0.024,"tick_ms_p99":0.091,"ticks":301,"window_s":10.004}
+{"ts":"2026-11-14T19:05:10.481Z","level":"info","event":"tick_report","entities":4,"full_polls":0,"hz":30.09,"late_ticks":0,"peak_rss_bytes":3702784,"peers":4,"rss_bytes":null,"rtt_ms_median":38.2,"rtt_ms_worst":121.7,"skipped_ticks":0,"target_hz":30,"tick_ms_max":2.13,"tick_ms_mean":0.024,"tick_ms_p99":0.091,"ticks":301,"window_s":10.004}
 {"ts":"2026-11-14T19:05:21.843Z","level":"info","event":"server_stopping","grace_s":3.0,"reason":"terminate","tick":642}
 {"ts":"2026-11-14T19:05:21.912Z","level":"info","event":"server_stopped","reason":"terminate","ticks":644,"uptime_s":21.4}
 ```
@@ -165,6 +165,8 @@ off), and once more when the server stops, the `tick_report` event and
 | `late_ticks` | Ticks that ended after the next was due | A steady count: the machine is too slow or shared |
 | `skipped_ticks` | Ticks dropped after falling more than `max_catch_up` behind | Anything above 0 (also logged as `warn`): clients saw a hitch |
 | `entities`, `peers` | Entities in the world, peers connected to the message endpoint | Peers that never leave (clients that don't disconnect time out after 10 s) |
+| `rtt_ms_median`, `rtt_ms_worst` | The round trip to the players, milliseconds | A high worst alone is one player's line; a high median with a fine `tick_ms_p99` is the server's own network or its place on the map |
+| `full_polls` | Polls that stopped with datagrams still waiting: more came than 256 and 32 for each client | Anything above 0 (also logged as `warn`): someone floods the port, or ticks take so long that packets pile up. Players feel it as lag and loss |
 | `rss_bytes`, `peak_rss_bytes` | Resident memory now (Linux) and at most so far (Unix) | Growth over hours: a leak, or state per player that is never freed |
 
 For more detail on a running server, profile the same game with
@@ -175,7 +177,10 @@ development machine.
 
 With [replication](replication.md) there is no protocol to write: the
 server is the same game as the client, hosting instead of joining, and
-`run_server` is all a dedicated server adds. This is the one in the
+`run_server` is all a dedicated server adds. Its `fixed_hz` may be lower
+than the clients' (30 or 20 to their 60) if you give their rate to
+[`max_client_hz`](replication.md#your-own-player-at-once-prediction), whose
+default follows the tick rate. This is the one in the
 [Orb Arena](replication.md#orb-arena-the-reference-game) example:
 
 ```rust,no_run

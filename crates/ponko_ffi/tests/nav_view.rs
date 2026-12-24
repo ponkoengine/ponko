@@ -2,7 +2,6 @@
 //! `ponko_query` answers `ponko_nav_view_*` calls inside its callback and
 //! inside `ponko_query_par`, where the ctx's own navmesh calls are refused,
 //! and `ponko_nav_view_sample_positions` snaps a whole array in one call.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::sync::Mutex;
@@ -45,6 +44,19 @@ unsafe extern "C" fn visit(chunk: *const PonkoChunk, user: *mut c_void) {
                 8,
                 &mut n,
             );
+            // The longer form finds the same path and says so.
+            let (mut total, mut result) = (0, u32::MAX);
+            let ex = ponko_nav_view_find_path_ex(
+                &scene.view,
+                v3(-5.0, 0.0, -5.0),
+                v3(5.0, 0.0, 5.0),
+                null_mut(),
+                0,
+                &mut total,
+                &mut result,
+            );
+            assert_eq!((ex, total), (f, n));
+            assert_eq!(result, PonkoNavPathResult::PONKO_NAV_PATH_FOUND as u32);
             let ctx_call = ponko_ctx_navmesh_sample_position(
                 scene.ctx as *mut PonkoCtx,
                 v3(1.0, 1.5, 1.0),
@@ -72,7 +84,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             ponko_nav_sources_add_mesh(sources, floor, ponko_transform3d_at(v3(0.0, 0.0, 0.0))),
             PONKO_OK
         );
-        assert_eq!(ponko_ctx_bake_navmesh(ctx, sources, null()), PONKO_OK);
+        assert_eq!(ponko_ctx_bake_navmesh_ex(ctx, sources, null()), PONKO_OK);
         ponko_mesh_data_free(floor);
         ponko_nav_sources_free(sources);
         let w = ponko_ctx_world(ctx);

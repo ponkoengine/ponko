@@ -12,11 +12,11 @@ use crate::render::{InstanceBatchOptions, Material, MaterialDesc, Mesh, MeshData
 const SIZE: (u32, u32) = (96, 64);
 
 fn glow(color: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::BLACK,
         emissive: color,
         ..Default::default()
-    }
+    })
 }
 
 /// `data` moved by `x` along X.
@@ -260,7 +260,7 @@ fn an_instance_batch_on_the_gpu_path_draws_its_meshs_new_geometry() {
 /// model at the new mesh and freeing the old) and the frame that draws it
 /// (which uploads the geometry), the median of many, for meshes of about
 /// 1k, 10k and 100k triangles. Prints the numbers.
-/// `cargo test --release --lib --features 3d,window -- --ignored mesh_update_cost --nocapture`
+/// `cargo test --release --lib --features gpu-tests,window -- --ignored mesh_update_cost --nocapture`
 #[test]
 #[ignore = "a measurement: prints numbers"]
 fn mesh_update_cost() {

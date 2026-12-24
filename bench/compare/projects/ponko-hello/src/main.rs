@@ -1,3 +1,3 @@
 fn main() {
-    ponko_hello::game().run(|_| {});
+    ponko_hello::game().run();
 }

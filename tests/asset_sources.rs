@@ -27,7 +27,7 @@ fn game() -> Game {
 
 #[test]
 fn a_texture_loads_by_name_from_a_memory_source() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("mem").with("tiles/red.png", png(3, 2)));
         let red = ctx.gfx.load_texture("tiles/red.png");
@@ -44,19 +44,19 @@ fn a_texture_loads_by_name_from_a_memory_source() {
 fn a_scene_and_the_texture_it_names_load_from_a_memory_source() {
     // A scene saved by the engine, kept only in memory.
     let mut saved = String::new();
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("mem").with("red.png", png(2, 2)));
         let red = ctx.gfx.load_texture("red.png");
         let mut sprite = Sprite::new(red);
         sprite.z = 2.0;
         ctx.world.spawn((Transform2D::at(vec2(4.0, 5.0)), sprite));
-        saved = serde_json::to_string(&ctx.world.save()).unwrap();
+        saved = serde_json::to_string(&ctx.world.save().unwrap()).unwrap();
     });
     let source = MemorySource::new("mem")
         .with("red.png", png(2, 2))
         .with("levels/one.json", saved);
-    let world = game().run_headless(0, |ctx| {
+    let world = game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(source);
         ctx.load_scene("levels/one.json").unwrap();
         let sprite = *ctx.world.query::<&Sprite>().iter().next().unwrap();
@@ -82,7 +82,7 @@ fn prefabs_and_resources_load_from_a_memory_source() {
         "Transform2D": { "position": [0.0, 0.0], "rotation": 0.0, "scale": [1.0, 1.0] },
         "Sprite": { "texture": "red.png", "z": 0.0 }
     } }"#;
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("mem")
                 .with("red.png", png(1, 1))
@@ -98,7 +98,7 @@ fn prefabs_and_resources_load_from_a_memory_source() {
 
 #[test]
 fn a_missing_name_reports_the_sources_and_folders_searched() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(MemorySource::new("mem"));
         let err = ctx.load_scene("levels/nowhere.json").unwrap_err();
         assert!(
@@ -112,7 +112,7 @@ fn a_missing_name_reports_the_sources_and_folders_searched() {
 #[test]
 #[should_panic(expected = "\"broken.png\" (from asset source \"mem\") is not a valid image")]
 fn corrupt_bytes_name_the_asset_and_its_source() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("mem").with("broken.png", b"not a png".to_vec()));
         ctx.gfx.load_texture("broken.png");
@@ -121,7 +121,7 @@ fn corrupt_bytes_name_the_asset_and_its_source() {
 
 #[test]
 fn a_bad_scene_from_a_source_is_an_error_not_a_panic() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("mem")
                 .with("bad.json", "{ not json")
@@ -148,9 +148,9 @@ impl AssetSource for Counting {
     fn id(&self) -> &str {
         self.id
     }
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
         if name != "shared.png" {
-            return Err(std::io::ErrorKind::NotFound.into());
+            return Err(Error::new(ErrorKind::NotFound, format!("no {name:?}")));
         }
         self.reads.set(self.reads.get() + 1);
         Ok(self.bytes.clone())
@@ -161,7 +161,7 @@ impl AssetSource for Counting {
 fn repeated_loads_read_a_source_once() {
     let reads = Rc::new(Cell::new(0));
     let counted = reads.clone();
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_source(Counting {
             id: "counting",
             reads: counted.clone(),
@@ -177,7 +177,7 @@ fn repeated_loads_read_a_source_once() {
 
 #[test]
 fn the_same_name_in_two_sources_is_two_assets_and_the_first_wins() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("first").with("shared.png", png(1, 1)));
         ctx.assets
@@ -188,7 +188,7 @@ fn the_same_name_in_two_sources_is_two_assets_and_the_first_wins() {
             "the first source added wins"
         );
     });
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("second").with("shared.png", png(2, 2)));
         ctx.assets
@@ -203,7 +203,7 @@ fn the_same_name_in_two_sources_is_two_assets_and_the_first_wins() {
 
 #[test]
 fn a_name_only_in_a_later_source_falls_through_to_it() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(MemorySource::new("a"));
         ctx.assets
             .add_source(MemorySource::new("b").with("only-b.png", png(5, 1)));
@@ -214,11 +214,11 @@ fn a_name_only_in_a_later_source_falls_through_to_it() {
 #[test]
 fn sources_are_asked_before_the_assets_folder() {
     // assets/crab.png exists in this repo; a source's own crab.png wins.
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let from_folder = ctx.gfx.load_texture("crab.png");
         assert_ne!((from_folder.width(), from_folder.height()), (7, 7));
     });
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("mem").with("crab.png", png(7, 7)));
         let crab = ctx.gfx.load_texture("crab.png");
@@ -233,11 +233,11 @@ fn a_read_error_other_than_not_found_stops_the_search() {
         fn id(&self) -> &str {
             "broken"
         }
-        fn read(&self, _: &str) -> std::io::Result<Vec<u8>> {
-            Err(std::io::Error::other("disk on fire"))
+        fn read(&self, _: &str) -> Result<Vec<u8>, Error> {
+            Err(Error::new(ErrorKind::Io, "disk on fire"))
         }
     }
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(Broken);
         let err = ctx.load_scene("crab.png").unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Io);
@@ -251,7 +251,7 @@ fn a_read_error_other_than_not_found_stops_the_search() {
 #[test]
 #[should_panic(expected = "an asset source called \"mem\" was already added")]
 fn source_ids_must_be_unique() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(MemorySource::new("mem"));
         ctx.assets.add_source(MemorySource::new("mem"));
     });
@@ -259,7 +259,7 @@ fn source_ids_must_be_unique() {
 
 #[test]
 fn has_source_says_which_ids_are_taken() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         assert!(!ctx.assets.has_source("mem"));
         ctx.assets.add_source(MemorySource::new("mem"));
         assert!(ctx.assets.has_source("mem"));
@@ -275,7 +275,7 @@ fn hot_reload_skips_assets_from_added_sources() {
     Game::new("asset sources", 1, 1)
         .hot_reload(true)
         .sim_system(|ctx: &mut Ctx| assert!(ctx.assets.reloaded_files().is_empty()))
-        .run_headless(5, |ctx| {
+        .run_headless_with(5, |ctx| {
             ctx.assets
                 .add_source(MemorySource::new("mem").with("red.png", png(1, 1)));
             tex = Some(ctx.gfx.load_texture("red.png"));
@@ -291,7 +291,7 @@ struct Tuning {
 
 #[test]
 fn embedded_files_load_by_name_like_files_in_assets() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         // Compiled into the executable: nothing to ship next to it.
         ctx.assets.add_source(
             MemorySource::new("embedded")
@@ -330,16 +330,16 @@ fn wav(sample_rate: u32, samples: usize) -> Vec<u8> {
 
 #[test]
 fn a_sound_loads_by_name_from_a_memory_source() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("mem").with("sfx/tone.wav", wav(8000, 4000)));
-        let tone = ctx.audio.load("sfx/tone.wav");
+        let tone = ctx.audio.load_sound("sfx/tone.wav");
         // Without the `audio` feature nothing is decoded and sounds last 0 s.
         if cfg!(feature = "audio") {
             assert!((tone.seconds() - 0.5).abs() < 0.01, "{}", tone.seconds());
         }
         assert_eq!(
-            ctx.audio.load("sfx/tone.wav"),
+            ctx.audio.load_sound("sfx/tone.wav"),
             tone,
             "loading again returns the same handle"
         );
@@ -354,9 +354,9 @@ fn repeated_sound_loads_read_a_source_once() {
         fn id(&self) -> &str {
             "counting"
         }
-        fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+        fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
             if name != "tone.wav" {
-                return Err(std::io::ErrorKind::NotFound.into());
+                return Err(Error::new(ErrorKind::NotFound, format!("no {name:?}")));
             }
             self.0.set(self.0.get() + 1);
             Ok(wav(8000, 800))
@@ -364,11 +364,11 @@ fn repeated_sound_loads_read_a_source_once() {
     }
     let reads = Rc::new(Cell::new(0));
     let counted = reads.clone();
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_source(CountingSounds(counted.clone()));
-        let first = ctx.audio.load("tone.wav");
+        let first = ctx.audio.load_sound("tone.wav");
         for _ in 0..3 {
-            assert_eq!(ctx.audio.load("tone.wav"), first);
+            assert_eq!(ctx.audio.load_sound("tone.wav"), first);
         }
     });
     assert_eq!(reads.get(), 1);
@@ -376,12 +376,12 @@ fn repeated_sound_loads_read_a_source_once() {
 
 #[test]
 fn the_same_sound_name_in_two_sources_is_two_sounds_and_the_first_wins() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("first").with("tone.wav", wav(8000, 800)));
         ctx.assets
             .add_source(MemorySource::new("second").with("tone.wav", wav(8000, 8000)));
-        let tone = ctx.audio.load("tone.wav");
+        let tone = ctx.audio.load_sound("tone.wav");
         if cfg!(feature = "audio") {
             assert!((tone.seconds() - 0.1).abs() < 0.01, "the first source wins");
         }
@@ -391,9 +391,9 @@ fn the_same_sound_name_in_two_sources_is_two_sounds_and_the_first_wins() {
 #[test]
 fn a_missing_sound_reports_the_sources_and_folders_searched() {
     let caught = std::panic::catch_unwind(|| {
-        game().run_headless(0, |ctx| {
+        game().run_headless_with(0, |ctx| {
             ctx.assets.add_source(MemorySource::new("mem"));
-            ctx.audio.load("nowhere.wav");
+            ctx.audio.load_sound("nowhere.wav");
         });
     })
     .unwrap_err();
@@ -410,10 +410,10 @@ fn a_missing_sound_reports_the_sources_and_folders_searched() {
 #[test]
 #[should_panic(expected = "\"broken.wav\" (from asset source \"mem\")")]
 fn corrupt_sound_bytes_name_the_asset_and_its_source() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("mem").with("broken.wav", b"not audio".to_vec()));
-        ctx.audio.load("broken.wav");
+        ctx.audio.load_sound("broken.wav");
     });
 }
 
@@ -434,7 +434,7 @@ fn decode_tiles(bytes: &[u8]) -> Result<Tiles, Error> {
 
 #[test]
 fn a_custom_asset_decodes_from_a_source_with_a_callback() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("mem").with("levels/one.tiles", "#.\n##\n"));
         let level = ctx.assets.load_with("levels/one.tiles", decode_tiles).unwrap();
@@ -444,7 +444,7 @@ fn a_custom_asset_decodes_from_a_source_with_a_callback() {
 
 #[test]
 fn a_custom_asset_decode_error_names_the_asset_and_its_source() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("mem").with("levels/bad.tiles", "#?\n"));
         let err = ctx.assets.load_with("levels/bad.tiles", decode_tiles).err().unwrap();
@@ -467,7 +467,7 @@ fn a_custom_asset_decode_error_names_the_asset_and_its_source() {
 #[test]
 fn a_custom_asset_can_come_from_the_assets_folder_too() {
     // Without a source named for it, `assets/` is searched as for any load.
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let bytes = ctx.assets.load_with("crab.png", |bytes| Ok(bytes.len())).unwrap();
         assert!(bytes > 0);
     });
@@ -475,7 +475,7 @@ fn a_custom_asset_can_come_from_the_assets_folder_too() {
 
 #[test]
 fn music_streams_by_name_from_a_memory_source() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("mem").with("music/theme.wav", wav(8000, 8000)));
         let theme = ctx.audio.load_stream("music/theme.wav");
@@ -488,7 +488,7 @@ fn music_streams_by_name_from_a_memory_source() {
             "loading again returns the same handle"
         );
         assert_ne!(
-            ctx.audio.load("music/theme.wav"),
+            ctx.audio.load_sound("music/theme.wav"),
             theme,
             "the same name decoded whole is another sound"
         );
@@ -503,9 +503,9 @@ fn repeated_stream_loads_read_a_source_once() {
         fn id(&self) -> &str {
             "counting"
         }
-        fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+        fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
             if name != "theme.wav" {
-                return Err(std::io::ErrorKind::NotFound.into());
+                return Err(Error::new(ErrorKind::NotFound, format!("no {name:?}")));
             }
             self.0.set(self.0.get() + 1);
             Ok(wav(8000, 800))
@@ -513,7 +513,7 @@ fn repeated_stream_loads_read_a_source_once() {
     }
     let reads = Rc::new(Cell::new(0));
     let counted = reads.clone();
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_source(CountingMusic(counted.clone()));
         let first = ctx.audio.load_stream("theme.wav");
         for _ in 0..3 {
@@ -525,7 +525,7 @@ fn repeated_stream_loads_read_a_source_once() {
 
 #[test]
 fn the_same_stream_name_in_two_sources_is_two_sounds_and_the_first_wins() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("first").with("theme.wav", wav(8000, 800)));
         ctx.assets
@@ -541,7 +541,7 @@ fn the_same_stream_name_in_two_sources_is_two_sounds_and_the_first_wins() {
     let file = dir.join("theme.wav");
     std::fs::write(&file, wav(8000, 800)).unwrap();
     let name = file.to_str().unwrap().to_string();
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let from_folder = ctx.audio.load_stream(&name);
         ctx.assets
             .add_source(MemorySource::new("pack").with(name.clone(), wav(8000, 800)));
@@ -554,7 +554,7 @@ fn the_same_stream_name_in_two_sources_is_two_sounds_and_the_first_wins() {
 
 #[test]
 fn stream_errors_are_values_naming_the_asset_and_its_source() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("mem").with("broken.ogg", b"not audio".to_vec()));
         let err = ctx.audio.try_load_stream("nowhere.ogg").unwrap_err();
@@ -586,10 +586,10 @@ fn load_icon(ctx: &mut Ctx, name: &str) -> Result<(), Error> {
 /// A scene with one shop item, saved by the engine.
 fn shop_scene(item: ShopItem) -> String {
     let mut saved = String::new();
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.world.reflect::<ShopItem>();
         ctx.world.spawn((item.clone(),));
-        saved = serde_json::to_string(&ctx.world.save()).unwrap();
+        saved = serde_json::to_string(&ctx.world.save().unwrap()).unwrap();
     });
     saved
 }
@@ -602,7 +602,7 @@ fn a_scene_loads_the_assets_custom_component_fields_name() {
     });
     let reads = Rc::new(Cell::new(Vec::<String>::new()));
     let seen = reads.clone();
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.world.reflect::<ShopItem>();
         ctx.assets.scene_asset_field::<ShopItem>("icon", load_icon);
         ctx.assets.scene_asset_field::<ShopItem>("variants", move |ctx, name| {
@@ -635,10 +635,10 @@ fn a_scene_loads_the_assets_custom_component_fields_name() {
 #[test]
 fn a_custom_asset_field_that_fails_to_load_fails_the_scene_with_its_name() {
     let scene = shop_scene(ShopItem {
-        icon: "icons/missing.png".into(),
+        icon: "icons/missing.icon".into(),
         variants: Vec::new(),
     });
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.world.reflect::<ShopItem>();
         ctx.assets.scene_asset_field::<ShopItem>("icon", load_icon);
         ctx.assets
@@ -647,7 +647,7 @@ fn a_custom_asset_field_that_fails_to_load_fails_the_scene_with_its_name() {
         let err = ctx.load_scene("shop.json").unwrap_err();
         assert!(
             err.message()
-                .starts_with("shop.json: ShopItem.icon \"icons/missing.png\": "),
+                .starts_with("shop.json: ShopItem.icon \"icons/missing.icon\": "),
             "{err}"
         );
         assert!(err.message().contains("not found in assets/"), "{err}");
@@ -669,14 +669,14 @@ struct Portal {
 #[test]
 fn a_custom_asset_field_can_load_a_custom_decoded_asset() {
     let mut scene = String::new();
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.world.reflect::<Portal>();
         ctx.world.spawn((Portal {
             level: "levels/two.tiles".into(),
         },));
-        scene = serde_json::to_string(&ctx.world.save()).unwrap();
+        scene = serde_json::to_string(&ctx.world.save().unwrap()).unwrap();
     });
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         // ANCHOR: scene_asset_field
         ctx.world.reflect::<Portal>();
         ctx.world.insert_resource(Levels::default());
@@ -702,7 +702,7 @@ fn a_custom_asset_field_can_load_a_custom_decoded_asset() {
 #[test]
 fn prefabs_load_the_assets_custom_component_fields_name() {
     let prefab = PREFAB_HEADER.to_string() + r#""components": { "ShopItem": { "icon": "icons/pear.png" } } }"#;
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.world.reflect::<ShopItem>();
         ctx.assets.scene_asset_field::<ShopItem>("icon", load_icon);
         ctx.assets.add_source(
@@ -712,5 +712,30 @@ fn prefabs_load_the_assets_custom_component_fields_name() {
         );
         ctx.spawn_prefab("prefabs/pear.json", Vec2::ZERO).unwrap();
         assert_eq!(ctx.asset_inventory().get(AssetClass::Texture).live, 1);
+    });
+}
+
+/// What a game's own `assets/` has, and what sources add to it.
+#[test]
+fn files_under_a_folder_come_from_every_place_sorted_and_once() {
+    game().run_headless_with(0, |ctx| {
+        let own = ctx.assets.files_under("ember_hop/prefabs/");
+        let prefab = |name: &str| format!("ember_hop/prefabs/{name}.json");
+        assert_eq!(own, ["checkpoint", "drip", "exit", "spark"].map(prefab));
+
+        ctx.assets.add_source(
+            MemorySource::new("more")
+                .with("ember_hop/prefabs/bat.json", "{}")
+                .with("ember_hop/prefabs/drip.json", "{}")
+                .with("ember_hop/prefabs.txt", ""),
+        );
+        let all = ctx.assets.files_under("ember_hop/prefabs/");
+        assert_eq!(all, ["bat", "checkpoint", "drip", "exit", "spark"].map(prefab));
+        // Files in the folders below, and part of a file's name.
+        assert!(ctx.assets.files_under("ember_hop/").contains(&prefab("exit")));
+        assert_eq!(ctx.assets.files_under("ember_hop/prefabs/dr"), [prefab("drip")]);
+        // Nothing there, and nothing outside.
+        assert!(ctx.assets.files_under("no_such_folder/").is_empty());
+        assert!(ctx.assets.files_under("../src/").is_empty());
     });
 }

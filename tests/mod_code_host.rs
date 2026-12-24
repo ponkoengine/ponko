@@ -4,7 +4,9 @@
 //! random number from a seed it sets. Each with its refusals. No window.
 #![cfg(feature = "mods-wasm")]
 
-use ponko::mods::{ModPack, ModSet, ModValue, REFUSED_ENTITY, REFUSED_FIELD, REFUSED_VALUE, with_code};
+use ponko::mods::{
+    CodeLimits, ModPack, ModSet, ModValue, REFUSED_ENTITY, REFUSED_FIELD, REFUSED_LIMIT, REFUSED_VALUE, with_code,
+};
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -17,33 +19,7 @@ struct Health {
 
 /// A module passing the game's arguments to the host functions, with the
 /// text the tests name at fixed places in its memory.
-const HOST: &str = r#"(module
-    (import "ponko" "get_field" (func $get (param i64 i32 i32) (result f64)))
-    (import "ponko" "set_field" (func $set (param i64 i32 i32 f64) (result i32)))
-    (import "ponko" "spawn_prefab" (func $spawn (param i32 i32 f32 f32) (result i64)))
-    (import "ponko" "random" (func $random (result f32)))
-    (memory (export "memory") 1)
-    (data (i32.const 0) "Health.current")
-    (data (i32.const 32) "Health.max")
-    (data (i32.const 64) "Health.shielded")
-    (data (i32.const 96) "Transform2D.position.1")
-    (data (i32.const 128) "Health")
-    (data (i32.const 160) "Health.armor")
-    (data (i32.const 192) "Armor.value")
-    (data (i32.const 224) "prefabs/drip.json")
-    (data (i32.const 256) "prefabs/boss.json")
-    (data (i32.const 288) "prefabs/none.json")
-    (data (i32.const 320) "\ff\fe")
-    (func (export "get") (param i64 i32 i32) (result f64)
-        local.get 0 local.get 1 local.get 2 call $get)
-    (func (export "set") (param i64 i32 i32 f64) (result i32)
-        local.get 0 local.get 1 local.get 2 local.get 3 call $set)
-    (func (export "spawn") (param i32 i32 f32 f32) (result i64)
-        local.get 0 local.get 1 local.get 2 local.get 3 call $spawn)
-    (func (export "random") (result f32) call $random)
-    ;; Reads a field until the fuel runs out.
-    (func (export "poll") (param i64)
-        (loop $l (drop (call $get (local.get 0) (i32.const 0) (i32.const 14))) br $l)))"#;
+const HOST: &[u8] = include_bytes!("code_mods/host.wasm");
 
 /// Where each text is in [`HOST`]'s memory, and its length.
 const CURRENT: (i32, i32) = (0, 14);
@@ -65,12 +41,11 @@ const DRIP_PREFAB: &str = r#"{"format":"ponko-prefab","version":1,"components":{
 /// A mod with id `id` running [`HOST`], and a prefab of its own.
 fn host_mod(id: &str) -> ModPack {
     let manifest = format!(r#"{{"format":"ponko-mod","version":1,"id":"{id}","code":"code.wasm"}}"#);
-    let wasm = wat::parse_str(HOST).expect("valid WebAssembly text");
     ModPack::from_files(
         id,
         [
             ("mod.json".to_string(), manifest.into_bytes()),
-            ("code.wasm".to_string(), wasm),
+            ("code.wasm".to_string(), HOST.to_vec()),
             ("prefabs/drip.json".to_string(), DRIP_PREFAB.as_bytes().to_vec()),
             ("prefabs/boss.json".to_string(), DRIP_PREFAB.as_bytes().to_vec()),
         ],
@@ -79,7 +54,7 @@ fn host_mod(id: &str) -> ModPack {
 }
 
 fn run(mods: &[&str], body: impl FnOnce(&mut Ctx)) {
-    Game::new("mod host", 1, 1).run_headless(0, |ctx| {
+    Game::new("mod host", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Health>();
         let mut set = ModSet::new();
         for id in mods {
@@ -211,6 +186,50 @@ fn a_mod_cannot_reach_an_entity_the_game_did_not_expose() {
 }
 
 #[test]
+fn loading_a_save_takes_the_exposed_entities_back() {
+    let mut saved = World::new();
+    saved.reflect::<Health>();
+    let other = saved.spawn((health(),));
+    let save = saved.save().unwrap();
+    let manifest = r#"{"format":"ponko-mod","version":1,"id":"level"}"#.to_string();
+    let level = [("mod.json", manifest), ("next.json", save.to_string())];
+    let level = ModPack::from_files("level", level.map(|(name, text)| (name, text.into_bytes()))).unwrap();
+    Game::new("mod host", 1, 1).run_headless_with(0, |ctx| {
+        ctx.world.reflect::<Health>();
+        ModSet::new().with(host_mod("host")).with(level).mount(ctx).unwrap();
+        // Two ways to load: a scene, and the world itself.
+        for scene in [true, false] {
+            ctx.world.reset();
+            let shown = ctx.world.spawn((health(),));
+            assert_eq!(shown, other, "the saved entity has the exposed one's id");
+            with_code(ctx, |code| {
+                code.expose(shown);
+                code.expose_prefab("prefabs/drip.json");
+                assert_eq!(set(code, shown, CURRENT, 1.0), 0);
+            });
+            if scene {
+                ctx.load_scene("next.json").unwrap();
+            } else {
+                ctx.world.load(&save).unwrap();
+            }
+            with_code(ctx, |code| {
+                assert!(!code.is_exposed(other));
+                assert_eq!(set(code, other, CURRENT, 1.0), REFUSED_ENTITY);
+                assert!(spawn(code, DRIP, Vec2::ZERO) >= 0, "exposed prefabs stay");
+                code.expose(other);
+                assert_eq!(set(code, other, CURRENT, 3.0), 0);
+            })
+            .expect("a mod has code");
+            assert_eq!(ctx.world.get::<Health>(other).unwrap().current, 3.0);
+        }
+        // Exposed right after the load, outside `with_code`.
+        ctx.load_scene("next.json").unwrap();
+        ctx.world.resource_mut::<ponko::mods::ModCode>().expose(other);
+        with_code(ctx, |code| assert_eq!(set(code, other, CURRENT, 3.0), 0));
+    });
+}
+
+#[test]
 fn fields_that_are_missing_or_not_numbers_are_refused_and_nothing_changes() {
     run(&["host"], |ctx| {
         let e = ctx.world.spawn((health(),));
@@ -327,11 +346,65 @@ fn host_calls_spend_the_callers_fuel_and_a_polling_mod_is_stopped() {
 #[test]
 fn a_module_importing_the_new_host_functions_mounts_and_an_unknown_one_is_named() {
     let manifest = r#"{"format":"ponko-mod","version":1,"id":"bad","code":"code.wasm"}"#;
-    let wasm = wat::parse_str(r#"(module (import "ponko" "despawn" (func (param i64))))"#).unwrap();
+    let wasm = include_bytes!("code_mods/import_unknown.wasm").to_vec();
     let pack = ModPack::from_files("bad", [("mod.json", manifest.as_bytes().to_vec()), ("code.wasm", wasm)]).unwrap();
-    Game::new("mod host", 1, 1).run_headless(0, |ctx| {
+    Game::new("mod host", 1, 1).run_headless_with(0, |ctx| {
         let err = ModSet::new().with(pack).mount(ctx).expect_err("refused");
         let text = err.to_string();
         assert!(text.contains("\"despawn\"") && text.contains("spawn_prefab"), "{text}");
+    });
+}
+
+#[test]
+fn a_loop_of_host_calls_stops_soon_and_leaves_no_entities() {
+    run(&["host"], |ctx| {
+        let e = ctx.world.spawn((health(),));
+        let before = ctx.world.len();
+        with_code(ctx, |code| {
+            code.expose(e);
+            code.expose_prefab("prefabs/drip.json");
+            for (name, args) in [("poll", &[bits(e)][..]), ("flood", &[])] {
+                let f = code.function("host", name).expect("exported");
+                let started = std::time::Instant::now();
+                let stopped = code.call(f, args).unwrap_err();
+                assert!(stopped.to_string().contains("fuel"), "{stopped}");
+                // Coarse: a few milliseconds in a release build.
+                assert!(started.elapsed().as_millis() < 500, "{name}: {:?}", started.elapsed());
+            }
+        });
+        assert_eq!(ctx.world.len(), before, "a failed call's prefabs go again");
+    });
+}
+
+#[test]
+fn a_mod_spawns_no_more_entities_than_its_limits() {
+    Game::new("mod host", 1, 1).run_headless_with(0, |ctx| {
+        ctx.world.reflect::<Health>();
+        let limits = CodeLimits {
+            entities_per_call: 3,
+            entities_alive: 5,
+            ..CodeLimits::default()
+        };
+        let set = ModSet::new().with(host_mod("host")).code_limits(limits);
+        set.mount(ctx).expect("the mod mounts");
+        let before = ctx.world.len();
+        let many = |ctx: &mut Ctx, n: i32| {
+            with_code(ctx, |code| {
+                code.expose_prefab("prefabs/drip.json");
+                let f = code.function("host", "spawn_many").expect("exported");
+                match code.call(f, &[ModValue::I32(n)]) {
+                    Ok(Some(ModValue::I64(last))) => last,
+                    other => panic!("spawn_many returned {other:?}"),
+                }
+            })
+            .expect("the mod has code")
+        };
+        assert_eq!(many(ctx, 4), i64::from(REFUSED_LIMIT));
+        assert_eq!(ctx.world.len(), before + 3, "three a call");
+        let last = many(ctx, 2);
+        assert_eq!(ctx.world.len(), before + 5);
+        assert_eq!(many(ctx, 1), i64::from(REFUSED_LIMIT), "five alive");
+        ctx.world.despawn(Entity::from_bits(last as u64));
+        assert!(many(ctx, 1) > 0, "one died, so one may come");
     });
 }

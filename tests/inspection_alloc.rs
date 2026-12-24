@@ -86,7 +86,7 @@ fn borrowed_inspection_preserves_order_without_allocating() {
 
 #[test]
 fn reusable_inspection_replaces_records_without_steady_state_allocations() {
-    Game::new("inspection", 1, 1).run_headless(0, |ctx| {
+    Game::new("inspection", 1, 1).run_headless_with(0, |ctx| {
         let mut source = ponko::assets::MemorySource::new("inspection");
         let mut png = Vec::new();
         image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 255, 255, 255]))

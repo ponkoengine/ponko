@@ -1,8 +1,10 @@
 //! IME composition through the C API (#410): feeding compositions, the
 //! IME requests, the retained UI's preedit and caret area, and scenario
 //! steps, in headless runs.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::push_screen;
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::{null, null_mut};
@@ -162,7 +164,7 @@ unsafe fn ui_side(ctx: Ctx) {
         assert_eq!(status, PONKO_OK);
         let name = text_input(ctx, root);
         let pin = text_input(ctx, root);
-        assert_eq!(ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, root, false), PONKO_OK);
+        assert_eq!(push_screen(ctx, PONKO_UI_SCREEN, root, false), PONKO_OK);
 
         let mut flag = true;
         assert_eq!(ponko_ctx_ui_set_ime_allowed(ctx, PONKO_UI_SCREEN, pin, false), PONKO_OK);

@@ -87,8 +87,6 @@ mod tests;
 
 pub use crate::draw_space::DrawSpace;
 pub use builtin::DebugView;
-#[cfg_attr(not(all(feature = "window", feature = "3d")), allow(unused_imports))]
-pub(crate) use flush::{GpuLines, LineInstance};
 
 /// Segments of a full circle.
 const CIRCLE_SEGMENTS: usize = 32;
@@ -275,7 +273,7 @@ pub struct DebugStats {
 /// ```
 /// use ponko::prelude::*;
 /// let mut lines = 0;
-/// Game::new("debug", 64, 64).debug_draw(true).run_headless(1, |ctx| {
+/// Game::new("debug", 64, 64).debug_draw(true).run_headless_with(1, |ctx| {
 ///     ctx.debug.aabb(Vec3::ZERO, Vec3::ONE, Color::GREEN).seconds(5.0);
 ///     lines = ctx.debug.stats().lines_3d;
 /// });
@@ -286,6 +284,9 @@ pub struct DebugDraw {
     enabled: bool,
     /// Set while simulation systems run.
     in_sim: bool,
+    /// The host of an embedded game drew between two frames.
+    #[cfg(feature = "embed")]
+    from_host: bool,
     /// Frame time at the start of this frame, for timed shapes.
     now: f32,
     /// The built-in views that are on.
@@ -337,6 +338,8 @@ impl DebugDraw {
         Self {
             enabled,
             in_sim: false,
+            #[cfg(feature = "embed")]
+            from_host: false,
             now: 0.0,
             views: builtin::Views::default(),
             toggles: toggles::Toggles::default(),
@@ -415,10 +418,29 @@ impl DebugDraw {
     /// timed ones that ran out.
     pub(crate) fn begin_frame(&mut self, now: f64) {
         self.now = now as f32;
-        self.buf.frame.clear();
+        #[cfg(feature = "embed")]
+        let from_host = std::mem::take(&mut self.from_host);
+        #[cfg(not(feature = "embed"))]
+        let from_host = false;
+        if !from_host {
+            self.buf.frame.clear();
+        }
         if !self.buf.timed.is_empty() {
             self.buf.timed.expire(self.now);
         }
+    }
+
+    /// What the host of an embedded game drew since its last frame is part
+    /// of the frame that starts now.
+    #[cfg(feature = "embed")]
+    pub(crate) fn keep_for_next_frame(&mut self) {
+        self.from_host = true;
+    }
+
+    /// The frame was drawn: what the host draws from now on is for the next.
+    #[cfg(feature = "embed")]
+    pub(crate) fn forget_frame(&mut self) {
+        self.buf.frame.clear();
     }
 
     /// Simulation systems start (`true`) or stop running.
@@ -926,7 +948,7 @@ impl DebugDraw {
     ///         ctx.debug.line(vec2(0.0, 0.0), vec2(10.0, 0.0), Color::YELLOW);
     ///     }
     /// }
-    /// Game::new("toggles", 1, 1).debug_draw(true).debug_toggle("ai.paths", true).run_headless(0, |ctx| {
+    /// Game::new("toggles", 1, 1).debug_draw(true).debug_toggle("ai.paths", true).run_headless_with(0, |ctx| {
     ///     draw_paths(ctx);
     ///     assert_eq!(ctx.debug.stats().lines_2d, 1);
     ///     ctx.debug.set_toggle("ai.paths", false).unwrap();
@@ -945,7 +967,7 @@ impl DebugDraw {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("toggles", 1, 1).debug_draw(true).debug_toggle("ai.paths", false).run_headless(0, |ctx| {
+    /// Game::new("toggles", 1, 1).debug_draw(true).debug_toggle("ai.paths", false).run_headless_with(0, |ctx| {
     ///     ctx.debug.set_toggle("ai.paths", true).unwrap();
     ///     assert!(ctx.debug.toggled("ai.paths"));
     ///     assert_eq!(ctx.debug.set_toggle("ai.nope", true).unwrap_err().kind(), ErrorKind::NotFound);

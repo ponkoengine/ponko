@@ -11,7 +11,7 @@ A level needs its tiles, sounds and data before it can start, and a loading
 screen should keep drawing while they arrive. Ponko already has the pieces
 for loading one asset at a time:
 
-- `load_texture`, `ctx.audio.load`, `ctx.assets.load_with` and the other
+- `load_texture`, `ctx.audio.load_sound`, `ctx.assets.load_with` and the other
   loads by name read and decode the file **on the game thread**, in the
   call, and their `try_` forms return an `Error` instead of panicking.
   Right for what is small or needed this frame; a frame that loads a level
@@ -55,10 +55,12 @@ its name, as the loads take it:
 | `texture(path)` | decoded on a worker, uploaded to the GPU | `ctx.gfx.load_texture(path)` returns it |
 | `streamed_texture(path)` | a stream, under the texture [residency budget](streaming.md#budgets-staying-in-memory) | `ctx.gfx.stream_texture(path)` returns it |
 | `mesh(path)` (`3d` feature) | a stream, under the mesh residency budget | `ctx.gfx.stream_mesh(path)` returns it |
-| `sound(path)` | decoded on a worker | `ctx.audio.load(path)` returns it |
+| `sound(path)` | decoded on a worker | `ctx.audio.load_sound(path)` returns it |
 | `with(path, decode)` | `decode(bytes)` on a worker: your own format | `ctx.assets.take_group_value::<T>(id, path)` |
 | `with_sliced(path, start)` | your own format, a bounded piece at a time ([below](#loaders-that-work-in-slices)) | `ctx.assets.take_group_value::<T>(id, path)` |
 | `bytes(path)` | the file's bytes | `take_group_value::<Vec<u8>>(id, path)` |
+| `scene(path)` | a level or prefab file and everything it names ([below](#levels-with-everything-in-them)) | `load_scene`, `spawn_scene`, `enter_level` or `spawn_prefab` of it |
+| `level(path, &options)` | a Tiled or LDtk map, its images and prefabs | `spawn_level_with` or `enter_level` with the same options |
 
 `with` takes the same shape as `ctx.assets.load_with`: a function from the
 file's bytes to your value or an `Error` (usually `ErrorKind::Decode`), so
@@ -66,6 +68,28 @@ any loader written that way plugs in, a level format, a tile map or a sprite
 sheet's data. It is an `Fn`, not an `FnOnce`: a [restart](#trying-again)
 runs it again for a file that failed. A value is taken once, by its type; `take_group_value` returns
 `None` before the group loaded it, after it was taken, or for another type.
+
+### Levels with everything in them
+
+`scene("levels/cave.json")` is all a loading screen for a level needs: the
+file is read first, then the prefabs it links to and every image, model,
+material, sound, font, skeleton and map they name. `load_scene` then reads and
+decodes nothing. The [cookbook](cookbook/world.md#load-a-level-behind-a-loading-screen)
+has the whole recipe.
+
+- What a level names is only known once it is read, so `total` grows while it
+  loads. `fraction()` counts assets then, and still never goes back.
+- An image, model or sound that is missing doesn't fail the group: the level
+  shows a stand-in, as with `load_scene` alone. A missing prefab does.
+- What was read of the level file itself is for one load; the next one reads
+  the (small) file again. Images, models, sounds and prefabs stay until the
+  group is freed. Materials, fonts, skeletons and the images materials are
+  made of stay longer, as they do without a group.
+- Images, models and sounds are read and decoded on workers. Materials,
+  animations, collision meshes and maps are made on the game thread, one at a
+  time within the frame budget: a very large map takes one long frame.
+- glTF files spawned as scenes, terrain tiles and the look files a level's
+  look is based on are still read by the load.
 
 ### Loaders that work in slices
 
@@ -93,9 +117,9 @@ a restart calls `start` again.
 `ctx.assets.start_group(group)` starts it and returns a `GroupId`; the work
 begins at the start of the next frame. `ctx.assets.group(name)` finds the
 last group started with that name, so systems don't need to keep the id.
-Starting a group with the same name again makes a new group. It reads its
-files again, but an asset the old one already loaded keeps its first handle:
-the copy just read is dropped. To try a failed group again, restart it
+Starting a group with the same name again makes a new group. Textures,
+sounds and streams that are loaded already keep their handles and aren't read
+again. To try a failed group again, restart it
 instead ([Trying again](#trying-again)): that reads only what had not
 loaded.
 
@@ -103,8 +127,8 @@ loaded.
 
 `ctx.assets.group_progress(id)` says how far the group got:
 
-- `loaded` of `total` assets, and `state` (`Loading`, `Ready`, `Failed` or
-  `Cancelled`, also from `group_state(id)`).
+- `loaded` of `total` assets, and `state` (`Loading`, `Ready`, `Failed`,
+  `Cancelled` or `Freed`, also from `group_state(id)`).
 - `bytes_read` of `bytes_total`: the bytes read from the files so far.
   `bytes_known` says whether every file's size was known before it was read:
   then `bytes_total` is the whole group from the first frame, and
@@ -155,6 +179,44 @@ fn retry_button(ctx: &mut Ctx) {
     }
 }
 ```
+
+## Freeing a level
+
+When a level is over, `ctx.assets.free_group(id)` frees everything its group
+loaded: textures, sounds, streams, models with their materials and pictures,
+and the values nobody took. Two things stay:
+
+- **What another group has too**, loaded or still loading. It goes when the
+  last group that has it is freed. So free one level and start the next in
+  the same tick, in either order: what both use is neither freed nor read
+  again.
+- **What the game had already loaded itself** before the group came to it: a
+  font sheet from setup isn't the level's.
+
+The assets go at the start of the next frame. Handles of what went are no
+longer live, and whatever still shows them draws with the default, so the
+level's entities should go too. Said where the level starts, with its
+[state](states.md#what-belongs-to-a-state):
+
+```rust
+# use ponko::prelude::*;
+# use serde::{Deserialize, Serialize};
+# #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+# enum Screen { Loading, Playing }
+fn start_playing(ctx: &mut Ctx) {
+    let level = ctx.spawn_level("cave.tmx", Vec2::ZERO).expect("the level loads");
+    ctx.world.insert(level, DespawnOnExit(Screen::Playing));
+    if let Some(assets) = ctx.assets.group("cave") {
+        ctx.on_exit(Screen::Playing, move |ctx| ctx.assets.free_group(assets));
+    }
+}
+# let _ = Game::new("t", 1, 1).state(Screen::Loading).on_enter(Screen::Playing, start_playing);
+```
+
+A freed group's state is `Freed`, `ctx.assets.group(name)` no longer finds
+it, and `start_group` with its files loads it again. `ctx.live_counts()`
+says how many textures, sounds and meshes there are, so a test can play two
+levels in turn and see that the counts hold steady.
 
 ## Never stalling a frame
 
@@ -248,7 +310,7 @@ only for streams, as it always did.
 state](states.md): entering `loading` calls `group(ctx)` and starts the
 group it returns, and once it is ready the game moves to `then` (the change
 applies at the end of that tick, like any other). Leaving `loading` early,
-to go back to the title, cancels the group. A failed group keeps the game in
+to go back to the title, [frees](#freeing-a-level) the group. A failed group keeps the game in
 `loading`, so the loading screen can show `group_error` and offer a retry:
 `restart_group` on the group (found by its name) loads what failed, and the
 game moves on once it is ready. (`set_state(loading)` would enter the state
@@ -344,12 +406,14 @@ ready.
 
 From C, `ponko_asset_group_new(name)` makes a group,
 `ponko_asset_group_add(group, kind, path)` adds an asset (`PONKO_GROUP_TEXTURE`,
-`PONKO_GROUP_STREAMED_TEXTURE`, `PONKO_GROUP_MESH`, `PONKO_GROUP_SOUND` or
-`PONKO_GROUP_BYTES`), and `ponko_ctx_start_asset_group` starts it (it takes
+`PONKO_GROUP_STREAMED_TEXTURE`, `PONKO_GROUP_MESH`, `PONKO_GROUP_SOUND`,
+`PONKO_GROUP_BYTES`, `PONKO_GROUP_SCENE` or `PONKO_GROUP_LEVEL`, which loads a
+map ahead for the default level options), and `ponko_ctx_start_asset_group` starts it (it takes
 the group; free one you don't start with `ponko_asset_group_free`). Group ids
 are `uint32_t`, never 0. `ponko_ctx_asset_group_state`,
 `ponko_ctx_asset_group_progress`, `ponko_ctx_find_asset_group`,
 `ponko_ctx_cancel_asset_group`, `ponko_ctx_restart_asset_group`,
+`ponko_ctx_free_asset_group`,
 `ponko_ctx_asset_group_stats` (with the upload fields; the GPU's own
 upload time and the step's pieces aren't in it yet) and
 `ponko_ctx_set_asset_group_frame_budget` match the Rust calls; `ponko_ctx_asset_group_error` returns the failure's

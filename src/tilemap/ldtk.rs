@@ -7,11 +7,13 @@ use serde_json::Value;
 
 use super::TileMap;
 use super::level::{
-    Layer, LayerKind, Level, LevelObject, ObjectShape, PlacedTile, Properties, Reader, TileInfo, TileLayer, Tileset,
-    decode_error, flag, num, num_or, parse_color, resolve, text,
+    Layer, LayerKind, Level, LevelObject, MAX_TILESETS, ObjectPicture, ObjectShape, PlacedTile, Properties, Reader,
+    TileInfo, TileLayer, Tileset, decode_error, flag, num, num_or, parse_color, resolve, text,
 };
+use crate::camera::Rect;
 use crate::color::Color;
 use crate::error::{Error, ErrorKind};
+use crate::sprite_slice::SpriteSlice;
 
 fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
     v.get(key).and_then(Value::as_array).map_or(&[], Vec::as_slice)
@@ -30,6 +32,34 @@ fn fields(v: &Value) -> Properties {
             })
             .collect(),
     )
+}
+
+fn rect(min: Vec2, size: Vec2) -> Rect {
+    Rect { min, max: min + size }
+}
+
+/// How LDtk draws `region` of a tileset on an entity of `size` in the entity's
+/// tile render mode. `border` is what a "NineSlice" keeps of the region's
+/// top, right, bottom and left.
+fn tile_picture(mut region: Rect, size: Vec2, pivot: Vec2, mode: &str, border: [f32; 4]) -> ObjectPicture {
+    let part = region.max - region.min;
+    let ratio = size / part;
+    let (shown, drawn) = match mode {
+        "FitInside" => (part, part * ratio.min_element()),
+        "Cover" => (size / ratio.max_element(), size),
+        "FullSizeCropped" => (part.min(size), part.min(size)),
+        "FullSizeUncropped" => (part, part),
+        _ => (part, size),
+    };
+    let [top, right, bottom, left] = border;
+    let slice = match mode {
+        "Repeat" => Some(SpriteSlice::new(size).repeat()),
+        "NineSlice" => Some(SpriteSlice::new(size).borders(left, top, right, bottom).repeat()),
+        _ => None,
+    };
+    region = rect(region.min + (part - shown) * pivot, shown);
+    let place = rect((size - drawn) * pivot - size * 0.5, drawn);
+    ObjectPicture { region, place, slice }
 }
 
 /// The project's tilesets that have an image, and their uids.
@@ -66,7 +96,13 @@ fn tilesets(defs: &Value, path: &str) -> (Vec<Tileset>, Vec<i64>) {
             count: columns.saturating_mul(rows),
             margin: num_or(t, "padding", 0.0) as u32,
             spacing: num_or(t, "spacing", 0.0) as u32,
+            offset: Vec2::ZERO,
+            fits_cell: false,
+            keeps_aspect: false,
+            object_pivot: Vec2::ZERO,
             tiles,
+            terrains: Vec::new(),
+            decorations: Vec::new(),
         });
         uids.push(num_or(t, "uid", -1.0) as i64);
     }
@@ -190,6 +226,12 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
     let project = project(text_)?;
     let defs = project.get("defs").unwrap_or(&Value::Null);
     let (tilesets, uids) = tilesets(defs, path);
+    if tilesets.len() > MAX_TILESETS {
+        return Err(Error::new(
+            ErrorKind::Limit,
+            format!("{path}: more than {MAX_TILESETS} tilesets"),
+        ));
+    }
     let set_of = |uid: f64| uids.iter().position(|&u| u == uid as i64).map(|i| i as u16);
     let all: Vec<_> = worlds(&project)
         .flat_map(|w| list(w, "levels").iter().zip(world(w).levels))
@@ -222,12 +264,20 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
         None => *level,
     };
     let layer_defs = list(defs, "layers");
+    let entity_defs = list(defs, "entities");
+    let entity_def_of = |uid: f64| entity_defs.iter().find(|d| num(d, "uid") == Some(uid));
     let def_of = |uid: f64| layer_defs.iter().find(|d| num(d, "uid") == Some(uid));
     let mut layers = Vec::new();
     // LDtk lists the top layer first.
     for l in list(level, "layerInstances").iter().rev() {
         let grid = num_or(l, "__gridSize", 1.0) as f32;
         let size = UVec2::new(num_or(l, "__cWid", 0.0) as u32, num_or(l, "__cHei", 0.0) as u32);
+        if grid < 1.0 {
+            return Err(decode_error(format!(
+                "{path}: layer {:?} has a grid of {grid} pixels",
+                text(l, "__identifier")
+            )));
+        }
         let def = num(l, "layerDefUid").and_then(def_of);
         let factor = |key: &str| def.map_or(0.0, |d| num_or(d, key, 0.0)) as f32;
         let name = text(l, "__identifier").to_string();
@@ -236,7 +286,10 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
                 let objects = list(l, "entityInstances")
                     .iter()
                     .enumerate()
-                    .map(|(i, e)| entity(e, i, &name, &tilesets, &set_of))
+                    .map(|(i, e)| {
+                        let def = num(e, "defUid").and_then(entity_def_of);
+                        entity(e, i, &name, &tilesets, &set_of, def)
+                    })
                     .collect();
                 LayerKind::Objects(objects)
             }
@@ -250,10 +303,11 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
                         continue;
                     };
                     let at = |i: usize| px.get(i).and_then(Value::as_f64).unwrap_or(0.0) as f32;
-                    let cell = (Vec2::new(at(0), at(1)) / grid).floor();
-                    if cell.x < 0.0 || cell.y < 0.0 {
-                        continue;
-                    }
+                    // A rule may move its tiles off the grid, also past the
+                    // edge of the level.
+                    let px = Vec2::new(at(0), at(1));
+                    let last = size.max(UVec2::ONE).as_vec2() - 1.0;
+                    let cell = (px / grid).floor().clamp(Vec2::ZERO, last);
                     let f = num_or(t, "f", 0.0) as u8;
                     let mut flip = 0;
                     if f & 1 != 0 {
@@ -267,6 +321,7 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
                         tileset: set,
                         id: num_or(t, "t", 0.0) as u32,
                         flip,
+                        offset: (px - cell * grid).round().as_ivec2(),
                     });
                 }
                 let int_grid: Vec<u32> = list(l, "intGridCsv")
@@ -286,7 +341,9 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
                     .unwrap_or_default();
                 LayerKind::Tiles(TileLayer {
                     size,
+                    origin: glam::IVec2::ZERO,
                     cell_size: Vec2::splat(grid),
+                    tile_pivot: Vec2::new(factor("tilePivotX"), factor("tilePivotY")),
                     tiles,
                     int_grid,
                     int_grid_names,
@@ -294,6 +351,7 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
             }
         };
         layers.push(Layer {
+            id: 0,
             name,
             class: String::new(),
             offset: Vec2::new(
@@ -301,6 +359,8 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
                 num_or(l, "__pxTotalOffsetY", 0.0) as f32,
             ),
             parallax: Vec2::ONE - Vec2::new(factor("parallaxFactorX"), factor("parallaxFactorY")),
+            repeat_x: false,
+            repeat_y: false,
             opacity: num_or(l, "__opacity", 1.0) as f32,
             tint: Color::WHITE,
             visible: flag(l, "visible", true),
@@ -314,13 +374,16 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
         name: placement.identifier.clone(),
         ldtk: Some(placement.clone()),
         size: (px / cell).ceil().as_uvec2(),
+        infinite: false,
         cell_size: Vec2::splat(cell),
+        shape: super::TileShape::Square,
         background: level
             .get("__bgColor")
             .or_else(|| level.get("bgColor"))
             .and_then(Value::as_str)
             .and_then(parse_color),
         parallax_origin: px * 0.5,
+        tile_order: Default::default(),
         properties: fields(level),
         tilesets,
         layers,
@@ -335,23 +398,48 @@ fn entity(
     layer: &str,
     tilesets: &[Tileset],
     set_of: &impl Fn(f64) -> Option<u16>,
+    def: Option<&Value>,
 ) -> LevelObject {
     let pair = |key: &str, default: f64| {
         let v = e.get(key).and_then(Value::as_array);
         let at = |i: usize| v.and_then(|v| v.get(i)).and_then(Value::as_f64).unwrap_or(default) as f32;
         Vec2::new(at(0), at(1))
     };
-    let size = Vec2::new(num_or(e, "width", 0.0) as f32, num_or(e, "height", 0.0) as f32);
+    let size = Vec2::new(num_or(e, "width", 0.0) as f32, num_or(e, "height", 0.0) as f32).max(Vec2::ZERO);
     let pivot = pair("__pivot", 0.5);
     let position = pair("px", 0.0) - pivot * size + size * 0.5;
+    let mut picture = None;
     let tile = e.get("__tile").and_then(|t| {
         let set = set_of(num(t, "tilesetUid")?)?;
         let ts = &tilesets[usize::from(set)];
         let grid = ts.tile_size.x.max(1);
-        let step = grid + ts.spacing;
+        let step = grid.saturating_add(ts.spacing);
         let x = (num_or(t, "x", 0.0) as u32).saturating_sub(ts.margin) / step;
         let y = (num_or(t, "y", 0.0) as u32).saturating_sub(ts.margin) / step;
-        Some((set, y * ts.columns + x, 0))
+        let tile = Vec2::splat(grid as f32);
+        let at = |cell: u32| ts.margin as f32 + cell as f32 * step as f32;
+        let first = rect(Vec2::new(at(x), at(y)), tile);
+        let pixels = |x: &str, y: &str| Vec2::new(num_or(t, x, 0.0) as f32, num_or(t, y, 0.0) as f32);
+        let part = pixels("w", "h");
+        if part.x > 0.0 && part.y > 0.0 {
+            let region = rect(pixels("x", "y"), part);
+            let mode = def.map_or("Stretch", |d| text(d, "tileRenderMode"));
+            let borders = def.map_or(&[][..], |d| list(d, "nineSliceBorders"));
+            let border = std::array::from_fn(|i| borders.get(i).and_then(Value::as_f64).unwrap_or(0.0) as f32);
+            let shown = tile_picture(region, size, pivot, mode, border);
+            // The tile over the whole entity is what it shows anyway.
+            let whole = rect(size * -0.5, size);
+            if shown
+                != (ObjectPicture {
+                    region: first,
+                    place: whole,
+                    slice: None,
+                })
+            {
+                picture = Some(shown);
+            }
+        }
+        Some((set, y.saturating_mul(ts.columns).saturating_add(x), 0))
     });
     let mut properties = fields(e);
     properties
@@ -371,6 +459,7 @@ fn entity(
         rotation: 0.0,
         shape: ObjectShape::Rect,
         tile,
+        picture,
         visible: true,
         properties,
     }

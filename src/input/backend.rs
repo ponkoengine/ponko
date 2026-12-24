@@ -78,7 +78,7 @@ pub struct DeviceKey(pub u64);
 ///     fn set_rumble(&mut self, _device: DeviceKey, _levels: MotorLevels) {}
 /// }
 ///
-/// Game::new("t", 1, 1).gamepad_backend(Still { said_hello: false }).run_headless(1, |ctx| {
+/// Game::new("t", 1, 1).gamepad_backend(Still { said_hello: false }).run_headless_with(1, |ctx| {
 ///     assert_eq!(ctx.input.gamepads().len(), 1, "polled once before setup");
 /// });
 /// ```
@@ -173,7 +173,11 @@ impl GamepadEvents<'_> {
         }
     }
 
-    /// A contact changed on the first touch surface of `device`.
+    /// A contact changed on the first touch surface of `device`: `finger` is
+    /// 0 or 1. Connect the pad with
+    /// [`GamepadCapabilities::touchpad`](super::GamepadCapabilities::touchpad)
+    /// set, or its contacts are ignored. The game reads them with
+    /// [`Input::gamepad_touchpad`].
     pub fn touchpad_finger(&mut self, device: DeviceKey, finger: u8, contact: GamepadTouchpadFinger) {
         if let Some(pad) = self.pad(device) {
             self.input.set_gamepad_touchpad_finger(pad, finger, contact);
@@ -476,7 +480,7 @@ impl Ctx {
 ///             ctx.world.spawn((Jumped,));
 ///         }
 ///     })
-///     .run_headless(3, |_| {});
+///     .run_headless(3);
 /// assert_eq!(world.len(), 1, "pressed once, on the frame after the script");
 /// ```
 #[derive(Debug, Clone, Default)]

@@ -42,12 +42,12 @@ unsafe fn edges(ctx: *mut PonkoCtx, e: u64) -> usize {
 fn the_light_defaults_match_rust() {
     let p = ponko_point_light2d_default();
     assert_eq!(
-        (p.intensity, p.radius, p.falloff, p.height, p.shadows),
+        (p.intensity, p.range, p.falloff, p.height, p.shadows),
         (1.0, 200.0, 2.0, 64.0, false)
     );
     assert_eq!((p.color.r, p.color.g, p.color.b), (1.0, 1.0, 1.0));
     let s = ponko_spot_light2d_default();
-    assert_eq!((s.radius, s.softness, s.shadows), (300.0, 0.2, false));
+    assert_eq!((s.range, s.softness, s.shadows), (300.0, 0.2, false));
     let d = ponko_directional_light2d_default();
     assert_eq!((d.direction.x, d.direction.y, d.intensity), (0.0, 1.0, 1.0));
     assert!((d.elevation - std::f32::consts::FRAC_PI_4).abs() < 1e-6);
@@ -71,10 +71,10 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             ..Default::default()
         };
         let mut torch = ponko_point_light2d_default();
-        torch.radius = 90.0;
+        torch.range = 90.0;
         torch.shadows = true;
         let mut lamp = ponko_spot_light2d_default();
-        lamp.angle = 0.4;
+        lamp.outer_angle = 0.4;
         let mut moon = ponko_directional_light2d_default();
         moon.direction = v(1.0, 1.0);
         let parts = [
@@ -96,7 +96,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             ponko_get(w, e, spot, (&raw mut back).cast(), size_of::<PonkoSpotLight2D>()),
             OK
         );
-        assert_eq!(back.angle, 0.4);
+        assert_eq!(back.outer_angle, 0.4);
         let mut back = ponko_directional_light2d_default();
         assert_eq!(
             ponko_get(w, e, sun, (&raw mut back).cast(), size_of::<PonkoDirectionalLight2D>()),
@@ -128,7 +128,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         assert_eq!(ponko_ctx_remove_occluder2d(ctx, e), OK);
         assert_eq!(ponko_ctx_remove_occluder2d(null_mut(), e), BAD);
 
-        // A tilemap's walls: a 2 x 1 block in a 4 x 3 map is one outline.
+        // The walls of a tilemap.
         let mut pixels = vec![255u8; 32 * 16 * 4];
         pixels[3] = 255;
         let mut tex = NO_TEXTURE;
@@ -147,17 +147,10 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         *map.tiles.add(5) = 1; // (1, 1)
         *map.tiles.add(6) = 1; // (2, 1)
         let wall = [1u16];
-        assert_eq!(ponko_ctx_set_tilemap_occluder(ctx, room, wall.as_ptr(), 1), OK);
-        assert_eq!(edges(ctx, room), 4);
-        let floor = [0u16];
-        assert_eq!(ponko_ctx_set_tilemap_occluder(ctx, room, floor.as_ptr(), 1), OK);
-        assert_eq!(edges(ctx, room), 0, "no tile is 0: nothing to outline");
-        assert_eq!(ponko_ctx_set_tilemap_occluder(ctx, room, null(), 1), BAD);
-        assert_eq!(
-            ponko_ctx_set_tilemap_occluder(ctx, e, wall.as_ptr(), 1),
-            BAD,
-            "no tilemap"
-        );
+        assert_eq!(ponko_ctx_set_tile_shadows(ctx, room, wall.as_ptr(), 1), OK);
+        assert_eq!(ponko_ctx_set_tile_shadows(ctx, room, null(), 1), BAD);
+        assert_eq!(ponko_ctx_set_tile_shadows(ctx, room, null(), 0), OK, "none block it");
+        assert_eq!(ponko_ctx_set_tile_shadows(ctx, e, wall.as_ptr(), 1), BAD, "no tilemap");
 
         // The ambient light.
         let (mut on, mut color) = (

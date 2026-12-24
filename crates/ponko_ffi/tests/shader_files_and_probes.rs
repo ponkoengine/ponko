@@ -1,8 +1,10 @@
 //! Shader, effect and compute shader files, and reflection probes, from C.
 //! Shaders are validated at load time without a GPU, and probes bake into
 //! headless render targets, so both run here.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::create_material;
 use std::ffi::{CString, c_void};
 use std::path::PathBuf;
 use std::ptr::null_mut;
@@ -152,7 +154,7 @@ fn shader_effect_and_compute_files_load_once_and_broken_ones_fail() {
         desc.has_shader = true;
         desc.shader = a;
         let mut material = PonkoMaterial::default();
-        assert_eq!(ponko_ctx_create_material(ctx, &desc, &mut material), PONKO_OK);
+        assert_eq!(create_material(ctx, &desc, &mut material), PONKO_OK);
 
         let (mut e1, mut e2) = (PonkoEffect::default(), PonkoEffect::default());
         assert_eq!(ponko_ctx_load_effect(ctx, effect.as_ptr(), &mut e1), PONKO_OK);

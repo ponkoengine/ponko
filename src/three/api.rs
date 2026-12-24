@@ -1,322 +1,44 @@
 //! The 3D methods on [`Ctx`]: making meshes and materials, loading models.
 
+use crate::color::Color;
 use crate::error::OrPanic as _;
-use crate::handle::INDEX_MASK;
+use ponko_base::slots::INDEX_MASK;
 use std::ops::Range;
 
 use glam::Vec3;
 
-use super::OrmMaps;
-use super::texture_transforms::{TransformTable, uv_rows};
+use super::gpu_material::{GpuMaterialDesc, LAYERED_MULTI_UV_SHADER, MULTI_UV_SHADER};
 use super::{
-    AnimationClip, Blend, Material, MaterialDesc, Mesh, MeshData, MeshMorph, MeshSkin, Shader, SharedImage, Skeleton,
-    TextureMap, gltf, linear,
+    AnimationClip, Material, MaterialDesc, Mesh, MeshData, MeshMorph, MeshSkin, Shader, SharedImage, Skeleton, gltf,
 };
 use crate::gfx::Graphics;
 
 /// A level of detail's index ranges, each with its material's index in
 /// the file.
 type LevelParts = Vec<(Range<u32>, usize)>;
+
+/// A cheaper level of detail of a decoded file, ready to make a mesh of.
+pub(super) struct LevelData {
+    pub data: MeshData,
+    parts: LevelParts,
+    pub error: f32,
+    pub skin: Option<MeshSkin>,
+    pub morph_defaults: Vec<f32>,
+}
+
+impl LevelData {
+    /// Its parts with the file's materials.
+    pub fn parts_with(&self, materials: &[Material]) -> Vec<(Range<u32>, Material)> {
+        self.parts
+            .iter()
+            .filter_map(|(range, m)| Some((range.clone(), *materials.get(*m)?)))
+            .collect()
+    }
+}
+use crate::hot_reload::Asset;
+use crate::time::{Passed, RealTime};
 use crate::{assets, ctx::Ctx};
 use ponko_ecs::World;
-
-/// A material as the GPU reads it (one uniform block).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct MaterialUniform {
-    /// Linear RGBA.
-    pub color: [f32; 4],
-    /// Linear RGB, then whether it is unlit (1/0).
-    pub emissive: [f32; 4],
-    /// roughness, metallic, normal map strength, alpha cutoff.
-    pub params: [f32; 4],
-    /// Which maps it has (1/0): normal, ORM, emissive; then whether the
-    /// model's tint is masked by the vertex colour's alpha (1/0). A
-    /// two-channel normal map is 2 (X and Y in red and green) or 3 (in red
-    /// and alpha): the shader rebuilds Z.
-    pub maps: [u32; 4],
-    /// For custom shaders.
-    pub custom: [[f32; 4]; 4],
-    /// Layers (read only by the layered build of the built-in shader):
-    /// which are on ([`super::layer_bits`]), each map's slot (two bits per
-    /// [`super::MapKind`]), which of the two slots are bound (bits 0 and 1),
-    /// and alpha coverage for the transparent transmission pass.
-    pub layer_info: [u32; 4],
-    /// Clear coat (amount, roughness, normal map strength, unused), sheen
-    /// (linear RGB, roughness), specular (linear RGB color, strength),
-    /// optics (index of refraction, anisotropy, its rotation's cosine and
-    /// sine), iridescence (amount, index of refraction, thinnest and
-    /// thickest in nanometers), then transmission (factor, thickness,
-    /// attenuation distance or zero for infinite, dispersion), linear
-    /// attenuation tint and diffuse factor, diffuse tint and scatter
-    /// anisotropy, and scatter tint and amount.
-    pub layers: [[f32; 4]; 9],
-    /// The texture coordinates' transform ([`super::TextureTransform`]):
-    /// its matrix's first two rows, (a, b, offset, unused) each.
-    pub uv_transform: [[f32; 4]; 2],
-}
-
-/// Appended only for the multi-mapping built-in shader. The original
-/// matrix is entry zero, so ordinary uniforms keep their original layout.
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct MaterialUvUniform {
-    additional: [[[f32; 4]; 2]; 3],
-    /// Two words of two-bit transform indices, then a bit per map for UV1.
-    indices: [u32; 4],
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct MultiUvMaterialUniform {
-    base: MaterialUniform,
-    uv: MaterialUvUniform,
-}
-
-pub(crate) const MULTI_UV_SHADER: &str = "// ponko: the built-in shader with per-map UVs\n";
-pub(crate) const LAYERED_MULTI_UV_SHADER: &str = "// ponko: the layered built-in shader with per-map UVs\n";
-
-/// A material's textures, in binding order: base color, normal map, ORM
-/// map, emissive map and two for custom shaders. `None`: the default.
-pub(crate) type MaterialTextures = [Option<u32>; 6];
-
-/// Everything the GPU needs to make or change a material.
-pub(crate) struct GpuMaterialDesc {
-    pub uniform: MaterialUniform,
-    uv: Option<MaterialUvUniform>,
-    pub textures: MaterialTextures,
-    /// Texture arrays for custom shaders, by id (`None`: a white one).
-    pub arrays: [Option<u32>; 3],
-    #[cfg(feature = "window")]
-    pub inputs: Option<GpuMaterialInputs>,
-    /// Index into the renderer's shaders (0: the built-in one).
-    pub shader: u32,
-    pub transparent: bool,
-    pub refracts: bool,
-    pub cutout: bool,
-    pub double_sided: bool,
-    pub stencil: Option<super::Stencil>,
-    /// Whether the two custom texture slots are read as data (no sRGB
-    /// decoding): they hold the layer maps of a layered material.
-    pub linear_custom: [bool; 2],
-    /// Whether it has layers on, to draw with the layered build of the
-    /// built-in shader (`shader` stays 0 here: the caller picks that build).
-    pub layered: bool,
-}
-
-#[cfg(feature = "window")]
-pub(crate) struct GpuMaterialInputs {
-    pub values: [[f32; 4]; 12],
-    pub textures: [Option<u32>; 2],
-    pub array: Option<u32>,
-}
-
-/// `layer_info.w` of an additive material (`mesh_main.wgsl` reads it).
-const ADDITIVE_COVERAGE: u32 = 3;
-
-impl GpuMaterialDesc {
-    pub(crate) fn new(desc: &MaterialDesc) -> Self {
-        Self::of(desc, &|_| true)
-    }
-
-    /// [`new`](Self::new), with the layer maps `live` says are freed left out.
-    pub(crate) fn of(desc: &MaterialDesc, live: &dyn Fn(crate::texture::Texture) -> bool) -> Self {
-        let mut gpu = Self::base(desc);
-        gpu.uniform.emissive[3] = if desc.unlit { 1.0 } else { 0.0 };
-        // The transparent entry reads the coverage for an additive material
-        // whatever else the material has (layers, a custom shader).
-        if desc.blend == Blend::Additive {
-            gpu.uniform.layer_info[3] = ADDITIVE_COVERAGE;
-        }
-        let bits = desc.layers.bits();
-        // Layers are the built-in shader's (`check_material` turns down a
-        // custom shader with them).
-        if bits != 0 && desc.shader.is_none() {
-            let layers = &desc.layers;
-            let (slots, _) = super::LayerSlots::of(layers, live);
-            for (i, image) in slots.images.iter().enumerate() {
-                gpu.textures[4 + i] = image.map(|(id, _)| id);
-                gpu.linear_custom[i] = image.is_some_and(|(_, srgb)| !srgb);
-            }
-            let bound = u32::from(slots.images[0].is_some()) | u32::from(slots.images[1].is_some()) << 1;
-            let transmission = layers.transmission;
-            gpu.refracts = transmission.factor > 0.0 && !desc.unlit;
-            let coverage = match desc.blend {
-                Blend::Opaque => 0,
-                Blend::Transparent => 1,
-                Blend::Cutout => 2,
-                Blend::Additive => ADDITIVE_COVERAGE,
-            };
-            gpu.uniform.layer_info = [bits, slots.packed, bound, coverage];
-            if gpu.refracts {
-                gpu.transparent = true;
-                gpu.cutout = false;
-                // A volume has an entry boundary only in the screen-space
-                // approximation. A thin sheet can still be double sided.
-                gpu.double_sided = desc.double_sided && transmission.thickness == 0.0;
-            }
-            let [ar, ag, ab, _] = linear(transmission.attenuation_color);
-            let [dr, dg, db, _] = linear(transmission.diffuse_color);
-            let [cr, cg, cb, _] = linear(transmission.scatter_color);
-            let distance = if transmission.attenuation_distance.is_finite() {
-                transmission.attenuation_distance
-            } else {
-                0.0
-            };
-            let [sr, sg, sb, _] = linear(layers.sheen_color);
-            let [pr, pg, pb, _] = linear(layers.specular_color);
-            let (sin, cos) = layers.anisotropy_rotation.sin_cos();
-            let [thin, thick] = layers.iridescence_thickness;
-            gpu.uniform.layers = [
-                [
-                    layers.clearcoat,
-                    layers.clearcoat_roughness,
-                    layers.clearcoat_normal_strength,
-                    0.0,
-                ],
-                [sr, sg, sb, layers.sheen_roughness],
-                [pr, pg, pb, layers.specular],
-                [layers.ior, layers.anisotropy, cos, sin],
-                [layers.iridescence, layers.iridescence_ior, thin, thick],
-                [
-                    transmission.factor,
-                    transmission.thickness,
-                    distance,
-                    transmission.dispersion,
-                ],
-                [
-                    ar.clamp(0.0, 1.0),
-                    ag.clamp(0.0, 1.0),
-                    ab.clamp(0.0, 1.0),
-                    transmission.diffuse,
-                ],
-                [dr, dg, db, transmission.scatter_anisotropy],
-                [cr, cg, cb, transmission.scatter],
-            ];
-            gpu.layered = true;
-        }
-        gpu.set_uvs(desc, live);
-        // `mesh.wgsl`'s `fog`: what the fog always leaves of the surface.
-        gpu.uniform.uv_transform[0][3] = 1.0 - desc.fog_limit.clamp(0.0, 1.0);
-        // `mesh_main.wgsl`'s `ponko_weathered`: how much weather shows.
-        gpu.uniform.uv_transform[1][3] = if desc.weathering.is_finite() {
-            desc.weathering.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        gpu
-    }
-
-    fn set_uvs(&mut self, desc: &MaterialDesc, live: &dyn Fn(crate::texture::Texture) -> bool) {
-        use TextureMap as M;
-        if desc.texture_transform_overrides.is_empty() {
-            self.uniform.uv_transform = uv_rows(desc.texture_transform);
-            return;
-        }
-        let core = [
-            desc.texture,
-            desc.emissive_map,
-            desc.normal_map,
-            desc.orm_map,
-            desc.orm_map,
-        ];
-        let mut table = TransformTable::default();
-        let mut indices = [0; 4];
-        for (map, texture) in M::ALL
-            .into_iter()
-            .zip(core.into_iter().chain(desc.layers.maps().map(|(texture, _)| texture)))
-        {
-            let i = map as usize;
-            let present = match map {
-                M::MetallicRoughness => desc.orm_maps != OrmMaps::Occlusion,
-                M::Occlusion => desc.orm_maps != OrmMaps::MetallicRoughness,
-                _ if i >= M::CORE_COUNT => (self.uniform.layer_info[1] >> (2 * (i - M::CORE_COUNT))) & 3 != 0,
-                _ => true,
-            };
-            if !present || !texture.is_some_and(live) {
-                continue;
-            }
-            let entry = table.insert(desc.texture_transform_for(map));
-            indices[i / 16] |= (entry.unwrap_or(0) as u32) << (2 * (i % 16));
-            indices[2] |= u32::from(desc.texture_transform_overrides.uses_uv1(map)) << i;
-        }
-        // If one ORM channel is synthetic, share the present channel's UV.
-        let copy_orm = match desc.orm_maps {
-            OrmMaps::MetallicRoughness => Some((M::MetallicRoughness as u32, M::Occlusion as u32)),
-            OrmMaps::Occlusion => Some((M::Occlusion as u32, M::MetallicRoughness as u32)),
-            OrmMaps::Both => None,
-        };
-        if let Some((source, target)) = copy_orm {
-            indices[0] |= ((indices[0] >> (2 * source)) & 3) << (2 * target);
-            indices[2] |= ((indices[2] >> source) & 1) << target;
-        }
-        table.insert(desc.texture_transform);
-        self.uniform.uv_transform = table.rows(0);
-        if desc.shader.is_none() && (indices[0] != 0 || indices[1] != 0 || indices[2] != 0) {
-            self.uv = Some(MaterialUvUniform {
-                additional: [table.rows(1), table.rows(2), table.rows(3)],
-                indices,
-            });
-        }
-    }
-
-    pub(crate) fn with_uniform_bytes<T>(&self, use_bytes: impl FnOnce(&[u8]) -> T) -> T {
-        if let Some(uv) = self.uv {
-            use_bytes(bytemuck::bytes_of(&MultiUvMaterialUniform { base: self.uniform, uv }))
-        } else {
-            use_bytes(bytemuck::bytes_of(&self.uniform))
-        }
-    }
-
-    fn base(desc: &MaterialDesc) -> Self {
-        let [r, g, b, _] = linear(desc.emissive);
-        let id = |t: Option<crate::texture::Texture>| t.map(|t| t.id);
-        Self {
-            uniform: MaterialUniform {
-                color: linear(desc.color),
-                emissive: [r, g, b, 0.0],
-                params: [
-                    desc.roughness.max(0.03),
-                    desc.metallic,
-                    desc.normal_strength,
-                    desc.alpha_cutoff,
-                ],
-                maps: [
-                    u32::from(desc.normal_map.is_some()),
-                    u32::from(desc.orm_map.is_some()),
-                    u32::from(desc.emissive_map.is_some()),
-                    u32::from(desc.masked_tint),
-                ],
-                custom: desc.custom.map(|v| v.to_array()),
-                ..MaterialUniform::default()
-            },
-            uv: None,
-            textures: [
-                id(desc.texture),
-                id(desc.normal_map),
-                id(desc.orm_map),
-                id(desc.emissive_map),
-                id(desc.custom_textures[0]),
-                id(desc.custom_textures[1]),
-            ],
-            arrays: desc.custom_arrays.map(|a| a.map(|a| a.id)),
-            #[cfg(feature = "window")]
-            inputs: desc.custom_inputs.map(|inputs| GpuMaterialInputs {
-                values: inputs.values.map(|v| v.to_array()),
-                textures: inputs.textures.map(id),
-                array: inputs.array.map(|array| array.id),
-            }),
-            shader: desc.shader.map_or(0, |s| (s.id & INDEX_MASK) + 1),
-            refracts: false,
-            transparent: matches!(desc.blend, Blend::Transparent | Blend::Additive),
-            cutout: desc.blend == Blend::Cutout,
-            double_sided: desc.double_sided,
-            stencil: desc.stencil,
-            linear_custom: [false; 2],
-            layered: false,
-        }
-    }
-}
 
 /// A glTF file's nodes, the mesh made for each node that has one (one
 /// for all the nodes of one glTF mesh), and
@@ -328,19 +50,1067 @@ pub(crate) type NodeMeshes = (
     Option<std::path::PathBuf>,
 );
 
+/// # Loading in 3D
+///
+/// Meshes, skeletons, clips, lights, cameras and material shaders from files, and what a loaded mesh holds.
+/// `load_*` stops the game with the reason, `try_load_*` returns it.
 impl Graphics {
-    /// Replaces the sixteen shared shader vectors for the next 3D frame.
+    /// Loads a glTF model (`.glb`, or `.gltf` with its files next to it)
+    /// from an [added asset source](crate::assets::Assets::add_source) or `assets/` as
+    /// one [`Mesh`]: every mesh in the file's scene, where the file puts it, with its materials and their base color, normal,
+    /// occlusion-roughness-metalness and emissive maps. Of a group of levels
+    /// of detail the file authors (see [`load_mesh_levels`](Self::load_mesh_levels)),
+    /// only the first level.
+    /// Loading the same file again returns the same mesh. After freeing its
+    /// geometry, loading it again reuses its materials and textures, keeping
+    /// edits made with [`update_material`](Self::update_material).
     ///
-    /// Shaders with the `// ponko: material inputs` or
-    /// `// ponko: material inputs + textures` directive read them as
-    /// `custom_globals[0]` through `[15]`. They start at zero. If called
-    /// several times before drawing, the last values are used.
-    pub fn set_material_globals(&mut self, values: [glam::Vec4; 16]) {
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// Game::new("Forest", 1280, 720)
+    ///     .setup(|ctx| {
+    ///         let tree = ctx.gfx.load_mesh("models/tree.glb");
+    ///         for i in 0..100 {
+    ///             let at = vec3((i % 10) as f32 * 4.0, 0.0, (i / 10) as f32 * -4.0);
+    ///             ctx.world.spawn((ponko::d3::Transform::at(at), ponko::render::Model::new(tree)));
+    ///         }
+    ///     })
+    ///     .run();
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// With a clear message if the file is missing or can't be read.
+    #[track_caller]
+    pub fn load_mesh(&mut self, path: &str) -> Mesh {
+        self.try_load_mesh(path).or_panic()
+    }
+
+    /// [`load_mesh`](Self::load_mesh) with errors as values.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if the file
+    /// is missing, [`Io`](crate::error::ErrorKind::Io) if it can't be read,
+    /// [`Decode`](crate::error::ErrorKind::Decode) if it isn't a glTF model
+    /// this engine can read (including files it names that are missing).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let hat = ctx.gfx.try_load_mesh("models/hat.glb").unwrap_or(ponko::render::Mesh::NONE);
+    ///     assert_eq!(hat, ponko::render::Mesh::NONE);
+    /// });
+    /// ```
+    pub fn try_load_mesh(&mut self, path: &str) -> Result<Mesh, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_mesh", path);
+        self.load_mesh_from(path).map(|(mesh, _)| mesh)
+    }
+
+    /// Loads a glTF model as [`load_mesh`](Self::load_mesh) does, with its
+    /// levels of detail: the full mesh first (the same [`Mesh`] `load_mesh`
+    /// returns), then each cheaper level with the same materials, and how
+    /// far each level's surface moved. The levels are those the file
+    /// authors (a node's `MSFT_lod`, a `ponko:lod` group, or siblings named
+    /// `<name>_LOD0`, `<name>_LOD1`, ...; a level without a screen height
+    /// gets its error measured), else those `ponko cook` made of each
+    /// primitive (its `"lods"` setting in `cook.json`). A model of several
+    /// parts leaves out, at each level, the parts no larger than its error,
+    /// and gets further levels that leave out ever larger parts, up to half
+    /// its size (never its largest part). A file of one part without levels
+    /// (one not cooked, as while a game runs its source assets) gives the
+    /// full mesh alone, so the same code works before and after cooking.
+    /// [`MeshLevels::lod_group`](crate::render::MeshLevels::lod_group)
+    /// turns them into a [`LodGroup`](crate::render::LodGroup) with
+    /// switch distances worked out from each level's error and the mesh's
+    /// size, and that group's
+    /// [`instance_levels`](crate::render::LodGroup::instance_levels) into
+    /// the levels of an instance batch.
+    ///
+    /// Loading the same file again returns the same meshes. The levels are
+    /// made when this is first called for a file: a file loaded with
+    /// `load_mesh` first is read again then. [`unload_mesh`](Self::unload_mesh)
+    /// frees them with the full mesh. With
+    /// [hot reload](crate::game::Game::hot_reload) on, a file exported again
+    /// while the game runs changes every level in place; a level the new
+    /// file no longer has draws the cheapest one that is left, and one it
+    /// adds comes with the next call.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// Game::new("Town", 1280, 720)
+    ///     .setup(|ctx| {
+    ///         let house = ctx.gfx.load_mesh_levels("models/house.glb");
+    ///         ctx.world.spawn((ponko::d3::Transform::default(), house.lod_group()));
+    ///     })
+    ///     .run();
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// As [`load_mesh`](Self::load_mesh) does.
+    #[track_caller]
+    pub fn load_mesh_levels(&mut self, path: &str) -> crate::render::MeshLevels {
+        self.try_load_mesh_levels(path).or_panic()
+    }
+
+    /// [`load_mesh_levels`](Self::load_mesh_levels) with errors as values.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`try_load_mesh`](Self::try_load_mesh), and
+    /// [`Decode`](crate::error::ErrorKind::Decode) for levels that don't fit
+    /// the mesh they belong to.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let err = ctx.gfx.try_load_mesh_levels("models/missing.glb").unwrap_err();
+    ///     assert_eq!(err.kind(), ErrorKind::NotFound);
+    /// });
+    /// ```
+    pub fn try_load_mesh_levels(&mut self, path: &str) -> Result<crate::render::MeshLevels, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_mesh_levels", path);
+        if let Some(origin) = self.asset_sources.locate(path)
+            && let Some(levels) = self.files3d.loaded_levels.get(&origin)
+            && levels.levels.iter().all(|l| self.is_live(l.mesh))
+        {
+            return Ok(levels.clone());
+        }
+        let found = self.asset_sources.find(path)?;
+        let file = found.origin.clone();
+        let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
+        let (mut loaded, image_keys) = self.decode_gltf(path, &bytes, false)?;
+        let size = loaded.data.extent();
+        // Each level's corners and parts, before `loaded` goes to make
+        // the full mesh.
+        let made = Self::take_levels(&mut loaded);
+        let full = match self.files3d.loaded.get(&file).copied().filter(|m| self.is_live(*m)) {
+            Some(mesh) => mesh,
+            None => self.mesh_from_loaded(path, file.clone(), loaded, image_keys),
+        };
+        let materials = self.files3d.file_materials.get(&file).cloned().unwrap_or_default();
+        let mut levels = vec![crate::render::MeshLevel::new(full, 0.0)];
+        // Levels made before whose meshes were freed since: free the rest.
+        if let Some(old) = self.files3d.loaded_levels.remove(&file) {
+            for level in old.levels.into_iter().skip(1) {
+                self.free(level.mesh);
+            }
+        }
+        for level in made {
+            let parts = level.parts_with(&materials);
+            let error = level.error;
+            let mesh = self.mesh_from_parts(&level.data, &parts, level.skin, level.morph_defaults);
+            self.asset_ledger.own(crate::inventory::AssetClass::Mesh, mesh.id, path);
+            levels.push(crate::render::MeshLevel::new(mesh, error));
+        }
+        let levels = crate::render::MeshLevels::new(size, levels);
+        self.files3d.loaded_levels.insert(file, levels.clone());
+        Ok(levels)
+    }
+
+    /// Takes the cheaper levels of detail out of `loaded`, each with all it
+    /// takes to make its mesh.
+    pub(super) fn take_levels(loaded: &mut gltf::Loaded) -> Vec<LevelData> {
+        std::mem::take(&mut loaded.levels)
+            .into_iter()
+            .map(|level| {
+                let data = loaded.data.subset(&level.indices, None);
+                let skin = loaded
+                    .skin
+                    .as_ref()
+                    .map(|s| MeshSkin::new(s.joints.clone(), s.slots.clone(), s.inverse_binds.clone(), &data));
+                LevelData {
+                    data,
+                    parts: level.parts,
+                    error: level.error,
+                    skin,
+                    morph_defaults: loaded.morph_defaults.clone(),
+                }
+            })
+            .collect()
+    }
+
+    /// Frees everything loading glTF file `path` made: its mesh, its
+    /// materials and its textures, except images another loaded file
+    /// shares. For a long-running game that loads many different models:
+    /// freeing only the mesh keeps the materials and textures for the next
+    /// load of the same file. Whatever still shows them draws with the
+    /// default, as [`free`](Self::free) describes. False if `path` was not
+    /// loaded (or was unloaded already).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let before = ctx.live_counts();
+    ///     let house = ctx.gfx.load_mesh("models/house.glb");
+    ///     ctx.gfx.free(house);
+    ///     assert_ne!(ctx.live_counts(), before, "its materials and textures stay");
+    ///     assert!(ctx.gfx.unload_mesh("models/house.glb"));
+    ///     assert_eq!(ctx.live_counts(), before);
+    ///     assert!(!ctx.gfx.unload_mesh("models/house.glb"));
+    /// });
+    /// ```
+    pub fn unload_mesh(&mut self, path: &str) -> bool {
+        let Some(file) = self.asset_sources.locate(path) else {
+            return false;
+        };
+        self.watcher.forget_named(path, Asset::Model);
+        self.watcher.forget_named(path, Asset::ModelImage);
+        let mesh = self.files3d.loaded.get(&file).copied();
+        if let Some(levels) = self.files3d.loaded_levels.remove(&file) {
+            for level in levels.levels.into_iter().skip(1) {
+                self.free(level.mesh);
+            }
+        }
+        for spare in self.files3d.spare_levels.remove(&file).unwrap_or_default() {
+            self.free(spare);
+        }
+        let materials = self.files3d.file_materials.remove(&file);
+        let textures = self.files3d.file_textures.remove(&file);
+        if mesh.is_none() && materials.is_none() && textures.is_none() {
+            return false;
+        }
+        if let Some(mesh) = mesh {
+            self.free(mesh);
+        }
+        for material in materials.unwrap_or_default() {
+            self.free(material);
+        }
+        for texture in textures.unwrap_or_default() {
+            let shared = self.files3d.file_textures.values().any(|ts| ts.contains(&texture));
+            if !shared {
+                self.free(texture);
+            }
+        }
+        self.material_names.forget_file(path);
+        true
+    }
+
+    /// Loads a named clip.
+    ///
+    /// # Panics
+    ///
+    /// If the file cannot be loaded or has no clip called `name`; the message
+    /// lists the clips it has. See [`try_load_clip`](Self::try_load_clip).
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// let walk = ctx.gfx.load_clip("models/character.glb", "walk");
+    /// # }
+    /// ```
+    #[track_caller]
+    pub fn load_clip(&mut self, path: &str, name: &str) -> AnimationClip {
+        self.try_load_clip(path, name).or_panic()
+    }
+
+    /// [`load_clip`](Self::load_clip) with errors as values.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`try_load_clips`](Self::try_load_clips), and
+    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if the file
+    /// has no clip called `name` (the message lists the ones it has).
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// let walk = ctx.gfx.try_load_clip("models/character.glb", "walk");
+    /// # }
+    /// ```
+    pub fn try_load_clip(&mut self, path: &str, name: &str) -> Result<AnimationClip, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_clip", path);
+        let clips = self.try_load_clips(path)?;
+        clips.iter().find(|c| c.name() == name).cloned().ok_or_else(|| {
+            let names: Vec<_> = clips.iter().map(AnimationClip::name).collect();
+            let message = format!("{path}: no animation {name:?}; available animations: {names:?}");
+            crate::error::Error::new(crate::error::ErrorKind::NotFound, message).with_path(path)
+        })
+    }
+
+    /// Loads all animation clips from a glTF file, cached per file.
+    ///
+    /// # Panics
+    ///
+    /// With the loading error if the file cannot be loaded; see
+    /// [`try_load_clips`](Self::try_load_clips).
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// let clips = ctx.gfx.load_clips("models/character.glb");
+    /// # }
+    /// ```
+    #[track_caller]
+    pub fn load_clips(&mut self, path: &str) -> Vec<AnimationClip> {
+        self.try_load_clips(path).or_panic()
+    }
+
+    /// [`load_clips`](Self::load_clips) with errors as values.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`try_load_mesh`](Self::try_load_mesh), and
+    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) for a file
+    /// without skins or animations.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let err = ctx.gfx.try_load_clips("models/missing.glb").unwrap_err();
+    ///     assert_eq!(err.kind(), ErrorKind::NotFound);
+    /// });
+    /// ```
+    pub fn try_load_clips(&mut self, path: &str) -> Result<Vec<AnimationClip>, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_clips", path);
+        let (_, origin) = self.load_mesh_from(path)?;
+        self.files3d
+            .loaded_skeletons
+            .contains_key(&origin)
+            .then(|| self.files3d.loaded_clips.get(&origin).cloned().unwrap_or_default())
+            .ok_or_else(|| {
+                crate::error::Error::new(
+                    crate::error::ErrorKind::NotFound,
+                    format!("{path} has no skins or animations, so no skeleton"),
+                )
+                .with_path(path)
+            })
+    }
+
+    /// The [`Skeleton`] of a glTF file with skins (loading its mesh with
+    /// [`load_mesh`](Self::load_mesh) if that hasn't happened), at rest:
+    /// every node of the file's scene is a joint, named as in the file.
+    /// Put it on the entity with the file's [`Model`](crate::render::Model) and
+    /// change its `pose` to bend the model.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// let fox = ctx.gfx.load_mesh("models/fox.glb");
+    /// let skeleton = ctx.gfx.load_skeleton("models/fox.glb");
+    /// ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(fox), skeleton));
+    /// # }
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// With a clear message if the file is missing, can't be read or has
+    /// no skins.
+    #[track_caller]
+    pub fn load_skeleton(&mut self, path: &str) -> Skeleton {
+        self.try_load_skeleton(path).or_panic()
+    }
+
+    /// [`load_skeleton`](Self::load_skeleton) with errors as values.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`try_load_mesh`](Self::try_load_mesh), or
+    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if the file
+    /// has no skins.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let err = ctx.gfx.try_load_skeleton("models/missing.glb").unwrap_err();
+    ///     assert_eq!(err.kind(), ErrorKind::NotFound);
+    /// });
+    /// ```
+    pub fn try_load_skeleton(&mut self, path: &str) -> Result<Skeleton, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_skeleton", path);
+        let (_, origin) = self.load_mesh_from(path)?;
+        self.files3d.loaded_skeletons.get(&origin).cloned().ok_or_else(|| {
+            crate::error::Error::new(
+                crate::error::ErrorKind::NotFound,
+                format!("{path} has no skins or animations, so no skeleton"),
+            )
+            .with_path(path)
+        })
+    }
+
+    /// Loads a material shader (WGSL) from an [added asset
+    /// source](crate::assets::Assets::add_source) or `assets/`. It can define
+    /// `fn vertex(v: Vertex) -> Vertex`, to move vertices (wind, waves), and
+    /// `fn surface(s: Surface) -> Surface`, to change how each pixel looks;
+    /// the engine lights it, shadows it and does the rest. Hooks are ordinary
+    /// functions with exactly those types (parameter names may differ), not
+    /// stage entry points. All `@group`/`@binding` declarations are engine-owned;
+    /// use the material's custom values/textures or `items` instead. Contract
+    /// errors name the expected rule and fix in [`Graphics::shader_status`].
+    /// Set `s.unlit = true` in `surface` for albedo plus emissive without
+    /// lighting; alpha, face mode, skinning and instancing still work as usual.
+    /// With hot reload
+    /// on, saving the file in `assets/` updates the game (an error keeps the old one).
+    /// Loading the same file again returns the same shader.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// let wind = ctx.gfx.load_shader("shaders/wind.wgsl");
+    /// let leaves = ctx.gfx.create_material(ponko::render::MaterialDesc::default().with_shader(wind).with_double_sided(true));
+    /// # }
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If the file can't be read or doesn't compile (the message says where).
+    /// With hot reload on, a file that doesn't compile doesn't panic: it
+    /// gets a stand-in and stays watched until a saved fix compiles
+    /// ([`ShaderOutcome::Failed`](crate::render::ShaderOutcome::Failed), [`Graphics::shader_status`](crate::gfx::Graphics::shader_status)).
+    #[track_caller]
+    pub fn load_shader(&mut self, path: &str) -> Shader {
+        self.try_load_shader(path).or_panic()
+    }
+
+    /// [`load_shader`](Self::load_shader) with errors as values.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if the file
+    /// is missing, [`Io`](crate::error::ErrorKind::Io) if it can't be read,
+    /// [`Decode`](crate::error::ErrorKind::Decode) if it isn't UTF-8 text and
+    /// [`Shader`](crate::error::ErrorKind::Shader) if it doesn't compile (the
+    /// message has the compiler's log). With hot reload on, a file that doesn't
+    /// compile still returns a stand-in, as `load_shader` does.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let err = ctx.gfx.try_load_shader("shaders/missing.wgsl").unwrap_err();
+    ///     assert_eq!(err.kind(), ErrorKind::NotFound);
+    /// });
+    /// ```
+    pub fn try_load_shader(&mut self, path: &str) -> Result<Shader, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_shader", path);
+        let found = match self
+            .asset_sources
+            .lookup(path, |origin| self.files3d.loaded_shaders.get(origin).copied())?
+        {
+            crate::assets::Lookup::Cached(_, shader) => return Ok(shader),
+            crate::assets::Lookup::Found(found) => found,
+        };
+        let origin = found.origin.clone();
+        let source = found.into_text(path)?;
+        let shader = match self.try_create_shader(path, &source) {
+            Ok(shader) => shader,
+            // With hot reload on, it draws with the built-in look until a
+            // saved fix compiles; its status says what's wrong.
+            Err(e) if self.keeps_failed_load(&origin) => {
+                let e = e.with_path(path);
+                Self::report_stand_in(path, &e);
+                let id = self.assets3d.shader_ids.next("shader");
+                #[cfg(feature = "window")]
+                let stand_in = crate::render::material_shader_stand_in(&source);
+                #[cfg(not(feature = "window"))]
+                let stand_in = "";
+                self.compile_shader(path, stand_in, id, false).map_err(|_| e)?;
+                let id = self.assets3d.shader_ids.make("shader");
+                self.keep_shader_name(super::ShaderKind::Material, id, path);
+                self.assets3d.shaders_live.insert(id);
+                self.asset_ledger.made(crate::inventory::AssetClass::Shader, id);
+                Shader { id }
+            }
+            Err(e) => return Err(e.with_path(path)),
+        };
+        self.files3d.loaded_shaders.insert(origin.clone(), shader);
+        self.asset_ledger
+            .own(crate::inventory::AssetClass::Shader, shader.id, path);
+        if let crate::assets::Origin::File(file) = origin {
+            self.watcher
+                .watch(path, file, crate::hot_reload::Asset::Shader(shader.id));
+        }
+        Ok(shader)
+    }
+
+    /// The lights a glTF file places (`KHR_lights_punctual`), relative to
+    /// the model, loading the file like [`load_mesh`](Self::load_mesh) if it
+    /// isn't yet: none for a file without lights. Spawn point and spot
+    /// lights with [`ModelLight::spawn`](crate::render::ModelLight::spawn)
+    /// where the model is; a sun goes on [`Lighting`](crate::render::Lighting).
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// let at = ponko::d3::Transform::at(vec3(0.0, 0.0, -10.0));
+    /// let house = ctx.gfx.load_mesh("models/house.glb");
+    /// ctx.world.spawn((at, ponko::render::Model::new(house)));
+    /// for light in ctx.gfx.load_lights("models/house.glb") {
+    ///     light.spawn(&mut ctx.world, &at);
+    /// }
+    /// # }
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// As [`load_mesh`](Self::load_mesh) does.
+    #[track_caller]
+    pub fn load_lights(&mut self, path: &str) -> Vec<crate::render::ModelLight> {
+        self.try_load_lights(path).or_panic()
+    }
+
+    /// [`load_lights`](Self::load_lights) with errors as values.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`try_load_mesh`](Self::try_load_mesh).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let err = ctx.gfx.try_load_lights("models/missing.glb").unwrap_err();
+    ///     assert_eq!(err.kind(), ErrorKind::NotFound);
+    /// });
+    /// ```
+    pub fn try_load_lights(&mut self, path: &str) -> Result<Vec<crate::render::ModelLight>, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_lights", path);
+        let (_, origin) = self.load_mesh_from(path)?;
+        Ok(self
+            .files3d
+            .loaded_placed
+            .get(&origin)
+            .map(|p| p.0.clone())
+            .unwrap_or_default())
+    }
+
+    /// The cameras a glTF file places, relative to the model, loading the
+    /// file like [`load_mesh`](Self::load_mesh) if it isn't yet: none for a
+    /// file without cameras. Look through one with
+    /// [`ModelCamera::apply`](crate::render::ModelCamera::apply).
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// let cameras = ctx.gfx.load_cameras("levels/intro.glb");
+    /// if let Some(shot) = cameras.iter().find(|c| c.name == "opening") {
+    ///     shot.apply(&mut ctx.scene3d.camera, &ponko::d3::Transform::default());
+    /// }
+    /// # }
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// As [`load_mesh`](Self::load_mesh) does.
+    #[track_caller]
+    pub fn load_cameras(&mut self, path: &str) -> Vec<crate::render::ModelCamera> {
+        self.try_load_cameras(path).or_panic()
+    }
+
+    /// [`load_cameras`](Self::load_cameras) with errors as values.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`try_load_mesh`](Self::try_load_mesh).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let err = ctx.gfx.try_load_cameras("models/missing.glb").unwrap_err();
+    ///     assert_eq!(err.kind(), ErrorKind::NotFound);
+    /// });
+    /// ```
+    pub fn try_load_cameras(&mut self, path: &str) -> Result<Vec<crate::render::ModelCamera>, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_cameras", path);
+        let (_, origin) = self.load_mesh_from(path)?;
+        Ok(self
+            .files3d
+            .loaded_placed
+            .get(&origin)
+            .map(|p| p.1.clone())
+            .unwrap_or_default())
+    }
+
+    /// A glTF file's mesh on the CPU (all its parts in one, placed as in
+    /// the file), without making anything on the GPU: to cut
+    /// [decals](MeshData::decal) from, build collision shapes, or read its
+    /// corners. Loads the file each call; keep the result.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// let wall = ctx.gfx.load_mesh_data("models/wall.glb");
+    /// let hole = wall.decal(Mat4::from_scale(Vec3::splat(0.1)), 0.002);
+    /// # }
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If the file is missing or isn't a glTF file with triangles; use
+    /// [`try_load_mesh_data`](Self::try_load_mesh_data) to handle that.
+    #[track_caller]
+    pub fn load_mesh_data(&self, path: &str) -> MeshData {
+        self.try_load_mesh_data(path).or_panic()
+    }
+
+    /// [`load_mesh_data`](Self::load_mesh_data) with errors as values.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if the file
+    /// is missing, [`Io`](crate::error::ErrorKind::Io) if it can't be read,
+    /// [`Decode`](crate::error::ErrorKind::Decode) if it isn't a glTF file with
+    /// triangles (including files it names that are missing).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// fn wall(ctx: &Ctx) -> Result<ponko::render::MeshData, Box<dyn std::error::Error>> {
+    ///     Ok(ctx.gfx.try_load_mesh_data("models/wall.glb")?)
+    /// }
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| assert!(wall(ctx).is_err()));
+    /// ```
+    pub fn try_load_mesh_data(&self, path: &str) -> Result<MeshData, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_mesh_data", path);
+        self.read_gltf(path).map(|(loaded, _)| loaded.data)
+    }
+
+    /// The parts of the model in `path`: which of the indices of its
+    /// [`try_load_mesh_data`](Self::try_load_mesh_data) are of each, and the
+    /// name of its material, as [`mesh_parts`](Self::mesh_parts) lists them.
+    /// For finding the part a click hits.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`try_load_mesh_data`](Self::try_load_mesh_data).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let parts = ctx.gfx.try_load_mesh_parts("models/house.glb").unwrap();
+    ///     let (indices, _) = parts.iter().find(|(_, name)| name == "roof").unwrap();
+    ///     let house = ctx.gfx.try_load_mesh_data("models/house.glb").unwrap();
+    ///     let corner = house.positions[house.indices[indices.start as usize] as usize];
+    ///     assert!(corner.y > 1.0, "the roof is up there");
+    /// });
+    /// ```
+    pub fn try_load_mesh_parts(&self, path: &str) -> Result<Vec<(std::ops::Range<u32>, String)>, crate::error::Error> {
+        let (loaded, _) = self.read_gltf(path)?;
+        let name = |i: usize| loaded.materials.get(i).map(|m| m.name.clone()).unwrap_or_default();
+        Ok(loaded
+            .parts
+            .into_iter()
+            .map(|(indices, i)| (indices, name(i)))
+            .collect())
+    }
+
+    /// [`try_load_mesh_data`](Self::try_load_mesh_data) of a skinned model
+    /// with its corners and normals where `skeleton`'s pose puts them, in
+    /// the entity's own space: to find what a click hits on a figure as it
+    /// stands, or to draw around it. The result has no joints. `skeleton`
+    /// is one made from the same file; a model without a skin is returned
+    /// as it is.
+    ///
+    /// Reads the file each time; keep the result for as long as the pose is
+    /// the same.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`try_load_mesh_data`](Self::try_load_mesh_data).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// fn figure(ctx: &mut Ctx) -> Result<ponko::render::MeshData, Error> {
+    ///     let skeleton = ctx.gfx.try_load_skeleton("models/fox.glb")?;
+    ///     ctx.gfx.try_load_posed_mesh_data("models/fox.glb", &skeleton)
+    /// }
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| assert!(figure(ctx).is_err()));
+    /// ```
+    pub fn try_load_posed_mesh_data(&self, path: &str, skeleton: &Skeleton) -> Result<MeshData, crate::error::Error> {
+        let (loaded, _) = self.read_gltf(path)?;
+        let mut data = loaded.data;
+        if let Some(skin) = &loaded.skin {
+            pose(&mut data, skin, skeleton);
+        }
+        Ok(data)
+    }
+
+    /// The shape of a model for physics, a figure as it stands at rest: its
+    /// corners as they are stored may be in any space. With what its
+    /// triangles are made of by their materials, where the file was found and
+    /// the files its buffers came from.
+    #[cfg(feature = "physics3d")]
+    pub(crate) fn read_solid_data(
+        &self,
+        path: &str,
+    ) -> Result<(MeshData, crate::d3::Surfaces, assets::Origin, Vec<String>), crate::error::Error> {
+        let (loaded, origin) = self.read_gltf(path)?;
+        let surfaces = super::gltf_parts::surfaces(&loaded.parts, &gltf::material_names(&loaded.materials));
+        let mut data = loaded.data;
+        if let Some(skin) = &loaded.skin {
+            pose(&mut data, skin, &Skeleton::from_shared(skin.joints.clone()));
+        }
+        Ok((data, surfaces, origin, loaded.files))
+    }
+
+    /// What is said of the model `path`.
+    pub(crate) fn model_settings(
+        &self,
+        path: &str,
+    ) -> Result<std::sync::Arc<crate::import::ModelSettings>, crate::error::Error> {
+        self.imports.model(&self.asset_sources, &self.watcher, path)
+    }
+
+    /// Reads and checks a glTF file, making nothing of it on the GPU.
+    pub(super) fn read_gltf(&self, path: &str) -> Result<(gltf::Loaded, assets::Origin), crate::error::Error> {
+        let found = self.asset_sources.find(path)?;
+        let origin = found.origin.clone();
+        let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
+        let settings = self.model_settings(path)?;
+        let sources = &self.asset_sources;
+        let loaded = sources
+            .image_limits()
+            .scope(&origin, || {
+                let mut read = |name: &str| sources.read(name);
+                let gpu = gltf::GpuFormats::default();
+                gltf::load_for(path, &bytes, &mut read, &|_| true, gpu, &settings)
+            })
+            .map_err(|e| crate::error::Error::decode(path, e))?;
+        Ok((loaded, origin))
+    }
+
+    /// The index of `mesh`'s morph target called `name`, for
+    /// [`MorphWeights`](crate::anim::MorphWeights); `None` if it has no such
+    /// target (or was freed).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let mut quad = ponko::render::MeshData::plane(1.0);
+    ///     let up = vec![vec3(0.0, 0.1, 0.0); quad.positions.len()];
+    ///     quad.morph_targets.push(ponko::anim::MorphTarget::new("lift", up));
+    ///     let material = ctx.gfx.default_material();
+    ///     let mesh = ctx.gfx.create_mesh(&quad, material);
+    ///     assert_eq!(ctx.gfx.morph_target(mesh, "lift"), Some(0));
+    ///     assert_eq!(ctx.gfx.morph_target(mesh, "sag"), None);
+    /// });
+    /// ```
+    #[must_use]
+    pub fn morph_target(&self, mesh: Mesh, name: &str) -> Option<usize> {
+        self.assets3d.live_bounds(mesh.id)?;
+        self.assets3d.morph(mesh.id)?.names.iter().position(|n| n == name)
+    }
+
+    /// Every material loaded from glTF files so far that the files call
+    /// `name`, with what it was made from: to give materials of imported
+    /// models a shader of your own, keep their textures and change the
+    /// rest with [`Graphics::update_material`](crate::gfx::Graphics::update_material). Models loaded later aren't in it.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// ctx.load_scene("town/Town.json").unwrap();
+    /// let brick = ctx.gfx.load_shader("shaders/brick.wgsl");
+    /// for (material, desc) in ctx.gfx.loaded_materials("Brick") {
+    ///     ctx.gfx.update_material(material, desc.with_shader(brick));
+    /// }
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn loaded_materials(&self, name: &str) -> Vec<(Material, MaterialDesc)> {
+        let mut out = Vec::new();
+        self.loaded_materials_into(name, &mut out);
+        out
+    }
+
+    /// What the parts of `mesh` are called: the names their materials have in
+    /// the file it was loaded from, for a
+    /// [`ModelMaterials`](crate::render::ModelMaterials). Empty for a mesh
+    /// made in code, and for a part without a name.
+    ///
+    /// ```no_run
+    /// # fn f(ctx: &mut ponko::Ctx) {
+    /// let door = ctx.gfx.load_mesh("door.glb");
+    /// assert_eq!(ctx.gfx.mesh_parts(door), ["Wood", "Glass"]);
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn mesh_parts(&self, mesh: Mesh) -> &[String] {
+        let slot = self.assets3d.mesh_slot(mesh.id);
+        let parts = slot.and_then(|slot| self.assets3d.mesh_parts.get(slot)?.as_ref());
+        parts.map_or(&[], |p| &p.names)
+    }
+
+    /// Replaces `out` with what [`loaded_materials`](Self::loaded_materials)
+    /// returns for `name`: the old contents are dropped (empty when no glTF
+    /// material has that name) and its capacity is reused, so a loop that
+    /// keeps one vector doesn't allocate once it has grown.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let mut found = Vec::new();
+    ///     ctx.gfx.loaded_materials_into("Brick", &mut found);
+    ///     assert!(found.is_empty(), "nothing is loaded yet");
+    /// });
+    /// ```
+    pub fn loaded_materials_into(&self, name: &str, out: &mut Vec<(Material, MaterialDesc)>) {
+        out.clear();
+        if let Some(materials) = self.files3d.loaded_materials.get(name) {
+            out.extend_from_slice(materials);
+        }
+    }
+
+    /// The sphere `mesh`'s geometry fits in, in the mesh's own space: its
+    /// center and radius. `None` for a freed mesh or one never made. For
+    /// framing a model with a camera, or picking one with a ray.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let ball = ctx.gfx.load_mesh("shape:sphere");
+    ///     let (center, radius) = ctx.gfx.mesh_bounds(ball).unwrap();
+    ///     assert!(center.length() < 1e-3 && (radius - 0.5).abs() < 1e-3);
+    /// });
+    /// ```
+    #[must_use]
+    pub fn mesh_bounds(&self, mesh: Mesh) -> Option<(Vec3, f32)> {
+        self.assets3d.live_bounds(mesh.id)
+    }
+}
+
+/// What stands in for data without triangles: one without a size, so that the
+/// mesh has a place in the storage and bounds, and nothing of it is drawn.
+fn no_triangles(data: &MeshData) -> Option<MeshData> {
+    data.indices.is_empty().then(|| MeshData {
+        positions: vec![Vec3::ZERO; 3],
+        indices: vec![0, 1, 2],
+        ..MeshData::default()
+    })
+}
+
+/// # Making 3D assets in code
+///
+/// Meshes, materials and shaders the game builds, and changing them later.
+impl Graphics {
+    /// Puts triangles on the GPU as a [`Mesh`] of one material. Draw it by
+    /// spawning entities with a [`Model`](crate::render::Model) of it.
+    /// Data without triangles is a mesh that shows nothing, such as a road
+    /// that is being drawn and has no length yet.
+    ///
+    /// ```
+    /// use ponko::{prelude::*, render::MeshData};
+    ///
+    /// Game::new("Meshes", 1, 1).run_headless_with(0, |ctx| {
+    ///     let material = ctx.gfx.default_material();
+    ///     let block = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+    ///     assert!(ctx.is_live(block));
+    /// });
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If the data doesn't fit together (see [`MeshData::check`]), or the
+    /// material comes from another game.
+    #[track_caller]
+    pub fn create_mesh(&mut self, data: &MeshData, material: Material) -> Mesh {
+        self.try_create_mesh(data, material).or_panic()
+    }
+
+    /// A thing of one color to put in the world: `data` in a plain, matt
+    /// material of `color`, as the [`Model`](crate::render::Model) to spawn.
+    /// One that lets light through (an alpha below 1) is see-through.
+    ///
+    /// ```
+    /// use ponko::{prelude::*, render::MeshData};
+    ///
+    /// Game::new("Grey boxes", 1, 1).run_headless_with(0, |ctx| {
+    ///     let crate_box = ctx.gfx.shape(MeshData::cube(1.0), Color::hex(0xF29A4A));
+    ///     let hero = ctx.gfx.shape(MeshData::capsule(1.8, 0.35), Color::hex(0x5AA9E6));
+    ///     ctx.world.spawn((ponko::d3::Transform::at(vec3(2.0, 0.5, 0.0)), crate_box));
+    ///     ctx.world.spawn((ponko::d3::Transform::at(vec3(0.0, 0.9, 0.0)), hero));
+    /// });
+    /// ```
+    ///
+    /// Asked again for the same triangles and color it gives the same mesh,
+    /// and for the same color the same material, so a level of a hundred
+    /// boxes costs one of each. To change one of them later
+    /// ([`update_mesh`](Self::update_mesh),
+    /// [`update_material`](Self::update_material)), make it with
+    /// [`create_mesh`](Self::create_mesh) instead.
+    ///
+    /// # Panics
+    ///
+    /// If the data doesn't fit together (see [`MeshData::check`]).
+    #[track_caller]
+    pub fn shape(&mut self, data: MeshData, color: Color) -> crate::render::Model {
+        let paint = [color.r, color.g, color.b, color.a].map(f32::to_bits);
+        let key = data.shape_key(paint);
+        if let Some(mesh) = self.files3d.shapes.get(&key).copied().filter(|m| self.is_live(*m)) {
+            return crate::render::Model::new(mesh);
+        }
+        let material = self.plain_material(color);
+        let mesh = self.create_mesh(&data, material);
+        self.files3d.shapes.insert(key, mesh);
+        crate::render::Model::new(mesh)
+    }
+
+    /// The one matt material of `color`, made when first asked for.
+    pub(super) fn plain_material(&mut self, color: Color) -> Material {
+        let paint = [color.r, color.g, color.b, color.a].map(f32::to_bits);
+        let made = self.files3d.shape_materials.get(&paint).copied();
+        if let Some(material) = made.filter(|m| self.is_live(*m)) {
+            return material;
+        }
+        let mut desc = MaterialDesc::color(color).with_roughness(0.8);
+        if color.a < 1.0 {
+            desc = desc.with_blend(crate::render::Blend::Transparent);
+        }
+        let material = self.create_material(desc);
+        self.files3d.shape_materials.insert(paint, material);
+        material
+    }
+
+    /// [`create_mesh`](Self::create_mesh) with errors as values.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid) if the data
+    /// doesn't fit together, [`BadHandle`](crate::error::ErrorKind::BadHandle)
+    /// if the material comes from another game.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let stone = ctx.gfx.create_material(ponko::render::MaterialDesc::default());
+    ///     let mut broken = ponko::render::MeshData::cube(1.0);
+    ///     broken.indices.pop();
+    ///     assert_eq!(ctx.gfx.try_create_mesh(&broken, stone).unwrap_err().kind(), ErrorKind::Invalid);
+    /// });
+    /// ```
+    pub fn try_create_mesh(&mut self, data: &MeshData, material: Material) -> Result<Mesh, crate::error::Error> {
+        use crate::error::{Error, ErrorKind};
+        let nothing = no_triangles(data);
+        let data = nothing.as_ref().unwrap_or(data);
+        data.problem()
+            .map_err(|e| Error::new(ErrorKind::Invalid, format!("create_mesh: {e}")))?;
+        if !self.assets3d.materials_live.was_made(material.id) {
+            return Err(Error::new(
+                ErrorKind::BadHandle,
+                "create_mesh: that material wasn't made by this game; create it with create_material in this game",
+            ));
+        }
+        Ok(self.mesh_from_parts(data, &[(0..data.indices.len() as u32, material)], None, Vec::new()))
+    }
+
+    /// Replaces `mesh`'s triangles with `data`, keeping the handle: every
+    /// [`Model`](crate::render::Model), [`LodGroup`](crate::render::LodGroup),
+    /// [`ShadowMesh`](crate::render::ShadowMesh), instance batch and batch
+    /// level that shows it draws the new geometry from the next frame, with
+    /// its shadows, bounds and culling following. For geometry redrawn as
+    /// the player works (a road or wall being dragged out, a selection
+    /// outline, a preview of something about to be built, ground being
+    /// dug), without making a mesh, pointing every user at it and freeing
+    /// the old one each frame.
+    ///
+    /// The new geometry goes where the old was in the shared mesh storage
+    /// when it fits (the rest is freed), and moves when it doesn't (the old
+    /// place is freed), so updating every frame neither grows the storage
+    /// nor uses new handles. It is drawn with the mesh's material. Data
+    /// without triangles makes it show nothing until the next update.
+    ///
+    /// Instance batches showing the mesh (in any of their levels) are built
+    /// again around its new bounds and uploaded whole, as
+    /// [`update_instance_batch`](Self::update_instance_batch) would, at a cost
+    /// that grows with their instances: keep a mesh updated every frame out
+    /// of large batches.
+    ///
+    /// ```
+    /// use ponko::{prelude::*, render::MeshData};
+    ///
+    /// Game::new("Preview", 1, 1).run_headless_with(0, |ctx| {
+    ///     let material = ctx.gfx.default_material();
+    ///     let preview = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+    ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(preview)));
+    ///     // Later, as the player drags: same handle, new shape.
+    ///     ctx.gfx.update_mesh(preview, &MeshData::sphere(2.0, 16));
+    ///     assert!(ctx.is_live(preview));
+    /// });
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// For the cases [`try_update_mesh`](Self::try_update_mesh) returns as errors.
+    #[track_caller]
+    pub fn update_mesh(&mut self, mesh: Mesh, data: &MeshData) {
+        self.try_update_mesh(mesh, data).or_panic();
+    }
+
+    /// [`update_mesh`](Self::update_mesh) with errors as values. On an error
+    /// the mesh keeps its geometry.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid) if the data
+    /// doesn't fit together (see [`MeshData::check`]) or has joints or morph
+    /// targets; [`BadHandle`](crate::error::ErrorKind::BadHandle) for a
+    /// freed mesh (or an evicted resident one) or one from another game;
+    /// [`Unsupported`](crate::error::ErrorKind::Unsupported) for a skinned
+    /// or morphing mesh, a mesh of several materials (some loaded files),
+    /// or a [resident](Self::resident_mesh) mesh, which loads from its file
+    /// again after eviction: make a new mesh for those.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let material = ctx.gfx.default_material();
+    ///     let mesh = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(1.0), material);
+    ///     let mut broken = ponko::render::MeshData::plane(1.0);
+    ///     broken.indices.pop();
+    ///     assert_eq!(ctx.gfx.try_update_mesh(mesh, &broken).unwrap_err().kind(), ErrorKind::Invalid);
+    ///     ctx.gfx.free(mesh);
+    ///     let plane = ponko::render::MeshData::plane(1.0);
+    ///     assert_eq!(ctx.gfx.try_update_mesh(mesh, &plane).unwrap_err().kind(), ErrorKind::BadHandle);
+    /// });
+    /// ```
+    pub fn try_update_mesh(&mut self, mesh: Mesh, data: &MeshData) -> Result<(), crate::error::Error> {
+        use crate::error::{Error, ErrorKind};
+        let nothing = no_triangles(data);
+        let data = nothing.as_ref().unwrap_or(data);
+        data.problem()
+            .map_err(|e| Error::new(ErrorKind::Invalid, format!("update_mesh: {e}")))?;
+        if !data.joints.is_empty() || !data.morph_targets.is_empty() {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                "update_mesh: the data has joints or morph targets; make skinned and morphing meshes anew",
+            ));
+        }
+        let Some(slot) = self
+            .assets3d
+            .mesh_slot(mesh.id)
+            .filter(|_| self.assets3d.live_bounds(mesh.id).is_some())
+        else {
+            return Err(Error::new(
+                ErrorKind::BadHandle,
+                "update_mesh: that mesh was freed or isn't from this game",
+            ));
+        };
+        let unsupported = |why: &str| {
+            Err(Error::new(
+                ErrorKind::Unsupported,
+                format!("update_mesh: {why}; make a new mesh"),
+            ))
+        };
+        if self.assets3d.skin(mesh.id).is_some() || self.assets3d.morph(mesh.id).is_some() {
+            return unsupported("the mesh is skinned or has morph targets");
+        }
+        let Some(material) = self.assets3d.mesh_materials.get(slot).copied().flatten() else {
+            return unsupported("the mesh has several materials");
+        };
+        if self.is_resident_mesh(mesh.id) {
+            return unsupported("a resident mesh loads from its file again after eviction");
+        }
+        let parts = [(0..data.indices.len() as u32, material)];
+        self.assets3d.set_bounds(slot, data);
+        self.assets3d.mesh_bytes[slot] = super::mesh_gpu_bytes(data);
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
+            sources.mesh_made(mesh.id, data, &parts);
+        }
         if let Some(renderer) = self.renderer.as_mut()
             && !self.headless
         {
-            renderer.set_material_globals(values.map(|value| value.to_array()));
+            renderer.update_mesh(mesh.slot(), data, &parts);
         }
+        self.rebound_instance_batches(mesh);
+        Ok(())
     }
 
     /// Puts a material on the GPU: a color (and texture), how rough and how
@@ -349,7 +1119,7 @@ impl Graphics {
     /// ```
     /// use ponko::{prelude::*, render::MaterialDesc};
     ///
-    /// Game::new("Materials", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Materials", 1, 1).run_headless_with(0, |ctx| {
     ///     let red_paint = MaterialDesc::color(Color::RED).with_roughness(0.9);
     ///     let paint = ctx.gfx.create_material(red_paint);
     ///     assert!(ctx.is_live(paint));
@@ -362,22 +1132,6 @@ impl Graphics {
     #[track_caller]
     pub fn create_material(&mut self, desc: MaterialDesc) -> Material {
         self.try_create_material(desc).or_panic()
-    }
-
-    /// The material of image `path` alone (white, otherwise the default
-    /// material), made once and kept: what a scene's `"ModelMaterial": {
-    /// "texture": path }` draws with, and what the editor puts on a model
-    /// an image is dropped on.
-    pub(crate) fn texture_material(&mut self, path: &str) -> Result<Material, crate::error::Error> {
-        if let Some(material) = self.material_names.textured(path)
-            && self.assets3d.materials_live.contains(material.id)
-        {
-            return Ok(material);
-        }
-        let texture = self.try_load_texture(path)?;
-        let material = self.try_create_material(MaterialDesc::default().with_texture(texture))?;
-        self.material_names.add_texture(path, material);
-        Ok(material)
     }
 
     /// [`create_material`](Self::create_material) with errors as values.
@@ -393,7 +1147,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_create_material(ponko::render::MaterialDesc::default().with_roughness(2.0)).unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::Invalid);
     /// });
@@ -410,11 +1164,29 @@ impl Graphics {
         {
             renderer.create_material(id, &gpu);
         }
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.material_set(id, &desc);
         }
-        self.assets3d.material_descs.insert(id, desc);
+        self.assets3d.keep_desc(id, desc);
         Ok(Material { id })
+    }
+
+    /// What `material` is made of now, to change a part of it. `None` for a
+    /// freed one.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) -> Result<(), ponko::error::Error> {
+    /// let stone = ctx.load_material("materials/stone.json")?.0;
+    /// if let Some(desc) = ctx.gfx.material_desc(stone) {
+    ///     let wet = ctx.gfx.create_material(desc.with_roughness(0.1));
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn material_desc(&self, material: Material) -> Option<MaterialDesc> {
+        self.assets3d.material_descs.get(&material.id).copied()
     }
 
     /// Changes a material: every model drawn with it changes too. Handy for
@@ -453,7 +1225,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::render::{MaterialDesc, MaterialLayers};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let m = ctx.gfx.create_material(MaterialDesc::default());
     ///     let coat = MaterialDesc::default().with_layers(MaterialLayers::NONE.with_clearcoat(2.0, 0.1));
     ///     assert_eq!(ctx.gfx.try_update_material(m, coat).unwrap_err().kind(), ErrorKind::Invalid);
@@ -470,10 +1242,10 @@ impl Graphics {
         if !self.assets3d.materials_live.contains(material.id) {
             return Ok(());
         }
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.material_set(material.id, &desc);
         }
-        self.assets3d.material_descs.insert(material.id, desc);
+        self.assets3d.keep_desc(material.id, desc);
         let mut gpu = self.gpu_material(&desc);
         self.prepare_material_shader(&mut gpu);
         if let Some(renderer) = self.renderer.as_mut()
@@ -482,6 +1254,686 @@ impl Graphics {
             renderer.update_material(material.id, &gpu, &self.assets3d.instance_batches);
         }
         Ok(())
+    }
+
+    /// A plain white material, made once and shared: every call returns the
+    /// same handle.
+    ///
+    /// ```
+    /// use ponko::{prelude::*, render::MeshData};
+    ///
+    /// Game::new("Balls", 1, 1).run_headless_with(0, |ctx| {
+    ///     let white = ctx.gfx.default_material();
+    ///     let ball = ctx.gfx.create_mesh(&MeshData::sphere(0.5, 32), white);
+    ///     assert_eq!(ctx.gfx.default_material(), white);
+    ///     assert!(ctx.is_live(ball));
+    /// });
+    /// ```
+    pub fn default_material(&mut self) -> Material {
+        if let Some(m) = self.assets3d.default_material {
+            return m;
+        }
+        let m = self.create_material(MaterialDesc::default());
+        self.assets3d.default_material = Some(m);
+        m
+    }
+
+    /// Makes a material shader from WGSL source; `name` is for error
+    /// messages. See [`Graphics::load_shader`](crate::gfx::Graphics::load_shader) for what it can define.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// let stripes = ctx.gfx.create_shader("stripes", "
+    ///     fn surface(s: Surface) -> Surface {
+    ///         var out = s;
+    ///         out.albedo *= step(0.5, fract(s.uv.x * 8.0));
+    ///         return out;
+    ///     }");
+    /// # }
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If it doesn't compile (the message says where).
+    #[track_caller]
+    pub fn create_shader(&mut self, name: &str, source: &str) -> Shader {
+        self.try_create_shader(name, source).or_panic()
+    }
+
+    /// [`create_shader`](Self::create_shader) with errors as values.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Shader`](crate::error::ErrorKind::Shader) if it doesn't
+    /// compile, with the compiler's log in the message.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let err = ctx.gfx.try_create_shader("broken", "fn surface(s: Surface) -> Surface { return 1; }").unwrap_err();
+    ///     assert_eq!(err.kind(), ErrorKind::Shader);
+    /// });
+    /// ```
+    pub fn try_create_shader(&mut self, name: &str, source: &str) -> Result<Shader, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("create_shader", name);
+        let id = self.assets3d.shader_ids.next("shader");
+        let compiled = self.compile_shader(name, source, id, false);
+        self.record_shader(name, super::ShaderKind::Material, false, compiled)?;
+        let id = self.assets3d.shader_ids.make("shader");
+        self.keep_shader_name(super::ShaderKind::Material, id, name);
+        self.assets3d.shaders_live.insert(id);
+        self.asset_ledger.made(crate::inventory::AssetClass::Shader, id);
+        Ok(Shader { id })
+    }
+
+    /// Replaces the sixteen shared shader vectors for the next 3D frame.
+    ///
+    /// Shaders with the `// ponko: material inputs` or
+    /// `// ponko: material inputs + textures` directive read them as
+    /// `custom_globals[0]` through `[15]`. They start at zero. If called
+    /// several times before drawing, the last values are used.
+    pub fn set_material_globals(&mut self, values: [glam::Vec4; 16]) {
+        if let Some(renderer) = self.renderer.as_mut()
+            && !self.headless
+        {
+            renderer.set_material_globals(values.map(|value| value.to_array()));
+        }
+    }
+
+    /// Puts triangles on the GPU as a [`Mesh`] with no material of its own:
+    /// [`create_mesh`](Self::create_mesh) with the
+    /// [default material](Self::default_material). For meshes whose look
+    /// comes from each model, with a [`ModelMaterial`](crate::render::ModelMaterial):
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// let ball = ctx.gfx.create_plain_mesh(&ponko::render::MeshData::sphere(0.5, 32));
+    /// let gold = ctx.gfx.create_material(ponko::render::MaterialDesc::color(Color::hex(0xFFC83D)).with_metallic(1.0));
+    /// ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(ball)));                        // plain white
+    /// ctx.world.spawn((ponko::d3::Transform::at(Vec3::X), ponko::render::Model::new(ball), ponko::render::ModelMaterial(gold))); // gold
+    /// # }
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If the data doesn't fit together (see [`MeshData::check`]).
+    #[track_caller]
+    pub fn create_plain_mesh(&mut self, data: &MeshData) -> Mesh {
+        self.try_create_plain_mesh(data).or_panic()
+    }
+
+    /// [`create_plain_mesh`](Self::create_plain_mesh) with errors as values.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid) if the data
+    /// doesn't fit together.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let cube = ctx.gfx.try_create_plain_mesh(&ponko::render::MeshData::cube(1.0)).unwrap();
+    ///     assert!(ctx.gfx.is_live(cube));
+    ///     let mut broken = ponko::render::MeshData::cube(1.0);
+    ///     broken.indices.pop();
+    ///     assert_eq!(ctx.gfx.try_create_plain_mesh(&broken).unwrap_err().kind(), ErrorKind::Invalid);
+    /// });
+    /// ```
+    pub fn try_create_plain_mesh(&mut self, data: &MeshData) -> Result<Mesh, crate::error::Error> {
+        // Checked first, so bad data doesn't make the default material.
+        data.problem().map_err(|e| {
+            crate::error::Error::new(crate::error::ErrorKind::Invalid, format!("create_plain_mesh: {e}"))
+        })?;
+        let material = self.default_material();
+        self.try_create_mesh(data, material)
+    }
+
+    /// Makes a mesh that bends with `skeleton`: each corner of `data` has
+    /// up to four [`joints`](MeshData::joints) (indices into the
+    /// skeleton's joints) and how much each moves it. `data` is modelled
+    /// with the skeleton at rest. Draw it with a [`Model`](crate::render::Model)
+    /// and a [`Skeleton`] (this one, or any made from the same joints, or
+    /// with joints of the same names) on the entity.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let skeleton = ponko::anim::Skeleton::new(vec![
+    ///         ponko::anim::SkeletonJoint::new("base", None),
+    ///         ponko::anim::SkeletonJoint::new("top", 0).with_rest(ponko::d3::Transform::at(vec3(0.0, 1.0, 0.0))),
+    ///     ]);
+    ///     let mut post = ponko::render::MeshData::cube(0.2);
+    ///     // Corners above the middle follow the top joint.
+    ///     post.joints = post.positions.iter().map(|p| [if p.y > 0.0 { 1 } else { 0 }, 0, 0, 0]).collect();
+    ///     post.weights = vec![[1.0, 0.0, 0.0, 0.0]; post.positions.len()];
+    ///     let material = ctx.gfx.default_material();
+    ///     let mesh = ctx.gfx.create_skinned_mesh(&post, material, &skeleton);
+    ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(mesh), skeleton));
+    /// });
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If the data doesn't fit together (see [`MeshData::check`]), has no
+    /// joints, names a joint the skeleton doesn't have, or the material
+    /// comes from another game.
+    pub fn create_skinned_mesh(&mut self, data: &MeshData, material: Material, skeleton: &Skeleton) -> Mesh {
+        if let Err(e) = data.problem() {
+            panic!("ponko: create_skinned_mesh: {e}");
+        }
+        assert!(
+            !data.joints.is_empty(),
+            "ponko: create_skinned_mesh: the mesh data has no joints (use create_mesh)"
+        );
+        let n = skeleton.joints().len();
+        if let Some(bad) = data.joints.iter().flatten().find(|&&j| usize::from(j) >= n) {
+            panic!("ponko: create_skinned_mesh: joint {bad} is past the skeleton's {n} joints");
+        }
+        assert!(
+            self.assets3d.materials_live.was_made(material.id),
+            "ponko: create_skinned_mesh: that material wasn't made by this game; create it with create_material in this game"
+        );
+        let rest = Skeleton::from_shared(skeleton.shared_joints().clone());
+        let inverse_binds = (0..n).map(|j| rest.joint_matrix(j).inverse()).collect();
+        let mut data = data.clone();
+        for w in &mut data.weights {
+            *w = super::skin::normalized(*w);
+        }
+        let skin = MeshSkin::new(
+            skeleton.shared_joints().clone(),
+            (0..n as u16).collect(),
+            inverse_binds,
+            &data,
+        );
+        self.mesh_from_parts(
+            &data,
+            &[(0..data.indices.len() as u32, material)],
+            Some(skin),
+            Vec::new(),
+        )
+    }
+
+    /// Whether models showing `mesh` cast shadows: on for every mesh at
+    /// first. Turn it off for small things that crowd the ground, such as
+    /// grass and pebbles: their shadows are too small to see but drawing
+    /// them into the shadow map costs as much as drawing them.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let material = ctx.gfx.default_material();
+    ///     let tuft = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(0.2), material);
+    ///     ctx.gfx.set_mesh_shadows(tuft, false);
+    ///     assert!(!ctx.gfx.mesh_shadows(tuft));
+    /// });
+    /// ```
+    pub fn set_mesh_shadows(&mut self, mesh: Mesh, casts: bool) {
+        let Some(id) = self.assets3d.live_bounds(mesh.id).and(self.assets3d.mesh_slot(mesh.id)) else {
+            return;
+        };
+        let shadowless = &mut self.assets3d.shadowless;
+        if shadowless.len() <= id {
+            if casts {
+                return;
+            }
+            shadowless.resize(id + 1, false);
+        }
+        shadowless[id] = !casts;
+    }
+
+    /// Whether models showing `mesh` cast shadows (see
+    /// [`set_mesh_shadows`](Self::set_mesh_shadows)).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let material = ctx.gfx.default_material();
+    ///     let house = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(4.0), material);
+    ///     assert!(ctx.gfx.mesh_shadows(house));
+    /// });
+    /// ```
+    #[must_use]
+    pub fn mesh_shadows(&self, mesh: Mesh) -> bool {
+        // A stale handle reads the default, not the setting of the mesh
+        // made after it in its slot.
+        self.assets3d.mesh_slot(mesh.id).is_none() || self.assets3d.casts_shadows(mesh.id)
+    }
+
+    /// Makes TAA, temporal ambient occlusion and screen-space reflections
+    /// forget the frames before this one: call it when the camera cuts to
+    /// somewhere else (a teleport, a new scene), so the old view does not
+    /// blend into the new one. Call this after teleporting objects too:
+    /// on this frame no model has motion (the old position is not its past).
+    /// Auto exposure ([`Post::auto_exposure`](crate::d3::Post::auto_exposure))
+    /// starts over at the exposure the new view needs, instead of adapting
+    /// to it.
+    ///
+    /// The engine resets by itself on a window resize or render scale
+    /// change, when temporal antialiasing or another screen effect is
+    /// turned on or off, after MSAA changes, shader reloads, presentation
+    /// interruptions or surface recreation, and when the camera jumps far
+    /// or turns sharply in one frame. A reset asked for on a frame that draws nothing applies
+    /// to the next frame that does.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
+    ///     ctx.scene3d.post.anti_aliasing = ponko::render::AntiAliasing::Taa;
+    ///     ctx.scene3d.camera.position = vec3(500.0, 2.0, 0.0);
+    ///     ctx.gfx.reset_temporal_history();
+    /// });
+    /// ```
+    pub fn reset_temporal_history(&mut self) {
+        self.frame3d.motion.reset = true;
+    }
+
+    /// Gives `entity`'s model no motion on the next drawn frame, as
+    /// [`reset_temporal_history`](Self::reset_temporal_history) does for
+    /// every model, but leaving the rest of the picture's history alone.
+    /// Call it after teleporting one object, or when its animation snaps to
+    /// another pose (a cut between clips with no blend), so TAA and
+    /// temporal AO don't smear it along a path it never took. The frame
+    /// after, its motion is measured from where it was drawn on this one.
+    /// For a level-of-detail group, pass the group's entity; for a model
+    /// posed through [`SkinOf`](crate::anim::SkinOf), the model's.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
+    ///     let hero = ctx.world.spawn((ponko::d3::Transform::default(),));
+    ///     ctx.world.get_mut::<ponko::d3::Transform>(hero).unwrap().position = vec3(100.0, 0.0, 0.0);
+    ///     ctx.gfx.reset_motion(hero);
+    /// });
+    /// ```
+    pub fn reset_motion(&mut self, entity: ponko_ecs::Entity) {
+        let motion = &mut self.frame3d.motion;
+        // Kept until a frame draws. Past this many (a crowd, or frames that
+        // draw nothing), the whole history is reset instead.
+        if motion.forget.len() >= super::motion::MAX_FORGET {
+            motion.forget.clear();
+            motion.reset = true;
+        } else if !motion.reset {
+            motion.forget.push(entity.to_bits());
+        }
+    }
+
+    /// Writes sampled skeleton morph channels to the models of `world`,
+    /// including SkinOf attachments. Automatic animators call this each
+    /// frame; call it after manual sampling. Unanimated weights retain their
+    /// current values.
+    /// ```
+    /// use ponko::prelude::*;
+    /// Game::new("morph", 1, 1).run_headless_with(0, |ctx| ctx.gfx.write_animated_morphs(&mut ctx.world));
+    /// ```
+    pub fn write_animated_morphs(&mut self, world: &mut World) {
+        let mut entities = std::mem::take(&mut self.assets3d.morph_entities);
+        entities.clear();
+        // Only models whose mesh has morph targets: this runs every frame,
+        // and a large world has hundreds of thousands of models.
+        let morphs = &self.assets3d.morphs;
+        if morphs.iter().all(Option::is_none) {
+            self.assets3d.morph_bases.clear();
+            self.assets3d.morph_entities = entities;
+            return;
+        }
+        // A morph is written only for a model posed by a skeleton (its own,
+        // or the one it is a `SkinOf`): only those are visited, not every
+        // model of the world.
+        let mut push = |(e, m): (ponko_ecs::Entity, &super::Model)| {
+            if morphs.get(m.mesh.slot() as usize).is_some_and(Option::is_some) {
+                entities.push(e);
+            }
+        };
+        world
+            .query::<(ponko_ecs::Entity, &super::Model)>()
+            .filter::<ponko_ecs::With<super::SkinOf>>()
+            .for_each(&mut push);
+        world
+            .query::<(ponko_ecs::Entity, &super::Model)>()
+            .filter::<(ponko_ecs::With<Skeleton>, ponko_ecs::Without<super::SkinOf>)>()
+            .for_each(&mut push);
+        for e in entities.iter().copied() {
+            let Some(mesh) = world.get::<super::Model>(e).map(|m| m.mesh) else {
+                continue;
+            };
+            let Some(morph) = self.assets3d.morphs.get(mesh.slot() as usize).and_then(|m| m.clone()) else {
+                continue;
+            };
+            let owner = world.get::<super::SkinOf>(e).map_or(e, |s| s.0);
+            if world.get::<Skeleton>(owner).is_none_or(|s| s.pose.morphs().is_empty()) {
+                continue;
+            }
+            let mut weights = world
+                .get_mut::<super::MorphWeights>(e)
+                .map(|w| std::mem::take(&mut *w))
+                .unwrap_or_else(|| super::MorphWeights(morph.defaults.clone()));
+            let base = self
+                .assets3d
+                .morph_bases
+                .entry(e)
+                .or_insert_with(|| (mesh.id, weights.clone(), weights.clone()));
+            if base.0 != mesh.id {
+                base.0 = mesh.id;
+                base.1.clone_from(&weights);
+            }
+            for i in 0..weights.0.len().max(base.2.0.len()) {
+                if weights.get(i) != base.2.get(i) {
+                    base.1.set(i, weights.get(i));
+                }
+            }
+            world
+                .get::<Skeleton>(owner)
+                .unwrap()
+                .pose
+                .morphs()
+                .write_base(&morph.names, &base.1, &mut weights);
+            base.2.clone_from(&weights);
+            if world.get::<super::MorphWeights>(e).is_some() {
+                *world.get_mut::<super::MorphWeights>(e).unwrap() = weights;
+            } else {
+                world.insert(e, weights);
+            }
+        }
+        self.assets3d.morph_bases.retain(|e, _| world.is_alive(*e));
+        self.assets3d.morph_entities = entities;
+    }
+}
+
+/// # 3D budgets and diagnostics
+///
+/// Building pipelines ahead of time, and what the meshes of a frame cost.
+impl Graphics {
+    /// What each mesh cost to draw in the last frame: the models and
+    /// triangles the camera drew with it, and the same for the shadow maps,
+    /// most triangles first. For finding what makes a frame slow; it
+    /// allocates, so call it now and then, not every frame. Empty headless.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// fn heaviest(ctx: &mut Ctx) {
+    ///     for c in ctx.gfx.mesh_costs().iter().take(5) {
+    ///         let name = c.name.as_deref().unwrap_or("(made in code)");
+    ///         println!("{name}: {} models, {} + {} shadow triangles", c.models, c.triangles, c.shadow_triangles);
+    ///     }
+    /// }
+    /// # Game::new("t", 1, 1).system(heaviest).run_headless(1);
+    /// ```
+    pub fn mesh_costs(&self) -> Vec<super::MeshCost> {
+        let mut out = Vec::new();
+        self.mesh_costs_into(&mut out);
+        out
+    }
+
+    /// Replaces `out` with [`mesh_costs`](Self::mesh_costs): largest triangle
+    /// total first, the mesh id breaking ties. The old contents are dropped,
+    /// and the vector and the records' name strings are reused, so only new
+    /// records or longer names allocate. `out` is empty headless or before any
+    /// draw.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let mut costs = Vec::new();
+    /// let mut heaviest = move |ctx: &mut Ctx| {
+    ///     ctx.gfx.mesh_costs_into(&mut costs);
+    ///     for c in costs.iter().take(5) {
+    ///         println!("{} triangles", c.triangles + c.shadow_triangles);
+    ///     }
+    /// };
+    /// Game::new("t", 1, 1).system(move |ctx: &mut Ctx| heaviest(ctx)).run_headless(1);
+    /// ```
+    pub fn mesh_costs_into(&self, out: &mut Vec<super::MeshCost>) {
+        let Some(renderer) = self.renderer.as_ref() else {
+            out.clear();
+            return;
+        };
+        let mut len = 0;
+        renderer.visit_mesh_costs(|slot, models, triangles, shadow_models, shadow_triangles| {
+            let mesh = self.assets3d.mesh_in_slot(slot);
+            let at = out[..len].iter().position(|c| c.mesh == mesh).unwrap_or_else(|| {
+                let at = len;
+                // Keep a loaded mesh's name with its handle when cost sorting
+                // changes the order relative to renderer runs.
+                if let Some(found) = out[at..].iter().position(|c| c.mesh == mesh) {
+                    out.swap(at, at + found);
+                }
+                if at == out.len() {
+                    out.push(super::MeshCost {
+                        mesh,
+                        name: None,
+                        models: 0,
+                        triangles: 0,
+                        shadow_models: 0,
+                        shadow_triangles: 0,
+                    });
+                }
+                let cost = &mut out[at];
+                cost.mesh = mesh;
+                cost.models = 0;
+                cost.triangles = 0;
+                cost.shadow_models = 0;
+                cost.shadow_triangles = 0;
+                if let Some((origin, _)) = self.files3d.loaded.iter().find(|(_, m)| **m == mesh) {
+                    origin.display_into(cost.name.get_or_insert_with(String::new));
+                } else {
+                    cost.name = None;
+                }
+                len += 1;
+                at
+            });
+            let cost = &mut out[at];
+            cost.models += models;
+            cost.triangles += triangles;
+            cost.shadow_models += shadow_models;
+            cost.shadow_triangles += shadow_triangles;
+        });
+        out.truncate(len);
+        out.sort_unstable_by_key(|c| (std::cmp::Reverse(c.triangles + c.shadow_triangles), c.mesh.id));
+    }
+
+    /// How many 3D models were drawn last frame: those the camera could
+    /// see, and those out of its view whose shadow can fall into it. Each
+    /// model counts once. A model in a shadow cascade whose map is kept
+    /// this frame ([`crate::render::Lighting::shadow_refresh`]) counts too.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// println!("{} models on screen", ctx.gfx.models_drawn());
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn models_drawn(&self) -> usize {
+        self.frame3d.models
+    }
+
+    /// Builds, now, every render pipeline that is otherwise built in the
+    /// background once the loaded content can need it, or (on the web, or
+    /// for what is drawn in the frame it is made) by the frame that first
+    /// draws it: the variants of every material shader for crossfading
+    /// [`LodGroup`](crate::render::LodGroup) levels and for buffer-driven
+    /// instances, and the passes of screen effects a game may turn on later
+    /// ([`AutoExposure`](crate::render::AutoExposure)). Each takes several
+    /// milliseconds, a visible hitch if it happens mid-game. Call
+    /// it at the end of loading; shaders made afterwards then build theirs
+    /// when they're made. Startup takes longer, and most games can leave it
+    /// to the background. [`RenderStats::pipelines_built`](crate::render::RenderStats)
+    /// counts the ones still built while drawing. Does nothing in headless runs.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// // ... load meshes, materials and shaders ...
+    /// ctx.gfx.warm_render_pipelines();
+    /// # }
+    /// ```
+    pub fn warm_render_pipelines(&mut self) {
+        if let Some(renderer) = self.renderer.as_mut()
+            && !self.headless
+        {
+            renderer.warm_pipelines();
+        }
+    }
+
+    /// [`Graphics::warm_render_pipelines`] a piece at a time, for a loading
+    /// screen: builds pipelines (on several threads where the platform has
+    /// them) for about `budget`, then returns how far it is. Call it once a
+    /// frame until [`PipelineWarmup::done`](crate::render::PipelineWarmup::done),
+    /// drawing the bar from [`PipelineWarmup::fraction`](crate::render::PipelineWarmup::fraction).
+    /// A build in progress finishes, so a call can run past `budget` by one
+    /// build. Done at once in headless runs. Material shaders being composed
+    /// again for a new shadow filter or light shaft mode (see
+    /// [`ShadowFilter`](crate::render::ShadowFilter)) count too: it isn't
+    /// done until their new pipelines are drawn with.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// let warm = ctx.gfx.warm_render_pipelines_for(std::time::Duration::from_millis(30));
+    /// if !warm.done() {
+    ///     // draw the loading bar at warm.fraction() and come back next frame
+    /// }
+    /// # }
+    /// ```
+    pub fn warm_render_pipelines_for(&mut self, budget: std::time::Duration) -> crate::render::PipelineWarmup {
+        match self.renderer.as_mut() {
+            Some(renderer) if !self.headless => {
+                let (built, total) = renderer.warm_pipelines_until(Some(crate::perf::Instant::now() + budget));
+                crate::render::PipelineWarmup::of(built, total)
+            }
+            _ => crate::render::PipelineWarmup::default(),
+        }
+    }
+
+    /// How far the material shaders' rebuild for a new
+    /// [`ShadowFilter`](crate::render::ShadowFilter) or light shaft mode
+    /// is, while one runs: after the first frame such a change composes
+    /// every material shader again and builds the new pipelines off the
+    /// frame, the old ones drawing meanwhile (the new look shows once all
+    /// are built). `None` when no rebuild is waiting or running, and in
+    /// headless runs. A settings screen can show that a change is still
+    /// being applied, with [`PipelineWarmup::fraction`](crate::render::PipelineWarmup::fraction)
+    /// as its progress. Only reads: it builds nothing.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// if let Some(rebuild) = ctx.gfx.shader_rebuild_progress() {
+    ///     let _percent = (rebuild.fraction() * 100.0).round();
+    /// }
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn shader_rebuild_progress(&self) -> Option<crate::render::PipelineWarmup> {
+        match self.renderer.as_ref() {
+            Some(renderer) if !self.headless => renderer
+                .shader_rebuild_progress()
+                .map(|(built, total)| crate::render::PipelineWarmup::of(built, total)),
+            _ => None,
+        }
+    }
+
+    /// The render pipelines this run's frames drew beyond each material
+    /// shader's plain ones: the ones a frame builds when it first draws
+    /// them, whether it did or warming built them earlier.
+    /// Save its [`to_text`](crate::render::PipelineManifest::to_text) after
+    /// playing (or ship it with the game) and pass it to
+    /// [`Graphics::warm_render_pipelines_from`] at the next launch, to warm
+    /// only those. Empty in headless runs.
+    #[must_use]
+    pub fn pipeline_manifest(&self) -> crate::render::PipelineManifest {
+        match self.renderer.as_ref() {
+            Some(renderer) if !self.headless => crate::render::PipelineManifest::new(renderer.pipeline_variants()),
+            _ => crate::render::PipelineManifest::default(),
+        }
+    }
+
+    /// Like [`Graphics::warm_render_pipelines_for`], but builds only the
+    /// pipelines `manifest` lists (from [`Graphics::pipeline_manifest`]),
+    /// for the shaders made so far: call it after making them. Shaders
+    /// whose code changed since are skipped. From then on new shaders are
+    /// built in full, as after [`Graphics::warm_render_pipelines`].
+    pub fn warm_render_pipelines_from(
+        &mut self,
+        manifest: &crate::render::PipelineManifest,
+        budget: std::time::Duration,
+    ) -> crate::render::PipelineWarmup {
+        match self.renderer.as_mut() {
+            Some(renderer) if !self.headless => {
+                let deadline = Some(crate::perf::Instant::now() + budget);
+                let (built, total) = renderer.warm_pipelines_listed(manifest.entries(), deadline);
+                crate::render::PipelineWarmup::of(built, total)
+            }
+            _ => crate::render::PipelineWarmup::default(),
+        }
+    }
+
+    /// Opens the driver's pipeline cache kept in folder `dir` (made if
+    /// missing), so the material shaders made afterwards build their
+    /// pipelines with it; call it before making them, and
+    /// [`Graphics::save_pipeline_cache`] once they are built (after
+    /// warming, and on quitting). The next launch then compiles only what
+    /// is new. The file is named by the GPU and driver, so another GPU or
+    /// a driver update starts a fresh one.
+    ///
+    /// On Vulkan it is the driver's pipeline cache. On Direct3D 12 (with
+    /// DXC) it is the engine's cache of compiled shaders, which wgpu would
+    /// otherwise compile again on every launch; call it before the first
+    /// 3D drawing so the 3D renderer's own pipelines use it too. On Metal,
+    /// OpenGL and in browsers it returns
+    /// [`PipelineDiskCache::Unsupported`](crate::render::PipelineDiskCache::Unsupported)
+    /// and writes nothing (Metal drivers keep a shader cache of their own
+    /// between launches).
+    pub fn open_pipeline_cache(&mut self, dir: impl AsRef<std::path::Path>) -> crate::render::PipelineDiskCache {
+        match self.renderer.as_mut() {
+            Some(renderer) if !self.headless => renderer.open_pipeline_cache(dir.as_ref()),
+            _ => crate::render::PipelineDiskCache::Unsupported,
+        }
+    }
+
+    /// Writes the pipeline cache opened by [`Graphics::open_pipeline_cache`]
+    /// to its file; returns the bytes written (0 without a cache).
+    ///
+    /// # Errors
+    /// When the folder or file can't be written.
+    pub fn save_pipeline_cache(&self) -> Result<usize, crate::error::Error> {
+        match self.renderer.as_ref() {
+            Some(renderer) if !self.headless => Ok(renderer.save_pipeline_cache()?),
+            _ => Ok(0),
+        }
+    }
+}
+
+// What the engine itself calls.
+impl Graphics {
+    /// The material of image `path` alone (white, with what is see-through
+    /// in it cut out, otherwise the default material), made once and kept: what a scene's `"ModelMaterial": {
+    /// "texture": path }` draws with, and what the editor puts on a model
+    /// an image is dropped on.
+    pub(crate) fn texture_material(&mut self, path: &str) -> Result<Material, crate::error::Error> {
+        if let Some(material) = self.material_names.textured(path)
+            && self.assets3d.materials_live.contains(material.id)
+            && !self.stand_ins.textures.contains_key(path)
+        {
+            return Ok(material);
+        }
+        let texture = self.try_load_texture(path)?;
+        self.material_with(path, texture)
+    }
+
+    /// The material named after image `path` that shows `texture`.
+    pub(crate) fn material_with(
+        &mut self,
+        path: &str,
+        texture: crate::texture::Texture,
+    ) -> Result<Material, crate::error::Error> {
+        let material = MaterialDesc::default()
+            .with_texture(texture)
+            .with_blend(super::Blend::Cutout);
+        let material = self.try_create_material(material)?;
+        self.material_names.add_texture(path, material);
+        Ok(material)
     }
 
     /// What the GPU makes of `desc`: freed shaders, textures and arrays
@@ -527,14 +1979,6 @@ impl Graphics {
                 .filter(|&id| self.assets3d.arrays_live.contains(id))
                 .map(|id| id & INDEX_MASK);
         }
-        #[cfg(feature = "compressed-textures")]
-        if let Some(normal) = gpu.textures[1] {
-            gpu.uniform.maps[0] = match self.compressed.get(&normal) {
-                Some(crate::compressed::NormalChannels::Rg) => 2,
-                Some(crate::compressed::NormalChannels::Ra) => 3,
-                _ => 1,
-            };
-        }
         gpu
     }
 
@@ -558,7 +2002,7 @@ impl Graphics {
             .flatten()
             .filter(|b| b.parent.is_none())
             .count();
-        counts.instance_cells = a.instance_cells.live();
+        counts.instance_cells = self.instance_cells.live();
         counts.crowds = a.crowds.iter().flatten().count();
         counts.texture_arrays = a.arrays_live.len();
         counts.sky_shaders = a.sky_shaders_live.len();
@@ -572,17 +2016,20 @@ impl Graphics {
         }
         self.assets3d.material_ids.release(id);
         self.asset_ledger.freed(crate::inventory::AssetClass::Material, id);
-        self.assets3d.material_descs.remove(&id);
-        self.assets3d.animated_materials.remove(&id);
-        self.assets3d.material_factors.remove(&id);
+        if let Some(old) = self.assets3d.material_descs.remove(&id) {
+            self.assets3d.in_front -= usize::from(old.in_front != super::InFront::No);
+        }
+        self.files3d.animated_materials.remove(&id);
+        self.files3d.material_factors.remove(&id);
         if self.assets3d.default_material == Some(Material { id }) {
             self.assets3d.default_material = None;
         }
+        self.forget_file_material(id);
         self.material_names.remove(id);
-        for materials in self.assets3d.loaded_materials.values_mut() {
+        for materials in self.files3d.loaded_materials.values_mut() {
             materials.retain(|(m, _)| m.id != id);
         }
-        self.assets3d.loaded_materials.retain(|_, m| !m.is_empty());
+        self.files3d.loaded_materials.retain(|_, m| !m.is_empty());
         // A file whose material was freed makes only that one again when
         // reloaded (`file_materials`).
         if let Some(renderer) = self.renderer.as_mut()
@@ -600,10 +2047,11 @@ impl Graphics {
         }
         self.assets3d.shader_ids.release(id);
         self.forget_shader_name(super::ShaderKind::Material, id);
+        self.undeclare((super::ShaderKind::Material, id));
         self.asset_ledger.freed(crate::inventory::AssetClass::Shader, id);
-        self.assets3d.loaded_shaders.retain(|_, s| s.id != id);
-        if self.assets3d.terrain_shader == Some(Shader { id }) {
-            self.assets3d.terrain_shader = None;
+        self.files3d.loaded_shaders.retain(|_, s| s.id != id);
+        if self.files3d.terrain_shader == Some(Shader { id }) {
+            self.files3d.terrain_shader = None;
         }
         self.watcher
             .forget(|a| matches!(a, crate::hot_reload::Asset::Shader(s) if *s == id));
@@ -611,160 +2059,6 @@ impl Graphics {
             && !self.headless
         {
             renderer.free_shader((id & INDEX_MASK) + 1);
-        }
-    }
-
-    /// Builds, now, the render pipelines the renderer would otherwise build
-    /// the first time a frame draws them: the variants of every material
-    /// shader for crossfading [`LodGroup`](crate::render::LodGroup) levels and for
-    /// buffer-driven instances, and the passes of screen effects a game may
-    /// turn on later ([`AutoExposure`](crate::render::AutoExposure)). Each takes several milliseconds, a visible
-    /// hitch if it happens mid-game (the first time a crossfade shows). Call
-    /// it at the end of loading; shaders made afterwards then build theirs
-    /// when they're made. Startup takes longer, so games that use neither
-    /// can skip it. [`RenderStats::pipelines_built`](crate::render::RenderStats)
-    /// counts the ones still built while drawing. Does nothing in headless runs.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// // ... load meshes, materials and shaders ...
-    /// ctx.gfx.warm_render_pipelines();
-    /// # }
-    /// ```
-    pub fn warm_render_pipelines(&mut self) {
-        if let Some(renderer) = self.renderer.as_mut()
-            && !self.headless
-        {
-            renderer.warm_pipelines();
-        }
-    }
-
-    /// [`Graphics::warm_render_pipelines`] a piece at a time, for a loading
-    /// screen: builds pipelines (on several threads where the platform has
-    /// them) for about `budget`, then returns how far it is. Call it once a
-    /// frame until [`PipelineWarmup::done`](crate::render::PipelineWarmup::done),
-    /// drawing the bar from [`PipelineWarmup::fraction`](crate::render::PipelineWarmup::fraction).
-    /// A build in progress finishes, so a call can run past `budget` by one
-    /// build. Done at once in headless runs. Material shaders being composed
-    /// again for a new shadow filter or light shaft mode (see
-    /// [`ShadowFilter`](crate::render::ShadowFilter)) count too: it isn't
-    /// done until their new pipelines are drawn with.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let warm = ctx.gfx.warm_render_pipelines_for(std::time::Duration::from_millis(30));
-    /// if !warm.done() {
-    ///     // draw the loading bar at warm.fraction() and come back next frame
-    /// }
-    /// # }
-    /// ```
-    pub fn warm_render_pipelines_for(&mut self, budget: std::time::Duration) -> crate::render::PipelineWarmup {
-        match self.renderer.as_mut() {
-            Some(renderer) if !self.headless => {
-                let (built, total) = renderer.warm_pipelines_until(Some(crate::perf::Instant::now() + budget));
-                crate::render::PipelineWarmup { built, total }
-            }
-            _ => crate::render::PipelineWarmup::default(),
-        }
-    }
-
-    /// How far the material shaders' rebuild for a new
-    /// [`ShadowFilter`](crate::render::ShadowFilter) or light shaft mode
-    /// is, while one runs: after the first frame such a change composes
-    /// every material shader again and builds the new pipelines off the
-    /// frame, the old ones drawing meanwhile (the new look shows once all
-    /// are built). `None` when no rebuild is waiting or running, and in
-    /// headless runs. A settings screen can show that a change is still
-    /// being applied, with [`PipelineWarmup::fraction`](crate::render::PipelineWarmup::fraction)
-    /// as its progress. Only reads: it builds nothing.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// if let Some(rebuild) = ctx.gfx.shader_rebuild_progress() {
-    ///     let _percent = (rebuild.fraction() * 100.0).round();
-    /// }
-    /// # }
-    /// ```
-    #[must_use]
-    pub fn shader_rebuild_progress(&self) -> Option<crate::render::PipelineWarmup> {
-        match self.renderer.as_ref() {
-            Some(renderer) if !self.headless => renderer
-                .shader_rebuild_progress()
-                .map(|(built, total)| crate::render::PipelineWarmup { built, total }),
-            _ => None,
-        }
-    }
-
-    /// The render pipelines this run's frames drew beyond each material
-    /// shader's plain ones: the ones a frame builds when it first draws
-    /// them, whether it did or warming built them earlier.
-    /// Save its [`to_text`](crate::render::PipelineManifest::to_text) after
-    /// playing (or ship it with the game) and pass it to
-    /// [`Graphics::warm_render_pipelines_from`] at the next launch, to warm
-    /// only those. Empty in headless runs.
-    #[must_use]
-    pub fn pipeline_manifest(&self) -> crate::render::PipelineManifest {
-        match self.renderer.as_ref() {
-            Some(renderer) if !self.headless => crate::render::PipelineManifest::new(renderer.pipeline_variants()),
-            _ => crate::render::PipelineManifest::default(),
-        }
-    }
-
-    /// Like [`Graphics::warm_render_pipelines_for`], but builds only the
-    /// pipelines `manifest` lists (from [`Graphics::pipeline_manifest`]),
-    /// for the shaders made so far: call it after making them. Shaders
-    /// whose code changed since are skipped. From then on new shaders are
-    /// built in full, as after [`Graphics::warm_render_pipelines`].
-    pub fn warm_render_pipelines_from(
-        &mut self,
-        manifest: &crate::render::PipelineManifest,
-        budget: std::time::Duration,
-    ) -> crate::render::PipelineWarmup {
-        match self.renderer.as_mut() {
-            Some(renderer) if !self.headless => {
-                let deadline = Some(crate::perf::Instant::now() + budget);
-                let (built, total) = renderer.warm_pipelines_listed(manifest.entries(), deadline);
-                crate::render::PipelineWarmup { built, total }
-            }
-            _ => crate::render::PipelineWarmup::default(),
-        }
-    }
-
-    /// Opens the driver's pipeline cache kept in folder `dir` (made if
-    /// missing), so the material shaders made afterwards build their
-    /// pipelines with it; call it before making them, and
-    /// [`Graphics::save_pipeline_cache`] once they are built (after
-    /// warming, and on quitting). The next launch then compiles only what
-    /// is new. The file is named by the GPU and driver, so another GPU or
-    /// a driver update starts a fresh one.
-    ///
-    /// On Vulkan it is the driver's pipeline cache. On Direct3D 12 (with
-    /// DXC) it is the engine's cache of compiled shaders, which wgpu would
-    /// otherwise compile again on every launch; call it before the first
-    /// 3D drawing so the 3D renderer's own pipelines use it too. On Metal,
-    /// OpenGL and in browsers it returns
-    /// [`PipelineDiskCache::Unsupported`](crate::render::PipelineDiskCache::Unsupported)
-    /// and writes nothing (Metal drivers keep a shader cache of their own
-    /// between launches).
-    pub fn open_pipeline_cache(&mut self, dir: impl AsRef<std::path::Path>) -> crate::render::PipelineDiskCache {
-        match self.renderer.as_mut() {
-            Some(renderer) if !self.headless => renderer.open_pipeline_cache(dir.as_ref()),
-            _ => crate::render::PipelineDiskCache::Unsupported,
-        }
-    }
-
-    /// Writes the pipeline cache opened by [`Graphics::open_pipeline_cache`]
-    /// to its file; returns the bytes written (0 without a cache).
-    ///
-    /// # Errors
-    /// When the folder or file can't be written.
-    pub fn save_pipeline_cache(&self) -> std::io::Result<usize> {
-        match self.renderer.as_ref() {
-            Some(renderer) if !self.headless => renderer.save_pipeline_cache(),
-            _ => Ok(0),
         }
     }
 
@@ -790,6 +2084,20 @@ impl Graphics {
                     "a material's texture transform must be finite and its alpha cutoff finite and not negative                      (got {:?} and {})",
                     desc.texture_transform, desc.alpha_cutoff
                 ),
+            ));
+        }
+        if let super::InFront::Faint(share) = desc.in_front
+            && !(0.0..=1.0).contains(&share)
+        {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!("a material's InFront::Faint goes from 0 to 1 (got {share})"),
+            ));
+        }
+        if desc.in_front != super::InFront::No && desc.stencil.is_some() {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                "a material that shows through what is before it (in_front) can't have a stencil too; leave one out",
             ));
         }
         if desc.custom_inputs.is_some() && desc.shader.is_none() {
@@ -897,147 +2205,6 @@ impl Graphics {
         gpu.shader = slot;
     }
 
-    /// Loads a material shader (WGSL) from an [added asset
-    /// source](crate::assets::Assets::add_source) or `assets/`. It can define
-    /// `fn vertex(v: Vertex) -> Vertex`, to move vertices (wind, waves), and
-    /// `fn surface(s: Surface) -> Surface`, to change how each pixel looks;
-    /// the engine lights it, shadows it and does the rest. Hooks are ordinary
-    /// functions with exactly those types (parameter names may differ), not
-    /// stage entry points. All `@group`/`@binding` declarations are engine-owned;
-    /// use the material's custom values/textures or `items` instead. Contract
-    /// errors name the expected rule and fix in [`Graphics::shader_status`].
-    /// Set `s.unlit = true` in `surface` for albedo plus emissive without
-    /// lighting; alpha, face mode, skinning and instancing still work as usual.
-    /// With hot reload
-    /// on, saving the file in `assets/` updates the game (an error keeps the old one).
-    /// Loading the same file again returns the same shader.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let wind = ctx.gfx.load_shader("shaders/wind.wgsl");
-    /// let leaves = ctx.gfx.create_material(ponko::render::MaterialDesc::default().with_shader(wind).with_double_sided(true));
-    /// # }
-    /// ```
-    ///
-    /// # Panics
-    ///
-    /// If the file can't be read or doesn't compile (the message says where).
-    /// With hot reload on, a file that doesn't compile doesn't panic: it
-    /// gets a stand-in and stays watched until a saved fix compiles
-    /// ([`ShaderOutcome::Failed`](crate::render::ShaderOutcome::Failed), [`Graphics::shader_status`](crate::gfx::Graphics::shader_status)).
-    #[track_caller]
-    pub fn load_shader(&mut self, path: &str) -> Shader {
-        self.try_load_shader(path).or_panic()
-    }
-
-    /// [`load_shader`](Self::load_shader) with errors as values.
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if the file
-    /// is missing, [`Io`](crate::error::ErrorKind::Io) if it can't be read,
-    /// [`Decode`](crate::error::ErrorKind::Decode) if it isn't UTF-8 text and
-    /// [`Shader`](crate::error::ErrorKind::Shader) if it doesn't compile (the
-    /// message has the compiler's log). With hot reload on, a file that doesn't
-    /// compile still returns a stand-in, as `load_shader` does.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let err = ctx.gfx.try_load_shader("shaders/missing.wgsl").unwrap_err();
-    ///     assert_eq!(err.kind(), ErrorKind::NotFound);
-    /// });
-    /// ```
-    pub fn try_load_shader(&mut self, path: &str) -> Result<Shader, crate::error::Error> {
-        let found = match self
-            .asset_sources
-            .lookup(path, |origin| self.assets3d.loaded_shaders.get(origin).copied())?
-        {
-            crate::assets::Lookup::Cached(_, shader) => return Ok(shader),
-            crate::assets::Lookup::Found(found) => found,
-        };
-        let origin = found.origin.clone();
-        let source = found.into_text(path)?;
-        let shader = match self.try_create_shader(path, &source) {
-            Ok(shader) => shader,
-            // With hot reload on, it draws with the built-in look until a
-            // saved fix compiles; its status says what's wrong.
-            Err(e) if self.keeps_failed_load(&origin) => {
-                let e = e.with_path(path);
-                Self::report_stand_in(path, &e);
-                let id = self.assets3d.shader_ids.next("shader");
-                #[cfg(feature = "window")]
-                let stand_in = crate::render::material_shader_stand_in(&source);
-                #[cfg(not(feature = "window"))]
-                let stand_in = "";
-                self.compile_shader(path, stand_in, id, false).map_err(|_| e)?;
-                let id = self.assets3d.shader_ids.make("shader");
-                self.keep_shader_name(super::ShaderKind::Material, id, path);
-                self.assets3d.shaders_live.insert(id);
-                self.asset_ledger.made(crate::inventory::AssetClass::Shader, id);
-                Shader { id }
-            }
-            Err(e) => return Err(e.with_path(path)),
-        };
-        self.assets3d.loaded_shaders.insert(origin.clone(), shader);
-        self.asset_ledger
-            .own(crate::inventory::AssetClass::Shader, shader.id, path);
-        if let crate::assets::Origin::File(file) = origin {
-            self.watcher
-                .watch(path, file, crate::hot_reload::Asset::Shader(shader.id));
-        }
-        Ok(shader)
-    }
-
-    /// Makes a material shader from WGSL source; `name` is for error
-    /// messages. See [`Graphics::load_shader`](crate::gfx::Graphics::load_shader) for what it can define.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let stripes = ctx.gfx.create_shader("stripes", "
-    ///     fn surface(s: Surface) -> Surface {
-    ///         var out = s;
-    ///         out.albedo *= step(0.5, fract(s.uv.x * 8.0));
-    ///         return out;
-    ///     }");
-    /// # }
-    /// ```
-    ///
-    /// # Panics
-    ///
-    /// If it doesn't compile (the message says where).
-    #[track_caller]
-    pub fn create_shader(&mut self, name: &str, source: &str) -> Shader {
-        self.try_create_shader(name, source).or_panic()
-    }
-
-    /// [`create_shader`](Self::create_shader) with errors as values.
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::Shader`](crate::error::ErrorKind::Shader) if it doesn't
-    /// compile, with the compiler's log in the message.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let err = ctx.gfx.try_create_shader("broken", "fn surface(s: Surface) -> Surface { return 1; }").unwrap_err();
-    ///     assert_eq!(err.kind(), ErrorKind::Shader);
-    /// });
-    /// ```
-    pub fn try_create_shader(&mut self, name: &str, source: &str) -> Result<Shader, crate::error::Error> {
-        let id = self.assets3d.shader_ids.next("shader");
-        let compiled = self.compile_shader(name, source, id, false);
-        self.record_shader(name, super::ShaderKind::Material, false, compiled)?;
-        let id = self.assets3d.shader_ids.make("shader");
-        self.keep_shader_name(super::ShaderKind::Material, id, name);
-        self.assets3d.shaders_live.insert(id);
-        self.asset_ledger.made(crate::inventory::AssetClass::Shader, id);
-        Ok(Shader { id })
-    }
-
     /// Recompiles a shader whose file changed (hot reload). On an error the
     /// last good version stays in use.
     pub(crate) fn reload_shader(&mut self, id: u32, name: &str, source: &str) -> Result<(), String> {
@@ -1057,725 +2224,29 @@ impl Graphics {
         id: u32,
         replace: bool,
     ) -> Result<(), Box<super::ShaderDiagnostic>> {
+        let kind = super::ShaderKind::Material;
+        let read = crate::shader_api::read_shader(name, kind, source)?;
         #[cfg(feature = "window")]
         crate::render::diagnose(
             name,
-            super::ShaderKind::Material,
+            kind,
             crate::render::FULL_MATERIAL_VARIANT,
-            &crate::render::compose_shader(source),
+            &crate::render::compose_shader(&read.source),
         )?;
+        let source = self.guarded_shader(read.source, kind);
         if let Some(renderer) = self.renderer.as_mut()
             && !self.headless
         {
             let slot = (id & INDEX_MASK) + 1;
             if replace {
-                renderer.replace_shader(slot, name, source)?;
+                renderer.replace_shader(slot, name, &source)?;
             } else {
-                renderer.create_shader(slot, name, source)?;
+                renderer.create_shader(slot, name, &source)?;
             }
         }
-        let _ = (name, source, id, replace);
+        let _ = (source, replace);
+        self.declare((kind, id), read.values);
         Ok(())
-    }
-
-    /// A plain white material, made once and shared: every call returns the
-    /// same handle.
-    ///
-    /// ```
-    /// use ponko::{prelude::*, render::MeshData};
-    ///
-    /// Game::new("Balls", 1, 1).run_headless(0, |ctx| {
-    ///     let white = ctx.gfx.default_material();
-    ///     let ball = ctx.gfx.create_mesh(&MeshData::sphere(0.5, 32), white);
-    ///     assert_eq!(ctx.gfx.default_material(), white);
-    ///     assert!(ctx.is_live(ball));
-    /// });
-    /// ```
-    pub fn default_material(&mut self) -> Material {
-        if let Some(m) = self.assets3d.default_material {
-            return m;
-        }
-        let m = self.create_material(MaterialDesc::default());
-        self.assets3d.default_material = Some(m);
-        m
-    }
-
-    /// Puts triangles on the GPU as a [`Mesh`] of one material. Draw it by
-    /// spawning entities with a [`Model`](crate::render::Model) of it.
-    ///
-    /// ```
-    /// use ponko::{prelude::*, render::MeshData};
-    ///
-    /// Game::new("Meshes", 1, 1).run_headless(0, |ctx| {
-    ///     let material = ctx.gfx.default_material();
-    ///     let block = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
-    ///     assert!(ctx.is_live(block));
-    /// });
-    /// ```
-    ///
-    /// # Panics
-    ///
-    /// If the data doesn't fit together (see [`MeshData::check`]), or the
-    /// material comes from another game.
-    #[track_caller]
-    pub fn create_mesh(&mut self, data: &MeshData, material: Material) -> Mesh {
-        self.try_create_mesh(data, material).or_panic()
-    }
-
-    /// [`create_mesh`](Self::create_mesh) with errors as values.
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid) if the data
-    /// doesn't fit together, [`BadHandle`](crate::error::ErrorKind::BadHandle)
-    /// if the material comes from another game.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let stone = ctx.gfx.create_material(ponko::render::MaterialDesc::default());
-    ///     let mut broken = ponko::render::MeshData::cube(1.0);
-    ///     broken.indices.pop();
-    ///     assert_eq!(ctx.gfx.try_create_mesh(&broken, stone).unwrap_err().kind(), ErrorKind::Invalid);
-    /// });
-    /// ```
-    pub fn try_create_mesh(&mut self, data: &MeshData, material: Material) -> Result<Mesh, crate::error::Error> {
-        use crate::error::{Error, ErrorKind};
-        data.problem()
-            .map_err(|e| Error::new(ErrorKind::Invalid, format!("create_mesh: {e}")))?;
-        if !self.assets3d.materials_live.was_made(material.id) {
-            return Err(Error::new(
-                ErrorKind::BadHandle,
-                "create_mesh: that material wasn't made by this game; create it with create_material in this game",
-            ));
-        }
-        Ok(self.mesh_from_parts(data, &[(0..data.indices.len() as u32, material)], None, Vec::new()))
-    }
-
-    /// Replaces `mesh`'s triangles with `data`, keeping the handle: every
-    /// [`Model`](crate::render::Model), [`LodGroup`](crate::render::LodGroup),
-    /// [`ShadowMesh`](crate::render::ShadowMesh), instance batch and batch
-    /// level that shows it draws the new geometry from the next frame, with
-    /// its shadows, bounds and culling following. For geometry redrawn as
-    /// the player works (a road or wall being dragged out, a selection
-    /// outline, a preview of something about to be built, ground being
-    /// dug), without making a mesh, pointing every user at it and freeing
-    /// the old one each frame.
-    ///
-    /// The new geometry goes where the old was in the shared mesh storage
-    /// when it fits (the rest is freed), and moves when it doesn't (the old
-    /// place is freed), so updating every frame neither grows the storage
-    /// nor uses new handles. It is drawn with the mesh's material.
-    ///
-    /// Instance batches showing the mesh (in any of their levels) are built
-    /// again around its new bounds and uploaded whole, as
-    /// [`update_instance_batch`](Self::update_instance_batch) would, at a cost
-    /// that grows with their instances: keep a mesh updated every frame out
-    /// of large batches.
-    ///
-    /// ```
-    /// use ponko::{prelude::*, render::MeshData};
-    ///
-    /// Game::new("Preview", 1, 1).run_headless(0, |ctx| {
-    ///     let material = ctx.gfx.default_material();
-    ///     let preview = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
-    ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(preview)));
-    ///     // Later, as the player drags: same handle, new shape.
-    ///     ctx.gfx.update_mesh(preview, &MeshData::sphere(2.0, 16));
-    ///     assert!(ctx.is_live(preview));
-    /// });
-    /// ```
-    ///
-    /// # Panics
-    ///
-    /// For the cases [`try_update_mesh`](Self::try_update_mesh) returns as errors.
-    #[track_caller]
-    pub fn update_mesh(&mut self, mesh: Mesh, data: &MeshData) {
-        self.try_update_mesh(mesh, data).or_panic();
-    }
-
-    /// [`update_mesh`](Self::update_mesh) with errors as values. On an error
-    /// the mesh keeps its geometry.
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid) if the data
-    /// doesn't fit together (see [`MeshData::check`]) or has joints or morph
-    /// targets; [`BadHandle`](crate::error::ErrorKind::BadHandle) for a
-    /// freed mesh (or an evicted resident one) or one from another game;
-    /// [`Unsupported`](crate::error::ErrorKind::Unsupported) for a skinned
-    /// or morphing mesh, a mesh of several materials (some loaded files),
-    /// or a [resident](Self::resident_mesh) mesh, which loads from its file
-    /// again after eviction: make a new mesh for those.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let material = ctx.gfx.default_material();
-    ///     let mesh = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(1.0), material);
-    ///     let mut broken = ponko::render::MeshData::plane(1.0);
-    ///     broken.indices.pop();
-    ///     assert_eq!(ctx.gfx.try_update_mesh(mesh, &broken).unwrap_err().kind(), ErrorKind::Invalid);
-    ///     ctx.gfx.free(mesh);
-    ///     let plane = ponko::render::MeshData::plane(1.0);
-    ///     assert_eq!(ctx.gfx.try_update_mesh(mesh, &plane).unwrap_err().kind(), ErrorKind::BadHandle);
-    /// });
-    /// ```
-    pub fn try_update_mesh(&mut self, mesh: Mesh, data: &MeshData) -> Result<(), crate::error::Error> {
-        use crate::error::{Error, ErrorKind};
-        data.problem()
-            .map_err(|e| Error::new(ErrorKind::Invalid, format!("update_mesh: {e}")))?;
-        if !data.joints.is_empty() || !data.morph_targets.is_empty() {
-            return Err(Error::new(
-                ErrorKind::Invalid,
-                "update_mesh: the data has joints or morph targets; make skinned and morphing meshes anew",
-            ));
-        }
-        let Some(slot) = self
-            .assets3d
-            .mesh_slot(mesh.id)
-            .filter(|_| self.assets3d.live_bounds(mesh.id).is_some())
-        else {
-            return Err(Error::new(
-                ErrorKind::BadHandle,
-                "update_mesh: that mesh was freed or isn't from this game",
-            ));
-        };
-        let unsupported = |why: &str| {
-            Err(Error::new(
-                ErrorKind::Unsupported,
-                format!("update_mesh: {why}; make a new mesh"),
-            ))
-        };
-        if self.assets3d.skin(mesh.id).is_some() || self.assets3d.morph(mesh.id).is_some() {
-            return unsupported("the mesh is skinned or has morph targets");
-        }
-        let Some(material) = self.assets3d.mesh_materials.get(slot).copied().flatten() else {
-            return unsupported("the mesh has several materials");
-        };
-        if self.is_resident_mesh(mesh.id) {
-            return unsupported("a resident mesh loads from its file again after eviction");
-        }
-        let parts = [(0..data.indices.len() as u32, material)];
-        self.assets3d.bounds[slot] = data.bounds();
-        self.assets3d.mesh_bytes[slot] = super::mesh_gpu_bytes(data);
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
-            sources.mesh_made(mesh.id, data, &parts);
-        }
-        if let Some(renderer) = self.renderer.as_mut()
-            && !self.headless
-        {
-            renderer.update_mesh(mesh.slot(), data, &parts);
-        }
-        self.rebound_instance_batches(mesh);
-        Ok(())
-    }
-
-    /// Puts triangles on the GPU as a [`Mesh`] with no material of its own:
-    /// [`create_mesh`](Self::create_mesh) with the
-    /// [default material](Self::default_material). For meshes whose look
-    /// comes from each model, with a [`ModelMaterial`](crate::render::ModelMaterial):
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let ball = ctx.gfx.create_plain_mesh(&ponko::render::MeshData::sphere(0.5, 32));
-    /// let gold = ctx.gfx.create_material(ponko::render::MaterialDesc::color(Color::hex(0xFFC83D)).with_metallic(1.0));
-    /// ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(ball)));                        // plain white
-    /// ctx.world.spawn((ponko::d3::Transform::at(Vec3::X), ponko::render::Model::new(ball), ponko::render::ModelMaterial(gold))); // gold
-    /// # }
-    /// ```
-    ///
-    /// # Panics
-    ///
-    /// If the data doesn't fit together (see [`MeshData::check`]).
-    #[track_caller]
-    pub fn create_plain_mesh(&mut self, data: &MeshData) -> Mesh {
-        self.try_create_plain_mesh(data).or_panic()
-    }
-
-    /// [`create_plain_mesh`](Self::create_plain_mesh) with errors as values.
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid) if the data
-    /// doesn't fit together.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let cube = ctx.gfx.try_create_plain_mesh(&ponko::render::MeshData::cube(1.0)).unwrap();
-    ///     assert!(ctx.gfx.is_live(cube));
-    ///     let mut broken = ponko::render::MeshData::cube(1.0);
-    ///     broken.indices.pop();
-    ///     assert_eq!(ctx.gfx.try_create_plain_mesh(&broken).unwrap_err().kind(), ErrorKind::Invalid);
-    /// });
-    /// ```
-    pub fn try_create_plain_mesh(&mut self, data: &MeshData) -> Result<Mesh, crate::error::Error> {
-        // Checked first, so bad data doesn't make the default material.
-        data.problem().map_err(|e| {
-            crate::error::Error::new(crate::error::ErrorKind::Invalid, format!("create_plain_mesh: {e}"))
-        })?;
-        let material = self.default_material();
-        self.try_create_mesh(data, material)
-    }
-
-    /// Makes a mesh that bends with `skeleton`: each corner of `data` has
-    /// up to four [`joints`](MeshData::joints) (indices into the
-    /// skeleton's joints) and how much each moves it. `data` is modelled
-    /// with the skeleton at rest. Draw it with a [`Model`](crate::render::Model)
-    /// and a [`Skeleton`] (this one, or any made from the same joints, or
-    /// with joints of the same names) on the entity.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let skeleton = ponko::anim::Skeleton::new(vec![
-    ///         ponko::anim::SkeletonJoint::new("base", None),
-    ///         ponko::anim::SkeletonJoint::new("top", 0).with_rest(ponko::d3::Transform::at(vec3(0.0, 1.0, 0.0))),
-    ///     ]);
-    ///     let mut post = ponko::render::MeshData::cube(0.2);
-    ///     // Corners above the middle follow the top joint.
-    ///     post.joints = post.positions.iter().map(|p| [if p.y > 0.0 { 1 } else { 0 }, 0, 0, 0]).collect();
-    ///     post.weights = vec![[1.0, 0.0, 0.0, 0.0]; post.positions.len()];
-    ///     let material = ctx.gfx.default_material();
-    ///     let mesh = ctx.gfx.create_skinned_mesh(&post, material, &skeleton);
-    ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(mesh), skeleton));
-    /// });
-    /// ```
-    ///
-    /// # Panics
-    ///
-    /// If the data doesn't fit together (see [`MeshData::check`]), has no
-    /// joints, names a joint the skeleton doesn't have, or the material
-    /// comes from another game.
-    pub fn create_skinned_mesh(&mut self, data: &MeshData, material: Material, skeleton: &Skeleton) -> Mesh {
-        if let Err(e) = data.problem() {
-            panic!("ponko: create_skinned_mesh: {e}");
-        }
-        assert!(
-            !data.joints.is_empty(),
-            "ponko: create_skinned_mesh: the mesh data has no joints (use create_mesh)"
-        );
-        let n = skeleton.joints().len();
-        if let Some(bad) = data.joints.iter().flatten().find(|&&j| usize::from(j) >= n) {
-            panic!("ponko: create_skinned_mesh: joint {bad} is past the skeleton's {n} joints");
-        }
-        assert!(
-            self.assets3d.materials_live.was_made(material.id),
-            "ponko: create_skinned_mesh: that material wasn't made by this game; create it with create_material in this game"
-        );
-        let rest = Skeleton::from_shared(skeleton.shared_joints().clone());
-        let inverse_binds = (0..n).map(|j| rest.joint_matrix(j).inverse()).collect();
-        let mut data = data.clone();
-        for w in &mut data.weights {
-            *w = super::skin::normalized(*w);
-        }
-        let skin = MeshSkin::new(
-            skeleton.shared_joints().clone(),
-            (0..n as u16).collect(),
-            inverse_binds,
-            &data,
-        );
-        self.mesh_from_parts(
-            &data,
-            &[(0..data.indices.len() as u32, material)],
-            Some(skin),
-            Vec::new(),
-        )
-    }
-
-    /// The [`Skeleton`] of a glTF file with skins (loading its mesh with
-    /// [`load_mesh`](Self::load_mesh) if that hasn't happened), at rest:
-    /// every node of the file's scene is a joint, named as in the file.
-    /// Put it on the entity with the file's [`Model`](crate::render::Model) and
-    /// change its `pose` to bend the model.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let fox = ctx.gfx.load_mesh("models/fox.glb");
-    /// let skeleton = ctx.gfx.load_skeleton("models/fox.glb");
-    /// ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(fox), skeleton));
-    /// # }
-    /// ```
-    ///
-    /// # Panics
-    ///
-    /// With a clear message if the file is missing, can't be read or has
-    /// no skins.
-    #[track_caller]
-    pub fn load_skeleton(&mut self, path: &str) -> Skeleton {
-        self.try_load_skeleton(path).or_panic()
-    }
-
-    /// [`load_skeleton`](Self::load_skeleton) with errors as values.
-    ///
-    /// # Errors
-    ///
-    /// Those of [`try_load_mesh`](Self::try_load_mesh), or
-    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if the file
-    /// has no skins.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let err = ctx.gfx.try_load_skeleton("models/missing.glb").unwrap_err();
-    ///     assert_eq!(err.kind(), ErrorKind::NotFound);
-    /// });
-    /// ```
-    pub fn try_load_skeleton(&mut self, path: &str) -> Result<Skeleton, crate::error::Error> {
-        let (_, origin) = self.load_mesh_from(path)?;
-        self.assets3d.loaded_skeletons.get(&origin).cloned().ok_or_else(|| {
-            crate::error::Error::new(
-                crate::error::ErrorKind::NotFound,
-                format!("{path} has no skins or animations, so no skeleton"),
-            )
-            .with_path(path)
-        })
-    }
-
-    /// Loads all animation clips from a glTF file, cached per file.
-    ///
-    /// # Panics
-    ///
-    /// With the loading error if the file cannot be loaded; see
-    /// [`try_load_clips`](Self::try_load_clips).
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let clips = ctx.gfx.load_clips("models/character.glb");
-    /// # }
-    /// ```
-    #[track_caller]
-    pub fn load_clips(&mut self, path: &str) -> Vec<AnimationClip> {
-        self.try_load_clips(path).or_panic()
-    }
-
-    /// [`load_clips`](Self::load_clips) with errors as values.
-    ///
-    /// # Errors
-    ///
-    /// Those of [`try_load_mesh`](Self::try_load_mesh), and
-    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) for a file
-    /// without skins or animations.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let err = ctx.gfx.try_load_clips("models/missing.glb").unwrap_err();
-    ///     assert_eq!(err.kind(), ErrorKind::NotFound);
-    /// });
-    /// ```
-    pub fn try_load_clips(&mut self, path: &str) -> Result<Vec<AnimationClip>, crate::error::Error> {
-        let (_, origin) = self.load_mesh_from(path)?;
-        self.assets3d
-            .loaded_skeletons
-            .contains_key(&origin)
-            .then(|| self.assets3d.loaded_clips.get(&origin).cloned().unwrap_or_default())
-            .ok_or_else(|| {
-                crate::error::Error::new(
-                    crate::error::ErrorKind::NotFound,
-                    format!("{path} has no skins or animations, so no skeleton"),
-                )
-                .with_path(path)
-            })
-    }
-
-    /// Loads a named clip.
-    ///
-    /// # Panics
-    ///
-    /// If the file cannot be loaded or has no clip called `name`; the message
-    /// lists the clips it has. See [`try_load_clip`](Self::try_load_clip).
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let walk = ctx.gfx.load_clip("models/character.glb", "walk");
-    /// # }
-    /// ```
-    #[track_caller]
-    pub fn load_clip(&mut self, path: &str, name: &str) -> AnimationClip {
-        self.try_load_clip(path, name).or_panic()
-    }
-
-    /// [`load_clip`](Self::load_clip) with errors as values.
-    ///
-    /// # Errors
-    ///
-    /// Those of [`try_load_clips`](Self::try_load_clips), and
-    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if the file
-    /// has no clip called `name` (the message lists the ones it has).
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let walk = ctx.gfx.try_load_clip("models/character.glb", "walk");
-    /// # }
-    /// ```
-    pub fn try_load_clip(&mut self, path: &str, name: &str) -> Result<AnimationClip, crate::error::Error> {
-        let clips = self.try_load_clips(path)?;
-        clips.iter().find(|c| c.name() == name).cloned().ok_or_else(|| {
-            let names: Vec<_> = clips.iter().map(AnimationClip::name).collect();
-            let message = format!("{path}: no animation {name:?}; available animations: {names:?}");
-            crate::error::Error::new(crate::error::ErrorKind::NotFound, message).with_path(path)
-        })
-    }
-
-    /// The lights a glTF file places (`KHR_lights_punctual`), relative to
-    /// the model, loading the file like [`load_mesh`](Self::load_mesh) if it
-    /// isn't yet: none for a file without lights. Spawn point and spot
-    /// lights with [`ModelLight::spawn`](crate::render::ModelLight::spawn)
-    /// where the model is; a sun goes on [`Lighting`](crate::render::Lighting).
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let at = ponko::d3::Transform::at(vec3(0.0, 0.0, -10.0));
-    /// let house = ctx.gfx.load_mesh("models/house.glb");
-    /// ctx.world.spawn((at, ponko::render::Model::new(house)));
-    /// for light in ctx.gfx.load_lights("models/house.glb") {
-    ///     light.spawn(&mut ctx.world, &at);
-    /// }
-    /// # }
-    /// ```
-    ///
-    /// # Panics
-    ///
-    /// As [`load_mesh`](Self::load_mesh) does.
-    #[track_caller]
-    pub fn load_lights(&mut self, path: &str) -> Vec<crate::render::ModelLight> {
-        self.try_load_lights(path).or_panic()
-    }
-
-    /// [`load_lights`](Self::load_lights) with errors as values.
-    ///
-    /// # Errors
-    ///
-    /// Those of [`try_load_mesh`](Self::try_load_mesh).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let err = ctx.gfx.try_load_lights("models/missing.glb").unwrap_err();
-    ///     assert_eq!(err.kind(), ErrorKind::NotFound);
-    /// });
-    /// ```
-    pub fn try_load_lights(&mut self, path: &str) -> Result<Vec<crate::render::ModelLight>, crate::error::Error> {
-        let (_, origin) = self.load_mesh_from(path)?;
-        Ok(self
-            .assets3d
-            .loaded_placed
-            .get(&origin)
-            .map(|p| p.0.clone())
-            .unwrap_or_default())
-    }
-
-    /// The cameras a glTF file places, relative to the model, loading the
-    /// file like [`load_mesh`](Self::load_mesh) if it isn't yet: none for a
-    /// file without cameras. Look through one with
-    /// [`ModelCamera::apply`](crate::render::ModelCamera::apply).
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let cameras = ctx.gfx.load_cameras("levels/intro.glb");
-    /// if let Some(shot) = cameras.iter().find(|c| c.name == "opening") {
-    ///     shot.apply(&mut ctx.scene3d.camera, &ponko::d3::Transform::default());
-    /// }
-    /// # }
-    /// ```
-    ///
-    /// # Panics
-    ///
-    /// As [`load_mesh`](Self::load_mesh) does.
-    #[track_caller]
-    pub fn load_cameras(&mut self, path: &str) -> Vec<crate::render::ModelCamera> {
-        self.try_load_cameras(path).or_panic()
-    }
-
-    /// [`load_cameras`](Self::load_cameras) with errors as values.
-    ///
-    /// # Errors
-    ///
-    /// Those of [`try_load_mesh`](Self::try_load_mesh).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let err = ctx.gfx.try_load_cameras("models/missing.glb").unwrap_err();
-    ///     assert_eq!(err.kind(), ErrorKind::NotFound);
-    /// });
-    /// ```
-    pub fn try_load_cameras(&mut self, path: &str) -> Result<Vec<crate::render::ModelCamera>, crate::error::Error> {
-        let (_, origin) = self.load_mesh_from(path)?;
-        Ok(self
-            .assets3d
-            .loaded_placed
-            .get(&origin)
-            .map(|p| p.1.clone())
-            .unwrap_or_default())
-    }
-
-    /// Loads a glTF model (`.glb`, or `.gltf` with its files next to it)
-    /// from an [added asset source](crate::assets::Assets::add_source) or `assets/` as
-    /// one [`Mesh`]: every mesh in the file's scene, where the file puts it, with its materials and their base color, normal,
-    /// occlusion-roughness-metalness and emissive maps. Of a group of levels
-    /// of detail the file authors (see [`load_mesh_levels`](Self::load_mesh_levels)),
-    /// only the first level.
-    /// Loading the same file again returns the same mesh. After freeing its
-    /// geometry, loading it again reuses its materials and textures, keeping
-    /// edits made with [`update_material`](Self::update_material).
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// Game::new("Forest", 1280, 720).run(|ctx| {
-    ///     let tree = ctx.gfx.load_mesh("models/tree.glb");
-    ///     for i in 0..100 {
-    ///         let at = vec3((i % 10) as f32 * 4.0, 0.0, (i / 10) as f32 * -4.0);
-    ///         ctx.world.spawn((ponko::d3::Transform::at(at), ponko::render::Model::new(tree)));
-    ///     }
-    /// });
-    /// ```
-    ///
-    /// # Panics
-    ///
-    /// With a clear message if the file is missing or can't be read.
-    #[track_caller]
-    pub fn load_mesh(&mut self, path: &str) -> Mesh {
-        self.try_load_mesh(path).or_panic()
-    }
-
-    /// [`load_mesh`](Self::load_mesh) with errors as values.
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if the file
-    /// is missing, [`Io`](crate::error::ErrorKind::Io) if it can't be read,
-    /// [`Decode`](crate::error::ErrorKind::Decode) if it isn't a glTF model
-    /// this engine can read (including files it names that are missing).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let hat = ctx.gfx.try_load_mesh("models/hat.glb").unwrap_or(ponko::render::Mesh::NONE);
-    ///     assert_eq!(hat, ponko::render::Mesh::NONE);
-    /// });
-    /// ```
-    pub fn try_load_mesh(&mut self, path: &str) -> Result<Mesh, crate::error::Error> {
-        self.load_mesh_from(path).map(|(mesh, _)| mesh)
-    }
-
-    /// Loads a glTF model as [`load_mesh`](Self::load_mesh) does, with its
-    /// levels of detail: the full mesh first (the same [`Mesh`] `load_mesh`
-    /// returns), then each cheaper level with the same materials, and how
-    /// far each level's surface moved. The levels are those the file
-    /// authors (a node's `MSFT_lod`, a `ponko:lod` group, or siblings named
-    /// `<name>_LOD0`, `<name>_LOD1`, ...; a level without a screen height
-    /// gets its error measured), else those `ponko cook` made of each
-    /// primitive (its `"lods"` setting in `cook.json`). A model of several
-    /// parts leaves out, at each level, the parts no larger than its error,
-    /// and gets further levels that leave out ever larger parts, up to half
-    /// its size (never its largest part). A file of one part without levels
-    /// (one not cooked, as while a game runs its source assets) gives the
-    /// full mesh alone, so the same code works before and after cooking.
-    /// [`MeshLevels::lod_group`](crate::render::MeshLevels::lod_group)
-    /// turns them into a [`LodGroup`](crate::render::LodGroup) with
-    /// switch distances worked out from each level's error and the mesh's
-    /// size, and that group's
-    /// [`instance_levels`](crate::render::LodGroup::instance_levels) into
-    /// the levels of an instance batch.
-    ///
-    /// Loading the same file again returns the same meshes. The levels are
-    /// made when this is first called for a file: a file loaded with
-    /// `load_mesh` first is read again then. [`unload_mesh`](Self::unload_mesh)
-    /// frees them with the full mesh. A file changed on disk while the game
-    /// runs reloads its full mesh but keeps its old levels.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// Game::new("Town", 1280, 720).run(|ctx| {
-    ///     let house = ctx.gfx.load_mesh_levels("models/house.glb");
-    ///     ctx.world.spawn((ponko::d3::Transform::default(), house.lod_group()));
-    /// });
-    /// ```
-    ///
-    /// # Panics
-    ///
-    /// As [`load_mesh`](Self::load_mesh) does.
-    #[track_caller]
-    pub fn load_mesh_levels(&mut self, path: &str) -> crate::render::MeshLevels {
-        self.try_load_mesh_levels(path).or_panic()
-    }
-
-    /// [`load_mesh_levels`](Self::load_mesh_levels) with errors as values.
-    ///
-    /// # Errors
-    ///
-    /// Those of [`try_load_mesh`](Self::try_load_mesh), and
-    /// [`Decode`](crate::error::ErrorKind::Decode) for levels that don't fit
-    /// the mesh they belong to.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let err = ctx.gfx.try_load_mesh_levels("models/missing.glb").unwrap_err();
-    ///     assert_eq!(err.kind(), ErrorKind::NotFound);
-    /// });
-    /// ```
-    pub fn try_load_mesh_levels(&mut self, path: &str) -> Result<crate::render::MeshLevels, crate::error::Error> {
-        if let Some(origin) = self.asset_sources.locate(path)
-            && let Some(levels) = self.assets3d.loaded_levels.get(&origin)
-            && levels.levels.iter().all(|l| self.is_live(l.mesh))
-        {
-            return Ok(levels.clone());
-        }
-        let found = self.asset_sources.find(path)?;
-        let file = found.origin.clone();
-        let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
-        let (mut loaded, image_keys) = self.decode_gltf(path, &bytes)?;
-        let cheaper = std::mem::take(&mut loaded.levels);
-        let size = loaded.data.extent();
-        // Each level's corners and parts, before `loaded` goes to make
-        // the full mesh.
-        let made: Vec<(MeshData, LevelParts, f32)> = cheaper
-            .into_iter()
-            .map(|level| (loaded.data.subset(&level.indices, None), level.parts, level.error))
-            .collect();
-        let skin = loaded
-            .skin
-            .as_ref()
-            .map(|s| (s.joints.clone(), s.slots.clone(), s.inverse_binds.clone()));
-        let morph_defaults = loaded.morph_defaults.clone();
-        let full = match self.assets3d.loaded.get(&file).copied().filter(|m| self.is_live(*m)) {
-            Some(mesh) => mesh,
-            None => self.mesh_from_loaded(path, file.clone(), loaded, image_keys),
-        };
-        let materials = self.assets3d.file_materials.get(&file).cloned().unwrap_or_default();
-        let mut levels = vec![crate::render::MeshLevel::new(full, 0.0)];
-        // Levels made before whose meshes were freed since: free the rest.
-        if let Some(old) = self.assets3d.loaded_levels.remove(&file) {
-            for level in old.levels.into_iter().skip(1) {
-                self.free(level.mesh);
-            }
-        }
-        for (data, parts, error) in made {
-            let parts: Vec<(Range<u32>, Material)> = parts
-                .into_iter()
-                .filter_map(|(range, m)| Some((range, *materials.get(m)?)))
-                .collect();
-            let skin = skin
-                .as_ref()
-                .map(|(joints, slots, binds)| MeshSkin::new(joints.clone(), slots.clone(), binds.clone(), &data));
-            let mesh = self.mesh_from_parts(&data, &parts, skin, morph_defaults.clone());
-            self.asset_ledger.own(crate::inventory::AssetClass::Mesh, mesh.id, path);
-            levels.push(crate::render::MeshLevel::new(mesh, error));
-        }
-        let levels = crate::render::MeshLevels::new(size, levels);
-        self.assets3d.loaded_levels.insert(file, levels.clone());
-        Ok(levels)
     }
 
     /// Loads (or returns the cached) mesh `path`, and says where it was
@@ -1783,26 +2254,28 @@ impl Graphics {
     pub(crate) fn load_mesh_from(&mut self, path: &str) -> Result<(Mesh, assets::Origin), crate::error::Error> {
         let found = match self
             .asset_sources
-            .lookup(path, |origin| self.assets3d.loaded.get(origin).copied())?
+            .lookup(path, |origin| self.files3d.loaded.get(origin).copied())?
         {
             assets::Lookup::Cached(origin, mesh) => return Ok((mesh, origin)),
             assets::Lookup::Found(found) => found,
         };
         let file = found.origin.clone();
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
-        let (loaded, image_keys) = self.decode_gltf(path, &bytes)?;
+        let (loaded, image_keys) = self.decode_gltf(path, &bytes, false)?;
         Ok((self.mesh_from_loaded(path, file.clone(), loaded, image_keys), file))
     }
 
     /// Decodes the glTF file `path` from `bytes` on the game thread, without
     /// the pixels of images another model already shares, and works out
-    /// each image's key (see [`image_keys`](Self::image_keys)).
+    /// each image's key (see [`image_keys`](Self::image_keys)). `refresh`:
+    /// the file is read again as it changed, and so are images that did
+    /// (see [`shared_image`](Self::shared_image)).
     pub(crate) fn decode_gltf(
         &self,
         path: &str,
         bytes: &[u8],
+        refresh: bool,
     ) -> Result<(gltf::Loaded, Vec<Option<SharedImage>>), crate::error::Error> {
-        let shared = &self.assets3d.shared_images;
         let sources = &self.asset_sources;
         // Each image file's key: where it is found, so the same name in two
         // sources is two images. Worked out once per file.
@@ -1814,6 +2287,7 @@ impl Graphics {
                 .clone()
         };
         let gpu = self.model_formats();
+        let settings = self.model_settings(path)?;
         // The model's pictures follow the image limits of the source it came from.
         let in_source = |f: &mut dyn FnMut() -> Result<gltf::Loaded, String>| match sources.locate(path) {
             Some(origin) => sources.image_limits().scope(&origin, f),
@@ -1824,8 +2298,9 @@ impl Graphics {
                 path,
                 bytes,
                 &mut |name| sources.read(name),
-                &|source| key_of(source).is_some_and(|key| shared.contains_key(&key)),
+                &|source| key_of(source).is_some_and(|key| self.shared_image(&key, refresh).is_some()),
                 gpu,
+                &settings,
             )
         })
         .map_err(|e| crate::error::Error::decode(path, e))?;
@@ -1863,8 +2338,8 @@ impl Graphics {
             assets::Origin::Source { .. } => None,
         };
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
+        let settings = self.model_settings(path)?;
         let reuse = reuse.filter(|meshes| !refresh && meshes.iter().flatten().all(|&m| self.is_live(m)));
-        let shared = &self.assets3d.shared_images;
         let sources = &self.asset_sources;
         // Every mesh is there and the file is as it was read: nothing to parse.
         let fits = |meshes: &[Option<Mesh>], nodes: &[gltf::LoadedNode]| {
@@ -1872,12 +2347,12 @@ impl Graphics {
         };
         if let (Some(meshes), Some(read)) = (reuse, read)
             && fits(meshes, &read.nodes)
-            && read.unchanged(&bytes, &mut |name| sources.read(name))
+            && read.unchanged(&bytes, &mut |name| sources.read(name), &settings)
         {
             return Ok((std::sync::Arc::clone(read), meshes.to_vec(), on_disk));
         }
         let gpu = self.model_formats();
-        self.assets3d.gltf_scene_parses += 1;
+        self.files3d.gltf_scene_parses += 1;
         let loaded = sources
             .image_limits()
             .scope(&file, || {
@@ -1887,17 +2362,18 @@ impl Graphics {
                     &mut |name| sources.read(name),
                     &|source| {
                         reuse.is_some()
-                            || (!refresh
-                                && SharedImage::of(sources, source).is_some_and(|key| shared.contains_key(&key)))
+                            || SharedImage::of(sources, source)
+                                .is_some_and(|key| self.shared_image(&key, refresh).is_some())
                     },
                     gpu,
+                    &settings,
                 )
             })
             .map_err(|e| crate::error::Error::decode(path, e))?;
         if let Some(meshes) = reuse
             && fits(meshes, &loaded.nodes)
         {
-            let read = gltf::ReadNodes::keep(loaded, &bytes);
+            let read = gltf::ReadNodes::keep(loaded, &bytes, settings);
             return Ok((std::sync::Arc::new(read), meshes.to_vec(), on_disk));
         }
         if reuse.is_some() {
@@ -1914,7 +2390,7 @@ impl Graphics {
         let materials = self.file_materials(path, &file, &loaded.materials, images, image_keys, refresh);
         // Nodes of one glTF mesh share one uploaded mesh.
         let mut meshes: Vec<Option<Mesh>> = Vec::with_capacity(loaded.nodes.len());
-        for node in &loaded.nodes {
+        for (i, node) in loaded.nodes.iter().enumerate() {
             let mesh = match node.same_mesh_as {
                 Some(first) => meshes[first],
                 None => node.mesh.as_ref().map(|m| {
@@ -1923,14 +2399,18 @@ impl Graphics {
                         .iter()
                         .map(|(range, i)| (range.clone(), materials[*i]))
                         .collect();
-                    let mesh = self.mesh_from_parts(&m.data, &parts, None, m.morph_defaults.clone());
+                    let skin = loaded.motion.skin(i).map(|s| {
+                        let joints = std::sync::Arc::clone(&s.joints);
+                        MeshSkin::new(joints, s.slots.clone(), s.inverse_binds.clone(), &m.data)
+                    });
+                    let mesh = self.mesh_from_parts(&m.data, &parts, skin, m.morph_defaults.clone());
                     self.asset_ledger.own(crate::inventory::AssetClass::Mesh, mesh.id, path);
                     mesh
                 }),
             };
             meshes.push(mesh);
         }
-        let read = gltf::ReadNodes::keep(loaded, &bytes);
+        let read = gltf::ReadNodes::keep(loaded, &bytes, settings);
         Ok((std::sync::Arc::new(read), meshes, on_disk))
     }
 
@@ -2008,10 +2488,25 @@ impl Graphics {
         let held = self
             .asset_sources
             .locate(path)
-            .is_some_and(|file| self.assets3d.loaded.contains_key(&file));
+            .is_some_and(|file| self.files3d.loaded.contains_key(&file));
         if !held {
             self.unload_mesh(path);
         }
+    }
+
+    /// The texture models share for image `key`, if it was made and still
+    /// shows the image. While a model is read again (`refresh`), one whose
+    /// file changed since doesn't, until a model read again made it anew;
+    /// outside hot reload ([`Files3D::image_changes`]) none does.
+    pub(super) fn shared_image(&self, key: &SharedImage, refresh: bool) -> Option<crate::texture::Texture> {
+        let texture = self.files3d.shared_images.get(key).copied()?;
+        let current = !refresh
+            || self
+                .files3d
+                .image_changes
+                .as_ref()
+                .is_some_and(|c| c.remade.contains(key) || !key.files().any(|f| c.files.contains(f)));
+        current.then_some(texture)
     }
 
     /// The shared-image key of each image of a decoded glTF file (a file
@@ -2046,22 +2541,58 @@ impl Graphics {
             .iter()
             .map(|(range, m)| (range.clone(), materials[*m]))
             .collect();
-        // Clips that animate the file's materials (`KHR_animation_pointer`)
-        // now name the materials just made.
-        for (m, factors) in &loaded.material_factors {
+        let clips = self.file_clips(
+            &materials,
+            &loaded.material_factors,
+            loaded.clips,
+            loaded.clip_materials,
+        );
+        self.files3d.loaded_clips.insert(file.clone(), clips);
+        self.files3d
+            .loaded_placed
+            .insert(file.clone(), (loaded.lights, loaded.cameras));
+        let skin = loaded.skin.map(|skin| {
+            let skeleton = Skeleton::from_shared(skin.joints);
+            let mesh_skin = MeshSkin::new(
+                skeleton.shared_joints().clone(),
+                skin.slots,
+                skin.inverse_binds,
+                &loaded.data,
+            );
+            self.files3d.loaded_skeletons.insert(file.clone(), skeleton);
+            mesh_skin
+        });
+        let mesh = self.mesh_from_parts(&loaded.data, &parts, skin, loaded.morph_defaults);
+        self.watch_model(path, &file, Asset::Model, &loaded.files, &loaded.image_sources);
+        self.files3d.loaded.insert(file, mesh);
+        self.asset_ledger.own(crate::inventory::AssetClass::Mesh, mesh.id, path);
+        self.mesh_names.set(mesh.id, path, mesh);
+        let named = materials
+            .iter()
+            .zip(&loaded.materials)
+            .map(|(m, l)| (*m, l.name.clone()));
+        self.material_names.add(path, named);
+        mesh
+    }
+
+    /// The clips of a decoded glTF file whose materials are `materials`:
+    /// those that animate the file's materials (`KHR_animation_pointer`)
+    /// name them now.
+    pub(super) fn file_clips(
+        &mut self,
+        materials: &[Material],
+        factors: &[(usize, super::animated_material::MaterialFactors)],
+        clips: Vec<AnimationClip>,
+        clip_materials: Vec<Vec<(usize, super::MaterialProperty, super::AnimationTrack)>>,
+    ) -> Vec<AnimationClip> {
+        for (m, factors) in factors {
             if let Some(material) = materials.get(*m) {
-                self.assets3d.material_factors.insert(material.id, *factors);
+                self.files3d.material_factors.insert(material.id, *factors);
             }
         }
-        let clips = loaded
-            .clips
+        clips
             .into_iter()
-            .zip(
-                loaded
-                    .clip_materials
-                    .into_iter()
-                    .chain(std::iter::repeat_with(Vec::new)),
-            )
+            .zip(clip_materials.into_iter().chain(std::iter::repeat_with(Vec::new)))
             .map(|(clip, animated)| {
                 if animated.is_empty() {
                     return clip;
@@ -2077,32 +2608,7 @@ impl Graphics {
                 // The loader keyed each value once, so this doesn't fail.
                 clip.clone().try_with_property_tracks(tracks).unwrap_or(clip)
             })
-            .collect();
-        self.assets3d.loaded_clips.insert(file.clone(), clips);
-        self.assets3d
-            .loaded_placed
-            .insert(file.clone(), (loaded.lights, loaded.cameras));
-        let skin = loaded.skin.map(|skin| {
-            let skeleton = Skeleton::from_shared(skin.joints);
-            let mesh_skin = MeshSkin::new(
-                skeleton.shared_joints().clone(),
-                skin.slots,
-                skin.inverse_binds,
-                &loaded.data,
-            );
-            self.assets3d.loaded_skeletons.insert(file.clone(), skeleton);
-            mesh_skin
-        });
-        let mesh = self.mesh_from_parts(&loaded.data, &parts, skin, loaded.morph_defaults);
-        self.assets3d.loaded.insert(file.clone(), mesh);
-        self.asset_ledger.own(crate::inventory::AssetClass::Mesh, mesh.id, path);
-        self.mesh_names.set(mesh.id, path, mesh);
-        let named = materials
-            .iter()
-            .zip(&loaded.materials)
-            .map(|(m, l)| (*m, l.name.clone()));
-        self.material_names.add(path, named);
-        mesh
+            .collect()
     }
 
     /// The materials of glTF file `file` (loaded as `path`): the ones made
@@ -2113,8 +2619,10 @@ impl Graphics {
     /// materials or textures behind.
     ///
     /// `refresh` (a file that changed on disk) makes its textures again from
-    /// `images` and updates its live materials in place, so what shows them
-    /// shows the new file; textures no other file uses are freed. An image
+    /// `images` (those of files that didn't change stay, see
+    /// [`shared_image`](Self::shared_image)) and updates its live materials
+    /// in place, by their names in the file, so what shows them shows the
+    /// new file; textures no other file uses are freed. An image
     /// with blocks (a KTX2 image the GPU samples) uploads as it is.
     pub(super) fn file_materials(
         &mut self,
@@ -2126,11 +2634,22 @@ impl Graphics {
         refresh: bool,
     ) -> Vec<Material> {
         let live = |gfx: &Self, m: &Material| gfx.assets3d.materials_live.contains(m.id);
-        let kept = self.assets3d.file_materials.get(file).cloned().unwrap_or_default();
+        let kept = self.files3d.file_materials.get(file).cloned().unwrap_or_default();
         if !refresh && kept.len() == loaded_materials.len() && kept.iter().all(|m| live(self, m)) {
             return kept;
         }
-        let old_textures = self.assets3d.file_textures.get(file).cloned().unwrap_or_default();
+        // Which old material each of the file's is, by place.
+        let same: Vec<Option<Material>> = if refresh {
+            let names: Vec<String> = kept.iter().map(|m| self.files3d.file_material_name(*m)).collect();
+            let new: Vec<&str> = loaded_materials.iter().map(|m| m.name.as_str()).collect();
+            super::model_reload::pair_names(&names, &new)
+                .into_iter()
+                .map(|old| old.map(|i| kept[i]))
+                .collect()
+        } else {
+            (0..loaded_materials.len()).map(|i| kept.get(i).copied()).collect()
+        };
+        let old_textures = self.files3d.file_textures.get(file).cloned().unwrap_or_default();
         let textures: Vec<crate::texture::Texture> = images
             .iter()
             .zip(image_keys)
@@ -2144,11 +2663,14 @@ impl Graphics {
                     return t;
                 }
                 match key {
-                    Some(key) => match self.assets3d.shared_images.get(&key).filter(|_| !refresh) {
-                        Some(&t) => t,
+                    Some(key) => match self.shared_image(&key, refresh) {
+                        Some(t) => t,
                         None => {
                             let t = self.model_texture(image, blocks);
-                            self.assets3d.shared_images.insert(key, t);
+                            if let Some(changes) = &mut self.files3d.image_changes {
+                                changes.remade.insert(key.clone());
+                            }
+                            self.files3d.shared_images.insert(key, t);
                             t
                         }
                     },
@@ -2159,10 +2681,10 @@ impl Graphics {
         for t in &textures {
             self.asset_ledger.own(crate::inventory::AssetClass::Texture, t.id, path);
         }
-        self.assets3d.file_textures.insert(file.clone(), textures.clone());
+        self.files3d.file_textures.insert(file.clone(), textures.clone());
         if refresh {
             for t in old_textures {
-                let used = textures.contains(&t) || self.assets3d.file_textures.values().any(|ts| ts.contains(&t));
+                let used = textures.contains(&t) || self.files3d.file_textures.values().any(|ts| ts.contains(&t));
                 if !used && self.textures_live.contains(t.id) {
                     self.free(t);
                 }
@@ -2172,44 +2694,64 @@ impl Graphics {
             .iter()
             .enumerate()
             .map(|(i, m)| {
-                let old = kept.get(i).copied().filter(|old| live(self, old));
+                let old = same[i].filter(|old| live(self, old));
                 if let Some(old) = old
                     && !refresh
                 {
                     return old;
                 }
                 let texture = |i: Option<usize>| i.map(|i| textures[i]);
-                let desc = MaterialDesc {
-                    color: m.color,
-                    texture: texture(m.image),
-                    roughness: m.roughness.clamp(0.0, 1.0),
-                    metallic: m.metallic.clamp(0.0, 1.0),
-                    emissive: m.emissive,
-                    normal_map: texture(m.normal_map),
-                    normal_strength: m.normal_strength,
-                    orm_map: texture(m.orm_map),
-                    emissive_map: texture(m.emissive_map),
-                    blend: m.blend,
-                    double_sided: m.double_sided,
-                    custom: m.custom.unwrap_or_default(),
-                    shader: self.extras_shader(path, m),
-                    unlit: m.unlit,
-                    layers: m.layers.with_maps(m.layer_maps.map(texture)),
-                    texture_transform: m.texture_transform,
-                    texture_transform_overrides: m.texture_transform_overrides,
-                    orm_maps: m.orm_maps,
-                    alpha_cutoff: m.alpha_cutoff.max(0.0),
-                    ..Default::default()
+                // What the game set that a file can't say (its own shader and
+                // its inputs, where the file names none) stays.
+                let before = old
+                    .and_then(|old| self.assets3d.material_descs.get(&old.id).copied())
+                    .unwrap_or_default();
+                let shader = if m.custom.is_some() || m.shader.is_some() {
+                    self.extras_shader(path, m)
+                } else {
+                    before.shader
                 };
+                let custom = match &m.custom {
+                    None => before.custom,
+                    Some(params) => {
+                        let values = shader.map(|s| self.shader_values(s).clone()).unwrap_or_default();
+                        let (custom, problems) = super::material_extras::custom(params, &values);
+                        for problem in problems {
+                            super::gltf_ext::warn(&format!("{path}: material \"{}\": {problem}", m.name));
+                        }
+                        custom
+                    }
+                };
+                let mut desc = before;
+                desc.color = m.color;
+                desc.texture = texture(m.image);
+                desc.roughness = m.roughness.clamp(0.0, 1.0);
+                desc.metallic = m.metallic.clamp(0.0, 1.0);
+                desc.emissive = m.emissive;
+                desc.normal_map = texture(m.normal_map);
+                desc.normal_strength = m.normal_strength;
+                desc.orm_map = texture(m.orm_map);
+                desc.emissive_map = texture(m.emissive_map);
+                desc.blend = m.blend;
+                desc.double_sided = m.double_sided;
+                desc.custom = custom;
+                desc.shader = shader;
+                desc.unlit = m.unlit;
+                desc.layers = m.layers.with_maps(m.layer_maps.map(texture));
+                desc.texture_transform = m.texture_transform;
+                desc.texture_transform_overrides = m.texture_transform_overrides;
+                desc.orm_maps = m.orm_maps;
+                desc.alpha_cutoff = m.alpha_cutoff.max(0.0);
                 if let Some(old) = old {
                     self.update_material(old, desc);
+                    self.files3d.rename_file_material(old, &m.name, desc);
                     return old;
                 }
                 let material = self.create_material(desc);
                 self.asset_ledger
                     .own(crate::inventory::AssetClass::Material, material.id, path);
                 if !m.name.is_empty() {
-                    self.assets3d
+                    self.files3d
                         .loaded_materials
                         .entry(m.name.clone())
                         .or_default()
@@ -2218,117 +2760,14 @@ impl Graphics {
                 material
             })
             .collect();
-        self.assets3d.file_materials.insert(file.clone(), materials.clone());
+        self.files3d.file_materials.insert(file.clone(), materials.clone());
         materials
-    }
-
-    /// Frees everything loading glTF file `path` made: its mesh, its
-    /// materials and its textures, except images another loaded file
-    /// shares. For a long-running game that loads many different models:
-    /// freeing only the mesh keeps the materials and textures for the next
-    /// load of the same file. Whatever still shows them draws with the
-    /// default, as [`free`](Self::free) describes. False if `path` was not
-    /// loaded (or was unloaded already).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let before = ctx.live_counts();
-    ///     let house = ctx.gfx.load_mesh("models/house.glb");
-    ///     ctx.gfx.free(house);
-    ///     assert_ne!(ctx.live_counts(), before, "its materials and textures stay");
-    ///     assert!(ctx.gfx.unload_mesh("models/house.glb"));
-    ///     assert_eq!(ctx.live_counts(), before);
-    ///     assert!(!ctx.gfx.unload_mesh("models/house.glb"));
-    /// });
-    /// ```
-    pub fn unload_mesh(&mut self, path: &str) -> bool {
-        let Some(file) = self.asset_sources.locate(path) else {
-            return false;
-        };
-        let mesh = self.assets3d.loaded.get(&file).copied();
-        if let Some(levels) = self.assets3d.loaded_levels.remove(&file) {
-            for level in levels.levels.into_iter().skip(1) {
-                self.free(level.mesh);
-            }
-        }
-        let materials = self.assets3d.file_materials.remove(&file);
-        let textures = self.assets3d.file_textures.remove(&file);
-        if mesh.is_none() && materials.is_none() && textures.is_none() {
-            return false;
-        }
-        if let Some(mesh) = mesh {
-            self.free(mesh);
-        }
-        for material in materials.unwrap_or_default() {
-            self.free(material);
-        }
-        for texture in textures.unwrap_or_default() {
-            let shared = self.assets3d.file_textures.values().any(|ts| ts.contains(&texture));
-            if !shared {
-                self.free(texture);
-            }
-        }
-        self.material_names.forget_file(path);
-        true
-    }
-
-    /// A glTF file's mesh on the CPU (all its parts in one, placed as in
-    /// the file), without making anything on the GPU: to cut
-    /// [decals](MeshData::decal) from, build collision shapes, or read its
-    /// corners. Loads the file each call; keep the result.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let wall = ctx.gfx.load_mesh_data("models/wall.glb");
-    /// let hole = wall.decal(Mat4::from_scale(Vec3::splat(0.1)), 0.002);
-    /// # }
-    /// ```
-    ///
-    /// # Panics
-    ///
-    /// If the file is missing or isn't a glTF file with triangles; use
-    /// [`try_load_mesh_data`](Self::try_load_mesh_data) to handle that.
-    #[track_caller]
-    pub fn load_mesh_data(&self, path: &str) -> MeshData {
-        self.try_load_mesh_data(path).or_panic()
-    }
-
-    /// [`load_mesh_data`](Self::load_mesh_data) with errors as values.
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if the file
-    /// is missing, [`Io`](crate::error::ErrorKind::Io) if it can't be read,
-    /// [`Decode`](crate::error::ErrorKind::Decode) if it isn't a glTF file with
-    /// triangles (including files it names that are missing).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// fn wall(ctx: &Ctx) -> Result<ponko::render::MeshData, Box<dyn std::error::Error>> {
-    ///     Ok(ctx.gfx.try_load_mesh_data("models/wall.glb")?)
-    /// }
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| assert!(wall(ctx).is_err()));
-    /// ```
-    pub fn try_load_mesh_data(&self, path: &str) -> Result<MeshData, crate::error::Error> {
-        let found = self.asset_sources.find(path)?;
-        let origin = found.origin.clone();
-        let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
-        let sources = &self.asset_sources;
-        let loaded = sources
-            .image_limits()
-            .scope(&origin, || {
-                gltf::load(path, &bytes, &mut |name| sources.read(name), &|_| true)
-            })
-            .map_err(|e| crate::error::Error::decode(path, e))?;
-        Ok(loaded.data)
     }
 
     /// A mesh whose index ranges each have their own material.
     /// With `skin`, it bends with a skeleton. Its morph targets, if any,
     /// show `morph_defaults` on models without [`MorphWeights`](crate::anim::MorphWeights).
-    fn mesh_from_parts(
+    pub(super) fn mesh_from_parts(
         &mut self,
         data: &MeshData,
         parts: &[(Range<u32>, Material)],
@@ -2349,17 +2788,60 @@ impl Graphics {
             None => self.assets3d.mesh_ids.make(self.assets3d.bounds.len(), "mesh"),
         };
         let slot = id & super::SLOT_MASK;
-        if slot as usize == self.assets3d.bounds.len() {
-            self.assets3d.bounds.push(data.bounds());
-        } else {
-            self.assets3d.gpu_mesh_bounds.remove(&slot);
-            self.assets3d.bounds[slot as usize] = data.bounds();
-        }
+        self.assets3d.gpu_mesh_bounds.remove(&slot);
+        self.assets3d.set_bounds(slot as usize, data);
         self.asset_ledger.made(crate::inventory::AssetClass::Mesh, id);
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
-            sources.mesh_made(id, data, parts);
-        }
         let mesh = Mesh { id };
+        let posed = self.fill_mesh(mesh, data, parts, skin, morph_defaults);
+        if let Some(renderer) = self.renderer.as_mut()
+            && !self.headless
+        {
+            renderer.create_mesh(mesh.slot(), data, parts, posed);
+        }
+        mesh
+    }
+
+    /// Puts other geometry in live `mesh`, whatever it was: other parts and
+    /// materials, a skin, morph targets. Everything that shows the mesh
+    /// follows, as after [`update_mesh`](Self::update_mesh).
+    pub(super) fn replace_mesh(
+        &mut self,
+        mesh: Mesh,
+        data: &MeshData,
+        parts: &[(Range<u32>, Material)],
+        skin: Option<MeshSkin>,
+        morph_defaults: Vec<f32>,
+    ) {
+        let Some(slot) = self.assets3d.live_bounds(mesh.id).and(self.assets3d.mesh_slot(mesh.id)) else {
+            return;
+        };
+        self.assets3d.set_bounds(slot, data);
+        let posed = self.fill_mesh(mesh, data, parts, skin, morph_defaults);
+        if let Some(renderer) = self.renderer.as_mut()
+            && !self.headless
+        {
+            if posed {
+                renderer.create_mesh(mesh.slot(), data, parts, true);
+            } else {
+                renderer.update_mesh(mesh.slot(), data, parts);
+            }
+        }
+        self.rebound_instance_batches(mesh);
+    }
+
+    /// Records what `mesh`'s slot holds, all but its bounds. Whether it is
+    /// posed (skinned, or with morph targets).
+    fn fill_mesh(
+        &mut self,
+        mesh: Mesh,
+        data: &MeshData,
+        parts: &[(Range<u32>, Material)],
+        skin: Option<MeshSkin>,
+        morph_defaults: Vec<f32>,
+    ) -> bool {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
+            sources.mesh_made(mesh.id, data, parts);
+        }
         let slot = mesh.slot() as usize;
         if self.assets3d.mesh_bytes.len() <= slot {
             self.assets3d.mesh_bytes.resize(slot + 1, 0);
@@ -2372,89 +2854,26 @@ impl Graphics {
             [(range, material)] if range.start == 0 && range.end as usize == data.indices.len() => Some(*material),
             _ => None,
         };
+        let names = parts.iter().map(|(_, m)| self.files3d.file_material_name(*m)).collect();
+        self.assets3d.name_parts(slot, names);
         let posed = skin.is_some() || !data.morph_targets.is_empty();
         if let Some(skin) = skin {
             if self.assets3d.skins.len() <= slot {
                 self.assets3d.skins.resize(slot + 1, None);
             }
             self.assets3d.skins[slot] = Some(std::sync::Arc::new(skin));
+        } else if let Some(old) = self.assets3d.skins.get_mut(slot) {
+            *old = None;
         }
         if let Some(morph) = MeshMorph::new(data, morph_defaults) {
             if self.assets3d.morphs.len() <= slot {
                 self.assets3d.morphs.resize_with(slot + 1, || None);
             }
             self.assets3d.morphs[slot] = Some(std::sync::Arc::new(morph));
+        } else if let Some(old) = self.assets3d.morphs.get_mut(slot) {
+            *old = None;
         }
-        if let Some(renderer) = self.renderer.as_mut()
-            && !self.headless
-        {
-            renderer.create_mesh(mesh.slot(), data, parts, posed);
-        }
-        mesh
-    }
-
-    /// The index of `mesh`'s morph target called `name`, for
-    /// [`MorphWeights`](crate::anim::MorphWeights); `None` if it has no such
-    /// target (or was freed).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let mut quad = ponko::render::MeshData::plane(1.0);
-    ///     let up = vec![vec3(0.0, 0.1, 0.0); quad.positions.len()];
-    ///     quad.morph_targets.push(ponko::anim::MorphTarget::new("lift", up));
-    ///     let material = ctx.gfx.default_material();
-    ///     let mesh = ctx.gfx.create_mesh(&quad, material);
-    ///     assert_eq!(ctx.gfx.morph_target(mesh, "lift"), Some(0));
-    ///     assert_eq!(ctx.gfx.morph_target(mesh, "sag"), None);
-    /// });
-    /// ```
-    #[must_use]
-    pub fn morph_target(&self, mesh: Mesh, name: &str) -> Option<usize> {
-        self.assets3d.live_bounds(mesh.id)?;
-        self.assets3d.morph(mesh.id)?.names.iter().position(|n| n == name)
-    }
-
-    /// Every material loaded from glTF files so far that the files call
-    /// `name`, with what it was made from: to give materials of imported
-    /// models a shader of your own, keep their textures and change the
-    /// rest with [`Graphics::update_material`](crate::gfx::Graphics::update_material). Models loaded later aren't in it.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// ctx.load_scene("town/Town.json").unwrap();
-    /// let brick = ctx.gfx.load_shader("shaders/brick.wgsl");
-    /// for (material, desc) in ctx.gfx.loaded_materials("Brick") {
-    ///     ctx.gfx.update_material(material, desc.with_shader(brick));
-    /// }
-    /// # }
-    /// ```
-    #[must_use]
-    pub fn loaded_materials(&self, name: &str) -> Vec<(Material, MaterialDesc)> {
-        let mut out = Vec::new();
-        self.loaded_materials_into(name, &mut out);
-        out
-    }
-
-    /// Replaces `out` with what [`loaded_materials`](Self::loaded_materials)
-    /// returns for `name`: the old contents are dropped (empty when no glTF
-    /// material has that name) and its capacity is reused, so a loop that
-    /// keeps one vector doesn't allocate once it has grown.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let mut found = Vec::new();
-    ///     ctx.gfx.loaded_materials_into("Brick", &mut found);
-    ///     assert!(found.is_empty(), "nothing is loaded yet");
-    /// });
-    /// ```
-    pub fn loaded_materials_into(&self, name: &str, out: &mut Vec<(Material, MaterialDesc)>) {
-        out.clear();
-        if let Some(materials) = self.assets3d.loaded_materials.get(name) {
-            out.extend_from_slice(materials);
-        }
+        posed
     }
 
     /// Frees mesh `id`: the engine side of [`Graphics::free`] with a mesh.
@@ -2473,7 +2892,7 @@ impl Graphics {
         }
         self.release_resident_mesh_id(mesh.id, true);
         self.asset_ledger.freed(crate::inventory::AssetClass::Mesh, mesh.id);
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.mesh_freed(mesh.id);
         }
         self.assets3d.bounds[slot] = (Vec3::ZERO, -1.0);
@@ -2482,6 +2901,9 @@ impl Graphics {
         }
         if let Some(material) = self.assets3d.mesh_materials.get_mut(slot) {
             *material = None;
+        }
+        if let Some(parts) = self.assets3d.mesh_parts.get_mut(slot) {
+            *parts = None;
         }
         self.assets3d.gpu_mesh_bounds.remove(&mesh.slot());
         self.assets3d.mesh_ids.release(mesh.id);
@@ -2495,18 +2917,22 @@ impl Graphics {
             *morph = None;
         }
         let freed: Vec<_> = self
-            .assets3d
+            .files3d
             .loaded
             .iter()
             .filter(|(_, m)| **m == mesh)
             .map(|(f, _)| f.clone())
             .collect();
         for file in freed {
-            self.assets3d.loaded_skeletons.remove(&file);
-            self.assets3d.loaded_clips.remove(&file);
-            self.assets3d.loaded_placed.remove(&file);
+            self.files3d.loaded_skeletons.remove(&file);
+            self.files3d.loaded_clips.remove(&file);
+            self.files3d.loaded_placed.remove(&file);
+            self.files3d.lost_clips.remove(&file);
         }
-        self.assets3d.loaded.retain(|_, m| *m != mesh);
+        if let Some(path) = self.mesh_names.name(mesh.id) {
+            self.watcher.forget_named(&path, Asset::Model);
+        }
+        self.files3d.loaded.retain(|_, m| *m != mesh);
         self.mesh_names.remove(mesh.id);
         if let Some(renderer) = self.renderer.as_mut()
             && !self.headless
@@ -2514,300 +2940,33 @@ impl Graphics {
             renderer.free_mesh(mesh.slot());
         }
     }
+}
 
-    /// Whether models showing `mesh` cast shadows: on for every mesh at
-    /// first. Turn it off for small things that crowd the ground, such as
-    /// grass and pebbles: their shadows are too small to see but drawing
-    /// them into the shadow map costs as much as drawing them.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let material = ctx.gfx.default_material();
-    ///     let tuft = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(0.2), material);
-    ///     ctx.gfx.set_mesh_shadows(tuft, false);
-    ///     assert!(!ctx.gfx.mesh_shadows(tuft));
-    /// });
-    /// ```
-    pub fn set_mesh_shadows(&mut self, mesh: Mesh, casts: bool) {
-        let Some(id) = self.assets3d.live_bounds(mesh.id).and(self.assets3d.mesh_slot(mesh.id)) else {
-            return;
-        };
-        let shadowless = &mut self.assets3d.shadowless;
-        if shadowless.len() <= id {
-            if casts {
-                return;
-            }
-            shadowless.resize(id + 1, false);
+/// Puts the corners and normals of a skinned model where `skeleton`'s pose
+/// has them, in the entity's own space.
+fn pose(data: &mut MeshData, skin: &gltf::LoadedSkin, skeleton: &Skeleton) {
+    let there = skeleton.joints().len();
+    let slot = |(joint, bind): (&u16, &glam::Mat4)| match usize::from(*joint) {
+        joint if joint < there => skeleton.joint_matrix(joint) * *bind,
+        _ => glam::Mat4::IDENTITY, // no such joint: as modelled
+    };
+    let slots: Vec<glam::Mat4> = skin.slots.iter().zip(&skin.inverse_binds).map(slot).collect();
+    for (i, (joints, weights)) in data.joints.iter().zip(&data.weights).enumerate() {
+        let by = super::skin::blend(&slots, *joints, super::skin::normalized(*weights));
+        if let Some(at) = data.positions.get_mut(i) {
+            *at = by.transform_point3(*at);
         }
-        shadowless[id] = !casts;
-    }
-
-    /// Whether models showing `mesh` cast shadows (see
-    /// [`set_mesh_shadows`](Self::set_mesh_shadows)).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let material = ctx.gfx.default_material();
-    ///     let house = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(4.0), material);
-    ///     assert!(ctx.gfx.mesh_shadows(house));
-    /// });
-    /// ```
-    #[must_use]
-    pub fn mesh_shadows(&self, mesh: Mesh) -> bool {
-        // A stale handle reads the default, not the setting of the mesh
-        // made after it in its slot.
-        self.assets3d.mesh_slot(mesh.id).is_none() || self.assets3d.casts_shadows(mesh.id)
-    }
-
-    /// How many 3D models were drawn last frame: those the camera could
-    /// see, and those out of its view whose shadow can fall into it. Each
-    /// model counts once. A model in a shadow cascade whose map is kept
-    /// this frame ([`crate::render::Lighting::shadow_refresh`]) counts too.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// println!("{} models on screen", ctx.gfx.models_drawn());
-    /// # }
-    /// ```
-    #[must_use]
-    pub fn models_drawn(&self) -> usize {
-        self.frame3d.models
-    }
-
-    /// Makes TAA, temporal ambient occlusion and screen-space reflections
-    /// forget the frames before this one: call it when the camera cuts to
-    /// somewhere else (a teleport, a new scene), so the old view does not
-    /// blend into the new one. Call this after teleporting objects too:
-    /// on this frame no model has motion (the old position is not its past).
-    /// Auto exposure ([`Post::auto_exposure`](crate::render::Post::auto_exposure))
-    /// starts over at the exposure the new view needs, instead of adapting
-    /// to it.
-    ///
-    /// The engine resets by itself on a window resize or render scale
-    /// change, when temporal antialiasing or another screen effect is
-    /// turned on or off, after MSAA changes, shader reloads, presentation
-    /// interruptions or surface recreation, and when the camera jumps far
-    /// or turns sharply in one frame. A reset asked for on a frame that draws nothing applies
-    /// to the next frame that does.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(1, |ctx| {
-    ///     ctx.scene3d.post.anti_aliasing = ponko::render::AntiAliasing::Taa;
-    ///     ctx.scene3d.camera.position = vec3(500.0, 2.0, 0.0);
-    ///     ctx.gfx.reset_temporal_history();
-    /// });
-    /// ```
-    pub fn reset_temporal_history(&mut self) {
-        self.frame3d.motion.reset = true;
-    }
-
-    /// Gives `entity`'s model no motion on the next drawn frame, as
-    /// [`reset_temporal_history`](Self::reset_temporal_history) does for
-    /// every model, but leaving the rest of the picture's history alone.
-    /// Call it after teleporting one object, or when its animation snaps to
-    /// another pose (a cut between clips with no blend), so TAA and
-    /// temporal AO don't smear it along a path it never took. The frame
-    /// after, its motion is measured from where it was drawn on this one.
-    /// For a level-of-detail group, pass the group's entity; for a model
-    /// posed through [`SkinOf`](crate::anim::SkinOf), the model's.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(1, |ctx| {
-    ///     let hero = ctx.world.spawn((ponko::d3::Transform::default(),));
-    ///     ctx.world.get_mut::<ponko::d3::Transform>(hero).unwrap().position = vec3(100.0, 0.0, 0.0);
-    ///     ctx.gfx.reset_motion(hero);
-    /// });
-    /// ```
-    pub fn reset_motion(&mut self, entity: ponko_ecs::Entity) {
-        let motion = &mut self.frame3d.motion;
-        // Kept until a frame draws. Past this many (a crowd, or frames that
-        // draw nothing), the whole history is reset instead.
-        if motion.forget.len() >= super::motion::MAX_FORGET {
-            motion.forget.clear();
-            motion.reset = true;
-        } else if !motion.reset {
-            motion.forget.push(entity.to_bits());
+        if let Some(normal) = data.normals.get_mut(i) {
+            *normal = by.transform_vector3(*normal).normalize_or(*normal);
         }
     }
-
-    /// What each mesh cost to draw in the last frame: the models and
-    /// triangles the camera drew with it, and the same for the shadow maps,
-    /// most triangles first. For finding what makes a frame slow; it
-    /// allocates, so call it now and then, not every frame. Empty headless.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// fn heaviest(ctx: &mut Ctx) {
-    ///     for c in ctx.gfx.mesh_costs().iter().take(5) {
-    ///         let name = c.name.as_deref().unwrap_or("(made in code)");
-    ///         println!("{name}: {} models, {} + {} shadow triangles", c.models, c.triangles, c.shadow_triangles);
-    ///     }
-    /// }
-    /// # Game::new("t", 1, 1).system(heaviest).run_headless(1, |_| {});
-    /// ```
-    pub fn mesh_costs(&self) -> Vec<super::MeshCost> {
-        let mut out = Vec::new();
-        self.mesh_costs_into(&mut out);
-        out
-    }
-
-    /// Replaces `out` with [`mesh_costs`](Self::mesh_costs): largest triangle
-    /// total first, the mesh id breaking ties. The old contents are dropped,
-    /// and the vector and the records' name strings are reused, so only new
-    /// records or longer names allocate. `out` is empty headless or before any
-    /// draw.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// let mut costs = Vec::new();
-    /// let mut heaviest = move |ctx: &mut Ctx| {
-    ///     ctx.gfx.mesh_costs_into(&mut costs);
-    ///     for c in costs.iter().take(5) {
-    ///         println!("{} triangles", c.triangles + c.shadow_triangles);
-    ///     }
-    /// };
-    /// Game::new("t", 1, 1).system(move |ctx: &mut Ctx| heaviest(ctx)).run_headless(1, |_| {});
-    /// ```
-    pub fn mesh_costs_into(&self, out: &mut Vec<super::MeshCost>) {
-        let Some(renderer) = self.renderer.as_ref() else {
-            out.clear();
-            return;
-        };
-        let mut len = 0;
-        renderer.visit_mesh_costs(|slot, models, triangles, shadow_models, shadow_triangles| {
-            let mesh = self.assets3d.mesh_in_slot(slot);
-            let at = out[..len].iter().position(|c| c.mesh == mesh).unwrap_or_else(|| {
-                let at = len;
-                // Keep a loaded mesh's name with its handle when cost sorting
-                // changes the order relative to renderer runs.
-                if let Some(found) = out[at..].iter().position(|c| c.mesh == mesh) {
-                    out.swap(at, at + found);
-                }
-                if at == out.len() {
-                    out.push(super::MeshCost {
-                        mesh,
-                        name: None,
-                        models: 0,
-                        triangles: 0,
-                        shadow_models: 0,
-                        shadow_triangles: 0,
-                    });
-                }
-                let cost = &mut out[at];
-                cost.mesh = mesh;
-                cost.models = 0;
-                cost.triangles = 0;
-                cost.shadow_models = 0;
-                cost.shadow_triangles = 0;
-                if let Some((origin, _)) = self.assets3d.loaded.iter().find(|(_, m)| **m == mesh) {
-                    origin.display_into(cost.name.get_or_insert_with(String::new));
-                } else {
-                    cost.name = None;
-                }
-                len += 1;
-                at
-            });
-            let cost = &mut out[at];
-            cost.models += models;
-            cost.triangles += triangles;
-            cost.shadow_models += shadow_models;
-            cost.shadow_triangles += shadow_triangles;
-        });
-        out.truncate(len);
-        out.sort_unstable_by_key(|c| (std::cmp::Reverse(c.triangles + c.shadow_triangles), c.mesh.id));
-    }
-
-    /// Writes sampled skeleton morph channels to the models of `world`,
-    /// including SkinOf attachments. Automatic animators call this each
-    /// frame; call it after manual sampling. Unanimated weights retain their
-    /// current values.
-    /// ```
-    /// use ponko::prelude::*;
-    /// Game::new("morph", 1, 1).run_headless(0, |ctx| ctx.gfx.write_animated_morphs(&mut ctx.world));
-    /// ```
-    pub fn write_animated_morphs(&mut self, world: &mut World) {
-        let mut entities = std::mem::take(&mut self.assets3d.morph_entities);
-        entities.clear();
-        // Only models whose mesh has morph targets: this runs every frame,
-        // and a large world has hundreds of thousands of models.
-        let morphs = &self.assets3d.morphs;
-        if morphs.iter().all(Option::is_none) {
-            self.assets3d.morph_bases.clear();
-            self.assets3d.morph_entities = entities;
-            return;
-        }
-        // A morph is written only for a model posed by a skeleton (its own,
-        // or the one it is a `SkinOf`): only those are visited, not every
-        // model of the world.
-        let mut push = |(e, m): (ponko_ecs::Entity, &super::Model)| {
-            if morphs.get(m.mesh.slot() as usize).is_some_and(Option::is_some) {
-                entities.push(e);
-            }
-        };
-        world
-            .query::<(ponko_ecs::Entity, &super::Model)>()
-            .filter::<ponko_ecs::With<super::SkinOf>>()
-            .for_each(&mut push);
-        world
-            .query::<(ponko_ecs::Entity, &super::Model)>()
-            .filter::<(ponko_ecs::With<Skeleton>, ponko_ecs::Without<super::SkinOf>)>()
-            .for_each(&mut push);
-        for e in entities.iter().copied() {
-            let Some(mesh) = world.get::<super::Model>(e).map(|m| m.mesh) else {
-                continue;
-            };
-            let Some(morph) = self.assets3d.morphs.get(mesh.slot() as usize).and_then(|m| m.clone()) else {
-                continue;
-            };
-            let owner = world.get::<super::SkinOf>(e).map_or(e, |s| s.0);
-            if world.get::<Skeleton>(owner).is_none_or(|s| s.morphs.is_empty()) {
-                continue;
-            }
-            let mut weights = world
-                .get_mut::<super::MorphWeights>(e)
-                .map(|w| std::mem::take(&mut *w))
-                .unwrap_or_else(|| super::MorphWeights(morph.defaults.clone()));
-            let base = self
-                .assets3d
-                .morph_bases
-                .entry(e)
-                .or_insert_with(|| (mesh.id, weights.clone(), weights.clone()));
-            if base.0 != mesh.id {
-                base.0 = mesh.id;
-                base.1.clone_from(&weights);
-            }
-            for i in 0..weights.0.len().max(base.2.0.len()) {
-                if weights.get(i) != base.2.get(i) {
-                    base.1.set(i, weights.get(i));
-                }
-            }
-            world
-                .get::<Skeleton>(owner)
-                .unwrap()
-                .morphs
-                .write_base(&morph.names, &base.1, &mut weights);
-            base.2.clone_from(&weights);
-            if world.get::<super::MorphWeights>(e).is_some() {
-                *world.get_mut::<super::MorphWeights>(e).unwrap() = weights;
-            } else {
-                world.insert(e, weights);
-            }
-        }
-        self.assets3d.morph_bases.retain(|e, _| world.is_alive(*e));
-        self.assets3d.morph_entities = entities;
-    }
+    data.joints.clear();
+    data.weights.clear();
 }
 
 impl Ctx {
-    /// Engine side, before drawing: collect the visible models and hand
-    /// them, the camera and the light to the renderer.
-    /// What each target camera into a real render target sees.
-    pub(crate) fn collect_views(&mut self, skins: &super::SkinFrame, fallback: Option<Material>) {
+    /// The cameras that reflection probes look around with this frame.
+    fn capture_cameras(&mut self) -> Vec<super::TargetCamera> {
         let mut capture_cameras = Vec::new();
         self.gfx.frame3d.probe_bakes.clear();
         self.gfx.frame3d.probe_uploads.clear();
@@ -2866,6 +3025,53 @@ impl Ctx {
             }
         }
         self.gfx.frame3d.probe_refresh = steps;
+        capture_cameras
+    }
+
+    /// Lists every camera, light and probe this frame's characters can be
+    /// seen by, so that only those are posed.
+    fn list_viewers(&mut self, viewers: &mut super::pose::Viewers, captures: &[super::TargetCamera]) {
+        viewers.clear();
+        let scene = &self.scene3d;
+        let lighting = &scene.lighting;
+        let shadows = lighting.shadows;
+        let window = std::iter::once(&scene.camera).chain(scene.views.iter().map(|v| &v.camera));
+        for camera in window {
+            viewers.add_camera(camera);
+            if shadows && lighting.shadow_distance > 0.0 {
+                viewers.add_shadows(camera, lighting);
+            }
+        }
+        if let Some(held) = &scene.view_model {
+            viewers.add_camera(&held.camera(&scene.camera));
+        }
+        for target in scene.passes.target_cameras.iter().chain(captures) {
+            viewers.add_camera(&target.eye());
+        }
+        if lighting.gi.active() && self.gfx.assets3d.gi_supported {
+            viewers.add_box(lighting.gi.reach(scene.camera.position));
+        }
+        if shadows {
+            viewers.add_lamps(&self.world);
+        }
+    }
+
+    /// [`collect_views_of`](Self::collect_views_of) with this frame's
+    /// reflection probes.
+    #[cfg(any(test, feature = "bench-internals"))]
+    pub(crate) fn collect_views(&mut self, skins: &super::SkinFrame, fallback: Option<Material>) {
+        let captures = self.capture_cameras();
+        self.collect_views_of(skins, fallback, &captures);
+    }
+
+    /// What each target camera into a real render target sees, and each of
+    /// `capture_cameras`.
+    pub(crate) fn collect_views_of(
+        &mut self,
+        skins: &super::SkinFrame,
+        fallback: Option<Material>,
+        capture_cameras: &[super::TargetCamera],
+    ) {
         self.gfx.frame3d.probes.fill(Default::default());
         for (t, p) in self
             .world
@@ -2914,14 +3120,9 @@ impl Ctx {
             |id| targets.iter().any(|t| t.id == id),
         );
         let views = &mut frame3d.views;
-        let lighting = super::Lighting {
-            shadows: false,
-            gi: super::GlobalIllumination {
-                enabled: false,
-                ..self.scene3d.lighting.gi
-            },
-            ..self.scene3d.lighting
-        };
+        let mut lighting = self.scene3d.lighting;
+        lighting.shadows = false;
+        lighting.gi.enabled = false;
         let fill = FillView {
             assets: &self.gfx.assets3d,
             skins,
@@ -2962,21 +3163,34 @@ impl Ctx {
 
     /// Advances visual particle pools after frame systems.
     pub(crate) fn update_particles(&mut self) {
-        let dt = self.time.dt();
+        let passed = self.time.passed();
         let scene = &mut self.scene3d;
-        scene.weather.advance(scene.precipitation.as_ref(), dt);
-        let mut emitters = self
-            .world
-            .query::<(&mut super::ParticleEmitter3D, &super::Transform3D)>();
-        let mut any = emitters.count() > 0;
-        emitters.par_for_each(|(emitter, transform)| emitter.update(dt, transform));
-        let mut trails = self.world.query::<(&mut super::Trail3D, &super::Transform3D)>();
-        any |= trails.count() > 0;
-        trails.for_each(|(trail, transform)| trail.update(dt, transform.position));
-        any |= self.world.query::<&super::Line3D>().count() > 0;
-        if any && !self.headless && self.gfx.renderer.is_some() {
+        scene.weather.advance(scene.precipitation.as_ref(), passed.game);
+        #[cfg(feature = "physics3d")]
+        crate::roofs::update(self);
+        let any = self.advance_particles3d(passed) || self.world.query::<&super::Line3D>().count() > 0;
+        if any && self.gfx.renderer.is_some() {
             self.gfx.default_material(); // also initializes a particle-only 3D renderer
         }
+        if self.gfx.renderer.is_some() {
+            self.effects.models.follow(&self.world, &mut self.gfx);
+        }
+    }
+
+    /// Plays every 3D emitter and trail for the time that passed; whether
+    /// there is one.
+    pub(crate) fn advance_particles3d(&mut self, passed: Passed) -> bool {
+        let mut emitters = self
+            .world
+            .query::<(&mut super::ParticleEmitter3D, &super::Transform3D, Option<&RealTime>)>();
+        let mut any = emitters.count() > 0;
+        emitters.par_for_each(|(emitter, transform, real)| emitter.update(passed.of(real), transform));
+        let mut trails = self
+            .world
+            .query::<(&mut super::Trail3D, &super::Transform3D, Option<&RealTime>)>();
+        any |= trails.count() > 0;
+        trails.for_each(|(trail, transform, real)| trail.update(passed.of(real), transform.position));
+        any
     }
 
     /// One frame of 3D particle simulation without a GPU, for `ponko_bench`:
@@ -2995,11 +3209,41 @@ impl Ctx {
         live
     }
 
-    /// Advances every animator not in manual mode by this frame's time. The
+    /// Advances every animator not in manual mode by the game's clock. The
     /// game runs it after the frame systems, so draw systems (and the
     /// renderer) see this frame's pose.
     pub(crate) fn update_animators(&mut self) {
-        let dt = self.time.dt();
+        #[cfg(debug_assertions)]
+        self.world
+            .query::<(ponko_ecs::Entity, &super::Animator, &super::CharacterAnimator)>()
+            .for_each(|(e, ..)| {
+                // Said, not a panic: a level file or the editor can put a
+                // CharacterAnimator on an entity the game animates itself.
+                static TOLD: std::sync::Once = std::sync::Once::new();
+                TOLD.call_once(|| ponko_base::say!(Warn,
+                    "{e:?} has an Animator and a CharacterAnimator, and both pose its skeleton: remove the Animator to play clips by name, or the CharacterAnimator to use the graph"
+                ));
+            });
+        self.advance_animators(self.time.passed());
+        #[cfg(feature = "physics3d")]
+        {
+            // Frames show a moment between two ticks.
+            self.physics3d.zones.ahead = self.time.fixed_alpha() * self.time.fixed_dt();
+        }
+        super::gltf_motion::frame(self);
+        self.gfx.write_animated_morphs(&mut self.world);
+    }
+
+    /// Plays every [`Animator`](super::Animator) that isn't manual and every
+    /// [`CharacterAnimator`](super::CharacterAnimator) for the time that
+    /// passed and poses their skeletons.
+    pub(crate) fn advance_animators(&mut self, passed: Passed) {
+        self.load_characters();
+        self.follow_characters(passed);
+        #[cfg(feature = "physics3d")]
+        {
+            self.physics3d.zones.ahead += passed.game;
+        }
         #[cfg(feature = "physics3d")]
         let mut finished: Vec<ponko_ecs::Entity> = Vec::new();
         #[cfg(feature = "physics3d")]
@@ -3013,8 +3257,10 @@ impl Ctx {
                     &mut super::Animator,
                     &mut Skeleton,
                     &mut crate::d3::Ragdoll,
+                    Option<&RealTime>,
                 )>()
-                .for_each(|(e, animator, skeleton, ragdoll)| {
+                .for_each(|(e, animator, skeleton, ragdoll, real)| {
+                    let dt = passed.of(real);
                     if ragdoll.is_blending() {
                         if !animator.manual {
                             animator.update(dt, skeleton);
@@ -3025,11 +3271,23 @@ impl Ctx {
                     }
                 });
             self.world
-                .query::<(ponko_ecs::Entity, &mut Skeleton, &mut crate::d3::Ragdoll)>()
+                .query::<(
+                    ponko_ecs::Entity,
+                    Option<&mut super::CharacterAnimator>,
+                    &mut Skeleton,
+                    &mut crate::d3::Ragdoll,
+                    Option<&RealTime>,
+                )>()
                 .filter::<ponko_ecs::Without<super::Animator>>()
-                .for_each(|(e, skeleton, ragdoll)| {
-                    if ragdoll.is_blending() && crate::physics3d_impl::blend_back(ragdoll, skeleton, dt) {
-                        finished.push(e);
+                .for_each(|(e, animator, skeleton, ragdoll, real)| {
+                    let dt = passed.of(real);
+                    if ragdoll.is_blending() {
+                        if let Some(animator) = animator {
+                            animator.update(dt, skeleton);
+                        }
+                        if crate::physics3d_impl::blend_back(ragdoll, skeleton, dt) {
+                            finished.push(e);
+                        }
                     }
                 });
             for e in finished.drain(..) {
@@ -3037,23 +3295,39 @@ impl Ctx {
             }
         }
         #[allow(unused_mut)]
-        let mut animated = self
-            .world
-            .query::<(&mut super::Animator, &mut Skeleton, Option<&mut super::Transform3D>)>();
+        let mut animated = self.world.query::<(
+            &mut super::Animator,
+            &mut Skeleton,
+            Option<&mut super::Transform3D>,
+            Option<&RealTime>,
+        )>();
         #[cfg(feature = "physics3d")]
         let mut animated = animated.filter::<ponko_ecs::Without<crate::d3::Ragdoll>>();
-        animated.for_each(|(animator, skeleton, transform)| {
+        // Clocks, events and root motion; the poses come when they are read.
+        animated.par_for_each(|(animator, skeleton, transform, real)| {
             if animator.manual {
                 return;
             }
-            animator.update(dt, skeleton);
+            animator.update(passed.of(real), skeleton);
             if let (true, Some(t)) = (animator.apply_root_motion, transform) {
-                let motion = animator.root_motion();
-                t.position += t.rotation * (motion.position * t.scale);
-                t.rotation = (t.rotation * motion.rotation).normalize();
+                animator.root_motion().apply(t);
             }
         });
-        self.gfx.write_animated_morphs(&mut self.world);
+        #[allow(unused_mut)]
+        let mut characters = self.world.query::<(
+            &mut super::CharacterAnimator,
+            &mut Skeleton,
+            Option<&mut super::Transform3D>,
+            Option<&RealTime>,
+        )>();
+        #[cfg(feature = "physics3d")]
+        let mut characters = characters.filter::<ponko_ecs::Without<crate::d3::Ragdoll>>();
+        characters.par_for_each(|(animator, skeleton, transform, real)| {
+            animator.update(passed.of(real), skeleton);
+            if let (true, Some(t)) = (animator.moves(), transform) {
+                animator.root_motion().apply(t);
+            }
+        });
     }
 
     /// The screen effects, target effects and compute passes (of both
@@ -3176,7 +3450,7 @@ impl Ctx {
             return;
         }
         self.gfx.apply_animated_materials(&mut self.world);
-        let time = (self.time.elapsed(), self.time.dt());
+        let time = (self.time.game_time(), self.time.game_dt());
         self.gfx.assets3d.decals_supported = self.gfx.supports_decals();
         self.gfx.assets3d.gi_supported = self.gfx.renderer.as_ref().is_some_and(|r| r.supports_gi());
         if self.gfx.assets3d.baked_upload.is_some() {
@@ -3202,22 +3476,28 @@ impl Ctx {
         let collect = COLLECT.begin();
         // Frame generation reads the moved models' motion too (to place them
         // half way between two frames).
-        let motion = self.scene3d.post.anti_aliasing == super::AntiAliasing::Taa
-            || (self.scene3d.post.ao_temporal && self.scene3d.post.ambient_occlusion.enabled)
-            || self.gfx.frame_generation();
+        let cap = self
+            .gfx
+            .renderer
+            .as_ref()
+            .map_or(1.0, crate::render::Renderer::window_render_scale_cap);
+        let motion = self.scene3d.post.reads_motion(cap) || self.gfx.frame_generation();
         // Held items in front of the camera as it is now, after every system.
         let view_model = self.scene3d.view_model;
-        super::view_model::place_held_items(&mut self.world, &self.scene3d.camera, view_model.as_ref());
+        super::held_item::place_held_items(&mut self.world, &self.scene3d.camera, view_model.as_ref());
         let mut skins = std::mem::take(&mut self.gfx.frame3d.skins);
         // The last frame's poses are kept only while something reads motion.
         skins.motion = motion;
+        let captures = self.capture_cameras();
+        self.list_viewers(&mut skins.viewers, &captures);
         {
             crate::profile_scope!("render/collect/skins");
+            crate::three::joints::pose_skeletons(&mut self.world, &mut skins, &self.gfx.assets3d);
             skins.collect(&mut self.world, &self.gfx.assets3d);
         }
         {
             crate::profile_scope!("render/collect/target_views");
-            self.collect_views(&skins, fallback);
+            self.collect_views_of(&skins, fallback, &captures);
         }
         let Some(renderer) = self.gfx.renderer.as_mut() else {
             return;
@@ -3227,7 +3507,9 @@ impl Ctx {
         self.gfx.frame3d.lod = self.scene3d.lod;
         self.gfx.frame3d.lod_dt = Some(self.time.frame_dt());
         self.gfx.frame3d.motion.enabled = motion;
-        if !self.scene3d.camera.occlusion_culling {
+        // What shows through walls must be drawn behind them.
+        let occlusion = self.scene3d.camera.occlusion_culling && self.gfx.assets3d.in_front == 0;
+        if !occlusion {
             self.gfx.frame3d.occlusion = None;
         } else {
             renderer.replace_occlusion(&mut self.gfx.frame3d.occlusion);
@@ -3253,12 +3535,13 @@ impl Ctx {
         let origin = self.gfx.world_origin.position();
         let falling = self.scene3d.precipitation.as_ref();
         let weather = &self.scene3d.weather;
-        let rain_from = |camera: &super::Camera3D| precipitation_seen_by(falling, weather, camera, origin);
-        self.gfx.frame3d.precipitation = precipitation_seen_by(falling, weather, &self.scene3d.camera, origin);
+        let roofs = &self.scene3d.roofs[..];
+        self.gfx.frame3d.precipitation = precipitation_seen_by(falling, roofs, weather, &self.scene3d.camera, origin);
         self.gfx.frame3d.weather = weather.shader_values();
         self.gfx.frame3d.weather_map = super::MapWindow::around(falling, self.scene3d.camera.position);
         // Each target camera's own, from where it looks (not into a probe's
         // capture or an icon's world of its own).
+        let rain_from = |camera: &super::Camera3D| precipitation_seen_by(falling, roofs, weather, camera, origin);
         for view in &mut self.gfx.frame3d.views {
             let drawn = view.particles && !view.isolated;
             let eye = view.eye.filter(|_| drawn);
@@ -3279,6 +3562,7 @@ impl Ctx {
                 &mut self.gfx.frame3d,
                 &self.scene3d,
                 &skins,
+                cap,
             );
         } else {
             self.gfx.frame3d.window_views.clear();
@@ -3289,6 +3573,7 @@ impl Ctx {
             frame.weather = weather;
             frame.precipitation = precipitation_seen_by(
                 self.scene3d.precipitation.as_ref(),
+                &self.scene3d.roofs,
                 &self.scene3d.weather,
                 &view.camera,
                 origin,
@@ -3329,7 +3614,7 @@ impl Ctx {
             camera: self.scene3d.camera.position,
             post: &self.scene3d.post,
             time,
-            occlusion: self.scene3d.camera.occlusion_culling,
+            occlusion,
         };
         let prepared = if views_on {
             let clear = self.gfx.clear_color;
@@ -3367,41 +3652,37 @@ impl Ctx {
 /// The rain or snow drawn round `camera`, if any falls.
 fn precipitation_seen_by(
     falling: Option<&super::Precipitation>,
+    roofs: &[super::PrecipitationCover],
     weather: &super::Weather,
     camera: &super::Camera3D,
     origin: glam::DVec3,
 ) -> Option<super::PrecipitationDraw> {
-    falling.and_then(|p| super::PrecipitationDraw::new(p, weather, camera, origin))
+    falling.and_then(|p| super::PrecipitationDraw::new(p, roofs, weather, camera, origin))
 }
 
 /// Collects what each window view (`SceneSettings::views`) draws, each
 /// into a frame of its own: its camera's models (on its layers), lights
 /// and particles. The shadow maps, poses, probes and screen effects are
-/// the main frame's.
+/// the main frame's. `cap`: the largest render scale the window allows.
 pub(crate) fn collect_window_views(
     world: &mut ponko_ecs::World,
     assets: &super::Assets3D,
     main: &mut super::Frame3D,
     settings: &super::SceneSettings,
     skins: &super::SkinFrame,
+    cap: f32,
 ) {
     let mut frames = std::mem::take(&mut main.window_views);
     frames.resize_with(settings.views.len(), Default::default);
-    let lighting = super::Lighting {
-        shadows: false,
-        gi: super::GlobalIllumination {
-            enabled: false,
-            ..settings.lighting.gi
-        },
-        ..settings.lighting
-    };
+    let mut lighting = settings.lighting;
+    lighting.shadows = false;
+    lighting.gi.enabled = false;
     for (frame, view) in frames.iter_mut().zip(&settings.views) {
         let post = view.post.as_ref().unwrap_or(&settings.post);
         frame.size_limit = main.size_limit;
         frame.lod = settings.lod;
         frame.lod_dt = main.lod_dt;
-        frame.motion.enabled =
-            post.anti_aliasing == super::AntiAliasing::Taa || (post.ao_temporal && post.ambient_occlusion.enabled);
+        frame.motion.enabled = post.reads_motion(cap);
         frame.occlusion = None;
         // The main frame's local light shadows (planned for every camera).
         frame.lights.share_shadows(&main.lights);
@@ -3460,8 +3741,7 @@ impl FillView<'_> {
         isolated: bool,
     ) {
         let size = (camera.target.width(), camera.target.height());
-        let mut eye = camera.camera;
-        eye.set_viewport(glam::Vec2::new(size.0 as f32, size.1 as f32));
+        let eye = camera.eye();
         view.frame.lod = self.lod;
         view.frame.lod_dt = Some(self.dt);
         view.frame.cull_box = camera.cull_box;
@@ -3540,9 +3820,9 @@ mod clip_tests {
             AnimationClip::new("idle", &skeleton, vec![]),
             AnimationClip::new("walk", &skeleton, vec![]),
         ];
-        ctx.gfx.assets3d.loaded.insert(file.clone(), Mesh { id: 0 });
-        ctx.gfx.assets3d.loaded_skeletons.insert(file.clone(), skeleton);
-        ctx.gfx.assets3d.loaded_clips.insert(file, clips);
+        ctx.gfx.files3d.loaded.insert(file.clone(), Mesh { id: 0 });
+        ctx.gfx.files3d.loaded_skeletons.insert(file.clone(), skeleton);
+        ctx.gfx.files3d.loaded_clips.insert(file, clips);
         (ctx, path)
     }
 
@@ -3573,9 +3853,9 @@ mod clip_tests {
         };
         let skeleton = Skeleton::new(vec![]);
         let clips = vec![AnimationClip::new("idle", &skeleton, vec![])];
-        ctx.gfx.assets3d.loaded.insert(origin.clone(), Mesh { id: 0 });
-        ctx.gfx.assets3d.loaded_skeletons.insert(origin.clone(), skeleton);
-        ctx.gfx.assets3d.loaded_clips.insert(origin, clips);
+        ctx.gfx.files3d.loaded.insert(origin.clone(), Mesh { id: 0 });
+        ctx.gfx.files3d.loaded_skeletons.insert(origin.clone(), skeleton);
+        ctx.gfx.files3d.loaded_clips.insert(origin, clips);
         // The source's bytes are never read: the cache is asked first.
         assert_eq!(ctx.gfx.load_clip("hero.glb", "idle").name(), "idle");
         assert_eq!(ctx.gfx.load_clips("hero.glb").len(), 1);
@@ -3595,47 +3875,13 @@ mod clip_tests {
 }
 
 #[cfg(test)]
-mod texture_uv_tests {
-    use super::*;
-    use crate::texture::Texture;
-    use glam::Vec2;
-
-    #[test]
-    fn gpu_uniform_extends_only_for_independent_mappings() {
-        let image = Some(Texture::new(1, 1, 1));
-        let shared = MaterialDesc::default()
-            .with_texture(image)
-            .with_emissive_map(image)
-            .with_normal_map(image)
-            .with_orm_map(image);
-        let gpu = GpuMaterialDesc::new(&shared);
-        assert_eq!(gpu.with_uniform_bytes(|bytes| bytes.len()), 320);
-
-        let mut separate = shared;
-        for (i, map) in TextureMap::ALL.into_iter().skip(1).take(4).enumerate() {
-            separate = separate.with_map_texture_transform(
-                map,
-                super::super::TextureTransform::IDENTITY.with_offset(Vec2::new((i + 1) as f32, 0.0)),
-            );
-        }
-        let gpu = GpuMaterialDesc::new(&separate);
-        assert_eq!(gpu.with_uniform_bytes(|bytes| bytes.len()), 432);
-        let uv = gpu.uv.unwrap();
-        let entry = |map: TextureMap| (uv.indices[0] >> (2 * map as u32)) & 3;
-        assert_eq!(entry(TextureMap::MetallicRoughness), 3);
-        assert_eq!(entry(TextureMap::Occlusion), 0);
-        assert_eq!(gpu.uniform.uv_transform[0], [1.0, 0.0, 0.0, 0.0]);
-    }
-}
-
-#[cfg(test)]
 mod update_mesh_tests {
     use crate::prelude::*;
     use crate::render::MeshData;
 
     #[test]
     fn a_mesh_of_several_materials_keeps_its_geometry() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let (a, b) = (ctx.gfx.default_material(), ctx.gfx.create_material(Default::default()));
             let cube = MeshData::cube(1.0);
             let two = ctx

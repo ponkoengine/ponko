@@ -67,7 +67,7 @@ fn answers(nav: &NavMesh) -> Vec<Option<Vec<[u32; 3]>>> {
     for (i, &a) in points.iter().enumerate() {
         out.push(nav.sample_position(a, 3.0).map(|p| vec![bits(p)]));
         for &b in points.iter().skip(i + 1).step_by(7) {
-            out.push(nav.find_path(a, b).map(|p| p.into_iter().map(bits).collect()));
+            out.push(nav.find_path(a, b).ok().map(|p| p.into_iter().map(bits).collect()));
         }
     }
     out
@@ -108,11 +108,11 @@ fn the_same_inputs_save_the_same_bytes() {
 fn a_loaded_navmesh_blocks_and_reopens_with_obstacles_as_the_baked_one_does() {
     let mut baked = bake(false);
     let mut loaded = NavMesh::from_bytes(&baked.to_bytes()).unwrap();
-    let wall = [NavObstacle::new(vec3(0.0, 1.0, 0.0), vec3(1.0, 1.0, 12.0))];
+    let wall = [NavObstacle::cuboid(vec3(0.0, 1.0, 0.0), vec3(2.0, 2.0, 24.0))];
     for nav in [&mut baked, &mut loaded] {
         nav.set_obstacles(&wall);
     }
-    assert!(baked.find_path(vec3(-5.0, 0.0, 0.0), vec3(5.0, 0.0, 0.0)).is_some());
+    assert!(baked.find_path(vec3(-5.0, 0.0, 0.0), vec3(5.0, 0.0, 0.0)).is_ok());
     assert_eq!(answers(&baked), answers(&loaded));
     for nav in [&mut baked, &mut loaded] {
         nav.set_obstacles(&[]);
@@ -124,9 +124,9 @@ fn a_loaded_navmesh_blocks_and_reopens_with_obstacles_as_the_baked_one_does() {
 fn a_loaded_navmesh_carves_as_the_baked_one_does() {
     let mut baked = bake(true);
     let mut loaded = NavMesh::from_bytes(&baked.to_bytes()).unwrap();
-    let mut a = NavObstacle::new(vec3(-4.0, 1.0, 6.0), vec3(2.0, 1.0, 3.0));
+    let mut a = NavObstacle::cuboid(vec3(-4.0, 1.0, 6.0), vec3(4.0, 2.0, 6.0));
     a.carve = true;
-    let mut b = NavObstacle::cylinder(vec3(8.0, 1.0, -4.0), 2.5, 1.0);
+    let mut b = NavObstacle::cylinder(vec3(8.0, 1.0, -4.0), 2.0, 2.5);
     b.carve = true;
     let uncarved = answers(&baked);
     for nav in [&mut baked, &mut loaded] {
@@ -156,17 +156,17 @@ fn a_loaded_navmesh_carves_as_the_baked_one_does() {
 fn saving_after_carving_saves_the_bake_not_the_carved_tiles() {
     let mut baked = bake(true);
     let before = baked.to_bytes();
-    let mut hole = NavObstacle::new(vec3(-4.0, 1.0, 6.0), vec3(3.0, 1.0, 3.0));
+    let mut hole = NavObstacle::cuboid(vec3(0.0, 1.0, 0.0), vec3(6.0, 2.0, 6.0));
     hole.carve = true;
     baked.set_obstacles(&[hole]);
     drain(&mut baked);
-    assert!(baked.find_path(vec3(-10.0, 0.0, 6.0), vec3(2.0, 0.0, 6.0)).is_some());
-    assert!(baked.sample_position(vec3(-4.0, 0.0, 6.0), 0.2).is_none(), "carved");
+    assert!(baked.find_path(vec3(-6.0, 0.0, 0.0), vec3(6.0, 0.0, 0.0)).is_ok());
+    assert!(baked.sample_position(vec3(0.0, 0.0, 0.0), 0.2).is_none(), "carved");
     assert_eq!(baked.to_bytes(), before, "the file is the bake, carved or not");
     // A mesh loaded from it is the uncarved one; the obstacles come back
     // with the world, as they do after a bake.
     let mut loaded = NavMesh::from_bytes(&baked.to_bytes()).unwrap();
-    assert!(loaded.sample_position(vec3(-4.0, 0.0, 6.0), 0.2).is_some());
+    assert!(loaded.sample_position(vec3(0.0, 0.0, 0.0), 0.2).is_some());
     loaded.set_obstacles(&[hole]);
     drain(&mut loaded);
     assert_eq!(answers(&loaded), answers(&baked));
@@ -181,7 +181,7 @@ fn agents_walk_a_loaded_navmesh_exactly_as_they_walk_the_baked_one() {
             .setup(move |ctx| {
                 ctx.world.insert_resource(nav);
                 ctx.world
-                    .spawn((NavObstacle::new(vec3(0.0, 1.0, 0.0), vec3(1.0, 1.0, 6.0)),));
+                    .spawn((NavObstacle::cuboid(vec3(0.0, 1.0, 0.0), vec3(2.0, 2.0, 12.0)),));
                 for i in 0..8 {
                     let start = vec3(-18.0 + i as f32, 0.0, -16.0);
                     let agent = NavAgent {
@@ -226,14 +226,16 @@ fn the_inputs_hash_changes_with_any_geometry_or_setting_and_with_nothing_else() 
     let hash = |sources: &[NavSource], settings: &NavBakeSettings| NavMesh::hash_inputs(sources, settings);
     let base = hash(&sources, &settings);
 
-    // The same triangles in other sources: the same bake, the same hash.
-    let (first, rest) = sources.split_at(1);
-    let (head, tail) = rest.split_at(2);
+    // Sources without triangles bake the same.
+    let padded = [vec![NavSource::default()], sources.clone()].concat();
+    assert_eq!(base, hash(&padded, &settings));
+    // Two houses in one source aren't: the floor inside is open then.
     let merged = NavSource {
-        triangles: first.iter().chain(head).flat_map(|s| s.triangles.clone()).collect(),
+        triangles: sources[..3].iter().flat_map(|s| s.triangles.clone()).collect(),
+        ..Default::default()
     };
-    let regrouped = [vec![merged], tail.to_vec()].concat();
-    assert_eq!(base, hash(&regrouped, &settings));
+    let regrouped = [vec![merged], sources[3..].to_vec()].concat();
+    assert_ne!(base, hash(&regrouped, &settings));
 
     // One vertex moved by one bit.
     let mut moved = sources.clone();
@@ -252,10 +254,10 @@ fn the_inputs_hash_changes_with_any_geometry_or_setting_and_with_nothing_else() 
     let changed = [
         settings.with_agent_radius(0.31),
         settings.with_agent_height(1.9),
-        settings.with_max_climb(0.5),
-        settings.with_max_slope(40.0),
+        settings.with_step_height(0.5),
+        settings.with_max_slope(40f32.to_radians()),
         settings.with_cell_size(0.25),
-        settings.with_cell_height(0.12),
+        settings.with_cell_height(0.06),
         settings.with_tile_size(48),
         settings.with_carving(true),
     ];
@@ -296,7 +298,7 @@ fn a_navmesh_loads_from_the_asset_sources() {
     let files = MemorySource::new("test")
         .with("village.nav", baked.to_bytes())
         .with("bad.nav", b"PONKONAV".to_vec());
-    Game::new("nav", 1, 1).run_headless(0, |ctx| {
+    Game::new("nav", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(files);
         let loaded = NavMesh::load(ctx, "village.nav").unwrap();
         assert_eq!(answers(&loaded), expected);

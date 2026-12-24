@@ -1,8 +1,10 @@
 //! What a headless C game can play and see: the pointer moved by hand or
 //! by a scenario, the sounds it started, whether it asked to quit, zooming
 //! at a point, and drawing and sounds from inside a query callback.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::{filter2d, get_camera3d, style2d};
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
@@ -227,6 +229,61 @@ fn zooming_at_a_point_keeps_the_world_point_under_it() {
     });
 }
 
+#[test]
+fn the_camera_fits_a_field_into_the_window() {
+    let rect = |x, y, right, bottom| PonkoRect {
+        min: v2(x, y),
+        max: v2(right, bottom),
+    };
+    with_ctx(|ctx| unsafe {
+        let mut camera = PonkoCamera {
+            position: v2(0.0, 0.0),
+            zoom: 1.0,
+        };
+        let field = rect(0.0, 0.0, 100.0, 300.0);
+        assert_eq!(ponko_ctx_camera_fit(ctx, field, rect(0.0, 0.0, 800.0, 600.0)), PONKO_OK);
+        assert_eq!(ponko_ctx_camera(ctx, &mut camera), PONKO_OK);
+        assert_eq!(camera.zoom, 2.0);
+        let mut corner = v2(0.0, 0.0);
+        assert_eq!(ponko_ctx_world_to_screen(ctx, v2(0.0, 0.0), &mut corner), PONKO_OK);
+        assert_eq!(corner, v2(300.0, 0.0), "centered");
+        // A minimized window has no room, and keeps the camera.
+        assert_eq!(ponko_ctx_camera_fit(ctx, field, rect(0.0, 0.0, 0.0, 0.0)), PONKO_OK);
+        let nan = rect(0.0, 0.0, f32::NAN, 1.0);
+        assert_eq!(ponko_ctx_camera_fit(ctx, field, nan), PONKO_INVALID_ARGUMENT);
+        assert_eq!(ponko_ctx_camera(ctx, &mut camera), PONKO_OK);
+        assert_eq!(camera.zoom, 2.0);
+    });
+}
+
+#[test]
+fn smooth_motion_goes_on_and_off() {
+    unsafe {
+        let world = ponko_world_new();
+        let mut e = 0;
+        assert_eq!(ponko_spawn(world, null(), 0, &mut e), PONKO_OK);
+        let mut on = true;
+        for wanted in [false, true, true, false] {
+            assert_eq!(ponko_world_set_smooth_motion(world, e, wanted), PONKO_OK);
+            assert_eq!(ponko_world_is_smooth_motion(world, e, &mut on), PONKO_OK);
+            assert_eq!(on, wanted);
+            assert_eq!(ponko_world_set_real_time(world, e, !wanted), PONKO_OK);
+            assert_eq!(ponko_world_is_real_time(world, e, &mut on), PONKO_OK);
+            assert_eq!(on, !wanted);
+        }
+        assert_eq!(
+            ponko_world_is_smooth_motion(world, e, null_mut()),
+            PONKO_INVALID_ARGUMENT
+        );
+        assert_eq!(ponko_despawn(world, e), PONKO_OK);
+        assert_eq!(ponko_world_set_smooth_motion(world, e, true), PONKO_NOT_FOUND);
+        assert_eq!(ponko_world_is_smooth_motion(world, e, &mut on), PONKO_NOT_FOUND);
+        assert_eq!(ponko_world_set_real_time(world, e, true), PONKO_NOT_FOUND);
+        assert_eq!(ponko_world_is_real_time(world, e, &mut on), PONKO_NOT_FOUND);
+        ponko_world_free(world);
+    }
+}
+
 struct Visit {
     ctx: *mut PonkoCtx,
     sound: PonkoSound,
@@ -246,8 +303,14 @@ unsafe extern "C" fn draw_each(chunk: *const PonkoChunk, user: *mut c_void) {
             };
             let style = ponko_debug_style_default();
             visit.statuses.extend([
-                ponko_ctx_debug_circle2d(ctx, v2(10.0, 10.0), 5.0, white, &style),
-                ponko_ctx_debug_text2d(ctx, v2(10.0, 10.0), c"idle".as_ptr(), white, null()),
+                ponko_ctx_debug_circle2d_ex(ctx, v2(10.0, 10.0), 5.0, white, &style2d(style)),
+                ponko_ctx_debug_text2d_ex(
+                    ctx,
+                    v2(10.0, 10.0),
+                    c"idle".as_ptr(),
+                    white,
+                    &style2d(ponko_debug_style_default()),
+                ),
                 ponko_ctx_draw_rect(
                     ctx,
                     PonkoRect {
@@ -336,13 +399,12 @@ unsafe extern "C" fn probe_physics(chunk: *const PonkoChunk, user: *mut c_void) 
             let mut statuses = Vec::new();
             let (mut found, mut hit) = (true, PonkoRayHit::default());
             let all = ponko_collision_groups_all();
-            statuses.push(ponko_ctx_cast_ray2d(
+            statuses.push(ponko_ctx_cast_ray2d_ex(
                 ctx,
                 v2(0.0, 0.0),
                 v2(0.0, 1.0),
                 50.0,
-                Default::default(),
-                all,
+                &filter2d(Default::default(), all),
                 &mut found,
                 &mut hit,
             ));
@@ -420,7 +482,7 @@ fn physics_queries_and_the_camera_rig_work_inside_a_query_callback_but_not_a_par
             "two entities, four calls each"
         );
         let mut camera: PonkoCamera3D = std::mem::zeroed();
-        assert_eq!(ponko_ctx_camera3d(ctx, &mut camera), PONKO_OK);
+        assert_eq!(get_camera3d(ctx, &mut camera), PONKO_OK);
         assert!(
             camera.position.x > 5.0,
             "the rig followed the last one: {:?}",
@@ -477,11 +539,11 @@ fn c_aseprite_loads_frames_and_starts_tags_on_live_entities() {
             PONKO_NOT_FOUND
         );
         assert_eq!(
-            ponko_ctx_play_aseprite(ctx, entity, path.as_ptr(), false, c"Missing".as_ptr(), null()),
+            ponko_ctx_play_sprite(ctx, entity, path.as_ptr(), null(), c"Missing".as_ptr(), null(), false),
             PONKO_NOT_FOUND
         );
         assert_eq!(
-            ponko_ctx_play_aseprite(ctx, entity, path.as_ptr(), false, c"Run".as_ptr(), null()),
+            ponko_ctx_play_sprite(ctx, entity, path.as_ptr(), null(), c"Run".as_ptr(), null(), false),
             PONKO_OK
         );
         let mut component = 0;

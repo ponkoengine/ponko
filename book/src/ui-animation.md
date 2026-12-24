@@ -17,14 +17,16 @@ optional and all off until you ask for them:
 - **Screen transitions.** A screen fades, slides or scales in when it is
   pushed and out when it is popped (by your code, Escape or a closing
   button).
-- **Tweens and timelines.** Any node's opacity, scale, offset, background,
-  text color, width or height goes to a value over time; several tweens
+- **Tweens and timelines.** Any node's opacity, scale, stretch, turn, offset,
+  background, text color, width or height goes to a value over time; several tweens
   placed in time make a timeline that can repeat.
+- **Cards.** A node [flips, flies to another parent](#a-hand-of-cards) or
+  glides to where a layout puts it now.
 
-The easing curves are CSS-style cubic beziers (`ponko::skeleton2d::Bezier`): `Bezier::EASE_OUT` for things arriving (the default),
-`EASE_IN` for things leaving, `EASE_IN_OUT`, `EASE`, `LINEAR` and
-`BACK_OUT`, which overshoots a little and settles. They are the same curves
-the 2D skeleton clips use.
+The easing curves are the ones that [tweens in the world](tweens.md) use
+(`Ease`): `Ease::OUT` for things arriving (the default), `Ease::IN` for things
+leaving, `Ease::BACK_OUT`, which goes a little too far and settles, and
+[the rest](tweens.md#easing).
 
 ## Smooth states and a menu that slides in
 
@@ -34,11 +36,12 @@ the 2D skeleton clips use.
 ```rust
 use ponko::ui::{UiLayout, UiScreenTransition, UiTheme, UiTransition};
 
-// Controls ease between their states; a press pushes them in a little.
+// Controls ease between their states over 0.1 s, and a press pushes them in
+// a little. Slower, and further:
 ctx.ui.set_theme(UiTheme {
-    transition: UiTransition::new(0.12),
-    press_scale: 0.96,
-    ..UiTheme::dark()
+    transition: UiTransition::new(0.2),
+    press_scale: 0.94,
+    ..UiTheme::default()
 });
 
 // The pause menu fades and rises in, and fades out.
@@ -88,7 +91,7 @@ or back and forth. Build it once and play it with `ui.play(node, &timeline)`
 as often as you like.
 
 ```rust
-use ponko::skeleton2d::Bezier;
+use ponko::tween::Ease;
 use ponko::ui::{UiEvent, UiLayout, UiRepeat, UiTimeline, UiTween};
 
 let root = ctx.ui.root().layout(UiLayout::fill()).id();
@@ -100,13 +103,13 @@ ctx.ui.push_modeless(root);
 // because its first tween has a start value.
 let pop_in = UiTimeline::new()
     .at(0.3, UiTween::opacity(1.0).from(0.0).seconds(0.15))
-    .with(UiTween::scale(1.2).from(0.5).seconds(0.15).with_ease(Bezier::BACK_OUT))
+    .with(UiTween::scale(1.2).from(0.5).seconds(0.15).ease(Ease::BACK_OUT))
     .then(UiTween::scale(1.0).seconds(0.1));
 ctx.ui.play(badge, &pop_in);
 
 // A gentle pulse until stopped.
 let pulse = UiTimeline::new()
-    .then(UiTween::scale(1.05).seconds(0.6).with_ease(Bezier::EASE_IN_OUT))
+    .then(UiTween::scale(1.05).seconds(0.6).ease(Ease::IN_OUT))
     .repeat(UiRepeat::PingPong);
 ctx.ui.play(badge, &pulse); // takes over the scale; the fade goes on
 
@@ -121,17 +124,70 @@ for event in ctx.ui.events() {
 }
 ```
 
-Opacity, scale and offset are drawn, not laid out: the node and its children
-fade, scale (around the node's centre) and move together, and input and
-layout keep using its place (`ui.rect`). Background and text color change the
+Opacity, scale, stretch and offset are drawn, not laid out: the node and its
+children fade, scale (around the node's [pivot](#a-hand-of-cards), its centre by
+default) and move together, and input and layout keep using its place
+(`ui.rect`). A turn is drawn too, but the node is clicked where it is drawn
+turned. Background and text color change the
 node's paint; width and height change its layout, so its neighbours move.
 Opacity fades each piece of a node and its children on its own, unless the
 node fades as a group (below): half way, a child lets a little of its parent
 show through it, and overlapping children show through each other.
 `ui.drawn(node)` says how a node is drawn now (its rectangle after
-animation, its opacity and scale, its fill), which is what a headless test
+animation, its opacity, scale and turn, its fill), which is what a headless test
 reads. `ui.stop_animations(node)` stops a node's tweens where they are, and
 `ui.is_animating(node)` tells whether anything moves it.
+
+## A hand of cards
+
+The example `ui_cards` (`cargo run --example ui_cards`) deals a hand from a deck.
+Its table is a menu file; the cards are parts of one picture. A sheet's
+`image(n)` is one frame of it for the UI, and `UiImage::from(texture).region(rect)`
+any other part; `ui.set_image(node, ..)` shows another one later.
+
+```rust,no_run
+{{#include ../../examples/ui_cards.rs:deal}}
+# struct Cards { sheet: SpriteSheet, deck: UiId, hand: UiId, held: Vec<UiId> }
+# use ponko::prelude::*;
+# use ponko::ui::{fan, UiImage, UiPin};
+# const NAMES: [&str; 8] = [""; 8];
+# const BACK: u32 = 0;
+# const SIZE: Vec2 = vec2(120.0, 168.0);
+```
+
+- `ui.flip(card, seconds, turn)` turns the card over. `turn` runs when it is
+  seen from the side and changes what it shows.
+- `ui.fly_to(card, parent, seconds)` is `set_parent`, but the card flies there
+  from where it is drawn now, over everything else in its screen; its size and
+  turn change on the way. It is laid out, and clicked, at its new place from the
+  start. A card that was just made comes from the middle of the parent it was
+  made in, one that was [dragged](ui-widgets.md#an-inventory-lists-drag-and-drop-menus)
+  from where it was let go, one that already flies from where it is.
+- `.glides(seconds)` on the parent lets its children go to their new places when
+  the layout moves them: the others close the gap by themselves.
+- `ui::fan(n, angle, radius)` gives each card of a hand its place, from the
+  middle of the hand, and its turn.
+- `.rotated(angle)` turns a node and what is in it, around its `.pivot(..)`:
+  `vec2(0.5, 0.5)` is its middle, `vec2(0.5, 1.2)` a point below its edge.
+  `UiTween::rotation` and `UiTween::stretch` do it over time.
+
+Flips and flights that end queue `AnimationDone(card)`. With
+[less movement](#reduced-motion) nothing flies: every card is where it goes at once,
+with the right side up.
+
+Lifting the card that the pointer is over (`ui.hovered()`), or that has the focus
+of the keys or a controller, takes two tweens:
+
+```rust,no_run
+{{#include ../../examples/ui_cards.rs:lift}}
+# struct Cards { hand: UiId, held: Vec<UiId>, lifted: Option<UiId> }
+# use ponko::prelude::*;
+# use ponko::ui::{UiDevice, UiTween};
+```
+
+In a [menu file](ui-files.md) the same is `region`, `turn`, `pivot` and `glides`,
+and a picture that is a value, `"texture": "{card}"`, takes `cards.image(n)`.
+From C and C++ only the turn is there so far.
 
 ## Fading a group as one image
 
@@ -225,10 +281,18 @@ each frame; flex layouts copy nothing.)
 
 ## Reduced motion
 
-`ui.set_reduced_motion(true)` makes state and screen transitions happen at
-once, for players who ask for less movement; a settings screen can offer
-it. Tweens and timelines the game plays still run: check
-`ui.reduced_motion()` before playing decoration.
+Players who get sick from movement tell their system once: macOS, Windows, iOS,
+Android, GNOME, KDE and browsers have a switch for it. The engine follows it in
+a game with a window, and state and screen transitions happen at once then.
+`flip`, `fly_to` and `glides` are at their end at once too. Tweens and timelines
+the game plays still run: check `ui.reduced_motion()`
+before playing decoration.
+
+`ui.set_reduced_motion(on)` is the game's own word and goes before the
+system's. The player's word goes before both:
+`ctx.settings.set_reduced_motion(Some(on))`, which the
+[options page](options-page.md) offers. Tests and other headless runs don't ask
+the system.
 
 ## In tests
 
@@ -236,7 +300,8 @@ it. Tweens and timelines the game plays still run: check
 time: a state transition ends exactly on the state's fill, an interrupted
 one turns round without a jump, a screen's pose at each moment, timelines
 that hold, loop, ping-pong and report their end, and the same values at
-different frame rates. `src/render/ui_animation_render_test.rs` draws a
+different frame rates. `tests/ui_cards.rs` does the same for what flips, flies
+and glides. `src/render/ui_animation_render_test.rs` draws a
 faded, moved and scaled screen offscreen and checks where its pixels land.
 `src/render/ui_group_fade_render_test.rs` draws two overlapping squares in a
 group at half opacity through the renderer: faded piece by piece the lower

@@ -49,7 +49,7 @@ fn png(size: u32) -> Vec<u8> {
 
 fn model_image_size(limit: u32, size: u32) -> (u32, u32) {
     let mut out = (0, 0);
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.gfx.set_texture_mip_limit(limit);
         ctx.assets.add_source(
             MemorySource::new("models")
@@ -80,7 +80,7 @@ fn small_model_images_keep_their_size() {
 
 #[test]
 fn texture_arrays_loaded_from_files_drop_their_largest_levels() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.gfx.set_texture_mip_limit(1);
         ctx.assets.add_source(
             MemorySource::new("layers")
@@ -100,7 +100,7 @@ fn texture_arrays_loaded_from_files_drop_their_largest_levels() {
 fn texture_arrays_made_in_code_keep_their_size() {
     // Lookup data a shader reads texel by texel at the size it was made: a
     // weight map, a table packed into pixels.
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.gfx.set_texture_mip_limit(2);
         let layer = [255u8, 0, 0, 255].repeat(256 * 128);
         let table = ctx
@@ -112,7 +112,7 @@ fn texture_arrays_made_in_code_keep_their_size() {
 
 #[test]
 fn sprite_textures_and_textures_loaded_earlier_keep_their_size() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let pixels = [255u8; 128 * 128 * 4];
         let before = ctx.gfx.create_texture_array(128, 128, &[&pixels], TextureKind::Color);
         ctx.gfx.set_texture_mip_limit(1);
@@ -124,7 +124,7 @@ fn sprite_textures_and_textures_loaded_earlier_keep_their_size() {
 
 #[test]
 fn the_limit_is_at_most_four_levels() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.gfx.set_texture_mip_limit(9);
         assert_eq!(ctx.gfx.texture_mip_limit(), 4);
     });

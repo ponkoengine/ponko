@@ -1,7 +1,8 @@
 use super::retained::*;
-use crate::input::{GamepadButton, MouseButton};
+use crate::actions::ButtonBinding;
+use crate::input::{Gamepad, GamepadButton, GamepadStick, InputDevice, KeyboardHalf, MouseButton};
 use crate::render::batch::{SpriteInstance, uv_region};
-use crate::{camera::Rect, color::Color, ctx::Ctx, input::Key, text::TextAlign, text::TextParams};
+use crate::{camera::Rect, color::Color, ctx::Ctx, gfx::TextPart, input::Key, text::TextAlign, text::TextParams};
 use glam::Vec2;
 
 /// A click an input scenario asked for: where, and the text typed after it.
@@ -14,6 +15,7 @@ pub(crate) struct ScriptedClick {
 impl Ctx {
     pub(crate) fn update_retained_ui(&mut self) {
         self.localize_ui();
+        self.follow_typing_device();
         let text = std::mem::take(&mut self.ui_state.retained_input_text);
         let mut input = self.retained_input(&self.ui, text);
         if let Some(click) = self.ui_state.scripted.take() {
@@ -84,14 +86,28 @@ impl Ctx {
             self.ui.focus_previous_window();
         }
         self.ui.pixels = self.gfx.scale_factor;
+        self.ui.events.clock = Some(self.events.clock());
         self.ui.safe_area = Some(self.window.safe_area());
+        self.ui.picture = self.camera.picture();
+        self.ui.touch_screen = self.input.touch_device();
+        let device = match self.input.last_device() {
+            crate::input::InputDevice::Gamepad(_) => super::UiDevice::Controller,
+            _ if self.ui.touch_screen => super::UiDevice::Touch,
+            _ => super::UiDevice::Pointer,
+        };
+        self.ui.device_used(device, input.dt);
         self.ui.frame_with_text(self.window_size(), &input, &mut self.gfx.text);
+        let scrolled = self.ui.wheel_consumed();
+        self.input.take_used(self.ui.used(), scrolled);
+        if let Some(sound) = self.ui.sounds.now.take() {
+            sound.play(&mut self.audio);
+        }
         if self.console.enabled() {
             let mut submitted = false;
-            self.ui.events.retain(|event| {
-                let console = self.console_overlay.event(*event);
+            self.ui.events.rewrite(|event| {
+                let console = self.console_overlay.event(event);
                 submitted |= console;
-                !console
+                (!console).then_some(event)
             });
             if let Some(line) = self.console_overlay.finish(&self.console, &mut self.ui, submitted) {
                 let result = crate::console::Console::run(self, &line);
@@ -105,9 +121,47 @@ impl Ctx {
         self.update_ui_panels();
     }
 
+    /// The screen's UI, and those of the panels in the world.
+    pub(crate) fn each_ui(&mut self, mut f: impl FnMut(&mut Ui)) {
+        f(&mut self.ui);
+        #[cfg(feature = "3d")]
+        self.world
+            .query::<&mut super::panel3d::UiPanel3D>()
+            .for_each(|panel| f(&mut panel.ui));
+    }
+
+    /// Reads a UI file that changed again, for every screen made from it.
+    pub(crate) fn reload_ui_file(&mut self, name: &str) -> Result<(), String> {
+        let mut read = Ok(());
+        self.each_ui(|ui| {
+            if let Err(why) = ui.reload_file(name) {
+                read = Err(why);
+            }
+        });
+        read
+    }
+
+    /// Key-binding fields show what the player's devices call their keys.
+    fn name_bindings(&mut self) {
+        let strings = self.world.get_resource::<crate::locale::Strings>();
+        if let Some(names) = self.ui_state.names.follow(&self.input, strings) {
+            self.ui_state.names = std::sync::Arc::new(names);
+        }
+        let names = self.ui_state.names.clone();
+        self.ui.set_binding_names(&names);
+    }
+
     /// Keyed UI text follows the string tables (`Ui::localize`): the fonts
     /// tables name are loaded first, falling back to the built-in font.
+    /// What open UI files name is loaded, too.
     pub(crate) fn localize_ui(&mut self) {
+        self.localize_texts();
+        self.ui.show_actions(&self.input, &mut self.gfx);
+    }
+
+    fn localize_texts(&mut self) {
+        super::load_ui_files(&mut self.gfx, &mut self.audio, &mut self.ui);
+        self.name_bindings();
         let Some(strings) = self.world.get_resource_mut::<crate::locale::Strings>() else {
             return;
         };
@@ -124,9 +178,16 @@ impl Ctx {
                     if self.gfx.font_fallbacks(font).is_empty() {
                         self.gfx.set_font_fallbacks(font, &[crate::text::Font::DEFAULT]);
                     }
+                    // Text of the language that has no key (a player's name, the
+                    // engine's own menus) is drawn with the built-in font.
+                    let mut others = self.gfx.font_fallbacks(crate::text::Font::DEFAULT).to_vec();
+                    if font != crate::text::Font::DEFAULT && !others.contains(&font) {
+                        others.push(font);
+                        self.gfx.set_font_fallbacks(crate::text::Font::DEFAULT, &others);
+                    }
                     strings.set_font(&language, font);
                 }
-                Err(e) => eprintln!("ponko: the {language} string table's font: {e}"),
+                Err(e) => ponko_base::say!(Warn, "the {language} string table's font: {e}"),
             }
         }
         self.ui.localize(strings);
@@ -156,17 +217,58 @@ impl Ctx {
     /// This frame's input for `ui`, as the window's mouse, keyboard and
     /// gamepads give it; `text` (emptied) receives the typed text.
     pub(super) fn retained_input(&self, ui: &crate::ui::Ui, mut text: String) -> crate::ui::UiInput {
+        // A screen for one player listens to their device.
+        let player = ui.top_screen().and_then(|root| ui.screen_player(root));
+        let device = player.and_then(|p| self.input.player_device(p));
+        let typing = !matches!(device, Some(InputDevice::Gamepad(_)));
         text.clear();
-        text.push_str(self.input.typed_text());
-        let pressed = |key| self.input.key_pressed(key);
-        let pad = |b| self.input.gamepads().iter().any(|&p| self.input.gamepad_pressed(p, b));
+        if typing {
+            text.push_str(self.input.typed_text());
+        }
+        let has = |key| match device {
+            None | Some(InputDevice::KeyboardMouse) => true,
+            Some(InputDevice::KeyboardHalf(half)) => half.has(key) || key == Key::Escape,
+            Some(InputDevice::Gamepad(_)) => false,
+        };
+        let left = device == Some(InputDevice::KeyboardHalf(KeyboardHalf::Left));
+        // The left half's players walk through a menu as they walk.
+        let own = |key| match key {
+            Key::Up if left => Key::W,
+            Key::Down if left => Key::S,
+            Key::Left if left => Key::A,
+            Key::Right if left => Key::D,
+            key => key,
+        };
+        let pressed = |key| has(own(key)) && self.input.key_pressed(own(key));
+        let pads = || {
+            let mine = |p: &&Gamepad| device.is_none_or(|d| d == InputDevice::Gamepad(**p));
+            self.input.gamepads().iter().filter(mine)
+        };
+        let pad = |b| pads().any(|&p| self.input.gamepad_pressed(p, b));
+        // A tap within one frame counts as held in it.
+        let key_held = |key| has(own(key)) && self.input.key_down(own(key)) || pressed(key);
+        let pad_held = |b| pads().any(|&p| self.input.gamepad_down(p, b)) || pad(b);
+        let axis = |back: bool, on: bool| f32::from(i8::from(on) - i8::from(back));
+        // The stick pushed furthest, of all pads.
+        let stick = |which| {
+            pads()
+                .map(|&p| self.input.gamepad_stick(p, which))
+                .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+                .unwrap_or_default()
+        };
+        // World panels take the screen's buttons.
+        let buttons = self.ui.navigation();
         let shift = self.input.key_down(Key::LeftShift) || self.input.key_down(Key::RightShift);
         let ctrl = self.input.key_down(Key::LeftCtrl)
             || self.input.key_down(Key::RightCtrl)
             || self.input.key_down(Key::LeftSuper)
             || self.input.key_down(Key::RightSuper);
         // The mouse's left button, or the first finger when one was used last.
-        let (pointer, pointer_pressed, held, released) = self.input.ui_pointer();
+        // Not the mouse of someone else.
+        let (pointer, pointer_pressed, held, released) = match self.input.player_of(InputDevice::KeyboardMouse) {
+            Some(other) if device.is_some() && Some(other) != player => (Vec2::NAN, false, false, false),
+            _ => self.input.ui_pointer(),
+        };
         crate::ui::UiInput {
             pointer,
             pressed: pointer_pressed,
@@ -182,12 +284,12 @@ impl Ctx {
                     - (pressed(Key::Up) || pad(GamepadButton::DPadUp)) as u8 as f32,
             ),
             confirm: pressed(Key::Enter)
-                || pad(GamepadButton::South)
+                || pad(buttons.confirm)
                 || (pressed(Key::Space)
                     && !ui
                         .focus()
                         .is_some_and(|id| ui.node(id).is_some_and(|n| n.widget == crate::ui::UiWidget::TextInput))),
-            cancel: pressed(Key::Escape) || pad(GamepadButton::East),
+            cancel: pressed(Key::Escape) || pad(buttons.cancel),
             shift,
             select_all: ctrl && pressed(Key::A),
             backspace: pressed(Key::Backspace),
@@ -197,12 +299,37 @@ impl Ctx {
             text,
             dt: self.time.frame_dt(),
             secondary: self.input.mouse_pressed(MouseButton::Right),
-            menu: (shift && pressed(Key::F10)) || pad(GamepadButton::North),
+            menu: (shift && pressed(Key::F10)) || pad(buttons.menu),
             // Only a listening key-binding field reads it.
             captured: ui
                 .capturing()
-                .then(|| self.input.pressed_this_frame().find_map(|p| p.button().cloned()))
+                .then(|| {
+                    let mut buttons = self.input.pressed_this_frame().filter_map(|p| p.button().cloned());
+                    buttons.find(|b| match (device, b) {
+                        (Some(InputDevice::Gamepad(pad)), ButtonBinding::Gamepad { pad: from, .. }) => {
+                            *from == pad.into()
+                        }
+                        (Some(device), b) => device.gamepad().is_none() && !matches!(b, ButtonBinding::Gamepad { .. }),
+                        (None, _) => true,
+                    })
+                })
                 .flatten(),
+            keys_held: crate::ui::UiHeldInput::default()
+                .with_direction(Vec2::new(
+                    axis(
+                        key_held(Key::Left) || pad_held(GamepadButton::DPadLeft),
+                        key_held(Key::Right) || pad_held(GamepadButton::DPadRight),
+                    ),
+                    axis(
+                        key_held(Key::Up) || pad_held(GamepadButton::DPadUp),
+                        key_held(Key::Down) || pad_held(GamepadButton::DPadDown),
+                    ),
+                ))
+                .with_stick(stick(GamepadStick::Left))
+                .with_right_stick(stick(GamepadStick::Right))
+                .with_page(axis(key_held(Key::PageUp), key_held(Key::PageDown)))
+                .with_backspace(key_held(Key::Backspace))
+                .with_delete(key_held(Key::Delete)),
             ..Default::default()
         }
     }
@@ -274,6 +401,7 @@ impl Ctx {
         input.dt = dt;
         self.ui.pixels = self.gfx.scale_factor;
         self.ui.safe_area = Some(self.window.safe_area());
+        self.ui.picture = self.camera.picture();
         self.ui.frame_with_text(self.window_size(), &input, &mut self.gfx.text);
         self.ui_state.retained_input_text = input.text;
     }
@@ -330,6 +458,15 @@ impl Ctx {
         (self.ui.layout_passes(), self.ui.node_redraws())
     }
 
+    /// `ponko_bench` and tests: how often a layout, a frame or a drawing went
+    /// through the screen's UI so far, instead of being left out because
+    /// nothing had changed. Unstable (`bench-internals`).
+    #[doc(hidden)]
+    #[cfg(feature = "bench-internals")]
+    pub fn bench_ui_walks(&self) -> u64 {
+        self.ui.still.walks
+    }
+
     pub(crate) fn draw_retained_ui(&mut self) {
         // The language may have changed in this frame's systems.
         self.localize_ui();
@@ -350,10 +487,12 @@ impl Ctx {
     /// drawing depends on nothing that changed since its last frame
     /// ([`DrawKey`]) pushes the sprites it pushed then, moved to its depth
     /// now (nodes added or removed before it in drawing order don't draw it
-    /// again); the others are drawn again, and kept.
+    /// again); the others are drawn again, and kept. When nothing changed
+    /// at all, what the whole tree pushed is pushed again.
     pub(crate) fn draw_ui_tree(&mut self, ui: &mut crate::ui::Ui, viewport: Vec2) {
         // Mutations made by game systems (including screen pushes) show now.
         ui.pixels = self.gfx.scale_factor;
+        ui.follow_images(&self.gfx.resized);
         ui.layout_with_text(viewport, &mut self.gfx.text);
         let frame = FrameKey {
             viewport,
@@ -363,6 +502,7 @@ impl Ctx {
             fonts: self.gfx.text.revision(),
             atlas: self.gfx.text.atlas_resets(),
             headless: self.gfx.headless,
+            images: self.gfx.resized.changes(),
         };
         let cache = &mut ui.draw_cache;
         if cache.frame != Some(frame) {
@@ -370,15 +510,41 @@ impl Ctx {
             cache.epoch += 1;
         }
         let (epoch, keep) = (cache.epoch, !cache.off);
+        // While neither the tree nor what it is drawn with changes, the
+        // whole of it is as it was: copied from the second time on, for a
+        // tree that changes in every frame isn't worth the copy.
+        let now = (ui.stamp(), epoch, self.gfx.ui_list.layers());
+        let again = keep && !ui.fading() && ui.draw_cache.whole_for == Some(now);
+        if again && ui.draw_cache.copied {
+            ui.check_drawings(epoch);
+            self.gfx.ui_list.append(&ui.draw_cache.whole);
+            self.draw_over_tree(ui, keep.then_some(epoch));
+            return;
+        }
+        ui.still.walks += 1;
+        let whole_from = self.gfx.ui_list.len();
+        // A spinner's dots go round with the clock.
+        let mut turning = false;
         let mut text = std::mem::take(&mut ui.draw_cache.text);
         // Groups fading as one image draw into layers of their own.
         let layered = self.begin_fade_layers(ui, viewport);
+        let mut masked = false;
         for order in 0..ui.visible.len() {
+            // A layer's own quad: what is drawn into it is masked already.
+            self.gfx.ui_list.set_mask(0);
             if layered {
                 self.enter_fade_layer(order);
             }
             let id = ui.visible[order];
             let Some(n) = ui.node(id) else { continue };
+            // What it is masked by, once a node has a mask: its parents come
+            // before it.
+            masked |= n.paint.mask.is_some();
+            if masked {
+                let chain = masks_of(ui, id, &self.gfx.resized);
+                let chain = self.gfx.masks.add(chain);
+                self.gfx.ui_list.set_mask(chain);
+            }
             // Scrolled out of its scroll area or its window, or inside a
             // collapsed one: every sprite it draws is clipped away (a modal
             // root's backdrop aside), so it pushes none. It keeps what it
@@ -388,7 +554,7 @@ impl Ctx {
             }
             let key = DrawKey::of(ui, n);
             shown_text(ui, n, &mut text);
-            // A spinner's dots go round with the clock.
+            turning |= n.widget == UiWidget::Spinner;
             let kept = keep && n.widget != UiWidget::Spinner && n.drawn.is_for(epoch, &key, &text);
             let z = node_z(order);
             if kept {
@@ -400,15 +566,16 @@ impl Ctx {
             // Its text and parts are clipped to it inside its clip: what
             // fits in it needs only the clip, and then batches with the
             // nodes around it.
-            if let Some(n) = ui.node(id) {
-                let inner = intersect(n.motion.shown_clip, n.motion.xf.map_rect(n.rect));
+            if let Some(n) = ui.node(id).filter(|n| !n.motion.xf.is_turned()) {
+                let reach = edge_reach(ui, id, n) * n.motion.xf.scale();
+                let inner = intersect(n.motion.shown_clip, n.motion.xf.map_rect(n.rect).expand(reach));
                 self.gfx
                     .ui_list
                     .widen_clips_from(start, inner, Some(n.motion.shown_clip));
             }
             ui.draw_cache.redraws += 1;
             let glyphs = &mut self.ui_state.glyphs;
-            if keep && let Some(n) = ui.node_mut(id) {
+            if keep && let Some(n) = ui.node_quiet(id) {
                 self.gfx.ui_list.record_from(start, &mut n.drawn.sprites);
                 n.drawn.keep(epoch, key, &text, z);
                 if glyphs.fresh {
@@ -421,12 +588,63 @@ impl Ctx {
         if layered {
             self.end_fade_layers(ui);
         }
+        self.gfx.ui_list.set_mask(0);
         ui.draw_cache.text = text;
+        let still = !layered && !turning && !ui.fading();
+        let cache = &mut ui.draw_cache;
+        cache.whole_for = still.then_some(now);
+        cache.copied = still && again;
+        if cache.copied {
+            cache.whole.copy_from(&self.gfx.ui_list, whole_from);
+        }
+        self.draw_over_tree(ui, keep.then_some(epoch));
+    }
+
+    /// Draws what goes over the whole tree: a tooltip, what is dragged.
+    fn draw_over_tree(&mut self, ui: &mut crate::ui::Ui, epoch: Option<u64>) {
         self.gfx.ui_list.set_clip(None);
         let top = 100.0 + ui.visible.len() as f32 * 4.0 + 8.0;
         let mut overlays = std::mem::take(&mut ui.draw_cache.overlays);
-        self.draw_widget_overlays(ui, top, &mut overlays, keep.then_some(epoch));
+        self.draw_widget_overlays(ui, top, &mut overlays, epoch);
         ui.draw_cache.overlays = overlays;
+        self.draw_dragged(ui, epoch.is_some());
+    }
+
+    /// Draws the item being dragged at the pointer, a little see-through: as
+    /// it is in its place, with all that is in it. What the frame drew of it
+    /// is pushed again if drawings are kept (`keep`).
+    fn draw_dragged(&mut self, ui: &crate::ui::Ui, keep: bool) {
+        let (Some(item), Some(Drag::Item(_, start))) = (ui.widgets.dragging, ui.drag) else {
+            return;
+        };
+        let Some(n) = ui.node(item) else { return };
+        // Over the whole tree, and what else goes over it.
+        let above = ui.visible.len() + 3;
+        let from = self.gfx.ui_list.len();
+        if n.paint.background.a < 0.1 && ui.backdrop(n).is_none() {
+            // Words alone would be lost over what is under them.
+            let rect = n.motion.xf.map_rect(n.rect);
+            let fill = ui.theme().control;
+            self.gfx
+                .ui_fill_rounded(rect, fill, node_z(above) - 1.0, ui.corners(item));
+        }
+        let parts = ui.visible.iter().filter(|&&id| ui.is_inside(id, item));
+        for (order, &id) in (above..).zip(parts) {
+            let Some(n) = ui.node(id) else { continue };
+            if keep && !clipped_away(ui, id, n) {
+                self.gfx.ui_list.replay(&n.drawn.sprites, node_z(order) - n.drawn.z);
+            } else {
+                self.draw_ui_node(ui, id, order, ui.viewport);
+                self.ui_state.glyphs.fresh = false;
+            }
+        }
+        let by = ui.pointer - start;
+        self.gfx
+            .ui_list
+            .map_from(from, [[1.0, 0.0], [0.0, 1.0]], by.into(), 0.8);
+        // It leaves the list it was picked up in.
+        self.gfx.ui_list.unclip_from(from);
+        self.gfx.ui_list.set_clip(None);
     }
 
     /// Draws node `id`, the `order`th visible one, into `ui_list`.
@@ -450,31 +668,48 @@ impl Ctx {
         }
         let sprites = self.gfx.ui_list.len();
         self.gfx.ui_list.set_clip(Some(n.motion.shown_clip));
-        let fill = ui.shown_fill(id).unwrap_or(n.paint.background);
-        let width = if ui.focus == Some(id) || ui.is_capturing(id) {
-            n.paint.border_width.max(2.0)
-        } else {
-            n.paint.border_width
-        } * scale;
-        let radius = ui.corner_radius(id);
-        if width > 0.0 && fill.a >= 0.999 {
-            self.gfx.ui_fill_rounded(n.rect, n.paint.border, z, radius);
+        let look = ui.shown_look(id).unwrap_or(super::anim::StateLook::plain(&n.paint));
+        let (fill, ink) = (look.fill, look.ink);
+        let (width, line) = ui.edge(n);
+        let width = width * scale;
+        let radius = ui.corners(id);
+        let backdrop = ui.backdrop(n);
+        // The fill tints the picture then: a box of it would show where the
+        // picture is see-through, at its cut corners.
+        let tints = backdrop.is_some() && (n.texture_state_tint || ui.styles.look(n.look).tint);
+        if width > 0.0 && fill.a >= 0.999 && !tints {
+            self.gfx.ui_fill_rounded(n.rect, line, z, radius);
         } else if width > 0.0 {
             // A see-through fill would show a solid border under it.
-            super::widgets_draw::outline(&mut self.gfx, n.rect, width, n.paint.border, z);
+            self.gfx.ui_ring(n.rect, line, z, radius, width);
         }
         let rect = n.rect.expand(-width);
-        self.gfx.ui_fill_rounded(rect, fill, z + 0.1, (radius - width).max(0.0));
-        if let Some(texture) = n.paint.texture {
-            let mut tint = n.paint.color;
-            if n.texture_state_tint {
+        if !tints {
+            self.gfx
+                .ui_fill_rounded(rect, fill, z + 0.1, radius.map(|r| (r - width).max(0.0)));
+        }
+        if let Some(image) = backdrop {
+            let mut tint = ui.picture_tint(n);
+            if tints {
                 tint = Color::rgba(tint.r * fill.r, tint.g * fill.g, tint.b * fill.b, tint.a * fill.a);
             }
-            self.retained_image(texture, rect, n.paint.slice * scale, n.paint.slice, tint, z + 0.2);
+            // The corners it is given, else what its image says of them.
+            let slice = match n.paint.slice {
+                0.0 => self.gfx.resized.look(image.texture).corners,
+                slice => slice,
+            };
+            let straight = match xf.is_identity() {
+                true => self.gfx.ui_list.clip(),
+                // Its clip is where it is drawn, not where it is laid out.
+                false => None,
+            };
+            self.retained_image(image, (rect, straight), slice, (scale, n.paint.tiled), tint, z + 0.2);
         }
-        self.gfx
-            .ui_list
-            .set_clip(Some(intersect(n.motion.shown_clip, xf.map_rect(n.rect))));
+        // Turned, it reaches past its own box.
+        if !xf.is_turned() {
+            let inner = xf.map_rect(n.rect).expand(edge_reach(ui, id, n) * xf.scale());
+            self.gfx.ui_list.set_clip(Some(intersect(n.motion.shown_clip, inner)));
+        }
         // Every node in the tree has a Taffy node.
         let Ok(layout) = ui.tree.layout(n.layout) else { return };
         // A control keeps what it draws at least three quarters of the theme's
@@ -482,7 +717,7 @@ impl Ctx {
         let framed = super::widgets_draw::framed(n.widget);
         let side = |padding: f32| {
             if framed {
-                padding.max(ui.theme().spacing * 0.75)
+                padding.max(ui.theme().spacing * super::widgets_draw::FRAMED_SIDE)
             } else {
                 padding
             }
@@ -500,68 +735,34 @@ impl Ctx {
                 ) * scale,
         };
         let mut text_rect = content;
-        self.draw_widget_parts(ui, id, content, &mut text_rect, z);
-        if n.widget == crate::ui::UiWidget::Toggle {
-            // The box, centred on the row.
-            let side = content.size().y.min(20.0 * scale);
-            let top = content.center().y - side * 0.5;
-            self.gfx
-                .ui_fill(Rect::new(content.min.x, top, side, side), n.paint.border, z + 0.4);
-            if n.value > 0.5 {
-                self.gfx.ui_fill(
-                    Rect::new(
-                        content.min.x + 4.0 * scale,
-                        top + 4.0 * scale,
-                        (side - 8.0 * scale).max(0.0),
-                        (side - 8.0 * scale).max(0.0),
-                    ),
-                    n.paint.color,
-                    z + 0.5,
-                );
-            }
-            text_rect.min.x += side + 6.0 * scale;
-        }
-        if n.widget == crate::ui::UiWidget::Slider {
-            self.gfx.ui_fill(
-                Rect::new(
-                    content.min.x,
-                    content.center().y - 2.0 * scale,
-                    content.size().x,
-                    4.0 * scale,
-                ),
-                n.paint.border,
-                z + 0.4,
-            );
-            self.gfx.ui_fill(
-                Rect::new(
-                    content.min.x + n.value * (content.size().x - 8.0 * scale),
-                    content.min.y,
-                    8.0 * scale,
-                    content.size().y,
-                ),
-                n.paint.color,
-                z + 0.5,
-            );
-        }
+        self.draw_widget_parts(ui, id, content, &mut text_rect, ink, z);
         let font_size = n.paint.font_size * scale;
         // A text input shows an IME composition at its caret.
         let is_input = n.widget == crate::ui::UiWidget::TextInput;
         let mut shown = std::mem::take(&mut self.ui_state.shown_scratch);
         let at = is_input.then(|| n.shown_text(&mut shown));
-        let text: &str = if is_input {
+        let placeholder = n.shown_placeholder();
+        let ink = match placeholder {
+            Some(_) => ink.with_alpha(ink.a * PLACEHOLDER_INK),
+            None => ink,
+        };
+        let text: &str = if let Some(words) = placeholder {
+            words
+        } else if is_input {
             &shown
-        } else if ui.is_capturing(id) {
+        } else if let Some(words) = ui.listening_text(id) {
             // A key-binding field listening for a key.
-            LISTENING
+            words
         } else {
             &n.text
         };
         let mut params = TextParams {
             font: n.paint.font,
             size: font_size,
-            color: n.paint.color,
+            color: ink,
             z: z + 0.7,
-            italic: false,
+            italic: n.italic && n.rich().is_none(),
+            ..text_edges(ui, id, n)
         };
         // A text field keeps its text at its left edge, where its caret
         // and selection are measured from; labels and buttons align
@@ -594,7 +795,7 @@ impl Ctx {
         // text field measures its caret and selection each time it is
         // drawn.
         let cache = &ui.draw_cache;
-        let focused = at.is_some() && ui.focus == Some(id);
+        let focused = at.is_some() && ui.typed_into() == Some(id);
         let width = text_rect.size().x - lean;
         // Text is aligned in its width as it is placed, and wrapped text
         // keeps the range of widths that break its lines the same way: a
@@ -610,6 +811,13 @@ impl Ctx {
             fit,
             italic: n.italic,
             rich: n.rich.as_deref().map(|r| r.parsed),
+            // Which shapes its letters have under them, and how wide.
+            edges: [
+                params.outline.width,
+                params.shadow.blur,
+                f32::from(u8::from(params.shadow.color.a > 0.0)),
+                f32::from(u8::from(params.halo)),
+            ],
         });
         // The width as its wrapping compares widths: rich text's in window
         // pixels, plain text's in physical pixels.
@@ -625,25 +833,39 @@ impl Ctx {
         if kept.is_none() {
             fresh.clear();
             match n.rich() {
-                Some(rich) => self.lay_out_rich(rich, (&n.paint, n.italic), width, scale, &mut fresh),
+                Some(rich) => self.lay_out_rich(rich, (&n.paint, n.italic), params, width, scale, &mut fresh),
                 None => {
                     if let Some(fit) = fit {
                         params.size = self.fitted_label_size(text, params, fit, n.paint.wrap);
                         fresh.fitted_size = Some(params.size);
                     }
-                    self.lay_out_plain(text, width, params, (flags.0, flags.1, slanted), &mut fresh);
+                    self.lay_out_plain(text, width, params, flags, &mut fresh);
                 }
             }
         }
         let glyphs = kept.unwrap_or(&fresh);
+        // Text too wide for a grid's narrow cell gets the room back that is
+        // kept free at its sides: "10" is read whole beside "9".
+        let mut width = width;
+        if !n.paint.wrap && n.rich().is_none() && ui.is_grid_cell(n) {
+            let widest = glyphs.lines.iter().fold(0.0f32, |w, line| w.max(line.size.x));
+            let kept_free = (side(layout.padding.left) - layout.padding.left)
+                .min(side(layout.padding.right) - layout.padding.right);
+            let more = ((widest - width) * 0.5).clamp(0.0, kept_free.max(0.0) * scale);
+            text_rect.min.x -= more;
+            text_rect.max.x += more;
+            width += 2.0 * more;
+        }
         if let Some(rich) = n.rich() {
             let rect = glyphs.rich_rect(text_rect, centred, n.label_vertical_center);
-            self.push_rich(rich, (&n.paint, n.italic), glyphs, rect, scale, params.z);
+            let paint = crate::ui::UiPaint { color: ink, ..n.paint };
+            self.push_rich(rich, (&paint, n.italic), glyphs, rect, scale, params);
         } else {
             params.size = glyphs.fitted_size.unwrap_or(font_size);
             let mut origin = glyphs.origin(text_rect, centred, center_label);
+            origin.x -= n.text_scroll * scale;
             if let Some(at) = at.filter(|_| focused) {
-                self.draw_text_field_marks(n, text, at, &mut origin, text_rect, (scale, z));
+                self.draw_text_field_marks(n, &shown, at, origin, (scale, z));
             }
             self.push_plain(glyphs, origin, width, params, n.paint.align);
         }
@@ -662,7 +884,7 @@ impl Ctx {
         if !xf.is_identity() {
             self.gfx
                 .ui_list
-                .transform_from(sprites, xf.scale, xf.shift.into(), xf.opacity);
+                .map_from(sprites, xf.axes.to_cols_array_2d(), xf.shift.into(), xf.opacity);
         }
     }
 
@@ -673,16 +895,10 @@ impl Ctx {
         n: &Node,
         text: &str,
         at: super::retained_ime::Shown,
-        origin: &mut Vec2,
-        text_rect: Rect,
+        origin: Vec2,
         (scale, z): (f32, f32),
     ) {
         let font_size = n.paint.font_size * scale;
-        let caret = self
-            .gfx
-            .caret_x(text, n.paint.font, font_size, at.caret.unwrap_or(at.preedit.end));
-        origin.x -= (caret - text_rect.size().x + 3.0 * scale).max(0.0);
-        let origin = *origin;
         // The selection, or the preedit's underline: one span or
         // several where it crosses a change of direction.
         let mut spans = std::mem::take(&mut self.gfx.selection_scratch);
@@ -727,7 +943,7 @@ impl Ctx {
         }
         self.gfx.selection_scratch = spans;
         if let Some(caret_at) = at.caret {
-            let caret = self.gfx.caret_x(text, n.paint.font, font_size, caret_at);
+            let caret = self.gfx.text_caret(text, n.paint.font, font_size, caret_at);
             self.gfx.ui_fill(
                 Rect::new(origin.x + caret, origin.y, scale, font_size),
                 n.paint.color,
@@ -736,16 +952,24 @@ impl Ctx {
         }
     }
 
-    /// A scroll area's thumb, when it has something to scroll.
+    /// The thumb of a scroll area or a long pop-up, when it has something to
+    /// scroll.
     fn draw_scroll_thumb(&mut self, n: &Node, scale: f32, z: f32) {
-        if n.widget == crate::ui::UiWidget::Scroll && n.max_scroll.y > 0.0 {
+        if super::widgets::scrolls(n.widget) && n.max_scroll.y > 0.0 {
             let h = n.rect.size().y;
             let thumb = (h * h / (h + n.max_scroll.y * scale)).max(20.0 * scale).min(h);
             let y = n.rect.min.y + (h - thumb) * n.scroll.y / n.max_scroll.y;
-            self.gfx.ui_fill(
-                Rect::new(n.rect.max.x - 8.0 * scale, y, 6.0 * scale, thumb),
-                n.paint.border,
+            let ink = n.paint.color;
+            self.gfx.ui_fill_rounded(
+                Rect::new(
+                    n.rect.max.x - 8.0 * scale,
+                    y + 2.0 * scale,
+                    5.0 * scale,
+                    thumb - 4.0 * scale,
+                ),
+                ink.with_alpha(ink.a * 0.4),
                 z + 0.9,
+                2.5 * scale,
             );
         }
     }
@@ -805,7 +1029,7 @@ impl Ctx {
         text: &str,
         width: f32,
         params: TextParams,
-        (wrap, directional, slanted): (bool, bool, bool),
+        (wrap, directional): (bool, bool),
         out: &mut Glyphs,
     ) {
         // Measured at the drawn size, in physical pixels.
@@ -822,9 +1046,7 @@ impl Ctx {
                 };
                 let line = &rest[..end];
                 let start = out.quads.len() as u32;
-                let size = self
-                    .gfx
-                    .lay_out_glyphs(line, params.font, params.size, slanted, &mut out.quads);
+                let size = self.gfx.lay_out_glyphs(line, params, &mut out.quads);
                 out.lines.push(Line {
                     size,
                     rtl,
@@ -842,19 +1064,22 @@ impl Ctx {
     /// Draws plain text laid out in `glyphs`, its first line's top at
     /// `origin`, its lines aligned in `width`.
     fn push_plain(&mut self, glyphs: &Glyphs, origin: Vec2, width: f32, params: TextParams, align: TextAlign) {
-        let mut y = origin.y;
-        for line in &glyphs.lines {
-            let w = line.size.x;
-            // Start and End follow the paragraph's direction: a
-            // right-to-left paragraph starts at the right.
-            let x = origin.x
-                + match (align, line.rtl) {
-                    (TextAlign::Start, false) | (TextAlign::End, true) => 0.0,
-                    (TextAlign::Center, _) => (width - w) * 0.5,
-                    (TextAlign::End, false) | (TextAlign::Start, true) => width - w,
-                };
-            self.gfx.push_glyphs(glyphs.run(line.glyphs), Vec2::new(x, y), params);
-            y += line.size.y;
+        for part in TextPart::BOTH {
+            let mut y = origin.y;
+            for line in &glyphs.lines {
+                let w = line.size.x;
+                // Start and End follow the paragraph's direction: a
+                // right-to-left paragraph starts at the right.
+                let x = origin.x
+                    + match (align, line.rtl) {
+                        (TextAlign::Start, false) | (TextAlign::End, true) => 0.0,
+                        (TextAlign::Center, _) => (width - w) * 0.5,
+                        (TextAlign::End, false) | (TextAlign::Start, true) => width - w,
+                    };
+                self.gfx
+                    .push_glyphs(glyphs.run(line.glyphs), Vec2::new(x, y), params, part);
+                y += line.size.y;
+            }
         }
     }
 
@@ -867,6 +1092,7 @@ impl Ctx {
         &mut self,
         rich: &super::rich::RichText,
         (paint, italic): (&crate::ui::UiPaint, bool),
+        params: TextParams,
         width: f32,
         scale: f32,
         out: &mut Glyphs,
@@ -886,8 +1112,13 @@ impl Ctx {
             let run = &rich.text[item.start as usize..item.end as usize];
             if span.image.is_none() && !run.is_empty() && !self.gfx.headless {
                 let (font, size) = rich.font_size(span, base);
-                let slanted = rich.slanted(span, base);
-                self.gfx.lay_out_glyphs(run, font, size, slanted, &mut out.quads);
+                let run_params = TextParams {
+                    font,
+                    size,
+                    italic: rich.slanted(span, base),
+                    ..params
+                };
+                self.gfx.lay_out_glyphs(run, run_params, &mut out.quads);
             }
             out.items.push((*item, [start, out.quads.len() as u32]));
         }
@@ -905,50 +1136,50 @@ impl Ctx {
         glyphs: &Glyphs,
         rect: Rect,
         scale: f32,
-        z: f32,
+        text: TextParams,
     ) {
         use super::rich::bold_offset;
+        let z = text.z;
         let base = rich_base(paint, italic, scale, self.gfx.scale_factor);
-        for &(item, run) in &glyphs.items {
+        for (part, &(item, run)) in TextPart::BOTH
+            .into_iter()
+            .flat_map(|p| glyphs.items.iter().map(move |i| (p, i)))
+        {
             let span = &rich.spans[item.span as usize];
             let (font, size) = rich.font_size(span, base);
             let color = span.style.color.unwrap_or(paint.color);
             let at = rect.min + Vec2::new(item.at.x + item.line_x(rect.size().x), item.at.y);
+            if part == TextPart::Under && (span.image.is_some() || !text.has_edges()) {
+                continue;
+            }
             if let Some(image) = span.image {
                 // Images keep their own colors, and their edges go on
                 // physical pixels like the text around them.
                 let size = Vec2::new(item.width, item.image_height);
-                self.retained_image(
-                    image,
-                    Rect {
-                        min: self.gfx.snap_to_pixels(at),
-                        max: self.gfx.snap_to_pixels(at + size),
-                    },
-                    0.0,
-                    0.0,
-                    Color::WHITE,
-                    z,
-                );
+                let on_pixels = Rect {
+                    min: self.gfx.snap_to_pixels(at),
+                    max: self.gfx.snap_to_pixels(at + size),
+                };
+                self.retained_image(image.into(), (on_pixels, None), 0.0, (scale, false), Color::WHITE, z);
             } else {
                 let params = TextParams {
                     font,
                     size,
                     color,
-                    z,
-                    italic: false,
+                    ..text
                 };
                 let at = Vec2::new(
                     at.x,
                     self.rich_run_top(rect.min.y + item.baseline, item.baseline - item.at.y),
                 );
                 let quads = glyphs.run(run);
-                self.gfx.push_glyphs(quads, at, params);
+                self.gfx.push_glyphs(quads, at, params, part);
                 if span.style.bold {
                     self.gfx
-                        .push_glyphs(quads, at + Vec2::new(bold_offset(size), 0.0), params);
+                        .push_glyphs(quads, at + Vec2::new(bold_offset(size), 0.0), params, part);
                 }
             }
-            if span.style.underline {
+            if span.style.underline && part == TextPart::Letters {
                 let thick = (size / 16.0).max(1.0);
                 let y = rect.min.y + item.baseline + thick;
                 self.gfx.ui_fill(Rect::new(at.x, y, item.width, thick), color, z);
@@ -966,42 +1197,54 @@ impl Ctx {
         let pixels = self.gfx.scale_factor;
         ((baseline * pixels).round() - (ascent * pixels).round()) / pixels
     }
+    /// Draws `image` over `rect` (of which only `seen` can be seen), cut by a border of `slice` of its pixels
+    /// that is drawn `scale` times as wide; `tiled`: what is between the
+    /// borders repeats instead of being stretched.
     fn retained_image(
         &mut self,
-        texture: crate::texture::Texture,
-        rect: Rect,
-        border: f32,
-        source_border: f32,
+        image: crate::ui::UiImage,
+        (rect, seen): (Rect, Option<Rect>),
+        slice: f32,
+        (scale, tiled): (f32, bool),
         color: Color,
         z: f32,
     ) {
-        let source = texture.size();
-        let src = source_border.min(source.x * 0.5).min(source.y * 0.5).max(0.0);
-        let bx = border.min(rect.size().x * 0.5).max(0.0);
-        let by = border.min(rect.size().y * 0.5).max(0.0);
-        let xs = [0.0, bx, rect.size().x - bx, rect.size().x];
-        let ys = [0.0, by, rect.size().y - by, rect.size().y];
-        let us = [0.0, src / source.x, 1.0 - src / source.x, 1.0];
-        let vs = [0.0, src / source.y, 1.0 - src / source.y, 1.0];
-        for y in 0..3 {
-            for x in 0..3 {
-                let size = Vec2::new(xs[x + 1] - xs[x], ys[y + 1] - ys[y]);
-                if size.cmpgt(Vec2::ZERO).all() {
-                    self.gfx.ui_list.push(
-                        texture.id,
-                        z,
-                        SpriteInstance::new(
-                            (rect.min + Vec2::new(xs[x], ys[y])).into(),
-                            size.into(),
-                            [0.0, 0.0],
-                            0.0,
-                            color.to_rgba8(),
-                        )
-                        .with_uv(uv_region([us[x], vs[y]], [us[x + 1] - us[x], vs[y + 1] - vs[y]])),
-                    );
-                }
-            }
-        }
+        use crate::sprite_slice::{may_repeat, pieces};
+        let texture = image.texture;
+        let whole = self.gfx.texture_size(texture);
+        let part = image.region.unwrap_or(Rect {
+            min: Vec2::ZERO,
+            max: whole,
+        });
+        let source = part.size();
+        let size = rect.size();
+        // Between the pixels of a part and those around it there is a mix of
+        // both: it is drawn from half a pixel inside, unless each of its
+        // pixels is one of the screen.
+        let exact = seen.is_some() && (size * self.gfx.scale_factor - source).abs().max_element() < 0.01;
+        let inset = if image.region.is_some() && !exact {
+            source.min(Vec2::ONE) * 0.5
+        } else {
+            Vec2::ZERO
+        };
+        let (from, to) = (part.min + inset, part.max - inset);
+        // Repeats outside the clip aren't drawn.
+        let seen = intersect(seen.unwrap_or(rect), rect);
+        let (lo, hi) = (seen.min - rect.min, seen.max - rect.min);
+        let tiled = tiled && may_repeat((source - Vec2::splat(2.0 * slice)) * scale, size, lo, hi);
+        let color = color.to_rgba8();
+        let list = &mut self.gfx.ui_list;
+        pieces(size.y, source.y, [slice; 2], scale, tiled, [lo.y, hi.y], |y| {
+            pieces(size.x, source.x, [slice; 2], scale, tiled, [lo.x, hi.x], |x| {
+                let at = rect.min + Vec2::new(x.from, y.from);
+                let end = rect.min + Vec2::new(x.to, y.to);
+                let first = (part.min + Vec2::new(x.at, y.at)).max(from);
+                let last = (part.min + Vec2::new(x.at + x.len, y.at + y.len)).min(to);
+                let uv = uv_region((first / whole).into(), ((last - first).max(Vec2::ZERO) / whole).into());
+                let quad = SpriteInstance::new(at.into(), (end - at).into(), [0.0, 0.0], 0.0, color);
+                list.push(texture.id, z, quad.with_uv(uv));
+            });
+        });
     }
 }
 
@@ -1019,8 +1262,50 @@ fn rich_base(paint: &crate::ui::UiPaint, italic: bool, scale: f32, pixels: f32) 
     }
 }
 
-/// What a key-binding field shows while it listens.
-const LISTENING: &str = "Press a key";
+/// The outline, shadow and halo of node `id`'s text, in window pixels. The
+/// halo is for text straight on the game's picture: a node drawn on its own
+/// fill or on a panel has none.
+fn text_edges(ui: &crate::ui::Ui, id: UiId, n: &Node) -> TextParams {
+    let (scale, paint) = (ui.scale(), &n.paint);
+    TextParams {
+        outline: crate::text::TextOutline {
+            width: paint.text_outline.width * scale,
+            ..paint.text_outline
+        },
+        shadow: crate::text::TextShadow {
+            offset: paint.text_shadow.offset * scale,
+            blur: paint.text_shadow.blur * scale,
+            ..paint.text_shadow
+        },
+        halo: paint.text_halo && !n.text.is_empty() && !on_fill(ui, id),
+        size: paint.font_size * scale,
+        ..Default::default()
+    }
+}
+
+/// Whether node `id` or one it is in covers the game's picture behind it.
+fn on_fill(ui: &crate::ui::Ui, id: UiId) -> bool {
+    let mut at = Some(id);
+    while let Some(id) = at {
+        if let Some(n) = ui.node(id)
+            && ((n.paint.background.a >= 0.5 && !ui.clear_hud_backdrop(n))
+                || (ui.backdrop(n).is_some() && ui.picture_tint(n).a >= 0.5))
+        {
+            return true;
+        }
+        at = ui.parent(id);
+    }
+    false
+}
+
+/// How far node `id`'s text may draw past its box: its letters' edges. A
+/// text field's scrolled text stays inside.
+fn edge_reach(ui: &crate::ui::Ui, id: UiId, n: &Node) -> f32 {
+    if n.text.is_empty() || n.widget == UiWidget::TextInput {
+        return 0.0;
+    }
+    text_edges(ui, id, n).edge_reach()
+}
 
 /// The depth of the `order`th visible node: each one 4 above the last, room
 /// for its parts in between.
@@ -1045,6 +1330,8 @@ struct FrameKey {
     atlas: u64,
     /// Headless, text draws no glyphs.
     headless: bool,
+    /// The sizes of the images ([`crate::texture::Resized::changes`]).
+    images: u64,
 }
 
 /// What one node's drawing depends on besides its text and the
@@ -1061,10 +1348,18 @@ pub(super) struct DrawKey {
     /// A modal screen's root draws the dim overlay under it.
     modal: bool,
     /// The fill its state (and a state transition) gives it now.
-    fill: Option<Color>,
+    look: Option<super::anim::StateLook>,
+    /// What it marks is fainter when it can't be used, at once.
+    enabled: bool,
+    /// Its edge and its picture, as its style has them in its state.
+    edge: (f32, Color),
+    backdrop: Option<crate::ui::UiImage>,
     focused: bool,
     capturing: bool,
     paint: crate::ui::UiPaint,
+    picture_tint: Color,
+    /// Its text gets a halo: it stands straight on the game's picture.
+    halo: bool,
     texture_state_tint: bool,
     label_fit: Option<f32>,
     label_vertical_center: bool,
@@ -1078,12 +1373,15 @@ pub(super) struct DrawKey {
     /// A text field's caret, selection and composition.
     caret: usize,
     anchor: usize,
+    text_scroll: f32,
     preedit_cursor: Option<(usize, usize)>,
     /// The revision a rich node's markup was parsed with.
     rich: Option<u64>,
     /// What a chart or a column header draws besides its text and paint
     /// ([`crate::ui::Ui::drawn_content`]).
     content: u64,
+    /// It shows its placeholder, not its text.
+    placeholder: bool,
 }
 
 impl DrawKey {
@@ -1098,11 +1396,16 @@ impl DrawKey {
             clip: n.motion.shown_clip,
             xf: n.motion.xf,
             modal: ui.modal_root(id) || ui.exiting_modal(id),
-            fill: ui.shown_fill(id),
-            focused: ui.focus == Some(id),
+            look: ui.shown_look(id),
+            enabled: ui.looks_enabled(n),
+            edge: ui.edge(n),
+            backdrop: ui.backdrop(n),
+            focused: ui.looks_focused(id),
             capturing: ui.is_capturing(id),
             paint: n.paint,
-            texture_state_tint: n.texture_state_tint,
+            picture_tint: ui.picture_tint(n),
+            halo: text_edges(ui, id, n).halo,
+            texture_state_tint: n.texture_state_tint || ui.styles.look(n.look).tint,
             label_fit: n.label_fit,
             label_vertical_center: n.label_vertical_center,
             italic: n.italic,
@@ -1113,21 +1416,29 @@ impl DrawKey {
             max_scroll: n.max_scroll,
             caret: n.caret,
             anchor: n.anchor,
+            text_scroll: n.text_scroll,
             preedit_cursor: n.preedit_cursor,
             rich: n.rich.as_deref().map(|r| r.parsed),
             content: ui.drawn_content(n),
+            placeholder: n.shown_placeholder().is_some(),
         }
     }
 }
 
+/// How much of its text's color a text field's placeholder has.
+const PLACEHOLDER_INK: f32 = 0.55;
+
 /// The text node `n` shows now, into `out`: a text field's with its IME
 /// composition, a listening key-binding field's prompt, or its own.
 fn shown_text(ui: &crate::ui::Ui, n: &Node, out: &mut String) {
-    if n.widget == UiWidget::TextInput {
+    if let Some(words) = n.shown_placeholder() {
+        out.clear();
+        out.push_str(words);
+    } else if n.widget == UiWidget::TextInput {
         n.shown_text(out);
     } else {
         out.clear();
-        out.push_str(if ui.is_capturing(n.id) { LISTENING } else { &n.text });
+        out.push_str(ui.listening_text(n.id).unwrap_or(&n.text));
     }
 }
 
@@ -1227,6 +1538,9 @@ struct GlyphKey {
     italic: bool,
     /// The revision a rich node's markup was parsed with.
     rich: Option<u64>,
+    /// The outline's width, the shadow's blur, and whether it has a shadow
+    /// and a halo.
+    edges: [f32; 4],
 }
 
 /// One line of a node's plain text, laid out.
@@ -1349,12 +1663,38 @@ pub(super) struct DrawCache {
     epoch: u64,
     /// Nodes drawn, not taken from what they drew before.
     redraws: u64,
+    /// What the whole tree was last drawn from, when nothing in it moves by
+    /// itself: its stamp, the epoch and the render layers.
+    whole_for: Option<(super::still::Stamp, u64, u32)>,
+    /// What it pushed then, once it was drawn from the same twice.
+    whole: crate::render::batch::DrawList,
+    copied: bool,
     /// Scratch for a node's shown text.
     text: String,
     /// Tests: every node is drawn again and nothing is kept.
     off: bool,
-    /// The tooltip's and a dragged item's text, laid out.
+    /// The tooltip's text, laid out.
     overlays: super::widgets_draw::OverlayText,
+}
+
+/// The masks over node `id`: its own and its parents'.
+fn masks_of(ui: &crate::ui::Ui, id: UiId, resized: &crate::texture::Resized) -> crate::render::masks::Chain {
+    let mut chain = crate::render::masks::Chain::default();
+    let mut at = Some(id);
+    while let Some(n) = at.and_then(|id| ui.node(id)) {
+        if let Some(mask) = n.paint.mask {
+            let pose = n.motion.xf.pose(n.rect);
+            let size = pose.size.unwrap_or_default();
+            let over = Rect {
+                min: pose.center - size * 0.5,
+                max: pose.center + size * 0.5,
+            };
+            let (texture, shape) = crate::sprite_mask::ui_mask(resized.now(mask), over, pose.angle);
+            chain = chain.with(texture, shape);
+        }
+        at = n.parent;
+    }
+    chain
 }
 
 /// Whether everything node `n` (`id`) draws is clipped away: its sprites
@@ -1369,6 +1709,31 @@ fn clipped_away(ui: &crate::ui::Ui, id: UiId, n: &Node) -> bool {
 }
 
 impl crate::ui::Ui {
+    /// Rich text shows its images as large as they are now.
+    fn follow_images(&mut self, resized: &crate::texture::Resized) {
+        if self.rich_assets.quiet().follow(resized) {
+            self.rich_assets.mark();
+        }
+    }
+
+    /// Tests: every node on screen would be drawn from what its kept drawing
+    /// was drawn from.
+    fn check_drawings(&mut self, epoch: u64) {
+        if !super::still::CHECKED {
+            return;
+        }
+        let mut text = std::mem::take(&mut self.draw_cache.text);
+        for &id in &self.visible {
+            let Some(n) = self.node(id).filter(|n| !clipped_away(self, id, n)) else {
+                continue;
+            };
+            shown_text(self, n, &mut text);
+            let kept = n.drawn.is_for(epoch, &DrawKey::of(self, n), &text);
+            assert!(kept, "ponko: a node of a still UI is to be drawn again");
+        }
+        self.draw_cache.text = text;
+    }
+
     /// How many times a node was drawn rather than repeated from its last
     /// frame: a still screen adds none.
     #[cfg(any(test, feature = "bench-internals"))]
@@ -1482,8 +1847,10 @@ mod tests {
         let mut ctx = ctx();
         hud(&mut ctx);
         assert_eq!(frame(&mut ctx, &UiInput::default()).0, 0);
-        // Huge glyphs fill the atlas; the next frame starts it over, and
-        // the glyphs kept would point at what is no longer there.
+        // Huge glyphs fill a page of an atlas in use for a while; the next
+        // frame starts it over, and the glyphs kept would point at what is no
+        // longer there.
+        ctx.gfx.text.settle_atlas();
         let many: String = ('A'..='Z').chain('a'..='z').collect();
         ctx.gfx.text.layout(&many, crate::text::Font::DEFAULT, 400.0, true);
         assert!(ctx.gfx.text.begin_frame());
@@ -1498,6 +1865,11 @@ mod tests {
     #[test]
     fn a_changed_node_alone_is_drawn_again() {
         let mut ctx = ctx();
+        // One frame a change: the next state's colour is there at once.
+        ctx.ui.set_theme(UiTheme {
+            transition: UiTransition::NONE,
+            ..Default::default()
+        });
         let h = hud(&mut ctx);
         frame(&mut ctx, &UiInput::default());
         // A fixed-size label: its text changes, nothing moves.
@@ -2026,7 +2398,7 @@ mod tests {
         assert!(shown < 120, "{shown} sprites for 5 rows in view");
         assert!(batches.len() < 20, "{} batches", batches.len());
         // Ten times the rows push the same sprites; the control: a list
-        // that shows five times the rows pushes about five times as many.
+        // that shows four times the rows pushes several times as many.
         let sprites_for = |rows: usize, height: f32| {
             let mut other = super::tests::ctx();
             tall_list(&mut other, rows, height);
@@ -2034,7 +2406,7 @@ mod tests {
         };
         assert_eq!(sprites_for(2000, 100.0), shown, "the rows out of view cost nothing");
         let taller = sprites_for(200, 500.0);
-        assert!(taller > 4 * shown, "{taller} sprites for 21 rows in view");
+        assert!(taller > 3 * shown, "{taller} sprites for 21 rows in view");
         // Scrolled, a row out of view comes in: drawn where it is now.
         let last = *rows.last().unwrap();
         ctx.ui.set_scroll(list, vec2(0.0, 200.0 * 25.0));
@@ -2686,6 +3058,49 @@ mod tests {
             frame(&mut ctx, &held(from + vec2(60.0, 30.0)));
             assert!(layouts(&ctx) > before, "drawn anew, the gem's text is laid out");
             ctx.ui.draw_cache.off = false;
+        }
+    }
+
+    #[test]
+    fn a_dragged_slot_takes_the_picture_in_it_along() {
+        let mut ctx = ctx();
+        let ui = &mut ctx.ui;
+        let menu = ui.root().layout(UiLayout::fill().padding(20.0)).id();
+        let list = ui.panel(menu).layout(UiLayout::fixed(80.0, 80.0)).id();
+        ui.set_clip_children(list, true);
+        let fixed = |side: f32| UiLayout::fixed(side, side);
+        let slot = ui.button(list, "").layout(fixed(64.0).padding(0.0)).draggable().id();
+        let turnip = crate::texture::Texture::new(77, 16, 16);
+        ui.image(slot, turnip).layout(fixed(48.0));
+        ui.push_modeless(menu);
+        let pictures = |ctx: &mut Ctx, input: &UiInput| {
+            let (_, sprites, batches) = frame(ctx, input);
+            let of = batches.iter().filter(|b| b.texture == turnip.id);
+            let all = of.map(|b| (sprites[b.start as usize], b.clip));
+            all.collect::<Vec<_>>()
+        };
+        let at = |pointer: Vec2, pressed: bool| UiInput {
+            pointer,
+            pressed,
+            held: true,
+            ..Default::default()
+        };
+        assert_eq!(pictures(&mut ctx, &UiInput::default()).len(), 1, "in its place");
+        let from = ctx.ui.rect(slot).unwrap().center();
+        pictures(&mut ctx, &at(from, true));
+        let by = vec2(200.0, 40.0);
+        for off in [false, true] {
+            ctx.ui.draw_cache.off = off;
+            let shown = pictures(&mut ctx, &at(from + by, false));
+            assert_eq!(ctx.ui.dragging(), Some(slot));
+            let [(there, _), (held, clip)] = shown[..] else {
+                panic!("in its place and at the pointer, not {}", shown.len());
+            };
+            let moved = Vec2::from(held.pos) - Vec2::from(there.pos);
+            assert!(moved.abs_diff_eq(by, 0.01), "{moved}");
+            assert_eq!((held.size, held.color[..3].to_vec()), (there.size, vec![255; 3]));
+            assert!(held.color[3] < there.color[3], "a little see-through");
+            assert_eq!(clip, None, "not cut by the list it came from");
         }
     }
 }

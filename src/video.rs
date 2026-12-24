@@ -36,7 +36,7 @@ mod demux;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) mod yuv;
+pub(crate) use ponko_render::video::yuv;
 
 use std::sync::{Arc, OnceLock};
 
@@ -159,6 +159,7 @@ impl Video {
     /// [`ErrorKind::NotFound`] or [`Io`](ErrorKind::Io) if it can't be
     /// read, and the errors of [`from_bytes`](Self::from_bytes).
     pub fn load(ctx: &mut Ctx, path: &str) -> Result<Self, Error> {
+        let _loading = crate::slow_frames::loading("Video::load", path);
         let bytes = ctx.assets.load_with(path, |bytes| Ok(bytes.to_vec()))?;
         Self::from_bytes(ctx, bytes).map_err(|e| e.with_path(path))
     }
@@ -671,8 +672,7 @@ impl Audio {
     /// music, it is never made virtual.
     pub(crate) fn play_soundtrack(&mut self, sound: Sound, bus: AudioBus, from: f64) -> Playing {
         let playing = if self.silent_output() {
-            self.silent += 1;
-            Playing(self.silent)
+            self.silent_playing()
         } else {
             Playing(self.backend.play_soundtrack(sound.id, bus, from))
         };

@@ -25,7 +25,7 @@ use std::io::Write as _;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use ponko::net::{JoinState, Net, StateHash, StateSections};
+use ponko::net::{JoinState, Lockstep, StateHash, StateSections};
 use ponko::prelude::*;
 use ponko::server::ServerConfig;
 
@@ -90,10 +90,10 @@ impl JoinState for FieldState {
             out.extend_from_slice(&v.to_le_bytes());
         }
     }
-    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), String> {
+    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), Error> {
         let (cells, rest) = bytes.as_chunks::<4>();
         if cells.len() != CELLS || !rest.is_empty() {
-            return Err(format!("expected {CELLS} cells, got {} bytes", bytes.len()));
+            return Err(format!("expected {CELLS} cells, got {} bytes", bytes.len()).into());
         }
         world.insert_resource(Field::new(cells.iter().map(|c| u32::from_le_bytes(*c)).collect()));
         Ok(())
@@ -105,8 +105,8 @@ impl JoinState for FieldState {
 /// into the next.
 fn grow(ctx: &mut Ctx) {
     let tick = ctx.time.sim_tick();
-    let plants: Vec<(usize, u16)> = (0..ctx.net.players())
-        .filter_map(|p| ctx.net.input::<u16>(p).map(|c| (p, c)))
+    let plants: Vec<(usize, u16)> = (0..ctx.net.lockstep.players())
+        .filter_map(|p| ctx.net.lockstep.input::<u16>(p).map(|c| (p, c)))
         .collect();
     let field = ctx.world.resource_mut::<Field>();
     for (p, cell) in plants {
@@ -121,22 +121,22 @@ fn grow(ctx: &mut Ctx) {
 // ANCHOR: session
 /// The settings every peer shares: the game's own state in the checks and
 /// in joins, a check every 30 ticks, and a report of every desync.
-fn with_field(net: Net) -> Net {
+fn with_field(net: Lockstep) -> Lockstep {
     net.state_hash(FieldHash)
         .join_state(FieldState)
         .checksum_every(30)
         .desync_reports("desync-reports")
 }
 
-fn server(port: u16, max_ticks: Option<u64>) -> std::io::Result<()> {
+fn server(port: u16, max_ticks: Option<u64>) -> Result<(), Error> {
     // Runs on its own from the start; up to seven players drop in. A player
     // whose game differs is resynced, three times at most, then dropped.
-    let net = with_field(Net::host(("0.0.0.0", port), 8)?.start_with(1).resyncs(3));
+    let net = with_field(Lockstep::host(("0.0.0.0", port), 8)?.start_with(1).resyncs(3));
     let mut config = ServerConfig::new();
     if let Some(ticks) = max_ticks {
         config = config.max_ticks(ticks).signals(false);
     }
-    game("server", None, None).lockstep(net).run_server(config, setup);
+    game("server", None, None).lockstep(net).setup(setup).run_server(config);
     Ok(())
 }
 // ANCHOR_END: session
@@ -165,7 +165,7 @@ fn game(name: &'static str, diverge_after: Option<u64>, record: Option<Record>) 
             }
         })
         .sim_system(move |ctx: &mut Ctx| {
-            for d in ctx.net.desyncs() {
+            for d in ctx.net.lockstep.desyncs() {
                 println!("{name}: {d}");
                 if let Some(report) = &d.report {
                     println!("{name}: report in {}", report.display());
@@ -178,13 +178,13 @@ fn game(name: &'static str, diverge_after: Option<u64>, record: Option<Record>) 
         })
 }
 
-fn client(host: &str, diverge_after: Option<u64>, ticks: u64, record: Option<Record>) -> std::io::Result<u32> {
+fn client(host: &str, diverge_after: Option<u64>, ticks: u64, record: Option<Record>) -> Result<u32, Error> {
     let name = if diverge_after.is_some() {
         "diverging client"
     } else {
         "client"
     };
-    let net = with_field(Net::join(host)?);
+    let net = with_field(Lockstep::join(host)?);
     let resyncs = Arc::new(AtomicU32::new(0));
     let seen = resyncs.clone();
     game(name, diverge_after, record)
@@ -192,27 +192,30 @@ fn client(host: &str, diverge_after: Option<u64>, ticks: u64, record: Option<Rec
         // A bot at the keys: plants somewhere every tick (a simulation
         // system, as a headless run has no frames).
         .sim_system(move |ctx: &mut Ctx| {
-            let cell = (ctx.time.sim_tick() * 7 + ctx.net.player() as u64 * 31) % CELLS as u64;
-            ctx.net.set_input(&(cell as u16));
-            let n = ctx.net.resync_count();
+            let cell = (ctx.time.sim_tick() * 7 + ctx.net.lockstep.player() as u64 * 31) % CELLS as u64;
+            ctx.net.lockstep.set_input(&(cell as u16));
+            let n = ctx.net.lockstep.resync_count();
             if seen.swap(n, Ordering::Relaxed) != n {
-                let from = ctx.net.join_stats().map_or(0, |s| s.tick);
+                let from = ctx.net.lockstep.join_stats().map_or(0, |s| s.tick);
                 println!("{name}: resynced from the server's state at tick {from} ({n} so far)");
             }
         })
-        .run_headless(ticks, setup);
+        .run_headless_with(ticks, setup);
     Ok(resyncs.load(Ordering::Relaxed))
 }
 
 /// The server and two clients in one process, one diverging.
-fn demo() -> std::io::Result<()> {
+fn demo() -> Result<(), Error> {
     let port = std::net::UdpSocket::bind("127.0.0.1:0")?.local_addr()?.port();
     let records: Vec<Record> = (0..3).map(|_| Record::default()).collect();
     let r = records[0].clone();
     let server = std::thread::spawn(move || {
-        let net = with_field(Net::host(("127.0.0.1", port), 8).unwrap().start_with(1).resyncs(3));
+        let net = with_field(Lockstep::host(("127.0.0.1", port), 8).unwrap().start_with(1).resyncs(3));
         let config = ServerConfig::new().max_ticks(600).signals(false);
-        game("server", None, Some(r)).lockstep(net).run_server(config, setup);
+        game("server", None, Some(r))
+            .lockstep(net)
+            .setup(setup)
+            .run_server(config);
     });
     let host = format!("127.0.0.1:{port}");
     let clients: Vec<_> = [(None, 1), (Some(120), 2)]
@@ -241,7 +244,7 @@ fn demo() -> std::io::Result<()> {
     Ok(())
 }
 
-fn main() -> std::io::Result<()> {
+fn main() -> Result<(), Error> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flag = |name: &str| {
         args.iter()

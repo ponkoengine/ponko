@@ -1,14 +1,20 @@
 //! Gamepads: every connected controller gets a crab. Left stick moves it,
 //! the bottom face button (A, Cross) spins it, the right trigger grows it.
 //! Plug pads in and out while it runs. Without a pad, the arrow keys move
-//! a crab of their own.
+//! a crab of their own. A finger on the pad's touchpad pulls its crab to
+//! that place in the window.
 //!
 //!   `cargo run --example gamepad`
+//!   `cargo run --example gamepad --features gamepad-sdl` (touchpads of real pads)
+//!   `cargo run --example gamepad -- --virtual` (a scripted pad with a touchpad)
 
 #[allow(unused_imports)]
 use ponko::d2::*;
 #[allow(unused_imports)]
-use ponko::input::{GamepadAxis, GamepadButton, GamepadStick};
+use ponko::input::{
+    DeviceKey, GamepadAxis, GamepadBackend, GamepadButton, GamepadCapabilities, GamepadEvents, GamepadInfo,
+    GamepadStick, GamepadTouchpadFinger, MotorLevels,
+};
 use ponko::prelude::*;
 
 /// The crab of the pad in `slot`, or of the keyboard (`slot: None`).
@@ -19,6 +25,7 @@ struct Player {
 }
 
 const SPEED: f32 = 400.0;
+const WINDOW: Vec2 = vec2(1280.0, 720.0);
 
 /// A tint per player, so pads can tell their crabs apart.
 const PLAYER_COLORS: [Color; ponko::input::MAX_GAMEPADS] = [
@@ -54,6 +61,59 @@ fn move_players(ctx: &mut Ctx) {
     }
 }
 // ANCHOR_END: gamepad
+
+/// A finger on a touchpad pulls the pad's crab to the same place in the window.
+fn follow_touchpads(ctx: &mut Ctx) {
+    let dt = ctx.time.dt();
+    for (t, player) in ctx.world.query::<(&mut d2::Transform, &Player)>().iter() {
+        let Some(&pad) = ctx.input.gamepads().iter().find(|pad| Some(pad.slot()) == player.slot) else {
+            continue;
+        };
+        if let Some([finger, _]) = ctx.input.gamepad_touchpad(pad)
+            && finger.down
+        {
+            let target = vec2(finger.x * WINDOW.x, finger.y * WINDOW.y);
+            t.position += (target - t.position).clamp_length_max(2.0 * SPEED * dt);
+        }
+    }
+}
+
+/// A pad that isn't there: a finger goes round its touchpad. A backend for
+/// a platform's own controller library reports real pads the same way.
+#[derive(Default)]
+struct VirtualPad {
+    polls: u32,
+}
+
+impl GamepadBackend for VirtualPad {
+    fn poll(&mut self, events: &mut GamepadEvents<'_>) {
+        const PAD: DeviceKey = DeviceKey(1);
+        if self.polls == 0 {
+            let touchpad = GamepadCapabilities {
+                touchpad: true,
+                ..Default::default()
+            };
+            events.connected(PAD, GamepadInfo::new("Virtual Pad").capabilities(touchpad));
+        }
+        // Two seconds a round at 60 frames per second, then one second lifted.
+        let step = self.polls % 180;
+        let (y, x) = (step as f32 / 120.0 * std::f32::consts::TAU).sin_cos();
+        let down = step < 120;
+        events.touchpad_finger(
+            PAD,
+            0,
+            GamepadTouchpadFinger {
+                x: 0.5 + 0.3 * x,
+                y: 0.5 + 0.3 * y,
+                pressure: if down { 1.0 } else { 0.0 },
+                down,
+            },
+        );
+        self.polls += 1;
+    }
+
+    fn set_rumble(&mut self, _device: DeviceKey, _levels: MotorLevels) {}
+}
 
 /// Arrow keys move the keyboard's crab.
 fn move_keyboard_player(ctx: &mut Ctx) {
@@ -131,9 +191,13 @@ fn hud(ctx: &mut Ctx) {
 }
 
 fn main() {
-    Game::new("Ponko: gamepads", 1280, 720)
-        .system(join_and_leave)
+    let mut game = Game::new("Ponko: gamepads", WINDOW.x as u32, WINDOW.y as u32);
+    if std::env::args().any(|arg| arg == "--virtual") {
+        game = game.gamepad_backend(VirtualPad::default());
+    }
+    game.system(join_and_leave)
         .system(move_players)
+        .system(follow_touchpads)
         .system(move_keyboard_player)
         .system(spin)
         .system(hud)

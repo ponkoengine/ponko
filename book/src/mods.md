@@ -98,8 +98,13 @@ From then on every load by name (`ctx.spawn_prefab`, `ctx.gfx.load_texture`,
   own.
 - `mods.files_under("enemies/")`: the mods' files under a folder, sorted:
   how a game finds what mods added, such as every enemy prefab, to spawn
-  them where its levels say.
+  them where its levels say. `ctx.assets.files_under("enemies/")` lists the
+  game's own files with them.
 - `mods.fingerprint()`: see [Determinism](#determinism).
+
+The example `mods` (`cargo run --example mods`) is a small game with a menu
+of three mods: one adds an animal, one replaces the game's crab, and one with
+a mistake is refused with the reason.
 
 ## Load order and overrides
 
@@ -120,7 +125,7 @@ mod, the file and the reason:
 
 ```text
 mod "frost-drips", file "ember_hop/prefabs/frost_drip.json": component "Frozen" isn't one this game has (not reflected)
-mod "frost-drips", file "ember_hop/prefabs/frost_drip.json": "Drip" doesn't fit: invalid type: string "fast", expected f32
+mod "frost-drips", file "ember_hop/prefabs/frost_drip.json": "Drip" doesn't fit: `speed`: invalid type: string "fast", expected f32
 mod "frost-drips", file "mod.json": requires mod "deep-caves", which isn't mounted
 mod "a", file "mod.json": mods must load after each other in a cycle: a -> c -> b -> a
 ```
@@ -205,7 +210,7 @@ A module reaches only what the engine links, imported from module `"ponko"`:
 | `cast_ray` | `(ox, oy, dx, dy, max: f32) -> f32` | A 2D physics ray cast (feature `physics`): the distance to the first collider hit, or -1 |
 | `get_field` | `(entity: i64, path: i32, len: i32) -> f64` | A number or bool field of a reflected component of an exposed entity: `"Health.current"`, `"Transform2D.position.1"` (array items by index); NaN when refused |
 | `set_field` | `(entity: i64, path: i32, len: i32, value: f64) -> i32` | Writes that field: 0, or `-1` (entity not exposed, or gone), `-2` (no such component or field), `-3` (not a number field, or the value doesn't fit: a fraction for an integer, out of range, NaN) |
-| `spawn_prefab` | `(path: i32, len: i32, x: f32, y: f32) -> i64` | Spawns an exposed prefab at `(x, y)` (as `ctx.spawn_prefab`) and exposes its root: the root's bits, or `-1` (not exposed), `-2` (it didn't spawn) |
+| `spawn_prefab` | `(path: i32, len: i32, x: f32, y: f32) -> i64` | Spawns an exposed prefab at `(x, y)` (as `ctx.spawn_prefab`) and exposes its root: the root's bits, or `-1` (not exposed), `-2` (it didn't spawn); `-4` past the entity limits |
 | `random` | `() -> f32` | A number in `[0, 1)` from the mod's own generator, seeded by the game |
 
 Text arguments (a field path, a prefab path) are UTF-8 in the module's
@@ -230,7 +235,9 @@ rule does):
 A mod reaches only what the game hands it. The game exposes entities, by
 passing them to `code.expose(e)` and their bits to the mod as an `i64`, and
 prefabs, by path with `code.expose_prefab(path)`; `code.hide(e)` and
-`code.hide_all()` take entities back. The root of a prefab a mod spawns is
+`code.hide_all()` take entities back, and loading a scene or a save takes
+back all of them (their ids may name others in the new world): expose the new
+ones after it. The root of a prefab a mod spawns is
 exposed for it, so it can set up what it made. Random numbers come from a
 seed the game sets with `code.seed_random(seed)` (0 until then): the same
 seed gives the same sequence, each mod has its own (its id is mixed in), so
@@ -274,7 +281,11 @@ prefab the game didn't name.
   memory, or import anything but the host functions above (WASI included);
   a module asking for more is refused at mount;
 - run past its fuel or grow past its memory limit, host calls included: a
-  host call costs the caller's fuel like any call;
+  host call costs the caller fuel for the work it does (a longer text, a
+  larger component or a bigger prefab costs more);
+- fill the world: a mod may spawn 1000 entities a call and have 10 000 alive
+  (`CodeLimits::entities_per_call`, `entities_alive`; -4 is the answer
+  past them);
 - run when the game doesn't call it: mods run only inside `with_code`, on the
   game's thread, in the order the game calls them, so they can't race the
   game or each other.
@@ -286,7 +297,8 @@ gets `CodeLimits::fuel_per_call` fuel, about one unit per instruction
 `ModProblem::Trap` and the game goes on. A module's memory grows to
 `CodeLimits::memory_bytes` at most (default 16 MiB): one that asks for more
 up front is refused at mount, and `memory.grow` past it fails. A call that
-traps returns its error; the mod stays callable, and what to do with a mod
+traps returns its error, and the prefabs it spawned go again (fields it
+wrote stay written); the mod stays callable, and what to do with a mod
 that fails (turn it off, show it in the mods menu) is the game's choice. Set
 other limits with `ModSet::new().code_limits(CodeLimits { .. })`.
 
@@ -394,7 +406,7 @@ makes a pack of them) and `ModSet::problems` are Rust-only for now
 **Code mods from C and C++.** Build the library with the feature
 (`cargo build --release -p ponko_ffi --features mods-wasm`); mods with code
 then mount as from Rust, with the default limits (10 million fuel a call,
-16 MiB of memory). `ponko_ctx_mod_function(ctx, mod_id, name, &fn)` looks a
+16 MiB of memory, 1000 entities spawned a call and 10 000 alive). `ponko_ctx_mod_function(ctx, mod_id, name, &fn)` looks a
 function up once (`PONKO_NOT_FOUND` when no mod has code or no such
 function) and `ponko_ctx_mod_call(ctx, fn, args, count, &result,
 &has_result)` calls it with `PonkoModValue` numbers (`kind`
@@ -446,6 +458,7 @@ runtime linked in and used.
 |---|---|---|---|---|---|
 | **What a mod can do** | Recombine reflected components; new art, sound, levels, tuning | Any logic, through the functions the host exposes | Same as wasmtime | Any logic, through registered functions | Same as Rhai |
 | **Hostile mod: endless loop** | Can't: no code | Stopped by fuel (10 M instructions: 3 to 88 ms) | Stopped by fuel (5 to 53 ms) | Stopped by `max_operations` (4 to 34 ms) | Stopped by an instruction hook (60 to 260 ms) |
+| **Hostile mod: endless host calls** | Can't: no code | Not measured | Stopped by fuel: every host function charges for its work, so the time stays near the endless loop's | Not measured | Not measured |
 | **Hostile mod: endless memory** | Can't; file sizes are limited | Refused at the store limit (16 MiB) | Refused at the store limit | `max_array_size` stops it, but each push re-measures the array: **9.5 to 11.4 s** to reach 65 536 elements, a stall a mod can cause on purpose | Refused at `set_memory_limit` (97 to 232 ms) |
 | **Sandbox by default** | Yes | Yes: a module reaches only what the host links | Yes | Yes: no file or network access unless registered | **No**: `Lua::new()` loads `io` and `os`; a sandbox must list its libraries (`new_with`) |
 | **Determinism** | Same files → same game | Bit-identical to the Rust rule (f32); NaN bits canonicalized with one setting | Bit-identical to the Rust rule | f64 only (or f32 with a feature): 488 of 1000 drips end elsewhere than the f32 rule; math functions come from the platform | Numbers are f64: same 488 of 1000; table iteration order (`pairs`) depends on a per-run hash seed |

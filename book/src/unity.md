@@ -8,7 +8,8 @@
 `ponko_unity` reads a Unity project and turns its scenes and prefabs into
 Ponko [scenes](scenes.md): every drawn mesh becomes a `.glb` with its
 materials, its textures become PNGs, and the scene is a `ponko-world`
-file of `d3::Transform` and `Model` entities that `load_scene` loads. It
+file of entities with their names, places, models and lights that
+`load_scene` loads. It
 runs once, as a tool, and writes into your game's `assets/`.
 
 ```sh
@@ -21,7 +22,8 @@ That writes `my_game/assets/town/Town.json` (load it with
 textures in `town/meshes/textures/`, then says what it left out and which
 shaders the materials used. Give it several scenes or prefabs at once and
 they share their meshes and textures; `ONE=all.json` puts all their
-entities in one scene.
+entities in one scene. `COLLIDERS=1` brings the colliders too, and `EMPTY=0`
+leaves out the objects that draw nothing.
 
 To look around what came out:
 
@@ -45,13 +47,38 @@ space.
   shaders that use the same property names: base color and map, normal
   map, metallic and smoothness (packed into glTF's occlusion, roughness
   and metalness image), emission, tiling, cutout, transparency and
-  two-sided, plus occlusion. A custom shader is drawn as plain PBR by the
+  two-sided, plus occlusion. The built-in pipeline's Standard shader (also
+  its Specular setup) reads the same way, its Rendering Mode included:
+  Cutout, Fade and Transparent. A specular map or color doesn't come over:
+  such a material has no metal. A custom shader is drawn as plain PBR by the
   same rules; the report lists the shaders used, so you know which need a
   Ponko [shader](3d.md) of their own.
 - **Textures** from image files, at most as large as their import settings
-  allow, and from texture assets saved uncompressed.
+  allow, and from texture assets saved uncompressed. One that can't be read
+  leaves its material without that map and is named in the report with the
+  reason: a file Git LFS hasn't fetched yet says to run `git lfs pull`.
 - **Prefabs** inside prefabs, with their overrides, baked into one flat
-  list of entities placed in the world.
+  list of entities placed in the world. An object deleted from an instance
+  is left out with everything below it.
+- **Models placed straight into a scene or prefab** (FBX and OBJ): every
+  object of the file with its mesh and materials, the scene's changes to
+  them (moved, switched off, another material, deleted) and what hangs
+  from them. `Hierarchy` has them as objects like any other. A model that
+  can't be read (a `.blend` file, a file that isn't there) is named in the
+  report with the reason; so is a change to something the model no longer
+  has. Lights, cameras and far levels of detail (`Rock_LOD1` beside
+  `Rock_LOD0`) inside a model file are left out and counted.
+- **Names**: every entity has its Unity object's name as
+  `EntityName`, so a query for `(&EntityName, &d3::Transform)` finds the
+  door.
+- **Lights**: point and spot lights as `d3::PointLight` and `d3::SpotLight`,
+  and the brightest directional light as the sun of the level's
+  [look](looks.md). Their intensities are Unity's times π, which gives the
+  same picture on a matte surface.
+- **Objects that draw nothing**, such as a spawn point, a sound source or a
+  trigger, as an entity with a name and a place. Folders that only hold
+  other objects, bones and UI are left out;
+  `importer.empty_objects(false)` leaves out all of them.
 - **Colliders**, if you ask (`importer.colliders(true)`): box, sphere,
   capsule and mesh colliders become entities with a fixed `d3::RigidBody`
   and a `d3::Collider` ([3D physics](physics3d.md)), the object's scale
@@ -106,9 +133,28 @@ dropped, then the largest four are normalized). Mesh assets support legacy
 bone weights and VertexData blend channels. Renderer bone references use
 the flattened scene's names, hierarchy and overridden rest transforms when
 all joints resolve; otherwise the source skeleton is retained (mesh assets
-use unnamed bind-pose joints). Left out, and counted in the report: skinned renderers in far levels of detail, inactive objects and disabled renderers, the built-in
+use unnamed bind-pose joints). Characters whose bones stand alike share one
+file. Left out, and counted in the report: skinned renderers in far levels of detail, inactive objects and disabled renderers, the built-in
 Sphere, Capsule and Cylinder, compressed meshes, and meshes or textures
 it can't find or read.
+
+### What never comes over
+
+The report counts each of these by its type (`Rigidbody component`,
+`script PlayerController`); the object itself still comes over with its name
+and place:
+
+- scripts, and the values set on them;
+- cameras, audio sources and listeners, particle systems, trails and lines;
+- rigidbodies, joints, character controllers, cloth and nav mesh agents;
+- UI (canvases and everything in them) and 3D text;
+- Animator controllers (clips come along when you
+  [name them](#model-animation)), Timelines;
+- area lights, further directional lights, light cookies, light probes,
+  reflection probes, baked lightmaps, skyboxes and post-processing volumes;
+- the `Terrain` component: read its data [by hand](#terrain);
+- the hierarchy itself: entities are placed in the world, not attached to
+  each other.
 
 ## Your own shaders for imported materials
 
@@ -175,6 +221,11 @@ nodes as the skin. Local translation, quaternion rotation and scale are
 sampled at the file's frame rate, including clip endpoints and source key
 times. Constant tracks use STEP interpolation; other sampled tracks use
 LINEAR. The axis conversion, import scale and Z mirror match the rest pose.
+
+The takes' blend shape curves come along as morph weights, for meshes with a
+skin and without one, so a face animated in the model file moves. A take that
+moves a whole object without a skin, and animated properties such as
+visibility, are left out and named in the import report.
 
 The model's `.fbx.meta` `clipAnimations` entries select a take (`takeName`)
 and slice `firstFrame` through `lastFrame` into named clips. Each clip starts
@@ -300,11 +351,12 @@ How a muscle becomes a rotation:
   stretch 1, upper leg front-back 0.6, lower leg stretch 1, the rest 0. A
   rig that rests in another pose (an A-pose) says so with
   `avatar.set_rest_muscle("Left Arm Down-Up", 0.0)`.
-- The axes come from the rest pose, the character facing +Z with +Y up
-  as Unity's avatars do: each bone's direction (towards the next human
-  bone, or its child), the body's sideways axis for bends to the front and
-  back, its forward axis for raising arms. So joint names and joint axes
-  may differ from Unity's own.
+- The axes come from the rest pose, the character facing +Z with +Y up as
+  Unity's avatars do: each bone's direction (towards the next human bone, or
+  its child), the body's sideways axis for bends to the front and back, its
+  forward axis for raising arms. So joint names and joint axes may differ
+  from Unity's own. "Up" is up in the whole model: a mesh object turned and
+  scaled in it, as in files from Blender, changes nothing.
 - The body's position goes to the hips, scaled by the hips' rest height
   (Unity's human scale); its rotation turns the hips from their rest. Set
   the `Animator`'s `root_joint` to the hips for root motion.

@@ -13,8 +13,9 @@
 //! **What lives here.** [`Strings`], a resource holding one [`StringTable`]
 //! per language: keyed lookup ([`Strings::get`]), arguments and plural forms
 //! ([`Strings::format`]), the current language and a font per language, a
-//! report of the keys a language lacks ([`Strings::missing`]) and a
-//! pseudo-locale for testing layouts ([`Strings::PSEUDO`]).
+//! report of the keys a language lacks ([`Strings::missing`]) and two
+//! pseudo-locales for testing layouts ([`Strings::PSEUDO`],
+//! [`Strings::PSEUDO_RTL`]).
 //!
 //! **When to call it.** Load the tables in setup with
 //! [`Assets::load_strings`](crate::assets::Assets::load_strings): with hot
@@ -58,6 +59,24 @@
 //!   loaded by the engine and used for this language's UI text; characters
 //!   it lacks come from the built-in font).
 //!
+//! Or all languages stand in one CSV file, as a spreadsheet writes it, with a
+//! column for each:
+//!
+//! ```csv
+//! key,en,de,hr,#where it is
+//! @name,English,Deutsch,Hrvatski,
+//! menu.play,Play,Spielen,Igraj,the first button
+//! hud.coins#one,{count} coin,{count} Münze,{count} novčić,
+//! hud.coins#few,,,{count} novčića,
+//! hud.coins#other,{count} coins,{count} Münzen,{count} novčića,
+//! ```
+//!
+//! - A plural form is a row of its own, `key#one`; an empty cell is a text
+//!   that isn't translated yet.
+//! - Rows that begin with `@` say what the JSON file has beside its texts:
+//!   `@name`, `@direction`, `@plural`, `@decimal`, `@group`, `@digits`, `@font`.
+//! - Columns and rows that begin with `#` are for people.
+//!
 //! ```
 //! use ponko::locale::{Arg, StringTable, Strings};
 //!
@@ -80,308 +99,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::{Error, ErrorKind};
 use crate::text::Font;
+pub use ponko_base::plural::{PluralCategory, plural_categories, plural_category};
 
-/// The form of a word that goes with a number, by the Unicode CLDR's plural
-/// categories: English has `One` ("1 coin") and `Other` ("2 coins"),
-/// Arabic all six, Japanese only `Other`.
-///
-/// ```
-/// use ponko::locale::{PluralCategory, plural_category};
-/// assert_eq!(plural_category("en", 1.0), PluralCategory::One);
-/// assert_eq!(plural_category("ru", 3.0), PluralCategory::Few);
-/// assert_eq!(plural_category("ar", 11.0), PluralCategory::Many);
-/// ```
-///
-/// Exhaustive on purpose, so a `match` on it needs no `_` arm: it is a
-/// closed set (the six plural categories of the Unicode CLDR).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum PluralCategory {
-    /// Arabic's 0.
-    Zero,
-    /// The singular: English 1, French 0 and 1, Russian 21.
-    One,
-    /// The dual: Arabic and Hebrew 2.
-    Two,
-    /// Arabic 3–10, Russian and Polish 2–4, Czech 2–4.
-    Few,
-    /// Arabic 11–99, Russian and Polish 5–20.
-    Many,
-    /// Everything else; every language has it.
-    Other,
-}
-
-impl PluralCategory {
-    /// The category's name in a table file: `zero`, `one`, `two`, `few`,
-    /// `many` or `other`.
-    ///
-    /// ```
-    /// use ponko::locale::PluralCategory;
-    /// assert_eq!(PluralCategory::Few.name(), "few");
-    /// ```
-    ///
-    /// Also what [`Display`](std::fmt::Display) writes.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            PluralCategory::Zero => "zero",
-            PluralCategory::One => "one",
-            PluralCategory::Two => "two",
-            PluralCategory::Few => "few",
-            PluralCategory::Many => "many",
-            PluralCategory::Other => "other",
-        }
-    }
-
-    /// The category named `name` in a table file.
-    ///
-    /// ```
-    /// use ponko::locale::PluralCategory;
-    /// assert_eq!(PluralCategory::from_name("many"), Some(PluralCategory::Many));
-    /// assert_eq!(PluralCategory::from_name("lots"), None);
-    /// ```
-    #[must_use]
-    pub fn from_name(name: &str) -> Option<Self> {
-        Some(match name {
-            "zero" => PluralCategory::Zero,
-            "one" => PluralCategory::One,
-            "two" => PluralCategory::Two,
-            "few" => PluralCategory::Few,
-            "many" => PluralCategory::Many,
-            "other" => PluralCategory::Other,
-            _ => return None,
-        })
-    }
-}
-
-impl std::fmt::Display for PluralCategory {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.name())
-    }
-}
-
-/// The plural rules a language code follows (its part before `-` or `_`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Rules {
-    /// Only `other`: Chinese, Japanese, Korean, Thai, Vietnamese, Indonesian.
-    OtherOnly,
-    /// `one` for 1 (English, German, Spanish, Italian, ...). Also the
-    /// rules of a language not listed.
-    OneIsOne,
-    /// `one` for 0 and 1: French, Portuguese (Brazil), Hindi, Persian.
-    ZeroAndOne,
-    /// Russian, Ukrainian, Belarusian.
-    EastSlavic,
-    /// Croatian, Serbian, Bosnian.
-    SouthSlavic,
-    /// Polish.
-    Polish,
-    /// Czech, Slovak.
-    CzechSlovak,
-    /// Arabic.
-    Arabic,
-    /// Hebrew.
-    Hebrew,
-    /// Romanian, Moldavian.
-    Romanian,
-    /// Lithuanian.
-    Lithuanian,
-    /// Latvian.
-    Latvian,
-}
-
-impl Rules {
-    fn of(language: &str) -> Rules {
-        // Lowercased on the stack: every code below is at most three
-        // letters, so a longer base falls through to the default.
-        let base = language.split(['-', '_']).next().unwrap_or("");
-        let mut lower = [0u8; 3];
-        let base = match lower.get_mut(..base.len()) {
-            Some(lower) => {
-                lower.copy_from_slice(base.as_bytes());
-                lower.make_ascii_lowercase();
-                std::str::from_utf8(lower).unwrap_or("")
-            }
-            None => "",
-        };
-        match base {
-            "ja" | "zh" | "ko" | "th" | "vi" | "id" | "ms" | "lo" | "my" | "km" | "yue" => Rules::OtherOnly,
-            "fr" | "hi" | "fa" | "bn" | "gu" | "kn" | "am" | "zu" => Rules::ZeroAndOne,
-            "pt" if !language.eq_ignore_ascii_case("pt-PT") => Rules::ZeroAndOne,
-            "ru" | "uk" | "be" => Rules::EastSlavic,
-            "hr" | "sr" | "bs" | "sh" => Rules::SouthSlavic,
-            "pl" => Rules::Polish,
-            "cs" | "sk" => Rules::CzechSlovak,
-            "ar" => Rules::Arabic,
-            "he" | "iw" => Rules::Hebrew,
-            "ro" | "mo" => Rules::Romanian,
-            "lt" => Rules::Lithuanian,
-            "lv" => Rules::Latvian,
-            _ => Rules::OneIsOne,
-        }
-    }
-
-    fn categories(self) -> &'static [PluralCategory] {
-        use PluralCategory::*;
-        match self {
-            Rules::OtherOnly => &[Other],
-            Rules::OneIsOne | Rules::ZeroAndOne => &[One, Other],
-            Rules::EastSlavic | Rules::Polish | Rules::CzechSlovak | Rules::Lithuanian => &[One, Few, Many, Other],
-            Rules::SouthSlavic | Rules::Romanian => &[One, Few, Other],
-            Rules::Arabic => &[Zero, One, Two, Few, Many, Other],
-            Rules::Hebrew => &[One, Two, Other],
-            Rules::Latvian => &[Zero, One, Other],
-        }
-    }
-
-    fn category(self, count: f64) -> PluralCategory {
-        use PluralCategory::*;
-        let n = count.abs();
-        // CLDR's operands: i is the integer part, `whole` says there are no
-        // visible decimals (v = 0).
-        let whole = n.fract() == 0.0;
-        let i = n.trunc() as u64;
-        let (i10, i100) = (i % 10, i % 100);
-        match self {
-            Rules::OtherOnly => Other,
-            Rules::OneIsOne => {
-                if i == 1 && whole {
-                    One
-                } else {
-                    Other
-                }
-            }
-            Rules::ZeroAndOne => {
-                if i <= 1 {
-                    One
-                } else {
-                    Other
-                }
-            }
-            Rules::EastSlavic | Rules::SouthSlavic | Rules::Polish if !whole => Other,
-            Rules::EastSlavic | Rules::SouthSlavic => {
-                if i10 == 1 && i100 != 11 {
-                    One
-                } else if (2..=4).contains(&i10) && !(12..=14).contains(&i100) {
-                    Few
-                } else if self == Rules::SouthSlavic {
-                    Other
-                } else {
-                    Many
-                }
-            }
-            Rules::Polish => {
-                if i == 1 {
-                    One
-                } else if (2..=4).contains(&i10) && !(12..=14).contains(&i100) {
-                    Few
-                } else {
-                    Many
-                }
-            }
-            Rules::CzechSlovak => {
-                if !whole {
-                    Many
-                } else if i == 1 {
-                    One
-                } else if (2..=4).contains(&i) {
-                    Few
-                } else {
-                    Other
-                }
-            }
-            Rules::Arabic => {
-                if !whole {
-                    Other
-                } else if i == 0 {
-                    Zero
-                } else if i == 1 {
-                    One
-                } else if i == 2 {
-                    Two
-                } else if (3..=10).contains(&i100) {
-                    Few
-                } else if (11..=99).contains(&i100) {
-                    Many
-                } else {
-                    Other
-                }
-            }
-            Rules::Hebrew => {
-                if (whole && i == 1) || (!whole && i == 0) {
-                    One
-                } else if whole && i == 2 {
-                    Two
-                } else {
-                    Other
-                }
-            }
-            Rules::Romanian => {
-                if whole && i == 1 {
-                    One
-                } else if !whole || i == 0 || (2..=19).contains(&i100) {
-                    Few
-                } else {
-                    Other
-                }
-            }
-            Rules::Lithuanian => {
-                if !whole {
-                    Many
-                } else if i10 == 1 && !(11..=19).contains(&i100) {
-                    One
-                } else if (2..=9).contains(&i10) && !(11..=19).contains(&i100) {
-                    Few
-                } else {
-                    Other
-                }
-            }
-            Rules::Latvian => {
-                if whole && (i10 == 0 || (11..=19).contains(&i100)) {
-                    Zero
-                } else if whole && i10 == 1 && i100 != 11 {
-                    One
-                } else {
-                    Other
-                }
-            }
-        }
-    }
-}
-
-/// The plural form `count` takes in `language` (a code such as `"en"`,
-/// `"pt-BR"` or `"ar"`), by the Unicode CLDR's cardinal rules.
-///
-/// Built in: Arabic, Hebrew, Russian, Ukrainian, Belarusian, Polish, Czech,
-/// Slovak, Croatian, Serbian, Bosnian, Romanian, Lithuanian, Latvian, French,
-/// Portuguese, Hindi, Persian, Bengali, the languages with no plural forms
-/// (Chinese, Japanese, Korean, Thai, Vietnamese, Indonesian, Malay), and
-/// English's rule (1 is `One`) for every other code. A number with a
-/// fraction counts as having visible decimals (`1.5`; `1.0` is a whole 1).
-///
-/// ```
-/// use ponko::locale::{PluralCategory, plural_category};
-/// assert_eq!(plural_category("fr", 0.0), PluralCategory::One);
-/// assert_eq!(plural_category("pl", 22.0), PluralCategory::Few);
-/// assert_eq!(plural_category("pl", 25.0), PluralCategory::Many);
-/// assert_eq!(plural_category("ja", 1.0), PluralCategory::Other);
-/// ```
-#[must_use]
-pub fn plural_category(language: &str, count: f64) -> PluralCategory {
-    Rules::of(language).category(count)
-}
-
-/// The plural categories `language` uses, `Other` last: what a table for it
-/// must give a plural key (see [`Strings::missing`]).
-///
-/// ```
-/// use ponko::locale::{PluralCategory, plural_categories};
-/// assert_eq!(plural_categories("en"), &[PluralCategory::One, PluralCategory::Other]);
-/// assert_eq!(plural_categories("ar").len(), 6);
-/// ```
-#[must_use]
-pub fn plural_categories(language: &str) -> &'static [PluralCategory] {
-    Rules::of(language).categories()
-}
+pub(crate) mod engine_words;
 
 /// An argument of [`Strings::format`]: text, a whole number or a number with
 /// decimals. Numbers are written with the language's separators and digits.
@@ -508,12 +228,20 @@ pub struct StringTable {
 /// Languages written right to left, by code.
 const RTL: &[&str] = &["ar", "he", "iw", "fa", "ur", "ps", "sd", "ug", "yi", "dv", "ckb"];
 
+/// What a file says of a language beside its texts.
+const FACTS: [&str; 7] = ["name", "direction", "plural", "decimal", "group", "digits", "font"];
+
 /// The most decimals a placeholder (`{time:2}`) shows; one asking for more
 /// gets this many. A table is data, and Rust panics formatting more than
 /// `u16::MAX`.
 const MAX_PLACEHOLDER_DECIMALS: usize = 20;
 
 impl StringTable {
+    /// The text for `key`, with its placeholders.
+    fn text(&self, key: &str) -> Option<&str> {
+        self.strings.get(key).map(|entry| entry.form(PluralCategory::Other))
+    }
+
     /// An empty table for `language`.
     ///
     /// ```
@@ -571,32 +299,11 @@ impl StringTable {
             .filter(|l| !l.is_empty())
             .ok_or_else(|| bad("a string table needs \"language\", its language code".into()))?;
         let mut table = StringTable::new(&language);
-        if let Some(name) = text_field("name")? {
-            table.name = name;
+        for name in FACTS {
+            if let Some(text) = text_field(name)? {
+                table.set_fact(name, text).map_err(bad)?;
+            }
         }
-        match text_field("direction")?.as_deref() {
-            None => {}
-            Some("rtl") => table.rtl = true,
-            Some("ltr") => table.rtl = false,
-            Some(other) => return Err(bad(format!("\"direction\" is \"rtl\" or \"ltr\", not \"{other}\""))),
-        }
-        if let Some(plural) = text_field("plural")? {
-            table.plural = plural;
-        }
-        if let Some(decimal) = text_field("decimal")? {
-            table.decimal = decimal;
-        }
-        if let Some(group) = text_field("group")? {
-            table.group = group;
-        }
-        if let Some(digits) = text_field("digits")? {
-            let chars: Vec<char> = digits.chars().collect();
-            let digits: [char; 10] = chars
-                .try_into()
-                .map_err(|_| bad("\"digits\" holds ten characters, for 0 to 9".into()))?;
-            table.digits = Some(digits);
-        }
-        table.font = text_field("font")?;
         match top.get("strings") {
             None | Some(Value::Null) => {}
             Some(Value::Object(strings)) => {
@@ -627,6 +334,120 @@ impl StringTable {
             Some(_) => return Err(bad("\"strings\" must be an object of keys".into())),
         }
         Ok(table)
+    }
+
+    /// Takes over what a file says of the language itself.
+    fn set_fact(&mut self, name: &str, text: String) -> Result<(), String> {
+        match name {
+            "name" => self.name = text,
+            "direction" => {
+                self.rtl = match text.as_str() {
+                    "rtl" => true,
+                    "ltr" => false,
+                    other => return Err(format!("\"direction\" is \"rtl\" or \"ltr\", not \"{other}\"")),
+                }
+            }
+            "plural" => self.plural = text,
+            "decimal" => self.decimal = text,
+            "group" => self.group = text,
+            "digits" => {
+                let digits: Vec<char> = text.chars().collect();
+                let digits = digits.try_into();
+                self.digits = Some(digits.map_err(|_| "\"digits\" holds ten characters, for 0 to 9")?);
+            }
+            "font" => self.font = Some(text),
+            other => return Err(format!("\"{other}\" is none of {}", FACTS.join(", "))),
+        }
+        Ok(())
+    }
+
+    /// Reads a CSV file with a column for each language (see the
+    /// [module](self) for the format), in the order of the columns.
+    ///
+    /// ```
+    /// use ponko::locale::StringTable;
+    /// let all = StringTable::all_from_csv("key,en,de\nplay,Play,Spielen\ncoins#one,a coin,\n").unwrap();
+    /// assert_eq!(all[1].language(), "de");
+    /// assert!(all[1].contains("play"));
+    /// assert!(!all[1].contains("coins")); // not translated yet
+    /// ```
+    ///
+    /// # Errors
+    /// [`ErrorKind::Decode`] with the row and the column: a quote without an
+    /// end, a key that is there twice, or a form that isn't a
+    /// [`PluralCategory`].
+    pub fn all_from_csv(text: &str) -> Result<Vec<Self>, Error> {
+        Self::read_csv(text).map_err(|why| Error::new(ErrorKind::Decode, why))
+    }
+
+    fn read_csv(text: &str) -> Result<Vec<Self>, String> {
+        use ponko_base::csv;
+        let all = csv::rows(text, csv::separator(text))?;
+        let (names, keys, body) = crate::table::head(&all)?;
+        let mut tables: Vec<Self> = Vec::new();
+        let mut columns = Vec::new();
+        for (at, name) in names.iter().enumerate() {
+            if let Some(name) = name.filter(|_| at != keys) {
+                columns.push((at, name));
+                tables.push(Self::new(name));
+            }
+        }
+        if tables.is_empty() {
+            return Err("row 1: it has to name a language after the keys, such as key,en,de".into());
+        }
+        let mut seen = std::collections::HashMap::new();
+        for row in body {
+            let key = row.cells.get(keys).map_or("", |cell| cell.text.trim());
+            if key.starts_with('#') || row.cells[0].text.trim_start().starts_with('#') {
+                continue;
+            }
+            let number = row.number;
+            if key.is_empty() {
+                return Err(format!("row {number}: it has no key"));
+            }
+            if let Some(before) = seen.insert(key, number) {
+                return Err(format!("row {number}: \"{key}\" is in row {before} too"));
+            }
+            let (whole, form) = match key.split_once('#') {
+                Some((whole, form)) => {
+                    let form = PluralCategory::from_name(form).ok_or_else(|| {
+                        format!(
+                            "row {number}: \"{form}\" of \"{key}\" is not a plural form \
+                             (zero, one, two, few, many, other)"
+                        )
+                    })?;
+                    (whole, Some(form))
+                }
+                None => (key, None),
+            };
+            // With and without forms at once, one would hide the other.
+            let mixed = match form {
+                Some(_) => seen.get(whole),
+                None => tables.iter().find_map(|t| match t.strings.get(whole) {
+                    Some(Entry::Plural(_)) => Some(&number),
+                    _ => None,
+                }),
+            };
+            if mixed.is_some() {
+                return Err(format!(
+                    "row {number}: \"{whole}\" is there with plural forms and without: name that one {whole}#other"
+                ));
+            }
+            for (table, (at, name)) in tables.iter_mut().zip(&columns) {
+                let Some(text) = row.cells.get(*at).map(|c| &c.text).filter(|t| !t.is_empty()) else {
+                    continue;
+                };
+                match (key.strip_prefix('@'), form) {
+                    (Some(fact), _) => {
+                        let done = table.set_fact(fact, text.clone());
+                        done.map_err(|why| format!("row {number}, {name}: {why}"))?;
+                    }
+                    (None, Some(form)) => table.set_plural(whole, form, text),
+                    (None, None) => table.set(whole, text),
+                }
+            }
+        }
+        Ok(tables)
     }
 
     /// The language's code, as the file gives it.
@@ -794,6 +615,30 @@ impl StringTable {
     /// Writes `value` with the table's separators and digits: `decimals`
     /// digits after the point, or `None` for as few as show it exactly.
     fn write_number(&self, out: &mut String, value: f64, decimals: Option<usize>) {
+        self.numerals().write_number(out, value, decimals);
+    }
+
+    fn numerals(&self) -> Numerals<'_> {
+        Numerals {
+            decimal: &self.decimal,
+            group: &self.group,
+            digits: self.digits,
+        }
+    }
+}
+
+/// How numbers are written: the separators and digits of a table or of a
+/// [`NumberStyle`].
+#[derive(Clone, Copy)]
+struct Numerals<'a> {
+    decimal: &'a str,
+    group: &'a str,
+    digits: Option<[char; 10]>,
+}
+
+impl Numerals<'_> {
+    /// As [`StringTable::write_number`].
+    fn write_number(self, out: &mut String, value: f64, decimals: Option<usize>) {
         match decimals {
             Some(d) => self.localize_digits(out, format_args!("{value:.d$}")),
             None => self.localize_digits(out, format_args!("{value}")),
@@ -805,11 +650,11 @@ impl StringTable {
     /// twice, once to measure its whole part and once to write it, so no
     /// text is kept in between: filling a number allocates nothing beyond
     /// `out`'s growth.
-    fn localize_digits(&self, out: &mut String, plain: std::fmt::Arguments<'_>) {
+    fn localize_digits(self, out: &mut String, plain: std::fmt::Arguments<'_>) {
         let mut shape = NumberShape::default();
         let _ = shape.write_fmt(plain);
         let _ = Localized {
-            table: self,
+            numerals: self,
             out,
             shape,
             at: 0,
@@ -862,9 +707,9 @@ impl std::fmt::Write for NumberShape {
     }
 }
 
-/// Writes a number into `out` as `table` writes numbers, as it is formatted.
+/// Writes a number into `out` as `numerals` say, as it is formatted.
 struct Localized<'a> {
-    table: &'a StringTable,
+    numerals: Numerals<'a>,
     out: &'a mut String,
     shape: NumberShape,
     /// Characters of the whole part written so far.
@@ -875,7 +720,7 @@ struct Localized<'a> {
 
 impl std::fmt::Write for Localized<'_> {
     fn write_str(&mut self, s: &str) -> std::fmt::Result {
-        let table = self.table;
+        let table = self.numerals;
         let digit = |c: char| match (table.digits, c.to_digit(10)) {
             (Some(d), Some(n)) => d[n as usize],
             _ => c,
@@ -890,13 +735,13 @@ impl std::fmt::Write for Localized<'_> {
                 continue;
             }
             if c == '.' {
-                self.out.push_str(&table.decimal);
+                self.out.push_str(table.decimal);
                 self.fraction = true;
                 continue;
             }
             let n = self.shape.whole;
             if self.at > 0 && !table.group.is_empty() && (n - self.at).is_multiple_of(3) && self.shape.digits {
-                self.out.push_str(&table.group);
+                self.out.push_str(table.group);
             }
             self.out.push(digit(c));
             self.at += c.len_utf8();
@@ -972,6 +817,18 @@ impl NumberStyle {
         }
         localize_digits(out, plain, (&self.decimal, &self.group, self.digits));
     }
+
+    /// Writes `template`, a text that is in no table, to `out` with its
+    /// placeholders filled from `args`, as [`Strings::format`] fills one.
+    pub(crate) fn fill<'a>(&self, template: &str, args: impl Fn(&str) -> Option<&'a Arg>, out: &mut String) {
+        let numerals = Numerals {
+            decimal: &self.decimal,
+            group: &self.group,
+            digits: self.digits,
+        };
+        out.clear();
+        fill(template, args, numerals, out);
+    }
 }
 
 /// A gap [`Strings::missing`] found in a language's table.
@@ -998,6 +855,9 @@ pub enum MissingKind {
     /// An argument the reference language's text uses and this text doesn't,
     /// such as a `{count}` a translation dropped.
     Argument(String),
+    /// Nothing is missing, there is too much: a plural form that the
+    /// language's rules never pick, so nobody sees its text.
+    UnusedForm(PluralCategory),
 }
 
 impl std::fmt::Display for Missing {
@@ -1012,6 +872,13 @@ impl std::fmt::Display for Missing {
                 c.name()
             ),
             MissingKind::Argument(a) => write!(f, "{}: \"{}\" doesn't use {{{a}}}", self.language, self.key),
+            MissingKind::UnusedForm(c) => write!(
+                f,
+                "{}: \"{}\" has a \"{}\" plural form, which this language never uses",
+                self.language,
+                self.key,
+                c.name()
+            ),
         }
     }
 }
@@ -1046,10 +913,10 @@ fn next_revision() -> u64 {
 #[derive(Debug, Clone)]
 pub struct Strings {
     tables: Vec<StringTable>,
-    /// Index of the current language's table, or `None` for the
-    /// pseudo-locale or no table.
+    /// Index of the current language's table, or `None` for no table.
     current: Option<usize>,
-    pseudo: bool,
+    /// The pseudo-locale shown instead of it.
+    pseudo: Option<Pseudo>,
     /// Fonts by language, set with `set_font` or loaded from a table's `font`.
     fonts: Vec<(String, Font)>,
     /// Table font files the engine tried to load already (`font` paths).
@@ -1057,12 +924,19 @@ pub struct Strings {
     revision: u64,
 }
 
+/// What a pseudo-locale does to the reference language's text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pseudo {
+    Longer,
+    Mirrored,
+}
+
 impl Default for Strings {
     fn default() -> Self {
         Strings {
             tables: Vec::new(),
             current: None,
-            pseudo: false,
+            pseudo: None,
             fonts: Vec::new(),
             fonts_tried: Vec::new(),
             revision: next_revision(),
@@ -1089,6 +963,22 @@ impl Strings {
     /// assert!(text.chars().count() > "[Play {n}]".len());
     /// ```
     pub const PSEUDO: &'static str = "en-XA";
+
+    /// The other pseudo-locale's code: the reference language written from
+    /// right to left, letter by letter, with [`is_rtl`](Self::is_rtl) set.
+    /// Switch to it to see without a translation whether menus and texts
+    /// turn around for Arabic or Hebrew. It needs the `text-shaping`
+    /// feature, as those languages do.
+    ///
+    /// ```
+    /// use ponko::locale::{StringTable, Strings};
+    /// let mut strings = Strings::default();
+    /// strings.insert(StringTable::from_json(r#"{"language": "en", "strings": {"play": "Play {n}"}}"#).unwrap());
+    /// strings.set_language(Strings::PSEUDO_RTL);
+    /// assert!(strings.is_rtl());
+    /// assert!(strings.get("play").contains("{n}"));
+    /// ```
+    pub const PSEUDO_RTL: &'static str = "ar-XB";
 
     /// Adds a language's table, or replaces the table of the same language
     /// (a reloaded file). The first table is the reference language and
@@ -1119,7 +1009,7 @@ impl Strings {
             }
             None => {
                 self.tables.push(table);
-                if self.tables.len() == 1 && !self.pseudo {
+                if self.tables.len() == 1 && self.pseudo.is_none() {
                     self.current = Some(0);
                 }
             }
@@ -1216,14 +1106,16 @@ impl Strings {
     /// ```
     #[must_use]
     pub fn language(&self) -> &str {
-        if self.pseudo {
-            return Self::PSEUDO;
+        match self.pseudo {
+            Some(Pseudo::Longer) => return Self::PSEUDO,
+            Some(Pseudo::Mirrored) => return Self::PSEUDO_RTL,
+            None => {}
         }
         self.current.map_or("", |i| self.tables[i].language.as_str())
     }
 
-    /// Switches to `language`: a code with a table, or
-    /// [`PSEUDO`](Self::PSEUDO). Returns whether it could; an unknown code
+    /// Switches to `language`: a code with a table,
+    /// [`PSEUDO`](Self::PSEUDO) or [`PSEUDO_RTL`](Self::PSEUDO_RTL). Returns whether it could; an unknown code
     /// keeps the current language. UI nodes that hold a key follow on the
     /// next frame.
     ///
@@ -1242,9 +1134,14 @@ impl Strings {
     /// assert_eq!(strings.language(), "de");
     /// ```
     pub fn set_language(&mut self, language: &str) -> bool {
-        if language == Self::PSEUDO {
-            if !self.pseudo {
-                self.pseudo = true;
+        let pseudo = match language {
+            Self::PSEUDO => Some(Pseudo::Longer),
+            Self::PSEUDO_RTL => Some(Pseudo::Mirrored),
+            _ => None,
+        };
+        if pseudo.is_some() {
+            if self.pseudo != pseudo {
+                self.pseudo = pseudo;
                 self.revision = next_revision();
             }
             return true;
@@ -1252,8 +1149,8 @@ impl Strings {
         let Some(at) = self.tables.iter().position(|t| t.language == language) else {
             return false;
         };
-        if self.pseudo || self.current != Some(at) {
-            self.pseudo = false;
+        if self.pseudo.is_some() || self.current != Some(at) {
+            self.pseudo = None;
             self.current = Some(at);
             self.revision = next_revision();
         }
@@ -1297,7 +1194,10 @@ impl Strings {
     /// ```
     #[must_use]
     pub fn is_rtl(&self) -> bool {
-        !self.pseudo && self.current.is_some_and(|i| self.tables[i].rtl)
+        match self.pseudo {
+            Some(pseudo) => pseudo == Pseudo::Mirrored,
+            None => self.current.is_some_and(|i| self.tables[i].rtl),
+        }
     }
 
     /// Sets the font `language`'s UI text is drawn with (over a table's
@@ -1308,12 +1208,16 @@ impl Strings {
         self.revision = next_revision();
     }
 
-    /// The current language's font, if it has one (the pseudo-locale uses
+    /// The current language's font, if it has one (the pseudo-locales use
     /// the reference language's). Draw text with it:
     /// `TextParams::default().with_font(strings.font().unwrap_or(Font::DEFAULT))`.
     #[must_use]
     pub fn font(&self) -> Option<Font> {
-        let language = if self.pseudo { self.reference() } else { self.language() };
+        let language = if self.pseudo.is_some() {
+            self.reference()
+        } else {
+            self.language()
+        };
         self.fonts.iter().find(|(l, _)| l == language).map(|(_, f)| *f)
     }
 
@@ -1326,9 +1230,14 @@ impl Strings {
             .collect()
     }
 
+    /// Whether the current language's own table has `key`.
+    fn speaks(&self, key: &str) -> bool {
+        self.current.is_some_and(|i| self.tables[i].contains(key))
+    }
+
     /// The table to read `key` from, and whether the pseudo-locale applies.
     fn lookup(&self, key: &str) -> Option<(&StringTable, &Entry)> {
-        if !self.pseudo
+        if self.pseudo.is_none()
             && let Some(i) = self.current
             && let Some(entry) = self.tables[i].strings.get(key)
         {
@@ -1338,9 +1247,9 @@ impl Strings {
         reference.strings.get(key).map(|e| (reference, e))
     }
 
-    /// The table whose separators, digits and plural rules apply now.
+    /// The table whose separators and digits apply now.
     fn number_table(&self) -> Option<&StringTable> {
-        if self.pseudo {
+        if self.pseudo.is_some() {
             return self.tables.first();
         }
         self.current.map(|i| &self.tables[i])
@@ -1362,12 +1271,9 @@ impl Strings {
             return Cow::Borrowed(key);
         };
         let text = entry.form(PluralCategory::Other);
-        if self.pseudo {
-            let mut out = String::new();
-            pseudo(text, &mut out);
-            Cow::Owned(out)
-        } else {
-            Cow::Borrowed(text)
+        match self.pseudo {
+            Some(pseudo) => Cow::Owned(pseudo.of(text)),
+            None => Cow::Borrowed(text),
         }
     }
 
@@ -1390,7 +1296,8 @@ impl Strings {
     }
 
     /// `key`'s text with `args` put in its placeholders. For a plural key,
-    /// the argument `count` picks the form by the current language's rules.
+    /// the argument `count` picks the form by the rules of the language the
+    /// text is in (the reference language's for one the current lacks).
     /// A placeholder with no argument stays as it is (`{name}`).
     ///
     /// ```
@@ -1439,17 +1346,32 @@ impl Strings {
             .find(|(name, _)| *name == "count")
             .and_then(|(_, a)| a.number())
         {
-            Some(count) => plural_category(&numbers.plural, count),
+            Some(count) => plural_category(&table.plural, count),
             None => PluralCategory::Other,
         };
         let template = entry.form(form);
-        if self.pseudo {
-            let mut accented = String::new();
-            pseudo(template, &mut accented);
-            fill(&accented, args, numbers, out);
-        } else {
-            fill(template, args, numbers, out);
+        let find = |name: &str| args.iter().find(|(n, _)| *n == name).map(|(_, arg)| arg);
+        match self.pseudo {
+            Some(pseudo) => fill(&pseudo.of(template), find, numbers.numerals(), out),
+            None => fill(template, find, numbers.numerals(), out),
         }
+    }
+
+    /// Whether `key`'s text in the current language has a place for `arg`.
+    pub(crate) fn uses(&self, key: &str, arg: &str) -> bool {
+        let Some((_, entry)) = self.lookup(key) else {
+            return false;
+        };
+        let mut names = Vec::new();
+        match entry {
+            Entry::Text(text) => placeholders(text, &mut names),
+            Entry::Plural(forms) => {
+                // The count picks the form, shown or not.
+                names.push("count");
+                forms.iter().for_each(|(_, text)| placeholders(text, &mut names));
+            }
+        }
+        names.contains(&arg)
     }
 
     /// Writes `value` as the current language writes numbers: its decimal
@@ -1487,7 +1409,7 @@ impl Strings {
 
     /// What `language`'s table lacks compared with the reference language:
     /// keys, plural forms its rules use, and arguments the reference text
-    /// uses. The reference language itself is checked for plural forms.
+    /// uses; and plural forms that its rules never pick. The reference language itself is checked for plural forms.
     /// Sorted by key; empty for an unknown language.
     ///
     /// ```
@@ -1530,6 +1452,11 @@ impl Strings {
                 for &category in plural_categories(&table.plural) {
                     if !forms.iter().any(|(c, _)| *c == category) {
                         out.push(gap(key, MissingKind::PluralForm(category)));
+                    }
+                }
+                for (category, _) in forms {
+                    if !plural_categories(&table.plural).contains(category) {
+                        out.push(gap(key, MissingKind::UnusedForm(*category)));
                     }
                 }
             }
@@ -1578,8 +1505,22 @@ impl Strings {
     }
 }
 
+/// The names of the arguments that `text` has places for: for tools that
+/// compare a translation with its original.
+///
+/// ```
+/// use ponko::locale::arguments;
+/// assert_eq!(arguments("{name} has {coins:1} {{coins}}"), ["name", "coins"]);
+/// ```
+#[must_use]
+pub fn arguments(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    placeholders(text, &mut out);
+    out
+}
+
 /// Collects the placeholder names in `text` (`{name}` and `{name:2}`).
-fn placeholders<'a>(text: &'a str, out: &mut Vec<&'a str>) {
+pub(crate) fn placeholders<'a>(text: &'a str, out: &mut Vec<&'a str>) {
     let mut rest = text;
     while let Some(open) = rest.find('{') {
         let after = &rest[open + 1..];
@@ -1595,7 +1536,7 @@ fn placeholders<'a>(text: &'a str, out: &mut Vec<&'a str>) {
 }
 
 /// Writes `template` to `out` with its placeholders filled from `args`.
-fn fill(template: &str, args: &[(&str, Arg)], numbers: &StringTable, out: &mut String) {
+fn fill<'a>(template: &str, args: impl Fn(&str) -> Option<&'a Arg>, numbers: Numerals<'_>, out: &mut String) {
     let mut rest = template;
     while let Some(at) = rest.find(['{', '}']) {
         out.push_str(&rest[..at]);
@@ -1626,13 +1567,13 @@ fn fill(template: &str, args: &[(&str, Arg)], numbers: &StringTable, out: &mut S
             ),
             None => (inner, None),
         };
-        match args.iter().find(|(n, _)| *n == name) {
-            Some((_, Arg::Text(t))) => out.push_str(t),
-            Some((_, Arg::Int(n))) => match decimals {
+        match args(name) {
+            Some(Arg::Text(t)) => out.push_str(t),
+            Some(Arg::Int(n)) => match decimals {
                 Some(_) => numbers.write_number(out, *n as f64, decimals),
                 None => numbers.localize_digits(out, format_args!("{n}")),
             },
-            Some((_, Arg::Number(n))) => numbers.write_number(out, *n, decimals),
+            Some(Arg::Number(n)) => numbers.write_number(out, *n, decimals),
             None => {
                 out.push('{');
                 out.push_str(inner);
@@ -1644,14 +1585,52 @@ fn fill(template: &str, args: &[(&str, Arg)], numbers: &StringTable, out: &mut S
     out.push_str(rest);
 }
 
-/// The pseudo-locale's form of `text`: letters accented, about a third
-/// longer, in brackets; placeholders and `\n` kept.
-fn pseudo(text: &str, out: &mut String) {
+impl Pseudo {
+    /// `text` as the pseudo-locale shows it, its placeholders kept.
+    fn of(self, text: &str) -> String {
+        let mut out = String::with_capacity(text.len() * 2);
+        match self {
+            Pseudo::Longer => longer(text, &mut out),
+            Pseudo::Mirrored => mirrored(text, &mut out),
+        }
+        out
+    }
+}
+
+/// `text` from right to left: each word between marks that have it drawn
+/// backwards, and none around what is put in for a placeholder.
+fn mirrored(text: &str, out: &mut String) {
+    const MARK: char = '\u{200f}';
+    const BACKWARDS: char = '\u{202e}';
+    const END: char = '\u{202c}';
+    let mut open = false;
+    let mut depth = 0usize;
+    for c in text.chars() {
+        depth += usize::from(c == '{');
+        let word = depth == 0 && !c.is_whitespace();
+        if word != open {
+            open = word;
+            out.extend(if word { [MARK, BACKWARDS] } else { [END, MARK] });
+        }
+        out.push(c);
+        if c == '}' {
+            depth = depth.saturating_sub(1);
+        }
+    }
+    if open {
+        out.extend([END, MARK]);
+    }
+}
+
+/// `text` with its letters accented, about a third longer, in brackets;
+/// placeholders and `\n` kept.
+fn longer(text: &str, out: &mut String) {
+    // Letters that the built-in font has.
     const FROM: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
     const TO: [char; 52] = [
-        'à', 'ƀ', 'ç', 'ð', 'é', 'ƒ', 'ĝ', 'ĥ', 'î', 'ĵ', 'ķ', 'ļ', 'ɱ', 'ñ', 'ö', 'þ', 'ǫ', 'ŕ', 'š', 'ţ', 'û', 'ṽ',
-        'ŵ', 'ẋ', 'ý', 'ž', 'Å', 'Ɓ', 'Ç', 'Ð', 'É', 'Ƒ', 'Ĝ', 'Ĥ', 'Î', 'Ĵ', 'Ķ', 'Ļ', 'Ṁ', 'Ñ', 'Ö', 'Ƥ', 'Ǫ', 'Ŕ',
-        'Š', 'Ţ', 'Û', 'Ṽ', 'Ŵ', 'Ẋ', 'Ý', 'Ž',
+        'à', 'ƀ', 'ç', 'ð', 'é', 'ƒ', 'ĝ', 'ĥ', 'î', 'ĵ', 'ķ', 'ļ', 'ɱ', 'ñ', 'ö', 'þ', 'ǫ', 'ŕ', 'š', 'ţ', 'û', 'v',
+        'ŵ', 'x', 'ý', 'ž', 'Å', 'Ɓ', 'Ç', 'Ð', 'É', 'Ƒ', 'Ĝ', 'Ĥ', 'Î', 'Ĵ', 'Ķ', 'Ļ', 'M', 'Ñ', 'Ö', 'Ƥ', 'Ǫ', 'Ŕ',
+        'Š', 'Ţ', 'Û', 'V', 'Ŵ', 'X', 'Ý', 'Ž',
     ];
     out.push('[');
     let mut letters = 0usize;
@@ -1700,7 +1679,13 @@ mod tests {
     fn placeholders_escapes_and_unknown_arguments() {
         let t = StringTable::new("en");
         let mut out = String::new();
-        fill("{{a}} {b} {c} }}", &[("b", Arg::from("B"))], &t, &mut out);
+        let b = Arg::from("B");
+        fill(
+            "{{a}} {b} {c} }}",
+            |name| (name == "b").then_some(&b),
+            t.numerals(),
+            &mut out,
+        );
         assert_eq!(out, "{a} B {c} }");
         let mut names = Vec::new();
         placeholders("{{x}} {a} {b:2}", &mut names);

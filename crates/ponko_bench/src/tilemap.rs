@@ -58,7 +58,7 @@ pub fn run(b: &mut Bench) {
                 log.borrow_mut().push(t.elapsed());
                 std::hint::black_box(ctx.gfx.sprite_count());
             })
-            .run_headless(FRAMES + WARMUP as u64, move |ctx| {
+            .run_headless_with(FRAMES + WARMUP as u64, move |ctx| {
                 let m = map(ctx, animated);
                 ctx.world.spawn((Transform2D::default(), m));
                 ctx.camera.zoom = 0.1;

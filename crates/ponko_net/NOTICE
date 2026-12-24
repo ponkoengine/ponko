@@ -1,0 +1,41 @@
+Ponko (formerly Crabby Engine)
+Copyright 2026 Leon Mamić
+
+Created and maintained by Leon Mamić, with contributions from the
+Ponko contributors.
+https://github.com/ponkoengine/ponko
+
+Third-party code
+----------------
+
+The `ponko_render` crate contains the SMAA anti-aliasing shader and its lookup
+tables (src/render/smaa/), adapted from the smaa-rs crate:
+
+  SMAA: Copyright (C) 2013 Jorge Jimenez, Jose I. Echevarria, Belen Masia,
+  Fernando Navarro and Diego Gutierrez. MIT license; the full notice is in
+  the header of src/render/smaa/SMAA.hlsl.
+
+  smaa-rs: Copyright (c) 2018 Jonathan Behrens. MIT license; see
+  src/render/smaa/LICENSE.
+
+The `ponko_render` crate contains a WGSL port of the frame generation shaders
+of AMD's FSR SDK 2.4.0 (src/render/fsr_fg/,
+https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK): the FSR 3.1.6
+optical flow, frame interpolation and single-pass downsampler shaders:
+
+  AMD FidelityFX frame generation: Copyright (C) Advanced Micro Devices,
+  Inc. All rights reserved. MIT license (the SDK's
+  Kits/FidelityFX/docs/license.md lists these shader files under it); the
+  full notice is in the header of src/render/fsr_fg/common.wgsl. No AMD
+  library or binary is included, linked or loaded, and the SDK's frame
+  generation swap chain is not used.
+
+A platform library the engine calls but does not include:
+
+  Apple MetalFX (frame interpolation): a system framework of macOS, opened
+  at run time from the operating system. No Apple code or header is
+  included.
+
+Libraries that Ponko depends on are under their own licenses. The C library
+archives of each release list them, with their license texts, in
+THIRD-PARTY-NOTICES.txt.

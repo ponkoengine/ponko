@@ -179,6 +179,39 @@ assert!(!ctx.world.is_alive(e));   // old handles stay dead, even if the slot is
 </div>
 </div>
 
+## Derived entities
+
+Some entities are only a picture of state kept elsewhere: chunks of ground
+around the camera, a marker over what this player picked. They can be made
+again at any time, and each player of a multiplayer game may have others.
+Spawn them with `spawn_derived`:
+
+```rust
+# use ponko::prelude::*;
+# #[derive(Component)]
+# struct Marker;
+# let mut world = World::new();
+let marker = world.spawn_derived((ponko::d2::Transform::at(vec2(3.0, 4.0)), Marker));
+assert!(marker.is_derived());
+```
+
+A derived entity is like any other to queries, commands and drawing. But it
+is in no save, no [world hash](determinism.md#one-number-for-the-state) and
+nothing a session sends, and its id comes from a range of its own. However
+many there are, the entities your simulation spawns get the same ids and are
+visited in the same order. So:
+
+- **Make them again when they are missing**: after a load, a join or a
+  rollback, look at whether yours are still alive (`world.is_alive`).
+- **Don't let the simulation depend on them.** A collider on one pushes
+  bodies on this peer only.
+
+The engine follows the same rule. What it makes by itself from other state is
+derived: the tiles, patches and colliders of [streamed
+ground](3d.md#large-terrain), a [water](water.md)'s surface, the effects of
+`play_effect`. At most 98,304 can be alive at once. There is no C or C++
+function for it yet.
+
 ## Queries
 
 <div class="lang-pair">
@@ -232,6 +265,9 @@ What you can ask for (Rust):
 | `Option<&T>`, `Option<&mut T>` | the component if present; doesn't filter (in `for_each` and the parallel loops, up to four of them cost almost nothing per entity: the loop is chosen per archetype, and vectorizes like one without `Option`s) |
 | `Entity` | the entity's id |
 | a tuple of the above | all of them, up to 12 (nest tuples for more) |
+
+A query skips [disabled entities](hierarchy.md#hidden-and-disabled) unless
+you add `.include_disabled()` or name the `Disabled` component.
 
 Filters narrow the match without fetching data: `filter::<With<T>>()` and
 `filter::<Without<T>>()` (C++: `ponko::with<T>`, `ponko::without<T>` in the
@@ -405,7 +441,9 @@ Ways to run a query:
 
 - `for_each(f)`: the fastest loop; use this by default.
 - `par_for_each(f)`: same, split over all CPU cores. Use it for per-entity
-  work on many entities. Many small archetypes share the cores too. A loop
+  work on many entities, more than 512: up to there a loop stays on the
+  calling thread, however heavy it is, and 1,000 entities use two threads.
+  Many small archetypes share the cores too. A loop
   times its first rows and stays on the calling thread when the whole loop
   would be quick (under about 50 µs), whatever its size in entities: the
   work measured decides, so a cheap loop over a big world doesn't wait for
@@ -943,10 +981,13 @@ ctx.world.resource_mut::<Score>().0 += 1;
 </div>
 </div>
 
-C++ resources are plain structs, copied in and out: `resource<T>()` (throws
-if the world has none), `try_resource<T>()`, `set_resource(value)` and
-`remove_resource<T>()`. Read them before an `each` loop, not inside it (the
-world is borrowed while the loop runs). In C: `ponko_resource_set`,
+C++ resources are plain structs, copied in and out. `ctx.edit<T>(fn)` changes
+one: `fn` gets a `T&`, and what it leaves there replaces the resource.
+`resource<T>()` is a copy to read; both throw if the world has none, and
+`try_edit<T>` and `world().try_resource<T>()` tell instead. `set_resource(value)`
+puts one there, `world().remove_resource<T>()` takes it out. Use them before or
+after an `each` loop, not inside it (the world is borrowed while the loop runs).
+`ctx.edit<Health>(enemy, fn)` does the same for a component of one entity. In C: `ponko_resource_set`,
 `ponko_resource_get` and `ponko_resource_remove`, by name.
 
 ## Borrowing several things at once

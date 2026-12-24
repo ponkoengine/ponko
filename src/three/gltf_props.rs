@@ -37,11 +37,22 @@ pub enum NodeCollider {
     Hull,
     /// `"trimesh"`: the mesh's triangles, for level geometry that never moves.
     Trimesh,
+    /// `"children"`: the shapes of the nodes under it, as one collider (a
+    /// table's top and legs). Every node below with a `ponko:collider`, or
+    /// a name like `UCX_Leg`, is a part: it isn't drawn and has no entity.
+    Children,
 }
 
 impl NodeCollider {
     /// Every shape, in the order the guide lists them.
-    pub const ALL: [NodeCollider; 5] = [Self::Box, Self::Sphere, Self::Capsule, Self::Hull, Self::Trimesh];
+    pub const ALL: [NodeCollider; 6] = [
+        Self::Box,
+        Self::Sphere,
+        Self::Capsule,
+        Self::Hull,
+        Self::Trimesh,
+        Self::Children,
+    ];
 
     /// The shape's name in a file.
     #[must_use]
@@ -52,6 +63,7 @@ impl NodeCollider {
             Self::Capsule => "capsule",
             Self::Hull => "hull",
             Self::Trimesh => "trimesh",
+            Self::Children => "children",
         }
     }
 
@@ -117,17 +129,16 @@ impl NodeBody {
 #[derive(Debug, Clone, Default, PartialEq)]
 #[non_exhaustive]
 pub struct NodeProperties {
-    /// `ponko:collider`: a collider made from the node's mesh.
+    /// `ponko:collider`: a collider made from the node's mesh, or from the
+    /// shapes of the nodes under it.
     pub collider: Option<NodeCollider>,
     /// `ponko:body`: how the collider's body moves (fixed when not given).
     pub body: Option<NodeBody>,
     /// `ponko:sensor`: the collider reports overlaps and blocks nothing.
     pub sensor: bool,
-    /// `ponko:collision_layers`: the collision groups the collider is in,
-    /// as bits (the file gives layer numbers 0 to 31).
-    pub collision_layers: Option<u32>,
-    /// `ponko:collides_with`: the collision groups it touches, as bits.
-    pub collides_with: Option<u32>,
+    /// `ponko:collision_layer`: the name of the layer the collider is on
+    /// ([`Game::collision_layers`](crate::game::Game::collision_layers)).
+    pub collision_layer: Option<String>,
     /// `ponko:layers`: the render layers its model is on, as bits.
     pub layers: Option<u32>,
     /// `ponko:hidden`: its mesh isn't drawn (a collision or navigation proxy).
@@ -141,24 +152,40 @@ pub struct NodeProperties {
     /// levels are the node's children with meshes, most detailed first.
     pub lod: Vec<f32>,
     /// `ponko:navmesh`: whether its mesh is walkable ground for navigation
-    /// meshes. Not given: meshes of fixed or no bodies are, others aren't.
+    /// meshes. Not given: meshes of fixed or no bodies that no clip moves are.
     pub navmesh: Option<bool>,
     /// `ponko:shadows`: whether its light (a point or spot light) casts
     /// shadows.
     pub shadows: Option<bool>,
+    /// `ponko:play`: the clip that plays on it over and over from the start
+    /// (`true`, empty here: the first that moves it or something below it).
+    pub play: Option<String>,
+    /// `ponko:play_once`: the clip that plays on it once and stays at its end
+    /// (`true`, empty here, as for [`play`](Self::play)).
+    pub play_once: Option<String>,
     /// `ponko:<Component>`: reflected components by name, with their JSON,
-    /// in the file's order.
+    /// in the file's order. `ponko:surface` with a name is short for a
+    /// [`Surface`](crate::collision::Surface).
     pub components: Vec<(String, Value)>,
 }
 
 /// The keys of the convention, with what each takes (for the schema and
 /// for suggestions).
-const KEYS: [(&str, &str); 12] = [
-    ("collider", "a collider made from the node's mesh"),
+const KEYS: [(&str, &str); 14] = [
+    (
+        "collider",
+        "a collider made from the node's mesh, or from the shapes of its children",
+    ),
     ("body", "how the collider's body moves (default fixed)"),
     ("sensor", "the collider reports overlaps and blocks nothing"),
-    ("collision_layers", "collision groups (0 to 31) the collider is in"),
-    ("collides_with", "collision groups (0 to 31) the collider touches"),
+    (
+        "collision_layer",
+        "what the collider is, by the name of its collision layer",
+    ),
+    (
+        "surface",
+        "what it is made of, for shots and steps: \"wood\", \"metal\"",
+    ),
     ("layers", "render layers (0 to 31) the model is on"),
     ("hidden", "the mesh isn't drawn (a collision or navigation proxy)"),
     ("spawn", "a named spawn point; true names it after the node"),
@@ -169,6 +196,14 @@ const KEYS: [(&str, &str); 12] = [
     ),
     ("navmesh", "whether the mesh is walkable ground for navigation meshes"),
     ("shadows", "whether the node's light casts shadows"),
+    (
+        "play",
+        "the clip that plays over and over on it and what is below it; true is the first",
+    ),
+    (
+        "play_once",
+        "the clip that plays once and stays at its end; true is the first",
+    ),
 ];
 
 impl NodeProperties {
@@ -181,15 +216,15 @@ impl NodeProperties {
     /// use ponko::prelude::*;
     ///
     /// let err = NodeProperties::read(&json!({ "ponko:colider": "box" }), &[]).unwrap_err();
-    /// assert!(err.contains("did you mean \"ponko:collider\""), "{err}");
+    /// assert!(err.message().contains("did you mean \"ponko:collider\""), "{err}");
     /// ```
     ///
     /// # Errors
     ///
-    /// A message naming the key, for an unknown key (with the closest
+    /// [`Invalid`](crate::error::ErrorKind::Invalid) naming the key, for an unknown key (with the closest
     /// known ones), a component that isn't reflected or a value of the
     /// wrong kind.
-    pub fn read(extras: &Value, components: &[&str]) -> Result<Self, String> {
+    pub fn read(extras: &Value, components: &[&str]) -> Result<Self, crate::error::Error> {
         let mut props = Self::default();
         let Value::Object(map) = extras else {
             return Ok(props);
@@ -207,9 +242,10 @@ impl NodeProperties {
             props.set(name, value, components)?;
         }
         if props.lod.windows(2).any(|w| w[1] > w[0]) {
-            return Err(format!(
-                "\"{PREFIX}lod\": the screen heights must go down, most detailed first"
-            ));
+            return Err(format!("\"{PREFIX}lod\": the screen heights must go down, most detailed first").into());
+        }
+        if props.play.is_some() && props.play_once.is_some() {
+            return Err(format!("\"{PREFIX}play\" and \"{PREFIX}play_once\" don't go together").into());
         }
         Ok(props)
     }
@@ -232,8 +268,19 @@ impl NodeProperties {
             "hidden" => self.hidden = flag(value).ok_or_else(|| wrong("true or false"))?,
             "navmesh" => self.navmesh = Some(flag(value).ok_or_else(|| wrong("true or false"))?),
             "shadows" => self.shadows = Some(flag(value).ok_or_else(|| wrong("true or false"))?),
-            "collision_layers" => self.collision_layers = Some(layers(value).map_err(|e| wrong(&e))?),
-            "collides_with" => self.collides_with = Some(layers(value).map_err(|e| wrong(&e))?),
+            "collision_layer" => {
+                let name = value.as_str().filter(|name| (1..=64).contains(&name.len()));
+                self.collision_layer = Some(name.ok_or_else(|| wrong("the name of a collision layer"))?.to_string());
+            }
+            "surface" => {
+                let name = value.as_str().filter(|name| !name.is_empty());
+                let name = name.ok_or_else(|| wrong("the name of what it is made of"))?;
+                // A game without physics has no use for it.
+                if components.contains(&"Surface") {
+                    let surface = ("Surface".to_string(), serde_json::json!({ "name": name }));
+                    self.components.push(surface);
+                }
+            }
             "layers" => self.layers = Some(layers(value).map_err(|e| wrong(&e))?),
             "spawn" => {
                 self.spawn = Some(match value {
@@ -241,6 +288,20 @@ impl NodeProperties {
                     Value::Bool(true) => String::new(),
                     _ => return Err(wrong("a name, or true")),
                 });
+            }
+            "play" | "play_once" => {
+                let clip = match (value, flag(value)) {
+                    (Value::String(s), _) if s.is_empty() => return Err(wrong("a clip's name, or true")),
+                    (Value::Bool(true) | Value::Number(_), Some(true)) => Some(String::new()),
+                    (Value::String(s), Some(true)) if s == "true" => Some(String::new()),
+                    (Value::Bool(false) | Value::Number(_), Some(false)) => None,
+                    (Value::String(s), _) => Some(s.clone()),
+                    _ => return Err(wrong("a clip's name, or true")),
+                };
+                match name {
+                    "play" => self.play = clip,
+                    _ => self.play_once = clip,
+                }
             }
             "prefab" => match value {
                 Value::String(s) if !s.is_empty() => self.prefab = Some(s.clone()),
@@ -339,10 +400,9 @@ fn unknown_value(key: &str, value: &str, names: &[&str]) -> String {
 
 /// The JSON Schema (draft 2020-12) of a glTF node's `extras` as the engine
 /// reads them, with every component reflected in `world` (its own schema
-/// where the component is described, any JSON where it isn't): for an
-/// editor or a script to check custom properties before exporting. `ponko
-/// schema` writes it for a game (see the guide's "From Blender to the
-/// game").
+/// where it is known, any JSON where it isn't): for an editor or a script to
+/// check custom properties before exporting (see the guide's "From Blender
+/// to the game").
 ///
 /// ```
 /// use ponko::prelude::*;
@@ -355,26 +415,7 @@ fn unknown_value(key: &str, value: &str, names: &[&str]) -> String {
 /// ```
 #[must_use]
 pub fn gltf_properties_schema(world: &ponko_ecs::World) -> Value {
-    let flag = json!({ "anyOf": [{ "type": "boolean" }, { "enum": [0, 1] }] });
-    let layer = json!({ "type": "integer", "minimum": 0, "maximum": 31 });
-    let layer_list = json!({ "anyOf": [layer, { "type": "array", "items": layer }, { "type": "string" }] });
-    let mut keys = Map::new();
-    for (name, about) in KEYS {
-        let mut schema = match name {
-            "collider" => json!({ "enum": NodeCollider::ALL.map(NodeCollider::name) }),
-            "body" => json!({ "enum": NodeBody::ALL.map(NodeBody::name) }),
-            "sensor" | "hidden" | "navmesh" | "shadows" => flag.clone(),
-            "collision_layers" | "collides_with" | "layers" => layer_list.clone(),
-            "spawn" => json!({ "anyOf": [{ "type": "string" }, { "const": true }] }),
-            "prefab" => json!({ "type": "string", "minLength": 1 }),
-            _ => json!({ "anyOf": [
-                { "type": "array", "minItems": 1, "items": { "type": "number", "minimum": 0, "maximum": 1 } },
-                { "type": "string" }
-            ] }),
-        };
-        schema["description"] = json!(about);
-        keys.insert(name.to_string(), schema);
-    }
+    let mut keys = convention();
     let (components, _) = crate::reflect::reflected_schemas(world);
     for c in components {
         let Some(name) = c["name"].as_str() else { continue };
@@ -401,7 +442,7 @@ pub fn gltf_properties_schema(world: &ponko_ecs::World) -> Value {
             "additionalProperties": false,
         }),
     );
-    json!({
+    let schema = json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "Ponko glTF node properties",
         "description": "The custom properties (glTF node extras) the engine reads. Keys without the ponko: prefix belong to the game and are not checked.",
@@ -411,7 +452,39 @@ pub fn gltf_properties_schema(world: &ponko_ecs::World) -> Value {
             { "not": { "pattern": "^ponko:" } },
             { "enum": names },
         ] },
-    })
+    });
+    crate::reflect::name_layers(world, schema)
+}
+
+/// The schema of each key of the convention, by its name without the prefix.
+pub(crate) fn convention() -> Map<String, Value> {
+    let flag = json!({ "anyOf": [{ "type": "boolean" }, { "enum": [0, 1] }] });
+    let layer = json!({ "type": "integer", "minimum": 0, "maximum": 31 });
+    let layer_list = json!({ "anyOf": [layer, { "type": "array", "items": layer }, { "type": "string" }] });
+    let mut keys = Map::new();
+    for (name, about) in KEYS {
+        let mut schema = match name {
+            "collider" => json!({ "enum": NodeCollider::ALL.map(NodeCollider::name) }),
+            "body" => json!({ "enum": NodeBody::ALL.map(NodeBody::name) }),
+            "sensor" | "hidden" | "navmesh" | "shadows" => flag.clone(),
+            "layers" => layer_list.clone(),
+            "collision_layer" => json!({ "type": "string", "format": "collision-layer", "minLength": 1 }),
+            "spawn" => json!({ "anyOf": [{ "type": "string" }, { "const": true }] }),
+            "prefab" | "surface" => json!({ "type": "string", "minLength": 1 }),
+            "play" | "play_once" => json!({ "anyOf": [
+                { "type": "string", "minLength": 1 },
+                { "type": "boolean" },
+                { "enum": [0, 1] },
+            ] }),
+            _ => json!({ "anyOf": [
+                { "type": "array", "minItems": 1, "items": { "type": "number", "minimum": 0, "maximum": 1 } },
+                { "type": "string" }
+            ] }),
+        };
+        schema["description"] = json!(about);
+        keys.insert(name.to_string(), schema);
+    }
+    keys
 }
 
 #[cfg(test)]
@@ -446,23 +519,23 @@ mod tests {
     fn wrong_values_name_the_key_and_what_it_takes() {
         let err = NodeProperties::read(&json!({ "ponko:collider": "bax" }), &[]).unwrap_err();
         assert!(
-            err.contains("\"ponko:collider\" is \"bax\"") && err.contains("did you mean \"box\""),
+            err.message().contains("\"ponko:collider\" is \"bax\"") && err.message().contains("did you mean \"box\""),
             "{err}"
         );
         let err = NodeProperties::read(&json!({ "ponko:layers": 40 }), &[]).unwrap_err();
-        assert!(err.contains("0 to 31"), "{err}");
+        assert!(err.message().contains("0 to 31"), "{err}");
         let err = NodeProperties::read(&json!({ "ponko:lod": [0.1, 0.5] }), &[]).unwrap_err();
-        assert!(err.contains("go down"), "{err}");
+        assert!(err.message().contains("go down"), "{err}");
     }
 
     #[test]
     fn unknown_components_suggest_reflected_ones() {
         let err = NodeProperties::read(&json!({ "ponko:Helth": {} }), &["Health", "Model"]).unwrap_err();
         assert!(
-            err.contains("no reflected component") && err.contains("\"ponko:Health\""),
+            err.message().contains("no reflected component") && err.message().contains("\"ponko:Health\""),
             "{err}"
         );
         let err = NodeProperties::read(&json!({ "ponko:wobble": 1 }), &[]).unwrap_err();
-        assert!(err.contains("properties: collider"), "{err}");
+        assert!(err.message().contains("properties: collider"), "{err}");
     }
 }

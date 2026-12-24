@@ -36,7 +36,10 @@ fn rolling_terrain(size: f32, cells: usize) -> NavSource {
             triangles.push([a, d, c]);
         }
     }
-    NavSource { triangles }
+    NavSource {
+        triangles,
+        ..Default::default()
+    }
 }
 fn bake(sources: &[NavSource], settings: NavBakeSettings) -> NavMesh3D {
     let start = Instant::now();
@@ -140,7 +143,10 @@ fn rough_floor(size: f32, cells: usize) -> NavSource {
             triangles.push([a, d, c]);
         }
     }
-    NavSource { triangles }
+    NavSource {
+        triangles,
+        ..Default::default()
+    }
 }
 
 #[test]
@@ -150,7 +156,7 @@ fn rough_floors_fit_the_tile_caps_at_every_tile_size() {
         let nav = NavMesh3D::bake(&[rough_floor(80.0, 320)], settings).unwrap_or_else(|e| panic!("{tile_size}: {e}"));
         let from = nav.sample_position(vec3(-35.0, 0.0, -35.0), 3.0).unwrap();
         let to = nav.sample_position(vec3(35.0, 0.0, 35.0), 3.0).unwrap();
-        assert!(nav.find_path(from, to).is_some(), "{tile_size}");
+        assert!(nav.find_path(from, to).is_ok(), "{tile_size}");
     }
 }
 
@@ -163,7 +169,7 @@ fn carving_layers_are_built_only_on_request() {
     let carving = Instant::now();
     let b = NavMesh3D::bake(&sources, NavBakeSettings::default().with_carving(true)).unwrap();
     eprintln!("60 m plane: plain bake {plain:?}, carving bake {:?}", carving.elapsed());
-    let mut o = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.5, 1.0, 2.0));
+    let mut o = NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(1.0, 2.0, 4.0));
     o.carve = true;
     let (mut a, mut b) = (a, b);
     a.set_obstacles(&[o]);
@@ -189,8 +195,8 @@ fn corridor() -> NavSource {
 fn a_carving_obstacle_across_a_corridor_leaves_no_path_and_removal_restores_it() {
     let mut nav = NavMesh3D::bake(&[corridor()], NavBakeSettings::default().with_carving(true)).unwrap();
     let (a, b) = (vec3(-15.0, 0.0, 0.0), vec3(15.0, 0.0, 0.0));
-    assert!(nav.find_path(a, b).is_some());
-    let mut wall = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.5, 1.0, 3.0));
+    assert!(nav.find_path(a, b).is_ok());
+    let mut wall = NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(1.0, 2.0, 6.0));
     wall.carve = true;
     nav.set_obstacles(&[wall]);
     for _ in 0..100 {
@@ -200,7 +206,7 @@ fn a_carving_obstacle_across_a_corridor_leaves_no_path_and_removal_restores_it()
         nav.update_carving(1).unwrap();
     }
     assert!(!nav.carving_pending());
-    assert!(nav.find_path(a, b).is_none(), "both ends exist but are cut apart");
+    assert!(nav.find_path(a, b).is_err(), "both ends exist but are cut apart");
     assert!(nav.sample_position(a, 0.5).is_some() && nav.sample_position(b, 0.5).is_some());
     nav.set_obstacles(&[]);
     for _ in 0..100 {
@@ -209,14 +215,14 @@ fn a_carving_obstacle_across_a_corridor_leaves_no_path_and_removal_restores_it()
         }
         nav.update_carving(1).unwrap();
     }
-    assert!(nav.find_path(a, b).is_some());
+    assert!(nav.find_path(a, b).is_ok());
 }
 
 #[test]
 fn an_agent_stands_still_when_a_carving_obstacle_cuts_its_corridor() {
     fn drop_wall(ctx: &mut Ctx) {
         if ctx.world.query::<&NavObstacle3D>().iter().next().is_none() {
-            let mut wall = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.5, 1.0, 3.0));
+            let mut wall = NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(1.0, 2.0, 6.0));
             wall.carve = true;
             ctx.world.spawn((wall,));
         }
@@ -225,12 +231,13 @@ fn an_agent_stands_still_when_a_carving_obstacle_cuts_its_corridor() {
         .fixed_hz(60)
         .sim_system(drop_wall)
         .sim_system(systems::step_navmesh3d)
-        .run_headless(600, |ctx| {
+        .run_headless_with(600, |ctx| {
             let settings = NavBakeSettings::default().with_carving(true);
             ctx.world
                 .insert_resource(NavMesh3D::bake(&[corridor()], settings).unwrap());
             let agent = NavAgent3D {
                 destination: Some(vec3(15.0, 0.0, 0.0)),
+                avoidance: false,
                 ..Default::default()
             };
             ctx.world.spawn((Transform3D::at(vec3(-15.0, 0.0, 0.0)), agent));
@@ -241,7 +248,7 @@ fn an_agent_stands_still_when_a_carving_obstacle_cuts_its_corridor() {
 
 #[test]
 fn a_two_kilometre_strip_bakes_at_the_default_cell_size() {
-    // A 2 km square at 0.2 m cells is 100 million cells, so use a thin strip:
+    // A 2 km square at 0.16 m cells is 156 million cells, so use a thin strip:
     // 626 tiles of 6.4 m.
     let strip = NavSource::from_mesh(
         &MeshData::plane(1.0),

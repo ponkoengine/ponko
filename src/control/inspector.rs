@@ -177,7 +177,7 @@ pub(super) fn render_inspector(inputs: &Inputs<'_>) -> Value {
     let (gpu_timing, cpu_ms, gpu_ms, counts, upload_bytes) = match inputs.source {
         Source::Headless | Source::NotDrawn => {
             let why = match inputs.source {
-                Source::Headless => "headless runs draw nothing",
+                Source::Headless => "headless runs draw nothing (with PONKO_OFFSCREEN=1 they do)",
                 _ => "no frame has been drawn yet",
             };
             for path in ["cpu_ms", "gpu_ms", "counts", "upload_bytes"] {
@@ -370,17 +370,11 @@ fn pipelines_json(p: &PipelineStats) -> Value {
 /// writes, read from `ctx.scene3d` as the renderer uses them (clamped).
 #[cfg(feature = "3d")]
 pub(super) fn quality_json(s: &crate::render::SceneSettings) -> Value {
-    use crate::render::GraphicsQuality;
-    let level = match s.quality() {
-        Some(GraphicsQuality::Low) => "low",
-        Some(GraphicsQuality::Medium) => "medium",
-        Some(GraphicsQuality::High) => "high",
-        Some(GraphicsQuality::Ultra) => "ultra",
-        _ => "custom",
-    };
+    let level = s.quality().map_or("custom", crate::render::GraphicsQuality::name);
     let (l, p) = s.clamped_quality();
     json!({
         "level": level,
+        "auto": s.is_auto_quality(),
         "render_scale": p.render_scale,
         "sharpen": p.sharpen,
         "upscaler": format!("{:?}", p.upscaler).to_lowercase(),
@@ -404,6 +398,9 @@ pub(super) fn quality_json(s: &crate::render::SceneSettings) -> Value {
         "ssr_transparent": p.ssr_transparent,
         "gi": l.gi.enabled,
         "anti_aliasing": format!("{:?}", p.anti_aliasing).to_lowercase(),
+        "msaa": p.msaa,
+        "anisotropic_filtering": p.anisotropic_filtering,
+        "cloud_quality": p.cloud_quality.name(),
     })
 }
 
@@ -460,7 +457,7 @@ mod tests {
     }
 
     fn stats(gpu_ms: Option<f32>) -> RenderStats {
-        RenderStats {
+        literal!(RenderStats {
             sprites: 3,
             draw_calls: 7,
             cpu_ms: 4.0,
@@ -474,14 +471,14 @@ mod tests {
             shadow_triangles: 300,
             occluded: 2,
             pipelines_built: 0,
-            uploads: crate::render::GpuUploads {
+            uploads: literal!(crate::render::GpuUploads {
                 instances: 640,
                 uniforms: 256,
                 textures: 4096,
                 ..Default::default()
-            },
+            }),
             ..Default::default()
-        }
+        })
     }
 
     const PASSES: [GpuPass; 2] = [
@@ -540,28 +537,33 @@ mod tests {
             passes: &PASSES,
             passes_not_timed: not_timed,
             quality: Some(json!({ "level": "high" })),
-            pipelines: PipelineStats {
+            pipelines: literal!(PipelineStats {
                 misses: 2,
                 hits: 40,
                 ..Default::default()
-            },
-            memory: matches!(source, Source::Drawn(_)).then(|| crate::inventory::GpuResidency {
-                textures: 3,
-                texture_bytes: 4096,
-                meshes: 2,
-                mesh_bytes: 1000,
-                mesh_cpu_bytes: 0,
-                gpu_buffers: 1,
-                gpu_buffer_bytes: 24,
             }),
-            gpu_memory: matches!(source, Source::Drawn(_)).then(|| crate::perf::GpuMemory {
-                textures: 4096,
-                frame_targets: 8000,
-                shadows: 2000,
-                total: 14096,
-                adapter_bytes: None,
-                adapter_note: "no figure here".into(),
-                ..Default::default()
+            memory: matches!(source, Source::Drawn(_)).then(|| {
+                literal!(crate::inventory::GpuResidency {
+                    textures: 3,
+                    texture_bytes: 4096,
+                    meshes: 2,
+                    mesh_bytes: 1000,
+                    mesh_cpu_bytes: 0,
+                    gpu_buffers: 1,
+                    gpu_buffer_bytes: 24,
+                    ..Default::default()
+                })
+            }),
+            gpu_memory: matches!(source, Source::Drawn(_)).then(|| {
+                literal!(crate::perf::GpuMemory {
+                    textures: 4096,
+                    frame_targets: 8000,
+                    shadows: 2000,
+                    total: 14096,
+                    adapter_bytes: None,
+                    adapter_note: "no figure here".into(),
+                    ..Default::default()
+                })
             }),
             adapter: None,
             history: &HISTORY,
@@ -993,7 +995,7 @@ mod tests {
         s.post.sharpen = f32::NAN;
         s.lighting.light_shadow_atlas = 5000;
         let q = quality_json(&s);
-        assert_eq!(q["render_scale"], crate::render::Post::MAX_RENDER_SCALE);
+        assert_eq!(q["render_scale"], crate::d3::Post::MAX_RENDER_SCALE);
         assert_eq!(q["sharpen"], 0.0);
         assert_eq!(q["upscaler"], "bilinear");
         assert_eq!(q["light_shadow_atlas"], 4096);

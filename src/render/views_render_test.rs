@@ -30,6 +30,7 @@ pub(super) fn frame(stage: &mut Stage, windows: &mut WindowViews, shared_shadows
     ctx.gfx.frame3d.lod = ctx.scene3d.lod;
     let mut skins = std::mem::take(&mut ctx.gfx.frame3d.skins);
     skins.motion = ctx.gfx.frame3d.motion.enabled;
+    crate::three::joints::pose_skeletons(&mut ctx.world, &mut skins, &ctx.gfx.assets3d);
     skins.collect(&mut ctx.world, &ctx.gfx.assets3d);
     ctx.gfx.frame3d.shadow_views.clear();
     if shared_shadows && ctx.scene3d.lighting.shadows {
@@ -49,6 +50,7 @@ pub(super) fn frame(stage: &mut Stage, windows: &mut WindowViews, shared_shadows
         &mut ctx.gfx.frame3d,
         &ctx.scene3d,
         &skins,
+        1.0,
     );
     ctx.gfx.frame3d.skins = skins;
     let rgb = |c| {

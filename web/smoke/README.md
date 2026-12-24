@@ -16,7 +16,6 @@ order:
 3. **Progress**: the game draws another frame and advances at least 60 ticks.
    Three seconds without a new tick while waiting for the target counts as a
    stall. The `stall` self-test stops at tick 20 even if it keeps drawing.
-   In editor mode only the new frame is required.
 4. **Input**: a click on the canvas reaches the game, then each `--press` key.
    **Music** (`--music required`, the 2D fixture): music the game started
    during setup waits for that click. Before it, the game reports
@@ -50,24 +49,16 @@ order:
    the new page must report the given fields (`coin_dash`: the settings it
    saved when the settings screen was left are `Loaded` from the browser's
    storage, which is `persistent`). A fixture can ask for several reloads,
-   each a page load of its own with its own fields (`web_editor_save`: save,
-   reload and revert, reload and find the revert held).
+   each a page load of its own with its own fields.
    **Persistent storage** (`--persist granted|refused`): the runner answers
    `navigator.storage.persist()` for the browser (headless Chromium always
    refuses, Firefox would ask), `persisted()` says whether an earlier page
    load was granted, and the state gets `persist_asks`, the asks of the page
    load. The fixture's `persist` fields for that answer are checked on the
-   first page load and after each reload (`web_editor_save`: the first
-   load's saves ask once; the later loads save nothing and never ask).
+   first page load and after each reload.
    **Clicks** (`--click <x>,<y>=<field>:<value>`): a click at a point of the
    canvas (pixels from its top left), then the field the state must reach:
-   a button the game draws there. `--click @retry=<field>:<value>` finds
-   the editor's **Retry** button (for a glTF scene that didn't load) by
-   asking the page: the editor (web builds) sets `<html data-ponko-retry>`
-   to the places of its Retry buttons, `[[x, y], ...]` with each centre as a
-   fraction of the window's width and height, and the runner waits for it
-   (10 s) and clicks the first. A change of the status bar's layout moves
-   the button and its answer along (`web_editor_unloaded`).
+   a button the game draws there.
 6. **Rendering**: the canvas is not blank (screenshot, or a copy of the
    canvas for WebGPU).
 
@@ -84,8 +75,6 @@ runner needs to know about each one, so `--fixture <name>` is all a run takes:
 | `web_smoke` | `examples/web_smoke.rs` | none | `crab.png` fetched and decoded 32x32; an image and streamed music loaded from an in-memory asset source; an asset group of the fetched image and a file from the source, ready (`group_ready` at least 1); the music, started at setup, heard after the first click; sprites drawn |
 | `web_smoke_3d` | `examples/web_smoke_3d.rs` | `3d` | `models/house.glb` fetched and parsed; a sun with shadows; at least 1 model and 100 triangles drawn |
 | `coin_dash` | `examples/coin_dash` | none | the complete game: its picture, keys and the screens they reach (see [A complete game, packaged](../../book/src/packaging.md#the-web-build)); after a reload, the settings it saved come back from the browser's storage |
-| `web_editor_save` | `examples/web_editor_save.rs` | `editor` | `crab.png` fetched and decoded 32x32; three page loads: a new scene and one over a file the build ships are saved and read back at once from the browser's storage (`read_back` 1, `listed` 2); after a reload both come back over the fetched files and the one over the build's file is reverted, read again at once (`found` `Saved`, `reverted` 1); after another reload the revert held and the other save is still there (`found` `Build`, `kept` `Loaded`). It also reports the browser's answer to its request for persistent storage (`persistent`) |
-| `web_editor_unloaded` | `examples/web_editor_unloaded.rs` | `editor`, `3d` | the page opens in edit mode (`query`: `?editor=smoke/unloaded/scene.json`, `editMode`: time is paused, so frames must keep coming instead of ticks, and the editor takes the clicks); the scene's post doesn't load (setup saved a broken copy of its file in the browser), the fixture reverts the copy, and a click on **Retry** in the editor's panel of scenes that didn't load (`clicks`: `@retry`, the place the page reports) spawns it and hangs the yard's wall off it again (`failed` 1, then `linked` 1) |
 | `lights2d` | `examples/lights2d.rs` | none | `crab.png` fetched and decoded 32x32; 2D lights with stencil shadows and normal maps drawing on the page's backend (WebGL2 in the listed check); at least 7 lights
 | `shard_grove` | `examples/shard_grove` | `navmesh`, `physics3d` | the 3D reference game: `shard_grove/grove.glb` fetched, the warden's skeleton loaded (`joints`); after the click (which leaves no menu button focused), Tab focuses "New game", Enter starts a game, Escape pauses, Enter resumes, Escape pauses again |
 | `shard_grove_walkthrough` | `examples/shard_grove` (`?smoke=walkthrough`) | `navmesh`, `physics3d` | the same build playing its walk-through by itself (`--until`, 200 s): three shards, a save at a shrine, back to the title, continue, the other shards, the gate, the end screen and the title again (`finished:true`) |
@@ -97,7 +86,7 @@ or none, `assetSource` or none, `presses`, `min`, `until` and `untilSeconds`
 or `reloads` (several: a list of steps, each a list of `<field>:<value>`),
 `persist` (per `--persist` answer, the fields of the first page load and of
 each reload), `clicks`, `query` (the page's address after `/`, like
-`?editor=levels/a.json`), `editMode`, `engineGpu`, `music`), and name it in the `web-smoke` job of `scripts/checks.yml`
+`?smoke=walkthrough`), `engineGpu`, `music`), and name it in the `web-smoke` job of `scripts/checks.yml`
 (or, for one that needs a GPU, in `web-gpu` or `web-examples`, as Shard Grove's two are).
 Two fixtures may share one example and its build (`target/web/<example>`). Every
 fixture needs `?smoke_case=panic` and `?smoke_case=stall` handled if it is to
@@ -170,6 +159,34 @@ device, with the same message as the failure, in its text too.
 The callback is subscribed late, after the failure, so the run also checks
 that a late subscriber gets it at once. `runtime-failures.test.mjs` checks
 the template's handling and the runner's checks without a browser.
+
+## The page's lifecycle
+
+`lifecycle.mjs` drives `examples/web_lifecycle.rs`, a game with a looping
+sound that saves when it is suspended (the guide's [A hidden
+page](../../book/src/web.md#a-hidden-page)):
+
+```sh
+node web/smoke/lifecycle.mjs --build               # all cases
+node web/smoke/lifecycle.mjs --case sound-paused   # one of them
+```
+
+- `hidden`: hiding the page gives the game `WindowEvent::Suspended` in one
+  last frame; then no frame runs and the `AudioContext` is suspended. Showing
+  it gives `Resumed`, and ticks and sound go on in the same context. Twice:
+  for `visibilitychange` alone (another tab) and with `pagehide` and
+  `pageshow` (the back-forward cache). Then the page is reloaded, a real
+  `pagehide`: the save the game made in that last frame must be there
+  (not in WebKit, which drops the storage requests of a page it closes).
+- `hidden-sound`: after `ctx.audio.set_play_while_hidden(true)` the sound
+  plays on while the page is hidden.
+- `sound-paused`: the runner suspends the game's `AudioContext`, as a browser
+  does for a phone call. `ctx.audio.unlocked()` must turn false, and a click, a
+  key press and showing the page must each start the sound again.
+
+A headless browser never hides a page, so the runner does what one does:
+`document.visibilityState` changes, the events fire, and animation frames
+wait until the page is shown.
 
 ## WebKit audio
 
@@ -272,7 +289,7 @@ numbers and what they mean. `frame-times.test.mjs` checks the arithmetic.
 
 ## Multiplayer
 
-`multiplayer.mjs` checks [browser multiplayer](../../book/src/networking.md#in-the-browser):
+`multiplayer.mjs` checks [browser multiplayer](../../book/src/lockstep.md#in-the-browser):
 the lockstep example (`examples/lockstep.rs`) with four players. It starts a
 native host (`lockstep host 127.0.0.1:0 --players 4 --web 127.0.0.1:0
 --headless 720`, a bot at its keys) and a native client joining it over UDP,
@@ -316,9 +333,15 @@ tab:
 - saw an orb move at least 5 units: the server's changes reach the browser.
 
 ```sh
-node web/smoke/replication.mjs --build          # web/build.sh net_arena + cargo build --example net_arena
+node web/smoke/replication.mjs --build          # builds both with --features lobby, then runs
+node web/smoke/replication.mjs --build --code   # the same through a lobby server, joined with a code
 node web/smoke/replication.mjs --dir target/web/net_arena --native target/debug/examples/net_arena
 ```
+
+With `--code` a lobby server (`ponko-lobby`) runs on this machine, the game
+server (`net_arena code`) opens a room there and prints its code, and the page
+joins with it: `?lobby=127.0.0.1:<its UDP port>&code=...`, the address a desktop
+player would use.
 
 Options: `--browser`, `--out <dir>` (default `target/web-smoke/replication`:
 its `report.json` has the tab's last state, its console and the server's
@@ -353,7 +376,7 @@ the frames it shows, about a second each when cold. A frame shown while
 more than about 15 seconds of compiling was queued ahead of it left the
 canvas stuck for good, and a buffer mapped then came back empty (`RangeError:
 Length out of range of buffer`), issue #701. The engine now holds frames
-back while Safari compiles (`src/render/compile_hold.rs`).
+back while Safari compiles (`crates/ponko_render/src/render/compile_hold.rs`).
 
 Each load is cold: a script first in the page moves every `0.5` and `1.0`
 literal in its shaders by a hair, with two random salts per load (about a

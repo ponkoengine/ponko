@@ -1,7 +1,9 @@
 //! Instance cells from C: added to a batch, replaced and freed on their own,
 //! freed with their batch, and every misuse reported.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
+#[path = "common/short.rs"]
+mod short;
+use short::create_material;
 
 use PonkoStatus::*;
 use common::run_ctx;
@@ -24,7 +26,7 @@ fn cells_are_added_replaced_and_freed_on_their_own() {
     run_ctx(|ctx| unsafe {
         let mut material = PonkoMaterial::default();
         let desc = ponko_material_desc(WHITE);
-        assert_eq!(ponko_ctx_create_material(ctx, &desc, &mut material), PONKO_OK);
+        assert_eq!(create_material(ctx, &desc, &mut material), PONKO_OK);
         let mut mesh = PonkoMesh::default();
         assert_eq!(
             ponko_ctx_create_mesh(ctx, ponko_mesh_data_cube(1.0), material, &mut mesh),
@@ -116,7 +118,7 @@ fn emissive_strengths_are_set_per_instance_of_batches_and_cells() {
     run_ctx(|ctx| unsafe {
         let mut material = PonkoMaterial::default();
         let desc = ponko_material_desc(WHITE);
-        assert_eq!(ponko_ctx_create_material(ctx, &desc, &mut material), PONKO_OK);
+        assert_eq!(create_material(ctx, &desc, &mut material), PONKO_OK);
         let mut mesh = PonkoMesh::default();
         assert_eq!(
             ponko_ctx_create_mesh(ctx, ponko_mesh_data_cube(1.0), material, &mut mesh),

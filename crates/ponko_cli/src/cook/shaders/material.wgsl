@@ -85,7 +85,7 @@ fn apply_decals(s_in: Surface, geometric: vec3<f32>, layers: u32, dp_x: vec3<f32
         if amount <= 0.0 { continue; }
         s.albedo = mix(s.albedo, color * tint.rgb, amount);
         if images.y >= 0.0 {
-            var m = textureSampleGrad(decal_array, decal_sampler, uv_at, i32(images.y), slope_x, slope_y).xyz * 2.0 - 1.0;
+            var m = ponko_normal_from_map(textureSampleGrad(decal_array, decal_sampler, uv_at, i32(images.y), slope_x, slope_y).xyz);
             m = vec3<f32>(m.xy * images.z, m.z);
             // The map's own tilt, added to the surface's normal.
             let tilted = x_axis * m.x + y_axis * m.y + z_axis * m.z - z_axis;
@@ -244,9 +244,10 @@ fn gi_light(world: vec3<f32>, n: vec3<f32>, view: vec3<f32>) -> vec4<f32> {
 // Its header is the material's third texture array (custom_array2) when the
 // material sets none there. Layer 0: texel 0 is (-1, pages, 1 when
 // directional, intensity) (no array of images holds a negative value);
-// texels 1 and 2 the probe grid's lowest probe in two parts (and its
-// spacing in 1.w); texel 3 its probes along x, y, z and the row its probes
-// start at (x 0: no probes); texel 4 the pages' size and layers. From
+// texel 1 the probe grid's spacing in w (its lowest probe is
+// frame.baked_probes, which moves with the world origin); texel 3 its probes
+// along x, y, z and the row its probes start at (x 0: no probes); texel 4
+// the pages' size and layers. From
 // texel 8, two texels per lightmap entry: (x, y, width, height) of its
 // rectangle in texels, then (page, ...). Each probe is three texels:
 // irradiance over pi toward normal n is c + cx * n.x + cy * n.y + cz * n.z,
@@ -317,9 +318,8 @@ fn baked_light(world: vec3<f32>, n: vec3<f32>, uv1: vec2<f32>) -> vec4<f32> {
     if counts.x < 2.0 {
         return vec4<f32>(0.0);
     }
-    let low = baked_at(1.0);
-    let origin = low.xyz + baked_at(2.0).xyz;
-    let spacing = low.w;
+    let origin = frame.baked_probes.xyz;
+    let spacing = baked_at(1.0).w;
     // Looked up a little off the surface, so it doesn't take the light of
     // probes behind it.
     let local = (world + n * (0.25 * spacing) - origin) / spacing;
@@ -417,8 +417,51 @@ struct VertexOut {
     @location(8) @interpolate(flat) lightmap: f32,
     // The model's emissive strength (see `ponko_instance_emissive`).
     @location(9) @interpolate(flat) emissive: f32,
+    // With a tile size (see `ponko_tiled`), the third coordinate of where
+    // the pixel is in tiles; `uv` holds the other two. Else 0.
+    @location(10) tile_z: f32,
     // INSTANCE_CUSTOM_VARYING
 };
+
+// Whether the material's images repeat by size (`MaterialDesc::tile_size`)
+// instead of by the mesh's texture coordinates. `layers[0].w`: how many times
+// they repeat in a metre, negative when measured from the model.
+fn ponko_tiled() -> bool {
+    return material.layers[0].w != 0.0;
+}
+
+// Where a corner is, in tiles, along the model's own axes at its drawn size:
+// from the model's middle, or from the world's, so that boxes side by side
+// (turned the same way) go on with each other's image.
+fn ponko_tile_position(input: VertexIn) -> vec3<f32> {
+    let in = static_instance(input);
+    let scale = vec3<f32>(length(in.m0.xyz), length(in.m1.xyz), length(in.m2.xyz));
+    let per_metre = material.layers[0].w;
+    var p = in.position * scale * abs(per_metre);
+    if per_metre > 0.0 {
+        // The render origin is far away: only the part of a tile counts.
+        let axes = mat3x3<f32>(in.m0.xyz, in.m1.xyz, in.m2.xyz);
+        let at = ((in.m3.xyz - frame.render_origin.xyz) * axes) / max(scale, vec3<f32>(1e-12));
+        let far = (frame.render_origin.xyz * axes) / max(scale, vec3<f32>(1e-12));
+        p += at * per_metre + fract(far * per_metre);
+    }
+    return p;
+}
+
+// The texture coordinates of a tiled pixel: the image laid on from the side
+// its triangle faces most (a slope of 45 degrees counts as a floor), upright
+// on walls. All of a triangle takes one side, so nothing smears.
+fn ponko_tile_uv(p: vec3<f32>) -> vec2<f32> {
+    let n = cross(dpdx(p), -dpdy(p));
+    let a = abs(n) * vec3<f32>(1.0, 1.02, 0.98);
+    if a.y >= a.x && a.y >= a.z {
+        return vec2<f32>(p.x, select(-p.z, p.z, n.y >= 0.0));
+    }
+    if a.x >= a.z {
+        return vec2<f32>(select(p.z, -p.z, n.x >= 0.0), -p.y);
+    }
+    return vec2<f32>(select(-p.x, p.x, n.z >= 0.0), -p.y);
+}
 
 // The model's tint (`Model::color`) on a corner's vertex colour: all over,
 // or, for a material with a masked tint (`maps.w`), only as far as the
@@ -486,6 +529,15 @@ fn entry_input(input: VertexIn, instance_index: u32) -> VertexIn {
     return v;
 }
 
+// A corner on the nearest whole pixel (`Retro::wobble`), as consoles without
+// fractions of a pixel drew it.
+fn ponko_pixel_corner(clip: vec4<f32>) -> vec4<f32> {
+    if frame.toon.w == 0.0 || clip.w <= 0.05 { return clip; }
+    let half = frame.screen.xy * 0.5;
+    let at = floor(clip.xy / clip.w * half + 0.5) / half;
+    return vec4<f32>(at * clip.w, clip.zw);
+}
+
 @vertex
 fn vs_main(input: VertexIn) -> VertexOut {
     return ponko_main_vertex(entry_input(input, input.instance_index));
@@ -497,7 +549,7 @@ fn ponko_main_vertex(in: VertexIn) -> VertexOut {
     let v = world_vertex(in);
     var out: VertexOut;
     out.decal_layers = instance_decal_layers(in);
-    out.clip = frame.view_proj * vec4<f32>(ponko_drawn_position(v), 1.0);
+    out.clip = ponko_pixel_corner(frame.view_proj * vec4<f32>(ponko_drawn_position(v), 1.0));
     out.world = v.position;
     out.normal = v.normal;
     // The multi-UV build interpolates the two input coordinate sets.
@@ -505,6 +557,11 @@ fn ponko_main_vertex(in: VertexIn) -> VertexOut {
     out.uv = select(v.uv, in.uv, MATERIAL_MULTI_UV);
     out.color = v.color;
     out.uv1 = v.uv1;
+    if ponko_tiled() {
+        let tile = ponko_tile_position(in);
+        out.uv = tile.xy;
+        out.tile_z = tile.z;
+    }
     out.origin = v.origin;
     out.fade = in.m1.w;
     out.lightmap = instance_lightmap(in);
@@ -533,6 +590,11 @@ fn ponko_shadow_vertex(in: VertexIn) -> VertexOut {
     out.uv = select(v.uv, in.uv, MATERIAL_MULTI_UV);
     out.color = v.color;
     out.uv1 = v.uv1;
+    if ponko_tiled() {
+        let tile = ponko_tile_position(in);
+        out.uv = tile.xy;
+        out.tile_z = tile.z;
+    }
     out.origin = v.origin;
     out.fade = in.m1.w;
     out.lightmap = 0.0;
@@ -561,7 +623,12 @@ fn fade_keeps(fade: f32, pixel: vec2<f32>) -> bool {
 }
 
 // The surface from the material and its textures, then the shader's `surface`.
-fn surface_at(in: VertexOut, front: bool) -> Surface {
+fn surface_at(corner: VertexOut, front: bool) -> Surface {
+    var in = corner;
+    if ponko_tiled() {
+        let tile = ponko_tile_uv(vec3<f32>(in.uv, in.tile_z));
+        in.uv = select(material_uv(tile), tile, MATERIAL_MULTI_UV);
+    }
     let base_uv = map_uv(in.uv, in.uv1, UV_BASE);
     let base = textureSampleBias(base_texture, material_sampler, base_uv, texture_mip_bias()) * material.color * in.color;
     var s: Surface;
@@ -596,16 +663,7 @@ fn surface_at(in: VertexOut, front: bool) -> Surface {
         let t = dp2perp * duv1.x + dp1perp * duv2.x;
         let b = dp2perp * duv1.y + dp1perp * duv2.y;
         let inv = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
-        let texel = textureSampleBias(normal_texture, material_sampler, normal_uv, texture_mip_bias());
-        var m = texel.xyz * 2.0 - 1.0;
-        // Two-channel normal maps (BC5, EAC; 3: X and Y in red and alpha)
-        // store no Z: it is the rest of the unit length.
-        if material.maps.x >= 2u {
-            if material.maps.x == 3u {
-                m.y = texel.a * 2.0 - 1.0;
-            }
-            m.z = sqrt(max(1.0 - dot(m.xy, m.xy), 0.0));
-        }
+        var m = ponko_normal_from_map(textureSampleBias(normal_texture, material_sampler, normal_uv, texture_mip_bias()).xyz);
         m = vec3<f32>(m.xy * material.params.z, m.z);
         // glTF: the map's +X is along +u; its +Y is up the image, and glTF's
         // v runs down the image, so +Y is along -v: minus the bitangent.
@@ -792,13 +850,13 @@ fn fs_fade(in: VertexOut) {
 // trace can tell. Alpha, in two bits: 0 where nothing was drawn (and where
 // a GPU-path crowd or a solid stencil material is: the trace keeps the
 // depth's normal and traces), 1/3 where the surface is too rough to show
-// reflections (roughness 0.7 and up, where `environment_light` has faded
+// reflections (roughness 0.6 and up, where `environment_light` has faded
 // them out: no ray), 2/3 where it is glossy and nothing tilted its normal
 // from the mesh's (`geometric`: the trace keeps the depth's normal, as
 // without this pass), 1 where something did.
 fn reflection_normal(n: vec3<f32>, geometric: vec3<f32>, roughness: f32) -> vec4<f32> {
     let tilted = dot(n, geometric) < 0.99996;
-    let alpha = select(select(2.0 / 3.0, 1.0, tilted), 1.0 / 3.0, roughness >= 0.7);
+    let alpha = select(select(2.0 / 3.0, 1.0, tilted), 1.0 / 3.0, roughness >= 0.6);
     return vec4<f32>((n * 511.0 + 512.0) / 1023.0, alpha);
 }
 
@@ -967,6 +1025,13 @@ fn shade(s: Surface) -> vec3<f32> {
     if facing_sun || translucent || (MATERIAL_LAYERS && (transmission.diffuse > 0.0 || transmission.scatter > 0.0)) {
         sun = sunlight(s.world, select(-n, n, facing_sun)) * (1.0 - contact_shadow);
     }
+    let toon = ponko_toon();
+    if toon.x > 0.0 {
+        // What a shadow leaves of the sun (`Lighting::shadow_strength`) stays.
+        let shade_left = 1.0 - frame.sun_color.w;
+        let lit = (sun - shade_left) / max(1.0 - shade_left, 1e-3);
+        sun = select(0.0, mix(shade_left, 1.0, ponko_toon_shadow(lit, toon)), sun > 0.0);
+    }
     var direct = direct_light(s, frame.sun_dir.xyz, frame.sun_color.rgb * sun) + punctual_light(s);
     if translucent {
         direct += ponko_translucent_light(s, sun);
@@ -982,7 +1047,7 @@ fn shade(s: Surface) -> vec3<f32> {
     let ambient = environment_light(s, f0);
 
     // Linear HDR light; the post pass maps it to the screen.
-    return direct + ambient + s.emissive;
+    return direct + ambient + s.emissive + ponko_toon_rim(s, sun, toon);
 }
 
 // Opaque: the prepass already cut the cut-outs.
@@ -1051,11 +1116,14 @@ fn opaque_color(in: VertexOut, front: bool, dp_x: vec3<f32>, dp_y: vec3<f32>) ->
     // Blue marks screen-space reflections in a second level, at half size;
     // alpha is their cone's spread (see ssr.wgsl), unless the spread image
     // has a slot of its own.
-    if screen.b > 0.5 && s.roughness < 0.7 {
+    if screen.b > 0.5 && s.roughness < 0.6 {
         let filtered = reflection_at(s.screen, s.roughness, reflection_spread(s.screen, screen.a));
         screen_reflection = vec4<f32>(filtered.rgb / max(filtered.a, 0.00001), filtered.a);
     }
-    return vec4<f32>(fog(shade(s), s.world), 1.0);
+    // A little over 1 says that no outlines are drawn round it (see
+    // outline.wgsl); everything else takes it as covered whole.
+    let covered = select(1.0, 1.0625, (material.layer_info.z >> 31u) != 0u);
+    return vec4<f32>(fog(shade(s), s.world), covered);
 }
 
 // Transparent: blended over what's behind it (premultiplied alpha).
@@ -1072,12 +1140,32 @@ fn fs_transparent_fade(in: VertexOut, @builtin(front_facing) front: bool) -> @lo
     return transparent_color(in, front);
 }
 
+// The part of a material with `InFront::Faint` that something hides: the
+// same color at the share it asks for.
+@fragment
+fn ponko_fs_covered(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return ponko_covered_color(in, front);
+}
+
+@fragment
+fn ponko_fs_covered_fade(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    if !fade_keeps(in.fade, in.clip.xy) {
+        discard;
+    }
+    return ponko_covered_color(in, front);
+}
+
+fn ponko_covered_color(in: VertexOut, front: bool) -> vec4<f32> {
+    let share = f32((material.layer_info.z >> 8u) & 255u) / 255.0;
+    return transparent_color(in, front) * share;
+}
+
 fn transparent_color(in: VertexOut, front: bool) -> vec4<f32> {
     let s = surface_at(in, front);
     ponko_shaft_pass_share = ponko_light_shaft_read(s.world, false);
     baked_entry = in.lightmap;
     baked_face = select(-1.0, 1.0, front) * normalize(in.normal);
-    if frame.fog_color.w > 0.0 && s.roughness < 0.7 {
+    if frame.fog_color.w > 0.0 && s.roughness < 0.6 {
         screen_reflection = transparent_reflection(s);
     }
     if MATERIAL_LAYERS && !s.unlit && material.layers[5].x > 0.0 {
@@ -1252,7 +1340,7 @@ fn vs_velocity(in: VelocityIn) -> VelocityOut {
     // Drawn where `vs_main` draws it; the last frame's point is where it was
     // (what the history shows there), as `ponko_drawn_position` keeps it on screen.
     let drawn = ponko_drawn_position(now);
-    out.clip = frame.view_proj * vec4<f32>(drawn, 1.0);
+    out.clip = ponko_pixel_corner(frame.view_proj * vec4<f32>(drawn, 1.0));
     out.rigid = frame.reprojection * vec4<f32>(drawn, 1.0);
     out.before = frame.previous_view_proj * vec4<f32>(before.position, 1.0);
     return out;
@@ -1287,7 +1375,7 @@ fn ponko_still_velocity_vertex(in: VertexIn) -> VelocityOut {
     // Drawn where `vs_main` draws it; the last frame's point is where it was
     // (what the history shows there), as `ponko_drawn_position` keeps it on screen.
     let drawn = ponko_drawn_position(now);
-    out.clip = frame.view_proj * vec4<f32>(drawn, 1.0);
+    out.clip = ponko_pixel_corner(frame.view_proj * vec4<f32>(drawn, 1.0));
     out.rigid = frame.reprojection * vec4<f32>(drawn, 1.0);
     out.before = frame.previous_view_proj * vec4<f32>(before.position, 1.0);
     return out;
@@ -1363,13 +1451,10 @@ fn ponko_light_shaft_read(world: vec3<f32>, solid: bool) -> f32 {
     let span = max(length(ray), 1e-6);
     // The fog's optical depth up to `world`, and up to where the shadows
     // end, as `fog_along` has them.
-    let k = frame.fog.z;
-    let start = frame.fog.x * exp(-(frame.camera.y - frame.fog.y) * k);
-    let rise = ray.y * k;
-    let optical = start * span * select((1.0 - exp(-rise)) / rise, 1.0, abs(rise) < 1e-4);
+    let rise = ray.y * frame.fog.z;
+    let optical = ponko_height_fog(span, rise);
     let q = min(span, frame.shadow.w);
-    let rise_q = rise * q / span;
-    let optical_q = start * q * select((1.0 - exp(-rise_q)) / rise_q, 1.0, abs(rise_q) < 1e-4);
+    let optical_q = ponko_height_fog(q, rise * q / span);
     // The four blocks around this pixel, each weighted by how near it is
     // and how near its ray's end is to `world`. A block whose ray stops
     // short of `world` (a nearer surface fills it) says nothing about it.

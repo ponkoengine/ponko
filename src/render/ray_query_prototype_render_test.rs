@@ -692,7 +692,7 @@ fn wall_ms(runs: u32, mut run: impl FnMut()) -> f64 {
 /// The prototype's cost on the town scene: acceleration structure sizes
 /// and build times, and the trace pass's GPU time at 1920x1080 and at half
 /// that (the screen-space trace's size). Run in release:
-/// `cargo test --release --lib --features 3d -- --ignored --nocapture
+/// `cargo test --release --lib --features gpu-tests -- --ignored --nocapture
 /// --test-threads=1 ray_query_reflection_cost` (one test at a time, so no
 /// other test shares the GPU).
 #[test]

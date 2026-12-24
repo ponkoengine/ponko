@@ -2,7 +2,6 @@
 //! `ponko_ctx_load_navmesh_bytes`, `ponko_ctx_load_navmesh`,
 //! `ponko_nav_hash_inputs` and `ponko_ctx_navmesh_inputs_hash` (Rust
 //! `NavMesh3D::to_bytes`, `from_bytes`, `load`, `hash_inputs`, `inputs_hash`).
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
 use common::{last_error, run_ctx};
 use ponko_ffi::*;
@@ -85,7 +84,12 @@ fn a_navmesh_saved_from_c_loads_back_and_answers_the_same() {
         assert_eq!(ponko_ctx_navmesh_inputs_hash(ctx, &mut hash), PONKO_NOT_FOUND);
 
         let level = sources(20.0);
-        assert_eq!(ponko_ctx_bake_navmesh(ctx, level, null()), PONKO_OK, "{}", last_error());
+        assert_eq!(
+            ponko_ctx_bake_navmesh_ex(ctx, level, null()),
+            PONKO_OK,
+            "{}",
+            last_error()
+        );
         let baked_path = path(ctx);
         assert!(baked_path.len() >= 3, "the path goes around the box");
         let bytes = saved(ctx);
@@ -106,7 +110,7 @@ fn a_navmesh_saved_from_c_loads_back_and_answers_the_same() {
 
         // Bake something else, then load the file over it.
         let other = sources(40.0);
-        assert_eq!(ponko_ctx_bake_navmesh(ctx, other, null()), PONKO_OK);
+        assert_eq!(ponko_ctx_bake_navmesh_ex(ctx, other, null()), PONKO_OK);
         let mut other_hash = 0;
         assert_eq!(ponko_ctx_navmesh_inputs_hash(ctx, &mut other_hash), PONKO_OK);
         assert_ne!(other_hash, wanted, "the file would be stale for this level");
@@ -128,7 +132,7 @@ fn a_navmesh_saved_from_c_loads_back_and_answers_the_same() {
 fn a_file_that_cannot_be_used_is_refused_with_its_reason_and_leaves_the_navmesh() {
     run_ctx(|ctx| unsafe {
         let level = sources(20.0);
-        assert_eq!(ponko_ctx_bake_navmesh(ctx, level, null()), PONKO_OK);
+        assert_eq!(ponko_ctx_bake_navmesh_ex(ctx, level, null()), PONKO_OK);
         ponko_nav_sources_free(level);
         let before = path(ctx);
         let bytes = saved(ctx);
@@ -179,7 +183,7 @@ fn a_file_that_cannot_be_used_is_refused_with_its_reason_and_leaves_the_navmesh(
 fn a_navmesh_loads_from_an_asset_source_by_path() {
     run_ctx(|ctx| unsafe {
         let level = sources(20.0);
-        assert_eq!(ponko_ctx_bake_navmesh(ctx, level, null()), PONKO_OK);
+        assert_eq!(ponko_ctx_bake_navmesh_ex(ctx, level, null()), PONKO_OK);
         ponko_nav_sources_free(level);
         let expected = path(ctx);
         let bytes = saved(ctx);
@@ -198,7 +202,7 @@ fn a_navmesh_loads_from_an_asset_source_by_path() {
 
         // Replace the navmesh with a different one, then load the file.
         let other = sources(40.0);
-        assert_eq!(ponko_ctx_bake_navmesh(ctx, other, null()), PONKO_OK);
+        assert_eq!(ponko_ctx_bake_navmesh_ex(ctx, other, null()), PONKO_OK);
         ponko_nav_sources_free(other);
         assert_eq!(
             ponko_ctx_load_navmesh(ctx, c"village.nav".as_ptr()),

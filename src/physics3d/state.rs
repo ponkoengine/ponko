@@ -57,6 +57,7 @@ pub struct Physics3DState {
     world_loads: u64,
     contact_table: Vec<Option<(Entity, ContactModifier3D)>>,
     contact_hooked: Vec<(Entity, ContactModifier3D)>,
+    animations_ahead: f32,
 }
 
 impl std::fmt::Debug for Physics3DState {
@@ -111,6 +112,7 @@ impl Physics3D {
         into.world_loads = self.world_loads;
         into.contact_table.clone_from(&self.contact_table);
         into.contact_hooked.clone_from(&self.contact_hooked);
+        into.animations_ahead = self.zones.ahead;
     }
 
     /// Makes the physics world what it was when `from` was saved. Queries
@@ -135,11 +137,14 @@ impl Physics3D {
         // remembers which of its selections the pipeline's buffer holds: a
         // new pipeline makes the next step select again.
         w.physics_pipeline = rp::PhysicsPipeline::new();
+        self.held.clear();
         self.joints.clone_from(&from.joints);
         self.links.clone_from(&from.links);
+        self.fixed_changes += 1;
         // The restored bodies may differ from the components as they are
         // now: the next step looks at every entity again.
         self.changes_seen = None;
+        self.kin.forget();
         self.moving.clone_from(&from.moving);
         self.moving_dirty = from.moving_dirty;
         self.statics.clone_from(&from.statics);
@@ -151,6 +156,7 @@ impl Physics3D {
         self.world_loads = from.world_loads;
         self.contact_table.clone_from(&from.contact_table);
         self.contact_hooked.clone_from(&from.contact_hooked);
+        self.zones.ahead = from.animations_ahead;
         self.events.clear();
         self.collector
             .0
@@ -217,9 +223,9 @@ mod tests {
             let link = world.spawn((
                 Transform3D::at(vec3(-4.0 + (i + 1) as f32, 5.0, 0.0)),
                 RigidBody3D::dynamic(),
-                Collider3D::capsule(0.6, 0.15),
+                Collider3D::capsule(0.9, 0.15),
             ));
-            world.spawn((Joint3D::spherical(last, link),));
+            world.spawn((Joint3D::ball(last, link),));
             entities.push(link);
             last = link;
         }

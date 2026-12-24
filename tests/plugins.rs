@@ -48,7 +48,7 @@ fn plugin_setup_precedes_legacy_setup_and_runs_at_zero_ticks() {
             ctx.commands.spawn((Marker,));
         }
     }
-    let mut world = Game::new("plugins", 1, 1).plugin(Init).run_headless(0, |ctx| {
+    let mut world = Game::new("plugins", 1, 1).plugin(Init).run_headless_with(0, |ctx| {
         assert_eq!(ctx.world.query::<&Marker>().count(), 1);
     });
     assert_eq!(world.query::<&Marker>().count(), 1);
@@ -64,7 +64,7 @@ fn ids_distinguish_instances_of_the_same_closure_and_do_not_recycle() {
     let mut game = game.remove(first).remove(first);
     let third = game.add_system(Phase::AfterPhysics, add(3));
     assert_ne!(first, third);
-    let world = game.run_headless(1, |ctx| ctx.world.insert_resource(Vec::<i32>::new()));
+    let world = game.run_headless_with(1, |ctx| ctx.world.insert_resource(Vec::<i32>::new()));
     assert_eq!(*world.resource::<Vec<i32>>(), [2, 3]);
 }
 
@@ -75,7 +75,7 @@ fn builtin_ids_remove_builtin_systems() {
         .remove(Systems::ANIMATE_SPRITES);
     assert_eq!(game.system_count(Systems::DRAW_SPRITES), 0);
     assert_eq!(game.system_count(Systems::ANIMATE_SPRITES), 0);
-    game.run_headless(0, |_| {});
+    game.run_headless(0);
 }
 
 #[cfg(feature = "physics")]
@@ -96,7 +96,7 @@ fn stable_physics_id_removes_step_after_repeated_configuration() {
         .physics(vec2(0.0, 980.0))
         .physics(vec2(0.0, 980.0))
         .remove(Systems::PHYSICS)
-        .run_headless(60, |ctx| {
+        .run_headless_with(60, |ctx| {
             ctx.world.spawn((
                 Transform2D::at(vec2(0.0, 0.0)),
                 RigidBody::dynamic(),
@@ -122,7 +122,7 @@ fn builtin_registrations_have_individual_handles_and_removal_by_handle_stays_exa
     // The default registration stays removable by its constant.
     let game = game.remove(Systems::DRAW_SPRITES);
     assert_eq!(game.system_count(Systems::DRAW_SPRITES), 0);
-    game.run_headless(0, |_| {});
+    game.run_headless(0);
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn user_ids_from_other_builders_are_harmless() {
     let mut second = Game::new("second", 1, 1);
     let local = second.add_system(Phase::Input, |ctx: &mut Ctx| ctx.world.insert_resource(42usize));
     assert_ne!(foreign, local);
-    let world = second.remove(foreign).run_headless(1, |_| {});
+    let world = second.remove(foreign).run_headless(1);
     assert_eq!(*world.resource::<usize>(), 42);
 }
 
@@ -197,7 +197,7 @@ fn removing_a_plugin_system_by_id_keeps_its_siblings() {
             ctx.world.insert_resource(0u32);
         }
     }
-    let world = Game::new("remove", 1, 1).plugin(Counter).run_headless(2, |_| {});
+    let world = Game::new("remove", 1, 1).plugin(Counter).run_headless(2);
     assert_eq!(*world.resource::<u32>(), 2);
 }
 
@@ -251,7 +251,7 @@ mod extension {
         let error = Game::new("twice", 1, 1)
             .plugin(Base)
             .plugin(Base)
-            .try_run_headless(1, |_| {})
+            .try_run_headless(1)
             .err()
             .unwrap();
         assert_eq!(error.kind(), ErrorKind::Invalid);
@@ -262,10 +262,7 @@ mod extension {
     #[test]
     #[should_panic(expected = "was added twice")]
     fn the_panicking_runners_report_a_duplicate_plugin() {
-        Game::new("twice", 1, 1)
-            .plugin(Base)
-            .plugin(Base)
-            .run_headless(0, |_| {});
+        Game::new("twice", 1, 1).plugin(Base).plugin(Base).run_headless(0);
     }
 
     #[test]
@@ -289,7 +286,7 @@ mod extension {
     fn a_missing_dependency_names_what_to_add_first() {
         let error = Game::new("missing", 1, 1)
             .plugin(Dependent)
-            .try_run_headless(0, |_| {})
+            .try_run_headless(0)
             .err()
             .unwrap();
         assert_eq!(error.kind(), ErrorKind::Invalid);
@@ -309,7 +306,7 @@ mod extension {
         let error = Game::new("late", 1, 1)
             .plugin(Dependent)
             .plugin(Base)
-            .try_run_headless(0, |_| {})
+            .try_run_headless(0)
             .err()
             .unwrap();
         assert_eq!(error.kind(), ErrorKind::Invalid);
@@ -327,15 +324,12 @@ mod extension {
     #[test]
     #[should_panic(expected = "which wasn't added before it; the game never adds it")]
     fn the_panicking_runners_report_a_missing_dependency() {
-        Game::new("missing", 1, 1).plugin(Dependent).run_headless(0, |_| {});
+        Game::new("missing", 1, 1).plugin(Dependent).run_headless(0);
     }
 
     #[test]
     fn a_dependency_sets_up_and_runs_before_its_dependent_in_a_shared_phase() {
-        let world = Game::new("order", 1, 1)
-            .plugin(Base)
-            .plugin(Dependent)
-            .run_headless(1, |_| {});
+        let world = Game::new("order", 1, 1).plugin(Base).plugin(Dependent).run_headless(1);
         assert_eq!(
             *world.resource::<Vec<&str>>(),
             ["base setup", "dependent setup", "base", "dependent"]
@@ -359,7 +353,7 @@ mod extension {
             Game::new("alone", 1, 1).plugin(Bundle),
             Game::new("with base", 1, 1).plugin(Base).plugin(Bundle),
         ] {
-            let world = game.try_run_headless(1, |_| {}).unwrap();
+            let world = game.try_run_headless(1).unwrap();
             assert_eq!(world.resource::<Vec<&str>>().len(), 4);
         }
     }
@@ -451,7 +445,7 @@ mod extension {
         Game::new("weather", 1, 1)
             .debug_draw(true)
             .plugin(WeatherPlugin)
-            .run_headless(0, |ctx| {
+            .run_headless_with(0, |ctx| {
                 // Components, resources and their reflection.
                 let mut rains: Vec<f32> = ctx.world.query::<&Cloud>().iter().map(|c| c.rain).collect();
                 rains.sort_by(f32::total_cmp);
@@ -505,7 +499,7 @@ mod extension {
         }
         let error = Game::new("bad", 1, 1)
             .plugin(BadClouds)
-            .try_run_headless(0, |_| {})
+            .try_run_headless(0)
             .err()
             .unwrap();
         assert_eq!(error.kind(), ErrorKind::Decode);
@@ -517,7 +511,7 @@ mod extension {
         let error = Game::new("toggles", 1, 1)
             .debug_toggle("a.b", false)
             .debug_toggle("a.b", true)
-            .try_run_headless(0, |_| {})
+            .try_run_headless(0)
             .err()
             .unwrap();
         assert!(
@@ -528,13 +522,13 @@ mod extension {
         let error = Game::new("methods", 1, 1)
             .control_method("arena.ping", "ping", none)
             .control_method("arena.ping", "ping", none)
-            .try_run_headless(0, |_| {})
+            .try_run_headless(0)
             .err()
             .unwrap();
         assert!(error.message().contains("added twice"), "{error}");
         let error = Game::new("methods", 1, 1)
             .control_method("entity.ping", "ping", none)
-            .try_run_headless(0, |_| {})
+            .try_run_headless(0)
             .err()
             .unwrap();
         assert!(error.message().contains("engine's namespaces"), "{error}");
@@ -542,7 +536,7 @@ mod extension {
             .fold(Game::new("many", 1, 1), |game, i| {
                 game.debug_toggle(format!("t.{i}"), false)
             })
-            .try_run_headless(0, |_| {})
+            .try_run_headless(0)
             .err()
             .unwrap();
         assert_eq!(error.kind(), ErrorKind::Limit);
@@ -553,7 +547,7 @@ mod extension {
         Game::new("off", 1, 1)
             .debug_draw(false)
             .debug_toggle("a.b", true)
-            .run_headless(0, |ctx| {
+            .run_headless_with(0, |ctx| {
                 assert!(!ctx.debug.toggled("a.b"), "debug drawing is off");
                 ctx.debug.set_enabled(true);
                 assert!(ctx.debug.toggled("a.b"));
@@ -585,7 +579,7 @@ mod extension {
                 let lines = ctx.debug.stats().lines_2d;
                 ctx.world.insert_resource(lines);
             })
-            .run_headless(1, |_| {});
+            .run_headless(1);
         assert_eq!(*world.resource::<usize>(), 2, "both view systems saw the toggle on");
     }
 }

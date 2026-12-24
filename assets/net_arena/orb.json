@@ -1,0 +1,9 @@
+{
+  "format": "ponko-prefab",
+  "version": 1,
+  "components": {
+    "Transform2D": {},
+    "Sprite": { "texture": "ember_hop/sprites/spark.png", "region": { "min": [0.0, 0.0], "max": [16.0, 16.0] } },
+    "Animation": { "texture": "ember_hop/sprites/spark.png", "frame_size": [16.0, 16.0], "frames": 4, "fps": 8.0 }
+  }
+}

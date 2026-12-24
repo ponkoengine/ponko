@@ -6,8 +6,10 @@ use std::ffi::c_char;
 use ponko::__ffi;
 use ponko::d3::Camera as Camera3D;
 use ponko::d3::Decal as Decal3D;
+use ponko::d3::Effect;
 use ponko::d3::PointLight as PointLight3D;
 use ponko::d3::ReflectionProbe as ReflectionProbe3D;
+use ponko::d3::ScreenEffect;
 use ponko::d3::SpotLight as SpotLight3D;
 use ponko::d3::Transform as Transform3D;
 use ponko::prelude::{Color, Quat, Vec2, Vec3, Vec4};
@@ -16,7 +18,6 @@ use ponko::render::AntiAliasing;
 use ponko::render::Blend;
 use ponko::render::Compute;
 use ponko::render::ComputePass;
-use ponko::render::Effect;
 use ponko::render::GlobalIllumination;
 use ponko::render::GpuBuffer;
 use ponko::render::GraphicsQuality;
@@ -33,7 +34,6 @@ use ponko::render::Model;
 use ponko::render::ReceivesDecals;
 use ponko::render::RenderTarget;
 use ponko::render::SceneSettings;
-use ponko::render::ScreenEffect;
 use ponko::render::Shader;
 use ponko::render::ShadowFilter;
 use ponko::render::ShadowOnly;
@@ -176,7 +176,7 @@ pub struct PonkoMesh {
 /// ```
 pub const PONKO_MESH_NONE: u32 = u32::MAX;
 
-/// A material (`ponko_ctx_create_material`).
+/// A material (`ponko_ctx_create_material_ex`).
 /// ```
 /// let m = ponko_ffi::PonkoMaterial { id: 0 };
 /// assert_eq!(m.id, 0);
@@ -468,15 +468,15 @@ pub struct PonkoCamera3D {
     /// Vertical field of view, radians (0 to pi).
     pub fov_y: f32,
     /// Nearest distance drawn (positive).
-    pub near: f32,
-    /// Farthest distance drawn (more than `near`).
-    pub far: f32,
+    pub near_plane: f32,
+    /// Farthest distance drawn (more than `near_plane`).
+    pub far_plane: f32,
 }
 
 /// The sun and the sky's light (Rust `ctx.scene3d.lighting`).
 /// ```
 /// let mut l = std::mem::MaybeUninit::<ponko_ffi::PonkoLighting>::uninit();
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_lighting(std::ptr::null_mut(), l.as_mut_ptr()) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_lighting_ex(std::ptr::null_mut(), l.as_mut_ptr()) } as u32, 1);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -491,8 +491,11 @@ pub struct PonkoLighting {
     pub sky_color: PonkoColor,
     /// Light from below, on surfaces facing down.
     pub ground_color: PonkoColor,
-    /// Brightness of sky and ground light.
+    /// Brightness of sky and ground light. Default 1.5.
     pub ambient_intensity: f32,
+    /// How much of the sky's color is in its light, 0 (grey) to 1 (as blue
+    /// as the sky). Default 0.4. Only with an atmosphere.
+    pub ambient_saturation: f32,
     /// Whether the sun casts shadows.
     pub shadows: bool,
     /// How far from the camera shadows reach.
@@ -518,7 +521,7 @@ pub struct PonkoLighting {
     /// `PONKO_SHADOW_FILTER_` values: 1 (one lookup per pixel, the
     /// cheapest) to 3 (nine), 4: contact-hardening, sharp where a shadow
     /// meets its caster and softer further from it (the sun's size for it
-    /// is `PonkoLightingEx::shadow_sun_size`), or the tents 5 (5x5, nine
+    /// is `PonkoLightingEx::shadow_sun_size_degrees`), or the tents 5 (5x5, nine
     /// lookups) and 6 (7x7, 16 lookups, the softest fixed width). Default 3.
     pub shadow_filter: u32,
     /// Whether `equator_color` is used: the ambient light then goes from
@@ -555,11 +558,13 @@ pub struct PonkoSky {
     /// Dust and water in the air, 0 up.
     pub haze: f32,
     /// The sun's size in the sky, in degrees across.
-    pub sun_size: f32,
+    pub sun_size_degrees: f32,
     /// How bright the stars are at night.
     pub stars: f32,
     /// Light at night.
     pub night_light: PonkoColor,
+    /// The land past the end of the level, up to the horizon.
+    pub land_color: PonkoColor,
     /// Fog thickness near the ground, per world unit; 0 is none.
     pub fog_density: f32,
     /// The height the fog lies at.
@@ -578,6 +583,14 @@ pub struct PonkoSky {
     pub fog_sun_focus: f32,
     /// Light shafts: how much shadows cut the fog's sun glow, 0 (off) to 1.
     pub light_shafts: f32,
+    /// The height fog's tint looking toward the sun (alpha is ignored).
+    /// Default white: the plain color.
+    pub fog_sun_tint: PonkoColor,
+    /// The height fog's tint looking away from the sun. Default white.
+    pub fog_away_tint: PonkoColor,
+    /// How strongly the distance fog glows toward the sun, as a share of
+    /// `fog_sun_glow`. Default 1.
+    pub fog_distance_glow: f32,
 }
 
 /// Which way sunlight travels at `hour` o'clock, for a day and night cycle
@@ -596,7 +609,7 @@ pub extern "C" fn ponko_sun_direction_at(hour: f32) -> PonkoVec3 {
 /// 3 none, 4 hue-preserving. `lut` is used when `has_lut`.
 /// ```
 /// let mut p = std::mem::MaybeUninit::<ponko_ffi::PonkoPost>::uninit();
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_post(std::ptr::null_mut(), p.as_mut_ptr()) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_post_ex(std::ptr::null_mut(), p.as_mut_ptr()) } as u32, 1);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -810,6 +823,65 @@ pub extern "C" fn ponko_transform3d_at(position: PonkoVec3) -> PonkoTransform3D 
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_transform3d_looking_at(t: PonkoTransform3D, target: PonkoVec3) -> PonkoTransform3D {
     transform_to_c(transform_from_c(t).looking_at(to_c(target)))
+}
+
+/// The way a glTF model at `t` looks: its +Z axis (Rust
+/// `Transform::model_forward`).
+/// ```
+/// let f = ponko_ffi::ponko_transform3d_model_forward(ponko_ffi::ponko_transform3d_at(Default::default()));
+/// assert_eq!(f.z, 1.0);
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_transform3d_model_forward(t: PonkoTransform3D) -> PonkoVec3 {
+    to_c(transform_from_c(t).model_forward())
+}
+
+/// `t` with a character's front (+Z) turned to `target`, upright (Rust
+/// `Transform::face`).
+/// ```
+/// use ponko_ffi::*;
+/// let t = ponko_transform3d_face(ponko_transform3d_at(Default::default()), PonkoVec3 { x: 2.0, y: 1.0, z: 0.0 });
+/// assert!((ponko_transform3d_model_forward(t).x - 1.0).abs() < 1e-5);
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_transform3d_face(t: PonkoTransform3D, target: PonkoVec3) -> PonkoTransform3D {
+    let mut t = transform_from_c(t);
+    t.face(to_c(target));
+    transform_to_c(t)
+}
+
+/// `t` with a character's front (+Z) turned towards `direction` by at most
+/// `max_radians`, the shorter way round and upright; a zero direction leaves
+/// it as it is (Rust `Transform::turn_towards`).
+/// ```
+/// use ponko_ffi::*;
+/// let t = ponko_transform3d_at(Default::default());
+/// let t = ponko_transform3d_turn_towards(t, PonkoVec3 { x: 1.0, y: 0.0, z: 0.0 }, 4.0);
+/// assert!((ponko_transform3d_model_forward(t).x - 1.0).abs() < 1e-5);
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_transform3d_turn_towards(
+    t: PonkoTransform3D,
+    direction: PonkoVec3,
+    max_radians: f32,
+) -> PonkoTransform3D {
+    let mut t = transform_from_c(t);
+    t.turn_towards(to_c(direction), max_radians);
+    transform_to_c(t)
+}
+
+/// Where a stick or the keys want to walk, along the ground, seen from a
+/// camera turned by `yaw` (a rig's): `axis` has y down, and the result is at
+/// most 1 long (Rust `ThirdPersonCamera::walk_direction`).
+/// ```
+/// let w = ponko_ffi::ponko_walk_direction(0.0, ponko_ffi::PonkoVec2 { x: 0.0, y: -1.0 });
+/// assert_eq!(w.z, -1.0);
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_walk_direction(yaw: f32, axis: crate::PonkoVec2) -> PonkoVec3 {
+    let mut rig = ponko::d3::ThirdPersonCamera::default();
+    rig.yaw = yaw;
+    to_c(rig.walk_direction(to_c(axis)))
 }
 
 /// The direction `t` faces: its -Z axis.
@@ -1031,7 +1103,7 @@ pub unsafe extern "C" fn ponko_ctx_create_texture_array(
     })
 }
 
-/// Loads `count` images from assets/, all the same size, into a texture
+/// Loads `count` images from assets/ (smaller ones are scaled up) into a texture
 /// array, one layer each (Rust `Graphics::load_texture_array`). `kind` is
 /// `PONKO_TEXTURE_COLOR` or `PONKO_TEXTURE_DATA`.
 /// # Safety
@@ -1275,6 +1347,76 @@ pub extern "C" fn ponko_mesh_data_plane(size: f32) -> *mut PonkoMeshData {
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_mesh_data_sphere(radius: f32, segments: u32) -> *mut PonkoMeshData {
     boxed(MeshData::sphere(radius, segments))
+}
+
+/// A box `size` wide, high and deep around the origin (Rust `MeshData::cuboid`).
+///
+/// Ownership: the returned mesh data is the caller's (null on failure); free it
+/// with ponko_mesh_data_free.
+///
+/// ```
+/// let d = ponko_ffi::ponko_mesh_data_cuboid(ponko_ffi::PonkoVec3 { x: 4.0, y: 0.2, z: 2.0 });
+/// unsafe { ponko_ffi::ponko_mesh_data_free(d) };
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_mesh_data_cuboid(size: PonkoVec3) -> *mut PonkoMeshData {
+    boxed(MeshData::cuboid(to_c(size)))
+}
+
+/// An upright capsule, `height` tall from end to end (Rust `MeshData::capsule`).
+///
+/// Ownership: the returned mesh data is the caller's (null on failure); free it
+/// with ponko_mesh_data_free.
+///
+/// ```
+/// let d = ponko_ffi::ponko_mesh_data_capsule(1.8, 0.35);
+/// unsafe { ponko_ffi::ponko_mesh_data_free(d) };
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_mesh_data_capsule(height: f32, radius: f32) -> *mut PonkoMeshData {
+    boxed(MeshData::capsule(height, radius))
+}
+
+/// An upright cylinder, `height` tall (Rust `MeshData::cylinder`).
+///
+/// Ownership: the returned mesh data is the caller's (null on failure); free it
+/// with ponko_mesh_data_free.
+///
+/// ```
+/// let d = ponko_ffi::ponko_mesh_data_cylinder(2.0, 0.25);
+/// unsafe { ponko_ffi::ponko_mesh_data_free(d) };
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_mesh_data_cylinder(height: f32, radius: f32) -> *mut PonkoMeshData {
+    boxed(MeshData::cylinder(height, radius))
+}
+
+/// A cone on its round base, `height` tall (Rust `MeshData::cone`).
+///
+/// Ownership: the returned mesh data is the caller's (null on failure); free it
+/// with ponko_mesh_data_free.
+///
+/// ```
+/// let d = ponko_ffi::ponko_mesh_data_cone(1.0, 0.5);
+/// unsafe { ponko_ffi::ponko_mesh_data_free(d) };
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_mesh_data_cone(height: f32, radius: f32) -> *mut PonkoMeshData {
+    boxed(MeshData::cone(height, radius))
+}
+
+/// A ring lying flat, its tube `tube` thick from the middle out (Rust `MeshData::torus`).
+///
+/// Ownership: the returned mesh data is the caller's (null on failure); free it
+/// with ponko_mesh_data_free.
+///
+/// ```
+/// let d = ponko_ffi::ponko_mesh_data_torus(1.0, 0.2);
+/// unsafe { ponko_ffi::ponko_mesh_data_free(d) };
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_mesh_data_torus(radius: f32, tube: f32) -> *mut PonkoMeshData {
+    boxed(MeshData::torus(radius, tube))
 }
 
 /// Whether `count` heights make a square grid of at least 2 x 2.
@@ -1601,68 +1743,9 @@ pub unsafe extern "C" fn ponko_mesh_data_view(data: *const PonkoMeshData, out_vi
 
 // ---- ctx ----------------------------------------------------------------------
 
-/// Puts a material on the GPU. Roughness and metallic go from 0 to 1.
-/// # Safety
-/// `ctx` null or live; pointers valid.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_create_material(std::ptr::null_mut(), std::ptr::null(), std::ptr::null_mut()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_create_material_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_create_material(
-    ctx: *mut PonkoCtx,
-    desc: *const PonkoMaterialDesc,
-    out_material: *mut PonkoMaterial,
-) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        ctx_access(ctx, |c| {
-            let Some(d) = desc.as_ref() else {
-                return Err(invalid("material desc is null"));
-            };
-            if out_material.is_null() {
-                return Err(invalid("output is null"));
-            }
-            let desc = material_from_c(c, d)?;
-            out(out_material, to_c(c.gfx.create_material(desc)))
-        })
-    })
-}
-
-/// Changes a material: every model drawn with it changes too.
-/// # Safety
-/// `ctx` null or live; `desc` valid.
-/// ```
-/// let m = ponko_ffi::PonkoMaterial { id: 0 };
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_update_material(std::ptr::null_mut(), m, std::ptr::null()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_update_material_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_update_material(
-    ctx: *mut PonkoCtx,
-    material: PonkoMaterial,
-    desc: *const PonkoMaterialDesc,
-) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        ctx_access(ctx, |c| {
-            let Some(d) = desc.as_ref() else {
-                return Err(invalid("material desc is null"));
-            };
-            let material: Material = to_c(material);
-            if !c.gfx.is_live(material) {
-                return Err(invalid("that material wasn't made by this game"));
-            }
-            let desc = material_from_c(c, d)?;
-            c.gfx.update_material(material, desc);
-            Ok(())
-        })
-    })
-}
-
 /// The materials loaded from glTF files so far that the files call `name`,
 /// with what each was made from (Rust `Graphics::loaded_materials`): to give
-/// them a shader of your own with `ponko_ctx_update_material`. Writes up
+/// them a shader of your own with `ponko_ctx_update_material_ex`. Writes up
 /// to `capacity` of them to `out_materials` and `out_descs` (either may be
 /// null to only count), and how many there are to `out_count`.
 /// # Safety
@@ -2147,6 +2230,36 @@ pub unsafe extern "C" fn ponko_ctx_create_mesh(
     })
 }
 
+/// A model of mesh data in one plain color, to put in the world (Rust
+/// `Graphics::shape`): the same triangles and color give the same mesh again.
+/// The data can be freed afterwards.
+/// # Safety
+/// `ctx` null or live; `data` live; output writable.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_shape(std::ptr::null_mut(), std::ptr::null(), Default::default(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_shape(
+    ctx: *mut PonkoCtx,
+    data: *const PonkoMeshData,
+    color: PonkoColor,
+    out_model: *mut PonkoModel,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let Some(data) = data.as_ref() else {
+                return Err(invalid("mesh data is null"));
+            };
+            if out_model.is_null() {
+                return Err(invalid("output is null"));
+            }
+            data.0.check().map_err(invalid_owned)?;
+            out(out_model, to_c(c.gfx.shape(data.0.clone(), to_c(color))))
+        })
+    })
+}
+
 /// Puts mesh data on the GPU as a mesh with no material of its own (Rust
 /// `Ctx::create_plain_mesh`): `ponko_ctx_create_mesh` with the default
 /// material, for meshes whose look comes from each model
@@ -2263,8 +2376,8 @@ pub(crate) fn camera_to_c(c: &Camera3D) -> PonkoCamera3D {
         position: to_c(c.position),
         rotation: quat_to_c(c.rotation),
         fov_y: c.fov_y,
-        near: c.near,
-        far: c.far,
+        near_plane: c.near,
+        far_plane: c.far,
     }
 }
 
@@ -2273,8 +2386,8 @@ pub(crate) fn camera_from_c(base: Camera3D, cam: &PonkoCamera3D) -> Result<Camer
     if !(cam.fov_y > 0.0 && cam.fov_y < std::f32::consts::PI) {
         return Err(invalid("fov_y must be between 0 and pi"));
     }
-    if !(cam.near > 0.0 && cam.far > cam.near && cam.far.is_finite()) {
-        return Err(invalid("needs 0 < near < far"));
+    if !(cam.near_plane > 0.0 && cam.far_plane > cam.near_plane && cam.far_plane.is_finite()) {
+        return Err(invalid("needs 0 < near_plane < far_plane"));
     }
     let rotation = quat_from_c(cam.rotation);
     if !(rotation.length_squared() > 1e-12 && rotation.is_finite()) {
@@ -2284,8 +2397,8 @@ pub(crate) fn camera_from_c(base: Camera3D, cam: &PonkoCamera3D) -> Result<Camer
     camera.position = to_c(cam.position);
     camera.rotation = rotation.normalize();
     camera.fov_y = cam.fov_y;
-    camera.near = cam.near;
-    camera.far = cam.far;
+    camera.near = cam.near_plane;
+    camera.far = cam.far_plane;
     Ok(camera)
 }
 
@@ -2466,20 +2579,10 @@ pub unsafe extern "C" fn ponko_ctx_reflection_camera(
     })
 }
 
-/// Replaces the target cameras drawn each frame with `count` of them
-/// (Rust `ctx.scene3d.passes.target_cameras`); 0 draws none. Each target must come from
-/// `ponko_ctx_create_render_target`. A camera drawing into the same target
-/// as the one it replaces (at the same index) keeps that one's screen
-/// effects (`ponko_ctx_set_target_camera_effects`); its culling box and
-/// background are reset (`ponko_ctx_set_target_cameras_ex` sets them).
+/// `ponko_ctx_set_target_cameras_ex`, its descriptor read.
 /// # Safety
-/// `ctx` null or live; `cameras` holds `count` values (may be null when 0).
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_target_cameras(std::ptr::null_mut(), std::ptr::null(), 0) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_set_target_cameras_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_set_target_cameras(
+/// As `ponko_ctx_set_target_cameras_ex`.
+pub(crate) unsafe fn set_target_cameras(
     ctx: *mut PonkoCtx,
     cameras: *const PonkoTargetCamera,
     count: usize,
@@ -2546,41 +2649,6 @@ pub unsafe extern "C" fn ponko_ctx_target_cameras(
                 out_cameras.add(i).write(target_camera_to_c(t));
             }
             out(out_count, c.scene3d.passes.target_cameras.len())
-        })
-    })
-}
-
-/// Reads the 3D camera.
-/// # Safety
-/// `ctx` null or live; output writable.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_camera3d(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_camera3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_camera3d(ctx: *mut PonkoCtx, out_camera: *mut PonkoCamera3D) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { ctx_access(ctx, |c| out(out_camera, camera_to_c(&c.scene3d.camera))) })
-}
-
-/// Moves or turns the 3D camera. `fov_y` must be between 0 and pi, and
-/// `0 < near < far`.
-/// # Safety
-/// `ctx` null or live; `camera` valid.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_camera3d(std::ptr::null_mut(), std::ptr::null()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_set_camera3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_set_camera3d(ctx: *mut PonkoCtx, camera: *const PonkoCamera3D) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        ctx_access(ctx, |c| {
-            let Some(cam) = camera.as_ref() else {
-                return Err(invalid("camera is null"));
-            };
-            c.scene3d.camera = camera_from_c(c.scene3d.camera, cam)?;
-            Ok(())
         })
     })
 }
@@ -2663,20 +2731,6 @@ pub unsafe extern "C" fn ponko_ctx_screen_ray(
     })
 }
 
-/// Reads the sun and sky light.
-/// # Safety
-/// `ctx` null or live; output writable.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_lighting_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_lighting(ctx: *mut PonkoCtx, out_lighting: *mut PonkoLighting) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        ctx_access(ctx, |c| {
-            out(out_lighting, lighting_to_c(&c.scene3d.lighting, &c.scene3d.sky))
-        })
-    })
-}
-
 /// The sun and sky light as C's: Rust keeps the ambient colors on the sky.
 pub(crate) fn lighting_to_c(l: &ponko::render::Lighting, sky: &Sky) -> PonkoLighting {
     PonkoLighting {
@@ -2686,6 +2740,7 @@ pub(crate) fn lighting_to_c(l: &ponko::render::Lighting, sky: &Sky) -> PonkoLigh
         sky_color: to_c(sky.sky_color),
         ground_color: to_c(sky.ground_color),
         ambient_intensity: l.ambient_intensity,
+        ambient_saturation: l.ambient_saturation,
         shadows: l.shadows,
         shadow_distance: l.shadow_distance,
         shadow_cascades: l.shadow_cascades,
@@ -2705,19 +2760,10 @@ pub(crate) fn lighting_to_c(l: &ponko::render::Lighting, sky: &Sky) -> PonkoLigh
     }
 }
 
-/// Changes the sun and sky light. Intensities and the shadow distance
-/// can't be negative; `shadow_cascades` is 1 to 4, `shadow_refresh` 1 to 8, `shadow_filter` 1 to 6; the shadow resolutions
-/// and `light_shadow_views` must be in their ranges (see `PonkoLighting`).
-/// With `gi_enabled`, `gi_extent` and `gi_spacing` must be above zero,
-/// `gi_probes_per_frame` 1 to 16 and `gi_intensity` not negative.
+/// `ponko_ctx_set_lighting_ex`, its descriptor read.
 /// # Safety
-/// `ctx` null or live; `lighting` valid.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_lighting(std::ptr::null_mut(), std::ptr::null()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_set_lighting_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_set_lighting(ctx: *mut PonkoCtx, lighting: *const PonkoLighting) -> PonkoStatus {
+/// As `ponko_ctx_set_lighting_ex`.
+pub(crate) unsafe fn set_lighting(ctx: *mut PonkoCtx, lighting: *const PonkoLighting) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
@@ -2770,6 +2816,7 @@ pub unsafe extern "C" fn ponko_ctx_set_lighting(ctx: *mut PonkoCtx, lighting: *c
             lighting.sun_color = color(l.sun_color);
             lighting.sun_intensity = l.sun_intensity;
             lighting.ambient_intensity = l.ambient_intensity;
+            lighting.ambient_saturation = l.ambient_saturation;
             lighting.shadows = l.shadows;
             lighting.shadow_distance = l.shadow_distance;
             lighting.shadow_cascades = l.shadow_cascades;
@@ -2805,9 +2852,10 @@ pub unsafe extern "C" fn ponko_ctx_sky(ctx: *mut PonkoCtx, out_sky: *mut PonkoSk
                 PonkoSky {
                     atmosphere: s.atmosphere,
                     haze: s.haze,
-                    sun_size: s.sun_size,
+                    sun_size_degrees: s.sun_size_degrees,
                     stars: s.stars,
                     night_light: to_c(s.night_light),
+                    land_color: to_c(s.land_color),
                     fog_density: s.fog_density,
                     fog_height: s.fog_height,
                     fog_falloff: s.fog_falloff,
@@ -2817,6 +2865,9 @@ pub unsafe extern "C" fn ponko_ctx_sky(ctx: *mut PonkoCtx, out_sky: *mut PonkoSk
                     fog_sun_glow: s.fog_sun_glow,
                     fog_sun_focus: s.fog_sun_focus,
                     light_shafts: s.light_shafts,
+                    fog_sun_tint: to_c(s.fog_sun_tint),
+                    fog_away_tint: to_c(s.fog_away_tint),
+                    fog_distance_glow: s.fog_distance_glow,
                 },
             )
         })
@@ -2824,7 +2875,7 @@ pub unsafe extern "C" fn ponko_ctx_sky(ctx: *mut PonkoCtx, out_sky: *mut PonkoSk
 }
 
 /// Changes the sky and fog. Haze, stars, fog density, the distance fog's
-/// distances and the sun glow can't be negative; the sun's size and the fog
+/// distances and glow and the sun glow can't be negative; the sun's size and the fog
 /// falloff must be above 0; the glow's focus is from 0 to under 1; light
 /// shafts are from 0 to 1.
 /// # Safety
@@ -2842,7 +2893,7 @@ pub unsafe extern "C" fn ponko_ctx_set_sky(ctx: *mut PonkoCtx, sky: *const Ponko
             };
             let finite = [
                 s.haze,
-                s.sun_size,
+                s.sun_size_degrees,
                 s.stars,
                 s.fog_density,
                 s.fog_height,
@@ -2852,12 +2903,27 @@ pub unsafe extern "C" fn ponko_ctx_set_sky(ctx: *mut PonkoCtx, sky: *const Ponko
                 s.fog_sun_glow,
                 s.fog_sun_focus,
                 s.light_shafts,
+                s.fog_sun_tint.r,
+                s.fog_sun_tint.g,
+                s.fog_sun_tint.b,
+                s.fog_away_tint.r,
+                s.fog_away_tint.g,
+                s.fog_away_tint.b,
+                s.fog_distance_glow,
             ]
             .iter()
             .all(|v| v.is_finite());
-            let negative = [s.haze, s.stars, s.fog_density, s.fog_start, s.fog_end, s.fog_sun_glow]
-                .iter()
-                .any(|&v| v < 0.0);
+            let negative = [
+                s.haze,
+                s.stars,
+                s.fog_density,
+                s.fog_start,
+                s.fog_end,
+                s.fog_sun_glow,
+                s.fog_distance_glow,
+            ]
+            .iter()
+            .any(|&v| v < 0.0);
             if !finite || negative {
                 return Err(invalid(
                     "haze, stars, fog density, distances and glow can't be negative",
@@ -2869,16 +2935,17 @@ pub unsafe extern "C" fn ponko_ctx_set_sky(ctx: *mut PonkoCtx, sky: *const Ponko
             if !(0.0..=1.0).contains(&s.light_shafts) {
                 return Err(invalid("light_shafts must be from 0 to 1"));
             }
-            if s.sun_size <= 0.0 || s.fog_falloff <= 0.0 {
-                return Err(invalid("sun_size and fog_falloff must be above 0"));
+            if s.sun_size_degrees <= 0.0 || s.fog_falloff <= 0.0 {
+                return Err(invalid("sun_size_degrees and fog_falloff must be above 0"));
             }
-            // Every field but the ambient colors, which `ponko_ctx_set_lighting` sets.
+            // Every field but the ambient colors, which `ponko_ctx_set_lighting_ex` sets.
             let sky = &mut c.scene3d.sky;
             sky.atmosphere = s.atmosphere;
             sky.haze = s.haze;
-            sky.sun_size = s.sun_size;
+            sky.sun_size_degrees = s.sun_size_degrees;
             sky.stars = s.stars;
             sky.night_light = to_c(s.night_light);
+            sky.land_color = to_c(s.land_color);
             sky.fog_density = s.fog_density;
             sky.fog_height = s.fog_height;
             sky.fog_falloff = s.fog_falloff;
@@ -2888,13 +2955,16 @@ pub unsafe extern "C" fn ponko_ctx_set_sky(ctx: *mut PonkoCtx, sky: *const Ponko
             sky.fog_sun_glow = s.fog_sun_glow;
             sky.fog_sun_focus = s.fog_sun_focus;
             sky.light_shafts = s.light_shafts;
+            sky.fog_sun_tint = to_c(s.fog_sun_tint);
+            sky.fog_away_tint = to_c(s.fog_away_tint);
+            sky.fog_distance_glow = s.fog_distance_glow;
             Ok(())
         })
     })
 }
 
 /// The C view of Rust post settings (every field `PonkoPost` has).
-pub(crate) fn post_to_c(p: &ponko::render::Post) -> PonkoPost {
+pub(crate) fn post_to_c(p: &ponko::d3::Post) -> PonkoPost {
     PonkoPost {
         render_scale: p.render_scale,
         sharpen: p.sharpen,
@@ -2931,20 +3001,10 @@ pub(crate) fn post_to_c(p: &ponko::render::Post) -> PonkoPost {
     }
 }
 
-/// Reads the 3D post-processing settings.
-/// # Safety
-/// `ctx` null or live; output writable.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_post_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_post(ctx: *mut PonkoCtx, out_post: *mut PonkoPost) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { ctx_access(ctx, |c| out(out_post, post_to_c(&c.scene3d.post))) })
-}
-
 /// Checks C post settings and writes them over `post`: every field of
 /// `PonkoPost`, so the rest (the sample count, split toning, depth of field)
 /// stays as it was. Nothing is written when a value is refused.
-pub(crate) fn post_from_c(post: &mut ponko::render::Post, p: &PonkoPost) -> Result<(), crate::Failure> {
+pub(crate) fn post_from_c(post: &mut ponko::d3::Post, p: &PonkoPost) -> Result<(), crate::Failure> {
     let anti_aliasing = match p.anti_aliasing {
         0 => AntiAliasing::None,
         1 => AntiAliasing::Fxaa,
@@ -2981,7 +3041,7 @@ pub(crate) fn post_from_c(post: &mut ponko::render::Post, p: &PonkoPost) -> Resu
             "chromatic_aberration must be 0 to 1, lens_distortion -1 to 1 and lens_scale above zero",
         ));
     }
-    if !(ponko::render::Post::MIN_RENDER_SCALE..=ponko::render::Post::MAX_RENDER_SCALE).contains(&p.render_scale)
+    if !(ponko::d3::Post::MIN_RENDER_SCALE..=ponko::d3::Post::MAX_RENDER_SCALE).contains(&p.render_scale)
         || !(0.0..=1.0).contains(&p.sharpen)
     {
         return Err(invalid("render_scale must be 0.25 to 2 and sharpen 0 to 1"));
@@ -3042,34 +3102,6 @@ pub(crate) fn post_from_c(post: &mut ponko::render::Post, p: &PonkoPost) -> Resu
     Ok(())
 }
 
-/// Changes the 3D post-processing settings. `tonemap` must be 0 to 4;
-/// bloom, its threshold, contrast and saturation can't be negative;
-/// `render_scale` is 0.25 to 2 and `sharpen` 0 to 1; `contact_shadows`
-/// can't be negative; `ssr` is 0 to 1 and `ssr_max_distance` above zero;
-/// `chromatic_aberration` is 0 to 1, `lens_distortion` -1 to 1 and
-/// `lens_scale` above zero.
-/// # Safety
-/// `ctx` null or live; `post` valid.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_post(std::ptr::null_mut(), std::ptr::null()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_set_post_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_set_post(ctx: *mut PonkoCtx, post: *const PonkoPost) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        ctx_access(ctx, |c| {
-            let Some(p) = post.as_ref() else {
-                return Err(invalid("post is null"));
-            };
-            let mut next = c.scene3d.post;
-            post_from_c(&mut next, p)?;
-            c.scene3d.post = next;
-            Ok(())
-        })
-    })
-}
-
 /// The settings that decide how heavy the 3D picture is, in one struct
 /// (Rust `GraphicsQuality`). Presets: `ponko_graphics_quality_preset`.
 /// Every field is also a field of `PonkoPost` or `PonkoLighting`; applying
@@ -3122,6 +3154,16 @@ pub struct PonkoGraphicsQuality {
     pub ssr: f32,
     /// Global illumination (bounced light) on or off.
     pub gi: bool,
+    /// Reflections keep thin things whole without temporal antialiasing.
+    pub ssr_thin_objects: bool,
+    /// Samples per pixel (multisampling): 1 (off), 2, 4 or 8. Turning it on
+    /// or off applies before the first frame, else at the next start.
+    pub msaa: u32,
+    /// How sharp textures stay at a slant: 1 (off), 2, 4, 8 or 16.
+    pub anisotropic_filtering: u32,
+    /// How finely the sky kit's clouds are drawn where the kit leaves it
+    /// open: a `PonkoCloudQuality`.
+    pub cloud_quality: u32,
 }
 
 pub(crate) fn quality_to_c(s: &SceneSettings) -> PonkoGraphicsQuality {
@@ -3146,6 +3188,10 @@ pub(crate) fn quality_to_c(s: &SceneSettings) -> PonkoGraphicsQuality {
         shadow_filter: l.shadow_filter as u32,
         ssr: p.ssr,
         gi: l.gi.enabled,
+        ssr_thin_objects: p.ssr_thin_objects,
+        msaa: p.msaa,
+        anisotropic_filtering: p.anisotropic_filtering,
+        cloud_quality: crate::sky_kit::quality_to_c(p.cloud_quality),
     }
 }
 
@@ -3182,10 +3228,10 @@ fn shadow_filter_from_c(filter: u32) -> Result<ShadowFilter, crate::Failure> {
 pub const PONKO_SHADOW_FILTER_SHARP: u32 = 1;
 /// Four lookups (`ShadowFilter::Soft`).
 pub const PONKO_SHADOW_FILTER_SOFT: u32 = 2;
-/// Nine lookups a texel apart (`ShadowFilter::Softest`), the default.
+/// Nine lookups a texel apart (`ShadowFilter::Softest`).
 pub const PONKO_SHADOW_FILTER_SOFTEST: u32 = 3;
-/// Contact-hardening (`ShadowFilter::ContactHardening`): sharp where a
-/// shadow meets its caster, softer further from it.
+/// Contact-hardening (`ShadowFilter::ContactHardening`), the default: sharp
+/// where a shadow meets its caster, softer further from it.
 pub const PONKO_SHADOW_FILTER_CONTACT_HARDENING: u32 = 4;
 /// A 5x5 tent in nine lookups (`ShadowFilter::Tent5`): an edge 2.8 texels
 /// wide from 10 % to 90 %.
@@ -3204,7 +3250,7 @@ fn quality_from_c(q: &PonkoGraphicsQuality, settings: &mut SceneSettings) -> Res
         3 => AntiAliasing::Taa,
         _ => return Err(invalid("anti_aliasing must be 0 to 3")),
     };
-    if !(ponko::render::Post::MIN_RENDER_SCALE..=ponko::render::Post::MAX_RENDER_SCALE).contains(&q.render_scale)
+    if !(ponko::d3::Post::MIN_RENDER_SCALE..=ponko::d3::Post::MAX_RENDER_SCALE).contains(&q.render_scale)
         || !(0.0..=1.0).contains(&q.sharpen)
     {
         return Err(invalid("render_scale must be 0.25 to 2 and sharpen 0 to 1"));
@@ -3235,6 +3281,12 @@ fn quality_from_c(q: &PonkoGraphicsQuality, settings: &mut SceneSettings) -> Res
     if !(0.0..=1.0).contains(&q.ssr) {
         return Err(invalid("ssr must be 0 to 1"));
     }
+    if !matches!(q.msaa, 1 | 2 | 4 | 8) || !matches!(q.anisotropic_filtering, 1 | 2 | 4 | 8 | 16) {
+        return Err(invalid(
+            "msaa must be 1, 2, 4 or 8 and anisotropic_filtering 1, 2, 4, 8 or 16",
+        ));
+    }
+    let cloud_quality = crate::sky_kit::quality_from_c(q.cloud_quality)?;
     let (l, p) = (&mut settings.lighting, &mut settings.post);
     p.render_scale = q.render_scale;
     p.sharpen = q.sharpen;
@@ -3255,43 +3307,34 @@ fn quality_from_c(q: &PonkoGraphicsQuality, settings: &mut SceneSettings) -> Res
     l.light_shadow_views = q.light_shadow_views;
     l.light_shadow_resolution = q.light_shadow_resolution;
     l.light_shadow_atlas = q.light_shadow_atlas;
-    // The ABI 2 struct has no field for thin objects in reflections
-    // (`PonkoPostEx::ssr_thin_objects`): it follows the preset the rest of
-    // the struct is, so a preset set from C is that preset (Ultra turns
-    // it on, Low, Medium and High off), and stays as it was for a custom struct.
-    let kept = settings.post.ssr_thin_objects;
-    if settings.quality().is_none() {
-        settings.post.ssr_thin_objects = !kept;
-        if settings.quality().is_none() {
-            settings.post.ssr_thin_objects = kept;
-        }
-    }
+    p.ssr_thin_objects = q.ssr_thin_objects;
+    p.msaa = q.msaa;
+    p.anisotropic_filtering = q.anisotropic_filtering;
+    p.cloud_quality = cloud_quality;
     Ok(())
 }
 
-/// C's preset level for `quality`: 0 low, 1 medium, 2 high, 3 ultra; 4
-/// (custom) for a preset C doesn't know.
+/// C's preset level for `quality`: 0 minimal, 1 low, 2 medium, 3 high, 4
+/// ultra; 5 (custom) for a preset C doesn't know.
 fn level_to_c(quality: GraphicsQuality) -> u32 {
-    match quality {
-        GraphicsQuality::Low => 0,
-        GraphicsQuality::Medium => 1,
-        GraphicsQuality::High => 2,
-        GraphicsQuality::Ultra => 3,
-        _ => 4,
-    }
+    let level = GraphicsQuality::ALL.iter().position(|&q| q == quality);
+    level.map_or(CUSTOM_LEVEL, |at| at as u32)
 }
 
-/// Writes preset `level` into `out_quality`: 0 low, 1 medium, 2 high, 3
-/// ultra (Rust `GraphicsQuality::Low` and so on, applied with
+/// `quality_level::custom`.
+const CUSTOM_LEVEL: u32 = GraphicsQuality::ALL.len() as u32;
+
+/// Writes preset `level` into `out_quality`: 0 minimal, 1 low, 2 medium,
+/// 3 high, 4 ultra (Rust `GraphicsQuality::Low` and so on, applied with
 /// `SceneSettings::set_quality`). Any other level is
 /// `PONKO_INVALID_ARGUMENT`.
 /// # Safety
 /// `out_quality` writable.
 /// ```
 /// let mut q = std::mem::MaybeUninit::<ponko_ffi::PonkoGraphicsQuality>::uninit();
-/// assert_eq!(unsafe { ponko_ffi::ponko_graphics_quality_preset(0, q.as_mut_ptr()) } as u32, 0);
+/// assert_eq!(unsafe { ponko_ffi::ponko_graphics_quality_preset(1, q.as_mut_ptr()) } as u32, 0);
 /// assert_eq!(unsafe { q.assume_init() }.shadow_cascades, 2);
-/// assert_eq!(unsafe { ponko_ffi::ponko_graphics_quality_preset(4, q.as_mut_ptr()) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_graphics_quality_preset(5, q.as_mut_ptr()) } as u32, 1);
 /// ```
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_graphics_quality_preset(
@@ -3300,18 +3343,16 @@ pub unsafe extern "C" fn ponko_graphics_quality_preset(
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
-        let quality = match level {
-            0 => GraphicsQuality::Low,
-            1 => GraphicsQuality::Medium,
-            2 => GraphicsQuality::High,
-            3 => GraphicsQuality::Ultra,
-            _ => return Err(invalid("level must be 0 (low), 1 (medium), 2 (high) or 3 (ultra)")),
+        let Some(&quality) = GraphicsQuality::ALL.get(level as usize) else {
+            return Err(invalid(
+                "level must be 0 (minimal), 1 (low), 2 (medium), 3 (high) or 4 (ultra)",
+            ));
         };
         out(out_quality, scratch_quality(|s| s.set_quality(quality)))
     })
 }
 
-/// Which preset `quality` is: 0 low, 1 medium, 2 high, 3 ultra, or 4 when
+/// Which preset `quality` is: 0 minimal, 1 low, 2 medium, 3 high, 4 ultra, or 5 when
 /// it is none of them (Rust `SceneSettings::quality`, `None` for custom).
 /// `quality` must be valid (see `ponko_ctx_set_graphics_quality`).
 /// # Safety
@@ -3331,7 +3372,7 @@ pub unsafe extern "C" fn ponko_graphics_quality_level(
         };
         let mut settings = SceneSettings::default();
         quality_from_c(q, &mut settings)?;
-        out(out_level, settings.quality().map_or(4, level_to_c))
+        out(out_level, settings.quality().map_or(CUSTOM_LEVEL, level_to_c))
     })
 }
 
@@ -3362,10 +3403,8 @@ pub unsafe extern "C" fn ponko_ctx_graphics_quality(
 /// `ctx.scene3d.set_quality`): writes the matching post and lighting
 /// settings and pins render scale and sun shadow resolution against
 /// automatic quality; the next frame draws at the new resolution and
-/// shadow map sizes. Thin objects in reflections, which the struct has no
-/// field for (`PonkoPostEx::ssr_thin_objects`), follow the preset the struct
-/// is (on for high and ultra, off for low and medium) and are left as they are for a
-/// custom one. Fields outside their ranges (see
+/// shadow map sizes. From then on the engine doesn't choose the quality
+/// itself (`ponko_ctx_set_auto_graphics_quality`). Fields outside their ranges (see
 /// `PonkoGraphicsQuality`) are `PONKO_INVALID_ARGUMENT` and change nothing.
 /// # Safety
 /// `ctx` null or live; `quality` valid.
@@ -3386,6 +3425,26 @@ pub unsafe extern "C" fn ponko_ctx_set_graphics_quality(
             quality_from_c(q, &mut c.scene3d)?;
             c.scene3d.pin_render_scale(q.render_scale);
             c.scene3d.pin_shadow_resolution(q.shadow_resolution);
+            c.scene3d.end_auto_quality();
+            Ok(())
+        })
+    })
+}
+
+/// Lets the engine choose the graphics quality again, as every game starts
+/// (Rust `SceneSettings::set_auto_quality`): a preset the graphics card can
+/// be expected to draw, corrected once if the first frames take too long.
+/// # Safety
+/// `ctx` null or live.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_auto_graphics_quality(std::ptr::null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_set_auto_graphics_quality(ctx: *mut PonkoCtx) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            c.scene3d.set_auto_quality();
             Ok(())
         })
     })
@@ -3855,7 +3914,8 @@ pub unsafe extern "C" fn ponko_ctx_model_material(
 
 /// Draws some parts of `entity`'s model with other materials (Rust
 /// `ModelMaterials`): part `parts[i]` with `materials[i]`, for `count`
-/// pairs. Parts are numbered from 0 in the order the mesh was made with;
+/// pairs. Parts are numbered from 0 in the order the mesh was made with
+/// (`ponko_ctx_mesh_part` finds the one a model's file calls `Glass`);
 /// parts not listed keep the material of `ponko_ctx_set_model_material`,
 /// or the mesh's own. A part listed twice takes the last; a part the mesh
 /// doesn't have is ignored. `count` 0 takes the list off. Stale entities
@@ -3905,7 +3965,8 @@ pub unsafe extern "C" fn ponko_ctx_set_model_part_materials(
 
 /// How many parts `ponko_ctx_set_model_part_materials` listed for
 /// `entity` (0: none), and with `out_parts` and `out_materials` non-null,
-/// up to `capacity` of them, by part number.
+/// up to `capacity` of them, by part number. Parts that a level lists by
+/// name have no number and are left out.
 /// # Safety
 /// `ctx` null or live; the outputs hold `capacity` values each, or are null.
 /// ```
@@ -3933,13 +3994,19 @@ pub unsafe extern "C" fn ponko_ctx_model_part_materials(
             let Some(list) = c.world.get::<ponko::render::ModelMaterials>(entity) else {
                 return out(out_count, 0);
             };
-            if !out_parts.is_null() && !out_materials.is_null() {
-                for (i, (part, material)) in list.parts().take(capacity).enumerate() {
+            let numbered = list.parts().filter_map(|(part, material)| match part {
+                ponko::render::ModelPart::Number(part) => Some((part, material)),
+                ponko::render::ModelPart::Name(_) => None,
+            });
+            let mut count = 0;
+            for (i, (part, material)) in numbered.enumerate() {
+                count += 1;
+                if i < capacity && !out_parts.is_null() && !out_materials.is_null() {
                     *out_parts.add(i) = part as u32;
                     *out_materials.add(i) = to_c(material);
                 }
             }
-            out(out_count, list.parts().len())
+            out(out_count, count)
         })
     })
 }
@@ -4361,8 +4428,8 @@ pub unsafe extern "C" fn ponko_ctx_supports_decals(ctx: *mut PonkoCtx, out_suppo
     boundary(|| unsafe { ctx_access(ctx, |c| out(out_supported, c.gfx.supports_decals())) })
 }
 
-/// Build, now, the 3D pipeline variants frames would build the first time
-/// they draw them (Rust `Graphics::warm_render_pipelines`); call it at the end of
+/// Build, now, the 3D pipeline variants that are otherwise built in the
+/// background after loading (Rust `Graphics::warm_render_pipelines`); call it at the end of
 /// loading. Does nothing in headless runs.
 /// # Safety
 /// `ctx` null or live.
@@ -5175,10 +5242,11 @@ mod tests {
     #[test]
     fn preset_levels_follow_the_c_numbering() {
         let levels = [
-            (GraphicsQuality::Low, 0),
-            (GraphicsQuality::Medium, 1),
-            (GraphicsQuality::High, 2),
-            (GraphicsQuality::Ultra, 3),
+            (GraphicsQuality::Minimal, 0),
+            (GraphicsQuality::Low, 1),
+            (GraphicsQuality::Medium, 2),
+            (GraphicsQuality::High, 3),
+            (GraphicsQuality::Ultra, 4),
         ];
         for (quality, level) in levels {
             assert_eq!(level_to_c(quality), level, "{quality:?}");
@@ -5187,7 +5255,7 @@ mod tests {
 
     #[test]
     fn out_of_range_settings_read_back_clamped_and_round_trip() {
-        ponko::prelude::Game::new("quality", 8, 8).run_headless(0, |ctx| {
+        ponko::prelude::Game::new("quality", 8, 8).run_headless_with(0, |ctx| {
             ctx.scene3d.post.render_scale = 9.0;
             ctx.scene3d.post.sharpen = f32::NAN;
             ctx.scene3d.lighting.shadow_distance = f32::INFINITY;
@@ -5207,25 +5275,6 @@ mod tests {
                     assert_eq!(back, q);
                 }
             });
-        });
-    }
-
-    #[test]
-    #[allow(deprecated)] // the fixed-layout form ABI 3 removes
-    fn setting_the_post_keeps_the_sample_count() {
-        ponko::prelude::Game::new("post", 8, 8).run_headless(0, |ctx| {
-            ctx.scene3d.post.msaa = 2;
-            with_ctx(ctx, |c| {
-                // SAFETY: `c` is live for this closure; the output is a local.
-                unsafe {
-                    let mut post = std::mem::zeroed::<PonkoPost>();
-                    assert_eq!(ponko_ctx_post(c, &mut post), PONKO_OK);
-                    post.bloom = 0.5;
-                    assert_eq!(ponko_ctx_set_post(c, &post), PONKO_OK);
-                }
-            });
-            assert_eq!(ctx.scene3d.post.bloom, 0.5);
-            assert_eq!(ctx.scene3d.post.msaa, 2, "PonkoPost has no sample count");
         });
     }
 }

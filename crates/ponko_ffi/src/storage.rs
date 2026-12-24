@@ -247,11 +247,7 @@ pub unsafe extern "C" fn ponko_ctx_storage_dir(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_save_world(ctx: *mut PonkoCtx, slot: *const c_char) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        ctx_access(ctx, |c| {
-            c.storage.save_world(&c.world, text(slot)?).map_err(engine_error)
-        })
-    })
+    boundary(|| unsafe { ctx_access(ctx, |c| c.save_world(text(slot)?).map_err(engine_error)) })
 }
 
 /// Replaces the world with the save slot `slot` (as `ponko_ctx_load_scene`
@@ -265,7 +261,15 @@ pub unsafe extern "C" fn ponko_ctx_save_world(ctx: *mut PonkoCtx, slot: *const c
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_load_world(ctx: *mut PonkoCtx, slot: *const c_char) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { ctx_access(ctx, |c| c.load_world(text(slot)?).map_err(engine_error)) })
+    boundary(|| unsafe {
+        let time = ctx_access(ctx, |c| {
+            c.load_world(text(slot)?).map_err(engine_error)?;
+            Ok((c.time.sim_tick(), c.time.sim_time()))
+        })?;
+        // The callback reads the save's clock from here on.
+        (*ctx).set_sim_clock(time);
+        Ok(())
+    })
 }
 
 /// `len` bytes at `bytes` (null is fine for none).

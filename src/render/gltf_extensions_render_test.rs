@@ -222,11 +222,11 @@ fn hdr_environment_lights_diffuse_and_metal_and_can_be_removed() {
     for (x, metallic) in [(-1.0, 0.0), (1.0, 1.0)] {
         let mesh = stage.mesh(
             &cube,
-            MaterialDesc {
+            literal!(MaterialDesc {
                 metallic,
                 roughness: 0.48,
                 ..Default::default()
-            },
+            }),
         );
         stage.block(mesh, vec3(x - 0.5, 0.0, -0.5), vec3(x + 0.5, 1.0, 0.5));
     }
@@ -246,6 +246,7 @@ fn hdr_environment_lights_diffuse_and_metal_and_can_be_removed() {
         .add_source(MemorySource::new("hdr").with("blue.hdr", bytes));
     let map: EnvironmentMap = stage.ctx.gfx.try_load_environment("blue.hdr").unwrap();
     let before = stage.image();
+    stage.ctx.scene3d.post.ambient_occlusion.enabled = false;
     stage.ctx.scene3d.environment = Some(map);
     let after = stage.image();
     for x in [-1.0, 1.0] {

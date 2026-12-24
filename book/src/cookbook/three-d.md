@@ -6,7 +6,7 @@
 > involved. The ground-layer recipe's shader is also drawn by a GPU test
 > (`src/render/terrain_height_render_test.rs`, skipped without a GPU).
 
-Clicking a 3D object, walking a character with a third-person camera, with 3D physics (`Game::physics3d`), and laying a layer on the terrain.
+Clicking a 3D object, walking a character with a third-person camera, with 3D physics (`Game::physics3d`), animating it, and laying a layer on the terrain.
 
 ## Click a 3D object
 
@@ -31,7 +31,7 @@ A ray from the camera through the pointer, cast into the 3D physics world: the f
 
 ## Walk with a third-person camera
 
-Walk relative to the camera, which follows from behind and comes in front of walls. `flat_forward` and `flat_right` are the camera's directions with the tilt taken out.
+Walk relative to the camera, which follows from behind and comes in front of walls. `walk_direction` turns the stick into a way along the ground, and `turn_towards` turns the model's front there. See [Which way is forward](../3d.md#which-way-is-forward).
 
 <div class="lang-pair">
 <div>
@@ -45,6 +45,48 @@ Walk relative to the camera, which follows from behind and comes in front of wal
 
 ```cpp
 {{#include ../../../examples/cpp/cookbook.cpp:walk_3d}}
+```
+
+</div>
+</div>
+
+## Animate a character
+
+`load_character` reads a glTF file with a skeleton and clips; after that, say every tick which clip to see. A clip played once lies over what loops, on the whole body or from one joint down, and gives way again ([A character and its clips](../3d.md#a-character-and-its-clips)).
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../../tests/cookbook_3d.rs:character}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../../examples/cpp/cookbook.cpp:character}}
+```
+
+</div>
+</div>
+
+## Head shots
+
+Give the enemy hit zones, and ask with `QueryFilter::shots()`: the head, torso, arms and legs are where the animation has them. More in [hit zones](../physics3d.md#heads-arms-and-legs-hit-zones).
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../../tests/hit_zones.rs:head_shot}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../../examples/cpp/cookbook.cpp:head_shot}}
 ```
 
 </div>

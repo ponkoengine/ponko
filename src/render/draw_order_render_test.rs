@@ -153,6 +153,8 @@ impl Rig {
         let renderer = Renderer3D::new(&device, &layout, output.format(), 0, &white, 4, solid_prepass);
         let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(SIZE as f32, SIZE as f32));
         ctx.scene3d.sky.atmosphere = false;
+        // Reflections show the frame before: still settling after three.
+        ctx.scene3d.post.ssr = 0.0;
         ctx.scene3d.lighting.shadows = true;
         ctx.scene3d.lighting.sun_direction = vec3(-0.4, -1.0, -0.3);
         Some(Self {
@@ -387,32 +389,32 @@ fn many_materials(rig: &mut Rig, meshes: usize) {
     let mut materials = Vec::new();
     for i in 0..24usize {
         let hue = i as f32 / 24.0;
-        materials.push(rig.material(MaterialDesc {
+        materials.push(rig.material(literal!(MaterialDesc {
             color: Color::rgb(hue, 1.0 - hue, 0.5 + 0.5 * (hue * 6.0).sin()),
             roughness: 0.4 + 0.02 * i as f32,
             shader: shaders[i % shaders.len()],
             blend: if i % 5 == 3 { Blend::Cutout } else { Blend::Opaque },
             double_sided: i % 7 == 2,
             ..Default::default()
-        }));
+        })));
     }
     let glass = [
-        rig.material(MaterialDesc {
+        rig.material(literal!(MaterialDesc {
             color: Color::rgba(0.2, 0.4, 1.0, 0.5),
             blend: Blend::Transparent,
             ..Default::default()
-        }),
-        rig.material(MaterialDesc {
+        })),
+        rig.material(literal!(MaterialDesc {
             color: Color::rgba(1.0, 0.3, 0.2, 0.4),
             blend: Blend::Transparent,
             shader: shaders[1],
             ..Default::default()
-        }),
+        })),
     ];
-    let ground_material = rig.material(MaterialDesc {
+    let ground_material = rig.material(literal!(MaterialDesc {
         roughness: 1.0,
         ..Default::default()
-    });
+    }));
     let ground = rig.mesh(&MeshData::plane(60.0), ground_material);
     rig.ctx.world.spawn((Transform3D::default(), Model::new(ground)));
     let side = (meshes as f32).sqrt().ceil() as usize;
@@ -533,7 +535,7 @@ fn a_one_material_scene_draws_as_before() {
 /// CPU time and state changes of the many-material scene, mesh order vs
 /// sorted, alternating in rounds so that load on the machine hits both
 /// alike. Run in release:
-/// `cargo test --release --lib --features 3d bench_draw_order -- --ignored --nocapture`.
+/// `cargo test --release --lib --features gpu-tests bench_draw_order -- --ignored --nocapture`.
 #[test]
 #[ignore = "benchmark"]
 fn bench_draw_order() {
@@ -611,30 +613,30 @@ fn sorted_runs_draw_model_material_overrides_the_same() {
         // parts turned cut-out, double-sided, custom-shaded or transparent,
         // and transparent panes turned solid.
         let overrides = [
-            MaterialDesc {
+            literal!(MaterialDesc {
                 color: Color::rgb(0.9, 0.9, 0.2),
                 ..Default::default()
-            },
-            MaterialDesc {
+            }),
+            literal!(MaterialDesc {
                 color: Color::rgb(0.2, 0.9, 0.9),
                 blend: Blend::Cutout,
                 ..Default::default()
-            },
-            MaterialDesc {
+            }),
+            literal!(MaterialDesc {
                 color: Color::rgb(0.9, 0.2, 0.9),
                 double_sided: true,
                 ..Default::default()
-            },
-            MaterialDesc {
+            }),
+            literal!(MaterialDesc {
                 color: Color::rgb(0.5, 0.8, 0.3),
                 shader: Some(tint),
                 ..Default::default()
-            },
-            MaterialDesc {
+            }),
+            literal!(MaterialDesc {
                 color: Color::rgba(0.3, 1.0, 0.4, 0.5),
                 blend: Blend::Transparent,
                 ..Default::default()
-            },
+            }),
         ]
         .map(|desc| rig.material(desc));
         let mut models: Vec<_> = rig
@@ -725,20 +727,20 @@ fn transparent_models_sort_globally_across_meshes_and_override_materials() {
             "glass_unlit",
             "fn surface(s: Surface) -> Surface { var o = s; o.unlit = true; return o; }",
         );
-        let red = rig.material(MaterialDesc {
+        let red = rig.material(literal!(MaterialDesc {
             color: Color::rgba(1.0, 0.0, 0.0, 0.5),
             shader: Some(unlit),
             blend: Blend::Transparent,
             double_sided: true,
             ..Default::default()
-        });
-        let blue = rig.material(MaterialDesc {
+        }));
+        let blue = rig.material(literal!(MaterialDesc {
             color: Color::rgba(0.0, 0.0, 1.0, 0.5),
             shader: Some(unlit),
             blend: Blend::Transparent,
             double_sided: true,
             ..Default::default()
-        });
+        }));
         let a = rig.mesh(&MeshData::plane(4.0), red);
         let b = rig.mesh(&MeshData::plane(4.0), red);
         let mut entities = Vec::new();
@@ -824,11 +826,13 @@ fn shared_mesh_buffers_preserve_pixels_after_free_reuse_and_growth() {
 #[test]
 fn part_runs_group_resolved_materials_and_depth_without_extra_draws() {
     let Some(mut rig) = Rig::new(false) else { return };
+    // Its depth prepass draws the parts too.
+    rig.ctx.scene3d.post.ambient_occlusion.enabled = false;
     let a = rig.material(MaterialDesc::default());
-    let b = rig.material(MaterialDesc {
+    let b = rig.material(literal!(MaterialDesc {
         color: Color::rgb(0.2, 0.5, 0.8),
         ..Default::default()
-    });
+    }));
     let data = MeshData::cube(1.0);
     let near = rig.mesh(&data, a);
     let far = rig.mesh(&data, a);

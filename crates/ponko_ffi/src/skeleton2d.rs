@@ -13,7 +13,7 @@ use ponko::prelude::{Ctx, Entity, Vec2};
 use ponko::skeleton2d::{ClipId, Skeleton};
 
 use crate::ctx::{ctx_access, out, text};
-use crate::types::{PonkoColor, PonkoVec2};
+use crate::types::{PonkoColor, PonkoTransform2D, PonkoVec2, to_c};
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, engine_error, error, invalid, invalid_owned, write_text};
 
 fn skeleton(c: &mut Ctx, bits: u64) -> Result<&mut Skeleton, Failure> {
@@ -1017,6 +1017,76 @@ pub unsafe extern "C" fn ponko_ctx_skeleton2d_set_look(
             s.z = z;
             s.color = ponko::prelude::Color::rgba(color.r, color.g, color.b, color.a);
             s.speed = speed;
+            Ok(())
+        })
+    })
+}
+
+/// Sets how much of its entity's movement and turning `entity`'s skeleton's
+/// physics constraints feel (Rust `Skeleton::physics_movement`): 1 all of it
+/// (the default), 0 none.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_skeleton2d_set_physics_movement(std::ptr::null_mut(), 0, 1.0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_skeleton2d_set_physics_movement(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    amount: f32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            if !(amount.is_finite() && amount >= 0.0) {
+                return Err(invalid("amount must be finite and not negative"));
+            }
+            skeleton(c, entity_bits)?.physics_movement = amount;
+            Ok(())
+        })
+    })
+}
+
+/// Tells the physics constraints of `entity`'s skeleton that it moved from
+/// `from` to `to` (Rust `Skeleton::moved`), before
+/// `ponko_ctx_skeleton2d_update` on a manual one. The engine's own updates
+/// follow the entity's transform by themselves.
+/// ```
+/// let t = ponko_ffi::PonkoTransform2D::default();
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_skeleton2d_moved(std::ptr::null_mut(), 0, t, t) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_skeleton2d_moved(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    from: PonkoTransform2D,
+    to: PonkoTransform2D,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            skeleton(c, entity_bits)?.moved(to_c(from), to_c(to));
+            Ok(())
+        })
+    })
+}
+
+/// Starts the physics springs of `entity`'s skeleton over where its bones are
+/// (Rust `Skeleton::reset_physics`): after a teleport, so nothing swings.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_skeleton2d_reset_physics(std::ptr::null_mut(), 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_skeleton2d_reset_physics(ctx: *mut PonkoCtx, entity_bits: u64) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            skeleton(c, entity_bits)?.reset_physics();
             Ok(())
         })
     })

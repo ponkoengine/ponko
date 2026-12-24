@@ -48,7 +48,7 @@
 //!     .add(Phase::AfterPhysics, movement.access(SystemAccess::new().write::<Pos>().read::<Vel>()))
 //!     .add(Phase::AfterPhysics, friction.access(SystemAccess::new().write::<Vel>()))
 //!     .add(Phase::SimLast, check)
-//!     .run_headless(1, |_| {});
+//!     .run_headless(1);
 //! ```
 
 use serde::{Deserialize, Serialize};
@@ -409,7 +409,7 @@ impl EcsDiagnostics {
     ///     let m = ctx.ecs_diagnostics().matching(&["Hp"]).unwrap();
     ///     assert_eq!((m.archetypes, m.entities), (1, 1));
     /// }
-    /// Game::new("t", 1, 1).sim_system(check).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).sim_system(check).run_headless_with(1, |ctx| {
     ///     ctx.world.spawn((Hp(3),));
     /// });
     /// ```

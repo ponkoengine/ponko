@@ -15,7 +15,7 @@ use ponko::d3::Physics as Physics3D;
 #[allow(unused_imports)]
 use ponko::input::Input;
 #[allow(unused_imports)]
-use ponko::net::Net;
+use ponko::net::Lockstep;
 use ponko::prelude::*;
 #[allow(unused_imports)]
 use ponko::system_view::SystemView;
@@ -44,7 +44,7 @@ fn setup(ctx: &mut Ctx) {
 }
 
 fn run(game: Game, ticks: u64) -> World {
-    game.run_headless(ticks, setup)
+    game.run_headless_with(ticks, setup)
 }
 
 fn one(access: SystemAccess, system: impl FnMut(&mut SystemView) + Send + 'static) -> World {
@@ -344,7 +344,7 @@ struct Click(Sound);
 fn with_sound(access: SystemAccess, system: impl FnMut(&mut SystemView) + Send + 'static) -> World {
     Game::new("views", 1, 1)
         .add(Phase::AfterPhysics, system.access(access))
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             setup(ctx);
             let sound = ctx.audio.create(8000, &[0.0; 80]);
             ctx.world.insert_resource(Click(sound));
@@ -622,7 +622,7 @@ fn only_view_systems_are_parallel_candidates() {
     );
     assert!(text.contains("a `Ctx` system stays sequential"), "{text}");
     // And they run, in order, like any other system.
-    let world = game.run_headless(1, setup);
+    let world = game.run_headless_with(1, setup);
     let mut world = world;
     let (v, h) = world
         .query::<(&Vel, &Health)>()
@@ -762,7 +762,7 @@ mod guide {
     #[allow(unused_imports)]
     use ponko::input::Input;
     #[allow(unused_imports)]
-    use ponko::net::Net;
+    use ponko::net::Lockstep;
     use ponko::prelude::*;
     #[allow(unused_imports)]
     use ponko::system_view::SystemView;
@@ -814,7 +814,7 @@ mod guide {
         let report = game().access_report();
         assert_eq!(report.parallel_pairs().count(), 0);
         assert!(report.to_string().contains("conflict on component"));
-        let mut world = game().run_headless(60, |ctx| {
+        let mut world = game().run_headless_with(60, |ctx| {
             ctx.world.insert_resource(Gravity(-10.0));
             ctx.world.spawn((Pos(0.0), Vel(0.0)));
         });
@@ -844,7 +844,7 @@ mod physics2d {
     #[allow(unused_imports)]
     use ponko::input::Input;
     #[allow(unused_imports)]
-    use ponko::net::Net;
+    use ponko::net::Lockstep;
     use ponko::prelude::*;
     #[allow(unused_imports)]
     use ponko::system_view::SystemView;
@@ -853,7 +853,7 @@ mod physics2d {
         Game::new("views", 1, 1)
             .physics(vec2(0.0, 10.0))
             .add(Phase::AfterPhysics, system.access(access))
-            .run_headless(1, |_| {})
+            .run_headless(1)
     }
 
     #[test]
@@ -902,7 +902,7 @@ mod physics3d {
     #[allow(unused_imports)]
     use ponko::input::Input;
     #[allow(unused_imports)]
-    use ponko::net::Net;
+    use ponko::net::Lockstep;
     use ponko::prelude::*;
     #[allow(unused_imports)]
     use ponko::system_view::SystemView;
@@ -911,7 +911,7 @@ mod physics3d {
         Game::new("views", 1, 1)
             .physics3d(vec3(0.0, -10.0, 0.0))
             .add(Phase::AfterPhysics, system.access(access))
-            .run_headless(1, |_| {})
+            .run_headless(1)
     }
 
     #[test]

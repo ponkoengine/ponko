@@ -17,7 +17,6 @@ const MIE_HEIGHT: f32 = 1.2;
 const OZONE: vec3<f32> = vec3<f32>(0.650e-3, 1.881e-3, 0.085e-3);
 // Light scattered more than once, which the model leaves out (SKY_GAIN in sky.rs).
 const SKY_GAIN: f32 = 4.0;
-const GROUND_ALBEDO: f32 = 0.25;
 
 struct FullScreen {
     @builtin(position) clip: vec4<f32>,
@@ -70,7 +69,11 @@ fn transmittance(origin: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
     return exp(-depth);
 }
 
-// Sky light from `dir` for a sun of brightness 1 towards `sun`.
+// The share of light that got through the air `scattered` last looked through.
+var<private> ponko_air_left: vec3<f32>;
+
+// Sky light from `dir` for a sun of brightness 1 towards `sun`: the air
+// alone, up to the ground where `dir` hits it.
 fn scattered(dir: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
     let haze = frame.atmosphere.y;
     let origin = vec3<f32>(0.0, GROUND + max(frame.sky_light.w, 0.002), 0.0);
@@ -98,23 +101,44 @@ fn scattered(dir: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
         light += scatter * exp(-depth) * transmittance(p, sun) * step;
         depth += ext * step * 0.5;
     }
-    if hits_ground(origin, dir) {
-        // The ground far away, lit by the sun, seen through the air (and
-        // not brightened by SKY_GAIN, which is for the air's light).
-        let at = origin + dir * span;
-        let up = normalize(at);
-        let lit = transmittance(at, sun) * max(dot(up, sun), 0.0) * GROUND_ALBEDO / PI;
-        light += lit * exp(-depth) / SKY_GAIN;
-    }
+    ponko_air_left = exp(-depth);
     return light;
+}
+
+// What is seen in direction `dir` for a sun of light `sunlight` towards
+// `sun`, a share `clear` of it through the clouds: the air with the night's
+// glow, and below the horizon the land (`Sky::land_color`), lit as a floor of
+// that color in the scene is. The land comes out of the haze of the horizon
+// by the angle below it, not by its distance: so there is no edge at any
+// height of the camera, and one texture of directions holds it for the
+// background, fog and reflections. `SkyTable` in sky.rs does the same.
+fn ponko_air_and_land(dir: vec3<f32>, sun: vec3<f32>, sunlight: vec3<f32>, clear: f32) -> vec3<f32> {
+    let height = max(frame.sky_light.w, 0.002);
+    let round = GROUND / (GROUND + height);
+    let horizon = -sqrt(max(1.0 - round * round, 0.0));
+    let night = frame.night.rgb * 0.5;
+    let light = sunlight * SKY_GAIN * clear;
+    let below = horizon - dir.y;
+    if below <= 0.0 {
+        return scattered(dir, sun) * light + night;
+    }
+    // The haze over the horizon, the same way round.
+    let y = horizon + 0.002;
+    let around = dir.xz * sqrt(1.0 - y * y) / max(length(dir.xz), 1e-4);
+    let haze = scattered(vec3<f32>(around.x, y, around.y), sun) * light + night;
+    let air = scattered(dir, sun) * light;
+    let lit = frame.land.rgb * (frame.sun_color.rgb * max(frame.sun_dir.y, 0.0) * clear / PI + frame.sky.rgb);
+    // Clear within some degrees (`LAND_CLEARS` in sky.rs). From kilometers
+    // up, the real air does it.
+    let hazy = exp(-below * 9.0 - height * 0.5);
+    return mix(air + lit * ponko_air_left, haze, hazy);
 }
 
 // The sky texture: every direction's light.
 @fragment
 fn fs_lut(in: FullScreen) -> @location(0) vec4<f32> {
     let dir = sky_dir(in.uv);
-    let light = scattered(dir, frame.sun_dir.xyz) * frame.sky_light.rgb * SKY_GAIN;
-    return vec4<f32>(light + frame.night.rgb * 0.5, 1.0);
+    return vec4<f32>(ponko_air_and_land(dir, frame.sun_dir.xyz, frame.sky_light.rgb, 1.0), 1.0);
 }
 
 // Stars: a few bright points on a grid of directions, fading in as the sun
@@ -174,11 +198,20 @@ fn background(dir: vec3<f32>, sky_light: vec3<f32>) -> vec4<f32> {
         let sun = dot(dir, frame.sun_dir.xyz);
         let edge = 1.0 - frame.atmosphere.z;
         let disk = smoothstep(frame.atmosphere.z - edge * 0.2, frame.atmosphere.z + edge * 0.2, sun);
-        light += frame.sun_color.rgb * disk * 40.0 * step(-0.02, dir.y);
+        light += frame.sun_color.rgb * disk * 40.0 * smoothstep(-0.012, 0.0, dir.y);
     }
-    // Height fog reaches the sky too: all the way to the horizon, and below
-    // it. Distance fog doesn't: the sky has no distance.
-    return vec4<f32>(fog_along(light, frame.camera.xyz + dir * 20000.0, false), 1.0);
+    // Height fog reaches the sky too, all the way to the horizon. Distance
+    // fog doesn't: the sky has no distance. Below the horizon the land has
+    // one: that of a plain at the height the fog lies at.
+    let land = dir.y < 0.0;
+    var reach = 20000.0;
+    if land {
+        reach = min(max(frame.camera.y - frame.fog.y, 1.5) / -dir.y, reach);
+    }
+    // Alpha 0 in a reflection probe's views: there the light it gives is not
+    // quite what it looks like (see `soft_sky` in environment.wgsl).
+    let alpha = select(1.0, 0.0, frame.gi[0].z > 0.5);
+    return vec4<f32>(fog_along(light, frame.camera.xyz + dir * reach, land), alpha);
 }
 
 // ---- the game's sky shader ----

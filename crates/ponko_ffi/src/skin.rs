@@ -418,8 +418,8 @@ pub unsafe extern "C" fn ponko_ctx_set_skin_of(
 }
 
 /// Keeps `entity`'s transform on `joint` of `skeleton_entity`'s skeleton,
-/// moved by `offset` in the joint's space (Rust `AttachToJoint`); set just
-/// before drawing.
+/// moved by `offset` along the joint's axes, in the units of the skeleton's
+/// entity (Rust `AttachToJoint`); set just before drawing.
 /// # Safety
 /// `ctx` null or live; `offset` null or readable.
 /// ```

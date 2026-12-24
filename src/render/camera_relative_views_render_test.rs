@@ -44,16 +44,16 @@ pub(super) fn fill(ctx: &mut crate::ctx::Ctx, at: Vec3) {
     use crate::d3::{Line as Line3D, ParticleEmitter, ParticleSettings};
     use crate::particles::ParticleGradient;
     ctx.scene3d.sky.atmosphere = false;
-    let matte = ctx.gfx.create_material(MaterialDesc {
+    let matte = ctx.gfx.create_material(literal!(MaterialDesc {
         color: Color::rgb(0.8, 0.8, 0.75),
         roughness: 1.0,
         ..Default::default()
-    });
-    let red = ctx.gfx.create_material(MaterialDesc {
+    }));
+    let red = ctx.gfx.create_material(literal!(MaterialDesc {
         color: Color::rgb(0.8, 0.2, 0.15),
         roughness: 0.5,
         ..Default::default()
-    });
+    }));
     let ground = ctx.gfx.create_mesh(&MeshData::plane(8.0), matte);
     let block = ctx.gfx.create_mesh(&MeshData::cube(0.5), red);
     let small = ctx.gfx.create_mesh(&MeshData::cube(0.125), matte);
@@ -83,13 +83,13 @@ pub(super) fn fill(ctx: &mut crate::ctx::Ctx, at: Vec3) {
         },
     ));
     let bright = Color::rgb(1.0, 0.75, 0.25);
-    let settings = ParticleSettings {
+    let settings = literal!(ParticleSettings {
         lifetime: (1.0e6, 1.0e6),
         gravity: Vec3::ZERO,
         size: (0.0625, 0.0625),
         color_over_life: ParticleGradient::new(vec![(0.0, bright), (1.0, bright)]),
         ..Default::default()
-    };
+    });
     let points: Vec<Vec3> = (0..5)
         .map(|i| at + vec3(-0.75 + i as f32 * 0.375, 0.875, 0.25))
         .collect();
@@ -312,6 +312,7 @@ fn a_target_camera_crossing_a_render_origin_line_draws_as_at_zero() {
 /// global illumination.
 fn bounced(at: Vec3, relative: bool) -> Option<Image> {
     let mut ctx = support::offscreen_ctx_with_slots((SIDE, SIDE), 18)?;
+    ctx.scene3d.lighting.shadow_filter = crate::three::ShadowFilter::Softest;
     ctx.gfx.set_camera_relative(relative);
     ctx.scene3d.sky.atmosphere = false;
     let white = ctx.gfx.create_material(MaterialDesc::color(Color::WHITE));

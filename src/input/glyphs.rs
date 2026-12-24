@@ -10,8 +10,8 @@ use glam::Vec2;
 
 use super::controller::{ControllerFamily, InputDevice};
 use super::key_labels::KeyLabels;
-use super::{Gamepad, GamepadAxis, GamepadButton, GamepadStick, Input, Key, MouseButton};
-use crate::actions::{Action, ActionRef, Axis2Binding, AxisBinding, ButtonBinding};
+use super::{GamepadAxis, GamepadButton, GamepadStick, Input, Key, MouseButton, WheelStep};
+use crate::actions::{Action, ActionRef, Axis2Binding, AxisBinding, ButtonBinding, GamepadSelector};
 use crate::camera::Rect;
 use crate::color::Color;
 use crate::gfx::Graphics as Gfx;
@@ -42,6 +42,10 @@ pub enum Glyph {
     Stick(ControllerFamily, GamepadStick),
     /// One stick direction or a trigger's travel (an axis action).
     Axis(ControllerFamily, GamepadAxis),
+    /// A turn of the mouse's wheel.
+    Wheel(WheelStep),
+    /// The mouse moved about (a look or aim action).
+    MouseMotion,
 }
 
 /// Cells per family in the atlas: buttons, then sticks, then axes.
@@ -49,7 +53,9 @@ const PER_FAMILY: usize = GamepadButton::COUNT + 2 + GamepadAxis::COUNT;
 /// Where the gamepad cells start.
 const PAD_START: usize = Key::COUNT + MouseButton::COUNT;
 /// Every glyph's cell count.
-const GLYPH_COUNT: usize = PAD_START + ControllerFamily::ALL.len() * PER_FAMILY;
+const GLYPH_COUNT: usize = WHEEL_START + WheelStep::ALL.len() + 1;
+/// Where the wheel's cells start; the moving mouse is after them.
+const WHEEL_START: usize = PAD_START + ControllerFamily::ALL.len() * PER_FAMILY;
 
 fn family_index(family: ControllerFamily) -> usize {
     ControllerFamily::ALL.iter().position(|&f| f == family).unwrap_or(0)
@@ -57,7 +63,7 @@ fn family_index(family: ControllerFamily) -> usize {
 
 impl Glyph {
     /// Every glyph, in atlas order: keys, mouse buttons, then each family's
-    /// buttons, sticks and axes.
+    /// buttons, sticks and axes, then the wheel's steps and the moving mouse.
     ///
     /// ```
     /// let n = ponko::input::Glyph::all().count();
@@ -73,7 +79,8 @@ impl Glyph {
                 .chain([GamepadStick::Left, GamepadStick::Right].map(|s| Glyph::Stick(f, s)))
                 .chain(GamepadAxis::ALL.into_iter().map(move |a| Glyph::Axis(f, a)))
         });
-        keys.chain(mouse).chain(pads)
+        let wheel = WheelStep::ALL.into_iter().map(Glyph::Wheel);
+        keys.chain(mouse).chain(pads).chain(wheel).chain([Glyph::MouseMotion])
     }
 
     /// The glyph's cell number in a [`GlyphAtlas`] (its place in [`all`](Self::all)).
@@ -86,6 +93,8 @@ impl Glyph {
                 PAD_START + family_index(f) * PER_FAMILY + GamepadButton::COUNT + usize::from(s == GamepadStick::Right)
             }
             Glyph::Axis(f, a) => PAD_START + family_index(f) * PER_FAMILY + GamepadButton::COUNT + 2 + a as usize,
+            Glyph::Wheel(step) => WHEEL_START + step as usize,
+            Glyph::MouseMotion => WHEEL_START + WheelStep::ALL.len(),
         }
     }
 
@@ -108,6 +117,13 @@ impl Glyph {
                 MouseButton::Back => "Mouse Back",
                 MouseButton::Forward => "Mouse Forward",
             },
+            Glyph::Wheel(step) => match step {
+                WheelStep::Up => "Wheel Up",
+                WheelStep::Down => "Wheel Down",
+                WheelStep::Left => "Wheel Left",
+                WheelStep::Right => "Wheel Right",
+            },
+            Glyph::MouseMotion => "Mouse",
             Glyph::Button(f, b) => button_label(f, b).0,
             Glyph::Stick(_, GamepadStick::Left) => "Left Stick",
             Glyph::Stick(_, GamepadStick::Right) => "Right Stick",
@@ -124,7 +140,7 @@ impl Glyph {
 
     /// A stable name for the glyph, usable as a rich-text image name:
     /// `key.space`, `mouse.left`, `pad.xbox.south`, `stick.generic.left`,
-    /// `axis.playstation.right_trigger`.
+    /// `axis.playstation.right_trigger`, `wheel.up`, `mouse.move`.
     ///
     /// ```
     /// use ponko::input::{ControllerFamily, GamepadButton, Glyph};
@@ -145,6 +161,8 @@ impl Glyph {
         match self {
             Glyph::Key(k) => format!("key.{}", snake(format!("{k:?}"))),
             Glyph::Mouse(b) => format!("mouse.{}", snake(format!("{b:?}"))),
+            Glyph::Wheel(step) => format!("wheel.{}", snake(format!("{step:?}"))),
+            Glyph::MouseMotion => "mouse.move".to_string(),
             Glyph::Button(f, b) => format!("pad.{}.{}", f.name(), snake(format!("{b:?}"))),
             Glyph::Stick(f, s) => format!("stick.{}.{}", f.name(), snake(format!("{s:?}"))),
             Glyph::Axis(f, a) => format!("axis.{}.{}", f.name(), snake(format!("{a:?}"))),
@@ -424,12 +442,12 @@ impl Input {
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
     /// use ponko::input::{Gamepad, GamepadButton};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let pad = Gamepad::from_slot(0).unwrap();
     ///     let mut map = ActionMap::default();
     ///     map.set("jump", Action::Button(vec![
     ///         ButtonBinding::Key(Key::Space),
-    ///         ButtonBinding::Gamepad { pad, button: GamepadButton::South },
+    ///         ButtonBinding::Gamepad { pad: GamepadSelector::Any, button: GamepadButton::South },
     ///     ]));
     ///     ctx.input.set_actions(map);
     ///     assert_eq!(ctx.input.action_glyphs("jump").to_string(), "Space");
@@ -444,13 +462,13 @@ impl Input {
 
     /// The glyphs that show `action`'s binding on `device`: a player's own
     /// prompts in local multiplayer ([`player_device`](Self::player_device)).
-    /// For a pad, a binding to that pad's slot is preferred, then a binding
-    /// to any slot (a map made for player one still shows the right button).
+    /// For a pad, a binding that reads it is preferred, then one for another
+    /// pad (a map made for player one still shows the right button).
     ///
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::input::InputDevice;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mut map = ActionMap::default();
     ///     map.set("move", Action::Axis2(vec![Axis2Binding::Keys { left: Key::A, right: Key::D, up: Key::W, down: Key::S }]));
     ///     ctx.input.set_actions(map);
@@ -459,62 +477,117 @@ impl Input {
     /// ```
     #[must_use]
     pub fn action_glyphs_for(&self, action: impl ActionRef, device: InputDevice) -> Glyphs {
-        let Some(slot) = action.slot(&self.actions) else {
-            return Glyphs::default();
-        };
-        let Some(action) = self.actions.binding_at(slot) else {
+        self.glyphs_on(action, device, None)
+    }
+
+    /// The glyphs of `action` on `device`, as everybody or one player has it bound.
+    pub(crate) fn glyphs_on(&self, action: impl ActionRef, device: InputDevice, player: Option<usize>) -> Glyphs {
+        let slot = action.slot(&self.actions);
+        let Some(action) = slot.and_then(|slot| self.actions.binding_at(slot, player)) else {
             return Glyphs::default();
         };
         match device {
-            InputDevice::Gamepad(pad) => pad_glyphs(action, pad, self.gamepad_family(pad)),
-            _ => keyboard_glyphs(action),
+            InputDevice::Gamepad(pad) => {
+                let mine = |p: GamepadSelector| p.matches(pad, &self.controllers.players);
+                pad_glyphs(action, mine, self.gamepad_family(pad))
+            }
+            InputDevice::KeyboardHalf(half) => {
+                // Their half's keys, or a key bound for this player alone.
+                let shown = keyboard_glyphs(action, |k| half.has(k));
+                if shown.is_empty() {
+                    keyboard_glyphs(action, |_| true)
+                } else {
+                    shown
+                }
+            }
+            InputDevice::KeyboardMouse => keyboard_glyphs(action, |_| true),
         }
     }
 }
 
-fn keyboard_glyphs(action: &Action) -> Glyphs {
+fn keyboard_glyphs(action: &Action, has: impl Fn(Key) -> bool) -> Glyphs {
     for b in action.buttons() {
-        match *b {
-            ButtonBinding::Key(k) => return Glyphs::from_slice(&[Glyph::Key(k)]),
+        if let ButtonBinding::Together { hold, press } = b
+            && let (ButtonBinding::Key(hold), ButtonBinding::Key(press)) = (&**hold, &**press)
+            && has(*press)
+        {
+            return Glyphs::from_slice(&[Glyph::Key(*hold), Glyph::Key(*press)]);
+        }
+        match *b.pressed() {
+            ButtonBinding::Key(k) if has(k) => return Glyphs::from_slice(&[Glyph::Key(k)]),
             ButtonBinding::Mouse(m) => return Glyphs::from_slice(&[Glyph::Mouse(m)]),
+            ButtonBinding::Wheel(step) => return Glyphs::from_slice(&[Glyph::Wheel(step)]),
             _ => {}
         }
     }
     for a in action.axes() {
-        if let AxisBinding::Keys { negative, positive } = *a {
+        if let AxisBinding::Keys { negative, positive } = *a
+            && has(negative)
+            && has(positive)
+        {
             return Glyphs::from_slice(&[Glyph::Key(negative), Glyph::Key(positive)]);
         }
     }
     for a in action.axes2() {
-        if let Axis2Binding::Keys { left, right, up, down } = *a {
+        if let Axis2Binding::Keys { left, right, up, down } = *a
+            && [left, right, up, down].into_iter().all(&has)
+        {
             return Glyphs::from_slice(&[Glyph::Key(up), Glyph::Key(left), Glyph::Key(down), Glyph::Key(right)]);
         }
+    }
+    for a in action.axes() {
+        if let AxisBinding::Wheel { axis, .. } = *a {
+            return Glyphs::from_slice(&axis.steps().map(Glyph::Wheel));
+        }
+    }
+    if action.axes2().iter().any(|a| matches!(a, Axis2Binding::Mouse { .. })) {
+        return Glyphs::from_slice(&[Glyph::MouseMotion]);
     }
     Glyphs::default()
 }
 
-fn pad_glyphs(action: &Action, pad: Gamepad, family: ControllerFamily) -> Glyphs {
-    // A binding for this pad first, then one for any pad.
-    for mine in [true, false] {
+fn pad_glyphs(action: &Action, mine: impl Fn(GamepadSelector) -> bool, family: ControllerFamily) -> Glyphs {
+    // A binding that reads this pad first, then one for another.
+    for only_mine in [true, false] {
         for b in action.buttons() {
-            if let ButtonBinding::Gamepad { pad: p, button } = *b
-                && (!mine || p == pad)
+            if let ButtonBinding::Gamepad { pad: p, button } = *b.pressed()
+                && (!only_mine || mine(p))
             {
                 return Glyphs::from_slice(&[Glyph::Button(family, button)]);
             }
         }
         for a in action.axes() {
             if let AxisBinding::Gamepad { pad: p, axis, .. } = *a
-                && (!mine || p == pad)
+                && (!only_mine || mine(p))
             {
                 return Glyphs::from_slice(&[Glyph::Axis(family, axis)]);
+            }
+            if let AxisBinding::Buttons {
+                pad: p,
+                negative,
+                positive,
+            } = *a
+                && (!only_mine || mine(p))
+            {
+                return Glyphs::from_slice(&[Glyph::Button(family, negative), Glyph::Button(family, positive)]);
             }
         }
         for a in action.axes2() {
             if let Axis2Binding::Gamepad { pad: p, stick, .. } = *a
-                && (!mine || p == pad)
+                && (!only_mine || mine(p))
             {
                 return Glyphs::from_slice(&[Glyph::Stick(family, stick)]);
+            }
+            if let Axis2Binding::Buttons {
+                pad: p,
+                left,
+                right,
+                up,
+                down,
+            } = *a
+                && (!only_mine || mine(p))
+            {
+                return Glyphs::from_slice(&[up, left, down, right].map(|b| Glyph::Button(family, b)));
             }
         }
     }
@@ -556,6 +629,57 @@ pub struct GlyphAtlas {
     key_labels: KeyLabels,
 }
 
+/// The font on the key caps.
+fn caps_font() -> &'static fontdue::Font {
+    static FONT: std::sync::OnceLock<fontdue::Font> = std::sync::OnceLock::new();
+    FONT.get_or_init(|| {
+        fontdue::Font::from_bytes(epaint_default_fonts::HACK_REGULAR, fontdue::FontSettings::default())
+            .expect("invariant: the built-in font is valid")
+    })
+}
+
+/// How high a picture of a button in a text is drawn, in pixels.
+const PICTURE: u32 = 48;
+
+/// How large the letters of a key are, in cell units.
+const CAP_TEXT: f32 = 0.5;
+
+/// How wide the picture of a key with the name `cap` is in a text, in pixels:
+/// a long name stays as large as a short one, on a longer key.
+fn cap_width(cap: &str) -> u32 {
+    if cap.chars().count() <= 2 {
+        return PICTURE;
+    }
+    let letters = caps_font().metrics('m', CAP_TEXT * PICTURE as f32).advance_width * cap.chars().count() as f32;
+    let around = 0.32 * PICTURE as f32;
+    ((letters + around).ceil() as u32).clamp(PICTURE, 5 * PICTURE)
+}
+
+impl Gfx {
+    /// The picture of `glyph` for a text, with the keys labelled as in
+    /// `labels`; made on the first call.
+    pub(crate) fn glyph_picture(&mut self, glyph: Glyph, labels: &KeyLabels) -> Texture {
+        let cap = match glyph {
+            Glyph::Key(key) => labels.cap(key),
+            _ => "",
+        };
+        let mut made = self.glyph_pictures.iter();
+        if let Some((.., texture)) = made.find(|(of, label, _)| *of == glyph && label == cap) {
+            return *texture;
+        }
+        let wide = match glyph {
+            // They have an arrow, no name.
+            Glyph::Key(Key::Up | Key::Down | Key::Left | Key::Right) => PICTURE,
+            _ => cap_width(cap),
+        };
+        let mut canvas = Canvas::wide(PICTURE, wide);
+        paint(&mut canvas, caps_font(), glyph, labels);
+        let texture = self.create_texture(wide, PICTURE, &canvas.pixels);
+        self.glyph_pictures.push((glyph, cap.to_string(), texture));
+        texture
+    }
+}
+
 impl GlyphAtlas {
     /// Cells per row.
     pub const COLUMNS: u32 = 16;
@@ -588,13 +712,12 @@ impl GlyphAtlas {
 
     /// Draws `glyphs` into their cells.
     fn paint_cells(&mut self, glyphs: impl Iterator<Item = Glyph>) {
-        let font = fontdue::Font::from_bytes(epaint_default_fonts::HACK_REGULAR, fontdue::FontSettings::default())
-            .expect("invariant: the built-in font is valid");
+        let font = caps_font();
         let (cell, width) = (self.cell, self.width);
         let mut canvas = Canvas::new(cell);
         for glyph in glyphs {
             canvas.clear();
-            paint(&mut canvas, &font, glyph, &self.key_labels);
+            paint(&mut canvas, font, glyph, &self.key_labels);
             let i = glyph.index() as u32;
             let (x0, y0) = ((i % Self::COLUMNS) * cell, (i / Self::COLUMNS) * cell);
             for y in 0..cell {
@@ -854,7 +977,10 @@ impl GlyphAtlas {
 /// One cell being drawn: straight-alpha RGBA, coordinates in cell units
 /// (`0..1` across).
 struct Canvas {
+    /// How high it is, in pixels: one cell unit.
     side: u32,
+    /// How wide: as much, but for a key with a long name in a text.
+    wide: u32,
     pixels: Vec<u8>,
 }
 
@@ -878,10 +1004,20 @@ mod ink {
 
 impl Canvas {
     fn new(side: u32) -> Self {
+        Self::wide(side, side)
+    }
+
+    fn wide(side: u32, wide: u32) -> Self {
         Self {
             side,
-            pixels: vec![0; (side * side * 4) as usize],
+            wide,
+            pixels: vec![0; (side * wide * 4) as usize],
         }
+    }
+
+    /// The middle of it, in cell units.
+    fn middle(&self) -> Vec2 {
+        v(self.wide as f32 / self.side as f32 / 2.0, CENTER.y)
     }
 
     fn clear(&mut self) {
@@ -893,7 +1029,7 @@ impl Canvas {
     fn fill(&mut self, color: [u8; 3], sdf: impl Fn(Vec2) -> f32) {
         let side = self.side as f32;
         for y in 0..self.side {
-            for x in 0..self.side {
+            for x in 0..self.wide {
                 let p = Vec2::new((x as f32 + 0.5) / side, (y as f32 + 0.5) / side);
                 let coverage = (0.5 - sdf(p) * side).clamp(0.0, 1.0);
                 if coverage > 0.0 {
@@ -904,7 +1040,7 @@ impl Canvas {
     }
 
     fn blend(&mut self, x: u32, y: u32, color: [u8; 3], alpha: f32) {
-        let i = ((y * self.side + x) * 4) as usize;
+        let i = ((y * self.wide + x) * 4) as usize;
         let dst = &mut self.pixels[i..i + 4];
         let da = f32::from(dst[3]) / 255.0;
         let out_a = alpha + da * (1.0 - alpha);
@@ -947,7 +1083,7 @@ impl Canvas {
                 for gx in 0..m.width {
                     let a = f32::from(bitmap[gy * m.width + gx]) / 255.0;
                     let (x, y) = (left + gx as i32, top + gy as i32);
-                    if a > 0.0 && x >= 0 && y >= 0 && (x as u32) < self.side && (y as u32) < self.side {
+                    if a > 0.0 && x >= 0 && y >= 0 && (x as u32) < self.wide && (y as u32) < self.side {
                         self.blend(x as u32, y as u32, color, a);
                     }
                 }
@@ -1008,7 +1144,23 @@ const CENTER: Vec2 = Vec2::new(0.5, 0.5);
 fn paint(canvas: &mut Canvas, font: &fontdue::Font, glyph: Glyph, labels: &KeyLabels) {
     match glyph {
         Glyph::Key(k) => paint_key(canvas, font, k, labels.cap(k)),
-        Glyph::Mouse(b) => paint_mouse(canvas, b),
+        Glyph::Mouse(b) => paint_mouse(canvas, Some(b)),
+        Glyph::Wheel(step) => {
+            paint_mouse(canvas, Some(MouseButton::Middle));
+            let dir = match step {
+                WheelStep::Up => v(0.0, -1.0),
+                WheelStep::Down => v(0.0, 1.0),
+                WheelStep::Left => v(-1.0, 0.0),
+                WheelStep::Right => v(1.0, 0.0),
+            };
+            canvas.fill(ink::ACCENT, arrow_head(v(0.5, 0.66), dir, 0.11));
+        }
+        Glyph::MouseMotion => {
+            paint_mouse(canvas, None);
+            for dir in [v(0.0, -1.0), v(0.0, 1.0), v(-1.0, 0.0), v(1.0, 0.0)] {
+                canvas.fill(ink::ACCENT, arrow_head(v(0.5, 0.66) + dir * 0.1, dir, 0.06));
+            }
+        }
         Glyph::Button(f, b) => paint_button(canvas, font, f, b),
         Glyph::Stick(_, s) => {
             paint_stick(canvas, font, if s == GamepadStick::Left { "L" } else { "R" });
@@ -1037,11 +1189,12 @@ fn paint(canvas: &mut Canvas, font: &fontdue::Font, glyph: Glyph, labels: &KeyLa
 }
 
 fn paint_key(canvas: &mut Canvas, font: &fontdue::Font, k: Key, text: &str) {
-    let half = v(0.42, 0.40);
+    let middle = canvas.middle();
+    let half = v(middle.x - 0.08, 0.40);
     // The cap's lower edge, then its face and outline.
-    canvas.fill(ink::CAP_EDGE, rounded(CENTER + v(0.0, 0.04), half, 0.1));
-    canvas.fill(ink::CAP_EDGE, rounded(CENTER, half, 0.1));
-    canvas.fill(ink::CAP, rounded(CENTER - v(0.0, 0.01), half - v(0.04, 0.04), 0.07));
+    canvas.fill(ink::CAP_EDGE, rounded(middle + v(0.0, 0.04), half, 0.1));
+    canvas.fill(ink::CAP_EDGE, rounded(middle, half, 0.1));
+    canvas.fill(ink::CAP, rounded(middle - v(0.0, 0.01), half - v(0.04, 0.04), 0.07));
     let arrow = match k {
         Key::Up => Some(v(0.0, -1.0)),
         Key::Down => Some(v(0.0, 1.0)),
@@ -1054,11 +1207,20 @@ fn paint_key(canvas: &mut Canvas, font: &fontdue::Font, k: Key, text: &str) {
         canvas.fill(ink::CAP_TEXT, arrow_head(CENTER + dir * 0.06, dir, 0.14));
         return;
     }
-    let height = if text.chars().count() <= 2 { 0.5 } else { 0.34 };
-    canvas.text(font, text, CENTER - v(0.0, 0.01), height, 0.7, ink::CAP_TEXT);
+    let room = canvas.wide > canvas.side || text.chars().count() <= 2;
+    let height = if room { CAP_TEXT } else { 0.34 };
+    canvas.text(
+        font,
+        text,
+        middle - v(0.0, 0.01),
+        height,
+        2.0 * middle.x - 0.3,
+        ink::CAP_TEXT,
+    );
 }
 
-fn paint_mouse(canvas: &mut Canvas, b: MouseButton) {
+/// A mouse with one of its buttons marked.
+fn paint_mouse(canvas: &mut Canvas, b: Option<MouseButton>) {
     let body = rounded(CENTER, v(0.28, 0.40), 0.26);
     canvas.fill(ink::CAP_EDGE, &body);
     canvas.fill(ink::CAP, rounded(CENTER, v(0.24, 0.36), 0.22));
@@ -1074,8 +1236,8 @@ fn paint_mouse(canvas: &mut Canvas, b: MouseButton) {
         }
     };
     match b {
-        MouseButton::Left => canvas.fill(ink::ACCENT, half_box(true)),
-        MouseButton::Right => canvas.fill(ink::ACCENT, half_box(false)),
+        Some(MouseButton::Left) => canvas.fill(ink::ACCENT, half_box(true)),
+        Some(MouseButton::Right) => canvas.fill(ink::ACCENT, half_box(false)),
         _ => {}
     }
     canvas.fill(ink::CAP_EDGE, segment(v(0.24, split), v(0.76, split), 0.03));
@@ -1083,13 +1245,13 @@ fn paint_mouse(canvas: &mut Canvas, b: MouseButton) {
         inside(p).max(segment(v(0.5, top), v(0.5, split), 0.03)(p))
     });
     let wheel = rounded(v(0.5, CENTER.y - 0.2), v(0.045, 0.08), 0.04);
-    let wheel_color = if b == MouseButton::Middle {
+    let wheel_color = if b == Some(MouseButton::Middle) {
         ink::ACCENT
     } else {
         ink::CAP_EDGE
     };
     canvas.fill(wheel_color, wheel);
-    if matches!(b, MouseButton::Back | MouseButton::Forward) {
+    if let Some(b @ (MouseButton::Back | MouseButton::Forward)) = b {
         let y = if b == MouseButton::Back { 0.58 } else { 0.42 };
         canvas.fill(ink::ACCENT, rounded(v(0.2, y), v(0.05, 0.07), 0.03));
         let dir = if b == MouseButton::Back {

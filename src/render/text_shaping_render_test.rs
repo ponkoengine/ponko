@@ -60,7 +60,8 @@ impl Rig {
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("sprite.wgsl"));
+        let shader =
+            device.create_shader_module(wgpu::include_wgsl!("../../crates/ponko_render/src/render/sprite.wgsl"));
         // The glyph atlas, texture 1 as in the window.
         let side = Text::ATLAS_SIZE;
         let atlas = device.create_texture(&wgpu::TextureDescriptor {
@@ -131,7 +132,7 @@ impl Rig {
     fn shot(&self, ctx: &mut Ctx) -> Image {
         use wgpu::util::DeviceExt;
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
-        for (at, size, rgba) in ctx.gfx.text.uploads.drain(..) {
+        for (_, at, size, rgba) in ctx.gfx.text.uploads.drain(..) {
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &self.textures[1].texture,
@@ -166,7 +167,7 @@ impl Rig {
         let size = vec2(SIZE.0 as f32, SIZE.1 as f32);
         let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
-            contents: bytemuck::cast_slice(&crate::ctx::screen_projection(size).to_cols_array()),
+            contents: bytemuck::cast_slice(&crate::render::screen_projection(size).to_cols_array()),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let camera = device.create_bind_group(&wgpu::BindGroupDescriptor {

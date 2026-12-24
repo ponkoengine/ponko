@@ -12,6 +12,7 @@
 //! systems and the web).
 
 use super::glyphs::{Glyph, Glyphs};
+use super::since::Since;
 use super::{Input, Key};
 
 /// The layout while a window is open, per system.
@@ -462,7 +463,7 @@ impl Input {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.input.key_labels().label(Key::W), "W");
     /// });
     /// ```
@@ -477,7 +478,7 @@ impl Input {
     /// ```
     /// use ponko::input::KeyLabels;
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.input.set_key_labels(KeyLabels::from_layout(|k| (k == Key::W).then_some('z')));
     ///     assert!(ctx.input.key_labels_changed());
     ///     assert_eq!(ctx.input.key_labels().label(Key::W), "Z");
@@ -486,14 +487,14 @@ impl Input {
     pub fn set_key_labels(&mut self, labels: KeyLabels) {
         if labels != self.key_labels.labels {
             self.key_labels.labels = labels;
-            self.key_labels.changed = true;
+            self.key_labels.changed.both(|c| *c = true);
         }
     }
 
     /// Whether the key labels changed this frame: redraw text prompts.
     #[must_use]
     pub fn key_labels_changed(&self) -> bool {
-        self.key_labels.changed
+        *self.key_labels.changed.of(self.reader)
     }
 
     /// A character key was pressed and typed `c` without modifiers: its
@@ -501,9 +502,25 @@ impl Input {
     #[cfg_attr(not(feature = "window"), allow(dead_code))]
     pub(crate) fn learn_key_label(&mut self, key: Key, c: char) {
         if self.key_labels.labels.set(key, c) {
-            self.key_labels.changed = true;
+            self.key_labels.changed.both(|c| *c = true);
         }
     }
+}
+
+/// What a key that went down types without Shift and the like, to label it
+/// in prompts (Z for `Key::W` on a French keyboard).
+#[cfg(feature = "window")]
+pub(crate) fn typed(event: &winit::event::KeyEvent) -> Option<char> {
+    if !event.state.is_pressed() {
+        return None;
+    }
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+    {
+        use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+        typed_char(&event.key_without_modifiers(), false)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    typed_char(&event.logical_key, true)
 }
 
 /// The character a key event says its key types, to label it with: the
@@ -532,12 +549,16 @@ pub(crate) fn typed_char(unmodified: &winit::keyboard::Key, letters_only: bool) 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct KeyLabelState {
     labels: KeyLabels,
-    changed: bool,
+    changed: Since<bool>,
 }
 
 impl KeyLabelState {
     pub(crate) fn end_frame(&mut self) {
-        self.changed = false;
+        self.changed.frame = false;
+    }
+
+    pub(crate) fn end_tick(&mut self) {
+        self.changed.tick = false;
     }
 }
 

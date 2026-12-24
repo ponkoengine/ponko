@@ -79,7 +79,7 @@ ScatterAnemone uses approximate surface lighting for scattering.
 ## Drawn against the screenshots
 
 ```sh
-cargo test -p ponko --lib --features 3d,compressed-textures,gltf-meshopt,image-webp,image-gif \
+cargo test -p ponko --lib --features gpu-tests,compressed-textures,gltf-meshopt,image-webp,image-gif \
   known_samples_are_drawn -- --nocapture
 PONKO_KNOWN_ONLY=Duck,Fox cargo test ...   # only these samples
 ```
@@ -317,7 +317,7 @@ Overlap and ΔE are after registration; a dash: not drawn.
 ### Animations through pointers
 
 ```sh
-cargo test -p ponko --lib --features 3d,compressed-textures,gltf-meshopt,image-webp,image-gif \
+cargo test -p ponko --lib --features gpu-tests,compressed-textures,gltf-meshopt,image-webp,image-gif \
   known_pointer_animations_play -- --nocapture
 ```
 
@@ -345,7 +345,7 @@ frame is compared).
 ## The two scenes
 
 ```sh
-cargo test --release -p ponko --lib --features 3d,compressed-textures known_scenes_benchmark -- --ignored --nocapture
+cargo test --release -p ponko --lib --features gpu-tests,compressed-textures known_scenes_benchmark -- --ignored --nocapture
 rm -rf target/release
 ```
 

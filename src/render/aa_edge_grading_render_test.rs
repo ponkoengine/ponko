@@ -68,7 +68,6 @@ fn picture(look: Look, mode: Mode, bloom: f32) -> Option<support::Image> {
         Mode::Smaa => post.anti_aliasing = AntiAliasing::Smaa,
         Mode::Taa => post.anti_aliasing = AntiAliasing::Taa,
         Mode::Upscaled => {
-            post.anti_aliasing = AntiAliasing::Taa;
             post.upscaler = Upscaler::Temporal;
             post.render_scale = 0.67;
         }
@@ -269,11 +268,11 @@ type ToneMappedEdge = (f32, [f32; 4], [f32; 3]);
 
 fn tone_mapped_edges(told: bool) -> Option<Vec<ToneMappedEdge>> {
     let gpu = support::gpu()?;
-    let post = crate::render::Post {
+    let post = literal!(crate::d3::Post {
         exposure: 1.0,
         saturation: 1.2,
         ..Default::default()
-    };
+    });
     let light = [4.0_f32, 1.5, 0.3];
     let shares = [0.0_f32, 0.125, 0.25, 0.5, 0.75, 0.875, 1.0];
     let width = shares.len() as u32;

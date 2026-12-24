@@ -32,7 +32,7 @@ use ponko::d3::{
     Vehicle as Vehicle3D, Wheel as Wheel3D,
 };
 #[allow(unused_imports)]
-use ponko::net::Pose;
+use ponko::net::parts::Pose;
 use ponko::prelude::*;
 use rapier3d::prelude as rp;
 
@@ -178,7 +178,7 @@ fn through_the_engine(queries: bool) -> usize {
                     .cast_sphere(vec3(0.0, 20.0, 0.0), 0.5, Vec3::NEG_Y, 100.0, f);
                 let _ = ctx
                     .physics3d
-                    .cast_capsule(vec3(0.0, 20.0, 0.0), 1.0, 0.3, Vec3::NEG_Y, 100.0, f);
+                    .cast_capsule(vec3(0.0, 20.0, 0.0), 1.6, 0.3, Vec3::NEG_Y, 100.0, f);
                 ctx.physics3d.overlap_sphere(Vec3::ZERO, 3.0, f, &mut near);
                 ctx.physics3d
                     .overlap_box(Vec3::ZERO, Vec3::splat(4.0), Quat::IDENTITY, f, &mut near);
@@ -188,7 +188,7 @@ fn through_the_engine(queries: bool) -> usize {
                 result.set(stop_counting());
             }
         })
-        .run_headless(WARMUP + MEASURED, |ctx| {
+        .run_headless_with(WARMUP + MEASURED, |ctx| {
             ctx.world.spawn((
                 Transform3D::at(vec3(0.0, -0.5, 0.0)),
                 RigidBody3D::fixed(),
@@ -298,7 +298,7 @@ fn cars_driving() -> usize {
                 result.set(stop_counting());
             }
         })
-        .run_headless(WARMUP + MEASURED, |ctx| {
+        .run_headless_with(WARMUP + MEASURED, |ctx| {
             ctx.world.spawn((
                 Transform3D::at(vec3(0.0, -0.5, 0.0)),
                 RigidBody3D::fixed(),
@@ -444,7 +444,7 @@ fn walkers_through_the_engine() -> usize {
                 result.set(stop_counting());
             }
         })
-        .run_headless(WARMUP + MEASURED, |ctx| {
+        .run_headless_with(WARMUP + MEASURED, |ctx| {
             ctx.world.spawn((
                 Transform3D::at(vec3(0.0, -0.5, 0.0)),
                 RigidBody3D::fixed(),

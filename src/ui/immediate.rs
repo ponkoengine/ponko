@@ -131,7 +131,7 @@ impl UiImmediate {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 320, 240).run_headless(0, |ctx| {
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
     ///     let panel = Rect::new(10.0, 10.0, 100.0, 50.0);
     ///     assert!(!ctx.ui.immediate.covers(vec2(20.0, 20.0)));
     ///     ctx.immediate_ui().panel(panel);
@@ -144,6 +144,11 @@ impl UiImmediate {
             .iter()
             .chain(&self.last_frame)
             .any(|r| r.contains(point))
+    }
+
+    /// Whether `point` (window pixels) is on something filled this frame.
+    fn on_panel(&self, point: Vec2) -> bool {
+        self.this_frame.iter().any(|r| r.contains(point))
     }
 
     /// The implementation behind [`UiImmediateFrame::panel`].
@@ -165,7 +170,8 @@ impl UiImmediate {
                 size,
                 color: style.text,
                 z: 1.0,
-                italic: false,
+                halo: !self.on_panel(pos * scale),
+                ..Default::default()
             },
         );
         gfx.measure_text_ex(text, self.font, size) / scale
@@ -214,7 +220,8 @@ impl UiImmediate {
                 size: text_size,
                 color: style.text,
                 z: 1.0,
-                italic: false,
+                halo: false,
+                ..Default::default()
             },
         );
         self.this_frame.push(rect);
@@ -256,7 +263,8 @@ impl UiImmediate {
                 size: text_size,
                 color: style.text,
                 z: 1.0,
-                italic: false,
+                halo: !self.on_panel(at),
+                ..Default::default()
             },
         );
         self.this_frame.push(rect);
@@ -435,6 +443,7 @@ impl UiImmediateFrame<'_> {
     }
 }
 
+/// # Tool windows
 impl crate::ctx::Ctx {
     /// The immediate widgets (panel, label, button, toggle, slider, progress
     /// bar) for debug overlays and
@@ -485,7 +494,7 @@ mod tests {
         Game::new("t", 800, 600)
             .sim_system(first)
             .sim_system(second)
-            .run_headless(1, |_| {});
+            .run_headless(1);
     }
 
     use crate::ui::UiTheme;

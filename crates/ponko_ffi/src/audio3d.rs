@@ -93,6 +93,9 @@ pub struct PonkoAudioSettings3D {
     pub rolloff: PonkoAudioRolloff,
     /// Doppler strength; 0 turns it off. Default 1.
     pub doppler: f32,
+    /// How much walls, shut doors and the room change it; 0 not at all.
+    /// Default 1.
+    pub walls: f32,
 }
 
 /// The defaults: full volume within 1 unit, silent at 100, natural fade.
@@ -110,6 +113,7 @@ pub extern "C" fn ponko_audio_settings3d_default() -> PonkoAudioSettings3D {
         max_distance: s.max_distance,
         rolloff: PonkoAudioRolloff::PONKO_ROLLOFF_LOGARITHMIC,
         doppler: s.doppler,
+        walls: s.walls,
     }
 }
 
@@ -139,20 +143,20 @@ pub(crate) fn bus_from_c(b: PonkoAudioBus) -> AudioBus {
     // SAFETY: as above. An unknown index plays on no bus; it is not UB.
     unsafe { std::mem::transmute(b) }
 }
-fn effects_to_c(e: AudioEffects) -> PonkoAudioEffects {
+pub(crate) fn effects_to_c(e: AudioEffects) -> PonkoAudioEffects {
     PonkoAudioEffects {
         low_pass_hz: e.low_pass_hz,
         reverb: e.reverb,
     }
 }
-fn effects_from_c(e: *const PonkoAudioEffects) -> AudioEffects {
+pub(crate) fn effects_from_c(e: *const PonkoAudioEffects) -> AudioEffects {
     // SAFETY: callers pass null or a readable pointer.
     unsafe { e.as_ref() }.map_or_else(AudioEffects::default, |e| AudioEffects {
         low_pass_hz: e.low_pass_hz,
         reverb: e.reverb,
     })
 }
-fn params_from_c(p: PonkoSoundParams) -> SoundParams {
+pub(crate) fn params_from_c(p: PonkoSoundParams) -> SoundParams {
     SoundParams::default()
         .with_volume(p.volume)
         .with_speed(p.speed)
@@ -174,6 +178,7 @@ pub(crate) fn settings_from_c(s: *const PonkoAudioSettings3D) -> AudioSettings3D
             PonkoAudioRolloff::PONKO_ROLLOFF_LOGARITHMIC => AudioRolloff::Logarithmic,
         })
         .with_doppler(s.doppler)
+        .with_walls(s.walls)
 }
 fn entity(c: &Ctx, bits: u64) -> Result<Entity, Failure> {
     let e = Entity::from_bits(bits);

@@ -1,8 +1,8 @@
 //! The `coin_dash` reference game in its languages: the string tables are
-//! complete, every key the game asks for exists, the settings screen's
-//! language button switches the game's text (into Arabic, right to left,
-//! with the `text-shaping` feature) and the choice is saved, and the
-//! pseudo-locale's longer text still fits the screen.
+//! complete, every key the game asks for exists, the language the player
+//! chose is there again at the next start (Arabic, right to left, with the
+//! `text-shaping` feature), and the pseudo-locale's longer text still fits
+//! the screen.
 
 #[path = "../examples/coin_dash/game.rs"]
 mod game;
@@ -10,12 +10,11 @@ mod game;
 use game::*;
 use ponko::locale::Strings;
 use ponko::prelude::*;
-use ponko::scenario::{InputScenario, ScenarioCheck};
 
 /// The tables the game loads, as the game loads them.
 fn tables() -> Strings {
     let mut strings = None;
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         for table in LANGUAGES {
             ctx.assets.load_strings(&mut ctx.world, table);
         }
@@ -33,22 +32,16 @@ fn every_language_has_every_key_plural_form_and_argument() {
 }
 
 /// The string literals in the game's source that look like table keys
-/// (`"settings.back"`), leaving out UI node names (`.name("...")`).
+/// (`"result.won"`), leaving out UI node names (`.name("...")`).
 fn keys_in_source() -> Vec<String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let prefixes = [
-        "title.",
-        "progress.",
-        "paused.",
-        "result.",
-        "save.",
-        "hud.",
-        "settings.",
-        "refused.",
-        "control.",
-    ];
+    let prefixes = ["title.", "progress.", "paused.", "result.", "save.", "hud.", "control."];
     let mut keys = Vec::new();
-    for file in ["examples/coin_dash/game.rs", "examples/coin_dash/settings.rs"] {
+    for file in [
+        "examples/coin_dash/game.rs",
+        "examples/coin_dash/settings.rs",
+        "assets/coin_dash/ui/pause.json",
+    ] {
         let source = std::fs::read_to_string(root.join(file)).unwrap();
         for line in source
             .lines()
@@ -74,35 +67,10 @@ fn keys_in_source() -> Vec<String> {
 fn every_key_the_game_asks_for_is_in_the_reference_table() {
     let strings = tables();
     let keys = keys_in_source();
-    assert!(keys.len() > 30, "the scan found the keys: {keys:?}");
+    assert!(keys.len() > 20, "the scan found the keys: {keys:?}");
     let reference = strings.table(strings.reference()).unwrap();
     let missing: Vec<&String> = keys.iter().filter(|k| !reference.contains(k)).collect();
     assert!(missing.is_empty(), "keys the game uses but en.json lacks: {missing:?}");
-}
-
-/// Opens the settings (O), clicks the language button, goes back (Escape),
-/// and returns the world, the frames' title lines being checked by the
-/// scenario.
-fn switch_language_on_the_settings_screen(data: &std::path::Path, expect_back: &str) -> World {
-    let scenario = InputScenario::new()
-        .at(10, ponko::actions::InputEvent::Key(Key::O, true))
-        .at(11, ponko::actions::InputEvent::Key(Key::O, false))
-        .expect(11, ScenarioCheck::ui("settings.back").shown(true).text("Back"))
-        .expect(11, ScenarioCheck::ui("settings.language").text("English"))
-        .click(15, "settings.language")
-        // The click is read in frame 15; the labels follow from frame 16.
-        .expect(16, ScenarioCheck::ui("settings.back").text(expect_back))
-        .click(20, "settings.back")
-        .duration(25)
-        .named("coin dash language");
-    let game = Game::new("coin dash languages", ARENA.x as u32, ARENA.y as u32)
-        .seed(SEED)
-        .data_dir(data)
-        .headless_frames(true)
-        .plugin(CoinDash);
-    let (world, report) = game.run_headless_scenario(scenario, |_| {});
-    report.assert_passed();
-    world
 }
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
@@ -112,69 +80,40 @@ fn temp_dir(name: &str) -> std::path::PathBuf {
     dir
 }
 
+/// Starts the game with its files in `data` and gives what `see` finds.
+fn started<T: 'static>(data: &std::path::Path, see: impl FnOnce(&mut Ctx) -> T + 'static) -> T {
+    let mut found = None;
+    let game = Game::new("t", 1, 1).data_dir(data).plugin(CoinDash);
+    game.run_headless_with(0, |ctx| found = Some(see(ctx)));
+    found.unwrap()
+}
+
 #[cfg(feature = "text-shaping")]
 #[test]
-fn the_language_button_switches_the_game_into_arabic_and_the_choice_is_kept() {
+fn the_language_the_player_chose_is_there_again_at_the_next_start() {
     let data = temp_dir("arabic");
-    let world = switch_language_on_the_settings_screen(&data, "رجوع");
-    assert_eq!(screen(&world), Screen::Title);
-    let strings = world.resource::<Strings>();
-    assert_eq!(strings.language(), "ar");
-    assert!(strings.is_rtl());
-    let lines = screen_lines(&world);
+    started(&data, |ctx| ctx.settings.set_language("ar"));
+    let lines = started(&data, |ctx| {
+        let strings = ctx.world.resource::<Strings>();
+        assert_eq!(strings.language(), "ar");
+        assert!(strings.is_rtl());
+        screen_lines(&ctx.world)
+    });
     assert_eq!(lines[0].text, "سباق العملات");
     assert_eq!(
         lines[1].text, "اجمع ٨ عملات في ٢٠ ثانية",
         "Arabic plural form and digits"
     );
-    assert!(
-        lines.last().unwrap().text.contains("Enter: العب"),
-        "{}",
-        lines.last().unwrap().text
-    );
-
-    // Saved with the settings: the next run starts in Arabic.
-    let saved = std::fs::read_to_string(data.join("settings.json")).unwrap();
-    assert!(saved.contains("\"language\": \"ar\""), "{saved}");
-    let mut language = String::new();
-    Game::new("t", 1, 1)
-        .data_dir(&data)
-        .plugin(CoinDash)
-        .run_headless(0, |ctx| {
-            language = ctx.world.resource::<Strings>().language().to_string()
-        });
-    assert_eq!(language, "ar");
-}
-
-#[cfg(not(feature = "text-shaping"))]
-#[test]
-fn without_text_shaping_arabic_is_not_offered() {
-    let data = temp_dir("no-shaping");
-    let world = switch_language_on_the_settings_screen(&data, "Back");
-    assert_eq!(world.resource::<Strings>().language(), "en");
-    assert_eq!(screen_lines(&world)[0].text, "COIN DASH");
+    let last = &lines.last().unwrap().text;
+    assert!(last.contains("Enter: العب"), "{last}");
 }
 
 #[test]
 fn a_saved_language_the_game_does_not_have_falls_back_to_english() {
     let data = temp_dir("unknown");
-    let settings = settings::Settings {
-        language: "xx".into(),
-        ..Default::default()
-    };
-    std::fs::write(data.join("settings.json"), serde_json::to_string(&settings).unwrap()).unwrap();
-    let mut seen = (String::new(), None);
-    Game::new("t", 1, 1)
-        .data_dir(&data)
-        .plugin(CoinDash)
-        .run_headless(0, |ctx| {
-            seen = (
-                ctx.world.resource::<Strings>().language().to_string(),
-                Some(ctx.world.resource::<settings::SettingsFile>().load),
-            );
-        });
-    assert_eq!(seen.0, "en");
-    assert_eq!(seen.1, Some(LoadStatus::Loaded), "the file itself is fine");
+    std::fs::write(data.join("settings.json"), r#"{"language":"xx"}"#).unwrap();
+    let language = started(&data, |ctx| ctx.world.resource::<Strings>().language().to_string());
+    assert_eq!(language, "en");
 }
 
 /// The widest line of every screen with text (title, pause, both results),
@@ -184,7 +123,6 @@ fn widest_line(ctx: &mut Ctx, scale: f32) -> (f32, String) {
     let mut widest = (0.0, String::new());
     for screen in [
         Screen::Title,
-        Screen::Paused,
         Screen::Result(Outcome::Won),
         Screen::Result(Outcome::Lost),
     ] {
@@ -204,7 +142,7 @@ fn widest_line(ctx: &mut Ctx, scale: f32) -> (f32, String) {
 fn the_pseudo_locales_longer_text_still_fits_the_arena() {
     Game::new("t", ARENA.x as u32, ARENA.y as u32)
         .plugin(CoinDash)
-        .run_headless(0, |ctx| {
+        .run_headless_with(0, |ctx| {
             // Played rounds make the progress line the longest.
             let progress = ctx.world.resource_mut::<Progress>();
             progress.rounds_played = 12;

@@ -2,6 +2,7 @@
 
 use std::mem::ManuallyDrop;
 
+use crate::entity::Derived;
 use crate::required::Requires;
 use crate::seal::Seal;
 use crate::storage::ComponentId;
@@ -100,6 +101,12 @@ use crate::world::World;
 /// [`Requires`] for the rules, and [`World::require`] to add a
 /// requirement to a type you don't own.
 ///
+/// In a game (a crate that depends on `ponko`), a type without generics that
+/// also derives serde's `Serialize` and `Deserialize` is reflected by itself:
+/// it is in saves, prefabs and the inspector. Two options say otherwise:
+/// `#[component(name = "Door")]` gives it another name there than the
+/// type's, and `#[component(no_reflect)]` keeps it out.
+///
 /// The derive takes no other options; unknown ones are rejected:
 ///
 /// ```compile_fail
@@ -149,6 +156,19 @@ pub trait Component: Send + Sync + 'static {
     fn __snapshot_clone() -> Option<crate::snapshot::CloneFn> {
         None
     }
+
+    /// Whether queries skip the entities that have this component unless
+    /// they name it or ask for them. Only the engine's `Disabled` sets it
+    /// (`#[component(disables)]`). Not part of the API.
+    #[doc(hidden)]
+    const __DISABLES: bool = false;
+
+    /// What `#[derive(Component)]` tells the engine's reflection about this
+    /// type. Not part of the API.
+    #[doc(hidden)]
+    fn __described() -> crate::storage::Described {
+        crate::storage::Described::default()
+    }
 }
 
 /// A tuple of components that are spawned together: `(Pos, Vel)`, `(Pos,)`.
@@ -183,8 +203,50 @@ pub unsafe trait Bundle: Send + Sync + 'static {
     unsafe fn write(self, f: &mut impl FnMut(usize, *const u8, usize));
 }
 
+/// The bundle of a derived entity: `B`, marked.
+pub(crate) struct AsDerived<B>(pub(crate) B);
+
+// SAFETY: `B` hands out its elements as the trait says, in order from 0; the
+// mark comes after them, as in `component_ids`.
+unsafe impl<B: Bundle> Bundle for AsDerived<B> {
+    const SEAL: Seal = Seal;
+    fn component_ids(world: &mut World, out: &mut Vec<ComponentId>) {
+        B::component_ids(world, out);
+        out.push(world.register::<Derived>());
+    }
+    unsafe fn write(self, f: &mut impl FnMut(usize, *const u8, usize)) {
+        let mut next = 0;
+        // SAFETY: the caller's contract, handed on.
+        unsafe {
+            self.0.write(&mut |i, value, size| {
+                next = i + 1;
+                f(i, value, size);
+            });
+        }
+        f(next, std::ptr::from_ref(&Derived).cast(), 0);
+    }
+}
+
+/// One component, or several in a tuple, to add to an entity that exists.
+#[doc(hidden)]
+pub trait InsertParts {
+    /// Adds each component to `entity`, replacing one of the same type.
+    fn insert_into(self, world: &mut World, entity: crate::Entity);
+}
+
+impl<T: Component> InsertParts for T {
+    fn insert_into(self, world: &mut World, entity: crate::Entity) {
+        world.insert(entity, self);
+    }
+}
+
 macro_rules! bundle_tuple {
     ($($t:ident $i:tt),*) => {
+        impl<$($t: Component),*> InsertParts for ($($t,)*) {
+            fn insert_into(self, world: &mut World, entity: crate::Entity) {
+                $(world.insert(entity, self.$i);)*
+            }
+        }
         unsafe impl<$($t: Component),*> Bundle for ($($t,)*) {
             const SEAL: Seal = Seal;
             fn component_ids(world: &mut World, out: &mut Vec<ComponentId>) {

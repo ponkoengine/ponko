@@ -107,8 +107,7 @@ unsafe extern "C" fn watch(ctx: *mut PonkoCtx, user: *mut c_void) {
             );
             ids.hit = found.then_some(hit);
             let exclude_floor = PonkoQueryFilter2D {
-                exclude: true,
-                exclude_entity: ids.floor,
+                exclude: PonkoExcluded::one(ids.floor),
                 ..Default::default()
             };
             assert_eq!(
@@ -204,7 +203,7 @@ fn bodies_and_colliders_round_trip_and_are_checked() {
         let mut body = ponko_rigid_body(PONKO_BODY_KINEMATIC as u32);
         body.linear_damping = 0.5;
         body.lock_rotation = true;
-        let mut capsule = ponko_collider_capsule(20.0, 6.0);
+        let mut capsule = ponko_collider_capsule(32.0, 6.0);
         capsule.offset = PonkoVec2 { x: 1.0, y: 2.0 };
         capsule.restitution = 0.25;
         let values = [value(ids.body, &body), value(ids.collider, &capsule)];
@@ -299,6 +298,33 @@ fn polygon_colliders_are_set_and_read_by_their_corners() {
         assert_eq!(ponko_set(w, e, ids.collider, (&raw const ball).cast(), size), PONKO_OK);
         assert_eq!(ponko_collider_points(w, e, corners.as_mut_ptr(), &mut n), PONKO_OK);
         assert_eq!(n, 0);
+        ponko_world_free(w);
+    }
+}
+
+#[test]
+fn a_character_runs_and_jumps_from_c() {
+    unsafe {
+        let w = ponko_world_new();
+        let (mut id, mut e) = (0, 0);
+        assert_eq!(ponko_character2d_component(w, &mut id), PONKO_OK);
+        assert_eq!(ponko_spawn(w, null(), 0, &mut e), PONKO_OK);
+        let size = size_of::<PonkoCharacter2D>();
+        let mut hero = ponko_character2d();
+        hero.velocity.x = 120.0;
+        ponko_character2d_jump(&mut hero, 320.0);
+        ponko_character2d_jump(std::ptr::null_mut(), 320.0);
+        assert_eq!(ponko_set(w, e, id, (&raw const hero).cast(), size), PONKO_OK);
+        let mut back = ponko_character2d();
+        assert_eq!(ponko_get(w, e, id, (&raw mut back).cast(), size), PONKO_OK);
+        assert_eq!(back, hero);
+        assert_eq!((back.jump_speed, back.jump_left), (320.0, back.jump_buffer));
+
+        hero.step_height = -1.0;
+        assert_eq!(
+            ponko_set(w, e, id, (&raw const hero).cast(), size),
+            PONKO_INVALID_ARGUMENT
+        );
         ponko_world_free(w);
     }
 }

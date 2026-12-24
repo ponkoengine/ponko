@@ -144,7 +144,7 @@ fn main() {
     streaming(Game::new("Ponko: streaming", WINDOW.0, WINDOW.1), bench, shot, None).run();
 }
 
-fn streaming(game: Game, bench: bool, shot: Option<String>, soak: Option<TileCounts>) -> ConfiguredGame {
+fn streaming(game: Game, bench: bool, shot: Option<String>, soak: Option<TileCounts>) -> Game {
     let mut cells = ponko::streaming::CellStreamer::new(TILE, LOAD, KEEP);
     let mut tiles: HashMap<(i32, i32), Tile> = HashMap::new();
     // Finished tiles waiting for the GPU, nearest first (kept between frames).
@@ -290,7 +290,7 @@ fn streaming(game: Game, bench: bool, shot: Option<String>, soak: Option<TileCou
             ctx.scene3d.lighting.shadow_distance = 500.0;
             ctx.scene3d.camera.far = LOAD + TILE;
             // Fog thick enough that tiles appear behind it, not at an edge.
-            ctx.scene3d.sky.fog_density = 0.0007;
+            ctx.scene3d.sky.fog_density = 0.0003;
             ctx.scene3d.sky.fog_height = 40.0;
             ctx.scene3d.sky.fog_falloff = 90.0;
             ctx.scene3d.camera.position = vec3(0.0, height(0.0, 0.0) + 60.0, 0.0);

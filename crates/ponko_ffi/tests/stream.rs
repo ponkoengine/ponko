@@ -1,7 +1,9 @@
 //! Streaming through the C API: the cell streamer, tile data built on
 //! another thread, and freeing meshes and terrain tiles.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::create_material;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
@@ -68,10 +70,7 @@ unsafe extern "C" fn stream(ctx: *mut PonkoCtx, user: *mut c_void) {
             b: 1.0,
             a: 1.0,
         };
-        assert_eq!(
-            ponko_ctx_create_material(ctx, &ponko_material_desc(white), &mut ground),
-            PONKO_OK
-        );
+        assert_eq!(create_material(ctx, &ponko_material_desc(white), &mut ground), PONKO_OK);
         // Built on another thread, uploaded on the game's.
         let data = std::thread::spawn(|| {
             let heights = vec![2.0f32; 17 * 17];
@@ -141,10 +140,7 @@ unsafe extern "C" fn far_ground(ctx: *mut PonkoCtx, user: *mut c_void) {
             b: 0.2,
             a: 1.0,
         };
-        assert_eq!(
-            ponko_ctx_create_material(ctx, &ponko_material_desc(green), &mut ground),
-            PONKO_OK
-        );
+        assert_eq!(create_material(ctx, &ponko_material_desc(green), &mut ground), PONKO_OK);
         // 2 km sampled every 16 m (128 squares, 2 x 2 meshes), cells of 128 m.
         let heights = vec![1.0f32; 129 * 129];
         let corner = PonkoVec2 { x: -1024.0, y: -1024.0 };

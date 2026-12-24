@@ -79,7 +79,7 @@ fn japanese_composition_shows_inline_and_commits_into_the_focused_field() {
         .expect(4, ScenarioCheck::ui("a").focused(true).text(""))
         .expect(5, ScenarioCheck::ui("a").text("日本"))
         .duration(6);
-    let (_, report) = game(&log, "a").run_headless_scenario(scenario, form);
+    let (_, report) = game(&log, "a").run_headless_scenario_with(scenario, form);
     report.assert_passed();
 
     assert!(at(&log, 0).ime_allowed, "focusing a text input allows IME");
@@ -123,7 +123,7 @@ fn pinyin_keys_belong_to_the_ime_while_composing() {
         .at(10, InputEvent::Key(Key::Enter, true))
         .at(11, InputEvent::Key(Key::Enter, false))
         .duration(12);
-    let (_, report) = game(&log, "a").run_headless_scenario(scenario, form);
+    let (_, report) = game(&log, "a").run_headless_scenario_with(scenario, form);
     report.assert_passed();
     assert_eq!(at(&log, 4).text, "Hi ", "Backspace mid-composition deletes nothing");
     assert_eq!(at(&log, 4).preedit.as_deref(), Some("zhon"));
@@ -149,7 +149,7 @@ fn hangul_commits_syllable_by_syllable_while_the_next_one_composes() {
         .ime(7, ImeEvent::Commit("글".into()))
         .expect(7, ScenarioCheck::ui("a").text("한글"))
         .duration(8);
-    let (_, report) = game(&log, "a").run_headless_scenario(scenario, form);
+    let (_, report) = game(&log, "a").run_headless_scenario_with(scenario, form);
     report.assert_passed();
     assert_eq!(at(&log, 4).text, "한");
     assert_eq!(at(&log, 4).preedit.as_deref(), Some("ㄱ"));
@@ -173,7 +173,7 @@ fn a_cancelled_composition_leaves_the_field_and_escape_with_the_ime() {
         .ime(5, ImeEvent::Disabled)
         .expect(5, ScenarioCheck::ui("a").text("ok"))
         .duration(6);
-    let (_, report) = game(&log, "a").run_headless_scenario(scenario, form);
+    let (_, report) = game(&log, "a").run_headless_scenario_with(scenario, form);
     report.assert_passed();
     assert_eq!(at(&log, 1).preedit.as_deref(), Some("にほん"));
     assert_eq!(at(&log, 2).preedit, None);
@@ -213,7 +213,7 @@ fn clicking_another_field_mid_composition_drops_it_instead_of_moving_it() {
             assert_eq!(ctx.input.preedit(), "", "the engine cancelled the composition");
         }
     });
-    let (_, report) = game.run_headless_scenario(scenario, form);
+    let (_, report) = game.run_headless_scenario_with(scenario, form);
     report.assert_passed();
     assert_eq!(at(&log, 1).preedit.as_deref(), Some("にほ"));
     assert_eq!(at(&log, 2).preedit, None, "the old field stops showing it");
@@ -240,7 +240,7 @@ fn tab_or_a_system_moving_the_focus_mid_composition_drops_it() {
             ctx.ui.set_focus(a);
         }
     });
-    let (world, report) = game.run_headless_scenario(scenario, form);
+    let (world, report) = game.run_headless_scenario_with(scenario, form);
     report.assert_passed();
     assert_eq!(at(&log, 2).preedit, None);
     assert_eq!(at(&log, 4).preedit.as_deref(), Some("wen"));
@@ -259,7 +259,7 @@ fn a_field_that_takes_no_ime_turns_it_off_and_shows_no_preedit() {
         .type_text(3, "pin", "1234")
         .expect(3, ScenarioCheck::ui("pin").text("1234"))
         .duration(4);
-    let (_, report) = game(&log, "pin").run_headless_scenario(scenario, form);
+    let (_, report) = game(&log, "pin").run_headless_scenario_with(scenario, form);
     report.assert_passed();
     assert!(at(&log, 0).ime_allowed);
     assert!(!at(&log, 1).ime_allowed, "focusing the PIN field turns IME off");
@@ -285,7 +285,7 @@ fn the_ui_leaves_a_games_own_ime_setting_alone_without_a_text_input() {
                 ctx.input.feed_ime(ImeEvent::preedit("にほ", None));
             }
         })
-        .run_headless(3, form);
+        .run_headless_with(3, form);
     assert_eq!(
         allowed.borrow().as_slice(),
         &[(true, String::new()), (true, String::new()), (true, "にほ".to_string())]
@@ -312,7 +312,7 @@ fn ime_steps_survive_the_json_format() {
         scenario.to_json()
     );
     let log = Log::default();
-    let (_, report) = game(&log, "a").run_headless_scenario(scenario, form);
+    let (_, report) = game(&log, "a").run_headless_scenario_with(scenario, form);
     report.assert_passed();
     assert_eq!(at(&log, 2).preedit.as_deref(), Some("日本"));
     assert_eq!(at(&log, 4).preedit, None);

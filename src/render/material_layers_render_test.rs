@@ -79,12 +79,12 @@ const SAME: Tolerance = Tolerance {
 
 /// A dark, rough plastic.
 fn dark() -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::rgb(0.1, 0.1, 0.1),
         roughness: 1.0,
         metallic: 0.0,
         ..Default::default()
-    }
+    })
 }
 
 /// A linear 1x1 texture of `rgba`, in the stage's texture list.
@@ -184,10 +184,10 @@ fn a_clear_coat_adds_a_sharp_highlight_its_normal_map_moves() {
 #[test]
 fn sheen_tints_the_rim_with_its_color() {
     let Some(mut stage) = stage() else { return };
-    let black = MaterialDesc {
+    let black = literal!(MaterialDesc {
         color: Color::BLACK,
         ..dark()
-    };
+    });
     let plain = ball(&mut stage, black);
     let off = ball(
         &mut stage,
@@ -208,12 +208,12 @@ fn sheen_tints_the_rim_with_its_color() {
 #[test]
 fn specular_strength_color_and_index_of_refraction_change_the_highlight() {
     let Some(mut stage) = stage() else { return };
-    let glossy = MaterialDesc {
+    let glossy = literal!(MaterialDesc {
         color: Color::rgb(0.05, 0.05, 0.05),
         roughness: 0.25,
         metallic: 0.0,
         ..Default::default()
-    };
+    });
     let plain = ball(&mut stage, glossy);
     let same = ball(
         &mut stage,
@@ -248,12 +248,12 @@ fn specular_strength_color_and_index_of_refraction_change_the_highlight() {
 #[test]
 fn anisotropy_stretches_the_highlight_in_its_direction() {
     let Some(mut stage) = stage() else { return };
-    let metal = MaterialDesc {
+    let metal = literal!(MaterialDesc {
         color: Color::rgb(0.9, 0.9, 0.9),
         roughness: 0.2,
         metallic: 1.0,
         ..Default::default()
-    };
+    });
     stage.ctx.scene3d.lighting.ambient_intensity = 0.0;
     let plain = ball(&mut stage, metal);
     let off = ball(
@@ -285,12 +285,12 @@ fn anisotropy_stretches_the_highlight_in_its_direction() {
 fn iridescence_colors_the_reflection_of_a_white_sky() {
     let Some(mut stage) = stage() else { return };
     stage.ctx.scene3d.lighting.ambient_intensity = 1.0;
-    let mirror = MaterialDesc {
+    let mirror = literal!(MaterialDesc {
         color: Color::rgb(0.9, 0.9, 0.9),
         roughness: 0.3,
         metallic: 1.0,
         ..Default::default()
-    };
+    });
     let spread = |image: &Image| {
         pixels(image)
             .map(|(_, _, [r, g, b])| r.max(g).max(b) - r.min(g).min(b))

@@ -9,7 +9,7 @@ use crate::types::{PonkoColor, PonkoRect, PonkoTexture, PonkoVec2, texture_to_c,
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, invalid, write_text};
 use ponko::input::{
     ControllerFamily, Gamepad, GamepadAxis, GamepadButton, GamepadMotion, GamepadStick, GamepadTouchpadFinger, Glyph,
-    GlyphAtlas, Glyphs, InputDevice, Key, MouseButton, Rumble, TriggerEffect,
+    GlyphAtlas, Glyphs, InputDevice, Key, KeyboardHalf, MouseButton, Rumble, TriggerEffect,
 };
 use std::ffi::c_char;
 
@@ -45,6 +45,10 @@ pub enum PonkoDeviceKind {
     PONKO_DEVICE_KEYBOARD_MOUSE = 0,
     /// One gamepad; the slot is passed next to it.
     PONKO_DEVICE_GAMEPAD = 1,
+    /// Half of the keyboard, for `ponko_ctx_assign_player`: slot 0 is the
+    /// left half (W, A, S, D, Q, E, F, space, left Shift), slot 1 the right
+    /// (the arrows, Enter, right Shift, right Control).
+    PONKO_DEVICE_KEYBOARD_HALF = 2,
 }
 
 /// Glyph kinds for `PonkoGlyph::kind`, passed as `uint32_t`.
@@ -65,6 +69,10 @@ pub enum PonkoGlyphKind {
     PONKO_GLYPH_STICK = 3,
     /// A stick direction or trigger travel (`code` = PonkoGamepadAxis).
     PONKO_GLYPH_AXIS = 4,
+    /// A step of the mouse's wheel (`code` 0 up, 1 down, 2 left, 3 right).
+    PONKO_GLYPH_WHEEL = 5,
+    /// The mouse moved about.
+    PONKO_GLYPH_MOUSE_MOTION = 6,
 }
 
 /// One button-prompt image (Rust `Glyph`): a key, mouse button, or a
@@ -160,6 +168,7 @@ fn family_from_c(f: u32) -> Result<ControllerFamily, Failure> {
 fn device_to_c(device: InputDevice) -> (u32, u32) {
     match device {
         InputDevice::Gamepad(p) => (1, p.slot() as u32),
+        InputDevice::KeyboardHalf(half) => (2, u32::from(half == KeyboardHalf::Right)),
         _ => (0, 0),
     }
 }
@@ -168,6 +177,9 @@ fn device_from_c(kind: u32, slot: u32) -> Result<InputDevice, Failure> {
     match kind {
         0 => Ok(InputDevice::KeyboardMouse),
         1 => Ok(InputDevice::Gamepad(pad(slot)?)),
+        2 if slot == 0 => Ok(InputDevice::KeyboardHalf(KeyboardHalf::Left)),
+        2 if slot == 1 => Ok(InputDevice::KeyboardHalf(KeyboardHalf::Right)),
+        2 => Err(invalid("a keyboard's half is 0 (left) or 1 (right)")),
         _ => Err(invalid("unknown device kind")),
     }
 }
@@ -179,6 +191,8 @@ fn glyph_to_c(g: Glyph) -> PonkoGlyph {
         Glyph::Button(f, b) => (2, family_to_c(f), b as u32),
         Glyph::Stick(f, s) => (3, family_to_c(f), u32::from(s == GamepadStick::Right)),
         Glyph::Axis(f, a) => (4, family_to_c(f), a as u32),
+        Glyph::Wheel(step) => (5, 0, step as u32),
+        Glyph::MouseMotion => (6, 0, 0),
         _ => (u32::MAX, 0, 0),
     };
     PonkoGlyph { kind, family, code }
@@ -206,6 +220,8 @@ pub(crate) fn glyph_from_c(g: PonkoGlyph) -> Result<Glyph, Failure> {
             family()?,
             crate::keys::gamepad_axis_from_c(g.code).ok_or_else(|| invalid("unknown gamepad axis"))?,
         ),
+        5 => Glyph::Wheel(crate::actions::wheel_step(g.code)?),
+        6 => Glyph::MouseMotion,
         _ => return Err(invalid("unknown glyph")),
     })
 }
@@ -670,6 +686,88 @@ pub unsafe extern "C" fn ponko_ctx_action_glyphs(
                 device_from_c(kind, pad_slot)?
             };
             write_glyphs(c.input.action_glyphs_for(name, device), out_glyphs, capacity, out_count)
+        })
+    })
+}
+
+/// An action as one player of a shared screen has it
+/// (`ponko_ctx_player_action`): the fields for its kind, the others 0.
+/// ```
+/// let a = ponko_ffi::PonkoPlayerAction::default();
+/// assert!(!a.down && a.axis == 0.0);
+/// ```
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PonkoPlayerAction {
+    /// The stick or the four keys, y down.
+    pub axis2: PonkoVec2,
+    /// From -1 to 1.
+    pub axis: f32,
+    /// Held.
+    pub down: bool,
+    /// Went down since this kind of system last ran.
+    pub pressed: bool,
+    /// Came up since then.
+    pub released: bool,
+}
+
+/// Action `name` for `player` (from 0), read on their own device only (Rust
+/// `Input::player`). Nothing is down for a player without one, for a number
+/// no player can have, and for an unknown name.
+/// ```
+/// assert_ne!(unsafe { ponko_ffi::ponko_ctx_player_action(std::ptr::null_mut(), 0, c"jump".as_ptr(), std::ptr::null_mut()) } as u32, 0);
+/// ```
+/// # Safety
+/// Context must be live or null; `name` NUL-terminated; `value` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_player_action(
+    ctx: *mut PonkoCtx,
+    player: u32,
+    name: *const c_char,
+    value: *mut PonkoPlayerAction,
+) -> PonkoStatus {
+    // SAFETY: caller supplies callback context, string and output.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let name = text(name)?;
+            let input = c.input.player(player as usize);
+            out(
+                value,
+                PonkoPlayerAction {
+                    axis2: to_c(input.action_axis2(name)),
+                    axis: input.action_axis(name),
+                    down: input.action_down(name),
+                    pressed: input.action_pressed(name),
+                    released: input.action_released(name),
+                },
+            )
+        })
+    })
+}
+
+/// The glyphs that show action `name`'s binding to `player`, on their own
+/// device (Rust `PlayerInput::action_glyphs`); otherwise as
+/// `ponko_ctx_action_glyphs`.
+/// ```
+/// assert_ne!(unsafe { ponko_ffi::ponko_ctx_player_action_glyphs(std::ptr::null_mut(), 0, c"jump".as_ptr(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 0);
+/// ```
+/// # Safety
+/// Context must be live or null; `name` NUL-terminated; `out_glyphs` holds
+/// `capacity` glyphs (or is null with 0); `out_count` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_player_action_glyphs(
+    ctx: *mut PonkoCtx,
+    player: u32,
+    name: *const c_char,
+    out_glyphs: *mut PonkoGlyph,
+    capacity: usize,
+    out_count: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: caller supplies callback context, string and outputs.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let glyphs = c.input.player(player as usize).action_glyphs(text(name)?);
+            write_glyphs(glyphs, out_glyphs, capacity, out_count)
         })
     })
 }

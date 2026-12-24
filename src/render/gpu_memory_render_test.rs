@@ -6,7 +6,7 @@ use std::process::Command;
 
 use super::memory::{AllocationKind, BufferUsage, GpuAllocation, MemoryClass as C, MemoryTally, adapter_bytes};
 use super::quality_render_test::Fixture;
-use crate::perf::GpuMemory;
+use super::report::GpuMemory;
 use crate::render::GraphicsQuality;
 
 /// A 720p window: frame targets of a realistic size next to the shadow maps.
@@ -120,10 +120,10 @@ fn quality_presets_change_shadows_atlases_and_frame_targets_as_they_ask() {
         // Ultra's 4096² cascades and 8192² atlas fit.
         assert!(high.shadows < ultra.shadows && high.atlases < ultra.atlases);
     }
-    // Low draws at two thirds of the size without reflections or
-    // antialiasing; High at full size with both.
+    // Low draws at two thirds of the size without reflections, and keeps the
+    // full-size history it is rebuilt from; High at full size with them.
     assert!(
-        low.frame_targets * 2 < high.frame_targets,
+        low.frame_targets < high.frame_targets,
         "low {} against high {}",
         low.frame_targets,
         high.frame_targets

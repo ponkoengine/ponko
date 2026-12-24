@@ -240,7 +240,7 @@ impl Rig {
     }
 
     fn upload(&self, image: &compressed::CompressedImage) -> wgpu::Texture {
-        super::blocks::upload(&self.gpu.device, &self.gpu.queue, "compressed test", &[image])
+        super::blocks::upload(&self.gpu.device, &self.gpu.queue, "compressed test", &[image], false)
     }
 }
 
@@ -385,4 +385,64 @@ fn bc5_normal_maps_keep_x_and_y() {
     let d = diff_within(&swapped, &reference, BC7);
     eprintln!("BC5 with X and Y swapped (negative control): {d}");
     assert!(!d.within(BC7), "{d}");
+}
+
+/// A normal map and an ORM map cooked without a word about what they are
+/// (blocks in the sRGB format, as the cook makes of any picture) draw as
+/// their PNGs do: a packaged game looks like the game in development.
+#[test]
+fn maps_cooked_as_pictures_light_a_surface_as_their_pngs_do() {
+    use super::water_kit_render_test::{image, offscreen};
+    use crate::prelude::*;
+    use crate::render::{MaterialDesc, MeshData, Model};
+    let draw = |file: &[u8], normal: bool, name: &str| {
+        let mut ctx = offscreen((128, 128), None, false)?;
+        ctx.scene3d.camera.position = vec3(0.0, 3.0, 0.01);
+        ctx.scene3d.camera.look_at(Vec3::ZERO);
+        let limits = crate::assets::ImageLimits::default();
+        let map = ctx.gfx.try_decode_texture(file, name, limits).expect("a texture");
+        let mut material = MaterialDesc::color(Color::rgb(0.6, 0.6, 0.6));
+        if normal {
+            material.normal_map = Some(map);
+        } else {
+            material.orm_map = Some(map);
+            material.roughness = 1.0;
+            material.metallic = 1.0;
+        }
+        let material = ctx.gfx.create_material(material);
+        let mesh = ctx.gfx.create_mesh(&MeshData::plane(2.0), material);
+        ctx.world.spawn((crate::d3::Transform::default(), Model::new(mesh)));
+        Some(image(&mut ctx, name))
+    };
+    // What a map read as a color gives the shader: its values made linear.
+    let mut as_color = ::image::load_from_memory(CARD_PNG).unwrap().to_rgba8();
+    for p in as_color.pixels_mut() {
+        for c in &mut p.0[..3] {
+            let v = f32::from(*c) / 255.0;
+            let linear = if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            };
+            *c = (linear * 255.0).round() as u8;
+        }
+    }
+    let mut misread = std::io::Cursor::new(Vec::new());
+    as_color.write_to(&mut misread, ::image::ImageFormat::Png).unwrap();
+    for normal in [true, false] {
+        let what = if normal { "normal map" } else { "orm map" };
+        let Some(png) = draw(CARD_PNG, normal, &format!("{what} png")) else {
+            return;
+        };
+        let cooked = draw(CARD_BC7, normal, &format!("{what} cooked")).unwrap();
+        let color = draw(misread.get_ref(), normal, &format!("{what} read as color")).unwrap();
+        let apart = |a: &Image, b: &Image| {
+            let sum: u32 = a.rgba.iter().zip(&b.rgba).map(|(a, b)| u32::from(a.abs_diff(*b))).sum();
+            sum as f32 / a.rgba.len() as f32
+        };
+        let (same, other) = (apart(&png, &cooked), apart(&png, &color));
+        eprintln!("{what}: the cooked file {same} from the PNG, read as a color {other}");
+        assert!(same < 1.5, "{what}: cooked, it draws as the PNG does: {same} apart");
+        assert!(other > 4.0 * same.max(0.2), "{what}: negative control: {other} apart");
+    }
 }

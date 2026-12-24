@@ -244,7 +244,7 @@ fn frames(paths: &[String], load: Load) -> (Vec<Duration>, Option<u64>, Duration
             }
             since_system = thread_cpu();
         })
-        .run_headless(FRAMES, |_| {});
+        .run_headless(FRAMES);
     let w = work.borrow().clone();
     let r = *ready_at.borrow();
     let worst = *wall.borrow();
@@ -308,7 +308,7 @@ mod tests {
         let path = dir.join("grid.glb");
         std::fs::write(&path, grid_glb(3)).unwrap();
         let path = path.to_str().unwrap().to_string();
-        Game::new("t", 1, 1).run_headless(0, move |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
             let mesh = ctx.gfx.load_mesh(&path);
             assert!(ctx.gfx.is_live(mesh));
         });

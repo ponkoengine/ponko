@@ -34,8 +34,8 @@ fn config(stun_urls: *const c_char, bind: *const c_char) -> Result<ponko::net::r
 }
 
 #[cfg(feature = "webrtc")]
-fn io(e: std::io::Error) -> crate::Failure {
-    crate::invalid_owned(format!("webrtc: {e}"))
+fn failed(e: ponko::prelude::Error) -> crate::Failure {
+    crate::invalid_owned(ponko::prelude::Error::new(e.kind(), format!("webrtc: {}", e.message())))
 }
 
 /// Hosts a message endpoint that takes up to `max_clients` (1..=1024)
@@ -78,7 +78,8 @@ pub unsafe extern "C" fn ponko_net_messages_rtc_host(
         #[cfg(feature = "webrtc")]
         {
             let config = config(stun_urls, bind)?;
-            let net = ponko::net::NetMessages::host_rtc(lobby.client.signaling(), config, max_clients).map_err(io)?;
+            let net =
+                ponko::net::NetMessages::host_rtc(lobby.client.signaling(), config, max_clients).map_err(failed)?;
             // SAFETY: forwarded caller contract.
             unsafe { crate::ctx::out(out_endpoint, crate::messages::wrap(net)) }
         }
@@ -133,7 +134,7 @@ pub unsafe extern "C" fn ponko_net_messages_rtc_join(
         {
             let config = config(stun_urls, bind)?;
             let net =
-                ponko::net::NetMessages::join_rtc(lobby.client.signaling(), u64::from(host), config).map_err(io)?;
+                ponko::net::NetMessages::join_rtc(lobby.client.signaling(), u64::from(host), config).map_err(failed)?;
             // SAFETY: forwarded caller contract.
             unsafe { crate::ctx::out(out_endpoint, crate::messages::wrap(net)) }
         }

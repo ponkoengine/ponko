@@ -34,7 +34,7 @@ impl Dxc {
                 .is_some_and(|part| part.as_os_str().eq_ignore_ascii_case(DLL))
         }) {
             return Err(format!(
-                "{} conflicts with the packaged {DLL}; set windows-dxc = false to supply your own DLL",
+                "{} conflicts with the packaged {DLL}; set `windows_dxc` to false in the project file to supply your own DLL",
                 conflict.path.display()
             ));
         }
@@ -89,7 +89,7 @@ fn download(url: &str) -> Result<Vec<u8>, String> {
         ])
         .stderr(Stdio::inherit())
         .output()
-        .map_err(|e| format!("can't download DirectX Shader Compiler: {e}; install curl or set windows-dxc = false"))?;
+        .map_err(|e| format!("can't download DirectX Shader Compiler: {e}; install curl or set `windows_dxc` to false in the project file"))?;
     if !result.status.success() {
         return Err(format!("DirectX Shader Compiler download failed ({})", result.status));
     }
@@ -237,10 +237,12 @@ mod tests {
 
     #[test]
     fn opt_out_and_other_platforms_skip_the_dxc_download() {
-        use serde_json::json;
-
         with_cache("skip", |cache| {
-            let parsed = layout::Metadata::from_cargo(&json!({"ponko": {"windows-dxc": false}}), None).unwrap();
+            let parsed = layout::Metadata::from_project(
+                r#"{ "format": "ponko-project", "version": 1, "package": { "windows_dxc": false } }"#,
+                "assets/project.json",
+            )
+            .unwrap();
             for (triple, enabled) in [
                 ("x86_64-pc-windows-msvc", parsed.windows_dxc.unwrap_or(true)),
                 ("aarch64-apple-darwin", true),

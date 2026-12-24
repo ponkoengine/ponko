@@ -12,7 +12,7 @@
 //! asset types ([`Assets::load_with`]), data files that fill resources and
 //! components and follow their files ([`Assets::load_resource`] and the
 //! `load_*_json` calls), saving scenes and prefabs
-//! ([`Assets::save_scene`], [`Assets::save_prefab`]), and what hot reload
+//! ([`Ctx::save_scene`](crate::ctx::Ctx::save_scene), [`Ctx::save_prefab`](crate::ctx::Ctx::save_prefab)), and what hot reload
 //! changed this frame ([`Assets::reloaded_files`],
 //! [`Assets::reloaded_textures`]). Textures, fonts, meshes and shaders load
 //! through `ctx.gfx` and sounds through `ctx.audio`; they read the same
@@ -45,7 +45,7 @@
 //!     speed: f32,
 //! }
 //!
-//! Game::new("assets", 1, 1).run_headless(0, |ctx| {
+//! Game::new("assets", 1, 1).run_headless_with(0, |ctx| {
 //!     ctx.assets
 //!         .add_source(MemorySource::new("built-in").with("rules.json", r#"{"speed": 30}"#));
 //!     ctx.assets.load_resource::<Rules>(&mut ctx.world, "rules.json");
@@ -74,17 +74,22 @@ use serde_json::{Value, json};
 
 use crate::hot_reload::Asset;
 use crate::reflect::WorldReflect;
-use crate::scene::{PREFAB_FORMAT, PREFAB_VERSION};
 
 pub(crate) mod group;
-mod pack;
+pub(crate) mod named;
+pub(crate) mod pack;
+pub(crate) mod parts;
+mod shapes;
 pub(crate) mod sniff;
+
+pub use crate::material_file::{MaterialBlend, MaterialFile, MaterialParam, ParamValue};
 pub use group::{
     AssetGroup, DEFAULT_GROUP_FRAME_BUDGET_MS, GroupId, GroupProgress, GroupState, GroupStats, SliceLoader,
 };
 pub use pack::{PackLimits, PackSource};
 #[cfg(all(target_arch = "wasm32", feature = "window"))]
 pub(crate) use pack::{parse_header as parse_pack_header, set_web_pack};
+pub use shapes::{BUILT_IN_MESHES, BUILT_IN_TEXTURES};
 
 /// A place named assets can be read from, other than the `assets/` folder:
 /// bytes embedded in the game, a pack file, a test fixture in memory.
@@ -92,7 +97,7 @@ pub(crate) use pack::{parse_header as parse_pack_header, set_web_pack};
 /// Add one with [`Assets::add_source`].
 /// Sources are asked in the order they were added, before the default
 /// `assets/` search; a source that doesn't have a name says so with an
-/// error of kind [`std::io::ErrorKind::NotFound`], and the next one is
+/// error of kind [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound), and the next one is
 /// asked. Any other error stops the search and is reported.
 ///
 /// [`MemorySource`] is a ready-made one.
@@ -135,14 +140,14 @@ pub trait AssetSource: 'static {
     fn id(&self) -> &str;
 
     /// The bytes of asset `name`, or an error of kind
-    /// [`NotFound`](std::io::ErrorKind::NotFound) if this source doesn't
+    /// [`NotFound`](crate::error::ErrorKind::NotFound) if this source doesn't
     /// have it.
     ///
     /// # Errors
     ///
     /// `NotFound` lets the next source try; any other error is reported to
     /// the caller of the load.
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>>;
+    fn read(&self, name: &str) -> Result<Vec<u8>, crate::error::Error>;
 
     /// Whether this source has asset `name`, without handing over its
     /// bytes. Used to tell which source a file a model refers to comes
@@ -150,10 +155,10 @@ pub trait AssetSource: 'static {
     /// instead of read again.
     ///
     /// The default reads it and checks the error is not
-    /// [`NotFound`](std::io::ErrorKind::NotFound); override it when that is
+    /// [`NotFound`](crate::error::ErrorKind::NotFound); override it when that is
     /// cheaper to answer (an index lookup).
     fn contains(&self, name: &str) -> bool {
-        !matches!(self.read(name), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+        !matches!(self.read(name), Err(e) if e.kind() == crate::error::ErrorKind::NotFound)
     }
 
     /// The size of asset `name` in bytes, if this source can tell without
@@ -171,6 +176,20 @@ pub trait AssetSource: 'static {
         let _ = name;
         None
     }
+
+    /// The names of all its assets, for
+    /// [`Assets::files_under`](crate::assets::Assets::files_under). The
+    /// default, none, is for sources that can't tell what they have (a
+    /// server asked by name).
+    ///
+    /// ```
+    /// use ponko::assets::{AssetSource, MemorySource};
+    /// let source = MemorySource::new("embedded").with("a.txt", "hello");
+    /// assert_eq!(source.names(), ["a.txt"]);
+    /// ```
+    fn names(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// An [`AssetSource`] holding its files in memory: assets embedded with
@@ -179,7 +198,7 @@ pub trait AssetSource: 'static {
 /// ```
 /// use ponko::assets::MemorySource;
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let mut pixel = Vec::new();
 ///     image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]))
 ///         .write_to(&mut std::io::Cursor::new(&mut pixel), image::ImageFormat::Png)
@@ -252,10 +271,14 @@ impl AssetSource for MemorySource {
         self.files.get(name).map(|b| b.len() as u64)
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn names(&self) -> Vec<String> {
+        self.files.keys().cloned().collect()
+    }
+
+    fn read(&self, name: &str) -> Result<Vec<u8>, crate::error::Error> {
         self.files.get(name).map(|b| b.to_vec()).ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::NotFound,
+            crate::error::Error::new(
+                crate::error::ErrorKind::NotFound,
                 format!("\"{name}\" is not in memory source \"{}\"", self.id),
             )
         })
@@ -484,10 +507,20 @@ impl Sources {
                 return Ok(Lookup::Cached(origin, value));
             }
         }
+        let made = if shapes::is(name) {
+            Some(shape_origin(name))
+        } else {
+            parts::split(name).map(|_| part_origin(name))
+        };
+        if let Some(origin) = made
+            && let Some(value) = cached(&origin)
+        {
+            return Ok(Lookup::Cached(origin, value));
+        }
         // A name from a pack (no loose file): cached without unpacking it again.
         let packs = self.packs();
         if !packs.is_empty()
-            && resolve(name).is_err()
+            && find_file(name).is_err()
             && let Some(pack) = packs.iter().find(|p| p.contains(name))
         {
             let origin = Origin::Source {
@@ -515,17 +548,28 @@ impl Sources {
         Ok(self.find(name)?.into_bytes()?)
     }
 
+    /// The size of asset `name` in bytes, if whoever has it can tell without
+    /// reading it.
+    #[cfg(feature = "3d")]
+    pub(crate) fn size(&self, name: &str) -> Option<u64> {
+        match self.list.iter().map(Slot::get).find(|s| s.contains(name)) {
+            Some(source) => source.size(name),
+            None => find_file(name).ok().and_then(|path| file_size(&path)),
+        }
+    }
+
     /// Where asset `name` would be found, without reading it: the first
     /// added source that [has](AssetSource::contains) it, else the default
     /// source's file. `None` if nothing has it.
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
     pub(crate) fn locate(&self, name: &str) -> Option<Origin> {
         match self.list.iter().map(Slot::get).find(|s| s.contains(name)) {
             Some(source) => Some(Origin::Source {
                 source: source.id().to_string(),
                 name: name.to_string(),
             }),
-            None => resolve(name).ok().map(Origin::File).or_else(|| {
+            None if shapes::is(name) => Some(shape_origin(name)),
+            None if let Some((file, _)) = parts::split(name) => self.locate(file).map(|_| part_origin(name)),
+            None => find_file(name).ok().map(Origin::File).or_else(|| {
                 self.packs()
                     .iter()
                     .find(|p| p.contains(name))
@@ -547,6 +591,19 @@ impl Sources {
     /// [`Io`](crate::error::ErrorKind::Io). The error names `name` as its path.
     pub(crate) fn find(&self, name: &str) -> Result<Found, crate::error::Error> {
         search(name, self.list.iter().map(Slot::get), self.packs(), &|| self.ids())
+    }
+
+    /// The names that start with `prefix` in every place an asset is looked
+    /// for, sorted, each once.
+    pub(crate) fn files_under(&self, prefix: &str) -> Vec<String> {
+        let prefix = &*composed(prefix);
+        let mut names = loose_files_under(prefix);
+        names.extend(self.list.iter().flat_map(|s| s.get().names()));
+        names.extend(self.packs().iter().flat_map(|p| p.names().map(str::to_string)));
+        names.retain(|n| n.starts_with(prefix));
+        names.sort_unstable();
+        names.dedup();
+        names
     }
 
     /// The ids of the added sources, quoted, for messages.
@@ -581,9 +638,13 @@ impl Sources {
                     };
                     return ReadPlan::Now(Ok((origin, bytes)));
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) if e.kind() == crate::error::ErrorKind::NotFound => {}
                 Err(e) => {
-                    let message = format!("asset source \"{}\" could not read \"{name}\": {e}", source.id());
+                    let message = format!(
+                        "asset source \"{}\" could not read \"{name}\": {}",
+                        source.id(),
+                        e.message()
+                    );
                     return ReadPlan::Now(Err(
                         crate::error::Error::new(crate::error::ErrorKind::Io, message).with_path(name)
                     ));
@@ -610,6 +671,22 @@ impl Sources {
     }
 }
 
+/// Where built-in shape `name` is said to come from.
+fn shape_origin(name: &str) -> Origin {
+    Origin::Source {
+        source: shapes::SOURCE.to_string(),
+        name: name.to_string(),
+    }
+}
+
+/// Where `name`, an object of a model, is said to come from.
+fn part_origin(name: &str) -> Origin {
+    Origin::Source {
+        source: parts::SOURCE.to_string(),
+        name: name.to_string(),
+    }
+}
+
 /// Finds asset `name`: in `sources` in order, then the default source,
 /// then `packs`; `ids` lists the added sources for the message.
 fn search<'a>(
@@ -618,6 +695,21 @@ fn search<'a>(
     packs: &[PackSource],
     ids: &dyn Fn() -> Vec<String>,
 ) -> Result<Found, crate::error::Error> {
+    if named::refused(name) {
+        let message = format!(
+            "\"{name}\" lies outside of the game: a world, a level or a prefab names files in assets/, and only the \
+             game's code opens others"
+        );
+        return Err(crate::error::Error::not_found(name, message));
+    }
+    if let Some((file, _)) = parts::split(name) {
+        // What is read of it is picked from the whole file.
+        let found = search(file, sources, packs, ids)?;
+        return Ok(Found {
+            origin: part_origin(name),
+            bytes: Some(found.into_bytes()?),
+        });
+    }
     for source in sources {
         match source.read(name) {
             Ok(bytes) => {
@@ -629,21 +721,31 @@ fn search<'a>(
                     bytes: Some(bytes),
                 });
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) if e.kind() == crate::error::ErrorKind::NotFound => {}
             Err(e) => {
-                let message = format!("asset source \"{}\" could not read \"{name}\": {e}", source.id());
+                let message = format!(
+                    "asset source \"{}\" could not read \"{name}\": {}",
+                    source.id(),
+                    e.message()
+                );
                 return Err(crate::error::Error::new(crate::error::ErrorKind::Io, message).with_path(name));
             }
         }
     }
-    let e = match resolve(name) {
+    if let Some(bytes) = shapes::read(name) {
+        return Ok(Found {
+            origin: shape_origin(name),
+            bytes: Some(bytes),
+        });
+    }
+    let wrong = match find_file(name) {
         Ok(path) => {
             return Ok(Found {
                 origin: Origin::File(path),
                 bytes: None,
             });
         }
-        Err(e) => e,
+        Err(wrong) => wrong,
     };
     // Loose files win over the packs, so a file can be patched (and
     // hot reloaded) beside a pack.
@@ -658,18 +760,18 @@ fn search<'a>(
                     bytes: Some(bytes),
                 }),
                 Err(err) => {
-                    let message = format!("asset pack {} could not read \"{name}\": {err}", pack.id());
+                    let message = format!("asset pack {} could not read \"{name}\": {}", pack.id(), err.message());
                     Err(crate::error::Error::new(crate::error::ErrorKind::Io, message).with_path(name))
                 }
             };
         }
     }
-    let mut message = e;
+    let ids = ids();
+    let mut message = missing_message(name, wrong.as_deref(), packs, !ids.is_empty());
     if !packs.is_empty() {
         let ids: Vec<&str> = packs.iter().map(|p| p.id()).collect();
         message.push_str(&format!("\nAsset packs searched after them: {}", ids.join(", ")));
     }
-    let ids = ids();
     if !ids.is_empty() {
         message.push_str(&format!("\nAsset sources searched first: {}", ids.join(", ")));
     }
@@ -730,7 +832,7 @@ impl BackgroundRead {
         if let Some(source) = self.sources.iter().find(|s| s.contains(name)) {
             return source.size(name);
         }
-        if let Ok(path) = resolve(name) {
+        if let Ok(path) = find_file(name) {
             return file_size(&path);
         }
         self.packs.iter().find(|p| p.contains(name)).and_then(|p| p.size(name))
@@ -793,9 +895,19 @@ impl SharedSources {
     }
 
     /// As [`Sources::locate`].
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
     pub(crate) fn locate(&self, name: &str) -> Option<Origin> {
         self.0.borrow().locate(name)
+    }
+
+    /// As [`Sources::size`].
+    #[cfg(feature = "3d")]
+    pub(crate) fn size(&self, name: &str) -> Option<u64> {
+        self.0.borrow().size(name)
+    }
+
+    /// As [`Sources::files_under`].
+    pub(crate) fn files_under(&self, prefix: &str) -> Vec<String> {
+        self.0.borrow().files_under(prefix)
     }
 
     /// As [`Sources::has`].
@@ -821,6 +933,7 @@ impl SharedSources {
 }
 
 /// Folders we look in for `assets/`, in order:
+/// 0. the editor's levels that aren't saved (`played.rs`)
 /// 1. next to `Cargo.toml` when started with `cargo run` (`CARGO_MANIFEST_DIR`)
 /// 2. next to the executable (shipped games)
 /// 3. the bundle's `Contents/Resources` when the executable is in a macOS
@@ -844,6 +957,9 @@ pub(crate) struct AssetRoot {
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn labelled_asset_roots() -> Vec<AssetRoot> {
     let mut found: Vec<(PathBuf, &'static str)> = Vec::new();
+    if let Some(dir) = crate::played::asked(crate::played::EDITS) {
+        found.push((PathBuf::from(dir), "not saved yet in the editor"));
+    }
     if let Some(dir) = std::env::var_os("CARGO_MANIFEST_DIR") {
         found.push((PathBuf::from(dir).join("assets"), "next to Cargo.toml"));
     }
@@ -874,6 +990,32 @@ pub(crate) fn labelled_asset_roots() -> Vec<AssetRoot> {
     roots
 }
 
+/// The folder of the game being developed: the closest one with an
+/// `assets` folder and a `Cargo.toml` or `CMakeLists.txt`, from Cargo's
+/// package folder, the program or the working directory upwards. `None` for
+/// a game that was shipped. The Blender add-on finds the same folder from a
+/// `.blend` in it.
+#[cfg(all(feature = "3d", feature = "window", not(target_arch = "wasm32")))]
+pub(crate) fn project_folder() -> Option<PathBuf> {
+    let package = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
+    let starts = [package, std::env::current_exe().ok(), std::env::current_dir().ok()];
+    starts.iter().flatten().find_map(|start| project_above(start))
+}
+
+/// [`project_folder`], from `start` upwards.
+#[cfg(all(feature = "3d", feature = "window", not(target_arch = "wasm32")))]
+fn project_above(start: &Path) -> Option<PathBuf> {
+    start
+        .ancestors()
+        .find(|folder| {
+            folder.join("assets").is_dir()
+                && ["Cargo.toml", "CMakeLists.txt"]
+                    .iter()
+                    .any(|file| folder.join(file).is_file())
+        })
+        .map(Path::to_path_buf)
+}
+
 /// The `Contents/Resources` folder of the macOS app bundle whose
 /// `Contents/MacOS` folder is `exe_dir`, if it is one.
 #[cfg(not(target_arch = "wasm32"))]
@@ -888,22 +1030,232 @@ fn bundle_resources(exe_dir: &Path) -> Option<PathBuf> {
 /// Resolves `name` (relative to `assets/`) to an existing file.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn resolve(name: &str) -> Result<PathBuf, String> {
-    let labelled = labelled_asset_roots();
-    for root in &labelled {
+    find_file(name).map_err(|wrong| missing_message(name, wrong.as_deref(), &[], false))
+}
+
+/// `name` with its accents composed: `é`, not `e` and a mark. The two look the
+/// same and are other bytes: keyboards type the first, macOS programs give
+/// files the second. Packs, packages and the web's file list have the first.
+pub(crate) fn composed(name: &str) -> std::borrow::Cow<'_, str> {
+    use unicode_normalization::UnicodeNormalization;
+    if name.is_ascii() {
+        return name.into();
+    }
+    name.nfc().collect::<String>().into()
+}
+
+/// The file `name` (relative to `assets/`) in the first folder that has it.
+///
+/// # Errors
+/// If none has it, with the name to write instead when one has it under a
+/// name that only this system takes for the same: in another case (macOS and
+/// Windows), with `\\` (Windows), or with `./` or `//` in it. A pack, a web
+/// server and most Linux disks compare names byte for byte, so a game must
+/// not get used to such a name. How its accents are written is no such
+/// slip, as nobody sees it: any way finds the file, here and there.
+#[cfg(not(target_arch = "wasm32"))]
+fn find_file(name: &str) -> Result<PathBuf, Option<String>> {
+    if named::refused(name) {
+        return Err(None);
+    }
+    let mut wrong = None;
+    for root in labelled_asset_roots() {
         let candidate = root.path.join(name);
         if candidate.is_file() {
+            match real_name(&root.path, name) {
+                None => {
+                    named::opened(name);
+                    return Ok(candidate);
+                }
+                Some(real) => wrong = wrong.or(Some(real)),
+            }
+        } else if !name.is_ascii()
+            && let Some(candidate) = other_accents(&root.path, name)
+        {
             return Ok(candidate);
         }
     }
-    let existing: Vec<bool> = labelled.iter().map(|root| root.path.is_dir()).collect();
-    let working_dir = std::env::current_dir().ok();
-    Err(not_found_message(name, &labelled, &existing, working_dir.as_deref()))
+    Err(wrong)
 }
+
+/// The files under every asset folder whose names may start with `prefix`:
+/// those of the folder it names, and of the folders in it. Files that begin
+/// with a dot are the system's.
+#[cfg(not(target_arch = "wasm32"))]
+fn loose_files_under(prefix: &str) -> Vec<String> {
+    /// Deeper than any game's folders: a link to a folder above ends here.
+    const DEEPEST: usize = 32;
+    let folder = prefix.rsplit_once('/').map_or("", |(folder, _)| folder);
+    let mut names = Vec::new();
+    // Only what lies in assets/, as in a pack.
+    if Path::new(folder).is_absolute() || folder.split('/').any(|part| part == "..") {
+        return names;
+    }
+    for root in labelled_asset_roots() {
+        let mut folders = vec![(root.path.join(folder), folder.to_string(), 0)];
+        while let Some((path, name, depth)) = folders.pop() {
+            for entry in std::fs::read_dir(&path).into_iter().flatten().flatten() {
+                let file = entry.file_name();
+                let Some(file) = file.to_str().filter(|f| !f.starts_with('.')) else {
+                    continue;
+                };
+                let full = if name.is_empty() {
+                    composed(file).into_owned()
+                } else {
+                    format!("{name}/{}", composed(file))
+                };
+                let path = entry.path();
+                if !path.is_dir() {
+                    names.push(full);
+                } else if depth < DEEPEST {
+                    folders.push((path, full, depth + 1));
+                }
+            }
+        }
+    }
+    names
+}
+
+/// Web builds: the names of the fetched files.
+#[cfg(target_arch = "wasm32")]
+fn loose_files_under(prefix: &str) -> Vec<String> {
+    web_files::with(|files| files.keys().filter(|name| name.starts_with(prefix)).cloned().collect())
+}
+
+/// The file `name` under `root` whose accents are written another way, on a
+/// disk that takes the two for different names (Linux).
+#[cfg(not(target_arch = "wasm32"))]
+fn other_accents(root: &Path, name: &str) -> Option<PathBuf> {
+    let mut path = root.to_path_buf();
+    for part in name.split('/') {
+        let real = spelled(&path, part);
+        if composed(&real) != composed(part) {
+            return None;
+        }
+        path.push(real);
+    }
+    path.is_file().then_some(path)
+}
+
+/// The name of the file at `root.join(name)` as it is spelled on the disk, if
+/// that isn't `name`. Names that leave the folder (absolute ones, `../x`)
+/// can't be packed at all and are left alone.
+#[cfg(not(target_arch = "wasm32"))]
+fn real_name(root: &Path, name: &str) -> Option<String> {
+    if Path::new(name).is_absolute() || climbs_out(name) {
+        return None;
+    }
+    let clean = if cfg!(windows) || !name.contains('\\') {
+        beside("", name)
+    } else {
+        name.to_string() // a plain character of the name here
+    };
+    let mut folder = root.to_path_buf();
+    let mut real = String::with_capacity(clean.len());
+    for part in clean.split('/') {
+        let part = spelled(&folder, part);
+        folder.push(&part);
+        if !real.is_empty() {
+            real.push('/');
+        }
+        real.push_str(&part);
+    }
+    (composed(&real) != composed(name)).then_some(real)
+}
+
+/// Whether `name` climbs out of the folder it is in.
+#[cfg(not(target_arch = "wasm32"))]
+fn climbs_out(name: &str) -> bool {
+    let mut deep = 0_i32;
+    name.split(['/', '\\']).any(|part| {
+        deep += match part {
+            "" | "." => 0,
+            ".." => -1,
+            _ => 1,
+        };
+        deep < 0
+    })
+}
+
+/// How `name` in `folder` is spelled there. Folders are listed once and
+/// remembered, and listed again for a name that isn't in the list.
+#[cfg(not(target_arch = "wasm32"))]
+fn spelled(folder: &Path, name: &str) -> String {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, PoisonError};
+    static LISTED: Mutex<Option<HashMap<PathBuf, HashSet<String>>>> = Mutex::new(None);
+
+    let mut listed = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
+    let listed = listed.get_or_insert_default();
+    if listed.get(folder).is_some_and(|names| names.contains(name)) {
+        return name.to_string();
+    }
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return name.to_string();
+    };
+    let names: HashSet<String> = entries
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    let real = if names.contains(name) {
+        None
+    } else {
+        let plain = |n: &str| composed(n).to_lowercase();
+        let alike = names.iter().filter(|n| plain(n) == plain(name));
+        // The same but for how the accents are written, else for the case.
+        alike.min_by_key(|n| (composed(n) != composed(name), *n)).cloned()
+    };
+    listed.insert(folder.to_path_buf(), names);
+    real.unwrap_or_else(|| name.to_string())
+}
+
+/// The error for `name`, which no loose file and none of `packs` has;
+/// `wrong`: the name a file has that [`find_file`] found under `name`;
+/// `sourced`: whether the game added sources of its own.
+#[cfg(not(target_arch = "wasm32"))]
+fn missing_message(name: &str, wrong: Option<&str>, packs: &[PackSource], sourced: bool) -> String {
+    if let Some(real) = wrong {
+        return format!(
+            "\"{name}\" not found in assets/: the file there is called \"{real}\", so write that name. \
+             This system's disk takes both for the same file; a packaged game, a web page and Linux don't."
+        );
+    }
+    let labelled = labelled_asset_roots();
+    let existing: Vec<bool> = labelled.iter().map(|root| root.path.is_dir()).collect();
+    // Everything comes from the sources, as in the editor: no folder is
+    // meant, so none is missing.
+    if sourced && packs.is_empty() && !existing.contains(&true) {
+        return format!("\"{name}\" not found.");
+    }
+    let working_dir = std::env::current_dir().ok();
+    not_found_message(name, &labelled, &existing, working_dir.as_deref(), packs)
+}
+
+/// The error for `name`, which neither the fetched files nor `packs` have.
+#[cfg(target_arch = "wasm32")]
+fn missing_message(name: &str, _wrong: Option<&str>, packs: &[PackSource], _sourced: bool) -> String {
+    let mut known: Vec<String> = web_files::with(|files| files.keys().cloned().collect());
+    known.extend(packs.iter().flat_map(PackSource::names).map(str::to_string));
+    let known: Vec<&str> = known.iter().map(String::as_str).collect();
+    format!(
+        "\"{name}\" not found in assets/. Web builds load the files listed in assets/index.json; \
+         is it listed there?{}",
+        nearby_assets(name, &[], &known)
+    )
+}
+
+pub(crate) use ponko_base::path::beside;
 
 /// The message of [`resolve`] for `name`, found in none of `roots`
 /// (`exists[i]`: whether `roots[i]` is a folder).
 #[cfg(not(target_arch = "wasm32"))]
-fn not_found_message(name: &str, roots: &[AssetRoot], exists: &[bool], working_dir: Option<&Path>) -> String {
+fn not_found_message(
+    name: &str,
+    roots: &[AssetRoot],
+    exists: &[bool],
+    working_dir: Option<&Path>,
+    packs: &[PackSource],
+) -> String {
     let searched: Vec<String> = roots
         .iter()
         .zip(exists)
@@ -913,12 +1265,16 @@ fn not_found_message(name: &str, roots: &[AssetRoot], exists: &[bool], working_d
         })
         .collect();
     let paths: Vec<PathBuf> = roots.iter().map(|root| root.path.clone()).collect();
+    let packed: Vec<&str> = packs.iter().flat_map(PackSource::names).collect();
+    // A packaged game has a pack instead of the folder.
+    let no_folder = if packs.is_empty() {
+        no_folder_hint(roots, exists, working_dir)
+    } else {
+        String::new()
+    };
     format!(
         "\"{name}\" not found in assets/. Looked in:\n{}",
-        searched.join("\n")
-            + &nearby_assets(name, &paths)
-            + &path_hint(name, &paths)
-            + &no_folder_hint(roots, exists, working_dir)
+        searched.join("\n") + &nearby_assets(name, &paths, &packed) + &path_hint(name, &paths, &packed) + &no_folder
     )
 }
 
@@ -948,10 +1304,10 @@ fn no_folder_hint(roots: &[AssetRoot], exists: &[bool], working_dir: Option<&Pat
 /// that starts with the `assets/` folder itself (names are relative to it)
 /// and one written with Windows separators (names use `/` everywhere).
 #[cfg(not(target_arch = "wasm32"))]
-fn path_hint(name: &str, roots: &[PathBuf]) -> String {
+fn path_hint(name: &str, roots: &[PathBuf], packed: &[&str]) -> String {
     let fixed = name.replace('\\', "/");
     let relative = fixed.strip_prefix("assets/").unwrap_or(&fixed);
-    let exists = |n: &str| roots.iter().any(|r| r.join(n).is_file());
+    let exists = |n: &str| packed.contains(&n) || roots.iter().any(|r| r.join(n).is_file());
     if relative == name {
         return String::new();
     }
@@ -968,52 +1324,74 @@ fn path_hint(name: &str, roots: &[PathBuf]) -> String {
     format!("\nHint: {why}: try \"{relative}\" ({found})")
 }
 
-/// Suggestions are bounded to the requested folder, only on lookup failure.
-#[cfg(not(target_arch = "wasm32"))]
-fn nearby_assets(name: &str, roots: &[PathBuf]) -> String {
-    let requested = Path::new(name);
-    let filename = requested
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_lowercase();
-    let mut nearby = Vec::new();
-    let mut every = Vec::new();
+/// The names like `name`: files in its folder on the disk, and of `packed`
+/// (full names) also those that differ in case or are in another folder.
+/// Only looked for when a lookup failed.
+fn nearby_assets(name: &str, roots: &[PathBuf], packed: &[&str]) -> String {
+    let (folder, filename) = name.rsplit_once('/').unwrap_or(("", name));
+    let filename = filename.to_lowercase();
+    let stem = |file: &str| Path::new(file).file_stem().map(|s| s.to_string_lossy().to_lowercase());
+    let full = |file: &str| {
+        if folder.is_empty() {
+            file.to_string()
+        } else {
+            format!("{folder}/{file}")
+        }
+    };
+    // What to show, and the whole name.
+    let mut nearby: Vec<String> = Vec::new();
+    let mut every: Vec<(String, String)> = Vec::new();
     for root in roots {
-        let folder = root.join(requested.parent().unwrap_or_else(|| Path::new("")));
-        if let Ok(entries) = std::fs::read_dir(folder) {
+        if let Ok(entries) = std::fs::read_dir(root.join(folder)) {
             for entry in entries.take(256).flatten() {
-                let candidate = entry.file_name().to_string_lossy().into_owned();
-                let lower = candidate.to_lowercase();
-                let common = lower.chars().zip(filename.chars()).take_while(|(a, b)| a == b).count();
-                if lower == filename || common >= 2 || Path::new(&candidate).file_stem() == requested.file_stem() {
-                    nearby.push(candidate.clone());
-                }
-                every.push(candidate);
+                let file = entry.file_name().to_string_lossy().into_owned();
+                every.push((file.clone(), full(&file)));
             }
+        }
+    }
+    let mut elsewhere = None;
+    for &packed in packed {
+        let (its_folder, file) = packed.rsplit_once('/').unwrap_or(("", packed));
+        if its_folder == folder {
+            every.push((file.to_string(), packed.to_string()));
+        } else if its_folder.to_lowercase() == folder.to_lowercase() {
+            every.push((packed.to_string(), packed.to_string()));
+        } else if file.to_lowercase() == filename {
+            nearby.push(packed.to_string());
+            elsewhere.get_or_insert(packed.to_string());
+        }
+    }
+    let file_of = |full: &str| full.rsplit('/').next().unwrap_or_default().to_lowercase();
+    for (shown, whole) in &every {
+        let lower = file_of(whole);
+        let common = lower.chars().zip(filename.chars()).take_while(|(a, b)| a == b).count();
+        if lower == filename || common >= 2 || stem(&lower) == stem(&filename) {
+            nearby.push(shown.clone());
         }
     }
     // The closest name by edits (a swapped pair of letters, one missing or
     // extra, another case), whatever it starts with.
-    let known: Vec<&str> = every.iter().map(String::as_str).collect();
-    let closest = crate::suggest::suggestions(&filename, &known)
+    let known: Vec<String> = every.iter().map(|(_, whole)| file_of(whole)).collect();
+    let names: Vec<&str> = known.iter().map(String::as_str).collect();
+    let closest = crate::suggest::suggestions(&filename, &names)
         .first()
-        .map(ToString::to_string);
-    nearby.extend(closest.clone());
+        .and_then(|&closest| known.iter().position(|k| k == closest))
+        .map(|i| every[i].clone());
+    nearby.extend(closest.iter().map(|(shown, _)| shown.clone()));
     nearby.sort();
     nearby.dedup();
     nearby.truncate(8);
-    let did_you_mean = closest.map_or(String::new(), |closest| {
-        let parent = name.rsplit_once('/').map_or("", |(parent, _)| parent);
-        let path = if parent.is_empty() {
-            closest
-        } else {
-            format!("{parent}/{closest}")
-        };
-        format!("\nDid you mean \"{path}\"?")
-    });
+    let did_you_mean = closest
+        .map(|(_, whole)| whole)
+        .or(elsewhere)
+        .map_or(String::new(), |whole| format!("\nDid you mean \"{whole}\"?"));
+    let place = if roots.is_empty() {
+        ""
+    } else {
+        ", or place the file under one of these assets/ folders"
+    };
     format!(
-        "\nCheck spelling and case, or place the file under one of these assets/ folders. Nearby names: {}{did_you_mean}",
+        "\nCheck spelling and case{place}. Nearby names: {}{did_you_mean}",
         if nearby.is_empty() {
             "(none)".into()
         } else {
@@ -1026,6 +1404,24 @@ fn nearby_assets(name: &str, roots: &[PathBuf]) -> String {
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     std::fs::read(path)
+}
+
+/// Where asset `name` is on the disk, or would be if it were there; `None`
+/// for one in a pack.
+pub(crate) fn place_of(sources: &SharedSources, name: &str) -> Option<PathBuf> {
+    if named::refused(name) {
+        return None;
+    }
+    match sources.locate(name) {
+        Some(Origin::File(file)) => Some(file),
+        Some(_) => None,
+        #[cfg(target_arch = "wasm32")]
+        None => None,
+        #[cfg(not(target_arch = "wasm32"))]
+        None if Path::new(name).is_absolute() => Some(name.into()),
+        #[cfg(not(target_arch = "wasm32"))]
+        None => write_path(&asset_roots(), name).ok(),
+    }
 }
 
 /// Where [`write`] puts `name` given asset folders `roots`: over the first
@@ -1045,10 +1441,16 @@ pub(crate) fn write_path(roots: &[PathBuf], name: &str) -> Result<PathBuf, Strin
 
 /// Writes `name` (relative to `assets/`): over the file where [`resolve`]
 /// finds it, else into the first `assets/` folder that exists (or the first
-/// one, created). Returns where it went.
+/// one, created). Returns where it went. The file is replaced whole: a
+/// failure or a crash leaves the old one, and a hot reload never reads half
+/// of the new one.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn write(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    let path = write_path(&asset_roots(), name)?;
+    // The editor's copies of what isn't saved go with this run.
+    let edits = crate::played::asked(crate::played::EDITS).map(PathBuf::from);
+    let mut roots = asset_roots();
+    roots.retain(|root| Some(root) != edits.as_ref());
+    let path = write_path(&roots, name)?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
     }
@@ -1060,52 +1462,14 @@ pub(crate) fn write(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
             path.display()
         ));
     }
-    std::fs::write(&path, bytes).map_err(|e| format!("could not write {}: {e}", path.display()))?;
+    crate::storage::replace_file(&path, bytes).map_err(|e| format!("could not write {}: {e}", path.display()))?;
     Ok(path)
-}
-
-/// Files in folder `dir` of `assets/` ending in `.{extension}`, as asset
-/// names (`"prefabs/palm.json"`), sorted, from every assets folder found.
-#[cfg(all(not(target_arch = "wasm32"), feature = "inspector"))]
-pub(crate) fn list(dir: &str, extension: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    for root in asset_roots() {
-        let Ok(entries) = std::fs::read_dir(root.join(dir)) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_file()
-                && path.extension().is_some_and(|e| e == extension)
-                && let Some(file) = path.file_name().and_then(|f| f.to_str())
-            {
-                names.push(format!("{dir}/{file}"));
-            }
-        }
-    }
-    names.sort();
-    names.dedup();
-    names
-}
-
-/// Web builds list their file manifest (see [`web_manifest`]).
-#[cfg(all(target_arch = "wasm32", feature = "inspector"))]
-pub(crate) fn list(dir: &str, extension: &str) -> Vec<String> {
-    let prefix = format!("{dir}/");
-    let suffix = format!(".{extension}");
-    let mut names: Vec<String> = web_manifest()
-        .into_iter()
-        .filter(|n| n.starts_with(&prefix) && !n[prefix.len()..].contains('/') && n.ends_with(&suffix))
-        .collect();
-    names.sort();
-    names
 }
 
 /// The web build's file manifest: the files fetched from the names in
 /// `assets/index.json` (with the files the editor saved in the browser),
 /// and the files in the page's asset pack. Sorted, each once.
 #[cfg(target_arch = "wasm32")]
-#[cfg_attr(not(feature = "inspector"), allow(dead_code))]
 pub(crate) fn web_manifest() -> Vec<String> {
     let mut names: Vec<String> = web_files::with(|files| files.keys().cloned().collect());
     for pack in pack::default_packs() {
@@ -1119,48 +1483,33 @@ pub(crate) fn web_manifest() -> Vec<String> {
 /// The bytes of `name` in the web build's file manifest (a fetched or
 /// saved file, else the page's asset pack).
 #[cfg(target_arch = "wasm32")]
-#[cfg_attr(not(feature = "inspector"), allow(dead_code))]
 pub(crate) fn read_web_asset(name: &str) -> Option<Vec<u8>> {
-    if let Some(bytes) = web_files::with(|files| files.get(name).map(|b| b.to_vec())) {
+    if let Some(bytes) = web_files::with(|files| files.get(&*composed(name)).map(|b| b.to_vec())) {
         return Some(bytes);
     }
     let pack = pack::default_packs().iter().find(|p| p.contains(name))?;
     pack.read(name).ok()
 }
 
-/// Web builds without the editor can't write files.
-#[cfg(all(target_arch = "wasm32", not(feature = "editor")))]
+/// Web builds can't write files.
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn write(name: &str, _: &[u8]) -> Result<PathBuf, String> {
     Err(format!("can't save \"{name}\": web builds have no files"))
 }
 
-/// With the editor, web builds keep what they save in the browser's
-/// storage (see `editor::web`): it is read from there from now on, and
-/// again when the page is loaded next.
-#[cfg(all(target_arch = "wasm32", feature = "editor"))]
-pub(crate) fn write(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    crate::editor::web::keep(name, bytes)?;
-    web_files::insert(name.to_string(), bytes.to_vec());
-    Ok(PathBuf::from(name))
-}
-
 /// [`write`] for the public save calls: a failure is
 /// [`ErrorKind::Io`](crate::error::ErrorKind::Io) naming `name`, or
-/// [`Unsupported`](crate::error::ErrorKind::Unsupported) in web builds without
-/// the editor, which have no files.
+/// [`Unsupported`](crate::error::ErrorKind::Unsupported) in web builds, which
+/// have no files.
 pub(crate) fn write_asset(name: &str, bytes: &[u8]) -> Result<(), crate::error::Error> {
-    let kind = if cfg!(all(target_arch = "wasm32", not(feature = "editor"))) {
+    let kind = if cfg!(target_arch = "wasm32") {
         crate::error::ErrorKind::Unsupported
     } else {
         crate::error::ErrorKind::Io
     };
     write(name, bytes)
         .map(|_| ())
-        .map_err(|e| crate::error::Error::new(kind, e).with_path(name))?;
-    // The first save of a web build asks to keep the browser's storage.
-    #[cfg(feature = "editor")]
-    crate::editor::web::saved_a_file();
-    Ok(())
+        .map_err(|e| crate::error::Error::new(kind, e).with_path(name))
 }
 
 /// Reads an asset file found by [`resolve`] as UTF-8 text.
@@ -1224,51 +1573,28 @@ mod web_files {
             files.get_or_insert_with(HashMap::new).insert(name, bytes.into());
         }
     }
-
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
-    pub(super) fn remove(name: &str) {
-        #[cfg(not(target_feature = "atomics"))]
-        FILES.with(|files| files.borrow_mut().remove(name));
-        #[cfg(target_feature = "atomics")]
-        {
-            use std::sync::TryLockError;
-            // As in `insert`: spins instead of waiting.
-            let mut files = loop {
-                match FILES.try_write() {
-                    Ok(files) => break files,
-                    Err(TryLockError::Poisoned(files)) => break files.into_inner(),
-                    Err(TryLockError::WouldBlock) => std::hint::spin_loop(),
-                }
-            };
-            if let Some(files) = files.as_mut() {
-                files.remove(name);
-            }
-        }
-    }
 }
 
 /// Stores a fetched asset for later loads (web builds).
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn insert_web_file(name: String, bytes: Vec<u8>) {
-    web_files::insert(name, bytes);
-}
-
-/// Drops a file the editor saved and then reverted, when the build has no
-/// file of that name (web builds; the page's asset pack is left alone).
-#[cfg(all(target_arch = "wasm32", feature = "editor"))]
-pub(crate) fn remove_web_file(name: &str) {
-    web_files::remove(name);
+    web_files::insert(composed(&name).into_owned(), bytes);
 }
 
 #[cfg(target_arch = "wasm32")]
+#[allow(dead_code, reason = "some features ask for paths in a browser")]
 pub(crate) fn resolve(name: &str) -> Result<PathBuf, String> {
-    if web_files::with(|files| files.contains_key(name)) {
-        Ok(PathBuf::from(name))
+    find_file(name).map_err(|wrong| missing_message(name, wrong.as_deref(), &[], false))
+}
+
+/// Web builds: the fetched files, whose names are compared byte for byte.
+#[cfg(target_arch = "wasm32")]
+fn find_file(name: &str) -> Result<PathBuf, Option<String>> {
+    let name = composed(name);
+    if web_files::with(|files| files.contains_key(&*name)) {
+        Ok(PathBuf::from(&*name))
     } else {
-        Err(format!(
-            "\"{name}\" not found in assets/. Web builds load the files listed in assets/index.json; \
-             is it listed there?"
-        ))
+        Err(None)
     }
 }
 
@@ -1588,10 +1914,57 @@ pub(crate) fn decode_image(bytes: &[u8], path: &str, what: &str) -> Result<Image
         )
         .with_path(path));
     }
-    let by_magic = image::guess_format(bytes).ok();
-    let format = by_magic.or_else(|| image::ImageFormat::from_path(path).ok());
+    let rgba = decode_pixels(bytes, path, what, 4)?.into_rgba8();
+    Ok(Image {
+        width: rgba.width(),
+        height: rgba.height(),
+        rgba: rgba.into_raw(),
+    })
+}
+
+/// Decodes a picture of light (an environment) into linear RGB floats. HDR
+/// and EXR files hold that already; every other image, read as
+/// [`decode_image`] reads it (so a cooked one too), holds sRGB colors.
+#[cfg(feature = "3d")]
+pub(crate) fn decode_light(bytes: &[u8], path: &str, what: &str) -> Result<image::Rgb32FImage, crate::error::Error> {
+    use image::ImageFormat::{Hdr, OpenExr};
+    if matches!(image_format(bytes, path).1, Some(Hdr | OpenExr)) {
+        return Ok(decode_pixels(bytes, path, what, 16)?.into_rgb32f());
+    }
+    let image = decode_image(bytes, path, what)?;
+    let linear: [f32; 256] = std::array::from_fn(|v| {
+        let v = v as f32 / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    Ok(image::Rgb32FImage::from_fn(image.width, image.height, |x, y| {
+        let at = (y as usize * image.width as usize + x as usize) * 4;
+        image::Rgb(std::array::from_fn(|c| linear[usize::from(image.rgba[at + c])]))
+    }))
+}
+
+/// The format of an image file: whether its first bytes say so, and it.
+fn image_format(bytes: &[u8], path: &str) -> (bool, Option<image::ImageFormat>) {
+    match image::guess_format(bytes) {
+        Ok(format) => (true, Some(format)),
+        Err(_) => (false, image::ImageFormat::from_path(path).ok()),
+    }
+}
+
+/// [`decode_image`] in the file's own pixels, of up to `pixel_bytes` each:
+/// the limit on decoded bytes counts 4 for each.
+fn decode_pixels(
+    bytes: &[u8],
+    path: &str,
+    what: &str,
+    pixel_bytes: u64,
+) -> Result<image::DynamicImage, crate::error::Error> {
+    let (by_magic, format) = image_format(bytes, path);
     if let Some(format) = format.filter(|f| !f.reading_enabled()) {
-        return Err(format_unavailable(format, what, path, by_magic.is_some()));
+        return Err(format_unavailable(format, what, path, by_magic));
     }
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes));
     match format {
@@ -1616,7 +1989,7 @@ pub(crate) fn decode_image(bytes: &[u8], path: &str, what: &str) -> Result<Image
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(in_force.max_side);
     limits.max_image_height = Some(in_force.max_side);
-    limits.max_alloc = Some(in_force.max_bytes);
+    limits.max_alloc = Some(in_force.max_bytes.saturating_mul(pixel_bytes / 4));
     reader.limits(limits);
     let decoded = reader.decode().map_err(|e| match e {
         image::ImageError::Limits(_) => crate::error::Error::new(
@@ -1639,12 +2012,7 @@ pub(crate) fn decode_image(bytes: &[u8], path: &str, what: &str) -> Result<Image
         ),
     })?;
     check_image_size(u64::from(decoded.width()), u64::from(decoded.height()), path, what)?;
-    let rgba = decoded.into_rgba8();
-    Ok(Image {
-        width: rgba.width(),
-        height: rgba.height(),
-        rgba: rgba.into_raw(),
-    })
+    Ok(decoded)
 }
 
 /// Fuzzing entry point for texture files as a game ships them (`ponko
@@ -1673,7 +2041,22 @@ pub fn fuzz_texture(bytes: &[u8]) {
 }
 
 /// How to apply a loaded data file's text to the world (kept for reloads).
-pub(crate) type DataLoader = Box<dyn Fn(&mut World, &str) -> Result<(), crate::error::Error>>;
+pub(crate) type DataLoader = Box<dyn Fn(&mut World, &[u8]) -> Result<(), crate::error::Error>>;
+
+/// A [`DataLoader`] of a file that is UTF-8 text.
+pub(crate) fn text_loader(apply: impl Fn(&mut World, &str) -> Result<(), crate::error::Error> + 'static) -> DataLoader {
+    Box::new(move |world, bytes| {
+        let text = std::str::from_utf8(bytes)
+            .map_err(|e| crate::error::Error::new(crate::error::ErrorKind::Decode, format!("not UTF-8 text: {e}")))?;
+        apply(world, text)
+    })
+}
+
+/// Whether `path` is a table with cells rather than JSON.
+fn is_table(path: &str) -> bool {
+    let ending = path.rsplit('.').next().unwrap_or("");
+    ending.eq_ignore_ascii_case("csv") || ending.eq_ignore_ascii_case("tsv")
+}
 
 /// Asset files: `ctx.assets`.
 ///
@@ -1708,10 +2091,17 @@ pub struct Assets {
     pub(crate) reloaded_files: Vec<String>,
     /// Scratch for the watcher's changes, kept so checks don't allocate.
     pub(crate) reload_pending: Vec<(Asset, PathBuf, String)>,
+    /// When this frame's reloading began: what was said of a file before is
+    /// settled once it loads.
+    pub(crate) reload_began: Option<web_time::Instant>,
     /// How to apply each loaded data file's text (`load_resource`).
     pub(crate) data_loaders: Vec<DataLoader>,
     /// Parsed prefab files, by name (`Ctx::spawn_prefab`).
-    pub(crate) prefabs: HashMap<String, std::rc::Rc<crate::scene::PrefabFile>>,
+    pub(crate) prefabs: crate::scene::PrefabFiles,
+    /// Levels and maps read ahead, for one load each.
+    pub(crate) prepared: crate::scene::Prepared,
+    /// Changes to parts a prefab doesn't have that were said already.
+    pub(crate) reported_parts: std::collections::HashSet<String>,
     /// Fields of reflected components that name assets, and how to load
     /// them before a scene or prefab is spawned (`scene_asset_field`).
     pub(crate) scene_asset_fields: Vec<crate::scene::SceneAssetField>,
@@ -1725,7 +2115,7 @@ impl Assets {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.assets.hot_reload());
     /// });
     /// ```
@@ -1740,7 +2130,7 @@ impl Assets {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.assets.image_limits(), ponko::assets::ImageLimits::default());
     /// });
     /// ```
@@ -1763,7 +2153,7 @@ impl Assets {
     /// ```
     /// use ponko::assets::ImageLimits;
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // Avatars from players: nothing past 2 048 pixels or 16 MiB.
     ///     ctx.assets.set_image_limits(ImageLimits::new(2_048, 16 << 20));
     ///     assert_eq!(ctx.assets.image_limits().max_side, 2_048);
@@ -1799,7 +2189,7 @@ impl Assets {
     /// #         .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
     /// #     bytes
     /// # }
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_source(MemorySource::new("downloads").with("avatar.png", png(64)));
     ///     ctx.assets.add_source(MemorySource::new("built-in").with("logo.png", png(64)));
     ///     ctx.assets.set_source_image_limits("downloads", ImageLimits::new(32, 1 << 20));
@@ -1824,7 +2214,7 @@ impl Assets {
     /// ```
     /// use ponko::assets::{ImageLimits, MemorySource};
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.assets.source_image_limits("mods"), None);
     ///     ctx.assets.set_source_image_limits("mods", ImageLimits::new(1_024, 8 << 20));
     ///     assert_eq!(ctx.assets.source_image_limits("mods"), Some(ImageLimits::new(1_024, 8 << 20)));
@@ -1888,7 +2278,7 @@ impl Assets {
     /// Every load by name goes through it: [`load_texture`](crate::gfx::Graphics::load_texture),
     /// [`load_font`](crate::gfx::Graphics::load_font), [`load_resource`](Self::load_resource),
     /// [`load_scene`](crate::ctx::Ctx::load_scene), [`spawn_prefab`](crate::ctx::Ctx::spawn_prefab)
-    /// (and the textures their scenes name), [`load_sound`](crate::audio::Audio::load),
+    /// (and the textures their scenes name), [`load_sound`](crate::audio::Audio::load_sound),
     /// [`load_with`](Self::load_with) and, with the `3d` feature,
     /// meshes, skeletons and animation clips (and the files a glTF refers to),
     /// shaders, screen effects and compute passes.
@@ -1912,7 +2302,7 @@ impl Assets {
     ///     speed: f32,
     /// }
     ///
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_source(MemorySource::new("built-in").with("rules.json", r#"{"speed": 30}"#));
     ///     ctx.assets.load_resource::<Rules>(&mut ctx.world, "rules.json");
     ///     assert_eq!(ctx.world.resource::<Rules>().speed, 30.0);
@@ -1939,7 +2329,7 @@ impl Assets {
     /// ```
     /// use ponko::assets::MemorySource;
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets
     ///         .add_background_source(MemorySource::new("level-1").with("rules.json", r#"{"speed": 30}"#));
     ///     assert!(ctx.assets.has_source("level-1"));
@@ -1959,7 +2349,7 @@ impl Assets {
     /// ```
     /// use ponko::assets::MemorySource;
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.assets.has_source("built-in"));
     ///     ctx.assets.add_source(MemorySource::new("built-in"));
     ///     assert!(ctx.assets.has_source("built-in"));
@@ -1967,6 +2357,47 @@ impl Assets {
     /// ```
     pub fn has_source(&self, id: &str) -> bool {
         self.asset_sources.has(id)
+    }
+
+    /// The names of the assets that start with `prefix`, sorted, each once:
+    /// all files of a folder and the folders in it (`"data/vehicles/"`), so
+    /// that adding a vehicle is adding a file. It looks where the loads
+    /// look: in the sources a game added, the mounted mods, `assets/` and
+    /// the pack of a packaged game. No file is read, but the folder is, on
+    /// each call: ask in setup.
+    ///
+    /// ```
+    /// use ponko::assets::MemorySource;
+    /// # use ponko::prelude::*;
+    /// #[derive(serde::Deserialize)]
+    /// struct Vehicle { name: String, speed: f32 }
+    ///
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     ctx.assets.add_source(
+    ///         MemorySource::new("built-in")
+    ///             .with("data/vehicles/bus.json", r#"{"name": "Bus", "speed": 17}"#)
+    ///             .with("data/vehicles/truck.json", r#"{"name": "Truck", "speed": 14}"#),
+    ///     );
+    ///     let mut all = Vec::new();
+    ///     for file in ctx.assets.files_under("data/vehicles/") {
+    ///         let vehicle: Vehicle = ctx
+    ///             .assets
+    ///             .load_with(&file, |bytes| {
+    ///                 serde_json::from_slice(bytes).map_err(|e| Error::new(ErrorKind::Json, e.to_string()))
+    ///             })
+    ///             .unwrap();
+    ///         all.push(vehicle);
+    ///     }
+    ///     assert_eq!(all[0].name, "Bus");
+    ///     assert_eq!(all[1].speed, 14.0);
+    /// });
+    /// ```
+    ///
+    /// In a browser the files are those of the page's pack and of
+    /// `assets/index.json`. A source that can't list its files
+    /// ([`AssetSource::names`]) is left out.
+    pub fn files_under(&self, prefix: &str) -> Vec<String> {
+        self.asset_sources.files_under(prefix)
     }
 
     /// Reads asset `name` (from the added sources, then `assets/`) and
@@ -1984,7 +2415,7 @@ impl Assets {
     /// /// A level in a tiny made-up format: one row of tiles per line.
     /// struct Tiles(Vec<Vec<u8>>);
     ///
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_source(MemorySource::new("built-in").with("levels/one.tiles", "##.\n#..\n"));
     ///     let level = ctx
     ///         .assets
@@ -2008,6 +2439,7 @@ impl Assets {
         name: &str,
         decode: impl FnOnce(&[u8]) -> Result<T, crate::error::Error>,
     ) -> Result<T, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_with", name);
         let found = self.asset_sources.find(name)?;
         let origin = found.origin.clone();
         let bytes = found.into_bytes().map_err(|e| e.with_path(name))?;
@@ -2043,13 +2475,15 @@ impl Assets {
     ///     damage: f32,
     /// }
     ///
-    /// Game::new("Tuning", 800, 600).run(|ctx| {
-    ///     ctx.assets.load_resource::<Rules>(&mut ctx.world, "rules.json"); // {"speed": 30, "damage": 2}
-    ///     |ctx: &mut Ctx| {
-    ///         let speed = ctx.world.resource::<Rules>().speed;
-    ///         // ...
-    ///     }
-    /// });
+    /// Game::new("Tuning", 800, 600)
+    ///     .setup(|ctx| {
+    ///         ctx.assets.load_resource::<Rules>(&mut ctx.world, "rules.json"); // {"speed": 30, "damage": 2}
+    ///         |ctx: &mut Ctx| {
+    ///             let speed = ctx.world.resource::<Rules>().speed;
+    ///             // ...
+    ///         }
+    ///     })
+    ///     .run();
     /// ```
     #[track_caller]
     pub fn load_resource<R: Send + Sync + 'static + serde::de::DeserializeOwned>(
@@ -2071,10 +2505,11 @@ impl Assets {
         world: &mut World,
         path: &str,
     ) -> Result<(), crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_resource", path);
         self.load_data(
             world,
             path,
-            Box::new(|world: &mut World, text: &str| {
+            text_loader(|world: &mut World, text: &str| {
                 let value: R = serde_json::from_str(text)?;
                 world.insert_resource(value);
                 Ok(())
@@ -2082,9 +2517,78 @@ impl Assets {
         )
     }
 
-    /// Loads a string table file (see [`crate::locale`] for the format) into
+    /// Loads a CSV file as the [`Table<T>`](crate::table::Table) resource: a
+    /// typed row for each of the file's, found by its first column. With [hot
+    /// reload](crate::game::Game::hot_reload) on, saving the file in the
+    /// spreadsheet changes the running game; one with a mistake keeps the old
+    /// rows and says which row and column is wrong.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// #[derive(serde::Deserialize)]
+    /// struct Item {
+    ///     name: String,
+    ///     price: u32,
+    /// }
+    ///
+    /// ctx.assets.load_table::<Item>(&mut ctx.world, "items.csv");
+    /// let price = ctx.world.resource::<Table<Item>>()["bow"].price;
+    /// # }
+    /// ```
+    ///
+    /// Two files with the same kind of row need two types:
+    /// `struct Seed(Item);`.
+    ///
+    /// # Panics
+    /// If the file is missing or a cell doesn't fit its field, with the row
+    /// and the column. [`try_load_table`](Self::try_load_table) returns the
+    /// error instead.
+    #[track_caller]
+    pub fn load_table<T: Send + Sync + 'static + serde::de::DeserializeOwned>(
+        &mut self,
+        world: &mut World,
+        path: &str,
+    ) {
+        self.try_load_table::<T>(world, path).or_panic();
+    }
+
+    /// [`load_table`](Self::load_table), returning the error instead of
+    /// panicking: a failed load leaves the table as it was.
+    ///
+    /// # Errors
+    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if no source
+    /// has the file, or [`Decode`](crate::error::ErrorKind::Decode) with a line
+    /// for each mistake: `items.csv: row 14, price: "4O" is not a number`.
+    pub fn try_load_table<T: Send + Sync + 'static + serde::de::DeserializeOwned>(
+        &mut self,
+        world: &mut World,
+        path: &str,
+    ) -> Result<(), crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_table", path);
+        let name = path.to_string();
+        self.load_data(
+            world,
+            path,
+            Box::new(move |world: &mut World, bytes: &[u8]| {
+                let (table, unused) = crate::table::from_file::<T>(bytes)
+                    .map_err(|wrong| crate::error::Error::new(crate::error::ErrorKind::Decode, wrong.join("\n")))?;
+                for column in unused {
+                    ponko_base::say!(
+                        Warn in &name,
+                        "{name}: the game doesn't use the column \"{column}\" (name it \"#{column}\" if it is for people)"
+                    );
+                }
+                world.insert_resource(table);
+                Ok(())
+            }),
+        )
+    }
+
+    /// Loads a string table file (see [`crate::locale`] for the formats) into
     /// the [`Strings`](crate::locale::Strings) resource, which it adds if the
-    /// world has none. The first table loaded is the reference language and
+    /// world has none: a JSON file with one language, or a CSV file with a
+    /// column for each. The first language loaded is the reference language and
     /// the current one. With [hot reload](crate::game::Game::hot_reload) on,
     /// editing the file replaces the table while the game runs, and UI nodes
     /// that hold a key show the new text; a file that doesn't parse keeps
@@ -2094,7 +2598,7 @@ impl Assets {
     /// use ponko::assets::MemorySource;
     /// # use ponko::prelude::*;
     /// use ponko::locale::Strings;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_source(MemorySource::new("built-in")
     ///         .with("lang/en.json", r#"{"language": "en", "strings": {"play": "Play"}}"#)
     ///         .with("lang/es.json", r#"{"language": "es", "strings": {"play": "Jugar"}}"#));
@@ -2123,20 +2627,56 @@ impl Assets {
     /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if no source
     /// has the file, [`Decode`](crate::error::ErrorKind::Decode) if it isn't a
     /// valid string table, or [`Json`](crate::error::ErrorKind::Json) for malformed
-    /// JSON (see [`StringTable::from_json`](crate::locale::StringTable::from_json)).
+    /// JSON (see [`StringTable::from_json`](crate::locale::StringTable::from_json)
+    /// and [`all_from_csv`](crate::locale::StringTable::all_from_csv)).
     pub fn try_load_strings(&mut self, world: &mut World, path: &str) -> Result<(), crate::error::Error> {
-        self.load_data(
-            world,
-            path,
-            Box::new(|world: &mut World, text: &str| {
-                let table = crate::locale::StringTable::from_json(text)?;
-                if world.get_resource::<crate::locale::Strings>().is_none() {
-                    world.insert_resource(crate::locale::Strings::default());
+        self.load_languages(world, path, &[])
+    }
+
+    /// [`try_load_strings`](Self::try_load_strings); of a table with several
+    /// languages only those `listed`, in that order, unless it is empty.
+    pub(crate) fn load_languages(
+        &mut self,
+        world: &mut World,
+        path: &str,
+        listed: &[String],
+    ) -> Result<(), crate::error::Error> {
+        use crate::locale::{StringTable, Strings};
+        let _loading = crate::slow_frames::loading("load_strings", path);
+        let insert = |world: &mut World, tables: Vec<StringTable>| {
+            if world.get_resource::<Strings>().is_none() {
+                world.insert_resource(Strings::default());
+            }
+            let strings = world.resource_mut::<Strings>();
+            for table in tables {
+                strings.insert(table);
+            }
+        };
+        let apply = if is_table(path) {
+            let listed = listed.to_vec();
+            Box::new(move |world: &mut World, bytes: &[u8]| {
+                let wrong = |why: String| crate::error::Error::new(crate::error::ErrorKind::Decode, why);
+                let text = ponko_base::csv::decode(bytes).map_err(wrong)?;
+                let mut tables = StringTable::all_from_csv(&text)?;
+                if !listed.is_empty() {
+                    let mut all = tables;
+                    tables = Vec::with_capacity(listed.len());
+                    for language in &listed {
+                        let at = all.iter().position(|t| t.language() == language);
+                        let at = at.ok_or_else(|| wrong(format!("row 1: there is no column \"{language}\"")))?;
+                        tables.push(all.swap_remove(at));
+                    }
                 }
-                world.resource_mut::<crate::locale::Strings>().insert(table);
+                insert(world, tables);
                 Ok(())
-            }),
-        )
+            }) as DataLoader
+        } else {
+            text_loader(move |world: &mut World, text: &str| {
+                insert(world, vec![StringTable::from_json(text)?]);
+                Ok(())
+            })
+        };
+        self.load_data(world, path, apply)
     }
 
     /// Loads a JSON file into the reflected component `T` of `entity` (object
@@ -2189,7 +2729,7 @@ impl Assets {
         self.load_data(
             world,
             path,
-            Box::new(move |world: &mut World, text: &str| {
+            text_loader(move |world: &mut World, text: &str| {
                 let value: serde_json::Value = serde_json::from_str(text)?;
                 Ok(world.set_json(entity, &component, value)?)
             }),
@@ -2239,192 +2779,35 @@ impl Assets {
         self.load_data(
             world,
             path,
-            Box::new(move |world: &mut World, text: &str| {
+            text_loader(move |world: &mut World, text: &str| {
                 let value: serde_json::Value = serde_json::from_str(text)?;
                 Ok(world.set_resource_json(&name, value)?)
             }),
         )
     }
 
+    /// The JSON file `path`, read once: for the C functions that read lists.
+    #[doc(hidden)]
+    pub fn read_json_value(&self, path: &str) -> Result<serde_json::Value, crate::error::Error> {
+        let (_, text) = self.read_text(path)?;
+        serde_json::from_str(&text).map_err(|e| crate::error::json_syntax(&text, &e).context(path).with_path(path))
+    }
+
+    /// Reads `path`, hands it to `apply`, and does so again when it changes.
     pub(crate) fn load_data(
         &mut self,
         world: &mut World,
         path: &str,
         apply: DataLoader,
     ) -> Result<(), crate::error::Error> {
-        let (origin, text) = self.read_text(path)?;
-        apply(world, &text).map_err(|e| e.context(path).with_path(path))?;
+        let found = self.asset_sources.find(path)?;
+        let origin = found.origin.clone();
+        let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
+        apply(world, &bytes).map_err(|e| e.context(path).with_path(path))?;
         self.data_loaders.push(apply);
         if let Origin::File(file) = origin {
             self.watcher.watch(path, file, Asset::Data(self.data_loaders.len() - 1));
         }
-        Ok(())
-    }
-
-    /// The files the editor saved in this browser for this page, by asset
-    /// name, sorted: in web builds with the `editor` feature, where
-    /// [`save_scene`](Self::save_scene) and [`save_prefab`](Self::save_prefab)
-    /// keep files in the page's `localStorage`. Empty in other builds.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     // Desktop builds save to `assets/`, not to a browser.
-    ///     assert!(ctx.assets.browser_saves().is_empty());
-    /// });
-    /// ```
-    pub fn browser_saves(&self) -> Vec<String> {
-        #[cfg(feature = "editor")]
-        return crate::editor::web::saved().into_iter().map(|s| s.name).collect();
-        #[cfg(not(feature = "editor"))]
-        Vec::new()
-    }
-
-    /// Whether the browser keeps the editor's saves (see
-    /// [`browser_saves`](Self::browser_saves)) when it runs low on space:
-    /// in web builds with the `editor` feature the page looks before setup
-    /// whether its storage is persistent, and the first save on the page
-    /// asks the browser for that. `Some(true)` when it is (granted now or
-    /// on an earlier visit), `Some(false)` when it isn't (not asked yet, as
-    /// nothing was saved on this page, or refused: the saves may be
-    /// cleared, and the editor says so), `None` until the browser answers,
-    /// and always in other builds.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     assert_eq!(ctx.assets.browser_saves_persistent(), None); // no browser
-    /// });
-    /// ```
-    #[must_use]
-    pub fn browser_saves_persistent(&self) -> Option<bool> {
-        #[cfg(feature = "editor")]
-        return match crate::editor::web::persistence() {
-            crate::editor::web::Persistence::Unknown => None,
-            crate::editor::web::Persistence::Granted => Some(true),
-            crate::editor::web::Persistence::Refused | crate::editor::web::Persistence::NotAsked => Some(false),
-        };
-        #[cfg(not(feature = "editor"))]
-        None
-    }
-
-    /// Drops the copy of `path` saved in this browser (see
-    /// [`browser_saves`](Self::browser_saves)): from now on, and after the
-    /// page is loaded again, `path` is the build's own file, or no file if
-    /// the build has none. Returns whether a copy was saved; always `false`
-    /// outside web builds with the `editor` feature.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     assert_eq!(ctx.assets.revert_browser_save("levels/one.json"), Ok(false));
-    /// });
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::Io`](crate::error::ErrorKind::Io) if the browser's
-    /// storage can't be reached or refuses the removal.
-    pub fn revert_browser_save(&self, path: &str) -> Result<bool, crate::error::Error> {
-        #[cfg(feature = "editor")]
-        return crate::editor::web::forget(path)
-            .map_err(|e| crate::error::Error::new(crate::error::ErrorKind::Io, e).with_path(path));
-        #[cfg(not(feature = "editor"))]
-        {
-            let _ = path;
-            Ok(false)
-        }
-    }
-
-    /// Saves the world (its reflected components and resources) as a scene
-    /// in `assets/<path>`, over the file if it exists. Web builds save only
-    /// with the `editor` feature, into the browser's storage.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// ctx.assets.save_scene(&ctx.world, "levels/beach.json").expect("saved");
-    /// # }
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::Io`](crate::error::ErrorKind::Io) if the file can't be written
-    /// ([`Unsupported`](crate::error::ErrorKind::Unsupported) in web builds
-    /// without the `editor` feature).
-    pub fn save_scene(&self, world: &World, path: &str) -> Result<(), crate::error::Error> {
-        let text = serde_json::to_string_pretty(&world.save())?;
-        write_asset(path, text.as_bytes())
-    }
-
-    /// Saves entity `e` (its reflected components) as a prefab in
-    /// `assets/<path>`, for [`spawn_prefab`](crate::ctx::Ctx::spawn_prefab). Its
-    /// position isn't kept: each spawn says where. Web builds save only
-    /// with the `editor` feature, into the browser's storage.
-    ///
-    /// The prefab holds `e`'s children too: its [`PrefabParts`](crate::prelude::PrefabParts)
-    /// (if a prefab spawned it) and every entity attached to one of them,
-    /// by [`Attached`](crate::attach::Attached) or its 3D form, a skin or joint attachment, or a 3D
-    /// joint between two of them. Their transforms are saved relative to
-    /// `e`'s, and their references to each other are kept. Included prefabs
-    /// are saved as their entities, not as a link to their file. An entity
-    /// with no children is saved as a version-1 file, as before.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx, palm: Entity) {
-    /// ctx.assets.save_prefab(&ctx.world, palm, "prefabs/palm.json").expect("saved");
-    /// # }
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::BadHandle`](crate::error::ErrorKind::BadHandle) if `e` is dead,
-    /// [`Io`](crate::error::ErrorKind::Io) if the file can't be written
-    /// ([`Unsupported`](crate::error::ErrorKind::Unsupported) in web builds
-    /// without the `editor` feature).
-    pub fn save_prefab(&mut self, world: &World, e: Entity, path: &str) -> Result<(), crate::error::Error> {
-        let mut components = world.entity_json(e)?;
-        if let Some(t) = components.get_mut("Transform2D") {
-            t["position"] = json!([0.0, 0.0]);
-        }
-        // Spawning gives the root its parts again.
-        if let Value::Object(map) = &mut components {
-            map.remove("PrefabParts");
-        }
-        let members = crate::scene::prefab_members(world, e);
-        if members.len() == 1 {
-            let prefab = json!({ "format": PREFAB_FORMAT, "version": PREFAB_VERSION, "components": components });
-            let text = serde_json::to_string_pretty(&prefab)?;
-            write_asset(path, text.as_bytes())?;
-            if let Value::Object(components) = components {
-                let file = crate::scene::PrefabFile::single(components);
-                self.prefabs.insert(path.to_string(), std::rc::Rc::new(file));
-            }
-            return Ok(());
-        }
-        let mut entities = Vec::with_capacity(members.len());
-        for &m in &members {
-            let mut json = if m == e {
-                components.clone()
-            } else {
-                world.entity_json(m)?
-            };
-            if m != e {
-                crate::scene::relative_to(world, m, e, &mut json);
-            }
-            // Spawning gives the root its parts again.
-            if let Value::Object(map) = &mut json {
-                map.remove("PrefabParts");
-            }
-            entities.push(json!({ "entity": m.to_bits(), "components": json }));
-        }
-        let prefab =
-            json!({ "format": PREFAB_FORMAT, "version": crate::scene::PREFAB_TREE_VERSION, "entities": entities });
-        let text = serde_json::to_string_pretty(&prefab)?;
-        write_asset(path, text.as_bytes())?;
-        // Read back from the file's JSON next time, like any prefab.
-        self.prefabs.remove(path);
         Ok(())
     }
 
@@ -2448,6 +2831,7 @@ impl Assets {
     /// frame (with [hot reload](crate::game::Game::hot_reload) on). They keep their
     /// handles, so sprites show the new image by themselves; use this to redo
     /// anything you computed from an image, such as a level read from its pixels.
+    /// The handles in the list have the size the image has now.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -2461,14 +2845,52 @@ impl Assets {
         &self.reloaded_textures
     }
 
+    /// File `name` was read again without a mistake: what was said about it
+    /// before is settled.
+    pub(crate) fn settle(&self, name: &str) {
+        if let Some(began) = self.reload_began {
+            ponko_base::messages::repaired(name, began);
+        }
+    }
+
     pub(crate) fn report_reload(&mut self, name: String, applied: Result<(), String>) {
         match applied {
             Ok(()) => {
-                eprintln!("ponko: reloaded {name}");
+                self.settle(&name);
+                ponko_base::say!(Done in &name, "reloaded {name}");
                 self.reloaded_files.push(name);
             }
-            Err(e) => eprintln!("ponko: could not reload {name} (keeping the old one): {e}"),
+            Err(e) => ponko_base::say!(Error in &name, "could not reload {name} (keeping the old one): {e}"),
         }
+    }
+}
+
+/// Takes the references of `e`'s `components` to entities outside the prefab
+/// at `path` out of it, and says which they were: a copy spawned later, or in
+/// another level, can't find them.
+pub(crate) fn drop_references(
+    world: &World,
+    path: &str,
+    e: Entity,
+    inside: &std::collections::HashSet<Entity>,
+    components: &mut Value,
+) {
+    let label = |e: Entity| match world.get::<crate::hierarchy::EntityName>(e) {
+        Some(name) => format!("entity {} (\"{name}\")", e.to_bits()),
+        None => format!("entity {}", e.to_bits()),
+    };
+    for (component, field, to) in crate::reflect::drop_outside_references(world, components, inside) {
+        let place = if field.is_empty() {
+            component
+        } else {
+            format!("{component}.{field}")
+        };
+        ponko_base::say!(Warn in path,
+            "prefab {path}: `{place}` of {} names {}, which isn't in the prefab, so in a spawned copy it names \
+             nobody: set it after spawning, or attach that entity to the prefab's root before saving",
+            label(e),
+            label(to)
+        );
     }
 }
 
@@ -2483,7 +2905,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("Wall.PNG"), []).unwrap();
         std::fs::write(root.join("wall.jpg"), []).unwrap();
-        let suggestions = nearby_assets("wall.png", std::slice::from_ref(&root));
+        let suggestions = nearby_assets("wall.png", std::slice::from_ref(&root), &[]);
         assert!(suggestions.contains("Wall.PNG"), "{suggestions}");
         assert!(suggestions.contains("wall.jpg"), "{suggestions}");
         assert!(suggestions.contains("Check spelling and case"), "{suggestions}");
@@ -2504,6 +2926,47 @@ mod tests {
         assert!(err.message().contains("compressed-textures"), "{err}");
     }
 
+    /// The usual disks of macOS and Windows take `Hero.png` for `hero.png`;
+    /// a pack doesn't. On any system `./` and `//` are such slips too.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn a_name_only_this_disk_understands_is_told_the_real_one() {
+        let root = std::env::temp_dir().join(format!("ponko-real-names-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("Props")).unwrap();
+        std::fs::write(root.join("Props/crate.png"), []).unwrap();
+        assert_eq!(real_name(&root, "Props/crate.png"), None);
+        for wrong in [
+            "props/Crate.png",
+            "Props//crate.png",
+            "./Props/crate.png",
+            "Props/../Props/crate.png",
+        ] {
+            assert_eq!(real_name(&root, wrong).as_deref(), Some("Props/crate.png"), "{wrong}");
+        }
+        // A file added later is found, though the folder was listed before.
+        std::fs::write(root.join("Props/new.png"), []).unwrap();
+        assert_eq!(real_name(&root, "Props/new.png"), None);
+        assert_eq!(real_name(&root, "../elsewhere.png"), None, "outside: left alone");
+        // An accent typed as one character and one written as a letter and a
+        // mark are the same to who reads them.
+        std::fs::write(root.join("Props/cafe\u{301}.png"), []).unwrap();
+        assert_eq!(real_name(&root, "Props/caf\u{e9}.png"), None);
+        assert_eq!(real_name(&root, "Props/cafe\u{301}.png"), None);
+        assert!(other_accents(&root, "Props/caf\u{e9}.png").is_some());
+        assert_eq!(other_accents(&root, "Props/cafe.png"), None);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_name_missing_from_a_pack_lists_the_names_like_it() {
+        let packed = ["hero.png", "props/crate.png", "music/theme.ogg"];
+        let message = |name| nearby_assets(name, &[], &packed);
+        assert!(message("Hero.png").ends_with("hero.png\nDid you mean \"hero.png\"?"));
+        assert!(message("Props/crate.png").contains("Did you mean \"props/crate.png\"?"));
+        assert!(message("crate.png").contains("Did you mean \"props/crate.png\"?"));
+        assert!(message("volcano.glb").contains("(none)"));
+    }
+
     fn root(path: &str, reasons: &[&'static str]) -> AssetRoot {
         AssetRoot {
             path: PathBuf::from(path),
@@ -2517,7 +2980,7 @@ mod tests {
             root("/games/crabs/assets", &["next to the program"]),
             root("/home/me/assets", &["in the working directory"]),
         ];
-        let message = not_found_message("crab.png", &roots, &[false, false], Some(Path::new("/home/me")));
+        let message = not_found_message("crab.png", &roots, &[false, false], Some(Path::new("/home/me")), &[]);
         assert_eq!(
             message,
             "\"crab.png\" not found in assets/. Looked in:\n  \
@@ -2536,7 +2999,7 @@ mod tests {
             root("/src/crabs/assets", &["next to Cargo.toml", "in the working directory"]),
             root("/src/crabs/target/debug/assets", &["next to the program"]),
         ];
-        let message = not_found_message("crab.png", &roots, &[false, false], Some(Path::new("/src/crabs")));
+        let message = not_found_message("crab.png", &roots, &[false, false], Some(Path::new("/src/crabs")), &[]);
         assert!(
             message.contains("  /src/crabs/assets (next to Cargo.toml, in the working directory; no such folder)\n"),
             "{message}"
@@ -2553,7 +3016,7 @@ mod tests {
     #[test]
     fn an_existing_assets_folder_leaves_the_folder_hint_out() {
         let roots = [root("/src/crabs/assets", &["next to Cargo.toml"])];
-        let message = not_found_message("crab.png", &roots, &[true], None);
+        let message = not_found_message("crab.png", &roots, &[true], None, &[]);
         assert!(
             message.contains("  /src/crabs/assets (next to Cargo.toml)\n"),
             "{message}"
@@ -2604,7 +3067,7 @@ mod tests {
         assert_eq!(x.into_bytes().unwrap(), b"from a");
         assert_eq!(sources.find("y").unwrap().into_text("y").unwrap(), "only b");
         let missing = MemorySource::new("a").read("z").unwrap_err();
-        assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(missing.kind(), crate::error::ErrorKind::NotFound);
         let err = sources.find("definitely-not-here.png").err().unwrap();
         assert_eq!(err.kind(), crate::error::ErrorKind::NotFound);
         assert!(
@@ -2619,11 +3082,14 @@ mod tests {
         fn id(&self) -> &str {
             "read-only"
         }
-        fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+        fn read(&self, name: &str) -> Result<Vec<u8>, crate::error::Error> {
             match name {
                 "here" => Ok(b"x".to_vec()),
-                "broken" => Err(std::io::Error::other("disk on fire")),
-                _ => Err(std::io::ErrorKind::NotFound.into()),
+                "broken" => Err(crate::error::Error::new(crate::error::ErrorKind::Io, "disk on fire")),
+                _ => Err(crate::error::Error::new(
+                    crate::error::ErrorKind::NotFound,
+                    format!("no {name:?}"),
+                )),
             }
         }
     }

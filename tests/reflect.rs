@@ -32,9 +32,10 @@ fn playtest_build() {
     // ANCHOR: inspector
     Game::new("Playtest", 1280, 720)
         .inspector(true) // also in release builds: the ` key opens it
-        .run(|ctx| {
+        .setup(|ctx| {
             ctx.world.reflect::<Health>(); // editable in the inspector
-        });
+        })
+        .run();
     // ANCHOR_END: inspector
 }
 
@@ -132,6 +133,51 @@ fn failed_spawn_json_leaves_nothing_behind() {
     assert_eq!(w.len(), before);
 }
 
+/// Like `Collider`: with it alone the message says which of its fields is wrong.
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize, Component)]
+#[serde(default)]
+struct Shield {
+    shape: Shape,
+    facing: Option<Vec2>,
+    strength: f32,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+enum Shape {
+    Round { radius: f32 },
+}
+
+impl Default for Shape {
+    fn default() -> Self {
+        Shape::Round { radius: 1.0 }
+    }
+}
+
+#[test]
+fn a_value_that_does_not_fit_names_its_field() {
+    let mut w = world();
+    w.reflect::<Shield>();
+    let mut error = |value| {
+        let text = w.spawn_json(json!({ "Shield": value })).unwrap_err().to_string();
+        text.strip_prefix("bad value for `Shield`: ")
+            .expect("names the component")
+            .to_owned()
+    };
+    let facing = error(json!({ "strength": 2.0, "facing": true }));
+    assert!(facing.starts_with("`facing`: invalid type: boolean `true`"), "{facing}");
+    let radius = error(json!({ "shape": { "Round": { "radius": "big" } }, "strength": 2.0 }));
+    assert!(radius.starts_with("`shape.Round.radius`: invalid type"), "{radius}");
+    let whole = error(json!("strong"));
+    assert!(whole.starts_with("invalid type: string"), "{whole}");
+    let radius = error(json!({ "shape": { "Round": {} } }));
+    assert_eq!(radius, "`shape.Round`: missing field `radius`");
+    let mut missing = |value| w.spawn_json(json!({ "Health": value })).unwrap_err().to_string();
+    assert_eq!(
+        missing(json!({ "current": 1.0 })),
+        "bad value for `Health`: missing field `max`"
+    );
+}
+
 #[test]
 fn errors_say_what_went_wrong() {
     let mut w = world();
@@ -149,6 +195,28 @@ fn errors_say_what_went_wrong() {
     w.despawn(e);
     assert_eq!(w.get_json(e, "Team"), Err(ReflectError::NoSuchEntity(e)));
     assert_eq!(w.set_json(e, "Team", json!(1)), Err(ReflectError::NoSuchEntity(e)));
+}
+
+#[cfg(feature = "physics")]
+#[test]
+fn a_level_with_bodies_loads_in_a_game_that_never_turns_physics_on() {
+    let world = Game::new("Reef", 640, 360).run_headless(0);
+    for name in ["RigidBody", "Collider"] {
+        assert!(world.reflected_components().contains(&name), "{name}");
+    }
+}
+
+#[cfg(not(feature = "physics"))]
+#[test]
+fn a_component_of_a_feature_that_is_off_names_the_feature() {
+    let mut w = world();
+    let message = w.spawn_json(json!({ "Collider": {} })).unwrap_err().to_string();
+    assert!(
+        message.contains("`Collider` needs the `physics` feature of ponko"),
+        "{message}"
+    );
+    let message = w.spawn_json(json!({ "Colider": {} })).unwrap_err().to_string();
+    assert!(!message.contains("feature of ponko"), "{message}");
 }
 
 #[test]
@@ -182,55 +250,81 @@ fn two_types_with_one_short_name_panic() {
 
 #[test]
 fn games_reflect_the_builtin_components_by_default() {
-    let world = Game::new("t", 1, 1).run_headless(0, |ctx| {
+    let world = Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.spawn((Transform2D::default(),));
     });
-    let mut names = world.reflected_components();
-    names.sort();
-    let mut expected = vec![
+    // What a build without features has. What only some builds have is in
+    // `FEATURE_COMPONENTS` of crates/ponko_reflect/src/lib.rs.
+    const EVERY: &[&str] = &[
         "Animation",
         "Attached",
+        "AudioSource2D",
+        "Backdrop",
+        "BelongsToLevel",
+        "Blackboard",
+        "Brain",
         "CameraTarget",
         "Children",
+        "Clickable",
         "DirectionalLight2D",
+        "Disabled",
+        "Draggable",
         "EntityName",
+        "FromLevel",
+        "Hidden",
+        "Lifetime",
+        "MaskedBy",
+        "MovingPlatform",
+        "NavAgent2D",
         "Occluder2D",
+        "Parallax",
         "ParticleEmitter2D",
+        "Path",
+        "PathFollower",
         "PointLight2D",
         "PrefabInstance",
         "PrefabParts",
+        "RealTime",
         "RenderLayers",
         "SaveRegion",
+        "SceneRoot",
+        "Shared",
         "Skeleton2D",
+        "SmoothMotion",
         "SpotLight2D",
         "Sprite",
+        "SpriteAnimator",
+        "SpriteMask",
+        "SpriteMaterial",
+        "SpriteSlice",
+        "Text2D",
+        "TileMapFile",
         "Transform2D",
+        "Tweens",
+        "Usable",
+        "Uses",
     ];
-    if cfg!(feature = "3d") {
-        expected.push("Transform3D");
-        expected.extend([
-            "AttachToJoint",
-            "Attached3D",
-            "SkinOf",
-            "Decal3D",
-            "LodFadeTime",
-            "LodGroup",
-            "LodHysteresis",
-            "Model",
-            "ModelMaterial",
-            "ModelMaterials",
-            "PointLight3D",
-            "ReceivesDecals",
-            "ShadowMesh",
-            "ShadowOnly",
-            "SpotLight3D",
-            "HeldItem",
-            "ParticleEmitter3D",
-            "TerrainFile",
-        ]);
-        expected.sort();
-    }
-    assert_eq!(names, expected);
+    let names = world.reflected_components();
+    // This file's own derive serde, so they are in too.
+    let own = ["Follows", "Shield", "Team"];
+    let every = |name: &&str| !own.contains(name) && ponko::reflect::feature_of(name).is_none();
+    let new: Vec<_> = names
+        .iter()
+        .copied()
+        .filter(every)
+        .filter(|n| !EVERY.contains(n))
+        .collect();
+    assert!(
+        new.is_empty(),
+        "new engine components {new:?}: add each to EVERY in tests/reflect.rs, or to FEATURE_COMPONENTS in \
+         crates/ponko_reflect/src/lib.rs if a Cargo feature has it"
+    );
+    let gone: Vec<_> = EVERY.iter().filter(|n| !names.contains(n)).collect();
+    assert!(
+        gone.is_empty(),
+        "levels and saves can't have {gone:?} any more: reflect them in Ctx::engine_world (src/ctx.rs), or take them \
+         out of EVERY in tests/reflect.rs if the engine lost them"
+    );
 }
 
 // -------------------------------------------------------------- save/load
@@ -256,7 +350,7 @@ fn save_world() -> (World, Entity, Entity) {
 #[test]
 fn save_then_load_restores_entities_with_their_ids() {
     let (w, leader, follower) = save_world();
-    let save = w.save();
+    let save = w.save().unwrap();
     assert_eq!(save["entities"].as_array().unwrap().len(), 2);
     assert_eq!(save["not_saved"], json!({ "Secret": 1 }));
 
@@ -273,7 +367,7 @@ fn save_then_load_restores_entities_with_their_ids() {
     assert_eq!(fresh.get::<Transform2D>(target).unwrap().position, vec2(3.0, 4.0));
     assert_eq!(fresh.get::<Health>(follower), Some(&Health { current: 2.0, max: 9.0 }));
     // Saving again gives the same entities (the unreflected one was never saved).
-    assert_eq!(fresh.save()["entities"], save["entities"]);
+    assert_eq!(fresh.save().unwrap()["entities"], save["entities"]);
     // New entities don't collide with loaded ids.
     let new = fresh.spawn((Team(9),));
     assert!(new != leader && new != follower);
@@ -282,14 +376,14 @@ fn save_then_load_restores_entities_with_their_ids() {
 #[test]
 fn loading_into_the_same_world_rolls_it_back() {
     let (mut w, leader, follower) = save_world();
-    let save = w.save();
+    let save = w.save().unwrap();
     w.despawn(leader);
     w.get_mut::<Health>(follower).unwrap().current = 0.0;
     w.spawn((Team(5),));
     w.load(&save).unwrap();
-    assert_eq!(w.save()["entities"], save["entities"]);
+    assert_eq!(w.save().unwrap()["entities"], save["entities"]);
     // Entities that weren't in the save (nothing reflected) are gone too.
-    assert_eq!(w.save()["not_saved"], json!({}));
+    assert_eq!(w.save().unwrap()["not_saved"], json!({}));
     assert!(w.is_alive(leader));
     assert_eq!(w.get::<Health>(follower).unwrap().current, 2.0);
 }
@@ -297,7 +391,7 @@ fn loading_into_the_same_world_rolls_it_back() {
 #[test]
 fn a_bad_save_leaves_the_world_untouched() {
     let (mut w, _, _) = save_world();
-    let before = w.save();
+    let before = w.save().unwrap();
     let good = before.clone();
     let mut cases = Vec::new();
     let mut bad_value = good.clone();
@@ -315,13 +409,13 @@ fn a_bad_save_leaves_the_world_untouched() {
     cases.push(("not a save", json!({ "hello": 1 })));
     for (what, save) in cases {
         assert!(w.load(&save).is_err(), "{what} should fail");
-        assert_eq!(w.save(), before, "{what} changed the world");
+        assert_eq!(w.save().unwrap(), before, "{what} changed the world");
     }
 }
 
 /// A save of one entity with the given id, as a corrupt or hostile file could hold.
 fn one_entity_save(id: u64) -> serde_json::Value {
-    let mut save = World::new().save();
+    let mut save = World::new().save().unwrap();
     save["entities"] = json!([ { "entity": id,
         "components": { "Transform2D": { "position": [0.0, 0.0], "rotation": 0.0, "scale": [1.0, 1.0] } } } ]);
     save
@@ -330,7 +424,7 @@ fn one_entity_save(id: u64) -> serde_json::Value {
 #[test]
 fn huge_entity_indices_are_errors_that_allocate_nothing() {
     let (mut w, _, _) = save_world();
-    let before = w.save();
+    let before = w.save().unwrap();
     let (len, slots, bytes) = (w.len(), w.entity_slots(), w.allocated_bytes());
     // One past the limit for a one-entity save into a small world, about 2^31,
     // the largest index, and a big index with a generation.
@@ -349,7 +443,7 @@ fn huge_entity_indices_are_errors_that_allocate_nothing() {
             (len, slots, bytes),
             "{id}"
         );
-        assert_eq!(w.save(), before, "{id} changed the world");
+        assert_eq!(w.save().unwrap(), before, "{id} changed the world");
     }
     // Gaps within the limit are fine.
     w.load(&one_entity_save(limit - 1_000_000)).unwrap();
@@ -399,11 +493,11 @@ fn saves_with_heavy_despawn_churn_load_back() {
             w.despawn(e);
         }
     }
-    let save = w.save();
+    let save = w.save().unwrap();
     assert_eq!(save["entities"].as_array().unwrap().len(), 100);
     let mut fresh = world();
     fresh.load(&save).unwrap();
-    assert_eq!(fresh.save(), save);
+    assert_eq!(fresh.save().unwrap(), save);
     assert!(fresh.is_alive(all[99_999]));
 }
 
@@ -433,7 +527,7 @@ fn a_save_on_all_cores_is_byte_identical_to_a_one_thread_save() {
             last = Some(e);
         }
     }
-    let text = || serde_json::to_string(&w.save()).unwrap();
+    let text = || serde_json::to_string(&w.save().unwrap()).unwrap();
     let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
     let alone = one.install(text);
     let shared = text();
@@ -448,7 +542,7 @@ fn a_world_always_loads_its_own_save_back() {
     let mut w = world();
     let far = Entity::from_bits(5_000_000 | 2 << 32);
     assert!(w.spawn_at(far, (Transform2D::default(),)));
-    let save = w.save();
+    let save = w.save().unwrap();
     w.load(&save).unwrap();
     assert!(w.is_alive(far));
     assert!(world().load(&save).is_err(), "a fresh world has no such slots");
@@ -523,7 +617,7 @@ fn resource_errors_say_what_went_wrong() {
 fn saves_carry_reflected_resources() {
     let mut w = resource_world();
     let e = w.spawn((Health { current: 1.0, max: 2.0 },));
-    let save = w.save();
+    let save = w.save().unwrap();
     assert_eq!(
         save["resources"],
         json!({ "Score": { "red": 2, "blue": 5 }, "Round": 3 })
@@ -545,7 +639,7 @@ fn saves_carry_reflected_resources() {
 #[test]
 fn saves_without_resources_still_load() {
     let mut w = resource_world();
-    let mut save = w.save();
+    let mut save = w.save().unwrap();
     save.as_object_mut().unwrap().remove("resources");
     w.insert_resource(Round(8));
     w.load(&save).unwrap();
@@ -556,7 +650,7 @@ fn saves_without_resources_still_load() {
 fn a_bad_resource_in_a_save_leaves_the_world_untouched() {
     let mut w = resource_world();
     w.spawn((Health { current: 1.0, max: 2.0 },));
-    let before = w.save();
+    let before = w.save().unwrap();
     for (what, resources) in [
         ("bad value", json!({ "Score": "lots" })),
         ("unknown resource", json!({ "Gold": 1 })),
@@ -565,7 +659,7 @@ fn a_bad_resource_in_a_save_leaves_the_world_untouched() {
         let mut save = before.clone();
         save["resources"] = resources;
         assert!(w.load(&save).is_err(), "{what} should fail");
-        assert_eq!(w.save(), before, "{what} changed the world");
+        assert_eq!(w.save().unwrap(), before, "{what} changed the world");
     }
 }
 
@@ -676,6 +770,58 @@ fn described_components_read_as_json_objects() {
 }
 
 #[test]
+fn a_described_text_is_a_string_that_ends_at_its_zero() {
+    use ponko::reflect::{Field, FieldType, world_hash};
+    /// A C `struct { char name[8]; uint32_t count; }`.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Stack {
+        name: [u8; 8],
+        count: u32,
+    }
+    let mut world = World::new();
+    // SAFETY: plain bytes, no drop.
+    let id = unsafe {
+        world
+            .raw()
+            .register_component("Stack", size_of::<Stack>(), align_of::<Stack>(), None)
+    };
+    let fields = [
+        Field::new("name", FieldType::Text(8), 0),
+        Field::new("count", FieldType::U32, std::mem::offset_of!(Stack, count)),
+    ];
+    // SAFETY: every field value makes a valid Stack.
+    unsafe { world.reflect_fields(id, &fields) };
+    let mut spawn = |name: [u8; 8]| {
+        let stack = Stack { name, count: 2 };
+        // SAFETY: a valid Stack.
+        unsafe { world.raw().spawn_dynamic(&[(id, (&stack as *const Stack).cast())]) }
+    };
+    let (key, full) = (spawn(*b"key\0\xffold"), spawn(*b"8 bytes!"));
+    assert_eq!(
+        world.get_json(key, "Stack").unwrap(),
+        serde_json::json!({ "name": "key", "count": 2 }),
+        "what is behind the zero is no part of it"
+    );
+    assert_eq!(world.get_json(full, "Stack").unwrap()["name"], "8 bytes!");
+    let before = world_hash(&world);
+    let name = |name: &str| serde_json::json!({ "name": name });
+    world.set_json(key, "Stack", name("key")).unwrap();
+    assert_eq!(world_hash(&world), before, "the same text, the same world");
+    world.set_json(key, "Stack", name("schlüs")).unwrap();
+    assert_eq!(world.get_json(key, "Stack").unwrap()["name"], "schlüs");
+    assert_ne!(world_hash(&world), before);
+    // SAFETY: `id` is Stack's id.
+    let stack = unsafe { *world.raw_ref().get_dynamic(key, id).unwrap().cast::<Stack>() };
+    assert_eq!((stack.name, stack.count), (*b"schl\xc3\xbcs\0", 2));
+    // Longer ones change nothing.
+    let error = world.set_json(key, "Stack", name("eight by")).unwrap_err().to_string();
+    assert!(error.contains("room for 7 bytes"), "{error}");
+    assert!(world.set_json(key, "Stack", serde_json::json!({ "name": 3 })).is_err());
+    assert_eq!(world.get_json(key, "Stack").unwrap()["name"], "schlüs");
+}
+
+#[test]
 fn described_components_change_only_given_fields() {
     let (mut world, id) = c_world();
     let e = spawn_c_unit(
@@ -725,6 +871,22 @@ fn described_components_spawn_and_add_with_missing_fields_zeroed() {
     assert_eq!(c_unit(&world, bare, id).level, 2);
     assert_eq!(world.remove_json(bare, "CUnit"), Ok(true));
     assert!(world.raw_ref().get_dynamic(bare, id).is_none());
+}
+
+#[test]
+fn described_components_start_from_the_default_they_were_given() {
+    let (mut world, id) = c_world();
+    let new = CUnit {
+        hp: 9.0,
+        level: 1,
+        ..Default::default()
+    };
+    // SAFETY: a value of the component with this id.
+    unsafe { world.reflect_default(id, (&raw const new).cast()) }.unwrap();
+    let e = world
+        .spawn_json(serde_json::json!({ "CUnit": { "level": 3 } }))
+        .unwrap();
+    assert_eq!(c_unit(&world, e, id), CUnit { level: 3, ..new });
 }
 
 #[test]
@@ -799,7 +961,7 @@ fn described_components_save_and_load_with_their_ids() {
             ..Default::default()
         },
     );
-    let save = world.save();
+    let save = world.save().unwrap();
     assert_eq!(save["not_saved"], serde_json::json!({}));
 
     let (mut loaded, id2) = c_world();
@@ -969,7 +1131,7 @@ fn field_described_resources_read_write_and_save() {
     );
     assert!(w.set_resource_json("game::Score", json!({ "red": "lots" })).is_err());
 
-    let save = w.save();
+    let save = w.save().unwrap();
     assert_eq!(save["resources"]["game::Score"]["blue"], 9);
     w.set_resource_json("game::Score", json!({ "red": 0, "blue": 0 }))
         .unwrap();

@@ -497,13 +497,21 @@ impl HumanoidAvatar {
             .map(|(i, n)| (n.name.as_str(), i))
             .collect();
         let node_of = |human: &str| self.bones.get(human).and_then(|n| index.get(n.as_str()).copied());
+        // Nodes without a parent are in the space of the mesh's object, which
+        // can be turned and scaled in the model; directions are the model's.
+        let to_model = skin.to_model.map_or(Mat4::IDENTITY, |m| Mat4::from_cols_array(&m));
+        let turned = to_model.to_scale_rotation_translation().1;
         // The rest pose: the avatar's reference rotations where it has them.
         let rest: Vec<Mat4> = skin
             .nodes
             .iter()
             .map(|n| {
                 let (s, r, t) = Mat4::from_cols_array(&n.matrix).to_scale_rotation_translation();
-                let r = self.skeleton.get(&n.name).copied().unwrap_or(r);
+                let r = match self.skeleton.get(&n.name) {
+                    Some(&r) if n.parent.is_none() => turned.inverse() * r,
+                    Some(&r) => r,
+                    None => r,
+                };
                 Mat4::from_scale_rotation_translation(s, r, t)
             })
             .collect();
@@ -512,7 +520,7 @@ impl HumanoidAvatar {
         fn model_of(
             i: usize,
             skin: &MeshSkin,
-            rest: &[Mat4],
+            (to_model, rest): (Mat4, &[Mat4]),
             model: &mut [Mat4],
             done: &mut [bool],
             depth: usize,
@@ -522,16 +530,16 @@ impl HumanoidAvatar {
             }
             let parent = match skin.nodes[i].parent {
                 Some(p) if p < rest.len() && p != i && depth < rest.len() => {
-                    model_of(p, skin, rest, model, done, depth + 1)
+                    model_of(p, skin, (to_model, rest), model, done, depth + 1)
                 }
-                _ => Mat4::IDENTITY,
+                _ => to_model,
             };
             model[i] = parent * rest[i];
             done[i] = true;
             model[i]
         }
         for i in 0..rest.len() {
-            model_of(i, skin, &rest, &mut model, &mut done, 0);
+            model_of(i, skin, (to_model, &rest), &mut model, &mut done, 0);
         }
         let place = |i: usize| model[i].transform_point3(Vec3::ZERO);
         let mut bound = Bound {
@@ -561,7 +569,7 @@ impl HumanoidAvatar {
                 let height = place(node).y;
                 bound.hips = Some(Hips {
                     joint,
-                    parent: parent.map_or(Mat4::IDENTITY, |p| model[p]),
+                    parent: parent.map_or(to_model, |p| model[p]),
                     scale: if height > 1e-4 { height } else { 1.0 },
                 });
             }

@@ -316,6 +316,31 @@ pub unsafe extern "C" fn ponko_input_scenario_mouse_wheel(
     }
 }
 
+/// Moves the mouse by `delta` raw units at simulation tick `tick` (as
+/// `ponko_ctx_feed_mouse_motion`). The JSON step is `mouse_motion`.
+/// ```
+/// let s = ponko_ffi::ponko_input_scenario_new();
+/// let left = ponko_ffi::PonkoVec2 { x: -20.0, y: 0.0 };
+/// assert_eq!(unsafe { ponko_ffi::ponko_input_scenario_mouse_motion(s, 2, left) } as u32, 0);
+/// unsafe { ponko_ffi::ponko_input_scenario_free(s) };
+/// ```
+/// # Safety
+/// `scenario` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_input_scenario_mouse_motion(
+    scenario: *mut PonkoInputScenario,
+    tick: u64,
+    delta: PonkoVec2,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        edit(scenario, || {
+            let event = crate::actions::motion_event(delta)?;
+            Ok(move |s: InputScenario| s.at(tick, event))
+        })
+    }
+}
+
 pub(crate) fn expectation(value: i32) -> Result<Option<bool>, Failure> {
     match value {
         -1 => Ok(None),
@@ -327,10 +352,11 @@ pub(crate) fn expectation(value: i32) -> Result<Option<bool>, Failure> {
 
 /// Adds a check of action `name` at tick `tick`, after that tick's
 /// simulation systems ran. `pressed`, `down` and `released` are each 1
-/// (expected true), 0 (expected false) or -1 (not checked).
+/// (expected true), 0 (expected false) or -1 (not checked). `player` is one
+/// player of a shared screen (from 0), or `UINT32_MAX` for everybody.
 /// ```
 /// let s = ponko_ffi::ponko_input_scenario_new();
-/// assert_eq!(unsafe { ponko_ffi::ponko_input_scenario_expect_action(s, 2, c"jump".as_ptr(), 1, 1, -1) } as u32, 0);
+/// assert_eq!(unsafe { ponko_ffi::ponko_input_scenario_expect_action(s, 2, c"jump".as_ptr(), u32::MAX, 1, 1, -1) } as u32, 0);
 /// unsafe { ponko_ffi::ponko_input_scenario_free(s) };
 /// ```
 /// # Safety
@@ -340,6 +366,7 @@ pub unsafe extern "C" fn ponko_input_scenario_expect_action(
     scenario: *mut PonkoInputScenario,
     tick: u64,
     name: *const c_char,
+    player: u32,
     pressed: i32,
     down: i32,
     released: i32,
@@ -350,6 +377,7 @@ pub unsafe extern "C" fn ponko_input_scenario_expect_action(
             let name = text(name)?;
             let check = ScenarioCheck::Action {
                 name: name.to_owned(),
+                player: (player != u32::MAX).then_some(player as usize),
                 pressed: expectation(pressed)?,
                 down: expectation(down)?,
                 released: expectation(released)?,

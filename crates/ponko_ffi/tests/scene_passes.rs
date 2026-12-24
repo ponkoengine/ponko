@@ -1,8 +1,10 @@
 //! The scene stage of the custom passes from C: compute passes that read
 //! this frame's lit image (`RenderPasses::scene_compute`) and effects that
 //! write render targets (`RenderPasses::target_effects`).
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
+#[path = "common/short.rs"]
+mod short;
+use short::create_material;
 
 use PonkoStatus::*;
 use common::{last_error, run_ctx};
@@ -119,10 +121,7 @@ fn target_effects_are_set_checked_and_read_back() {
             b: 1.0,
             a: 1.0,
         };
-        assert_eq!(
-            ponko_ctx_create_material(ctx, &ponko_material_desc(white), &mut values),
-            PONKO_OK
-        );
+        assert_eq!(create_material(ctx, &ponko_material_desc(white), &mut values), PONKO_OK);
         let effects = [
             PonkoTargetEffect {
                 effect: far,

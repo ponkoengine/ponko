@@ -1,7 +1,7 @@
 //! Offscreen benchmark of the mesh-shader prototype against indexed
 //! indirect draws with distance levels (issue #164). No window is opened.
 //! Run explicitly, in release:
-//! `cargo test --release --lib --features 3d mesh_shader_benchmark -- --ignored --nocapture`
+//! `cargo test --release --lib --features gpu-tests mesh_shader_benchmark -- --ignored --nocapture`
 //! It prints one table per scene; the results and how to read them are in
 //! `crates/ponko_bench/MESH_SHADERS.md`. It skips where the adapter reports
 //! no mesh shaders.
@@ -142,10 +142,10 @@ fn engine_anchor(scene: &Scene) -> Option<Anchor> {
         })
         .filter(|l| l.max_distance > l.min_distance)
         .collect();
-    let options = InstanceBatchOptions {
+    let options = literal!(InstanceBatchOptions {
         max_distance: scene.far,
         ..Default::default()
-    };
+    });
     rig.batch_levels(&levels, &transforms, &[], options);
     rig.ctx.scene3d.camera.fov_y = 1.05;
     rig.ctx.scene3d.camera.near = 0.3;

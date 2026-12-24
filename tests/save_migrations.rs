@@ -82,7 +82,7 @@ fn setup(ctx: &mut Ctx) {
 struct Follows(Entity);
 
 fn headless(test: impl FnOnce(&mut Ctx) + 'static) {
-    Game::new("migrations", 64, 64).run_headless(0, move |ctx| {
+    Game::new("migrations", 64, 64).run_headless_with(0, move |ctx| {
         setup(ctx);
         ctx.world.reflect::<Follows>();
         test(ctx);
@@ -189,7 +189,7 @@ fn saves_record_the_game_version_and_load_unchanged_at_that_version() {
             max: 2.0,
             shield: 3.0,
         },));
-        let save = ctx.world.save();
+        let save = ctx.world.save().unwrap();
         assert_eq!(save["game_version"], 3);
         let migrated = save_migrations().migrate(&save).unwrap();
         assert!(
@@ -206,7 +206,7 @@ fn a_world_without_migrations_writes_no_game_version_and_refuses_versioned_saves
     let mut world = World::new();
     world.reflect::<Regen>();
     world.spawn((Regen { per_second: 1.0 },));
-    let save = world.save();
+    let save = world.save().unwrap();
     assert!(save.get("game_version").is_none());
     let err = world
         .load(&save_of(Some(1), json!({ "Regen": { "per_second": 2.0 } })))
@@ -452,12 +452,14 @@ fn save_slots_written_by_an_older_version_load_through_load_world() {
     let slot = dir.join("saves");
     std::fs::create_dir_all(&slot).unwrap();
     std::fs::copy(format!("{OLD_SAVES}/v0-before-versions.json"), slot.join("old.json")).unwrap();
-    Game::new("migrations", 64, 64).data_dir(&dir).run_headless(0, |ctx| {
-        setup(ctx);
-        ctx.world.reflect::<Follows>();
-        ctx.load_world("old").unwrap();
-        assert_current_world(ctx);
-    });
+    Game::new("migrations", 64, 64)
+        .data_dir(&dir)
+        .run_headless_with(0, |ctx| {
+            setup(ctx);
+            ctx.world.reflect::<Follows>();
+            ctx.load_world("old").unwrap();
+            assert_current_world(ctx);
+        });
     let _ = std::fs::remove_dir_all(dir);
 }
 

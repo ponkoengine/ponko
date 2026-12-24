@@ -2,8 +2,10 @@
 //! idle input, the 2D and 3D camera maths, the spatial grid, textures and
 //! texture arrays, 2D gravity. What needs a real window (the pixels drawn)
 //! is on the allowlist of `scripts/check-ffi-coverage.py`.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::{create_material, get_camera3d, set_camera3d};
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
@@ -159,9 +161,9 @@ fn a_screen_ray_starts_at_the_3d_camera_and_the_middle_looks_straight_ahead() {
         |_| {},
         |ctx| unsafe {
             let mut camera = std::mem::zeroed::<PonkoCamera3D>();
-            assert_eq!(ponko_ctx_camera3d(ctx, &mut camera), PONKO_OK);
+            assert_eq!(get_camera3d(ctx, &mut camera), PONKO_OK);
             camera.position = v3(1.0, 2.0, 3.0);
-            assert_eq!(ponko_ctx_set_camera3d(ctx, &camera), PONKO_OK);
+            assert_eq!(set_camera3d(ctx, &camera), PONKO_OK);
             assert_eq!(ponko_ctx_camera3d_look_at(ctx, v3(1.0, 2.0, -7.0)), PONKO_OK);
             let size = ponko_ctx_window_size(ctx);
             let (mut origin, mut direction) = (v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 0.0));
@@ -529,7 +531,7 @@ fn a_shadow_mesh_goes_on_live_entities_only() {
                 b: 1.0,
                 a: 1.0,
             });
-            assert_eq!(ponko_ctx_create_material(ctx, &desc, &mut material), PONKO_OK);
+            assert_eq!(create_material(ctx, &desc, &mut material), PONKO_OK);
             let mut mesh = PonkoMesh::default();
             assert_eq!(
                 ponko_ctx_create_mesh(ctx, ponko_mesh_data_sphere(1.0, 8), material, &mut mesh),

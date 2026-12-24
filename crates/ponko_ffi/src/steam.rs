@@ -57,7 +57,7 @@ pub unsafe extern "C" fn ponko_game_lockstep_steam_host(
     input_delay: u32,
     checksum_every: u32,
 ) -> PonkoStatus {
-    let mut net: Option<ponko::net::Net> = None;
+    let mut net: Option<ponko::net::Lockstep> = None;
     let status = boundary(|| {
         if game.is_null() {
             return Err(invalid("game is null"));
@@ -72,7 +72,7 @@ pub unsafe extern "C" fn ponko_game_lockstep_steam_host(
         {
             let client = client::get(app_id)?;
             net = Some(
-                ponko::net::Net::steam_host(&client, players as usize)
+                ponko::net::Lockstep::steam_host(&client, players as usize)
                     .input_delay(input_delay)
                     .checksum_every(checksum_every),
             );
@@ -101,7 +101,7 @@ pub unsafe extern "C" fn ponko_game_lockstep_steam_host(
 /// ```
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_game_lockstep_steam_join(game: *mut PonkoGame, app_id: u32, lobby: u64) -> PonkoStatus {
-    let mut net: Option<ponko::net::Net> = None;
+    let mut net: Option<ponko::net::Lockstep> = None;
     let status = boundary(|| {
         if game.is_null() {
             return Err(invalid("game is null"));
@@ -110,7 +110,7 @@ pub unsafe extern "C" fn ponko_game_lockstep_steam_join(game: *mut PonkoGame, ap
         {
             let client = client::get(app_id)?;
             let lobby = ponko::net::SteamLobbyId::from_raw(lobby);
-            net = Some(ponko::net::Net::steam_join(&client, lobby));
+            net = Some(ponko::net::Lockstep::steam_join(&client, lobby));
             Ok(())
         }
         #[cfg(not(feature = "steam"))]
@@ -200,7 +200,7 @@ pub unsafe extern "C" fn ponko_ctx_steam_lobby(ctx: *mut PonkoCtx, out_lobby: *m
         #[cfg(feature = "steam")]
         // SAFETY: forwarded caller contract.
         unsafe {
-            let lobby = ctx_access(ctx, |c| Ok(c.net.steam_lobby().map_or(0, |l| l.raw())))?;
+            let lobby = ctx_access(ctx, |c| Ok(c.net.lockstep.steam_lobby().map_or(0, |l| l.raw())))?;
             out(out_lobby, lobby)
         }
         #[cfg(not(feature = "steam"))]
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn ponko_ctx_steam_invite(ctx: *mut PonkoCtx) -> PonkoStat
         // SAFETY: forwarded caller contract.
         unsafe {
             ctx_access(ctx, |c| {
-                c.net.steam_invite();
+                c.net.lockstep.steam_invite();
                 Ok(())
             })
         }

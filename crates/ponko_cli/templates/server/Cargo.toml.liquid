@@ -3,13 +3,6 @@ name = "{{project-name}}"
 version = "0.1.0"
 edition = "2024"
 
-# What `ponko package` puts in the server's package: the program, its assets
-# and licenses (https://ponko.dev/guide/packaging.html). The Dockerfile runs
-# it to make the container image (https://ponko.dev/guide/servers.html).
-[package.metadata.ponko]
-name = "{{project-name}}"
-assets = ["assets"]
-
 [dependencies]
 # The engine without a window, GPU, sound or gamepads: nothing a server
 # doesn't need. Keep it that way: every default feature pulls in system

@@ -9,6 +9,7 @@ use crate::gfx::Graphics;
 /// does (hot reload): a plain grey-blue sky.
 const SKY_STAND_IN: &str = "fn sky(dir: vec3<f32>) -> vec3<f32> { return vec3<f32>(0.35, 0.42, 0.5); }";
 
+/// # Sky shaders
 impl Graphics {
     /// Loads a sky shader (WGSL) from an [added asset
     /// source](crate::assets::Assets::add_source) or `assets/`. It defines
@@ -49,15 +50,16 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_load_sky_shader("missing.wgsl").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);
     /// });
     /// ```
     pub fn try_load_sky_shader(&mut self, path: &str) -> Result<SkyShader, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_sky_shader", path);
         let found = match self
             .asset_sources
-            .lookup(path, |origin| self.assets3d.loaded_sky_shaders.get(origin).copied())?
+            .lookup(path, |origin| self.files3d.loaded_sky_shaders.get(origin).copied())?
         {
             crate::assets::Lookup::Cached(_, shader) => return Ok(shader),
             crate::assets::Lookup::Found(found) => found,
@@ -76,7 +78,7 @@ impl Graphics {
             }
             Err(e) => return Err(e.with_path(path)),
         };
-        self.assets3d.loaded_sky_shaders.insert(origin.clone(), shader);
+        self.files3d.loaded_sky_shaders.insert(origin.clone(), shader);
         if let crate::assets::Origin::File(file) = origin {
             self.watcher
                 .watch(path, file, crate::hot_reload::Asset::SkyShader(shader.id));
@@ -115,12 +117,13 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_create_sky_shader("no hook", "fn sky_color() -> f32 { return 1.0; }").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::Shader);
     /// });
     /// ```
     pub fn try_create_sky_shader(&mut self, name: &str, source: &str) -> Result<SkyShader, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("create_sky_shader", name);
         let compiled = self.compile_sky_shader(name, source, None);
         self.record_shader(name, crate::render::ShaderKind::Sky, false, compiled)?;
         Ok(self.next_sky_shader())
@@ -141,7 +144,7 @@ impl Graphics {
         if !self.assets3d.sky_shaders_live.remove(id) {
             return;
         }
-        self.assets3d.loaded_sky_shaders.retain(|_, s| s.id != id);
+        self.files3d.loaded_sky_shaders.retain(|_, s| s.id != id);
         self.watcher
             .forget(|a| matches!(a, crate::hot_reload::Asset::SkyShader(s) if *s == id));
         if let Some(renderer) = self.renderer.as_mut()

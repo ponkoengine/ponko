@@ -35,7 +35,7 @@ struct Count {
 }
 
 fn measure(game: Game, setup: impl FnOnce(&mut Ctx) + 'static) -> (Count, PerfReport) {
-    let (_world, report) = game.headless_frames(true).profile_headless(WARMUP, FRAMES, setup);
+    let (_world, report) = game.headless_frames(true).profile_headless_with(WARMUP, FRAMES, setup);
     let allocs = report.allocs.expect("the counting allocator is installed");
     let count = Count {
         average: allocs.per_frame,

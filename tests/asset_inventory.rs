@@ -23,7 +23,7 @@ fn handles(ctx: &Ctx, class: AssetClass) -> Vec<ponko::inventory::AssetRecord> {
 }
 
 fn headless(setup: impl FnOnce(&mut Ctx)) {
-    Game::new("assets", 1, 1).run_headless(0, setup);
+    Game::new("assets", 1, 1).run_headless_with(0, setup);
 }
 
 #[test]
@@ -359,7 +359,7 @@ fn records_say_when_and_by_whom_each_handle_was_made() {
             assert!(ctx.audio.asset_handles().is_empty());
             done.set(true);
         })
-        .run_headless(5, |ctx| {
+        .run_headless_with(5, |ctx| {
             let _ = ctx.gfx.load_texture("crab.png");
         });
     assert!(checked.get());

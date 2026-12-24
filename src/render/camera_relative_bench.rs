@@ -10,7 +10,7 @@
 //! 512 x 512 render target) and a second window view (split screen), which
 //! camera-relative rendering measures from render origins of their own.
 //! Run explicitly, in release:
-//! `cargo test --release --lib --features 3d camera_relative_ -- --ignored --nocapture`
+//! `cargo test --release --lib --features gpu-tests camera_relative_ -- --ignored --nocapture`
 use super::render_test_support as support;
 use crate::d3::{Line as Line3D, ParticleEmitter, ParticleSettings, Text as Text3D, Trail, Transform as Transform3D};
 use crate::prelude::*;
@@ -60,24 +60,24 @@ fn run(relative: bool, views: Views) -> Option<Row> {
     ctx.scene3d.post.ssr = 0.5;
     ctx.scene3d.post.ambient_occlusion.enabled = true;
     ctx.scene3d.lighting.shadows = true;
-    let floor = ctx.gfx.create_material(MaterialDesc {
+    let floor = ctx.gfx.create_material(literal!(MaterialDesc {
         color: Color::rgb(0.6, 0.6, 0.65),
         roughness: 0.2,
         metallic: 0.5,
         ..Default::default()
-    });
+    }));
     let ground = ctx.gfx.create_mesh(&MeshData::plane(400.0), floor);
     ctx.world.spawn((Transform3D::at(FAR), Model::new(ground)));
     // 64 emitters of up to 512 moving particles.
     for i in 0..64 {
         let at = FAR + vec3((i % 8) as f32 * 6.0 - 21.0, 0.5, -((i / 8) as f32) * 6.0);
-        let settings = ParticleSettings {
+        let settings = literal!(ParticleSettings {
             rate: 256.0,
             lifetime: (1.5, 2.0),
             max_particles: 512,
             seed: i as u64 + 1,
             ..Default::default()
-        };
+        });
         ctx.world.spawn((Transform3D::at(at), ParticleEmitter::new(settings)));
     }
     // 64 trails behind entities flying in circles, 64 ribbons, 64 texts.
@@ -235,7 +235,7 @@ fn effects_collect_ms(origin: Vec3) -> f64 {
             })
             .collect();
         let local = e % 2 == 0;
-        let settings = ParticleSettings {
+        let settings = literal!(ParticleSettings {
             max_particles: 512,
             space: if local {
                 ParticleSpace::Local
@@ -243,7 +243,7 @@ fn effects_collect_ms(origin: Vec3) -> f64 {
                 ParticleSpace::World
             },
             ..Default::default()
-        };
+        });
         let points: Vec<Vec3> = if local {
             points
         } else {

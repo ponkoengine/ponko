@@ -71,6 +71,7 @@ impl StreamedLod {
     }
 }
 
+/// # Loading meshes in the background
 impl crate::gfx::Graphics {
     /// Mesh file `path`, streamed in without waiting: `None` the first time
     /// (it starts reading and decoding on a worker thread) and until it is
@@ -91,7 +92,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.gfx.stream_mesh("models/missing.glb"), None);
     ///     ctx.finish_uploads();
     ///     assert_eq!(ctx.gfx.asset_state(ponko::streaming::ResidencyKind::Mesh, "models/missing.glb"), ponko::streaming::AssetState::Failed);
@@ -109,26 +110,25 @@ impl crate::gfx::Graphics {
         self.residency.set_mut(ResidencyKind::Mesh).forget(path);
         let lookup = self
             .asset_sources
-            .lookup(path, |origin| self.assets3d.loaded.get(origin).copied());
+            .lookup(path, |origin| self.files3d.loaded.get(origin).copied());
+        let lookup = lookup.and_then(|lookup| Ok((lookup, self.model_settings(path)?)));
         let job = match lookup {
             // The game loaded it already: it holds the handle.
-            Ok(assets::Lookup::Cached(origin, mesh)) => {
+            Ok((assets::Lookup::Cached(origin, mesh), _)) => {
                 self.add_resident_mesh(path, mesh, origin, true);
                 return Some(mesh);
             }
-            Ok(assets::Lookup::Found(found)) if self.streaming.sliced() => {
+            Ok((assets::Lookup::Found(found), settings)) if self.streaming.sliced() => {
                 let origin = found.origin.clone();
                 match found.into_bytes() {
-                    Ok(bytes) => Decoded::Slices(Box::new(super::sliced_mesh::MeshSlices::read(
-                        path,
-                        self.model_formats(),
-                        origin,
-                        bytes,
-                    ))),
+                    Ok(bytes) => Decoded::Slices(Box::new(
+                        super::sliced_mesh::MeshSlices::read(path, self.model_formats(), origin, bytes)
+                            .with_settings(settings),
+                    )),
                     Err(e) => Decoded::Done(Err(e.with_path(path))),
                 }
             }
-            Ok(assets::Lookup::Found(found)) => Decoded::Job({
+            Ok((assets::Lookup::Found(found), settings)) => Decoded::Job({
                 let origin = found.origin.clone();
                 let name = path.to_string();
                 match origin {
@@ -137,7 +137,7 @@ impl crate::gfx::Graphics {
                         Job::spawn(move || {
                             let bytes = found.into_bytes().map_err(|e| e.with_path(&name))?;
                             let mut read = |file: &str| assets::Sources::default().read(file);
-                            let loaded = gltf::load_for(&name, &bytes, &mut read, &|_| false, gpu)
+                            let loaded = gltf::load_for(&name, &bytes, &mut read, &|_| false, gpu, &settings)
                                 .map_err(|e| crate::error::Error::decode(&name, e))?;
                             Ok((origin, LoadedFile::Parsed(Box::new(loaded))))
                         })
@@ -179,9 +179,18 @@ impl crate::gfx::Graphics {
             return;
         }
         self.residency.set_mut(ResidencyKind::Mesh).forget(path);
+        let settings = self.model_settings(path);
         if self.streaming.sliced() {
-            let read = move || read().map(|(origin, bytes, _)| (origin, bytes));
-            let slices = super::sliced_mesh::MeshSlices::new(path, self.model_formats(), Box::new(read));
+            let (settings, wrong) = match settings {
+                Ok(settings) => (settings, None),
+                Err(e) => (Default::default(), Some(e)),
+            };
+            let read = move || match wrong {
+                Some(e) => Err(e),
+                None => read().map(|(origin, bytes, _)| (origin, bytes)),
+            };
+            let slices =
+                super::sliced_mesh::MeshSlices::new(path, self.model_formats(), Box::new(read)).with_settings(settings);
             self.streaming.meshes.insert(
                 path.to_string(),
                 StreamedMesh {
@@ -198,12 +207,16 @@ impl crate::gfx::Graphics {
         // job carries every source's own image limits.
         let limits = self.asset_sources.image_limits();
         let job = Decoded::Job(Job::spawn(move || {
+            let settings = settings?;
             let (origin, bytes, others) = read()?;
             Ok(match others {
                 Some(others) => {
                     let mut read = |file: &str| others.read_other(file);
                     let loaded = limits
-                        .scope(&origin, || gltf::load(&name, &bytes, &mut read, &|_| false))
+                        .scope(&origin, || {
+                            let gpu = gltf::GpuFormats::default();
+                            gltf::load_for(&name, &bytes, &mut read, &|_| false, gpu, &settings)
+                        })
                         .map_err(|e| crate::error::Error::decode(&name, e))?;
                     (origin, LoadedFile::Parsed(Box::new(loaded)))
                 }
@@ -247,6 +260,33 @@ impl crate::gfx::Graphics {
             .is_some_and(|m| m.state != AssetState::Failed)
         {
             self.streaming.meshes.remove(path);
+        }
+    }
+
+    /// Whether mesh file `path` is loaded or on its way.
+    pub(crate) fn knows_mesh(&self, path: &str) -> bool {
+        !matches!(
+            self.asset_state(ResidencyKind::Mesh, path),
+            AssetState::Unknown | AssetState::Failed
+        ) || self
+            .asset_sources
+            .locate(path)
+            .is_some_and(|file| self.files3d.loaded.contains_key(&file))
+    }
+
+    /// Frees the mesh a group streamed from `path`, evicted or not, with
+    /// the file's materials and pictures too if `materials`.
+    pub(crate) fn free_group_mesh(&mut self, path: &str, materials: bool) {
+        self.streaming.meshes.remove(path);
+        // Evicted: only its handle is left, kept for its next load.
+        if let Some(&id) = self.residency.reserved_meshes.get(path) {
+            self.free(super::Mesh { id });
+        }
+        if let Some(mesh) = self.live_resident_mesh(path) {
+            self.free(mesh);
+        }
+        if materials {
+            self.unload_mesh(path);
         }
     }
 
@@ -303,7 +343,7 @@ impl crate::gfx::Graphics {
             .and_then(|m| m.ready)
             .expect("decoded");
         // Loaded by the game meanwhile: it holds that one.
-        if let Some(&mesh) = self.assets3d.loaded.get(&origin) {
+        if let Some(&mesh) = self.files3d.loaded.get(&origin) {
             self.add_resident_mesh(name, mesh, origin, true);
             self.enforce_residency(world, ResidencyKind::Mesh);
             return Step::Uploaded { bytes: 0, again: false };
@@ -314,7 +354,7 @@ impl crate::gfx::Graphics {
                     let keys = gfx.image_keys(&loaded);
                     (*loaded, keys)
                 }
-                LoadedFile::Bytes(bytes) => gfx.decode_gltf(name, &bytes)?,
+                LoadedFile::Bytes(bytes) => gfx.decode_gltf(name, &bytes, false)?,
             };
             Ok(gfx.mesh_from_loaded(name, origin.clone(), loaded, image_keys))
         });

@@ -16,10 +16,11 @@
 //! `action_axis`, ...), text typed this frame, IME composition
 //! ([`ImeEvent`], `preedit`, `set_ime_allowed`), and the cursor lock.
 //!
-//! **When to call it:** in any system. Edges (`pressed`, `released`, wheel,
-//! typed text) last one frame and are cleared after the frame's systems; a
-//! simulation system that runs several ticks in one frame sees the same
-//! edges in each. Install bindings with [`Input::set_actions`] in setup.
+//! **When to call it:** in any system. What changed (`pressed`, `released`,
+//! the wheel, typed text) is seen once by each kind of system: by frame
+//! systems in one frame, by simulation systems in one tick, whatever the
+//! frame rate ([`Input`] has the details). Install bindings with
+//! [`Input::set_actions`] in setup.
 //!
 //! **What it needs:** a window for live input (feature `window`), and the
 //! `gamepad` feature for controllers. Headless it is silent unless you
@@ -35,12 +36,18 @@ use glam::Vec2;
 use winit::keyboard::KeyCode;
 
 pub(crate) mod backend;
+pub(crate) mod binding_names;
 pub(crate) mod controller;
 pub(crate) mod gamepad_extras;
 pub(crate) mod glyphs;
 pub(crate) mod ime;
 pub(crate) mod joystick;
 pub(crate) mod key_labels;
+pub(crate) mod look;
+mod mute;
+mod player;
+pub(crate) mod since;
+mod tester;
 pub use backend::{DeviceKey, FakeGamepads, GamepadBackend, GamepadEvents};
 pub use controller::{
     ControllerFamily, GamepadCapabilities, GamepadInfo, GamepadMotion, InputDevice, MAX_PLAYERS, MotorLevels, Rumble,
@@ -53,9 +60,14 @@ pub use joystick::{
     MAX_JOYSTICK_AXES, MAX_JOYSTICK_BUTTONS, MAX_JOYSTICK_HATS, MAX_JOYSTICKS, PeriodicForce, Vibration, hat_from_bits,
 };
 pub use key_labels::KeyLabels;
+pub use look::LookSettings;
+pub(crate) use player::warn_player;
+pub use player::{KeyboardHalf, PlayerInput};
+pub use tester::InputTester;
 pub(crate) mod touch;
 mod touch_desktop;
 mod ui_seen;
+use since::{Reader, Since};
 pub use touch::{Gesture, GestureAxis, GestureEvent, GestureSettings, Touch, TouchPhase};
 
 macro_rules! define_keys {
@@ -68,7 +80,7 @@ macro_rules! define_keys {
         /// ```
         /// use ponko::actions::InputEvent;
         /// use ponko::prelude::*;
-        /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+        /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ///     ctx.input.feed(InputEvent::Key(Key::W, true));
         ///     assert!(ctx.input.key_down(Key::W));
         ///     assert!(!ctx.input.key_down(Key::S));
@@ -155,7 +167,7 @@ define_keys! {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     ctx.input.feed(InputEvent::Mouse(MouseButton::Left, true));
 ///     assert!(ctx.input.mouse_down(MouseButton::Left));
 ///     assert!(!ctx.input.mouse_down(MouseButton::Right));
@@ -201,6 +213,79 @@ impl MouseButton {
     }
 }
 
+/// The wheel turned one step: as a button of an action
+/// ([`ButtonBinding::Wheel`](crate::actions::ButtonBinding::Wheel)), the
+/// next weapon on the wheel for instance.
+///
+/// It is pressed for the moment it happens and let go at once. A step is one
+/// notch of a mouse's wheel, or as much movement of a trackpad.
+/// ```
+/// use ponko::prelude::*;
+/// use ponko::actions::InputEvent;
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+///     ctx.input.set_action("next_weapon", Action::button((WheelStep::Up, Key::E)));
+///     ctx.input.feed(InputEvent::MouseWheel(vec2(0.0, 1.0)));
+///     assert!(ctx.input.action_pressed("next_weapon"));
+/// });
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum WheelStep {
+    /// Away from the player.
+    Up,
+    /// Towards the player.
+    Down,
+    /// Tilted to the left, or a trackpad's sideways scroll.
+    Left,
+    /// To the right.
+    Right,
+}
+
+impl WheelStep {
+    /// Every step, in discriminant order.
+    pub(crate) const ALL: [Self; 4] = [Self::Up, Self::Down, Self::Left, Self::Right];
+}
+
+/// One of the wheel's two axes: how far it turned, as an amount
+/// ([`AxisBinding::Wheel`](crate::actions::AxisBinding::Wheel)), to zoom by
+/// for instance.
+/// ```
+/// use ponko::prelude::*;
+/// use ponko::actions::InputEvent;
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+///     ctx.input.set_action("zoom", Action::axis((WheelAxis::Vertical, [Key::Minus, Key::Equal])));
+///     ctx.input.feed(InputEvent::MouseWheel(vec2(0.0, 2.0)));
+///     assert_eq!(ctx.input.action_axis("zoom"), 2.0);
+/// });
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum WheelAxis {
+    /// Up is positive.
+    Vertical,
+    /// Right is positive.
+    Horizontal,
+}
+
+impl WheelAxis {
+    /// Its steps, the one that counts down first.
+    pub(crate) fn steps(self) -> [WheelStep; 2] {
+        match self {
+            Self::Vertical => [WheelStep::Down, WheelStep::Up],
+            Self::Horizontal => [WheelStep::Left, WheelStep::Right],
+        }
+    }
+}
+
+/// The mouse's movement, as a source of a vector action:
+/// [`Axis2Binding::Mouse`](crate::actions::Axis2Binding::Mouse) with nothing
+/// changed.
+/// ```
+/// use ponko::prelude::*;
+/// let mut map = ActionMap::default();
+/// map.axis2("look", (MouseMotion, GamepadStick::Right));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MouseMotion;
+
 /// A gamepad button, named by its position, so it means the same on every
 /// brand of controller.
 ///
@@ -208,7 +293,7 @@ impl MouseButton {
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
 /// use ponko::input::{Gamepad, GamepadAxis, GamepadButton, GamepadStick};
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let pad = Gamepad::from_slot(0).unwrap();
 ///     ctx.input.feed(InputEvent::GamepadButton(pad, GamepadButton::South, true));
 ///     assert!(ctx.input.gamepad_down(pad, GamepadButton::South));
@@ -287,7 +372,7 @@ impl GamepadButton {
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
 /// use ponko::input::{Gamepad, GamepadAxis, GamepadButton, GamepadStick};
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let pad = Gamepad::from_slot(0).unwrap();
 ///     ctx.input.feed(InputEvent::GamepadAxis(pad, GamepadAxis::LeftStickX, 0.5));
 ///     assert_eq!(ctx.input.gamepad_axis(pad, GamepadAxis::LeftStickX), 0.5);
@@ -329,7 +414,7 @@ impl GamepadAxis {
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
 /// use ponko::input::{Gamepad, GamepadAxis, GamepadButton, GamepadStick};
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let pad = Gamepad::from_slot(0).unwrap();
 ///     ctx.input.feed(InputEvent::GamepadAxis(pad, GamepadAxis::LeftStickX, 1.0));
 ///     let left = ctx.input.gamepad_stick(pad, GamepadStick::Left);
@@ -357,7 +442,7 @@ pub enum GamepadStick {
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
 /// use ponko::input::{Gamepad, GamepadAxis, GamepadButton, GamepadStick};
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     // A pad is named by its slot; queries on a slot with nothing connected
 ///     // read as nothing pressed.
 ///     let pad = Gamepad::from_slot(2).unwrap();
@@ -420,17 +505,37 @@ pub const MAX_GAMEPADS: usize = 8;
 /// [`Input::last_device`]: a nudged desk doesn't flip the prompts.
 const MOUSE_USE_DISTANCE: f32 = 4.0;
 
+/// The finger that a click is where a game is played as on a phone
+/// ([`Input::pretend`]): a number that no screen gives.
+const FINGER_OF_THE_MOUSE: u64 = u64::MAX;
+
 /// One gamepad's buttons and axes.
 #[derive(Debug, Clone)]
 pub(super) struct PadState {
     pub(super) buttons: ButtonStates<{ GamepadButton::COUNT }>,
     pub(super) axes: [f32; GamepadAxis::COUNT],
-    /// The axes when the frame started: what "went past a threshold this
-    /// frame" is measured against.
-    axes_before: [f32; GamepadAxis::COUNT],
-    /// The value of greatest magnitude each axis had this frame, so a stick
-    /// flicked out and back within one frame still counts.
-    axes_peak: [f32; GamepadAxis::COUNT],
+    axes_seen: Since<AxesSeen>,
+}
+
+/// How far a pad's axes went since the last frame or tick.
+#[derive(Debug, Clone, Copy)]
+struct AxesSeen {
+    /// The axes when it started: what "went past a threshold" is measured
+    /// against.
+    before: [f32; GamepadAxis::COUNT],
+    /// The value of greatest magnitude each axis had since, so a stick
+    /// flicked out and back in between still counts.
+    peak: [f32; GamepadAxis::COUNT],
+}
+
+impl AxesSeen {
+    /// Starting now, with the axes at `axes`.
+    const fn from(axes: [f32; GamepadAxis::COUNT]) -> Self {
+        Self {
+            before: axes,
+            peak: axes,
+        }
+    }
 }
 
 impl PadState {
@@ -438,42 +543,109 @@ impl PadState {
         Self {
             buttons: ButtonStates::new(),
             axes: [0.0; GamepadAxis::COUNT],
-            axes_before: [0.0; GamepadAxis::COUNT],
-            axes_peak: [0.0; GamepadAxis::COUNT],
+            axes_seen: Since::new(AxesSeen::from([0.0; GamepadAxis::COUNT])),
         }
     }
 
     fn end_frame(&mut self) {
         self.buttons.end_frame();
-        self.axes_before = self.axes;
-        self.axes_peak = self.axes;
+        self.axes_seen.frame = AxesSeen::from(self.axes);
+    }
+
+    fn end_tick(&mut self) {
+        self.buttons.end_tick();
+        self.axes_seen.tick = AxesSeen::from(self.axes);
+    }
+
+    fn paused(&mut self) {
+        self.buttons.paused();
+        self.axes_seen.tick.peak = self.axes;
     }
 }
 
-/// Down / pressed-this-frame / released-this-frame flags for `N` buttons.
+/// Which of `N` buttons went down and which came up.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Edges<const N: usize> {
+    pressed: [bool; N],
+    released: [bool; N],
+}
+
+impl<const N: usize> Edges<N> {
+    const NONE: Self = Self {
+        pressed: [false; N],
+        released: [false; N],
+    };
+}
+
+/// Which of `N` buttons are down, and what changed since the last frame
+/// and the last tick.
 #[derive(Debug, Clone)]
 pub(super) struct ButtonStates<const N: usize> {
     pub(super) down: [bool; N],
-    pressed: [bool; N],
-    released: [bool; N],
+    /// Which the UI used and has until they are let go: up for ticks.
+    pub(super) taken: [bool; N],
+    /// Which were down, for ticks, when the last tick ended.
+    down_at_tick: [bool; N],
+    edges: Since<Edges<N>>,
+    /// The time, in seconds, of what is set now.
+    now: f64,
+    /// When each was last pressed, and when the time before.
+    pressed_at: [(f64, f64); N],
 }
 
 impl<const N: usize> ButtonStates<N> {
     const fn new() -> Self {
         Self {
             down: [false; N],
-            pressed: [false; N],
-            released: [false; N],
+            taken: [false; N],
+            down_at_tick: [false; N],
+            edges: Since::new(Edges::NONE),
+            now: 0.0,
+            pressed_at: [(f64::NEG_INFINITY, f64::NEG_INFINITY); N],
         }
     }
 
     fn set(&mut self, i: usize, is_down: bool) {
         match (self.down[i], is_down) {
-            (false, true) => self.pressed[i] = true,
-            (true, false) => self.released[i] = true,
+            (false, true) => {
+                self.edges.both(|e| e.pressed[i] = true);
+                self.pressed_at[i] = (self.now, self.pressed_at[i].0);
+            }
+            (true, false) if self.taken[i] => self.edges.frame.released[i] = true,
+            (true, false) => self.edges.both(|e| e.released[i] = true),
             _ => {}
         }
         self.down[i] = is_down;
+        self.taken[i] &= is_down;
+    }
+
+    /// Button `i` is down, as before: not pressed.
+    fn hold(&mut self, i: usize) {
+        self.down[i] = true;
+        self.down_at_tick[i] = true;
+    }
+
+    /// When button `i` was last pressed, and when the time before, in seconds.
+    pub(super) fn pressed_at(&self, i: usize) -> (f64, f64) {
+        self.pressed_at[i]
+    }
+
+    /// Whether button `i` is down for `reader`.
+    #[inline]
+    pub(super) fn down_for(&self, i: usize, reader: Reader) -> bool {
+        self.down[i] && (reader == Reader::Frame || !self.taken[i])
+    }
+
+    /// The UI used button `i`: ticks see neither its press nor its release,
+    /// and see it up until it is let go and pressed again.
+    fn take(&mut self, i: usize) {
+        self.taken[i] = self.down[i];
+        if !self.down[i] {
+            self.down_at_tick[i] = false;
+        }
+        self.edges.tick.pressed[i] = false;
+        // Held since before (another press): for ticks it ended here.
+        self.edges.tick.released[i] = self.down_at_tick[i];
     }
 
     fn release_all(&mut self) {
@@ -483,8 +655,23 @@ impl<const N: usize> ButtonStates<N> {
     }
 
     fn end_frame(&mut self) {
-        self.pressed = [false; N];
-        self.released = [false; N];
+        self.edges.frame = Edges::NONE;
+    }
+
+    fn end_tick(&mut self) {
+        self.edges.tick = Edges::NONE;
+        for i in 0..N {
+            self.down_at_tick[i] = self.down[i] && !self.taken[i];
+        }
+    }
+
+    /// The simulation is paused: as [`since::Button::paused`].
+    fn paused(&mut self) {
+        for i in 0..N {
+            let down = self.down[i] && !self.taken[i];
+            self.edges.tick.pressed[i] = down && !self.down_at_tick[i];
+            self.edges.tick.released[i] = !down && self.down_at_tick[i];
+        }
     }
 }
 
@@ -497,8 +684,19 @@ impl<const N: usize> ButtonStates<N> {
 ///   `gamepad_down`), what changed this frame (`*_pressed`, `*_released`),
 ///   the pointer, gamepad axes, the [`ActionMap`](crate::actions::ActionMap) and its
 ///   queries, text typed this frame and the cursor lock.
-/// - **When to call it:** in any system. Edges last one frame; a simulation
-///   system that runs several ticks in a frame sees the same edges in each.
+/// - **When to call it:** in any system. A press or release is seen once by
+///   each kind of system: frame systems see it in one frame, simulation
+///   systems in one tick, whatever the frame rate. In a simulation system,
+///   read "this frame" in this module as "since the last tick": a press
+///   in a frame that runs no tick waits for the next one, and the second
+///   tick of a frame doesn't see it again. After a pause, the next tick sees
+///   how the pause ended: a key still held is pressed, one let go is
+///   released, and what was pressed and let go meanwhile (a click on
+///   "Resume") is not seen. A button, key or click the retained UI used (it
+///   pressed the focused button, closed a screen) is not seen by simulation
+///   systems at all: for them it is up until it is let go and pressed again.
+///   A system that runs [`every`](crate::game::IntoSystem::every) few ticks
+///   sees only the presses of its own ticks.
 ///   Install bindings with [`set_actions`](Self::set_actions) in setup.
 /// - **What it needs:** a window for live input (feature `window`) and the
 ///   `gamepad` feature for controllers. Headless it is silent unless you
@@ -507,7 +705,7 @@ impl<const N: usize> ButtonStates<N> {
 /// ```
 /// use ponko::prelude::*;
 ///
-/// Game::new("t", 1, 1).run_headless(1, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
 ///     ctx.input.feed(ponko::actions::InputEvent::Key(Key::Space, true));
 ///     assert!(ctx.input.key_pressed(Key::Space));
 ///     assert!(ctx.input.key_down(Key::Space));
@@ -518,21 +716,45 @@ pub struct Input {
     pub(super) keys: ButtonStates<{ Key::COUNT }>,
     pub(super) mouse: ButtonStates<{ MouseButton::COUNT }>,
     mouse_pos: Vec2,
-    mouse_pos_at_frame_start: Vec2,
-    mouse_wheel: Vec2,
-    typed_text: String,
-    /// Raw mouse movement this frame (also while the cursor is locked).
-    mouse_motion: Vec2,
+    /// The mouse is over the window.
+    pointer_inside: bool,
+    /// Everything was let go this frame, not by the player: the window lost
+    /// the focus.
+    dropped_all: bool,
+    /// The bindings the game set since the player's were laid over them.
+    pub(crate) game_bindings: GameBindings,
+    /// Where the wheel is between two steps.
+    wheel_rest: WheelRest,
+    /// Game time at the start of the frame, in seconds.
+    now: f64,
+    moved: Since<Moved>,
+    typed_text: Since<String>,
+    /// Which kind of system reads now: what the queries answer with.
+    reader: Reader,
+    /// Real seconds ticks were due but none ran (`tick_skipped`).
+    stalled: f32,
+    /// This frame ran no tick because the simulation is paused.
+    paused: bool,
     pub(super) pads: [PadState; MAX_GAMEPADS],
     /// Connected pads, sorted by slot.
     connected: Vec<Gamepad>,
     pub(crate) actions: crate::actions::ActionMap,
-    /// The cursor is hidden and held in the window (`set_cursor_locked`).
-    cursor_locked: bool,
-    /// `cursor_locked` changed since the window last applied it.
-    pub(crate) cursor_lock_changed: bool,
+    /// What the file of actions said when it was last read.
+    pub(crate) actions_file: Option<crate::actions::ActionMap>,
+    /// How the player likes to look around, for the camera rigs'
+    /// `look_input`: speeds and inversion, for an options page.
+    pub look: LookSettings,
+    /// Who has the mouse ([`capture_mouse`](Self::capture_mouse)).
+    pub(crate) capture: look::Capture,
+    look_asked: look::Asked,
+    /// Seconds a frame and a tick take.
+    steps: (f32, f32),
     /// Running input scenario and whether tools may start one.
     pub(crate) scenarios: crate::scenario::Scenarios,
+    /// A key the engine follows after the frame's systems, when a window's
+    /// frame has forgotten its presses, and whether it was pressed.
+    pub(crate) followed: Option<Key>,
+    pub(crate) followed_pressed: bool,
     /// IME composition and the requests for the window system.
     pub(crate) ime: ime::ImeState,
     /// Controller identity, rumble, motion, last used device, players.
@@ -543,8 +765,109 @@ pub struct Input {
     pub(crate) touch: touch::TouchState,
     /// What the retained UI took of this frame's input.
     ui_seen: ui_seen::UiSeen,
+    /// Input doesn't reach the game now: what is held once it does again.
+    muted: Option<Vec<crate::actions::InputEvent>>,
     /// What each key is labelled on the player's layout.
     key_labels: key_labels::KeyLabelState,
+}
+
+/// How far the mouse moved and its wheel turned since the last frame or tick.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Moved {
+    /// Where the pointer was when it started.
+    from: Vec2,
+    wheel: Vec2,
+    /// The wheel in steps to zoom by: less of a trackpad, which scrolls far.
+    steps: Vec2,
+    /// Whether it turned a whole step, each way ([`WheelStep`]).
+    stepped: [bool; 4],
+    /// Raw mouse movement (also while the cursor is locked).
+    motion: Vec2,
+}
+
+/// What the wheel turned past its last whole step.
+#[derive(Debug, Clone, Copy, Default)]
+struct WheelRest {
+    /// Along x and y: how much of the last step is still to come.
+    ahead: Vec2,
+    /// Which way it turned last.
+    way: Vec2,
+    /// When.
+    at: f64,
+}
+
+/// A wheel at rest this long starts a new step, in seconds.
+const WHEEL_REST: f64 = 0.3;
+
+impl WheelRest {
+    /// How many whole steps `turned` makes. The first bit of a turn is a step
+    /// at once, and the rest of that step then counts for nothing: a wheel
+    /// that reports a notch in eight parts, or as a tenth of a line, makes one
+    /// step of it like any other.
+    fn steps(&mut self, turned: Vec2, now: f64) -> [bool; 4] {
+        if now - self.at > WHEEL_REST {
+            self.ahead = Vec2::ZERO;
+        }
+        self.at = now;
+        let mut out = [false; 4];
+        for (axis, [back, on]) in [
+            (0, [WheelStep::Right, WheelStep::Left]),
+            (1, [WheelStep::Down, WheelStep::Up]),
+        ] {
+            let turn = turned[axis];
+            if turn == 0.0 || !turn.is_finite() {
+                continue;
+            }
+            if self.way[axis] != turn.signum() {
+                self.way[axis] = turn.signum();
+                self.ahead[axis] = 0.0;
+            }
+            let far = turn.abs() - self.ahead[axis];
+            // A hair over a step is rounding.
+            let steps = (far - 1e-3).ceil().max(0.0);
+            self.ahead[axis] = steps - far;
+            if steps > 0.0 {
+                out[if turn > 0.0 { on } else { back } as usize] = true;
+            }
+        }
+        out
+    }
+}
+
+/// Which actions the game bound anew, for the player's own keys
+/// ([`Settings`](crate::settings::Settings)) to be laid over.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct GameBindings {
+    all: bool,
+    names: Vec<String>,
+}
+
+impl GameBindings {
+    #[inline]
+    pub(crate) fn is_set(&self) -> bool {
+        self.all || !self.names.is_empty()
+    }
+
+    /// `Some(None)`: all of them.
+    pub(crate) fn take(&mut self) -> Option<Option<Vec<String>>> {
+        let was = std::mem::take(self);
+        was.is_set().then_some((!was.all).then_some(was.names))
+    }
+}
+
+/// How much of a step of the wheel a line scrolled by a trackpad is.
+const FINE_WHEEL: f32 = 0.25;
+
+/// While ticks are due and can't run (a lockstep peer waits for another),
+/// movement is kept for the next tick this long, in seconds. A longer wait
+/// is a pause: what the mouse did in it is not one tick's movement.
+const STALL_KEEPS_MOVEMENT: f32 = 0.25;
+
+impl Moved {
+    /// Whether the wheel or the mouse moved at all.
+    fn turned(&self) -> bool {
+        self.wheel != Vec2::ZERO || self.motion != Vec2::ZERO
+    }
 }
 
 impl Input {
@@ -553,21 +876,33 @@ impl Input {
             keys: ButtonStates::new(),
             mouse: ButtonStates::new(),
             mouse_pos: Vec2::ZERO,
-            mouse_pos_at_frame_start: Vec2::ZERO,
-            mouse_wheel: Vec2::ZERO,
-            typed_text: String::new(),
-            mouse_motion: Vec2::ZERO,
+            pointer_inside: false,
+            dropped_all: false,
+            game_bindings: Default::default(),
+            wheel_rest: Default::default(),
+            now: 0.0,
+            moved: Default::default(),
+            typed_text: Default::default(),
+            reader: Reader::Frame,
+            stalled: 0.0,
+            paused: false,
             pads: [const { PadState::new() }; MAX_GAMEPADS],
             connected: Vec::with_capacity(MAX_GAMEPADS),
             actions: crate::actions::ActionMap::default(),
-            cursor_locked: false,
-            cursor_lock_changed: false,
+            actions_file: None,
+            look: LookSettings::default(),
+            capture: Default::default(),
+            look_asked: Default::default(),
+            steps: (0.0, 0.0),
             scenarios: Default::default(),
+            followed: None,
+            followed_pressed: false,
             ime: Default::default(),
             controllers: Default::default(),
             joysticks: Default::default(),
             touch: Default::default(),
             ui_seen: Default::default(),
+            muted: None,
             key_labels: Default::default(),
         }
     }
@@ -575,7 +910,11 @@ impl Input {
     // --- event recording (engine side) ---
 
     pub(crate) fn set_key(&mut self, key: Key, is_down: bool) {
-        self.record(crate::actions::InputEvent::Key(key, is_down));
+        let event = crate::actions::InputEvent::Key(key, is_down);
+        self.record(event);
+        if self.mutes(&event) {
+            return;
+        }
         if is_down && !self.keys.down[key as usize] {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
@@ -583,7 +922,39 @@ impl Input {
         self.refresh_actions();
     }
 
+    /// Plays as with other controls: with a controller, prompts show its
+    /// buttons whatever is pressed; with fingers, the mouse is one.
+    pub(crate) fn pretend(&mut self, device: crate::ui::UiDevice) {
+        use crate::ui::UiDevice;
+        self.controllers.pretend = Some(device);
+        match device {
+            UiDevice::Controller => {
+                let first = Gamepad::from_slot(0).expect("there are gamepad slots");
+                self.controllers.used(InputDevice::Gamepad(first));
+                self.touch.platform = Some(false);
+            }
+            UiDevice::Touch => self.touch.platform = Some(true),
+            UiDevice::Pointer => self.touch.platform = Some(false),
+        }
+    }
+
+    /// Whether the mouse is a finger here.
+    fn mouse_is_a_finger(&self) -> bool {
+        self.controllers.pretend == Some(crate::ui::UiDevice::Touch)
+    }
+
     pub(crate) fn set_mouse_button(&mut self, button: MouseButton, is_down: bool) {
+        if self.mouse_is_a_finger() {
+            let phase = if is_down {
+                TouchPhase::Started
+            } else {
+                TouchPhase::Ended
+            };
+            if button == MouseButton::Left {
+                self.feed_touch(FINGER_OF_THE_MOUSE, phase, self.mouse_pos);
+            }
+            return;
+        }
         // A press the system made up for a finger is not the mouse's (nor
         // is the release of a button not held: the made-up press's).
         if button == MouseButton::Left
@@ -591,7 +962,11 @@ impl Input {
         {
             return;
         }
-        self.record(crate::actions::InputEvent::Mouse(button, is_down));
+        let event = crate::actions::InputEvent::Mouse(button, is_down);
+        self.record(event);
+        if self.mutes(&event) {
+            return;
+        }
         if is_down {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
@@ -601,6 +976,13 @@ impl Input {
     }
 
     pub(crate) fn set_mouse_pos(&mut self, pos: Vec2) {
+        if self.mouse_is_a_finger() {
+            self.mouse_pos = pos;
+            if self.touches().iter().any(|t| t.id() == FINGER_OF_THE_MOUSE) {
+                self.feed_touch(FINGER_OF_THE_MOUSE, TouchPhase::Moved, pos);
+            }
+            return;
+        }
         // The system moves the cursor with a finger: that's no mouse use.
         let mouse = self.touch_mouse_moved(pos);
         if pos != self.mouse_pos && mouse {
@@ -611,10 +993,28 @@ impl Input {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
         self.mouse_pos = pos;
+        self.pointer_inside |= mouse;
     }
 
     pub(crate) fn add_text(&mut self, text: &str) {
-        self.typed_text.push_str(text);
+        if self.muted.is_some() {
+            return;
+        }
+        self.typed_text.both(|typed| typed.push_str(text));
+    }
+
+    /// Types `text`, as [`feed`](Self::feed) presses keys: for a program
+    /// around the game, and for tests.
+    /// ```
+    /// use ponko::prelude::*;
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
+    ///     ctx.input.feed_text("Ada");
+    ///     assert_eq!(ctx.input.typed_text(), "Ada");
+    /// });
+    /// ```
+    pub fn feed_text(&mut self, text: &str) {
+        self.add_text(text);
+        self.fed_after_ui();
     }
 
     /// Committed Unicode typed this frame, also readable when UI has focus.
@@ -630,22 +1030,76 @@ impl Input {
     /// ```
     #[must_use]
     pub fn typed_text(&self) -> &str {
-        &self.typed_text
+        self.typed_text.of(self.reader)
     }
 
     pub(crate) fn add_mouse_wheel(&mut self, delta: Vec2) {
-        self.record(crate::actions::InputEvent::MouseWheel(delta));
+        self.turn_wheel(delta, 1.0);
+    }
+
+    /// The wheel turned by `delta` lines, each `step` of a step.
+    fn turn_wheel(&mut self, delta: Vec2, step: f32) {
+        let event = crate::actions::InputEvent::MouseWheel(delta);
+        self.record(event);
+        if self.mutes(&event) {
+            return;
+        }
         if delta != Vec2::ZERO {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
-        self.mouse_wheel += delta;
+        let steps = self.wheel_rest.steps(delta * step, self.now);
+        self.moved.both(|m| {
+            m.wheel += delta;
+            m.steps += delta * step;
+            m.stepped.iter_mut().zip(steps).for_each(|(s, now)| *s |= now);
+        });
+        self.movement_actions();
+    }
+
+    /// Actions bound to the wheel or the mouse's movement read them anew.
+    fn movement_actions(&mut self) {
+        if self.actions.reads_movement() {
+            self.refresh_actions();
+        }
+    }
+
+    /// A trackpad scrolled, or a wheel that counts in pixels.
+    pub(crate) fn add_fine_wheel(&mut self, delta: Vec2) {
+        self.turn_wheel(delta, FINE_WHEEL);
+    }
+
+    /// How far the wheel or a trackpad turned, in steps to zoom by.
+    pub(crate) fn wheel_steps(&self) -> f32 {
+        self.moved.of(self.reader).steps.y
+    }
+
+    /// Whether the mouse is over the window: not before it first moved
+    /// there, nor for a finger.
+    pub(crate) fn pointer_in_window(&self) -> bool {
+        self.pointer_inside && !self.touch.pointer_is_touch && !self.capture.menu && !self.is_away()
+    }
+
+    /// Whether everything was let go this frame, not by the player.
+    pub(crate) fn dropped_all(&self) -> bool {
+        self.dropped_all
+    }
+
+    /// The mouse left the window.
+    pub(crate) fn pointer_left(&mut self) {
+        self.pointer_inside = false;
     }
 
     pub(crate) fn add_mouse_motion(&mut self, delta: Vec2) {
+        let event = crate::actions::InputEvent::MouseMotion(delta);
+        self.record(event);
+        if self.mutes(&event) {
+            return;
+        }
         if delta.length_squared() >= MOUSE_USE_DISTANCE * MOUSE_USE_DISTANCE {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
-        self.mouse_motion += delta;
+        self.moved.both(|m| m.motion += delta);
+        self.movement_actions();
     }
 
     /// A pad was plugged in: it takes the lowest free slot. `None` when all
@@ -660,7 +1114,9 @@ impl Input {
 
     /// A pad was unplugged: its held buttons count as released this frame.
     pub(crate) fn disconnect_gamepad(&mut self, pad: Gamepad) {
-        self.record(crate::actions::InputEvent::GamepadDisconnected(pad));
+        let event = crate::actions::InputEvent::GamepadDisconnected(pad);
+        self.record(event);
+        self.mutes(&event);
         if self.connected.contains(&pad) {
             self.controllers.disconnected(pad);
         }
@@ -668,12 +1124,16 @@ impl Input {
         let state = &mut self.pads[pad.slot()];
         state.buttons.release_all();
         state.axes = [0.0; GamepadAxis::COUNT];
-        state.axes_peak = [0.0; GamepadAxis::COUNT];
+        state.axes_seen.both(|a| a.peak = [0.0; GamepadAxis::COUNT]);
         self.refresh_actions();
     }
 
     pub(crate) fn set_gamepad_button(&mut self, pad: Gamepad, button: GamepadButton, is_down: bool) {
-        self.record(crate::actions::InputEvent::GamepadButton(pad, button, is_down));
+        let event = crate::actions::InputEvent::GamepadButton(pad, button, is_down);
+        self.record(event);
+        if self.mutes(&event) {
+            return;
+        }
         if is_down && !self.pads[pad.slot()].buttons.down[button as usize] {
             self.controllers.used(InputDevice::Gamepad(pad));
         }
@@ -682,15 +1142,21 @@ impl Input {
     }
 
     pub(crate) fn set_gamepad_axis(&mut self, pad: Gamepad, axis: GamepadAxis, value: f32) {
-        self.record(crate::actions::InputEvent::GamepadAxis(pad, axis, value));
+        let event = crate::actions::InputEvent::GamepadAxis(pad, axis, value);
+        self.record(event);
+        if self.mutes(&event) {
+            return;
+        }
         if controller::axis_crossed(self.axis_before(pad, axis), value) {
             self.controllers.used(InputDevice::Gamepad(pad));
         }
         let state = &mut self.pads[pad.slot()];
         state.axes[axis as usize] = value;
-        if value.abs() > state.axes_peak[axis as usize].abs() {
-            state.axes_peak[axis as usize] = value;
-        }
+        state.axes_seen.both(|a| {
+            if value.abs() > a.peak[axis as usize].abs() {
+                a.peak[axis as usize] = value;
+            }
+        });
         self.refresh_actions();
     }
 
@@ -698,6 +1164,8 @@ impl Input {
     /// key-up events, so treat everything as released to avoid stuck keys.
     pub(crate) fn release_all(&mut self) {
         self.record(crate::actions::InputEvent::FocusLost);
+        self.mutes(&crate::actions::InputEvent::FocusLost);
+        self.dropped_all = true;
         self.keys.release_all();
         self.mouse.release_all();
         self.controllers.stop_all_rumble();
@@ -708,7 +1176,13 @@ impl Input {
     /// The frame starts at game time `now` (seconds): touches held still
     /// long enough become long presses.
     pub(crate) fn begin_frame(&mut self, now: f64) {
-        if self.touch.begin_frame(now) {
+        self.now = now;
+        self.keys.now = now;
+        self.mouse.now = now;
+        for pad in &mut self.pads {
+            pad.buttons.now = now;
+        }
+        if self.touch.begin_frame(now) || self.actions.reads_time() {
             self.refresh_actions();
         }
     }
@@ -751,32 +1225,154 @@ impl Input {
         held
     }
 
-    /// Clears per-frame state. Called after the game's update for the frame.
+    /// Which kind of system runs from now on (`Ctx::set_in_sim`).
+    pub(crate) fn set_reader(&mut self, reader: Reader) {
+        if self.reader == reader {
+            return;
+        }
+        self.reader = reader;
+        // Gesture amounts bound to axes are per frame or per tick too.
+        let moved = self.moved.frame != self.moved.tick && self.actions.reads_movement();
+        if self.touch.set_reader(reader) || moved {
+            self.refresh_actions();
+        }
+    }
+
+    /// Frame systems have seen this frame's input. Called after the game's
+    /// update for the frame.
     pub(crate) fn end_frame(&mut self) {
+        self.followed_pressed |= self.followed.is_some_and(|key| self.key_pressed(key));
         self.actions.end_frame();
+        self.dropped_all = false;
         self.keys.end_frame();
         self.mouse.end_frame();
         for pad in &mut self.pads {
             pad.end_frame();
         }
-        self.typed_text.clear();
+        self.typed_text.frame.clear();
         self.ime.end_frame();
         self.controllers.end_frame();
         self.joysticks.end_frame();
         self.key_labels.end_frame();
-        self.mouse_wheel = Vec2::ZERO;
-        self.mouse_motion = Vec2::ZERO;
-        self.mouse_pos_at_frame_start = self.mouse_pos;
+        self.moved.frame = self.unmoved();
         // One-frame gestures are over: their actions see the release next frame.
         self.touch.end_frame();
         self.end_ui_frame();
         self.refresh_actions();
+        if std::mem::take(&mut self.paused) {
+            self.end_paused_frame();
+        }
+    }
+
+    /// Simulation systems have seen the input up to now: called after each
+    /// tick that ran.
+    pub(crate) fn end_tick(&mut self) {
+        self.stalled = 0.0;
+        self.actions.end_tick();
+        self.keys.end_tick();
+        self.mouse.end_tick();
+        for pad in &mut self.pads {
+            pad.end_tick();
+        }
+        self.ime.end_tick();
+        self.controllers.end_tick();
+        self.joysticks.end_tick();
+        self.key_labels.end_tick();
+        self.touch.end_tick();
+        self.drop_tick_movement();
+    }
+
+    /// No tick ran this frame, which took `dt` real seconds. The next one
+    /// sees the presses and releases made meanwhile; what moved counts only
+    /// when the next tick just isn't `due` yet, or the wait is short.
+    /// `paused`: the simulation doesn't run at all.
+    pub(crate) fn tick_skipped(&mut self, paused: bool, due: bool, dt: f32) {
+        self.paused = paused;
+        if due {
+            self.stalled += dt;
+        }
+        if self.stalled > STALL_KEEPS_MOVEMENT {
+            self.drop_tick_movement();
+        }
+    }
+
+    /// A frame of a paused simulation is over. What the player did in it is
+    /// for the pause menu, so the next tick sees only how the pause ended: a
+    /// key still held reads as pressed, one let go as released, and a click
+    /// on "Resume" is no click in the world.
+    fn end_paused_frame(&mut self) {
+        self.recording_paused();
+        self.actions.paused();
+        self.keys.paused();
+        self.mouse.paused();
+        for pad in &mut self.pads {
+            pad.paused();
+        }
+        self.joysticks.paused();
+        self.ime.end_tick();
+        self.touch.end_tick();
+        self.drop_tick_movement();
+    }
+
+    /// Movement, wheel, text and gesture amounts for the next tick start now.
+    fn drop_tick_movement(&mut self) {
+        let moved = self.moved.tick.turned() && self.actions.reads_movement();
+        self.moved.tick = self.unmoved();
+        self.typed_text.tick.clear();
+        self.controllers.touchpad_events.tick.clear();
+        if self.touch.end_tick_amounts() || moved {
+            self.refresh_actions();
+        }
+    }
+
+    fn unmoved(&self) -> Moved {
+        Moved {
+            from: self.mouse_pos,
+            ..Default::default()
+        }
+    }
+
+    /// Which actions a press starts and the next one stops.
+    pub(crate) fn set_press_once(&mut self, actions: &std::collections::BTreeSet<String>) {
+        if self.actions.set_press_once(actions) {
+            self.refresh_actions();
+        }
     }
 
     pub(crate) fn refresh_actions(&mut self) {
+        self.refresh_actions_for(false);
+    }
+
+    /// With `new_players`, a pad was given to a player or taken from one.
+    fn refresh_actions_for(&mut self, new_players: bool) {
         self.touch.resolve_slots(&self.actions);
-        self.actions
-            .refresh(&self.keys, &self.mouse, &self.pads, &self.touch, &self.joysticks);
+        let devices = crate::actions::Devices {
+            keys: &self.keys,
+            mouse: &self.mouse,
+            pads: &self.pads,
+            touch: &self.touch,
+            joysticks: &self.joysticks,
+            players: &self.controllers.players,
+            wheel: self.moved.each().map(|m| m.stepped),
+            // The wheel's own x counts to the left.
+            turned: self.moved.of(self.reader).steps * Vec2::new(-1.0, 1.0),
+            mouse_speed: self.mouse_speed(),
+            now: self.now,
+        };
+        self.actions.refresh(&devices, new_players);
+    }
+
+    /// How fast the mouse moves, in its own units a second; not at all while
+    /// a menu has it.
+    fn mouse_speed(&self) -> Vec2 {
+        let seconds = match self.reader {
+            Reader::Frame => self.steps.0,
+            Reader::Tick | Reader::Again => self.steps.1,
+        };
+        if seconds <= 0.0 || self.capture_given_away() {
+            return Vec2::ZERO;
+        }
+        self.moved.of(self.reader).motion / seconds
     }
 
     // --- queries (exposed through Ctx) ---
@@ -793,7 +1389,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.input.key_down(Key::Right));
     ///     ctx.input.feed(InputEvent::Key(Key::Right, true));
     ///     assert!(ctx.input.key_down(Key::Right));
@@ -801,7 +1397,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn key_down(&self, key: Key) -> bool {
-        self.keys.down[key as usize]
+        self.keys.down_for(key as usize, self.reader)
     }
 
     /// `true` only on the frame `key` went down. Good for jumps, menus, toggles.
@@ -816,14 +1412,14 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::Key(Key::P, true));
-    ///     assert!(ctx.input.key_pressed(Key::P)); // the frame it went down
+    ///     assert!(ctx.input.key_pressed(Key::P)); // once: the frame or tick it went down
     /// });
     /// ```
     #[must_use]
     pub fn key_pressed(&self, key: Key) -> bool {
-        self.keys.pressed[key as usize]
+        self.keys.edges.of(self.reader).pressed[key as usize]
     }
 
     /// `true` only on the frame `key` was let go.
@@ -838,7 +1434,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::Key(Key::Space, true));
     ///     assert!(!ctx.input.key_released(Key::Space));
     ///     ctx.input.feed(InputEvent::Key(Key::Space, false));
@@ -847,7 +1443,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn key_released(&self, key: Key) -> bool {
-        self.keys.released[key as usize]
+        self.keys.edges.of(self.reader).released[key as usize]
     }
 
     /// `true` while `button` is held down.
@@ -855,7 +1451,7 @@ impl Input {
     /// ```
     /// use ponko::{actions::InputEvent, prelude::*};
     ///
-    /// Game::new("Drag", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Drag", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::Mouse(MouseButton::Left, true));
     ///     assert!(ctx.input.mouse_down(MouseButton::Left));
     ///     assert!(!ctx.input.mouse_down(MouseButton::Right));
@@ -863,7 +1459,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn mouse_down(&self, button: MouseButton) -> bool {
-        self.mouse.down[button as usize]
+        self.mouse.down_for(button as usize, self.reader)
     }
 
     /// `true` only on the frame `button` went down; on the next frame it is
@@ -879,7 +1475,7 @@ impl Input {
     /// ```
     /// use ponko::{actions::InputEvent, prelude::*};
     ///
-    /// Game::new("Click", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Click", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.input.mouse_pressed(MouseButton::Left));
     ///     ctx.input.feed(InputEvent::Mouse(MouseButton::Left, true));
     ///     assert!(ctx.input.mouse_pressed(MouseButton::Left));
@@ -887,7 +1483,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn mouse_pressed(&self, button: MouseButton) -> bool {
-        self.mouse.pressed[button as usize]
+        self.mouse.edges.of(self.reader).pressed[button as usize]
     }
 
     /// `true` only on the frame `button` was let go.
@@ -900,7 +1496,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn mouse_released(&self, button: MouseButton) -> bool {
-        self.mouse.released[button as usize]
+        self.mouse.edges.of(self.reader).released[button as usize]
     }
 
     /// Mouse position in window pixels. `(0, 0)` is the top-left corner,
@@ -916,7 +1512,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // Before any mouse event the pointer is at the top-left corner.
     ///     assert_eq!(ctx.input.mouse_pos(), Vec2::ZERO);
     /// });
@@ -936,11 +1532,16 @@ impl Input {
     /// ```
     #[must_use]
     pub fn mouse_delta(&self) -> Vec2 {
-        self.mouse_pos - self.mouse_pos_at_frame_start
+        match self.reader {
+            Reader::Again => Vec2::ZERO,
+            reader => self.mouse_pos - self.moved.of(reader).from,
+        }
     }
 
     /// Scroll wheel movement this frame. `y > 0` means scrolled up / away from
-    /// the user. Roughly one unit per wheel notch.
+    /// the user, `x > 0` to the left. Roughly one unit per wheel notch.
+    /// For the wheel as part of the controls a player can change, see
+    /// [`WheelStep`] and [`WheelAxis`].
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -950,7 +1551,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn mouse_wheel(&self) -> Vec2 {
-        self.mouse_wheel
+        self.moved.of(self.reader).wheel
     }
 
     /// How far the mouse itself moved this frame, in the system's raw
@@ -968,7 +1569,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn mouse_motion(&self) -> Vec2 {
-        self.mouse_motion
+        self.moved.of(self.reader).motion
     }
 
     /// The connected gamepads, by slot (player one first). Empty when none
@@ -997,7 +1598,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn gamepad_down(&self, pad: Gamepad, button: GamepadButton) -> bool {
-        self.pads[pad.slot()].buttons.down[button as usize]
+        self.pads[pad.slot()].buttons.down_for(button as usize, self.reader)
     }
 
     /// `true` only on the frame `button` went down on `pad`.
@@ -1010,7 +1611,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn gamepad_pressed(&self, pad: Gamepad, button: GamepadButton) -> bool {
-        self.pads[pad.slot()].buttons.pressed[button as usize]
+        self.pads[pad.slot()].buttons.edges.of(self.reader).pressed[button as usize]
     }
 
     /// `true` only on the frame `button` was let go on `pad` (or `pad` was
@@ -1024,7 +1625,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn gamepad_released(&self, pad: Gamepad, button: GamepadButton) -> bool {
-        self.pads[pad.slot()].buttons.released[button as usize]
+        self.pads[pad.slot()].buttons.edges.of(self.reader).released[button as usize]
     }
 
     /// One axis of `pad`: sticks from `-1.0` to `1.0` (y down is positive,
@@ -1045,7 +1646,7 @@ impl Input {
 
 impl Input {
     /// Everything that went down this frame, as the bindings an
-    /// [`ActionMap`](crate::actions::ActionMap) takes: keys, mouse buttons,
+    /// [`ActionMap`](crate::actions::ActionMap) takes: keys, mouse buttons, steps of the wheel,
     /// gamepad buttons, and gamepad axes that moved past
     /// [`PRESS_THRESHOLD`](crate::actions::PRESS_THRESHOLD) this frame. A
     /// rebinding screen asks "what did the player just press?" with this
@@ -1056,7 +1657,7 @@ impl Input {
     ///   [`key_pressed`](Self::key_pressed). A stick or trigger counts when it
     ///   was below the threshold when the frame started and reached it during
     ///   the frame.
-    /// - **Order.** Keys, then mouse buttons, then each gamepad slot's
+    /// - **Order.** Keys, then mouse buttons and steps of the wheel, then each gamepad slot's
     ///   buttons, then axes, then touch gestures that happened this frame
     ///   ([`ButtonBinding::Gesture`](crate::actions::ButtonBinding::Gesture)): the same order every run, so the first item is
     ///   a stable answer. Within a kind it is the order of the enum.
@@ -1065,14 +1666,14 @@ impl Input {
     ///   the deadzone [`DEFAULT_DEADZONE`](crate::actions::DEFAULT_DEADZONE)).
     /// - **No allocation.** It is a scan of fixed arrays.
     ///
-    /// Like every edge it lasts one frame, and a simulation system that runs
-    /// several ticks in a frame sees the same answer in each.
+    /// Like every edge, a simulation system sees it in one tick: what went
+    /// down since the last one.
     ///
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
     ///
-    /// Game::new("rebind", 1, 1).run_headless(1, |ctx| {
+    /// Game::new("rebind", 1, 1).run_headless_with(1, |ctx| {
     ///     ctx.input.feed(InputEvent::Key(Key::J, true));
     ///     let pressed: Vec<PressedInput> = ctx.input.pressed_this_frame().collect();
     ///     assert_eq!(pressed, [PressedInput::Button(ButtonBinding::Key(Key::J))]);
@@ -1097,7 +1698,7 @@ impl Input {
     /// use ponko::actions::InputEvent;
     /// use ponko::input::{Gamepad, GamepadAxis};
     ///
-    /// Game::new("trigger", 1, 1).run_headless(1, |ctx| {
+    /// Game::new("trigger", 1, 1).run_headless_with(1, |ctx| {
     ///     let pad = Gamepad::from_slot(0).unwrap();
     ///     ctx.input.feed(InputEvent::GamepadAxis(pad, GamepadAxis::RightTrigger, 0.3));
     ///     assert_eq!(ctx.input.pressed_this_frame().count(), 0, "under the default 0.5");
@@ -1111,19 +1712,23 @@ impl Input {
         use crate::actions::{AxisBinding, ButtonBinding, DEFAULT_DEADZONE, PressedInput};
         let keys = Key::ALL
             .into_iter()
-            .filter(|&k| self.keys.pressed[k as usize])
+            .filter(|&k| self.keys.edges.of(self.reader).pressed[k as usize])
             .map(|k| PressedInput::Button(ButtonBinding::Key(k)));
         let mouse = MouseButton::ALL
             .into_iter()
-            .filter(|&b| self.mouse.pressed[b as usize])
+            .filter(|&b| self.mouse.edges.of(self.reader).pressed[b as usize])
             .map(|b| PressedInput::Button(ButtonBinding::Mouse(b)));
+        let wheel = WheelStep::ALL
+            .into_iter()
+            .filter(|&step| self.moved.of(self.reader).stepped[step as usize])
+            .map(|step| PressedInput::Button(ButtonBinding::Wheel(step)));
         let pad_buttons = self.pads.iter().enumerate().flat_map(|(slot, state)| {
             GamepadButton::ALL
                 .into_iter()
-                .filter(|&b| state.buttons.pressed[b as usize])
+                .filter(|&b| state.buttons.edges.of(self.reader).pressed[b as usize])
                 .map(move |button| {
                     PressedInput::Button(ButtonBinding::Gamepad {
-                        pad: Gamepad(slot as u8),
+                        pad: Gamepad(slot as u8).into(),
                         button,
                     })
                 })
@@ -1132,12 +1737,12 @@ impl Input {
             GamepadAxis::ALL
                 .into_iter()
                 .filter(move |&a| {
-                    state.axes_peak[a as usize].abs() >= axis_threshold
-                        && state.axes_before[a as usize].abs() < axis_threshold
+                    let seen = state.axes_seen.of(self.reader);
+                    seen.peak[a as usize].abs() >= axis_threshold && seen.before[a as usize].abs() < axis_threshold
                 })
                 .map(move |axis| {
                     PressedInput::Axis(AxisBinding::Gamepad {
-                        pad: Gamepad(slot as u8),
+                        pad: Gamepad(slot as u8).into(),
                         axis,
                         deadzone: DEFAULT_DEADZONE,
                     })
@@ -1145,9 +1750,13 @@ impl Input {
         });
         let gestures = touch::Gesture::ALL
             .into_iter()
-            .filter(|&g| self.touch.fired(g))
+            .filter(|&g| self.touch.fired(g, self.reader))
             .map(|g| PressedInput::Button(ButtonBinding::Gesture(g)));
-        keys.chain(mouse).chain(pad_buttons).chain(pad_axes).chain(gestures)
+        keys.chain(mouse)
+            .chain(wheel)
+            .chain(pad_buttons)
+            .chain(pad_axes)
+            .chain(gestures)
     }
 }
 
@@ -1183,7 +1792,7 @@ impl Input {
         match self.actions.resolve(name) {
             Ok(id) => id,
             Err(e) => {
-                eprintln!("ponko: {e}");
+                ponko_base::say!(Warn, "{e}");
                 crate::actions::ActionId::NONE
             }
         }
@@ -1226,7 +1835,7 @@ impl Input {
     /// # }
     /// ```
     pub fn action_down(&self, action: impl crate::actions::ActionRef) -> bool {
-        self.actions.down(action)
+        self.actions.down(action, None, self.reader)
     }
 
     /// Whether a named button became held this frame. An unknown name, or
@@ -1234,7 +1843,7 @@ impl Input {
     /// ```
     /// use ponko::{actions::InputEvent, prelude::*};
     ///
-    /// Game::new("Jump", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Jump", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.input.set_action("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
     ///     ctx.input.feed(InputEvent::Key(Key::Space, true));
     ///     assert!(ctx.input.action_pressed("jump"));
@@ -1242,7 +1851,7 @@ impl Input {
     /// });
     /// ```
     pub fn action_pressed(&self, action: impl crate::actions::ActionRef) -> bool {
-        self.actions.pressed(action)
+        self.actions.pressed(action, None, self.reader)
     }
 
     /// Whether all sources of a named button were released this frame.
@@ -1253,7 +1862,7 @@ impl Input {
     /// # }
     /// ```
     pub fn action_released(&self, action: impl crate::actions::ActionRef) -> bool {
-        self.actions.released(action)
+        self.actions.released(action, None, self.reader)
     }
 
     /// A named scalar axis, or zero.
@@ -1264,7 +1873,7 @@ impl Input {
     /// # }
     /// ```
     pub fn action_axis(&self, action: impl crate::actions::ActionRef) -> f32 {
-        self.actions.axis(action)
+        self.actions.axis_value(action, None)
     }
 
     /// A named vector axis, or zero.
@@ -1275,7 +1884,7 @@ impl Input {
     /// # }
     /// ```
     pub fn action_axis2(&self, action: impl crate::actions::ActionRef) -> Vec2 {
-        self.actions.axis2(action)
+        self.actions.axis2_value(action, None)
     }
 
     /// Replace bindings at runtime. Held sources establish a baseline;
@@ -1283,7 +1892,7 @@ impl Input {
     /// ```
     /// use ponko::{actions::InputEvent, prelude::*};
     ///
-    /// Game::new("Rebind", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Rebind", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::Key(Key::Space, true));
     ///     let mut map = ActionMap::default();
     ///     map.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
@@ -1293,11 +1902,18 @@ impl Input {
     ///     assert!(!ctx.input.action_pressed("jump"));
     /// });
     /// ```
-    pub fn set_actions(&mut self, mut actions: crate::actions::ActionMap) {
+    pub fn set_actions(&mut self, actions: crate::actions::ActionMap) {
+        self.install_actions(actions);
+        self.game_bindings.all = true;
+    }
+
+    /// [`set_actions`](Self::set_actions) with the player's own keys in it.
+    pub(crate) fn install_actions(&mut self, mut actions: crate::actions::ActionMap) {
         actions.prepare_after(&self.actions);
         self.actions = actions;
         self.refresh_actions();
         self.actions.end_frame();
+        self.actions.end_tick();
     }
 
     /// Adds or replaces one installed action, leaving the others alone: the
@@ -1321,6 +1937,24 @@ impl Input {
         self.actions.set(name.clone(), action);
         self.refresh_actions();
         self.actions.clear_edges(&name);
+        self.game_bindings.names.push(name);
+    }
+
+    /// [`set_action`](Self::set_action) for one player (from 0) only: the
+    /// rebinding page of a game on a shared screen. The others keep theirs
+    /// ([`ActionMap::for_player`](crate::actions::ActionMap::for_player)).
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn example(ctx: &mut Ctx) {
+    /// ctx.input.set_player_action(1, "jump", Action::button(GamepadButton::East));
+    /// # }
+    /// ```
+    pub fn set_player_action(&mut self, player: usize, name: impl Into<String>, action: crate::actions::Action) {
+        let name = name.into();
+        self.actions.for_player(player).set(name.clone(), action);
+        self.refresh_actions();
+        self.actions.clear_edges(&name);
+        self.game_bindings.all = true;
     }
 
     /// Feed input by hand for tests/replay; live input uses the same state.
@@ -1335,7 +1969,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::Key(Key::Space, true));
     ///     assert!(ctx.input.key_down(Key::Space));
     ///     ctx.input.feed(InputEvent::FocusLost); // releases everything held
@@ -1352,7 +1986,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 800, 600).run_headless(0, |ctx| {
+    /// Game::new("t", 800, 600).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::MouseMove(vec2(400.0, 300.0)));
     ///     ctx.input.feed(InputEvent::MouseWheel(vec2(0.0, 2.0)));
     ///     assert_eq!(ctx.input.mouse_pos(), vec2(400.0, 300.0));
@@ -1383,6 +2017,7 @@ impl Input {
             InputEvent::GamepadTouchpad(p, finger, contact) => self.set_gamepad_touchpad_finger(p, finger, contact),
             InputEvent::MouseMove(at) => self.set_mouse_pos(at),
             InputEvent::MouseWheel(lines) => self.add_mouse_wheel(lines),
+            InputEvent::MouseMotion(delta) => self.add_mouse_motion(delta),
             InputEvent::Touch { id, phase, position } => self.feed_touch(id, phase, position),
             InputEvent::Trackpad { gesture, phase, amount } => self.feed_trackpad(gesture, phase, amount),
         }
@@ -1404,32 +2039,6 @@ impl Input {
             GamepadStick::Right => (GamepadAxis::RightStickX, GamepadAxis::RightStickY),
         };
         Vec2::new(self.gamepad_axis(pad, x), self.gamepad_axis(pad, y))
-    }
-
-    /// Hides the cursor and holds it in the window (`true`), for mouse-look,
-    /// or shows and frees it again (`false`). Applied after the frame; read
-    /// the movement with [`mouse_motion`](Self::mouse_motion). The system
-    /// frees the cursor while the window isn't focused, and it's held again
-    /// when focus comes back. Headless runs only remember the setting.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(1, |ctx| {
-    ///     ctx.input.set_cursor_locked(true);
-    ///     assert!(ctx.input.cursor_locked());
-    /// });
-    /// ```
-    pub fn set_cursor_locked(&mut self, locked: bool) {
-        if self.cursor_locked != locked {
-            self.cursor_locked = locked;
-            self.cursor_lock_changed = true;
-        }
-    }
-
-    /// Whether the cursor is locked, as set with
-    /// [`set_cursor_locked`](Self::set_cursor_locked).
-    pub fn cursor_locked(&self) -> bool {
-        self.cursor_locked
     }
 
     /// Feed committed Unicode text from a custom host or headless test. Native
@@ -1621,7 +2230,7 @@ mod tests {
                 PressedInput::Button(ButtonBinding::Key(Key::Z)),
                 PressedInput::Button(ButtonBinding::Mouse(MouseButton::Right)),
                 PressedInput::Button(ButtonBinding::Gamepad {
-                    pad,
+                    pad: pad.into(),
                     button: GamepadButton::South
                 }),
             ]
@@ -1658,7 +2267,7 @@ mod tests {
         assert_eq!(
             pressed(&input),
             [PressedInput::Axis(AxisBinding::Gamepad {
-                pad,
+                pad: pad.into(),
                 axis: GamepadAxis::LeftStickX,
                 deadzone: DEFAULT_DEADZONE
             })]

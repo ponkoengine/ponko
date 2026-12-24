@@ -672,11 +672,37 @@ fn tools() -> Vec<Tool> {
             required: &[],
         },
         Tool {
+            name: "slow_frames",
+            description: "Why a running game hung for a moment: the last 32 frames that took more than twice as long as the frames before them, each with its cause in words and numbers (a file loaded in the middle of play, with the call and the system; a system that did more than usual; a shader's first use; the graphics card) and what to do. Start here when a game stutters. Debug builds that draw, with a window or offscreen, watch by themselves.",
+            writes: false,
+            params: || json!({}),
+            required: &[],
+        },
+        Tool {
             name: "perf_hud",
             description: "Show or hide a windowed game's on-screen performance overlay (fps, frame-time percentiles, CPU and GPU ms, the slowest GPU passes), e.g. before a screenshot.",
             writes: false,
             params: || json!({ "on": { "type": "boolean", "description": "true shows it, false hides it" } }),
             required: &["on"],
+        },
+        Tool {
+            name: "why_not_visible",
+            description: "Why an entity of a running game isn't on the screen, 2D or 3D, in words, with what to do: every reason there is (hidden or disabled, itself or by a parent; nothing on it can be drawn; no transform or the wrong one; a scale of 0; see-through; no camera shows its layer; how far outside the view and to which side; smaller than a pixel). Start here when something was spawned and a screenshot doesn't show it. When it is on the screen, it says where.",
+            writes: false,
+            params: || json!({ "entity": { "type": "integer", "description": "Entity id from list_entities" } }),
+            required: &["entity"],
+        },
+        Tool {
+            name: "why_no_contact",
+            description: "Why two colliders of a running game don't touch, 2D or 3D, in words: one sentence for each thing that keeps them apart (collision layers that pass through each other, a layer name the game doesn't declare, two bodies that never move, a sensor, a missing component, how far apart their colliders are). Start here when a bullet flies through an enemy or a trigger doesn't fire. When they do touch, it says so.",
+            writes: false,
+            params: || {
+                json!({
+                    "a": { "type": "integer", "description": "Entity id from list_entities" },
+                    "b": { "type": "integer", "description": "The other entity's id" }
+                })
+            },
+            required: &["a", "b"],
         },
         Tool {
             name: "debug_draw",
@@ -793,6 +819,7 @@ fn tools() -> Vec<Tool> {
                     "package": { "type": "string", "description": "Run `-p <package>`" },
                     "release": { "type": "boolean", "description": "Release build (default true; debug is 10-50x slower)" },
                     "headless": { "type": "boolean", "description": "Set HEADLESS=1, which the engine's examples read (default true)" },
+                    "offscreen": { "type": "boolean", "description": "Draw every frame without opening a window, so `screenshot` works on a headless game (needs a GPU; default false)" },
                     "paused": { "type": "boolean", "description": "Start with the simulation paused (default true)" },
                     "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Extra environment variables, e.g. {\"BOIDS\": \"100000\"}" },
                     "args": { "type": "array", "items": { "type": "string" }, "description": "Arguments passed to the game" },
@@ -819,7 +846,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "screenshot",
-            description: "Capture the next frame of a windowed game and return it as an image, to check what the game looks like. Headless games have no frames; launch with headless: false.",
+            description: "Capture the next frame of a game and return it as an image, to check what the game looks like. A headless game draws only when launched with offscreen: true; a paused one is drawn as it stands, without a tick.",
             writes: false,
             params: || {
                 json!({
@@ -856,13 +883,13 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "run_input_scenario",
-            description: "Run a tick-indexed input scenario against a paused game that allows input injection (launched with `launch`, or started with PONKO_INPUT_INJECTION=1) and wait for it to end. The scenario is a versioned JSON object: input steps (key, mouse, gamepad_button, gamepad_axis, focus_lost, gamepad_disconnected, gamepad_connected with an optional info object {name, family: Generic|Xbox|PlayStation|Nintendo, vendor_id, product_id, rumble, trigger_rumble, motion} so the game sees that controller (its button prompts, its capabilities), gamepad_motion with gyro (rad/s) and accel (m/s², gravity included) [x, y, z] on the pad's axes (x right, y up, z toward the player), mouse_move with position [x, y], mouse_wheel with delta [x, y]) fed through the game's real input path before the tick's systems run, UI steps (ui_click, ui_type) that click or type into the retained UI's node of that name (in a window, in the frame after the tick), IME steps (ime_enabled, ime_preedit with text and optional cursor [start, end] in bytes, ime_commit with text, ime_disabled) that replay an input-method composition into the focused text input, a safe_insets step (top, right, bottom, left in logical pixels) that feeds the window's safe area as a notched phone reports it, and checks (expect_action, expect_resource, expect_count, expect_ui) evaluated after them; tick 0 is the next simulation tick. Returns the report: status passed/failed/cancelled, ticks run, and for a failed check its step, tick, expected and actual values. The run stops at the first failed check. Held inputs are released when the run ends, fails or is cancelled (also on a timeout or error here), unless `keep_input_when_done` is set; then cancel_input_scenario releases them. A failed check or a cancel takes back only the ticks this run queued, not ticks someone else asked for.",
+            description: "Run a tick-indexed input scenario against a paused game that allows input injection (launched with `launch`, or started with PONKO_INPUT_INJECTION=1) and wait for it to end. The scenario is a versioned JSON object: input steps (key, mouse, gamepad_button, gamepad_axis, focus_lost, gamepad_disconnected, gamepad_connected with an optional info object {name, family: Generic|Xbox|PlayStation|Nintendo, vendor_id, product_id, rumble, trigger_rumble, motion} so the game sees that controller (its button prompts, its capabilities), gamepad_motion with gyro (rad/s) and accel (m/s², gravity included) [x, y, z] on the pad's axes (x right, y up, z toward the player), mouse_move with position [x, y], mouse_wheel with delta [x, y], mouse_motion with delta [x, y] in raw mouse units to look around) fed through the game's real input path before the tick's systems run, UI steps (ui_click, ui_type) that click or type into the retained UI's node of that name (in a window, in the frame after the tick), IME steps (ime_enabled, ime_preedit with text and optional cursor [start, end] in bytes, ime_commit with text, ime_disabled) that replay an input-method composition into the focused text input, a safe_insets step (top, right, bottom, left in logical pixels) that feeds the window's safe area as a notched phone reports it, and checks (expect_action, expect_resource, expect_count, expect_ui) evaluated after them; tick 0 is the next simulation tick. Returns the report: status passed/failed/cancelled, ticks run, and for a failed check its step, tick, expected and actual values. The run stops at the first failed check. Held inputs are released when the run ends, fails or is cancelled (also on a timeout or error here), unless `keep_input_when_done` is set; then cancel_input_scenario releases them. A failed check or a cancel takes back only the ticks this run queued, not ticks someone else asked for.",
             writes: true,
             params: || {
                 json!({
                     "scenario": {
                         "type": "object",
-                        "description": "{\"version\": 1, \"id\"?, \"duration\"?, \"release_when_done\"?, \"steps\": [{\"tick\": 10, \"type\": \"key\", \"key\": \"Space\", \"down\": true}, {\"tick\": 10, \"type\": \"expect_action\", \"action\": \"jump\", \"pressed\": true}, {\"tick\": 12, \"type\": \"expect_resource\", \"resource\": \"Score\", \"pointer\": \"/points\", \"equals\": 3}, {\"tick\": 12, \"type\": \"expect_count\", \"component\": \"Coin\", \"equals\": 2}, {\"tick\": 12, \"type\": \"expect_ui\", \"node\": \"hud.score\", \"shown\": true, \"text\": \"Score: 3\"}]}. Key names: A-Z, Num0-Num9, F1-F12, Up, Down, Left, Right (not ArrowRight), Space, Enter, Escape, Tab, LeftShift, ... (an unknown name's error lists them all). expect_ui also takes exists and focused"
+                        "description": "{\"version\": 1, \"id\"?, \"duration\"?, \"release_when_done\"?, \"steps\": [{\"tick\": 10, \"type\": \"key\", \"key\": \"Space\", \"down\": true}, {\"tick\": 10, \"type\": \"expect_action\", \"action\": \"jump\", \"pressed\": true, \"player\"?: 1}, {\"tick\": 12, \"type\": \"expect_resource\", \"resource\": \"Score\", \"pointer\": \"/points\", \"equals\": 3}, {\"tick\": 12, \"type\": \"expect_count\", \"component\": \"Coin\", \"equals\": 2}, {\"tick\": 12, \"type\": \"expect_ui\", \"node\": \"hud.score\", \"shown\": true, \"text\": \"Score: 3\"}]}. Key names: A-Z, Num0-Num9, F1-F12, Up, Down, Left, Right (not ArrowRight), Space, Enter, Escape, Tab, LeftShift, ... (an unknown name's error lists them all). expect_ui also takes exists and focused"
                     },
                     "max_ticks": { "type": "integer", "minimum": 1, "description": "Refuse scenarios longer than this (default 100000), before the running one is touched" },
                     "keep_input_when_done": { "type": "boolean", "description": "Leave the keys the scenario holds pressed when it ends (default: release them). They stay owned by the scenario: cancel_input_scenario releases them" },
@@ -981,7 +1008,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "save_scene",
-            description: "Save the world as a scene file in the game's assets/ folder, the format the game loads with ctx.load_scene and the inspector's editor reads. Use it to write a level the game ships with.",
+            description: "Save the world as a scene file in the game's assets/ folder, the format the game loads with ctx.load_scene and the inspector's editor reads. Entities spawned from a prefab are saved as a link to its file plus what they changed, so a later change to the prefab reaches the level. Use it to write a level the game ships with.",
             writes: true,
             params: || json!({ "path": { "type": "string", "description": "Path inside assets/, e.g. levels/beach.json" } }),
             required: &["path"],
@@ -1049,7 +1076,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "drag_gizmo",
-            description: "Drag a handle of the editor's 3D gizmo from one window point to another, exactly as the mouse does in the inspector, as one undo step: an axis (x, y, z), a plane (xy, xz, yz) or the center (move in the view plane, or scale evenly). Use it to check what a person dragging would get.",
+            description: "Drag a handle of a 3D move, turn or scale gizmo from one window point to another, as a mouse would, as one undo step: an axis (x, y, z), a plane (xy, xz, yz) or the center (move in the view plane, or scale evenly). Use it to check what a person dragging would get.",
             writes: true,
             params: || {
                 json!({
@@ -1227,7 +1254,10 @@ fn tool_methods(name: &str) -> Option<&'static [&'static str]> {
         "perf_report" => &["perf.get"],
         "shader_status" => &["shaders.status"],
         "record_trace" => &["perf.trace"],
+        "slow_frames" => &["perf.slow_frames"],
         "perf_hud" => &["perf.hud"],
+        "why_not_visible" => &["entity.why_not_visible"],
+        "why_no_contact" => &["physics.why_no_contact"],
         "debug_draw" => &["debug.draw"],
         "console_help" => &["debug.console.help"],
         "run_console" => &["debug.console.run"],
@@ -1410,7 +1440,7 @@ impl Server {
             "protocolVersion": version,
             "capabilities": { "tools": { "listChanged": false } },
             "serverInfo": { "name": "ponko-mcp", "version": env!("CARGO_PKG_VERSION") },
-            "instructions": "Tools for Ponko games. Start with list_instances; if none is running, use launch (headless and paused by default). Then world_summary and list_entities to look around, run_ticks to advance the simulation, and get_entity / set_component to check and change state. Game tools take `instance`, optional when only one game runs. compare_images can compare local files without a game. Components must be reflected in the game (world.reflect::<T>()) to be read or written as JSON."
+            "instructions": "Tools for Ponko games. Start with list_instances; if none is running, use launch (headless and paused by default). Then world_summary and list_entities to look around, run_ticks to advance the simulation, and get_entity / set_component to check and change state. Game tools take `instance`, optional when only one game runs. compare_images can compare local files without a game. Components that derive Component, Serialize and Deserialize can be read and written as JSON; a generic type also needs world.reflect::<T>() in setup."
         })
     }
 
@@ -1521,7 +1551,10 @@ impl Server {
                 .call("perf.get", pass(&["meshes", "profiling", "history", "gpu_allocations"])),
             "shader_status" => self.instance(args)?.call("shaders.status", json!({})),
             "record_trace" => self.instance(args)?.call("perf.trace", pass(&["frames", "path"])),
+            "slow_frames" => self.instance(args)?.call("perf.slow_frames", json!({})),
             "perf_hud" => self.instance(args)?.call("perf.hud", pass(&["on"])),
+            "why_not_visible" => self.instance(args)?.call("entity.why_not_visible", pass(&["entity"])),
+            "why_no_contact" => self.instance(args)?.call("physics.why_no_contact", pass(&["a", "b"])),
             "debug_draw" => self
                 .instance(args)?
                 .call("debug.draw", pass(&["on", "views", "toggles", "clear"])),
@@ -1926,6 +1959,9 @@ impl Server {
             .env("PONKO_INPUT_INJECTION", "1");
         if flag("headless") {
             cmd.env("HEADLESS", "1");
+        }
+        if args["offscreen"].as_bool().unwrap_or(false) {
+            cmd.env("PONKO_OFFSCREEN", "1");
         }
         if let Some(env) = args["env"].as_object() {
             apply_launch_env(&mut cmd, env);

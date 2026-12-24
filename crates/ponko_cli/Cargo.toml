@@ -17,6 +17,13 @@ homepage.workspace = true
 # their manifests are `Cargo.toml.liquid`, since a folder with a `Cargo.toml`
 # would be left out of the package.
 
+# `ponko new` for the editor, which makes projects from the same templates.
+# Not an API for anybody else.
+[lib]
+path = "src/lib.rs"
+doc = false
+doctest = false
+
 [[bin]]
 name = "ponko"
 path = "src/main.rs"
@@ -30,6 +37,7 @@ doc = false
 # (deflate and gzip: flate2 on its pure-Rust backend; zip checksums:
 # crc32fast), so packaging needs no `zip` or `tar` program on any OS.
 [dependencies]
+ponko_base = { path = "../ponko_base", version = "0.2.0" }
 ponko_image_diff = { path = "../ponko_image_diff", version = "0.2.0" }
 serde_json = "1.0.157"
 flate2 = "1.1.10"
@@ -52,8 +60,16 @@ ruzstd = { version = "0.9.1", default-features = false, features = ["std"], opti
 # naga's WGSL front end and validator for shaders (feature `shaders`: the
 # version wgpu uses). Sounds are encoded to FLAC by its own code.
 sha2 = "0.10.9"
+# Packs and the web's file list spell accents in file names one way (NFC), as
+# the engine looks them up.
+unicode-normalization = "0.1.25"
 meshopt = { version = "0.7.0", optional = true }
 naga = { version = "30.0.1", default-features = false, features = ["wgsl-in"], optional = true }
+# `ponko run --hot`: which parts of the code a save changed. What derive
+# macros are made with, so every game builds them anyway.
+proc-macro2 = "1.0"
+quote = "1.0"
+syn = { version = "2.0.119", features = ["full", "visit"] }
 # Same source decoding as the engine's opt-in development loader.
 ponko_aseprite = { path = "../ponko_aseprite", version = "0.2.0", optional = true }
 

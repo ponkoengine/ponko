@@ -47,7 +47,7 @@ fn joint_world(world: &mut World, e: Entity, joint: usize) -> Vec3 {
 #[test]
 fn a_ragdoll_falls_to_the_floor_in_one_piece() {
     let mut figure_entity = None;
-    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless(250, |ctx| {
+    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless_with(250, |ctx| {
         ctx.world.spawn((
             Transform::at(vec3(0.0, -0.5, 0.0)),
             RigidBody::fixed(),
@@ -85,26 +85,28 @@ fn a_ragdoll_falls_to_the_floor_in_one_piece() {
 #[test]
 fn joint_limits_hold_a_bone_inside_its_cone() {
     let mut figure_entity = None;
-    let mut world = Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless(100, |ctx| {
-        let e = ctx.world.spawn((Transform::default(), figure()));
-        ctx.start_ragdoll(
-            e,
-            &[
-                RagdollBone::new("hips", 0.12),
-                RagdollBone::new("spine", 0.1).swing(0.3).twist(0.1),
-            ],
-        )
-        .unwrap();
-        // Hold the hips still and kick the top of the spine sideways, hard.
-        let r = ctx.world.get::<Ragdoll>(e).unwrap();
-        let (hips, spine) = (r.body(0).unwrap(), r.body(1).unwrap());
-        ctx.world.get_mut::<RigidBody>(hips).unwrap().kind = BodyKind::Fixed;
-        assert!(
-            ctx.physics3d
-                .apply_impulse_at(spine, vec3(30.0, 0.0, 0.0), vec3(0.0, 2.0, 0.0))
-        );
-        figure_entity = Some(e);
-    });
+    let mut world = Game::new("t", 1, 1)
+        .physics3d(Vec3::ZERO)
+        .run_headless_with(100, |ctx| {
+            let e = ctx.world.spawn((Transform::default(), figure()));
+            ctx.start_ragdoll(
+                e,
+                &[
+                    RagdollBone::new("hips", 0.12),
+                    RagdollBone::new("spine", 0.1).swing(0.3).twist(0.1),
+                ],
+            )
+            .unwrap();
+            // Hold the hips still and kick the top of the spine sideways, hard.
+            let r = ctx.world.get::<Ragdoll>(e).unwrap();
+            let (hips, spine) = (r.body(0).unwrap(), r.body(1).unwrap());
+            ctx.world.get_mut::<RigidBody>(hips).unwrap().kind = BodyKind::Fixed;
+            assert!(
+                ctx.physics3d
+                    .apply_impulse_at(spine, vec3(30.0, 0.0, 0.0), vec3(0.0, 2.0, 0.0))
+            );
+            figure_entity = Some(e);
+        });
     let e = figure_entity.unwrap();
     let up = (joint_world(&mut world, e, 2) - joint_world(&mut world, e, 1)).normalize();
     let bend = up.angle_between(Vec3::Y);
@@ -114,7 +116,7 @@ fn joint_limits_hold_a_bone_inside_its_cone() {
 
 #[test]
 fn stopping_removes_the_bodies_and_starting_checks_its_bones() {
-    Game::new("t", 1, 1).physics3d(GRAVITY).run_headless(3, |ctx| {
+    Game::new("t", 1, 1).physics3d(GRAVITY).run_headless_with(3, |ctx| {
         let e = ctx.world.spawn((Transform::default(), figure()));
         let entities = ctx.world.len();
         ctx.start_ragdoll(e, &bones()).unwrap();
@@ -149,32 +151,68 @@ fn stopping_removes_the_bodies_and_starting_checks_its_bones() {
 }
 
 #[test]
+fn a_ragdoll_goes_with_its_character_and_stays_out_of_saves() {
+    let parts = |world: &mut World| {
+        world.query::<&Collider>().iter().count() + world.query::<&ponko::d3::Joint>().iter().count()
+    };
+    let mut world = Game::new("t", 1, 1)
+        .physics3d(GRAVITY)
+        .run_headless_with(60, move |ctx| {
+            // Cleaned up by hand, with a parent, and by its lifetime.
+            let e = ctx.world.spawn((Transform::default(), figure()));
+            ctx.start_ragdoll(e, &bones()).unwrap();
+            ctx.world.despawn(e);
+            assert_eq!(parts(&mut ctx.world), 0);
+            let cart = ctx.world.spawn((Transform::default(),));
+            let e = ctx.world.spawn((Transform::default(), figure()));
+            ctx.world.set_parent(e, cart).unwrap();
+            ctx.start_ragdoll(e, &bones()).unwrap();
+            ctx.world.despawn_recursive(cart);
+            assert_eq!(parts(&mut ctx.world), 0);
+            let e = ctx
+                .world
+                .spawn((Transform::default(), figure(), Lifetime::seconds(0.5)));
+            ctx.start_ragdoll(e, &bones()).unwrap();
+            assert_eq!(parts(&mut ctx.world), 7);
+            let save = ctx.world.save().unwrap();
+            assert_eq!(
+                save["entities"].as_array().unwrap().len(),
+                1,
+                "only the character: {save}"
+            );
+        });
+    assert_eq!(parts(&mut world), 0, "its lifetime ended");
+}
+
+#[test]
 fn guide_ragdoll_snippet_compiles_and_steps() {
-    Game::new("ragdoll", 1, 1).physics3d(GRAVITY).run_headless(5, |ctx| {
-        ctx.world.spawn((
-            Transform::at(vec3(0.0, -0.5, 0.0)),
-            RigidBody::fixed(),
-            Collider::cuboid(vec3(20.0, 1.0, 20.0)),
-        ));
-        let enemy = ctx.world.spawn((Transform::default(), figure()));
-        let hit = Vec3::X;
-        // ANCHOR: ragdoll
-        // A hit knocks `enemy` over: physics takes over its skeleton.
-        ctx.start_ragdoll(
-            enemy,
-            &[
-                RagdollBone::new("hips", 0.12),
-                RagdollBone::new("spine", 0.1).swing(0.5),
-                RagdollBone::new("head", 0.1),
-                RagdollBone::new("arm", 0.05).swing(1.2),
-            ],
-        )
-        .expect("the skeleton has these joints");
-        let spine = ctx.world.get::<Skeleton>(enemy).unwrap().find("spine").unwrap();
-        let body = ctx.world.get::<Ragdoll>(enemy).unwrap().body(spine).unwrap();
-        ctx.physics3d.apply_impulse(body, hit * 40.0);
-        // When it gets up: bodies gone, half a second back to the animation.
-        ctx.stop_ragdoll(enemy, 0.5);
-        // ANCHOR_END: ragdoll
-    });
+    Game::new("ragdoll", 1, 1)
+        .physics3d(GRAVITY)
+        .run_headless_with(5, |ctx| {
+            ctx.world.spawn((
+                Transform::at(vec3(0.0, -0.5, 0.0)),
+                RigidBody::fixed(),
+                Collider::cuboid(vec3(20.0, 1.0, 20.0)),
+            ));
+            let enemy = ctx.world.spawn((Transform::default(), figure()));
+            let hit = Vec3::X;
+            // ANCHOR: ragdoll
+            // A hit knocks `enemy` over: physics takes over its skeleton.
+            ctx.start_ragdoll(
+                enemy,
+                &[
+                    RagdollBone::new("hips", 0.12),
+                    RagdollBone::new("spine", 0.1).swing(0.5),
+                    RagdollBone::new("head", 0.1),
+                    RagdollBone::new("arm", 0.05).swing(1.2),
+                ],
+            )
+            .expect("the skeleton has these joints");
+            let spine = ctx.world.get::<Skeleton>(enemy).unwrap().find("spine").unwrap();
+            let body = ctx.world.get::<Ragdoll>(enemy).unwrap().body(spine).unwrap();
+            ctx.physics3d.apply_impulse(body, hit * 40.0);
+            // When it gets up: bodies gone, half a second back to the animation.
+            ctx.stop_ragdoll(enemy, 0.5);
+            // ANCHOR_END: ragdoll
+        });
 }

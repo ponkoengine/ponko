@@ -85,7 +85,7 @@ pub fn run(b: &mut Bench) {
         if b.skips(name) {
             continue;
         }
-        let mut world = Game::new("ui dense bench", 1920, 1080).run_headless(0, move |ctx| {
+        let mut world = Game::new("ui dense bench", 1920, 1080).run_headless_with(0, move |ctx| {
             // The icon is made headless (a stand-in), before text pushes
             // its glyphs as with a GPU.
             let dense = build(ctx);

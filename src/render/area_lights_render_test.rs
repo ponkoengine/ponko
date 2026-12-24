@@ -25,7 +25,7 @@
 //!
 //! The accuracy and WebGL2 tests are part of the suite. The cost is an
 //! ignored test, run explicitly:
-//! `cargo test -p ponko --lib --features 3d area_light_gpu_cost_benchmark -- --ignored --nocapture`.
+//! `cargo test -p ponko --lib --features gpu-tests area_light_gpu_cost_benchmark -- --ignored --nocapture`.
 //! The numbers and the decision are in the guide (`book/src/3d.md`, "Area
 //! lights: measured, not shipped"). Offscreen only, no window.
 use super::render_test_support::{self as support, TestGpu};
@@ -178,7 +178,9 @@ impl Rig {
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("area lights"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("area_lights_eval.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                include_str!("../../crates/ponko_render/src/render/area_lights_eval.wgsl").into(),
+            ),
         });
         let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,

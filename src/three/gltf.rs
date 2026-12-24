@@ -14,10 +14,14 @@ use std::sync::Arc;
 use super::OrmMaps;
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 
-use super::gltf_ext::{self, ModelCamera, ModelLight, UvMapping};
+use super::gltf_ext::{self, ModelCamera, UvMapping};
 use super::gltf_levels;
+use super::gltf_motion::{FileMotion, NodeSkin};
 use super::{Blend, MeshData, MorphTarget, SkeletonJoint, Transform3D};
+use super::{ModelLight, to_srgb};
+use crate::assets::beside;
 use crate::color::Color;
+use crate::import::ModelSettings;
 
 /// A loaded file, before it goes to the GPU.
 pub(crate) struct Loaded {
@@ -55,6 +59,9 @@ pub(crate) struct Loaded {
     /// The levels of detail `ponko cook` made of it
     /// ([`gltf_ext::MESH_LEVELS`]), cheapest last: empty when it has none.
     pub levels: Vec<LoadedLevel>,
+    /// The files its buffers were read from, by name: hot reload watches
+    /// them with the file.
+    pub files: Vec<String>,
     /// What loading it left out (optional extensions it doesn't read, and
     /// the like), each already reported.
     #[cfg_attr(not(test), expect(dead_code, reason = "reported as the file loads; tests read them"))]
@@ -196,7 +203,7 @@ pub(crate) struct LoadedMaterial {
     pub double_sided: bool,
     /// The custom shader's values from the material's extras
     /// (`ponko:params`), if it has them (see `material_extras`).
-    pub custom: Option<[glam::Vec4; 4]>,
+    pub custom: Option<Vec<super::material_extras::Param>>,
     /// The custom shader its extras name (`ponko:shader`), as an asset name.
     pub shader: Option<String>,
     /// `KHR_materials_unlit`.
@@ -245,14 +252,16 @@ impl LoadedMaterial {
 /// Parses glTF `bytes`; `read` fetches files it refers to, by asset name.
 /// Images from files that `have` says are loaded already aren't read (they
 /// come back 0×0, with their source). Every image is decoded to RGBA8;
-/// [`load_for`] keeps the ones a GPU samples as they are.
+/// [`load_for`] keeps the ones a GPU samples as they are, and does what is
+/// said of the model.
+#[cfg(test)]
 pub(crate) fn load(
     name: &str,
     bytes: &[u8],
     read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
     have: &dyn Fn(&str) -> bool,
 ) -> Result<Loaded, String> {
-    load_for(name, bytes, read, have, GpuFormats::default())
+    load_for(name, bytes, read, have, GpuFormats::default(), &Arc::default())
 }
 
 /// An image decoded before the parse ([`Parse::with_images`]): its pixels
@@ -274,8 +283,9 @@ pub(crate) fn load_for(
     read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
     have: &dyn Fn(&str) -> bool,
     gpu: GpuFormats,
+    settings: &Arc<ModelSettings>,
 ) -> Result<Loaded, String> {
-    let mut parse = Parse::new(name, bytes, gpu)?;
+    let mut parse = Parse::new(name, bytes, gpu, settings)?;
     loop {
         if let Some(loaded) = parse.step(read, have, usize::MAX)? {
             return Ok(loaded);
@@ -299,6 +309,8 @@ pub(crate) struct Parse {
     state: ParseState,
     /// Images decoded before the parse, taken by the materials step.
     decoded: HashMap<usize, Predecoded>,
+    /// The files read for its buffers so far ([`Loaded::files`]).
+    files: Vec<String>,
 }
 
 enum ParseState {
@@ -347,7 +359,7 @@ struct Walk {
 /// A node with a mesh, part way through its primitives.
 struct NodeWalk {
     index: usize,
-    /// Its mesh's matrix (identity when skinned).
+    /// Its mesh's matrix (only what its settings say when skinned).
     matrix: Mat4,
     /// Its children's parent matrix.
     children: Mat4,
@@ -360,14 +372,20 @@ struct NodeWalk {
 
 impl Parse {
     /// Starts parsing glTF `bytes`: checks its length and parses its JSON.
-    pub(crate) fn new(name: &str, bytes: &[u8], gpu: GpuFormats) -> Result<Self, String> {
+    pub(crate) fn new(
+        name: &str,
+        bytes: &[u8],
+        gpu: GpuFormats,
+        settings: &Arc<ModelSettings>,
+    ) -> Result<Self, String> {
         check_glb_length(name, bytes)?;
-        let start = gltf_ext::Start::new(name, bytes)?;
+        let start = gltf_ext::Start::new(name, bytes, settings)?;
         Ok(Self {
             name: name.to_string(),
             gpu,
             state: ParseState::Buffers(Box::new(start)),
             decoded: HashMap::new(),
+            files: Vec::new(),
         })
     }
 
@@ -397,7 +415,13 @@ impl Parse {
             ParseState::Buffers(mut start) => {
                 // Four characters of base64 make three bytes.
                 let chars = work.saturating_mul(4) / 3;
-                self.state = if start.next_buffer(name, read, chars)? {
+                let files = &mut self.files;
+                let mut read = |file: &str| {
+                    let bytes = read(file)?;
+                    files.push(file.to_string());
+                    Ok(bytes)
+                };
+                self.state = if start.next_buffer(name, &mut read, chars)? {
                     ParseState::Document(start)
                 } else {
                     ParseState::Buffers(start)
@@ -420,7 +444,9 @@ impl Parse {
             }
             ParseState::Walk(mut walk) => {
                 if walk.step(name, work / CORNER_BYTES)? {
-                    return walk.finish(name).map(Some);
+                    let mut loaded = walk.finish(name)?;
+                    loaded.files = std::mem::take(&mut self.files);
+                    return Ok(Some(loaded));
                 }
                 self.state = ParseState::Walk(walk);
             }
@@ -489,7 +515,8 @@ impl Walk {
         } else {
             None
         };
-        let stack = scene.nodes().map(|n| (n.index(), Mat4::IDENTITY, None)).collect();
+        let mut stack: Vec<_> = scene.nodes().map(|n| (n.index(), Mat4::IDENTITY, None)).collect();
+        stack.reverse(); // the last is taken first
         let authored = {
             let count = gltf.nodes().len();
             let mut parents = vec![None; count];
@@ -559,7 +586,7 @@ impl Walk {
                 let (index, children, tag) = (node.index, node.children, node.tag);
                 self.node = None;
                 if let Some(n) = gltf.nodes().nth(index) {
-                    self.stack.extend(n.children().map(|c| (c.index(), children, tag)));
+                    push_children(&mut self.stack, &n, children, tag);
                 }
                 continue;
             };
@@ -678,16 +705,17 @@ impl Walk {
         );
         self.cameras.extend(gltf_ext::camera_of(&node, matrix));
         let Some(mesh) = node.mesh() else {
-            self.stack.extend(node.children().map(|c| (c.index(), children, tag)));
+            push_children(&mut self.stack, &node, children, tag);
             return Ok(());
         };
         // A skinned mesh is in the space it was bound in, whatever its
-        // node; any other follows its node.
+        // node, at the size it is given; any other follows its node.
         let buffers = &self.prepared.buffers;
         let binding = match (&mut self.rig, node.skin()) {
             (None, _) => Binding::None,
             (Some(rig), Some(skin)) => {
-                matrix = Mat4::IDENTITY;
+                matrix = self.prepared.settings.placed();
+                let from_placed = matrix.inverse();
                 let reader = skin.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
                 let inverse: Vec<Mat4> = reader
                     .read_inverse_bind_matrices()
@@ -700,7 +728,7 @@ impl Walk {
                         return Err(format!("{name}: a skin's joint isn't in the scene"));
                     }
                     let ib = inverse.get(i).copied().unwrap_or(Mat4::IDENTITY);
-                    slots.push(rig.slot(j, ib).map_err(|e| format!("{name}: {e}"))?);
+                    slots.push(rig.slot(j, ib * from_placed).map_err(|e| format!("{name}: {e}"))?);
                 }
                 Binding::Skin(slots)
             }
@@ -759,6 +787,7 @@ impl Walk {
             json,
             pointers,
             mut warnings,
+            settings,
             ..
         } = prepared;
         if by_material.is_empty() {
@@ -823,7 +852,7 @@ impl Walk {
                     json: &json,
                     channels: &pointers,
                 };
-                read_clips(&gltf, &buffers, rig, &data, &pointers, (name, &mut warnings))?
+                read_clips(&gltf, &buffers, rig, &data, &pointers, (name, &mut warnings), &settings)?
             }
             None => (Vec::new(), Vec::new()),
         };
@@ -859,6 +888,7 @@ impl Walk {
             lights,
             cameras,
             levels,
+            files: Vec::new(),
             warnings,
         })
     }
@@ -880,10 +910,9 @@ pub(crate) struct LoadedNode {
     pub mesh: Option<NodeMesh>,
     /// Its light (`KHR_lights_punctual`), relative to the node.
     pub light: Option<ModelLight>,
-    /// Whether its mesh is skinned (read in its bind pose).
-    pub skinned: bool,
     /// An earlier node (an index into [`LoadedNodes::nodes`]) with the
-    /// same mesh: the file's same glTF mesh, with the same morph weights.
+    /// same mesh: the file's same glTF mesh, with the same morph weights
+    /// (never for a skinned node: each has a skeleton of its own).
     /// Its [`mesh`](Self::mesh) is a copy of that node's, so one uploaded
     /// mesh serves both.
     pub same_mesh_as: Option<usize>,
@@ -912,6 +941,10 @@ pub(crate) struct LoadedNodes {
     /// The files its buffers were read from, each with its
     /// [`fingerprint`].
     pub files: Vec<(String, Fingerprint)>,
+    /// Its animations and the skeletons of its skinned nodes.
+    pub motion: FileMotion,
+    /// What it holds that a scene has no place for, for people.
+    pub left_out: Vec<String>,
 }
 
 /// A file's length and a hash of its bytes: whether it changed.
@@ -936,11 +969,28 @@ pub(crate) struct ReadNodes {
     file: Fingerprint,
     /// The files its buffers came from, by name, with their fingerprints.
     files: Vec<(String, Fingerprint)>,
+    /// Where its images came from ([`LoadedNodes::image_sources`]).
+    pub image_sources: Vec<Option<String>>,
+    /// The names of its materials: what its collision meshes are made of.
+    #[cfg(feature = "physics3d")]
+    pub made_of: Vec<crate::collision::SurfaceId>,
+    /// Its animations: every scene of the file plays these.
+    pub motion: Arc<FileMotion>,
+    /// As [`LoadedNodes::left_out`].
+    pub left_out: Vec<String>,
+    /// What was said of it.
+    settings: Arc<ModelSettings>,
+}
+
+/// The names of `materials`, as surfaces.
+#[cfg(feature = "physics3d")]
+pub(crate) fn material_names(materials: &[LoadedMaterial]) -> Vec<crate::collision::SurfaceId> {
+    materials.iter().map(|m| m.name.as_str().into()).collect()
 }
 
 impl ReadNodes {
     /// What to keep of `loaded`, read from `bytes`.
-    pub(crate) fn keep(loaded: LoadedNodes, bytes: &[u8]) -> Self {
+    pub(crate) fn keep(loaded: LoadedNodes, bytes: &[u8], settings: Arc<ModelSettings>) -> Self {
         let mut corners: HashMap<usize, Arc<MeshData>> = HashMap::new();
         let mut nodes = loaded.nodes;
         for (i, node) in nodes.iter_mut().enumerate() {
@@ -961,15 +1011,32 @@ impl ReadNodes {
         }
         Self {
             nodes,
+            #[cfg(feature = "physics3d")]
+            made_of: material_names(&loaded.materials),
             file: fingerprint(bytes),
             files: loaded.files,
+            image_sources: loaded.image_sources,
+            motion: Arc::new(loaded.motion),
+            left_out: loaded.left_out,
+            settings,
         }
+    }
+
+    /// The names of the files its buffers came from.
+    pub(crate) fn buffer_files(&self) -> Vec<String> {
+        self.files.iter().map(|(name, _)| name.clone()).collect()
     }
 
     /// Whether the file, now `bytes`, and the files of its buffers (read
     /// with `read`) are as they were read.
-    pub(crate) fn unchanged(&self, bytes: &[u8], read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>) -> bool {
+    pub(crate) fn unchanged(
+        &self,
+        bytes: &[u8],
+        read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
+        settings: &ModelSettings,
+    ) -> bool {
         self.file == fingerprint(bytes)
+            && *self.settings == *settings
             && self
                 .files
                 .iter()
@@ -980,7 +1047,8 @@ impl ReadNodes {
 /// Parses glTF `bytes` as [`load`] does, but keeps every node of the
 /// default scene apart: its place in the tree, its transform, its extras
 /// and its own mesh in its own space, instead of one merged mesh.
-/// Skinned meshes are read in their bind pose, without joints. KTX2 images
+/// A skinned mesh keeps its corners as they were bound; its joints are the
+/// slots of its node's skeleton in [`LoadedNodes::motion`]. KTX2 images
 /// in a block format of `gpu` are kept as they are, as in [`load_for`].
 pub(crate) fn load_nodes(
     name: &str,
@@ -988,6 +1056,7 @@ pub(crate) fn load_nodes(
     read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
     have: &dyn Fn(&str) -> bool,
     gpu: GpuFormats,
+    settings: &Arc<ModelSettings>,
 ) -> Result<LoadedNodes, String> {
     check_glb_length(name, bytes)?;
     let mut files = Vec::new();
@@ -997,15 +1066,16 @@ pub(crate) fn load_nodes(
         json,
         preferred_image,
         dequantize,
-        pointers: _,
+        pointers,
         mut warnings,
+        ..
     } = {
         let mut fetch = |file: &str| {
             let bytes = read(file)?;
             files.push((file.to_string(), fingerprint(&bytes)));
             Ok(bytes)
         };
-        gltf_ext::prepare(name, bytes, &mut fetch)?
+        gltf_ext::prepare(name, bytes, &mut fetch, settings)?
     };
     check_accessors(&gltf).map_err(|e| format!("{name}: {e}"))?;
     check_node_tree(&gltf).map_err(|e| format!("{name}: {e}"))?;
@@ -1035,6 +1105,9 @@ pub(crate) fn load_nodes(
     // The first node of each glTF mesh (with its node's own morph weights,
     // which override the mesh's): later nodes copy its mesh.
     let mut first_of_mesh: HashMap<(usize, Option<Vec<u32>>), usize> = HashMap::new();
+    // Each node's index in the file.
+    let mut indices: Vec<usize> = Vec::new();
+    let mut undrawn = 0;
     // Each node with its parent, and whether it is hidden
     // (`KHR_node_visibility`, here or above): a hidden node keeps its place
     // in the tree, without its mesh and light.
@@ -1060,6 +1133,7 @@ pub(crate) fn load_nodes(
                 node.weights().map(|w| w.iter().map(|x| x.to_bits()).collect()),
             )
         });
+        let key = key.filter(|_| node.skin().is_none());
         if let Some(&first) = key.as_ref().and_then(|k| first_of_mesh.get(k)) {
             mesh = nodes[first].mesh.as_ref().map(|m| NodeMesh {
                 data: Arc::clone(&m.data),
@@ -1069,9 +1143,14 @@ pub(crate) fn load_nodes(
             same_mesh_as = mesh.as_ref().map(|_| first);
         } else if let Some(m) = node.mesh().filter(|_| !hidden) {
             let targets = target_names(&m);
+            let binding = match node.skin() {
+                Some(skin) => Binding::Skin((0..skin.joints().count()).map(|i| i as u16).collect()),
+                None => Binding::None,
+            };
             let mut by_material: Vec<(usize, MeshData)> = Vec::new();
             for primitive in m.primitives() {
                 if !drawn(primitive.mode()) {
+                    undrawn += 1;
                     continue;
                 }
                 let material = primitive.material().index().unwrap_or(default_material);
@@ -1085,7 +1164,7 @@ pub(crate) fn load_nodes(
                 };
                 let part = Part {
                     matrix: dequantization(&dequantize, &m, &primitive),
-                    binding: &Binding::None,
+                    binding: &binding,
                     targets: &targets,
                     mapping: mappings.get(material).copied().unwrap_or(UvMapping::PLAIN),
                 };
@@ -1118,9 +1197,9 @@ pub(crate) fn load_nodes(
             extras,
             mesh,
             light: gltf_ext::light_of(&json, node.index(), Mat4::IDENTITY, node.name()).filter(|_| !hidden),
-            skinned: node.skin().is_some(),
             same_mesh_as,
         });
+        indices.push(node.index());
         let at = nodes.len() - 1;
         if let Some(key) = key {
             first_of_mesh.entry(key).or_insert(at);
@@ -1131,6 +1210,22 @@ pub(crate) fn load_nodes(
     if uses_default {
         materials.push(LoadedMaterial::plain());
     }
+    let pointers = Pointers {
+        json: &json,
+        channels: &pointers,
+    };
+    let mut left_out = left_out_of_scenes(&gltf, &pointers, &indices);
+    if undrawn > 0 {
+        left_out.push(some(undrawn, "part", "parts") + " of meshes made of lines or points");
+    }
+    let motion = node_motion(
+        (&gltf, &buffers, &scene),
+        &pointers,
+        &nodes,
+        &indices,
+        (name, &mut warnings),
+        settings,
+    )?;
     for warning in &warnings {
         gltf_ext::warn(warning);
     }
@@ -1141,7 +1236,128 @@ pub(crate) fn load_nodes(
         blocks,
         image_sources,
         files,
+        motion,
+        left_out,
     })
+}
+
+/// `n` of something.
+fn some(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// What a file holds that scenes don't use, for one line to people: the
+/// scene's nodes are the file's `indices`.
+fn left_out_of_scenes(gltf: &gltf::Document, pointers: &Pointers<'_>, indices: &[usize]) -> Vec<String> {
+    let mut out = Vec::new();
+    let count =
+        |has: &dyn Fn(&gltf::Node) -> bool| gltf.nodes().filter(|n| has(n) && indices.contains(&n.index())).count();
+    let cameras = count(&|n| n.camera().is_some());
+    if cameras > 0 {
+        out.push(some(cameras, "camera", "cameras") + " (read them with load_cameras)");
+    }
+    let lods = count(&|n| gltf_ext::extension(&pointers.json["nodes"][n.index()], "MSFT_lod").is_some());
+    if lods > 0 {
+        out.push(format!(
+            "the MSFT_lod levels of {} (make a group with ponko:lod)",
+            some(lods, "node", "nodes")
+        ));
+    }
+    let weights = |a: &gltf::Animation| {
+        let channels = &gltf.as_json().animations[a.index()].channels;
+        channels.iter().any(|c| {
+            matches!(
+                c.target.path,
+                gltf::json::validation::Checked::Valid(gltf::json::animation::Property::MorphTargetWeights)
+            )
+        })
+    };
+    let shapes = gltf.animations().filter(weights).count();
+    if shapes > 0 {
+        out.push(format!(
+            "the shape keys of {} (load such a model with load_mesh)",
+            some(shapes, "clip", "clips")
+        ));
+    }
+    let clips_with = |wanted: &dyn Fn(&gltf_ext::PointerTarget) -> bool| {
+        let mut clips: Vec<usize> = pointers
+            .channels
+            .iter()
+            .filter(|c| gltf_ext::pointer_target(pointers.json, &c.pointer).is_ok_and(|t| wanted(&t)))
+            .map(|c| c.animation)
+            .collect();
+        clips.dedup();
+        clips.len()
+    };
+    let materials = clips_with(&|t| matches!(t, gltf_ext::PointerTarget::Material(..)));
+    if materials > 0 {
+        out.push(format!(
+            "the materials that {} animate",
+            some(materials, "clip", "clips")
+        ));
+    }
+    let hiding = clips_with(&|t| matches!(t, gltf_ext::PointerTarget::Node(_, gltf_ext::NodeValue::Visible)));
+    if hiding > 0 {
+        out.push(format!("what {} show and hide", some(hiding, "clip", "clips")));
+    }
+    let scenes = gltf.scenes().count().saturating_sub(1);
+    if scenes > 0 {
+        out.push(some(scenes, "other scene", "other scenes"));
+    }
+    out
+}
+
+/// The animations of a file's nodes and the skeletons of its skinned ones:
+/// `nodes` as [`load_nodes`] read them, `indices` theirs in the file.
+fn node_motion(
+    (gltf, buffers, scene): (&gltf::Document, &[Vec<u8>], &gltf::Scene),
+    pointers: &Pointers<'_>,
+    nodes: &[LoadedNode],
+    indices: &[usize],
+    (name, warnings): (&str, &mut Vec<String>),
+    settings: &ModelSettings,
+) -> Result<FileMotion, String> {
+    let n = nodes.len();
+    let parents: Vec<Option<usize>> = nodes.iter().map(|n| n.parent).collect();
+    let mut skins: Vec<Option<NodeSkin>> = (0..n).map(|_| None).collect();
+    let mut bones = vec![false; n];
+    let of_file: Vec<gltf::Node> = gltf.nodes().collect();
+    let skin_of = |i: usize| of_file[indices[i]].skin().filter(|_| nodes[i].mesh.is_some());
+    if gltf.animations().len() == 0 && pointers.channels.is_empty() && (0..n).all(|i| skin_of(i).is_none()) {
+        return Ok(FileMotion::new(&parents, Vec::new(), skins, bones));
+    }
+    // Its joints are the nodes, in the same order.
+    let rig = Rig::new(gltf, pointers.json, scene, name)?;
+    let (clips, _) = read_clips(
+        gltf,
+        buffers,
+        &rig,
+        &MeshData::default(),
+        pointers,
+        (name, warnings),
+        settings,
+    )?;
+    for (i, bound) in skins.iter_mut().enumerate() {
+        let Some(skin) = skin_of(i) else { continue };
+        let mut joints = Vec::new();
+        for joint in skin.joints() {
+            match rig.of_node[joint.index()] {
+                u16::MAX => return Err(format!("{name}: a skin's joint isn't in the scene")),
+                j => joints.push(usize::from(j)),
+            }
+        }
+        for &j in &joints {
+            bones[j] = true;
+        }
+        let reader = skin.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
+        let mut inverse: Vec<Mat4> = reader
+            .read_inverse_bind_matrices()
+            .map(|m| m.map(|m| Mat4::from_cols_array_2d(&m)).collect())
+            .unwrap_or_default();
+        inverse.resize(joints.len(), Mat4::IDENTITY);
+        *bound = Some(NodeSkin::of(i, &joints, inverse, &rig.joints, &clips));
+    }
+    Ok(FileMotion::new(&parents, clips, skins, bones))
 }
 
 /// One mesh of meshes grouped by material, with each group's index range
@@ -1257,7 +1473,7 @@ fn read_materials(
             .map_or(&serde_json::Value::Null, |i| &json["materials"][i]["extras"]);
         let (custom, shader) = match super::material_extras::CustomExtras::read(extras) {
             Ok(Some(c)) => (
-                Some(c.custom()),
+                Some(c.params),
                 c.shader.map(|s| crate::tilemap::resolve_relative_asset(name, &s)),
             ),
             Ok(None) => (None, None),
@@ -1464,16 +1680,18 @@ fn read_clips(
     data: &MeshData,
     pointers: &Pointers<'_>,
     (name, warnings): (&str, &mut Vec<String>),
+    settings: &ModelSettings,
 ) -> Result<(Vec<super::AnimationClip>, Vec<ClipMaterials>), String> {
-    use super::{
-        AnimatedProperty, AnimationClip, AnimationTrack, Interpolation, JointAnimation, PropertyAnimation, Skeleton,
-    };
+    use super::{AnimatedProperty, AnimationClip, Interpolation, JointAnimation, PropertyAnimation, Skeleton};
     use gltf::animation::util::ReadOutputs;
     let source = Skeleton::try_new(rig.joints.clone())?;
     let mut materials_of = Vec::new();
-    let clips = document
+    let mut clips = document
         .animations()
         .map(|animation| {
+            // For warnings.
+            let label = animation.name().map_or_else(String::new, |n| format!(" \"{n}\""));
+            let here = format!("{name}: animation {}{label}", animation.index());
             let mut tracks: Vec<JointAnimation> = Vec::new();
             let mut morphs = Vec::new();
             let mut properties: Vec<PropertyAnimation> = Vec::new();
@@ -1516,6 +1734,7 @@ fn read_clips(
                     .collect();
                 match target {
                     gltf_ext::PointerTarget::Node(node, value) => {
+                        let at_node = (here.as_str(), "node", node);
                         let joint = rig.of_node.get(node).copied().unwrap_or(u16::MAX);
                         if joint == u16::MAX {
                             continue; // not in the scene
@@ -1527,12 +1746,17 @@ fn read_clips(
                                 .into_iter()
                                 .map(|v| if v.x != 0.0 { glam::Vec4::X } else { glam::Vec4::ZERO })
                                 .collect();
-                            let track = AnimationTrack::try_new(times, values, channel.interpolation)?;
+                            let Some(track) = usable_track(times, values, channel.interpolation, at_node, warnings)
+                            else {
+                                continue;
+                            };
                             properties.retain(|p| p.target != AnimatedProperty::JointVisible(joint));
                             properties.push(PropertyAnimation::new(AnimatedProperty::JointVisible(joint), track));
                             continue;
                         }
-                        let track = AnimationTrack::try_new(times, values, channel.interpolation)?;
+                        let Some(track) = usable_track(times, values, channel.interpolation, at_node, warnings) else {
+                            continue;
+                        };
                         let at = tracks.iter().position(|t| t.joint == joint).unwrap_or_else(|| {
                             tracks.push(JointAnimation::new(joint, rig.joints[joint].name.clone()));
                             tracks.len() - 1
@@ -1544,7 +1768,10 @@ fn read_clips(
                         }
                     }
                     gltf_ext::PointerTarget::Material(material, property) => {
-                        let track = AnimationTrack::try_new(times, values, channel.interpolation)?;
+                        let at = (here.as_str(), "material", material);
+                        let Some(track) = usable_track(times, values, channel.interpolation, at, warnings) else {
+                            continue;
+                        };
                         materials.retain(|(m, p, _)| (*m, *p) != (material, property));
                         materials.push((material, property, track));
                     }
@@ -1578,6 +1805,7 @@ fn read_clips(
                     continue;
                 }
                 let joint = usize::from(joint);
+                let at_node = (here.as_str(), "node", target.node.value());
                 let reader = channel.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
                 let times: Vec<f32> = reader.read_inputs().ok_or("animation has no key times")?.collect();
                 let interpolation = match channel.sampler().interpolation() {
@@ -1608,17 +1836,16 @@ fn read_clips(
                             if !data.morph_targets.iter().any(|t| t.name == *name) {
                                 continue;
                             }
-                            let track = AnimationTrack::try_new(
-                                times.clone(),
-                                values
-                                    .iter()
-                                    .skip(k)
-                                    .step_by(names.len())
-                                    .map(|v| glam::Vec4::new(*v, 0., 0., 0.))
-                                    .collect(),
-                                interpolation,
-                            )?;
-                            if let Some(at) = morphs.iter().position(|t: &super::MorphAnimation| t.name == *name) {
+                            let values = values.iter().skip(k).step_by(names.len());
+                            let values = values.map(|v| glam::Vec4::new(*v, 0., 0., 0.)).collect();
+                            let Some(track) = usable_track(times.clone(), values, interpolation, at_node, warnings)
+                            else {
+                                continue;
+                            };
+                            if let Some(at) = morphs
+                                .iter()
+                                .position(|t: &super::MorphAnimation| *t.name == *name.as_str())
+                            {
                                 morphs.remove(at);
                             }
                             morphs.push(super::MorphAnimation::new(name.clone(), track));
@@ -1626,7 +1853,9 @@ fn read_clips(
                         continue;
                     }
                 };
-                let track = AnimationTrack::try_new(times, values, interpolation)?;
+                let Some(track) = usable_track(times, values, interpolation, at_node, warnings) else {
+                    continue;
+                };
                 let at = tracks.iter().position(|t| t.joint == joint).unwrap_or_else(|| {
                     tracks.push(JointAnimation::new(joint, rig.joints[joint].name.clone()));
                     tracks.len() - 1
@@ -1649,7 +1878,47 @@ fn read_clips(
             .try_with_property_tracks(properties)?)
         })
         .collect::<Result<Vec<_>, String>>()?;
+    super::gltf_import::cut_clips(name, &source, &mut clips, &mut materials_of, settings, warnings)?;
     Ok((clips, materials_of))
+}
+
+/// A channel's track. Exporters write key times glTF doesn't allow: of keys
+/// at the same time the last stays, and a channel that can't be played
+/// (times that go back or are negative, values that don't fit) is `None`.
+/// Both warn, saying where: `at` is the file and animation, what the channel
+/// moves and its index.
+fn usable_track(
+    mut times: Vec<f32>,
+    mut values: Vec<glam::Vec4>,
+    interpolation: super::Interpolation,
+    at: (&str, &str, usize),
+    warnings: &mut Vec<String>,
+) -> Option<super::AnimationTrack> {
+    let per_key = if interpolation == super::Interpolation::CubicSpline {
+        3
+    } else {
+        1
+    };
+    let keys = times.len();
+    if values.len() == keys * per_key {
+        let stays = |i: usize| times.get(i + 1) != Some(&times[i]);
+        let mut value = 0..values.len();
+        values.retain(|_| stays(value.next().unwrap_or(0) / per_key));
+        times.dedup();
+    }
+    let dropped = keys - times.len();
+    let track = super::AnimationTrack::try_new(times, values, interpolation);
+    let problem = match &track {
+        Ok(_) if dropped == 0 => return track.ok(),
+        Ok(_) => format!("left out {dropped} of {keys} keys, at the time of the next one"),
+        Err(e) => format!("doesn't play this channel: {}", e.message()),
+    };
+    let warning = format!("{}, {} {}: {problem}", at.0, at.1, at.2);
+    // The morph targets of one channel share its times: said once.
+    if warnings.last() != Some(&warning) {
+        warnings.push(warning);
+    }
+    track.ok()
 }
 
 /// A morph target's offsets: none, or one per corner.
@@ -1666,7 +1935,7 @@ fn offsets(v: Vec<[f32; 3]>, corners: usize, name: &str) -> Result<Vec<Vec3>, St
 
 /// How one mesh of the file goes into the loaded mesh.
 struct Part<'a> {
-    /// Its node's matrix (identity when skinned).
+    /// Its node's matrix (only what its settings say when skinned).
     matrix: Mat4,
     binding: &'a Binding,
     /// Its morph targets' names.
@@ -1674,6 +1943,19 @@ struct Part<'a> {
     /// Which texture coordinates its material's textures use, and how
     /// they're moved.
     mapping: UvMapping,
+}
+
+/// Puts a node's children on the stack so that they are visited in the order
+/// of the file.
+fn push_children(
+    stack: &mut Vec<(usize, Mat4, gltf_levels::Tag)>,
+    node: &gltf::Node,
+    space: Mat4,
+    tag: gltf_levels::Tag,
+) {
+    let at = stack.len();
+    stack.extend(node.children().map(|c| (c.index(), space, tag)));
+    stack[at..].reverse();
 }
 
 /// Adds one primitive's triangles to `out`, moved by its part's matrix.
@@ -1786,6 +2068,7 @@ fn append(
                     .copied()
                     .ok_or_else(|| format!("{name}: a corner names joint {j}, past its skin's joints"))
             };
+            let (joints, weights) = strongest_influences(&reader, joints, weights);
             for (j, w) in joints.iter().zip(&weights) {
                 let mut mapped = [0u16; 4];
                 for k in 0..4 {
@@ -1853,6 +2136,39 @@ fn append(
         out.indices.extend(if flips { [a, c, b] } else { [a, b, c] });
     }
     Ok(())
+}
+
+/// Each corner's four strongest influences of all the primitive's sets
+/// (`JOINTS_1`, `WEIGHTS_1` and on), given the first set. The engine skins
+/// with four; a file may have more.
+fn strongest_influences<'a, 's, F>(
+    reader: &gltf::mesh::Reader<'a, 's, F>,
+    mut joints: Vec<[u16; 4]>,
+    mut weights: Vec<[f32; 4]>,
+) -> (Vec<[u16; 4]>, Vec<[f32; 4]>)
+where
+    F: Clone + Fn(gltf::Buffer<'a>) -> Option<&'s [u8]>,
+{
+    let more = (1..).map_while(|set| {
+        Some((
+            reader.read_joints(set)?.into_u16(),
+            reader.read_weights(set)?.into_f32(),
+        ))
+    });
+    for (set_joints, set_weights) in more {
+        let first = joints.iter_mut().zip(&mut weights);
+        for ((j, w), (more_j, more_w)) in first.zip(set_joints.zip(set_weights)) {
+            let usable = |w: f32| if w.is_finite() { w.max(0.0) } else { 0.0 };
+            let mut all: [(f32, u16); 8] = std::array::from_fn(|k| match k.checked_sub(4) {
+                None => (usable(w[k]), j[k]),
+                Some(k) => (usable(more_w[k]), more_j[k]),
+            });
+            all.sort_by(|a, b| b.0.total_cmp(&a.0));
+            *w = std::array::from_fn(|k| all[k].0);
+            *j = std::array::from_fn(|k| all[k].1);
+        }
+    }
+    (joints, weights)
 }
 
 /// The matrix that takes a primitive's positions back to the size they had
@@ -1936,7 +2252,7 @@ impl Images<'_> {
     fn source(&self, index: usize) -> Option<String> {
         match self.document.images().nth(index)?.source() {
             gltf::image::Source::Uri { uri, .. } if !uri.starts_with("data:") => {
-                Some(format!("{}{}", self.folder, percent_decode(uri)))
+                Some(beside(self.folder, &percent_decode(uri)))
             }
             _ => None,
         }
@@ -2007,7 +2323,7 @@ impl Images<'_> {
             return Ok(Err(None));
         };
         let name = |i: Option<usize>| match i {
-            Some(i) => self.source(i).map(|s| normalize(&s)),
+            Some(i) => self.source(i),
             None => Some(String::new()),
         };
         let (Some(file), Some(m), Some(o)) = (self.source(holder), name(metal_rough), name(occlusion)) else {
@@ -2019,12 +2335,11 @@ impl Images<'_> {
         let Some(note) = crate::compressed::orm_note(&bytes) else {
             return Ok(Err(Some((file, bytes))));
         };
-        let folder = folder_of(&file);
         let resolve = |part: &str| {
             if part.is_empty() {
                 String::new()
             } else {
-                normalize(&format!("{folder}{part}"))
+                beside(&file, part)
             }
         };
         match note.split_once('|') {
@@ -2125,8 +2440,7 @@ pub(super) fn fetch(
     if let Some(data) = inline_data(uri) {
         return base64(data?);
     }
-    let file = percent_decode(uri);
-    read(&format!("{folder}{file}"))
+    read(&beside(folder, &percent_decode(uri)))
 }
 
 /// The folder part of asset name `name`, with its trailing separator: what
@@ -2134,22 +2448,6 @@ pub(super) fn fetch(
 /// absolute Windows path.
 pub(super) fn folder_of(name: &str) -> &str {
     name.rfind(['/', '\\']).map_or("", |i| &name[..=i])
-}
-
-/// `a/./b/../c` to `a/c`: asset names compared as the same file.
-#[cfg(feature = "compressed-textures")]
-fn normalize(name: &str) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    for part in name.split(['/', '\\']) {
-        match part {
-            "" | "." => {}
-            ".." if parts.last().is_some_and(|p| *p != "..") => {
-                parts.pop();
-            }
-            p => parts.push(p),
-        }
-    }
-    parts.join("/")
 }
 
 /// `%20` and friends in file names.
@@ -2489,17 +2787,6 @@ pub(super) fn char_boundary(text: &str, at: usize) -> usize {
     at
 }
 
-pub(super) fn to_srgb(linear: f32) -> f32 {
-    // Exact for white, which the formula misses by a rounding step.
-    if linear == 1.0 {
-        1.0
-    } else if linear <= 0.003_130_8 {
-        linear * 12.92
-    } else {
-        1.055 * linear.powf(1.0 / 2.4) - 0.055
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2674,12 +2961,13 @@ mod tests {
                     reads.push(f.to_string());
                     match f {
                         "models/textures/rock_mr.png" => Ok(mr.clone()),
-                        "models/./textures/rock_ao.png" => Ok(ao.clone()),
+                        "models/textures/rock_ao.png" => Ok(ao.clone()),
                         other => Err(format!("no {other}")),
                     }
                 },
                 &|_| false,
                 GpuFormats::ALL,
+                &Arc::default(),
             )
             .unwrap();
             let orm = loaded.materials[0].orm_map.unwrap();
@@ -2692,9 +2980,63 @@ mod tests {
         assert!(!compressed, "merged on the CPU");
         assert_eq!(
             reads,
-            ["models/textures/rock_mr.png", "models/./textures/rock_ao.png"],
+            ["models/textures/rock_mr.png", "models/textures/rock_ao.png"],
             "each file read once"
         );
+    }
+
+    /// Some programs write `./` before a file's name, or a way up through
+    /// the parent folder: the file is found on the disk and in a pack, whose
+    /// names have neither.
+    #[test]
+    fn files_named_with_a_dot_in_front_are_found_loose_and_in_a_pack() {
+        let gltf = triangle_gltf(Some("./tri.bin")).replace(
+            r#""materials": [{ "pbrMetallicRoughness": { "baseColorFactor": [1, 0, 0, 1], "roughnessFactor": 0.25 } }],"#,
+            r#""materials": [{ "name": "rock", "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } },
+                              "normalTexture": { "index": 1 } }],
+            "textures": [{ "source": 0 }, { "source": 1 }],
+            "images": [{ "uri": "./textures/rock.png" }, { "uri": "../shared/./rock_n.png" }],"#,
+        );
+        let png = |size| {
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::RgbaImage::new(size, size)
+                .write_to(&mut png, image::ImageFormat::Png)
+                .unwrap();
+            png.into_inner()
+        };
+        let (color, normal) = (png(2), png(4));
+        let mut triangle = Vec::new();
+        for v in [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
+            v.iter().for_each(|c| triangle.extend(c.to_le_bytes()));
+        }
+        let files: [(&str, &[u8], bool); 4] = [
+            ("models/rock.gltf", gltf.as_bytes(), true),
+            ("models/textures/rock.png", &color, false),
+            ("models/tri.bin", &triangle, true),
+            ("shared/rock_n.png", &normal, false),
+        ];
+        let dir = std::env::temp_dir().join(format!("ponko-gltf-dot-{}", std::process::id()));
+        for (name, bytes, _) in files {
+            let file = dir.join(name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, bytes).unwrap();
+        }
+        let game = || crate::game::Game::new("dot", 1, 1).hot_reload(false);
+        let check = |ctx: &mut crate::ctx::Ctx, model: &str| {
+            ctx.gfx.try_load_mesh(model).unwrap();
+            let materials = ctx.gfx.loaded_materials("rock");
+            let (color, normal) = (materials[0].1.texture.unwrap(), materials[0].1.normal_map.unwrap());
+            assert_eq!((color.width(), normal.width()), (2, 4), "{model}");
+        };
+        let loose = dir.join("models/rock.gltf");
+        game().run_headless_with(0, |ctx| check(ctx, loose.to_str().unwrap()));
+        std::fs::remove_dir_all(&dir).unwrap();
+        let pack = crate::assets::pack::write_for_test(&files);
+        game().run_headless_with(0, |ctx| {
+            ctx.assets
+                .add_source(crate::assets::PackSource::from_bytes("assets.pack", pack).unwrap());
+            check(ctx, "models/rock.gltf");
+        });
     }
 
     #[test]
@@ -3074,6 +3416,74 @@ mod tests {
     }
 
     #[test]
+    fn channels_with_bad_key_times_are_repaired_or_left_out() {
+        // One animation per set of times, each moving node 4 along x by its key's number.
+        let cases = [
+            [0.0f32, 0.5, 1.0, 1.5],
+            [0.0, 0.5, 0.5, 1.0],
+            [0.0, 1.0, 0.5, 2.0],
+            [-1.0, 0.0, 1.0, 2.0],
+        ];
+        let mut bytes: Vec<u8> = Vec::new();
+        let (mut animations, mut views, mut accessors) = (Vec::new(), String::new(), String::new());
+        for key in 0..4 {
+            bytes.extend([key as f32, 0.0, 0.0].into_iter().flat_map(f32::to_le_bytes));
+        }
+        views += r#", { "buffer": 0, "byteLength": 48 }"#;
+        accessors += r#", { "bufferView": 4, "componentType": 5126, "count": 4, "type": "VEC3" }"#;
+        for (i, times) in cases.iter().enumerate() {
+            views += &format!(
+                r#", {{ "buffer": 0, "byteOffset": {}, "byteLength": 16 }}"#,
+                bytes.len()
+            );
+            accessors += &format!(
+                r#", {{ "bufferView": {}, "componentType": 5126, "count": 4, "type": "SCALAR", "min": [-1], "max": [2] }}"#,
+                i + 5
+            );
+            animations.push(format!(
+                r#"{{ "name": "clip{i}", "samplers": [{{ "input": {}, "output": 4 }}],
+                "channels": [{{ "sampler": 0, "target": {{ "node": 4, "path": "translation" }} }}] }}"#,
+                i + 5
+            ));
+            bytes.extend(times.iter().flat_map(|t| t.to_le_bytes()));
+        }
+        let text = skinned_gltf()
+            .replace("\"buffer\": 0", "\"buffer\": 1")
+            .replace(
+                "\"buffers\": [",
+                &format!(
+                    r#""animations": [{}], "buffers": [{{ "byteLength": {}, "uri": "data:application/octet-stream;base64,{}" }},"#,
+                    animations.join(","),
+                    bytes.len(),
+                    to_base64(&bytes)
+                ),
+            )
+            .replace(r#""byteOffset": 96, "byteLength": 128 }"#, &format!(r#""byteOffset": 96, "byteLength": 128 }}{views}"#))
+            .replace(r#""type": "MAT4" }"#, &format!(r#""type": "MAT4" }}{accessors}"#));
+        let loaded = load("bad.gltf", text.as_bytes(), &mut |f| Err(f.into()), &|_| false).unwrap();
+        assert_eq!(loaded.data.positions.len(), 6, "the meshes load");
+        let track = |clip: usize| loaded.clips[clip].tracks().first().and_then(|t| t.translation.as_ref());
+        assert_eq!(track(0).unwrap().times(), &cases[0]);
+        let repaired = track(1).unwrap();
+        assert_eq!(repaired.times(), &[0.0, 0.5, 1.0]);
+        let x: Vec<f32> = repaired.values().iter().map(|v| v.x).collect();
+        assert_eq!(x, [0.0, 2.0, 3.0], "the last key of a time stays");
+        assert!(track(2).is_none() && track(3).is_none());
+        assert_eq!(loaded.warnings.len(), 3, "{:?}", loaded.warnings);
+        for (warning, clip) in loaded.warnings.iter().zip(1..) {
+            let at = format!("bad.gltf: animation {clip} \"clip{clip}\", node 4");
+            assert!(warning.starts_with(&at), "{warning}");
+        }
+    }
+
+    /// The nodes that move a corner, with their weights.
+    fn influences(skin: &LoadedSkin, data: &MeshData, corner: usize) -> Vec<(u16, f32)> {
+        let slots = data.joints[corner].map(|slot| skin.slots[slot as usize]);
+        let all = slots.into_iter().zip(data.weights[corner]);
+        all.filter(|&(_, weight)| weight != 0.0).collect()
+    }
+
+    #[test]
     fn skinned_files_keep_their_nodes_as_joints() {
         let loaded = load(
             "skin.gltf",
@@ -3092,24 +3502,77 @@ mod tests {
         let parents: Vec<Option<usize>> = skin.joints.iter().map(|j| j.parent).collect();
         assert_eq!(parents, [None, Some(0), Some(1), Some(2), None]);
         assert_eq!(skin.joints[2].rest.position, Vec3::Y);
-        // Slots: root and tip from the skin, then cup's own node for the
-        // plain triangle, bound where cup sits at rest (scaled by 2, up 2).
-        assert_eq!(skin.slots, [1, 2, 3]);
-        assert_eq!(skin.inverse_binds[1], Mat4::from_translation(-Vec3::Y));
+        // Slots: cup's own node for the plain triangle, which comes first in
+        // the file, bound where cup sits at rest (scaled by 2, up 2), then
+        // root and tip from the skin.
+        assert_eq!(skin.slots, [3, 1, 2]);
+        assert_eq!(skin.inverse_binds[2], Mat4::from_translation(-Vec3::Y));
         let cup_rest = Mat4::from_scale(Vec3::splat(2.0)) * Mat4::from_translation(Vec3::Y);
-        assert!(skin.inverse_binds[2].abs_diff_eq(cup_rest.inverse(), 1e-6));
+        assert!(skin.inverse_binds[0].abs_diff_eq(cup_rest.inverse(), 1e-6));
         let data = &loaded.data;
         assert_eq!(data.joints.len(), 6);
+        // The plain one is placed by its node, all on its own slot.
+        assert!(data.positions[1].abs_diff_eq(Vec3::new(2.0, 2.0, 0.0), 1e-6));
+        assert_eq!(data.joints[..3], [[0; 4]; 3]);
+        assert_eq!(data.weights[..3], [[1.0, 0.0, 0.0, 0.0]; 3]);
         // The skinned triangle stays where it was bound (its node's move
         // is ignored, as glTF says); weights add up to 1.
-        assert_eq!(data.positions[..3], [Vec3::ZERO, Vec3::X, Vec3::Y]);
-        assert_eq!(data.joints[0], [0, 1, 0, 0]);
-        assert_eq!(data.weights[0], [0.5, 0.5, 0.0, 0.0]);
-        assert_eq!(data.joints[2], [1, 0, 0, 0]);
-        // The plain one is placed by its node, all on its own slot.
-        assert!(data.positions[4].abs_diff_eq(Vec3::new(2.0, 2.0, 0.0), 1e-6));
-        assert_eq!(data.joints[3..], [[2, 0, 0, 0]; 3]);
-        assert_eq!(data.weights[3..], [[1.0, 0.0, 0.0, 0.0]; 3]);
+        assert_eq!(data.positions[3..], [Vec3::ZERO, Vec3::X, Vec3::Y]);
+        assert_eq!(influences(&skin, data, 3), [(1, 0.5), (2, 0.5)]);
+        assert_eq!(influences(&skin, data, 5), [(2, 1.0)]);
+    }
+
+    #[test]
+    fn the_four_strongest_influences_of_all_sets_are_kept() {
+        // The first set again as the second, its joints in another order,
+        // and weights for three corners in a buffer of their own.
+        let mut bytes: Vec<u8> = Vec::new();
+        for w in [[0.1f32, 0.2, 0.3, 0.1], [1.0, 0.0, 0.0, 0.0], [0.5, 0.0, 0.0, 0.0]] {
+            bytes.extend(w.into_iter().flat_map(f32::to_le_bytes));
+        }
+        for w in [[0.4f32, 0.05, 0.0, 0.0], [0.0; 4], [1.5, 0.0, 0.0, 0.0]] {
+            bytes.extend(w.into_iter().flat_map(f32::to_le_bytes));
+        }
+        // JOINTS_0 is [0, 1, 0, 0], [0, 1, 0, 0], [1, 0, 0, 0].
+        bytes.extend([1u8, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+        let text = skinned_gltf()
+            .replace(
+                r#""WEIGHTS_0": 2 }"#,
+                r#""WEIGHTS_0": 4, "JOINTS_1": 6, "WEIGHTS_1": 5 }"#,
+            )
+            .replace("\"buffer\": 0", "\"buffer\": 1")
+            .replace(
+                "\"buffers\": [",
+                &format!(
+                    r#""buffers": [{{ "byteLength": 108, "uri": "data:application/octet-stream;base64,{}" }},"#,
+                    to_base64(&bytes)
+                ),
+            )
+            .replace(
+                r#""byteOffset": 96, "byteLength": 128 }"#,
+                r#""byteOffset": 96, "byteLength": 128 },
+                { "buffer": 0, "byteLength": 48 },
+                { "buffer": 0, "byteOffset": 48, "byteLength": 48 },
+                { "buffer": 0, "byteOffset": 96, "byteLength": 12 }"#,
+            )
+            .replace(
+                r#""type": "MAT4" }"#,
+                r#""type": "MAT4" },
+                { "bufferView": 4, "componentType": 5126, "count": 3, "type": "VEC4" },
+                { "bufferView": 5, "componentType": 5126, "count": 3, "type": "VEC4" },
+                { "bufferView": 6, "componentType": 5121, "count": 3, "type": "VEC4" }"#,
+            );
+        let loaded = load("eight.gltf", text.as_bytes(), &mut |f| Err(f.into()), &|_| false).unwrap();
+        let (skin, data) = (loaded.skin.unwrap(), loaded.data);
+        // The skinned triangle is the second one of the file.
+        // 0.4 (set 1), 0.3, 0.2 and a 0.1 stay; the other 0.1 and 0.05 go.
+        let first = influences(&skin, &data, 3);
+        assert_eq!(first.len(), 4);
+        for ((node, got), (joint, want)) in first.iter().zip([(2, 0.4), (1, 0.3), (2, 0.2), (1, 0.1)]) {
+            assert!(*node == joint && (got - want).abs() < 1e-6, "{first:?}");
+        }
+        assert_eq!(influences(&skin, &data, 4), [(1, 1.0)]);
+        assert_eq!(influences(&skin, &data, 5), [(1, 0.75), (2, 0.25)]);
     }
 
     #[test]

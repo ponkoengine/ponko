@@ -42,6 +42,7 @@ fn frame(ctx: &mut Ctx, draw: fn(&mut Ctx)) {
         seconds: 1.0 / 60.0,
         fixed_steps: 0,
         alpha: 0.0,
+        game: 1.0 / 60.0,
     });
     crate::systems::update_particles(ctx);
     crate::systems::update_animators(ctx);
@@ -61,7 +62,7 @@ fn per_frame(ctx: &mut Ctx, draw: fn(&mut Ctx)) -> f64 {
     for _ in 0..WARMUP {
         frame(ctx, draw);
     }
-    let ((), allocations) = crate::three::lights::tests::count_allocations(|| {
+    let ((), allocations) = crate::three::test_alloc::count_allocations(|| {
         for _ in 0..FRAMES {
             frame(ctx, draw);
         }

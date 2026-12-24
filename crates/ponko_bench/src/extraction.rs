@@ -19,6 +19,12 @@
 //! static models under a `still` and a `camera` workload, both that way
 //! and comparing every model each frame (`*-compare`, as a target camera's
 //! collection does, and every collection did before).
+//!
+//! `stream-tiles-*` streams a world: among 100,000 models that stay, each
+//! with a material of its own, a tile of 4,000 more comes every tenth frame
+//! and the oldest of four goes. The tiles use materials and meshes the world
+//! has (`known`), or each brings eight meshes and materials nobody drew
+//! before (`new`), the usual case while a player travels.
 
 use std::time::{Duration, Instant};
 
@@ -27,7 +33,7 @@ use ponko::d3::Transform as Transform3D;
 use ponko::prelude::{Entity, Vec3, World, vec3};
 use ponko::render::ExtractionBench;
 use ponko::render::Lighting;
-use ponko::render::Model;
+use ponko::render::{Model, ModelMaterial};
 
 use crate::{Bench, report};
 
@@ -233,4 +239,77 @@ pub fn run(b: &mut Bench) {
             .collect();
         b.report(report::Record::new(name, report::Kind::Fresh, 1, &mut times));
     }
+    for (name, new) in [("stream-tiles-100k/known", false), ("stream-tiles-100k/new", true)] {
+        if !b.skips(name) {
+            stream(b, name, new);
+        }
+    }
+}
+
+/// Models a streamed tile holds, how often one comes, and how many are there.
+const TILE: usize = 4_000;
+const TILE_EVERY: usize = 10;
+const TILES: usize = 4;
+/// Meshes, each with its own material, that a tile brings.
+const TILE_MESHES: usize = 8;
+
+fn stream(b: &mut Bench, name: &str, new: bool) {
+    let mut s = scene();
+    let material = |i: usize| ModelMaterial(ExtractionBench::material(i as u32 % 16));
+    for (i, &e) in s.models.iter().enumerate() {
+        s.world.insert(e, material(i));
+    }
+    let mut tiles = std::collections::VecDeque::new();
+    let mut looks: Vec<(ponko::render::Mesh, ModelMaterial)> = (0..TILE_MESHES)
+        .map(|i| (s.extraction.mesh(i as u32), material(i)))
+        .collect();
+    let (mut all, mut with_tile) = (Vec::new(), Vec::new());
+    let warmup = TILE_EVERY * (TILES + 1);
+    for i in 0..warmup + FRAMES * 5 {
+        s.fly();
+        let tile = i % TILE_EVERY == 0;
+        if tile {
+            if new {
+                for (k, look) in looks.iter_mut().enumerate() {
+                    let id = (16 + i / TILE_EVERY * TILE_MESHES + k) as u32;
+                    *look = (s.extraction.add_mesh(), ModelMaterial(ExtractionBench::material(id)));
+                }
+            }
+            let models: Vec<Entity> = (0..TILE)
+                .map(|k| {
+                    let at = place(k * 7 % MODELS) + Vec3::Y * 2.0;
+                    let (mesh, material) = looks[k % TILE_MESHES];
+                    s.world.spawn((Transform3D::at(at), Model::new(mesh), material))
+                })
+                .collect();
+            tiles.push_back(models);
+            if tiles.len() > TILES {
+                for e in tiles.pop_front().into_iter().flatten() {
+                    s.world.despawn(e);
+                }
+            }
+        }
+        let t = Instant::now();
+        s.extraction.collect(&mut s.world, &s.camera, &s.lighting);
+        let took = t.elapsed();
+        if i >= warmup {
+            all.push(took);
+            if tile {
+                with_tile.push(took);
+            }
+        }
+        s.frame += 1;
+    }
+    b.report(report::Record::new(name, report::Kind::Steady, warmup, &mut all));
+    let ms = |times: &[Duration], q: f64| times[((times.len() - 1) as f64 * q).round() as usize].as_secs_f64() * 1e3;
+    with_tile.sort_unstable();
+    all.sort_unstable();
+    println!(
+        "    every frame: p50 {:.2}, p99 {:.2}, worst {:.2} ms; frames with a tile: p50 {:.2}, worst {:.2} ms",
+        ms(&all, 0.5),
+        ms(&all, 0.99),
+        ms(&all, 1.0),
+        ms(&with_tile, 0.5),
+        ms(&with_tile, 1.0),
+    );
 }

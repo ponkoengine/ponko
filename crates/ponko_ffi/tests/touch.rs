@@ -1,10 +1,12 @@
 //! Touch through the C API (gl#61): fingers fed by hand and by a scenario,
 //! gestures bound to actions and read back, gesture thresholds, and
 //! on-screen controls, in headless runs.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
+#[path = "common/short.rs"]
+mod short;
 use common::*;
 use ponko_ffi::*;
+use short::set_touch_controls;
 use std::ptr::{null, null_mut};
 
 use PonkoStatus::*;
@@ -22,6 +24,7 @@ fn source(kind: PonkoActionSource, first: u32, scale: f32) -> PonkoActionBinding
         third: 0,
         fourth: 0,
         deadzone: scale,
+        ..Default::default()
     }
 }
 
@@ -195,10 +198,7 @@ fn onscreen_controls_from_c_drive_their_actions() {
             },
         ];
         let auto = PonkoTouchShow::PONKO_TOUCH_SHOW_AUTO as u32;
-        assert_eq!(
-            ponko_ctx_set_touch_controls(ctx, controls.as_ptr(), 2, auto, false),
-            PONKO_OK
-        );
+        assert_eq!(set_touch_controls(ctx, controls.as_ptr(), 2, auto, false), PONKO_OK);
         let mut touch = true;
         assert_eq!(ponko_ctx_touch_device(ctx, &mut touch), PONKO_OK);
         assert!(!touch, "a headless run is not a touch device until a finger is seen");
@@ -281,11 +281,11 @@ fn onscreen_controls_from_c_drive_their_actions() {
             label: null(),
         }];
         assert_eq!(
-            ponko_ctx_set_touch_controls(ctx, bad.as_ptr(), 1, auto, false),
+            set_touch_controls(ctx, bad.as_ptr(), 1, auto, false),
             PONKO_INVALID_ARGUMENT
         );
         assert_eq!(
-            ponko_ctx_set_touch_controls(ctx, controls.as_ptr(), 2, 7, false),
+            set_touch_controls(ctx, controls.as_ptr(), 2, 7, false),
             PONKO_INVALID_ARGUMENT
         );
         assert_eq!(

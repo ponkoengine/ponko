@@ -27,7 +27,7 @@ fn ticks_are_paced_to_wall_time() {
     let start = Instant::now();
     let world = Game::new("paced", 1, 1)
         .fixed_hz(100)
-        .run_server(config().max_ticks(20), |_| {});
+        .run_server(config().max_ticks(20));
     let elapsed = start.elapsed();
     assert_eq!(status(&world).tick, 20);
     assert_eq!(status(&world).target_hz, 100);
@@ -56,7 +56,7 @@ fn the_tick_limit_stops_with_its_reason_and_a_final_report() {
 fn reports_can_be_turned_off() {
     let world = Game::new("quiet", 1, 1)
         .fixed_hz(500)
-        .run_server(config().max_ticks(5).report_every(Duration::ZERO), |_| {});
+        .run_server(config().max_ticks(5).report_every(Duration::ZERO));
     assert!(status(&world).report.is_none());
 }
 
@@ -81,7 +81,7 @@ fn a_stop_request_gives_systems_the_grace_to_wrap_up() {
                 }
             }
         })
-        .run_server(config, |_| {});
+        .run_server(config);
     assert_eq!(after_stop.get(), 3);
     // Ticks 0..=4 run before the request is seen, then three more: the
     // quit ended the grace early (its 5 s at 200 Hz would be ~1000 ticks).
@@ -100,7 +100,7 @@ fn without_grace_a_stop_runs_no_further_tick() {
                 stop.stop();
             }
         })
-        .run_server(config, |_| {});
+        .run_server(config);
     // The system saw ticks 0, 1, 2 (stopping at 2): three ticks ran.
     assert_eq!(status(&world).tick, 3);
 }
@@ -110,7 +110,7 @@ fn the_grace_ends_the_run_when_the_game_ignores_the_stop() {
     let config = config().shutdown_grace(Duration::from_millis(100));
     config.stop_handle().stop();
     let start = Instant::now();
-    let world = Game::new("stubborn", 1, 1).fixed_hz(100).run_server(config, |_| {});
+    let world = Game::new("stubborn", 1, 1).fixed_hz(100).run_server(config);
     let elapsed = start.elapsed();
     // At least the grace (sleeps only make it longer). The upper bound only
     // catches a grace that doesn't end the run; a busy machine stretches
@@ -130,7 +130,7 @@ fn ctx_quit_stops_the_server_with_reason_quit() {
                 ctx.quit();
             }
         })
-        .run_server(config(), |_| {});
+        .run_server(config());
     assert_eq!(
         (status(&world).tick, status(&world).stopping),
         (2, Some(StopReason::Quit))
@@ -152,7 +152,6 @@ fn a_slow_tick_is_late_and_a_long_stall_drops_the_backlog() {
                 .max_ticks(10)
                 .max_catch_up(2)
                 .report_every(Duration::from_secs(60)),
-            |_| {},
         );
     let report = status(&world).report.clone().expect("report");
     assert!(report.late_ticks >= 1, "{report:?}");
@@ -207,13 +206,13 @@ fn a_server_accepts_a_client_and_reports_its_peers() {
             .messages(endpoint)
             .sim_system(host)
             // A safety net: a broken client can't hang the test.
-            .run_server(config().max_ticks(1000).report_every(Duration::from_millis(30)), |_| {})
+            .run_server(config().max_ticks(1000).report_every(Duration::from_millis(30)))
     });
     let client_world = Game::new("client", 1, 1)
         .messages(NetMessages::join(address).unwrap())
         .sim_system(client)
         .sim_system(|_: &mut Ctx| std::thread::sleep(Duration::from_millis(1)))
-        .run_headless(5000, |_| {});
+        .run_headless(5000);
     assert_eq!(client_world.get_resource::<u32>(), Some(&42));
     let world = server.join().unwrap();
     let status = status(&world);

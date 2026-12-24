@@ -64,7 +64,7 @@ fn use_terrain(ctx: &mut Ctx) {
 #[test]
 fn a_still_camera_updates_picks_and_queries_without_allocating() {
     let game = Game::new("t", 320, 240).headless_frames(true).system(use_terrain);
-    let (_world, report) = game.profile_headless(30, 120, |ctx| {
+    let (_world, report) = game.profile_headless_with(30, 120, |ctx| {
         let desc = LargeTerrainDesc::new(vec2(-4_096.0, -4_096.0), 8_192.0, 7);
         let mut terrain = LargeTerrain::new(desc, ctx.gfx.default_material(), fill);
         #[cfg(feature = "physics3d")]

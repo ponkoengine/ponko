@@ -22,7 +22,7 @@ in this table; `python3 scripts/check-fuzz-list.py` fails when one is missing.
 | `unity_binary` | A Unity binary serialized file (`UnityFile::parse_binary`, `AnimationClip::parse_binary`) and the same readers |
 | `action_map` | Saved action bindings (`ActionMap::from_json`), installed and queried |
 | `asset_pack` | An asset pack (`PackSource::from_bytes`) and every file in it |
-| `lockstep` | Datagrams to a running two-player lockstep session (`Net`) |
+| `lockstep` | Datagrams to a running two-player lockstep session (`Lockstep`) |
 | `messages` | Datagrams to a connected message host and client (`NetMessages`) |
 | `replication` | Snapshots, inputs and events to a replication server and a client that joined it (`Replication`) |
 | `lobby` | Lobby protocol frames from a hostile client to a lobby server (`ponko_lobby`), and from a hostile server to a `LobbyClient` |
@@ -43,7 +43,7 @@ in this table; `python3 scripts/check-fuzz-list.py` fails when one is missing.
 
 The network targets reach the packet parsers behind a connected session
 through `ponko::__fuzz`, which only exists in builds with `--cfg fuzzing`
-(as `cargo fuzz` builds); the unit tests in `src/net/fuzz.rs` run the same
+(as `cargo fuzz` builds); the unit tests in `crates/ponko_net/src/fuzz.rs` and `src/net/fuzz.rs` run the same
 entry points on every `cargo test`. Their input is a list of datagrams,
 each `[flags][length: u16 LE][bytes]`; the flags pick the receiving peer,
 the sender or channel, and whether to write a valid header first (see that

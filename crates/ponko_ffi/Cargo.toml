@@ -30,9 +30,6 @@ window = ["ponko/window"]
 audio = ["ponko/audio"]
 # The runtime inspector overlay (backquote key); see ponko_game_inspector.
 inspector = ["ponko/inspector"]
-# Edit mode: with PONKO_EDITOR set, the game opens as the editor (see the
-# guide's "The editor" chapter). Off by default: never in a shipped game.
-editor = ["inspector", "ponko/editor"]
 # Gamepads (ponko_ctx_gamepad_*). Off: no pads are ever connected.
 gamepad = ["ponko/gamepad"]
 # Screen readers read and operate the retained UI of the game's window
@@ -53,6 +50,9 @@ compressed-textures = ["ponko/compressed-textures"]
 # Basis Universal UASTC files too, transcoded at load (C++, built with the
 # system's compiler).
 basis-universal = ["compressed-textures", "ponko/basis-universal"]
+# OpenEXR pictures, for textures and environment maps. Off: a .exr file fails
+# with an unsupported error naming the feature; .hdr files always work.
+image-exr = ["ponko/image-exr"]
 # Text shaping: Arabic, Devanagari and other joined scripts, right-to-left
 # and mixed-direction lines, ligatures (ponko_ctx_set_text_shaping). Off:
 # text is laid out character by character; fallback chains still work.

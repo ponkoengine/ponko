@@ -1,0 +1,13 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "root": {
+    "kind": "panel",
+    "layout": { "width": 460, "gap": 12 },
+    "children": [
+      { "kind": "title", "text": "Bag" },
+      { "kind": "list", "name": "slots", "row": "./slot.json", "columns": 4, "layout": { "height": 264 } },
+      { "kind": "button", "text": "Close", "closes_screen": true }
+    ]
+  }
+}

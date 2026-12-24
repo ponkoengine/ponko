@@ -1,11 +1,10 @@
-//! The file the editor edits: a scene or a prefab in `assets/`. Opening,
-//! saving, saving as another file or kind, whether there are unsaved
-//! changes (the dirty marker), and noticing when something else changed the
-//! file on disk.
+//! The file the world is edited as: a scene or a prefab in `assets/`.
+//! Opening, saving, saving as another file or kind, whether there are
+//! unsaved changes, and whether something else changed the file on disk.
 //!
 //! A scene document is the whole world. A prefab document is a world that
 //! holds the prefab alone: one root entity and what hangs off it, saved
-//! back with [`Assets::save_prefab`](crate::assets::Assets::save_prefab).
+//! back with [`Ctx::save_prefab`](crate::ctx::Ctx::save_prefab).
 //!
 //! The editor knows a change is unsaved by its undo history: every change
 //! moves the world to a new state, undo and redo move it back and forth,
@@ -13,16 +12,11 @@
 //! that state makes the document clean again.
 
 use serde_json::Value;
-use web_time::{Duration, Instant};
 
 use super::Editor;
 use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
 use crate::reflect::WorldReflect;
-
-/// How often the file on disk is looked at for changes.
-#[cfg_attr(not(feature = "editor"), allow(dead_code))]
-pub(crate) const CHECK_EVERY: Duration = Duration::from_millis(500);
 
 /// What a document's file holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -79,27 +73,6 @@ pub(crate) struct Document {
     /// The editor's state when it was opened or saved (see [`Editor::dirty`]).
     pub(super) saved: u64,
     stamp: Option<Stamp>,
-    next_check: Option<Instant>,
-    /// The file changed on disk while there were unsaved changes: the
-    /// person decides between [`Editor::reload`] and [`Editor::keep_mine`].
-    pub conflict: bool,
-    /// The glTF scenes the scene names that didn't load when it was
-    /// opened, or that didn't spawn again at Stop (their files are
-    /// missing or broken): the editor's panel lists them, and its status
-    /// line names them.
-    pub unloaded: Vec<Unloaded>,
-}
-
-/// A glTF scene that a scene file names and that didn't load when the
-/// scene was opened: it stays out of the world, and its record (with its
-/// overrides) stays in the scene.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(not(feature = "editor"), allow(dead_code))]
-pub(crate) struct Unloaded {
-    /// Its file in `assets/`.
-    pub file: String,
-    /// Why it didn't load.
-    pub why: String,
 }
 
 impl Document {
@@ -109,30 +82,14 @@ impl Document {
         self.path = path;
         self.kind = kind;
         self.saved = state;
-        self.conflict = false;
-        self.next_check = None;
-        self.unloaded.clear();
     }
 
-    /// The file's name for a title: its path, or "untitled scene".
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
-    pub fn name(&self) -> String {
-        match &self.path {
-            Some(path) => path.clone(),
-            None => format!("untitled {}", self.kind.name()),
-        }
+    /// Whether something else wrote the file since it was opened or saved.
+    /// One that was deleted isn't: saving writes it again.
+    pub fn changed_on_disk(&self) -> bool {
+        let now = self.path.as_deref().and_then(stamp);
+        now.is_some() && now != self.stamp
     }
-}
-
-/// What [`Editor::check_disk`] found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(feature = "editor"), allow(dead_code))]
-pub(crate) enum DiskChange {
-    /// The file changed and there were no unsaved changes: it was opened again.
-    Reloaded,
-    /// The file changed while there were unsaved changes: nothing was
-    /// done, [`Document::conflict`] is set.
-    Conflict,
 }
 
 /// The format of a scene or prefab file's JSON.
@@ -173,79 +130,37 @@ impl Editor {
             )
             .with_path(path)
         })?;
-        #[cfg_attr(not(feature = "3d"), allow(unused_mut))]
-        let mut unloaded = Vec::new();
         match kind {
             Kind::Scene => {
                 ctx.load_scene(path)?;
                 // Its glTF scenes, as the game spawns them after a load
                 // (with their overrides). One that doesn't load stays out,
-                // and the status line names it.
+                // with its record still in the scene.
                 #[cfg(feature = "3d")]
-                for (file, e) in ctx.respawn_saved_gltf() {
-                    eprintln!("ponko: {path}: {e}");
-                    unloaded.push(Unloaded {
-                        file,
-                        why: e.message().to_string(),
-                    });
+                for (_, e) in ctx.respawn_saved_gltf() {
+                    ponko_base::say!(Error in path, "{path}: {e}");
                 }
             }
             Kind::Prefab => {
                 // Read from the file, not a copy cached before it changed.
                 ctx.assets.prefabs.remove(path);
-                let before = ctx.world.save();
+                // Tried beside the open scene first: one that doesn't spawn
+                // leaves everything as it is.
+                let tried = ctx.spawn_prefab_document(path)?;
+                ctx.despawn_prefab(tried);
                 self.clear_world(ctx)?;
-                if let Err(e) = ctx.spawn_prefab(path, glam::Vec2::ZERO) {
-                    ctx.replace_world(&before)?;
-                    self.loads = ctx.scene_loads;
+                ctx.scene_file = None;
+                if let Err(e) = ctx.spawn_prefab_document(path) {
+                    // It just did, so this isn't expected; an empty world
+                    // must not stay the open file's.
+                    self.reset_document(ctx, None, Kind::Scene);
                     return Err(e);
                 }
                 settle(ctx);
-                ctx.scene_file = None;
             }
         }
         self.reset_document(ctx, Some(path.to_string()), kind);
-        self.doc.unloaded = unloaded;
         Ok(kind)
-    }
-
-    /// Tries again to spawn glTF scene file `file`, which didn't load when
-    /// the document was opened (see [`Document::unloaded`]): every record
-    /// of it in the scene that has no scene spawned, where it was saved,
-    /// with its overrides. Nodes of other scenes saved on its nodes hang
-    /// off them again. On success its entries leave
-    /// [`Document::unloaded`]; the document stays as clean or changed as
-    /// it was, as its file names the scene either way.
-    ///
-    /// # Errors
-    ///
-    /// The scene's error when it still doesn't load (its entry then says
-    /// why); `NotFound` for a file that isn't waiting to load.
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
-    pub fn retry_unloaded(&mut self, ctx: &mut Ctx, file: &str) -> Result<(), Error> {
-        if !self.doc.unloaded.iter().any(|u| u.file == file) {
-            return Err(Error::new(
-                ErrorKind::NotFound,
-                format!("{file} isn't a glTF scene of this scene that didn't load"),
-            )
-            .with_path(file));
-        }
-        #[cfg(feature = "3d")]
-        {
-            if let Some((_, e)) = ctx.respawn_saved_gltf_of(Some(file)).into_iter().next() {
-                for u in self.doc.unloaded.iter_mut().filter(|u| u.file == file) {
-                    u.why = e.message().to_string();
-                }
-                return Err(e);
-            }
-            self.doc.unloaded.retain(|u| u.file != file);
-            Ok(())
-        }
-        #[cfg(not(feature = "3d"))]
-        {
-            let _ = ctx;
-            Err(Error::new(ErrorKind::Unsupported, "glTF scenes need the `3d` feature").with_path(file))
-        }
     }
 
     /// Opens the document's file again, dropping unsaved changes.
@@ -259,56 +174,27 @@ impl Editor {
         self.open(ctx, &path).map(drop)
     }
 
-    /// Saves the world to the document's file. Returns the path.
-    ///
-    /// # Errors
-    ///
-    /// `NotFound` for an untitled document (use [`save_as`](Self::save_as)),
-    /// `Invalid` for a prefab document that doesn't have exactly one root
-    /// entity or while the game is playing, `Io` if the file can't be
-    /// written.
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
-    pub fn save(&mut self, ctx: &mut Ctx) -> Result<String, Error> {
-        let Some(path) = self.doc.path.clone() else {
-            return Err(Error::new(
-                ErrorKind::NotFound,
-                "this scene has no file yet: use Save as to name one",
-            ));
-        };
-        let kind = self.doc.kind;
-        self.save_as(ctx, &path, kind)?;
-        Ok(path)
-    }
-
     /// Saves the world as `kind` to `path` (in `assets/`), which becomes the
     /// document's file. Saving a scene as a prefab saves its one root
     /// entity (with what hangs off it); the world stays as it is.
     ///
     /// # Errors
     ///
-    /// As [`save`](Self::save), and `Invalid` while the game is playing:
-    /// the world is then what the game made of it, not the scene being
-    /// edited ([`stop`](Self::stop) puts that back; [`keep`](Self::keep)
-    /// makes what playing made the scene). The document and its file are
-    /// unchanged on an error.
+    /// `Invalid` for a prefab when the world doesn't have exactly one root
+    /// entity, `Io` if the file can't be written. The document and its file
+    /// are unchanged on an error.
     pub fn save_as(&mut self, ctx: &mut Ctx, path: &str, kind: Kind) -> Result<(), Error> {
-        if self.playing() {
-            return Err(Error::new(
-                ErrorKind::Invalid,
-                "the game is playing: Stop first (it puts the world back as it was at Play, and can keep the edits you made while playing), then save",
-            ));
-        }
         match kind {
             Kind::Scene => {
                 // How its glTF scenes were edited goes in their records.
                 #[cfg(feature = "3d")]
                 ctx.record_gltf_overrides(None);
-                ctx.assets.save_scene(&ctx.world, path)?;
+                ctx.save_scene(path)?;
                 ctx.scene_file = Some(path.to_string());
             }
             Kind::Prefab => {
                 let root = single_root(ctx)?;
-                ctx.assets.save_prefab(&ctx.world, root, path)?;
+                ctx.save_prefab(root, path)?;
                 if ctx.scene_file.as_deref() == Some(path) {
                     ctx.scene_file = None;
                 }
@@ -319,48 +205,9 @@ impl Editor {
         Ok(())
     }
 
-    /// Looks at the document's file on disk, at most every [`CHECK_EVERY`]
-    /// (`now` is the current time). If something else changed it: with no
-    /// unsaved changes it is opened again; with unsaved changes nothing is
-    /// done and [`Document::conflict`] is set, for the person to choose
-    /// [`reload`](Self::reload) or [`keep_mine`](Self::keep_mine). A file
-    /// that was deleted is left alone: saving writes it again.
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
-    pub fn check_disk(&mut self, ctx: &mut Ctx, now: Instant) -> Option<DiskChange> {
-        if self.doc.next_check.is_some_and(|at| now < at) || self.doc.conflict {
-            return None;
-        }
-        self.doc.next_check = Some(now + CHECK_EVERY);
-        let path = self.doc.path.clone()?;
-        let on_disk = stamp(&path)?;
-        if self.doc.stamp == Some(on_disk) {
-            return None;
-        }
-        if self.dirty() || self.playing() {
-            self.doc.conflict = true;
-            return Some(DiskChange::Conflict);
-        }
-        match self.open(ctx, &path) {
-            Ok(_) => Some(DiskChange::Reloaded),
-            Err(_) => {
-                // Half written, or broken: look again later, keep the world.
-                self.doc.stamp = Some(on_disk);
-                None
-            }
-        }
-    }
-
-    /// Keeps the unsaved world over a file that changed on disk: the next
-    /// save writes over it.
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
-    pub fn keep_mine(&mut self) {
-        self.doc.conflict = false;
-        self.doc.stamp = self.doc.path.as_deref().and_then(stamp);
-    }
-
     /// Empties the world, keeping reflected resources.
     fn clear_world(&mut self, ctx: &mut Ctx) -> Result<(), Error> {
-        let mut empty = ctx.world.save();
+        let mut empty = ctx.world.save()?;
         empty["entities"] = Value::Array(Vec::new());
         ctx.replace_world(&empty)
     }
@@ -369,7 +216,6 @@ impl Editor {
     /// the document is `path` and clean.
     fn reset_document(&mut self, ctx: &Ctx, path: Option<String>, kind: Kind) {
         self.loads = ctx.scene_loads;
-        self.played_from = None;
         self.forget_history();
         let state = self.state;
         self.doc.opened(path, kind, state);
@@ -397,7 +243,7 @@ fn single_root(ctx: &Ctx) -> Result<ponko_ecs::Entity, Error> {
         _ => Err(Error::new(
             ErrorKind::Invalid,
             format!(
-                "a prefab has one root entity, and this world has {}: drag the others onto one in the hierarchy, or save the selection as a prefab",
+                "a prefab has one root entity, and this world has {}: hang the others off one (`editor.parent`), or save one of them with `prefab.save`",
                 roots.len()
             ),
         )),
@@ -457,6 +303,12 @@ mod tests {
         out
     }
 
+    /// Saves the document to its own file again.
+    fn save(ed: &mut Editor, ctx: &mut Ctx) -> Result<(), Error> {
+        let path = ed.doc.path.clone().expect("the document has a file");
+        ed.save_as(ctx, &path, ed.doc.kind)
+    }
+
     #[test]
     fn a_saved_scene_opens_again_as_the_same_world_and_clean() {
         let file = TempAsset::new("scene");
@@ -464,14 +316,15 @@ mod tests {
         let a = ctx.edit(|ed, ctx| ed.spawn_empty(ctx, vec2(1.0, 2.0)));
         ctx.edit(|ed, ctx| ed.set(ctx, a, "Hp", serde_json::json!(4.0)))
             .unwrap();
-        ctx.edit(|ed, ctx| ed.rename(ctx, a, "Gate")).unwrap();
+        ctx.edit(|ed, ctx| ed.set(ctx, a, "EntityName", serde_json::json!("Gate")))
+            .unwrap();
         assert!(ctx.editor.dirty());
-        assert!(ctx.edit(|ed, ctx| ed.save(ctx)).is_err(), "untitled: save as first");
+
         ctx.edit(|ed, ctx| ed.save_as(ctx, &file.name, Kind::Scene)).unwrap();
         assert!(!ctx.editor.dirty(), "saved");
         assert_eq!(ctx.editor.doc.path.as_deref(), Some(file.name.as_str()));
         assert_eq!(ctx.scene_file.as_deref(), Some(file.name.as_str()));
-        let before = ctx.world.save();
+        let before = ctx.world.save().unwrap();
 
         // Change it, then open the file again: the change is gone.
         ctx.edit(|ed, ctx| ed.delete(ctx, a)).unwrap();
@@ -482,7 +335,7 @@ mod tests {
             !ctx.editor.dirty() && !ctx.editor.can_undo(),
             "opening starts a fresh history"
         );
-        assert_eq!(ctx.world.save()["entities"], before["entities"]);
+        assert_eq!(ctx.world.save().unwrap()["entities"], before["entities"]);
         assert_eq!(hp_of(&mut ctx), [4.0]);
     }
 
@@ -510,7 +363,7 @@ mod tests {
         let part = ctx.world.spawn((T2::at(vec2(54.0, 0.0)), Hp(2.0)));
         ctx.edit(|ed, ctx| ed.set_parent(ctx, part, Some(root))).unwrap();
         ctx.world.spawn((T2::default(), Hp(99.0))); // another root: not in the prefab
-        ctx.assets.save_prefab(&ctx.world, root, &file.name).unwrap();
+        ctx.save_prefab(root, &file.name).unwrap();
 
         let kind = ctx.edit(|ed, ctx| ed.open(ctx, &file.name)).unwrap();
         assert_eq!(kind, Kind::Prefab);
@@ -529,12 +382,58 @@ mod tests {
             .unwrap();
         ctx.edit(|ed, ctx| ed.set(ctx, part, "Hp", serde_json::json!(7.0)))
             .unwrap();
-        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        ctx.edit(save).unwrap();
         assert!(!ctx.editor.dirty());
         ctx.edit(|ed, ctx| ed.new_scene(ctx)).unwrap();
         let spawned = ctx.spawn_prefab(&file.name, vec2(0.0, 0.0)).unwrap();
         assert_eq!(hp_of(&mut ctx), [1.0, 7.0]);
         assert_eq!(super::super::tree(&ctx.world, &[spawned]).len(), 2);
+    }
+
+    #[test]
+    fn a_prefab_that_does_not_spawn_leaves_the_scene_and_its_history() {
+        #[derive(Component)]
+        struct NotSaved;
+        let file = TempAsset::new("broken-prefab");
+        let broken = serde_json::json!({
+            "format": "ponko-prefab", "version": 1, "components": { "Hp": 1.0, "Nobody": {} }
+        });
+        std::fs::write(&file.file, broken.to_string()).unwrap();
+        let mut ctx = ctx();
+        let a = ctx.world.spawn((Hp(1.0), NotSaved));
+        ctx.edit(|ed, ctx| ed.set(ctx, a, "Hp", serde_json::json!(2.0)))
+            .unwrap();
+        assert!(ctx.edit(|ed, ctx| ed.open(ctx, &file.name)).is_err());
+        assert_eq!(ctx.world.len(), 1);
+        assert!(
+            ctx.world.get::<NotSaved>(a).is_some(),
+            "the world was never emptied: what saves leave out is there"
+        );
+        assert!(ctx.edit(|ed, ctx| ed.undo(ctx)).unwrap());
+        assert_eq!(hp_of(&mut ctx), [1.0]);
+    }
+
+    #[cfg(feature = "3d")]
+    #[test]
+    fn a_3d_prefab_opens_at_the_origin_and_saves_with_the_components_it_had() {
+        let file = TempAsset::new("prefab3d");
+        let mut ctx = ctx();
+        let e = ctx
+            .world
+            .spawn((crate::d3::Transform::at(glam::vec3(1.0, 2.0, 3.0)), Hp(1.0)));
+        ctx.save_prefab(e, &file.name).unwrap();
+        let saved = std::fs::read_to_string(&file.file).unwrap();
+        ctx.edit(|ed, ctx| ed.open(ctx, &file.name)).unwrap();
+        let at: Vec<_> = ctx
+            .world
+            .query::<&crate::d3::Transform>()
+            .iter()
+            .map(|t| t.position)
+            .collect();
+        assert_eq!(at, [glam::Vec3::ZERO]);
+        assert_eq!(ctx.world.query::<&T2>().iter().count(), 0);
+        ctx.edit(save).unwrap();
+        assert_eq!(std::fs::read_to_string(&file.file).unwrap(), saved);
     }
 
     #[test]
@@ -579,74 +478,32 @@ mod tests {
         assert_eq!(ctx.world.len(), 0);
         assert_eq!(ctx.world.resource::<Rules>().speed, 2.0);
         assert!(ctx.editor.doc.path.is_none() && !ctx.editor.dirty() && !ctx.editor.can_undo());
-        assert_eq!(ctx.editor.doc.name(), "untitled scene");
     }
 
     #[test]
-    fn a_scene_another_program_changed_opens_again_when_clean_and_asks_when_dirty() {
+    fn a_file_another_program_changed_is_noticed_until_it_is_reloaded_or_saved() {
         let file = TempAsset::new("watched");
         let mut ctx = ctx();
         ctx.world.spawn((Hp(1.0),));
+        assert!(!ctx.editor.doc.changed_on_disk(), "no file yet");
         ctx.edit(|ed, ctx| ed.save_as(ctx, &file.name, Kind::Scene)).unwrap();
-        let t0 = Instant::now();
-        assert_eq!(
-            ctx.edit(|ed, ctx| ed.check_disk(ctx, t0)),
-            None,
-            "our own save is no change"
-        );
-
-        // Another program writes the file: with nothing unsaved, it's reopened.
-        let mut other = ctx.world.save();
+        assert!(!ctx.editor.doc.changed_on_disk(), "our own save is no change");
+        let mut other = ctx.world.save().unwrap();
         other["entities"][0]["components"]["Hp"] = serde_json::json!(2.5);
-        std::fs::write(&file.file, serde_json::to_string_pretty(&other).unwrap() + "\n\n").unwrap();
-        let soon = t0 + CHECK_EVERY / 2;
-        assert_eq!(
-            ctx.edit(|ed, ctx| ed.check_disk(ctx, soon)),
-            None,
-            "looked at only now and then"
-        );
-        let t1 = t0 + CHECK_EVERY * 2;
-        assert_eq!(ctx.edit(|ed, ctx| ed.check_disk(ctx, t1)), Some(DiskChange::Reloaded));
-        assert_eq!(hp_of(&mut ctx), [2.5]);
-        assert!(!ctx.editor.dirty());
-
-        // With unsaved changes, nothing is thrown away: the person decides.
-        let e = ctx
-            .world
-            .query::<(Entity, &Hp)>()
-            .iter()
-            .map(|(e, _)| e)
-            .next()
-            .unwrap();
-        ctx.edit(|ed, ctx| ed.set(ctx, e, "Hp", serde_json::json!(9.0)))
-            .unwrap();
-        other["entities"][0]["components"]["Hp"] = serde_json::json!(3.5);
-        std::fs::write(&file.file, serde_json::to_string(&other).unwrap()).unwrap();
-        let t2 = t1 + CHECK_EVERY * 2;
-        assert_eq!(ctx.edit(|ed, ctx| ed.check_disk(ctx, t2)), Some(DiskChange::Conflict));
-        assert!(ctx.editor.doc.conflict);
-        assert_eq!(hp_of(&mut ctx), [9.0], "the unsaved change stays");
-        let t3 = t2 + CHECK_EVERY * 2;
-        assert_eq!(ctx.edit(|ed, ctx| ed.check_disk(ctx, t3)), None, "asked once");
-
-        // Keep mine: no more questions, and saving writes over the file.
-        ctx.edit(|ed, _| ed.keep_mine());
-        assert!(!ctx.editor.doc.conflict);
-        let t4 = t3 + CHECK_EVERY * 2;
-        assert_eq!(ctx.edit(|ed, ctx| ed.check_disk(ctx, t4)), None);
-        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
-        let on_disk: Value = serde_json::from_str(&std::fs::read_to_string(&file.file).unwrap()).unwrap();
-        assert_eq!(on_disk["entities"][0]["components"]["Hp"], 9.0);
-
-        // Or reload: the file's world, the change dropped.
-        std::fs::write(&file.file, serde_json::to_string(&other).unwrap()).unwrap();
-        ctx.edit(|ed, ctx| ed.set(ctx, e, "Hp", serde_json::json!(11.0)))
-            .unwrap();
-        let t5 = t4 + CHECK_EVERY * 2;
-        assert_eq!(ctx.edit(|ed, ctx| ed.check_disk(ctx, t5)), Some(DiskChange::Conflict));
+        let other = serde_json::to_string_pretty(&other).unwrap() + "\n\n";
+        std::fs::write(&file.file, &other).unwrap();
+        assert!(ctx.editor.doc.changed_on_disk());
+        assert_eq!(hp_of(&mut ctx), [1.0], "the world stays until someone reloads");
         ctx.edit(|ed, ctx| ed.reload(ctx)).unwrap();
-        assert_eq!(hp_of(&mut ctx), [3.5]);
-        assert!(!ctx.editor.doc.conflict && !ctx.editor.dirty());
+        assert_eq!(hp_of(&mut ctx), [2.5]);
+        assert!(!ctx.editor.doc.changed_on_disk());
+        std::fs::remove_file(&file.file).unwrap();
+        assert!(
+            !ctx.editor.doc.changed_on_disk(),
+            "a deleted file isn't another version"
+        );
+        ctx.edit(|ed, ctx| ed.save_as(ctx, &file.name, Kind::Scene)).unwrap();
+        assert!(!ctx.editor.doc.changed_on_disk());
     }
 
     #[test]
@@ -654,50 +511,11 @@ mod tests {
         let file = TempAsset::new("loaded");
         let mut ctx = ctx();
         ctx.world.spawn((Hp(1.0),));
-        ctx.assets.save_scene(&ctx.world, &file.name).unwrap();
+        ctx.save_scene(&file.name).unwrap();
         ctx.edit(|ed, ctx| ed.spawn_empty(ctx, vec2(0.0, 0.0)));
         ctx.load_scene(&file.name).unwrap(); // the game, or the control endpoint
         ctx.edit(|_, _| ());
         assert_eq!(ctx.editor.doc.path.as_deref(), Some(file.name.as_str()));
         assert!(!ctx.editor.dirty());
-    }
-
-    #[test]
-    fn saving_while_playing_is_refused_and_leaves_the_file_and_the_document_alone() {
-        let file = TempAsset::new("playing");
-        let mut ctx = ctx();
-        let a = ctx.edit(|ed, ctx| ed.spawn_empty(ctx, vec2(1.0, 2.0)));
-        ctx.edit(|ed, ctx| ed.set(ctx, a, "Hp", serde_json::json!(4.0)))
-            .unwrap();
-        ctx.edit(|ed, ctx| ed.save_as(ctx, &file.name, Kind::Scene)).unwrap();
-        let on_disk = std::fs::read_to_string(&file.file).unwrap();
-
-        // Played: the game hurts the entity, then Save is pressed.
-        ctx.edit(|ed, ctx| ed.play(ctx));
-        ctx.world.get_mut::<Hp>(a).unwrap().0 = 1.0;
-        let saved = ctx.edit(|ed, ctx| ed.save(ctx));
-        assert!(saved.is_err(), "the world playing made isn't the scene");
-        let saved_as = ctx.edit(|ed, ctx| ed.save_as(ctx, &file.name, Kind::Scene));
-        assert!(saved_as.is_err());
-        assert_eq!(
-            std::fs::read_to_string(&file.file).unwrap(),
-            on_disk,
-            "the file keeps the scene as it was edited"
-        );
-
-        // Stopped: the world is the file again, and says so.
-        ctx.edit(|ed, ctx| ed.stop(ctx)).unwrap();
-        assert_eq!(hp_of(&mut ctx), [4.0]);
-        assert!(!ctx.editor.dirty());
-
-        // Kept: what playing made is the world now, and can be saved.
-        ctx.edit(|ed, ctx| ed.play(ctx));
-        ctx.world.get_mut::<Hp>(a).unwrap().0 = 1.0;
-        ctx.editor.keep();
-        assert!(ctx.editor.dirty());
-        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
-        assert!(!ctx.editor.dirty());
-        ctx.edit(|ed, ctx| ed.reload(ctx)).unwrap();
-        assert_eq!(hp_of(&mut ctx), [1.0]);
     }
 }

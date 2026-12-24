@@ -10,7 +10,7 @@ use crate::camera::Rect;
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::text::TextAlign;
-use crate::ui::{UiEvent, UiId, UiLayout};
+use crate::ui::{UiEvent, UiId, UiLayout, UiPaint, UiWidget};
 
 /// The panel's width at most, in UI units.
 const CARD_WIDTH: f32 = 360.0;
@@ -115,10 +115,15 @@ impl Ctx {
     /// asked for; `before` is the arrangement Cancel puts back.
     fn open_touch_arrange(&mut self, before: TouchLayout) {
         let ui = &mut self.ui;
+        let clear = UiPaint {
+            background: Color::TRANSPARENT,
+            border_width: 0.0,
+            ..ui.theme().paint(UiWidget::Panel)
+        };
         let root = ui
             .root()
             .layout(UiLayout::fill())
-            .background(Color::TRANSPARENT)
+            .paint(clear)
             .name("touch.arrange")
             .accessible_name("Arrange the controls")
             .id();
@@ -259,17 +264,12 @@ impl Ctx {
             screen.cancel,
             screen.save,
         ];
-        let mut i = 0;
-        while i < self.ui.events.len() {
-            let event = self.ui.events[i];
-            let id = match event {
-                UiEvent::Clicked(id) | UiEvent::Changed(id) if ids.contains(&id) => id,
-                _ => {
-                    i += 1;
-                    continue;
-                }
-            };
-            self.ui.events.remove(i);
+        let its = |e: UiEvent| match e {
+            UiEvent::Clicked(id) | UiEvent::Changed(id) => ids.contains(&id),
+            _ => false,
+        };
+        while let Some(event) = self.ui.events.take(its) {
+            let id = event.node();
             let mut layout = self.input.touch.layout.clone();
             if id == screen.smaller || id == screen.bigger {
                 let Some(action) = self.picked_action() else { continue };

@@ -481,7 +481,7 @@ fn check(game: Game) {
     let hier = state.clone();
     let frame = state.clone();
     let mut smoke = None;
-    game.sim_system(move |ctx| {
+    game.sim_system(move |ctx: &mut Ctx| {
         let mut s = sim.borrow_mut();
         s.ticks += 1;
         let tick = s.ticks;
@@ -545,14 +545,14 @@ fn check(game: Game) {
         }
     })
     // The hierarchy's update: the children follow the root.
-    .sim_system(move |ctx| {
+    .sim_system(move |ctx: &mut Ctx| {
         let ((), ms) = timed_call(|| ponko::systems::follow_attachments(ctx));
         let mut s = hier.borrow_mut();
         if (PROFILED_FROM..PROFILED_FROM + 20).contains(&s.ticks) {
             s.time("hierarchy/shared_level", ms);
         }
     })
-    .system(move |ctx| {
+    .system(move |ctx: &mut Ctx| {
         let mut s = frame.borrow_mut();
         if let Some(job) = &mut s.job
             && let Some(thread) = job.take()
@@ -690,7 +690,6 @@ fn check(game: Game) {
         // Waited for on the page's thread, which spins (it may not block).
         let thread = Job::spawn(|| std::thread::current().id()).wait();
         // The children's transforms are saved as JSON (see `save_json`).
-        ctx.world.reflect::<d2::Transform>();
         #[cfg(feature = "bench-internals")]
         spawn_skeletons(ctx);
         #[cfg(feature = "physics3d")]
@@ -900,7 +899,7 @@ fn collect_3d(scene: &mut Scene3D, tick: u64) {
 /// entity's JSON on the frame pool): its length and an FNV-1a hash of the
 /// text, the same however many threads built it.
 fn save_json(world: &World) -> (usize, u64) {
-    let text = serde_json::to_string(&world.save()).unwrap_or_default();
+    let text = serde_json::to_string(&world.save().unwrap()).unwrap_or_default();
     let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     });
@@ -1050,7 +1049,7 @@ fn bench(game: Game, workload: String) {
         }
         "par" => {
             let t = timings.clone();
-            game = game.sim_system(move |ctx| {
+            game = game.sim_system(move |ctx: &mut Ctx| {
                 let started = Instant::now();
                 ctx.world
                     .query::<(&mut Pos, &mut Vel)>()
@@ -1060,7 +1059,7 @@ fn bench(game: Game, workload: String) {
         }
         "jobs" => {
             let t = timings.clone();
-            game = game.system(move |_ctx| {
+            game = game.system(move |_ctx: &mut Ctx| {
                 let started = Instant::now();
                 let jobs: Vec<Job<f32>> = (0..16).map(|i| Job::spawn(move || job_work(i))).collect();
                 let sum: f32 = jobs.into_iter().map(Job::wait).sum();
@@ -1072,7 +1071,7 @@ fn bench(game: Game, workload: String) {
             // One tick of the boids example: its whole flocking system.
             let t = timings.clone();
             let mut flocking = boids::flocking(BOIDS_BOUNDS);
-            game = game.sim_system(move |ctx| {
+            game = game.sim_system(move |ctx: &mut Ctx| {
                 let started = Instant::now();
                 flocking(ctx);
                 t.borrow_mut().record(started.elapsed().as_secs_f64() * 1e3);
@@ -1083,7 +1082,7 @@ fn bench(game: Game, workload: String) {
     let frame = timings.clone();
     let mut smoke = None;
     let mut frames = 0u64;
-    game.system(move |ctx| {
+    game.system(move |ctx: &mut Ctx| {
         frames += 1;
         let t = frame.borrow();
         let done = t.runs.len() >= RUNS;
@@ -1265,7 +1264,7 @@ fn sweep(game: Game, kind: String) {
     let mut smoke = None;
     let mut ticks = 0u64;
     let allocator = kind == "allocator";
-    game.sim_system(move |ctx| {
+    game.sim_system(move |ctx: &mut Ctx| {
         ticks += 1;
         // The workers start a moment after the page; a sweep needs them
         // (at most 20 s: a page that isn't isolated sweeps without).
@@ -1296,7 +1295,6 @@ fn sweep(game: Game, kind: String) {
     })
     .setup(move |ctx| {
         ctx.world.track_changes::<d2::Transform>();
-        ctx.world.reflect::<d2::Transform>();
         if allocator {
             for i in 0..ALLOC_SAVED {
                 let f = i as f32;
@@ -1543,13 +1541,14 @@ fn alloc_sweep(ctx: &mut Ctx) -> serde_json::Value {
     use ponko::bench_sharing::{Sharing, set_sharing};
     let reps = |f: &mut dyn FnMut() -> f64| -> f64 { median_ms((0..=SWEEP_REPS).map(|_| f()).skip(1).collect()) };
     set_sharing(Sharing::Never);
-    let save_page_first = reps(&mut || timed_call(|| serde_json::to_string(&ctx.world.save()).unwrap_or_default()).1);
+    let save_page_first =
+        reps(&mut || timed_call(|| serde_json::to_string(&ctx.world.save().unwrap()).unwrap_or_default()).1);
     let build_ms = reps(&mut || {
-        let (v, ms) = timed_call(|| ctx.world.save());
+        let (v, ms) = timed_call(|| ctx.world.save().unwrap());
         drop(black_box(v));
         ms
     });
-    let saved = ctx.world.save();
+    let saved = ctx.world.save().unwrap();
     let write_ms = reps(&mut || timed_call(|| black_box(serde_json::to_string(&saved).unwrap_or_default().len())).1);
     let drop_ms = reps(&mut || {
         let copy = saved.clone();
@@ -1562,7 +1561,7 @@ fn alloc_sweep(ctx: &mut Ctx) -> serde_json::Value {
     for rep in 0..=SWEEP_REPS {
         for (mode, sharing) in [Sharing::Never, Sharing::Always].into_iter().enumerate() {
             set_sharing(sharing);
-            let (json, ms) = timed_call(|| serde_json::to_string(&ctx.world.save()).unwrap_or_default());
+            let (json, ms) = timed_call(|| serde_json::to_string(&ctx.world.save().unwrap()).unwrap_or_default());
             if rep > 0 {
                 save[mode].push(ms);
             }

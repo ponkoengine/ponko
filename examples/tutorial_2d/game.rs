@@ -10,7 +10,6 @@
 // ANCHOR: use_level
 use ponko::d2::*;
 use ponko::prelude::*;
-use ponko::tilemap::LevelObject;
 // ANCHOR_END: use_level
 // ANCHOR: use_saves
 use serde::{Deserialize, Serialize};
@@ -22,9 +21,9 @@ pub const TITLE: &str = "Crab Cove";
 
 /// The whole game: one plugin per step of the tutorial, ready to `run()`
 /// in a window or `run_headless(ticks)`.
-pub fn game() -> ConfiguredGame {
-    Game::new(TITLE, 960, 540)
-        .configured() // the plugins hold all of the setup
+pub fn game() -> Game {
+    // Title and window size; the plugins hold the rest.
+    Game::from_project(ponko::project!("assets/tutorial_2d/project.json"))
         .plugin(Level) // step 1: sprites and a level
         .plugin(Controls) // step 2: input actions
         .plugin(Pickups) // step 3: collisions and sound
@@ -43,6 +42,10 @@ pub const LEVEL_SIZE: Vec2 = Vec2::new(960.0, 272.0);
 #[derive(Component)]
 pub struct Crab;
 
+/// Where the level puts the crab.
+#[derive(Component)]
+pub struct SpawnPoint;
+
 /// What is on the stage now: the level's root entity and the crab.
 #[derive(Clone, Copy)]
 pub struct Stage {
@@ -55,12 +58,17 @@ pub struct Level;
 
 impl Plugin for Level {
     fn build(&self, game: Game) -> Game {
-        game.physics(vec2(0.0, 900.0)) // gravity: 900 pixels/s², y is down
+        // Pixel art: 480 x 270 pixels of it fill the window, sharp.
+        game.pixel_art(480, 270)
+            .physics(vec2(0.0, 900.0)) // gravity: 900 pixels/s², y is down
+            // What an object of class "Spawn" in the level editor becomes.
+            .level_class("Spawn", |e, _| {
+                e.insert(SpawnPoint);
+            })
     }
 
     fn setup(&self, ctx: &mut Ctx) {
         ctx.gfx.clear(Color::hex(0x8ec8f0)); // the sky
-        ctx.camera.zoom = 2.0; // 16-pixel tiles, drawn twice as big
         // A camera rig: it follows the entity with a `CameraTarget` (the
         // crab), without showing past the level's edges.
         let level = Rect::new(0.0, 0.0, LEVEL_SIZE.x, LEVEL_SIZE.y);
@@ -69,7 +77,7 @@ impl Plugin for Level {
     }
 }
 
-/// Spawns the level and puts the crab at its "Spawn" object. If a level is
+/// Spawns the level and puts the crab at its spawn point. If a level is
 /// already there, it is removed first, so this also starts over.
 pub fn start_level(ctx: &mut Ctx) {
     if let Some(old) = ctx.world.get_resource::<Stage>().copied() {
@@ -78,23 +86,19 @@ pub fn start_level(ctx: &mut Ctx) {
     }
     // Every tile layer, object and solid tile of the map.
     let level = ctx.spawn_level(LEVEL, Vec2::ZERO).expect("the level loads");
-    // Objects keep the class they have in the editor.
     let start = ctx
         .world
-        .query::<&LevelObject>()
+        .query::<(&Transform, &SpawnPoint)>()
         .iter()
-        .find(|o| o.class == "Spawn")
-        .map_or(vec2(40.0, 180.0), |o| o.position);
+        .next()
+        .map_or(vec2(40.0, 180.0), |(t, _)| t.position);
     let texture = ctx.gfx.load_texture("tutorial_2d/crab.png");
     let crab = ctx.world.spawn((
         Transform::at(start),
         Sprite::new(texture),
-        // A body that falls and collides, but doesn't tip over.
-        RigidBody {
-            lock_rotation: true,
-            ..RigidBody::dynamic()
-        },
-        Collider::rect(vec2(12.0, 10.0)).offset(vec2(0.0, 2.0)).friction(0.0),
+        // Its shape, and what makes it fall, walk and jump.
+        Collider::rect(vec2(12.0, 10.0)).offset(vec2(0.0, 2.0)),
+        Character::default(),
         Crab,
         CameraTarget, // the camera rig follows it
     ));
@@ -119,49 +123,13 @@ pub const JUMP_SPEED: f32 = 330.0;
 
 /// Keys and a gamepad, bound to the same three actions.
 pub fn bindings() -> ActionMap {
-    let pad = Gamepad::from_slot(0).expect("slot 0 exists");
     let mut map = ActionMap::default();
-    map.set(
+    map.axis(
         "walk",
-        Action::Axis(vec![
-            AxisBinding::Keys {
-                negative: Key::Left,
-                positive: Key::Right,
-            },
-            AxisBinding::Keys {
-                negative: Key::A,
-                positive: Key::D,
-            },
-            AxisBinding::Gamepad {
-                pad,
-                axis: GamepadAxis::LeftStickX,
-                deadzone: 0.2,
-            },
-        ]),
+        ([Key::Left, Key::Right], [Key::A, Key::D], GamepadAxis::LeftStickX),
     );
-    map.set(
-        "jump",
-        Action::Button(vec![
-            ButtonBinding::Key(Key::Space),
-            ButtonBinding::Key(Key::Up),
-            ButtonBinding::Key(Key::W),
-            ButtonBinding::Gamepad {
-                pad,
-                button: GamepadButton::South,
-            },
-        ]),
-    );
-    // Opens the title screen (step 4).
-    map.set(
-        "menu",
-        Action::Button(vec![
-            ButtonBinding::Key(Key::Escape),
-            ButtonBinding::Gamepad {
-                pad,
-                button: GamepadButton::Start,
-            },
-        ]),
-    );
+    map.button("jump", (Key::Space, Key::Up, Key::W, GamepadButton::South));
+    map.button("menu", (Key::Escape, GamepadButton::Start)); // the title screen (step 4)
     map
 }
 
@@ -183,23 +151,16 @@ impl Plugin for Controls {
     }
 }
 
-/// Frame system: walk while the action is held, jump on the frame it is
-/// pressed, but only when standing on something.
+/// Frame system: walk while the action is held, jump when it is pressed.
 fn control(ctx: &mut Ctx) {
     let act = *ctx.world.resource::<Act>();
     let walk = ctx.input.action_axis(act.walk);
     let jump = ctx.input.action_pressed(act.jump);
     let crab = ctx.world.resource::<Stage>().crab;
-    let Some(at) = ctx.world.get::<Transform>(crab).map(|t| t.position) else {
-        return;
-    };
-    // Standing: a short ray from the crab's middle hits ground below its feet.
-    let ground = QueryFilter::default().exclude(crab);
-    let standing = ctx.physics.cast_ray(at, Vec2::Y, 9.0, ground).is_some();
-    if let Some(v) = ctx.world.get_mut::<Velocity>(crab) {
-        v.linear.x = walk * WALK_SPEED;
-        if jump && standing {
-            v.linear.y = -JUMP_SPEED; // y is down: up is negative
+    if let Some(crab) = ctx.world.get_mut::<Character>(crab) {
+        crab.velocity.x = walk * WALK_SPEED;
+        if jump {
+            crab.jump(JUMP_SPEED); // only from the ground
         }
     }
 }
@@ -226,86 +187,62 @@ pub struct Sounds {
     flag: Sound,
 }
 
-/// Step 3: coins and the flag become sensors, touching them counts.
+/// A coin to collect.
+#[derive(Component)]
+pub struct Coin;
+
+/// The flag at the end of the level.
+#[derive(Component)]
+pub struct Goal;
+
+/// Step 3: coins and the flag are sensors, touching them counts.
 pub struct Pickups;
 
 impl Plugin for Pickups {
     fn build(&self, game: Game) -> Game {
-        game.add(Phase::BeforePhysics, make_sensors)
-            .sim_system(touch)
-            .sim_system(fall_off)
-            .system(hud)
+        // A sensor is a collider that reports overlaps and doesn't push.
+        game.level_class("Coin", |e, _| {
+            e.insert((Coin, Collider::circle(6.0).sensor()));
+        })
+        .level_class("Goal", |e, _| {
+            e.insert((Goal, Collider::circle(6.0).sensor()));
+        })
+        .sim_system(touch)
+        .sim_system(fall_off)
+        .system(hud)
     }
 
     fn setup(&self, ctx: &mut Ctx) {
         let sounds = Sounds {
-            coin: ctx.audio.load("tutorial_2d/coin.wav"),
-            flag: ctx.audio.load("tutorial_2d/flag.wav"),
+            coin: ctx.audio.load_sound("tutorial_2d/coin.wav"),
+            flag: ctx.audio.load_sound("tutorial_2d/flag.wav"),
         };
         ctx.world.insert_resource(sounds);
         ctx.world.insert_resource(Score::default());
     }
 }
 
-/// Sim system: every coin and flag the level spawned gets a sensor, a
-/// collider that reports overlaps instead of pushing back.
-fn make_sensors(ctx: &mut Ctx) {
-    let new: Vec<Entity> = ctx
-        .world
-        .query::<(Entity, &LevelObject)>()
-        .filter::<Without<Collider>>()
-        .iter()
-        .filter(|(_, o)| o.class == "Coin" || o.class == "Goal")
-        .map(|(e, _)| e)
-        .collect();
-    for e in new {
-        ctx.world.insert(e, Collider::circle(6.0).sensor());
-    }
-}
-
 /// Sim system, after the physics step: what the crab touched.
 fn touch(ctx: &mut Ctx) {
     let crab = ctx.world.resource::<Stage>().crab;
-    let touched: Vec<Entity> = ctx
-        .events
-        .read::<CollisionStarted>()
-        .iter()
-        .filter(|c| c.sensor && (c.a == crab || c.b == crab))
-        .map(|c| if c.a == crab { c.b } else { c.a })
-        .collect();
     let sounds = *ctx.world.resource::<Sounds>();
-    for thing in touched {
-        let class = ctx.world.get::<LevelObject>(thing).map(|o| o.class.clone());
-        match class.as_deref() {
-            Some("Coin") => {
-                ctx.world.despawn(thing);
-                ctx.world.resource_mut::<Score>().coins += 1;
-                ctx.audio.play(sounds.coin);
-            }
-            Some("Goal") => {
-                let coins = std::mem::take(&mut ctx.world.resource_mut::<Score>().coins);
-                let left = coins_left(&mut ctx.world);
-                ctx.events.send(LevelDone {
-                    coins,
-                    total: coins + left,
-                });
-                ctx.audio.play(sounds.flag);
-                start_level(ctx);
-                return;
-            }
-            _ => {}
-        }
+    for coin in ctx.touched_by::<Coin>(crab) {
+        ctx.world.despawn(coin);
+        ctx.world.resource_mut::<Score>().coins += 1;
+        ctx.audio.play(sounds.coin);
+    }
+    if ctx.touched_by::<Goal>(crab).next().is_some() {
+        let coins = std::mem::take(&mut ctx.world.resource_mut::<Score>().coins);
+        let total = coins + coins_left(&mut ctx.world);
+        ctx.events.send(LevelDone { coins, total });
+        ctx.audio.play(sounds.flag);
+        start_level(ctx);
     }
 }
 
 /// The coins still in the level.
 pub fn coins_left(world: &mut World) -> u32 {
-    let coins = world
-        .query::<&LevelObject>()
-        .iter()
-        .filter(|o| o.class == "Coin")
-        .count();
-    coins as u32
+    world.query::<&Coin>().count() as u32
 }
 
 /// Sim system: falling into the water starts the level over.
@@ -432,8 +369,6 @@ fn open(ctx: &mut Ctx, title: TitleScreen) {
 // ANCHOR_END: menu
 
 // ANCHOR: saves
-/// The game's folder in the player's data folder.
-pub const APP_ID: &str = "crab-cove";
 /// The file the progress is kept in.
 pub const PROGRESS_FILE: &str = "progress.json";
 
@@ -451,7 +386,7 @@ pub struct Saves;
 
 impl Plugin for Saves {
     fn build(&self, game: Game) -> Game {
-        game.app_id(APP_ID).system(save_progress)
+        game.system(save_progress)
     }
 
     fn setup(&self, ctx: &mut Ctx) {

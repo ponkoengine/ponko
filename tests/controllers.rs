@@ -8,7 +8,7 @@ use std::cell::Cell;
 use ponko::actions::InputEvent;
 use ponko::input::{
     ControllerFamily, DeviceKey, FakeGamepads, Gamepad, GamepadAxis, GamepadButton, GamepadCapabilities, GamepadInfo,
-    GamepadMotion, GamepadStick, Glyph, InputDevice, MotorLevels, Rumble,
+    GamepadMotion, GamepadStick, Glyph, InputDevice, KeyboardHalf, MotorLevels, Rumble,
 };
 use ponko::prelude::*;
 use ponko::scenario::InputScenario;
@@ -24,7 +24,7 @@ fn run(fake: &FakeGamepads, frames: u64, mut each: impl FnMut(&mut Ctx, u64) + '
             each(ctx, frame);
             frame += 1;
         })
-        .run_headless(frames, |_| {});
+        .run_headless(frames);
 }
 
 fn pad(slot: usize) -> Gamepad {
@@ -290,7 +290,7 @@ fn motion_arrives_from_backends_that_read_it() {
 
 #[test]
 fn the_last_device_follows_presses_not_stick_drift() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let p = pad(0);
         assert_eq!(ctx.input.last_device(), InputDevice::KeyboardMouse);
         ctx.input.feed(InputEvent::GamepadAxis(p, GamepadAxis::LeftStickX, 0.2));
@@ -315,7 +315,7 @@ fn the_last_device_follows_presses_not_stick_drift() {
 }
 
 fn prompt_map(ctx: &mut Ctx) {
-    let p = pad(0);
+    let p = pad(0).into();
     let mut map = ActionMap::default();
     map.set(
         "jump",
@@ -460,21 +460,205 @@ fn key_prompts_follow_the_keyboard_layout_in_text_atlas_caps_and_inline_images()
                 _ => {}
             }
         })
-        .run_headless(2, |_| {});
+        .run_headless(2);
     assert!(world.get_resource::<bool>().is_some(), "the checks ran");
 }
 
 #[test]
-fn per_player_actions_retarget_gamepad_bindings() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
-        prompt_map(ctx);
-        let jump = ctx.input.actions().get("jump").unwrap().for_pad(pad(1));
-        ctx.input.set_action("jump.p2", jump);
+fn one_action_map_does_for_two_players_with_a_controller_each() {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+        shared_map(ctx);
+        ctx.input.assign_player(0, InputDevice::Gamepad(pad(0)));
+        ctx.input.assign_player(1, InputDevice::Gamepad(pad(1)));
         ctx.input
             .feed(InputEvent::GamepadButton(pad(1), GamepadButton::South, true));
-        assert!(ctx.input.action_down("jump.p2"));
-        assert!(!ctx.input.action_down("jump"), "player one's binding is slot 0");
+        assert!(ctx.input.player(1).action_pressed("jump"));
+        assert!(!ctx.input.player(0).action_down("jump"));
+        assert!(!ctx.input.player(2).action_down("jump"), "nobody plays as the third");
+        assert!(!ctx.input.player(99).action_down("jump"), "there is no such player");
+        assert!(ctx.input.action_pressed("jump"), "anybody");
+        // Unplugged: let go once.
+        ctx.input.feed(InputEvent::GamepadDisconnected(pad(1)));
+        assert!(ctx.input.player(1).action_released("jump") && !ctx.input.player(1).connected());
     });
+}
+
+/// The bindings of a game for one player.
+fn shared_map(ctx: &mut Ctx) {
+    let mut map = ActionMap::default();
+    map.button("jump", (Key::Space, Key::Enter, GamepadButton::South));
+    map.move2d("move");
+    ctx.input.set_actions(map);
+}
+
+#[test]
+fn two_players_share_a_keyboard_and_see_their_own_keys() {
+    let (left, right) = (
+        InputDevice::KeyboardHalf(KeyboardHalf::Left),
+        InputDevice::KeyboardHalf(KeyboardHalf::Right),
+    );
+    Game::new("t", 1, 1)
+        .system(move |ctx: &mut Ctx| match ctx.time.frame() {
+            0 => {
+                ctx.input.feed(InputEvent::Key(Key::Space, true));
+                assert_eq!(ctx.input.join(2), Some(0));
+                assert!(
+                    !ctx.input.player(0).action_pressed("jump"),
+                    "the press that joins doesn't jump"
+                );
+            }
+            _ => {
+                ctx.input.feed(InputEvent::Key(Key::Enter, true));
+                assert_eq!(ctx.input.join(2), Some(1));
+                assert_eq!(ctx.input.join(2), None, "both halves are taken");
+                assert_eq!(
+                    (ctx.input.player_device(0), ctx.input.player_device(1)),
+                    (Some(left), Some(right))
+                );
+                ctx.input.feed(InputEvent::Key(Key::D, true));
+                ctx.input.feed(InputEvent::Key(Key::Up, true));
+                let walk = |n| ctx.input.player(n).action_axis2("move");
+                assert_eq!((walk(0), walk(1)), (vec2(1.0, 0.0), vec2(0.0, -1.0)));
+                let keys = |n: usize, action| ctx.input.player(n).action_glyphs(action).to_string();
+                assert_eq!((keys(0, "jump"), keys(1, "jump")), ("Space".into(), "Enter".into()));
+                assert_eq!(keys(0, "move"), "W/A/S/D");
+                assert!(keys(1, "move").starts_with("Up"), "{}", keys(1, "move"));
+                ctx.world.insert_resource(true);
+            }
+        })
+        .setup(shared_map)
+        .run_headless(2);
+}
+
+#[test]
+fn who_has_the_whole_keyboard_keeps_half_when_another_takes_half() {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+        ctx.input.assign_player(0, InputDevice::KeyboardMouse);
+        ctx.input
+            .assign_player(1, InputDevice::KeyboardHalf(KeyboardHalf::Right));
+        let left = InputDevice::KeyboardHalf(KeyboardHalf::Left);
+        assert_eq!(ctx.input.player_device(0), Some(left));
+        ctx.input.assign_player(2, InputDevice::KeyboardMouse);
+        assert_eq!((ctx.input.player_device(0), ctx.input.player_device(1)), (None, None));
+    });
+}
+
+#[test]
+fn one_player_can_have_other_buttons_and_they_are_saved() {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+        shared_map(ctx);
+        ctx.input.assign_player(0, InputDevice::Gamepad(pad(0)));
+        ctx.input.assign_player(1, InputDevice::Gamepad(pad(1)));
+        ctx.input
+            .set_player_action(1, "jump", Action::button(GamepadButton::East));
+        let saved = ctx.input.actions().to_json().unwrap();
+        ctx.input.set_actions(ActionMap::from_json(&saved).unwrap());
+        for p in [pad(0), pad(1)] {
+            ctx.input.feed(InputEvent::GamepadButton(p, GamepadButton::East, true));
+        }
+        assert!(ctx.input.player(1).action_down("jump") && !ctx.input.player(0).action_down("jump"));
+        assert_eq!(ctx.input.player(1).action_glyphs("jump").to_string(), "East");
+        assert_eq!(ctx.input.player(0).action_glyphs("jump").to_string(), "South");
+    });
+}
+
+#[test]
+fn a_screen_for_one_player_listens_to_their_controller_only() {
+    use ponko::ui::{UiLayout, UiWidget};
+    let mut game = Game::new("t", 200, 200).headless_frames(true);
+    game = game.system(|ctx: &mut Ctx| {
+        let &[first, second] = ctx.world.resource::<[ponko::ui::UiId; 2]>();
+        let down = |p| InputEvent::GamepadButton(p, GamepadButton::DPadDown, true);
+        match ctx.time.frame() {
+            1 => ctx.input.feed(down(pad(0))),
+            3 => {
+                assert_eq!(ctx.ui.focus(), Some(first), "not their controller");
+                ctx.input.feed(down(pad(1)));
+            }
+            5 => {
+                assert_eq!(ctx.ui.focus(), Some(second));
+                ctx.world.insert_resource(true);
+            }
+            _ => {}
+        }
+    });
+    let world = game.run_headless_with(8, |ctx| {
+        for (player, p) in [pad(0), pad(1)].into_iter().enumerate() {
+            ctx.input.feed(InputEvent::GamepadConnected(p));
+            ctx.input.assign_player(player, InputDevice::Gamepad(p));
+        }
+        let ui = &mut ctx.ui;
+        let root = ui.add(UiWidget::Panel, UiLayout::fill().vertical());
+        let buttons = ["One", "Two"].map(|text| {
+            let button = ui.add_child(root, UiWidget::Button, UiLayout::fixed(80.0, 30.0));
+            ui.set_text(button, text);
+            button
+        });
+        ui.set_initial_focus(buttons[0], true);
+        ui.set_screen_player(root, 1);
+        ui.push_modal(root);
+        ctx.world.insert_resource(buttons);
+    });
+    assert!(world.get_resource::<bool>().is_some(), "the checks ran");
+}
+
+fn south(pad: impl Into<GamepadSelector>) -> Action {
+    let button = GamepadButton::South;
+    Action::Button(vec![ButtonBinding::Gamepad {
+        pad: pad.into(),
+        button,
+    }])
+}
+
+#[test]
+fn a_different_controller_keeps_a_single_player_game_playable() {
+    let fake = FakeGamepads::new();
+    let first = fake.connect(GamepadInfo::new("Pad A"));
+    let script = fake.clone();
+    run(&fake, 4, move |ctx, frame| match frame {
+        0 => {
+            ctx.input.set_action("jump", south(GamepadSelector::Any));
+            ctx.input.set_action("slot 0", south(pad(0)));
+            script.disconnect(first);
+        }
+        1 => {
+            let second = script.connect(GamepadInfo::new("Pad B"));
+            script.press(second, GamepadButton::South);
+        }
+        2 => {
+            assert_eq!(ctx.input.gamepads(), [pad(1)], "a new device gets its own slot");
+            assert!(ctx.input.action_down("jump") && ctx.input.action_pressed("jump"));
+            assert!(!ctx.input.action_down("slot 0"));
+        }
+        _ => assert!(ctx.input.action_down("jump") && !ctx.input.action_pressed("jump")),
+    });
+}
+
+#[test]
+fn a_players_binding_follows_the_pad_the_player_holds() {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+        ctx.input.set_action("jump", south(GamepadSelector::Player(0)));
+        ctx.input
+            .feed(InputEvent::GamepadButton(pad(1), GamepadButton::South, true));
+        assert!(!ctx.input.action_down("jump"), "nobody holds the pad yet");
+        ctx.input.assign_player(0, InputDevice::Gamepad(pad(1)));
+        assert!(ctx.input.action_down("jump"));
+        assert!(!ctx.input.action_pressed("jump"), "the press that joined isn't a jump");
+        ctx.input.unassign_player(0);
+        assert!(!ctx.input.action_down("jump"));
+    });
+}
+
+#[test]
+fn saved_bindings_of_a_slot_still_load() {
+    let binding = |json: &str| serde_json::from_str::<ButtonBinding>(json).unwrap();
+    let old = r#"{"Gamepad":{"pad":1,"button":"South"}}"#;
+    assert_eq!(binding(old), south(pad(1)).buttons()[0]);
+    assert_eq!(serde_json::to_string(&binding(old)).unwrap(), old);
+    for pads in [GamepadSelector::Any, GamepadSelector::Player(2)] {
+        let new = south(pads).buttons()[0].clone();
+        assert_eq!(binding(&serde_json::to_string(&new).unwrap()), new);
+    }
 }
 
 #[test]
@@ -498,7 +682,7 @@ fn feeding_connects_and_motion_drive_a_game_without_a_backend() {
             }
             frame += 1;
         })
-        .run_headless_scenario(scenario, |_| {});
+        .run_headless_scenario(scenario);
     report.assert_passed();
 }
 
@@ -735,7 +919,7 @@ fn a_backend_of_its_own_reports_pads_and_joysticks_through_its_events() {
                 ctx.input.joystick_axis(stick, 1),
             ));
         })
-        .run_headless(4, |_| {});
+        .run_headless(4);
     let seen = seen.lock().unwrap();
     assert_eq!((seen[0].0, seen[0].1), (1, 1), "connected: {seen:?}");
     assert!(
@@ -755,6 +939,48 @@ fn a_backend_of_its_own_reports_pads_and_joysticks_through_its_events() {
     );
 }
 
+/// One pad whose first finger is down for the first two polls (the engine polls
+/// once before setup), then lifted.
+struct Touched(u32);
+
+impl ponko::input::GamepadBackend for Touched {
+    fn poll(&mut self, events: &mut ponko::input::GamepadEvents<'_>) {
+        if self.0 == 0 {
+            let touchpad = GamepadCapabilities {
+                touchpad: true,
+                ..Default::default()
+            };
+            events.connected(DeviceKey(1), GamepadInfo::new("Pad").capabilities(touchpad));
+        }
+        let contact = ponko::input::GamepadTouchpadFinger {
+            x: 0.25,
+            y: 0.75,
+            pressure: 1.0,
+            down: self.0 < 2,
+        };
+        events.touchpad_finger(DeviceKey(1), 0, contact);
+        self.0 += 1;
+    }
+
+    fn set_rumble(&mut self, _device: DeviceKey, _levels: MotorLevels) {}
+}
+
+#[test]
+fn a_touchpad_finger_from_the_backend_is_down_where_it_touches_until_it_lifts() {
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    Game::new("controllers", 1, 1)
+        .gamepad_backend(Touched(0))
+        .sim_system(move |ctx: &mut Ctx| {
+            let [first, second] = ctx.input.gamepad_touchpad(pad(0)).expect("the pad is connected");
+            log.lock().unwrap().push((first.x, first.y, first.down, second.down));
+        })
+        .run_headless(3);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen[0], (0.25, 0.75, true, false), "{seen:?}");
+    assert!(!seen.last().unwrap().2, "lifted: {seen:?}");
+}
+
 #[test]
 fn every_controller_family_has_glyphs_in_the_atlas_grid() {
     use ponko::input::GlyphAtlas;
@@ -769,10 +995,10 @@ fn every_controller_family_has_glyphs_in_the_atlas_grid() {
 
 #[test]
 fn input_injection_is_off_unless_the_game_allows_it() {
-    Game::new("t", 1, 1).run_headless(1, |ctx| assert!(!ctx.input.injection_allowed()));
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| assert!(!ctx.input.injection_allowed()));
     Game::new("t", 1, 1)
         .input_injection(true)
-        .run_headless(1, |ctx| assert!(ctx.input.injection_allowed()));
+        .run_headless_with(1, |ctx| assert!(ctx.input.injection_allowed()));
 }
 
 #[test]

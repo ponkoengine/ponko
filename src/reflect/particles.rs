@@ -2,73 +2,188 @@
 //! with the image saved by file name like a sprite's. Living particles
 //! aren't saved; a loaded emitter starts empty, with its first burst.
 
-use std::sync::Arc;
-
 use glam::Vec2;
 use ponko_ecs::World;
+use ponko_macros::Describe;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Reflected, Registry, SchemaSource, TextureNames, check, remove};
+use super::{ByFile, TextureNames, add_by_file};
 use crate::color::Color;
 use crate::particles2d::{
-    ParticleCurve, ParticleEmitter2D, ParticleGradient, ParticleSettings2D, ParticleShape2D, ParticleSpace,
+    ParticleDirection2D, ParticleEmitter2D, ParticleSettings2D, ParticleShape2D, ParticleTurbulence2D,
 };
 use crate::render::BlendMode;
-use crate::schema::ValueSchema;
+use ponko_base::floats::{self, from_json};
+use ponko_base::particles::{ParticleCurve, ParticleGradient, ParticleSpace};
 
 /// The reflected name.
 pub(crate) const NAME: &str = "ParticleEmitter2D";
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[derive(Describe, Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase", deny_unknown_fields)]
 pub(super) enum ShapeJson {
+    /// All from the middle.
     Point,
-    Circle { radius: f32 },
-    Cone { angle: f32 },
-    Rect { half_extents: Vec2 },
+    /// Anywhere in a circle, moving outward.
+    Circle {
+        #[field(range = 0.0..=500.0, unit = "px", handle = "radius")]
+        radius: f32,
+    },
+    /// From the middle, into a cone.
+    Cone {
+        /// Half of how wide it opens.
+        #[field(angle, range = 0.0..=std::f32::consts::PI)]
+        angle: f32,
+    },
+    /// Anywhere in a rectangle.
+    Rect {
+        /// Its width and height.
+        #[field(range = 0.0..=1000.0, unit = "px", handle = "box")]
+        size: Vec2,
+    },
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[derive(Describe, Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase", deny_unknown_fields)]
+pub(super) enum DirectionJson {
+    /// As the shape says.
+    Shape,
+    /// All of them this way.
+    Axis(Vec2),
+    /// Every way.
+    Random,
+    /// Away from the middle.
+    Outward,
+}
+
+#[derive(Describe, Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct TurbulenceJson {
+    /// How fast the swirls push particles; 0 is off.
+    #[field(range = 0.0..=500.0, unit = "px/s")]
+    pub strength: f32,
+    /// How large the swirls are.
+    #[field(range = 1.0..=1000.0, unit = "px")]
+    pub size: f32,
+    /// How fast the swirls themselves move, like wind.
+    #[field(unit = "px/s")]
+    pub scroll: Vec2,
+}
+
+impl Default for TurbulenceJson {
+    fn default() -> Self {
+        let t = ParticleTurbulence2D::default();
+        Self {
+            strength: t.strength,
+            size: t.size,
+            scroll: t.scroll,
+        }
+    }
+}
+
+#[derive(Describe, Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum BlendJson {
+    /// Covers what is behind.
     Alpha,
+    /// Adds its light: fire, sparks, magic.
     Additive,
+    /// Darkens what is behind: shadows, soot.
     Multiply,
+    /// For images whose color is already multiplied by their alpha.
     Premultiplied,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[derive(Describe, Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum SpaceJson {
+    /// They stay where they are.
     World,
+    /// They move with the entity.
     Local,
 }
 
 /// A [`ParticleEmitter2D`]'s settings as JSON.
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Describe, Serialize, Deserialize, Debug, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct EmitterJson {
+    /// Particles a second. 0 is only the burst.
+    #[field(range = 0.0..=500.0, unit = "1/s")]
     pub rate: f32,
+    /// Particles at once, at the start.
+    #[field(range = 0.0..=1000.0)]
     pub burst: u64,
+    /// How long it gives off particles before it stops or loops.
+    #[field(range = 0.0..=60.0, unit = "s")]
     pub duration: f32,
+    /// Go on after the duration. The burst comes only once.
     pub looping: bool,
+    /// How long a particle lives, from and to.
+    #[field(range = 0.0..=10.0, unit = "s")]
     pub lifetime: (f32, f32),
+    /// How fast particles start, from and to.
+    #[field(range = 0.0..=1000.0, unit = "px/s")]
     pub speed: (f32, f32),
+    /// Where particles start.
     pub shape: ShapeJson,
+    /// Pulls particles; down is positive y.
+    #[field(unit = "px/s²")]
     pub gravity: Vec2,
+    /// How soon the air slows particles down; 0 never.
+    #[field(range = 0.0..=10.0, unit = "1/s")]
     pub drag: f32,
+    /// How big particles start, from and to.
+    #[field(range = 0.0..=200.0, unit = "px")]
     pub size: (f32, f32),
+    /// How far particles are turned at the start, from and to.
+    #[field(angle, range = -std::f32::consts::PI..=std::f32::consts::PI)]
     pub rotation: (f32, f32),
+    /// Points of a curve that the size is multiplied by: at which part of the life (0 to 1), by how much.
     pub size_over_life: Vec<(f32, f32)>,
+    /// The color at each part of the life (0 to 1).
     pub color_over_life: Vec<(f32, Color)>,
+    /// The image of a particle; white squares without one.
+    #[field(asset = "image")]
     pub texture: Option<String>,
+    /// Columns and rows of the image, if it holds frames that play over the life.
+    #[field(range = 1.0..=16.0)]
     pub sheet: (u32, u32),
+    /// How particles mix with what is behind them.
     pub blend: BlendJson,
+    /// Draw order: higher is on top.
     pub z: f32,
+    /// Never more than this many at a time.
+    #[field(range = 1.0..=10_000.0)]
     pub max_particles: u64,
+    /// Whether living particles stay behind when the entity moves, or come along.
     pub space: SpaceJson,
+    /// The same seed gives the same particles.
     pub seed: u64,
+    /// Take the entity away once the last particle is gone.
+    pub then_despawn: bool,
+    /// Which way particles start.
+    pub direction: DirectionJson,
+    /// Swirls that bend the paths of particles.
+    pub turbulence: TurbulenceJson,
+    /// Seconds before it begins.
+    #[field(range = 0.0..=10.0, unit = "s")]
+    pub delay: f32,
+    /// Seconds after which the burst comes again; 0 for only once.
+    #[field(range = 0.0..=10.0, unit = "s")]
+    pub burst_every: f32,
+    /// Begin as if it had run for a while, so smoke is there at once.
+    pub prewarm: bool,
+    /// How fast particles turn, from and to.
+    #[field(angle, range = -12.0..=12.0)]
+    pub spin: (f32, f32),
+    /// Points of a curve that the speed is multiplied by: at which part of the life (0 to 1), by how much.
+    pub speed_over_life: Vec<(f32, f32)>,
+    /// Makes particles long in the way they fly, by how far they get in this time: sparks and rain. 0 is off.
+    #[field(range = 0.0..=0.5, unit = "s")]
+    pub stretch: f32,
+    /// Each particle takes one of these colors by chance, like confetti; none is white.
+    pub colors: Vec<Color>,
 }
 
 impl Default for EmitterJson {
@@ -87,13 +202,15 @@ fn to_json(s: &ParticleSettings2D, texture: Option<String>) -> Option<EmitterJso
         ParticleShape2D::Point => ShapeJson::Point,
         ParticleShape2D::Circle { radius } => ShapeJson::Circle { radius },
         ParticleShape2D::Cone { angle } => ShapeJson::Cone { angle },
-        ParticleShape2D::Rect { half_extents } => ShapeJson::Rect { half_extents },
+        ParticleShape2D::Rect { size } => ShapeJson::Rect { size },
     };
     let blend = match s.blend {
         BlendMode::Alpha => BlendJson::Alpha,
         BlendMode::Additive => BlendJson::Additive,
         BlendMode::Multiply => BlendJson::Multiply,
         BlendMode::Premultiplied => BlendJson::Premultiplied,
+        // A mode the file has no name for.
+        _ => return None,
     };
     Some(EmitterJson {
         rate: s.rate,
@@ -119,6 +236,25 @@ fn to_json(s: &ParticleSettings2D, texture: Option<String>) -> Option<EmitterJso
             ParticleSpace::Local => SpaceJson::Local,
         },
         seed: s.seed,
+        then_despawn: false,
+        direction: match s.direction {
+            ParticleDirection2D::Shape => DirectionJson::Shape,
+            ParticleDirection2D::Axis(axis) => DirectionJson::Axis(axis),
+            ParticleDirection2D::Random => DirectionJson::Random,
+            ParticleDirection2D::Outward => DirectionJson::Outward,
+        },
+        turbulence: TurbulenceJson {
+            strength: s.turbulence.strength,
+            size: s.turbulence.size,
+            scroll: s.turbulence.scroll,
+        },
+        delay: s.delay,
+        burst_every: s.burst_every,
+        prewarm: s.prewarm,
+        spin: s.spin,
+        speed_over_life: s.speed_over_life.keys().to_vec(),
+        stretch: s.stretch,
+        colors: s.colors.to_vec(),
     })
 }
 
@@ -130,12 +266,13 @@ fn emitter_json(world: &World, e: &ParticleEmitter2D) -> Option<Result<Value, St
         Some(t) => Some(world.get_resource::<TextureNames>()?.name(t.id)?),
         None => None,
     };
-    let json = to_json(s, texture)?;
-    Some(serde_json::to_value(json).map_err(|err| err.to_string()))
+    let mut json = to_json(s, texture)?;
+    json.then_despawn = e.then_despawns();
+    Some(floats::to_json(&json))
 }
 
-fn emitter_from_json(world: &World, value: Value) -> Result<ParticleEmitter2D, String> {
-    let j: EmitterJson = serde_json::from_value(value).map_err(|err| err.to_string())?;
+pub(crate) fn settings_from_json(world: &World, value: Value) -> Result<ParticleSettings2D, String> {
+    let j: EmitterJson = from_json(value)?;
     let texture = match j.texture {
         Some(name) => Some(
             world
@@ -144,11 +281,6 @@ fn emitter_from_json(world: &World, value: Value) -> Result<ParticleEmitter2D, S
                 .ok_or_else(|| format!("texture \"{name}\" isn't loaded: ctx.gfx.load_texture(\"{name}\") first"))?,
         ),
         None => None,
-    };
-    let size_over_life = if j.size_over_life.is_empty() {
-        ParticleCurve::default()
-    } else {
-        ParticleCurve::try_new(j.size_over_life)?
     };
     let color_over_life = if j.color_over_life.is_empty() {
         ParticleGradient::default()
@@ -167,13 +299,13 @@ fn emitter_from_json(world: &World, value: Value) -> Result<ParticleEmitter2D, S
             ShapeJson::Point => ParticleShape2D::Point,
             ShapeJson::Circle { radius } => ParticleShape2D::Circle { radius },
             ShapeJson::Cone { angle } => ParticleShape2D::Cone { angle },
-            ShapeJson::Rect { half_extents } => ParticleShape2D::Rect { half_extents },
+            ShapeJson::Rect { size } => ParticleShape2D::Rect { size },
         },
         gravity: j.gravity,
         drag: j.drag,
         size: j.size,
         rotation: j.rotation,
-        size_over_life,
+        size_over_life: curve(j.size_over_life)?,
         color_over_life,
         texture,
         sheet: j.sheet,
@@ -191,6 +323,21 @@ fn emitter_from_json(world: &World, value: Value) -> Result<ParticleEmitter2D, S
             SpaceJson::Local => ParticleSpace::Local,
         },
         seed: j.seed,
+        direction: match j.direction {
+            DirectionJson::Shape => ParticleDirection2D::Shape,
+            DirectionJson::Axis(axis) => ParticleDirection2D::Axis(axis),
+            DirectionJson::Random => ParticleDirection2D::Random,
+            DirectionJson::Outward => ParticleDirection2D::Outward,
+        },
+        turbulence: ParticleTurbulence2D::new(j.turbulence.strength, j.turbulence.size)
+            .with_scroll(j.turbulence.scroll),
+        delay: j.delay,
+        burst_every: j.burst_every,
+        prewarm: j.prewarm,
+        spin: j.spin,
+        speed_over_life: curve(j.speed_over_life)?,
+        stretch: j.stretch,
+        colors: j.colors.into(),
     };
     // A pool is allocated up front: refuse sizes a scene file could use
     // to exhaust memory.
@@ -198,96 +345,41 @@ fn emitter_from_json(world: &World, value: Value) -> Result<ParticleEmitter2D, S
         return Err(format!("particle max_particles is above {MAX_POOL}"));
     }
     ParticleEmitter2D::check(&settings)?;
-    Ok(ParticleEmitter2D::new(settings))
+    Ok(settings)
+}
+
+fn emitter_from_json(world: &World, value: Value) -> Result<ParticleEmitter2D, String> {
+    let then_despawn = value["then_despawn"] == Value::Bool(true);
+    let emitter = ParticleEmitter2D::new(settings_from_json(world, value)?);
+    Ok(if then_despawn { emitter.then_despawn() } else { emitter })
+}
+
+/// A curve of `keys`; without any it changes nothing.
+pub(super) fn curve(keys: Vec<(f32, f32)>) -> Result<ParticleCurve, &'static str> {
+    if keys.is_empty() {
+        Ok(ParticleCurve::default())
+    } else {
+        ParticleCurve::try_new(keys)
+    }
 }
 
 /// The largest pool a scene may ask for.
 const MAX_POOL: usize = 1 << 24;
-
-/// The emitter's JSON shape.
-pub(super) fn schema() -> ValueSchema {
-    let pair = || ValueSchema::Tuple(vec![ValueSchema::Number; 2]);
-    ValueSchema::strict_object([
-        ("rate", ValueSchema::Number),
-        ("burst", ValueSchema::Unsigned),
-        ("duration", ValueSchema::Number),
-        ("looping", ValueSchema::Bool),
-        ("lifetime", pair()),
-        ("speed", pair()),
-        (
-            "shape",
-            ValueSchema::any_of([
-                ValueSchema::enum_of(["point"]),
-                ValueSchema::strict_object([("circle", ValueSchema::strict_object([("radius", ValueSchema::Number)]))]),
-                ValueSchema::strict_object([("cone", ValueSchema::strict_object([("angle", ValueSchema::Number)]))]),
-                ValueSchema::strict_object([(
-                    "rect",
-                    ValueSchema::strict_object([("half_extents", ValueSchema::Vec2)]),
-                )]),
-            ]),
-        ),
-        ("gravity", ValueSchema::Vec2),
-        ("drag", ValueSchema::Number),
-        ("size", pair()),
-        ("rotation", pair()),
-        ("size_over_life", ValueSchema::array(pair())),
-        (
-            "color_over_life",
-            ValueSchema::array(ValueSchema::Tuple(vec![ValueSchema::Number, ValueSchema::Color])),
-        ),
-        ("texture", ValueSchema::optional(ValueSchema::String)),
-        ("sheet", ValueSchema::Tuple(vec![ValueSchema::Unsigned; 2])),
-        (
-            "blend",
-            ValueSchema::enum_of(["alpha", "additive", "multiply", "premultiplied"]),
-        ),
-        ("z", ValueSchema::Number),
-        ("max_particles", ValueSchema::Unsigned),
-        ("space", ValueSchema::enum_of(["world", "local"])),
-        ("seed", ValueSchema::Unsigned),
-    ])
-}
 
 /// Reflects [`ParticleEmitter2D`] as `"ParticleEmitter2D"`.
 pub(crate) fn reflect_particle_emitter2d(world: &mut World) {
     if world.get_resource::<TextureNames>().is_none() {
         world.insert_resource(TextureNames::default());
     }
-    if world.get_resource::<Registry>().is_none() {
-        world.insert_resource(Registry::default());
-    }
-    let reg = world.resource_mut::<Registry>();
-    if reg.by_name.contains_key(NAME) {
-        return;
-    }
-    reg.schemas.insert(NAME.into(), (schema(), SchemaSource::Described));
-    reg.by_name.insert(NAME.into(), reg.list.len());
-    reg.list.push(Reflected {
-        name: NAME.into(),
-        type_name: std::any::type_name::<ParticleEmitter2D>().into(),
-        get: Arc::new(|w: &World, e| w.get::<ParticleEmitter2D>(e).and_then(|p| emitter_json(w, p))),
-        set: Arc::new(|w: &mut World, e, v| {
-            let emitter = emitter_from_json(w, v)?;
-            w.insert(e, emitter);
-            Ok(())
-        }),
-        spawn: Arc::new(|w: &mut World, v| {
-            let emitter = emitter_from_json(w, v)?;
-            Ok(w.spawn((emitter,)))
-        }),
-        spawn_at: Arc::new(|w: &mut World, e, v| {
-            let emitter = emitter_from_json(w, v)?;
-            Ok(w.spawn_at(e, (emitter,)))
-        }),
-        check: Arc::new(check::<EmitterJson>),
-        remove: Arc::new(remove::<ParticleEmitter2D>),
-    });
+    let how = ByFile::<_, EmitterJson>::new(emitter_json, emitter_from_json);
+    add_by_file(world, NAME, &how);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::reflect::WorldReflect;
+    use crate::reflect::shape::shape_of;
 
     fn world() -> World {
         let mut world = World::new();
@@ -305,7 +397,16 @@ mod tests {
             .with_space(ParticleSpace::Local)
             .with_size_over_life(ParticleCurve::new(vec![(0.0, 1.0), (1.0, 0.0)]))
             .with_z(3.0)
-            .with_seed(7);
+            .with_seed(7)
+            .with_direction(ParticleDirection2D::Axis(Vec2::Y))
+            .with_turbulence(ParticleTurbulence2D::new(30.0, 80.0).with_scroll(Vec2::X))
+            .with_delay(0.5)
+            .with_burst_every(2.0)
+            .with_prewarm(true)
+            .with_spin(-1.0, 1.0)
+            .with_speed_over_life(ParticleCurve::new(vec![(0.0, 1.0), (1.0, 0.0)]))
+            .with_stretch(0.1)
+            .with_colors([Color::WHITE, Color::BLACK]);
         let e = world.spawn((ParticleEmitter2D::new(settings.clone()),));
         let json = world.get_json(e, NAME).expect("reflected");
         assert_eq!(json["shape"], serde_json::json!({"cone": {"angle": 0.5}}));
@@ -351,17 +452,15 @@ mod tests {
 
     #[test]
     fn the_schema_matches_the_json() {
-        super::super::builtin_schemas::tests::validate(
-            &schema(),
+        super::super::asset_shapes::tests::validate(
+            &shape_of::<EmitterJson>(),
             &serde_json::to_value(EmitterJson::default()).unwrap(),
         );
         let filled = EmitterJson {
             texture: Some("spark.png".into()),
-            shape: ShapeJson::Rect {
-                half_extents: Vec2::ONE,
-            },
+            shape: ShapeJson::Rect { size: Vec2::splat(2.0) },
             ..EmitterJson::default()
         };
-        super::super::builtin_schemas::tests::validate(&schema(), &serde_json::to_value(filled).unwrap());
+        super::super::asset_shapes::tests::validate(&shape_of::<EmitterJson>(), &serde_json::to_value(filled).unwrap());
     }
 }

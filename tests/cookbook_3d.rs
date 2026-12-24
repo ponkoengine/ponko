@@ -6,6 +6,7 @@
 #![allow(clippy::type_complexity)]
 
 use ponko::actions::InputEvent;
+use ponko::anim::CharacterAnimator;
 use ponko::d3::*;
 use ponko::prelude::*;
 use ponko::render::{Blend, MaterialDesc, MeshData};
@@ -114,15 +115,7 @@ struct Hero;
 struct Move(ActionId);
 
 fn bind_walk(ctx: &mut Ctx) {
-    ctx.input.set_action(
-        "move",
-        Action::Axis2(vec![Axis2Binding::Keys {
-            left: Key::A,
-            right: Key::D,
-            up: Key::W,
-            down: Key::S,
-        }]),
-    );
+    ctx.input.set_action("move", Action::move2d()); // WASD, arrow keys, left stick and d-pad
     let movement = ctx.input.action_id("move");
     ctx.world.insert_resource(Move(movement));
 }
@@ -135,7 +128,9 @@ fn walk_and_follow(ctx: &mut Ctx) {
     let stick = ctx.input.action_axis2(movement); // y is down: W is -1
     ctx.world.resource_scope(|world, rig: &mut ThirdPersonCamera| {
         world.query::<(Entity, &Hero, &mut Transform)>().for_each(|(me, _, t)| {
-            t.position += (rig.flat_forward() * -stick.y + rig.flat_right() * stick.x) * 5.0 * dt;
+            let wish = rig.walk_direction(stick);
+            t.position += wish * 5.0 * dt;
+            t.turn_towards(wish, 10.0 * dt); // the model's front, the shorter way round
             let not_me = QueryFilter::default().exclude(me);
             rig.update_with_physics(&mut ctx.scene3d.camera, t.position, &ctx.physics3d, not_me, dt);
         });
@@ -170,11 +165,85 @@ fn the_hero_walks_where_the_camera_looks_and_the_camera_stays_behind() {
         (-7.0..-4.5).contains(&at.z) && at.x.abs() < 0.01,
         "walked forward: {at}"
     );
+    let front = world
+        .query::<(&Hero, &Transform)>()
+        .iter()
+        .next()
+        .unwrap()
+        .1
+        .model_forward();
+    assert!(front.z < -0.99, "and turned that way: {front}");
     let camera = *world.resource::<Vec3>();
     assert!(
         camera.z > at.z + 2.0 && camera.y > 0.5,
         "behind and above the hero: {camera} (hero {at})"
     );
+}
+
+// ANCHOR: character
+#[derive(Component, Default)]
+struct Guard {
+    speed: f32,
+}
+
+fn spawn_guard(ctx: &mut Ctx, at: Vec3) {
+    let look = ctx.gfx.load_character("shard_grove/warden.glb"); // model, skeleton, clips
+    ctx.world.spawn((Transform::at(at), look, Guard::default()));
+}
+
+/// Every tick, without checking what plays already.
+fn animate_guards(ctx: &mut Ctx) {
+    let (hit, waves) = (ctx.input.key_pressed(Key::H), ctx.input.key_pressed(Key::E));
+    ctx.world
+        .query::<(&Guard, &mut CharacterAnimator)>()
+        .for_each(|(guard, anim)| {
+            anim.play(if guard.speed > 0.4 { "walk" } else { "idle" });
+            anim.match_speed("walk", guard.speed, 1.1); // made for 1.1 m/s: the feet don't slide
+            if hit {
+                anim.play_once("hurt"); // then back to what `play` asks for
+            }
+            if waves {
+                anim.play_once("pulse").only("Chest"); // the legs go on walking
+            }
+        });
+}
+// ANCHOR_END: character
+
+#[test]
+fn a_guard_stands_walks_waves_and_takes_a_hit() {
+    let key = |s: InputScenario, tick: u64, key: Key| {
+        s.at(tick, InputEvent::Key(key, true))
+            .at(tick + 2, InputEvent::Key(key, false))
+    };
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = seen.clone();
+    let game = Game::new("guard", 64, 64)
+        .headless_frames(true)
+        .setup(|ctx| spawn_guard(ctx, Vec3::ZERO))
+        .sim_system(|ctx: &mut Ctx| {
+            let tick = ctx.time.sim_tick();
+            ctx.world
+                .query::<&mut Guard>()
+                .for_each(|g| g.speed = if (30..200).contains(&tick) { 1.6 } else { 0.0 });
+        })
+        .sim_system(animate_guards)
+        .sim_system(move |ctx: &mut Ctx| {
+            let tick = ctx.time.sim_tick();
+            let mut guards = ctx.world.query::<&CharacterAnimator>();
+            let a = guards.iter().next().unwrap();
+            log.borrow_mut()
+                .push((tick, ["idle", "walk", "pulse", "hurt"].map(|clip| a.is_playing(clip))));
+        });
+    let keys = key(key(InputScenario::new(), 50, Key::E), 180, Key::H);
+    let (_, report) = game.run_headless_scenario(keys.duration(300));
+    report.assert_passed();
+    let at = |tick: u64| seen.borrow().iter().find(|s| s.0 == tick).unwrap().1;
+    assert_eq!(at(20), [true, false, false, false]);
+    assert_eq!(at(45), [false, true, false, false]);
+    assert_eq!(at(60), [false, true, true, false], "it walks and waves");
+    assert_eq!(at(170), [false, true, false, false], "the wave is over");
+    assert_eq!(at(190), [false, true, false, true]);
+    assert_eq!(at(290), [true, false, false, false], "back to standing");
 }
 
 // ANCHOR: ground_layer
@@ -211,7 +280,7 @@ fn lay_puddles(ctx: &mut Ctx, ground: &Heightfield, corner: Vec2) -> Result<Enti
 
 #[test]
 fn the_puddle_sheet_is_made_over_the_ground_and_asks_for_the_map() {
-    let mut world = Game::new("puddles", 64, 64).run_headless(1, |ctx| {
+    let mut world = Game::new("puddles", 64, 64).run_headless_with(1, |ctx| {
         let mut dips = vec![2.0; 65 * 65];
         dips[32 * 65 + 32] = 0.0;
         let ground = Heightfield::new(&dips, 128.0);

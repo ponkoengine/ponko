@@ -81,6 +81,7 @@ pub(super) fn frame(ctx: &mut Ctx) {
         seconds: 1.0 / 60.0,
         fixed_steps: 0,
         alpha: 0.0,
+        game: 1.0 / 60.0,
     });
     ctx.render_frame();
 }
@@ -97,6 +98,7 @@ pub(super) fn read_all(ctx: &mut Ctx, target: RenderTarget) -> Vec<Vec4> {
             seconds: 1.0 / 60.0,
             fixed_steps: 0,
             alpha: 0.0,
+            game: 1.0 / 60.0,
         });
         if let Some(answer) = ctx.gfx.readback(read) {
             return answer.expect("a render target read works on every GPU").to_vec();

@@ -62,7 +62,7 @@ pub fn run(b: &mut Bench) {
                 log.borrow_mut().push(t.elapsed());
                 std::hint::black_box(width);
             })
-            .run_headless(FRAMES + WARMUP as u64, move |ctx| {
+            .run_headless_with(FRAMES + WARMUP as u64, move |ctx| {
                 if mixed {
                     let arabic = ctx.gfx.load_font("fonts/NotoSansArabic-Subset.ttf");
                     ctx.gfx.set_font_fallbacks(Font::DEFAULT, &[arabic]);

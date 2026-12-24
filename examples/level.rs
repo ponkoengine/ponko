@@ -11,11 +11,19 @@
 
 use ponko::d2::*;
 use ponko::prelude::*;
-use ponko::tilemap::{AutoTile, LevelObject, TileMap};
+use ponko::tilemap::{AutoTile, TileMap};
 
 /// The player.
 #[derive(Component)]
 struct Player;
+
+/// Where the map puts the player.
+#[derive(Component)]
+struct SpawnPoint;
+
+/// A coin, and what it is worth.
+#[derive(Component)]
+struct Coin(i64);
 
 /// Coins collected.
 struct Score(i64);
@@ -31,13 +39,13 @@ fn setup(ctx: &mut Ctx) {
     ctx.spawn_level("levels/meadow.tmx", Vec2::ZERO)
         .expect("the level loads");
 
-    // Objects keep their class, place and properties: start at "Spawn".
+    // Start at the map's "Spawn" object (`level_class` in `main`).
     let start = ctx
         .world
-        .query::<&LevelObject>()
+        .query::<(&Transform, &SpawnPoint)>()
         .iter()
-        .find(|o| o.class == "Spawn")
-        .map_or(vec2(48.0, 120.0), |o| o.position);
+        .next()
+        .map_or(vec2(48.0, 120.0), |(t, _)| t.position);
     let crab = ctx.gfx.load_texture("crab.png");
     ctx.world.spawn((
         Transform {
@@ -45,17 +53,14 @@ fn setup(ctx: &mut Ctx) {
             ..Transform::at(start)
         },
         Sprite::new(crab),
-        RigidBody {
-            lock_rotation: true,
-            ..RigidBody::dynamic()
-        },
-        Collider::rect(vec2(12.0, 12.0)).friction(0.0),
-        Velocity::default(),
+        Collider::rect(vec2(12.0, 12.0)),
+        Character::default(),
         Player,
+        CameraTarget, // the camera rig below follows it
     ));
     ctx.world.insert_resource(Score(0));
     ctx.camera.zoom = 2.0;
-    ctx.camera.look_at(start);
+    ctx.world.insert_resource(FollowCamera::default());
 }
 // ANCHOR_END: spawn
 
@@ -86,16 +91,19 @@ fn build(ctx: &mut Ctx) {
     }
     let at = ctx.mouse_world();
     let rule = wall_rule();
-    let mut bodies = Vec::new();
+    let mut bodies = None;
     ctx.world
         .query::<(&Transform, &mut TileMap, &Walls)>()
         .for_each(|(t, map, _)| {
             if let Some(cell) = map.tile_at(t.position, at) {
                 map.paint_autotile(&rule, cell.x, cell.y, left);
                 // New colliders for the walls, merged into few rectangles.
-                bodies = map.colliders(t.position, |tile| rule.owns(tile));
+                bodies = Some(map.colliders(t.position, |tile| rule.owns(tile)));
             }
         });
+    let Some(bodies) = bodies else {
+        return; // beside the map: nothing was built
+    };
     let old: Vec<Entity> = ctx
         .world
         .query::<(Entity, &WallBody)>()
@@ -116,19 +124,12 @@ fn build(ctx: &mut Ctx) {
 fn walk(ctx: &mut Ctx) {
     let dir = f32::from(u8::from(ctx.input.key_down(Key::Right))) - f32::from(u8::from(ctx.input.key_down(Key::Left)));
     let jump = ctx.input.key_pressed(Key::Space);
-    let mut at = None;
-    ctx.world
-        .query::<(&Transform, &mut Velocity, &Player)>()
-        .for_each(|(t, v, _)| {
-            v.linear.x = dir * 90.0;
-            if jump && v.linear.y.abs() < 1.0 {
-                v.linear.y = -260.0;
-            }
-            at = Some(t.position);
-        });
-    if let Some(at) = at {
-        ctx.camera.look_at(at);
-    }
+    ctx.world.query::<(&mut Character, &Player)>().for_each(|(player, _)| {
+        player.velocity.x = dir * 90.0;
+        if jump {
+            player.jump(260.0);
+        }
+    });
 }
 
 fn collect(ctx: &mut Ctx) {
@@ -143,10 +144,10 @@ fn collect(ctx: &mut Ctx) {
     };
     let taken: Vec<(Entity, i64)> = ctx
         .world
-        .query::<(Entity, &Transform, &LevelObject)>()
+        .query::<(Entity, &Transform, &Coin)>()
         .iter()
-        .filter(|(_, t, o)| o.class == "Coin" && t.position.distance(player) < 12.0)
-        .map(|(e, _, o)| (e, o.properties.i64("value").unwrap_or(1)))
+        .filter(|(_, t, _)| t.position.distance(player) < 12.0)
+        .map(|(e, _, coin)| (e, coin.0))
         .collect();
     for (coin, value) in taken {
         ctx.world.despawn(coin);
@@ -171,6 +172,13 @@ fn main() {
     Game::new("Ponko: a Tiled level", 1280, 720)
         .physics(vec2(0.0, 700.0))
         .hot_reload(true)
+        // What the map's objects become, by their class in Tiled.
+        .level_class("Spawn", |e, _| {
+            e.insert(SpawnPoint);
+        })
+        .level_class("Coin", |e, object| {
+            e.insert(Coin(object.properties.i64("value").unwrap_or(1)));
+        })
         .system(walk)
         .system(build)
         .system(collect)

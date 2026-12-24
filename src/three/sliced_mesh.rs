@@ -21,6 +21,7 @@ use super::streamed::LoadedFile;
 use crate::assets::group::sliced::{PngSlices, SLICE_BYTES};
 use crate::assets::{Origin, SharedSources};
 use crate::error::Error;
+use crate::import::ModelSettings;
 
 /// Reads the file, on the game thread.
 pub(crate) type Read = Box<dyn FnOnce() -> Result<(Origin, Vec<u8>), Error> + Send>;
@@ -29,6 +30,7 @@ pub(crate) type Read = Box<dyn FnOnce() -> Result<(Origin, Vec<u8>), Error> + Se
 pub(crate) struct MeshSlices {
     name: String,
     gpu: gltf::GpuFormats,
+    settings: Arc<ModelSettings>,
     phase: Phase,
 }
 
@@ -109,6 +111,7 @@ impl MeshSlices {
         Self {
             name: name.to_string(),
             gpu,
+            settings: Default::default(),
             phase: Phase::Read(read),
         }
     }
@@ -118,8 +121,15 @@ impl MeshSlices {
         Self {
             name: name.to_string(),
             gpu,
+            settings: Default::default(),
             phase: Phase::Scan(origin, bytes),
         }
+    }
+
+    /// With what is said of the model.
+    pub fn with_settings(mut self, settings: Arc<ModelSettings>) -> Self {
+        self.settings = settings;
+        self
     }
 
     /// PNG images decoded so far, for tests.
@@ -181,7 +191,7 @@ impl crate::streaming::StreamSlices<(Origin, LoadedFile)> for MeshSlices {
                 let Images {
                     origin, bytes, done, ..
                 } = *images;
-                let parse = gltf::Parse::new(&self.name, &bytes, self.gpu)
+                let parse = gltf::Parse::new(&self.name, &bytes, self.gpu, &self.settings)
                     .map_err(|e| Error::decode(&self.name, e))?
                     .with_images(done);
                 self.phase = Phase::Parse(origin, Box::new(parse));
@@ -376,7 +386,7 @@ mod tests {
 
     #[test]
     fn sliced_meshes_decode_their_png_images_a_few_rows_a_slice_into_what_the_parse_makes() {
-        Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
             let (base, glow) = (noise_png(256, 1), noise_png(128, 2));
             ctx.assets.add_source(MemorySource::new("mem").with("m/glow.png", glow));
             let file = glb(&base);
@@ -415,7 +425,7 @@ mod tests {
 
     #[test]
     fn a_mesh_image_the_slicer_cannot_decode_is_left_to_the_parse() {
-        Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
             let mut cut = noise_png(256, 1);
             cut.truncate(cut.len() / 2);
             ctx.assets
@@ -444,7 +454,7 @@ mod tests {
 
     #[test]
     fn without_workers_a_streamed_mesh_decodes_within_the_frame_budget_and_uploads() {
-        Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
             ctx.gfx.streaming.sliced = Some(true);
             ctx.assets.groups.piece_cost = Some(0.125 / 1000.0);
             ctx.assets.set_group_frame_budget(0.25);
@@ -555,7 +565,8 @@ mod tests {
         json: &str,
         read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
     ) -> (gltf::Loaded, HashMap<&'static str, usize>, Vec<usize>) {
-        let mut parse = gltf::Parse::new(name, json.as_bytes(), gltf::GpuFormats::default()).unwrap();
+        let mut parse =
+            gltf::Parse::new(name, json.as_bytes(), gltf::GpuFormats::default(), &Default::default()).unwrap();
         let (mut pieces, mut walk) = (HashMap::new(), Vec::new());
         loop {
             let phase = parse.phase();
@@ -622,7 +633,7 @@ mod tests {
     #[test]
     fn sliced_meshes_decode_their_ktx2_images_in_slices_into_what_the_parse_makes() {
         use crate::compressed::{BlockFormat, GpuFormats, tests};
-        Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
             let levels = tests::noise_levels(BlockFormat::Bc7, 128, 128);
             let ktx2 = tests::ktx2_file(Some(ktx2::Format::BC7_UNORM_BLOCK), 128, 128, &levels, true);
             ctx.assets
@@ -643,7 +654,8 @@ mod tests {
                 // Kept as BC7 blocks, and decoded to RGBA8 on the CPU.
                 for gpu in [GpuFormats::ALL, GpuFormats::default()] {
                     let mut read = |f: &str| sources.read(f);
-                    let whole = gltf::load_for("m/tri.glb", &file, &mut read, &|_| false, gpu).unwrap();
+                    let whole =
+                        gltf::load_for("m/tri.glb", &file, &mut read, &|_| false, gpu, &Default::default()).unwrap();
                     let origin = Origin::File("m/tri.glb".into());
                     let mut slices = MeshSlices::read("m/tri.glb", gpu, origin, file.clone());
                     let (mut steps, mut most_images) = (0, 0);

@@ -30,15 +30,7 @@ fn hold(scenario: InputScenario, key: Key, from: u64, to: u64) -> InputScenario 
 struct Move(ActionId);
 
 fn bind_move(ctx: &mut Ctx) {
-    ctx.input.set_action(
-        "move",
-        Action::Axis2(vec![Axis2Binding::Keys {
-            left: Key::A,
-            right: Key::D,
-            up: Key::W,
-            down: Key::S,
-        }]),
-    );
+    ctx.input.set_action("move", Action::move2d()); // WASD, arrow keys, left stick and d-pad
     let movement = ctx.input.action_id("move");
     ctx.world.insert_resource(Move(movement));
 }
@@ -49,18 +41,14 @@ struct Hazard {
     damage: i32,
 }
 
-/// Physics sends `CollisionStarted` once when two colliders begin to touch.
+/// Every pair of a hazard and something with health that began to touch.
 fn hazards_hurt(ctx: &mut Ctx) {
-    for contact in ctx.events.read::<CollisionStarted>() {
-        for (hazard, victim) in [(contact.a, contact.b), (contact.b, contact.a)] {
-            let Some(damage) = ctx.world.get::<Hazard>(hazard).map(|h| h.damage) else {
-                continue;
-            };
-            if let Some(health) = ctx.world.get_mut::<Health>(victim) {
-                health.hp -= damage;
-                ctx.commands.despawn(hazard); // a spent hazard
-            }
+    for (hazard, victim) in ctx.touches::<Hazard, Health>() {
+        let damage = ctx.world.get::<Hazard>(hazard).map_or(0, |h| h.damage);
+        if let Some(health) = ctx.world.get_mut::<Health>(victim) {
+            health.hp -= damage;
         }
+        ctx.world.despawn(hazard); // a spent hazard
     }
 }
 // ANCHOR_END: contact_damage
@@ -186,27 +174,23 @@ fn a_wall_between_two_bodies_blocks_the_view_and_removing_it_clears_it() {
 
 // ANCHOR: click_body
 #[derive(Component)]
+struct Unit;
+#[derive(Component)]
 struct Selected;
 
-/// Click a body to select it (the topmost one if several overlap).
+/// Click a unit to select it, the one on top if several overlap; it was
+/// spawned with `Unit` and `Clickable`. A click on empty ground selects none.
 fn click_to_select(ctx: &mut Ctx) {
-    if !ctx.input.mouse_pressed(MouseButton::Left) || ctx.ui.wants_pointer() {
+    let clicked = ctx.pointer.clicked::<Unit>();
+    let ground = ctx.input.mouse_pressed(MouseButton::Left) && ctx.pointer.hovered().is_none();
+    if clicked.is_empty() && (!ground || ctx.ui.wants_pointer()) {
         return;
     }
-    let mut under = Vec::new();
-    ctx.physics
-        .overlap_point(ctx.mouse_world(), QueryFilter::default(), &mut under);
-    let old: Vec<Entity> = ctx
-        .world
-        .query::<(Entity, &Selected)>()
-        .iter()
-        .map(|(e, _)| e)
-        .collect();
-    for e in old {
+    for (e, _) in ctx.world.query::<(Entity, &Selected)>().iter() {
         ctx.commands.remove::<Selected>(e);
     }
-    if let Some(&clicked) = under.first() {
-        ctx.commands.insert(clicked, Selected);
+    for unit in clicked {
+        ctx.commands.insert(unit, Selected);
     }
 }
 // ANCHOR_END: click_body
@@ -215,6 +199,7 @@ fn click_to_select(ctx: &mut Ctx) {
 fn clicking_a_body_selects_it_and_clicking_the_ground_deselects() {
     let run = |click_at: Vec2| {
         let mut world = Game::new("select", 640, 480)
+            .headless_frames(true)
             .physics(Vec2::ZERO)
             .setup(move |ctx| {
                 ctx.input.feed(InputEvent::MouseMove(click_at)); // the camera is at the origin: pixels are world units
@@ -222,11 +207,15 @@ fn clicking_a_body_selects_it_and_clicking_the_ground_deselects() {
                     Transform::at(vec2(100.0, 100.0)),
                     RigidBody::fixed(),
                     Collider::circle(20.0),
+                    Unit,
+                    Clickable::size(vec2(40.0, 40.0)), // nothing is drawn here
                 ));
                 ctx.world.spawn((
                     Transform::at(vec2(300.0, 100.0)),
                     RigidBody::fixed(),
                     Collider::circle(20.0),
+                    Unit,
+                    Clickable::size(vec2(40.0, 40.0)), // nothing is drawn here
                 ));
                 let first = ctx.world.query::<Entity>().iter().next().unwrap();
                 ctx.world.insert(first, Selected); // already selected: a click elsewhere clears it
@@ -253,25 +242,21 @@ fn clicking_a_body_selects_it_and_clicking_the_ground_deselects() {
 }
 
 // ANCHOR: platformer
-/// Runs before the physics step, so the new speed is what the step uses.
+/// The player has a `Collider` and a `Character`. Runs before the physics
+/// step, which moves it.
 fn platformer_controls(ctx: &mut Ctx) {
     let Move(movement) = *ctx.world.resource::<Move>(); // the `move` action's id
     let run = ctx.input.action_axis2(movement).x;
-    let jump = ctx.input.key_pressed(Key::Space);
-    ctx.world
-        .query::<(Entity, &Player, &Transform, &mut Velocity)>()
-        .for_each(|(me, _, t, v)| {
-            v.linear.x = run * 200.0; // gravity keeps handling y
-            // Standing on something: a short ray down from the feet finds ground.
-            let feet = t.position + vec2(0.0, 10.0);
-            let grounded = ctx
-                .physics
-                .cast_ray(feet, Vec2::Y, 4.0, QueryFilter::default().exclude(me))
-                .is_some();
-            if jump && grounded {
-                v.linear.y = -450.0; // y points down
-            }
-        });
+    let (pressed, held) = (ctx.input.key_pressed(Key::Space), ctx.input.key_down(Key::Space));
+    ctx.world.query::<(&Player, &mut Character)>().for_each(|(_, hero)| {
+        hero.velocity.x = run * 200.0; // the step adds gravity to y
+        if pressed {
+            hero.jump(450.0); // now, or when it lands in a moment
+        }
+        if !held && hero.velocity.y < 0.0 {
+            hero.velocity.y *= 0.8; // let go early: a short hop
+        }
+    });
 }
 // ANCHOR_END: platformer
 
@@ -292,12 +277,8 @@ fn the_platformer_player_runs_jumps_from_the_ground_only_and_lands() {
             ctx.world.spawn((
                 Player,
                 Transform::at(vec2(100.0, 270.0)),
-                RigidBody {
-                    lock_rotation: true,
-                    ..RigidBody::dynamic()
-                },
                 Collider::rect(vec2(16.0, 20.0)),
-                Velocity::default(),
+                Character::default(),
             ));
         })
         .add(Phase::BeforePhysics, platformer_controls)
@@ -316,14 +297,14 @@ fn the_platformer_player_runs_jumps_from_the_ground_only_and_lands() {
         .input_scenario(
             hold(InputScenario::new(), Key::D, 10, 40)
                 .at(60, InputEvent::Key(Key::Space, true))
-                .at(61, InputEvent::Key(Key::Space, false)),
+                .at(90, InputEvent::Key(Key::Space, false)),
         )
         .run_headless(150);
     let (x, resting_y) = {
         let t = world.query::<(&Player, &Transform)>().iter().next().unwrap().1.position;
         (t.x, world.resource::<Heights>().0[50])
     };
-    assert!((x - 190.0).abs() < 8.0, "30 ticks at 200 pixels a second: {x}");
+    assert!((x - 200.0).abs() < 1.0, "30 ticks at 200 pixels a second: {x}");
     let heights = &world.resource::<Heights>().0;
     let highest = heights.iter().cloned().fold(f32::MAX, f32::min);
     assert!(
@@ -334,60 +315,10 @@ fn the_platformer_player_runs_jumps_from_the_ground_only_and_lands() {
     assert!((heights[149] - resting_y).abs() < 1.0, "and it landed again");
 }
 
-// ANCHOR: forgiving_jump
-const COYOTE_SECS: f32 = 0.1; // a jump still works this long after running off a ledge
-const JUMP_BUFFER_SECS: f32 = 0.12; // a press this long before landing is remembered
-const JUMP_SPEED: f32 = 450.0;
-
-/// The seconds left in each window, on the player.
-#[derive(Component, Default)]
-struct JumpWindows {
-    coyote: f32, // full while standing on something, then runs down
-    buffer: f32, // full when jump is pressed, then runs down
-}
-
-/// Replaces `platformer_controls`: the same walk, and a jump with a grace window on each side.
-fn forgiving_controls(ctx: &mut Ctx) {
-    let dt = ctx.time.dt();
-    let Move(movement) = *ctx.world.resource::<Move>();
-    let run = ctx.input.action_axis2(movement).x;
-    let pressed = ctx.input.key_pressed(Key::Space);
-    ctx.world
-        .query::<(Entity, &Player, &Transform, &mut Velocity, &mut JumpWindows)>()
-        .for_each(|(me, _, t, v, w)| {
-            v.linear.x = run * 200.0;
-            let feet = t.position + vec2(0.0, 10.0);
-            let grounded = ctx
-                .physics
-                .cast_ray(feet, Vec2::Y, 4.0, QueryFilter::default().exclude(me))
-                .is_some();
-            // Standing refills the coyote window (not while rising from a jump);
-            // a press refills the buffer. Both run down with time.
-            let rising = v.linear.y < -1.0;
-            w.coyote = if grounded && !rising {
-                COYOTE_SECS
-            } else {
-                (w.coyote - dt).max(0.0)
-            };
-            w.buffer = if pressed {
-                JUMP_BUFFER_SECS
-            } else {
-                (w.buffer - dt).max(0.0)
-            };
-            // Jump when both are open, and use them up so one press is one jump.
-            if w.coyote > 0.0 && w.buffer > 0.0 {
-                v.linear.y = -JUMP_SPEED;
-                w.coyote = 0.0;
-                w.buffer = 0.0;
-            }
-        });
-}
-// ANCHOR_END: forgiving_jump
-
 /// What a run of the forgiving player did, tick by tick.
 #[derive(Default)]
 struct Frames {
-    standing: Vec<bool>, // the coyote window was refilled this tick
+    standing: Vec<bool>, // on the ground this tick
     jumped_at: Vec<u64>, // ticks on which the jump fired
 }
 
@@ -409,25 +340,17 @@ fn run_forgiving(ledge: bool, keys: InputScenario, ticks: u64) -> Frames {
             ctx.world.spawn((
                 Player,
                 Transform::at(start),
-                RigidBody {
-                    lock_rotation: true,
-                    ..RigidBody::dynamic()
-                },
                 Collider::rect(vec2(16.0, 20.0)),
-                Velocity::default(),
-                JumpWindows::default(),
+                Character::default(),
             ));
         })
-        .add(Phase::BeforePhysics, forgiving_controls)
-        .add(Phase::BeforePhysics, |ctx: &mut Ctx| {
+        .add(Phase::BeforePhysics, platformer_controls)
+        .sim_system(|ctx: &mut Ctx| {
             let tick = ctx.time.sim_tick();
-            let mut now = (false, false);
-            ctx.world.query::<(&JumpWindows, &Velocity)>().for_each(|(w, v)| {
-                now = (w.coyote == COYOTE_SECS, v.linear.y == -JUMP_SPEED);
-            });
+            let hero = *ctx.world.query::<&Character>().iter().next().unwrap();
             let frames = ctx.world.resource_mut::<Frames>();
-            frames.standing.push(now.0);
-            if now.1 {
+            frames.standing.push(hero.grounded);
+            if hero.jumped {
                 frames.jumped_at.push(tick);
             }
         })
@@ -471,8 +394,8 @@ fn a_jump_pressed_shortly_before_landing_fires_on_landing_and_an_early_one_is_fo
     assert!(landed > 20, "it fell for a while first: tick {landed}");
     assert_eq!(
         run_forgiving(false, press(InputScenario::new(), landed - 3), 80).jumped_at,
-        [landed],
-        "pressed 0.05 s before landing: the jump fires on the landing tick"
+        [landed + 1],
+        "pressed 0.05 s before landing: it jumps right after touching down"
     );
     assert!(
         run_forgiving(false, press(InputScenario::new(), landed - 12), 80)

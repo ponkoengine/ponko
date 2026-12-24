@@ -27,6 +27,7 @@
 // docs.rs: "Available on crate feature X only" on feature-gated items.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+#[cfg(not(target_arch = "wasm32"))]
 mod access;
 mod actions;
 mod ai;
@@ -37,10 +38,13 @@ mod asset_groups;
 mod asset_sources;
 mod attach;
 mod attach3d;
+mod audio2d;
 mod audio3d;
 mod audio_mixer;
 mod audio_music;
+mod away;
 mod changes;
+mod class_objects;
 mod console;
 mod contacts3d;
 mod controllers;
@@ -48,14 +52,19 @@ mod ctx;
 mod dimensions;
 mod filters;
 mod flow;
+mod fog;
 mod game;
 mod gltf_scenes;
 mod grid;
 mod handles;
 mod hdr_output;
+mod timers;
+mod toasts;
+pub use class_objects::*;
 pub use hdr_output::*;
 mod headless_ui;
 mod hierarchy;
+mod joints;
 mod joysticks;
 mod keys;
 mod levels;
@@ -80,8 +89,12 @@ mod queries2d;
 mod queries3d;
 mod rtc;
 mod states;
+mod surfaces;
+mod wipe;
 // After `physics3d`: it uses the collision mesh struct, which the header defines there.
 mod collision_files;
+mod hit_zones;
+mod players;
 mod prefab;
 mod pressed;
 mod query_cache;
@@ -95,15 +108,22 @@ mod resources;
 mod save_migrations;
 mod saves;
 pub use dimensions::*;
+pub use surfaces::*;
+mod interact;
 mod large_terrain;
 mod origin;
+mod pointer;
+mod post2d;
 mod scenario;
 mod scene;
 mod shader_status;
 mod skeleton2d;
 mod skin;
+mod sounds_ended;
 mod sounds_started;
+mod sprite_mask;
 mod sprite_material;
+mod sprite_slice;
 mod steam;
 mod steam_lobby;
 mod steam_services;
@@ -112,6 +132,7 @@ mod storage;
 mod stream;
 mod strips;
 mod terrain_files;
+mod text2d;
 mod text3d;
 mod three;
 // After `three`: it uses the quality struct, which the header defines there.
@@ -122,22 +143,31 @@ mod instance_cells;
 mod crowd;
 // After `three`: it uses the mesh data and vector types it defines.
 mod far_cells;
+mod sequences;
 mod tiles;
+mod tweens;
 mod types;
 mod ui_access;
 mod ui_animation;
 pub use ui_animation::*;
+mod ui_files;
+pub use ui_files::*;
 mod ui_focus_hud;
+mod ui_navigation;
 mod ui_panel3d;
+mod ui_pins;
 mod ui_retained;
+mod ui_rich;
 mod ui_widgets;
 pub use ui_widgets::*;
+mod car;
 mod vehicle3d;
 // Bindings of 0.2 (#387).
 mod action_lookup;
 mod audio_curves;
 mod builtins;
 mod diagnostics;
+mod lists;
 mod lod;
 mod scene_passes;
 mod storage_slots;
@@ -147,6 +177,7 @@ mod text_shaping;
 // Bindings of 0.3.
 mod buffer_motion;
 mod motion;
+mod quality;
 // Reading GPU buffers and render targets back (#699).
 mod readback;
 // IME composition (#410).
@@ -161,8 +192,10 @@ mod debug;
 // Versioned descriptors, retargeting and prediction (gl#18). Last: they use
 // structs the header defines in the modules above.
 mod collision_ex;
+mod collision_layers;
 mod descriptors;
 mod descriptors_render;
+mod effect_files;
 mod prediction;
 mod retarget;
 // Camera rigs and screen/world conversion (gl#30); versioned descriptors.
@@ -219,6 +252,7 @@ pub use sky_kit::*;
 pub use slice_loaders::*;
 pub use states::*;
 pub use video::*;
+pub use wipe::*;
 /// Counts the library's heap allocations while profiling is on (one atomic
 /// load per allocation otherwise), so a C or C++ game's reports show how many
 /// the engine makes. A Rust program that links this crate as a library and
@@ -235,13 +269,17 @@ pub use attach3d::*;
 pub use audio_curves::*;
 pub use audio_mixer::*;
 pub use audio_music::*;
+pub use audio2d::*;
 pub use audio3d::*;
+pub use away::*;
 pub use buffer_motion::*;
 pub use builtins::*;
 pub use camera_rigs::*;
+pub use car::*;
 pub use changes::*;
 pub use collision_ex::*;
 pub use collision_files::*;
+pub use collision_layers::*;
 pub use console::*;
 pub use contacts3d::*;
 pub use crowd::*;
@@ -249,9 +287,11 @@ pub use ctx::*;
 pub use descriptors::*;
 pub use descriptors_render::*;
 pub use diagnostics::*;
+pub use effect_files::*;
 pub use far_cells::*;
 pub use filters::*;
 pub use flow::*;
+pub use fog::*;
 pub use game::*;
 pub use gltf_scenes::*;
 pub use gpu::*;
@@ -259,11 +299,15 @@ pub use grid::*;
 pub use handles::*;
 pub use headless_ui::*;
 pub use hierarchy::*;
+pub use hit_zones::*;
 pub use instance_cells::*;
+pub use interact::*;
+pub use joints::*;
 pub use keys::*;
 pub use large_terrain::*;
 pub use levels::*;
 pub use lights2d::*;
+pub use lists::*;
 pub use loaders::*;
 pub use lobby::*;
 pub use lod::*;
@@ -283,9 +327,13 @@ pub use physics::*;
 pub use physics_pause::*;
 pub use physics3d::*;
 pub use physics3d_stream::*;
+pub use players::*;
+pub use pointer::*;
+pub use post2d::*;
 pub use prediction::*;
 pub use prefab::*;
 pub use pressed::*;
+pub use quality::*;
 pub use queries2d::*;
 pub use queries3d::*;
 pub use query_cache::*;
@@ -304,10 +352,14 @@ pub use saves::*;
 pub use scenario::*;
 pub use scene::*;
 pub use scene_passes::*;
+pub use sequences::*;
 pub use shader_status::*;
 pub use skin::*;
+pub use sounds_ended::*;
 pub use sounds_started::*;
+pub use sprite_mask::*;
 pub use sprite_material::*;
+pub use sprite_slice::*;
 pub use steam::*;
 pub use steam_lobby::*;
 pub use steam_services::*;
@@ -318,17 +370,24 @@ pub use stream::*;
 pub use strips::*;
 pub use terrain_files::*;
 pub use text_shaping::*;
+pub use text2d::*;
 pub use text3d::*;
 pub use three::*;
 pub use tiles::*;
+pub use timers::*;
+pub use toasts::*;
 pub use touch::*;
 pub use touch_layout::*;
+pub use tweens::*;
 pub use types::*;
 pub use ui_access::*;
 pub use ui_focus_hud::*;
 pub use ui_immediate::*;
+pub use ui_navigation::*;
 pub use ui_panel3d::*;
+pub use ui_pins::*;
 pub use ui_retained::*;
+pub use ui_rich::*;
 pub use vehicle3d::*;
 pub use viewports::*;
 pub use water::*;
@@ -340,9 +399,10 @@ use ponko_ecs::{ComponentId, Entity, World};
 use std::alloc::Layout;
 use std::any::TypeId;
 use std::cell::RefCell;
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::LocalKey;
 
 /// Result of an ABI operation. Inspect `ponko_last_error` on failure.
 /// ```
@@ -467,6 +527,12 @@ pub enum PonkoErrorKind {
     /// Anything else: a borrowed world, a caught panic, a kind newer than
     /// this header.
     PONKO_ERROR_OTHER = 10,
+    /// The GPU stopped while the game ran (`PONKO_WINDOW_EVENT_GPU_LOST`);
+    /// `ponko_last_error()` says why.
+    PONKO_ERROR_GPU_LOST = 11,
+    /// A connection failed or isn't there: the port is taken, the address is
+    /// unknown or refuses, or the peer isn't connected.
+    PONKO_ERROR_NETWORK = 12,
 }
 impl From<ponko::prelude::ErrorKind> for PonkoErrorKind {
     fn from(kind: ponko::prelude::ErrorKind) -> Self {
@@ -481,6 +547,8 @@ impl From<ponko::prelude::ErrorKind> for PonkoErrorKind {
             K::Json => PonkoErrorKind::PONKO_ERROR_JSON,
             K::Limit => PonkoErrorKind::PONKO_ERROR_LIMIT,
             K::Invalid => PonkoErrorKind::PONKO_ERROR_INVALID,
+            K::GpuLost => PonkoErrorKind::PONKO_ERROR_GPU_LOST,
+            K::Network => PonkoErrorKind::PONKO_ERROR_NETWORK,
             _ => PonkoErrorKind::PONKO_ERROR_OTHER,
         }
     }
@@ -498,9 +566,9 @@ pub(crate) fn kind_of_status(status: PonkoStatus) -> PonkoErrorKind {
 }
 
 thread_local! {
-    static LAST_ERROR: RefCell<[u8; 512]> = const { RefCell::new([0; 512]) };
+    static LAST_ERROR: RefCell<CString> = RefCell::default();
     static LAST_ERROR_KIND: std::cell::Cell<PonkoErrorKind> = const { std::cell::Cell::new(PonkoErrorKind::PONKO_ERROR_NONE) };
-    static LAST_ERROR_PATH: RefCell<[u8; 512]> = const { RefCell::new([0; 512]) };
+    static LAST_ERROR_PATH: RefCell<CString> = RefCell::default();
 }
 
 /// A failed call: its status, message, kind and (for a `ponko::prelude::Error` about
@@ -558,25 +626,30 @@ pub(crate) fn engine_error(e: ponko::prelude::Error) -> Failure {
 }
 /// A startup failure of `ponko_game_run`: `PONKO_UNSUPPORTED` when the
 /// engine says this machine or build can't run the game
-/// (`ErrorKind::Unsupported`: no GPU, device, window or event loop), else as
+/// (`ErrorKind::Unsupported`: no GPU, device, window or event loop) or its
+/// GPU stopped while the game ran (`ErrorKind::GpuLost`), else as
 /// [`engine_error`].
 pub(crate) fn startup_error(e: ponko::prelude::Error) -> Failure {
-    let unsupported = e.kind() == ponko::prelude::ErrorKind::Unsupported;
+    use ponko::prelude::ErrorKind;
+    let unsupported = matches!(e.kind(), ErrorKind::Unsupported | ErrorKind::GpuLost);
     let mut failure = engine_error(e);
     if unsupported {
         failure.0 = PONKO_UNSUPPORTED;
     }
     failure
 }
-/// Copies `message` into a thread-local buffer, cut at a character boundary.
-fn save_text(cell: &RefCell<[u8; 512]>, message: &str) {
-    let mut buffer = cell.borrow_mut();
-    let mut n = message.len().min(buffer.len() - 1);
-    while !message.is_char_boundary(n) {
-        n -= 1;
-    }
-    buffer[..n].copy_from_slice(&message.as_bytes()[..n]);
-    buffer[n] = 0;
+type ErrorText = LocalKey<RefCell<CString>>;
+
+/// Keeps `message` as this thread's text in `slot`, whole. A NUL inside it,
+/// which would end the C string early, becomes a space. Does nothing while
+/// the thread is ending and its texts are gone.
+fn save_text(slot: &'static ErrorText, message: &str) {
+    let text = CString::new(message).or_else(|_| CString::new(message.replace('\0', " ")));
+    let _ = slot.try_with(|cell| cell.replace(text.unwrap_or_default()));
+}
+/// This thread's text in `slot`; an empty one while the thread is ending.
+fn saved_text(slot: &'static ErrorText) -> *const c_char {
+    slot.try_with(|cell| cell.borrow().as_ptr()).unwrap_or(c"".as_ptr())
 }
 /// Writes `text` for a `(buffer, capacity, out_len)` output: the length
 /// (without the NUL) always, the text only when it fits, an empty string
@@ -608,15 +681,15 @@ pub(crate) unsafe fn write_text(
     Ok(())
 }
 pub(crate) fn save_error(message: &str) {
-    LAST_ERROR.with(|cell| save_text(cell, message));
-    LAST_ERROR_PATH.with(|cell| save_text(cell, ""));
+    save_text(&LAST_ERROR, message);
+    save_text(&LAST_ERROR_PATH, "");
 }
 pub(crate) fn boundary(f: impl FnOnce() -> Result<(), Failure>) -> PonkoStatus {
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(Ok(())) => PONKO_OK,
         Ok(Err(Failure(status, message, kind, path))) => {
             save_error(&message);
-            LAST_ERROR_PATH.with(|cell| save_text(cell, path.as_deref().unwrap_or("")));
+            save_text(&LAST_ERROR_PATH, path.as_deref().unwrap_or(""));
             LAST_ERROR_KIND.with(|cell| cell.set(kind));
             status
         }
@@ -774,10 +847,21 @@ pub(crate) fn component(world: &World, id: u32) -> Result<(ComponentId, Kind), F
         Some(t) if t == TypeId::of::<Transform2D>() => Kind::Plain,
         // repr(C), layout checked against PonkoAttached; any bits are a valid value.
         Some(t) if t == TypeId::of::<ponko::attach::Attached>() => Kind::Plain,
+        Some(t) if t == TypeId::of::<ponko::timers::Lifetime>() => Kind::Plain,
         // repr(C), layout checked against PonkoAttached3D; any bits are a valid value.
         Some(t) if t == TypeId::of::<ponko::attach::Attached3D>() => Kind::Plain,
         // repr(C), layout checked against PonkoAnimation; `looping` must be 0 or 1.
         Some(t) if t == TypeId::of::<ponko::sheet::Animation>() => Kind::Plain,
+        // repr(C), layouts checked against PonkoSpriteSlice (`tiled` must be 0
+        // or 1) and PonkoParallax.
+        Some(t) if t == TypeId::of::<ponko::d2::SpriteSlice>() => Kind::Plain,
+        Some(t) if t == TypeId::of::<ponko::tilemap::Parallax>() => Kind::Plain,
+        // repr(C), layout checked against PonkoBackdrop; its switches must be 0 or 1.
+        Some(t) if t == TypeId::of::<ponko::d2::Backdrop>() => Kind::Plain,
+        // repr(C), layouts checked against PonkoSpriteMask and PonkoMaskedBy
+        // (`shown` and `outside` must be 0 or 1).
+        Some(t) if t == TypeId::of::<ponko::d2::SpriteMask>() => Kind::Plain,
+        Some(t) if t == TypeId::of::<ponko::d2::MaskedBy>() => Kind::Plain,
         Some(t) if t == TypeId::of::<Sprite>() => Kind::Mirror(&SPRITE),
         // repr(C), layout checked against PonkoTransform3D / PonkoModel;
         // any bits are a valid value (unknown meshes draw nothing).
@@ -801,6 +885,11 @@ pub(crate) fn component(world: &World, id: u32) -> Result<(ComponentId, Kind), F
         // repr(C), layout checked against PonkoTerrainTile; unknown meshes
         // draw nothing and every level index is clamped.
         Some(t) if t == TypeId::of::<ponko::terrain::TerrainTile>() => Kind::Plain,
+        Some(t) if t == TypeId::of::<ponko::collision::Surface>() => Kind::Mirror(&crate::surfaces::SURFACE),
+        #[cfg(feature = "physics3d")]
+        Some(t) if t == TypeId::of::<ponko::d3::Car>() => Kind::Mirror(&crate::car::imp::CAR),
+        #[cfg(feature = "physics3d")]
+        Some(t) if t == TypeId::of::<ponko::d3::WheelModel>() => Kind::Mirror(&crate::car::imp::WHEEL_MODEL),
         Some(t) => match crate::physics::kind(t)
             .or_else(|| crate::physics3d::kind3d(t))
             .or_else(|| crate::physics3d_stream::stream_kind(t))
@@ -903,7 +992,8 @@ pub unsafe extern "C" fn ponko_world_free(world: *mut PonkoWorld) -> PonkoStatus
     })
 }
 
-/// Last error on this thread; valid until the next failed ABI call on this thread.
+/// The last error on this thread, whole, however long; valid until the next
+/// failed ABI call on this thread.
 /// Successful calls leave it unchanged. Never free the returned pointer.
 ///
 /// Ownership: the returned string is borrowed (thread-local) until the next
@@ -914,7 +1004,7 @@ pub unsafe extern "C" fn ponko_world_free(world: *mut PonkoWorld) -> PonkoStatus
 /// ```
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_last_error() -> *const c_char {
-    LAST_ERROR.with(|cell| cell.as_ptr().cast())
+    saved_text(&LAST_ERROR)
 }
 
 /// The kind of the last failure on this thread ([`PonkoErrorKind`]), set
@@ -941,7 +1031,7 @@ pub extern "C" fn ponko_last_error_kind() -> PonkoErrorKind {
 /// ```
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_last_error_path() -> *const c_char {
-    LAST_ERROR_PATH.with(|cell| cell.as_ptr().cast())
+    saved_text(&LAST_ERROR_PATH)
 }
 
 /// A short English name for a [`PonkoErrorKind`] value (`"not found"`,
@@ -958,7 +1048,7 @@ pub extern "C" fn ponko_last_error_path() -> *const c_char {
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_error_kind_name(kind: u32) -> *const c_char {
     use PonkoErrorKind::*;
-    const KINDS: [(PonkoErrorKind, &std::ffi::CStr); 11] = [
+    const KINDS: [(PonkoErrorKind, &std::ffi::CStr); 13] = [
         (PONKO_ERROR_NONE, c"none"),
         (PONKO_ERROR_NOT_FOUND, c"not found"),
         (PONKO_ERROR_IO, c"io"),
@@ -970,6 +1060,8 @@ pub extern "C" fn ponko_error_kind_name(kind: u32) -> *const c_char {
         (PONKO_ERROR_LIMIT, c"limit"),
         (PONKO_ERROR_INVALID, c"invalid"),
         (PONKO_ERROR_OTHER, c"other"),
+        (PONKO_ERROR_GPU_LOST, c"gpu lost"),
+        (PONKO_ERROR_NETWORK, c"network"),
     ];
     KINDS
         .iter()
@@ -980,14 +1072,14 @@ pub extern "C" fn ponko_error_kind_name(kind: u32) -> *const c_char {
 /// The C ABI version this crate implements: `PONKO_ABI_VERSION` in `ponko.h`.
 /// The header a program compiles against and the library it loads must report
 /// the same number; `ponko.hpp` checks it once, when the first `ponko::game`
-/// is made. It stays 2 until an incompatible change to a released ABI.
-pub const PONKO_ABI_VERSION: u32 = 2;
+/// is made. It stays 3 until an incompatible change to a released ABI.
+pub const PONKO_ABI_VERSION: u32 = 3;
 
 /// ABI version of the loaded library, the same number as `PONKO_ABI_VERSION`
-/// in the header the program was compiled against, currently 2.
+/// in the header the program was compiled against, currently 3.
 /// ```
 /// assert_eq!(ponko_ffi::ponko_abi_version(), ponko_ffi::PONKO_ABI_VERSION);
-/// assert_eq!(ponko_ffi::ponko_abi_version(), 2);
+/// assert_eq!(ponko_ffi::ponko_abi_version(), 3);
 /// ```
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_abi_version() -> u32 {

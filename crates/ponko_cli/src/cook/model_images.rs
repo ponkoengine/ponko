@@ -14,6 +14,11 @@
 //!   file as it is and doesn't read the occlusion file. A material whose
 //!   two are one image gets it compressed as it is.
 //!
+//! Material files (`"format": "ponko-material"`) say the same of their
+//! images: color, normal map, or an ORM image; the ones the engine puts
+//! together while loading (roughness, metal and shade in files of their own,
+//! a normal map made for DirectX) stay as they are.
+//!
 //! An image stays as it is when its uses differ (a color image also used
 //! as a normal map, a metallic-roughness image merged with two occlusion
 //! images), when it is only an occlusion image merged into another file,
@@ -37,6 +42,10 @@ enum Use {
         metal_rough: Option<String>,
         occlusion: Option<String>,
     },
+    /// A material file's ORM image: as it is, compressed.
+    Numbers,
+    /// A material file's, which the engine changes while loading.
+    Pixels,
     /// Only merged into another file's ORM image.
     MergedInto(String),
     /// Paired with an image the model holds, or read through an extension.
@@ -83,9 +92,58 @@ fn texture_infos<'a>(value: &'a Value, out: &mut Vec<(&'a str, &'a Value)>) {
     }
 }
 
-/// The plan for every image file the glTF models among `files` read by URI.
+/// What the material files among `files` use images as.
+fn material_uses(files: &BTreeMap<String, Vec<u8>>, uses: &mut BTreeMap<String, BTreeSet<Use>>) {
+    let read = |name: &str| -> Option<Value> {
+        let bytes = files.get(name).filter(|_| name.ends_with(".json"))?;
+        // Most JSON files are something else, and big ones are.
+        bytes.windows(14).any(|w| w == b"ponko-material").then_some(())?;
+        let json: Value = serde_json::from_slice(bytes).ok()?;
+        (json["format"] == "ponko-material").then_some(json)
+    };
+    for name in files.keys() {
+        let Some(material) = read(name) else { continue };
+        // Turned over, whichever file it is based on says so.
+        let (mut directx, mut next, mut left) = (material["normal_directx"].clone(), Some(material.clone()), 16);
+        let mut at = name.clone();
+        while let Some(json) = next.take().filter(|_| directx.is_null() && left > 0) {
+            directx = json["normal_directx"].clone();
+            left -= 1;
+            if let Some(base) = json["based_on"].as_str() {
+                at = beside(&at, base);
+                next = read(&at);
+            }
+        }
+        for (key, used) in [
+            ("base_color_texture", Use::Color),
+            ("emissive_texture", Use::Color),
+            (
+                "normal_texture",
+                if directx == true { Use::Pixels } else { Use::Normal },
+            ),
+            ("orm_texture", Use::Numbers),
+            ("roughness_texture", Use::Pixels),
+            ("metallic_texture", Use::Pixels),
+            ("occlusion_texture", Use::Pixels),
+        ] {
+            if let Some(image) = material[key].as_str() {
+                uses.entry(beside(name, image)).or_default().insert(used);
+            }
+        }
+    }
+}
+
+/// The asset that `file` calls `name`: from its folder.
+fn beside(file: &str, name: &str) -> String {
+    let folder = file.rfind('/').map_or("", |i| &file[..=i]);
+    normalize(&format!("{folder}{name}"))
+}
+
+/// The plan for every image file the glTF models and material files among
+/// `files` use.
 pub fn plans(files: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, Plan> {
     let mut uses: BTreeMap<String, BTreeSet<Use>> = BTreeMap::new();
+    material_uses(files, &mut uses);
     for (name, bytes) in files {
         if super::Kind::of(name) != super::Kind::Mesh {
             continue;
@@ -198,6 +256,10 @@ fn plan(uses: &BTreeSet<Use>) -> Plan {
         [] => Plan::Keep("a glTF model's image that no material uses".into()),
         [Use::Color] => Plan::Encode(TextureKind::Color),
         [Use::Normal] => Plan::Encode(TextureKind::Normal),
+        [Use::Numbers] => Plan::Encode(TextureKind::Linear),
+        _ if list.contains(&&Use::Pixels) => {
+            Plan::Keep("a material's image that the engine puts together with others while loading".into())
+        }
         [Use::Orm { metal_rough, occlusion }] => Plan::Orm {
             metal_rough: metal_rough.clone(),
             occlusion: occlusion.clone(),
@@ -218,7 +280,7 @@ fn plan(uses: &BTreeSet<Use>) -> Plan {
         _ if list.contains(&&Use::Other) => Plan::Keep(
             "a glTF model's image paired with an image inside the model, or read through an extension".into(),
         ),
-        _ => Plan::Keep("a glTF model's image with two uses (each needs its own compression)".into()),
+        _ => Plan::Keep("an image with two uses (each needs its own compression)".into()),
     }
 }
 
@@ -249,6 +311,49 @@ mod tests {
             "images": images,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn material_files_say_what_their_images_are() {
+        let material = |keys: Value| {
+            let mut file = json!({ "format": "ponko-material", "version": 1 });
+            file.as_object_mut().unwrap().extend(keys.as_object().unwrap().clone());
+            serde_json::to_vec(&file).unwrap()
+        };
+        let files: BTreeMap<String, Vec<u8>> = [
+            (
+                "materials/stone.json",
+                material(
+                    json!({ "base_color_texture": "stone.png", "normal_texture": "../maps/stone_n.png",
+                    "orm_texture": "stone_orm.png" }),
+                ),
+            ),
+            (
+                "materials/rust.json",
+                material(json!({ "normal_directx": true, "roughness_texture": "rust_r.png" })),
+            ),
+            (
+                "materials/old/rust.json",
+                material(json!({ "based_on": "../rust.json", "normal_texture": "rust_n.png" })),
+            ),
+            (
+                "level.json",
+                br#"{ "format": "ponko-world", "base_color_texture": "no.png" }"#.to_vec(),
+            ),
+        ]
+        .map(|(name, bytes)| (name.to_string(), bytes))
+        .into();
+        let plans = plans(&files);
+        let kind = |name: &str| match &plans[name] {
+            Plan::Encode(kind) => Some(*kind),
+            _ => None,
+        };
+        assert_eq!(kind("materials/stone.png"), Some(TextureKind::Color));
+        assert_eq!(kind("maps/stone_n.png"), Some(TextureKind::Normal));
+        assert_eq!(kind("materials/stone_orm.png"), Some(TextureKind::Linear));
+        assert_eq!(kind("materials/rust_r.png"), None);
+        assert_eq!(kind("materials/old/rust_n.png"), None);
+        assert_eq!(plans.len(), 5);
     }
 
     #[test]

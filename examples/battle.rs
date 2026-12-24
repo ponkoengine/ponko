@@ -10,7 +10,9 @@
 //!
 //! Mouse: left click sets red's rally point; drag with the right button to
 //! pan, scroll to zoom. Keys: A attack (rally on blue's base), D defend
-//! (rally at home), Space pause, 1-3 speed, R restart, Escape quit.
+//! (rally at home), Space pause, Tab speed, R restart, Escape quit.
+//! With a controller the left stick pans and the triggers zoom; the corner
+//! of the screen names the buttons, whatever is played with.
 //!
 //! Shows: flow fields shared by a whole army (`NavGrid`, `FlowField`), a
 //! spatial grid with data (the team of every unit) for targeting on all
@@ -24,6 +26,7 @@ use ponko::flow::{FlowField, NavGrid};
 #[allow(unused_imports)]
 use ponko::prelude::*;
 use ponko::spatial::SpatialGrid;
+use ponko::ui::{UiLayout, UiPin};
 #[allow(unused_imports)]
 use serde::{Deserialize, Serialize};
 
@@ -136,7 +139,7 @@ impl Battle {
 
 /// A unit died: sent by `resolve`, reflected so tools can watch the
 /// fighting (`ponko-mcp`'s `subscribe_events` / `take_events`).
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct Fallen {
     team: Team,
     at: Vec2,
@@ -159,8 +162,8 @@ fn make_map(size: UVec2, seed: u64) -> (NavGrid, [Vec2; 2]) {
     let scale = size.as_vec2() / MAP.as_vec2();
     let area = scale.x * scale.y;
     let mut blob = |nav: &mut NavGrid, cost: u8, radius: f32| {
-        let c = vec2(rng.range(0.0, size.x as f32), rng.range(0.0, size.y as f32));
-        let r = radius * rng.range(0.6, 1.4);
+        let c = rng.in_rect(Rect::new(0.0, 0.0, size.x as f32, size.y as f32));
+        let r = radius * rng.around(1.0, 0.4);
         for y in (c.y - r).max(0.0) as u32..((c.y + r) as u32).min(size.y) {
             for x in (c.x - r).max(0.0) as u32..((c.x + r) as u32).min(size.x) {
                 if vec2(x as f32, y as f32).distance(c) < r {
@@ -199,7 +202,7 @@ fn make_map(size: UVec2, seed: u64) -> (NavGrid, [Vec2; 2]) {
     }
     // If the blobs cut the bases off from each other, dig a road between them.
     let mut flow = FlowField::new();
-    flow.compute(&nav, &[bases[1]]);
+    flow.compute_exact(&nav, &[bases[1]]);
     if flow.distance_at(bases[0]).is_none() {
         let y = (bases[0].y / CELL) as u32;
         for x in 1..size.x - 1 {
@@ -283,7 +286,7 @@ fn fight() -> impl FnMut(&mut Ctx) {
                 let mut want = match nearest {
                     Some((d2, target, _)) if d2 < REACH * REACH => {
                         if unit.cooldown <= 0.0 {
-                            unit.cooldown = COOLDOWN * rng.range(0.8, 1.2);
+                            unit.cooldown = COOLDOWN * rng.around(1.0, 0.2);
                             unit.hit = Some(Hit::Unit(target));
                         }
                         Vec2::ZERO
@@ -301,15 +304,8 @@ fn fight() -> impl FnMut(&mut Ctx) {
                 let slow = b.nav.cell_at(me).and_then(|c| b.nav.cost(c.x, c.y)).unwrap_or(1).max(1) as f32;
                 want = want / slow + unit.push * SPEED;
                 unit.vel = unit.vel.lerp(want, 0.2) + rng.unit_vec2() * 2.0;
-                // Slide along walls instead of walking into them.
-                let next = me + unit.vel * dt;
-                if b.nav.walkable(next) {
-                    t.position = next;
-                } else if b.nav.walkable(vec2(next.x, me.y)) {
-                    t.position.x = next.x;
-                } else if b.nav.walkable(vec2(me.x, next.y)) {
-                    t.position.y = next.y;
-                }
+                // Along walls instead of into them.
+                t.position = b.nav.slide(me, me + unit.vel * dt);
             });
         ctx.world.insert_resource(battle);
     }
@@ -396,12 +392,7 @@ fn reinforce(ctx: &mut Ctx) {
     });
     for (team, at, n) in spawns {
         for _ in 0..n {
-            spawn_unit(
-                &mut ctx.commands,
-                sprite,
-                team,
-                at + rng.unit_vec2() * rng.range(0.0, BASE_RADIUS),
-            );
+            spawn_unit(&mut ctx.commands, sprite, team, at + rng.in_circle(BASE_RADIUS));
         }
     }
 }
@@ -442,8 +433,6 @@ fn setup(ctx: &mut Ctx, units: usize, seed: u64, sprite: Option<Texture>) {
     let scale = (units as f32 / UNITS_PER_MAP).max(1.0).sqrt();
     let size = (MAP.as_vec2() * scale).as_uvec2();
     let (nav, bases) = make_map(size, seed);
-    ctx.world.reflect::<Unit>();
-    ctx.world.reflect::<Base>();
     let max_hp = 400.0 * (units as f32 / 1000.0).sqrt();
     let base_entities = [Team::Red, Team::Blue].map(|team| {
         ctx.world.spawn((
@@ -491,7 +480,7 @@ fn start_round(ctx: &mut Ctx) {
     for team in [Team::Red, Team::Blue] {
         let spread = (cap as f32).sqrt() * 2.2;
         while spots.len() < cap * (team.index() + 1) {
-            let p = bases[team.index()] + rng.unit_vec2() * rng.range(0.0, 1.0).sqrt() * spread;
+            let p = bases[team.index()] + rng.in_circle(spread);
             if nav.walkable(p) {
                 spots.push((team, p));
             }
@@ -521,40 +510,61 @@ fn keep_neighbors_close(ctx: &mut Ctx) {
 
 // ------------------------------------------------------------------ playing
 
+/// What the player can do, and with what.
+fn bindings() -> ActionMap {
+    let mut map = ActionMap::default();
+    map.button("rally", (MouseButton::Left, GamepadButton::South));
+    map.button("attack", (Key::A, GamepadButton::West));
+    map.button("defend", (Key::D, GamepadButton::East));
+    map.button("restart", (Key::R, GamepadButton::North));
+    map.button("speed", (Key::Tab, GamepadButton::RightBumper));
+    map.button("pause", (Key::Space, GamepadButton::Start));
+    map
+}
+
 fn controls(ctx: &mut Ctx) {
     let home = ctx.world.resource::<Battle>().bases;
-    let rally = if ctx.input.mouse_pressed(MouseButton::Left) && !ctx.ui.wants_pointer() {
-        Some(ctx.mouse_world())
-    } else if ctx.input.key_pressed(Key::A) {
+    let pad = ctx.input.last_device().gamepad();
+    let rally = if ctx.input.action_pressed("attack") {
         Some(home[1])
-    } else if ctx.input.key_pressed(Key::D) {
+    } else if ctx.input.action_pressed("defend") {
         Some(home[0])
+    } else if ctx.input.action_pressed("rally") && !ctx.ui.wants_pointer() {
+        // A controller has no pointer: it means the middle of the screen.
+        Some(match pad {
+            Some(_) => ctx.camera.screen_to_world(ctx.window_size() / 2.0),
+            None => ctx.mouse_world(),
+        })
     } else {
         None
     };
     if let Some(at) = rally {
-        let b = ctx.world.resource_mut::<Battle>();
-        if b.nav.walkable(at) {
-            b.set_rally(Team::Red, at);
-        }
+        ctx.world.resource_mut::<Battle>().set_rally(Team::Red, at);
     }
-    if ctx.input.key_pressed(Key::R) {
+    if ctx.input.action_pressed("restart") {
         start_round(ctx);
     }
-    if ctx.input.key_pressed(Key::Space) {
+    if ctx.input.action_pressed("pause") {
         if ctx.time.is_paused() {
             ctx.time.resume()
         } else {
             ctx.time.pause()
         }
     }
-    for (key, speed) in [(Key::Num1, 1.0), (Key::Num2, 2.0), (Key::Num3, 4.0)] {
-        if ctx.input.key_pressed(key) {
-            ctx.time.set_speed(speed);
-        }
+    if ctx.input.action_pressed("speed") {
+        let faster = ctx.time.speed() * 2.0;
+        ctx.time.set_speed(if faster > 4.0 { 1.0 } else { faster });
     }
     if ctx.input.key_pressed(Key::Escape) {
         ctx.quit();
+    }
+    if let Some(pad) = pad {
+        let axis = |axis| ctx.input.gamepad_axis(pad, axis);
+        let pan = ctx.input.gamepad_stick(pad, GamepadStick::Left);
+        let zoom = axis(GamepadAxis::RightTrigger) - axis(GamepadAxis::LeftTrigger);
+        let dt = ctx.time.frame_dt();
+        ctx.camera.position += pan * 700.0 * dt / ctx.camera.zoom;
+        ctx.camera.zoom_at(ctx.window_size() / 2.0, (zoom * dt).exp());
     }
 }
 
@@ -616,6 +626,39 @@ fn draw_map(ctx: &mut Ctx) {
         );
     }
     ctx.gfx.draw_circle(rally, 5.0, Color::rgba(1.0, 0.9, 0.3, 0.9));
+    if ctx.input.last_device().gamepad().is_some() {
+        // Where a controller's rally goes.
+        let (middle, arm) = (
+            ctx.camera.screen_to_world(ctx.window_size() / 2.0),
+            9.0 / ctx.camera.zoom,
+        );
+        for arm in [vec2(arm, 0.0), vec2(0.0, arm)] {
+            ctx.gfx
+                .draw_line(middle - arm, middle + arm, arm.length() * 0.2, Color::WHITE);
+        }
+    }
+}
+
+/// The numbers in the corner, and who won.
+struct Hud {
+    numbers: UiId,
+    winner: UiId,
+}
+
+fn make_hud(ctx: &mut Ctx) {
+    let ui = &mut ctx.ui;
+    let hud = ui.root().layout(UiLayout::fill()).inside_safe_area().id();
+    let corner = UiLayout::auto().padding(12.0).gap(8.0).offset(12.0, 12.0);
+    let corner = ui.panel(hud).layout(corner).id();
+    let numbers = ui.label(corner, "").id();
+    // `[action=..]` is the key or the button, of what the player holds.
+    let help = "[action=rally] Rally   [action=attack] Attack   [action=defend] Defend\n\
+                [action=pause] Pause   [action=speed] Speed   [action=restart] Restart";
+    ui.label(corner, help).rich();
+    let middle = UiLayout::auto().pin(UiPin::Center);
+    let winner = ui.label(hud, "").rich().size(32.0).layout(middle).id();
+    ui.show_hud(hud);
+    ctx.world.insert_resource(Hud { numbers, winner });
 }
 
 fn hud(ctx: &mut Ctx) {
@@ -634,28 +677,22 @@ fn hud(ctx: &mut Ctx) {
     } else {
         format!("{}x", ctx.time.speed())
     };
-    let panel = Rect::new(12.0, 12.0, 300.0, 150.0);
-    ctx.immediate_ui().panel(panel);
-    let at = panel.min + ctx.ui.immediate.style.padding;
     let text = format!(
-        "red {} vs blue {}   (rounds {}-{})\nsim {sim_ms:.2} ms/tick, {:.0} FPS, {speed}\nfield {field_ms:.2} ms\nclick: rally  A: attack  D: defend\nR: restart  1-3: speed",
+        "red {} vs blue {}   (rounds {}-{})\nsim {sim_ms:.2} ms/tick, {:.0} FPS, {speed}\nfield {field_ms:.2} ms",
         alive[0],
         alive[1],
         won[0],
         won[1],
         ctx.time.fps()
     );
-    ctx.immediate_ui().label(at, &text);
-    if let Some(team) = winner {
-        let msg = if team == Team::Red {
-            "Red wins! R for another round"
-        } else {
-            "Blue wins. R to try again"
-        };
-        let center = ctx.window_size() / 2.0;
-        let size = ctx.gfx.measure_text(msg, 32.0);
-        ctx.gfx.draw_text(msg, center - size / 2.0, 32.0, team.color());
-    }
+    let hud = ctx.world.resource::<Hud>();
+    ctx.ui.set_text(hud.numbers, text);
+    let winner = match winner {
+        Some(Team::Red) => "[color=#ff6b5b]Red wins![/color] [action=restart] for another round",
+        Some(Team::Blue) => "[color=#5bb8ff]Blue wins.[/color] [action=restart] to try again",
+        None => "",
+    };
+    ctx.ui.set_text(hud.winner, winner);
 }
 
 fn main() {
@@ -691,7 +728,7 @@ fn main() {
                 }
             })
             // The two-argument form may borrow a local, here the timer.
-            .run_headless(ticks, |ctx| {
+            .run_headless_with(ticks, |ctx| {
                 setup(ctx, units, seed, None);
                 start = ponko::perf::Instant::now();
             });
@@ -719,6 +756,8 @@ fn main() {
             ctx.camera.zoom = (ctx.camera.viewport() / world).min_element();
             ctx.camera.look_at(world / 2.0);
             paint_map(ctx);
+            ctx.input.set_actions(bindings());
+            make_hud(ctx);
         })
         .run();
 }

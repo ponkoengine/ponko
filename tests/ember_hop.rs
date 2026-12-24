@@ -6,16 +6,17 @@
 //! frames), and a whole run played by the autopilot. No window, no GPU.
 //!
 //! The tests drive the game's own plugin (`examples/ember_hop/game.rs`) with
-//! a scripted player that writes the `Intent` before the rules run.
+//! a scripted player that presses keys before the rules run.
 #![cfg(feature = "physics")]
 
 #[path = "../examples/ember_hop/game.rs"]
 mod game;
 
 use game::fit2d;
+use game::smoke::{hold, press};
 use game::*;
 use ponko::actions::InputEvent;
-use ponko::d2::{Transform, Velocity};
+use ponko::d2::{Character, Transform};
 use ponko::input::{Gamepad, GamepadAxis, GamepadButton};
 use ponko::prelude::*;
 use ponko::scenario::InputScenario;
@@ -31,12 +32,17 @@ fn data_dir(name: &str) -> PathBuf {
 
 // ANCHOR: script
 /// The game with its files in `dir` and `script` deciding, each tick before
-/// the rules, what the player does.
-fn scripted(dir: &std::path::Path, script: impl FnMut(&mut Ctx) + 'static) -> Game {
+/// the rules, what the player does. It gets the ticks played so far, which
+/// go on when a save is loaded; `ctx.time.sim_tick()` goes back to the save's.
+fn scripted(dir: &std::path::Path, mut script: impl FnMut(&mut Ctx, u64) + 'static) -> Game {
+    let mut ticks = 0;
     Game::new("ember hop test", 960, 540)
         .data_dir(dir)
         .seed(SEED)
-        .sim_system(script)
+        .sim_system(move |ctx: &mut Ctx| {
+            script(ctx, ticks);
+            ticks += 1;
+        })
         .plugin(EmberHop)
 }
 // ANCHOR_END: script
@@ -61,7 +67,7 @@ fn hero_in(world: &mut World) -> Option<Vec2> {
 fn teleport(ctx: &mut Ctx, at: Vec2) {
     if let Some((e, _)) = hero(ctx) {
         ctx.world.get_mut::<Transform>(e).expect("a transform").position = at;
-        ctx.world.get_mut::<Velocity>(e).expect("a velocity").linear = Vec2::ZERO;
+        ctx.world.get_mut::<Character>(e).expect("a character").velocity = Vec2::ZERO;
     }
 }
 
@@ -74,14 +80,10 @@ fn first<T: Component>(ctx: &mut Ctx) -> Option<Vec2> {
         .map(|(t, _)| t.position)
 }
 
-fn intent(ctx: &mut Ctx) -> &mut Intent {
-    ctx.world.resource_mut::<Intent>()
-}
-
 #[test]
 fn the_game_starts_on_the_title_scene() {
     let dir = data_dir("title");
-    let mut world = scripted(&dir, |_| {}).run_headless(2, |_| {});
+    let mut world = scripted(&dir, |_, _| {}).run_headless(2);
     assert_eq!(screen(&world), Screen::Title);
     // The title is a scene file: its sprites, a lit brazier and the embers.
     assert!(world.query::<&Sprite>().iter().count() > 20);
@@ -93,12 +95,12 @@ fn the_game_starts_on_the_title_scene() {
 #[test]
 fn a_level_spawns_from_its_file_with_autotiled_ground_prefabs_and_sensors() {
     let dir = data_dir("level");
-    let mut world = scripted(&dir, |ctx| {
-        if ctx.time.sim_tick() == 1 {
+    let mut world = scripted(&dir, |ctx, tick| {
+        if tick == 1 {
             new_run(ctx);
         }
     })
-    .run_headless(3, |_| {});
+    .run_headless(3);
     assert_eq!(screen(&world), Screen::Playing);
     assert_eq!(world.resource::<CurrentLevel>().title, "The Mossy Hollow");
     assert_eq!(world.resource::<CurrentLevel>().size, vec2(64.0 * 16.0, 18.0 * 16.0));
@@ -109,12 +111,17 @@ fn a_level_spawns_from_its_file_with_autotiled_ground_prefabs_and_sensors() {
     assert_eq!(world.query::<&Drip>().iter().count(), 3);
     assert_eq!(world.query::<&Checkpoint>().iter().count(), 1);
     // The way out is a prefab with children: the lantern and its embers.
-    let parts = world
-        .query::<(&Exit, &PrefabParts)>()
+    let exit = world
+        .query::<(&d2::Transform, &Exit, &PrefabParts)>()
         .iter()
-        .map(|(_, p)| p.0.len())
+        .map(|(t, _, p)| (t.position, p.0.clone()))
         .next();
-    assert_eq!(parts, Some(2));
+    let (post, parts) = exit.expect("a way out");
+    assert_eq!(parts.len(), 2);
+    for part in parts {
+        let at = world.get::<d2::Transform>(part).unwrap().position;
+        assert_eq!(at, post + vec2(6.0, -2.0), "on the arm of the post");
+    }
     // The ground is one rock tile in the file; autotiling picks the piece by
     // its neighbours (N 1, E 2, S 4, W 8). The start stands on open ground: the
     // cell under it has rock east, south and west but not north.
@@ -137,21 +144,17 @@ fn the_hero_runs_on_the_ground_and_faces_where_it_goes() {
     let dir = data_dir("run");
     let start = std::rc::Rc::new(std::cell::Cell::new(Vec2::ZERO));
     let seen = start.clone();
-    let mut world = scripted(&dir, move |ctx| {
-        let tick = ctx.time.sim_tick();
+    let mut world = scripted(&dir, move |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
         if tick == 10 {
             seen.set(hero(ctx).expect("a hero").1);
         }
-        if (10..70).contains(&tick) {
-            intent(ctx).move_x = 1.0;
-        } else if (70..90).contains(&tick) {
-            intent(ctx).move_x = -1.0;
-        }
+        hold(ctx, Key::Right, (10..70).contains(&tick));
+        hold(ctx, Key::Left, (70..90).contains(&tick));
     })
-    .run_headless(90, |_| {});
+    .run_headless(90);
     let start = start.get();
     let at = hero_in(&mut world).expect("a hero");
     assert!(at.x > start.x + 50.0, "ran right: {start} -> {at}");
@@ -162,28 +165,26 @@ fn the_hero_runs_on_the_ground_and_faces_where_it_goes() {
         .map(|(p, t, s)| (p.clone(), t.scale.x, s.flip_x))
         .next()
         .unwrap();
-    assert!(player.grounded);
+    assert!(world.query::<&Character>().iter().all(|c| c.grounded));
     assert_eq!(player.facing, -1.0, "turned to run back left");
     assert!(flipped, "the sprite is mirrored");
     assert_eq!(scale, 1.0, "with a flip, not a negative scale");
 }
 
-/// Highest point of a jump held for `hold` ticks, and where it landed.
-fn jump_height(name: &str, hold: u64) -> (f32, Vec2, Vec2, Tally) {
+/// Highest point of a jump held for `held` ticks, and where it landed.
+fn jump_height(name: &str, held: u64) -> (f32, Vec2, Vec2, Tally) {
     let dir = data_dir(name);
     let top = std::rc::Rc::new(std::cell::Cell::new((f32::MAX, Vec2::ZERO)));
     let seen = top.clone();
-    let mut world = scripted(&dir, move |ctx| {
-        let tick = ctx.time.sim_tick();
+    let mut world = scripted(&dir, move |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
         if tick == 20 {
             let at = hero(ctx).unwrap().1;
             seen.set((f32::MAX, at));
-            intent(ctx).jump = true;
         }
-        intent(ctx).jump_held = (20..20 + hold).contains(&tick);
+        hold(ctx, Key::Space, (20..20 + held).contains(&tick));
         if tick > 20
             && let Some((_, at)) = hero(ctx)
         {
@@ -191,7 +192,7 @@ fn jump_height(name: &str, hold: u64) -> (f32, Vec2, Vec2, Tally) {
             seen.set((best.min(at.y), start));
         }
     })
-    .run_headless(120, |_| {});
+    .run_headless(120);
     let (best, start) = top.get();
     let tally = world.resource::<Tally>().clone();
     (start.y - best, start, hero_in(&mut world).unwrap(), tally)
@@ -216,10 +217,45 @@ fn letting_go_early_makes_a_short_hop() {
 }
 
 #[test]
+fn the_planks_are_climbed_from_below_and_dropped_through() {
+    let dir = data_dir("planks");
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let heights = seen.clone();
+    scripted(&dir, move |ctx, tick| {
+        match tick {
+            1 => {
+                enter_level(ctx, 1);
+                ctx.set_state(Screen::Playing);
+            }
+            // Under the planks, away from the brazier.
+            5 => teleport(ctx, vec2(580.0, 152.0)),
+            _ => {}
+        }
+        // Two jumps up, then twice down with a tap.
+        hold(ctx, Key::Down, matches!(tick, 140 | 200));
+        hold(ctx, Key::Space, matches!(tick, 20..70 | 80..130 | 140 | 200));
+        if let Some((_, at)) = hero(ctx) {
+            heights.borrow_mut().push((tick, at.y));
+        }
+    })
+    .run_headless(260);
+    let seen = seen.borrow();
+    let y = |tick: u64| seen.iter().find(|(t, _)| *t == tick).expect("a hero").1;
+    let ground = y(19);
+    for (tick, up) in [(79, 32.0), (139, 64.0), (199, 32.0), (259, 0.0)] {
+        assert!(
+            (ground - y(tick) - up).abs() < 1.0,
+            "tick {tick}: {} up",
+            ground - y(tick)
+        );
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn touching_a_spark_collects_it() {
     let dir = data_dir("spark");
-    let world = scripted(&dir, |ctx| {
-        let tick = ctx.time.sim_tick();
+    let world = scripted(&dir, |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
@@ -228,7 +264,7 @@ fn touching_a_spark_collects_it() {
             teleport(ctx, spark);
         }
     })
-    .run_headless(12, |_| {});
+    .run_headless(12);
     let run = world.resource::<Run>();
     assert_eq!((run.sparks, run.level_sparks), (1, 1));
     assert_eq!(run.level_total, 11);
@@ -237,8 +273,7 @@ fn touching_a_spark_collects_it() {
 #[test]
 fn the_flare_burns_drips_close_by() {
     let dir = data_dir("flare");
-    let mut world = scripted(&dir, |ctx| {
-        let tick = ctx.time.sim_tick();
+    let mut world = scripted(&dir, |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
@@ -247,10 +282,10 @@ fn the_flare_burns_drips_close_by() {
             teleport(ctx, drip + vec2(-20.0, -8.0));
         }
         if tick == 7 {
-            intent(ctx).flare = true;
+            press(ctx, Key::X);
         }
     })
-    .run_headless(9, |_| {});
+    .run_headless(9);
     assert_eq!(world.resource::<Tally>().burned, 1);
     assert_eq!(world.query::<&Drip>().iter().count(), 2);
     assert_eq!(screen(&world), Screen::Playing, "the hero is fine");
@@ -259,8 +294,7 @@ fn the_flare_burns_drips_close_by() {
 #[test]
 fn landing_on_a_drip_stomps_it_and_bounces() {
     let dir = data_dir("stomp");
-    let world = scripted(&dir, |ctx| {
-        let tick = ctx.time.sim_tick();
+    let world = scripted(&dir, |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
@@ -273,7 +307,7 @@ fn landing_on_a_drip_stomps_it_and_bounces() {
             }
         }
     })
-    .run_headless(40, |_| {});
+    .run_headless(40);
     let tally = world.resource::<Tally>().clone();
     assert_eq!((tally.stomps, tally.burned), (1, 1));
     assert_eq!(screen(&world), Screen::Playing);
@@ -287,15 +321,13 @@ type Changes = std::rc::Rc<std::cell::RefCell<Vec<(&'static str, &'static str)>>
 /// returned list.
 fn logging_screen_changes(mut game: Game) -> (Game, Changes) {
     let changes = Changes::default();
-    let mut screens = vec![
+    let screens = [
         Screen::Title,
         Screen::Playing,
         Screen::Paused,
         Screen::Dying,
         Screen::Finished,
     ];
-    screens.push(Screen::Transition { to: None });
-    screens.extend((0..LEVELS.len()).map(|l| Screen::Transition { to: Some(l) }));
     for s in screens {
         let name = game::smoke::screen_name(s);
         let (enter, exit) = (changes.clone(), changes.clone());
@@ -311,8 +343,7 @@ fn walking_into_a_drip_loses_the_hero_and_starts_the_level_again() {
     let dir = data_dir("drip");
     let start = std::rc::Rc::new(std::cell::Cell::new(Vec2::ZERO));
     let seen = start.clone();
-    let mut world = scripted(&dir, move |ctx| {
-        let tick = ctx.time.sim_tick();
+    let mut world = scripted(&dir, move |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
             seen.set(hero(ctx).unwrap().1);
@@ -326,7 +357,7 @@ fn walking_into_a_drip_loses_the_hero_and_starts_the_level_again() {
             teleport(ctx, drip + vec2(-2.0, 0.0));
         }
     })
-    .run_headless(80, |_| {});
+    .run_headless(80);
     assert_eq!(screen(&world), Screen::Playing, "back after the loss");
     let run = world.resource::<Run>().clone();
     assert_eq!(run.deaths, 1);
@@ -344,8 +375,7 @@ fn walking_into_a_drip_loses_the_hero_and_starts_the_level_again() {
 #[test]
 fn a_loss_enters_dying_once_and_playing_once_after_the_delay() {
     let dir = data_dir("dying-once");
-    let (game, changes) = logging_screen_changes(scripted(&dir, move |ctx| {
-        let tick = ctx.time.sim_tick();
+    let (game, changes) = logging_screen_changes(scripted(&dir, move |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
@@ -355,7 +385,7 @@ fn a_loss_enters_dying_once_and_playing_once_after_the_delay() {
         }
     }));
     // DEATH_DELAY is 0.8 s: about 48 ticks of the dying screen.
-    let world = game.run_headless(80, |_| {});
+    let world = game.run_headless(80);
     assert_eq!(screen(&world), Screen::Playing, "back after the loss");
     assert_eq!(
         *changes.borrow(),
@@ -377,8 +407,7 @@ fn a_loss_enters_dying_once_and_playing_once_after_the_delay() {
 fn spikes_water_and_the_fall_are_hazards() {
     for (name, kind) in [("spikes", 0), ("water", 1), ("fall", 2)] {
         let dir = data_dir(name);
-        let world = scripted(&dir, move |ctx| {
-            let tick = ctx.time.sim_tick();
+        let world = scripted(&dir, move |ctx, tick| {
             if tick == 1 {
                 new_run(ctx);
             }
@@ -405,7 +434,7 @@ fn spikes_water_and_the_fall_are_hazards() {
                 teleport(ctx, at);
             }
         })
-        .run_headless(8, |_| {});
+        .run_headless(8);
         assert!(matches!(screen(&world), Screen::Dying), "{name}: {:?}", screen(&world));
     }
 }
@@ -415,8 +444,7 @@ fn a_lit_brazier_saves_the_run_and_a_loss_returns_there() {
     let dir = data_dir("brazier");
     let brazier = std::rc::Rc::new(std::cell::Cell::new(Vec2::ZERO));
     let seen = brazier.clone();
-    let mut world = scripted(&dir, move |ctx| {
-        let tick = ctx.time.sim_tick();
+    let mut world = scripted(&dir, move |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
@@ -447,7 +475,7 @@ fn a_lit_brazier_saves_the_run_and_a_loss_returns_there() {
             teleport(ctx, drip);
         }
     })
-    .run_headless(100, |_| {});
+    .run_headless(100);
     assert_eq!(screen(&world), Screen::Playing);
     let run = world.resource::<Run>().clone();
     assert_eq!(run.deaths, 1);
@@ -481,8 +509,10 @@ fn a_lit_brazier_saves_the_run_and_a_loss_returns_there() {
             ours.iter().any(|name| c.get(name).is_some()),
             "level geometry saved: {c}"
         );
-        if c.get("Spark").is_some() || c.get("Player").is_some() {
-            assert!(c.get("Animation").is_some(), "the animation is saved: {c}");
+        for (whose, animation) in [("Spark", "Animation"), ("Player", "SpriteAnimator")] {
+            if c.get(whose).is_some() {
+                assert!(c.get(animation).is_some(), "the animation is saved: {c}");
+            }
         }
     }
     // After the load: the level once, the lit brazier still burning.
@@ -502,50 +532,37 @@ fn a_lit_brazier_saves_the_run_and_a_loss_returns_there() {
 
 #[test]
 fn the_way_out_leads_to_the_next_level() {
-    let dir = data_dir("exit");
-    let mut world = scripted(&dir, |ctx| {
-        let tick = ctx.time.sim_tick();
-        if tick == 1 {
-            new_run(ctx);
-        }
-        if tick == 5 {
-            let exit = first::<Exit>(ctx).unwrap();
-            teleport(ctx, exit);
-        }
-    })
-    .run_headless(12, |_| {});
-    assert!(matches!(screen(&world), Screen::Transition { to: Some(1), .. }));
-    // Halfway through the fade the next level is there.
-    let dir2 = data_dir("exit2");
-    let mut world2 = scripted(&dir2, |ctx| {
-        let tick = ctx.time.sim_tick();
-        if tick == 1 {
-            new_run(ctx);
-        }
-        if tick == 5 {
-            let exit = first::<Exit>(ctx).unwrap();
-            teleport(ctx, exit);
-        }
-    })
-    .run_headless(80, |_| {});
-    assert_eq!(screen(&world2), Screen::Playing);
-    assert_eq!(world2.resource::<Run>().level, 1);
-    assert_eq!(world2.resource::<CurrentLevel>().title, "The Dripping Deep");
-    assert_eq!(world2.resource::<Tally>().levels_cleared, 1);
-    assert_eq!(
-        world2.query::<&LevelRoot>().iter().count(),
-        1,
-        "the first level is gone"
-    );
-    assert!(hero_in(&mut world2).is_some());
-    let _ = hero_in(&mut world);
+    // At once without frames; with them, when the wipe has closed.
+    for (frames, ticks) in [(false, 8), (true, 45)] {
+        let dir = data_dir(if frames { "exit_wipe" } else { "exit" });
+        let mut world = scripted(&dir, move |ctx, tick| {
+            if tick == 1 {
+                new_run(ctx);
+            }
+            if tick == 5 {
+                let exit = first::<Exit>(ctx).unwrap();
+                teleport(ctx, exit);
+            }
+            if frames && tick == 20 {
+                assert!(ctx.wipe_covers());
+                assert_eq!(ctx.world.resource::<Run>().level, 0, "not before it is covered");
+            }
+        })
+        .headless_frames(frames)
+        .run_headless(ticks);
+        assert_eq!(screen(&world), Screen::Playing);
+        assert_eq!(world.resource::<Run>().level, 1);
+        assert_eq!(world.resource::<CurrentLevel>().title, "The Dripping Deep");
+        assert_eq!(world.resource::<Tally>().levels_cleared, 1);
+        assert_eq!(world.query::<&LevelRoot>().iter().count(), 1, "the first level is gone");
+        assert!(hero_in(&mut world).is_some());
+    }
 }
 
 #[test]
 fn clearing_the_last_level_records_the_run_and_deletes_its_save() {
     let dir = data_dir("finish");
-    let world = scripted(&dir, |ctx| {
-        let tick = ctx.time.sim_tick();
+    let world = scripted(&dir, |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
             enter_level(ctx, 1);
@@ -555,7 +572,7 @@ fn clearing_the_last_level_records_the_run_and_deletes_its_save() {
             teleport(ctx, exit);
         }
     })
-    .run_headless(80, |_| {});
+    .run_headless(80);
     assert_eq!(screen(&world), Screen::Finished);
     let progress = world.resource::<Progress>().clone();
     assert_eq!(progress.runs_finished, 1);
@@ -575,10 +592,9 @@ fn continue_picks_up_the_saved_run_from_the_title() {
     let dir = data_dir("continue");
     let brazier = std::rc::Rc::new(std::cell::Cell::new(Vec2::ZERO));
     let seen = brazier.clone();
-    let mut world = scripted(&dir, move |ctx| {
-        let tick = ctx.time.sim_tick();
+    let mut world = scripted(&dir, move |ctx, tick| {
         if tick == 3 {
-            intent(ctx).confirm = true;
+            press(ctx, Key::Enter);
         }
         if tick == 8 {
             let spark = first::<Spark>(ctx).unwrap();
@@ -590,18 +606,18 @@ fn continue_picks_up_the_saved_run_from_the_title() {
             teleport(ctx, at);
         }
         if tick == 20 {
-            intent(ctx).pause = true;
+            press(ctx, Key::Escape);
         }
         if tick == 22 {
-            intent(ctx).back = true;
+            press(ctx, Key::Q);
         }
         if tick == 24 {
             assert_eq!(screen(&ctx.world), Screen::Title);
             assert!(has_saved_run(&ctx.storage));
-            intent(ctx).resume_run = true;
+            press(ctx, Key::C);
         }
     })
-    .run_headless(30, |_| {});
+    .run_headless(30);
     assert_eq!(screen(&world), Screen::Playing);
     assert_eq!(world.resource::<Run>().sparks, 1);
     let at = hero_in(&mut world).unwrap();
@@ -622,17 +638,17 @@ fn the_title_and_pause_text_fade_in_on_the_ui_clock() {
     // that text had come in.
     let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let log = seen.clone();
-    scripted(&dir, move |ctx| {
-        match ctx.time.sim_tick() {
+    scripted(&dir, move |ctx, tick| {
+        match tick {
             25 => new_run(ctx),
-            50 => intent(ctx).pause = true,
+            50 => press(ctx, Key::Escape),
             _ => {}
         }
         let fade = *ctx.world.resource::<MenuFade>();
         log.borrow_mut().push((fade.screen, fade.shown));
     })
     .headless_frames(true)
-    .run_headless(90, |_| {});
+    .run_headless(90);
     let seen = seen.borrow();
     let text_of = |screen: Screen| -> Vec<f32> {
         let on = seen
@@ -660,8 +676,7 @@ fn the_title_and_pause_text_fade_in_on_the_ui_clock() {
 #[test]
 fn pausing_holds_the_physics_step() {
     let dir = data_dir("pause");
-    let mut world = scripted(&dir, |ctx| {
-        let tick = ctx.time.sim_tick();
+    let mut world = scripted(&dir, |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
@@ -669,10 +684,10 @@ fn pausing_holds_the_physics_step() {
             // In the air.
             let at = hero(ctx).unwrap().1;
             teleport(ctx, at + vec2(0.0, -40.0));
-            intent(ctx).pause = true;
+            press(ctx, Key::Escape);
         }
     })
-    .run_headless(60, |_| {});
+    .run_headless(60);
     assert_eq!(screen(&world), Screen::Paused);
     let at = hero_in(&mut world).unwrap();
     let level = world.resource::<CurrentLevel>().clone();
@@ -686,13 +701,13 @@ fn the_title_quits_on_escape() {
     let dir = data_dir("quit");
     let ticks = std::rc::Rc::new(std::cell::Cell::new(0));
     let count = ticks.clone();
-    scripted(&dir, move |ctx| {
-        count.set(ctx.time.sim_tick());
-        if ctx.time.sim_tick() == 3 {
-            intent(ctx).pause = true;
+    scripted(&dir, move |ctx, tick| {
+        count.set(tick);
+        if tick == 3 {
+            press(ctx, Key::Escape);
         }
     })
-    .run_headless(50, |_| {});
+    .run_headless(50);
     assert!(ticks.get() < 10, "quit after {} ticks", ticks.get());
 }
 
@@ -701,7 +716,7 @@ fn a_damaged_progress_file_is_set_aside() {
     let dir = data_dir("damaged");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(PROGRESS_FILE), b"{ not json").unwrap();
-    let world = scripted(&dir, |_| {}).run_headless(2, |_| {});
+    let world = scripted(&dir, |_, _| {}).run_headless(2);
     assert!(matches!(world.resource::<LoadStatus>(), LoadStatus::Recovered(_)));
     assert_eq!(std::fs::read(dir.join("progress.json.bad")).unwrap(), b"{ not json");
     let lines = screen_lines(&world, &ponko::storage::Storage::in_folder(&dir));
@@ -739,14 +754,14 @@ fn keys_and_gamepad_drive_the_hero_through_headless_frames() {
     let (world, report) = Game::new("ember hop input", 960, 540)
         .data_dir(&dir)
         .seed(SEED)
-        .headless_frames(true) // frames too: `read_input` and the camera run
+        .headless_frames(true) // frames too: the camera runs
         .plugin(EmberHop)
         .sim_system(move |ctx: &mut Ctx| {
             if let Some((_, at)) = hero(ctx) {
                 log.borrow_mut().push((ctx.time.sim_tick(), at, ctx.camera.center()));
             }
         })
-        .run_headless_scenario(scenario, |_| {});
+        .run_headless_scenario(scenario);
     report.assert_passed();
     let track = track.borrow();
     let at = |tick: u64| track.iter().find(|(t, ..)| *t == tick).map(|(_, p, _)| *p).unwrap();
@@ -811,7 +826,7 @@ fn the_onscreen_controls_drive_the_hero_by_touch() {
                 log.borrow_mut().push((ctx.time.sim_tick(), at));
             }
         })
-        .run_headless(230, |_| {});
+        .run_headless(230);
     let track = track.borrow();
     let at = |tick: u64| track.iter().find(|(t, _)| *t == tick).map(|(_, p)| *p).unwrap();
     assert!(at(60).x > at(20).x + 40.0, "the stick ran right");
@@ -844,7 +859,7 @@ fn the_camera_follows_the_hero_and_stays_inside_the_level() {
                 log.borrow_mut().push((ctx.time.sim_tick(), at, ctx.camera.center()));
             }
         })
-        .run_headless(130, |_| {});
+        .run_headless(130);
     let track = track.borrow();
     let at = |tick: u64| *track.iter().find(|(t, ..)| *t == tick).unwrap();
     let (_, hero_mid, camera_mid) = at(60);
@@ -880,7 +895,7 @@ fn any_key_or_button_leaves_the_end_screen() {
             .seed(SEED)
             .headless_frames(true)
             .plugin(EmberHop)
-            .run_headless_scenario(scenario, |ctx| {
+            .run_headless_scenario_with(scenario, |ctx| {
                 ctx.set_state(Screen::Finished);
             });
         report.assert_passed();
@@ -895,7 +910,7 @@ fn the_autopilot_plays_the_whole_game() {
     let (game, changes) = logging_screen_changes(game::smoke::smoke_game(
         Game::new("ember hop smoke", 960, 540).data_dir(&dir),
     ));
-    let world = game.run_headless(game::smoke::MAX_TICKS + 1, |ctx| {
+    let world = game.run_headless_with(game::smoke::MAX_TICKS + 1, |ctx| {
         game::smoke::setup_smoke(ctx, None, "test")
     });
     let smoke = world.resource::<game::smoke::Smoke>();
@@ -904,18 +919,7 @@ fn the_autopilot_plays_the_whole_game() {
     assert_eq!(report.levels_cleared, 2);
     assert_eq!(
         report.screens,
-        [
-            "Title",
-            "Playing",
-            "Transition",
-            "Playing",
-            "Paused",
-            "Title",
-            "Playing",
-            "Transition",
-            "Finished",
-            "Title"
-        ]
+        ["Title", "Playing", "Paused", "Title", "Playing", "Finished", "Title"]
     );
     // On-enter work runs once per screen change, and nowhere else.
     // Continuing loads the run's save, which is on the playing screen: the
@@ -928,33 +932,14 @@ fn the_autopilot_plays_the_whole_game() {
         .collect();
     assert_eq!(
         entered,
-        [
-            "Title",
-            "Playing",
-            "Transition",
-            "Playing",
-            "Paused",
-            "Title",
-            "Transition",
-            "Finished",
-            "Title"
-        ],
+        ["Title", "Playing", "Playing", "Paused", "Title", "Finished", "Title"],
         "{:?}",
         changes.borrow()
     );
     let left: Vec<_> = changes.borrow().iter().filter(|c| c.0 == "exit").map(|c| c.1).collect();
     assert_eq!(
         left,
-        [
-            "Title",
-            "Playing",
-            "Transition",
-            "Paused",
-            "Playing",
-            "Playing",
-            "Transition",
-            "Finished"
-        ],
+        ["Title", "Playing", "Paused", "Playing", "Playing", "Finished"],
         "leaving the pause for the title leaves the play below it too"
     );
     assert!(report.loads >= 1, "continued the saved run");
@@ -1046,12 +1031,11 @@ fn play_laid_out(size: Vec2, insets: ponko::window::SafeInsets, touch: bool, sce
         .seed(SEED)
         .headless_frames(true)
         .sim_system(|ctx: &mut Ctx| {
-            let tick = ctx.time.sim_tick();
-            let intent = ctx.world.resource_mut::<Intent>();
-            match tick {
-                60 => intent.confirm = true,
-                151 => intent.pause = true,
-                191 => intent.back = true,
+            // Not with keys: a key press puts the on-screen controls away.
+            match ctx.time.sim_tick() {
+                60 => new_run(ctx),
+                151 => ctx.push_state(Screen::Paused),
+                191 => to_title(ctx),
                 _ => {}
             }
         })

@@ -1,8 +1,10 @@
 //! The world origin through the C API: shifting it moves the camera with
 //! the world, and cell streamers keep their absolute grid.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::{get_camera3d, set_camera3d};
 use std::ptr::null_mut;
 
 use PonkoStatus::*;
@@ -15,11 +17,11 @@ fn v3(x: f32, y: f32, z: f32) -> PonkoVec3 {
 fn shifting_the_origin_moves_the_camera_and_counts_the_shift() {
     let world = common::run_game(common::new_game(), 0, |ctx| unsafe {
         let mut camera = std::mem::zeroed::<PonkoCamera3D>();
-        assert_eq!(ponko_ctx_camera3d(ctx, &mut camera), PONKO_OK);
+        assert_eq!(get_camera3d(ctx, &mut camera), PONKO_OK);
         camera.position = v3(9000.0, 2.0, 0.0);
-        assert_eq!(ponko_ctx_set_camera3d(ctx, &camera), PONKO_OK);
+        assert_eq!(set_camera3d(ctx, &camera), PONKO_OK);
         assert_eq!(ponko_ctx_shift_origin(ctx, v3(8192.0, 0.0, 0.0)), PONKO_OK);
-        assert_eq!(ponko_ctx_camera3d(ctx, &mut camera), PONKO_OK);
+        assert_eq!(get_camera3d(ctx, &mut camera), PONKO_OK);
         assert_eq!(camera.position, v3(808.0, 2.0, 0.0));
         let (mut origin, mut shifts) = (PonkoDVec3::default(), 0);
         assert_eq!(ponko_ctx_world_origin(ctx, &mut origin, &mut shifts), PONKO_OK);
@@ -133,6 +135,24 @@ fn far_terrain_with_an_origin_is_built_where_its_corner_is_now() {
         );
         assert_eq!((cut, meshes), (false, 1));
         ponko_far_terrain_free(far);
+    });
+    unsafe { ponko_world_free(world) };
+}
+
+#[test]
+fn camera_relative_rendering_is_off_until_it_is_set() {
+    let world = common::run_game(common::new_game(), 0, |ctx| unsafe {
+        let mut on = true;
+        assert_eq!(ponko_ctx_camera_relative(ctx, &mut on), PONKO_OK);
+        assert!(!on, "off by default");
+        assert_eq!(ponko_ctx_set_camera_relative(ctx, true), PONKO_OK);
+        assert_eq!(ponko_ctx_camera_relative(ctx, &mut on), PONKO_OK);
+        assert!(on);
+        assert_eq!(ponko_ctx_set_camera_relative(ctx, false), PONKO_OK);
+        assert_eq!(ponko_ctx_camera_relative(ctx, &mut on), PONKO_OK);
+        assert!(!on);
+        assert_eq!(ponko_ctx_camera_relative(ctx, null_mut()), PONKO_INVALID_ARGUMENT);
+        assert_eq!(ponko_ctx_set_camera_relative(null_mut(), true), PONKO_INVALID_ARGUMENT);
     });
     unsafe { ponko_world_free(world) };
 }

@@ -9,77 +9,14 @@ use crate::ctx::Ctx;
 use crate::texture::Texture;
 use ponko_ecs::Component;
 
-/// Where an entity is: position, rotation and scale.
-///
-/// Positions are in 2D world units. The default camera maps them to logical
-/// window pixels, with `(0, 0)` at the top left and y increasing downward.
-///
-/// ```
-/// # use ponko::prelude::*;
-/// let t = ponko::d2::Transform::at(vec2(100.0, 50.0)).rotated(0.5);
-/// assert_eq!(t.position, vec2(100.0, 50.0));
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, Component)]
-#[serde(default)]
-#[repr(C)] // shared with C/C++ (`PonkoTransform2D`)
-pub struct Transform2D {
-    /// Where the entity is, in 2D world units (window pixels while the
-    /// camera is at its default position and zoom).
-    pub position: Vec2,
-    /// Radians, clockwise on screen.
-    pub rotation: f32,
-    /// Size multiplier; negative flips. Default `(1, 1)`.
-    pub scale: Vec2,
-}
-
-impl Default for Transform2D {
-    fn default() -> Self {
-        Self {
-            position: Vec2::ZERO,
-            rotation: 0.0,
-            scale: Vec2::ONE,
-        }
-    }
-}
-
-impl Transform2D {
-    /// Places an entity at `position` in 2D world units, with zero rotation
-    /// and unit scale.
-    ///
-    /// ```
-    /// use ponko::{d2::Transform, prelude::*};
-    ///
-    /// let transform = Transform::at(vec2(32.0, 16.0));
-    /// assert_eq!(transform.position, vec2(32.0, 16.0));
-    /// assert_eq!(transform.scale, Vec2::ONE);
-    /// ```
-    #[must_use]
-    pub fn at(position: Vec2) -> Self {
-        Self {
-            position,
-            ..Default::default()
-        }
-    }
-
-    /// Same transform, rotated to `rotation` radians.
-    #[must_use]
-    pub fn rotated(self, rotation: f32) -> Self {
-        Self { rotation, ..self }
-    }
-
-    /// Same transform, scaled by `scale`.
-    #[must_use]
-    pub fn scaled(self, scale: Vec2) -> Self {
-        Self { scale, ..self }
-    }
-}
+pub use ponko_base::transform::Transform2D;
 
 /// Makes an entity visible: drawn at its [`d2::Transform`](crate::d2::Transform) by the built-in
 /// [`draw_sprites`] system.
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("Sprites", 800, 600).run_headless(0, |ctx| {
+/// Game::new("Sprites", 800, 600).run_headless_with(0, |ctx| {
 ///     let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
 ///     let marker = ctx.world.spawn((
 ///         ponko::d2::Transform::at(vec2(400.0, 300.0)),
@@ -91,18 +28,22 @@ impl Transform2D {
 #[derive(Debug, Clone, Copy, PartialEq, Component)]
 pub struct Sprite {
     /// The image to draw.
+    #[field(asset = "image")]
     pub texture: Texture,
     /// Tint multiplied with the texture. Default white (no tint).
     pub color: Color,
     /// Draw order: higher is on top. Default `0`.
     pub z: f32,
     /// Point of the sprite placed at the position: `(0.5, 0.5)` = center (default).
+    #[field(range = 0.0..=1.0)]
     pub pivot: Vec2,
     /// The part of the texture to show, in texture pixels (a frame of a
     /// [`SpriteSheet`](crate::sheet::SpriteSheet)). `None` (default) shows all of it.
+    #[field(unit = "px")]
     pub region: Option<Rect>,
     /// Mirror the image left to right, in place: the sprite covers the same
     /// rectangle (same pivot, same bounds) and shows its region flipped.
+    ///
     /// Unlike a negative [`Transform`](crate::d2::Transform) scale it leaves
     /// attached children and their offsets alone. Default `false`.
     pub flip_x: bool,
@@ -119,7 +60,7 @@ impl Sprite {
     /// ```
     /// use ponko::prelude::*;
     ///
-    /// Game::new("Sprites", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Sprites", 1, 1).run_headless_with(0, |ctx| {
     ///     let texture = ctx.gfx.create_texture(1, 1, &[255; 4]);
     ///     let sprite = Sprite::new(texture);
     ///     assert_eq!(sprite.pivot, Vec2::splat(0.5));
@@ -198,6 +139,9 @@ impl Sprite {
 
 /// Built-in system: draws every entity that has a [`d2::Transform`](crate::d2::Transform) and a
 /// [`Sprite`]. [`Game`](crate::game::Game) runs it every frame by default.
+/// Sprites that neither [`ctx.camera`](crate::ctx::Ctx::camera) nor one of
+/// [`ctx.views2d`](crate::ctx::Ctx::views2d) sees, as they are placed when it
+/// runs, cost next to nothing: they are left out before anything is sorted.
 ///
 /// Replace it with your own renderer like this:
 ///
@@ -208,8 +152,11 @@ impl Sprite {
 /// Game::new("Custom", 800, 600)
 ///     .remove(Systems::DRAW_SPRITES)
 ///     .system(my_draw)
-///     .run(|_| {});
+///     .run();
 /// ```
 pub fn draw_sprites(ctx: &mut Ctx) {
-    ctx.draw_world_sprites();
+    crate::fog::without_hidden(ctx, |ctx| {
+        ctx.draw_world_sprites();
+        ctx.draw_world_texts();
+    });
 }

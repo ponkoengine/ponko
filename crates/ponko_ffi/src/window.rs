@@ -21,17 +21,16 @@ pub enum PonkoWindowModeKind {
     /// Exclusive fullscreen in an advertised video mode of a monitor.
     PONKO_WINDOW_MODE_EXCLUSIVE = 2,
 }
-/// Cursor capture (`ponko_ctx_window_set_cursor_grab`). Unknown values are rejected.
+/// Whether the cursor may leave the window (`ponko_ctx_window_set_cursor_grab`).
+/// Unknown values are rejected. To look around, `ponko_ctx_capture_mouse`.
 #[repr(C)]
 #[allow(non_camel_case_types)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PonkoCursorGrab {
-    /// No capture.
+    /// It may.
     PONKO_CURSOR_GRAB_NONE = 0,
     /// Kept inside the window.
     PONKO_CURSOR_GRAB_CONFINED = 1,
-    /// Locked in place for relative motion (falls back to confined where needed).
-    PONKO_CURSOR_GRAB_LOCKED = 2,
 }
 /// What a `PonkoWindowEventEx` reports.
 #[repr(C)]
@@ -49,7 +48,8 @@ pub enum PonkoWindowEventKind {
     /// The DPI scale changed; `scale_factor` is the new one.
     PONKO_WINDOW_EVENT_SCALE_FACTOR_CHANGED = 4,
     /// The app lost the screen to the system (a phone: background, a call,
-    /// the app switcher): save now; no frames run until it resumes.
+    /// the app switcher; a browser: its page was hidden): save now; no frames
+    /// run until it resumes.
     PONKO_WINDOW_EVENT_SUSPENDED = 5,
     /// The app is in front again after a suspend.
     PONKO_WINDOW_EVENT_RESUMED = 6,
@@ -59,6 +59,13 @@ pub enum PonkoWindowEventKind {
     /// to the background after this frame unless a system calls
     /// `ponko_ctx_window_cancel_back` in it.
     PONKO_WINDOW_EVENT_BACK_REQUESTED = 8,
+    /// The GPU can't draw any more (its driver crashed or was reset, it was
+    /// removed or ran out of memory); the reason is written to the path
+    /// buffer. Frame systems see it in the last frame: save now. Then
+    /// `ponko_game_run` ends with `PONKO_UNSUPPORTED` and
+    /// `ponko_last_error_kind()` `PONKO_ERROR_GPU_LOST`; a game that calls
+    /// `ponko_ctx_quit` in that frame ends as usual instead.
+    PONKO_WINDOW_EVENT_GPU_LOST = 9,
 }
 /// System cursors (`ponko_ctx_window_set_cursor_icon`), the CSS cursor set. Unknown values are rejected.
 #[repr(C)]
@@ -259,11 +266,11 @@ pub struct PonkoWindowPropertiesEx {
     /// Requested logical client size.
     pub size: crate::PonkoVec2,
     /// Requested physical desktop X.
-    pub position_x: i32,
+    pub physical_position_x: i32,
     /// Requested physical desktop Y.
-    pub position_y: i32,
+    pub physical_position_y: i32,
     /// Whether position is set.
-    pub has_position: bool,
+    pub has_physical_position: bool,
     /// Minimum logical client size.
     pub min_size: crate::PonkoVec2,
     /// Maximum logical client size.
@@ -301,9 +308,9 @@ impl Default for PonkoWindowPropertiesEx {
             struct_size: size_of::<Self>() as u32,
             version: Self::VERSION,
             size: crate::PonkoVec2 { x: 800.0, y: 600.0 },
-            position_x: Default::default(),
-            position_y: Default::default(),
-            has_position: Default::default(),
+            physical_position_x: Default::default(),
+            physical_position_y: Default::default(),
+            has_physical_position: Default::default(),
             min_size: Default::default(),
             max_size: Default::default(),
             has_min_size: Default::default(),
@@ -632,7 +639,7 @@ fn monitor_gone() -> ponko::error::Error {
         "no monitor at that index (disconnected?); call ponko_ctx_window_monitor_count again and pick a listed one",
     )
 }
-fn cursor_icon(value: u32) -> Result<CursorIcon, Failure> {
+pub(crate) fn cursor_icon(value: u32) -> Result<CursorIcon, Failure> {
     CursorIcon::ALL
         .get(value as usize)
         .copied()
@@ -684,9 +691,9 @@ pub unsafe extern "C" fn ponko_ctx_window_properties_ex(
                     x: v.size.x,
                     y: v.size.y,
                 },
-                position_x: v.position.unwrap_or_default().x,
-                position_y: v.position.unwrap_or_default().y,
-                has_position: v.position.is_some(),
+                physical_position_x: v.physical_position.unwrap_or_default().x,
+                physical_position_y: v.physical_position.unwrap_or_default().y,
+                has_physical_position: v.physical_position.is_some(),
                 min_size: crate::PonkoVec2 {
                     x: v.min_size.unwrap_or_default().x,
                     y: v.min_size.unwrap_or_default().y,
@@ -760,9 +767,13 @@ pub unsafe extern "C" fn ponko_ctx_window_set_size(ctx: *mut PonkoCtx, size: cra
 /// descriptors and buffers must be valid for their stated sizes, output pointers writable,
 /// input strings NUL-terminated. No pointer is retained.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_window_set_position(ctx: *mut PonkoCtx, x: i32, y: i32) -> PonkoStatus {
+pub unsafe extern "C" fn ponko_ctx_window_set_physical_position(ctx: *mut PonkoCtx, x: i32, y: i32) -> PonkoStatus {
     // SAFETY: all pointer use follows the caller contract; inputs are checked before mutation.
-    boundary(|| unsafe { ctx_access(ctx, |c| c.window.set_position(IVec2::new(x, y)).map_err(window_error)) })
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            c.window.set_physical_position(IVec2::new(x, y)).map_err(window_error)
+        })
+    })
 }
 /// Sets the minimum and maximum logical client size; a null pointer removes that limit. PONKO_UNSUPPORTED on the web.
 /// # Safety
@@ -888,7 +899,7 @@ pub unsafe extern "C" fn ponko_ctx_window_set_cursor_visible(ctx: *mut PonkoCtx,
     // SAFETY: all pointer use follows the caller contract; inputs are checked before mutation.
     boundary(|| unsafe { ctx_access(ctx, |c| c.window.set_cursor_visible(value).map_err(window_error)) })
 }
-/// Releases, confines or locks the cursor (a PonkoCursorGrab value). Lock falls back to confinement where the OS needs it; on the web it needs a user gesture.
+/// Keeps the cursor inside the window or lets it out (a PonkoCursorGrab value). To look around, `ponko_ctx_capture_mouse`.
 /// # Safety
 /// Contexts must be null or live outside queries. Descriptor headers must be initialized;
 /// descriptors and buffers must be valid for their stated sizes, output pointers writable,
@@ -900,7 +911,6 @@ pub unsafe extern "C" fn ponko_ctx_window_set_cursor_grab(ctx: *mut PonkoCtx, gr
         let grab = match grab {
             0 => CursorGrab::None,
             1 => CursorGrab::Confined,
-            2 => CursorGrab::Locked,
             _ => return Err(invalid("unknown cursor grab; use PonkoCursorGrab")),
         };
         ctx_access(ctx, |c| c.window.set_cursor_grab(grab).map_err(window_error))
@@ -1103,7 +1113,7 @@ pub unsafe extern "C" fn ponko_ctx_window_feed_safe_insets(ctx: *mut PonkoCtx, i
 }
 /// Writes whether the app is suspended (Rust `WindowService::suspended`):
 /// between `PONKO_WINDOW_EVENT_SUSPENDED` and `PONKO_WINDOW_EVENT_RESUMED`;
-/// always false on desktops and the web.
+/// always false on desktops.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_window_suspended(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
 /// ```
@@ -1121,8 +1131,8 @@ pub unsafe extern "C" fn ponko_ctx_window_suspended(ctx: *mut PonkoCtx, value: *
 }
 /// Feeds a phone's lifecycle event as the platform reports it, for tests
 /// (Rust `WindowService::feed_event` and `ctx.events`): `kind` is
-/// `PONKO_WINDOW_EVENT_SUSPENDED`, `_RESUMED`, `_LOW_MEMORY` or
-/// `_BACK_REQUESTED`. The event
+/// `PONKO_WINDOW_EVENT_SUSPENDED`, `_RESUMED`, `_LOW_MEMORY`,
+/// `_BACK_REQUESTED` or `_GPU_LOST` (the event alone: the run goes on). It
 /// reaches the game's systems like the platform's own; a repeated suspend
 /// or resume changes nothing and sends nothing. Other kinds are
 /// `PONKO_INVALID_ARGUMENT`.
@@ -1140,9 +1150,10 @@ pub unsafe extern "C" fn ponko_ctx_window_feed_lifecycle(ctx: *mut PonkoCtx, kin
             6 => WindowEvent::Resumed,
             7 => WindowEvent::LowMemory,
             8 => WindowEvent::BackRequested,
+            9 => WindowEvent::GpuLost("fed by ponko_ctx_window_feed_lifecycle".into()),
             _ => {
                 return Err(invalid(
-                    "a lifecycle event is PONKO_WINDOW_EVENT_SUSPENDED, _RESUMED, _LOW_MEMORY or _BACK_REQUESTED",
+                    "a lifecycle event is PONKO_WINDOW_EVENT_SUSPENDED, _RESUMED, _LOW_MEMORY, _BACK_REQUESTED or _GPU_LOST",
                 ));
             }
         };
@@ -1379,7 +1390,8 @@ pub unsafe extern "C" fn ponko_ctx_window_state_ex(ctx: *mut PonkoCtx, desc: *mu
         })
     })
 }
-/// Read a non-consuming lifecycle event and optional dropped path. Path length excludes NUL; retry with length+1 bytes.
+/// Read a non-consuming lifecycle event and its text: a dropped file's path, or why the GPU was lost (else empty).
+/// The text's length excludes NUL; retry with length+1 bytes.
 /// # Safety
 /// Contexts must be null or live outside queries. Descriptor headers must be initialized;
 /// descriptors and buffers must be valid for their stated sizes, output pointers writable,
@@ -1429,6 +1441,10 @@ pub unsafe extern "C" fn ponko_ctx_window_event_ex(
                 WindowEvent::Resumed => d.kind = 6,
                 WindowEvent::LowMemory => d.kind = 7,
                 WindowEvent::BackRequested => d.kind = 8,
+                WindowEvent::GpuLost(why) => {
+                    d.kind = 9;
+                    dropped = Some(why.into());
+                }
                 _ => return Err(invalid("window event kind requires a newer native library")),
             }
             crate::write_text(path, capacity, length, dropped.as_deref().unwrap_or(""))?;
@@ -1536,7 +1552,7 @@ mod tests {
 
     fn run(body: impl FnOnce(&mut ponko::prelude::Ctx, Rc<RefCell<Fake>>)) {
         let mut body = Some(body);
-        ponko::prelude::Game::new("window-ffi", 1, 1).run_headless(0, |ctx| {
+        ponko::prelude::Game::new("window-ffi", 1, 1).run_headless_with(0, |ctx| {
             let fake = Rc::new(RefCell::new(Fake {
                 monitors: true,
                 ..Default::default()
@@ -1687,7 +1703,10 @@ mod tests {
         run(|ctx, fake| {
             fake.borrow_mut().web = true;
             crate::ctx::with_ctx(ctx, |c| unsafe {
-                assert_eq!(ponko_ctx_window_set_position(c, 10, 10), PonkoStatus::PONKO_UNSUPPORTED);
+                assert_eq!(
+                    ponko_ctx_window_set_physical_position(c, 10, 10),
+                    PonkoStatus::PONKO_UNSUPPORTED
+                );
                 assert_eq!(
                     crate::ponko_last_error_kind(),
                     crate::PonkoErrorKind::PONKO_ERROR_UNSUPPORTED

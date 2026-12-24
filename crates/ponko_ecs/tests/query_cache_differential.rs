@@ -227,7 +227,7 @@ fn typed_filters() -> Vec<Typed> {
         typed!((With<M<0>>, Or<(With<M<0>>, With<M<5>>)>), |m| bit(m, 0)),
         typed!((Without<M<0>>, Or<(With<M<0>>, With<M<5>>)>), |m| !bit(m, 0)
             && bit(m, 5)),
-        // The inline limits: 8 `With`, 8 `Without`, 4 clauses of 4 terms.
+        // The widest tuples: 8 `With`, 8 `Without`; and the limit of 4 clauses of 4 terms.
         typed!(
             (
                 With<M<0>>,

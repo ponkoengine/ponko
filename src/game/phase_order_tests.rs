@@ -48,6 +48,7 @@ fn frame(game: &mut Game, ctx: &mut Ctx, ticks: u32) {
         seconds: 1.0 / 60.0,
         fixed_steps: ticks,
         alpha: 0.0,
+        game: 1.0 / 60.0,
     });
     game.run_systems(ctx, ticks);
     ctx.input.end_frame();
@@ -199,7 +200,7 @@ mod positional_audio {
                 let voices = ctx.audio.backend.spatial.voice_positions().len();
                 s.borrow_mut().push((started, voices));
             })
-            .run_headless(3, |ctx| {
+            .run_headless_with(3, |ctx| {
                 let sound = ctx.audio.create(100, &[0.0; 100]);
                 ctx.world.spawn((
                     Transform3D::default(),
@@ -305,11 +306,11 @@ fn builtin_animation_and_particles_run_between_frame_and_late_systems() {
     let rig = ctx.world.spawn((skeleton, animator));
     let emitter = ctx.world.spawn((
         Transform3D::default(),
-        ParticleEmitter3D::new(ParticleSettings3D {
+        ParticleEmitter3D::new(literal!(ParticleSettings3D {
             rate: 0.0,
             gravity: Vec3::ZERO,
             ..Default::default()
-        }),
+        })),
     ));
     let mut game = bare(Game::new("t", 1, 1))
         .system(move |ctx: &mut Ctx| {

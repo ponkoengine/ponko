@@ -72,7 +72,7 @@ compute passes, target cameras, global illumination and the shadow maps.
 The sun's cascades are fitted around every view, so the farther apart the
 cameras are, the coarser the shadows get; keep `Lighting::shadow_distance`
 close to what the players need. Point and spot light shadows go to the
-shadowed lights nearest any of the cameras (up to
+shadowed lights in any camera's view, nearest first (up to
 `Lighting::light_shadow_views` of them), in one shadow atlas drawn once a
 frame; each light's shadow is as sharp as the camera nearest it needs.
 
@@ -96,7 +96,8 @@ view can turn antialiasing off in its own `Post` instead.
 camera draws. Things are on layer 0 (`RenderLayers::DEFAULT`) unless they
 have a `RenderLayers` component; cameras draw every layer
 (`RenderLayers::ALL`) unless told otherwise. A thing is drawn by a camera
-when their layers share one.
+when their layers share one. That goes for models, sprites, text in the world,
+particles, trails and lines.
 
 <div class="lang-pair">
 <div>
@@ -128,6 +129,8 @@ ctx.scene3d.views.push(d3::View::new(map).with_post(cheap));
 </div>
 </div>
 
+With [fog of war](fog.md) the minimap shows the same fog as the big picture.
+
 A 3D model off a camera's layers still casts its shadow in that camera's
 picture: hide a player's own body from their first-person camera and
 their shadow stays on the ground.
@@ -138,7 +141,8 @@ their shadow stays on the ground.
 first (`with_clear`); without one it draws over what is there. What you
 draw goes on the layers set with `ctx.gfx.set_layers` (until you set them
 again; every frame starts on layer 0), and sprite entities on their
-`RenderLayers` component.
+`RenderLayers` component. Tile maps are on layer 0; each camera draws the
+tiles it sees, with [parallax](tiles.md#tilemaps) by its own position.
 
 <div class="lang-pair">
 <div>
@@ -303,8 +307,32 @@ about 0.6 ms of CPU, and the minimap 0.34 ms. Measure your own scene with
 the benchmark.
 
 The `split_screen` example (`cargo run --release --example split_screen
---features 3d`) has two or four players, a minimap and picking.
+--features 3d`) has up to four [players](controllers.md#local-multiplayer-slots-and-players)
+on one keyboard and controllers, a minimap and picking.
 
 In C and C++, `PonkoView2D` and `PonkoView3D` describe a view (versioned:
 start from `ponko_view2d_defaults()` / `ponko_view3d_defaults()`); see
 [C and C++](c-cpp.md) for the conventions.
+
+## Drawing inside another program
+
+With the `embed` feature a game draws into a texture of a program that has
+its own window and GPU device: a level editor's view, or a preview in a
+tool. Open the device with `ponko::embed::device_descriptor(&adapter)`, wrap
+it in a `Gpu`, and turn a `Game` into an `Embedded` one with
+`game.embed(&gpu, width, height)`. `Embedded::ctx` is its world and assets,
+`frame(dt)` draws it without ticking the simulation (`step` ticks it), and
+`view()` is what the host shows. The API page of `ponko::embed` has an
+example.
+
+### A game that runs on its own
+
+`embed` runs the game inside the tool, and a crash of one is a crash of both.
+`ponko::shown` is for a game that stays a program of its own while the tool
+shows its picture: the editor's Game tab. `Shown::listen(&gpu, wake)` waits for
+the game, which is started with the variable `PONKO_SHOWN_BY` set to
+`Shown::address()`. It then has no window: it sends its pictures, and takes
+the mouse, keyboard, text and controllers from the tool, and the size of the
+screen. On macOS the two share the textures, elsewhere the pictures are copied
+through memory they share. A picture is a frame of the tool old. Like
+`PONKO_CONTROL`, builds for players don't listen to the variable.

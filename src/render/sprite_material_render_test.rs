@@ -21,7 +21,7 @@ const CELL: u32 = 8;
 /// The background, sRGB 0.5 grey.
 const BACKGROUND: Color = Color::rgb(0.5, 0.5, 0.5);
 
-struct Rig {
+pub(super) struct Rig {
     device: wgpu::Device,
     queue: wgpu::Queue,
     texture_layout: wgpu::BindGroupLayout,
@@ -32,7 +32,7 @@ struct Rig {
 }
 
 impl Rig {
-    fn new(gpu: Option<super::render_test_support::TestGpu>) -> Option<Self> {
+    pub(super) fn new(gpu: Option<super::render_test_support::TestGpu>) -> Option<Self> {
         let gpu = gpu?;
         let (device, queue) = (gpu.device, gpu.queue);
         let (texture_layout, _, textures) = white_textures(&device, &queue);
@@ -54,8 +54,11 @@ impl Rig {
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        let shader =
-            crate::render::shader_code::ShaderCode::new(&device, Some("sprite.wgsl"), include_str!("sprite.wgsl"));
+        let shader = crate::render::shader_code::ShaderCode::new(
+            &device,
+            Some("sprite.wgsl"),
+            include_str!("../../crates/ponko_render/src/render/sprite.wgsl"),
+        );
         let pipeline = sprite_pipeline(&device, &layout, &shader, FORMAT);
         let looks = SpritePipelines::new(&device, &queue, &shader, &layout, &camera_layout, &texture_layout);
         Some(Self {
@@ -77,6 +80,11 @@ impl Rig {
     /// Adds a `width` x `height` texture of sRGB `rgba` texels (rows top
     /// to bottom), sampled nearest; returns its id.
     fn texture_sized(&mut self, width: u32, height: u32, rgba: &[u8]) -> u32 {
+        self.texture_filtered(width, height, rgba, wgpu::FilterMode::Nearest)
+    }
+
+    /// [`texture_sized`](Self::texture_sized), sampled with `filter`.
+    pub(super) fn texture_filtered(&mut self, width: u32, height: u32, rgba: &[u8], filter: wgpu::FilterMode) -> u32 {
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
             size: wgpu::Extent3d {
@@ -102,7 +110,11 @@ impl Rig {
             texture.size(),
         );
         let view = texture.create_view(&Default::default());
-        let sampler = self.device.create_sampler(&Default::default());
+        let sampler = self.device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: filter,
+            min_filter: filter,
+            ..Default::default()
+        });
         self.textures.push(GpuTexture {
             bind_group: self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
@@ -164,11 +176,18 @@ impl Rig {
     /// Draws `(texture, style, instance)`s over the grey background on a
     /// `size` target; returns its RGBA pixels.
     fn render(&mut self, size: (u32, u32), sprites: &[(u32, u32, SpriteInstance)]) -> Vec<u8> {
-        use wgpu::util::DeviceExt;
         let mut list = DrawList::default();
         for &(texture, style, sprite) in sprites {
             list.push_styled(texture, style, 0.0, sprite);
         }
+        let screen = crate::render::screen_projection(Vec2::new(size.0 as f32, size.1 as f32));
+        self.render_list(size, &mut list, screen)
+    }
+
+    /// Draws `list` through the camera `view_proj` over the grey background
+    /// on a `size` target; returns its RGBA pixels.
+    pub(super) fn render_list(&mut self, size: (u32, u32), list: &mut DrawList, view_proj: glam::Mat4) -> Vec<u8> {
+        use wgpu::util::DeviceExt;
         let (instances, batches) = list.finish();
         self.looks.prepare(&self.device, &self.textures, batches, FORMAT);
         let device = &self.device;
@@ -177,10 +196,9 @@ impl Rig {
             contents: bytemuck::cast_slice::<SpriteInstance, u8>(instances),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        let projection = crate::ctx::screen_projection(Vec2::new(size.0 as f32, size.1 as f32));
         let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
-            contents: bytemuck::cast_slice(&projection.to_cols_array()),
+            contents: bytemuck::cast_slice(&view_proj.to_cols_array()),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let camera = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -367,14 +385,17 @@ fn blend_modes_and_materials_draw_with_webgl2_limits() {
 #[test]
 fn the_examples_dissolve_burns_away_where_its_noise_is_below_the_progress() {
     let Some(mut rig) = Rig::new(gpu()) else { return };
-    rig.shader(0, include_str!("../../assets/shaders/sprite_dissolve.wgsl"))
+    let source = include_str!("../../assets/shaders/sprite_dissolve.wgsl");
+    let values = crate::render::ShaderValues::read(source).unwrap();
+    let place = &crate::render::shader_values::SPRITE;
+    rig.shader(0, &crate::render::shader_values::expanded(source, place).unwrap())
         .unwrap();
     // Noise 0.5 in sRGB: about 0.21 sampled.
     let noise = rig.texture([128, 128, 128, 255]);
-    let edge = Vec4::new(1.0, 0.0, 0.0, 1.0);
+    let edge = Color::rgb(1.0, 0.0, 0.0);
     let material = style_key(BlendMode::Alpha, Some(SpriteMaterial { id: 0 }));
     let burned = |rig: &mut Rig, progress: f32| {
-        let params = [Vec4::new(progress, 0.0, 0.0, 0.0), edge, Vec4::ZERO, Vec4::ZERO];
+        let params = values.numbers(&[("burned", progress.into()), ("glow", edge.into())]);
         rig.looks
             .set_material(&rig.device, &rig.queue, 0, Some(0), &params, [Some(noise), None]);
         rig.draw(&[(material, Color::WHITE)])[0]
@@ -413,12 +434,16 @@ fn flipped_sprites_show_their_image_mirrored_in_place() {
         .enumerate()
         .map(|(i, &(flip_x, flip_y, pivot))| {
             let at = Vec2::new(i as f32 * cell, 0.0) + pivot * cell;
-            let transform = Transform2D::at(at).scaled(Vec2::splat(4.0));
+            let transform = Transform2D::at(at).scaled(4.0);
             let sprite = Sprite::new(texture)
                 .with_pivot(pivot)
                 .with_flip_x(flip_x)
                 .with_flip_y(flip_y);
-            (id, 0, crate::ctx::sprite_instance(&transform, &sprite))
+            (
+                id,
+                0,
+                crate::ctx::sprite_instance(&Default::default(), &transform, &sprite),
+            )
         })
         .collect();
     let size = (CELL * cases.len() as u32, CELL);

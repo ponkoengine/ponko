@@ -38,7 +38,7 @@ const TIGHT: ImageLimits = ImageLimits::new(32, 1 << 20);
 #[test]
 fn a_source_with_tight_limits_refuses_its_large_picture_while_the_games_own_loads() {
     let _own = own();
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         // The same 64 x 64 picture, in a source with tight limits and in one without.
         ctx.assets
             .add_source_with_image_limits(MemorySource::new("mods").with("mod.png", png(64)), TIGHT);
@@ -71,7 +71,7 @@ fn a_source_with_tight_limits_refuses_its_large_picture_while_the_games_own_load
 #[test]
 fn a_picture_past_the_games_limits_says_they_are_the_games() {
     let _own = own();
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.set_image_limits(ImageLimits::new(48, 1 << 20));
         ctx.assets.add_source(MemorySource::new("mem").with("big.png", png(64)));
         let err = ctx.gfx.try_load_texture("big.png").unwrap_err();
@@ -90,7 +90,7 @@ fn a_picture_past_the_games_limits_says_they_are_the_games() {
 #[test]
 fn limits_can_be_set_before_the_source_is_added_and_taken_back() {
     let _own = own();
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         // A mod source is mounted later by the engine: its id is known now.
         ctx.assets.set_source_image_limits("late", TIGHT);
         assert_eq!(ctx.assets.source_image_limits("late"), Some(TIGHT));
@@ -106,7 +106,7 @@ fn limits_can_be_set_before_the_source_is_added_and_taken_back() {
 #[test]
 fn the_limits_in_force_list_the_games_and_each_sources_own() {
     let _own = own();
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         assert!(ctx.assets.image_limit_sources().is_empty());
         ctx.assets
             .set_source_image_limits("zeta", ImageLimits::new(64, 4 << 20));
@@ -125,7 +125,7 @@ fn the_limits_in_force_list_the_games_and_each_sources_own() {
 #[test]
 fn pictures_of_an_asset_group_decode_on_workers_under_their_sources_limits() {
     let _own = own();
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_background_source_with_image_limits(MemorySource::new("mods").with("mod.png", png(64)), TIGHT);
         ctx.assets
@@ -147,7 +147,7 @@ fn pictures_of_an_asset_group_decode_on_workers_under_their_sources_limits() {
 #[test]
 fn streamed_textures_decode_under_their_sources_limits() {
     let _own = own();
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_background_source_with_image_limits(MemorySource::new("mods").with("mod.png", png(64)), TIGHT);
         ctx.assets
@@ -174,7 +174,7 @@ fn streamed_textures_decode_under_their_sources_limits() {
 #[test]
 fn a_texture_array_reads_each_layer_under_its_sources_limits() {
     let _own = own();
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source_with_image_limits(
             MemorySource::new("mods").with("a.png", png(64)).with("b.png", png(64)),
             TIGHT,
@@ -191,7 +191,7 @@ fn a_texture_array_reads_each_layer_under_its_sources_limits() {
 #[test]
 fn a_game_gives_its_mods_tight_limits_and_reads_what_is_in_force() {
     let _own = own();
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         // ANCHOR: source_image_limits
         // Pictures from the mods (source id "mods") must be small: at most
         // 1 024 pixels a side and 8 MiB of pixels. Everything else follows

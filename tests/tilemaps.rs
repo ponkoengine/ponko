@@ -19,7 +19,7 @@ fn load(name: &str, options: &LevelOptions) -> Level {
     let mut level = None;
     let path = fixture(name);
     let options = options.clone();
-    Game::new("levels", 1, 1).run_headless(0, |ctx| {
+    Game::new("levels", 1, 1).run_headless_with(0, |ctx| {
         level = Some(ctx.assets.load_level(&path, &options).unwrap());
     });
     level.unwrap()
@@ -76,6 +76,7 @@ fn a_tmx_map_loads_its_layers_in_order_with_groups_flattened() {
     assert_eq!(layer(&level, "Background").parallax, vec2(0.5, 0.5));
     assert_eq!(layer(&level, "Background").properties.bool("far"), Some(true));
     assert_eq!(layer(&level, "Sky").parallax, Vec2::ZERO);
+    assert!(layer(&level, "Sky").repeat_x && !layer(&level, "Sky").repeat_y);
     assert!(matches!(&layer(&level, "Sky").kind, LayerKind::Image(i) if i.ends_with("tilemaps/tiles.png")));
 }
 
@@ -160,6 +161,8 @@ fn tiled_objects_have_centers_shapes_classes_and_typed_properties() {
 fn a_tmj_infinite_map_reads_chunks_left_of_the_origin_and_json_tilesets() {
     let level = load("level.tmj", &LevelOptions::default());
     let ground = layer(&level, "Ground");
+    let hills = layer(&level, "Hills");
+    assert!(hills.repeat_x && hills.repeat_y && !ground.repeat_x);
     assert_eq!(ground.offset, vec2(-64.0, 0.0), "the first chunk starts 4 tiles left");
     let t = tiles(&level, "Ground");
     assert_eq!(t.size, UVec2::new(8, 4));
@@ -229,7 +232,7 @@ fn ldtk_levels_are_picked_by_name_and_read_from_their_own_files() {
     assert!(external.files.iter().any(|f| f.ends_with("split/Level_1.ldtkl")));
 
     let path = fixture("world.ldtk");
-    Game::new("levels", 1, 1).run_headless(0, |ctx| {
+    Game::new("levels", 1, 1).run_headless_with(0, |ctx| {
         let err = ctx
             .assets
             .load_level(&path, &LevelOptions::default().level("Nope"))
@@ -241,7 +244,7 @@ fn ldtk_levels_are_picked_by_name_and_read_from_their_own_files() {
 
 #[test]
 fn files_that_are_not_levels_are_refused_with_the_reason() {
-    Game::new("levels", 1, 1).run_headless(0, |ctx| {
+    Game::new("levels", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("bad")
                 .with(
@@ -284,7 +287,7 @@ fn levels_whose_sizes_would_allocate_without_bound_are_refused() {
     let spaced_tileset_tmj = r#"{"type": "map", "width": 1, "height": 1, "tilewidth": 16, "tileheight": 16, "layers": [],
         "tilesets": [{"firstgid": 1, "name": "T", "image": "t.png", "tilewidth": 16000, "tileheight": 16000,
         "spacing": 1, "columns": 8, "tilecount": 64, "imagewidth": 1, "imageheight": 1}]}"#;
-    Game::new("levels", 1, 1).run_headless(0, |ctx| {
+    Game::new("levels", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("huge")
                 .with("layer.ldtk", huge_layer_ldtk)
@@ -304,9 +307,21 @@ fn levels_whose_sizes_would_allocate_without_bound_are_refused() {
 
 fn spawned(name: &str, options: LevelOptions, at: Vec2) -> World {
     let path = fixture(name);
-    Game::new("levels", 1, 1).run_headless(0, move |ctx| {
+    Game::new("levels", 1, 1).run_headless_with(0, move |ctx| {
         ctx.spawn_level_with(&path, at, options).unwrap();
     })
+}
+
+#[test]
+fn a_line_drawn_on_an_object_layer_is_a_path_to_go_along() {
+    let mut world = spawned("level.tmj", LevelOptions::default(), Vec2::ZERO);
+    let mut lines = world.query::<(&LevelObject, &Path)>();
+    let (object, path) = lines.iter().find(|(o, _)| o.name == "Path").expect("the line");
+    let ObjectShape::Polyline(points) = &object.shape else {
+        panic!("{:?}", object.shape)
+    };
+    let own: Vec<Vec2> = path.points().iter().map(|p| p.truncate()).collect();
+    assert_eq!((&own, path.is_closed()), (points, false));
 }
 
 #[test]
@@ -327,6 +342,8 @@ fn spawned_tmx_layers_become_tile_maps_stacked_by_z() {
         z("Ground") < 0.0 && z("Foreground") > 0.0,
         "objects (and sprites) are at z 0"
     );
+    let repeating = world.query::<&TileMap>().iter().filter(|m| m.repeat_x).count();
+    assert_eq!(repeating, 1, "the sky");
     let fg = maps.iter().find(|m| m.0 == "Foreground").unwrap();
     assert_eq!(fg.2, vec2(100.0, -4.0));
     assert_eq!(maps.iter().find(|m| m.0 == "Background").unwrap().3, vec2(0.5, 0.5));
@@ -351,6 +368,34 @@ fn spawned_tmx_layers_become_tile_maps_stacked_by_z() {
         .cloned()
         .expect("the spaced tileset, repacked to 2 x 16 px");
     assert_eq!(spaced.get(6, 4), Some(1));
+}
+
+#[test]
+fn levels_share_the_texture_of_a_spaced_tileset() {
+    let path = fixture("level.tmx");
+    Game::new("levels", 1, 1)
+        .setup(move |ctx| {
+            let spaced = |ctx: &Ctx, root: Entity| {
+                let entities = &ctx.world.get::<LevelRoot>(root).unwrap().entities;
+                let mut maps = entities.iter().filter_map(|&e| ctx.world.get::<TileMap>(e));
+                maps.find(|m| m.sheet.texture.width() == 32).unwrap().sheet.texture
+            };
+            let first = ctx.spawn_level(&path, Vec2::ZERO).unwrap();
+            let live = ctx.live_counts().textures;
+            for _ in 0..20 {
+                let again = ctx.spawn_level(&path, Vec2::ZERO).unwrap();
+                assert_eq!(spaced(ctx, again), spaced(ctx, first));
+                assert!(ctx.despawn_level(again));
+            }
+            assert_eq!(ctx.live_counts().textures, live);
+            // The level still there kept its texture; one the game frees is made again.
+            let texture = spaced(ctx, first);
+            assert!(ctx.is_live(texture));
+            ctx.free(texture);
+            let again = ctx.spawn_level(&path, Vec2::ZERO).unwrap();
+            assert!(ctx.is_live(spaced(ctx, again)));
+        })
+        .run_headless(0);
 }
 
 #[test]
@@ -385,7 +430,7 @@ struct Pickup {
 #[test]
 fn objects_of_a_class_spawn_as_its_prefab_with_their_level_object() {
     let path = fixture("level.tmx");
-    let mut world = Game::new("levels", 1, 1).run_headless(0, move |ctx| {
+    let mut world = Game::new("levels", 1, 1).run_headless_with(0, move |ctx| {
         ctx.world.reflect::<Pickup>();
         let prefab = r#"{"format": "ponko-prefab", "version": 1, "components": {"Pickup": {"value": 1}}}"#;
         ctx.assets
@@ -402,10 +447,193 @@ fn objects_of_a_class_spawn_as_its_prefab_with_their_level_object() {
     assert!(coins.contains(&(vec2(48.0, 40.0), 10)));
 }
 
+/// A Tiled map with `attributes`, `tileset`'s own, and `layer` in it.
+fn odd_map(attributes: &str, tileset: &str, layer: &str) -> String {
+    format!(
+        r#"<map orientation="orthogonal" width="2" height="1" {attributes}>
+        <tileset firstgid="1" name="t" tilewidth="16" tileheight="16" {tileset}>
+        <image source="things.png" width="32" height="16"/></tileset>{layer}</map>"#
+    )
+}
+
+#[test]
+fn tiled_maps_with_odd_sizes_are_errors_that_name_the_file() {
+    let good = r#"tilewidth="16" tileheight="16""#;
+    let set = r#"tilecount="2" columns="2""#;
+    let layer =
+        |size: &str, csv: &str| format!(r#"<layer name="Ground" {size}><data encoding="csv">{csv}</data></layer>"#);
+    let chunks = |chunks: &str| {
+        format!(r#"<layer name="Ground" width="2" height="1"><data encoding="csv">{chunks}</data></layer>"#)
+    };
+    let maps = [
+        (
+            "no layer width",
+            odd_map(good, set, &layer(r#"width="0" height="1""#, "1,2")),
+        ),
+        (
+            "no layer height",
+            odd_map(good, set, &layer(r#"width="2" height="0""#, "1,2")),
+        ),
+        (
+            "a tile too few",
+            odd_map(good, set, &layer(r#"width="2" height="1""#, "1")),
+        ),
+        (
+            "a tile too many",
+            odd_map(good, set, &layer(r#"width="2" height="1""#, "1,2,1")),
+        ),
+        (
+            "no number",
+            odd_map(good, set, &layer(r#"width="nan" height="1""#, "1,2")),
+        ),
+        (
+            "a huge layer",
+            odd_map(good, set, &layer(r#"width="1e30" height="1""#, "1,2")),
+        ),
+        (
+            "no chunk width",
+            odd_map(
+                good,
+                set,
+                &chunks(r#"<chunk x="0" y="0" width="0" height="1">1,2</chunk>"#),
+            ),
+        ),
+        (
+            "chunks far apart",
+            odd_map(
+                good,
+                set,
+                &chunks(
+                    r#"<chunk x="-4000000000" y="0" width="1" height="1">1</chunk><chunk x="294967296" y="0" width="1" height="1">1</chunk>"#,
+                ),
+            ),
+        ),
+        ("no tile size", odd_map(r#"tilewidth="0" tileheight="16""#, set, "")),
+        (
+            "an endless tile size",
+            odd_map(r#"tilewidth="inf" tileheight="16""#, set, ""),
+        ),
+        (
+            "endless groups",
+            odd_map(good, set, &("<group>".repeat(500_000) + &"</group>".repeat(500_000))),
+        ),
+        (
+            "a huge tileset",
+            odd_map(good, r#"tilecount="4000000000" columns="4000000000""#, ""),
+        ),
+    ];
+    Game::new("levels", 1, 1).run_headless_with(0, move |ctx| {
+        for (what, map) in maps {
+            ctx.assets.add_source(MemorySource::new(what).with("odd.tmx", map));
+            let error = ctx.assets.load_level("odd.tmx", &LevelOptions::default());
+            let error = error.expect_err(what).to_string();
+            assert!(error.contains("odd.tmx"), "{what}: {error}");
+        }
+    });
+}
+
+#[test]
+fn odd_numbers_in_tilesets_and_objects_dont_stop_a_level() {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::new(32, 16)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let map = odd_map(
+        r#"tilewidth="16" tileheight="16""#,
+        r#"tilecount="2" columns="2" margin="4294967295" spacing="4294967295""#,
+        r#"<layer name="Ground" width="2" height="1"><data encoding="csv">1,2</data></layer>
+        <objectgroup name="collision">
+        <object id="1" x="nan" y="0" width="-inf" height="16"/>
+        <object id="2" gid="1" x="0" y="0" width="-16" height="1e40" rotation="nan"/>
+        <object id="3" x="0" y="0"><polygon points="0,0 nan,8 8,8"/></object></objectgroup>"#,
+    );
+    let mut world = Game::new("levels", 1, 1).run_headless_with(3, move |ctx| {
+        if ctx.world.query::<&TileMap>().iter().count() > 0 {
+            return;
+        }
+        ctx.assets.add_source(
+            MemorySource::new("maps")
+                .with("things.png", png.get_ref().clone())
+                .with("odd.tmx", map.clone()),
+        );
+        ctx.spawn_level("odd.tmx", Vec2::ZERO).unwrap();
+    });
+    let places: Vec<Vec2> = (world.query::<(&LevelObject, &Transform2D)>().iter())
+        .map(|(_, t)| t.position)
+        .collect();
+    assert_eq!(places.len(), 3);
+    assert!(places.iter().all(|p| p.is_finite()), "{places:?}");
+}
+
+#[test]
+fn a_placed_tile_brings_its_class_and_properties_to_the_object() {
+    let tileset = r#"<tileset name="things" tilewidth="16" tileheight="16" tilecount="2" columns="2">
+        <image source="things.png" width="32" height="16"/>
+        <tile id="1" type="Coin"><properties>
+        <property name="value" type="int" value="7"/><property name="sound" value="coin.wav"/></properties></tile></tileset>"#;
+    // The template's tileset isn't one of the map's.
+    let template = r#"<template><tileset firstgid="1" source="things.tsx"/>
+        <object gid="2" width="16" height="16"><properties>
+        <property name="value" type="int" value="3"/></properties></object></template>"#;
+    let map = r#"<map orientation="orthogonal" width="1" height="1" tilewidth="16" tileheight="16">
+        <tileset firstgid="1" name="own" tilewidth="16" tileheight="16" tilecount="2" columns="2">
+        <image source="things.png" width="32" height="16"/>
+        <tile id="1" type="Coin"><properties>
+        <property name="value" type="int" value="7"/><property name="sound" value="coin.wav"/></properties></tile></tileset>
+        <objectgroup name="Things">
+        <object id="1" gid="2" x="0" y="16" width="16" height="16"/>
+        <object id="2" gid="2" x="16" y="16" width="16" height="16"><properties>
+        <property name="value" type="int" value="50"/></properties></object>
+        <object id="3" type="Chest" gid="2" x="32" y="16" width="16" height="16"/>
+        <object id="4" gid="1" x="48" y="16" width="16" height="16"/>
+        <object id="5" template="coin.tx" x="64" y="16"/></objectgroup></map>"#;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::new(32, 16)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let mut world = Game::new("levels", 1, 1).run_headless_with(0, move |ctx| {
+        coins(ctx);
+        ctx.assets.add_source(
+            MemorySource::new("maps")
+                .with("things.png", png.into_inner())
+                .with("map.tmx", map)
+                .with("things.tsx", tileset)
+                .with("coin.tx", template),
+        );
+        ctx.spawn_level_with("map.tmx", Vec2::ZERO, coin_options()).unwrap();
+    });
+    let mut found: Vec<(u32, String, Option<i64>, Option<String>, bool)> = world
+        .query::<(&LevelObject, Option<&Pickup>)>()
+        .iter()
+        .map(|(o, coin)| {
+            let sound = o.properties.str("sound").map(str::to_string);
+            (
+                o.id as u32,
+                o.class.clone(),
+                o.properties.i64("value"),
+                sound,
+                coin.is_some(),
+            )
+        })
+        .collect();
+    found.sort();
+    let sound = || Some("coin.wav".to_string());
+    assert_eq!(
+        found,
+        [
+            (1, "Coin".into(), Some(7), sound(), true),
+            (2, "Coin".into(), Some(50), sound(), true),
+            (3, "Chest".into(), Some(7), sound(), false),
+            (4, String::new(), None, None, false),
+            (5, "Coin".into(), Some(3), sound(), true),
+        ]
+    );
+}
+
 #[test]
 fn spawned_ldtk_levels_split_stacked_tiles_into_maps_and_despawn_cleanly() {
     let path = fixture("world.ldtk");
-    let mut world = Game::new("levels", 1, 1).run_headless(0, move |ctx| {
+    let mut world = Game::new("levels", 1, 1).run_headless_with(0, move |ctx| {
         let root = ctx.spawn_level(&path, Vec2::ZERO).unwrap();
         let decor = ctx
             .world
@@ -454,7 +682,7 @@ fn ldtk_int_grid_values_and_tile_tags_are_solid_by_name() {
 
 #[test]
 fn tile_maps_merge_solid_tiles_into_few_rectangles() {
-    Game::new("solid", 1, 1).run_headless(0, |ctx| {
+    Game::new("solid", 1, 1).run_headless_with(0, |ctx| {
         let tex = ctx.gfx.create_texture(32, 16, &[255; 32 * 16 * 4]);
         let mut map = TileMap::new(SpriteSheet::new(tex, 16, 16), 10, 10);
         for i in 0..10 {
@@ -478,7 +706,7 @@ fn sheet(ctx: &mut Ctx) -> SpriteSheet {
 
 #[test]
 fn four_neighbour_autotiles_pick_frames_by_their_neighbours() {
-    Game::new("auto", 1, 1).run_headless(0, |ctx| {
+    Game::new("auto", 1, 1).run_headless_with(0, |ctx| {
         let rows = ["....", ".##.", ".#..", "...."];
         let filled = |x: u32, y: u32| rows[y as usize].as_bytes()[x as usize] == b'#';
         let rule = AutoTile::four(std::array::from_fn(|m| 100 + m as u16)).outside(false);
@@ -513,7 +741,7 @@ fn eight_neighbour_autotiles_ignore_corners_without_both_sides() {
 
 #[test]
 fn painting_an_autotile_redoes_its_neighbours() {
-    Game::new("auto", 1, 1).run_headless(0, |ctx| {
+    Game::new("auto", 1, 1).run_headless_with(0, |ctx| {
         let rule = AutoTile::four(std::array::from_fn(|m| 100 + m as u16)).outside(false);
         let mut map = TileMap::new(sheet(ctx), 3, 1);
         map.paint_autotile(&rule, 0, 0, true);
@@ -532,7 +760,7 @@ fn painting_an_autotile_redoes_its_neighbours() {
 
 #[test]
 fn parallax_maps_follow_the_camera_by_their_factor() {
-    Game::new("parallax", 800, 600).run_headless(1, |ctx| {
+    Game::new("parallax", 800, 600).run_headless_with(1, |ctx| {
         let s = sheet(ctx);
         let mut sky = TileMap::new(s, 10, 10);
         sky.tiles.fill(0);
@@ -548,8 +776,29 @@ fn parallax_maps_follow_the_camera_by_their_factor() {
 }
 
 #[test]
+fn a_new_tile_does_not_keep_the_flip_of_the_one_before_it() {
+    Game::new("flips", 1, 1).run_headless_with(0, |ctx| {
+        let mut map = TileMap::new(sheet(ctx), 3, 3);
+        let turned = TileMap::FLIP_X | TileMap::FLIP_DIAGONAL;
+        for i in 0..9 {
+            map.set_flipped(i % 3, i / 3, Some(1), turned);
+        }
+        map.set(0, 0, None);
+        assert_eq!(map.flip(0, 0), 0, "a cleared cell");
+        map.set(0, 0, Some(2));
+        assert_eq!((map.get(0, 0), map.flip(0, 0)), (Some(2), 0));
+        assert_eq!(map.flip(1, 0), turned, "the others stay");
+        let rule = AutoTile::four(std::array::from_fn(|mask| mask as u16));
+        map.paint_autotile(&rule, 1, 1, true);
+        assert_eq!(map.flip(1, 1), 0);
+        map.autotile(&rule, |_, y| y == 2);
+        assert_eq!([0, 1, 2].map(|x| map.flip(x, 2)), [0; 3]);
+    });
+}
+
+#[test]
 fn animated_and_flipped_tiles_draw_one_sprite_each() {
-    Game::new("anim", 800, 600).run_headless(1, |ctx| {
+    Game::new("anim", 800, 600).run_headless_with(1, |ctx| {
         let mut map = TileMap::new(sheet(ctx), 4, 4);
         map.tiles.fill(3);
         map.animate(3, &[(3, 0.1), (4, 0.1)]);
@@ -593,7 +842,7 @@ fn edit_and_run(dir: &std::path::Path, edit: impl Fn() + 'static) -> (Vec<u64>, 
                 edit();
             }
         })
-        .run_headless(5, move |ctx| {
+        .run_headless_with(5, move |ctx| {
             ctx.spawn_level(&path, Vec2::ZERO).unwrap();
         });
     let roots: Vec<LevelRoot> = world.query::<&LevelRoot>().iter().cloned().collect();
@@ -646,7 +895,7 @@ fn a_broken_edit_keeps_the_old_level() {
 
 #[test]
 fn the_example_level_loads_with_its_coins_and_animated_water() {
-    let mut world = Game::new("meadow", 1, 1).run_headless(0, |ctx| {
+    let mut world = Game::new("meadow", 1, 1).run_headless_with(0, |ctx| {
         ctx.spawn_level("levels/meadow.tmx", Vec2::ZERO).unwrap();
     });
     let coins = world
@@ -688,14 +937,14 @@ fn a_world_save_holds_the_gameplay_entities_not_the_level() {
     let path = fixture("level.tmx");
     let mut ids = Vec::new();
     let mut save = serde_json::Value::Null;
-    Game::new("levels", 1, 1).run_headless(0, |ctx| {
+    Game::new("levels", 1, 1).run_headless_with(0, |ctx| {
         coins(ctx);
         ctx.spawn_level_with(&path, Vec2::ZERO, coin_options()).unwrap();
         assert!(ctx.world.query::<&TileMap>().iter().count() > 0);
         ids.push(ctx.world.spawn((Transform2D::at(vec2(8.0, 8.0)), Hero { lives: 3 })));
         ids.push(ctx.world.spawn((Transform2D::at(vec2(30.0, 8.0)),)));
         ids.extend(ctx.world.query::<(Entity, &Pickup)>().iter().map(|(e, _)| e));
-        save = ctx.world.save();
+        save = ctx.world.save().unwrap();
     });
     // The hero, the plain entity and the two coins the level spawned as
     // prefabs: no layers, no plain objects, no root.
@@ -720,24 +969,24 @@ fn a_loaded_save_and_the_level_respawned_without_its_saved_objects_make_the_leve
     let path = fixture("level.tmx");
     let mut save = serde_json::Value::Null;
     let mut kept = None;
-    Game::new("levels", 1, 1).run_headless(0, |ctx| {
+    Game::new("levels", 1, 1).run_headless_with(0, |ctx| {
         coins(ctx);
         ctx.spawn_level_with(&path, Vec2::ZERO, coin_options()).unwrap();
         // One coin collected before the save.
         let coins: Vec<Entity> = ctx.world.query::<(Entity, &Pickup)>().iter().map(|(e, _)| e).collect();
         ctx.world.despawn(coins[0]);
         kept = Some(coins[1]);
-        save = ctx.world.save();
+        save = ctx.world.save().unwrap();
     });
     let reference_count = {
         let path = path.clone();
-        let mut world = Game::new("levels", 1, 1).run_headless(0, move |ctx| {
+        let mut world = Game::new("levels", 1, 1).run_headless_with(0, move |ctx| {
             coins(ctx);
             ctx.spawn_level_with(&path, Vec2::ZERO, coin_options()).unwrap();
         });
         world.query::<&TileMap>().iter().count()
     };
-    let mut world = Game::new("levels", 1, 1).run_headless(0, |ctx| {
+    let mut world = Game::new("levels", 1, 1).run_headless_with(0, |ctx| {
         coins(ctx);
         ctx.world.load(&save).unwrap();
         assert_eq!(ctx.world.query::<&TileMap>().iter().count(), 0, "the save has no level");
@@ -755,12 +1004,12 @@ fn a_loaded_save_and_the_level_respawned_without_its_saved_objects_make_the_leve
     // The plain objects come from the file; the coins' objects don't.
     assert_eq!(world.query::<&LevelObject>().iter().count(), 3);
     // Saving again still holds only the coin.
-    assert_eq!(world.save()["entities"].as_array().unwrap().len(), 1);
+    assert_eq!(world.save().unwrap()["entities"].as_array().unwrap().len(), 1);
 }
 
 #[test]
 fn ldtk_world_layout_preserves_free_offsets_and_accumulates_linear_sizes() {
-    Game::new("layout", 1, 1).run_headless(0, |ctx| {
+    Game::new("layout", 1, 1).run_headless_with(0, |ctx| {
         let path = fixture("layout.ldtk");
         let worlds = ctx.assets.load_ldtk_worlds(&path).unwrap();
         assert_eq!((&worlds[0].identifier[..], &worlds[0].iid[..]), ("Hub", "hub"));
@@ -786,7 +1035,7 @@ struct PickupStats {
 #[test]
 fn ldtk_fields_fill_reflected_components_at_the_authored_world_position() {
     use ponko::reflect::WorldReflect as _;
-    Game::new("layout", 1, 1).run_headless(0, |ctx| {
+    Game::new("layout", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<PickupStats>();
         let options = LevelOptions::default()
             .level("hub-room")
@@ -810,7 +1059,7 @@ fn ldtk_fields_fill_reflected_components_at_the_authored_world_position() {
 
 #[test]
 fn ldtk_bad_reflection_leaves_no_partial_level() {
-    Game::new("layout", 1, 1).run_headless(0, |ctx| {
+    Game::new("layout", 1, 1).run_headless_with(0, |ctx| {
         let options = LevelOptions::default().reflect_entity("Pickup", "Missing");
         let err = ctx
             .spawn_level_with(&fixture("layout.ldtk"), Vec2::ZERO, options)
@@ -859,7 +1108,7 @@ fn ldtk_reload_applies_world_placement_and_rolls_back_bad_reflected_fields() {
                 _ => {}
             }
         })
-        .run_headless(4, |ctx| {
+        .run_headless_with(4, |ctx| {
             ctx.world.reflect::<PickupStats>();
             let options = LevelOptions::default()
                 .at_ldtk_position()
@@ -903,7 +1152,7 @@ fn ldtk_external_level_files_hot_reload_without_replacing_the_root() {
             2 => assert!(ctx.assets.reloaded_files().contains(&watched)),
             _ => {}
         })
-        .run_headless(3, |ctx| {
+        .run_headless_with(3, |ctx| {
             let world = &ctx.assets.load_ldtk_worlds(&name).unwrap()[0];
             assert_eq!(world.layout, ponko::tilemap::LdtkLayout::GridVania);
             assert_eq!(world.grid_size, UVec2::splat(32));
@@ -919,4 +1168,30 @@ fn ldtk_external_level_files_hot_reload_without_replacing_the_root() {
         vec2(81., 37.)
     );
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_solid_tiled_group_makes_its_layers_solid() {
+    let layer = |name: &str, own: &str| {
+        format!(r#"<layer name="{name}" width="1" height="1">{own}<data encoding="csv">1</data></layer>"#)
+    };
+    let solid = |is: bool| format!(r#"<properties><property name="solid" type="bool" value="{is}"/></properties>"#);
+    let map = format!(
+        r#"<map orientation="orthogonal" width="1" height="1" tilewidth="8" tileheight="8">
+        <tileset firstgid="1" name="t" tilewidth="8" tileheight="8" tilecount="1" columns="1"><image source="t.png" width="8" height="8"/></tileset>
+        <group name="Walls">{}<group name="Inner">{}</group>{}</group>{}</map>"#,
+        solid(true),
+        layer("Deep", ""),
+        layer("Soft", &solid(false)),
+        layer("Beside", ""),
+    );
+    Game::new("groups", 1, 1).run_headless_with(0, |ctx| {
+        ctx.assets
+            .add_source(ponko::assets::MemorySource::new("maps").with("map.tmx", map));
+        let level = ctx.assets.load_level("map.tmx", &Default::default()).unwrap();
+        let solid: Vec<_> = level.layers.iter().map(|l| l.properties.bool("solid")).collect();
+        assert_eq!(solid, [Some(true), Some(false), None]);
+        let rects = level.solid_rects(&ponko::tilemap::LevelOptions::default());
+        assert_eq!(rects, [Rect::new(0.0, 0.0, 8.0, 8.0)]);
+    });
 }

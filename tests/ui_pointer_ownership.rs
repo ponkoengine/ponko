@@ -300,7 +300,7 @@ fn run(scenario: InputScenario, frames: u64) -> Vec<(bool, bool, bool)> {
         .headless_frames(true)
         .input_scenario(scenario)
         .system(probe)
-        .run_headless(frames, |ctx| {
+        .run_headless_with(frames, |ctx| {
             ctx.world.insert_resource(Seen::default());
             ctx.ui = desk().ui;
         });
@@ -370,7 +370,7 @@ fn a_drag_from_an_immediate_widget_stays_the_uis_off_it() {
         .input_scenario(scenario)
         .system(probe)
         .system(tools)
-        .run_headless(8, |ctx| ctx.world.insert_resource(Seen::default()));
+        .run_headless_with(8, |ctx| ctx.world.insert_resource(Seen::default()));
     let pointer: Vec<bool> = world.remove_resource::<Seen>().unwrap().0.iter().map(|s| s.0).collect();
     assert_eq!(
         &pointer[1..8],

@@ -3,13 +3,12 @@
 //!
 //! Five layers, each a [`Plugin`], gathered by [`ShardGrove`]:
 //!
-//! 1. [`Controls`]: `read_input` (frame system) turns named actions from the
-//!    keyboard and gamepad into an [`Intent`]; `menus` turns clicks on the
-//!    retained UI's buttons into [`Menu`] choices on the same `Intent`.
+//! 1. [`Controls`]: the actions by name, and the keys, buttons and on-screen
+//!    controls bound to them.
 //! 2. [`Rules`]: `rules` (sim system) is the whole game. It reads only the
-//!    `Intent`, the world and the physics results, so a test can write the
-//!    `Intent` itself. `step_crawlers` moves the enemies on the navigation
-//!    mesh while the game is being played.
+//!    actions, the [`Menu`] events, the world and the physics results, so a
+//!    test can play it with the same input. `step_crawlers` moves the enemies
+//!    on the navigation mesh while the game is being played.
 //! 3. [`Presentation`]: the cameras, the spinning shards, the gate, the
 //!    enemies' hum and the pulse's sparks. None of it changes the game.
 //! 4. [`Screens`]: the title, pause, settings and end menus and the HUD
@@ -37,7 +36,7 @@ pub mod smoke;
 
 use ponko::anim::{
     AnimationClip, AnimationCondition, AnimationGraph, AnimationParameter, AnimationState, AnimationTransition,
-    Animator, Motion, ParamId, Skeleton, StateId,
+    Animator, CharacterAnimator, Motion, ParamId, Skeleton, StateId,
 };
 use ponko::audio::{AudioEffects, AudioRolloff};
 use ponko::d3::*;
@@ -46,7 +45,7 @@ use ponko::particles::{ParticleCurve, ParticleGradient};
 use ponko::prelude::*;
 use ponko::render::{GraphicsQuality, MaterialDesc, Mesh, MeshData};
 use ponko::storage::Storage;
-use ponko::ui::{UiScreenTransition, UiTheme, UiTransition};
+use ponko::ui::{ToastKind, UiScreenTransition};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -64,6 +63,8 @@ pub const WALK_SPEED: f32 = 4.5;
 pub const JUMP_SPEED: f32 = 5.0;
 /// How fast the view turns, in radians per second.
 pub const TURN_SPEED: f32 = 2.2;
+/// How fast a character turns to where it walks, in radians per second.
+pub const FACE_SPEED: f32 = 15.0;
 /// Hits the warden takes before the run is lost.
 pub const MAX_HEALTH: u32 = 3;
 /// Seconds after a hit in which nothing hurts.
@@ -117,8 +118,6 @@ pub const CRAWLER_ROUTES: [[Vec3; 2]; 4] = [
 pub const LEVEL: &str = "shard_grove/grove.glb";
 pub const WARDEN: &str = "shard_grove/warden.glb";
 pub const CRAWLER: &str = "shard_grove/crawler.glb";
-/// The name of the game's folder in the player's data folder.
-pub const APP_ID: &str = "shard-grove";
 /// The run, written at the shrines.
 pub const SAVE_FILE: &str = "save.json";
 /// The settings menu's choices.
@@ -144,7 +143,7 @@ pub enum Screen {
     Lost,
 }
 
-/// A choice on a menu: a button, or Escape.
+/// An event: a choice on a menu, a button or Escape. `menus` sends it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Menu {
     NewGame,
@@ -156,21 +155,8 @@ pub enum Menu {
     TryAgain,
     CycleQuality,
     CycleVolume,
+    CycleFrameRate,
     Back,
-}
-
-/// What the player wants this tick. Presses are latched until the rules
-/// use them; the axes are what is held.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Intent {
-    /// x right, y forward, relative to the view.
-    pub movement: Vec2,
-    /// Turns the view: positive to the right.
-    pub turn: f32,
-    pub jump: bool,
-    pub pulse: bool,
-    pub pause: bool,
-    pub menu: Option<Menu>,
 }
 
 /// The run: what a save holds.
@@ -214,17 +200,23 @@ pub struct Save {
 #[serde(default)]
 pub struct Settings {
     /// An index into [`GraphicsQuality::ALL`]; `None` until the player picks
-    /// one: the preset recommended for the GPU (on the web, `Low`).
+    /// one: the engine chooses what the GPU can draw.
     pub quality: Option<usize>,
     /// 0 to 1, for every sound.
     pub volume: f32,
+    /// Frames a second at most, one of [`FRAME_RATES`]; `None` doesn't limit.
+    pub frame_rate: Option<f32>,
 }
+
+/// The settings menu's frame rate limits.
+pub const FRAME_RATES: [Option<f32>; 4] = [None, Some(30.0), Some(60.0), Some(120.0)];
 
 impl Default for Settings {
     fn default() -> Self {
         Settings {
             quality: None,
             volume: 0.8,
+            frame_rate: None,
         }
     }
 }
@@ -248,7 +240,7 @@ pub enum SaveStatus {
     Recovered(String),
 }
 
-/// What happened, for the HUD's message line, the tests and the smoke report.
+/// What happened, for the tests and the smoke report.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Tally {
     pub pulses: u32,
@@ -261,35 +253,29 @@ pub struct Tally {
     pub wins: u32,
 }
 
-/// A line of text shown for a few seconds.
-#[derive(Debug, Clone, Default)]
-pub struct Notice {
-    pub text: String,
-    pub seconds: f32,
-}
-
-/// The way the camera looks, around the warden (0 looks along -Z).
-#[derive(Debug, Clone, Copy, Default)]
-pub struct View {
-    pub yaw: f32,
-}
-
 // ---- components ------------------------------------------------------------------
 
 /// The player's character. Its position is its `Transform`, its motion its
 /// `Character`; this is the rest of its state.
-#[derive(Component, Debug, Clone, Default)]
+#[derive(Component, Debug, Clone)]
 pub struct Warden {
-    /// The way it faces: a turn about +Y (0 looks along +Z, see
-    /// [`facing_of`]).
-    pub facing: f32,
-    /// Seconds of knockback left, and its velocity.
-    pub knocked: f32,
+    /// Thrown back until this is ready again, with this velocity.
+    pub knocked: Cooldown,
     pub knock: Vec3,
-    /// Seconds in which nothing hurts.
-    pub invulnerable: f32,
-    /// Seconds until the next pulse.
-    pub cooldown: f32,
+    /// A hit counts when this is ready.
+    pub hurt: Cooldown,
+    pub pulse: Cooldown,
+}
+
+impl Default for Warden {
+    fn default() -> Self {
+        Self {
+            knocked: Cooldown::new(KNOCKBACK_TIME),
+            knock: Vec3::ZERO,
+            hurt: Cooldown::new(INVULNERABLE),
+            pulse: Cooldown::new(PULSE_COOLDOWN),
+        }
+    }
 }
 
 /// An enemy: walks its route, chases the warden, hurts on touch.
@@ -298,8 +284,8 @@ pub struct Crawler {
     pub route: [Vec3; 2],
     /// The point of the route it walks to.
     pub leg: usize,
-    /// Seconds of stun left.
-    pub stun: f32,
+    /// Stunned until this is ready again.
+    pub stun: Cooldown,
     pub chasing: bool,
     /// Where it was last tick, to face the way it moves.
     pub last: Vec3,
@@ -323,10 +309,6 @@ pub struct GateGlow;
 #[derive(Component, Debug, Clone, Copy)]
 pub struct RunEntity;
 
-/// The emitter of the pulse's sparks.
-#[derive(Component, Debug, Clone, Copy)]
-pub struct PulseSparks;
-
 // ---- assets ----------------------------------------------------------------------
 
 /// The warden's animation parameters and states.
@@ -341,25 +323,14 @@ pub mod warden_anim {
     pub const FLINCH: StateId = StateId(3);
 }
 
-/// The crawlers' animation parameters and states.
-pub mod crawler_anim {
-    use super::*;
-    pub const MOVING: ParamId = ParamId(0);
-    pub const STUNNED: ParamId = ParamId(1);
-    pub const IDLE: StateId = StateId(0);
-    pub const CRAWL: StateId = StateId(1);
-    pub const DAZED: StateId = StateId(2);
-}
-
 /// Everything loaded once.
 #[derive(Clone)]
 pub struct GroveAssets {
     pub warden: Mesh,
     pub warden_skeleton: Skeleton,
     pub warden_graph: Arc<AnimationGraph>,
-    pub crawler: Mesh,
-    pub crawler_skeleton: Skeleton,
-    pub crawler_graph: Arc<AnimationGraph>,
+    /// Its clips play by name; the graph is for the warden's more.
+    pub crawler: CharacterAnimator,
     pub shard: Mesh,
     pub sounds: Sounds,
 }
@@ -435,45 +406,13 @@ pub fn warden_graph(skeleton: &Skeleton, clip: &mut dyn FnMut(&str) -> Animation
 }
 // ANCHOR_END: warden_graph
 
-/// The crawlers' state machine: idle and crawl switched by moving; dazed
-/// while stunned.
-pub fn crawler_graph(clip: &mut dyn FnMut(&str) -> AnimationClip) -> Arc<AnimationGraph> {
-    use crawler_anim::*;
-    let states = vec![
-        AnimationState::new(Motion::Clip(clip("idle"))),
-        AnimationState::new(Motion::Clip(clip("crawl"))),
-        AnimationState::new(Motion::Clip(clip("stunned"))),
-    ];
-    let when = |from, to, condition| {
-        AnimationTransition::new(from, to)
-            .with_condition(condition)
-            .with_duration(0.15)
-    };
-    let transitions = vec![
-        when(IDLE, CRAWL, AnimationCondition::Bool(MOVING, true)),
-        when(CRAWL, IDLE, AnimationCondition::Bool(MOVING, false)),
-        when(IDLE, DAZED, AnimationCondition::Bool(STUNNED, true)),
-        when(CRAWL, DAZED, AnimationCondition::Bool(STUNNED, true)),
-        when(DAZED, IDLE, AnimationCondition::Bool(STUNNED, false)),
-    ];
-    AnimationGraph::new(
-        vec![AnimationParameter::Bool(false), AnimationParameter::Bool(false)],
-        states,
-        transitions,
-        IDLE,
-    )
-    .expect("the crawlers' graph is valid")
-}
-
 fn load_assets(ctx: &mut Ctx) -> GroveAssets {
     let warden_skeleton = ctx.gfx.load_skeleton(WARDEN);
     let warden_graph = warden_graph(&warden_skeleton, &mut |name| ctx.gfx.load_clip(WARDEN, name));
-    let crawler_skeleton = ctx.gfx.load_skeleton(CRAWLER);
-    let crawler_graph = crawler_graph(&mut |name| ctx.gfx.load_clip(CRAWLER, name));
     let glow = MaterialDesc::color(Color::hex(0x9ff5ff)).with_emissive(Color::hex(0x49d8ff));
     let glow = ctx.gfx.create_material(glow);
     let shard = ctx.gfx.create_mesh(&MeshData::sphere(0.28, 4), glow);
-    let mut sound = |name: &str| ctx.audio.load(&format!("shard_grove/sounds/{name}.ogg"));
+    let mut sound = |name: &str| ctx.audio.load_sound(&format!("shard_grove/sounds/{name}.ogg"));
     let sounds = Sounds {
         shard: sound("shard"),
         pulse: sound("pulse"),
@@ -489,9 +428,7 @@ fn load_assets(ctx: &mut Ctx) -> GroveAssets {
         warden: ctx.gfx.load_mesh(WARDEN),
         warden_skeleton,
         warden_graph,
-        crawler: ctx.gfx.load_mesh(CRAWLER),
-        crawler_skeleton,
-        crawler_graph,
+        crawler: ctx.gfx.load_character(CRAWLER),
         shard,
         sounds,
     }
@@ -504,7 +441,7 @@ pub fn bake_navigation(level: &MeshData) -> NavMesh {
     let settings = NavBakeSettings::default()
         .with_agent_radius(0.45)
         .with_agent_height(1.8)
-        .with_max_climb(0.3);
+        .with_step_height(0.3);
     NavMesh::bake(&[source], settings).expect("the grove bakes")
 }
 
@@ -524,9 +461,15 @@ impl Plugin for ShardGrove {
     fn setup(&self, _ctx: &mut Ctx) {}
 }
 
+/// Title, window, the id of the saves folder and what `ponko package` ships are
+/// in `assets/shard_grove/project.json`.
+fn project() -> Game {
+    Game::from_project(ponko::project!("assets/shard_grove/project.json"))
+}
+
 /// The game, ready to run, with its files in the player's data folder.
 pub fn build() -> Game {
-    Game::new(TITLE, WINDOW.0, WINDOW.1).app_id(APP_ID).plugin(ShardGrove)
+    project().plugin(ShardGrove)
 }
 
 // ---- layer 1: controls -------------------------------------------------------------
@@ -543,69 +486,26 @@ actions! {
 
 /// Keys and a gamepad, bound to the same actions.
 pub fn bindings() -> ActionMap {
-    let pad = Gamepad::from_slot(0).expect("slot 0 exists");
     let mut map = ActionMap::default();
-    map.set(
-        "move",
-        Action::Axis2(vec![
-            Axis2Binding::Keys {
-                left: Key::A,
-                right: Key::D,
-                up: Key::W,
-                down: Key::S,
-            },
-            Axis2Binding::Keys {
-                left: Key::Left,
-                right: Key::Right,
-                up: Key::Up,
-                down: Key::Down,
-            },
-            Axis2Binding::Gamepad {
-                pad,
-                stick: GamepadStick::Left,
-                deadzone: 0.2,
-            },
-        ]),
-    );
-    map.set(
-        "turn",
-        Action::Axis(vec![
-            AxisBinding::Keys {
-                negative: Key::Q,
-                positive: Key::E,
-            },
-            AxisBinding::Gamepad {
-                pad,
-                axis: GamepadAxis::RightStickX,
-                deadzone: 0.2,
-            },
-        ]),
-    );
-    let button = |key: Key, alt: Key, button: GamepadButton| {
-        Action::Button(vec![
-            ButtonBinding::Key(key),
-            ButtonBinding::Key(alt),
-            ButtonBinding::Gamepad { pad, button },
-        ])
-    };
-    map.set("jump", button(Key::Space, Key::Space, GamepadButton::South));
-    map.set("pulse", button(Key::F, Key::LeftShift, GamepadButton::West));
-    map.set("pause", button(Key::Escape, Key::P, GamepadButton::Start));
+    map.move2d("move");
+    map.axis("turn", ([Key::Q, Key::E], GamepadAxis::RightStickX));
+    map.button("jump", (Key::Space, GamepadButton::South));
+    map.button("pulse", (Key::F, Key::LeftShift, GamepadButton::West));
+    map.button("pause", (Key::Escape, Key::P, GamepadButton::Start));
     map
 }
 
-/// Layer 1: input to [`Intent`].
+/// Layer 1: the controls. The rules read them by name, see [`rules`].
 pub struct Controls;
 
 impl Plugin for Controls {
     fn build(&self, game: Game) -> Game {
-        game.system(read_input)
+        game
     }
     fn setup(&self, ctx: &mut Ctx) {
         ctx.input.set_actions(bindings());
         let act = Act::resolve(ctx);
         ctx.world.insert_resource(act);
-        ctx.world.insert_resource(Intent::default());
         ctx.input.set_touch_controls(touch_controls());
     }
 }
@@ -620,25 +520,6 @@ pub fn touch_controls() -> ponko::ui::touch::TouchControls {
         .button("jump", "Jump")
         .button("pulse", "Pulse")
         .corner_button("pause", "II")
-}
-
-/// Frame system: the actions into the [`Intent`]. The pause key only
-/// pauses: on a menu, Escape belongs to the UI (it goes back).
-pub fn read_input(ctx: &mut Ctx) {
-    let act = *ctx.world.resource::<Act>();
-    let playing = *ctx.world.resource::<Screen>() == Screen::Playing;
-    let input = &ctx.input;
-    let movement = input.action_axis2(act.movement); // y is down: W is -1
-    let turn = input.action_axis(act.turn);
-    let jump = input.action_pressed(act.jump);
-    let pulse = input.action_pressed(act.pulse);
-    let pause = playing && input.action_pressed(act.pause);
-    let intent = ctx.world.resource_mut::<Intent>();
-    intent.movement = vec2(movement.x, -movement.y);
-    intent.turn = turn;
-    intent.jump |= jump;
-    intent.pulse |= pulse;
-    intent.pause |= pause;
 }
 
 // ---- layer 2: the rules ------------------------------------------------------------
@@ -684,8 +565,7 @@ impl Plugin for Rules {
         ctx.world.insert_resource(Run::default());
         ctx.world.insert_resource(SaveStatus::default());
         ctx.world.insert_resource(Tally::default());
-        ctx.world.insert_resource(Notice::default());
-        ctx.world.insert_resource(View::default());
+        ctx.world.insert_resource(chase_camera());
         ctx.world.insert_resource(Screen::Title);
     }
 }
@@ -744,26 +624,16 @@ fn spawn_fixtures(ctx: &mut Ctx) {
 /// Sim system: the whole game.
 pub fn rules(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
-    let intent = std::mem::take(ctx.world.resource_mut::<Intent>());
-    // The latched presses are used up; what is held stays.
-    {
-        let held = ctx.world.resource_mut::<Intent>();
-        held.movement = intent.movement;
-        held.turn = intent.turn;
-    }
-    {
-        let notice = ctx.world.resource_mut::<Notice>();
-        notice.seconds = (notice.seconds - dt).max(0.0);
-    }
     let screen = *ctx.world.resource::<Screen>();
-    if let Some(menu) = intent.menu {
+    if let Some(menu) = ctx.events.read::<Menu>().last().copied() {
         choose(ctx, screen, menu);
     }
+    // On a menu the pause key does nothing here: Escape is the UI's (back).
     if screen == Screen::Playing && *ctx.world.resource::<Screen>() == Screen::Playing {
-        if intent.pause {
+        if ctx.input.action_pressed(ctx.world.resource::<Act>().pause) {
             set_screen(ctx, Screen::Paused);
         } else {
-            play(ctx, &intent, dt);
+            play(ctx, dt);
         }
     }
     // Nothing moves on a menu: the 3D physics step is held, so the warden
@@ -771,7 +641,17 @@ pub fn rules(ctx: &mut Ctx) {
     // goes on), and the crawlers are not stepped (see [`step_crawlers`]).
     // Rules run after the step, so this holds from the next tick on.
     let playing = *ctx.world.resource::<Screen>() == Screen::Playing;
-    ctx.physics3d.set_paused(!playing);
+    if playing {
+        ctx.physics3d.resume();
+    } else {
+        ctx.physics3d.pause();
+    }
+    // Under the pause menu the pulse doesn't recharge either.
+    let paused = matches!(
+        ctx.world.resource::<Screen>(),
+        Screen::Paused | Screen::Settings { from_pause: true }
+    );
+    ctx.hold_timers(paused);
 }
 
 /// A menu choice, on the screen it was made on.
@@ -790,8 +670,9 @@ pub fn choose(ctx: &mut Ctx, screen: Screen, menu: Menu) {
         (Screen::Paused, Menu::ToTitle) => to_title(ctx),
         (Screen::Settings { .. }, Menu::CycleQuality) => {
             let settings = ctx.world.resource_mut::<Settings>();
-            let current = settings.quality.unwrap_or(0);
-            settings.quality = Some((current + 1) % GraphicsQuality::ALL.len());
+            // Auto, then every preset from the lightest up, and Auto again.
+            let next = settings.quality.map_or(0, |q| q + 1);
+            settings.quality = (next < GraphicsQuality::ALL.len()).then_some(next);
             apply_settings(ctx);
             write_settings(ctx);
         }
@@ -799,6 +680,13 @@ pub fn choose(ctx: &mut Ctx, screen: Screen, menu: Menu) {
             let settings = ctx.world.resource_mut::<Settings>();
             let step = (settings.volume * 5.0).round() as i32;
             settings.volume = ((step + 1) % 6) as f32 / 5.0;
+            apply_settings(ctx);
+            write_settings(ctx);
+        }
+        (Screen::Settings { .. }, Menu::CycleFrameRate) => {
+            let settings = ctx.world.resource_mut::<Settings>();
+            let at = FRAME_RATES.iter().position(|&r| r == settings.frame_rate).unwrap_or(0);
+            settings.frame_rate = FRAME_RATES[(at + 1) % FRAME_RATES.len()];
             apply_settings(ctx);
             write_settings(ctx);
         }
@@ -818,13 +706,6 @@ pub fn choose(ctx: &mut Ctx, screen: Screen, menu: Menu) {
 
 pub fn set_screen(ctx: &mut Ctx, screen: Screen) {
     *ctx.world.resource_mut::<Screen>() = screen;
-}
-
-fn notice(ctx: &mut Ctx, text: impl Into<String>) {
-    *ctx.world.resource_mut::<Notice>() = Notice {
-        text: text.into(),
-        seconds: 2.5,
-    };
 }
 
 /// To the title: the run's entities go, the save stays.
@@ -850,7 +731,7 @@ pub fn new_game(ctx: &mut Ctx) {
     start_run(ctx, Run::default(), START);
 }
 
-/// Continues the saved run beside its shrine. `false` (and a notice) if
+/// Continues the saved run beside its shrine. `false` (and a message) if
 /// there is none or it can't be read; a damaged file is set aside.
 pub fn continue_game(ctx: &mut Ctx) -> bool {
     let (save, status) = read_save(&mut ctx.storage);
@@ -860,7 +741,7 @@ pub fn continue_game(ctx: &mut Ctx) -> bool {
             let at = run.shrine.map_or(START, |s| SHRINE_SPOTS[usize::from(s)] + SHRINE_STEP);
             start_run(ctx, run, at);
             ctx.world.resource_mut::<Tally>().loads += 1;
-            notice(ctx, "Back at the shrine");
+            ctx.ui.toast("Back at the shrine");
             true
         }
         None => {
@@ -868,7 +749,7 @@ pub fn continue_game(ctx: &mut Ctx) -> bool {
                 SaveStatus::Recovered(why) => format!("The save was damaged and set aside ({why})"),
                 _ => "No saved game".to_string(),
             };
-            notice(ctx, why);
+            ctx.ui.toast(why).kind(ToastKind::Warning);
             false
         }
     }
@@ -878,26 +759,18 @@ pub fn continue_game(ctx: &mut Ctx) -> bool {
 pub fn start_run(ctx: &mut Ctx, run: Run, at: Vec3) {
     clear_run(ctx);
     let assets = ctx.world.resource::<GroveAssets>().clone();
-    // It starts looking the way the view looks (-Z).
-    let facing = facing_of(Vec3::NEG_Z);
+    let mut stand = Transform::at(at);
+    stand.face(at + Vec3::NEG_Z); // the way the view looks
     ctx.world.spawn((
-        Transform {
-            rotation: Quat::from_rotation_y(facing),
-            ..Transform::at(at)
-        },
+        stand,
         Character::new(1.8, 0.35),
         Model::new(assets.warden),
         assets.warden_skeleton.clone(),
         Animator::new(assets.warden_graph.clone()),
-        Warden {
-            facing,
-            ..Default::default()
-        },
+        Warden::default(),
         CameraTarget, // the engine's chase camera follows it
         RunEntity,
     ));
-    ctx.world
-        .spawn((Transform::at(at), pulse_sparks(), PulseSparks, RunEntity));
     for (id, spot) in SHARD_SPOTS.into_iter().enumerate() {
         if run.shards.contains(&(id as u8)) {
             continue;
@@ -931,44 +804,39 @@ pub fn start_run(ctx: &mut Ctx, run: Run, at: Vec3) {
         ctx.world.spawn((
             Transform::at(route[0]),
             agent,
-            Model::new(assets.crawler),
-            assets.crawler_skeleton.clone(),
-            Animator::new(assets.crawler_graph.clone()),
+            assets.crawler.clone(),
             AudioSource::new(assets.sounds.crawler, hum),
             Crawler {
                 route,
                 leg: 1,
-                stun: 0.0,
+                stun: Cooldown::new(STUN),
                 chasing: false,
                 last: route[0],
             },
             RunEntity,
         ));
     }
-    *ctx.world.resource_mut::<View>() = View::default();
+    ctx.world.resource_mut::<ThirdPersonCamera>().face(0.0); // along -Z
     *ctx.world.resource_mut::<Run>() = run;
     set_screen(ctx, Screen::Playing);
 }
 
-fn pulse_sparks() -> ParticleEmitter {
-    ParticleEmitter::new(
-        ParticleSettings::default()
-            .with_rate(0.0)
-            .with_lifetime(0.3, 0.6)
-            .with_speed(5.0, 8.0)
-            .with_shape(ParticleShape::Sphere { radius: 0.3 })
-            .with_gravity(Vec3::ZERO)
-            .with_drag(2.0)
-            .with_size(0.06, 0.14)
-            .with_size_over_life(ParticleCurve::new(vec![(0.0, 1.0), (1.0, 0.0)]))
-            .with_color_over_life(ParticleGradient::new(vec![
-                (0.0, Color::rgba(0.6, 0.95, 1.0, 1.0)),
-                (1.0, Color::rgba(0.2, 0.6, 1.0, 0.0)),
-            ]))
-            .with_blend(ParticleBlend::Additive)
-            .with_max_particles(256)
-            .with_seed(375),
-    )
+fn pulse_sparks() -> ParticleSettings {
+    ParticleSettings::default()
+        .with_rate(0.0)
+        .with_burst(120)
+        .with_lifetime(0.3, 0.6)
+        .with_speed(5.0, 8.0)
+        .with_shape(ParticleShape::Sphere { radius: 0.3 })
+        .with_gravity(Vec3::ZERO)
+        .with_drag(2.0)
+        .with_size(0.06, 0.14)
+        .with_size_over_life(ParticleCurve::new(vec![(0.0, 1.0), (1.0, 0.0)]))
+        .with_color_over_life(ParticleGradient::new(vec![
+            (0.0, Color::rgba(0.6, 0.95, 1.0, 1.0)),
+            (1.0, Color::rgba(0.2, 0.6, 1.0, 0.0)),
+        ]))
+        .with_blend(ParticleBlend::Additive)
 }
 
 /// The warden: its entity, its feet and its state.
@@ -980,72 +848,44 @@ pub fn warden(world: &mut World) -> Option<(Entity, Vec3)> {
         .map(|(e, t, _)| (e, t.position))
 }
 
-/// Distance on the ground plane.
-pub fn flat_distance(a: Vec3, b: Vec3) -> f32 {
-    vec2(a.x - b.x, a.z - b.z).length()
-}
-
-/// Where the characters' models look before they are turned: glTF's
-/// forward, +Z (both models are made that way).
-pub const MODEL_FORWARD: Vec3 = Vec3::Z;
-
-/// The turn about +Y that makes a model look along a direction on the
-/// ground: `Quat::from_rotation_y(facing_of(d)) * MODEL_FORWARD` points
-/// along `d` (0 looks along +Z).
-pub fn facing_of(direction: Vec3) -> f32 {
-    direction.x.atan2(direction.z)
-}
-
 /// One tick of play.
-fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
+fn play(ctx: &mut Ctx, dt: f32) {
+    let act = *ctx.world.resource::<Act>();
     let Some((hero, at)) = warden(&mut ctx.world) else {
         return;
     };
     ctx.world.resource_mut::<Run>().time += dt;
-    let yaw = {
-        let view = ctx.world.resource_mut::<View>();
-        view.yaw -= intent.turn * TURN_SPEED * dt;
-        view.yaw
-    };
 
-    // Moving, relative to the view.
-    let wish = Quat::from_rotation_y(yaw) * vec3(intent.movement.x, 0.0, -intent.movement.y);
-    let wish = wish.clamp_length_max(1.0);
+    // Turning the view, and moving relative to it.
+    let turn = ctx.input.action_axis(act.turn) * TURN_SPEED;
+    let chase = ctx.world.resource_mut::<ThirdPersonCamera>();
+    chase.look_rate(vec2(turn, 0.0), dt);
+    let wish = chase.walk_direction(ctx.input.action_axis2(act.movement));
     let mut state = ctx.world.get::<Warden>(hero).expect("the warden").clone();
-    state.invulnerable = (state.invulnerable - dt).max(0.0);
-    state.cooldown = (state.cooldown - dt).max(0.0);
-    state.knocked = (state.knocked - dt).max(0.0);
-    if wish.length_squared() > 0.01 {
-        state.facing = facing_of(wish);
-    }
+    let knocked = !state.knocked.ready(&ctx.time);
     let mut speed = 0.0;
     if let Some(c) = ctx.world.get_mut::<Character>(hero) {
-        let planar = if state.knocked > 0.0 {
-            state.knock
-        } else {
-            wish * WALK_SPEED
-        };
+        let planar = if knocked { state.knock } else { wish * WALK_SPEED };
         c.velocity.x = planar.x;
         c.velocity.z = planar.z;
-        if intent.jump && c.grounded && state.knocked <= 0.0 {
+        if ctx.input.action_pressed(act.jump) && c.grounded && !knocked {
             c.velocity.y = JUMP_SPEED;
         }
         speed = vec2(c.velocity.x, c.velocity.z).length();
     }
     if let Some(t) = ctx.world.get_mut::<Transform>(hero) {
-        t.rotation = Quat::from_rotation_y(state.facing);
+        t.turn_towards(wish, FACE_SPEED * dt);
     }
     if let Some(a) = ctx.world.get_mut::<Animator>(hero) {
         a.set_float(warden_anim::SPEED, speed);
     }
 
     // The pulse stuns every crawler close by.
-    if intent.pulse && state.cooldown <= 0.0 {
-        state.cooldown = PULSE_COOLDOWN;
+    if ctx.input.action_pressed(act.pulse) && state.pulse.try_use(&ctx.time) {
         let mut stunned = 0;
         ctx.world.query::<(&Transform, &mut Crawler)>().for_each(|(t, c)| {
             if flat_distance(t.position, at) <= PULSE_RADIUS {
-                c.stun = STUN;
+                c.stun.start(&ctx.time);
                 c.chasing = false;
                 stunned += 1;
             }
@@ -1056,9 +896,8 @@ fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
         if let Some(a) = ctx.world.get_mut::<Animator>(hero) {
             a.set_trigger(warden_anim::PULSE, true);
         }
-        ctx.world
-            .query::<(&mut ParticleEmitter, &PulseSparks)>()
-            .for_each(|(e, _)| e.burst(120));
+        // They stay with the warden.
+        ctx.play_effect(&pulse_sparks(), Vec3::Y).attached_to(hero);
         let sound = ctx.world.resource::<GroveAssets>().sounds.pulse;
         ctx.audio.play_at(sound, at, AudioSettings::default());
     }
@@ -1066,17 +905,16 @@ fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
     // A crawler's touch hurts and throws the warden back.
     let mut hit_from = None;
     ctx.world.query::<(&Transform, &Crawler)>().for_each(|(t, c)| {
-        if c.stun <= 0.0 && flat_distance(t.position, at) < TOUCH && (t.position.y - at.y).abs() < 1.2 {
+        if c.stun.ready(&ctx.time) && flat_distance(t.position, at) < TOUCH && (t.position.y - at.y).abs() < 1.2 {
             hit_from = Some(t.position);
         }
     });
     if let Some(from) = hit_from
-        && state.invulnerable <= 0.0
+        && state.hurt.try_use(&ctx.time)
     {
         let away = vec3(at.x - from.x, 0.0, at.z - from.z).normalize_or(Vec3::Z);
         state.knock = away * KNOCKBACK;
-        state.knocked = KNOCKBACK_TIME;
-        state.invulnerable = INVULNERABLE;
+        state.knocked.start(&ctx.time);
         ctx.world.resource_mut::<Tally>().hits += 1;
         let run = ctx.world.resource_mut::<Run>();
         run.health = run.health.saturating_sub(1);
@@ -1107,9 +945,11 @@ fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
         if complete {
             ctx.audio
                 .play_at(sounds.gate, GATE, AudioSettings::default().with_max_distance(80.0));
-            notice(ctx, "Every shard found: the gate is open");
+            ctx.ui.toast("Every shard found: the gate is open");
         } else {
-            notice(ctx, format!("Shard {found} of {}", SHARD_SPOTS.len()));
+            ctx.ui
+                .toast(format!("Shard {found} of {}", SHARD_SPOTS.len()))
+                .replacing("shard");
         }
     }
 
@@ -1151,7 +991,9 @@ fn win(ctx: &mut Ctx, run: &Run) {
     if let Err(e) = ctx.storage.write_json(RECORDS_FILE, &records)
         && e.kind() != ErrorKind::Unsupported
     {
-        notice(ctx, format!("Couldn't save the records: {e}"));
+        ctx.ui
+            .toast(format!("Couldn't save the records: {e}"))
+            .kind(ToastKind::Error);
     }
     let _ = ctx.storage.delete(SAVE_FILE);
     clear_run(ctx);
@@ -1168,11 +1010,10 @@ pub fn step_crawlers(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
     let target = warden(&mut ctx.world).map(|(_, at)| at);
     ctx.world
-        .query::<(&Transform, &mut NavAgent, &mut Crawler, &mut Animator)>()
-        .for_each(|(t, agent, c, animator)| {
+        .query::<(&Transform, &mut NavAgent, &mut Crawler)>()
+        .for_each(|(t, agent, c)| {
             let at = t.position;
-            if c.stun > 0.0 {
-                c.stun = (c.stun - dt).max(0.0);
+            if !c.stun.ready(&ctx.time) {
                 agent.destination = None;
             } else {
                 let near = target.map(|w| (w, flat_distance(w, at)));
@@ -1195,19 +1036,23 @@ pub fn step_crawlers(ctx: &mut Ctx) {
                     agent.destination = Some(c.route[c.leg]);
                 }
             }
-            animator.set_bool(crawler_anim::STUNNED, c.stun > 0.0);
         });
     systems::step_navmesh3d(ctx);
-    // Face the way they moved.
+    // Face the way they moved, and look it.
     ctx.world
-        .query::<(&mut Transform, &mut Crawler, &mut Animator)>()
-        .for_each(|(t, c, animator)| {
+        .query::<(&mut Transform, &mut Crawler, &mut CharacterAnimator)>()
+        .for_each(|(t, c, anim)| {
             let moved = t.position - c.last;
             let moving = vec2(moved.x, moved.z).length() > 0.2 * dt;
-            if moving && c.stun <= 0.0 {
-                t.rotation = Quat::from_rotation_y(facing_of(moved));
+            let stunned = !c.stun.ready(&ctx.time);
+            if moving && !stunned {
+                t.turn_towards(moved, FACE_SPEED * dt);
             }
-            animator.set_bool(crawler_anim::MOVING, moving);
+            anim.play(match (stunned, moving) {
+                (true, _) => "stunned",
+                (_, true) => "crawl",
+                _ => "idle",
+            });
             c.last = t.position;
         });
 }
@@ -1224,10 +1069,14 @@ pub fn save_game(ctx: &mut Ctx) {
     match ctx.storage.write_json(SAVE_FILE, &save) {
         Ok(()) => {
             ctx.world.resource_mut::<Tally>().saves += 1;
-            notice(ctx, "Saved at the shrine");
+            ctx.ui.toast("Saved at the shrine").kind(ToastKind::Success);
         }
-        Err(e) if e.kind() == ErrorKind::Unsupported => notice(ctx, "The shrine glows (no saves here)"),
-        Err(e) => notice(ctx, format!("Couldn't save: {e}")),
+        Err(e) if e.kind() == ErrorKind::Unsupported => {
+            ctx.ui.toast("The shrine glows (no saves here)");
+        }
+        Err(e) => {
+            ctx.ui.toast(format!("Couldn't save: {e}")).kind(ToastKind::Error);
+        }
     }
 }
 
@@ -1271,6 +1120,7 @@ pub fn read_settings(storage: &Storage) -> Settings {
     } else {
         0.8
     };
+    settings.frame_rate = settings.frame_rate.filter(|r| FRAME_RATES.contains(&Some(*r)));
     settings
 }
 
@@ -1279,23 +1129,24 @@ fn write_settings(ctx: &mut Ctx) {
     if let Err(e) = ctx.storage.write_json(SETTINGS_FILE, &settings)
         && e.kind() != ErrorKind::Unsupported
     {
-        notice(ctx, format!("Couldn't save the settings: {e}"));
+        ctx.ui
+            .toast(format!("Couldn't save the settings: {e}"))
+            .kind(ToastKind::Error);
     }
 }
 
 // ANCHOR: settings
 /// The settings to the renderer and the mixer: the chosen preset, or the
-/// one recommended for this GPU (`Low` on the web, `Medium` without a GPU).
+/// engine's own choice for this GPU, and the frame rate limit.
 pub fn apply_settings(ctx: &mut Ctx) {
     let settings = *ctx.world.resource::<Settings>();
     match settings.quality {
         Some(q) => ctx.scene3d.set_quality(GraphicsQuality::ALL[q]),
-        None if cfg!(target_arch = "wasm32") => ctx.scene3d.set_quality(GraphicsQuality::Low),
-        None => match ctx.gfx.gpu_capabilities() {
-            Some(caps) => ctx.scene3d.set_recommended_quality(caps),
-            None => ctx.scene3d.set_quality(GraphicsQuality::Medium),
-        },
+        // Every game starts with it: only after a choice is there something to do.
+        None if ctx.scene3d.is_auto_quality() => {}
+        None => ctx.scene3d.set_auto_quality(),
     }
+    ctx.gfx.set_frame_limit(settings.frame_rate);
     let buses = *ctx.world.resource::<Buses>();
     ctx.audio.set_bus_volume(buses.sfx, settings.volume);
     ctx.audio.set_bus_volume(buses.ambience, settings.volume * 0.6);
@@ -1304,13 +1155,14 @@ pub fn apply_settings(ctx: &mut Ctx) {
 
 /// The preset's name for the settings menu.
 pub fn quality_name(ctx: &Ctx) -> &'static str {
-    const NAMES: [&str; 4] = ["Low", "Medium", "High", "Ultra"];
     match ctx.scene3d.quality() {
-        Some(q) => GraphicsQuality::ALL
-            .iter()
-            .position(|&p| p == q)
-            .map_or("Custom", |i| NAMES[i]),
-        None => "Recommended",
+        _ if ctx.scene3d.is_auto_quality() => "Auto",
+        Some(GraphicsQuality::Minimal) => "Minimal",
+        Some(GraphicsQuality::Low) => "Low",
+        Some(GraphicsQuality::Medium) => "Medium",
+        Some(GraphicsQuality::High) => "High",
+        Some(GraphicsQuality::Ultra) => "Ultra",
+        _ => "Custom",
     }
 }
 
@@ -1329,24 +1181,25 @@ impl Plugin for Presentation {
         let lighting = &mut ctx.scene3d.lighting;
         lighting.sun_direction = vec3(-0.45, -0.7, -0.35);
         lighting.sun_color = Color::rgb(1.0, 0.88, 0.72);
-        lighting.ambient_intensity = 0.35;
+        ctx.scene3d.sky.land_color = Color::hex(0x74834A); // the grass goes on to the horizon
         ctx.scene3d.camera.position = vec3(0.0, 20.0, 34.0);
         ctx.scene3d.camera.look_at(Vec3::ZERO);
-        // The engine moves this rig behind the warden (its `CameraTarget`)
-        // every frame, in front of the walls between them.
-        ctx.world.insert_resource(chase_camera());
         ctx.world.insert_resource(TitleCamera::default());
     }
 }
 
-/// The camera behind the warden: a resource the engine updates.
+/// The camera behind the warden: a resource the engine updates every frame.
+/// It stays in front of the walls between them, and comes round behind the
+/// warden (its `CameraTarget`) some time after the player last turned it.
 pub fn chase_camera() -> ThirdPersonCamera {
-    let mut chase = ThirdPersonCamera::default();
-    chase.height = 1.4;
-    chase.distance = 7.3;
-    chase.pitch = -0.28; // looking down a little
-    chase.follow_smoothing = 0.07;
-    chase
+    ThirdPersonCamera {
+        height: 1.4,
+        distance: 6.0, // inside the walls when the warden starts at one
+        pitch: -0.28,  // looking down a little
+        follow_smoothing: 0.07,
+        behind: Some(Behind::default()),
+        ..default()
+    }
 }
 
 /// The camera circling the grove on the title. Not a rig resource of its
@@ -1368,13 +1221,10 @@ pub fn present(ctx: &mut Ctx) {
     let screen = *ctx.world.resource::<Screen>();
     let time = ctx.time.elapsed() as f32;
     let dt = ctx.time.dt();
-    let view = *ctx.world.resource::<View>();
 
-    // The camera: the engine keeps it behind the warden, looking the
-    // view's way; with no warden (the title) it circles the grove.
-    if warden(&mut ctx.world).is_some() {
-        ctx.world.resource_mut::<ThirdPersonCamera>().yaw = view.yaw;
-    } else {
+    // The camera: the engine keeps it behind the warden; with no warden
+    // (the title) it circles the grove.
+    if warden(&mut ctx.world).is_none() {
         let title = &mut ctx.world.resource_mut::<TitleCamera>().0;
         title.yaw = time * 0.05;
         title.update(&mut ctx.scene3d.camera, dt);
@@ -1385,12 +1235,6 @@ pub fn present(ctx: &mut Ctx) {
         t.position = base + Vec3::Y * (1.0 + 0.15 * (time * 2.0 + f32::from(s.id)).sin());
         t.rotation = Quat::from_rotation_y(time * 1.5);
     });
-    // The pulse's sparks stay with the warden.
-    if let Some((_, at)) = warden(&mut ctx.world) {
-        ctx.world.query::<(&mut Transform, &PulseSparks)>().for_each(|(t, _)| {
-            t.position = at + Vec3::Y;
-        });
-    }
     // The gate glows once open.
     let open = ctx.world.resource::<Run>().complete() && screen != Screen::Title;
     ctx.world
@@ -1417,7 +1261,6 @@ pub struct ScreenUi {
     pub title_settings: UiId,
     pub quit: UiId,
     pub records: UiId,
-    pub title_notice: UiId,
     pub pause: UiId,
     pub resume: UiId,
     pub pause_settings: UiId,
@@ -1425,6 +1268,7 @@ pub struct ScreenUi {
     pub settings: UiId,
     pub quality: UiId,
     pub volume: UiId,
+    pub frame_rate: UiId,
     pub settings_back: UiId,
     pub won: UiId,
     pub won_text: UiId,
@@ -1436,7 +1280,6 @@ pub struct ScreenUi {
     pub health: UiId,
     pub shards: UiId,
     pub pulse: UiId,
-    pub message: UiId,
 }
 
 /// The panel over the gate, in the world.
@@ -1458,6 +1301,7 @@ impl Plugin for Screens {
         // The sign: retained UI drawn on a panel above the gate.
         let (mut panel, model) = ctx.gfx.create_ui_panel(480, 120, vec2(3.6, 0.9));
         let ui = &mut panel.ui;
+        ui.load_theme(THEME);
         let root = ui.root().layout(UiLayout::fill().padding(12.0)).id();
         let text = ui.title(root, "").layout(UiLayout::fill()).name("gate.sign").id();
         ui.push_modeless(root);
@@ -1471,50 +1315,30 @@ const MENU_IN: UiScreenTransition = UiScreenTransition::fade(0.18).with_offset(V
 /// How a menu goes off.
 const MENU_OUT: UiScreenTransition = UiScreenTransition::fade(0.12);
 
+/// The look of every menu, the HUD and the sign. Save it while the game runs.
+const THEME: &str = "shard_grove/ui/grove.theme.json";
+
 fn build_screens(ctx: &mut Ctx) -> ScreenUi {
     let ui = &mut ctx.ui;
-    // Buttons ease between their states and give a little when pressed.
-    ui.set_theme(UiTheme {
-        transition: UiTransition::new(0.12),
-        press_scale: 0.97,
-        ..*ui.theme()
-    });
+    ui.load_theme(THEME);
     let menu = |ui: &mut Ui, name: &str, title: &str, height: f32| {
         let root = ui
             .root()
             .layout(UiLayout::centered(440.0, height).padding(24.0).gap(10.0))
             .name(name)
             .id();
-        ui.title(root, title).layout(UiLayout::row(44.0));
+        ui.title(root, title);
         // Menus fade and rise in, and fade out under the next one.
         ui.set_screen_transition(root, MENU_IN, MENU_OUT);
         root
     };
     let title = menu(ui, "title", TITLE, 420.0);
     ui.label(title, "Find the six shards, wake the shrines, and leave by the gate.")
-        .layout(UiLayout::row(44.0))
         .wrap();
-    let new_game = ui
-        .button(title, "New game")
-        .layout(UiLayout::row(44.0))
-        .name("title.new")
-        .focused()
-        .id();
-    let continue_game = ui
-        .button(title, "Continue")
-        .layout(UiLayout::row(44.0))
-        .name("title.continue")
-        .id();
-    let title_settings = ui
-        .button(title, "Settings")
-        .layout(UiLayout::row(44.0))
-        .name("title.settings")
-        .id();
-    let quit = ui
-        .button(title, "Quit")
-        .layout(UiLayout::row(44.0))
-        .name("title.quit")
-        .id();
+    let new_game = ui.button(title, "New game").primary().name("title.new").focused().id();
+    let continue_game = ui.button(title, "Continue").name("title.continue").id();
+    let title_settings = ui.button(title, "Settings").name("title.settings").id();
+    let quit = ui.button(title, "Quit").name("title.quit").id();
     if cfg!(target_arch = "wasm32") {
         ui.set_layout(quit, UiLayout::row(44.0).hidden()); // a page can't close itself
     }
@@ -1523,97 +1347,41 @@ fn build_screens(ctx: &mut Ctx) -> ScreenUi {
         .layout(UiLayout::row(24.0))
         .name("title.records")
         .id();
-    let title_notice = ui
-        .label(title, "")
-        .layout(UiLayout::row(24.0))
-        .name("title.notice")
-        .id();
 
     let pause = menu(ui, "pause", "Paused", 280.0);
-    let resume = ui
-        .button(pause, "Resume")
-        .layout(UiLayout::row(44.0))
-        .name("pause.resume")
-        .focused()
-        .id();
-    let pause_settings = ui
-        .button(pause, "Settings")
-        .layout(UiLayout::row(44.0))
-        .name("pause.settings")
-        .id();
-    let to_title = ui
-        .button(pause, "Quit to title")
-        .layout(UiLayout::row(44.0))
-        .name("pause.title")
-        .id();
+    let resume = ui.button(pause, "Resume").primary().name("pause.resume").focused().id();
+    let pause_settings = ui.button(pause, "Settings").name("pause.settings").id();
+    let to_title = ui.button(pause, "Quit to title").name("pause.title").id();
 
-    let settings = menu(ui, "settings", "Settings", 280.0);
-    let quality = ui
-        .button(settings, "")
-        .layout(UiLayout::row(44.0))
-        .name("settings.quality")
-        .focused()
-        .id();
-    let volume = ui
-        .button(settings, "")
-        .layout(UiLayout::row(44.0))
-        .name("settings.volume")
-        .id();
-    let settings_back = ui
-        .button(settings, "Back")
-        .layout(UiLayout::row(44.0))
-        .name("settings.back")
-        .id();
+    let settings = menu(ui, "settings", "Settings", 330.0);
+    let quality = ui.button(settings, "").name("settings.quality").focused().id();
+    let volume = ui.button(settings, "").name("settings.volume").id();
+    let frame_rate = ui.button(settings, "").name("settings.frame_rate").id();
+    let settings_back = ui.button(settings, "Back").name("settings.back").id();
 
     let won = menu(ui, "won", "Out of the grove!", 220.0);
     let won_text = ui.label(won, "").layout(UiLayout::row(28.0)).name("won.text").id();
     let won_ok = ui
         .button(won, "Back to the title")
-        .layout(UiLayout::row(44.0))
+        .primary()
         .name("won.ok")
         .focused()
         .id();
 
     let lost = menu(ui, "lost", "The crawlers got you", 220.0);
-    let try_again = ui
-        .button(lost, "Try again")
-        .layout(UiLayout::row(44.0))
-        .name("lost.again")
-        .focused()
-        .id();
-    let lost_title = ui
-        .button(lost, "Quit to title")
-        .layout(UiLayout::row(44.0))
-        .name("lost.title")
-        .id();
+    let try_again = ui.button(lost, "Try again").primary().name("lost.again").focused().id();
+    let lost_title = ui.button(lost, "Quit to title").name("lost.title").id();
 
     // The HUD lies over the view: no panel behind its lines.
     let hud = ui
         .root()
         .layout(UiLayout::fill().padding(16.0).gap(4.0))
-        .background(Color::rgba(0.0, 0.0, 0.0, 0.0))
+        .style("overlay")
         .name("hud")
         .id();
-    let health = ui
-        .label(hud, "")
-        .layout(UiLayout::fixed(360.0, 28.0))
-        .name("hud.health")
-        .id();
-    let shards = ui
-        .label(hud, "")
-        .layout(UiLayout::fixed(360.0, 28.0))
-        .name("hud.shards")
-        .id();
-    let pulse = ui
-        .label(hud, "")
-        .layout(UiLayout::fixed(360.0, 28.0))
-        .name("hud.pulse")
-        .id();
-    let message = ui
-        .label(hud, "")
-        .layout(UiLayout::fixed(600.0, 28.0))
-        .name("hud.message")
-        .id();
+    let health = ui.label(hud, "").style("hud").name("hud.health").id();
+    let shards = ui.label(hud, "").style("hud").name("hud.shards").id();
+    let pulse = ui.label(hud, "").style("hud").name("hud.pulse").id();
     ScreenUi {
         title,
         new_game,
@@ -1621,7 +1389,6 @@ fn build_screens(ctx: &mut Ctx) -> ScreenUi {
         title_settings,
         quit,
         records,
-        title_notice,
         pause,
         resume,
         pause_settings,
@@ -1629,6 +1396,7 @@ fn build_screens(ctx: &mut Ctx) -> ScreenUi {
         settings,
         quality,
         volume,
+        frame_rate,
         settings_back,
         won,
         won_text,
@@ -1640,11 +1408,10 @@ fn build_screens(ctx: &mut Ctx) -> ScreenUi {
         health,
         shards,
         pulse,
-        message,
     }
 }
 
-/// Frame system: clicks (and Escape) on the menus to [`Menu`] choices.
+/// Frame system: clicks (and Escape) on the menus to [`Menu`] events.
 pub fn menus(ctx: &mut Ctx) {
     let ids = *ctx.world.resource::<ScreenUi>();
     let mut choice = None;
@@ -1658,6 +1425,7 @@ pub fn menus(ctx: &mut Ctx) {
             UiEvent::Clicked(id) if id == ids.to_title || id == ids.lost_title => Some(Menu::ToTitle),
             UiEvent::Clicked(id) if id == ids.quality => Some(Menu::CycleQuality),
             UiEvent::Clicked(id) if id == ids.volume => Some(Menu::CycleVolume),
+            UiEvent::Clicked(id) if id == ids.frame_rate => Some(Menu::CycleFrameRate),
             UiEvent::Clicked(id) if id == ids.settings_back || id == ids.won_ok => Some(Menu::Back),
             UiEvent::Clicked(id) if id == ids.try_again => Some(Menu::TryAgain),
             // Escape closes a menu: back, or resume.
@@ -1666,7 +1434,7 @@ pub fn menus(ctx: &mut Ctx) {
         };
     }
     if let Some(choice) = choice {
-        ctx.world.resource_mut::<Intent>().menu = Some(choice);
+        ctx.events.send(choice);
     }
 }
 
@@ -1698,19 +1466,20 @@ pub fn update_screens(ctx: &mut Ctx) {
     }
 
     let run = ctx.world.resource::<Run>().clone();
-    let notice = ctx.world.resource::<Notice>().clone();
-    let message = if notice.seconds > 0.0 {
-        notice.text.clone()
-    } else {
-        String::new()
-    };
     let cooldown = warden(&mut ctx.world)
-        .and_then(|(e, _)| ctx.world.get::<Warden>(e).map(|w| w.cooldown))
+        .and_then(|(e, _)| ctx.world.get::<Warden>(e).map(|w| w.pulse.left(&ctx.time)))
         .unwrap_or(0.0);
     let has_save = has_save(&ctx.storage);
     let records = ctx.world.resource::<Records>().clone();
     let settings = *ctx.world.resource::<Settings>();
     let quality = quality_name(ctx);
+    // The key or button of what the player holds; a finger has its own button.
+    let pulse_with = ctx.input.action_glyphs(ctx.world.resource::<Act>().pulse);
+    let pulse_ready = if ctx.input.touch_controls_shown() || pulse_with.is_empty() {
+        "Pulse ready".to_string()
+    } else {
+        format!("Pulse ready ({pulse_with})")
+    };
     let ui = &mut ctx.ui;
     ui.set_text(ids.health, format!("Health {} / {MAX_HEALTH}", run.health));
     ui.set_text(
@@ -1722,10 +1491,9 @@ pub fn update_screens(ctx: &mut Ctx) {
         if cooldown > 0.0 {
             format!("Pulse in {cooldown:.1} s")
         } else {
-            "Pulse ready (F)".to_string()
+            pulse_ready
         },
     );
-    ui.set_text(ids.message, &message);
     ui.set_enabled(ids.continue_game, has_save);
     ui.set_text(
         ids.records,
@@ -1734,9 +1502,15 @@ pub fn update_screens(ctx: &mut Ctx) {
             None => String::new(),
         },
     );
-    ui.set_text(ids.title_notice, &message);
     ui.set_text(ids.quality, format!("Quality: {quality}"));
     ui.set_text(ids.volume, format!("Volume: {:.0}%", settings.volume * 100.0));
+    ui.set_text(
+        ids.frame_rate,
+        match settings.frame_rate {
+            Some(rate) => format!("Frame rate: {rate:.0}"),
+            None => "Frame rate: no limit".to_string(),
+        },
+    );
     ui.set_text(ids.won_text, format!("{:.1} seconds", run.time));
 
     let sign = if run.complete() {

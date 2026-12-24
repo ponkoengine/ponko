@@ -31,7 +31,7 @@ fn bindings() -> ActionMap {
 }
 
 fn headless(f: impl FnOnce(&mut Ctx)) {
-    Game::new("action ids", 1, 1).run_headless(0, |ctx| {
+    Game::new("action ids", 1, 1).run_headless_with(0, |ctx| {
         ctx.input.set_actions(bindings());
         f(ctx)
     });

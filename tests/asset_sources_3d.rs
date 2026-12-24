@@ -39,9 +39,9 @@ impl AssetSource for Counting {
     fn id(&self) -> &str {
         self.id
     }
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
         if name != self.name {
-            return Err(std::io::ErrorKind::NotFound.into());
+            return Err(Error::new(ErrorKind::NotFound, format!("no {name:?}")));
         }
         self.reads.set(self.reads.get() + 1);
         Ok(self.bytes.clone())
@@ -53,7 +53,7 @@ impl AssetSource for Counting {
 
 #[test]
 fn a_mesh_loads_by_name_from_a_memory_source() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("pack").with("models/home.glb", HOUSE));
         let home = ctx.gfx.load_mesh("models/home.glb");
@@ -72,17 +72,17 @@ fn a_mesh_loads_by_name_from_a_memory_source() {
 fn a_mesh_in_a_source_is_found_by_the_names_a_scene_gives() {
     // A saved scene names its mesh; it is found in the source too.
     let mut saved = String::new();
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("pack").with("models/home.glb", HOUSE));
         let home = ctx.gfx.load_mesh("models/home.glb");
         ctx.world.spawn((Transform3D::default(), Model::new(home)));
-        saved = serde_json::to_string(&ctx.world.save()).unwrap();
+        saved = serde_json::to_string(&ctx.world.save().unwrap()).unwrap();
     });
     let pack = MemorySource::new("pack")
         .with("models/home.glb", HOUSE)
         .with("level.json", saved);
-    let world = game().run_headless(0, |ctx| {
+    let world = game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(pack);
         ctx.load_scene("level.json").unwrap();
         assert_eq!(ctx.world.query::<&Model>().iter().count(), 1);
@@ -94,7 +94,7 @@ fn a_mesh_in_a_source_is_found_by_the_names_a_scene_gives() {
 fn repeated_mesh_loads_read_a_source_once() {
     let reads = Rc::new(Cell::new(0));
     let counted = reads.clone();
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_source(Counting {
             id: "counting",
             reads: counted.clone(),
@@ -112,14 +112,14 @@ fn repeated_mesh_loads_read_a_source_once() {
 
 #[test]
 fn the_same_mesh_name_in_two_sources_is_two_meshes_and_the_first_wins() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(MemorySource::new("first").with("m.glb", HOUSE));
         ctx.assets.add_source(MemorySource::new("second").with("m.glb", HOUSE));
         let from_first = ctx.gfx.load_mesh("m.glb");
         assert_eq!(ctx.gfx.load_mesh("m.glb"), from_first);
     });
     // The folder's copy and a source's copy are separate assets.
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let from_folder = ctx.gfx.load_mesh("models/house.glb");
         ctx.assets
             .add_source(MemorySource::new("pack").with("models/house.glb", HOUSE));
@@ -131,7 +131,7 @@ fn the_same_mesh_name_in_two_sources_is_two_meshes_and_the_first_wins() {
 
 #[test]
 fn a_missing_mesh_reports_the_sources_and_folders_searched() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(MemorySource::new("pack"));
         let err = ctx.gfx.try_load_mesh_data("models/nowhere.glb").unwrap_err();
         assert_eq!(err.kind(), ErrorKind::NotFound);
@@ -149,7 +149,7 @@ fn a_missing_mesh_reports_the_sources_and_folders_searched() {
 #[test]
 #[should_panic(expected = "models/broken.glb")]
 fn corrupt_mesh_bytes_are_an_error_naming_the_file() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("pack").with("models/broken.glb", b"nope".to_vec()));
         ctx.gfx.load_mesh("models/broken.glb");
@@ -158,7 +158,7 @@ fn corrupt_mesh_bytes_are_an_error_naming_the_file() {
 
 #[test]
 fn shaders_effects_and_compute_load_by_name_from_a_memory_source() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("pack")
                 .with("shaders/plain.wgsl", SURFACE)
@@ -178,7 +178,7 @@ fn shaders_effects_and_compute_load_by_name_from_a_memory_source() {
 fn repeated_shader_loads_read_a_source_once() {
     let reads = Rc::new(Cell::new(0));
     let counted = reads.clone();
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_source(Counting {
             id: "counting",
             reads: counted.clone(),
@@ -195,7 +195,7 @@ fn repeated_shader_loads_read_a_source_once() {
 
 #[test]
 fn the_same_shader_name_in_two_sources_is_two_shaders() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         // The assets folder has shaders/water.wgsl; a source's copy is another shader.
         let from_folder = ctx.gfx.load_shader("shaders/water.wgsl");
         ctx.assets
@@ -208,7 +208,7 @@ fn the_same_shader_name_in_two_sources_is_two_shaders() {
 
 #[test]
 fn shader_errors_name_the_source() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("pack").with("bad.wgsl", vec![0xff, 0xfe, 0xfd]));
         let err = ctx.gfx.try_load_shader("bad.wgsl").unwrap_err();
@@ -235,7 +235,7 @@ fn shader_errors_name_the_source() {
 
 #[test]
 fn assets_without_sources_still_say_where_they_looked() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let err = ctx.gfx.try_load_shader("nowhere.wgsl").unwrap_err();
         assert!(
             err.message()
@@ -296,7 +296,7 @@ fn image_of(ctx: &Ctx, name: &str) -> Texture {
 fn gltf_images_are_shared_within_a_source_and_read_once() {
     let reads = Rc::new(Cell::new(0));
     let counted = reads.clone();
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_source(Counting {
             id: "images",
             reads: counted.clone(),
@@ -329,7 +329,7 @@ fn the_same_gltf_image_name_in_two_sources_is_two_images() {
     std::fs::write(dir.join("tex.png"), png(1)).unwrap();
     let folder = format!("{}/", dir.to_str().unwrap());
     let in_folder = |file: &str| format!("{folder}{file}");
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.gfx.load_mesh(&in_folder("one.gltf"));
         let from_folder = image_of(ctx, "from-folder");
         assert_eq!(from_folder.width(), 1);
@@ -350,7 +350,7 @@ fn the_same_gltf_image_name_in_two_sources_is_two_images() {
 
 #[test]
 fn texture_arrays_load_their_layers_from_sources() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("pack")
                 .with("layers/a.png", png(4))
@@ -360,12 +360,14 @@ fn texture_arrays_load_their_layers_from_sources() {
         );
         ctx.gfx
             .load_texture_array(&["layers/a.png", "layers/b.png"], TextureKind::Color);
-        let err = ctx
-            .gfx
-            .try_load_texture_array(&["layers/a.png", "layers/small.png"], TextureKind::Color)
-            .unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::Invalid);
-        assert!(err.message().contains("every layer must be the same size"), "{err}");
+        // A smaller one is scaled up, wherever it is in the list.
+        for names in [
+            ["layers/a.png", "layers/small.png"],
+            ["layers/small.png", "layers/a.png"],
+        ] {
+            let array = ctx.gfx.try_load_texture_array(&names, TextureKind::Color).unwrap();
+            assert_eq!((array.width(), array.height(), array.layers()), (4, 4, 2));
+        }
         let err = ctx
             .gfx
             .try_load_texture_array(&["layers/bad.png"], TextureKind::Color)
@@ -388,40 +390,54 @@ fn texture_arrays_load_their_layers_from_sources() {
     });
 }
 
-fn exr(width: u32, height: u32) -> Vec<u8> {
+fn hdr(width: u32, height: u32) -> Vec<u8> {
     let mut bytes = Vec::new();
     image::DynamicImage::ImageRgb32F(image::Rgb32FImage::from_pixel(width, height, image::Rgb([1.0; 3])))
-        .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::OpenExr)
+        .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Hdr)
         .unwrap();
     bytes
 }
 
 #[test]
 fn reflection_probe_images_load_from_sources() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("pack")
-                .with("sky/room.exr", exr(64, 32))
-                .with("sky/bad.exr", b"nope".to_vec()),
+                .with("sky/room.hdr", hdr(64, 32))
+                .with("sky/bad.hdr", b"nope".to_vec()),
         );
         let probe = ctx.world.spawn((Transform3D::default(), ReflectionProbe3D::default()));
         let err = ctx
             .gfx
-            .try_load_reflection_probe(&mut ctx.world, probe, "sky/bad.exr")
+            .try_load_reflection_probe(&mut ctx.world, probe, "sky/bad.hdr")
             .unwrap_err();
         assert!(
-            err.message().contains("\"sky/bad.exr\" (from asset source \"pack\")"),
+            err.message().contains("\"sky/bad.hdr\" (from asset source \"pack\")"),
             "{err}"
         );
         let err = ctx
             .gfx
-            .try_load_reflection_probe(&mut ctx.world, probe, "sky/none.exr")
+            .try_load_reflection_probe(&mut ctx.world, probe, "sky/none.hdr")
             .unwrap_err();
         assert!(
             err.message().contains("Asset sources searched first: \"pack\""),
             "{err}"
         );
-        ctx.gfx.load_reflection_probe(&mut ctx.world, probe, "sky/room.exr");
+        ctx.gfx.load_reflection_probe(&mut ctx.world, probe, "sky/room.hdr");
         assert_ne!(ctx.world.get::<ReflectionProbe3D>(probe).unwrap().content, 0);
+    });
+}
+
+#[cfg(not(feature = "image-exr"))]
+#[test]
+fn an_exr_sky_names_the_feature_that_reads_it() {
+    game().run_headless_with(0, |ctx| {
+        // How every OpenEXR file starts.
+        let file = [0x76, 0x2f, 0x31, 0x01, 2, 0, 0, 0].to_vec();
+        ctx.assets
+            .add_source(MemorySource::new("pack").with("sky/room.exr", file));
+        let err = ctx.gfx.try_load_environment("sky/room.exr").unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::Unsupported);
+        assert!(err.message().contains("turn on its `image-exr` cargo feature"), "{err}");
     });
 }

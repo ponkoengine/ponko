@@ -168,7 +168,7 @@ fn tools(b: &mut Bench) {
     let out = Arc::new(std::sync::Mutex::new(Vec::new()));
     let result = out.clone();
     let wanted: Vec<bool> = names.iter().map(|n| !b.skips(n)).collect();
-    Game::new("terrain tools", 1280, 720).run_headless(0, move |ctx| {
+    Game::new("terrain tools", 1280, 720).run_headless_with(0, move |ctx| {
         let ground = Ground::default();
         let at = vec2(-40_321.0, 17_654.0);
         let eye = vec3(at.x, hills(at.x, at.y) + 300.0, at.y);
@@ -351,7 +351,7 @@ fn tools(b: &mut Bench) {
 fn refreshes(colors: bool) -> (Vec<Duration>, Duration, Duration, Duration, u64) {
     let out = Arc::new(std::sync::Mutex::new(None));
     let result = out.clone();
-    Game::new("terrain refresh", 1280, 720).run_headless(0, move |ctx| {
+    Game::new("terrain refresh", 1280, 720).run_headless_with(0, move |ctx| {
         let ground = Ground::default();
         let levels = LargeTerrainDesc::levels_for(WORLD, 65, 2.0);
         let desc = LargeTerrainDesc::new(vec2(-WORLD / 2.0, -WORLD / 2.0), WORLD, levels)

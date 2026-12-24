@@ -20,7 +20,9 @@ pub enum DebugView {
     /// `physics3d`): green, sensors yellow. 3D collision meshes and terrain
     /// (`TerrainCollider`, feature `physics3d`) show their
     /// triangles within [`collider_distance`](DebugDraw::collider_distance)
-    /// of the 3D camera; convex hulls show all their edges.
+    /// of the 3D camera; convex hulls show all their edges. The hit zones of
+    /// characters as near ([`HitZones`](crate::d3::HitZones)) are red, with
+    /// their names.
     Colliders,
     /// The 3D navigation mesh's polygon edges (feature `navmesh`), blue.
     NavMesh,
@@ -107,6 +109,8 @@ impl Views {
 const COLLIDER: Color = Color::rgb(0.2, 1.0, 0.3);
 #[cfg_attr(not(any(feature = "physics", feature = "physics3d")), allow(dead_code))]
 const SENSOR: Color = Color::rgb(1.0, 0.9, 0.2);
+#[cfg_attr(not(feature = "physics3d"), allow(dead_code))]
+const HIT_ZONE: Color = Color::rgb(1.0, 0.35, 0.3);
 const BOUNDS: Color = Color::rgb(0.2, 0.9, 1.0);
 #[cfg_attr(not(feature = "navmesh"), allow(dead_code))]
 const NAVMESH: Color = Color::rgb(0.3, 0.5, 1.0);
@@ -148,12 +152,14 @@ fn turn_2d(rotation: f32, v: Vec2) -> Vec2 {
 fn colliders(ctx: &mut Ctx) {
     #[cfg(feature = "physics")]
     {
+        use crate::collision::capsule_half_line;
         use crate::physics::Shape;
         let debug = &mut ctx.debug;
         ctx.world
             .query::<(&crate::d2::Transform, &crate::d2::Collider)>()
             .for_each(|(t, c)| {
                 let color = if c.sensor { SENSOR } else { COLLIDER };
+                let c = c.at_scale(t.scale);
                 let center = t.position + turn_2d(t.rotation, c.offset);
                 match c.shape {
                     Shape::Circle { radius } => {
@@ -163,7 +169,7 @@ fn colliders(ctx: &mut Ctx) {
                         debug.obb(center, size, Quat::from_rotation_z(t.rotation), color);
                     }
                     Shape::Capsule { height, radius } => {
-                        let up = turn_2d(t.rotation, Vec2::new(0.0, height * 0.5));
+                        let up = turn_2d(t.rotation, Vec2::new(0.0, capsule_half_line(height, radius)));
                         debug.capsule(center - up, center + up, radius, color);
                     }
                     Shape::Polygon { .. } => {
@@ -179,39 +185,66 @@ fn colliders(ctx: &mut Ctx) {
     }
     #[cfg(feature = "physics3d")]
     {
+        use crate::collision::capsule_half_line;
         use crate::physics3d_impl::Shape3D;
+        // What models would get from their settings, where nothing gave it
+        // to them yet.
+        let of_models = crate::physics3d_impl::of_models::wanted(ctx);
         let (debug, physics) = (&mut ctx.debug, &ctx.physics3d);
         let eye = (ctx.scene3d.camera.position, debug.collider_distance());
+        let mut draw = |t: &crate::d3::Transform, c: &crate::d3::Collider| {
+            let color = if c.sensor { SENSOR } else { COLLIDER };
+            let c = c.at_scale(t.scale);
+            let center = t.position + t.rotation * c.offset;
+            match c.shape {
+                Shape3D::Sphere { radius } => {
+                    debug.sphere(center, radius, color);
+                }
+                Shape3D::Cuboid { size } => {
+                    debug.obb(center, size, t.rotation, color);
+                }
+                Shape3D::Capsule { height, radius } => {
+                    let up = t.rotation * Vec3::new(0.0, capsule_half_line(height, radius), 0.0);
+                    debug.capsule(center - up, center + up, radius, color);
+                }
+                Shape3D::Mesh(mesh) => {
+                    mesh_edges(debug, physics, (center, t.rotation, Vec3::ONE), mesh, eye, color);
+                }
+                Shape3D::ScaledMesh { mesh, scale } => {
+                    mesh_edges(debug, physics, (center, t.rotation, scale), mesh, eye, color);
+                }
+            }
+        };
         ctx.world
             .query::<(&crate::d3::Transform, &crate::d3::Collider)>()
-            .for_each(|(t, c)| {
-                let color = if c.sensor { SENSOR } else { COLLIDER };
-                let center = t.position + t.rotation * c.offset;
-                match c.shape {
-                    Shape3D::Sphere { radius } => {
-                        debug.sphere(center, radius, color);
-                    }
-                    Shape3D::Cuboid { size } => {
-                        debug.obb(center, size, t.rotation, color);
-                    }
-                    Shape3D::Capsule { height, radius } => {
-                        let up = t.rotation * Vec3::new(0.0, height * 0.5, 0.0);
-                        debug.capsule(center - up, center + up, radius, color);
-                    }
-                    Shape3D::Mesh(mesh) => {
-                        mesh_edges(debug, physics, (center, t.rotation, Vec3::ONE), mesh, eye, color);
-                    }
-                    Shape3D::ScaledMesh { mesh, scale } => {
-                        mesh_edges(debug, physics, (center, t.rotation, scale), mesh, eye, color);
-                    }
-                }
-            });
+            .for_each(|(t, c)| draw(t, c));
+        for (t, c) in &of_models {
+            draw(t, c);
+        }
         // Terrain: scaled with its tile, placed by its corner.
         ctx.world
             .query::<(&crate::d3::Transform, &crate::d3::TerrainCollider)>()
             .for_each(|(t, c)| {
                 mesh_edges(debug, physics, (t.position, t.rotation, t.scale), c.mesh, eye, COLLIDER);
             });
+        physics.zones.each_near(eye.0, eye.1, |name, zone| {
+            use crate::physics3d_impl::Outline;
+            let at = match zone {
+                Outline::Ball(at, radius) => {
+                    debug.sphere(at, radius, HIT_ZONE);
+                    at
+                }
+                Outline::Capsule(a, b, radius) => {
+                    debug.capsule(a, b, radius, HIT_ZONE);
+                    (a + b) * 0.5
+                }
+                Outline::Box(at, size, turn) => {
+                    debug.obb(at, size, turn, HIT_ZONE);
+                    at
+                }
+            };
+            debug.text(at, name, HIT_ZONE);
+        });
     }
     let _ = ctx;
 }
@@ -263,12 +296,17 @@ fn bounds(ctx: &mut Ctx) {
                 debug.sphere(t.matrix().transform_point3(center), radius * scale, BOUNDS);
             });
     }
-    let debug = &mut ctx.debug;
+    let (debug, resized) = (&mut ctx.debug, &ctx.gfx.resized);
     ctx.world
-        .query::<(&crate::d2::Transform, &crate::d2::Sprite)>()
-        .for_each(|(t, s)| {
-            let size = s.region.map_or_else(|| s.texture.size(), |r| r.size()) * t.scale.abs();
-            let center = t.position + turn_2d(t.rotation, (Vec2::splat(0.5) - s.pivot) * size);
+        .query::<(
+            &crate::d2::Transform,
+            &crate::d2::Sprite,
+            Option<&crate::d2::SpriteSlice>,
+        )>()
+        .for_each(|(t, s, slice)| {
+            let covers = crate::sprite_slice::sprite_box(resized, s, slice);
+            let (size, center) = (covers.size() * t.scale.abs(), covers.center() * t.scale);
+            let center = t.position + turn_2d(t.rotation, center);
             debug.obb(center, size, Quat::from_rotation_z(t.rotation), BOUNDS);
         });
 }
@@ -299,20 +337,20 @@ fn lights(world: &mut World, debug: &mut DebugDraw) {
     world
         .query::<(&crate::d2::Transform, &crate::d2::PointLight)>()
         .for_each(|(t, l)| {
-            debug.circle(t.position, l.radius, l.color.with_alpha(1.0));
+            debug.circle(t.position, l.range, l.color.with_alpha(1.0));
         });
     world
         .query::<(&crate::d2::Transform, &crate::d2::SpotLight)>()
         .for_each(|(t, l)| {
             let color = l.color.with_alpha(1.0);
-            let left = t.position + Vec2::from_angle(t.rotation - l.angle) * l.radius;
-            let right = t.position + Vec2::from_angle(t.rotation + l.angle) * l.radius;
+            let left = t.position + Vec2::from_angle(t.rotation - l.outer_angle) * l.range;
+            let right = t.position + Vec2::from_angle(t.rotation + l.outer_angle) * l.range;
             debug.line(t.position, left, color);
             debug.line(t.position, right, color);
             debug.wedge_arc(
                 t.position,
-                l.radius,
-                (t.rotation - l.angle, t.rotation + l.angle),
+                l.range,
+                (t.rotation - l.outer_angle, t.rotation + l.outer_angle),
                 color,
             );
         });
@@ -329,6 +367,15 @@ fn hierarchy(world: &mut World, debug: &mut DebugDraw, axes_2d: f32) {
             debug.axes(t.position, t.rotation, AXES_3D);
             placed.push((e, t.position));
         });
+        // Which way a character's model looks: not the way of `forward`.
+        #[cfg(feature = "physics3d")]
+        world
+            .query::<(&crate::d3::Transform, &crate::d3::Character)>()
+            .filter::<ponko_ecs::With<crate::render::Model>>()
+            .for_each(|(t, c)| {
+                let chest = t.position + Vec3::Y * c.height * 0.6;
+                debug.arrow(chest, chest + t.model_forward(), Color::YELLOW);
+            });
         for &(e, at) in &placed {
             if let Some(parent) = parent_3d(world, e).and_then(|p| world.get::<crate::d3::Transform>(p)) {
                 debug.line(parent.position, at, LINK);

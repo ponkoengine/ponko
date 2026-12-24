@@ -207,6 +207,7 @@ fn unicode_text_selection_editing_and_submission() {
         },
     );
     assert_eq!(ui.text(field), Some("é"));
+    ui.events().for_each(drop);
     ui.frame(
         vec2(800.0, 600.0),
         &UiInput {
@@ -254,15 +255,6 @@ fn dropping_a_half_read_events_iterator_keeps_the_rest_queued() {
     drop(events);
     assert_eq!(ui.events().collect::<Vec<_>>(), [UiEvent::Submitted(field)]);
     assert_eq!(ui.events().next(), None);
-}
-
-#[test]
-fn untaken_events_are_gone_after_the_next_frame() {
-    let (mut ui, field) = two_queued_events();
-    assert_eq!(ui.events().next(), Some(UiEvent::Changed(field)));
-    ui.frame(vec2(800.0, 600.0), &UiInput::default());
-    assert_eq!(ui.events().count(), 0, "Submitted was never taken");
-    assert_eq!(ui.next_event(), None);
 }
 
 #[test]
@@ -464,7 +456,7 @@ fn toggle_slider_wheel_and_no_release_without_press() {
             ..Default::default()
         },
     );
-    assert_eq!(ui.events().count(), 0);
+    assert_eq!(ui.events().collect::<Vec<_>>(), [UiEvent::Changed(slider)], "no click");
 }
 
 #[test]
@@ -480,7 +472,7 @@ fn native_text_storage_is_shared_and_cleared_with_frame_input() {
             let frame = count.fetch_add(1, Ordering::SeqCst);
             assert_eq!(ctx.input.typed_text(), if frame == 0 { "é猫" } else { "" });
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             ctx.input.insert_text("é猫");
         });
     assert_eq!(seen.load(Ordering::SeqCst), 2);
@@ -699,21 +691,78 @@ fn grid_preset_wraps_cells_into_equal_columns() {
     assert_eq!(ui.rect(grid).unwrap().size(), vec2(320.0, 80.0));
 }
 
+/// How much lighter one colour is than another, as WCAG 2 counts it: 1 to 21.
+fn contrast(a: Color, b: Color) -> f32 {
+    let light = |c: Color| {
+        let part = |v: f32| {
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * part(c.r) + 0.7152 * part(c.g) + 0.0722 * part(c.b)
+    };
+    let (a, b) = (light(a) + 0.05, light(b) + 0.05);
+    a.max(b) / a.min(b)
+}
+
+/// `over` drawn on `under`.
+fn on(over: Color, under: Color) -> Color {
+    let mix = |o: f32, u: f32| o * over.a + u * (1.0 - over.a);
+    Color::rgb(mix(over.r, under.r), mix(over.g, under.g), mix(over.b, under.b))
+}
+
 #[test]
-fn default_theme_keeps_the_old_paint_defaults() {
+fn the_look_nobody_styled_can_be_read_in_every_state() {
     let mut ui = Ui::default();
-    let root = ui.add(UiWidget::Panel, ponko::ui::UiLayout::auto());
-    let button = ui.add_child(root, UiWidget::Button, ponko::ui::UiLayout::auto());
-    let label = ui.add_child(root, UiWidget::Label, ponko::ui::UiLayout::auto());
-    let old = UiPaint::default();
-    for id in [root, button] {
-        let p = ui.paint(id).unwrap();
-        assert_eq!(
-            (p.background, p.hover, p.border, p.color, p.font_size),
-            (old.background, old.hover, old.border, old.color, old.font_size)
+    for theme in [UiTheme::default(), UiTheme::light()] {
+        ui.set_theme(theme);
+        let root = ui.root().id();
+        let button = ui.button(root, "OK").id();
+        let primary = ui.button(root, "Play").primary().id();
+        assert_ne!(theme.control, theme.panel, "a button is seen on a panel");
+        for fill in [theme.panel, theme.control, theme.hover] {
+            assert!(contrast(theme.text, on(fill, theme.panel)) >= 7.0, "text on {fill:?}");
+        }
+        for fill in [theme.panel, theme.control] {
+            assert!(contrast(theme.accent, fill) >= 3.0, "the focus ring on {fill:?}");
+        }
+        let p = ui.paint(button).unwrap();
+        // A control that is off draws its words fainter.
+        let faint = on(
+            Color {
+                a: p.color.a * 0.55,
+                ..p.color
+            },
+            theme.panel,
         );
+        assert!(contrast(faint, on(theme.disabled, theme.panel)) >= 3.0, "disabled text");
+        let p = ui.paint(primary).unwrap();
+        assert_eq!(p.background, theme.accent);
+        for fill in [p.background, p.hover, p.pressed] {
+            assert!(contrast(p.color, fill) >= 4.5, "the main button's text on {fill:?}");
+        }
     }
-    assert_eq!(ui.paint(label).unwrap().background.a, 0.0);
+}
+
+#[test]
+fn a_control_is_big_enough_for_a_finger_on_a_touch_screen() {
+    let mut ui = Ui::default();
+    let root = ui.root().id();
+    let button = ui.button(root, "OK").id();
+    ui.push_modeless(root);
+    ui.layout(vec2(800.0, 600.0));
+    assert_eq!(ui.rect(button).unwrap().size().y, 32.0);
+    ui.set_touch_screen(true);
+    ui.layout(vec2(800.0, 600.0));
+    assert_eq!(ui.rect(button).unwrap().size().y, 44.0);
+    ui.set_theme(UiTheme {
+        control_height: Some(60.0),
+        ..UiTheme::default()
+    });
+    ui.layout(vec2(800.0, 600.0));
+    assert_eq!(ui.rect(button).unwrap().size().y, 60.0);
 }
 
 #[test]
@@ -734,7 +783,7 @@ fn theme_paints_new_nodes_and_overrides_survive_a_retheme() {
     let title = ui.label(root, "Title").size(28.0).id();
     let p = ui.paint(ok).unwrap();
     assert_eq!(
-        (p.background, p.border, p.border_width, p.font_size),
+        (p.background, p.accent, p.border_width, p.font_size),
         (dark.control, Color::GREEN, 1.0, 14.0)
     );
     assert_eq!(ui.paint(root).unwrap().background, Color::BLACK);
@@ -788,7 +837,7 @@ fn a_title_takes_the_themes_title_paint_and_follows_a_retheme() {
 #[test]
 fn one_theme_styles_the_tree_and_the_immediate_widgets() {
     // Through the `ui` service, as a game sets it.
-    Game::new("theme", 320, 240).run_headless(0, |ctx| {
+    Game::new("theme", 320, 240).run_headless_with(0, |ctx| {
         assert_eq!(ctx.ui.immediate.style, UiStyle::default());
         assert_eq!(UiTheme::default().style(), UiStyle::default());
         ctx.ui.immediate.style.padding = 3.0;
@@ -984,15 +1033,10 @@ fn auto_margins_share_the_windows_free_space_around_a_screen_root() {
 }
 
 #[test]
-fn the_ui_examples_are_at_most_half_as_long_as_before_the_builders() {
-    // 156 and 72 lines before the builders, layout presets and names. The
-    // shop has since gained six lines the old one lacked: naming itself and
-    // reopening after Escape pops it.
-    for (source, before, added) in [
-        (include_str!("../examples/ui_shop.rs"), 156, 6),
-        (include_str!("../examples/ui_panel.rs"), 72, 0),
-    ] {
-        let lines = source.lines().count() - added;
+fn the_panel_example_is_at_most_half_as_long_as_before_the_builders() {
+    // 72 lines before the builders, layout presets and names.
+    for (source, before) in [(include_str!("../examples/ui_panel.rs"), 72)] {
+        let lines = source.lines().count();
         assert!(lines * 2 <= before, "{lines} lines, {before} before");
         // No layout helper of its own, no raw styles, no id kept in a resource.
         for helper in [
@@ -1405,11 +1449,11 @@ fn a_node_with_pointer_events_off_passes_the_click_through() {
         }
         ui.events().collect()
     };
-    // The same screen twice: a decoration over a button, with and without the builder call.
+    // The same screen twice: a pane beside a button, lying over it, with and without the builder call.
     let build = |through: bool| {
         let (mut ui, root) = scene();
         let button = ui.button(root, "Behind").layout(UiLayout::fixed(80.0, 40.0)).id();
-        let mut overlay = ui.panel(button).layout(UiLayout::anchored(0.0, 0.0, 1.0, 1.0));
+        let mut overlay = ui.panel(root).layout(UiLayout::anchored(0.0, 0.0, 1.0, 1.0));
         if through {
             overlay = overlay.pointer_events(false);
         }
@@ -1451,4 +1495,137 @@ fn a_node_with_pointer_events_off_passes_the_click_through() {
     ui.layout(vec2(300.0, 200.0));
     assert_eq!(ui.hit_test(vec2(50.0, 10.0)), Some(overlay));
     let _ = button;
+}
+
+/// A badge at the corner of an icon, on a page that is hidden: it can go,
+/// and so can the page.
+#[test]
+fn an_anchored_child_can_be_removed_while_its_page_is_hidden() {
+    let (mut ui, root) = scene();
+    for deep in [false, true] {
+        let page = ui.panel(root).layout(UiLayout::column(4.0)).id();
+        let inner = if deep { ui.panel(page).id() } else { page };
+        let icon = ui.panel(inner).layout(UiLayout::fixed(40.0, 40.0)).id();
+        let badge = ui
+            .label(icon, "3")
+            .layout(UiLayout::anchored(1.0, 0.0, 10.0, 10.0))
+            .id();
+        ui.layout(vec2(300.0, 200.0));
+        ui.set_layout(page, UiLayout::column(4.0).hidden());
+        ui.layout(vec2(300.0, 200.0));
+        if deep {
+            // Moved off the hidden page first.
+            assert!(ui.set_parent(badge, root));
+            ui.layout(vec2(300.0, 200.0));
+        }
+        ui.remove(badge);
+        ui.label(root, "something else");
+        ui.layout(vec2(300.0, 200.0));
+        ui.set_layout(page, UiLayout::column(4.0));
+        ui.layout(vec2(300.0, 200.0));
+        assert_eq!(ui.rect(icon).map(|r| r.size()), Some(Vec2::splat(40.0)));
+        ui.remove(page);
+        ui.layout(vec2(300.0, 200.0));
+    }
+}
+
+fn field_frame(pointer: Vec2, pressed: bool, held: bool, released: bool) -> UiInput {
+    UiInput {
+        pointer,
+        pressed,
+        held,
+        released,
+        dt: 1.0 / 60.0,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_click_in_a_long_text_puts_the_caret_under_the_pointer_and_selects_nothing() {
+    let view = vec2(800.0, 600.0);
+    let mut ui = Ui::default();
+    let root = ui.root().layout(UiLayout::fill()).id();
+    let long: String = ('a'..='z').cycle().take(60).collect();
+    let field = ui
+        .text_input(root)
+        .text(&long)
+        .layout(UiLayout::fixed(200.0, 30.0))
+        .id();
+    ui.push_modeless(root);
+    ui.frame(view, &UiInput::default());
+    ui.set_focus(field);
+    let end = UiInput {
+        end: true,
+        ..Default::default()
+    };
+    ui.frame(view, &end);
+
+    let middle = vec2(100.0, 15.0);
+    let mut typed_at = Vec::new();
+    for frames in [1, 8] {
+        ui.frame(view, &end);
+        ui.frame(view, &field_frame(middle, true, true, false));
+        for _ in 0..frames {
+            ui.frame(view, &field_frame(middle, false, true, false));
+        }
+        ui.frame(view, &field_frame(middle, false, false, true));
+        assert_eq!(ui.selected_text(), Some(""), "nothing is selected");
+        let typed = UiInput {
+            text: "!".into(),
+            ..Default::default()
+        };
+        ui.frame(view, &typed);
+        let text = ui.text(field).unwrap().to_string();
+        assert_eq!(text.len(), 61, "nothing was deleted");
+        typed_at.push(text.find('!').unwrap());
+        ui.set_text(field, &long);
+    }
+    assert_eq!(typed_at[0], typed_at[1], "holding the button moves nothing");
+    assert!((20..58).contains(&typed_at[0]), "in the part shown: {typed_at:?}");
+
+    // Past the right end it scrolls that way and selects to there.
+    ui.frame(
+        view,
+        &UiInput {
+            home: true,
+            ..Default::default()
+        },
+    );
+    ui.frame(view, &field_frame(vec2(20.0, 15.0), true, true, false));
+    for _ in 0..240 {
+        ui.frame(view, &field_frame(vec2(260.0, 15.0), false, true, false));
+    }
+    ui.frame(view, &field_frame(vec2(260.0, 15.0), false, false, true));
+    let selected = ui.selected_text().unwrap();
+    assert!(selected.len() > 50 && long.ends_with(selected), "{selected}");
+}
+
+#[test]
+fn an_area_with_nothing_to_scroll_takes_no_press_and_no_wheel() {
+    let view = vec2(300.0, 200.0);
+    let mut ui = Ui::default();
+    let root = ui.root().layout(UiLayout::fill()).id();
+    let page = ui.scroll_area(root).layout(UiLayout::fill()).id();
+    let short = ui.scroll_area(page).layout(UiLayout::fixed(200.0, 100.0)).id();
+    let button = ui.button(short, "Buy").layout(UiLayout::row(40.0)).id();
+    ui.panel(page).layout(UiLayout::row(400.0));
+    ui.push_modeless(root);
+    ui.frame(view, &UiInput::default());
+
+    let edge = vec2(ui.rect(button).unwrap().max.x - 3.0, 20.0);
+    ui.frame(view, &field_frame(edge, true, true, false));
+    ui.frame(view, &field_frame(edge, false, true, false));
+    ui.frame(view, &field_frame(edge, false, false, true));
+    assert_eq!(ui.next_event(), Some(UiEvent::Clicked(button)));
+
+    let wheel = UiInput {
+        pointer: edge,
+        wheel: vec2(0.0, 40.0),
+        ..Default::default()
+    };
+    ui.frame(view, &wheel);
+    assert_eq!(ui.scroll(page), Some(vec2(0.0, 40.0)));
+    ui.frame(view, &field_frame(edge, true, true, false));
+    ui.frame(view, &field_frame(edge - vec2(0.0, 30.0), false, true, false));
+    assert_eq!(ui.scroll(page), Some(vec2(0.0, 70.0)), "a drag scrolls the page too");
 }

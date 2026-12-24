@@ -1,0 +1,15 @@
+{
+  "format": "ponko-project",
+  "version": 1,
+  "title": "{{title}}",
+  "id": "{{project-name}}",
+  "start": "levels/title.json",
+  "window": {
+    "size": [1280, 720]
+  },
+  "physics": {
+    "gravity": [0, -20, 0],
+    "layers": ["player"]
+  },
+  "input": "input.json"
+}

@@ -151,6 +151,7 @@ pub fn look_at_joint(
     );
 }
 
+/// # Showing a 3D skeleton
 impl crate::ctx::Ctx {
     /// Draws parent-to-child bones as projected 2D lines over the 3D scene.
     /// Uses the existing line primitive: no depth testing; segments crossing

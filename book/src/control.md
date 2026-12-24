@@ -51,6 +51,18 @@ on for the whole build when any crate in it asks for it, so check
 `PONKO_START_PAUSED=1` starts the simulation paused, so a tool can set
 things up and step it tick by tick.
 
+Builds that listen to `PONKO_CONTROL` also do what the editor's Play asks of
+the game it starts. Your own tools can use the same variables:
+
+| Variable | What it does |
+|---|---|
+| `PONKO_LEVEL=levels/cave.json` | The game's first `load_scene` loads this level instead |
+| `PONKO_EDITS=<folder>` | This folder is searched before `assets/`: levels that aren't saved yet |
+| `PONKO_PLAY_KEYS=1` | F8 ends the game, F7 pauses it, F10 goes one tick on; with Shift the keys are the game's. Alt and a click picks what is there, for `live.look`, and pauses |
+| `PONKO_END_WITH_STDIN=1` | The game ends when its standard input does: give it a pipe, and it doesn't outlive the tool that started it, even one that was killed |
+| `PONKO_WINDOW_PLACE=2/3` | The second of three windows side by side |
+| `PONKO_SHOWN_BY=<address>/<token>` | The game has no window, and is [shown by the tool](viewports.md#a-game-that-runs-on-its-own) that listens there |
+
 ## Controlling a browser tab
 
 Build the game with Ponko's `web-control` feature and serve it over HTTP
@@ -191,12 +203,14 @@ headless game waits for requests and runs only the ticks you step.
 | `capabilities` | | what this instance can do ([details](#capabilities)) |
 | `info` | | pid, headless, tick, sim time, paused, speed, fps, entity count, render stats (sprites, draw calls, CPU and GPU ms) |
 | `world.summary` | | entity count, reflected components and resources, archetypes and sizes |
-| `entities.list` | `with?`, `where?`, `limit?` (100), `offset?` | entities with reflected components as JSON, names of the others |
+| `entities.list` | `with?`, `where?`, `limit?` (100), `offset?` | entities with reflected components as JSON, names of the others; `left_out` ([below](#questions-about-many-entities)) |
 | `entities.stats` | `fields?`, `with?`, `where?` | `{entities, fields: {path: {count, min, max, mean} or {count, values}}}` (see below) |
 | `entity.get` | `entity` | `{component: value}` |
+| `entity.why_not_visible` | `entity` | `visible`, the `reasons` it isn't on the screen (`why`, `text`, `entity`), and where it is (`on_screen`), with a `note` of what may cover it |
 | `entity.spawn` | `components` | `{entity}` |
 | `entity.despawn` | `entity` | `true` if it existed |
 | `component.set` | `entity`, `component`, `value` | the new value (object fields merge) |
+| `level.set_tiles` | `entity` (the level's), `layer` (its number), `cells`: `[x, y, tileset, tile, flip]` or `[x, y]` for none | how many cells were given |
 | `component.remove` | `entity`, `component` | `true` if it had it |
 | `resources.list` | | `{resource: value}` for every reflected resource (`null` if it's not in the world) |
 | `resource.get` | `resource` | its value |
@@ -207,10 +221,14 @@ headless game waits for requests and runs only the ticks you step.
 | `prefab.spawn` | `path`, `at` | spawns a [prefab](scenes.md) at `[x, y]`; returns `entity` (the root) and `parts` (its [children](scenes.md#prefabs-with-children)) |
 | `prefab.save` | `entity`, `path` | saves an entity, with its parts and attachments, as a prefab in `assets/` |
 | `prefab.despawn` | `entity` | despawns a prefab's root and its parts; how many entities went |
-| `editor.*` | see [below](#the-editor-from-an-agent) | the inspector's scene editing: picking, the gizmo, parenting, placing assets, undo and redo, saving |
+| `editor.*` | see [below](#editing-from-an-agent) | editing the running world: picking, moving, parenting, placing assets, undo and redo, saving |
+| `live.look` | `rows?` `{first, count, open, search}`, `entity?`, `watch?`, `pick?`, `pick_at?` | what a tool shows of a running game, in one cheap answer ([below](#looking-into-a-running-game)) |
 | `sim.pause` / `sim.resume` | | |
 | `sim.step` | `ticks?` (1) | ticks queued |
 | `sim.speed` | `speed` | |
+| `texts.language` | `language?` | The language the game shows, and those it has. With `language` it shows that one from the next frame on: a code, `en-XA` for the original in longer words or `ar-XB` for it from right to left. |
+| `ui.values` | | The [UI files](ui-files.md) on the screen with the values the game gave them: `[{file, values}]`. A list is an array of its rows, 500 at most. |
+| `ui.file` | `path`, `text?` | Has a text stand for a UI file or a [theme file](ui-themes.md), for everything on the screen made from it, until a call without `text` lets the file count again. The editor's drags are seen in the running game with it. |
 | `input.scenario.load` | `scenario`, `bind_connection?`, `keep_input_when_done?`, `max_ticks?`, `queue_ticks?` | starts a tick-indexed [input scenario](actions.md#input-scenarios) on the next tick, replacing a running one; refused unless the game allows input injection (`Game::input_injection(true)` or `PONKO_INPUT_INJECTION=1`). The keys it holds are released when it ends unless `keep_input_when_done`. With `bind_connection`, it is cancelled when this connection closes. `max_ticks` and an empty scenario are refused before anything running is touched; `queue_ticks` (paused games) queues the scenario's own ticks as steps. Returns `{report, bound_to_connection}` |
 | `input.scenario.status` | | the latest scenario's report (`status`, `ticks_run`, `checks_passed`, `released`, `still_held`, and for a failed check its `step`, `tick`, `expected` and `actual`), or `null` |
 | `input.scenario.cancel` | `reason?` | ends the running scenario, or releases what a finished one kept held, and releases the input; returns `{cancelled, report}`. A failed check or a cancel takes back only the steps the scenario queued itself (`queue_ticks`), not ticks queued with `sim.step` |
@@ -220,31 +238,61 @@ headless game waits for requests and runs only the ticks you step.
 | `events.subscribe` | `types?` (all), `capacity?` (1000) | starts collecting new events between frames; the newest `capacity` are kept. Replies with the `types` collected (all the game's when none were named), `all`, and, for a name the game has no event type of, `unknown` with a `hint` that lists the types it has |
 | `events.take` | | `{events: [{tick, type, data}], dropped}` since the last take |
 | `events.unsubscribe` | | `true` if there was a subscription |
+| `messages.list` | `max?` (50) | `{messages}`: what the engine and [`ponko::warn!`](screen-messages.md) warned about: level, asset, text, how often, and the file and line it names |
 | `logs.get` | `lines?` (100), `since?` | `{lines, next, missed}`: the game's recent stdout and stderr (see below) |
 | `perf.get` | `meshes?` (0), `profiling?`, `history?` (0) | where frame time goes, over the last few seconds: fps; avg, p50, p95, p99 and max ms; CPU in systems, render and display wait; GPU ms in total and per pass; draw calls and 3D models and triangles (camera and shadows); the slowest systems; with `meshes`, the meshes drawing the most triangles; `render_inspector`, the last frame's rendering cost in a versioned schema, with the GPU memory estimate, the adapter and, with `history`, the last N drawn frames (at most 120) (see [Profiling a frame](performance.md#the-render-pass-inspector)) |
 | `quality.set` | `level` | switches the 3D [graphics quality](3d.md#graphics-quality) preset (`low`, `medium`, `high`, `ultra` or `recommended`), fitted to the GPU; returns `{requested, fitted_to_gpu, previous, quality}` (`fitted_to_gpu` is always `false` for `recommended`; a fitted preset's `quality.level` can read `custom`). Pins render scale and shadow resolution against automatic quality tuning until the game restarts. Needs the `3d` feature (`capabilities` says so otherwise); headless games accept it but draw nothing, and `recommended` is refused until a GPU is open (headless, or before the first frame). See [measuring what a quality level costs](performance.md#measuring-what-a-quality-level-costs) |
 | `perf.trace` | `path?` (a new file; a temp file if left out), `frames?` (120) | records the next frames as a Chrome/Perfetto trace; returns the path, written once the frames are done. Refused by a headless game |
+| `perf.slow_frames` | | the last 32 frames that took far longer than the ones before them, each with its cause in words and numbers (debug builds that draw, with a window or without one, or `Game::report_slow_frames(true)`) |
 | `perf.hud` | `on` | shows or hides the performance overlay |
 | `debug.draw` | `on`?, `views`?, `clear`? | turns [debug drawing](debug-draw.md) and the engine's debug views (`colliders`, `navmesh`, `bounds`, `lights`, `hierarchy`) on or off; answers what is on and how many lines and labels are drawn |
 | `shaders.status` | | each custom shader's last compile or hot reload result (`compiled`, `reloaded`, `failed`, `reload_failed`), reload count, frame, and errors with line and column in the game's own WGSL, cause and GPU variant |
 | `camera.get` | | position, zoom, center, visible rect |
 | `camera.set` | `position`?, `zoom`?, `look_at`? | move the camera; returns `camera.get` |
-| `screenshot` | `path`?, `max_size`? | save the next frame as a PNG (windowed games only); returns `path`, `width`, `height` |
+| `screenshot` | `path`?, `max_size`? | save the next frame as a PNG (a game with a window, or one that [draws without one](headless.md#pictures-without-a-window)); returns `path`, `width`, `height` |
 | `game.quit` | | |
 
-Component values use [reflection](reflection.md): call
-`world.reflect::<T>()` for a component, `world.reflect_resource::<R>()` for
-a resource, to make it readable and writable.
+Component values use [reflection](reflection.md): a component that derives
+serde's traits is readable and writable; call `world.reflect_resource::<R>()`
+to make a resource so.
 Entity ids are the numbers from `Entity::to_bits`.
 
-## The editor from an agent
+## Looking into a running game
 
-The `editor.*` methods make the same changes as the
-[inspector's editor](inspector.md#editing-in-3d), through the same undo
-history: an agent can build a level, a person can undo its last step in
-the inspector, and the other way round. Each change is one undo step and
-returns `can_undo`, `can_redo` and `dirty` (whether the document has
-unsaved changes; see [the editor](editor.md#undo-and-what-counts-as-unsaved)).
+`live.look` is what the editor's [Running page](new-editor.md#looking-into-the-running-game)
+asks ten times a second. It writes out only what is asked for, so it stays
+cheap with thousands of entities:
+
+- Always: `tick`, `paused`, `speed`, `fps` (`null` without a window), `level`
+  (the scene file loaded last) and `loads` (how many were), and `network`:
+  `"lockstep"`, `"client"` or `null`.
+- `rows`: `count` (at most 500) lines of the hierarchy from line `first` on, and
+  `total`. First come the entities of the level, then `{made: n}` and what the
+  game made, where several of one name are one line, `{group, count}`. What is
+  below an entity or in a group is listed if its id or name is in `open`. With
+  `search`, it is a plain list of the entities whose names have those words.
+- `entity`: whether it is `alive`, its `name`, its `components`, those `closed`
+  to reflection, whether it is `replicated`, and `from`: the `level`, or the
+  `prefab` with the `part` of it and its `root`. `corners` are where it is in the
+  window: the four of its sprite, or the eight of the box around its model.
+- `watch`: a list of `[entity, component, path]`, like
+  `[4, "Transform2D", "position.0"]`. `watched` has those numbers in the same
+  order, `null` for what isn't there.
+- `pick: true` lets the next click in the game's window pick an entity instead of
+  reaching the game; `pick_at: [x, y]` picks at once. Both pause the game. `picks`
+  counts them, and `picked` is the last one or `null`.
+
+Which entities are from the level is known only in builds that listen to
+`PONKO_CONTROL`; in others they count as made by the game.
+
+## Editing from an agent
+
+The `editor.*` methods change the running world as an editor does, with an
+undo history: an agent can build a level, and a person can take back its last
+step with **Undo** in the [inspector](inspector.md). Each change is one undo
+step and returns `can_undo`, `can_redo` and `dirty` (whether the world differs
+from the scene or prefab file it came from: undoing back to what was saved
+makes it `false` again).
 `editor.pick`, `editor.material` and `editor.camera` need the `3d` feature
 (`capabilities` says so otherwise); the rest work in 2D games too, where
 `editor.transform` and `editor.drag` take [x, y] and the handles `x`, `y`
@@ -254,7 +302,7 @@ and `center`, and `rotate` is one angle in degrees.
 |---|---|---|
 | `editor.pick` | `at` [x, y] | the entity under a window point (the nearest mesh bounds the mouse ray enters; `null` if none), its distance and hit point, and where the ray meets the ground |
 | `editor.transform` | `entities`, `translate?` [x, y, z], `rotate?` [x, y, z] (degrees), `scale?` (a factor or [x, y, z]), `space?` (`world` or `local`), `snap?` (`true` or `{step, angle, scale}`) | moves, turns (about the entities' middle) and scales; attached entities keep their parent, and what hangs off them follows |
-| `editor.drag` | `entities`, `mode` (`translate`, `rotate`, `scale`), `handle` (`x`, `y`, `z`, `xy`, `xz`, `yz`, `center`), `from`, `to` (window points), `space?`, `snap?` | drags a gizmo handle exactly as the mouse does |
+| `editor.drag` | `entities`, `mode` (`translate`, `rotate`, `scale`), `handle` (`x`, `y`, `z`, `xy`, `xz`, `yz`, `center`), `from`, `to` (window points), `space?`, `snap?` | drags the handle of a gizmo in the middle of the entities, as a mouse would |
 | `editor.parent` | `entity`, `parent` (an id or `null`) | makes it follow the parent (`Attached3D` in 3D, `Attached` in 2D) without moving it, or follow nothing; refuses loops |
 | `editor.hierarchy` | | every entity as a tree: parent, link (`attached`, `attached3d`, `joint`, `skin`, `prefab_part`), depth, children, prefab root or not, component names |
 | `editor.assets` | | glTF meshes, prefabs and scenes in `assets/`, and the materials of the mesh files loaded so far |
@@ -264,12 +312,11 @@ and `center`, and `rotate` is one angle in degrees.
 | `editor.duplicate` | `entities`, `offset?` | copies them with everything that hangs off them; returns the copies |
 | `editor.undo` / `editor.redo` | | steps back or forward through the history; a new change drops what was undone |
 | `editor.save` | `path?`, `as?` (`scene` or `prefab`) | saves the world as a scene (or its one root as a prefab), by default to the document's file; the document becomes that file |
-| `editor.document` | `new?` (true), `open?` (a scene or prefab path), `reload?` (true): at most one | starts an empty scene, opens a file or reads the document's file again, dropping unsaved changes; with none, just answers. Returns the document: `path`, `kind`, `dirty`, `changed_on_disk` (changed on disk while unsaved), `entities`, `can_undo`, `can_redo` |
+| `editor.document` | `new?` (true), `open?` (a scene or prefab path), `reload?` (true): at most one | starts an empty scene, opens a file or reads the document's file again, dropping unsaved changes; with none, just answers. Returns the document: `path`, `kind`, `dirty`, `changed_on_disk` (something else wrote the file since it was opened or saved), `entities`, `can_undo`, `can_redo` |
 | `editor.camera` | `position?`, `look_at?`, `fov?`, `turn?` [dx, dy], `fly?` [right, up, forward], `focus?` (an entity) | moves the 3D camera as the editor's fly camera does; returns where it is |
 
 Loading a scene or a save (by any means) forgets the history: its entity
-ids no longer mean what they did. The loaded scene becomes the document. The inspector's **Stop** puts the world
-back and keeps the history.
+ids no longer mean what they did. The loaded scene becomes the document.
 
 ## Methods a game adds
 
@@ -288,10 +335,13 @@ with `Game::console_variable`. Commands receive the running `Ctx` and a slice
 of checked arguments. They return output text or an engine error. Each entry
 has a help line and a unique name. Names use lowercase ASCII letters, digits,
 underscores and dot-separated segments, such as `paths.show`. The name
-`help` is reserved. See the [developer console recipe](cookbook/menus.md#add-a-developer-console).
+`help` and `why` are reserved: `why Crab` or `why 1234` says [why an entity can't be seen](troubleshooting.md#i-spawned-it-and-i-cant-see-it). See the [developer console recipe](cookbook/menus.md#add-a-developer-console)
+and the example `console` (`cargo run --example console`).
 
-Press **Backquote** to open or close the console, or pick another physical key
-with `Game::console_key`. Type `help` for the list or `help name` for one entry.
+Press **F8** (**Fn+F8** on many laptops) to open or close the console, or pick
+another physical key with `Game::console_key`. Backquote belongs to the
+[inspector](inspector.md), which is on in debug builds: a console given that
+key can't open then, and the game prints a warning. Type `help` for the list or `help name` for one entry.
 Use Enter to submit, Tab to complete a name, Up and Down to recall past commands,
 and the mouse wheel or Page Up and Page Down to scroll the output. Escape
 closes the console. The console uses a modal retained screen. Systems that
@@ -359,53 +409,31 @@ supports, so a tool can check before sending a request that would fail:
 - `methods`: every method with `available` and, when it would be refused
   here (`screenshot` in a headless game), the same `reason` the refusal
   gives; `limited` notes calls that are accepted but do less.
-- `reflection`: reflected components and resources, each with a `schema`.
-  Serde can't say what a type serializes to, so a type registered with
-  `reflect::<T>()` is `"status": "opaque"` until the game describes it;
-  types described with `reflect_fields` get theirs from the fields:
+- `project`: what the [project file](project.md) says, what is wrong in it and
+  what code set to something else; `null` for a game without one.
+- `reflection`: reflected components, resources and events, each with a
+  `schema`: its fields with their types, help, ranges and units, as
+  [JSON Schema](reflection.md#what-tools-know-of-a-field):
 
-<div class="lang-pair">
-<div>
-
-```rust
-# #[derive(Component, serde::Serialize, serde::Deserialize)] struct Health(f32);
-ctx.world.reflect::<Health>();
-ctx.world.describe_component("Health", ponko::reflect::ValueSchema::object([
-    ("current", ponko::reflect::ValueSchema::Number),
-    ("max", ponko::reflect::ValueSchema::Number),
-])).unwrap();
-// capabilities → { "name": "Health", "schema": { "status": "described",
-//   "json_schema": { "type": "object", "properties": { "current": { "type": "number" }, ... },
-//                    "required": ["current", "max"] } } }
+```json
+{ "name": "Health", "schema": { "status": "described", "json_schema": {
+  "type": "object", "description": "What it can take.",
+  "properties": { "current": { "type": "number", "x-ponko-range": [0.0, 100.0] }, "max": { "type": "number" } },
+  "required": ["current", "max"] } } }
 ```
 
-</div>
-<div>
-
-```cpp
-{{#include ../../examples/cpp/guide.cpp:describe_component}}
-```
-
-</div>
-</div>
-
-`ValueSchema` has a constructor for each kind of shape: `object` (fields
-not marked `optional` are `required`), `strict_object` (an object that
-refuses other fields: `"additionalProperties": false`), `enum_of` (one of
-some strings), `any_of` (one of some shapes, like an enum's variants that
-carry data), `array`, `optional`, and scalars such as `Number`, `Vec2` and
-`Entity`. The game itself can read the same answer with
-`ctx.capabilities_json()`.
+A type that reads any JSON and sees what fits is `"status": "opaque"`; say its
+shape with `world.describe_component("Name", ValueSchema::..)`. The game itself
+can read the same answer with `ctx.capabilities_json()`.
 
 The MCP tool `instance_capabilities` returns this plus `mcp.tools`: each
 tool's availability for that game and server (a read-only server marks the
 tools that change games unavailable). Against an engine from before this
 method it reports `"supported": false` instead of guessing.
 
-Components reflected from C and C++ with fields get schemas from those
-fields. `ponko_world_describe_component` / `world.describe_component`
-describe any other shape, and `ponko_ctx_capabilities_json` /
-`ctx.capabilities_json()` return the answer (see [Agents](agents.md)).
+Components of C and C++ get theirs from the fields they list, with the help and
+ranges given there. `ponko_ctx_capabilities_json` / `ctx.capabilities_json()`
+return the answer.
 
 ## Questions about many entities
 
@@ -428,7 +456,14 @@ and `where` (`{"entities": 5, "fields": {}}`).
 
 `where` takes conditions on field paths with `==`, `!=`, `<`, `<=`, `>`,
 `>=` and a JSON value (a bare word is a string: `Unit.team == Red`). It
-filters `entities.list` too. On the battle demo, stats over 1M units take
+filters `entities.list` too.
+
+A `Model` or `Sprite` whose mesh or texture the game made in code has no
+JSON, as there is no file to name. An entity with one is left out when
+`fields` or `where` name that component, and both answers then say so:
+`"left_out": [{"component": "Model", "entities": 12, "why": "..."}]`.
+
+On the battle demo, stats over 1M units take
 about 0.3 s (release); the game is paused for that long.
 
 ## Logs

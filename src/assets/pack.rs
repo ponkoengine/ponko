@@ -82,7 +82,6 @@ pub(crate) const DEFAULT_PACK: &str = "assets.pack";
 /// assert_eq!(strict.max_entries, 1000);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct PackLimits {
     /// The most bytes one file may unpack to.
     pub max_entry_size: u64,
@@ -567,11 +566,19 @@ impl PackSource {
         self.entries.is_empty()
     }
 
+    /// The file called `name`, however its accents are written: `ponko pack`
+    /// writes them composed.
     fn entry(&self, name: &str) -> Option<&Entry> {
-        self.entries
-            .binary_search_by(|e| e.name.as_bytes().cmp(name.as_bytes()))
-            .ok()
-            .map(|i| &self.entries[i])
+        let find = |name: &str| {
+            let found = self
+                .entries
+                .binary_search_by(|e| e.name.as_bytes().cmp(name.as_bytes()));
+            found.ok().map(|i| &self.entries[i])
+        };
+        find(name).or_else(|| match super::composed(name) {
+            std::borrow::Cow::Owned(composed) => find(&composed),
+            std::borrow::Cow::Borrowed(_) => None,
+        })
     }
 
     fn stored(&self, entry: &Entry) -> std::io::Result<Vec<u8>> {
@@ -605,17 +612,21 @@ impl AssetSource for PackSource {
         self.entry(name).map(|e| e.size)
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn names(&self) -> Vec<String> {
+        PackSource::names(self).map(str::to_string).collect()
+    }
+
+    fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
         let Some(entry) = self.entry(name) else {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::NotFound,
+            return Err(Error::new(
+                ErrorKind::NotFound,
                 format!("\"{name}\" is not in asset pack \"{}\"", self.id),
             ));
         };
         // Refuse a file past the cap before reading its stored bytes (a stored
         // file is as large as it unpacks to).
         check_declared(entry, &self.limits)?;
-        unpack(entry, self.stored(entry)?, &self.limits)
+        Ok(unpack(entry, self.stored(entry)?, &self.limits)?)
     }
 }
 
@@ -655,7 +666,7 @@ pub(crate) fn default_packs() -> &'static [PackSource] {
                 PackLimits::current(),
             ) {
                 Ok(pack) => packs.push(pack),
-                Err(e) => eprintln!("ponko: skipping asset pack: {e}"),
+                Err(e) => ponko_base::say!(Error, "skipping asset pack: {e}"),
             }
         }
         packs
@@ -666,7 +677,7 @@ pub(crate) fn default_packs() -> &'static [PackSource] {
 #[cfg(all(target_arch = "wasm32", feature = "window"))]
 pub(crate) fn set_web_pack(pack: PackSource) {
     if DEFAULT_PACKS.set(vec![pack]).is_err() {
-        crate::web::log_error("ponko: the asset pack arrived after assets were loaded; it is not read");
+        ponko_base::log::error("ponko: the asset pack arrived after assets were loaded; it is not read");
     }
 }
 
@@ -699,7 +710,7 @@ pub(crate) fn discover(roots: &[PathBuf]) -> Vec<PackSource> {
         seen.push(canonical);
         match PackSource::open_as(&path, path.display().to_string(), PackLimits::current()) {
             Ok(pack) => packs.push(pack),
-            Err(e) => eprintln!("ponko: skipping asset pack: {e}"),
+            Err(e) => ponko_base::say!(Error, "skipping asset pack: {e}"),
         }
     }
     packs
@@ -785,6 +796,19 @@ mod tests {
     }
 
     #[test]
+    fn a_name_is_found_however_its_accents_are_written() {
+        let bytes = write_for_test(&[("caf\u{e9}.png", b"e", false), ("cafe.png", b"plain", false)]);
+        let pack = PackSource::from_bytes("mem", bytes).unwrap();
+        assert_eq!(pack.read("caf\u{e9}.png").unwrap(), b"e");
+        assert_eq!(
+            pack.read("cafe\u{301}.png").unwrap(),
+            b"e",
+            "as a macOS program writes it"
+        );
+        assert_eq!(pack.read("cafe.png").unwrap(), b"plain");
+    }
+
+    #[test]
     fn a_pack_inside_a_larger_file_reads_from_its_own_region() {
         // As Android's APK holds `assets.pack`: other bytes before and after.
         let pack = sample();
@@ -819,7 +843,7 @@ mod tests {
     fn a_name_the_pack_lacks_is_not_found_so_the_next_source_is_asked() {
         let pack = PackSource::from_bytes("mem", sample()).unwrap();
         let err = pack.read("notes").unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(err.kind(), ErrorKind::NotFound);
         assert!(
             err.to_string().contains("\"notes\" is not in asset pack \"mem\""),
             "{err}"
@@ -835,7 +859,7 @@ mod tests {
         bytes[last] ^= 0x01;
         let pack = PackSource::from_bytes("mem", bytes).unwrap();
         let err = pack.read("rules.json").unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!(err.kind(), ErrorKind::Decode);
         assert!(err.to_string().contains("damaged"), "{err}");
         assert!(pack.read("empty.bin").is_ok());
     }
@@ -953,7 +977,7 @@ mod tests {
         let limits = PackLimits::default().with_max_entry_size(64 << 10);
         let pack = PackSource::from_bytes_with_limits("p", bytes.clone(), limits).unwrap();
         let err = pack.read("zeros.bin").unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!(err.kind(), ErrorKind::Decode);
         let text = err.to_string();
         assert!(
             text.contains("\"zeros.bin\"") && text.contains("65536") && text.contains("max_entry_size"),

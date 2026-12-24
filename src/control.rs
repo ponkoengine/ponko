@@ -24,7 +24,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use glam::Vec2;
+use glam::{IVec2, Vec2};
 use ponko_ecs::Entity;
 use serde_json::{Value, json};
 
@@ -37,6 +37,7 @@ mod capabilities;
 mod editor;
 mod game_methods;
 mod inspector;
+pub(crate) mod live;
 mod query;
 #[cfg(all(target_arch = "wasm32", feature = "web-control"))]
 pub(crate) mod web;
@@ -103,12 +104,13 @@ pub(crate) const ENV_CONTROL_HONORED: bool = cfg!(any(debug_assertions, feature 
 /// stderr when the variable is set but ignored, so a tool waiting for the
 /// endpoint can tell why it never opens.
 pub(crate) fn env_control() -> bool {
+    crate::played::end_with_input();
     env_control_with(env_flag(ENV_CONTROL), ENV_CONTROL_HONORED)
 }
 
 fn env_control_with(requested: bool, honored: bool) -> bool {
     if requested && !honored {
-        eprintln!("{ENV_CONTROL_IGNORED}");
+        ponko_base::messages::say_plain(ponko_base::messages::Level::Warn, None, ENV_CONTROL_IGNORED);
     }
     requested && honored
 }
@@ -135,7 +137,7 @@ pub(crate) fn instances_dir() -> Option<PathBuf> {
 /// the token keeps out everything else (other users, web pages talking to
 /// localhost), so it must not be guessable.
 #[cfg(any(unix, windows))]
-fn random_token() -> std::io::Result<String> {
+pub(crate) fn random_token() -> std::io::Result<String> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|e| std::io::Error::other(format!("no secure random source: {e}")))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
@@ -143,7 +145,7 @@ fn random_token() -> std::io::Result<String> {
 
 /// No TCP endpoint on other platforms (the web), so no token either.
 #[cfg(not(any(unix, windows)))]
-fn random_token() -> std::io::Result<String> {
+pub(crate) fn random_token() -> std::io::Result<String> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "the control endpoint needs a secure random source",
@@ -277,7 +279,7 @@ impl Control {
             match write_registry(&dir, addr.port(), &info) {
                 Ok(path) => Some(path),
                 Err(e) => {
-                    eprintln!("ponko: control endpoint could not register in {}: {e}", dir.display());
+                    ponko_base::say!(Warn, "control endpoint could not register in {}: {e}", dir.display());
                     None
                 }
             }
@@ -293,7 +295,7 @@ impl Control {
             .spawn(move || accept_loop(listener, token, tx, stop, counted, auth_timeout))?;
         let logs = capture_logs.then(crate::logs::Capture::start).flatten();
         if capture_logs {
-            eprintln!("ponko: control endpoint on {addr}");
+            ponko_base::say!(Info, "control endpoint on {addr}");
         }
         Ok(Self {
             requests,
@@ -313,6 +315,9 @@ impl Control {
 
     /// Handles every request that has arrived. Called between frames/ticks.
     pub(crate) fn poll(&self, ctx: &mut Ctx) {
+        if crate::played::alone() {
+            ctx.quit();
+        }
         ctx.events.collect_feed(&ctx.world);
         while let Ok(req) = self.requests.try_recv() {
             answer(ctx, req);
@@ -638,7 +643,7 @@ fn write_line(writer: &mut TcpStream, reply: &Value) -> std::io::Result<()> {
 
 /// Whether `sent` is `token`, in time that doesn't depend on where they
 /// differ, so the token can't be guessed a byte at a time.
-fn token_matches(sent: Option<&str>, token: &str) -> bool {
+pub(crate) fn token_matches(sent: Option<&str>, token: &str) -> bool {
     let Some(sent) = sent else {
         return false;
     };
@@ -705,25 +710,30 @@ fn handle_request(msg: &Value, tx: &Sender<Request>, connection: u64) -> Value {
 #[derive(Clone, Copy)]
 struct Found<'a> {
     names: &'a [String],
-    jsons: &'a [Value],
+    /// `None` where the entity's can't be written.
+    jsons: &'a [Option<Value>],
 }
 
 impl<'a> Found<'a> {
     fn get(&self, component: &str) -> Option<&'a Value> {
-        self.names.iter().position(|n| n == component).map(|i| &self.jsons[i])
+        self.names
+            .iter()
+            .position(|n| n == component)
+            .and_then(|i| self.jsons[i].as_ref())
     }
 }
 
 /// Calls `f` for every entity that has the `with` components, the ones the
 /// `fields` name, and passes every `where` condition. `f` gets the entity,
 /// its archetype's component names, and a lookup of the JSON of the
-/// components named in conditions and fields.
+/// components named in conditions and fields. An entity whose named
+/// component has no JSON is left out and counted in what this returns.
 fn for_each_matching(
     world: &ponko_ecs::World,
     params: &Value,
     fields: &[FieldPath],
     mut f: impl FnMut(Entity, &[&str], Found) -> Result<(), String>,
-) -> Result<(), String> {
+) -> Result<LeftOut, String> {
     let mut with: Vec<String> = match params.get("with") {
         None | Some(Value::Null) => Vec::new(),
         Some(v) => serde_json::from_value(v.clone()).map_err(|_| "`with` must be a list of component names")?,
@@ -744,7 +754,8 @@ fn for_each_matching(
         ));
     }
     with.extend(needed.iter().cloned());
-    let mut jsons: Vec<Value> = Vec::with_capacity(needed.len());
+    let mut jsons: Vec<Option<Value>> = Vec::with_capacity(needed.len());
+    let mut left_out = LeftOut::default();
     for a in world.raw_ref().archetypes().iter().filter(|a| !a.is_empty()) {
         let names: Vec<&str> = a
             .component_ids()
@@ -756,22 +767,64 @@ fn for_each_matching(
         }
         for &e in a.entities() {
             jsons.clear();
+            // The first component that can't be written as JSON.
+            let mut unwritten = None;
             for n in &needed {
-                jsons.push(world.get_json(e, n).map_err(|e| e.to_string())?);
+                match world.get_json(e, n) {
+                    Ok(json) => jsons.push(Some(json)),
+                    Err(error) => {
+                        jsons.push(None);
+                        unwritten.get_or_insert((n, error));
+                    }
+                }
             }
             let found = Found {
                 names: &needed,
                 jsons: &jsons,
             };
+            // A component without JSON decides nothing; the others may.
             if conditions
                 .iter()
-                .all(|c| found.get(&c.path.component).is_some_and(|j| c.holds(j)))
+                .all(|c| found.get(&c.path.component).is_none_or(|j| c.holds(j)))
             {
+                if let Some((component, error)) = unwritten {
+                    left_out.add(component, error);
+                    continue;
+                }
                 f(e, &names, found)?;
             }
         }
     }
-    Ok(())
+    Ok(left_out)
+}
+
+/// The entities a question couldn't be asked of, as a component it names
+/// has no JSON there, by component and reason.
+#[derive(Default)]
+struct LeftOut(std::collections::BTreeMap<(String, String), u64>);
+
+impl LeftOut {
+    fn add(&mut self, component: &str, error: crate::reflect::ReflectError) {
+        use crate::reflect::ReflectError as R;
+        // The reason without the entity, so the same ones are counted together.
+        let why = match error {
+            R::MadeInCode { .. } => crate::reflect::MADE_IN_CODE.to_string(),
+            R::NotSaveable { message, .. } => message,
+            other => other.to_string(),
+        };
+        *self.0.entry((component.to_string(), why)).or_default() += 1;
+    }
+
+    /// Adds `left_out` to `answer`, if there is anything to say.
+    fn tell(self, answer: &mut Value) {
+        if self.0.is_empty() {
+            return;
+        }
+        let list = self.0.into_iter();
+        answer["left_out"] = list
+            .map(|((component, why), entities)| json!({ "component": component, "entities": entities, "why": why }))
+            .collect();
+    }
 }
 
 fn logs_get(params: &Value) -> Result<Value, String> {
@@ -781,7 +834,7 @@ fn logs_get(params: &Value) -> Result<Value, String> {
 }
 
 fn answer(ctx: &mut Ctx, req: Request) {
-    if req.method == "screenshot" && !ctx.headless {
+    if req.method == "screenshot" && ctx.draws_frames() {
         // Answered after the next frame is drawn.
         match screenshot_path(&req.params) {
             Ok(claimed) => {
@@ -1179,6 +1232,10 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
         "the game's recent stdout and stderr lines (answered even mid-frame); params: lines? (100), since? (the `next` of a previous read: only newer lines)",
     ),
     (
+        "messages.list",
+        "what the engine and the game warned about: level (info, done, warn or error), the asset it is about, text, how often, and the file and line it names. An error goes once its file loads again; params: max? (50)",
+    ),
+    (
         "info",
         "name, pid, tick, sim time, paused, speed, fps, entity count, render stats (sprites, draw calls, CPU and GPU ms)",
     ),
@@ -1195,6 +1252,10 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
         "count, min, max, mean of reflected fields (per axis for vectors; value counts for names and enums); params: fields (like [\"Health.current\", \"Team\"]), with?, where?",
     ),
     ("entity.get", "one entity's reflected components; params: entity"),
+    (
+        "entity.why_not_visible",
+        "why an entity isn't on the screen, with what to do; params: entity",
+    ),
     ("entity.spawn", "spawn from {component: value}; params: components"),
     ("entity.despawn", "params: entity"),
     (
@@ -1202,6 +1263,10 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
         "write a component (object fields merge); params: entity, component, value",
     ),
     ("component.remove", "params: entity, component"),
+    (
+        "level.set_tiles",
+        "changes tiles of a level's layer, with their colliders; params: entity (the level's), layer (its number), cells ([[x, y, tileset, tile, flip], …], or [x, y] for none)",
+    ),
     (
         "resources.list",
         "every reflected resource with its value as JSON (null when it's not in the world)",
@@ -1300,10 +1365,26 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
         "prefab.save",
         "save an entity's reflected components (without its position) as a prefab in assets/; params: entity, path (a .json file relative to assets/)",
     ),
+    (
+        "live.look",
+        "what a tool shows of a running game, cheap enough to ask ten times a second: tick, paused, speed, level (its scene file), loads (goes up with each), network (lockstep, client or null); params: rows? {first, count, open: [entity ids and group names], search} (a page of the hierarchy: what the level has first, then after {made: n} what the game made, equal names as one {group, count}; with `total`), entity? (its name, components, those `closed` to reflection, and `from`: the level or the prefab and part it was loaded from), watch? [[entity, component, path]] (`watched`: those numbers), pick? (bool: the next click in the window picks an entity and pauses, as Alt+click does with PONKO_PLAY_KEYS=1), pick_at? [x, y] (as such a click there). `picks` counts them, `picked` is the last",
+    ),
     ("sim.pause", "pause simulation systems"),
     ("sim.resume", "resume simulation systems"),
     ("sim.step", "run extra simulation ticks; params: ticks? (default 1)"),
     ("sim.speed", "set simulation speed; params: speed"),
+    (
+        "texts.language",
+        "the language the game shows and those it has, original first; changes it with language (a code; `en-XA` is the original in longer words, `ar-XB` from right to left); params: language?",
+    ),
+    (
+        "ui.values",
+        "the UI files on the screen, each with the values the game gave it (`{file, values}`); a list is an array of its rows, 500 at most",
+    ),
+    (
+        "ui.file",
+        "has a text stand for a UI file or a theme file, for everything on the screen that is made from it, until the file is told to count again; params: path (as the game names it), text? (without it, the file counts)",
+    ),
     (
         "input.scenario.load",
         "start a tick-indexed input scenario (versioned JSON: input steps fed through the real input path, and checks), replacing a running one; its tick 0 is the next simulation tick; params: scenario (the object), bind_connection? (cancel it when this connection closes), keep_input_when_done? (by default the keys it holds are released when it ends; with this they stay held, owned by the scenario's owner until cancelled), max_ticks? (refuse a longer scenario before touching the running one), queue_ticks? (paused games: queue the scenario's own ticks as steps; a failed check or a cancel takes back only those that haven't run). Refused unless the game allows input injection (PONKO_INPUT_INJECTION=1 or Game::input_injection). Returns the report",
@@ -1344,7 +1425,7 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
     ),
     (
         "screenshot",
-        "save the next frame as a PNG (windowed games only); params: path? (a new .png file relative to the game's folder; default: a temp file), max_size? (scale down to fit, 0 = full size). Returns path, width, height",
+        "save the next frame as a PNG (games with a window, or started with PONKO_OFFSCREEN=1); params: path? (a new .png file relative to the game's folder; default: a temp file), max_size? (scale down to fit, 0 = full size). Returns path, width, height",
     ),
     (
         "shaders.status",
@@ -1352,11 +1433,15 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
     ),
     (
         "perf.get",
-        "frame timing over the last few seconds (fps; avg, p50, p95, p99, max ms; CPU split into systems, render and waiting on the display; GPU ms), GPU ms per pass, what was drawn (draw calls; 3D models and triangles for the camera and the shadows; render CPU split into collect, record, submit), the slowest systems, live asset handles by class with estimated bytes (`assets`: textures, meshes, materials, sounds, ...; with what the GPU holds), residency budgets per asset kind (`residency`: budget, resident and pinned counts and bytes, loads, reloads, evictions, evicted bytes), streaming (`streaming`: the upload queue's budget, pending count, bytes and uploads last frame and in total, oversized steps, decode waits, uploads held by a budget, failures, last and longest step ms; and `assets`, every streamed or resident asset with kind, name, state (loading, uploading, streaming, resident, evicted, failed), id and GPU size); params: meshes? (list the n meshes drawing the most triangles, default 0), profiling? (true turns on scope timing and allocation counting, false turns it off), history? (list the last n drawn frames in render_inspector.history, at most 120, default 0), gpu_allocations? (true lists every GPU texture and buffer the engine holds in render_inspector.gpu_allocations, a number the n largest; default none). While profiling is on, the answer also has `report`: frame percentiles, every system and profile_scope with time and allocations per frame, the slowest frames and what was in them, and warnings with advice. Always has `render_inspector.quality_autotune` (null when off; otherwise active choices, pins, frozen state, reason and the last 16 decisions) and `render_inspector` (schema 1, also when headless): the last frame's CPU time split into extract, prepare, encode, submit and other ms; GPU ms per frame and per pass; draw calls, models, triangles, occluded models, plain models outside the camera's view, pipelines built, and counts.state_changes (model-pass pipeline, bind group, vertex/index buffer changes and recorded draws); upload bytes; memory_estimate_bytes (what the renderer's tables hold for the game's assets, not its own frame targets or shadow maps); gpu_memory_bytes (all the GPU memory the engine holds by class: textures, meshes, gpu_buffers, frame_targets, shadows, atlases, skinning, probes, instance_batches, other, total; and the adapter's own figure where the platform reports one; `assets.gpu` has the same total as all_gpu_memory_bytes); with gpu_allocations, gpu_allocations (count, listed, unlisted_bytes, buffer_bytes_by_usage: uniform, storage, vertex, index, indirect, staging, query, copy; and entries, largest first: class, label such as `3d color`, `3d depth`, `3d shadow map` or `3d light shadow atlas`, kind, bytes, a texture's size, mips, samples and format, a buffer's usage); the GPU adapter and tier; with history, per frame CPU ms, smoothed GPU ms, the newest single-frame GPU ms with its age, counts and uploads; the active graphics quality preset and settings. A metric that can't be measured (no timestamp queries, headless, not counted) is null and `unavailable` gives the reason; GPU times are never guessed",
+        "frame timing over the last few seconds (offscreen: true if they are drawn without a window; fps; avg, p50, p95, p99, max ms; CPU split into systems, render and waiting on the display; GPU ms), GPU ms per pass, what was drawn (draw calls; 3D models and triangles for the camera and the shadows; render CPU split into collect, record, submit), the slowest systems, live asset handles by class with estimated bytes (`assets`: textures, meshes, materials, sounds, ...; with what the GPU holds), residency budgets per asset kind (`residency`: budget, resident and pinned counts and bytes, loads, reloads, evictions, evicted bytes), streaming (`streaming`: the upload queue's budget, pending count, bytes and uploads last frame and in total, oversized steps, decode waits, uploads held by a budget, failures, last and longest step ms; and `assets`, every streamed or resident asset with kind, name, state (loading, uploading, streaming, resident, evicted, failed), id and GPU size); params: meshes? (list the n meshes drawing the most triangles, default 0), profiling? (true turns on scope timing and allocation counting, false turns it off), history? (list the last n drawn frames in render_inspector.history, at most 120, default 0), gpu_allocations? (true lists every GPU texture and buffer the engine holds in render_inspector.gpu_allocations, a number the n largest; default none). While profiling is on, the answer also has `report`: frame percentiles, every system and profile_scope with time and allocations per frame, the slowest frames and what was in them, and warnings with advice. Always has `render_inspector.quality_autotune` (null when off; otherwise active choices, pins, frozen state, reason and the last 16 decisions) and `render_inspector` (schema 1, also when headless): the last frame's CPU time split into extract, prepare, encode, submit and other ms; GPU ms per frame and per pass; draw calls, models, triangles, occluded models, plain models outside the camera's view, pipelines built, and counts.state_changes (model-pass pipeline, bind group, vertex/index buffer changes and recorded draws); upload bytes; memory_estimate_bytes (what the renderer's tables hold for the game's assets, not its own frame targets or shadow maps); gpu_memory_bytes (all the GPU memory the engine holds by class: textures, meshes, gpu_buffers, frame_targets, shadows, atlases, skinning, probes, instance_batches, other, total; and the adapter's own figure where the platform reports one; `assets.gpu` has the same total as all_gpu_memory_bytes); with gpu_allocations, gpu_allocations (count, listed, unlisted_bytes, buffer_bytes_by_usage: uniform, storage, vertex, index, indirect, staging, query, copy; and entries, largest first: class, label such as `3d color`, `3d depth`, `3d shadow map` or `3d light shadow atlas`, kind, bytes, a texture's size, mips, samples and format, a buffer's usage); the GPU adapter and tier; with history, per frame CPU ms, smoothed GPU ms, the newest single-frame GPU ms with its age, counts and uploads; the active graphics quality preset and settings. A metric that can't be measured (no timestamp queries, headless, not counted) is null and `unavailable` gives the reason; GPU times are never guessed",
     ),
     (
         "perf.trace",
         "record the next frames as a Chrome/Perfetto trace (systems, render, display wait, GPU passes; windowed games only); params: path? (a new .json file relative to the game's folder; default: a temp file), frames? (120). Returns the path; it's written when the frames are done",
+    ),
+    (
+        "perf.slow_frames",
+        "the last 32 frames that took more than twice as long as the frames before them, oldest first: frame, ms, usual_ms, causes (kind: loading, system, shaders, drawing, engine, gpu or waiting; name of the file, system, shader or pass; ms, usual_ms, text) and advice. Watched in debug builds of games that draw, and with Game::report_slow_frames(true)",
     ),
     (
         "perf.hud",
@@ -1371,12 +1456,16 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
         "run a developer console command or read/set a variable; params: line (string); returns output (string)",
     ),
     (
+        "physics.why_no_contact",
+        "why two colliders don't touch (2D or 3D), in words, one sentence for each thing that keeps them apart: collision layers that pass through each other, a layer name the game doesn't declare, two bodies that never move, a sensor, a missing component, how far apart they are; params: a, b (entity ids). Returns reasons, a list of strings that is never empty (it says so when they do touch)",
+    ),
+    (
         "debug.draw",
         "debug drawing (the game's ctx.debug lines, shapes and labels) and the engine's own debug views: turn them on or off and see what is drawn; params: on? (bool: debug drawing on or off), views? (object of view name to bool; views: colliders, navmesh, bounds, lights, hierarchy), clear? (true drops everything drawn, timed shapes too). Returns on, views (each view's state) and drawn (lines_2d, lines_3d, labels the next frame shows, before the views add theirs)",
     ),
     (
         "quality.set",
-        "switch the 3D graphics quality preset; params: level (low, medium, high, ultra or recommended)",
+        "switch the 3D graphics quality preset; params: level (minimal, low, medium, high, ultra or recommended)",
     ),
     ("game.quit", "ask the game to exit"),
 ];
@@ -1384,7 +1473,7 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
 /// `perf.get`'s `render_inspector`: the last frame's rendering cost in a
 /// versioned schema (see `control/inspector.rs`).
 fn render_inspector_json(ctx: &Ctx, history: usize, allocations: usize) -> Value {
-    let source = match (ctx.headless, ctx.perf.last_render_detail) {
+    let source = match (ctx.perf.headless, ctx.perf.last_render_detail) {
         (true, _) => inspector::Source::Headless,
         (false, None) => inspector::Source::NotDrawn,
         (false, Some(detail)) => inspector::Source::Drawn(detail),
@@ -1410,7 +1499,7 @@ fn render_inspector_json(ctx: &Ctx, history: usize, allocations: usize) -> Value
         quality,
         pipelines: ctx.gfx.pipeline_stats(),
         memory: ctx.gfx.renderer.as_ref().and_then(crate::render::Renderer::residency),
-        gpu_memory: if ctx.headless {
+        gpu_memory: if ctx.perf.headless {
             None
         } else {
             ctx.gfx.renderer.as_ref().and_then(crate::render::Renderer::gpu_memory)
@@ -1431,7 +1520,7 @@ fn render_inspector_json(ctx: &Ctx, history: usize, allocations: usize) -> Value
         report["unavailable"]["quality_autotune"] = json!(off);
     }
     report["quality_autotune"] = autotune;
-    let listing = match (allocations, ctx.headless, ctx.gfx.renderer.as_ref()) {
+    let listing = match (allocations, ctx.perf.headless, ctx.gfx.renderer.as_ref()) {
         (0, ..) => Err(GPU_ALLOCATIONS_NOT_ASKED),
         (_, true, _) => Err(inspector::NO_GPU),
         #[cfg(feature = "window")]
@@ -1488,10 +1577,7 @@ fn quality_set(ctx: &mut Ctx, params: &Value) -> Result<Value, String> {
     let level = str_param(params, "level")?;
     let caps = ctx.gfx.gpu_capabilities().cloned();
     let wanted = match level {
-        "low" => Some(GraphicsQuality::Low),
-        "medium" => Some(GraphicsQuality::Medium),
-        "high" => Some(GraphicsQuality::High),
-        "ultra" => Some(GraphicsQuality::Ultra),
+        level if GraphicsQuality::from_name(level).is_some() => GraphicsQuality::from_name(level),
         "recommended" if caps.is_some() => None,
         "recommended" if ctx.headless => return Err("`recommended` needs a GPU: this game runs headless".into()),
         "recommended" => {
@@ -1501,7 +1587,7 @@ fn quality_set(ctx: &mut Ctx, params: &Value) -> Result<Value, String> {
         }
         other => {
             return Err(format!(
-                "unknown quality level `{other}` (low, medium, high, ultra or recommended)"
+                "unknown quality level `{other}` (minimal, low, medium, high, ultra or recommended)"
             ));
         }
     };
@@ -1545,7 +1631,7 @@ pub(crate) const NO_QUALITY: &str = "graphics quality settings need the `3d` fea
 
 /// `perf.get`: the profiler's numbers as JSON.
 fn perf_json(ctx: &Ctx, meshes: usize, history: usize, allocations: usize) -> Value {
-    if ctx.headless {
+    if ctx.perf.headless {
         let slowest = slowest_systems(ctx);
         return json!({ "headless": true, "systems": slowest, "residency": residency_json(ctx), "streaming": streaming_json(ctx), "render_inspector": render_inspector_json(ctx, history, allocations) });
     }
@@ -1559,6 +1645,7 @@ fn perf_json(ctx: &Ctx, meshes: usize, history: usize, allocations: usize) -> Va
     #[allow(unused_mut)]
     let mut out = json!({
         "frames": f.frames,
+        "offscreen": ctx.headless,
         "fps": f.fps,
         "frame_ms": { "avg": f.avg_ms, "p50": f.p50_ms, "p95": f.p95_ms, "p99": f.p99_ms, "max": f.max_ms },
         "cpu_ms": { "systems": f.systems_ms, "render": f.render_cpu_ms, "display_wait": f.display_wait_ms },
@@ -1619,6 +1706,7 @@ pub(crate) fn shader_status_json(gfx: &crate::gfx::Graphics) -> Value {
                 ShaderKind::Material => "material",
                 ShaderKind::Effect => "effect",
                 ShaderKind::Sprite => "sprite",
+                ShaderKind::Effect2D => "effect2d",
                 ShaderKind::Sky => "sky",
                 _ => "compute",
             };
@@ -1769,6 +1857,32 @@ fn param<'a>(params: &'a Value, name: &str) -> Result<&'a Value, String> {
     params.get(name).ok_or_else(|| format!("missing param `{name}`"))
 }
 
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+fn why_no_contact(ctx: &Ctx, a: Entity, b: Entity) -> Vec<String> {
+    ctx.why_no_contact(a, b)
+}
+
+/// Refused before it gets here (`capabilities::unavailable`).
+#[cfg(not(any(feature = "physics", feature = "physics3d")))]
+fn why_no_contact(_: &Ctx, _: Entity, _: Entity) -> Vec<String> {
+    Vec::new()
+}
+
+/// A cell of `level.set_tiles`, and the tile it gets.
+fn level_cell(cell: &Value) -> Option<(IVec2, Option<crate::tilemap::LevelTile>)> {
+    let list = cell.as_array()?;
+    let at = |i: usize| list.get(i)?.as_i64();
+    let place = IVec2::new(i32::try_from(at(0)?).ok()?, i32::try_from(at(1)?).ok()?);
+    if list.len() == 2 {
+        return Some((place, None));
+    }
+    let mut tile = crate::tilemap::LevelTile::new(u16::try_from(at(2)?).ok()?, u32::try_from(at(3)?).ok()?);
+    if list.len() > 4 {
+        tile.flip = u8::try_from(at(4)?).ok()?;
+    }
+    Some((place, Some(tile)))
+}
+
 fn entity_param(params: &Value) -> Result<Entity, String> {
     param(params, "entity")?
         .as_u64()
@@ -1821,7 +1935,8 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             "fixed_dt": ctx.time.fixed_dt(),
             // Headless games have no frames, so no frame rate.
             "fps": if ctx.headless { Value::Null } else { json!(ctx.time.fps()) },
-            "frame": if ctx.headless { Value::Null } else { json!(ctx.time.frame()) },
+            // Only one with a frame rate of its own counts them.
+            "frame": if ctx.draws_between_ticks() { json!(ctx.time.frame()) } else { Value::Null },
             "entities": ctx.world.len(),
             "render": if ctx.headless { Value::Null } else {
                 let r = ctx.perf.render_stats();
@@ -1829,6 +1944,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             },
         }),
         "logs.get" => logs_get(params)?,
+        "messages.list" => crate::messages::list(params["max"].as_u64().map_or(50, |max| max as usize)),
         "world.summary" => {
             let world = &ctx.world;
             let archetypes: Vec<Value> = world
@@ -1860,7 +1976,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             let world = &ctx.world;
             let reflected = world.reflected_components();
             let (mut total, mut out) = (0, Vec::new());
-            for_each_matching(world, params, &[], |e, names, _| {
+            let left_out = for_each_matching(world, params, &[], |e, names, _| {
                 if total >= offset && out.len() < limit {
                     let components = world.entity_json(e).map_err(err)?;
                     let other: Vec<&str> = names.iter().copied().filter(|n| !reflected.contains(n)).collect();
@@ -1869,14 +1985,16 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
                 total += 1;
                 Ok(())
             })?;
-            json!({ "total": total, "offset": offset, "entities": out })
+            let mut answer = json!({ "total": total, "offset": offset, "entities": out });
+            left_out.tell(&mut answer);
+            answer
         }
         "entities.stats" => {
             // No `fields`: just count the matching entities.
             let fields = query::list(params, "fields", FieldPath::parse)?;
             let mut stats: Vec<FieldStats> = fields.iter().map(|_| FieldStats::default()).collect();
             let mut count = 0u64;
-            for_each_matching(&ctx.world, params, &fields, |_, _, found| {
+            let left_out = for_each_matching(&ctx.world, params, &fields, |_, _, found| {
                 count += 1;
                 for (f, s) in fields.iter().zip(&mut stats) {
                     if let Some(v) = found.get(&f.component).and_then(|c| f.get(c)) {
@@ -1890,9 +2008,25 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
                 .zip(&stats)
                 .map(|(f, s)| (f.text().to_string(), s.to_json()))
                 .collect();
-            json!({ "entities": count, "fields": by_field })
+            let mut answer = json!({ "entities": count, "fields": by_field });
+            left_out.tell(&mut answer);
+            answer
         }
         "entity.get" => ctx.world.entity_json(entity_param(params)?).map_err(err)?,
+        "entity.why_not_visible" => {
+            let seen = ctx.why_not_visible(entity_param(params)?);
+            let reasons = seen
+                .reasons
+                .iter()
+                .map(|r| json!({ "why": r.why, "text": r.text, "entity": r.entity.to_bits() }));
+            json!({
+                "visible": seen.is_visible(),
+                "text": seen.to_string(),
+                "reasons": reasons.collect::<Vec<_>>(),
+                "on_screen": seen.on_screen.map(|r| json!({ "min": r.min, "max": r.max })),
+                "note": seen.note,
+            })
+        }
         "entity.spawn" => {
             let components = param(params, "components")?.clone();
             ctx.load_scene_assets(&components)?;
@@ -1904,6 +2038,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             let e = entity_param(params)?;
             let name = str_param(params, "component")?;
             let value = param(params, "value")?.clone();
+            crate::reflect::check_limits(&ctx.world, name, &value).map_err(|e| format!("{name}: {e}"))?;
             ctx.load_scene_assets(&json!({ name: &value }))?;
             ctx.world.set_json(e, name, value).map_err(err)?;
             ctx.world.get_json(e, name).map_err(err)?
@@ -1911,6 +2046,17 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         "component.remove" => {
             let e = entity_param(params)?;
             json!(ctx.world.remove_json(e, str_param(params, "component")?).map_err(err)?)
+        }
+        "level.set_tiles" => {
+            let (root, layer) = (entity_param(params)?, param(params, "layer")?.as_u64());
+            let layer = layer.ok_or("`layer` must be the number of a layer")? as usize;
+            let cells = param(params, "cells")?.as_array().ok_or("`cells` must be a list")?;
+            let cells: Option<Vec<_>> = cells.iter().map(level_cell).collect();
+            let cells = cells.ok_or("each cell must be [x, y, tileset, tile, flip] or [x, y]")?;
+            if !ctx.set_level_tiles(root, layer, &cells) {
+                return Err("the level has no such layer, or no such cell or tile".into());
+            }
+            json!(cells.len())
         }
         "resources.list" => {
             let world = &ctx.world;
@@ -1941,7 +2087,11 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             };
             // Checked before the world is serialized, which can be slow.
             check_tool_path(path, "json")?;
-            let save = ctx.world.save();
+            let save = ctx.with_levels_noted(|ctx| ctx.world.save());
+            let mut save = save.map_err(|e| e.to_string())?;
+            if let Some(players) = ctx.multiplayer_save() {
+                save[crate::storage::MULTIPLAYER] = players;
+            }
             let text = serde_json::to_string(&save).map_err(|e| e.to_string())?;
             let path = write_game_file(path, "json", text.as_bytes(), overwrite)?;
             json!({
@@ -1955,7 +2105,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         }
         "scene.save" => {
             let path = asset_path_param(params)?;
-            ctx.assets.save_scene(&ctx.world, path)?;
+            ctx.save_scene(path)?;
             ctx.scene_file = Some(path.to_string());
             json!({ "path": path, "entities": ctx.world.len() })
         }
@@ -1982,6 +2132,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         "editor.drag" => editor::drag(ctx, params)?,
         "editor.parent" => editor::parent(ctx, params)?,
         "editor.hierarchy" => editor::hierarchy(ctx),
+        "live.look" => live::look(ctx, params)?,
         "assets.image_limits" => ctx.assets.image_limits_json(),
         "editor.assets" => editor::assets(ctx),
         "editor.place" => editor::place(ctx, params)?,
@@ -1996,7 +2147,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         "prefab.save" => {
             let e = entity_param(params)?;
             let path = asset_path_param(params)?;
-            ctx.assets.save_prefab(&ctx.world, e, path)?;
+            ctx.save_prefab(e, path)?;
             json!({ "path": path })
         }
         "world.load" => {
@@ -2004,7 +2155,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             let text = std::fs::read_to_string(&path).map_err(|e| format!("could not read {}: {e}", path.display()))?;
             let save: Value =
                 serde_json::from_str(&text).map_err(|e| format!("{} is not JSON: {e}", path.display()))?;
-            ctx.replace_world(&save)?;
+            ctx.go_on_from(&save)?;
             json!({ "path": path, "entities": ctx.world.len() })
         }
         "sim.pause" => {
@@ -2028,6 +2179,29 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
                 .ok_or("`speed` must be a finite number >= 0")?;
             ctx.time.set_speed(speed as f32);
             json!({ "speed": ctx.time.speed() })
+        }
+        "texts.language" => {
+            let strings = ctx.world.get_resource_mut::<crate::locale::Strings>();
+            let strings = strings.expect("refused by `unavailable` above");
+            if let Some(language) = params.get("language").filter(|v| !v.is_null()) {
+                let code = language.as_str().ok_or("`language` must be a code like \"de\"")?;
+                if !strings.set_language(code) {
+                    let all = strings.languages().join(", ");
+                    return Err(format!("no texts in `{code}` are loaded; there are {all}"));
+                }
+            }
+            json!({ "language": strings.language(), "languages": strings.languages() })
+        }
+        "ui.values" => Value::Array(ctx.ui.file_values()),
+        "ui.file" => {
+            let path = str_param(params, "path")?;
+            let text = match params.get("text") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(text)) => Some(text.clone()),
+                Some(_) => return Err("\"text\" is the text of the file".into()),
+            };
+            ctx.ui.give_file(path, text).map_err(|e| e.to_string())?;
+            json!({})
         }
         "input.scenario.load" => {
             let mut scenario =
@@ -2130,6 +2304,12 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             ctx.perf.record_claimed_trace(claimed, frames)?;
             json!({ "path": path, "frames": frames, "written_after_frame": ctx.time.frame() + frames as u64 })
         }
+        "perf.slow_frames" => Value::Array(
+            ctx.perf
+                .slow_frames()
+                .map(|slow| serde_json::to_value(slow).unwrap_or_default())
+                .collect(),
+        ),
         "perf.hud" => {
             let on = param(params, "on")?.as_bool().ok_or("`on` must be true or false")?;
             ctx.perf.set_hud(on);
@@ -2139,6 +2319,15 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         "debug.console.run" => {
             let line = param(params, "line")?.as_str().ok_or("`line` must be a string")?;
             json!({ "output": crate::console::Console::run(ctx, line).map_err(String::from)? })
+        }
+        "physics.why_no_contact" => {
+            let [a, b] = ["a", "b"].map(|name| {
+                param(params, name)?
+                    .as_u64()
+                    .map(Entity::from_bits)
+                    .ok_or_else(|| format!("`{name}` must be an entity id (a non-negative integer)"))
+            });
+            json!({ "reasons": why_no_contact(ctx, a?, b?) })
         }
         "debug.draw" => crate::debug::control::handle(ctx, params)?,
         "quality.set" => quality_set(ctx, params)?,
@@ -2237,6 +2426,18 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         // Not the engine's: a method the game or one of its plugins added.
         other => return game_methods::call(ctx, other, params),
     })
+}
+
+/// The engine's Cargo features this build has, for a bug report or a test's
+/// record of what it ran.
+///
+/// ```
+/// let features: Vec<&str> = ponko::features().collect();
+/// assert_eq!(features.contains(&"window"), cfg!(feature = "window"));
+/// ```
+pub fn features() -> impl Iterator<Item = &'static str> {
+    let built = |(name, on): &(&'static str, bool)| on.then_some(*name);
+    capabilities::FEATURES.iter().filter_map(built)
 }
 
 /// Methods that write files below the game's folder: the fuzz target runs
@@ -2401,6 +2602,7 @@ mod tests {
         let mut ctx = ctx();
         // Exercise the console handlers. The capabilities tests cover their disabled replies.
         ctx.console.enabled = Some(true);
+        ctx.world.insert_resource(crate::locale::Strings::default());
         for (name, _) in METHODS {
             if *name == "game.quit" || *name == "screenshot" {
                 continue;
@@ -2479,18 +2681,18 @@ mod tests {
     fn list_pages_and_filters() {
         let mut ctx = ctx();
         #[derive(Component)]
-        struct Hidden;
+        struct Unlisted;
         for i in 0..10 {
             ctx.world.spawn((Transform2D::at(vec2(i as f32, 0.0)),));
         }
-        ctx.world.spawn((Hidden, Transform2D::default()));
+        ctx.world.spawn((Unlisted, Transform2D::default()));
         let page = handle(&mut ctx, "entities.list", &json!({ "limit": 3, "offset": 9 })).unwrap();
         assert_eq!(page["total"], 11);
         let got = page["entities"].as_array().unwrap();
         assert_eq!(got.len(), 2, "pages cross archetypes");
-        assert_eq!(got[1]["other_components"], json!(["Hidden"]));
+        assert_eq!(got[1]["other_components"], json!(["Unlisted"]));
         assert!(got[1]["components"].get("Transform2D").is_some());
-        let hidden = handle(&mut ctx, "entities.list", &json!({ "with": ["Hidden"] })).unwrap();
+        let hidden = handle(&mut ctx, "entities.list", &json!({ "with": ["Unlisted"] })).unwrap();
         assert_eq!(hidden["total"], 1, "filters accept unreflected names too");
         let none = handle(&mut ctx, "entities.list", &json!({ "with": ["Nope"] })).unwrap();
         assert_eq!(none["total"], 0);
@@ -2503,22 +2705,78 @@ mod tests {
         assert!(ctx.time.is_paused());
         handle(&mut ctx, "sim.step", &json!({ "ticks": 3 })).unwrap();
         assert_eq!(ctx.take_pending_steps(), 3);
+        assert!(handle(&mut ctx, "texts.language", &json!({})).is_err());
+        let mut strings = crate::locale::Strings::default();
+        strings.insert(crate::locale::StringTable::new("en"));
+        strings.insert(crate::locale::StringTable::new("de"));
+        ctx.world.insert_resource(strings);
+        let set = |ctx: &mut _, code: &str| handle(ctx, "texts.language", &json!({ "language": code }));
+        assert_eq!(
+            set(&mut ctx, "de"),
+            Ok(json!({ "language": "de", "languages": ["en", "de"] }))
+        );
+        assert!(set(&mut ctx, "fr").unwrap_err().contains("en, de"));
+        assert!(set(&mut ctx, "en-XA").is_ok());
         handle(&mut ctx, "sim.speed", &json!({ "speed": 4.0 })).unwrap();
         assert_eq!(ctx.time.speed(), 4.0);
         assert!(handle(&mut ctx, "sim.speed", &json!({ "speed": -1.0 })).is_err());
     }
 
     #[test]
+    fn questions_leave_out_what_was_made_in_code_and_say_so() {
+        use crate::d2::Sprite;
+        let mut ctx = ctx();
+        ctx.gfx.headless = true;
+        let [named, code] = [(); 2].map(|()| ctx.gfx.create_texture(1, 1, &[255; 4]));
+        ctx.gfx.texture_names.add(named.id, "crab.png", named);
+        for i in 0..5 {
+            let texture = if i < 2 { named } else { code };
+            let at = Transform2D::at(vec2(i as f32, 0.0));
+            ctx.world.spawn((
+                at,
+                Sprite {
+                    z: i as f32,
+                    ..Sprite::new(texture)
+                },
+            ));
+        }
+        let stats = handle(&mut ctx, "entities.stats", &json!({ "fields": ["Sprite.z"] })).unwrap();
+        assert_eq!(stats["entities"], 2);
+        assert_eq!(stats["fields"]["Sprite.z"]["max"], json!(1.0));
+        let left = json!([{ "component": "Sprite", "entities": 3, "why": crate::reflect::MADE_IN_CODE }]);
+        assert_eq!(stats["left_out"], left);
+        // Only those that the other conditions don't rule out count.
+        let ask = json!({ "where": ["Sprite.z >= 0", "Transform2D.position.0 < 3"] });
+        let list = handle(&mut ctx, "entities.list", &ask).unwrap();
+        assert_eq!(list["total"], 2);
+        assert_eq!(list["left_out"][0]["entities"], 1);
+        // Nothing left out, nothing said.
+        let list = handle(&mut ctx, "entities.list", &json!({ "with": ["Sprite"] })).unwrap();
+        assert_eq!((&list["total"], list.get("left_out")), (&json!(5), None));
+        // Reading it from the entity says why too.
+        let mut unnamed = None;
+        ctx.world.query::<(Entity, &Sprite)>().for_each(|(e, s)| {
+            if s.texture == code {
+                unnamed = Some(e);
+            }
+        });
+        let e = unnamed.unwrap();
+        let error = ctx.world.get_json(e, "Sprite").unwrap_err();
+        assert!(matches!(&error, crate::reflect::ReflectError::MadeInCode { component, .. } if component == "Sprite"));
+        assert!(error.to_string().contains("made in code"), "{error}");
+    }
+
+    #[test]
     fn perf_reports_list_the_frames_gpu_uploads_and_reallocations() {
         let mut ctx = ctx();
-        ctx.perf.last_render_stats.uploads = crate::render::GpuUploads {
+        ctx.perf.last_render_stats.uploads = literal!(crate::render::GpuUploads {
             instances: 640,
             uniforms: 80,
             buffers_created: 3,
             reallocations: 2,
             buffer_bytes_created: 4096,
             ..Default::default()
-        };
+        });
         let perf = handle(&mut ctx, "perf.get", &json!({})).unwrap();
         let u = &perf["render"]["uploads"];
         assert_eq!(u["bytes"], 720, "{u}");

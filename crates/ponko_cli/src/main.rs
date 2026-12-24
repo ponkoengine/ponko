@@ -10,30 +10,39 @@
 //! asset pack ([`pack`]); `ponko textures` compresses a folder's images
 //! into KTX2 textures ([`textures`], feature `textures`); `ponko cook`
 //! turns source assets into runtime-ready ones ([`cook`]); `ponko editor`
-//! runs a game in edit mode ([`editor`]). Arguments are parsed by hand.
+//! starts the editor ([`editor`]); `ponko run` starts the game, and with
+//! `--hot` changes its code while it runs ([`run`]), and `ponko open-report`
+//! starts it where a player reported a problem ([`report`]); `ponko strings`
+//! turns a game's texts into one table and back ([`strings`]), `ponko bake`
+//! bakes the light of a level ([`bake`]). Arguments are parsed by hand.
 
 #![deny(missing_docs)]
 
+mod bake;
+mod blender;
 mod cook;
 mod editor;
 mod image_diff;
-mod new;
 mod pack;
 mod package;
+mod report;
+mod run;
 mod schema;
-mod templates;
+mod strings;
 #[cfg(feature = "textures")]
 mod textures;
 
+use ponko_cli::new;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
 ponko: the command-line tool for Ponko games
 
 Usage:
-  ponko new <path> [--2d | --3d | --headless | --server | --plugin] [--path <engine> | --git <url>]
-  ponko editor [<project> | --last] [--open <file>] [--bin <name> | --example <name>] [...]
-  ponko editor --recent
+  ponko new <path> [--2d | --3d | --headless | --server | --plugin | --kit <name>] [--path <engine> | --git <url>]
+  ponko editor [<project>] [--open <file>]
+  ponko run [<project>] [--hot] [-- <arguments>]
+  ponko open-report <report.zip> [<project>] [-- <arguments>]
   ponko package [--bin <name> | --example <name>] [--web [--threads]] [--format <list>] [...]
   ponko notices --out <file> [-p <package>] [...]
   ponko pack [<folder>] [--out <file>] [--exclude <pattern>]... [--textures] [--cook] [...]
@@ -42,12 +51,18 @@ Usage:
   ponko textures [<folder>] [--out <folder>] [--force] [--check]
   ponko image-diff <a.png> <b.png> [--tolerance <0..255>] [--threshold <percent>] [--heatmap <out.png>]
   ponko schema [--out <file>] [--bin <name> | --example <name>] [...]
+  ponko bake <level>... [--bin <name> | --example <name>] [--release] [...]
+  ponko strings export | import <file.csv> | check [<folder>]
+  ponko blender install [--blender <path> | --zip <file>]
   ponko help [<command>]
   ponko --version
 
 Commands:
   new      Make a new game project from a template
-  editor   Open a game in the editor (scene tree, inspector, gizmos, undo, save)
+  editor   Make and edit games: projects, levels, assets, play
+  run      Start the game; with --hot, change its code while it runs
+  open-report
+           Start the game at the moment a player's problem report was made
   package  Build the game and package it for players (zip, app, dmg, tar.gz, web)
   notices  Write THIRD-PARTY-NOTICES.txt for a crate
   pack     Pack a folder of assets into one asset pack (what games ship)
@@ -57,6 +72,10 @@ Commands:
   image-diff
            Compare two PNG images; optionally write where they differ
   schema   Write the glTF custom properties schema of a game (for editors)
+  bake     Work out the light that bounces around in a level, into a file
+  strings  All texts of a game in one table for a spreadsheet, and back; what is
+           missing, unused or there twice
+  blender  Put the add-on into Blender that exports to the game when you save
   help     This text, or a command's options: `ponko help package`
 
 `ponko <command> --help` shows a command's options too.
@@ -68,10 +87,16 @@ const WITHOUT_TEXTURES: &str = "this ponko was built without `ponko textures`: i
                                 features (`cargo install ponko_cli`)";
 
 fn main() -> ExitCode {
+    // `ponko run --hot` has this program stand in for the compiler.
+    if let Some(done) = ponko_cli::hot::stands_in() {
+        return done;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     match run(&args) {
         Ok(out) => {
-            println!("{out}");
+            if !out.is_empty() {
+                println!("{out}");
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -115,16 +140,16 @@ fn run(args: &[String]) -> Result<String, String> {
             }
         }
         "editor" => {
-            if rest
-                .iter()
-                .take_while(|a| *a != "--")
-                .any(|a| a == "-h" || a == "--help")
-            {
-                return Ok(editor::USAGE.to_string());
-            }
-            let options = editor::Options::parse(rest)?;
             let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
-            editor::editor_command(&options, &dir, editor::settings_path().as_deref())
+            editor::run(rest, &dir)
+        }
+        "run" => {
+            let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
+            run::run(rest, &dir)
+        }
+        "open-report" => {
+            let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
+            report::open(rest, &dir)
         }
         "pack" => {
             if rest.iter().any(|a| a == "-h" || a == "--help") {
@@ -150,6 +175,29 @@ fn run(args: &[String]) -> Result<String, String> {
             let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
             schema::schema_command(&options, &dir)
         }
+        "bake" => {
+            if rest.iter().any(|a| a == "-h" || a == "--help") {
+                return Ok(bake::USAGE.to_string());
+            }
+            let options = bake::Options::parse(rest)?;
+            let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
+            bake::bake_command(&options, &dir)
+        }
+        "strings" => {
+            if rest.iter().any(|a| a == "-h" || a == "--help") {
+                return Ok(strings::USAGE.to_string());
+            }
+            let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
+            strings::run(rest, &dir)
+        }
+        "blender" => {
+            if rest.iter().any(|a| a == "-h" || a == "--help") {
+                return Ok(blender::USAGE.to_string());
+            }
+            let options = blender::Options::parse(rest)?;
+            let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
+            blender::blender_command(&options, &dir)
+        }
         "textures" => {
             #[cfg(feature = "textures")]
             {
@@ -168,11 +216,16 @@ fn run(args: &[String]) -> Result<String, String> {
             Some("image-diff") => Ok(image_diff::USAGE.to_string()),
             Some("new") => Ok(new::USAGE.to_string()),
             Some("editor") => Ok(editor::USAGE.to_string()),
+            Some("run") => Ok(run::USAGE.to_string()),
+            Some("open-report") => Ok(report::USAGE.to_string()),
             Some("package") => Ok(package::USAGE.to_string()),
             Some("notices") => Ok(package::NOTICES_USAGE.to_string()),
             Some("pack") => Ok(pack::USAGE.to_string()),
             Some("cook") => Ok(cook::USAGE.to_string()),
             Some("schema") => Ok(schema::USAGE.to_string()),
+            Some("bake") => Ok(bake::USAGE.to_string()),
+            Some("strings") => Ok(strings::USAGE.to_string()),
+            Some("blender") => Ok(blender::USAGE.to_string()),
             #[cfg(feature = "textures")]
             Some("textures") => Ok(textures::USAGE.to_string()),
             #[cfg(not(feature = "textures"))]
@@ -239,10 +292,10 @@ mod tests {
     }
 
     #[test]
-    fn help_for_editor_names_its_file_option_and_feature() {
+    fn help_for_editor_lists_its_options() {
         for args in [&["help", "editor"][..], &["editor", "--help"]] {
             let out = run_str(args).unwrap();
-            assert!(out.contains("--open <file>") && out.contains("PONKO_EDITOR"), "{out}");
+            assert!(out.contains("--open <file>"), "{out}");
         }
         assert!(run_str(&[]).unwrap().contains("ponko editor"));
     }

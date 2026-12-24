@@ -7,9 +7,10 @@ use rapier3d::parry::utils::Array2;
 use rapier3d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
-use super::{CollisionGroups, CollisionMesh, Physics3D, Shape3D, pose_to_rp, to_rp};
+use super::{CollisionMesh, Physics3D, Pose, Shape3D, Surfaces, from_rp, pose_to_rp, to_rp};
+use crate::collision::{CollisionLayer, SurfaceId};
 use crate::d3::Transform as Transform3D;
-use glam::{Quat, Vec2, Vec3};
+use glam::{Mat3, Quat, Vec2, Vec3};
 use ponko_ecs::{Component, Entity, World};
 
 /// A convex hull, triangle mesh, heightfield or compound shape built on the
@@ -19,7 +20,7 @@ use ponko_ecs::{Component, Entity, World};
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless_with(0, |ctx| {
 ///     let job = ponko::streaming::Job::spawn(|| ponko::d3::CollisionMeshData::heightfield(&[0.0; 33 * 33], 64.0));
 ///     let ground = ctx.physics3d.add_mesh(&job.wait());
 ///     assert!(ctx.physics3d.is_live(ground));
@@ -30,6 +31,7 @@ pub struct CollisionMeshData {
     pub(super) shape: rp::SharedShape,
     /// From the entity's position to the shape's center.
     pub(super) offset: Vec3,
+    pub(super) surfaces: Surfaces,
 }
 
 impl std::fmt::Debug for CollisionMeshData {
@@ -44,17 +46,17 @@ impl std::fmt::Debug for CollisionMeshData {
 impl CollisionMeshData {
     /// Several primitive shapes as one collider. Each part gives a local
     /// offset, local rotation and sphere, cuboid or capsule. All parts
-    /// share the collider's material and collision groups. Returns `None`
+    /// share the collider's material and collision layer. Returns `None`
     /// for an empty list, a mesh part or a part without finite bounds.
     /// Register the result with [`Physics3D::add_mesh`] and attach it with
-    /// [`Collider3D::mesh`](super::Collider3D::mesh). Set each primitive's
-    /// dimensions at build time. Scaled mesh colliders require unit scale
-    /// for compounds.
+    /// [`Collider3D::mesh`](super::Collider3D::mesh). The scale of its entity
+    /// applies to every part by the rule of single colliders
+    /// ([`Collider3D::at_scale`](super::Collider3D::at_scale)).
     ///
     /// ```
     /// use ponko::d3::{Collider, CollisionMeshData, Shape, Transform};
     /// use ponko::prelude::*;
-    /// Game::new("compound", 1, 1).physics3d(Vec3::ZERO).run_headless(1, |ctx| {
+    /// Game::new("compound", 1, 1).physics3d(Vec3::ZERO).run_headless_with(1, |ctx| {
     ///     let parts = [
     ///         (Vec3::NEG_X, Quat::IDENTITY, Shape::Sphere { radius: 0.5 }),
     ///         (Vec3::X, Quat::IDENTITY, Shape::Cuboid { size: Vec3::ONE }),
@@ -67,23 +69,77 @@ impl CollisionMeshData {
     /// ```
     #[must_use]
     pub fn compound(parts: &[(Vec3, Quat, Shape3D)]) -> Option<Self> {
+        let parts: Option<Vec<_>> = parts
+            .iter()
+            .map(|&(offset, rotation, shape)| Some((offset, rotation, Self::primitive(shape)?)))
+            .collect();
+        Self::joined(&parts?)
+    }
+
+    /// A sphere, cuboid or capsule alone, to join with others.
+    pub(crate) fn primitive(shape: Shape3D) -> Option<Self> {
+        Some(Self {
+            shape: shape.primitive_shape()?,
+            offset: Vec3::ZERO,
+            surfaces: Surfaces::Unknown,
+        })
+    }
+
+    /// Primitives, hulls and triangle meshes, each moved and turned, as one
+    /// shape. With a triangle mesh among them all become triangles, as a
+    /// compound holds only solid shapes: right for what is never pushed.
+    /// `None` for an empty list or a part without finite bounds.
+    pub(crate) fn joined(parts: &[(Vec3, Quat, Self)]) -> Option<Self> {
         if parts.is_empty() {
             return None;
         }
         let mut shapes = Vec::with_capacity(parts.len());
-        for &(offset, rotation, shape) in parts {
-            let shape = shape.primitive_shape()?;
-            let pose = pose_to_rp(offset, rotation);
-            let bounds = shape.compute_aabb(&pose);
+        for (offset, rotation, part) in parts {
+            let pose = pose_to_rp(*offset, *rotation);
+            let bounds = part.shape.compute_aabb(&pose);
             if !bounds.mins.is_finite() || !bounds.maxs.is_finite() {
                 return None;
             }
-            shapes.push((pose, shape));
+            shapes.push((pose, part.shape.clone()));
         }
-        Some(Self {
-            shape: rp::SharedShape::compound(shapes),
-            offset: Vec3::ZERO,
-        })
+        if shapes.iter().all(|(_, s)| s.as_trimesh().is_none()) {
+            return Some(Self {
+                shape: rp::SharedShape::compound(shapes),
+                offset: Vec3::ZERO,
+                surfaces: Surfaces::Unknown,
+            });
+        }
+        let (mut corners, mut triangles, mut surfaces) = (Vec::new(), Vec::new(), Vec::new());
+        for (offset, rotation, part) in parts {
+            let (points, faces) = triangles_of(&part.shape)?;
+            surfaces.extend(part.surfaces.moved(triangles.len() as u32));
+            let first = corners.len() as u32;
+            corners.extend(points.into_iter().map(|p| *offset + *rotation * from_rp(p)));
+            triangles.extend(faces.into_iter().map(|f| f.map(|i| i + first)));
+        }
+        Some(Self::trimesh(&corners, &triangles)?.with_surfaces(surfaces))
+    }
+
+    /// The same with what its triangles are made of, for
+    /// [`Ctx::surface`](crate::ctx::Ctx::surface): each name with the first
+    /// triangle it is of. A mesh from a file has the names of its materials.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let floor = ponko::d3::CollisionMeshData::trimesh(
+    ///     &[Vec3::ZERO, Vec3::X, Vec3::Z, vec3(1.0, 0.0, 1.0)],
+    ///     &[[0, 2, 1], [1, 2, 3]],
+    /// );
+    /// let half_and_half = floor.unwrap().with_surfaces([(0, "wood".into()), (1, "stone".into())]);
+    /// # let _ = half_and_half;
+    /// ```
+    #[must_use]
+    pub fn with_surfaces(self, surfaces: impl IntoIterator<Item = (u32, SurfaceId)>) -> Self {
+        self.made_of(Surfaces::triangles(surfaces))
+    }
+
+    pub(crate) fn made_of(self, surfaces: Surfaces) -> Self {
+        Self { surfaces, ..self }
     }
 
     /// Ground for a terrain tile, from the same n × n heights and size as
@@ -145,6 +201,7 @@ impl CollisionMeshData {
         Self {
             shape: rp::SharedShape::new(field),
             offset: Vec3::new(half, 0.0, half),
+            surfaces: Surfaces::Unknown,
         }
     }
 
@@ -171,6 +228,7 @@ impl CollisionMeshData {
         Some(Self {
             shape,
             offset: Vec3::ZERO,
+            surfaces: Surfaces::Unknown,
         })
     }
 
@@ -198,22 +256,43 @@ impl CollisionMeshData {
         Some(Self {
             shape,
             offset: Vec3::ZERO,
+            surfaces: Surfaces::Unknown,
         })
     }
 }
 
+/// The surface of a solid shape or a triangle mesh as triangles, a round
+/// one in 24 steps around.
+pub(super) fn triangles_of(shape: &rp::SharedShape) -> Option<(Vec<rp::Vector>, Vec<[u32; 3]>)> {
+    const AROUND: u32 = 24;
+    if let Some(mesh) = shape.as_trimesh() {
+        Some((mesh.vertices().to_vec(), mesh.indices().to_vec()))
+    } else if let Some(hull) = shape.as_convex_polyhedron() {
+        Some(hull.to_trimesh())
+    } else if let Some(cuboid) = shape.as_cuboid() {
+        Some(cuboid.to_trimesh())
+    } else if let Some(ball) = shape.as_ball() {
+        Some(ball.to_trimesh(AROUND, AROUND / 2))
+    } else {
+        shape.as_capsule().map(|c| c.to_trimesh(AROUND, AROUND / 4))
+    }
+}
+
 /// Makes an entity's terrain tile solid: a fixed collider of a
-/// [heightfield](Physics3D::heightfield) made from the tile's heights, at
-/// the entity's [`d3::Transform`](crate::d3::Transform) (the tile's corner), turned and scaled with
-/// it, so it matches the drawn ground triangle for triangle. Holes are open.
-/// Put it on the entity with the [`TerrainTile`](crate::terrain::TerrainTile) (not
-/// with a [`RigidBody3D`](super::RigidBody3D)): despawning the tile removes
-/// its collider, and giving it a new mesh after an edit swaps the collider
-/// at the next physics step.
+/// [heightfield](Physics3D::heightfield) made from the tile's heights, at the
+/// entity's [`d3::Transform`](crate::d3::Transform) (the tile's corner),
+/// turned and scaled with it, so it matches the drawn ground triangle for
+/// triangle.
+///
+/// Holes are open. Put it on the entity with the
+/// [`TerrainTile`](crate::terrain::TerrainTile) (not with a
+/// [`RigidBody3D`](super::RigidBody3D)): despawning the tile removes its
+/// collider, and giving it a new mesh after an edit swaps the collider at the
+/// next physics step.
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).physics3d(vec3(0.0, -9.81, 0.0)).run_headless(1, |ctx| {
+/// Game::new("t", 1, 1).physics3d(vec3(0.0, -9.81, 0.0)).run_headless_with(1, |ctx| {
 ///     let heights = [0.0; 33 * 33];
 ///     let ground = ctx.gfx.default_material();
 ///     let tile = ctx.gfx.create_terrain_tile(&heights, 64.0, ground);
@@ -222,6 +301,7 @@ impl CollisionMeshData {
 /// });
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Component)]
+#[serde(default)]
 pub struct TerrainCollider {
     /// The heightfield, from [`Physics3D::heightfield`] or
     /// [`Physics3D::add_mesh`] (any collision mesh works). Serde writes it
@@ -229,11 +309,21 @@ pub struct TerrainCollider {
     #[serde(with = "super::unsaved_mesh")]
     pub mesh: CollisionMesh,
     /// 0 ice, 1 rubber. Default 0.5.
+    #[field(range = 0.0..=1.0)]
     pub friction: f32,
     /// Bounciness: 0 none (the default), 1 keeps all its speed.
+    #[field(range = 0.0..=1.0)]
     pub restitution: f32,
-    /// Which colliders it touches. Default all.
-    pub groups: CollisionGroups,
+    /// What it is: the layer it is on, as a collider's.
+    pub layer: CollisionLayer,
+}
+
+/// The ground of the [`TerrainFile`](crate::terrain::TerrainFile) beside it, with
+/// the default surface.
+impl Default for TerrainCollider {
+    fn default() -> Self {
+        Self::new(<CollisionMesh as crate::handle::Handle>::NONE)
+    }
 }
 
 impl TerrainCollider {
@@ -251,7 +341,7 @@ impl TerrainCollider {
             mesh,
             friction: 0.5,
             restitution: 0.0,
-            groups: CollisionGroups::ALL,
+            layer: CollisionLayer::default(),
         }
     }
     /// With this friction.
@@ -264,10 +354,15 @@ impl TerrainCollider {
     pub fn restitution(self, restitution: f32) -> Self {
         Self { restitution, ..self }
     }
-    /// In these collision groups.
+    /// On the layer with this name (or with these
+    /// [`CollisionGroups`](crate::collision::CollisionGroups)), as
+    /// [`Collider3D::layer`](super::Collider3D::layer).
     #[must_use]
-    pub fn groups(self, groups: CollisionGroups) -> Self {
-        Self { groups, ..self }
+    pub fn layer(self, layer: impl Into<CollisionLayer>) -> Self {
+        Self {
+            layer: layer.into(),
+            ..self
+        }
     }
 }
 
@@ -277,7 +372,7 @@ pub(super) type TerrainRebuild = Box<dyn Fn(&World, Entity) -> Option<CollisionM
 impl Physics3D {
     /// Makes terrain tiles solid again after a world load. A saved world
     /// keeps each [`TerrainCollider`] (its friction, restitution and
-    /// groups) but not its heightfield, which was made in code: after
+    /// layer) but not its heightfield, which was made in code: after
     /// [`Ctx::load_world`](crate::ctx::Ctx::load_world) or
     /// [`load_scene`](crate::ctx::Ctx::load_scene), `rebuild` is called with
     /// the loaded world and each tile whose collider has no mesh, and the
@@ -296,11 +391,11 @@ impl Physics3D {
     /// fn heights() -> Vec<f32> {
     ///     vec![0.0; 33 * 33]
     /// }
-    /// Game::new("t", 1, 1).data_dir(&dir).physics3d(vec3(0.0, -9.81, 0.0)).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).data_dir(&dir).physics3d(vec3(0.0, -9.81, 0.0)).run_headless_with(1, |ctx| {
     ///     ctx.physics3d.set_terrain_rebuild(|_world, _tile| Some(CollisionMeshData::heightfield(&heights(), 64.0)));
     ///     let ground = ctx.physics3d.heightfield(&heights(), 64.0);
     ///     ctx.world.spawn((Transform::default(), TerrainCollider::new(ground)));
-    ///     ctx.storage.save_world(&ctx.world, "slot").unwrap();
+    ///     ctx.save_world("slot").unwrap();
     ///     ctx.load_world("slot").unwrap();
     ///     let loaded = *ctx.world.query::<(Entity, &TerrainCollider)>().iter().next().unwrap().1;
     ///     assert!(ctx.physics3d.is_live(loaded.mesh), "solid again");
@@ -345,10 +440,12 @@ impl Physics3D {
 
 /// Keeps static colliders around an entity (the player, a vehicle) once
 /// [`Physics3D::stream_colliders`] is on: the colliders of fixed bodies and
-/// [`TerrainCollider`]s within `radius` of it (on the ground, X and Z) are
-/// in the physics world, nearest first, and stay until they're beyond
-/// `keep_radius` of every focus. The gap between the two stops a collider
-/// at the edge from coming and going as the focus moves back and forth.
+/// [`TerrainCollider`]s within `radius` of it (on the ground, X and Z) are in
+/// the physics world, nearest first, and stay until they're beyond
+/// `keep_radius` of every focus.
+///
+/// The gap between the two stops a collider at the edge from coming and going
+/// as the focus moves back and forth.
 ///
 /// ```
 /// # use ponko::prelude::*;
@@ -359,8 +456,10 @@ impl Physics3D {
 #[repr(C)] // shared with C/C++ (`PonkoColliderFocus`)
 pub struct ColliderFocus {
     /// Colliders nearer than this come in.
+    #[field(range = 0.0.., unit = "m", handle = "radius")]
     pub radius: f32,
     /// Colliders beyond this from every focus go (raised to `radius` when less).
+    #[field(range = 0.0.., unit = "m")]
     pub keep_radius: f32,
 }
 
@@ -384,8 +483,10 @@ impl ColliderFocus {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Component)]
 pub struct SquareColliderFocus {
     /// Half-width of the square that loads colliders.
+    #[field(range = 0.0.., unit = "m")]
     pub radius: f32,
     /// Half-width of the square that keeps colliders loaded. At least `radius`.
+    #[field(range = 0.0.., unit = "m")]
     pub keep_radius: f32,
 }
 
@@ -466,7 +567,7 @@ impl Physics3D {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).physics3d(vec3(0.0, -9.81, 0.0)).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).physics3d(vec3(0.0, -9.81, 0.0)).run_headless_with(1, |ctx| {
     ///     ctx.physics3d.stream_colliders(Some(16));
     ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::Character::new(1.0, 0.3), ponko::d3::ColliderFocus::new(150.0, 200.0)));
     /// });
@@ -517,22 +618,25 @@ impl Physics3D {
     /// assert!(physics.is_live(mesh));
     /// ```
     pub fn add_mesh(&mut self, data: &CollisionMeshData) -> CollisionMesh {
-        self.add_shape(data.shape.clone(), data.offset)
+        self.add_shape(data.shape.clone(), data.offset, data.surfaces.clone())
     }
 
-    /// Where a static link's collider lies on the ground, with its body at `t`.
-    pub(super) fn rect_of(&self, collider: rp::ColliderHandle, t: &Transform3D) -> Rect {
+    /// Where a static link's collider lies on the ground, with its body at `pose`.
+    pub(super) fn rect_of(&self, collider: rp::ColliderHandle, pose: Pose) -> Rect {
         let Some(c) = self.world.colliders.get(collider) else {
             return [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
         };
         let local = c.position_wrt_parent().copied().unwrap_or_default();
-        let aabb = c.shape().compute_aabb(&(pose_to_rp(t.position, t.rotation) * local));
+        let aabb = c
+            .shape()
+            .compute_aabb(&(pose_to_rp(pose.position, pose.rotation) * local));
         [aabb.mins.x, aabb.mins.z, aabb.maxs.x, aabb.maxs.z]
     }
 
     pub(super) fn set_active(&mut self, i: usize, active: bool) {
         let link = self.links.at_mut(i);
         link.active = active;
+        self.streamed += 1;
         if let Some(c) = self.world.colliders.get_mut(link.collider) {
             c.set_enabled(active);
         }
@@ -570,13 +674,56 @@ pub(super) fn scaled_copy(shape: &rp::SharedShape, scale: Vec3) -> Option<rp::Sh
         rp::SharedShape::convex_hull(&points)
     } else if let Some(field) = shape.as_heightfield() {
         Some(rp::SharedShape::new(scaled_field(field, scale)))
-    } else if shape.as_compound().is_some() {
-        // Primitive sizes are baked into a compound. Non-unit scale would
-        // have to transform each part, including rotated local geometry.
-        None
+    } else if let Some(compound) = shape.as_compound() {
+        let parts = compound.shapes().iter();
+        let parts: Option<Vec<_>> = parts.map(|(pose, part)| scaled_part(pose, part, scale)).collect();
+        parts.map(rp::SharedShape::compound)
     } else {
         Some(shape.clone())
     }
+}
+
+/// `part` of a compound at `pose`, scaled with the whole: a sphere and a
+/// capsule keep their form (their radius takes the larger scale), a box stays
+/// a box if nothing stretches it, and the rest is a hull. `None` if that has no
+/// volume.
+fn scaled_part(pose: &rp::Pose, part: &rp::SharedShape, scale: Vec3) -> Option<(rp::Pose, rp::SharedShape)> {
+    let place = |p: rp::Vector| to_rp(from_rp(pose.transform_point(p)) * scale);
+    let by = scale.abs();
+    if let Some(ball) = part.as_ball() {
+        let at = rp::Pose::from_translation(place(rp::Vector::ZERO));
+        return Some((at, rp::SharedShape::ball(ball.radius * by.max_element())));
+    }
+    if let Some(capsule) = part.as_capsule() {
+        let ends = capsule.segment;
+        let along = from_rp(pose.rotation * (ends.b - ends.a)).normalize_or(Vec3::Y);
+        // The larger scale across it is its radius's, the one along it its
+        // whole length's.
+        let across = (0..3).filter(|&i| along[i].abs() < 0.9);
+        let radius = capsule.radius * across.fold(0.0, |most: f32, i| most.max(by[i]));
+        let way = along * scale;
+        let whole = (from_rp(ends.b - ends.a).length() + 2.0 * capsule.radius) * way.length();
+        let turned = Quat::from_rotation_arc(Vec3::Y, way.normalize_or(Vec3::Y));
+        let middle = place((ends.a + ends.b) * 0.5);
+        let shape = rp::SharedShape::capsule_y((whole * 0.5 - radius).max(0.0), radius);
+        return Some((pose_to_rp(from_rp(middle), turned), shape));
+    }
+    let points: Vec<rp::Vector> = if let Some(cuboid) = part.as_cuboid() {
+        let half = cuboid.half_extents;
+        if by.min_element() == by.max_element() {
+            let shape = rp::SharedShape::cuboid(half.x * by.x, half.y * by.x, half.z * by.x);
+            let turned = Mat3::from_diagonal(scale.signum()) * Mat3::from_quat(super::rot_from_rp(pose.rotation));
+            // A mirrored box is the same box, turned the mirrored way.
+            let turned = turned * Mat3::from_diagonal(Vec3::splat(turned.determinant().signum()));
+            let at = pose_to_rp(from_rp(place(rp::Vector::ZERO)), Quat::from_mat3(&turned));
+            return Some((at, shape));
+        }
+        cuboid.to_trimesh().0
+    } else {
+        part.as_convex_polyhedron()?.points().to_vec()
+    };
+    let points: Vec<rp::Vector> = points.into_iter().map(place).collect();
+    Some((rp::Pose::IDENTITY, rp::SharedShape::convex_hull(&points)?))
 }
 
 /// `field` stretched by the size of `scale` and mirrored by a negative X

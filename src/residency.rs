@@ -83,7 +83,7 @@ impl std::fmt::Display for ResidencyKind {
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     ctx.gfx.set_residency_budget(ponko::streaming::ResidencyKind::Mesh, Some(64 << 20));
 ///     let meshes = ctx.gfx.residency(ponko::streaming::ResidencyKind::Mesh);
 ///     assert_eq!(meshes.budget, Some(64 << 20));
@@ -397,6 +397,7 @@ impl Residency {
     }
 }
 
+/// # Budgets and diagnostics: memory for loaded assets
 impl crate::gfx::Graphics {
     /// Sets the byte budget for resident assets of `kind`; `None` (the
     /// default) for no limit. A lower budget evicts what it can at the start
@@ -449,6 +450,7 @@ impl crate::gfx::Graphics {
     }
 }
 
+/// # Budgets and diagnostics: what is resident
 impl crate::gfx::Graphics {
     /// The budget, usage and eviction counters of `kind`.
     #[must_use]

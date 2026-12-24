@@ -2,7 +2,7 @@
 //! through a game's own frame with the offscreen renderer over a black
 //! flat sky: particles show where it falls and nowhere without it, a cover
 //! grid keeps them out from under it, fog tints them, night dims them, and
-//! a camera 300 km out sees as many as one at zero. Skips without a GPU.
+//! a camera 1,000 km out sees what one at zero does. Skips without a GPU.
 use super::render_test_support::{Image, keep_image, offscreen_ctx};
 use crate::ctx::Ctx;
 use crate::prelude::*;
@@ -291,6 +291,7 @@ fn falling_rain_allocates_nothing_per_frame() {
                 seconds: 1.0 / 60.0,
                 fixed_steps: 0,
                 alpha: 0.0,
+                game: 1.0 / 60.0,
             });
             let t = n as f32 / 60.0;
             let height = 2.0 + 200.0 * (t * 0.7).sin().max(0.0);
@@ -315,11 +316,13 @@ fn falling_rain_allocates_nothing_per_frame() {
             ctx.gfx.discard_draws();
             ctx.input.end_frame();
         };
+        // Wet ground is smooth: reflections would be drawn only in the rain.
+        ctx.scene3d.post.ssr = 0.0;
         for _ in 0..60 {
             frame(&mut ctx);
         }
         assert!(!rain || ctx.scene3d.weather.intensity > 0.0, "it rains");
-        let ((), [all, entered, own]) = crate::three::lights::tests::count_marked_allocations(|| {
+        let ((), [all, entered, own]) = crate::three::test_alloc::count_marked_allocations(|| {
             for _ in 0..120 {
                 frame(&mut ctx);
             }
@@ -771,6 +774,81 @@ fn wet_ground_darkens_and_the_map_keeps_the_weather_where_it_falls() {
         "no snow where the map is dry: {left} vs {dry_left}"
     );
     assert!(right > dry_left * 1.8, "snow where it falls: {right}");
+}
+
+/// Rain with its roof and wet ground, and snow lying in patches, 200 km and
+/// 1,000 km out.
+#[test]
+fn rain_and_snow_with_a_roof_and_their_ground_look_the_same_far_out() {
+    use crate::render::{MaterialDesc, MeshData, Model};
+    // A whole number of rain's 36 m boxes, of snow's 32 m ones and of the
+    // ground pattern's 1,024 m.
+    const STEP: f32 = 9_216.0;
+    let scene = |kind: Precipitation, at: Vec3, relative: bool| {
+        frame(|ctx| {
+            ctx.gfx.set_camera_relative(relative);
+            ctx.scene3d.lighting.sun_direction = vec3(1.0, 0.5, 0.2).normalize();
+            let mut camera = ctx.scene3d.camera;
+            camera.position = at + vec3(0.0, 2.0, 0.0);
+            camera.look_at(at + vec3(0.0, 1.0, -10.0));
+            ctx.scene3d.camera = camera;
+            let brown = MaterialDesc::color(Color::rgb(0.35, 0.22, 0.12)).with_weathering(1.0);
+            let material = ctx.gfx.create_material(brown);
+            let ground = ctx.gfx.create_mesh(&MeshData::plane(60.0), material);
+            ctx.world.spawn((crate::d3::Transform::at(at), Model::new(ground)));
+            // A roof over the left half of the view.
+            let roof = PrecipitationCover::new(vec2(at.x - 20.0, at.z - 20.0), 0.5, 40, vec![6.0; 40 * 40]);
+            ctx.scene3d.weather.wetness = 0.7;
+            ctx.scene3d.weather.snow_cover = f32::from(u8::from(kind.kind == snow().kind)) * 0.45;
+            ctx.scene3d.precipitation = Some(kind.with_cover(roof));
+        })
+    };
+    let differs = |a: &Image, b: &Image| {
+        let mut n = 0;
+        for y in 0..SIZE.1 {
+            for x in 0..SIZE.0 {
+                let (p, q) = (a.pixel(x, y), b.pixel(x, y));
+                n += usize::from((0..3).any(|c| p[c].abs_diff(q[c]) > 24));
+            }
+        }
+        n as f32 / (SIZE.0 * SIZE.1) as f32
+    };
+    let rain = Precipitation::rain()
+        .with_size(vec2(0.06, 0.5))
+        .with_wind(vec2(3.0, 1.0))
+        .with_color(Color::WHITE);
+    for kind in [rain, snow()] {
+        let Some(home) = scene(kind.clone(), Vec3::ZERO, true) else {
+            return;
+        };
+        // It falls right of the roof's edge, and not under it.
+        let sky = |x| home.fraction(x, 0..SIZE.1 / 3, lit);
+        let (dry, falls) = (sky(0..SIZE.0 / 3), sky(SIZE.0 / 2 + 4..SIZE.0));
+        assert!(
+            falls > 0.02 && dry < falls * 0.5,
+            "{:?}: {dry} under it, {falls} beside it",
+            kind.kind
+        );
+        for steps in [22.0, 109.0] {
+            let at = vec3(steps * STEP, 0.0, -steps * STEP);
+            let near = differs(&home, &scene(kind.clone(), at, true).unwrap());
+            // The negative control: drawn from zero.
+            let from_zero = differs(&home, &scene(kind.clone(), at, false).unwrap());
+            eprintln!(
+                "{:?} {} km out: {near} differ, from zero {from_zero}",
+                kind.kind,
+                at.x / 1000.0
+            );
+            assert!(near < 0.02, "{:?} at {at}: {near} of the pixels differ", kind.kind);
+            if steps > 100.0 {
+                assert!(
+                    from_zero > near * 2.0 + 0.005,
+                    "{:?} at {at}: {from_zero} from zero",
+                    kind.kind
+                );
+            }
+        }
+    }
 }
 
 #[test]

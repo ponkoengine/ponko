@@ -114,10 +114,10 @@ fn offscreen_light_benchmark() {
         let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(1280.0, 720.0));
         scene::setup(&mut ctx, count);
         let mut renderer = Renderer3D::new(&device, &layout, output.format(), 0, &white, 4, true);
-        let desc = GpuMaterialDesc::new(&crate::render::MaterialDesc {
+        let desc = GpuMaterialDesc::new(&literal!(crate::render::MaterialDesc {
             roughness: 0.5,
             ..Default::default()
-        });
+        }));
         renderer.create_material(&device, &desc, &textures);
         for data in scene::geometry() {
             renderer.create_mesh(
@@ -174,12 +174,12 @@ fn offscreen_light_benchmark() {
             buffers.push(encoder.finish());
             queue.submit(buffers);
             timer.submitted();
-            ctx.perf.last_render_stats = RenderStats {
+            ctx.perf.last_render_stats = literal!(RenderStats {
                 cpu_ms: start.elapsed().as_secs_f32() * 1000.0,
                 gpu_ms: timer.smoothed_ms,
                 draw_calls: renderer.draw_calls(),
                 ..RenderStats::default()
-            };
+            });
             // Completion is outside CPU timing, as display/GPU waits are in normal stats.
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             if n >= warmup {

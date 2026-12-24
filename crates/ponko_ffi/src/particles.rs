@@ -1,7 +1,7 @@
 //! 3D particles from C (Rust `ParticleEmitter3D`, `ParticleSettings3D`).
 //! Fill a `PonkoParticleSettings3D` (start from
 //! `ponko_particle_settings3d_default()`), then give an entity with a 3D
-//! transform an emitter with `ponko_ctx_set_particle_emitter3d`.
+//! transform an emitter with `ponko_ctx_set_particle_emitter3d_ex`.
 
 use ponko::d3::ParticleBlend as ParticleBlend3D;
 use ponko::d3::ParticleEmitter as ParticleEmitter3D;
@@ -34,7 +34,7 @@ pub enum PonkoParticleShape3D {
     PONKO_PARTICLES_SPHERE,
     /// The origin, moving inside a cone around +Y with half angle `shape_size.x` (radians).
     PONKO_PARTICLES_CONE,
-    /// Inside a box with half extents `shape_size`, moving along +Y.
+    /// Inside a box of `shape_size`, moving along +Y.
     PONKO_PARTICLES_BOX,
 }
 
@@ -122,7 +122,7 @@ pub struct PonkoParticleSettings3D {
     pub speed_max: f32,
     /// A `PonkoParticleShape3D`. Default point.
     pub shape: u32,
-    /// Sphere radius (x), cone half angle (x) or box half extents.
+    /// Sphere radius (x), cone half angle (x) or box size.
     pub shape_size: PonkoVec3,
     /// Acceleration. Default (0, -9.81, 0).
     pub gravity: PonkoVec3,
@@ -293,9 +293,7 @@ pub(crate) unsafe fn settings_from_c(s: &PonkoParticleSettings3D) -> Result<Part
         0 => ParticleShape3D::Point,
         1 => ParticleShape3D::Sphere { radius: size.x },
         2 => ParticleShape3D::Cone { angle: size.x },
-        3 => ParticleShape3D::Box {
-            half_extents: to_c(size),
-        },
+        3 => ParticleShape3D::Box { size: to_c(size) },
         _ => return Err(invalid("unknown particle shape")),
     };
     let blend = blend_from_c(s.blend)?;
@@ -360,28 +358,39 @@ fn emitter(c: &mut Ctx, bits: u64) -> Result<&mut ParticleEmitter3D, Failure> {
         .ok_or_else(|| invalid("entity has no particle emitter"))
 }
 
-/// Gives `entity` (which needs a 3D transform to draw) a new particle
-/// emitter, replacing any it had along with its living particles.
+/// Ends the emission of `entity`'s emitter; the living particles finish
+/// (Rust `ParticleEmitter::stop`). A later burst still works.
 /// ```
-/// let s = ponko_ffi::ponko_particle_settings3d_default();
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_particle_emitter3d(std::ptr::null_mut(), 0, &s) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_particle_stop(std::ptr::null_mut(), 0) } as u32, 1);
 /// ```
 /// # Safety
-/// `ctx` null or live; `settings` null or valid, its key pointers as documented.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_set_particle_emitter3d_ex")]
+/// `ctx` null or live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_set_particle_emitter3d(
-    ctx: *mut PonkoCtx,
-    entity_bits: u64,
-    settings: *const PonkoParticleSettings3D,
-) -> PonkoStatus {
+pub unsafe extern "C" fn ponko_ctx_particle_stop(ctx: *mut PonkoCtx, entity_bits: u64) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
-            let e = entity(c, entity_bits)?;
-            let s = settings.as_ref().ok_or_else(|| invalid("settings is null"))?;
-            let emitter = ParticleEmitter3D::new(settings_from_c(s)?);
-            c.world.insert(e, emitter);
+            emitter(c, entity_bits)?.stop();
+            Ok(())
+        })
+    })
+}
+
+/// Despawns `entity`, with its children, once its effect is over (Rust
+/// `ParticleEmitter::then_despawn`): it emits no more by itself, or was
+/// stopped, and the last particle had its time.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_particle_then_despawn(std::ptr::null_mut(), 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_particle_then_despawn(ctx: *mut PonkoCtx, entity_bits: u64) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let emitter = emitter(c, entity_bits)?;
+            *emitter = std::mem::take(emitter).then_despawn();
             Ok(())
         })
     })

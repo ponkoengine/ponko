@@ -82,9 +82,9 @@ fn input_events_and_action_queries_allocate_nothing_after_installation() {
                 assert_eq!(ALLOCS.get(), 0);
             }
         })
-        .run_headless(3, |ctx| {
+        .run_headless_with(3, |ctx| {
             let mut map = ActionMap::default();
-            let pad = Gamepad::from_slot(0).unwrap();
+            let pad = GamepadSelector::Any;
             map.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
             map.set(
                 "throttle",

@@ -23,7 +23,7 @@ fn ten_simulated_hours_keep_the_clocks_exact() {
             let t = &ctx.time;
             seen.set((t.sim_tick(), t.sim_time(), t.elapsed(), t.sim_dt()));
         })
-        .run_headless(ticks, |_| {});
+        .run_headless(ticks);
     let (tick, sim_time, elapsed, sim_dt) = end.get();
     // The last tick seen is the one before `ticks` (they count from 0).
     assert_eq!(tick, ticks - 1);
@@ -56,7 +56,7 @@ fn a_sprite_animation_changes_frame_on_schedule_after_ten_hours() {
                 log.set(seen);
             }
         })
-        .run_headless(ticks, |ctx| {
+        .run_headless_with(ticks, |ctx| {
             let texture = ctx.gfx.create_texture(64, 16, &[255; 64 * 16 * 4]);
             let sheet = SpriteSheet::new(texture, 16, 16);
             ctx.world

@@ -105,7 +105,7 @@ impl StreamDecoder {
             std::thread::sleep(std::time::Duration::from_millis(1));
             return Err(CRASHED.into());
         };
-        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(open))) {
+        match crate::crash::caught(|| f(open)) {
             Ok(result) => result,
             Err(_) => {
                 self.open = None;

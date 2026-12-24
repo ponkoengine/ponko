@@ -33,19 +33,19 @@ fn protocol_describes_every_registered_builtin_without_sampling_instances() {
 }
 
 #[test]
-fn custom_type_named_like_builtin_remains_opaque() {
+fn a_games_own_type_is_described_by_its_shape() {
     #[derive(serde::Serialize, serde::Deserialize, Component)]
-    struct Velocity(u32);
+    struct Coins(u32);
     let mut ctx = Ctx::new(1.0 / 60.0, glam::Vec2::ZERO);
-    ctx.world.reflect::<Velocity>();
+    ctx.world.reflect::<Coins>();
     let response = crate::control::handle(&mut ctx, "capabilities", &json!({})).unwrap();
     let component = response["reflection"]["components"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|v| v["name"] == "Velocity")
+        .find(|v| v["name"] == "Coins")
         .unwrap();
-    assert_eq!(component["schema"]["status"], "opaque");
+    assert_eq!(component["schema"]["json_schema"]["type"], "integer");
 }
 
 #[cfg(all(feature = "window", feature = "3d"))]

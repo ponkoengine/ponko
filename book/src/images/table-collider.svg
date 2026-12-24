@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 230" font-family="sans-serif" font-size="15">
+  <rect width="640" height="230" rx="8" fill="#f6f7f9"/>
+  <g id="table" fill="#b98a5b" stroke="#6f4d2c" stroke-width="2" stroke-linejoin="round">
+    <path d="M106 84v66h10V84z" opacity=".75"/>
+    <path d="M60 72 110 46H270L230 72z"/><path d="M60 72H230V84H60zM230 72 270 46V58L230 84z"/>
+    <path d="M68 84h12v90H68zM212 84h12v90H212zM252 70h10v80H252z"/>
+  </g>
+  <circle cx="146" cy="160" r="15" fill="#3d7bd9"/><path d="M168 160h28m-8-6 8 6-8 6" fill="none" stroke="#3d7bd9" stroke-width="3"/>
+  <text x="160" y="208" text-anchor="middle" fill="#30343b">Table: what is drawn</text>
+  <g transform="translate(320)" fill="#2f9e64" fill-opacity=".18" stroke="#2f9e64" stroke-width="2" stroke-linejoin="round">
+    <path d="M106 90v76h10V90zM252 70h10v80H252z"/>
+    <path d="M60 66 110 40H270L230 66z"/><path d="M60 66H230V78H60zM230 66 270 40V52L230 78z"/>
+    <path d="M68 88h12v90H68zM212 88h12v90H212z"/>
+  </g>
+  <text x="480" y="208" text-anchor="middle" fill="#30343b">Top_col, Leg1_col ... Leg4_col: one collider</text>
+</svg>

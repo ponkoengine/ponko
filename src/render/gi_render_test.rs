@@ -842,7 +842,9 @@ fn probe_views_leave_out_subpixel_instances_of_level_batches_too() {
             .gfx
             .create_instance_batch_levels(&[level(0.0, 5.0), level(5.0, f32::INFINITY)], &tiny, &[], options);
     let large = rig.ctx.gfx.create_instance_batch(cube, &big, options);
-    for batch in [one, levels, large] {
+    let left_out = options.with_bounced_light(false);
+    let left_out = rig.ctx.gfx.create_instance_batch(cube, &big, left_out);
+    for batch in [one, levels, large, left_out] {
         rig.sync_row(batch.id);
     }
     rig.ctx.scene3d.lighting.gi = GlobalIllumination {
@@ -860,6 +862,7 @@ fn probe_views_leave_out_subpixel_instances_of_level_batches_too() {
     eprintln!("instances in this frame's probe views: {one} tiny, {levels} tiny in levels, {large} big");
     // Big ones are all wider than a probe pixel: what the views hold.
     assert!(large > 1000, "positive control: the probes see the field: {large}");
+    assert_eq!(count(left_out), 0, "no probe sees a batch without bounced light");
     assert!(
         one * 4 < large,
         "most tiny ones are under a probe pixel: {one} of {large}"
@@ -1036,10 +1039,10 @@ fn far_cells(path: BatchPath, count: impl Fn(&Rig, u32) -> u32) -> Option<([[u32
         Quat::IDENTITY,
         vec3(15.0, 0.5, 15.0),
     ));
-    let options = crate::render::InstanceBatchOptions {
+    let options = literal!(crate::render::InstanceBatchOptions {
         cell_size: 2.0,
         ..Default::default()
-    };
+    });
     let one = rig.ctx.gfx.create_instance_batch(cube, &field, options);
     let level = |min_distance, max_distance| crate::render::InstanceLevel {
         mesh: cube,
@@ -1180,10 +1183,10 @@ fn gi_cost_in(glass: Option<crate::render::Blend>, with_bushes: bool, unshadowed
     let pane = glass.map(|blend| {
         rig.mesh(
             &MeshData::cube(1.0),
-            MaterialDesc {
+            literal!(MaterialDesc {
                 blend,
                 ..MaterialDesc::color(Color::rgba(0.6, 0.8, 0.9, 0.4))
-            },
+            }),
         )
     });
     rig.block(white, vec3(-60.0, -1.0, -60.0), vec3(60.0, 0.0, 60.0));
@@ -1331,7 +1334,7 @@ fn gi_cost_in(glass: Option<crate::render::Blend>, with_bushes: bool, unshadowed
 /// 0.1 wide, 0.25 apart over 100 x 100) on a ground, 16 probes a frame.
 /// Rounds with the probes' size cut and without it (as before it) take
 /// turns, so both see the same load; each round is 40 frames after 10 to
-/// settle. Run in release (`cargo test --release --lib --features 3d --
+/// settle. Run in release (`cargo test --release --lib --features gpu-tests --
 /// --ignored --nocapture gi_cost_small_instances`); prints each setting's
 /// median round: the GI passes' GPU time, the GPU frame, and the pebbles
 /// drawn in the probes' face views.
@@ -1427,7 +1430,7 @@ fn gi_cost_small_instances() {
 /// camera. On each path (CPU and GPU culling), rounds with the far-cell
 /// test and without it (as before it) take turns, so both see the same
 /// load; each round is 30 frames after 10 to settle. Run in release
-/// (`cargo test --release --lib --features 3d -- --ignored --nocapture
+/// (`cargo test --release --lib --features gpu-tests -- --ignored --nocapture
 /// gi_cost_far_cells`); prints each setting's median round: the CPU's
 /// `prepare` (where the CPU path builds the probes' lists), the GPU's
 /// instance culling and GI passes, and the rocks in the probes' views.
@@ -1460,10 +1463,10 @@ fn gi_cost_far_cells() {
             .map(|_| Mat4::from_translation(vec3(next() * 1000.0 - 500.0, 0.15, next() * 1000.0 - 500.0)))
             .collect();
         rig.renderer.batching.path = path;
-        let options = crate::render::InstanceBatchOptions {
+        let options = literal!(crate::render::InstanceBatchOptions {
             cell_size: 16.0,
             ..Default::default()
-        };
+        });
         let batch = rig.ctx.gfx.create_instance_batch(rock, &rocks, options);
         rig.sync_row(batch.id);
         let gpu = rig.renderer.batch_route(batch.id) == Some(Route::Gpu);
@@ -2353,10 +2356,10 @@ fn a_glowing_panel_lights_a_closed_room_through_the_probes() {
         let white = rig.mesh(&MeshData::cube(1.0), MaterialDesc::color(Color::WHITE));
         let glow = rig.mesh(
             &MeshData::cube(1.0),
-            MaterialDesc {
+            literal!(MaterialDesc {
                 emissive: Color::rgb(1.0, 0.6, 0.2),
                 ..MaterialDesc::color(Color::BLACK)
-            },
+            }),
         );
         let (inner, outer) = (3.5, 3.9);
         let walls = [
@@ -2421,11 +2424,11 @@ enum Lamps {
 fn lamp_room(lamps: Lamps, gi: bool) -> Option<[i32; 2]> {
     let mut rig = Rig::new(true)?;
     let white = rig.mesh(&MeshData::cube(1.0), MaterialDesc::color(Color::WHITE));
-    let glowing = MaterialDesc {
+    let glowing = literal!(MaterialDesc {
         color: Color::BLACK,
         emissive: Color::rgb(1.0, 0.6, 0.2),
         ..Default::default()
-    };
+    });
     let lamp = rig.mesh(&MeshData::cube(1.0), glowing);
     let (inner, outer) = (3.5, 3.9);
     let walls = [
@@ -2449,10 +2452,10 @@ fn lamp_room(lamps: Lamps, gi: bool) -> Option<[i32; 2]> {
         Lamps::Materials => {
             let unlit = rig.mesh(
                 &MeshData::cube(1.0),
-                MaterialDesc {
+                literal!(MaterialDesc {
                     emissive: Color::BLACK,
                     ..glowing
-                },
+                }),
             );
             rig.ctx.world.spawn((place(at[0]), Model::new(lamp)));
             rig.ctx.world.spawn((place(at[1]), Model::new(unlit)));

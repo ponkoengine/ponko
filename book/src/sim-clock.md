@@ -8,9 +8,9 @@
 > Missing: a run on Linux and Windows recorded under `check-results/` for
 > this release (#500, #528); the level is tested until it lands (#474).
 
-Simulation systems run on their own clock, separate from the frame rate. The
-game can pause, step and fast-forward the sim while rendering and input keep
-running normally.
+Simulation systems run on the game's clock, separate from the frame rate. The
+game can pause, step, slow down and fast-forward it while drawing, menus and
+input keep running normally.
 
 <div class="lang-pair">
 <div>
@@ -42,19 +42,88 @@ Game::new("Colony", 1280, 720).sim_system(ants).system(controls);
 </div>
 </div>
 
-Put controls in a frame `system`: frame systems keep running while the sim is
-paused.
+Put these controls in a frame `system`: frame systems keep running while the
+sim is paused. The game's own controls (jump, shoot) can be read in simulation
+systems, which see [each press in one tick](input.md#presses-in-simulation-systems).
 
 [Headless runs](headless.md#what-runs) ignore `ctx.time.pause()` (unless
 the [control endpoint](control.md) is on, which waits for tools): every tick
 runs, so a test can play through a game that pauses behind its menus. To
 hold the world in a test too, hold only physics, as below.
 
+### What a pause stops
+
+One rule: **the world follows the game's clock, and the player's side of the
+screen doesn't.** `ctx.time.pause()` stops the first column, and
+`ctx.time.set_speed(0.25)` slows it down to a quarter.
+
+| Follows the game's clock | Goes on in real time |
+|---|---|
+| Simulation systems, physics, [timers](cookbook/time.md#which-timer-for-what) | Frame systems |
+| 3D characters, 2D skeletons, sprite and tile animations, clips of glTF scenes | Menus and all of the UI |
+| Particles, trails, rain and snow, in 2D and 3D | The [camera](camera-ui.md#camera-rigs), so the player can look around |
+| Water, clouds, shaders that read `frame.time`, instances on paths | The network |
+| The change to a level's [look](looks.md) | [Videos](video.md), and fades of the mixer |
+| Sounds that play when a pause begins are held until it ends | Music, and sounds started during the pause or in the frame it began |
+
+A pause menu's click is heard, then, and the rumble of the engine isn't.
+Slow motion leaves the pitch of sounds alone: `ctx.audio.set_speed` changes it.
+Music is what `play_music` plays, or whatever is on the bus `music`.
+
+**An entity that goes on** has the component `RealTime`: the character that
+waves in the pause menu, the glow around a level-up. Its animation, its
+particles, its trail and its 3D sound run in real time; its children need their
+own.
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+# fn setup(ctx: &mut Ctx, crab: SpriteSheet) {
+use ponko::sheet::Animation;
+let wave = Animation::new(crab, 0..6, 10.0);
+ctx.world.spawn((d2::Transform::at(vec2(80.0, 60.0)), crab.sprite(0), wave, RealTime));
+# }
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:real_time}}
+```
+
+</div>
+</div>
+
+**Your own frame systems** choose: `ctx.time.game_dt()` is the frame's part of
+the game's clock, 0 during a pause and as smooth as the display, and
+`ctx.time.frame_dt()` is real time. `ctx.time.game_time()` adds the first one up.
+
+```rust
+# use ponko::prelude::*;
+# #[derive(Component)] struct Lamp { swing: f32 }
+fn swing(ctx: &mut Ctx) {
+    let dt = ctx.time.game_dt();
+    ctx.world.query::<(&mut Lamp, &mut d2::Transform)>().for_each(|(lamp, t)| {
+        lamp.swing += dt;
+        t.rotation = (lamp.swing * 2.0).sin() * 0.2;
+    });
+}
+```
+
+### A pause menu
+
+If the pause is a [state of the game](states.md#a-stack-pause-over-play), as a menu is,
+`Game::pause_in(Screen::Paused)` pauses the clock as long as that state is on the stack,
+and there is nothing to resume by hand. It also holds in headless runs, whose ticks are
+counted on.
+
 ### Pausing only physics
 
-`ctx.time.pause()` stops every sim system, including the one that would
-read the "resume" press. A pause screen that keeps its rules in sim systems
-holds only the physics step instead, with `ctx.physics.set_paused(true)`:
+`ctx.physics.pause()` holds the physics step alone, for a scene in which the
+rules go on:
 
 <div class="lang-pair">
 <div>
@@ -62,8 +131,11 @@ holds only the physics step instead, with `ctx.physics.set_paused(true)`:
 ```rust
 fn pause_menu(ctx: &mut Ctx) {
     if ctx.input.key_pressed(Key::Escape) {
-        let held = ctx.physics.is_paused();
-        ctx.physics.set_paused(!held); // the step only
+        if ctx.physics.is_paused() {
+            ctx.physics.resume();
+        } else {
+            ctx.physics.pause(); // the step only
+        }
     }
 }
 
@@ -83,6 +155,8 @@ Game::new("Platformer", 1280, 720)
 </div>
 
 While it is held, every other sim system runs and the tick counter goes on.
+Timers go on too unless you hold them with
+[`ctx.hold_timers(true)`](cookbook/time.md#which-timer-for-what).
 Bodies stay where they are and keep their velocity, no collision events
 arrive, and ray and overlap queries see the last step's world. Bodies
 spawned, moved or despawned meanwhile join at the first step after the
@@ -102,8 +176,11 @@ this way.
 ```rust
 fn pause_menu(ctx: &mut Ctx) {
     if ctx.input.key_pressed(Key::Escape) {
-        let held = ctx.physics3d.is_paused();
-        ctx.physics3d.set_paused(!held); // the 3D step only
+        if ctx.physics3d.is_paused() {
+            ctx.physics3d.resume();
+        } else {
+            ctx.physics3d.pause(); // the 3D step only
+        }
     }
 }
 
@@ -126,7 +203,8 @@ It holds the same things as the 2D one, and a few more that only 3D has:
 bodies keep their pose and velocity, a
 [character](physics3d.md#a-walking-character) keeps its `velocity` but
 doesn't move (a jump goes on where it stopped), vehicles, joints and
-ragdolls hold, no collision events arrive and no
+ragdolls hold, what floats stays as it is in the water, the moving parts of a
+[level from Blender](blender.md) stand still, no collision events arrive and no
 [contact hook](physics3d.md#contact-modification) runs. In a window, bodies
 are drawn at their last pose instead of being blended between two steps.
 Headless runs honour it, and as in 2D a save taken while paused holds the
@@ -138,9 +216,9 @@ Why one call per world and not one call for both: the two physics worlds
 are separate services with their own steps (`step_physics` and
 `step_physics3d`), and a game that has both may want to hold just one of
 them (a 2D minimap game inside a 3D world, say). Each world's flag sits
-next to its gravity and its queries, so `ctx.physics3d.set_paused` reads
-like `ctx.physics.set_paused`, and C and C++ follow the same pattern
-(`ponko_ctx_set_physics3d_paused`, `ctx.set_physics3d_paused`). Holding
+next to its gravity and its queries, so `ctx.physics3d.pause()` reads
+like `ctx.physics.pause()`, and C and C++ follow the same pattern
+(`ponko_ctx_pause_physics3d`, `ctx.pause_physics3d`). Holding
 both is two calls.
 
 ## What the clock guarantees
@@ -148,10 +226,55 @@ both is two calls.
 - **Ticks are always the same length.** `ctx.time.dt()` in a sim system is the
   fixed step (`1 / fixed_hz`), at every speed. Speed only changes how many
   ticks run per frame, so a run at 64× gives the same result as one at 1×.
-- **The game stays responsive.** At most 64 ticks run per frame. If the sim
-  can't keep up, it runs as fast as it can instead of freezing the window.
+- **The game stays responsive.** Once the ticks of a frame took 1/60 s, the
+  frame starts no further one, and the ticks still due are dropped: the game
+  slows down instead of drawing a few frames a second. With ticks of 20 ms at
+  60 Hz and 2 ms of drawing it draws 45 frames a second and runs at three
+  quarters of its speed (with vsync on a 60 Hz display, 30 and half). [How to choose this](#when-the-simulation-cant-keep-up).
 - `ctx.time.sim_tick()` counts ticks; `ctx.time.sim_time()` is simulated seconds as an
   `f64` (no drift after hours of simulated time).
+
+## When the simulation can't keep up
+
+Some ticks are dropped, never shortened, so the rules still see equal steps;
+simulated time just falls behind the clock on the wall. What limits a frame:
+
+- **The time its ticks took**, 1/60 s by default. A frame always runs one tick
+  that is due, however long it takes. Above 1x speed the limit grows with the
+  speed, up to four times, so that fast-forward isn't held back.
+- **64 ticks** at most.
+- **0.25 s of frame time** at most: after a longer stall (a slow load, a
+  breakpoint) the game goes on from where it was.
+
+A game picks its own limit. A longer one keeps closer to real time and draws
+fewer frames; a shorter one keeps the frame rate up:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use std::time::Duration;
+Game::new("Colony", 1280, 720)
+    .max_sim_time_per_frame(Duration::from_millis(50)); // 20 frames a second are enough
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:max_sim_time}}
+```
+
+</div>
+</div>
+
+`Duration::ZERO` is one tick a frame at most. Ticks asked for with
+`ctx.time.step()` are never dropped, and [headless runs](headless.md) and
+[servers](servers.md) run every tick. `ctx.time.fixed_steps()` in a frame system
+is how many ran; a loop over it in a frame system does its own work and isn't
+limited.
+
+In a [lockstep](lockstep.md) game the others wait for the slowest machine.
 
 ## Doing work less often
 
@@ -183,7 +306,10 @@ Game::new("Colony", 1280, 720)
 
 Inside `plan_routes`, `ctx.time.dt()` is 10 ticks' worth of time, so rates stay
 right. Systems with the same interval are spread over different ticks, so
-their cost doesn't pile up on one frame.
+their cost doesn't pile up on one frame. The first one of an interval runs on
+the very first tick already, not after a whole interval: a monthly bill
+written this way comes on day one as well, unless the system returns while
+`ctx.time.sim_tick()` is 0.
 
 **Entities taking turns:** each tick, only 1/n of the entities do the
 expensive part.
@@ -220,9 +346,72 @@ works in `par_for_each` (C++: `each_par`).
 
 ## Smooth motion between ticks
 
-If the sim rate is lower than the frame rate, `ctx.time.fixed_alpha()` (0..1)
-tells a frame system how far it is between the last tick and the next, for
-interpolating positions when drawing.
+Physics bodies are drawn between their last two steps by themselves, in
+[2D](physics.md#smooth-on-every-display) and in 3D. What your own
+`sim_system`s move needs one component more, or it stands still for two or three
+frames of a 144 Hz display and then jumps:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+#[derive(Component)]
+struct Lift { speed: f32 }
+
+fn add_lift(ctx: &mut Ctx) {
+    ctx.world.spawn((Lift { speed: 200.0 }, ponko::d2::Transform::default(), SmoothMotion));
+}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:smooth_motion}}
+```
+
+</div>
+</div>
+
+`SmoothMotion` works on 2D and 3D transforms, on position, rotation and scale. A
+scene file or a prefab can have it too (`"SmoothMotion": null`).
+
+- What is [attached](attachments.md) to the entity goes with it, and so does a
+  [camera](camera-ui.md#camera-rigs) that follows it from a frame system.
+- Simulation systems, saves and the checks of lockstep and rollback games have
+  the exact positions. Only frames see the ones in between.
+- A teleport is drawn at once: a move more than four times as long as the
+  entity moved in a tick before. So is a transform that a frame system writes.
+- Headless runs have one frame per tick and draw every tick as it is, unless
+  you give them [a frame rate](#does-it-shake-on-a-faster-screen).
+
+For other values, such as a bar that fills in ticks, `ctx.time.fixed_alpha()`
+(0..1) tells a frame system how far it is between the last tick and the next.
+
+### Does it shake on a faster screen?
+
+A thing that is drawn between ticks and a camera that isn't (or the other way
+round) move against each other: on a 60 Hz screen nobody sees it, on a 144 Hz
+screen the hero trembles. You need no such screen to find out.
+`headless_frame_rate(144.0)` gives a [run without a window](headless.md) the
+frames of one: ticks come when they are due, and what a window draws between
+two ticks is drawn between them. These two tests measure how far the hero jumps
+on the screen from one frame to the next. The first camera passes; the second
+is the mistake, and `shake` finds it:
+
+```rust
+{{#include ../../tests/headless_frame_rate.rs:shake}}
+```
+
+It also works below the tick rate: 30 frames a second have two ticks each. The
+simulation gives the same result at every rate.
+
+To see it in pictures, use it with
+[`draw_offscreen`](headless.md#pictures-without-a-window) and save a few frames
+in a row. A game you don't want to change takes the rate from outside:
+`PONKO_OFFSCREEN_FPS=144` draws it without a window, at that rate. C and C++
+have only the variable so far.
 
 ## Very long sessions
 
@@ -249,9 +438,9 @@ frames that do the same on the GPU.
 **What loses precision: absolute time in an `f32`.** An `f32` holding
 seconds since the start steps in 3.9 ms after ten hours, 7.8 ms after a
 day, 31 ms after three days. That is what you get from
-`ctx.time.elapsed() as f32` in your own code, and what 3D material shaders
+`ctx.time.game_time() as f32` in your own code, and what 3D material shaders
 see as their legacy time (`frame.time.x`). For periodic Rust code, wrap
-the clock before converting it with `(ctx.time.elapsed() % period) as f32`.
+the clock before converting it with `(ctx.time.game_time() % period) as f32`.
 In 3D WGSL, use `ponko_elapsed_time_wrapped(4u)` for a four-second cycle.
 It reduces the whole seconds before adding the fractional second, so
 the phase still advances smoothly after days. The helper also uses the

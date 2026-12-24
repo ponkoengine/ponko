@@ -20,7 +20,7 @@ use ponko::d3::{NavAgent as NavAgent3D, NavMesh as NavMesh3D};
 #[cfg(feature = "navmesh")]
 use ponko::nav::{NavBakeSettings, NavSource};
 #[allow(unused_imports)]
-use ponko::net::{Desync, Net, NetState};
+use ponko::net::{Desync, Lockstep, LockstepState};
 use ponko::prelude::*;
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
@@ -83,10 +83,10 @@ fn commands_queued_before_a_load_are_dropped_and_later_ones_apply() {
             ctx.load_scene(unique("test-lifecycle-commands.json")).unwrap();
             ctx.commands.spawn((Tag(99),));
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             ctx.world.reflect::<Tag>();
             kept = Some(ctx.world.spawn((Tag(1),)));
-            ctx.assets.save_scene(&ctx.world, file.0).unwrap();
+            ctx.save_scene(file.0).unwrap();
         });
     let e = kept.unwrap();
     assert_eq!(
@@ -124,10 +124,10 @@ fn events_sent_before_a_load_can_still_be_read() {
                 seen.set(Some(p.0));
             }
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             ctx.world.reflect::<Tag>();
             ctx.world.spawn((Tag(1),));
-            ctx.assets.save_scene(&ctx.world, file.0).unwrap();
+            ctx.save_scene(file.0).unwrap();
         });
     assert_eq!(got.get(), Some(7));
 }
@@ -135,12 +135,12 @@ fn events_sent_before_a_load_can_still_be_read() {
 #[test]
 fn reflected_resources_follow_the_scene_and_other_state_stays() {
     let file = TempAsset(unique("test-lifecycle-resources.json"));
-    let mut world = Game::new("t", 1, 1).run_headless(0, |ctx| {
+    let mut world = Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Tag>();
         ctx.world.reflect_resource::<Level>();
         ctx.world.insert_resource(Level(1));
         ctx.world.spawn((Tag(1),));
-        ctx.assets.save_scene(&ctx.world, file.0).unwrap();
+        ctx.save_scene(file.0).unwrap();
 
         ctx.world.insert_resource(Level(5));
         ctx.world.insert_resource(Coins(42));
@@ -166,7 +166,7 @@ fn a_scene_with_an_unreflected_component_changes_nothing() {
             "entities": [{ "entity": 0, "components": { "NoSuchComponent": {} } }],
         }),
     );
-    let mut world = Game::new("t", 1, 1).run_headless(0, |ctx| {
+    let mut world = Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Tag>();
         let e = ctx.world.spawn((Tag(3),));
         ctx.commands.insert(e, Marker);
@@ -181,33 +181,65 @@ fn a_scene_with_an_unreflected_component_changes_nothing() {
     );
 }
 
+/// Missing files, one of every kind that a level can name.
 #[test]
-fn a_scene_with_a_missing_texture_changes_nothing_but_keeps_loaded_ones() {
+fn a_level_opens_without_its_files_and_keeps_their_names() {
     let file = TempAsset(unique("test-lifecycle-missing-asset.json"));
-    let sprite =
-        |texture: &str| serde_json::json!({ "texture": texture, "size": [8.0, 8.0], "color": [1.0, 1.0, 1.0, 1.0] });
+    #[cfg_attr(not(feature = "3d"), expect(unused_mut, reason = "only 3D adds more"))]
+    let mut entities = vec![
+        serde_json::json!({ "entity": 0, "components": { "Sprite": { "texture": "crab.png" } } }),
+        serde_json::json!({ "entity": 1, "components": { "Sprite": { "texture": "no/such.png" } } }),
+        serde_json::json!({ "entity": 2, "components": { "Skeleton2D": { "skeleton": "no/bones.json" } } }),
+        serde_json::json!({ "entity": 5, "components": {
+            "Text2D": { "text": "Inn", "font": "no/letters.ttf" },
+            "AudioSource2D": { "sound": "no/drip.ogg" },
+        } }),
+    ];
+    #[cfg(feature = "3d")]
+    entities.push(serde_json::json!({ "entity": 3, "components": {
+        "Model": { "mesh": "no/house.glb" },
+        "ModelMaterial": { "texture": "no/wall.png" },
+        "AudioSource3D": { "sound": "no/wind.ogg" },
+    } }));
+    #[cfg(feature = "physics3d")]
+    entities.push(serde_json::json!({ "entity": 4, "components": {
+        "Collider3D": { "shape": { "Mesh": { "file": "no/rock.glb" } } },
+    } }));
     write_asset(
         file.0,
-        &serde_json::json!({
-            "format": "ponko-world", "version": 1,
-            "entities": [
-                { "entity": 0, "components": { "Sprite": sprite("crab.png") } },
-                { "entity": 1, "components": { "Sprite": sprite("no-such-texture.png") } },
-            ],
-        }),
+        &serde_json::json!({ "format": "ponko-world", "version": 1, "entities": entities }),
     );
-    let mut world = Game::new("t", 1, 1).run_headless(0, |ctx| {
-        ctx.world.reflect::<Tag>();
+    let mut world = Game::new("t", 1, 1).run_headless_with(2, |ctx| {
         ctx.world.spawn((Tag(4),));
-        let err = ctx.load_scene(file.0).unwrap_err();
-        assert!(err.message().contains("no-such-texture.png"), "{err}");
-        // Preloading is not undone: the texture that did load is cached and
-        // named, so loading it again gives the same handle.
-        let crab = ctx.gfx.load_texture("crab.png");
-        assert_eq!(ctx.gfx.load_texture("crab.png"), crab);
+        ctx.load_scene(file.0).unwrap();
+        let saved = ctx.world.save().unwrap().to_string();
+        for name in [
+            "crab.png",
+            "no/such.png",
+            "no/bones.json",
+            "no/letters.ttf",
+            "no/drip.ogg",
+        ] {
+            assert!(saved.contains(name), "{name}: {saved}");
+        }
+        #[cfg(feature = "3d")]
+        for name in ["no/house.glb", "no/wall.png", "no/wind.ogg"] {
+            assert!(saved.contains(name), "{name}: {saved}");
+        }
+        #[cfg(feature = "physics3d")]
+        assert!(saved.contains("no/rock.glb"), "{saved}");
+        // Whoever loads one by hand still hears that it isn't there.
+        assert!(ctx.gfx.try_load_texture("no/such.png").is_err());
+        assert!(ctx.try_load_skeleton2d("no/bones.json").is_err());
+        assert!(ctx.gfx.try_load_font("no/letters.ttf").is_err() && ctx.audio.try_load_sound("no/drip.ogg").is_err());
+        #[cfg(feature = "3d")]
+        assert!(ctx.gfx.try_load_mesh("no/house.glb").is_err() && ctx.audio.try_load_sound("no/wind.ogg").is_err());
+        #[cfg(feature = "physics3d")]
+        assert!(ctx.try_load_collision_mesh("no/rock.glb").is_err());
+        ctx.load_scene(file.0).unwrap();
     });
-    assert_eq!(world.query::<&Tag>().iter().map(|t| t.0).collect::<Vec<_>>(), [4]);
-    assert_eq!(world.query::<&Sprite>().iter().count(), 0);
+    assert_eq!(world.query::<&Tag>().iter().count(), 0);
+    assert_eq!(world.query::<&Sprite>().iter().count(), 2);
 }
 
 #[cfg(feature = "physics")]
@@ -234,9 +266,9 @@ mod physics {
             RigidBody::dynamic(),
             Collider::circle(10.0),
         ));
-        ctx.assets.save_scene(&ctx.world, a).unwrap();
+        ctx.save_scene(a).unwrap();
         ctx.world.get_mut::<Transform2D>(ball).unwrap().position = vec2(500.0, 0.0);
-        ctx.assets.save_scene(&ctx.world, b).unwrap();
+        ctx.save_scene(b).unwrap();
         ctx.load_scene(a).unwrap();
         ball
     }
@@ -256,7 +288,7 @@ mod physics {
                     ctx.load_scene(unique("test-lifecycle-fall-b.json")).unwrap();
                 }
             })
-            .run_headless(60, |ctx| ball = Some(two_scenes(ctx, a.0, b.0)));
+            .run_headless_with(60, |ctx| ball = Some(two_scenes(ctx, a.0, b.0)));
         let p = ball_at(&mut world);
         assert!(world.get::<Transform2D>(ball.unwrap()).is_some(), "same id");
         assert!((p.x - 500.0).abs() < 1e-3, "{p}");
@@ -284,7 +316,7 @@ mod physics {
                     ctx.world.load(&serde_json::from_str(&text).unwrap()).unwrap();
                 }
             })
-            .run_headless(60, |ctx| {
+            .run_headless_with(60, |ctx| {
                 two_scenes(ctx, a.0, b.0);
             });
         let p = ball_at(&mut world);
@@ -329,17 +361,13 @@ mod physics {
                     _ => {}
                 }
             })
-            .run_headless(7, |ctx| {
+            .run_headless_with(7, |ctx| {
                 let ball = ctx
                     .world
                     .spawn((Transform2D::at(Vec2::ZERO), RigidBody::fixed(), Collider::circle(10.0)));
-                ctx.assets
-                    .save_scene(&ctx.world, unique("test-lifecycle-query-a.json"))
-                    .unwrap();
+                ctx.save_scene(unique("test-lifecycle-query-a.json")).unwrap();
                 ctx.world.get_mut::<Transform2D>(ball).unwrap().position = vec2(500.0, 0.0);
-                ctx.assets
-                    .save_scene(&ctx.world, unique("test-lifecycle-query-b.json"))
-                    .unwrap();
+                ctx.save_scene(unique("test-lifecycle-query-b.json")).unwrap();
                 ctx.load_scene(unique("test-lifecycle-query-a.json")).unwrap();
             });
         drop((a, b));
@@ -370,13 +398,13 @@ mod physics {
                 ),
                 _ => {}
             })
-            .run_headless(4, |ctx| {
+            .run_headless_with(4, |ctx| {
                 ctx.world.spawn((
                     Transform2D::at(Vec2::ZERO),
                     RigidBody::dynamic(),
                     Collider::circle(10.0),
                 ));
-                ctx.assets.save_scene(&ctx.world, file.0).unwrap();
+                ctx.save_scene(file.0).unwrap();
             });
     }
 }
@@ -398,15 +426,15 @@ mod physics3d {
                     ctx.load_scene(unique("test-lifecycle-fall3d-b.json")).unwrap();
                 }
             })
-            .run_headless(60, |ctx| {
+            .run_headless_with(60, |ctx| {
                 let ball = ctx.world.spawn((
                     Transform3D::at(Vec3::ZERO),
                     RigidBody3D::dynamic(),
                     Collider3D::sphere(0.5),
                 ));
-                ctx.assets.save_scene(&ctx.world, a.0).unwrap();
+                ctx.save_scene(a.0).unwrap();
                 ctx.world.get_mut::<Transform3D>(ball).unwrap().position = vec3(50.0, 0.0, 0.0);
-                ctx.assets.save_scene(&ctx.world, b.0).unwrap();
+                ctx.save_scene(b.0).unwrap();
                 ctx.load_scene(a.0).unwrap();
             });
         let p = world
@@ -426,12 +454,12 @@ mod physics3d {
 fn prefabs_stay_cached_across_a_load() {
     let prefab = TempAsset(unique("test-lifecycle-prefab.json"));
     let scene = TempAsset(unique("test-lifecycle-prefab-scene.json"));
-    let mut world = Game::new("t", 1, 1).run_headless(0, |ctx| {
+    let mut world = Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Tag>();
         let model = ctx.world.spawn((Transform2D::default(), Tag(5)));
-        ctx.assets.save_prefab(&ctx.world, model, prefab.0).unwrap();
+        ctx.save_prefab(model, prefab.0).unwrap();
         ctx.spawn_prefab(prefab.0, vec2(1.0, 0.0)).unwrap();
-        ctx.assets.save_scene(&ctx.world, scene.0).unwrap();
+        ctx.save_scene(scene.0).unwrap();
         // The file is gone, but the prefab was read before the load.
         std::fs::remove_file(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -459,8 +487,7 @@ fn attachments_follow_the_new_scenes_entities() {
                 ctx.load_scene(unique("test-lifecycle-attach-b.json")).unwrap();
             }
         })
-        .sim_system(systems::follow_attachments)
-        .run_headless(4, |ctx| {
+        .run_headless_with(4, |ctx| {
             let tank = ctx.world.spawn((Transform2D::at(vec2(0.0, 0.0)),));
             let other = ctx.world.spawn((Transform2D::at(vec2(0.0, 0.0)),));
             let turret = ctx.world.spawn((
@@ -470,14 +497,14 @@ fn attachments_follow_the_new_scenes_entities() {
             let ring = ctx
                 .world
                 .spawn((Transform2D::default(), ponko::attach::Attached::to(other)));
-            ctx.assets.save_scene(&ctx.world, a.0).unwrap();
+            ctx.save_scene(a.0).unwrap();
             // Scene B: the same ids; the tank moved, the turret sits elsewhere
             // on it, and the ring's entity isn't in it.
             ctx.world.get_mut::<Transform2D>(tank).unwrap().position = vec2(100.0, 0.0);
             *ctx.world.get_mut::<ponko::attach::Attached>(turret).unwrap() =
                 ponko::attach::Attached::to(tank).offset(vec2(10.0, 0.0));
             ctx.world.despawn(other);
-            ctx.assets.save_scene(&ctx.world, b.0).unwrap();
+            ctx.save_scene(b.0).unwrap();
             ctx.load_scene(a.0).unwrap();
             ids = Some((turret, ring));
         });
@@ -497,33 +524,33 @@ struct Step(u32);
 fn loads_in_setup_and_simulation_systems_run_on_every_lockstep_peer() {
     let file = TempAsset(unique("test-lifecycle-lockstep.json"));
     // Written first: both peers read it.
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Tag>();
         ctx.world.spawn((Tag(7),));
-        ctx.assets.save_scene(&ctx.world, file.0).unwrap();
+        ctx.save_scene(file.0).unwrap();
     });
-    let runs: Vec<_> = Net::loopback(2)
+    let runs: Vec<_> = Lockstep::loopback(2)
         .into_iter()
         .map(|net| {
             std::thread::spawn(move || {
                 let mut world = Game::new("t", 1, 1)
                     .lockstep(net.checksum_every(5))
                     .sim_system(|ctx: &mut Ctx| {
-                        ctx.net.set_input(&Step(ctx.time.sim_tick() as u32));
+                        ctx.net.lockstep.set_input(&Step(ctx.time.sim_tick() as u32));
                         if ctx.time.sim_tick() == 10 {
                             assert_eq!(ctx.world.query::<&Tag>().iter().next().unwrap().0, 1);
                             ctx.load_scene(unique("test-lifecycle-lockstep.json")).unwrap();
                         }
                         if ctx.time.sim_tick() == 29 {
-                            let desync = ctx.net.desync().cloned();
+                            let desync = ctx.net.lockstep.desync().cloned();
                             ctx.world.insert_resource(Some(desync));
                         }
                     })
-                    .run_headless(30, |ctx| {
+                    .run_headless_with(30, |ctx| {
                         ctx.world.reflect::<Tag>();
-                        assert_eq!(ctx.net.state(), NetState::Connecting);
+                        assert_eq!(ctx.net.lockstep.state(), LockstepState::Connecting);
                         // Setup runs on every peer before the first tick.
-                        ctx.load_scene_lockstep(unique("test-lifecycle-lockstep.json")).unwrap();
+                        ctx.load_scene(unique("test-lifecycle-lockstep.json")).unwrap();
                         ctx.world.query::<&mut Tag>().for_each(|t| t.0 = 1);
                     });
                 let desync = world
@@ -589,7 +616,7 @@ mod navigation {
                 let s = &mut ctx.world.resource_mut::<Swerve>().0;
                 *s = s.max(z);
             })
-            .run_headless(300, |ctx| {
+            .run_headless_with(300, |ctx| {
                 ctx.world.reflect::<Tag>();
                 ctx.world.insert_resource(Swerve(0.0));
                 let plane = NavSource::from_mesh(&MeshData::plane(20.0), Transform3D::default());
@@ -597,9 +624,9 @@ mod navigation {
                     .insert_resource(NavMesh3D::bake(&[plane], NavBakeSettings::default()).unwrap());
                 let w = ctx.world.spawn((Transform3D::at(vec3(-6.0, 0.0, 0.0)), Tag(1)));
                 let blocker = ctx.world.spawn((Transform3D::at(vec3(0.0, 0.0, 0.05)), Tag(2)));
-                ctx.assets.save_scene(&ctx.world, a).unwrap();
+                ctx.save_scene(a).unwrap();
                 ctx.world.despawn(blocker);
-                ctx.assets.save_scene(&ctx.world, b).unwrap();
+                ctx.save_scene(b).unwrap();
                 ctx.load_scene(a).unwrap();
                 // Scene A's crowd before the load: both agents stand.
                 ctx.world.insert(w, crowd_agent());
@@ -633,16 +660,16 @@ mod navigation {
     #[test]
     fn the_baked_navigation_mesh_survives_a_load() {
         let file = TempAsset(unique("test-lifecycle-nav-mesh.json"));
-        let world = Game::new("t", 1, 1).run_headless(0, |ctx| {
+        let world = Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             ctx.world.reflect::<Tag>();
             let plane = NavSource::from_mesh(&MeshData::plane(20.0), Transform3D::default());
             ctx.world
                 .insert_resource(NavMesh3D::bake(&[plane], NavBakeSettings::default()).unwrap());
             ctx.world.spawn((Tag(1),));
-            ctx.assets.save_scene(&ctx.world, file.0).unwrap();
+            ctx.save_scene(file.0).unwrap();
             ctx.load_scene(file.0).unwrap();
         });
         let nav = world.resource::<NavMesh3D>();
-        assert!(nav.find_path(vec3(-5.0, 0.0, 0.0), vec3(5.0, 0.0, 0.0)).is_some());
+        assert!(nav.find_path(vec3(-5.0, 0.0, 0.0), vec3(5.0, 0.0, 0.0)).is_ok());
     }
 }

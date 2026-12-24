@@ -204,6 +204,8 @@ pub struct World {
     /// Unique per world, so a [`ViewState`](crate::ViewState) prepared on
     /// one world is never used to view another.
     pub(crate) uid: u64,
+    /// Times every entity was despawned at once ([`World::clear`]).
+    clears: u64,
     /// Names the layout of the archetype slots (which component set is in
     /// which slot): changes whenever an archetype is made or reclaimed, to
     /// a number this world never had before. A snapshot restore with the
@@ -298,6 +300,25 @@ impl World {
         self.uid
     }
 
+    /// How many times every entity went at once: by [`clear`](Self::clear)
+    /// or [`reset`](Self::reset), which loading a saved world does. Code
+    /// that keeps entities from tick to tick compares it (and
+    /// [`id`](Self::id)) to notice that they are gone, and that their
+    /// handles may name others now.
+    ///
+    /// ```
+    /// use ponko_ecs::World;
+    /// let mut world = World::new();
+    /// let before = world.clears();
+    /// world.reset();
+    /// assert_ne!(world.clears(), before);
+    /// ```
+    #[inline]
+    #[must_use]
+    pub fn clears(&self) -> u64 {
+        self.clears
+    }
+
     /// An empty world.
     ///
     /// ```
@@ -328,6 +349,7 @@ impl World {
             hooked: false,
             hooks: Default::default(),
             uid: crate::view::next_world_uid(),
+            clears: 0,
             layout: 0,
             layouts: 0,
             snapshot_resources: Vec::new(),
@@ -363,6 +385,44 @@ impl World {
         let a = self.bundle_archetype::<B>();
         let e = self.entities.alloc();
         self.spawn_in::<B>(a, bundle, e)
+    }
+
+    /// Spawns an entity that is made from other state and can be made again
+    /// at any time: a chunk of ground around a camera, the picture of
+    /// something the game keeps elsewhere. It is an entity like any other,
+    /// except that its id comes from a range of its own and it shares no
+    /// archetype with others: how many there are, and when they come and go,
+    /// never changes the id a [`spawn`](Self::spawn) gives nor the order in
+    /// which queries visit the others.
+    ///
+    /// Arrangements leave derived entities out, and `ponko`'s saves and world
+    /// hashes do too, so each peer of a multiplayer game may have its own:
+    /// make them again when they are missing (after a load, a join). A
+    /// simulation must not depend on which there are.
+    /// [`Entity::is_derived`] tells them apart.
+    ///
+    /// ```
+    /// use ponko_ecs::{Component, World};
+    /// #[derive(Component)]
+    /// struct Tile(i32);
+    /// #[derive(Component)]
+    /// struct Hero;
+    ///
+    /// let (mut here, mut there) = (World::new(), World::new());
+    /// let tile = here.spawn_derived((Tile(3),));
+    /// assert!(tile.is_derived() && here.has::<Tile>(tile));
+    /// // The other world has no such tile, and yet:
+    /// assert_eq!(here.spawn((Hero,)), there.spawn((Hero,)));
+    /// ```
+    ///
+    /// # Panics
+    /// If the bundle names the same component type twice, or with 98,304 of
+    /// them alive.
+    pub fn spawn_derived<B: Bundle>(&mut self, bundle: B) -> Entity {
+        self.recorder.note(|l| l.structural = true);
+        let a = self.bundle_archetype::<crate::bundle::AsDerived<B>>();
+        let e = self.entities.alloc_derived();
+        self.spawn_in(a, crate::bundle::AsDerived(bundle), e)
     }
 
     /// Spawns many entities of the same shape. Faster than calling `spawn` in a loop.
@@ -429,6 +489,17 @@ impl World {
         true
     }
 
+    /// Makes `e` an id that was despawned here, so no later spawn gets it.
+    /// Does nothing if its slot is in use or past that generation. For the
+    /// engine's world load.
+    #[doc(hidden)]
+    pub fn retire_id(&mut self, e: Entity) {
+        self.recorder.note(|l| l.structural = true);
+        if self.entities.alloc_at(e) {
+            self.entities.free(e);
+        }
+    }
+
     /// Memory held for entity data: component columns and handles of every
     /// archetype, including spare capacity and the buffers of reclaimed
     /// archetypes kept for new ones. Doesn't count resources or the
@@ -463,6 +534,7 @@ impl World {
     /// ```
     pub fn clear(&mut self) {
         self.recorder.note(|l| l.structural = true);
+        self.clears += 1;
         let all: Vec<Entity> = self
             .archetypes
             .iter()
@@ -665,7 +737,8 @@ impl World {
     /// Despawns `e`, which is at `loc`: [`despawn`](Self::despawn) after the hooks.
     #[inline(always)]
     fn despawn_at(&mut self, e: Entity, loc: Location) -> bool {
-        // Free the slot first: if a component's drop panics, the entity is already gone.
+        // The world forgets the entity and its row before a component's
+        // destructor runs: if one panics, nothing is dropped twice.
         self.entities.free(e);
         let a = loc.archetype as usize;
         // One bounds check for both uses.
@@ -673,29 +746,40 @@ impl World {
         if archetype.tracked() {
             self.changes.log_despawn(archetype, e, loc.row as usize);
         }
-        let moved = unsafe { archetype.swap_remove_drop(loc.row as usize) };
+        let (moved, drops) = unsafe { archetype.swap_remove_row(loc.row as usize) };
         let Some(moved) = moved else {
             // The removed row was the last one; row 0 means it was the only
-            // one. Deciding this from what `swap_remove_drop` returned, not
+            // one. Deciding this from what `swap_remove_row` returned, not
             // from the archetype's length, keeps the common path below free
             // of the bookkeeping (issue #448).
             std::hint::cold_path();
             if loc.row == 0 {
-                self.despawned_last(a);
+                self.despawned_last(a, drops);
+            } else if drops {
+                // SAFETY: the row was just taken out.
+                unsafe { archetype.drop_removed() };
             }
             return true;
         };
         self.entities.set_row(moved, loc.row as usize);
+        if drops {
+            // SAFETY: the row was just taken out.
+            unsafe { archetype.drop_removed() };
+        }
         true
     }
 
     /// The rare end of [`despawn`](Self::despawn): archetype `a` lost its
-    /// last entity.
+    /// last entity, whose values are still to be dropped if `drops`.
     #[cold]
     #[inline(never)]
-    fn despawned_last(&mut self, a: usize) {
+    fn despawned_last(&mut self, a: usize, drops: bool) {
         debug_assert!(self.archetypes[a].is_empty());
         self.slots.emptied(a);
+        if drops {
+            // SAFETY: the row was just taken out.
+            unsafe { self.archetypes[a].drop_removed() };
+        }
         self.reclaim_if_over();
     }
 
@@ -714,6 +798,13 @@ impl World {
     #[must_use]
     pub fn is_alive(&self, e: Entity) -> bool {
         self.entities.get(e).is_some()
+    }
+
+    /// Engine side: tells later which entities were despawned from here on,
+    /// without borrowing the world, for iterators whose loop bodies change it.
+    #[doc(hidden)]
+    pub fn watch_despawns(&mut self) -> crate::DespawnWatch {
+        self.entities.watch_despawns()
     }
 
     /// Number of live entities.
@@ -1812,6 +1903,10 @@ impl World {
             type_id: Some(TypeId::of::<T>()),
             tracked: false,
             clone: T::__snapshot_clone(),
+            // Also what keeps the type's entry in the engine's list of
+            // components when a C linker picks objects from a static library.
+            described: T::__described(),
+            disables: T::__DISABLES,
         });
         self.by_type.insert(TypeId::of::<T>(), id);
         T::requires(&mut crate::required::Requires::new(self, id));
@@ -1843,6 +1938,8 @@ impl World {
             type_id: None,
             tracked: false,
             clone: None,
+            described: Default::default(),
+            disables: false,
         })
     }
 
@@ -2111,19 +2208,8 @@ impl World {
                 // SAFETY: forwarded caller contract.
                 return unsafe { self.replace_hooked(e, id, value) };
             }
-            let arch = &self.archetypes[src];
-            let c = &arch.columns[col];
-            let dst = c.ptr(loc.row as usize);
-            unsafe {
-                if let Some(d) = c.drop_fn() {
-                    d(dst);
-                }
-                std::ptr::copy_nonoverlapping(value, dst, c.size());
-            }
-            if arch.tracked() {
-                // Replacing a value changes it; it was added when it first arrived.
-                arch.stamp(col, loc.row as usize, self.changes.stamp(), false);
-            }
+            // SAFETY: forwarded caller contract; `col` is `id`'s column.
+            unsafe { self.replace_value(loc, col, id, value) };
             return true;
         }
         // Read once: nothing below registers hooks or requirements.
@@ -2258,21 +2344,42 @@ impl World {
         let Some(loc) = self.entities.get(e) else { return false };
         let arch = &self.archetypes[loc.archetype as usize];
         let Some(col) = arch.column_index(id) else { return false };
-        let c = &arch.columns[col];
-        let dst = c.ptr(loc.row as usize);
-        // SAFETY: as in `insert_dynamic_inner`: the old value is dropped,
-        // then overwritten with the caller's.
-        unsafe {
-            if let Some(d) = c.drop_fn() {
-                d(dst);
-            }
-            std::ptr::copy_nonoverlapping(value, dst, c.size());
-        }
-        if arch.tracked() {
-            arch.stamp(col, loc.row as usize, self.changes.stamp(), false);
-        }
+        // SAFETY: as in `insert_dynamic_inner`.
+        unsafe { self.replace_value(loc, col, id, value) };
         self.flush_hooks();
         true
+    }
+
+    /// Writes the caller's `value` over component `id` of the row at `loc`,
+    /// then drops the old one: the row never holds a dropped value, even if
+    /// the destructor panics.
+    ///
+    /// # Safety
+    /// `value` points at a valid value of component `id`, which this takes;
+    /// `col` is `id`'s column in `loc`'s archetype.
+    #[inline]
+    unsafe fn replace_value(&mut self, loc: Location, col: usize, id: ComponentId, value: *const u8) {
+        let arch = &self.archetypes[loc.archetype as usize];
+        let c = &arch.columns[col];
+        let dst = c.ptr(loc.row as usize);
+        if arch.tracked() {
+            // Replacing a value changes it; it was added when it first arrived.
+            arch.stamp(col, loc.row as usize, self.changes.stamp(), false);
+        }
+        match c.drop_fn() {
+            // SAFETY: a live row of `id`'s column, and the caller's value.
+            None => unsafe { std::ptr::copy_nonoverlapping(value, dst, c.size()) },
+            Some(drop) => {
+                let mut old = TempValue::new(self.infos[id.index()].layout);
+                // SAFETY: as above; `old` has room for the value and is the
+                // only one to hold it once it is overwritten.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(dst, old.ptr(), c.size());
+                    std::ptr::copy_nonoverlapping(value, dst, c.size());
+                    drop(old.ptr());
+                }
+            }
+        }
     }
 
     /// Implementation of [`RawWorld::remove_dynamic`](crate::RawWorld::remove_dynamic).
@@ -2318,11 +2425,13 @@ impl World {
             &self.archetypes,
             ids,
             None,
+            ids.iter().any(|&id| self.infos[id.index()].disables),
             crate::QueryCache::Auto,
             self.slots.scan(),
         );
+        let all = ids.iter().any(|&id| self.infos[id.index()].disables);
         'arch: while let Some((arch, columns)) = archetypes.next_with_columns() {
-            if arch.is_empty() {
+            if arch.is_empty() || (arch.disabled() && !all) {
                 continue;
             }
             for (i, &id) in ids.iter().enumerate() {
@@ -2355,7 +2464,11 @@ impl World {
             Some(shell) => Archetype::reuse(shell, ids, &self.infos),
             None => (Archetype::new(ids.into(), &self.infos), ids.into()),
         };
-        let a = match self.slots.free_slot() {
+        // Archetypes of derived entities never take a slot that others would
+        // have got.
+        let derived = self.component_id::<crate::entity::Derived>();
+        let apart = derived.is_some_and(|id| ids.contains(&id));
+        let a = match (!apart).then(|| self.slots.free_slot()).flatten() {
             Some(a) => {
                 self.archetypes[a] = arch;
                 // Indexed query signatures learn what the slot holds now.
@@ -2368,6 +2481,9 @@ impl World {
             }
         };
         self.slots.created(a);
+        if apart {
+            self.slots.set_apart(a);
+        }
         if self.hooked {
             self.hooks.archetype_created(a, &self.archetypes[a].ids);
         }

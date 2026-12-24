@@ -35,6 +35,7 @@ cargo test --test ember_hop --features physics       # 22 headless tests
 |---|---|---|
 | Move | arrow keys, A / D | left stick, d-pad |
 | Jump (hold for higher) | Space, Up, W, Z, K | South |
+| Down through planks | Down or S with jump | d-pad down with South |
 | Flare | X, J, Left Shift | West, right bumper |
 | Pause | Esc, P | Start |
 | Title: new run / continue | Enter / C | South / North |
@@ -45,11 +46,11 @@ cargo test --test ember_hop --features physics       # 22 headless tests
 `main.rs` only opens the window. Everything else is in `game.rs`, as four
 plugins, so the tests can build the same game without a window:
 
-1. `Controls`: a frame system turns actions into an `Intent` resource (what
-   the player wants this tick).
+1. `Controls`: the actions by name, and the keys, buttons and on-screen
+   controls bound to them.
 2. `Rules`: one sim system, after the physics step, is the whole game. It
-   reads only the `Intent`, the world and the physics results, so a test can
-   write the `Intent` itself and get the same game on every run.
+   reads only the actions, the world and the physics results, so a test that
+   presses the same keys gets the same game on every run.
 3. `Presentation`: the glows, the fade between levels, the text (the camera
    is the engine's, see below).
    None of it changes the game.
@@ -62,12 +63,9 @@ The input side names actions once and binds keys and buttons to them (see
 {{#include ../../examples/ember_hop/game.rs:controls}}
 ```
 
-Presses are latched into the `Intent` by the frame system, and the rules use
-them up, so a press between two ticks is never lost:
-
-```rust
-{{#include ../../examples/ember_hop/game.rs:read_input}}
-```
+The rules read the actions where they need them. A press between two ticks is
+never lost, and no tick sees it twice, so nothing has to be copied or
+remembered on the way (see [Input](input.md)).
 
 The rules are a small state machine over the screens (title, playing, paused,
 dying, the fade between levels, the end), kept in the engine's
@@ -116,11 +114,13 @@ are reflected, so prefab files can hold them and saves keep them.
 
 ## Physics
 
-The hero is a dynamic body with its rotation locked; the rules set its
-horizontal speed, and gravity (900 pixels per second squared) does the rest.
-Two short rays down from its feet say whether it stands on the ground. A jump
-works a moment after running off a ledge (coyote time), a press just before
-landing is kept (a jump buffer), and letting go early cuts the jump short.
+The hero is a [`d2::Character`](physics.md#a-character-that-runs-and-jumps):
+the rules set its horizontal speed and call `jump`, and the physics step does
+the rest. A jump works a moment after running off a ledge (coyote time), and a
+press just before landing is kept (a jump buffer); the rules only add that
+letting go early cuts the jump short. The planks in the second cave are
+[one-way tiles](tiles.md#solid-tiles-and-ledges), and down with jump calls
+`ctx.physics.drop_through`.
 Sparks, drips, hazards, braziers and the way out are sensors; their
 `CollisionStarted` events are the game's rules. The flare is
 `ctx.physics.overlap_circle` around the hero; landing on a drip from above
@@ -128,7 +128,7 @@ stomps it and bounces. Drips are kinematic bodies that turn at walls and
 ledges, found with rays.
 
 The pause screen holds only the physics step: a system before the step calls
-`ctx.physics.set_paused` unless the hero is playing, dying or between levels
+`ctx.physics.pause()` unless the hero is playing, dying or between levels
 ([Pausing only physics](sim-clock.md#pausing-only-physics)).
 `ctx.time.pause()` would also stop the rules that read the unpause.
 
@@ -138,7 +138,7 @@ The pause screen holds only the physics step: a system before the step calls
   with `ctx.load_scene`: some ground, the hero, a lit brazier, sparks and the
   lantern post.
 - **The run** is saved in the save slot `run` with
-  `ctx.storage.save_world` when play starts (on entering the `Playing`
+  `ctx.save_world` when play starts (on entering the `Playing`
   screen: a new run, the next level) and when a brazier is lit, so a save is
   always on the playing screen. A loss, and "continue" on the title, load it
   with `ctx.load_world`, which brings that screen back with the world. The game
@@ -178,17 +178,17 @@ text is placed in the window's safe area; see
 [A fixed play area on any screen](touch.md#a-fixed-play-area-on-any-screen).
 
 The hero leaves a trail of embers, lit braziers burn, and sparks, flares,
-stomps and losses throw short bursts (`ParticleEmitter` with additive
+stomps and losses throw short bursts (`ctx.play_effect`, with additive
 blending). Sprites animate from sprite sheets (`Animation`); the hero's sheet
 has idle, run, jump and fall frames, and it turns around with
 `Sprite::flip_x`, which mirrors only the picture. Sound
-effects are Ogg Vorbis files loaded with `ctx.audio.load`; the music is an Ogg
+effects are Ogg Vorbis files loaded with `ctx.audio.load_sound`; the music is an Ogg
 Vorbis loop streamed with `ctx.audio.load_stream`.
 
 ## Tests without a window
 
 `tests/ember_hop.rs` includes `game.rs` and plays it headless. Most tests
-write the `Intent` from a sim system that runs before the rules:
+press keys from a sim system that runs before the rules:
 
 ```rust
 {{#include ../../tests/ember_hop.rs:script}}
@@ -216,8 +216,7 @@ caves are built so that this simple player gets through them:
 
 ## Packaging and the smoke test
 
-The root `Cargo.toml` describes the package in
-`[package.metadata.ponko.examples.ember_hop]`: its name, id, the
+`assets/ember_hop/project.json` describes the package: its title, id, the
 `assets/ember_hop` folder, the licenses, `CONTENT-NOTICES.txt` and a readme
 for players. `ponko package --example ember_hop --features physics` builds
 it, runs its own smoke run, and archives it. `ember_hop --smoke

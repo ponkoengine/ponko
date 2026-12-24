@@ -1,7 +1,9 @@
 //! One handle lifecycle through the C API: `ponko_ctx_handle_is_live`,
-//! `ponko_ctx_handle_free` and `ponko_ctx_live_counts` for every kind.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+//! `ponko_ctx_handle_free` and `ponko_ctx_live_counts_ex` for every kind.
 mod common;
+#[path = "common/short.rs"]
+mod short;
+use short::{create_material, get_camera3d, live_counts};
 
 use ponko_ffi::*;
 use std::ffi::c_void;
@@ -21,7 +23,7 @@ unsafe fn is_live(ctx: *mut PonkoCtx, kind: PonkoHandleKind, id: u32) -> bool {
 
 unsafe fn counts(ctx: *mut PonkoCtx) -> PonkoLiveCounts {
     let mut c = PonkoLiveCounts::default();
-    assert_eq!(unsafe { ponko_ctx_live_counts(ctx, &mut c) }, PONKO_OK);
+    assert_eq!(unsafe { live_counts(ctx, &mut c) }, PONKO_OK);
     c
 }
 
@@ -42,7 +44,7 @@ unsafe extern "C" fn lifecycle(ctx: *mut PonkoCtx, user: *mut c_void) {
         );
         let mut material = PonkoMaterial::default();
         assert_eq!(
-            ponko_ctx_create_material(ctx, &ponko_material_desc(white), &mut material),
+            create_material(ctx, &ponko_material_desc(white), &mut material),
             PONKO_OK
         );
         let mut sound = std::mem::zeroed::<PonkoSound>();
@@ -88,7 +90,7 @@ unsafe extern "C" fn lifecycle(ctx: *mut PonkoCtx, user: *mut c_void) {
         // Errors.
         errors.push(ponko_ctx_handle_free(ctx, 14, 0));
         errors.push(ponko_ctx_handle_is_live(ctx, 0, 0, null_mut()));
-        errors.push(ponko_ctx_live_counts(ctx, null_mut()));
+        errors.push(ponko_ctx_live_counts_ex(ctx, null_mut()));
     }
 }
 
@@ -133,7 +135,7 @@ unsafe extern "C" fn render_target_kind(ctx: *mut PonkoCtx, _: *mut c_void) {
         // Nor is it one where a pass writes.
         let camera = {
             let mut c = std::mem::zeroed::<PonkoCamera3D>();
-            assert_eq!(ponko_ctx_camera3d(ctx, &mut c), PONKO_OK);
+            assert_eq!(get_camera3d(ctx, &mut c), PONKO_OK);
             c
         };
         let mut reflected = std::mem::zeroed::<PonkoTargetCamera>();

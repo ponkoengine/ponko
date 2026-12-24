@@ -1,0 +1,14 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "focus": "last_save",
+  "root": {
+    "kind": "panel",
+    "layout": { "width": 320 },
+    "children": [
+      { "kind": "title", "text": "Oh no!" },
+      { "kind": "button", "name": "last_save", "text": "Try again", "action": "last_save", "style": "primary" },
+      { "kind": "button", "name": "title", "text": "Title screen", "action": "title" }
+    ]
+  }
+}

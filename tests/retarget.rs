@@ -647,7 +647,7 @@ fn source_facing_back() -> Skeleton {
 fn an_imported_unity_humanoid_clip_plays_and_retargets() {
     use ponko::assets::MemorySource;
     let bytes = include_bytes!("fixtures/unity/humanoid_wave.glb").to_vec();
-    Game::new("unity", 1, 1).run_headless(0, move |ctx| {
+    Game::new("unity", 1, 1).run_headless_with(0, move |ctx| {
         ctx.assets
             .add_source(MemorySource::new("unity").with("wave.glb", bytes.clone()));
         let rest = ctx.gfx.load_skeleton("wave.glb");

@@ -51,10 +51,10 @@ fn painted(at: Vec3, relative: bool, culling: BatchCulling) -> Option<Image> {
     let ground = ctx.gfx.create_mesh(&MeshData::plane(8.0), grey);
     ctx.world.spawn((crate::d3::Transform::at(at), Model::new(ground)));
     let shader = ctx.gfx.create_shader("paint", PAINT);
-    let paint = ctx.gfx.create_material(MaterialDesc {
+    let paint = ctx.gfx.create_material(literal!(MaterialDesc {
         shader: Some(shader),
         ..MaterialDesc::color(Color::WHITE)
-    });
+    }));
     let block = ctx.gfx.create_mesh(&MeshData::cube(0.1875), paint);
     let place = |i: usize, z: f32| {
         Mat4::from_rotation_translation(
@@ -66,10 +66,10 @@ fn painted(at: Vec3, relative: bool, culling: BatchCulling) -> Option<Image> {
     let batch = ctx.gfx.create_instance_batch(
         block,
         &row,
-        InstanceBatchOptions {
+        literal!(InstanceBatchOptions {
             culling,
             ..Default::default()
-        },
+        }),
     );
     let colors: Vec<Vec4> = (0..8)
         .map(|i| match i % 3 {

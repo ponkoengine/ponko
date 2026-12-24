@@ -25,7 +25,7 @@ fn step_ms(n: usize) -> f32 {
             });
         })
         .physics3d(vec3(0.0, -9.81, 0.0))
-        .profile_headless(WARMUP, TICKS, move |ctx| {
+        .profile_headless_with(WARMUP, TICKS, move |ctx| {
             ctx.world.spawn((
                 d3::Transform::at(vec3(0.0, -0.5, 0.0)),
                 RigidBody3D::fixed(),

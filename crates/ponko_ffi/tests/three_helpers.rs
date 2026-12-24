@@ -1,7 +1,9 @@
 //! Plain value helpers of the 3D C API (quaternions, transforms, mesh data,
 //! tyre curves) and morph writing: pure functions, no window needed.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::create_material;
 use std::f32::consts::FRAC_PI_2;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
@@ -179,7 +181,7 @@ fn mesh_data_colors_need_one_per_corner_or_none() {
                     a: 1.0,
                 });
                 let mut material = PonkoMaterial::default();
-                assert_eq!(ponko_ctx_create_material(ctx, &desc, &mut material), PONKO_OK);
+                assert_eq!(create_material(ctx, &desc, &mut material), PONKO_OK);
                 let mut mesh = PonkoMesh::default();
                 assert_eq!(ponko_ctx_create_mesh(ctx, *data, material, &mut mesh), PONKO_OK);
                 assert_ne!(mesh.id, PONKO_MESH_NONE);
@@ -242,7 +244,7 @@ unsafe fn spawn_morph_model(ctx: *mut PonkoCtx) -> u64 {
             a: 1.0,
         });
         let mut material = PonkoMaterial::default();
-        assert_eq!(ponko_ctx_create_material(ctx, &desc, &mut material), PONKO_OK);
+        assert_eq!(create_material(ctx, &desc, &mut material), PONKO_OK);
         let mut mesh = PonkoMesh::default();
         assert_eq!(ponko_ctx_create_mesh(ctx, d, material, &mut mesh), PONKO_OK);
         ponko_mesh_data_free(d);

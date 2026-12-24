@@ -27,7 +27,7 @@ use crate::camera2d::Camera2D;
 /// use ponko::prelude::*;
 /// use ponko::d2::FollowCamera;
 ///
-/// Game::new("Platformer", 640, 360).run_headless(60, |ctx| {
+/// Game::new("Platformer", 640, 360).run_headless_with(60, |ctx| {
 ///     let mut follow = FollowCamera::default()
 ///         .with_dead_zone(vec2(32.0, 48.0))
 ///         .with_look_ahead(vec2(48.0, 0.0))
@@ -39,7 +39,6 @@ use crate::camera2d::Camera2D;
 /// });
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct FollowCamera2D {
     /// The box in the middle of the view the target moves in without
     /// moving the camera, in world units (width and height). Default zero:
@@ -56,10 +55,10 @@ pub struct FollowCamera2D {
     /// Always added to where the camera looks (a little above the hero:
     /// `vec2(0.0, -16.0)`). Default zero.
     pub offset: Vec2,
-    /// Roughly how long the camera takes to catch up, in seconds (see
-    /// [`smooth_damp`](crate::camera::smooth_damp)). 0 sticks to the
-    /// target. Default 0.15.
-    pub smooth_time: f32,
+    /// How softly the camera follows: the half-life in seconds, as in the 3D
+    /// rigs. After this long, half of the way to a new place is left. 0
+    /// sticks to the target. Default 0.126.
+    pub smoothing: f32,
     /// The part of the world the camera may show, if any: it stops at the
     /// edges, and centers on bounds smaller than the view. Default none.
     pub bounds: Option<Rect>,
@@ -87,6 +86,10 @@ pub struct FollowCamera2D {
     pub started: bool,
 }
 
+/// The share of a `smooth_damp`'s time in which it goes half of the way, from
+/// rest: the spring's half-life.
+const HALF_WAY: f32 = 0.84;
+
 impl Default for FollowCamera2D {
     fn default() -> Self {
         Self {
@@ -94,7 +97,7 @@ impl Default for FollowCamera2D {
             look_ahead: Vec2::ZERO,
             look_ahead_speed: 20.0,
             offset: Vec2::ZERO,
-            smooth_time: 0.15,
+            smoothing: 0.126,
             bounds: None,
             pixel_perfect: None,
             center: Vec2::ZERO,
@@ -151,16 +154,16 @@ impl FollowCamera2D {
         Self { offset, ..self }
     }
 
-    /// The same, with this [`smooth_time`](Self::smooth_time).
+    /// The same, with this [`smoothing`](Self::smoothing).
     ///
     /// ```
-    /// let follow = ponko::d2::FollowCamera::default().with_smooth_time(0.3);
+    /// let follow = ponko::d2::FollowCamera::default().with_smoothing(0.25);
     /// # let _ = follow;
     /// ```
     #[must_use]
-    pub fn with_smooth_time(self, seconds: f32) -> Self {
+    pub fn with_smoothing(self, half_life: f32) -> Self {
         Self {
-            smooth_time: seconds,
+            smoothing: half_life,
             ..self
         }
     }
@@ -186,7 +189,7 @@ impl FollowCamera2D {
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::d2::{FollowCamera, PixelPerfect};
-    /// Game::new("Retro", 1280, 720).run_headless(1, |ctx| {
+    /// Game::new("Retro", 1280, 720).run_headless_with(1, |ctx| {
     ///     let mut follow = FollowCamera::default().with_pixel_perfect(PixelPerfect::new(320.0, 180.0));
     ///     follow.update(&mut ctx.camera, vec2(100.3, 50.8), ctx.time.frame_dt());
     ///     assert_eq!(ctx.camera.zoom, 4.0);
@@ -260,7 +263,8 @@ impl FollowCamera2D {
         self.focus = self.focus.clamp(target - half, target + half);
         let want = self.clamp(camera, self.focus + self.facing * self.look_ahead + self.offset);
         // The goal moved from where it was to `want` during this step.
-        self.center = smooth_damp_moving(self.center, self.goal, want, &mut self.velocity, self.smooth_time, dt);
+        let time = self.smoothing / HALF_WAY;
+        self.center = smooth_damp_moving(self.center, self.goal, want, &mut self.velocity, time, dt);
         self.goal = want;
         let clamped = self.clamp(camera, self.center);
         if clamped != self.center {
@@ -308,7 +312,7 @@ impl FollowCamera2D {
 /// use ponko::prelude::*;
 /// use ponko::d2::PixelPerfect;
 ///
-/// Game::new("Retro", 1280, 720).run_headless(1, |ctx| {
+/// Game::new("Retro", 1280, 720).run_headless_with(1, |ctx| {
 ///     let pixels = PixelPerfect::new(320.0, 180.0);
 ///     ctx.camera.look_at(vec2(100.3, 50.8));
 ///     pixels.apply(&mut ctx.camera);
@@ -317,7 +321,6 @@ impl FollowCamera2D {
 /// });
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct PixelPerfect2D {
     /// The size, in art pixels, the game is drawn for. Default 320 x 180.
     pub resolution: Vec2,
@@ -381,6 +384,16 @@ impl PixelPerfect2D {
         self.scale(window) * self.pixels_per_unit.max(f32::MIN_POSITIVE)
     }
 
+    /// The [`zoom`](Self::zoom) for a window of `window` logical pixels
+    /// with `density` physical ones in each: a whole number of physical
+    /// pixels per art pixel, also on a display scaled by 1.5.
+    pub(crate) fn zoom_at_density(&self, window: Vec2, density: f32) -> f32 {
+        // A size divided by the density and multiplied again can come out
+        // a hair short of a whole pixel.
+        let physical = (window * density + 0.01).floor();
+        self.zoom(physical) / density
+    }
+
     /// `world` moved to the nearest art pixel corner (or window pixel at
     /// `zoom`, with [`snap`](Self::snap) off): for sprites that should sit
     /// on the pixel grid too.
@@ -411,14 +424,14 @@ impl PixelPerfect2D {
     /// ```
     pub fn apply(&self, camera: &mut Camera2D) {
         let center = camera.center();
-        camera.zoom = self.zoom(camera.viewport());
+        camera.zoom = self.zoom_at_density(camera.viewport(), camera.density());
         camera.look_at(center);
         camera.position = self.snap_point(camera.position, camera.zoom);
     }
 
     /// Where in a window of `window` pixels exactly the
-    /// [`resolution`](Self::resolution) shows, at the whole scale, centered:
-    /// draw bars around it (in screen space) to show nothing more.
+    /// [`resolution`](Self::resolution) shows, at the whole scale, centered.
+    /// [`Game::with_bars`](crate::game::Game::with_bars) shows nothing more.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -431,6 +444,18 @@ impl PixelPerfect2D {
         let size = self.resolution * self.scale(window);
         let min = ((window - size) / 2.0).floor();
         Rect { min, max: min + size }
+    }
+
+    /// [`screen_rect`](Self::screen_rect) in a window of `window` logical
+    /// pixels with `density` physical ones in each, and inside it: on whole
+    /// physical pixels.
+    pub(crate) fn picture(&self, window: Vec2, density: f32) -> Rect {
+        let physical = (window * density + 0.01).floor();
+        let r = self.screen_rect(physical);
+        Rect {
+            min: r.min.max(Vec2::ZERO) / density,
+            max: r.max.min(physical) / density,
+        }
     }
 }
 
@@ -484,7 +509,7 @@ mod tests {
         let follow = FollowCamera2D::default().with_look_ahead(Vec2::new(30.0, 0.0));
         let (center, f) = chase(follow, 60.0, 2.0, Vec2::ZERO, Vec2::new(-100.0, 0.0));
         assert_eq!(f.facing, Vec2::new(-1.0, 0.0));
-        // Ahead of the target, minus the smoothing's steady lag (speed x smooth time).
+        // Ahead of the target, minus the smoothing's steady lag (speed x smooth time, 0.15).
         assert!(
             (center.x - (-200.0 - 30.0 + 100.0 * 0.15)).abs() < 0.01,
             "ahead, to the left: {center}"
@@ -527,7 +552,7 @@ mod tests {
         let follow = FollowCamera2D::default()
             .with_dead_zone(Vec2::new(20.0, 10.0))
             .with_look_ahead(Vec2::new(40.0, 0.0))
-            .with_smooth_time(0.2);
+            .with_smoothing(0.17);
         let ends: Vec<Vec2> = [30.0, 60.0, 144.0]
             .iter()
             .map(|&hz| chase(follow, hz, 1.5, Vec2::ZERO, Vec2::new(120.0, -40.0)).0)

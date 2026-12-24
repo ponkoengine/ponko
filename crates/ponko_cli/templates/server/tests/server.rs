@@ -3,11 +3,11 @@
 
 use std::time::Duration;
 
-use ponko::net::NetMessages;
+use ponko::net::{Lane, MessageEvent, NetMessages, PeerId};
 use ponko::prelude::*;
 use ponko::server::{LogFormat, ServerConfig, ServerStatus, StopReason};
 
-use {{crate_name}}::{ClientReport, Lobby, client, server};
+use {{crate_name}}::{ClientMsg, ClientReport, Lobby, ServerMsg, client, server};
 
 /// A server on a free port of this machine, in a thread; at most `ticks`
 /// ticks, so a broken test can't hang.
@@ -28,6 +28,39 @@ fn a_client_joins_gets_the_world_and_leaves() {
     assert!(report.welcome.is_some(), "{report:?}");
     assert!(report.states > 0, "{report:?}");
     assert_eq!(report.error, None);
+    stop.stop();
+    let world = running.join().unwrap();
+    assert_eq!(world.resource::<Lobby>().joined, 1);
+}
+
+#[test]
+fn a_client_that_says_hello_twice_has_one_player() {
+    let config = ServerConfig::new().max_ticks(300);
+    let stop = config.stop_handle();
+    let (addr, running) = start(config);
+    let mut messages = NetMessages::join(addr).unwrap();
+    let mut seen = None;
+    for _ in 0..500 {
+        messages.poll().unwrap();
+        while let Some(event) = messages.next_event() {
+            if let MessageEvent::Connected(_) = event {
+                for name in ["one", "two"] {
+                    let hello = ClientMsg::Hello { name: name.into() };
+                    messages.send_serde(PeerId::HOST, Lane::Reliable, &hello).unwrap();
+                }
+            }
+            if let Some(ServerMsg::State { players, .. }) = event.decode()
+                && !players.is_empty()
+            {
+                seen = Some(players.len());
+            }
+        }
+        if seen.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(seen, Some(1));
     stop.stop();
     let world = running.join().unwrap();
     assert_eq!(world.resource::<Lobby>().joined, 1);

@@ -12,6 +12,79 @@ Input is read from `ctx` in any system. Every kind works the same way:
 frame it came up. A tap shorter than a frame still shows up as pressed and
 released.
 
+**Start with actions.** Name what the player can do and bind keys and
+controller buttons to it once; the game then reads the name, works with a
+controller from the first day and can offer rebinding later:
+
+```rust
+# use ponko::prelude::*;
+fn setup(ctx: &mut Ctx) {
+    let mut map = ActionMap::default();
+    map.move2d("move"); // WASD, arrow keys, left stick and d-pad
+    map.button("jump", (Key::Space, GamepadButton::South));
+    ctx.input.set_actions(map);
+}
+
+fn walk(ctx: &mut Ctx) {
+    let direction = ctx.input.action_axis2("move"); // at most 1 long, y down
+    if ctx.input.action_pressed("jump") { /* ... */ }
+#   let _ = direction;
+}
+```
+
+[Named input actions](actions.md) has the rest. This chapter is about the
+devices themselves, for tools, prototypes and what actions don't cover.
+
+### Presses in simulation systems
+
+[Simulation systems](systems.md) run on their own clock: a frame runs no tick
+on a 144 Hz screen now and then, and several on a slow one. A press or a
+release is still **one** event: simulation systems see it in exactly one
+tick, frame systems in exactly one frame. So a jump can be read right where
+it happens, in a simulation system, at any frame rate:
+
+```rust
+# use ponko::prelude::*;
+fn jump(ctx: &mut Ctx) {
+    if ctx.input.key_pressed(Key::Space) {
+        // once per press
+    }
+}
+```
+
+The same holds for everything that means "since last time": actions,
+gamepads, joysticks, gestures, the wheel, `mouse_delta()`, `mouse_motion()`
+and `typed_text()`. In a simulation system, "this frame" in their
+documentation reads "since the last tick".
+
+- **After a pause** (`ctx.time.pause()`), the next tick sees how the pause
+  ended: a key still held is pressed, one let go is released. What was
+  pressed and let go in between belonged to the pause menu and isn't seen, so
+  a click on "Resume" doesn't fire a shot. Frame systems see it all.
+- **A press the UI used** is not the game's too. The Space, the gamepad
+  button or the click that chose "Resume" or closed a dialog reads as up in
+  simulation systems until it is let go and pressed again, so the hero
+  doesn't jump when the menu closes, however the game paused. Frame systems
+  see the button as it is: ask `ctx.ui.wants_keyboard()` and
+  `ctx.ui.wants_pointer()` there. What the UI had no use for (a direction
+  that is held, a key no screen reads) goes on to the game.
+- **A system that runs every n ticks** ([`.every(n)`](sim-clock.md#doing-work-less-often))
+  sees only the presses of the ticks it runs in. Read presses in a system
+  that runs each tick.
+
+So the rules of a game can ask for its [actions](actions.md) themselves, and a
+test plays them by pressing keys ([Headless runs and testing](headless.md)).
+Nothing has to be read in a frame system and kept for the next tick. A
+resource (or a component) with the player's wishes in between is worth having
+when they don't always come from this machine's keys:
+
+- **over a network:** every player's input is sent and arrives for a tick. The
+  [rollback](rollback.md) session has an input type for exactly that;
+- **a computer player:** its system writes the same `Wish { walk, jump }` on
+  its character that yours writes from the actions, and the rules move
+  both characters alike;
+- **a recording of your own**, such as the ghost of the best lap.
+
 ## Keyboard
 
 ```rust
@@ -42,27 +115,67 @@ layout](controllers.md#key-labels-follow-the-keyboard-layout).
 - `ctx.input.mouse_pos()`: in window pixels; `ctx.mouse_world()`: through the
   [camera](camera-ui.md), in world units.
 - `ctx.input.mouse_down(MouseButton::Left)` (and `_pressed`, `_released`).
-- `ctx.input.mouse_delta()` since the last frame, and `ctx.input.mouse_wheel()`.
+- `ctx.input.mouse_delta()` since the last frame (or tick), and `ctx.input.mouse_wheel()`.
 - `ctx.ui.wants_pointer()`: `true` over a UI panel or the
   [inspector](inspector.md), and through a drag that began on one, so a
   click on a button doesn't also act in the world; `ctx.ui.wheel_consumed()`
   when the wheel went to the UI, and `ctx.ui.wants_keyboard()` while a text
   field types (see [who has the pointer](ui.md#who-has-the-pointer-the-keyboard-and-the-wheel)).
 
-### Mouse look
+### Looking around
 
-For a first-person or orbit camera, lock the cursor and read raw motion:
+A camera the player turns needs two lines: ask for the mouse once, and let the
+[camera rig](3d.md#camera-rigs) read whatever the player uses.
 
-- `ctx.input.set_cursor_locked(true)` hides the cursor and holds it in the
-  window (where the platform can't hold it in place, it's kept inside the
-  window instead); `false` lets it go. It takes effect after the frame and
-  comes back when the window regains focus.
-- `ctx.input.mouse_motion()`: how far the mouse moved this frame in raw device
-  units (+y is down), even while the cursor is locked and can't move.
-  `mouse_delta()` stops at the window's edge; this doesn't.
+```rust
+use ponko::d3::FirstPersonCamera;
+# ctx.world.insert_resource(FirstPersonCamera::default());
 
-C++: `ctx.input.set_cursor_locked(true)`, `ctx.input.mouse_motion()`. See
-[3D physics](physics3d.md) for a walker that uses both.
+ctx.input.capture_mouse(true); // once, in setup
+
+// every frame:
+ctx.world.resource_mut::<FirstPersonCamera>().look_input(&ctx.input);
+```
+
+`look_input` takes the mouse, the action `"look"` (the right stick, if the
+game has no such action), a finger dragged over the screen, and the
+controller's gyro if the player turned it on. A stick turns by time, so it is
+as fast at 30 frames a second as at 144; it is fine near the middle, and held
+at its edge for a moment it turns faster, to look behind. `look_input_for`
+takes one player's devices only, for a split screen.
+
+`capture_mouse(true)` is a wish. While a screen of the UI is open (a menu, an
+inventory; not a HUD), the console or the inspector is open, or the window is in
+the background, the cursor is free and the rig stands still. When the last one
+closes, the mouse is caught again. `ctx.input.mouse_captured()` says which. A
+browser gives the mouse only for a click, so there the first click on the game
+catches it.
+
+How fast it turns, and which way, is up to the player. With [player
+settings](player-settings.md) it is kept with the rest:
+
+```rust
+use ponko::input::LookSettings;
+
+ctx.settings.set_look(LookSettings {
+    mouse: 1.4,           // 1 is the rig's own speed
+    invert_stick_y: true, // the mouse has its own switch
+    ..ctx.input.look
+});
+```
+
+`ctx.input.look` is what holds now: the player's, or the game's own that was put
+there. It is plain data, for a game that saves its settings itself.
+
+A shot moves the view with `rig.kick(up, back_seconds)`: half of it comes back by
+itself, the player brings back the rest.
+
+For a camera of your own, `ctx.input.mouse_motion()` is how far the mouse moved in
+raw device units (+y is down), also while it is captured. Give a stick to the
+rigs' `look_rate(rate, dt)`, in radians per second.
+
+C++: `ctx.capture_mouse(true)`, `rig.look_input(ctx)`, `ctx.set_look(...)`,
+`rig.kick(...)`. [3D physics](physics3d.md) has a walker that uses them.
 
 ## Touch
 
@@ -153,10 +266,10 @@ ctx.input.feed(InputEvent::gamepad_button(pad, GamepadButton::South, ButtonState
 ```
 
 `Held` persists until `Released` (or focus/device loss). The transition to
-held generates a pressed-this-frame edge; repeated `Held` events do not repeat
-it. Edges clear at frame end, while held state remains. A press and release
-within one frame preserve both edges. The existing boolean event variants
+held generates one press; repeated `Held` events do not repeat it. A frame
+system sees the press in that frame, a simulation system in the next tick,
+while held state remains. A press and release within one frame are both seen. The existing boolean event variants
 remain available (`true` means held). `InputEvent` supports `PartialEq` for
 sequence assertions; axis values use ordinary float equality, so NaN is unequal
 to itself. In C/C++, the existing input injection calls keep their boolean
-held arguments and the same edge behavior.
+held arguments and behave the same.

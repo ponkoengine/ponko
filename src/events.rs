@@ -49,7 +49,7 @@ use crate::reflect::{raw_json, short_name};
 /// let world = Game::new("events", 320, 240)
 ///     .sim_system(damage)
 ///     .sim_system(funerals)
-///     .run_headless(2, |ctx| {
+///     .run_headless_with(2, |ctx| {
 ///         ctx.world.spawn((Health(0),));
 ///         ctx.world.spawn((Health(5),));
 ///     });
@@ -83,6 +83,11 @@ pub struct Events {
     last: Option<(Key, usize)>,
     /// The system running now (0 outside systems); each has its own cursor.
     pub(crate) reader: u32,
+    /// Counts the systems run: tells one run of a system from its next.
+    pub(crate) run: u64,
+    /// The run that asked [`batch`](Self::batch) last, and where its batch starts.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    batch: Option<(u64, u64)>,
     frame: u64,
     tick: u64,
     /// Events live at least this many ticks: the slowest system interval.
@@ -107,12 +112,28 @@ pub struct Events {
 /// Reader id of the tools' feed; systems count up from 1.
 const FEED_READER: u32 = u32::MAX;
 
+/// Marks a system's second read position, the one of [`Events::batch`].
+pub(crate) const BATCH_READER: u32 = 1 << 31;
+
+thread_local! {
+    /// The system that runs on this thread and the number of its run.
+    static CURRENT: std::cell::Cell<(u32, u64)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// The id of the system that runs and which run it is, for queues of their
+/// own that are read like [`Events`] (`ctx.ui.events()`). Outside systems the
+/// id is 0.
+pub(crate) fn current_run() -> (u32, u64) {
+    CURRENT.get()
+}
+
 struct ReflectedEvent {
     name: String,
     type_id: TypeId,
     /// Calls back with (tick, JSON) for each event `reader` hasn't seen.
     drain: fn(&mut Events, u32, &mut dyn FnMut(u64, Value)),
     kept: fn(&Events) -> usize,
+    form: crate::reflect::shape::Form,
 }
 
 /// Events collected for a tool: the newest `capacity`, oldest first.
@@ -143,7 +164,7 @@ impl Events {
     ///         let total: u32 = ctx.events.read::<Hit>().iter().map(|h| h.0).sum();
     ///         ctx.world.insert_resource(total);
     ///     })
-    ///     .run_headless(2, |_| {});
+    ///     .run_headless(2);
     /// assert_eq!(*world.resource::<u32>(), 7); // read once, then marked as seen
     /// ```
     pub fn send<T: Send + Sync + 'static>(&mut self, event: T) {
@@ -172,7 +193,7 @@ impl Events {
     ///         let total = ctx.world.get_resource::<u32>().copied().unwrap_or(0);
     ///         ctx.world.insert_resource(total + seen);
     ///     })
-    ///     .run_headless(4, |_| {});
+    ///     .run_headless(4);
     /// assert_eq!(*world.resource::<u32>(), 1);
     /// ```
     pub fn read<T: 'static>(&mut self) -> &[T] {
@@ -181,6 +202,45 @@ impl Events {
         let ch = self.typed::<T>();
         let range = ch.log.read(reader);
         &ch.items[range]
+    }
+
+    /// What [`read`](Self::read) would return, but the same for every call in
+    /// one run of the system, and with a read position of its own. Of one
+    /// event type only: `CollisionStarted`.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    pub(crate) fn batch<T: 'static>(&mut self) -> &[T] {
+        self.note::<T>(false);
+        let (run, reader) = (self.run, self.reader | BATCH_READER);
+        let again = self.batch.filter(|b| b.0 == run).map(|b| b.1);
+        let log = &mut self.typed::<T>().log;
+        let unread = log.read(reader);
+        let start = again.unwrap_or(log.base + unread.start as u64).max(log.base);
+        let from = (start - log.base) as usize;
+        self.batch = Some((run, start));
+        &self.typed::<T>().items[from..]
+    }
+
+    /// Drops the `T` events still kept: they are about a world that is gone.
+    pub(crate) fn forget<T: Send + Sync + 'static>(&mut self) {
+        let ch = self.typed::<T>();
+        ch.log.base += ch.log.len as u64;
+        ch.log.len = 0;
+        ch.log.runs.clear();
+        ch.items.clear();
+    }
+
+    /// How many `T` events were ever sent.
+    pub(crate) fn sent<T: 'static>(&mut self) -> u64 {
+        let log = &self.typed::<T>().log;
+        log.base + log.len as u64
+    }
+
+    /// The `T` events after the first `sent` ever, as far as they are kept.
+    pub(crate) fn since<T: 'static>(&mut self, sent: u64) -> &[T] {
+        self.note::<T>(false);
+        let ch = self.typed::<T>();
+        let from = sent.saturating_sub(ch.log.base) as usize;
+        ch.items.get(from..).unwrap_or(&[])
     }
 
     /// Every `T` event still kept, read or not, oldest first. Doesn't move
@@ -336,13 +396,17 @@ impl Events {
 
     /// Lets tools (the control endpoint, the MCP server) see `T` events as
     /// JSON: list them and subscribe to them. Named by the type's short name.
+    /// Its `Deserialize` tells them what an event looks like before the first
+    /// one was sent; add [`Describe`](crate::reflect::Describe) for the help
+    /// and units of its fields.
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// #[derive(serde::Serialize)]
+    /// /// Something ran out of health.
+    /// #[derive(Describe, serde::Serialize, serde::Deserialize)]
     /// struct Died { who: Entity }
     ///
-    /// Game::new("events", 320, 240).run_headless(0, |ctx| {
+    /// Game::new("events", 320, 240).run_headless_with(0, |ctx| {
     ///     ctx.events.reflect::<Died>();
     /// });
     /// ```
@@ -351,7 +415,7 @@ impl Events {
     ///
     /// If another reflected event type has the same short name.
     #[track_caller]
-    pub fn reflect<T: Serialize + 'static>(&mut self) {
+    pub fn reflect<T: Serialize + serde::de::DeserializeOwned + 'static>(&mut self) {
         let type_name = std::any::type_name::<T>();
         let name = short_name(type_name);
         if let Some(r) = self.reflected.iter().find(|r| r.name == name) {
@@ -377,6 +441,7 @@ impl Events {
             type_id: TypeId::of::<T>(),
             drain: drain::<T>,
             kept: kept::<T>,
+            form: crate::reflect::shape::Form::of::<T>(),
         });
     }
 
@@ -384,7 +449,7 @@ impl Events {
     /// events whose type is a component described with `reflect_fields`.
     pub(crate) fn reflected_json(&self, world: &ponko_ecs::World) -> Vec<Value> {
         let mut out: Vec<Value> = (self.reflected.iter())
-            .map(|r| json!({ "name": r.name, "kept": (r.kept)(self) }))
+            .map(|r| json!({ "name": r.name, "kept": (r.kept)(self), "schema": r.form.shape().to_json_schema() }))
             .collect();
         for ch in &self.channels {
             if let Some(raw) = ch.as_any().downcast_ref::<Raw>()
@@ -394,6 +459,13 @@ impl Events {
             }
         }
         out
+    }
+
+    /// The reflected event types as the schema file has them. A C event's is
+    /// the component it is named by.
+    pub(crate) fn schema_items(&self) -> Vec<Value> {
+        let item = |r: &ReflectedEvent| crate::reflect::schema_item(&r.name, None, Some(r.form));
+        self.reflected.iter().map(item).collect()
     }
 
     /// Engine side: moves new events of subscribed types into the feed.
@@ -457,10 +529,26 @@ impl Events {
     /// Engine side: a new frame starts at `frame`, after `tick` ticks. Drops
     /// events that every system has had its chance to read: at least one
     /// whole frame old and older than `keep_ticks` ticks.
+    /// System `id` runs now; 0: no system does.
+    #[inline]
+    pub(crate) fn enter(&mut self, id: u32) {
+        self.reader = id;
+        if id != 0 {
+            self.run += 1;
+        }
+        CURRENT.set((id, self.run));
+    }
+
+    /// The tick, and for how many ticks an event is kept.
+    pub(crate) fn clock(&self) -> (u64, u64) {
+        let keep = u64::from(self.keep_ticks.max(1)) + u64::from(self.hold_ticks);
+        (self.tick, keep)
+    }
+
     pub(crate) fn begin_frame(&mut self, frame: u64, tick: u64) {
         self.frame = frame;
         self.tick = tick;
-        let keep = u64::from(self.keep_ticks.max(1)) + u64::from(self.hold_ticks);
+        let keep = self.clock().1;
         for ch in &mut self.channels {
             ch.drop_old(frame, tick, keep);
         }
@@ -469,6 +557,16 @@ impl Events {
     /// Engine side: the tick counter moved on.
     pub(crate) fn set_tick(&mut self, tick: u64) {
         self.tick = tick;
+    }
+
+    /// The clock goes on from `to` instead of `from`: what is kept stays as
+    /// many ticks old as it was.
+    pub(crate) fn clock_moved(&mut self, from: u64, to: u64) {
+        for ch in &mut self.channels {
+            for (_, _, tick) in &mut ch.log_mut().runs {
+                *tick = to.saturating_sub(from.saturating_sub(*tick));
+            }
+        }
     }
 
     /// Rollback: notes what is kept now, to go back to with
@@ -972,7 +1070,7 @@ mod tests {
     fn feeds_collect_reflected_rust_and_c_events() {
         use crate::reflect::{Field, FieldType, WorldReflect};
         use ponko_ecs::World;
-        #[derive(serde::Serialize)]
+        #[derive(serde::Serialize, serde::Deserialize)]
         struct Ping(u32);
         struct Hidden;
 

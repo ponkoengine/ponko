@@ -15,8 +15,10 @@ use crate::{
     error::{Error, ErrorKind},
     storage::Storage,
 };
-use glam::{IVec2, UVec2, Vec2};
+use glam::{DVec2, IVec2, UVec2, Vec2};
 use serde::{Deserialize, Serialize};
+
+pub use crate::render::report::RefreshRange;
 
 /// A display mode in physical pixels and millihertz.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,31 +68,6 @@ pub struct Monitor {
     pub variable_refresh: Option<RefreshRange>,
 }
 
-/// A display's variable refresh range ([`Monitor::variable_refresh`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RefreshRange {
-    /// The lowest refresh rate, in millihertz.
-    pub min_millihertz: u32,
-    /// The highest refresh rate, in millihertz.
-    pub max_millihertz: u32,
-}
-
-impl RefreshRange {
-    /// A frame cap that keeps frames inside the range with vsync on: a
-    /// little under the highest rate (`3600 max / (3600 + max)`: 138 at
-    /// 144 Hz, 116 at 120 Hz, 59 at 60 Hz), so a frame never
-    /// waits for the next refresh as it would at the top of the range.
-    ///
-    /// ```
-    /// # use ponko::window::RefreshRange;
-    /// let range = RefreshRange { min_millihertz: 48_000, max_millihertz: 144_000 };
-    /// assert_eq!(range.frame_cap_hz().round(), 138.0);
-    /// ```
-    pub fn frame_cap_hz(&self) -> f32 {
-        let max = self.max_millihertz as f32 / 1000.0;
-        3600.0 * max / (3600.0 + max)
-    }
-}
 /// Runtime presentation choice. Web supports borderless only after a user gesture.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -103,16 +80,16 @@ pub enum WindowMode {
     /// A monitor index and an exact advertised mode.
     Exclusive(usize, VideoMode),
 }
-/// Persistable window preferences. Sizes use logical window pixels.
+/// Persistable window preferences. Sizes use logical window pixels, the
+/// position physical ones, as its name says.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
 pub struct WindowSettings {
     /// Fullscreen choice.
     pub mode: WindowMode,
     /// Client size in logical pixels.
     pub size: Vec2,
     /// Desktop position in physical pixels; None lets the OS choose.
-    pub position: Option<IVec2>,
+    pub physical_position: Option<IVec2>,
     /// Minimum logical client size.
     pub min_size: Option<Vec2>,
     /// Maximum logical client size.
@@ -124,7 +101,7 @@ pub struct WindowSettings {
     /// Whether the window has OS decorations.
     pub decorations: bool,
     /// Whether a windowed window is maximized (filling the display's work
-    /// area, its normal `size` and `position` kept for when it is restored).
+    /// area, its normal `size` and `physical_position` kept for when it is restored).
     /// Ignored in the fullscreen modes. Older saved settings without it read
     /// as false.
     #[serde(default)]
@@ -134,13 +111,19 @@ pub struct WindowSettings {
     /// backing resolution. Defaults to false.
     #[serde(default)]
     pub cap_3d_to_native_pixels: bool,
+    /// Whether the player can change the window's size by its edges.
+    #[serde(default = "yes")]
+    pub resizable: bool,
+}
+const fn yes() -> bool {
+    true
 }
 impl Default for WindowSettings {
     fn default() -> Self {
         Self {
             mode: WindowMode::Windowed,
             size: Vec2::new(800.0, 600.0),
-            position: None,
+            physical_position: None,
             min_size: None,
             max_size: None,
             title: "Ponko".into(),
@@ -148,6 +131,7 @@ impl Default for WindowSettings {
             decorations: true,
             maximized: false,
             cap_3d_to_native_pixels: false,
+            resizable: true,
         }
     }
 }
@@ -194,7 +178,7 @@ impl WindowSettings {
         self.mode = WindowMode::Windowed;
         self.decorations = false;
         self.size = size.as_vec2() / scale;
-        self.position = Some(monitor.position + ((monitor.size.max(size) - size) / 2).as_ivec2());
+        self.physical_position = Some(monitor.position + ((monitor.size.max(size) - size) / 2).as_ivec2());
         self
     }
 }
@@ -220,16 +204,31 @@ impl WindowImage {
                 == Some(self.rgba.len())
     }
 }
-/// Cursor grab request. Unsupported grabs return an error; lock falls back to confinement.
+/// How the 2D world fills a window of another size or shape than the game was
+/// made for ([`Game::window_fit`](crate::game::Game::window_fit)).
+#[derive(ponko_macros::Describe, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum WindowFit {
+    /// Things stay as big as they are: a larger window shows more of the
+    /// world around them, a smaller one less.
+    #[default]
+    ShowMore,
+    /// Things grow and shrink with the window, so that all of the game's own
+    /// size is always seen. A window of another shape shows more at two sides,
+    /// or [bars](crate::game::Game::with_bars).
+    Scale,
+}
+
+/// Whether the cursor may leave the window. To look around with the mouse,
+/// use [`Input::capture_mouse`](crate::input::Input::capture_mouse).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum CursorGrab {
-    /// Release capture.
+    /// It may.
     None,
     /// Keep cursor inside the client area.
     Confined,
-    /// Lock for relative motion.
-    Locked,
 }
 /// A system cursor, independent of the window feature. More icons may be added.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -419,6 +418,8 @@ pub enum WindowRequest {
     AlwaysOnTop(bool),
     /// Set desktop decorations.
     Decorations(bool),
+    /// Whether the player can change the size by the window's edges.
+    Resizable(bool),
     /// Apply all preferences after validation.
     Settings(WindowSettings),
     /// Set a window icon; None restores the default.
@@ -448,11 +449,13 @@ pub enum WindowEvent {
     ScaleFactorChanged(f32),
     /// The app lost the screen to the system: it went to the background,
     /// a call or an alert came in, the player opened the app switcher or
-    /// Control Center. Systems see it in the frame right after (which still
+    /// Control Center. In a browser, its page was hidden: the player
+    /// switched tabs, minimized the window, locked the phone or left the
+    /// page. Systems see it in the frame right after (which still
     /// draws); then no frames run, the screen isn't drawn and the
     /// simulation waits until [`Resumed`](Self::Resumed). Save what must
     /// not be lost here: the system may end a suspended app without
-    /// another event. Sent on iOS (and Android); never on desktops or the web.
+    /// another event. Sent on iOS, Android and the web; never on desktops.
     Suspended,
     /// The app is in front again after [`Suspended`](Self::Suspended):
     /// frames run again, the first with a clamped frame time.
@@ -467,6 +470,32 @@ pub enum WindowEvent {
     /// background, and comes back where it was. Cancel it to close a menu
     /// or ask "quit?" first. Sent on Android only.
     BackRequested,
+    /// The GPU can't draw any more, with the reason: its driver crashed or
+    /// was reset or updated, the GPU was removed or ran out of memory, or
+    /// the window's drawing surface is gone for good. Frame systems see it
+    /// in the next frame, which draws nothing and is the last one: save
+    /// here what must not be lost (simulation systems run in that frame
+    /// only if a tick is due). Then the run ends:
+    /// [`Game::try_run`](crate::game::Game::try_run) returns an error of kind
+    /// [`GpuLost`](crate::error::ErrorKind::GpuLost) with the same reason,
+    /// `run` panics with it, and a crash report is written where they are
+    /// on. A game that calls [`ctx.quit()`](crate::ctx::Ctx::quit) in that
+    /// frame ends as usual instead. Never sent in browsers, where the page
+    /// is told (`ponko::web::on_failure`).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::window::WindowEvent;
+    ///
+    /// fn save_on_gpu_loss(ctx: &mut Ctx) {
+    ///     let events = ctx.events.read::<WindowEvent>();
+    ///     if events.iter().any(|event| matches!(event, WindowEvent::GpuLost(_))) {
+    ///         let _ = ctx.storage.write("autosave.txt", b"level 3");
+    ///     }
+    /// }
+    /// # Game::new("t", 1, 1).system(save_on_gpu_loss).run_headless(1);
+    /// ```
+    GpuLost(String),
 }
 /// Last observed display state (requests are not proof the OS accepted them).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -488,7 +517,7 @@ pub struct WindowState {
     /// pixels, where the platform reports it (not on the web or Wayland).
     /// Follows the player dragging the window.
     #[serde(default)]
-    pub position: Option<IVec2>,
+    pub physical_position: Option<IVec2>,
     /// Whether the OS reports the window maximized.
     #[serde(default)]
     pub maximized: bool,
@@ -502,7 +531,7 @@ impl Default for WindowState {
             focused: false,
             minimized: false,
             mode: WindowMode::Windowed,
-            position: None,
+            physical_position: None,
             maximized: false,
         }
     }
@@ -588,6 +617,10 @@ impl WindowBackend for HeadlessWindow {
 pub struct WindowService {
     backend: Box<dyn WindowBackend>,
     settings: WindowSettings,
+    /// The cursor the game asked for last, and the one shown instead while
+    /// the mouse is over something in the world.
+    cursor: Cursor,
+    cursor_over: Option<CursorIcon>,
     #[cfg(all(feature = "3d", any(feature = "window", test)))]
     render_monitor_native_size: Option<UVec2>,
     #[cfg(all(feature = "3d", any(feature = "window", test)))]
@@ -609,6 +642,8 @@ pub struct WindowService {
     suspended: bool,
     /// How far up from the bottom the on-screen keyboard covers the window.
     keyboard_inset: f32,
+    /// How much of it the engine's own keyboard covers.
+    own_keyboard: f32,
     /// A Back press no system canceled yet ([`WindowEvent::BackRequested`]).
     back: bool,
 }
@@ -624,6 +659,8 @@ impl WindowService {
         Self {
             backend: Box::new(backend),
             settings: WindowSettings::default(),
+            cursor: Cursor::System(CursorIcon::Default),
+            cursor_over: None,
             #[cfg(all(feature = "3d", any(feature = "window", test)))]
             render_monitor_native_size: None,
             #[cfg(all(feature = "3d", any(feature = "window", test)))]
@@ -638,6 +675,7 @@ impl WindowService {
             platform_insets: None,
             suspended: false,
             keyboard_inset: 0.0,
+            own_keyboard: 0.0,
             back: false,
         }
     }
@@ -713,22 +751,37 @@ impl WindowService {
     /// Apply a request. Invalid images, dimensions and bounds never reach the backend.
     pub fn request(&mut self, request: WindowRequest) -> Result<(), Error> {
         validate_request(&request)?;
+        if let WindowRequest::Cursor(cursor) = &request {
+            self.cursor = cursor.clone();
+            if self.cursor_over.is_some() {
+                return Ok(()); // shown when the mouse has left that thing
+            }
+        }
         self.backend.request(&request)?;
         match request {
             WindowRequest::Settings(s) => self.settings = s,
             WindowRequest::Mode(v) => self.settings.mode = v,
             WindowRequest::Title(v) => self.settings.title = v,
             WindowRequest::Size(v) => self.settings.size = v,
-            WindowRequest::Position(v) => self.settings.position = Some(v),
+            WindowRequest::Position(v) => self.settings.physical_position = Some(v),
             WindowRequest::ResizeLimits(a, b) => {
                 self.settings.min_size = a;
                 self.settings.max_size = b;
             }
             WindowRequest::AlwaysOnTop(v) => self.settings.always_on_top = v,
             WindowRequest::Decorations(v) => self.settings.decorations = v,
+            WindowRequest::Resizable(v) => self.settings.resizable = v,
             _ => {}
         }
         Ok(())
+    }
+    /// Shows `icon` instead of the game's own cursor, or with `None` that
+    /// one again.
+    pub(crate) fn set_cursor_over(&mut self, icon: Option<CursorIcon>) {
+        self.cursor_over = icon;
+        let cursor = icon.map_or_else(|| self.cursor.clone(), Cursor::System);
+        // A backend without cursors has nothing to show.
+        let _ = self.backend.request(&WindowRequest::Cursor(cursor));
     }
     /// Read clipboard text; None means unavailable headless or pending on web.
     /// Android gives it only to the app in front with the input focus: a
@@ -747,7 +800,7 @@ impl WindowService {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::window::WindowEvent;
-    /// Game::new("phone", 390, 844).run_headless(0, |ctx| {
+    /// Game::new("phone", 390, 844).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.window.suspended());
     ///     assert!(!ctx.window.feed_event(&WindowEvent::Resumed), "already in front");
     ///     assert!(ctx.window.feed_event(&WindowEvent::Suspended));
@@ -801,7 +854,7 @@ impl WindowService {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::window::SafeInsets;
-    /// Game::new("notch", 800, 400).run_headless(0, |ctx| {
+    /// Game::new("notch", 800, 400).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.window.safe_area().size(), vec2(800.0, 400.0), "nothing covered");
     ///     // As a phone held sideways reports it: the notch left, the home bar below.
     ///     ctx.window.feed_safe_insets(SafeInsets::new(0.0, 0.0, 21.0, 47.0));
@@ -826,19 +879,22 @@ impl WindowService {
         self.safe_insets = insets.sanitized();
     }
     /// Whether the app is suspended: between [`WindowEvent::Suspended`] and
-    /// [`WindowEvent::Resumed`]. Always `false` on desktops and the web.
+    /// [`WindowEvent::Resumed`]. Always `false` on desktops.
     pub fn suspended(&self) -> bool {
         self.suspended
     }
     /// How far up from the window's bottom edge the on-screen keyboard
     /// covers it, in logical pixels; 0 while it is hidden, undocked or
-    /// floating, and on desktops. The keyboard opens while text input is
-    /// allowed ([`Input::set_ime_allowed`](crate::input::Input::set_ime_allowed),
-    /// which a focused text field does); keep what the player types above it.
+    /// floating. The system's keyboard opens while text input is allowed
+    /// ([`Input::set_ime_allowed`](crate::input::Input::set_ime_allowed),
+    /// which a focused text field does), the engine's own when a controller
+    /// confirms a field ([`Ui::set_onscreen_keyboard`](crate::ui::Ui::set_onscreen_keyboard)).
+    /// A screen of `ctx.ui` moves up by itself until the field shows; keep
+    /// what else the player types above it.
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("phone", 390, 844).run_headless(0, |ctx| {
+    /// Game::new("phone", 390, 844).run_headless_with(0, |ctx| {
     ///     // As iOS reports its keyboard over a text field near the bottom.
     ///     ctx.window.feed_keyboard_inset(336.0);
     ///     let field_bottom = ctx.window.safe_area().max.y.min(844.0 - ctx.window.keyboard_inset());
@@ -846,7 +902,12 @@ impl WindowService {
     /// });
     /// ```
     pub fn keyboard_inset(&self) -> f32 {
-        self.keyboard_inset
+        self.keyboard_inset.max(self.own_keyboard)
+    }
+    /// The engine's own on-screen keyboard covers the lower `height` logical
+    /// pixels.
+    pub(crate) fn cover_with_keyboard(&mut self, height: f32) {
+        self.own_keyboard = height;
     }
     /// Feeds [`keyboard_inset`](Self::keyboard_inset), as the platform
     /// reports it (the engine does on iOS); for tests. Negative or not
@@ -857,7 +918,13 @@ impl WindowService {
     /// The insets the engine read from the platform (the page, on each
     /// resize). While a scenario's step holds the insets they wait, and
     /// apply once the scenario ends: a resize doesn't undo the step.
-    #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android", test))]
+    #[cfg(any(
+        target_arch = "wasm32",
+        target_os = "ios",
+        target_os = "android",
+        feature = "window",
+        test
+    ))]
     pub(crate) fn feed_platform_safe_insets(&mut self, insets: SafeInsets) {
         if self.scenario_insets {
             self.platform_insets = Some(insets.sanitized());
@@ -894,7 +961,7 @@ impl WindowService {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::window::WindowEvent;
-    /// Game::new("phone", 390, 844).run_headless(0, |ctx| {
+    /// Game::new("phone", 390, 844).run_headless_with(0, |ctx| {
     ///     let mut menu_open = true;
     ///     // As Android reports the back gesture.
     ///     ctx.window.feed_event(&WindowEvent::BackRequested);
@@ -987,8 +1054,13 @@ impl WindowService {
         self.request(WindowRequest::Size(size))
     }
     /// Set physical desktop position. Unsupported on web.
-    pub fn set_position(&mut self, position: IVec2) -> Result<(), Error> {
+    pub fn set_physical_position(&mut self, position: IVec2) -> Result<(), Error> {
         self.request(WindowRequest::Position(position))
+    }
+    /// Whether the player can change the window's size by its edges.
+    /// Unsupported on web, where the page sizes the canvas.
+    pub fn set_resizable(&mut self, on: bool) -> Result<(), Error> {
+        self.request(WindowRequest::Resizable(on))
     }
     /// Set positive logical resize limits; None removes a limit. Unsupported on web.
     pub fn set_resize_limits(&mut self, min: Option<Vec2>, max: Option<Vec2>) -> Result<(), Error> {
@@ -1002,7 +1074,9 @@ impl WindowService {
     pub fn set_decorations(&mut self, value: bool) -> Result<(), Error> {
         self.request(WindowRequest::Decorations(value))
     }
-    /// Set a copied RGBA desktop icon, or restore the default. Unsupported on web.
+    /// Set a copied RGBA desktop icon (on Windows also the taskbar's), or restore
+    /// the default: the icon `ponko package` puts into a Windows program.
+    /// Unsupported on web.
     pub fn set_icon(&mut self, image: Option<WindowImage>) -> Result<(), Error> {
         self.request(WindowRequest::Icon(image))
     }
@@ -1010,11 +1084,14 @@ impl WindowService {
     pub fn set_cursor(&mut self, cursor: Cursor) -> Result<(), Error> {
         self.request(WindowRequest::Cursor(cursor))
     }
-    /// Show or hide the cursor, independently of capture.
+    /// Show or hide the cursor. While the mouse is
+    /// [captured](crate::input::Input::capture_mouse) it is hidden all the same.
     pub fn set_cursor_visible(&mut self, visible: bool) -> Result<(), Error> {
         self.request(WindowRequest::CursorVisible(visible))
     }
-    /// Confine, lock (with confinement fallback), or release. Web lock needs activation.
+    /// Keep the cursor inside the window, or let it out. To look around with
+    /// the mouse use [`Input::capture_mouse`](crate::input::Input::capture_mouse),
+    /// which goes before this while it has the mouse.
     pub fn set_cursor_grab(&mut self, grab: CursorGrab) -> Result<(), Error> {
         self.request(WindowRequest::CursorGrab(grab))
     }
@@ -1037,17 +1114,18 @@ impl WindowService {
             Err(e) => return Err(e),
         };
         if let Some(reason) = unavailable_mode(&s.mode, &self.monitors()) {
-            eprintln!("ponko: restoring window settings in windowed mode: {reason}");
+            ponko_base::say!(Warn, "restoring window settings in windowed mode: {reason}");
             s.mode = WindowMode::Windowed;
         }
         if cfg!(target_arch = "wasm32") {
             drop_desktop_only(&mut s);
         }
+        bring_into_view(&mut s, &self.monitors());
         if let Err(e) = self.request(WindowRequest::Settings(s.clone())) {
             if !matches!(s.mode, WindowMode::Windowed)
                 && matches!(e.kind(), ErrorKind::Unsupported | ErrorKind::NotFound)
             {
-                eprintln!("ponko: restoring window settings in windowed mode: {e}");
+                ponko_base::say!(Warn, "restoring window settings in windowed mode: {e}");
                 s.mode = WindowMode::Windowed;
                 self.request(WindowRequest::Settings(s))
             } else {
@@ -1078,7 +1156,7 @@ fn unavailable_mode(mode: &WindowMode, monitors: &[Monitor]) -> Option<String> {
 }
 /// A browser canvas has no desktop position, limits, level or decorations.
 fn drop_desktop_only(s: &mut WindowSettings) {
-    s.position = None;
+    s.physical_position = None;
     s.min_size = None;
     s.max_size = None;
     s.always_on_top = false;
@@ -1106,20 +1184,86 @@ pub(crate) fn startup_settings(
         Ok(s) => s,
         Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::Unsupported) => return defaults,
         Err(e) => {
-            eprintln!("ponko: opening the window with its default settings: {e}");
+            ponko_base::say!(Warn, "opening the window with its default settings: {e}");
             return defaults;
         }
     };
     if let Err(e) = validate_request(&WindowRequest::Settings(s.clone())) {
-        eprintln!("ponko: opening the window with its default settings: {SETTINGS_FILE}: {e}");
+        ponko_base::say!(
+            Warn,
+            "opening the window with its default settings: {SETTINGS_FILE}: {e}"
+        );
         return defaults;
     }
+    // These are the game's to say, not the player's.
     s.title = defaults.title;
+    s.resizable = defaults.resizable;
     if let Some(reason) = unavailable_mode(&s.mode, monitors) {
-        eprintln!("ponko: restoring window settings in windowed mode: {reason}");
+        ponko_base::say!(Warn, "restoring window settings in windowed mode: {reason}");
         s.mode = WindowMode::Windowed;
     }
+    bring_into_view(&mut s, monitors);
     s
+}
+/// Moves a stored window that no monitor shows (its monitor is unplugged or
+/// stands elsewhere now) to the middle of one that is there, no larger than
+/// it, and prints why. One the player can still get hold of stays:
+///
+/// - With a title bar, a piece of the bar must be on a monitor, to drag it by.
+/// - Without one it can't be dragged, so half of the window must be in view.
+fn bring_into_view(s: &mut WindowSettings, monitors: &[Monitor]) {
+    /// Logical pixels: a title bar's height, and how much of its width is
+    /// enough to grab.
+    const BAR: f64 = 32.0;
+    const GRAB: f64 = 96.0;
+    let Some(at) = s.physical_position.map(|p| p.as_dvec2()) else {
+        return; // the system places it
+    };
+    let scale = |m: &Monitor| match f64::from(m.scale_factor) {
+        scale if scale.is_finite() && scale > 0.0 => scale,
+        _ => 1.0,
+    };
+    let there = || monitors.iter().filter(|m| m.size.min_element() > 0);
+    // The part of a window of `size` physical pixels that monitor `m` shows.
+    let shown = |m: &Monitor, size: DVec2| {
+        let corner = m.position.as_dvec2();
+        ((at + size).min(corner + m.size.as_dvec2()) - at.max(corner)).max(DVec2::ZERO)
+    };
+    let part = |m: &Monitor| {
+        let size = s.size.as_dvec2() * scale(m);
+        let shown = shown(m, size);
+        shown.x * shown.y / (size.x * size.y)
+    };
+    let stays = if s.decorations {
+        there().any(|m| {
+            let bar = DVec2::new(f64::from(s.size.x), BAR) * scale(m);
+            let shown = shown(m, bar);
+            shown.x >= bar.x.min(GRAB * scale(m)) && shown.y >= bar.y / 2.0
+        })
+    } else {
+        there().map(part).sum::<f64>() >= 0.5
+    };
+    // No monitors: a run without a window, or a system that names none.
+    let Some(onto) = there()
+        .rev() // the first of equals
+        .max_by(|a, b| part(a).total_cmp(&part(b)).then(a.primary.cmp(&b.primary)))
+    else {
+        return;
+    };
+    if stays {
+        return;
+    }
+    ponko_base::say!(
+        Warn,
+        "the saved window's place ({}, {}) is out of view on the connected monitors: opening it on {}",
+        at.x,
+        at.y,
+        onto.name.as_deref().unwrap_or("another monitor")
+    );
+    let room = onto.size.as_vec2() / scale(onto) as f32;
+    s.size = s.size.min(room);
+    let size = (s.size.as_dvec2() * scale(onto)).round().as_uvec2().min(onto.size);
+    s.physical_position = Some(onto.position.saturating_add(((onto.size - size) / 2).as_ivec2()));
 }
 /// Whether `s` can be requested: a positive, finite size and sane limits.
 pub(crate) fn valid_settings(s: &WindowSettings) -> bool {
@@ -1188,12 +1332,17 @@ pub(crate) fn validate_web(request: &WindowRequest) -> Result<(), Error> {
         | WindowRequest::ResizeLimits(..)
         | WindowRequest::AlwaysOnTop(_)
         | WindowRequest::Decorations(_)
+        | WindowRequest::Resizable(_)
         | WindowRequest::Icon(_) => Err(unsupported(
             "cannot change desktop position, resize limits, topmost level, decorations or icon on web; configure the page/canvas instead",
         )),
         WindowRequest::Settings(s) => {
             validate_web(&WindowRequest::Mode(s.mode.clone()))?;
-            if s.position.is_some() || s.min_size.is_some() || s.max_size.is_some() || s.always_on_top || !s.decorations
+            if s.physical_position.is_some()
+                || s.min_size.is_some()
+                || s.max_size.is_some()
+                || s.always_on_top
+                || !s.decorations
             {
                 return Err(unsupported(
                     "cannot apply desktop-only window settings on web; restore defaults or configure the page/canvas",
@@ -1238,7 +1387,7 @@ impl SafeInsets {
     };
 
     /// Insets in CSS order: top, right, bottom, left.
-    pub fn new(top: f32, right: f32, bottom: f32, left: f32) -> Self {
+    pub const fn new(top: f32, right: f32, bottom: f32, left: f32) -> Self {
         Self {
             top,
             right,
@@ -1262,17 +1411,6 @@ impl SafeInsets {
         let max = (size - Vec2::new(s.right, s.bottom)).max(min);
         crate::camera::Rect { min, max }
     }
-}
-
-/// The size of the window's drawable area in physical pixels: the whole
-/// window. winit's `inner_size` is that everywhere but iOS, where it is the
-/// safe area's (the outer size is the screen's, which the view fills).
-#[cfg(feature = "window")]
-pub(crate) fn surface_size(window: &winit::window::Window) -> winit::dpi::PhysicalSize<u32> {
-    #[cfg(target_os = "ios")]
-    return window.outer_size();
-    #[cfg(not(target_os = "ios"))]
-    window.inner_size()
 }
 
 /// The insets of the part of the window nothing covers (`inner`, as an
@@ -1494,7 +1632,7 @@ mod safe_area_tests {
                 }
                 out.borrow_mut().push((tick, ctx.window.safe_insets()));
             })
-            .run_headless(10, move |ctx| {
+            .run_headless_with(10, move |ctx| {
                 ctx.start_scenario(InputScenario::new().safe_insets(1, step).duration(6));
             });
         let seen = seen.borrow();
@@ -1569,7 +1707,7 @@ mod web_tests {
             WindowRequest::Cursor(Cursor::System(CursorIcon::Text)),
             WindowRequest::Cursor(Cursor::Custom(WindowImage::new(1, 1, vec![0; 4]), UVec2::ZERO)),
             WindowRequest::CursorVisible(false),
-            WindowRequest::CursorGrab(CursorGrab::Locked),
+            WindowRequest::CursorGrab(CursorGrab::Confined),
             WindowRequest::RefreshMonitors,
             WindowRequest::Settings(WindowSettings::default()),
         ] {
@@ -1592,7 +1730,7 @@ mod startup_tests {
         WindowSettings {
             title: "Old title".into(),
             size: Vec2::new(1280.0, 720.0),
-            position: Some(IVec2::new(40, 60)),
+            physical_position: Some(IVec2::new(40, 60)),
             min_size: Some(Vec2::new(320.0, 240.0)),
             always_on_top: true,
             decorations: false,
@@ -1628,7 +1766,7 @@ mod startup_tests {
         s.mode = WindowMode::Exclusive(0, mode());
         let first = startup_settings(defaults(), Ok(s.clone()), &[display(mode())]);
         assert_eq!(first.size, s.size);
-        assert_eq!(first.position, s.position);
+        assert_eq!(first.physical_position, s.physical_position);
         assert_eq!(first.min_size, s.min_size);
         assert_eq!(first.mode, s.mode);
         assert!(first.always_on_top);
@@ -1668,7 +1806,85 @@ mod startup_tests {
         let first = startup_settings(defaults(), Ok(s.clone()), &[display(mode())]);
         assert_eq!(first.mode, WindowMode::Windowed);
         assert_eq!(first.size, s.size);
-        assert_eq!(first.position, s.position);
+        assert_eq!(first.physical_position, s.physical_position);
+    }
+
+    /// A monitor of `size` at `position` (`scale` physical pixels to a
+    /// logical one).
+    fn monitor(position: (i32, i32), size: (u32, u32), scale: f32) -> Monitor {
+        Monitor {
+            position: position.into(),
+            size: size.into(),
+            scale_factor: scale,
+            ..Default::default()
+        }
+    }
+
+    /// Where a window saved at `position` with `size` opens, and its size.
+    fn opens(position: (i32, i32), size: (f32, f32), decorations: bool, on: &[Monitor]) -> (IVec2, Vec2) {
+        let s = WindowSettings {
+            physical_position: Some(position.into()),
+            size: size.into(),
+            decorations,
+            ..Default::default()
+        };
+        let first = startup_settings(defaults(), Ok(s), on);
+        (first.physical_position.unwrap(), first.size)
+    }
+
+    #[test]
+    fn a_window_saved_on_a_monitor_that_is_gone_opens_on_one_that_is_there() {
+        let laptop = monitor((0, 0), (1920, 1080), 1.0);
+        let dock = monitor((1920, 0), (2560, 1440), 1.0);
+        let borderless = WindowSettings::default().borderless_window(&dock, UVec2::new(1600, 900));
+        let both = [laptop.clone(), dock];
+        assert_eq!(
+            startup_settings(defaults(), Ok(borderless.clone()), &both).physical_position,
+            borderless.physical_position,
+            "its monitor is there"
+        );
+        let first = startup_settings(defaults(), Ok(borderless), &[laptop.clone()]);
+        assert_eq!(first.physical_position, Some(IVec2::new(160, 90)), "centered");
+        assert_eq!((first.size, first.decorations), (Vec2::new(1600.0, 900.0), false));
+        // Far away on every side, also at the ends of what a file can hold.
+        for p in [(6000, 200), (-5000, 0), (0, -900), (0, 1080), (i32::MAX, i32::MIN)] {
+            for decorations in [true, false] {
+                let (at, size) = opens(p, (800.0, 600.0), decorations, &[laptop.clone()]);
+                assert_eq!((at, size), (IVec2::new(560, 240), Vec2::new(800.0, 600.0)), "{p:?}");
+            }
+        }
+        // The primary monitor of several, on its own scale.
+        let mut primary = monitor((-3840, 0), (3840, 2160), 2.0);
+        primary.primary = true;
+        let (at, _) = opens((6000, 200), (800.0, 600.0), true, &[laptop, primary]);
+        assert_eq!(at, IVec2::new(-3840 + 1120, 480));
+    }
+
+    #[test]
+    fn a_window_with_enough_in_view_stays_where_it_was() {
+        let on = [monitor((0, 0), (1920, 1080), 1.0)];
+        let stays = |p: (i32, i32), decorations| opens(p, (800.0, 600.0), decorations, &on).0 == IVec2::from(p);
+        // A title bar: a piece of it is enough.
+        assert!(stays((1800, 1000), true) && stays((-700, 300), true) && stays((-8, -8), true));
+        assert!(!stays((1900, 300), true), "20 pixels of the bar");
+        assert!(!stays((300, -100), true), "the bar is above the screen");
+        // Without one, half of the window.
+        assert!(stays((1500, 100), false) && stays((300, -100), false));
+        assert!(!stays((1800, 1000), false));
+        // Across two monitors, it is all in view.
+        let two = [on[0].clone(), monitor((1920, 0), (1920, 1080), 1.0)];
+        assert_eq!(opens((1520, 100), (800.0, 600.0), false, &two).0, IVec2::new(1520, 100));
+        // Without monitors (headless) nothing is known to be out of view.
+        assert_eq!(opens((6000, 200), (800.0, 600.0), true, &[]).0, IVec2::new(6000, 200));
+    }
+
+    #[test]
+    fn a_window_larger_than_the_monitor_it_lands_on_is_made_to_fit() {
+        let small = [monitor((100, 50), (1280, 720), 1.25)];
+        for decorations in [true, false] {
+            let (at, size) = opens((5000, 0), (2560.0, 1440.0), decorations, &small);
+            assert_eq!((at, size), (IVec2::new(100, 50), Vec2::new(1024.0, 576.0)));
+        }
     }
 
     #[test]
@@ -1755,6 +1971,31 @@ mod native_pixel_tests {
         fn clipboard_write(&mut self, _: &str) -> Result<(), Error> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn restored_settings_bring_an_open_window_back_into_view() {
+        let dir = std::env::temp_dir().join(format!("ponko-window-in-view-{}", std::process::id()));
+        let mut storage = Storage::in_folder(&dir);
+        let restored = |storage: &mut Storage, position: IVec2| {
+            let saved = WindowSettings {
+                physical_position: Some(position),
+                decorations: false,
+                ..Default::default()
+            };
+            storage.write_json(SETTINGS_FILE, &saved).unwrap();
+            let mut service = WindowService::with_backend(TwoMonitors(Rc::new(Cell::new(Some(0)))));
+            service.restore_settings(storage).unwrap();
+            service.settings().physical_position
+        };
+        assert_eq!(
+            restored(&mut storage, IVec2::new(9000, 200)),
+            Some(IVec2::new(1400, 900)),
+            "the middle of the first monitor"
+        );
+        let there = IVec2::new(300, 200);
+        assert_eq!(restored(&mut storage, there), Some(there));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

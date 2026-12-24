@@ -1,8 +1,10 @@
 //! Skeletons from C: building one joint by joint or loading it from a glTF
 //! file, posing joints, joint matrices, IK and look-at, clips, skinned mesh
 //! data, and attachments. All headless: no window or GPU is involved.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::create_material;
 use std::ffi::{CString, c_void};
 use std::ptr::{null, null_mut};
 
@@ -396,7 +398,7 @@ unsafe fn skinned_meshes(ctx: *mut PonkoCtx, e: u64) {
             b: 1.0,
             a: 1.0,
         });
-        assert_eq!(ponko_ctx_create_material(ctx, &desc, &mut material), OK);
+        assert_eq!(create_material(ctx, &desc, &mut material), OK);
         let mut mesh = PonkoMesh::default();
         assert_eq!(
             ponko_ctx_create_skinned_mesh(ctx, data, material, e, &mut mesh),

@@ -17,7 +17,7 @@ use crate::error::{Error, ErrorKind};
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     ctx.audio.open_offline(48_000);
 ///     let devices = ctx.audio.output_devices();
 ///     assert!(devices[0].default);
@@ -62,7 +62,7 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| assert!(ctx.audio.output_devices().is_empty()));
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| assert!(ctx.audio.output_devices().is_empty()));
     /// ```
     pub fn output_devices(&mut self) -> Vec<crate::audio::AudioDevice> {
         if self.headless && !self.offline {
@@ -84,7 +84,7 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.audio.open_offline(48_000);
     ///     assert!(ctx.audio.set_output_device(Some("no such device")).is_err());
     ///     ctx.audio.set_output_device(Some("offline")).unwrap();
@@ -158,7 +158,7 @@ impl Audio {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.audio.open_offline(48_000);
     ///     let tone: Vec<f32> = (0..48_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
     ///     let tone = ctx.audio.create(48_000, &tone);

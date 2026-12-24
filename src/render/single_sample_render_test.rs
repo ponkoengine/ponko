@@ -239,11 +239,11 @@ fn scene(rig: &mut Rig) {
     rig.ctx.scene3d.sky.atmosphere = true;
     let cube = rig.mesh(
         &MeshData::cube(2.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::rgb(1.0, 0.2, 0.1),
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.world.spawn((Transform3D::default(), Model::new(cube)));
     let shader = rig.shader(
@@ -251,14 +251,14 @@ fn scene(rig: &mut Rig) {
     );
     let glass = rig.mesh(
         &MeshData::plane(3.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::rgb(0.1, 0.3, 1.0),
             blend: Blend::Transparent,
             shader: Some(shader),
             double_sided: true,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.world.spawn((
         Transform3D {

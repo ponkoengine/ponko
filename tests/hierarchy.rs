@@ -365,15 +365,13 @@ fn a_games_own_hook_on_children_runs_next_to_the_hierarchys() {
 #[test]
 fn the_game_keeps_children_lists_for_attachments_added_any_way() {
     let mut ids = None;
-    let world = Game::new("hierarchy", 1, 1)
-        .sim_system(systems::follow_attachments)
-        .run_headless(2, |ctx| {
-            let root = ctx.world.spawn((T2::at(vec2(1.0, 0.0)),));
-            let kid = ctx
-                .world
-                .spawn((T2::default(), Attached::to(root).offset(vec2(0.0, 1.0))));
-            ids = Some((root, kid));
-        });
+    let world = Game::new("hierarchy", 1, 1).run_headless_with(2, |ctx| {
+        let root = ctx.world.spawn((T2::at(vec2(1.0, 0.0)),));
+        let kid = ctx
+            .world
+            .spawn((T2::default(), Attached::to(root).offset(vec2(0.0, 1.0))));
+        ids = Some((root, kid));
+    });
     let (root, kid) = ids.unwrap();
     assert_eq!(kids(&world, root), [kid]);
     assert_eq!(at(&world, kid), vec2(1.0, 1.0));
@@ -383,17 +381,15 @@ fn the_game_keeps_children_lists_for_attachments_added_any_way() {
 fn saved_scenes_keep_the_children_order() {
     let file = TempAsset::new("test-hierarchy-scene.json");
     let mut ids = None;
-    Game::new("hierarchy", 1, 1).run_headless(0, |ctx| {
+    Game::new("hierarchy", 1, 1).run_headless_with(0, |ctx| {
         let (root, [a, b, c]) = family(&mut ctx.world);
         ctx.world.set_child_index(c, 0);
         ids = Some((root, [c, a, b]));
-        ctx.assets.save_scene(&ctx.world, file.name()).unwrap();
+        ctx.save_scene(file.name()).unwrap();
     });
-    let world = Game::new("hierarchy", 1, 1)
-        .sim_system(systems::follow_attachments)
-        .run_headless(1, |ctx| {
-            ctx.load_scene(file.name()).unwrap();
-        });
+    let world = Game::new("hierarchy", 1, 1).run_headless_with(1, |ctx| {
+        ctx.load_scene(file.name()).unwrap();
+    });
     let (root, order) = ids.unwrap();
     assert_eq!(kids(&world, root), order);
     assert_eq!(at(&world, order[0]), vec2(13.0, 0.0));
@@ -402,20 +398,18 @@ fn saved_scenes_keep_the_children_order() {
 #[test]
 fn prefabs_with_children_spawn_with_their_children_lists() {
     let file = TempAsset::new("test-hierarchy-prefab.json");
-    Game::new("hierarchy", 1, 1).run_headless(0, |ctx| {
+    Game::new("hierarchy", 1, 1).run_headless_with(0, |ctx| {
         let (root, [a, _, c]) = family(&mut ctx.world);
         ctx.world.set_child_index(c, 0);
         ctx.world.set_parent(a, c).unwrap();
-        ctx.assets.save_prefab(&ctx.world, root, file.name()).unwrap();
+        ctx.save_prefab(root, file.name()).unwrap();
     });
     let mut spawned = Vec::new();
-    let world = Game::new("hierarchy", 1, 1)
-        .sim_system(systems::follow_attachments)
-        .run_headless(1, |ctx| {
-            for x in [100.0, 200.0] {
-                spawned.push(ctx.spawn_prefab(file.name(), vec2(x, 0.0)).unwrap());
-            }
-        });
+    let world = Game::new("hierarchy", 1, 1).run_headless_with(1, |ctx| {
+        for x in [100.0, 200.0] {
+            spawned.push(ctx.spawn_prefab(file.name(), vec2(x, 0.0)).unwrap());
+        }
+    });
     for (root, x) in spawned.into_iter().zip([100.0, 200.0]) {
         let order: Vec<f32> = world.descendants(root).map(|e| at(&world, e).x - x).collect();
         // c (13) first, with a (11) under it, then b (12).
@@ -544,7 +538,7 @@ fn world_saves_restore_order_and_restart_propagation() {
     let (root, [a, b, c]) = family(&mut world);
     world.set_child_index(c, 0);
     world.update_hierarchy();
-    let save = world.save();
+    let save = world.save().unwrap();
     let mut loaded = reflected();
     loaded.load(&save).unwrap();
     loaded.get_mut::<T2>(root).unwrap().position.y = 9.0;
@@ -652,7 +646,7 @@ fn view_systems_despawn_subtrees_through_their_commands() {
             })
             .access(ponko::access::SystemAccess::new().read::<Doomed>().commands()),
         )
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             forest(&mut ctx.world, &doomed);
         });
     // One tree of three is left.

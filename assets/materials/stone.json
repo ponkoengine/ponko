@@ -1,0 +1,8 @@
+{
+  "format": "ponko-material",
+  "version": 1,
+  "base_color_texture": "stone.png",
+  "normal_texture": "stone_normal.png",
+  "roughness_texture": "stone_rough.png",
+  "tiling": [2, 2]
+}

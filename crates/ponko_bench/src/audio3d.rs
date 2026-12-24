@@ -34,7 +34,7 @@ pub fn run(b: &mut Bench) {
         if b.skips(&frame_name) && b.skips(&mix_name) {
             continue;
         }
-        let mut world = Game::new("audio bench", 1, 1).run_headless(0, move |ctx| {
+        let mut world = Game::new("audio bench", 1, 1).run_headless_with(0, move |ctx| {
             ctx.audio.open_offline(RATE);
             ctx.audio.set_voice_limit(limit);
             // Eight different hums, a second each.

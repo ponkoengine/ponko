@@ -41,8 +41,15 @@ pixels per world unit). Its methods do the usual jobs:
 | follow something | `ctx.camera.look_at(hero)` every frame, or a [rig](#camera-rigs) |
 | zoom toward the mouse | `ctx.camera.zoom_at(ctx.input.mouse_pos(), 1.1)` |
 | know what the mouse points at | `ctx.mouse_world()` |
-| put a label on a unit | `ctx.camera.world_to_screen(unit)` |
+| keep a name over a unit | [`pin_to`](ui.md#names-and-bars-over-things) |
 | skip work for things off screen | `ctx.camera.visible_rect().contains(p)` |
+
+The size of a level is no reason to spawn less of it: sprites, 2D skeletons,
+particles and tiles that neither this camera nor one of `ctx.views2d` sees
+are left out before they are sorted or sent to the GPU. (What you draw
+yourself with `ctx.gfx.draw` is always drawn.) The built-in systems that
+draw them run in `Phase::Draw`, so move the camera before that phase: after
+it, a jump to another place shows that frame without what is new there.
 
 For looking around a big world, add the ready-made system:
 
@@ -102,9 +109,42 @@ nothing changes.
 | Rig | For |
 |---|---|
 | [`d2::FollowCamera`](https://docs.rs/ponko/latest/ponko/d2/struct.FollowCamera.html) | following a hero: dead zone, look-ahead, offset, level bounds |
+| [`d2::MapCamera`](https://docs.rs/ponko/latest/ponko/d2/struct.MapCamera.html) | a map larger than the window, [steered by the player](#steering-over-a-map); `d3::MapCamera` is the same in 3D |
 | [`d2::PixelPerfect`](https://docs.rs/ponko/latest/ponko/d2/struct.PixelPerfect.html) | pixel art: a whole-number zoom, a camera on the pixel grid |
 | [`camera::CameraShake`](https://docs.rs/ponko/latest/ponko/camera/struct.CameraShake.html) | shake that grows with "trauma", in 2D and 3D |
 | `d3::OrbitCamera`, `d3::FirstPersonCamera`, `d3::ThirdPersonCamera` | 3D: see [Camera rigs in 3D](3d.md#camera-rigs) |
+
+### Steering over a map
+
+Strategy games, tower defence, city builders and tactics have a map the player
+moves over. One resource does it, and the engine runs it:
+
+```rust
+use ponko::d2::MapCamera;
+let level = Rect::new(0.0, 0.0, 4000.0, 3000.0);
+ctx.world.insert_resource(MapCamera::new(vec2(500.0, 400.0)).with_bounds(level));
+```
+
+In 3D it is `d3::MapCamera`, with hills if you say how high the ground is:
+
+```rust
+{{#include ../../examples/strategy.rs:map_camera}}
+```
+
+| The player | uses |
+|---|---|
+| moves | WASD, the arrow keys, the edges of the screen, a drag with the middle button or one finger |
+| zooms | the wheel, a trackpad, two fingers; what is under the pointer stays there |
+| turns (3D) | Q and E, two fingers |
+
+The map is crossed in the same time far out and close in. The camera goes on
+while the game is paused, and leaves the keys and the mouse to an open menu. An
+action called `map_move`, `map_turn` or `map_zoom` takes the place of its keys, so
+the player can choose their own. `go_to(point, seconds)` flies to a place,
+`ground_under(ctx.input.mouse_pos())` is the spot to send units to in 3D, and
+`edge = 0.0` turns the screen's edges off. The speeds, limits and tilt are fields.
+The [strategy example](https://github.com/ponkoengine/ponko/blob/main/examples/strategy.rs)
+has 200 units on hills. C and C++ don't have this camera yet.
 
 ### Following something
 
@@ -177,8 +217,9 @@ follow.update(&mut ctx.camera, hero, dt);
 </div>
 
 The first update puts the camera on the target at once; so does `snap` (a
-respawn, a new level). `smooth_time` (0.15 s by default) is how long it
-takes to catch up, and 0 sticks to the target. The look-ahead turns the way
+respawn, a new level). `smoothing` (0.126 s by default) is its
+half-life, as in the 3D rigs: after that long, half of the way is left. 0
+sticks to the target. The look-ahead turns the way
 the target moves; a game that knows which way its hero faces can set
 `facing` itself. [Ember Hop](ember-hop.md#camera-particles-and-sound)
 follows its hero with the engine's rig and no camera code.
@@ -189,12 +230,87 @@ follow a child, a rider's head or a turret, the same way.
 
 ### Pixel art
 
-`PixelPerfect` sets the zoom to the largest whole number of window pixels
-per art pixel that fits the window, and moves the camera in whole art
-pixels, so art pixels never come out unevenly sized or shimmer as the
-camera scrolls. Apply it after whatever placed the camera, or give it to the
-`FollowCamera` (`with_pixel_perfect`), which then keeps the camera on the
-grid itself:
+Say on the game what size the art is drawn for:
+
+<div class="lang-pair">
+<div>
+
+```rust
+Game::new("Crab Quest", 1280, 720)
+    .pixel_art(320, 180) // the world is 320 x 180 art pixels, whatever the window
+#   .run_headless(0);
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:pixel_art}}
+```
+
+</div>
+</div>
+
+- **Textures are sharp**: files, sprite sheets, Aseprite files, tilesets, video
+  and textures made in code, also after a hot reload. Write the exception:
+  `ctx.gfx.set_texture_filter(portrait, TextureFilter::Linear)`.
+- **All pixels are the same size.** The main 2D camera shows each art pixel as
+  the largest whole number of the display's pixels that fits, never 2.5 of them,
+  also on a display scaled by 1.5 and in a browser.
+- **Nothing shimmers or shakes.** The world is drawn from whole pixels of the
+  display while the camera moves smoothly, so the player it follows stands still
+  on the screen; `ctx.camera.position` keeps where you put it. This works with a
+  `FollowCamera` and with a camera of your own.
+- **UI and text** are drawn at the display's own density and stay smooth.
+
+A window that isn't an exact multiple of the picture has room left: at
+1000 x 700 the art above is drawn 3 times as big and 333 x 233 pixels of the
+world fit. Take one of two ways:
+
+- **Show more of the world** (the default), for levels larger than the screen.
+  Paint skies and backgrounds larger than the picture, up to twice its size.
+- **Bars around exactly the picture**, for a game of rooms as large as the
+  screen, or one that hides something just outside it:
+
+<div class="lang-pair">
+<div>
+
+```rust
+Game::new("Crab Quest", 1280, 720)
+    .pixel_art(320, 180)
+    .with_bars(Color::BLACK) // never more than the picture
+#   .run_headless(0);
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:pixel_art_bars}}
+```
+
+</div>
+</div>
+
+The bars cover the world and not the UI: screens and HUDs are laid out in the
+picture, so a score in a corner is in the picture's corner. Drawing of your own
+in window pixels finds it with `ctx.camera.screen_rect()`. Split screen divides
+the picture. In a [project file](project.md) it is `"bars": "#000000"` beside
+`"pixel_art"`, and `ctx.camera.bars` changes it while the game runs.
+
+A game that isn't pixel art has the same choice. By default a larger window shows
+more of the world; `.window_fit(WindowFit::Scale)` shows the game's own size
+larger and a little more at two sides; `.with_bars(color)` shows exactly it.
+
+The engine sets `ctx.camera.zoom` at the start and when the window changes. Look
+closer with a whole multiple (`ctx.camera.zoom *= 2.0`).
+
+A game with pixel art and cameras of its own can take the parts.
+`.default_texture_filter(TextureFilter::Nearest)` (C++:
+`.default_texture_filter(ponko::texture_filter::nearest)`) is the sharpness alone.
+`d2::PixelPerfect` is the grid alone: apply it after whatever placed the camera,
+or give it to the `FollowCamera` (`with_pixel_perfect`). It also says where
+exactly the art's size is in the window:
 
 <div class="lang-pair">
 <div>
@@ -204,8 +320,6 @@ use ponko::d2::PixelPerfect;
 
 let pixels = PixelPerfect::new(320.0, 180.0); // the size the art is drawn for
 pixels.apply(&mut ctx.camera);
-// A window that isn't a whole multiple shows a little more world;
-// this is where exactly 320 x 180 is, to put bars around it:
 let art = pixels.screen_rect(ctx.camera.viewport());
 # let _ = art;
 ```
@@ -222,25 +336,20 @@ let art = pixels.screen_rect(ctx.camera.viewport());
 
 ### Shake
 
-`CameraShake` follows trauma: hits add some, it wears off over a second,
-and the camera shakes with its square, so small bumps barely move it.
-The shake follows smooth noise, in window pixels in 2D and as small turns
-in 3D (a turning camera never shakes into a wall). Apply it after the
-camera is placed for the frame:
+One call shakes the main camera, in 2D and 3D: 0.2 for a bump, 0.5 for a hit,
+1 for an explosion. Hits add up, the shake wears off over a second, and the
+camera shakes with its square, so small bumps barely move it. It follows smooth
+noise, in window pixels in 2D and as small turns in 3D (a turning camera never
+shakes into a wall). With reduced motion nothing shakes.
 
 <div class="lang-pair">
 <div>
 
 ```rust
-use ponko::camera::CameraShake;
-# let mut shake = CameraShake::default();
 # let hit = true;
-
 if hit {
-    shake.add_trauma(0.5);
+    ctx.shake_camera(0.5);
 }
-shake.update(ctx.time.frame_dt());
-shake.apply_2d(&mut ctx.camera); // or apply_3d(&mut ctx.scene3d.camera)
 ```
 
 </div>
@@ -252,6 +361,11 @@ shake.apply_2d(&mut ctx.camera); // or apply_3d(&mut ctx.scene3d.camera)
 
 </div>
 </div>
+
+To shake further or longer, insert a `CameraShake` with other numbers as a
+resource. A camera of your own, a second player's, has its own `CameraShake`:
+`add_trauma`, `update` once a frame, then `apply_2d` or `apply_3d` after that
+camera was placed.
 
 For your own smoothing, the rigs' helpers are in `ponko::camera`:
 `smooth_damp` (a critically damped spring that eases in and settles
@@ -354,11 +468,60 @@ ctx.gfx.draw_text_ex("Colony", vec2(20.0, 60.0), TextParams::default().with_font
 In C++, `draw_text(text, pos, params)` is `draw_text_ex`, with
 `ponko::text_defaults()` to start from.
 
+### Outlines and shadows
+
+Text over a moving picture has to stand out from it. Plain text does so by
+itself: it gets a **halo**, a thin soft edge that is dark around light letters
+and light around dark ones. Over a plain dark or light background you don't see
+it; over a bright sky it is what makes white text readable. Text with an outline
+or a shadow of its own has no halo, and `with_halo(false)` turns it off.
+
+<div class="lang-pair">
+<div>
+
+```rust
+let hit = TextParams::default().with_size(28.0);
+ctx.gfx.draw_text_ex("-25", vec2(200.0, 80.0), hit.with_outline(Color::BLACK, 2.0));
+ctx.gfx.draw_text_ex("Level 2", vec2(200.0, 120.0), hit.with_shadow(vec2(2.0, 2.0), Color::BLACK.with_alpha(0.5)));
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:text_edges}}
+```
+
+</div>
+</div>
+
+`with_shadow_blur` makes the shadow soft; with no offset and a bright color it
+is a glow. Widths and offsets are window pixels. The text measures as without
+them, whatever is drawn under it.
+
+In the [retained UI](ui.md) labels and buttons take the same:
+`.text_outline(color, width)`, `.text_shadow(offset, color)` and
+`.text_halo(on)`, and `UiTheme::text_outline`, `text_shadow` and `text_halo` set
+them for every text. There the halo is only drawn around text that stands
+straight on the game's picture, not on a panel or a button.
+
+- One more quad per letter for an outline, one for a shadow or the halo, at any
+  width. A number that pops out of an enemy costs two quads per digit.
+- The edges are made from the letters at the size they have on the screen, so
+  they are sharp at any size and window scale. A pixel font drawn at its own size
+  (or twice, three times that) gets a hard outline in whole pixels.
+- Rich text takes one outline and shadow for the whole label.
+
+### Sizes, fonts and the atlas
+
 - `size` is the line height in window pixels; `\n` starts a new line.
 - The built-in font is Ubuntu Light (Ubuntu Font Licence).
 - Glyphs are rasterized at the screen's real pixel size the first time
   they're drawn and kept in an atlas texture, so text is sharp on Retina
-  screens and costs only a lookup per glyph after that.
+  screens and costs only a lookup per glyph after that. The atlas adds
+  1024 x 1024 pages (4 MiB each) as a frame needs them and gives them back once
+  they are unused. It holds up to 16, about 4,500 different 64-pixel Chinese
+  characters; past that, letters are left out and one warning says so.
 - `measure_text` works headless too, so layout code can be tested.
 
 ### Other languages: fallback fonts, shaping and right-to-left text

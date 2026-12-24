@@ -174,7 +174,7 @@ fn posing_and_drawing_skeletons_allocates_nothing_once_warm() {
             .sim_system(pose)
             .sim_system(draw)
             .sim_system(allocate)
-            .profile_headless(30, TICKS, move |ctx| {
+            .profile_headless_with(30, TICKS, move |ctx| {
                 let data = rig(ctx.gfx.create_texture(1, 1, &[255; 4]));
                 for i in 0..count {
                     let mut s = Skeleton::new(data.clone());

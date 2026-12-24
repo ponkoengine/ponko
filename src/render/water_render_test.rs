@@ -17,8 +17,8 @@ use crate::prelude::*;
 use crate::render::{Material, MaterialDesc, Mesh, MeshData, Model, RenderTarget, Shader, TargetCamera, Tonemap};
 use crate::three::{GpuMaterialDesc, Scene3D, SkinFrame, SkyLight};
 use crate::water::{
-    FlowMap, Water, WaterDesc, WaterGlint, WaterQuality, WaterReflection, Waves, ripple_material, shaders,
-    surface_material, underwater_material, water_mesh,
+    FlowMap, Water, WaterDesc, WaterGlint, WaterQuality, WaterReflection, Waves, shaders, surface_material,
+    underwater_material, water_mesh,
 };
 
 /// The reference images' size: small, as the reference check asks.
@@ -250,7 +250,7 @@ impl Rig {
     fn water(&mut self, desc: WaterDesc) -> Entity {
         let entity = Water::try_spawn(&mut self.ctx, desc).expect("the water spawns");
         let water = self.ctx.world.get::<Water>(entity).unwrap();
-        let (desc, parts) = (water.desc().clone(), water.parts);
+        let (desc, parts) = (water.desc().clone(), water.parts());
         if let (Some(array), Some(map)) = (parts.flow, &desc.flow_map) {
             self.gpu_flow(array.id, map);
         }
@@ -268,7 +268,9 @@ impl Rig {
                 "the headless books made the compute pass"
             );
             self.gpu_target(r.target);
-            self.gpu_material(r.material.id, &ripple_material(&desc, &[]));
+            for m in r.materials {
+                self.gpu_material(m.id, &MaterialDesc::default());
+            }
         }
         let source = shaders::surface(&desc, parts.reflection.is_some(), parts.ripples.is_some());
         self.gpu_shader(parts.shader.id, "water surface", &source);
@@ -317,14 +319,17 @@ impl Rig {
             .for_each(|(e, _)| bodies.push(e));
         for e in bodies {
             let water = self.ctx.world.get_mut::<Water>(e).unwrap();
-            if let (Some(desc), Some(r)) = (water.ripple_sent.take(), water.parts.ripples) {
-                self.renderer.update_material(
-                    &self.device,
-                    &self.queue,
-                    r.material.id,
-                    &GpuMaterialDesc::new(&desc),
-                    &self.textures,
-                );
+            let Some(r) = water.parts().ripples else { continue };
+            for (desc, m) in water.ripple_sent().iter().zip(r.materials) {
+                if let Some(desc) = desc {
+                    self.renderer.update_material(
+                        &self.device,
+                        &self.queue,
+                        m.id,
+                        &GpuMaterialDesc::new(desc),
+                        &self.textures,
+                    );
+                }
             }
         }
     }
@@ -461,11 +466,11 @@ fn grass() -> MaterialDesc {
 }
 
 fn glow(color: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::BLACK,
         emissive: color,
         ..Default::default()
-    }
+    })
 }
 
 /// The probe's surface: the water's own vertex hook moves the mesh, and
@@ -473,6 +478,9 @@ fn glow(color: Color) -> MaterialDesc {
 /// range where half floats are finest (x and z over 16 m, height over
 /// 4 m, plus one so the water is never zero).
 const PROBE_SURFACE: &str = "
+fn water_time() -> f32 {
+    return frame.time.x;
+}
 fn surface(s: Surface) -> Surface {
     var out = s;
     out.unlit = true;
@@ -503,11 +511,11 @@ fn the_drawn_waves_are_where_the_cpu_height_query_says() {
         shaders::VERTEX
     );
     let shader = rig.shader("water probe", &source);
-    let probe = MaterialDesc {
+    let probe = literal!(MaterialDesc {
         shader: Some(shader),
         double_sided: true,
         ..Default::default()
-    };
+    });
     let mesh = rig.mesh(&water_mesh(&desc), probe);
     rig.ctx.world.spawn((Transform3D::default(), Model::new(mesh)));
     let target = rig.render_target(96, 96);
@@ -732,14 +740,16 @@ fn a_river_carries_its_ripples_and_foam_downstream() {
     river(&mut rig, None, 2.0);
     let before = rig.image(2);
     let after = rig.image(12);
-    // The current's own pattern: the same river foaming bank to bank (its
-    // foam slides with the current, where the ripples also restart). Half
-    // a second later the foam mid-stream has moved a metre away from the
+    // The current's own pattern: the same river with patches of foam from
+    // bank to bank (they slide with the current, where the ripples also
+    // restart). Half a second later the foam mid-stream has moved a metre away from the
     // camera: up the picture, to rows above where it was.
     let Some(mut foamy) = Rig::new((SIDE, SIDE), false) else {
         return;
     };
-    river(&mut foamy, Some(6.0), 2.0);
+    river(&mut foamy, Some(3.0), 2.0);
+    // Around the middle of a turn of one of the foam's two layers.
+    foamy.time = 1.75;
     let first = foamy.image(2);
     let later = foamy.image(30);
     let (top, bottom) = (foamy.pixel(vec3(0.0, 0.0, -7.0)).1, foamy.pixel(vec3(0.0, 0.0, -1.0)).1);
@@ -754,7 +764,8 @@ fn a_river_carries_its_ripples_and_foam_downstream() {
     let Some(mut still) = Rig::new((SIDE, SIDE), false) else {
         return;
     };
-    river(&mut still, Some(6.0), 0.0);
+    river(&mut still, Some(3.0), 0.0);
+    still.time = 1.75;
     let (first, later) = (still.image(2), still.image(30));
     let stayed = best_shift(&first, &later, left..right, top + 12..bottom - 12, 12);
     assert_eq!(stayed, 0, "still water's foam stays");
@@ -940,7 +951,8 @@ fn a_touch_spreads_rings_in_the_ripple_field() {
     );
     // A touch 2 m wide in the middle.
     rig.ctx.world.get_mut::<Water>(e).unwrap().touch(Vec2::ZERO, 1.0, 0.2);
-    for _ in 0..20 {
+    for _ in 0..60 {
+        rig.ctx.time.advance_tick();
         rig.frame();
     }
     let texels = rig.read_target(target);
@@ -952,11 +964,11 @@ fn a_touch_spreads_rings_in_the_ripple_field() {
         .map_or(0, |(i, _)| i + 2);
     let far = rings[rings.len() - 8..].iter().copied().fold(0.0, f32::max);
     eprintln!(
-        "ripples after 20 frames: strongest ring {peak} texels out ({}), {far} at the edge",
+        "ripples after 60 frames: strongest ring {peak} texels out ({}), {far} at the edge",
         rings[peak - 2]
     );
-    // The ring travels about 0.7 texels a frame: some 14 texels out by
-    // now, past the touch's own 4 texels and nowhere near the edge.
+    // The ring travels at 3 m/s, 12 texels a second: past the touch's own 4
+    // texels by now and nowhere near the edge.
     assert!(
         rings[peak - 2] > 0.005,
         "the ring carries the touch: {}",
@@ -980,6 +992,7 @@ fn a_touch_spreads_rings_in_the_ripple_field() {
         .unwrap()
         .touch(vec2(100.0, 0.0), 1.0, 0.2);
     for _ in 0..5 {
+        quiet.ctx.time.advance_tick();
         quiet.frame();
     }
     let target = quiet.ctx.world.get::<Water>(e).unwrap().ripple_target().unwrap();
@@ -1050,6 +1063,9 @@ fn a_game_without_water_draws_and_holds_exactly_what_it_did() {
     // compute pass, its view and their memory.
     kit.water(WaterDesc::lake(Vec2::ZERO, vec2(8.0, 8.0), 0.0).with_reflection(WaterReflection::Planar));
     kit.image(1);
+    // The ripples' step of the simulation's next tick.
+    kit.ctx.time.advance_tick();
+    kit.image(1);
     let (with, runs) = footprint(&kit);
     assert_eq!(runs, [0, 0, 1, 1], "the ripple pass and the mirror's view");
     assert!(with != without.0, "and their memory");
@@ -1058,7 +1074,7 @@ fn a_game_without_water_draws_and_holds_exactly_what_it_did() {
 }
 
 /// GPU time per quality preset. Run with
-/// `cargo test --release --features 3d --lib water_quality_gpu_cost -- --ignored --nocapture`.
+/// `cargo test --release --features gpu-tests --lib water_quality_gpu_cost -- --ignored --nocapture`.
 /// A 1280x720 frame of open sea (screen-space reflections, or the planar
 /// mirror; no ripples or underwater view), against the same frame without
 /// water drawn by a second renderer on the same GPU, in alternating
@@ -1174,7 +1190,7 @@ fn water_at(rig: &mut Rig, at: Vec3, sea: bool, waves_shifted: Option<glam::DVec
 fn mirror_followed_water(rig: &mut Rig) {
     let e = rig.ctx.world.query::<(Entity, &Water)>().iter().next().unwrap().0;
     let water = rig.ctx.world.get::<Water>(e).unwrap();
-    let (desc, parts) = (water.desc().clone(), water.parts);
+    let (desc, parts) = (water.desc().clone(), water.parts());
     let source = shaders::surface(&desc, parts.reflection.is_some(), parts.ripples.is_some());
     rig.gpu_shader(parts.shader.id, "water surface", &source);
     let surface = surface_material(
@@ -1209,7 +1225,7 @@ fn water_across_a_shift(sea: bool, follow: bool) -> Option<(Image, Image)> {
     if !follow {
         let origin = rig.ctx.gfx.world_origin().position();
         let e = rig.ctx.world.query::<(Entity, &Water)>().iter().next().unwrap().0;
-        rig.ctx.world.get_mut::<Water>(e).unwrap().origin = origin;
+        rig.ctx.world.get_mut::<Water>(e).unwrap().pretend_followed(origin);
     }
     rig.update_water();
     if follow {

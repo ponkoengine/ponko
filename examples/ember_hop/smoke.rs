@@ -8,6 +8,7 @@
 //! [`Report`] of what it saw and exits with 0 only if it got there.
 
 use super::*;
+use ponko::actions::InputEvent;
 use std::path::PathBuf;
 
 /// What happened, written as JSON when the walk-through ends.
@@ -45,6 +46,8 @@ pub struct Smoke {
     report: Report,
     step: Step,
     looping: bool,
+    /// Ticks walked so far (loading the run turns back `sim_tick`).
+    ticks: u64,
     cycle_start: u64,
     /// Completed walk-throughs, with a fresh per-cycle timeout.
     pub cycles: u64,
@@ -86,14 +89,13 @@ pub fn screen_name(screen: Screen) -> &'static str {
         Screen::Playing => "Playing",
         Screen::Paused => "Paused",
         Screen::Dying => "Dying",
-        Screen::Transition { .. } => "Transition",
         Screen::Finished => "Finished",
     }
 }
 
 /// Startup for the walk-through, after the game's own.
 pub fn setup_smoke(ctx: &mut Ctx, report_path: Option<PathBuf>, mode: &str) {
-    let hero = ctx.world.resource::<Art>().hero.texture;
+    let hero = ctx.gfx.load_texture(HERO_PNG);
     let report = Report {
         mode: mode.to_string(),
         progress_at_start: format!("{:?}", ctx.world.resource::<LoadStatus>()),
@@ -107,6 +109,7 @@ pub fn setup_smoke(ctx: &mut Ctx, report_path: Option<PathBuf>, mode: &str) {
         report,
         step: Step::Start,
         looping: mode == "soak",
+        ticks: 0,
         cycle_start: 0,
         cycles: 0,
         deaths: 0,
@@ -126,17 +129,18 @@ impl Smoke {
 
 /// Sim system (before the rules): the walk-through's player.
 pub fn walkthrough(ctx: &mut Ctx) {
-    let tick = ctx.time.sim_tick();
     let screen = screen(&ctx.world);
-    let (step, since) = {
+    let (step, since, tick) = {
         let smoke = ctx.world.resource_mut::<Smoke>();
+        let tick = smoke.ticks;
+        smoke.ticks += 1;
         if !smoke.looping {
             let name = screen_name(screen).to_string();
             if smoke.report.screens.last() != Some(&name) {
                 smoke.report.screens.push(name);
             }
         }
-        (smoke.step, smoke.since)
+        (smoke.step, smoke.since, tick)
     };
     let (looping, cycle_start) = {
         let smoke = ctx.world.resource::<Smoke>();
@@ -156,7 +160,7 @@ pub fn walkthrough(ctx: &mut Ctx) {
     let mut next = step;
     match step {
         Step::Start if screen == Screen::Title && waited => {
-            ctx.world.resource_mut::<Intent>().confirm = true;
+            press(ctx, Key::Enter);
             next = Step::PlayFirst;
         }
         Step::PlayFirst if screen == Screen::Playing && level == 1 => next = Step::Pause,
@@ -176,21 +180,21 @@ pub fn walkthrough(ctx: &mut Ctx) {
             }
         }
         Step::Pause if waited => {
-            ctx.world.resource_mut::<Intent>().pause = true;
+            press(ctx, Key::Escape);
             next = Step::Leave;
         }
         Step::Leave if screen == Screen::Paused && waited => {
-            ctx.world.resource_mut::<Intent>().back = true;
+            press(ctx, Key::Q);
             next = Step::Continue;
         }
         Step::Continue if screen == Screen::Title && waited => {
-            ctx.world.resource_mut::<Intent>().resume_run = true;
+            press(ctx, Key::C);
             next = Step::PlayRest;
         }
         Step::PlayRest if screen == Screen::Finished => next = Step::Done,
         Step::PlayRest => autopilot(ctx),
         Step::Done if waited => {
-            ctx.world.resource_mut::<Intent>().any = true;
+            press(ctx, Key::G); // bound to nothing
             next = Step::Report;
         }
         Step::Report if screen == Screen::Title => {
@@ -206,23 +210,32 @@ pub fn walkthrough(ctx: &mut Ctx) {
     }
 }
 
+/// Taps `key`: `rules` sees the press later in this tick.
+pub fn press(ctx: &mut Ctx, key: Key) {
+    hold(ctx, key, false); // let go first: a held key isn't pressed again
+    hold(ctx, key, true);
+    hold(ctx, key, false);
+}
+
+/// Holds `key` down, or lets it go.
+pub fn hold(ctx: &mut Ctx, key: Key, down: bool) {
+    ctx.input.feed(InputEvent::Key(key, down));
+}
+
 // ANCHOR: autopilot
 /// A simple player for left-to-right levels: run right, flare at drips
 /// close ahead, jump at walls and gaps, and hold the jump to its top.
 pub fn autopilot(ctx: &mut Ctx) {
-    let mut intent = Intent {
-        move_x: 1.0,
-        ..*ctx.world.resource::<Intent>()
-    };
     if screen(&ctx.world) != Screen::Playing {
         return;
     }
+    hold(ctx, Key::Right, true);
     let Some((hero, at, grounded)) = ctx
         .world
-        .query::<(Entity, &Transform, &Player)>()
+        .query::<(Entity, &Transform, &Character)>()
         .iter()
         .next()
-        .map(|(e, t, p)| (e, t.position, p.grounded))
+        .map(|(e, t, c)| (e, t.position, c.grounded))
     else {
         return;
     };
@@ -233,7 +246,7 @@ pub fn autopilot(ctx: &mut Ctx) {
         .iter()
         .any(|(t, _)| t.position.distance(at) < FLARE_RADIUS - 2.0);
     if drip_near {
-        intent.flare = true;
+        press(ctx, Key::X);
     }
     let filter = QueryFilter::default().exclude(hero);
     let feet = at.y + HERO_OFFSET.y + HERO_SIZE.y / 2.0;
@@ -246,15 +259,13 @@ pub fn autopilot(ctx: &mut Ctx) {
         .physics
         .cast_ray(vec2(at.x + 9.0, feet - 2.0), vec2(0.0, 1.0), 20.0, filter)
         .is_none();
-    let mut hold = ctx.world.get_resource::<AutopilotHold>().map_or(0, |h| h.0);
+    let mut ticks = ctx.world.get_resource::<AutopilotHold>().map_or(0, |h| h.0);
     if grounded && (wall || gap) {
-        intent.jump = true;
-        hold = 20;
+        press(ctx, Key::Space);
+        ticks = 20;
     }
-    intent.jump_held = hold > 0;
-    hold = hold.saturating_sub(1);
-    ctx.world.insert_resource(AutopilotHold(hold));
-    *ctx.world.resource_mut::<Intent>() = intent;
+    hold(ctx, Key::Space, ticks > 0);
+    ctx.world.insert_resource(AutopilotHold(ticks.saturating_sub(1)));
 }
 // ANCHOR_END: autopilot
 
@@ -316,7 +327,7 @@ pub fn smoke_game(game: Game) -> Game {
 
 /// [`smoke_game`] with the files in the player's data folder, like the real game.
 pub fn build_smoke() -> Game {
-    smoke_game(Game::new("Ember Hop", WINDOW.x as u32, WINDOW.y as u32).app_id(APP_ID))
+    smoke_game(project())
 }
 
 /// Frame system for the web build: the state on `<html data-smoke>`, in the
@@ -328,7 +339,7 @@ pub fn publish_web_state(ctx: &mut Ctx) {
     struct Frames(u64);
     let mut frames = ctx.world.remove_resource::<Frames>().unwrap_or_default();
     frames.0 += 1;
-    let hero = ctx.world.resource::<Art>().hero.texture;
+    let hero = ctx.gfx.load_texture(HERO_PNG);
     let size = ctx.window_size();
     let run = ctx.world.resource::<Run>();
     let state = format!(

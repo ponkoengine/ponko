@@ -186,6 +186,8 @@ unsafe fn declare(ctx: *mut PonkoCtx, side: &mut Side) {
             PONKO_OK
         );
         assert_eq!(ponko_ctx_replication_position(ctx, side.pos, 0, 2), PONKO_OK);
+        assert_eq!(ponko_ctx_replication_max_client_hz(ctx, 120.0), PONKO_OK);
+        assert_eq!(ponko_ctx_replication_max_client_hz(ctx, 0.0), PONKO_INVALID_ARGUMENT);
     }
 }
 

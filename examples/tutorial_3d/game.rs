@@ -9,20 +9,18 @@
 //! the finished game headlessly.
 
 // ANCHOR: use_yard
+use ponko::anim::CharacterAnimator;
 use ponko::d3::*;
 use ponko::prelude::*;
 use ponko::render::{MaterialDesc, Mesh, MeshData};
 // ANCHOR_END: use_yard
 
 // ANCHOR: game
-/// The window title.
-pub const TITLE: &str = "Lantern Yard";
-
 /// The whole game: one plugin per step of the tutorial, ready to `run()`
 /// in a window or `run_headless(ticks)`.
-pub fn game() -> ConfiguredGame {
-    Game::new(TITLE, 1280, 720)
-        .configured() // the plugins hold all of the setup
+pub fn game() -> Game {
+    // Title and window size; the plugins hold the rest.
+    Game::from_project(ponko::project!("assets/tutorial_3d/project.json"))
         .plugin(Yard) // step 1: a glTF scene, solid, under the sun
         .plugin(Walker) // step 2: a character controller and a camera
         .plugin(Lanterns) // step 3: point lights
@@ -55,6 +53,7 @@ impl Plugin for Yard {
         let lighting = &mut ctx.scene3d.lighting;
         lighting.sun_direction = vec3(-0.5, -0.6, -0.4);
         lighting.sun_color = Color::rgb(1.0, 0.85, 0.7);
+        ctx.scene3d.sky.land_color = Color::hex(0xA0C794); // the grass goes on to the horizon
         ctx.scene3d.camera.position = vec3(0.0, 12.0, 22.0);
         ctx.scene3d.camera.look_at(Vec3::ZERO);
     }
@@ -62,6 +61,8 @@ impl Plugin for Yard {
 // ANCHOR_END: yard
 
 // ANCHOR: bindings
+/// The walker's model, with the clips "idle" and "walk".
+pub const WALKER: &str = "shard_grove/warden.glb";
 /// Where the walker starts, at its feet.
 pub const START: Vec3 = Vec3::new(0.0, 0.0, 6.0);
 /// Walking speed in m/s.
@@ -88,54 +89,10 @@ actions! {
 
 /// Keys and a gamepad, bound to the same actions.
 pub fn bindings() -> ActionMap {
-    let pad = Gamepad::from_slot(0).expect("slot 0 exists");
     let mut map = ActionMap::default();
-    map.set(
-        "move",
-        Action::Axis2(vec![
-            Axis2Binding::Keys {
-                left: Key::A,
-                right: Key::D,
-                up: Key::W,
-                down: Key::S,
-            },
-            Axis2Binding::Keys {
-                left: Key::Left,
-                right: Key::Right,
-                up: Key::Up,
-                down: Key::Down,
-            },
-            Axis2Binding::Gamepad {
-                pad,
-                stick: GamepadStick::Left,
-                deadzone: 0.2,
-            },
-        ]),
-    );
-    map.set(
-        "turn",
-        Action::Axis(vec![
-            AxisBinding::Keys {
-                negative: Key::Q,
-                positive: Key::E,
-            },
-            AxisBinding::Gamepad {
-                pad,
-                axis: GamepadAxis::RightStickX,
-                deadzone: 0.2,
-            },
-        ]),
-    );
-    map.set(
-        "jump",
-        Action::Button(vec![
-            ButtonBinding::Key(Key::Space),
-            ButtonBinding::Gamepad {
-                pad,
-                button: GamepadButton::South,
-            },
-        ]),
-    );
+    map.move2d("move"); // WASD, arrow keys, left stick and d-pad
+    map.axis("turn", ([Key::Q, Key::E], GamepadAxis::RightStickX));
+    map.button("jump", (Key::Space, GamepadButton::South));
     map
 }
 
@@ -157,25 +114,21 @@ impl Plugin for Walker {
 
         // A capsule 1.8 m tall; its transform is at its feet.
         let walker = Character::new(1.8, 0.35);
-        // Its look: a stretched sphere standing on the origin.
-        let mut body = MeshData::sphere(0.5, 24);
-        for p in &mut body.positions {
-            *p = *p * vec3(0.7, 1.8, 0.7) + Vec3::Y * 0.9;
-        }
-        body.normals.clear(); // worked out again from the new shape
-        let blue = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x3d7bd9)));
-        let mesh = ctx.gfx.create_mesh(&body, blue);
+        // Its look: a model with a skeleton and clips to play by name.
+        let look = ctx.gfx.load_character(WALKER);
         // The camera follows the entity with a `CameraTarget`.
-        let entity = ctx
-            .world
-            .spawn((Transform::at(START), walker, Model::new(mesh), CameraTarget));
+        let entity = ctx.world.spawn((Transform::at(START), walker, look, CameraTarget));
         ctx.world.insert_resource(Player { entity });
 
         // The camera rig: behind the walker and above, looking at its head,
         // in front of any wall between them. The engine moves it.
-        let mut chase = ThirdPersonCamera::default();
-        chase.distance = 6.7;
-        chase.pitch = -0.23; // looking down a little
+        let chase = ThirdPersonCamera {
+            distance: 6.7,
+            pitch: -0.23, // looking down a little
+            // It comes round behind the walker by itself, so one stick is enough.
+            behind: Some(Behind::default()),
+            ..default()
+        };
         ctx.world.insert_resource(chase);
     }
 }
@@ -189,9 +142,8 @@ fn control(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
     // Turn the camera, then walk the way it faces, on the ground.
     let chase = ctx.world.resource_mut::<ThirdPersonCamera>();
-    chase.yaw -= turn * TURN_SPEED * dt;
-    let wish = chase.flat_right() * movement.x - chase.flat_forward() * movement.y;
-    let facing = Quat::from_rotation_y(chase.yaw);
+    chase.look_rate(vec2(turn * TURN_SPEED, 0.0), dt);
+    let wish = chase.walk_direction(movement);
     let entity = ctx.world.resource::<Player>().entity;
     if let Some(c) = ctx.world.get_mut::<Character>(entity) {
         c.velocity.x = wish.x * WALK_SPEED;
@@ -200,9 +152,14 @@ fn control(ctx: &mut Ctx) {
             c.velocity.y = JUMP_SPEED;
         }
     }
+    // Say every frame what it should look like: a change fades in.
+    if let Some(anim) = ctx.world.get_mut::<CharacterAnimator>(entity) {
+        anim.play(if wish == Vec3::ZERO { "idle" } else { "walk" });
+        anim.match_speed("walk", WALK_SPEED, 2.0); // twice its own pace
+    }
     // Physics owns the position; the rotation is ours.
     if let Some(t) = ctx.world.get_mut::<Transform>(entity) {
-        t.rotation = facing;
+        t.turn_towards(wish, 10.0 * dt);
     }
 }
 // ANCHOR_END: walker
@@ -243,8 +200,9 @@ impl Plugin for Lanterns {
     }
 
     fn setup(&self, ctx: &mut Ctx) {
-        let iron = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x2b2b30)));
-        let post = ctx.gfx.create_mesh(&MeshData::cube(1.0), iron);
+        let post = ctx
+            .gfx
+            .shape(MeshData::cuboid(vec3(0.15, 1.2, 0.15)), Color::hex(0x2b2b30));
         let glass = MeshData::sphere(0.25, 16);
         let dark = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x55606b)));
         let glow = MaterialDesc::color(Color::rgb(1.0, 0.85, 0.5)).with_emissive(Color::rgb(1.0, 0.75, 0.35)); // shines without light on it
@@ -266,14 +224,8 @@ impl Plugin for Lanterns {
                     ..Default::default()
                 },
             ));
-            ctx.world.spawn((
-                Transform {
-                    scale: vec3(0.15, 1.2, 0.15),
-                    ..Transform::at(at + Vec3::Y * 0.6)
-                },
-                Model::new(post),
-                Lantern { glass, lit: false },
-            ));
+            ctx.world
+                .spawn((Transform::at(at + Vec3::Y * 0.6), post, Lantern { glass, lit: false }));
         }
     }
 }
@@ -336,14 +288,7 @@ impl Plugin for Bodies {
 /// Sim system, after the physics step: a lantern the walker touched lights up.
 fn light_touched_lanterns(ctx: &mut Ctx) {
     let walker = ctx.world.resource::<Player>().entity;
-    let touched: Vec<Entity> = ctx
-        .events
-        .read::<CollisionStarted>()
-        .iter()
-        .filter(|c| c.sensor && (c.a == walker || c.b == walker))
-        .map(|c| if c.a == walker { c.b } else { c.a })
-        .collect();
-    for post in touched {
+    for post in ctx.touched_by::<Lantern>(walker) {
         if ctx.world.get::<Lantern>(post).is_some_and(|l| !l.lit) {
             set_lit(ctx, post, true);
         }
@@ -390,6 +335,7 @@ impl Plugin for Hud {
         ui.title(done, "Every lantern is lit!").layout(UiLayout::row(40.0));
         let again = ui
             .button(done, "Play again")
+            .primary()
             .layout(UiLayout::row(44.0))
             .name("hud.again")
             .focused() // Enter plays again
@@ -430,7 +376,7 @@ pub fn start_over(ctx: &mut Ctx) {
     for post in posts {
         set_lit(ctx, post, false);
     }
-    ctx.world.resource_mut::<ThirdPersonCamera>().yaw = 0.0;
+    ctx.world.resource_mut::<ThirdPersonCamera>().face(0.0);
     let walker = ctx.world.resource::<Player>().entity;
     if let Some(t) = ctx.world.get_mut::<Transform>(walker) {
         t.position = START;

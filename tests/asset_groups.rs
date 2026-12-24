@@ -102,7 +102,7 @@ impl AssetSource for Slow {
         self.files.size(name)
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
         if self.files.contains(name) {
             self.started.fetch_add(1, Ordering::SeqCst);
             if std::thread::current().id() == self.made_on {
@@ -183,7 +183,7 @@ fn a_slow_background_source_never_holds_up_a_frame() {
     // them wait show that no frame waits for a read, whatever the machine.
     let slow = Slow::new("network", Duration::ZERO, &refs).gated();
     let (gate, reads, here) = (slow.clone(), slow.reads.clone(), slow.here.clone());
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_background_source(slow);
         let mut group = AssetGroup::new("chunks");
         for (name, _) in &files {
@@ -214,7 +214,7 @@ fn a_slow_game_thread_source_is_read_within_the_frame_budget() {
     // A source only the game thread may read: 5 ms a file.
     let slow = Slow::new("disk", Duration::from_millis(5), &refs);
     let reads = slow.reads.clone();
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_source(slow);
         ctx.assets.set_group_frame_budget(1.0);
         let mut group = AssetGroup::new("files");
@@ -234,7 +234,7 @@ fn a_slow_game_thread_source_is_read_within_the_frame_budget() {
 #[test]
 fn progress_counts_assets_and_bytes_and_never_goes_back() {
     let sizes = [100usize, 300, 600];
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         let mut source = MemorySource::new("mem");
         for (i, size) in sizes.iter().enumerate() {
             source.insert(format!("{i}.bin"), vec![0; *size]);
@@ -274,7 +274,7 @@ fn sizes_are_known_before_reading_when_every_source_is_a_background_one() {
         Duration::from_millis(40),
         &[("a.bin", vec![0; 64]), ("b.bin", vec![0; 36])],
     );
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_background_source(slow);
         let id = ctx
             .assets
@@ -295,7 +295,7 @@ fn sizes_are_known_before_reading_when_every_source_is_a_background_one() {
 
 #[test]
 fn a_missing_asset_fails_the_group_naming_its_path() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_background_source(MemorySource::new("mem").with("there.bin", "x"));
         let id = ctx
@@ -316,7 +316,7 @@ fn a_missing_asset_fails_the_group_naming_its_path() {
 
 #[test]
 fn a_decoder_error_fails_the_group_with_its_kind_and_the_asset_path() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_background_source(MemorySource::new("mem").with("rules.json", "{ not json"));
         let group = AssetGroup::new("rules").with("rules.json", |bytes| {
@@ -332,7 +332,7 @@ fn a_decoder_error_fails_the_group_with_its_kind_and_the_asset_path() {
 
 #[test]
 fn a_broken_image_fails_the_group_with_a_decode_error() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_background_source(MemorySource::new("mem").with("bad.png", "not an image"));
         let id = ctx.assets.start_group(AssetGroup::new("bad").texture("bad.png"));
@@ -351,7 +351,7 @@ fn cancel_stops_reading_the_rest_of_the_group() {
     // The frame before the cancel starts at most one read per core (and at
     // least four): every read that ever happens is one of those.
     let first_frame = std::thread::available_parallelism().map_or(4, |n| n.get().max(4)) as u32;
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_background_source(slow);
         let mut group = AssetGroup::new("many");
         for (name, _) in &files {
@@ -392,7 +392,7 @@ fn cancel_stops_reading_the_rest_of_the_group() {
 fn a_group_texture_is_what_load_texture_returns_without_reading_again() {
     let slow = Slow::new("art", Duration::ZERO, &[("crab.png", png(8, 4, [200, 50, 50, 255]))]);
     let reads = slow.reads.clone();
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_background_source(slow);
         let id = ctx.assets.start_group(AssetGroup::new("art").texture("crab.png"));
         ctx.finish_uploads();
@@ -430,7 +430,7 @@ fn group_uploads_stay_within_the_upload_budget_each_frame() {
             }
             ready
         }))
-        .run_headless(u64::MAX, move |ctx| {
+        .run_headless_with(u64::MAX, move |ctx| {
             let mut source = MemorySource::new("mem");
             for (name, bytes) in &files {
                 source.insert(name.clone(), bytes.clone());
@@ -456,7 +456,7 @@ fn streamed_textures_load_under_the_residency_budget() {
     let files: Vec<(String, Vec<u8>)> = (0..4)
         .map(|i| (format!("s{i}.png"), png(64, 64, [0, i, 0, 255])))
         .collect();
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         let mut source = MemorySource::new("mem");
         for (name, bytes) in &files {
             source.insert(name.clone(), bytes.clone());
@@ -483,20 +483,20 @@ fn streamed_textures_load_under_the_residency_budget() {
 fn sounds_decode_on_workers_and_load_returns_them() {
     let slow = Slow::new("sfx", Duration::ZERO, &[("hit.wav", wav(800))]);
     let reads = slow.reads.clone();
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_background_source(slow);
         let id = ctx.assets.start_group(AssetGroup::new("sfx").sound("hit.wav"));
         ctx.finish_uploads();
         assert_eq!(ctx.assets.group_state(id), GroupState::Ready);
-        let hit = ctx.audio.load("hit.wav");
-        assert_eq!(ctx.audio.load("hit.wav"), hit);
-        assert_eq!(reads.load(Ordering::SeqCst), 1, "Audio::load found it loaded");
+        let hit = ctx.audio.load_sound("hit.wav");
+        assert_eq!(ctx.audio.load_sound("hit.wav"), hit);
+        assert_eq!(reads.load(Ordering::SeqCst), 1, "Audio::load_sound found it loaded");
     });
 }
 
 #[test]
 fn groups_read_packs_and_count_their_sizes() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let pack = PackSource::from_bytes("sample", include_bytes!("fixtures/packs/sample.pack").as_slice()).unwrap();
         ctx.assets.add_background_source(pack);
         let id = ctx.assets.start_group(
@@ -521,7 +521,7 @@ fn groups_read_packs_and_count_their_sizes() {
 
 #[test]
 fn sources_keep_their_order_whether_read_now_or_on_a_worker() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         // Added first, read on the game thread: it wins.
         ctx.assets
             .add_source(MemorySource::new("patch").with("a.txt", "patched"));
@@ -534,7 +534,7 @@ fn sources_keep_their_order_whether_read_now_or_on_a_worker() {
         assert_eq!(ctx.assets.take_group_value::<Vec<u8>>(id, "a.txt").unwrap(), b"patched");
         assert_eq!(ctx.assets.take_group_value::<Vec<u8>>(id, "b.txt").unwrap(), b"base");
     });
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         // A game-thread source after a background one: still asked second.
         ctx.assets
             .add_background_source(MemorySource::new("base").with("a.txt", "base"));
@@ -551,7 +551,7 @@ fn sources_keep_their_order_whether_read_now_or_on_a_worker() {
 
 #[test]
 fn an_empty_group_is_ready_at_once_and_values_are_taken_once_by_type() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let empty = ctx.assets.start_group(AssetGroup::new("nothing"));
         assert_eq!(ctx.assets.group_state(empty), GroupState::Ready);
         ctx.assets
@@ -570,10 +570,10 @@ fn an_empty_group_is_ready_at_once_and_values_are_taken_once_by_type() {
 fn a_group_id_from_another_game_is_refused() {
     let id = {
         let mut id = None;
-        game().run_headless(0, |ctx| id = Some(ctx.assets.start_group(AssetGroup::new("a"))));
+        game().run_headless_with(0, |ctx| id = Some(ctx.assets.start_group(AssetGroup::new("a"))));
         id.unwrap()
     };
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         let _ = ctx.assets.group_state(id);
     });
 }
@@ -612,13 +612,13 @@ fn a_loading_state_leaves_when_its_group_is_ready() {
         .sim_system(quit_when(|ctx| {
             ctx.world.resource::<ponko::state::State<Screen>>().get() == &Screen::Playing
         }))
-        .run_headless(u64::MAX, move |ctx| ctx.assets.add_background_source(source));
+        .run_headless_with(u64::MAX, move |ctx| ctx.assets.add_background_source(source));
     assert_eq!(world.resource::<ponko::state::State<Screen>>().get(), &Screen::Playing);
     assert_eq!(world.resource::<Vec<u8>>(), &vec![7; 32]);
 }
 
 #[test]
-fn leaving_a_loading_state_early_cancels_its_group() {
+fn leaving_a_loading_state_early_frees_its_group() {
     let source = level_source(Duration::ZERO).gated();
     let gate = source.clone();
     let world = game()
@@ -633,10 +633,10 @@ fn leaving_a_loading_state_early_cancels_its_group() {
                 ctx.set_state(Screen::Title); // the player backs out
             }
         })
-        .run_headless(5, move |ctx| ctx.assets.add_background_source(source));
+        .run_headless_with(5, move |ctx| ctx.assets.add_background_source(source));
     gate.open();
     assert_eq!(world.resource::<ponko::state::State<Screen>>().get(), &Screen::Title);
-    // The world has no `Assets`; check the cancel through a fresh game.
+    // The world has no `Assets`; check that through a fresh game.
     let source = level_source(Duration::ZERO).gated();
     let gate = source.clone();
     game()
@@ -649,12 +649,13 @@ fn leaving_a_loading_state_early_cancels_its_group() {
         .sim_system(|ctx: &mut Ctx| match ctx.time.sim_tick() {
             1 => ctx.set_state(Screen::Title),
             3 => {
-                let id = ctx.assets.group("level").unwrap();
-                assert_eq!(ctx.assets.group_state(id), GroupState::Cancelled);
+                assert_eq!(ctx.assets.group("level"), None);
+                let id = ctx.assets.groups().next().unwrap();
+                assert_eq!(ctx.assets.group_state(id), GroupState::Freed);
             }
             _ => {}
         })
-        .run_headless(4, move |ctx| ctx.assets.add_background_source(source));
+        .run_headless_with(4, move |ctx| ctx.assets.add_background_source(source));
     gate.open();
 }
 
@@ -667,7 +668,7 @@ fn a_failed_group_keeps_the_game_in_its_loading_state() {
             |_| AssetGroup::new("level").bytes("missing.bin"),
             Screen::Playing,
         )
-        .run_headless(20, |_| {});
+        .run_headless(20);
     assert_eq!(world.resource::<ponko::state::State<Screen>>().get(), &Screen::Loading);
 }
 
@@ -716,7 +717,7 @@ impl AssetSource for Flaky {
         self.files.size(name)
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
         std::thread::sleep(self.delay);
         let n = {
             let mut reads = self.reads.lock().unwrap();
@@ -725,10 +726,7 @@ impl AssetSource for Flaky {
             *n
         };
         if self.flaky.contains(&name) && n <= self.fail_first {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::ConnectionReset,
-                "connection reset",
-            ));
+            return Err(Error::new(ErrorKind::Network, "connection reset"));
         }
         self.files.read(name)
     }
@@ -750,7 +748,7 @@ fn restarting_a_failed_group_reads_again_only_what_failed() {
     all.push(("beep.wav", wav(400)));
     let flaky = Flaky::new(&all, &["7.bin"]);
     let reads = flaky.reads();
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_background_source(flaky);
         let mut group = AssetGroup::new("level").texture("art.png").sound("beep.wav");
         for (name, _) in &files {
@@ -797,7 +795,7 @@ fn a_restarted_group_that_fails_again_can_be_restarted_again() {
     let mut flaky = Flaky::new(&refs(&files), &["1.bin"]);
     flaky.fail_first = 2;
     let reads = flaky.reads();
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_background_source(flaky);
         let id = ctx
             .assets
@@ -820,7 +818,7 @@ fn restarting_a_cancelled_group_loads_only_what_had_not_loaded() {
     let mut flaky = Flaky::new(&refs(&files), &[]);
     flaky.delay = Duration::from_millis(15);
     let reads = flaky.reads();
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_background_source(flaky);
         let mut group = AssetGroup::new("many");
         for (name, _) in &files {
@@ -864,7 +862,7 @@ fn a_group_restarted_before_its_cancel_was_stopped_still_loads() {
     let files = bins(16);
     let mut flaky = Flaky::new(&refs(&files), &[]);
     flaky.delay = Duration::from_millis(10);
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_background_source(flaky);
         let mut group = AssetGroup::new("many");
         for (name, _) in &files {
@@ -888,7 +886,7 @@ fn a_group_restarted_before_its_cancel_was_stopped_still_loads() {
 #[test]
 fn restart_does_nothing_to_a_loading_group() {
     let slow = Slow::new("slow", Duration::from_millis(20), &[("a.bin", vec![1])]);
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_background_source(slow);
         let id = ctx.assets.start_group(AssetGroup::new("one").bytes("a.bin"));
         ctx.assets.restart_group(id);
@@ -921,7 +919,7 @@ fn a_loading_screen_retries_a_failed_group_and_moves_on() {
             }
             ctx.world.resource::<ponko::state::State<Screen>>().get() == &Screen::Playing
         }))
-        .run_headless(u64::MAX, move |ctx| ctx.assets.add_background_source(flaky));
+        .run_headless_with(u64::MAX, move |ctx| ctx.assets.add_background_source(flaky));
     assert_eq!(world.resource::<ponko::state::State<Screen>>().get(), &Screen::Playing);
     let reads = reads.lock().unwrap();
     assert_eq!((reads["level.bin"], reads["tiles.png"]), (2, 1));
@@ -933,7 +931,7 @@ fn a_group_counts_the_bytes_and_time_of_its_texture_uploads() {
         .map(|i| (format!("t{i}.png"), png(32, 16, [i as u8, 0, 0, 255])))
         .collect();
     let slow = Slow::new("art", Duration::ZERO, &refs(&files));
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         ctx.assets.add_background_source(slow);
         let mut group = AssetGroup::new("art").bytes("t0.png");
         for (name, _) in &files {
@@ -957,6 +955,151 @@ fn a_group_counts_the_bytes_and_time_of_its_texture_uploads() {
     });
 }
 
+/// Two levels with a texture of their own, a sound, and tiles they share.
+fn two_levels() -> Slow {
+    Slow::new(
+        "levels",
+        Duration::ZERO,
+        &[
+            ("cave.png", png(8, 8, [1, 1, 1, 255])),
+            ("forest.png", png(8, 8, [2, 2, 2, 255])),
+            ("tiles.png", png(8, 8, [3, 3, 3, 255])),
+            ("drip.wav", wav(80)),
+        ],
+    )
+}
+
+fn cave() -> AssetGroup {
+    AssetGroup::new("cave")
+        .texture("cave.png")
+        .texture("tiles.png")
+        .sound("drip.wav")
+        .bytes("cave.png")
+}
+
+fn forest() -> AssetGroup {
+    AssetGroup::new("forest")
+        .streamed_texture("forest.png")
+        .texture("tiles.png")
+}
+
+#[test]
+fn a_freed_group_takes_what_it_loaded_but_not_what_another_group_has() {
+    let source = two_levels();
+    let reads = source.reads.clone();
+    game().run_headless_with(0, move |ctx| {
+        ctx.assets.add_background_source(source);
+        let empty = ctx.live_counts();
+        let first = ctx.assets.start_group(cave());
+        ctx.finish_uploads();
+        let (own, tiles) = (ctx.gfx.load_texture("cave.png"), ctx.gfx.load_texture("tiles.png"));
+
+        // Freed before the next one starts, in the same tick.
+        ctx.assets.free_group(first);
+        assert_eq!(ctx.assets.group_state(first), GroupState::Freed);
+        assert_eq!(ctx.assets.group("cave"), None);
+        assert_eq!(ctx.assets.take_group_value::<Vec<u8>>(first, "cave.png"), None);
+        let second = ctx.assets.start_group(forest());
+        ctx.finish_uploads();
+        assert!(!ctx.is_live(own) && ctx.is_live(tiles));
+        assert_eq!((ctx.live_counts().textures, ctx.live_counts().sounds), (2, 0));
+        assert_eq!(
+            reads.load(Ordering::SeqCst),
+            4 + 1,
+            "the shared tiles were not read again"
+        );
+
+        // They go with the last group that has them.
+        ctx.assets.free_group(second);
+        ctx.assets.free_group(second);
+        ctx.finish_uploads();
+        assert!(!ctx.is_live(tiles));
+        assert_eq!(ctx.live_counts(), empty);
+    });
+}
+
+#[test]
+fn a_freed_group_leaves_what_the_game_had_loaded_itself() {
+    game().run_headless_with(0, |ctx| {
+        ctx.assets.add_background_source(two_levels());
+        let tiles = ctx.gfx.load_texture("tiles.png");
+        let drip = ctx.audio.load_sound("drip.wav");
+        let id = ctx.assets.start_group(cave());
+        ctx.finish_uploads();
+        ctx.assets.free_group(id);
+        ctx.finish_uploads();
+        assert!(ctx.is_live(tiles) && ctx.is_live(drip));
+        assert_eq!(ctx.live_counts().textures, 1);
+    });
+}
+
+#[test]
+fn a_group_freed_while_it_loads_leaves_nothing() {
+    let source = two_levels().gated();
+    let gate = source.clone();
+    game().run_headless_with(0, move |ctx| {
+        ctx.assets.add_background_source(source);
+        let empty = ctx.live_counts();
+        let id = ctx.assets.start_group(forest());
+        ctx.pump_asset_groups();
+        ctx.assets.free_group(id);
+        ctx.assets.restart_group(id);
+        ctx.assets.cancel_group(id);
+        gate.open();
+        ctx.finish_uploads();
+        assert_eq!(ctx.assets.group_state(id), GroupState::Freed, "for good");
+        assert_eq!(ctx.live_counts(), empty);
+    });
+}
+
+#[test]
+fn two_levels_in_turn_hold_steady() {
+    #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+    enum Stage {
+        Loading(bool),
+        Playing(bool),
+    }
+    #[derive(Component)]
+    struct Rock;
+    let mut game = game().state(Stage::Loading(true));
+    for in_cave in [true, false] {
+        let playing = Stage::Playing(in_cave);
+        game = game
+            .loading_state(
+                Stage::Loading(in_cave),
+                move |_| if in_cave { cave() } else { forest() },
+                playing,
+            )
+            .on_enter(playing, move |ctx: &mut Ctx| {
+                ctx.world.spawn((Rock, DespawnOnExit(playing)));
+                let id = ctx.assets.group(if in_cave { "cave" } else { "forest" }).unwrap();
+                ctx.on_exit(playing, move |ctx| ctx.assets.free_group(id));
+            });
+    }
+    // Each level's counts, every time it is played.
+    let mut seen: [Vec<ponko::handle::LiveCounts>; 2] = Default::default();
+    game.sim_system(quit_when(move |ctx| {
+        let Stage::Playing(in_cave) = *ctx.state::<Stage>() else {
+            return false;
+        };
+        if ctx.world.resource::<ponko::state::State<Stage>>().ticks() < 2 {
+            return false;
+        }
+        assert_eq!(ctx.world.query::<&Rock>().iter().count(), 1);
+        seen[usize::from(in_cave)].push(ctx.live_counts());
+        ctx.set_state(Stage::Loading(!in_cave));
+        let done = seen.iter().all(|s| s.len() >= 4);
+        if done {
+            for counts in &seen {
+                assert!(counts.iter().all(|c| c == &counts[0]), "{counts:#?}");
+            }
+            assert_eq!(seen[1][0].textures, 2);
+        }
+        done
+    }))
+    .run_headless_with(u64::MAX, |ctx| ctx.assets.add_background_source(two_levels()));
+}
+
 #[cfg(feature = "3d")]
 mod meshes {
     use super::*;
@@ -971,7 +1114,7 @@ mod meshes {
             &[("models/home.glb", HOUSE.to_vec())],
         );
         let reads = slow.reads.clone();
-        game().run_headless(0, move |ctx| {
+        game().run_headless_with(0, move |ctx| {
             ctx.assets.add_background_source(slow);
             let id = ctx
                 .assets
@@ -987,7 +1130,7 @@ mod meshes {
 
     #[test]
     fn a_group_mesh_from_a_game_thread_source_loads_too() {
-        game().run_headless(0, |ctx| {
+        game().run_headless_with(0, |ctx| {
             ctx.assets
                 .add_source(MemorySource::new("models").with("models/home.glb", HOUSE));
             let id = ctx
@@ -1000,8 +1143,27 @@ mod meshes {
     }
 
     #[test]
+    fn a_freed_group_takes_a_model_with_its_materials_and_pictures() {
+        game().run_headless_with(0, |ctx| {
+            ctx.assets
+                .add_background_source(MemorySource::new("models").with("models/home.glb", HOUSE));
+            let empty = ctx.live_counts();
+            for _ in 0..3 {
+                let id = ctx
+                    .assets
+                    .start_group(AssetGroup::new("models").mesh("models/home.glb"));
+                ctx.finish_uploads();
+                assert!(ctx.live_counts().meshes > empty.meshes);
+                ctx.assets.free_group(id);
+                ctx.finish_uploads();
+                assert_eq!(ctx.live_counts(), empty);
+            }
+        });
+    }
+
+    #[test]
     fn a_missing_group_mesh_fails_the_group_naming_it() {
-        game().run_headless(0, |ctx| {
+        game().run_headless_with(0, |ctx| {
             let id = ctx
                 .assets
                 .start_group(AssetGroup::new("models").mesh("models/none.glb"));
@@ -1035,7 +1197,7 @@ mod guide {
     fn first_level(_ctx: &mut Ctx) -> AssetGroup {
         AssetGroup::new("level 1")
             .texture("crab.png") // load_texture returns it afterwards
-            .sound("tutorial_2d/coin.wav") // and audio.load this
+            .sound("tutorial_2d/coin.wav") // and audio.load_sound this
             .with("rules.json", |bytes| {
                 // Any loader of your own: bytes in, a value or an Error out.
                 serde_json::from_slice::<Rules>(bytes).map_err(|e| Error::new(ErrorKind::Json, e.to_string()))
@@ -1062,7 +1224,7 @@ mod guide {
         ctx.world.insert_resource(rules.speed);
         // Loaded: these return at once, without reading the files again.
         let crab = ctx.gfx.load_texture("crab.png");
-        let coin = ctx.audio.load("tutorial_2d/coin.wav");
+        let coin = ctx.audio.load_sound("tutorial_2d/coin.wav");
         ctx.world.insert_resource((crab, coin));
     }
 
@@ -1092,7 +1254,7 @@ mod guide {
             .sim_system(quit_when(|ctx| {
                 ctx.world.resource::<ponko::state::State<Stage>>().get() == &Stage::Playing
             }))
-            .run_headless(u64::MAX, move |ctx| ctx.assets.add_background_source(files));
+            .run_headless_with(u64::MAX, move |ctx| ctx.assets.add_background_source(files));
         assert_eq!(world.resource::<ponko::state::State<Stage>>().get(), &Stage::Playing);
         assert_eq!(*world.resource::<f32>(), 3.5);
     }
@@ -1139,7 +1301,7 @@ fn numbers(bytes: Vec<u8>) -> Result<Numbers, Error> {
 
 #[test]
 fn a_sliced_loader_makes_its_value_and_its_errors_name_the_asset() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_background_source(
             MemorySource::new("mem")
                 .with("good.txt", "1\n2\n3\n4\n5\n")
@@ -1166,7 +1328,7 @@ fn a_sliced_loader_makes_its_value_and_its_errors_name_the_asset() {
 
 #[test]
 fn headless_upload_stats_say_the_gpu_does_not_time_uploads() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_background_source(MemorySource::new("mem").with("a.png", png(16, 16, [1, 2, 3, 255])));
         let id = ctx.assets.start_group(AssetGroup::new("a").texture("a.png"));
@@ -1209,7 +1371,7 @@ fn held_files() -> Slow {
 fn finish_uploads_counts_what_a_failed_group_had_in_flight() {
     let slow = held_files();
     let (gate, reads) = (slow.clone(), slow.reads.clone());
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         let id = a_group_failing_with_two_assets_held(ctx, slow);
         // The held reads go on; `finish_uploads` waits for them and counts
         // them, so a failed group's progress after it is the same every run.
@@ -1238,7 +1400,7 @@ fn finish_uploads_counts_what_a_failed_group_had_in_flight() {
 fn a_failed_group_keeps_counting_what_it_had_in_flight_frame_by_frame() {
     let slow = held_files();
     let gate = slow.clone();
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         let id = a_group_failing_with_two_assets_held(ctx, slow);
         gate.open();
         let deadline = Instant::now() + PATIENCE;

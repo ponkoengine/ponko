@@ -24,7 +24,7 @@
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use ponko::net::{InterestConfig, InterestTier, LoopbackLink, NetMessages, Replicate, Replicated, Replication};
+use ponko::net::{InterestConfig, InterestTier, LinkQuality, NetMessages, Replicate, Replicated, Replication};
 use ponko::prelude::*;
 
 const ENTITIES: usize = 1000;
@@ -174,7 +174,7 @@ fn take_turns(game: Game, turns: Arc<Turns>, me: usize, timed: Option<Arc<Mutex<
             }
             started = Instant::now();
         })
-        .run_headless(TICKS, move |_| turns.wait(me))
+        .run_headless_with(TICKS, move |_| turns.wait(me))
 }
 
 /// Replication bytes sent to each client, at the end of the warm-up and
@@ -300,10 +300,10 @@ fn run(s: Scenario) -> Run {
         None => NetMessages::loopback(CLIENTS + 1),
         Some((per_mille, jitter_ms)) => NetMessages::loopback_link(
             CLIENTS + 1,
-            LoopbackLink::new()
+            LinkQuality::new()
                 .loss(f64::from(per_mille) / 1000.0)
-                .delay(Duration::from_secs(1) / HZ)
-                .jitter(Duration::from_millis(jitter_ms))
+                .delay_ms(1000.0 / HZ as f32)
+                .jitter_ms(jitter_ms as f32)
                 .seed(179),
         ),
     };

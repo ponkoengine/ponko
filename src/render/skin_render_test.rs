@@ -172,11 +172,11 @@ fn draw_bent(morph: bool, mixed: bool, downlevel: bool, grow: bool) {
         bar.joints = bar.positions.iter().map(|p| [u16::from(p.y > 1.0), 0, 0, 0]).collect();
         bar.weights = vec![[1.0, 0.0, 0.0, 0.0]; bar.positions.len()];
     }
-    let glow = MaterialDesc {
+    let glow = literal!(MaterialDesc {
         color: Color::rgb(0.0, 0.0, 0.0),
         emissive: Color::WHITE,
         ..Default::default()
-    };
+    });
     let material = ctx.gfx.create_material(glow);
     let entity = if morph {
         let mesh = ctx.gfx.create_mesh(&bar, material);
@@ -219,6 +219,7 @@ fn draw_bent(morph: bool, mixed: bool, downlevel: bool, grow: bool) {
 
     let mut draw = |ctx: &mut Ctx| -> Vec<u8> {
         let mut skins = SkinFrame::default();
+        crate::three::joints::pose_skeletons(&mut ctx.world, &mut skins, &ctx.gfx.assets3d);
         skins.collect(&mut ctx.world, &ctx.gfx.assets3d);
         let mut frame = Frame3D::default();
         frame.collect(

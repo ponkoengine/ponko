@@ -50,7 +50,15 @@ const LOOP: SoundParams = SoundParams {
     volume: 1.0,
     speed: 1.0,
     looping: true,
+    pan: 0.0,
+    start: 0.0,
 };
+
+/// The last frames' loudness on the left and the right.
+fn sides(frames: &[[f32; 2]]) -> [f32; 2] {
+    let tail = &frames[frames.len() - (WINDOW * RATE as f32) as usize..];
+    [0, 1].map(|side| (tail.iter().map(|f| f[side] * f[side]).sum::<f32>() / tail.len() as f32).sqrt())
+}
 
 /// The amplitude of the `hz` component of the last `WINDOW` of `frames`.
 fn amplitude(frames: &[[f32; 2]], hz: f32) -> f32 {
@@ -111,6 +119,54 @@ fn loop_end_turns_around_before_the_end_of_the_sound() {
 }
 
 #[test]
+fn loop_points_that_make_no_loop_play_the_whole_sound() {
+    let (mut audio, out) = mixer();
+    // Empty at 0, empty, reversed, past the end, and an end past the end.
+    for (start, end) in [
+        (0.0, Some(0.0)),
+        (0.2, Some(0.2)),
+        (0.3, Some(0.1)),
+        (0.9, None),
+        (0.0, Some(9.0)),
+    ] {
+        let song = two_tones(&mut audio, 400.0, 0.3, 600.0, 0.3);
+        audio.set_loop(song, start, end);
+        let voice = audio.play_ex(song, LOOP);
+        for _ in 0..2 {
+            let first = run(&mut audio, &out, 0.25);
+            assert!(amplitude(&first, 400.0) > 0.35, "{start} {end:?}");
+            let second = run(&mut audio, &out, 0.35);
+            assert!(
+                amplitude(&second[..second.len() - 2400], 600.0) > 0.35,
+                "{start} {end:?}"
+            );
+        }
+        audio.stop(voice);
+        run(&mut audio, &out, 0.1);
+    }
+    // A sound without a sample has nothing to loop: it ends.
+    let empty = audio.create(RATE, &[]);
+    audio.play_ex(empty, LOOP);
+    run(&mut audio, &out, 0.1);
+}
+
+#[test]
+fn a_loop_past_the_end_of_a_reloaded_shorter_file_plays_all_of_it() {
+    let (mut audio, out) = mixer();
+    let song = two_tones(&mut audio, 400.0, 0.3, 600.0, 0.3);
+    audio.set_loop(song, 0.35, Some(0.5));
+    // Hot reload brings 0.2 s of another tone.
+    let shorter: Vec<i16> = (0..RATE / 5)
+        .map(|i| ((i as f32 * 900.0 * std::f32::consts::TAU / RATE as f32).sin() * 13_000.0) as i16)
+        .collect();
+    let file = super::stream_decoder::tests::wav(RATE, &shorter);
+    audio.backend.replace(song.id, file.to_vec(), "song").unwrap();
+    audio.play_ex(song, LOOP);
+    let mix = run(&mut audio, &out, 1.0);
+    assert!(amplitude(&mix, 900.0) > 0.35, "it loops whole");
+}
+
+#[test]
 fn volume_fades_over_the_time_given_then_holds() {
     let (mut audio, out) = mixer();
     let tone = sine(&mut audio, 400.0, 0.5, 1.0);
@@ -143,6 +199,131 @@ fn a_crossfade_hands_one_sound_over_to_the_other() {
     assert!(amplitude(&end, 400.0) < 0.01);
     assert!((amplitude(&end, 600.0) - 0.4).abs() < 0.03);
     assert_eq!(audio.voice_count().real, 1, "the faded voice ended");
+}
+
+/// The same two tones loaded whole and as a stream.
+fn loaded_and_streamed(audio: &mut Audio) -> [Sound; 2] {
+    let tones: Vec<i16> = (0..RATE as usize * 2)
+        .map(|i| {
+            let hz = if i < RATE as usize { 400.0 } else { 600.0 };
+            ((i as f32 * hz * std::f32::consts::TAU / RATE as f32).sin() * 13_000.0) as i16
+        })
+        .collect();
+    let wav = super::stream_decoder::tests::wav(RATE, &tones);
+    let (loaded, seconds) = audio.backend.load(wav.to_vec()).unwrap();
+    let (streamed, _) = audio.backend.stream_bytes(wav.to_vec()).unwrap();
+    [Sound::new(loaded, seconds), Sound::new(streamed, seconds)]
+}
+
+/// A WAV of 0.3 s of intro at 400 Hz, a loop at 600 Hz and a tail at 900 Hz,
+/// with loop points at `first` and `last` samples in the file.
+fn song_file(first: u32, last: u32) -> Vec<u8> {
+    let tone = |hz: f32, seconds: f32| {
+        (0..(RATE as f32 * seconds) as usize)
+            .map(move |i| ((i as f32 * hz * std::f32::consts::TAU / RATE as f32).sin() * 13_000.0) as i16)
+    };
+    let samples: Vec<i16> = tone(400.0, 0.3)
+        .chain(tone(600.0, 0.4))
+        .chain(tone(900.0, 0.3))
+        .collect();
+    super::loop_points::tests::with_smpl(&super::stream_decoder::tests::wav(RATE, &samples), &[(0, first, last)])
+}
+
+/// Renders until `loud` is heard, then around the loop a few times: `silent`,
+/// which is outside the loop, never comes back.
+fn loops_at(audio: &mut Audio, out: &Output, loud: f32, silent: [f32; 2]) {
+    assert!(heard(audio, out, loud), "{loud}");
+    for _ in 0..10 {
+        let block = run(audio, out, 0.15);
+        for hz in silent {
+            assert!(amplitude(&block, hz) < 0.05, "{hz}: {}", amplitude(&block, hz));
+        }
+        assert!(heard(audio, out, loud), "{loud} goes on");
+    }
+}
+
+#[test]
+fn a_file_with_loop_points_plays_its_intro_once_loaded_or_streamed() {
+    let at = |seconds: f32| (seconds * RATE as f32) as u32;
+    let file = song_file(at(0.3), at(0.7) - 1);
+    let path = std::env::temp_dir().join(format!("ponko-song-{}.wav", std::process::id()));
+    std::fs::write(&path, &file).unwrap();
+    let (mut audio, out) = mixer();
+    let (loaded, seconds) = audio.backend.load(file).unwrap();
+    let (streamed, _) = audio.backend.stream(path.clone()).unwrap();
+    for sound in [Sound::new(loaded, seconds), Sound::new(streamed, seconds)] {
+        let voice = audio.play_ex(sound, LOOP);
+        loops_at(&mut audio, &out, 600.0, [400.0, 900.0]);
+        audio.stop(voice);
+        run(&mut audio, &out, 0.1);
+    }
+    // Saved with the loop over the tail: the next playback turns there.
+    let edited = song_file(at(0.7), at(1.0) - 1);
+    std::fs::write(&path, &edited).unwrap();
+    audio.backend.replace(loaded, edited.clone(), "song.wav").unwrap();
+    for sound in [Sound::new(loaded, seconds), Sound::new(streamed, seconds)] {
+        let voice = audio.play_ex(sound, LOOP);
+        loops_at(&mut audio, &out, 900.0, [400.0, 600.0]);
+        assert_eq!(audio.sound_loop(sound), (0.7, Some(1.0)));
+        audio.stop(voice);
+        run(&mut audio, &out, 0.1);
+    }
+    // Points from code stay through a reload.
+    let song = Sound::new(loaded, seconds);
+    audio.set_loop(song, 0.3, Some(0.7));
+    audio.backend.replace(loaded, edited, "song.wav").unwrap();
+    audio.play_ex(song, LOOP);
+    loops_at(&mut audio, &out, 600.0, [400.0, 900.0]);
+    std::fs::remove_file(path).unwrap();
+}
+
+/// Renders until a stream's decoder thread has caught up and `hz` is heard.
+fn heard(audio: &mut Audio, out: &Output, hz: f32) -> bool {
+    (0..100).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        amplitude(&run(audio, out, 0.05), hz) > 0.25
+    })
+}
+
+#[test]
+fn a_sound_starts_part_way_and_seeks_loaded_or_streamed() {
+    let (mut audio, out) = mixer();
+    for sound in loaded_and_streamed(&mut audio) {
+        let voice = audio.play_ex(sound, LOOP.with_start(1.0));
+        let late = run(&mut audio, &out, 0.1);
+        // A stream's decoder may come in during this part: a tone that
+        // begins in the middle has a little of every other one.
+        assert!(amplitude(&late, 400.0) < 0.05, "not from the beginning");
+        assert!(heard(&mut audio, &out, 600.0), "from the second tone");
+        audio.seek(voice, 0.1);
+        run(&mut audio, &out, 0.05);
+        assert!(heard(&mut audio, &out, 400.0), "back in the first tone");
+        let at = audio.position(voice).unwrap();
+        assert!(at > 0.1 && at < 1.0, "{at}");
+        audio.stop(voice);
+        assert_eq!(audio.position(voice), None);
+        // Past the end, a one-shot is over.
+        let shot = audio.play(sound);
+        audio.seek(shot, 5.0);
+        assert!(!audio.is_playing(shot));
+        run(&mut audio, &out, 0.1);
+    }
+}
+
+#[test]
+fn pan_moves_a_loaded_or_streamed_sound_between_the_speakers() {
+    let (mut audio, out) = mixer();
+    for sound in loaded_and_streamed(&mut audio) {
+        let voice = audio.play_ex(sound, LOOP.with_pan(-1.0));
+        assert!(heard(&mut audio, &out, 400.0));
+        let [left, right] = sides(&run(&mut audio, &out, 0.1));
+        assert!(left > 0.2 && right < 0.01, "{left} {right}");
+        audio.set_pan(voice, 1.0, 0.1);
+        let [left, right] = sides(&run(&mut audio, &out, 0.3));
+        assert!(left < 0.01 && right > 0.2, "{left} {right}");
+        audio.stop(voice);
+        run(&mut audio, &out, 0.1);
+    }
 }
 
 #[test]
@@ -209,6 +390,34 @@ fn a_paused_bus_holds_its_sounds_where_they_are() {
     assert!(amplitude(&resumed, 600.0) > 0.35);
     let moved = audio.backend.voice_position(voice.0).unwrap();
     assert!((moved - held - 0.2).abs() < 0.03, "carried on from {held}: {moved}");
+}
+
+#[test]
+fn the_games_pause_holds_sounds_but_not_music_and_not_the_menus() {
+    let (mut audio, out) = mixer();
+    let music = audio.bus("music");
+    let (rain, song, click) = (
+        sine(&mut audio, 400.0, 0.3, 2.0),
+        sine(&mut audio, 700.0, 0.3, 2.0),
+        sine(&mut audio, 1000.0, 0.3, 2.0),
+    );
+    let rain = audio.play_ex(rain, LOOP);
+    audio.play_on(song, LOOP, music, AudioEffects::default());
+    audio.follow_pause(false, Vec::new);
+    run(&mut audio, &out, 0.5);
+    // The frame that pauses plays a sound with it.
+    audio.play_ex(click, LOOP);
+    audio.follow_pause(true, Vec::new);
+    let at = audio.backend.voice_position(rain.0).unwrap();
+    run(&mut audio, &out, 0.1);
+    let paused = run(&mut audio, &out, 0.5);
+    assert!(amplitude(&paused, 400.0) < 0.01, "the world is silent");
+    assert!(amplitude(&paused, 700.0) > 0.25 && amplitude(&paused, 1000.0) > 0.25);
+    audio.follow_pause(false, Vec::new);
+    let resumed = run(&mut audio, &out, 0.2);
+    assert!(amplitude(&resumed, 400.0) > 0.25);
+    let moved = audio.backend.voice_position(rain.0).unwrap();
+    assert!((moved - at - 0.2).abs() < 0.05, "went on from {at}: {moved}");
 }
 
 #[test]
@@ -355,6 +564,114 @@ fn a_song_change_crossfades_on_the_bar_line() {
 }
 
 #[test]
+fn a_stop_or_a_new_song_now_ends_everything_while_another_song_waits() {
+    for boss_comes in [false, true] {
+        let (mut audio, out) = mixer();
+        let (calm, _) = song(&mut audio);
+        let battle = sine(&mut audio, 440.0, 0.3, 8.0);
+        let boss = sine(&mut audio, 1100.0, 0.3, 8.0);
+        audio.play_music(calm, 0.0, Quantize::Now);
+        run(&mut audio, &out, 0.5);
+        audio.play_music(Song::new(battle).tempo(60.0, 4), 0.0, Quantize::Bar);
+        run(&mut audio, &out, 0.2);
+        if boss_comes {
+            audio.play_music(Song::new(boss).tempo(180.0, 4), 0.0, Quantize::Now);
+        } else {
+            audio.stop_music(0.0, Quantize::Now);
+        }
+        run(&mut audio, &out, 0.05);
+        // Past the bar line at 2 s that the battle song waited for.
+        for _ in 0..2 {
+            let heard = run(&mut audio, &out, 0.9);
+            assert!(amplitude(&heard, 200.0) < 0.01, "the old song ended");
+            assert!(amplitude(&heard, 440.0) < 0.01, "the queued one never plays");
+            assert_eq!(amplitude(&heard, 1100.0) > 0.25, boss_comes);
+        }
+        assert_eq!(audio.music().map(Song::bpm), boss_comes.then_some(180.0));
+        if boss_comes {
+            let beat = audio.backend.music_clock_beat().unwrap();
+            assert!((beat - 1.85 * 3.0).abs() < 0.1, "{beat}");
+            assert!((audio.music_beat() - beat).abs() < 0.1, "{}", audio.music_beat());
+        }
+    }
+}
+
+#[test]
+fn after_the_music_stopped_a_song_or_stinger_starts_at_once() {
+    let (mut audio, out) = mixer();
+    let (calm, _) = song(&mut audio);
+    let next = sine(&mut audio, 440.0, 0.3, 8.0);
+    let fanfare = sine(&mut audio, 1100.0, 0.3, 0.3);
+    audio.play_music(calm, 0.0, Quantize::Now);
+    run(&mut audio, &out, 0.6);
+    audio.stop_music(0.0, Quantize::Now);
+    run(&mut audio, &out, 0.1);
+    audio.play_stinger(fanfare, Quantize::Beat);
+    assert!(amplitude(&run(&mut audio, &out, 0.2), 1100.0) > 0.25, "the stinger");
+    audio.play_music(Song::new(next).tempo(60.0, 4), 0.0, Quantize::Bar);
+    assert!(amplitude(&run(&mut audio, &out, 0.5), 440.0) > 0.25, "the song");
+    let beat = audio.backend.music_clock_beat().unwrap();
+    assert!((beat - 0.5).abs() < 0.05, "{beat}");
+    assert!((audio.music_beat() - beat).abs() < 0.05, "{}", audio.music_beat());
+}
+
+/// A bus whose effects change is built again.
+fn rebuild(audio: &mut Audio, bus: AudioBus) {
+    let effects = [BusEffect::PitchShift(PitchShiftEffect::semitones(0.0))];
+    let on = audio.bus_effects(bus).is_empty();
+    audio.set_bus_effects(bus, if on { &effects } else { &[] });
+}
+
+#[test]
+fn a_song_fading_out_goes_on_fading_when_its_bus_is_rebuilt() {
+    let (mut audio, out) = mixer();
+    let (calm, bus) = song(&mut audio);
+    let fight = sine(&mut audio, 440.0, 0.3, 8.0);
+    audio.play_music(calm, 0.0, Quantize::Now);
+    run(&mut audio, &out, 0.3);
+    // In the frame the crossfade begins, and in its middle.
+    audio.play_music(Song::new(fight).tempo(120.0, 4), 0.6, Quantize::Now);
+    rebuild(&mut audio, bus);
+    let middle = run(&mut audio, &out, 0.3);
+    let (old, new) = (amplitude(&middle, 200.0), amplitude(&middle, 440.0));
+    assert!(old > 0.001 && old < 0.1, "fading out: {old}");
+    assert!(new > 0.001 && new < 0.1, "fading in: {new}");
+    rebuild(&mut audio, bus);
+    let end = run(&mut audio, &out, 0.5);
+    assert!(amplitude(&end, 200.0) < 0.001, "the old song ended");
+    assert!(amplitude(&end, 440.0) > 0.25, "the new one plays");
+    assert!(amplitude(&run(&mut audio, &out, 2.0), 200.0) < 0.001, "and stays away");
+}
+
+#[test]
+fn a_song_and_a_layer_waiting_for_the_bar_still_wait_when_the_bus_is_rebuilt() {
+    let (mut audio, out) = mixer();
+    let (calm, bus) = song(&mut audio);
+    let fight = sine(&mut audio, 440.0, 0.3, 8.0);
+    audio.play_music(calm, 0.0, Quantize::Now);
+    run(&mut audio, &out, 0.3);
+    // The next beat is at 0.5 s.
+    audio.set_music_layer(1, 1.0, 0.0, Quantize::Beat);
+    rebuild(&mut audio, bus);
+    assert!(
+        amplitude(&run(&mut audio, &out, 0.15), 700.0) < 0.01,
+        "not before the beat"
+    );
+    assert!(
+        amplitude(&run(&mut audio, &out, 0.2), 700.0) > 0.25,
+        "the layer came in"
+    );
+    audio.play_music(Song::new(fight).tempo(120.0, 4), 0.0, Quantize::Bar);
+    rebuild(&mut audio, bus);
+    let before = run(&mut audio, &out, 1.2);
+    assert!(amplitude(&before, 440.0) < 0.01, "not before the bar line at 2 s");
+    assert!(amplitude(&before, 200.0) > 0.25, "the old song plays until then");
+    let after = run(&mut audio, &out, 0.35);
+    assert!(amplitude(&after, 440.0) > 0.25);
+    assert!(amplitude(&after, 200.0) < 0.01);
+}
+
+#[test]
 fn a_stinger_waits_for_the_beat() {
     let (mut audio, out) = mixer();
     let (song, _) = song(&mut audio);
@@ -452,9 +769,10 @@ fn a_held_output_closes_and_its_sounds_go_on_from_where_they_were() {
     assert!(audio.backend.output_held());
     assert_eq!(audio.backend.device_state(), "failed", "no stream while held");
     // Frames that still run (a call in front) open nothing, and a sound
-    // played meanwhile waits.
+    // played meanwhile is virtual.
     audio.advance_mixer(1.0 / 60.0);
-    audio.play_ex(tone, LOOP);
+    let other = sine(&mut audio, 600.0, 0.4, 4.0);
+    audio.play_ex(other, LOOP);
     assert_eq!(devices.lock().unwrap().opened.len(), 1, "nothing opened while held");
     // Back in front: opened again, the voice from where it was.
     audio.hold_output(false);
@@ -463,10 +781,9 @@ fn a_held_output_closes_and_its_sounds_go_on_from_where_they_were() {
     let position = audio.backend.voice_position(voice.0).unwrap();
     assert!((position - 0.5).abs() < 0.05, "from where it was: {position}");
     let (_, again) = latest(&devices);
-    assert!(
-        amplitude(&run(&mut audio, &out_of(&again), 0.2), 400.0) > 0.35,
-        "heard again"
-    );
+    let mix = run(&mut audio, &out_of(&again), 0.2);
+    assert!(amplitude(&mix, 400.0) > 0.35, "heard again");
+    assert!(amplitude(&mix, 600.0) > 0.35, "and the one played meanwhile");
     // Held before anything opened: it stays closed until used.
     let (mut fresh, devices) = self::devices();
     fresh.hold_output(true);
@@ -534,6 +851,87 @@ fn a_lost_device_moves_sound_to_the_default_and_back_when_it_returns() {
     let (id, b) = latest(&devices);
     assert_eq!(id, "B");
     assert!(amplitude(&run(&mut audio, &b, 0.2), 400.0) > 0.35);
+}
+
+#[test]
+fn without_a_device_one_shots_end_and_only_what_should_sound_now_is_heard_later() {
+    let (mut audio, devices) = devices();
+    let list = std::mem::take(&mut devices.lock().unwrap().list);
+    // Started without any device: a click, and a loop.
+    let (click, hum) = (sine(&mut audio, 600.0, 0.3, 0.3), sine(&mut audio, 400.0, 0.3, 4.0));
+    let shot = audio.play(click);
+    let looping = audio.play_ex(hum, LOOP);
+    for _ in 0..30 {
+        audio.advance_mixer(1.0 / 60.0);
+    }
+    assert!(!audio.is_virtual(shot), "it ended after its 0.3 s");
+    assert_eq!(audio.voice_count().virtualized, 1);
+    // A device is plugged in: found within the next tries.
+    devices.lock().unwrap().list = list;
+    let mut frames = 30;
+    while devices.lock().unwrap().opened.is_empty() {
+        audio.advance_mixer(1.0 / 60.0);
+        frames += 1;
+        assert!(frames < 300, "never opened");
+    }
+    let at = audio.backend.voice_position(looping.0).unwrap();
+    let expected = f64::from(frames) / 60.0 % 4.0;
+    assert!((at - expected).abs() < 0.05, "the loop kept its place: {at} {expected}");
+    let (_, out) = latest(&devices);
+    let mix = run(&mut audio, &out, 0.2);
+    assert!(amplitude(&mix, 400.0) > 0.25, "the loop is heard");
+    assert!(amplitude(&mix, 600.0) < 0.01, "the old click isn't");
+}
+
+#[test]
+fn music_asked_for_before_the_first_gesture_starts_at_it_with_its_beat() {
+    let (mut audio, devices) = devices();
+    audio.backend.lock();
+    let (song, _) = song(&mut audio);
+    audio.play_music(song, 0.0, Quantize::Now);
+    for _ in 0..60 {
+        audio.advance_mixer(1.0 / 60.0);
+    }
+    assert!(devices.lock().unwrap().opened.is_empty(), "no output before a gesture");
+    assert_eq!(audio.music_beat(), 0.0, "it waits");
+    assert!(!audio.unlocked());
+    audio.backend.user_gesture();
+    assert!(audio.unlocked());
+    let (_, out) = latest(&devices);
+    let mix = run(&mut audio, &out, 0.5);
+    assert!(amplitude(&mix, 200.0) > 0.25, "heard from the gesture");
+    let beat = audio.backend.music_clock_beat().unwrap();
+    assert!((beat - 1.0).abs() < 0.05, "{beat}");
+    assert!(
+        (audio.music_beat() - beat).abs() < 0.05,
+        "{} {beat}",
+        audio.music_beat()
+    );
+}
+
+#[test]
+fn a_sound_that_waited_for_the_gesture_starts_as_it_was_last_set() {
+    let (mut audio, devices) = devices();
+    audio.backend.lock();
+    let (tone, hum) = (sine(&mut audio, 400.0, 0.4, 1.0), sine(&mut audio, 1000.0, 0.4, 1.0));
+    let voice = audio.play_ex(tone, LOOP);
+    audio.set_volume(voice, 0.0, 0.0);
+    audio.set_volume(voice, 1.0, 1.0);
+    audio.set_speed(voice, 1.5, 0.0);
+    let silent = audio.play_ex(hum, LOOP);
+    audio.set_volume(silent, 0.0, 0.0);
+    // Half of the fade is over at the gesture, the rest follows.
+    for _ in 0..30 {
+        audio.advance_mixer(1.0 / 60.0);
+    }
+    audio.backend.user_gesture();
+    let (_, out) = latest(&devices);
+    let early = run(&mut audio, &out, 0.1);
+    let heard = amplitude(&early, 600.0);
+    assert!(heard > 0.15 && heard < 0.3, "fading in at its speed: {heard}");
+    let late = run(&mut audio, &out, 0.5);
+    assert!(amplitude(&late, 600.0) > 0.35, "the fade went on");
+    assert!(amplitude(&late, 1000.0) < 0.01, "set to silent before: silent");
 }
 
 fn out_of(o: &Output) -> Output {

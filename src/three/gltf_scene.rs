@@ -13,22 +13,24 @@ use ponko_ecs::{Component, Entity};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::gltf::{LoadedNode, load_nodes};
+#[cfg(feature = "physics3d")]
+use super::gltf::NodeMesh;
+use super::gltf::{LoadedNode, ReadNodes, load_nodes};
+use super::gltf_motion::{self, FileMotion, GltfMotion, Place, SavedPlay, SceneNode};
+use super::gltf_parts::{self, PartNode};
 #[cfg(feature = "physics3d")]
 use super::gltf_props::NodeCollider;
 use super::gltf_props::{NodeBody, NodeProperties};
 use super::{Mesh, MeshData, ModelLight, ModelLightKind, Transform3D};
 use crate::attach::{Attached3D, compose3d};
+#[cfg(feature = "physics3d")]
+use crate::collision::SurfaceId;
 use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
 use crate::hot_reload::Asset;
 use crate::reflect::{JsonMap, NotSaved, WorldReflect};
 
 mod overrides;
-#[cfg(all(test, feature = "editor"))]
-pub(crate) use overrides::cube_gltf;
-#[cfg(feature = "editor")]
-pub(crate) use overrides::{GltfEntities, GltfOverride, GltfOverrideKind, WaitingLink};
 
 /// How [`GltfRoot::spawn`] spawns a file.
 ///
@@ -37,7 +39,6 @@ pub(crate) use overrides::{GltfEntities, GltfOverride, GltfOverrideKind, Waiting
 /// assert!(options.no_saved_objects);
 /// ```
 #[derive(Debug, Clone, Default, PartialEq)]
-#[non_exhaustive]
 pub struct GltfOptions {
     /// Spawn no prefab node (`ponko:prefab`) that has no instance in a
     /// loaded world save. Not needed to load a save: a scene spawned again
@@ -67,6 +68,8 @@ struct SpawnedNode {
     prefab: Option<String>,
     /// The components its properties named (`ponko:<Component>`).
     components: Vec<String>,
+    /// Where the file put a moving body, which moves on from there.
+    started: Option<Transform3D>,
 }
 
 /// The root of a glTF file spawned with [`Ctx::spawn_prefab`] or
@@ -82,6 +85,7 @@ struct SpawnedNode {
 /// # let _ = door; Ok(()) }
 /// ```
 #[derive(Debug, Clone, Component)]
+#[component(no_reflect)]
 pub struct GltfRoot {
     /// The file, as it was spawned.
     pub path: String,
@@ -142,6 +146,7 @@ impl GltfRoot {
 /// }
 /// ```
 #[derive(Debug, Clone, PartialEq, Component)]
+#[component(no_reflect)]
 pub struct GltfNode {
     /// The node's name (empty if it has none).
     pub name: String,
@@ -218,14 +223,16 @@ impl FileShare {
 /// its glTF mesh, [`LoadedNode::same_mesh_as`]), the kind of collider,
 /// the node's scale (for a box, sphere or capsule: a hull or triangle
 /// mesh is fitted unscaled and scaled where it is used) and its level
-/// offset, bit for bit.
+/// offset, bit for bit. For a collider of several shapes, its parts, each
+/// with its place in the collider as the level offset.
 #[cfg(feature = "physics3d")]
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 struct ShapeKey {
     mesh: usize,
     kind: u8,
     scale: [u32; 3],
     level: [u32; 10],
+    parts: Vec<ShapeKey>,
 }
 
 #[cfg(feature = "physics3d")]
@@ -242,15 +249,39 @@ impl ShapeKey {
             kind: kind as u8,
             scale: scale.to_array().map(f32::to_bits),
             level: l,
+            parts: Vec::new(),
+        }
+    }
+
+    /// The key of a collider made of `parts`.
+    fn joined(parts: Vec<ShapeKey>) -> Self {
+        Self {
+            parts,
+            ..Self::new(0, NodeCollider::Children, Vec3::ONE, &Transform3D::default())
         }
     }
 }
 
-/// Whether colliders of `kind` are collision meshes (hulls and triangle
-/// meshes), fitted to a node's mesh once and scaled where they are used.
+/// Whether colliders of `kind` stretch as the mesh they are fitted to
+/// does, so one fitted to the mesh as it is fits at every scale.
 #[cfg(feature = "physics3d")]
 fn fits_unscaled(kind: NodeCollider) -> bool {
-    matches!(kind, NodeCollider::Hull | NodeCollider::Trimesh)
+    !matches!(kind, NodeCollider::Sphere | NodeCollider::Capsule)
+}
+
+/// The sphere or capsule that is `fitted` on an entity with this `scale`
+/// ([`Collider::at_scale`](crate::d3::Collider::at_scale)).
+#[cfg(feature = "physics3d")]
+fn without_scale(fitted: crate::d3::Collider, scale: Vec3) -> crate::d3::Collider {
+    use crate::d3::{Collider, Shape};
+    let own = Vec3::select(scale.cmpeq(Vec3::ZERO), Vec3::ONE, scale);
+    let by = own.abs();
+    let shape = match fitted.shape {
+        Shape::Sphere { radius } => Collider::sphere(radius / by.max_element()),
+        Shape::Capsule { height, radius } => Collider::capsule(height / by.y, radius / by.x.max(by.z)),
+        _ => fitted,
+    };
+    shape.offset(fitted.offset / own)
 }
 
 /// The collision mesh of `c`, if it has one (hulls and triangle meshes).
@@ -320,6 +351,21 @@ struct SavedScene {
     /// every spawn and reload of the file (see `overrides.rs`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     overrides: BTreeMap<String, overrides::NodeOverrides>,
+    /// The clips its nodes play, by node path (empty for the root).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    plays: BTreeMap<String, SavedPlay>,
+}
+
+/// Brings what the scene of `root` plays into its saved record.
+pub(super) fn save_plays(world: &mut ponko_ecs::World, root: Entity, entries: &[gltf_motion::Entry]) {
+    if world.get_resource::<GltfSceneSaves>().is_none() {
+        return;
+    }
+    world.resource_scope::<GltfSceneSaves, _>(|world, saves| {
+        if let Some(scene) = saves.scenes.iter_mut().find(|s| s.root == Some(root)) {
+            gltf_motion::record_plays(world, &mut scene.plays, entries);
+        }
+    });
 }
 
 /// A prefab node's instance in [`SavedScene`].
@@ -363,10 +409,18 @@ pub struct GltfSceneNode {
     pub properties: NodeProperties,
     /// Every custom property, as the file has them.
     pub extras: JsonMap,
+    /// The node whose collider it is a part of (that node's
+    /// `ponko:collider` is `children`): it isn't drawn, and
+    /// [`collider`](NodeProperties::collider) says its shape, also when its
+    /// name asked for it.
+    pub part_of: Option<usize>,
     /// Its own mesh, in its own space.
     pub mesh: Option<MeshData>,
     /// Its light, relative to the node.
     pub light: Option<ModelLight>,
+    /// Whether a clip of the file moves it (or something it hangs from), or
+    /// bones pose its mesh.
+    pub moves: bool,
 }
 
 /// A glTF file read node by node and checked, without spawning anything:
@@ -376,6 +430,13 @@ pub struct GltfSceneNode {
 pub struct GltfScene {
     /// Every node of the file's scene, parents before their children.
     pub nodes: Vec<GltfSceneNode>,
+}
+
+impl GltfSceneNode {
+    /// Whether it has a mesh that isn't only a part of a collider.
+    pub(crate) fn is_drawn_shape(&self) -> bool {
+        self.mesh.is_some() && self.part_of.is_none()
+    }
 }
 
 impl GltfScene {
@@ -396,16 +457,21 @@ impl GltfScene {
 
     /// Whether `node`'s mesh is ground for navigation meshes: as its
     /// `ponko:navmesh` says, else when it is drawn as level geometry (not
-    /// a spawn point, prefab stand-in, moving body or sensor). Of a level
+    /// a spawn point, prefab stand-in, moving body, sensor or moved by a clip). Of a level
     /// of detail group, only the first level counts.
     #[cfg(feature = "navmesh")]
     fn walkable(&self, i: usize) -> bool {
         let n = &self.nodes[i];
+        if let Some(owner) = n.part_of {
+            return self.walkable(owner);
+        }
         if let Some(parent) = n.parent {
             let group = &self.nodes[parent];
             if !group.properties.lod.is_empty() {
                 return lod_levels(
-                    self.nodes.iter().map(|n| (n.parent, n.name.as_str(), n.mesh.is_some())),
+                    self.nodes
+                        .iter()
+                        .map(|n| (n.parent, n.name.as_str(), n.is_drawn_shape())),
                     parent,
                 )
                 .first()
@@ -415,7 +481,8 @@ impl GltfScene {
         }
         let p = &n.properties;
         p.navmesh.unwrap_or_else(|| {
-            p.spawn.is_none() && p.prefab.is_none() && !p.sensor && matches!(p.body, None | Some(NodeBody::Fixed))
+            let fixed = matches!(p.body, None | Some(NodeBody::Fixed)) && !n.moves;
+            p.spawn.is_none() && p.prefab.is_none() && !p.sensor && fixed
         })
     }
 
@@ -426,21 +493,16 @@ impl GltfScene {
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) -> Result<(), Box<dyn std::error::Error>> {
     /// let scene = ponko::d3::GltfScene::load(ctx, "levels/yard.glb")?;
-    /// let nav = ponko::d3::NavMesh::bake(&[scene.nav_source()], ponko::nav::NavBakeSettings::default())?;
+    /// let nav = ponko::d3::NavMesh::bake(&scene.nav_sources(), ponko::nav::NavBakeSettings::default())?;
     /// # let _ = nav; Ok(()) }
     /// ```
     #[cfg(feature = "navmesh")]
     #[must_use]
-    pub fn nav_source(&self) -> crate::nav::NavSource {
-        let mut out = crate::nav::NavSource::default();
-        for (i, n) in self.nodes.iter().enumerate() {
-            let Some(mesh) = &n.mesh else { continue };
-            if self.walkable(i) {
-                out.triangles
-                    .extend(crate::nav::NavSource::from_mesh(mesh, n.world).triangles);
-            }
-        }
-        out
+    pub fn nav_sources(&self) -> Vec<crate::nav::NavSource> {
+        let nodes = self.nodes.iter().enumerate().filter(|(i, _)| self.walkable(*i));
+        nodes
+            .filter_map(|(_, n)| Some(crate::nav::NavSource::from_mesh(n.mesh.as_ref()?, n.world)))
+            .collect()
     }
 }
 
@@ -484,6 +546,23 @@ struct Planned {
     levels: Vec<usize>,
     /// Whether it is a level of its parent's group (no entity of its own).
     is_level: bool,
+    /// The node whose collider it is a part of (no entity of its own).
+    part_of: Option<usize>,
+}
+
+impl Planned {
+    /// Whether it has no entity: a level of a group or a part of a collider.
+    fn is_piece(&self) -> bool {
+        self.is_level || self.part_of.is_some()
+    }
+}
+
+impl Planned {
+    /// The clip its properties ask for, and whether it loops.
+    fn asked(&self) -> gltf_motion::Asked<'_> {
+        let play = self.props.play.as_deref().map(|clip| (clip, true));
+        play.or_else(|| self.props.play_once.as_deref().map(|clip| (clip, false)))
+    }
 }
 
 /// An error about node `node` of file `path`.
@@ -517,7 +596,7 @@ impl Plan {
                 _ => JsonMap::new(),
             };
             let props = NodeProperties::read(&Value::Object(extras.clone()), components)
-                .map_err(|e| node_error(ErrorKind::Decode, path, &node_path, e))?;
+                .map_err(|e| node_error(ErrorKind::Decode, path, &node_path, e.message()))?;
             planned.push(Planned {
                 name,
                 path: node_path,
@@ -528,7 +607,26 @@ impl Plan {
                 extras,
                 levels: Vec::new(),
                 is_level: false,
+                part_of: None,
             });
+        }
+        let listed: Vec<PartNode> = planned
+            .iter()
+            .zip(nodes)
+            .map(|(p, n)| PartNode {
+                parent: p.parent,
+                name: &p.name,
+                has_mesh: n.mesh.is_some(),
+                props: &p.props,
+            })
+            .collect();
+        let parts = gltf_parts::find(&listed)
+            .map_err(|(i, message)| node_error(ErrorKind::Decode, path, &planned[i].path, message))?;
+        for (node, part) in planned.iter_mut().zip(parts) {
+            if let Some(part) = part {
+                node.part_of = Some(part.owner);
+                node.props.collider = Some(part.shape);
+            }
         }
         for i in 0..planned.len() {
             if planned[i].props.lod.is_empty() {
@@ -538,7 +636,7 @@ impl Plan {
                 planned
                     .iter()
                     .zip(nodes)
-                    .map(|(p, n)| (p.parent, p.name.as_str(), n.mesh.is_some())),
+                    .map(|(p, n)| (p.parent, p.name.as_str(), n.mesh.is_some() && p.part_of.is_none())),
                 i,
             );
             let wanted = planned[i].props.lod.len();
@@ -561,6 +659,63 @@ impl Plan {
         Ok(Self { nodes: planned })
     }
 
+    /// How the scene places each node, with which clips of `motion` in
+    /// mind; its entity and parent are filled in as it is spawned.
+    fn places(&self, motion: &FileMotion) -> Vec<SceneNode> {
+        let mut out: Vec<SceneNode> = Vec::with_capacity(self.nodes.len());
+        for (i, node) in self.nodes.iter().enumerate() {
+            let props = &node.props;
+            let free = props.prefab.is_some() || props.body == Some(NodeBody::Dynamic);
+            let above = node.parent.is_some_and(|p| out[p].carried);
+            let carried = !free && (above || motion.moves(i));
+            let place = match props.body {
+                _ if free => Place::Still,
+                Some(NodeBody::Kinematic) => Place::Own,
+                _ if carried && props.collider.is_some() && cfg!(feature = "physics3d") => Place::Body,
+                _ => Place::Attached,
+            };
+            // A level of detail group takes the skeleton of its first
+            // skinned level: the others' joints are found in it by name.
+            let skinned = |n: &usize| motion.skin(*n).is_some();
+            let drawn = !props.hidden && props.spawn.is_none() && props.prefab.is_none();
+            let skin = std::iter::once(i).chain(node.levels.iter().copied()).find(skinned);
+            out.push(SceneNode {
+                entity: None,
+                parent: None,
+                between: Transform3D::default(),
+                place,
+                skin: skin.filter(|_| drawn),
+                carried,
+            });
+        }
+        out
+    }
+
+    /// The clips on nodes that no clip can move, for people.
+    fn unplayed(&self, motion: &FileMotion) -> Vec<String> {
+        let mut out = Vec::new();
+        for (i, node) in self.nodes.iter().enumerate() {
+            let why = if node.props.body == Some(NodeBody::Dynamic) {
+                "a dynamic body, which the physics moves"
+            } else if node.props.prefab.is_some() {
+                "a prefab"
+            } else if node.is_level {
+                "a level of detail: animate its group"
+            } else if node.part_of.is_some() {
+                "a part of a collider: animate the node it belongs to"
+            } else {
+                continue;
+            };
+            let clips = motion.moved_by(i);
+            if !clips.is_empty() {
+                let quoted: Vec<String> = clips.iter().map(|c| format!("\"{c}\"")).collect();
+                let of = if clips.len() == 1 { "clip" } else { "clips" };
+                out.push(format!("{of} {} on \"{}\" ({why})", quoted.join(", "), node.path));
+            }
+        }
+        out
+    }
+
     /// The mesh a node's collider and size come from: its own, or its
     /// group's first level.
     #[cfg(feature = "physics3d")]
@@ -569,6 +724,23 @@ impl Plan {
             Some(&first) => first,
             None => i,
         }
+    }
+
+    /// The parts of node `i`'s collider, each with where it is in the
+    /// collider's space: `i`'s own, with `i`'s scale already in the parts.
+    #[cfg(feature = "physics3d")]
+    fn parts(&self, i: usize) -> Vec<(usize, Transform3D)> {
+        let place = |part: usize| {
+            let up = std::iter::successors(self.nodes[part].parent, |&p| self.nodes[p].parent);
+            let mut chain: Vec<usize> = up.take_while(|&p| p != i).collect();
+            chain.reverse();
+            chain.push(part);
+            chain
+                .iter()
+                .fold(Transform3D::default(), |at, &n| compose3d(&at, &self.nodes[n].local))
+        };
+        let of = |n: &usize| self.nodes[*n].part_of == Some(i);
+        (0..self.nodes.len()).filter(of).map(|n| (n, place(n))).collect()
     }
 }
 
@@ -590,6 +762,48 @@ struct ColliderPlan {
     body: crate::d3::RigidBody,
 }
 
+#[cfg(feature = "physics3d")]
+impl ColliderPlan {
+    /// A collider of `shape` for `node`, with the body, layer and sensor
+    /// its properties ask for. `by_clip`: a clip of the file moves it.
+    fn new(node: usize, shape: crate::d3::Collider, props: &NodeProperties, by_clip: bool) -> Self {
+        use crate::d3::RigidBody;
+        let mut collider = shape;
+        collider.sensor = props.sensor;
+        if let Some(layer) = props.collision_layer.as_deref() {
+            collider.layer = layer.into();
+        }
+        let body = match props.body.unwrap_or_default() {
+            NodeBody::Dynamic => RigidBody::dynamic(),
+            NodeBody::Kinematic => RigidBody::kinematic(),
+            _ if by_clip => RigidBody::kinematic(),
+            _ => RigidBody::fixed(),
+        };
+        Self { node, collider, body }
+    }
+}
+
+/// The box, sphere or capsule around `corners`; `None` for the kinds that
+/// are collision meshes.
+#[cfg(feature = "physics3d")]
+pub(super) fn fit_primitive(kind: NodeCollider, corners: &[Vec3]) -> Option<crate::d3::Collider> {
+    use crate::d3::Collider;
+    let (center, size) = bounds(corners);
+    let shape = match kind {
+        NodeCollider::Box => Collider::cuboid(size),
+        NodeCollider::Sphere => {
+            let radius = corners.iter().map(|p| p.distance(center)).fold(0.0, f32::max);
+            Collider::sphere(radius)
+        }
+        NodeCollider::Capsule => {
+            let radius = (size.x.max(size.z) * 0.5).max(1e-3);
+            Collider::capsule(size.y, radius)
+        }
+        NodeCollider::Hull | NodeCollider::Trimesh | NodeCollider::Children => return None,
+    };
+    Some(shape.offset(center))
+}
+
 impl GltfRoot {
     /// Spawns the glTF file at `path` (`.glb`, or `.gltf` with its files)
     /// as a scene placed at `at`: a root entity with a [`GltfRoot`], and an
@@ -601,6 +815,8 @@ impl GltfRoot {
     ///   file's materials;
     /// - its light (`KHR_lights_punctual`): a point or spot light on the
     ///   entity, or the scene's sun;
+    /// - a [`GltfAnimation`](crate::d3::GltfAnimation) if a clip of the file
+    ///   moves it or something below it, or if its mesh is skinned;
     /// - what its custom properties ask for: reflected components by name
     ///   with JSON values, colliders made from its mesh (with the
     ///   `physics3d` feature), spawn points, prefabs, level-of-detail
@@ -610,7 +826,11 @@ impl GltfRoot {
     /// Nodes of one glTF mesh share one uploaded mesh, and every spawn of
     /// one file shares its meshes, materials and collision shapes (the
     /// hulls and triangle meshes fitted for its colliders): a hundred
-    /// spawns hold one copy, freed when the last of them is despawned.
+    /// spawns hold one copy, freed when the last of them is despawned. The
+    /// file's animations are shared too.
+    ///
+    /// What a file holds that a scene has no place for (cameras, shape key
+    /// animations and the like) is listed in one line when it is read.
     ///
     /// Everything but the prefab instances carries
     /// [`NotSaved`]: world saves hold the prefab instances (the game's
@@ -665,7 +885,7 @@ impl GltfScene {
     /// Reads the glTF file at `path` node by node and checks its custom
     /// properties against this game's reflected components, without
     /// spawning or drawing anything (images aren't decoded): for tools,
-    /// navigation meshes (`GltfScene::nav_source`, with `navmesh`) or your own spawning.
+    /// navigation meshes (`GltfScene::nav_sources`, with `navmesh`) or your own spawning.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
@@ -682,6 +902,7 @@ impl GltfScene {
     /// As [`GltfRoot::spawn`], except for component
     /// values and prefabs, which are only checked when spawned.
     pub fn load(ctx: &Ctx, path: &str) -> Result<GltfScene, Error> {
+        let _loading = crate::slow_frames::loading("GltfScene::load", path);
         let found = ctx.assets.asset_sources.find(path)?;
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
         let sources = &ctx.assets.asset_sources;
@@ -691,15 +912,18 @@ impl GltfScene {
             &mut |name| sources.read(name),
             &|_| true,
             super::gltf::GpuFormats::default(),
+            &ctx.gfx.model_settings(path)?,
         )
         .map_err(|e| Error::decode(path, e))?;
         let components = ctx.world.reflected_components();
         let plan = Plan::of(path, &loaded.nodes, &components)?;
+        let places = plan.places(&loaded.motion);
         let nodes = plan
             .nodes
             .into_iter()
             .zip(loaded.nodes)
-            .map(|(p, n)| GltfSceneNode {
+            .zip(places)
+            .map(|((p, n), place)| GltfSceneNode {
                 name: p.name,
                 path: p.path,
                 parent: p.parent,
@@ -707,8 +931,10 @@ impl GltfScene {
                 world: p.world,
                 properties: p.props,
                 extras: p.extras,
+                part_of: p.part_of,
                 mesh: n.mesh.map(|m| std::sync::Arc::unwrap_or_clone(m.data)),
                 light: n.light,
+                moves: place.carried || place.skin.is_some(),
             })
             .collect();
         Ok(GltfScene { nodes })
@@ -725,6 +951,7 @@ impl Ctx {
         let reuse = shared.as_ref().map(|s| s.meshes.as_slice());
         let read = shared.as_ref().and_then(|s| s.read.as_ref());
         let (loaded, meshes, file) = self.gfx.load_node_meshes(path, false, reuse, read)?;
+        let is_new = read.is_none_or(|r| !std::sync::Arc::ptr_eq(r, &loaded));
         // The file's collision shapes go with its meshes: a spawn that
         // shares the meshes shares the shapes made for them too.
         let mut share = match shared {
@@ -751,7 +978,7 @@ impl Ctx {
             NotSaved,
         ));
         let adopt = self.claim_saved_scene(path, at, root);
-        if let Err(e) = self.apply_gltf(root, path, &loaded.nodes, &mut share, adopt, true) {
+        if let Err(e) = self.apply_gltf(root, path, &loaded, &mut share, adopt, true, is_new) {
             self.world.despawn(root);
             self.forget_saved_scene(root);
             return Err(e);
@@ -762,12 +989,17 @@ impl Ctx {
             // before keep their meshes and shapes until they go.
             self.release_gltf(path, old.held(), None);
         }
-        if let Some(file) = file
-            && !self.assets.watcher.watching(&file, |a| matches!(a, Asset::GltfScene))
-        {
-            self.assets.watcher.watch(path, file, Asset::GltfScene);
-        }
+        self.watch_gltf(path, file, &loaded);
         Ok(root)
+    }
+
+    /// Watches the file of a scene and the files it was read from.
+    fn watch_gltf(&self, path: &str, file: Option<std::path::PathBuf>, read: &super::gltf::ReadNodes) {
+        if let Some(file) = file {
+            let file = crate::assets::Origin::File(file);
+            self.gfx
+                .watch_model(path, &file, Asset::GltfScene, &read.buffer_files(), &read.image_sources);
+        }
     }
 
     /// Despawns the scene whose root is `root` (see [`GltfRoot::spawn`]):
@@ -799,6 +1031,7 @@ impl Ctx {
         let roots: Vec<Entity> = self
             .world
             .query::<(Entity, &GltfRoot)>()
+            .include_disabled()
             .iter()
             .filter(|(_, r)| r.path == path)
             .map(|(e, _)| e)
@@ -808,17 +1041,19 @@ impl Ctx {
         // holds them.
         let mut fresh: Option<FileShare> = None;
         let mut result = Ok(());
-        for root in roots {
+        for root in roots.iter().copied() {
             let reuse = fresh.as_ref().map(|f| f.meshes.as_slice());
             let read = fresh.as_ref().and_then(|f| f.read.as_ref());
             let loaded = self.gfx.load_node_meshes(path, fresh.is_none(), reuse, read);
-            let applied = loaded.and_then(|(loaded, meshes, _)| {
+            let is_new = read.is_none();
+            let applied = loaded.and_then(|(loaded, meshes, file)| {
+                self.watch_gltf(path, file, &loaded);
                 let mut share = match &fresh {
                     Some(f) if f.meshes == meshes => f.clone(),
                     _ => FileShare::new(meshes),
                 };
                 share.read = Some(std::sync::Arc::clone(&loaded));
-                self.apply_gltf(root, path, &loaded.nodes, &mut share, false, false)
+                self.apply_gltf(root, path, &loaded, &mut share, false, false, is_new)
                     .map(|()| share)
             });
             match applied {
@@ -833,6 +1068,9 @@ impl Ctx {
             && let Some(old) = self.gltf_shared().0.insert(path.to_string(), fresh)
         {
             self.release_gltf(path, old.held(), None);
+        }
+        for root in roots {
+            self.watch_objects(root);
         }
         result
     }
@@ -854,7 +1092,7 @@ impl Ctx {
         #[cfg(feature = "physics3d")]
         let mut shapes: HashSet<u32> = HashSet::new();
         let mut path_alive = false;
-        for (e, r) in self.world.query::<(Entity, &GltfRoot)>().iter() {
+        for (e, r) in self.world.query::<(Entity, &GltfRoot)>().include_disabled().iter() {
             if Some(e) == except {
                 continue;
             }
@@ -892,6 +1130,7 @@ impl Ctx {
             }
         }
         if !path_alive {
+            self.assets.watcher.forget_named(path, Asset::GltfScene);
             self.gfx.release_file_materials(path);
         }
     }
@@ -940,10 +1179,12 @@ impl Ctx {
             root: Some(root),
             instances: BTreeMap::new(),
             overrides: BTreeMap::new(),
+            plays: BTreeMap::new(),
         });
         if unlinked {
-            eprintln!(
-                "ponko: {path}: the loaded save is from before saves linked glTF prefab instances to their scene: \
+            ponko_base::say!(
+                Warn,
+                "{path}: the loaded save is from before saves linked glTF prefab instances to their scene: \
                  its prefab nodes are left to the save (save again to link them from now on)"
             );
             if let Some(r) = self.world.get_mut::<GltfRoot>(root) {
@@ -951,6 +1192,45 @@ impl Ctx {
             }
         }
         false
+    }
+
+    /// The nodes of the scene at `root` that have a living entity: path,
+    /// prefab and entity.
+    pub(crate) fn gltf_objects(&self, root: Entity) -> Vec<(String, Option<String>, Entity)> {
+        let nodes = self.world.get::<GltfRoot>(root).map_or(&[][..], |r| &r.nodes);
+        let there = nodes.iter().filter(|n| self.world.is_alive(n.entity));
+        there.map(|n| (n.path.clone(), n.prefab.clone(), n.entity)).collect()
+    }
+
+    /// Node entity `e` isn't the scene's any more: it stays when that goes.
+    pub(crate) fn let_go_of_node(&mut self, root: Entity, e: Entity) {
+        if let Some(scene) = self.world.get_mut::<GltfRoot>(root) {
+            scene.nodes.retain(|n| n.entity != e);
+        }
+    }
+
+    /// What the scene at `root` plays, for [`expect_gltf`](Self::expect_gltf).
+    pub(crate) fn gltf_plays(&self, root: Entity) -> Value {
+        let saves = self.world.get_resource::<GltfSceneSaves>();
+        let scene = saves.and_then(|s| s.scenes.iter().find(|s| s.root == Some(root)));
+        scene
+            .and_then(|s| serde_json::to_value(&s.plays).ok())
+            .unwrap_or_default()
+    }
+
+    /// The scene of `path` spawned next, at `at`, goes on with `plays` and
+    /// adopts no instances: a save's record of it goes.
+    pub(crate) fn expect_gltf(&mut self, path: &str, at: Transform3D, plays: &Value) {
+        let spare = self.world.spawn((NotSaved,));
+        self.claim_saved_scene(path, at, spare);
+        self.world.despawn(spare);
+        if let Some(saves) = self.world.get_resource_mut::<GltfSceneSaves>()
+            && let Some(scene) = saves.scenes.iter_mut().find(|s| s.root == Some(spare))
+        {
+            scene.instances.clear();
+            scene.overrides.clear();
+            scene.plays = serde_json::from_value(plays.clone()).unwrap_or_default();
+        }
     }
 
     /// Drops the saved record of the scene whose root was `root`.
@@ -1005,7 +1285,7 @@ impl Ctx {
         }
     }
 
-    /// Brings the scene of `root` to `nodes`, with the file's meshes and
+    /// Brings the scene of `root` to the nodes `read`, with the file's meshes and
     /// collision shapes from `share` (the shapes it lacks are made and
     /// added to it): checks everything that can fail first, then changes
     /// the world, keeping the entities of nodes whose path stays. On an
@@ -1014,16 +1294,20 @@ impl Ctx {
     /// after a world load, with the scene's saved record
     /// ([`GltfSceneSaves`]): its live instances become its prefab nodes
     /// where they are, and nodes whose instance is gone aren't spawned.
-    /// `spawning`: `root` is new and goes if this fails.
+    /// `spawning`: `root` is new and goes if this fails. `is_new`: the file
+    /// was read just now, so what a scene leaves out of it is said.
+    #[allow(clippy::too_many_arguments)]
     fn apply_gltf(
         &mut self,
         root: Entity,
         path: &str,
-        nodes: &[LoadedNode],
+        read: &ReadNodes,
         share: &mut FileShare,
         adopt: bool,
         spawning: bool,
+        is_new: bool,
     ) -> Result<(), Error> {
+        let nodes = &read.nodes[..];
         let meshes = share.meshes.clone();
         let mut made: Vec<Mesh> = Vec::new();
         for &mesh in meshes.iter().flatten() {
@@ -1034,7 +1318,7 @@ impl Ctx {
         // What to free if this fails: a reload's own scene keeps its old
         // meshes, a new one goes.
         let except = spawning.then_some(root);
-        let checked = self.check_gltf(root, path, nodes);
+        let checked = self.check_gltf(root, path, read);
         let (plan, mut old, at) = match checked {
             Ok(c) => c,
             Err(e) => {
@@ -1079,6 +1363,7 @@ impl Ctx {
                         entity: e,
                         prefab: Some(instance.prefab),
                         components: Vec::new(),
+                        started: None,
                     });
                 }
                 Some(_) if adopt => {
@@ -1090,28 +1375,29 @@ impl Ctx {
         let leave_out = |node: &Planned| {
             node.props.prefab.is_some() && (old.options.no_saved_objects || left_out.contains(&node.path))
         };
-        for (node, planned) in nodes.iter().zip(&plan.nodes) {
-            if node.skinned && node.mesh.is_some() {
-                eprintln!(
-                    "ponko: {path}: node \"{}\" is skinned: drawn still, in its bind pose (load animated models with load_mesh, or put them in a prefab)",
-                    planned.path
-                );
-            }
-        }
+        let mut places = plan.places(&read.motion);
         #[cfg(feature = "physics3d")]
-        let (colliders, fresh_shapes) = match self.gltf_colliders(path, &plan, nodes, &share.shapes) {
-            Ok(c) => c,
-            Err(e) => {
-                let made = Held::meshes(made);
-                self.release_gltf(path, made, except);
-                return Err(e);
-            }
-        };
+        let (colliders, fresh_shapes) =
+            match self.gltf_colliders(path, &plan, (nodes, &read.made_of), &places, &share.shapes) {
+                Ok(c) => c,
+                Err(e) => {
+                    let made = Held::meshes(made);
+                    self.release_gltf(path, made, except);
+                    return Err(e);
+                }
+            };
         #[cfg(not(feature = "physics3d"))]
         {
-            let left_out = plan.nodes.iter().filter(|n| n.props.collider.is_some()).count();
+            let left_out = plan
+                .nodes
+                .iter()
+                .filter(|n| n.props.collider.is_some() && n.part_of.is_none())
+                .count();
             if left_out > 0 {
-                eprintln!("ponko: {path}: {left_out} colliders left out: the physics3d feature is off");
+                ponko_base::say!(
+                    Warn,
+                    "{path}: {left_out} colliders left out: the physics3d feature is off"
+                );
             }
         }
 
@@ -1157,6 +1443,8 @@ impl Ctx {
         let mut spawned: Vec<SpawnedNode> = Vec::with_capacity(plan.nodes.len());
         // Each node's entity (or, for nodes without one, where its children attach).
         let mut placed: Vec<(Entity, Transform3D)> = Vec::with_capacity(plan.nodes.len());
+        // Each node's index, or for nodes without an entity its closest one's above.
+        let mut holders: Vec<Option<usize>> = Vec::with_capacity(plan.nodes.len());
         let keep: std::collections::HashSet<&str> = plan.nodes.iter().map(|n| n.path.as_str()).collect();
         for gone in old.nodes.iter().filter(|o| !keep.contains(o.path.as_str())) {
             if gone.prefab.is_some() {
@@ -1170,11 +1458,15 @@ impl Ctx {
                 Some(p) => (placed[p].0, compose3d(&placed[p].1, &node.local)),
                 None => (root, node.local),
             };
+            let holder = node.parent.and_then(|p| holders[p]);
+            places[i].parent = holder;
+            places[i].between = node.parent.map_or_else(Transform3D::default, |p| placed[p].1);
+            holders.push(holder);
             let kept_adopted = old
                 .nodes
                 .iter()
                 .any(|o| o.path == node.path && adopted.contains(&o.entity));
-            if node.is_level || (leave_out(node) && !kept_adopted) {
+            if node.is_piece() || (leave_out(node) && !kept_adopted) {
                 placed.push((parent, offset));
                 continue;
             }
@@ -1202,6 +1494,7 @@ impl Ctx {
                     entity,
                     prefab: node.props.prefab.clone(),
                     components: Vec::new(),
+                    started: None,
                 });
                 placed.push((parent, offset));
                 continue;
@@ -1228,15 +1521,22 @@ impl Ctx {
                     }
                 };
                 self.world.insert(e, self.gltf_node(node));
+                holders[i] = Some(i);
+                places[i].entity = Some(e);
                 spawned.push(SpawnedNode {
                     path: node.path.clone(),
                     entity: e,
                     prefab: Some(prefab.clone()),
                     components: Vec::new(),
+                    started: None,
                 });
                 placed.push((e, Transform3D::default()));
                 continue;
             }
+            let moving = matches!(node.props.body, Some(NodeBody::Dynamic | NodeBody::Kinematic));
+            // A moving body the file still puts in the same place stays
+            // where it went.
+            let stays = moving && before.is_some_and(|b| b.started == Some(world_at));
             let e = match before {
                 Some(b) if b.prefab.is_none() => {
                     self.clear_gltf_node(b);
@@ -1248,10 +1548,13 @@ impl Ctx {
                 }
                 None => self.world.spawn((NotSaved,)),
             };
-            self.world.insert(e, world_at);
+            if !stays {
+                self.world.insert(e, world_at);
+            }
             self.world.insert(e, NotSaved);
             self.world.insert(e, self.gltf_node(node));
-            let moving = matches!(node.props.body, Some(NodeBody::Dynamic | NodeBody::Kinematic));
+            holders[i] = Some(i);
+            places[i].entity = Some(e);
             if !moving {
                 self.world.insert(e, Attached3D::to(parent).offset(offset));
             }
@@ -1265,6 +1568,7 @@ impl Ctx {
                 entity: e,
                 prefab: None,
                 components: node.props.components.iter().map(|(n, _)| n.clone()).collect(),
+                started: moving.then_some(world_at),
             });
             placed.push((e, Transform3D::default()));
         }
@@ -1317,7 +1621,67 @@ impl Ctx {
         // old shapes; its old meshes go with the file's old share).
         self.release_gltf(path, Held::of(&old), None);
         self.reapply_gltf_overrides(root);
+        self.play_gltf(root, path, &plan, read, &places, adopt);
+        if is_new {
+            let mut left_out = read.left_out.clone();
+            left_out.extend(plan.unplayed(&read.motion));
+            if !left_out.is_empty() {
+                super::gltf_ext::warn(&format!("{path}: not used: {}", left_out.join(", ")));
+            }
+        }
         Ok(())
+    }
+
+    /// Puts what plays the file's clips on the scene of `root`, whose nodes
+    /// are at `places`; with `adopt`, they go on as the saved record says.
+    fn play_gltf(
+        &mut self,
+        root: Entity,
+        path: &str,
+        plan: &Plan,
+        read: &ReadNodes,
+        places: &[SceneNode],
+        adopt: bool,
+    ) {
+        let record = |world: &ponko_ecs::World| {
+            let saves = world.get_resource::<GltfSceneSaves>()?;
+            let scene = saves.scenes.iter().find(|s| s.root == Some(root))?;
+            Some(scene.plays.clone())
+        };
+        let mut plays = record(&self.world).unwrap_or_default();
+        let paths: Vec<&str> = plan.nodes.iter().map(|n| n.path.as_str()).collect();
+        let asked: Vec<gltf_motion::Asked<'_>> = plan.nodes.iter().map(Planned::asked).collect();
+        let saved = |node: &str| plays.get(node).filter(|_| adopt).cloned();
+        GltfMotion::install(
+            &mut self.world,
+            root,
+            path,
+            &read.motion,
+            places,
+            &paths,
+            &asked,
+            &saved,
+        );
+        // A clip that is gone from the file goes from the record.
+        let of = |node: &str| match node {
+            "" => Some(root),
+            _ => places
+                .iter()
+                .zip(&paths)
+                .find(|(_, p)| **p == node)
+                .and_then(|(n, _)| n.entity),
+        };
+        let before = plays.len();
+        plays.retain(|node, _| {
+            let clips = of(node).and_then(|e| self.world.get::<crate::d3::GltfAnimation>(e));
+            clips.is_some_and(crate::d3::GltfAnimation::has_played)
+        });
+        if plays.len() != before
+            && let Some(saves) = self.world.get_resource_mut::<GltfSceneSaves>()
+            && let Some(scene) = saves.scenes.iter_mut().find(|s| s.root == Some(root))
+        {
+            scene.plays = plays;
+        }
     }
 
     /// The plan for `nodes`, the scene's state before and where its root
@@ -1326,13 +1690,25 @@ impl Ctx {
         &mut self,
         root: Entity,
         path: &str,
-        nodes: &[LoadedNode],
+        read: &ReadNodes,
     ) -> Result<(Plan, GltfRoot, Transform3D), Error> {
         let components = self.world.reflected_components();
         let components: Vec<String> = components.iter().map(|c| c.to_string()).collect();
         let names: Vec<&str> = components.iter().map(String::as_str).collect();
-        let plan = Plan::of(path, nodes, &names)?;
-        for node in &plan.nodes {
+        let plan = Plan::of(path, &read.nodes, &names)?;
+        for (i, node) in plan.nodes.iter().enumerate() {
+            if let Some((clip, looping)) = node.asked() {
+                let clips = read.motion.names(i);
+                if clips.is_empty() || !(clip.is_empty() || clips.contains(&clip)) {
+                    let key = if looping { "play" } else { "play_once" };
+                    let message = format!("\"ponko:{key}\": {}", gltf_motion::unknown_clip(clip, &clips));
+                    return Err(node_error(ErrorKind::Decode, path, &node.path, message));
+                }
+                if node.props.prefab.is_some() {
+                    let message = "a clip can't play on a \"ponko:prefab\" node: the prefab stands in its place";
+                    return Err(node_error(ErrorKind::Decode, path, &node.path, message));
+                }
+            }
             for (name, value) in &node.props.components {
                 let one = json!({ name: value });
                 self.load_scene_assets(&one)
@@ -1356,11 +1732,11 @@ impl Ctx {
         Ok((plan, old, at))
     }
 
-    /// Makes the colliders the plan asks for, each from its node's mesh
-    /// scaled as the node is in the file: a box, sphere or capsule fitted
-    /// to the scaled mesh, a hull or triangle mesh fitted to it unscaled
-    /// and scaled where it is used ([`Shape::ScaledMesh`](crate::d3::Shape::ScaledMesh)),
-    /// so nodes of one mesh at every scale, mirrored too, share it. Shapes
+    /// Makes the colliders the plan asks for, each from its node's mesh. The
+    /// node's entity has its scale and the collider takes it from there, so
+    /// nodes of one mesh at every scale, mirrored too, share a shape. A
+    /// sphere and a capsule are fitted to the scaled mesh, as a stretched
+    /// one takes the larger scale. Shapes
     /// already in `made` (by what they fit, see [`ShapeKey`]) are used
     /// again; the ones made here come back too, to add to the file's
     /// share. On an error those are freed.
@@ -1370,10 +1746,10 @@ impl Ctx {
         &mut self,
         path: &str,
         plan: &Plan,
-        nodes: &[LoadedNode],
+        (nodes, materials): (&[LoadedNode], &[SurfaceId]),
+        places: &[SceneNode],
         made: &HashMap<ShapeKey, crate::d3::Collider>,
     ) -> Result<(Vec<ColliderPlan>, HashMap<ShapeKey, crate::d3::Collider>), Error> {
-        use crate::d3::{CollisionGroups, RigidBody};
         let mut out: Vec<ColliderPlan> = Vec::new();
         let mut fresh: HashMap<ShapeKey, crate::d3::Collider> = HashMap::new();
         let fail = |ctx: &mut Ctx, fresh: &HashMap<ShapeKey, crate::d3::Collider>, node: &str, message: &str| {
@@ -1384,15 +1760,22 @@ impl Ctx {
         };
         for (i, node) in plan.nodes.iter().enumerate() {
             let Some(kind) = node.props.collider else { continue };
-            if node.is_level || node.props.prefab.is_some() {
+            if node.is_piece() || node.props.prefab.is_some() {
+                continue;
+            }
+            // A clip moves it: it has to push what is in its way.
+            let by_clip = places[i].place == Place::Body;
+            if kind == NodeCollider::Children {
+                match self.join_parts(plan, i, nodes, materials, made, &mut fresh) {
+                    Ok(shape) => out.push(ColliderPlan::new(i, shape, &node.props, by_clip)),
+                    Err((part, message)) => return Err(fail(self, &fresh, &plan.nodes[part].path, message)),
+                }
                 continue;
             }
             let source = plan.shape_source(i);
             let Some(mesh) = &nodes[source].mesh else {
                 return Err(fail(self, &fresh, &node.path, "\"ponko:collider\" needs a mesh to fit"));
             };
-            // Colliders don't take the transform's scale: put it in the
-            // shape, or for a collision mesh on the collider.
             let level = if source == i {
                 Transform3D::default()
             } else {
@@ -1413,35 +1796,55 @@ impl Ctx {
                 None => {
                     let fit_scale = if fits_unscaled(kind) { Vec3::ONE } else { scale };
                     let to_node = Mat4::from_scale(fit_scale) * level_matrix(&level);
-                    match self.fit_collider(kind, &mesh.data, to_node) {
-                        Ok(shape) => *fresh.entry(key).or_insert(shape),
+                    match self.fit_collider(kind, mesh, materials, to_node) {
+                        Ok(shape) if fits_unscaled(kind) => *fresh.entry(key).or_insert(shape),
+                        Ok(shape) => *fresh.entry(key).or_insert(without_scale(shape, scale)),
                         Err(message) => return Err(fail(self, &fresh, &node.path, message)),
                     }
                 }
             };
-            let mut collider = shape;
-            if let crate::d3::Shape::Mesh(mesh) = collider.shape
-                && scale != Vec3::ONE
-            {
-                collider.shape = crate::d3::Shape::ScaledMesh { mesh, scale };
-            }
-            collider.sensor = node.props.sensor;
-            collider.groups = CollisionGroups::new(
-                node.props.collision_layers.unwrap_or(u32::MAX),
-                node.props.collides_with.unwrap_or(u32::MAX),
-            );
-            let body = match node.props.body.unwrap_or_default() {
-                NodeBody::Dynamic => RigidBody::dynamic(),
-                NodeBody::Kinematic => RigidBody::kinematic(),
-                _ => RigidBody::fixed(),
-            };
-            out.push(ColliderPlan {
-                node: i,
-                collider,
-                body,
-            });
+            out.push(ColliderPlan::new(i, shape, &node.props, by_clip));
         }
         Ok((out, fresh))
+    }
+
+    /// The one collider of node `i`'s parts, or the part that can't be one
+    /// and why. Shared as in [`Ctx::gltf_colliders`].
+    #[cfg(feature = "physics3d")]
+    fn join_parts(
+        &mut self,
+        plan: &Plan,
+        i: usize,
+        nodes: &[LoadedNode],
+        materials: &[SurfaceId],
+        made: &HashMap<ShapeKey, crate::d3::Collider>,
+        fresh: &mut HashMap<ShapeKey, crate::d3::Collider>,
+    ) -> Result<crate::d3::Collider, (usize, &'static str)> {
+        let mut keys = Vec::new();
+        let mut shapes = Vec::new();
+        let parts = plan.parts(i);
+        for &(part, at) in &parts {
+            let Some(mesh) = &nodes[part].mesh else {
+                return Err((part, "\"ponko:collider\" needs a mesh to fit"));
+            };
+            let kind = plan.nodes[part].props.collider.unwrap_or(NodeCollider::Hull);
+            let source = nodes[part].same_mesh_as.unwrap_or(part);
+            keys.push(ShapeKey::new(source, kind, Vec3::ONE, &at));
+            shapes.push(gltf_parts::Shape {
+                kind,
+                at,
+                mesh: &mesh.data,
+                surfaces: gltf_parts::surfaces(&mesh.parts, materials),
+            });
+        }
+        let key = ShapeKey::joined(keys);
+        if let Some(&shape) = made.get(&key).or_else(|| fresh.get(&key)) {
+            return Ok(shape);
+        }
+        let data = gltf_parts::join(&shapes).map_err(|(k, message)| (parts[k].0, message))?;
+        let shape = crate::d3::Collider::mesh(self.physics3d.add_mesh(&data));
+        fresh.insert(key, shape);
+        Ok(shape)
     }
 
     /// A collider of `kind` fitted to `mesh`'s corners moved by `to_node`
@@ -1451,33 +1854,31 @@ impl Ctx {
     fn fit_collider(
         &mut self,
         kind: NodeCollider,
-        mesh: &MeshData,
+        node: &NodeMesh,
+        materials: &[SurfaceId],
         to_node: Mat4,
     ) -> Result<crate::d3::Collider, &'static str> {
-        use crate::d3::Collider;
+        use crate::d3::{Collider, CollisionMeshData};
+        let mesh = &node.data;
         let corners: Vec<Vec3> = mesh.positions.iter().map(|&p| to_node.transform_point3(p)).collect();
-        let (center, size) = bounds(&corners);
+        if let Some(shape) = fit_primitive(kind, &corners) {
+            return Ok(shape);
+        }
         Ok(match kind {
-            NodeCollider::Box => Collider::cuboid(size).offset(center),
-            NodeCollider::Sphere => {
-                let radius = corners.iter().map(|p| p.distance(center)).fold(0.0, f32::max);
-                Collider::sphere(radius).offset(center)
-            }
-            NodeCollider::Capsule => {
-                let radius = (size.x.max(size.z) * 0.5).max(1e-3);
-                Collider::capsule((size.y - 2.0 * radius).max(0.0), radius).offset(center)
-            }
-            NodeCollider::Hull => match self.physics3d.convex_hull(&corners) {
-                Some(shape) => Collider::mesh(shape),
-                None => return Err("its mesh has no volume for a convex hull"),
-            },
             NodeCollider::Trimesh => {
                 let triangles: Vec<[u32; 3]> = mesh.indices.as_chunks::<3>().0.to_vec();
-                match self.physics3d.trimesh(&corners, &triangles) {
-                    Some(shape) => Collider::mesh(shape),
+                match CollisionMeshData::trimesh(&corners, &triangles) {
+                    Some(shape) => {
+                        let shape = shape.made_of(gltf_parts::surfaces(&node.parts, materials));
+                        Collider::mesh(self.physics3d.add_mesh(&shape))
+                    }
                     None => return Err("its mesh has no triangles to collide with"),
                 }
             }
+            _ => match self.physics3d.convex_hull(&corners) {
+                Some(shape) => Collider::mesh(shape),
+                None => return Err("its mesh has no volume for a convex hull"),
+            },
         })
     }
 
@@ -1501,6 +1902,7 @@ impl Ctx {
         self.world.remove::<crate::d3::SpotLight>(e);
         self.world.remove::<SpawnPoint>(e);
         self.world.remove::<Attached3D>(e);
+        GltfMotion::clear(&mut self.world, e);
         #[cfg(feature = "physics3d")]
         {
             self.world.remove::<crate::d3::Collider>(e);
@@ -1567,6 +1969,7 @@ impl Ctx {
                     lighting.sun_color = color;
                     lighting.sun_intensity = intensity;
                 }
+                _ => {}
             }
         }
     }

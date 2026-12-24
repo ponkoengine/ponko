@@ -9,7 +9,8 @@
 use glam::{Vec2, Vec3};
 
 use super::gamepad_extras::{GamepadOutput, GamepadTouchpadFinger};
-use super::{Gamepad, GamepadAxis, GamepadButton, Input, MAX_GAMEPADS};
+use super::since::Since;
+use super::{Gamepad, GamepadAxis, GamepadButton, Input, KeyboardHalf, MAX_GAMEPADS};
 use crate::actions::PRESS_THRESHOLD;
 
 /// The button-label family of a controller, for prompts: which name and
@@ -439,6 +440,10 @@ pub enum InputDevice {
     KeyboardMouse,
     /// One gamepad, by slot.
     Gamepad(Gamepad),
+    /// Half of the keyboard, for two players on one. Only
+    /// [`Input::assign_player`] takes it: [`Input::last_device`] is
+    /// `KeyboardMouse` for every key.
+    KeyboardHalf(KeyboardHalf),
 }
 
 impl InputDevice {
@@ -452,6 +457,15 @@ impl InputDevice {
         match self {
             InputDevice::Gamepad(pad) => Some(pad),
             _ => None,
+        }
+    }
+
+    /// Whether both have a key or button in common: the whole keyboard and
+    /// half of it.
+    fn overlaps(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::KeyboardMouse, Self::KeyboardHalf(_)) | (Self::KeyboardHalf(_), Self::KeyboardMouse) => true,
+            _ => self == other,
         }
     }
 }
@@ -475,26 +489,39 @@ pub(crate) struct Controllers {
     pub(crate) rumble: [ActiveRumble; MAX_GAMEPADS],
     pub(crate) output: [GamepadOutput; MAX_GAMEPADS],
     pub(crate) touchpad: [[GamepadTouchpadFinger; 2]; MAX_GAMEPADS],
-    pub(crate) touchpad_events: Vec<(Gamepad, u8, GamepadTouchpadFinger)>,
-    players: [Option<InputDevice>; MAX_PLAYERS],
+    pub(crate) touchpad_events: Since<Vec<(Gamepad, u8, GamepadTouchpadFinger)>>,
+    pub(super) players: crate::actions::Players,
     last_device: InputDevice,
-    last_device_changed: bool,
-    connected_now: [bool; MAX_GAMEPADS],
-    disconnected_now: [bool; MAX_GAMEPADS],
+    last_device_changed: Since<bool>,
+    /// The game is played as on a device with only these controls
+    /// (`crate::device`): the keyboard and mouse of this machine work, and
+    /// nothing on the screen shows it.
+    pub(super) pretend: Option<crate::ui::UiDevice>,
+    connected_now: Since<[bool; MAX_GAMEPADS]>,
+    disconnected_now: Since<[bool; MAX_GAMEPADS]>,
 }
 
 impl Controllers {
     pub(super) fn end_frame(&mut self) {
-        self.last_device_changed = false;
-        self.touchpad_events.clear();
-        self.connected_now = [false; MAX_GAMEPADS];
-        self.disconnected_now = [false; MAX_GAMEPADS];
+        self.last_device_changed.frame = false;
+        self.touchpad_events.frame.clear();
+        self.connected_now.frame = [false; MAX_GAMEPADS];
+        self.disconnected_now.frame = [false; MAX_GAMEPADS];
+    }
+
+    pub(super) fn end_tick(&mut self) {
+        self.last_device_changed.tick = false;
+        self.connected_now.tick = [false; MAX_GAMEPADS];
+        self.disconnected_now.tick = [false; MAX_GAMEPADS];
     }
 
     pub(super) fn used(&mut self, device: InputDevice) {
+        if self.pretend == Some(crate::ui::UiDevice::Controller) && device.gamepad().is_none() {
+            return;
+        }
         if self.last_device != device {
             self.last_device = device;
-            self.last_device_changed = true;
+            self.last_device_changed.both(|c| *c = true);
         }
     }
 
@@ -505,7 +532,7 @@ impl Controllers {
         self.rumble[slot] = ActiveRumble::default();
         self.output[slot] = GamepadOutput::default();
         self.touchpad[slot] = Default::default();
-        self.connected_now[slot] = true;
+        self.connected_now.both(|c| c[slot] = true);
     }
 
     pub(super) fn disconnected(&mut self, pad: Gamepad) {
@@ -515,7 +542,7 @@ impl Controllers {
         self.rumble[slot] = ActiveRumble::default();
         self.output[slot] = GamepadOutput::default();
         self.touchpad[slot] = Default::default();
-        self.disconnected_now[slot] = true;
+        self.disconnected_now.both(|c| c[slot] = true);
     }
 
     /// Counts the rumbles down by `dt` real seconds; those that end turn off.
@@ -552,7 +579,7 @@ impl Input {
     /// use ponko::input::{ControllerFamily, FakeGamepads, GamepadInfo};
     /// let fake = FakeGamepads::new();
     /// fake.connect(GamepadInfo::new("Wireless Controller").ids(0x054c, 0x09cc));
-    /// Game::new("t", 1, 1).gamepad_backend(fake.clone()).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).gamepad_backend(fake.clone()).run_headless_with(0, |ctx| {
     ///     let pad = ctx.input.gamepads()[0];
     ///     assert_eq!(ctx.input.gamepad_info(pad).unwrap().family, ControllerFamily::PlayStation);
     /// });
@@ -573,7 +600,12 @@ impl Input {
     /// ```
     #[must_use]
     pub fn gamepad_family(&self, pad: Gamepad) -> ControllerFamily {
-        self.gamepad_info(pad).map_or(ControllerFamily::Generic, |i| i.family)
+        // A handheld's own buttons are labelled as Xbox's are.
+        let none = match self.controllers.pretend {
+            Some(crate::ui::UiDevice::Controller) => ControllerFamily::Xbox,
+            _ => ControllerFamily::Generic,
+        };
+        self.gamepad_info(pad).map_or(none, |i| i.family)
     }
 
     /// Overrides the prompt family of a connected `pad` (a "button style"
@@ -605,7 +637,7 @@ impl Input {
     /// # }
     /// ```
     pub fn gamepads_connected(&self) -> impl Iterator<Item = Gamepad> + '_ {
-        slots_set(&self.controllers.connected_now)
+        slots_set(self.controllers.connected_now.of(self.reader))
     }
 
     /// The pads that disconnected this frame, by slot. Their held buttons
@@ -622,7 +654,7 @@ impl Input {
     /// # }
     /// ```
     pub fn gamepads_disconnected(&self) -> impl Iterator<Item = Gamepad> + '_ {
-        slots_set(&self.controllers.disconnected_now)
+        slots_set(self.controllers.disconnected_now.of(self.reader))
     }
 
     /// Starts `rumble` on `pad`, replacing what it was playing. It plays for
@@ -636,7 +668,7 @@ impl Input {
     /// use ponko::input::{FakeGamepads, GamepadInfo, Rumble};
     /// let fake = FakeGamepads::new();
     /// let device = fake.connect(GamepadInfo::new("Pad"));
-    /// Game::new("t", 1, 1).gamepad_backend(fake.clone()).run_headless(2, |ctx| {
+    /// Game::new("t", 1, 1).gamepad_backend(fake.clone()).run_headless_with(2, |ctx| {
     ///     let pad = ctx.input.gamepads()[0];
     ///     ctx.input.rumble(pad, Rumble::new(1.0, 0.5).seconds(10.0));
     /// });
@@ -710,7 +742,7 @@ impl Input {
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
     /// use ponko::input::{Gamepad, GamepadButton, InputDevice};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let pad = Gamepad::from_slot(0).unwrap();
     ///     ctx.input.feed(InputEvent::GamepadButton(pad, GamepadButton::South, true));
     ///     assert_eq!(ctx.input.last_device(), InputDevice::Gamepad(pad));
@@ -734,7 +766,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn last_device_changed(&self) -> bool {
-        self.controllers.last_device_changed
+        *self.controllers.last_device_changed.of(self.reader)
     }
 
     /// Gives `player` (`0..MAX_PLAYERS`) the `device`, taking it from any
@@ -742,10 +774,13 @@ impl Input {
     /// player number out of range. A pad keeps its player while unplugged
     /// and when it reconnects into its old slot.
     ///
+    /// Two can share a keyboard with a [half](KeyboardHalf) each. Someone
+    /// who had the whole keyboard keeps the other half.
+    ///
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::input::{Gamepad, InputDevice};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let pad = InputDevice::Gamepad(Gamepad::from_slot(0).unwrap());
     ///     assert!(ctx.input.assign_player(1, pad));
     ///     assert_eq!(ctx.input.player_device(1), Some(pad));
@@ -759,11 +794,16 @@ impl Input {
             return false;
         }
         for p in &mut self.controllers.players {
-            if *p == Some(device) {
-                *p = None;
-            }
+            *p = match (*p, device) {
+                (Some(InputDevice::KeyboardMouse), InputDevice::KeyboardHalf(half)) => {
+                    Some(InputDevice::KeyboardHalf(half.other()))
+                }
+                (Some(had), _) if had.overlaps(device) => None,
+                (had, _) => had,
+            };
         }
         self.controllers.players[player] = Some(device);
+        self.refresh_actions_for(true);
         true
     }
 
@@ -781,6 +821,7 @@ impl Input {
         if let Some(p) = self.controllers.players.get_mut(player) {
             *p = None;
         }
+        self.refresh_actions_for(true);
     }
 
     /// The device `player` holds, if any.
@@ -796,7 +837,8 @@ impl Input {
         self.controllers.players.get(player).copied().flatten()
     }
 
-    /// The player that holds `device`, if any.
+    /// The player that holds `device`, if any. Half a keyboard is held by
+    /// whoever has all of it too, and the keyboard by the first with a half.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -806,7 +848,10 @@ impl Input {
     /// ```
     #[must_use]
     pub fn player_of(&self, device: InputDevice) -> Option<usize> {
-        self.controllers.players.iter().position(|&p| p == Some(device))
+        self.controllers
+            .players
+            .iter()
+            .position(|p| p.is_some_and(|had| had.overlaps(device)))
     }
 
     /// Whether `player` holds a device that is there now: the keyboard and
@@ -854,7 +899,7 @@ impl Input {
     ///         ctx.input.assign_player(player, InputDevice::Gamepad(pad));
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).sim_system(join).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).sim_system(join).run_headless(1);
     /// ```
     #[must_use]
     pub fn join_pressed(&self, button: GamepadButton) -> Option<Gamepad> {

@@ -4,7 +4,7 @@
 //! just those instances (`Graphics::set_instance_transforms`), on the
 //! GPU-driven and the CPU path. No window is opened. Run explicitly, in
 //! release:
-//! `cargo test --release --lib --features 3d instance_moves_benchmark -- --ignored --nocapture`.
+//! `cargo test --release --lib --features gpu-tests instance_moves_benchmark -- --ignored --nocapture`.
 //! The results are in `crates/ponko_bench/INSTANCE_MOVES.md`.
 use super::gpu3d::BatchPath;
 use super::static_batch_render_test::{BatchRig, RigSetup};
@@ -71,10 +71,10 @@ fn run(path: BatchPath, mode: Mode) -> Option<Measured> {
     rig.keep_order = true;
     let mesh = rig.mesh(
         &MeshData::cube(0.3),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.scene3d.lighting.shadows = true;
     rig.ctx.scene3d.lighting.shadow_distance = 80.0;

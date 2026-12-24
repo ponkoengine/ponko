@@ -1,13 +1,13 @@
 //! The 3D editor's math: picking with the mouse, the move / rotate / scale
 //! gizmo with snapping in world or local space, and the fly camera. No
-//! egui and no window: the inspector draws and drives it, the control
-//! endpoint's `editor.*` methods use the same functions, and the tests run
-//! it headless.
+//! egui and no window: the inspector and the control endpoint's `editor.*`
+//! methods use it, and the tests run it headless.
 
 use glam::{EulerRot, Quat, Vec2, Vec3};
 use ponko_ecs::{Entity, World};
 
 use crate::d3::{Camera, Transform};
+use crate::hierarchy::{Disabled, Hidden};
 
 /// A ray from `from` along the unit vector `dir`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -35,10 +35,6 @@ impl Ray {
     }
 }
 
-/// How far around an entity without a model (a light, an empty group) a
-/// ray picks it, in world units, times its largest scale.
-pub(crate) const EMPTY_RADIUS: f32 = 0.25;
-
 /// What a ray hit: the entity, how far along the ray, and where.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Hit {
@@ -46,6 +42,10 @@ pub(crate) struct Hit {
     pub distance: f32,
     pub point: Vec3,
 }
+
+/// How far around an entity without a model (a light, an empty group) a
+/// ray picks it, in world units, times its largest scale.
+const EMPTY_RADIUS: f32 = 0.25;
 
 /// How far along `ray` it enters the sphere; `0` when it starts inside,
 /// `None` when it misses or the sphere is behind it.
@@ -77,29 +77,55 @@ pub(crate) fn world_sphere(world: &World, assets: &crate::three::Assets3D, e: En
     })
 }
 
-/// The entity `ray` hits first: the nearest bounding sphere it enters (of
-/// a model's mesh, or a small one around entities without a model). When
-/// two are entered at the same distance, the smaller one wins, so a small
-/// thing on a big one can be picked. `skip` is left out (the entities being
-/// dropped or dragged).
+/// How far along `ray` it meets the box around `e`'s mesh, turned as the
+/// entity is: where it enters, or from inside where it leaves. Without a
+/// mesh that has one, the same for the sphere of [`world_sphere`]. With it
+/// comes a size, to tell what is picked of two at the same place.
+fn enters(world: &World, assets: &crate::three::Assets3D, ray: &Ray, e: Entity) -> Option<(f32, f32)> {
+    let t = world.get::<Transform>(e)?;
+    let model = world.get::<crate::render::Model>(e);
+    // Where compute shaders put a mesh, only its sphere is known.
+    let model = model.filter(|m| !assets.gpu_mesh_bounds.contains_key(&m.mesh.slot()));
+    let Some((lo, hi)) = model.and_then(|m| assets.live_box(m.mesh.id)) else {
+        let (center, radius) = world_sphere(world, assets, e)?;
+        return Some((ray_sphere(ray, center, radius)?, radius));
+    };
+    let (near, far) = crate::pointer::ray_box(t, (ray.from, ray.dir), lo, hi)?;
+    let size = ((hi - lo) * t.scale / 2.0).length();
+    Some((if near >= 0.0 { near } else { far }, size))
+}
+
+/// The entity `ray` hits first: the nearest box around a model's mesh it
+/// enters, or small sphere around entities without a model. When two are
+/// entered at the same distance, the smaller one wins, so a small thing on a
+/// big one can be picked. `skip` is left out (the entities being dropped or
+/// dragged).
 pub(crate) fn pick(world: &World, assets: &crate::three::Assets3D, ray: &Ray, skip: &[Entity]) -> Option<Hit> {
+    pick_if(world, assets, ray, |e| !skip.contains(&e))
+}
+
+/// [`pick`] among those that `may` be.
+pub(crate) fn pick_if(
+    world: &World,
+    assets: &crate::three::Assets3D,
+    ray: &Ray,
+    may: impl Fn(Entity) -> bool,
+) -> Option<Hit> {
     let mut best: Option<(f32, f32, Entity)> = None;
     for a in world.raw_ref().archetypes() {
         for &e in a.entities() {
-            if skip.contains(&e) {
+            // What isn't drawn is picked in the hierarchy.
+            if !may(e) || world.has::<Hidden>(e) || world.has::<Disabled>(e) {
                 continue;
             }
-            let Some((center, radius)) = world_sphere(world, assets, e) else {
+            let Some((t, size)) = enters(world, assets, ray, e) else {
                 continue;
             };
-            let Some(t) = ray_sphere(ray, center, radius) else {
-                continue;
-            };
-            let better = best.is_none_or(|(bt, br, be)| {
-                t < bt - 1e-4 || ((t - bt).abs() <= 1e-4 && (radius < br || (radius == br && e < be)))
+            let better = best.is_none_or(|(bt, bs, be)| {
+                t < bt - 1e-4 || ((t - bt).abs() <= 1e-4 && (size < bs || (size == bs && e < be)))
             });
             if better {
-                best = Some((t, radius, e));
+                best = Some((t, size, e));
             }
         }
     }
@@ -416,102 +442,6 @@ impl Drag {
     }
 }
 
-/// The gizmo's size on screen, in pixels from its center to an axis tip.
-#[cfg(any(test, feature = "inspector"))]
-pub(crate) const GIZMO_PIXELS: f32 = 90.0;
-/// How close (pixels) the mouse must be to a handle to grab it.
-#[cfg(any(test, feature = "inspector"))]
-pub(crate) const GRAB_PIXELS: f32 = 8.0;
-/// Points per rotation ring.
-#[cfg(any(test, feature = "inspector"))]
-const RING_POINTS: usize = 48;
-
-/// Where the gizmo's parts are on screen.
-#[cfg(any(test, feature = "inspector"))]
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Layout {
-    pub center: Vec2,
-    /// Each axis' tip; `None` when behind the camera.
-    pub tips: [Option<Vec2>; 3],
-    /// The middle of each plane handle (the plane of the other two axes).
-    pub planes: [Option<Vec2>; 3],
-    /// Each axis' rotation ring, as points (rotating only).
-    pub rings: [Vec<Vec2>; 3],
-}
-
-/// Lays the gizmo for `mode` out on screen around `pivot` with `axes`;
-/// `None` when the pivot is behind the camera.
-#[cfg(any(test, feature = "inspector"))]
-pub(crate) fn layout(camera: &Camera, mode: Mode, pivot: Vec3, axes: [Vec3; 3]) -> Option<Layout> {
-    let center = world_to_screen(camera, pivot)?;
-    let length = GIZMO_PIXELS * pixel_size(camera, pivot);
-    let mut out = Layout {
-        center,
-        ..Layout::default()
-    };
-    for i in 0..3 {
-        out.tips[i] = world_to_screen(camera, pivot + axes[i] * length);
-        let (a, b) = (axes[(i + 1) % 3], axes[(i + 2) % 3]);
-        out.planes[i] = world_to_screen(camera, pivot + (a + b) * length * 0.3);
-        if mode == Mode::Rotate {
-            out.rings[i] = (0..=RING_POINTS)
-                .filter_map(|k| {
-                    let t = k as f32 / RING_POINTS as f32 * std::f32::consts::TAU;
-                    world_to_screen(camera, pivot + (a * t.cos() + b * t.sin()) * length)
-                })
-                .collect();
-        }
-    }
-    Some(out)
-}
-
-/// Distance from `p` to the segment `a`–`b`.
-#[cfg(any(test, feature = "inspector"))]
-pub(crate) fn to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
-    let ab = b - a;
-    let t = if ab.length_squared() < 1e-6 {
-        0.0
-    } else {
-        ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
-    };
-    p.distance(a + ab * t)
-}
-
-/// The handle under window point `mouse`, if any: the center first, then
-/// the plane handles, then the nearest axis (or ring).
-#[cfg(any(test, feature = "inspector"))]
-pub(crate) fn hit(layout: &Layout, mode: Mode, mouse: Vec2) -> Option<Handle> {
-    if mode == Mode::Rotate {
-        let mut best: Option<(f32, usize)> = None;
-        for (i, ring) in layout.rings.iter().enumerate() {
-            for pair in ring.windows(2) {
-                let d = to_segment(mouse, pair[0], pair[1]);
-                if d <= GRAB_PIXELS && best.is_none_or(|(b, _)| d < b) {
-                    best = Some((d, i));
-                }
-            }
-        }
-        return best.map(|(_, i)| Handle::Axis(i));
-    }
-    if mouse.distance(layout.center) <= GRAB_PIXELS {
-        return Some(Handle::Center);
-    }
-    for (n, at) in layout.planes.iter().enumerate() {
-        if at.is_some_and(|at| mouse.distance(at) <= GRAB_PIXELS) {
-            return Some(Handle::Plane(n));
-        }
-    }
-    let mut best: Option<(f32, usize)> = None;
-    for (i, tip) in layout.tips.iter().enumerate() {
-        let Some(tip) = *tip else { continue };
-        let d = to_segment(mouse, layout.center, tip);
-        if d <= GRAB_PIXELS && best.is_none_or(|(b, _)| d < b) {
-            best = Some((d, i));
-        }
-    }
-    best.map(|(_, i)| Handle::Axis(i))
-}
-
 /// Radians the fly camera turns per pixel the mouse moves.
 pub(crate) const LOOK_SPEED: f32 = 0.004;
 
@@ -807,31 +737,6 @@ mod tests {
             )
             .is_none()
         );
-    }
-
-    #[test]
-    fn the_handle_under_the_mouse_is_found_on_screen() {
-        let camera = camera();
-        let pivot = Vec3::ZERO;
-        let l = layout(&camera, Mode::Translate, pivot, axes(Space::World, Quat::IDENTITY)).unwrap();
-        assert_eq!(hit(&l, Mode::Translate, l.center), Some(Handle::Center));
-        let x_tip = l.tips[0].unwrap();
-        assert!(
-            (x_tip.x - l.center.x - GIZMO_PIXELS).abs() < 1.0,
-            "a fixed size on screen"
-        );
-        let on_x = l.center.lerp(x_tip, 0.8);
-        assert_eq!(hit(&l, Mode::Translate, on_x), Some(Handle::Axis(0)));
-        let on_y = l.center.lerp(l.tips[1].unwrap(), 0.8);
-        assert_eq!(hit(&l, Mode::Translate, on_y), Some(Handle::Axis(1)));
-        assert_eq!(hit(&l, Mode::Translate, l.planes[2].unwrap()), Some(Handle::Plane(2)));
-        assert_eq!(hit(&l, Mode::Translate, l.center + Vec2::new(-60.0, 60.0)), None);
-
-        let r = layout(&camera, Mode::Rotate, pivot, axes(Space::World, Quat::IDENTITY)).unwrap();
-        // The Z ring faces the camera: a circle of GIZMO_PIXELS around the center.
-        let on_ring = r.center + Vec2::new(GIZMO_PIXELS, 0.0).rotate(Vec2::from_angle(0.7));
-        assert_eq!(hit(&r, Mode::Rotate, on_ring), Some(Handle::Axis(2)));
-        assert_eq!(hit(&r, Mode::Rotate, r.center + Vec2::new(30.0, 30.0)), None);
     }
 
     #[test]

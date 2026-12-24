@@ -137,7 +137,7 @@ impl Input {
     /// `(gamepad, finger slot, contact)`. The finger slot is 0 or 1.
     #[must_use]
     pub fn gamepad_touchpad_events(&self) -> &[(Gamepad, u8, GamepadTouchpadFinger)] {
-        &self.controllers.touchpad_events
+        self.controllers.touchpad_events.of(self.reader)
     }
 
     pub(crate) fn set_gamepad_touchpad_finger(&mut self, pad: Gamepad, finger: u8, contact: GamepadTouchpadFinger) {
@@ -158,7 +158,9 @@ impl Input {
         if contact.down {
             self.controllers.used(InputDevice::Gamepad(pad));
         }
-        self.controllers.touchpad_events.push((pad, finger, contact));
+        self.controllers
+            .touchpad_events
+            .both(|e| e.push((pad, finger, contact)));
         self.record(InputEvent::GamepadTouchpad(pad, finger, contact));
     }
 }

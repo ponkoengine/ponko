@@ -199,7 +199,7 @@ pub struct Waves {
 }
 
 /// Sent when an enemy dies.
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Died {
     /// Who.
     pub name: String,
@@ -467,7 +467,7 @@ pub struct Spikes;
 pub const SPIKES_RADIUS: f32 = 20.0;
 
 /// Sent when spikes take the player's points.
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Hurt {
     /// Points lost.
     pub lost: u32,
@@ -476,7 +476,7 @@ pub struct Hurt {
 }
 
 /// Sent when a coin is collected.
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Collected {
     /// Points it gave.
     pub value: u32,
@@ -596,7 +596,7 @@ pub struct Ball {
 }
 
 /// Sent when a ball lands.
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Landed {
     /// Where.
     pub x: f32,
@@ -817,7 +817,7 @@ pub struct Gate {
 }
 
 /// Sent when a walker reaches the gate.
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Breached {
     /// When.
     pub tick: u64,

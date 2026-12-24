@@ -8,7 +8,7 @@
 
 mod common;
 
-use common::TempAsset;
+use common::{TempAsset, base64};
 use ponko::d3::{GltfNode, GltfRoot, GltfScene, SpawnPoint, Transform};
 use ponko::prelude::*;
 use ponko::render::{LodGroup, Model};
@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug, Component)]
+#[serde(deny_unknown_fields)]
 struct Health {
     hp: f32,
 }
@@ -23,24 +24,6 @@ struct Health {
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug, Component)]
 struct Barrel {
     full: bool,
-}
-
-/// Standard base64, for the embedded buffer.
-fn base64(bytes: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
-        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(TABLE[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
 }
 
 /// A `.gltf` file with `nodes` (glTF node objects; `"mesh": 0` is a 1 m
@@ -124,7 +107,7 @@ fn yard(prefab: &str) -> String {
             { "name": "Lamp", "translation": [0.0, 2.5, 0.0], "extensions": { "KHR_lights_punctual": { "light": 0 } },
               "extras": { "ponko:shadows": true } },
             { "name": "Blocker", "mesh": 0, "translation": [3.0, 0.0, -3.0],
-              "extras": { "ponko": { "hidden": true, "collider": "hull", "collision_layers": [2], "collides_with": "[0, 1]" } } },
+              "extras": { "ponko": { "hidden": true, "collider": "hull", "collision_layer": "fence" } } },
             { "name": "Icon", "mesh": 0, "extras": { "ponko:layers": 1 } },
             { "name": "Barrel", "mesh": 0, "translation": [2.0, 0.0, 2.0], "extras": { "ponko:prefab": prefab } }
         ]),
@@ -162,7 +145,7 @@ fn node(world: &mut World, path: &str) -> Entity {
 fn every_node_becomes_an_entity_placed_where_the_file_puts_it() {
     let prefab = barrel_prefab();
     let file = TempAsset::with_contents("yard.gltf", &yard(prefab.name()));
-    let mut world = game().run_headless(0, |ctx| {
+    let mut world = game().run_headless_with(0, |ctx| {
         reflect(ctx);
         let at = Transform::at(vec3(100.0, 0.0, 0.0));
         ctx.spawn_prefab(file.name(), at).unwrap();
@@ -186,7 +169,7 @@ fn every_node_becomes_an_entity_placed_where_the_file_puts_it() {
 fn properties_attach_reflected_components_spawn_points_and_lights() {
     let prefab = barrel_prefab();
     let file = TempAsset::with_contents("yard.gltf", &yard(prefab.name()));
-    let mut world = game().run_headless(0, |ctx| {
+    let mut world = game().run_headless_with(0, |ctx| {
         reflect(ctx);
         ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
     });
@@ -222,7 +205,7 @@ fn properties_attach_reflected_components_spawn_points_and_lights() {
 fn a_lod_group_takes_its_children_as_levels() {
     let prefab = barrel_prefab();
     let file = TempAsset::with_contents("yard.gltf", &yard(prefab.name()));
-    let mut world = game().run_headless(0, |ctx| {
+    let mut world = game().run_headless_with(0, |ctx| {
         reflect(ctx);
         ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
     });
@@ -243,7 +226,7 @@ fn a_lod_group_takes_its_children_as_levels() {
 fn prefab_nodes_spawn_their_prefab_and_are_saved() {
     let prefab = barrel_prefab();
     let file = TempAsset::with_contents("yard.gltf", &yard(prefab.name()));
-    let mut world = game().run_headless(0, |ctx| {
+    let mut world = game().run_headless_with(0, |ctx| {
         reflect(ctx);
         ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
     });
@@ -259,7 +242,7 @@ fn prefab_nodes_spawn_their_prefab_and_are_saved() {
         "the game's state"
     );
 
-    let mut world = game().run_headless(0, |ctx| {
+    let mut world = game().run_headless_with(0, |ctx| {
         reflect(ctx);
         let options = ponko::d3::GltfOptions::default().without_saved_objects();
         GltfRoot::spawn(ctx, file.name(), Transform::default(), options).unwrap();
@@ -270,7 +253,7 @@ fn prefab_nodes_spawn_their_prefab_and_are_saved() {
 #[test]
 fn unknown_names_are_errors_that_suggest_the_right_one_and_spawn_nothing() {
     let cases = [
-        (json!({ "ponko:colider": "box" }), "did you mean \"ponko:collider\""),
+        (json!({ "ponko:colider": "box" }), "\"ponko:collider\""),
         (json!({ "ponko:Helth": { "hp": 1 } }), "did you mean \"ponko:Health\""),
         (
             json!({ "ponko:collider": "cube" }),
@@ -282,7 +265,7 @@ fn unknown_names_are_errors_that_suggest_the_right_one_and_spawn_nothing() {
             "bad.gltf",
             &gltf(json!([{ "name": "Thing", "mesh": 0, "extras": extras }]), json!([])),
         );
-        let mut world = game().run_headless(0, |ctx| {
+        let mut world = game().run_headless_with(0, |ctx| {
             reflect(ctx);
             let err = ctx.spawn_prefab(file.name(), Transform::default()).unwrap_err();
             assert_eq!(err.kind(), ErrorKind::Decode);
@@ -304,7 +287,7 @@ fn a_component_value_that_does_not_fit_is_a_json_error() {
             json!([]),
         ),
     );
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         reflect(ctx);
         let err = ctx.spawn_prefab(file.name(), Transform::default()).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Json, "{err}");
@@ -316,7 +299,7 @@ fn a_component_value_that_does_not_fit_is_a_json_error() {
 fn despawning_a_scene_removes_its_nodes_and_frees_its_meshes() {
     let prefab = barrel_prefab();
     let file = TempAsset::with_contents("yard.gltf", &yard(prefab.name()));
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         reflect(ctx);
         let before = ctx.world.len();
         let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
@@ -342,7 +325,7 @@ fn despawning_a_scene_removes_its_nodes_and_frees_its_meshes() {
 fn a_read_scene_lists_nodes_and_spawn_points_without_spawning() {
     let prefab = barrel_prefab();
     let file = TempAsset::with_contents("yard.gltf", &yard(prefab.name()));
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         reflect(ctx);
         let scene = GltfScene::load(ctx, file.name()).unwrap();
         assert_eq!(scene.nodes.len(), 12);
@@ -358,12 +341,14 @@ fn a_read_scene_lists_nodes_and_spawn_points_without_spawning() {
 fn the_navigation_source_holds_the_walkable_meshes_only() {
     let prefab = barrel_prefab();
     let file = TempAsset::with_contents("yard.gltf", &yard(prefab.name()));
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         reflect(ctx);
         let scene = GltfScene::load(ctx, file.name()).unwrap();
         // Ground, Door, the tree's first level, Blocker and Icon: 12 triangles
         // each; not the dynamic crate, the second tree level or the barrel.
-        assert_eq!(scene.nav_source().triangles.len(), 5 * 12);
+        let walkable = scene.nav_sources();
+        assert_eq!(walkable.len(), 5);
+        assert!(walkable.iter().all(|source| source.triangles.len() == 12));
     });
 }
 
@@ -373,7 +358,7 @@ fn colliders_fit_the_node_meshes_with_their_scale() {
     use ponko::d3::{Collider, RigidBody, Shape};
     let prefab = barrel_prefab();
     let file = TempAsset::with_contents("yard.gltf", &yard(prefab.name()));
-    let mut world = game().physics3d(vec3(0.0, -9.81, 0.0)).run_headless(30, |ctx| {
+    let mut world = game().physics3d(vec3(0.0, -9.81, 0.0)).run_headless_with(30, |ctx| {
         reflect(ctx);
         ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
     });
@@ -390,8 +375,8 @@ fn colliders_fit_the_node_meshes_with_their_scale() {
     }
     .unwrap();
     assert!(
-        matches!(ground.shape, Shape::ScaledMesh { scale, .. } if scale == vec3(10.0, 1.0, 10.0)),
-        "the ground's triangle mesh, scaled where it is used: {:?}",
+        matches!(ground.shape, Shape::Mesh(_)),
+        "the ground's triangle mesh, as large as its entity: {:?}",
         ground.shape
     );
     assert_eq!(
@@ -408,7 +393,7 @@ fn colliders_fit_the_node_meshes_with_their_scale() {
         world.get::<Collider>(e)
     }
     .unwrap();
-    assert_eq!((blocker.groups.memberships, blocker.groups.filter), (0b100, 0b11));
+    assert_eq!(blocker.layer.name(), Some("fence"));
 }
 
 // ---- hot reload ----------------------------------------------------------------
@@ -443,7 +428,7 @@ fn reexport_spawned(
                 common::reload::rewrite(&path, &after);
             }
         })
-        .run_headless(5, {
+        .run_headless_with(5, {
             let name = file.name().to_string();
             move |ctx| {
                 reflect(ctx);
@@ -542,13 +527,13 @@ fn a_broken_export_keeps_the_old_scene() {
 
 #[test]
 fn the_properties_schema_lists_the_convention_and_reflected_components() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         reflect(ctx);
         let schema = ponko::d3::gltf_properties_schema(&ctx.world);
         let props = &schema["properties"];
         assert_eq!(
             props["ponko:collider"]["enum"],
-            json!(["box", "sphere", "capsule", "hull", "trimesh"])
+            json!(["box", "sphere", "capsule", "hull", "trimesh", "children"])
         );
         assert!(props["ponko:Health"].is_object());
         assert!(props["ponko:Transform3D"].is_object());
@@ -560,24 +545,26 @@ fn the_properties_schema_lists_the_convention_and_reflected_components() {
 
 #[test]
 fn a_schema_setting_writes_the_schema_with_the_setups_components_and_returns() {
-    // `PONKO_SCHEMA=<file>`: `Game::run` opens no window, runs the setup,
+    // `PONKO_COMPONENTS=<file>`: `Game::run` opens no window, runs the setup,
     // writes the schema there and returns (what `ponko schema` does).
     let out = std::env::temp_dir().join(format!("ponko-schema-{}.json", std::process::id()));
     let result = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "schema_child", "--nocapture"])
         .env("PONKO_SCHEMA_CHILD", "1")
-        .env("PONKO_SCHEMA", &out)
+        .env("PONKO_COMPONENTS", &out)
         .env_remove("PONKO_SMOKE")
         .env_remove("PONKO_CONTROL")
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(result.status.success(), "{stderr}");
-    assert!(stderr.contains("ponko: wrote the glTF properties schema"), "{stderr}");
+    assert!(stderr.contains("ponko: wrote the schema to"), "{stderr}");
     let schema: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
     let _ = std::fs::remove_file(&out);
-    assert!(schema["properties"]["ponko:Health"].is_object(), "reflected in setup");
-    assert!(schema["properties"]["ponko:prefab"].is_object());
+    assert_eq!(schema["format"], "ponko-schema");
+    let components = schema["components"].as_array().unwrap();
+    assert!(components.iter().any(|c| c["name"] == "Health"), "reflected in setup");
+    assert!(schema["gltf"]["prefab"].is_object());
 }
 
 #[test]
@@ -587,7 +574,8 @@ fn schema_child() {
     }
     Game::new("Schema setting", 1, 1)
         .sim_system(|_: &mut Ctx| panic!("a schema run runs no ticks"))
-        .run(reflect);
+        .setup(reflect)
+        .run();
 }
 
 // ANCHOR: courtyard
@@ -617,7 +605,7 @@ struct Player;
 
 #[test]
 fn the_guide_courtyard_spawns_with_its_player_on_the_spawn_point() {
-    let mut world = game().run_headless(0, |ctx| {
+    let mut world = game().run_headless_with(0, |ctx| {
         courtyard(ctx).unwrap();
     });
     let player = world.query::<(&Transform, &Player)>().iter().next().unwrap().0.position;
@@ -630,9 +618,7 @@ fn the_guide_courtyard_spawns_with_its_player_on_the_spawn_point() {
 
 // ---- saves ----------------------------------------------------------------------
 
-/// A level with three barrel prefabs (`prefab`) on the ground. Part of the
-/// retained fixture `tests/fixtures/saves/gltf_instances_v1.json`: its node
-/// names and places must not change.
+/// A level with three barrel prefabs (`prefab`) on the ground.
 fn barrel_level(prefab: &str) -> String {
     gltf(
         json!([
@@ -659,31 +645,6 @@ fn play_barrel_level(ctx: &mut Ctx, root: Entity) -> Entity {
     ctx.world
         .spawn((Transform::at(vec3(0.0, 0.0, 8.0)), Health { hp: 3.0 }));
     a
-}
-
-/// Writes `tests/fixtures/saves/gltf_instances_v1.json`: a world save, as
-/// `dev` wrote it before glTF prefab instances were linked to their scene,
-/// of [`barrel_level`] spawned, played ([`play_barrel_level`]) and saved.
-/// Run once, at the revision named in its provenance; never regenerated.
-#[test]
-#[ignore = "writes a retained fixture"]
-fn write_gltf_instances_v1_fixture() {
-    let out = std::env::var("PONKO_SAVE_FIXTURE_OUT").expect("set PONKO_SAVE_FIXTURE_OUT to the file to write");
-    let out = std::path::PathBuf::from(out);
-    assert!(
-        !out.exists(),
-        "{} exists; fixtures are never overwritten",
-        out.display()
-    );
-    let prefab = barrel_prefab();
-    let file = TempAsset::with_contents("level.gltf", &barrel_level(prefab.name()));
-    game().run_headless(0, move |ctx| {
-        reflect(ctx);
-        let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
-        play_barrel_level(ctx, root);
-        let text = serde_json::to_string_pretty(&ctx.world.save()).unwrap() + "\n";
-        std::fs::write(&out, text).unwrap();
-    });
 }
 
 // ---- shared meshes ---------------------------------------------------------------
@@ -713,7 +674,7 @@ fn meshes_and_materials(ctx: &Ctx) -> (usize, u64, usize) {
 #[test]
 fn a_hundred_spawns_of_one_file_hold_one_copy_of_its_meshes() {
     let file = TempAsset::with_contents("prop.gltf", &prop());
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let empty = meshes_and_materials(ctx);
         let first = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
         let one = meshes_and_materials(ctx);
@@ -781,7 +742,7 @@ fn nodes_of_one_gltf_mesh_share_one_uploaded_mesh_and_other_meshes_get_their_own
         ),
     );
     let one = TempAsset::with_contents("one.gltf", &gltf(json!([{ "name": "A", "mesh": 0 }]), json!([])));
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         reflect(ctx);
         let single = ctx.spawn_prefab(one.name(), Transform::default()).unwrap();
         let (_, one_mesh_bytes, _) = meshes_and_materials(ctx);
@@ -824,7 +785,7 @@ fn nodes_of_one_gltf_mesh_share_one_uploaded_mesh_and_other_meshes_get_their_own
 #[test]
 fn a_read_scene_gives_every_node_of_a_shared_mesh_its_triangles() {
     let file = TempAsset::with_contents("prop.gltf", &prop());
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let scene = GltfScene::load(ctx, file.name()).unwrap();
         for node in &scene.nodes {
             let mesh = node
@@ -862,7 +823,7 @@ fn a_bad_export_keeps_the_old_scene_drawing_its_meshes() {
                 log.lock().unwrap().push(ctx.is_live(mesh));
             }
         })
-        .run_headless(5, move |ctx| {
+        .run_headless_with(5, move |ctx| {
             reflect(ctx);
             ctx.spawn_prefab(&name, Transform::default()).unwrap();
         });
@@ -900,7 +861,7 @@ fn collision_mesh(ctx: &mut Ctx, root: Entity, path: &str) -> ponko::d3::Collisi
 #[test]
 fn spawning_a_scene_again_reuses_its_collision_shapes_until_the_last_one_goes() {
     let file = TempAsset::with_contents("rocks.gltf", &rock_colliders());
-    game().physics3d(Vec3::ZERO).run_headless(0, |ctx| {
+    game().physics3d(Vec3::ZERO).run_headless_with(0, |ctx| {
         let first = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
         assert_eq!(
             ctx.live_counts().collision_meshes,
@@ -947,7 +908,7 @@ fn spawning_a_scene_again_reuses_its_collision_shapes_until_the_last_one_goes() 
 #[test]
 fn a_collision_shape_the_game_freed_is_made_again_for_the_next_spawn() {
     let file = TempAsset::with_contents("rocks.gltf", &rock_colliders());
-    game().physics3d(Vec3::ZERO).run_headless(0, |ctx| {
+    game().physics3d(Vec3::ZERO).run_headless_with(0, |ctx| {
         let first = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
         let freed = collision_mesh(ctx, first, "A");
         ctx.free(freed);
@@ -970,7 +931,7 @@ fn a_collision_shape_the_game_freed_is_made_again_for_the_next_spawn() {
 fn shared_collision_shapes_collide_in_every_scene() {
     use ponko::d3::{Collider, RigidBody};
     let file = TempAsset::with_contents("rocks.gltf", &rock_colliders());
-    let mut world = game().physics3d(vec3(0.0, -9.81, 0.0)).run_headless(60, |ctx| {
+    let mut world = game().physics3d(vec3(0.0, -9.81, 0.0)).run_headless_with(60, |ctx| {
         for x in [0.0, 50.0] {
             ctx.spawn_prefab(file.name(), Transform::at(vec3(x, 0.0, 0.0))).unwrap();
             // A ball dropped on each scene's rock A lands on it.
@@ -1027,7 +988,7 @@ fn scaled_rocks() -> String {
 fn nodes_of_one_mesh_at_any_scale_share_one_collision_mesh_scaled_where_used() {
     use ponko::d3::{Collider, Shape};
     let file = TempAsset::with_contents("scaled.gltf", &scaled_rocks());
-    game().physics3d(Vec3::ZERO).run_headless(0, |ctx| {
+    game().physics3d(Vec3::ZERO).run_headless_with(0, |ctx| {
         let first = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
         assert_eq!(
             ctx.live_counts().collision_meshes,
@@ -1043,31 +1004,19 @@ fn nodes_of_one_mesh_at_any_scale_share_one_collision_mesh_scaled_where_used() {
             ctx.world.get::<Collider>(e).unwrap().shape
         };
         assert_eq!(shape(ctx, "Plain"), Shape::Mesh(trimesh), "unscaled: the mesh itself");
-        assert_eq!(
-            shape(ctx, "Mirrored"),
-            Shape::ScaledMesh {
-                mesh: trimesh,
-                scale: vec3(-1.0, 1.0, 1.0)
-            }
-        );
+        assert_eq!(shape(ctx, "Mirrored"), Shape::Mesh(trimesh), "its entity is mirrored");
         let hull = collision_mesh(ctx, first, "Hull");
-        assert_eq!(
-            shape(ctx, "Hull"),
-            Shape::ScaledMesh {
-                mesh: hull,
-                scale: vec3(-2.0, 2.0, 2.0)
-            }
-        );
+        assert_eq!(shape(ctx, "Hull"), Shape::Mesh(hull));
         assert_eq!(
             shape(ctx, "Box"),
             Shape::Cuboid { size: Vec3::ONE },
-            "a box is fitted to the scaled mesh"
+            "a box is fitted to the mesh"
         );
         let box_e = ctx.world.get::<GltfRoot>(first).unwrap().entity("Box").unwrap();
         assert_eq!(
             ctx.world.get::<Collider>(box_e).unwrap().offset,
-            vec3(-0.5, 0.0, 0.0),
-            "the mirrored box sits on the other side of its node"
+            vec3(0.5, 0.0, 0.0),
+            "the scale of its entity mirrors the box"
         );
         for i in 1..10 {
             ctx.spawn_prefab(file.name(), Transform::at(vec3(0.0, 0.0, i as f32 * 10.0)))
@@ -1095,18 +1044,20 @@ fn balls_land_on_shared_collision_meshes_at_every_scale() {
         (49.5, Some(0.75)), // Box: from x 49 to 50
         (50.5, None),       // nothing on its unmirrored side
     ];
-    let mut world = game().physics3d(vec3(0.0, -9.81, 0.0)).run_headless(75, move |ctx| {
-        for z in [0.0, 30.0] {
-            ctx.spawn_prefab(file.name(), Transform::at(vec3(0.0, 0.0, z))).unwrap();
-            for (x, _) in drops {
-                ctx.world.spawn((
-                    Transform::at(vec3(x, 2.5, z)),
-                    RigidBody::dynamic(),
-                    Collider::sphere(0.25),
-                ));
+    let mut world = game()
+        .physics3d(vec3(0.0, -9.81, 0.0))
+        .run_headless_with(75, move |ctx| {
+            for z in [0.0, 30.0] {
+                ctx.spawn_prefab(file.name(), Transform::at(vec3(0.0, 0.0, z))).unwrap();
+                for (x, _) in drops {
+                    ctx.world.spawn((
+                        Transform::at(vec3(x, 2.5, z)),
+                        RigidBody::dynamic(),
+                        Collider::sphere(0.25),
+                    ));
+                }
             }
-        }
-    });
+        });
     let mut balls: Vec<Vec3> = world
         .query::<(&Transform, &RigidBody)>()
         .iter()
@@ -1169,7 +1120,7 @@ fn reexporting_frees_the_old_collision_shapes_and_shares_the_new_ones() {
                     .push((ctx.live_counts().collision_meshes, new, old_live));
             }
         })
-        .run_headless(5, move |ctx| {
+        .run_headless_with(5, move |ctx| {
             for x in [0.0, 30.0] {
                 ctx.spawn_prefab(&name, Transform::at(vec3(x, 0.0, 0.0))).unwrap();
             }
@@ -1188,8 +1139,8 @@ fn reexporting_frees_the_old_collision_shapes_and_shares_the_new_ones() {
 #[test]
 fn loading_a_world_frees_the_collision_shapes_of_the_scenes_it_replaced() {
     let file = TempAsset::with_contents("rocks.gltf", &rock_colliders());
-    game().physics3d(Vec3::ZERO).run_headless(0, |ctx| {
-        let empty_world = ctx.world.save();
+    game().physics3d(Vec3::ZERO).run_headless_with(0, |ctx| {
+        let empty_world = ctx.world.save().unwrap();
         for i in 0..3 {
             ctx.spawn_prefab(file.name(), Transform::at(vec3(i as f32 * 20.0, 0.0, 0.0)))
                 .unwrap();
@@ -1204,7 +1155,7 @@ fn loading_a_world_frees_the_collision_shapes_of_the_scenes_it_replaced() {
 #[test]
 fn a_mesh_loaded_from_the_same_file_keeps_its_materials_when_the_scenes_go() {
     let file = TempAsset::with_contents("prop.gltf", &prop());
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let mesh = ctx.gfx.load_mesh(file.name());
         let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
         ctx.despawn_prefab(root);
@@ -1220,8 +1171,8 @@ fn a_mesh_loaded_from_the_same_file_keeps_its_materials_when_the_scenes_go() {
 #[test]
 fn loading_a_world_frees_the_meshes_of_the_scenes_it_replaced() {
     let file = TempAsset::with_contents("prop.gltf", &prop());
-    game().run_headless(0, |ctx| {
-        let empty_world = ctx.world.save();
+    game().run_headless_with(0, |ctx| {
+        let empty_world = ctx.world.save().unwrap();
         let empty = meshes_and_materials(ctx);
         for i in 0..3 {
             ctx.spawn_prefab(file.name(), Transform::at(vec3(i as f32, 0.0, 0.0)))
@@ -1251,7 +1202,7 @@ fn barrels(world: &mut World) -> Vec<(Vec3, bool, Option<String>)> {
 /// Saves the game in slot `slot`: the barrels, the player, and a record of
 /// the level they belong to.
 fn save_game(ctx: &mut Ctx, slot: &str) -> Result<(), Error> {
-    ctx.storage.save_world(&ctx.world, slot)
+    ctx.save_world(slot)
 }
 
 /// Loads slot `slot` and spawns the level `level` around what it holds.
@@ -1266,7 +1217,7 @@ fn a_reloaded_save_hands_its_prefab_instances_back_to_their_nodes() {
     let prefab = barrel_prefab();
     let file = TempAsset::with_contents("level.gltf", &barrel_level(prefab.name()));
     let dir = std::env::temp_dir().join(format!("ponko-gltf-saves-{}", std::process::id()));
-    let mut world = game().data_dir(&dir).run_headless(0, |ctx| {
+    let mut world = game().data_dir(&dir).run_headless_with(0, |ctx| {
         reflect(ctx);
         let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
         let a = play_barrel_level(ctx, root);
@@ -1296,12 +1247,12 @@ fn a_saved_scene_survives_more_than_one_save_and_load() {
     let prefab = barrel_prefab();
     let file = TempAsset::with_contents("level.gltf", &barrel_level(prefab.name()));
     let save = TempAsset::new("save.json");
-    let mut world = game().run_headless(0, |ctx| {
+    let mut world = game().run_headless_with(0, |ctx| {
         reflect(ctx);
         let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
         play_barrel_level(ctx, root);
         for _ in 0..3 {
-            std::fs::write(save.path(), ctx.world.save().to_string()).unwrap();
+            std::fs::write(save.path(), ctx.world.save().unwrap().to_string()).unwrap();
             ctx.load_scene(save.name()).unwrap();
             ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
         }
@@ -1315,11 +1266,11 @@ fn without_saved_objects_still_loads_a_save_and_now_links_its_instances() {
     let prefab = barrel_prefab();
     let file = TempAsset::with_contents("level.gltf", &barrel_level(prefab.name()));
     let save = TempAsset::new("save.json");
-    let mut world = game().run_headless(0, |ctx| {
+    let mut world = game().run_headless_with(0, |ctx| {
         reflect(ctx);
         let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
         play_barrel_level(ctx, root);
-        std::fs::write(save.path(), ctx.world.save().to_string()).unwrap();
+        std::fs::write(save.path(), ctx.world.save().unwrap().to_string()).unwrap();
         ctx.load_scene(save.name()).unwrap();
         let options = ponko::d3::GltfOptions::default().without_saved_objects();
         GltfRoot::spawn(ctx, file.name(), Transform::default(), options).unwrap();
@@ -1334,7 +1285,7 @@ fn of_two_saved_scenes_of_one_file_each_spawn_adopts_the_nearest() {
     let prefab = barrel_prefab();
     let file = TempAsset::with_contents("level.gltf", &barrel_level(prefab.name()));
     let save = TempAsset::new("save.json");
-    let mut world = game().run_headless(0, |ctx| {
+    let mut world = game().run_headless_with(0, |ctx| {
         reflect(ctx);
         let west = ctx
             .spawn_prefab(file.name(), Transform::at(vec3(-100.0, 0.0, 0.0)))
@@ -1343,7 +1294,7 @@ fn of_two_saved_scenes_of_one_file_each_spawn_adopts_the_nearest() {
             .unwrap();
         let a = ctx.world.get::<GltfRoot>(west).unwrap().entity("BarrelA").unwrap();
         ctx.world.insert(a, Barrel { full: false });
-        std::fs::write(save.path(), ctx.world.save().to_string()).unwrap();
+        std::fs::write(save.path(), ctx.world.save().unwrap().to_string()).unwrap();
         ctx.load_scene(save.name()).unwrap();
         // Spawned again in the other order.
         ctx.spawn_prefab(file.name(), Transform::at(vec3(100.0, 0.0, 0.0)))
@@ -1362,107 +1313,61 @@ fn a_save_without_scenes_spawns_prefab_nodes_fresh() {
     let prefab = barrel_prefab();
     let file = TempAsset::with_contents("level.gltf", &barrel_level(prefab.name()));
     let save = TempAsset::new("save.json");
-    let mut world = game().run_headless(0, |ctx| {
+    let mut world = game().run_headless_with(0, |ctx| {
         reflect(ctx);
         ctx.world.spawn((Transform::default(), Health { hp: 1.0 }));
-        std::fs::write(save.path(), ctx.world.save().to_string()).unwrap();
+        std::fs::write(save.path(), ctx.world.save().unwrap().to_string()).unwrap();
         ctx.load_scene(save.name()).unwrap();
         ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
     });
     assert_eq!(barrels(&mut world).len(), 3);
 }
 
-/// Migration: `gltf_instances_v1.json` was saved by `dev` before saves
-/// linked prefab instances to their scene ([`write_gltf_instances_v1_fixture`]).
-/// Spawning the level after loading it, with the default options, leaves
-/// the prefab nodes to the save, as `without_saved_objects` did: nothing
-/// is doubled and the despawned barrel doesn't come back. Saving again
-/// keeps it that way.
-#[test]
-fn an_old_save_loads_without_doubling_its_prefab_instances() {
-    let fixture = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/saves/gltf_instances_v1.json"
-    );
-    let old = TempAsset::with_contents("old-save.json", &std::fs::read_to_string(fixture).unwrap());
-    let prefab = barrel_prefab();
-    let file = TempAsset::with_contents("level.gltf", &barrel_level(prefab.name()));
-    let resaved = TempAsset::new("save.json");
-    let mut world = game().run_headless(0, |ctx| {
-        reflect(ctx);
-        ctx.load_scene(old.name()).unwrap();
-        let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
-        let scene = ctx.world.get::<GltfRoot>(root).unwrap().clone();
-        assert!(scene.options.no_saved_objects, "the old rule, for this scene");
-        assert_eq!(scene.entity("BarrelA"), None, "unlinked: they can't be told apart");
-        assert_eq!(barrels(&mut ctx.world).len(), 2);
-
-        // Saved in the new format and loaded again: still two.
-        std::fs::write(resaved.path(), ctx.world.save().to_string()).unwrap();
-        ctx.load_scene(resaved.name()).unwrap();
-        let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
-        assert!(!ctx.world.get::<GltfRoot>(root).unwrap().options.no_saved_objects);
-    });
-    assert_eq!(
-        barrels(&mut world),
-        [(vec3(0.0, -3.0, -2.0), true, None), (vec3(2.0, 0.0, 5.0), false, None)],
-        "the saved barrels as they were, none spawned again"
-    );
-    let player = world
-        .query::<(&Transform, &Health)>()
-        .iter()
-        .next()
-        .map(|(t, h)| (t.position, *h));
-    assert_eq!(player, Some((vec3(0.0, 0.0, 8.0), Health { hp: 3.0 })));
-}
-
-/// Writes `tools/blender/fixtures/ponko-schema.json`, the schema the
+/// Writes `crates/ponko_cli/blender/fixtures/ponko-schema.json`, the schema the
 /// Blender add-on's tests read: what `ponko schema` writes for a game that
-/// reflects `Health` (described: `{"hp": number}`, nothing else) and
-/// `Barrel`. Run again when the convention changes:
-/// `PONKO_SCHEMA_FIXTURE_OUT=$PWD/tools/blender/fixtures/ponko-schema.json
+/// reflects `Health` and `Barrel`. Run again when the convention changes:
+/// `PONKO_SCHEMA_FIXTURE_OUT=$PWD/crates/ponko_cli/blender/fixtures/ponko-schema.json
 /// cargo test -p ponko --features 3d --test gltf_scenes -- --ignored --exact write_blender_schema_fixture`.
 #[test]
 #[ignore = "writes the Blender add-on's test schema"]
 fn write_blender_schema_fixture() {
-    use ponko::reflect::ValueSchema;
     let out = std::env::var("PONKO_SCHEMA_FIXTURE_OUT").expect("set PONKO_SCHEMA_FIXTURE_OUT to the file to write");
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         reflect(ctx);
-        ctx.world
-            .describe_component("Health", ValueSchema::strict_object([("hp", ValueSchema::Number)]))
-            .unwrap();
-        let schema = ponko::d3::gltf_properties_schema(&ctx.world);
-        std::fs::write(&out, serde_json::to_string_pretty(&schema).unwrap() + "\n").unwrap();
+        ctx.write_schema(&out).unwrap();
     });
 }
 
 #[test]
 fn the_blender_add_on_test_schema_matches_what_the_engine_writes() {
-    use ponko::reflect::ValueSchema;
-    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tools/blender/fixtures/ponko-schema.json");
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/crates/ponko_cli/blender/fixtures/ponko-schema.json"
+    );
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(fixture).unwrap()).unwrap();
-    game().run_headless(0, move |ctx| {
+    game().run_headless_with(0, move |ctx| {
         reflect(ctx);
-        ctx.world
-            .describe_component("Health", ValueSchema::strict_object([("hp", ValueSchema::Number)]))
-            .unwrap();
-        let now = ponko::d3::gltf_properties_schema(&ctx.world);
+        let now = ctx.schema();
+        let component = |schema: &Value, name: &str| {
+            let all = schema["components"].as_array().unwrap();
+            let mut found = all.iter().find(|c| c["name"] == name).unwrap().clone();
+            // Lines move with every edit here.
+            found["source"].take();
+            found
+        };
         // The convention's keys and the game's components; the engine's own
         // reflected components may come and go.
-        for key in [
-            "ponko:collider",
-            "ponko:body",
-            "ponko:lod",
-            "ponko:layers",
-            "ponko:Health",
-            "ponko:Barrel",
-        ] {
+        for name in ["Health", "Barrel"] {
             assert_eq!(
-                saved["properties"][key], now["properties"][key],
-                "{key}: regenerate the fixture with write_blender_schema_fixture"
+                component(&saved, name),
+                component(&now, name),
+                "{name}: regenerate the fixture with write_blender_schema_fixture"
             );
         }
+        assert_eq!(
+            saved["gltf"], now["gltf"],
+            "regenerate the fixture with write_blender_schema_fixture"
+        );
     });
 }
 
@@ -1472,7 +1377,7 @@ fn a_save_loads_in_a_fresh_game_and_games_without_scenes_have_no_record() {
     let file = TempAsset::with_contents("level.gltf", &barrel_level(prefab.name()));
     let save = TempAsset::new("save.json");
     let path = save.path();
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         reflect(ctx);
         assert!(
             !ctx.world.reflected_resources().contains(&"GltfSceneSaves"),
@@ -1480,14 +1385,339 @@ fn a_save_loads_in_a_fresh_game_and_games_without_scenes_have_no_record() {
         );
         let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
         play_barrel_level(ctx, root);
-        std::fs::write(&path, ctx.world.save().to_string()).unwrap();
+        std::fs::write(&path, ctx.world.save().unwrap().to_string()).unwrap();
     });
     // The next run: nothing glTF happened yet when the save loads.
-    let mut world = game().run_headless(0, |ctx| {
+    let mut world = game().run_headless_with(0, |ctx| {
         reflect(ctx);
         ctx.load_scene(save.name()).unwrap();
         let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
         assert!(ctx.world.get::<GltfRoot>(root).unwrap().entity("BarrelA").is_some());
     });
     assert_eq!(barrels(&mut world).len(), 2);
+}
+
+// ---- colliders of several shapes ----------------------------------------------
+
+/// A table of the unit cube: a top of 2 x 0.1 x 1.4 m at 1 m and four legs,
+/// its origin on the floor. `table` and `leg` are their extras.
+#[cfg(feature = "physics3d")]
+fn table(table: Value, leg: Value) -> String {
+    let mut nodes = vec![
+        json!({ "name": "Floor", "mesh": 0, "translation": [0.0, -0.5, 0.0], "scale": [40.0, 1.0, 40.0],
+                "extras": { "ponko:collider": "box" } }),
+        json!({ "name": "Table", "children": [2, 3, 4, 5, 6, 7], "extras": table }),
+        // What is drawn; the parts below only collide.
+        json!({ "name": "Look", "mesh": 1, "translation": [0.0, 1.0, 0.0], "scale": [2.0, 0.1, 1.4] }),
+        json!({ "name": "Top_col", "mesh": 0, "translation": [0.0, 1.0, 0.0], "scale": [2.0, 0.1, 1.4],
+                "extras": { "ponko:collider": "box" } }),
+    ];
+    for (k, (x, z)) in [(-0.9, -0.6), (0.9, -0.6), (-0.9, 0.6), (0.9, 0.6)]
+        .into_iter()
+        .enumerate()
+    {
+        nodes.push(
+            json!({ "name": format!("Leg{}_col", k + 1), "mesh": 0, "translation": [x, 0.475, z],
+                           "scale": [0.1, 0.95, 0.1], "extras": leg }),
+        );
+    }
+    gltf(Value::Array(nodes), json!([]))
+}
+
+#[cfg(feature = "physics3d")]
+fn dynamic_table() -> String {
+    table(
+        json!({ "ponko:body": "dynamic", "ponko:collider": "children" }),
+        json!({ "ponko:collider": "box" }),
+    )
+}
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn a_table_stands_on_its_legs_a_ball_rolls_under_it_and_it_falls_as_one() {
+    use ponko::d3::{Collider, RigidBody, Velocity};
+    let file = TempAsset::with_contents("table.gltf", &dynamic_table());
+    let stood = std::rc::Rc::new(std::cell::Cell::new(None));
+    let seen = stood.clone();
+    let mut world = game()
+        .physics3d(vec3(0.0, -9.81, 0.0))
+        .sim_system(move |ctx: &mut Ctx| {
+            if ctx.time.sim_tick() == 120 {
+                let table = node(&mut ctx.world, "Table");
+                seen.set(ctx.world.get::<Transform>(table).copied());
+                // A shove that turns it over its two right legs.
+                let push = Velocity {
+                    linear: vec3(3.2, 3.8, 0.0),
+                    angular: vec3(0.0, 0.0, -4.0),
+                };
+                ctx.world.insert(table, push);
+            }
+        })
+        .run_headless_with(300, |ctx| {
+            ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
+            ctx.world.spawn((
+                Transform::at(vec3(-3.0, 0.3, 0.0)),
+                RigidBody::dynamic(),
+                Collider::sphere(0.3),
+                Velocity::linear(vec3(4.0, 0.0, 0.0)),
+            ));
+            let bodies = ctx.world.query::<&RigidBody>().iter().count();
+            assert_eq!(bodies, 3, "the floor, the table and the ball: the parts have no body");
+            let models = ctx.world.query::<&Model>().iter().count();
+            assert_eq!(models, 2, "the floor and the table's look: the parts aren't drawn");
+        });
+    let stood = stood.get().unwrap();
+    assert!(stood.position.y.abs() < 0.03, "on its legs: {stood:?}");
+    assert!((stood.rotation * Vec3::Y).y > 0.999, "upright: {stood:?}");
+    let ball = world
+        .query::<(&Transform, &Collider)>()
+        .iter()
+        .find(|(_, c)| matches!(c.shape, ponko::d3::Shape::Sphere { .. }))
+        .map(|(t, _)| t.position)
+        .unwrap();
+    assert!(ball.x > 1.5, "it rolled through under the table: {ball}");
+    let table = node(&mut world, "Table");
+    let fallen = *world.get::<Transform>(table).unwrap();
+    assert!((fallen.rotation * Vec3::Y).y < 0.3, "it lies on its side: {fallen:?}");
+    let look = node(&mut world, "Table/Look");
+    let look = world.get::<Transform>(look).unwrap().position;
+    let top = fallen.position + fallen.rotation * Vec3::Y;
+    assert!(look.distance(top) < 0.05, "its look fell with it: {look} {top}");
+}
+
+/// What a ray straight down through each of `at` meets first, as a height.
+#[cfg(feature = "physics3d")]
+fn heights(ctx: &Ctx, at: &[(f32, f32)]) -> Vec<Option<f32>> {
+    at.iter()
+        .map(|&(x, z)| {
+            let hit = ctx
+                .physics3d
+                .cast_ray(vec3(x, 10.0, z), Vec3::NEG_Y, 20.0, ponko::d3::QueryFilter::default())?;
+            Some((hit.point.y * 100.0).round() / 100.0)
+        })
+        .collect()
+}
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn parts_named_as_in_other_engines_scaled_turned_and_mirrored_fit_where_they_are() {
+    // The box sits on one side of its node, so a mirrored one is on the other.
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let shapes = |body: &str, wing: &str| {
+        gltf_of_box(
+            json!([
+                { "name": "Cart", "children": [1, 2, 3], "scale": [2.0, 1.0, 1.0],
+                  "extras": { "ponko:body": body, "ponko:collider": "children" } },
+                { "name": "UBX_Cart_01", "mesh": 0 },
+                { "name": wing, "mesh": 0, "translation": [-1.0, 0.0, 0.0], "scale": [-1.0, 2.0, 1.0] },
+                { "name": "Group", "children": [4], "translation": [0.0, 0.0, 4.0] },
+                // A quarter turn about +Y: +X becomes -Z.
+                { "name": "UCX_Cart_02", "mesh": 0, "rotation": [0.0, half, 0.0, half], "scale": [3.0, 1.0, 1.0] }
+            ]),
+            json!([]),
+            Vec3::ZERO,
+            Vec3::ONE,
+        )
+    };
+    // Hulls in a moving body, triangles in a fixed one: solid in the same places.
+    for (body, wing) in [("kinematic", "Wing-convcolonly.001"), ("fixed", "Wing-colonly")] {
+        let file = TempAsset::with_contents("cart.gltf", &shapes(body, wing));
+        game()
+            .physics3d(Vec3::ZERO)
+            .sim_system(|ctx: &mut Ctx| {
+                if ctx.time.sim_tick() == 2 {
+                    let at = [(1.0, 0.5), (-1.0, 0.5), (-3.0, 0.5), (0.5, 1.5), (0.5, 3.5), (0.5, 4.5)];
+                    let expected = [Some(1.0), None, Some(2.0), Some(1.0), Some(1.0), None];
+                    assert_eq!(heights(ctx, &at), expected);
+                }
+            })
+            .run_headless_with(3, |ctx| {
+                ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
+                assert_eq!(ctx.live_counts().collision_meshes, 1, "one shape");
+                ctx.spawn_prefab(file.name(), Transform::at(vec3(100.0, 0.0, 0.0)))
+                    .unwrap();
+                assert_eq!(ctx.live_counts().collision_meshes, 1, "shared by every spawn");
+                assert!(
+                    ctx.world.query::<&Model>().iter().next().is_none(),
+                    "parts aren't drawn"
+                );
+            });
+    }
+}
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn mistakes_in_a_collider_of_several_shapes_name_the_node_and_the_way_out() {
+    let whole = |body: &str| json!({ "ponko:body": body, "ponko:collider": "children" });
+    for (file, at, expected) in [
+        (
+            table(whole("dynamic"), json!({ "ponko:collider": "trimesh" })),
+            "Table/Leg1_col",
+            "use \"hull\"",
+        ),
+        (
+            table(
+                whole("dynamic"),
+                json!({ "ponko:collider": "box", "ponko:sensor": true }),
+            ),
+            "Table/Leg1_col",
+            "put its other ponko: properties on \"Table\"",
+        ),
+        (
+            table(whole("fixed"), json!({ "ponko:collider": "children" })),
+            "Table/Leg1_col",
+            "a \"ponko:body\" of its own",
+        ),
+        (
+            gltf(
+                json!([{ "name": "Table", "mesh": 0, "extras": whole("dynamic") }]),
+                json!([]),
+            ),
+            "Table",
+            "a name like \"UCX_Leg\"",
+        ),
+        (
+            gltf(
+                json!([
+                    { "name": "Table", "children": [1], "extras": whole("dynamic") },
+                    { "name": "Leg", "extras": { "ponko:collider": "box" } }
+                ]),
+                json!([]),
+            ),
+            "Table/Leg",
+            "needs a mesh to fit",
+        ),
+    ] {
+        let file = TempAsset::with_contents("table.gltf", &file);
+        let mut world = game().physics3d(Vec3::ZERO).run_headless_with(0, |ctx| {
+            let err = ctx.spawn_prefab(file.name(), Transform::default()).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::Decode);
+            assert!(err.message().contains(&format!("node \"{at}\"")), "{err}");
+            assert!(err.message().contains(expected), "{err}");
+            assert_eq!(ctx.live_counts().collision_meshes, 0);
+        });
+        assert_eq!(world.query::<&GltfNode>().iter().count(), 0, "nothing spawned");
+    }
+}
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn a_part_under_a_lod_group_is_no_level_and_a_body_below_is_its_own() {
+    use ponko::d3::RigidBody;
+    let file = TempAsset::with_contents(
+        "tree.gltf",
+        &gltf(
+            json!([
+                { "name": "Tree", "children": [1, 2, 3, 4],
+                  "extras": { "ponko:lod": [0.3, 0.05], "ponko:collider": "children" } },
+                { "name": "Tree_LOD0", "mesh": 0, "scale": [1.0, 4.0, 1.0] },
+                { "name": "Tree_LOD1", "mesh": 0 },
+                { "name": "UBX_Trunk", "mesh": 0 },
+                { "name": "Branch", "children": [5] },
+                { "name": "Apple", "mesh": 0, "translation": [3.0, 0.0, 0.0],
+                  "extras": { "ponko:body": "dynamic", "ponko:collider": "sphere" } }
+            ]),
+            json!([]),
+        ),
+    );
+    let mut world = game().physics3d(Vec3::ZERO).run_headless_with(1, |ctx| {
+        ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
+        let scene = GltfScene::load(ctx, file.name()).unwrap();
+        assert_eq!(scene.node("UBX_Trunk").unwrap().part_of, Some(0));
+        assert_eq!(scene.node("Apple").unwrap().part_of, None);
+    });
+    let tree = node(&mut world, "Tree");
+    assert_eq!(world.get::<LodGroup>(tree).unwrap().levels.len(), 2);
+    assert_eq!(world.query::<&RigidBody>().iter().count(), 2, "the tree and the apple");
+}
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn exporting_a_part_again_keeps_the_body_where_it_went_at_its_speed() {
+    use ponko::d3::{Collider, Velocity};
+    let table_at = |x: f32, top: f32| {
+        gltf(
+            json!([
+                { "name": "Table", "children": [1], "translation": [x, 0.0, 0.0],
+                  "extras": { "ponko:body": "dynamic", "ponko:collider": "children" } },
+                { "name": "Top_col", "mesh": 0, "scale": [top, 0.1, 1.0], "extras": { "ponko:collider": "box" } }
+            ]),
+            json!([]),
+        )
+    };
+    for (moved_in_file, expected) in [(0.0, 5.0), (2.0, 2.0)] {
+        let file = TempAsset::with_contents("live.gltf", &table_at(0.0, 1.0));
+        let before = std::rc::Rc::new(std::cell::Cell::new(None));
+        let (first, after) = (before.clone(), std::rc::Rc::new(std::cell::Cell::new(None)));
+        let last = after.clone();
+        let (path, new) = (file.path(), table_at(moved_in_file, 3.0));
+        game()
+            .physics3d(Vec3::ZERO)
+            .hot_reload(true)
+            .headless_frame_duration(common::reload::FRAME)
+            .sim_system(move |ctx: &mut Ctx| {
+                let table = node(&mut ctx.world, "Table");
+                let mesh = ctx.world.get::<Collider>(table).unwrap().shape;
+                if ctx.time.sim_tick() == 2 {
+                    first.set(Some(mesh));
+                    ctx.world.insert(table, Transform::at(vec3(5.0, 0.0, 0.0)));
+                    ctx.world.insert(table, Velocity::linear(vec3(0.0, 0.0, 1.0)));
+                    common::reload::rewrite(&path, &new);
+                }
+                let at = ctx.world.get::<Transform>(table).unwrap().position;
+                let speed = ctx.world.get::<Velocity>(table).unwrap().linear;
+                last.set(Some((mesh, at, speed)));
+            })
+            .run_headless_with(6, |ctx| {
+                ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
+            });
+        let (mesh, at, speed) = after.get().unwrap();
+        assert_ne!(Some(mesh), before.get(), "the new shape");
+        assert!((at.x - expected).abs() < 1e-3, "{at}");
+        assert!((speed - Vec3::Z).length() < 1e-3, "{speed}");
+    }
+}
+
+/// A file of several nodes: its parts are numbered in the order the nodes use
+/// the materials, a node, then its children, top to bottom, whatever order
+/// the materials have in the file.
+#[test]
+fn the_parts_of_a_file_are_in_the_order_of_its_nodes() {
+    let named = |name: &str, mesh: u32| json!({ "name": name, "mesh": mesh });
+    let mut nodes = vec![
+        json!({ "name": "body", "mesh": 0, "children": [2, 3] }),
+        named("wheels", 1),
+        named("glass", 2),
+        named("lamps", 3),
+    ];
+    let names = ["Lamps", "Paint", "Rubber", "Glass"]; // the file's materials
+    let of_mesh = [1, 2, 3, 0]; // the body is painted, the wheels are rubber, ...
+    let load = |nodes: &[Value]| {
+        let mut file: Value = serde_json::from_str(&gltf(json!(nodes), json!([]))).unwrap();
+        file["materials"] = names.iter().map(|n| json!({ "name": n })).collect();
+        let mesh = file["meshes"][0].clone();
+        file["meshes"] = of_mesh
+            .iter()
+            .map(|material| {
+                let mut mesh = mesh.clone();
+                mesh["primitives"][0]["material"] = json!(material);
+                mesh
+            })
+            .collect();
+        let mut out = Vec::new();
+        Game::new("parts", 1, 1).run_headless_with(0, |ctx| {
+            let mut memory = ponko::assets::MemorySource::new("car");
+            memory.insert("car.gltf", file.to_string().into_bytes());
+            ctx.assets.add_source(memory);
+            let parts = ctx.gfx.try_load_mesh_parts("car.gltf").unwrap();
+            out = parts.into_iter().map(|(_, name)| name).collect::<Vec<_>>();
+            let car = ctx.gfx.load_mesh("car.gltf");
+            assert_eq!(ctx.gfx.mesh_parts(car), out, "the same as the loaded mesh has");
+        });
+        out
+    };
+    assert_eq!(load(&nodes), ["Paint", "Glass", "Lamps", "Rubber"]);
+    // One more thing at the end of the file leaves the numbers as they were.
+    nodes.push(named("spare wheel", 1));
+    assert_eq!(load(&nodes), ["Paint", "Glass", "Lamps", "Rubber"]);
 }

@@ -28,7 +28,7 @@ fn play(ticks: u64) -> Run {
                 .0
                 .extend(actions.iter().map(|k| k.name()));
         })
-        .run_headless(ticks, |ctx| {
+        .run_headless_with(ticks, |ctx| {
             ctx.world.insert_resource(Seen::default());
             setup(ctx, 12);
         });
@@ -70,7 +70,7 @@ fn two_runs_of_the_guards_match() {
 
 #[test]
 fn every_guard_gets_the_tree_defaults() {
-    let mut world = game().run_headless(1, |ctx| setup(ctx, 4));
+    let mut world = game().run_headless_with(1, |ctx| setup(ctx, 4));
     world.query::<&Blackboard>().for_each(|bb| {
         assert_eq!(bb.num(HEALTH), 1.0);
         assert!(bb.contains(TIRED));

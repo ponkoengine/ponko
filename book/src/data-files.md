@@ -39,6 +39,9 @@ Rust has the same merging forms for reflected types, with the name taken from
 the type: `ctx.assets.load_reflected_resource_json::<T>(&mut ctx.world, path)` and
 `ctx.assets.load_reflected_component_json::<T>(&mut ctx.world, path, entity)`.
 
+- A `Color` is written `"#ff8800"` (`"#ff880080"` half see-through), or as its
+  four parts, `{ "r": 1.0, "g": 0.53, "b": 0.0, "a": 1.0 }`: also in the
+  components of a scene. (A C++ `ponko::color` takes the four parts.)
 - Loading fails with a clear message: a missing file lists the folders
   searched, and bad JSON says the line and column.
 - A file that doesn't parse while the game runs (often one caught halfway
@@ -52,6 +55,59 @@ the type: `ctx.assets.load_reflected_resource_json::<T>(&mut ctx.world, path)` a
 - Files can also come from somewhere other than `assets/` (embedded in the
   executable, say); see [Asset sources](asset-sources.md). Those are not
   hot reloaded.
+
+Many things that differ only in their numbers, such as items and prices, are
+easier to balance in a spreadsheet: see [Tables from a spreadsheet](tables.md).
+
+## A file for each thing
+
+Vehicles, buildings, items, waves: with one file for each, adding one is
+adding a file, without a change to the code. `ctx.assets.files_under(prefix)`
+gives their names, sorted, from `assets/`, the pack of a packaged game, the
+[mods](mods.md) and every other [asset source](asset-sources.md):
+
+```rust
+# use ponko::prelude::*;
+#[derive(serde::Deserialize)]
+struct Vehicle {
+    name: String,
+    paint: [f32; 3],
+}
+struct Vehicles(Vec<Vehicle>);
+
+fn load_vehicles(ctx: &mut Ctx) {
+    let mut all = Vec::new();
+    for file in ctx.assets.files_under("data/vehicles/") {
+        let read = |bytes: &[u8]| {
+            serde_json::from_slice(bytes).map_err(|e| Error::new(ErrorKind::Json, e.to_string()))
+        };
+        match ctx.assets.load_with::<Vehicle>(&file, read) {
+            Ok(vehicle) => all.push(vehicle),
+            Err(e) => eprintln!("{e}"), // a mod's mistake doesn't stop the game
+        }
+    }
+    ctx.world.insert_resource(Vehicles(all));
+}
+```
+
+Call it in setup, after mounting the mods.
+
+## Lists
+
+Waves, items and prices are lists in a file. In Rust a list is a
+`Vec` in the type that is loaded. In C++ `load_list` reads one into a
+`std::vector` of a plain struct, with the fields described as for a resource:
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:load_list}}
+```
+
+The last argument names the list in the file; without it the file itself is the
+list. What an entry leaves out keeps the value a new struct has, and an entry
+that doesn't fit is an error that names it. A list of single values needs no
+fields: `ctx.load_list<float>("shop.json", "prices")`. `ponko::read_list` does
+the same with JSON text. In C, `ponko_ctx_load_list` and `ponko_read_list` fill
+an array: call them with room for 0 entries to learn how many there are.
 
 ## Loader failure policy
 
@@ -130,18 +186,22 @@ breaks the rules or is missing from this table.
 | `Graphics::load_compute` | `Compute` | Panics; `try_load_compute` returns `Result<Compute, Error>` |
 | `Graphics::load_texture_array` | `TextureArray` | Panics; `try_load_texture_array` returns `Result<TextureArray, Error>` |
 | `Graphics::load_baked_lighting` | `BakedLighting` | Panics; `try_load_baked_lighting` returns `Result<BakedLighting, Error>` |
+| `Graphics::load_environment`, `load_environment_cube` | `EnvironmentMap` | Panics; matching `try_load_*` returns `Result<EnvironmentMap, Error>` |
 | `Graphics::load_reflection_probe` | `()` | Panics; `try_load_reflection_probe` returns `Result<(), Error>` |
 | `Ctx::load_skeleton2d` | `Arc<SkeletonData>` | Panics; `try_load_skeleton2d` returns `Result<Arc<SkeletonData>, Error>` |
 | `Audio::load_mixer` | `()` | Panics; `try_load_mixer` returns `Result<(), Error>` |
+| `Audio::load_sound` | `Sound` | Panics; `try_load_sound` returns `Result<Sound, Error>` |
 | `Audio::load_stream` | `Sound` | Panics; `try_load_stream` returns `Result<Sound, Error>` |
 | `Assets::load_resource` | `()` | Panics; `try_load_resource` returns `Result<(), Error>`; replaces the whole resource |
+| `Assets::load_table` | `()` | Panics; `try_load_table` returns `Result<(), Error>`; replaces the whole table |
 | `Assets::load_strings` | `()` | Panics; `try_load_strings` returns `Result<(), Error>` |
 | `Assets::load_behavior_tree` | `()` | Panics; `try_load_behavior_tree` returns `Result<(), Error>` |
 | `Assets::load_reflected_resource_json`, `load_reflected_component_json` | `Result<(), Error>` | Reflection edits; no panic on load failure; object fields merge |
 | `Assets::load_with` | `Result<T, Error>` | Custom decoder operation; propagates source/decoder errors (a user decoder can panic) |
 | `Graphics::load_aseprite` / `try_load_aseprite` | `Aseprite` / `Result<Aseprite, Error>` | Named sprite atlas and timeline, cached and hot reloaded |
+| `Graphics::load_sprite_clips` / `try_load_sprite_clips` | `SpriteClips` / `Result<SpriteClips, Error>` | The clips of an image, said in the `import.json` beside it, or the tags of an Aseprite file; cached and hot reloaded |
 | `Assets::load_level`, `Assets::load_ldtk_worlds` | `Result<Level, Error>`, `Result<Vec<LdtkWorld>, Error>` | Runtime level operations; no panic on load failure |
-| `Ctx::load_scene`, `load_scene_lockstep`, `load_world` | `Result<(), Error>` | Runtime world operations; no panic on load failure |
+| `Ctx::load_scene`, `load_world` | `Result<(), Error>` | Runtime world operations; no panic on load failure |
 | `Ctx::load_collision_mesh`, `load_collision_mesh_with` | `CollisionMesh` | Panics; matching `try_load_*` returns `Result<CollisionMesh, Error>` |
 <!-- loader-policy-table:end -->
 

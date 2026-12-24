@@ -19,7 +19,7 @@ shard_grove/grove.glb
     platform and its ramp, the gate's arch. Geometry made for this game.
     Its textures (base color, normal and ambient occlusion / roughness /
     metalness maps) are from Poly Haven, https://polyhaven.com, CC0:
-      the ground   "Forest Ground 01" by Rob Tuytel
+      the ground   "Forest Ground 01" by Rob Tuytel (made greener)
                    https://polyhaven.com/a/forrest_ground_01
       the walls    "Castle Wall Slates" by Rob Tuytel
                    https://polyhaven.com/a/castle_wall_slates
@@ -73,6 +73,13 @@ Music (Ogg Vorbis)
 shard_grove/music/grove.ogg
     "Forest Whisper Theme" by Cleyton Kauffman, CC0,
     https://opengameart.org/content/forest-whisper-theme
+
+Settings
+--------
+shard_grove/project.json
+    The game's project file, written for this example.
+shard_grove/ui/grove.theme.json
+    The look of the menus, written for this example.
 
 Fonts
 -----

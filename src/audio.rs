@@ -8,7 +8,7 @@
 //! macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not involved.
 //! Missing: sound out of a real device: the runs in the list of checks hear nothing.
 //!
-//! **What lives here:** loading and creating sounds ([`Audio::load`],
+//! **What lives here:** loading and creating sounds ([`Audio::load_sound`],
 //! [`Audio::create`], [`Audio::load_stream`]), playing them
 //! ([`Audio::play`], [`Audio::play_ex`], [`Audio::play_on`], and
 //! `Audio::play_at` for a point in the 3D world, feature `3d`), the handles of what is
@@ -28,7 +28,8 @@
 //! none (servers, CI), the feature is off, or the run is headless,
 //! everything here still works and is simply silent (a game with a window
 //! built without the feature says so once, on its first sound), so game
-//! code never needs a special case. Positional sound needs the `3d` feature.
+//! code never needs a special case. Sounds with a place in a 2D world are
+//! [`d2::AudioSource`](crate::d2::AudioSource)s; those in 3D need the `3d` feature.
 
 #![deny(missing_docs)]
 
@@ -36,6 +37,7 @@
 mod ambient;
 #[cfg(feature = "3d")]
 pub(crate) mod spatial;
+mod spatial2d;
 use crate::error::OrPanic as _;
 #[cfg(feature = "3d")]
 pub use ambient::{AmbientEmitter, AmbientHeard, AmbientId, AmbientShape, AmbientStats};
@@ -43,15 +45,17 @@ pub use ambient::{AmbientEmitter, AmbientHeard, AmbientId, AmbientShape, Ambient
 pub use spatial::AudioRolloff;
 #[cfg(feature = "3d")]
 pub(crate) use spatial::*;
+pub use spatial2d::AudioSource2D;
+pub(crate) use spatial2d::update_audio2d;
 
 /// A loaded sound. Cheap to copy. Get one from
-/// [`Audio::load`](crate::audio::Audio::load) or
+/// [`Audio::load_sound`](crate::audio::Audio::load_sound) or
 /// [`Audio::create`](crate::audio::Audio::create).
 ///
 /// ```
 /// use ponko::prelude::*;
 ///
-/// Game::new("Beep", 1, 1).run_headless(0, |ctx| {
+/// Game::new("Beep", 1, 1).run_headless_with(0, |ctx| {
 ///     let silence = ctx.audio.create(1_000, &[0.0; 500]);
 ///     assert_eq!(silence.seconds(), 0.5);
 ///     assert!(ctx.audio.is_live(silence));
@@ -112,7 +116,6 @@ pub struct Playing(pub(crate) u64);
 /// # }
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct SoundParams {
     /// 0 is silent, 1 (default) is as recorded.
     pub volume: f32,
@@ -121,6 +124,14 @@ pub struct SoundParams {
     pub speed: f32,
     /// Start over at the end, for music and ambience. Default `false`.
     pub looping: bool,
+    /// Where it is heard between the speakers: -1 left, 0 (default) the
+    /// middle, 1 right. A sound in the 3D world has its place instead, as
+    /// far as its `spatial_blend` goes.
+    pub pan: f32,
+    /// Seconds into the sound to start from, with a 10 ms fade in so it
+    /// doesn't click. Default 0. Past the end, a one-shot ends at once and a
+    /// looping sound wraps into its loop.
+    pub start: f32,
 }
 
 impl Default for SoundParams {
@@ -129,6 +140,8 @@ impl Default for SoundParams {
             volume: 1.0,
             speed: 1.0,
             looping: false,
+            pan: 0.0,
+            start: 0.0,
         }
     }
 }
@@ -159,6 +172,30 @@ impl SoundParams {
         self.looping = looping;
         self
     }
+
+    /// The same, heard from `pan`: -1 left, 0 the middle, 1 right.
+    #[must_use]
+    pub const fn with_pan(mut self, pan: f32) -> Self {
+        self.pan = pan;
+        self
+    }
+
+    /// The same, starting `seconds` into the sound.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, rain: Sound) {
+    /// // Two rains of one recording, left and right, not in step.
+    /// let rainy = SoundParams::default().with_looping(true);
+    /// ctx.audio.play_ex(rain, rainy.with_pan(-0.6));
+    /// ctx.audio.play_ex(rain, rainy.with_pan(0.6).with_start(rain.seconds() / 2.0));
+    /// # }
+    /// ```
+    #[must_use]
+    pub const fn with_start(mut self, seconds: f32) -> Self {
+        self.start = seconds;
+        self
+    }
 }
 
 /// A sound that was started: what [`Audio::started`] lists, so a test (or
@@ -166,7 +203,7 @@ impl SoundParams {
 ///
 /// ```
 /// use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let beep = ctx.audio.create(8000, &[0.0; 800]);
 ///     let playing = ctx.audio.play_ex(beep, SoundParams::default().with_volume(0.5));
 ///     let started = ctx.audio.started()[0];
@@ -199,9 +236,11 @@ mod mixer;
 mod mixer_file;
 pub(crate) mod music;
 mod pause;
+mod rooms;
 mod session;
 mod snapshots;
 mod voices;
+pub(crate) mod walls;
 #[cfg(feature = "audio")]
 use backend::MAX_VOICE_LIMIT;
 pub use bus_effects::{
@@ -211,11 +250,12 @@ pub use device::{AudioDevice, AudioDeviceEvent};
 use mixer::BusRegistry;
 pub use mixer::{AudioBus, AudioEffects};
 pub use music::{Quantize, Song};
+pub use rooms::{Echo, RoomEcho, SoundHeard, SoundRoom};
 pub use session::AudioSessionCategory;
 pub use snapshots::{
     BusSnapshot, EffectOverride, MixerSnapshot, MixerState, SavedBus, SavedSnapshot, SnapshotId, SnapshotRef,
 };
-pub use voices::{DEFAULT_PRIORITY, VoiceCount};
+pub use voices::{DEFAULT_PRIORITY, SoundEnded, SoundState, VoiceCount};
 #[cfg(all(test, feature = "audio"))]
 mod completeness_render_tests;
 #[cfg(feature = "audio")]
@@ -230,6 +270,8 @@ mod tracks;
 mod chunked;
 // Streams on the desktop: the decoder Kira's decoder thread runs, guarded.
 #[cfg(feature = "audio")]
+pub(crate) mod loop_points;
+#[cfg(feature = "audio")]
 pub(crate) mod sound_file;
 #[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
 mod stream_decoder;
@@ -237,6 +279,19 @@ mod stream_decoder;
 mod unlock;
 #[cfg(all(feature = "audio", any(target_arch = "wasm32", test)))]
 mod web_output;
+
+/// Says what went wrong with a sound: on stderr, or in the browser's console.
+#[cfg(feature = "audio")]
+fn warn(message: &str) {
+    ponko_base::say!(Warn, "{message}");
+}
+
+/// Ends the sound of a web page whose game stopped (it quit or failed).
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn silence_page() {
+    #[cfg(feature = "audio")]
+    web_output::silence();
+}
 
 #[cfg(feature = "audio")]
 mod backend {
@@ -249,18 +304,20 @@ mod backend {
     #[cfg(feature = "video")]
     mod soundtrack;
 
+    use super::loop_points::LoopPoints;
     use super::mixer::{finite, volume_db};
     use super::tracks::{BusTracks, Manager};
-    use super::unlock::{Gate, Waiting};
-    use super::{AudioBus, AudioEffects, BusRegistry, SoundParams};
+    use super::unlock::Gate;
+    use super::{AudioBus, AudioEffects, BusRegistry, Playing, Sound, SoundEnded, SoundParams, SoundState};
     use kira::effect::{
         filter::{FilterBuilder, FilterHandle},
-        reverb::ReverbBuilder,
+        reverb::{ReverbBuilder, ReverbHandle},
     };
     use kira::sound::{
         PlaybackState,
         static_sound::{StaticSoundData, StaticSoundHandle},
     };
+    use music_out::Planned;
     // Kira streams on a decoder thread, which the web doesn't have: there
     // a stream is decoded a packet at a time as it plays (`chunked`), as is
     // a video's soundtrack everywhere.
@@ -294,10 +351,112 @@ mod backend {
     /// What a sound is besides its samples: its length and loop points.
     #[derive(Clone, Copy, Default)]
     struct Meta {
+        /// 0 for a stream whose header doesn't say.
         seconds: f64,
+        /// The length its handle was given.
+        made: f32,
+        /// Samples a second.
+        rate: f64,
         /// Where a looping playback goes back to, and where it turns
-        /// around (`None`: the end).
-        loop_points: (f64, Option<f64>),
+        /// around (`None`: the end), if the game set them.
+        set: Option<(f64, Option<f64>)>,
+        /// The ones the file carries, for when the game set none.
+        file: Option<LoopPoints>,
+        /// What is said of it.
+        tune: Tune,
+    }
+    /// What `import.json` says of a sound.
+    #[derive(Clone, Copy, Default, PartialEq)]
+    struct Tune {
+        volume: Option<f32>,
+        vary: f32,
+        /// In seconds of the file, as `trim` is.
+        loops: Option<(f64, f64)>,
+        /// The part that is used.
+        trim: Option<(f64, f64)>,
+    }
+    impl Tune {
+        /// The volume and the speed of one playback, given where in the
+        /// range each is (0 to 1).
+        fn of_voice(&self, volume: f32, speed: f32) -> (f32, f32) {
+            (
+                self.volume.unwrap_or(1.0) * (1.0 - self.vary * volume),
+                1.0 + self.vary * (2.0 * speed - 1.0),
+            )
+        }
+        /// The part used of a file of `seconds` (0: not known); `None` for
+        /// all of it.
+        fn part(&self, seconds: f64) -> Option<(f64, f64)> {
+            let (start, end) = self.trim?;
+            let end = if seconds > 0.0 { end.min(seconds) } else { end };
+            (start < end).then_some((start, end))
+        }
+    }
+    impl Meta {
+        /// The loop points asked for: the game's, or else those said of the
+        /// file, or else the file's.
+        fn points(&self) -> (f64, Option<f64>) {
+            if let Some(set) = self.set {
+                return set;
+            }
+            let of_file = match self.tune.loops {
+                Some((start, end)) => Some((start, Some(end))),
+                None => self.file.map(|points| points.seconds(self.rate)),
+            };
+            let (start, end) = of_file.unwrap_or_default();
+            // They count from the start of the file.
+            let cut = self.tune.part(0.0).map_or(0.0, |(start, _)| start);
+            ((start - cut).max(0.0), end.map(|end| end - cut))
+        }
+        /// The loop points to play with: the ones asked for, or the whole sound
+        /// if they make no loop (the end at or before the start, or the
+        /// start past the end of the sound). Kira must never get such a
+        /// pair: it would look for the turning point forever, on the
+        /// thread that mixes every sound. An end past the sound's is its end.
+        fn region(&self) -> (f64, Option<f64>) {
+            let (start, end) = self.points();
+            let end = end.filter(|&end| self.seconds <= 0.0 || end < self.seconds);
+            let last = match end {
+                Some(end) => end,
+                None if self.seconds > 0.0 => self.seconds,
+                None => return (start, None),
+            };
+            // In whole samples, as Kira counts.
+            if (start * self.rate).round() < (last * self.rate).round() {
+                (start, end)
+            } else {
+                (0.0, None)
+            }
+        }
+        /// Says so if the loop points make no loop. `name` is the sound's
+        /// file, for the ones it carries.
+        fn check_loop(&self, name: &str) {
+            let (start, end) = self.points();
+            if start > 0.0 && self.region() == (0.0, None) || end.is_some_and(|end| end <= start) {
+                if let (None, Some(LoopPoints { start, end })) = (self.set, self.file) {
+                    let end = end.map_or("the end".to_owned(), |end| end.to_string());
+                    let length = if self.seconds > 0.0 {
+                        format!(" of {:.0} samples", self.seconds * self.rate)
+                    } else {
+                        String::new()
+                    };
+                    return super::warn(&format!(
+                        "the loop points in {name}, from sample {start} to {end}, make no loop in a sound{length}: the \
+                         whole sound loops instead"
+                    ));
+                }
+                let end = end.map_or("the end".to_owned(), |end| format!("{end} s"));
+                let length = if self.seconds > 0.0 {
+                    format!(" of {:.3} s", self.seconds)
+                } else {
+                    String::new()
+                };
+                super::warn(&format!(
+                    "loop points from {start} s to {end} make no loop in a sound{length}: the whole sound loops \
+                     instead (`Audio::set_loop`)"
+                ));
+            }
+        }
     }
     enum Handle {
         Static(StaticSoundHandle),
@@ -320,14 +479,18 @@ mod backend {
         bus: AudioBus,
         effects: AudioEffects,
         params: SoundParams,
-        /// The last positional volume, pan and speed.
-        #[cfg(feature = "3d")]
-        spatial: Option<[f32; 3]>,
+        /// What its file's settings make of its volume and speed.
+        tuned: (f32, f32),
+        /// The last positional volume, pan and speed, and how much of the
+        /// pan is the place's (the rest is its own).
+        spatial: Option<[f32; 4]>,
         /// The reverb send's gain as last set.
         send_gain: f32,
         /// `set_volume` and `set_speed` (1: as played), moved each frame.
         gain: Fade,
         rate: Fade,
+        /// `set_pan`, moved each frame.
+        pan: Fade,
         priority: u8,
         /// Music: never virtual and not counted against the limits.
         exempt: bool,
@@ -335,6 +498,24 @@ mod backend {
         position: f64,
         /// Stopping with a fade: it ends when Kira's fade does.
         stopping: bool,
+        /// Held where it is, silent (its entity is disabled).
+        held: bool,
+        /// Held as well, by the game's pause.
+        waits: bool,
+        /// Not begun yet: what is between it and the ear is looked at first,
+        /// at the end of the frame. How many frames it has waited.
+        fresh: u8,
+        /// What the walls between leave: the highest pitch, in Hz.
+        walls_hz: f32,
+        /// The room's echo, on top of its own reverb.
+        echo: f32,
+        /// Music: what the mixer was asked to do on the beat or over a
+        /// time (come in, go out, move to its layer's new volume from the
+        /// one given), kept until done so that a voice whose bus is
+        /// rebuilt carries on with it.
+        start: Option<Planned>,
+        end: Option<Planned>,
+        level: Option<(Planned, f32)>,
     }
     impl Voice {
         fn new(sound: u32, params: SoundParams, bus: AudioBus, effects: AudioEffects) -> Self {
@@ -344,40 +525,84 @@ mod backend {
                 bus,
                 effects,
                 params,
-                #[cfg(feature = "3d")]
+                tuned: (1.0, 1.0),
                 spatial: None,
                 send_gain: 1.0,
                 gain: Fade::new(1.0),
                 rate: Fade::new(1.0),
+                pan: Fade::new(finite(params.pan, 0.0).clamp(-1.0, 1.0)),
                 priority: super::DEFAULT_PRIORITY,
                 exempt: false,
                 position: 0.0,
                 stopping: false,
+                held: false,
+                waits: false,
+                fresh: 0,
+                walls_hz: super::walls::OPEN_HZ,
+                echo: 0.0,
+                start: None,
+                end: None,
+                level: None,
             }
+        }
+        /// Takes over the fades that were under way in a playback that is
+        /// gone: Kira can start a fade, but not in its middle.
+        fn take_over_fades(&mut self) {
+            if let Some(start) = self.start.take_if(|p| p.done > 0.0) {
+                self.gain.value *= start.fraction_db(0.0, 1.0);
+                self.gain.to(1.0, start.left());
+            }
+            if let Some(end) = self.end.take_if(|p| p.done > 0.0) {
+                self.gain.value *= end.fraction_db(1.0, 0.0);
+                self.gain.to(0.0, end.left());
+            }
+        }
+        /// Asks the mixer for the rest of a layer's volume change.
+        fn send_level(&mut self) {
+            if let Some((plan, _)) = &self.level
+                && let Some(real) = &mut self.real
+            {
+                real.handle
+                    .set_volume(self.params.volume * self.tuned.0 * self.gain.value, plan.rest());
+            }
+        }
+        /// The cutoff of its filter: its own, or what comes through walls.
+        fn cutoff(&self) -> f64 {
+            f64::from(self.effects.low_pass_hz.min(self.walls_hz))
+        }
+        /// How much of it goes into the shared reverb, at its bus's `gain`.
+        fn send(&self, gain: f32) -> kira::Decibels {
+            volume_db((self.effects.reverb + self.echo) * gain)
+        }
+        /// Whether its playback came to its end.
+        fn over(&self) -> bool {
+            self.real
+                .as_ref()
+                .is_some_and(|r| r.handle.state() == PlaybackState::Stopped)
         }
         /// The volume, pan and speed to play at now.
         fn heard(&self) -> (f32, f32, f32) {
-            #[cfg(feature = "3d")]
-            if let Some([volume, pan, speed]) = self.spatial {
-                return (volume * self.gain.value, pan, speed * self.rate.value);
+            let (gain, rate) = (self.gain.value * self.tuned.0, self.rate.value * self.tuned.1);
+            if let Some([volume, pan, speed, blend]) = self.spatial {
+                let pan = super::spatial2d::mix(self.pan.value, pan, blend);
+                return (volume * gain, pan, speed * rate);
             }
-            (
-                self.params.volume * self.gain.value,
-                0.0,
-                finite(self.params.speed, 1.0) * self.rate.value,
-            )
+            let volume = match &self.level {
+                Some((plan, from)) => plan.fraction_db(*from, self.params.volume),
+                None => self.params.volume,
+            };
+            (volume * gain, self.pan.value, finite(self.params.speed, 1.0) * rate)
         }
     }
     impl Handle {
-        /// Seconds into the sound; `None` for a sound decoded a packet at
-        /// a time (on the web, and a video's soundtrack), which can't tell.
-        fn position(&self) -> Option<f64> {
+        /// Seconds into the sound.
+        fn position(&self) -> f64 {
             match self {
-                Self::Static(h) => Some(h.position()),
+                Self::Static(h) => h.position(),
                 #[cfg(not(target_arch = "wasm32"))]
-                Self::Stream(h) => Some(h.position()),
+                Self::Stream(h) => h.position(),
                 #[cfg(any(target_arch = "wasm32", feature = "video"))]
-                Self::Chunked(_) => None,
+                Self::Chunked(h) => h.position(),
             }
         }
         fn state(&self) -> PlaybackState {
@@ -472,6 +697,15 @@ mod backend {
             };
             Ok(StreamingSoundData::from_decoder(decoder))
         }
+        /// The loop points in the file as it is now.
+        fn loop_points(&self) -> Option<LoopPoints> {
+            match self {
+                Self::File(path) => LoopPoints::read(&mut std::io::BufReader::new(std::fs::File::open(path).ok()?)),
+                Self::Memory(bytes) => LoopPoints::of(bytes),
+                #[cfg(test)]
+                Self::Crashing(_) => None,
+            }
+        }
     }
     #[derive(Default)]
     pub struct Audio {
@@ -481,15 +715,26 @@ mod backend {
         sounds: Vec<Clip>,
         /// Each slot's length and loop points.
         meta: Vec<Meta>,
-        ids: crate::handle::SlotIds,
+        ids: ponko_base::slots::SlotIds,
         playing: HashMap<u64, Voice>,
+        /// Where [`chance`](Self::chance) is.
+        chances: u64,
+        /// The voices that ended since the frame last sent their events.
+        pub(crate) ended: Vec<SoundEnded>,
+        /// No window: no device opens, and voices run as if heard.
+        headless: bool,
         next: u64,
         pub(super) buses: BusRegistry,
         /// One Kira track per bus that has played something.
         tracks: BusTracks,
-        reverb: Option<SendTrackHandle>,
-        /// On the web: closed until the player's first gesture, holding
-        /// the looping voices asked for before it.
+        reverb: Option<(SendTrackHandle, ReverbHandle)>,
+        /// The reverb's feedback and damping, as the room has them.
+        room: Option<(f32, f32)>,
+        /// Sounds that are asked for now begin with [`begin`](Self::begin).
+        pub(crate) begins_later: bool,
+        /// On the web: closed until the player's first gesture. Looping
+        /// voices and music asked for before it wait, virtual, where they
+        /// are in the sound.
         gate: Gate,
         /// How many voices are heard at once, and the frame's ranking.
         limits: limits::Limits,
@@ -516,25 +761,61 @@ mod backend {
                     .is_some_and(Manager::ready);
             unlocked
         }
+        /// The web page was hidden (`true`: the sound stops where it is) or
+        /// shown again.
+        #[cfg(target_arch = "wasm32")]
+        pub fn pause_page(&mut self, paused: bool) {
+            if let Some(Some(manager)) = &self.manager {
+                manager.pause(paused);
+            }
+        }
         /// A click, tap or key press: on the web the first one opens the
         /// output (browsers allow it now) and starts the voices that waited.
+        /// Later ones start an output the browser paused again.
         pub fn user_gesture(&mut self) {
             if !self.gate.is_locked() {
+                #[cfg(target_arch = "wasm32")]
+                self.pause_page(false);
                 return;
             }
-            let waiting = self.gate.open();
-            // Opened here, inside the gesture, so the browser lets it play.
-            self.manager();
-            for voice in waiting {
-                #[cfg_attr(not(feature = "3d"), allow(unused_mut))]
-                let mut v = Voice::new(voice.sound, voice.params, voice.bus, voice.effects);
-                #[cfg(feature = "3d")]
-                {
-                    v.spatial = voice.spatial;
-                }
-                self.playing.insert(voice.id, v);
-                self.admit(voice.id);
+            self.gate.open();
+            // Opened here, inside the gesture, so the browser lets it play:
+            // with the voices and the music that waited.
+            if self.manager.is_none() {
+                self.open_output();
             }
+        }
+        /// Whether what loops stands still for now: the browser hasn't
+        /// allowed sound yet, or has paused it.
+        pub fn waits(&self) -> bool {
+            #[cfg(target_arch = "wasm32")]
+            if let Some(Some(manager)) = &self.manager
+                && !manager.ready()
+            {
+                return true;
+            }
+            self.gate.is_locked()
+        }
+        /// No device opens from now on, and no browser is asked.
+        pub fn set_headless(&mut self, headless: bool) {
+            self.headless = headless;
+            if headless {
+                self.gate.open();
+            }
+        }
+        /// Voice `id` is over, cut off if `stopped`: takes it out of the
+        /// playing ones and notes it for the frame's events.
+        fn end(&mut self, id: u64, stopped: bool) -> Option<Voice> {
+            let voice = self.playing.remove(&id)?;
+            self.note_end(id, voice.sound, stopped);
+            Some(voice)
+        }
+        fn note_end(&mut self, id: u64, sound: u32, stopped: bool) {
+            self.ended.push(SoundEnded {
+                playing: Playing(id),
+                sound: Sound::new(sound, self.meta(sound).made),
+                stopped,
+            });
         }
         /// For tools: whether the output device was opened (it opens on first use).
         pub(crate) fn device_state(&self) -> &'static str {
@@ -546,7 +827,13 @@ mod backend {
         }
         fn manager(&mut self) -> Option<&mut Manager> {
             if self.manager.is_none() {
+                if self.gate.is_locked() || self.headless {
+                    return None;
+                }
                 let opened = self.output.open_chosen();
+                if opened.is_none() {
+                    self.output.keep_trying();
+                }
                 self.manager = Some(opened);
             }
             self.manager.as_mut()?.as_mut()
@@ -564,7 +851,7 @@ mod backend {
             )
         }
         pub fn load(&mut self, bytes: Vec<u8>) -> Result<(u32, f32), String> {
-            Ok(self.add(decode(bytes)?))
+            Ok(self.load_decoded(decode_detached(bytes)?))
         }
         /// Sounds made and not freed, and the bytes they hold: decoded
         /// samples, or for a sound streamed from memory its encoded bytes
@@ -590,9 +877,12 @@ mod backend {
                 Clip::Freed => 0,
             }
         }
-        pub fn replace(&mut self, id: u32, bytes: Vec<u8>) -> Result<(), String> {
-            let data = decode(bytes)?;
-            let seconds = data.duration().as_secs_f64();
+        /// Hot reload of file `name`, sound `id`: it plays `bytes` from now on.
+        pub fn replace(&mut self, id: u32, bytes: Vec<u8>, name: &str) -> Result<(), String> {
+            let decoded = decode_detached(bytes)?;
+            let file = decoded.loop_points;
+            let data = decoded.into_data();
+            let (seconds, rate) = (data.duration().as_secs_f64(), f64::from(data.sample_rate));
             let slot = self.ids.slot(id);
             if let Some(clip) = self.clip_mut(id)
                 && !matches!(clip, Clip::Freed)
@@ -600,25 +890,83 @@ mod backend {
                 *clip = Clip::Static(Box::new(data));
                 if let Some(meta) = slot.and_then(|s| self.meta.get_mut(s)) {
                     meta.seconds = seconds;
+                    meta.rate = rate;
+                    meta.file = file;
+                    let said = meta.tune;
+                    self.cut(id, said);
+                    // A shorter file may end before the loop does.
+                    self.check_loop(id, name);
                 }
             }
             Ok(())
         }
+        /// Has sound `id` be what is said of it from now on, also where it is
+        /// playing. Its length then, in seconds.
+        pub fn tune(&mut self, id: u32, said: &crate::import::SoundSettings) -> f32 {
+            let pair = |[start, end]: [f64; 2]| (start, end);
+            let tune = Tune {
+                volume: said.volume,
+                vary: said.vary.unwrap_or(0.0),
+                loops: said.loops.map(pair),
+                trim: said.trim.map(pair),
+            };
+            if tune == Tune::default() && self.meta(id).tune == tune {
+                return self.meta(id).seconds as f32;
+            }
+            self.cut(id, tune);
+            for voice in self.playing.values_mut().filter(|v| v.sound == id) {
+                voice.tuned.0 = tune.volume.unwrap_or(1.0);
+            }
+            self.meta(id).seconds as f32
+        }
+        /// Notes what is said of sound `id`, and its length without the ends
+        /// that are cut off.
+        fn cut(&mut self, id: u32, tune: Tune) {
+            let mut whole = self.whole(id);
+            if let Some(Clip::Static(data)) = self.clip_mut(id) {
+                data.slice = None;
+                if let Some((start, end)) = tune.part(whole) {
+                    **data = data.slice(start..end);
+                }
+            }
+            if let Some((start, end)) = tune.part(whole) {
+                whole = end - start;
+            }
+            if let Some(meta) = self.ids.slot(id).and_then(|s| self.meta.get_mut(s)) {
+                meta.tune = tune;
+                meta.seconds = whole;
+            }
+        }
+        /// The length of sound `id`'s file, in seconds; 0 if it isn't known.
+        fn whole(&self, id: u32) -> f64 {
+            match self.clip(id) {
+                Some(Clip::Static(data)) => data.frames.len() as f64 / f64::from(data.sample_rate.max(1)),
+                #[cfg(not(target_arch = "wasm32"))]
+                Some(Clip::Stream(from)) => from.open().map_or(0.0, |data| stream_length(&data).0),
+                #[cfg(target_arch = "wasm32")]
+                Some(Clip::Stream(StreamFrom::Memory(bytes))) => {
+                    super::chunked::header(bytes).map_or(0.0, |header| header.seconds())
+                }
+                _ => self.meta(id).seconds,
+            }
+        }
         /// Drops sound `id`'s data and stops its voices.
         pub fn free(&mut self, id: u32) {
+            let voices: Vec<u64> = self
+                .playing
+                .iter()
+                .filter(|(_, v)| v.sound == id)
+                .map(|(&v, _)| v)
+                .collect();
+            for voice in voices {
+                self.stop(voice);
+            }
             if let Some(clip) = self.clip_mut(id)
                 && !matches!(clip, Clip::Freed)
             {
                 *clip = Clip::Freed;
                 self.ids.release(id);
             }
-            for voice in self.playing.values_mut().filter(|v| v.sound == id) {
-                if let Some(real) = &mut voice.real {
-                    real.handle.stop(Tween::default());
-                }
-            }
-            self.playing.retain(|_, v| v.sound != id);
-            self.gate.forget_sound(id);
         }
         #[cfg(not(target_arch = "wasm32"))]
         pub fn stream(&mut self, path: PathBuf) -> Result<(u32, f32), String> {
@@ -630,21 +978,22 @@ mod backend {
                 let seconds = StreamFrom::File(path).open()?.duration().as_secs_f32();
                 return Ok((self.ids.id_in(index), seconds));
             }
-            let from = StreamFrom::File(path);
-            let seconds = from.open()?.duration().as_secs_f32();
-            Ok((self.push(Clip::Stream(from), seconds), seconds))
+            self.add_stream(StreamFrom::File(path))
         }
         /// A sound streamed from encoded `bytes` held in memory (an asset
         /// source's): only the header is decoded now, the samples as it plays.
         #[cfg(not(target_arch = "wasm32"))]
         pub fn stream_bytes(&mut self, bytes: Vec<u8>) -> Result<(u32, f32), String> {
-            let from = StreamFrom::Memory(bytes.into());
-            let seconds = from
-                .open()
-                .map_err(|e| format!("could not decode the sound: {e}"))?
-                .duration()
-                .as_secs_f32();
-            Ok((self.push(Clip::Stream(from), seconds), seconds))
+            self.add_stream(StreamFrom::Memory(bytes.into()))
+                .map_err(|e| format!("could not decode the sound: {e}"))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        fn add_stream(&mut self, from: StreamFrom) -> Result<(u32, f32), String> {
+            let (seconds, rate) = stream_length(&from.open()?);
+            let file = from.loop_points();
+            let id = self.push(Clip::Stream(from), seconds, rate);
+            self.set_file_loop(id, file);
+            Ok((id, seconds as f32))
         }
         /// The web has no files to stream from: stream the fetched copy.
         #[cfg(target_arch = "wasm32")]
@@ -656,10 +1005,15 @@ mod backend {
         #[cfg(target_arch = "wasm32")]
         pub fn stream_bytes(&mut self, bytes: Vec<u8>) -> Result<(u32, f32), String> {
             let bytes: Arc<[u8]> = bytes.into();
-            let seconds = super::chunked::header(&bytes)
-                .map_err(|e| format!("could not decode the sound: {e}"))?
-                .seconds();
-            Ok((self.push(Clip::Stream(StreamFrom::Memory(bytes)), seconds), seconds))
+            let header = super::chunked::header(&bytes).map_err(|e| format!("could not decode the sound: {e}"))?;
+            let file = LoopPoints::of(&bytes);
+            let id = self.push(
+                Clip::Stream(StreamFrom::Memory(bytes)),
+                header.seconds(),
+                f64::from(header.sample_rate),
+            );
+            self.set_file_loop(id, file);
+            Ok((id, header.seconds() as f32))
         }
         pub fn create(&mut self, sample_rate: u32, samples: &[f32]) -> (u32, f32) {
             let frames: Arc<[Frame]> = samples.iter().map(|&s| Frame::from_mono(s)).collect();
@@ -671,20 +1025,27 @@ mod backend {
             })
         }
         fn add(&mut self, data: StaticSoundData) -> (u32, f32) {
-            let seconds = data.duration().as_secs_f32();
-            (self.push(Clip::Static(Box::new(data)), seconds), seconds)
+            let (seconds, rate) = (data.duration().as_secs_f64(), f64::from(data.sample_rate));
+            (self.push(Clip::Static(Box::new(data)), seconds, rate), seconds as f32)
         }
         /// A sound [decoded](decode_detached) on another thread, added.
         pub fn load_decoded(&mut self, data: Decoded) -> (u32, f32) {
-            self.add(*data)
+            let file = data.loop_points;
+            let (id, seconds) = self.add(data.into_data());
+            self.set_file_loop(id, file);
+            (id, seconds)
         }
         /// Puts `clip` in a freed slot or a new one; returns its id.
-        fn push(&mut self, clip: Clip, seconds: f32) -> u32 {
+        fn push(&mut self, clip: Clip, seconds: f64, rate: f64) -> u32 {
             let id = self.ids.make(self.sounds.len(), "sound");
-            let slot = (id & crate::handle::INDEX_MASK) as usize;
+            let slot = (id & ponko_base::slots::INDEX_MASK) as usize;
             let meta = Meta {
-                seconds: f64::from(seconds),
-                loop_points: (0.0, None),
+                seconds,
+                made: seconds as f32,
+                rate,
+                set: None,
+                file: None,
+                tune: Tune::default(),
             };
             match self.sounds.get_mut(slot) {
                 Some(s) => {
@@ -720,18 +1081,35 @@ mod backend {
         /// Where looping playbacks of sound `id` go back to and turn around.
         pub fn set_loop(&mut self, id: u32, start: f64, end: Option<f64>) {
             if let Some(meta) = self.ids.slot(id).and_then(|s| self.meta.get_mut(s)) {
-                meta.loop_points = (start, end);
+                meta.set = Some((start, end));
+                meta.check_loop("");
             }
+        }
+        fn set_file_loop(&mut self, id: u32, points: Option<LoopPoints>) {
+            if let Some(meta) = self.ids.slot(id).and_then(|s| self.meta.get_mut(s)) {
+                meta.file = points;
+            }
+        }
+        /// Where looping playbacks of sound `id` go back to and turn
+        /// around, in seconds, as its file says unless the game did.
+        pub fn loop_points(&self, id: u32) -> (f64, Option<f64>) {
+            self.meta(id).points()
+        }
+        /// Says so if the loop points in sound `id`'s file `name` make no loop.
+        pub fn check_loop(&self, id: u32, name: &str) {
+            self.meta(id).check_loop(name);
         }
         fn prepare(&mut self, bus: AudioBus) -> Option<()> {
             self.buses.ensure_default();
             self.buses.entries.get(bus.0)?;
             if self.reverb.is_none() {
-                self.reverb = Some(
-                    self.manager()?
-                        .add_send_track(SendTrackBuilder::new().with_effect(ReverbBuilder::new().mix(1.0)))
-                        .ok()?,
-                );
+                let mut reverb = ReverbBuilder::new().mix(1.0);
+                if let Some((feedback, damping)) = self.room {
+                    reverb = reverb.feedback(f64::from(feedback)).damping(f64::from(damping));
+                }
+                let mut track = SendTrackBuilder::new();
+                let handle = track.add_effect(reverb);
+                self.reverb = Some((self.manager()?.add_send_track(track).ok()?, handle));
             }
             let manager = self.manager.as_mut()?.as_mut()?;
             self.tracks.ensure(manager, &self.buses, bus)
@@ -739,10 +1117,6 @@ mod backend {
         #[cfg(test)]
         pub fn play(&mut self, sound: u32, p: SoundParams) -> u64 {
             self.play_from(sound, p, AudioBus::default(), AudioEffects::default(), 0.0)
-        }
-        #[cfg(test)]
-        pub fn play_on(&mut self, sound: u32, p: SoundParams, bus: AudioBus, effects: AudioEffects) -> u64 {
-            self.play_from(sound, p, bus, effects, 0.0)
         }
         /// Plays sound `sound` on `bus`, `from` seconds into the sound (a
         /// looping one wraps into its loop): an ambient loop that comes
@@ -756,46 +1130,62 @@ mod backend {
             effects: AudioEffects,
             from: f64,
         ) -> u64 {
-            self.playing.retain(|_, voice| {
-                voice
-                    .real
-                    .as_ref()
-                    .is_none_or(|r| r.handle.state() != PlaybackState::Stopped)
-            });
             self.next += 1;
             let id = self.next;
-            if self.gate.is_locked() {
-                self.gate.hold(Waiting::new(id, sound, p, bus, effects));
-            } else {
+            // Before the first gesture a one-shot is dropped: a click or
+            // footstep heard seconds late would be out of place.
+            if p.looping || !self.gate.is_locked() {
                 let mut voice = Voice::new(sound, p, bus, effects);
+                let tune = self.meta(sound).tune;
+                if tune != Tune::default() {
+                    voice.tuned = tune.of_voice(self.chance(), self.chance());
+                }
                 if from.is_finite() && from > 0.0 {
                     voice.position = from;
                 }
+                voice.fresh = u8::from(self.begins_later);
                 self.playing.insert(id, voice);
-                self.admit(id);
+                if !self.begins_later {
+                    self.admit(id);
+                }
+            } else {
+                self.note_end(id, sound, true);
             }
             id
         }
-        /// Makes voice `id` heard now, from where it is, starting at
-        /// `when`. Whether it is real afterwards.
-        fn realize(&mut self, id: u64, when: StartTime, fade_in: Option<Tween>) -> bool {
-            let Some(v) = self.playing.get(&id) else {
+        /// A number from 0 to 1. The game's own are left alone: a sound is
+        /// never part of what must come out the same.
+        fn chance(&mut self) -> f32 {
+            self.chances = self
+                .chances
+                .wrapping_mul(0x5851_f42d_4c95_7f2d)
+                .wrapping_add(0x1405_7b7e_f767_814f);
+            (self.chances >> 40) as f32 / (1u32 << 24) as f32
+        }
+        /// Makes voice `id` heard from where it is, now or when its plan
+        /// says. Whether it is real afterwards.
+        fn realize(&mut self, id: u64) -> bool {
+            let Some(v) = self.playing.get_mut(&id) else {
                 return false;
             };
             if v.real.is_some() {
                 return true;
             }
-            let (sound, bus, effects, looping, exempt) = (v.sound, v.bus, v.effects, v.params.looping, v.exempt);
+            v.take_over_fades();
+            let when = v.start.map_or(StartTime::Immediate, |p| p.at);
+            let fade_in = v.start.filter(|p| p.seconds > 0.0).map(|p| p.rest());
+            let (sound, bus, looping) = (v.sound, v.bus, v.params.looping);
             let (volume, pan, speed) = v.heard();
+            let (position, ending) = (v.position, v.end.is_some());
             let meta = self.meta(sound);
-            let from = wrap(v.position, meta, looping);
+            let from = wrap(position, meta, looping);
             // Heard again from the middle of the sound (it was virtual, or
             // stole a voice, or an ambient loop came into earshot): a short
             // fade in, as going virtual fades out, so neither clicks. A
-            // sound from its start keeps its attack. Music schedules its
-            // own fades.
+            // sound from its start keeps its attack. A fade-out still to
+            // come replaces a fade in, and would start from its silence.
             let fade_in = match fade_in {
-                None if from > 0.0 && !exempt => Some(Tween {
+                None if from > 0.0 && !ending => Some(Tween {
                     duration: limits::VOICE_FADE,
                     ..Tween::default()
                 }),
@@ -804,22 +1194,28 @@ mod backend {
             if self.prepare(bus).is_none() {
                 return false;
             }
-            let send = self.reverb.as_ref().map(|r| r.id());
+            let send = self.reverb.as_ref().map(|(r, _)| r.id());
             let gain = self.buses.chain_gain(bus);
+            let Some(v) = self.playing.get(&id) else {
+                return false;
+            };
+            let (cutoff, sent) = (v.cutoff(), v.send(gain));
             let mut builder = TrackBuilder::new().sound_capacity(2).sub_track_capacity(1);
             if let Some(send) = send {
-                builder = builder.with_send(send, volume_db(effects.reverb * gain));
+                builder = builder.with_send(send, sent);
             }
-            let filter = builder.add_effect(FilterBuilder::new().cutoff(f64::from(effects.low_pass_hz)));
+            let filter = builder.add_effect(FilterBuilder::new().cutoff(cutoff));
             let Some(Ok(mut track)) = self.tracks.track(bus).map(|t| t.add_sub_track(builder)) else {
                 return false;
             };
             let volume_db = volume_db(volume);
             let rate = f64::from(finite(speed, 1.0).max(0.01));
-            let (start, end) = meta.loop_points;
+            let (start, end) = meta.region();
             let Some(clip) = self.clip(sound) else {
                 return false;
             };
+            #[cfg(not(target_arch = "wasm32"))]
+            let mut now = None;
             let handle = match clip {
                 Clip::Freed => return false,
                 Clip::Static(data) => {
@@ -833,7 +1229,8 @@ mod backend {
                     if from > 0.0 {
                         data = data.start_position(from);
                     }
-                    if looping {
+                    // Without a sample there is nothing to go round.
+                    if looping && !data.frames.is_empty() {
                         data = match end {
                             Some(end) => data.loop_region(start..end),
                             None => data.loop_region(start..),
@@ -846,6 +1243,11 @@ mod backend {
                     let Ok(data) = stream.open() else {
                         return false;
                     };
+                    let whole = data.unsliced_duration().as_secs_f64();
+                    let data = match meta.tune.part(whole) {
+                        Some((start, end)) => data.slice(start..end),
+                        None => data,
+                    };
                     let mut data = data
                         .volume(volume_db)
                         .playback_rate(rate)
@@ -855,7 +1257,24 @@ mod backend {
                     if from > 0.0 {
                         data = data.start_position(from);
                     }
-                    if looping {
+                    if looping && data.num_frames() > 0 {
+                        // The file may have changed since it was first opened.
+                        let (seconds, rate) = stream_length(&data);
+                        let file = stream.loop_points();
+                        let read = Meta {
+                            seconds,
+                            rate,
+                            file,
+                            ..meta
+                        };
+                        if (file, seconds) != (meta.file, meta.seconds) {
+                            let name = match stream {
+                                StreamFrom::File(path) => path.display().to_string(),
+                                _ => String::new(),
+                            };
+                            now = Some((read, name));
+                        }
+                        let (start, end) = read.region();
                         data = match end {
                             Some(end) => data.loop_region(start..end),
                             None => data.loop_region(start..),
@@ -871,6 +1290,7 @@ mod backend {
                             .start_time(when)
                             .start_position(from)
                             .loop_points(start, end)
+                            .part(meta.tune.part(0.0))
                             .fade_in(fade_in),
                     )
                     .ok()
@@ -888,6 +1308,13 @@ mod backend {
                     .ok()
                     .map(Handle::Chunked),
             };
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some((read, name)) = now {
+                read.check_loop(&name);
+                if let Some(meta) = self.ids.slot(sound).and_then(|s| self.meta.get_mut(s)) {
+                    *meta = read;
+                }
+            }
             let Some(mut handle) = handle else {
                 return false;
             };
@@ -897,7 +1324,11 @@ mod backend {
             };
             v.send_gain = gain;
             v.position = from;
+            if let Some(end) = &v.end {
+                handle.stop(end.rest());
+            }
             v.real = Some(Real { handle, track, filter });
+            v.send_level();
             true
         }
         /// Stops voice `id` being heard and keeps its place: it goes on
@@ -906,9 +1337,7 @@ mod backend {
             if let Some(v) = self.playing.get_mut(&id)
                 && let Some(real) = v.real.take()
             {
-                if let Some(at) = real.handle.position() {
-                    v.position = at;
-                }
+                v.position = real.handle.position();
                 self.retire(real, limits::VOICE_FADE);
             }
         }
@@ -935,82 +1364,172 @@ mod backend {
                     .collect();
                 moved.sort_unstable();
                 for id in moved {
-                    let ended = self
-                        .playing
-                        .get(&id)
-                        .and_then(|v| v.real.as_ref())
-                        .is_some_and(|r| r.handle.state() == PlaybackState::Stopped);
-                    if ended {
-                        self.playing.remove(&id);
+                    let ended = self.playing.get(&id).filter(|v| v.over()).map(|v| v.stopping);
+                    if let Some(stopped) = ended {
+                        self.end(id, stopped);
                         continue;
                     }
                     self.virtualize(id);
-                    self.realize(id, StartTime::Immediate, None);
+                    self.realize(id);
                 }
             }
             self.tracks.push(&self.buses);
-            if let Some(send) = &self.reverb {
+            if let Some((send, _)) = &self.reverb {
                 for voice in self.playing.values_mut() {
                     let gain = self.buses.chain_gain(voice.bus);
+                    let sent = voice.send(gain);
                     if gain != voice.send_gain
                         && let Some(real) = &mut voice.real
                     {
                         voice.send_gain = gain;
-                        let _ =
-                            real.track
-                                .set_send(send.id(), volume_db(voice.effects.reverb * gain), Tween::default());
+                        let _ = real.track.set_send(send.id(), sent, Tween::default());
                     }
                 }
             }
         }
-        /// For tests: seconds into voice `id`.
-        #[cfg(test)]
-        pub(crate) fn voice_position(&self, id: u64) -> Option<f64> {
-            let v = self.playing.get(&id)?;
-            Some(v.real.as_ref().and_then(|r| r.handle.position()).unwrap_or(v.position))
-        }
-        pub fn effects(&mut self, id: u64, effects: AudioEffects) {
-            if self.gate.set_effects(id, effects) {
+        /// Moves voice `id` to `seconds` into its sound, wherever it is
+        /// decoded from: a new playback from there takes over with a short
+        /// fade. Not a music layer: it would leave the others and the beat.
+        pub fn seek(&mut self, id: u64, seconds: f64) {
+            let Some(v) = self.playing.get(&id) else {
+                return;
+            };
+            if v.exempt && v.params.looping {
                 return;
             }
+            let meta = self.meta(v.sound);
+            // Past the end of a one-shot: it is over.
+            if !v.params.looping && meta.seconds > 0.0 && seconds >= meta.seconds {
+                if let Some(real) = self.end(id, false).and_then(|v| v.real) {
+                    self.retire(real, limits::VOICE_FADE);
+                }
+                return;
+            }
+            let position = wrap(seconds, meta, v.params.looping);
+            let heard = v.real.is_some();
+            self.virtualize(id);
+            if let Some(v) = self.playing.get_mut(&id) {
+                v.position = position;
+            }
+            if heard {
+                self.realize(id);
+            }
+        }
+        /// Seconds into voice `id`; `None` once it ended.
+        pub fn voice_position(&self, id: u64) -> Option<f64> {
+            let v = self.playing.get(&id)?;
+            Some(v.real.as_ref().map_or(v.position, |r| r.handle.position()))
+        }
+        pub fn effects(&mut self, id: u64, effects: AudioEffects) {
             if let Some(voice) = self.playing.get_mut(&id) {
                 let effects = effects.validated();
                 voice.effects = effects;
-                let Some(real) = &mut voice.real else {
-                    return;
-                };
-                real.filter.set_cutoff(f64::from(effects.low_pass_hz), Tween::default());
-                if let Some(send) = &self.reverb {
-                    let gain = self.buses.chain_gain(voice.bus);
-                    let _ = real
-                        .track
-                        .set_send(send.id(), volume_db(effects.reverb * gain), Tween::default());
-                }
+                self.send_effects(id);
             }
         }
-        #[cfg(feature = "3d")]
-        pub fn spatialize(&mut self, id: u64, volume: f32, pan: f32, speed: f32) {
-            if self.gate.spatialize(id, volume, pan, speed) {
+        /// Sends voice `id`'s cutoff and reverb to the mixer.
+        fn send_effects(&mut self, id: u64) {
+            let Some(voice) = self.playing.get_mut(&id) else {
+                return;
+            };
+            let gain = self.buses.chain_gain(voice.bus);
+            let (cutoff, sent) = (voice.cutoff(), voice.send(gain));
+            let Some(real) = &mut voice.real else {
+                return;
+            };
+            real.filter.set_cutoff(cutoff, Tween::default());
+            if let Some((send, _)) = &self.reverb {
+                let _ = real.track.set_send(send.id(), sent, Tween::default());
+            }
+        }
+        /// What walls leave of voice `id`, up to `hz`, and how much of the
+        /// room's echo it has.
+        pub fn surround(&mut self, id: u64, hz: f32, echo: f32) {
+            let Some(voice) = self.playing.get_mut(&id) else {
+                return;
+            };
+            // Nothing is sent for what nobody can hear.
+            let same = (voice.walls_hz / hz - 1.0).abs() < 0.005 && (voice.echo - echo).abs() < 0.002;
+            if !same {
+                (voice.walls_hz, voice.echo) = (hz, echo);
+                self.send_effects(id);
+            }
+        }
+        /// Begins voice `id`, asked for with [`begins_later`](Self::begins_later).
+        pub fn begin(&mut self, id: u64) {
+            if let Some(voice) = self.playing.get_mut(&id).filter(|v| v.fresh > 0) {
+                voice.fresh = 0;
+                self.admit(id);
+            }
+        }
+        /// Makes the shared reverb sound like a room.
+        pub fn set_room(&mut self, feedback: f32, damping: f32) {
+            let near = |a: f32, b: f32| (a - b).abs() < 5e-4;
+            if self.room.is_some_and(|(f, d)| near(f, feedback) && near(d, damping)) {
                 return;
             }
+            self.room = Some((feedback, damping));
+            if let Some((_, reverb)) = &mut self.reverb {
+                reverb.set_feedback(f64::from(feedback), Tween::default());
+                reverb.set_damping(f64::from(damping), Tween::default());
+            }
+        }
+        pub fn spatialize(&mut self, id: u64, volume: f32, pan: f32, speed: f32, blend: f32) {
             if let Some(v) = self.playing.get_mut(&id) {
-                v.spatial = Some([volume, pan, speed]);
+                v.spatial = Some([volume, pan, speed, blend]);
                 let (volume, pan, speed) = v.heard();
                 if let Some(real) = &mut v.real {
                     real.handle.apply(volume, pan, speed);
                 }
             }
         }
-        pub fn stop(&mut self, id: u64) {
-            if self.gate.cancel(id) {
+        /// Holds voice `id` where it is, silent, or lets it go on from there
+        /// (with the next frame's ranking).
+        pub fn hold(&mut self, id: u64, held: bool) {
+            let Some(v) = self.playing.get_mut(&id).filter(|v| v.held != held) else {
                 return;
+            };
+            v.held = held;
+            if held {
+                self.virtualize(id);
             }
-            if let Some(v) = self.playing.remove(&id)
+        }
+        /// The game is paused: the voices up to `newest` wait where they are,
+        /// but those of `kept` and those on the bus `music`. Or it goes on,
+        /// and they do.
+        pub(super) fn wait(&mut self, paused: bool, newest: u64, kept: &[Playing], music: Option<AudioBus>) {
+            let mut held = Vec::new();
+            for (&id, v) in &mut self.playing {
+                let goes_on = v.exempt
+                    || kept.contains(&Playing(id))
+                    || music.is_some_and(|music| self.buses.descends(v.bus, music));
+                let waits = paused && id <= newest && !goes_on;
+                if std::mem::replace(&mut v.waits, waits) != waits && waits {
+                    held.push(id);
+                }
+            }
+            for id in held {
+                self.virtualize(id);
+            }
+        }
+        /// The last voice that was started.
+        pub(super) fn newest(&self) -> u64 {
+            self.next
+        }
+        pub fn stop(&mut self, id: u64) {
+            if let Some(v) = self.end(id, true)
                 && let Some(real) = v.real
             {
                 self.retire(real, limits::VOICE_FADE);
             }
         }
+    }
+    /// A stream's length in seconds and its samples a second.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn stream_length(data: &StreamingSoundData<String>) -> (f64, f64) {
+        let seconds = data.duration().as_secs_f64();
+        let frames = data.num_frames() as f64;
+        (seconds, if seconds > 0.0 { frames / seconds } else { 0.0 })
     }
     /// `position` brought inside the sound: a looping one back into its
     /// loop, a finished one-shot to its end.
@@ -1022,7 +1541,7 @@ mod backend {
         if !looping {
             return position.min(meta.seconds);
         }
-        let (start, end) = meta.loop_points;
+        let (start, end) = meta.region();
         let end = end.unwrap_or(meta.seconds).min(meta.seconds);
         let start = start.clamp(0.0, end);
         if position < end || end - start <= 1e-9 {
@@ -1033,21 +1552,35 @@ mod backend {
     /// Decodes a whole sound, refusing a header that claims a sample rate,
     /// channels or length over the limits of [`sound_file`](super::sound_file)
     /// and stopping at the length limit however short the header said it was.
-    fn decode(bytes: Vec<u8>) -> Result<StaticSoundData, String> {
+    /// On any thread, as `Audio::load_sound` does.
+    pub fn decode_detached(bytes: Vec<u8>) -> Result<Decoded, String> {
         let mut slices = crate::assets::group::sliced::SoundSlices::new(bytes)?;
         while !slices.step()? {}
-        Ok(*slices.finish())
+        Ok(slices.finish())
     }
     /// A decoded sound, made on any thread (asset groups decode on workers).
-    pub type Decoded = Box<StaticSoundData>;
-    /// Decodes `bytes` as `Audio::load` does, on any thread.
-    pub fn decode_detached(bytes: Vec<u8>) -> Result<Decoded, String> {
-        decode(bytes).map(Box::new)
+    #[derive(Debug)]
+    pub struct Decoded {
+        pub sample_rate: u32,
+        pub frames: Arc<[Frame]>,
+        /// The ones its file carries.
+        pub loop_points: Option<LoopPoints>,
+    }
+    impl Decoded {
+        fn into_data(self) -> StaticSoundData {
+            StaticSoundData {
+                sample_rate: self.sample_rate,
+                frames: self.frames,
+                settings: Default::default(),
+                slice: None,
+            }
+        }
     }
 
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::audio::Quantize;
 
         #[test]
         fn audio_stream_loads_headers_reuses_handle_and_never_opens_device() {
@@ -1089,8 +1622,8 @@ mod backend {
             let (mut audio, out) = Audio::with_buffer_output(8000);
             let tone: Vec<i16> = (0..8000).map(|i| if i % 20 < 10 { 8000 } else { -8000 }).collect();
             let bytes = wav(8000, &tone);
-            let crashing = audio.push(Clip::Stream(StreamFrom::Crashing(bytes.clone())), 1.0);
-            let fine = audio.push(Clip::Stream(StreamFrom::Memory(bytes)), 1.0);
+            let crashing = audio.push(Clip::Stream(StreamFrom::Crashing(bytes.clone())), 1.0, 8000.0);
+            let fine = audio.push(Clip::Stream(StreamFrom::Memory(bytes)), 1.0, 8000.0);
             let looping = SoundParams::default().with_looping(true);
             let crashed = audio.play(crashing, looping);
             let playing = audio.play(fine, looping);
@@ -1113,45 +1646,33 @@ mod backend {
 
         /// The backend as on the web before the first click.
         fn locked() -> Audio {
-            Audio {
-                gate: Gate::locked(),
-                ..Default::default()
-            }
+            let mut audio = Audio::default();
+            audio.gate.lock();
+            audio
         }
 
         #[test]
         fn web_audio_before_the_first_gesture_never_opens_the_device() {
             let mut audio = locked();
             let (sound, _) = audio.create(100, &[0.1; 100]);
-            let music = audio.play_on(
-                sound,
-                SoundParams::default().with_looping(true),
-                AudioBus::default(),
-                AudioEffects::default(),
-            );
+            let looping = SoundParams::default().with_looping(true);
+            let music = audio.play(sound, looping);
             let click = audio.play(sound, SoundParams::default());
             audio.effects(music, AudioEffects::default());
-            assert!(!audio.unlocked());
-            assert_ne!(music, click, "every voice keeps its own id");
-            assert!(audio.manager.is_none());
-            assert!(audio.playing.is_empty());
-            // Only the music waits; its handle is what starts at the gesture.
-            assert_eq!(audio.gate.open().iter().map(|v| v.id).collect::<Vec<_>>(), [music]);
-        }
-
-        #[test]
-        fn stopping_or_freeing_before_the_first_gesture_cancels_the_wait() {
-            let mut audio = locked();
-            let (a, _) = audio.create(100, &[0.1; 100]);
-            let (b, _) = audio.create(100, &[0.1; 100]);
-            let looping = SoundParams::default().with_looping(true);
-            let stopped = audio.play(a, looping);
-            let freed = audio.play(b, looping);
-            let kept = audio.play(a, looping);
+            let song = audio.music_play(&[(sound, 1.0)], 120.0, 4, 1.0, AudioBus::default(), 0.0, Quantize::Now);
+            let stinger = audio.music_stinger(sound, AudioBus::default(), Quantize::Now);
+            let (stopped, freed) = (audio.play(sound, looping), audio.create(100, &[0.1; 100]).0);
+            let freed_voice = audio.play(freed, looping);
             audio.stop(stopped);
-            audio.free(b);
-            assert_ne!(freed, kept);
-            assert_eq!(audio.gate.open().iter().map(|v| v.id).collect::<Vec<_>>(), [kept]);
+            audio.free(freed);
+            audio.update(0.5);
+            assert!(!audio.unlocked());
+            assert!(audio.manager.is_none());
+            // Only what loops waits; one-shots are dropped.
+            assert!(audio.playing.contains_key(&music) && audio.playing.contains_key(&song[0]));
+            for gone in [click, stinger, stopped, freed_voice] {
+                assert!(!audio.playing.contains_key(&gone));
+            }
         }
 
         #[test]
@@ -1164,7 +1685,7 @@ mod backend {
 
         #[test]
         fn audio_headless_routing_never_initializes_manager() {
-            crate::game::Game::new("audio", 1, 1).run_headless(0, |ctx| {
+            crate::game::Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
                 let bus = ctx.audio.bus("music");
                 let sound = ctx.audio.create(100, &[0.0; 100]);
                 let voice = ctx
@@ -1174,7 +1695,7 @@ mod backend {
                 ctx.audio.set_bus_volume(bus, 0.5);
                 ctx.audio.mute_bus(bus, true);
                 assert!(ctx.audio.backend.manager.is_none());
-                assert!(ctx.audio.backend.playing.is_empty());
+                assert!(ctx.audio.is_playing(voice), "it plays in silence");
                 assert!(ctx.audio.backend.reverb.is_none());
             });
         }
@@ -1224,7 +1745,24 @@ mod audio_off_tests {
 
 #[cfg(not(feature = "audio"))]
 mod backend {
-    use super::{AudioBus, AudioEffects, BusRegistry, SoundParams};
+    use super::{AudioBus, AudioEffects, BusRegistry, Playing, Sound, SoundEnded, SoundParams, SoundState};
+    use std::collections::HashMap;
+    /// A sound that plays in silence.
+    struct Voice {
+        sound: Sound,
+        /// Seconds of it left at its recorded speed.
+        left: f32,
+        params: SoundParams,
+        /// `set_speed`'s, on top of the params'.
+        rate: f32,
+        bus: AudioBus,
+        /// Seconds until a fade out is over.
+        fade_out: Option<f32>,
+        /// Held where it is (its entity is disabled).
+        held: bool,
+        /// Held as well, by the game's pause.
+        waits: bool,
+    }
     /// Nothing is decoded without the `audio` feature.
     /// A sound decoded on a worker: nothing without the `audio` feature.
     pub struct Decoded;
@@ -1235,16 +1773,60 @@ mod backend {
     #[derive(Default)]
     pub struct Audio {
         /// Sound ids: a freed sound's slot goes to the next one made.
-        ids: crate::handle::SlotCounter,
+        ids: ponko_base::slots::SlotCounter,
         /// Sounds made and not freed (`Ctx::free` frees each id once).
         live: u32,
         next: u64,
         pub(super) buses: BusRegistry,
         voice_limit: Option<u32>,
+        /// How long the sounds made from samples are; files count as 0.
+        lengths: HashMap<u32, f32>,
+        playing: HashMap<u64, Voice>,
+        pub(crate) ended: Vec<SoundEnded>,
+        headless: bool,
+        /// The playing song's layers.
+        layers: Vec<u64>,
+        /// Asked for by the mixer with sound; here a sound just is.
+        pub(crate) begins_later: bool,
         #[cfg(feature = "3d")]
         pub(crate) spatial: super::spatial::SpatialState,
     }
     impl Audio {
+        pub fn set_headless(&mut self, headless: bool) {
+            self.headless = headless;
+        }
+        fn start(&mut self, sound: u32, params: SoundParams, bus: AudioBus, from: f64) -> u64 {
+            self.next += 1;
+            let length = self.lengths.get(&sound).copied().unwrap_or(0.0);
+            let voice = Voice {
+                sound: Sound::new(sound, length),
+                left: length - from as f32,
+                params,
+                rate: 1.0,
+                bus,
+                fade_out: None,
+                held: false,
+                waits: false,
+            };
+            self.playing.insert(self.next, voice);
+            self.next
+        }
+        fn end(&mut self, id: u64, stopped: bool) {
+            if let Some(voice) = self.playing.remove(&id) {
+                self.ended.push(SoundEnded {
+                    playing: Playing(id),
+                    sound: voice.sound,
+                    stopped,
+                });
+            }
+        }
+        pub fn state(&self, id: u64) -> SoundState {
+            if self.playing.contains_key(&id) {
+                SoundState::Playing
+            } else {
+                SoundState::Ended
+            }
+        }
         /// For tools: this build has no audio output.
         pub(crate) fn device_state(&self) -> &'static str {
             "compiled_out"
@@ -1254,6 +1836,11 @@ mod backend {
             true
         }
         pub fn user_gesture(&mut self) {}
+        pub fn waits(&self) -> bool {
+            false
+        }
+        #[cfg(target_arch = "wasm32")]
+        pub fn pause_page(&mut self, _paused: bool) {}
         pub fn load(&mut self, _bytes: Vec<u8>) -> Result<(u32, f32), String> {
             Ok((self.make(), 0.0))
         }
@@ -1264,6 +1851,15 @@ mod backend {
         fn make(&mut self) -> u32 {
             self.live += 1;
             self.ids.make("sound")
+        }
+        /// The file isn't read: no loop points.
+        pub fn loop_points(&self, _id: u32) -> (f64, Option<f64>) {
+            (0.0, None)
+        }
+        pub fn check_loop(&self, _id: u32, _name: &str) {}
+        /// The file isn't read, so its length stays unknown.
+        pub fn tune(&mut self, id: u32, _said: &crate::import::SoundSettings) -> f32 {
+            self.lengths.get(&id).copied().unwrap_or(0.0)
         }
         /// Slots given out, live, freed or retired.
         #[cfg(test)]
@@ -1284,43 +1880,60 @@ mod backend {
         pub fn stream_bytes(&mut self, _bytes: Vec<u8>) -> Result<(u32, f32), String> {
             self.load(Vec::new())
         }
-        pub fn replace(&mut self, _id: u32, _bytes: Vec<u8>) -> Result<(), String> {
+        pub fn replace(&mut self, _id: u32, _bytes: Vec<u8>, _name: &str) -> Result<(), String> {
             Ok(())
         }
         pub fn free(&mut self, id: u32) {
+            let voices: Vec<u64> = self
+                .playing
+                .iter()
+                .filter(|(_, v)| v.sound.id == id)
+                .map(|(&v, _)| v)
+                .collect();
+            for voice in voices {
+                self.end(voice, true);
+            }
+            self.lengths.remove(&id);
             self.live -= 1;
             self.ids.release(id);
         }
         pub fn create(&mut self, sample_rate: u32, samples: &[f32]) -> (u32, f32) {
-            (self.make(), samples.len() as f32 / sample_rate.max(1) as f32)
+            let (id, seconds) = (self.make(), samples.len() as f32 / sample_rate.max(1) as f32);
+            self.lengths.insert(id, seconds);
+            (id, seconds)
         }
         pub fn play_from(
             &mut self,
             sound: u32,
             p: SoundParams,
             bus: AudioBus,
-            effects: AudioEffects,
-            _from: f64,
+            _effects: AudioEffects,
+            from: f64,
         ) -> u64 {
-            self.play_on(sound, p, bus, effects)
+            if !self.headless {
+                // A game with a window played a sound it will never hear.
+                // Said once.
+                static SAID: std::sync::Once = std::sync::Once::new();
+                SAID.call_once(|| {
+                    ponko_base::messages::say_plain(ponko_base::messages::Level::Warn, None, super::AUDIO_OFF)
+                });
+            }
+            self.start(sound, p, bus, from)
         }
-        pub fn play_on(&mut self, _sound: u32, _p: SoundParams, _bus: AudioBus, _effects: AudioEffects) -> u64 {
-            // Headless runs don't get here (`silent_output`): a game with a
-            // window played a sound it will never hear. Said once.
-            static SAID: std::sync::Once = std::sync::Once::new();
-            SAID.call_once(|| eprintln!("{}", super::AUDIO_OFF));
-            self.next += 1;
-            self.next
+        #[cfg(test)]
+        pub fn play_on(&mut self, sound: u32, p: SoundParams, bus: AudioBus, effects: AudioEffects) -> u64 {
+            self.play_from(sound, p, bus, effects, 0.0)
         }
         /// A video's soundtrack: kept as a silent sound.
         #[cfg(feature = "video")]
-        pub fn soundtrack(&mut self, _bytes: std::sync::Arc<[u8]>, _seconds: f32) -> Result<u32, String> {
-            Ok(self.make())
+        pub fn soundtrack(&mut self, _bytes: std::sync::Arc<[u8]>, seconds: f32) -> Result<u32, String> {
+            let id = self.make();
+            self.lengths.insert(id, seconds);
+            Ok(id)
         }
         #[cfg(feature = "video")]
-        pub fn play_soundtrack(&mut self, _sound: u32, _bus: AudioBus, _from: f64) -> u64 {
-            self.next += 1;
-            self.next
+        pub fn play_soundtrack(&mut self, sound: u32, bus: AudioBus, from: f64) -> u64 {
+            self.start(sound, SoundParams::default(), bus, from)
         }
         /// Nothing is heard without the `audio` feature.
         #[cfg(feature = "video")]
@@ -1329,17 +1942,87 @@ mod backend {
         }
         pub fn sync_buses(&mut self) {}
         pub fn effects(&mut self, _id: u64, _effects: AudioEffects) {}
-        #[cfg(feature = "3d")]
-        pub fn spatialize(&mut self, _id: u64, _volume: f32, _pan: f32, _speed: f32) {}
-        pub fn stop(&mut self, _id: u64) {}
+        pub fn spatialize(&mut self, _id: u64, _volume: f32, _pan: f32, _speed: f32, _blend: f32) {}
+        pub fn surround(&mut self, _id: u64, _hz: f32, _echo: f32) {}
+        pub fn begin(&mut self, _id: u64) {}
+        pub fn set_room(&mut self, _feedback: f32, _damping: f32) {}
+        pub fn hold(&mut self, id: u64, held: bool) {
+            if let Some(v) = self.playing.get_mut(&id) {
+                v.held = held;
+            }
+        }
+        /// The game is paused: the voices up to `newest` wait where they are,
+        /// but those of `kept` and those on the bus `music`. Or it goes on,
+        /// and they do.
+        pub(super) fn wait(&mut self, paused: bool, newest: u64, kept: &[Playing], music: Option<AudioBus>) {
+            for (&id, v) in &mut self.playing {
+                let goes_on = self.layers.contains(&id)
+                    || kept.contains(&Playing(id))
+                    || music.is_some_and(|music| self.buses.descends(v.bus, music));
+                v.waits = paused && id <= newest && !goes_on;
+            }
+        }
+        /// The last voice that was started.
+        pub(super) fn newest(&self) -> u64 {
+            self.next
+        }
+        pub fn stop(&mut self, id: u64) {
+            self.end(id, true);
+        }
         pub fn set_loop(&mut self, _id: u32, _start: f64, _end: Option<f64>) {}
-        pub fn update(&mut self, _dt: f32) {}
+        pub fn set_pan(&mut self, _id: u64, _pan: f32, _seconds: f32) {}
+        pub fn seek(&mut self, id: u64, seconds: f64) {
+            if let Some(v) = self.playing.get_mut(&id) {
+                v.left = v.sound.seconds() - seconds as f32;
+            }
+        }
+        pub fn voice_position(&self, id: u64) -> Option<f64> {
+            let v = self.playing.get(&id)?;
+            let length = v.sound.seconds();
+            // A looping one goes round and round.
+            Some(f64::from(if length > 0.0 {
+                (length - v.left).rem_euclid(length)
+            } else {
+                0.0
+            }))
+        }
+        /// Moves the sounds along: each ends when it would have.
+        pub fn update(&mut self, dt: f32) {
+            let mut over = Vec::new();
+            for (&id, v) in &mut self.playing {
+                if v.held || v.waits || self.buses.paused(v.bus) {
+                    continue;
+                }
+                if let Some(left) = &mut v.fade_out {
+                    *left -= dt;
+                    if *left <= 0.0 {
+                        over.push((id, true));
+                        continue;
+                    }
+                }
+                v.left -= dt * v.params.speed.max(0.01) * v.rate;
+                if v.left <= 0.0 && !v.params.looping {
+                    over.push((id, false));
+                }
+            }
+            for (id, stopped) in over {
+                self.end(id, stopped);
+            }
+        }
         pub fn set_volume(&mut self, _id: u64, _volume: f32, _seconds: f32) {}
-        pub fn set_speed(&mut self, _id: u64, _speed: f32, _seconds: f32) {}
-        pub fn fade_out(&mut self, _id: u64, _seconds: f32) {}
+        pub fn set_speed(&mut self, id: u64, speed: f32, _seconds: f32) {
+            if let Some(v) = self.playing.get_mut(&id) {
+                v.rate = speed;
+            }
+        }
+        pub fn fade_out(&mut self, id: u64, seconds: f32) {
+            if let Some(v) = self.playing.get_mut(&id) {
+                v.fade_out = Some(seconds);
+            }
+        }
         pub fn set_priority(&mut self, _id: u64, _priority: u8) {}
-        pub fn is_virtual(&self, _id: u64) -> Option<bool> {
-            None
+        pub fn is_virtual(&self, id: u64) -> Option<bool> {
+            self.playing.contains_key(&id).then_some(false)
         }
         pub fn voice_count(&self) -> (u32, u32) {
             (0, 0)
@@ -1357,23 +2040,26 @@ mod backend {
             _bpm: f32,
             _beats_per_bar: u32,
             _volume: f32,
-            _bus: AudioBus,
-            _fade: f32,
-            _at: super::Quantize,
+            bus: AudioBus,
+            fade: f32,
+            at: super::Quantize,
         ) -> Vec<u64> {
-            layers
+            self.music_stop(fade, at);
+            let looping = SoundParams::default().with_looping(true);
+            self.layers = layers
                 .iter()
-                .map(|_| {
-                    self.next += 1;
-                    self.next
-                })
-                .collect()
+                .map(|&(sound, _)| self.start(sound, looping, bus, 0.0))
+                .collect();
+            self.layers.clone()
         }
-        pub fn music_stop(&mut self, _fade: f32, _at: super::Quantize) {}
+        pub fn music_stop(&mut self, fade: f32, _at: super::Quantize) {
+            for id in std::mem::take(&mut self.layers) {
+                self.fade_out(id, fade);
+            }
+        }
         pub fn music_layer(&mut self, _layer: usize, _volume: f32, _fade: f32, _at: super::Quantize) {}
-        pub fn music_stinger(&mut self, _sound: u32, _bus: AudioBus, _at: super::Quantize) -> u64 {
-            self.next += 1;
-            self.next
+        pub fn music_stinger(&mut self, sound: u32, bus: AudioBus, _at: super::Quantize) -> u64 {
+            self.start(sound, SoundParams::default(), bus, 0.0)
         }
         pub fn music_speed(&mut self, _speed: f32, _fade: f32) {}
         pub fn output_devices(&mut self) -> Vec<super::AudioDevice> {
@@ -1408,8 +2094,8 @@ pub(crate) use backend::Audio as Backend;
 
 /// Sounds, playing handles, buses and the listener: `ctx.audio`.
 ///
-/// Every call is spelled here: [`load`](Self::load) and
-/// [`play`](Self::play) as `ctx.audio.load(..)` and `ctx.audio.play(..)`.
+/// Every call is spelled here: [`load_sound`](Self::load_sound) and
+/// [`play`](Self::play) as `ctx.audio.load_sound(..)` and `ctx.audio.play(..)`.
 ///
 /// - **What lives here:** loading and creating sounds, playing them (also
 ///   at a point in the 3D world), the handles of what is playing, mixer
@@ -1425,7 +2111,7 @@ pub(crate) use backend::Audio as Backend;
 /// ```
 /// use ponko::prelude::*;
 ///
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let beep = ctx.audio.create(8000, &[0.0; 800]);
 ///     let music = ctx.audio.bus("music");
 ///     ctx.audio.set_bus_volume(music, 0.5);
@@ -1435,20 +2121,27 @@ pub(crate) use backend::Audio as Backend;
 /// ```
 #[derive(Default)]
 pub struct Audio {
+    /// Keep the sound of a hidden web page playing.
+    pub(crate) play_while_hidden: bool,
     /// The mixer: kira, or the silent stand-in without the `audio` feature.
     pub(crate) backend: Backend,
     /// The game's sounds, by id, live or freed.
-    pub(crate) sounds_live: crate::handle::SlotLiveSet,
+    pub(crate) sounds_live: ponko_base::slots::SlotLiveSet,
     /// Sounds and streams loaded from files, by origin: loading one again
     /// returns the same handle.
     pub(crate) loaded: crate::asset_cache::AssetCache<Sound>,
+    /// Their file names, by which the world saves the sounds in it.
+    pub(crate) names: crate::reflect::SoundNames,
     /// Where named assets come from, shared with the other loading services.
     pub(crate) asset_sources: crate::assets::SharedSources,
+    pub(crate) imports: crate::import::Imports,
     /// Hot reload: which files sounds came from.
     pub(crate) watcher: crate::hot_reload::SharedWatcher,
+    /// The game's pause, as the sounds follow it.
+    pub(crate) game_pause: pause::GamePause,
     /// No window: nothing is played.
     pub(crate) headless: bool,
-    /// The last handle a headless run gave out: they count up from 1.
+    /// How many handles were given out for sounds that are dropped.
     pub(crate) silent: u64,
     /// The sounds started since the last tick ended or frame began ([`Audio::started`]).
     pub(crate) started: Vec<SoundStarted>,
@@ -1466,6 +2159,10 @@ pub struct Audio {
     pub(crate) chosen_device: Option<String>,
     /// Loop points by sound id ([`Audio::set_loop`]).
     pub(crate) loops: std::collections::HashMap<u32, (f32, Option<f32>)>,
+    /// The sounds of `AudioSource2D`s.
+    pub(crate) placed2d: spatial2d::State2D,
+    /// The walls and rooms around the ear.
+    pub(crate) around: rooms::Surroundings,
     /// Ambient emitters and their grid ([`Audio::add_ambient`]).
     #[cfg(feature = "3d")]
     pub(crate) ambient: ambient::AmbientState,
@@ -1519,10 +2216,58 @@ pub(crate) fn sound_error(
     crate::error::Error::decode(path, crate::assets::sniff::not_a_sound(&what, sniff, detail))
 }
 
+fn not_decoded(sniff: &crate::assets::sniff::Sniff, detail: &str) -> crate::error::Error {
+    let text = crate::assets::sniff::not_a_sound("the sound", sniff, detail);
+    crate::error::Error::new(crate::error::ErrorKind::Decode, text)
+}
+
+/// The samples in a sound file, for drawing its waveform or measuring it.
+/// Playing one needs no samples: see [`Audio::load_sound`].
+///
+/// ```no_run
+/// use ponko::audio::SoundSamples;
+///
+/// let samples = SoundSamples::decode(std::fs::read("assets/coin.wav")?)?;
+/// let peak = samples.frames.iter().flatten().fold(0.0f32, |m, s| m.max(s.abs()));
+/// println!("{:.1} s, as loud as {peak}", samples.seconds());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[cfg(feature = "audio")]
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundSamples {
+    /// Frames a second.
+    pub rate: u32,
+    /// Left and right, in -1..1. A mono file has the same in both.
+    pub frames: Vec<[f32; 2]>,
+}
+
+#[cfg(feature = "audio")]
+impl SoundSamples {
+    /// Decodes the bytes of a sound file, of any kind
+    /// [`Audio::load_sound`] reads, on any thread.
+    ///
+    /// # Errors
+    /// [`Decode`](crate::error::ErrorKind::Decode) if it can't be decoded.
+    pub fn decode(bytes: Vec<u8>) -> Result<Self, crate::error::Error> {
+        let sniff = crate::assets::sniff::Sniff::of(&bytes);
+        let sound = decode_sound(bytes).map_err(|e| not_decoded(&sniff, &e))?;
+        Ok(Self {
+            rate: sound.sample_rate,
+            frames: sound.frames.iter().map(|f| [f.left, f.right]).collect(),
+        })
+    }
+
+    /// Length in seconds.
+    #[must_use]
+    pub fn seconds(&self) -> f32 {
+        self.frames.len() as f32 / self.rate.max(1) as f32
+    }
+}
+
 /// A sound decoded on a worker thread, for [`Audio::adopt_decoded`].
 pub(crate) type DecodedSound = backend::Decoded;
 
-/// Decodes a sound file's bytes on any thread, as [`Audio::load`] does
+/// Decodes a sound file's bytes on any thread, as [`Audio::load_sound`] does
 /// (nothing without the `audio` feature).
 pub(crate) fn decode_sound(bytes: Vec<u8>) -> Result<DecodedSound, String> {
     backend::decode_detached(bytes)
@@ -1534,6 +2279,9 @@ impl Audio {
     /// ADPCM) or AIFF, told apart by their first bytes. Loading the same file
     /// again returns the same handle. Only a file from `assets/` is hot reloaded.
     ///
+    /// Loop points in a WAV, OGG Vorbis or FLAC file become the sound's, as if
+    /// [`set_loop`](Self::set_loop) had been called with them.
+    ///
     /// Without the `audio` feature nothing is decoded: the file only has to
     /// exist, and the sound lasts zero seconds.
     ///
@@ -1544,16 +2292,16 @@ impl Audio {
     /// ```no_run
     /// # use ponko::prelude::*;
     /// # fn setup(ctx: &mut Ctx) {
-    /// let hit = ctx.audio.load("hit.ogg");
+    /// let hit = ctx.audio.load_sound("hit.ogg");
     /// ctx.audio.play(hit);
     /// # }
     /// ```
     #[track_caller]
-    pub fn load(&mut self, path: &str) -> Sound {
-        self.try_load(path).or_panic()
+    pub fn load_sound(&mut self, path: &str) -> Sound {
+        self.try_load_sound(path).or_panic()
     }
 
-    /// [`load`](Self::load) with errors as values.
+    /// [`load_sound`](Self::load_sound) with errors as values.
     ///
     /// # Errors
     ///
@@ -1563,13 +2311,14 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     if let Ok(music) = ctx.audio.try_load("music/bonus.ogg") {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     if let Ok(music) = ctx.audio.try_load_sound("music/bonus.ogg") {
     ///         ctx.audio.play(music);
     ///     }
     /// });
     /// ```
-    pub fn try_load(&mut self, path: &str) -> Result<Sound, crate::error::Error> {
+    pub fn try_load_sound(&mut self, path: &str) -> Result<Sound, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_sound", path);
         let found = match self
             .loaded
             .lookup(&self.asset_sources, path, crate::asset_cache::AssetKind::Sound)?
@@ -1577,42 +2326,100 @@ impl Audio {
             crate::assets::Lookup::Cached(_, sound) => return Ok(sound),
             crate::assets::Lookup::Found(found) => found,
         };
+        let said = self.settings(path)?;
+        if said.stream == Some(true) {
+            return self.open_stream(path, found, &said);
+        }
         let origin = found.origin.clone();
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
         let sniff = crate::assets::sniff::Sniff::of(&bytes);
-        let (id, seconds) = self
+        let (id, _) = self
             .backend
             .load(bytes)
             .map_err(|e| sound_error(path, &origin, &sniff, &e))?;
+        let seconds = self.backend.tune(id, &said);
+        self.backend.check_loop(id, path);
         let sound = Sound { id, seconds };
         self.sounds_live.insert(id);
         self.ledger.own(crate::inventory::AssetClass::Sound, id, path);
         self.loaded
             .insert(origin.clone(), crate::asset_cache::AssetKind::Sound, sound);
+        self.names.set(id, path, sound);
         if let crate::assets::Origin::File(file) = origin {
             self.watcher.watch(path, file, crate::hot_reload::Asset::Sound(id));
         }
         Ok(sound)
     }
 
+    /// Loads a sound from the bytes of a sound file, of any kind
+    /// [`load_sound`](Self::load_sound) reads: one that was downloaded, or
+    /// that a tool shows. Every call makes a new sound;
+    /// [`free`](Self::free) it when it isn't needed any more.
+    ///
+    /// # Errors
+    /// [`Decode`](crate::error::ErrorKind::Decode) if it can't be decoded
+    /// (never without the `audio` feature).
+    pub fn load_sound_bytes(&mut self, bytes: Vec<u8>) -> Result<Sound, crate::error::Error> {
+        let sniff = crate::assets::sniff::Sniff::of(&bytes);
+        let (id, seconds) = self.backend.load(bytes).map_err(|e| not_decoded(&sniff, &e))?;
+        self.sounds_live.insert(id);
+        self.ledger.made(crate::inventory::AssetClass::Sound, id);
+        Ok(Sound { id, seconds })
+    }
+
+    /// Whether [`load_sound`](Self::load_sound) has the file at `origin`.
+    pub(crate) fn has_loaded(&self, origin: &crate::assets::Origin) -> bool {
+        self.loaded.get(origin, crate::asset_cache::AssetKind::Sound).is_some()
+    }
+
     /// Adds a sound an asset group read and [decoded](decode_sound)
-    /// on a worker, as [`try_load`](Self::try_load) would have: cached by
+    /// on a worker, as [`try_load_sound`](Self::try_load_sound) would have: cached by
     /// where it came from (one loaded meanwhile is kept instead), and
     /// watched if it came from `assets/`.
-    pub(crate) fn adopt_decoded(&mut self, path: &str, origin: crate::assets::Origin, data: DecodedSound) -> Sound {
-        if let Some(sound) = self.loaded.get(&origin, crate::asset_cache::AssetKind::Sound) {
-            return sound;
+    /// Returns the sound if this made it, `None` if it was loaded already.
+    pub(crate) fn adopt_decoded(
+        &mut self,
+        path: &str,
+        origin: crate::assets::Origin,
+        data: DecodedSound,
+    ) -> Result<Option<Sound>, crate::error::Error> {
+        if self.has_loaded(&origin) {
+            return Ok(None);
         }
-        let (id, seconds) = self.backend.load_decoded(data);
+        let said = self.settings(path)?;
+        let (id, _) = self.backend.load_decoded(data);
+        let seconds = self.backend.tune(id, &said);
+        self.backend.check_loop(id, path);
         let sound = Sound { id, seconds };
         self.sounds_live.insert(id);
         self.ledger.own(crate::inventory::AssetClass::Sound, id, path);
         self.loaded
             .insert(origin.clone(), crate::asset_cache::AssetKind::Sound, sound);
+        self.names.set(id, path, sound);
         if let crate::assets::Origin::File(file) = origin {
             self.watcher.watch(path, file, crate::hot_reload::Asset::Sound(id));
         }
-        sound
+        Ok(Some(sound))
+    }
+
+    /// What is said of the sound `path`.
+    pub(crate) fn settings(&self, path: &str) -> Result<crate::import::SoundSettings, crate::error::Error> {
+        self.imports.sound(&self.asset_sources, &self.watcher, path)
+    }
+
+    /// Hot reload of the file of sound `id`, or of what is said of it.
+    pub(crate) fn reload_sound(&mut self, id: u32, file: &std::path::Path, name: &str) -> Result<(), String> {
+        self.tune(id, name).map_err(String::from)?;
+        let bytes = crate::assets::read(file).map_err(|e| e.to_string())?;
+        self.backend.replace(id, bytes, name)
+    }
+
+    /// Has sound `id` be what is said of its file `name`.
+    pub(crate) fn tune(&mut self, id: u32, name: &str) -> Result<(), crate::error::Error> {
+        let said = self.settings(name)?;
+        self.backend.tune(id, &said);
+        self.backend.check_loop(id, name);
+        Ok(())
     }
 
     /// Makes a sound from mono samples in -1..1 at `sample_rate` Hz, for
@@ -1632,7 +2439,7 @@ impl Audio {
     /// let beep = ctx.audio.create(rate, &beep);
     /// assert!((beep.seconds() - 0.1).abs() < 0.001);
     /// # }
-    /// # Game::new("t", 1, 1).run_headless(0, setup);
+    /// # Game::new("t", 1, 1).run_headless_with(0, setup);
     /// ```
     ///
     /// # Panics
@@ -1655,7 +2462,7 @@ impl Audio {
     ///     ctx.audio.play(click);
     /// }
     /// # }
-    /// # Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// # Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     /// #     let click = ctx.audio.create(1_000, &[0.0; 10]);
     /// #     ctx.input.feed(ponko::actions::InputEvent::Mouse(MouseButton::Left, true));
     /// #     f(ctx, click);
@@ -1665,7 +2472,7 @@ impl Audio {
         self.play_ex(sound, SoundParams::default())
     }
 
-    /// Plays `sound` with a volume, speed, or looping.
+    /// Plays `sound` with a volume, speed, pan or start, or looping.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -1694,13 +2501,13 @@ impl Audio {
     ///         ctx.world.insert_resource(beep);
     ///         ctx.world.insert_resource(0u32);
     ///     })
-    ///     .sim_system(|ctx| {
+    ///     .sim_system(|ctx: &mut Ctx| {
     ///         if ctx.time.sim_tick() == 2 {
     ///             let beep = *ctx.world.resource::<Sound>();
     ///             ctx.audio.play(beep);
     ///         }
     ///     })
-    ///     .sim_system(|ctx| {
+    ///     .sim_system(|ctx: &mut Ctx| {
     ///         let heard = ctx.audio.started().len() as u32;
     ///         *ctx.world.resource_mut::<u32>() += heard * (1 + ctx.time.sim_tick() as u32);
     ///     })
@@ -1730,16 +2537,29 @@ impl Audio {
     ///     ctx.gfx.draw_text("Click to start", vec2(20.0, 20.0), 24.0, Color::WHITE);
     /// }
     /// # }
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| assert!(ctx.audio.unlocked()));
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| assert!(ctx.audio.unlocked()));
     /// ```
     pub fn unlocked(&self) -> bool {
-        self.headless || self.backend.unlocked()
+        self.backend.unlocked()
     }
 
-    /// Whether nothing is mixed: a headless run without an offline output,
-    /// or a tick a rollback simulates again.
+    /// Whether sounds started now are dropped: a tick a rollback simulates
+    /// again, which was heard the first time.
     pub(crate) fn silent_output(&self) -> bool {
-        (self.headless && !self.offline) || self.replaying
+        self.replaying
+    }
+
+    /// Whether no device opens: what is played runs its length in silence.
+    pub(crate) fn set_headless(&mut self, headless: bool) {
+        self.headless = headless;
+        self.backend.set_headless(headless);
+    }
+
+    /// The handle of a sound that is dropped: over from the start, and none
+    /// that the mixer gives out.
+    pub(crate) fn silent_playing(&mut self) -> Playing {
+        self.silent += 1;
+        Playing(self.silent | 1 << 63)
     }
 
     /// Frees sound `id` (see [`Ctx::free`]).
@@ -1748,13 +2568,15 @@ impl Audio {
             return;
         }
         self.loops.remove(&id);
+        self.names.remove(id);
         self.ledger.freed(crate::inventory::AssetClass::Sound, id);
         {
             use crate::asset_cache::AssetKind::{Sound, Stream};
             self.loaded.release(&[Sound, Stream], |s| s.id == id);
         }
-        self.watcher
-            .forget(|a| matches!(a, crate::hot_reload::Asset::Sound(s) if *s == id));
+        self.watcher.forget(
+            |a| matches!(a, crate::hot_reload::Asset::Sound(s) | crate::hot_reload::Asset::Stream(s) if *s == id),
+        );
         self.backend.free(id);
     }
 
@@ -1772,6 +2594,12 @@ impl Audio {
     pub fn stop(&mut self, playing: Playing) {
         #[cfg(feature = "3d")]
         self.backend.spatial.remove(playing);
+        self.placed2d.remove(playing);
         self.backend.stop(playing.0);
+    }
+
+    /// Holds a sound where it is, silent, or lets it go on from there.
+    pub(crate) fn hold(&mut self, playing: Playing, held: bool) {
+        self.backend.hold(playing.0, held);
     }
 }

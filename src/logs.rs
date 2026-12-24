@@ -103,6 +103,15 @@ fn newest(ring: &Ring, max: usize) -> Vec<String> {
     ring.lines.iter().skip(skip).cloned().collect()
 }
 
+/// Lets a program without a console of its own (`windows_subsystem =
+/// "windows"`) print in the terminal it was started from. Without one
+/// (started from Explorer), or with one already, nothing changes.
+#[cfg(windows)]
+pub(crate) fn attach_console() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(windows::attach_console);
+}
+
 #[cfg(any(unix, windows))]
 pub(crate) use capture::{Capture, capturing};
 
@@ -558,6 +567,8 @@ mod windows {
         fn GetStdHandle(id: u32) -> *mut c_void;
         fn SetStdHandle(id: u32, handle: *mut c_void) -> i32;
         fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
+        fn AttachConsole(process: u32) -> i32;
+        fn GetFileType(handle: *mut c_void) -> u32;
         fn FlsAlloc(callback: Option<unsafe extern "system" fn(*const c_void)>) -> u32;
         fn FlsSetValue(index: u32, data: *const c_void) -> i32;
         fn PeekNamedPipe(
@@ -583,6 +594,33 @@ mod windows {
             offset: *const i64,
             key: *const u32,
         ) -> i32;
+    }
+
+    /// The process that started this one.
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    const FILE_TYPE_DISK: u32 = 1;
+    const FILE_TYPE_PIPE: u32 = 3;
+
+    /// Joins the console of the parent process, if it has one. An output
+    /// sent to a file or a pipe keeps going there.
+    pub(super) fn attach_console() {
+        // SAFETY: queries and sets the process's own standard handles;
+        // `GetFileType` answers "unknown" for a handle that isn't one.
+        unsafe {
+            let before = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|id| {
+                let handle = GetStdHandle(id);
+                let sent = matches!(GetFileType(handle), FILE_TYPE_DISK | FILE_TYPE_PIPE);
+                (id, handle, sent)
+            });
+            if before.iter().all(|(_, _, sent)| *sent) || AttachConsole(ATTACH_PARENT_PROCESS) == 0 {
+                return;
+            }
+            for (id, handle, sent) in before {
+                if sent {
+                    SetStdHandle(id, handle);
+                }
+            }
+        }
     }
 
     const STATUS_PENDING: i32 = 0x103;
@@ -747,17 +785,21 @@ mod windows {
         let (id, crt_fd) = ids(which);
         // SAFETY: plain query of the process's standard handle.
         let handle = unsafe { GetStdHandle(id) };
-        if handle.is_null() || handle as isize == -1 {
-            // A GUI program without a console: nothing to capture.
-            return Err(std::io::Error::other("no standard handle"));
-        }
-        // SAFETY: the standard handle stays open while we borrow it here.
-        let out = unsafe { BorrowedHandle::borrow_raw(handle) }.try_clone_to_owned()?;
+        // A program without a console, started from Explorer, prints
+        // nowhere: what it prints is kept, and passed on to nothing.
+        let nowhere = handle.is_null() || handle as isize == -1;
+        let out = if nowhere {
+            File::options().write(true).open("NUL")?.into()
+        } else {
+            // SAFETY: the standard handle stays open while we borrow it here.
+            unsafe { BorrowedHandle::borrow_raw(handle) }.try_clone_to_owned()?
+        };
         let (reader, writer) = std::io::pipe()?;
 
         // SAFETY: CRT calls on descriptor numbers; failures return -1.
         let crt = unsafe {
-            let before = libc::dup(crt_fd);
+            // Without a standard handle the descriptor refers to no file.
+            let before = if nowhere { -1 } else { libc::dup(crt_fd) };
             if before >= 0 {
                 let pipe_fd = libc::open_osfhandle(writer.try_clone()?.into_raw_handle() as isize, libc::O_BINARY);
                 if pipe_fd >= 0 {

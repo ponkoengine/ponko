@@ -37,7 +37,7 @@ fn textures() -> MemorySource {
 
 #[test]
 fn ktx2_textures_load_at_their_size_and_cost_their_compressed_bytes() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(textures());
         let png = ctx.gfx.load_texture("card.png");
         let bc7 = ctx.gfx.load_texture("card.ktx2");
@@ -55,7 +55,7 @@ fn ktx2_textures_load_at_their_size_and_cost_their_compressed_bytes() {
 
 #[test]
 fn freeing_a_compressed_texture_returns_its_bytes() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(textures());
         let normal = ctx.gfx.load_texture("bumps.ktx2");
         assert_eq!(ctx.asset_inventory().get(AssetClass::Texture).bytes, BC7_64_WITH_MIPS);
@@ -66,7 +66,7 @@ fn freeing_a_compressed_texture_returns_its_bytes() {
 
 #[test]
 fn updating_a_compressed_texture_turns_it_into_rgba8() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(textures());
         let card = ctx.gfx.load_texture("card.ktx2");
         ctx.gfx.update_texture(card, &vec![255; 64 * 64 * 4]);
@@ -78,7 +78,7 @@ fn updating_a_compressed_texture_turns_it_into_rgba8() {
 fn broken_ktx2_files_are_decode_errors_naming_the_file() {
     let mut cut = CARD_BC7.to_vec();
     cut.truncate(200);
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("broken").with("cut.ktx2", cut.clone()));
         let err = ctx.gfx.try_load_texture("cut.ktx2").unwrap_err();
@@ -89,7 +89,7 @@ fn broken_ktx2_files_are_decode_errors_naming_the_file() {
 
 #[test]
 fn uastc_textures_need_the_basis_universal_transcoder() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(textures());
         let loaded = ctx.gfx.try_load_texture("card_uastc.ktx2");
         if cfg!(feature = "basis-universal") {
@@ -108,7 +108,7 @@ fn uastc_textures_need_the_basis_universal_transcoder() {
 
 #[test]
 fn streamed_compressed_textures_climb_their_own_mip_levels() {
-    Game::new("t", 1, 1).run_headless(3, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(3, |ctx| {
         ctx.assets.add_source(textures());
         ctx.gfx.set_deterministic_uploads(true);
         assert_eq!(ctx.gfx.stream_texture("card.ktx2"), None);
@@ -131,7 +131,7 @@ fn streamed_compressed_textures_climb_their_own_mip_levels() {
 
 #[test]
 fn a_residency_budget_holds_a_compressed_texture_at_a_smaller_mip_level() {
-    Game::new("t", 1, 1).run_headless(3, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(3, |ctx| {
         ctx.assets.add_source(textures());
         ctx.gfx.set_deterministic_uploads(true);
         // Room for the 32 x 32 level and its chain (1376 bytes), not 64 x 64.
@@ -151,7 +151,7 @@ fn a_residency_budget_holds_a_compressed_texture_at_a_smaller_mip_level() {
 #[test]
 fn texture_arrays_take_compressed_layers() {
     use ponko::terrain::TextureKind;
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(textures());
         let array = ctx
             .gfx
@@ -208,7 +208,7 @@ fn reload(path: &Path, edit: Vec<u8>) -> (Vec<u64>, u64) {
             }
             *out.lock().unwrap() = ctx.asset_inventory().get(AssetClass::Texture).bytes;
         })
-        .run_headless(5, |ctx| {
+        .run_headless_with(5, |ctx| {
             ctx.gfx.load_texture(&name);
         });
     let seen = seen.lock().unwrap().clone();

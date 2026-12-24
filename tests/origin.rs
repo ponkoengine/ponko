@@ -9,7 +9,7 @@ const SHIFT: Vec3 = Vec3::new(8192.0, 0.0, -4096.0);
 
 #[test]
 fn shifting_moves_transforms_cameras_and_views_by_minus_delta() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let a = ctx.world.spawn((d3::Transform::at(vec3(9000.0, 1.0, -4000.0)),));
         ctx.scene3d.camera.position = vec3(9000.0, 2.0, -4000.0);
         origin::shift(ctx, SHIFT);
@@ -28,7 +28,7 @@ fn shifting_moves_transforms_cameras_and_views_by_minus_delta() {
 
 #[test]
 fn a_zero_or_non_finite_shift_does_nothing() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         origin::shift(ctx, Vec3::ZERO);
         origin::shift(ctx, vec3(f32::NAN, 0.0, 0.0));
         assert_eq!(ctx.gfx.world_origin().shifts(), 0);
@@ -38,7 +38,7 @@ fn a_zero_or_non_finite_shift_does_nothing() {
 
 #[test]
 fn keep_near_shifts_in_whole_steps_only_past_the_radius() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let player = ctx.world.spawn((d3::Transform::at(vec3(100.0, 0.0, 0.0)),));
         let mut total = DVec3::ZERO;
         // Walk 50 km along +x: the player never gets farther than 1.5 radii.
@@ -72,7 +72,7 @@ mod physics {
         let (mut ball, mut floor) = (None, None);
         let mut world = Game::new("t", 1, 1)
             .physics3d(Vec3::ZERO)
-            .sim_system(|ctx| {
+            .sim_system(|ctx: &mut Ctx| {
                 if ctx.time.sim_tick() == 20 {
                     origin::shift(ctx, SHIFT);
                     // A ray straight down onto the floor, at the floor's new place.
@@ -83,7 +83,7 @@ mod physics {
                     assert_eq!(hit.map(|p| p.y), Some(0.5), "the floor is under its new place");
                 }
             })
-            .run_headless(40, |ctx| {
+            .run_headless_with(40, |ctx| {
                 floor = Some(ctx.world.spawn((
                     d3::Transform::at(vec3(9000.0, 0.0, -4000.0)),
                     RigidBody::fixed(),
@@ -127,7 +127,7 @@ fn a_cell_streamer_keeps_its_cells_across_a_shift() {
 
 #[test]
 fn far_terrain_built_after_a_shift_lands_where_it_was_and_keeps_its_cells() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let ground = ctx.gfx.default_material();
         // 2 km of ground sampled every 8 m, from (-1024, -1024): 16 meshes.
         let n = 257;
@@ -166,4 +166,39 @@ fn far_terrain_built_after_a_shift_lands_where_it_was_and_keeps_its_cells() {
         far.update(ctx);
         assert_eq!(far.mesh_count(), 16);
     });
+}
+
+/// A ball flies through a coin. Whenever the origin moves meanwhile, the
+/// touch is told once, as when it doesn't.
+#[cfg(feature = "physics3d")]
+#[test]
+fn a_touch_that_starts_as_the_origin_moves_is_told() {
+    use ponko::d3;
+    use std::{cell::Cell, rc::Rc};
+    for shift_at in 0..30 {
+        let touches = Rc::new(Cell::new(0));
+        let seen = touches.clone();
+        Game::new("test", 1, 1)
+            .physics3d(Vec3::ZERO)
+            .fixed_hz(60)
+            .sim_system(move |ctx: &mut Ctx| {
+                seen.set(seen.get() + ctx.events.read::<CollisionStarted>().len());
+                if ctx.time.sim_tick() == shift_at {
+                    ponko::origin::shift(ctx, vec3(500.0, 0.0, 0.0));
+                }
+            })
+            .run_headless_with(40, |ctx| {
+                let coin = d3::Collider::sphere(0.5).sensor();
+                ctx.world
+                    .spawn((d3::Transform::default(), d3::RigidBody::fixed(), coin));
+                let speed = d3::Velocity {
+                    linear: Vec3::X * 10.0,
+                    ..Default::default()
+                };
+                let ball = d3::Collider::sphere(0.5);
+                let at = d3::Transform::at(vec3(-3.0, 0.0, 0.0));
+                ctx.world.spawn((at, d3::RigidBody::dynamic(), ball, speed));
+            });
+        assert_eq!(touches.get(), 1, "the origin moved at tick {shift_at}");
+    }
 }

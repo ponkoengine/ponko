@@ -139,7 +139,7 @@ fn a_game_pauses_while_the_overlay_is_open() {
     let (steam, fake) = Steam::fake();
     let world = Game::new("steam", 64, 64)
         .headless_frames(true)
-        .system(move |ctx| {
+        .system(move |ctx: &mut Ctx| {
             match ctx.time.frame() {
                 3 => fake.set_overlay(true),
                 6 => fake.set_overlay(false),
@@ -154,7 +154,7 @@ fn a_game_pauses_while_the_overlay_is_open() {
             let paused = ctx.time.is_paused();
             ctx.world.resource_mut::<Vec<bool>>().push(paused);
         })
-        .run_headless(9, |ctx| ctx.world.insert_resource(Vec::<bool>::new()));
+        .run_headless_with(9, |ctx| ctx.world.insert_resource(Vec::<bool>::new()));
     let seen = world.resource::<Vec<bool>>();
     assert!(seen.iter().any(|p| *p), "paused while open: {seen:?}");
     assert!(!seen.last().unwrap(), "running again once closed: {seen:?}");
@@ -336,7 +336,7 @@ fn the_guide_game_syncs_saves_tracks_the_overlay_and_unlocks() {
             // Another computer may have played since: the newest copy wins.
             let _ = at_launch.sync_cloud(&mut ctx.storage, &["saves/"]);
         })
-        .system(move |ctx| {
+        .system(move |ctx: &mut Ctx| {
             steam.update(); // once a frame: the overlay's state, the text input
             if steam.overlay_open() {
                 ctx.time.pause();

@@ -6,7 +6,7 @@
 //! use ponko::prelude::*;
 //! use ponko::ui::touch::TouchControls;
 //!
-//! Game::new("touch", 960, 540).run_headless(1, |ctx| {
+//! Game::new("touch", 960, 540).run_headless_with(1, |ctx| {
 //!     let mut map = ActionMap::default();
 //!     map.set("move", Action::Axis2(vec![Axis2Binding::Keys { left: Key::A, right: Key::D, up: Key::W, down: Key::S }]));
 //!     map.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
@@ -192,7 +192,7 @@ impl TouchControls {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::ui::touch::{TouchControls, TouchPlace, TouchShow};
-    /// Game::new("touch", 960, 540).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).run_headless_with(0, |ctx| {
     ///     // The jump button low in the middle of the right half.
     ///     let jump = TouchPlace::new(vec2(0.75, 1.0), vec2(0.0, -60.0));
     ///     ctx.input.set_touch_controls(TouchControls::new().button("jump", "A").place("jump", jump).show(TouchShow::Always));
@@ -312,7 +312,8 @@ fn place(specs: &[Spec], view: Vec2) -> Vec<(Vec2, f32, f32)> {
     let base = view.x.min(view.y);
     let stick = (base * 0.14).clamp(44.0, 96.0);
     let button = (base * 0.075).clamp(26.0, 48.0);
-    let corner = (base * 0.045).clamp(18.0, 28.0);
+    // 44 across is what a finger hits without looking.
+    let corner = (base * 0.045).clamp(22.0, 28.0);
     let margin = (base * 0.04).clamp(12.0, 32.0);
     let right_stick = specs.iter().any(|s| matches!(s, Spec::Stick { right: true, .. }));
     let first_button = if right_stick {
@@ -432,6 +433,7 @@ impl Ctx {
     /// the knobs and lights the held buttons.
     pub(crate) fn update_touch_controls(&mut self) {
         self.update_touch_arrange();
+        self.update_onscreen_keyboard();
         if self.ui_state.touch.generation != self.input.touch.generation {
             self.build_touch_controls();
         }
@@ -533,19 +535,14 @@ impl Ctx {
             }
         };
         let ui = &mut self.ui;
-        let root = ui
-            .root()
-            .layout(UiLayout::fill())
-            .background(Color::TRANSPARENT)
-            .name("touch.controls")
-            .id();
+        let root = ui.root().layout(UiLayout::fill()).name("touch.controls").id();
         let disc = |color: Color, image: Option<Texture>| UiPaint {
             background: Color::TRANSPARENT,
             hover: Color::TRANSPARENT,
             pressed: Color::TRANSPARENT,
             disabled: Color::TRANSPARENT,
             color,
-            texture: Some(image.unwrap_or(texture)),
+            texture: Some(image.unwrap_or(texture).into()),
             ..Default::default()
         };
         let controls = &self.input.touch.controls;
@@ -817,6 +814,12 @@ mod tests {
                 .button("jump", label)
                 .show(crate::ui::touch::TouchShow::Always),
         );
+        // The letters alone, without the soft edge that reaches past them.
+        let theme = crate::ui::UiTheme {
+            text_halo: false,
+            ..ctx.ui.theme().clone()
+        };
+        ctx.ui.set_theme(theme);
         ctx.update_touch_controls();
         ctx.ui.layout(vec2(402.0, 874.0));
         ctx.draw_retained_ui();

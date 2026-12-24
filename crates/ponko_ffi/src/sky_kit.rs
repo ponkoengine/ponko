@@ -23,20 +23,23 @@ macro_rules! end_of {
 /// How finely the sky kit draws its clouds (`PonkoSkyKit::quality`, Rust
 /// `CloudQuality`); measured costs per preset are in the guide's "The sky kit".
 /// ```
-/// assert_eq!(ponko_ffi::PonkoCloudQuality::PONKO_CLOUDS_MEDIUM as u32, 2);
+/// assert_eq!(ponko_ffi::PonkoCloudQuality::PONKO_CLOUDS_MEDIUM as u32, 3);
 /// ```
 #[repr(C)]
 #[allow(non_camel_case_types)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PonkoCloudQuality {
+    /// As the graphics quality says (`PonkoGraphicsQuality::cloud_quality`),
+    /// the default.
+    PONKO_CLOUDS_AUTO = 0,
     /// A flat 2D cloud layer in the sky shader (what WebGL2 always draws).
-    PONKO_CLOUDS_FLAT = 0,
+    PONKO_CLOUDS_FLAT = 1,
     /// Volumetric, 24 steps per ray.
-    PONKO_CLOUDS_LOW = 1,
-    /// Volumetric, 48 steps per ray (the default).
-    PONKO_CLOUDS_MEDIUM = 2,
+    PONKO_CLOUDS_LOW = 2,
+    /// Volumetric, 48 steps per ray.
+    PONKO_CLOUDS_MEDIUM = 3,
     /// Volumetric, 96 steps per ray.
-    PONKO_CLOUDS_HIGH = 3,
+    PONKO_CLOUDS_HIGH = 4,
 }
 
 /// The version of `PonkoSkyKit` this header describes.
@@ -64,7 +67,7 @@ pub struct PonkoSkyKit {
     /// Whether the kit is on (`ponko_ctx_sky_kit`), or should be
     /// (`ponko_ctx_set_sky_kit`: false turns it off and keeps nothing).
     pub enabled: bool,
-    /// A `PonkoCloudQuality`. Default `PONKO_CLOUDS_MEDIUM`.
+    /// A `PonkoCloudQuality`. Default `PONKO_CLOUDS_AUTO`.
     pub quality: u32,
     /// How much of the sky is clouded, 0 (clear) to 1 (overcast). Default 0.5.
     pub coverage: f32,
@@ -98,7 +101,7 @@ pub struct PonkoSkyKit {
     /// 0.75 last quarter.
     pub moon_phase: f32,
     /// Its size in the sky, degrees across. Default 2.
-    pub moon_size: f32,
+    pub moon_size_degrees: f32,
     /// How bright it is, 0 for none. Default 1.
     pub moon_brightness: f32,
 }
@@ -114,13 +117,22 @@ impl Versioned for PonkoSkyKit {
     }
 }
 
-fn quality_to_c(q: CloudQuality) -> u32 {
-    match q {
-        CloudQuality::Flat => 0,
-        CloudQuality::Low => 1,
-        CloudQuality::High => 3,
-        _ => 2,
-    }
+/// The qualities, by their C number.
+const QUALITIES: [CloudQuality; 5] = [
+    CloudQuality::Auto,
+    CloudQuality::Flat,
+    CloudQuality::Low,
+    CloudQuality::Medium,
+    CloudQuality::High,
+];
+
+pub(crate) fn quality_to_c(q: CloudQuality) -> u32 {
+    QUALITIES.iter().position(|&other| other == q).unwrap_or(0) as u32
+}
+
+pub(crate) fn quality_from_c(q: u32) -> Result<CloudQuality, crate::Failure> {
+    let quality = QUALITIES.get(q as usize).copied();
+    quality.ok_or_else(|| invalid("the cloud quality is not a PonkoCloudQuality"))
 }
 
 fn glam_neg_y() -> ponko::prelude::Vec3 {
@@ -150,7 +162,7 @@ fn kit_to_c(kit: Option<SkyKit>) -> PonkoSkyKit {
         moon_has_direction: m.direction.is_some(),
         moon_direction: to_c(m.direction.unwrap_or(glam_neg_y())),
         moon_phase: m.phase,
-        moon_size: m.size,
+        moon_size_degrees: m.size_degrees,
         moon_brightness: m.brightness,
     }
 }
@@ -159,13 +171,7 @@ fn kit_from_c(k: &PonkoSkyKit) -> Result<Option<SkyKit>, crate::Failure> {
     if !k.enabled {
         return Ok(None);
     }
-    let quality = match k.quality {
-        0 => CloudQuality::Flat,
-        1 => CloudQuality::Low,
-        2 => CloudQuality::Medium,
-        3 => CloudQuality::High,
-        _ => return Err(invalid("PonkoSkyKit: quality is not a PonkoCloudQuality")),
-    };
+    let quality = quality_from_c(k.quality)?;
     let finite = [
         k.coverage,
         k.kind,
@@ -180,7 +186,7 @@ fn kit_from_c(k: &PonkoSkyKit) -> Result<Option<SkyKit>, crate::Failure> {
         k.silver_lining,
         k.shadows,
         k.moon_phase,
-        k.moon_size,
+        k.moon_size_degrees,
         k.moon_brightness,
     ];
     if finite.iter().any(|v| !v.is_finite()) {
@@ -203,7 +209,7 @@ fn kit_from_c(k: &PonkoSkyKit) -> Result<Option<SkyKit>, crate::Failure> {
         .moon_has_direction
         .then(|| to_c::<_, ponko::prelude::Vec3>(k.moon_direction));
     m.phase = k.moon_phase;
-    m.size = k.moon_size;
+    m.size_degrees = k.moon_size_degrees;
     m.brightness = k.moon_brightness;
     Ok(Some(kit))
 }
@@ -319,6 +325,9 @@ pub struct PonkoDayNight {
     pub sun_intensity: f32,
     /// The night's light under a full moon; a new moon leaves a fifth.
     pub night_light: PonkoColor,
+    /// Whether exposure, sky light, haze and colors go with the hour, as in
+    /// the ready-made looks. Default on.
+    pub looks: bool,
 }
 
 impl Versioned for PonkoDayNight {
@@ -326,7 +335,7 @@ impl Versioned for PonkoDayNight {
     const VERSION: u32 = PONKO_DAY_NIGHT_VERSION;
     fn len_of(version: u32) -> Option<usize> {
         match version {
-            1 => Some(end_of!(Self, night_light: PonkoColor)),
+            1 => Some(end_of!(Self, looks: bool)),
             _ => None,
         }
     }
@@ -344,6 +353,7 @@ fn day_to_c(d: &DayNight) -> PonkoDayNight {
         sun_color: to_c(d.sun_color),
         sun_intensity: d.sun_intensity,
         night_light: to_c(d.night_light),
+        looks: d.looks,
     }
 }
 
@@ -357,6 +367,7 @@ fn day_from_c(c: &PonkoDayNight) -> DayNight {
     d.sun_color = to_c(c.sun_color);
     d.sun_intensity = c.sun_intensity;
     d.night_light = to_c(c.night_light);
+    d.looks = c.looks;
     d
 }
 

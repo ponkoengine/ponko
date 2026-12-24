@@ -5,7 +5,6 @@
 //! stencil, navmesh bakes, 2D colliders with collision groups, and 2D and
 //! 3D queries filtered by groups. Game calls run headless inside callbacks
 //! that record what they saw; the tests check afterwards.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use ponko_ffi::*;
 use std::ffi::{CStr, c_void};
 use std::mem::offset_of;
@@ -92,7 +91,7 @@ fn a_newer_header_s_larger_struct_works_and_its_unknown_tail_is_untouched() {
         };
         n.known.struct_size = size_of::<Newer<PonkoLightingEx>>() as u32;
         assert_eq!(ponko_lighting_ex_defaults(&mut n.known), PONKO_OK);
-        assert!((n.known.shadow_sun_size - 0.53).abs() < 1e-6);
+        assert!((n.known.shadow_sun_size_degrees - 0.53).abs() < 1e-6);
         assert_eq!(n.unknown, [0xCD; 32]);
     }
 }
@@ -172,7 +171,7 @@ fn defaults_match_the_abi_2_defaults() {
         assert_eq!(ponko_query_filter_ex_defaults(&mut f), PONKO_OK);
         assert_eq!(
             (f.exclude, f.sensors, f.groups),
-            (false, false, ponko_collision_groups_all())
+            (PonkoExcluded::default(), false, ponko_collision_groups_all())
         );
     }
 }
@@ -185,7 +184,7 @@ struct Seen {
     sun_size_read: f32,
     sun_size_after_bad: f32,
     intensity_after_bad: f32,
-    abi2_still_reads: bool,
+    base_read: bool,
     stencil_material_live: bool,
 }
 
@@ -207,23 +206,20 @@ macro_rules! expect {
 unsafe extern "C" fn three_d(ctx: *mut PonkoCtx, user: *mut c_void) {
     let seen = unsafe { &mut *user.cast::<Seen>() };
     unsafe {
-        // Lighting: shadow_sun_size reaches the engine and comes back.
+        // Lighting: shadow_sun_size_degrees reaches the engine and comes back.
         let mut l: PonkoLightingEx = header(PONKO_LIGHTING_EX_VERSION);
         expect!(seen, ponko_ctx_lighting_ex(ctx, &mut l), PONKO_OK);
-        l.shadow_sun_size = 2.0;
+        l.shadow_sun_size_degrees = 2.0;
         l.lighting.shadow_filter = 4;
         l.lighting.sun_intensity = 3.0;
         expect!(seen, ponko_ctx_set_lighting_ex(ctx, &l), PONKO_OK);
         let mut back: PonkoLightingEx = header(PONKO_LIGHTING_EX_VERSION);
         expect!(seen, ponko_ctx_lighting_ex(ctx, &mut back), PONKO_OK);
-        seen.sun_size_read = back.shadow_sun_size;
-        // The ABI 2 call reads the same lighting.
-        let mut old: PonkoLighting = std::mem::zeroed();
-        expect!(seen, ponko_ctx_lighting(ctx, &mut old), PONKO_OK);
-        seen.abi2_still_reads = old.sun_intensity == 3.0 && old.shadow_filter == 4;
-        // Out of range: refused, nothing changes (the ABI 2 part neither).
+        seen.sun_size_read = back.shadow_sun_size_degrees;
+        seen.base_read = back.lighting.sun_intensity == 3.0 && back.lighting.shadow_filter == 4;
+        // Out of range: refused, nothing changes (the base settings neither).
         let mut bad = back;
-        bad.shadow_sun_size = 11.0;
+        bad.shadow_sun_size_degrees = 11.0;
         bad.lighting.sun_intensity = 9.0;
         expect!(seen, ponko_ctx_set_lighting_ex(ctx, &bad), PONKO_INVALID_ARGUMENT);
         let mut bad = back;
@@ -234,7 +230,7 @@ unsafe extern "C" fn three_d(ctx: *mut PonkoCtx, user: *mut c_void) {
         expect!(seen, ponko_ctx_set_lighting_ex(ctx, &bad), PONKO_INVALID_ARGUMENT);
         let mut after: PonkoLightingEx = header(PONKO_LIGHTING_EX_VERSION);
         expect!(seen, ponko_ctx_lighting_ex(ctx, &mut after), PONKO_OK);
-        seen.sun_size_after_bad = after.shadow_sun_size;
+        seen.sun_size_after_bad = after.shadow_sun_size_degrees;
         seen.intensity_after_bad = after.lighting.sun_intensity;
 
         // Materials: with and without a stencil, updated, refused when wrong.
@@ -387,6 +383,12 @@ unsafe extern "C" fn three_d(ctx: *mut PonkoCtx, user: *mut c_void) {
             PONKO_INVALID_ARGUMENT
         );
         d = header(PONKO_MATERIAL_DESC_EX_VERSION);
+        // Version 7: images as large in the world as they say.
+        expect!(seen, ponko_material_desc_ex_defaults(&mut d), PONKO_OK);
+        assert_eq!((d.tile_size, d.tile_follows_model), (0.0, false));
+        d.tile_size = 2.0;
+        d.tile_follows_model = true;
+        expect!(seen, ponko_ctx_update_material_ex(ctx, glass, &d), PONKO_OK);
         // Version 5: author a second transform, reject invalid values and
         // unknown map bits, and keep accepting a version 4 descriptor.
         expect!(seen, ponko_material_desc_ex_defaults(&mut d), PONKO_OK);
@@ -467,7 +469,7 @@ fn lighting_materials_and_bakes_work_through_their_versioned_calls() {
     }
     assert!(seen.failures.is_empty(), "{:#?}", seen.failures);
     assert_eq!(seen.sun_size_read, 2.0);
-    assert!(seen.abi2_still_reads);
+    assert!(seen.base_read);
     assert_eq!(
         (seen.sun_size_after_bad, seen.intensity_after_bad),
         (2.0, 3.0),
@@ -574,13 +576,13 @@ unsafe extern "C" fn spawn_groups(ctx: *mut PonkoCtx, user: *mut c_void) {
         expect!(seen, ponko_set_collider_ex(w, terrain, &bad), PONKO_INVALID_ARGUMENT);
         // Read back in one call.
         let mut back: PonkoColliderEx = header(PONKO_COLLIDER_EX_VERSION);
-        expect!(seen, ponko_get_collider_ex(w, terrain, &mut back), PONKO_OK);
+        expect!(seen, ponko_collider_ex(w, terrain, &mut back), PONKO_OK);
         seen.polygon_points = back.point_count;
-        expect!(seen, ponko_get_collider_ex(w, wall, &mut back), PONKO_OK);
+        expect!(seen, ponko_collider_ex(w, wall, &mut back), PONKO_OK);
         seen.read_back = Some(back);
         let mut none = 0;
         expect!(seen, ponko_spawn(w, null(), 0, &mut none), PONKO_OK);
-        expect!(seen, ponko_get_collider_ex(w, none, &mut back), PONKO_NOT_FOUND);
+        expect!(seen, ponko_collider_ex(w, none, &mut back), PONKO_NOT_FOUND);
         (seen.wall, seen.terrain) = (wall, terrain);
 
         // The same in 3D: the collider has its groups already.
@@ -658,7 +660,7 @@ unsafe extern "C" fn ask_groups(ctx: *mut PonkoCtx, user: *mut c_void) {
         let mut walls = f;
         walls.groups.filter = WALL;
         let mut through = f;
-        (through.exclude, through.exclude_entity) = (true, seen.wall3d);
+        through.exclude = PonkoExcluded::one(seen.wall3d);
         for filter in [&raw const walls, &raw const through] {
             let mut buf = [PonkoEntity::default(); 4];
             let mut n = 0;
@@ -710,11 +712,11 @@ unsafe extern "C" fn ask_groups(ctx: *mut PonkoCtx, user: *mut c_void) {
             ponko_ctx_cast_ray2d_all_ex(ctx, o2, right2, 1000.0, tf, hits2.as_mut_ptr(), 4, &mut n),
             ponko_ctx_cast_circle2d_ex(ctx, o2, 1.0, right2, 1000.0, tf, &mut found, &mut hit2),
             ponko_ctx_cast_box2d_ex(ctx, o2, v(2.0), 0.0, right2, 1000.0, tf, &mut found, &mut hit2),
-            ponko_ctx_cast_capsule2d_ex(ctx, o2, 2.0, 1.0, right2, 1000.0, tf, &mut found, &mut hit2),
+            ponko_ctx_cast_capsule2d_ex(ctx, o2, 4.0, 1.0, right2, 1000.0, tf, &mut found, &mut hit2),
             ponko_ctx_overlap_point2d_ex(ctx, v(300.0), tf, ents.as_mut_ptr(), 4, &mut n),
             ponko_ctx_overlap_circle2d_ex(ctx, v(100.0), 5.0, tf, ents.as_mut_ptr(), 4, &mut n),
             ponko_ctx_overlap_box2d_ex(ctx, v(100.0), v(5.0), 0.0, tf, ents.as_mut_ptr(), 4, &mut n),
-            ponko_ctx_overlap_capsule2d_ex(ctx, v(100.0), 2.0, 2.0, tf, ents.as_mut_ptr(), 4, &mut n),
+            ponko_ctx_overlap_capsule2d_ex(ctx, v(100.0), 6.0, 2.0, tf, ents.as_mut_ptr(), 4, &mut n),
             ponko_ctx_closest_point2d_ex(ctx, v(150.0), 1000.0, tf, &mut found, &mut point2),
             ponko_ctx_penetrations2d_ex(
                 ctx,
@@ -728,11 +730,11 @@ unsafe extern "C" fn ask_groups(ctx: *mut PonkoCtx, user: *mut c_void) {
             ),
             ponko_ctx_cast_ray3d_all_ex(ctx, o3, right3, 1000.0, tf, hits3.as_mut_ptr(), 4, &mut n),
             ponko_ctx_cast_sphere3d_ex(ctx, o3, 0.5, right3, 1000.0, tf, &mut found, &mut hit3),
-            ponko_ctx_cast_capsule3d_ex(ctx, o3, 1.0, 0.5, right3, 1000.0, tf, &mut found, &mut hit3),
+            ponko_ctx_cast_capsule3d_ex(ctx, o3, 2.0, 0.5, right3, 1000.0, tf, &mut found, &mut hit3),
             ponko_ctx_cast_box3d_ex(ctx, o3, w3(1.0), q, right3, 1000.0, tf, &mut found, &mut hit3),
             ponko_ctx_overlap_point3d_ex(ctx, w3(30.0), tf, ents.as_mut_ptr(), 4, &mut n),
             ponko_ctx_overlap_box3d_ex(ctx, w3(10.0), w3(1.0), q, tf, ents.as_mut_ptr(), 4, &mut n),
-            ponko_ctx_overlap_capsule3d_ex(ctx, w3(10.0), 1.0, 1.0, tf, ents.as_mut_ptr(), 4, &mut n),
+            ponko_ctx_overlap_capsule3d_ex(ctx, w3(10.0), 3.0, 1.0, tf, ents.as_mut_ptr(), 4, &mut n),
             ponko_ctx_closest_point3d_ex(ctx, w3(20.0), 1000.0, tf, &mut found, &mut point3),
             ponko_ctx_penetrations3d_ex(
                 ctx,
@@ -841,7 +843,7 @@ unsafe extern "C" fn shadow_strength(ctx: *mut PonkoCtx, user: *mut c_void) {
         for wrong in [1.5, -0.1, f32::NAN] {
             let mut bad = back;
             bad.shadow_strength = wrong;
-            bad.shadow_sun_size = 3.0;
+            bad.shadow_sun_size_degrees = 3.0;
             expect!(seen, ponko_ctx_set_lighting_ex(ctx, &bad), PONKO_INVALID_ARGUMENT);
         }
         expect!(seen, ponko_ctx_lighting_ex(ctx, &mut back), PONKO_OK);

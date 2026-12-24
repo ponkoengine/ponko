@@ -120,7 +120,7 @@ fn gestures_press_actions_bound_to_them_like_keys() {
         .at(130, InputEvent::Key(Key::Space, true))
         .at(131, InputEvent::Key(Key::Space, false))
         .duration(135);
-    let (_, report) = game(&log).run_headless_scenario(scenario, |_| {});
+    let (_, report) = game(&log).run_headless_scenario(scenario);
     report.assert_passed();
     assert_eq!(pressed_at(&log, "jump"), [2, 40, 130], "taps and Space");
     assert_eq!(pressed_at(&log, "dash"), [44], "the second tap is a double tap");
@@ -153,7 +153,7 @@ fn a_pinch_and_a_drag_bound_to_axes_read_their_change_each_frame() {
         // One finger drags 100 down over 10 ticks.
         .touch_drag(20, 30, vec2(100.0, 100.0), vec2(100.0, 200.0))
         .duration(32);
-    let (_, report) = game(&log).run_headless_scenario(scenario, |_| {});
+    let (_, report) = game(&log).run_headless_scenario(scenario);
     report.assert_passed();
     let log = log.borrow();
     let zoom = |tick: u64| log.iter().find(|s| s.tick == tick).unwrap().zoom;
@@ -214,7 +214,7 @@ fn the_onscreen_stick_and_button_drive_their_actions_at_the_same_time() {
             let node = ctx.ui.find("touch.fire").unwrap();
             seen.borrow_mut().push(ctx.ui.is_shown(node));
         });
-    game.run_headless(10, |_| {});
+    game.run_headless(10);
     let log = log.borrow();
     let at = |tick: u64| log.iter().find(|s| s.tick == tick).unwrap().clone();
     assert_eq!(at(1).movement, Vec2::ZERO);
@@ -249,7 +249,7 @@ fn onscreen_controls_show_only_on_touch_devices_by_default_and_the_mouse_never_p
             assert!(ctx.input.touch_control_center("fire").is_none());
             assert!(!ctx.input.touch_controls_shown());
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             ctx.input.set_actions(map());
             ctx.input.set_touch_controls(controls());
             assert!(!ctx.input.touch_controls_shown());
@@ -298,7 +298,7 @@ fn onscreen_buttons_are_buttons_to_assistive_technology() {
             assert_eq!(stick.name, "move stick");
             *done.borrow_mut() = true;
         })
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             ctx.input.set_touch_controls(controls().show(TouchShow::Always));
         });
     assert!(*checked.borrow());
@@ -323,7 +323,7 @@ fn a_tap_on_a_ui_button_clicks_it() {
                 }
             }
         })
-        .run_headless_scenario(scenario, |ctx| {
+        .run_headless_scenario_with(scenario, |ctx| {
             let root = ctx.ui.root().layout(UiLayout::fill()).id();
             ctx.ui
                 .button(root, "Play")
@@ -364,7 +364,7 @@ fn touch_steps_round_trip_through_the_scenario_file() {
         { "tick": 2, "type": "touch", "id": 1, "phase": "ended", "position": [100, 100] },
         { "tick": 2, "type": "expect_action", "action": "jump", "pressed": true }
     ] }"#;
-    let (_, report) = game(&Log::default()).run_headless_scenario(InputScenario::from_json(file).unwrap(), |_| {});
+    let (_, report) = game(&Log::default()).run_headless_scenario(InputScenario::from_json(file).unwrap());
     report.assert_passed();
     assert!(InputScenario::from_json(r#"{ "version": 1, "steps": [{ "tick": 0, "type": "touch", "id": 1, "phase": "lifted", "position": [0, 0] }] }"#).is_err());
 }
@@ -383,7 +383,7 @@ fn a_failed_scenario_lifts_its_fingers_without_a_gesture() {
             log.borrow_mut()
                 .push((ctx.input.touches().len(), ctx.input.action_pressed("jump")));
         })
-        .run_headless(6, |_| {});
+        .run_headless(6);
     let report = world.resource::<ponko::scenario::ScenarioReport>();
     assert!(!report.passed());
     assert_eq!(report.released, 1, "the finger was lifted");
@@ -394,7 +394,7 @@ fn a_failed_scenario_lifts_its_fingers_without_a_gesture() {
 
 #[test]
 fn a_rebinding_screen_sees_a_gesture_as_what_was_pressed() {
-    Game::new("rebind", 960, 540).run_headless(0, |ctx| {
+    Game::new("rebind", 960, 540).run_headless_with(0, |ctx| {
         ctx.input.feed(InputEvent::touch_start(1, vec2(100.0, 100.0)));
         ctx.input.feed(InputEvent::touch_end(1, vec2(100.0, 100.0)));
         let pressed: Vec<PressedInput> = ctx.input.pressed_this_frame().collect();
@@ -437,7 +437,7 @@ fn onscreen_controls_step_aside_while_a_menu_screen_is_open() {
             log.borrow_mut()
                 .push((ctx.input.touch_controls_shown(), ctx.input.action_down("fire")));
         })
-        .run_headless(8, |ctx| {
+        .run_headless_with(8, |ctx| {
             ctx.input.set_touch_controls(controls().show(TouchShow::Always));
         });
     let seen = seen.borrow();
@@ -448,7 +448,7 @@ fn onscreen_controls_step_aside_while_a_menu_screen_is_open() {
 
 #[test]
 fn onscreen_controls_take_action_ids_also_set_before_the_actions() {
-    Game::new("touch ids", 960, 540).run_headless(0, |ctx| {
+    Game::new("touch ids", 960, 540).run_headless_with(0, |ctx| {
         // The controls come first; the action map installs after them.
         ctx.input
             .set_touch_controls(TouchControls::new().corner_button("menu", "II").show(TouchShow::Always));

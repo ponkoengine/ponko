@@ -3,6 +3,7 @@
 
 use glam::{Quat, Vec2, Vec3};
 use ponko_ecs::{Component, Entity};
+use serde::{Deserialize, Serialize};
 
 use super::Water;
 use crate::ctx::Ctx;
@@ -27,7 +28,7 @@ use crate::ctx::Ctx;
 /// assert!((crate_.height - 0.3).abs() < 1e-6);
 /// assert!((crate_.volume - 0.6).abs() < 1e-6);
 /// ```
-#[derive(Debug, Clone, PartialEq, Component)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Component)]
 pub struct Buoyancy {
     /// Where the body samples the water, in its own space.
     pub points: Vec<Vec3>,
@@ -36,17 +37,34 @@ pub struct Buoyancy {
     /// The height of the column each point stands for, in metres.
     pub height: f32,
     /// The water's density, in kg/m³ (fresh water: 1000).
+    #[serde(default = "fresh_water")]
     pub water_density: f32,
     /// How strongly the water drags the body towards its own motion: the
     /// force is the velocity difference times `drag` times the mass of the
     /// water it displaces now. A floating body (whose displaced water
-    /// weighs what it does) so closes `drag` of the gap per second.
+    /// weighs what it does) so closes `drag` of the gap per second. It never
+    /// takes a body past the water's own motion, however light the body or
+    /// strong the drag.
+    #[serde(default = "some_drag")]
     pub drag: f32,
     /// Bodies crossing the surface start contact ripples on it.
+    #[serde(default = "yes")]
     pub ripples: bool,
     /// How much of the body was under water at the last step (0 to 1).
     /// Written by [`float_bodies`].
+    #[serde(default)]
     pub submerged: f32,
+}
+
+// What `Buoyancy::points` picks, for a file that doesn't say.
+fn fresh_water() -> f32 {
+    1000.0
+}
+fn some_drag() -> f32 {
+    4.0
+}
+fn yes() -> bool {
+    true
 }
 
 impl Buoyancy {
@@ -81,7 +99,11 @@ impl Buoyancy {
             Vec3::Y * r * 0.5,
             -Vec3::Y * r * 0.5,
         ];
-        Self::points(points, 4.0 / 3.0 * std::f32::consts::PI * radius.powi(3), radius * 2.0)
+        Self::points(
+            points,
+            4.0 / 3.0 * std::f32::consts::PI * (radius * radius * radius),
+            radius * 2.0,
+        )
     }
 
     /// Sample `points` (body space) sharing `volume` m³, each standing for
@@ -92,9 +114,9 @@ impl Buoyancy {
             points,
             volume,
             height: height.max(1e-3),
-            water_density: 1000.0,
-            drag: 4.0,
-            ripples: true,
+            water_density: fresh_water(),
+            drag: some_drag(),
+            ripples: yes(),
             submerged: 0.0,
         }
     }
@@ -105,42 +127,91 @@ impl Buoyancy {
         Self { drag, ..self }
     }
 
-    /// The forces on a body at `position`, turned by `rotation`, whose
-    /// point at `p` moves at `velocity(p)`, in water whose
-    /// surface at a ground point is `surface(xz)` (height, water velocity;
-    /// `None`: no water there). Calls `push(force, point)` for each
-    /// point under water and returns how much of the body is under.
-    pub fn forces(
+    /// What one step of water does to `body`, whose point at `p` moves at
+    /// `velocity(p)`, in water whose surface at a ground point is
+    /// `surface(xz)` (height, water velocity; `None`: no water there).
+    ///
+    /// Lift and drag are taken together over the step, against the mass they
+    /// move: the water displaced by a beach ball weighs three hundred times
+    /// what the ball does, and a push that size for a whole step would throw
+    /// it to the sky.
+    fn push(
         &self,
-        position: Vec3,
-        rotation: Quat,
+        body: &Floating,
         gravity: f32,
+        dt: f32,
         velocity: impl Fn(Vec3) -> Vec3,
         surface: impl Fn(Vec2) -> Option<(f32, Vec3)>,
-        mut push: impl FnMut(Vec3, Vec3),
-    ) -> f32 {
-        if self.points.is_empty() {
-            return 0.0;
-        }
-        let share = 1.0 / self.points.len() as f32;
-        let mut under = 0.0;
+    ) -> Push {
+        let mut push = Push::default();
+        let share = 1.0 / self.points.len().max(1) as f32;
+        let by = body.scale.abs();
+        let (tall, volume) = ((self.height * by.y).max(1e-3), self.volume * by.element_product());
+        // How much the drag (per second) and the lift that changes with
+        // depth hold on to the body's movement and to its turning.
+        let (mut drag, mut spring) = (Vec2::ZERO, Vec2::ZERO);
         for &local in &self.points {
-            let p = position + rotation * local;
+            let p = body.position + body.rotation * (local * body.scale);
             let Some((height, water)) = surface(Vec2::new(p.x, p.z)) else {
                 continue;
             };
-            let s = ((height - p.y) / self.height + 0.5).clamp(0.0, 1.0);
+            let s = ((height - p.y) / tall + 0.5).clamp(0.0, 1.0);
             if s <= 0.0 {
                 continue;
             }
-            under += s * share;
-            let displaced = self.water_density * self.volume * share * s;
-            let lift = Vec3::Y * (displaced * gravity);
-            let drag = (water - velocity(p)) * (self.drag * displaced);
-            push(lift + drag, p);
+            push.under += s * share;
+            let whole = self.water_density * volume * share;
+            let arm = p - body.center;
+            let moves = Vec2::new(body.inv_mass, body.inv_inertia * arm.length_squared());
+            drag += moves * (self.drag * whole * s);
+            let slip = water - velocity(p);
+            let mut lift = whole * s * gravity;
+            if s < 1.0 {
+                // The lift at the end of the step, as deep as it is then:
+                // else a light body bounces off the surface without end.
+                let stiff = whole * gravity / tall;
+                lift += stiff * slip.y * dt;
+                spring += moves * stiff;
+            }
+            let force = Vec3::Y * lift + slip * (self.drag * whole * s);
+            push.force += force;
+            push.torque += arm.cross(force);
         }
-        under
+        if push.under > 0.0 && body.inv_mass > 0.0 {
+            let eased = Vec2::ONE / (Vec2::ONE + drag.max(Vec2::ZERO) * dt + spring.max(Vec2::ZERO) * (dt * dt));
+            // The step's gravity is eased with them: at rest the lift still
+            // carries exactly the body's weight.
+            let weight = Vec3::Y * (gravity * body.gravity_scale / body.inv_mass);
+            push.force = push.force * eased.x + weight * (1.0 - eased.x);
+            push.torque *= eased.y;
+        }
+        push
     }
+}
+
+/// The body a [`Buoyancy`] holds up, at this step.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Floating {
+    pub(crate) position: Vec3,
+    pub(crate) rotation: Quat,
+    pub(crate) scale: Vec3,
+    /// Its centre of mass, in the world.
+    pub(crate) center: Vec3,
+    /// 0 for a body that isn't moved by forces.
+    pub(crate) inv_mass: f32,
+    /// About the axis it turns most easily around.
+    pub(crate) inv_inertia: f32,
+    pub(crate) gravity_scale: f32,
+}
+
+/// What the water does to a body over one step.
+#[derive(Debug, Clone, Copy, Default)]
+struct Push {
+    force: Vec3,
+    /// About its centre of mass.
+    torque: Vec3,
+    /// How much of the body is under water.
+    under: f32,
 }
 
 /// Floats every body with [`Buoyancy`] on the [`Water`] under it (the
@@ -150,10 +221,16 @@ impl Buoyancy {
 /// ripples. Added by [`WaterPlugin`](super::WaterPlugin) before the
 /// physics step; deterministic on the fixed step.
 pub fn float_bodies(ctx: &mut Ctx) {
+    if ctx.physics3d.is_paused() {
+        return; // held bodies start no rings
+    }
     let t = ctx.time.sim_time() as f32;
     let dt = ctx.time.dt();
     let gravity = -ctx.physics3d.gravity().y;
-    let FloatScratch(mut floating, mut waters) = ctx
+    let FloatScratch {
+        mut floating,
+        mut waters,
+    } = ctx
         .world
         .get_resource_mut::<FloatScratch>()
         .map(std::mem::take)
@@ -167,7 +244,9 @@ pub fn float_bodies(ctx: &mut Ctx) {
             .for_each(|(e, _)| floating.push(e));
     }
     for &e in &floating {
-        let (Some(position), Some(rotation)) = (ctx.physics3d.position(e), ctx.physics3d.rotation(e)) else {
+        // As large as its colliders are.
+        let scale = ctx.world.get::<crate::d3::Transform>(e).map_or(Vec3::ONE, |t| t.scale);
+        let Some(body) = ctx.physics3d.floating(e, scale) else {
             continue;
         };
         let Some(buoyancy) = ctx.world.get::<Buoyancy>(e) else {
@@ -189,33 +268,30 @@ pub fn float_bodies(ctx: &mut Ctx) {
             best
         };
         let physics = &ctx.physics3d;
-        let mut pushes: [(Vec3, Vec3); 32] = [(Vec3::ZERO, Vec3::ZERO); 32];
-        let mut count = 0;
-        let under = buoyancy.forces(
-            position,
-            rotation,
+        let push = buoyancy.push(
+            &body,
             gravity,
+            dt,
             |p| physics.velocity_at(e, p).unwrap_or(Vec3::ZERO),
             surface,
-            |force, at| {
-                if count < pushes.len() {
-                    pushes[count] = (force, at);
-                    count += 1;
-                }
-            },
         );
+        let under = push.under;
         let was = buoyancy.submerged;
         let ripples = buoyancy.ripples;
         let crossing = ripples && ((was <= 0.0) != (under <= 0.0) || (was >= 1.0) != (under >= 1.0));
-        for &(force, at) in &pushes[..count] {
-            ctx.physics3d.apply_impulse_at(e, force * dt, at);
+        if under > 0.0 {
+            ctx.physics3d.hold(e, push.force, push.torque);
         }
         if let Some(b) = ctx.world.get_mut::<Buoyancy>(e) {
             b.submerged = under;
         }
         if crossing || (ripples && under > 0.0 && under < 1.0 && ctx.time.sim_tick().is_multiple_of(20)) {
-            let xz = Vec2::new(position.x, position.z);
-            let speed = ctx.physics3d.velocity_at(e, position).unwrap_or(Vec3::ZERO).length();
+            let xz = Vec2::new(body.position.x, body.position.z);
+            let speed = ctx
+                .physics3d
+                .velocity_at(e, body.position)
+                .unwrap_or(Vec3::ZERO)
+                .length();
             for &w in &waters {
                 if let Some(water) = ctx.world.get_mut::<Water>(w)
                     && water.contains(xz)
@@ -225,14 +301,17 @@ pub fn float_bodies(ctx: &mut Ctx) {
             }
         }
     }
-    let scratch = FloatScratch(floating, waters);
+    let scratch = FloatScratch { floating, waters };
     match ctx.world.get_resource_mut::<FloatScratch>() {
         Some(kept) => *kept = scratch,
         None => ctx.world.insert_resource(scratch),
     }
 }
 
-/// The floating bodies and water bodies of this step (kept, so the step
-/// doesn't allocate).
+/// The floating bodies and water bodies of this step, kept so the step
+/// doesn't allocate.
 #[derive(Default)]
-struct FloatScratch(Vec<Entity>, Vec<Entity>);
+struct FloatScratch {
+    floating: Vec<Entity>,
+    waters: Vec<Entity>,
+}

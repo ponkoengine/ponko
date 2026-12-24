@@ -7,7 +7,7 @@ use ponko::prelude::*;
 use ponko::sheet::Animation;
 
 fn in_tick(f: impl FnMut(&mut Ctx) + 'static) {
-    Game::new("tiles", 800, 600).sim_system(f).run_headless(1, |_| {});
+    Game::new("tiles", 800, 600).sim_system(f).run_headless(1);
 }
 
 fn sheet(ctx: &mut Ctx) -> SpriteSheet {

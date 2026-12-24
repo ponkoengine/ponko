@@ -31,7 +31,7 @@ pub fn run(b: &mut Bench) {
     };
     let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("PONKO_BENCH_VIDEO={path}: {e}"));
     let mut bytes = Some(bytes);
-    let mut world = Game::new("video bench", 1, 1).run_headless(0, move |ctx| {
+    let mut world = Game::new("video bench", 1, 1).run_headless_with(0, move |ctx| {
         let Some(bytes) = bytes.take() else { return };
         let mut video = Video::from_bytes(ctx, bytes).expect("a video ponko plays");
         video.play(ctx);

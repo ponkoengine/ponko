@@ -351,7 +351,7 @@ write no timestamps: Metal skips such a pass. It is then listed as not
 timed for that frame. The frame's GPU time still covers everything that
 ran. The engine's offscreen GPU test of a compute pass
 (`a_compute_pass_with_real_work_gets_a_time_within_the_frame` in
-`src/render/timer.rs`) has run on Metal; the other rows follow from what
+`crates/ponko_render/src/render/timer.rs`) has run on Metal; the other rows follow from what
 the graphics library supports there and are checked when that test runs on
 those machines.
 
@@ -390,7 +390,7 @@ asking for a 33rd loses the device that asked. (Measured on an Apple M4
 Max with wgpu 30: sets of 8, 64, 384 and 4,096 queries all fail at the
 33rd. Apple's documentation names no number; the ignored test
 `metal_allows_32_timestamp_query_sets_per_process_of_any_size` in
-`src/render/query_sets.rs` repeats the measurement.) The number of queries
+`crates/ponko_render/src/render/query_sets.rs` repeats the measurement.) The number of queries
 in a set doesn't count, so the engine keeps few sets rather than small
 ones.
 
@@ -415,7 +415,7 @@ after their timers were dropped, which the count before left out (with
 the engine's 28 taken, that passes the 32 and loses a device). Counted
 until freed, no timer was refused and no device lost
 (`a_quick_drop_and_create_cycle_never_holds_more_sets_than_it_counts` in
-`src/render/query_sets.rs`). When the budget is full, the device asking
+`crates/ponko_render/src/render/query_sets.rs`). When the budget is full, the device asking
 for a set is polled once first, which frees its own dropped sets whose
 work is done; a game never waits for one.
 
@@ -470,12 +470,12 @@ fn gpu_time(ctx: &mut Ctx) {
         Some(why) => println!("no GPU time: {why}"),
     }
 }
-# Game::new("t", 1, 1).system(gpu_time).run_headless(1, |_| {});
+# Game::new("t", 1, 1).system(gpu_time).run_headless(1);
 ```
 
 ### Benchmark runs
 
-`PONKO_BENCH=<frames>` turns any windowed game into a benchmark: after
+`PONKO_BENCH=<frames>` turns any game into a benchmark: after
 `PONKO_BENCH_WARMUP` frames (240), it measures that many with vsync off,
 prints a report and quits. The report has the frame-time percentiles, the
 CPU split, the GPU passes, the slowest systems and the meshes drawing the
@@ -492,6 +492,18 @@ PONKO_BENCH=600 PONKO_BENCH_OUT=before.json cargo run --release
 ```
 
 Run it at a fixed camera before and after a change, and compare.
+
+On a build server, or wherever no window may open, add `PONKO_OFFSCREEN=1`. The
+report is the same, with the GPU's passes, and says that it was measured
+offscreen:
+
+```sh
+PONKO_OFFSCREEN=1 PONKO_BENCH=600 my_game
+```
+
+Every frame is one tick there, however long it takes, so each run draws the same
+frames. It needs a GPU all the same: a run that draws nothing says at the
+start that there is nothing to measure.
 
 A run that moves (a camera on a path, a vehicle driving, anything driven by
 the game's clock) goes further in its frames the slower they are, so a
@@ -745,17 +757,24 @@ and what it was collected from. A frame then pays for what changed:
   so only the ones that entered or left a view are written and uploaded.
 - **A model changed** (its `d3::Transform`, mesh, tint, `ShadowMesh`,
   `ModelMaterial` or `ReceivesDecals`): that model is worked out again
-  and its instances rewritten. Changes are found by value, whichever way a
-  component is written: a system that sets the same transform every frame
-  changes nothing.
+  and its instances rewritten. A system that sets the same transform every
+  frame changes nothing that is drawn, but it does mark every transform it
+  visits as changed, and each marked model is compared: write only to the
+  entities that differ.
 - **Models spawned or despawned, or got or lost a component**: the new
   ones are worked out, the gone ones leave their lists.
 - **A mesh changed** (new data with other bounds, `set_mesh_shadows`): the
   models of that mesh are worked out again.
+- **Materials of their own** (`ModelMaterial`, `ModelMaterials`, a material
+  on a LOD group or a terrain tile): each pair of a mesh and its materials in
+  use has a number that stays the same while other pairs come and go. A new
+  pair takes a free number and moves nobody else's.
 
 `LodGroup` renderers, terrain tiles, skinned models and shadow-only casters
 are still worked out every frame (what they draw depends on the camera or
-a pose), but keep their places in the lists as well.
+a pose), but keep their places in the lists as well. A skinned model that
+nobody sees isn't posed ([what characters
+cost](3d.md#what-many-characters-cost)).
 
 While more than half the models change every frame, comparing them costs
 more than it saves. The frame then works every model out from its
@@ -801,6 +820,30 @@ What it costs:
   edge pixels, by a little.
 - **`ctx.gfx.models_drawn()`** counts each model once, including models
   in a shadow cascade whose map is kept this frame.
+
+#### Streaming tiles of models
+
+100,000 models that each draw with one of 16 materials of their own; every
+ten frames a tile of 4,000 more comes and the oldest of four tiles goes
+(`cargo run --release -p ponko_bench -- stream-tiles`). *Known* tiles use
+meshes and materials that are drawn already; *new* ones bring eight new
+meshes and materials with them. The middle one of three runs on an M4 Max
+that other builds kept busy: they lengthen the longest frames on both sides,
+so compare the medians:
+
+| | Before | Now |
+|---|---|---|
+| known: every frame, median | 1.13 ms | 1.21 ms |
+| known: frames with a tile, median | 2.7 ms | 2.5 ms |
+| known: 99 in 100 frames under | 30.5 ms | 12.7 ms |
+| known: the longest frame | 41.7 ms | 38.6 ms |
+| new: every frame, median | 2.02 ms | 1.37 ms |
+| new: frames with a tile, median | 19.6 ms | 5.4 ms |
+| new: 99 in 100 frames under | 42.9 ms | 32.6 ms |
+| new: the longest frame | 116 ms | 62 ms |
+
+A tile costs what its own models cost. The models that were there keep their
+places and the numbers they are drawn by, whatever comes with it.
 
 `ctx.perf.render_stats().uploads.instances` shows what a frame uploaded: with a
 moving camera it should be a small part of the instances drawn.
@@ -901,7 +944,7 @@ buffer takes per frame:
 | 16 (the renderer's) | 37 | 292,000 | 0.17 ms |
 
 Run it with
-`cargo test --release --lib --features 3d upload_bench -- --ignored --nocapture`;
+`cargo test --release --lib --features gpu-tests upload_bench -- --ignored --nocapture`;
 it also prints what writes cost on the machine it runs on.
 
 ## Ponko vs Bevy: the scoreboard
@@ -1482,7 +1525,7 @@ and the renderer made a new list for the 3D passes' command buffers.
 
 Per frame, averaged; `cargo test -p ponko --features physics,physics3d,navmesh --test frame_allocs --test frame_allocs_games --test frame_allocs_3d -- --nocapture`
 prints the tables with each system's share, and
-`cargo test -p ponko --features 3d --lib frame_alloc_render_test -- --nocapture`
+`cargo test -p ponko --features gpu-tests --lib frame_alloc_render_test -- --nocapture`
 the drawn frames'.
 
 What can't go to zero, and why:
@@ -1561,6 +1604,50 @@ rebuilds only your crate (incrementally: with `CARGO_INCREMENTAL=0` the
 2D debug rebuild takes 1.09 s instead of 0.46 s), and the link is a third
 of that time. The engine crate and its dependencies are built once.
 
+### One built engine for all projects
+
+The engine and its 300 dependencies are the same in every project with the
+same engine version, features and profile, so they need to be built only
+once. The templates' `.cargo/config.toml` keeps what cargo compiles in one
+folder for all your projects:
+
+```toml
+[build]
+build-dir = "{cargo-cache-home}/ponko-build"
+```
+
+Two projects from the 3D template, one after the other, `cargo build` on the
+machine of this section on 2026-12-23, busy with other builds (which is why
+the CPU time is the better number), Rust 1.100.1:
+
+| | Time | CPU time |
+|---|---|---|
+| the first project | 7 min 17 s | 906 s |
+| the second | 7.8 s | 7.3 s |
+
+The program and what `ponko package` makes are in the project's own `target/`
+as ever. What to know about the folder (`~/.cargo/ponko-build`, or in
+`CARGO_HOME`):
+
+- **Projects take turns.** Cargo locks the folder while it builds, so a second
+  project waits ("Blocking waiting for file lock on build directory"), and so
+  does a build while an editor's code checker works.
+- **`cargo clean` empties it for all projects.** That is safe, the next build
+  takes as long as the first. `cargo clean -p my-game` removes only what
+  belongs to that game.
+- **It grows**, with every engine version, profile and set of features: 3.7 GB
+  for the two projects above. Deleting the folder is safe at any time
+  when nothing is being built.
+- **Packages share less.** `ponko package` takes this machine's folders out of
+  the program, the project's among them, so each project builds the engine
+  and its dependencies once more for its packages.
+- **Steam:** with the `steam` feature, `cargo run` needs everything in the
+  project's own `target/` ([Shipping on Steam](steam.md)).
+
+A project that should keep everything to itself loses the line `build-dir`. A
+project made by hand, or before the templates had it, gets it by adding the
+two lines.
+
 ### Where a clean build goes
 
 `cargo build --timings` writes a report (`target/cargo-timings/`) of every
@@ -1616,6 +1703,27 @@ What was looked at and not changed, with the measurement:
   library could save at most that. It would need a separate `dylib` crate
   wrapping the engine and a shared library shipped next to the game, so it
   isn't offered.
+
+### Building the engine itself
+
+For people who change the engine. CPU time of `cargo test -p ponko --test
+timers --no-run` with `physics3d,navmesh`, one build each on 2026-12-23 on
+the same machine while it was busy with other builds (which is why this is
+CPU time):
+
+| | with ThinLTO (before) | `lto = "off"` |
+|---|---|---|
+| the engine crate, from nothing | 276 s | 196 s |
+| after a one-line change in `src/flow.rs` | 78 s | 11 s |
+
+With optimization on, rustc runs a link-time pass over the parts of each
+crate ("thin-local LTO") and repeats much of it after every change. The
+workspace's dev profile has `lto = "off"` for that reason. `cargo check`
+never had the problem: 5 s after any change, in a leaf file or in `ctx.rs`.
+The offscreen GPU tests are behind the feature `gpu-tests`
+([GPU regression tests](render-tests.md#running-them)): without them the
+engine's unit tests take 249 s of CPU time to build from nothing, with them
+321 s.
 
 ### Linkers
 

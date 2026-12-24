@@ -34,18 +34,15 @@ window, the `3d` feature, nothing).
 
 Every call is spelled on its service: `ctx.time.dt()`,
 `ctx.input.key_pressed(Key::Space)`, `ctx.gfx.draw(texture, pos)`,
-`ctx.audio.play(sound)`. Up to 0.1 a few of them were also methods of
-`Ctx` (`ctx.dt()`, `ctx.key_down(k)`, `ctx.key_pressed(k)`,
-`ctx.key_released(k)`, `ctx.mouse_pos()`, `ctx.draw(..)`,
-`ctx.draw_text(..)`, `ctx.load_texture(..)`, `ctx.load_sound(..)`,
-`ctx.play_sound(..)`); 0.2 deprecated them and 0.3 removed them
-([Migrating from 0.2 to 0.3](migrating-to-0.3.md) has the table).
-`ctx.quit()` is the context's own.
+`ctx.audio.play(sound)`. `ctx.quit()` is the context's own.
 
 A few more methods stay on `Ctx` because they use several areas at once:
 `ctx.free(handle)`, `ctx.is_live(handle)` and `ctx.live_counts()` (see
-[Handles](handles.md)), `ctx.load_scene(name)` and `ctx.spawn_prefab(name, at)`
-(the world, textures and sounds together, see [Scenes and prefabs](scenes.md)),
+[Handles](handles.md)), `ctx.load_scene(name)`, `ctx.save_scene(name)`, `ctx.spawn_prefab(name, at)`
+and `ctx.save_prefab(entity, name)` (the world, textures and sounds together,
+see [Scenes and prefabs](scenes.md)), `ctx.save_world(slot)` and
+`ctx.load_world(slot)` (the world and the player's storage, see
+[Saves and settings](storage.md)),
 `ctx.random()`, `ctx.mouse_world()`, `ctx.window_size()` and the ragdoll calls.
 Asset loading, streaming and residency are all on `ctx.gfx` (see
 [Streaming and residency](streaming.md)). Only `ctx.finish_uploads()`, for
@@ -133,7 +130,7 @@ query runs, except the ones listed in [Queries and threads](c-cpp.md#queries-and
 
 Before the services, every call was a method of `Ctx`. Those flat methods
 were removed in 0.1.0; call the service. Most keep their name and only gain the
-field: `ctx.set_cursor_locked(true)` is `ctx.input.set_cursor_locked(true)`,
+field: `ctx.key_down(...)` is `ctx.input.key_down(...)`,
 `ctx.create_mesh(...)` is `ctx.gfx.create_mesh(...)`. The ones whose name
 changed, because the field now says the area:
 
@@ -143,7 +140,7 @@ changed, because the field now says the area:
 | `ctx.set_sim_speed(x)`, `ctx.sim_speed()` | `ctx.time.set_speed(x)`, `ctx.time.speed()` |
 | `ctx.feed_input(event)` | `ctx.input.feed(event)` |
 | `ctx.ui_insert_text(text)` | `ctx.input.insert_text(text)` |
-| `ctx.create_sound`, `ctx.try_load_sound` | `ctx.audio.create`, `ctx.audio.try_load` |
+| `ctx.create_sound`, `ctx.try_load_sound` | `ctx.audio.create`, `ctx.audio.try_load_sound` |
 | `ctx.play_sound_ex`, `ctx.play_sound_on`, `ctx.play_sound_at` | `ctx.audio.play_ex`, `ctx.audio.play_on`, `ctx.audio.play_at` |
 | `ctx.stop_sound`, `ctx.set_sound_effects` | `ctx.audio.stop`, `ctx.audio.set_effects` |
 | `ctx.audio_bus`, `ctx.set_audio_bus_volume`, `ctx.mute_audio_bus` | `ctx.audio.bus`, `ctx.audio.set_bus_volume`, `ctx.audio.mute_bus` |
@@ -157,7 +154,6 @@ changed, because the field now says the area:
 | `ctx.ui_wants_keyboard()`, `ctx.set_ui_pointer_ray(ray)` | `ctx.ui.wants_keyboard()`, `ctx.ui.set_pointer_ray(ray)` |
 | `ctx.add_asset_source`, `ctx.load_asset_with` | `ctx.assets.add_source`, `ctx.assets.load_with` |
 | `ctx.load_resource::<R>(path)` and the `load_*_json` calls | `ctx.assets.load_resource::<R>(&mut ctx.world, path)`, ... |
-| `ctx.save_scene(path)`, `ctx.save_prefab(entity, path)` | `ctx.assets.save_scene(&ctx.world, path)`, `ctx.assets.save_prefab(&ctx.world, entity, path)` |
 | `ctx.set_perf_hud`, `ctx.perf_hud`, `ctx.perf_report` | `ctx.perf.set_hud`, `ctx.perf.hud`, `ctx.perf.report` |
 | `ctx.profile(name, \|ctx\| ...)` | `let _timing = ctx.perf.scope(name);` |
 
@@ -166,7 +162,7 @@ changed, because the field now says the area:
 `key_released`, `mouse_pos`, `draw`, `draw_text`, `load_texture`,
 `load_sound` and `play_sound` too; 0.2 deprecated them and 0.3 removed them.)
 A method that needs several services at once stays on `Ctx` as well:
-`free` and `is_live`, loading a scene or spawning a prefab, streaming and
+`free` and `is_live`, loading and saving scenes, prefabs and worlds, streaming and
 residency (`stream_mesh`, `resident_texture`, ...), ragdolls and the reports
 across services (`live_counts`, `asset_inventory`). Every other call is on its
 service.

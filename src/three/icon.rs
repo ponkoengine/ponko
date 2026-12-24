@@ -29,7 +29,6 @@ use crate::gfx::Graphics;
 /// assert_eq!(icon.background, Color::rgb(0.1, 0.1, 0.15));
 /// ```
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub struct Icon {
     /// Width and height in pixels. Default 128.
     pub size: u32,
@@ -245,7 +244,7 @@ pub(crate) struct PendingIcon {
 /// The tone mapping curves of the main view's post pass, renamed so no
 /// effect prelude name clashes with them.
 fn curves() -> String {
-    let post = include_str!("../render/post.wgsl");
+    let post = include_str!("../../crates/ponko_render/src/render/post.wgsl");
     let start = post.find("// Narkowicz's fit").expect("post.wgsl has its ACES curve");
     let end = post.find("fn tonemap(").expect("post.wgsl has its tonemap function");
     post[start..end]
@@ -293,6 +292,7 @@ impl Graphics {
     }
 }
 
+/// # Making item icons
 impl Graphics {
     /// Draws `mesh` into a new square render target that keeps the picture,
     /// for a UI image: an item icon (feature `3d`). Show it with `target.texture()`, as
@@ -301,7 +301,7 @@ impl Graphics {
     /// The mesh is framed to fill the icon, seen from [`Icon::from`]
     /// through a camera of [`Icon::fov_y`], lit by the scene's sun and sky
     /// light (no shadows, no other lights) and tone mapped as the main
-    /// view is ([`Post::tonemap`](crate::render::Post::tonemap)), on
+    /// view is ([`Post::tonemap`](crate::d3::Post::tonemap)), on
     /// [`Icon::background`]. Nothing of the game's world is in it, and
     /// nothing is added to the world: the model is drawn from a world of
     /// its own.
@@ -343,7 +343,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let white = ctx.gfx.default_material();
     ///     let cube = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(1.0), white);
     ///     let icon = ctx.gfx.try_render_icon(cube, &ponko::render::Icon::new(32)).unwrap();
@@ -398,11 +398,11 @@ impl Graphics {
         camera.look_at(center);
         camera.near = (distance - radius * 1.1).max(distance * 1e-3);
         camera.far = distance + radius * 1.1;
-        let effect = match self.assets3d.icon_effect {
+        let effect = match self.files3d.icon_effect {
             Some(e) => e,
             None => {
                 let e = self.try_create_effect("icon tone mapping", &tone_mapping_source())?;
-                self.assets3d.icon_effect = Some(e);
+                self.files3d.icon_effect = Some(e);
                 e
             }
         };

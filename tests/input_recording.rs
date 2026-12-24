@@ -91,7 +91,7 @@ fn record_live() -> (World, InputScenario) {
                 ctx.world.insert_resource(Recorded(recorded));
             }
         })
-        .run_headless(TICKS, |ctx| {
+        .run_headless_with(TICKS, |ctx| {
             spawn_player(ctx);
             ctx.input.start_recording();
         });
@@ -105,7 +105,7 @@ fn a_recording_replays_to_the_same_world() {
     assert_eq!(scenario.ticks(), TICKS);
     let (replayed, report) = Game::new("t", 1, 1)
         .sim_system(play)
-        .run_headless_scenario(scenario, spawn_player);
+        .run_headless_scenario_with(scenario, spawn_player);
     report.assert_passed();
     let player = |w: &World| *w.query_ref::<&Player>().single().unwrap();
     let p = player(&live);
@@ -154,7 +154,7 @@ fn a_recording_started_from_a_system_begins_on_the_next_tick_with_what_is_held()
             }
             _ => {}
         })
-        .run_headless(8, |_| {});
+        .run_headless(8);
     let scenario = world.resource::<Recorded>().0.clone().unwrap();
     let expected = InputScenario::new()
         .at(0, InputEvent::MouseMove(vec2(4.0, 2.0)))
@@ -178,7 +178,7 @@ fn a_scenario_played_while_recording_is_recorded_too() {
             }
         })
         .input_scenario(scenario.clone())
-        .run_headless(5, |ctx| ctx.input.start_recording());
+        .run_headless_with(5, |ctx| ctx.input.start_recording());
     let recorded = world.resource::<Recorded>().0.clone().unwrap();
     assert_eq!(recorded.to_json(), scenario.to_json());
 }
@@ -258,7 +258,7 @@ fn a_pad_plugged_in_its_motion_and_its_unplugging_are_recorded_and_replay_the_sa
             }
         })
         .sim_system(read_pad)
-        .run_headless(11, |ctx| ctx.input.start_recording());
+        .run_headless_with(11, |ctx| ctx.input.start_recording());
     let scenario = live.remove_resource::<Recorded>().unwrap().0.unwrap();
     let pad = Gamepad::from_slot(0).unwrap();
     let motion = |y: f32| {
@@ -290,9 +290,7 @@ fn a_pad_plugged_in_its_motion_and_its_unplugging_are_recorded_and_replay_the_sa
     assert_eq!(again.to_json(), scenario.to_json(), "the JSON round-trips");
 
     // Replayed with no gamepad backend at all: the same pad, readings and presses.
-    let (replayed, report) = Game::new("t", 1, 1)
-        .sim_system(read_pad)
-        .run_headless_scenario(again, |_| {});
+    let (replayed, report) = Game::new("t", 1, 1).sim_system(read_pad).run_headless_scenario(again);
     report.assert_passed();
     let live_seen = live.resource::<PadSeen>().clone();
     assert_eq!(live_seen.name, "DualSense Wireless Controller");
@@ -318,7 +316,7 @@ fn a_recording_started_with_a_pad_connected_begins_with_that_pad_and_its_last_mo
                 ctx.world.insert_resource(Recorded(recorded));
             }
         })
-        .run_headless(3, move |ctx| {
+        .run_headless_with(3, move |ctx| {
             // The backend was polled before setup: the pad is here already.
             ctx.input
                 .feed(InputEvent::GamepadMotion(Gamepad::from_slot(0).unwrap(), reading));
@@ -362,7 +360,7 @@ fn a_gamepad_connected_step_without_info_connects_a_generic_pad_and_writes_no_in
             assert!(pro.capabilities.trigger_rumble && !pro.capabilities.rumble);
             ctx.world.insert_resource(PadSeen::default());
         })
-        .run_headless_scenario(InputScenario::from_value(&json).unwrap(), |_| {});
+        .run_headless_scenario(InputScenario::from_value(&json).unwrap());
     report.assert_passed();
     assert!(world.get_resource::<PadSeen>().is_some(), "the checks ran");
     assert!(
@@ -400,7 +398,7 @@ fn gamepad_touchpad_contacts_and_capabilities_survive_recording_and_replay() {
                 .feed(InputEvent::GamepadButton(pad, GamepadButton::Touchpad, true));
             ctx.world.insert_resource(Recorded(ctx.input.stop_recording()));
         })
-        .run_headless(1, |ctx| ctx.input.start_recording());
+        .run_headless_with(1, |ctx| ctx.input.start_recording());
     let scenario = world.resource::<Recorded>().0.as_ref().unwrap().to_json();
     let scenario = InputScenario::from_value(&scenario).unwrap();
     let (_, report) = Game::new("t", 1, 1)
@@ -413,7 +411,7 @@ fn gamepad_touchpad_contacts_and_capabilities_survive_recording_and_replay() {
                 &[(pad, 0, first), (pad, 1, second)]
             );
         })
-        .run_headless_scenario(scenario, |_| {});
+        .run_headless_scenario(scenario);
     report.assert_passed();
 }
 
@@ -491,7 +489,7 @@ fn a_wheel_recording_restores_device_bindings_and_disconnect() {
             }
             _ => {}
         })
-        .run_headless(3, |ctx| {
+        .run_headless_with(3, |ctx| {
             setup(ctx);
             ctx.input.start_recording();
         });
@@ -499,6 +497,6 @@ fn a_wheel_recording_restores_device_bindings_and_disconnect() {
     let replay = InputScenario::from_value(&recorded).unwrap();
     let (_, report) = Game::new("wheel replay", 1, 1)
         .sim_system(assert_input)
-        .run_headless_scenario(replay, setup);
+        .run_headless_scenario_with(replay, setup);
     report.assert_passed();
 }

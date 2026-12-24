@@ -14,6 +14,43 @@ in; you need no outside tools. The [performance chapter](performance.md) has
 the engine's own benchmark numbers and the frame-level tools (the overlay,
 GPU passes, traces).
 
+## When the game hangs for a moment
+
+In a debug build the game says it by itself when one frame took more than twice
+as long as the ones before it (and at least 8 ms longer), and what it was:
+
+```text
+ponko: slow frame 4812: 43 ms (usually 6 ms)
+       31 ms loading "models/boss.glb" (load_mesh, called in `spawn_boss`)
+       Load it before it is needed: an asset group, or a loading screen (guide: Loading screens)
+```
+
+| It says | What to do |
+|---|---|
+| `loading "models/boss.glb"` | A file was read in the middle of play. Load it [before it is needed](loading.md) |
+| ``49 ms in `find_paths`, usually 0.4 ms`` | One system did much more than usual. Spread it over frames with `ctx.time.turns(n)`, or do it ahead of time |
+| `building 3 render pipelines, first use of "water.wgsl"`, `building the shader "tiles"`, `waiting for new render pipelines` | The graphics card saw a shader for the first time. Make it in `setup` or behind a loading screen, and call `ctx.gfx.warm_render_pipelines()` once the level's things are loaded |
+| `drawing`, `on the graphics card` | Much appeared at once, or it is too much altogether: the rest of this chapter |
+| `in the engine, between the systems` | [Record a trace](performance.md) and look at that frame |
+
+The same cause is said once in ten seconds, with how often it came back
+meanwhile. A game that is always below 30 pictures a second has no slow frame;
+after ten seconds it says once what takes the time. Nothing is said in the first
+two seconds, after the window changed its size, when you saved a changed file,
+or when the game only waited for the screen or a busy computer (drawing took
+long although there was no more to draw), which nothing in the game can change.
+`ctx.perf.slow_frames()` has those too, with the last 32 of all of them.
+
+**F3** shows and hides the overlay in debug builds. Its first lines are the last
+slow frame. In the [inspector](inspector.md), a click on a red bar of the time
+graph says why that frame was slow.
+
+`Game::report_slow_frames(false)` turns it off; `true` turns it on in a release
+build, for a playtest. Tests, benchmarks and other headless runs say nothing; a
+game that a tool plays
+[without a window](headless.md#pictures-without-a-window) does. In C and C++ it
+works the same, without the option and the list.
+
 ## 1. Measure
 
 A frame takes about as long as the slower of the CPU (your systems, then
@@ -22,7 +59,7 @@ most detailed:
 
 | You want | Use |
 |---|---|
-| a quick look while playing | the overlay: `PONKO_HUD=1`, or `ctx.perf.set_hud(true)` |
+| a quick look while playing | the overlay: F3 in a debug build, `PONKO_HUD=1`, or `ctx.perf.set_hud(true)` |
 | to know *which system or part of it* is slow, and what allocates | scopes and `ctx.perf.report()` |
 | a number for a test or CI that fails when things get slower | `Game::profile_headless` and a `Budget` |
 
@@ -163,7 +200,7 @@ fn steering(ctx: &mut Ctx) {
         t.position.x += 1.0;
     });
 }
-# let (_w, report) = Game::new("t", 1, 1).sim_system(steering).profile_headless(1, 3, |_| {});
+# let (_w, report) = Game::new("t", 1, 1).sim_system(steering).profile_headless(1, 3);
 # let _ = report.scope("steering/agent").map(|s| s.allocs_per_frame);
 ```
 
@@ -404,7 +441,7 @@ and compare against it:
 
 ```rust
 # use ponko::prelude::*;
-# let (_w, report) = Game::new("t", 1, 1).profile_headless(0, 5, |_| {});
+# let (_w, report) = Game::new("t", 1, 1).profile_headless(0, 5);
 report.save("target/perf-now.json").unwrap();
 if let Ok(before) = ponko::perf::PerfReport::load("perf-baseline.json") {
     for slower in report.regressions(&before, 0.25) {

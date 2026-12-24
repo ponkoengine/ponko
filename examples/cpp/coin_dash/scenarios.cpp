@@ -1,10 +1,10 @@
 // The C++ Coin Dash played headlessly, through the engine's input scenarios:
-// the same scenarios the Rust game's tests run (tests/coin_dash_menus.rs and
-// the key-press session of tests/coin_dash.rs), read from the files they
-// check against (examples/coin_dash/scenarios), with the same assertions.
+// the key-press session the Rust game's test plays (tests/coin_dash.rs, from
+// examples/coin_dash/scenarios) with the same assertions, and the menus
+// (tests/coin_dash_menus.rs) in a file for this game's own settings screen.
 // No window and no GPU.
 //
-//   ./ponko_cpp_coin_dash_scenarios <folder of the scenario files>
+//   ./ponko_cpp_coin_dash_scenarios <menus.json> <session.json>
 #include "game.hpp"
 
 #include <filesystem>
@@ -45,9 +45,9 @@ struct Shown {
 // tests/coin_dash_menus.rs: the menus lead into play and back, with the UI
 // checked at each step by the scenario itself (ui checks), and the screens
 // logged by a frame system for the steps a scenario can't name.
-void menus(const std::filesystem::path& scenarios) {
+void menus(const std::filesystem::path& file) {
     // ANCHOR: scenario_file
-    const auto scenario = ponko::input_scenario::from_json(read_file(scenarios / "menus.json"));
+    const auto scenario = ponko::input_scenario::from_json(read_file(file));
     std::vector<Shown> seen;
     ponko::game g("coin dash menus", std::uint32_t(ARENA.x), std::uint32_t(ARENA.y));
     g.seed(SEED).headless_frames(true).plugin(CoinDash{});
@@ -84,20 +84,19 @@ void menus(const std::filesystem::path& scenarios) {
 }
 
 // tests/coin_dash.rs, a_whole_session_can_be_played_from_key_presses: a full
-// session from raw key presses only. The real read_input runs on every tick
-// (as a sim system, since a headless run has no frames) with only the Rules
-// plugin; the "player's hands" steer towards the coins while a round runs.
-void session(const std::filesystem::path& scenarios, const std::filesystem::path& data) {
+// session from raw key presses only, with only the Rules plugin; the "player's
+// hands" steer towards the coins while a round runs.
+void session(const std::filesystem::path& file, const std::filesystem::path& data) {
     std::filesystem::remove_all(data);
     std::filesystem::create_directories(data);
     // Enter starts; Esc pauses; P resumes; the player then chases to a win;
     // Space plays again; R restarts mid-round; Esc, Q returns to the title.
-    const auto scenario = ponko::input_scenario::from_json(read_file(scenarios / "session.json"));
+    const auto scenario = ponko::input_scenario::from_json(read_file(file));
     std::vector<std::pair<std::uint64_t, Screen>> seen;
     ponko::game g("coin dash keys", std::uint32_t(ARENA.x), std::uint32_t(ARENA.y));
     g.seed(SEED).data_dir(data.string().c_str()).input_scenario(scenario);
-    g.sim_system(read_input).sim_system([&seen](ponko::ctx& c) {
-        // Movement only while a round runs: written where read_input leaves it.
+    g.sim_system([&seen](ponko::ctx& c) {
+        // Movement only while a round runs.
         if (screen(c) == Screen::playing) chase_nearest_coin(c);
         seen.emplace_back(c.sim_tick(), screen(c));
     });
@@ -127,9 +126,9 @@ void session(const std::filesystem::path& scenarios, const std::filesystem::path
     // The win was saved; the abandoned rounds were not counted.
     const Progress kept = world.resource<Progress>();
     ponko::game reader("coin dash keys", 1, 1);
-    reader.data_dir(data.string().c_str()).run_headless(0, [&](ponko::ctx& c) {
-        const auto [saved, status] = Progress::load(c);
-        CHECK(status == LoadStatus::loaded);
+    reader.data_dir(data.string().c_str()).plugin(Rules{}).run_headless(0, [&](ponko::ctx& c) {
+        const auto saved = c.resource<Progress>();
+        CHECK(c.resource<SaveFile>().load == ponko::stored::loaded);
         CHECK(saved.rounds_played == 1 && saved.rounds_won == 1 && saved.best_coins == COINS);
         CHECK(saved.has_best_time && saved.best_time == kept.best_time && saved.rounds_played == kept.rounds_played);
     });
@@ -165,7 +164,7 @@ void win(const std::filesystem::path& data) {
     CHECK(std::filesystem::exists(data / PROGRESS_FILE));
     ponko::game next("coin dash win", 1, 1);
     next.data_dir(data.string().c_str()).plugin(Rules{}).run_headless(0, [&](ponko::ctx& c) {
-        CHECK(res<SaveFile>(c).load == LoadStatus::loaded && res<Progress>(c).rounds_won == 1);
+        CHECK(c.resource<SaveFile>().load == ponko::stored::loaded && c.resource<Progress>().rounds_won == 1);
     });
     std::filesystem::remove_all(data);
 }
@@ -179,9 +178,9 @@ void damaged_files(const std::filesystem::path& data) {
     std::ofstream(data / SETTINGS_FILE) << "not json";
     ponko::game g("coin dash damaged", std::uint32_t(ARENA.x), std::uint32_t(ARENA.y));
     g.data_dir(data.string().c_str()).plugin(CoinDash{}).run_headless(0, [](ponko::ctx& c) {
-        CHECK(res<SaveFile>(c).load == LoadStatus::recovered);
-        CHECK(res<SettingsFile>(c).load == LoadStatus::recovered);
-        CHECK(res<Progress>(c).rounds_played == 0 && res<Settings>(c).ui_scale == 1.0f);
+        CHECK(c.resource<SaveFile>().load == ponko::stored::recovered);
+        CHECK(c.resource<SettingsFile>().load == ponko::stored::recovered);
+        CHECK(c.resource<Progress>().rounds_played == 0 && c.resource<Settings>().ui_scale == 1.0f);
         const auto lines = screen_lines(c);
         bool told = false;
         for (const auto& l : lines) told |= l.text == "Saved progress was unreadable and was reset";
@@ -195,15 +194,14 @@ void damaged_files(const std::filesystem::path& data) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        std::cerr << "usage: ponko_cpp_coin_dash_scenarios <folder of the scenario files>\n";
+    if (argc != 3) {
+        std::cerr << "usage: ponko_cpp_coin_dash_scenarios <menus.json> <session.json>\n";
         return 2;
     }
-    const std::filesystem::path scenarios = argv[1];
     const auto temp = std::filesystem::temp_directory_path() / "ponko-cpp-coin-dash";
     try {
-        menus(scenarios);
-        session(scenarios, temp / "session");
+        menus(argv[1]);
+        session(argv[2], temp / "session");
         win(temp / "win");
         damaged_files(temp / "damaged");
     } catch (const std::exception& e) {

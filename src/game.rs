@@ -20,9 +20,12 @@ use glam::Vec2;
 use ponko_ecs::World;
 
 mod batch;
+#[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+mod embed;
+mod own_settings;
 mod plugin;
-#[cfg(feature = "window")]
-pub(crate) mod refresh_range;
+mod project;
+pub(crate) use own_settings::OwnSettings;
 mod server;
 #[cfg(test)]
 mod startup_stack_tests;
@@ -38,11 +41,11 @@ use crate::control::{self, Control};
 use crate::ctx::Ctx;
 use crate::perf::SystemTiming;
 use crate::systems::{animate_sprites, draw_particles, draw_sprites, draw_tilemaps, rebuild_spatial_grid};
-use crate::time::{Clock, DEFAULT_FIXED_HZ, FrameTiming};
+use crate::time::{Clock, DEFAULT_FIXED_HZ, FrameTiming, Passed, run_due};
 
 /// Trackpads report scrolling in pixels; this many logical pixels count as one
 /// wheel "notch" so `mouse_wheel()` means roughly the same on every device.
-const PIXELS_PER_SCROLL_LINE: f32 = 20.0;
+pub(crate) const PIXELS_PER_SCROLL_LINE: f32 = 20.0;
 
 /// How often to check whether a hidden/minimized window is visible again.
 const OCCLUDED_POLL: Duration = Duration::from_millis(100);
@@ -92,10 +95,11 @@ pub enum Phase {
     Animate,
     /// Per-frame work after animation and before drawing.
     Late,
-    /// Per-frame drawing after final positions are available. With the `3d`
-    /// feature, positional audio ([`Systems::UPDATE_AUDIO3D`]) runs at the
-    /// end of this phase, after the drawing systems, so sound follows where
-    /// everything ended up this frame.
+    /// Per-frame drawing after final positions are available. Sounds with a
+    /// place ([`Systems::UPDATE_AUDIO2D`] and, with the `3d` feature,
+    /// [`Systems::UPDATE_AUDIO3D`]) are moved at the end of this phase, after
+    /// the drawing systems, so they follow where everything ended up this
+    /// frame.
     Draw,
 }
 
@@ -209,9 +213,9 @@ pub trait Plugin {
     ///     }
     /// }
     /// // In order: starts.
-    /// Game::new("ok", 1, 1).plugin(Physics).plugin(Vehicles).try_run_headless(0, |_| {}).unwrap();
+    /// Game::new("ok", 1, 1).plugin(Physics).plugin(Vehicles).try_run_headless(0).unwrap();
     /// // Vehicles first: an error that names what to add.
-    /// let error = Game::new("bad", 1, 1).plugin(Vehicles).try_run_headless(0, |_| {}).err().unwrap();
+    /// let error = Game::new("bad", 1, 1).plugin(Vehicles).try_run_headless(0).err().unwrap();
     /// assert_eq!(error.kind(), ErrorKind::Invalid);
     /// assert!(error.message().contains("Physics"));
     /// ```
@@ -246,10 +250,18 @@ impl Systems {
     pub const DRAW_TILEMAPS: SystemId = SystemId(6);
     /// Sprite drawing.
     pub const DRAW_SPRITES: SystemId = SystemId(7);
-    /// Attachment transforms, when explicitly registered.
+    /// Places what is attached to something, at the end of every tick
+    /// ([`systems::follow_attachments`](crate::systems::follow_attachments)).
     pub const FOLLOW_ATTACHMENTS: SystemId = SystemId(8);
-    /// Navigation update, when explicitly registered.
+    /// Moves the navigation agents, after physics
+    /// (`systems::step_navmesh3d`, with the `navmesh` feature).
     pub const STEP_NAVMESH3D: SystemId = SystemId(9);
+    /// Moves the [`d2::NavAgent`](crate::d2::NavAgent)s, after physics
+    /// ([`systems::step_nav2d`](crate::systems::step_nav2d)).
+    pub const STEP_NAV2D: SystemId = SystemId(22);
+    /// Works out who sees what in a [`FogOfWar`](crate::fog::FogOfWar), at the
+    /// end of every tick ([`systems::step_fog`](crate::systems::step_fog)).
+    pub const STEP_FOG: SystemId = SystemId(23);
     #[cfg_attr(
         feature = "3d",
         doc = " Advances every [`Animator`](crate::anim::Animator) and poses its skeleton"
@@ -275,6 +287,25 @@ impl Systems {
     /// [`CameraTarget`](crate::camera::CameraTarget). Stays at the end of
     /// [`Phase::Animate`], after the particles.
     pub const UPDATE_CAMERA_RIGS: SystemId = SystemId(15);
+    /// Per-frame blending of 2D physics transforms between steps. Remove it
+    /// to draw bodies where the last step left them.
+    pub const INTERPOLATE_PHYSICS: SystemId = SystemId(16);
+    /// Despawns entities whose [`Lifetime`](crate::timers::Lifetime) is over.
+    /// Stays at the end of [`Phase::SimLast`].
+    pub const EXPIRE_LIFETIMES: SystemId = SystemId(17);
+    /// Moves the sounds with a place in the 2D world to this frame's camera.
+    /// Stays at the end of [`Phase::Draw`], after the drawing systems.
+    pub const UPDATE_AUDIO2D: SystemId = SystemId(21);
+    /// Moves on the [tweens](crate::tween). Stays at the end of
+    /// [`Phase::BeforePhysics`].
+    pub const PLAY_TWEENS: SystemId = SystemId(18);
+    /// The same for the tweens of entities with a
+    /// [`RealTime`](crate::time::RealTime). Stays at the end of
+    /// [`Phase::Animate`], before the animators.
+    pub const PLAY_REAL_TIME_TWEENS: SystemId = SystemId(19);
+    /// Moves on the [sequences](crate::sequence). Stays at the end of
+    /// [`Phase::BeforePhysics`], before the tweens.
+    pub const PLAY_SEQUENCES: SystemId = SystemId(20);
 }
 
 impl SystemId {
@@ -311,7 +342,6 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
             ]
         };
     }
-    #[cfg(feature = "3d")]
     let one = |name: &'static str| [name, name];
     let entries = [
         (builtin!(sheet::animate_sprites), Systems::ANIMATE_SPRITES),
@@ -319,12 +349,20 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
         (builtin!(draw_sprites), Systems::DRAW_SPRITES),
         (builtin!(draw_particles), Systems::DRAW_PARTICLES),
         (builtin!(update_particles), Systems::UPDATE_PARTICLES),
+        (builtin!(expire_lifetimes), Systems::EXPIRE_LIFETIMES),
+        (builtin!(play_tweens), Systems::PLAY_TWEENS),
+        (builtin!(play_sequences), Systems::PLAY_SEQUENCES),
+        (builtin!(play_real_time_tweens), Systems::PLAY_REAL_TIME_TWEENS),
         (builtin!(update_skeletons2d), Systems::UPDATE_SKELETONS2D),
+        (builtin!(step_nav2d), Systems::STEP_NAV2D),
+        (builtin!(step_fog), Systems::STEP_FOG),
         (builtin!(update_camera_rigs), Systems::UPDATE_CAMERA_RIGS),
         (builtin!(spatial::rebuild_spatial_grid), Systems::REBUILD_SPATIAL_GRID),
         (builtin!(attach::follow_attachments), Systems::FOLLOW_ATTACHMENTS),
         #[cfg(feature = "physics")]
         (builtin!(step_physics), Systems::PHYSICS),
+        #[cfg(feature = "physics")]
+        (builtin!(interpolate_physics), Systems::INTERPOLATE_PHYSICS),
         // Listed under their 0.1 paths, which the module that defines them
         // no longer spells: names in plans and `remove_system` stay.
         #[cfg(feature = "physics3d")]
@@ -350,6 +388,10 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
             one(std::any::type_name_of_val(&crate::systems::update_animators)),
             Systems::UPDATE_ANIMATORS,
         ),
+        (
+            one(std::any::type_name_of_val(&crate::systems::update_audio2d)),
+            Systems::UPDATE_AUDIO2D,
+        ),
         #[cfg(feature = "3d")]
         (
             one(std::any::type_name_of_val(&crate::systems::update_audio3d)),
@@ -368,7 +410,7 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
 ///
 /// let world = Game::new("Counter", 320, 240)
 ///     .setup(|ctx| { ctx.world.insert_resource(0_u32); })
-///     .sim_system(|ctx| *ctx.world.resource_mut::<u32>() += 1)
+///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
 ///     .run_headless(3);
 /// assert_eq!(*world.resource::<u32>(), 3);
 /// ```
@@ -376,18 +418,20 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
 /// ```no_run
 /// use ponko::prelude::*;
 ///
-/// Game::new("My Game", 800, 600).run(|ctx| {
-///     // Setup: runs once, after the window exists.
-///     let crab = ctx.gfx.load_texture("crab.png");
-///     let mut pos = vec2(400.0, 300.0);
+/// Game::new("My Game", 800, 600)
+///     .setup(|ctx| {
+///         // Setup: runs once, after the window exists.
+///         let crab = ctx.gfx.load_texture("crab.png");
+///         let mut pos = vec2(400.0, 300.0);
 ///
-///     // Returned closure: runs every frame.
-///     move |ctx: &mut Ctx| {
-///         if ctx.input.key_down(Key::Right) { pos.x += 200.0 * ctx.time.dt(); }
-///         if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
-///         ctx.gfx.draw(crab, pos);
-///     }
-/// });
+///         // Returned closure: runs every frame.
+///         move |ctx: &mut Ctx| {
+///             if ctx.input.key_down(Key::Right) { pos.x += 200.0 * ctx.time.dt(); }
+///             if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
+///             ctx.gfx.draw(crab, pos);
+///         }
+///     })
+///     .run();
 /// ```
 ///
 /// With the ECS, the game is entities plus systems:
@@ -403,10 +447,12 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
 ///     ctx.world.query::<(&mut ponko::d2::Transform, &Vel)>().for_each(|(t, v)| t.position += v.0 * dt);
 /// }
 ///
-/// Game::new("Crabs", 800, 600).sim_system(movement).run(|ctx| {
+/// fn setup(ctx: &mut Ctx) {
 ///     let crab = ctx.gfx.load_texture("crab.png");
 ///     ctx.world.spawn((ponko::d2::Transform::at(vec2(100.0, 100.0)), ponko::d2::Sprite::new(crab), Vel(vec2(50.0, 0.0))));
-/// });
+/// }
+///
+/// Game::new("Crabs", 800, 600).setup(setup).sim_system(movement).run();
 /// ```
 #[must_use = "a Game does nothing until `.run()` or `.run_headless()`"]
 pub struct Game {
@@ -415,13 +461,23 @@ pub struct Game {
     width: u32,
     height: u32,
     fixed_hz: u32,
+    max_sim_time: Duration,
     /// `fixed_hz` was called: `physics3d` keeps that rate.
     fixed_hz_set: bool,
     seed: u64,
     vsync: bool,
+    /// Say which frames were slow, and why.
+    report_slow_frames: bool,
     /// From `hdr_output`: the window opens for HDR output with these.
     hdr_output: crate::render::HdrOutput,
+    /// From `graphics_quality`.
+    #[cfg(feature = "3d")]
+    graphics_quality: Option<crate::render::GraphicsQuality>,
     fullscreen: bool,
+    /// The device it is played as.
+    device: Option<crate::device::Device>,
+    /// From `player_settings`: the game's own part, until it starts.
+    player_part: Option<crate::settings::OwnPart>,
     /// From `restore_window_settings`: open the first window with `window.json`.
     restore_window: bool,
     /// From `first_window`: the game's last word on the first window's
@@ -440,21 +496,32 @@ pub struct Game {
     /// Gravity from `physics3d`, applied to `ctx.physics3d` when the game starts.
     #[cfg(feature = "physics3d")]
     gravity3d: Option<glam::Vec3>,
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    collision_layers: crate::collision::CollisionLayers,
     /// The lockstep session from `lockstep`, moved into `ctx.net` at start.
-    net: Option<crate::net::Net>,
+    net: Option<crate::net::Lockstep>,
     /// The message endpoint from `messages`, moved into `ctx.net` at start.
     messages: Option<crate::net::NetMessages>,
+    lobby: Option<String>,
     replication: Option<crate::net::Replication>,
     /// Open the control endpoint (also on with `PONKO_CONTROL=1` where the
     /// build honors it, see `control_endpoint`).
     control: bool,
     /// Reload asset and data files when they change (`PONKO_HOT_RELOAD` overrides).
     hot_reload: bool,
+    pixel_art: Option<crate::d2::PixelPerfect>,
+    bars: Option<crate::color::Color>,
+    window_fit: crate::window::WindowFit,
+    resizable: bool,
+    default_filter: crate::texture::TextureFilter,
+    level_classes: crate::tilemap::classes::LevelClasses,
     /// From `image_limits`: `None` leaves the process's limits as they are.
     image_limits: Option<crate::assets::ImageLimits>,
     inspector: bool,
     /// From `debug_draw`: `None` keeps the build's default.
     debug_draw: Option<bool>,
+    /// From `on_screen_messages`.
+    on_screen_messages: bool,
     /// Scheduled input from `input_scenario`, fed at the start of sim ticks.
     input_scenario: Option<crate::scenario::InputScenario>,
     /// Whether tools may start input scenarios through the control endpoint.
@@ -462,14 +529,11 @@ pub struct Game {
     /// From `headless_frames`: headless runs also run frames and the UI.
     headless_frames: bool,
     headless_frame_duration: Option<Duration>,
-    /// From `bench_offscreen`: headless frames are drawn offscreen.
-    #[cfg(all(
-        feature = "bench-internals",
-        feature = "window",
-        feature = "3d",
-        not(target_arch = "wasm32")
-    ))]
-    bench_offscreen: bool,
+    /// Frames a second of a headless run whose ticks come when they are due.
+    headless_frame_rate: Option<f64>,
+    /// From `draw_offscreen`: headless frames are drawn, without a window.
+    #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+    draw_offscreen: bool,
     #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
     bench_after_frame: Option<BenchAfterFrame>,
     /// From `parallel_systems`: batches of view systems may use other threads.
@@ -494,6 +558,8 @@ pub struct Game {
     /// From `state`: each state type's on-enter and on-exit work (a
     /// `state::Shared<S>`), in registration order.
     states: Vec<(std::any::TypeId, Box<dyn std::any::Any>)>,
+    /// Applies the change each of them waits for, in a pause.
+    state_changes: Vec<SystemFn>,
     /// The plugins added, their debug toggles and control methods.
     ext: plugin::Extensions,
     console_registry: crate::console::Console,
@@ -502,569 +568,40 @@ pub struct Game {
     gamepad_backend: Option<Box<dyn crate::input::GamepadBackend>>,
     /// From `crash_reports`.
     crash: crate::crash::CrashReports,
+    /// From `problem_reports`.
+    problems: Option<crate::problem_reports::ProblemReports>,
+    /// From `from_project`, with what the builder held then.
+    project: Option<Box<project::Made>>,
+    own_settings: Option<OwnSettings>,
 }
 
 #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
 type BenchAfterFrame = Box<dyn FnMut(&mut Ctx, Duration)>;
 
-type SetupFn = Box<dyn FnOnce(&mut Ctx) -> Result<(), crate::error::Error>>;
+/// A stored setup callback: startup work, and the frame closure it returned.
+type SetupFn = Box<dyn FnOnce(&mut Ctx) -> Result<Option<SystemFn>, crate::error::Error>>;
+/// The closure of a `_with` runner, which may borrow. Behind a pointer, so the
+/// headless loop is compiled once and not for every closure.
+type LastSetup<'s> = Box<dyn FnOnce(&mut Ctx) -> Option<SystemFn> + 's>;
 /// See [`Game::first_window`].
 type FirstWindowFn = dyn Fn(&[crate::window::Monitor], crate::window::WindowSettings) -> crate::window::WindowSettings;
 
-/// A game with stored startup callbacks and closure-free run methods.
-///
-/// Returned by [`Game::setup`], or by [`Game::configured`] for a game with
-/// no setup of its own. Configuration builders remain available in any order
-/// before and after registering setup callbacks. A configured game still
-/// takes the settings a test or a tool adds without touching the game's
-/// code: [`headless_frames`](Self::headless_frames),
-/// [`input_scenario`](Self::input_scenario) and
-/// [`run_headless_scenario`](Self::run_headless_scenario),
-/// [`data_dir`](Self::data_dir), [`seed`](Self::seed), and systems of its
-/// own ([`system`](Self::system), [`sim_system`](Self::sim_system)). It is a separate type
-/// because its `run()` takes no closure and [`Game::run`] takes one, and
-/// Rust has no two methods of one name on a type.
-#[must_use = "a configured game does nothing until run or run_headless"]
-pub struct ConfiguredGame {
-    game: Game,
-}
-
-fn run_setups(setups: Vec<SetupFn>, ctx: &mut Ctx) -> Result<(), crate::error::Error> {
+/// Runs the stored setup callbacks in order, and what the project file asks
+/// for around them; the frame closures they returned.
+fn run_setups(setups: Vec<SetupFn>, ctx: &mut Ctx) -> Result<Vec<SystemFn>, crate::error::Error> {
+    let mut frame_fns = Vec::new();
+    project::before_setups(ctx);
+    let there = ctx.world.len();
     for setup in setups {
-        setup(ctx)?;
+        ctx.follow_save_version();
+        frame_fns.extend(setup(ctx)?);
         ctx.apply_commands();
+        ctx.follow_settings();
         ctx.follow_msaa();
     }
-    Ok(())
-}
-
-impl ConfiguredGame {
-    /// See [`Game::add`].
-    pub fn add<T>(mut self, phase: Phase, system: impl IntoSystem<T>) -> Self {
-        self.game = self.game.add(phase, system);
-        self
-    }
-
-    /// See [`Game::parallel_systems`].
-    pub fn parallel_systems(mut self, on: bool) -> Self {
-        self.game = self.game.parallel_systems(on);
-        self
-    }
-
-    /// See [`Game::parallel_threshold`].
-    pub fn parallel_threshold(mut self, work: Duration) -> Self {
-        self.game = self.game.parallel_threshold(work);
-        self
-    }
-
-    /// See [`Game::parallel_systems_env`].
-    pub fn parallel_systems_env(mut self, obeyed: bool) -> Self {
-        self.game = self.game.parallel_systems_env(obeyed);
-        self
-    }
-
-    /// See [`Game::web_threads`].
-    pub fn web_threads(mut self, threads: usize) -> Self {
-        self.game = self.game.web_threads(threads);
-        self
-    }
-
-    /// See [`Game::barrier`].
-    pub fn barrier(mut self, phase: Phase) -> Self {
-        self.game = self.game.barrier(phase);
-        self
-    }
-
-    /// See [`Game::order`].
-    pub fn order(mut self, first: SystemId, second: SystemId) -> Self {
-        self.game = self.game.order(first, second);
-        self
-    }
-
-    /// See [`Game::remove`].
-    pub fn remove(mut self, id: SystemId) -> Self {
-        self.game = self.game.remove(id);
-        self
-    }
-
-    /// See [`Game::state`].
-    #[track_caller]
-    pub fn state<S: crate::state::States>(mut self, initial: S) -> Self {
-        self.game = self.game.state(initial);
-        self
-    }
-
-    /// See [`Game::on_enter`].
-    #[track_caller]
-    pub fn on_enter<S: crate::state::States>(mut self, state: S, work: impl FnMut(&mut Ctx) + 'static) -> Self {
-        self.game = self.game.on_enter(state, work);
-        self
-    }
-
-    /// See [`Game::on_exit`].
-    #[track_caller]
-    pub fn on_exit<S: crate::state::States>(mut self, state: S, work: impl FnMut(&mut Ctx) + 'static) -> Self {
-        self.game = self.game.on_exit(state, work);
-        self
-    }
-
-    /// See [`Game::state_screen`].
-    #[track_caller]
-    pub fn state_screen<S: crate::state::States>(
-        mut self,
-        state: S,
-        mode: crate::ui::ScreenMode,
-        build: impl FnMut(&mut Ctx) -> crate::ui::UiId + 'static,
-    ) -> Self {
-        self.game = self.game.state_screen(state, mode, build);
-        self
-    }
-
-    /// See [`Game::lockstep`].
-    pub fn lockstep(mut self, net: crate::net::Net) -> Self {
-        self.game = self.game.lockstep(net);
-        self
-    }
-
-    /// See [`Game::messages`].
-    pub fn messages(mut self, net: crate::net::NetMessages) -> Self {
-        self.game = self.game.messages(net);
-        self
-    }
-
-    /// See [`Game::replication`].
-    pub fn replication(mut self, replication: crate::net::Replication) -> Self {
-        self.game = self.game.replication(replication);
-        self
-    }
-
-    /// See [`Game::physics`].
-    #[cfg(feature = "physics")]
-    pub fn physics(mut self, gravity: Vec2) -> Self {
-        self.game = self.game.physics(gravity);
-        self
-    }
-
-    /// See [`Game::physics3d`].
-    #[cfg(feature = "physics3d")]
-    pub fn physics3d(mut self, gravity: glam::Vec3) -> Self {
-        self.game = self.game.physics3d(gravity);
-        self
-    }
-
-    /// See [`Game::spatial_grid`].
-    pub fn spatial_grid(mut self, cell_size: f32) -> Self {
-        self.game = self.game.spatial_grid(cell_size);
-        self
-    }
-
-    /// See [`Game::input_injection`].
-    pub fn input_injection(mut self, on: bool) -> Self {
-        self.game = self.game.input_injection(on);
-        self
-    }
-
-    /// See [`Game::control_endpoint`].
-    pub fn control_endpoint(mut self, on: bool) -> Self {
-        self.game = self.game.control_endpoint(on);
-        self
-    }
-
-    /// See [`Game::developer_console`].
-    pub fn developer_console(mut self, on: bool) -> Self {
-        self.game = self.game.developer_console(on);
-        self
-    }
-
-    /// See [`Game::console_key`].
-    pub fn console_key(mut self, key: crate::input::Key) -> Self {
-        self.game = self.game.console_key(key);
-        self
-    }
-
-    /// See [`Game::console_command`].
-    pub fn console_command(
-        mut self,
-        name: impl Into<String>,
-        help: impl Into<String>,
-        args: &[crate::console::ConsoleArg],
-        run: impl FnMut(&mut Ctx, &[crate::console::ConsoleValue]) -> Result<String, crate::error::Error> + 'static,
-    ) -> Self {
-        self.game = self.game.console_command(name, help, args, run);
-        self
-    }
-
-    /// See [`Game::console_variable`].
-    pub fn console_variable(
-        mut self,
-        name: impl Into<String>,
-        help: impl Into<String>,
-        initial: crate::console::ConsoleValue,
-    ) -> Self {
-        self.game = self.game.console_variable(name, help, initial);
-        self
-    }
-
-    /// See [`Game::hot_reload`].
-    pub fn hot_reload(mut self, on: bool) -> Self {
-        self.game = self.game.hot_reload(on);
-        self
-    }
-
-    /// See [`Game::pack_limits`].
-    pub fn pack_limits(mut self, limits: crate::assets::PackLimits) -> Self {
-        self.game = self.game.pack_limits(limits);
-        self
-    }
-
-    /// See [`Game::image_limits`].
-    pub fn image_limits(mut self, limits: crate::assets::ImageLimits) -> Self {
-        self.game = self.game.image_limits(limits);
-        self
-    }
-
-    /// See [`Game::inspector`].
-    pub fn inspector(mut self, on: bool) -> Self {
-        self.game = self.game.inspector(on);
-        self
-    }
-
-    /// See [`Game::debug_draw`].
-    pub fn debug_draw(mut self, on: bool) -> Self {
-        self.game = self.game.debug_draw(on);
-        self
-    }
-
-    /// See [`Game::crash_reports`].
-    pub fn crash_reports(mut self, reports: impl Into<crate::crash::CrashReports>) -> Self {
-        self.game = self.game.crash_reports(reports);
-        self
-    }
-
-    /// See [`Game::app_id`].
-    pub fn app_id(mut self, app_id: impl Into<String>) -> Self {
-        self.game = self.game.app_id(app_id);
-        self
-    }
-
-    /// See [`Game::fixed_hz`].
-    pub fn fixed_hz(mut self, hz: u32) -> Self {
-        self.game = self.game.fixed_hz(hz);
-        self
-    }
-
-    /// See [`Game::vsync`].
-    pub fn vsync(mut self, on: bool) -> Self {
-        self.game = self.game.vsync(on);
-        self
-    }
-
-    /// See [`Game::hdr_output`].
-    pub fn hdr_output(mut self, settings: crate::render::HdrOutput) -> Self {
-        self.game = self.game.hdr_output(settings);
-        self
-    }
-
-    /// See [`Game::fullscreen`].
-    pub fn fullscreen(mut self, on: bool) -> Self {
-        self.game = self.game.fullscreen(on);
-        self
-    }
-
-    /// See [`Game::restore_window_settings`].
-    pub fn restore_window_settings(mut self, on: bool) -> Self {
-        self.game = self.game.restore_window_settings(on);
-        self
-    }
-
-    /// See [`Game::first_window`].
-    pub fn first_window(
-        mut self,
-        decide: impl Fn(&[crate::window::Monitor], crate::window::WindowSettings) -> crate::window::WindowSettings + 'static,
-    ) -> Self {
-        self.game = self.game.first_window(decide);
-        self
-    }
-
-    /// Appends fallible startup work. The first error stops setup and is returned
-    /// by the fallible runner ([`try_run`](Self::try_run) or
-    /// [`try_run_headless`](Self::try_run_headless)); no systems run after
-    /// that failure.
-    pub fn try_setup(mut self, setup: impl FnOnce(&mut Ctx) -> Result<(), crate::error::Error> + 'static) -> Self {
-        self.game.setups.push(Box::new(setup));
-        self
-    }
-
-    /// Runs with recoverable startup errors. See [`Game::try_run`].
-    ///
-    /// # Errors
-    /// As [`Game::try_run`].
-    pub fn try_run(self) -> Result<(), crate::error::Error> {
-        self.game.try_run(|_| {})
-    }
-
-    /// Runs without a window or GPU, returning the first setup error.
-    ///
-    /// # Errors
-    /// The first error of a [`try_setup`](Self::try_setup) callback or a
-    /// plugin's [`try_setup`](Plugin::try_setup).
-    pub fn try_run_headless(self, ticks: u64) -> Result<World, crate::error::Error> {
-        self.game.try_run_headless(ticks, |_| {})
-    }
-
-    /// Appends a startup callback. Callbacks run once in registration order,
-    /// after runtime initialization and before any systems. Deferred commands
-    /// are applied after each callback, including when running zero ticks.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// let world = Game::new("t", 1, 1)
-    ///     .setup(|ctx| ctx.world.insert_resource(1u32))
-    ///     .setup(|ctx| *ctx.world.resource_mut::<u32>() += 1) // runs after the first
-    ///     .run_headless(0);
-    /// assert_eq!(*world.resource::<u32>(), 2);
-    /// ```
-    pub fn setup(mut self, setup: impl FnOnce(&mut Ctx) + 'static) -> Self {
-        self.game.setups.push(Box::new(move |ctx| {
-            setup(ctx);
-            Ok(())
-        }));
-        self
-    }
-
-    /// Registers a plugin after earlier startup callbacks. Its systems are
-    /// configured immediately and its setup joins the same ordered queue.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// struct Counter;
-    /// impl Plugin for Counter {
-    ///     fn build(&self, game: Game) -> Game {
-    ///         game.sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
-    ///     }
-    ///     fn setup(&self, ctx: &mut Ctx) {
-    ///         ctx.world.insert_resource(0u32);
-    ///     }
-    /// }
-    /// let world = Game::new("t", 1, 1).setup(|_| {}).plugin(Counter).run_headless(3);
-    /// assert_eq!(*world.resource::<u32>(), 3);
-    /// ```
-    pub fn plugin(mut self, plugin: impl Plugin + 'static) -> Self {
-        self.game = self.game.plugin(plugin);
-        self
-    }
-
-    /// See [`Game::has_plugin`].
-    #[must_use]
-    pub fn has_plugin(&self, name: &str) -> bool {
-        self.game.has_plugin(name)
-    }
-
-    /// See [`Game::debug_toggle`].
-    pub fn debug_toggle(mut self, name: impl Into<String>, on: bool) -> Self {
-        self.game = self.game.debug_toggle(name, on);
-        self
-    }
-
-    /// See [`Game::control_method`].
-    pub fn control_method(
-        mut self,
-        name: impl Into<String>,
-        about: impl Into<String>,
-        run: impl FnMut(&mut Ctx, &crate::reflect::JsonValue) -> Result<crate::reflect::JsonValue, crate::error::Error>
-        + 'static,
-    ) -> Self {
-        self.game = self.game.control_method(name, about, run);
-        self
-    }
-
-    /// Opens the window and runs with the stored setup callbacks.
-    /// Has the same platform requirements and panics as [`Game::run`].
-    ///
-    /// ```no_run
-    /// use ponko::prelude::*;
-    /// fn quit_on_escape(ctx: &mut Ctx) {
-    ///     if ctx.input.key_pressed(Key::Escape) {
-    ///         ctx.quit();
-    ///     }
-    /// }
-    /// Game::new("t", 800, 600).system(quit_on_escape).setup(|_| {}).run();
-    /// ```
-    ///
-    /// # Panics
-    /// As [`Game::run`].
-    #[track_caller]
-    pub fn run(self) {
-        self.game.run(|_| {});
-    }
-
-    /// Runs fixed ticks without a window or GPU, returning the world.
-    /// Frame systems do not run; see [`Game::run_headless`].
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// let world = Game::new("t", 1, 1)
-    ///     .setup(|ctx| ctx.world.insert_resource(0u64))
-    ///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u64>() += 1)
-    ///     .run_headless(10);
-    /// assert_eq!(*world.resource::<u64>(), 10);
-    /// ```
-    ///
-    /// # Panics
-    /// As [`Game::run_headless`].
-    #[track_caller]
-    pub fn run_headless(self, ticks: u64) -> World {
-        self.game.run_headless(ticks, |_| {})
-    }
-
-    /// Profiles fixed ticks using the stored setup callbacks.
-    /// See [`Game::profile_headless`] for warmup and report semantics.
-    pub fn profile_headless(self, warmup: u64, ticks: u64) -> (World, crate::perf::PerfReport) {
-        self.game.profile_headless(warmup, ticks, |_| {})
-    }
-
-    /// Runs `scenario` headlessly with the stored setup callbacks and returns
-    /// the world with the scenario's report: [`Game::run_headless_scenario`]
-    /// for a game that is already configured, such as the `game()` of a
-    /// project made with `ponko new`.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// use ponko::scenario::{InputScenario, ScenarioCheck};
-    ///
-    /// // In a project: `src/lib.rs`.
-    /// fn game() -> ConfiguredGame {
-    ///     Game::new("Menu", 640, 480).setup(|ctx| {
-    ///         let root = ctx.ui.root().layout(ponko::ui::UiLayout::fill()).id();
-    ///         ctx.ui.button(root, "Play").name("menu.play").focused();
-    ///         ctx.ui.push_modeless(root);
-    ///     })
-    /// }
-    ///
-    /// // In its tests: frames, a scenario and a storage folder of the test's own.
-    /// let scenario = InputScenario::new().expect(0, ScenarioCheck::ui("menu.play").shown(true));
-    /// let (_world, report) = game()
-    ///     .headless_frames(true)
-    ///     .data_dir(std::env::temp_dir().join("menu-test-saves"))
-    ///     .run_headless_scenario(scenario);
-    /// report.assert_passed();
-    /// ```
-    pub fn run_headless_scenario(
-        self,
-        scenario: crate::scenario::InputScenario,
-    ) -> (World, crate::scenario::ScenarioReport) {
-        self.game.run_headless_scenario(scenario, |_| {})
-    }
-
-    /// Runs whole frames in headless runs, UI and frame systems included:
-    /// [`Game::headless_frames`].
-    pub fn headless_frames(mut self, on: bool) -> Self {
-        self.game = self.game.headless_frames(on);
-        self
-    }
-
-    /// See [`Game::headless_frame_duration`].
-    pub fn headless_frame_duration(mut self, duration: Duration) -> Self {
-        self.game = self.game.headless_frame_duration(duration);
-        self
-    }
-
-    /// Benchmarks: [`Game::bench_offscreen`]. Unstable (`bench-internals`).
-    #[doc(hidden)]
-    #[cfg(all(
-        feature = "bench-internals",
-        feature = "window",
-        feature = "3d",
-        not(target_arch = "wasm32")
-    ))]
-    pub fn bench_offscreen(mut self) -> Self {
-        self.game = self.game.bench_offscreen();
-        self
-    }
-
-    /// Soak runs: [`Game::bench_after_frame`]. Unstable (`bench-internals`).
-    #[doc(hidden)]
-    #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
-    pub fn bench_after_frame(mut self, observer: impl FnMut(&mut Ctx, Duration) + 'static) -> Self {
-        self.game = self.game.bench_after_frame(observer);
-        self
-    }
-
-    /// Feeds scheduled input into the game by tick: [`Game::input_scenario`].
-    pub fn input_scenario(mut self, scenario: crate::scenario::InputScenario) -> Self {
-        self.game = self.game.input_scenario(scenario);
-        self
-    }
-
-    /// Keeps `ctx.storage`'s files in `dir`, for tests that must not touch the
-    /// player's saves: [`Game::data_dir`].
-    pub fn data_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
-        self.game = self.game.data_dir(dir);
-        self
-    }
-
-    /// Sets the seed for [`Ctx::random`]: [`Game::seed`].
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// // The same seed gives the same random numbers.
-    /// fn roll(seed: u64) -> u32 {
-    ///     Game::new("t", 1, 1)
-    ///         .seed(seed)
-    ///         .setup(|ctx| {
-    ///             let n = ctx.random().stream(0).below(1000);
-    ///             ctx.world.insert_resource(n);
-    ///         })
-    ///         .run_headless(0)
-    ///         .resource::<u32>()
-    ///         .clone()
-    /// }
-    /// assert_eq!(roll(42), roll(42));
-    /// ```
-    pub fn seed(mut self, seed: u64) -> Self {
-        self.game = self.game.seed(seed);
-        self
-    }
-
-    /// Reads gamepads from `backend`, such as a test's
-    /// [`FakeGamepads`](crate::input::FakeGamepads): [`Game::gamepad_backend`].
-    pub fn gamepad_backend(mut self, backend: impl crate::input::GamepadBackend) -> Self {
-        self.game = self.game.gamepad_backend(backend);
-        self
-    }
-
-    /// Adds a frame system after the game's own: [`Game::system`]. For a
-    /// test or a tool that watches or drives a finished game.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// // Frame systems run once per drawn frame, so a headless run skips them.
-    /// let world = Game::new("t", 1, 1)
-    ///     .setup(|ctx| ctx.world.insert_resource(0u32))
-    ///     .system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
-    ///     .run_headless(4);
-    /// assert_eq!(*world.resource::<u32>(), 0);
-    /// ```
-    pub fn system<F: FnMut(&mut Ctx) + 'static>(mut self, system: F) -> Self {
-        self.game = self.game.system(system);
-        self
-    }
-
-    /// Adds a simulation system after the game's own: [`Game::sim_system`].
-    /// For a test or a tool that watches or drives a finished game.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// let world = Game::new("t", 1, 1)
-    ///     .setup(|ctx| ctx.world.insert_resource(0u32))
-    ///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
-    ///     .run_headless(4);
-    /// assert_eq!(*world.resource::<u32>(), 4); // once per simulated tick
-    /// ```
-    pub fn sim_system<F: FnMut(&mut Ctx) + 'static>(mut self, system: F) -> Self {
-        self.game = self.game.sim_system(system);
-        self
-    }
+    project::after_setups(ctx, there)?;
+    ctx.settings_after_setup();
+    Ok(frame_fns)
 }
 
 type SystemFn = Box<dyn FnMut(&mut Ctx)>;
@@ -1137,6 +674,43 @@ struct RollbackRunner<'a> {
     ctx: &'a mut Ctx,
     /// The tick this frame runs: earlier ones run again.
     present: u64,
+    /// What the frames play.
+    played: Played,
+}
+
+/// Which built-in systems that play something by the frames' time the game
+/// has (it can take each one out).
+#[derive(Clone, Copy)]
+struct Played {
+    sprites: bool,
+    #[cfg(feature = "3d")]
+    animators: bool,
+    skeletons2d: bool,
+    particles: bool,
+}
+
+impl Played {
+    /// Plays `dt` seconds of it all, in the order of the frame's systems.
+    fn advance(self, ctx: &mut Ctx, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        #[cfg(feature = "3d")]
+        if self.animators {
+            ctx.advance_animators(Passed::all(dt));
+        }
+        if self.skeletons2d {
+            ctx.advance_skeletons2d(Passed::all(dt));
+        }
+        if self.particles {
+            ctx.update_particles2d(Passed::all(dt));
+            #[cfg(feature = "3d")]
+            ctx.advance_particles3d(Passed::all(dt));
+        }
+        if self.sprites {
+            crate::sheet::advance_sprites(ctx, Passed::all(dt));
+        }
+    }
 }
 
 impl RollbackRunner<'_> {
@@ -1154,6 +728,7 @@ impl RollbackRunner<'_> {
                 .iter()
                 .map(|s| (s.changes_seen.world == world).then(|| now - s.changes_seen.tick.to_bits())),
         );
+        into.links = crate::hierarchy::Links::age(&ctx.world);
         ctx.events.save_state(&mut into.events);
     }
 
@@ -1175,12 +750,15 @@ impl RollbackRunner<'_> {
                 None => ChangesSeen::default(),
             };
         }
+        if let Some(age) = from.links {
+            crate::hierarchy::Links::set_age(&mut ctx.world, age);
+        }
         let systems = &*self.systems;
-        ctx.events
-            .restore_state(&from.events, |reader| systems.iter().any(|s| s.id == reader));
-        ctx.time.set_sim_tick(from.tick);
-        ctx.events.set_tick(from.tick);
-        ctx.gfx.sim_tick = from.tick;
+        ctx.events.restore_state(&from.events, |reader| {
+            let id = reader & !crate::events::BATCH_READER;
+            systems.iter().any(|s| s.id == id)
+        });
+        ctx.set_sim_tick(from.tick);
     }
 }
 
@@ -1236,11 +814,31 @@ impl crate::net::Runner for RollbackRunner<'_> {
         let again = tick < self.present;
         ctx.net.resimulating = again;
         ctx.audio.replaying = again;
+        ctx.ui.mute_toasts(again);
+        // The presses since the last tick are the present tick's.
+        ctx.set_in_sim(true);
+        before_tick(ctx, tick);
+        #[cfg(feature = "3d")]
+        crate::three::gltf_motion::before_tick(ctx);
+        #[cfg(feature = "physics3d")]
+        {
+            crate::physics3d_impl::of_models::solid_models(ctx);
+            crate::three::solid_scatters(ctx);
+        }
+        crate::interact::choose(ctx);
         self.exec.run_list(self.systems, 0, ctx, 0, Some(tick));
+        #[cfg(feature = "3d")]
+        crate::three::gltf_motion::after_tick(ctx);
         ctx.set_sim_steps(1);
         ctx.world.return_idle_ids();
+        if again {
+            // The load took back what the frames since played too.
+            let dt = ctx.net.frame_times.after(tick);
+            self.played.advance(ctx, dt);
+        }
         ctx.net.resimulating = false;
         ctx.audio.replaying = false;
+        ctx.ui.mute_toasts(false);
         ctx.advance_tick();
     }
 }
@@ -1257,14 +855,22 @@ fn next_system_id() -> u32 {
     id
 }
 
+/// Reads what came over the network, once before the systems of a frame.
+fn poll_network(ctx: &mut Ctx) {
+    let now = ctx.time.elapsed();
+    ctx.net
+        .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
+    ctx.enter_shared_level();
+    ctx.dress_replicas();
+}
+
 /// This frame's timing: the clock at the current sim speed (0 while
 /// paused), plus any single steps requested with `ctx.time.step()`.
 ///
-/// While an input scenario runs, a frame runs one tick at most. Pressed and
-/// released edges last for a frame, so in a frame with several ticks a
-/// scenario's key press would be "just pressed" in every one of them; a
-/// headless run has one tick per frame, and a windowed run of the same
-/// scenario has to see the same input.
+/// While an input scenario runs, a frame runs one tick at most: a scenario
+/// feeds by tick, and frame systems and the UI see one frame's input at a
+/// time. A headless run has one tick per frame, and a windowed run of the
+/// same scenario has to see the same input.
 ///
 /// - Steps that were asked for (a tool stepping a paused game) are never
 ///   lost: the ones that don't fit this frame stay queued for the next.
@@ -1273,12 +879,22 @@ fn next_system_id() -> u32 {
 ///   ticks runs the scenario slower than real time, with no backlog during
 ///   it and no burst after it.
 fn frame_timing(clock: &mut Clock, ctx: &mut Ctx, frame_dt: f64) -> FrameTiming {
-    let mut timing = clock.advance(frame_dt, ctx.effective_sim_speed());
+    let speed = ctx.effective_sim_speed();
+    frame_timing_at(speed, clock, ctx, frame_dt)
+}
+
+/// [`frame_timing`] with the clock at `speed`.
+fn frame_timing_at(speed: f64, clock: &mut Clock, ctx: &mut Ctx, frame_dt: f64) -> FrameTiming {
+    let mut timing = clock.advance(frame_dt, speed);
     let asked = ctx.take_pending_steps();
     if ctx.input.scenarios.run.is_none() {
         timing.fixed_steps += asked;
+        timing.game += f64::from(asked) * ctx.time.fixed_step();
+        ctx.time.set_asked_steps(asked);
         return timing;
     }
+    // One step at most: it always runs.
+    ctx.time.set_asked_steps(0);
     if timing.fixed_steps > 0 {
         // The clock's tick is this frame's; everything asked for waits.
         timing.fixed_steps = 1;
@@ -1287,13 +903,42 @@ fn frame_timing(clock: &mut Clock, ctx: &mut Ctx, frame_dt: f64) -> FrameTiming 
         timing.fixed_steps = 1;
         ctx.time.queue_steps(u64::from(asked - 1));
     }
+    timing.game = f64::from(timing.fixed_steps) * ctx.time.fixed_step();
     timing
+}
+
+/// Before the systems of tick `tick`: platforms go on along their way.
+fn before_tick(ctx: &mut Ctx, tick: u64) {
+    ctx.wipe_before_tick();
+    let dt = ctx.time.dt();
+    let time = ctx.net.replication.level_time();
+    let time = time.unwrap_or_else(|| tick as f64 * f64::from(dt));
+    crate::moving_platform::before_tick(&mut ctx.world, time, dt);
+    crate::path::before_tick(ctx, dt);
+    #[cfg(feature = "3d")]
+    crate::blocks::follow(ctx);
+}
+
+/// Predicted steps are about to run: the level they ask is what the last
+/// physics step had.
+fn show_level(ctx: &mut Ctx) {
+    let Some(_grounds) = ctx.net.replication.grounds() else {
+        return;
+    };
+    #[cfg(feature = "physics")]
+    _grounds.follow(&ctx.physics, &mut ctx.world);
+    #[cfg(feature = "physics3d")]
+    _grounds.follow3d(&ctx.physics3d, &mut ctx.world);
 }
 
 fn end_timings(ctx: &mut Ctx) {
     for t in &mut ctx.perf.timings {
         t.avg_ms += (t.last_ms - t.avg_ms) * 0.05;
     }
+}
+
+fn in_lockstep(ctx: &Ctx) -> bool {
+    ctx.net.lockstep.state() != crate::net::LockstepState::Offline
 }
 
 /// Drops the removals of tracked components that every one of `systems` has
@@ -1303,10 +948,10 @@ fn end_timings(ctx: &mut Ctx) {
 /// removal logs of tracked components grow with every removal.
 fn forget_seen_removals<'a>(ctx: &mut Ctx, systems: impl Iterator<Item = &'a System>) {
     // Also once per frame or tick: slots set aside for deferred spawns
-    // that no buffer took go back to the world. A rollback session does it
-    // after every tick it runs instead, so the ids commands get don't
-    // depend on how many ticks a frame ran.
-    if ctx.net.rollback.is_none() {
+    // that no buffer took go back to the world. A lockstep or rollback
+    // session does it after every tick it runs instead, so the ids commands
+    // get don't depend on how many ticks a frame ran.
+    if ctx.net.rollback.is_none() && !in_lockstep(ctx) {
         ctx.world.return_idle_ids();
     }
     let systems = systems.map(|s| s.changes_seen.in_world(&ctx.world)).min();
@@ -1319,7 +964,12 @@ fn forget_seen_removals<'a>(ctx: &mut Ctx, systems: impl Iterator<Item = &'a Sys
     let renderer = ctx.gfx.frame3d.changes_seen(&ctx.world);
     #[cfg(not(feature = "3d"))]
     let renderer: Option<ponko_ecs::Tick> = None;
-    if let Some(oldest) = systems.into_iter().chain(replication).min() {
+    // And the 3D physics step, whose own run ends after it has read them.
+    #[cfg(feature = "physics3d")]
+    let physics = ctx.physics3d.changes_seen();
+    #[cfg(not(feature = "physics3d"))]
+    let physics: Option<ponko_ecs::Tick> = None;
+    if let Some(oldest) = systems.into_iter().chain(replication).chain(physics).min() {
         ctx.world
             .forget_removed(renderer.map_or(oldest, |seen| seen.min(oldest)));
     }
@@ -1330,6 +980,8 @@ fn forget_seen_removals<'a>(ctx: &mut Ctx, systems: impl Iterator<Item = &'a Sys
 fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
     // Input the system before fed reaches the retained UI first.
     ctx.feed_ui_same_frame();
+    // And so do the settings it changed.
+    ctx.follow_settings();
     #[cfg(feature = "profiling")]
     puffin::profile_scope!("system", s.name);
     // This thread's count (with the workers of its parallel loops): what
@@ -1337,7 +989,8 @@ fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
     let allocs_before = ctx.perf.state.on.then(crate::perf::thread_alloc_counts);
     let start = Instant::now();
     ctx.system_index = timing_index;
-    ctx.events.reader = s.id;
+    crate::slow_frames::in_system(Some((timing_index, s.name)));
+    ctx.events.enter(s.id);
     // Change filters in this system report what happened since it last ran.
     ctx.world.set_changes_since(s.changes_seen.in_world(&ctx.world));
     ctx.sync_services();
@@ -1357,7 +1010,7 @@ fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
     if let Some(access) = check {
         crate::access::end_check(ctx, s.name, access);
     }
-    ctx.events.reader = 0;
+    ctx.events.enter(0);
     ctx.apply_commands();
     // The system's own changes (and its commands, just applied) belong to
     // the tick that ends here, so it won't be shown them next time; every
@@ -1368,6 +1021,7 @@ fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
         tick: ctx.world.advance_change_tick(),
     };
     ctx.world.set_changes_since(ponko_ecs::Tick::default());
+    crate::slow_frames::in_system(None);
     ctx.perf.timings[timing_index].last_ms += start.elapsed().as_secs_f32() * 1000.0;
     if let Some(before) = allocs_before {
         let made = crate::perf::thread_alloc_counts().count.saturating_sub(before.count);
@@ -1498,21 +1152,14 @@ where
     })
 }
 
-/// With the `hotpatch` feature: connects to `dx serve --hotpatch` (when the
-/// game was started by it) so patches are applied as they arrive.
+/// With the `hotpatch` feature: takes patches from `ponko run --hot` or the
+/// editor, whichever started the game.
 fn connect_hotpatch() {
-    #[cfg(feature = "hotpatch")]
-    {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| {
-            // stdout: `dx` shows stderr lines as errors.
-            subsecond::register_handler(std::sync::Arc::new(|| println!("ponko: code patched")));
-            dioxus_devtools::connect_subsecond();
-        });
-    }
+    #[cfg(all(feature = "hotpatch", not(target_arch = "wasm32")))]
+    crate::hot::connect();
 }
 
-/// What `setup` may return: nothing, or a closure to run every frame.
+/// What a [`Game::setup`] closure may return: nothing, or a closure to run every frame.
 ///
 /// Implemented for `()` and for every `FnMut(&mut Ctx)`.
 #[doc(hidden)]
@@ -1541,7 +1188,7 @@ impl Game {
     /// ```
     /// use ponko::prelude::*;
     ///
-    /// Game::new("Layout", 1280, 720).run_headless(0, |ctx| {
+    /// Game::new("Layout", 1280, 720).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.window_size(), vec2(1280.0, 720.0));
     /// });
     /// ```
@@ -1552,11 +1199,17 @@ impl Game {
             width,
             height,
             fixed_hz: DEFAULT_FIXED_HZ,
+            max_sim_time: crate::time::MAX_SIM_TIME_PER_FRAME,
             fixed_hz_set: false,
             seed: crate::random::DEFAULT_SEED,
             vsync: true,
+            report_slow_frames: cfg!(debug_assertions),
             hdr_output: crate::render::HdrOutput::default(),
+            #[cfg(feature = "3d")]
+            graphics_quality: None,
             fullscreen: false,
+            device: None,
+            player_part: None,
             restore_window: false,
             first_window: None,
             sim_systems: Vec::new(),
@@ -1573,25 +1226,31 @@ impl Game {
             gravity: None,
             #[cfg(feature = "physics3d")]
             gravity3d: None,
+            #[cfg(any(feature = "physics", feature = "physics3d"))]
+            collision_layers: Default::default(),
             net: None,
             messages: None,
+            lobby: None,
             replication: None,
             control: control::env_control(),
             hot_reload: cfg!(debug_assertions),
+            pixel_art: None,
+            bars: None,
+            window_fit: Default::default(),
+            resizable: true,
+            default_filter: Default::default(),
+            level_classes: Default::default(),
             image_limits: None,
             inspector: cfg!(debug_assertions),
+            on_screen_messages: cfg!(debug_assertions),
             debug_draw: None,
             input_scenario: None,
             input_injection: false,
             headless_frames: false,
             headless_frame_duration: None,
-            #[cfg(all(
-                feature = "bench-internals",
-                feature = "window",
-                feature = "3d",
-                not(target_arch = "wasm32")
-            ))]
-            bench_offscreen: false,
+            headless_frame_rate: None,
+            #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+            draw_offscreen: false,
             #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
             bench_after_frame: None,
             parallel: false,
@@ -1604,17 +1263,37 @@ impl Game {
             app_id: None,
             data_dir: None,
             states: Vec::new(),
+            state_changes: Vec::new(),
             ext: plugin::Extensions::default(),
             console_registry: crate::console::Console::default(),
-            console_key: crate::input::Key::Backquote,
+            console_key: crate::console::DEFAULT_KEY,
             gamepad_backend: None,
             crash: crate::crash::CrashReports::default(),
+            problems: None,
+            project: None,
+            own_settings: None,
         };
+        game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_sequences));
+        game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_tweens));
+        game.insert_system(Phase::AfterPhysics, System::last(crate::systems::step_nav2d));
+        #[cfg(feature = "navmesh")]
+        game.insert_system(Phase::AfterPhysics, {
+            let mut step = System::last(crate::nav3d::step_unless_the_game_did);
+            let (id, name) = builtin_id(std::any::type_name_of_val(&crate::systems::step_navmesh3d)).unzip();
+            step.builtin = id;
+            step.name = name.unwrap_or(step.name);
+            step
+        });
+        game.insert_system(Phase::SimLast, System::last(crate::systems::follow_attachments));
+        game.insert_system(Phase::SimLast, System::last(crate::systems::expire_lifetimes));
+        game.insert_system(Phase::SimLast, System::last(crate::systems::step_fog));
+        game.insert_system(Phase::Animate, System::last(crate::systems::play_real_time_tweens));
         #[cfg(feature = "3d")]
         game.insert_system(Phase::Animate, System::last(crate::systems::update_animators));
         game.insert_system(Phase::Animate, System::last(crate::systems::update_skeletons2d));
         game.insert_system(Phase::Animate, System::last(crate::systems::update_particles));
         game.insert_system(Phase::Animate, System::last(crate::systems::update_camera_rigs));
+        game.insert_system(Phase::Draw, System::last(crate::systems::update_audio2d));
         #[cfg(feature = "3d")]
         game.insert_system(Phase::Draw, System::last(crate::systems::update_audio3d));
         game
@@ -1674,7 +1353,7 @@ impl Game {
     ///         movement.access(SystemAccess::new().write::<Pos>().read::<Vel>().read_service(Service::Time)),
     ///     )
     ///     .add(Phase::SimLast, (|_: &mut Ctx| {}).named("bookkeeping").every(30))
-    ///     .run_headless(60, |ctx| {
+    ///     .run_headless_with(60, |ctx| {
     ///         ctx.world.spawn((Pos(0.0), Vel(0.0)));
     ///     });
     /// let x = world.query::<&Pos>().iter().next().unwrap().0;
@@ -1692,6 +1371,11 @@ impl Game {
     pub fn add<T>(mut self, phase: Phase, system: impl IntoSystem<T>) -> Self {
         self.add_config(phase, system.into_system());
         self
+    }
+
+    /// Adds one that stays at the end of its phase, after those added later.
+    pub(crate) fn add_last(&mut self, phase: Phase, system: impl FnMut(&mut Ctx) + 'static) {
+        self.insert_system(phase, System::last(system));
     }
 
     /// Adds a system to `phase` and returns its id, for
@@ -1789,7 +1473,7 @@ impl Game {
     ///     .parallel_systems(true)
     ///     .add(Phase::AfterPhysics, drift.access(SystemAccess::new().write::<Pos>()))
     ///     .add(Phase::AfterPhysics, decay.access(SystemAccess::new().write::<Health>()))
-    ///     .run_headless(10, |ctx| {
+    ///     .run_headless_with(10, |ctx| {
     ///         ctx.world.spawn((Pos(0.0), Health(100)));
     ///     });
     /// let mut rows = world.query::<(&Pos, &Health)>();
@@ -2020,6 +1704,19 @@ impl Game {
     fn insert_system(&mut self, phase: Phase, mut s: System) -> SystemId {
         let id = s.key;
         s.stage = phase;
+        // The engine's own copy of a built-in makes room for the game's.
+        if !s.last
+            && let Some(own) = s.builtin
+        {
+            for list in [
+                &mut self.sim_systems,
+                &mut self.systems,
+                &mut self.late_systems,
+                &mut self.draw_systems,
+            ] {
+                list.retain(|x| !x.last || x.builtin != Some(own));
+            }
+        }
         // A pending barrier belongs to the next system the game adds, not
         // to a built-in that stays at the end of the phase.
         if !s.last
@@ -2044,72 +1741,85 @@ impl Game {
         id
     }
 
-    /// Stores startup work on the builder. Configure systems and options first;
-    /// the returned [`ConfiguredGame`] has plain `.run()` and
-    /// `.run_headless(ticks)` methods, and accepts additional `.setup(...)` calls.
-    /// Callbacks run once in order, after initialization and before systems.
-    ///
-    /// Runtime branches can choose different capturing closures without needing
-    /// a common returned frame-closure type:
+    /// Adds startup work: `setup` runs once, after the window and the GPU are
+    /// there and before any system. It can spawn entities into `ctx.world`,
+    /// and it can return a closure that runs every frame, after the frame
+    /// systems. Variables made in `setup` and moved into that closure are
+    /// your game state; no structs or traits required.
     ///
     /// ```
-    /// use ponko::prelude::Game;
-    /// let headless = true;
-    /// let game = Game::new("Example", 800, 600);
-    /// let game = if headless {
-    ///     let label = String::from("server");
-    ///     game.setup(move |ctx| ctx.world.insert_resource(label))
-    /// } else {
-    ///     let size = 42usize;
-    ///     game.setup(move |ctx| ctx.world.insert_resource(size.to_string()))
-    /// };
-    /// let world = game.run_headless(0);
-    /// assert_eq!(world.resource::<String>(), "server");
-    /// ```
-    pub fn setup(mut self, setup: impl FnOnce(&mut Ctx) + 'static) -> ConfiguredGame {
-        self.setups.push(Box::new(move |ctx| {
-            setup(ctx);
-            Ok(())
-        }));
-        ConfiguredGame { game: self }
-    }
-
-    /// Stores a fallible setup callback, enabling `?` for asset loading.
-    pub fn try_setup(
-        mut self,
-        setup: impl FnOnce(&mut Ctx) -> Result<(), crate::error::Error> + 'static,
-    ) -> ConfiguredGame {
-        self.setups.push(Box::new(setup));
-        self.configured()
-    }
-
-    /// The game as it is, with the closure-free `.run()` and
-    /// `.run_headless(ticks)` of [`ConfiguredGame`], for a game whose startup
-    /// is all in its plugins and systems (or that needs none). It adds no
-    /// setup; [`setup`](Self::setup) does the same with one.
-    ///
-    /// ```
-    /// use ponko::prelude::{Ctx, Game, Plugin};
-    /// struct Score(u32);
-    /// struct Scoring;
-    /// impl Plugin for Scoring {
-    ///     fn build(&self, game: Game) -> Game {
-    ///         game.sim_system(|ctx| ctx.world.resource_mut::<Score>().0 += 1)
-    ///     }
-    ///     fn setup(&self, ctx: &mut Ctx) {
-    ///         ctx.world.insert_resource(Score(0));
-    ///     }
+    /// use ponko::prelude::*;
+    /// fn setup(ctx: &mut Ctx) {
+    ///     ctx.world.insert_resource(1_u32);
     /// }
-    /// let world = Game::new("Plugins only", 1, 1).plugin(Scoring).configured().run_headless(3);
-    /// assert_eq!(world.resource::<Score>().0, 3);
+    /// let world = Game::new("t", 1, 1)
+    ///     .setup(setup)
+    ///     .setup(|ctx| *ctx.world.resource_mut::<u32>() += 1) // runs after the first
+    ///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() *= 10)
+    ///     .run_headless(1);
+    /// assert_eq!(*world.resource::<u32>(), 20);
     /// ```
-    pub fn configured(self) -> ConfiguredGame {
-        ConfiguredGame { game: self }
+    ///
+    /// Call it as often as you like, before or after adding systems: the
+    /// callbacks run in the order they were added, together with the setups
+    /// of [plugins](Self::plugin), and deferred commands are applied after
+    /// each. [`try_setup`](Self::try_setup) takes work that can fail.
+    ///
+    /// A whole small game in one closure:
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// Game::new("Counter", 800, 600)
+    ///     .setup(|_ctx| {
+    ///         let mut clicks = 0;
+    ///         move |ctx: &mut Ctx| {
+    ///             if ctx.input.mouse_pressed(MouseButton::Left) {
+    ///                 clicks += 1;
+    ///                 println!("clicks: {clicks}");
+    ///             }
+    ///         }
+    ///     })
+    ///     .run();
+    /// ```
+    pub fn setup<S, U>(mut self, setup: S) -> Self
+    where
+        S: FnOnce(&mut Ctx) -> U + 'static,
+        U: SetupResult,
+    {
+        self.setups
+            .push(Box::new(move |ctx: &mut Ctx| Ok(setup(ctx).into_frame_fn())));
+        self
+    }
+
+    /// [`setup`](Self::setup) for work that can fail, so `?` works in it.
+    /// The first error stops the startup: [`try_run`](Self::try_run) and
+    /// [`try_run_headless`](Self::try_run_headless) return it, the other
+    /// runners panic with it, and no system runs.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let error = Game::new("t", 1, 1)
+    ///     .try_setup(|ctx| {
+    ///         let _hero = ctx.gfx.try_load_texture("no/such/hero.png")?;
+    ///         Ok(())
+    ///     })
+    ///     .try_run_headless(1)
+    ///     .err()
+    ///     .unwrap();
+    /// assert_eq!(error.kind(), ErrorKind::NotFound);
+    /// ```
+    pub fn try_setup<S, U>(mut self, setup: S) -> Self
+    where
+        S: FnOnce(&mut Ctx) -> Result<U, crate::error::Error> + 'static,
+        U: SetupResult,
+    {
+        self.setups
+            .push(Box::new(move |ctx: &mut Ctx| Ok(setup(ctx)?.into_frame_fn())));
+        self
     }
 
     /// Composes an optional module. Its build runs now; its setup runs in
-    /// registration order with the [`Game::setup`] callbacks, before the
-    /// closure passed to `run`.
+    /// registration order with the [`setup`](Self::setup) callbacks.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -2122,7 +1832,7 @@ impl Game {
     ///         ctx.world.insert_resource(0u32);
     ///     }
     /// }
-    /// let world = Game::new("t", 1, 1).plugin(Counter).run_headless(5, |_| {});
+    /// let world = Game::new("t", 1, 1).plugin(Counter).run_headless(5);
     /// assert_eq!(*world.resource::<u32>(), 5);
     /// ```
     ///
@@ -2154,7 +1864,8 @@ impl Game {
         }
         self.ext.added.plugins.push(plugin.name().to_string());
         let mut game = plugin.build(self);
-        game.setups.push(Box::new(move |ctx| plugin.try_setup(ctx)));
+        game.setups
+            .push(Box::new(move |ctx| plugin.try_setup(ctx).map(|()| None)));
         game
     }
 
@@ -2179,7 +1890,7 @@ impl Game {
     /// }
     /// let game = Game::new("t", 1, 1).plugin(Ui).plugin(Hud);
     /// assert!(game.has_plugin(std::any::type_name::<Hud>()));
-    /// game.try_run_headless(0, |_| {}).unwrap();
+    /// game.try_run_headless(0).unwrap();
     /// ```
     #[must_use]
     pub fn has_plugin(&self, name: &str) -> bool {
@@ -2197,7 +1908,7 @@ impl Game {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).debug_draw(true).debug_toggle("ai.paths", true).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).debug_draw(true).debug_toggle("ai.paths", true).run_headless_with(0, |ctx| {
     ///     assert!(ctx.debug.toggled("ai.paths"));
     /// });
     /// ```
@@ -2224,7 +1935,9 @@ impl Game {
         self
     }
 
-    /// Sets the physical key that opens and closes the console. Defaults to Backquote.
+    /// Sets the physical key that opens and closes the console. Defaults to F8.
+    /// Backquote opens the [inspector](Self::inspector) while that is on, so
+    /// the console can have it only in a game that turns the inspector off.
     pub fn console_key(mut self, key: crate::input::Key) -> Self {
         self.console_key = key;
         self
@@ -2357,8 +2070,8 @@ impl Game {
     }
 
     /// Plays over the network in deterministic lockstep: `net` from
-    /// [`Net::host`](crate::net::Net::host), [`Net::join`](crate::net::Net::join) or
-    /// [`Net::loopback`](crate::net::Net::loopback). Ticks then run only once
+    /// [`Lockstep::host`](crate::net::Lockstep::host), [`Lockstep::join`](crate::net::Lockstep::join) or
+    /// [`Lockstep::loopback`](crate::net::Lockstep::loopback). Ticks then run only once
     /// every player's input for them is in, and the setup and simulation
     /// systems must be deterministic (same seed, no wall clock, no frame
     /// systems changing the world). Without it, `ctx.net.lockstep` is offline.
@@ -2367,11 +2080,11 @@ impl Game {
     /// use ponko::prelude::*;
     /// use std::thread;
     ///
-    /// // Two players in one process; over the network it's ponko::net::Net::host / ponko::net::Net::join.
-    /// let games: Vec<_> = ponko::net::Net::loopback(2)
+    /// // Two players in one process; over the network it's ponko::net::Lockstep::host / ponko::net::Lockstep::join.
+    /// let games: Vec<_> = ponko::net::Lockstep::loopback(2)
     ///     .into_iter()
     ///     .map(|net| thread::spawn(move || {
-    ///         let world = Game::new("t", 1, 1).lockstep(net).run_headless(30, |_| {});
+    ///         let world = Game::new("t", 1, 1).lockstep(net).run_headless(30);
     ///         world.len()
     ///     }))
     ///     .collect();
@@ -2379,8 +2092,28 @@ impl Game {
     ///     assert_eq!(g.join().unwrap(), 0);
     /// }
     /// ```
-    pub fn lockstep(mut self, net: crate::net::Net) -> Self {
+    pub fn lockstep(mut self, net: crate::net::Lockstep) -> Self {
         self.net = Some(net);
+        self
+    }
+
+    /// The lobby server that gives games a code to join with
+    /// ([`HostOptions::code`](crate::net::HostOptions::code),
+    /// [`ctx.net.join`](crate::net::Networking::join)): its address. A browser
+    /// can't use that port, so there the same game asks the one after it
+    /// (`ws://play.example.com:7701`), and from a page on `https`
+    /// `wss://play.example.com`, where a proxy stands in front of the server.
+    /// Give a `ws://` or `wss://` URL if yours is somewhere else. The
+    /// environment variable `PONKO_LOBBY` names another server, for a test on
+    /// your own machine. Needs the `lobby` feature.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let game = Game::new("Crab Co-op", 1280, 720).lobby("play.example.com:7700");
+    /// # let _ = game;
+    /// ```
+    pub fn lobby(mut self, addr: impl Into<String>) -> Self {
+        self.lobby = Some(addr.into());
         self
     }
 
@@ -2410,7 +2143,7 @@ impl Game {
     ///             println!("{event:?}");
     ///         }
     ///     })
-    ///     .run_headless(3, |_| {});
+    ///     .run_headless(3);
     /// # let _ = world;
     /// ```
     pub fn messages(mut self, net: crate::net::NetMessages) -> Self {
@@ -2437,7 +2170,7 @@ impl Game {
     ///
     /// let mut world = Game::new("t", 1, 1)
     ///     .replication(Replication::new().component::<Score>())
-    ///     .run_headless(2, |ctx| {
+    ///     .run_headless_with(2, |ctx| {
     ///         ctx.world.spawn((Score(3), Replicated::new()));
     ///     });
     /// let ids: Vec<_> = world.query::<&Replicated>().iter().map(|r| r.net_id()).collect();
@@ -2486,17 +2219,26 @@ impl Game {
             "Game::state: the game already has a state of type `{}`; register each state type once",
             std::any::type_name::<S>()
         );
-        let shared = crate::state::transitions::<S>();
         let index = self.states.len();
+        let shared = crate::state::transitions::<S>(index);
         self.states.push((id, Box::new(shared.clone())));
+        let (paused, begun) = (shared.clone(), shared.clone());
+        self.state_changes.push(Box::new(move |ctx: &mut Ctx| {
+            crate::state::apply_state(ctx, &paused, false)
+        }));
         // The resource exists before any setup callback, which may read it.
         self.setups.insert(
             index,
             Box::new(move |ctx: &mut Ctx| {
                 use crate::reflect::WorldReflect;
                 ctx.world.reflect_resource::<crate::state::State<S>>();
-                ctx.world.insert_resource(crate::state::State::new(initial));
-                Ok(())
+                ctx.world.reflect::<crate::state::DespawnOnExit<S>>();
+                // A rollback brings it back.
+                ctx.world.snapshot_resource::<crate::state::State<S>>();
+                let begins = begun.borrow_mut().begins.take();
+                ctx.world
+                    .insert_resource(crate::state::State::new(begins.unwrap_or(initial)));
+                Ok(None)
             }),
         );
         // Where the state changes: first in the tick (after the state types
@@ -2530,7 +2272,7 @@ impl Game {
     /// let mut world = Game::new("t", 1, 1)
     ///     .state(Screen::Playing)
     ///     .on_enter(Screen::Playing, |ctx: &mut Ctx| { ctx.world.spawn((Player,)); })
-    ///     .run_headless(3, |_| {});
+    ///     .run_headless(3);
     /// assert_eq!(world.query::<&Player>().iter().count(), 1);
     /// ```
     ///
@@ -2545,7 +2287,9 @@ impl Game {
         self
     }
 
-    /// Runs `work` each time state machine `S` leaves `state`: before the
+    /// Runs `work` each time state machine `S` leaves `state` (entities that
+    /// belong to it go by themselves with a
+    /// [`DespawnOnExit`](crate::state::DespawnOnExit)): before the
     /// state changes, so `ctx.state()` is still `state` inside it. Popping a
     /// state pushed over it leaves only the pushed one; setting a new state
     /// leaves every state on the stack, top first. As
@@ -2561,12 +2305,12 @@ impl Game {
     ///         assert_eq!(ctx.state::<Screen>(), &Screen::Paused);
     ///         *ctx.world.resource_mut::<u32>() += 1;
     ///     })
-    ///     .sim_system(|ctx| match ctx.time.sim_tick() {
+    ///     .sim_system(|ctx: &mut Ctx| match ctx.time.sim_tick() {
     ///         0 => ctx.push_state(Screen::Paused),
     ///         1 => ctx.pop_state::<Screen>(),
     ///         _ => {}
     ///     })
-    ///     .run_headless(3, |ctx| ctx.world.insert_resource(0u32));
+    ///     .run_headless_with(3, |ctx| ctx.world.insert_resource(0u32));
     /// assert_eq!(*world.resource::<u32>(), 1);
     /// ```
     ///
@@ -2578,6 +2322,80 @@ impl Game {
             .borrow_mut()
             .exit
             .push((state, hot(work)));
+        self
+    }
+
+    /// Stops the game's clock as long as `state` is on the state stack, as
+    /// [`ctx.time.pause()`](crate::time::Time::pause) does: simulation
+    /// systems, physics, timers, tweens, animations, particles and the
+    /// sounds of the world wait, while frame systems, menus and music go on.
+    /// It is all a pause menu needs, and a game over screen over the frozen
+    /// world. The guide's
+    /// [What a pause stops](https://ponko.dev/guide/sim-clock.html#what-a-pause-stops)
+    /// has the whole list.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// # #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    /// # enum Screen { Playing, Paused }
+    /// let world = Game::new("t", 1, 1)
+    ///     .state(Screen::Playing)
+    ///     .pause_in(Screen::Paused)
+    ///     .sim_system(|ctx: &mut Ctx| {
+    ///         *ctx.world.resource_mut::<u32>() += 1;
+    ///         if ctx.time.sim_tick() == 2 {
+    ///             ctx.push_state(Screen::Paused);
+    ///         }
+    ///     })
+    ///     .run_headless_with(10, |ctx| ctx.world.insert_resource(0u32));
+    /// assert_eq!(*world.resource::<u32>(), 3);
+    /// ```
+    ///
+    /// Leave the state from a frame system or a button of its screen: no
+    /// simulation system runs that could. In a headless run the ticks are
+    /// counted on, so a test's input still comes at its time; nothing else
+    /// happens in them. In a network session, where the others play on, the
+    /// clock goes on too.
+    ///
+    /// # Panics
+    /// If the game has no state of type `S` yet: call [`state`](Self::state) first.
+    #[track_caller]
+    pub fn pause_in<S: crate::state::States>(self, state: S) -> Self {
+        self.transitions::<S>("pause_in").borrow_mut().pauses.push(state);
+        self
+    }
+
+    /// Begins in `state` when the editor's Play starts the game with the level
+    /// that is open there: a game with a title menu then goes straight to
+    /// that level. For players, who start it any other way, nothing changes,
+    /// and **Play > From the Beginning** in the editor shows the title too.
+    ///
+    /// `state` is the one whose [`on_enter`](Self::on_enter) work loads a
+    /// level. Whatever level it names, the open one is loaded in its place
+    /// ([`Ctx::load_scene`]). To know which that is, ask
+    /// [`Ctx::level_to_play`].
+    ///
+    /// ```no_run
+    /// use ponko::prelude::*;
+    /// # #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    /// # enum Screen { Title, Playing }
+    /// Game::from_project(ponko::project!("assets/coin_dash/project.json"))
+    ///     .state(Screen::Title)
+    ///     .play_from(Screen::Playing)
+    ///     .on_enter(Screen::Playing, |ctx: &mut Ctx| {
+    ///         ctx.load_scene("levels/one.json").expect("the first level");
+    ///     })
+    ///     .run();
+    /// ```
+    ///
+    /// # Panics
+    /// If the game has no state of type `S` yet: call [`state`](Self::state) first.
+    #[track_caller]
+    pub fn play_from<S: crate::state::States>(self, state: S) -> Self {
+        let transitions = self.transitions::<S>("play_from");
+        if crate::played::asked(crate::played::LEVEL).is_some() {
+            transitions.borrow_mut().begins = Some(state);
+        }
         self
     }
 
@@ -2609,7 +2427,7 @@ impl Game {
     ///         ctx.ui.button(menu, "Resume").closes_screen();
     ///         menu
     ///     })
-    ///     .sim_system(|ctx| {
+    ///     .sim_system(|ctx: &mut Ctx| {
     ///         let menu = ctx.ui.find("pause.menu");
     ///         match ctx.time.sim_tick() {
     ///             0 => ctx.push_state(Screen::Paused),
@@ -2619,7 +2437,7 @@ impl Game {
     ///             _ => {}
     ///         }
     ///     })
-    ///     .run_headless(4, |_| {});
+    ///     .run_headless(4);
     /// ```
     ///
     /// # Panics
@@ -2633,7 +2451,60 @@ impl Game {
         mode: crate::ui::ScreenMode,
         build: impl FnMut(&mut Ctx) -> crate::ui::UiId + 'static,
     ) -> Self {
-        let work = crate::state::state_screen(state.clone(), mode, build);
+        let work = crate::state::state_screen(state.clone(), Some(mode), build);
+        self.on_enter(state.clone(), work.enter)
+            .on_exit(state, work.exit)
+            .system(work.frame)
+    }
+
+    /// [`state_screen`](Self::state_screen) with a screen from a UI file
+    /// ([`Ui::open`](crate::ui::Ui::open)): up as long as the game is in
+    /// `state`. [`Ui::file_screen`](crate::ui::Ui::file_screen) gives it to
+    /// the systems that drive it.
+    ///
+    /// ```no_run
+    /// use ponko::prelude::*;
+    /// use ponko::ui::ScreenMode;
+    /// # #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    /// # enum Screen { Playing, Paused }
+    /// Game::new("t", 800, 600)
+    ///     .state(Screen::Playing)
+    ///     .state_screen_file(Screen::Paused, "ui/pause.json", ScreenMode::Modal)
+    ///     .run();
+    /// ```
+    ///
+    /// # Panics
+    /// If the game has no state of type `S` yet: call [`state`](Self::state)
+    /// first.
+    #[track_caller]
+    pub fn state_screen_file<S: crate::state::States>(self, state: S, path: &str, mode: crate::ui::ScreenMode) -> Self {
+        let path = path.to_string();
+        self.state_screen(state, mode, move |ctx| ctx.ui.load(&path))
+    }
+
+    /// A HUD from a UI file ([`Ui::open_hud`](crate::ui::Ui::open_hud)): up
+    /// as long as the game is in `state`, also under a pause menu that was
+    /// pushed over it. It takes no input, so Escape and the arrow keys are the
+    /// game's. [`Ui::file_screen`](crate::ui::Ui::file_screen) gives it to the
+    /// system that puts its values in.
+    ///
+    /// ```no_run
+    /// use ponko::prelude::*;
+    /// # #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    /// # enum Screen { Title, Playing }
+    /// Game::new("t", 800, 600)
+    ///     .state(Screen::Title)
+    ///     .state_hud(Screen::Playing, "ui/hud.json")
+    ///     .run();
+    /// ```
+    ///
+    /// # Panics
+    /// If the game has no state of type `S` yet: call [`state`](Self::state)
+    /// first.
+    #[track_caller]
+    pub fn state_hud<S: crate::state::States>(self, state: S, path: &str) -> Self {
+        let path = path.to_string();
+        let work = crate::state::state_screen(state.clone(), None, move |ctx| ctx.ui.load(&path));
         self.on_enter(state.clone(), work.enter)
             .on_exit(state, work.exit)
             .system(work.frame)
@@ -2674,10 +2545,28 @@ impl Game {
         if let Some(messages) = self.messages.take() {
             ctx.net.messages = Some(messages);
         }
+        ctx.net.nearby.name(self.app_id.as_deref().unwrap_or(&self.title));
+        ctx.net.session.lobby_addr = std::env::var("PONKO_LOBBY").ok().or_else(|| self.lobby.take());
+        // A tool for whoever makes the game: a released one ignores it.
+        #[cfg(debug_assertions)]
+        if let Some(link) = std::env::var("PONKO_NET_LINK").ok().filter(|l| !l.is_empty()) {
+            match link.parse() {
+                Ok(quality) => ctx.net.simulate_link(Some(quality)),
+                Err(why) => ponko_base::say!(Warn, "PONKO_NET_LINK: {why}"),
+            }
+        }
         if let Some(replication) = self.replication.take() {
             ctx.net.replication = replication;
+            ctx.net.replication.prepare(&mut ctx.world);
         }
-        ctx.net.lockstep.begin(ctx.seed);
+        #[cfg(feature = "physics")]
+        let bodies = self.gravity.is_some();
+        #[cfg(not(feature = "physics"))]
+        let bodies = false;
+        #[cfg(feature = "physics3d")]
+        let bodies = bodies || self.gravity3d.is_some();
+        ctx.net.lockstep.start_over_for_joins(bodies);
+        ctx.net.lockstep.begin(ctx.seed, &crate::net::EngineWorld);
         ctx.net.lockstep.pace(self.fixed_hz);
     }
 
@@ -2687,20 +2576,21 @@ impl Game {
     /// Put game logic here so it behaves the same at any frame rate.
     ///
     /// Systems run in `Phase::AfterPhysics`, in registration order: this is
-    /// [`add`](Self::add)`(Phase::AfterPhysics, system)`. Use `add` for
-    /// another phase, or to give the system a name, an interval or a
-    /// declaration.
+    /// [`add`](Self::add)`(Phase::AfterPhysics, system)` and takes the same,
+    /// options included: `.sim_system(grow.every(30))`. Use `add` for
+    /// another phase.
     ///
     /// ```
     /// use ponko::prelude::*;
     ///
     /// let world = Game::new("Sim", 800, 600)
-    ///     .sim_system(|ctx| *ctx.world.resource_mut::<u32>() += 1)
-    ///     .sim_system(|ctx| *ctx.world.resource_mut::<u32>() *= 2)
-    ///     .run_headless(1, |ctx| { ctx.world.insert_resource(0_u32); });
+    ///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
+    ///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() *= 2)
+    ///     .run_headless_with(1, |ctx| { ctx.world.insert_resource(0_u32); });
     /// assert_eq!(*world.resource::<u32>(), 2);
     /// ```
-    pub fn sim_system<F: FnMut(&mut Ctx) + 'static>(self, system: F) -> Self {
+    #[track_caller]
+    pub fn sim_system<T>(self, system: impl IntoSystem<T>) -> Self {
         self.add(Phase::AfterPhysics, system)
     }
 
@@ -2731,6 +2621,9 @@ impl Game {
     /// [`CollisionStarted`](crate::collision::CollisionStarted) events; `ctx.physics`
     /// casts rays and finds overlaps.
     ///
+    /// In a window, moving bodies are drawn blended between ticks
+    /// ([`interpolate_physics`](crate::systems::interpolate_physics), a
+    /// `Frame` system).
     /// The step is the built-in [`step_physics`](crate::systems::step_physics) sim
     /// system in [`Phase::Physics`], independent of builder call order.
     /// Use [`Phase::BeforePhysics`] for work that must run before the step.
@@ -2739,7 +2632,7 @@ impl Game {
     /// use ponko::prelude::*;
     /// let mut world = Game::new("Drop", 800, 600)
     ///     .physics(vec2(0.0, 980.0))
-    ///     .run_headless(60, |ctx| {
+    ///     .run_headless_with(60, |ctx| {
     ///         ctx.world.spawn((ponko::d2::Transform::at(vec2(0.0, 0.0)), ponko::d2::RigidBody::dynamic(), ponko::d2::Collider::circle(8.0)));
     ///     });
     /// // One second of free fall: about 490 pixels down.
@@ -2753,6 +2646,11 @@ impl Game {
             self = self.add(
                 Phase::Physics,
                 crate::systems::step_physics.access(crate::systems::step_physics_access()),
+            );
+        }
+        if self.system_count(Systems::INTERPOLATE_PHYSICS) == 0 {
+            self.add_first_in_frame(
+                crate::systems::interpolate_physics.access(crate::systems::interpolate_physics_access()),
             );
         }
         self
@@ -2779,7 +2677,7 @@ impl Game {
     /// use ponko::prelude::*;
     /// let mut world = Game::new("Drop", 800, 600)
     ///     .physics3d(vec3(0.0, -9.81, 0.0))
-    ///     .run_headless(50, |ctx| {
+    ///     .run_headless_with(50, |ctx| {
     ///         ctx.world.spawn((ponko::d3::Transform::at(vec3(0.0, 10.0, 0.0)), ponko::d3::RigidBody::dynamic(), ponko::d3::Collider::sphere(0.5)));
     ///     });
     /// // One second of free fall: about 4.9 m down.
@@ -2798,17 +2696,46 @@ impl Game {
                 crate::systems::step_physics3d.access(crate::systems::step_physics3d_access()),
             );
         }
-        if !self
-            .systems
-            .iter()
-            .any(|s| s.builtin == Some(Systems::INTERPOLATE_PHYSICS3D))
-        {
-            self = self.add(
-                Phase::Frame,
+        if self.system_count(Systems::INTERPOLATE_PHYSICS3D) == 0 {
+            self.add_first_in_frame(
                 crate::systems::interpolate_physics3d.access(crate::systems::interpolate_physics3d_access()),
             );
         }
         self
+    }
+
+    /// Names the kinds of things that collide, and says which of them pass
+    /// through each other, for 2D and 3D physics:
+    ///
+    /// ```
+    /// use ponko::collision::CollisionLayers;
+    /// use ponko::prelude::*;
+    /// let game = Game::new("Crab Quest", 1280, 720).collision_layers(
+    ///     CollisionLayers::new(["player", "enemy", "bullet", "wall", "pickup"])
+    ///         .ignore("bullet", "bullet")
+    ///         .ignore("enemy", "pickup"),
+    /// );
+    /// # let _ = game;
+    /// ```
+    ///
+    /// A collider says what it is with `layer("bullet")` (`"layer": "bullet"`
+    /// in a prefab), a query what it looks for with `layers(["wall"])`. See
+    /// [`CollisionLayers`](crate::collision::CollisionLayers).
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    pub fn collision_layers(mut self, layers: crate::collision::CollisionLayers) -> Self {
+        self.collision_layers = layers;
+        self
+    }
+
+    /// Adds the physics blend before every other frame system, wherever the
+    /// game turns physics on: they all see where bodies are drawn.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    fn add_first_in_frame(&mut self, blend: SystemConfig) {
+        let mut s = System::from_config(blend);
+        s.stage = Phase::Frame;
+        self.exec.invalidate();
+        let first = self.systems.partition_point(|x| x.stage < Phase::Frame);
+        self.systems.insert(first, s);
     }
 
     /// Turns on the built-in [`SpatialGrid`](crate::spatial::SpatialGrid) with square
@@ -2836,7 +2763,8 @@ impl Game {
 
     /// Adds a frame system: it runs once per rendered frame, after the
     /// simulation systems. Use it for input, camera and drawing. This is
-    /// [`add`](Self::add)`(Phase::Frame, system)`. In headless runs, enable
+    /// [`add`](Self::add)`(Phase::Frame, system)` and takes the same,
+    /// options included: `.system(menu.run_if(..))`. In headless runs, enable
     /// [`headless_frames`](Self::headless_frames) to run frame systems too.
     ///
     /// ```
@@ -2844,11 +2772,12 @@ impl Game {
     ///
     /// let world = Game::new("Frames", 800, 600)
     ///     .headless_frames(true)
-    ///     .system(|ctx| *ctx.world.resource_mut::<u32>() += 1)
-    ///     .run_headless(2, |ctx| { ctx.world.insert_resource(0_u32); });
+    ///     .system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
+    ///     .run_headless_with(2, |ctx| { ctx.world.insert_resource(0_u32); });
     /// assert_eq!(*world.resource::<u32>(), 2);
     /// ```
-    pub fn system<F: FnMut(&mut Ctx) + 'static>(self, system: F) -> Self {
+    #[track_caller]
+    pub fn system<T>(self, system: impl IntoSystem<T>) -> Self {
         self.add(Phase::Frame, system)
     }
 
@@ -2886,7 +2815,7 @@ impl Game {
     /// let mut world = Game::new("test", 1, 1)
     ///     .sim_system(jump)
     ///     .input_scenario(scenario)
-    ///     .run_headless(10, |ctx| {
+    ///     .run_headless_with(10, |ctx| {
     ///         let mut actions = ActionMap::default();
     ///         actions.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
     ///         ctx.input.set_actions(actions);
@@ -2902,7 +2831,7 @@ impl Game {
     /// Makes headless runs ([`run_headless`](Self::run_headless),
     /// [`run_headless_scenario`](Self::run_headless_scenario),
     /// [`profile_headless`](Self::profile_headless) and
-    /// [`ConfiguredGame`]'s) run whole frames instead of simulation ticks
+    /// [`Game`]'s) run whole frames instead of simulation ticks
     /// alone (off by default). Each frame is one tick, in the windowed
     /// order: the retained UI takes the frame's input, the simulation tick
     /// runs, then the frame, `Animate`, `Late` and `Draw` systems and the
@@ -2942,7 +2871,7 @@ impl Game {
     /// let (world, report) = Game::new("menu", 640, 480)
     ///     .headless_frames(true)
     ///     .system(menu)
-    ///     .run_headless_scenario(scenario, |ctx| {
+    ///     .run_headless_scenario_with(scenario, |ctx| {
     ///         let root = ctx.ui.root().layout(ponko::ui::UiLayout::fill()).id();
     ///         let play = ctx.ui.button(root, "Play").name("menu.play").id();
     ///         ctx.ui.push_modeless(root);
@@ -2969,7 +2898,7 @@ impl Game {
     /// Game::new("frame clock", 1, 1)
     ///     .headless_frame_duration(Duration::from_millis(125))
     ///     .system(|ctx: &mut Ctx| assert_eq!(ctx.time.frame_dt(), 0.125))
-    ///     .run_headless(1, |_| {});
+    ///     .run_headless(1);
     /// ```
     pub fn headless_frame_duration(mut self, duration: Duration) -> Self {
         self.headless_frames = true;
@@ -2977,24 +2906,78 @@ impl Game {
         self
     }
 
-    /// Benchmarks: a headless run that runs whole frames
-    /// ([`headless_frames`](Self::headless_frames)) and draws each one with
-    /// the window's renderer into an offscreen target of the game's size
-    /// (4x multisampling, no present), waiting for the GPU before the next
-    /// frame. The cross-engine benchmarks in `bench/compare` measure games
-    /// this way. Without a GPU the run fails (`run_headless` panics with the
-    /// reason, `try_run_headless` returns it). Unstable
-    /// (`bench-internals`).
-    #[doc(hidden)]
-    #[cfg(all(
-        feature = "bench-internals",
-        feature = "window",
-        feature = "3d",
-        not(target_arch = "wasm32")
-    ))]
-    pub fn bench_offscreen(mut self) -> Self {
+    /// A headless run with the frames a screen of `fps` pictures a second
+    /// shows: 144 frames a second between 60 ticks, or 30 with two ticks
+    /// each. Ticks come when they are due, as in a window, and what a window
+    /// draws between two ticks (physics bodies,
+    /// [`SmoothMotion`](crate::smooth::SmoothMotion)) is drawn between them
+    /// here too. So a test finds what stutters on a screen nobody at hand
+    /// has. Turns on [`headless_frames`](Self::headless_frames).
+    ///
+    /// The run still ends after its ticks, and they give the same result at
+    /// every rate. While an input scenario runs, a frame has one tick at
+    /// most, as in a window.
+    ///
+    /// The environment variable `PONKO_OFFSCREEN_FPS=144` does the same to
+    /// any game without a change to its code, and draws it as
+    /// `PONKO_OFFSCREEN=1` does ([`draw_offscreen`](Self::draw_offscreen)).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// struct Frames(u32);
+    /// let world = Game::new("Run", 1280, 720)
+    ///     .headless_frame_rate(120.0)
+    ///     .system(|ctx: &mut Ctx| ctx.world.resource_mut::<Frames>().0 += 1)
+    ///     .run_headless_with(60, |ctx| ctx.world.insert_resource(Frames(0)));
+    /// assert_eq!(world.resource::<Frames>().0, 120);
+    /// ```
+    ///
+    /// # Panics
+    /// If `fps` is below 4 or not finite: a frame counts for a quarter of a
+    /// second at most.
+    #[track_caller]
+    pub fn headless_frame_rate(mut self, fps: f64) -> Self {
+        assert!(
+            usable_frame_rate(fps),
+            "headless_frame_rate({fps}): give the frames a second of a screen, at least 4"
+        );
         self.headless_frames = true;
-        self.bench_offscreen = true;
+        self.headless_frame_rate = Some(fps);
+        self
+    }
+
+    /// A headless run that also draws: whole frames
+    /// ([`headless_frames`](Self::headless_frames)) go through the window's
+    /// renderer into a picture of the game's size that is never shown, so
+    /// [`Graphics::save_screenshot`](crate::gfx::Graphics::save_screenshot) and the
+    /// tools' `screenshot` work without a window. Each frame waits for the
+    /// GPU, unless `PONKO_BENCH` measures the run. Without a GPU the run
+    /// fails: `run_headless` panics with the reason, `try_run_headless`
+    /// returns it.
+    ///
+    /// The environment variable `PONKO_OFFSCREEN=1` does the same to any game
+    /// without a change to its code: headless runs draw, and
+    /// [`run`](Self::run) opens no window and goes on until the game quits, or
+    /// for the ticks in `PONKO_SMOKE`.
+    ///
+    /// ```no_run
+    /// use ponko::prelude::*;
+    ///
+    /// // A picture of the game after two seconds, in a test or a script.
+    /// Game::new("Yard", 1280, 720)
+    ///     .draw_offscreen(true)
+    ///     .sim_system(|ctx: &mut Ctx| {
+    ///         if ctx.time.sim_tick() == 120 {
+    ///             ctx.gfx.save_screenshot("yard.png");
+    ///         }
+    ///     })
+    ///     .run_headless(121);
+    /// ```
+    #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+    pub fn draw_offscreen(mut self, on: bool) -> Self {
+        self.headless_frames |= on;
+        self.draw_offscreen = on;
         self
     }
 
@@ -3021,7 +3004,7 @@ impl Game {
     ///     .at(2, ponko::actions::InputEvent::Key(Key::Space, true))
     ///     .expect(2, ponko::scenario::ScenarioCheck::action("jump").pressed(true))
     ///     .expect(3, ponko::scenario::ScenarioCheck::action("jump").pressed(true)); // deliberately wrong
-    /// let (_world, report) = Game::new("test", 1, 1).run_headless_scenario(scenario, |ctx| {
+    /// let (_world, report) = Game::new("test", 1, 1).run_headless_scenario_with(scenario, |ctx| {
     ///     let mut actions = ActionMap::default();
     ///     actions.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
     ///     ctx.input.set_actions(actions);
@@ -3029,7 +3012,8 @@ impl Game {
     /// let failure = report.failure.unwrap();
     /// assert_eq!((failure.step, failure.tick), (2, 3));
     /// ```
-    pub fn run_headless_scenario<S, U>(
+    #[track_caller]
+    pub fn run_headless_scenario_with<S, U>(
         self,
         scenario: crate::scenario::InputScenario,
         setup: S,
@@ -3040,9 +3024,44 @@ impl Game {
     {
         let ticks = scenario.ticks();
         let pending = crate::scenario::ScenarioReport::new(&scenario, 0);
-        let world = self.input_scenario(scenario).run_headless(ticks, setup);
+        let world = self.input_scenario(scenario).run_headless_with(ticks, setup);
         let report = world.get_resource::<crate::scenario::ScenarioReport>().cloned();
         (world, report.unwrap_or(pending))
+    }
+
+    /// Runs `scenario` headlessly and returns the world with the scenario's
+    /// report, for the `game()` of a project made with `ponko new`.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::scenario::{InputScenario, ScenarioCheck};
+    ///
+    /// // In a project: `src/lib.rs`.
+    /// fn game() -> Game {
+    ///     Game::new("Menu", 640, 480).setup(|ctx| {
+    ///         let root = ctx.ui.root().layout(ponko::ui::UiLayout::fill()).id();
+    ///         ctx.ui.button(root, "Play").name("menu.play").focused();
+    ///         ctx.ui.push_modeless(root);
+    ///     })
+    /// }
+    ///
+    /// // In its tests: frames, a scenario and a storage folder of the test's own.
+    /// let scenario = InputScenario::new().expect(0, ScenarioCheck::ui("menu.play").shown(true));
+    /// let (_world, report) = game()
+    ///     .headless_frames(true)
+    ///     .data_dir(std::env::temp_dir().join("menu-test-saves"))
+    ///     .run_headless_scenario(scenario);
+    /// report.assert_passed();
+    /// ```
+    ///
+    /// # Panics
+    /// As [`run_headless`](Self::run_headless).
+    #[track_caller]
+    pub fn run_headless_scenario(
+        self,
+        scenario: crate::scenario::InputScenario,
+    ) -> (World, crate::scenario::ScenarioReport) {
+        self.run_headless_scenario_with(scenario, |_| {})
     }
 
     /// Lets tools start input scenarios through the [control endpoint](Self::control_endpoint)
@@ -3054,7 +3073,7 @@ impl Game {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Dev build", 800, 600).control_endpoint(true).input_injection(true).run(|_| |_: &mut Ctx| {});
+    /// Game::new("Dev build", 800, 600).control_endpoint(true).input_injection(true).run();
     /// ```
     pub fn input_injection(mut self, on: bool) -> Self {
         self.input_injection = on;
@@ -3078,7 +3097,7 @@ impl Game {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Colony", 1280, 720).control_endpoint(true).run(|_| {});
+    /// Game::new("Colony", 1280, 720).control_endpoint(true).run();
     /// ```
     pub fn control_endpoint(mut self, on: bool) -> Self {
         self.control = on;
@@ -3092,19 +3111,177 @@ impl Game {
     /// release builds; `PONKO_HOT_RELOAD=1` or `0` overrides both.
     ///
     /// A file is checked a few times a second (one `stat` per loaded
-    /// texture). An image that changed size isn't reloaded (sprites store
-    /// their texture's size): restart the game for that.
+    /// texture). An image saved at another size shows at that size
+    /// ([`Graphics::texture_size`](crate::gfx::Graphics::texture_size)).
     /// [`Assets::reloaded_textures`](crate::assets::Assets::reloaded_textures) lists what was reloaded this frame.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Art test", 1280, 720).hot_reload(true).run(|ctx| {
-    ///     let crab = ctx.gfx.load_texture("crab.png"); // edit crab.png while it runs
-    ///     ctx.world.spawn((ponko::d2::Transform::at(vec2(640.0, 360.0)), ponko::d2::Sprite::new(crab)));
-    /// });
+    /// Game::new("Art test", 1280, 720).hot_reload(true)
+    ///     .setup(|ctx| {
+    ///         let crab = ctx.gfx.load_texture("crab.png"); // edit crab.png while it runs
+    ///         ctx.world.spawn((ponko::d2::Transform::at(vec2(640.0, 360.0)), ponko::d2::Sprite::new(crab)));
+    ///     })
+    ///     .run();
     /// ```
     pub fn hot_reload(mut self, on: bool) -> Self {
         self.hot_reload = on;
+        self
+    }
+
+    /// Pixel art in one line, for a game drawn for `width` x `height` art
+    /// pixels: the world is that big on screen whatever the window.
+    ///
+    /// - Textures are sharp: files, sprite sheets, tilesets, video and the
+    ///   ones made in code ([`default_texture_filter`](Self::default_texture_filter)).
+    /// - The main 2D camera shows every art pixel as a whole number of the
+    ///   display's pixels, the most that fit, so all are the same size, on
+    ///   scaled displays and in browsers too. A world unit is an art pixel.
+    /// - It is drawn from whole pixels of the display, so the art stays even
+    ///   while it moves, and the player it follows
+    ///   ([`d2::FollowCamera`](crate::d2::FollowCamera)) stands still on the
+    ///   screen. `ctx.camera.position` keeps where the game put it.
+    ///
+    /// A window that isn't an exact multiple shows more of the world around
+    /// the edges, up to twice as much; [`with_bars`](Self::with_bars) shows
+    /// exactly the picture instead. The engine keeps `ctx.camera.zoom` right when
+    /// the window changes; multiply it by a whole number to look closer.
+    ///
+    /// UI and text are drawn at the display's own density and stay smooth.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("Crab Quest", 1280, 720)
+    ///     .pixel_art(320, 180)
+    ///     .run_headless_with(0, |ctx| {
+    ///         assert_eq!(ctx.camera.zoom, 4.0);
+    ///         assert_eq!(ctx.camera.visible_rect().size(), vec2(320.0, 180.0));
+    ///     });
+    /// ```
+    pub fn pixel_art(mut self, width: u32, height: u32) -> Self {
+        let mut pixels = crate::d2::PixelPerfect::new(width as f32, height as f32);
+        pixels.snap = false;
+        self.pixel_art = Some(pixels);
+        self.default_filter = crate::texture::TextureFilter::Nearest;
+        self
+    }
+
+    /// Never shows more of the 2D world than the game's picture, with bars of
+    /// `color` around it in a window of another shape. For a game whose rooms
+    /// are one picture each, or that hides something just outside it.
+    ///
+    /// The picture is what [`pixel_art`](Self::pixel_art) says, or else as
+    /// large as the game's own size and grows with the window
+    /// ([`WindowFit::Scale`](crate::window::WindowFit::Scale)). The bars cover
+    /// everything but the UI. Screens and HUDs are laid out in the picture,
+    /// [`ctx.camera.screen_rect()`](crate::d2::Camera::screen_rect) says where
+    /// it is, and split screen divides it.
+    /// [`ctx.camera.bars`](crate::d2::Camera::bars) changes them while the
+    /// game runs.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("Crab Quest", 1000, 700)
+    ///     .pixel_art(320, 180)
+    ///     .with_bars(Color::BLACK)
+    ///     .run_headless_with(0, |ctx| {
+    ///         assert_eq!(ctx.camera.visible_rect().size(), vec2(320.0, 180.0));
+    ///         assert_eq!(ctx.camera.screen_rect(), Rect::new(20.0, 80.0, 960.0, 540.0));
+    ///     });
+    /// ```
+    pub fn with_bars(mut self, color: crate::color::Color) -> Self {
+        self.bars = Some(color);
+        self
+    }
+
+    /// How the 2D world fills a window that isn't as big as the game was made
+    /// for: a larger one shows more of the world (as it is by default) or shows
+    /// it larger. [`pixel_art`](Self::pixel_art) has a way of its own, by whole
+    /// steps. In 3D the picture always grows with the window, and what is drawn
+    /// on the screen keeps its size
+    /// ([`Ui::set_scale`](crate::ui::Ui::set_scale) changes that).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::window::WindowFit;
+    /// Game::new("Crabs", 800, 600).window_fit(WindowFit::Scale).run_headless_with(0, |ctx| {
+    ///     assert_eq!(ctx.camera.visible_rect().size(), vec2(800.0, 600.0));
+    /// });
+    /// ```
+    pub fn window_fit(mut self, fit: crate::window::WindowFit) -> Self {
+        self.window_fit = fit;
+        self
+    }
+
+    /// Whether the player can change the window's size by its edges; on by
+    /// default. The web page and a phone size it themselves.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let game = Game::new("Cards", 800, 600).resizable(false);
+    /// # game.run_headless(1);
+    /// ```
+    pub fn resizable(mut self, on: bool) -> Self {
+        self.resizable = on;
+        self
+    }
+
+    /// How textures are sampled in 2D unless
+    /// [`set_texture_filter`](crate::gfx::Graphics::set_texture_filter)
+    /// says otherwise: smooth by default.
+    /// [`pixel_art`](Self::pixel_art) sets it and the camera; this is the
+    /// filter alone. 3D materials have their own sampling.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let game = Game::new("Retro", 640, 480).default_texture_filter(TextureFilter::Nearest);
+    /// # let _ = game;
+    /// ```
+    pub fn default_texture_filter(mut self, filter: crate::texture::TextureFilter) -> Self {
+        self.default_filter = filter;
+        self
+    }
+
+    /// Says what the objects of a class in Tiled and LDtk levels become: `make`
+    /// runs on the entity of each of them, whichever level it is in, when the
+    /// level spawns and again when its file changes and it reloads.
+    ///
+    /// The entity already has its transform and its
+    /// [`LevelObject`](crate::tilemap::LevelObject); an object that spawns a prefab
+    /// has the prefab's components too, and `make` can replace them.
+    /// `object` reads the properties set in the level editor. One that is
+    /// missing or has another type is an error of
+    /// [`spawn_level`](crate::ctx::Ctx::spawn_level) that names the level,
+    /// the object and the property.
+    ///
+    /// Registering a class again adds to it, so plugins and the game can
+    /// both have a say. In debug builds, a class in a level that nothing
+    /// was registered for is printed once, with the name it is close to.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// #[derive(Component)]
+    /// struct Coin;
+    /// #[derive(Component)]
+    /// struct Door {
+    ///     to: String,
+    /// }
+    ///
+    /// let game = Game::new("Crab Quest", 1280, 720)
+    ///     .level_class("Coin", |e, _| {
+    ///         e.insert(Coin);
+    ///     })
+    ///     .level_class("Door", |e, object| {
+    ///         e.insert(Door { to: object.text("to") });
+    ///     });
+    /// # let _ = game;
+    /// ```
+    pub fn level_class(
+        mut self,
+        class: impl Into<String>,
+        make: impl Fn(&mut crate::tilemap::LevelEntity, &crate::tilemap::ClassObject) + Send + Sync + 'static,
+    ) -> Self {
+        self.level_classes.add(class.into(), make);
         self
     }
 
@@ -3153,7 +3330,7 @@ impl Game {
     /// ```
     /// use ponko::assets::ImageLimits;
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).image_limits(ImageLimits::new(4_096, 64 << 20)).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).image_limits(ImageLimits::new(4_096, 64 << 20)).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.assets.image_limits().max_side, 4_096);
     ///     # ctx.assets.set_image_limits(ImageLimits::default());
     /// });
@@ -3178,12 +3355,29 @@ impl Game {
     /// ```no_run
     /// # use ponko::prelude::*;
     /// // Ship a release build with the inspector, for playtesters.
-    /// Game::new("Playtest", 1280, 720).inspector(true).run(|ctx| {
-    ///     let _ = ctx;
-    /// });
+    /// Game::new("Playtest", 1280, 720).inspector(true)
+    ///     .setup(|ctx| {
+    ///         let _ = ctx;
+    ///     })
+    ///     .run();
     /// ```
     pub fn inspector(mut self, on: bool) -> Self {
         self.inspector = on;
+        self
+    }
+
+    /// Whether what the engine and [`warn!`](crate::warn) have to say is
+    /// also shown at the bottom left of the window ([`crate::messages`]).
+    /// On by default in debug builds, off in release builds. The environment
+    /// variable `PONKO_MESSAGES=0` (or `1`) overrides this.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// // For a trailer, recorded from a debug build.
+    /// Game::new("Crabs", 1280, 720).on_screen_messages(false).run();
+    /// ```
+    pub fn on_screen_messages(mut self, on: bool) -> Self {
+        self.on_screen_messages = on;
         self
     }
 
@@ -3197,7 +3391,7 @@ impl Game {
     /// ```
     /// # use ponko::prelude::*;
     /// let mut on = false;
-    /// Game::new("t", 64, 64).debug_draw(true).run_headless(0, |ctx| on = ctx.debug.enabled());
+    /// Game::new("t", 64, 64).debug_draw(true).run_headless_with(0, |ctx| on = ctx.debug.enabled());
     /// assert!(on);
     /// ```
     pub fn debug_draw(mut self, on: bool) -> Self {
@@ -3215,14 +3409,38 @@ impl Game {
     /// the same way in both.
     fn build_ctx(&mut self, headless: bool) -> Box<Ctx> {
         let fixed_dt = Clock::new(self.fixed_hz).fixed_dt();
+        self.device = crate::device::asked().or(self.device);
+        let device = self.device;
+        if let Some(device) = device {
+            (self.width, self.height) = (device.width as u32, device.height as u32);
+            self.fullscreen = false;
+            self.restore_window = false;
+        }
         let mut ctx = Ctx::boxed(fixed_dt, Vec2::new(self.width as f32, self.height as f32));
         ctx.seed = self.seed;
+        if let Some(device) = device {
+            ctx.play_as(device);
+        }
         ctx.gfx.hdr_output = self.hdr_output;
+        #[cfg(feature = "3d")]
+        if let Some(quality) = self.graphics_quality {
+            ctx.scene3d.set_quality(quality);
+        }
         ctx.gfx.vsync = self.vsync;
+        ctx.gfx.default_filter = self.default_filter;
+        ctx.camera.bars = self.bars;
+        if let Some(pixels) = self.pixel_art {
+            ctx.camera.set_pixel_art(pixels);
+        } else if self.window_fit == crate::window::WindowFit::Scale || self.bars.is_some() {
+            ctx.camera
+                .set_drawn_for(Vec2::new(self.width as f32, self.height as f32));
+        }
         if headless {
             ctx.set_headless(true);
         }
         ctx.assets.watcher.set_on(crate::hot_reload::enabled(self.hot_reload));
+        ctx.level_classes = self.level_classes.clone();
+        ctx.wipes.timed = !headless || self.headless_frames;
         if let Some(limits) = self.image_limits {
             ctx.assets.set_image_limits(limits);
         }
@@ -3232,6 +3450,8 @@ impl Game {
         if let Some(cell) = self.spatial_cell {
             ctx.spatial = crate::spatial::SpatialGrid::new(cell);
         }
+        #[cfg(any(feature = "physics", feature = "physics3d"))]
+        ctx.world.insert_resource(std::mem::take(&mut self.collision_layers));
         #[cfg(feature = "physics")]
         if let Some(gravity) = self.gravity {
             crate::physics::start(&mut ctx, gravity);
@@ -3243,6 +3463,8 @@ impl Game {
         self.start_networking(&mut ctx);
         ctx.storage = crate::storage::Storage::for_game(self.app_id.as_deref(), self.data_dir.clone());
         ctx.crash = crate::crash::start(&self.crash, headless, &ctx.storage, &self.title, self.vsync);
+        ctx.problems = crate::problem_reports::start(self.problems.as_ref(), self.crash.version(), &self.title);
+        self.start_project(&mut ctx);
         self.ext.install(&mut ctx);
         ctx.console = std::mem::take(&mut self.console_registry);
         ctx.console_overlay.key = self.console_key;
@@ -3262,8 +3484,9 @@ impl Game {
             return None;
         }
         if cfg!(target_arch = "wasm32") {
-            eprintln!(
-                "ponko: the native control endpoint is unavailable in web builds; use the web-control feature with ponko-mcp --web-bridge"
+            ponko_base::say!(
+                Warn,
+                "the native control endpoint is unavailable in web builds; use the web-control feature with ponko-mcp --web-bridge"
             );
             return None;
         }
@@ -3273,7 +3496,7 @@ impl Game {
                 Some(c)
             }
             Err(e) => {
-                eprintln!("ponko: could not open the control endpoint: {e}");
+                ponko_base::say!(Warn, "could not open the control endpoint: {e}");
                 None
             }
         }
@@ -3318,12 +3541,33 @@ impl Game {
     /// ```
     /// # use ponko::prelude::*;
     /// let dir = std::env::temp_dir().join("crab-test-saves");
-    /// Game::new("Space Crab", 1280, 720).data_dir(&dir).run_headless(0, |ctx| {
+    /// Game::new("Space Crab", 1280, 720).data_dir(&dir).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.storage.dir(), Some(dir.as_path()));
     /// });
     /// ```
     pub fn data_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
         self.data_dir = Some(dir.into());
+        self
+    }
+
+    /// Lets the player report a problem from inside the game: a key, a
+    /// question ("What went wrong?") and one file with a picture, the world,
+    /// the last input and what the game printed, in the folder
+    /// `problem-reports` of [`ctx.storage`](crate::ctx::Ctx::storage) (so the
+    /// game needs an [app id](Self::app_id)) or as a browser's download. The
+    /// player sees what is in it. The engine sends nothing. Off without this
+    /// setting; see [`ponko::problem_reports`](crate::problem_reports) and the
+    /// guide's [Problem reports](https://ponko.dev/guide/problem-reports.html).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// use ponko::problem_reports::ProblemReports;
+    /// let game = Game::new("Crab Quest", 1280, 720)
+    ///     .app_id("crab-quest")
+    ///     .problem_reports(ProblemReports::on_key(Key::F8));
+    /// ```
+    pub fn problem_reports(mut self, reports: crate::problem_reports::ProblemReports) -> Self {
+        self.problems = Some(reports);
         self
     }
 
@@ -3359,7 +3603,7 @@ impl Game {
     /// use ponko::input::{FakeGamepads, GamepadInfo};
     /// let fake = FakeGamepads::new();
     /// fake.connect(GamepadInfo::new("Pad"));
-    /// Game::new("t", 1, 1).gamepad_backend(fake.clone()).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).gamepad_backend(fake.clone()).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.input.gamepads().len(), 1);
     /// });
     /// ```
@@ -3375,7 +3619,7 @@ impl Game {
     /// ```no_run
     /// # use ponko::prelude::*;
     /// let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-    /// Game::new("Roguelike", 800, 600).seed(seed).run(|_| {});
+    /// Game::new("Roguelike", 800, 600).seed(seed).run();
     /// ```
     ///
     /// ```
@@ -3384,11 +3628,11 @@ impl Game {
     /// fn roll(seed: u64) -> f32 {
     ///     let world = Game::new("Dice", 1, 1)
     ///         .seed(seed)
-    ///         .sim_system(|ctx| {
+    ///         .sim_system(|ctx: &mut Ctx| {
     ///             let roll = ctx.random().stream(0).f32();
     ///             ctx.world.insert_resource(roll);
     ///         })
-    ///         .run_headless(1, |_| {});
+    ///         .run_headless(1);
     ///     *world.resource::<f32>()
     /// }
     /// assert_eq!(roll(7), roll(7)); // same seed, same roll
@@ -3407,7 +3651,7 @@ impl Game {
     /// ```
     /// use ponko::prelude::*;
     ///
-    /// Game::new("Physics", 800, 600).fixed_hz(120).run_headless(0, |ctx| {
+    /// Game::new("Physics", 800, 600).fixed_hz(120).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.time.fixed_dt(), 1.0 / 120.0);
     /// });
     /// ```
@@ -3418,16 +3662,105 @@ impl Game {
         self
     }
 
+    /// How long the simulation ticks of one frame may take, in a window (default:
+    /// 1/60 s). Once they took this long, the frame starts no further tick
+    /// and drops those still due: a simulation too slow for real time runs
+    /// in slow motion, at a playable frame rate, instead of running ever more
+    /// ticks between two frames. A frame always runs at least one tick that
+    /// is due, and one tick is never cut short.
+    ///
+    /// A longer time keeps the game closer to real time at a lower frame
+    /// rate; `Duration::ZERO` runs one tick a frame at most, `Duration::MAX`
+    /// drops only what the clock does (64 ticks a frame, 0.25 s of frame
+    /// time). At a [speed](crate::time::Time::set_speed) above 1 the ticks
+    /// may take that many times as long, up to four times.
+    ///
+    /// Ticks asked for with [`ctx.time.step`](crate::time::Time::step) all
+    /// run, and headless runs and servers never drop one.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use std::time::Duration;
+    /// // A strategy game that would rather draw 20 frames a second than slow down.
+    /// let game = Game::new("Colony", 1280, 720).max_sim_time_per_frame(Duration::from_millis(50));
+    /// # game.run_headless(1);
+    /// ```
+    pub fn max_sim_time_per_frame(mut self, time: Duration) -> Self {
+        self.max_sim_time = time;
+        self
+    }
+
+    /// Plays the game as on another device: its screen, its safe area and its
+    /// input, whatever this machine has. The game says what a player there
+    /// would stumble over: letters too small to read, buttons that a
+    /// controller doesn't reach, things under a phone's camera. For a test,
+    /// or a game for one device; `PONKO_DEVICE=steam-deck` does it to any
+    /// game without a change (`phone`, `phone-upright`, `tablet`,
+    /// `television`), and wins over this.
+    ///
+    /// ```
+    /// use ponko::device::Device;
+    /// use ponko::prelude::*;
+    /// Game::new("Shop", 1920, 1080)
+    ///     .device(Device::PHONE)
+    ///     .run_headless_with(1, |ctx| assert_eq!(ctx.window.safe_area().min.x, 47.0));
+    /// ```
+    pub fn device(mut self, device: crate::device::Device) -> Self {
+        self.device = Some(device);
+        self
+    }
+
+    /// Whether the game says it when a frame took more than twice as long as
+    /// the ones before it, and what it was: "31 ms loading
+    /// "models/boss.glb" (load_mesh, called in `spawn_boss`)". On in debug
+    /// builds, off in release builds; turn it on there for a playtest. The
+    /// last ones are in [`Perf::slow_frames`](crate::perf::Perf::slow_frames).
+    /// Benchmarks and headless runs never say it, except a game that draws
+    /// without a window for a tool (`PONKO_CONTROL`).
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// Game::new("Playtest", 800, 600).report_slow_frames(true).run();
+    /// ```
+    pub fn report_slow_frames(mut self, on: bool) -> Self {
+        self.report_slow_frames = on;
+        self
+    }
+
     /// Turns vsync on (default) or off. With vsync the game runs at the
     /// display's refresh rate with no tearing; turn it off to measure how fast
     /// the game *could* run.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Benchmark", 800, 600).vsync(false).run(|_| |_: &mut Ctx| {});
+    /// Game::new("Benchmark", 800, 600).vsync(false).run();
     /// ```
     pub fn vsync(mut self, on: bool) -> Self {
         self.vsync = on;
+        self
+    }
+
+    /// Starts the 3D picture with this [graphics quality
+    /// preset](crate::render::GraphicsQuality) on every machine. Without it
+    /// the engine chooses one the player's graphics card can draw, and
+    /// corrects it once if the first frames take too long
+    /// ([`SceneSettings::set_auto_quality`](crate::render::SceneSettings::set_auto_quality)).
+    ///
+    /// Here rather than in a setup the preset's multisampling applies from
+    /// the first frame, whatever the setup loads first.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::render::GraphicsQuality;
+    /// Game::new("Crabs", 1280, 720)
+    ///     .graphics_quality(GraphicsQuality::Medium)
+    ///     .run_headless_with(0, |ctx| {
+    ///         assert_eq!(ctx.scene3d.quality(), Some(GraphicsQuality::Medium));
+    ///     });
+    /// ```
+    #[cfg(feature = "3d")]
+    pub fn graphics_quality(mut self, quality: crate::render::GraphicsQuality) -> Self {
+        self.graphics_quality = Some(quality);
         self
     }
 
@@ -3445,7 +3778,7 @@ impl Game {
     /// # use ponko::prelude::*;
     /// Game::new("Bright", 1280, 720)
     ///     .hdr_output(ponko::render::HdrOutput::on())
-    ///     .run(|_| |_: &mut Ctx| {});
+    ///     .run();
     /// ```
     pub fn hdr_output(mut self, settings: crate::render::HdrOutput) -> Self {
         self.hdr_output = settings;
@@ -3459,11 +3792,60 @@ impl Game {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Benchmark", 1280, 720).fullscreen(true).vsync(false).run(|_| |_: &mut Ctx| {});
+    /// Game::new("Benchmark", 1280, 720).fullscreen(true).vsync(false).run();
     /// ```
     pub fn fullscreen(mut self, on: bool) -> Self {
         self.fullscreen = on;
         self
+    }
+
+    /// Keeps what the player chooses: [`ctx.settings`](crate::ctx::Ctx::settings),
+    /// with volume, language, text size, window, graphics and keys, and the
+    /// game's own of type `T` beside them (`()` for none). They are applied
+    /// before the first frame and saved a moment after each change and when
+    /// the game ends, in [`ctx.storage`](crate::ctx::Ctx::storage), so the
+    /// game needs an [`app_id`](Self::app_id).
+    ///
+    /// Each field of `T` that the saved file doesn't have, or that can't be
+    /// read, is as [`Default`] says: fields can be added in an update, and a
+    /// damaged file never stops the game from starting. `settings.json` is
+    /// the player's and may go to their other computers; `device.json` has
+    /// the window and the graphics, and should stay.
+    ///
+    /// The window opens as the player left it (this takes the place of
+    /// [`restore_window_settings`](Self::restore_window_settings)). A headless
+    /// run neither reads nor writes the files, unless it has a
+    /// [`data_dir`](Self::data_dir) of its own. What the game's makers set,
+    /// not its players, is in [`project_settings`](Self::project_settings).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use serde::{Deserialize, Serialize};
+    ///
+    /// #[derive(Serialize, Deserialize)]
+    /// struct MySettings { screen_shake: bool }
+    /// impl Default for MySettings {
+    ///     fn default() -> Self { Self { screen_shake: true } }
+    /// }
+    ///
+    /// Game::new("Crab Quest", 1280, 720)
+    ///     .app_id("crab-quest")
+    ///     .player_settings::<MySettings>()
+    ///     .run_headless_with(0, |ctx| {
+    ///         assert!(ctx.settings.get::<MySettings>().screen_shake);
+    ///     });
+    /// ```
+    pub fn player_settings<T>(mut self) -> Self
+    where
+        T: Default + serde::Serialize + serde::de::DeserializeOwned + Send + Sync + 'static,
+    {
+        self.player_part = Some(crate::settings::OwnPart::new::<T>());
+        self
+    }
+
+    /// Whether its files are in a folder made for it, not in the player's own.
+    fn own_folder(&self) -> bool {
+        self.data_dir.is_some() || std::env::var_os("PONKO_DATA_DIR").is_some()
     }
 
     /// Opens the first window with the settings the player saved last time
@@ -3488,12 +3870,12 @@ impl Game {
     /// # use ponko::prelude::*;
     /// # let dir = std::env::temp_dir().join(format!("ponko-doc-restore-window-{}", std::process::id()));
     /// // A first run saves the player's choice...
-    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
+    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless_with(0, |ctx| {
     ///     ctx.window.set_size(vec2(1024.0, 768.0)).unwrap();
     ///     ctx.window.save_settings(&mut ctx.storage).unwrap();
     /// });
     /// // ...and the next one starts with it.
-    /// Game::new("Crabs", 800, 600).data_dir(&dir).restore_window_settings(true).run_headless(0, |ctx| {
+    /// Game::new("Crabs", 800, 600).data_dir(&dir).restore_window_settings(true).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.window.settings().size, vec2(1024.0, 768.0));
     /// });
     /// # let _ = std::fs::remove_dir_all(dir);
@@ -3523,7 +3905,7 @@ impl Game {
     ///         settings.maximized = !monitors.is_empty();
     ///         settings
     ///     })
-    ///     .run_headless(0, |ctx| assert!(!ctx.window.settings().maximized));
+    ///     .run_headless_with(0, |ctx| assert!(!ctx.window.settings().maximized));
     /// ```
     pub fn first_window(
         mut self,
@@ -3543,6 +3925,7 @@ impl Game {
             } else {
                 crate::window::WindowMode::Windowed
             },
+            resizable: self.resizable,
             ..Default::default()
         }
     }
@@ -3554,10 +3937,18 @@ impl Game {
         &self,
         storage: &crate::storage::Storage,
         monitors: &[crate::window::Monitor],
+        headless: bool,
     ) -> crate::window::WindowSettings {
         let defaults = self.default_window_settings();
+        // Neither the player nor the game decides the size of another device.
+        if self.device.is_some() {
+            return defaults;
+        }
         let title = defaults.title.clone();
-        let settings = if self.restore_window {
+        let settings = if self.player_part.is_some() && (!headless || self.own_folder()) {
+            let saved = crate::settings::Settings::window_over(storage, &defaults);
+            crate::window::startup_settings(defaults, saved, monitors)
+        } else if self.restore_window {
             crate::window::startup_settings(defaults, storage.read_json(crate::window::SETTINGS_FILE), monitors)
         } else {
             defaults
@@ -3569,8 +3960,9 @@ impl Game {
                 if crate::window::valid_settings(&decided) {
                     decided
                 } else {
-                    eprintln!(
-                        "ponko: first_window gave unusable settings (a size that isn't positive and finite); using the others"
+                    ponko_base::say!(
+                        Warn,
+                        "first_window gave unusable settings (a size that isn't positive and finite); using the others"
                     );
                     settings
                 }
@@ -3579,26 +3971,42 @@ impl Game {
         }
     }
 
+    /// [`run_systems_within`](Self::run_systems_within) any time: every step runs.
+    #[cfg(test)]
+    fn run_systems(&mut self, ctx: &mut Ctx, fixed_steps: u32) {
+        self.run_systems_within(ctx, fixed_steps, Duration::MAX);
+    }
+
     /// One frame of game logic: simulation systems `fixed_steps` times, then
     /// frame, late and draw systems. The retained UI updates first
     /// (`Ctx::frame_begin_services`); every other engine step of a frame is
     /// a system: animators and particles end `Animate`, positional audio ends
     /// `Draw`. Commands are applied after every system (after every batch
     /// with `parallel_systems`).
-    fn run_systems(&mut self, ctx: &mut Ctx, fixed_steps: u32) {
+    ///
+    /// The steps that were asked for ([`Time::asked_steps`]) all run; the
+    /// clock's run while they take less than `max_sim_time`.
+    fn run_systems_within(&mut self, ctx: &mut Ctx, fixed_steps: u32, max_sim_time: Duration) {
         self.ensure_schedule();
-        let now = ctx.time.elapsed();
-        ctx.net.begin_frame(now);
+        poll_network(ctx);
         ctx.frame_begin_services();
         self.begin_timings(ctx);
+        let (first_tick, speed) = (ctx.time.sim_tick(), ctx.effective_sim_speed());
         ctx.set_in_sim(true);
-        for _ in 0..fixed_steps {
+        let mut tick = |ctx: &mut Ctx| {
             // Lockstep: a tick waits for everyone's input; the frame goes on.
-            if !self.lockstep_ready(ctx) {
-                break;
+            let ready = self.lockstep_ready(ctx);
+            if ready {
+                self.run_sim_tick(ctx);
             }
-            self.run_sim_tick(ctx);
-        }
+            ready
+        };
+        let asked = ctx.time.asked_steps().min(fixed_steps);
+        let due = fixed_steps - asked;
+        let started = Instant::now();
+        let mut ran = run_due(due, max_sim_time, speed, || started.elapsed(), || tick(ctx));
+        ran += run_due(asked, Duration::MAX, speed, || Duration::ZERO, || tick(ctx));
+        ctx.time.set_fixed_steps(ran);
         // A player who joined a running session runs the ticks the others
         // ran since, for up to half of a 60 Hz frame each frame.
         if ctx.net.lockstep.catching_up() {
@@ -3608,8 +4016,15 @@ impl Game {
             }
         }
         ctx.set_in_sim(false);
+        if ctx.time.is_paused() {
+            self.change_states(ctx);
+        }
+        ctx.net.frame_times.frame(ctx.time.dt());
         ctx.net
             .replication_frame(&mut ctx.world, f64::from(ctx.time.fixed_alpha()));
+        if ctx.draws_between_ticks() {
+            crate::smooth::draw(&mut ctx.world, ctx.time.fixed_alpha());
+        }
         let n_sim = self.sim_systems.len();
         let n_frame = self.systems.len();
         let n_late = self.late_systems.len();
@@ -3620,23 +4035,59 @@ impl Game {
             .run_list(&mut self.draw_systems, 3, ctx, n_sim + n_frame + n_late, None);
         // Input the last system fed reaches the UI in this frame too.
         ctx.feed_ui_same_frame();
+        ctx.drive_options();
+        ctx.drive_captions();
+        ctx.settings_frame();
+        if ctx.time.sim_tick() == first_tick {
+            ctx.input
+                .tick_skipped(speed == 0.0, fixed_steps > 0, ctx.time.frame_dt());
+        }
         end_timings(ctx);
         let frame = self.systems.iter().chain(&self.late_systems).chain(&self.draw_systems);
         forget_seen_removals(ctx, self.sim_systems.iter().chain(frame));
     }
 
+    /// The changes of state that were asked for, between two ticks: a paused
+    /// game has none that would apply them.
+    fn change_states(&mut self, ctx: &mut Ctx) {
+        for change in &mut self.state_changes {
+            change(ctx);
+            ctx.apply_commands();
+        }
+    }
+
     /// One simulation tick: every sim system once, then the tick counter.
     fn run_sim_tick(&mut self, ctx: &mut Ctx) {
+        crate::crash::carried_on(ctx);
         self.ensure_schedule();
+        crate::smooth::begin_tick(&mut ctx.world);
+        #[cfg(feature = "physics3d")]
+        crate::physics3d_impl::find_wheels(&mut ctx.physics3d, &mut ctx.world);
         let tick = ctx.time.sim_tick();
         self.install_input_scenario(ctx);
         ctx.scenario_begin_tick();
         let hz = f64::from(self.fixed_hz);
         ctx.net
             .replication_begin_tick(&mut ctx.world, &mut ctx.events, tick, hz);
+        ctx.dress_replicas();
         let ticked = self.run_sim_list(ctx, tick);
-        ctx.scenario_end_tick(tick);
+        // The tick a system went on from, if it loaded a save.
+        let tick = if ticked { tick } else { ctx.time.sim_tick() };
+        // A rollback session that waits for the others ran no new tick: its
+        // input stays for the one that comes.
+        if !ticked || ctx.time.sim_tick() > tick {
+            let checked = ctx.scenario_check_tick(tick);
+            ctx.end_tick_input(tick);
+            ctx.scenario_end_tick(checked);
+        }
+        show_level(ctx);
         ctx.net.replication_end_tick(&mut ctx.world);
+        ctx.dress_replicas();
+        // Also what replication moved: a predicted player.
+        crate::smooth::end_tick(&mut ctx.world);
+        if ctx.net.lockstep.starts_over() {
+            ctx.start_physics_over();
+        }
         ctx.net.lockstep.end_tick(&ctx.world, tick);
         if !ticked {
             ctx.advance_tick();
@@ -3650,9 +4101,7 @@ impl Game {
             let started = Instant::now();
             let result = crate::net::load_join(ctx, &arrival, join_state.as_deref_mut());
             // The session goes on from the captured tick.
-            ctx.time.set_sim_tick(arrival.tick);
-            ctx.events.set_tick(arrival.tick);
-            ctx.gfx.sim_tick = arrival.tick;
+            ctx.set_sim_tick(arrival.tick);
             // What the load changed isn't news to simulation systems: on the
             // host they saw none of it as changed.
             let seen = ChangesSeen {
@@ -3675,21 +4124,57 @@ impl Game {
     fn run_sim_list(&mut self, ctx: &mut Ctx, tick: u64) -> bool {
         let Some(mut session) = ctx.net.rollback.take() else {
             ctx.events.hold_ticks = 0;
+            if ctx.headless && ctx.time.paused_by_state() {
+                // Headless runs count ticks, not frames.
+                ctx.wipe_before_tick();
+                self.change_states(ctx);
+                crate::timers::tick_paused(&mut ctx.world);
+                ctx.set_sim_steps(1);
+                return false;
+            }
+            before_tick(ctx, tick);
+            #[cfg(feature = "3d")]
+            crate::three::gltf_motion::before_tick(ctx);
+            #[cfg(feature = "physics3d")]
+            {
+                crate::physics3d_impl::of_models::solid_models(ctx);
+                crate::three::solid_scatters(ctx);
+            }
+            crate::interact::choose(ctx);
             self.exec.run_list(&mut self.sim_systems, 0, ctx, 0, Some(tick));
+            #[cfg(feature = "3d")]
+            crate::three::gltf_motion::after_tick(ctx);
             ctx.set_sim_steps(1);
+            if in_lockstep(ctx) {
+                ctx.world.return_idle_ids();
+            }
             return false;
         };
         ctx.events.hold_ticks = session.hold_ticks();
+        ctx.net.frame_times.tick(tick, session.hold_ticks());
         ctx.net.advancing = true;
+        let has = |id| {
+            let frame = self.systems.iter().chain(&self.late_systems).chain(&self.draw_systems);
+            frame.into_iter().any(|s| s.key == id || s.builtin == Some(id))
+        };
+        let played = Played {
+            sprites: has(Systems::ANIMATE_SPRITES),
+            #[cfg(feature = "3d")]
+            animators: has(Systems::UPDATE_ANIMATORS),
+            skeletons2d: has(Systems::UPDATE_SKELETONS2D),
+            particles: has(Systems::UPDATE_PARTICLES),
+        };
         let mut runner = RollbackRunner {
             exec: &mut self.exec,
             systems: &mut self.sim_systems,
             ctx,
             present: tick,
+            played,
         };
         let _ = session.advance(&mut runner);
         ctx.net.advancing = false;
         ctx.net.rollback = Some(session);
+        ctx.set_in_sim(true);
         true
     }
 
@@ -3722,13 +4207,40 @@ impl Game {
         let hz = f64::from(self.fixed_hz);
         ctx.net
             .replication_begin_tick(&mut ctx.world, &mut ctx.events, tick, hz);
+        ctx.dress_replicas();
         let ticked = self.run_sim_list(ctx, tick);
+        let mut tick = if ticked { tick } else { ctx.time.sim_tick() };
+        let ran = !ticked || ctx.time.sim_tick() > tick;
+        if ran {
+            // What the frame systems feed is the next tick's.
+            ctx.end_tick_input(tick);
+        }
+        show_level(ctx);
         ctx.net.replication_end_tick(&mut ctx.world);
+        ctx.dress_replicas();
+        if ctx.net.lockstep.starts_over() {
+            ctx.start_physics_over();
+        }
         ctx.net.lockstep.end_tick(&ctx.world, tick);
         if !ticked {
             ctx.advance_tick();
         }
         ctx.set_in_sim(false);
+        self.run_headless_frame_systems(ctx);
+        if ran {
+            // A frame system may have loaded a save too.
+            if !ticked {
+                tick = ctx.time.sim_tick().wrapping_sub(1);
+            }
+            let checked = ctx.scenario_check_tick(tick);
+            ctx.scenario_end_tick(checked);
+        }
+    }
+
+    /// The part of a headless frame after its tick: the frame, late and draw
+    /// systems.
+    fn run_headless_frame_systems(&mut self, ctx: &mut Ctx) {
+        ctx.net.frame_times.frame(ctx.time.dt());
         let n_sim = self.sim_systems.len();
         let n_frame = self.systems.len();
         let n_late = self.late_systems.len();
@@ -3739,13 +4251,15 @@ impl Game {
             .run_list(&mut self.draw_systems, 3, ctx, n_sim + n_frame + n_late, None);
         // Input the last system fed reaches the UI in this frame too.
         ctx.feed_ui_same_frame();
+        ctx.drive_options();
+        ctx.drive_captions();
+        ctx.settings_frame();
         end_timings(ctx);
         let frame = self.systems.iter().chain(&self.late_systems).chain(&self.draw_systems);
         forget_seen_removals(ctx, self.sim_systems.iter().chain(frame));
         // A window's frame localizes keyed UI text before drawing it; with no
         // drawing, do it here, so the scenario's checks see the drawn text.
         ctx.localize_ui();
-        ctx.scenario_end_tick(tick);
     }
 
     /// Adds the closure a `setup` returned as the last frame system.
@@ -3916,12 +4430,9 @@ impl Game {
     /// a game that pauses behind a menu still sees the scenario input that
     /// closes it. To hold only physics (a pause screen whose sim systems keep
     /// running, in a window and headless alike), use
-    #[cfg_attr(
-        feature = "physics",
-        doc = " [`Physics::set_paused`](crate::d2::Physics::set_paused) (2D) or"
-    )]
-    #[cfg_attr(not(feature = "physics"), doc = " `Physics::set_paused` (2D) or")]
-    /// `ctx.physics3d.set_paused` (3D, feature `physics3d`). Textures
+    #[cfg_attr(feature = "physics", doc = " [`Physics::pause`](crate::d2::Physics::pause) (2D) or")]
+    #[cfg_attr(not(feature = "physics"), doc = " `Physics::pause` (2D) or")]
+    /// `ctx.physics3d.pause` (3D, feature `physics3d`). Textures
     /// still load (for their sizes), but nothing is uploaded to a GPU.
     ///
     /// ```
@@ -3937,7 +4448,7 @@ impl Game {
     ///
     /// let mut world = Game::new("test", 800, 600)
     ///     .sim_system(fall)
-    ///     .run_headless(60, |ctx| {
+    ///     .run_headless_with(60, |ctx| {
     ///         ctx.world.spawn((Pos(100.0),));
     ///     });
     ///
@@ -3946,37 +4457,66 @@ impl Game {
     /// assert!((y - 90.0).abs() < 1e-3);
     /// ```
     ///
-    /// For a game with systems, put the startup code on the builder with
-    /// [`setup`](Self::setup) and call [`ConfiguredGame::run_headless`],
-    /// which takes no closure. This form remains for short tests, and for a
-    /// setup that borrows a local variable, which a stored callback can't.
+    /// The closure borrows what it likes, which a stored
+    /// [`setup`](Self::setup) can't: it is for short tests. Otherwise put
+    /// the startup code in `setup` and call
+    /// [`run_headless`](Self::run_headless).
     ///
     /// # Panics
-    /// If a stored setup callback or plugin fails
+    /// As [`run_headless`](Self::run_headless).
+    #[track_caller]
+    pub fn run_headless_with<S, U>(self, ticks: u64, setup: S) -> World
+    where
+        S: FnOnce(&mut Ctx) -> U,
+        U: SetupResult,
+    {
+        self.try_run_headless_with(ticks, setup).or_panic()
+    }
+
+    /// Runs `ticks` fixed ticks of the game without a window or GPU and
+    /// returns the world, to look at in a test. Only simulation systems run,
+    /// unless [`headless_frames`](Self::headless_frames) is on.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let world = Game::new("t", 1, 1)
+    ///     .setup(|ctx| ctx.world.insert_resource(0_u64))
+    ///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u64>() += 1)
+    ///     .run_headless(10);
+    /// assert_eq!(*world.resource::<u64>(), 10);
+    /// ```
+    ///
+    /// # Panics
+    /// If a setup callback or plugin fails
     /// ([`try_run_headless`](Self::try_run_headless) returns the error
     /// instead), or if a system panics.
     #[track_caller]
-    pub fn run_headless<S, U>(self, ticks: u64, setup: S) -> World
-    where
-        S: FnOnce(&mut Ctx) -> U,
-        U: SetupResult,
-    {
-        self.try_run_headless(ticks, setup).or_panic()
+    pub fn run_headless(self, ticks: u64) -> World {
+        self.try_run_headless(ticks).or_panic()
     }
 
-    /// Runs fixed ticks headlessly, returning stored setup/plugin failures.
-    /// The final callback retains the unit-or-frame-closure convention; use
-    /// [`try_setup`](Self::try_setup) to register fallible work.
+    /// [`run_headless`](Self::run_headless) with startup errors as values.
     ///
     /// # Errors
-    /// The first error of a stored setup callback or plugin; no tick runs
-    /// after it.
-    pub fn try_run_headless<S, U>(self, ticks: u64, setup: S) -> Result<World, crate::error::Error>
+    /// The first error of a [`try_setup`](Self::try_setup) callback or a
+    /// plugin's [`try_setup`](Plugin::try_setup); no tick runs after it.
+    pub fn try_run_headless(self, ticks: u64) -> Result<World, crate::error::Error> {
+        self.try_run_headless_with(ticks, |_| {})
+    }
+
+    /// [`run_headless_with`](Self::run_headless_with) with startup errors as
+    /// values. The closure itself can't fail; use
+    /// [`try_setup`](Self::try_setup) for work that can.
+    ///
+    /// # Errors
+    /// As [`try_run_headless`](Self::try_run_headless).
+    pub fn try_run_headless_with<S, U>(self, ticks: u64, setup: S) -> Result<World, crate::error::Error>
     where
         S: FnOnce(&mut Ctx) -> U,
         U: SetupResult,
     {
-        self.run_headless_inner(ticks, None, setup).map(|result| result.0)
+        self.run_headless_inner(ticks, None, Box::new(|ctx: &mut Ctx| setup(ctx).into_frame_fn()))
+            .map(|result| result.0)
     }
 
     /// Like [`run_headless`](Self::run_headless), but times everything and
@@ -4003,7 +4543,7 @@ impl Game {
     ///
     /// let (_world, report) = Game::new("bench", 1, 1)
     ///     .sim_system(movement)
-    ///     .profile_headless(10, 100, |ctx| {
+    ///     .profile_headless_with(10, 100, |ctx| {
     ///         for _ in 0..1000 {
     ///             ctx.world.spawn((ponko::d2::Transform::default(),));
     ///         }
@@ -4013,71 +4553,121 @@ impl Game {
     /// report.assert_within(&ponko::perf::Budget::new().frame_p99_ms(100.0));
     /// ```
     #[track_caller]
-    pub fn profile_headless<S, U>(self, warmup: u64, ticks: u64, setup: S) -> (World, crate::perf::PerfReport)
+    pub fn profile_headless_with<S, U>(self, warmup: u64, ticks: u64, setup: S) -> (World, crate::perf::PerfReport)
     where
         S: FnOnce(&mut Ctx) -> U,
         U: SetupResult,
     {
-        let (world, report) = self.run_headless_inner(ticks, Some(warmup), setup).or_panic();
+        let (world, report) = self
+            .run_headless_inner(
+                ticks,
+                Some(warmup),
+                Box::new(|ctx: &mut Ctx| setup(ctx).into_frame_fn()),
+            )
+            .or_panic();
         (world, report.unwrap_or_default())
     }
 
-    fn run_headless_inner<S, U>(
+    /// [`profile_headless_with`](Self::profile_headless_with) without a
+    /// closure: the game is set up by its [`setup`](Self::setup) callbacks.
+    ///
+    /// # Panics
+    /// If a setup callback or plugin fails, or a system panics.
+    #[track_caller]
+    pub fn profile_headless(self, warmup: u64, ticks: u64) -> (World, crate::perf::PerfReport) {
+        self.profile_headless_with(warmup, ticks, |_| {})
+    }
+
+    /// Whether a headless run draws ([`draw_offscreen`](Self::draw_offscreen)).
+    fn draws_offscreen(&self) -> bool {
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        return self.draw_offscreen;
+        #[cfg(not(all(feature = "window", not(target_arch = "wasm32"))))]
+        false
+    }
+
+    fn run_headless_inner(
         mut self,
         ticks: u64,
         warmup: Option<u64>,
-        setup: S,
-    ) -> Result<(World, Option<crate::perf::PerfReport>), crate::error::Error>
-    where
-        S: FnOnce(&mut Ctx) -> U,
-        U: SetupResult,
-    {
+        setup: LastSetup<'_>,
+    ) -> Result<(World, Option<crate::perf::PerfReport>), crate::error::Error> {
+        #[cfg(windows)]
+        crate::logs::attach_console();
         connect_hotpatch();
         let fixed_dt = Clock::new(self.fixed_hz).fixed_dt();
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        if offscreen_asked() {
+            self = self.draw_offscreen(true);
+            self.headless_frame_rate = offscreen_rate().or(self.headless_frame_rate);
+        }
         let mut ctx = self.build_ctx(true);
-        #[cfg(all(
-            feature = "bench-internals",
-            feature = "window",
-            feature = "3d",
-            not(target_arch = "wasm32")
-        ))]
-        if self.bench_offscreen {
+        // Set by hand after it, `headless_frames(false)` wins.
+        let frame_rate = self.headless_frame_rate.filter(|_| self.headless_frames);
+        ctx.own_frame_rate = frame_rate.is_some();
+        #[cfg(not(target_arch = "wasm32"))]
+        if bench_asked() && !self.draws_offscreen() {
+            let help = if cfg!(feature = "window") {
+                "set PONKO_OFFSCREEN=1 too"
+            } else {
+                "build it with the engine's `window` feature and set PONKO_OFFSCREEN=1 too"
+            };
+            ponko_base::say!(
+                Warn,
+                "PONKO_BENCH measures drawn frames, and this run draws none: {help}"
+            );
+        }
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        if self.draw_offscreen {
             let size = (self.width.max(1), self.height.max(1));
-            match crate::render::Renderer::offscreen_bench(size) {
+            match crate::render::Renderer::without_window(size) {
                 Ok(renderer) => {
                     ctx.gfx.renderer = Some(renderer);
                     // Only the window and audio device are absent. Setup
                     // must create real GPU assets for offscreen drawing.
                     ctx.gfx.headless = false;
+                    // Its frames are measured as a window's are.
+                    ctx.perf.headless = false;
+                    ctx.perf.profiler = crate::profiler::Profiler::from_env().without_window();
+                    if let Some(step) = ctx.perf.profiler.bench_step() {
+                        self.headless_frame_duration = Some(Duration::from_secs_f64(step));
+                    }
+                    ctx.sync_profiling();
                 }
                 Err(why) => {
                     return Err(crate::error::Error::new(
                         crate::error::ErrorKind::Unsupported,
-                        format!("bench_offscreen: {why}"),
+                        format!("can't draw without a window: {why}"),
                     ));
                 }
             }
         }
-        if self.restore_window || self.first_window.is_some() {
-            let settings = self.first_window_settings(&ctx.storage, &ctx.window.monitors());
+        let keeps_window = self.player_part.is_some() && self.own_folder();
+        if self.restore_window || self.first_window.is_some() || keeps_window {
+            let settings = self.first_window_settings(&ctx.storage, &ctx.window.monitors(), true);
             ctx.set_window_size(settings.size);
             if let Err(e) = ctx.window.request(crate::window::WindowRequest::Settings(settings)) {
-                eprintln!("ponko: opening the window with its default settings: {e}");
+                ponko_base::say!(Warn, "opening the window with its default settings: {e}");
             }
         }
         let control = self.start_control(&mut ctx, true);
+        ctx.start_settings(self.player_part.take(), self.own_folder());
         ctx.set_in_setup(true);
-        run_setups(std::mem::take(&mut self.setups), &mut ctx).inspect_err(crate::crash::report_error)?;
-        let frame_fn = setup(&mut ctx).into_frame_fn();
-        match frame_fn {
-            Some(f) if self.headless_frames => self.add_setup_closure(f),
-            other => drop(other), // no frames, so no frame closure
+        let mut frame_fns =
+            run_setups(std::mem::take(&mut self.setups), &mut ctx).inspect_err(crate::crash::report_error)?;
+        frame_fns.extend(setup(&mut ctx));
+        if self.headless_frames {
+            frame_fns.into_iter().for_each(|f| self.add_setup_closure(f));
         }
         ctx.set_in_setup(false);
         ctx.apply_commands();
         ctx.gfx.discard_draws();
 
-        let frame_duration = self.headless_frame_duration.filter(|_| self.headless_frames);
+        let frame_duration = match frame_rate {
+            Some(fps) => Some(Duration::from_secs_f64(1.0 / fps)),
+            None => self.headless_frame_duration.filter(|_| self.headless_frames),
+        };
+        let mut clock = Clock::new(self.fixed_hz);
         let frame_seconds = frame_duration.map_or(fixed_dt, |duration| duration.as_secs_f64());
         let mut frame_clock = frame_duration.map(|_| Instant::now());
         let timing = FrameTiming {
@@ -4085,72 +4675,181 @@ impl Game {
             seconds: frame_seconds,
             fixed_steps: 1,
             alpha: 0.0,
+            game: frame_seconds,
         };
         if warmup.is_some() {
             ctx.perf.state.collector = crate::perf_report::Collector::new(crate::perf_report::HEADLESS_HISTORY);
             ctx.perf.set_profiling(true);
         }
         let total = ticks + warmup.unwrap_or(0);
+        let mut warming = warmup.filter(|w| *w > 0);
         let mut ran = 0;
+        // Tests say nothing about their speed; a game a tool plays does.
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        let watched = self.draw_offscreen && self.report_slow_frames && control.is_some();
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        ctx.perf.slow.watch(watched);
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        let mut frame_ms = 0.0;
         // Lists the systems before the first tick, for tools asking a paused game.
         self.begin_timings(&mut ctx);
         while ran < total && !ctx.quit_requested() {
             // Messages are polled every pass: while paused, and while
             // lockstep waits for inputs.
-            let now = ctx.time.elapsed();
-            ctx.net.begin_frame(now);
+            if frame_rate.is_none() {
+                poll_network(&mut ctx);
+            }
             if let Some(control) = &control {
                 control.poll(&mut ctx);
                 if ctx.quit_requested() {
                     break;
                 }
                 // A paused game runs only the ticks tools ask for.
-                if ctx.time.is_paused() && !ctx.take_one_step() {
+                if ctx.time.paused_by_hand() && !ctx.take_one_step() {
+                    if frame_rate.is_some() {
+                        poll_network(&mut ctx);
+                    }
+                    #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+                    if self.draw_offscreen && ctx.gfx.screenshot_waits() {
+                        // A picture of the world as it stands: a frame without a tick.
+                        ctx.begin_frame(FrameTiming {
+                            fixed_steps: 0,
+                            alpha: ctx.time.fixed_alpha(),
+                            game: 0.0,
+                            ..timing
+                        });
+                        ctx.frame_prepare_services(frame_clock.unwrap_or_else(Instant::now));
+                        ctx.frame_begin_services();
+                        self.begin_timings(&mut ctx);
+                        self.run_headless_frame_systems(&mut ctx);
+                        crate::interact::show_prompts(&mut ctx);
+                        ctx.render_frame();
+                        ctx.input.end_frame();
+                    }
                     control.wait(&mut ctx, Duration::from_millis(50));
                     continue;
                 }
             }
-            if !self.lockstep_ready(&mut ctx) {
+            if frame_rate.is_none() && !self.lockstep_ready(&mut ctx) {
                 if !ctx.net.lockstep.wait() {
                     break;
                 }
                 continue;
             }
-            ran += 1;
             let tick_start = Instant::now();
+            #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+            let start_ns = crate::scope::now_ns();
+            let mut timing = match frame_rate {
+                Some(fps) => {
+                    let stepped = control.is_some() && ctx.time.paused_by_hand();
+                    if stepped {
+                        ctx.time.queue_steps(1); // the one taken above
+                    }
+                    // Nobody is there to end a pause: its ticks count too.
+                    let speed = match ctx.effective_sim_speed() {
+                        0.0 if !stepped => 1.0,
+                        speed => speed,
+                    };
+                    let mut timing = frame_timing_at(speed, &mut clock, &mut ctx, 1.0 / fps);
+                    let left = u32::try_from(total - ran).unwrap_or(u32::MAX);
+                    timing.fixed_steps = timing.fixed_steps.min(left);
+                    timing
+                }
+                None => {
+                    ran += 1;
+                    timing
+                }
+            };
+            if ctx.time.paused_by_state() {
+                timing.game = 0.0;
+            }
             ctx.begin_frame(timing);
             ctx.frame_prepare_services(frame_clock.unwrap_or_else(Instant::now));
             if let (Some(now), Some(duration)) = (frame_clock, frame_duration) {
                 frame_clock = now.checked_add(duration);
             }
             if self.headless_frames {
-                self.run_headless_frame(&mut ctx);
+                if frame_rate.is_some() {
+                    // The frame of a window, with the ticks that are due.
+                    self.run_systems_within(&mut ctx, timing.fixed_steps, Duration::MAX);
+                    ctx.localize_ui();
+                    ran += u64::from(ctx.time.fixed_steps());
+                } else {
+                    self.run_headless_frame(&mut ctx);
+                }
+                // As before a drawn frame, so a test finds them in the UI; one
+                // that is drawn does it itself.
+                if !self.draws_offscreen() {
+                    crate::problem_reports::follow(&mut ctx);
+                    crate::interact::show_prompts(&mut ctx);
+                    crate::ui::follow_world(&mut ctx, true);
+                }
             } else {
                 self.begin_timings(&mut ctx);
                 ctx.set_in_sim(true);
                 self.run_sim_tick(&mut ctx);
                 ctx.set_in_sim(false);
+                #[cfg(feature = "physics3d")]
+                ctx.play_for_hit_zones();
+                ctx.settings_frame();
                 end_timings(&mut ctx);
                 // Only simulation systems run here, so only they hold removals back.
                 forget_seen_removals(&mut ctx, self.sim_systems.iter());
             }
-            #[cfg(all(
-                feature = "bench-internals",
-                feature = "window",
-                feature = "3d",
-                not(target_arch = "wasm32")
-            ))]
-            if self.bench_offscreen {
-                ctx.render_frame();
-                if let Some(renderer) = &ctx.gfx.renderer {
-                    renderer.bench_wait();
+            #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+            if self.draw_offscreen {
+                if !ctx.quit_requested()
+                    && let Some(error) = ctx.gpu_loss_error()
+                {
+                    crate::crash::report_error(&error);
+                    return Err(error);
                 }
+                // Saving a picture takes time that isn't the game's.
+                if ctx.gfx.screenshot_waits() {
+                    ctx.perf.slow.rest();
+                }
+                ctx.draw_perf_hud();
+                let systems_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
+                let render_start = Instant::now();
+                let status = ctx.render_frame();
+                ctx.notice_gpu_loss();
+                let render_ms = render_start.elapsed().as_secs_f32() * 1000.0;
+                // A benchmark lets two frames wait on the GPU, as a window
+                // does; anything else sees each frame finished.
+                if !ctx.perf.profiler.benchmarking()
+                    && let Some(renderer) = &ctx.gfx.renderer
+                {
+                    renderer.wait_for_gpu();
+                }
+                // As in a window: how long the frame before took, with what
+                // this one did.
+                let sample = crate::profiler::FrameSample {
+                    frame_ms,
+                    systems_start_ms: 0.0,
+                    systems_ms,
+                    render_start_ms: systems_ms,
+                    render_ms,
+                    wait_ms: ctx.perf.display_wait_ms(),
+                    gpu_ms: ctx.perf.last_render_stats.gpu_ms,
+                    presented: status.drew(),
+                    start_ns,
+                };
+                if ctx.record_frame(sample) {
+                    #[cfg(feature = "3d")]
+                    window::print_mesh_costs(&ctx);
+                    ctx.quit();
+                }
+                frame_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
             }
             ctx.gfx.discard_draws();
             ctx.input.end_frame();
             if ctx.perf.state.on {
-                ctx.end_perf_frame(tick_start.elapsed().as_secs_f32() * 1000.0);
-                if warmup == Some(ran) {
+                // A drawn frame was recorded with its drawing above.
+                if !self.draws_offscreen() {
+                    ctx.end_perf_frame(tick_start.elapsed().as_secs_f32() * 1000.0);
+                }
+                if warming.is_some_and(|w| ran >= w) {
+                    warming = None;
                     ctx.perf.state.collector.clear();
                 }
             }
@@ -4158,40 +4857,47 @@ impl Game {
             if let Some(observe) = &mut self.bench_after_frame {
                 observe(&mut ctx, tick_start.elapsed());
             }
+            // Lockstep: the due tick waits for the others' input.
+            if frame_rate.is_some() && timing.fixed_steps > 0 && ctx.time.fixed_steps() == 0 && !ctx.net.lockstep.wait()
+            {
+                break;
+            }
         }
+        // The world as the last tick left it, at every rate.
+        crate::smooth::take_back(&mut ctx.world);
+        ctx.before_leaving();
         let report = warmup.map(|_| ctx.perf.report());
         Ok((std::mem::take(&mut ctx.world), report))
     }
 
     /// Opens the window and runs the game until it is closed.
     ///
-    /// `setup` runs once, after the window exists. It can spawn entities into
-    /// `ctx.world`, and it can return a closure that runs every frame (after
-    /// the systems). Variables created in `setup` and moved into that closure
-    /// are your game state; no structs or traits required.
-    ///
-    /// Each frame runs: simulation systems (`ctx.time.fixed_steps()` times), then
-    /// frame systems, then the closure from `setup`, then the
-    /// [`Phase::Animate`], [`Phase::Late`] and [`Phase::Draw`] systems (the
-    /// built-in [`draw_sprites`] is one of the last), then rendering.
+    /// The [`setup`](Self::setup) callbacks run once, after the window
+    /// exists. Then each frame runs: simulation systems
+    /// (`ctx.time.fixed_steps()` times), frame systems, the closures the
+    /// setups returned, then the [`Phase::Animate`], [`Phase::Late`] and
+    /// [`Phase::Draw`] systems (the built-in [`draw_sprites`] is one of the
+    /// last), then rendering.
     ///
     /// ```no_run
-    /// # use ponko::prelude::*;
-    /// Game::new("Counter", 800, 600).run(|_ctx| {
-    ///     let mut clicks = 0;
-    ///     move |ctx: &mut Ctx| {
-    ///         if ctx.input.mouse_pressed(MouseButton::Left) {
-    ///             clicks += 1;
-    ///             println!("clicks: {clicks}");
-    ///         }
-    ///     }
-    /// });
-    /// ```
+    /// use ponko::prelude::*;
     ///
-    /// This form is for small programs. For a game with systems, put the
-    /// startup code on the builder with [`setup`](Self::setup) and call
-    /// [`ConfiguredGame::run`], which takes no closure: setup callbacks can
-    /// be chosen at run time and are ordered with [`Plugin`] setups.
+    /// fn setup(ctx: &mut Ctx) {
+    ///     let crab = ctx.gfx.load_texture("crab.png");
+    ///     ctx.world.spawn((ponko::d2::Transform::default(), ponko::d2::Sprite::new(crab)));
+    /// }
+    ///
+    /// fn quit_on_escape(ctx: &mut Ctx) {
+    ///     if ctx.input.key_pressed(Key::Escape) {
+    ///         ctx.quit();
+    ///     }
+    /// }
+    ///
+    /// Game::new("Crabs", 800, 600)
+    ///     .setup(setup)
+    ///     .system(quit_on_escape)
+    ///     .run();
+    /// ```
     ///
     /// # Smoke runs
     /// With the environment variable `PONKO_SMOKE=<ticks>` (a number above
@@ -4204,31 +4910,36 @@ impl Game {
     /// browsers.
     ///
     /// # Schema runs
-    /// With `PONKO_SCHEMA=<file>`, `run` opens no window either: it runs
-    /// the setup headless, writes the JSON Schema of the glTF custom
-    /// properties this game reads (`gltf_properties_schema`,
-    /// with the components the setup reflected) to `file` and returns. This
-    /// is what `ponko schema` does. It needs the `3d` feature.
+    /// With `PONKO_COMPONENTS=<file>`, `run` opens no window either: it runs
+    /// the setup headless, writes the components, resources and events the
+    /// game reflects to `file` ([`Ctx::write_schema`]) and returns. This is
+    /// what `ponko schema` and the editor do.
+    ///
+    /// # Bake runs
+    /// With `PONKO_BAKE=levels/house.json`, `run` runs the setup headless,
+    /// bakes the light of that level ([`Ctx::bake_level`]), writes it beside
+    /// the level (`levels/house.lit`) and returns. This is what `ponko bake`
+    /// does.
     ///
     /// # Panics
     /// If the operating system refuses to create the event loop or window,
-    /// or no usable GPU is found, and always when the `window` feature is
-    /// off (except in a smoke run).
+    /// or no usable GPU is found, if the GPU is lost or runs out of memory
+    /// while the game runs (after a
+    /// [`WindowEvent::GpuLost`](crate::window::WindowEvent::GpuLost)), and
+    /// always when the `window` feature is off (except in a smoke run).
     #[track_caller]
-    pub fn run<S, U>(self, setup: S)
-    where
-        S: FnOnce(&mut Ctx) -> U,
-        U: SetupResult,
-    {
-        self.try_run(setup).or_panic();
+    pub fn run(self) {
+        self.try_run().or_panic();
     }
 
     /// Runs with recoverable startup failures. Native builds return event-loop,
     /// window, surface, adapter and device initialization errors, plus errors
-    /// from stored setup callbacks/plugins. User panics and later device loss
-    /// are not recovered. Startup failures return directly without invoking the
-    /// panic hook, including in `panic = "abort"` builds. Mid-game surface loss
-    /// ("lost the GPU surface") is not covered by this startup result.
+    /// from stored setup callbacks/plugins. Startup failures return directly
+    /// without invoking the panic hook, including in `panic = "abort"` builds.
+    /// A GPU lost while the game runs ends the run with an error of kind
+    /// [`GpuLost`](crate::error::ErrorKind::GpuLost), after the game saw
+    /// [`WindowEvent::GpuLost`](crate::window::WindowEvent::GpuLost) in its
+    /// last frame. User panics are not recovered.
     ///
     /// In browsers, only event-loop construction errors can return here. Once
     /// submitted, winit transfers control to the browser using a JavaScript
@@ -4240,30 +4951,43 @@ impl Game {
     ///
     /// # Errors
     /// Event-loop, window, surface, adapter or device initialization fails
-    /// (or the `window` feature is off and this is not a smoke run), or a
-    /// stored setup callback or plugin fails.
-    pub fn try_run<S, U>(self, setup: S) -> Result<(), crate::error::Error>
-    where
-        S: FnOnce(&mut Ctx) -> U,
-        U: SetupResult,
-    {
+    /// (or the `window` feature is off and this is not a smoke run), a
+    /// stored setup callback or plugin fails, or the GPU is lost or runs out
+    /// of memory while the game runs.
+    pub fn try_run(self) -> Result<(), crate::error::Error> {
+        #[cfg(windows)]
+        crate::logs::attach_console();
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(out) = std::env::var_os(ENV_SCHEMA).filter(|v| !v.is_empty()) {
-            return self.write_schema(std::path::Path::new(&out), setup);
+        if let Some(out) = std::env::var_os(ENV_COMPONENTS).filter(|v| !v.is_empty()) {
+            return self.write_components(std::path::Path::new(&out));
+        }
+        #[cfg(all(feature = "3d", not(target_arch = "wasm32")))]
+        if let Ok(level) = std::env::var(ENV_BAKE)
+            && !level.is_empty()
+        {
+            return self.write_bake(&level);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(ticks) = smoke_ticks(std::env::var(ENV_SMOKE).ok().as_deref()) {
-            let world = self.headless_frames(true).try_run_headless(ticks, setup)?;
-            eprintln!("ponko: smoke run passed: {ticks} ticks, {} entities", world.len());
+            let world = self.headless_frames(true).try_run_headless(ticks)?;
+            ponko_base::say!(Info, "smoke run passed: {ticks} ticks, {} entities", world.len());
             return Ok(());
+        }
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        if offscreen_asked() {
+            return self.try_run_headless(u64::MAX).map(drop);
+        }
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        if let Some(by) = crate::played::asked(crate::shown::BY) {
+            return window::shown::run(self, &by);
         }
         #[cfg(feature = "window")]
         {
-            window::run(self, setup)
+            window::run(self)
         }
         #[cfg(not(feature = "window"))]
         {
-            drop((self, setup));
+            drop(self);
             Err(crate::error::Error::new(
                 crate::error::ErrorKind::Unsupported,
                 "Game::run needs a window, and this build has none (the `window` feature is off); use Game::run_headless",
@@ -4272,47 +4996,126 @@ impl Game {
     }
 }
 
-/// `PONKO_SCHEMA=<file>`: [`Game::run`] runs the setup headless, writes the
-/// glTF properties schema of the game's reflected components there and
-/// returns (what `ponko schema` does).
+/// `PONKO_BENCH=<frames>`: the run is a benchmark.
 #[cfg(not(target_arch = "wasm32"))]
-const ENV_SCHEMA: &str = "PONKO_SCHEMA";
+fn bench_asked() -> bool {
+    std::env::var("PONKO_BENCH").is_ok_and(|v| v.trim().parse::<u64>().is_ok_and(|n| n > 0))
+}
+
+/// `PONKO_OFFSCREEN=1`: draw without a window ([`Game::draw_offscreen`]).
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+fn offscreen_asked() -> bool {
+    std::env::var("PONKO_OFFSCREEN").is_ok_and(|v| !v.is_empty() && v != "0") || offscreen_rate().is_some()
+}
+
+/// `PONKO_OFFSCREEN_FPS=144`: [`Game::headless_frame_rate`] and offscreen drawing.
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+fn offscreen_rate() -> Option<f64> {
+    let asked = std::env::var("PONKO_OFFSCREEN_FPS").ok().filter(|v| !v.is_empty())?;
+    let fps = asked.parse().ok().filter(|fps| usable_frame_rate(*fps));
+    if fps.is_none() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            ponko_base::say!(
+                Warn,
+                "PONKO_OFFSCREEN_FPS={asked:?} isn't a number of 4 or more; ignored"
+            )
+        });
+    }
+    fps
+}
+
+/// A frame counts for a quarter of a second at most (`MAX_FRAME_DT`).
+fn usable_frame_rate(fps: f64) -> bool {
+    fps.is_finite() && fps >= 4.0
+}
+
+/// `PONKO_COMPONENTS=<file>`: [`Game::run`] runs the setup headless, writes
+/// what the game reflects there ([`Ctx::write_schema`]) and returns, so an
+/// editor knows the game's own components.
+#[cfg(not(target_arch = "wasm32"))]
+const ENV_COMPONENTS: &str = "PONKO_COMPONENTS";
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Game {
-    /// The schema run of `PONKO_SCHEMA`: setup only, no window, then the
-    /// schema of [`gltf_properties_schema`](crate::d3::gltf_properties_schema)
-    /// written to `out`.
-    fn write_schema<S, U>(self, out: &std::path::Path, setup: S) -> Result<(), crate::error::Error>
-    where
-        S: FnOnce(&mut Ctx) -> U,
-        U: SetupResult,
-    {
-        #[cfg(feature = "3d")]
-        {
-            let world = self.try_run_headless(0, setup)?;
-            let schema = crate::d3::gltf_properties_schema(&world);
-            let text = serde_json::to_string_pretty(&schema)? + "\n";
-            std::fs::write(out, text).map_err(|e| {
-                crate::error::Error::new(
-                    crate::error::ErrorKind::Io,
-                    format!("can't write the schema to {}: {e}", out.display()),
-                )
-            })?;
-            eprintln!("ponko: wrote the glTF properties schema to {}", out.display());
-            Ok(())
+    /// The run of `PONKO_COMPONENTS`: setup only, no window. A setup that
+    /// fails, as with a level that names a component that is gone, leaves
+    /// the components that reflect themselves: nearly all of a game's.
+    fn write_components(self, out: &std::path::Path) -> Result<(), crate::error::Error> {
+        let mut written = Ok(());
+        let run = crate::crash::caught(|| self.try_run_headless_with(0, |ctx| written = ctx.write_schema(out)));
+        if !matches!(run, Ok(Ok(_))) {
+            ponko_base::say!(
+                Warn,
+                "the game's setup failed, so the schema misses what it registers itself (events, and \
+                 components without a derive)"
+            );
+            Game::new("Schema", 1, 1).try_run_headless_with(0, |ctx| written = ctx.write_schema(out))?;
         }
-        #[cfg(not(feature = "3d"))]
-        {
-            drop((self, setup));
-            Err(crate::error::Error::new(
-                crate::error::ErrorKind::Unsupported,
-                format!(
-                    "{ENV_SCHEMA} is set ({}), but the glTF properties schema needs the `3d` feature",
-                    out.display()
-                ),
-            ))
+        written?;
+        ponko_base::say!(Info, "wrote the schema to {}", out.display());
+        Ok(())
+    }
+}
+
+/// `PONKO_BAKE=<level>`: [`Game::run`] bakes the light of that level
+/// headless, writes it beside the level and returns.
+#[cfg(all(feature = "3d", not(target_arch = "wasm32")))]
+const ENV_BAKE: &str = "PONKO_BAKE";
+
+#[cfg(all(feature = "3d", not(target_arch = "wasm32")))]
+impl Game {
+    fn write_bake(mut self, level: &str) -> Result<(), crate::error::Error> {
+        // First of all: what the setup loads may be in the level too.
+        let keep: SetupFn = Box::new(|ctx| {
+            ctx.gfx.keep_bake_sources(true);
+            Ok(None)
+        });
+        self.setups.insert(0, keep);
+        let mut baked = Ok(());
+        self.try_run_headless_with(0, |ctx| {
+            baked = ctx.bake_level(level).and_then(|light| {
+                let file = crate::look::bake_file(level);
+                let bytes = light.to_bytes();
+                crate::assets::write_asset(&file, &bytes)?;
+                ponko_base::say!(
+                    Info,
+                    "baked the light of {level} in {:.1} s: {file}, {} KB",
+                    light.stats().seconds,
+                    bytes.len().div_ceil(1024)
+                );
+                if ctx.look_bake() != Some(file.as_str()) {
+                    ponko_base::say!(Info, "to show it, the level's LevelLook says \"baked\": \"{file}\"");
+                }
+                Ok(())
+            });
+        })?;
+        baked
+    }
+}
+
+/// Leaves what the game reflects ([`Ctx::schema`]) in `project`'s
+/// `target/ponko-schema.json`, where the Blender add-on looks for it, when it
+/// isn't there yet or changed. A help for development: what goes wrong is
+/// said and stops nothing.
+#[cfg(all(feature = "3d", feature = "window", not(target_arch = "wasm32")))]
+fn leave_schema(ctx: &Ctx, project: &std::path::Path) {
+    let folder = project.join("target");
+    let file = folder.join("ponko-schema.json");
+    let schema = crate::scene::file_text(&ctx.schema());
+    let write = || {
+        if std::fs::read_to_string(&file).is_ok_and(|there| there == schema) {
+            return Ok(());
         }
+        if !folder.is_dir() {
+            std::fs::create_dir(&folder)?;
+            // A C++ game's version control may not leave out `target/`.
+            std::fs::write(folder.join(".gitignore"), "*\n")?;
+        }
+        std::fs::write(&file, &schema)
+    };
+    if let Err(e) = write() {
+        ponko_base::say!(Warn, "can't write {} for the Blender add-on: {e}", file.display());
     }
 }
 
@@ -4331,7 +5134,7 @@ fn smoke_ticks(value: Option<&str>) -> Option<u64> {
         Ok(ticks) => Some(ticks),
         Err(_) if value.is_empty() => None,
         Err(_) => {
-            eprintln!("ponko: ignoring {ENV_SMOKE}={value:?}: it takes a number of ticks");
+            ponko_base::say!(Warn, "ignoring {ENV_SMOKE}={value:?}: it takes a number of ticks");
             None
         }
     }
@@ -4341,6 +5144,34 @@ fn smoke_ticks(value: Option<&str>) -> Option<u64> {
 mod tests {
     use super::*;
     use ponko_ecs::Component;
+
+    #[cfg(all(feature = "3d", feature = "window", not(target_arch = "wasm32")))]
+    #[test]
+    fn a_run_leaves_its_schema_for_blender_when_it_changed() {
+        use crate::reflect::WorldReflect;
+        #[derive(serde::Serialize, serde::Deserialize, Component)]
+        struct Lever;
+        let project = std::env::temp_dir().join(format!("ponko-schema-{}", std::process::id()));
+        std::fs::create_dir_all(&project).unwrap();
+        let file = project.join("target/ponko-schema.json");
+        let read = || std::fs::read_to_string(&file).unwrap();
+        let mut ctx = ctx();
+        leave_schema(&ctx, &project);
+        assert!(read().contains("\"collider\"") && !read().contains("\"Lever\""));
+        assert_eq!(
+            std::fs::read_to_string(project.join("target/.gitignore")).unwrap(),
+            "*\n"
+        );
+        let written = std::fs::metadata(&file).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        leave_schema(&ctx, &project);
+        let again = std::fs::metadata(&file).unwrap().modified().unwrap();
+        assert_eq!(written, again, "the same schema isn't written again");
+        ctx.world.reflect::<Lever>();
+        leave_schema(&ctx, &project);
+        assert!(read().contains("\"Lever\""));
+        std::fs::remove_dir_all(&project).unwrap();
+    }
 
     #[cfg(feature = "3d")]
     #[test]
@@ -4519,7 +5350,14 @@ mod tests {
             .remove(Systems::UPDATE_PARTICLES)
             .remove(Systems::UPDATE_SKELETONS2D)
             .remove(Systems::UPDATE_CAMERA_RIGS)
+            .remove(Systems::UPDATE_AUDIO2D)
             .remove(Systems::UPDATE_AUDIO3D)
+            .remove(Systems::EXPIRE_LIFETIMES)
+            .remove(Systems::PLAY_TWEENS)
+            .remove(Systems::FOLLOW_ATTACHMENTS)
+            .remove(Systems::STEP_NAVMESH3D)
+            .remove(Systems::PLAY_SEQUENCES)
+            .remove(Systems::PLAY_REAL_TIME_TWEENS)
     }
     fn frame_b(ctx: &mut Ctx) {
         log(ctx, "frame_b");
@@ -4550,7 +5388,7 @@ mod tests {
         let entity = ctx.world.spawn((skeleton, animator));
         // Keeps the built-in animator system; it has nothing to draw.
         let mut game = Game::new("t", 1, 1)
-            .system(move |ctx| ctx.world.get_mut::<Skeleton>(entity).unwrap().pose[0].position.x = 7.0)
+            .system(move |ctx: &mut Ctx| ctx.world.get_mut::<Skeleton>(entity).unwrap().pose[0].position.x = 7.0)
             .add(Phase::Animate, move |ctx: &mut Ctx| {
                 // Before the built-in animators, although it was added after them.
                 assert_eq!(ctx.world.get::<Skeleton>(entity).unwrap().pose[0].position.x, 7.0);
@@ -4623,7 +5461,7 @@ mod tests {
             .spatial_grid(32.0)
             .remove(Systems::REBUILD_SPATIAL_GRID)
             .spatial_grid(64.0);
-        assert_eq!(game.sim_systems.len(), 1);
+        assert_eq!(game.system_count(Systems::REBUILD_SPATIAL_GRID), 1);
     }
 
     #[test]
@@ -4633,7 +5471,7 @@ mod tests {
             .add(Phase::Late, |ctx: &mut Ctx| log(ctx, "late"))
             .add(Phase::Animate, |ctx: &mut Ctx| log(ctx, "animate"))
             .add(Phase::Frame, |ctx: &mut Ctx| log(ctx, "frame1"))
-            .system(|ctx| log(ctx, "frame2"))
+            .system(|ctx: &mut Ctx| log(ctx, "frame2"))
             .add(Phase::SimLast, |ctx: &mut Ctx| log(ctx, "sim_last"))
             .add(Phase::AfterPhysics, |ctx: &mut Ctx| log(ctx, "after"))
             .add(Phase::Physics, |ctx: &mut Ctx| log(ctx, "physics"))
@@ -4695,14 +5533,19 @@ mod tests {
             .remove(Systems::ANIMATE_SPRITES)
             .remove(Systems::DRAW_TILEMAPS)
             .remove(Systems::DRAW_SPRITES)
-            .remove(Systems::DRAW_PARTICLES);
+            .remove(Systems::DRAW_PARTICLES)
+            .remove(Systems::PLAY_SEQUENCES)
+            .remove(Systems::PLAY_TWEENS)
+            .remove(Systems::STEP_NAVMESH3D)
+            .remove(Systems::FOLLOW_ATTACHMENTS)
+            .remove(Systems::EXPIRE_LIFETIMES);
         assert!(game.sim_systems.is_empty());
-        // Only positional audio (feature `3d`) is left in `Draw`.
-        assert!(
-            game.draw_systems
-                .iter()
-                .all(|s| s.builtin == Some(Systems::UPDATE_AUDIO3D))
-        );
+        // Only positional audio is left in `Draw`.
+        assert!(game.draw_systems.iter().all(|s| {
+            [Systems::UPDATE_AUDIO2D, Systems::UPDATE_AUDIO3D]
+                .map(Some)
+                .contains(&s.builtin)
+        }));
     }
 
     #[test]
@@ -4762,7 +5605,8 @@ mod tests {
                 .unwrap_or_else(|| panic!("{name}: {listed:?}"))
         };
         let user_animate = listed.iter().position(|n| n.contains("closure")).unwrap();
-        assert!(user_animate < at("update_animators"));
+        assert!(user_animate < at("play_real_time_tweens"));
+        assert!(at("play_real_time_tweens") < at("update_animators"));
         assert!(at("update_animators") < at("update_skeletons2d"));
         assert!(at("update_skeletons2d") < at("update_particles"));
         assert!(at("update_particles") < at("update_camera_rigs"));
@@ -4779,6 +5623,7 @@ mod tests {
             phases,
             [
                 (Phase::Animate, false),
+                (Phase::Animate, true),
                 (Phase::Animate, true),
                 (Phase::Animate, true),
                 (Phase::Animate, true),
@@ -4861,7 +5706,6 @@ mod tests {
         game.run_systems(&mut ctx, 0);
         let order: Vec<_> = ctx.perf.system_timings().iter().map(|t| t.name).collect();
         let at = |name: &str| order.iter().position(|n| n.ends_with(name)).unwrap();
-        assert!(order[0].ends_with("move_right"), "{order:?}");
         assert!(at("move_right") < at("draw_sprites"), "{order:?}");
     }
 
@@ -4887,19 +5731,10 @@ mod barrier_tests;
 #[cfg(test)]
 mod batch_tests;
 #[cfg(test)]
+mod input_edge_tests;
+#[cfg(test)]
+mod pause_tests;
+#[cfg(test)]
 mod phase_order_tests;
 #[cfg(test)]
 mod scenario_tests;
-
-/// A game built without the `editor` feature was started with
-/// `PONKO_EDITOR`: says once why it runs as a game.
-#[cfg(all(feature = "window", not(feature = "editor")))]
-pub(crate) fn warn_without_editor() {
-    #[cfg(not(target_arch = "wasm32"))]
-    if std::env::var_os("PONKO_EDITOR").is_some_and(|v| !v.is_empty() && v != "0") {
-        eprintln!(
-            "ponko: PONKO_EDITOR is set, but this build has no `editor` feature: running as a game \
-             (start it with `ponko editor`, or build with `--features ponko/editor`)"
-        );
-    }
-}

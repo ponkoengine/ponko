@@ -17,9 +17,6 @@ use ponko::d3::{
     Character as Character3D, Collider as Collider3D, Physics as Physics3D, QueryFilter as QueryFilter3D,
     RigidBody as RigidBody3D, Velocity as Velocity3D,
 };
-#[allow(unused_imports)]
-#[cfg(feature = "physics3d")]
-use ponko::d3::{CollisionGroups, CollisionMesh};
 use ponko::prelude::*;
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
@@ -27,6 +24,9 @@ use ponko::render::Mesh;
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
 use ponko::terrain::Heightfield;
+#[allow(unused_imports)]
+#[cfg(feature = "physics3d")]
+use ponko::{collision::CollisionGroups, d3::CollisionMesh};
 
 const GRAVITY: Vec3 = Vec3::new(0.0, -9.81, 0.0);
 
@@ -51,7 +51,7 @@ fn query_after<T: 'static>(
                 *slot.borrow_mut() = Some(query(ctx));
             }
         })
-        .run_headless(ticks + 1, setup);
+        .run_headless_with(ticks + 1, setup);
     out.take().expect("ran the query")
 }
 
@@ -69,19 +69,19 @@ fn physics3d_steps_at_50_hz_unless_the_game_chose_a_rate() {
     let mut dt = 0.0;
     Game::new("t", 1, 1)
         .physics3d(GRAVITY)
-        .run_headless(1, |ctx| dt = ctx.time.fixed_dt());
+        .run_headless_with(1, |ctx| dt = ctx.time.fixed_dt());
     assert!((dt - 0.02).abs() < 1e-6, "{dt}");
     Game::new("t", 1, 1)
         .fixed_hz(120)
         .physics3d(GRAVITY)
-        .run_headless(1, |ctx| dt = ctx.time.fixed_dt());
+        .run_headless_with(1, |ctx| dt = ctx.time.fixed_dt());
     assert!((dt - 1.0 / 120.0).abs() < 1e-6, "{dt}");
 }
 
 #[test]
 fn a_falling_ball_comes_to_rest_on_a_box() {
     let mut ball = None;
-    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless(150, |ctx| {
+    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless_with(150, |ctx| {
         ctx.world.spawn(floor());
         ball = Some(ctx.world.spawn((
             Transform3D::at(vec3(1.0, 4.0, 2.0)),
@@ -100,7 +100,7 @@ fn a_falling_ball_comes_to_rest_on_a_box() {
 #[test]
 fn a_falling_box_turns_and_writes_its_rotation_back() {
     let mut cube = None;
-    let world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless(150, |ctx| {
+    let world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless_with(150, |ctx| {
         ctx.world.spawn(floor());
         // Dropped on a corner: it tips over onto a face.
         let tilted = Quat::from_rotation_z(0.6) * Quat::from_rotation_x(0.5);
@@ -166,7 +166,7 @@ fn a_heightfield_collider_matches_the_drawn_ground() {
                 assert!((hit - want).abs() < 1e-3, "at ({x}, {z}): collider {hit}, drawn {want}");
             }
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             let shape = ctx.physics3d.heightfield(&heights, size);
             ctx.world
                 .spawn((Transform3D::at(corner), RigidBody3D::fixed(), Collider3D::mesh(shape)));
@@ -180,7 +180,7 @@ fn a_ball_rests_on_a_heightfield_and_falls_through_its_holes() {
     // A hole at grid point (x 3, z 3): the four cells around it are open.
     heights[3 * n + 3] = f32::NAN;
     let (mut on, mut over_hole) = (None, None);
-    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless(120, |ctx| {
+    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless_with(120, |ctx| {
         let shape = ctx.physics3d.heightfield(&heights, 8.0);
         ctx.world
             .spawn((Transform3D::default(), RigidBody3D::fixed(), Collider3D::mesh(shape)));
@@ -221,7 +221,7 @@ fn moving_the_transform_teleports_the_body() {
                     .for_each(|t| t.position = vec3(50.0, 7.0, -3.0));
             }
         })
-        .run_headless(10, |ctx| {
+        .run_headless_with(10, |ctx| {
             ctx.world
                 .spawn((Transform3D::default(), RigidBody3D::dynamic(), Collider3D::sphere(1.0)));
         });
@@ -231,7 +231,7 @@ fn moving_the_transform_teleports_the_body() {
 
 #[test]
 fn velocity_sets_and_reports_speed() {
-    let mut world = Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless(50, |ctx| {
+    let mut world = Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless_with(50, |ctx| {
         ctx.world.spawn((
             Transform3D::default(),
             RigidBody3D::dynamic(),
@@ -269,7 +269,7 @@ fn bodies_leave_the_world_when_despawned() {
             }
             seen.set(ctx.physics3d.body_count());
         })
-        .run_headless(5, |ctx| {
+        .run_headless_with(5, |ctx| {
             ctx.world.spawn(floor());
             ctx.world.spawn((
                 Transform3D::at(Vec3::Y),
@@ -342,7 +342,7 @@ fn steps_after_the_first_apply_each_kind_of_change_to_still_bodies() {
                 ctx.physics3d.body_count(),
             ));
         })
-        .run_headless(8, |ctx| {
+        .run_headless_with(8, |ctx| {
             // Many still pillars, 2 m tall, 1 m apart along x.
             for i in 0..2000 {
                 ctx.world.spawn((
@@ -377,7 +377,7 @@ fn collisions_are_events() {
     Game::new("t", 1, 1)
         .physics3d(GRAVITY)
         .sim_system(move |ctx: &mut Ctx| seen.set(seen.get() + ctx.events.read::<CollisionStarted>().len()))
-        .run_headless(100, |ctx| {
+        .run_headless_with(100, |ctx| {
             ctx.world.spawn(floor());
             ctx.world.spawn((
                 Transform3D::at(vec3(0.0, 2.0, 0.0)),
@@ -393,14 +393,13 @@ fn collision_groups_let_bodies_pass_through_each_other() {
     const GROUND: u32 = 1 << 0;
     const GHOST: u32 = 1 << 1;
     let (mut ghost, mut ball) = (None, None);
-    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless(60, |ctx| {
+    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless_with(60, |ctx| {
         let (t, r, c) = floor();
-        ctx.world
-            .spawn((t, r, c.groups(CollisionGroups::new(GROUND, u32::MAX))));
+        ctx.world.spawn((t, r, c.layer(CollisionGroups::new(GROUND, u32::MAX))));
         ghost = Some(ctx.world.spawn((
             Transform3D::at(vec3(0.0, 2.0, 0.0)),
             RigidBody3D::dynamic(),
-            Collider3D::sphere(0.5).groups(CollisionGroups::new(GHOST, !GROUND)),
+            Collider3D::sphere(0.5).layer(CollisionGroups::new(GHOST, !GROUND)),
         )));
         ball = Some(ctx.world.spawn((
             Transform3D::at(vec3(3.0, 2.0, 0.0)),
@@ -431,7 +430,7 @@ fn restitution_bounces_and_friction_slows() {
                     .for_each(|(t, _)| seen.set(seen.get().max(t.position.y)));
             }
         })
-        .run_headless(100, |ctx| {
+        .run_headless_with(100, |ctx| {
             let (t, r, c) = floor();
             ctx.world.spawn((t, r, c.restitution(0.9)));
             // A bouncy ball dropped from 3 m.
@@ -516,7 +515,7 @@ fn shape_casts_stop_where_the_shape_first_touches() {
             ctx.world.spawn((
                 Transform3D::at(vec3(5.0, 0.0, 0.0)),
                 RigidBody3D::fixed(),
-                Collider3D::cuboid(vec3(1.0, 4.0, 4.0)).groups(CollisionGroups::new(1, u32::MAX)),
+                Collider3D::cuboid(vec3(1.0, 4.0, 4.0)).layer(CollisionGroups::new(1, u32::MAX)),
             ));
         },
         |ctx| {
@@ -524,7 +523,7 @@ fn shape_casts_stop_where_the_shape_first_touches() {
             let p = &ctx.physics3d;
             (
                 p.cast_sphere(Vec3::ZERO, 0.5, Vec3::X, 100.0, f),
-                p.cast_capsule(Vec3::ZERO, 1.0, 0.25, Vec3::X, 100.0, f),
+                p.cast_capsule(Vec3::ZERO, 1.5, 0.25, Vec3::X, 100.0, f),
                 // Too short to reach.
                 p.cast_sphere(Vec3::ZERO, 0.5, Vec3::X, 3.0, f),
                 // A query that doesn't touch the wall's group.
@@ -533,7 +532,7 @@ fn shape_casts_stop_where_the_shape_first_touches() {
                     0.5,
                     Vec3::X,
                     100.0,
-                    f.groups(CollisionGroups::new(u32::MAX, 1 << 3)),
+                    f.layers(CollisionGroups::new(u32::MAX, 1 << 3)),
                 ),
             )
         },
@@ -586,7 +585,7 @@ fn overlap_tests_find_what_is_inside() {
             ctx.physics3d
                 .overlap_box(vec3(10.0, 0.0, 0.0), Vec3::splat(2.0), Quat::IDENTITY, f, &mut boxed);
             ctx.physics3d
-                .overlap_capsule(vec3(0.0, 0.0, 10.0), 4.0, 0.5, f, &mut capsuled);
+                .overlap_capsule(vec3(0.0, 0.0, 10.0), 5.0, 0.5, f, &mut capsuled);
             (found, boxed, capsuled)
         },
     );
@@ -598,7 +597,7 @@ fn overlap_tests_find_what_is_inside() {
 #[test]
 fn convex_hulls_and_trimeshes_collide() {
     let mut rock = None;
-    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless(150, |ctx| {
+    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless_with(150, |ctx| {
         // A floor made of two triangles, and a pyramid dropped on it.
         let floor = ctx
             .physics3d
@@ -665,7 +664,7 @@ fn impulses_push_dynamic_bodies() {
                 assert!(ctx.physics3d.apply_impulse(e, vec3(2.0 * mass, 0.0, 0.0)));
             }
         })
-        .run_headless(51, |ctx| {
+        .run_headless_with(51, |ctx| {
             ball = Some(
                 ctx.world
                     .spawn((Transform3D::default(), RigidBody3D::dynamic(), Collider3D::sphere(0.5))),
@@ -708,7 +707,7 @@ fn walk(start: Vec3, speed: f32, ticks: u64, level: impl FnOnce(&mut Ctx) + 'sta
                 .for_each(|t| t.rotation = Quat::from_rotation_y(0.1) * t.rotation);
         })
         .physics3d(GRAVITY)
-        .run_headless(ticks, |ctx| {
+        .run_headless_with(ticks, |ctx| {
             level(ctx);
             player = Some(ctx.world.spawn((Transform3D::at(start), Character3D::new(1.8, 0.3))));
         });
@@ -751,6 +750,31 @@ fn a_character_cannot_walk_up_a_60_degree_slope() {
     });
     assert!(p.x < 0.5, "stopped at the foot of the slope: {p}");
     assert!(p.y < 0.6, "didn't climb: {p}");
+}
+
+#[test]
+fn a_character_walks_up_the_stairs_of_a_house() {
+    // Rise and tread of a common stair, of a comfortable one and of a steep
+    // old one, in metres.
+    for (rise, tread) in [(0.18, 0.28), (0.15, 0.32), (0.2, 0.25)] {
+        let (p, c) = walk(vec3(-2.0, 0.05, 0.0), 2.0, 300, move |ctx| {
+            ctx.world.spawn(floor());
+            for step in 0..12_u8 {
+                let (from, top) = (f32::from(step) * tread, (f32::from(step) + 1.0) * rise);
+                ctx.world.spawn((
+                    Transform3D::at(vec3(from + 10.0, top * 0.5, 0.0)),
+                    RigidBody3D::fixed(),
+                    Collider3D::cuboid(vec3(20.0, top, 10.0)),
+                ));
+            }
+        });
+        let top = 12.0 * rise;
+        assert!(
+            (p.y - top).abs() < 0.05,
+            "{rise} m by {tread} m: at {p}, the top is {top} m up"
+        );
+        assert!(c.grounded);
+    }
 }
 
 #[test]
@@ -801,7 +825,7 @@ fn a_character_stays_grounded_walking_downhill() {
                 }
             }
         })
-        .run_headless(220, |ctx| {
+        .run_headless_with(220, |ctx| {
             let m = ramp(&mut ctx.physics3d, 25.0);
             ctx.world
                 .spawn((Transform3D::default(), RigidBody3D::fixed(), Collider3D::mesh(m)));
@@ -844,7 +868,7 @@ fn a_character_jumps_and_lands() {
                     .y;
                 seen.set(seen.get().max(y));
             })
-            .run_headless(150, |ctx| {
+            .run_headless_with(150, |ctx| {
                 ctx.world.spawn(floor());
                 player = Some(
                     ctx.world
@@ -867,7 +891,7 @@ fn a_character_pushes_dynamic_bodies() {
             ctx.world.query::<&mut Character3D>().for_each(|c| c.velocity.x = 2.0);
         })
         .physics3d(GRAVITY)
-        .run_headless(150, |ctx| {
+        .run_headless_with(150, |ctx| {
             ctx.world.spawn(floor());
             ctx.world
                 .spawn((Transform3D::at(vec3(-1.0, 0.05, 0.0)), Character3D::new(1.8, 0.3)));
@@ -900,7 +924,7 @@ fn a_character_sets_off_triggers() {
                 .count();
             seen.set(seen.get() + n);
         })
-        .run_headless(100, |ctx| {
+        .run_headless_with(100, |ctx| {
             ctx.world.spawn(floor());
             ctx.world
                 .spawn((Transform3D::at(vec3(-2.0, 0.05, 0.0)), Character3D::new(1.8, 0.3)));
@@ -950,7 +974,7 @@ fn scenes_make_mesh_colliders_from_mesh_files_and_save_them_by_file() {
         Vec3::ZERO,
         move |ctx| {
             ctx.load_scene(&file_name).unwrap();
-            ctx.assets.save_scene(&ctx.world, &saved_name).unwrap();
+            ctx.save_scene(&saved_name).unwrap();
         },
         |ctx| {
             let top = |x: f32| {
@@ -1005,7 +1029,7 @@ fn world_saves_and_scenes_keep_scaled_mesh_colliders_by_mesh_file_and_scale() {
     Game::new("t", 1, 1)
         .data_dir(&dir)
         .physics3d(Vec3::ZERO)
-        .run_headless(1, move |ctx| {
+        .run_headless_with(1, move |ctx| {
             let house = ctx.load_collision_mesh("models/house.glb");
             for (x, scale) in [(0.0, tall), (10.0, mirrored)] {
                 ctx.world.spawn((
@@ -1024,8 +1048,8 @@ fn world_saves_and_scenes_keep_scaled_mesh_colliders_by_mesh_file_and_scale() {
                 RigidBody3D::fixed(),
                 Collider3D::scaled_mesh(made, Vec3::splat(2.0)),
             ));
-            ctx.storage.save_world(&ctx.world, "scaled").unwrap();
-            ctx.assets.save_scene(&ctx.world, &name).unwrap();
+            ctx.save_world("scaled").unwrap();
+            ctx.save_scene(&name).unwrap();
         });
     let json: serde_json::Value = serde_json::from_str(&scene_file.read()).unwrap();
     let mut shapes: Vec<_> = json["entities"]
@@ -1072,7 +1096,7 @@ fn world_saves_and_scenes_keep_scaled_mesh_colliders_by_mesh_file_and_scale() {
                     *slot.borrow_mut() = Some((tops, scales));
                 }
             })
-            .run_headless(2, load);
+            .run_headless_with(2, load);
         out.take().expect("ran the query")
     };
     let from_slot = loaded(Box::new(|ctx| ctx.load_world("scaled").unwrap()));
@@ -1110,7 +1134,7 @@ fn load_collision_mesh_makes_a_gltf_file_solid_in_one_call() {
                     Collider3D::mesh(mesh),
                 ));
             }
-            ctx.assets.save_scene(&ctx.world, &saved_name).unwrap();
+            ctx.save_scene(&saved_name).unwrap();
             // Each file and options once: loading again, or a scene naming the
             // same file, gives the same mesh.
             let again = ctx.load_collision_mesh("models/house.glb");
@@ -1235,7 +1259,7 @@ fn a_crowd_of_characters_moves_the_same_way_every_run() {
 #[test]
 fn try_load_collision_mesh_reports_a_missing_file_and_shares_the_plain_loaders_mesh() {
     use ponko::d3::CollisionMeshOptions;
-    Game::new("collision loaders", 1, 1).run_headless(0, |ctx| {
+    Game::new("collision loaders", 1, 1).run_headless_with(0, |ctx| {
         let mesh = ctx.load_collision_mesh("models/house.glb");
         assert_eq!(mesh, ctx.try_load_collision_mesh("models/house.glb").unwrap());
         assert_eq!(
@@ -1257,7 +1281,7 @@ fn try_load_collision_mesh_reports_a_missing_file_and_shares_the_plain_loaders_m
 #[test]
 #[should_panic(expected = "ponko:")]
 fn load_collision_mesh_panics_with_the_engine_message_for_a_missing_file() {
-    Game::new("collision loaders", 1, 1).run_headless(0, |ctx| {
+    Game::new("collision loaders", 1, 1).run_headless_with(0, |ctx| {
         ctx.load_collision_mesh("models/missing-collision-convention.glb");
     });
 }
@@ -1265,7 +1289,7 @@ fn load_collision_mesh_panics_with_the_engine_message_for_a_missing_file() {
 #[test]
 #[should_panic(expected = "ponko:")]
 fn load_collision_mesh_with_panics_with_the_engine_message_for_a_missing_file() {
-    Game::new("collision loaders", 1, 1).run_headless(0, |ctx| {
+    Game::new("collision loaders", 1, 1).run_headless_with(0, |ctx| {
         ctx.load_collision_mesh_with("models/missing-collision-convention.glb", Default::default());
     });
 }
@@ -1285,7 +1309,7 @@ fn crowd_walk(ticks: u64) -> Vec<(Vec3, bool)> {
             });
         })
         .physics3d(GRAVITY)
-        .run_headless(ticks, |ctx| {
+        .run_headless_with(ticks, |ctx| {
             let m = ramp(&mut ctx.physics3d, 20.0);
             ctx.world
                 .spawn((Transform3D::default(), RigidBody3D::fixed(), Collider3D::mesh(m)));
@@ -1322,15 +1346,24 @@ fn sleeping_queries_track_the_body_and_report_false_for_missing_bodies() {
         .sim_system(|ctx: &mut Ctx| {
             let entity = ctx.world.resource::<SleepingTestBody>().0;
             if ctx.physics3d.is_body_sleeping(entity) {
+                let velocity = ctx.world.get::<Velocity3D>(entity);
+                assert_eq!(velocity, Some(&Velocity3D::default()), "a sleeping body stands still");
                 assert!(ctx.physics3d.apply_impulse(entity, Vec3::X));
                 assert!(!ctx.physics3d.is_body_sleeping(entity));
                 ctx.world.resource_mut::<SleepingTestBody>().1 = true;
             }
         })
-        .run_headless(160, |ctx| {
-            let entity = ctx
-                .world
-                .spawn((Transform3D::default(), RigidBody3D::dynamic(), Collider3D::sphere(0.5)));
+        .run_headless_with(160, |ctx| {
+            let entity = ctx.world.spawn((
+                Transform3D::default(),
+                // Too slow to see: it falls asleep like this.
+                Velocity3D {
+                    linear: Vec3::X * 0.01,
+                    ..Velocity3D::default()
+                },
+                RigidBody3D::dynamic(),
+                Collider3D::sphere(0.5),
+            ));
             assert!(!ctx.physics3d.is_body_sleeping(entity));
             ctx.world.insert_resource(SleepingTestBody(entity, false));
         });
@@ -1359,7 +1392,7 @@ fn a_compound_of_primitives_collides_as_one_fixed_body() {
                     .is_none()
             );
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             use ponko::d3::{CollisionMeshData, Shape};
             assert!(CollisionMeshData::compound(&[]).is_none());
             assert!(
@@ -1400,7 +1433,7 @@ fn a_scaled_compound_does_not_leave_unscaled_collision_geometry() {
                     .is_none()
             );
         })
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             let data =
                 CollisionMeshData::compound(&[(Vec3::X * 2.0, Quat::IDENTITY, Shape::Sphere { radius: 0.5 })]).unwrap();
             let mesh = ctx.physics3d.add_mesh(&data);
@@ -1409,4 +1442,341 @@ fn a_scaled_compound_does_not_leave_unscaled_collision_geometry() {
                 Collider3D::scaled_mesh(mesh, vec3(2.0, 1.0, 1.0)),
             ));
         });
+}
+
+/// However a body leaves a sensor, the sensor hears it once, with the ids it
+/// had; a changed setting is no leaving.
+#[test]
+fn a_sensor_hears_every_body_leave_and_no_setting_change() {
+    type Change = fn(&mut Ctx, Entity);
+    let cases: [(&str, usize, Change); 4] = [
+        ("moved", 1, |ctx, e| {
+            ctx.world.get_mut::<Transform3D>(e).unwrap().position.x = 900.0
+        }),
+        ("despawned", 1, |ctx, e| assert!(ctx.world.despawn(e))),
+        ("collider removed", 1, |ctx, e| {
+            ctx.world.remove::<Collider3D>(e);
+        }),
+        ("friction and damping changed", 0, |ctx, e| {
+            ctx.world.get_mut::<Collider3D>(e).unwrap().friction = 0.9;
+            ctx.world.get_mut::<RigidBody3D>(e).unwrap().linear_damping = 1.0;
+        }),
+    ];
+    for (what, stops, change) in cases {
+        let heard = Rc::new(std::cell::RefCell::new((Vec::new(), Vec::new())));
+        let ids = Rc::new(std::cell::Cell::new(None));
+        let (log, body) = (heard.clone(), ids.clone());
+        Game::new("t", 1, 1)
+            .add(Phase::BeforePhysics, move |ctx: &mut Ctx| {
+                if ctx.time.sim_tick() == 6 {
+                    change(ctx, body.get().unwrap());
+                }
+            })
+            .physics3d(Vec3::ZERO)
+            .sim_system(move |ctx: &mut Ctx| {
+                let (started, stopped) = &mut *log.borrow_mut();
+                started.extend(ctx.events.read::<CollisionStarted>().iter().map(|c| (c.a, c.b)));
+                stopped.extend(ctx.events.read::<CollisionStopped>().iter().map(|c| (c.a, c.b)));
+            })
+            .run_headless_with(12, |ctx| {
+                let zone = Collider3D::sphere(10.0).sensor();
+                ctx.world.spawn((Transform3D::default(), RigidBody3D::fixed(), zone));
+                let ball = (Transform3D::default(), RigidBody3D::dynamic(), Collider3D::sphere(0.5));
+                ids.set(Some(ctx.world.spawn(ball)));
+            });
+        let (started, stopped) = &*heard.borrow();
+        assert_eq!((started.len(), stopped.len()), (1, stops), "{what}");
+        if let Some(&(a, b)) = stopped.first() {
+            let e = ids.get().unwrap();
+            assert!(a == e || b == e, "{what}: the id it had");
+        }
+    }
+}
+
+/// "The enemy touched me", though both are moved by the character
+/// controller. The ground they walk on isn't reported.
+#[test]
+fn two_characters_that_bump_into_each_other_are_reported() {
+    #[derive(Component)]
+    struct Hero;
+    #[derive(Component)]
+    struct Enemy;
+    let (touches, all) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let (seen, seen_all) = (touches.clone(), all.clone());
+    Game::new("t", 1, 1)
+        .sim_system(|ctx: &mut Ctx| {
+            ctx.world
+                .query::<(&mut Character3D, &Hero)>()
+                .for_each(|(c, _)| c.velocity.x = 2.0);
+        })
+        .physics3d(GRAVITY)
+        .sim_system(move |ctx: &mut Ctx| {
+            seen.set(seen.get() + ctx.touches::<Hero, Enemy>().count());
+            seen_all.set(seen_all.get() + ctx.events.read::<CollisionStarted>().len());
+        })
+        .run_headless_with(120, |ctx| {
+            ctx.world.spawn(floor());
+            let at = |x: f32| Transform3D::at(vec3(x, 0.05, 0.0));
+            ctx.world.spawn((at(-2.0), Character3D::new(1.8, 0.3), Hero));
+            ctx.world.spawn((at(0.0), Character3D::new(1.8, 0.3), Enemy));
+        });
+    assert_eq!((touches.get(), all.get()), (1, 1));
+}
+
+/// Moved by its transform, a platform carries a crate sideways, up and down,
+/// and round as well as one that its velocity turns.
+#[test]
+fn a_platform_moved_by_its_transform_carries_a_crate() {
+    #[derive(Clone, Copy, Component)]
+    struct Platform;
+    let ride = |way: Vec3, turn: f32, by_velocity: bool| {
+        let mut world = Game::new("t", 1, 1)
+            .physics3d(GRAVITY)
+            .sim_system(move |ctx: &mut Ctx| {
+                // It rests for a second first: a sleeping crate wakes up.
+                let gone = ((ctx.time.sim_time() as f32 - 1.0) / 2.0).clamp(0.0, 1.0);
+                let turning = if gone > 0.0 && gone < 1.0 { turn / 2.0 } else { 0.0 };
+                ctx.world
+                    .query::<(&Platform, &mut Transform3D, &mut Velocity3D)>()
+                    .for_each(|(_, t, v)| {
+                        if by_velocity {
+                            v.angular.y = turning;
+                        } else {
+                            t.position = way * gone;
+                            t.rotation = Quat::from_rotation_y(turn * gone);
+                        }
+                    });
+            })
+            .run_headless_with(200, move |ctx| {
+                let platform = Collider3D::cuboid(vec3(4.0, 0.2, 4.0));
+                ctx.world
+                    .spawn((Transform3D::default(), Platform, RigidBody3D::kinematic(), platform));
+                ctx.world.spawn((
+                    Transform3D::at(vec3(1.0, 0.3, 0.0)),
+                    RigidBody3D::dynamic(),
+                    Collider3D::cuboid(Vec3::splat(0.4)),
+                ));
+            });
+        let mut found = [Vec3::ZERO; 2];
+        world
+            .query::<(&Transform3D, Option<&Platform>)>()
+            .for_each(|(t, p)| found[usize::from(p.is_none())] = t.position);
+        assert_eq!(found[0], way, "exactly where it was put");
+        found[1] - vec3(1.0, 0.3, 0.0)
+    };
+    for way in [vec3(2.0, 0.0, 0.0), vec3(0.0, 2.0, 0.0), vec3(0.0, -2.0, 0.0)] {
+        let gone = ride(way, 0.0, false);
+        assert!((gone - way).length() < 0.2, "{way}: the crate went {gone}");
+    }
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let (moved, turned) = (ride(Vec3::ZERO, quarter, false), ride(Vec3::ZERO, quarter, true));
+    assert!(
+        (moved - turned).length() < 0.03,
+        "a quarter turn: {moved}, by velocity {turned}"
+    );
+    assert!(moved.z < -0.9, "{moved}");
+}
+
+/// Two seconds (100 steps) of a hero on ground that moves, from `at`; and the
+/// hero. `jumps`: after the first of them.
+fn on_moving_ground(at: Vec3, jumps: bool, ground: impl FnOnce(&mut Ctx) -> Entity + 'static) -> (World, Entity) {
+    let hero = Rc::new(Cell::new(None));
+    let setup = hero.clone();
+    let world = Game::new("t", 1, 1)
+        .physics3d(GRAVITY)
+        .sim_system(move |ctx: &mut Ctx| {
+            if let Some(&Walk(walk)) = ctx.world.get_resource::<Walk>() {
+                ctx.world.query::<&mut Character3D>().for_each(|c| c.velocity = walk);
+            }
+            if jumps && ctx.time.sim_tick() == 50 {
+                ctx.world.query::<&mut Character3D>().for_each(|c| c.velocity.y = 4.0);
+            }
+        })
+        .run_headless_with(100, move |ctx| {
+            let under = ground(ctx);
+            let hero = (Transform3D::at(at), Character3D::new(1.8, 0.3));
+            setup.set(Some(ctx.world.spawn(hero)));
+            ctx.world.insert_resource(Under(under));
+        });
+    (world, hero.get().unwrap())
+}
+
+struct Under(Entity);
+
+/// How the hero walks at every tick.
+#[derive(Clone, Copy)]
+struct Walk(Vec3);
+
+#[test]
+fn a_character_rides_what_it_stands_on() {
+    let slab = Collider3D::cuboid(vec3(8.0, 0.2, 8.0));
+    let at = vec3(1.0, 0.11, 0.0);
+    let platform = move |velocity: Velocity3D| {
+        move |ctx: &mut Ctx| {
+            ctx.world
+                .spawn((Transform3D::default(), RigidBody3D::kinematic(), slab, velocity))
+        }
+    };
+    for way in [vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.5, -1.0, 0.5)] {
+        let (mut world, hero) = on_moving_ground(at, false, platform(Velocity3D::linear(way)));
+        let gone = position(&mut world, hero) - at;
+        assert!((gone - way * 2.0).length() < 0.06, "{way}: went {gone}");
+        let c = *world.get::<Character3D>(hero).unwrap();
+        assert!(c.grounded && c.velocity.length() < 1e-3, "{c:?}");
+        assert!((c.ground_velocity - way).length() < 1e-3, "{c:?}");
+        assert_eq!(c.ground.map(|g| g.entity), Some(world.resource::<Under>().0));
+    }
+
+    // Walking on it adds up, whichever way it goes.
+    for walk in [vec3(-1.5, 0.0, 0.0), vec3(0.5, 0.0, 1.0)] {
+        let way = vec3(1.0, 0.5, 0.0);
+        let ground = platform(Velocity3D::linear(way));
+        let (mut world, hero) = on_moving_ground(at, false, move |ctx| {
+            ctx.world.insert_resource(Walk(walk));
+            ground(ctx)
+        });
+        let gone = position(&mut world, hero) - at;
+        assert!((gone - (way + walk) * 2.0).length() < 0.08, "{walk}: went {gone}");
+    }
+
+    // And on one that stands still.
+    let still = platform(Velocity3D::default());
+    let (mut world, hero) = on_moving_ground(at, false, move |ctx| {
+        ctx.world.insert_resource(Walk(vec3(1.0, 0.0, 0.0)));
+        still(ctx)
+    });
+    let gone = position(&mut world, hero).x - at.x;
+    assert!((gone - 2.0).abs() < 0.06, "went {gone}");
+
+    // Round with a disc: half a turn in two seconds, at the same distance.
+    let turning = Velocity3D {
+        angular: Vec3::Y * std::f32::consts::FRAC_PI_2,
+        ..Velocity3D::default()
+    };
+    let (mut world, hero) = on_moving_ground(at, false, platform(turning));
+    let there = position(&mut world, hero);
+    assert!((there - vec3(-1.0, 0.11, 0.0)).length() < 0.1, "{there}");
+
+    // On a crate that slides, and on a belt that stands still.
+    let (mut world, hero) = on_moving_ground(at, false, move |ctx| {
+        let body = RigidBody3D {
+            gravity_scale: 0.0,
+            lock_rotation: true,
+            ..RigidBody3D::dynamic()
+        };
+        let sliding = Velocity3D::linear(Vec3::X);
+        ctx.world.spawn((Transform3D::default(), body, slab, sliding))
+    });
+    let under = world.resource::<Under>().0;
+    let (crate_, there) = (position(&mut world, under), position(&mut world, hero));
+    assert!(
+        crate_.x > 1.0 && (there.x - 1.0 - crate_.x).abs() < 0.1,
+        "{crate_} {there}"
+    );
+    let (mut world, hero) = on_moving_ground(at, false, move |ctx| {
+        let belt = ponko::d3::ContactModifier::conveyor(vec3(1.5, 0.0, 0.0));
+        ctx.world
+            .spawn((Transform3D::default(), RigidBody3D::fixed(), slab, belt))
+    });
+    let there = position(&mut world, hero);
+    assert!((there.x - 4.0).abs() < 0.06, "{there}");
+
+    // It keeps the speed when it jumps off.
+    let (mut world, hero) = on_moving_ground(at, true, platform(Velocity3D::linear(vec3(2.0, 0.0, 0.0))));
+    let gone = position(&mut world, hero) - at;
+    assert!((gone.x - 4.0).abs() < 0.12, "{gone}");
+}
+
+#[test]
+fn move_character_rides_as_the_step_does() {
+    Game::new("t", 1, 1)
+        .physics3d(GRAVITY)
+        .sim_system(|ctx: &mut Ctx| {
+            // The way the last step went, worked out before it.
+            #[derive(Clone, Copy)]
+            struct Told(Vec3, Character3D);
+            let mut hero = None;
+            ctx.world
+                .query::<(Entity, &Transform3D, &Character3D)>()
+                .for_each(|(e, t, c)| hero = Some((e, t.position, *c)));
+            let (e, feet, mut c) = hero.unwrap();
+            if let Some(&Told(at, told)) = ctx.world.get_resource::<Told>() {
+                assert_eq!((feet, c), (at, told), "tick {}", ctx.time.sim_tick());
+            }
+            if ctx.time.sim_tick() > 2 {
+                let at = ctx.physics3d.move_character(e, &mut c, feet, ctx.time.dt());
+                ctx.world.insert_resource(Told(at, c));
+            }
+        })
+        .run_headless_with(60, |ctx| {
+            let round = Velocity3D {
+                linear: vec3(1.0, 0.5, 0.0),
+                angular: Vec3::Y,
+            };
+            let slab = Collider3D::cuboid(vec3(8.0, 0.2, 8.0));
+            ctx.world
+                .spawn((Transform3D::default(), RigidBody3D::kinematic(), slab, round));
+            let mut walks = Character3D::new(1.8, 0.3);
+            walks.velocity.z = 1.0;
+            ctx.world.spawn((Transform3D::at(vec3(1.0, 0.11, 0.0)), walks));
+        });
+}
+
+#[test]
+fn a_character_stands_up_only_where_there_is_room() {
+    let slab = |ctx: &mut Ctx, at: Vec3| {
+        ctx.world
+            .spawn((Transform3D::at(at), Collider3D::cuboid(vec3(6.0, 1.0, 6.0))))
+    };
+    let log = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = log.clone();
+    Game::new("t", 1, 1)
+        .physics3d(GRAVITY)
+        .sim_system(move |ctx: &mut Ctx| {
+            let tick = ctx.time.sim_tick();
+            ctx.world
+                .query::<(&Transform3D, &mut Character3D)>()
+                .for_each(|(t, c)| {
+                    seen.borrow_mut().push((t.position, c.cramped, c.stuck));
+                    if tick == 20 {
+                        c.height = 1.8;
+                    }
+                    c.velocity.x = if tick < 40 { 0.0 } else { 3.0 };
+                });
+        })
+        .run_headless_with(160, |ctx| {
+            for x in [0.0, 6.0, 12.0] {
+                slab(ctx, vec3(x, -0.5, 0.0));
+            }
+            slab(ctx, vec3(0.0, 1.8, 0.0)); // its underside at 1.3
+            ctx.world
+                .spawn((Transform3D::at(vec3(0.0, 0.02, 0.0)), Character3D::new(1.2, 0.3)));
+        });
+    let log = log.borrow();
+    assert!(!log[19].1 && log[30].1, "it says that there is no room");
+    for (at, cramped, stuck) in log.iter() {
+        assert!(at.y.abs() < 0.05 && !stuck, "{at}");
+        assert!(*cramped || at.x > 3.0 || at.x == 0.0, "it stands up outside: {at}");
+    }
+    let (at, cramped, _) = log[159];
+    assert!(at.x > 5.0 && !cramped, "it walked out and stood up: {at}");
+}
+
+#[test]
+fn a_character_inside_a_rock_says_that_it_is_stuck() {
+    let stuck = |feet: f32| {
+        let mut world = Game::new("t", 1, 1)
+            .physics3d(GRAVITY)
+            .run_headless_with(10, move |ctx| {
+                let rock = Collider3D::cuboid(vec3(8.0, 4.0, 8.0));
+                ctx.world.spawn((Transform3D::at(vec3(0.0, -2.0, 0.0)), rock));
+                ctx.world
+                    .spawn((Transform3D::at(vec3(0.0, feet, 0.0)), Character3D::new(1.8, 0.3)));
+            });
+        let mut stuck = None;
+        world.query::<&Character3D>().for_each(|c| stuck = Some(c.stuck));
+        stuck.unwrap()
+    };
+    assert!(stuck(-3.0));
+    assert!(!stuck(0.02), "on top of it");
 }

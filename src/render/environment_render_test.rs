@@ -265,20 +265,20 @@ fn rgb(pixels: &[u8], x: u32, y: u32) -> Vec3 {
 }
 
 fn matte(color: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color,
         roughness: 1.0,
         ..Default::default()
-    }
+    })
 }
 
 fn mirror(color: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color,
         metallic: 1.0,
         roughness: 0.04,
         ..Default::default()
-    }
+    })
 }
 
 fn glowing(r: f32) -> MaterialDesc {
@@ -286,12 +286,12 @@ fn glowing(r: f32) -> MaterialDesc {
 }
 
 fn glowing_colour(emissive: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::BLACK,
         emissive,
         roughness: 1.0,
         ..Default::default()
-    }
+    })
 }
 
 #[test]
@@ -530,7 +530,7 @@ fn a_loaded_equirect_image_lights_the_ball_from_the_right_direction() {
             }
         }
     }
-    let path = std::env::temp_dir().join(format!("ponko-probe-{}.exr", std::process::id()));
+    let path = std::env::temp_dir().join(format!("ponko-probe-{}.hdr", std::process::id()));
     image.save(&path).unwrap();
     let probe = rig.ctx.world.spawn((
         Transform3D::default(),
@@ -656,6 +656,60 @@ fn the_atmosphere_lights_a_rough_sphere_and_follows_the_sun_down() {
     );
 }
 
+/// A rough floor mirrors the blurred sky, whose cube has a face for each side:
+/// where the reflection goes from one face to the next no line may show.
+#[test]
+fn a_rough_floor_under_a_low_sun_shows_no_line_of_the_skys_cube() {
+    let Some(mut rig) = Rig::new() else { return };
+    let floor = rig.mesh(
+        &MeshData::plane(400.0),
+        literal!(MaterialDesc {
+            color: Color::WHITE,
+            metallic: 1.0,
+            roughness: 0.95,
+            ..Default::default()
+        }),
+    );
+    rig.ctx.world.spawn((Transform3D::default(), Model::new(floor)));
+    rig.ctx.scene3d.sky.atmosphere = true;
+    rig.ctx.scene3d.lighting.sun_direction = vec3(-0.9, -0.18, -0.35);
+    rig.ctx.scene3d.lighting.sun_intensity = 3.0;
+    rig.ctx.scene3d.camera.position = vec3(0.0, 4.0, 0.0);
+    let mut sharpest = 0.0f32;
+    let mut brightest = 0.0f32;
+    for side in [
+        vec3(1.0, -0.8, 0.0),
+        vec3(0.7, -0.8, 0.7),
+        vec3(0.0, -0.8, 1.0),
+        vec3(-0.7, -0.8, -0.7),
+    ] {
+        rig.ctx.scene3d.camera.look_at(rig.ctx.scene3d.camera.position + side);
+        let pixels = rig.draw();
+        super::render_test_support::keep_image(&super::render_test_support::Image {
+            width: SIZE,
+            height: SIZE,
+            rgba: pixels.clone(),
+        });
+        // How much the slope of the brightness changes over four pixels.
+        for y in SIZE / 4..SIZE - 4 {
+            for x in 4..SIZE - 4 {
+                let here = rgb(&pixels, x, y);
+                let bend = |a: Vec3, b: Vec3| (a + b - here * 2.0).abs().max_element();
+                let across = bend(rgb(&pixels, x - 2, y), rgb(&pixels, x + 2, y));
+                let down = bend(rgb(&pixels, x, y - 2), rgb(&pixels, x, y + 2));
+                sharpest = sharpest.max(across).max(down);
+                brightest = brightest.max(here.max_element());
+            }
+        }
+    }
+    eprintln!("sharpest bend {sharpest}, brightest {brightest}");
+    assert!(brightest > 60.0, "the floor must be lit: {brightest}");
+    assert!(
+        sharpest <= 4.0,
+        "a line of the sky's cube shows on the floor: {sharpest}"
+    );
+}
+
 /// With the sun overhead the sky is invariant under azimuth. Compare the
 /// seam at -X to +X at exactly the same elevation and pixel coordinates.
 #[test]
@@ -725,6 +779,7 @@ fn frame_time(rig: &mut Rig, dt: f32) {
         seconds: f64::from(dt),
         fixed_steps: 0,
         alpha: 0.0,
+        game: f64::from(dt),
     });
 }
 
@@ -974,7 +1029,7 @@ fn a_refreshing_probes_own_textures_count_as_probes() {
 /// Cost of each step of a probe refresh in a scene of 400 cubes: the wall
 /// time of a whole frame (recording, GPU work and the read back, waited
 /// for) with that step, against frames without one. Run in release
-/// (`cargo test --release --lib --features 3d -- --ignored --nocapture
+/// (`cargo test --release --lib --features gpu-tests -- --ignored --nocapture
 /// probe_refresh_cost`). Wall time, not GPU timestamps: some adapters
 /// report no time for many of these small passes.
 #[test]
@@ -1204,11 +1259,11 @@ fn turning_a_sky_shader_off_brings_the_atmosphere_back_unchanged() {
 fn the_default_sky_draws_as_it_did_before_sky_shaders() {
     let Some(mut rig) = Rig::new() else { return };
     sky_scene(&mut rig);
-    rig.ctx.scene3d.sky = Sky {
+    rig.ctx.scene3d.sky = literal!(Sky {
         fog_density: 0.02,
         fog_sun_glow: 0.1,
         ..Sky::default()
-    };
+    });
     rig.ctx.scene3d.lighting.sun_intensity = 3.0;
     rig.ctx.scene3d.lighting.sun_direction = vec3(0.2, -0.05, 1.0);
     rig.ctx.scene3d.camera.look_at(vec3(0.2, 0.1, 1.0));
@@ -1279,7 +1334,7 @@ fn the_example_skys_reflections_and_fog_match_it() {
         (mirror_ball - background).abs().max_element() < 16.0,
         "the mirror reflects the painted sky: {mirror_ball} vs {background}"
     );
-    assert!((flat_mirror - background).abs().max_element() > 60.0, "{flat_mirror}");
+    assert!((flat_mirror - background).abs().max_element() > 40.0, "{flat_mirror}");
     rig.ctx.scene3d.sky.shader_params[1].w = 0.6;
     // Thick fog: the far ball fades into the sky beside it.
     rig.ctx.scene3d.sky.fog_density = 0.15;

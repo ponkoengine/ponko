@@ -4,10 +4,10 @@
 //! See [2D skeletons](https://ponko.dev/guide/skeleton2d.html) in the guide.
 //!
 //! **Maturity: tested**, from the guide chapter `skeleton2d.md`. Game: none. Tests:
-//! `tests/skeleton2d*.rs`, `skeleton2d_render_test.rs`. Platforms: Linux, macOS and Windows,
-//! headless (the workspace tests in the list of checks). Graphics: offscreen render tests, required
-//! on Windows (DirectX 12 on the WARP software adapter) and run on Linux and macOS only where a GPU
-//! is found. Missing: a reference game that uses it.
+//! `crates/ponko_anim/tests`, `tests/skeleton2d*.rs`, `skeleton2d_render_test.rs`. Platforms:
+//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics:
+//! offscreen render tests, required on Windows (DirectX 12 on the WARP software adapter) and run on
+//! Linux and macOS only where a GPU is found. Missing: a reference game that uses it.
 //!
 //! - [`SkeletonData`]: the shared description: [`Bone`]s with their rest
 //!   [`BonePose`], [`Slot`]s that show one [`Attachment`] at a time (a rigid
@@ -48,7 +48,7 @@
 //! use ponko::skeleton2d::{BonePose, BoneTrack, Clip, Keyframe, Skeleton, SkeletonData, SpritePart};
 //! use std::sync::Arc;
 //!
-//! Game::new("puppet", 320, 240).run_headless(0, |ctx| {
+//! Game::new("puppet", 320, 240).run_headless_with(0, |ctx| {
 //!     let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
 //!     let mut data = SkeletonData::new();
 //!     let root = data.add_bone("root", None, BonePose::IDENTITY, 0.0);
@@ -72,31 +72,17 @@
 
 #![deny(missing_docs)]
 
-mod atlas;
-mod clip;
-mod data;
 pub(crate) mod draw;
-mod graph;
-mod json;
 mod library;
-mod path;
-mod physics;
-mod skeleton;
-mod spine;
+#[cfg(test)]
+mod spine_tests;
 
-pub use atlas::SpineAtlas;
-pub use clip::{
-    Bezier, BoneChannel, BoneTrack, ChannelTrack, Clip, Curve, DeformTrack, IkTrack, Keyframe, PathTrack, PhysicsTrack,
-    SlotTrack, TransformTrack,
-};
-
-pub use data::{
-    Attachment, Bone, BonePose, ClipId, ClipRef, ClippingMask, IkConstraint, MeshVertex, SkeletonData, SkeletonError,
-    SkinnedMesh, Slot, SpritePart, TransformConstraint,
-};
 pub(crate) use draw::draw_skeletons;
-pub use graph::{SkeletonGraph, SkeletonMotion, SkeletonState};
 pub(crate) use library::{SkeletonLibrary, library};
-pub use path::{PathConstraint, PathPosition, PathRotate, PathShape, PathSpacing};
-pub use physics::PhysicsConstraint;
-pub use skeleton::Skeleton;
+pub use ponko_anim::skeleton2d::{
+    Attachment, Bezier, Bone, BoneChannel, BonePose, BoneTrack, ChannelTrack, Clip, ClipId, ClipRef, ClippingMask,
+    Curve, DeformTrack, IkConstraint, IkTrack, Keyframe, MeshVertex, PathConstraint, PathPosition, PathRotate,
+    PathShape, PathSpacing, PathTrack, PhysicsConstraint, PhysicsTrack, Skeleton, SkeletonData, SkeletonError,
+    SkeletonGraph, SkeletonMotion, SkeletonState, SkinnedMesh, Slot, SlotTrack, SpineAtlas, SpritePart,
+    TransformConstraint, TransformTrack,
+};

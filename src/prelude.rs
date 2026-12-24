@@ -38,14 +38,17 @@
 //! ```
 pub use crate::actions;
 pub use crate::actions::{
-    Action, ActionId, ActionMap, ActionRef, Axis2Binding, AxisBinding, ButtonBinding, PressedInput,
+    Action, ActionId, ActionMap, ActionRef, Axis2Binding, AxisBinding, ButtonBinding, GamepadSelector, PressedInput,
 };
 pub use crate::assets::Assets;
 pub use crate::audio::{AudioBus, Playing, Sound, SoundParams};
+pub use crate::away::{PauseWhenAway, PlayerAway};
+#[cfg(feature = "3d")]
+pub use crate::blocks::{Block, BlockMap};
 pub use crate::camera::{CameraTarget, Rect};
 #[cfg(any(feature = "physics", feature = "physics3d"))]
 #[doc(no_inline)]
-pub use crate::collision::{BodyKind, CollisionStarted, CollisionStopped};
+pub use crate::collision::{BodyKind, CollisionLayers, CollisionStarted, CollisionStopped, Surface, SurfaceId};
 pub use crate::color::Color;
 pub use crate::ctx::Ctx;
 pub use crate::d2::Sprite;
@@ -54,22 +57,35 @@ pub use crate::d3;
 pub use crate::draw_space::DrawSpace;
 pub use crate::error::{Error, ErrorKind};
 pub use crate::events::Events;
-pub use crate::game::{ConfiguredGame, Game, IntoSystem, Phase, Plugin, SystemId, Systems};
+pub use crate::game::{Game, IntoSystem, Phase, Plugin, SystemId, Systems};
 pub use crate::handle::Handle;
 pub use crate::hierarchy::{CommandsHierarchy, WorldHierarchy};
-pub use crate::input::{Gamepad, GamepadAxis, GamepadButton, GamepadStick, Gesture, Key, MouseButton};
-#[cfg(feature = "3d")]
+pub use crate::input::{
+    Gamepad, GamepadAxis, GamepadButton, GamepadStick, Gesture, Key, MouseButton, MouseMotion, WheelAxis, WheelStep,
+};
+pub use crate::interact::{Usable, Used, Uses};
+pub use crate::level_memory::{BelongsToLevel, LevelMemory};
+pub use crate::look::{LevelLook, Look};
 pub use crate::math::Mat4;
-pub use crate::math::{Quat, UVec2, Vec2, Vec3, Vec4, uvec2, vec2, vec3, vec4};
+pub use crate::math::{IVec2, IVec3, Quat, UVec2, Vec2, Vec3, Vec4, ivec2, ivec3, uvec2, vec2, vec3, vec4};
+pub use crate::moving_platform::MovingPlatform;
+pub use crate::path::{Path, PathCurve, PathDone, PathEnd, PathFollower, PathSpot};
+pub use crate::pointer::{Clickable, Draggable};
 pub use crate::profile_scope;
 pub use crate::random::{Random, Rng};
-pub use crate::reflect::WorldReflect;
-pub use crate::scene::{Placement, PrefabParts};
-pub use crate::sheet::SpriteSheet;
-pub use crate::state::{in_stack, in_state};
+pub use crate::reflect::{Describe, WorldReflect};
+pub use crate::scene::{Placement, PrefabParts, SceneRoot};
+pub use crate::sequence::{Sequence, SequenceDone, SequenceSignal};
+pub use crate::sheet::{SpriteAnimator, SpriteClips, SpriteEvent, SpriteSheet};
+pub use crate::smooth::SmoothMotion;
+pub use crate::state::{DespawnOnExit, in_stack, in_state};
+pub use crate::table::Table;
 pub use crate::text::{Font, TextParams, TextShaping};
 pub use crate::texture::{DrawParams, Texture, TextureFilter};
-pub use crate::time::{Time, Turns};
+pub use crate::time::{RealTime, Time, Turns};
+pub use crate::timers::{Cooldown, Lifetime, Recent, Repeat};
+pub use crate::tween::{CommandsTweens, Ease, Tween, TweenDone, WorldTweens};
+pub use crate::wipe::ScreenWipe;
 pub use crate::{d2, systems};
 pub use ponko_ecs::{Added, Changed, Commands, Component, Entity, HookWorld, Or, Query, Tick, With, Without, World};
 pub use serde_json::json;
@@ -77,3 +93,15 @@ pub use serde_json::json;
 #[cfg(feature = "3d")]
 pub use crate::render::Model;
 pub use crate::ui::{Ui, UiEvent, UiId, UiLayout};
+
+/// `Default::default()`, shorter: for the settings you don't name.
+///
+/// ```
+/// use ponko::prelude::*;
+/// let quiet = SoundParams { volume: 0.3, ..default() };
+/// assert_eq!(quiet.speed, 1.0);
+/// ```
+#[must_use]
+pub fn default<T: Default>() -> T {
+    T::default()
+}

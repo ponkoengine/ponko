@@ -17,6 +17,14 @@ a reference lobby server for that, in three pieces:
 - **`LobbyServer`**, the same server as a library, for a server of your own
   with your own matchmaking and host migration rules.
 
+A game built on [replication](replication.md) doesn't need to touch the client
+at all: with the server's address in `Game::lobby`,
+`ctx.net.host(HostOptions::new().code())` opens a room and `ctx.net.join(code, name)`
+enters it ([A code instead of an address](replication.md#a-code-instead-of-an-address)).
+Browsers enter with the same codes: run the server with `LOBBY_WEB`, as below.
+The rest of this page is for running the server, and for games that want
+matchmaking or rooms of their own.
+
 It is a *reference* server: small, readable, limited against abuse, meant to
 run as it is for a small game or to start your own from. Read
 [what it is not](#what-it-is-not) before you put it on the internet, and
@@ -32,10 +40,15 @@ LOBBY_WEB=0.0.0.0:7701 cargo run -p ponko_lobby   # and browsers on ws://
 | Setting | Default | What |
 |---|---|---|
 | `LOBBY_UDP` | `0.0.0.0:7700` | Where clients connect over UDP |
-| `LOBBY_WEB` | empty: off | Browser clients over WebSocket (`ws://`; put a TLS proxy in front for `wss://`, as in [the browser chapter](networking.md#in-the-browser)) |
+| `LOBBY_WEB` | empty: off | Browser clients over WebSocket (`ws://`; put a TLS proxy in front for `wss://`, as in [the browser chapter](lockstep.md#in-the-browser)) |
 | `LOBBY_STUN` | empty: off | Answers STUN requests on this UDP address (usually `0.0.0.0:3478`), for [WebRTC peers](webrtc.md#stun-turn-and-nats) |
 | `LOBBY_TRUSTED_PROXIES` | empty: none | Reverse proxies in front of `LOBBY_WEB` (addresses or ranges, such as `127.0.0.1,10.0.0.0/8`) whose `X-Forwarded-For` header the server believes, so browsers' limits count per player (see [Behind a proxy](#behind-a-proxy)) |
 | `LOBBY_MAX_CLIENTS` | 1024 | Clients the UDP endpoint takes |
+| `LOBBY_RELAY_KIB` | 256 | KiB a second one address may send through the relay, and twice that at once ([how much a game needs](#game-sessions-through-the-relay)) |
+| `LOBBY_ADDRESS_CONNECTIONS` | 16 | Connections one address may hold; players behind the same router count together |
+| `LOBBY_ROOM_SIZE` | 16 | Members in the largest room |
+| `LOBBY_IDLE_SECS` | 60 | Closes a connection that is in no room and no queue for this long |
+| `LOBBY_ROOM_IDLE_MINS` | 720 (12 h) | Closes a room after this long without a request or relay message; keep it longer than a match (see [Direct or relayed](#direct-or-relayed)) |
 | `LOBBY_HZ` | 100 | Polls per second; a relayed message waits at most one poll |
 | `LOBBY_REPORT_SECS` | 10 | How often it logs a `lobby_report` line; 0: never |
 
@@ -68,7 +81,7 @@ memory. Publish the UDP port as UDP and the WebSocket port as TCP.
 ## The client
 
 Turn on the engine's `lobby` feature, then own a `LobbyClient` and poll it
-every frame, as you would a [message endpoint](networking.md#application-messages-rust):
+every frame, as you would a [message endpoint](messages.md):
 
 <div class="lang-pair">
 <div>
@@ -127,6 +140,9 @@ authority with it: the new host takes over the simulation from what it
 has. A rule may also close the room instead (every member gets
 `Left(LeaveReason::RoomClosed)`), for games whose host can't hand over.
 
+A game with `ctx.net` and replication does all of this with
+[one line](replication.md#when-the-host-leaves).
+
 ### Matchmaking
 
 `lobby.queue("duel", 2, rating)` waits in the queue named `duel` for a room
@@ -140,8 +156,8 @@ the room, and `cancel_queue` leaves the queue. The `rating` is for a
 
 The lobby only introduces players. Once in a room they can play:
 
-- **directly**: the host runs a [message endpoint](networking.md#application-messages-rust)
-  or a [lockstep session](networking.md#host-and-join), puts its public
+- **directly**: the host runs a [message endpoint](messages.md)
+  or a [lockstep session](lockstep.md#host-and-join), puts its public
   address in the room's text, and the others join it. Fastest, but the
   host's port must be reachable (port forwarding, no strict NAT);
 - **through the relay**: a [relay session](#game-sessions-through-the-relay)
@@ -154,6 +170,11 @@ The lobby only introduces players. Once in a room they can play:
   setup messages and, with `LOBBY_STUN`, tells players their public
   addresses; then the players connect directly, also from browsers and
   behind most home routers. See [Peer to peer over WebRTC](webrtc.md).
+
+Players who connect directly or peer to peer say nothing to the lobby
+during a match. Keep polling the lobby client all the same: the room stays
+open, so friends can still join with its code and the host can still
+migrate. A member who stops polling leaves the room after 10 s.
 
 The relay forwards **opaque bytes**: the server never reads, checks or
 keeps them. It only checks that sender and receiver are in the same room,
@@ -169,17 +190,17 @@ one room. Once the room is complete, the room's host hosts and the others
 join it:
 
 ```rust
-use ponko::net::Net;
+use ponko::net::Lockstep;
 use ponko::net::lobby::LobbyClient;
 use ponko::prelude::*;
 
-# fn run(lobby: LobbyClient) -> std::io::Result<()> {
+# fn run(lobby: LobbyClient) -> Result<(), ponko::prelude::Error> {
 // Every member, once in the room (LobbyEvent::Joined) and it is full:
 let players = lobby.room().map_or(2, |room| room.members.len());
 let net = if lobby.is_host() {
-    Net::host_relay(lobby, players)?.input_delay(6)
+    Lockstep::host_relay(lobby, players)?.input_delay(6)
 } else {
-    Net::join_relay(lobby)? // joins the room's host
+    Lockstep::join_relay(lobby)? // joins the room's host
 };
 let game = Game::new("arena", 640, 360).lockstep(net);
 # let _ = game;
@@ -204,9 +225,26 @@ as over UDP. What that costs:
   (10 ms at `LOBBY_HZ=100`). Give a lockstep session a larger
   `input_delay` than on a local network.
 - **The relay budget**: session traffic counts towards the sender's relay
-  limit (256 KiB a second per address by default). A lockstep host sends
-  every input to every member, so a full 8-player session at 60 Hz with
-  large inputs may need a larger `relay_bytes_per_second`.
+  limit, 256 KiB a second per address by default (`LOBBY_RELAY_KIB`). The
+  host sends to everyone, so nearly all of it is the host's, and a message to
+  everyone counts once for each of them. With replication a host would like
+
+  `clients × (budget + about 3 KiB)` a second:
+
+  | Clients | At the default budget (64 KiB) | At `.budget(32 * 1024)` |
+  |---|---|---|
+  | 4 | 268 KiB | 140 KiB |
+  | 7 | 469 KiB | 245 KiB |
+  | 15 (a full room of 16) | 1005 KiB | 525 KiB |
+
+  A replication host knows the server's limit and shares it: with more
+  clients than it carries, each gets a smaller budget and nothing is
+  dropped. Things far away are then sent less often. For larger rooms at the
+  full budget, set `LOBBY_RELAY_KIB=1024`. A lockstep host sends every input to every member: small, unless
+  the inputs are large. Whoever sends too much anyway gets a
+  `LobbyEvent::RelayLimited` with how much was dropped, and
+  `LobbyClient::relay_dropped()` adds it up. For the server's own line, add
+  up its rooms: it receives and sends all of it.
 - **Host migration**: if the room's host leaves (or loses its lobby
   connection), the server tells the room, and the session ends as soon as
   that news arrives, without waiting for the silence timeout: a lockstep
@@ -216,13 +254,13 @@ as over UDP. What that costs:
 - **A member who leaves** is dropped the same way: a message host sees
   `Disconnected` for that client (`left the lobby room`) and keeps the
   others; a lockstep host frees the player's slot and plays on
-  ([leaving and coming back](networking.md#leaving-and-coming-back)).
+  ([leaving and coming back](lockstep.md#leaving-and-coming-back)).
 - **Leaving the room** or losing the lobby connection ends the session at
   once: a lockstep session is lost with the reason, and a message
   endpoint's `poll` returns `ConnectionAborted`.
 - **Packet size**: a session sends up to 1504 bytes at once through the
   relay, so the server's `max_relay_bytes` must be at least that (4096 by
-  default); below it, `host_relay` and `join_relay` return `InvalidInput`.
+  default); below it, `host_relay` and `join_relay` return `ErrorKind::Invalid`.
 
 Tested through the real server with in-memory links that delay, reorder
 and lose packets, and over UDP on this machine
@@ -263,15 +301,15 @@ Every limit is a field of `LobbyLimits`; each one has a test in
 | Limit | Default | Over it |
 |---|---|---|
 | Requests per address (create, join, leave, queue, ...) | 10 a second, bursts of 20 | Refused with `RateLimited` (told at most once a second) |
-| Relay bytes per address | 256 KiB a second, bursts of 512 KiB | Dropped (counted in `relay_dropped`) |
-| Connections per address | 16 | Refused with `TooManyConnections`, then closed |
+| Relay bytes per address (`LOBBY_RELAY_KIB`) | 256 KiB a second, bursts of 512 KiB; a message to everyone counts for each | Dropped (counted in `relay_dropped`), and the sender told `RelayLimited` at most once a second |
+| Connections per address (`LOBBY_ADDRESS_CONNECTIONS`) | 16 | Refused with `TooManyConnections`, then closed |
 | Request size | 1 KiB | Refused with `TooLarge` |
 | Relay payload | 4 KiB (the client checks it too) | Dropped |
-| Room size | 16 | Refused with `BadSize` |
+| Room size (`LOBBY_ROOM_SIZE`) | 16 | Refused with `BadSize` |
 | Room text, queue name | 256 bytes | Refused with `TooLarge` |
 | Rooms | 10 000 | Refused with `ServerFull` |
-| Idle connection: in no room and no queue | 60 s | Told `Left(Idle)`, then closed |
-| Idle room: no request or relay message from any member | 10 min | Members told `Left(Idle)`, room closed |
+| Idle connection: in no room and no queue (`LOBBY_IDLE_SECS`) | 60 s | Told `Left(Idle)`, then closed |
+| Idle room: no request or relay message from any member (`LOBBY_ROOM_IDLE_MINS`) | 12 h | Members told `Left(Idle)`, room closed |
 | Silent link: no packet at all (a client that vanished, a half-open connection) | 10 s | Dropped by the endpoint, the member leaves its room |
 | WebSocket handshake | 5 s, 64 at once | Connection closed |
 | WebSocket connection that sends no packet | 30 s | Connection closed |
@@ -313,8 +351,8 @@ through a small reverse proxy that adds the header.
   them, and one process is one lobby (no sharing between servers).
 - **No anti-cheat and no game rules.** The relay forwards bytes it never
   reads; the host's game decides what is true.
-- **No encryption or authentication.** Like the engine's UDP transports,
-  traffic is plain: run it on a trusted network or behind a secure tunnel,
+- **No encryption or accounts.** Like the engine's UDP transports,
+  traffic is readable: run it on a trusted network or behind a secure tunnel,
   and serve browsers through a TLS proxy.
 - **Room codes are not secrets.** Anyone may try codes (at the request
   rate); a private game needs a check of its own after joining.
@@ -399,7 +437,7 @@ and the opaque payload), over the engine's message endpoint.
 `_members`, `_room_meta`, `_disconnect` and `_free`, and `ponko::lobby` in
 C++, are the client. A native game joins over UDP only:
 `LobbyClient::join_web` is Rust-only, so a C or C++ game built for the
-web has no lobby client. Relay sessions (`Net::host_relay`, `join_relay`,
+web has no lobby client. Relay sessions (`Lockstep::host_relay`, `join_relay`,
 `NetMessages::host_relay`, `join_relay`) are Rust-only for now: a C or
 C++ game relays its own packets with `ponko_lobby_relay`. The server is
 Rust: a native game talks to `ponko-lobby` as it is.

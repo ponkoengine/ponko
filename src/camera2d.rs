@@ -4,7 +4,9 @@
 
 use glam::{Mat4, Vec2, vec4};
 
+use crate::camera::follow2d::PixelPerfect2D;
 use crate::camera::{Rect, RenderLayers, Viewport};
+use crate::color::Color;
 
 /// Which part of the world the window shows: [`ctx.camera`](crate::ctx::Ctx::camera).
 ///
@@ -38,9 +40,36 @@ pub struct Camera2D {
     /// other layers (see [`Graphics::set_layers`](crate::gfx::Graphics::set_layers))
     /// don't show through it.
     pub layers: RenderLayers,
+    /// Show exactly the picture the game is made for, with bars of this color
+    /// around it. Set by [`Game::with_bars`](crate::game::Game::with_bars); a game
+    /// may offer it as a setting. The main camera's counts for every view.
+    pub bars: Option<Color>,
     /// The window's size in logical pixels, kept up to date by the engine;
     /// its part of it comes from `rect`.
     window: Vec2,
+    /// Physical pixels per logical pixel of the window.
+    density: f32,
+    /// The size the game is made for, if it is shown larger in a larger
+    /// window.
+    made_for: Option<MadeFor>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum MadeFor {
+    /// By whole steps (`Game::pixel_art`).
+    Pixels(PixelPerfect2D),
+    /// By any (`WindowFit::Scale`).
+    Size(Vec2),
+}
+
+impl MadeFor {
+    /// The zoom that shows all of it in a window.
+    fn zoom(self, window: Vec2, density: f32) -> f32 {
+        match self {
+            Self::Pixels(pixels) => pixels.zoom_at_density(window, density),
+            Self::Size(size) => (window / size.max(Vec2::ONE)).min_element().max(1e-3),
+        }
+    }
 }
 
 impl Camera2D {
@@ -53,19 +82,138 @@ impl Camera2D {
             zoom: 1.0,
             rect: Viewport::FULL,
             layers: RenderLayers::ALL,
+            bars: None,
             window: viewport,
+            density: 1.0,
+            made_for: None,
         }
     }
 
     /// Learns the window's size (its part of it comes from its
     /// [`rect`](Self::rect)).
-    pub(crate) fn place(&mut self, window: Vec2) {
+    pub(crate) fn place(&mut self, window: Vec2, density: f32) {
+        if self.window == window && self.density == density {
+            return;
+        }
+        let Some(made_for) = self.made_for else {
+            self.window = window;
+            self.density = density;
+            return;
+        };
+        // The same world point stays in the middle, and what the game
+        // zoomed in by stays too.
+        let center = self.center();
+        let zoomed = self.zoom / made_for.zoom(self.window, self.density);
         self.window = window;
+        self.density = density;
+        self.zoom = made_for.zoom(window, density) * zoomed;
+        self.look_at(center);
+    }
+
+    /// Shows the world in whole window pixels per art pixel from now on
+    /// (`Game::pixel_art`), with the art's first screen in the middle.
+    pub(crate) fn set_pixel_art(&mut self, pixels: PixelPerfect2D) {
+        self.made_for = Some(MadeFor::Pixels(pixels));
+        self.zoom = self.whole_zoom();
+        self.look_at(pixels.resolution / 2.0);
+    }
+
+    /// Shows the world larger in a window larger than `size`, which it is
+    /// made for (`WindowFit::Scale`), with its first screen in the middle.
+    pub(crate) fn set_drawn_for(&mut self, size: Vec2) {
+        self.made_for = Some(MadeFor::Size(size));
+        self.zoom = self.whole_zoom();
+        self.look_at(size / 2.0);
+    }
+
+    /// Has what it shows made for another size, in the same way: the middle
+    /// and what the game zoomed in by stay.
+    pub(crate) fn change_drawn_for(&mut self, size: Vec2) {
+        let made_for = match self.made_for {
+            None => return,
+            Some(MadeFor::Pixels(pixels)) => MadeFor::Pixels(PixelPerfect2D {
+                resolution: size,
+                ..pixels
+            }),
+            Some(MadeFor::Size(_)) => MadeFor::Size(size),
+        };
+        let center = self.center();
+        let zoomed = self.zoom / self.whole_zoom();
+        self.made_for = Some(made_for);
+        self.zoom = self.whole_zoom() * zoomed;
+        self.look_at(center);
+    }
+
+    /// The zoom that shows the world at its own size: 1, or what
+    /// `Game::pixel_art` and `Game::window_fit` make of the window.
+    pub(crate) fn whole_zoom(&self) -> f32 {
+        self.made_for
+            .map_or(1.0, |made_for| made_for.zoom(self.window, self.density))
+    }
+
+    /// Where the world is drawn from: for pixel art the display's pixel
+    /// nearest to `position`, so all art pixels stay the same size. Not the
+    /// nearest art pixel: the camera would move in jumps of one, and what it
+    /// follows would shake against it.
+    fn drawn_position(&self) -> Vec2 {
+        match self.made_for {
+            Some(MadeFor::Pixels(pixels)) => pixels.snap_point(self.position, self.zoom * self.density),
+            _ => self.position,
+        }
+    }
+
+    /// Physical pixels per logical pixel of the window.
+    pub(crate) fn density(&self) -> f32 {
+        self.density
     }
 
     /// Its part of the window's top-left corner, in logical pixels.
     fn origin(&self) -> Vec2 {
-        self.rect.pixels(self.window).min
+        self.screen_rect().min
+    }
+
+    /// The part of the window, in logical pixels, that the picture has: all
+    /// of it, unless there are [bars](Self::bars) around it.
+    pub(crate) fn picture(&self) -> Option<Rect> {
+        self.bars?;
+        Some(match self.made_for? {
+            MadeFor::Pixels(pixels) => pixels.picture(self.window, self.density),
+            MadeFor::Size(size) => {
+                let physical = self.window * self.density;
+                let size = (size * MadeFor::Size(size).zoom(physical, 1.0)).round().min(physical);
+                let min = ((physical - size) / 2.0).floor().max(Vec2::ZERO);
+                Rect {
+                    min: min / self.density,
+                    max: (min + size) / self.density,
+                }
+            }
+        })
+    }
+
+    /// The world size of one of the display's pixels, in a pixel-art game.
+    pub(crate) fn pixel(&self) -> Option<f32> {
+        let pixels = matches!(self.made_for, Some(MadeFor::Pixels(_)));
+        pixels.then(|| 1.0 / (self.zoom * self.density).max(1e-6))
+    }
+
+    /// What the renderer draws this camera with, clearing to `clear`.
+    pub(crate) fn frame(&self, clear: Option<crate::color::Color>) -> crate::render::viewport::Camera2DFrame {
+        crate::render::viewport::Camera2DFrame {
+            view_proj: self.view_proj(),
+            rect: self.window_part(),
+            layers: self.layers.0,
+            clear,
+        }
+    }
+
+    /// Its part of the window, with bars counted.
+    pub(crate) fn window_part(&self) -> Viewport {
+        if self.picture().is_none() {
+            return self.rect;
+        }
+        let (r, window) = (self.screen_rect(), self.window.max(Vec2::ONE));
+        let (min, size) = (r.min / window, r.size() / window);
+        Viewport::new(min.x, min.y, size.x, size.y)
     }
 
     /// The part of the window it draws into, in logical pixels (the whole
@@ -73,13 +221,22 @@ impl Camera2D {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Duel", 800, 600).run_headless(1, |ctx| {
+    /// Game::new("Duel", 800, 600).run_headless_with(1, |ctx| {
     ///     assert_eq!(ctx.camera.screen_rect(), Rect::new(0.0, 0.0, 800.0, 600.0));
     /// });
     /// ```
     #[must_use]
     pub fn screen_rect(&self) -> Rect {
-        self.rect.pixels(self.window)
+        match self.picture() {
+            None => self.rect.pixels(self.window),
+            Some(picture) => {
+                let part = self.rect.pixels(picture.size());
+                Rect {
+                    min: picture.min + part.min,
+                    max: picture.min + part.max,
+                }
+            }
+        }
     }
 
     /// The size in pixels of the part of the window it draws into: the
@@ -94,7 +251,7 @@ impl Camera2D {
     /// ```
     #[must_use]
     pub fn viewport(&self) -> Vec2 {
-        self.rect.pixels(self.window).size()
+        self.screen_rect().size()
     }
 
     /// The world point under window pixel `screen`.
@@ -110,7 +267,7 @@ impl Camera2D {
     /// ```
     #[must_use]
     pub fn screen_to_world(&self, screen: Vec2) -> Vec2 {
-        self.position + (screen - self.origin()) / self.zoom
+        self.drawn_position() + (screen - self.origin()) / self.zoom
     }
 
     /// The window pixel where world point `world` appears.
@@ -124,7 +281,7 @@ impl Camera2D {
     /// ```
     #[must_use]
     pub fn world_to_screen(&self, world: Vec2) -> Vec2 {
-        self.origin() + (world - self.position) * self.zoom
+        self.origin() + (world - self.drawn_position()) * self.zoom
     }
 
     /// The world point in the middle of the window.
@@ -175,6 +332,39 @@ impl Camera2D {
         self.position = anchor - (screen - self.origin()) / self.zoom;
     }
 
+    /// Shows all of `area` (world units), as large as it fits and centered
+    /// in `room` (window pixels), whatever the window's size: for a game with
+    /// a fixed field. Call it every frame, so it follows a window that is
+    /// resized and a phone that is turned; with
+    /// [`ctx.window.safe_area()`](crate::window::WindowService::safe_area) as
+    /// the room, the field keeps clear of a notch. What is left over of the
+    /// window shows what is around the field: draw a background in it to make
+    /// its edge visible.
+    ///
+    /// In a window the field's own size nothing changes: zoom 1, the field's
+    /// corner in the window's. An empty `area` or `room` leaves the camera
+    /// as it is. For pixel art, which has to grow by whole numbers, use
+    /// [`Game::pixel_art`](crate::game::Game::pixel_art) instead.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let field = Rect::new(0.0, 0.0, 800.0, 600.0);
+    /// // A phone held upright.
+    /// Game::new("Field", 400, 800).run_headless_with(1, move |ctx| {
+    ///     ctx.camera.fit(field, ctx.window.safe_area());
+    ///     assert_eq!(ctx.camera.zoom, 0.5);
+    ///     assert_eq!(ctx.camera.world_to_screen(field.min), vec2(0.0, 250.0));
+    ///     assert_eq!(ctx.camera.world_to_screen(field.max), vec2(400.0, 550.0));
+    /// });
+    /// ```
+    pub fn fit(&mut self, area: Rect, room: Rect) {
+        let zoom = (room.size() / area.size()).min_element();
+        if zoom.is_finite() && zoom > 0.0 {
+            self.zoom = zoom;
+            self.position = area.center() - (room.center() - self.origin()) / zoom;
+        }
+    }
+
     /// The part of the world the window shows.
     ///
     /// ```
@@ -185,9 +375,10 @@ impl Camera2D {
     /// ```
     #[must_use]
     pub fn visible_rect(&self) -> Rect {
+        let min = self.drawn_position();
         Rect {
-            min: self.position,
-            max: self.position + self.viewport() / self.zoom,
+            min,
+            max: min + self.viewport() / self.zoom,
         }
     }
 
@@ -195,14 +386,21 @@ impl Camera2D {
     pub(crate) fn view_proj(&self) -> Mat4 {
         let size = self.viewport().max(Vec2::ONE);
         let (sx, sy) = (2.0 * self.zoom / size.x, -2.0 * self.zoom / size.y);
+        let position = self.drawn_position();
         Mat4::from_cols(
             vec4(sx, 0.0, 0.0, 0.0),
             vec4(0.0, sy, 0.0, 0.0),
             vec4(0.0, 0.0, 1.0, 0.0),
-            vec4(-1.0 - self.position.x * sx, 1.0 - self.position.y * sy, 0.0, 1.0),
+            vec4(-1.0 - position.x * sx, 1.0 - position.y * sy, 0.0, 1.0),
         )
     }
 }
+
+mod seen;
+pub(crate) use seen::{Seen2D, View2D};
+
+#[cfg(test)]
+mod pixel_art_tests;
 
 #[cfg(test)]
 mod tests {
@@ -225,7 +423,7 @@ mod tests {
     fn a_camera_in_part_of_the_window_converts_from_that_part() {
         let mut c = cam();
         c.rect = Viewport::split(2, 1);
-        c.place(Vec2::new(800.0, 600.0));
+        c.place(Vec2::new(800.0, 600.0), 1.0);
         assert_eq!(c.viewport(), Vec2::new(400.0, 600.0));
         assert_eq!(c.screen_rect(), Rect::new(400.0, 0.0, 400.0, 600.0));
         c.position = Vec2::new(10.0, 20.0);

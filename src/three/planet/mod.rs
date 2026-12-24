@@ -76,7 +76,6 @@ fn surface(s: Surface) -> Surface {
 /// New fields may be added in any release: start from
 /// [`PlanetLook::default`] and the `with_*` methods.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct PlanetLook {
     /// The colour of the ground's own light at night (sRGB). Default a
     /// warm sodium orange.
@@ -131,7 +130,7 @@ impl PlanetLook {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::planet::{planet_material, PlanetLook};
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let ground = planet_material(ctx, PlanetLook::default().with_night_strength(6.0));
 ///     let _ = ground;
 /// });

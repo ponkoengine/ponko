@@ -295,7 +295,7 @@ def test_modules(files):
     for f in files:
         code = code_only(f.read_text(encoding='utf-8'))
         here = f.parent if f.name in ('mod.rs', 'lib.rs', 'main.rs') else f.parent / f.stem
-        for m in re.finditer(r'\bmod\s+(\w+)\s*;', code):
+        for m in re.finditer(r'(?:\bpub(?:\([^)]*\))?\s+)?\bmod\s+(\w+)\s*;', code):
             if is_test_attr(attributes_before(code, m.start())):
                 found.update(p for p in (here / f'{m.group(1)}.rs', here / m.group(1) / 'mod.rs') if p.exists())
                 found.update((here / m.group(1)).rglob('*.rs'))

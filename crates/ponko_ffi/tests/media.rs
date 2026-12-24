@@ -1,5 +1,8 @@
 //! Shapes, UI widgets, fonts, sound, screenshots and turns through the C API.
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::text_params;
 use std::ffi::{CStr, c_void};
 use std::ptr::{null, null_mut};
 
@@ -76,7 +79,7 @@ unsafe extern "C" fn draw_everything(ctx: *mut PonkoCtx, user: *mut c_void) {
             ),
             PONKO_OK
         );
-        let mut params = ponko_text_params_default();
+        let mut params = text_params();
         params.size = 32.0;
         assert_eq!(ponko_ctx_draw_text_ex(ctx, c"big".as_ptr(), v, &params), PONKO_OK);
         assert_eq!(ponko_ctx_save_screenshot(ctx, c"never-written.png".as_ptr()), PONKO_OK);
@@ -273,6 +276,10 @@ unsafe extern "C" fn edit_and_watch(ctx: *mut PonkoCtx, user: *mut c_void) {
             assert_eq!(ponko_ctx_load_texture(ctx, h.path.as_ptr(), &mut t), PONKO_OK);
             h.texture = Some(t);
         }
+        let t = h.texture.unwrap();
+        let mut size = std::mem::zeroed();
+        assert_eq!(ponko_ctx_texture_size(ctx, t, &mut size), PONKO_OK);
+        assert_eq!((size.x, size.y), (t.width as f32, t.height as f32));
         let (mut list, mut n) = (null(), 0);
         assert_eq!(ponko_ctx_reloaded_textures(ctx, &mut list, &mut n), PONKO_OK);
         if n > 0 {

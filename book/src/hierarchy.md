@@ -122,9 +122,9 @@ and it is saved.
 
 ## Transforms
 
-`systems::follow_attachments` runs `update_hierarchy` once per tick: add
-it after the systems that move things (C++: `game::follow_attachments()`).
-Each update
+The engine runs `update_hierarchy` at the end of every tick
+(`systems::follow_attachments`; [attachments](attachments.md) says how to have
+it earlier). Each update
 
 - adds attachments made since the last one to their parents' children,
 - despawns entities whose parent is gone, with everything under them, and
@@ -138,6 +138,89 @@ A child's `Transform` is where its parent and offset put it: to move a
 child, change its offset (or move its parent), not its transform. A write
 to an attached entity's transform lasts until its subtree is placed again.
 Chains can be as deep as you like; there is no depth limit.
+
+Between two physics steps, bodies are [drawn at a blend](systems.md) of
+their last two poses. What is attached to them is drawn there too, so a
+turret or a hat doesn't jitter against its body; you add nothing for it.
+
+## Hidden and disabled
+
+Two switches turn an entity off and on again, each with everything that
+hangs off it:
+
+```rust
+# use ponko::prelude::*;
+# fn f(world: &mut World, sword: Entity, enemy: Entity) {
+world.set_hidden(sword, true); // not drawn, but still there
+world.set_disabled(enemy, true); // out of the game until it is enabled again
+# }
+```
+
+**Hide** what should only not be seen: a sword between swings, a marker the
+player turned off. **Disable** what should not take part: an enemy asleep
+until the player comes near, a pooled bullet, a door that is gone while it
+is open. Taking `false` puts it back as it was.
+
+| | Hidden | Disabled |
+|---|---|---|
+| Drawing: sprites, models, shadows, text, particles, tile maps, water, 3D UI panels | not drawn | not drawn |
+| Lights, 2D occluders | off | off |
+| Particle emitters | go on, unseen | stop where they are |
+| Physics: bodies, colliders, joints, characters, vehicles, ragdolls | as before | out of the step; a body keeps its speed and goes on with it |
+| 3D sound sources | heard | held where they are, and go on from there |
+| Animation, navigation agents and obstacles, AI brains | go on | stop where they are |
+| A game's own queries | find it | **skip it**, unless they ask (below) |
+| `world.get`, `insert`, `remove`, `parent`, `children` | work | work |
+| What hangs off it (attached, or held by a skeleton's joint) | hidden too | disabled too, and still follows its parent's transform |
+| Saves, scenes, prefabs, rollback, the world hash | kept, as `Hidden` | kept, as `Disabled` |
+| The [inspector](inspector.md) | listed; a checkbox in its row | listed; a checkbox in its row |
+
+An entity inside a hidden parent stays hidden when you show the entity
+itself, and one you hid yourself stays hidden when its parent comes back:
+each remembers both reasons. `is_hidden(e)` and `is_disabled(e)` say what
+holds now. From a system that iterates, record the change:
+`ctx.commands.set_hidden(e, true)` and `ctx.commands.set_disabled(e, true)`.
+
+A query that must see disabled entities says so with `include_disabled()`,
+or names the component:
+
+```rust
+# use ponko::prelude::*;
+use ponko::hierarchy::Disabled;
+
+#[derive(Component)]
+struct Enemy {
+    home: Vec2,
+}
+
+fn wake_enemies(ctx: &mut Ctx) {
+    let player = vec2(0.0, 0.0);
+    let mut near = Vec::new();
+    // Only the ones asleep; `.include_disabled()` instead finds both.
+    ctx.world
+        .query::<(Entity, &Enemy)>()
+        .filter::<With<Disabled>>()
+        .for_each(|(e, enemy)| {
+            if enemy.home.distance(player) < 300.0 {
+                near.push(e);
+            }
+        });
+    for e in near {
+        ctx.world.set_disabled(e, false);
+    }
+}
+# let _ = wake_enemies;
+```
+
+`Without<Disabled>` is never needed. Entities that are on cost nothing
+extra: disabled ones are stored apart, and a query passes over them as a
+group. In C++ the calls are `world.set_hidden(e, true)`,
+`world.is_hidden(e)`, `world.set_disabled(e, true)` and
+`world.is_disabled(e)`.
+
+Neither switch is sent to clients by itself; register `Hidden` or
+`Disabled` as a [replicated component](replication.md) to send it. A disabled
+entity stays replicated.
 
 ## Cost
 
@@ -221,10 +304,9 @@ pays nothing.
   children](scenes.md#prefabs-with-children)). `despawn_prefab` removes the
   prefab's parts; `despawn_recursive` removes what hangs off an entity.
 - **The editor** parents by these links: dragging a row onto another in
-  the [inspector's hierarchy](inspector.md#the-hierarchy-and-the-asset-browser)
-  makes the same link (with undo), and the panel shows children in their
-  order. The
-  3D editor's gizmos move an attached entity by changing its offset, so
+  [its hierarchy](new-editor.md#the-hierarchy) makes the same link, and
+  the list shows children in their
+  order. Its handles move an attached entity by changing its offset, so
   what hangs off it follows.
 
 ## Attachments and the hierarchy
@@ -232,7 +314,7 @@ pays nothing.
 They are the same thing: every attachment is a parent link, and
 `follow_attachments` is the hierarchy's update. What the hierarchy adds is
 the children list (order, iteration, recursive despawn) and updates that
-skip still subtrees. The editor's tree also shows links that aren't
+skip still subtrees. The inspector's tree also shows links that aren't
 transforms: prefab parts that aren't attached, joint attachments and skins
 on a skeleton. Those aren't in `Children`.
 
@@ -241,6 +323,7 @@ on a skeleton. Those aren't in `Children`.
 `ponko_set_parent`, `ponko_remove_parent`, `ponko_parent`,
 `ponko_children`, `ponko_descendants`, `ponko_ancestors` (buffer and count,
 like `ponko_ctx_prefab_parts`), `ponko_set_child_index`,
-`ponko_despawn_recursive` and `ponko_update_hierarchy`, all on a
+`ponko_despawn_recursive`, `ponko_update_hierarchy`, `ponko_set_hidden`,
+`ponko_is_hidden`, `ponko_set_disabled` and `ponko_is_disabled`, all on a
 `PonkoWorld`. A system records a recursive despawn in its commands with
 `ponko_ctx_despawn_recursive_later` (C++ `ctx.despawn_recursive_later`).

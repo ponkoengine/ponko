@@ -76,12 +76,22 @@ struct SpriteVertexOut {
     @location(1) color: vec4<f32>,
     @location(2) local: vec2<f32>,
     @location(3) world: vec2<f32>,
+    // The part of the texture the sprite shows; no size: a mesh's vertex.
+    @location(4) @interpolate(flat) frame: vec4<f32>,
 };
 
 fn ponko_srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     let low = c / 12.92;
     let high = pow((c + 0.055) / 1.055, vec3<f32>(2.4));
     return select(high, low, c <= vec3<f32>(0.04045));
+}
+
+// Cosine and sine of a sprite's rotation: exact for quarter turns, which
+// GPUs' `sin` and `cos` miss by enough to open a gap between turned tiles.
+fn ponko_quarter_exact(rotation: f32) -> vec2<f32> {
+    let turn = vec2<f32>(cos(rotation), sin(rotation));
+    let quarters = rotation / 1.5707964;
+    return select(turn, round(turn), abs(quarters - round(quarters)) < 1e-6);
 }
 
 @vertex
@@ -94,9 +104,8 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: SpriteInstance) -> SpriteVertex
     // past the six corners: the corner then doesn't matter.
     let corner = corners[vi % 6u];
     let local = (corner - inst.pivot) * inst.size;
-    let c = cos(inst.rotation);
-    let s = sin(inst.rotation);
-    let world = inst.pos + vec2<f32>(local.x * c - local.y * s, local.x * s + local.y * c);
+    let turn = ponko_quarter_exact(inst.rotation);
+    let world = inst.pos + vec2<f32>(local.x * turn.x - local.y * turn.y, local.x * turn.y + local.y * turn.x);
     var out: SpriteVertexOut;
     out.clip = camera.view_proj * vec4<f32>(world, 0.0, 1.0);
     out.uv = inst.uv.xy + corner * inst.uv.zw;
@@ -104,12 +113,39 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: SpriteInstance) -> SpriteVertex
     // A mesh vertex carries where it is in the mesh's bounds as its pivot.
     out.local = select(corner, inst.pivot, all(inst.size == vec2<f32>(0.0)));
     out.world = world;
+    out.frame = inst.uv;
     return out;
 }
 
+// Where to read the texture for a pixel at `uv` of a sprite that shows the
+// part `frame` of it (u0, v0, width, height). A frame of a sheet has whole
+// texels for edges: there it stays half a texel inside, so neither the
+// rounding at the quad's edge nor smooth filtering takes the neighboring
+// frame's color, and it undoes the rounding of `frame` to 1/65535. Edges
+// between texels, a part without a size (one point) and a mesh's vertices
+// (no part) are read as they are.
+fn ponko_in_frame(uv: vec2<f32>, frame: vec4<f32>) -> vec2<f32> {
+    let texels = vec2<f32>(textureDimensions(sprite_texture));
+    let lo = frame.xy * texels;
+    let hi = (frame.xy + frame.zw) * texels;
+    let whole_lo = round(lo);
+    let whole_hi = round(hi);
+    // Rounding moved the edges by up to one 65535th of the texture.
+    let rounding = texels / 60000.0 + 0.001;
+    let is_lo = abs(lo - whole_lo) <= rounding;
+    let is_hi = abs(hi - whole_hi) <= rounding;
+    let from_lo = select(lo, whole_lo, is_lo);
+    let from_hi = select(hi, whole_hi, is_hi);
+    let along = (uv * texels - lo) / max(hi - lo, vec2<f32>(1e-6));
+    let at = from_lo + along * (from_hi - from_lo);
+    let inside = min(max(at, select(at, whole_lo + 0.5, is_lo)), select(at, whole_hi - 0.5, is_hi));
+    return select(inside / texels, uv, frame.zw == vec2<f32>(0.0));
+}
+
 fn ponko_pixel(in: SpriteVertexOut) -> SpritePixel {
-    let texel = textureSample(sprite_texture, sprite_sampler, in.uv);
-    return SpritePixel(texel * in.color, texel, in.color, in.uv, in.local, in.world);
+    let uv = ponko_in_frame(in.uv, in.frame);
+    let texel = textureSample(sprite_texture, sprite_sampler, uv);
+    return SpritePixel(texel * in.color, texel, in.color, uv, in.local, in.world);
 }
 
 // Alpha, additive and premultiplied blending take the hook's color as it is.

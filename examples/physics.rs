@@ -64,10 +64,8 @@ fn build_level(ctx: &mut Ctx) {
 
 // ANCHOR: collisions
 fn ring_the_bell(ctx: &mut Ctx) {
-    let mut rang = false;
-    for c in ctx.events.read::<CollisionStarted>() {
-        rang |= c.sensor && [c.a, c.b].iter().any(|&e| ctx.world.has::<Bell>(e));
-    }
+    // Did a bell and a body begin to touch?
+    let rang = ctx.touches::<Bell, RigidBody>().next().is_some();
     let dt = ctx.time.dt();
     for bell in ctx.world.query::<&mut Bell>().iter() {
         bell.rang = if rang { 1.0 } else { (bell.rang - dt * 2.0).max(0.0) };
@@ -219,7 +217,7 @@ fn draw(ctx: &mut Ctx) {
                 }
             }
             Shape::Capsule { height, radius } => {
-                let up = Vec2::from_angle(t.rotation + std::f32::consts::FRAC_PI_2) * height / 2.0;
+                let up = Vec2::from_angle(t.rotation + std::f32::consts::FRAC_PI_2) * (height / 2.0 - radius).max(0.0);
                 ctx.gfx.draw_line(t.position - up, t.position + up, radius * 2.0, color);
             }
             Shape::Polygon { .. } => {

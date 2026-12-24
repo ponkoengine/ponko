@@ -47,7 +47,7 @@ packaged copy once to check it runs (the [smoke run](#the-smoke-run-of-any-packa
 
 | Platform | Layout | Archive (default) |
 |---|---|---|
-| Windows | a folder: `my_game.exe`, `dxcompiler.dll`, `assets.pack`, the licenses and notices | `.zip` |
+| Windows | a folder: `my_game.exe` (with the icon, name and version in it), `dxcompiler.dll`, `assets.pack`, the licenses and notices | `.zip` |
 | macOS | `My Game.app` (the program in `Contents/MacOS`, `assets.pack`, licenses and notices in `Contents/Resources`, the icon as `icon.icns`, an `Info.plist`), with the licenses and notices also beside the app | `.dmg` with a link to Applications (made with `hdiutil`, so on a Mac; elsewhere a `.zip`) |
 | Linux | a folder: `my_game`, `assets.pack`, the licenses and notices | `.tar.gz` |
 | Web (`--web`) | a folder: `index.html`, `game.js`, `game_bg.wasm`, `assets.pack`, the licenses and notices | none: upload the folder |
@@ -66,50 +66,78 @@ folder. The files under `assets/` ship as one asset pack, `assets.pack`
 ([below](#assets-in-one-pack-ponko-pack)); `--no-pack` ships them as loose
 files in `assets/` instead, [cooked](#cooking-assets-ponko-cook) all the same.
 
-### What goes in: `[package.metadata.ponko]`
+The program doesn't tell players whose computer it was built on. Rust keeps
+the source path of every library in it, for panic messages, and those start
+with your home folder. `ponko package` builds with short names instead
+(rustc's `--remap-path-prefix`): `/cargo/registry/src/.../wgpu-30.0.0/src/lib.rs`,
+`/rust` for the toolchain, `/<crate>` for the project and local crates such
+as an engine checkout, `~` for the rest of the home folder. Panics and
+[crash reports](crash-reports.md) still name the file and line. The flags are
+added to the ones in `RUSTFLAGS` or your `.cargo/config.toml`, and because
+they differ from `cargo build --release`'s, the first package builds the
+dependencies again. `--no-build` can't change a program that is already built.
+The command prints a note when a program still names your home folder, for
+example through `env!("CARGO_MANIFEST_DIR")` in your code.
 
-The game's `Cargo.toml` says what to ship. Projects from `ponko new` have the
-table already; every key is optional:
+### What goes in: `assets/project.json`
 
-```toml
-[package.metadata.ponko]
-name = "My Game"              # the name players see: the app, the web page's title, the file names (my-game-...)
-id = "com.example.my-game"    # a reverse-DNS id you own: the macOS and iOS bundle identifier, the Android package
-icon = "assets/icon.png"      # a square PNG of 16 to 1024 pixels (a power of two; 512 or 1024 looks best)
-orientation = "any"           # phones (iOS, Android): any, landscape or portrait
-windows-dxc = true            # bundle the Direct3D 12 shader compiler on Windows
-assets = ["assets"]           # folders or files, shipped at the same path next to the program
-pack = { exclude = ["**/*.psd"] }  # how files under assets/ go into assets.pack (or pack = false: loose)
-files = [                     # put at the package's top: licenses, a readme for players, notices
-    "LICENSE-MIT",
-    { from = "docs/PLAYER-README.txt", to = "README.txt" },
-    { from = "docs/manual.pdf", to = "docs/manual.pdf" },  # `to` can name a folder inside the package
-]
+The game's [project file](project.md) says what it is called and what to ship.
+Projects from `ponko new` have one already; every key is optional:
+
+```json
+{
+  "format": "ponko-project",
+  "version": 1,
+  "title": "My Game",
+  "id": "com.example.my-game",
+  "icon": "icon.png",
+  "package": {
+    "assets": ["assets"],
+    "files": ["LICENSE-MIT", { "from": "docs/PLAYER-README.txt", "to": "README.txt" }],
+    "orientation": "landscape",
+    "pack": { "exclude": ["**/*.psd"] },
+    "web_page": "web/index.html",
+    "windows_dxc": true
+  }
+}
 ```
+
+- `title` is the name players see: the app, the web page's title and the file
+  names (`my-game-...`).
+- `id` is a reverse-DNS name you own: the macOS and iOS bundle identifier and
+  the Android package. It is also the folder of the player's saves.
+- `icon` is a square PNG in `assets/`, of 16 to 1024 pixels (a power of two;
+  512 or 1024 looks best).
+
+In `"package"`:
 
 | Key | Default |
 |---|---|
-| `name` | the package's name (an example's name for `--example`) |
-| `id` | `local.<name>`, with a note to set one |
-| `icon` | none: macOS shows the generic app icon |
+| `title` | the crate's name (an example's name for `--example`) |
+| `id` | `local.<title>`, with a note to set one; so is an id without a dot |
+| `icon` | none: Windows and macOS show the generic program icon |
 | `orientation` | `any`: an iOS or Android app turns every way the device does (iPhones not upside down), within the player's rotation lock |
 | `assets` | `["assets"]` if that folder exists, else nothing; hidden files (`.DS_Store`) are left out |
-| `files` | the `LICENSE*`, `LICENCE*`, `COPYING*`, `NOTICE*` files beside `Cargo.toml`; a path is put at the package's top under its file name, `{ from, to }` at `to`: a file name or a path inside the package such as `docs/README.txt` (`/`-separated, no `..`), made in each place the package has its files (on macOS inside the app's `Resources` and beside the app) |
-| `windows-dxc` | `true`: bundle the [Direct3D 12 shader compiler](#windows-shader-compilation); `false` leaves it out |
-| `pack` | `true`: the files under `assets/` in one `assets.pack`, [cooked](#cooking-assets-ponko-cook); `false` ships them loose; a table sets packing up: `exclude` (patterns of files left out), `textures = true` (images converted to KTX2 per `textures.json`, as `ponko pack --textures`) and `cook = false` (the source files as they are) |
+| `files` | the `LICENSE*`, `LICENCE*`, `COPYING*`, `NOTICE*` files beside `Cargo.toml`; a path is put at the package's top under its file name, `{ "from", "to" }` at `to`: a file name or a path inside the package such as `docs/README.txt` (`/`-separated, no `..`), made in each place the package has its files (on macOS inside the app's `Resources` and beside the app) |
+| `windows_dxc` | `true`: bundle the [Direct3D 12 shader compiler](#windows-shader-compilation); `false` leaves it out |
+| `web_page` | none: the engine's page. A file of your own is [filled in](#your-own-web-page) the same way |
+| `pack` | `true`: the files under `assets/` in one `assets.pack`, [cooked](#cooking-assets-ponko-cook); `false` ships them loose; an object sets packing up: `"exclude"` (patterns of files left out), `"textures": true` (images converted to KTX2 per `textures.json`, as `ponko pack --textures`) and `"cook": false` (the source files as they are) |
 
-Paths are relative to `Cargo.toml`. An unknown key, an id that isn't reverse
-DNS, a missing file, two files at one place in the package and a file where
-another needs a folder are errors that name the key. For an example of a package (`--example <name>`),
-`[package.metadata.ponko.examples.<name>]` takes the same keys and overrides
-the table above it; this repository's root `Cargo.toml` describes Coin Dash
-that way.
+The paths in `"package"` are relative to `Cargo.toml`. An unknown key there, an
+id that is no reverse-DNS name, a missing file, two files at one place in the
+package and a file where another needs a folder are errors that name the key.
+An example of a package (`--example <name>`) has its project file in
+`assets/<name>/project.json`, as Coin Dash has in this repository. The version
+comes from `Cargo.toml`.
 
 The other options follow Cargo: `--bin <name>` or `--example <name>` (by
 default the package's only binary, or its `default-run`), `-p <package>` in a
 workspace, `--manifest-path`, `--features`, `--no-default-features`,
 `--profile <name>` (default `release`), `--locked`, and `--no-build` to
-package what is already built (honouring `CARGO_BUILD_TARGET`). `ponko help
+package what is already built (honouring `CARGO_BUILD_TARGET`). What the
+package needs from the machine (the Rust target, `wasm-bindgen` in the game's
+version, the iPhone or Android SDK, the signing program) is looked for before
+the build; an error names the command that installs it. `ponko help
 package` lists them all.
 
 ### Smaller downloads: the `dist` profiles
@@ -145,6 +173,19 @@ codegen-units = 1
 opt-level = "s"
 ```
 
+### The symbols: reading crash reports later
+
+A shipped program is stripped, so a player's [crash
+report](crash-reports.md#reading-a-players-report) names places in it by offset
+only. The command builds with line tables, strips the program that ships as its
+profile asks (debug info always goes, unless the profile sets `debug` and no
+`strip`), and keeps what reads the offsets in `<package>-symbols/` beside the
+package: a dSYM for macOS and iOS (on a Mac), the program with its `.pdb` for
+Windows (MSVC), the unstripped program for Linux, MinGW and Android. Keep the
+folder with each version you release; it is not in the archive and not for
+players. `--no-symbols` builds as the profile says and keeps none, and so does
+`--no-build`; the web has none.
+
 ### Assets in one pack: `ponko pack`
 
 A shipped game reads its assets from one **asset pack**, `assets.pack`, where
@@ -156,6 +197,12 @@ in an `assets/` folder, the engine looks in the `assets.pack` beside each of
 those folders. In development nothing changes: the loose files are found
 first, so they keep [hot reload](drawing.md#hot-reload), and a loose file
 beside a pack overrides the packed one.
+
+A pack compares names byte for byte: `Hero.png` isn't `hero.png`. You hear of
+a name in the wrong case while you develop, on every system
+([the message](errors.md#the-right-file-under-a-wrong-name)). Accents are safe:
+`é` can be written as one character or as an `e` and a mark, which macOS mixes,
+and a name in either way finds the file, in a pack and on the web too.
 
 `ponko pack` makes a pack on its own, for a pipeline of your own or a pack of
 downloadable content that the game adds as a source
@@ -177,8 +224,8 @@ same bytes, and a reproducible build stays reproducible. `--textures` runs
 the conversion of [`ponko textures`](drawing.md#compressed-textures) on the way,
 into the pack instead of next to the images: each image whose
 `textures.json` kind isn't `skip` also goes in as a `.ktx2` of the same name
-(a `.ktx2` already in the folder and newer than its image and settings is
-packed as it is). The game decides which name it loads; `--exclude` leaves
+(a `.ktx2` already in the folder is packed as it is, if it was made from this
+image with these settings or by another tool). The game decides which name it loads; `--exclude` leaves
 out the images it no longer needs. The format is documented in the engine's
 `src/assets/pack.rs`; the engine reads version 1 and says so when given
 another.
@@ -284,7 +331,7 @@ ponko pack --cook                       # the same, as ponko pack's option
 | PNG, JPEG | KTX2 with a full mip chain: BC7 for colors (sRGB) and data, BC5 for normal maps, BC4 for masks on `desktop` and `web`; Basis Universal UASTC on `mobile` (transcoded at load to ASTC 4x4, ETC2 or BC7). An image file a glTF model reads (its `uri`) is cooked for its use there, whether the model is cooked or kept: base color BC7 sRGB, normal map BC5, metallic-roughness BC7 with the occlusion merged in ([below](#model-image-files)) | a glTF model reads it with two uses (one texture as color and as data), as the occlusion merged into a metallic-roughness file, or beside an image inside the model; 16 bits per channel (a height map), sides not multiples of 4, or the game reads no KTX2 |
 | glTF, GLB | one GLB: triangles reordered for the vertex cache and for overdraw, vertices in the order they are first used (meshoptimizer), unused vertices dropped; normals as 16-bit and texture coordinates in 0..1 as 16-bit unsigned integers (`KHR_mesh_quantization`, an error under 2e-5); positions as 16-bit integers when that moves none by more than 0.1 mm (one range for a mesh up to 13 m across, else one per primitive up to 13 m; [below](#quantized-positions)); the images a GLB holds as KTX2 for their use (`KHR_texture_basisu`): base color BC7 sRGB, normal map BC5, metallic-roughness BC7 with the occlusion merged in, as the engine merges it; UASTC on `mobile`; a `.gltf` file's `.bin` buffers stay out, as the GLB holds them; with `"lods"`, simplified levels of detail of each primitive ([below](#levels-of-detail)) | compressed geometry (meshopt, Draco) keeps its buffer layout while eligible embedded images are compressed; models with an unknown extension are copied; vertices that two primitives share keep their order; positions of skinned, instanced or morphed meshes, of primitives past 13 m and of shared position data; images with two uses (one texture as color and as data), 16 bits or sides not multiples of 4 (images in their own files are cooked as images, above) |
 | Aseprite (`.aseprite`, `.ase`) | the JSON Array export and PNG sheet [`load_aseprite`](drawing.md#sprites-and-animations-from-aseprite) reads, `hero.json` and `hero.png` beside it, made without Aseprite: frames composited with group, layer and cel opacity and blend modes, embedded tilemaps, durations, tags with direction and repeats, slices with their pivot and nine-slice center; `"layers": true` exports each visible layer (`--split-layers`); the sheet is then cooked as any PNG | `"keep"`; a file the cook can't read fails it. An export already beside it is replaced by the one the cook makes |
-| WAV (8, 16, 24-bit PCM) | FLAC: lossless, smaller | float or 32-bit samples |
+| WAV (8, 16, 24-bit PCM) | FLAC: lossless, smaller, with the file's [loop points](audio.md#loop-points-in-the-file) | float or 32-bit samples |
 | WGSL | the same file, checked: the engine's own rules for its kind (the hook's signature, no entry points and no bindings of its own), then composed with the engine's code for its kind (found from its hook: `vertex`/`surface`, `fragment`, `sky`, `effect`, `compute`) and validated with naga, as the engine does at load; an error names the file's own line | `"shader": "keep"` |
 | anything else | copied | |
 
@@ -399,9 +446,15 @@ defaults above.
 `optimize` and `quantize` (both on by default) and `lods` (0 to 8, off
 by default) are for models; `layers`
 (off by default) exports an Aseprite file's layers each on its own; `shader`
-names a kind, `module` for a file with its own entry points, or `keep`. A
+names a kind (`material`, `sprite`, `sky`, `effect`, `effect2d`, `compute`), `module`
+for a file with its own entry points, or `keep`. A
 `textures.json` (see [`ponko textures`](drawing.md#compressed-textures))
 gives image kinds too, so a project that has one keeps its settings.
+An image your code loads itself is cooked as a `color`. Used as a normal,
+ORM or other data map of a material it still draws as its PNG does: the
+renderer reads the file's stored values, whatever its kind. Naming its
+kind makes it better, not different: `normal` stores a normal map with more
+precision, and `linear` averages an ORM map's mipmaps as numbers.
 `cook.json` itself stays out of the cooked files.
 
 **The cache.** Each result is stored in `target/cook-cache` (`--cache`) under
@@ -439,7 +492,7 @@ other work at the same time (load average 37–79), so the times are rough:
 | Asset bytes | 3.7 MiB | 8.7 MiB: the level 1.8 MiB -> 6.8 MiB (its images become KTX2), the warden 1.2 -> 1.1 MiB, the crawler 176.2 -> 167.4 KiB; the Ogg Vorbis files are copied |
 | Asset pack (`ponko pack`, `ponko cook --pack`) | 2.7 MiB | 7.7 MiB |
 | Cook, cold (3 runs) / warm | | 2.82–4.29 s / 0.01 s (3 files from the cache) |
-| Setup loads (its 3 `load_mesh`, 1 `load_mesh_data`, 8 `audio.load`; 31 headless runs, release, 3 times) | medians 53.8–141.3 ms, fastest 53.3–54.0 ms | medians 57.1–99.5 ms, fastest 56.3–70.0 ms |
+| Setup loads (its 3 `load_mesh`, 1 `load_mesh_data`, 8 `audio.load_sound`; 31 headless runs, release, 3 times) | medians 53.8–141.3 ms, fastest 53.3–54.0 ms | medians 57.1–99.5 ms, fastest 56.3–70.0 ms |
 | Video memory of the textures | 28.0 MiB (RGBA8 with mipmaps) | 7.0 MiB (BC7, and BC5 for the normal maps) |
 
 KTX2 trades a bigger download for a quarter of the video memory. `ponko package` makes KTX2 only for a game built with the
@@ -498,8 +551,13 @@ API to cook at run time. Not cooked yet: sounds in other formats are kept.
 platform it is built for, from `cargo tree` with the same features (so not
 every optional dependency), each with the license it declares and its
 authors, then the license texts each library's source ships (two folders deep,
-code folders left out, so font licenses such as `OFL.txt` are found), each text
-once with the libraries it belongs to. A library that declares no license fails
+code folders left out, so font licenses such as `OFL.txt`, or a text beside a
+font of the same name, are found), each text once with the libraries it belongs
+to. A library whose published source has no license file gets the standard text
+of the license it declares (the shortest, when it offers several), with its
+authors; the command names a library whose license it has no text of, for you to
+add. Rust's own standard library is listed with the libraries it is made of on
+that platform. A library that declares no license fails
 the packaging by name instead of being listed as "unknown". The game's own
 package is not a third party and is left out; so are crates of the game's own
 workspace that declare no license. An example can link its package's
@@ -553,13 +611,34 @@ are left unsigned. Release signing with the project's certificates is
 wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --version <the
 version in the game's Cargo.lock>` first; a different version is refused with
 the command to install the right one). The page is the engine's
-`web/index.html`, titled with the game's name and with the icon as favicon,
+[`web/index.html`](../../web/index.html), titled with the game's name and with the icon as favicon,
 and its canvas names the pack (`<canvas id="ponko" data-pack="assets.pack">`),
-which the engine fetches before setup. With `--no-pack` the assets are loose
+which the engine fetches before setup. While the game loads, the page shows
+how much of the `.wasm` and the pack has arrived. With `--no-pack` the assets are loose
 (cooked) and `assets/index.json` lists the files under `assets/` the engine fetches
 instead. Serve the folder from any static host (`python3 -m http.server -d
 <folder> 8000` locally). There is no smoke run for it: the browser runner in
 `web/smoke` is the engine's own test, not part of the command.
+
+#### Your own web page
+
+`"web_page": "web/index.html"` in the project's `"package"` puts your page in
+the package instead: your colors and loading picture, preview pictures for
+links (`og:image`), a description. Copy the engine's
+[`web/index.html`](../../web/index.html) into your project and change it; its
+script shows the progress, the errors and the end of the game. The package
+fills in:
+
+| In the page | Becomes |
+|---|---|
+| `{{TITLE}}` | the game's name |
+| `{{WASM_BYTES}}` | the size of `game_bg.wasm`, for a progress bar |
+| `<link rel="icon" href="data:,">` | the game's icon, if it has one |
+| `id="ponko"` on the canvas | also names the pack and its size (`data-pack`, `data-pack-bytes`) |
+
+The page needs that canvas, a `</head>`, and to start `./game.js`; the package
+command says what is missing. Other files it uses (a picture, a stylesheet)
+go under [`files`](#what-goes-in-assetsprojectjson).
 
 `--threads` builds it with threads, on nightly Rust (see [Threads on the
 web](web-threads.md)). The folder then also holds `ponko-worker.js`, and
@@ -570,6 +649,28 @@ them the game runs on one thread. On a host that can't send headers at all,
 `--isolation-worker` adds `ponko-isolate.js`, a service worker that adds them
 at the cost of one reload on the first visit (see [Hosts that can't send the
 headers](web-threads.md#hosts-that-cant-send-the-headers)).
+
+### The Windows program
+
+The command writes the game's icon (16 to 256 pixels), name and version into
+the `.exe` it packages, from any machine: Explorer, the taskbar and the file's
+Properties > Details show them, and the engine gives the icon to the game's
+window. An icon or a version that the game's own build script put there is
+kept. It happens before the [signing hook](#signing-and-notarizing-the-hook)
+runs.
+
+A Rust program is a console program unless its `main.rs` starts with
+
+```rust,ignore
+# // ignore: a crate attribute has to be the first line of main.rs
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+```
+
+as the 2D and 3D templates' do; without it Windows opens a console window
+beside a release build, and the command says so. With it the game still prints
+into the terminal, file or pipe it is started with, headless and in the smoke
+run too. A terminal doesn't wait for such a program, so its prompt comes back
+first: `start /wait my_game.exe` waits in `cmd`.
 
 ### Windows shader compilation
 
@@ -584,7 +685,7 @@ SHA-256 on download and reuse, and adds `LICENSE-LLVM.txt` to
 
 On Direct3D 12, wgpu loads DXC when it can find `dxcompiler.dll` and falls
 back to FXC, the compiler that comes with Windows. To leave DXC out of the
-package, set `windows-dxc = false` in `[package.metadata.ponko]`. The game
+package, set `"windows_dxc": false` in the project's `"package"`. The game
 will use FXC if no DXC DLL is on its search path. To force FXC even when
 the DLL is available, set `WGPU_DX12_COMPILER=fxc` before launch.
 
@@ -653,14 +754,9 @@ setup, the signing steps and the emulator check. What the command doesn't do yet
 - **No installers**: no `.msi`, `.pkg`, Flatpak or AppImage (an AppImage
   needs `appimagetool`; the Linux package is a portable tar.gz), and no
   `.desktop` file for Linux menus.
-- **Icons**: the icon goes into the macOS bundle and the web page, and beside
-  the program as `icon.png` on Windows and Linux; it is not embedded in the
-  Windows `.exe` (that takes a resource compiled into the build).
+- **Icons on Linux**: the icon is beside the program as `icon.png`; a Linux
+  program can't hold one.
 - **One architecture per package**: no universal macOS binary.
-- **A console window on Windows**: a Rust program is a console program
-  unless its `main.rs` says `#![windows_subsystem = "windows"]` (best only in
-  release builds, `#![cfg_attr(not(debug_assertions), windows_subsystem =
-  "windows")]`); the command packages the program as it is built.
 - **The smoke run** proves the program starts, finds its assets and runs its
   systems headless; it draws nothing. Coin Dash's window walk-through
   ([below](#the-smoke-test)) is what opens a window.
@@ -682,7 +778,7 @@ cargo test --test coin_dash                  # the whole game, headlessly
 ```
 
 Move with the arrow keys, WASD or the left stick; Enter starts; Esc pauses; `O`
-opens the settings, where the language button switches between English and
+opens the settings, where the Language tab switches between English and
 Arabic (Arabic needs the `text-shaping` feature, which the package and the web
 build turn on; see [Localization](localization.md)). A round is eight coins in twenty seconds. The best time and
 the high score are saved (see [Your files](#your-files)).
@@ -704,6 +800,7 @@ files on every desktop:
 | `coin_dash/coin.png`, `player.png`, `field.png` in it | The pictures: the coin, the player and the grass field |
 | `coin_dash/sounds/`, `coin_dash/music/` in it | The sound effects and the music (Ogg Vorbis) |
 | `coin_dash/lang/en.json`, `ar.json` in it | The game's text in English and Arabic ([Localization](localization.md)) |
+| `coin_dash/ui/pause.json` in it | The pause menu ([Menus as files](ui-files.md)) |
 | `coin_dash/fonts/` in it | The Arabic font, a subset of Noto Sans Arabic, with its license (`OFL.txt`) |
 | `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE` | The engine's and the game's license |
 | `CC0-1.0.txt` | The text of CC0 1.0, the pictures', sounds' and music's license |
@@ -816,69 +913,41 @@ asset was fetched and decoded as 32 x 32, that the simulation advances, that a
 click and keys arrive, and that the screen the game reports follows them
 (the `coin_dash` entry of `web/smoke/fixtures.json`: `--press Enter=screen:Playing
 --press Escape=screen:Paused --press Q=screen:Title --press O=screen:Settings
---press Escape=screen:Title`), that after a page reload the settings saved
-when the settings screen was left come back from the browser's storage
+--press ArrowLeft=screen:Settings --press Escape=screen:Title`), that after a
+page reload the volume turned down there comes back from the browser's storage
 (`afterReload`: `settings_at_start:Loaded`, `storage:persistent`), then that
 the canvas is not blank. The game
 publishes its state on `<html data-smoke>` in the fixture's format plus the
 screen name, and the GPU the engine opened on `<html data-smoke-gpu>`
 (`publish_web_state`).
 
-## UI scaling, rebinding and navigation
+## Settings: volume, language, keys
 
-The settings screen (`examples/coin_dash/settings.rs`) is the engine's
-[retained UI](ui.md), and shows three things the engine already has:
-
-**Navigation.** Tab and Shift-Tab, the arrow keys or the d-pad move the focus;
-Enter, Space or South press the focused control; Escape or East closes the
-screen; the list of controls scrolls to keep the focus in view; the slider
-changes by 0.05 on left and right. The game writes no navigation code, only
-the reaction to the events. The tests drive it with the input the engine would
-build, and find controls by their accessible names (so they also check that
-every control has a useful one: the key buttons read "Confirm key: Enter", not
-just "Enter"):
+The game writes no settings of its own. One line on the builder keeps the
+player's choices, and the settings screen is the engine's
+[options page](options-page.md):
 
 ```rust
-{{#include ../../tests/coin_dash.rs:ui_drive}}
+{{#include ../../examples/coin_dash/game.rs:settings}}
 ```
 
-**UI scale.** `Ui::set_scale` scales the screen's geometry, text and hit
-testing together; the scale buttons step through 75%, 100%, 125% and 150%. The
-text the game draws itself (`hud`) multiplies its sizes by the same factor, and a
-test measures every screen's lines at every scale and fails if one is wider or
-taller than the window. The scale is saved.
-
-**Rebinding.** The installed `ActionMap` is the one record of what is bound.
-At startup `bindings_for` turns the saved `Controls` (a key and a gamepad
-button per control) into a map and `ctx.input.set_actions` installs it. The
-settings screen shows the keys it reads back from `ctx.input.actions()` with
-`Controls::from_bindings`, so a binding installed some other way (a
-user-edited actions file, say) shows up as it is. Pressing a control's button
-opens a small modal prompt (a screen with nothing to focus, so no key can press
-a button behind it), and the next key or button pressed is the answer: the
-prompt reads it from `ctx.input.pressed_this_frame()` (see [Named input
-actions](actions.md#rebinding-screens-what-was-just-pressed)), so it lists no
-keys and polls nothing. The
-check runs against what the map binds now, `ctx.input.set_action` replaces
-only the action that control feeds (its `ActionId` stays valid), and the copy
-saved with the other settings is read back from the map. The hints on the
-title, pause and result screens show the current keys.
+What is left is what only this game knows: its controls,
 
 ```rust
-{{#include ../../examples/coin_dash/settings.rs:set_key}}
+{{#include ../../examples/coin_dash/settings.rs:bindings}}
 ```
 
-```rust
-{{#include ../../examples/coin_dash/settings.rs:bindings_for}}
-```
+and what they are called on the page:
 
 ```rust
-{{#include ../../examples/coin_dash/settings.rs:from_bindings}}
+{{#include ../../examples/coin_dash/settings.rs:page}}
 ```
 
-```rust
-{{#include ../../examples/coin_dash/settings.rs:rebind}}
-```
+The player's volumes go on top of the game's mix, the text the game draws itself
+(`hud`) follows the player's text size with `ctx.ui.scale()`, and the hints on the
+title and result screens name the key or button the player has now
+(`ctx.binding_label`). A test gives an action another key and starts the game
+again:
 
 ```rust
 {{#include ../../tests/coin_dash.rs:rebind_test}}
@@ -886,31 +955,11 @@ title, pause and result screens show the current keys.
 
 ### Limitations
 
-- **Rebinding**: one key and one gamepad button per control, read by the
-  game from the first gamepad slot (the prompt listens on every slot, but the
-  binding is made for slot 0); the left stick, the arrow keys, Space and P are
-  fixed; there are no mouse bindings; a key or button another control uses is
-  refused (swap in two steps) rather than swapped.
-  **Reserved for the menus**: Escape and Tab on the keyboard, and East and the
-  four d-pad directions on the gamepad. They can't be bound to a control
-  (the prompt, the model and a hand-edited `settings.json` all refuse them),
-  because the retained UI navigates with them and a screen that rebinds its own
-  navigation keys could lock the player out. The one exception is Pause: it
-  starts on Escape, and once moved elsewhere **Reset to defaults** is the only
-  way to give it Escape back. Key names are physical positions on a US layout
-  (`Key::Q` is where Q is on QWERTY, whatever is printed on the key). The
-  gamepad prompt was exercised only with synthetic events: there is no
-  controller on the build machines.
-- **Scale**: four steps, 75 to 150%; the window isn't resized, and the largest
-  step is what the title screen's text still fits. The engine scales the
-  retained UI; the immediate-mode calls (`draw_text`, `ui_label`) aren't scaled
-  by it, so the game scales its own.
-- **Navigation** is tested with the `UiInput` the engine builds from keys and
-  pad buttons, not with operating-system events. The game is built without
-  the `accessibility` feature, so no screen reader reads it: its accessible
-  names and roles are checked through the platform-neutral snapshot only.
-- **Tests** of the retained UI drive `Ui::frame` by hand, because
-  `run_headless` runs simulation systems only (no frame systems, no UI frame).
+- **Controllers** were tried only with synthetic events: there is none on the
+  build machines.
+- **Screen readers**: the game is built without the `accessibility` feature. The
+  names and roles of the page's controls are checked through the
+  platform-neutral snapshot only.
 - **The window walk-through** can't be pixel-checked: it proves the program
   opens a window, loads its asset and draws frames.
 
@@ -942,4 +991,4 @@ index, or a new one):
 | The browser matrix is Chromium on SwiftShader WebGL2 only (no real-GPU WebGPU, Firefox, Safari or mobile). | #173 |
 | The window smoke proves "a window opens and frames are drawn", not what they look like; no image regression for a whole game. | #135 |
 | The C++ port (`examples/cpp/coin_dash`) is tested headlessly only: it isn't packaged, played in a window by a check, or built for the web. | No issue |
-| Packages aren't attached to a release, signed or notarized, and there is no installer; the third-party notice is generated by a short script (on macOS, 33 of the 188 linked libraries ship no license file in their published source, so only their declared license and authors are listed; the package says which) rather than by a license-policy tool. | #282 |
+| Packages aren't attached to a release, signed or notarized, and there is no installer; the third-party notice is generated by a short script rather than by a license-policy tool. | #282 |

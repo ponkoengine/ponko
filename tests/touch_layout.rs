@@ -76,7 +76,7 @@ fn a_game_restyles_and_places_its_controls() {
             assert!(plain.x > fire.x);
             *done.borrow_mut() += 1;
         })
-        .run_headless(3, |ctx| {
+        .run_headless_with(3, |ctx| {
             actions(ctx);
             ctx.input.set_touch_controls(
                 controls()
@@ -108,7 +108,7 @@ fn a_held_restyled_button_shows_its_held_color() {
             let jump = ctx.ui.find("touch.jump").unwrap();
             log.borrow_mut().push(ctx.ui.paint(jump).unwrap().color);
         })
-        .run_headless(4, |ctx| {
+        .run_headless_with(4, |ctx| {
             actions(ctx);
             ctx.input.set_touch_controls(controls().style(style));
         });
@@ -160,7 +160,7 @@ fn players_move_controls_by_dragging_them_in_edit_mode_with_a_finger_or_the_mous
                 ctx.ui.find("touch.controls").is_some_and(|root| ctx.ui.is_hud(root)),
             ));
         })
-        .run_headless(10, |ctx| {
+        .run_headless_with(10, |ctx| {
             actions(ctx);
             ctx.input.set_touch_controls(controls());
             // Off a touch screen, under a screen: shown only while arranged.
@@ -191,7 +191,7 @@ fn players_move_controls_by_dragging_them_in_edit_mode_with_a_finger_or_the_mous
 
 #[test]
 fn a_moved_control_is_kept_in_the_players_layout_anchored_to_its_nearest_corner() {
-    Game::new("arrange", 960, 540).run_headless(0, |ctx| {
+    Game::new("arrange", 960, 540).run_headless_with(0, |ctx| {
         actions(ctx);
         ctx.input.set_touch_controls(controls());
         ctx.input.edit_touch_controls(true);
@@ -218,16 +218,18 @@ fn a_moved_control_is_kept_in_the_players_layout_anchored_to_its_nearest_corner(
 fn the_players_layout_is_saved_with_the_settings_and_restored() {
     let dir = std::env::temp_dir().join(format!("ponko-touch-layout-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    Game::new("arrange", 960, 540).data_dir(&dir).run_headless(0, |ctx| {
-        actions(ctx);
-        ctx.input.set_touch_controls(controls());
-        let mut layout = ctx.input.touch_layout().clone();
-        layout.adjust("jump").place = Some(TouchPlace::new(vec2(0.5, 0.0), vec2(0.0, 80.0)));
-        layout.adjust("fire").size = 2.0;
-        layout.opacity = 0.5;
-        ctx.input.set_touch_layout(layout);
-        ctx.input.save_touch_layout(&mut ctx.storage).unwrap();
-    });
+    Game::new("arrange", 960, 540)
+        .data_dir(&dir)
+        .run_headless_with(0, |ctx| {
+            actions(ctx);
+            ctx.input.set_touch_controls(controls());
+            let mut layout = ctx.input.touch_layout().clone();
+            layout.adjust("jump").place = Some(TouchPlace::new(vec2(0.5, 0.0), vec2(0.0, 80.0)));
+            layout.adjust("fire").size = 2.0;
+            layout.opacity = 0.5;
+            ctx.input.set_touch_layout(layout);
+            ctx.input.save_touch_layout(&mut ctx.storage).unwrap();
+        });
     let paints = Rc::new(RefCell::new(None));
     let log = paints.clone();
     Game::new("arrange", 960, 540)
@@ -237,7 +239,7 @@ fn the_players_layout_is_saved_with_the_settings_and_restored() {
             let jump = ctx.ui.paint(ctx.ui.find("touch.jump").unwrap()).unwrap().color;
             *log.borrow_mut() = Some((jump, ctx.input.touch_control_center("jump").unwrap()));
         })
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             actions(ctx);
             ctx.input.restore_touch_layout(&ctx.storage).unwrap();
             ctx.input.set_touch_controls(controls());
@@ -251,13 +253,15 @@ fn the_players_layout_is_saved_with_the_settings_and_restored() {
     );
     // No file: nothing changes. A broken file: an error, the layout kept.
     std::fs::remove_dir_all(&dir).unwrap();
-    Game::new("arrange", 960, 540).data_dir(&dir).run_headless(0, |ctx| {
-        ctx.input.restore_touch_layout(&ctx.storage).unwrap();
-        assert_eq!(*ctx.input.touch_layout(), TouchLayout::default());
-        ctx.storage.write(TouchLayout::FILE, b"{ not json").unwrap();
-        assert!(ctx.input.restore_touch_layout(&ctx.storage).is_err());
-        assert_eq!(*ctx.input.touch_layout(), TouchLayout::default());
-    });
+    Game::new("arrange", 960, 540)
+        .data_dir(&dir)
+        .run_headless_with(0, |ctx| {
+            ctx.input.restore_touch_layout(&ctx.storage).unwrap();
+            assert_eq!(*ctx.input.touch_layout(), TouchLayout::default());
+            ctx.storage.write(TouchLayout::FILE, b"{ not json").unwrap();
+            assert!(ctx.input.restore_touch_layout(&ctx.storage).is_err());
+            assert_eq!(*ctx.input.touch_layout(), TouchLayout::default());
+        });
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -302,7 +306,7 @@ fn a_press_the_system_makes_up_for_a_finger_does_not_click_twice() {
                 }
             }
         })
-        .run_headless(9, |ctx| {
+        .run_headless_with(9, |ctx| {
             let root = ctx.ui.root().layout(UiLayout::fill()).id();
             ctx.ui
                 .button(root, "Play")
@@ -349,7 +353,7 @@ fn the_cursor_following_a_finger_leaves_the_finger_the_uis_pointer() {
                 }
             }
         })
-        .run_headless(6, |ctx| {
+        .run_headless_with(6, |ctx| {
             let root = ctx.ui.root().layout(UiLayout::fill()).id();
             ctx.ui
                 .button(root, "Play")

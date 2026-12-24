@@ -116,7 +116,7 @@ fn spawn(ctx: &mut Ctx, entities: usize, components: usize) {
 
 /// Runs `game` headless and reports its ticks after `warmup`.
 fn measure(b: &mut Bench, name: &str, game: Game, warmup: usize, ticks: usize, setup: impl FnOnce(&mut Ctx)) {
-    let mut world = game.run_headless((warmup + ticks) as u64, setup);
+    let mut world = game.run_headless_with((warmup + ticks) as u64, setup);
     let mut times = world.remove_resource::<Timer>().expect("the timer").ticks;
     let mut times = times.split_off(warmup);
     b.report(report::Record::new(name, report::Kind::Steady, warmup, &mut times));

@@ -1,0 +1,13 @@
+{
+  "format": "ponko-project",
+  "version": 1,
+  "title": "Legions",
+  "id": "dev.ponko.legions",
+  "window": {
+    "size": [1280, 720]
+  },
+  "package": {
+    "assets": [],
+    "files": ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE", "examples/legions/CONTENT-NOTICES.txt", { "from": "examples/legions/PACKAGE-README.txt", "to": "README.txt" }, { "from": "examples/legions/replays/skirmish.json", "to": "skirmish.json" }]
+  }
+}

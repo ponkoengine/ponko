@@ -30,7 +30,7 @@ fn a_sim_systems_shapes_are_shown_by_the_frames_after_its_tick() {
             }
         })
         .add(Phase::Draw, record(&seen))
-        .run_headless(4, |_| {});
+        .run_headless(4);
     let lines: Vec<usize> = seen.borrow().iter().map(|s| s.lines_3d).collect();
     assert_eq!(lines, [1, 0, 1, 0]);
 }
@@ -51,7 +51,7 @@ fn a_frame_systems_shapes_last_one_frame_and_timed_ones_their_seconds() {
             frame += 1;
         })
         .add(Phase::Draw, record(&seen))
-        .run_headless(3, |_| {});
+        .run_headless(3);
     let seen = seen.borrow();
     assert_eq!(seen[0].lines_2d, 32);
     assert_eq!((seen[1].lines_2d, seen[1].labels), (0, 1));
@@ -92,7 +92,7 @@ fn view_systems_draw_through_sys_debug_alone_and_in_parallel_batches() {
                     "the two drawing systems share a batch"
                 );
             })
-            .run_headless(2, |_| {});
+            .run_headless(2);
         let lines: Vec<usize> = seen.borrow().iter().map(|s| s.lines_3d).collect();
         assert_eq!(lines, [7, 7], "threshold {threshold:?}");
     }
@@ -109,7 +109,7 @@ fn turned_off_debug_drawing_records_nothing_from_any_system() {
         })
         .add(Phase::Frame, draw_lines(5).access(SystemAccess::new().read::<A>()))
         .add(Phase::Draw, record(&seen))
-        .run_headless(2, |_| {});
+        .run_headless(2);
     assert!(seen.borrow().iter().all(|s| *s == DebugStats::default()));
 }
 
@@ -126,7 +126,7 @@ fn a_system_can_turn_debug_drawing_on_at_runtime() {
             ctx.debug.line(vec2(0.0, 0.0), vec2(1.0, 1.0), Color::RED);
         })
         .add(Phase::Draw, record(&seen))
-        .run_headless(3, |_| {});
+        .run_headless(3);
     let lines: Vec<usize> = seen.borrow().iter().map(|s| s.lines_2d).collect();
     assert_eq!(lines, [0, 1, 1]);
 }

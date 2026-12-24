@@ -72,7 +72,7 @@ fn another_threads_allocations_never_land_in_a_systems_count() {
         .sim_system(tidy)
         .sim_system(tidy_parallel)
         .sim_system(boxes_every_mote)
-        .profile_headless(10, TICKS, |ctx| {
+        .profile_headless_with(10, TICKS, |ctx| {
             ctx.world.spawn_batch((0..MOTES).map(|i| (Mote(i),)));
         });
     let noisy = noise.stop();
@@ -106,7 +106,7 @@ fn another_threads_allocations_never_land_in_a_systems_count() {
 #[test]
 fn a_threads_net_bytes_leave_out_what_other_threads_hold() {
     let noise = Noise::start();
-    let (_world, _report) = Game::new("t", 1, 1).profile_headless(0, 1, |ctx| {
+    let (_world, _report) = Game::new("t", 1, 1).profile_headless_with(0, 1, |ctx| {
         ctx.perf.set_profiling(true);
         let before = ponko::perf::thread_net_alloc_bytes();
         let block = std::hint::black_box(vec![0u8; 4096]);

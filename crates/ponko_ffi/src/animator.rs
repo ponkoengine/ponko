@@ -15,6 +15,7 @@ use ponko::anim::AnimationParameter;
 use ponko::anim::AnimationState;
 use ponko::anim::AnimationTransition;
 use ponko::anim::Animator;
+use ponko::anim::CharacterAnimator;
 use ponko::anim::LayerBlend;
 use ponko::anim::Motion;
 use ponko::anim::MotionChild;
@@ -748,6 +749,43 @@ pub unsafe extern "C" fn ponko_ctx_animator_update(ctx: *mut PonkoCtx, entity_bi
     })
 }
 
+/// Refuses what [`event_out`] can't write to, before an event is taken.
+fn check_event_buffer(buffer: *mut c_char, capacity: usize, out_found: *mut bool) -> Result<(), Failure> {
+    if out_found.is_null() {
+        return Err(invalid("output is null"));
+    }
+    if buffer.is_null() && capacity > 0 {
+        return Err(invalid("buffer is null"));
+    }
+    Ok(())
+}
+
+/// Writes an event's name (NUL-terminated, cut to fit) and whether there was one.
+///
+/// # Safety
+/// `buffer` writable for `capacity` bytes; `out_found` writable.
+unsafe fn event_out(
+    event: Option<Arc<str>>,
+    buffer: *mut c_char,
+    capacity: usize,
+    out_found: *mut bool,
+) -> Result<(), Failure> {
+    let Some(name) = event else {
+        // SAFETY: the caller's output.
+        return unsafe { out(out_found, false) };
+    };
+    if capacity > 0 {
+        let n = name.len().min(capacity - 1);
+        // SAFETY: the caller's buffer has room for `capacity` bytes, and n < capacity.
+        unsafe {
+            std::ptr::copy_nonoverlapping(name.as_ptr(), buffer.cast::<u8>(), n);
+            buffer.add(n).write(0);
+        }
+    }
+    // SAFETY: the caller's output.
+    unsafe { out(out_found, true) }
+}
+
 /// Takes the oldest event `entity`'s animator reported, copying its name
 /// (NUL-terminated, cut to fit) into `buffer` of `capacity` bytes.
 /// `*out_found` is false when there are none left; call it until then.
@@ -768,22 +806,306 @@ pub unsafe extern "C" fn ponko_ctx_animator_next_event(
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
-            if out_found.is_null() {
-                return Err(invalid("output is null"));
+            check_event_buffer(buffer, capacity, out_found)?;
+            let event = animator(c, entity_bits)?.next_event();
+            event_out(event, buffer, capacity, out_found)
+        })
+    })
+}
+
+// ---- clips by name ---------------------------------------------------------------
+
+fn character(c: &mut Ctx, bits: u64) -> Result<&mut CharacterAnimator, Failure> {
+    let e = entity(c, bits)?;
+    c.world
+        .get_mut::<CharacterAnimator>(e)
+        .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "that entity has no character animator"))
+}
+
+/// Makes `entity` a character of a glTF file whose clips play by name (Rust
+/// `Graphics::load_character`): it gets the file's model, if it has none, its
+/// skeleton and a character animator, which plays the clip `idle` or else the
+/// first one. Give the entity a transform.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_load_character(std::ptr::null_mut(), 0, c"a.glb".as_ptr()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `path` a C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_load_character(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    path: *const c_char,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let e = entity(c, entity_bits)?;
+            let character = c
+                .gfx
+                .try_load_character(text(path)?)
+                .map_err(|e| invalid_owned(e.to_string()))?;
+            c.world.remove::<Skeleton>(e);
+            c.world.remove::<CharacterAnimator>(e);
+            c.world.insert(e, character);
+            Ok(())
+        })
+    })
+}
+
+/// Also plays the clips of another file, made for joints of the same names
+/// (Rust `CharacterAnimator::add_clips`), from the next frame on.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_character_animator_add_clips(std::ptr::null_mut(), 0, c"a.glb".as_ptr()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `path` a C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_character_animator_add_clips(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    path: *const c_char,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let path = text(path)?;
+            c.gfx.try_load_clips(path).map_err(|e| invalid_owned(e.to_string()))?;
+            character(c, entity_bits)?.add_clips(path);
+            Ok(())
+        })
+    })
+}
+
+/// Reports `event` each time `clip` passes `at`, from 0 (its start) to below 1
+/// (Rust `CharacterAnimator::add_event`); read it with
+/// `ponko_ctx_character_animator_next_event`.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_character_animator_add_event(std::ptr::null_mut(), 0, c"walk".as_ptr(), 0.5, c"step".as_ptr()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `clip` and `event` C strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_character_animator_add_event(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    clip: *const c_char,
+    at: f32,
+    event: *const c_char,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let (clip, event) = (text(clip)?, text(event)?);
+            if !(0.0..1.0).contains(&at) {
+                return Err(invalid("at must be from 0 to below 1"));
             }
-            if buffer.is_null() && capacity > 0 {
-                return Err(invalid("buffer is null"));
+            let a = character(c, entity_bits)?;
+            if !a.has_clip(clip) {
+                return Err(invalid_owned(format!("the character has no clip \"{clip}\"")));
             }
-            let a = animator(c, entity_bits)?;
-            let Some(name) = a.next_event() else {
-                return out(out_found, false);
-            };
-            if capacity > 0 {
-                let n = name.len().min(capacity - 1);
-                std::ptr::copy_nonoverlapping(name.as_ptr(), buffer.cast::<u8>(), n);
-                buffer.add(n).write(0);
+            a.add_event(clip, at, event);
+            Ok(())
+        })
+    })
+}
+
+/// Loops `clip` from now on (Rust `CharacterAnimator::play`); nothing happens if
+/// it already does, so call it every tick. A name no clip has is told once on
+/// the error output, and the character goes on.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_character_animator_play(std::ptr::null_mut(), 0, c"walk".as_ptr()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `clip` a C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_character_animator_play(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    clip: *const c_char,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            character(c, entity_bits)?.play(text(clip)?);
+            Ok(())
+        })
+    })
+}
+
+/// Plays `clip` once over what loops (Rust `CharacterAnimator::play_once`).
+/// `only` limits it to that joint and everything below (null: the whole body),
+/// `hold` keeps its last pose until `ponko_ctx_character_animator_stop_once`.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_character_animator_play_once(std::ptr::null_mut(), 0, c"wave".as_ptr(), std::ptr::null(), false) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `clip` a C string, `only` one or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_character_animator_play_once(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    clip: *const c_char,
+    only: *const c_char,
+    hold: bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let clip = text(clip)?;
+            let only = if only.is_null() { None } else { Some(text(only)?) };
+            let mut once = character(c, entity_bits)?.play_once(clip);
+            if let Some(joint) = only {
+                once = once.only(joint);
             }
-            out(out_found, true)
+            if hold {
+                once.hold();
+            }
+            Ok(())
+        })
+    })
+}
+
+/// Ends the clip that plays once or is held (Rust `CharacterAnimator::stop_once`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_character_animator_stop_once(std::ptr::null_mut(), 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_character_animator_stop_once(ctx: *mut PonkoCtx, entity_bits: u64) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            character(c, entity_bits)?.stop_once();
+            Ok(())
+        })
+    })
+}
+
+/// Plays `clip` at the speed that fits a character moving at `speed`, if it was
+/// made for one moving at `made_for` (Rust `CharacterAnimator::match_speed`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_character_animator_match_speed(std::ptr::null_mut(), 0, c"walk".as_ptr(), 1.0, 1.0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `clip` a C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_character_animator_match_speed(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    clip: *const c_char,
+    speed: f32,
+    made_for: f32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            character(c, entity_bits)?.match_speed(text(clip)?, speed, made_for);
+            Ok(())
+        })
+    })
+}
+
+/// Whether `clip` loops, or plays once and hasn't come to its end (Rust
+/// `CharacterAnimator::is_playing`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_character_animator_is_playing(std::ptr::null_mut(), 0, c"walk".as_ptr(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `clip` a C string; `out_playing` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_character_animator_is_playing(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    clip: *const c_char,
+    out_playing: *mut bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let playing = character(c, entity_bits)?.is_playing(text(clip)?);
+            out(out_playing, playing)
+        })
+    })
+}
+
+/// Whether `clip`, played once, came to its end since the last tick (Rust
+/// `CharacterAnimator::finished`): true in one tick, so ask in a simulation
+/// system.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_character_animator_finished(std::ptr::null_mut(), 0, c"hurt".as_ptr(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `clip` a C string; `out_finished` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_character_animator_finished(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    clip: *const c_char,
+    out_finished: *mut bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let finished = character(c, entity_bits)?.finished(text(clip)?);
+            out(out_finished, finished)
+        })
+    })
+}
+
+/// How long a change of clips takes in seconds (0.15 unless set), and whether
+/// the clips move the entity instead of playing on the spot (Rust
+/// `CharacterAnimator::set_fade`, `set_root_motion`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_character_animator_configure(std::ptr::null_mut(), 0, 0.15, false) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_character_animator_configure(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    fade: f32,
+    root_motion: bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            if !(fade.is_finite() && fade >= 0.0) {
+                return Err(invalid("fade must be finite and not negative"));
+            }
+            let a = character(c, entity_bits)?;
+            a.set_fade(fade);
+            a.set_root_motion(root_motion);
+            Ok(())
+        })
+    })
+}
+
+/// Takes the oldest event `entity`'s character animator reported, copying its
+/// name (NUL-terminated, cut to fit) into `buffer` of `capacity` bytes.
+/// `*out_found` is false when there are none left; call it until then.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_character_animator_next_event(std::ptr::null_mut(), 0, std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `buffer` writable for `capacity` bytes (or null with
+/// capacity 0); `out_found` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_character_animator_next_event(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    buffer: *mut c_char,
+    capacity: usize,
+    out_found: *mut bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            check_event_buffer(buffer, capacity, out_found)?;
+            let event = character(c, entity_bits)?.next_event();
+            event_out(event, buffer, capacity, out_found)
         })
     })
 }

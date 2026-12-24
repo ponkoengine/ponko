@@ -7,12 +7,14 @@
 //! report, the saved files and the notices.
 //!
 //! The player here is [`autoplay`], a simulation system like the scripted
-//! players in `tests/coin_dash.rs`: it writes the player's requests into
-//! [`Intent`] and watches the [`Screen`]. In the headless mode the game runs
+//! players in `tests/coin_dash.rs`: it presses the player's keys and watches
+//! the [`Screen`]. In the headless mode the game runs
 //! without a window or a GPU; in the window mode a real window opens, so the
 //! asset loading, drawing and the retained UI screen are used for real.
 
 use super::*;
+use ponko::actions::InputEvent;
+use ponko::input::{Gamepad, GamepadAxis};
 use std::path::PathBuf;
 
 /// What happened, written as JSON when the walk-through ends.
@@ -84,6 +86,15 @@ fn screen_name(screen: Screen) -> String {
     }
 }
 
+/// Whether a run before this one left settings.
+fn saved_settings(ctx: &Ctx) -> &'static str {
+    if ctx.storage.exists("settings.json") {
+        "Loaded"
+    } else {
+        "Fresh"
+    }
+}
+
 /// Startup for the walk-through, after the game's own (the plugins' setups
 /// run first): the bookkeeping. The report goes to `report_path` when it ends
 /// (`None`: only into the resource).
@@ -96,7 +107,7 @@ pub fn setup_smoke(ctx: &mut Ctx, report_path: Option<PathBuf>, mode: &str) {
         mode: mode.to_string(),
         progress_at_start: format!("{:?}", ctx.world.resource::<SaveFile>().load),
         storage_dir: ctx.storage.dir().map(|d| d.display().to_string()),
-        settings_at_start: format!("{:?}", ctx.world.resource::<settings::SettingsFile>().load),
+        settings_at_start: saved_settings(ctx).to_string(),
         asset: COIN_ASSET.to_string(),
         asset_size: size,
         ..Report::default()
@@ -151,15 +162,17 @@ pub fn autoplay(ctx: &mut Ctx) {
     let mut next = step;
     match step {
         Step::OpenSettings if screen == Screen::Title && waited => {
-            ctx.world.resource_mut::<Intent>().settings = true;
+            press(ctx, Key::O);
             next = Step::CloseSettings;
         }
         Step::CloseSettings if screen == Screen::Settings && waited => {
-            ctx.world.resource_mut::<Intent>().close_settings = true;
+            // What a player does there: the music quieter, then "Done".
+            ctx.settings.set_volume("music", 0.5);
+            ctx.close_options();
             next = Step::Start;
         }
         Step::Start if screen == Screen::Title && waited => {
-            ctx.world.resource_mut::<Intent>().confirm = true;
+            press(ctx, Key::Enter);
             next = Step::Play;
         }
         Step::Play => match screen {
@@ -175,7 +188,7 @@ pub fn autoplay(ctx: &mut Ctx) {
             _ => {}
         },
         Step::Leave if waited => {
-            ctx.world.resource_mut::<Intent>().back = true;
+            press(ctx, Key::Q);
             next = Step::Done;
         }
         Step::Done if screen == Screen::Title => {
@@ -191,6 +204,23 @@ pub fn autoplay(ctx: &mut Ctx) {
     }
 }
 
+/// Taps `key`: `rules` sees the press later in this tick.
+pub fn press(ctx: &mut Ctx, key: Key) {
+    ctx.input.feed(InputEvent::Key(key, true));
+    ctx.input.feed(InputEvent::Key(key, false));
+}
+
+/// Holds the left stick this way until the next call.
+pub fn steer(ctx: &mut Ctx, direction: Vec2) {
+    let pad = Gamepad::from_slot(0).expect("the first gamepad slot");
+    for (axis, value) in [
+        (GamepadAxis::LeftStickX, direction.x),
+        (GamepadAxis::LeftStickY, direction.y),
+    ] {
+        ctx.input.feed(InputEvent::GamepadAxis(pad, axis, value));
+    }
+}
+
 /// Walks straight to the nearest coin.
 fn chase(ctx: &mut Ctx) {
     let mut player = Vec2::ZERO;
@@ -203,7 +233,7 @@ fn chase(ctx: &mut Ctx) {
         .iter()
         .map(|(t, _)| t.position)
         .min_by(|a, b| a.distance(player).total_cmp(&b.distance(player)));
-    ctx.world.resource_mut::<Intent>().direction = nearest.map_or(Vec2::ZERO, |c| (c - player).normalize_or_zero());
+    steer(ctx, nearest.map_or(Vec2::ZERO, |c| (c - player).normalize_or_zero()));
 }
 
 /// Frame system: counts the frames drawn, for the report.
@@ -260,7 +290,7 @@ pub fn smoke_game(game: Game) -> Game {
 
 /// [`smoke_game`] with the files in the player's data folder, like the real game.
 pub fn build_smoke() -> Game {
-    smoke_game(Game::new("Coin Dash", ARENA.x as u32, ARENA.y as u32).app_id(APP_ID))
+    smoke_game(project())
 }
 
 /// Frame system for the web build: publishes the state on `<html data-smoke>`
@@ -272,16 +302,18 @@ pub fn publish_web_state(ctx: &mut Ctx) {
     struct Counts {
         frames: u64,
         clicks: u32,
+        settings: Option<&'static str>,
     }
     let mut counts = ctx.world.remove_resource::<Counts>().unwrap_or_default();
     counts.frames += 1;
     if ctx.input.mouse_pressed(MouseButton::Left) {
         counts.clicks += 1;
     }
+    let settings = *counts.settings.get_or_insert(saved_settings(ctx));
     let coin = ctx.world.resource::<Art>().coin;
     let size = ctx.window_size();
     let state = format!(
-        r#"{{"ticks":{},"frames":{},"asset":[{},{}],"clicks":{},"size":[{},{}],"screen":"{}","settings_at_start":"{:?}","storage":"{}","saving":{}}}"#,
+        r#"{{"ticks":{},"frames":{},"asset":[{},{}],"clicks":{},"size":[{},{}],"screen":"{}","settings_at_start":"{}","storage":"{}","saving":{}}}"#,
         ctx.time.sim_tick(),
         counts.frames,
         coin.width(),
@@ -290,7 +322,7 @@ pub fn publish_web_state(ctx: &mut Ctx) {
         size.x,
         size.y,
         screen_name(screen(&ctx.world)),
-        ctx.world.resource::<settings::SettingsFile>().load,
+        settings,
         if ctx.storage.is_persistent() {
             "persistent"
         } else {

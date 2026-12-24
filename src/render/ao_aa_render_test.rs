@@ -129,11 +129,11 @@ impl Ground {
         });
         let target = output.create_view(&Default::default());
         let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(side as f32, side as f32));
-        let matte = MaterialDesc {
+        let matte = literal!(MaterialDesc {
             color: Color::WHITE,
             roughness: 1.0,
             ..Default::default()
-        };
+        });
         let material = ctx.gfx.create_material(matte);
         let ground = MeshData::plane(extent);
         let cube = MeshData::cube(0.04);
@@ -250,6 +250,7 @@ fn gtao_reads_open_ground_next_to_the_camera_as_open_far_from_the_origin() {
     };
     ground.ctx.scene3d.camera.position = far + vec3(0.0, 0.25, 0.0);
     ground.ctx.scene3d.camera.look_at(far + vec3(0.0, 0.0, -0.25));
+    ground.ctx.scene3d.post.ambient_occlusion.enabled = false;
     let baseline = ground.draw();
     ground.ctx.scene3d.post.ambient_occlusion = GAME_AO;
     for half in [false, true] {
@@ -538,11 +539,11 @@ fn render(downlevel: bool, benchmark: bool) {
 
     // A white ground, a box 3 up, and a spot light 6 up pointing down.
     let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(width as f32, height as f32));
-    let matte = MaterialDesc {
+    let matte = literal!(MaterialDesc {
         color: Color::WHITE,
         roughness: 1.0,
         ..Default::default()
-    };
+    });
     let material = ctx.gfx.create_material(matte);
     let ground = MeshData::plane(20.0);
     let cube = MeshData::cube(1.0);

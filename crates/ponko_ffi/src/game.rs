@@ -5,7 +5,7 @@ use std::ffi::{CStr, c_char, c_void};
 use ponko::prelude::{Ctx, Game, IntoSystem, Phase, Plugin, SystemId};
 
 use crate::ctx::{PonkoCtx, with_ctx};
-use crate::{Failure, PonkoStatus, PonkoWorld, boundary, error, invalid, owned_world};
+use crate::{Failure, PonkoStatus, PonkoWorld, boundary, error, invalid, invalid_owned, owned_world};
 
 /// A game being set up. Run it with `ponko_game_run` (window) or
 /// `ponko_game_run_headless`; both consume it. Free it only if never run.
@@ -42,6 +42,37 @@ pub unsafe extern "C" fn ponko_game_new(title: *const c_char, width: u32, height
         let title = unsafe { name(title)? };
         result = Box::into_raw(Box::new(PonkoGame {
             game: Some(Game::new(title, width, height)),
+        }));
+        Ok(())
+    });
+    result
+}
+
+/// Starts a game from its project file, `file` in `assets/` (usually
+/// `project.json`): title, window, physics, keys, languages and the first
+/// level (Rust `Game::from_project`). What is set on the game after this counts
+/// more than the file. The level is loaded after the setups; a setup that
+/// spawns entities calls `ponko_ctx_load_start_level` first. Returns null if
+/// there is no such file (see `ponko_last_error`).
+///
+/// Ownership: the returned game is the caller's (null on failure); free it with
+/// ponko_game_free. ponko_game_run and ponko_game_run_headless free it instead.
+///
+/// # Safety
+/// `file` must be a NUL-terminated string.
+/// ```
+/// let g = unsafe { ponko_ffi::ponko_game_from_project(c"no/project.json".as_ptr()) };
+/// assert!(g.is_null());
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_game_from_project(file: *const c_char) -> *mut PonkoGame {
+    let mut result = std::ptr::null_mut();
+    boundary(|| {
+        // SAFETY: caller supplies a NUL-terminated string.
+        let file = unsafe { name(file)? };
+        let project = ponko::project::Project::read(file).map_err(invalid_owned)?;
+        result = Box::into_raw(Box::new(PonkoGame {
+            game: Some(Game::from_project(project)),
         }));
         Ok(())
     });
@@ -110,6 +141,29 @@ pub unsafe extern "C" fn ponko_game_fixed_hz(game: *mut PonkoGame, hz: u32) -> P
         })
     }
 }
+/// How many seconds the simulation ticks of one frame may take before the
+/// frame starts no further one and drops those still due (default 1/60). 0
+/// runs one tick a frame at most, infinity drops only what the clock does.
+/// Must not be negative or NaN. Headless runs drop none.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_game_max_sim_time_per_frame(std::ptr::null_mut(), 0.05) } as u32, 1);
+/// ```
+/// # Safety
+/// `game` must be null or a live game.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_game_max_sim_time_per_frame(game: *mut PonkoGame, seconds: f64) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        build(game, |g| {
+            if seconds.is_nan() || seconds < 0.0 {
+                reject(g, "seconds must be 0 or more")
+            } else {
+                let time = std::time::Duration::try_from_secs_f64(seconds).unwrap_or(std::time::Duration::MAX);
+                ok(g.max_sim_time_per_frame(time))
+            }
+        })
+    }
+}
 /// Seed of `ponko_ctx_random_bits` streams (runs with the same seed repeat exactly).
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_game_seed(std::ptr::null_mut(), 7) } as u32, 1);
@@ -132,8 +186,8 @@ pub unsafe extern "C" fn ponko_game_vsync(game: *mut PonkoGame, on: bool) -> Pon
     // SAFETY: forwarded caller contract.
     unsafe { build(game, |g| ok(g.vsync(on))) }
 }
-/// Samples per pixel of the 3D frame: 4 (default) or 2, which costs about a
-/// third less GPU time on a large screen. GPUs that can't take 2 keep 4.
+/// Samples per pixel of the 3D frame: 4 (default), 8, 2 (about a third less
+/// GPU time on a large screen) or 1 (off). GPUs that can't take 2 keep 4.
 /// Sets Rust `ctx.scene3d.post.msaa` at startup, before the C setup.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_game_msaa(std::ptr::null_mut(), 2) } as u32, 1);
@@ -145,8 +199,8 @@ pub unsafe extern "C" fn ponko_game_msaa(game: *mut PonkoGame, samples: u32) -> 
     // SAFETY: forwarded caller contract.
     unsafe {
         build(game, |g| match samples {
-            2 | 4 => ok(g.plugin(Msaa(samples, unique_name("msaa")))),
-            _ => reject(g, "msaa takes 2 or 4 samples"),
+            1 | 2 | 4 | 8 => ok(g.plugin(Msaa(samples, unique_name("msaa")))),
+            _ => reject(g, "msaa takes 1, 2, 4 or 8 samples"),
         })
     }
 }
@@ -188,6 +242,18 @@ impl ponko::prelude::Plugin for Msaa {
 pub unsafe extern "C" fn ponko_game_fullscreen(game: *mut PonkoGame, on: bool) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     unsafe { build(game, |g| ok(g.fullscreen(on))) }
+}
+/// Whether the player can change the window's size by its edges (default
+/// on). The web page and a phone size it themselves.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_game_resizable(std::ptr::null_mut(), false) } as u32, 1);
+/// ```
+/// # Safety
+/// `game` must be null or a live game.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_game_resizable(game: *mut PonkoGame, on: bool) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { build(game, |g| ok(g.resizable(on))) }
 }
 /// Turns on the built-in spatial grid with cells of `cell_size`, rebuilt
 /// from every `d2::Transform` at the start of each tick (`ponko_ctx_spatial_*`).
@@ -349,6 +415,69 @@ pub unsafe extern "C" fn ponko_game_debug_toggle(game: *mut PonkoGame, toggle: *
         build(game, |game| match crate::ctx::text(toggle) {
             Ok(toggle) => ok(game.debug_toggle(toggle, on)),
             Err(err) => (game, Err(err)),
+        })
+    }
+}
+
+/// Pixel art drawn for `width` x `height` art pixels (Rust
+/// `Game::pixel_art`): textures are sharp, and the main 2D camera shows every
+/// art pixel as the same whole number of the display's pixels. Neither may
+/// be 0.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_game_pixel_art(std::ptr::null_mut(), 320, 180) } as u32, 1);
+/// ```
+/// # Safety
+/// `game` must be null or a live game.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_game_pixel_art(game: *mut PonkoGame, width: u32, height: u32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        build(game, |g| {
+            if width == 0 || height == 0 {
+                reject(g, "the art's size must be at least 1 by 1")
+            } else {
+                ok(g.pixel_art(width, height))
+            }
+        })
+    }
+}
+
+/// Never shows more of the 2D world than the picture that
+/// `ponko_game_pixel_art`, or else the game's own size, says, with bars of
+/// `color` around it in a window of another shape (Rust `Game::with_bars`). The UI is laid out in the picture; split screen
+/// divides it.
+/// ```
+/// let black = ponko_ffi::PonkoColor { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
+/// assert_eq!(unsafe { ponko_ffi::ponko_game_bars(std::ptr::null_mut(), black) } as u32, 1);
+/// ```
+/// # Safety
+/// `game` must be null or a live game.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_game_bars(game: *mut PonkoGame, color: crate::PonkoColor) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        build(game, |g| {
+            ok(g.with_bars(ponko::prelude::Color::rgba(color.r, color.g, color.b, color.a)))
+        })
+    }
+}
+
+/// How textures are sampled in 2D unless `ponko_ctx_set_texture_filter` says
+/// otherwise (Rust `Game::default_texture_filter`): with `nearest` pixels
+/// have hard edges, without they blend (the default). `ponko_game_pixel_art`
+/// sets it and the camera.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_game_default_texture_filter(std::ptr::null_mut(), true) } as u32, 1);
+/// ```
+/// # Safety
+/// `game` must be null or a live game.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_game_default_texture_filter(game: *mut PonkoGame, nearest: bool) -> PonkoStatus {
+    use ponko::prelude::TextureFilter::{Linear, Nearest};
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        build(game, |g| {
+            ok(g.default_texture_filter(if nearest { Nearest } else { Linear }))
         })
     }
 }
@@ -603,6 +732,9 @@ pub const PONKO_SYSTEM_PHYSICS: u32 = 1;
 pub const PONKO_SYSTEM_PHYSICS3D: u32 = 2;
 /// Per-frame blending of 3D physics transforms between steps.
 pub const PONKO_SYSTEM_INTERPOLATE_PHYSICS3D: u32 = 3;
+/// Per-frame blending of 2D physics transforms between steps
+/// (`ponko_game_physics`): remove it to draw bodies at their last step.
+pub const PONKO_SYSTEM_INTERPOLATE_PHYSICS: u32 = 16;
 /// Spatial grid rebuild (`ponko_game_spatial_grid`).
 pub const PONKO_SYSTEM_REBUILD_SPATIAL_GRID: u32 = 4;
 /// Sprite animation.
@@ -611,9 +743,9 @@ pub const PONKO_SYSTEM_ANIMATE_SPRITES: u32 = 5;
 pub const PONKO_SYSTEM_DRAW_TILEMAPS: u32 = 6;
 /// Sprite drawing.
 pub const PONKO_SYSTEM_DRAW_SPRITES: u32 = 7;
-/// Attachment transforms (`ponko_game_follow_attachments`).
+/// Attachment transforms, at the end of `PONKO_PHASE_SIM_LAST`.
 pub const PONKO_SYSTEM_FOLLOW_ATTACHMENTS: u32 = 8;
-/// Navigation agents (`ponko_game_navmesh3d`).
+/// Navigation agents, at the end of `PONKO_PHASE_AFTER_PHYSICS`.
 pub const PONKO_SYSTEM_STEP_NAVMESH3D: u32 = 9;
 /// Animators posing skeletons, at the end of `PONKO_PHASE_ANIMATE`.
 pub const PONKO_SYSTEM_UPDATE_ANIMATORS: u32 = 10;
@@ -625,6 +757,17 @@ pub const PONKO_SYSTEM_UPDATE_AUDIO3D: u32 = 12;
 pub const PONKO_SYSTEM_DRAW_PARTICLES: u32 = 13;
 /// 2D skeletons advancing and posing, at the end of `PONKO_PHASE_ANIMATE`.
 pub const PONKO_SYSTEM_UPDATE_SKELETONS2D: u32 = 14;
+/// Despawning what a `PonkoLifetime` ends, at the end of `PONKO_PHASE_SIM_LAST`.
+pub const PONKO_SYSTEM_EXPIRE_LIFETIMES: u32 = 17;
+/// Tweens (`ponko_world_tween`), at the end of `PONKO_PHASE_BEFORE_PHYSICS`.
+pub const PONKO_SYSTEM_PLAY_TWEENS: u32 = 18;
+/// Tweens of entities in real time, at the end of `PONKO_PHASE_ANIMATE`.
+pub const PONKO_SYSTEM_PLAY_REAL_TIME_TWEENS: u32 = 19;
+/// Sequences (`ponko_ctx_play_sequence`), at the end of
+/// `PONKO_PHASE_BEFORE_PHYSICS`, before the tweens.
+pub const PONKO_SYSTEM_PLAY_SEQUENCES: u32 = 20;
+/// Sounds with a place in the 2D world, at the end of `PONKO_PHASE_DRAW`.
+pub const PONKO_SYSTEM_UPDATE_AUDIO2D: u32 = 21;
 
 /// Removes systems by id (Rust's `Game::remove`): an id from
 /// `ponko_game_add_system_id`, or a `PONKO_SYSTEM_*` constant for a
@@ -939,7 +1082,7 @@ pub unsafe extern "C" fn ponko_game_profile_headless(
         }
         // SAFETY: checked non-null; caller supplies writable storage.
         unsafe { out_world.write(std::ptr::null_mut()) };
-        let (world, report) = game.profile_headless(warmup, ticks, setup_fn(setup, user));
+        let (world, report) = game.profile_headless_with(warmup, ticks, setup_fn(setup, user));
         crate::perf::keep_report(report.to_json());
         // SAFETY: as above.
         unsafe { out_world.write(owned_world(world)) };
@@ -952,8 +1095,10 @@ pub unsafe extern "C" fn ponko_game_profile_headless(
 /// On macOS it must be called from the main thread. When the game can't
 /// start on this machine (no usable GPU or graphics device, no window or
 /// event loop, a build without the `window` feature) it returns
-/// `PONKO_UNSUPPORTED` and `ponko_last_error()` says why; other failures
-/// keep their statuses. In a browser it doesn't return once the game is
+/// `PONKO_UNSUPPORTED` and `ponko_last_error()` says why; so it does when the
+/// GPU stops while the game runs (`PONKO_WINDOW_EVENT_GPU_LOST`), with
+/// `ponko_last_error_kind()` `PONKO_ERROR_GPU_LOST`. Other failures keep
+/// their statuses. In a browser it doesn't return once the game is
 /// running: the game's frames stay as they are while it plays (the guide's
 /// "C and C++" section of the web chapter).
 ///
@@ -975,9 +1120,12 @@ pub unsafe extern "C" fn ponko_game_run(game: *mut PonkoGame, setup: PonkoSystem
         // SAFETY: forwarded caller contract.
         let game = unsafe { take(game)? };
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-        return crate::web::run_event_loop(|| game.try_run(setup_fn(setup, user))).map_err(crate::startup_error);
+        return crate::web::run_event_loop(|| game.setup(setup_fn(setup, user)).try_run())
+            .map_err(crate::startup_error);
         #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-        game.try_run(setup_fn(setup, user)).map_err(crate::startup_error)
+        game.setup(setup_fn(setup, user))
+            .try_run()
+            .map_err(crate::startup_error)
     })
 }
 
@@ -1019,7 +1167,12 @@ pub unsafe extern "C" fn ponko_game_run_headless(
         }
         // SAFETY: checked non-null; caller supplies writable storage.
         unsafe { out_world.write(std::ptr::null_mut()) };
-        let world = game.run_headless(ticks, setup_fn(setup, user));
+        // Before the first level of a project, as in a window: it registers
+        // the components the level has.
+        let world = game
+            .setup(setup_fn(setup, user))
+            .try_run_headless(ticks)
+            .map_err(invalid_owned)?;
         // SAFETY: as above.
         unsafe { out_world.write(owned_world(world)) };
         Ok(())

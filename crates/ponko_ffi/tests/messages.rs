@@ -156,6 +156,10 @@ fn loopback_endpoints_connect_exchange_messages_and_count_traffic() {
         assert!(cs.packets_received > 0 && cs.bytes_received > 0, "{cs:?}");
         assert!(hs.bytes_sent >= 10, "at least the payloads: {hs:?}");
         assert_eq!(ponko_net_messages_stats(host, null_mut()), BAD);
+        let mut failed = 9;
+        assert_eq!(ponko_net_messages_send_errors(host, &mut failed), OK);
+        assert_eq!(failed, 0);
+        assert_eq!(ponko_net_messages_send_errors(host, null_mut()), BAD);
 
         // Loopback endpoints have no port; the timeout setter accepts any value.
         let mut port = 99;

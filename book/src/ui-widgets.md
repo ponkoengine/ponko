@@ -29,7 +29,7 @@ in the dark and light themes, open and closed.
 | Tabs | `tabs(parent)`, `tab(tabs, title)` / `add_tabs`, `add_tab` | arrows move between tabs; confirm chooses one | tab list, tab, tab panel | `Changed` on the strip |
 | Radio group | `radio_group(parent)`, `radio(group, text)` / `add_radio_group`, `add_radio` | arrows move; confirm checks one | radio group, radio button (n of m) | `Changed` on the group |
 | Checkbox | `toggle(parent, text)` / `add_toggle` | confirm flips it | checkbox | `Changed` |
-| Progress bar | `progress_bar(parent)` / `add_progress_bar` | none (it takes no input) | progress bar (0 to 1) | none |
+| Progress bar | `progress_bar(parent)` / `add_progress_bar`; `.accent(color)` for a health bar's own colour | none (it takes no input) | progress bar (0 to 1) | none |
 | Spinner | `spinner(parent)` / `add_spinner` | none | spinner (busy) | none |
 | Number field | `number_field(parent, value)` / `add_number_field` | left and right step; digits type a value; confirm keeps it | spin button (value, range and step) | `Changed` |
 | List | `list(parent, row_height)` / `add_list(parent, h)` | arrows choose; confirm submits | list, list item (n of m) | `Changed`, `Submitted`, `RowsShown` |
@@ -38,7 +38,7 @@ in the dark and light themes, open and closed.
 | Context menu | `.context_menu(entries)` / `set_context_menu` | the secondary button, Shift+F10 or a gamepad's North opens it | menu, menu item | `Chosen(node, entry)` |
 | Split panes | `split(parent, axis)` / `add_split` | arrows move the divider | splitter (the first pane's share of the length the divider leaves; 0.5, equal panes, at first) | `Changed` |
 | Drag and drop | `.draggable()`, `.drop_target()` / `set_draggable`, `set_drop_target` | confirm picks up; arrows choose a target; confirm drops; cancel puts it back | | `Dropped(item, onto)` |
-| Key binding | `key_binding(parent, binding)` / `add_key_binding` | confirm listens (it shows "Press a key"); the next key, mouse or gamepad button binds; Escape stops | button | `Changed` |
+| Key binding | `key_binding(parent, binding)` / `add_key_binding` | confirm listens ([it shows "Press a key"](#key-binding-fields)); the next key, mouse or gamepad button binds; Escape stops | button | `Changed` |
 | Tooltip | `.tooltip(text)` / `set_tooltip` | shown at once when keys focus the node | the node's description | none |
 | Floating window | `desk()`, `window(desk, title, options)` (Rust only) | F6 / Shift+F6 or the bumpers move between windows; confirm on the title bar picks the window up, arrows move it (with Shift, or after the menu button, they resize it), confirm puts it down; cancel closes it | window; its title bar a button | `Closed`, `Changed` when moved or resized |
 | Colour picker | `color_picker(parent, color, options)`, `color_button(parent, color, options)` (Rust only) | arrows move in the square (saturation across, value down) and along the strips; digits and hex in the fields; confirm keeps a field, or closes the pop-up; cancel closes the pop-up with the colour it opened with | colour well, sliders, text and number fields | `ColorChanged` while dragging, `ColorCommitted` on release |
@@ -48,9 +48,14 @@ in the dark and light themes, open and closed.
 | Sparkline | `sparkline(parent)` (Rust only) | none | chart | none |
 
 "Confirm" is Enter or a gamepad's South button, and "cancel" is Escape or
-East. "Arrows" means the arrow keys, the d-pad or the left stick. These
-are the same `UiInput` fields the engine fills from the keyboard and from
-any gamepad.
+East; a game can [choose other buttons](ui.md#held-keys-and-gamepad-buttons).
+"Arrows" means the arrow keys, the d-pad or the left stick, and they repeat
+while held. The engine fills the same `UiInput` fields from the keyboard and
+from any gamepad.
+
+A dropdown's options or a context menu's entries that don't fit in the window
+scroll, by the wheel, a drag, the arrows and the page keys, and a dropdown
+opens with its chosen option in view.
 
 ## A settings page
 
@@ -114,9 +119,16 @@ ui/list`):
 | 10 000 | 0.050 ms |
 | 1 000 000 | 0.052 ms |
 
-When a dragged node is let go on a drop target, the UI raises
+A dragged node follows the pointer with all that is in it, a little
+see-through, and stays in its place until the game moves it. When it is let
+go on a drop target, the UI raises
 `Dropped(item, onto)` and moves nothing itself: the game decides. If it
-accepts the drop, it moves the node with `set_parent`.
+accepts the drop, it moves the node with `set_parent`, or with
+[`fly_to`](ui-animation.md#a-hand-of-cards), which lets it fly there from where it was
+let go.
+
+The cookbook has a whole one, with stacks, a menu made of files and saves:
+[A bag with slots](cookbook/systems.md#a-bag-with-slots).
 
 ## Events
 
@@ -139,9 +151,7 @@ accepts the drop, it moves the node with `set_parent`.
 
 C reads these events with `ponko_ctx_ui_next_event_ex`. Its
 `PonkoUiEventEx` also holds the drop target (`other`) and the chosen
-entry (`index`). The older `ponko_ctx_ui_next_event` still works but
-skips those kinds, and both functions read from the same queue; ABI 3
-removes it ([The 1.0 C ABI](c-abi-1.0.md)).
+entry (`index`).
 
 ```c
 {{#include ../../examples/cpp/guide.c:ui_widgets_c}}
@@ -230,15 +240,43 @@ windows; `ctx.ui.wheel_consumed()` says the same of the wheel (see
 ```
 
 `ctx.ui.wants_keyboard()` is false on a desk while no window has the
-focus, so the game's own keys keep working beside open windows. Escape
+focus, so the game's own keys keep working beside open windows. A tool bar
+belongs on the desk as well, beside the windows: its buttons take clicks,
+which those of a HUD don't, and clicking one leaves the game its keys. Escape
 on a desk closes the focused window and never pops the desk.
 
 The built-in words ("Close", "Collapse", "Expand", the names screen
 readers read for the title bar's buttons) come from the string table when
-it has `ui.window.close`, `ui.window.collapse` and `ui.window.expand`. A
+it has `ui.window.close`, `ui.window.collapse` and `ui.window.expand`, else from
+[the engine's own](options-page.md#its-words). A
 title in a right-to-left script puts the buttons on the left (with the
 `text-shaping` feature, which knows the script's direction). There is no
 modal window: a modal screen is `push_modal`.
+
+## Key-binding fields
+
+A key-binding field names its key the way the player knows it: the letter
+their keyboard layout has on it (Z for `Key::W` on a French keyboard), and
+the button's name on the controller they use ("Cross" on a PlayStation pad,
+"A" on an Xbox one). It changes when they switch the layout or pick up another
+controller, and keeps the last names when one is unplugged.
+
+While it listens it shows its placeholder, or "Press a key". A [string
+table](localization.md) translates that with `ui.key_binding.listening`, and
+the names with `input.` and the name of the picture that goes with them:
+
+| Key in the string table | English |
+|---|---|
+| `ui.key_binding.listening` | Press a key |
+| `input.key.space`, `input.key.enter`, `input.key.left_shift` | the keys without a letter |
+| `input.mouse.left`, `input.mouse.right` | Left Mouse, Right Mouse |
+| `input.pad.playstation.south`, `input.pad.xbox.south` | Cross, A |
+| `input.gesture.swipe_up` | Swipe Up |
+| `input.joystick.button`, `input.joystick.hat` | Joystick {number}, Joystick hat {number} {direction} |
+| `input.joystick.up`, and `down`, `left`, `right` | up |
+
+[`ctx.binding_label`](actions.md#what-a-binding-is-called) gives the same name
+for a text of your own.
 
 ## Colour picker
 
@@ -405,12 +443,14 @@ looks at each of its values once to fit its range and its pixel columns.
 
 ## Themes
 
-`UiTheme::dark()` and `UiTheme::light()` are the two built-in themes.
-Besides colors, a theme has three tokens the widgets read: `spacing` (the
+`UiTheme::dark()`, which is the default, and `UiTheme::light()` are the two
+built-in themes.
+Besides colors, a theme has four tokens the widgets read: `spacing` (the
 room inside pop-ups, rows and tabs; a control's text stays three quarters of it in
 from the control's sides), `radius` (corner rounding, 0 for
-square corners) and `tooltip_delay` (seconds of hovering before a tooltip
-shows). Both built-in themes give text in every control at least 4.5:1
+square corners), `control_height` (the least height of a control whose layout
+sets none: 32, and 44 where the player has a touch screen) and `tooltip_delay`
+(seconds of hovering before a tooltip shows). Both built-in themes give text in every control at least 4.5:1
 contrast against the control's fill in each state (idle, hovered, focused,
 pressed, disabled), the WCAG minimum for body text; a test checks this.
 To make a custom theme, start from either one:

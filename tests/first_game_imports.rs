@@ -60,7 +60,6 @@ const GAMES: &[FirstGame] = &[
 /// Every engine path a first game names beyond the prelude and its
 /// dimension module: (game, module, items, why it stays out of the prelude).
 const EXTRA: &[(&str, &str, &[&str], &str)] = &[
-    ("tutorial_2d", "ponko::tilemap", &["LevelObject"], LEVEL),
     (
         "tutorial_3d",
         "ponko::render",
@@ -91,14 +90,7 @@ const EXTRA: &[(&str, &str, &[&str], &str)] = &[
     (
         "ember_hop",
         "ponko::tilemap",
-        &[
-            "AutoTile",
-            "LevelLayer",
-            "LevelObject",
-            "LevelOptions",
-            "LevelRoot",
-            "TileMap",
-        ],
+        &["AutoTile", "LevelLayer", "LevelOptions", "LevelRoot", "TileMap"],
         LEVEL,
     ),
     ("ember_hop", "ponko::ui", &["UiTransition"], UI_POLISH),

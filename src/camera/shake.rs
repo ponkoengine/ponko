@@ -8,23 +8,26 @@ use glam::{Vec2, Vec3};
 /// noise, not random jumps, and only depends on the time passed, so it
 /// looks the same at every frame rate.
 ///
-/// Keep one (as a resource, say), call [`add_trauma`](Self::add_trauma)
-/// when something happens, [`update`](Self::update) once a frame, then
-/// [`apply_2d`](Self::apply_2d) or `apply_3d` (with `3d`) **after**
-/// the camera has been placed for the frame (by a rig or by your code).
-/// Applying moves the camera away from where it was put, so a camera that
-/// nobody places again next frame would drift: shake one that is placed
-/// every frame.
+/// The main camera has one in the engine's hands:
+/// [`ctx.shake_camera(0.5)`](crate::ctx::Ctx::shake_camera) is all a game
+/// needs. To shake wider, longer or more slowly, insert a `CameraShake` with
+/// other numbers as a resource.
 ///
 /// 2D shake moves the camera up to [`max_offset`](Self::max_offset) window
 /// pixels. 3D shake turns it up to [`max_angles`](Self::max_angles): a
 /// turning camera never shakes into a wall.
 ///
+/// A second camera needs its own: call [`add_trauma`](Self::add_trauma)
+/// when something happens, [`update`](Self::update) once a frame, then
+/// [`apply_2d`](Self::apply_2d) or `apply_3d` (with `3d`) after that camera
+/// was placed for the frame. Applying moves it away from where it was put,
+/// so place it again every frame.
+///
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::camera::CameraShake;
 ///
-/// Game::new("Boom", 320, 180).run_headless(30, |ctx| {
+/// Game::new("Boom", 320, 180).run_headless_with(30, |ctx| {
 ///     let mut shake = CameraShake::default();
 ///     shake.add_trauma(0.6); // an explosion
 ///     shake.update(ctx.time.frame_dt());
@@ -34,7 +37,6 @@ use glam::{Vec2, Vec3};
 /// });
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct CameraShake {
     /// How shaken the camera is, 0 to 1. [`add_trauma`](Self::add_trauma)
     /// raises it, [`update`](Self::update) lowers it.
@@ -200,6 +202,92 @@ impl CameraShake {
             camera.rotation =
                 (camera.rotation * glam::Quat::from_euler(glam::EulerRot::YXZ, a.x, a.y, a.z)).normalize();
         }
+    }
+}
+
+/// # Shaking the camera
+impl crate::ctx::Ctx {
+    /// Shakes the main camera, 2D and 3D: 0.2 for a bump, 0.5 for a hit, 1
+    /// for an explosion next to it. It adds up with every call (to 1 at
+    /// most) and wears off by itself in about a second.
+    ///
+    /// The camera stays where the game or a [`CameraTarget`](super::CameraTarget)
+    /// puts it: the shake is laid over it before
+    /// [`Phase::Late`](crate::game::Phase::Late) and is gone again when the
+    /// next frame starts. With reduced motion
+    /// ([`Ui::set_reduced_motion`](crate::ui::Ui::set_reduced_motion)) nothing
+    /// shakes. How far and how long is up to the [`CameraShake`] resource,
+    /// which the first call makes if the game didn't.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// struct Hit;
+    ///
+    /// fn feel_hits(ctx: &mut Ctx) {
+    ///     if !ctx.events.read::<Hit>().is_empty() {
+    ///         ctx.shake_camera(0.5);
+    ///     }
+    /// }
+    /// # Game::new("t", 1, 1).system(feel_hits).run_headless(0);
+    /// ```
+    pub fn shake_camera(&mut self, trauma: f32) {
+        if self.world.get_resource::<CameraShake>().is_none() {
+            self.world.insert_resource(CameraShake::default());
+        }
+        self.world.resource_mut::<CameraShake>().add_trauma(trauma);
+    }
+}
+
+/// Where the cameras stand without the shake that is laid over them, and
+/// where they were moved to.
+#[derive(Clone, Copy)]
+pub(crate) struct Shaken {
+    from: Vec2,
+    to: Vec2,
+    #[cfg(feature = "3d")]
+    turned: (glam::Quat, glam::Quat),
+}
+
+/// Lays the [`CameraShake`] resource over the cameras of this frame.
+pub(crate) fn lay_over(ctx: &mut crate::ctx::Ctx) {
+    let dt = ctx.time.frame_dt();
+    let Some(shake) = ctx.world.get_resource_mut::<CameraShake>() else {
+        return;
+    };
+    shake.update(dt);
+    let shake = *shake;
+    if shake.trauma == 0.0 || ctx.ui.reduced_motion() {
+        return;
+    }
+    let from = ctx.camera.position;
+    shake.apply_2d(&mut ctx.camera);
+    #[cfg(feature = "3d")]
+    let turned = {
+        let from = ctx.scene3d.camera.rotation;
+        shake.apply_3d(&mut ctx.scene3d.camera);
+        (from, ctx.scene3d.camera.rotation)
+    };
+    ctx.shaken = Some(Shaken {
+        from,
+        to: ctx.camera.position,
+        #[cfg(feature = "3d")]
+        turned,
+    });
+}
+
+/// Puts the cameras back before a new frame, unless somebody has placed them
+/// since.
+pub(crate) fn take_off(ctx: &mut crate::ctx::Ctx) {
+    let Some(shaken) = ctx.shaken.take() else {
+        return;
+    };
+    if ctx.camera.position == shaken.to {
+        ctx.camera.position = shaken.from;
+    }
+    #[cfg(feature = "3d")]
+    if ctx.scene3d.camera.rotation == shaken.turned.1 {
+        ctx.scene3d.camera.rotation = shaken.turned.0;
     }
 }
 

@@ -9,134 +9,12 @@ use super::{Batch, DebugLabel, DebugLine, ON_TOP, SCREEN, THREE_D};
 use crate::camera::{Rect, RenderLayers};
 use crate::ctx::Ctx;
 use crate::render::batch::SpriteInstance;
+use crate::render::line_lists::{GpuLabel, GpuLines, LineInstance};
 use crate::text::TextParams;
 
 /// Draw order of 2D debug lines among sprites (in the world) or the UI
 /// (on top): above anything a game normally draws.
 const ORDER: f32 = 1.0e6;
-
-/// One 3D line as the GPU reads it (32 bytes).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct LineInstance {
-    pub a: [f32; 3],
-    /// In pixels.
-    pub width: f32,
-    pub b: [f32; 3],
-    /// sRGB, 8 bits a channel.
-    pub color: [u8; 4],
-}
-
-/// A 3D label in the 3D frame's text (`three::text3d`): a depth-tested
-/// one for every 3D camera that shows it, or one on top for the target
-/// cameras (the window's cameras draw those as screen text).
-#[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(not(feature = "3d"), allow(dead_code))]
-pub(crate) struct GpuLabel {
-    pub at: glam::Vec3,
-    pub color: crate::color::Color,
-    /// In pixels.
-    pub size: f32,
-    /// Its text in [`GpuLines::text`].
-    pub text: std::ops::Range<usize>,
-    /// Drawn over everything (not depth-tested), in target cameras only.
-    pub on_top: bool,
-}
-
-/// This frame's 3D lines, for the renderer, in the order they are drawn:
-/// the depth-tested opaque ones, the depth-tested see-through ones, then
-/// the same two on top; and the 3D labels, drawn as 3D text
-/// (`three::text3d`): the depth-tested ones by every 3D camera that shows
-/// them, the ones on top by the target cameras that show them, over
-/// everything they draw, as the window's cameras draw them as screen text. Opaque lines
-/// (alpha 1, nearly all) are drawn without blending, which costs a
-/// fraction of blending with several samples a pixel; see-through ones use
-/// alpha to coverage then (`render::debug_lines`). Cleared each frame,
-/// capacity kept.
-#[derive(Default, Debug)]
-pub(crate) struct GpuLines {
-    pub tested: Vec<LineInstance>,
-    pub tested_blended: Vec<LineInstance>,
-    pub top: Vec<LineInstance>,
-    pub top_blended: Vec<LineInstance>,
-    pub labels: Vec<GpuLabel>,
-    /// The labels' text, one after the other.
-    pub text: String,
-    /// The frame's own camera leaves the default layer out: it draws
-    /// neither the lines nor the labels, which its target cameras may
-    /// still draw.
-    pub hidden: bool,
-}
-
-impl GpuLines {
-    /// No line or label this frame.
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-    pub(crate) fn is_empty(&self) -> bool {
-        self.lists().iter().all(|l| l.is_empty()) && self.labels.is_empty()
-    }
-
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-    pub(crate) fn clear(&mut self) {
-        self.tested.clear();
-        self.tested_blended.clear();
-        self.top.clear();
-        self.top_blended.clear();
-        self.labels.clear();
-        self.text.clear();
-        self.hidden = false;
-    }
-
-    /// The four lists of lines, in the order they are drawn.
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-    pub(crate) fn lists(&self) -> [&[LineInstance]; 4] {
-        [&self.tested, &self.tested_blended, &self.top, &self.top_blended]
-    }
-
-    /// How many lines there are.
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-    pub(crate) fn line_count(&self) -> usize {
-        self.lists().iter().map(|l| l.len()).sum()
-    }
-
-    /// Adds `other`'s lines (not its labels: those are the main camera's).
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-    pub(crate) fn extend_lines(&mut self, other: &GpuLines) {
-        self.tested.extend_from_slice(&other.tested);
-        self.tested_blended.extend_from_slice(&other.tested_blended);
-        self.top.extend_from_slice(&other.top);
-        self.top_blended.extend_from_slice(&other.top_blended);
-    }
-
-    /// Adds a 3D label saying `text`, depth-tested or `on_top`.
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-    fn push_label(&mut self, l: &DebugLabel, text: &str, on_top: bool) {
-        let start = self.text.len();
-        self.text.push_str(text);
-        self.labels.push(GpuLabel {
-            at: l.at,
-            color: l.color,
-            size: l.size,
-            text: start..self.text.len(),
-            on_top,
-        });
-    }
-
-    fn push(&mut self, l: &DebugLine) {
-        let line = LineInstance {
-            a: l.a.to_array(),
-            width: l.width,
-            b: l.b.to_array(),
-            color: l.color,
-        };
-        let opaque = l.color[3] == u8::MAX;
-        match (l.flags & ON_TOP != 0, opaque) {
-            (false, true) => self.tested.push(line),
-            (false, false) => self.tested_blended.push(line),
-            (true, true) => self.top.push(line),
-            (true, false) => self.top_blended.push(line),
-        }
-    }
-}
 
 impl Ctx {
     /// Engine side, while drawing a frame (before the 3D frame is
@@ -184,6 +62,36 @@ impl Ctx {
     }
 }
 
+/// Adds a 3D label saying `text`, depth-tested or `on_top`.
+#[cfg_attr(not(feature = "3d"), allow(dead_code))]
+fn push_label(lines: &mut GpuLines, l: &DebugLabel, text: &str, on_top: bool) {
+    let start = lines.text.len();
+    lines.text.push_str(text);
+    lines.labels.push(GpuLabel {
+        at: l.at,
+        color: l.color,
+        size: l.size,
+        text: start..lines.text.len(),
+        on_top,
+    });
+}
+
+fn push(lines: &mut GpuLines, l: &DebugLine) {
+    let line = LineInstance {
+        a: l.a.to_array(),
+        width: l.width,
+        b: l.b.to_array(),
+        color: l.color,
+    };
+    let opaque = l.color[3] == u8::MAX;
+    match (l.flags & ON_TOP != 0, opaque) {
+        (false, true) => lines.tested.push(line),
+        (false, false) => lines.tested_blended.push(line),
+        (true, true) => lines.top.push(line),
+        (true, false) => lines.top_blended.push(line),
+    }
+}
+
 /// Where the debug buffer goes: borrowed fields of `Ctx`, beside the
 /// borrowed buffer itself.
 struct Out<'a> {
@@ -201,7 +109,7 @@ fn cameras2d<'a>(
     main: &'a crate::d2::Camera,
     views: &'a [crate::d2::View],
 ) -> impl Iterator<Item = (&'a crate::d2::Camera, Option<Rect>)> + 'a {
-    let alone = views.is_empty() && main.rect.is_full();
+    let alone = views.is_empty() && main.window_part().is_full();
     std::iter::once(main)
         .chain(views.iter().map(|v| &v.camera))
         .filter(|c| c.layers.intersects(RenderLayers::DEFAULT))
@@ -255,7 +163,7 @@ impl Out<'_> {
         for l in &batch.lines {
             if l.flags & THREE_D != 0 {
                 if cfg!(feature = "3d") {
-                    lines.push(l);
+                    push(lines, l);
                 }
                 continue;
             }
@@ -292,7 +200,7 @@ impl Out<'_> {
                 if label.flags & super::TESTED != 0 {
                     // In the 3D frame, against its depth (`three::text3d`).
                     if cfg!(feature = "3d") {
-                        lines.push_label(label, text, false);
+                        push_label(lines, label, text, false);
                     }
                     continue;
                 }
@@ -300,7 +208,7 @@ impl Out<'_> {
                 // it too (`three::text3d`), as on screen.
                 #[cfg(feature = "3d")]
                 if target_labels(self.scene3d) {
-                    lines.push_label(label, text, true);
+                    push_label(lines, label, text, true);
                 }
                 #[cfg(feature = "3d")]
                 for (camera, clip) in cameras3d(self.scene3d) {

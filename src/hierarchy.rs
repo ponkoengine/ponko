@@ -27,6 +27,7 @@
 //! | [`parent`](WorldHierarchy::parent), [`children`](WorldHierarchy::children) | the links, children in order |
 //! | [`descendants`](WorldHierarchy::descendants), [`ancestors`](WorldHierarchy::ancestors) | the subtree depth first, the chain up |
 //! | [`despawn_recursive`](WorldHierarchy::despawn_recursive) | an entity and everything under it |
+//! | [`set_hidden`](WorldHierarchy::set_hidden), [`set_disabled`](WorldHierarchy::set_disabled) | not drawn, or switched off altogether, with everything under it |
 //! | [`update_hierarchy`](WorldHierarchy::update_hierarchy) | brings children lists and transforms up to date |
 //!
 //! Systems that hold the world through a query, view systems and the
@@ -35,9 +36,9 @@
 //! [`despawn_recursive`](CommandsHierarchy::despawn_recursive) there, which
 //! despawns the subtree as it is when the commands are applied.
 //!
-//! [`systems::follow_attachments`](crate::systems::follow_attachments) runs
-//! `update_hierarchy` once per tick. It looks only at what changed since
-//! its last run: a parent whose transform moved, an attachment added or
+//! The game runs `update_hierarchy` at the end of every tick
+//! ([`systems::follow_attachments`](crate::systems::follow_attachments)).
+//! It looks only at what changed since its last run: a parent whose transform moved, an attachment added or
 //! edited. A subtree whose root stayed put and whose links didn't change
 //! gets no traversal and no transform writes: what remains is the scan
 //! for changed attachments, which skips 64 entities at a time where
@@ -60,7 +61,7 @@
 //! world.set_parent(hand, arm).unwrap();
 //!
 //! world.get_mut::<d2::Transform>(body).unwrap().position.y = 5.0;
-//! world.update_hierarchy(); // what `systems::follow_attachments` does each tick
+//! world.update_hierarchy(); // the game does this every tick
 //! assert_eq!(world.get::<d2::Transform>(hand).unwrap().position, vec2(14.0, 5.0));
 //! assert_eq!(world.descendants(body).collect::<Vec<_>>(), [arm, hand]);
 //! assert_eq!(world.ancestors(hand).collect::<Vec<_>>(), [arm, body]);
@@ -83,11 +84,18 @@ use crate::d2::Transform as T2;
 #[cfg(feature = "3d")]
 use crate::d3::Transform as T3;
 use crate::error::{Error, ErrorKind};
+use crate::reflect::parts::{Part, Stepped, share};
+
+mod switch;
+#[cfg(test)]
+mod switch_test;
+pub use switch::{Disabled, Hidden};
 
 /// A name for an entity, for people: the editor's hierarchy shows it and
 /// renames it, and scenes and prefabs save it (it is reflected as
-/// `EntityName`, a string). The engine never looks entities up by it, and
-/// names needn't be unique.
+/// `EntityName`, a string).
+///
+/// The engine never looks entities up by it, and names needn't be unique.
 ///
 /// ```
 /// use ponko::hierarchy::EntityName;
@@ -120,33 +128,48 @@ impl std::fmt::Display for EntityName {
     }
 }
 
-/// The prefab file an entity was placed from: the editor puts it on the
-/// root of every prefab it places (with
-/// [`PrefabParts`](crate::scene::PrefabParts) listing the rest), and scenes
-/// save it (reflected as `PrefabInstance`), so the editor can show where the
-/// instance differs from its prefab, put those differences back, or write
-/// them into the prefab for every instance. The game never needs it;
-/// [`Ctx::spawn_prefab`](crate::ctx::Ctx::spawn_prefab) doesn't add it.
+/// The prefab file an entity was spawned from:
+/// [`Ctx::spawn_prefab`](crate::ctx::Ctx::spawn_prefab) puts it on the root
+/// (with [`PrefabParts`](crate::scene::PrefabParts) listing the rest), and
+/// [`Ctx::load_scene`](crate::ctx::Ctx::load_scene) on the root of every
+/// prefab a level links to.
 ///
-/// ```
+/// With it [`Ctx::save_scene`](crate::ctx::Ctx::save_scene) writes the link
+/// and what is different here, not a copy, and hot reload finds the instances
+/// of a prefab file that changed. Remove it to cut an instance loose from its
+/// file: from then on it is saved whole.
+///
+/// ```no_run
 /// use ponko::hierarchy::PrefabInstance;
 /// use ponko::prelude::*;
 ///
-/// let mut world = World::new();
-/// let cart = world.spawn((d2::Transform::default(), PrefabInstance::new("prefabs/cart.json")));
-/// assert_eq!(world.get::<PrefabInstance>(cart).unwrap().path, "prefabs/cart.json");
+/// # fn f(ctx: &mut Ctx) {
+/// let cart = ctx.spawn_prefab("prefabs/cart.json", vec2(0.0, 0.0)).expect("cart");
+/// assert_eq!(ctx.world.get::<PrefabInstance>(cart).unwrap().path, "prefabs/cart.json");
+/// # }
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Component, serde::Serialize, serde::Deserialize)]
 pub struct PrefabInstance {
     /// The prefab file, as `spawn_prefab` names it (relative to `assets/`).
     pub path: String,
+    /// What the prefab calls each of the root's `PrefabParts`, in their
+    /// order: by it an instance finds its parts in a file that changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) parts: Vec<String>,
+    /// The parts of the prefab that were taken off this instance.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) gone: Vec<String>,
 }
 
 impl PrefabInstance {
-    /// An instance of prefab file `path`.
-    #[must_use]
-    pub fn new(path: impl Into<String>) -> Self {
-        Self { path: path.into() }
+    /// An instance of prefab file `path` with the parts it calls `parts`,
+    /// without those it calls `gone`.
+    pub(crate) fn of(path: &str, parts: Vec<String>, gone: Vec<String>) -> Self {
+        Self {
+            path: path.to_string(),
+            parts,
+            gone,
+        }
     }
 }
 
@@ -371,6 +394,56 @@ pub trait WorldHierarchy {
     /// that was (0 if `e` was dead).
     fn despawn_recursive(&mut self, e: Entity) -> usize;
 
+    /// Hides `e` and everything under it: not drawn, and no shadows, lights
+    /// or particles of it, but it still moves, collides and thinks. `false`
+    /// shows it again, and what was visible under it: a child hidden itself,
+    /// or by something in between, stays hidden. Returns `false` if `e` is
+    /// dead. See [`Hidden`].
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// let mut world = World::new();
+    /// let hand = world.spawn((d2::Transform::default(),));
+    /// let sword = world.spawn((d2::Transform::default(),));
+    /// world.set_parent(sword, hand).unwrap();
+    ///
+    /// world.set_hidden(sword, true);
+    /// world.set_hidden(hand, true);
+    /// world.set_hidden(hand, false);
+    /// assert!(!world.is_hidden(hand));
+    /// assert!(world.is_hidden(sword), "it was hidden itself");
+    /// ```
+    fn set_hidden(&mut self, e: Entity, hidden: bool) -> bool;
+
+    /// Whether `e` is hidden, itself or by something above it. A disabled
+    /// entity isn't drawn either: ask [`is_disabled`](Self::is_disabled).
+    fn is_hidden(&self, e: Entity) -> bool;
+
+    /// Switches `e` off with everything under it: not drawn, no part of
+    /// physics, sound, animation and navigation, and skipped by queries.
+    /// `false` switches it on again, where it was and as fast as it was; a
+    /// child disabled itself stays off. Returns `false` if `e` is dead. See
+    /// [`Disabled`].
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// #[derive(Component)]
+    /// struct Enemy;
+    ///
+    /// let mut world = World::new();
+    /// let e = world.spawn((Enemy,));
+    /// world.set_disabled(e, true);
+    /// assert_eq!(world.query::<&Enemy>().count(), 0, "it sleeps");
+    /// world.set_disabled(e, false);
+    /// assert_eq!(world.query::<&Enemy>().count(), 1);
+    /// ```
+    fn set_disabled(&mut self, e: Entity, disabled: bool) -> bool;
+
+    /// Whether `e` is disabled, itself or by something above it.
+    fn is_disabled(&self, e: Entity) -> bool;
+
     /// Brings the hierarchy up to date: adds newly attached entities to
     /// their parents' children, despawns entities whose parent is gone (and
     /// what hangs off them), and places every subtree whose root moved or
@@ -451,6 +524,7 @@ impl WorldHierarchy for World {
             Link::D3(a) => self.insert(child, a),
         };
         list(self, parent, child);
+        switch::relinked(self, child);
         Ok(())
     }
 
@@ -462,6 +536,7 @@ impl WorldHierarchy for World {
         self.remove::<Attached>(child);
         #[cfg(feature = "3d")]
         self.remove::<Attached3D>(child);
+        switch::relinked(self, child);
         true
     }
 
@@ -487,6 +562,22 @@ impl WorldHierarchy for World {
         let doomed: Vec<Entity> = std::iter::once(e).chain(self.descendants(e)).collect();
         unlist(self, e);
         doomed.into_iter().filter(|&d| self.despawn(d)).count()
+    }
+
+    fn set_hidden(&mut self, e: Entity, hidden: bool) -> bool {
+        switch::set::<Hidden>(self, e, hidden)
+    }
+
+    fn is_hidden(&self, e: Entity) -> bool {
+        self.has::<Hidden>(e)
+    }
+
+    fn set_disabled(&mut self, e: Entity, disabled: bool) -> bool {
+        switch::set::<Disabled>(self, e, disabled)
+    }
+
+    fn is_disabled(&self, e: Entity) -> bool {
+        self.has::<Disabled>(e)
     }
 
     fn update_hierarchy(&mut self) {
@@ -533,12 +624,47 @@ pub trait CommandsHierarchy {
     /// assert!(!world.is_alive(body) && !world.is_alive(arm));
     /// ```
     fn despawn_recursive(&mut self, e: Entity);
+
+    /// Hides `e` and what hangs off it, or shows it again, when the
+    /// commands are applied: [`WorldHierarchy::set_hidden`].
+    fn set_hidden(&mut self, e: Entity, hidden: bool);
+
+    /// Switches `e` off with what hangs off it, or on again, when the
+    /// commands are applied: [`WorldHierarchy::set_disabled`].
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// let mut world = World::new();
+    /// let far = world.spawn((d2::Transform::at(vec2(9000.0, 0.0)),));
+    /// let mut commands = world.commands();
+    /// world.query::<(Entity, &d2::Transform)>().for_each(|(e, t)| {
+    ///     if t.position.length() > 5000.0 {
+    ///         commands.set_disabled(e, true);
+    ///     }
+    /// });
+    /// world.apply(&mut commands);
+    /// assert!(world.is_disabled(far));
+    /// ```
+    fn set_disabled(&mut self, e: Entity, disabled: bool);
 }
 
 impl CommandsHierarchy for Commands {
     fn despawn_recursive(&mut self, e: Entity) {
         self.add(move |world| {
             WorldHierarchy::despawn_recursive(world, e);
+        });
+    }
+
+    fn set_hidden(&mut self, e: Entity, hidden: bool) {
+        self.add(move |world| {
+            WorldHierarchy::set_hidden(world, e, hidden);
+        });
+    }
+
+    fn set_disabled(&mut self, e: Entity, disabled: bool) {
+        self.add(move |world| {
+            WorldHierarchy::set_disabled(world, e, disabled);
         });
     }
 }
@@ -551,12 +677,7 @@ fn link_where_it_is(world: &World, child: Entity, parent: Entity) -> Option<Link
         return Some(Link::D3(Attached3D::to(parent).offset(offset)));
     }
     let (c, p) = (world.get::<T2>(child)?, world.get::<T2>(parent)?);
-    let divide = |a: f32, b: f32| if b == 0.0 { a } else { a / b };
-    let local = Vec2::from_angle(-p.rotation).rotate(c.position - p.position);
-    let offset = Vec2::new(divide(local.x, p.scale.x), divide(local.y, p.scale.y));
-    Some(Link::D2(
-        Attached::to(parent).offset(offset).rotated(c.rotation - p.rotation),
-    ))
+    Some(Link::D2(Attached::at(parent, p, c)))
 }
 
 /// Adds `child` at the end of `parent`'s children, unless it is there.
@@ -575,6 +696,60 @@ fn list(world: &mut World, parent: Entity, child: Entity) {
                     ..Children::default()
                 },
             );
+        }
+    }
+}
+
+/// `e` was moved outside of [`update`]: puts its children, theirs and so on
+/// ([`Attached3D`]) in their place next to it now. `rest` is only space.
+#[cfg(feature = "3d")]
+pub(crate) fn carry_children(world: &mut World, e: Entity, rest: &mut Vec<Entity>) {
+    rest.clear();
+    rest.push(e);
+    while let Some(parent) = rest.pop() {
+        let Some(&at) = world.get::<T3>(parent) else { continue };
+        let kids = world.get::<Children>(parent).map_or(0, |c| c.list.len());
+        for i in 0..kids {
+            let Some(&kid) = world.get::<Children>(parent).and_then(|c| c.list.get(i)) else {
+                break;
+            };
+            let Some(link) = world.get::<Attached3D>(kid).filter(|a| a.to == parent) else {
+                continue;
+            };
+            let place = crate::attach::compose3d(&at, &link.offset);
+            if world.get::<T3>(kid).is_some_and(|t| *t != place) {
+                world.insert(kid, place);
+                rest.push(kid);
+            }
+        }
+    }
+}
+
+/// Whether `e` is `whole` or a part attached to it.
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+pub(crate) fn hangs_off(world: &World, mut e: Entity, whole: Entity) -> bool {
+    // Links may loop until the hierarchy is next brought up to date.
+    for _ in 0..32 {
+        if e == whole {
+            return true;
+        }
+        match WorldHierarchy::parent(world, e) {
+            Some(parent) => e = parent,
+            None => return false,
+        }
+    }
+    false
+}
+
+/// Lists each of `entities` that hangs off another entity with its parent's
+/// children, in the order given, after those already listed.
+pub(crate) fn list_in_order(world: &mut World, entities: impl Iterator<Item = Entity>) {
+    for e in entities {
+        if let Some(parent) = link_to(world, e)
+            && parent != e
+            && world.is_alive(parent)
+        {
+            list(world, parent, e);
         }
     }
 }
@@ -611,19 +786,68 @@ enum Mark {
     Broken,
 }
 
-/// What the hierarchy keeps between updates; the vectors are scratch, kept
-/// so that a steady state allocates nothing.
+/// What an update needs to know of the one before. It goes into world
+/// snapshots: a tick that a rollback runs again finds the same links changed
+/// as the first time.
 #[derive(Default)]
-struct State {
-    tracking: bool,
+pub(crate) struct Links {
     /// The change tick of the last update.
     seen: Tick,
     /// Entity index of a linked child to `(child, parent)`, as of the last
     /// update: where to take a removed or re-pointed link out of, without
     /// looking over the whole tree.
     up: Vec<Option<(Entity, Entity)>>,
+}
+
+impl Clone for Links {
+    fn clone(&self) -> Self {
+        let mut links = Self::default();
+        links.clone_from(self);
+        links
+    }
+    /// Keeps the memory: rollbacks save every tick.
+    fn clone_from(&mut self, from: &Self) {
+        self.seen = from.seen;
+        self.up.clone_from(&from.up);
+    }
+}
+
+impl Links {
+    /// How many change ticks ago `world`'s hierarchy was last updated.
+    pub(crate) fn age(world: &World) -> Option<u64> {
+        let links = world.get_resource::<Self>()?;
+        Some(world.change_tick().to_bits() - links.seen.to_bits())
+    }
+
+    /// After a restore, which moved the world's change stamps up to now:
+    /// moves the last update along, `age` before now as at the save.
+    pub(crate) fn set_age(world: &mut World, age: u64) {
+        let now = world.change_tick().to_bits();
+        if let Some(links) = world.get_resource_mut::<Self>() {
+            links.seen = Tick::from_bits(now.saturating_sub(age));
+        }
+    }
+}
+
+/// Makes what the hierarchy keeps part of `world`'s snapshots.
+pub(crate) fn keep_in_snapshots(world: &mut World) {
+    world.snapshot_resource::<Links>();
+    world.snapshot_resource::<LostLinks>();
+}
+
+/// What the hierarchy keeps between updates; the vectors are scratch, kept
+/// so that a steady state allocates nothing.
+#[derive(Default)]
+struct State {
+    tracking: bool,
+    /// The world's [`Links`], here while an update runs.
+    links: Links,
     /// `(old parent, child)` entries to take out of children lists.
     unlink: Vec<(Entity, Entity)>,
+    /// Entities whose link changed, and those whose [`Hidden`] or
+    /// [`Disabled`] is looked at again.
+    linked: Vec<Entity>,
+    switched: Vec<Entity>,
     /// `(parent, child)` links to list again: their parent lost its list.
     relist: Vec<(Entity, Entity)>,
     /// Scratch set for big children lists.
@@ -676,7 +900,18 @@ pub(crate) fn update(world: &mut World, mode: Mode) {
     if world.get_resource::<State>().is_none() {
         world.insert_resource(State::default());
     }
-    world.resource_scope::<State, _>(|world, s| update_with(world, s, mode));
+    world.resource_scope::<State, _>(|world, s| {
+        s.links = world
+            .get_resource_mut::<Links>()
+            .map(std::mem::take)
+            .unwrap_or_default();
+        update_with(world, s, mode);
+        let links = std::mem::take(&mut s.links);
+        match world.get_resource_mut::<Links>() {
+            Some(kept) => *kept = links,
+            None => world.insert_resource(links),
+        }
+    });
 }
 
 fn update_with(world: &mut World, s: &mut State, mode: Mode) {
@@ -685,11 +920,18 @@ fn update_with(world: &mut World, s: &mut State, mode: Mode) {
         #[cfg(feature = "3d")]
         world.track_changes::<Attached3D>();
         world.track_changes::<Children>();
-        world.insert_resource(LostLinks::default());
+        world.track_changes::<Hidden>();
+        world.track_changes::<Disabled>();
+        #[cfg(feature = "3d")]
+        switch::watch_joints(world);
+        keep_in_snapshots(world);
         world.on_remove::<Children>(children_leaving);
         s.tracking = true;
     }
-    let since = s.seen;
+    if world.get_resource::<LostLinks>().is_none() {
+        world.insert_resource(LostLinks::default());
+    }
+    let since = s.links.seen;
     s.broken.clear();
     s.stale.clear();
     s.unlink.clear();
@@ -703,12 +945,14 @@ fn update_with(world: &mut World, s: &mut State, mode: Mode) {
     let changed = &mut s.changed;
     world
         .query::<(Entity, &Attached)>()
+        .include_disabled()
         .filter::<Changed<Attached>>()
         .since(since)
         .for_each(|(e, a)| changed.push((a.to, e)));
     #[cfg(feature = "3d")]
     world
         .query::<(Entity, &Attached3D)>()
+        .include_disabled()
         .filter::<(Changed<Attached3D>, Without<Attached>)>()
         .since(since)
         .for_each(|(e, a)| changed.push((a.to, e)));
@@ -718,6 +962,10 @@ fn update_with(world: &mut World, s: &mut State, mode: Mode) {
     repoint(s);
     apply_unlinks(world, s);
     join_parents(world, s);
+    s.linked.clear();
+    s.linked
+        .extend(s.changed.iter().chain(&s.unlink).map(|&(_, child)| child));
+    switch::follow(world, since, &s.linked, &mut s.switched);
 
     // Roots that moved since they were last placed, and what hangs off them.
     s.starts.clear();
@@ -760,7 +1008,7 @@ fn update_with(world: &mut World, s: &mut State, mode: Mode) {
         for &broken in &s.broken {
             world.despawn_recursive(broken);
         }
-        s.seen = world.advance_change_tick();
+        s.links.seen = world.advance_change_tick();
     }
 }
 
@@ -772,10 +1020,12 @@ fn roots_that_moved(world: &mut World, s: &mut State) {
     #[cfg(feature = "3d")]
     let mut q = world
         .query::<(Entity, &mut Children, Option<&T2>, Option<&T3>)>()
+        .include_disabled()
         .filter::<(Without<Attached>, Without<Attached3D>)>();
     #[cfg(not(feature = "3d"))]
     let mut q = world
         .query::<(Entity, &mut Children, Option<&T2>)>()
+        .include_disabled()
         .filter::<Without<Attached>>();
     q.par_collect_into(&mut s.frontier, |item| {
         #[cfg(feature = "3d")]
@@ -803,7 +1053,7 @@ fn roots_that_moved(world: &mut World, s: &mut State) {
     });
 }
 
-/// The slot of `child` in `s.up`, grown to fit.
+/// The slot of `child` in `up`, grown to fit.
 fn up_slot(up: &mut Vec<Option<(Entity, Entity)>>, child: Entity) -> &mut Option<(Entity, Entity)> {
     let i = child.index() as usize;
     if up.len() <= i {
@@ -819,7 +1069,7 @@ fn unlink_removed(world: &World, s: &mut State, since: Tick) {
     #[cfg(feature = "3d")]
     let removed = removed.chain(world.removed_since::<Attached3D>(since));
     for &r in removed {
-        let Some(slot) = s.up.get_mut(r.index() as usize) else {
+        let Some(slot) = s.links.up.get_mut(r.index() as usize) else {
             continue;
         };
         let Some((child, old)) = *slot else { continue };
@@ -837,8 +1087,19 @@ fn unlink_removed(world: &World, s: &mut State, since: Tick) {
 /// [`children_leaving`], an `on_remove` hook of [`Children`], and emptied
 /// by [`find_lost_parents`]. A resource of its own (not in [`State`]), so
 /// the hook finds it while an update holds the state.
+///
+/// Part of world snapshots, as [`Links`] is.
 #[derive(Default)]
 struct LostLinks(Vec<(Entity, Entity)>);
+
+impl Clone for LostLinks {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+    fn clone_from(&mut self, from: &Self) {
+        self.0.clone_from(&from.0);
+    }
+}
 
 /// `on_remove` hook of [`Children`]: notes the list that goes, so the next
 /// update finds the children of a despawned parent without looking at
@@ -878,7 +1139,7 @@ fn find_lost_parents(world: &mut World, s: &mut State) {
             continue;
         }
         if !world.is_alive(child) || link_to(world, child) != Some(parent) {
-            if let Some(slot) = s.up.get_mut(child.index() as usize)
+            if let Some(slot) = s.links.up.get_mut(child.index() as usize)
                 && *slot == Some((child, parent))
             {
                 *slot = None;
@@ -898,14 +1159,14 @@ fn find_lost_parents(world: &mut World, s: &mut State) {
     }
 }
 
-/// Records the links in `s.changed` in `s.up`, queueing a re-pointed
+/// Records the links in `s.changed` in [`Links::up`], queueing a re-pointed
 /// child to leave its old parent's children.
 fn repoint(s: &mut State) {
     for &(parent, child) in &s.changed {
         if child == parent {
             continue;
         }
-        let slot = up_slot(&mut s.up, child);
+        let slot = up_slot(&mut s.links.up, child);
         if let Some((c, old)) = *slot
             && c == child
             && old != parent
@@ -952,7 +1213,7 @@ fn apply_unlinks(world: &mut World, s: &mut State) {
 }
 
 /// Drops the entries of `parent`'s children that no longer hang off it.
-fn prune(world: &mut World, parent: Entity) {
+pub(crate) fn prune(world: &mut World, parent: Entity) {
     let Some(c) = world.get::<Children>(parent) else { return };
     if c.list.iter().all(|&k| is_child(world, parent, k)) {
         return;
@@ -1303,11 +1564,7 @@ fn compute(world: &World, ids: &Ids, parent: Entity, at: &At, child: Entity) -> 
             None => *read::<T2>(world, ids.t2, parent)?,
         };
         let own = read::<T2>(world, ids.t2, child)?;
-        Placement::D2(T2 {
-            position: p.position + Vec2::from_angle(p.rotation).rotate(a.offset * p.scale),
-            rotation: p.rotation + a.rotation,
-            scale: own.scale,
-        })
+        Placement::D2(a.place(&p, own.scale))
     } else {
         compute3d(world, ids, parent, at, child)?
     };
@@ -1351,9 +1608,9 @@ fn apply(world: &mut World, ids: &Ids, placed: &Placed) {
 
 /// How many entities have an attachment.
 fn count_attached(world: &mut World) -> usize {
-    let n = world.query::<&Attached>().count();
+    let n = world.query::<&Attached>().include_disabled().count();
     #[cfg(feature = "3d")]
-    let n = n + world.query::<&Attached3D>().count();
+    let n = n + world.query::<&Attached3D>().include_disabled().count();
     n
 }
 
@@ -1397,12 +1654,14 @@ fn place_flat(world: &mut World, s: &mut State) -> Flat {
     }
     let nested = world
         .query::<Entity>()
+        .include_disabled()
         .filter::<(With<Attached>, With<Children>)>()
         .count();
     #[cfg(feature = "3d")]
     let nested = nested
         + world
             .query::<Entity>()
+            .include_disabled()
             .filter::<(With<Attached3D>, With<Children>)>()
             .count();
     if nested > 0 {
@@ -1413,10 +1672,12 @@ fn place_flat(world: &mut World, s: &mut State) -> Flat {
         #[cfg(feature = "3d")]
         let mut q = world
             .query::<(&mut Children, Option<&T2>, Option<&T3>)>()
+            .include_disabled()
             .filter::<(Without<Attached>, Without<Attached3D>)>();
         #[cfg(not(feature = "3d"))]
         let mut q = world
             .query::<(&mut Children, Option<&T2>)>()
+            .include_disabled()
             .filter::<Without<Attached>>();
         q.par_collect_into(&mut s.moved_kids, |item| {
             #[cfg(feature = "3d")]
@@ -1451,6 +1712,7 @@ fn place_flat(world: &mut World, s: &mut State) -> Flat {
     // 2D: where each child goes, then written in the same query order.
     world
         .query::<(Entity, &Attached, &T2)>()
+        .include_disabled()
         .par_collect_into(&mut s.flat2, |(e, a, _)| (e, *a));
     {
         let w = &*world;
@@ -1460,10 +1722,8 @@ fn place_flat(world: &mut World, s: &mut State) -> Flat {
             }
             let c = read::<Children>(w, ids.children, a.to)?;
             let p = c.seen.d2.filter(|_| c.moved == update)?;
-            Some((
-                p.position + Vec2::from_angle(p.rotation).rotate(a.offset * p.scale),
-                p.rotation + a.rotation,
-            ))
+            let at = a.place(&p, Vec2::ONE);
+            Some((at.position, at.rotation))
         });
     }
     if ids.t2_tracked {
@@ -1490,6 +1750,7 @@ fn place_flat(world: &mut World, s: &mut State) -> Flat {
         let (flat2, placed2) = (&s.flat2, &s.placed2);
         world
             .query::<(Entity, &Attached, &mut T2)>()
+            .include_disabled()
             .par_for_each_indexed(|i, (e, _, t)| {
                 if let (Some(&(was, _)), Some(&Some((position, rotation)))) = (flat2.get(i), placed2.get(i))
                     && was == e
@@ -1503,6 +1764,7 @@ fn place_flat(world: &mut World, s: &mut State) -> Flat {
     {
         world
             .query::<(Entity, &Attached3D, &T3)>()
+            .include_disabled()
             .filter::<Without<Attached>>()
             .par_collect_into(&mut s.flat3, |(e, a, _)| (e, *a));
         {
@@ -1527,6 +1789,7 @@ fn place_flat(world: &mut World, s: &mut State) -> Flat {
             let (flat3, placed3) = (&s.flat3, &s.placed3);
             world
                 .query::<(Entity, &Attached3D, &mut T3)>()
+                .include_disabled()
                 .filter::<Without<Attached>>()
                 .par_for_each_indexed(|i, (e, _, t)| {
                     if let (Some(&(was, _)), Some(&Some(placed))) = (flat3.get(i), placed3.get(i))
@@ -1549,9 +1812,13 @@ fn frontier_of_moved(world: &mut World, s: &mut State) {
     #[cfg(feature = "3d")]
     let mut q = world
         .query::<(Entity, &Children)>()
+        .include_disabled()
         .filter::<(Without<Attached>, Without<Attached3D>)>();
     #[cfg(not(feature = "3d"))]
-    let mut q = world.query::<(Entity, &Children)>().filter::<Without<Attached>>();
+    let mut q = world
+        .query::<(Entity, &Children)>()
+        .filter::<Without<Attached>>()
+        .include_disabled();
     q.par_collect_into(&mut s.frontier, |(e, c)| {
         if c.moved != update {
             return Node::EMPTY;
@@ -1646,14 +1913,11 @@ fn place_linear(world: &mut World, s: &mut State, ids: &Ids, kids: usize) -> Opt
     s.later.clear();
     world
         .query::<(Entity, &Attached, &mut T2, Option<&Children>)>()
+        .include_disabled()
         .par_collect_into(&mut s.found2, |(e, a, t, list)| {
             let Some(at) = parent(e, a.to) else { return Found::No };
             let Some(p) = at.d2 else { return Found::Later(e) };
-            *t = T2 {
-                position: p.position + Vec2::from_angle(p.rotation).rotate(a.offset * p.scale),
-                rotation: p.rotation + a.rotation,
-                scale: t.scale,
-            };
+            *t = a.place(&p, t.scale);
             match list {
                 Some(c) => Found::Parent(e, c.list.len() as u32, *t),
                 None => Found::Leaf,
@@ -1665,6 +1929,7 @@ fn place_linear(world: &mut World, s: &mut State, ids: &Ids, kids: usize) -> Opt
     {
         world
             .query::<(Entity, &Attached3D, &mut T3, Option<&Children>)>()
+            .include_disabled()
             .filter::<Without<Attached>>()
             .par_collect_into(&mut s.found3, |(e, a, t, list)| {
                 let Some(at) = parent(e, a.to) else { return Found::No };
@@ -1840,6 +2105,188 @@ fn worth_sharing(spent_ns: u128, done: usize, total: usize) -> bool {
 /// [`update`] for the editor: places everything now, despawns nothing.
 pub(crate) fn settle(world: &mut World) {
     update(world, Mode::Settle);
+}
+
+/// The bodies and [`SmoothMotion`](crate::smooth::SmoothMotion) entities, and what hangs
+/// off them, that the last frame drew at a blend of two steps: a resource, so that saves of the world find it, and
+/// part of its snapshots.
+#[derive(Clone)]
+pub(crate) struct DrawnPoses<T>(pub(crate) Vec<Drawn<T>>);
+
+::inventory::submit! { Part::Shared(share::<DrawnPoses<T2>>) }
+::inventory::submit! { Part::Stepped(DrawnPoses::<T2>::saved_as("Transform2D")) }
+#[cfg(feature = "3d")]
+::inventory::submit! { Part::Shared(share::<DrawnPoses<T3>>) }
+#[cfg(feature = "3d")]
+::inventory::submit! { Part::Stepped(DrawnPoses::<T3>::saved_as("Transform3D")) }
+
+impl<T: Blended> DrawnPoses<T> {
+    /// A save has the pose of the last step: in a frame, moving bodies are
+    /// held where they're drawn.
+    const fn saved_as(component: &'static str) -> Stepped
+    where
+        T: serde::Serialize,
+    {
+        Stepped {
+            component,
+            at: |world| {
+                let stepped = Self::stepped(world);
+                Box::new(move |e| crate::reflect::to_json(stepped.get(&e)?).ok())
+            },
+            forget: Self::forget,
+        }
+    }
+
+    /// Makes the notes part of `world`, without any.
+    pub(crate) fn install(world: &mut World) {
+        world.insert_resource(Self(Vec::new()));
+        world.snapshot_resource::<Self>();
+    }
+
+    /// Where the last tick put the entities that `world` holds at a blend.
+    pub(crate) fn stepped(world: &World) -> HashMap<Entity, T> {
+        let mut out = HashMap::new();
+        for d in world.get_resource::<Self>().iter().flat_map(|d| d.0.iter().rev()) {
+            if let Some(t) = world.get::<T>(d.entity) {
+                out.entry(d.entity).or_insert(*t).put_back(d);
+            }
+        }
+        out
+    }
+
+    /// Puts what a frame drew at a blend back at the last step's pose, but
+    /// for what was written since: before every tick, so that no simulation
+    /// system sees a blend.
+    pub(crate) fn undraw(world: &mut World) {
+        if world.get_resource::<Self>().is_none_or(|d| d.0.is_empty()) {
+            return;
+        }
+        world.resource_scope::<Self, _>(|world, drawn| {
+            // Last first: an entity noted twice ends where its first note says.
+            for d in drawn.0.drain(..).rev() {
+                if let Some(t) = world.get_mut::<T>(d.entity) {
+                    t.put_back(&d);
+                }
+            }
+        });
+    }
+
+    /// Drops the notes: a load replaced the entities they are about.
+    fn forget(world: &mut World) {
+        if let Some(drawn) = world.get_resource_mut::<Self>() {
+            drawn.0.clear();
+        }
+    }
+}
+
+/// A transform a frame drew at a blend of two steps: where the last
+/// tick put it, and where it was drawn.
+#[derive(Clone, Copy)]
+pub(crate) struct Drawn<T> {
+    pub(crate) entity: Entity,
+    pub(crate) stepped: T,
+    pub(crate) drawn: T,
+}
+
+/// A transform that can be drawn at a blend.
+pub(crate) trait Blended: Component + Copy + PartialEq {
+    /// The transform a parent had when its children were last placed.
+    fn seen(children: &Children) -> Option<Self>;
+    /// Where `child` goes with its parent at `self`; `None` when it isn't
+    /// attached to `parent` with a link of this kind.
+    fn place(&self, world: &World, parent: Entity, child: Entity) -> Option<Self>;
+    /// Moves from where it was drawn to where the last tick put it, but for
+    /// what was written since.
+    fn put_back(&mut self, d: &Drawn<Self>);
+}
+
+macro_rules! put_back {
+    () => {
+        fn put_back(&mut self, d: &Drawn<Self>) {
+            if self.position == d.drawn.position {
+                self.position = d.stepped.position;
+            }
+            if self.rotation == d.drawn.rotation {
+                self.rotation = d.stepped.rotation;
+            }
+            if self.scale == d.drawn.scale {
+                self.scale = d.stepped.scale;
+            }
+        }
+    };
+}
+
+impl Blended for T2 {
+    fn seen(children: &Children) -> Option<Self> {
+        children.seen.d2
+    }
+    fn place(&self, world: &World, parent: Entity, child: Entity) -> Option<Self> {
+        let a = world.get::<Attached>(child).filter(|a| a.to == parent)?;
+        Some(a.place(self, world.get::<Self>(child)?.scale))
+    }
+    put_back!();
+}
+
+#[cfg(feature = "3d")]
+impl Blended for T3 {
+    fn seen(children: &Children) -> Option<Self> {
+        children.seen.d3
+    }
+    fn place(&self, world: &World, parent: Entity, child: Entity) -> Option<Self> {
+        match link(world, child)? {
+            Link::D3(a) if a.to == parent => Some(crate::attach::compose3d(self, &a.offset)),
+            _ => None,
+        }
+    }
+    put_back!();
+}
+
+/// Places what hangs off `root` from the transform `at` a frame draws it at,
+/// and notes it in `out` for [`DrawnPoses::undraw`]. Only children that [`update`] has
+/// placed before: a game that never does keeps them where it put them.
+pub(crate) fn draw_children_at<T: Blended>(world: &mut World, root: Entity, at: T, out: &mut Vec<Drawn<T>>) {
+    let seen = world.get::<Children>(root).and_then(T::seen);
+    if seen.is_none_or(|seen| seen == at) {
+        return;
+    }
+    // Links that loop are despawned by the next update: don't follow them.
+    let end = out.len() + world.len();
+    let (mut parent, mut at, mut next) = (root, at, out.len());
+    loop {
+        for i in 0.. {
+            let Some(&child) = world.get::<Children>(parent).and_then(|c| c.list.get(i)) else {
+                break;
+            };
+            if child == parent || out.len() == end {
+                continue;
+            }
+            if let Some(drawn) = at.place(world, parent, child)
+                && let Some(t) = world.get_mut::<T>(child)
+            {
+                out.push(Drawn {
+                    entity: child,
+                    stepped: *t,
+                    drawn,
+                });
+                *t = drawn;
+            }
+        }
+        let Some(d) = out.get(next) else { return };
+        (parent, at) = (d.entity, d.drawn);
+        next += 1;
+    }
+}
+
+/// Moves the notes with the world, for [`origin::shift`](crate::origin::shift).
+#[cfg(feature = "3d")]
+pub(crate) fn shift_drawn(world: &mut World, delta: glam::Vec3) {
+    let Some(DrawnPoses(drawn)) = world.get_resource_mut::<DrawnPoses<T3>>() else {
+        return;
+    };
+    for d in drawn {
+        d.stepped.position -= delta;
+        d.drawn.position -= delta;
+    }
 }
 
 #[cfg(test)]

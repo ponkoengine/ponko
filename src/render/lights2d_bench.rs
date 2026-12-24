@@ -17,7 +17,7 @@ use super::sprite_pipelines::SpritePipelines;
 use crate::camera::Rect;
 use crate::color::Color;
 use crate::ecs::Transform2D;
-use crate::light2d::{LightFrame2D, Occluder2D, PointLight2D};
+use crate::light2d::{LightFrame2D, NormalMaps, Occluder2D, PointLight2D};
 use crate::texture::Texture;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -70,7 +70,7 @@ pub struct Lights2DBench {
     sprites: usize,
     world: World,
     frame: LightFrame2D,
-    normal_maps: Vec<Option<Texture>>,
+    normal_maps: NormalMaps,
     output: wgpu::TextureView,
     tick: u32,
 }
@@ -200,8 +200,11 @@ impl Lights2DBench {
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        let shader =
-            crate::render::shader_code::ShaderCode::new(&device, Some("sprite.wgsl"), include_str!("sprite.wgsl"));
+        let shader = crate::render::shader_code::ShaderCode::new(
+            &device,
+            Some("sprite.wgsl"),
+            include_str!("../../crates/ponko_render/src/render/sprite.wgsl"),
+        );
         let pipeline = sprite_pipeline(&device, &layout, &shader, FORMAT);
         let looks = SpritePipelines::new(&device, &queue, &shader, &layout, &camera_layout, &texture_layout);
         let lights = Lights2D::new(&device, &queue, FORMAT, &camera_layout, &texture_layout);
@@ -218,12 +221,12 @@ impl Lights2DBench {
         });
         let textures = vec![tile, bumps];
         let normal_maps = if scene.normal_maps {
-            vec![Some(Texture::new(1, 32, 32))]
+            NormalMaps::from([(0, Texture::new(1, 32, 32))])
         } else {
-            Vec::new()
+            NormalMaps::new()
         };
         let (w, h) = (scene.size.0 as f32, scene.size.1 as f32);
-        let projection = crate::ctx::screen_projection(Vec2::new(w, h));
+        let projection = crate::render::screen_projection(Vec2::new(w, h));
         let camera_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(&projection.to_cols_array()),
@@ -258,7 +261,7 @@ impl Lights2DBench {
         for i in 0..scene.lights {
             let light = PointLight2D {
                 color: Color::rgb(1.0, 0.8 - (i % 3) as f32 * 0.2, 0.5 + (i % 2) as f32 * 0.4),
-                radius: 160.0,
+                range: 160.0,
                 intensity: 0.6,
                 shadows: scene.shadows,
                 ..Default::default()
@@ -335,6 +338,8 @@ impl Lights2DBench {
         let batches = [Batch {
             clip: None,
             layers: 1,
+            views: super::batch::ALL_VIEWS,
+            mask: 0,
             material: 0,
             mesh: false,
             texture: 0,
@@ -349,14 +354,15 @@ impl Lights2DBench {
         let ambient = self.scene.lit.then_some(Color::rgb(0.1, 0.1, 0.15));
         // Unlit: what the engine does every frame for a game without
         // lights (finds none and turns nothing on).
-        self.frame.collect(&mut self.world, [view], ambient);
+        self.frame
+            .collect(&mut self.world, [view], ambient, crate::light2d::map_shadows);
         let collect = collect_start.elapsed();
         if self.frame.on {
             self.lights.prepare(
                 &self.device,
                 &self.queue,
                 &self.frame,
-                crate::ctx::screen_projection(Vec2::new(w, h)),
+                crate::render::screen_projection(Vec2::new(w, h)),
                 std::iter::empty(),
                 [self.scene.size.0, self.scene.size.1],
                 &self.normal_maps,

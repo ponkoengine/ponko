@@ -9,7 +9,6 @@ use super::lights2d::Lights2D;
 use super::regression_stage::REFERENCE;
 use super::render_test_support::*;
 use super::views::{SpriteView, ViewPipelines};
-use crate::camera::views::Camera2DFrame;
 use crate::camera::{Rect, RenderLayers, Viewport};
 use crate::ecs::Transform2D;
 use crate::light2d::{Occluder2D, PointLight2D};
@@ -35,7 +34,8 @@ impl Painter {
     fn new() -> Option<Self> {
         let gpu = gpu()?;
         let device = &gpu.device;
-        let shader = device.create_shader_module(wgpu::include_wgsl!("sprite.wgsl"));
+        let shader =
+            device.create_shader_module(wgpu::include_wgsl!("../../crates/ponko_render/src/render/sprite.wgsl"));
         let camera_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -90,8 +90,8 @@ impl Painter {
         let device = &self.gpu.device;
         ctx.place_cameras();
         ctx.collect_lights2d();
-        let mut cameras = vec![Camera2DFrame::of(&ctx.camera, None)];
-        cameras.extend(ctx.views2d.iter().map(|v| Camera2DFrame::of(&v.camera, v.clear)));
+        let mut cameras = vec![ctx.camera.frame(None)];
+        cameras.extend(ctx.views2d.iter().map(|v| v.camera.frame(v.clear)));
         let (world, world_batches) = ctx.gfx.draw_list.finish();
         let world = world.to_vec();
         let world_batches = world_batches.to_vec();
@@ -112,8 +112,9 @@ impl Painter {
                 clear: c.clear,
             })
             .collect();
-        let (_, ui_camera) = self.camera(crate::ctx::screen_projection(vec2(WINDOW.0 as f32, WINDOW.1 as f32)));
+        let (_, ui_camera) = self.camera(crate::render::screen_projection(vec2(WINDOW.0 as f32, WINDOW.1 as f32)));
         let frame = &ctx.gfx.lights2d.frame;
+        let normal_maps = crate::light2d::NormalMaps::new();
         if frame.on {
             self.lights.prepare(
                 device,
@@ -122,7 +123,7 @@ impl Painter {
                 cameras[0].view_proj,
                 cameras.iter().map(|c| c.view_proj),
                 window,
-                &[],
+                &Default::default(),
                 std::array::from_ref(&self.white),
                 &world_batches,
             );
@@ -130,7 +131,7 @@ impl Painter {
         let lighting = frame.on.then_some(Lighting {
             lights: &self.lights,
             frame,
-            normal_maps: &[],
+            normal_maps: &normal_maps,
         });
         let output = target(device, WINDOW, FORMAT);
         let view = output.create_view(&Default::default());
@@ -262,7 +263,7 @@ fn lit_scene(ctx: &mut Ctx, shadows: bool) {
     ctx.world.spawn((
         Transform2D::at(vec2(40.0, 32.0)),
         PointLight2D {
-            radius: 30.0,
+            range: 30.0,
             falloff: 0.5,
             shadows,
             ..Default::default()

@@ -43,6 +43,28 @@ pub(crate) unsafe extern "C-unwind" fn drop_ptr<T>(p: *mut u8) {
     unsafe { p.cast::<T>().drop_in_place() }
 }
 
+/// What `#[derive(Component)]` noticed about a type, for the engine's
+/// reflection. Not part of the API.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Described {
+    /// `#[component(name = "..")]`.
+    pub name: Option<&'static str>,
+    /// Whether the engine reflects the type.
+    pub reflect: Reflect,
+}
+
+/// See [`Described`].
+#[derive(Clone, Copy, Debug, Default)]
+pub enum Reflect {
+    /// Nothing is known: no serde derives, a generic type, or no derive.
+    #[default]
+    Unknown,
+    /// `#[component(no_reflect)]`.
+    Never,
+    /// The type has serde's traits; this reflects it in a world.
+    Serde(fn(&mut crate::World)),
+}
+
 /// What the world knows about a component type.
 #[derive(Clone, Debug)]
 pub struct ComponentInfo {
@@ -55,6 +77,10 @@ pub struct ComponentInfo {
     /// How a world snapshot copies values (see `World::save_snapshot`), if
     /// the type is `Clone`.
     pub(crate) clone: Option<crate::snapshot::CloneFn>,
+    /// What the derive said about the type.
+    pub(crate) described: Described,
+    /// Queries skip entities that have it (`Component::__DISABLES`).
+    pub(crate) disables: bool,
 }
 
 impl ComponentInfo {
@@ -71,6 +97,12 @@ impl ComponentInfo {
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
+    }
+    /// What the derive said about the type. Not part of the API.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn __described(&self) -> Described {
+        self.described
     }
     /// Size and alignment of one value.
     ///
@@ -490,9 +522,30 @@ impl Column {
     }
 }
 
+/// The sign bit of [`Archetype::cap`], set with either flag below: it makes
+/// [`Archetype::reserve_row`]'s signed comparison fail, whatever the
+/// capacity.
+const FLAGGED: usize = 1 << (usize::BITS - 1);
 /// The bit of [`Archetype::cap`] that says the archetype keeps change stamps.
-/// Capacities never get near it: rows are indexed by `u32`.
-const TRACKED: usize = 1 << (usize::BITS - 1);
+/// Capacities never get near the flags: a column's bytes, the smallest of
+/// them the 8 of an entity, fit an `isize`.
+const TRACKED: usize = 1 << (usize::BITS - 2);
+/// The bit of [`Archetype::cap`] that says the entities are switched off: one
+/// of the components is one that disables.
+const DISABLED: usize = 1 << (usize::BITS - 3);
+const FLAGS: usize = FLAGGED | TRACKED | DISABLED;
+
+/// The flags of an archetype with these columns.
+fn flags(ids: &[ComponentId], columns: &[Column], infos: &[ComponentInfo]) -> usize {
+    let mut flags = 0;
+    if columns.iter().any(|c| c.tracked) {
+        flags |= FLAGGED | TRACKED;
+    }
+    if ids.iter().any(|id| infos[id.index()].disables) {
+        flags |= FLAGGED | DISABLED;
+    }
+    flags
+}
 
 /// All entities that have exactly the same set of components, stored as one
 /// column per component (struct of arrays).
@@ -500,10 +553,10 @@ pub struct Archetype {
     pub(crate) ids: Box<[ComponentId]>,
     pub(crate) columns: Box<[Column]>,
     pub(crate) entities: Vec<Entity>,
-    /// How many rows every column has room for, and in the top bit
-    /// ([`TRACKED`]) whether any column here keeps change stamps: `false`
-    /// skips all stamp work. One word for both, so that change tracking
-    /// doesn't grow the archetype: at 128 bytes each, a loop over many
+    /// How many rows every column has room for, and in the top bits
+    /// ([`FLAGS`]) whether any column here keeps change stamps (without,
+    /// all stamp work is skipped) and whether the entities are switched
+    /// off. One word for all, so that the flags don't grow the archetype: at 128 bytes each, a loop over many
     /// archetypes reads one cache line of every archetype.
     cap: usize,
     pub(crate) add_edges: EdgeMap,
@@ -526,11 +579,7 @@ impl Archetype {
             add_edges: EdgeMap::default(),
             remove_edges: EdgeMap::default(),
         };
-        arch.cap = if arch.columns.iter().any(|c| c.tracked) {
-            TRACKED
-        } else {
-            0
-        };
+        arch.cap = flags(&arch.ids, &arch.columns, infos);
         arch
     }
 
@@ -607,11 +656,7 @@ impl Archetype {
             add_edges,
             remove_edges,
         };
-        arch.cap = if arch.columns.iter().any(|c| c.tracked) {
-            TRACKED
-        } else {
-            0
-        };
+        arch.cap = flags(&arch.ids, &arch.columns, infos);
         (arch, key)
     }
 
@@ -789,7 +834,7 @@ impl Archetype {
         for c in self.columns.iter_mut() {
             unsafe { c.grow(cap, new_cap, pool) }
         }
-        self.cap = new_cap | (self.cap & TRACKED);
+        self.cap = new_cap | (self.cap & FLAGS);
         self.grow_entities(new_cap, pool);
     }
 
@@ -816,9 +861,9 @@ impl Archetype {
     /// does before it writes the row.
     ///
     /// For an archetype that tracks nothing and has room, this is the one
-    /// comparison `reserve(1)` makes: the tracked flag is the sign bit of
-    /// `cap`, so a tracked archetype fails the signed comparison and takes
-    /// the second path together with a full one. (A length can't reach the
+    /// comparison `reserve(1)` makes: any flag sets the sign bit of `cap`
+    /// ([`FLAGGED`]), so a tracked or switched off archetype fails the signed
+    /// comparison and takes the second path together with a full one. (A length can't reach the
     /// sign bit: a `Vec` holds at most `isize::MAX` bytes.)
     pub(crate) fn reserve_row(&mut self, changes: &crate::change::Changes, pool: &mut BufferPool) {
         if (self.len() + 1) as isize <= self.cap as isize {
@@ -828,7 +873,7 @@ impl Archetype {
     }
 
     /// The rare half of [`reserve_row`](Self::reserve_row): the archetype is
-    /// full, or it is tracked.
+    /// full, or it is tracked or switched off.
     #[inline(never)]
     fn reserve_row_slow(&mut self, stamp: u32, pool: &mut BufferPool) {
         self.reserve(1, pool);
@@ -837,22 +882,50 @@ impl Archetype {
         }
     }
 
-    /// Removes `row` by moving the last row into it, dropping the removed
-    /// values. Returns the entity that moved into `row`, if any. Moves no
+    /// Removes `row` by moving the last row into it. Returns the entity that moved into `row`, if any. Moves no
     /// change stamps: in a tracked archetype the caller has moved them
     /// first ([`despawn_stamps`](Self::despawn_stamps), through
     /// [`Changes::log_despawn`](crate::change::Changes::log_despawn)), so an
     /// untracked despawn runs no stamp code at all.
-    pub(crate) unsafe fn swap_remove_drop(&mut self, row: usize) -> Option<Entity> {
+    ///
+    /// Runs no destructor: the values that have one go to the first spare row
+    /// ([`len`](Self::len) now), and the caller drops them there with
+    /// [`drop_removed`](Self::drop_removed) once the world no longer knows
+    /// the row, so that a destructor that panics leaves nothing to drop
+    /// twice. `true` if there are any.
+    pub(crate) unsafe fn swap_remove_row(&mut self, row: usize) -> (Option<Entity>, bool) {
         let last = self.len() - 1;
+        let mut drops = false;
         for c in self.columns.iter_mut() {
-            if let Some(d) = c.drop {
-                unsafe { d(c.ptr(row)) }
+            if c.drop.is_some() {
+                drops = true;
+                // SAFETY: both rows are live, so the values are either the
+                // same one or apart.
+                unsafe {
+                    if row != last {
+                        std::ptr::swap_nonoverlapping(c.ptr(last), c.ptr(row), c.size);
+                    }
+                }
+            } else {
+                unsafe { c.swap_remove_forget(row, last) }
             }
-            unsafe { c.swap_remove_forget(row, last) }
         }
         self.entities.swap_remove(row);
-        (row != last).then(|| self.entities[row])
+        ((row != last).then(|| self.entities[row]), drops)
+    }
+
+    /// Drops the values [`swap_remove_row`](Self::swap_remove_row) left in
+    /// the first spare row, all of them also when a destructor panics.
+    ///
+    /// # Safety
+    /// `swap_remove_row` just returned `true`: nothing was pushed since.
+    #[inline(never)]
+    pub(crate) unsafe fn drop_removed(&mut self) {
+        let row = self.entities.len();
+        let values = self.columns.iter().filter_map(|c| Some((c.drop?, c.ptr(row))));
+        // SAFETY: the caller's contract: initialized values that no live row
+        // holds.
+        unsafe { drop_values(values) }
     }
 
     // ---- change stamps (tracked components only) ---------------------------
@@ -863,10 +936,16 @@ impl Archetype {
         self.cap & TRACKED != 0
     }
 
+    /// `true` if queries skip these entities unless they ask for them.
+    #[inline(always)]
+    pub(crate) fn disabled(&self) -> bool {
+        self.cap & DISABLED != 0
+    }
+
     /// Rows every column has room for.
     #[inline]
     fn cap(&self) -> usize {
-        self.cap & !TRACKED
+        self.cap & !FLAGS
     }
 
     /// Starts keeping stamps for column `col`; rows already here count as
@@ -877,7 +956,7 @@ impl Archetype {
         if !column.tracked {
             // SAFETY: untracked, and `len <= cap` rows are in use.
             unsafe { column.start_tracking(cap, len, stamp) };
-            self.cap |= TRACKED;
+            self.cap |= FLAGGED | TRACKED;
         }
     }
 
@@ -962,7 +1041,7 @@ impl Archetype {
     }
 
     /// The stamp half of despawning `row`, before its values are
-    /// swap-removed ([`swap_remove_drop`](Self::swap_remove_drop)): calls
+    /// swap-removed ([`swap_remove_row`](Self::swap_remove_row)): calls
     /// `removed` with each tracked component, and moves the last row's
     /// stamps into `row` as [`swap_remove_stamps`](Self::swap_remove_stamps)
     /// does, in the same pass. `now` is the current tick's low 32 bits.
@@ -1100,15 +1179,48 @@ impl Archetype {
 
 impl Drop for Archetype {
     fn drop(&mut self) {
-        let (len, cap) = (self.len(), self.cap());
-        for c in self.columns.iter_mut() {
-            if let Some(d) = c.drop {
-                for row in 0..len {
-                    unsafe { d(c.ptr(row)) }
+        /// Gives the buffers back, also when a value's destructor panics.
+        struct Buffers<'a>(&'a mut [Column], usize);
+        impl Drop for Buffers<'_> {
+            fn drop(&mut self) {
+                for c in self.0.iter_mut() {
+                    // SAFETY: allocated for this many rows; the archetype goes.
+                    unsafe { c.dealloc(self.1) }
                 }
             }
-            unsafe { c.dealloc(cap) }
         }
+        let (len, cap) = (self.len(), self.cap());
+        let buffers = Buffers(&mut self.columns, cap);
+        let values = buffers
+            .0
+            .iter()
+            .filter_map(|c| Some((c.drop?, c)))
+            .flat_map(|(d, c)| (0..len).map(move |row| (d, c.ptr(row))));
+        // SAFETY: the live rows, which nothing reads again.
+        unsafe { drop_values(values) }
+    }
+}
+
+/// Drops the values. If a destructor panics, the others are still dropped
+/// while the panic goes on, as in a `Vec`; a second panic then aborts.
+///
+/// # Safety
+/// Each pointer is to an initialized value of its function's type, which
+/// nothing uses again.
+unsafe fn drop_values(values: impl Iterator<Item = (DropFn, *mut u8)>) {
+    struct Rest<I: Iterator<Item = (DropFn, *mut u8)>>(I);
+    impl<I: Iterator<Item = (DropFn, *mut u8)>> Drop for Rest<I> {
+        fn drop(&mut self) {
+            for (d, value) in self.0.by_ref() {
+                // SAFETY: the caller's contract; the iterator is past `value`.
+                unsafe { d(value) }
+            }
+        }
+    }
+    let mut rest = Rest(values);
+    for (d, value) in rest.0.by_ref() {
+        // SAFETY: as above.
+        unsafe { d(value) }
     }
 }
 

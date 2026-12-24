@@ -32,17 +32,23 @@ static void my_game() {
 }
 // ANCHOR_END: first_game_full
 
+static void swim(ponko::ctx&) {}
+
+// ANCHOR: project
+static void game_from_its_project() {
+    ponko::game::from_project()        // assets/project.json
+        .vsync(false)                  // code has the last word
+        .sim_system(swim)
+        .run();
+}
+// ANCHOR_END: project
+
 // ANCHOR: action_map
 static void action_map_snippet() {
     ponko::action_map bindings;
-    bindings.set("jump", ponko::action::button({
-        ponko::action_binding::key(PONKO_KEY_SPACE),
-        ponko::action_binding::button({0}, PONKO_GAMEPAD_SOUTH)}));
-    bindings.set("move", ponko::action::axis2({
-        ponko::action_binding::keys2(PONKO_KEY_A, PONKO_KEY_D, PONKO_KEY_W, PONKO_KEY_S),
-        ponko::action_binding::stick({0}, ponko::stick::left, 0.2f)}));
-    bindings.set("throttle", ponko::action::axis({
-        ponko::action_binding::axis({0}, PONKO_GAMEPAD_RIGHT_TRIGGER_AXIS, 0.1f)}));
+    bindings.button("jump", {PONKO_KEY_SPACE, PONKO_GAMEPAD_SOUTH});
+    bindings.move2d("move");  // WASD, arrow keys, left stick and d-pad
+    bindings.axis("throttle", {ponko::action_binding::keys(PONKO_KEY_Q, PONKO_KEY_E), PONKO_GAMEPAD_RIGHT_TRIGGER_AXIS});
     const std::string saved = bindings.to_json();
     auto restored = ponko::action_map::from_json(saved);
     ponko::game("actions", 1, 1).run_headless(0, [&](ponko::ctx& ctx) {
@@ -55,12 +61,56 @@ static void action_map_snippet() {
         ctx.feed_input(ponko::input_event::key(PONKO_KEY_SPACE, false));
         if (!ctx.action_released("jump")) throw std::runtime_error("missing action release");
         auto changed = ctx.actions();
-        changed.set("jump", ponko::action::button({ponko::action_binding::key(PONKO_KEY_ENTER)}));
+        changed.button("jump", {PONKO_KEY_ENTER});
         ctx.set_actions(changed);
         if (ctx.action_pressed("jump")) throw std::runtime_error("rebinding generated a press");
     });
 }
 // ANCHOR_END: action_map
+
+// ANCHOR: saved_bindings
+ponko::action_map default_bindings() {
+    ponko::action_map map;
+    map.move2d("move");
+    map.button("jump", {PONKO_KEY_SPACE, PONKO_GAMEPAD_SOUTH});
+    map.button("dash", {PONKO_KEY_K}); // new in this update: everyone has it
+    return map;
+}
+
+void load_bindings(ponko::ctx& ctx, const std::string& saved_json) {
+    ponko::action_map map = default_bindings();
+    if (!saved_json.empty()) map.apply_saved(ponko::action_map::from_json(saved_json));
+    ctx.set_actions(map);
+}
+
+std::string bindings_to_save(ponko::ctx& ctx) {
+    ponko::action_map changes = ctx.actions();
+    changes.keep_changes(default_bindings());
+    return changes.to_json();
+}
+// ANCHOR_END: saved_bindings
+
+// ANCHOR: wheel_and_mouse
+static ponko::action_map wheel_and_mouse() {
+    ponko::action_map map;
+    map.button("next_weapon", {ponko::wheel_step::up, PONKO_KEY_E});
+    map.axis("zoom", {ponko::wheel_axis::vertical, ponko::action_binding::keys(PONKO_KEY_MINUS, PONKO_KEY_EQUAL)});
+    // The player's sensitivity, and the mouse turned round up and down.
+    map.axis2("aim", {ponko::action_binding::mouse_motion(1.5f, false, true), ponko::stick::right});
+    return map;
+}
+// ANCHOR_END: wheel_and_mouse
+
+// ANCHOR: presses
+static ponko::action_map presses() {
+    using binding = ponko::action_binding;
+    ponko::action_map map;
+    map.button("open", {binding::key(PONKO_KEY_E).held(0.5f)});
+    map.button("dash", {binding::key(PONKO_KEY_D).twice()});
+    map.button("save", {binding::key(PONKO_KEY_S).with(PONKO_KEY_LEFT_CTRL)});
+    return map;
+}
+// ANCHOR_END: presses
 
 // ANCHOR: pressed_this_frame
 // A rebinding prompt: bind whatever button-like input the player presses next.
@@ -68,7 +118,8 @@ static bool rebind_jump(ponko::ctx& ctx) {
     for (const ponko::pressed_input& pressed : ctx.pressed_this_frame()) {
         if (pressed.is_gamepad_axis()) continue;  // axes bind with action::axis
         auto bindings = ctx.actions();
-        bindings.set("jump", ponko::action::button({pressed.binding()}));
+        // On whichever pad the player uses, not only the one it was pressed on.
+        bindings.set("jump", ponko::action::button({pressed.binding()}).for_pad(ponko::any_gamepad));
         ctx.set_actions(bindings);
         return true;
     }
@@ -91,7 +142,7 @@ static void rebind_jump_to_k(ponko::ctx& ctx) {
 static void pressed_this_frame_snippet() {
     ponko::game("rebind", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         ponko::action_map bindings;
-        bindings.set("jump", ponko::action::button({ponko::action_binding::key(PONKO_KEY_SPACE)}));
+        bindings.button("jump", {PONKO_KEY_SPACE});
         ctx.set_actions(bindings);
         if (rebind_jump(ctx)) throw std::runtime_error("nothing was pressed yet");
         ctx.feed_input(ponko::input_event::key(PONKO_KEY_K, true));
@@ -100,8 +151,7 @@ static void pressed_this_frame_snippet() {
     });
     ponko::game("set action", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         ponko::action_map bindings;
-        bindings.set("jump", ponko::action::button({ponko::action_binding::key(PONKO_KEY_SPACE),
-                                                    ponko::action_binding::button({0}, PONKO_GAMEPAD_SOUTH)}));
+        bindings.button("jump", {PONKO_KEY_SPACE, PONKO_GAMEPAD_SOUTH});
         ctx.set_actions(bindings);
         const auto id = ctx.action_id("jump");
         rebind_jump_to_k(ctx);
@@ -265,11 +315,11 @@ static void ecs_query_cache(ponko::ctx& ctx) {
 // ANCHOR: resources
 struct Score { std::uint32_t points; };
 
-[[maybe_unused]] static void score_point(ponko::ctx& ctx) {
-    auto world = ctx.world();
-    Score score = world.try_resource<Score>().value_or(Score{0});
-    score.points += 1;
-    world.set_resource(score);
+static void set_up_score(ponko::ctx& ctx) { ctx.set_resource(Score{0}); }
+
+static void score_point(ponko::ctx& ctx) {
+    ctx.edit<Score>([](Score& s) { s.points += 1; });
+    if (ctx.resource<Score>().points == 10) ctx.quit();
 }
 // ANCHOR_END: resources
 
@@ -412,19 +462,92 @@ static void controls(ponko::ctx& ctx) {
 
 // ANCHOR: physics_pause
 [[maybe_unused]] static void pause_menu(ponko::ctx& ctx) {
-    if (ctx.key_pressed(PONKO_KEY_ESCAPE))
-        ctx.set_physics_paused(!ctx.is_physics_paused()); // the step only
+    if (!ctx.key_pressed(PONKO_KEY_ESCAPE)) return;
+    if (ctx.is_physics_paused()) ctx.resume_physics();
+    else ctx.pause_physics(); // the step only
 }
 // ponko::game("Platformer", 1280, 720).physics({0, 980}).sim_system(pause_menu);
 // ANCHOR_END: physics_pause
 
 // ANCHOR: physics3d_pause
 [[maybe_unused]] static void pause_menu3d(ponko::ctx& ctx) {
-    if (ctx.key_pressed(PONKO_KEY_ESCAPE))
-        ctx.set_physics3d_paused(!ctx.is_physics3d_paused()); // the 3D step only
+    if (!ctx.key_pressed(PONKO_KEY_ESCAPE)) return;
+    if (ctx.is_physics3d_paused()) ctx.resume_physics3d();
+    else ctx.pause_physics3d(); // the 3D step only
 }
 // ponko::game("Explorer", 1280, 720).physics3d({0, -9.81f, 0}).sim_system(pause_menu3d);
 // ANCHOR_END: physics3d_pause
+
+// ---- Tweens ------------------------------------------------------------------
+// ANCHOR: tweens
+static void start_tweens(ponko::ctx& ctx, ponko::entity coin, ponko::entity platform, ponko::entity lamp) {
+    using ponko::tween;
+    // A pop and a fade, then gone.
+    auto pop = tween::scale(1.4f).seconds(0.08f).ease("back_out");
+    ctx.world().tween(coin, pop.then(tween::alpha(0).seconds(0.15f)).then_despawn());
+
+    // Up and down for ever.
+    auto up = tween::move_by(ponko::vec2{0, -80}).seconds(2).ease("in_out");
+    ctx.world().tween(platform, up.there_and_back().repeat());
+
+    // Any number of any component.
+    ctx.world().tween(lamp, tween::field("PointLight.intensity", 5).seconds(0.5f));
+}
+// ANCHOR_END: tweens
+
+// ANCHOR: sequences
+static void open_gate(ponko::ctx& ctx, ponko::entity hero, ponko::entity gate, bool& locked) {
+    using ponko::sequence;
+    using ponko::tween;
+    const auto intro = sequence()
+        .call([&locked](ponko::ctx&) { locked = true; })
+        .wait(0.5f)
+        .walk_to(hero, ponko::vec2{320, 180}, 80) // goes on when it is there
+        .together(sequence()
+            .sound("gate.ogg")
+            .tween(gate, tween::move_by(ponko::vec2{0, -64}).seconds(1.5f)))
+        .until_action("confirm")
+        .call([&locked](ponko::ctx&) { locked = false; });
+
+    ctx.play_sequence("intro", intro);
+}
+// ANCHOR_END: sequences
+
+static void sequences_run_headless() {
+    ponko::entity hero{}, gate{};
+    bool locked = false;
+    int knocks = 0;
+    auto world = ponko::game("sequences", 64, 64).run_headless(200, [&](ponko::ctx& ctx) {
+        hero = ctx.world().spawn(ponko::transform2d{ponko::vec2{300, 180}});
+        gate = ctx.world().spawn(ponko::transform2d{});
+        open_gate(ctx, hero, gate, locked);
+        ctx.play_sequence("knock", ponko::sequence()
+            .repeat(3, ponko::sequence().call([&](ponko::ctx&) { ++knocks; }).wait(0.1f))
+            .until([&](ponko::ctx&) { return knocks == 3; })
+            .call([](ponko::ctx& ctx) { ctx.skip_sequence("intro"); }));
+    });
+    const float x = world.get<ponko::transform2d>(hero).position.x;
+    const float y = world.get<ponko::transform2d>(gate).position.y;
+    if (locked || knocks != 3 || std::fabs(x - 320.0f) > 1e-2f || std::fabs(y + 64.0f) > 1e-2f) {
+        std::fprintf(stderr, "sequence guide\n");
+        std::exit(1);
+    }
+}
+
+static void tweens_run_headless() {
+    ponko::entity platform{};
+    auto world = ponko::game("Tweens", 1, 1).run_headless(120, [&](ponko::ctx& ctx) {
+        const auto coin = ctx.world().spawn(ponko::transform_at({0, 0}));
+        platform = ctx.world().spawn(ponko::transform_at({9, 0}));
+        start_tweens(ctx, coin, platform, platform);
+    });
+    float y = 0;
+    world.each([&](const ponko::transform2d& t) { y = t.position.y; });
+    if (world.size() != 1 || std::fabs(y + 80.0f) > 1e-2f || !world.is_tweening(platform)) {
+        std::fprintf(stderr, "tween guide\n");
+        std::abort();
+    }
+}
 
 // ---- Input -------------------------------------------------------------------
 // ANCHOR: gamepad
@@ -521,6 +644,13 @@ ponko::game("Colony", 1280, 720)
 // ANCHOR_END: every
 }
 
+[[maybe_unused]] static void slow_colony() {
+// ANCHOR: max_sim_time
+ponko::game("Colony", 1280, 720)
+    .max_sim_time_per_frame(0.05); // 20 frames a second are enough
+// ANCHOR_END: max_sim_time
+}
+
 // ---- Spatial queries -----------------------------------------------------------
 // ANCHOR: spatial_component
 struct Neighbors { std::uint32_t count; };
@@ -553,6 +683,9 @@ static void count_neighbors(ponko::ctx& ctx) {
     bool facing_left = world.sprite_flip(hero).x;
     // ANCHOR_END: sprite_flip
     (void)facing_left;
+    // ANCHOR: y_sort
+    ctx.set_y_sort(0);
+    // ANCHOR_END: y_sort
     // ANCHOR: immediate
     ctx.clear(ponko::rgb(0.125f, 0.19f, 0.25f));
     ctx.draw(crab, {100, 100});
@@ -569,6 +702,14 @@ static void count_neighbors(ponko::ctx& ctx) {
     ctx.update_texture(heat, rgba.data(), rgba.size());
     // ANCHOR_END: pixels
 }
+
+// ANCHOR: post2d
+static void neon_look(ponko::ctx& ctx, ponko::effect2d wave, float strength) {
+    auto shaken = ponko::screen_effect2d_of(wave);
+    ponko::set_param(shaken, 0, strength, 0, 0, 0);
+    ctx.set_post2d(ponko::post2d().bloom(0.6f).vignette(0.3f).effect(shaken));
+}
+// ANCHOR_END: post2d
 
 // ANCHOR: sprite_materials
 /// Burns a sprite away where its noise texture is below `material.params[0].x`.
@@ -608,6 +749,7 @@ static void sprite_looks_run() {
     ponko::game("sprite material guide", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         std::uint8_t white[4] = {255, 255, 255, 255};
         const auto pixel = ctx.create_texture(1, 1, white, sizeof white);
+        neon_look(ctx, ctx.create_effect2d("wave.wgsl", "fn effect(p: Pixel) -> vec4<f32> { return screen_color(p.uv + material.params[0].xy); }"), 0.01f);
         const auto dissolve = sprite_looks(ctx, pixel, pixel);
         burn(ctx, dissolve, 0.5f);
         const auto desc = ctx.sprite_material_desc_of(dissolve);
@@ -624,7 +766,7 @@ static void sprite_looks_run() {
                      ctx.world().get<ponko::sprite_blend>(e) == ponko::sprite_blend::additive;
         ctx.world().each([&](const ponko::sprite_material& m) { burning += m.id == dissolve.id; });
         const auto status = ctx.shader_status();
-        if (glows != 1 || burning != 1 || status.size() != 1 || status[0].info.kind != PONKO_SHADER_SPRITE) {
+        if (glows != 1 || burning != 1 || status.size() != 2 || std::none_of(status.begin(), status.end(), [](const auto& s) { return s.info.kind == PONKO_SHADER_SPRITE; })) {
             std::fprintf(stderr, "sprite material guide: components or status\n");
             std::abort();
         }
@@ -632,7 +774,9 @@ static void sprite_looks_run() {
         if (ctx.is_live(dissolve) || ctx.sprite_material_desc_of(dissolve)) std::abort();
         // A broken shader is an error that says where, in its own lines.
         const auto broken = ctx.try_create_sprite_shader("flash.wgsl", "// white\nfn fragment(p: SpritePixel) -> vec4<f32> {\n    return 1.0;\n}");
-        if (broken || ctx.shader_status()[1].info.line != 3) {
+        const auto all = ctx.shader_status();
+        const auto flash = std::find_if(all.begin(), all.end(), [](const auto& s) { return s.shader == "flash.wgsl"; });
+        if (broken || flash == all.end() || flash->ok() || flash->info.line != 3) {
             std::fprintf(stderr, "sprite material guide: errors\n");
             std::abort();
         }
@@ -685,13 +829,84 @@ static void paint(ponko::ctx& ctx, ponko::entity map) {
 }
 // ANCHOR_END: paint
 
+// ANCHOR: sprite_clips
+[[maybe_unused]] static void pose(ponko::ctx& ctx, ponko::entity hero, bool grounded, bool moving) {
+    ponko::play_sprite(ctx, hero, "hero.png", !grounded ? "jump" : moving ? "run" : "idle");
+}
+// ANCHOR_END: sprite_clips
+
 // ANCHOR: aseprite_import
 [[maybe_unused]] static ponko::entity spawn_hero(ponko::ctx& ctx) {
     auto hero = ctx.world().spawn(ponko::transform_at({120, 80}));
-    ponko::play_aseprite(ctx, hero, "sprites/hero.json", "Idle");
+    ponko::play_sprite(ctx, hero, "sprites/hero.json", "Idle");
     return hero;
 }
 // ANCHOR_END: aseprite_import
+
+// ANCHOR: text2d
+[[maybe_unused]] static void spawn_sign(ponko::ctx& ctx, ponko::vec2 door) {
+    ponko::text2d sign("Shop");
+    sign.size = 32;
+    sign.color = ponko::rgb(1, 0.8f, 0.4f);
+    sign.z = 5;
+    ctx.set_text2d(ctx.world().spawn(ponko::transform_at(door)), sign);
+}
+// ANCHOR_END: text2d
+
+// ANCHOR: audio_source2d
+[[maybe_unused]] static void spawn_drip(ponko::ctx& ctx, ponko::vec2 cave, ponko::vec2 player) {
+    auto source = ponko::audio_source2d_defaults();
+    source.params.looping = true;
+    source.near_distance = 80;
+    source.far_distance = 600;
+    source.random_start = true;
+    auto drip = ctx.load_sound("sounds/drip.ogg");
+    ctx.set_audio_source2d(ctx.world().spawn(ponko::transform_at(cave)), drip, source);
+    // The ear is the middle of the camera's view, unless you put it on the player.
+    ctx.set_audio_listener2d(player);
+}
+// ANCHOR_END: audio_source2d
+
+// ANCHOR: sprite_slices
+[[maybe_unused]] static void spawn_platform(ponko::ctx& ctx, ponko::texture platform) {
+    // 480 by 32 pixels, with corners of 8 pixels; the rest repeats.
+    ctx.world().spawn(ponko::transform_at({0, 300}), ponko::sprite_of(platform),
+                      ponko::slice_of({480, 32}, 8, true));
+    // The slice "Stone" of an Aseprite file, with the border drawn there.
+    auto [stone, slice] = ponko::aseprite_slice(ctx, "platforms.json", "Stone");
+    slice.size = {240, 32};
+    ctx.world().spawn(ponko::transform_at({0, 400}), stone, slice);
+}
+// ANCHOR_END: sprite_slices
+
+// ANCHOR: backdrops
+[[maybe_unused]] static void backdrops(ponko::ctx& ctx) {
+    const ponko::vec2 middle{160, 90}; // of the first screen
+    auto hills = ctx.load_texture("hills.png");
+    auto clouds = ctx.load_texture("clouds.png");
+    ctx.world().spawn(ponko::transform_at(middle), ponko::sprite_of(hills, ponko::colors::white, -8), ponko::backdrop_of(0.35f));
+    ctx.world().spawn(ponko::transform_at(middle), ponko::sprite_of(clouds, ponko::colors::white, -9),
+                      ponko::backdrop_of(0.1f, {-6, 0}));
+}
+// ANCHOR_END: backdrops
+
+// ANCHOR: sprite_masks
+[[maybe_unused]] static void spawn_spotlight(ponko::ctx& ctx, ponko::texture circle, ponko::texture night) {
+    // Night everywhere but in a circle.
+    auto hole = ctx.world().spawn(ponko::transform_at({400, 300}), ponko::sprite_of(circle), ponko::sprite_mask{});
+    ctx.world().spawn(ponko::transform_at({400, 300}), ponko::sprite_of(night), ponko::outside_mask(hole));
+}
+// ANCHOR_END: sprite_masks
+
+// ANCHOR: sprite_layers
+[[maybe_unused]] static void spawn_scenery(ponko::ctx& ctx, ponko::texture cloud, ponko::sprite_sheet tiles) {
+    // Follows a third of the camera's movement: far away.
+    ctx.world().spawn(ponko::transform_at({80, 40}), ponko::sprite_of(cloud), ponko::parallax_of({0.3f, 1.0f}));
+    // Three frames of a tileset, in step with every other torch.
+    auto torch = ctx.world().spawn(ponko::transform_at({40, 40}), ponko::sprite_of(tiles.texture));
+    ponko::animate_tile(ctx, torch, tiles, {{8, 0.1f}, {9, 0.1f}, {10, 0.2f}});
+}
+// ANCHOR_END: sprite_layers
 
 // ANCHOR: ldtk_world_import
 [[maybe_unused]] static ponko::entity spawn_cavern(ponko::ctx& ctx) {
@@ -712,6 +927,25 @@ static ponko::entity spawn_meadow(ponko::ctx& ctx) {
     return ponko::spawn_level(ctx, "levels/meadow.tmx", {0, 0}, options);
 }
 // ANCHOR_END: level_spawn
+
+// ANCHOR: level_classes
+struct Coin {};
+struct Door { char to[32]; };
+
+static void level_classes(ponko::game& game) {
+    game.level_class("Coin", [](ponko::ctx& ctx, ponko::entity e, const ponko::class_object&) {
+            auto shape = ponko::circle_collider(6);
+            shape.sensor = true;
+            ctx.world().set(e, Coin{});
+            ctx.world().set(e, shape);
+        })
+        .level_class("Door", [](ponko::ctx& ctx, ponko::entity e, const ponko::class_object& object) {
+            Door door{};
+            object.text("to").copy(door.to, sizeof door.to - 1);
+            ctx.world().set(e, door);
+        });
+}
+// ANCHOR_END: level_classes
 
 // ANCHOR: level_objects
 static ponko::vec2 start_position(ponko::ctx& ctx, ponko::entity level) {
@@ -752,12 +986,14 @@ static void build_wall(ponko::ctx& ctx, ponko::entity walls, std::uint32_t x, st
 
 static void levels_guide(ponko::ctx& ctx) {
     const ponko::entity level = spawn_meadow(ctx);
+    if (ctx.world().count<Coin>() != 6) { std::fprintf(stderr, "level classes\n"); std::abort(); }
     const ponko::vec2 start = start_position(ctx, level);
     if (start.x != 48.0f) { std::fprintf(stderr, "level start\n"); std::abort(); }
     // ANCHOR: tile_extras
     const ponko::entity sky = ctx.world().spawn(ponko::transform_at({0, 0}));
     ctx.world().add_tilemap(sky, ponko::sheet_of(ctx.load_texture("levels/meadow.png"), 16, 16), 40, 15);
     ponko::tilemap_set_parallax(ctx, sky, {0.3f, 0.3f});                 // far away: scrolls slowly
+    ponko::tilemap_set_repeat(ctx, sky, true);                           // goes on to the left and right
     ponko::tilemap_animate(ctx, sky, 4, {{4, 0.4f}, {5, 0.4f}});         // tile 4 shows 4, 5, 4, 5, ...
     ponko::tilemap_set_flipped(ctx, sky, 3, 2, 7, PONKO_TILE_FLIP_X);   // a mirrored tile
     // ANCHOR_END: tile_extras
@@ -789,6 +1025,12 @@ static void levels_guide(ponko::ctx& ctx) {
     params.size = 40;
     ctx.draw_text("Colony", {20, 60}, params);
     // ANCHOR_END: text
+    // ANCHOR: text_edges
+    auto hit = ponko::text_defaults();
+    hit.size = 28;
+    ctx.draw_text("-25", {200, 80}, ponko::outlined(hit, ponko::colors::black, 2));
+    ctx.draw_text("Level 2", {200, 120}, ponko::shadowed(hit, {2, 2}, {0, 0, 0, 0.5f}));
+    // ANCHOR_END: text_edges
     (void)size;
 }
 
@@ -846,6 +1088,15 @@ struct Hud {
     // ANCHOR_END: hot_reload
 }
 
+[[maybe_unused]] static void hot_reload_sheet(ponko::ctx& ctx, ponko::entity hero) {
+    // ANCHOR: hot_reload_sheet
+    if (ctx.was_reloaded("hero.png")) {
+        auto sheet = ponko::sheet_of(ctx.load_texture("hero.png"), 32, 32);
+        ctx.world().set(hero, ponko::animation_of(sheet, 0, sheet.len, 10));
+    }
+    // ANCHOR_END: hot_reload_sheet
+}
+
 // ---- Physics -----------------------------------------------------------------------
 // ANCHOR: physics_bodies
 struct Bell { float rang; };
@@ -870,6 +1121,19 @@ static void build_level(ponko::world_view world) {
 }
 // ANCHOR_END: physics_bodies
 
+// ANCHOR: physics_touches
+struct Arrow {};
+struct Target { int health; };
+
+static void hits(ponko::ctx& ctx) {
+    auto world = ctx.world();
+    for (const auto& [arrow, target] : ctx.touches<Arrow, Target>()) {
+        world.edit<Target>(target, [](Target& t) { t.health -= 1; });
+        world.despawn(arrow); // hits no second target
+    }
+}
+// ANCHOR_END: physics_touches
+
 // ANCHOR: physics_collisions
 static void ring_the_bell(ponko::ctx& ctx) {
     auto world = ctx.world();
@@ -879,6 +1143,57 @@ static void ring_the_bell(ponko::ctx& ctx) {
     world.each([&](Bell& bell) { bell.rang = rang ? 1.0f : std::max(0.0f, bell.rang - ctx.dt() * 2); });
 }
 // ANCHOR_END: physics_collisions
+
+// ANCHOR: physics_character
+static void spawn_hero(ponko::world_view world) {
+    world.spawn(ponko::transform_at({100, 100}),
+                ponko::rect_collider({12, 20}), // or a capsule
+                ponko::default_character2d());
+}
+
+/// Added with `.add(ponko::phase::before_physics, move_character)`.
+static void move_character(ponko::ctx& ctx, ponko::entity hero) {
+    auto body = ctx.world().get<ponko::character2d>(hero);
+    body.velocity.x = float(ctx.key_down(PONKO_KEY_RIGHT) - ctx.key_down(PONKO_KEY_LEFT)) * 120;
+    if (ctx.key_pressed(PONKO_KEY_SPACE)) ponko::jump(body, 320);
+    ctx.world().set(hero, body);
+}
+// ANCHOR_END: physics_character
+
+// ANCHOR: collision_layers
+static void set_up(ponko::game& game) {
+    game.physics({0, 980})
+        .collision_layers({"player", "enemy", "bullet", "wall"},
+                          {{"bullet", "bullet"}, {"bullet", "player"}});
+}
+
+static void shoot(ponko::ctx& ctx, ponko::vec2 from, ponko::vec2 at) {
+    // No shot through a wall.
+    const auto walls = ponko::filter2d{}.layers({"wall"});
+    if (ctx.cast_ray(from, at - from, ponko::length(at - from), walls)) return;
+    ponko::velocity speed{};
+    speed.linear = ponko::normalize_or(at - from, {0, 0}) * 600;
+    const ponko::entity shot = ctx.world().spawn(ponko::transform_at(from), ponko::dynamic_body(),
+                                                 ponko::circle_collider(4), speed);
+    ctx.world().set_collider_layer(shot, "bullet");
+}
+// ANCHOR_END: collision_layers
+
+// ANCHOR: physics_one_way
+static void build_ledge(ponko::world_view world) {
+    const ponko::entity ledge =
+        world.spawn(ponko::transform_at({400, 500}), ponko::fixed_body(), ponko::rect_collider({200, 12}));
+    world.set_collider_one_way(ledge, {0, -1}); // y is down: solid from above
+}
+
+static void jump(ponko::ctx& ctx, ponko::entity player) {
+    const bool down = ctx.key_down(PONKO_KEY_DOWN);
+    if (!ctx.key_pressed(PONKO_KEY_SPACE) || (down && ctx.drop_through(player))) return;
+    auto speed = ctx.world().get<ponko::velocity>(player);
+    speed.linear.y = -420;
+    ctx.world().set(player, speed);
+}
+// ANCHOR_END: physics_one_way
 
 // ANCHOR: physics_queries
 static void blast(ponko::ctx& ctx, ponko::vec2 center) {
@@ -924,6 +1239,7 @@ static bool physics_snippets() {
         .physics({0, 980})   // pixels/s², y is down
         .sim_system(ring_the_bell, "bell")
         // ANCHOR_END: physics_setup
+        .sim_system(hits, "hits")
         .sim_system([&](ponko::ctx& ctx) {
             if (ctx.sim_tick() == 100) blast(ctx, {300, 690});
             if (ctx.sim_tick() == 1) {
@@ -981,7 +1297,7 @@ static void walk(ponko::ctx& ctx) {
 // ANCHOR: physics3d_queries
 /// What the walker is looking at, up to 50 m away (not itself).
 static std::optional<ponko::hit3d> look(ponko::ctx& ctx, ponko::vec3 eye, ponko::vec3 forward) {
-    const ponko::entity me = ctx.world().resource<Walker>().id;
+    const ponko::entity me = ctx.resource<Walker>().id;
     return ctx.cast_ray3d(eye, forward, 50, ponko::filter3d().exclude(me));
 }
 // ANCHOR_END: physics3d_queries
@@ -990,7 +1306,7 @@ static std::optional<ponko::hit3d> look(ponko::ctx& ctx, ponko::vec3 eye, ponko:
 /// Where a 1 m crate pushed from `eye` along `forward` would stop (up to
 /// 20 m), moved out of anything it would sink into.
 static ponko::vec3 crate_stop(ponko::ctx& ctx, ponko::vec3 eye, ponko::vec3 forward, ponko::quat turn) {
-    const auto not_me = ponko::filter3d().exclude(ctx.world().resource<Walker>().id);
+    const auto not_me = ponko::filter3d().exclude(ctx.resource<Walker>().id);
     const ponko::vec3 size{1, 1, 1};
     auto hit = ctx.cast_box3d(eye, size, turn, forward, 20, not_me);
     const float travel = hit ? hit->distance : 20;
@@ -1033,7 +1349,7 @@ static bool physics3d_snippets() {
         // ANCHOR_END: physics3d_setup
         .sim_system([&](ponko::ctx& ctx) {
             if (ctx.sim_tick() == 1) {
-                saw_ground = look(ctx, {0, 10, 0}, {0, -1, 0}).has_value();
+                saw_ground = ::look(ctx, {0, 10, 0}, {0, -1, 0}).has_value();
                 // Dropped from 10 m up, a crate lands on the ground (at most
                 // 3.2 m high here), and the ground is within 5 m of it.
                 const auto stop = crate_stop(ctx, {0, 10, 0}, {0, -1, 0}, ponko::quat_identity());
@@ -1084,7 +1400,7 @@ static bool water_snippets() {
         .water()
         .sim_system([&](ponko::ctx& ctx) {
             surface = splash(ctx);
-            depth = ctx.buoyancy_submerged(ctx.world().resource<Bay>().raft).value_or(-1);
+            depth = ctx.buoyancy_submerged(ctx.resource<Bay>().raft).value_or(-1);
         }, "test")
         .run_headless(200, build_bay);
     const float y = world.get<ponko::transform3d>(world.resource<Bay>().raft).position.y;
@@ -1170,6 +1486,42 @@ static void tiles_are_solid_only_near_the_player_and_the_car() {
 // ---- Vehicles -------------------------------------------------------------------------
 struct Driven { ponko::entity car; };   // a resource: the car the player drives
 
+// ANCHOR: car
+static ponko::entity park_car(ponko::ctx& ctx, ponko::vec3 at) {
+    return ctx.world().spawn(ponko::transform3d_at(at), ponko::road_car({1.8f, 1.4f, 4.2f}));
+}
+
+static void steer_cars(ponko::ctx& ctx) {
+    const auto held = [&](PonkoKey plus, PonkoKey minus) { return float(ctx.key_down(plus)) - float(ctx.key_down(minus)); };
+    ponko::car_input input{};
+    input.throttle = held(PONKO_KEY_W, PONKO_KEY_S);
+    input.steer = held(PONKO_KEY_D, PONKO_KEY_A);
+    input.handbrake = ctx.key_down(PONKO_KEY_SPACE);
+    const ponko::entity mine = ctx.world().resource<Driven>().car;
+    ctx.edit<ponko::car>(mine, [&](ponko::car& car) {
+        car.input = input;
+        if (ponko::upside_down(car)) car.righting = true;
+    });
+}
+// ANCHOR_END: car
+
+static bool car_snippets() {
+    auto world = ponko::game("cars", 64, 64)
+        .add(ponko::phase::before_physics, steer_cars, "steer")
+        .add(ponko::phase::before_physics, [](ponko::ctx& ctx) {
+            const ponko::entity mine = ctx.world().resource<Driven>().car;
+            ctx.edit<ponko::car>(mine, [](ponko::car& car) { car.input.throttle = 1; });
+        }, "full throttle")
+        .physics3d({0, -9.81f, 0})
+        .run_headless(150, [](ponko::ctx& ctx) {
+            ctx.world().spawn(ponko::transform3d_at({0, -0.5f, 0}), ponko::fixed_body3d(),
+                              ponko::box_collider({200, 1, 200}));
+            ctx.set_resource(Driven{park_car(ctx, {0, 0, 0})});
+        });
+    const auto car = world.get<ponko::car>(world.resource<Driven>().car);
+    return car.speed > 6 && !ponko::upside_down(car);
+}
+
 // ANCHOR: vehicle3d_car
 /// A 1200 kg box car facing -Z, its center of mass low between the axles,
 /// front wheels first.
@@ -1216,7 +1568,7 @@ static bool vehicle3d_snippets() {
         .run_headless(100, [](ponko::ctx& ctx) {
             ctx.world().spawn(ponko::transform3d_at({0, -0.5f, 0}), ponko::fixed_body3d(),
                               ponko::box_collider({100, 1, 100}));
-            ctx.world().set_resource(Driven{spawn_car(ctx, {0, 1, 0})});
+            ctx.set_resource(Driven{spawn_car(ctx, {0, 1, 0})});
         });
     const auto car = world.get<ponko::vehicle3d>(world.resource<Driven>().car);
     bool grounded = true;
@@ -1277,9 +1629,18 @@ struct Tuning { float speed; float damage; };
 [[maybe_unused]] static void load_tuning(ponko::ctx& ctx) {
     ctx.world().reflect_resource<Tuning>({ponko::field("speed", &Tuning::speed), ponko::field("damage", &Tuning::damage)});
     ctx.load_json<Tuning>("tuning.json");   // {"speed": 30, "damage": 2}
-    // Systems read ctx.world().resource<Tuning>(): the file's current values.
+    // Systems read ctx.resource<Tuning>(): the file's current values.
 }
 // ANCHOR_END: data_files
+
+// ANCHOR: load_list
+struct Wave { float at; std::uint32_t enemies = 10; };
+
+[[maybe_unused]] static std::vector<Wave> load_waves(ponko::ctx& ctx) {
+    // {"waves": [{"at": 5}, {"at": 30, "enemies": 25}]}
+    return ctx.load_list<Wave>("waves.json", {ponko::field("at", &Wave::at), ponko::field("enemies", &Wave::enemies)}, "waves");
+}
+// ANCHOR_END: load_list
 
 // ANCHOR: loader_failure
 [[maybe_unused]] static void load_tables(ponko::ctx& ctx) {
@@ -1327,6 +1688,32 @@ static void think(ponko::ctx& ctx) {
     });
 }
 // ANCHOR_END: turns
+
+// ANCHOR: real_time
+static void wave_in_the_menu(ponko::ctx& ctx, ponko::entity crab) {
+    ctx.world().set_real_time(crab); // its animation goes on while the game is paused
+}
+// ANCHOR_END: real_time
+
+// ANCHOR: smooth_motion
+struct Lift { float speed; };
+
+static void add_lift(ponko::ctx& ctx) {
+    const auto e = ctx.world().spawn(Lift{200}, ponko::transform_at({0, 0}));
+    ctx.world().set_smooth_motion(e);
+}
+// ANCHOR_END: smooth_motion
+
+static void smooth_motion_runs() {
+    ponko::game("Walk", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        add_lift(ctx);
+        ponko::entity lift = 0;
+        ctx.world().each([&](ponko::entity e, Lift&) { lift = e; });
+        if (!ctx.world().smooth_motion(lift)) std::abort();
+        wave_in_the_menu(ctx, lift);
+        if (!ctx.world().real_time(lift)) std::abort();
+    });
+}
 
 // ---- Reflection and saving ---------------------------------------------------------
 // ANCHOR: reflect
@@ -1405,6 +1792,20 @@ static void wander(ponko::ctx& ctx) {
 }
 // ANCHOR_END: random
 
+enum class Loot { Gold, Gem, Sword };
+
+[[maybe_unused]] static void random_helpers(ponko::ctx& ctx, ponko::entity e, std::vector<int>& deck, ponko::vec3 aim) {
+    // ANCHOR: random_helpers
+    ponko::rng rng = ctx.random().of(e);
+    const std::vector<std::pair<Loot, float>> table{{Loot::Gold, 60.0f}, {Loot::Gem, 9.0f}, {Loot::Sword, 1.0f}};
+    const Loot* loot = rng.weighted(table); // points into the table
+    rng.shuffle(deck);
+    std::array<ponko::vec3, 8> pellets;
+    for (ponko::vec3& p : pellets) p = rng.in_cone(aim, 0.08f);
+    // ANCHOR_END: random_helpers
+    (void)loot;
+}
+
 // ---- Pathfinding with flow fields --------------------------------------------------
 // ANCHOR: flow_map
 static void make_walls(ponko::nav_grid& nav) {
@@ -1424,6 +1825,23 @@ static void steer(ponko::ctx& ctx, const ponko::flow_field& flow) {
     });
 }
 // ANCHOR_END: flow_steer
+
+// ---- Fog of war -------------------------------------------------------------------------
+// ANCHOR: fog_start
+static void raid(ponko::ctx& ctx, const std::vector<std::uint8_t>& walls, ponko::sprite crab) {
+    ctx.fog_start(64, 64, 16, {0, 0}, false, walls);  // 64 x 64 cells of 16 pixels
+    const auto scout = ctx.world().spawn(ponko::transform_at({100, 100}), crab);
+    ctx.fog_set_sight(scout, ponko::sight{160});
+    const auto enemy = ctx.world().spawn(ponko::transform_at({300, 100}), crab);
+    ctx.fog_hide(enemy, 1);
+}
+// ANCHOR_END: fog_start
+
+// ANCHOR: fog_ask
+static bool may_shoot(ponko::ctx& ctx, ponko::vec2 target) {
+    return ctx.fog_at(1, target).visible;
+}
+// ANCHOR_END: fog_ask
 
 // ---- Game AI -------------------------------------------------------------------------
 // ANCHOR: ai_native
@@ -1652,7 +2070,6 @@ static void turrets_ride_on_tanks() {
         .sim_system([](ponko::ctx& ctx) {
             ctx.world().each([](ponko::transform2d& t, const Tank& tank) { t.position.x += tank.speed; });
         }, "drive")
-        .follow_attachments() // after the systems that move things
         .run_headless(10, [&](ponko::ctx& ctx) {
             auto w = ctx.world();
             const auto tank = w.spawn(ponko::transform_at({0, 0}), Tank{1});
@@ -1675,7 +2092,7 @@ static void a_body_with_an_arm_and_a_hand() {
     auto t = w.get<ponko::transform2d>(body);
     t.position.y = 5;
     w.set(body, t);
-    w.update_hierarchy();      // game::follow_attachments() does this each tick
+    w.update_hierarchy();      // the game does this every tick
     const auto at = w.get<ponko::transform2d>(hand).position;
     if (at != ponko::vec2{14, 5} || w.descendants(body) != std::vector<ponko::entity>{arm, hand}) std::abort();
     if (w.despawn_recursive(body) != 3) std::abort();
@@ -1715,6 +2132,15 @@ static void beach(ponko::ctx& ctx) {
 }
 // ANCHOR_END: scenes
 
+// ANCHOR: level_look
+[[maybe_unused]] static void go_to_the_cave(ponko::ctx& ctx) {
+    ctx.load_scene("levels/cave.json", ponko::look_change::fade(1.5f));
+    auto post = ctx.post();
+    post.exposure = 1.2f;   // code has the last word
+    ctx.set_post(post);
+}
+// ANCHOR_END: level_look
+
 static void the_beach_has_five_palms() {
     auto world = ponko::game("guide", 1, 1).run_headless(0, beach);
     std::size_t palms = 0;
@@ -1738,17 +2164,28 @@ static void quick_save(ponko::ctx& ctx) { ctx.save_world("quick"); }   // saves/
 static void quick_load(ponko::ctx& ctx) { ctx.load_world("quick"); }
 // ANCHOR_END: storage
 
+// ANCHOR: save_slots
+static std::vector<std::string> load_menu(ponko::ctx& ctx) {
+    ctx.save_slot("slot1", "Forest, level 7", true);   // with a picture
+    std::vector<std::string> rows;
+    for (const ponko::save_slot_info& slot : ctx.save_slots())   // the newest first
+        rows.push_back(slot.loads() ? slot.text : slot.name + " can't be loaded");
+    return rows;
+}
+// ANCHOR_END: save_slots
+
 // ANCHOR: storage_json
 // The player's progress: a plain struct, described once so it reads and writes as JSON.
 struct Progress { std::uint32_t best = 0, wins = 0; };
 
 static void load_progress(ponko::ctx& ctx) {
     ctx.world().reflect_resource<Progress>({ponko::field("best", &Progress::best), ponko::field("wins", &Progress::wins)});
-    ctx.world().set_resource(Progress{});
-    try {
-        ctx.storage_read_json<Progress>("progress.json");   // false on a first run: the defaults stay
-    } catch (const ponko::error& e) {
-        std::fprintf(stderr, "progress.json is damaged (%s); starting over\n", e.what());
+    switch (ctx.storage_load<Progress>("progress.json")) {
+    case ponko::stored::missing: break;   // the first start: Progress{}
+    case ponko::stored::loaded: break;
+    case ponko::stored::recovered:        // damaged: kept as progress.json.bad
+        std::puts("Your progress could not be read. The game starts over.");
+        break;
     }
 }
 
@@ -1759,8 +2196,11 @@ static void progress_is_saved_as_json() {
     ponko::game("guide", 1, 1).data_dir("guide-storage-json").run_headless(0, [](ponko::ctx& ctx) {
         ctx.storage_delete("progress.json");
         load_progress(ctx);
-        ctx.world().set_resource(Progress{12, 3});
+        ctx.set_resource(Progress{12, 3});
         save_progress(ctx);
+        set_up_score(ctx);
+        score_point(ctx);
+        if (ctx.resource<Score>().points != 1) std::abort();
     });
     auto world = ponko::game("guide", 1, 1).data_dir("guide-storage-json").run_headless(0, load_progress);
     if (world.resource<Progress>().best != 12 || world.resource<Progress>().wins != 3) std::abort();
@@ -1775,10 +2215,15 @@ static void storage_keeps_files_between_runs() {
         ctx.world().reflect<Palm>({ponko::field("height", &Palm::height)});
         ctx.world().spawn(Palm{3});
         quick_save(ctx);
+        const auto rows = load_menu(ctx);
+        if (rows.size() != 2 || std::find(rows.begin(), rows.end(), "Forest, level 7") == rows.end()) std::abort();
+        ctx.delete_world("slot1");
     });
     auto world = ponko::game("guide", 1, 1).data_dir("guide-storage").run_headless(0, [](ponko::ctx& ctx) {
         if (saved_volume(ctx) != 0.25f) { std::fprintf(stderr, "volume %f\n", double(saved_volume(ctx))); std::abort(); }
-        if (ctx.storage_list() != std::vector<std::string>{"saves/quick.json", "volume.txt"}) std::abort();
+        const auto kept = ctx.storage_list();
+        for (const char* file : {"saves/quick.json", "volume.txt"})
+            if (std::find(kept.begin(), kept.end(), file) == kept.end()) std::abort();
         if (ctx.storage_read("missing.txt").has_value()) std::abort();
         ctx.world().reflect<Palm>({ponko::field("height", &Palm::height)});
         quick_load(ctx);
@@ -1862,6 +2307,14 @@ static ponko::entity courtyard(ponko::ctx& ctx) {
 }
 // ANCHOR_END: courtyard
 
+// ANCHOR: courtyard_door
+/// Slides the courtyard's door open or shut, from wherever it is.
+static void move_door(ponko::ctx& ctx, ponko::entity level, bool open) {
+    if (const auto door = ponko::gltf_node(ctx, level, "Gate/Door"))
+        ponko::gltf_play(ctx, *door, "open", open ? ponko::gltf_how::once : ponko::gltf_how::once_backwards);
+}
+// ANCHOR_END: courtyard_door
+
 // ANCHOR: courtyard_read
 /// Reads the courtyard without spawning it: its nodes and spawn points as
 /// JSON, and the schema of the properties this game reads.
@@ -1878,6 +2331,8 @@ static void the_courtyard_spawns() {
         read_courtyard(ctx);
         const ponko::entity root = courtyard(ctx);
         if (!ponko::gltf_node(ctx, root, "Gate/Door") || ponko::gltf_node(ctx, root, "Nowhere")) std::abort();
+        move_door(ctx, root, true);
+        if (!ponko::gltf_clip(ctx, *ponko::gltf_node(ctx, root, "Gate/Door"))->playing) std::abort();
         if (!ponko::despawn_gltf(ctx, root) || ponko::despawn_gltf(ctx, root)) std::abort();
     });
 }
@@ -1975,11 +2430,24 @@ static void recolored(ponko::ctx& ctx, ponko::mesh house, ponko::material gold, 
     ctx.set_model_material(shiny, gold);
     auto old = ctx.world().spawn(ponko::transform3d_at({2, 0, 0}), ponko::model_of(ball));
     ctx.set_model_material(old, rust);
-    // Part 1 only; the other parts keep the materials from the file.
+    // The roof only; the walls keep the material from the file.
     auto home = ctx.world().spawn(ponko::transform3d_at({6, 0, 0}), ponko::model_of(house));
-    ctx.set_model_part_materials(home, {{1, rust}});
+    if (auto roof = ctx.mesh_part(house, "roof")) ctx.set_model_part_materials(home, {{*roof, rust}});
 }
 // ANCHOR_END: model_material
+
+// ANCHOR: material_file
+/// A stone cube, and a house with a roof of wet stone.
+static void stone_house(ponko::ctx& ctx) {
+    auto stone = ctx.load_material("materials/stone.json");
+    auto wet = ctx.load_material("materials/wet_stone.json");
+    auto house = ctx.load_mesh("models/house.glb");
+    auto cube = ctx.world().spawn(ponko::transform3d_at({0, 0, 0}), ponko::model_of(ctx.load_mesh("shape:cube")));
+    ctx.set_model_material(cube, stone);
+    auto home = ctx.world().spawn(ponko::transform3d_at({4, 0, 0}), ponko::model_of(house));
+    ctx.set_model_part_materials(home, {{*ctx.mesh_part(house, "roof"), wet}});
+}
+// ANCHOR_END: material_file
 
 // ANCHOR: masked_tint
 /// Townsfolk from one mesh and one material, each in a shirt of their
@@ -2286,7 +2754,7 @@ static void blend_looks(ponko::ctx& ctx, const looks& l) {
 
 // ANCHOR: post_lerp
 /// Walking out of the water: the underwater look fades into the normal one over `seconds`.
-static void surface(ponko::ctx& ctx, const ponko::post_ex& underwater, const ponko::post_ex& normal, float since, float seconds) {
+static void come_up(ponko::ctx& ctx, const ponko::post_ex& underwater, const ponko::post_ex& normal, float since, float seconds) {
     ctx.set_post(ponko::post_lerp(underwater, normal, since / seconds));
 }
 // ANCHOR_END: post_lerp
@@ -2329,13 +2797,15 @@ static void transparent_reflections(ponko::ctx& ctx) {
 }
 // ANCHOR_END: ssr_transparent
 
+// ANCHOR: camera_relative
+static void far_from_zero(ponko::ctx& ctx) { ctx.set_camera_relative(true); }
+// ANCHOR_END: camera_relative
+
 // ANCHOR: upscaler
 /// Two thirds of the pixels across, rebuilt to the window's resolution over frames.
 static void temporal_upscaling(ponko::ctx& ctx) {
-    auto post = ctx.post_ex(); // version 3 has the upscaler
+    auto post = ctx.post_ex();
     post.post.render_scale = 0.67f;
-    post.post.anti_aliasing = uint32_t(ponko::anti_aliasing::taa); // it builds on TAA
-    post.upscaler = uint32_t(ponko::upscaler::temporal);
     ctx.set_post(post);
 }
 // ANCHOR_END: upscaler
@@ -2822,6 +3292,9 @@ static void the_village_has_five_spinning_houses() {
         if (!ctx.post_ex().ssr_thin_objects || ctx.post().ssr != 1.0f) { std::fprintf(stderr, "ssr thin\n"); std::abort(); }
         transparent_reflections(ctx);
         if (!ctx.post_ex().ssr_transparent) { std::fprintf(stderr, "ssr transparent\n"); std::abort(); }
+        far_from_zero(ctx);
+        if (!ctx.camera_relative()) { std::fprintf(stderr, "camera relative\n"); std::abort(); }
+        ctx.set_camera_relative(false);
         temporal_upscaling(ctx);
         if (ctx.post_ex().upscaler != uint32_t(ponko::upscaler::temporal) || ctx.post().render_scale != 0.67f) { std::fprintf(stderr, "upscaler\n"); std::abort(); }
         eye_adaptation(ctx);
@@ -2838,7 +3311,7 @@ static void the_village_has_five_spinning_houses() {
         auto tuft = ctx.create_mesh(ponko::mesh_data::cube(0.1f), ctx.default_material());
         plant_meadow(ctx, tuft);
         yard(ctx, tuft, tuft, tuft, tuft, tuft);
-        recolored(ctx, tuft, ctx.create_material(ponko::material_of(ponko::colors::white)), ctx.default_material());
+        recolored(ctx, ctx.load_mesh("models/house.glb"), ctx.create_material(ponko::material_of(ponko::colors::white)), ctx.default_material());
         stencil_effects(ctx);
         {
             auto glass = green_glass(ctx);
@@ -2854,6 +3327,8 @@ static void the_village_has_five_spinning_houses() {
             }
             if (overridden != 2 || listed != 1) { std::fprintf(stderr, "model materials\n"); std::abort(); }
         }
+        stone_house(ctx);
+        if (!ctx.material_problems("materials/wet_stone.json").empty()) { std::fprintf(stderr, "material file\n"); std::abort(); }
         auto lod = lod_object(ctx, tuft, tuft);
         cull_hidden(ctx);
         if (!ctx.occlusion_culling()) { std::fprintf(stderr, "occlusion\n"); std::abort(); }
@@ -2878,7 +3353,7 @@ static void the_village_has_five_spinning_houses() {
             ctx.set_camera3d(cam);
             blend_looks(ctx, l);
             if (ctx.post_ex().post.exposure != 1.0f) { std::fprintf(stderr, "post volumes\n"); std::abort(); }
-            surface(ctx, l.volumes[0].post, l.outdoors, 1, 4);
+            come_up(ctx, l.volumes[0].post, l.outdoors, 1, 4);
             if (std::fabs(ctx.post_ex().post.exposure - 0.75f) > 1e-5f) { std::fprintf(stderr, "post lerp\n"); std::abort(); }
         }
     });
@@ -3235,21 +3710,30 @@ static void skinned_tentacle(ponko::ctx& ctx) {
     // ANCHOR_END: animator_layers
 }
 
+static void cart_on_joints(ponko::ctx& ctx) {
+    auto world = ctx.world();
+    // ANCHOR: joints2d
+    auto cart = world.spawn(ponko::transform_at({120, 450}), ponko::dynamic_body(), ponko::rect_collider({90, 24}));
+    for (float x : {-32.0f, 32.0f}) {
+        auto wheel = world.spawn(ponko::transform_at({120 + x, 468}), ponko::dynamic_body(), ponko::circle_collider(15));
+        // 20 radians a second; the hinge holds the wheel by its middle.
+        world.spawn(ponko::with_motor(ponko::hinge_joint2d(cart, wheel), 20));
+    }
+    // ANCHOR_END: joints2d
+}
+
 static void joints_and_dominance(ponko::ctx& ctx) {
     auto world = ctx.world();
     // ANCHOR: joints
-    auto a = world.spawn(ponko::transform3d_at({0, 0, 0}), ponko::fixed_body3d(), ponko::sphere_collider(0.1f));
-    auto b = world.spawn(ponko::transform3d_at({0, -1, 0}), ponko::dynamic_body3d(), ponko::sphere_collider(0.2f));
-    auto joint = ponko::spherical_joint3d(a, b);
-    joint = ponko::with_limits(joint, ponko::joint_axis::angular_x, -0.785f, 0.785f);
-    joint.swing_cone = 0.524f;
-    joint = ponko::with_drive(joint, ponko::joint_axis::angular_x, ponko::spring_drive(0, 100, 20));
-    joint.frame_b.position = {0, 1, 0};
-    joint.contacts_enabled = false;
-    auto connection = world.spawn(joint);
-    // Despawn `connection` to detach; either body's despawn also removes the joint.
+    auto post = world.spawn(ponko::transform3d_at({0, 1, 0}), ponko::box_collider({0.1f, 2, 0.1f}));
+    auto door = world.spawn(ponko::transform3d_at({0.55f, 1, 0}), ponko::dynamic_body3d(), ponko::box_collider({1, 1.9f, 0.05f}));
+    // At the door's edge, a quarter turn each way, and a spring that closes it.
+    auto hinge = ponko::with_axis(ponko::hinge_joint3d(post, door), {0, 1, 0});
+    hinge = ponko::with_spring(ponko::with_limits(hinge, -1.57f, 1.57f), 20, 5);
+    auto joint = world.spawn(hinge, ponko::transform3d_at({0.05f, 1, 0}));
+    // Despawn `joint` and the door falls.
     // ANCHOR_END: joints
-    (void)connection;
+    (void)joint;
     // ANCHOR: dominance
     auto pusher = ponko::with_dominance(ponko::dynamic_body3d(), 1);
     auto pushed = ponko::dynamic_body3d(); // group 0
@@ -3439,6 +3923,44 @@ static void loops_and_crossfades(ponko::ctx& ctx, ponko::sound theme, ponko::sou
 }
 // ANCHOR_END: audio_loops
 
+// ANCHOR: audio_pan_seek
+static void pan_and_seek(ponko::ctx& ctx, ponko::sound story) {
+    // Go on where the player stopped, a little to the left.
+    auto telling = ctx.play_sound_from(story, 12.5f, -0.5f);
+    ctx.set_sound_pan(telling, 0.5f, 3.0f); // walks across the stage
+    if (auto at = ctx.sound_position(telling)) {
+        ctx.seek_sound(telling, *at + 10.0f); // skip ten seconds
+    }
+}
+// ANCHOR_END: audio_pan_seek
+
+// ANCHOR: audio_dialogue
+struct dialogue {
+    std::vector<ponko::sound> lines; // still to say
+    ponko::playing speaking{};
+};
+static void next_line(ponko::ctx& ctx, dialogue& talk) {
+    for (const auto& over : ctx.sounds_ended())
+        if (over.playing.id == talk.speaking.id && !talk.lines.empty()) {
+            talk.speaking = ctx.play_sound(talk.lines.front());
+            talk.lines.erase(talk.lines.begin());
+        }
+}
+// ANCHOR_END: audio_dialogue
+
+// ANCHOR: audio_blend
+struct racer {
+    ponko::entity id;
+    bool inside_view = false;
+    float inside = 0; // 0 outside, 1 inside
+};
+static void engine_sound(ponko::ctx& ctx, racer& car) {
+    const float to = car.inside_view ? 1.0f : 0.0f;
+    car.inside += (to - car.inside) * std::min(ctx.dt() * 4.0f, 1.0f); // about half a second
+    ctx.set_audio_source3d_spatial_blend(car.id, 1.0f - car.inside);
+}
+// ANCHOR_END: audio_blend
+
 // ANCHOR: audio_music
 static void adaptive_music(ponko::ctx& ctx, ponko::sound pads, ponko::sound drums, ponko::sound sting) {
     ctx.play_music({{pads, 1.0f}, {drums, 0.0f}}, 120, 4); // the drums wait silent, in sync
@@ -3464,6 +3986,27 @@ static ponko::game& pause_menu_sound(ponko::game& game) {
     return game.state(mode::playing).pause_audio_in(mode::paused, {"world", "music"});
 }
 // ANCHOR_END: audio_pause
+
+static ponko::game& pausing_states(ponko::game& game) {
+    enum class screen : std::uint32_t { playing, paused, lost };
+    // ANCHOR: pause_in
+    game.state(screen::playing);
+    game.pause_in(screen::paused).pause_in(screen::lost);
+    // ANCHOR_END: pause_in
+    return game;
+}
+
+static void begin_level(ponko::ctx& ctx) { ctx.load_scene("levels/one.json"); }
+static ponko::game& played_states(ponko::game& game) {
+    enum class screen : std::uint32_t { title, playing };
+    // ANCHOR: play_from
+    game.state(screen::title)
+        .play_from(screen::playing)
+        // The first level for a player, the open one for Play in the editor.
+        .on_enter(screen::playing, begin_level);
+    // ANCHOR_END: play_from
+    return game;
+}
 
 // ANCHOR: audio_voices
 static void voice_limits(ponko::ctx& ctx, ponko::sound line) {
@@ -3651,7 +4194,7 @@ static void campfire(ponko::ctx& ctx) {
     // ANCHOR: ambient_particles
     auto dust = ponko::particle_settings()
                     .rate(30)
-                    .box({8, 3, 8})                                    // start anywhere in a room
+                    .box({16, 6, 16})                                  // start anywhere in a room
                     .direction(ponko::particle_direction::random)      // and drift any way
                     .speed(0.05f, 0.2f)
                     .lifetime(4, 8)
@@ -3703,21 +4246,21 @@ static void lights2d(ponko::ctx& ctx) {
     // A warm torch whose light the walls and the crate block.
     auto torch = ponko::point_light2d_default();
     torch.color = ponko::rgb(1, 0.6f, 0.3f);
-    torch.radius = 250;
+    torch.range = 250;
     torch.shadows = true;
     ctx.world().spawn(ponko::transform_at({160, 120}), torch);
     // A lantern: a cone along its rotation (here, to the right).
     auto lantern = ponko::spot_light2d_default();
-    lantern.angle = 0.4f;
+    lantern.outer_angle = 0.4f;
     ctx.world().spawn(ponko::transform_at({60, 60}), lantern);
     // The walls (tile 1) of the map cast shadows; so does a crate.
-    ctx.set_tilemap_occluder(room, {WALL});
+    ctx.set_tile_shadows(room, {WALL});
     const auto box = ctx.world().spawn(ponko::transform_at({220, 150}), ponko::sprite_of(crate));
     ctx.set_occluder2d_rect(box, {16, 16});
     // Bumpy tiles: light shades their bevels.
     ctx.set_normal_map(tiles, tile_normals);
     // ANCHOR_END: lights2d
-    if (ctx.occluder2d_edge_count(room) != 8 || ctx.occluder2d_edge_count(box) != 4 || !ctx.ambient_light2d() ||
+    if (ctx.occluder2d_edge_count(box) != 4 || !ctx.ambient_light2d() ||
         ctx.normal_map(tiles)->id != tile_normals.id) {
         std::fprintf(stderr, "2D lights guide\n");
         std::abort();
@@ -3771,9 +4314,13 @@ static void navigation_guide() {
     auto world = ponko::game("Navigation server", 1, 1)
         .fixed_hz(60)
         // ANCHOR: nav_agents
-        .navmesh3d() // moves agents every simulation tick
         .run_headless(600, [&](ponko::ctx& ctx) {
             // ANCHOR_END: nav_agents
+            // ANCHOR: nav_bake_for
+            auto hero = ponko::character(1.8f, 0.3f);
+            auto fits_hero = ponko::nav_bake_for(hero);
+            // ANCHOR_END: nav_bake_for
+            (void)fits_hero;
             // ANCHOR: nav_bake
             ponko::nav_sources sources;
             sources.add_mesh(ponko::mesh_data::plane(30), ponko::transform3d_at({0, 0, 0}));
@@ -3798,6 +4345,13 @@ static void navigation_guide() {
                 ctx.bake_navmesh(sources, settings); // damaged, or from another version of Ponko
             }
             // ANCHOR_END: nav_load
+            // ANCHOR: nav_rebake
+            // The gate falls: the level as it is now, and where it changed.
+            ponko::nav_sources open;
+            open.add_mesh(ponko::mesh_data::plane(30), ponko::transform3d_at({0, 0, 0}));
+            ctx.navmesh_rebake(open, {0, 2, 0}, {4, 4, 4});
+            // ANCHOR_END: nav_rebake
+            ctx.bake_navmesh(sources, settings);
             // ANCHOR: nav_query
             start = ctx.navmesh_sample_position({-8, 1, 0}, 2).value();
             auto corners = ctx.navmesh_find_path(start, destination);
@@ -3807,14 +4361,51 @@ static void navigation_guide() {
             auto agent = ctx.world().spawn(ponko::transform3d_at(start));
             ctx.set_nav_agent(agent, 3);
             // ANCHOR: nav_avoidance
-            ctx.set_nav_avoidance(agent, true, 2.0f, 3.6f);
+            ctx.set_nav_avoidance(agent, true, 1.0f, 2.5f); // closer together; false: walks through others
             // ANCHOR_END: nav_avoidance
             ctx.set_nav_destination(agent, destination);
             // A world-space box; move it or remove it to reopen polygons.
-            ctx.set_nav_obstacle(ctx.world().spawn(), {0, 1, 8}, {1, 1, 1});
+            ctx.set_nav_obstacle(ctx.world().spawn(), {0, 1, 8}, {2, 2, 2});
             // ANCHOR_END: nav_agent_spawn
+            // ANCHOR: nav_ground
+            constexpr std::uint8_t mud = 1, water = 2;
+            ponko::nav_sources field;
+            field.add_mesh(ponko::mesh_data::plane(30), ponko::transform3d_at({0, 0, 0}));
+            field.set_area(water); // what is added from here on is water
+            field.add_mesh(ponko::mesh_data::plane(4), ponko::transform3d_at({-9, 0.1f, -9}));
+            field.add_zone({0, 0, 5}, {8, 2, 4}, mud); // paints the ground inside the box
+            ctx.bake_navmesh(field);
+            ctx.navmesh_set_area_cost(mud, 4); // for everybody
+            // One agent's own rules:
+            ctx.set_nav_rules(agent, ponko::nav_rules().never(water));
+            // ANCHOR_END: nav_ground
+            // ANCHOR: nav_links
+            // Up and down between the yard and the roof, 3 m higher.
+            ctx.set_nav_link(ctx.world().spawn(),
+                             ponko::make_nav_link(PONKO_NAV_LINK_LADDER, {8.4f, 0, -2}, {8.6f, 3, -2}));
+            // Over the ditch, one way.
+            ctx.set_nav_link(ctx.world().spawn(),
+                             ponko::make_nav_link(PONKO_NAV_LINK_JUMP, {-1.1f, 0, 1}, {1.1f, 0, 1}));
+            // Later, for its animation:
+            if (auto on = ctx.nav_crossing_of(agent)) {
+                std::printf("%s, %.0f%%\n", on->kind == PONKO_NAV_LINK_LADDER ? "climbs" : "jumps", on->progress * 100);
+            }
+            // ANCHOR_END: nav_links
+            ctx.bake_navmesh(sources, settings);
+            // ANCHOR: nav_order
+            std::vector<ponko::entity> squad{agent}; // those the player chose
+            auto order = ctx.order_move(squad, {8, 0, 0}); // std::nullopt: no ground there
+            // Later: are they there?
+            if (order && ctx.order_done(*order)) std::puts("in position");
+            // ANCHOR_END: nav_order
+            // ANCHOR: nav_status
+            if (auto guard = ctx.nav_state(agent)) {
+                if (guard->status == PONKO_NAV_AGENT_MOVING) std::printf("%.1f m to go\n", guard->remaining_distance);
+                if (guard->status == PONKO_NAV_AGENT_ARRIVED) std::puts("at its post");
+            }
+            // ANCHOR_END: nav_status
             // ANCHOR: nav_carve
-            ctx.set_nav_carve_obstacle(ctx.world().spawn(), {6, 1, 6}, {1, 1, 1});
+            ctx.set_nav_carve_obstacle(ctx.world().spawn(), {6, 1, 6}, {2, 2, 2});
             // Simulation gathers components and rebuilds one cached layer per tick.
             // After a tick, optional extra work reports steps and pending updates:
             auto carving = ctx.navmesh_update_carving(0);
@@ -3876,6 +4467,50 @@ static void build_shop(ponko::ctx& ctx) {
     theme.title_size = 32;
     tree.set_theme(theme); // nodes keep the paint set on them
     // ANCHOR_END: ui_theme
+
+    // ANCHOR: ui_files
+    auto pause = tree.open("menus/pause.json");       // a menu, with the input
+    auto hud = tree.open_hud("menus/hud.json");       // under every menu
+    tree.set(hud, "health", 0.75f);                   // every place that says {health}
+    tree.set(hud, "caught", 12);
+    if (tree.action(pause, "title")) tree.close(pause);
+    if (auto button = tree.find_in(pause, "continue")) tree.set_focus(*button);
+    // ANCHOR_END: ui_files
+
+    // ANCHOR: ui_sounds
+    tree.set_sounds({
+        .focus = ctx.load_sound("coin_dash/sounds/select.ogg"),
+        .confirm = ctx.load_sound("coin_dash/sounds/pickup.ogg"),
+        .bus = ctx.audio_bus("ui"),
+    });
+    tree.set_silent(buy);
+    // ANCHOR_END: ui_sounds
+
+    // ANCHOR: ui_fill
+    struct item { std::string title; int price; };
+    std::vector<item> stock{{"Rope", 7}, {"Lantern", 14}};
+    auto shop = tree.open("menus/shop.json");
+    tree.fill(shop, "goods", stock, [](const item& i, ui::list_row& row) {
+        row.set("title", i.title).set("price", i.price).set("can_buy", true);
+    });
+    if (auto i = tree.action_row(shop, "goods/buy")) stock.erase(stock.begin() + *i);
+    // ANCHOR_END: ui_fill
+
+    // ANCHOR: ui_fill_rows
+    struct day { std::string name; std::vector<std::string> quests; };
+    std::vector<day> days{{"Monday", {"Fish", "Sweep"}}, {"Sunday", {}}};
+    auto log = tree.open("menus/log.json");
+    tree.fill(log, "days", days, [](const day& d, ui::list_row& row) {
+        row.set("day", d.name);
+        row.fill("quests", d.quests, [](const std::string& quest, ui::list_row& r) { r.set("title", quest); });
+    });
+    if (auto at = tree.action_rows(log, "days/quests/claim"); !at.empty())
+        std::printf("claimed: %s\n", days[at[0]].quests[at[1]].c_str());
+    // ANCHOR_END: ui_fill_rows
+    tree.close(log);
+    tree.close(shop);
+    tree.close(pause);
+    tree.close(hud);
 
     // ANCHOR: shop_dialog
     // A detached screen can be reused after it is popped: 180 points from the
@@ -4089,6 +4724,26 @@ static void widget_gallery(ponko::ctx& ctx) {
     tree.set_theme(theme);
     // ANCHOR_END: widgets_theme
 
+    // ANCHOR: ui_navigation
+    // From an accessibility page: held keys wait longer and repeat slower,
+    // and East confirms.
+    auto navigation = tree.navigation();
+    navigation.repeat_delay = 0.8f;
+    navigation.repeat_rate = 5.0f;
+    navigation.confirm = PONKO_GAMEPAD_EAST;
+    navigation.cancel = PONKO_GAMEPAD_SOUTH;
+    tree.set_navigation(navigation);
+    // ANCHOR_END: ui_navigation
+    if (tree.navigation().confirm != PONKO_GAMEPAD_EAST) std::abort();
+    tree.set_navigation(ui::default_navigation());
+
+    // ANCHOR: ui_neighbor
+    // Up from the first control wraps around to the last one.
+    tree.set_neighbor(quality, ui::focus_direction::up, fov);
+    // ANCHOR_END: ui_neighbor
+    if (tree.neighbor(quality, ui::focus_direction::up) != fov) std::abort();
+    tree.set_neighbor(quality, ui::focus_direction::up, std::nullopt);
+
     // Drive it by hand, as a headless test would.
     const ponko::vec2 window{900, 700};
     auto in = ui::default_input_ex();
@@ -4110,6 +4765,13 @@ static void widget_gallery(ponko::ctx& ctx) {
     access.update(tree);
     if (access.find(quality)->role != PONKO_UI_ROLE_COMBO_BOX) std::abort();
     if (access.state_of(quality).expanded != PONKO_UI_EXPANDED_CLOSED) std::abort();
+    // Held for a second, an arrow steps the number field on.
+    tree.set_focus(fov);
+    in.input.released = false;
+    in.dt = 0.1f;
+    in.held_direction = {1, 0};
+    for (int i = 0; i < 10; ++i) tree.frame(window, in);
+    if (!(tree.number(fov) > 95)) std::abort();
     // The immediate widgets, drawn this frame.
     bool paths = false;
     float volume = 0.5f;
@@ -4155,6 +4817,17 @@ static void panel_guide(ponko::ctx& ctx) {
     // ANCHOR_END: panel_events
     if (panel.text(*panel.find("buy")) != "Bought!") std::abort();
     ctx.clear_ui_pointer_ray();
+}
+
+static void pin_snippet() {
+    ponko::game("Pins", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        auto player = ctx.world().spawn(ponko::transform3d_at({0, 0, 0}));
+        // ANCHOR: pin_to
+        auto ui = ctx.ui_retained();
+        auto name = ui.add_label(ui.world_layer(), "Mia");
+        ui.pin_to(name, player, ponko::vec3{0, 2.1f, 0});
+        // ANCHOR_END: pin_to
+    });
 }
 
 // ANCHOR: text3d
@@ -4252,7 +4925,7 @@ struct fire_report {
     ponko::render_target regions;
     bool asked = false;
     ponko::readback pending{};
-    std::vector<std::array<float, 4>> texels;  // reused for each answer
+    std::vector<std::array<float, 4>> texels{};  // reused for each answer
     float burning[16] = {};                     // per region, a few frames old
 };
 
@@ -4342,7 +5015,7 @@ void add_intro(ponko::game& game) {
         intro->update(ctx);
         const ponko::video_state s = intro->state();
         if (s.finished) { intro->free(ctx); return; }  // on to the menu
-        const ponko::draw_params at = ponko_draw_params_with_space(ponko::draw_defaults(), PONKO_DRAW_SPACE_SCREEN);
+        const ponko::draw_params at = ponko::with_space(ponko::draw_defaults(), ponko::draw_space::screen);
         ctx.draw(s.texture, {float(s.width) / 2, float(s.height) / 2}, at);
     });
 }
@@ -4508,6 +5181,23 @@ static void safe_area_runs() {
     ponko::game("Notch by hand", 844, 390).run_headless(0, [](ponko::ctx& ctx) {
         ctx.window_feed_safe_insets({0, 0, 21, 47});
         if (ctx.window_safe_area().min.x != 47) std::abort();
+    });
+}
+
+// ANCHOR: camera_fit
+static void draw_field(ponko::ctx& ctx) {
+    const ponko::rect field{{0, 0}, {800, 600}};
+    ctx.camera_fit(field, ctx.window_safe_area());
+    // A background, so that the field's edge shows.
+    ctx.draw_rect(field, {0.13f, 0.14f, 0.18f, 1});
+}
+// ANCHOR_END: camera_fit
+
+static void camera_fit_runs() {
+    ponko::game("Field", 400, 800).run_headless(0, [](ponko::ctx& ctx) {
+        draw_field(ctx);
+        const auto corner = ctx.world_to_screen({800, 600});
+        if (ctx.camera().zoom != 0.5f || corner.x != 400 || corner.y != 550) std::abort();
     });
 }
 
@@ -4747,7 +5437,7 @@ static void start_playing(ponko::ctx& ctx) {
         const std::string text(reinterpret_cast<const char*>(data), len);
         return level_rules{std::stof(text.substr(text.find(':') + 1))};
     });
-    ctx.world().set_resource(rules);
+    ctx.set_resource(rules);
     // Loaded: these return at once, without reading the files again.
     auto crab = ctx.load_texture("crab.png");
     auto coin = ctx.load_sound("tutorial_2d/coin.wav");
@@ -4864,8 +5554,8 @@ static bool shoots(ponko::ctx& ctx, const player_controls& c) {
 static void action_ids_run() {
     ponko::game("ids", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         ponko::action_map bindings;
-        bindings.set("jump", ponko::action::button({ponko::action_binding::key(PONKO_KEY_SPACE)}));
-        bindings.set("fire", ponko::action::button({ponko::action_binding::key(PONKO_KEY_F)}));
+        bindings.button("jump", {PONKO_KEY_SPACE});
+        bindings.button("fire", {PONKO_KEY_F});
         ctx.set_actions(bindings);
         const player_controls c = resolve_controls(ctx);
         ctx.feed_input(ponko::input_event::key(PONKO_KEY_F, true));
@@ -4884,7 +5574,7 @@ static void jump_once() {
         .expect(12, scenario_check::action("jump").released(true));
     auto run = ponko::game("test", 1, 1).run_headless_scenario(scenario, [](ponko::ctx& ctx) {
         ponko::action_map bindings;
-        bindings.set("jump", ponko::action::button({ponko::action_binding::key(PONKO_KEY_SPACE)}));
+        bindings.button("jump", {PONKO_KEY_SPACE});
         ctx.set_actions(bindings);
     });
     if (!run.report.passed()) throw std::runtime_error(run.world.scenario_report_json());
@@ -5065,16 +5755,25 @@ static void check_batches(ponko::ctx& ctx) {
         .run_headless(0);
 }
 
-struct Vitals { float current, max; };
-static void described_schema(ponko::ctx& ctx) {
-    // ANCHOR: describe_component
-    ctx.world().reflect<Vitals>("Vitals", {ponko::field("current", &Vitals::current), ponko::field("max", &Vitals::max)});
-    // Fields from reflect() already give a schema; describe_component gives
-    // any other shape, encoded as Rust's ValueSchema:
-    ctx.world().describe_component("Vitals", R"({"Object":[["current","Number"],["max","Number"]]})");
-    std::string answer = ctx.capabilities_json(); // the same `capabilities` answer tools get
-    // ANCHOR_END: describe_component
-    if (answer.find("\"Vitals\"") == std::string::npos) { std::fprintf(stderr, "capabilities lack Vitals\n"); std::abort(); }
+// ANCHOR: field_notes
+struct Walker { float speed = 4, view = 0, reach = 1; };
+
+static void describe_walker(ponko::ctx& ctx) {
+    ctx.world().reflect<Walker>({
+        ponko::field("speed", &Walker::speed).range(0, 10).unit("m/s").help("Steps per second."),
+        ponko::field("view", &Walker::view).angle().help("Where it looks."),
+        ponko::field("reach", &Walker::reach).limit(0, INFINITY).handle("radius"),
+    });
+    ctx.world().describe<Walker>("How the walker moves.");
+}
+// ANCHOR_END: field_notes
+
+static void walker_schema(ponko::ctx& ctx) {
+    describe_walker(ctx);
+    const std::string answer = ctx.capabilities_json();
+    for (const char* part : {"Steps per second.", "x-ponko-angle", "How the walker moves."}) {
+        if (answer.find(part) == std::string::npos) { std::fprintf(stderr, "capabilities lack %s\n", part); std::abort(); }
+    }
 }
 
 // ANCHOR: services_flat
@@ -5096,7 +5795,7 @@ static void run_all() {
     named_access();
     ponko::game("book snippets", 1, 1).run_headless(1, [](ponko::ctx& ctx) {
         check_batches(ctx);
-        described_schema(ctx);
+        walker_schema(ctx);
         flat_calls(ctx);
         bool over = false; // nothing was profiled, so every limit reports "nothing measured"
         try { budget_check(ctx.perf_report()); } catch (const std::runtime_error&) { over = true; }
@@ -5213,12 +5912,10 @@ struct score { int ticks; };
 
 static void add_states(ponko::game& game) {
     game.state(screen::title)
-        .on_enter(screen::playing, [](ponko::ctx& ctx) { ctx.world().set_resource(score{0}); })
+        .on_enter(screen::playing, [](ponko::ctx& ctx) { ctx.set_resource(score{0}); })
         // Runs only while playing, not under the pause menu.
         .add_in_state(ponko::phase::after_physics, screen::playing, [](ponko::ctx& ctx) {
-            auto s = ctx.world().resource<score>();
-            s.ticks += 1;
-            ctx.world().set_resource(s);
+            ctx.edit<score>([](score& s) { s.ticks += 1; });
         }, "play")
         // The menus ask for changes; they apply at the end of the tick.
         .sim_system([](ponko::ctx& ctx) {
@@ -5228,6 +5925,46 @@ static void add_states(ponko::game& game) {
         }, "menus");
 }
 // ANCHOR_END: states
+
+// ANCHOR: screen_wipe
+[[maybe_unused]] static void title(ponko::ctx& ctx) {
+    if (ctx.key_pressed(PONKO_KEY_ENTER)) ctx.set_state_with(screen::playing, ponko::wipe::fade(0.4f));
+}
+
+// The other side of a door: no state changes, only the place.
+[[maybe_unused]] static void through_door(ponko::ctx& ctx, ponko::entity player) {
+    ctx.wipe(ponko::wipe::circle(0.4f, player), [player](ponko::ctx& ctx) {
+        auto t = ctx.world().get<ponko::transform2d>(player);
+        t.position = {2000, 80};
+        ctx.world().set(player, t);
+    });
+}
+// ANCHOR_END: screen_wipe
+
+// ANCHOR: states_belong
+static void open_menu(ponko::ctx& ctx) {
+    auto crab = ctx.load_texture("crab.png");
+    auto logo = ctx.world().spawn(ponko::transform_at({400, 200}), ponko::sprite_of(crab));
+    ctx.world().despawn_on_exit(logo, screen::title);
+}
+
+static void start_level(ponko::ctx& ctx) {
+    // The whole level: its layers, objects and colliders.
+    auto level = ponko::spawn_level(ctx, "tutorial_2d/cove.tmx", {0, 0});
+    ctx.world().despawn_on_exit(level, screen::playing);
+
+    auto looping = ponko::sound_defaults();
+    looping.looping = true;
+    auto sea = ctx.play_sound(ctx.load_sound("tutorial_2d/coin.wav"), looping);
+    ctx.on_exit(screen::playing, [sea](ponko::ctx& ctx) { ctx.stop_sound(sea); });
+}
+
+[[maybe_unused]] static void add_menu_and_level(ponko::game& game) {
+    game.state(screen::title)
+        .on_enter(screen::title, open_menu)
+        .on_enter(screen::playing, start_level);
+}
+// ANCHOR_END: states_belong
 
 [[maybe_unused]] static void add_waves(ponko::game& game) {
     // ANCHOR: states_condition
@@ -5319,6 +6056,33 @@ static void replication_runs() {
     game.run_headless(3);
     // The net id came at the end of the first tick; it names the entity.
     if (!*id) { std::fprintf(stderr, "replication guide: no net id\n"); std::abort(); }
+}
+
+// ANCHOR: replication_prefab
+// In setup on every side, after ctx.replication(...):
+static void declare_prefabs(ponko::ctx& ctx) {
+    ctx.replication_prefab("prefabs/crab.json");
+}
+// On the server:
+static void spawn_players(ponko::ctx& ctx) {
+    for (const ponko::net_player& player : ctx.net_spawn_players()) {
+        PonkoReplicated how = ponko_replicated_default();
+        how.has_owner = true;
+        how.owner = player.id;
+        ctx.spawn_replicated("prefabs/crab.json", ponko::vec2{0, 0}, how);
+    }
+}
+// ANCHOR_END: replication_prefab
+struct CrabWalker { float speed, heading; };   // the prefab's "Walker"
+static void replicated_prefabs() {
+    ponko::game game("Prefabs", 1, 1);
+    game.setup([](ponko::ctx& ctx) {
+        ctx.world().reflect<CrabWalker>("Walker", {ponko::field("speed", &CrabWalker::speed), ponko::field("heading", &CrabWalker::heading)});
+        declare_replication(ctx);
+        declare_prefabs(ctx);
+    });
+    game.sim_system(spawn_players);
+    game.run_headless(3);
 }
 
 // ANCHOR: replication_inputs
@@ -5459,17 +6223,21 @@ static void camera_rigs_guide() {
         // Every frame, after the hero moved:
         follow.update(ctx, hero, ctx.dt());
         // ANCHOR_END: follow_camera
+        // ANCHOR: pixel_art
+        ponko::game retro("Crab Quest", 1280, 720);
+        retro.pixel_art(320, 180); // the world is 320 x 180 art pixels, whatever the window
+        // ANCHOR_END: pixel_art
+        // ANCHOR: pixel_art_bars
+        ponko::game rooms("Crab Quest", 1280, 720);
+        rooms.pixel_art(320, 180).with_bars(ponko::colors::black); // never more than the picture
+        // ANCHOR_END: pixel_art_bars
         // ANCHOR: pixel_perfect
         ponko::pixel_perfect pixels(320, 180);
         pixels.apply(ctx); // after the camera is placed: a whole zoom, whole pixels
         ponko::rect art = pixels.screen_rect(ctx); // bars go around this
         // ANCHOR_END: pixel_perfect
         // ANCHOR: camera_shake
-        ponko::camera_shake shake;
-        shake.add_trauma(0.5f); // a hit
-        // Every frame, after the camera is placed:
-        shake.update(ctx.dt());
-        shake.apply2d(ctx); // or apply3d
+        ctx.shake_camera(0.5f); // a hit
         // ANCHOR_END: camera_shake
         // ANCHOR: screen_world
         ponko::vec2 label = ctx.world_to_screen(hero);
@@ -5485,14 +6253,13 @@ static void camera_rigs_guide() {
         orbit.update(ctx, ctx.dt());
 
         ponko::first_person_camera eyes; // walking around
-        eyes.look(ctx.mouse_motion());
+        eyes.look_input(ctx); // mouse, stick or finger
         eyes.update(ctx, {player.x, player.y + 1.7f, player.z}, ctx.dt());
 
         ponko::third_person_camera chase; // behind a character, in front of walls
-        chase.look(ctx.mouse_motion());
-        auto filter = ponko::query_filter_ex_defaults();
-        filter.exclude = true; // not the character's own collider
-        filter.exclude_entity = player_entity;
+        chase.look_input(ctx);
+        // Not the character's own collider, nor what it carries.
+        auto filter = ponko::query_filter_ex_of(ponko::filter3d().exclude_tree(player_entity));
         chase.update_physics(ctx, player, filter, ctx.dt());
         ponko::vec3 forward = chase.flat_forward(); // walk this way for "forward"
         // ANCHOR_END: rigs3d
@@ -5563,10 +6330,10 @@ static void viewports_guide() {
 static void touch_setup(ponko::ctx& ctx) {
     using ponko::action;
     using ponko::action_binding;
-    ctx.set_action("fire", action::button({action_binding::key(PONKO_KEY_SPACE), action_binding::gesture(ponko::gesture::tap)}));
+    ctx.set_action("fire", action::button({PONKO_KEY_SPACE, action_binding::gesture(ponko::gesture::tap)}));
     ctx.set_action("zoom", action::axis({action_binding::gesture_axis(ponko::gesture_axis::pinch)}));
     ctx.set_action("pan", action::axis2({action_binding::drag()}));
-    ctx.set_action("move", action::axis2({action_binding::keys2(PONKO_KEY_A, PONKO_KEY_D, PONKO_KEY_W, PONKO_KEY_S)}));
+    ctx.set_action("move", action::move2d());
     ctx.set_touch_controls(ponko::touch_controls().stick("move").button("fire", "Fire").corner_button("pause", "II"));
 }
 // ANCHOR_END: touch
@@ -5589,6 +6356,7 @@ int main() {
     camera_rigs_guide();
     builder_setup_runs_headless();
     replication_runs();
+    replicated_prefabs();
     replication_inputs_run();
     bad_network_runs();
     baked_runs();
@@ -5596,6 +6364,8 @@ int main() {
     sky_kit_runs();
     touch_scenario_runs();
     safe_area_runs();
+    camera_fit_runs();
+    smooth_motion_runs();
     phone_lifecycle_runs();
     phone_back_runs();
     states_guide();
@@ -5631,6 +6401,8 @@ int main() {
     });
     ponko::game("filter guide", 1, 1).run_headless(0, ecs_filters);
     ponko::game("query cache guide", 1, 1).run_headless(0, ecs_query_cache);
+    tweens_run_headless();
+    sequences_run_headless();
     plugins_run_headless();
     declared_access_guide();
     parallel_systems_guide();
@@ -5654,6 +6426,13 @@ int main() {
     if (!replication_snippets()) { std::fprintf(stderr, "replication snippets failed\n"); std::abort(); }
     ponko::game("sound guide", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         sound3d(ctx);
+        {
+            racer driven{ctx.world().spawn(ponko::transform3d_at({3, 0, 0})), true, 0.5f};
+            const std::vector<float> quiet(100);
+            ctx.set_audio_source3d(driven.id, ctx.create_sound(1000, quiet.data(), quiet.size()));
+            engine_sound(ctx, driven);
+            if (driven.inside < 0.5f) std::abort();
+        }
         float silence[16] = {};
         buses_and_effects(ctx, ctx.create_sound(44100, silence, 16));
     });
@@ -5687,6 +6466,7 @@ int main() {
         auto b = ctx.create_sound(48000, tone.data(), tone.size());
         mix_in_a_test(ctx, a);
         loops_and_crossfades(ctx, a, b);
+        pan_and_seek(ctx, a);
         if (ctx.sound_loop(a).first != 2.0f || ctx.sound_loop(a).second) std::abort();
         adaptive_music(ctx, a, b, a);
         if (!ctx.music_beat() || ctx.music_layer_volume(1) != 1.0f) std::abort(); // beat 0 is on a bar line
@@ -5697,6 +6477,28 @@ int main() {
         if (ctx.audio_output_device() != "offline") std::abort();
         ctx.stop_music(0.5f, PONKO_QUANTIZE_BAR);
     });
+    {
+        dialogue talk;
+        ponko::game("dialogue guide", 1, 1)
+            .sim_system([&](ponko::ctx& ctx) { next_line(ctx, talk); })
+            .run_headless(60, [&](ponko::ctx& ctx) {
+                const std::vector<float> quiet(200);
+                for (int i = 0; i < 3; i++) talk.lines.push_back(ctx.create_sound(1000, quiet.data(), quiet.size()));
+                next_line(ctx, talk); // nothing ended yet
+                talk.speaking = ctx.play_sound(talk.lines.back());
+                if (!ctx.sound_is_playing(talk.speaking)) std::abort();
+            });
+        if (!talk.lines.empty()) std::abort(); // all of them were said
+    }
+    {
+        ponko::game game("pausing states guide", 1, 1);
+        pausing_states(game);
+    }
+    {
+        ponko::game game("played", 1, 1);
+        played_states(game);
+        game.run_headless(1);
+    }
     {
         ponko::game game("pause guide", 1, 1);
         pause_menu_sound(game);
@@ -5712,10 +6514,13 @@ int main() {
         } catch (const std::exception&) {}
         if (report_shader_errors(ctx) != 1 || ctx.shader_status()[0].info.line != 3) std::abort();
     });
-    ponko::game("level guide", 1, 1).physics({0, 700}).data_dir("guide-storage").run_headless(0, levels_guide);
+    ponko::game levels("level guide", 1, 1);
+    level_classes(levels);
+    levels.physics({0, 700}).data_dir("guide-storage").run_headless(0, levels_guide);
     ponko::game("skinning guide", 1, 1).run_headless(0, skinned_tentacle);
     ponko::game("morph guide", 1, 1).run_headless(0, morphed_sheet);
     ponko::game("joint guide", 1, 1).physics3d({0, 0, 0}).run_headless(5, joints_and_dominance);
+    ponko::game("2D joint guide", 1, 1).physics({0, 980}).run_headless(5, cart_on_joints);
     ponko::game("ragdoll guide", 1, 1).physics3d({0, -9.81f, 0}).run_headless(5, ragdoll);
     ponko::game("contacts guide", 1, 1).physics3d({0, -9.81f, 0}).run_headless(5, contacts);
     ponko::game("light guide", 64, 64).run_headless(0, punctual_lights);
@@ -5860,6 +6665,10 @@ int main() {
         std::fprintf(stderr, "water snippets failed\n");
         return 1;
     }
+    if (!car_snippets()) {
+        std::fprintf(stderr, "car snippets failed\n");
+        return 1;
+    }
     if (!vehicle3d_snippets()) {
         std::fprintf(stderr, "vehicle snippets failed\n");
         return 1;
@@ -5867,6 +6676,7 @@ int main() {
     (void)&multiplayer;
     (void)&score_point;
     (void)&my_game;
+    (void)&game_from_its_project;
     (void)&controls;
     ponko::game("gpu buffers", 1, 1).run_headless(0, gpu_particles);
     ponko::game("handles", 1, 1).run_headless(0, stream_out);
@@ -5880,10 +6690,16 @@ int main() {
         draw_crab(ctx);
         if (ctx.asset_state(ponko::residency_kind::texture, "crab.png") != ponko::asset_state::resident) std::abort();
     });
+    pin_snippet();
     world_text_snippet();
     localized_text_snippet();
     action_map_snippet();
     pressed_this_frame_snippet();
+    ponko::game("presses", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        ctx.set_actions(presses());
+        ctx.feed_input(ponko::input_event::key(PONKO_KEY_S, true));
+        if (ctx.action_down("save")) throw std::runtime_error("S alone saved");
+    });
     ponko::game("forest guide", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         auto look = ctx.create_material(ponko::material_of(ponko::colors::white));
         auto trunk = ctx.create_mesh(ponko::mesh_data::cube(1), look);
@@ -6246,6 +7062,76 @@ struct wall_count {
     ctx.place_light_exposed(sun, at, 9.0f); // the scene's sun, about 0.83 in engine units
     // ANCHOR_END: gltf_preview
 }
+[[maybe_unused]] static void model_camera_guide(ponko::ctx& ctx) {
+    // ANCHOR: model_cameras
+    const ponko::transform3d at = ponko::transform3d_at({0, 0, -10});
+    const auto shots = ctx.load_cameras("models/house.glb");
+    if (!shots.empty()) ctx.set_camera3d(ponko::model_camera_view(shots[0], ctx.camera3d(), at));
+    // The lights one by one, with softer units for a game's own lighting:
+    for (const ponko::model_light& light : ctx.load_lights("models/house.glb"))
+        ctx.spawn_light(light, at); // empty for a sun: that is the scene's lighting
+    // ANCHOR_END: model_cameras
+}
+[[maybe_unused]] static void quality_autotune_guide(ponko::ctx& ctx) {
+    // ANCHOR: quality_autotune
+    ponko::quality_autotune policy = ponko::quality_autotune_default(); // 60 frames a second
+    policy.min_render_scale = 0.6f;
+    ctx.set_quality_autotune(policy);
+    // What the player chose in the options always wins.
+    ctx.pin_shadow_resolution(2048);
+    // Hold still for a recording that must look the same each time.
+    ctx.freeze_quality_autotune();
+    if (auto status = ctx.quality_autotune_status())
+        std::printf("render scale %.2f after %llu changes\n", status->render_scale,
+                    static_cast<unsigned long long>(status->changes));
+    ctx.freeze_quality_autotune(false);
+    ctx.clear_quality_autotune(); // keeps what it chose, stops tuning
+    // ANCHOR_END: quality_autotune
+}
+[[maybe_unused]] static void pins_guide(ponko::ctx& ctx) {
+    // ANCHOR: ui_pins
+    namespace u = ponko::ui;
+    u::tree ui = ctx.ui_retained();
+    const u::id screen = ui.add_panel(u::none, u::layout().size(u::percent(1), u::percent(1)));
+    const u::id bar = ui.add_panel(screen, u::layout().pin(u::pin::top).fill_width().row()
+        .justify_content(u::content::space_between).padding(12));
+    ui.add_label(bar, "Level 3");
+    ui.add_label(bar, "120 coins");
+    const u::id map = ui.add_panel(screen, u::layout().height(u::points(320)).aspect_ratio(1.5f).pin(u::pin::center));
+    ui.add_button(map, "", u::layout().size(20, 20).pin(u::pin::top_left).offset(150, 90));
+    // ANCHOR_END: ui_pins
+}
+[[maybe_unused]] static void action_hints(ponko::ctx& ctx, ponko::ui::id root, ponko::entity door) {
+    // ANCHOR: ui_action_hints
+    ponko::ui::tree ui = ctx.ui_retained();
+    ui.set_rich(ui.add_label(root, "Press [action=jump] to jump, hold [action=dash] to dash"));
+    // A sign above a door.
+    const auto sign = ui.add_label(ui.world_layer(), "[action=use] Open");
+    ui.set_rich(sign);
+    ui.pin_to(sign, door, {0, 2.4f, 0});
+    // ANCHOR_END: ui_action_hints
+}
+// ANCHOR: rich_text
+[[maybe_unused]] static void dialogue(ponko::ctx& ctx) {
+    namespace u = ponko::ui;
+    u::tree ui = ctx.ui_retained();
+    ui.set_inline_image("pad_a", ctx.load_texture("ui/pad_a.png"));
+    u::id root = ui.add_panel(u::none, u::layout().column().size(u::percent(1), u::percent(1)).padding(16));
+    u::id line = ui.add_label(
+        root, "[color=#ffcc00]Mira:[/color] Press [img=pad_a alt=A] to talk. [link=help]Help[/link]",
+        u::layout().width(u::points(320)));
+    ui.set_rich(line);
+    ui.set_paint(line, u::paint(ui.resolved_paint(line)).wrap());
+    ui.push_modeless(root);
+}
+
+[[maybe_unused]] static void links(ponko::ctx& ctx) {
+    ponko::ui::tree ui = ctx.ui_retained();
+    while (auto event = ui.next_event())
+        if (event->kind == ponko::ui::event_kind::link_clicked)
+            std::printf("open %s\n", ui.link(event->node, event->index).c_str()); // "help"
+}
+// ANCHOR_END: rich_text
 [[maybe_unused]] static void environment_map_guide(ponko::ctx& ctx) {
     // ANCHOR: environment_map
     ctx.load_environment("studio.hdr");                     // a 2:1 panorama, +Y up, +X at the center

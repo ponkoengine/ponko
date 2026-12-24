@@ -10,7 +10,7 @@ use ponko::prelude::*;
 use ponko::render::{InstanceBatchOptions, MaterialDesc, MeshData};
 
 fn in_tick(f: impl FnOnce(&mut Ctx) + 'static) {
-    Game::new("errors", 1, 1).run_headless(0, f);
+    Game::new("errors", 1, 1).run_headless_with(0, f);
 }
 
 /// Writes `bytes` to a temporary file and returns its absolute path, which

@@ -60,8 +60,11 @@ impl Rig {
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        let shader =
-            crate::render::shader_code::ShaderCode::new(&device, Some("sprite.wgsl"), include_str!("sprite.wgsl"));
+        let shader = crate::render::shader_code::ShaderCode::new(
+            &device,
+            Some("sprite.wgsl"),
+            include_str!("../../crates/ponko_render/src/render/sprite.wgsl"),
+        );
         let pipeline = sprite_pipeline(&device, &layout, &shader, FORMAT);
         let looks = SpritePipelines::new(&device, &queue, &shader, &layout, &camera_layout, &texture_layout);
         Some(Self {
@@ -131,7 +134,14 @@ impl Rig {
         use wgpu::util::DeviceExt;
         let mut list = DrawList::default();
         let mut scratch = crate::skeleton2d::draw::Scratch::default();
-        crate::skeleton2d::draw::draw(&mut list, &mut scratch, &Transform2D::at(at), skeleton, 0);
+        crate::skeleton2d::draw::draw(
+            &mut list,
+            &mut scratch,
+            &Default::default(),
+            &Transform2D::at(at),
+            skeleton,
+            0,
+        );
         let (instances, batches) = list.finish();
         self.looks.prepare(&self.device, &self.textures, batches, FORMAT);
         let device = &self.device;
@@ -140,7 +150,7 @@ impl Rig {
             contents: bytemuck::cast_slice::<SpriteInstance, u8>(instances),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        let projection = crate::ctx::screen_projection(Vec2::new(SIZE.0 as f32, SIZE.1 as f32));
+        let projection = crate::render::screen_projection(Vec2::new(SIZE.0 as f32, SIZE.1 as f32));
         let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(&projection.to_cols_array()),

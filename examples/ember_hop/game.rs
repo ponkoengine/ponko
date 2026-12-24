@@ -3,12 +3,12 @@
 //!
 //! Four layers, each a [`Plugin`]:
 //!
-//! 1. [`Controls`]: `read_input` (frame system) turns named actions from the
-//!    keyboard and gamepad into an [`Intent`].
+//! 1. [`Controls`]: the actions by name, and the keys, buttons and on-screen
+//!    controls bound to them.
 //! 2. [`Rules`]: `rules` (sim system, after the physics step) is the whole
-//!    game. It reads only the `Intent`, the world and the physics results, so
-//!    a test can write the `Intent` itself and get the same game every run.
-//! 3. [`Presentation`]: the glows, the fade between levels and the text.
+//!    game. It reads only the actions, the world and the physics results, so
+//!    a test that presses the same keys gets the same game every run.
+//! 3. [`Presentation`]: the glows and the text.
 //!    None of it changes the game. The camera that follows the hero is the
 //!    engine's: a `FollowCamera` resource and a `CameraTarget` on the hero.
 //!    The title scene is fitted into the window, and the text placed in
@@ -26,7 +26,7 @@
 //! The hero is a dynamic physics body; sparks, drips, hazards, braziers and the
 //! way out are sensors whose `CollisionStarted` events are the game's rules.
 //! The title is a scene file (`ctx.load_scene`). Lighting a brazier saves the
-//! world in a save slot (`ctx.storage.save_world`): the hero and the prefab
+//! world in a save slot (`ctx.save_world`): the hero and the prefab
 //! objects with their state and animations, not the level, which the engine
 //! leaves out of saves. Falling, spikes, water or a drip load it again
 //! (`ctx.load_world`) and spawn the level around it. Progress (best time, most
@@ -43,17 +43,18 @@ pub mod smoke;
 pub mod fit2d;
 
 use ponko::d2::{
-    Collider, FollowCamera, ParticleEmitter, ParticleSettings, ParticleShape, PixelPerfect, QueryFilter, RigidBody,
-    Transform, Velocity,
+    Character, Collider, FollowCamera, ParticleEmitter, ParticleSettings, ParticleShape, PixelPerfect, QueryFilter,
+    Transform,
 };
 use ponko::particles::{ParticleCurve, ParticleGradient};
 use ponko::prelude::*;
+use ponko::problem_reports::ProblemReports;
 use ponko::render::BlendMode;
 use ponko::sheet::Animation;
 use ponko::state::State;
 use ponko::storage::Storage;
-use ponko::tilemap::{AutoTile, LevelLayer, LevelObject, LevelOptions, LevelRoot, TileMap};
-use ponko::ui::UiTransition;
+use ponko::tilemap::{AutoTile, LevelLayer, LevelOptions, LevelRoot, TileMap};
+use ponko::ui::{ToastKind, UiTransition};
 use serde::{Deserialize, Serialize};
 
 // ---- tuning ---------------------------------------------------------------------
@@ -70,10 +71,6 @@ pub const RUN_SPEED: f32 = 92.0;
 pub const JUMP_SPEED: f32 = 310.0;
 /// Letting go of jump early keeps this much of the upward speed.
 pub const JUMP_CUT: f32 = 0.45;
-/// A jump still works this long after running off a ledge, and a press this
-/// long before landing jumps on landing.
-pub const COYOTE: f32 = 0.1;
-pub const JUMP_BUFFER: f32 = 0.12;
 /// The flare: drips this close burn up.
 pub const FLARE_RADIUS: f32 = 26.0;
 pub const FLARE_COOLDOWN: f32 = 0.6;
@@ -81,8 +78,8 @@ pub const FLARE_COOLDOWN: f32 = 0.6;
 pub const STOMP_BOUNCE: f32 = 240.0;
 /// Seconds between losing a life and starting again at the last brazier.
 pub const DEATH_DELAY: f32 = 0.8;
-/// Seconds of the fade out (and of the fade in) between levels.
-pub const FADE: f32 = 0.45;
+/// Seconds the wipe between levels closes, and opens.
+pub const WIPE: f32 = 0.45;
 /// The hero's collider: 10 x 14 pixels, its bottom 8 pixels below the centre.
 pub const HERO_SIZE: Vec2 = vec2(10.0, 14.0);
 pub const HERO_OFFSET: Vec2 = vec2(0.0, 1.0);
@@ -98,8 +95,6 @@ pub const EXIT_PREFAB: &str = "ember_hop/prefabs/exit.json";
 pub const TITLE_SCENE: &str = "ember_hop/scenes/title.json";
 pub const MUSIC: &str = "ember_hop/music/cave.ogg";
 
-/// The name of the game's folder in the player's data folder.
-pub const APP_ID: &str = "ember-hop";
 /// The save slot the run is kept in: written at the start of each level and
 /// at every brazier, read when the hero is lost and by "continue".
 pub const RUN_SLOT: &str = "run";
@@ -112,43 +107,21 @@ pub const SEED: u64 = 374;
 // The reflected ones (serde) are in the save slot and in the prefab files, with
 // the engine's (sprites, animations, bodies).
 
-/// What the hero shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum Pose {
-    #[default]
-    Idle,
-    Run,
-    Jump,
-    Fall,
-}
-
-/// The hero, an ember spirit. Its position is its `Transform`, its speed its
-/// `Velocity`; this is the rest of its state.
+/// The hero, an ember spirit. Its position is its `Transform`, how it moves
+/// its `Character`; this is the rest of its state.
 #[derive(Component, Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Player {
     /// 1 right, -1 left.
     pub facing: f32,
-    /// Standing on something (the last tick's two rays down).
-    pub grounded: bool,
-    /// Seconds left to jump after leaving the ground.
-    pub coyote: f32,
-    /// Seconds left of a jump pressed in the air.
-    pub buffer: f32,
-    /// Seconds until the next flare.
-    pub flare: f32,
-    pub pose: Pose,
+    pub flare: Cooldown,
 }
 
 impl Default for Player {
     fn default() -> Self {
         Self {
             facing: 1.0,
-            grounded: false,
-            coyote: 0.0,
-            buffer: 0.0,
-            flare: 0.0,
-            pose: Pose::Idle,
+            flare: Cooldown::new(FLARE_COOLDOWN),
         }
     }
 }
@@ -201,11 +174,9 @@ pub struct Exit {}
 #[derive(Component, Debug, Clone, Copy)]
 pub struct Hazard;
 
-/// A one-shot particle burst, removed when its time is up.
+/// Where a level puts the hero: its `Spawn` object.
 #[derive(Component, Debug, Clone, Copy)]
-pub struct Burst {
-    pub ttl: f32,
-}
+pub struct SpawnPoint;
 
 // ---- resources -------------------------------------------------------------------
 
@@ -227,9 +198,8 @@ pub struct Run {
 }
 
 /// Which screen the game is on: the game's state. Only `rules` changes it.
-/// The timed screens (`Dying`, `Transition`) read how long they have been
-/// on from the state ([`screen_seconds`]), so a value never changes while
-/// its screen lasts.
+/// `Dying` reads how long it has been on from the state
+/// ([`screen_seconds`]).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Screen {
     /// The title scene: "new run", "continue".
@@ -240,36 +210,8 @@ pub enum Screen {
     /// The hero was lost; the run starts again at the last brazier after
     /// [`DEATH_DELAY`].
     Dying,
-    /// Fading out of a level and into the next one (`to`), or to the end
-    /// (`None`). The level is swapped halfway.
-    Transition {
-        to: Option<usize>,
-    },
     /// Every level done: the results, until any key or button.
     Finished,
-}
-
-/// What the player asked for since the last simulation tick. The rules read
-/// this, never the keyboard, so tests and the smoke run write it directly.
-/// The button presses are latched until the rules take them.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct Intent {
-    /// -1 left .. 1 right.
-    pub move_x: f32,
-    /// The jump button is held (letting go early makes a short hop).
-    pub jump_held: bool,
-    pub jump: bool,
-    pub flare: bool,
-    /// Pause or resume; on the title screen, quit.
-    pub pause: bool,
-    /// Start a new run, resume.
-    pub confirm: bool,
-    /// Continue the saved run.
-    pub resume_run: bool,
-    /// Back to the title.
-    pub back: bool,
-    /// Any key or button at all (the end screen).
-    pub any: bool,
 }
 
 /// The level being played.
@@ -279,13 +221,6 @@ pub struct CurrentLevel {
     /// Width and height in pixels.
     pub size: Vec2,
     pub title: String,
-}
-
-/// A line shown for a moment ("Saved", "Couldn't save: ...").
-#[derive(Debug, Clone, Default)]
-pub struct Notice {
-    pub text: String,
-    pub seconds: f32,
 }
 
 /// Counts of what happened, for tests and the smoke report. Not saved.
@@ -304,7 +239,6 @@ pub struct Tally {
 /// The pictures and their frames, loaded once.
 #[derive(Clone, Copy)]
 pub struct Art {
-    pub hero: SpriteSheet,
     pub spark: SpriteSheet,
     pub drip: SpriteSheet,
     pub brazier: SpriteSheet,
@@ -331,12 +265,18 @@ pub const HERO_PNG: &str = "ember_hop/sprites/hero.png";
 
 // ---- the game --------------------------------------------------------------------
 
+/// Title, window, the id of the saves folder and what `ponko package` ships are
+/// in `assets/ember_hop/project.json`.
+fn project() -> Game {
+    Game::from_project(ponko::project!("assets/ember_hop/project.json"))
+}
+
 /// The game without a window, ready for `run` or `run_headless`, with its
 /// files in the player's data folder (`PONKO_DATA_DIR` moves it).
 pub fn build() -> Game {
-    Game::new("Ember Hop", WINDOW.x as u32, WINDOW.y as u32)
+    project()
         .seed(SEED)
-        .app_id(APP_ID)
+        .problem_reports(ProblemReports::on_key(Key::F8).when_opened(rehydrate))
         .plugin(EmberHop)
 }
 
@@ -354,9 +294,8 @@ actions! {
     /// The action names, resolved once at startup.
     pub struct Act {
         movement = "move",
-        dpad_left = "dpad_left",
-        dpad_right = "dpad_right",
         jump = "jump",
+        down = "down",
         flare = "flare",
         pause = "pause",
         confirm = "confirm",
@@ -367,96 +306,64 @@ actions! {
 
 /// Keyboard and gamepad, bound to the same names.
 pub fn bindings() -> ActionMap {
-    let pad = Gamepad::from_slot(0).expect("slot 0 exists");
-    let keys = |list: &[Key]| list.iter().map(|&k| ButtonBinding::Key(k)).collect::<Vec<_>>();
-    let with_pad = |mut list: Vec<ButtonBinding>, buttons: &[GamepadButton]| {
-        list.extend(buttons.iter().map(|&button| ButtonBinding::Gamepad { pad, button }));
-        Action::Button(list)
-    };
     let mut map = ActionMap::default();
-    map.set(
+    map.axis(
         "move",
-        Action::Axis(vec![
-            AxisBinding::Keys {
-                negative: Key::A,
-                positive: Key::D,
-            },
-            AxisBinding::Keys {
-                negative: Key::Left,
-                positive: Key::Right,
-            },
-            AxisBinding::Gamepad {
-                pad,
-                axis: GamepadAxis::LeftStickX,
-                deadzone: 0.25,
-            },
-        ]),
+        (
+            [Key::A, Key::D],
+            [Key::Left, Key::Right],
+            GamepadAxis::LeftStickX,
+            [GamepadButton::DPadLeft, GamepadButton::DPadRight],
+        ),
     );
-    map.set("dpad_left", with_pad(vec![], &[GamepadButton::DPadLeft]));
-    map.set("dpad_right", with_pad(vec![], &[GamepadButton::DPadRight]));
-    map.set(
+    map.button(
         "jump",
-        with_pad(
-            keys(&[Key::Space, Key::Up, Key::W, Key::Z, Key::K]),
-            &[GamepadButton::South],
-        ),
+        (Key::Space, Key::Up, Key::W, Key::Z, Key::K, GamepadButton::South),
     );
-    map.set(
+    // With jump: down through the planks.
+    map.button("down", (Key::Down, Key::S, GamepadButton::DPadDown));
+    map.button(
         "flare",
-        with_pad(
-            keys(&[Key::X, Key::J, Key::LeftShift]),
-            &[GamepadButton::West, GamepadButton::RightBumper],
+        (
+            Key::X,
+            Key::J,
+            Key::LeftShift,
+            GamepadButton::West,
+            GamepadButton::RightBumper,
         ),
     );
-    map.set("pause", with_pad(keys(&[Key::Escape, Key::P]), &[GamepadButton::Start]));
+    map.button("pause", (Key::Escape, Key::P, GamepadButton::Start));
     // On a touch screen: a tap starts a run (and resumes), a long press
     // continues the saved one.
-    let touch = |mut action: Action, gesture| {
-        if let Action::Button(list) = &mut action {
-            list.push(ButtonBinding::Gesture(gesture));
-        }
-        action
-    };
-    map.set(
-        "confirm",
-        touch(
-            with_pad(keys(&[Key::Enter, Key::Space]), &[GamepadButton::South]),
-            Gesture::Tap,
-        ),
-    );
-    map.set(
-        "continue",
-        touch(with_pad(keys(&[Key::C]), &[GamepadButton::North]), Gesture::LongPress),
-    );
-    map.set(
-        "back",
-        with_pad(keys(&[Key::Q]), &[GamepadButton::East, GamepadButton::Select]),
-    );
+    map.button("confirm", (Key::Enter, Key::Space, GamepadButton::South, Gesture::Tap));
+    map.button("continue", (Key::C, GamepadButton::North, Gesture::LongPress));
+    map.button("back", (Key::Q, GamepadButton::East, GamepadButton::Select));
     map
 }
 // ANCHOR_END: controls
 
-/// Layer 1: keys and gamepad to an [`Intent`], once per frame.
+/// Layer 1: the controls. The rules read them by name, see [`rules`].
 pub struct Controls;
 
 impl Plugin for Controls {
     fn build(&self, game: Game) -> Game {
-        game.add(Phase::Frame, read_input)
+        game.add(Phase::Frame, show_touch_controls)
     }
     fn setup(&self, ctx: &mut Ctx) {
         ctx.input.set_actions(bindings());
         ctx.world.insert_resource(Act::resolve(ctx));
-        ctx.world.insert_resource(Intent::default());
         ctx.world.insert_resource(Hints::default());
         ctx.input.set_touch_controls(touch_controls());
     }
 }
 
 /// Which hints the screens show: taps and the on-screen buttons while the
-/// on-screen controls are up, else keys. Kept by `read_input`.
+/// on-screen controls are up, else keys. Kept by `show_touch_controls`.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Hints {
     pub touch: bool,
+    /// The player holds a controller.
+    pub pad: bool,
 }
 
 // ANCHOR: touch
@@ -471,39 +378,16 @@ pub fn touch_controls() -> ponko::ui::touch::TouchControls {
 }
 // ANCHOR_END: touch
 
-// ANCHOR: read_input
-/// Frame system: named actions to [`Intent`].
-pub fn read_input(ctx: &mut Ctx) {
-    // Pause on the title would quit: the touch button is there in a run only.
+/// Frame system: shows the pause button while a run is on (pausing the
+/// title would quit), and notes which hints to draw.
+pub fn show_touch_controls(ctx: &mut Ctx) {
     let in_run = matches!(screen(&ctx.world), Screen::Playing | Screen::Paused);
-    let act = *ctx.world.resource::<Act>();
-    ctx.input.set_touch_control_shown(act.pause, in_run);
-    ctx.world.resource_mut::<Hints>().touch = ctx.input.touch_controls_shown();
-    let input = &ctx.input;
-    let dpad =
-        f32::from(u8::from(input.action_down(act.dpad_right))) - f32::from(u8::from(input.action_down(act.dpad_left)));
-    let move_x = (input.action_axis(act.movement) + dpad).clamp(-1.0, 1.0);
-    let jump_held = input.action_down(act.jump);
-    let jump = input.action_pressed(act.jump);
-    let flare = input.action_pressed(act.flare);
-    let pause = input.action_pressed(act.pause);
-    let confirm = input.action_pressed(act.confirm);
-    let resume_run = input.action_pressed(act.resume_run);
-    let back = input.action_pressed(act.back);
-    // Whatever was pressed, bound or not: "press any key" on the end screen.
-    let any = input.pressed_this_frame().next().is_some();
-    let intent = ctx.world.resource_mut::<Intent>();
-    intent.move_x = move_x;
-    intent.jump_held = jump_held;
-    intent.jump |= jump;
-    intent.flare |= flare;
-    intent.pause |= pause;
-    intent.confirm |= confirm;
-    intent.resume_run |= resume_run;
-    intent.back |= back;
-    intent.any |= any;
+    let pause = ctx.world.resource::<Act>().pause;
+    ctx.input.set_touch_control_shown(pause, in_run);
+    let touch = ctx.input.touch_controls_shown();
+    let pad = ctx.input.last_device().gamepad().is_some();
+    *ctx.world.resource_mut::<Hints>() = Hints { touch, pad };
 }
-// ANCHOR_END: read_input
 
 /// Layer 2: the rules, the levels and the physics step (held while paused).
 pub struct Rules;
@@ -517,15 +401,18 @@ impl Plugin for Rules {
         game.state(Screen::Title)
             .on_enter(Screen::Playing, save_run)
             .physics(vec2(0.0, GRAVITY))
+            // Pixel art; the cameras below keep to its grid.
+            .default_texture_filter(TextureFilter::Nearest)
+            .level_class("Spawn", |e, _| {
+                e.insert(SpawnPoint);
+            })
+            .level_class("Hazard", |e, object| {
+                e.insert((Hazard, Collider::rect(object.size).sensor()));
+            })
             .add(Phase::BeforePhysics, hold_physics)
             .sim_system(rules)
     }
     fn setup(&self, ctx: &mut Ctx) {
-        ctx.world.reflect::<Player>();
-        ctx.world.reflect::<Spark>();
-        ctx.world.reflect::<Drip>();
-        ctx.world.reflect::<Checkpoint>();
-        ctx.world.reflect::<Exit>();
         ctx.world.reflect_resource::<Run>();
         let art = load_art(ctx);
         ctx.world.insert_resource(art);
@@ -533,7 +420,6 @@ impl Plugin for Rules {
         ctx.world.insert_resource(sounds);
         ctx.world.insert_resource(Run::default());
         ctx.world.insert_resource(CurrentLevel::default());
-        ctx.world.insert_resource(Notice::default());
         ctx.world.insert_resource(Tally::default());
         let (progress, status) = Progress::load(&mut ctx.storage);
         ctx.world.insert_resource(progress);
@@ -552,24 +438,22 @@ impl Plugin for Rules {
     }
 }
 
-/// Holds the physics step while the game is paused or between runs; the
-/// rules keep running, so they see the press that resumes.
+/// Holds the physics step while the game is paused or between runs, and the
+/// hero's timers under the pause screen; the rules keep running, so they see
+/// the press that resumes.
 pub fn hold_physics(ctx: &mut Ctx) {
-    let moving = matches!(
-        screen(&ctx.world),
-        Screen::Playing | Screen::Dying | Screen::Transition { .. }
-    );
-    ctx.physics.set_paused(!moving);
+    let moving = matches!(screen(&ctx.world), Screen::Playing | Screen::Dying);
+    if moving {
+        ctx.physics.resume();
+    } else {
+        ctx.physics.pause();
+    }
+    ctx.hold_timers(screen(&ctx.world) == Screen::Paused);
 }
 
 fn load_art(ctx: &mut Ctx) -> Art {
-    let sheet = |ctx: &mut Ctx, path: &str, w, h| {
-        let texture = ctx.gfx.load_texture(path);
-        ctx.gfx.set_texture_filter(texture, TextureFilter::Nearest);
-        SpriteSheet::new(texture, w, h)
-    };
+    let sheet = |ctx: &mut Ctx, path: &str, w, h| SpriteSheet::new(ctx.gfx.load_texture(path), w, h);
     let art = Art {
-        hero: sheet(ctx, HERO_PNG, 16, 16),
         spark: sheet(ctx, "ember_hop/sprites/spark.png", 16, 16),
         drip: sheet(ctx, "ember_hop/sprites/drip.png", 16, 16),
         brazier: sheet(ctx, "ember_hop/sprites/brazier.png", 16, 16),
@@ -577,13 +461,15 @@ fn load_art(ctx: &mut Ctx) -> Art {
         ember: ctx.gfx.load_texture("ember_hop/sprites/ember.png"),
         glow: ctx.gfx.load_texture("ember_hop/sprites/glow.png"),
     };
-    let post = ctx.gfx.load_texture("ember_hop/sprites/post.png");
-    ctx.gfx.set_texture_filter(post, TextureFilter::Nearest);
+    // Pixel art is sharp by default here (`Rules`); light is not pixel art.
+    for soft in [art.ember, art.glow] {
+        ctx.gfx.set_texture_filter(soft, TextureFilter::Linear);
+    }
     art
 }
 
 fn load_sounds(ctx: &mut Ctx) -> Sounds {
-    let mut sound = |name: &str| ctx.audio.load(&format!("ember_hop/sounds/{name}.ogg"));
+    let mut sound = |name: &str| ctx.audio.load_sound(&format!("ember_hop/sounds/{name}.ogg"));
     Sounds {
         jump: sound("jump"),
         spark: sound("spark"),
@@ -602,13 +488,6 @@ fn load_sounds(ctx: &mut Ctx) -> Sounds {
 fn sfx(ctx: &mut Ctx, pick: fn(&Sounds) -> Sound) {
     let sound = pick(ctx.world.resource::<Sounds>());
     ctx.audio.play_ex(sound, SoundParams::default().with_volume(0.6));
-}
-
-fn notice(ctx: &mut Ctx, text: impl Into<String>) {
-    *ctx.world.resource_mut::<Notice>() = Notice {
-        text: text.into(),
-        seconds: 2.0,
-    };
 }
 
 /// The current game screen; changes requested by rules apply between ticks.
@@ -657,7 +536,7 @@ pub fn new_run(ctx: &mut Ctx) {
 /// Continues the saved run: the world as it was saved, the level around it.
 /// The run is saved on the playing screen, which the load brings back with
 /// the world (a load isn't a change of screen: nothing is entered or left).
-/// `false` (and a notice) if there is none or it can't be read.
+/// `false` (and a message) if there is none or it can't be read.
 pub fn continue_run(ctx: &mut Ctx) -> bool {
     match ctx.load_world(RUN_SLOT) {
         Ok(()) => {
@@ -666,7 +545,9 @@ pub fn continue_run(ctx: &mut Ctx) -> bool {
             true
         }
         Err(e) => {
-            notice(ctx, format!("No run to continue ({:?})", e.kind()));
+            ctx.ui
+                .toast(format!("No run to continue ({:?})", e.kind()))
+                .kind(ToastKind::Warning);
             false
         }
     }
@@ -689,35 +570,33 @@ pub fn enter_level(ctx: &mut Ctx, index: usize) {
     ctx.world.resource_mut::<Run>().level_total = total;
     let start = ctx
         .world
-        .query::<&LevelObject>()
+        .query::<(&Transform, &SpawnPoint)>()
         .iter()
-        .find(|o| o.class == "Spawn")
-        .map_or(vec2(40.0, 40.0), |o| o.position);
+        .next()
+        .map_or(vec2(40.0, 40.0), |(t, _)| t.position);
     spawn_hero(ctx, start); // a new hero: the camera cuts to it
 }
 
 /// The hero at `at`.
 pub fn spawn_hero(ctx: &mut Ctx, at: Vec2) -> Entity {
     let art = *ctx.world.resource::<Art>();
+    // Its clips are cut and timed in the `import.json` beside the image.
+    let clips = ctx.gfx.load_sprite_clips(HERO_PNG);
     ctx.world.spawn((
         Transform::at(at),
-        art.hero.sprite(0).with_z(0.5),
-        Animation::new(art.hero, 0..2, 3.0),
-        RigidBody {
-            lock_rotation: true,
-            ..RigidBody::dynamic()
-        },
-        Collider::rect(HERO_SIZE).offset(HERO_OFFSET).friction(0.0),
-        Velocity::default(),
+        clips.sprite("idle").with_z(0.5),
+        SpriteAnimator::new(clips, "idle"),
+        Collider::rect(HERO_SIZE).offset(HERO_OFFSET),
+        Character::default(),
         Player::default(),
         CameraTarget,
         ParticleEmitter::new(trail(art.ember)),
     ))
 }
 
-/// Spawns level `index` with its prefabs, autotiles its ground and makes
-/// its hazards sensors. After loading a save (`loaded`), without the prefab
-/// objects: the save has them, as they were.
+/// Spawns level `index` with its prefabs and autotiles its ground. After
+/// loading a save (`loaded`), without the prefab objects: the save has them,
+/// as they were.
 pub fn spawn_level(ctx: &mut Ctx, index: usize, loaded: bool) -> Result<Entity, Error> {
     // ANCHOR: spawn_level
     let mut options = LevelOptions::default()
@@ -743,26 +622,6 @@ pub fn spawn_level(ctx: &mut Ctx, index: usize, loaded: bool) -> Result<Entity, 
             }
         });
     // ANCHOR_END: spawn_level
-
-    // Spikes and water: the level's Hazard rectangles become sensors.
-    let hazards: Vec<(Entity, Vec2)> = ctx
-        .world
-        .query::<(Entity, &LevelObject)>()
-        .iter()
-        .filter(|(_, o)| o.class == "Hazard")
-        .map(|(e, o)| (e, o.size))
-        .collect();
-    for (e, size) in hazards {
-        ctx.world.insert(e, RigidBody::fixed());
-        ctx.world.insert(e, Collider::rect(size).sensor());
-        ctx.world.insert(e, Hazard);
-    }
-
-    // Pixel art: no smoothing on the tileset either.
-    let sheets: Vec<Texture> = ctx.world.query::<&TileMap>().iter().map(|m| m.sheet.texture).collect();
-    for texture in sheets {
-        ctx.gfx.set_texture_filter(texture, TextureFilter::Nearest);
-    }
 
     let (size, title) = {
         let level = ctx.world.get::<LevelRoot>(root).expect("a level root");
@@ -798,17 +657,19 @@ pub fn rehydrate(ctx: &mut Ctx) {
     // A rule, not a repair: the hero starts again from rest.
     let heroes: Vec<Entity> = ctx.world.query::<(Entity, &Player)>().iter().map(|(e, _)| e).collect();
     for e in heroes {
-        ctx.world.insert(e, Velocity::default());
+        ctx.world.insert(e, Character::default());
         ctx.world.insert(e, CameraTarget); // saves from before it was saved
     }
 }
 
 /// Saves the run in its slot. A failed write is shown, and play goes on.
 pub fn save_run(ctx: &mut Ctx) {
-    match ctx.storage.save_world(&ctx.world, RUN_SLOT) {
+    match ctx.save_world(RUN_SLOT) {
         Ok(()) => ctx.world.resource_mut::<Tally>().saves += 1,
         Err(e) if e.kind() == ErrorKind::Unsupported => {} // no storage: a demo without saves
-        Err(e) => notice(ctx, format!("Couldn't save: {e}")),
+        Err(e) => {
+            ctx.ui.toast(format!("Couldn't save: {e}")).kind(ToastKind::Error);
+        }
     }
 }
 
@@ -817,7 +678,7 @@ pub(crate) fn lose_hero(ctx: &mut Ctx, hero: Entity) {
     let at = ctx.world.get::<Transform>(hero).map_or(Vec2::ZERO, |t| t.position);
     ctx.world.despawn(hero);
     let art = *ctx.world.resource::<Art>();
-    burst(ctx, at, puff(art.ember, Color::hex(0xff8a2a), 40, 120.0), 1.2);
+    ctx.play_effect(&puff(art.ember, Color::hex(0xff8a2a), 40, 120.0), at);
     sfx(ctx, |s| s.hurt);
     ctx.set_state(Screen::Dying);
 }
@@ -852,7 +713,7 @@ fn finish_run(ctx: &mut Ctx) {
     if let Err(e) = progress.save(&mut ctx.storage)
         && e.kind() != ErrorKind::Unsupported
     {
-        notice(ctx, format!("Couldn't save: {e}"));
+        ctx.ui.toast(format!("Couldn't save: {e}")).kind(ToastKind::Error);
     }
     let _ = ctx.storage.delete_world(RUN_SLOT);
     if ctx.load_scene(TITLE_SCENE).is_err() {
@@ -867,64 +728,45 @@ fn finish_run(ctx: &mut Ctx) {
 /// Sim system, after the physics step: the whole game.
 pub fn rules(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
-    let intent = std::mem::take(ctx.world.resource_mut::<Intent>());
-    // The latched presses are used up; what is held stays.
-    {
-        let held = ctx.world.resource_mut::<Intent>();
-        held.move_x = intent.move_x;
-        held.jump_held = intent.jump_held;
-    }
+    // A press is true in exactly one tick, however many frames are drawn.
+    let act = *ctx.world.resource::<Act>();
+    let confirm = ctx.input.action_pressed(act.confirm);
+    let resume_run = ctx.input.action_pressed(act.resume_run);
+    let pause = ctx.input.action_pressed(act.pause);
+    let back = ctx.input.action_pressed(act.back);
     // This tick's collisions. Read every tick, so none are left over for a
     // later tick (after a load they would name the old world's entities).
     let hits: Vec<CollisionStarted> = ctx.events.read::<CollisionStarted>().to_vec();
-    {
-        let notice = ctx.world.resource_mut::<Notice>();
-        notice.seconds = (notice.seconds - dt).max(0.0);
-    }
-    tick_bursts(ctx, dt);
 
     match screen(&ctx.world) {
         Screen::Title => {
-            if intent.confirm {
+            if confirm {
                 sfx(ctx, |s| s.select);
                 new_run(ctx);
-            } else if intent.resume_run {
+            } else if resume_run {
                 sfx(ctx, |s| s.select);
                 continue_run(ctx);
-            } else if intent.pause || intent.back {
+            } else if pause || back {
                 ctx.quit();
             }
         }
-        Screen::Playing if intent.pause => ctx.push_state(Screen::Paused),
+        Screen::Playing if pause => ctx.push_state(Screen::Paused),
+        // The way out was reached: the level stands still behind the wipe.
+        Screen::Playing if ctx.wipe_covers() => {}
         Screen::Playing => {
             ctx.world.resource_mut::<Run>().time += dt;
-            play(ctx, &intent, &hits);
+            play(ctx, &hits);
         }
-        Screen::Paused if intent.pause || intent.confirm => ctx.pop_state::<Screen>(),
+        Screen::Paused if pause || confirm => ctx.pop_state::<Screen>(),
         // The run stays in its slot: "continue" picks it up.
-        Screen::Paused if intent.back => to_title(ctx),
+        Screen::Paused if back => to_title(ctx),
         Screen::Paused => {}
         Screen::Dying if screen_seconds(ctx) >= DEATH_DELAY => respawn(ctx),
         Screen::Dying => {}
-        Screen::Transition { to } => {
-            let t = screen_seconds(ctx);
-            // Halfway, the next level (or the end) replaces the old one.
-            if t >= FADE && t - dt < FADE {
-                match to {
-                    Some(level) => enter_level(ctx, level),
-                    None => finish_run(ctx),
-                }
-            }
-            if t >= 2.0 * FADE {
-                ctx.set_state(if to.is_some() {
-                    Screen::Playing
-                } else {
-                    Screen::Finished
-                });
-            }
-        }
         Screen::Finished => {
-            if intent.any || intent.confirm || intent.back {
+            // Any key or button, bound to an action or not.
+            let any = ctx.input.pressed_this_frame().next().is_some();
+            if any || confirm || back {
                 to_title(ctx);
             }
         }
@@ -933,7 +775,7 @@ pub fn rules(ctx: &mut Ctx) {
 // ANCHOR_END: rules
 
 /// One tick of play: the hero, the drips, then what touched what.
-fn play(ctx: &mut Ctx, intent: &Intent, hits: &[CollisionStarted]) {
+fn play(ctx: &mut Ctx, hits: &[CollisionStarted]) {
     let dt = ctx.time.dt();
     let Some((hero, mut at)) = ctx
         .world
@@ -944,19 +786,15 @@ fn play(ctx: &mut Ctx, intent: &Intent, hits: &[CollisionStarted]) {
     else {
         return;
     };
-    move_hero(ctx, hero, intent, dt);
-    if intent.flare {
+    move_hero(ctx, hero, dt);
+    if ctx.input.action_pressed(ctx.world.resource::<Act>().flare) {
         flare(ctx, hero, at);
     }
     crawl_drips(ctx, dt);
 
     let art = *ctx.world.resource::<Art>();
     for hit in hits {
-        let other = if hit.a == hero {
-            hit.b
-        } else if hit.b == hero {
-            hit.a
-        } else {
+        let Some(other) = hit.other(hero) else {
             continue;
         };
         if !ctx.world.is_alive(other) || !ctx.world.is_alive(hero) {
@@ -969,7 +807,7 @@ fn play(ctx: &mut Ctx, intent: &Intent, hits: &[CollisionStarted]) {
             let run = ctx.world.resource_mut::<Run>();
             run.sparks += value;
             run.level_sparks += value;
-            burst(ctx, spot, puff(art.ember, Color::hex(0xffd35a), 14, 60.0), 0.6);
+            ctx.play_effect(&puff(art.ember, Color::hex(0xffd35a), 14, 60.0), spot);
             sfx(ctx, |s| s.spark);
         } else if ctx.world.get::<Checkpoint>(other).is_some_and(|c| !c.lit) {
             ctx.world.insert(other, Checkpoint { lit: true });
@@ -978,14 +816,15 @@ fn play(ctx: &mut Ctx, intent: &Intent, hits: &[CollisionStarted]) {
             ctx.world.resource_mut::<Tally>().checkpoints += 1;
             sfx(ctx, |s| s.checkpoint);
             save_run(ctx);
-            notice(ctx, "The brazier keeps your progress");
+            ctx.ui.toast("The brazier keeps your progress");
         } else if ctx.world.has::<Drip>(other) {
             let drip_at = ctx.world.get::<Transform>(other).map_or(at, |t| t.position);
-            let falling = ctx.world.get::<Velocity>(hero).is_some_and(|v| v.linear.y > 20.0);
-            if falling && at.y < drip_at.y - 3.0 {
+            let fall = ctx.world.get::<Character>(hero).map_or(0.0, |c| c.velocity.y);
+            // The hit is from the start of the step: where the hero was then.
+            if fall > 20.0 && at.y - fall * dt < drip_at.y - 3.0 {
                 burn_drip(ctx, other, art);
-                if let Some(v) = ctx.world.get_mut::<Velocity>(hero) {
-                    v.linear.y = -STOMP_BOUNCE;
+                if let Some(c) = ctx.world.get_mut::<Character>(hero) {
+                    c.velocity.y = -STOMP_BOUNCE;
                 }
                 ctx.world.resource_mut::<Tally>().stomps += 1;
                 sfx(ctx, |s| s.stomp);
@@ -1007,85 +846,51 @@ fn play(ctx: &mut Ctx, intent: &Intent, hits: &[CollisionStarted]) {
         lose_hero(ctx, hero);
         return;
     }
-    pose_hero(ctx, hero, art);
+    pose_hero(ctx, hero);
 }
 
-/// Runs, jumps (with a little forgiveness both ways) and faces where it goes.
-fn move_hero(ctx: &mut Ctx, hero: Entity, intent: &Intent, dt: f32) {
-    let at = ctx.world.get::<Transform>(hero).map_or(Vec2::ZERO, |t| t.position);
-    let velocity = ctx.world.get::<Velocity>(hero).map_or(Vec2::ZERO, |v| v.linear);
-    // Two short rays down from inside the feet: standing on something solid.
-    let feet = at.y + HERO_OFFSET.y + HERO_SIZE.y / 2.0;
-    let filter = QueryFilter::default().exclude(hero);
-    let grounded = velocity.y >= -1.0
-        && [-HERO_SIZE.x / 2.0 + 1.0, HERO_SIZE.x / 2.0 - 1.0].iter().any(|dx| {
-            ctx.physics
-                .cast_ray(vec2(at.x + dx, feet - 2.0), vec2(0.0, 1.0), 4.0, filter)
-                .is_some()
+/// Runs, jumps and faces where it goes.
+fn move_hero(ctx: &mut Ctx, hero: Entity, dt: f32) {
+    let act = *ctx.world.resource::<Act>();
+    let move_x = ctx.input.action_axis(act.movement); // -1 left .. 1 right
+    let jump = ctx.input.action_pressed(act.jump);
+    let jump_held = ctx.input.action_down(act.jump);
+    let dropped = jump && ctx.input.action_down(act.down) && ctx.physics.drop_through(hero);
+    let mut jumped = None;
+    ctx.world
+        .query::<(&Transform, &mut Player, &mut Character, &mut Sprite)>()
+        .for_each(|(t, player, body, sprite)| {
+            let grip = if body.grounded { 20.0 } else { 9.0 };
+            body.velocity.x += (move_x * RUN_SPEED - body.velocity.x) * (grip * dt).min(1.0);
+            if jump && !dropped {
+                body.jump(JUMP_SPEED);
+            }
+            if !jump_held && body.velocity.y < 0.0 {
+                // Let go early: a short hop.
+                body.velocity.y *= JUMP_CUT.powf(dt * 60.0 / 4.0);
+            }
+            if move_x.abs() > 0.1 {
+                player.facing = move_x.signum();
+            }
+            // Mirror the picture only: the trail and the collider stay as they are.
+            sprite.flip_x = player.facing < 0.0;
+            if body.jumped {
+                jumped = Some(t.position + HERO_OFFSET + vec2(0.0, HERO_SIZE.y / 2.0));
+            }
         });
-    let mut jumped = false;
-    let mut v = velocity;
-    {
-        let Some(player) = ctx.world.get_mut::<Player>(hero) else {
-            return;
-        };
-        player.grounded = grounded;
-        player.coyote = if grounded {
-            COYOTE
-        } else {
-            (player.coyote - dt).max(0.0)
-        };
-        player.buffer = if intent.jump {
-            JUMP_BUFFER
-        } else {
-            (player.buffer - dt).max(0.0)
-        };
-        player.flare = (player.flare - dt).max(0.0);
-        let target = intent.move_x * RUN_SPEED;
-        let grip = if grounded { 20.0 } else { 9.0 };
-        v.x += (target - v.x) * (grip * dt).min(1.0);
-        if intent.move_x.abs() > 0.1 {
-            player.facing = intent.move_x.signum();
-        }
-        if player.buffer > 0.0 && player.coyote > 0.0 {
-            v.y = -JUMP_SPEED;
-            player.buffer = 0.0;
-            player.coyote = 0.0;
-            jumped = true;
-        } else if !intent.jump_held && v.y < 0.0 && !grounded {
-            // Let go early: a short hop.
-            v.y *= JUMP_CUT.powf(dt * 60.0 / 4.0);
-        }
-    }
-    if let Some(vel) = ctx.world.get_mut::<Velocity>(hero) {
-        vel.linear = v;
-    }
-    let facing = ctx.world.get::<Player>(hero).map_or(1.0, |p| p.facing);
-    // Mirror the picture only: the trail and the collider stay as they are.
-    if let Some(sprite) = ctx.world.get_mut::<Sprite>(hero) {
-        sprite.flip_x = facing < 0.0;
-    }
-    if jumped {
+    if let Some(feet) = jumped {
         ctx.world.resource_mut::<Tally>().jumps += 1;
         let art = *ctx.world.resource::<Art>();
-        burst(
-            ctx,
-            vec2(at.x, feet),
-            puff(art.ember, Color::hex(0x9a8fb0), 6, 30.0),
-            0.5,
-        );
+        ctx.play_effect(&puff(art.ember, Color::hex(0x9a8fb0), 6, 30.0), feet);
         sfx(ctx, |s| s.jump);
     }
 }
 
 /// The flare: every drip within [`FLARE_RADIUS`] burns up.
 fn flare(ctx: &mut Ctx, hero: Entity, at: Vec2) {
-    let ready = ctx.world.get::<Player>(hero).is_some_and(|p| p.flare <= 0.0);
-    if !ready {
+    let player = ctx.world.get_mut::<Player>(hero);
+    if !player.is_some_and(|p| p.flare.try_use(&ctx.time)) {
         return;
-    }
-    if let Some(p) = ctx.world.get_mut::<Player>(hero) {
-        p.flare = FLARE_COOLDOWN;
     }
     let mut near = Vec::new();
     ctx.physics.overlap_circle(
@@ -1101,7 +906,7 @@ fn flare(ctx: &mut Ctx, hero: Entity, at: Vec2) {
         }
     }
     ctx.world.resource_mut::<Tally>().flares += 1;
-    burst(ctx, at, ring(art.ember), 0.6);
+    ctx.play_effect(&ring(art.ember), at);
     sfx(ctx, |s| s.flare);
 }
 
@@ -1109,7 +914,7 @@ fn burn_drip(ctx: &mut Ctx, drip: Entity, art: Art) {
     let at = ctx.world.get::<Transform>(drip).map_or(Vec2::ZERO, |t| t.position);
     ctx.world.despawn(drip);
     ctx.world.resource_mut::<Tally>().burned += 1;
-    burst(ctx, at, puff(art.ember, Color::hex(0x3fb59a), 18, 70.0), 0.8);
+    ctx.play_effect(&puff(art.ember, Color::hex(0x3fb59a), 18, 70.0), at);
 }
 
 /// Drips crawl along their ledge and turn at walls and edges.
@@ -1143,42 +948,45 @@ fn crawl_drips(ctx: &mut Ctx, dt: f32) {
     }
 }
 
-/// The hero's animation follows what it does.
-fn pose_hero(ctx: &mut Ctx, hero: Entity, art: Art) {
-    let Some(v) = ctx.world.get::<Velocity>(hero).map(|v| v.linear) else {
+/// The hero shows what it does.
+fn pose_hero(ctx: &mut Ctx, hero: Entity) {
+    let Some(body) = ctx.world.get::<Character>(hero).copied() else {
         return;
     };
-    let Some(player) = ctx.world.get::<Player>(hero).cloned() else {
-        return;
-    };
-    let pose = if !player.grounded {
-        if v.y < 0.0 { Pose::Jump } else { Pose::Fall }
-    } else if v.x.abs() > 12.0 {
-        Pose::Run
-    } else {
-        Pose::Idle
-    };
-    if pose != player.pose {
-        let animation = match pose {
-            Pose::Idle => Animation::new(art.hero, 0..2, 3.0),
-            Pose::Run => Animation::new(art.hero, 2..6, 10.0),
-            Pose::Jump => Animation::new(art.hero, 6..7, 1.0),
-            Pose::Fall => Animation::new(art.hero, 7..8, 1.0),
-        };
-        ctx.world.insert(hero, animation);
-        if let Some(p) = ctx.world.get_mut::<Player>(hero) {
-            p.pose = pose;
-        }
+    if let Some(animator) = ctx.world.get_mut::<SpriteAnimator>(hero) {
+        animator.play(match body {
+            _ if body.grounded && body.velocity.x.abs() > 12.0 => "run",
+            _ if body.grounded => "idle",
+            _ if body.velocity.y < 0.0 => "jump",
+            _ => "fall",
+        });
     }
 }
 
-/// The way out was reached: fade to the next level, or to the end.
+/// The way out was reached: a wipe closes around the hero and opens on the
+/// next level, or on the end.
 fn level_cleared(ctx: &mut Ctx) {
     let level = ctx.world.resource::<Run>().level;
     let next = (level + 1 < LEVELS.len()).then_some(level + 1);
     ctx.world.resource_mut::<Tally>().levels_cleared += 1;
     sfx(ctx, |s| s.clear);
-    ctx.set_state(Screen::Transition { to: next });
+    let hero = ctx.world.query::<(Entity, &Player)>().iter().map(|(e, _)| e).next();
+    let wipe = ScreenWipe::circle(WIPE).color(Color::hex(0x08050d));
+    let wipe = hero.map_or(wipe, |hero| wipe.centered_on(hero));
+    ctx.wipe(wipe, move |ctx| match next {
+        Some(level) => {
+            enter_level(ctx, level);
+            let hero = ctx.world.query::<(Entity, &Player)>().iter().map(|(e, _)| e).next();
+            if let Some(hero) = hero {
+                ctx.center_wipe(hero);
+            }
+            ctx.set_state(Screen::Playing); // entered again: that saves the run
+        }
+        None => {
+            finish_run(ctx);
+            ctx.set_state(Screen::Finished);
+        }
+    });
 }
 
 // ---- particles -------------------------------------------------------------------
@@ -1214,9 +1022,7 @@ fn flames(ember: Texture) -> ParticleSettings {
         .with_rate(20.0)
         .with_lifetime(0.3, 0.7)
         .with_speed(10.0, 25.0)
-        .with_shape(ParticleShape::Rect {
-            half_extents: vec2(3.0, 1.0),
-        })
+        .with_shape(ParticleShape::Rect { size: vec2(6.0, 2.0) })
         .with_gravity(vec2(0.0, -40.0))
         .with_size(2.0, 4.0)
         .with_color_over_life(ember_colors(Color::hex(0xff7a1f)))
@@ -1231,7 +1037,6 @@ fn puff(ember: Texture, color: Color, count: usize, speed: f32) -> ParticleSetti
     ParticleSettings::default()
         .with_rate(0.0)
         .with_burst(count)
-        .with_looping(false)
         .with_lifetime(0.3, 0.7)
         .with_speed(speed * 0.4, speed)
         .with_shape(ParticleShape::Circle { radius: 3.0 })
@@ -1249,7 +1054,6 @@ fn ring(ember: Texture) -> ParticleSettings {
     ParticleSettings::default()
         .with_rate(0.0)
         .with_burst(48)
-        .with_looping(false)
         .with_lifetime(0.25, 0.4)
         .with_speed(70.0, 90.0)
         .with_shape(ParticleShape::Circle { radius: 4.0 })
@@ -1262,32 +1066,9 @@ fn ring(ember: Texture) -> ParticleSettings {
         .with_z(0.8)
 }
 
-/// A one-shot emitter at `at`, removed after `ttl` seconds.
-fn burst(ctx: &mut Ctx, at: Vec2, settings: ParticleSettings, ttl: f32) {
-    let seed = ctx.time.sim_tick();
-    ctx.world.spawn((
-        Transform::at(at),
-        ParticleEmitter::new(settings.with_seed(seed)),
-        Burst { ttl },
-    ));
-}
-
-fn tick_bursts(ctx: &mut Ctx, dt: f32) {
-    let mut done = Vec::new();
-    ctx.world.query::<(Entity, &mut Burst)>().for_each(|(e, b)| {
-        b.ttl -= dt;
-        if b.ttl <= 0.0 {
-            done.push(e);
-        }
-    });
-    for e in done {
-        ctx.world.despawn(e);
-    }
-}
-
 // ---- layer 3: presentation ----------------------------------------------------------
 
-/// The glows, the fade and the text.
+/// The glows and the text.
 pub struct Presentation;
 
 impl Plugin for Presentation {
@@ -1310,23 +1091,22 @@ pub const TITLE_VIEW: Rect = Rect {
 };
 
 /// Whether the title scene is what the camera shows: on the title and end
-/// screens, and in the second half of the fade to the end.
+/// screens.
 pub fn title_shown(ctx: &Ctx) -> bool {
     match screen(&ctx.world) {
         Screen::Title | Screen::Finished => true,
-        Screen::Transition { to: None } => screen_seconds(ctx) >= FADE,
         _ => false,
     }
 }
 
-/// Frame system: the title scene's camera, additive glows, the fade between
-/// levels and the text.
+/// Frame system: the title scene's camera, additive glows, the dark of a lost
+/// life and the text.
 pub fn draw_overlay(ctx: &mut Ctx) {
     // The whole title scene, as large as fits the window (3 times in the
     // window the game starts with); a run's camera is the `FollowCamera`.
     if title_shown(ctx) {
         let window = Rect::new(0.0, 0.0, ctx.window_size().x, ctx.window_size().y);
-        fit2d::fit_camera(&mut ctx.camera, TITLE_VIEW, window);
+        ctx.camera.fit(TITLE_VIEW, window);
     }
     let art = *ctx.world.resource::<Art>();
     // Light around the hero, the sparks, lit braziers and the lantern.
@@ -1358,10 +1138,8 @@ pub fn draw_overlay(ctx: &mut Ctx) {
                 .with_z(0.9),
         );
     }
-    // The fade between levels.
     let t = screen_seconds(ctx);
     let fade = match screen(&ctx.world) {
-        Screen::Transition { .. } => 1.0 - ((t - FADE).abs() / FADE).min(1.0),
         Screen::Dying => (t / DEATH_DELAY).min(1.0) * 0.6,
         _ => 0.0,
     };
@@ -1395,7 +1173,9 @@ pub fn screen_lines(world: &World, storage: &Storage) -> Vec<Line> {
     let text = Color::hex(0xe8dcc8);
     let dim = Color::hex(0x9a8fb0);
     let progress = world.resource::<Progress>();
-    let touch = world.get_resource::<Hints>().is_some_and(|h| h.touch);
+    let hints = world.get_resource::<Hints>();
+    let touch = hints.is_some_and(|h| h.touch);
+    let pad = hints.is_some_and(|h| h.pad);
     match screen(world) {
         Screen::Title => {
             let mut lines = vec![
@@ -1405,8 +1185,10 @@ pub fn screen_lines(world: &World, storage: &Storage) -> Vec<Line> {
                 line(
                     if touch {
                         "Tap: new run"
+                    } else if pad {
+                        "A: new run"
                     } else {
-                        "Enter / Space / A: new run"
+                        "Enter / Space: new run"
                     },
                     22.0,
                     text,
@@ -1415,13 +1197,15 @@ pub fn screen_lines(world: &World, storage: &Storage) -> Vec<Line> {
             if has_saved_run(storage) {
                 let hint = if touch {
                     "Hold: continue the saved run"
+                } else if pad {
+                    "Y: continue the saved run"
                 } else {
-                    "C / Y: continue the saved run"
+                    "C: continue the saved run"
                 };
                 lines.push(line(hint, 22.0, text));
             }
             // A phone's system closes apps: no quit there.
-            if !touch {
+            if !touch && !pad {
                 lines.push(line("Esc: quit", 18.0, dim));
             }
             if let Some(best) = progress.best_time {
@@ -1441,8 +1225,10 @@ pub fn screen_lines(world: &World, storage: &Storage) -> Vec<Line> {
             line(
                 if touch {
                     "Tap or II: resume"
+                } else if pad {
+                    "Start: resume    B: to the title (the run is saved)"
                 } else {
-                    "Esc / Start: resume    Q / B: to the title (the run is saved)"
+                    "Esc: resume    Q: to the title (the run is saved)"
                 },
                 20.0,
                 text,
@@ -1469,6 +1255,8 @@ pub fn screen_lines(world: &World, storage: &Storage) -> Vec<Line> {
             }
             let hint = if touch {
                 "Tap to go on"
+            } else if pad {
+                "Press any button"
             } else {
                 "Press any key or button"
             };
@@ -1522,7 +1310,7 @@ fn hud(ctx: &mut Ctx) {
 /// The text `hud` draws this frame, where it draws it: the status line in
 /// the top corner of the window's safe area (clear of the on-screen pause
 /// button), the keys along its bottom (not on a touch screen, whose
-/// controls are there), a notice and the screen's lines centred in it,
+/// controls are there) and the screen's lines centred in it,
 /// each made smaller only where it wouldn't fit.
 pub fn hud_text(ctx: &mut Ctx) -> Vec<fit2d::Placed> {
     let shown = menu_fade(ctx);
@@ -1541,10 +1329,7 @@ pub fn hud_text(ctx: &mut Ctx) -> Vec<fit2d::Placed> {
             color,
         });
     };
-    if matches!(
-        screen,
-        Screen::Playing | Screen::Paused | Screen::Dying | Screen::Transition { .. }
-    ) {
+    if matches!(screen, Screen::Playing | Screen::Paused | Screen::Dying) {
         let run = ctx.world.resource::<Run>().clone();
         let level = ctx.world.resource::<CurrentLevel>().title.clone();
         let status = format!(
@@ -1560,28 +1345,21 @@ pub fn hud_text(ctx: &mut Ctx) -> Vec<fit2d::Placed> {
         let at = room.min + vec2(14.0, 10.0);
         fitted_line(ctx, status, at, 22.0, right - at.x - 14.0, Color::hex(0xe8dcc8));
         if !touch {
+            let keys = if ctx.world.resource::<Hints>().pad {
+                "Move: stick   Jump: A   Flare: X   Pause: Start"
+            } else {
+                "Move: arrows / A D   Jump: Space   Flare: X / Shift   Pause: Esc"
+            };
             fitted_line(
                 ctx,
-                "Move: arrows / A D / stick   Jump: Space / A   Flare: X / Shift / X button   Pause: Esc".into(),
+                keys.into(),
                 vec2(room.min.x + 14.0, room.max.y - 26.0),
                 14.0,
                 room.size().x - 28.0,
-                Color::hex(0x9a8fb0),
+                // As light as the status line: it lies on the cave's purple ground.
+                Color::hex(0xe8dcc8),
             );
         }
-    }
-    let notice = ctx.world.resource::<Notice>().clone();
-    if notice.seconds > 0.0 {
-        let width = ctx.gfx.measure_text(&notice.text, 18.0).x;
-        let size = fit2d::fit_size(18.0, width, room.size().x - 28.0);
-        let width = width * size / 18.0;
-        placed.push(fit2d::Placed {
-            text: notice.text,
-            at: vec2(room.center().x - width / 2.0, room.min.y + 44.0),
-            size,
-            width,
-            color: Color::hex(0xffd35a),
-        });
     }
     let lines: Vec<_> = screen_lines(&ctx.world, &ctx.storage)
         .into_iter()
@@ -1594,12 +1372,9 @@ pub fn hud_text(ctx: &mut Ctx) -> Vec<fit2d::Placed> {
     let mut top = room.min.y + (room.size().y - height) / 2.0 - 40.0;
     // A tall window (a phone held upright) has room above the title scene:
     // the text goes there, not over the scene.
-    let window = Rect::new(0.0, 0.0, ctx.window_size().x, ctx.window_size().y);
-    if title_shown(ctx)
-        && let Some(scene) = fit2d::fitted(TITLE_VIEW, window)
-        && scene.min.y - room.min.y >= height + 28.0
-    {
-        top = room.min.y + (scene.min.y - room.min.y - height) / 2.0;
+    let above = ctx.camera.world_to_screen(TITLE_VIEW.min).y - room.min.y;
+    if title_shown(ctx) && above >= height + 28.0 {
+        top = room.min.y + (above - height) / 2.0;
     }
     let top = top + MENU_RISE * (1.0 - shown);
     placed.extend(fit2d::stack_lines(lines, 1.4, room, 14.0, Some(top)));

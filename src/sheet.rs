@@ -19,7 +19,13 @@ use crate::camera::Rect;
 use crate::ctx::Ctx;
 use crate::ecs::Sprite;
 use crate::texture::Texture;
+use crate::time::{Passed, RealTime};
 use ponko_ecs::Component;
+
+mod clips;
+
+pub(crate) use clips::{Clip, ClipSet, Cut, Images, Place, Step, dress, find, time_at};
+pub use clips::{SpriteAnimator, SpriteClips, SpriteEvent};
 
 /// A texture cut into equal frames on a grid, numbered left to right, top
 /// to bottom: an animation strip, a tileset, a texture atlas of icons.
@@ -108,9 +114,24 @@ impl SpriteSheet {
     pub fn sprite(&self, index: u32) -> Sprite {
         Sprite::new(self.texture).with_region(self.frame(index))
     }
+
+    /// Frame `index` for the UI: a card, an icon.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ui: &mut ponko::ui::Ui, hand: ponko::ui::UiId, cards: SpriteSheet) {
+    /// ui.image(hand, cards.image(12)).layout(ponko::ui::UiLayout::fixed(120.0, 170.0));
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn image(&self, index: u32) -> crate::ui::UiImage {
+        crate::ui::UiImage::from(self.texture).region(self.frame(index))
+    }
 }
 
-/// Plays frames of a [`SpriteSheet`] on an entity's [`Sprite`]. The built-in
+/// Plays one strip of a [`SpriteSheet`] on an entity's [`Sprite`]: a torch, a
+/// coin. What has several clips and changes between them, such as a
+/// character, is played by a [`SpriteAnimator`]. The built-in
 /// [`animate_sprites`](crate::systems::animate_sprites) system advances it every frame.
 ///
 /// ```
@@ -134,12 +155,14 @@ pub struct Animation {
     /// How many frames to play, from `first`.
     pub frames: u32,
     /// Frames per second.
+    #[field(range = 0.0..=60.0, unit = "frames/s")]
     pub fps: f32,
     /// Start over at the end (default), or stop on the last frame.
     pub looping: bool,
     /// Seconds played so far; for a looping animation, seconds into the
     /// current loop (the engine keeps it below one loop, so it stays
     /// precise however long the game runs).
+    #[field(unit = "s")]
     pub time: f32,
 }
 
@@ -227,15 +250,21 @@ impl Animation {
 /// The system behind [`systems::animate_sprites`](crate::systems::animate_sprites); it keeps
 /// this path for its name (`ponko::sheet::animate_sprites`).
 pub(crate) fn animate_sprites(ctx: &mut Ctx) {
-    let dt = ctx.time.dt();
+    let passed = ctx.time.passed();
+    advance_sprites(ctx, passed);
+    crate::tilemap::animate_tile_objects(ctx);
+}
+
+/// Plays every [`Animation`] and [`SpriteAnimator`] for the time that passed.
+pub(crate) fn advance_sprites(ctx: &mut Ctx, passed: Passed) {
     ctx.world
-        .query::<(&mut Animation, &mut Sprite)>()
-        .par_for_each(|(a, s)| {
-            a.advance(dt);
+        .query::<(&mut Animation, &mut Sprite, Option<&RealTime>)>()
+        .par_for_each(|(a, s, real)| {
+            a.advance(passed.of(real));
             s.texture = a.sheet.texture;
             s.region = Some(a.sheet.frame(a.current_frame()));
         });
-    crate::aseprite::animate(ctx, dt);
+    clips::play(ctx, passed);
 }
 
 #[cfg(test)]

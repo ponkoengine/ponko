@@ -29,13 +29,13 @@ impl ponko::assets::AssetSource for Folder {
         "known-content"
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
         // Asset names here come from the cache's own files: refuse any
         // that climbs out of it.
         if name.split(['/', '\\']).any(|part| part == "..") {
-            return Err(std::io::ErrorKind::NotFound.into());
+            return Err(Error::new(ErrorKind::NotFound, format!("no {name:?}")));
         }
-        std::fs::read(self.0.join(name))
+        Ok(std::fs::read(self.0.join(name))?)
     }
 }
 
@@ -82,7 +82,7 @@ fn load(root: &Path, file: &str) -> Outcome {
     let file = file.to_string();
     let result = std::panic::catch_unwind(move || {
         let mut outcome = None;
-        Game::new("known content", 64, 64).run_headless(0, |ctx| {
+        Game::new("known content", 64, 64).run_headless_with(0, |ctx| {
             ctx.assets.add_source(Folder(root));
             outcome = Some(ctx.gfx.try_load_mesh(&file).map(|_| ()).map_err(|e| e.to_string()));
         });

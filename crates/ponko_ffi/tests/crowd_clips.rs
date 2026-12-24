@@ -1,7 +1,6 @@
 //! Joint-track clips made in code from C (`ponko_ctx_create_clip`): they
 //! pose skeletons as loaded clips do, bake into crowds, and the crowd shows
 //! in the versioned live counts (`ponko_ctx_live_counts_ex`).
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
@@ -189,29 +188,17 @@ fn a_crowd_baked_from_a_code_clip_shows_in_the_live_counts() {
                 influences: 4,
             };
             let people = [ponko_crowd_instance_at(v3(0.0, 0.0, 0.0))];
+            let mut desc = ponko_crowd_desc_defaults();
+            (desc.animation, desc.levels, desc.level_count) = (animation, &level, 1);
+            (desc.instances, desc.count) = (people.as_ptr(), people.len());
             let mut crowd = PonkoCrowd::default();
-            assert_eq!(
-                ponko_ctx_create_crowd(
-                    ctx,
-                    animation,
-                    &level,
-                    1,
-                    people.as_ptr(),
-                    1,
-                    PonkoCrowdOptions { cast_shadows: true },
-                    &mut crowd
-                ),
-                PONKO_OK
-            );
+            assert_eq!(ponko_ctx_create_crowd_ex(ctx, &desc, &mut crowd), PONKO_OK);
 
             let mut counts: PonkoLiveCountsEx = std::mem::zeroed();
             counts.struct_size = size_of::<PonkoLiveCountsEx>() as u32;
             counts.version = PONKO_LIVE_COUNTS_EX_VERSION;
             assert_eq!(ponko_ctx_live_counts_ex(ctx, &mut counts), PONKO_OK);
             assert_eq!(counts.crowds, 1);
-            let mut plain = PonkoLiveCounts::default();
-            assert_eq!(ponko_ctx_live_counts(ctx, &mut plain), PONKO_OK);
-            assert_eq!(counts.counts, plain, "the older counts are its first part");
             assert_eq!(ponko_ctx_free_crowd(ctx, crowd), PONKO_OK);
             assert_eq!(ponko_ctx_live_counts_ex(ctx, &mut counts), PONKO_OK);
             assert_eq!(counts.crowds, 0);

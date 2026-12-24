@@ -51,7 +51,7 @@ Game::new("Sim", 1280, 720)
 | | `sim_system` | `system` |
 |---|---|---|
 | Runs | at the fixed rate, 0 or more times per frame | once per rendered frame |
-| `ctx.time.dt()` | the fixed step (1/60 s by default) | real time since last frame |
+| `ctx.time.dt()` | the fixed step (1/60 s by default) | real time since last frame (`game_dt()` stands in a [pause](sim-clock.md#what-a-pause-stops)) |
 | Use for | gameplay, physics, AI: anything that must behave the same at any FPS | input, camera, debug UI |
 | In headless runs | runs | doesn't run |
 
@@ -80,7 +80,7 @@ order it), add it with `Game::add_system` instead, which returns the id
 | `Physics` | each fixed tick | | the `physics` / `physics3d` step |
 | `AfterPhysics` | each fixed tick | `sim_system` | |
 | `SimLast` | each fixed tick, last | bookkeeping that must see the whole tick | |
-| `Frame` | each rendered frame | `system`, the closure returned from `run`'s setup | interpolated physics transforms |
+| `Frame` | each rendered frame | `system`, the closure `Game::setup` returned | interpolated physics transforms |
 | `Animate` | each rendered frame | pose work, before the engine's | animators (`3d`), then particles |
 | `Late` | each rendered frame | cameras and anything that follows a final pose (C++: `late_system`) | |
 | `Draw` | each rendered frame | your own drawing | sprite animation, tilemaps, sprites, 2D particles; positional audio last (`3d`) |
@@ -140,11 +140,11 @@ let game = Game::new("Options", 1280, 720)
 - `access(declaration)` says what it reads and writes
   ([Declared system access](system-access.md)).
 
-A closure passed to `add` writes out its parameter type
-(`|ctx: &mut Ctx| ...`), because `add` also takes
+`sim_system` and `system` take the same options: `.system(menu.run_if(..))`,
+`.sim_system(grow.every(30))`. A closure writes out its parameter type
+(`|ctx: &mut Ctx| ...`), because there are also
 [view systems](system-access.md), whose parameter is a `SystemView`.
-`sim_system` and `system` only take `Ctx` systems, so their closures need
-no type. In C++ the same options are arguments of `game::add`.
+In C++ the options are arguments of `game::add`.
 
 ## One frame, in order
 
@@ -170,8 +170,8 @@ framework: they are the ordinary systems above, in the phases above.
 |---|---|---|---|
 | Physics | `step_physics`, `step_physics3d` | `Physics`, added by `Game::physics` / `physics3d` | picks up new, changed and removed bodies, simulates, writes poses and velocities back, sends `CollisionStarted` / `CollisionStopped` |
 | Character motion | inside `step_physics3d` | `Physics` | every `d3::Character` moves by its `velocity` first, then the bodies are simulated |
-| Navigation | `step_navmesh3d` | where you add it | moves every `d3::NavAgent`'s transform along its path |
-| Interpolation | `interpolate_physics3d` | first in `Frame`, added by `Game::physics3d` | between two steps, sets moving bodies' `d3::Transform` to a blend of their last two poses |
+| Navigation | `step_navmesh3d`, `step_nav2d` | end of `AfterPhysics`, or where you add it | moves every `d3::NavAgent`'s and `d2::NavAgent`'s transform along its path |
+| Interpolation | `interpolate_physics`, `interpolate_physics3d` | first in `Frame`, added by `Game::physics` / `physics3d` | between two steps, sets moving bodies' `Transform` to a blend of their last two poses |
 
 What follows from that:
 
@@ -202,23 +202,25 @@ What follows from that:
   its transform changed by anything else plans again from where it is. A
   kinematic body or a sensor that only *follows* an agent is fine: add the
   navigation step in `BeforePhysics`, and the physics step moves the body to
-  the agent's new place in the same tick (as a teleport). Added after the
-  step (`sim_system`), the body, and every physics query, is one tick
-  behind the agent. To walk a `d3::Character` along a path, ask the mesh
+  the agent's new place in the same tick (as a teleport). Where the engine runs
+  it by itself, after the step, the body, and every physics query, is one
+  tick behind the agent. To walk a `d3::Character` along a path, ask the mesh
   for the path (`NavMesh::find_path`) and set the character's `velocity`
   in `BeforePhysics`; leave `NavAgent` off that entity.
 - **Destinations and obstacles go before the navigation step**, in the
   same tick, wherever you put it.
-- **The blend is for drawing.** `interpolate_physics3d` runs before your
-  frame systems, so cameras, animation and drawing see the smooth pose. It
-  only changes `d3::Transform`; `ctx.physics3d.position(e)` stays the
-  stepped pose. Simulation systems *after* the step always read the stepped
-  pose. One *before* the step reads whatever the last frame drew, which in
-  a window is the blend, a little behind the stepped pose (headless runs
-  never blend). Gameplay that needs the exact pose before the step reads
-  it from `ctx.physics3d`. A transform you change between steps is left
-  alone by the blend and teleports the body at the next step; an entity
-  you removed is skipped, and its body leaves at the next step.
+- **The blend is for drawing.** `interpolate_physics` (2D) and
+  `interpolate_physics3d` run before your frame systems, so cameras,
+  animation and drawing see the smooth pose. They only change `Transform`,
+  of the bodies and of what is [attached](hierarchy.md#transforms) to them.
+  Before each tick the pose of the last step is back: every simulation
+  system, before the step or after it, reads exact steps whatever the frame
+  rate, and so does every world save, also one made in a frame system.
+  Headless runs never blend. In a frame system, `ctx.physics3d.position(e)`
+  is the stepped pose. A position you set between steps isn't blended and
+  teleports the body at the next step; a rotation you set is drawn as you set
+  it, and the body still moves smoothly. An entity you removed is skipped,
+  and its body leaves at the next step.
 
 `tests/step_inputs.rs` holds each of these as a test.
 
@@ -267,18 +269,26 @@ The functions are in `ponko::systems`; the ids in `Systems` name them for
 | Function in `ponko::systems` | Id | Added by | Phase |
 |---|---|---|---|
 | `rebuild_spatial_grid` | `Systems::REBUILD_SPATIAL_GRID` | `Game::spatial_grid` | `Input` |
+| `play_sequences` | `Systems::PLAY_SEQUENCES` | always | end of `BeforePhysics`, before the tweens |
+| `play_tweens` | `Systems::PLAY_TWEENS` | always | end of `BeforePhysics` |
 | `step_physics` | `Systems::PHYSICS` | `Game::physics` | `Physics` |
 | `step_physics3d` | `Systems::PHYSICS3D` | `Game::physics3d` | `Physics` |
+| `step_navmesh3d` | `Systems::STEP_NAVMESH3D` | always, with `navmesh` | end of `AfterPhysics` |
+| `step_nav2d` | `Systems::STEP_NAV2D` | always | end of `AfterPhysics` |
+| `follow_attachments` | `Systems::FOLLOW_ATTACHMENTS` | always | end of `SimLast` |
+| `step_fog` | `Systems::STEP_FOG` | always | end of `SimLast` |
+| `expire_lifetimes` | `Systems::EXPIRE_LIFETIMES` | always | end of `SimLast` |
+| `interpolate_physics` | `Systems::INTERPOLATE_PHYSICS` | `Game::physics` | `Frame` |
 | `interpolate_physics3d` | `Systems::INTERPOLATE_PHYSICS3D` | `Game::physics3d` | `Frame` |
+| `play_real_time_tweens` | `Systems::PLAY_REAL_TIME_TWEENS` | always | end of `Animate` |
 | `update_animators` | `Systems::UPDATE_ANIMATORS` | always, with `3d` | end of `Animate` |
 | `update_particles` | `Systems::UPDATE_PARTICLES` | always | end of `Animate` |
+| `update_audio2d` | `Systems::UPDATE_AUDIO2D` | always | end of `Draw` |
 | `update_audio3d` | `Systems::UPDATE_AUDIO3D` | always, with `3d` | end of `Draw` |
 | `animate_sprites` | `Systems::ANIMATE_SPRITES` | always | `Draw` |
 | `draw_tilemaps` | `Systems::DRAW_TILEMAPS` | always | `Draw` |
 | `draw_sprites` | `Systems::DRAW_SPRITES` | always | `Draw` |
 | `draw_particles` | `Systems::DRAW_PARTICLES` | always | `Draw` |
-| `follow_attachments` | `Systems::FOLLOW_ATTACHMENTS` | you | where you add it |
-| `step_navmesh3d` | `Systems::STEP_NAVMESH3D` | you | where you add it |
 | `apply_net_poses` | | you | where you add it |
 
 In C the ids are `PONKO_SYSTEM_DRAW_SPRITES` and so on; in C++,
@@ -289,6 +299,9 @@ those spellings are gone, so import them from `ponko::systems`
 ([Naming and compatibility](naming.md#the-root-glob)).
 
 ### Replacing a built-in
+
+The built-ins that run at the end of a phase make room by themselves: add one
+where you want it, and the engine's own copy goes, so it still runs once.
 
 `Game::remove` takes a built-in out by its id. Add your own system, or the
 same function in another place (C++ `game::add_builtin`, C
@@ -382,8 +395,7 @@ impl Plugin for Hud {
 
 Game::new("Modules", 1280, 720)
     .plugin(Player { speed: 4.0 })
-    .plugin(Hud)
-    .configured() // startup is in the plugins: no setup of its own
+    .plugin(Hud) // startup is in the plugins: no setup of its own
     .run();
 ```
 
@@ -411,7 +423,7 @@ What to rely on:
 - **`setup` runs once**, when the game starts and the window and the
   renderer exist (headless: before the first tick). Plugin setups and
   [`Game::setup`](getting-started.md#setup-on-the-builder) callbacks run in the order they were
-  added; the setup passed to `run` comes last.
+  added; the closure of `run_headless_with` comes last.
 - **Commands recorded in any setup** are applied before the first system
   runs, so one plugin's systems can count on what another's setup spawned.
 - **Each plugin is added once.** A plugin is known by its name (its type's
@@ -487,7 +499,7 @@ fn count_shots(ctx: &mut Ctx) {
     let shots = ctx.world.query::<&Shot>().count() as u64;
     assert_eq!(shots, ctx.time.sim_tick() + 1);
 }
-# Game::new("t", 1, 1).sim_system(fire).sim_system(count_shots).run_headless(3, |_| {});
+# Game::new("t", 1, 1).sim_system(fire).sim_system(count_shots).run_headless(3);
 ```
 
 </div>
@@ -565,8 +577,7 @@ they read and write, and view systems (which take `&mut SystemView`) get only wh
 declared; see [Declared system access](system-access.md). With
 `Game::parallel_systems(true)`, view systems that don't conflict run at the
 same time; see [Parallel systems](parallel-systems.md) for the rules and
-for when it pays off. Existing unannotated `sim_system`
-callbacks remain usable and exclusive.
+for when it pays off.
 See [the architecture](../../ARCHITECTURE.md)
 for current subsystem boundaries.
 
@@ -625,7 +636,7 @@ fn main() -> Result<(), Error> {
             Ok(())
         })
         .fixed_hz(60)
-        .sim_system(|_ctx| {})
+        .sim_system(|_ctx: &mut Ctx| {})
         .try_run()?;
     Ok(())
 }
@@ -635,6 +646,6 @@ A plugin may override `Plugin::try_setup(&self, ctx: &mut Ctx) -> Result<(), Err
 Its default calls the existing `setup` hook, preserving existing plugins.
 Callbacks and plugins share one ordered queue; a failure stops the queue
 and prevents systems from running. All consuming configuration builders
-remain available on `ConfiguredGame`, including physics, scheduling and
+remain available on `Game`, including physics, scheduling and
 window settings. See [startup limitations](getting-started.md#recoverable-startup)
 for native GPU and asynchronous browser behavior.

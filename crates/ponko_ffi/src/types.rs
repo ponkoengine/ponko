@@ -6,6 +6,11 @@ use ponko::prelude::{Color, DrawParams, Rect, Texture, Vec2};
 use ponko::spatial::GridEntry;
 use ponko_ecs::Entity;
 
+use std::mem::{offset_of, size_of};
+
+use crate::descriptors::{Versioned, read_desc, write_desc};
+use crate::{PonkoStatus, boundary};
+
 /// A 2D vector.
 /// ```
 /// let v = ponko_ffi::PonkoVec2 { x: 1.0, y: 2.0 };
@@ -153,14 +158,25 @@ impl Default for PonkoSprite {
     }
 }
 
-/// Options for `ponko_ctx_draw_ex`. Start from `ponko_draw_params_default()`.
+/// The version of `PonkoDrawParams` this header describes.
+pub const PONKO_DRAW_PARAMS_VERSION: u32 = 1;
+
+/// Options for `ponko_ctx_draw_ex`, in a layout that can grow. Set
+/// `struct_size` and `version`, then `ponko_draw_params_defaults`.
 /// ```
-/// let p = ponko_ffi::ponko_draw_params_default();
+/// use ponko_ffi::*;
+/// let mut p: PonkoDrawParams = unsafe { std::mem::zeroed() };
+/// (p.struct_size, p.version) = (size_of::<PonkoDrawParams>() as u32, PONKO_DRAW_PARAMS_VERSION);
+/// assert_eq!(unsafe { ponko_draw_params_defaults(&mut p) }, PonkoStatus::PONKO_OK);
 /// assert_eq!(p.scale.x, 1.0);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PonkoDrawParams {
+    /// `sizeof(PonkoDrawParams)` as the caller compiled it.
+    pub struct_size: u32,
+    /// `PONKO_DRAW_PARAMS_VERSION` as the caller compiled it.
+    pub version: u32,
     /// Size multiplier; negative flips. Default (1, 1).
     pub scale: PonkoVec2,
     /// Radians, clockwise. Default 0.
@@ -179,7 +195,7 @@ pub struct PonkoDrawParams {
     pub region: PonkoRect,
 }
 
-/// Coordinate space for immediate sprite draws; preserves the existing descriptor layout.
+/// Coordinate space of immediate drawing.
 #[repr(C)]
 #[allow(non_camel_case_types)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -190,27 +206,23 @@ pub enum PonkoDrawSpace {
     PONKO_DRAW_SPACE_SCREEN = 1,
 }
 
-/// Returns draw options with a named coordinate space.
-/// ```
-/// use ponko_ffi::*;
-/// let p = ponko_draw_params_with_space(ponko_draw_params_default(), PonkoDrawSpace::PONKO_DRAW_SPACE_SCREEN);
-/// assert!(p.screen);
-/// ```
-#[unsafe(no_mangle)]
-pub extern "C" fn ponko_draw_params_with_space(mut params: PonkoDrawParams, space: PonkoDrawSpace) -> PonkoDrawParams {
-    params.screen = space == PonkoDrawSpace::PONKO_DRAW_SPACE_SCREEN;
-    params
+impl Versioned for PonkoDrawParams {
+    const NAME: &'static str = "PonkoDrawParams";
+    const VERSION: u32 = PONKO_DRAW_PARAMS_VERSION;
+    fn len_of(version: u32) -> Option<usize> {
+        match version {
+            1 => Some(offset_of!(Self, region) + size_of::<PonkoRect>()),
+            _ => None,
+        }
+    }
 }
 
-/// Default draw options: no scale, rotation or tint, centered.
-/// ```
-/// assert!(!ponko_ffi::ponko_draw_params_default().screen);
-/// ```
-#[unsafe(no_mangle)]
-pub extern "C" fn ponko_draw_params_default() -> PonkoDrawParams {
+fn draw_params_defaults() -> PonkoDrawParams {
     let d = DrawParams::default();
     let (has_region, region) = rect_to_c(d.region);
     PonkoDrawParams {
+        struct_size: size_of::<PonkoDrawParams>() as u32,
+        version: PONKO_DRAW_PARAMS_VERSION,
         scale: to_c(d.scale),
         rotation: d.rotation,
         color: to_c(d.color),
@@ -220,6 +232,21 @@ pub extern "C" fn ponko_draw_params_default() -> PonkoDrawParams {
         has_region,
         region,
     }
+}
+
+/// Fills the fields of `params`' version with the default draw options: no
+/// scale, rotation or tint, centered, in the world. `struct_size` and
+/// `version` must be set first.
+/// # Safety
+/// `params` null or a writable descriptor with its header set.
+/// ```
+/// let s = unsafe { ponko_ffi::ponko_draw_params_defaults(std::ptr::null_mut()) };
+/// assert_eq!(s, ponko_ffi::PonkoStatus::PONKO_INVALID_ARGUMENT);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_draw_params_defaults(params: *mut PonkoDrawParams) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { write_desc(params, &draw_params_defaults()) })
 }
 
 /// A spatial-grid hit: an entity and its position.
@@ -345,7 +372,12 @@ impl crate::CMirror for Sprite {
         sprite_to_c(self)
     }
 }
-pub(crate) fn draw_params_from_c(p: &PonkoDrawParams) -> DrawParams {
+/// A caller's draw options, its header checked.
+/// # Safety
+/// `params` null or a readable descriptor.
+pub(crate) unsafe fn draw_params_from_c(params: *const PonkoDrawParams) -> Result<DrawParams, crate::Failure> {
+    // SAFETY: caller contract.
+    let p = unsafe { read_desc(params, draw_params_defaults())? };
     let mut params = DrawParams::default()
         .with_scale(to_c(p.scale))
         .with_rotation(p.rotation)
@@ -358,5 +390,5 @@ pub(crate) fn draw_params_from_c(p: &PonkoDrawParams) -> DrawParams {
             ponko::prelude::DrawSpace::World
         });
     params.region = rect_from_c(p.has_region, p.region);
-    params
+    Ok(params)
 }

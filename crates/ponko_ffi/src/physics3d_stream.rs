@@ -365,7 +365,6 @@ mod imp {
     use std::mem::offset_of;
 
     use ponko::d3::ColliderFocus;
-    use ponko::d3::CollisionGroups;
     use ponko::d3::CollisionMeshData;
     use ponko::d3::TerrainCollider;
     use ponko::prelude::Vec3;
@@ -401,17 +400,14 @@ mod imp {
             Ok(TerrainCollider::new(mesh_from_c(c.mesh))
                 .friction(amount(c.friction)?)
                 .restitution(amount(c.restitution)?)
-                .groups(CollisionGroups::new(c.groups.memberships, c.groups.filter)))
+                .layer(crate::collision_layers::layer_from_c(c.groups)))
         }
         fn to_c(&self) -> PonkoTerrainCollider {
             PonkoTerrainCollider {
                 mesh: mesh_to_c(self.mesh),
                 friction: self.friction,
                 restitution: self.restitution,
-                groups: PonkoCollisionGroups {
-                    memberships: self.groups.memberships,
-                    filter: self.groups.filter,
-                },
+                groups: crate::collision_layers::layer_to_c(self.layer),
             }
         }
     }

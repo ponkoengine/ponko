@@ -1,5 +1,6 @@
 //! `#[derive(Replicate)]`: one `replicate_field` call per field, in
 //! declaration order, with the quantization its `#[replicate(..)]` asks for.
+//! An enum without data travels as the number of its variant.
 
 use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::{Span, TokenStream as TokenStream2};
@@ -15,16 +16,11 @@ pub(crate) fn replicate(input: DeriveInput) -> syn::Result<TokenStream2> {
     let name = &input.ident;
     let fields = match &input.data {
         Data::Struct(s) => &s.fields,
-        Data::Enum(e) => {
-            return Err(syn::Error::new(
-                e.enum_token.span(),
-                "`#[derive(Replicate)]` works on structs; for an enum field, implement `ReplicateField` for the enum",
-            ));
-        }
+        Data::Enum(e) => return plain_enum(&input, e, &net),
         Data::Union(u) => {
             return Err(syn::Error::new(
                 u.union_token.span(),
-                "`#[derive(Replicate)]` works on structs",
+                "`#[derive(Replicate)]` works on structs and on enums without data",
             ));
         }
     };
@@ -61,6 +57,50 @@ pub(crate) fn replicate(input: DeriveInput) -> syn::Result<TokenStream2> {
         impl #impl_generics #net::Replicate for #name #ty_generics #where_clause {
             fn fields(&mut self, fields: &mut #net::Fields<'_>) {
                 #(#calls)*
+            }
+        }
+    })
+}
+
+/// An enum of names only: as many bits as its variants take.
+fn plain_enum(input: &DeriveInput, data: &syn::DataEnum, net: &TokenStream2) -> syn::Result<TokenStream2> {
+    let name = &input.ident;
+    if let Some(v) = data.variants.iter().find(|v| !v.fields.is_empty()) {
+        return Err(syn::Error::new(
+            v.span(),
+            format!(
+                "`#[derive(Replicate)]` works on enums without data, and `{}` has some: put it in a field of its own beside the enum, or implement `Replicate` by hand",
+                v.ident
+            ),
+        ));
+    }
+    let count = data.variants.len();
+    if !(1..=256).contains(&count) {
+        return Err(syn::Error::new(
+            name.span(),
+            "`#[derive(Replicate)]` works on enums with 1 to 256 variants",
+        ));
+    }
+    let bits = (count - 1).checked_ilog2().unwrap_or(0) as u8 + 1;
+    let variants: Vec<_> = data.variants.iter().map(|v| &v.ident).collect();
+    let numbers = (0..count).map(|n| n as u8).collect::<Vec<_>>();
+    // The names are part of the declaration both sides compare, so a version
+    // with other variants is refused instead of misread.
+    let names = variants.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("|");
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    Ok(quote! {
+        impl #impl_generics #net::Replicate for #name #ty_generics #where_clause {
+            fn fields(&mut self, fields: &mut #net::Fields<'_>) {
+                let now: u8 = match self { #(Self::#variants => #numbers,)* };
+                let mut new = now;
+                fields.u8(#names, &mut new, #net::Quantize::Bits(#bits));
+                if new != now {
+                    match new {
+                        #(#numbers => *self = Self::#variants,)*
+                        // No variant has this number: it stays what it was.
+                        _ => {}
+                    }
+                }
             }
         }
     })

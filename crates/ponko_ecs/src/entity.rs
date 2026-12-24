@@ -1,8 +1,9 @@
 //! Entity ids and the allocator that hands them out.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// A handle to a thing in the [`World`](crate::World). Cheap to copy and store.
 ///
@@ -60,6 +61,41 @@ impl Entity {
     pub fn index(self) -> u32 {
         self.index
     }
+
+    /// Whether [`World::spawn_derived`](crate::World::spawn_derived) made
+    /// it: something made from other state, which no save, hash or
+    /// arrangement holds.
+    #[must_use]
+    pub fn is_derived(self) -> bool {
+        DERIVED.contains(&self.index)
+    }
+}
+
+/// The indices of derived entities. No other entity ever gets one, so what
+/// ids a simulation's spawns get doesn't depend on how many derived entities
+/// a world has. Low, as tables by index are common; past what most games
+/// have alive.
+const DERIVED: std::ops::Range<u32> = 1 << 15..1 << 17;
+
+/// `at`, or the end of [`DERIVED`] if one of the `n` indices from `at` on is
+/// in it.
+fn past_derived(at: u32, n: u32) -> u32 {
+    if at < DERIVED.end && at.saturating_add(n) > DERIVED.start {
+        DERIVED.end
+    } else {
+        at
+    }
+}
+
+/// On every derived entity, so that none shares an archetype with others:
+/// those keep their order whatever becomes of the derived ones.
+#[derive(Clone, Copy)]
+pub(crate) struct Derived;
+
+impl crate::Component for Derived {
+    fn __snapshot_clone() -> Option<crate::snapshot::CloneFn> {
+        Some(crate::snapshot::clone_values::<Self>)
+    }
 }
 
 /// Saved as its 64-bit id ([`Entity::to_bits`]), so components that refer
@@ -76,23 +112,183 @@ impl Entity {
 #[cfg(feature = "serde")]
 impl serde::Serialize for Entity {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_u64(self.to_bits())
+        match EntityNames::current(|names| names.write(*self)) {
+            None | Some(Written::Id) => s.serialize_u64(self.to_bits()),
+            Some(Written::Number(n)) => s.serialize_u64(n),
+            Some(Written::Text(text)) => s.serialize_str(&text),
+        }
     }
 }
 
 #[cfg(feature = "serde")]
 impl<'de> serde::Deserialize<'de> for Entity {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        u64::deserialize(d).map(|bits| Entity::from_bits(bits).remapped())
+        struct Named;
+        impl serde::de::Visitor<'_> for Named {
+            type Value = Entity;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an entity's id")
+            }
+            fn visit_u64<E: serde::de::Error>(self, id: u64) -> Result<Entity, E> {
+                Ok(Entity::from_bits(id).remapped())
+            }
+            fn visit_i64<E: serde::de::Error>(self, id: i64) -> Result<Entity, E> {
+                let id = u64::try_from(id).map_err(|_| E::invalid_value(serde::de::Unexpected::Signed(id), &self))?;
+                self.visit_u64(id)
+            }
+            fn visit_str<E: serde::de::Error>(self, name: &str) -> Result<Entity, E> {
+                EntityNames::current(|names| names.read(name))
+                    .flatten()
+                    .ok_or_else(|| E::invalid_value(serde::de::Unexpected::Str(name), &self))
+            }
+        }
+        // Says that it is an entity before the number: a format has no use
+        // for it, but `ponko`'s schemas are made this way.
+        struct Id;
+        impl<'de> serde::de::Visitor<'de> for Id {
+            type Value = Entity;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                Named.expecting(f)
+            }
+            fn visit_newtype_struct<D: serde::Deserializer<'de>>(self, d: D) -> Result<Entity, D::Error> {
+                // Only files that name entities by text say what they hold;
+                // the compact formats of the network don't.
+                if EntityNames::current(|_| ()).is_some() {
+                    return d.deserialize_any(Named);
+                }
+                <u64 as serde::Deserialize>::deserialize(d).map(|bits| Entity::from_bits(bits).remapped())
+            }
+        }
+        d.deserialize_newtype_struct("Entity", Id)
+    }
+}
+
+/// How entities are named in a file, while [`Entity::with_names`] runs: a
+/// level calls part 3 of its entity 12 `"12/3"`, a prefab calls its
+/// entities by the numbers it gave them. For the engine's scenes.
+#[doc(hidden)]
+#[derive(Debug, Clone, Default)]
+pub struct EntityNames {
+    /// By name; numbers as text.
+    entities: std::collections::HashMap<String, Entity>,
+    names: std::collections::HashMap<Entity, String>,
+    /// Whether an entity with no name is written by its id even where that
+    /// is somebody's name.
+    #[cfg(feature = "serde")]
+    plain: bool,
+    /// Whether an entity with no name is nobody: a prefab's file.
+    only: bool,
+}
+
+/// How [`EntityNames`] writes an entity.
+#[cfg(feature = "serde")]
+enum Written {
+    /// By its own id: it has no name.
+    Id,
+    Number(u64),
+    Text(String),
+}
+
+thread_local! {
+    /// The names of the [`Entity::with_names`] calls running on this
+    /// thread, innermost last.
+    static NAMES: std::cell::RefCell<Vec<std::rc::Rc<EntityNames>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+impl EntityNames {
+    /// Names that are all ids of another world: every entity is written as a
+    /// number.
+    #[must_use]
+    pub fn ids() -> Self {
+        Self {
+            #[cfg(feature = "serde")]
+            plain: true,
+            ..Self::default()
+        }
+    }
+
+    /// From now on, who has no name is [`NOBODY`](Entity::NOBODY): a prefab
+    /// is spawned where its numbers may be some unrelated entity's.
+    pub fn only_these(&mut self) {
+        self.only = true;
+    }
+
+    /// Calls `e` `name` from now on: a number (`"12"`) is written as one.
+    pub fn insert(&mut self, name: impl Into<String>, e: Entity) {
+        let name = name.into();
+        self.entities.insert(name.clone(), e);
+        self.names.insert(e, name);
+    }
+
+    /// The entity called `name`.
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<Entity> {
+        self.entities.get(name).copied()
+    }
+
+    /// The name of `e`.
+    #[must_use]
+    pub fn name(&self, e: Entity) -> Option<&str> {
+        self.names.get(&e).map(String::as_str)
+    }
+
+    fn current<R>(f: impl FnOnce(&Self) -> R) -> Option<R> {
+        let names = NAMES.with(|n| n.borrow().last().cloned())?;
+        Some(f(&names))
+    }
+
+    #[cfg(feature = "serde")]
+    fn write(&self, e: Entity) -> Written {
+        match self.names.get(&e) {
+            Some(name) => name
+                .parse()
+                .map_or_else(|_| Written::Text(name.clone()), Written::Number),
+            None if self.only => Written::Number(Entity::NOBODY.to_bits()),
+            // Its id could be somebody's name.
+            None if !self.plain && self.entities.contains_key(&e.to_bits().to_string()) => {
+                Written::Text(format!("#{}", e.to_bits()))
+            }
+            None => Written::Id,
+        }
+    }
+
+    /// `"12/3"` as written; without such a part, the nearest entity above it
+    /// (`12`), so what hung off a part that is gone stays with the rest.
+    #[cfg(feature = "serde")]
+    fn read(&self, name: &str) -> Option<Entity> {
+        let unnamed = |id: &str| {
+            let e = id.parse().ok().map(Entity::from_bits)?;
+            Some(if self.only { Entity::NOBODY } else { e })
+        };
+        if let Some(id) = name.strip_prefix('#') {
+            return unnamed(id);
+        }
+        let mut at = name;
+        loop {
+            if let Some(&e) = self.entities.get(at) {
+                return Some(e);
+            }
+            match at.rsplit_once('/') {
+                Some((above, _)) => at = above,
+                None => return unnamed(at),
+            }
+        }
     }
 }
 
 thread_local! {
     /// The maps of the [`Entity::with_remap`] calls running on this thread,
-    /// innermost last.
-    static REMAPS: std::cell::RefCell<Vec<std::collections::HashMap<Entity, Entity>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
+    /// innermost last, each with what an id outside its map reads as (`None`:
+    /// itself).
+    static REMAPS: std::cell::RefCell<Vec<Remap>> = const { std::cell::RefCell::new(Vec::new()) };
 }
+
+thread_local! {
+    /// The ids read since the running [`Entity::recording`] began.
+    static READ: std::cell::RefCell<Option<Vec<Entity>>> = const { std::cell::RefCell::new(None) };
+}
+
+type Remap = (std::collections::HashMap<Entity, Entity>, Option<Entity>);
 
 /// Pops the innermost remap, also when `f` panics.
 struct PopRemap;
@@ -125,16 +321,92 @@ impl Entity {
     /// assert_eq!(saved.remapped(), saved, "outside, ids read as written");
     /// ```
     pub fn with_remap<R>(map: &std::collections::HashMap<Entity, Entity>, f: impl FnOnce() -> R) -> R {
-        REMAPS.with(|r| r.borrow_mut().push(map.clone()));
+        Self::remapping(map, None, f)
+    }
+
+    /// [`with_remap`](Self::with_remap), but an id `map` doesn't name reads
+    /// as [`NOBODY`](Self::NOBODY). For the engine's prefabs.
+    #[doc(hidden)]
+    pub fn with_remap_only<R>(map: &std::collections::HashMap<Entity, Entity>, f: impl FnOnce() -> R) -> R {
+        Self::remapping(map, Some(Self::NOBODY), f)
+    }
+
+    fn remapping<R>(
+        map: &std::collections::HashMap<Entity, Entity>,
+        others: Option<Entity>,
+        f: impl FnOnce() -> R,
+    ) -> R {
+        REMAPS.with(|r| r.borrow_mut().push((map.clone(), others)));
         let _pop = PopRemap;
         f()
     }
+
+    /// The id no entity ever has: never alive, and nothing is found by it.
+    ///
+    /// A reference in a prefab to an entity outside it reads as this in the
+    /// spawned copies. Use it for a component's entity field that names
+    /// nobody yet.
+    pub const NOBODY: Entity = Entity {
+        index: u32::MAX,
+        generation: u32::MAX,
+    };
 
     /// This id as the innermost running [`with_remap`](Self::with_remap)
     /// maps it; itself when none runs or its map doesn't name it.
     #[must_use]
     pub fn remapped(self) -> Entity {
-        REMAPS.with(|r| r.borrow().last().and_then(|m| m.get(&self).copied()).unwrap_or(self))
+        READ.with(|r| {
+            if let Some(read) = r.borrow_mut().as_mut() {
+                read.push(self);
+            }
+        });
+        let named = EntityNames::current(|names| {
+            let others = if names.only { Self::NOBODY } else { self };
+            names.get(&self.to_bits().to_string()).unwrap_or(others)
+        });
+        if let Some(named) = named {
+            return named;
+        }
+        REMAPS.with(|r| {
+            let maps = r.borrow();
+            let Some((map, others)) = maps.last() else { return self };
+            map.get(&self).copied().or(*others).unwrap_or(self)
+        })
+    }
+
+    /// Runs `f` with entities written as `names` calls them and read back
+    /// from those names, on this thread. Inside, no
+    /// [`with_remap`](Self::with_remap) from outside applies.
+    #[doc(hidden)]
+    pub fn with_names<R>(names: &std::rc::Rc<EntityNames>, f: impl FnOnce() -> R) -> R {
+        /// Pops the innermost names, also when `f` panics.
+        struct Pop;
+        impl Drop for Pop {
+            fn drop(&mut self) {
+                NAMES.with(|n| n.borrow_mut().pop());
+            }
+        }
+        NAMES.with(|n| n.borrow_mut().push(names.clone()));
+        let _pop = Pop;
+        f()
+    }
+
+    /// Runs `f`, and gives every id that was read as [`remapped`](Self::remapped)
+    /// reads one meanwhile on this thread, as written. For the engine's world
+    /// load; doesn't nest.
+    #[doc(hidden)]
+    pub fn recording<R>(f: impl FnOnce() -> R) -> (R, Vec<Entity>) {
+        /// Stops recording, also when `f` panics.
+        struct Stop;
+        impl Drop for Stop {
+            fn drop(&mut self) {
+                READ.with(|r| r.borrow_mut().take());
+            }
+        }
+        READ.with(|r| *r.borrow_mut() = Some(Vec::new()));
+        let _stop = Stop;
+        let out = f();
+        (out, READ.with(|r| r.borrow_mut().take()).unwrap_or_default())
     }
 }
 
@@ -355,17 +627,22 @@ impl Reserve {
     }
 }
 
-/// Takes `n` never-used indices from `next`; returns the first.
+/// Takes `n` never-used indices from `next`, none of them of a derived
+/// entity; returns the first.
 fn take_fresh(next: &AtomicU32, n: u32) -> u32 {
-    let first = next.fetch_add(n, Ordering::Relaxed);
-    // `DEAD` and `RESERVED` are never indices. The counter is far from
-    // wrapping: that would take four billion more allocations after this
-    // panic.
-    assert!(
-        first.checked_add(n).is_some_and(|end| end < RESERVED),
-        "too many entities; despawn unused entities or spawn fewer"
-    );
-    first
+    let mut at = next.load(Ordering::Relaxed);
+    loop {
+        let first = past_derived(at, n);
+        // `DEAD` and `RESERVED` are never indices.
+        assert!(
+            first.checked_add(n).is_some_and(|end| end < RESERVED),
+            "too many entities; despawn unused entities or spawn fewer"
+        );
+        match next.compare_exchange_weak(at, first + n, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return first,
+            Err(now) => at = now,
+        }
+    }
 }
 
 /// Moves up to `n` slots from the free list into `ids`, marked reserved.
@@ -478,10 +755,129 @@ impl Applying {
     }
 }
 
+/// Which entities were despawned while someone looks: see
+/// [`World::watch_despawns`](crate::World::watch_despawns).
+#[derive(Default)]
+pub(crate) struct Despawns {
+    /// The watches alive. Nothing is noted while there are none.
+    watches: AtomicU32,
+    /// How often every id was forgotten ([`Entities::reset`]).
+    resets: AtomicU32,
+    gone: Mutex<HashSet<Entity>>,
+}
+
+impl Despawns {
+    fn gone(&self) -> MutexGuard<'_, HashSet<Entity>> {
+        self.gone.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[cold]
+    fn note(&self, e: Entity) {
+        self.gone().insert(e);
+    }
+}
+
+/// Tells of the entities despawned since it was made, without borrowing the
+/// world: for the engine's iterators whose loop bodies change the world.
+#[doc(hidden)]
+pub struct DespawnWatch {
+    shared: Arc<Despawns>,
+    resets: u32,
+}
+
+impl DespawnWatch {
+    /// Whether `e` was despawned since this watch was made.
+    pub fn is_gone(&self, e: Entity) -> bool {
+        self.shared.resets.load(Ordering::Relaxed) != self.resets || self.shared.gone().contains(&e)
+    }
+}
+
+impl Drop for DespawnWatch {
+    fn drop(&mut self) {
+        if self.shared.watches.fetch_sub(1, Ordering::Relaxed) == 1 {
+            // Keeps its memory for the next watch.
+            self.shared.gone().clear();
+        }
+    }
+}
+
+/// The derived entities' own slots, from the start of [`DERIVED`] on.
+#[derive(Default)]
+struct Apart {
+    slots: Vec<Slot>,
+    /// Places in `slots`.
+    free: Vec<u32>,
+    alive: usize,
+}
+
+impl Clone for Apart {
+    fn clone(&self) -> Self {
+        Self {
+            slots: self.slots.clone(),
+            free: self.free.clone(),
+            alive: self.alive,
+        }
+    }
+    fn clone_from(&mut self, from: &Self) {
+        self.slots.clone_from(&from.slots);
+        self.free.clone_from(&from.free);
+        self.alive = from.alive;
+    }
+}
+
+impl Apart {
+    fn alloc(&mut self) -> Entity {
+        // The free list can hold slots that `alloc_at` claimed since; skip those.
+        while let Some(at) = self.free.pop() {
+            let slot = &self.slots[at as usize];
+            if slot.loc.archetype == DEAD {
+                self.alive += 1;
+                return Entity {
+                    index: DERIVED.start + at,
+                    generation: slot.generation,
+                };
+            }
+        }
+        let index = DERIVED.start + self.slots.len() as u32;
+        assert!(
+            index < DERIVED.end,
+            "too many derived entities (at most {}); despawn those out of use, or put several things in one",
+            DERIVED.len()
+        );
+        self.slots.push(FREE_SLOT);
+        self.alive += 1;
+        Entity { index, generation: 0 }
+    }
+
+    /// As [`Entities::alloc_at`].
+    fn alloc_at(&mut self, e: Entity) -> bool {
+        let at = e.index - DERIVED.start;
+        let first = self.slots.len() as u32;
+        if at >= first {
+            self.slots.resize(at as usize + 1, FREE_SLOT);
+            self.free.extend(first..at);
+        }
+        let slot = &mut self.slots[at as usize];
+        if slot.loc.archetype != DEAD || e.generation < slot.generation {
+            return false;
+        }
+        slot.generation = e.generation;
+        slot.loc = Location { archetype: 0, row: 0 };
+        self.alive += 1;
+        true
+    }
+
+    fn slot(&self, e: Entity) -> Option<&Slot> {
+        self.slots.get(e.index.checked_sub(DERIVED.start)? as usize)
+    }
+}
+
 pub(crate) struct Entities {
     slots: Vec<Slot>,
     free: Vec<u32>,
     alive: usize,
+    /// Derived entities, which nothing above counts.
+    apart: Apart,
     /// The world's own never-used indices, for its spawns, are
     /// `slots.len()..own_end`: a direct spawn only compares the table's
     /// length with this, and touches nothing shared with command buffers.
@@ -492,6 +888,8 @@ pub(crate) struct Entities {
     epoch: u32,
     /// The command buffer being applied.
     applying: Applying,
+    /// For [`watch_despawns`](Self::watch_despawns), once someone asked.
+    despawns: Option<Arc<Despawns>>,
 }
 
 impl Default for Entities {
@@ -500,15 +898,32 @@ impl Default for Entities {
             slots: Vec::new(),
             free: Vec::new(),
             alive: 0,
+            apart: Apart::default(),
             own_end: 0,
             reserve: Arc::new(Reserve::new()),
             epoch: 0,
             applying: Applying::default(),
+            despawns: None,
         }
     }
 }
 
 impl Entities {
+    /// The id of a new derived entity.
+    pub(crate) fn alloc_derived(&mut self) -> Entity {
+        self.apart.alloc()
+    }
+
+    /// The slot of `e`, which has one.
+    #[inline]
+    fn slot_mut(&mut self, e: Entity) -> &mut Slot {
+        if e.is_derived() {
+            &mut self.apart.slots[(e.index - DERIVED.start) as usize]
+        } else {
+            &mut self.slots[e.index as usize]
+        }
+    }
+
     pub(crate) fn alloc(&mut self) -> Entity {
         // The free list can hold slots that `alloc_at` claimed since; skip those.
         while let Some(index) = self.free.pop() {
@@ -567,6 +982,9 @@ impl Entities {
         if e.index >= RESERVED - 1 {
             return false;
         }
+        if e.is_derived() {
+            return self.apart.alloc_at(e);
+        }
         if (self.slots.len()..self.own_end as usize).contains(&index) {
             // The world's own never-used indices: those before `e` become
             // free slots.
@@ -582,7 +1000,12 @@ impl Entities {
             self.grow_reserved(next as usize);
             let first_new = self.slots.len() as u32;
             self.slots.resize(index + 1, FREE_SLOT);
-            self.free.extend(first_new..e.index);
+            self.free
+                .extend((first_new..e.index).filter(|index| !DERIVED.contains(index)));
+            // Those between that are derived entities' stay out of use.
+            for index in DERIVED.start.max(first_new)..DERIVED.end.min(e.index) {
+                self.slots[index as usize] = RESERVED_SLOT;
+            }
         } else if self.slots.get(index).is_none_or(|s| s.loc.archetype == RESERVED) {
             // Set aside for command buffers: free if it still waits in the
             // pool, taken if a buffer holds it.
@@ -757,16 +1180,43 @@ impl Entities {
     }
 
     pub(crate) fn free(&mut self, e: Entity) {
-        let slot = &mut self.slots[e.index as usize];
+        if let Some(despawns) = &self.despawns
+            && despawns.watches.load(Ordering::Relaxed) > 0
+        {
+            despawns.note(e);
+        }
+        let (slots, free, alive, at) = if e.is_derived() {
+            let a = &mut self.apart;
+            (&mut a.slots, &mut a.free, &mut a.alive, e.index - DERIVED.start)
+        } else {
+            (&mut self.slots, &mut self.free, &mut self.alive, e.index)
+        };
+        let slot = &mut slots[at as usize];
         slot.loc.archetype = DEAD;
-        self.alive -= 1;
+        *alive -= 1;
         // A slot whose generation would wrap is retired, so old handles can never come back to life.
         if let Some(g) = slot.generation.checked_add(1) {
             slot.generation = g;
-            if self.free.len() == self.free.capacity() {
-                grow(&mut self.free);
+            if free.len() == free.capacity() {
+                grow(free);
             }
-            self.free.push(e.index);
+            free.push(at);
+        }
+    }
+
+    pub(crate) fn watch_despawns(&mut self) -> DespawnWatch {
+        let shared = Arc::clone(self.despawns.get_or_insert_default());
+        shared.watches.fetch_add(1, Ordering::Relaxed);
+        let resets = shared.resets.load(Ordering::Relaxed);
+        DespawnWatch { shared, resets }
+    }
+
+    /// Ids mean other entities from now on: to the watches there are, every
+    /// entity is gone.
+    fn forget_despawns(&mut self) {
+        if let Some(despawns) = &self.despawns {
+            despawns.resets.fetch_add(1, Ordering::Relaxed);
+            despawns.gone().clear();
         }
     }
 
@@ -775,6 +1225,7 @@ impl Entities {
     /// now on is valid here, what they reserved before is not (the epoch
     /// tells).
     pub(crate) fn reset(&mut self) {
+        self.forget_despawns();
         self.own_end = 0;
         let mut pool = self.reserve.pool();
         *pool = Pool::new(pool.epoch.wrapping_add(1));
@@ -785,33 +1236,48 @@ impl Entities {
         self.slots.clear();
         self.free.clear();
         self.alive = 0;
+        self.apart.slots.clear();
+        self.apart.free.clear();
+        self.apart.alive = 0;
     }
 
     #[inline]
     pub(crate) fn get(&self, e: Entity) -> Option<Location> {
-        let s = self.slots.get(e.index as usize)?;
         // One compare rules out free and reserved slots alike: `RESERVED`
         // is `DEAD - 1`.
-        (s.generation == e.generation && s.loc.archetype < RESERVED).then_some(s.loc)
+        let alive = |s: &Slot| s.generation == e.generation && s.loc.archetype < RESERVED;
+        match self.slots.get(e.index as usize) {
+            Some(s) if alive(s) => Some(s.loc),
+            // A derived entity's index is never in use there.
+            _ => self.apart.slot(e).filter(|s| alive(s)).map(|s| s.loc),
+        }
     }
 
     #[inline]
     pub(crate) fn set(&mut self, e: Entity, loc: Location) {
-        self.slots[e.index as usize].loc = loc;
+        self.slot_mut(e).loc = loc;
     }
 
     #[inline]
     pub(crate) fn set_row(&mut self, e: Entity, row: usize) {
-        self.slots[e.index as usize].loc.row = row as u32;
+        self.slot_mut(e).loc.row = row as u32;
     }
 
     pub(crate) fn len(&self) -> usize {
+        self.alive + self.apart.alive
+    }
+
+    /// How many aren't derived.
+    pub(crate) fn len_shared(&self) -> usize {
         self.alive
     }
 
-    /// Size of the slot table: one past the highest index ever handed out.
+    /// Size of a table by index: one past the highest index ever handed out.
     pub(crate) fn slots(&self) -> usize {
-        self.slots.len()
+        match self.apart.slots.len() {
+            0 => self.slots.len(),
+            n => self.slots.len().max(DERIVED.start as usize + n),
+        }
     }
 
     /// Copies the allocator's state into `into`, reusing its memory: what
@@ -821,6 +1287,7 @@ impl Entities {
         into.slots.clone_from(&self.slots);
         into.free.clone_from(&self.free);
         into.alive = self.alive;
+        into.apart.clone_from(&self.apart);
         into.own_end = self.own_end;
         let pool = self.reserve.pool();
         // Under the lock, as every other reader of the counter that matters.
@@ -842,6 +1309,7 @@ impl Entities {
     /// the next spawns, direct or through command buffers. Like a reset, it
     /// starts a new epoch: ids buffers reserved before can't be spawned after.
     pub(crate) fn restore_state(&mut self, from: &EntitiesState) {
+        self.forget_despawns();
         let mut pool = self.reserve.pool();
         pool.epoch = pool.epoch.wrapping_add(1);
         self.epoch = pool.epoch;
@@ -860,6 +1328,7 @@ impl Entities {
         self.slots.clone_from(&from.slots);
         self.free.clone_from(&from.free);
         self.alive = from.alive;
+        self.apart.clone_from(&from.apart);
         self.own_end = from.own_end;
     }
 }
@@ -870,6 +1339,7 @@ pub(crate) struct EntitiesState {
     slots: Vec<Slot>,
     free: Vec<u32>,
     alive: usize,
+    apart: Apart,
     own_end: u32,
     next: u32,
     pool_ids: Vec<Entity>,
@@ -880,8 +1350,8 @@ pub(crate) struct EntitiesState {
 impl EntitiesState {
     /// Bytes this copy holds on the heap.
     pub(crate) fn heap_bytes(&self) -> usize {
-        self.slots.capacity() * std::mem::size_of::<Slot>()
-            + self.free.capacity() * 4
+        (self.slots.capacity() + self.apart.slots.capacity()) * std::mem::size_of::<Slot>()
+            + (self.free.capacity() + self.apart.free.capacity()) * 4
             + self.pool_ids.capacity() * std::mem::size_of::<Entity>()
     }
 }
@@ -906,10 +1376,11 @@ pub(crate) struct IdsState {
 }
 
 impl Entities {
-    /// Appends the allocator's state to `out`.
+    /// Appends the allocator's state to `out`. Derived entities aren't in it.
     pub(crate) fn write_ids(&self, out: &mut crate::arrangement::Out<'_>) {
         out.u32(self.slots.len() as u32);
-        for s in &self.slots {
+        let shared = |(index, _): &(usize, &Slot)| !DERIVED.contains(&(*index as u32));
+        for (_, s) in self.slots.iter().enumerate().filter(shared) {
             let kind = match s.loc.archetype {
                 DEAD => ID_FREE,
                 RESERVED => ID_RESERVED,
@@ -946,7 +1417,11 @@ impl Entities {
             return None;
         }
         let mut slots = Vec::with_capacity(n.min(r.remaining() / 5));
-        for _ in 0..n {
+        for index in 0..n {
+            if DERIVED.contains(&(index as u32)) {
+                slots.push((0, ID_RESERVED));
+                continue;
+            }
             let generation = r.u32()?;
             let kind = r.u8()?;
             if kind > ID_RESERVED {
@@ -976,7 +1451,7 @@ impl Entities {
             let e = Entity::from_bits(r.u64()?);
             // Pooled ids lie in reserved slots, or past the table's end.
             let reserved = slots.get(e.index as usize).is_none_or(|s| s.1 == ID_RESERVED);
-            if e.index >= next || !reserved {
+            if e.index >= next || !reserved || e.is_derived() {
                 return None;
             }
             pool_ids.push(e);
@@ -1005,6 +1480,7 @@ impl Entities {
     /// ids they get in the world `from` was saved from. A slot alive there
     /// but not here (an entity the other world didn't share) is left free
     /// but off the free list, as its entity may still be despawned there.
+    /// Derived entities here stay as they are.
     ///
     /// Checks that every entity alive here is alive in `from`, with the
     /// same generation: the one that isn't otherwise.

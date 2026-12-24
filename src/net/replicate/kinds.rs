@@ -9,7 +9,8 @@ use std::marker::PhantomData;
 use ponko_ecs::{Component, ComponentId, Entity, World};
 
 use super::fields::{FieldSpec, Fields, Quantize, Replicate, read_words, schema_of, write_words};
-use crate::net::{Interpolate, SnapshotBuffer, SnapshotConfig};
+use super::smoothing::Between;
+use crate::net::{SnapshotConfig, parts::SnapshotBuffer};
 
 /// How a kind's values move between a world and its words.
 pub(crate) trait KindAccess: Send + Sync {
@@ -31,6 +32,17 @@ pub(crate) trait KindAccess: Send + Sync {
     /// Client, interpolated kinds: sets every buffered entity's value to
     /// what it was its buffer's delay before server time `remote_now`.
     fn sample(&self, _world: &mut World, _remote_now: f64) {}
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    /// Whether it is shown between received values.
+    fn is_interpolated(&self) -> bool {
+        false
+    }
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    /// Whether what it shows at server time `remote_now` is the newest value
+    /// that came.
+    fn shows_newest(&self, _world: &World, _e: Entity, _remote_now: f64) -> bool {
+        true
+    }
     /// Client: forgets the entity's buffered values (it became ours, or the
     /// component went away).
     fn unbuffer(&self, _world: &mut World, _e: Entity) {}
@@ -52,6 +64,22 @@ pub(crate) struct Kind {
 impl Kind {
     pub(crate) fn words(&self) -> usize {
         self.specs.len()
+    }
+
+    /// Whether it is one of the engine's transforms.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    pub(crate) fn is_transform(&self) -> bool {
+        self.type_id.is_some() && self.places()
+    }
+
+    /// Whether it may say where an entity is: a transform, or something
+    /// declared at run time.
+    pub(crate) fn places(&self) -> bool {
+        #[cfg(feature = "3d")]
+        if self.type_id == Some(TypeId::of::<crate::d3::Transform>()) {
+            return true;
+        }
+        self.type_id.is_none_or(|t| t == TypeId::of::<crate::d2::Transform>())
     }
 }
 
@@ -94,8 +122,9 @@ impl<T: Replicate + Component> KindAccess for Typed<T> {
 /// Component on a client's copy of a remote entity: the received values of
 /// an interpolated kind, shown a little in the past.
 #[derive(Component)]
-pub(crate) struct NetBuffer<T: Interpolate + Send + Sync + 'static> {
-    pub(crate) buffer: SnapshotBuffer<T>,
+#[component(no_reflect)]
+pub(crate) struct NetBuffer<T: Replicate + Copy> {
+    pub(crate) buffer: SnapshotBuffer<Between<T>>,
 }
 
 /// A Rust component shown between received values on clients.
@@ -113,7 +142,7 @@ impl<T> Interpolated<T> {
     }
 }
 
-impl<T: Replicate + Component + Interpolate> KindAccess for Interpolated<T> {
+impl<T: Replicate + Component + Copy> KindAccess for Interpolated<T> {
     fn read(&self, world: &World, e: Entity, out: &mut [u32]) -> bool {
         Typed::<T>::new().read(world, e, out)
     }
@@ -128,13 +157,13 @@ impl<T: Replicate + Component + Interpolate> KindAccess for Interpolated<T> {
         world.track_changes::<T>()
     }
     fn buffer(&self, world: &mut World, e: Entity, time: f64, words: &[u32]) -> bool {
-        let mut value = world.get::<T>(e).cloned().unwrap_or_default();
+        let mut value = world.get::<T>(e).copied().unwrap_or_default();
         read_words(&mut value, words);
         if let Some(b) = world.get_mut::<NetBuffer<T>>(e) {
-            b.buffer.push(time, value);
+            b.buffer.push(time, Between(value));
         } else if world.is_alive(e) {
             let mut buffer = SnapshotBuffer::with_config(self.config);
-            buffer.push(time, value);
+            buffer.push(time, Between(value));
             world.insert(e, NetBuffer { buffer });
             if !world.has::<T>(e) {
                 world.insert(e, value);
@@ -143,11 +172,30 @@ impl<T: Replicate + Component + Interpolate> KindAccess for Interpolated<T> {
         true
     }
     fn sample(&self, world: &mut World, remote_now: f64) {
-        world.query::<(&NetBuffer<T>, &mut T)>().for_each(|(b, value)| {
+        let show = |(b, value): (&NetBuffer<T>, &mut T)| {
             if let Some(s) = b.buffer.sample(remote_now) {
-                *value = s.value;
+                *value = s.value.0;
             }
-        });
+        };
+        #[cfg(any(feature = "physics", feature = "physics3d"))]
+        if super::smoothing::is_transform::<T>() {
+            // What is simulated here is where it is simulated.
+            let shown = world.query::<(&NetBuffer<T>, &mut T)>();
+            return shown.filter::<ponko_ecs::Without<super::near::Ahead>>().for_each(show);
+        }
+        world.query::<(&NetBuffer<T>, &mut T)>().for_each(show);
+    }
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    fn is_interpolated(&self) -> bool {
+        true
+    }
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    fn shows_newest(&self, world: &World, e: Entity, remote_now: f64) -> bool {
+        let Some(NetBuffer { buffer }) = world.get::<NetBuffer<T>>(e) else {
+            return true;
+        };
+        let shown = remote_now - buffer.config().delay;
+        buffer.latest_time().is_none_or(|newest| newest <= shown)
     }
     fn unbuffer(&self, world: &mut World, e: Entity) {
         world.remove::<NetBuffer<T>>(e);
@@ -378,9 +426,22 @@ pub(crate) fn typed_kind<T: Replicate + Component>() -> Kind {
 }
 
 /// A [`Kind`] for Rust component `T`, interpolated on clients.
-pub(crate) fn interpolated_kind<T: Replicate + Component + Interpolate>(config: SnapshotConfig) -> Kind {
+pub(crate) fn interpolated_kind<T: Replicate + Component + Copy>(config: SnapshotConfig) -> Kind {
     Kind {
         access: Box::new(Interpolated::<T>::new(config)),
         ..typed_kind::<T>()
     }
+}
+/// Reads every declared component of `e` into `out`: which it has, as a mask.
+pub(crate) fn read_all(kinds: &[Kind], world: &World, e: Entity, out: &mut [u32]) -> u64 {
+    let mut present = 0;
+    for (k, kind) in kinds.iter().enumerate() {
+        let out = &mut out[kind.offset..kind.offset + kind.words()];
+        if kind.access.read(world, e, out) {
+            present |= 1 << k;
+        } else {
+            out.fill(0);
+        }
+    }
+    present
 }

@@ -80,7 +80,8 @@ fn windowed_startup_fits_in_half_of_a_windows_main_thread_stack() {
     let setup = counting(&frames);
     on_small_stack(move || {
         Game::new("startup stack", 320, 240)
-            .try_run(setup)
+            .setup(setup)
+            .try_run()
             .map_err(|e| e.to_string())
     })
     .expect("the game ran (it needs a GPU)");

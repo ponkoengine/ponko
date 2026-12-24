@@ -74,12 +74,12 @@ of the last years has. (`x86_64-linux-android` and the 32-bit triples
 package too, untested.) The command builds the game's program with the
 NDK's compilers, linked as the shared library Android's `NativeActivity`
 loads (`lib/arm64-v8a/libmain.so`, its symbols stripped in the package;
-the build's copy keeps them to read crash reports with), and makes the apk
-of:
+they are kept [beside it](packaging.md#the-symbols-reading-crash-reports-later)
+to read crash reports with), and makes the apk of:
 
 | In the apk | from | |
 |---|---|---|
-| `AndroidManifest.xml` | `[package.metadata.ponko]` and the engine | below |
+| `AndroidManifest.xml` | [`assets/project.json`](project.md) and the engine | below |
 | `lib/arm64-v8a/libmain.so` | the game's program | stored on 16 KiB pages, loaded from the apk as it is |
 | `assets/assets.pack` | the files under `assets/`, [cooked](packaging.md#cooking-assets-ponko-cook) for `mobile` | stored, read from the apk as it is |
 | `assets/THIRD-PARTY-NOTICES.txt`, the licenses | the crate | |
@@ -102,7 +102,7 @@ The manifest:
 
 | It says | from | why |
 |---|---|---|
-| `package`, `android:label` | `id` (`-` becomes `_`), `name` | the app's identity |
+| `package`, `android:label` | `id` (`-` becomes `_`), `title` | the app's identity |
 | `versionCode` | the crate's version: `major * 1000000 + minor * 1000 + patch` | a later version must have a larger code |
 | `minSdkVersion` 30 | the engine | Android 11: the first with the window-inset calls the safe area and the keyboard come from |
 | `targetSdkVersion` 36 | the engine | Android 16, what it was checked on |
@@ -130,7 +130,7 @@ bundletool install-apks --apks game.apks   # on the phone or emulator adb sees
 Android starts the game's library in a process of its own. The engine's
 `android_main` (android-activity's entry point, through winit) runs the
 program's `main`, so the game's code is the same as on a desktop:
-`Game::new(...).run(...)`. What the game prints goes to the log, tag
+`Game::new(...).setup(...).run()`. What the game prints goes to the log, tag
 `ponko` (`adb logcat -s ponko`). The process's home folder is the app's
 files folder and its temporary folder the app's cache.
 
@@ -217,7 +217,7 @@ draw every app edge to edge); upright on the emulated Pixel 7 that leaves
 gesture bar). Turned, the cutout's inset moves to the side it is on.
 
 Turning the phone resizes the window, with no restart: the game sees a new
-`ctx.window_size()` and safe area. `orientation` in the metadata limits
+`ctx.window_size()` and safe area. `"orientation"` in the project's `"package"` limits
 which ways it turns. Tablets and foldables give the game any size,
 including split screen; Android 16 honors a game's orientation there.
 
@@ -271,18 +271,13 @@ Debug builds on the emulator crash in its Vulkan driver, which fails on
 the names wgpu gives its objects in debug builds; packages are release
 builds, which run.
 
-**A phone's settings.** There is no separate mobile preset, and the
-engine doesn't pick one for a phone: a 3D game starts with the same scene
-settings as on a desktop. Choose in setup. `GraphicsQuality::Low`
-(`ctx.scene3d.set_quality(GraphicsQuality::Low)`: two-thirds render scale
-with sharpening, two shadow cascades, no ambient occlusion, reflections or
-global illumination; [Graphics quality](3d.md#graphics-quality)) is the
-usual start for a phone. To let the
+**A phone's settings.** A 3D game starts a phone at `GraphicsQuality::Medium`
+(`Low` where its GPU has only the least), times its first frames and goes
+lower if they take too long ([Graphics quality](3d.md#graphics-quality)); it
+needs no setting. To let the
 [quality autotuner](3d.md#optional-scene-quality-autotuning) move the
-render scale and shadow resolution to hold the frame rate instead, turn it
-on with `ctx.scene3d.set_quality_autotune`. `set_quality` pins those two
-settings, so after a preset the autotuner leaves them where the preset put
-them. 2D games need nothing. Phones keep a frame rate only as long as they stay cool, so check
+render scale and shadow resolution to hold the frame rate as the phone warms
+up, turn it on with `ctx.scene3d.set_quality_autotune`. 2D games need nothing. Phones keep a frame rate only as long as they stay cool, so check
 on a phone over minutes, not seconds.
 
 ## Checking on the emulator

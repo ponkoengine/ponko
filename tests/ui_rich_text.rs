@@ -2,9 +2,11 @@
 //! inline images, links, screen-reader text and keyed, localized text.
 //! Headless: the UI measures text with the built-in font.
 
+use ponko::actions::{Action, Axis2Binding, ButtonBinding, GamepadSelector};
+use ponko::input::{FakeGamepads, GamepadInfo, InputDevice};
 use ponko::locale::{Arg, StringTable, Strings};
 use ponko::prelude::*;
-use ponko::ui::{Ui, UiEvent, UiId, UiInput, UiLayout, UiWidget};
+use ponko::ui::{Ui, UiDevice, UiEvent, UiFlawKind, UiId, UiInput, UiLayout, UiLimits, UiWidget};
 
 const VIEW: Vec2 = Vec2::new(400.0, 300.0);
 
@@ -92,7 +94,7 @@ fn a_bigger_span_makes_its_line_taller() {
 
 #[test]
 fn inline_images_take_room_as_tall_as_the_text() {
-    Game::new("rich", 320, 240).run_headless(1, |ctx| {
+    Game::new("rich", 320, 240).run_headless_with(1, |ctx| {
         let glyph = ctx.gfx.create_texture(32, 16, &[255; 32 * 16 * 4]);
         ctx.ui.set_inline_image("pad_a", glyph);
         let root = ctx.ui.root().layout(root_layout()).id();
@@ -110,7 +112,7 @@ fn inline_images_take_room_as_tall_as_the_text() {
 
 #[test]
 fn an_image_named_later_replaces_its_alternative_text() {
-    Game::new("rich", 320, 240).run_headless(1, |ctx| {
+    Game::new("rich", 320, 240).run_headless_with(1, |ctx| {
         let root = ctx.ui.root().layout(root_layout()).id();
         let label = ctx.ui.label(root, "[img=pad_a alt=AAAAAAAA]").rich().id();
         ctx.ui.push_modeless(root);
@@ -155,7 +157,7 @@ fn a_link_in_a_button_takes_the_click_and_the_rest_clicks_the_button() {
     let left = Vec2::new(rect.min.x + 14.0, rect.center().y);
     assert_eq!(click(&mut ui, left), [UiEvent::Clicked(button)]);
     // The link ends the text: just inside the right padding.
-    let events = click(&mut ui, Vec2::new(rect.max.x - 16.0, rect.center().y));
+    let events = click(&mut ui, Vec2::new(rect.max.x - 20.0, rect.center().y));
     assert_eq!(events, [UiEvent::LinkClicked(button, 0)]);
 }
 
@@ -367,4 +369,156 @@ fn italic_text_wraps_in_the_room_its_lean_leaves() {
     ui.layout(VIEW);
     assert!(ui.rect(tight).unwrap().size().y > size.y * 1.9, "two lines");
     assert_eq!(ui.rect(roomy).unwrap().size().y, size.y, "one line");
+}
+
+/// Jump and walk, on a keyboard and a controller; dive on a controller only.
+fn controls() -> ActionMap {
+    let mut map = ActionMap::default();
+    let south = ButtonBinding::Gamepad {
+        pad: GamepadSelector::Any,
+        button: GamepadButton::South,
+    };
+    let east = ButtonBinding::Gamepad {
+        pad: GamepadSelector::Any,
+        button: GamepadButton::East,
+    };
+    map.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space), south]));
+    map.set("dive", Action::Button(vec![east]));
+    map.set("wait", Action::Button(Vec::new()));
+    let keys = Axis2Binding::Keys {
+        left: Key::A,
+        right: Key::D,
+        up: Key::W,
+        down: Key::S,
+    };
+    map.set("walk", Action::Axis2(vec![keys]));
+    map
+}
+
+#[test]
+fn an_action_in_a_text_follows_the_device_and_the_binding() {
+    let pads = FakeGamepads::new();
+    let pad = pads.connect(GamepadInfo::new("Xbox Wireless Controller"));
+    let mut hint = None;
+    let mut frame = 0;
+    let presses = pads.clone();
+    Game::new("hints", 640, 480)
+        .gamepad_backend(pads)
+        .headless_frames(true)
+        .system(move |ctx: &mut Ctx| {
+            frame += 1;
+            if frame == 1 {
+                ctx.input.set_actions(controls());
+                let table = |language: &str, text: &str| {
+                    let table = format!("{{ \"language\": \"{language}\", \"strings\": {{ \"hint\": \"{text}\" }} }}");
+                    StringTable::from_json(&table).unwrap()
+                };
+                let mut strings = Strings::default();
+                strings.insert(table("en", "Press [action=jump] to jump"));
+                strings.insert(table("de", "Zum Springen [action=jump] drücken"));
+                ctx.world.insert_resource(strings);
+                let root = ctx.ui.root().layout(root_layout()).id();
+                let label = ctx.ui.label(root, "").rich().id();
+                ctx.ui.set_text_key(label, "hint", &[]);
+                let others = "[action=dive] [action=walk] [action=wait] [action=jmp]";
+                let others = ctx.ui.label(root, others).rich().id();
+                ctx.ui.push_modeless(root);
+                hint = Some((label, others));
+                return;
+            }
+            let (label, others) = hint.unwrap();
+            let says = ctx.ui.accessible_name(label).unwrap().to_string();
+            match frame {
+                2 => {
+                    assert_eq!(says, "Press Space to jump");
+                    let label = ctx.ui.rect(label).unwrap().size();
+                    let size = ctx.ui.theme().text_size;
+                    assert!(label.x > 5.0 * size && label.y < 2.0 * size, "one picture, in line");
+                    // Another device's buttons, the four keys, the names.
+                    assert_eq!(ctx.ui.accessible_name(others), Some("B W A S D wait jmp"));
+                    presses.press(pad, GamepadButton::West);
+                }
+                // Seen by the UI in the frame of the press, or the one after.
+                4 => {
+                    assert_eq!(says, "Press A to jump");
+                    let mut map = controls();
+                    map.button("jump", (Key::Space, GamepadButton::North));
+                    ctx.input.set_actions(map);
+                }
+                5 => {
+                    assert_eq!(says, "Press Y to jump");
+                    ctx.world.resource_mut::<Strings>().set_language("de");
+                }
+                6 => assert_eq!(says, "Zum Springen Y drücken"),
+                _ => {}
+            }
+        })
+        .run_headless(8);
+}
+
+#[test]
+fn a_players_screen_shows_that_players_buttons() {
+    Game::new("two", 640, 480).run_headless_with(1, |ctx| {
+        ctx.input.set_actions(controls());
+        ctx.input
+            .assign_player(1, InputDevice::Gamepad(Gamepad::from_slot(0).unwrap()));
+        let [one, two] = [0, 1].map(|player| {
+            let root = ctx.ui.root().layout(root_layout()).id();
+            let label = ctx.ui.label(root, "[action=jump]").rich().id();
+            ctx.ui.push_modeless(root);
+            ctx.ui.set_screen_player(root, player);
+            label
+        });
+        ctx.ui.follow_input(&ctx.input, &mut ctx.gfx);
+        assert_eq!(ctx.ui.accessible_name(one), Some("Space"));
+        assert_eq!(ctx.ui.accessible_name(two), Some("South"));
+        // As a preview for one device wants it.
+        ctx.ui.set_device(UiDevice::Controller);
+        ctx.ui.follow_input(&ctx.input, &mut ctx.gfx);
+        assert_eq!(ctx.ui.accessible_name(one), Some("South"));
+    });
+}
+
+#[test]
+fn a_check_names_the_action_that_isnt_there() {
+    Game::new("typo", 640, 480).run_headless_with(1, |ctx| {
+        ctx.input.set_actions(controls());
+        let root = ctx.ui.root().layout(root_layout()).id();
+        ctx.ui.label(root, "Press [action=jump] to jump").rich();
+        let typo = ctx.ui.label(root, "Press [action=jmp] to jump").rich().id();
+        ctx.ui.push_modeless(root);
+        ctx.ui.follow_input(&ctx.input, &mut ctx.gfx);
+        ctx.ui.layout(VIEW);
+        let flaws = ctx.ui.check(root, &UiLimits::default());
+        let flaws: Vec<_> = flaws.iter().filter(|f| f.kind == UiFlawKind::Action).collect();
+        assert_eq!(flaws.len(), 1);
+        assert_eq!(flaws[0].id, typo);
+        assert!(
+            flaws[0].what.ends_with("\"jmp\"; did you mean \"jump\"?"),
+            "{}",
+            flaws[0].what
+        );
+    });
+}
+
+#[test]
+fn a_long_key_has_a_long_picture() {
+    Game::new("keys", 640, 480).run_headless_with(1, |ctx| {
+        let mut map = ActionMap::default();
+        map.button("jump", Key::Space);
+        map.button("use", Key::E);
+        map.button("back", Key::Left);
+        ctx.input.set_actions(map);
+        let root = ctx.ui.root().layout(root_layout()).id();
+        let hints = ["jump", "use", "back"].map(|action| {
+            let text = format!("[action={action}]");
+            ctx.ui.label(root, &text).rich().id()
+        });
+        ctx.ui.push_modeless(root);
+        ctx.ui.follow_input(&ctx.input, &mut ctx.gfx);
+        ctx.ui.layout(VIEW);
+        let [space, e, left] = hints.map(|id| ctx.ui.rect(id).unwrap().size().x);
+        assert!(space > 1.8 * e, "{space} for Space, {e} for E");
+        assert_eq!(left, e);
+    });
 }

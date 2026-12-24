@@ -58,7 +58,7 @@ fn holding_the_clock_keeps_the_sun_still() {
 
 #[test]
 fn the_keys_step_the_cloud_cover_and_quality() {
-    Game::new("sky kit", 64, 64).run_headless(1, |ctx| {
+    Game::new("sky kit", 64, 64).run_headless_with(1, |ctx| {
         scene::setup(ctx, 12.0);
         let kit = |ctx: &Ctx| ctx.scene3d.sky.kit.unwrap();
         assert_eq!(kit(ctx).clouds.coverage, scene::COVERS[1]);

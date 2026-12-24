@@ -1,0 +1,13 @@
+{
+  "format": "ponko-project",
+  "version": 1,
+  "title": "Lantern Yard",
+  "id": "dev.ponko.lantern-yard",
+  "window": {
+    "size": [1280, 720]
+  },
+  "package": {
+    "assets": ["assets/tutorial_3d"],
+    "files": ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]
+  }
+}

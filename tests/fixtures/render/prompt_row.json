@@ -12,6 +12,6 @@
   "adapter": "Apple M4 Max",
   "backend": "Metal",
   "driver": "unknown",
-  "checksum": "1f5a0d072f8985c8",
-  "reason": "new prompt row reference"
+  "checksum": "c58cf1cb13037145",
+  "reason": "text over the game has a soft contrasting edge (#1306)"
 }

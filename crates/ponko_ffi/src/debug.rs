@@ -114,6 +114,9 @@ unsafe fn with_style_ex(
     style: *const PonkoDebugStyleEx,
     draw: impl FnOnce(&PonkoDebugStyle) -> PonkoStatus,
 ) -> PonkoStatus {
+    if style.is_null() {
+        return draw(&ponko_debug_style_default());
+    }
     // SAFETY: the caller passes null or a readable descriptor.
     let style = match unsafe { read_desc(style, PonkoDebugStyleEx::default()) } {
         Ok(style) => style,
@@ -137,8 +140,8 @@ unsafe fn with_style_ex(
 }
 
 /// Returns `style` with its 2D points in `space` (Rust `DebugShape::space`),
-/// every other setting as it was: the same `PonkoDrawSpace` sprite draws
-/// take (`ponko_draw_params_with_space`). 3D shapes stay in the 3D world.
+/// every other setting as it was: the choice sprite draws have in
+/// `PonkoDrawParams::screen`. 3D shapes stay in the 3D world.
 /// ```
 /// use ponko_ffi::*;
 /// let s = ponko_debug_style_with_space(ponko_debug_style_default(), PonkoDrawSpace::PONKO_DRAW_SPACE_SCREEN);
@@ -386,19 +389,10 @@ pub unsafe extern "C" fn ponko_ctx_debug_stats(ctx: *mut PonkoCtx, out_stats: *m
     })
 }
 
-/// A 2D line from `a` to `b` (world units, or pixels with `style->screen`).
-/// ```
-/// use ponko_ffi::*;
-/// let (a, b) = (PonkoVec2 { x: 0.0, y: 0.0 }, PonkoVec2 { x: 1.0, y: 0.0 });
-/// let red = PonkoColor { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
-/// let status = unsafe { ponko_ctx_debug_line2d(std::ptr::null_mut(), a, b, red, std::ptr::null()) };
-/// assert_eq!(status, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
+/// `ponko_ctx_debug_line2d_ex`, its descriptor read.
 /// # Safety
-/// `ctx` null or live; `style` null or live.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_line2d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_debug_line2d(
+/// As `ponko_ctx_debug_line2d_ex`.
+pub(crate) unsafe fn debug_line2d(
     ctx: *mut PonkoCtx,
     a: PonkoVec2,
     b: PonkoVec2,
@@ -408,12 +402,10 @@ pub unsafe extern "C" fn ponko_ctx_debug_line2d(
     shape!(ctx, style, |d| d.line(v2(a), v2(b), rgba(color)))
 }
 
-/// A 2D line from `origin` along `direction` (its length is the line's).
+/// `ponko_ctx_debug_ray2d_ex`, its descriptor read.
 /// # Safety
-/// `ctx` null or live; `style` null or live.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_ray2d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_debug_ray2d(
+/// As `ponko_ctx_debug_ray2d_ex`.
+pub(crate) unsafe fn debug_ray2d(
     ctx: *mut PonkoCtx,
     origin: PonkoVec2,
     direction: PonkoVec2,
@@ -423,12 +415,10 @@ pub unsafe extern "C" fn ponko_ctx_debug_ray2d(
     shape!(ctx, style, |d| d.ray(v2(origin), v2(direction), rgba(color)))
 }
 
-/// A 2D arrow from `from` to `to`, its head at `to`.
+/// `ponko_ctx_debug_arrow2d_ex`, its descriptor read.
 /// # Safety
-/// `ctx` null or live; `style` null or live.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_arrow2d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_debug_arrow2d(
+/// As `ponko_ctx_debug_arrow2d_ex`.
+pub(crate) unsafe fn debug_arrow2d(
     ctx: *mut PonkoCtx,
     from: PonkoVec2,
     to: PonkoVec2,
@@ -438,12 +428,10 @@ pub unsafe extern "C" fn ponko_ctx_debug_arrow2d(
     shape!(ctx, style, |d| d.arrow(v2(from), v2(to), rgba(color)))
 }
 
-/// A 2D rectangle `size` wide and high around `center`.
+/// `ponko_ctx_debug_box2d_ex`, its descriptor read.
 /// # Safety
-/// `ctx` null or live; `style` null or live.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_box2d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_debug_box2d(
+/// As `ponko_ctx_debug_box2d_ex`.
+pub(crate) unsafe fn debug_box2d(
     ctx: *mut PonkoCtx,
     center: PonkoVec2,
     size: PonkoVec2,
@@ -453,12 +441,10 @@ pub unsafe extern "C" fn ponko_ctx_debug_box2d(
     shape!(ctx, style, |d| d.aabb(v2(center), v2(size), rgba(color)))
 }
 
-/// A 2D circle.
+/// `ponko_ctx_debug_circle2d_ex`, its descriptor read.
 /// # Safety
-/// `ctx` null or live; `style` null or live.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_circle2d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_debug_circle2d(
+/// As `ponko_ctx_debug_circle2d_ex`.
+pub(crate) unsafe fn debug_circle2d(
     ctx: *mut PonkoCtx,
     center: PonkoVec2,
     radius: f32,
@@ -468,12 +454,10 @@ pub unsafe extern "C" fn ponko_ctx_debug_circle2d(
     shape!(ctx, style, |d| d.circle(v2(center), radius, rgba(color)))
 }
 
-/// A 2D capsule: the points within `radius` of the segment from `a` to `b`.
+/// `ponko_ctx_debug_capsule2d_ex`, its descriptor read.
 /// # Safety
-/// `ctx` null or live; `style` null or live.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_capsule2d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_debug_capsule2d(
+/// As `ponko_ctx_debug_capsule2d_ex`.
+pub(crate) unsafe fn debug_capsule2d(
     ctx: *mut PonkoCtx,
     a: PonkoVec2,
     b: PonkoVec2,
@@ -484,13 +468,10 @@ pub unsafe extern "C" fn ponko_ctx_debug_capsule2d(
     shape!(ctx, style, |d| d.capsule(v2(a), v2(b), radius, rgba(color)))
 }
 
-/// 2D lines through `count` points, back to the first when `closed`.
+/// `ponko_ctx_debug_polyline2d_ex`, its descriptor read.
 /// # Safety
-/// `ctx` null or live; `points` holds `count` values (null when 0);
-/// `style` null or live.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_polyline2d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_debug_polyline2d(
+/// As `ponko_ctx_debug_polyline2d_ex`.
+pub(crate) unsafe fn debug_polyline2d(
     ctx: *mut PonkoCtx,
     points: *const PonkoVec2,
     count: usize,
@@ -511,12 +492,10 @@ pub unsafe extern "C" fn ponko_ctx_debug_polyline2d(
     shape!(ctx, style, |d| d.polyline(points, closed, rgba(color)))
 }
 
-/// A 2D grid of `cells` by `cells` squares of side `cell` around `center`.
+/// `ponko_ctx_debug_grid2d_ex`, its descriptor read.
 /// # Safety
-/// `ctx` null or live; `style` null or live.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_grid2d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_debug_grid2d(
+/// As `ponko_ctx_debug_grid2d_ex`.
+pub(crate) unsafe fn debug_grid2d(
     ctx: *mut PonkoCtx,
     center: PonkoVec2,
     cell: f32,
@@ -527,12 +506,10 @@ pub unsafe extern "C" fn ponko_ctx_debug_grid2d(
     shape!(ctx, style, |d| d.grid(v2(center), cell, cells, rgba(color)))
 }
 
-/// A text label whose top-left corner is at the 2D point `at`.
+/// `ponko_ctx_debug_text2d_ex`, its descriptor read.
 /// # Safety
-/// `ctx` null or live; `label` NUL-terminated UTF-8; `style` null or live.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_text2d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_debug_text2d(
+/// As `ponko_ctx_debug_text2d_ex`.
+pub(crate) unsafe fn debug_text2d(
     ctx: *mut PonkoCtx,
     at: PonkoVec2,
     label: *const c_char,
@@ -547,10 +524,10 @@ pub unsafe extern "C" fn ponko_ctx_debug_text2d(
     shape!(ctx, style, |d| d.text(v2(at), label, rgba(color)))
 }
 
-/// Like `ponko_ctx_debug_line2d`, with a versioned 2D style.
+/// A 2D line from `a` to `b` (world units, or pixels with `style->screen`).
 /// # Safety
-/// `ctx` null or live; `style` null or readable for its initialized header's stated size.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// `ctx` null or live; `style` null or readable for its initialized header's
+/// stated size.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_line2d_ex(
     ctx: *mut PonkoCtx,
@@ -560,13 +537,13 @@ pub unsafe extern "C" fn ponko_ctx_debug_line2d_ex(
     style: *const PonkoDebugStyleEx,
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    unsafe { with_style_ex(style, |s| ponko_ctx_debug_line2d(ctx, a, b, color, s)) }
+    unsafe { with_style_ex(style, |s| debug_line2d(ctx, a, b, color, s)) }
 }
 
-/// Like `ponko_ctx_debug_ray2d`, with a versioned 2D style.
+/// A 2D line from `origin` along `direction` (its length is the line's).
 /// # Safety
-/// `ctx` null or live; `style` null or readable for its initialized header's stated size.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// `ctx` null or live; `style` null or readable for its initialized header's
+/// stated size.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_ray2d_ex(
     ctx: *mut PonkoCtx,
@@ -576,13 +553,13 @@ pub unsafe extern "C" fn ponko_ctx_debug_ray2d_ex(
     style: *const PonkoDebugStyleEx,
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    unsafe { with_style_ex(style, |s| ponko_ctx_debug_ray2d(ctx, origin, direction, color, s)) }
+    unsafe { with_style_ex(style, |s| debug_ray2d(ctx, origin, direction, color, s)) }
 }
 
-/// Like `ponko_ctx_debug_arrow2d`, with a versioned 2D style.
+/// A 2D arrow from `from` to `to`, its head at `to`.
 /// # Safety
-/// `ctx` null or live; `style` null or readable for its initialized header's stated size.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// `ctx` null or live; `style` null or readable for its initialized header's
+/// stated size.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_arrow2d_ex(
     ctx: *mut PonkoCtx,
@@ -592,13 +569,13 @@ pub unsafe extern "C" fn ponko_ctx_debug_arrow2d_ex(
     style: *const PonkoDebugStyleEx,
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    unsafe { with_style_ex(style, |s| ponko_ctx_debug_arrow2d(ctx, from, to, color, s)) }
+    unsafe { with_style_ex(style, |s| debug_arrow2d(ctx, from, to, color, s)) }
 }
 
-/// Like `ponko_ctx_debug_box2d`, with a versioned 2D style.
+/// A 2D rectangle `size` wide and high around `center`.
 /// # Safety
-/// `ctx` null or live; `style` null or readable for its initialized header's stated size.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// `ctx` null or live; `style` null or readable for its initialized header's
+/// stated size.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_box2d_ex(
     ctx: *mut PonkoCtx,
@@ -608,13 +585,13 @@ pub unsafe extern "C" fn ponko_ctx_debug_box2d_ex(
     style: *const PonkoDebugStyleEx,
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    unsafe { with_style_ex(style, |s| ponko_ctx_debug_box2d(ctx, center, size, color, s)) }
+    unsafe { with_style_ex(style, |s| debug_box2d(ctx, center, size, color, s)) }
 }
 
-/// Like `ponko_ctx_debug_circle2d`, with a versioned 2D style.
+/// A 2D circle.
 /// # Safety
-/// `ctx` null or live; `style` null or readable for its initialized header's stated size.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// `ctx` null or live; `style` null or readable for its initialized header's
+/// stated size.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_circle2d_ex(
     ctx: *mut PonkoCtx,
@@ -624,13 +601,13 @@ pub unsafe extern "C" fn ponko_ctx_debug_circle2d_ex(
     style: *const PonkoDebugStyleEx,
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    unsafe { with_style_ex(style, |s| ponko_ctx_debug_circle2d(ctx, center, radius, color, s)) }
+    unsafe { with_style_ex(style, |s| debug_circle2d(ctx, center, radius, color, s)) }
 }
 
-/// Like `ponko_ctx_debug_capsule2d`, with a versioned 2D style.
+/// A 2D capsule: the points within `radius` of the segment from `a` to `b`.
 /// # Safety
-/// `ctx` null or live; `style` null or readable for its initialized header's stated size.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// `ctx` null or live; `style` null or readable for its initialized header's
+/// stated size.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_capsule2d_ex(
     ctx: *mut PonkoCtx,
@@ -641,13 +618,13 @@ pub unsafe extern "C" fn ponko_ctx_debug_capsule2d_ex(
     style: *const PonkoDebugStyleEx,
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    unsafe { with_style_ex(style, |s| ponko_ctx_debug_capsule2d(ctx, a, b, radius, color, s)) }
+    unsafe { with_style_ex(style, |s| debug_capsule2d(ctx, a, b, radius, color, s)) }
 }
 
-/// Like `ponko_ctx_debug_polyline2d`, with a versioned 2D style.
+/// 2D lines through `count` points, back to the first when `closed`.
 /// # Safety
-/// `ctx` null or live; `style` null or readable for its initialized header's stated size. `points` holds `count` values (null when 0).
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// `ctx` null or live; `style` null or readable for its initialized header's
+/// stated size. `points` holds `count` values (null when 0).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_polyline2d_ex(
     ctx: *mut PonkoCtx,
@@ -658,17 +635,13 @@ pub unsafe extern "C" fn ponko_ctx_debug_polyline2d_ex(
     style: *const PonkoDebugStyleEx,
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    unsafe {
-        with_style_ex(style, |s| {
-            ponko_ctx_debug_polyline2d(ctx, points, count, closed, color, s)
-        })
-    }
+    unsafe { with_style_ex(style, |s| debug_polyline2d(ctx, points, count, closed, color, s)) }
 }
 
-/// Like `ponko_ctx_debug_grid2d`, with a versioned 2D style.
+/// A 2D grid of `cells` by `cells` squares of side `cell` around `center`.
 /// # Safety
-/// `ctx` null or live; `style` null or readable for its initialized header's stated size.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// `ctx` null or live; `style` null or readable for its initialized header's
+/// stated size.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_grid2d_ex(
     ctx: *mut PonkoCtx,
@@ -679,13 +652,13 @@ pub unsafe extern "C" fn ponko_ctx_debug_grid2d_ex(
     style: *const PonkoDebugStyleEx,
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    unsafe { with_style_ex(style, |s| ponko_ctx_debug_grid2d(ctx, center, cell, cells, color, s)) }
+    unsafe { with_style_ex(style, |s| debug_grid2d(ctx, center, cell, cells, color, s)) }
 }
 
-/// Like `ponko_ctx_debug_text2d`, with a versioned 2D style.
+/// A text label whose top-left corner is at the 2D point `at`.
 /// # Safety
-/// `ctx` null or live; `style` null or readable for its initialized header's stated size. `label` is NUL-terminated UTF-8.
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
+/// `ctx` null or live; `style` null or readable for its initialized header's
+/// stated size. `label` is NUL-terminated UTF-8.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_text2d_ex(
     ctx: *mut PonkoCtx,
@@ -695,7 +668,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_text2d_ex(
     style: *const PonkoDebugStyleEx,
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    unsafe { with_style_ex(style, |s| ponko_ctx_debug_text2d(ctx, at, label, color, s)) }
+    unsafe { with_style_ex(style, |s| debug_text2d(ctx, at, label, color, s)) }
 }
 
 /// A 3D line from `a` to `b`.

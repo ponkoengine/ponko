@@ -29,14 +29,15 @@
 //!   draws between (moved, not made again: contacts, velocities and sleep
 //!   carry on);
 //! - sounds playing at a fixed place;
+//! - a [`FogOfWar`](crate::fog::FogOfWar) over the ground;
 //! - with the `navmesh` feature, the `d3::NavMesh` resource (its queries
 //!   and obstacles turn positions by the shift, with nothing baked again),
 //!   every `d3::NavAgent`'s destination and path, and every
-//!   `d3::NavObstacle`;
+//!   `d3::NavObstacle` and `d3::NavLink`;
 //! - the renderer: instance batches and instance cells, crowds (their
 //!   clips play on), 3D particles,
 //!   [`Trail3D`](crate::d3::Trail) points, the sky kit's clouds, the
-//!   terrain height map, far
+//!   terrain height map, baked lighting's probes, far
 //!   terrain's meshes, and what the renderer keeps from the last frame.
 //!   A [`LargeTerrain`](crate::terrain::LargeTerrain)'s tiles are entities,
 //!   so they move with the transforms, and its next update reads the new
@@ -91,7 +92,7 @@
 //! use ponko::prelude::*;
 //! use ponko::math::DVec3;
 //! use ponko::origin::OriginShifted;
-//! Game::new("far", 1, 1).run_headless(0, |ctx| {
+//! Game::new("far", 1, 1).run_headless_with(0, |ctx| {
 //!     let tree = ctx.world.spawn((d3::Transform::at(vec3(9000.0, 0.0, 5.0)),));
 //!     ctx.scene3d.camera.position = vec3(9000.0, 2.0, 0.0);
 //!     ponko::origin::shift(ctx, vec3(8192.0, 0.0, 0.0));
@@ -171,7 +172,7 @@ impl WorldOrigin {
 /// use ponko::prelude::*;
 /// use ponko::math::DVec3;
 /// use ponko::origin::OriginShifted;
-/// Game::new("far", 1, 1).run_headless(0, |ctx| {
+/// Game::new("far", 1, 1).run_headless_with(0, |ctx| {
 ///     ponko::origin::shift(ctx, vec3(0.0, 0.0, 4096.0));
 ///     let shift = ctx.events.read::<OriginShifted>()[0];
 ///     assert_eq!(shift.delta, vec3(0.0, 0.0, 4096.0));
@@ -224,7 +225,7 @@ pub(crate) fn step_toward(focus: Vec3, radius: f32) -> Option<Vec3> {
 ///
 /// ```
 /// use ponko::prelude::*;
-/// Game::new("far", 1, 1).run_headless(0, |ctx| {
+/// Game::new("far", 1, 1).run_headless_with(0, |ctx| {
 ///     let e = ctx.world.spawn((d3::Transform::at(vec3(5000.0, 0.0, 0.0)),));
 ///     ponko::origin::shift(ctx, vec3(4096.0, 0.0, 0.0));
 ///     assert_eq!(ctx.world.get::<d3::Transform>(e).unwrap().position.x, 904.0);
@@ -237,17 +238,23 @@ pub fn shift(ctx: &mut Ctx, delta: Vec3) {
     crate::profile_scope!("shift_origin");
     ctx.world
         .query::<&mut crate::d3::Transform>()
+        .include_disabled()
         .for_each(|t| t.position -= delta);
     ctx.world
         .query::<&mut crate::d3::ParticleEmitter>()
+        .include_disabled()
         .for_each(|e| e.shift_origin(delta));
     ctx.world
         .query::<&mut crate::d3::Trail>()
+        .include_disabled()
         .for_each(|t| t.shift_origin(delta));
     if let Some(rig) = ctx.world.get_resource_mut::<crate::d3::OrbitCamera>() {
         rig.shift_origin(delta);
     }
     if let Some(rig) = ctx.world.get_resource_mut::<crate::d3::ThirdPersonCamera>() {
+        rig.shift_origin(delta);
+    }
+    if let Some(rig) = ctx.world.get_resource_mut::<crate::d3::MapCamera>() {
         rig.shift_origin(delta);
     }
     ctx.debug.shift_origin(delta);
@@ -270,7 +277,16 @@ pub fn shift(ctx: &mut Ctx, delta: Vec3) {
         }
     }
     #[cfg(feature = "physics3d")]
-    ctx.physics3d.shift_origin(delta);
+    {
+        ctx.physics3d.shift_origin(delta);
+        ctx.roofs.clear(); // looked for again from the new origin
+        ctx.scene3d.roofs.clear();
+    }
+    crate::hierarchy::shift_drawn(&mut ctx.world, delta);
+    crate::smooth::shift_origin(&mut ctx.world, delta);
+    if let Some(fog) = ctx.world.get_resource_mut::<crate::fog::FogOfWar>() {
+        fog.shift_origin(delta);
+    }
     #[cfg(feature = "navmesh")]
     {
         if let Some(nav) = ctx.world.get_resource_mut::<crate::d3::NavMesh>() {
@@ -278,10 +294,16 @@ pub fn shift(ctx: &mut Ctx, delta: Vec3) {
         }
         ctx.world
             .query::<&mut crate::d3::NavAgent>()
+            .include_disabled()
             .for_each(|a| a.shift_origin(delta));
         ctx.world
             .query::<&mut crate::d3::NavObstacle>()
+            .include_disabled()
             .for_each(|o| o.shift_origin(delta));
+        ctx.world
+            .query::<&mut crate::d3::NavLink>()
+            .include_disabled()
+            .for_each(|link| link.shift_origin(delta));
     }
     ctx.audio.shift_origin(delta);
     ctx.gfx.shift_origin(delta);
@@ -299,7 +321,7 @@ pub fn shift(ctx: &mut Ctx, delta: Vec3) {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::origin;
-/// Game::new("far", 1, 1).run_headless(0, |ctx| {
+/// Game::new("far", 1, 1).run_headless_with(0, |ctx| {
 ///     assert_eq!(origin::keep_near(ctx, vec3(3000.0, 0.0, 0.0), 4000.0), None);
 ///     assert_eq!(origin::keep_near(ctx, vec3(5000.0, 0.0, 0.0), 4000.0), Some(vec3(4096.0, 0.0, 0.0)));
 ///     assert_eq!(ctx.gfx.world_origin().position().x, 4096.0);
@@ -311,13 +333,16 @@ pub fn keep_near(ctx: &mut Ctx, focus: Vec3, radius: f32) -> Option<Vec3> {
     Some(delta)
 }
 
+/// # Large worlds
+///
+/// Where the 3D coordinates sit in a larger world. See [`ponko::origin`](crate::origin).
 impl crate::gfx::Graphics {
     /// Where the game's 3D coordinates sit in a larger world; it moves only
     /// with [`origin::shift`](shift). See [`ponko::origin`](crate::origin).
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("far", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("far", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.gfx.world_origin().shifts(), 0);
     /// });
     /// ```
@@ -336,7 +361,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("far", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("far", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.gfx.set_camera_relative(true);
     ///     assert!(ctx.gfx.camera_relative());
     ///     ctx.scene3d.camera.position = vec3(200_000.0, 2.0, 0.0);
@@ -398,7 +423,7 @@ mod tests {
     #[test]
     fn world_space_particles_and_trail_points_move_with_the_origin() {
         // Particles and trails simulate in frame systems, so drive them by hand.
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let settings = crate::d3::ParticleSettings::default().with_max_particles(64);
             let mut emitter = crate::d3::ParticleEmitter::new(settings);
             let mut trail = crate::d3::Trail::new(10.0, 0.0);
@@ -422,7 +447,7 @@ mod tests {
 
     #[test]
     fn instance_batches_cells_and_their_bounds_move_with_the_origin() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.create_material(MaterialDesc::default());
             let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
             let at = Mat4::from_translation(OLD);
@@ -444,7 +469,7 @@ mod tests {
 
     #[test]
     fn a_streamed_cell_built_before_a_shift_lands_where_it_belongs() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.create_material(MaterialDesc::default());
             let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
             let b = ctx
@@ -463,7 +488,7 @@ mod tests {
 
     #[test]
     fn the_terrain_height_map_moves_its_corner_and_heights() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let desc = crate::terrain::TerrainHeightMapDesc::new(vec2(8000.0, -4100.0), vec2(2000.0, 200.0), [16, 16]);
             ctx.gfx.create_terrain_height_map(&desc).unwrap();
             shift(ctx, vec3(8192.0, 10.0, -4096.0));
@@ -475,7 +500,7 @@ mod tests {
 
     #[test]
     fn sounds_playing_at_a_place_keep_playing_there() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let sound = ctx.audio.create(100, &[0.0; 100]);
             ctx.audio.play_at(sound, OLD, crate::d3::AudioSettings::default());
             shift(ctx, SHIFT);

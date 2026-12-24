@@ -14,16 +14,17 @@ use super::gpu_textures::GpuTextures;
 use super::gpu3d::*;
 use super::memory::{MemoryClass as C, MemoryTally};
 use super::render_test_support as support;
+use super::report::GpuMemory;
 use crate::d3::Transform as Transform3D;
-use crate::handle::INDEX_MASK;
-use crate::perf::GpuMemory;
+use crate::d3::{Effect, ScreenEffect};
 use crate::prelude::*;
 use crate::render::{
-    Compute, ComputePass, Effect, GpuBuffer, InstanceBatch, InstanceCell, Material, MaterialDesc, Mesh, MeshData,
-    Model, ScreenEffect, Shader, TargetCamera,
+    Compute, ComputePass, GpuBuffer, InstanceBatch, InstanceCell, Material, MaterialDesc, Mesh, MeshData, Model,
+    Shader, TargetCamera,
 };
 use crate::terrain::{TextureArray, TextureKind};
 use crate::three::{Frame3D, Scene3D, SkinFrame, SkyLight};
+use ponko_base::slots::INDEX_MASK;
 
 const SIZE: (u32, u32) = (128, 128);
 /// Frames of churn, and how many frames' worth of things are live at once.
@@ -221,11 +222,11 @@ impl Rig {
     }
 
     fn material(&mut self, texture: Texture) -> Material {
-        self.material_of(MaterialDesc {
+        self.material_of(literal!(MaterialDesc {
             texture: Some(texture),
             roughness: 0.8,
             ..Default::default()
-        })
+        }))
     }
 
     fn material_of(&mut self, desc: MaterialDesc) -> Material {
@@ -558,10 +559,10 @@ fn two_thousand_frames_of_churn_bring_gpu_memory_back_to_the_baseline() {
     // What stays all along: a lit ground, and an instance batch whose
     // cells come and go.
     let white = rig.material_of(MaterialDesc::default());
-    let ground_material = rig.material_of(MaterialDesc {
+    let ground_material = rig.material_of(literal!(MaterialDesc {
         color: Color::rgb(0.4, 0.5, 0.4),
         ..Default::default()
-    });
+    }));
     let ground = rig.mesh(&MeshData::plane(20.0), ground_material);
     rig.ctx.world.spawn((Transform3D::at(Vec3::ZERO), Model::new(ground)));
     let cube = MeshData::cube(0.4);
@@ -774,7 +775,7 @@ fn offscreen_mesh_keeps_its_fallbacks_when_resource_slots_are_reused() {
 fn offscreen_soak_draws_a_mesh_before_and_after_surface_changes() {
     let mut frames = 0;
     let game = Game::new("offscreen soak", 64, 64)
-        .bench_offscreen()
+        .draw_offscreen(true)
         .bench_after_frame(move |ctx, _| {
             let stats = ctx.perf.render_stats();
             assert!(stats.triangles > 0, "the offscreen frame drew the setup mesh");
@@ -796,7 +797,7 @@ fn offscreen_soak_draws_a_mesh_before_and_after_surface_changes() {
                 _ => unreachable!("the third observation ended the run"),
             }
         });
-    let world = match game.try_run_headless(10, |ctx| {
+    let world = match game.try_run_headless_with(10, |ctx| {
         let mesh = ctx.gfx.create_plain_mesh(&MeshData::cube(1.0));
         ctx.world.spawn((Transform3D::default(), Model::new(mesh)));
         ctx.scene3d.camera.position = vec3(0.0, 1.0, 3.0);

@@ -23,13 +23,15 @@ fn surface(s: Surface) -> Surface {
 /// their shaded undersides. Returns the cards' centers (left, right).
 fn cards(stage: &mut Stage, shade_left: bool) -> (Vec3, Vec3) {
     let (shader, _) = stage.shader("leaf.wgsl", LEAF);
-    let card = |through: f32| MaterialDesc {
-        color: Color::rgb(0.3, 0.6, 0.15),
-        roughness: 0.9,
-        shader: Some(shader),
-        double_sided: true,
-        custom: [vec4(through, 0.0, 0.0, 0.0), Vec4::ZERO, Vec4::ZERO, Vec4::ZERO],
-        ..Default::default()
+    let card = |through: f32| {
+        literal!(MaterialDesc {
+            color: Color::rgb(0.3, 0.6, 0.15),
+            roughness: 0.9,
+            shader: Some(shader),
+            double_sided: true,
+            custom: [vec4(through, 0.0, 0.0, 0.0), Vec4::ZERO, Vec4::ZERO, Vec4::ZERO],
+            ..Default::default()
+        })
     };
     let leaf = stage.mesh(&MeshData::plane(1.0), card(0.8));
     let opaque = stage.mesh(&MeshData::plane(1.0), card(0.0));
@@ -123,12 +125,14 @@ fn surface(s: Surface) -> Surface {
 fn specular_occlusion_takes_the_reflection_off_and_leaves_the_ambient_light() {
     let Some(mut stage) = Stage::new() else { return };
     let (shader, _) = stage.shader("gloss.wgsl", GLOSS);
-    let tile = |visible: f32| MaterialDesc {
-        color: Color::rgb(0.05, 0.05, 0.05),
-        roughness: 0.1,
-        shader: Some(shader),
-        custom: [vec4(visible, 0.0, 0.0, 0.0), Vec4::ZERO, Vec4::ZERO, Vec4::ZERO],
-        ..Default::default()
+    let tile = |visible: f32| {
+        literal!(MaterialDesc {
+            color: Color::rgb(0.05, 0.05, 0.05),
+            roughness: 0.1,
+            shader: Some(shader),
+            custom: [vec4(visible, 0.0, 0.0, 0.0), Vec4::ZERO, Vec4::ZERO, Vec4::ZERO],
+            ..Default::default()
+        })
     };
     let seen = stage.mesh(&MeshData::plane(2.0), tile(1.0));
     let hidden = stage.mesh(&MeshData::plane(2.0), tile(0.0));

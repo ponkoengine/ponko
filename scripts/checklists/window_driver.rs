@@ -27,7 +27,7 @@ fn main() {
     let mut icon = 0_usize;
     Game::new("Ponko: window checks", 800, 600)
         .restore_window_settings(true)
-        .run(move |ctx: &mut Ctx| {
+        .setup(move |ctx: &mut Ctx| {
             if ctx.input.key_pressed(Key::F1) {
                 let next = match ctx.window.mode() {
                     WindowMode::Windowed => WindowMode::Borderless(None),
@@ -53,8 +53,8 @@ fn main() {
                 println!("set_always_on_top({on_top}) -> {:?}", ctx.window.set_always_on_top(on_top));
             }
             if ctx.input.key_pressed(Key::F4) {
-                grab = (grab + 1) % 3;
-                let mode = [CursorGrab::None, CursorGrab::Confined, CursorGrab::Locked][grab];
+                grab = (grab + 1) % 2;
+                let mode = [CursorGrab::None, CursorGrab::Confined][grab];
                 println!("set_cursor_grab({mode:?}) -> {:?}", ctx.window.set_cursor_grab(mode));
             }
             if ctx.input.key_pressed(Key::F5) {
@@ -78,5 +78,5 @@ fn main() {
             if ctx.input.key_pressed(Key::Escape) {
                 ctx.quit();
             }
-        });
+        }).run();
 }

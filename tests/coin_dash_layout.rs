@@ -85,6 +85,8 @@ struct Seen {
     text: Vec<Placed>,
     /// The on-screen pause button, in window pixels, while it is up.
     pause: Option<Rect>,
+    /// The pause menu, while it is up.
+    menu: Option<Rect>,
 }
 
 fn look(ctx: &mut Ctx) -> Seen {
@@ -101,7 +103,9 @@ fn look(ctx: &mut Ctx) -> Seen {
         let id = ctx.ui.find("touch.pause").expect("the pause button");
         ctx.ui.rect(id).expect("laid out")
     });
+    let menu = ctx.ui.file_screen(PAUSE_MENU).and_then(|id| ctx.ui.rect(id));
     Seen {
+        menu,
         screen: screen(&ctx.world),
         safe: ctx.window.safe_area(),
         arena: Rect {
@@ -137,10 +141,11 @@ fn play(size: Vec2, insets: SafeInsets, touch: bool, scenario: InputScenario) ->
         .headless_frames(true)
         .sim_system(|ctx: &mut Ctx| {
             let tick = ctx.time.sim_tick();
-            let intent = ctx.world.resource_mut::<Intent>();
+            // Not by keys: a pressed key puts the on-screen controls away.
             match tick {
-                60 => intent.confirm = true,
-                101 | 141 => intent.pause = true,
+                60 => ctx.set_state(Screen::Playing),
+                101 => ctx.push_state(Screen::Paused),
+                141 => ctx.pop_state::<Screen>(),
                 150 => ctx.world.resource_mut::<Round>().time_left = 0.01,
                 _ => {}
             }
@@ -236,14 +241,22 @@ fn check(phone: &Phone, seen: &[Seen]) {
                 line.text
             );
         }
+        assert_eq!(s.menu.is_some(), s.screen == Screen::Paused, "{what}");
+        if let Some(menu) = s.menu {
+            assert!(inside(s.safe, menu), "{what}: the menu {menu:?}");
+            assert!(menu.size().min_element() > 150.0, "{what}: the menu {menu:?}");
+        }
         if matches!(s.screen, Screen::Playing | Screen::Paused) {
-            assert!(s.pause.is_some(), "{what}: the pause button is up");
+            assert_eq!(
+                s.pause.is_some(),
+                s.screen == Screen::Playing,
+                "{what}: the pause button"
+            );
             assert!(s.text[0].text.starts_with("Round 1"), "{what}");
         }
     }
     let hint = |i: usize| seen[i].text.last().unwrap().text.clone();
     assert_eq!(hint(0), "Tap: play    Set: settings", "{}", phone.name);
-    assert_eq!(hint(2), "Tap or II: resume", "{}", phone.name);
     assert_eq!(hint(3), "Tap: play again", "{}", phone.name);
 }
 

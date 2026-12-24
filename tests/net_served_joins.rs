@@ -1,4 +1,4 @@
-//! Many clients joining a server-ordered session (`Net::serve`) at about
+//! Many clients joining a server-ordered session (`Lockstep::serve`) at about
 //! the same time, with a large game state kept outside the ECS: one capture
 //! serves them all, the server's memory doesn't grow with them, and the
 //! players already in don't wait. (Its own test binary: it installs an
@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ponko::net::{JoinState, JoinStats, LoopbackLink, Net, ServeOptions, StateHash, StateSections};
+use ponko::net::{JoinState, JoinStats, LinkQuality, Lockstep, ServeOptions, StateHash, StateSections};
 use ponko::prelude::*;
 
 // ---------------------------------------------------------------------------
@@ -160,7 +160,7 @@ impl JoinState for BigState {
         self.captures.fetch_add(1, Ordering::SeqCst);
         *self.capture_time.lock().unwrap() += started.elapsed();
     }
-    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), String> {
+    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), Error> {
         let (hash, data) = bytes.split_first_chunk::<8>().ok_or("too short")?;
         world.insert_resource(Big {
             data: data.to_vec(),
@@ -172,8 +172,8 @@ impl JoinState for BigState {
 
 fn simulate(ctx: &mut Ctx) {
     let tick = ctx.time.sim_tick();
-    let inputs: Vec<(usize, u8)> = (0..ctx.net.players())
-        .filter_map(|p| ctx.net.input::<u8>(p).map(|v| (p, v)))
+    let inputs: Vec<(usize, u8)> = (0..ctx.net.lockstep.players())
+        .filter_map(|p| ctx.net.lockstep.input::<u8>(p).map(|v| (p, v)))
         .collect();
     let big = ctx.world.resource_mut::<Big>();
     big.poke(tick.wrapping_mul(1_000_003), 1);
@@ -209,7 +209,7 @@ struct Shared {
 /// Runs a peer until `shared.stop` (a joiner: until it caught up and ran
 /// `after` more ticks).
 fn peer(
-    net: Net,
+    net: Lockstep,
     server: bool,
     state_bytes: usize,
     after: Option<u64>,
@@ -231,8 +231,10 @@ fn peer(
             .lockstep(net)
             .sim_system(|ctx: &mut Ctx| {
                 let tick = ctx.time.sim_tick();
-                if ctx.net.has_player() && tick.is_multiple_of(4) {
-                    ctx.net.set_input(&((tick as u8) ^ (ctx.net.player() as u8)));
+                if ctx.net.lockstep.has_player() && tick.is_multiple_of(4) {
+                    ctx.net
+                        .lockstep
+                        .set_input(&((tick as u8) ^ (ctx.net.lockstep.player() as u8)));
                 }
             })
             .sim_system(simulate)
@@ -243,12 +245,12 @@ fn peer(
                 s.times.push((tick, now));
                 s.hashes.insert(tick, ctx.world.resource::<Big>().hash);
                 if server {
-                    s.sent.push((now, ctx.net.stats().bytes_sent));
-                    s.join_stats = ctx.net.join_stats();
+                    s.sent.push((now, ctx.net.lockstep.stats().bytes_sent));
+                    s.join_stats = ctx.net.lockstep.join_stats();
                 }
-                if !server && s.caught_up.is_none() && ctx.net.join_progress().is_none() {
+                if !server && s.caught_up.is_none() && ctx.net.lockstep.join_progress().is_none() {
                     s.caught_up = Some(now);
-                    s.join_stats = ctx.net.join_stats();
+                    s.join_stats = ctx.net.lockstep.join_stats();
                 }
                 if s.caught_up.is_some() {
                     since_caught_up += 1;
@@ -264,7 +266,7 @@ fn peer(
                     ctx.quit();
                 }
             })
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 // Only the server starts with the state; clients load it.
                 ctx.world
                     .insert_resource(Big::new(if server { state_bytes } else { 0 }));
@@ -312,22 +314,22 @@ struct Burst {
 /// A dedicated server with `present` clients playing; once they're in,
 /// `joiners` more start within `spread`, each joining. Every peer ends with
 /// the server's state.
-fn burst(state_bytes: usize, present: usize, joiners: usize, spread: Duration, link: Option<LoopbackLink>) -> Burst {
+fn burst(state_bytes: usize, present: usize, joiners: usize, spread: Duration, link: Option<LinkQuality>) -> Burst {
     let players = present + joiners;
     let options = ServeOptions::default().with_dedicated(true).with_max_players(players);
     // In memory over `link`, or over UDP on localhost: a joiner's session
     // is made when it starts.
-    let (mut nets, mut later): (Vec<Net>, Vec<Option<Net>>) = match link {
+    let (mut nets, mut later): (Vec<Lockstep>, Vec<Option<Lockstep>>) = match link {
         Some(link) => {
-            let mut nets = Net::serve_loopback(players, options, link);
+            let mut nets = Lockstep::serve_loopback(players, options, link);
             let later = nets.split_off(1 + present).into_iter().map(Some).collect();
             (nets, later)
         }
         None => {
-            let server = Net::serve("127.0.0.1:0", options).unwrap();
+            let server = Lockstep::serve("127.0.0.1:0", options).unwrap();
             let addr = server.local_addr().unwrap();
             let mut nets = vec![server];
-            nets.extend((0..present).map(|_| Net::join(addr).unwrap()));
+            nets.extend((0..present).map(|_| Lockstep::join(addr).unwrap()));
             (nets, (0..joiners).map(|_| None).collect())
         }
     };
@@ -338,7 +340,7 @@ fn burst(state_bytes: usize, present: usize, joiners: usize, spread: Duration, l
     });
     let captures = Arc::new(AtomicUsize::new(0));
     let capture_time = Arc::new(Mutex::new(Duration::ZERO));
-    let spawn = |net: Net, server: bool, after: Option<u64>| {
+    let spawn = |net: Lockstep, server: bool, after: Option<u64>| {
         peer(
             net,
             server,
@@ -364,7 +366,7 @@ fn burst(state_bytes: usize, present: usize, joiners: usize, spread: Duration, l
     let mut joining = Vec::new();
     let mut starts = Vec::new();
     for net in later.iter_mut() {
-        let net = net.take().unwrap_or_else(|| Net::join(addr.unwrap()).unwrap());
+        let net = net.take().unwrap_or_else(|| Lockstep::join(addr.unwrap()).unwrap());
         starts.push(Instant::now());
         joining.push(spawn(net, false, Some(120)));
         thread::sleep(step);
@@ -479,7 +481,7 @@ fn many_joins_cost() {
     // In memory with 2 ms each way, or over UDP on localhost.
     let link = match std::env::var("JOINS_UDP") {
         Ok(_) => None,
-        Err(_) => Some(LoopbackLink::new().delay(Duration::from_millis(2))),
+        Err(_) => Some(LinkQuality::new().delay_ms(2.0)),
     };
     for n in [1, joiners] {
         let b = burst(state_bytes, 4, n, Duration::from_secs(1), link);
@@ -491,7 +493,7 @@ fn many_joins_cost() {
 fn joiners_close_together_share_one_capture_and_its_memory() {
     let state_bytes = 1 << 20;
     let joiners = 8;
-    let link = LoopbackLink::new().delay(Duration::from_millis(2));
+    let link = LinkQuality::new().delay_ms(2.0);
     let b = burst(state_bytes, 2, joiners, Duration::from_millis(200), Some(link));
     print(state_bytes, joiners, &b);
     assert_eq!(b.captures, 1, "one capture for every joiner");

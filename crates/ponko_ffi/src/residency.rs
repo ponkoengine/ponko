@@ -111,7 +111,7 @@ impl From<ResidencyStats> for PonkoResidencyStats {
 }
 
 /// The upload queue's budget and counters (Rust `UploadStats`), from
-/// `ponko_ctx_upload_stats`.
+/// `ponko_ctx_upload_stats_ex`.
 /// ```
 /// assert_eq!(ponko_ffi::PonkoUploadStats::default().pending, 0);
 /// ```
@@ -186,7 +186,7 @@ pub struct PonkoUploadStatsEx {
     pub struct_size: u32,
     /// `PONKO_UPLOAD_STATS_EX_VERSION` as the caller compiled it.
     pub version: u32,
-    /// The counters `ponko_ctx_upload_stats` gives.
+    /// The counters `ponko_ctx_upload_stats_ex` gives.
     pub stats: PonkoUploadStats,
     /// Slices of decodes the last streaming step ran on the game thread
     /// (where there are no worker threads); 0 elsewhere.
@@ -568,22 +568,9 @@ pub unsafe extern "C" fn ponko_ctx_set_deterministic_uploads(ctx: *mut PonkoCtx,
     })
 }
 
-/// The upload queue's budget and counters.
-/// # Safety
-/// `ctx` null or live; output writable.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_upload_stats(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_upload_stats_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_upload_stats(ctx: *mut PonkoCtx, out_stats: *mut PonkoUploadStats) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { ctx_access(ctx, |c| out(out_stats, c.gfx.upload_stats().into())) })
-}
-
 /// The upload queue's counters into the fields of `out_stats`'s version
-/// (Rust `Graphics::upload_stats`): what `ponko_ctx_upload_stats` gives,
-/// plus the GPU's own time for the textures made outside the upload steps
+/// (Rust `Graphics::upload_stats`): the queue's budget and what it has done,
+/// and the GPU's own time for the textures made outside the upload steps
 /// and for the latest timed upload step.
 ///
 /// Ownership: `out_stats` is the caller's, written during the call only.

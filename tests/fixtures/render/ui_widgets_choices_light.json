@@ -12,6 +12,6 @@
   "adapter": "Apple M4 Max",
   "backend": "Metal",
   "driver": "unknown",
-  "checksum": "0ee39ff678d87534",
-  "reason": "Widget references drawn at UI scale 1 on smaller sheets, control text centred and checked for contrast"
+  "checksum": "b220fc1fddeb44f3",
+  "reason": "The drop target lights up again, grid numbers are whole, and black text is heavier"
 }

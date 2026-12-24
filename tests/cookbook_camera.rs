@@ -6,7 +6,6 @@
 #![allow(clippy::type_complexity)]
 
 use ponko::actions::InputEvent;
-use ponko::camera::CameraShake;
 use ponko::d2::*;
 use ponko::prelude::*;
 use ponko::scenario::InputScenario;
@@ -89,13 +88,9 @@ fn the_camera_follows_the_camera_target_with_no_system_and_stops_at_the_level_ed
 struct Hit; // an event: something the player felt
 
 fn shake_on_hits(ctx: &mut Ctx) {
-    let hits = ctx.events.read::<Hit>().len();
-    let shake = ctx.world.resource_mut::<CameraShake>();
-    if hits > 0 {
-        shake.add_trauma(0.5 * hits as f32); // trauma runs from 0 to 1 and wears off by itself
+    for _ in 0..ctx.events.read::<Hit>().len() {
+        ctx.shake_camera(0.5); // up to 1; it adds up, and wears off by itself
     }
-    shake.update(ctx.time.frame_dt());
-    shake.apply_2d(&mut ctx.camera); // after the camera was placed for this frame
 }
 // ANCHOR_END: shake
 
@@ -104,7 +99,6 @@ fn a_hit_shakes_the_camera_and_the_shaking_dies_down() {
     let world = Game::new("shake", 800, 600)
         .setup(|ctx| {
             setup_follow_camera(ctx);
-            ctx.world.insert_resource(CameraShake::default());
             ctx.world.insert_resource(Centres::default());
             spawn_player(ctx, vec2(400.0, 300.0));
         })
@@ -113,8 +107,7 @@ fn a_hit_shakes_the_camera_and_the_shaking_dies_down() {
                 ctx.events.send(Hit);
             }
         })
-        // After the engine placed the camera on the player.
-        .add(Phase::Late, shake_on_hits)
+        .system(shake_on_hits)
         .add(Phase::Late, record_camera)
         .headless_frames(true)
         .run_headless(200);
@@ -148,7 +141,7 @@ fn zoom_with_the_wheel(ctx: &mut Ctx) {
 
 #[test]
 fn zooming_keeps_the_world_point_under_the_cursor_where_it_was() {
-    Game::new("zoom", 800, 600).run_headless(0, |ctx| {
+    Game::new("zoom", 800, 600).run_headless_with(0, |ctx| {
         ctx.camera.position = vec2(120.0, 80.0);
         ctx.input.feed(InputEvent::MouseMove(vec2(600.0, 150.0))); // the test plays the mouse
         let cursor = ctx.input.mouse_pos();
@@ -196,23 +189,16 @@ fn two_notches_of_the_wheel_zoom_in_around_the_pointer() {
 }
 
 // ANCHOR: pixel_perfect
-fn setup_pixel_art(ctx: &mut Ctx) {
-    // Art drawn for 320 x 180: the camera zooms by whole numbers only.
-    ctx.world.insert_resource(PixelPerfect::new(320.0, 180.0));
-}
-
-/// A frame system: after anything else that moves the camera.
-fn keep_pixels_square(ctx: &mut Ctx) {
-    ctx.world.resource::<PixelPerfect>().apply(&mut ctx.camera);
+fn retro(game: Game) -> Game {
+    // Art drawn for 320 x 180: sharp, and the camera zooms by whole numbers only.
+    game.pixel_art(320, 180)
 }
 // ANCHOR_END: pixel_perfect
 
 #[test]
 fn pixel_art_zooms_by_the_largest_whole_number_that_fits() {
     let zoom_in = |w: u32, h: u32| {
-        let world = Game::new("pixels", w, h)
-            .setup(setup_pixel_art)
-            .system(keep_pixels_square)
+        let world = retro(Game::new("pixels", w, h))
             .system(|ctx: &mut Ctx| {
                 let zoom = ctx.camera.zoom;
                 ctx.world.insert_resource(Centres(vec![vec2(zoom, 0.0)]));

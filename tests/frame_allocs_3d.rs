@@ -29,7 +29,9 @@ const WARMUP: u64 = 120;
 const FRAMES: u64 = 240;
 
 fn measure(game: Game, setup: impl FnOnce(&mut Ctx) + 'static) -> PerfReport {
-    game.headless_frames(true).profile_headless(WARMUP, FRAMES, setup).1
+    game.headless_frames(true)
+        .profile_headless_with(WARMUP, FRAMES, setup)
+        .1
 }
 
 // ---- The scenes -------------------------------------------------------------

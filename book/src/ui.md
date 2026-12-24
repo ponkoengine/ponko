@@ -18,6 +18,29 @@ The engine handles layout/input before frame systems and draws the tree above
 scene sprites. The retained tree is the game's UI: menus, HUDs, shops, dialogs.
 The immediate widgets, `ctx.immediate_ui().panel`, `label` and `button`
 ([Camera and UI](camera-ui.md#ui)), are for debug overlays and quick prototypes.
+
+```rust
+use ponko::ui::UiLayout;
+
+let menu = ctx.ui.root().layout(UiLayout::centered(300.0, 214.0).padding(24.0).gap(10.0)).id();
+ctx.ui.title(menu, "Paused");
+ctx.ui.button(menu, "Continue").primary().focused();
+ctx.ui.button(menu, "Options");
+ctx.ui.button(menu, "Quit to title");
+ctx.ui.push_modal(menu);
+```
+
+![A dark panel with round corners: the title Paused, an orange button and two grey ones](images/ui-default-look.png)
+
+This is what a menu looks like before anyone styles it. Text is easy to read
+on every part, controls light up under the pointer and give a little when
+they are pressed, the focused one has a ring, and on a touch screen they are
+big enough for a finger. `.primary()` marks the one button a screen is about.
+
+A menu can also be a file, that you change while the game runs and open with
+one line: [Menus as files](ui-files.md). This chapter is about what both are
+made of.
+
 A node can hold a string table key instead of text and follow the game's
 language ([Localization](localization.md)).
 
@@ -37,14 +60,36 @@ neither the renderer nor the event loop. Ponko owns interaction and appearance.
 
 ## A shop and inventory grid
 
-The runnable Rust example is `cargo run --example ui_shop`. Build it without
-opening a window with `cargo build --example ui_shop`.
+A shop in code. The example `cargo run --example ui_shop` is one too, made of
+[files](ui-files.md#lists).
 
 <div class="lang-pair">
 <div>
 
 ```rust
-{{#include ../../examples/ui_shop.rs:shop_tree}}
+# use ponko::ui::UiLayout;
+let ui = &mut ctx.ui;
+let root = ui.root().layout(UiLayout::fill().padding(24.0).gap(12.0)).id();
+let title = ui.label(root, "General store — choose an item");
+title.layout(UiLayout::fixed(400.0, 32.0)).name("title");
+let note = ui.text_input(root).text("Your order note");
+note.layout(UiLayout::fixed(360.0, 36.0)).name("note");
+let scroll = ui.scroll_area(root).layout(UiLayout::fill().height(360.0)).id();
+// 95% wide, so the scrollbar doesn't cover the last column.
+let cells = UiLayout::grid(3, 76.0).gap(8.0).width_fraction(0.95);
+let grid = ui.panel(scroll).layout(cells).id();
+for i in 1..=36 {
+    let item = ui.button(grid, format!("Item {i}\n{} coins", i * 3));
+    let item = item.layout(UiLayout::auto().padding(8.0)).wrap().border_width(1.0).id();
+    ui.set_name(item, format!("item.{i}"));
+}
+ui.toggle(root, "Gift wrap")
+    .layout(UiLayout::fixed(220.0, 28.0))
+    .name("gift");
+let buy = ui.button(root, "Buy selected item").primary();
+buy.layout(UiLayout::fixed(220.0, 40.0)).enabled(false).name("buy");
+ui.set_name(root, "shop");
+ui.push_modeless(root);
 ```
 
 </div>
@@ -64,26 +109,73 @@ paint, and end with `.id()` when you need the id again. `ui.root()` makes a
 detached panel to push as a screen. The builders are shorthand for `add_child`
 plus the setters, which keep working.
 
-`UiLayout` names the common shapes, so no screen needs its own layout helpers:
-`row(height)` and `column(width)` strips, `fill()`, `fixed(w, h)`,
-`anchored(x, y, w, h)` in fractions of the parent (of the window for a screen
-root), `centered(w, h)` for dialogs and `grid(columns, row_height)` for
-inventories, refined with `gap`, `padding`, `grow`, `horizontal`/`vertical` and
-`width`/`height`, and placed in points with `top(y)` and `left(x)` (a
-centered dialog near the top: `UiLayout::centered(360.0, 180.0).top(180.0)`).
+An image takes no clicks. For a map the player clicks on, put the image in a
+button, and work out the place from the mouse:
+
+```rust
+# use ponko::prelude::*;
+/// The place on the map under a click, from 0 to 1 both ways.
+fn clicked_place(ctx: &mut Ctx, map: UiId) -> Option<Vec2> {
+    let rect = ctx.ui.clicked(map).then(|| ctx.ui.rect(map))??;
+    Some((ctx.input.mouse_pos() - rect.min) / rect.size())
+}
+# let _ = clicked_place;
+```
+
+`UiLayout` has the words for where things go, so no screen needs its own
+layout helpers:
+
+| You want | You write |
+|---|---|
+| a menu in the middle, a clock in a corner | `UiLayout::auto().pin(UiPin::Center)`, `.pin(UiPin::TopRight).offset(-16.0, 16.0)` |
+| a size | `.width(300.0)`, `.height(40.0)`, `.width_fraction(0.5)`, `.fill_width()`, `.fill_height()`; `fixed(w, h)` never shrinks |
+| limits, a fixed shape | `.min_width(..)`, `.max_width(..)`, `.min_height(..)`, `.max_height(..)`, `.aspect(16.0 / 9.0)` |
+| children below each other or side by side | `.vertical()`, `.horizontal()`, `.wrapping()` to go on in the next line |
+| a grid | `UiLayout::columns(4)`, columns of different widths with `columns_of([3.0, 1.0])`, rows of one height with `grid(4, 48.0)`; a child over several cells: `.spanning(2, 1)` |
+| space | `.gap(8.0)` between children, `.padding(16.0)` inside the edge, `.margins(l, t, r, b)` outside it; `.gaps(x, y)` and `.paddings(l, t, r, b)` for each side |
+| children in the middle, at the end | `.align(UiAlign::Center)` across the flow, `.spread(UiSpread::Between)` along it, `.align_self(..)` for one child |
+| the space that is left | `.grow(1.0)` |
+| the edges of the window, under a notch too | `.bleed(true)` |
+| left and right the same in every language | `.mirrored(false)` |
+
+`fill()`, `row(height)`, `column(width)`, `centered(w, h)` and
+`anchored(x, y, w, h)` (in fractions of the parent, of the window for a screen
+root) are shapes to start from. A pinned node is out of the flow: it takes no
+room from its siblings. [One menu for every screen](ui-layout.md) has more on
+flow and pins, with pictures.
+
+```rust
+use ponko::ui::{UiLayout, UiPin, UiSpread};
+
+let screen = ctx.ui.root().layout(UiLayout::fill()).id();
+let bar = UiLayout::auto().pin(UiPin::Top).fill_width().horizontal().spread(UiSpread::Between).padding(12.0);
+let bar = ctx.ui.panel(screen).layout(bar).id();
+ctx.ui.label(bar, "Level 3");
+ctx.ui.label(bar, "120 coins");
+let map = UiLayout::auto().height(320.0).aspect(1.5).pin(UiPin::Center);
+let map = ctx.ui.panel(screen).layout(map).id();
+let town = UiLayout::fixed(20.0, 20.0).pin(UiPin::TopLeft).offset(150.0, 90.0);
+ctx.ui.button(map, "").layout(town).radius(10.0);
+ctx.ui.label(map, "Old road").rotated(-0.6).layout(UiLayout::auto().pin(UiPin::Center));
+```
+
+In C++ the words are those of `ponko::ui::layout`:
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:ui_pins}}
+```
+
 `hidden()` takes a node and its subtree out of layout, drawing, input and the
 accessibility tree; set the layout again without it to show the node.
-Preset containers anchor absolute children to their own box. When providing
-a custom Taffy style for a container, use `Position::Relative` to give its
-absolute children the same behavior. Children stack top to bottom, except in
-a row. For a Taffy setting the presets don't cover (named grid lines,
-templates), the escape hatch is
-`UiLayout::unstable_custom(style)`, which wraps a `ui::unstable_taffy::Style`,
-with `unstable_style()`, `unstable_style_mut()` and `into_unstable_style()` to
-read and edit one. That module is the Taffy crate itself, and the `unstable_`
-in each name says what STABILITY.md promises: nothing. These change when ponko
-upgrades Taffy; use the presets in code that must keep compiling. (The old
-names `custom`, `style`, `style_mut` and `into_style` were removed in 0.3.0.)
+
+What these words don't cover (named grid lines, templates) goes through
+`UiLayout::unstable_custom(style)`, a style of the layout library
+([Taffy](https://docs.rs/taffy/0.15.1/taffy/)) as it is, with
+`unstable_style()`, `unstable_style_mut()` and `into_unstable_style()` to read
+and edit one. The `unstable_` in each name says that it changes when ponko
+moves to another version of that library. In such a style, `Position::Relative`
+makes a container the box its pinned children are placed in.
+
 To crop a panel's children to its rectangle, use the Rust builder
 `.clip_children(true)`. It clips both drawing and pointer hit tests
 while leaving the children's layout and positions intact. For decoration
@@ -97,7 +189,24 @@ content dragging and a vertical scrollbar. `set_scroll` uses unscaled layout
 units and clamps offsets during layout. Nested scroll views intersect clips.
 Navigation scrolls the focused widget into view.
 
-Set the theme's `radius` for rounded panel and button fills. For a Rust
+The theme's `radius` rounds panels and controls; `.radius(18.0)` gives one node
+its own corners, and `.radius(UiCorners::top(8.0))` or
+`.radius([8.0, 8.0, 0.0, 0.0])` (clockwise from the top left) each corner its
+own. `.rotated(angle)` turns a node and what is in it about its middle, or about
+its `.pivot(..)`: names on a map, a dial's hand, [a card](ui-animation.md#a-hand-of-cards).
+It is clicked where it is drawn; its place in the layout stays.
+
+A text field shows `.placeholder("Your name")` until something is typed, and
+`.max_length(16)` stops typing and pasting at 16 characters.
+
+A press on a label, a picture or a panel inside a button is a press on that
+button, so a card with a picture and a price in it is one button. For a
+picture or a label that lies over other things and is not part of them, use
+`.pointer_events(false)`.
+
+Pictures are drawn with the colors they have, whatever the theme's text color
+is. `.color(..)` tints a picture, as `color` in a menu file does for an `image`.
+For a Rust
 textured button whose image should show hover or pressed colors, enable
 `.texture_state_tint(true)`. The state color multiplies the texture's
 normal tint, including alpha, and follows the theme's state transition.
@@ -142,6 +251,12 @@ the same way (`UiTheme::style()` is the style it gives them), keeping fields
 set there by hand, and so do their font and button border (`UiTheme::font`,
 `UiTheme::border_width`). C++: `tree.theme()`, `tree.set_theme(t)` with a `ui::theme`;
 C: `ponko_ctx_ui_theme_ex`, `ponko_ctx_ui_set_theme_ex` with a `PonkoUiThemeEx`.
+Text that stands straight on the game's picture, a HUD for example, has a thin
+soft edge that keeps it readable over anything (`UiTheme::text_halo`);
+`.text_outline(Color::BLACK, 2.0)` and `.text_shadow(vec2(2.0, 2.0), color)` give
+a label a line or a shadow instead, and `UiTheme::text_outline` and
+`text_shadow` give them to every text ([Outlines and
+shadows](camera-ui.md#outlines-and-shadows)).
 The theme's `palette` gives chart series their colors (see [Tables and
 charts](ui-widgets.md#tables-and-charts)).
 `ui.paint(id)` (C++: `resolved_paint(id)`, C: `ponko_ctx_ui_paint`) reads what
@@ -173,11 +288,19 @@ are, so a typo shows where it was made instead of as a `None` later (C++:
 borders, font, line height, text color, wrapping and horizontal alignment
 (`align`, a `text::TextAlign`:
 `Start`, `Center` or `End` of the line, following its writing direction).
+Controls show hover, press and focus. A panel, a label or a picture keeps
+its background, unless you give it a `hover` or `pressed` color of its own,
+as for a card that can be clicked. A drop target does show it while a dragged
+item would land there.
 Controls (buttons, checkboxes, text fields, ...) draw their text in the
 middle of their height, at least ¾ of the theme's `spacing` in from their
 sides; buttons centre it across too (`align` is `Center` in their default
-paint, `Start` for the rest). Set `texture` for an image or textured panel, and `slice` to the source border
-size in texture pixels for nine-slice backgrounds. `UiWidget::Toggle` uses
+paint, `Start` for the rest). Set `texture` for an image or textured panel (all of it, or
+a part: `sheet.image(3)`), and `slice` to the source border
+size in texture pixels for nine-slice backgrounds; with `tiled` the edges and the
+middle repeat instead of being stretched. `mask` shows the node, and everything in
+it, only inside a picture laid over it: a round portrait, a minimap in a frame.
+`UiWidget::Toggle` uses
 zero/one values; `Slider` uses normalized 0..1 values. Read them with `value`
 after a `Changed` event. Changes made with setters do not emit user events.
 
@@ -307,7 +430,20 @@ callers against the regenerated header.
 <div>
 
 ```rust
-{{#include ../../examples/ui_shop.rs:shop_dialog}}
+# use ponko::ui::UiLayout;
+# let ui = &mut ctx.ui;
+// A detached screen can be reused after it is popped: 180 pixels from the
+// top here (without `top`, in the middle of the window).
+let panel = UiLayout::centered(360.0, 180.0).top(180.0).padding(20.0).gap(12.0);
+let dialog = ui.root().layout(panel).name("dialog").id();
+ui.label(dialog, "")
+    .layout(UiLayout::fixed(320.0, 40.0))
+    .name("message");
+let confirm = ui.button(dialog, "Confirm purchase").primary();
+confirm.layout(UiLayout::fixed(240.0, 36.0)).name("confirm");
+ui.button(dialog, "Back")
+    .layout(UiLayout::fixed(240.0, 30.0))
+    .name("cancel");
 ```
 
 </div>
@@ -347,10 +483,11 @@ press Tab or an arrow key before Enter does anything. Mark the node it
 should open on with `.focused()` (or `ui.set_initial_focus(id, true)`): every
 push of that screen focuses it, so the menu is ready for Enter at
 once, and opens on it again the next time it is pushed. `ui.set_focus(id)`
-moves the focus from code at any time (it returns `false`, and leaves the
-focus alone, for a node that can't take it: not a button, text input, toggle
-or slider, disabled, hidden or not on the top screen), and `ui.clear_focus()`
-takes it away.
+moves the focus from code at any time, and `ui.clear_focus()` takes it away.
+Given a row or a whole [UI file](ui-files.md), `set_focus` finds the button in it:
+the one marked to start on, or else the first. It returns `false`, and leaves the
+focus alone, if there is nothing that can take it: no button, text input, toggle or
+slider, or only ones that are disabled, hidden or not on the top screen.
 
 ```rust
 # use ponko::prelude::*;
@@ -366,8 +503,8 @@ ctx.ui.set_focus(quit); // now Quit has it
 
 C++: `tree.set_initial_focus(id)`, `tree.set_focus(id)` and
 `tree.clear_focus()`; C: `ponko_ctx_ui_set_initial_focus`,
-`ponko_ctx_ui_set_focus` (`PONKO_INVALID_ARGUMENT` for a node that can't take
-the focus) and `ponko_ctx_ui_clear_focus`.
+`ponko_ctx_ui_set_focus` (`PONKO_INVALID_ARGUMENT` if nothing in the node can
+take the focus) and `ponko_ctx_ui_clear_focus`.
 
 ### HUDs
 
@@ -379,7 +516,13 @@ through to the world), and it doesn't make `wants_pointer()` or
 `wants_keyboard()` true, so the game keeps its keys. Screens open and close
 above it as usual. `ui.hide_hud(root)` takes it down (its nodes stay) and
 `ui.is_hud(root)` tells whether it is up; assistive technology reads it,
-inert, under the screens. Anything the player clicks belongs on a screen.
+inert, under the screens. Anything the player clicks belongs on a screen, or
+on a desk when the game goes on beside it, such as a tool bar.
+
+A panel that fills the screen to hold others takes the clicks meant for the
+world under it, on a desk too. `.pointer_events(false)` on it lets them
+through; the buttons in it still work.
+
 Floating windows that sit beside the game, the player moving them about
 while still playing, go on a desk (`ui.desk()`, see [Floating
 windows](ui-widgets.md#floating-windows)): a screen whose bare background
@@ -419,7 +562,38 @@ in the whole window by default (Rust-only so far).
 <div>
 
 ```rust
-{{#include ../../examples/ui_shop.rs:shop_events}}
+# use ponko::prelude::*;
+# use ponko::ui::UiEvent;
+pub fn shop(ctx: &mut Ctx) {
+    // UI input and layout ran before this system. Names are looked up only
+    // when something was clicked, not every frame.
+    let ui = &mut ctx.ui;
+    if let Some(clicked) = ui.events().filter_map(UiEvent::clicked).last() {
+        let [title, buy, message, dialog] = ["title", "buy", "message", "dialog"].map(|n| ui.try_find(n).unwrap());
+        let clicked = ui.name(clicked).unwrap_or_default().to_owned();
+        if let Some(item) = clicked.strip_prefix("item.") {
+            ui.set_enabled(buy, true);
+            ui.set_text(buy, format!("Buy item {item}"));
+            ui.set_text(message, format!("Buy item {item}?"));
+        } else if clicked == "buy" {
+            ui.push_modal(dialog);
+        } else if clicked == "confirm" || clicked == "cancel" {
+            ui.pop_screen();
+            if clicked == "confirm" {
+                ui.set_text(title, "Purchase complete!");
+            }
+        }
+    }
+    // Tab/arrows or d-pad navigate; Enter/South confirms; Escape/East pops the top
+    // screen, even the shop: nothing else is here, so it reopens. A modal screen
+    // also owns the outside pointer.
+    if ctx.ui.top_screen().is_none() {
+        let shop = ctx.ui.try_find("shop").expect("build named the shop");
+        ctx.ui.push_modeless(shop);
+    }
+    if !ctx.ui.wants_pointer() { /* world pointer actions */ }
+    if !ctx.ui.wants_keyboard() { /* world keyboard/gamepad actions */ }
+}
 ```
 
 </div>
@@ -432,16 +606,35 @@ in the whole window by default (Rust-only so far).
 </div>
 </div>
 
-`events()` takes `Clicked`, `Changed`, `Submitted` and `ScreenPopped` events,
-oldest first, and events left untaken (stopping early) stay queued for the
-frame; `ui.next_event()` takes one at a time, for a loop that changes the tree
+A small menu needs neither ids nor a loop. Give a button an action, a word of
+yours, and ask for it:
+
+```rust
+# let menu = ctx.ui.root().id();
+ctx.ui.button(menu, "Quit").action("quit");
+// later, in a system:
+if ctx.ui.action(menu, "quit") {
+    ctx.quit();
+}
+```
+
+It is true once for each system, for whatever the player used: a button that
+was pressed, a toggle, a slider or a list that changed, a text field left with
+Enter. With an id, `ctx.ui.clicked(id)` asks the same of a button.
+
+`events()` gives `Clicked`, `Changed`, `Submitted`, `ScreenPopped` and the
+other events, oldest first. Every system has its own place in them, as with
+`ctx.events`: a menu and a HUD that both read see the same click. Events left
+unread (stopping early) are there at the next call; `ui.next_event()` takes one at a time, for a loop that changes the tree
 (C++: `tree.events()` or `tree.next_event()`; C: `ponko_ctx_ui_next_event_ex`, one
 tagged `PonkoUiEventEx` at a time, `PONKO_NOT_FOUND` when none are left).
-Unread events expire at the next UI frame. `UiEvent` and `UiWidget` are
+Unread events expire by the rule of `ctx.events`: after two frames, and when
+the slowest simulation system had its chance. Those of a node that is removed
+go with it. `UiEvent` and `UiWidget` are
 `#[non_exhaustive]`: a `match` on them needs a `_` arm. Event IDs avoid callbacks borrowing
 the context and game state simultaneously.
 
-Tab/Shift-Tab traverses enabled controls. Arrows/d-pad use spatial navigation;
+Tab/Shift-Tab traverses enabled controls. Arrows, d-pad and left stick use spatial navigation;
 Enter, Space or gamepad South activates the focused control. Text inputs reserve
 left/right, Home/End, Backspace/Delete, Shift-selection and Ctrl/Cmd-A for editing;
 Enter submits. Clicking/dragging selects text. Text is UTF-8 with scalar-boundary
@@ -449,6 +642,139 @@ editing; grapheme-cluster editing and the clipboard are not provided. IME
 composition is, see [below](#typing-with-an-input-method-ime).
 Native committed Unicode is available to both UI and games as `ctx.input.typed_text()`.
 Custom hosts/tests can supply it through `ctx.input.insert_text()`.
+
+An arrow moves to the nearest control in line with the focused one: going up
+or down, one that shares some of its width; going sideways, some of its height.
+Where several are side by side in the next row, it takes the one closest to
+straight ahead, and only when nothing is in line does it look off to the side.
+So Down visits every row of a settings page, whatever the width of its
+controls. The rows a scroll area hides come before what is past the area. Where
+position isn't enough, name a control's neighbour:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+# use ponko::ui::{Ui, UiDirection, UiId};
+# fn wrap(ui: &mut Ui, first: UiId, last: UiId) {
+// Up from the first control wraps around to the last one, and back.
+ui.set_neighbor(first, UiDirection::Up, Some(last));
+ui.set_neighbor(last, UiDirection::Down, Some(first));
+# }
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:ui_neighbor}}
+```
+
+</div>
+</div>
+
+A name goes one way and gives way to position while that control is hidden or
+disabled. A control that uses a direction itself (left and right on a slider)
+keeps it.
+
+### Held keys and gamepad buttons
+
+The arrow keys, the d-pad, the left stick, Backspace and Delete repeat while
+they are held: one step at once, then, after `repeat_delay` seconds,
+`repeat_rate` steps a second. Enter, Escape and a gamepad's confirm and cancel
+never repeat. A held arrow stops at the end of a list instead of leaving it,
+and a direction held while a menu opens waits for a new press. The left stick
+counts from half way out, in the one direction it points along most.
+
+`UiNavigation` holds these settings, the buttons that confirm, cancel and open
+a context menu, and whether the left stick moves the focus at all. World panels
+follow the screen's UI. Offer the delay and rate on an accessibility page:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+# use ponko::input::GamepadButton;
+# use ponko::ui::UiNavigation;
+# fn apply(ctx: &mut Ctx) {
+ctx.ui.set_navigation(
+    UiNavigation::default()
+        .with_repeat_delay(0.8)
+        .with_repeat_rate(5.0)
+        .with_confirm(GamepadButton::East)
+        .with_cancel(GamepadButton::South),
+);
+# }
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:ui_navigation}}
+```
+
+</div>
+</div>
+
+A test or a host that calls `Ui::frame` itself gives what is held in
+`UiInput::keys_held` (with `dt`, the frame's time) and gets the same steps.
+
+### Scrolling without a mouse
+
+A scroll area that holds nothing the focus can go to (credits, a licence, quest
+text) takes the focus itself while its content doesn't fit. The arrows and the
+d-pad then scroll it, and once it is at the end, the next press moves on. An
+area with controls in it scrolls as the focus moves through them.
+`ui.set_scroll_focus(area, true)` or `false` decides it yourself (C++:
+`tree.set_scroll_focus`).
+
+Page Up, Page Down, Home and End scroll the area the focus is on or in, else
+the one under the pointer. On a list they move the choice, and in a text field
+Home and End move the caret. A gamepad's right stick scrolls the area or list
+the focus is on or in. A host that builds its own input gives them in
+`UiInput::keys_held` (`page`, `right_stick`) and `UiInput::home` and `end`.
+
+### Typing without a keyboard
+
+A player on the sofa has a controller and no keys. When they confirm a text or
+number field, a keyboard opens at the lower edge of the window, in the game's
+theme. It takes no code:
+
+- It has the letters of the [game's language](localization.md): QWERTZ with
+  umlauts in German, AZERTY in French, Cyrillic, Greek, Hebrew or Arabic
+  letters with a key for Latin ones. A language that is written with an input
+  method gets Latin letters.
+- A key that is held offers its other letters: `é è ê` on `e`, `ß ś š` on `s`.
+- A number field gets digits.
+- West deletes, North types a space, Start is done and East closes it; the keys
+  show these buttons as they are printed on the player's controller. What was
+  typed stays either way.
+- The field sends the same `Changed` and `Submitted` as with real keys, and the
+  screen it is on moves up while the keyboard would cover it.
+  `ctx.window.keyboard_inset()` says how much is covered.
+- A screen reader reads the keys. Their words (`ui.keyboard.shift`, `.delete`,
+  `.space`, `.done`, `.left`, `.right`) can stand in the string tables.
+
+Where the system has a keyboard of its own, that one opens: on a phone, and
+[on a Steam Deck](steam.md#steam-deck-and-big-picture-text-input). In a browser,
+the engine's keyboard opens for a finger too.
+
+```rust
+# use ponko::prelude::*;
+use ponko::ui::OnscreenKeyboard;
+
+# Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+// For every click on a field too: a kiosk with a touch screen.
+ctx.ui.set_onscreen_keyboard(OnscreenKeyboard::Always);
+# });
+```
+
+`OnscreenKeyboard::Never` leaves confirming a field to the game: it sends
+`Submitted`. From C and C++ the keyboard opens by itself as well; there is no
+call to change when yet.
 
 ### Typing with an input method (IME)
 
@@ -613,20 +939,20 @@ align and shape together as one paragraph:
 |---|---|
 | `[color=#ffcc00]…[/color]` | the text in a color: `#rgb`, `#rrggbb`, `#rrggbbaa`, or `white`, `black`, `gray`, `red`, `green`, `blue`, `yellow` |
 | `[b]…[/b]` | bold: the font named `bold`, else the node's font drawn heavier |
-| `[i]…[/i]` | italic: the font named `italic`, else the run's own font slanted (not in 0.2.0, where `[font=italic]…[/font]` with an italic face is the way) |
+| `[i]…[/i]` | italic: the font named `italic`, else the run's own font slanted |
 | `[font=name]…[/font]` | a font named with `ui.set_inline_font(name, font)` |
 | `[size=24]…[/size]` | a font size in UI units; the line grows to fit it |
 | `[u]…[/u]` | underlined |
 | `[link=target]…[/link]` | a clickable range, underlined |
 | `[img=name]`, `[img=name alt="A"]` | an image named with `ui.set_inline_image(name, texture)`, as tall as the text; a screen reader reads `alt` (else the name) |
+| `[action=jump]` | the buttons that an action is bound to, on the device the player uses |
 | `[[` | a `[` |
 
-`[b]` and `[i]` work with one font file (the slant and `.italic()` below are
-not in 0.2.0: on `main`, for 0.2.1). Name a bold or an italic face with
+`[b]` and `[i]` work with one font file. Name a bold or an italic face with
 `ui.set_inline_font("bold", bold_font)` or `ui.set_inline_font("italic",
 italic_font)` and they use it; without one, bold draws the run's font
 heavier and italic slants it (12 degrees to the right, from the baseline;
-`ctx.gfx.set_italic_slant(degrees)` sets another angle for all slanted
+`ctx.gfx.set_italic_slant_degrees(degrees)` sets another angle for all slanted
 text). A slanted run measures a little wider than upright, so the lean of
 its last letter doesn't touch what follows. The two combine: `[b][i]…[/i][/b]`
 is the bold font slanted, and a font asked for inside italics
@@ -654,6 +980,36 @@ Tags nest and close with `[/name]`. Anything in brackets that isn't markup
 (`[A]`, a color it can't read) is shown as it is, and an image that has no
 texture yet shows its `alt` text until `set_inline_image` names one.
 
+"Press E to open" is one tag:
+
+```rust
+# use ponko::prelude::*;
+# fn hints(ctx: &mut Ctx, root: ponko::ui::UiId, door: Entity) {
+ctx.ui.label(root, "Press [action=jump] to jump, hold [action=dash] to dash").rich();
+// A sign above a door.
+let sign = ctx.ui.label(ctx.ui.world_layer(), "[action=use] Open").rich();
+sign.pin_to(door, vec3(0.0, 2.4, 0.0));
+# }
+```
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:ui_action_hints}}
+```
+
+The picture is the key of the player's keyboard or the button of their
+controller, and it changes in the frame in which they take the other device or
+bind another key. A stick is one picture, W, A, S and D are four. An action that
+has no button on this device shows those of another one, and its name if it has
+none or the player uses a touch screen. On a screen that belongs to one player
+(`set_screen_player`) they are that player's. It works in [string
+tables](localization.md) and in the `text` of a [menu's file](ui-files.md) with
+`"rich": true`, and an action that doesn't exist is told in the log, with the
+one that was probably meant. A screen reader says "Space" or "A". Text drawn as
+[`d3::Text`](3d.md) has no markup; pin a label as above, or use a panel.
+
+<div class="lang-pair">
+<div>
+
 ```rust
 # use ponko::prelude::*;
 # use ponko::ui::{UiEvent, UiLayout};
@@ -678,6 +1034,16 @@ fn links(ctx: &mut Ctx) {
 }
 ```
 
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:rich_text}}
+```
+
+</div>
+</div>
+
 A click (press and release) on a link sends `UiEvent::LinkClicked(node,
 index)`, links counted from 0 in the order they appear, and `ui.link(node,
 index)` gives the target. A link inside a button takes the click; the rest of
@@ -699,9 +1065,10 @@ Arabic line whose first word is the colored name shows it at the right. A
 word split across two spans (half of it colored) is shaped as two pieces,
 so letters that join across the split don't.
 
-Rich text and italics are Rust-only for now: `Ui::set_rich`,
-`set_inline_image`, `set_inline_font`, `Ui::set_italic`, `Ui::link` and
-`UiEvent::LinkClicked` have no C or C++ calls yet ([C and C++](c-cpp.md#still-rust-only)).
+In C the calls are `ponko_ctx_ui_set_rich`, `ponko_ctx_ui_set_italic`,
+`ponko_ctx_ui_set_inline_image`, `ponko_ctx_ui_set_inline_font` and
+`ponko_ctx_ui_link`, and the event is `PONKO_UI_EVENT_LINK_CLICKED` with the
+link's number in `index`.
 
 ## Scale and headless tests
 
@@ -812,12 +1179,32 @@ same way: it keeps a wrapped label's height for the last four ranges of
 widths it was offered, so a label in a row whose sibling resizes back and
 forth is measured once for each.
 
+And while nothing happens at all, no node is looked at. The UI counts what
+is changed in it. When nothing was since the last frame, nothing is animated
+and the player does nothing, its frame ends at once, no layout is asked for,
+and the sprites of the whole tree are copied into the frame as they were. The
+pointer may rest on a button. Writing what is already there, as a system does
+that sets its HUD's text or a bar's value in every frame, is no change either.
+A spinner on screen has its nodes drawn in every frame, and a toast or an
+animation that plays keeps the frames of the UI going until it ends.
+
+A screen that isn't shown costs nothing, however many nodes it has, whether
+the rest of the UI is still or not. Build a game's menus when it starts and
+push them when they are needed. The `ui/nodes-...` benchmarks of
+`ponko_bench` time rows of a panel with four short labels at 1920 × 1080 (the
+UI's frame, its draw list, ordering and batching; an Apple M4 Max; milliseconds):
+
+| Nodes | Nothing changes | One label changes | Hidden |
+|---|---|---|---|
+| 1,000 | 0.001 | 0.09 | 0.002 |
+| 10,000 | 0.002 | 1.9 | 0.002 |
+
 The `ui/draw-...` benchmarks of `ponko_bench` time the UI's frame and draw
 list for the same HUD and settings screen, with every glyph pushed as with
 a GPU. A frame of the settings screen fading went from about 0.20 ms to
 0.030 ms with this, one where 40 labels pulse in color from 0.047 ms to
 0.027 ms, and one where a HUD slot is added or removed from 0.21 ms to
-0.027 ms; a still frame costs about 0.024 ms. A frame with the settings
+0.027 ms; a still frame costs about 0.001 ms. A frame with the settings
 screen's list scrolling a fraction of a pixel went from about 0.074 ms to
 0.028 ms once moved text kept its glyphs. In `ui/draw-resize`, a panel in a
 row of the settings screen switches between two widths each frame, moving a
@@ -829,7 +1216,8 @@ its glyphs for each width.
 Those before-and-after figures were taken in turns on a busy machine. On
 an idle Apple M4 Max (2026-11-22, revision `9235ea05`, load average 2.2,
 `cargo run --release -p ponko_bench -- ui/draw`, medians of three runs
-within 10% of each other) a frame costs 0.022 ms still, 0.028 ms fading,
+within 10% of each other) a frame cost 0.022 ms still (before still frames
+were left out), 0.028 ms fading,
 0.025 ms pulsing, 0.024 ms adding a slot, 0.026 ms scrolling, 0.021 ms
 with a tooltip and 0.026 ms resizing.
 
@@ -873,6 +1261,8 @@ ponko_bench -- ui/dense`, medians of 300 frames, the median of three runs):
 | A frame where one label changes | 0.92 ms | 0.27 ms |
 
 A still frame allocates nothing and uploads nothing.
+Since a UI in which nothing changed is left out as a whole, one costs 0.027 ms
+(0.37 ms without that, on the same busy machine).
 A frame where one label changes lays out that label and the containers
 around it, draws that label alone again and uploads about 40 bytes; Taffy's
 layout allocates a few scratch vectors for each container it lays out
@@ -906,7 +1296,7 @@ selection as byte offsets. Names never change layout, focus or events.
 New widgets bring new roles, and assistive technology can ask for more than
 today's requests, so `UiRole`, `UiAccessValue` and `UiAccessAction` are
 `#[non_exhaustive]`: a `match` on one needs a `_` arm (`role.as_str()` names
-any role). From C, a role or value that has no ABI-2 constant yet reads as
+any role). From C, a role or value that has no C constant yet reads as
 `PONKO_UI_ROLE_GROUP` or `PONKO_UI_ACCESS_VALUE_NONE`; the text from
 `ponko_ctx_ui_access_text` names the real role.
 
@@ -1117,6 +1507,82 @@ operates the menu", not "tested with NVDA and Orca".
 What each of these read and heard is in
 [Screen reader records](ui-accessibility.md).
 
+## Names and bars over things
+
+`pin_to` keeps a node of the UI over an entity: a name, a health bar, a price,
+the marker of a goal. Give it `ui.world_layer()` as its parent, which lies under
+the HUD and takes no clicks.
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+# fn f(ctx: &mut Ctx, player: Entity) {
+let ui = &mut ctx.ui;
+ui.label(ui.world_layer(), "Mia").pin_to(player, vec3(0.0, 2.1, 0.0));
+# }
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:pin_to}}
+```
+
+</div>
+</div>
+
+The offset is in the world's units from the entity's position: up is +y in 3D
+and -y in 2D, where a `Vec2` does. The tag is placed after the cameras have
+moved, so it doesn't trail behind. It isn't shown while the entity is off the
+screen, hidden or, in 3D, more than 40 units away, and it is removed with the
+entity.
+
+One bar for each enemy, in setup:
+
+```rust
+# use ponko::prelude::*;
+# use ponko::ui::UiLayout;
+# #[derive(Component)] struct Health(f32);
+# fn setup(ctx: &mut Ctx) {
+ctx.ui
+    .pin_each::<Health>(|ui, enemy, health| {
+        let bar = ui.progress_bar(ui.world_layer()).value(health.0);
+        bar.layout(UiLayout::fixed(48.0, 6.0)).pin_to(enemy, vec2(0.0, -24.0))
+    })
+    .on_change(|ui, bar, health| ui.set_value(bar, health.0));
+# }
+```
+
+Every entity that gets a `Health` gets a bar, and the bar goes with the entity
+or its `Health`.
+
+Say more after `pin_to`:
+
+| Want to | Call |
+|---|---|
+| lead to a goal off the screen | `.at_edges(24.0)`: it stays on the screen, 24 inside its edge |
+| point at it from there | `ui.set_pin_arrow(tag, arrow)`: `arrow`, drawn pointing right, turns to it and shows only at the edge |
+| hide it behind walls (3D physics) | `.behind_walls(BehindWalls::Hide)`, or `Fade` |
+| change how far away it shows (3D): 40 units unless said, too near for a camera high above a map | `.max_distance(2000.0)` |
+| make it smaller far away (3D) | `.scale_with_distance()` |
+| keep names from covering each other | `.keep_apart()` |
+| show a damage number | `.for_seconds(0.8)`: it fades and goes, also when the enemy is gone first |
+| leave an empty bar for a moment | `.keep(0.5)`: so many seconds after the entity |
+| center it on the spot | `.pin_anchor(vec2(0.5, 0.5))` |
+| show it in the second player's view | `.in_view(1)` |
+
+A tag is in one view: on a split screen, pin one for each view that should show
+it. `ui.set_world_pin(tag, pin)` sets all of this at once, on any node; one with
+another parent leaves that parent's layout.
+Screen readers are told about a tag only when it has an `accessible_name`.
+
+In C++ it is `ui.pin_to(tag, pin)` with a `ui::world_pin`, whose fields are these
+options. `pin_each` is Rust's for now: in C++ pin a bar where you spawn the
+enemy, and set its value where the health changes.
+
 ## UI on surfaces in the world
 
 A computer screen, a shop terminal or a sign with buttons is a `d3::UiPanel`: a
@@ -1155,7 +1621,19 @@ it hits, unless the screen's own UI wants the pointer. Clicking a panel also
 gives it the keyboard (typing, Tab, Enter) until another is clicked; the others
 only see the pointer. `panel.pointer()` is where the aim is on it this frame, in
 its pixels (`None` when it is off the panel), and `panel.interactive = false`
-turns its input off. Events, focus and the screen stack belong to each panel's
+turns its input off.
+
+A panel answers only to a player who could use it: from the side it is drawn
+on, within `panel.reach`, and with 3D physics only while nothing solid is in
+between (sensors, the player's own body and the case the panel is built into
+don't count). A press that reaches no panel is the game's, so
+`ctx.ui.wants_pointer()` is false and the shot is fired. The reach is 4 m,
+counted from the entity with `CameraTarget`, or from the camera when there is
+none. Set it higher for a big sign, for a camera high above the level or for a
+laser pointer in VR; `f32::INFINITY` is any distance. In C++:
+`ctx.set_ui_panel_reach(entity, meters)`.
+
+Events, focus and the screen stack belong to each panel's
 own `Ui`: read them from it.
 
 When the cursor is locked (a first-person game) or the aim isn't the mouse (a

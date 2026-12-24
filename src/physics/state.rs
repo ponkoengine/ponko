@@ -40,6 +40,8 @@ pub struct PhysicsState {
     soft_bodies: rp::SoftBodySet,
     ccd: rp::CCDSolver,
     links: LinkTable<Link>,
+    joints: Vec<super::joints::Link>,
+    dropping: Vec<super::one_way::Dropping>,
     gravity: Vec2,
     step: u64,
     paused: bool,
@@ -85,6 +87,8 @@ impl Physics {
         into.soft_bodies.clone_from(&w.soft_bodies);
         into.ccd.clone_from(&w.ccd_solver);
         into.links.clone_from(&self.links);
+        into.joints.clone_from(&self.joints);
+        into.dropping.clone_from(&self.dropping);
         into.gravity = self.gravity;
         into.step = self.step;
         into.paused = self.paused;
@@ -97,7 +101,7 @@ impl Physics {
     ///
     /// Collision events of steps after the save that weren't sent yet are
     /// dropped. Settings that aren't state stay: whether
-    /// [`set_paused`](Self::set_paused) holds the step is part of the state.
+    /// [`pause`](Self::pause) holds the step is part of the state.
     pub fn restore_state(&mut self, from: &PhysicsState) {
         let w = &mut self.world;
         w.integration_parameters = from.params;
@@ -115,10 +119,14 @@ impl Physics {
         // new pipeline makes the next step select again.
         w.physics_pipeline = rp::PhysicsPipeline::new();
         self.links.clone_from(&from.links);
+        self.joints.clone_from(&from.joints);
+        self.fixed_changes += 1;
+        self.dropping.clone_from(&from.dropping);
         self.gravity = from.gravity;
         self.step = from.step;
         self.paused = from.paused;
         self.world_loads = from.world_loads;
+        self.kin.forget();
         while self.collisions.try_recv().is_ok() {}
     }
 }

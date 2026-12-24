@@ -59,7 +59,7 @@ fn make_map(seed: u64) -> NavGrid {
     let mut nav = NavGrid::new(MAP.x, MAP.y, CELL);
     let mut rng = Rng::new(seed);
     let mut blob = |nav: &mut NavGrid, cost: u8, r: f32| {
-        let c = vec2(rng.range(0.0, MAP.x as f32), rng.range(0.0, MAP.y as f32));
+        let c = rng.in_rect(Rect::new(0.0, 0.0, MAP.x as f32, MAP.y as f32));
         for y in (c.y - r).max(0.0) as u32..((c.y + r) as u32).min(MAP.y) {
             for x in (c.x - r).max(0.0) as u32..((c.x + r) as u32).min(MAP.x) {
                 if vec2(x as f32, y as f32).distance(c) < r {
@@ -88,7 +88,7 @@ fn make_map(seed: u64) -> NavGrid {
 /// A random walkable point.
 fn walkable_point(nav: &NavGrid, rng: &mut Rng) -> Vec2 {
     loop {
-        let p = vec2(rng.range(0.0, MAP.x as f32), rng.range(0.0, MAP.y as f32)) * CELL;
+        let p = rng.in_rect(Rect::new(0.0, 0.0, MAP.x as f32, MAP.y as f32)) * CELL;
         if nav.walkable(p) {
             return p;
         }
@@ -110,15 +110,8 @@ fn steer(ctx: &mut Ctx) {
             let slow = cell.and_then(|c| paths.nav.cost(c.x, c.y)).unwrap_or(1).max(1) as f32;
             let want = paths.flow.direction_at(t.position) * (SPEED / slow);
             a.vel = a.vel.lerp(want, 0.15) + rng.unit_vec2() * 3.0;
-            // Slide along walls instead of walking into them.
-            let next = t.position + a.vel * dt;
-            if paths.nav.walkable(next) {
-                t.position = next;
-            } else if paths.nav.walkable(vec2(next.x, t.position.y)) {
-                t.position.x = next.x;
-            } else if paths.nav.walkable(vec2(t.position.x, next.y)) {
-                t.position.y = next.y;
-            }
+            // Along walls instead of into them.
+            t.position = paths.nav.slide(t.position, t.position + a.vel * dt);
         });
     ctx.world.insert_resource(paths);
 }
@@ -136,7 +129,6 @@ fn setup(ctx: &mut Ctx, agents: usize, texture: Option<Texture>) {
         compute_ms: 0.0,
     };
     paths.set_goal(goal);
-    ctx.world.reflect::<Agent>();
     let starts: Vec<Vec2> = (0..agents).map(|_| walkable_point(&paths.nav, &mut rng)).collect();
     ctx.world.insert_resource(paths);
     match texture {
@@ -229,10 +221,8 @@ fn draw_map(ctx: &mut Ctx) {
 fn click_to_move_goal(ctx: &mut Ctx) {
     if ctx.input.mouse_pressed(MouseButton::Left) && !ctx.ui.wants_pointer() {
         let at = ctx.mouse_world();
-        let paths = ctx.world.resource_mut::<Paths>();
-        if paths.nav.walkable(at) {
-            paths.set_goal(at);
-        }
+        // A click on a wall sends them as near as they can get.
+        ctx.world.resource_mut::<Paths>().set_goal(at);
     }
     if ctx.input.key_pressed(Key::Space) {
         if ctx.time.is_paused() {
@@ -286,7 +276,7 @@ fn main() {
                 }
             })
             // The two-argument form may borrow a local, here the timer.
-            .run_headless(ticks, |ctx| {
+            .run_headless_with(ticks, |ctx| {
                 setup(ctx, agents, None);
                 start = ponko::perf::Instant::now();
             });
