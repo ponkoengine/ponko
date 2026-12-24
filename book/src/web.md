@@ -137,7 +137,7 @@ backends mid-game.
 The game finds out which it got from `ctx.gfx.gpu_capabilities()`:
 `adapter.backend` is `webgpu` or `gl`, and the report's `tier` and
 per-feature entries say what is drawn (see [GPU tiers](3d.md#gpu-tiers)).
-`ctx.scene3d.set_recommended_quality(caps)` picks settings to match.
+The engine picks a [graphics quality](3d.md#graphics-quality) to match.
 
 What each draws, at the least each gives: WebGPU at WebGPU's default limits
 and without optional features (a browser often gives more, decals and global

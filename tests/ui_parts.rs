@@ -229,6 +229,25 @@ fn ten_thousand_rows_are_a_few_nodes_and_know_their_item() {
     assert_eq!(ui.find_in(shop, "goods"), None);
 }
 
+/// Only a value in it is another: a price, while nothing else happens.
+#[test]
+fn a_list_at_rest_shows_the_new_values_of_its_items() {
+    let folder = Folder::new("rest");
+    let (mut ui, shop, list) = open(&folder);
+    let give = |ui: &mut Ui, title: &str| {
+        ui.fill(shop, "goods", [title], |title, row| {
+            row.set("title", title);
+        });
+        frame(ui, UiInput::default());
+    };
+    for _ in 0..5 {
+        give(&mut ui, "Sword");
+    }
+    give(&mut ui, "Shield");
+    let texts: Vec<_> = inside(&ui, list).into_iter().filter_map(|id| ui.text(id)).collect();
+    assert!(texts.contains(&"Shield"), "{texts:?}");
+}
+
 #[test]
 fn the_focus_goes_through_the_rows_and_stays_on_its_item() {
     let folder = Folder::new("focus");

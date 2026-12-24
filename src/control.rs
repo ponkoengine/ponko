@@ -1441,7 +1441,7 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
     ),
     (
         "quality.set",
-        "switch the 3D graphics quality preset; params: level (low, medium, high, ultra or recommended)",
+        "switch the 3D graphics quality preset; params: level (minimal, low, medium, high, ultra or recommended)",
     ),
     ("game.quit", "ask the game to exit"),
 ];
@@ -1553,10 +1553,7 @@ fn quality_set(ctx: &mut Ctx, params: &Value) -> Result<Value, String> {
     let level = str_param(params, "level")?;
     let caps = ctx.gfx.gpu_capabilities().cloned();
     let wanted = match level {
-        "low" => Some(GraphicsQuality::Low),
-        "medium" => Some(GraphicsQuality::Medium),
-        "high" => Some(GraphicsQuality::High),
-        "ultra" => Some(GraphicsQuality::Ultra),
+        level if GraphicsQuality::from_name(level).is_some() => GraphicsQuality::from_name(level),
         "recommended" if caps.is_some() => None,
         "recommended" if ctx.headless => return Err("`recommended` needs a GPU: this game runs headless".into()),
         "recommended" => {
@@ -1566,7 +1563,7 @@ fn quality_set(ctx: &mut Ctx, params: &Value) -> Result<Value, String> {
         }
         other => {
             return Err(format!(
-                "unknown quality level `{other}` (low, medium, high, ultra or recommended)"
+                "unknown quality level `{other}` (minimal, low, medium, high, ultra or recommended)"
             ));
         }
     };
@@ -2586,18 +2583,18 @@ mod tests {
     fn list_pages_and_filters() {
         let mut ctx = ctx();
         #[derive(Component)]
-        struct Hidden;
+        struct Unlisted;
         for i in 0..10 {
             ctx.world.spawn((Transform2D::at(vec2(i as f32, 0.0)),));
         }
-        ctx.world.spawn((Hidden, Transform2D::default()));
+        ctx.world.spawn((Unlisted, Transform2D::default()));
         let page = handle(&mut ctx, "entities.list", &json!({ "limit": 3, "offset": 9 })).unwrap();
         assert_eq!(page["total"], 11);
         let got = page["entities"].as_array().unwrap();
         assert_eq!(got.len(), 2, "pages cross archetypes");
-        assert_eq!(got[1]["other_components"], json!(["Hidden"]));
+        assert_eq!(got[1]["other_components"], json!(["Unlisted"]));
         assert!(got[1]["components"].get("Transform2D").is_some());
-        let hidden = handle(&mut ctx, "entities.list", &json!({ "with": ["Hidden"] })).unwrap();
+        let hidden = handle(&mut ctx, "entities.list", &json!({ "with": ["Unlisted"] })).unwrap();
         assert_eq!(hidden["total"], 1, "filters accept unreflected names too");
         let none = handle(&mut ctx, "entities.list", &json!({ "with": ["Nope"] })).unwrap();
         assert_eq!(none["total"], 0);

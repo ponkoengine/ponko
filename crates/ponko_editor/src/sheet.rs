@@ -83,6 +83,43 @@ impl Sheet {
         &self.now
     }
 
+    /// Before it is written: what another program wrote since it was read
+    /// stays, and what was changed here comes on top of it. Says so if there
+    /// was something.
+    fn catch_up(&mut self) -> Option<&'static str> {
+        // A file that is gone is written again.
+        let there = std::fs::read_to_string(&self.path).ok()?;
+        if there == self.disk {
+            return None;
+        }
+        let was = serde_json::from_str(&self.disk).unwrap_or_default();
+        let mine = std::mem::take(&mut self.now);
+        let label = self
+            .undo
+            .pop()
+            .map_or_else(|| "Change the File".into(), |step| step.label);
+        self.take(there);
+        if self.broken.is_some() {
+            return Some("another program wrote something that can't be read, so your change isn't in it");
+        }
+        let mut both = false;
+        let before = self.now.clone();
+        self.now = merged(&was, &mine, &before, &mut both);
+        if self.now != before {
+            self.undo.push(Step {
+                label,
+                before,
+                after: self.now.clone(),
+            });
+        }
+        self.changed();
+        Some(if both {
+            "another program changed the same as you. Yours counts, and undo brings back the other"
+        } else {
+            "another program changed it too, and both changes are in it now"
+        })
+    }
+
     /// Changes the file to `value`. With `joins`, one step with the changes
     /// before that had the same, until [`seal`](Self::seal).
     pub fn edit(&mut self, label: impl Into<String>, joins: Option<u64>, value: Value) {
@@ -148,6 +185,25 @@ impl Sheet {
             self.changed();
         }
     }
+}
+
+/// `theirs` with what is different in `mine` from what both began with. `both`
+/// is set where they changed the same: there `mine` counts.
+fn merged(was: &Value, mine: &Value, theirs: &Value, both: &mut bool) -> Value {
+    let (Value::Object(old), Value::Object(new), Value::Object(other)) = (was, mine, theirs) else {
+        *both |= was != theirs && mine != theirs;
+        return mine.clone();
+    };
+    let mut out = other.clone();
+    for key in old.keys().filter(|key| !new.contains_key(*key)) {
+        *both |= other.get(key).is_some_and(|theirs| *theirs != old[key]);
+        out.remove(key);
+    }
+    for (key, mine) in new.iter().filter(|(key, mine)| old.get(*key) != Some(*mine)) {
+        let of = |map: &serde_json::Map<String, Value>| map.get(key).cloned().unwrap_or_default();
+        out.insert(key.clone(), merged(&of(old), mine, &of(other), both));
+    }
+    Value::Object(out)
 }
 
 /// All that were opened, by the names of the files.
@@ -234,6 +290,7 @@ impl Editor {
         let mut shown = Vec::new();
         let mut written = Vec::new();
         let mut failed = Vec::new();
+        let mut said = Vec::new();
         for (name, sheet) in &mut self.sheets.open {
             if std::mem::take(&mut sheet.unshown) {
                 live::set(&sheet.path, Some(text_of(&sheet.now)));
@@ -242,7 +299,16 @@ impl Editor {
             if !sheet.unsaved || sheet.open.is_some() {
                 continue;
             }
+            if let Some(news) = sheet.catch_up() {
+                said.push(format!("{name}: {news}."));
+            }
             sheet.unsaved = false;
+            if sheet.broken.is_some() {
+                live::set(&sheet.path, None);
+                continue;
+            }
+            // It is written now, and so shown.
+            sheet.unshown = false;
             let text = text_of(&sheet.now);
             match settings::write_file(&sheet.path, &text) {
                 Ok(()) => {
@@ -255,6 +321,9 @@ impl Editor {
         }
         for error in failed {
             self.toast(Weight::Error, error);
+        }
+        for news in said {
+            self.toast(Weight::Warn, news);
         }
         for name in shown.iter().filter(|name| !written.contains(name)) {
             if name == PROJECT {
@@ -313,6 +382,28 @@ mod tests {
         assert_eq!(*sheet.value(), json!({ "metallic": 1 }));
         sheet.cancel();
         assert_eq!(*sheet.value(), json!({ "metallic": 1 }));
+    }
+
+    #[test]
+    fn what_another_program_wrote_in_the_meantime_is_kept() {
+        let mut sheet = sheet("meantime");
+        assert!(sheet.catch_up().is_none());
+        let write = |sheet: &Sheet, text: &str| std::fs::write(&sheet.path, text).unwrap();
+        sheet.edit("Change Metal", None, json!({ "roughness": 0.5, "metallic": 1 }));
+        write(&sheet, r#"{ "roughness": 0.9, "own": { "a": 1 } }"#);
+        assert!(sheet.catch_up().unwrap().contains("both changes"));
+        let all = json!({ "roughness": 0.9, "metallic": 1, "own": { "a": 1 } });
+        assert_eq!(*sheet.value(), all);
+        // Undo takes back what was done here, and nothing else.
+        sheet.undo();
+        assert_eq!(*sheet.value(), json!({ "roughness": 0.9, "own": { "a": 1 } }));
+        sheet.redo();
+        sheet.edit("Reset Roughness", None, json!({ "metallic": 1, "own": { "a": 2 } }));
+        write(&sheet, r#"{ "roughness": 0.7, "own": { "a": 1, "b": 1 } }"#);
+        assert!(sheet.catch_up().unwrap().contains("Yours counts"));
+        assert_eq!(*sheet.value(), json!({ "metallic": 1, "own": { "a": 2, "b": 1 } }));
+        write(&sheet, "{ \"roughness\": ");
+        assert!(sheet.catch_up().is_some() && sheet.broken.is_some());
     }
 
     #[test]

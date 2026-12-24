@@ -125,6 +125,8 @@ pub enum Gravity {
 #[derive(ponko_macros::Describe, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QualityLevel {
+    /// For machines without a graphics card worth the name.
+    Minimal,
     /// For phones and old laptops.
     Low,
     /// For laptops.
@@ -556,6 +558,7 @@ impl ProjectQuality {
 impl From<QualityLevel> for crate::three::GraphicsQuality {
     fn from(level: QualityLevel) -> Self {
         match level {
+            QualityLevel::Minimal => Self::Minimal,
             QualityLevel::Low => Self::Low,
             QualityLevel::Medium => Self::Medium,
             QualityLevel::High => Self::High,

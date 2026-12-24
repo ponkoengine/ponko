@@ -229,8 +229,11 @@ pub(super) fn before_setups(ctx: &mut Ctx) {
         tell("sound", ctx.audio.try_load_mixer(mixer));
     }
     #[cfg(feature = "3d")]
-    if let Some(quality) = file.quality.here() {
+    if let Some(quality) = file.quality.here()
+        && ctx.scene3d.is_auto_quality()
+    {
         ctx.scene3d.set_quality(quality.into());
+        ctx.follow_msaa();
     }
     if let Some(icon) = &file.icon
         && !ctx.headless

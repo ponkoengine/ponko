@@ -811,7 +811,8 @@ impl Renderer3D {
             && post.ssr > 0.0
             && post.ssr_max_distance.is_finite()
             && post.ssr_max_distance > 0.0
-            && can_compute(device);
+            && can_compute(device)
+            && self.anything_glossy(frame);
         if self.screen.ssr_on && self.screen.ssr.is_none() {
             self.screen.ssr = Some(crate::render::ssr::Ssr::new(device, self.samples));
         }
@@ -848,6 +849,23 @@ impl Renderer3D {
             planes,
             delta_time: frame.lod_dt.unwrap_or(scene.time.1),
         }
+    }
+
+    /// Whether something in the game can show a screen-space reflection: a
+    /// smooth material, a shader that sets the roughness, a decal or rain.
+    /// Without any, the trace and all that comes with it stay off, so a
+    /// scene of rough things pays nothing for `Post::ssr`.
+    fn anything_glossy(&mut self, frame: &crate::three::collect::Frame3D) -> bool {
+        if frame.weather[1] > 0.0 || !frame.decals.records.is_empty() {
+            return true;
+        }
+        let shaders = &self.shaders.sets;
+        let materials = &self.resources.materials;
+        *self.resources.glossy.get_or_insert_with(|| {
+            materials
+                .iter()
+                .any(|m| m.glossy || shaders[m.shader as usize].sets_roughness)
+        })
     }
 
     /// Part of step 1: whether the light shafts get their own pass this
@@ -1209,7 +1227,8 @@ impl Renderer3D {
         self.kit = sky
             .kit
             .filter(|_| sky.shader.is_none())
-            .filter(|_| self.ensure_kit_sky(device));
+            .filter(|_| self.ensure_kit_sky(device))
+            .map(|kit| kit.with_quality(kit.quality.or(scene.post.cloud_quality)));
         self.atmosphere = sky.atmosphere || self.sky_shader.is_some() || self.kit.is_some();
         self.prepare_kit(device, scene);
         self.lists.override_base = frame.override_base;
@@ -2060,6 +2079,9 @@ impl Renderer3D {
             let size = crate::render::gi::VIEW_SIZE as f32;
             theirs.screen = [size, size, 1.0 / size, 1.0 / size];
             theirs.shadow = [1.0, 1.0 / GI_SHADOW_SIZE as f32, uniform.shadow[2], f32::MAX];
+            // Contact-hardening edges reach a share of the shadow distance,
+            // endless here: plain ones, which 16 pixels can't tell apart.
+            theirs.sun_dir[3] = 0.0;
             theirs.sun_view_proj[0] = g.sun_view_proj.to_cols_array_2d();
             theirs.cascade_texel[0] = g.sun_texel;
             theirs.sky_kit[5][0] = 0.0;

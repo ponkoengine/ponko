@@ -130,6 +130,8 @@ pub(super) struct PostChain {
     /// HDR output's headroom over SDR white (`hdr_output.rs`), or `None`
     /// to tone map for SDR.
     pub(super) hdr_headroom: Option<f32>,
+    /// See `Renderer3D::set_missing_multisampling`.
+    pub(super) missing_multisampling: bool,
     /// The color the frames prepared from now on are cleared to (linear):
     /// the tone mapping pass grades only what models cover of a pixel.
     pub(super) background: wgpu::Color,
@@ -585,6 +587,7 @@ impl PostChain {
             smaa: None,
             smaa_passes: None,
             hdr_headroom: None,
+            missing_multisampling: false,
             background: wgpu::Color::BLACK,
             exposure_layout,
             exposure_off,
@@ -635,6 +638,7 @@ impl PostChain {
         self.blur_on = post.motion_blur_on();
         self.aa = match post.anti_aliasing {
             AntiAliasing::Taa if !taa_supported => AntiAliasing::Fxaa,
+            AntiAliasing::None if self.missing_multisampling => AntiAliasing::Fxaa,
             aa => aa,
         };
     }

@@ -8,6 +8,7 @@ pub mod ease;
 pub mod error;
 pub mod math;
 pub mod random;
+pub mod rect;
 #[doc(hidden)]
 pub mod suggest;
 
@@ -20,5 +21,6 @@ pub mod prelude {
     pub use crate::error::{Error, ErrorKind};
     pub use crate::math::*;
     pub use crate::random::{Random, Rng};
+    pub use crate::rect::Rect;
     pub use ponko_ecs::{Component, Entity};
 }

@@ -130,7 +130,7 @@ fn bad_tiers_features_and_outputs_are_refused() {
 }
 
 #[test]
-fn tier_presets_are_low_medium_and_high_without_what_the_tier_lacks() {
+fn tier_presets_are_low_and_high_without_what_the_tier_lacks() {
     let preset = |level: u32| {
         let mut q = unsafe { std::mem::zeroed::<PonkoGraphicsQuality>() };
         assert_eq!(unsafe { ponko_graphics_quality_preset(level, &mut q) }, PONKO_OK);
@@ -146,12 +146,12 @@ fn tier_presets_are_low_medium_and_high_without_what_the_tier_lacks() {
         web,
         PonkoGraphicsQuality {
             anti_aliasing: 1,
-            ..preset(0)
+            ..preset(1)
         }
     );
     assert!(!web.ambient_occlusion && web.ssr == 0.0 && !web.gi);
     assert_eq!(for_tier(1), preset(1));
-    assert_eq!(for_tier(2), preset(2));
+    assert_eq!(for_tier(2), preset(3));
     let mut q = for_tier(2);
     assert_eq!(
         unsafe { ponko_graphics_quality_for_tier(3, &mut q) },

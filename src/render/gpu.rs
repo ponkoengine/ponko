@@ -336,7 +336,7 @@ pub(crate) struct Renderer {
     #[cfg(feature = "3d")]
     msaa_counts: MsaaCounts,
     /// The material sampler's anisotropic filtering the game asked for
-    /// last (`Graphics::set_anisotropic_filtering`).
+    /// last (`Post::anisotropic_filtering`).
     #[cfg(feature = "3d")]
     anisotropy: u16,
     /// The GPU draws in tiles (see `Renderer3D::solid_prepass`).
@@ -1694,7 +1694,7 @@ impl Renderer {
     /// it switches between multisampled counts (2, 4 and 8) only: turning
     /// multisampling off or on changes how every pass reads the scene's
     /// depth, so it applies when the 3D pass is made with it (the next
-    /// start). A count it can't take keeps the current one, says so once on
+    /// start); until then off is 2x (where the GPU has it), and on is FXAA. A count it can't take keeps the current one, says so once on
     /// stderr, and shows as the Multisampling fallback in the capabilities.
     /// While an asynchronous shader check is pending it waits, and the next
     /// call tries again.
@@ -1713,14 +1713,19 @@ impl Renderer {
                 if count != requested && !webgl {
                     eprintln!("ponko: this GPU can't do {requested}x multisampling here; using {count}x");
                 }
+                // Off isn't possible any more once the 3D pass is made with
+                // it: the cheapest multisampling there is, until the next start.
+                let count = if count == 1 && self.msaa > 1 && self.three.is_some() {
+                    self.msaa_counts.pick(2).unwrap_or(self.msaa).min(self.msaa)
+                } else {
+                    count
+                };
                 let crossing = (count == 1) != (self.msaa == 1);
                 if count != self.msaa {
                     match &mut self.three {
-                        Some(_) if crossing => eprintln!(
-                            "ponko: multisampling is turned on or off only before the 3D frame is first made \
-                             (in setup); keeping {}x until the game starts with {count}x",
-                            self.msaa
-                        ),
+                        // Turned on after it was made without: FXAA smooths
+                        // the edges meanwhile (`set_missing_multisampling`).
+                        Some(_) if crossing => {}
                         Some(three) => {
                             if !three.set_samples(&self.device, count) {
                                 return;
@@ -1736,7 +1741,7 @@ impl Renderer {
         super::capabilities::set_multisampling(&mut self.capabilities, requested, self.msaa);
     }
 
-    /// Follows `Graphics::set_anisotropic_filtering`: the 3D materials'
+    /// Follows `Post::anisotropic_filtering`: the 3D materials'
     /// sampler filters with up to `level` samples (1: off), from the next
     /// frame. Before the 3D pass is made this only records the level.
     #[cfg(feature = "3d")]
@@ -2702,6 +2707,7 @@ impl Renderer {
             three.window_render_scale_cap = self.window_render_scale_cap;
             three.set_frame_generation(generating);
             three.set_hdr_headroom(self.hdr.tonemap_headroom());
+            three.set_missing_multisampling(self.msaa_requested > 1 && self.msaa == 1);
             three.set_background(crate::color::linear_wgpu(clear));
             let input = super::gpu3d::Prepare3D { scene, lut, size };
             three.prepare(&self.device, &self.queue, &input);
@@ -2739,6 +2745,7 @@ impl Renderer {
         };
         three.window_render_scale_cap = self.window_render_scale_cap;
         three.set_hdr_headroom(self.hdr.tonemap_headroom());
+        three.set_missing_multisampling(self.msaa_requested > 1 && self.msaa == 1);
         if let Some(timer) = &mut self.timer {
             timer.collect(&self.device);
             timer.begin_frame();
