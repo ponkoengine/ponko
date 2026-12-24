@@ -432,6 +432,7 @@ impl AssetEditor for Model {
             self.clips.play(ui, &self.name, &clips, &mut shown.scene);
         }
         let look = Look {
+            night: false,
             inset: None,
             background: color(t.view_2d),
             options: Options {

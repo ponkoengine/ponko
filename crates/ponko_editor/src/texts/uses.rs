@@ -144,7 +144,9 @@ impl Work {
                 }
                 let line = text[..at.start].matches('\n').count() as u32 + 1;
                 let entity = match (kind, way) {
-                    (AssetKind::Level | AssetKind::Prefab, [Way::Key(list), Way::At(i), ..]) if list == "entities" => {
+                    (AssetKind::Level | AssetKind::Prefab | AssetKind::Effect, [Way::Key(list), Way::At(i), ..])
+                        if list == "entities" =>
+                    {
                         Some(entity(&whole["entities"][*i]))
                     }
                     _ => None,

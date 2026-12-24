@@ -48,6 +48,7 @@ The rest of this page is for people who work on it.
 | `panels/sections.rs` | A page of settings: parts that open and close, with a reset; notes, hints and chips |
 | `sheet.rs` | Files that a page edits, with undo of their own: written when a drag ends, shown before that |
 | `editors/material.rs`, `turntable.rs` | The page of a material; something to turn and look at, there and in the large preview |
+| `effects/` | Particles: `ready.json` the effects to start from, `gallery.rs` the page that shows them moving, `player.rs` plays the emitters in a view like a clip, `bar.rs` the bar for that. An effect is a prefab of emitters and is edited in the view of a prefab |
 | `menus/` | The page of a menu: `preview.rs` has the engine draw it, `canvas.rs` lets it be dragged, `outline.rs` and `inspect.rs` are what the hierarchy and the inspector show for it, `kinds.rs` what can be put in and the ready screens, `tree.rs` the nodes of the file |
 | `editors/project/` | The page of the project file: `mod.rs` lists every setting with its name and the words it is found by; the collision layers, the languages and the sketch of the window have files of their own |
 | `editors/controls/` | The page of the actions and their keys: `mod.rs` the list, `detail.rs` one action, `listen.rs` what comes of a press, `hands.rs` the keys and controllers while the page is in front, `file.rs` the changes of the file, `uses.rs` the names in the code, `sets.rs` the usual sets |
@@ -259,7 +260,14 @@ JSON and become `Problem`s with a place and maybe a safe change
 has changed since, and else when the build is done. A game that runs goes on
 until the new one can start. Nothing is saved for Play: levels with unsaved
 changes are written to `target/ponko-editor/edits`, where the game looks
-first. The game gets:
+first.
+
+With **Change Code While It Runs** on, the program is another one: `ponko_cli::hot`
+builds it with `dx`, and gives it the patches while it runs (`Changing` in
+`runner.rs`). Cargo builds as usual only when a change doesn't compile, for its
+Problems.
+
+The game gets:
 
 | Variable | What for |
 |---|---|
@@ -271,6 +279,7 @@ first. The game gets:
 | `PONKO_END_WITH_STDIN=1` | The game ends with the editor, which holds the other end of its standard input |
 | `PONKO_MESSAGE_LEVELS=1` | What the engine says begins with how bad it is, for the Log |
 | `PONKO_SHOWN_BY` | The game has no window: it sends its pictures to the Game tab |
+| `PONKO_HOT` | Where a game that takes changed code gets it |
 | `PONKO_WINDOW_PLACE`, `PONKO_DATA_DIR`, `PONKO_NET_LINK` | For several players: windows side by side, saves of their own, a bad connection |
 
 `runner.rs` has a thread for the build and one for each game; the editor takes

@@ -14,10 +14,11 @@ use super::gpu3d::{BatchPath, Route};
 use super::instance_emissive_render_test::{brightness, dark_rig, lamp_material};
 use super::render_test_support as support;
 use super::static_batch_render_test::{BatchRig, RigSetup, assert_same, glow, ground};
+use crate::path::PathEnd;
 use crate::prelude::*;
 use crate::render::traffic;
 use crate::render::{
-    AntiAliasing, GpuFeature, InstanceBatch, InstanceBatchOptions, InstancePath, Mesh, MeshData, PathEnd, PathMotion,
+    AntiAliasing, GpuFeature, InstanceBatch, InstanceBatchOptions, InstancePath, Mesh, MeshData, PathMotion,
 };
 
 /// Same device, placement worked out on the GPU and on the CPU: a few

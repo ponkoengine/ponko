@@ -175,7 +175,7 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
             .flatten()
             .filter_map(|&id| level?.doc.entity(id)?.prefab());
         let now: Vec<&str> = of.collect();
-        let others = project.assets.iter().filter(|a| a.kind == AssetKind::Prefab);
+        let others = project.assets.iter().filter(|a| a.kind.is_prefab());
         for asset in others.filter(|a| !now.contains(&a.name.as_str())) {
             add(
                 icons::PACKAGE,
