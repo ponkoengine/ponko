@@ -228,10 +228,11 @@ pub(crate) fn enabled(on: bool) -> bool {
 }
 
 impl Watcher {
-    /// How many files are watched.
+    /// How many files are watched, without the `import.json` files beside
+    /// them.
     #[cfg(test)]
     pub(crate) fn watched(&self) -> usize {
-        self.files.len()
+        self.files.iter().filter(|f| f.asset != Asset::Import).count()
     }
 
     /// Remembers that `asset` came from `path`.
