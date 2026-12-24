@@ -42,6 +42,13 @@ impl Level {
                 }
             }
         }
+        for (source, triangle) in solid::ceilings(sources, s) {
+            areas.push(sources[source].area.code());
+            for p in triangle {
+                tris.push(i32::try_from(verts.len() / 3).map_err(error)?);
+                verts.extend(p.to_array());
+            }
+        }
         if tris.is_empty() {
             return Err(error("no source triangles"));
         }

@@ -467,14 +467,14 @@ scale made five.
 `GltfScene::load(ctx, path)` reads the file and checks its properties
 without spawning anything or decoding images: its `nodes` with their
 transforms, properties and meshes, and its `spawn_points()`. With the
-`navmesh` feature, `nav_source()` collects the walkable meshes
+`navmesh` feature, `nav_sources()` collects the walkable meshes
 (`ponko:navmesh`) to bake a [navigation mesh](navigation3d.md) from:
 
 ```rust
 # use ponko::prelude::*;
 # fn f(ctx: &mut Ctx) -> Result<(), Box<dyn std::error::Error>> {
 let scene = ponko::d3::GltfScene::load(ctx, "levels/courtyard.gltf")?;
-let nav = ponko::d3::NavMesh::bake(&[scene.nav_source()], ponko::nav::NavBakeSettings::default())?;
+let nav = ponko::d3::NavMesh::bake(&scene.nav_sources(), ponko::nav::NavBakeSettings::default())?;
 # let _ = nav;
 # Ok(())
 # }
@@ -499,7 +499,7 @@ scene as JSON text: its nodes with their paths, parents, transforms,
 custom properties, mesh sizes and lights, and its spawn points. The schema
 (`gltf_properties_schema`) is `ponko_gltf_properties_schema` (C++
 `ponko::gltf_properties_schema`). Navigation meshes from a file
-(`nav_source`) are Rust-only.
+(`nav_sources`) are Rust-only.
 
 ```cpp
 {{#include ../../examples/cpp/guide.cpp:courtyard_read}}

@@ -40,6 +40,71 @@ fn paths_around_a_solid_box() {
     assert!(path.iter().any(|p| p.z.abs() > 2.0), "{path:?}");
     assert!(path.len() >= 3);
 }
+/// The points of a grid around `center` that are ground at the height `y`.
+fn ground(nav: &NavMesh3D, center: Vec3, half: f32, y: f32) -> usize {
+    let steps = || (-4..=4).map(|i| i as f32 * half / 4.0);
+    let points = steps().flat_map(|x| steps().map(move |z| vec3(center.x + x, y, center.z + z)));
+    points
+        .filter(|&p| nav.sample_position(p, 0.2).is_some_and(|at| at.distance(p) < 0.15))
+        .count()
+}
+#[test]
+fn the_floor_inside_a_solid_shape_is_not_ground() {
+    let turned = |mesh: MeshData, y, size| {
+        let mut at =
+            Transform3D::at(vec3(0.0, y, 0.0)).rotated(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(0.3));
+        at.scale = size;
+        NavSource::from_mesh(&mesh, at)
+    };
+    for (what, solid, half) in [
+        ("a box", source(MeshData::cube(6.0), vec3(0.0, 3.0, 0.0)), 2.5),
+        ("a sunk box", source(MeshData::cube(6.0), vec3(0.0, 1.3, 0.0)), 2.5),
+        (
+            "a turned box",
+            turned(MeshData::cube(1.0), 2.0, vec3(8.0, 7.0, 9.0)),
+            2.5,
+        ),
+        (
+            "a mirrored box",
+            turned(MeshData::cube(1.0), 2.0, vec3(-8.0, 7.0, 9.0)),
+            2.5,
+        ),
+        ("a ball", source(MeshData::sphere(4.0, 24), vec3(0.0, 1.0, 0.0)), 2.3),
+        ("a tower", turned(MeshData::cube(1.0), 0.0, vec3(8.0, 90.0, 8.0)), 1.5),
+    ] {
+        for bake in [bake, carving_bake] {
+            let nav = bake(&[floor(), solid.clone()]);
+            assert_eq!(ground(&nav, Vec3::ZERO, half, 0.0), 0, "{what}");
+            assert_eq!(ground(&nav, vec3(8.5, 0.0, 8.5), 0.8, 0.0), 81, "around {what}");
+        }
+    }
+    // Its top is ground as ever.
+    let nav = bake(&[floor(), source(MeshData::cube(6.0), vec3(0.0, 3.0, 0.0))]);
+    assert_eq!(ground(&nav, Vec3::ZERO, 2.5, 6.0), 81);
+}
+#[test]
+fn halls_and_rooms_stay_open() {
+    let cube = source(MeshData::cube(6.0), vec3(0.0, 3.0, 0.0));
+    // Without the two walls across x: a way leads through.
+    let mut hall = cube.clone();
+    hall.triangles.retain(|[a, b, c]| (b - a).cross(c - a).x.abs() < 1e-3);
+    // Walls that face its inside.
+    let mut room = cube.clone();
+    room.triangles.iter_mut().for_each(|t| t.swap(1, 2));
+    // A door of a metre and a half in a wall.
+    let mut door = cube.clone();
+    door.triangles.retain(|t| t.iter().any(|p| p.x < 0.0));
+    for (low, high, left, right) in [(0.0, 2.2, -3.0, -0.75), (0.0, 2.2, 0.75, 3.0), (2.2, 6.0, -3.0, 3.0)] {
+        let [a, b, c, d] = [(low, right), (high, right), (high, left), (low, left)].map(|(y, z)| vec3(3.0, y, z));
+        door.triangles.extend([[d, c, b], [d, b, a]]);
+    }
+    for (what, open) in [("hall", hall), ("room", room), ("door", door)] {
+        let nav = bake(&[floor(), open]);
+        assert_eq!(ground(&nav, Vec3::ZERO, 2.0, 0.0), 81, "{what}");
+        let ways = nav.find_path(Vec3::ZERO, vec3(8.0, 0.0, 0.0));
+        assert_eq!(ways.is_ok_and(|way| way.len() == 2), what != "room", "{what}");
+    }
+}
 #[test]
 fn a_path_tells_no_way_there_from_a_search_that_gave_up() {
     // Nothing leads to the second floor. On a small level the search knows;
@@ -1325,7 +1390,7 @@ fn a_slope_in_degrees_is_refused_with_what_to_write() {
 #[cfg(feature = "physics3d")]
 #[test]
 fn a_level_bakes_from_its_standing_colliders() {
-    use ponko::d3::{Collider, RigidBody};
+    use ponko::d3::{Collider, CollisionMeshData, RigidBody, Shape};
     Game::new("level", 1, 1)
         .physics3d(Vec3::ZERO)
         .run_headless_with(0, |ctx| {
@@ -1342,8 +1407,22 @@ fn a_level_bakes_from_its_standing_colliders() {
             ctx.world.spawn((Transform3D::at(vec3(0.0, 2.0, 8.0)), side.sensor()));
             ctx.world
                 .spawn((Transform3D::at(vec3(0.0, 2.0, -8.0)), side, RigidBody::dynamic()));
+            // Two solid blocks in one.
+            let blocks = [-2.5, 2.5].map(|x| {
+                (
+                    vec3(x, 2.0, 0.0),
+                    Quat::IDENTITY,
+                    Shape::Cuboid { size: Vec3::splat(4.0) },
+                )
+            });
+            let blocks = CollisionMeshData::compound(&blocks).unwrap();
+            let blocks = Collider::mesh(ctx.physics3d.add_mesh(&blocks));
+            ctx.world.spawn((Transform3D::at(vec3(-5.0, 0.0, -7.0)), blocks));
             let mesh = NavMesh3D::bake_level(ctx, settings).unwrap();
             assert!(mesh.sample_position(vec3(5.0, 0.0, 0.0), 0.3).is_some());
+            for x in [-7.5, -2.5] {
+                assert_eq!(ground(&mesh, vec3(x, 0.0, -7.0), 1.5, 0.0), 0, "in a block");
+            }
             let path = mesh.find_path(vec3(-5.0, 0.0, 0.0), vec3(5.0, 0.0, 0.0)).unwrap();
             assert!(path.iter().any(|p| p.z.abs() > 6.0), "around the wall: {path:?}");
         });

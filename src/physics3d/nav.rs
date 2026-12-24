@@ -7,9 +7,9 @@ use crate::d3::Transform as Transform3D;
 use crate::nav::{NavArea, NavSource, NavZone};
 use glam::{Vec2, Vec3};
 
-/// A source for each solid collider that stands still, in the order of the
-/// world's entities, as the kind of ground its entity's [`NavArea`] says. A
-/// sensor with one is a zone.
+/// A source for each solid collider that stands still (for each part of a
+/// compound one), in the order of the world's entities, as the kind of ground
+/// its entity's [`NavArea`] says. A sensor with one is a zone.
 pub(crate) fn level_sources(ctx: &mut Ctx) -> Vec<NavSource> {
     let mut standing: Vec<(Transform3D, Collider3D, Option<NavArea>)> = Vec::new();
     ctx.world
@@ -24,20 +24,26 @@ pub(crate) fn level_sources(ctx: &mut Ctx) -> Vec<NavSource> {
         .for_each(|(t, c, area)| standing.push((*t, Collider3D::scaled_mesh(c.mesh, t.scale), area.copied())));
     standing
         .into_iter()
-        .filter_map(|(t, c, area)| {
-            let (shape, offset) = ctx.physics3d.shape_of(&c)?;
+        .flat_map(|(t, c, area)| {
+            let Some((shape, offset)) = ctx.physics3d.shape_of(&c) else {
+                return Vec::new();
+            };
             let offset = c.offset + offset;
-            let mut triangles = Vec::new();
-            surface(&shape, &|p| t.position + t.rotation * (offset + p), &mut triangles);
+            let mut parts = Vec::new();
+            surface(&shape, &|p| t.position + t.rotation * (offset + p), &mut parts);
             let area = area.unwrap_or_default();
             if c.sensor {
-                return zone_around(&triangles, area).map(NavSource::zone);
+                return zone_around(&parts.concat(), area)
+                    .map(NavSource::zone)
+                    .into_iter()
+                    .collect();
             }
-            (!triangles.is_empty()).then(|| NavSource {
+            let source = |triangles| NavSource {
                 triangles,
                 area,
                 zones: Vec::new(),
-            })
+            };
+            parts.into_iter().map(source).collect()
         })
         .collect()
 }
@@ -51,8 +57,9 @@ fn zone_around(triangles: &[[Vec3; 3]], area: NavArea) -> Option<NavZone> {
     NavZone::convex(&outline, bottom, top, area)
 }
 
-/// The triangles of `shape`, each corner where `place` puts it.
-fn surface(shape: &rp::SharedShape, place: &dyn Fn(Vec3) -> Vec3, out: &mut Vec<[Vec3; 3]>) {
+/// The triangles of `shape`, or of each part of a compound one, each corner
+/// where `place` puts it.
+fn surface(shape: &rp::SharedShape, place: &dyn Fn(Vec3) -> Vec3, out: &mut Vec<Vec<[Vec3; 3]>>) {
     if let Some(parts) = shape.as_compound() {
         for (pose, part) in parts.shapes() {
             surface(part, &|p| place(from_rp(pose.transform_point(to_rp(p)))), out);
@@ -64,5 +71,6 @@ fn surface(shape: &rp::SharedShape, place: &dyn Fn(Vec3) -> Vec3, out: &mut Vec<
         None => triangles_of(shape),
     };
     let Some((corners, faces)) = found else { return };
-    out.extend(faces.iter().map(|f| f.map(|i| place(from_rp(corners[i as usize])))));
+    let triangle = |f: &[u32; 3]| f.map(|i| place(from_rp(corners[i as usize])));
+    out.push(faces.iter().map(triangle).collect());
 }

@@ -29,6 +29,7 @@ use crate::{ctx::Ctx, events::Events};
 use glam::{Quat, Vec3};
 use ponko_ecs::{Component, Entity, Without, World};
 
+mod car;
 mod character;
 #[cfg(feature = "bench-internals")]
 pub(crate) use character::PARALLEL_FROM as CHARACTERS_PARALLEL_FROM;
@@ -61,6 +62,8 @@ pub use streaming::{ColliderFocus, CollisionMeshData, SquareColliderFocus, Terra
 pub(crate) use zones::Outline;
 pub use zones::{HitZone, HitZones, ZoneShape};
 
+pub(crate) use car::find_wheels;
+pub use car::{Car, CarInput, CarState, DrivenWheels, WheelModel};
 pub use character::{Character3D, Ground3D};
 pub use query::{Hit3D, Penetration3D, PointHit3D, QueryFilter3D};
 pub use vehicle::{FrictionCurve, Vehicle3D, Wheel3D};
@@ -845,6 +848,7 @@ pub struct Physics3D {
     contact_hook: Option<contacts::ContactHook>,
     /// Makes loaded terrain tiles' heightfields (see `set_terrain_rebuild`).
     terrain_rebuild: Option<streaming::TerrainRebuild>,
+    garage: car::Garage,
     /// The characters shots hit by their zones.
     pub(crate) zones: zones::Zones,
 }
@@ -954,6 +958,7 @@ impl Physics3D {
     #[must_use]
     pub fn new(gravity: Vec3) -> Self {
         Self {
+            garage: car::Garage::default(),
             zones: zones::Zones::default(),
             world: rp::PhysicsWorld::new(),
             models: Default::default(),
@@ -2115,6 +2120,8 @@ pub(crate) fn reflect(world: &mut World) {
     world.reflect::<Velocity3D>();
     world.reflect::<Surface>();
     world.reflect::<HitZones>();
+    world.reflect::<Car>();
+    world.reflect::<WheelModel>();
     world.reflect::<Character3D>();
     world.reflect::<Vehicle3D>();
     world.reflect::<ColliderFocus>();
@@ -2170,6 +2177,7 @@ pub fn step_physics3d(ctx: &mut Ctx) {
 /// body, collider, contact-modifier, terrain and streaming-focus
 /// components and the count of world loads (a load drops every body), writes
 /// [`d3::Transform`](crate::d3::Transform), [`Velocity3D`], [`Character3D`], [`Vehicle3D`],
+/// [`Car`] with the body, the collider and the attached wheels of one,
 /// [`Joint3D`] (where a new joint holds), [`Ragdoll3D`] and the ragdolls' skeletons, and sends [`CollisionStarted`]
 /// and [`CollisionStopped`]. Nothing else: no other resources, commands,
 /// drawing or input.
@@ -2192,11 +2200,13 @@ pub fn step_physics3d_access() -> crate::access::SystemAccess {
         .write_service(Service::Physics3D)
         .read_service(Service::Time)
         .write::<Transform3D>()
-        .read::<RigidBody3D>()
-        .read::<Collider3D>()
+        .write::<Car>()
+        .read::<WheelModel>()
+        .write::<RigidBody3D>()
+        .write::<Collider3D>()
         .read::<Surface>()
         .read::<crate::attach::Attached>()
-        .read::<crate::attach::Attached3D>()
+        .write::<crate::attach::Attached3D>()
         .read_resource::<CollisionLayers>()
         .write::<Velocity3D>()
         .write::<Character3D>()
@@ -2255,6 +2265,7 @@ fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32
     physics.world.integration_parameters.dt = dt;
     {
         crate::profile_scope!("physics3d/sync");
+        car::build(world, &mut physics.garage);
         sync_into(physics, world);
     }
     {
@@ -2270,6 +2281,7 @@ fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32
     }
     {
         crate::profile_scope!("physics3d/vehicles");
+        car::drive(world, &physics.garage, dt);
         vehicle::step_vehicles(physics, world, dt);
     }
     physics.held_forces(true);
@@ -2290,6 +2302,7 @@ fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32
     {
         crate::profile_scope!("physics3d/write_back");
         write_back(physics, world);
+        car::after_step(world, &mut physics.garage, dt);
         pose_ragdolls(world, &mut physics.ragdolls);
     }
     {

@@ -1014,6 +1014,7 @@ impl Input {
     /// ```
     pub fn feed_text(&mut self, text: &str) {
         self.add_text(text);
+        self.fed_after_ui();
     }
 
     /// Committed Unicode typed this frame, also readable when UI has focus.

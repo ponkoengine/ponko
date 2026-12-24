@@ -1866,7 +1866,12 @@ impl Ui {
                     self.step_number(id, -1.0);
                 } else if at > 0.75 {
                     self.step_number(id, 1.0);
+                } else {
+                    self.asks_for_keyboard(id, true);
                 }
+            }
+            UiWidget::TextInput => {
+                self.asks_for_keyboard(id, true);
             }
             UiWidget::ListItem => {
                 let (Some(list), Some(item)) = (self.owner(id), self.list_item(id)) else {
@@ -2060,7 +2065,11 @@ impl Ui {
                     self.events.push(UiEvent::Submitted(id));
                 }
             }
-            UiWidget::NumberField => self.commit_number(id),
+            UiWidget::NumberField => {
+                if !self.asks_for_keyboard(id, false) {
+                    self.commit_number(id);
+                }
+            }
             UiWidget::WindowBar => self.window_bar_confirm(id),
             UiWidget::ColorArea | UiWidget::ColorSlider => self.color_confirm(id),
             _ => {}
@@ -2126,7 +2135,7 @@ impl Ui {
         self.frame_windows();
         self.frame_pickers();
         if let Some(id) = self.widgets.typing
-            && self.focus != Some(id)
+            && self.typed_into() != Some(id)
         {
             self.commit_number(id);
         }

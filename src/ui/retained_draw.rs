@@ -15,6 +15,7 @@ pub(crate) struct ScriptedClick {
 impl Ctx {
     pub(crate) fn update_retained_ui(&mut self) {
         self.localize_ui();
+        self.follow_typing_device();
         let text = std::mem::take(&mut self.ui_state.retained_input_text);
         let mut input = self.retained_input(&self.ui, text);
         if let Some(click) = self.ui_state.scripted.take() {
@@ -794,7 +795,7 @@ impl Ctx {
         // text field measures its caret and selection each time it is
         // drawn.
         let cache = &ui.draw_cache;
-        let focused = at.is_some() && ui.focus == Some(id);
+        let focused = at.is_some() && ui.typed_into() == Some(id);
         let width = text_rect.size().x - lean;
         // Text is aligned in its width as it is placed, and wrapped text
         // keeps the range of widths that break its lines the same way: a
