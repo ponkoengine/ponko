@@ -64,7 +64,7 @@ def production(text):
 
 
 def collect(include_tests=False):
-    for base in ("src", "crates/ponko_base/src", "crates/ponko_net/src", "crates/ponko_ecs/src"):
+    for base in ("src", "crates/ponko_base/src", "crates/ponko_anim/src", "crates/ponko_net/src", "crates/ponko_ecs/src"):
         for path in sorted((ROOT / base).rglob("*.rs")):
             text = path.read_text(encoding='utf-8')
             if not include_tests:

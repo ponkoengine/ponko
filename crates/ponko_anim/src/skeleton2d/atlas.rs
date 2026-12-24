@@ -13,7 +13,7 @@ use super::json::beside;
 /// A Spine texture atlas: the page images and the named regions on them.
 /// [`SkeletonData::from_spine_json_with_atlas`](super::SkeletonData::from_spine_json_with_atlas)
 /// takes the regions for its attachments from it;
-/// [`Ctx::load_skeleton2d`](crate::ctx::Ctx::load_skeleton2d) reads the
+/// `Ctx::load_skeleton2d` reads the
 /// atlas next to a Spine export by itself.
 ///
 /// Both spellings Spine has written are read: 4.x (`bounds`, `offsets`,
@@ -22,6 +22,7 @@ use super::json::beside;
 /// cut off, `offsets`) draw as they were authored.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::skeleton2d::SpineAtlas;
 /// let atlas = SpineAtlas::parse(
 ///     "hero.png\nsize: 64, 32\nfilter: Linear, Linear\nhead\n  bounds: 0, 0, 20, 30\n  rotate: 90\n",
@@ -42,13 +43,16 @@ pub struct SpineAtlas {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct AtlasPage {
     /// The image's asset name.
-    pub(crate) image: Arc<str>,
+    #[doc(hidden)]
+    pub image: Arc<str>,
     /// Its size in pixels, as the atlas says (`size`), if it says.
     pub(crate) size: Option<Vec2>,
     /// `filter: Nearest`: pixel art, no smoothing.
-    pub(crate) nearest: bool,
+    #[doc(hidden)]
+    pub nearest: bool,
     /// `pma: true`: colors premultiplied by alpha.
-    pub(crate) premultiplied: bool,
+    #[doc(hidden)]
+    pub premultiplied: bool,
 }
 
 /// One region, in its page's pixels (y down from the top left).
@@ -74,13 +78,13 @@ pub(crate) struct AtlasRegion {
 
 impl AtlasRegion {
     /// The packed rectangle in the page: (x, y, width, height).
-    pub(crate) fn packed(&self) -> crate::camera::Rect {
+    pub(crate) fn packed(&self) -> ponko_base::rect::Rect {
         let (w, h) = if self.rotated {
             (self.height, self.width)
         } else {
             (self.width, self.height)
         };
-        crate::camera::Rect::new(self.x, self.y, w, h)
+        ponko_base::rect::Rect::new(self.x, self.y, w, h)
     }
 
     /// A mesh's UV in the whole image (0..1, y down) as a UV in a page of

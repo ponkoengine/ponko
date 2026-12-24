@@ -72,31 +72,17 @@
 
 #![deny(missing_docs)]
 
-mod atlas;
-mod clip;
-mod data;
 pub(crate) mod draw;
-mod graph;
-mod json;
 mod library;
-mod path;
-mod physics;
-mod skeleton;
-mod spine;
+#[cfg(test)]
+mod spine_tests;
 
-pub use atlas::SpineAtlas;
-pub use clip::{
-    Bezier, BoneChannel, BoneTrack, ChannelTrack, Clip, Curve, DeformTrack, IkTrack, Keyframe, PathTrack, PhysicsTrack,
-    SlotTrack, TransformTrack,
-};
-
-pub use data::{
-    Attachment, Bone, BonePose, ClipId, ClipRef, ClippingMask, IkConstraint, MeshVertex, SkeletonData, SkeletonError,
-    SkinnedMesh, Slot, SpritePart, TransformConstraint,
-};
 pub(crate) use draw::draw_skeletons;
-pub use graph::{SkeletonGraph, SkeletonMotion, SkeletonState};
 pub(crate) use library::{SkeletonLibrary, library};
-pub use path::{PathConstraint, PathPosition, PathRotate, PathShape, PathSpacing};
-pub use physics::PhysicsConstraint;
-pub use skeleton::Skeleton;
+pub use ponko_anim::skeleton2d::{
+    Attachment, Bezier, Bone, BoneChannel, BonePose, BoneTrack, ChannelTrack, Clip, ClipId, ClipRef, ClippingMask,
+    Curve, DeformTrack, IkConstraint, IkTrack, Keyframe, MeshVertex, PathConstraint, PathPosition, PathRotate,
+    PathShape, PathSpacing, PathTrack, PhysicsConstraint, PhysicsTrack, Skeleton, SkeletonData, SkeletonError,
+    SkeletonGraph, SkeletonMotion, SkeletonState, SkinnedMesh, Slot, SlotTrack, SpineAtlas, SpritePart,
+    TransformConstraint, TransformTrack,
+};

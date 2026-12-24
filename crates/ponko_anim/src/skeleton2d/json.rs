@@ -21,10 +21,10 @@ use super::data::{
 use super::graph::{SkeletonGraph, SkeletonMotion, SkeletonState};
 use super::path::{PathConstraint, PathPosition, PathRotate, PathShape, PathSpacing};
 use super::physics::PhysicsConstraint;
-use crate::anim::{AnimationCondition, AnimationEvent, AnimationParameter, AnimationTransition, StateId};
-use crate::camera::Rect;
-use crate::color::Color;
-use crate::texture::Texture;
+use crate::graph::{AnimationCondition, AnimationEvent, AnimationParameter, AnimationTransition, StateId};
+use ponko_base::color::Color;
+use ponko_base::rect::Rect;
+use ponko_base::texture::Texture;
 
 /// The `format` field of a skeleton file.
 pub(crate) const FORMAT: &str = "ponko-skeleton2d";
@@ -717,7 +717,9 @@ enum ConditionJson {
 }
 
 /// Whether `value` is a Spine JSON export (its `skeleton.spine` version).
-pub(crate) fn is_spine(value: &serde_json::Value) -> bool {
+#[doc(hidden)]
+#[must_use]
+pub fn is_spine(value: &serde_json::Value) -> bool {
     value.get("skeleton").and_then(|s| s.get("spine")).is_some()
 }
 
@@ -746,7 +748,7 @@ fn folder_end(path: &str) -> Option<usize> {
 /// `../` that Spine writes (`"images": "./images/"`) worked out.
 pub(crate) fn beside(path: &str, image: &str) -> String {
     if image.split('/').any(|part| matches!(part, "" | "." | "..")) {
-        return crate::assets::beside(path, image);
+        return ponko_base::path::beside(path, image);
     }
     match folder_end(path) {
         Some(i) => format!("{}/{image}", &path[..i]),
@@ -773,10 +775,11 @@ impl SkeletonData {
     /// "ponko-skeleton2d"`, see the guide's "2D skeletons") or a Spine
     /// JSON export (see [`from_spine_json`](Self::from_spine_json)).
     /// `path` is the file's asset name: images are found next to it. Image
-    /// textures aren't loaded; [`Ctx::load_skeleton2d`](crate::ctx::Ctx::load_skeleton2d)
+    /// textures aren't loaded; `Ctx::load_skeleton2d`
     /// loads the file and its images.
     ///
     /// ```
+    /// # use ponko_anim::ponko;
     /// use ponko::skeleton2d::SkeletonData;
     /// let data = SkeletonData::from_json(
     ///     r#"{ "format": "ponko-skeleton2d", "version": 1,
@@ -799,7 +802,8 @@ impl SkeletonData {
 
     /// [`from_json`](Self::from_json), a Spine export taking its images
     /// from `atlas` when there is one.
-    pub(crate) fn from_json_with(
+    #[doc(hidden)]
+    pub fn from_json_with(
         text: &str,
         path: &str,
         atlas: Option<&super::SpineAtlas>,
@@ -829,6 +833,7 @@ impl SkeletonData {
     /// nothing.
     ///
     /// ```
+    /// # use ponko_anim::ponko;
     /// use ponko::skeleton2d::SkeletonData;
     /// let spine = r#"{ "skeleton": { "spine": "4.2.0" },
     ///     "bones": [{ "name": "root" }, { "name": "arm", "parent": "root", "rotation": 30, "shearY": 10 }] }"#;
@@ -1437,7 +1442,7 @@ fn graph(data: &SkeletonData, g: &GraphJson) -> Result<Arc<SkeletonGraph>, Skele
         parameters
             .iter()
             .position(|(n, _)| *n == name)
-            .map(crate::anim::ParamId)
+            .map(crate::graph::ParamId)
             .ok_or_else(|| err(format!("no parameter named \"{name}\"")))
     };
     let clip = |name: &str| index(data.clip(name), "clip", name);
@@ -1905,7 +1910,7 @@ fn clip_json(data: &SkeletonData, c: &Clip) -> Result<ClipJson, SkeletonError> {
 }
 
 fn graph_json(data: &SkeletonData, g: &SkeletonGraph) -> GraphJson {
-    let param = |p: crate::anim::ParamId| g.names[p.0].to_string();
+    let param = |p: crate::graph::ParamId| g.names[p.0].to_string();
     let state = |s: StateId| g.states[s.0].name.to_string();
     let clip = |c: usize| data.clips[c].name.to_string();
     GraphJson {

@@ -11,7 +11,8 @@ use ponko_ecs::Entity;
 use rayon::prelude::*;
 
 use super::Skeleton;
-use super::data::{Attachment, Named};
+use super::Attachment;
+use ponko_anim::internal::Named;
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::ecs::Transform2D;
