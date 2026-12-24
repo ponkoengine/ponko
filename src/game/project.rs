@@ -18,7 +18,7 @@ type Settings = Vec<(&'static str, Value)>;
 impl Game {
     /// Describes a game by its project file, `assets/project.json`: title,
     /// icon, window, physics, keys, languages, sound, quality and the level
-    /// it starts with. See [`ponko::project`](crate::project).
+    /// it starts with. See [`ponko::project`](mod@crate::project).
     ///
     /// What is called after it counts more than the file. The level is loaded
     /// after the game's [`setup`](Self::setup)s, unless one of them loaded a
@@ -345,7 +345,7 @@ impl Ctx {
     /// changed ([`Settings::rebind`](crate::settings::Settings::rebind)),
     /// stays on top.
     ///
-    /// A game made with [`Game::from_project`](crate::Game::from_project)
+    /// A game made with [`Game::from_project`](crate::game::Game::from_project)
     /// has loaded the one its project names as `"input"` before its setup.
     ///
     /// # Errors

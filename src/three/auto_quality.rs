@@ -151,7 +151,7 @@ impl SceneSettings {
     /// Gives the choice of the graphics quality back to the engine, as every
     /// game starts: for the "Auto" entry of an options menu, after
     /// [`set_quality`](Self::set_quality) or
-    /// [`Game::graphics_quality`](crate::Game::graphics_quality) took it.
+    /// [`Game::graphics_quality`](crate::game::Game::graphics_quality) took it.
     ///
     /// The engine guesses a preset from the graphics card (the table at
     /// [`set_recommended_quality`](Self::set_recommended_quality)), times 60

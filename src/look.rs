@@ -1,7 +1,7 @@
 //! A level's look ([`LevelLook`]): its sun, sky, fog, weather, picture and
 //! start camera, saved with the level as a reflected resource. This is what
 //! it can say, the looks it can be [based on](LevelLook::based_on), and the
-//! reading of a look file. [`show`] puts it on the screen.
+//! reading of a look file. [`Ctx::show_look`](crate::ctx::Ctx::show_look) puts it on the screen.
 //!
 //! **Maturity: tested**, from the guide chapter `looks.md`. Game: none. Tests:
 //! `tests/level_looks.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in

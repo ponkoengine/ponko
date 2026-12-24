@@ -19,7 +19,7 @@ use super::{
 /// draw: the engine guesses it from the card before the first frame, times
 /// the first frames and goes one or two lower if they take too long (see
 /// [`SceneSettings::set_auto_quality`]). Choose one yourself with
-/// [`Game::graphics_quality`](crate::Game::graphics_quality) or, from an
+/// [`Game::graphics_quality`](crate::game::Game::graphics_quality) or, from an
 /// options menu, [`SceneSettings::set_quality`]. Either writes the fields of
 /// [`SceneSettings::lighting`] and [`SceneSettings::post`] in the table and
 /// leaves the others alone. A preset holds no settings of its own: change
@@ -367,7 +367,7 @@ impl SceneSettings {
     /// game starts with the new preset, one without it draws with 2x where
     /// the GPU has that, and one with it smooths its edges with FXAA (see
     /// [`Post::msaa`]). To start with a preset, use
-    /// [`Game::graphics_quality`](crate::Game::graphics_quality).
+    /// [`Game::graphics_quality`](crate::game::Game::graphics_quality).
     ///
     /// ```no_run
     /// # use ponko::prelude::*;

@@ -43,19 +43,19 @@
     },
     {
       "node": "done",
+      "shown": true,
+      "tick": 24,
+      "type": "expect_ui"
+    },
+    {
+      "node": "done",
       "tick": 25,
       "type": "ui_click"
     },
     {
       "node": "done",
-      "shown": true,
-      "tick": 25,
-      "type": "expect_ui"
-    },
-    {
-      "exists": false,
-      "node": "done",
-      "tick": 27,
+      "shown": false,
+      "tick": 26,
       "type": "expect_ui"
     },
     {
@@ -71,8 +71,8 @@
       "type": "key"
     },
     {
-      "exists": false,
       "node": "done",
+      "shown": false,
       "tick": 31,
       "type": "expect_ui"
     },
@@ -89,8 +89,8 @@
       "type": "key"
     },
     {
-      "exists": false,
       "node": "done",
+      "shown": false,
       "tick": 41,
       "type": "expect_ui"
     },
@@ -137,9 +137,9 @@
       "type": "key"
     },
     {
-      "exists": false,
       "node": "done",
-      "tick": 57,
+      "shown": false,
+      "tick": 56,
       "type": "expect_ui"
     }
   ],

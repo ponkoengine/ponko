@@ -454,7 +454,7 @@ pub struct DayNight {
     /// it ([`Look`](crate::look::Look)): a longer exposure and more light
     /// from the sky at night, haze and a stronger sun in the evening. It
     /// writes the sun's softness, [`Lighting::ambient_intensity`] and
-    /// [`ambient_saturation`](Lighting::ambient_saturation), [`Sky::haze`],
+    /// `ambient_saturation`, [`Sky::haze`],
     /// and [`Post`](crate::d3::Post)'s exposure, bloom, contrast and
     /// saturation. Default on; off leaves all of them to the game.
     pub looks: bool,

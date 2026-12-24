@@ -70,15 +70,15 @@ fn coin_dash_menus_lead_into_play_and_back_with_the_ui_checked_at_each_step() {
     scenario = scenario
         .expect(24, done().shown(true))
         .click(25, "done")
-        .expect(26, done().exists(false));
+        .expect(26, done().shown(false));
     // Enter starts a round; Escape pauses it; Q goes back to the title.
-    scenario = tap(scenario, 30, Key::Enter).expect(31, done().exists(false));
-    scenario = tap(scenario, 40, Key::Escape).expect(41, done().exists(false));
+    scenario = tap(scenario, 30, Key::Enter).expect(31, done().shown(false));
+    scenario = tap(scenario, 40, Key::Escape).expect(41, done().shown(false));
     scenario = tap(scenario, 45, Key::Q);
     // The options again; Escape closes them.
     scenario = tap(scenario, 50, Key::O).expect(51, done().shown(true));
     scenario = tap(scenario, 55, Key::Escape)
-        .expect(57, done().exists(false))
+        .expect(56, done().shown(false))
         .duration(60)
         .named("coin dash menus");
     // ANCHOR_END: menus
